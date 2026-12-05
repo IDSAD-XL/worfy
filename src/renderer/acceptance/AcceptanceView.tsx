@@ -18,6 +18,7 @@ import { OWNER_CHECK_AUTOPILOT_HINT } from '../../shared/actions/render-template
 import { MAIN_WAITS_FOR_CI, NO_UPDATE_CHECK, UPDATE_NOT_HERE, type AcceptanceGroupName, type AcceptanceItemRow, type AcceptanceRow, type AcceptanceSent, type AcceptanceStable, type AcceptanceTicket } from '../../shared/ipc/acceptance'
 import { OWNER_CHECK_COPIES, OWNER_CHECK_PLATFORMS, OWNER_CHECK_SHA, type OwnerCheckCopy, type OwnerCheckPlatform, type OwnerCheckVerdict } from '../../shared/projects/action-templates'
 import type { EvidenceItem } from '../../shared/workflow/types'
+import { evidenceCommitOf } from '../../shared/workflow/evidence'
 import { markdownText } from '../../shared/markdown/visible-text'
 import type { WorkflowModel } from '../../shared/workflow/types'
 import { ticketTitle } from '../canvas/epic-layout'
@@ -273,7 +274,7 @@ function ItemPane({ row, root, model }: { row: AcceptanceItemRow; root: string |
       <div className="w-acc-pane__text" data-testid="acceptance-text">
         <Markdown text={shownText(item)} projectId={ticket.projectId} baseDir={baseDir} />
       </div>
-      <EvidenceMatrix projectId={ticket.projectId} epic={ticket.epic} items={[{ ...item, text: plainText(item) }]} repoUrl={repoUrl} baseDir={baseDir} />
+      <EvidenceMatrix projectId={ticket.projectId} epic={ticket.epic} items={[{ ...item, text: plainText(item) }]} repoUrl={repoUrl} baseDir={baseDir} commit={evidenceCommitOf(model?.source)} />
       {row.prepared.length > 0 ? (
         <section className="w-acc-prepared" data-testid="acceptance-prepared">
           <h3 className="w-acc-pane__subtitle">

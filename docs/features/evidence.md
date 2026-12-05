@@ -325,6 +325,14 @@ even off screen, is cut to the size of the screen.
   Chromium reads a host whose last part is all digits as an IPv4 address and refuses the URL, and a project label is all
   digits now and then. For the same reason a Canvas image's host is spelled `canvas-<project label>`
   ([Canvas](canvas.md)).
+- **The file comes from the same commit as its line.** In Full mode with the Tickets in git, worfy reads the Evidence lines
+  from a commit of the main branch ([Workflow](workflow.md)), and the address of each file carries that commit,
+  `?commit=<sha>`. The bytes then come from git objects of that commit — `git ls-tree` and `git cat-file blob`, two git
+  processes that write nothing into the repository — not from the Project folder. They run without a lazy fetch
+  (`GIT_NO_LAZY_FETCH=1`): in a partial clone that lacks the file's blob the file is not found rather than fetched. So a folder that lags behind the main
+  branch still shows the screenshot that main has, instead of "File not found". The names served, the 8 MB limit and the
+  seeking of a clip stay the same. In Silent mode, for a Tickets root outside git and when the main branch does not
+  resolve, the lines are read from the folder, and so are the files.
 - **A clip is served in ranges.** The store answers a `Range` request with 206 and `Content-Range`, so a `<video>` can
   seek; a range past the end is a 416, a file over 8 MB a 413. The file is opened once and its descriptor checked against
   the path, so a file swapped after the check is a 404. No symbolic link is followed on any step. The window's security
@@ -350,7 +358,8 @@ They live in `test/e2e/evidence-capture.ts`.
 | The capture helpers | `test/e2e/evidence-capture.ts`; `recordVideo` of `launchApp` in `test/e2e/helpers.ts`; the environment of the app under test in `test/e2e/launch-env.ts` |
 | The rule "when a picture" | `harness/skills/ship-ticket/step-6-manual-gui-checks.md`, `harness/skills/ship-ticket/implementer-finish.md` |
 | The store name, the address, the 8 MB limit | `src/shared/images.ts` |
-| The Evidence store, only for this Machine's window | `src/main/images/stores.ts` |
+| The Evidence store, only for this Machine's window; the file of a commit | `src/main/images/stores.ts` |
+| The commit in a file's address | `src/shared/workflow/evidence.ts` |
 | Serving files, ranges, the limits | `src/main/images/protocol.ts` |
 | The window's security policy | `src/renderer/index.html` |
 | The preview in the matrix | `src/renderer/canvas/nodes/EvidencePreview.tsx`, `src/renderer/canvas/nodes/evidence-files.ts` |
@@ -360,6 +369,8 @@ They live in `test/e2e/evidence-capture.ts`.
 - `test/e2e/evidence-capture.spec.ts`: a screenshot in both themes and a clip with its sheet on a real Playwright
   recording, both through `evidence-check`.
 - `test/contract/evidence-image-protocol.test.ts`: the store, the paths it serves and refuses, ranges, 413 and 416.
+- `test/contract/evidence-from-commit.test.ts`: a folder that lags behind main, the screenshot and the clip from the
+  commit of their line, the disk in Silent mode and outside git, nothing written into the repository.
 - `test/e2e/ticket-evidence.spec.ts` on the fixture clip `test/fixtures/evidence-clip/`: the thumbnail, the overlay, the
   clip playing and the contact sheet in the window.
 - `test/unit/evidence-matrix.test.tsx`: which lines get a preview, and the failure labels.

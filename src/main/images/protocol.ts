@@ -28,6 +28,13 @@
 // a file over its limit with a 413, which the window shows as «File over 8 MB». The other stores'
 // answers do not change.
 //
+// An Evidence address may name a commit, `?commit=<sha>` (worfy-results ticket 04; ADR-0120, point 5): the commit of
+// the main branch its Evidence line was read from (ADR-0107). The store's `committed` then gives the bytes of that
+// commit from git objects (src/main/images/stores.ts), checked by the same names, extensions and limit, and a clip of
+// it is served in ranges as from the disk. Where the store reads the folder — Silent mode, a Tickets root outside git,
+// a main branch that does not resolve — `committed` answers null and the file comes from the disk, as before. A
+// `commit` that is not a full SHA is a 404.
+//
 // The window's CSP opens `img-src` and `media-src` to this scheme ('self' too for images) only
 // (src/renderer/index.html). The scheme is standard and secure, like worfy-card://
 // (src/main/cards/protocol.ts): its URL has a host, and a page on file:// or on the dev server loads it
@@ -38,6 +45,7 @@ import { protocol, type CustomScheme } from 'electron'
 import { FILE_COPY_LIMIT_BYTES, IMAGE_EXTENSIONS, IMAGE_FILE_NAME_PATTERN } from '../../shared/agent/attachments'
 import { IMAGE_SCHEME, parseImageHost } from '../../shared/images'
 import { IMAGE_FILE_LIMIT_BYTES, IMAGE_STORE_PATTERN, type ImageFileAnswer, type ImageStatus } from '../../shared/ipc/images'
+import { COMMIT_SHA, EVIDENCE_COMMIT_PARAM } from '../../shared/workflow/evidence'
 import { readFileChunk, type LinkedFile } from '../link/file-chunks'
 import { leadsToRemote, type LinkFs, type PathRules } from '../remote-links'
 import { appLinkedImageSource } from './remote'
@@ -70,7 +78,15 @@ export interface ImageStore {
   nested?: true
   /** Clips too (EVIDENCE_CONTENT_TYPES), a `Range` answered with 206, a file over the limit a 413. */
   media?: true
+  /**
+   * The file a name stands for in `commit`, from git objects, for an address that names a commit; null where the store
+   * reads its folder whatever the commit (the file is then found in `dir`). Called only for a name the store serves.
+   */
+  committed?: (commit: string, name: string) => Promise<CommittedFile | null>
 }
+
+/** A file of a commit: its bytes, or why there is none to serve — no such file (a link, a folder), or over the limit. */
+export type CommittedFile = { bytes: Uint8Array } | 'missing' | 'too-large'
 
 /** The extensions a store serves, with their content types. */
 const typesOf = (store: Pick<ImageStore, 'media'>): Readonly<Record<string, string>> => (store.media ? EVIDENCE_CONTENT_TYPES : IMAGE_CONTENT_TYPES)
@@ -81,13 +97,18 @@ export const attachmentImageStore = (dir: string): ImageStore => ({ dir, names: 
 /** The store of this Machine a store name (src/shared/images.ts) names, or null for a name that names none. */
 export type ImageStoreLocator = (store: string) => ImageStore | null | Promise<ImageStore | null>
 
-/** What a worfy-image:// URL names: a host, and one file name, decoded. */
+/** What a worfy-image:// URL names: a host, one file name, decoded, and the commit its bytes come from, if any. */
 export interface ImageAddress {
   host: string
   name: string
+  /** `?commit=<sha>` of an Evidence file's address (evidenceFileAt); null without one. */
+  commit: string | null
 }
 
-/** Splits a worfy-image:// URL; null for any other URL, and for a path that is not exactly one file name. */
+/**
+ * Splits a worfy-image:// URL; null for any other URL, for a path that is not exactly one file name, and for a
+ * `commit` parameter that is not one full SHA.
+ */
 export function parseImageUrl(url: string): ImageAddress | null {
   if (!URL.canParse(url)) return null
   const parsed = new URL(url)
@@ -100,7 +121,9 @@ export function parseImageUrl(url: string): ImageAddress | null {
   } catch {
     return null
   }
-  return { host: parsed.hostname, name }
+  const commits = parsed.searchParams.getAll(EVIDENCE_COMMIT_PARAM)
+  if (commits.length > 1 || (commits.length === 1 && !COMMIT_SHA.test(commits[0]!))) return null
+  return { host: parsed.hostname, name, commit: commits[0] ?? null }
 }
 
 /** What resolveImageFile asks of the system; replaced in tests. */
@@ -139,6 +162,15 @@ function partsOf(store: Pick<ImageStore, 'nested'>, name: string): string[] | nu
 }
 
 /**
+ * The parts of a name the store serves: one that matches its pattern, has no empty, `.` or `..` part, and an extension
+ * it serves (typesOf); null for any other name.
+ */
+function servedParts(store: ImageStore, name: string, paths: Pick<typeof nativePath, 'extname'>): string[] | null {
+  const parts = store.names.test(name) ? partsOf(store, name) : null
+  return parts === null || typesOf(store)[paths.extname(name).toLowerCase()] === undefined ? null : parts
+}
+
+/**
  * The file a name stands for in a store, or why there is none to serve. `missing`: the name does not
  * match the store's pattern, has an empty, `.` or `..` part, or an extension the store does not serve
  * (typesOf); the store's folder is a symlink, or a symlink leads to the file on any step below it; the
@@ -150,9 +182,8 @@ export async function findImageFile(store: ImageStore, name: string, options: Im
   const paths = options.paths ?? nativePath
   const real = options.real ?? realpath
   const fileSize = options.fileSize ?? fileSizeOf
-  const parts = store.names.test(name) ? partsOf(store, name) : null
+  const parts = servedParts(store, name, paths)
   if (parts === null) return 'missing'
-  if (typesOf(store)[paths.extname(name).toLowerCase()] === undefined) return 'missing'
   try {
     if (await leadsToRemote(paths.join(store.dir, ...parts), [paths.dirname(store.dir)], { paths, ...(options.links ? { links: options.links } : {}) })) return 'missing'
     // The store's own folder is not a link: its real path is its parent's real path and its name.
@@ -285,26 +316,54 @@ async function mediaResponse(method: string, extension: string, file: string, li
     if (opened.dev !== named.dev || opened.ino !== named.ino) return notFound()
     const size = Number(opened.size)
     if (size > limit) return tooLargeMedia(limit)
-    const headers = { ...IMAGE_HEADERS, 'Content-Type': EVIDENCE_CONTENT_TYPES[extension] ?? 'application/octet-stream', 'Accept-Ranges': 'bytes' }
-    const range = byteRange(header, size)
-    if (range === 'unsatisfiable') return new Response(null, { status: 416, headers: { ...headers, 'Content-Range': `bytes */${size}` } })
-    const status = range === null ? 200 : 206
-    const span = range ?? { start: 0, end: size - 1 }
-    const length = Math.max(0, span.end - span.start + 1)
-    const rangeHeaders = { ...headers, 'Content-Length': String(length), ...(range === null ? {} : { 'Content-Range': `bytes ${span.start}-${span.end}/${size}` }) }
-    if (method === 'HEAD') return new Response(null, { status, headers: rangeHeaders })
-    const body = new Uint8Array(length)
-    for (let done = 0; done < length; ) {
-      const { bytesRead } = await handle.read(body, done, length - done, span.start + done)
-      if (bytesRead === 0) return notFound()
-      done += bytesRead
-    }
-    return new Response(body, { status, headers: rangeHeaders })
+    return await rangedResponse(method, extension, size, header, async (body, start) => {
+      for (let done = 0; done < body.length; ) {
+        const { bytesRead } = await handle.read(body, done, body.length - done, start + done)
+        if (bytesRead === 0) return false
+        done += bytesRead
+      }
+      return true
+    })
   } catch {
     return notFound()
   } finally {
     await handle.close().catch(() => undefined)
   }
+}
+
+/**
+ * The answer of a `media` store for a file of `size` bytes: the whole file with Accept-Ranges, or the range a `Range`
+ * header asks for with 206 and Content-Range; a range past the end is a 416. `fill` puts the bytes from `start` into
+ * `body`, false when the file ends before them (a 404); HEAD reads none.
+ */
+async function rangedResponse(method: string, extension: string, size: number, header: string | null | undefined, fill: (body: Uint8Array, start: number) => Promise<boolean>): Promise<Response> {
+  const headers = { ...IMAGE_HEADERS, 'Content-Type': EVIDENCE_CONTENT_TYPES[extension] ?? 'application/octet-stream', 'Accept-Ranges': 'bytes' }
+  const range = byteRange(header, size)
+  if (range === 'unsatisfiable') return new Response(null, { status: 416, headers: { ...headers, 'Content-Range': `bytes */${size}` } })
+  const status = range === null ? 200 : 206
+  const span = range ?? { start: 0, end: size - 1 }
+  const length = Math.max(0, span.end - span.start + 1)
+  const rangeHeaders = { ...headers, 'Content-Length': String(length), ...(range === null ? {} : { 'Content-Range': `bytes ${span.start}-${span.end}/${size}` }) }
+  if (method === 'HEAD') return new Response(null, { status, headers: rangeHeaders })
+  const body = new Uint8Array(length)
+  if (!(await fill(body, span.start))) return notFound()
+  return new Response(body, { status, headers: rangeHeaders })
+}
+
+/**
+ * The answer for a file of a commit (ImageStore.committed): a 404 for none, a 413 for one over a `media` store's limit
+ * (a 404 for another store's, as from the disk), the bytes otherwise — in ranges for a `media` store.
+ */
+function committedResponse(method: string, extension: string, store: ImageStore, file: CommittedFile, header: string | null | undefined): Promise<Response> | Response {
+  if (file === 'too-large') return store.media ? tooLargeMedia(store.limit) : notFound()
+  if (file === 'missing') return notFound()
+  const { bytes } = file
+  if (bytes.byteLength > store.limit) return store.media ? tooLargeMedia(store.limit) : notFound()
+  if (!store.media) return imageResponse(method, extension, bytes)
+  return rangedResponse(method, extension, bytes.byteLength, header, async (body, start) => {
+    body.set(bytes.subarray(start, start + body.length))
+    return true
+  })
 }
 
 /** An image of a Linked machine: its bytes from the second source, checked again on this side. */
@@ -351,6 +410,17 @@ export function createImageHandler(locate: ImageStoreLocator, options: ImageFile
       return notFound()
     }
     if (store === null) return notFound()
+    // An address that names a commit: the file of that commit, where the store reads one (ImageStore.committed).
+    if (address.commit !== null && store.committed !== undefined) {
+      if (servedParts(store, address.name, options.paths ?? nativePath) === null) return notFound()
+      let file: CommittedFile | null
+      try {
+        file = await store.committed(address.commit, address.name)
+      } catch {
+        return notFound()
+      }
+      if (file !== null) return committedResponse(request.method, nativePath.extname(address.name).toLowerCase(), store, file, request.headers?.get('range'))
+    }
     const found = await findImageFile(store, address.name, options)
     // Only a `media` store tells a file over its limit; for the others it is not there, as before.
     if (found === 'too-large' && store.media) return tooLargeMedia(store.limit)
