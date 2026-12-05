@@ -15,7 +15,7 @@ import { create } from 'zustand'
 import type { SessionNodeView } from '../../shared/ipc/sessions'
 import { subagentLinesOf } from '../claude-home/subagents'
 import { advisorLine } from '../session/advisor-status'
-import { statusTracker, type AgentStatus, type AgentStatusLine } from '../session/agent-status'
+import { EMPTY_AGENT_STATUS, statusTracker, type AgentStatus, type AgentStatusLine } from '../session/agent-status'
 import { ensureProject, useSessionNodeViews } from '../session/node-sessions'
 import { useSessions, type SessionLog, type SessionLogs } from '../session/store'
 
@@ -67,14 +67,16 @@ export function turnView(views: Readonly<Record<string, SessionNodeView>>, sessi
 
 /**
  * The main thread's status of each Session read so far, by the id of its log: its tracker takes in only the events
- * that came since. A Session that has no log now lets its tracker go.
+ * that came since. A Session the window has no log of reads as one with no events, as its Session Node reads it: a
+ * window opened or reloaded while the turn waits or runs one long step gets only the events that come after; its tracker
+ * goes.
  */
 const mainTrackers = new Map<string, (events: SessionLog['events'], first?: number) => AgentStatus>()
 
-function mainStatus(logId: string, log: SessionLog | undefined): AgentStatus | null {
+function mainStatus(logId: string, log: SessionLog | undefined): AgentStatus {
   if (log === undefined) {
     mainTrackers.delete(logId)
-    return null
+    return EMPTY_AGENT_STATUS
   }
   let track = mainTrackers.get(logId)
   if (track === undefined) {
@@ -90,8 +92,8 @@ function agentLine(agent: BoundAgent, views: Readonly<Record<string, SessionNode
   const view = turnView(views, agent.sessionId)
   if (view === undefined) return null
   const status = mainStatus(view.sessionId, logs[view.sessionId])
-  if (status === null) return null
-  // A window opened during the wait has no event of the open request: main's state says the Session waits.
+  // A window opened during the wait has no event of the open request: main's state says the Session waits. With no
+  // event at all, a running turn reads «Thinking…» (advisorLine).
   if (view.state === 'needs_permission' && status.waiting.length === 0) return { key: 'unseen-wait', text: UNSEEN_WAIT, since: null }
   return advisorLine(status)
 }

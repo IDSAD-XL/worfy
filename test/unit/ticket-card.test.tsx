@@ -17,7 +17,9 @@ import type { Ticket, WorkflowModel } from '../../src/shared/workflow/types'
 import TicketNode, { defaultHeight, defaultWidth } from '../../src/renderer/canvas/nodes/TicketNode'
 import type { CanvasNodeProps } from '../../src/renderer/canvas/nodes/index'
 import { buildEpicNodes } from '../../src/renderer/canvas/sources/epics'
-import { ticketAgentsOf } from '../../src/renderer/canvas/sources/workflow-bindings'
+import { buildSubagentNodes } from '../../src/renderer/canvas/sources/subagents'
+import { parsePresentSubagents, presentSubagents, ticketAgentsOf } from '../../src/renderer/canvas/sources/workflow-bindings'
+import { treeOf } from '../../src/renderer/claude-home/subagents'
 import { setTicketAgents, useTicketsWithAgentLine, type BoundAgent } from '../../src/renderer/canvas/ticket-agent-line'
 import { acceptSessionNodeView } from '../../src/renderer/session/node-sessions'
 import { acceptAgentEvent } from '../../src/renderer/session/store'
@@ -526,16 +528,23 @@ describe('the status line of the agent working on the Ticket', () => {
     bridgeWithViews()
     const projectId = unique('p-agent-wait')
     const waiting = unique('s-wait')
+    const longStep = unique('s-long')
     const outside = unique('s-outside')
-    setTicketAgents(projectId, { 'demo/1': [session(waiting)], 'demo/2': [session(outside)] })
-    // A window opened during the wait has no event of the request: the line says the Session waits.
+    setTicketAgents(projectId, { 'demo/1': [session(waiting)], 'demo/2': [session(outside)], 'demo/3': [session(longStep)] })
+    // A window opened during the wait has no event of the Session at all, the request's included: main's state says
+    // the Session waits, and so does the line, as on its Session Node.
     view(projectId, waiting, 'needs_permission')
-    send(waiting, prompt(T0))
+    // A window opened during one long step has none of its events either: the turn runs, «Thinking…» as on the Node.
+    view(projectId, longStep, 'busy')
     // Events of a Session with no view of main's (a Session run outside worfy has none): no line.
     send(outside, prompt(T0), call('t9', 'Read', { file_path: '/repo/a.md' }, T0 + 1000))
-    drawCards(projectId, [ticket(1, { state: 'work', statusRaw: 'claimed' }), ticket(2, { state: 'work', statusRaw: 'claimed' })])
+    drawCards(projectId, [1, 2, 3].map((num) => ticket(num, { state: 'work', statusRaw: 'claimed' })))
     expect(textOf(1)).toBe('Waiting for your permission')
     expect(lineOf(2)).toBeNull()
+    expect(textOf(3)).toBe('Thinking…')
+    // The layout gives both of them the room.
+    const { result } = renderHook(() => useTicketsWithAgentLine(projectId))
+    expect(JSON.parse(result.current)).toEqual({ 'demo/1': true, 'demo/3': true })
   })
 
   it('two working agents: the line of the one whose step began later, and «+1»', () => {
@@ -610,6 +619,71 @@ describe('the room of the agent status line', () => {
     // One column: the second card stands under the first, past its whole height.
     expect(second!.position.x).toBe(first!.position.x)
     expect(second!.position.y).toBeGreaterThanOrEqual(first!.position.y + first!.height!)
+  })
+})
+
+describe('a Subagent of an Autopilot run or a Run wave: from its Node on the Canvas to the line on the card', () => {
+  afterEach(() => {
+    cleanup()
+    vi.useRealTimers()
+  })
+
+  it('the Subagent Node gives the id its steps carry (its Agent call), and the card of its Ticket shows its line', () => {
+    vi.useFakeTimers({ toFake: ['Date', 'setInterval', 'clearInterval'] })
+    const T0 = Date.parse('2026-12-05T11:00:00.000Z')
+    vi.setSystemTime(T0 + 3000)
+    snapshot = { root: ROOT, pipeline: PIPELINE, tickets: [], error: null }
+    repoNames = ['repo']
+    bridge()
+    const projectId = `p-card-${(project += 1)}`
+    const orchestrator = `s-orchestrator-${project}`
+    // The Orchestrator's live events: an implementer started by its Agent call, then a step of it.
+    const events: AgentEvent[] = [
+      { type: 'prompt', text: '/epic-wave demo', at: T0 },
+      { type: 'tool_use', id: 'toolu_impl', name: 'Agent', input: { subagent_type: 'implementer', description: 'Ship demo 01' }, parentToolUseId: null, at: T0 + 500 },
+      { type: 'subagent', phase: 'started', taskId: 'task-impl', toolUseId: 'toolu_impl', description: 'Ship demo 01', subagentType: 'implementer', status: null, summary: null, isBackgrounded: false, taskType: 'local_agent', at: T0 + 500 },
+      { type: 'tool_use', id: 'toolu_step', name: 'Bash', input: { command: 'pnpm typecheck' }, parentToolUseId: 'toolu_impl', at: T0 + 1000 },
+    ]
+    act(() => events.forEach((event) => acceptAgentEvent({ sessionId: orchestrator, event })))
+    // Its tree, with the id of its transcript file, which its Binding is kept by, as the Subagent tree reads it.
+    const tree = treeOf(undefined, events).map((info) => ({ ...info, agentId: 'a-impl' }))
+    expect(tree.map((info) => [info.toolUseId, info.status])).toEqual([['toolu_impl', 'running']])
+    const layout = { nodes: [{ id: `session:${orchestrator}`, kind: 'orchestrator', x: 0, y: 0, w: 300, h: 120, hidden: false, locked: false, pinned: false, tags: [], data: { sessionId: orchestrator } }], viewport: { x: 0, y: 0, zoom: 1 } }
+    const subagentNodes = buildSubagentNodes(projectId, layout, new Map([[orchestrator, tree]]), {})
+    const lookup = new Map(subagentNodes.map((node) => [node.id, node as unknown as { type?: string; data: Record<string, unknown> }]))
+    // What the Binding source reads off React Flow's Nodes, and what it publishes for the card.
+    const present = parsePresentSubagents(presentSubagents(lookup))
+    expect(present).toEqual([expect.objectContaining({ sessionId: orchestrator, agentId: 'a-impl', running: true, lineKey: 'toolu_impl' })])
+    const bindings = new Map<string, Binding>([[`${orchestrator}/a-impl`, { target: { kind: 'ticket', epic: 'demo', num: 1 }, source: 'claim', detail: 'ticket claim demo 01' }]])
+    setTicketAgents(projectId, ticketAgentsOf(bindings, present))
+    const model: WorkflowModel = { root: ROOT, epics: [{ epic: 'demo', hasSpec: true, hasMap: false, title: 'Demo' }], tickets: [ticket(1, { state: 'work', statusRaw: 'claimed' })], error: null, branchErrors: [] }
+    const cards = buildEpicNodes(projectId, ROOT, model, { nodes: [], viewport: { x: 0, y: 0, zoom: 1 } }, {}).filter((node) => node.type === 'ticket')
+    render(
+      <ReactFlowProvider>
+        {cards.map((node) => (
+          <TicketNode key={node.id} {...({ id: node.id, data: node.data, selected: false } as unknown as CanvasNodeProps)} />
+        ))}
+      </ReactFlowProvider>,
+    )
+    expect(card(1).querySelector('[data-testid="ticket-agent-line-text"]')?.textContent).toBe('Running pnpm typecheck')
+  })
+})
+
+describe('the frame laid out before the line came (epics.ts cache)', () => {
+  it('the same Project and Epic laid out again with a line: the card grows, the cached frame is not reused', () => {
+    snapshot = { root: ROOT, pipeline: PIPELINE, tickets: [], error: null }
+    repoNames = ['repo']
+    bridge()
+    const projectId = `p-card-${(project += 1)}`
+    const model: WorkflowModel = { root: ROOT, epics: [{ epic: 'demo', hasSpec: true, hasMap: false, title: 'Demo' }], tickets: [ticket(1, { title: 'Short' }), ticket(2, { title: 'Short' })], error: null, branchErrors: [] }
+    const empty = { nodes: [], viewport: { x: 0, y: 0, zoom: 1 } }
+    const heights = (agentLines: Record<string, true>) =>
+      buildEpicNodes(projectId, ROOT, model, empty, {}, [], {}, { agentLines })
+        .filter((node) => node.type === 'ticket')
+        .map((node) => node.height)
+    expect(heights({})).toEqual([TICKET_MIN_HEIGHT, TICKET_MIN_HEIGHT])
+    expect(heights({ 'demo/1': true })).toEqual([TICKET_MIN_HEIGHT + AGENT_LINE, TICKET_MIN_HEIGHT])
+    expect(heights({})).toEqual([TICKET_MIN_HEIGHT, TICKET_MIN_HEIGHT])
   })
 })
 

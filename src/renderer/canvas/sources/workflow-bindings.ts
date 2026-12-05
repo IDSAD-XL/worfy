@@ -195,7 +195,7 @@ const EMPTY: readonly CanvasFlowNode[] = []
 const last = new Map<string, { signature: string; nodes: readonly CanvasFlowNode[] }>()
 
 /** "<nodeId>\t<sessionId>\t<agentId>\t<status>\t<lineKey>" per Subagent Node on the Canvas, one per line; a string so the selector result compares by value. */
-function presentSubagents(nodeLookup: ReadonlyMap<string, { type?: string | undefined; data: Record<string, unknown> }>): string {
+export function presentSubagents(nodeLookup: ReadonlyMap<string, { type?: string | undefined; data: Record<string, unknown> }>): string {
   const lines: string[] = []
   for (const [id, node] of nodeLookup) {
     if (node.type !== SUBAGENT_KIND) continue
@@ -209,6 +209,15 @@ function presentSubagents(nodeLookup: ReadonlyMap<string, { type?: string | unde
     lines.push(`${id}\t${data.sessionId}\t${data.agent.agentId}\t${String(data.agent.status)}\t${lineKey}`)
   }
   return lines.join('\n')
+}
+
+/** The Subagent Nodes a `presentSubagents` string names. */
+export function parsePresentSubagents(shown: string): PresentSubagent[] {
+  if (shown === '') return []
+  return shown.split('\n').map((line) => {
+    const [nodeId, sessionId, agentId, status, lineKey] = line.split('\t') as [string, string, string, string, string]
+    return { nodeId, sessionId, agentId, running: status === 'running', lineKey: lineKey === '' ? undefined : lineKey }
+  })
 }
 
 /** "<epic>\t<x>\t<y>" per chip of the done shelf on the Canvas, one per line; a string so the selector result compares by value. */
@@ -239,16 +248,7 @@ function useBindingAnchors({ projectId, layout }: NodeSourceContext): readonly C
   const wantedEpics = [...new Set([...bindings.values()].map(({ target }) => target.epic))].sort()
   const framesShown = useStore((state) => wantedEpics.filter((epic) => state.nodeLookup.has(epicNodeId(epic))).join('\n'))
   const shelfShown = useStore((state) => shelfChips(state.nodeLookup))
-  const subagents = useMemo<PresentSubagent[]>(
-    () =>
-      subagentsShown === ''
-        ? []
-        : subagentsShown.split('\n').map((line) => {
-            const [nodeId, sessionId, agentId, status, lineKey] = line.split('\t') as [string, string, string, string, string]
-            return { nodeId, sessionId, agentId, running: status === 'running', lineKey: lineKey === '' ? undefined : lineKey }
-          }),
-    [subagentsShown],
-  )
+  const subagents = useMemo(() => parsePresentSubagents(subagentsShown), [subagentsShown])
   // The agents bound to each Ticket, for the status line on its card (worfy-agent-activity ticket 06): the same
   // Bindings these lines are drawn by, whether or not the Ticket's card is on the Canvas now.
   useEffect(() => {
