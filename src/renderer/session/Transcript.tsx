@@ -13,7 +13,7 @@ import { openHealthCheck } from '../settings/settings-window'
 import { showToast } from '../toast/toasts'
 import { advisorLine } from './advisor-status'
 import { AdvisorStatus } from './AdvisorStatus'
-import { agentStatusLines, statusTracker, type AgentStatusLine } from './agent-status'
+import { agentStatusLines, statusTracker, type AgentStatus, type AgentStatusLine } from './agent-status'
 import { Narration } from './Narration'
 import { copyText, DRAW_ALL_UP_TO, FIRST_DRAWN, foldTranscript, ROW_ESTIMATE, rowFor, rowOrder, rowWindow, spanOf, stepOf, subagentSteps, toolSegments, type SubagentRun, type SubagentStep, type ToolCall, type TranscriptItem } from './fold'
 import { formatDuration } from './format'
@@ -345,6 +345,16 @@ function json(value: unknown): string {
  */
 const NO_SUBAGENT_LINES: ReadonlyMap<string, AgentStatusLine> = new Map()
 const SubagentLines = createContext<ReadonlyMap<string, AgentStatusLine>>(NO_SUBAGENT_LINES)
+
+/** The status line at the end of a live Session's transcript (worfy-agent-activity ticket 03): quieter than the rows. */
+const SESSION_LINE = { color: 'var(--text-secondary)', fontSize: 'var(--text-12)' } as const
+
+/**
+ * Whether a Session's turn runs: main says `busy` (`working`), or the turn waits for the user's answer to a request
+ * (`needs_permission`), which the status knows from the request's event: the Session view passes `busy` only, the state
+ * a Product Session's line is shown in.
+ */
+const turnRuns = (working: boolean, status: AgentStatus): boolean => working || status.waiting.length > 0
 
 /** While a Subagent with a status line runs, «running» gives the line its room, as much as the row can spare. */
 const STEP_STATUS = { flex: '0 1 auto', minWidth: 0, maxWidth: '60%' } as const
@@ -976,6 +986,10 @@ export function Transcript(props: TranscriptProps) {
   // open row (worfy-agent-activity ticket 05).
   const steps = useSubagentSteps(sessionId)
   const subagentLines = useMemo(() => (live && agentStatus !== null ? agentStatusLines(agentStatus, steps).subagents : NO_SUBAGENT_LINES), [live, agentStatus, steps])
+  // What the agent of a live Session does now, at the end of its transcript (worfy-agent-activity ticket 03): the main
+  // thread's line while a turn runs, or while it waits for the user's answer to a request of that turn. A Product
+  // Session keeps its own line (`status` above) and gets no second one.
+  const sessionLine = useMemo(() => (!inProduct && live && agentStatus !== null && turnRuns(working, agentStatus) ? advisorLine(agentStatus) : null), [inProduct, live, working, agentStatus])
   const now = useToday()
   const [lines] = useState(() => new Map<string, LineState>())
   const log = useRef<HTMLDivElement>(null)
@@ -1418,6 +1432,16 @@ export function Transcript(props: TranscriptProps) {
         {status !== null ? <AdvisorStatus status={status} /> : null}
         {status !== null && narration !== null && narration.lines.length > 0 ? <Narration lines={narration.lines} first={narration.first} /> : null}
         {product !== null && endChips !== undefined ? <NodeChips projectId={product} chips={endChips} /> : null}
+      </div>,
+    )
+  }
+  // The end of any other live Session's transcript while a turn runs: one line, what its agent does now and for how long.
+  if (sessionLine !== null) {
+    rows.push(
+      <div key="status" className="w-tr__item" role="status" data-testid="session-status-end">
+        <Row testId="session-status">
+          <SubagentStatusLine line={sessionLine} testId="session-status-line" style={SESSION_LINE} />
+        </Row>
       </div>,
     )
   }
