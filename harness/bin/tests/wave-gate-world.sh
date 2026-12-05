@@ -52,9 +52,14 @@ mt() { node -e 'try{process.stdout.write(String(Math.floor(require("fs").statSyn
 [ -f "$GATE_DIR/lockwatch" ] && { m0="$(mt "$GATE_LOCK")"; echo "start $m0" >>"$GATE_DIR/lockwatch"; }
 # On Windows wave-gate is not $PPID (the gate stand-in, a node process, runs this stub): its Windows pid is the
 # last line the stand-in appended to $STAND_IN_PARENTS, and Git Bash reaches a native process by that pid only
-# through kill -f -W.
+# through Windows. Not with kill -f -W: when its target outlives the signal by 200 ms it walks the Windows processes
+# by the parent pid each recorded at its start and sends SIGKILL to every MSYS process-group leader it meets, those
+# of other tests too (KILL_F in wave-gate-heartbeat.test.sh). Win32_Process.Terminate ends that one process
+# (TerminateProcess) with the exit code kill -f gave it: 128 + the signal, 137 for KILL (wave-gate-merge.test.sh).
 if [ -f "$GATE_DIR/kill$n" ]; then
-  if [ -s "${STAND_IN_PARENTS:-}" ]; then /usr/bin/kill -f -W -"$(cat "$GATE_DIR/kill$n")" "$(tail -n 1 "$STAND_IN_PARENTS")"
+  if [ -s "${STAND_IN_PARENTS:-}" ]; then
+    code=$((128 + $(kill -l "$(cat "$GATE_DIR/kill$n")")))
+    powershell.exe -NoProfile -NonInteractive -Command "Get-CimInstance Win32_Process -Filter 'ProcessId=$(tail -n 1 "$STAND_IN_PARENTS")' | Invoke-CimMethod -MethodName Terminate -Arguments @{ Reason = [uint32]$code }" >/dev/null 2>&1
   else kill -"$(cat "$GATE_DIR/kill$n")" "$PPID"; fi
   # a killed wave-gate's gate may outlive it: with $GATE_DIR/hold it goes on while that file exists (at most 30 s)
   sleep 1; i=150; while [ -f "$GATE_DIR/hold" ] && [ "$i" -gt 0 ]; do sleep 0.2; i=$((i - 1)); done; exit 0
@@ -255,7 +260,10 @@ descendants() {
 # SIGTERM, and with SIGKILL 2 s later; rc says which it took, and the case fails instead of hanging the file. Its
 # whole tree goes with it (the gate, git, a heartbeat): the tree is read before the run is signalled, since its
 # children lose their parent once it ends, gets SIGTERM with it, and what of it still runs 2 s later gets SIGKILL
-# (in Git Bash through Windows, kill -f, as run_each in wave-gate.test.sh ends a heartbeat).
+# (kill -KILL by MSYS pid, never through Windows with kill -f: KILL_F in wave-gate-heartbeat.test.sh). In Git Bash a
+# process of the tree that exec'ed a native program (git) and waits for it is ended by the runtime through the same
+# walk of Windows processes as kill -f (dosig in the runtime's exceptions.cc); the SIGTERM above takes that path
+# already.
 # shortcut: a process the tree starts between the `ps` and the signal is not found; redo if a case leaves one behind.
 gone() { ! kill -0 "$1" 2>/dev/null; }
 all_gone() { local p; for p in "$@"; do gone "$p" || return 1; done; }
@@ -268,7 +276,7 @@ finish() {
     if [ -n "$tree" ] && ! until_ok 2 all_gone $tree; then
         for p in $tree; do
             gone "$p" && continue
-            if [ -e "/proc/$p/winpid" ]; then /usr/bin/kill -f -9 "$p" 2>/dev/null; else kill -KILL "$p" 2>/dev/null; fi
+            kill -KILL "$p" 2>/dev/null
         done
     fi
     wait "$1" 2>/dev/null
