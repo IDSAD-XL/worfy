@@ -72,7 +72,7 @@ export function outcomeWords(outcome: ScheduledRun['outcome']): string {
     case 'timed-out':
       return 'Timed out after 2 hours'
     case 'interrupted':
-      return 'Interrupted: worfy was closed for more than an hour'
+      return 'Interrupted: worfy restarted during the run and did not continue it'
     case 'skipped':
       return `Skipped: ${outcome.reason}${outcome.detail === undefined ? '' : ` (${outcome.detail})`}`
     case 'missed':

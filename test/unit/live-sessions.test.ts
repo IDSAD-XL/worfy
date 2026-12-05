@@ -365,9 +365,31 @@ describe('LiveSessions', () => {
     } finally {
       unmarkRunSession('run-1')
     }
+    // Given back (Session.becomeAttended): attended from now on, a person's.
+    registry.sessions.set('run-1', { sdkId: 'sdk-run', unattended: false })
     registry.queue('run-1', ['next'])
     await live.settled()
     expect(recordsOf().map((each) => each.nodeId)).toEqual(['node-1', 'node-run'])
+  })
+
+  it("a run's Session resumed after a restart gets no record before the run marks it, and the file of the launch before survives (worfy-schedules ticket 16)", async () => {
+    const before = `${JSON.stringify({ version: LIVE_SESSIONS_VERSION, sessions: [record] }, null, 2)}\n`
+    writeFileSync(fileOf(), before)
+    const { registry, live } = watcher()
+    // NodeSessions.resumeScheduled: the Node's view, then the run's unattended Session in a turn — all before watch() marks it.
+    registry.sessions.set('pending-run', { sdkId: 'sdk-run', unattended: true })
+    live.node(nodeView('pending-run', 'node-run'))
+    registry.state('pending-run', 'starting')
+    registry.state('pending-run', 'busy')
+    registry.queue('pending-run', [])
+    await live.settled()
+    expect(readFileSync(fileOf(), 'utf8')).toBe(before)
+    // A person's Session of this launch writes the file: the run's Session is not among its records either.
+    registry.sessions.set('s2', { sdkId: 'sdk-2', unattended: false })
+    live.node(nodeView('s2', 'node-2'))
+    registry.state('s2', 'busy')
+    await live.settled()
+    expect(recordsOf().map((each) => each.nodeId)).toEqual(['node-2'])
   })
 
   it('a resumed Session keeps its record through its rename, and a late view with its old id', async () => {

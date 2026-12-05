@@ -132,7 +132,10 @@ export const scheduledRunSchema = z.object({
       z.object({ kind: z.literal('error'), reason: reasonText }),
       /** The run went past 2 hours. */
       z.object({ kind: z.literal('timed-out') }),
-      /** worfy was closed for more than an hour in the middle of the run. */
+      /**
+       * A restart of worfy cut the run off and it did not go on (ADR-0108, worfy-schedules ticket 16): over an hour
+       * since its last event, its 2 hours over, its Project paused, or the checks of continuity.ts said no.
+       */
       z.object({ kind: z.literal('interrupted') }),
       z.object({ kind: z.literal('skipped'), reason: z.enum(SKIP_REASONS), detail: reasonText.optional() }),
       /** `count` dates passed. */

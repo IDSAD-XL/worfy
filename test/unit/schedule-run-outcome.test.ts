@@ -734,6 +734,20 @@ describe('ScheduledRuns: the record a restart reads (worfy-schedules ticket 16)'
     expect(settled).toBe('cut off')
   })
 
+  it('worfy quits under the run and its Session fails first (Session.fail sends `error`): the line stays cut off too', async () => {
+    let departing = false
+    const h = harness({ departing: () => departing })
+    await h.runs.start(SCHEDULE_ID, 'scheduled', PLANNED)
+    departing = true
+    h.session.emit(at({ type: 'state', state: 'error', error: 'the process was killed' }))
+    await vi.waitFor(() => expect(h.runs.running(SCHEDULE_ID)).toBe(false))
+    expect(h.lines.at(-1)).toMatchObject({ outcome: null, endedAt: null })
+    expect(h.notes).toEqual([])
+    // The close that follows the failure changes nothing.
+    h.session.emit(at({ type: 'state', state: 'closed', error: null }))
+    expect(h.lines.at(-1)).toMatchObject({ outcome: null })
+  })
+
   it('a turn that ends while worfy quits ends the run as ever', async () => {
     const h = harness({ departing: () => true })
     const { ended } = await h.runs.start(SCHEDULE_ID, 'scheduled', PLANNED)

@@ -544,7 +544,7 @@ describe('the history', () => {
     [{ kind: 'needs-you', reason: 'sign in to Codex' }, 'Needs you: sign in to Codex'],
     [{ kind: 'error', reason: 'the API answered 500' }, 'Error: the API answered 500'],
     [{ kind: 'timed-out' }, 'Timed out after 2 hours'],
-    [{ kind: 'interrupted' }, 'Interrupted: worfy was closed for more than an hour'],
+    [{ kind: 'interrupted' }, 'Interrupted: worfy restarted during the run and did not continue it'],
     [{ kind: 'skipped', reason: 'Limits', detail: '5-hour window 84 % ≥ 80 %' }, 'Skipped: Limits (5-hour window 84 % ≥ 80 %)'],
     [{ kind: 'skipped', reason: 'previous run still in progress' }, 'Skipped: previous run still in progress'],
     [{ kind: 'missed', reason: 'worfy closed', count: 3 }, 'Missed (3): worfy closed'],
