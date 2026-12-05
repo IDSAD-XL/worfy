@@ -31,7 +31,8 @@
 //   Project's own word list (addOwnWord).
 // - The history a chat reads from the agent's own transcript holds what the model got: a value opened by Send as is,
 //   a key in a tool's result. Read by a Linked machine (ticket 10), it goes through a HistoryMasker: each value of the
-//   Session's table becomes its placeholder, and the Project's detectors mask the rest into the same table.
+//   Session's table becomes its placeholder, and the Project's detectors mask the rest into the same table; in a record
+//   (an event, a Subagent's signal) only the fields that name its kind or link it stay as they are (HistoryShape).
 import { randomUUID } from 'node:crypto'
 import { closeSync, mkdirSync, openSync, readFileSync, readSync, statSync, writeFileSync } from 'node:fs'
 import { basename, dirname, join } from 'node:path'
@@ -220,10 +221,27 @@ export function workflowIdentifiers(
 export type HistoryMasking = Pick<SessionMasking, 'settings' | 'store'>
 
 /**
- * The fields of an event that name its kind or link it to another (`type`, `toolUseId`, …): a value of the table that is a
- * common word (a piece masked by hand) must not turn `kind: 'user'` into a placeholder. No text of the model is in them.
+ * What HistoryMasker.masked leaves as it is in a record worfy made of a transcript (an event, a Subagent's signal):
+ * `keep` — the record's own fields that name its kind or link it to another (`type`, `toolUseId`, …), so a value of the
+ * table that is a common word (a piece masked by hand) never turns `kind: 'user'` into a placeholder; `nested` — the
+ * shape of a field that holds more such records (an attachment, a hook run, a Subagent's children). The keys of the
+ * record and of its nested records are worfy's own. Every other field is the agent's text, whatever it is named: its
+ * strings and the keys of its objects are masked at any depth (a tool's `input: { id: … }` included).
  */
-const STRUCTURE: ReadonlySet<string> = new Set(['type', 'kind', 'phase', 'source', 'subtype', 'action', 'state', 'status', 'id', 'messageId', 'toolUseId', 'parentToolUseId', 'recordUuid', 'taskId', 'requestId', 'sdkType', 'vendor'])
+export interface HistoryShape {
+  readonly keep: ReadonlySet<string>
+  readonly nested?: Readonly<Record<string, HistoryShape>>
+}
+
+/** The shape of an AgentEvent (src/shared/agent/events.ts). */
+export const EVENT_SHAPE: HistoryShape = {
+  keep: new Set(['type', 'kind', 'phase', 'source', 'subtype', 'action', 'state', 'status', 'id', 'messageId', 'toolUseId', 'parentToolUseId', 'recordUuid', 'taskId', 'taskType', 'requestId', 'sdkType', 'vendor', 'permissionMode']),
+  nested: {
+    attachments: { keep: new Set(['kind', 'mediaType', 'ref', 'ext']) },
+    hook: { keep: new Set(['id', 'phase']) },
+    tasks: { keep: new Set(['taskId', 'taskType']) },
+  },
+}
 
 const collapsed = (text: string): string => text.replace(/\s+/g, ' ').trim()
 
@@ -269,20 +287,45 @@ export class HistoryMasker {
 
   /** `text` with each value of the table as its placeholder, and what the detectors find masked. */
   text(text: string): string {
-    let masked = text
-    for (const [value, placeholder] of this.known) if (masked.includes(value)) masked = masked.replaceAll(value, placeholder)
+    const known = (piece: string): string => {
+      let masked = piece
+      for (const [value, placeholder] of this.known) if (masked.includes(value)) masked = masked.replaceAll(value, placeholder)
+      return masked
+    }
+    // Between the placeholders already in the text: a value never lands inside one (`‹API_KEY_1›` and a piece `KEY`).
+    let masked = ''
+    let from = 0
+    for (const match of text.matchAll(PLACEHOLDER)) {
+      masked += known(text.slice(from, match.index)) + match[0]
+      from = match.index + match[0].length
+    }
+    masked += known(text.slice(from))
     return this.settings === null ? masked : maskAround(masked, this.keep, this.settings, this.table, false)
   }
 
-  /** `value` with every string in it masked by text(), the fields of STRUCTURE left as they are; arrays and objects copied. */
-  strings<T>(value: T): T {
-    const walk = (each: unknown, key: string | null): unknown => {
-      if (typeof each === 'string') return key !== null && STRUCTURE.has(key) ? each : this.text(each)
-      if (Array.isArray(each)) return each.map((item) => walk(item, null))
-      if (typeof each === 'object' && each !== null) return Object.fromEntries(Object.entries(each).map(([name, item]) => [name, walk(item, name)]))
+  /**
+   * `value` — a record of `shape`, or an array of them — with the agent's text masked by text(): every field but the
+   * kept ones and the nested records, at any depth, its keys included (HistoryShape). Arrays and objects are copied.
+   */
+  masked<T>(value: T, shape: HistoryShape): T {
+    const free = (each: unknown): unknown => {
+      if (typeof each === 'string') return this.text(each)
+      if (Array.isArray(each)) return each.map(free)
+      if (typeof each === 'object' && each !== null) return Object.fromEntries(Object.entries(each).map(([key, item]) => [this.text(key), free(item)]))
       return each
     }
-    return walk(value, null) as T
+    const record = (each: unknown, of: HistoryShape): unknown => {
+      if (Array.isArray(each)) return each.map((item) => record(item, of))
+      if (typeof each !== 'object' || each === null) return free(each)
+      return Object.fromEntries(
+        Object.entries(each).map(([key, item]) => {
+          const inner = of.nested?.[key]
+          if (inner !== undefined) return [key, record(item, inner)]
+          return [key, of.keep.has(key) && typeof item === 'string' ? item : free(item)]
+        }),
+      )
+    }
+    return record(value, shape) as T
   }
 
   /** Saves the table when the detectors added to it. */

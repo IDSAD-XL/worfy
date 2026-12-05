@@ -24,7 +24,9 @@ import type { Client } from '../../src/main/clients'
 import { agentHandlers, MASKING_STAYS_HERE } from '../../src/main/ipc/agent'
 import { ClaudeHomeSubscriptions, claudeHomeHandlers } from '../../src/main/ipc/claude-home'
 import { appUrlMatcher, registerIpc, type IpcMainLike } from '../../src/main/ipc/index'
-import type { CodexSessions } from '../../src/main/vendors/codex/sessions-on-canvas'
+import { NO_CODEX_SESSIONS, type CodexSessions } from '../../src/main/vendors/codex/sessions-on-canvas'
+import type { CodexSubagents } from '../../src/main/vendors/codex/subagents'
+import type { SubagentInfo } from '../../src/shared/transcript/subagents'
 import { APP_URL, INDEX_HTML } from '../app-url'
 import { createLinkIpc, LinkPeer, notOpenRefusal, type LinkIpcAdapter } from '../../src/main/link/ipc-adapter'
 import { MaskingStore, maskingFile, type MaskedSession } from '../../src/main/masking/store'
@@ -328,14 +330,42 @@ describe('the history of a Session read from the agent’s own transcript (worfy
   const line = (record: object): string => JSON.stringify({ timestamp: at, cwd: repo, gitBranch: 'main', isSidechain: false, sessionId: SESSION.id, ...record })
   const userSays = (uuid: string, content: unknown): string => line({ type: 'user', uuid, message: { role: 'user', content } })
   const agentSays = (uuid: string, content: unknown[]): string => line({ type: 'assistant', uuid, message: { id: `msg-${uuid}`, role: 'assistant', model: 'claude', content } })
-  /** What the model got: KEY opened by Send as is, TOKEN in the output of a tool, EMAIL in the agent's answer. */
+  /**
+   * What the model got: KEY opened by Send as is, TOKEN in the output of a tool, EMAIL in the agent's answer; the
+   * Agent tool's result, which `claudeHome.subagents` reads, holds TOKEN and EMAIL too.
+   */
   const records = (): string =>
     [
       userSays('u1', `deploy with ${KEY}`),
       agentSays('a1', [{ type: 'tool_use', id: 'toolu_1', name: 'Bash', input: { command: 'cat .env' } }]),
       userSays('u2', [{ type: 'tool_result', tool_use_id: 'toolu_1', content: `GITHUB_TOKEN=${TOKEN}` }]),
+      agentSays('a3', [{ type: 'tool_use', id: 'toolu_2', name: 'Agent', input: { description: 'check the deploy', subagent_type: 'general-purpose', prompt: 'check it' } }]),
+      userSays('u3', [{ type: 'tool_result', tool_use_id: 'toolu_2', content: `Checked: ${TOKEN} works, mailed ${EMAIL}` }]),
       agentSays('a2', [{ type: 'text', text: `Deployed; the report went to ${EMAIL}.` }]),
     ].join('\n') + '\n'
+  /** The Subagent tree Codex gives for its thread: the same values in a description and a summary. */
+  const codexTree: SubagentInfo[] = [
+    {
+      id: 'call_7',
+      agentId: 'thread-7',
+      toolUseId: 'call_7',
+      parentAgentId: null,
+      name: null,
+      subagentType: 'worker',
+      model: null,
+      description: `deploy with ${KEY}`,
+      status: 'done',
+      background: false,
+      startedAt: 1,
+      durationMs: 1,
+      summary: `mailed ${EMAIL}`,
+      verdict: null,
+      depth: 1,
+      transcript: false,
+      children: [],
+    },
+  ]
+  const codexSubagents: CodexSubagents = { tree: async (_root, id) => (id === CODEX.id ? codexTree : null) }
   /** A thread of Codex, as the Codex driver reads it: the same values. */
   const codexEvents = (): AgentEvent[] => [
     prompt(`deploy with ${KEY}`),
@@ -359,7 +389,8 @@ describe('the history of a Session read from the agent’s own transcript (worfy
     return [KEY, EMAIL, TOKEN].filter((value) => text.includes(value))
   }
 
-  async function history() {
+  /** `withCodex: false` — a Project without Codex, as most are: the answer of `claudeHome.sessions` has no Codex part. */
+  async function history({ withCodex = true }: { withCodex?: boolean } = {}) {
     const home = join(root, 'claude-home')
     const folder = join(home, 'projects', projectDirName(repo))
     mkdirSync(join(folder, SESSION.id, 'subagents'), { recursive: true })
@@ -379,7 +410,10 @@ describe('the history of a Session read from the agent’s own transcript (worfy
     const handlers = new Map<string, Listener>()
     const ipc: IpcMainLike = { handle: (channel, listener) => void handlers.set(channel, listener as Listener) }
     await registerIpc(ipc, {
-      modules: { './claude-home.ts': async () => claudeHomeHandlers(registry, subscriptions, undefined, () => [{ path: repo }], undefined, undefined, codex, undefined, undefined, masking) },
+      modules: {
+        './claude-home.ts': async () =>
+          claudeHomeHandlers(registry, subscriptions, undefined, () => [{ path: repo }], undefined, undefined, withCodex ? codex : NO_CODEX_SESSIONS, codexSubagents, undefined, masking),
+      },
       isTrustedSender: appUrlMatcher({ indexHtml: INDEX_HTML }),
     })
     const client = (id: string | number): Client => ({ id, send: () => undefined, isDestroyed: () => false, once: () => undefined }) as unknown as Client
@@ -471,6 +505,47 @@ describe('the history of a Session read from the agent’s own transcript (worfy
         expect(((await h.window('claudeHome.transcriptFind', find)) as { total: number }).total).toBe(1)
         expect(await h.linked('claudeHome.transcriptFind', { ...find, agentId: AGENT })).toEqual({ found: true, hits: [], total: 0, skipped: 0 })
       }
+    } finally {
+      await h.close()
+    }
+  })
+
+  it('masks the titles of a Project without Codex too', async () => {
+    const h = await history({ withCodex: false })
+    try {
+      const sessions = (await h.linked('claudeHome.sessions', { projectRoot: repo })) as { history: { sessionId: string; title?: string }[] }
+      expect(sessions.history.map((session) => session.title)).toEqual([`deploy with ${keyPlaceholder}`])
+      expect(realIn([await h.window('claudeHome.sessions', { projectRoot: repo })])).toEqual([KEY])
+    } finally {
+      await h.close()
+    }
+  })
+
+  it('gives a Linked machine the Subagents of a Session — the Agent tool’s result, a Subagent’s answer, a Codex tree — masked, asked and pushed, and a window as they are', async () => {
+    const h = await history()
+    try {
+      const claude = { projectRoot: repo, sessionId: SESSION.id }
+      const asked = await h.linked('claudeHome.subagents', claude)
+      expect(realIn([asked])).toEqual([])
+      expect(JSON.stringify(asked)).toContain(emailPlaceholder)
+      expect(JSON.stringify(asked)).toContain(placeholderOf(h.store, SESSION, TOKEN))
+      expect(realIn([await h.window('claudeHome.subagents', claude)])).toEqual([EMAIL, TOKEN])
+
+      const pushed = await h.linked('claudeHome.watchSubagents', claude)
+      await h.linked('claudeHome.unwatchSubagents', claude)
+      expect(realIn([pushed])).toEqual([])
+      expect(JSON.stringify(pushed)).toContain(emailPlaceholder)
+
+      // The list of the Project's Codex Sessions names the thread first, as the window's would.
+      await h.window('claudeHome.sessions', { projectRoot: repo })
+      const codexAsk = { projectRoot: repo, sessionId: CODEX.id }
+      const tree = await h.linked('claudeHome.subagents', codexAsk)
+      expect(realIn([tree])).toEqual([])
+      expect(JSON.stringify(tree)).toContain(placeholderOf(h.store, CODEX, KEY))
+      expect(JSON.stringify(tree)).toContain(placeholderOf(h.store, CODEX, EMAIL))
+      // The fields that name or link a Subagent stay as they are.
+      expect((tree as { tree: SubagentInfo[] }).tree[0]).toMatchObject({ id: 'call_7', agentId: 'thread-7', subagentType: 'worker', status: 'done' })
+      expect(realIn([await h.window('claudeHome.subagents', codexAsk)])).toEqual([KEY, EMAIL])
     } finally {
       await h.close()
     }

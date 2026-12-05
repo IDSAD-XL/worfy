@@ -4,7 +4,7 @@
 // an event's kind or link it stay as they are, and the Project's path is kept.
 // The keys are put together when the test runs: scripts/check-personal.mjs would see a whole one in the file.
 import { describe, expect, it, vi } from 'vitest'
-import { historyMaskers, type HistoryMasking } from '../../src/main/agent/session/masking'
+import { EVENT_SHAPE, historyMaskers, type HistoryMasking } from '../../src/main/agent/session/masking'
 import type { MaskedSession } from '../../src/main/masking/store'
 import type { AgentEvent } from '../../src/shared/agent/events'
 import type { MaskingSettings } from '../../src/shared/masking/engine'
@@ -119,13 +119,70 @@ describe('the history of a Session for a Linked machine', () => {
       { type: 'tool_result', toolUseId: 'user', content: OTHER_KEY, isError: false, parentToolUseId: 'user' },
     ]
     const masker = b.maskers(SESSION)
-    expect(masker.strings(events)).toEqual([
+    expect(masker.masked(events, EVENT_SHAPE)).toEqual([
       { type: 'notice', kind: 'user', text: 'the ‹SECRET_1› said hi' },
       { type: 'tool_use', id: 'user', name: 'Bash', input: { command: `curl -H "token: ‹API_KEY_1›" ${CWD}/‹SECRET_1›` }, parentToolUseId: null },
       { type: 'tool_result', toolUseId: 'user', content: '‹API_KEY_1›', isError: false, parentToolUseId: 'user' },
     ])
     // The events given are not changed.
     expect(events[2]).toMatchObject({ content: OTHER_KEY })
+  })
+
+  it('masks a tool’s input whole, its fields named like an event’s and the keys of its maps included', () => {
+    const b = bench(
+      () => ({ level: 'secrets' }),
+      (table) => void table.placeholderFor('API_KEY', KEY),
+    )
+    const event: AgentEvent = {
+      type: 'tool_use',
+      id: 'toolu_9',
+      name: 'mcp__vault__put',
+      input: { id: KEY, type: OTHER_KEY, status: [OTHER_KEY], answers: { [`Is ${KEY} the key?`]: 'yes' } },
+      parentToolUseId: null,
+    }
+    expect(b.maskers(SESSION).masked([event], EVENT_SHAPE)).toEqual([
+      {
+        type: 'tool_use',
+        id: 'toolu_9',
+        name: 'mcp__vault__put',
+        input: { id: '‹API_KEY_1›', type: '‹API_KEY_2›', status: ['‹API_KEY_2›'], answers: { 'Is ‹API_KEY_1› the key?': 'yes' } },
+        parentToolUseId: null,
+      },
+    ])
+  })
+
+  it('keeps the service fields of known nested places: a hook run’s id, a task’s id, an attachment’s kind', () => {
+    const b = bench(
+      () => ({ level: 'off' }),
+      // Pieces masked by hand that happen to be such values.
+      (table) => {
+        table.placeholderFor('SECRET', 'run-1')
+        table.placeholderFor('SECRET', 'task-1')
+        table.placeholderFor('SECRET', 'file')
+      },
+    )
+    const events: AgentEvent[] = [
+      { type: 'alive', hook: { id: 'run-1', phase: 'running' } },
+      { type: 'background_tasks', tasks: [{ taskId: 'task-1', taskType: 'local_bash', description: 'tail run-1' }] },
+      { type: 'notice', kind: 'user', text: 'see file', attachments: [{ kind: 'file', name: 'file.txt', ext: 'txt' }] },
+    ]
+    expect(b.maskers(SESSION).masked(events, EVENT_SHAPE)).toEqual([
+      { type: 'alive', hook: { id: 'run-1', phase: 'running' } },
+      { type: 'background_tasks', tasks: [{ taskId: 'task-1', taskType: 'local_bash', description: 'tail ‹SECRET_1›' }] },
+      { type: 'notice', kind: 'user', text: 'see ‹SECRET_3›', attachments: [{ kind: 'file', name: '‹SECRET_3›.txt', ext: 'txt' }] },
+    ])
+  })
+
+  it('never writes into a placeholder already in the text', () => {
+    const b = bench(
+      () => ({ level: 'off' }),
+      (table) => {
+        table.placeholderFor('API_KEY', KEY)
+        // A piece masked by hand that is a part of a placeholder's name.
+        table.placeholderFor('SECRET', 'KEY')
+      },
+    )
+    expect(b.maskers(SESSION).text('the KEY: ‹API_KEY_1› is the KEY')).toBe('the ‹SECRET_1›: ‹API_KEY_1› is the ‹SECRET_1›')
   })
 
   it('keeps the Project’s path, as Session.send keeps the cwd', () => {

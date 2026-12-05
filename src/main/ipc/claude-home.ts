@@ -18,12 +18,13 @@
 //
 // The history a Linked machine reads is masked (worfy-prompt-privacy ticket 10, HistoryMasker in
 // src/main/agent/session/masking.ts): the events of `claudeHome.transcript` (a Codex thread's too) and
-// `claudeHome.subagentTranscript`, the titles of `claudeHome.sessions`, the snippets and titles of
+// `claudeHome.subagentTranscript`, the texts of `claudeHome.subagents` and its push (an Agent tool's result, a
+// Subagent's answer, a Codex tree), the titles of `claudeHome.sessions`, the snippets and titles of
 // `claudeHome.search`, and the text `claudeHome.transcriptFind` counts in. A window of this Machine reads
 // it as it is: its chat shows the real values through the `local` table channel (ticket 08).
 import { resolve } from 'node:path'
 import { imageRef } from '../agent/attachments'
-import { historyMaskers, type HistoryMasker, type HistoryMasking } from '../agent/session/masking'
+import { EVENT_SHAPE, historyMaskers, type HistoryMasker, type HistoryMasking, type HistoryShape } from '../agent/session/masking'
 import { HiddenSubagents } from '../claude-home/hidden-subagents'
 import { ClaudeHomeRegistry, processGoneNow, rootPath, type ClaudeHomeChange, type ClaudeHomeWatch, type RegistryRoot } from '../claude-home/registry'
 import { SEARCH_LIMITS, TranscriptSearch, type VendorThreads } from '../claude-home/search'
@@ -369,9 +370,46 @@ const sessionOf = (vendor: string | undefined, sessionId: string): MaskedSession
 function maskedEvents<T extends { events: AgentEvent[] }>(maskers: ((session: MaskedSession) => HistoryMasker) | null, session: MaskedSession, answer: T): T {
   if (maskers === null) return answer
   const masker = maskers(session)
-  const events = masker.strings(answer.events)
+  const events = masker.masked(answer.events, EVENT_SHAPE)
   masker.save()
   return { ...answer, events }
+}
+
+/** A Subagent signal (src/shared/transcript/subagents.ts): its kind, ids and type stay; a result, a description, a name are the agent's text. */
+const SIGNAL_SHAPE: HistoryShape = { keep: new Set(['kind', 'toolUseId', 'parentToolUseId', 'agentId', 'subagentType', 'model', 'status']) }
+
+/** A Subagent's files: its last answer and its workflow run's result are text; `meta` keeps its ids and type. */
+const FILE_SHAPE: HistoryShape = {
+  keep: new Set(['agentId', 'model']),
+  nested: {
+    meta: { keep: new Set(['agentType', 'model', 'toolUseId', 'parentAgentId', 'requestShape']) },
+    signals: SIGNAL_SHAPE,
+    workflow: { keep: new Set(['runId', 'label', 'phase', 'end']) },
+  },
+}
+
+/** A Subagent of a tree read from a Vendor (Codex): a description, a name and a summary are text; its children are the same. */
+const INFO_SHAPE: HistoryShape = {
+  keep: new Set(['id', 'agentId', 'toolUseId', 'parentAgentId', 'subagentType', 'model', 'status', 'verdict']),
+  nested: {
+    get children(): HistoryShape {
+      return INFO_SHAPE
+    },
+  },
+}
+
+/** `answer` of `claudeHome.subagents` with its texts masked by the masker of `session`; as it is without `maskers`. */
+function maskedSubagents(maskers: ((session: MaskedSession) => HistoryMasker) | null, session: MaskedSession, answer: SubagentsAnswer): SubagentsAnswer {
+  if (maskers === null) return answer
+  const masker = maskers(session)
+  const masked: SubagentsAnswer = {
+    ...answer,
+    signals: masker.masked(answer.signals, SIGNAL_SHAPE),
+    files: masker.masked(answer.files, FILE_SHAPE),
+    ...(answer.tree === undefined ? {} : { tree: masker.masked(answer.tree, INFO_SHAPE) }),
+  }
+  masker.save()
+  return masked
 }
 
 /** `title` of the Session `sessionId` of `vendor`, masked by that Session's masker. */
@@ -428,17 +466,18 @@ export function claudeHomeHandlers(
     return { path: root, gitAt: checked }
   }
   const liveOf = async (projectRoot: string, event: { readonly sender?: unknown }): Promise<{ live: LiveSession[] }> => ({ live: await registry.live(await rootOf(projectRoot, event)) })
-  const subagentsOf = async (root: RegistryRoot, sessionId: string, path: string | null, remote: boolean): Promise<SubagentsAnswer> => {
+  const subagentsOf = async (root: RegistryRoot, sessionId: string, path: string | null, caller: { readonly sender?: unknown }): Promise<SubagentsAnswer> => {
+    const maskers = await maskersFor(caller, root)
     let answer: SubagentsAnswer
-    if (path !== null) answer = { found: true, ...(await subagents.session(path)) }
+    if (path !== null) answer = maskedSubagents(maskers, { vendor: 'claude', id: sessionId }, { found: true, ...(await subagents.session(path)) })
     else {
       // A Codex thread of the Project: only one the last list of its Codex Sessions named.
       const tree = await codexSubagents.tree(rootPath(root), sessionId)
       if (tree === null) return { found: false, signals: [], files: [] }
-      answer = { found: true, signals: [], files: [], tree }
+      answer = maskedSubagents(maskers, { vendor: 'codex', id: sessionId }, { found: true, signals: [], files: [], tree })
     }
     // A window's own main has no limit; a link connection has (LINK_MAX_PAYLOAD).
-    return remote ? fitSubagentsAnswer(answer, SUBAGENTS_LINK_BYTES) : answer
+    return isRemoteCall(caller) ? fitSubagentsAnswer(answer, SUBAGENTS_LINK_BYTES) : answer
   }
   /** The reads under way that may be canceled, by client and name. */
   const reads = new Map<string, AbortController>()
@@ -473,7 +512,7 @@ export function claudeHomeHandlers(
         topics: transcriptTopics(sessionId),
         read: async (fresh) => {
           const root = await rootOf(projectRoot, caller)
-          return subagentsOf(root, sessionId, await transcript.path(root, fresh), isRemoteCall(caller))
+          return subagentsOf(root, sessionId, await transcript.path(root, fresh), caller)
         },
         allowed: () => rootOf(projectRoot, caller),
         pace: ({ tree, processStartedAt }) => {
@@ -524,7 +563,7 @@ export function claudeHomeHandlers(
     }),
     defineHandler(claudeHomeSubagents, async ({ projectRoot, sessionId }, { event }) => {
       const root = await rootOf(projectRoot, event)
-      return subagentsOf(root, sessionId, await registry.transcriptPath(root, sessionId), isRemoteCall(event))
+      return subagentsOf(root, sessionId, await registry.transcriptPath(root, sessionId), event)
     }),
     defineHandler(claudeHomeWatchSubagents, subagentsPush.watch),
     defineHandler(claudeHomeUnwatchSubagents, subagentsPush.unwatch),
