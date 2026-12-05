@@ -115,39 +115,64 @@ git -C "$HARNESS_HOME" commit -q -m base
 
 # --- --facts: only reads -------------------------------------------------------------------
 # Skill connect-project runs --facts itself in a terminal, before the user says yes to anything: it must
-# write nothing in the Harness home (files, hashes, HEAD) or anywhere else under HOME.
-home_files() { (cd "$HOME" && find . -path ./.claude/worfy-harness/.git -prune -o -print | sort); }
+# write nothing in the repositories (inside .git too: a `git config` or a ref shows in no `git status`), in the
+# Harness home (files, hashes, HEAD) or anywhere else under HOME.
+# tree_state <folder> [find tests]: every folder (ending in /) and file (with its contents' hash) under the folder;
+# the find tests skip parts of it (-path ./x -prune -o).
+tree_state() {
+    local dir="$1"
+    shift
+    (cd "$dir" && find . "$@" -print | sort | node -e 'const fs = require("node:fs"), crypto = require("node:crypto"); for (const f of fs.readFileSync(0, "utf8").split("\n").filter(Boolean)) process.stdout.write(fs.statSync(f).isDirectory() ? f + "/\n" : f + " " + crypto.createHash("sha1").update(fs.readFileSync(f)).digest("hex").slice(0, 12) + "\n")')
+}
+home_files() { tree_state "$HOME"; }
 facts_hh_before="$(state)"
 facts_home_before="$(home_files)"
+# Every fixture repository is made before the first --facts call, and its .git is taken then.
 repo "$T/f-remote"
 git -C "$T/f-remote" remote add origin "https://someone:s3cret@example.com/acme/shop.git"
 git -C "$T/f-remote" remote add upstream "git@example.com:acme/shop.git"
+repo "$T/f-plain"
+mkdir -p "$T/f-ws" "$T/f-none/docs"
+repo "$T/f-ws/api"
+repo "$T/f-ws/web"
+mkdir -p "$T/f-ws/notes"
+git_remote_before="$(tree_state "$T/f-remote/.git")"
+git_plain_before="$(tree_state "$T/f-plain/.git")"
+git_api_before="$(tree_state "$T/f-ws/api/.git")"
+git_web_before="$(tree_state "$T/f-ws/web/.git")"
+ws_before="$(tree_state "$T/f-ws" -path ./api/.git -prune -o -path ./web/.git -prune -o)"
 check "--facts of a repository: kind git" 0 '"kind": "git"' "$CONNECT" --facts "$T/f-remote"
 check "--facts names origin without the credentials" 0 '"origin": "https://example.com/acme/shop.git"' "$CONNECT" --facts "$T/f-remote"
 check "--facts never prints the password" 1 "" bash -c '"$1" --facts "$2" | grep -q s3cret' _ "$CONNECT" "$T/f-remote"
 check "--facts lists every remote" 0 '"name": "upstream"' "$CONNECT" --facts "$T/f-remote"
 check "--facts: the default branch without origin/HEAD is the local main" 0 '"defaultBranch": "main"' "$CONNECT" --facts "$T/f-remote"
+[ "$(tree_state "$T/f-remote/.git")" = "$git_remote_before" ] && ok "--facts wrote nothing inside f-remote/.git (before origin/HEAD)" \
+    || bad "--facts changed f-remote/.git: $(diff <(printf '%s\n' "$git_remote_before") <(tree_state "$T/f-remote/.git") | head -5)"
+# The test's own change of the repository: the snapshot is taken again after it.
 git -C "$T/f-remote" symbolic-ref refs/remotes/origin/HEAD refs/remotes/origin/trunk
-check "--facts: the default branch follows origin/HEAD" 0 '"defaultBranch": "trunk"' "$CONNECT" --facts "$T/f-remote"
 mkdir -p "$T/f-remote/src"
+git_remote_before="$(tree_state "$T/f-remote/.git")"
+check "--facts: the default branch follows origin/HEAD" 0 '"defaultBranch": "trunk"' "$CONNECT" --facts "$T/f-remote"
 check "--facts of a subfolder answers for the repository root" 0 "\"folder\": \"$(jpath "$T/f-remote")\"" "$CONNECT" --facts "$T/f-remote/src"
-repo "$T/f-plain"
 check "--facts of a repository without remotes: none, origin null" 0 '"remotes": [],' "$CONNECT" --facts "$T/f-plain"
 check "--facts of a repository without remotes: origin null" 0 '"origin": null' "$CONNECT" --facts "$T/f-plain"
-mkdir -p "$T/f-ws"
-repo "$T/f-ws/api"
-repo "$T/f-ws/web"
-mkdir -p "$T/f-ws/notes"
-ws_before="$(cd "$T/f-ws" && find . -path ./api/.git -prune -o -path ./web/.git -prune -o -print | sort)"
 check "--facts of a folder above two repositories: multi-repo" 0 '"kind": "multi-repo"' "$CONNECT" --facts "$T/f-ws"
 check "--facts lists both repositories" 0 "$(jpath "$T/f-ws/web")" "$CONNECT" --facts "$T/f-ws"
-mkdir -p "$T/f-none/docs"
 check "--facts of a folder without repositories is exit 1" 1 "holds no repositories" "$CONNECT" --facts "$T/f-none"
 check "--facts without a folder is exit 2" 2 "" "$CONNECT" --facts
+# Inside .git, before any `git status` of the test: git status itself may refresh the index.
+[ "$(tree_state "$T/f-remote/.git")" = "$git_remote_before" ] && ok "--facts wrote nothing inside f-remote/.git" \
+    || bad "--facts changed f-remote/.git: $(diff <(printf '%s\n' "$git_remote_before") <(tree_state "$T/f-remote/.git") | head -5)"
+[ "$(tree_state "$T/f-plain/.git")" = "$git_plain_before" ] && ok "--facts wrote nothing inside f-plain/.git" \
+    || bad "--facts changed f-plain/.git: $(diff <(printf '%s\n' "$git_plain_before") <(tree_state "$T/f-plain/.git") | head -5)"
+[ "$(tree_state "$T/f-ws/api/.git")" = "$git_api_before" ] && ok "--facts wrote nothing inside f-ws/api/.git" \
+    || bad "--facts changed f-ws/api/.git: $(diff <(printf '%s\n' "$git_api_before") <(tree_state "$T/f-ws/api/.git") | head -5)"
+[ "$(tree_state "$T/f-ws/web/.git")" = "$git_web_before" ] && ok "--facts wrote nothing inside f-ws/web/.git" \
+    || bad "--facts changed f-ws/web/.git: $(diff <(printf '%s\n' "$git_web_before") <(tree_state "$T/f-ws/web/.git") | head -5)"
 for r in f-remote f-plain f-ws/api f-ws/web; do
     [ -z "$(git -C "$T/$r" status --porcelain --ignored --untracked-files=all)" ] && ok "--facts left $r clean" || bad "--facts changed $r"
 done
-[ "$(cd "$T/f-ws" && find . -path ./api/.git -prune -o -path ./web/.git -prune -o -print | sort)" = "$ws_before" ] \
+[ "$(tree_state "$T/f-ws" -path ./api/.git -prune -o -path ./web/.git -prune -o)" = "$ws_before" ] \
     && ok "--facts wrote nothing in the folder above the repositories" || bad "--facts changed $T/f-ws"
 [ "$(state)" = "$facts_hh_before" ] && ok "--facts wrote nothing in the Harness home (files, contents, HEAD)" \
     || bad "--facts changed the Harness home: $(diff <(printf '%s\n' "$facts_hh_before") <(state) | head -5)"
@@ -307,7 +332,6 @@ skill_text "$SKILL" "$T/connect-skill.md" || bad "cannot assemble $SKILL"
 ST="$T/connect-skill.md"
 terminal="$(sed -n '/^## Without `--draft-only`/,$p' "$ST")"
 worfy_only="$(sed -n '/^## With `--draft-only`/,/^## Without `--draft-only`/p' "$ST")"
-before_terminal="$(sed -n '1,/^## Without `--draft-only`/p' "$ST")"
 facts_cmd='"${CLAUDE_PLUGIN_ROOT}/bin/project-connect" --facts <folder>'
 # line_of <text> <fixed string>: the number of the first line holding it, or 0.
 line_of() { local n; n="$(grep -nF -- "$2" <<<"$1" | head -1 | cut -d: -f1)"; echo "${n:-0}"; }
@@ -316,8 +340,9 @@ line_of() { local n; n="$(grep -nF -- "$2" <<<"$1" | head -1 | cut -d: -f1)"; ec
 [[ "$terminal" == *"$facts_cmd; echo \"EXIT=\$?\""* ]] && ok "the terminal part runs --facts itself, with its exit code" \
     || bad "the terminal part does not run $facts_cmd"
 [[ "$worfy_only" == *"no Bash"* ]] && ok "the --draft-only part runs no Bash: worfy gives the facts" || bad "the --draft-only part: [$worfy_only]"
-[[ "$before_terminal" == *'**Read, Glob and Grep only**'* && "$before_terminal" == *'`--facts` is the one command'* ]] \
-    && ok "drafting stays Read, Glob and Grep, with --facts the one exception" || bad "the drafting rule: $(grep -n 'Glob and Grep' "$ST")"
+drafting="$(sed -n '/^## You only read files/,/^## /p' "$ST" | tr '\n' ' ')"
+[[ "$drafting" == *'**Read, Glob and Grep only**'* && "$drafting" == *'Two commands break this rule, both only read and only in a terminal: `--facts` and `gh auth status`'* ]] \
+    && ok "drafting stays Read, Glob and Grep, and names both terminal exceptions: --facts and gh auth status" || bad "the drafting rule: [$drafting]"
 n_status="$(line_of "$terminal" 'gh auth status; echo "EXIT=$?"')"
 n_account="$(line_of "$terminal" '`profile.github.account`')"
 n_show="$(line_of "$terminal" '. Show the draft:')"
@@ -334,6 +359,16 @@ n_write="$(line_of "$terminal" "project-connect\" <<'JSON'")"
     || bad "terminal order: facts $n_facts, account $n_status, show $n_show, check $n_check, yes $n_yes, write $n_write"
 [[ "$terminal" == *'never `gh auth login`, `gh auth switch`, `gh auth logout` or `--show-token`'* ]] \
     && ok "the account question changes no gh login and prints no token" || bad "the terminal part does not forbid gh auth changes"
+# Not only forbidden once: no other line of the terminal part tells to run them.
+gh_change_lines="$(grep -nE 'gh auth (login|switch|logout)|--show-token' <<<"$terminal" | grep -v 'never')"
+[ -z "$gh_change_lines" ] && ok "the terminal part names gh auth login/switch/logout and --show-token only on a line with never" \
+    || bad "the terminal part names a gh login change outside a never: [$gh_change_lines]"
+[[ "$terminal" == *'Offer each `github.com` account that gh itself stores'* && "$terminal" == *'Leave out a login'* && "$terminal" == *'from `GH_TOKEN` or `GITHUB_TOKEN` and any other host'* ]] \
+    && ok "the account question offers only the github.com accounts gh stores, the ones gh auth token -u knows" \
+    || bad "the terminal part does not limit the offer to stored github.com accounts"
+account_rule="$(grep -A2 '^- `github.account` — ' "$ST" | tr '\n' ' ')"
+[[ "$account_rule" == *'`null` with `--draft-only`'* ]] && ok "the draft's github.account is null with --draft-only" \
+    || bad "the github.account rule does not pin null with --draft-only: [$account_rule]"
 [[ "$terminal" == *"Full and Silent mode go through the same steps"* ]] && ok "a Silent project connects in the terminal the same way" \
     || bad "the terminal part does not say Silent mode goes the same way"
 [[ "$terminal" == *'profile-set" -C <folder> --field github.account'* ]] && ok "the terminal part names profile-set for a later change of the account" \

@@ -30,8 +30,8 @@ The result is a **draft**: one JSON object `{ profile, rules, gate }` by the sch
 
 Nothing is written while the draft is made — not in the project, not in `~/.claude`, not in
 `$HARNESS_HOME`. The draft is made with **Read, Glob and Grep only**: no git command, no install, no
-build, no test run; the commands go into the draft as text. `--facts` is the one command that
-breaks this rule, and only in a terminal.
+build, no test run; the commands go into the draft as text. Two commands break this rule, both only
+read and only in a terminal: `--facts` and `gh auth status` (steps 1 and 2 of "Without `--draft-only`").
 
 What only a command could tell — the kind of the folder, and per repository its current and default
 branch, whether it has commits, its remotes and `origin` — comes as **facts**: the JSON of
@@ -124,7 +124,10 @@ differ.
    folder, or neither a git repository nor a folder above two or more) — tell the user and stop. Then read the files and
    make the draft.
 2. GitHub account: `gh auth status; echo "EXIT=$?"` only reads — never `gh auth login`, `gh auth switch`, `gh auth logout` or `--show-token`:
-   other sessions use the global account. Offer each account it names as logged in, and "none".
+   other sessions use the global account. Offer each `github.com` account that gh itself stores —
+   logged in with `(keyring)`, or with the path of gh's config file — and "none". Leave out a login
+   from `GH_TOKEN` or `GITHUB_TOKEN` and any other host: the plugin's session hook takes the token
+   with `gh auth token -u <login>`, which knows only the stored `github.com` accounts.
    The login the user picks goes into the draft as `profile.github.account`; "none", no `gh` or no
    login — `null`, and say that agents then use whatever `gh` account is active.
 3. Show the draft: the profile fields that matter (name, mode, Workflow folder, commands, gate
