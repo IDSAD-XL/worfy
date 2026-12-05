@@ -140,3 +140,96 @@ Renderer: путь «view отличается только версией» в 
    Ответ: она отбрасывает view с номером не больше известного; номера по-прежнему растут на каждый отосланный view, их
    просто меньше.
    Строки: `src/main/agent/node-sessions.ts:860-861`
+
+## 7. Что нашёл review и что осталось
+
+> VERIFIED
+>
+> Round 1 of worfy-polish/217 on head 30eff29f586d527b5c2636804723f33efe810ef5. Two lenses: correctness and consumers.
+>
+> **Consumers.** `setView` now returns at `src/main/agent/node-sessions.ts:859`, before `publish`, for a view that differs only in `version`. So a text delta no longer causes:
+> - `sessions.changed` to every window and every Link client;
+> - a `live-sessions` write (zod `safeParse` + `JSON.stringify`, `src/main/agent/live-sessions.ts:201-211,324-338`);
+> - a call to the asks hub listeners.
+>
+> No other channel carries the same view per delta: `orchestrator.changed` already drops unchanged views (`sameView`, `orchestrator.ts:1006`), and `agent.event` stays because it carries the text. The two `same` functions (main `:181-187`, renderer `:20-26`) match line by line.
+>
+> **Correctness.** The view has no field that depends on time or on the event stream (`src/shared/ipc/sessions.ts:100-126`), so no displayed field stops updating. `lastEventAt` comes from registry events, not from the view. Only the renderer's stale-view check reads `version`. A late `sessions.views` answer carries the same version and content, and the renderer drops it. A new window, a reload and a Link window all get the latest view.
+>
+> **Noted (low)**
+> - `node-sessions.ts:185`: the mutant without the key-count check survives, and no code path produces the view pair it would get wrong. A unit test on `same({a:1},{a:1,b:2})` is optional.
+> - `src/main/asks/app.ts:54` and `test/unit/session-node-views.test.tsx:2-3`: the comments still say a view is sent on every event.
+> - «Итог», measurement: the fixture replaced `publish` with one `v8.serialize`, so the «before» cost per delta is understated.
+>
+> Commands: vitest on 18 files that import the module or read views: 503/503, exit 0. vitest on node-sessions, session-node-views, asks-hub and live-sessions: 85 tests, exit 0. Mutants: 2 red (exit 1), 1 survived (the key count, see above).
+> Not verified: IPC delivery in Chromium and the `[frames]` lines (e2e, CI only).
+>
+> Review depth: medium — ticket header
+> Review tokens: 190452
+
+Code: `src/main/agent/node-sessions.ts:859-859` · key lines: 859
+
+```ts
+    if (last !== undefined && sameButVersion(last, view)) return
+```
+
+Code: `src/main/agent/live-sessions.ts:201-211` · key lines: 201
+
+```ts
+  private own(given: string | null, owner: Owner): void {
+    const sessionId = given === null ? null : this.current(given)
+    const before = this.nodeSessions.get(owner.nodeId)
+    if (before !== undefined && before !== sessionId) this.owners.delete(before)
+    if (sessionId === null) this.nodeSessions.delete(owner.nodeId)
+    else {
+      this.nodeSessions.set(owner.nodeId, sessionId)
+      this.owners.set(sessionId, owner)
+    }
+    this.schedule(owner.projectId)
+  }
+```
+
+Code: `src/shared/ipc/sessions.ts:100-126` · key lines: 100
+
+```ts
+export const sessionNodeViewSchema = z.object({
+  projectId,
+  nodeId,
+  /** The Vendor whose agent runs the Session; Claude Code in a view of a build from before worfy-multi-vendor ticket 23. */
+  vendor: vendorIdSchema.default('claude'),
+  /** The SessionKind; absent on a plain Session. */
+  kind: sessionKindSchema.optional(),
+  /** The live Session's id for the `agent.*` channels: temporary until Claude Code reports its own. */
+  sessionId: z.string().min(1),
+  /** The SDK session: the one resumed, or the one Claude Code reported; null for a new one before its first turn. */
+  sdkSessionId: z.string().min(1).nullable(),
+  state: sessionState,
+  /** Why the Session is in `error`. */
+  error: z.string().nullable(),
+  /** Where the Session runs: as asked, then as Claude Code reported it in system/init. */
+  cwd: z.string().min(1),
+  /** The model of the last system/init. */
+  model: z.string().nullable(),
+  /**
+   * Set on a closed view while a restart of worfy cut the Session off and worfy did not continue it by itself
+   * (worfy-continuity ticket 05, src/main/agent/continuity.ts): when worfy started again and why it did not continue.
+   * The Node shows «Interrupted by restart» and Continue until the Session starts again.
+   */
+  restart: z.object({ at: z.number().int().nonnegative(), reason: z.string() }).optional(),
+  /** Grows with every change of any view in this run of the app: of two views, the larger is newer. */
+  version: z.number().int().nonnegative(),
+})
+```
+
+Code: `src/main/asks/app.ts:54-54` · key lines: 54
+
+```ts
+ * A view is published at every event of its Session; only a change of what the hub reads of it tells (askNodeChanges),
+```
+
+Code: `test/unit/session-node-views.test.tsx:2-3` · key lines: 2
+
+```tsx
+// follow them see them (worfy-polish ticket 214). main sends `sessions.changed` on every event of a Node's Session —
+// every text delta of a streaming answer — with the next version, mostly with nothing else changed. A view equal to
+```
