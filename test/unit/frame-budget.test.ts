@@ -8,6 +8,8 @@ import { join } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { readKnown, type KnownViolation } from '../contract/perf/budget'
 import {
+  CPU_SAMPLE_MS,
+  cpuInMain,
   FRAME_BUDGET,
   frameBudgetMode,
   frameNoiseDecision,
@@ -15,6 +17,7 @@ import {
   FRAMES_SCENARIO,
   FRAMES_SUBAGENTS,
   frameStats,
+  gpuStatusLine,
   judgeFrames,
   NOISE_WINDOWS,
   onTimeMs,
@@ -25,8 +28,10 @@ import {
   slowFrameLines,
   STEP_EVERY,
   streamingScript,
+  watchCpuInMain,
   watchInWindow,
   watchSentInMain,
+  type CpuSample,
   type LongAnimationFrame,
   type SlowFrame,
 } from '../e2e/frame-budget'
@@ -328,6 +333,84 @@ describe('what came in a slow frame (worfy-polish ticket 214)', () => {
       ['401.4', 'ticket'],
       ['150', 'canvas'],
     ])
+  })
+
+  describe('the CPU of the processes around it', () => {
+    /** A sample of the app's processes `at` ms after the frame's start: pid, type and CPU seconds since it started. */
+    const sample = (at: number, processes: [number, string, number][]): CpuSample => ({ at: AT + at, processes: processes.map(([pid, type, seconds]) => ({ pid, type, seconds })) })
+    const samples = [
+      sample(-200, [[1, 'Browser', 10], [2, 'Tab', 20], [3, 'GPU', 30]]),
+      // The last sample at or before the frame's start, and the first at or after its end: 500 ms apart.
+      sample(-50, [[1, 'Browser', 10], [2, 'Tab', 20], [6, 'Tab', 3], [3, 'GPU', 30], [4, 'Utility', 1], [9, 'Utility', 5]]),
+      sample(200, [[1, 'Browser', 10.01], [2, 'Tab', 20.05], [6, 'Tab', 3.02], [3, 'GPU', 30.2], [4, 'Utility', 1], [9, 'Utility', 5]]),
+      sample(450, [[1, 'Browser', 10.025], [2, 'Tab', 20.1], [6, 'Tab', 3.05], [3, 'GPU', 30.45], [4, 'Utility', 1.005], [5, 'Utility', 7]]),
+      sample(600, [[1, 'Browser', 99], [2, 'Tab', 99], [3, 'GPU', 99]]),
+    ]
+
+    it('names the CPU each kind of process used over the samples around the frame, the busiest first; 100 % is one core', () => {
+      const [line] = slowFrameLines([frame], { events: [], longFrames: [], mainBlocks: [], cpu: samples })
+      // gpu 0.45 s of 0.5 s, renderer 0.1 s and 0.05 s of two processes, main 0.025 s; utility: only pid 4 lived through both samples.
+      expect(line).toMatch(/; main: no block over 200 ms; cpu over the 500 ms around it: gpu 90 %, renderer 30 %, main 5 %, utility 1 %$/)
+    })
+
+    it('says so when the samples do not reach around the frame, and says nothing of the CPU when it was not watched', () => {
+      expect(slowFrameLines([frame], { events: [], longFrames: [], mainBlocks: [], cpu: samples.slice(2) })[0]).toMatch(/; cpu: not sampled$/)
+      expect(slowFrameLines([frame], { events: [], longFrames: [], mainBlocks: [], cpu: samples.slice(0, 3) })[0]).toMatch(/; cpu: not sampled$/)
+      expect(slowFrameLines([frame], { events: [], longFrames: [], mainBlocks: [] })[0]).not.toContain('cpu')
+    })
+
+    it("one line names how the window's processes draw: GPU or software, by Chromium's feature status", () => {
+      expect(gpuStatusLine({ rasterization: 'enabled', gpu_compositing: 'disabled_software', '2d_canvas': 'unavailable_software' })).toBe(
+        '[frames] gpu feature status: 2d_canvas unavailable_software, gpu_compositing disabled_software, rasterization enabled',
+      )
+      expect(gpuStatusLine({})).toBe('[frames] gpu feature status: not known')
+    })
+
+    describe('the watch in main', () => {
+      // Playwright sends the function to main as its source text, with main's electron module first.
+      const asSent = <F extends (...args: never[]) => unknown>(fn: F): F => new Function(`return (${fn.toString()})`)() as F
+
+      afterEach(() => {
+        vi.useRealTimers()
+        delete (globalThis as { __worfyCpu?: unknown }).__worfyCpu
+      })
+
+      /** main's electron module as the watch sees it: app.getAppMetrics, each process a little busier every call. */
+      function fakeElectron() {
+        let calls = 0
+        const app = {
+          getAppMetrics: () => {
+            calls += 1
+            return [
+              { pid: 1, type: 'Browser', cpu: { percentCPUUsage: 0, idleWakeupsPerSecond: 0, cumulativeCPUUsage: calls } },
+              { pid: 3, type: 'GPU', cpu: { percentCPUUsage: 0, idleWakeupsPerSecond: 0, cumulativeCPUUsage: calls * 2 } },
+              { pid: 7, type: 'Utility', cpu: { percentCPUUsage: 0, idleWakeupsPerSecond: 0 } },
+            ]
+          },
+          getGPUFeatureStatus: () => ({ gpu_compositing: 'enabled', rasterization: 'enabled' }),
+        }
+        return { electron: { app }, calls: () => calls }
+      }
+
+      it(`samples the CPU of every process at once and every ${CPU_SAMPLE_MS} ms until it is read; then stops and adds the GPU feature status`, () => {
+        vi.useFakeTimers()
+        const { electron, calls } = fakeElectron()
+        const before = performance.timeOrigin + performance.now()
+        asSent(watchCpuInMain)(electron, CPU_SAMPLE_MS)
+        vi.advanceTimersByTime(CPU_SAMPLE_MS * 2 + 50)
+        const { samples, gpu } = asSent(cpuInMain)(electron)
+        expect(samples.map((each) => each.processes)).toEqual([1, 2, 3].map((n) => [{ pid: 1, type: 'Browser', seconds: n }, { pid: 3, type: 'GPU', seconds: n * 2 }]))
+        for (const each of samples) expect(each.at).toBeGreaterThanOrEqual(before)
+        expect(gpu).toEqual({ gpu_compositing: 'enabled', rasterization: 'enabled' })
+        vi.advanceTimersByTime(CPU_SAMPLE_MS * 5)
+        expect(calls()).toBe(3)
+      })
+
+      it('a main never watched has no samples', () => {
+        const { electron } = fakeElectron()
+        expect(asSent(cpuInMain)(electron).samples).toEqual([])
+      })
+    })
   })
 
   describe('the watch in the window', () => {

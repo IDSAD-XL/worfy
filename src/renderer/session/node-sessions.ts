@@ -8,16 +8,38 @@ import type { SessionNodeView } from '../../shared/ipc/sessions'
 import { invoke, subscribe } from '../ipc'
 
 interface ViewsStore {
+  /** The view of each Node; its `version` may be older than the Node's last one in `versions`. */
   byNode: Readonly<Record<string, SessionNodeView>>
+  /** The version of the last view taken of each Node. */
+  versions: Readonly<Record<string, number>>
 }
 
-const useViewsStore = create<ViewsStore>(() => ({ byNode: {} }))
+const useViewsStore = create<ViewsStore>(() => ({ byNode: {}, versions: {} }))
 
-/** Takes a view unless a newer one of the same Node is already here: answers and events race. */
+/** Equal plain data: the fields of a view are strings, numbers, null and plain objects of them. */
+function same(a: unknown, b: unknown): boolean {
+  if (Object.is(a, b)) return true
+  if (typeof a !== 'object' || typeof b !== 'object' || a === null || b === null) return false
+  const keys = Object.keys(a)
+  if (keys.length !== Object.keys(b).length) return false
+  return keys.every((key) => Object.hasOwn(b, key) && same((a as Record<string, unknown>)[key], (b as Record<string, unknown>)[key]))
+}
+
+const sameButVersion = (a: SessionNodeView, b: SessionNodeView): boolean => same({ ...a, version: 0 }, { ...b, version: 0 })
+
+/**
+ * Takes a view unless a newer one of the same Node is already here: answers and events race. main sends a view on
+ * every event of the Session, every text delta too, mostly with nothing changed but its version (worfy-polish ticket
+ * 214): such a view only moves the Node's version, and the Node keeps its view object, so the components that follow
+ * the views (every Ticket card, Session Node and the sidebar) do not draw again for it.
+ */
 export function acceptSessionNodeView(view: SessionNodeView): void {
-  const current = useViewsStore.getState().byNode[view.nodeId]
-  if (current && view.version <= current.version) return
-  useViewsStore.setState(({ byNode }) => ({ byNode: { ...byNode, [view.nodeId]: view } }))
+  const { byNode, versions } = useViewsStore.getState()
+  const known = versions[view.nodeId]
+  if (known !== undefined && view.version <= known) return
+  const current = byNode[view.nodeId]
+  if (current !== undefined && sameButVersion(current, view)) useViewsStore.setState({ versions: { ...versions, [view.nodeId]: view.version } })
+  else useViewsStore.setState({ byNode: { ...byNode, [view.nodeId]: view }, versions: { ...versions, [view.nodeId]: view.version } })
 }
 
 let subscribed = false
