@@ -100,4 +100,15 @@ describe('the read-only Session view after a restart', () => {
     expect(tableCalls()).toContainEqual({ vendor: 'claude', id: SESSION })
     expect(screen.getByTestId('transcript-text').textContent).not.toContain(KEY_PH)
   })
+
+  it('of a Codex Node asks with Codex and the thread id', async () => {
+    nodes = [sessionNode({ origin: 'worfy', vendor: 'codex', sessionId: SESSION })]
+    const navigation = await import('../../src/renderer/session/navigation')
+    const { ExternalSessionPanel } = await import('../../src/renderer/session/ExternalSessionPanel')
+    navigation.openSession({ nodeId: NODE, projectId: PROJECT, external: { sessionId: SESSION } })
+    render(<ExternalSessionPanel projectId={PROJECT} nodeId={NODE} sessionId={SESSION} />)
+    await settle()
+    await waitFor(() => expect(masked().map((value) => value.textContent)).toEqual([KEY]))
+    expect(tableCalls()).toEqual([{ vendor: 'codex', id: SESSION }])
+  })
 })
