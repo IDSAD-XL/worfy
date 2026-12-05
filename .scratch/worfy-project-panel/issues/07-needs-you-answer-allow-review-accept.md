@@ -62,14 +62,80 @@ Review, Accept; «Ответ на Ticket»; «Просьба самого Orches
 ## Готово, когда
 
 - [ ] Component test: одна раскрытая просьба, остальные по строке; раздела нет без просьб.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/project-panel-needs-you.test.tsx` exit 0 · mac - · ba79fe0f1ca836ff268cdc7f48f30ec169d84bd8
 - [ ] Component test: Answer на вопрос Session (вариант и «Other») и Allow / Deny уходят в эту Session, и просьба
       уходит.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/project-panel-needs-you.test.tsx` exit 0 · mac - · ba79fe0f1ca836ff268cdc7f48f30ec169d84bd8
 - [ ] Component test: ответ на Ticket уходит сообщением Orchestrator-у — текст worfy с номером Ticket-а и `Blocked
       reason:` плюс слова владельца без изменений; во время Run-а видна строка «Autopilot runs: …»; потом «Sent», через
       24 часа без перемены — «Not recorded yet» и Send again.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/project-panel-needs-you.test.tsx test/contract/asks-hub.test.ts` exit 0 · mac - · ba79fe0f1ca836ff268cdc7f48f30ec169d84bd8
 - [ ] Component test: «N PRs need you» и «N checks are ready» ведут в свои виды.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/project-panel-needs-you.test.tsx` exit 0 · mac - · ba79fe0f1ca836ff268cdc7f48f30ec169d84bd8
 - [ ] Component test: просьба Orchestrator-а — одна строка, щелчок прокручивает разговор к карточке; toast о вопросе не
       показан, пока панель открыта на Work.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/project-panel-needs-you.test.tsx` exit 0 · mac - · ba79fe0f1ca836ff268cdc7f48f30ec169d84bd8
 - [ ] Component test: Read only на Linked machine — просьбы видны, ответ даёт отказ с причиной.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/project-panel-needs-you.test.tsx` exit 0 · mac - · ba79fe0f1ca836ff268cdc7f48f30ec169d84bd8
 - [ ] Описание `human-input` в journal-е больше не называет ответ из панели defect-ом.
+  - evidence: commit pass · worfy-project-panel/07: Needs you in the Project panel — Answer, Allow, Review, Accept · - - · ba79fe0f1ca836ff268cdc7f48f30ec169d84bd8
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0; `ci-ok` зелёный на head PR.
+
+## Итог
+
+Красные test-ы первыми: новый `test/unit/project-panel-needs-you.test.tsx` и новый case в
+`test/contract/asks-hub.test.ts` прогнаны против прежней проводки (`work-sections.ts`, `ProjectPanel.tsx`,
+`question-toast.ts`, оба `asks.ts` из origin/main): 6 test-ов красные — раздела нет на вкладке Work, нет числа на вкладке
+и полосе, нет канала «Sent», toast о вопросе показан; потом 37 из 37 зелёные. Локально `pnpm lint` и `pnpm typecheck` —
+exit 0, test-ы 20 файлов затронутых модулей (панель, Session view, question card, permission card, asks, journal,
+`link-access`, Linked machine read only) — exit 0 (655 test-ов); весь `pnpm test` и gate fast не запускались — по брифу
+их гоняет CI.
+
+- **Раздел** — `src/renderer/project-panel/NeedsYou.tsx`, первым в `WORK_SECTIONS` (над In work). Список берётся из hub-а
+  просьб Ticket-а 04 через `asks.get` и `asks.changed` (`asks-store.ts`, из двух списков — с большим revision). Какая
+  просьба раскрыта и текст ответа на Ticket — чистые функции `needs-you.ts`; куда ведут строки — `needs-you-actions.ts`.
+  Число просьб (`needYouCount`, без «Sent») — на вкладке Work и на полосе (`ProjectPanel.tsx`).
+- **Answer и Allow** — в раскрытой просьбе стоит та же карточка, что в разговоре Session (`QuestionCard`,
+  `PermissionCard`): варианты, «Other», по одному вопросу, команда целиком, Allow, Deny и остальные; ответ идёт их же
+  каналами `agent.answerQuestion` и `agent.permission`. Окно, не видевшее запрос, спрашивает его у main
+  (`loadOpenRequests`).
+- **Ответ на Ticket** — `agent.send` в Session Orchestrator-а: текст worfy (Ticket, `Blocked reason:`, просьба записать
+  ответ и вернуть Ticket в open, во время Run-а — не начинать его в этой Wave), затем слова владельца без изменений. Run
+  пишет его в journal как `human-input` тем же путём, что сообщение из поля разговора. Затем новый канал записи
+  `asks.answerSent` (`src/shared/ipc/asks.ts`, `src/main/ipc/asks.ts`) зовёт `markSent` hub-а; «Sent» и «Not recorded yet»
+  приходят в списке hub-а.
+- **Review и Accept** — строки «N PRs need you» и «N checks are ready» открывают Pull requests и Acceptance
+  (`openPrInboxOf`, `openAcceptance`).
+- **Просьба Orchestrator-а** — одна строка; щелчок ищет её карточку в разговоре по `data-request-id` (вне панели),
+  прокручивает к ней и ставит фокус на первую кнопку.
+- **Toast** — `work-shown.ts` держит Project, чья панель открыта на Work; `question-toast.ts` не показывает toast о вопросе
+  Session этого Project-а. Уведомления macOS не тронуты.
+- **Read only** — карточки и кнопка Send неактивны с причиной во tooltip-е (`writeAction`, `useReadOnly`).
+- Описание `human-input` в `src/shared/autopilot/journal.ts` и `docs/features/autopilot.md`: ответ владельца из панели —
+  не defect. Feature page `docs/features/sessions.md` — абзац о Needs you и строка таблицы файлов; перевод в
+  `docs/features/ru/` не правился (ADR-0088).
+- Вне следа: `src/shared/ipc/asks.ts`, `src/main/ipc/asks.ts` (канал «Sent» — hub-у нужен вызов из окна),
+  `src/renderer/project-panel/in-work-sources.ts` (экспорт `useAutopilotEpic`), `test/contract/asks-hub.test.ts`,
+  `test/unit/link-access.test.ts` (новый канал записи в списке), `docs/features/sessions.md`.
+
+Mutant-ы, все красные: выбор раскрытой просьбы не учитывается (`needs-you.ts`, 3 test-а), строка Run-а не попадает в
+сообщение (`needs-you.ts`, 2), toast показан при панели на Work (`question-toast.ts`, 1), «Sent» не записан
+(`NeedsYou.tsx`, 1), `asks.answerSent` без проверки local-only (`src/main/ipc/asks.ts`, contract, 1), число считает
+«Sent» (`ProjectPanel.tsx`, 1).
+
+Решено по ходу, где Ticket и spec молчат:
+
+- «Sent» пишется отдельным каналом `asks.answerSent` после `agent.send`, а не новым каналом «ответить на Ticket»: само
+  сообщение идёт тем же `agent.send`, что поле разговора, и Run пишет ту же строку `human-input`. Если
+  `agent.send` отказал, «Sent» не пишется и под полем видна причина; если отказал только `asks.answerSent`, сообщение уже
+  ушло, и просьба остаётся без «Sent» (ошибка — в console).
+- Раскрыта первая просьба, которая отвечается в панели и не «Sent»; строки, ведущие в вид (Review, Accept), и просьба
+  самого Orchestrator-а не раскрываются, щелчок по ним сразу ведёт.
+- Session в строке называется по Node-у (`data.name`), иначе `Session <первые 8 знаков id>`; Orchestrator —
+  «Orchestrator».
+- `Blocked reason:` в тексте берётся из модели workflow, не из текста просьбы (тот обрезан до 300 знаков); без модели —
+  текст просьбы.
+- Toast не показывается, пока панель стоит на Work — целиком или открытая поверх разговора; панель, сложенная в полосу,
+  toast не прячет: просьба в ней не видна.
+- Просьбы Resume и Answer от Product Session (Ticket 08) пока показывают слова и Open, ведущий к Session, Ticket-у или
+  виду; свои действия даст Ticket 08.

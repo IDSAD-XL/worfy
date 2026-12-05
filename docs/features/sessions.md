@@ -447,7 +447,21 @@ assigns to Markdown, and a file that turns out not to be Markdown, or is gone, i
 list. Claude memory is the panel of [Settings → Claude memory](claude-memory.md) for this Project. Both are the files of
 the Machine worfy runs on: a window on a Project of a Linked machine shows neither, says why in each block, and asks
 nothing. Work holds the sections of the Project's work, and a section opens the details of a row in place of
-the sections, with "← Work" back. Its section is **In work**: the Tickets on a Stage of the Pipeline other than Queued and
+the sections, with "← Work" back. Its first section is **Needs you**: what waits for you in the Project, one Ask per
+line with its verb, and no section at all when nothing waits. The tab Work and the folded strip carry the number of Asks.
+One Ask stands open, the others are one line each, and a line opens its Ask in place of the one open. A Session's
+question and its permission request open as the Session's own card (Answer: the options and "Other", one question at a
+time; Allow: the command whole, Allow, Deny and the other options) and are answered the same way as in that Session.
+A Ticket that waits for your answer shows its `Blocked reason:`, a field and Open Ticket. Send writes to the Orchestrator:
+worfy's words first (the Ticket, its `Blocked reason:`, write the answer into the Ticket and set it back to open; during
+an Autopilot run also not to start it in this Wave), then your words unchanged. During a run the line "Autopilot runs:
+your answer waits in its queue and changes the run" stands under the field. The Ask then reads "Sent" and leaves the
+number until the Ticket's `Status:` or `Blocked reason:` changes; a day without a change and it reads "Not recorded yet"
+with Send again. "N PRs need you" opens Pull requests, "N checks are ready" opens Acceptance. An Ask of the Orchestrator
+itself is one line, and a click scrolls the conversation to its card. An Ask goes once it is answered anywhere; the
+Assistant's Dismiss does not hide it. While the panel stands open on Work, a question of a Session of its Project gets
+no toast; the system notifications do not change. A window on a Project of a Linked machine with read-only access shows
+the Asks, and every answer in them is inactive with the reason as its tooltip. The next section is **In work**: the Tickets on a Stage of the Pipeline other than Queued and
 Done that are neither blocked nor waiting for the owner, each a row with the Ticket's title over the three steps Working
 (Implementing), PR (CI to Release) and Landing (Gate and merge to Closing), the step it is on marked. Rows stand under
 their Epic, "worfy-memory · 5 of 7 done", with the chip Autopilot on the Epic a Run of Autopilot drives; no Wave number.
@@ -681,6 +695,7 @@ for a process also asks the system.
 | Handlers | `src/main/ipc/agent.ts`, `src/main/ipc/sessions.ts`, `src/main/ipc/orchestrator.ts`, `src/main/ipc/session-autocompact.ts` |
 | Session view | `src/renderer/session/SessionView.tsx`, `src/renderer/session/MessageInput.tsx`, `src/renderer/session/navigation.ts` |
 | Project panel and «← Orchestrator» | `src/renderer/project-panel/ProjectPanel.tsx`, `src/renderer/project-panel/place.ts`, `src/renderer/project-panel/ToOrchestrator.tsx`, `src/renderer/project-panel/tab.ts`, `test/unit/project-panel.test.tsx` |
+| Needs you of the Project panel: the Asks, the answers, «Sent», the toast it holds back | `src/renderer/project-panel/NeedsYou.tsx`, `src/renderer/project-panel/needs-you.ts`, `src/renderer/project-panel/needs-you-actions.ts`, `src/renderer/project-panel/asks-store.ts`, `src/renderer/project-panel/work-shown.ts`, `src/renderer/session/question-toast.ts`, `src/shared/ipc/asks.ts`, `src/main/ipc/asks.ts`, `test/unit/project-panel-needs-you.test.tsx`, `test/contract/asks-hub.test.ts` |
 | In work of the Project panel | `src/renderer/project-panel/InWork.tsx`, `src/renderer/project-panel/in-work.ts`, `src/renderer/project-panel/in-work-sources.ts`, `src/renderer/project-panel/in-work-actions.ts`, `src/renderer/session/rail/marked-subagent.ts`, `test/unit/project-panel-in-work.test.tsx`, `test/unit/project-panel-in-work-sources.test.tsx` |
 | The tab Context: the Instructions main lists and opens, the Claude memory | `src/renderer/project-panel/ContextTab.tsx`, `src/main/projects/instructions.ts`, `src/shared/ipc/project-instructions.ts`, `src/main/ipc/project-instructions.ts`, `test/unit/project-instructions.test.ts`, `test/unit/project-instructions-app.test.ts`, `test/unit/project-panel-context.test.tsx` |
 | Drafts of the input fields | `src/renderer/session/drafts.ts` |
