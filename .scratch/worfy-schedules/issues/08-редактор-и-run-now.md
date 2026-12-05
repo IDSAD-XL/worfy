@@ -1,7 +1,8 @@
 # 08: Редактор Schedule-а и Run now
 
 Type: task
-Status: claimed 2026-12-04T16:15Z
+Status: done 2026-12-05T20:51Z
+PR: #2596
 Branch: worfy-schedules/08
 Blocked by: 02, 05, 07, 15
 Source: [spec.md](../spec.md), «Ticket-ы», 08; «Решения по реализации» («Вид Schedules» — редактор, «Согласие»);
@@ -48,8 +49,11 @@ spec-а; разбор critic-а, возражение 2; «Волны», Wave 6
 - [ ] Schedule создаётся и правится в форме при выключенном Assistant-е; Run now стартует run.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/schedule-editor.test.tsx test/unit/schedule-scheduler.test.ts test/unit/schedule-store.test.ts test/unit/schedules-view.test.tsx` exit 0 · mac - · e43abac9e3f127c6fc97628a4156d98b94377ead
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/schedule-editor.test.tsx test/unit/schedule-scheduler.test.ts test/unit/schedule-store.test.ts test/unit/schedules-view.test.tsx` exit 0 (round 2) · mac - · afb653dffc1972bd3a20aa2c3d469bd76725edd9
+  - evidence: review pass · PR #2596 · - - · 14c884c966771729d1c53286e1ac3b25fecf4a7c
 - [ ] `schedule-editor.test.tsx` и `schedules.spec.ts` зелёные.
+  - evidence: review pass · PR #2596 · - - · 14c884c966771729d1c53286e1ac3b25fecf4a7c
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0; `ci-ok` зелёный на head PR.
+  - evidence: ci-check pass · https://github.com/IDSAD-XL/worfy/actions/runs/47502959887/job/145623661754 · ci - · 14c884c966771729d1c53286e1ac3b25fecf4a7c
 
 ## Итог
 

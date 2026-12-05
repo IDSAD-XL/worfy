@@ -1,7 +1,8 @@
 # 09: Pinned Card, «+» в панели и Pin в деталях Card-а
 
 Type: task
-Status: claimed 2026-12-05T19:43Z
+Status: done 2026-12-05T20:51Z
+PR: #2698
 Branch: worfy-results/09
 Blocked by: 05
 Source: [spec.md](../spec.md), «Ticket-ы», 09; «Решение», 5; «Решено советником» («Pinned Card», «Linked machine»);
@@ -38,15 +39,21 @@ Source: [spec.md](../spec.md), «Ticket-ы», 09; «Решение», 5; «Ре�
 
 - [ ] Component test: Pin в деталях Card-а добавляет вкладку с живой Card; вторая Pin заменяет первую; Unpin убирает.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/project-panel-pinned.test.tsx` exit 0 · mac - · d99b3977c5c2d525e8829f9925c4f4ccfcfe1d8a
+  - evidence: review pass · PR #2698 · - - · d7b654fb86cb25aa46bf5e2fa14a82f5b227cfe9
 - [ ] Component test: Card во вкладке отвечает через тот же мост, что на Canvas; Node на Canvas не изменился.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/project-panel-pinned.test.tsx` exit 0 · mac - · d99b3977c5c2d525e8829f9925c4f4ccfcfe1d8a
+  - evidence: review pass · PR #2698 · - - · d7b654fb86cb25aa46bf5e2fa14a82f5b227cfe9
 - [ ] Component test: «+» → Scheduled tasks открывает вид Schedules; «+» → Pin a Card.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/project-panel-pinned.test.tsx` exit 0 · mac - · d99b3977c5c2d525e8829f9925c4f4ccfcfe1d8a
+  - evidence: review pass · PR #2698 · - - · d7b654fb86cb25aa46bf5e2fa14a82f5b227cfe9
 - [ ] Component test: окно Linked machine — закрепить нельзя, причина видна.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/project-panel-pinned.test.tsx test/contract/pinned-card-ipc.test.ts` exit 0 · mac - · d99b3977c5c2d525e8829f9925c4f4ccfcfe1d8a
+  - evidence: review pass · PR #2698 · - - · d7b654fb86cb25aa46bf5e2fa14a82f5b227cfe9
 - [ ] Закреплённая Card переживает перезапуск и лежит в папке данных Project-а; в репозиторий ничего не записано (test).
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/pinned-card-ipc.test.ts test/unit/project-panel-pinned.test.tsx` exit 0 · mac - · d99b3977c5c2d525e8829f9925c4f4ccfcfe1d8a
+  - evidence: review pass · PR #2698 · - - · d7b654fb86cb25aa46bf5e2fa14a82f5b227cfe9
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0; `ci-ok` зелёный на head PR.
+  - evidence: ci-check pass · https://github.com/IDSAD-XL/worfy/actions/runs/47562817458/job/145816605953 · ci - · d7b654fb86cb25aa46bf5e2fa14a82f5b227cfe9
 
 ## Итог
 

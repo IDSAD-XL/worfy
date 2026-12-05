@@ -201,3 +201,16 @@ printf '%s\n' "$out"
 приложение; пустой ответ npm останавливает шаг, а не ставит что попало.
 
 Строки: `.github/workflows/ci.yml:704-706`
+
+## 8. Что нашёл review и что осталось
+
+> VERIFIED
+>
+> Round 2 of PR #2673 (worfy-harness-standalone 02: the CI job «Harness без приложения»), head fbe542e0a (after merging main 9149826eb, which put scripts/ci-scope.mjs into the trail), the same two lenses.
+> - CI: the med of round 1 is closed: ci-ok needs harness-standalone (ci.yml:726), the job runs by its own key (ci.yml:674) set by scripts/ci-scope.mjs, so a failing job turns ci-ok and the run conclusion red together. The path rule (`isStandalonePath`, ci-scope.mjs:67: harness/, package.json, ci.yml) misses nothing the job reads (gate.mjs, project-connect, epic-status, check.sh, the fixture and the plugin manifest are under harness/; the SDK version comes from package.json; no pnpm, no composite actions); push to main, an unreadable or empty diff run it; documents-only and manual check/full-macos do not. ci-ok: not needed and skipped → green, not needed but ran → red, needed and failed → red. Test of the path rule at ci-workflow.test.ts:1138-1154.
+> - Correctness: both round-1 survivors are now red (the `[gate] green (` check at check.sh:86 by «gate exits 0 without its green line», harness-standalone.test.ts:105; `demo 0/1` at :93 by the demo 0/2 case); EVAL_HARNESS_HOME and EVAL_GIT unset (:39); installPath inside CLAUDE_CONFIG_DIR (:58) red when removed; the realpath comparison holds for /var vs /private/var on macOS and for C:/ vs c:\ forms through path.win32 (reasoned, not run on Windows).
+> - Ran: harness-standalone + ci-workflow 330 passed exit 0; ci-workflow, ci-scope-e2e, dev-speed, affected-tests 468 passed exit 0; ci-ok.mjs with a skipped unneeded job exit 0, a ran unneeded job exit 1; three mutants exit 1.
+> - The job itself on the three OSes is shown only by CI on this head; the PR changes .github/workflows/ci.yml and scripts/ci-scope.mjs, so it needs the owner's «Allow verification change».
+>
+> Review depth: medium — ticket «Кто:» line
+> Review tokens: 179008
