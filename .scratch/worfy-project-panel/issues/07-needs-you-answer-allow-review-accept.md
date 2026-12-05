@@ -70,11 +70,13 @@ Review, Accept; «Ответ на Ticket»; «Просьба самого Orches
       reason:` плюс слова владельца без изменений; во время Run-а видна строка «Autopilot runs: …»; потом «Sent», через
       24 часа без перемены — «Not recorded yet» и Send again.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/project-panel-needs-you.test.tsx test/contract/asks-hub.test.ts` exit 0 · mac - · ba79fe0f1ca836ff268cdc7f48f30ec169d84bd8
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/project-panel-needs-you.test.tsx` exit 0 (review round 1) · mac - · 86426c2b51073a381b31dcfd78310bf705294c45
 - [ ] Component test: «N PRs need you» и «N checks are ready» ведут в свои виды.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/project-panel-needs-you.test.tsx` exit 0 · mac - · ba79fe0f1ca836ff268cdc7f48f30ec169d84bd8
 - [ ] Component test: просьба Orchestrator-а — одна строка, щелчок прокручивает разговор к карточке; toast о вопросе не
       показан, пока панель открыта на Work.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/project-panel-needs-you.test.tsx` exit 0 · mac - · ba79fe0f1ca836ff268cdc7f48f30ec169d84bd8
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/project-panel-needs-you.test.tsx` exit 0 (review round 1) · mac - · 86426c2b51073a381b31dcfd78310bf705294c45
 - [ ] Component test: Read only на Linked machine — просьбы видны, ответ даёт отказ с причиной.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/project-panel-needs-you.test.tsx` exit 0 · mac - · ba79fe0f1ca836ff268cdc7f48f30ec169d84bd8
 - [ ] Описание `human-input` в journal-е больше не называет ответ из панели defect-ом.
@@ -103,11 +105,14 @@ exit 0, test-ы 20 файлов затронутых модулей (панел�
   ответ и вернуть Ticket в open, во время Run-а — не начинать его в этой Wave), затем слова владельца без изменений. Run
   пишет его в journal как `human-input` тем же путём, что сообщение из поля разговора. Затем новый канал записи
   `asks.answerSent` (`src/shared/ipc/asks.ts`, `src/main/ipc/asks.ts`) зовёт `markSent` hub-а; «Sent» и «Not recorded yet»
-  приходят в списке hub-а.
+  приходят в списке hub-а. Окно показывает «Sent» сразу, но только пока список hub-а тот же, в котором его отметили
+  (ревью, раунд 1): следующий список сам говорит, держится ли отметка, — Ticket, который снова ждёт владельца, с тем же
+  id просьбы опять даёт поле ответа.
 - **Review и Accept** — строки «N PRs need you» и «N checks are ready» открывают Pull requests и Acceptance
   (`openPrInboxOf`, `openAcceptance`).
 - **Просьба Orchestrator-а** — одна строка; щелчок ищет её карточку в разговоре по `data-request-id` (вне панели),
-  прокручивает к ней и ставит фокус на первую кнопку.
+  прокручивает к ней и ставит фокус на первую кнопку. Её просьба без карточки (Session Orchestrator-а в `error`)
+  открывает Orchestrator через `openOrchestrator`: main запускает его снова, если он упал (ревью, раунд 1).
 - **Toast** — `work-shown.ts` держит Project, чья панель открыта на Work; `question-toast.ts` не показывает toast о вопросе
   Session этого Project-а. Уведомления macOS не тронуты.
 - **Read only** — карточки и кнопка Send неактивны с причиной во tooltip-е (`writeAction`, `useReadOnly`).
@@ -121,14 +126,18 @@ exit 0, test-ы 20 файлов затронутых модулей (панел�
 Mutant-ы, все красные: выбор раскрытой просьбы не учитывается (`needs-you.ts`, 3 test-а), строка Run-а не попадает в
 сообщение (`needs-you.ts`, 2), toast показан при панели на Work (`question-toast.ts`, 1), «Sent» не записан
 (`NeedsYou.tsx`, 1), `asks.answerSent` без проверки local-only (`src/main/ipc/asks.ts`, contract, 1), число считает
-«Sent» (`ProjectPanel.tsx`, 1).
+«Sent» (`ProjectPanel.tsx`, 1). Раунд 1 ревью: «Sent» окна не сбрасывается (`NeedsYou.tsx`, 2), «Sent» держится при
+отказе `asks.answerSent` (1), просьба Orchestrator-а в `error` никуда не ведёт (1), toast прячется для любого Project-а
+(`question-toast.ts`, 1), сложенная полоса прячет toast (`ProjectPanel.tsx`, 1). Красные первыми в раунде 1: четыре новых test-а до
+правки (два о «Sent» окна, отказ записи «Sent», просьба Orchestrator-а в `error`); test-ы о toast другого Project-а и о
+сложенной полосе на коде зелёные, красные — на этих двух mutant-ах ревью.
 
 Решено по ходу, где Ticket и spec молчат:
 
 - «Sent» пишется отдельным каналом `asks.answerSent` после `agent.send`, а не новым каналом «ответить на Ticket»: само
   сообщение идёт тем же `agent.send`, что поле разговора, и Run пишет ту же строку `human-input`. Если
   `agent.send` отказал, «Sent» не пишется и под полем видна причина; если отказал только `asks.answerSent`, сообщение уже
-  ушло, и просьба остаётся без «Sent» (ошибка — в console).
+  ушло, под полем видна причина, и просьба остаётся без «Sent».
 - Раскрыта первая просьба, которая отвечается в панели и не «Sent»; строки, ведущие в вид (Review, Accept), и просьба
   самого Orchestrator-а не раскрываются, щелчок по ним сразу ведёт.
 - Session в строке называется по Node-у (`data.name`), иначе `Session <первые 8 знаков id>`; Orchestrator —

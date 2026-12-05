@@ -34,7 +34,7 @@ export function openAsk(asks: readonly Ask[], orchestrator: ReadonlySet<string>,
 
 ## 3. Answer и Allow — карточка самой Session
 
-Code: `src/renderer/project-panel/NeedsYou.tsx:64-77` · key lines: 68, 73, 76
+Code: `src/renderer/project-panel/NeedsYou.tsx:68-81` · key lines: 72, 77, 80
 
 ```tsx
 function SessionRequest({ projectId, sessionId, requestId, text }: { projectId: string; sessionId: string; requestId: string; text: string }) {
@@ -89,15 +89,20 @@ export function ticketAnswerMessage(ticket: AnsweredTicket, words: string, runni
 
 ## 5. Отправка и «Sent»
 
-Code: `src/renderer/project-panel/NeedsYou.tsx:107-128` · key lines: 116, 117, 122, 127
+Code: `src/renderer/project-panel/NeedsYou.tsx:111-137` · key lines: 113, 120, 125, 131, 135, 136
 
 ```tsx
+  // Sent from here: «Sent» at once, but only until the hub's next list, which says itself whether the answer is kept: a
+  // Ticket that waits for the owner again has the same Ask id, and must offer the field again.
+  const sent = ask.sent?.state ?? (sentIn === revision ? 'sent' : null)
+
   const send = async (): Promise<void> => {
     if (sending || words.trim() === '') return
     if (orchestrator === null) {
       setProblem('The Orchestrator is not running: open it and send again')
       return
     }
+    const shown = revision
     setSending(true)
     setProblem(null)
     const text = ticketAnswerMessage({ epic: target.epic, num: target.num, title: ticket?.title ?? ask.title, blockedReason }, words, running)
@@ -109,24 +114,58 @@ Code: `src/renderer/project-panel/NeedsYou.tsx:107-128` · key lines: 116, 117, 
     }
     const marked = await invoke('asks.answerSent', { projectId, epic: target.epic, num: target.num })
     setSending(false)
-    if (!marked.ok) console.error('asks.answerSent failed, the Ask will not read «Sent»:', marked.error)
     setWords('')
     setAgain(false)
-    setSentHere(true)
+    if (marked.ok) setSentIn(shown)
+    else setProblem(`The answer went to the Orchestrator, but «Sent» was not kept: ${marked.error}`)
   }
 ```
 
 - Что делает: сообщение уходит в Session Orchestrator-а обычным `agent.send` — Run пишет его в journal как `human-input`,
   как сообщение из поля разговора; только после удачной отправки окно зовёт `asks.answerSent`, и hub держит «Sent» до
-  перемены `Status:` или `Blocked reason:`, через 24 часа — «Not recorded yet».
+  перемены `Status:` или `Blocked reason:`, через 24 часа — «Not recorded yet». Своё «Sent» окно показывает сразу, но
+  только пока список hub-а тот же (`revision`), в котором его отметили: следующий список сам говорит, есть ли отметка.
+  Отказ `asks.answerSent` — причина под полем, «Sent» нет.
 - Почему здесь: spec, «Решения по реализации», «Ответы»: каналы, которые уже есть, и новая запись «Sent» hub-а. Почему
-  запись — отдельный вызов после `agent.send`, а не один канал в main, — выбор, названный в «Итог».
-- Без него: отказанное сообщение читалось бы «Sent», а отправленное — без отметки, и просьба висела бы в числе.
+  запись — отдельный вызов после `agent.send`, а не один канал в main, — выбор, названный в «Итог». Привязка к revision —
+  ревью, раунд 1: id просьбы Ticket-а не меняется, когда Ticket снова ждёт владельца.
+- Без него: отказанное сообщение читалось бы «Sent»; без привязки к revision Ticket, снова ждущий ответа, остался бы
+  «Sent» без поля ответа, пока раздел не смонтируется заново.
 - Требование: [Что строить](../issues/07-needs-you-answer-allow-review-accept.md#что-строить)
-- Риски и пробелы test-ов: два вызова не атомарны — сообщение ушло, а «Sent» не записан, если откажет второй; это видно
-  только в console.
+- Риски и пробелы test-ов: два вызова не атомарны — сообщение ушло, а «Sent» не записан, если откажет второй; владелец
+  видит причину, но повторная отправка уйдёт Orchestrator-у второй раз.
 
-## 6. Канал записи «Sent» в main
+## 6. Просьба Orchestrator-а без карточки
+
+Code: `src/renderer/project-panel/NeedsYou.tsx:41-53` · key lines: 47, 48
+
+```tsx
+function lead(ask: Ask, actions: NeedsYouActions, orchestrator: ReadonlySet<string>): (() => void) | null {
+  const { target } = ask
+  if (target.kind === 'session') {
+    const { sessionId, requestId } = target
+    // The Orchestrator's own request: its card in the conversation. Its own Ask without a request (its Session in
+    // `error`): the Orchestrator, which main starts again if it is down.
+    if (isOrchestratorAsk(ask, orchestrator)) return requestId === undefined ? actions.openOrchestrator : () => actions.showOrchestratorCard(sessionId, requestId)
+    return () => actions.openSession(sessionId)
+  }
+  if (target.kind === 'ticket') return () => actions.openTicket(target)
+  if (target.kind === 'view') return target.view === 'pull-requests' ? actions.openPullRequests : target.view === 'acceptance' ? actions.openAcceptance : actions.openSchedules
+  return null
+}
+```
+
+- Что делает: строка, которая не раскрывается, ведёт: просьба Orchestrator-а с запросом — к её карточке в разговоре, без
+  запроса (его Session в `error`) — к Orchestrator-у через `openOrchestrator`, который просит main запустить его снова;
+  остальные — к Session, Ticket-у или виду.
+- Почему здесь: пункт 7 «Что строить» — просьба Orchestrator-а одной строкой; что делать с его просьбой без карточки,
+  Ticket не говорит — решено в ревью, раунд 1.
+- Без него: строка Session Orchestrator-а в `error` была бы кнопкой без действия.
+- Требование: [Что строить](../issues/07-needs-you-answer-allow-review-accept.md#что-строить)
+- Риски и пробелы test-ов: на Read only `openOrchestrator` только показывает разговор и ничего не запускает; test этого в
+  панели не проверяет.
+
+## 7. Канал записи «Sent» в main
 
 Code: `src/main/ipc/asks.ts:44-47` · key lines: 45, 46
 
@@ -145,7 +184,7 @@ Code: `src/main/ipc/asks.ts:44-47` · key lines: 45, 46
 - Риски и пробелы test-ов: файлы `src/shared/ipc/asks.ts` и `src/main/ipc/asks.ts` не названы в «Где в коде»; это
   сказано в «Итог».
 
-## 7. Toast о вопросе молчит, пока панель на Work
+## 8. Toast о вопросе молчит, пока панель на Work
 
 Code: `src/renderer/session/question-toast.ts:38-41` · key lines: 39, 40
 
@@ -163,7 +202,7 @@ function inNeedsYou(sessionId: string): boolean {
 - Требование: [Что строить](../issues/07-needs-you-answer-allow-review-accept.md#что-строить)
 - Риски и пробелы test-ов: Session, чей Node окно не знает, даёт toast как прежде; test этого не проверяет.
 
-## 8. Число на вкладке Work и на полосе
+## 9. Число на вкладке Work и на полосе
 
 Code: `src/renderer/project-panel/ProjectPanel.tsx:138-140` · key lines: 139, 140
 
@@ -180,7 +219,7 @@ Code: `src/renderer/project-panel/ProjectPanel.tsx:138-140` · key lines: 139, 1
 - Требование: [Что строить](../issues/07-needs-you-answer-allow-review-accept.md#что-строить)
 - Риски и пробелы test-ов: сложенная в полосу панель toast не прячет — выбор, названный в «Итог».
 
-## 9. Что сознательно не меняли
+## 10. Что сознательно не меняли
 
 Hub просьб (`src/main/asks/hub.ts`, `src/main/asks/sources.ts`) и правило списка (`src/shared/asks/asks.ts`) не
 правились: их хватило. Просьбы Resume и Answer от Product Session показывают слова и Open — свои действия даст Ticket 08.
@@ -188,21 +227,27 @@ Hub просьб (`src/main/asks/hub.ts`, `src/main/asks/sources.ts`) и пра�
 
 - Требование: [Где в коде](../issues/07-needs-you-answer-allow-review-accept.md#где-в-коде)
 
-## 10. Как проверено
+## 11. Как проверено
 
 `node scripts/vitest-electron.mjs` по 20 файлам test-ов затронутых модулей — exit 0 (655 test-ов); `pnpm typecheck` —
 exit 0; `pnpm lint` — exit 0. Против прежней проводки 6 новых test-ов были красными. Шесть mutant-ов, каждый красный в
-`test/unit/project-panel-needs-you.test.tsx` или `test/contract/asks-hub.test.ts`. Весь `pnpm test`, gate fast и e2e
-локально не запускались.
+`test/unit/project-panel-needs-you.test.tsx` или `test/contract/asks-hub.test.ts`. Раунд 1 ревью: четыре новых test-а
+красные до правки («Sent» окна дважды, отказ записи «Sent», просьба Orchestrator-а в `error`), два test-а о toast — красные
+на mutant-ах ревью; после правки 18 файлов test-ов затронутых модулей — exit 0 (559 test-ов), ещё три mutant-а красные.
+Весь `pnpm test`, gate fast и e2e локально не запускались.
 
 - Требование: [Готово, когда](../issues/07-needs-you-answer-allow-review-accept.md#готово-когда)
 
 ## Проверить себя
 
 1. Владелец ответил на Ticket, а `asks.answerSent` отказал. Что он увидит и уйдёт ли сообщение?
-   - Ответ: сообщение уже ушло через `agent.send`; окно на время покажет «Sent», но hub его не запишет, и в следующем
-     списке просьба снова без «Sent»; ошибка — в console
-   - Строки: `src/renderer/project-panel/NeedsYou.tsx:116-127`
+   - Ответ: сообщение уже ушло через `agent.send`; «Sent» не показывается, под полем стоит причина отказа, и поле пусто
+   - Строки: `src/renderer/project-panel/NeedsYou.tsx:125-136`
+4. Владелец ответил, Orchestrator записал ответ и задал новый `Blocked reason:`. Почему панель снова даёт поле, хотя id
+   просьбы тот же?
+   - Ответ: своё «Sent» окно держит только для того revision списка, в котором его отметило; новый список без отметки
+     его снимает
+   - Строки: `src/renderer/project-panel/NeedsYou.tsx:111-113`
 2. Почему просьба самого Orchestrator-а никогда не раскрывается в панели?
    - Ответ: её карточка уже стоит в разговоре рядом; `opensInPlace` отказывает ей, и строка ведёт прокруткой к карточке
    - Строки: `src/renderer/project-panel/needs-you.ts:32-35`
