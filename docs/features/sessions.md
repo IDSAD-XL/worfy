@@ -468,7 +468,8 @@ over unknown side effects names the calls without a result, with "Checked, inclu
 Schedule paused after three failed runs shows its last error, and Resume opens the Schedules view. A Schedule that
 needs Accept is a Review line that opens the Schedules view. A Product Session that ended its turn and waits for you
 (none of its Subagents or background tasks at work, no message of yours since) is an Answer line with its topic and
-the first lines of its last message that opens it; the Ask goes with your message or when its Node is archived.
+the first lines of its last message that opens it; the Ask goes with your message or when its Node is archived. A turn
+that ended while no window listened for the Project's Asks gives no Answer until its next turn ends.
 "N PRs need you" opens Pull requests, "N checks are ready" opens Acceptance. An Ask of the Orchestrator
 itself is one line, and a click scrolls the conversation to its card; its Ask without a card (its Session in error)
 opens the Orchestrator, which is started again if it is down. An Ask goes once it is answered anywhere; the

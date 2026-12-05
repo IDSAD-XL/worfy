@@ -106,7 +106,7 @@ Code: `src/renderer/project-panel/ResumeAsk.tsx:180-183` · key lines: 181
 
 ## 6. Hub: Session Node-ы, прерванные перезапуском
 
-Code: `src/main/asks/sources.ts:243-246` · key lines: 245
+Code: `src/main/asks/sources.ts:266-269` · key lines: 268
 
 ```ts
   const cutOffOf = (projectId: string, live: ReadonlySet<string>): AskSourceSession[] =>
@@ -126,7 +126,7 @@ Code: `src/main/asks/sources.ts:243-246` · key lines: 245
 
 ## 7. Hub: ход Product Session
 
-Code: `src/main/asks/sources.ts:87-112` · key lines: 92, 94, 105, 108
+Code: `src/main/asks/sources.ts:88-113` · key lines: 93, 95, 106, 109
 
 ```ts
 function productAfter(fold: ProductFold, event: AgentEvent, now: number): ProductFold {
@@ -169,7 +169,7 @@ function productAfter(fold: ProductFold, event: AgentEvent, now: number): Produc
 
 ## 8. Hub: Subagent-ы и архив Node-а
 
-Code: `src/main/asks/sources.ts:227-240` · key lines: 229, 230, 235, 238
+Code: `src/main/asks/sources.ts:250-263` · key lines: 252, 253, 259, 261
 
 ```ts
   const turnOf = (projectId: string, node: AskNodeView): AskSourceSession['product'] => {
@@ -194,15 +194,16 @@ Code: `src/main/asks/sources.ts:227-240` · key lines: 229, 230, 235, 238
 - Без него: просьба Answer появлялась бы, пока Product Session ждёт своего же Subagent-а в фоне.
 - Требование: [Что строить](../issues/08-needs-you-resume-и-product-session.md#что-строить)
 - Риски и пробелы test-ов: Subagent переднего плана держит ход открытым и до `result` просьбы не даёт и так; test
-  проверяет только фоновый.
+  проверяет фоновый Subagent и фоновую команду (`local_bash`) после него.
 
-## 9. События других Session сборку не вызывают
+## 9. События Session: сворачиваются только у Product Session
 
-Code: `src/main/asks/sources.ts:354-361` · key lines: 357, 358, 359
+Code: `src/main/asks/sources.ts:377-385` · key lines: 381, 382, 383
 
 ```ts
         if (PRODUCT_EVENTS.has(event.type)) {
-          // Folded for a Product Session only: the text and calls of every other Session build nothing.
+          // Folded for a Product Session only: the text and calls of every other Session build nothing. Its Node's views,
+          // published at each of these events too, tell only a change of its state (askNodeChanges).
           const projectId = projectOfSession.get(sessionId) ?? projectOfInfo(sessionId)
           if (projectId === null || productNode(projectId, sessionId) === undefined) return
           turns.set(sessionId, productAfter(turns.get(sessionId) ?? NO_FOLD, event, parts.now()))
@@ -211,15 +212,47 @@ Code: `src/main/asks/sources.ts:354-361` · key lines: 357, 358, 359
         }
 ```
 
-- Что делает: сворачивает текст, вызовы и конец хода только у Product Session; у любой другой Session такие события
-  ничего не собирают.
+- Что делает: сворачивает текст, вызовы и конец хода только у Product Session; у любой другой Session сами события
+  hub-у ничего не сообщают. Виды её Node-а, которые NodeSessions публикует при тех же событиях, проходят через фильтр
+  шага 10.
 - Почему здесь: spec, «Скорость» — hub держит бюджет main-потока ADR-0116; сборка на каждый `text` каждой Session его
   тратила бы зря.
 - Без него: каждое сообщение любой Session запускало бы сборку списка просьб её Project-а.
 - Требование: [Решения по реализации](../spec.md#решения-по-реализации)
 - Риски и пробелы test-ов: сценарий бюджета main-потока (`main-thread-budget.test.ts`) Product Session не включает.
 
-## 10. Что сознательно не меняли
+## 10. Виды Session Node-ов: hub-у — только смена того, что он читает
+
+Code: `src/main/asks/sources.ts:127-138` · key lines: 131, 132, 133, 136
+
+```ts
+export function askNodeChanges(listener: (projectId: string) => void): { view: (view: AskViewChange) => void; forget: (nodeId: string) => void } {
+  const last = new Map<string, string>()
+  return {
+    view: (view) => {
+      const key = JSON.stringify([view.state, view.kind ?? null, view.sessionId, view.restart?.at ?? null, view.restart?.reason ?? null])
+      if (last.get(view.nodeId) === key) return
+      last.set(view.nodeId, key)
+      listener(view.projectId)
+    },
+    forget: (nodeId) => void last.delete(nodeId),
+  }
+}
+```
+
+- Что делает: NodeSessions публикует вид Node-а при каждом событии его Session (`setView` в
+  `src/main/agent/node-sessions.ts`); фильтр хранит для каждого Node-а последние state, kind, id Session и `restart` и
+  сообщает hub-у Project, только когда одно из них поменялось. `appAskNodes` (`src/main/asks/app.ts:64-76`) подключает
+  его к `onSessionNodeView` и забывает Node, который layout удалил (`remove`); архив и восстановление сообщают, как
+  раньше.
+- Почему здесь: ревью раунда 1 нашло, что каждое событие каждой Session Node-а (текст, `tool_use`) пересобирало
+  просьбы её Project-а; hub читает из вида только эти поля (`cutOffOf`, `productNode`).
+- Без него: поток текста любой Session на Canvas пересобирал список просьб раз в секунду, пока Session работает.
+- Требование: [Решения по реализации](../spec.md#решения-по-реализации)
+- Риски и пробелы test-ов: Node, закрытый без `remove` layout-а, остаётся в памяти фильтра одной строкой — NodeSessions
+  свои виды тоже не удаляет. Contract test проверяет `appAskNodes` на подставных NodeSessions и layout, не на настоящих.
+
+## 11. Что сознательно не меняли
 
 Правило списка просьб (`src/shared/asks/asks.ts`) и hub (`hub.ts`) не правились: строки Resume и Product Session там уже
 были. Schedule-ы hub читал из `src/main/schedules/store.ts` и раньше; файлы открытого PR #2596 (Schedule editor) не
@@ -228,12 +261,14 @@ Code: `src/main/asks/sources.ts:354-361` · key lines: 357, 358, 359
 
 - Требование: [Где в коде](../issues/08-needs-you-resume-и-product-session.md#где-в-коде)
 
-## 11. Как проверено
+## 12. Как проверено
 
-`node scripts/vitest-electron.mjs` по 25 файлам test-ов затронутых модулей — exit 0 (794 test-а); `pnpm typecheck` —
-exit 0; eslint изменённых файлов — exit 0. Против кода origin/main 11 из 15 новых component test-ов и 3 новых contract
-test-а были красными. Семь mutant-ов, каждый красный в `test/unit/project-panel-resume.test.tsx` или
-`test/contract/asks-hub.test.ts`. Весь `pnpm test`, gate fast и e2e локально не запускались.
+`node scripts/vitest-electron.mjs` по 25 файлам test-ов затронутых модулей — exit 0 (795 test-ов после раунда 1);
+`pnpm typecheck` и `pnpm lint` — exit 0. Против кода origin/main 11 из 15 новых component test-ов и 3 новых contract
+test-а были красными. Семь mutant-ов раунда 0, каждый красный в `test/unit/project-panel-resume.test.tsx` или
+`test/contract/asks-hub.test.ts`. Раунд 1 — ещё пять, все красные в `test/contract/asks-hub.test.ts`: без сравнения
+ключа, `forget` ничего не делает, state не входит в ключ, `remove` layout-а не подключён, `background: 0`. Весь
+`pnpm test`, gate fast и e2e локально не запускались.
 
 - Требование: [Готово, когда](../issues/08-needs-you-resume-и-product-session.md#готово-когда)
 
@@ -242,10 +277,11 @@ test-а были красными. Семь mutant-ов, каждый красн
 1. Product Session кончила ход, но её Subagent в фоне ещё работает. Почему просьбы нет, и что её вызовет потом?
    - Ответ: `turnOf` считает живые задачи `local_agent`, и правило не даёт просьбы; событие `background_tasks_changed`
      этой Session вызывает новую сборку, и без задач просьба приходит
-   - Строки: `src/main/asks/sources.ts:227-240`
+   - Строки: `src/main/asks/sources.ts:250-263`
 2. Почему сообщение обычной Session не запускает сборку списка просьб, хотя `text` входит в события, которые hub слушает?
-   - Ответ: событие сворачивается и сообщается hub-у, только если вид Node-а этой Session — Product Session
-   - Строки: `src/main/asks/sources.ts:354-361`
+   - Ответ: само событие сворачивается и сообщается hub-у, только если вид Node-а этой Session — Product Session;
+     вид Node-а, опубликованный при том же событии, сообщает hub-у только смену state, kind, id Session или `restart`
+   - Строки: `src/main/asks/sources.ts:377-385`, `src/main/asks/sources.ts:127-138`
 3. Владелец нажал Resume у прерванного Run-а, а main Run не продолжил. Что увидит владелец?
    - Ответ: строку «Autopilot did not resume: …» со словами main под кнопками; просьба остаётся
    - Строки: `src/renderer/project-panel/ResumeAsk.tsx:80-86`

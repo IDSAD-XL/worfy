@@ -68,6 +68,7 @@ Session ждёт»; «Schedule»); решения владельца Q44, Q51, Q
 - [ ] Component test: Product Session, которая ждёт владельца, — просьба Answer; пока работает её Subagent — просьбы
       нет.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/project-panel-resume.test.tsx test/contract/asks-hub.test.ts` exit 0 · mac - · faa60a9efe5c1bf91e3eec904aaf66f4926b3be7
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/asks-hub.test.ts test/unit/project-panel-resume.test.tsx` exit 0 · mac - · 8eed9ee0a803d8b09ec0b7c455df339895d4c66f
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0; `ci-ok` зелёный на head PR.
 
 ## Итог
@@ -98,9 +99,18 @@ hub просьб, `app-node-sessions`, `link-access`, Unknown side effects, бю
   Node-а `kind: product` получает `ProductTurn`. Её ход сворачивается из событий: `prompt` — сообщение владельца и начало
   хода, `text` главного потока и `result` — последнее сообщение, `result` — конец хода, тема — `topic` последнего успешного
   `mind_map_*` (как панель Mind map, worfy-polish 173). Subagent-ы и фоновые задачи — `backgroundTasks()` Session в момент
-  сборки (`local_agent` — Subagent). Архив — по layout. Сообщают об изменении: опубликованный вид Node-а (новый
-  `onSessionNodeView` в `app-node-sessions.ts`) и операции `archive`/`restore` layout-а. События любых других Session
-  сборку не вызывают.
+  сборки (`local_agent` — Subagent). Архив — по layout. Сообщают об изменении: смена state, kind, id Session или
+  `restart` в опубликованном виде Node-а (новый `onSessionNodeView` в `app-node-sessions.ts`, фильтр `askNodeChanges`) и
+  операции `archive`/`restore` layout-а. События любых других Session сборку не вызывают.
+- **Раунд 1 ревью** (находка med: NodeSessions публикует вид при каждом событии Session, и каждый `text`/`tool_use`
+  любой Session Node-а пересобирал просьбы Project-а): `askNodeChanges` в `sources.ts` хранит для каждого Node-а последние
+  state, kind, id Session и `restart` и сообщает hub-у только их смену; `appAskNodes` в `app.ts` подключает его, забывает
+  Node при `remove` layout-а и принимает подставные источники. Новый contract test: поток видов с текстом — ни одной
+  сборки, смена state — ровно одна, Node после `remove` сообщает снова, `move` не сообщает, `archive` сообщает. В test
+  Product Session добавлена фоновая команда (`local_bash`) — просьбы нет и с ней. В `sessions.md` — фраза о ходе,
+  кончившемся, пока окно не слушало просьбы. Test-ы 25 файлов — exit 0 (795), `pnpm typecheck` и `pnpm lint` — exit 0;
+  пять mutant-ов раунда 1 красные (без сравнения ключа, пустой `forget`, state вне ключа, `remove` не подключён,
+  `background: 0`).
 - Feature page `docs/features/sessions.md` — абзац о просьбах Resume и Product Session и строка таблицы файлов; перевод
   в `docs/features/ru/` не правился (ADR-0088).
 - Вне следа: `src/shared/ipc/asks.ts`, `src/main/ipc/asks.ts` (канал `asks.dismissRun`: у hub-а была запись Dismiss, но
