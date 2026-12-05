@@ -1,7 +1,8 @@
 # 03 — `Session.send`: Masking всего текста для агента, события только с placeholder-ами
 
 Type: task
-Status: claimed 2026-12-05T00:46Z
+Status: done 2026-12-05T02:53Z
+PR: #2645
 Branch: worfy-prompt-privacy/03
 Blocked by: 01, 04, 05
 Source: [spec.md](../spec.md), «Ticket-ы», строка 3; «Решения по реализации» → «Где маскируется», «Таблица и
@@ -55,19 +56,26 @@ Source: [spec.md](../spec.md), «Ticket-ы», строка 3; «Решения �
 - [ ] Contract test с fake-драйверами Claude Code и Codex: prompt с ключом из поля ввода, Card, Autopilot и вложения
       доходит до драйвера только placeholder-ами; уже замаскированный текст не меняется.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/masking-send.test.ts` exit 0 · mac - · 8c775b91472af610e3b0648e69de19fe0240b324
+  - evidence: review pass · PR #2645 · - - · 9a0cdc6959e9313e8b4a00b6a012196360d9ae6a
 - [ ] Contract test: все события Session (`prompt` и ответы) несут только placeholder-ы; журнал Autopilot — тоже.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/masking-send.test.ts` exit 0 · mac - · 8c775b91472af610e3b0648e69de19fe0240b324
+  - evidence: review pass · PR #2645 · - - · 9a0cdc6959e9313e8b4a00b6a012196360d9ae6a
 - [ ] Contract test: имя Epic-а, Ticket-а, ветки и путь Project-а в сообщении Autopilot не маскируются, даже когда в
       них слово своего списка.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/masking-send.test.ts` exit 0 · mac - · 8c775b91472af610e3b0648e69de19fe0240b324
+  - evidence: review pass · PR #2645 · - - · 9a0cdc6959e9313e8b4a00b6a012196360d9ae6a
 - [ ] Contract test: строка о placeholder-ах есть в первом замаскированном сообщении Session и только в нём.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/masking-send.test.ts` exit 0 · mac - · 8c775b91472af610e3b0648e69de19fe0240b324
+  - evidence: review pass · PR #2645 · - - · 9a0cdc6959e9313e8b4a00b6a012196360d9ae6a
 - [ ] Contract test: вложенный текстовый файл — агент получает путь замаскированной копии в папке данных worfy;
       оригинал не меняется.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/masking-send.test.ts` exit 0 · mac - · 8c775b91472af610e3b0648e69de19fe0240b324
+  - evidence: review pass · PR #2645 · - - · 9a0cdc6959e9313e8b4a00b6a012196360d9ae6a
 - [ ] Contract test: при выключенном Masking (умолчание до Ticket-а 09) текст доходит до драйвера как раньше.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/masking-send.test.ts` exit 0 · mac - · 8c775b91472af610e3b0648e69de19fe0240b324
+  - evidence: review pass · PR #2645 · - - · 9a0cdc6959e9313e8b4a00b6a012196360d9ae6a
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0; `ci-ok` зелёный на head PR.
+  - evidence: ci-check pass · https://github.com/IDSAD-XL/worfy/actions/runs/47463765516/job/145500799037 · ci - · 9a0cdc6959e9313e8b4a00b6a012196360d9ae6a
 
 ## Итог
 

@@ -339,3 +339,25 @@ export function pruneMaskingTables(store: Pick<MaskingStore, 'pruneWithoutHistor
    - Ответ: run сравнивает свой текст с событием `prompt`, которое несёт замаскированный текст: ход Wave не нашёлся
      бы, и в журнал попал бы настоящий ключ.
    - Строки: `src/main/actions/launch.ts:590-598`
+
+## 11. Что нашёл review и что осталось
+
+> VERIFIED
+>
+> Narrow round 4 of worfy-prompt-privacy 03 (Session.send masks all text for the agent; events carry only placeholders), head 9a0cdc695, one reviewer (correctness with privacy), delta 400ddb6dd..9a0cdc695.
+>
+> - The round-3 high is fixed: a UTF-16 file with a BOM (`FF FE` or `FE FF`) is decoded and masked into a UTF-8 copy (src/main/agent/session/masking.ts:132); probes with a made-up value give `token=‹API_KEY_1›` for both byte orders; an odd byte count and a key cut mid-way are still masked; a BOM-only file holds nothing to leak; a UTF-16 file over 4 MB is left out with the notice (name and reason only, masking.ts:147); just under 4 MB masks in 36 ms (budget 200 ms). The mutant removing the UTF-16 branch turns 2 tests red.
+> - Rounds 1–3 fixes hold on the same probe inputs: a key around a kept `api` → `‹API_KEY_1›`; a leading path masked; a key glued to a command name masked; `/worfy:epic-wave tickets 03 of epic x` kept; a Latin-1 file masked.
+>
+> Noted (low, not blocking): a UTF-16 file without a BOM still counts as binary and goes by its path (Windows PowerShell 5 `>` always writes a BOM); a cp1251 copy is garbled; /btw, Ship ticket keepUnmasked, rekey in init and the Project → projectMaskingSettings path lack a direct test.
+>
+> Commands: reviewer (head 9a0cdc695) — probe test exit 1 (prints the values), masking-send.test.ts exit 0 (28/28), pnpm typecheck exit 0, UTF-16 mutant exit 1. Implementer — masking-send and 6 touched test files exit 0 (228 tests), pnpm typecheck 0, pnpm lint 0, story-check 0; round 3: 136 module test files exit 0 (3058 passed).
+>
+> Review depth: medium — ticket «Кто:» line
+> Review tokens: 149660
+
+Code: `src/main/agent/session/masking.ts:132-132` · key lines: 132
+
+```ts
+  if (utf16 !== null) return new TextDecoder(utf16).decode(bytes)
+```

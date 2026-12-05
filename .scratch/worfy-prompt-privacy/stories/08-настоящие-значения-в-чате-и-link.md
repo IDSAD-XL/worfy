@@ -192,3 +192,32 @@ function pieces(element: HTMLElement): Piece[] {
 3. Почему подстановка идёт после разбора markdown, а не заменой в тексте?
    - Ответ: значение со знаками разметки, вставленное до разбора, стало бы разметкой; в дереве оно — просто текст узла.
    - Строки: `src/renderer/session/transcript-view.ts:242-258`
+
+## 8. Что нашёл review и что осталось
+
+> VERIFIED
+>
+> Narrow round 3 of worfy-prompt-privacy 08 (real values in the chat through a `local` channel, a Linked machine sees only placeholders), head d58575038, one reviewer (tests lens), delta after round 2 plus the rebase onto main with #2634.
+>
+> - The round-2 med is fixed: the mutant `{ vendor: 'claude' as const, … }` at src/renderer/session/ExternalSessionPanel.tsx:154 is now red — the new case «of a Codex Node asks with Codex and the thread id» in test/unit/masking-session-views.test.tsx fails (exit 1); reverted.
+> - One Masking store instance: `git diff origin/main d58575038 -- src/main/masking/store.ts` is empty, `sharedMaskingStore()` is gone, the `agent.maskingTable` handler takes `appMaskingStore` by default (src/main/ipc/agent.ts:255), and no other `new MaskingStore(` exists in src/.
+> - Round 1 and 2 fixes (quote text over placeholders, links keep the placeholder, Session views and Product Session chat covered) stand as verified in round 2.
+>
+> Noted (low, not blocking): no test pins that the agent.maskingTable handler defaults to appMaskingStore (src/main/ipc/agent.ts:255); test/unit/masking-link.test.ts:183–202 cannot go red on a mutant of this diff.
+>
+> Commands (reviewer, head d58575038): pnpm install --frozen-lockfile exit 0; masking-session-views, masking-link, masking-chat, masking-quote-comments exit 0 (26 tests); masking-store (unit and contract), masking-settings, main-ipc-wiring exit 0 (39 tests); pnpm typecheck exit 0. Implementer: 60 touched test files exit 0, pnpm typecheck 0, pnpm lint 0, story-check 0.
+>
+> Review depth: medium — ticket «Кто:» line
+> Review tokens: 132421
+
+Code: `src/renderer/session/ExternalSessionPanel.tsx:154-154` · key lines: 154
+
+```tsx
+  const masking = isVendorId(maskedVendor) ? { vendor: maskedVendor, id: sessionId } : null
+```
+
+Code: `src/main/ipc/agent.ts:255-255` · key lines: 255
+
+```ts
+  masking: () => MaskingStore = appMaskingStore,
+```

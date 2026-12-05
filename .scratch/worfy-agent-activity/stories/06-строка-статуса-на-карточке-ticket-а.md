@@ -181,3 +181,16 @@ export function useTicketsWithAgentLine(projectId: string): string {
    - Ответ: его берут только с Node-а на Canvas и только с id шагов; у скрытого Subagent-а Node-а нет, и в список
      Ticket-а он не попадает.
    - Строки: `src/renderer/canvas/sources/workflow-bindings.ts:115`
+
+## 8. Что нашёл review и что осталось
+
+> VERIFIED
+>
+> Narrow check of a CI fix (not a review round), head c242697b0, delta 5e00f32e9..c242697b0: test/e2e/ship-ticket.spec.ts and the ticket's «Итог».
+>
+> Land 669 was red on windows-e2e (6/8), run 47458037766: ship-ticket.spec.ts:334 expected the Epic frame rect unchanged after Ship ticket, but its height grew from 744 to 764 px — exactly AGENT_LINE (20 px), because the Ticket's card now shows the running Session's status line, the behaviour of this ticket. The spec now keeps x, y and w of the frame equal (the column did not move, ADR-0032) and polls until the height is exactly the earlier height + AGENT_LINE (the line appears once the launch Binding is written), then compares the whole rect. The check is not loosened to any height. No code changed. The implementer found no other e2e that compares a frame or card size before and after a Session starts.
+>
+> Implementer's checks: pnpm typecheck exit 0; pnpm lint exit 0; ticket-card.test.tsx and epic-layout.test.ts exit 0 (86 tests); story-check exit 0. Round 2 VERIFIED stands for the rest of the diff.
+>
+> Review depth: medium — ticket «Кто:» line
+> Review tokens: not measured
