@@ -4,7 +4,7 @@
 // an event's kind or link it stay as they are, and the Project's path is kept.
 // The keys are put together when the test runs: scripts/check-personal.mjs would see a whole one in the file.
 import { describe, expect, it, vi } from 'vitest'
-import { EVENT_SHAPE, historyMaskers, type HistoryMasking } from '../../src/main/agent/session/masking'
+import { cutMasked, EVENT_SHAPE, historyMaskers, type HistoryMasking, type HistoryShape } from '../../src/main/agent/session/masking'
 import type { MaskedSession } from '../../src/main/masking/store'
 import type { AgentEvent } from '../../src/shared/agent/events'
 import type { MaskingSettings } from '../../src/shared/masking/engine'
@@ -183,6 +183,20 @@ describe('the history of a Session for a Linked machine', () => {
       },
     )
     expect(b.maskers(SESSION).text('the KEY: ‹API_KEY_1› is the KEY')).toBe('the ‹SECRET_1›: ‹API_KEY_1› is the ‹SECRET_1›')
+  })
+
+  it('cuts a field that masking made longer to its limit, before a placeholder the limit would cut in two', () => {
+    const b = bench(
+      () => ({ level: 'off' }),
+      (table) => void table.placeholderFor('SECRET', 'Vq9'),
+    )
+    const shape: HistoryShape = { keep: new Set(['kind']), limits: { text: 12, title: 20 } }
+    expect(b.maskers(SESSION).masked({ kind: 'result', text: 'ab Vq9 cd', title: 'Vq9 Vq9' }, shape)).toEqual({ kind: 'result', text: 'ab ', title: '‹SECRET_1› ' })
+    // A text within its limit stays whole, and so does a field with no limit.
+    expect(b.maskers(SESSION).masked({ kind: 'result', text: 'Vq9 x', other: 'Vq9 Vq9 Vq9' }, shape)).toEqual({ kind: 'result', text: '‹SECRET_1› x', other: '‹SECRET_1› ‹SECRET_1› ‹SECRET_1›' })
+    expect(cutMasked('‹SECRET_1›‹SECRET_2›', 15)).toBe('‹SECRET_1›')
+    expect(cutMasked('ab‹SECRET_1›', 5)).toBe('ab')
+    expect(cutMasked(`a${'\u{1F600}'}`, 2)).toBe('a')
   })
 
   it('keeps the Project’s path, as Session.send keeps the cwd', () => {

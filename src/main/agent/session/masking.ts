@@ -231,11 +231,32 @@ export type HistoryMasking = Pick<SessionMasking, 'settings' | 'store'>
 export interface HistoryShape {
   readonly keep: ReadonlySet<string>
   readonly nested?: Readonly<Record<string, HistoryShape>>
+  /**
+   * The most characters a text field of the record may hold in the answer's schema: a placeholder can be longer than
+   * the value it stands for (`Vq9` → `‹SECRET_1›`), so a masked text over it is cut back (cutMasked).
+   */
+  readonly limits?: Readonly<Record<string, number>>
 }
 
-/** The shape of an AgentEvent (src/shared/agent/events.ts). */
+/**
+ * `text` cut to at most `max` characters, never inside a placeholder nor between the halves of a surrogate pair: the
+ * cut moves back to before such a piece. A text within `max` stays as it is.
+ */
+export function cutMasked(text: string, max: number): string {
+  if (text.length <= max) return text
+  let cut = text.slice(0, max)
+  const open = cut.lastIndexOf('‹')
+  if (open !== -1 && !cut.includes('›', open)) cut = cut.slice(0, open)
+  const last = cut.charCodeAt(cut.length - 1)
+  return last >= 0xd800 && last <= 0xdbff ? cut.slice(0, -1) : cut
+}
+
+/**
+ * The shape of an AgentEvent (src/shared/agent/events.ts). `status` is not kept: a task-notification's status is the
+ * agent's own text.
+ */
 export const EVENT_SHAPE: HistoryShape = {
-  keep: new Set(['type', 'kind', 'phase', 'source', 'subtype', 'action', 'state', 'status', 'id', 'messageId', 'toolUseId', 'parentToolUseId', 'recordUuid', 'taskId', 'taskType', 'requestId', 'sdkType', 'vendor', 'permissionMode']),
+  keep: new Set(['type', 'kind', 'phase', 'source', 'subtype', 'action', 'state', 'id', 'messageId', 'toolUseId', 'parentToolUseId', 'recordUuid', 'taskId', 'taskType', 'requestId', 'sdkType', 'vendor', 'permissionMode']),
   nested: {
     attachments: { keep: new Set(['kind', 'mediaType', 'ref', 'ext']) },
     hook: { keep: new Set(['id', 'phase']) },
@@ -321,7 +342,10 @@ export class HistoryMasker {
         Object.entries(each).map(([key, item]) => {
           const inner = of.nested?.[key]
           if (inner !== undefined) return [key, record(item, inner)]
-          return [key, of.keep.has(key) && typeof item === 'string' ? item : free(item)]
+          if (of.keep.has(key) && typeof item === 'string') return [key, item]
+          const masked = free(item)
+          const limit = of.limits?.[key]
+          return [key, limit !== undefined && typeof masked === 'string' ? cutMasked(masked, limit) : masked]
         }),
       )
     }

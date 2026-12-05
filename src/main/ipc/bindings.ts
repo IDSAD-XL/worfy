@@ -4,8 +4,13 @@
 // (src/main/vendors/codex/binding.ts, worfy-multi-vendor ticket 41). A client (src/main/clients.ts) that asks for a
 // Project's manual Bindings gets every later change of any Project's manual Bindings on
 // `bindings.changed`, until it is destroyed.
+//
+// The signals a Linked machine reads, asked or pushed, carry the agent's text from the transcript: the
+// `ticket claim` command and a skill's arguments. They are masked by the Session's Masking table and the
+// Project's detectors (worfy-prompt-privacy ticket 10, HistoryMasker in src/main/agent/session/masking.ts);
+// the Ticket and Epic a claim names stay, so the Linked machine binds the agent as before.
 import { resolve } from 'node:path'
-import { EMPTY_AGENT_SIGNALS, type AgentSignals } from '../../shared/binding/resolve'
+import { ARGS_MAX, COMMAND_MAX, EMPTY_AGENT_SIGNALS, type AgentSignals } from '../../shared/binding/resolve'
 import {
   bindingsChanged,
   bindingsGet,
@@ -17,6 +22,7 @@ import {
   bindingsWatchSignals,
   type SessionBindingSignals,
 } from '../../shared/ipc/bindings'
+import { cutMasked, historyMaskers, type HistoryMasker, type HistoryMasking } from '../agent/session/masking'
 import { BindingSignalReader } from '../claude-home/binding-signals'
 import { ClaudeHomeRegistry, gitWorktrees, rootPath, type RegistryRoot } from '../claude-home/registry'
 import { appAgentIndex } from '../claude-home/subagents'
@@ -44,10 +50,20 @@ export interface VendorBindingSignals {
   session(root: string, sessionId: string): Promise<AgentSignals | null>
 }
 
+/** `signals` with the claim's command and the skill's arguments masked by `masker`, each cut back to its limit. */
+function maskedSignals(masker: HistoryMasker, signals: AgentSignals): AgentSignals {
+  const { claim, skill } = signals
+  return {
+    ...signals,
+    claim: claim === null ? null : { ...claim, command: cutMasked(masker.text(claim.command), COMMAND_MAX) },
+    skill: skill === null ? null : { ...skill, args: cutMasked(masker.text(skill.args), ARGS_MAX) },
+  }
+}
+
 /**
  * The handlers over a store, a transcript finder and a reader; tests pass their own. A call from a
  * Linked machine names the root of a Project of `projects` or one of its worktrees
- * (src/main/link/caller.ts).
+ * (src/main/link/caller.ts), and gets the signals masked by `historyMasking` (null: as they are).
  */
 export function bindingsHandlers(
   store: () => BindingStore,
@@ -56,6 +72,7 @@ export function bindingsHandlers(
   projects: () => readonly { readonly path: string }[] = () => projectStore().list(),
   vendors: () => readonly VendorBindingSignals[] = () => [],
   push: PushScheduler = appPush,
+  historyMasking: () => Promise<HistoryMasking | null> = async () => null,
 ): HandlerModule {
   const subscribed = new WeakSet<Client>()
   const subscribe = (client: Client | undefined): void => {
@@ -77,12 +94,22 @@ export function bindingsHandlers(
     const root = resolve(projectRoot)
     return isRemoteCall(event) ? { path: root, gitAt: await projectRootOf(event, root, projects, gitWorktrees, 'the Project root') } : { path: root, local: true }
   }
-  const signalsOf = async (at: RegistryRoot, sessionId: string, path: string | null): Promise<SessionBindingSignals> => {
-    if (path !== null) return { found: true, ...(await reader.session(path)) }
+  const signalsOf = async (at: RegistryRoot, sessionId: string, path: string | null, caller: { readonly sender?: unknown }): Promise<SessionBindingSignals> => {
+    // For a Linked machine: the masker of the Session's table, made after the read and saved at once (HistoryMasker).
+    const masking = isRemoteCall(caller) ? await historyMasking() : null
+    const masked = (answer: SessionBindingSignals, vendor: 'claude' | 'codex'): SessionBindingSignals => {
+      if (masking === null) return answer
+      const masker = historyMaskers(masking, rootPath(at))({ vendor, id: sessionId })
+      const out = { ...answer, session: maskedSignals(masker, answer.session), subagents: answer.subagents.map((each) => ({ ...each, signals: maskedSignals(masker, each.signals) })) }
+      masker.save()
+      return out
+    }
+    if (path !== null) return masked({ found: true, ...(await reader.session(path)) }, 'claude')
     // No Claude transcript: a Session of another Vendor, from its history (its Subagents are not read).
     for (const vendor of vendors()) {
       const session = await vendor.session(rootPath(at), sessionId)
-      if (session !== null) return { found: true, session, subagents: [] }
+      // shortcut: masked by the Codex table, Codex being the one Vendor here besides Claude Code; redo with the Vendor named by VendorBindingSignals when a second one is added.
+      if (session !== null) return masked({ found: true, session, subagents: [] }, 'codex')
     }
     return { found: false, session: EMPTY_AGENT_SIGNALS, subagents: [] }
   }
@@ -96,7 +123,7 @@ export function bindingsHandlers(
         read: async (fresh) => {
           const at = await rootOf(projectRoot, caller)
           path = await transcript.path(at, fresh)
-          return signalsOf(at, sessionId, path)
+          return signalsOf(at, sessionId, path, caller)
         },
         allowed: () => rootOf(projectRoot, caller),
         // The history of a Session of another Vendor is read from its process: never for nothing.
@@ -114,7 +141,7 @@ export function bindingsHandlers(
     defineHandler(bindingsRemove, ({ projectId, sessionId, agentId }) => store().remove(projectId, { sessionId, agentId })),
     defineHandler(bindingsSignals, async ({ projectRoot, sessionId }, { event }) => {
       const at = await rootOf(projectRoot, event)
-      return signalsOf(at, sessionId, await transcripts().transcriptPath(at, sessionId))
+      return signalsOf(at, sessionId, await transcripts().transcriptPath(at, sessionId), event)
     }),
     defineHandler(bindingsWatchSignals, signals.watch),
     defineHandler(bindingsUnwatchSignals, signals.unwatch),
@@ -128,5 +155,8 @@ const appRegistry = (): ClaudeHomeRegistry => (registry ??= new ClaudeHomeRegist
 /** The app's Vendors other than Claude Code: Codex, over the list of Codex Sessions the windows show. */
 const appVendors = (): readonly VendorBindingSignals[] => [appCodexBindingSignals(appCodexSessions((root) => appRegistry().roots({ path: root, local: true })))]
 
+/** The Masking of the app's Sessions, for the signals a Linked machine reads; imported on its first call. */
+const appHistoryMasking = (): Promise<HistoryMasking> => import('../agent/app-registry').then(({ appSessionMasking }) => appSessionMasking())
+
 // The signals are read in the worker thread of the transcript index (worfy-perf ticket 04).
-export default bindingsHandlers(bindingStore, appRegistry, new BindingSignalReader({ index: appAgentIndex }), undefined, appVendors) satisfies HandlerModule
+export default bindingsHandlers(bindingStore, appRegistry, new BindingSignalReader({ index: appAgentIndex }), undefined, appVendors, undefined, appHistoryMasking) satisfies HandlerModule

@@ -68,7 +68,7 @@ import {
 import type { AgentEvent } from '../../shared/agent/events'
 import { findNeedle } from '../../shared/transcript/find'
 import { forkableEvents, mainThreadEvents, parseTranscriptLine, timedEvent, type TranscriptEntry } from '../../shared/transcript/parse'
-import { summaryLine, type SubagentFile, type SubagentInfo, type SubagentSignal } from '../../shared/transcript/subagents'
+import { SHORT_MAX, summaryLine, TEXT_MAX, type SubagentFile, type SubagentInfo, type SubagentSignal } from '../../shared/transcript/subagents'
 import { isVendorId, UNNAMED_VENDOR } from '../../shared/vendors/vendor'
 import { defineHandler, emit, type HandlerModule } from './index'
 
@@ -375,22 +375,30 @@ function maskedEvents<T extends { events: AgentEvent[] }>(maskers: ((session: Ma
   return { ...answer, events }
 }
 
-/** A Subagent signal (src/shared/transcript/subagents.ts): its kind, ids and type stay; a result, a description, a name are the agent's text. */
-const SIGNAL_SHAPE: HistoryShape = { keep: new Set(['kind', 'toolUseId', 'parentToolUseId', 'agentId', 'subagentType', 'model', 'status']) }
+/**
+ * A Subagent signal (src/shared/transcript/subagents.ts): its kind, ids and type stay; a result, a description, a name,
+ * a summary and the status a task-notification wrote are the agent's text, cut back to the signal schema's limits.
+ */
+const SIGNAL_SHAPE: HistoryShape = {
+  keep: new Set(['kind', 'toolUseId', 'parentToolUseId', 'agentId', 'subagentType', 'model']),
+  limits: { text: TEXT_MAX, result: TEXT_MAX, description: SHORT_MAX, name: SHORT_MAX, status: SHORT_MAX, summary: SHORT_MAX },
+}
 
 /** A Subagent's files: its last answer and its workflow run's result are text; `meta` keeps its ids and type. */
 const FILE_SHAPE: HistoryShape = {
   keep: new Set(['agentId', 'model']),
+  limits: { finalText: TEXT_MAX },
   nested: {
-    meta: { keep: new Set(['agentType', 'model', 'toolUseId', 'parentAgentId', 'requestShape']) },
+    meta: { keep: new Set(['agentType', 'model', 'toolUseId', 'parentAgentId', 'requestShape']), limits: { description: SHORT_MAX, name: SHORT_MAX } },
     signals: SIGNAL_SHAPE,
-    workflow: { keep: new Set(['runId', 'label', 'phase', 'end']) },
+    workflow: { keep: new Set(['runId', 'label', 'phase', 'end']), limits: { result: TEXT_MAX } },
   },
 }
 
 /** A Subagent of a tree read from a Vendor (Codex): a description, a name and a summary are text; its children are the same. */
 const INFO_SHAPE: HistoryShape = {
   keep: new Set(['id', 'agentId', 'toolUseId', 'parentAgentId', 'subagentType', 'model', 'status', 'verdict']),
+  limits: { name: SHORT_MAX, description: SHORT_MAX, summary: SHORT_MAX },
   nested: {
     get children(): HistoryShape {
       return INFO_SHAPE

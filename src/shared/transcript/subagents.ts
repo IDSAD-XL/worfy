@@ -33,8 +33,8 @@ export const WORKFLOW_TOOL = 'Workflow'
 /** The type of the tree entry that stands for one run of a workflow script. */
 export const WORKFLOW_TYPE = 'workflow'
 /** Longest text kept from a result or an answer; the tree shows only its first line. */
-const TEXT_MAX = 4000
-const SHORT_MAX = 500
+export const TEXT_MAX = 4000
+export const SHORT_MAX = 500
 const SUMMARY_MAX = 160
 
 const time = z.number().nullable()

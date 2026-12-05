@@ -12,7 +12,7 @@
 //
 // The real agent handlers run over a stand-in Session registry (no Claude Code, no Codex), a store in a temporary
 // folder, and a link peer without a network: what the adapter would send over the connection is kept here.
-import { mkdirSync, mkdtempSync, realpathSync, writeFileSync } from 'node:fs'
+import { appendFileSync, mkdirSync, mkdtempSync, realpathSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { IpcMainInvokeEvent } from 'electron'
@@ -22,6 +22,10 @@ import { SessionMasker } from '../../src/main/agent/session/masking'
 import { ClaudeHomeRegistry, projectDirName } from '../../src/main/claude-home/registry'
 import type { Client } from '../../src/main/clients'
 import { agentHandlers, MASKING_STAYS_HERE } from '../../src/main/ipc/agent'
+import { bindingsHandlers } from '../../src/main/ipc/bindings'
+import type { BindingStore } from '../../src/main/layout/bindings'
+import { PushScheduler } from '../../src/main/push/scheduler'
+import { touchSession } from '../../src/main/push/transcripts'
 import { ClaudeHomeSubscriptions, claudeHomeHandlers } from '../../src/main/ipc/claude-home'
 import { appUrlMatcher, registerIpc, type IpcMainLike } from '../../src/main/ipc/index'
 import { NO_CODEX_SESSIONS, type CodexSessions } from '../../src/main/vendors/codex/sessions-on-canvas'
@@ -326,6 +330,8 @@ describe('the history of a Session read from the agent’s own transcript (worfy
   const TOKEN = ['ghp', 'R8kT'.repeat(9)].join('_')
   const CODEX: MaskedSession = { vendor: 'codex', id: '7e1d2c3b-4a59-4687-9876-a5b4c3d2e1f0' }
   const AGENT = 'a1b2c3'
+  /** A Session of the Project whose transcript holds only Binding signals. */
+  const BOUND = '3c4d5e6f-7a8b-4c9d-8e0f-1a2b3c4d5e6f'
   const at = '2026-12-01T00:00:00.000Z'
   const line = (record: object): string => JSON.stringify({ timestamp: at, cwd: repo, gitBranch: 'main', isSidechain: false, sessionId: SESSION.id, ...record })
   const userSays = (uuid: string, content: unknown): string => line({ type: 'user', uuid, message: { role: 'user', content } })
@@ -406,17 +412,24 @@ describe('the history of a Session read from the agent’s own transcript (worfy
 
     const registry = new ClaudeHomeRegistry({ home, listWorktrees: async () => [repo], isAlive: async () => false })
     const subscriptions = new ClaudeHomeSubscriptions(registry, new Set())
+    const push = new PushScheduler()
     const masking = async () => ({ settings: () => ({ level: 'secrets' as const }), store })
     const handlers = new Map<string, Listener>()
     const ipc: IpcMainLike = { handle: (channel, listener) => void handlers.set(channel, listener as Listener) }
     await registerIpc(ipc, {
       modules: {
         './claude-home.ts': async () =>
-          claudeHomeHandlers(registry, subscriptions, undefined, () => [{ path: repo }], undefined, undefined, withCodex ? codex : NO_CODEX_SESSIONS, codexSubagents, undefined, masking),
+          claudeHomeHandlers(registry, subscriptions, undefined, () => [{ path: repo }], undefined, undefined, withCodex ? codex : NO_CODEX_SESSIONS, codexSubagents, push, masking),
+        './bindings.ts': async () => bindingsHandlers(() => ({}) as BindingStore, () => registry, undefined, () => [{ path: repo }], undefined, push, masking),
       },
       isTrustedSender: appUrlMatcher({ indexHtml: INDEX_HTML }),
     })
-    const client = (id: string | number): Client => ({ id, send: () => undefined, isDestroyed: () => false, once: () => undefined }) as unknown as Client
+    /** What each client heard: the pushes of its subscriptions. */
+    const heard = new Map<string | number, { channel: string; payload: unknown }[]>()
+    const client = (id: string | number): Client => {
+      heard.set(id, [])
+      return { id, send: (channel: string, payload: unknown) => void heard.get(id)?.push({ channel, payload }), isDestroyed: () => false, once: () => undefined } as unknown as Client
+    }
     const call =
       (sender: Client) =>
       async (channel: string, input: unknown): Promise<unknown> => {
@@ -426,7 +439,20 @@ describe('the history of a Session read from the agent’s own transcript (worfy
         if (!answer.ok) throw new Error(`${channel}: ${answer.error}`)
         return answer.value
       }
-    return { store, linked: call(client('link:alpha-machine/1')), window: call(client(7)), close: () => subscriptions.closeAll() }
+    const LINKED = 'link:alpha-machine/1'
+    return {
+      store,
+      folder,
+      push,
+      linked: call(client(LINKED)),
+      window: call(client(7)),
+      /** The pushes of `channel` the Linked machine heard. */
+      linkedHeard: (channel: string) => (heard.get(LINKED) ?? []).filter((each) => each.channel === IPC_CHANNEL_PREFIX + channel).map((each) => each.payload),
+      close: async () => {
+        push.dispose()
+        await subscriptions.closeAll()
+      },
+    }
   }
 
   /** The placeholder of `value` in the table of `session`, as the store keeps it now. */
@@ -525,16 +551,31 @@ describe('the history of a Session read from the agent’s own transcript (worfy
     const h = await history()
     try {
       const claude = { projectRoot: repo, sessionId: SESSION.id }
+      // A task-notification's status is text a person could type too.
+      appendFileSync(
+        join(h.folder, `${SESSION.id}.jsonl`),
+        `${userSays('u5', `<task-notification><task-id>${AGENT}</task-id><tool-use-id>toolu_2</tool-use-id><status>failed at ${TOKEN}</status><summary>done</summary></task-notification>`)}\n`,
+      )
+      expect(JSON.stringify(await h.window('claudeHome.subagents', claude))).toContain(`failed at ${TOKEN}`)
+      expect(JSON.stringify(await h.window('claudeHome.transcript', claude))).toContain(`failed at ${TOKEN}`)
+      expect(JSON.stringify(await h.linked('claudeHome.transcript', claude))).toContain(`failed at ${placeholderOf(h.store, SESSION, TOKEN)}`)
       const asked = await h.linked('claudeHome.subagents', claude)
+      expect(JSON.stringify(asked)).toContain(`failed at ${placeholderOf(h.store, SESSION, TOKEN)}`)
       expect(realIn([asked])).toEqual([])
       expect(JSON.stringify(asked)).toContain(emailPlaceholder)
       expect(JSON.stringify(asked)).toContain(placeholderOf(h.store, SESSION, TOKEN))
       expect(realIn([await h.window('claudeHome.subagents', claude)])).toEqual([EMAIL, TOKEN])
 
       const pushed = await h.linked('claudeHome.watchSubagents', claude)
-      await h.linked('claudeHome.unwatchSubagents', claude)
       expect(realIn([pushed])).toEqual([])
       expect(JSON.stringify(pushed)).toContain(emailPlaceholder)
+      // A later push, after the Subagent wrote a new answer, is masked the same way.
+      appendFileSync(join(h.folder, SESSION.id, 'subagents', `agent-${AGENT}.jsonl`), `${agentSays('a9', [{ type: 'text', text: `Mailed ${EMAIL} again with ${TOKEN}.` }])}\n`)
+      touchSession(h.push, SESSION.id)
+      await vi.waitFor(() => expect(JSON.stringify(h.linkedHeard('claudeHome.subagentsPushed'))).toContain('again with'))
+      expect(realIn(h.linkedHeard('claudeHome.subagentsPushed'))).toEqual([])
+      expect(JSON.stringify(h.linkedHeard('claudeHome.subagentsPushed'))).toContain(`Mailed ${emailPlaceholder} again`)
+      await h.linked('claudeHome.unwatchSubagents', claude)
 
       // The list of the Project's Codex Sessions names the thread first, as the window's would.
       await h.window('claudeHome.sessions', { projectRoot: repo })
@@ -546,6 +587,94 @@ describe('the history of a Session read from the agent’s own transcript (worfy
       // The fields that name or link a Subagent stay as they are.
       expect((tree as { tree: SubagentInfo[] }).tree[0]).toMatchObject({ id: 'call_7', agentId: 'thread-7', subagentType: 'worker', status: 'done' })
       expect(realIn([await h.window('claudeHome.subagents', codexAsk)])).toEqual([KEY, EMAIL])
+    } finally {
+      await h.close()
+    }
+  })
+
+  /** A short value masked by hand: its placeholder is longer than the value. */
+  const PIECE = 'Vq9'
+  /** A text whose every placeholder is whole: none was cut in two. */
+  const WHOLE = /^(?:[^‹›]|‹[A-Z][A-Z_]*_\d+›)*$/u
+  const pieceIn = (store: MaskingStore, session: MaskedSession): void => {
+    const table = store.table(session)
+    table.placeholderFor('SECRET', PIECE)
+    store.saveTable(session, table)
+  }
+
+  it('cuts a Subagent text that masking made longer to its limit, never inside a placeholder, so a Linked machine still gets the tree', async () => {
+    const h = await history()
+    const description = codexTree[0]?.description ?? null
+    try {
+      pieceIn(h.store, SESSION)
+      pieceIn(h.store, CODEX)
+      // The Agent tool's result is read up to 4000 characters, the tree's texts are up to 500.
+      appendFileSync(
+        join(h.folder, `${SESSION.id}.jsonl`),
+        [
+          agentSays('a4', [{ type: 'tool_use', id: 'toolu_4', name: 'Agent', input: { description: 'long check', subagent_type: 'general-purpose', prompt: 'check' } }]),
+          userSays('u4', [{ type: 'tool_result', tool_use_id: 'toolu_4', content: `${PIECE} `.repeat(1200) }]),
+        ].join('\n') + '\n',
+      )
+      if (codexTree[0] !== undefined) codexTree[0].description = `${PIECE} `.repeat(125)
+
+      const asked = (await h.linked('claudeHome.subagents', { projectRoot: repo, sessionId: SESSION.id })) as { signals: { kind: string; toolUseId?: string; text?: string }[] }
+      const result = asked.signals.find((signal) => signal.kind === 'result' && signal.toolUseId === 'toolu_4')?.text ?? ''
+      expect(result.length).toBeGreaterThan(3990)
+      expect(result.length).toBeLessThanOrEqual(4000)
+      expect(result).toMatch(WHOLE)
+      expect(result).not.toContain(PIECE)
+
+      await h.window('claudeHome.sessions', { projectRoot: repo })
+      const tree = (await h.linked('claudeHome.subagents', { projectRoot: repo, sessionId: CODEX.id })) as { tree: SubagentInfo[] }
+      const cut = tree.tree[0]?.description ?? ''
+      expect(cut.length).toBeGreaterThan(490)
+      expect(cut.length).toBeLessThanOrEqual(500)
+      expect(cut).toMatch(WHOLE)
+      expect(cut).not.toContain(PIECE)
+    } finally {
+      if (codexTree[0] !== undefined) codexTree[0].description = description
+      await h.close()
+    }
+  })
+
+  it('gives a Linked machine the Binding signals — a `ticket claim` command, a skill’s arguments — masked, asked and pushed, and cut to their limits', async () => {
+    const h = await history()
+    try {
+      const bound: MaskedSession = { vendor: 'claude', id: BOUND }
+      pieceIn(h.store, bound)
+      const command = `GITHUB_TOKEN=${TOKEN} ticket claim demo-epic 03 && echo ${`${PIECE} `.repeat(150)}`
+      writeFileSync(
+        join(h.folder, `${BOUND}.jsonl`),
+        [
+          agentSays('b1', [{ type: 'tool_use', id: 'toolu_b1', name: 'Bash', input: { command } }]),
+          agentSays('b2', [{ type: 'tool_use', id: 'toolu_b2', name: 'Skill', input: { skill: 'worfy:epic-wave', args: `demo-epic with ${KEY}` } }]),
+        ].join('\n') + '\n',
+      )
+      const ask = { projectRoot: repo, sessionId: BOUND }
+      type Signals = { session: { claim: { epic: string; num: number; command: string } | null; skill: { name: string; args: string } | null } }
+      const asked = (await h.linked('bindings.signals', ask)) as Signals
+      expect(realIn([asked])).toEqual([])
+      expect(asked.session.claim).toMatchObject({ epic: 'demo-epic', num: 3 })
+      expect(asked.session.claim?.command).toContain(placeholderOf(h.store, bound, TOKEN))
+      expect(asked.session.claim?.command.length).toBeLessThanOrEqual(500)
+      expect(asked.session.claim?.command).toMatch(WHOLE)
+      expect(asked.session.claim?.command).not.toContain(PIECE)
+      expect(asked.session.skill).toEqual({ name: 'epic-wave', args: `demo-epic with ${placeholderOf(h.store, bound, KEY)}` })
+      const window = (await h.window('bindings.signals', ask)) as Signals
+      expect(realIn([window])).toEqual([KEY, TOKEN])
+      expect(window.session.claim?.command).toContain(PIECE)
+
+      const pushed = await h.linked('bindings.watchSignals', ask)
+      expect(realIn([pushed])).toEqual([])
+      expect(JSON.stringify(pushed)).toContain(placeholderOf(h.store, bound, KEY))
+      // A later push, after a new skill call, is masked the same way.
+      appendFileSync(join(h.folder, `${BOUND}.jsonl`), `${agentSays('b3', [{ type: 'tool_use', id: 'toolu_b3', name: 'Skill', input: { skill: 'worfy:epic-wave', args: `demo-epic again ${TOKEN}` } }])}\n`)
+      touchSession(h.push, BOUND)
+      await vi.waitFor(() => expect(JSON.stringify(h.linkedHeard('bindings.signalsPushed'))).toContain('demo-epic again'))
+      expect(realIn(h.linkedHeard('bindings.signalsPushed'))).toEqual([])
+      expect(JSON.stringify(h.linkedHeard('bindings.signalsPushed'))).toContain(`demo-epic again ${placeholderOf(h.store, bound, TOKEN)}`)
+      await h.linked('bindings.unwatchSignals', ask)
     } finally {
       await h.close()
     }
