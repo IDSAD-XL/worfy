@@ -55,7 +55,7 @@ Code: `test/contract/transcript-index.test.ts:340-363` · key lines: 354,355,358
 
 ## 3. Ожидание ответа со строкой и проверки после него
 
-Code: `test/contract/transcript-index.test.ts:368-387` · key lines: 369,374,383,385
+Code: `test/contract/transcript-index.test.ts:368-391` · key lines: 369,377,383,388
 
 ```ts
       const expected = await fromTheStart.transcripts(claude, WEEK_INPUT)
@@ -72,17 +72,21 @@ Code: `test/contract/transcript-index.test.ts:368-387` · key lines: 369,374,383
         },
         { timeout: ms(10_000), interval: 20 },
       )
-      expect(read.usage.map((record) => record.id)).not.toContain('msg_unmarked')
       // Late events of the fixture's copy may be among the paths too: S1's must be one of them.
       expect(reported).toContain(S1_FILE(claude))
       expect(starts).toBe(1)
       expect(failures).toBe(0)
-      expect(read).toEqual(expected)
+      // An event without a path (a dropped batch, e.g. a ReadDirectoryChangesW overflow) is a sweep by design, and a
+      // sweep reads S5 too: only without one does the answer prove that no sweep brought the lines.
+      if (!reported.includes(null)) {
+        expect(read.usage.map((record) => record.id)).not.toContain('msg_unmarked')
+        expect(read).toEqual(expected)
+      }
 ```
 
 - Что делает: ожидаемый ответ снимается до строки в S5. Потом в S5 дописывается `msg_unmarked`. Чтение повторяется,
-  пока ответ не содержит `msg_watched`, с прежними timeout-ом и интервалом. Затем test требует: `msg_unmarked` в ответе
-  нет, путь S1 есть среди сообщённых путей, ответ равен ожидаемому.
+  пока ответ не содержит `msg_watched`, с прежними timeout-ом и интервалом. Затем test требует: путь S1 есть среди сообщённых путей;
+  если watch не сообщил событие без пути (оно по замыслу — sweep), `msg_unmarked` в ответе нет и ответ равен ожидаемому.
 - Почему здесь: Ticket требует ждать нужное условие, без пауз и без больших timeout-ов. Путь S1 должен быть среди
   путей, а не единственным: поздние события копии fixture приходят на macOS тоже.
 - Без него: при чужих поздних метках чтение шло раньше события S1. С событием S1, задержанным на 300 ms, прежнее
