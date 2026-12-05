@@ -154,3 +154,17 @@ Main по-прежнему шлёт `sessions.changed` на каждое соб�
 3. Что в строках CPU указало на renderer, а не на GPU?
    Answer: процесс renderer-а занят на 21–211 % ядра, процесс GPU — на 1–14 % в тех же кадрах.
    Lines: `test/e2e/frame-budget.ts:283-297`
+
+## 8. Что нашёл review и что осталось
+
+> VERIFIED
+>
+> Narrow round 4 of worfy-polish/214 on head 7875d2417bf0ca49467580d1d3944dbc7bd3a743. The orchestrator checked it against the round-3 finding. The diff from d42697124 changes one file: the ticket text. No code changed.
+> - Item 2 now has a `test-run fail` evidence line («frame-budget stays red: end-of-turn frames untouched by this PR»). `ticket evidence worfy-polish 214` prints `2. failed`.
+> - «Итог»: the 1249.5 ms frame is now described as the ordinary flow of `sessions.changed` (×23 in that frame) plus the main `ledger.read` block.
+> - The code verified in round 3 is unchanged.
+>
+> After the merge ticket 214 goes back to blocked. Still open: the frames over 200 ms at the end of a Session turn. A separate ticket will make main stop sending a view in which only `version` changed.
+>
+> Review depth: medium — ticket header (narrow 4th round by the orchestrator)
+> Review tokens: not measured
