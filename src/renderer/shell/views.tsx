@@ -186,7 +186,8 @@ export const VIEWS: readonly ViewEntry[] = [
         open: (project) => {
           if (project === undefined) return undefined
           setRunsTab(project.id, 'history')
-          void openRunHistory(project.id)
+          // From the palette, outside the views: Esc goes to the Canvas, as before (worfy-project-panel ticket 10).
+          void openRunHistory(project.id, undefined, undefined, 'outside')
           return undefined
         },
       },

@@ -1,7 +1,8 @@
 {
   "title": "Workflow",
   "summary": [
-    "The work of a Project lives in Ticket files, grouped into Epics. worfy reads them and draws each Epic as a frame on the Canvas, with a card per Ticket and arrows from blockers. It never writes a status: the agents do. The Pipeline shows the Stage each Ticket stands on, and a Binding ties each agent to its Ticket or Epic."
+    "The work of a Project lives in Ticket files, grouped into Epics. worfy reads them and draws each Epic as a frame on the Canvas, with a card per Ticket and arrows from blockers. It never writes a status: the agents do. The Pipeline shows the Stage each Ticket stands on, and a Binding ties each agent to its Ticket or Epic.",
+    "The path of a Ticket is its Stages in time, with every return to an earlier Stage and its reason: a Gate verdict, a failed mark, or a new commit whose reason is unknown. A card counts the returns as ↺N on its stepper, the Pipeline board as Rework ×N. A click on ↺N opens the path: the Stages in a row with their times and attempts, an arc with its count for each pair «from → to», and the attempts in time order. Returns in the header of an Epic frame counts the returns of all its Tickets, the most frequent pair first."
   ],
   "scene": {
     "description": "Workflow in worfy. worfy reads the Ticket files and draws the Epic as a frame on the Canvas with a card per Ticket. Ticket 01 is done and blocks Ticket 02, which is open and ready now, so it is in the Ready wave chip on the frame. Run wave on the frame sends the Wave to the Orchestrator, which is bound to the Epic. Ship ticket on Ticket 02 starts a Session, which is bound to the Ticket and claims it in the Ticket files with ticket claim. The Pipeline takes the status from the Ticket files and the PR, checks and marks from GitHub, and shows the Ticket's Stage on its card as a stepper.",
@@ -84,7 +85,8 @@
     },
     "text": [
       "worfy never writes the workflow (ADR-0002): epic-status is the only reader of the Ticket format. In Full mode a worktree branch's status goes over the checkout's, so a claim shows at once, but a branch never undoes blocked or done.",
-      "Frames, cards, Stages and automatic Bindings are computed and stored nowhere. Of all this, worfy keeps only a frame's offset and collapse, and manual and launch Bindings, in its data folder."
+      "Frames, cards, Stages and automatic Bindings are computed and stored nowhere. Of all this, worfy keeps only a frame's offset and collapse, and manual and launch Bindings, in its data folder.",
+      "The path of a Ticket is computed too, by the same Stage spans as the Flight Recorder, from its PRs and CI runs on GitHub, the marks file and reflog of its branch, and the git history of its Status: line. It is kept in memory and never written to disk, and no model is called."
     ],
     "files": {
       "src/main/workflow/reader.ts": "Runs epic-status and lays branch statuses over the checkout",
@@ -97,7 +99,8 @@
     "limits": [
       "A file event starts one epic-status after 300 ms of quiet, at the latest 1 s after the first event.",
       "Stages are recomputed on each change of a Ticket's fields and every 60 s. gh runs every 60 s, doubling up to 32 minutes while it fails.",
-      "Stuck, by default: after 2 h on Implementing, CI, Agent review or Gate & merge; after 24 h on Human review or Awaiting merge, or while Waits: is owner or team."
+      "Stuck, by default: after 2 h on Implementing, CI, Agent review or Gate & merge; after 24 h on Human review or Awaiting merge, or while Waits: is owner or team.",
+      "The path of each Ticket in work is read again every 5 minutes, at most 30 gh calls in 5 minutes and 360 in an hour for all Projects together: the GitHub quota is shared with the PR inbox and CI. A Ticket in Done and the Returns of an Epic are read only when opened."
     ]
   }
 }

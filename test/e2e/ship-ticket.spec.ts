@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os'
 import { join, relative, sep } from 'node:path'
 import { expect, test, type Locator, type Page } from '@playwright/test'
 import { FRAME_GAP } from '../../src/renderer/canvas/epic-layout'
+import { AGENT_LINE } from '../../src/renderer/canvas/ticket-card'
 import { launchedHint } from '../../src/shared/actions/render-template'
 import { LIVE_SESSION_WIDTH } from '../../src/shared/ipc/sessions'
 import { onThePlane } from '../../src/shared/layout/derived'
@@ -371,9 +372,11 @@ test('Ship ticket puts the Session right of the Epic frames\' column, by its Tic
     expect(overlaps(session!, frame), 'on the Epic frame').toBe(false)
 
     // The column did not move (ADR-0032): the Session is outside its band. A move would follow the
-    // new Node in the renderer, which has caught up with main.
+    // new Node in the renderer, which has caught up with main. The frame grows by the one line its
+    // Ticket's card gives the running Session's status line (worfy-agent-activity ticket 06), no more.
     await settled(window)
-    expect(await flowRect(window, frameId)).toEqual(frame)
+    await expect.poll(async () => (await flowRect(window, frameId)).h).toBe(frame.h + AGENT_LINE)
+    expect(await flowRect(window, frameId)).toEqual({ ...frame, h: frame.h + AGENT_LINE })
     await expect(window.locator(`[data-testid="session-node"]`)).toBeVisible()
     for (const scheme of ['light', 'dark'] as const) {
       await window.emulateMedia({ colorScheme: scheme })

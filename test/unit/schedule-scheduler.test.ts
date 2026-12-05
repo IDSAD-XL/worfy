@@ -12,7 +12,7 @@ import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { ScheduleApproval } from '../../src/main/schedules/approval'
 import { ScheduledRuns, type RunSession, type ScheduleItem, type ScheduleRunNote } from '../../src/main/schedules/run'
-import { CATCH_UP_MS, datesUpTo, failuresInRow, RETRY_MS, RUN_LIMIT_MS, ScheduleScheduler, TIMEOUT_GRACE_MS } from '../../src/main/schedules/scheduler'
+import { CATCH_UP_MS, datesUpTo, failuresInRow, onScheduledRunsInFlight, RETRY_MS, RUN_LIMIT_MS, ScheduleScheduler, scheduledRunsInFlight, TIMEOUT_GRACE_MS } from '../../src/main/schedules/scheduler'
 import { consentHolds, ScheduleStore } from '../../src/main/schedules/store'
 import type { AgentEvent } from '../../src/shared/agent/events'
 import type { RecurrenceRule } from '../../src/shared/schedules/recurrence'
@@ -293,6 +293,47 @@ describe('ScheduleScheduler: a run at its date', () => {
     ])
     await vi.advanceTimersByTimeAsync(10 * MINUTE)
     expect(starts).toHaveLength(2)
+  })
+
+  it('a run is in flight from the moment its date is dealt with until it ends: a Once is Finished before its run starts (worfy-schedules ticket 11)', async () => {
+    const id = scheduleAt(DATE - HOUR, { rule: ONCE })
+    // Other tests may leave a run of theirs under way: the count is read against this one's start.
+    const before = scheduledRunsInFlight()
+    const seen: [string, number][] = []
+    store.on('changed', () => seen.push([store.stateOf(store.get(id)), scheduledRunsInFlight() - before]))
+    let changes = 0
+    const stop = onScheduledRunsInFlight(() => (changes += 1))
+    startScheduler()
+    await vi.advanceTimersByTimeAsync(HOUR)
+    // The date dealt with makes the Once Finished, and its run is counted already.
+    expect(seen[0]).toEqual(['Finished', 1])
+    expect(scheduledRunsInFlight() - before).toBe(1)
+    sessions[0]?.emit(turnEnd())
+    await vi.advanceTimersByTimeAsync(0)
+    expect(scheduledRunsInFlight() - before).toBe(0)
+    expect(changes).toBe(2)
+    stop()
+  })
+
+  it('a date that starts no run gives its count back: a paused Project', async () => {
+    const before = scheduledRunsInFlight()
+    const paused = scheduleAt(DATE - HOUR, { projectId: PAUSED_PROJECT, rule: ONCE })
+    startScheduler()
+    await vi.advanceTimersByTimeAsync(HOUR)
+    expect(history(paused)[0]?.outcome).toEqual({ kind: 'skipped', reason: 'Project is paused' })
+    expect(starts).toEqual([])
+    expect(scheduledRunsInFlight() - before).toBe(0)
+  })
+
+  it('a date that starts no run gives its count back: dates missed over 6 hours ago', async () => {
+    const before = scheduledRunsInFlight()
+    const missed = scheduleAt(DATE - 3 * 24 * HOUR, { rule: DAILY })
+    vi.setSystemTime(DATE + 10 * HOUR)
+    startScheduler()
+    await vi.advanceTimersByTimeAsync(0)
+    expect(history(missed)[0]?.outcome).toMatchObject({ kind: 'missed', count: 3 })
+    expect(starts).toEqual([])
+    expect(scheduledRunsInFlight() - before).toBe(0)
   })
 
   it('a Once is Finished after its run, and the scheduler waits for nothing more', async () => {
@@ -693,5 +734,29 @@ describe('ScheduleScheduler: Run now (worfy-schedules ticket 08)', () => {
       await vi.advanceTimersByTimeAsync(0)
     }
     expect(store.get(id).paused).toEqual({ kind: 'failures' })
+  })
+
+  it('is in flight like a date’s run until it ends; a Run now that starts nothing gives its count back (worfy-schedules ticket 11)', async () => {
+    const id = scheduleAt(DATE - 5 * HOUR)
+    const deleted = store.create(fields({ name: 'release-notes' }), { kind: 'form' }).id
+    const before = scheduledRunsInFlight()
+    startScheduler()
+    await scheduler?.runNow(id)
+    expect(scheduledRunsInFlight() - before).toBe(1)
+    sessions[0]?.emit(turnEnd())
+    await vi.advanceTimersByTimeAsync(0)
+    expect(scheduledRunsInFlight() - before).toBe(0)
+    let release: () => void = () => undefined
+    startGate = new Promise((done) => (release = done))
+    const running = scheduler?.runNow(id)
+    const deletedNow = scheduler?.runNow(deleted)
+    store.remove(deleted)
+    release()
+    await running
+    await expect(deletedNow).rejects.toThrow('paused or deleted before its run started')
+    expect(scheduledRunsInFlight() - before).toBe(1)
+    sessions[1]?.emit(turnEnd())
+    await vi.advanceTimersByTimeAsync(0)
+    expect(scheduledRunsInFlight() - before).toBe(0)
   })
 })

@@ -235,18 +235,18 @@ function prepareEntries(): { env: Record<string, string>; repo: string } {
   return { env: { WORFY_DATA_DIR: dataDir, WORFY_CLAUDE_HOME: claudeHome, GH_STUB_DIR: ghDir }, repo }
 }
 
-/** The Story view is on screen with a story of `kind`, then Esc takes the window back to the Canvas. */
-async function seenThenEsc(window: Page, kind: 'epic' | 'pr'): Promise<void> {
+/** The Story view is on screen with a story of `kind`, then Esc takes the window back to `back`, the view it was opened from. */
+async function seenThenEsc(window: Page, kind: 'epic' | 'pr', back: 'canvas' | 'pull-requests' = 'canvas'): Promise<void> {
   const view = window.getByTestId('story-view')
   await expect(view).toBeVisible()
   await expect(view.getByTestId('story-screen')).toHaveAttribute('data-kind', kind === 'epic' ? 'start' : 'step')
   await expect(view.getByTestId('story-chapter')).toHaveCount(kind === 'epic' ? 9 : 0)
   await window.keyboard.press('Escape')
   await expect(view).toBeHidden()
-  await expect(window.locator('.w-shell__view[data-view="canvas"]')).toBeVisible()
+  await expect(window.locator(`.w-shell__view[data-view="${back}"]`)).toBeVisible()
 }
 
-test('the entries into the Story view: the toast once its story.md comes, the Epic frame, its "⋯", the Ticket card, the Command palette and Pull requests; Esc back to the Canvas each time', async () => {
+test('the entries into the Story view: the toast once its story.md comes, the Epic frame, its "⋯", the Ticket card, the Command palette and Pull requests; Esc back to the Canvas each time, to Pull requests from there', async () => {
   test.setTimeout(ms(150_000))
   const { env, repo } = prepareEntries()
   const launched = await launchApp({ env })
@@ -304,7 +304,7 @@ test('the entries into the Story view: the toast once its story.md comes, the Ep
     await expect(codeStory).toBeVisible()
     await snapshotThemes(window, 'code-story-entries-pr')
     await codeStory.click()
-    await seenThenEsc(window, 'pr')
+    await seenThenEsc(window, 'pr', 'pull-requests')
     // No second toast for the Epic after every read of it: "Open" closed the one it had.
     await expect(window.getByTestId('story-ready-toast')).toHaveCount(0)
   } finally {
@@ -588,7 +588,7 @@ test('Code story by the button: the Epic so far with its Tickets not ready marke
     await expect(view).toBeVisible()
     expect(requestsIn(log)).toBe(2)
     await window.keyboard.press('Escape')
-    await expect(window.locator('.w-shell__view[data-view="canvas"]')).toBeVisible()
+    await expect(window.locator('.w-shell__view[data-view="pull-requests"]')).toBeVisible()
     // No build left a Session Node.
     await expect(sessionNodes).toHaveCount(0)
   } finally {

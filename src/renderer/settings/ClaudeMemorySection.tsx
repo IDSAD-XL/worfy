@@ -3,7 +3,7 @@
 // (the owner's decision Q10). It shows the memory of the machine worfy runs on: a window on a Project of a Linked
 // machine says so instead.
 import type { ReactElement } from 'react'
-import { ClaudeMemoryPanel } from '../claude-memory/ClaudeMemoryPanel'
+import { CLAUDE_MEMORY_ELSEWHERE, ClaudeMemoryPanel } from '../claude-memory/ClaudeMemoryPanel'
 import { windowMachine } from '../ipc'
 import { activeProject, useProjects } from '../projects/useProjects'
 import type { SettingsGroup, SettingsIconName } from './sections'
@@ -16,7 +16,7 @@ export const icon: SettingsIconName = 'list'
 
 export default function ClaudeMemorySection(): ReactElement {
   const project = activeProject(useProjects())
-  if (windowMachine() !== null) return <p className="w-setting-row__description">Claude memory is shown in worfy on the Machine of the Project: it is that machine’s.</p>
+  if (windowMachine() !== null) return <p className="w-setting-row__description">{CLAUDE_MEMORY_ELSEWHERE}</p>
   if (project === undefined) return <p className="w-setting-row__description">Open a Project to see its Claude memory.</p>
   return <ClaudeMemoryPanel key={project.id} projectId={project.id} onSessionOpened={closeSettings} />
 }

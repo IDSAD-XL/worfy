@@ -1,7 +1,8 @@
 // Codex's notifications as worfy's events (worfy-multi-vendor ticket 20; spec of the epic, the neutral
 // events and how Codex maps to them). A pure module: the Codex SessionHandle (session.ts) gives it every notification of
 // its thread, in order, and sends on what comes out; those of the process's other threads (Subagents)
-// only through follow(), which keeps their running tools for their approvals and gives no events.
+// only through follow(), which keeps their running tools for their approvals and gives only their steps,
+// as calls under the Subagent's thread (worfy-agent-activity ticket 04).
 //
 // - `item/agentMessage/delta` → `delta` (text); `item/reasoning/summaryTextDelta` → `delta` (thinking);
 // - a completed `agentMessage` → `text`, and so a completed `exitedReviewMode` (the review of `/review`,
@@ -77,6 +78,12 @@ type Result = Extract<AgentEvent, { type: 'result' }>
 type Usage = Result['usage']
 
 const NO_USAGE: Usage = { inputTokens: 0, outputTokens: 0, cacheCreationInputTokens: 0, cacheReadInputTokens: 0 }
+
+/**
+ * The items of a Subagent's thread that are its steps (the spike of worfy-agent-activity ticket 01). Not its
+ * `collabAgentToolCall`: that is about its own Subagents, and the line of a step names what the Subagent does.
+ */
+const SUBAGENT_STEPS: ReadonlySet<ThreadItem['type']> = new Set(['commandExecution', 'fileChange', 'mcpToolCall'])
 
 /** Notifications that only repeat what the events of other notifications say. */
 const QUIET = new Set([
@@ -246,19 +253,34 @@ export class CodexItems {
   }
 
   /**
-   * A notification of another thread of the same process (a Subagent's): gives no events, but keeps its
-   * tool items while they run, as take() does — that thread's approvals name their item only by id — and
-   * gives onUsage the records of that Subagent's model responses.
+   * A notification of another thread of the same process (a Subagent's): keeps its tool items while they
+   * run, as take() does — that thread's approvals name their item only by id — and gives onUsage the
+   * records of that Subagent's model responses. Its steps are its only events (worfy-agent-activity ticket
+   * 04, by the spike of ticket 01): a command, a file change or an MCP call is a `tool_use` when it starts
+   * and a `tool_result` when it completes, with the thread's id as `parentToolUseId` — the id its Subagent
+   * Node knows it by (subagents.ts, `agentId`), as a Claude Code Subagent's steps carry its Agent call's id.
+   * Anything else of that thread — its text, its turns — gives none.
    */
-  follow(notification: ServerNotification): void {
+  follow(notification: ServerNotification): AgentEvent[] {
     if (notification.method === 'turn/started') this.startedTurns.add(notification.params.turn.id)
     if (notification.method === 'item/started' || notification.method === 'item/completed') this.rememberModel(notification.params.item)
     if (notification.method === 'thread/tokenUsage/updated') {
       const thread = notification.params.threadId
       this.usage(notification.params, thread, this.subagentModels.get(thread)?.model ?? this.context.model())
     }
-    if (notification.method === 'item/started' && toolUse(notification.params.item) !== null) this.started.set(notification.params.item.id, notification.params.item)
-    if (notification.method === 'item/completed') this.started.delete(notification.params.item.id)
+    if (notification.method === 'item/started') {
+      const use = toolUse(notification.params.item)
+      if (use === null) return []
+      this.started.set(notification.params.item.id, notification.params.item)
+      return SUBAGENT_STEPS.has(notification.params.item.type) ? [{ ...use, parentToolUseId: notification.params.threadId }] : []
+    }
+    if (notification.method !== 'item/completed') return []
+    const { item, threadId } = notification.params
+    const wasStarted = this.started.delete(item.id)
+    const result = SUBAGENT_STEPS.has(item.type) ? toolResult(item) : null
+    if (result === null) return []
+    const use = wasStarted ? null : toolUse(item)
+    return [...(use === null ? [] : [{ ...use, parentToolUseId: threadId }]), { ...result, parentToolUseId: threadId }]
   }
 
   take(notification: ServerNotification): AgentEvent[] {

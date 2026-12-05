@@ -1,6 +1,7 @@
 // The Run history screen (worfy-flight-recorder ticket 18; decision 05): the view `history` of the main
 // area, over the whole viewport instead of the Canvas. No tab of the toolbar opens it — the entries of
-// ticket 20 call openRunHistory (open.ts) — and Esc goes back to the Canvas. Top to bottom: the header
+// ticket 20 call openRunHistory (open.ts) — and Esc goes back to where it was opened (worfy-project-panel
+// ticket 10). Top to bottom: the header
 // of the Run with the choice of another Run of the Project, «GitHub did not answer» with «Retry» while gh
 // fails, the summary, the timeline with its filter, the details of the selected span (ticket 19). Times are local.
 // The header also names the Run mode and sets the Epic forecast at the Run's start beside the actual share
@@ -16,7 +17,7 @@ import { RUN_MODE_LABELS } from '../../shared/autopilot/run-mode'
 import { shareRangeText, shareText } from '../../shared/autopilot/share-percent'
 import type { Span } from '../../shared/flight-recorder/spans'
 import type { RunListItem, RunView } from '../../shared/ipc/runs'
-import { setView, useNavigation } from '../session/navigation'
+import { leaveReturnable, setView, useNavigation } from '../session/navigation'
 import { layerOf, openLayers } from '../theme/open-layers'
 import { actualNote, chooseRun, formatDuration, formatLocal, leaveRunHistory, useRunHistory } from './store'
 import { DetailPanel, GithubNotice } from './DetailPanel'
@@ -197,7 +198,8 @@ export function RunHistoryView({ activeProjectId }: { activeProjectId?: string }
     target?.focus()
   }, [active, focusAsked, runs])
 
-  // Esc goes back to the Canvas, unless something else takes it: an open layer — a dialog, a menu, a
+  // Esc goes back where the screen was opened (leaveReturnable), unless something else takes it: an open
+  // layer — a dialog, a menu, a
   // Select's list (theme/open-layers.ts); each closes on the same press, whether it is still in the
   // document or already gone with the press — or a text field.
   useEffect(() => {
@@ -208,7 +210,7 @@ export function RunHistoryView({ activeProjectId }: { activeProjectId?: string }
       if (layerOf(target) !== null || target?.closest('input, textarea, [contenteditable="true"], [contenteditable=""]')) return
       // Only one on screen: the hidden views (AppShell keeps them mounted) may hold a dialog of their own.
       if (openLayers().length > 0) return
-      setView('canvas')
+      leaveReturnable('history')
     }
     globalThis.addEventListener('keydown', onKey)
     return () => globalThis.removeEventListener('keydown', onKey)

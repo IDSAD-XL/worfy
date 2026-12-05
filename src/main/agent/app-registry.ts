@@ -12,13 +12,23 @@
 //
 // The registry's watcher of live-sessions.json (live-sessions.ts, worfy-continuity ticket 03) is made with it and
 // stops before it closes the Sessions at quit, so the file keeps the Sessions the quit cut off.
+//
+// Every Session of the registry masks its messages (worfy-prompt-privacy ticket 03, appSessionMasking), and the tables
+// of Sessions without history left are pruned once, as the registry is made (pruneMaskingTables).
+import { join } from 'node:path'
 import { app } from 'electron'
+import { appMaskingStore, sessionHistoryLeft, type HistoryHomes, type MaskingStore } from '../masking/store'
 import { exposeBrowserToolsToFakeAgent } from '../mcp/browser-server'
+import { projectForCwd } from '../mcp/canvas-server'
+import { projectMaskingSettings, writeProjectWords } from '../projects/settings'
 import { projectStore } from '../projects/store'
+import { claudeHome, dataRoot } from '../storage/paths'
+import { codexHomeOf } from '../vendors/codex/account'
 import { vendorDriver } from '../vendors/registry'
 import { makeGuardLogFolder } from './guard-log'
 import { LiveSessions } from './live-sessions'
 import { SessionRegistry } from './session'
+import type { SessionMasking } from './session/masking'
 import { turnCostObserver } from './turn-cost'
 import { QUIET_LOOK_MS, type QuietWatch } from './session/quiet-signs'
 
@@ -54,6 +64,41 @@ export function quietMarkSeam(env: NodeJS.ProcessEnv, packaged: boolean): Partia
   if (packaged || given === undefined || !/^[1-9]\d*$/u.test(given)) return {}
   const markMs = Number(given)
   return { markMs, lookMs: Math.min(markMs, QUIET_LOOK_MS) }
+}
+
+/**
+ * The Masking of the app's Sessions (worfy-prompt-privacy ticket 03): the settings of the Project a Session's cwd is
+ * in, read at each message, its own word list from the app's one Masking store, which keeps the tables too; the
+ * masked copies of attached files go to `<data root>/attachments/masked`.
+ */
+export function appSessionMasking(): SessionMasking {
+  const store = appMaskingStore()
+  return {
+    settings: (cwd) => {
+      const projects = projectStore()
+      const project = projectForCwd(projects.list(), cwd)
+      return project === undefined ? null : projectMaskingSettings(projects.dataDir(project.id), project.id, store)
+    },
+    store,
+    copiesDir: join(dataRoot(), 'attachments', 'masked'),
+    // «Always mask» of the input field (ticket 06): onto the own word list in the same store, as Project settings keep it.
+    addOwnWord: (cwd, word) => {
+      const project = projectForCwd(projectStore().list(), cwd)
+      if (project === undefined) throw new Error('the Session is in no Project, and has no own word list')
+      writeProjectWords(store, project.id, [...store.words(project.id), word])
+    },
+  }
+}
+
+/**
+ * Drops the Masking tables of Sessions whose history is gone (worfy-prompt-privacy ticket 04, advisor's decision 2):
+ * once, as the registry is made. Never throws: a prune that fails keeps every table till the next start.
+ */
+export function pruneMaskingTables(store: Pick<MaskingStore, 'pruneWithoutHistory'>, homes: HistoryHomes = { claudeHome: claudeHome(), codexHome: codexHomeOf() }): Promise<void> {
+  return store.pruneWithoutHistory((session) => sessionHistoryLeft(session, homes)).then(
+    () => undefined,
+    (error: unknown) => console.warn('[masking] could not prune the tables of Sessions without history', error),
+  )
 }
 
 let appRegistry: SessionRegistry | null = null
@@ -92,7 +137,9 @@ export function sharedRegistry(): SessionRegistry {
       quietMarkSeam(process.env, app.isPackaged),
       // Every Session gets WORFY_GUARD_LOG, a file in worfy's data folder (worfy-harness-guarantees ticket 10).
       makeGuardLogFolder(),
+      appSessionMasking(),
     )
+    void pruneMaskingTables(appMaskingStore())
     const live = liveSessionsOf(registry, (projectId) => {
       // Asked every time, so a Project removed from the list is refused and its folder is not made again.
       const projects = projectStore()

@@ -1,8 +1,9 @@
-import { createContext, createElement, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent, type ReactNode, type RefObject } from 'react'
+import { createContext, createElement, useCallback, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent, type ReactNode, type RefObject } from 'react'
 import { typedText } from '../../shared/agent/attachments'
 import type { AgentEvent } from '../../shared/agent/events'
 import { subagentTypeLabel } from '../../shared/agent/subagent-type'
 import { clipText as clip, hookOutput, toolSummary } from '../../shared/transcript/find'
+import { AGENT_TOOLS } from '../../shared/transcript/subagents'
 import { CopyIcons } from '../markdown/CodeBlock'
 import { copyAction, ICON } from '../markdown/copy-action'
 import { Markdown } from '../markdown/Markdown'
@@ -10,10 +11,11 @@ import { attachChat, CHIPS_AT_END, lightNodes, messageQuote, publishQuotes, tran
 import { NodeChips } from '../product/NodeChips'
 import { openHealthCheck } from '../settings/settings-window'
 import { showToast } from '../toast/toasts'
-import { advisorStatus } from './advisor-status'
+import { advisorLine } from './advisor-status'
 import { AdvisorStatus } from './AdvisorStatus'
+import { agentStatusLines, statusTracker, type AgentStatus, type AgentStatusLine } from './agent-status'
 import { Narration } from './Narration'
-import { copyText, DRAW_ALL_UP_TO, FIRST_DRAWN, foldTranscript, ROW_ESTIMATE, rowFor, rowOrder, rowWindow, spanOf, stepOf, toolSegments, type SubagentRun, type ToolCall, type TranscriptItem } from './fold'
+import { copyText, DRAW_ALL_UP_TO, FIRST_DRAWN, foldTranscript, ROW_ESTIMATE, rowFor, rowOrder, rowWindow, spanOf, stepOf, subagentSteps, toolSegments, type SubagentRun, type SubagentStep, type ToolCall, type TranscriptItem } from './fold'
 import { formatDuration } from './format'
 import { MessageAttachments } from './MessageAttachments'
 import { MoveToBackgroundContext } from './move-to-background'
@@ -23,11 +25,13 @@ import { ResolvedQuestions } from './QuestionCard'
 import { QueuedRows } from './QueuedMessages'
 import { parseQuoted } from './quote-comments'
 import { QuotedPrompt } from './QuotedPrompt'
-import { NowContext, useRowTime, useToday } from './row-time'
+import { NowContext, rowTimeOf, useRowTime, useToday } from './row-time'
 import { RowTime } from './RowTime'
 import { rowTypes } from './rows/index'
-import type { NarrationLines } from './store'
+import { useSubagentSteps, type NarrationLines, type SubagentSteps } from './store'
+import { SubagentStatusLine } from './SubagentStatusLine'
 import { clearMatches, extensionTypes, paintMatches, partId, scrollToMatch, type TranscriptFind } from './transcript-find'
+import { MaskingContext, maskedText, maskingView, placeholdersIn, unmask, useMaskedValues, type MaskedSessionRef } from './transcript-view'
 
 // The transcript of one Session: the user's messages, the assistant's text as markdown, thinking
 // folded away, tool calls one line each with ✓ or the error, hooks that said something, subagents
@@ -46,7 +50,9 @@ import { clearMatches, extensionTypes, paintMatches, partId, scrollToMatch, type
 // answered before Resume as their answered cards (worfy-polish ticket 147): the messages
 // are bubbles with the role, the time and their number, as in the owner's prototype; the pointer on a
 // message lights the nodes of its chips; while a turn runs, a status line at the end says what the advisor does
-// now (advisor-status.ts, ticket 29).
+// now (advisor-status.ts, ticket 29). With Masking (worfy-prompt-privacy ticket 08) the prompts, answers and thinking
+// show the real values behind the placeholders the events carry, from the Session's table (transcript-view.ts), and
+// «As the model saw it» above the log shows the placeholders.
 
 export interface TranscriptProps {
   events: readonly AgentEvent[]
@@ -102,6 +108,12 @@ export interface TranscriptProps {
    * (codexTranscript): Copy drops them. Claude Code's are cut when the file is read (src/shared/transcript/parse.ts).
    */
   attachmentLines?: boolean | undefined
+  /**
+   * The Session as the Masking store keys its table (worfy-prompt-privacy ticket 08, transcript-view.ts): the chat shows
+   * the real values in place of the placeholders its events carry, and «As the model saw it» the placeholders. None —
+   * a transcript of no known Session — keeps the placeholders.
+   */
+  masking?: MaskedSessionRef | null | undefined
 }
 
 /** What `jump` brings into view: the text row of `anchor` (fold.ts), or the last user's row whose text is `prompt`. */
@@ -335,8 +347,40 @@ function json(value: unknown): string {
   }
 }
 
-function SubagentStatus({ run }: { run: SubagentRun }) {
+/**
+ * The status lines of the working Subagents of a live Session (agent-status.ts), by the id their steps name them by:
+ * a Claude Code Subagent's Agent call, a Codex Subagent's thread (worfy-agent-activity ticket 04). Empty for a
+ * transcript read from a file: a Session worfy does not hold shows its Subagents as before.
+ */
+const NO_SUBAGENT_LINES: ReadonlyMap<string, AgentStatusLine> = new Map()
+const SubagentLines = createContext<ReadonlyMap<string, AgentStatusLine>>(NO_SUBAGENT_LINES)
+
+/** The status line at the end of a live Session's transcript (worfy-agent-activity ticket 03): quieter than the rows. */
+const SESSION_LINE = { color: 'var(--text-secondary)', fontSize: 'var(--text-12)' } as const
+
+/**
+ * Whether a Session's turn runs: main says `busy` (`working`), or the turn waits for the user's answer to a request
+ * (`needs_permission`), which the status knows from the request's event: the Session view passes `busy` only, the state
+ * a Product Session's line is shown in.
+ */
+const turnRuns = (working: boolean, status: AgentStatus): boolean => working || status.waiting.length > 0
+
+/** While a Subagent with a status line runs, «running» gives the line its room, as much as the row can spare. */
+const STEP_STATUS = { flex: '0 1 auto', minWidth: 0, maxWidth: '60%' } as const
+
+/** `callId`: the Agent call that started the Subagent, when known; its line is found by it, else by the task's id. */
+function SubagentStatus({ run, callId }: { run: SubagentRun; callId?: string | undefined }) {
+  const lines = useContext(SubagentLines)
   if (run.status === null) {
+    const step = (callId === undefined ? undefined : lines.get(callId)) ?? lines.get(run.taskId)
+    if (step !== undefined) {
+      return (
+        <span className="w-tr__status w-tr__status--working" style={STEP_STATUS}>
+          <Spinner />
+          <SubagentStatusLine line={step} testId="transcript-subagent-line" />
+        </span>
+      )
+    }
     return (
       <span className="w-tr__status w-tr__status--working">
         <Spinner />
@@ -353,8 +397,114 @@ function SubagentStatus({ run }: { run: SubagentRun }) {
   )
 }
 
+/**
+ * The latest events of each working Subagent of a live Session (store.ts, `steps`; worfy-agent-activity ticket 05): a
+ * working Subagent's row opens into its steps. Null for a transcript read from a file: its Subagent rows are as they were.
+ */
+const SubagentStepsOf = createContext<SubagentSteps | null>(null)
+
+/** Whether `run` is a working Subagent of a live Session: its row opens into its steps until it ends. */
+function useWorking(run: SubagentRun | null): boolean {
+  return useContext(SubagentStepsOf) !== null && run !== null && run.status === null
+}
+
+const STEP_STYLES = {
+  list: { listStyle: 'none', margin: 0, padding: 0, display: 'flex', flexDirection: 'column', gap: 2, fontSize: 'var(--text-12)' },
+  step: { display: 'flex', alignItems: 'center', gap: 8, minWidth: 0 },
+  time: { flex: 'none', fontVariantNumeric: 'tabular-nums' },
+  text: { flex: '0 1 auto', minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' },
+  toggle: { fontFamily: 'inherit', color: 'var(--text)', textAlign: 'left', cursor: 'pointer' },
+} as const
+
+/** How a step ended, by its icon and in words for a screen reader: an icon of its own shape for each, not a colour alone. */
+function StepOutcome({ outcome }: { outcome: SubagentStep['outcome'] }) {
+  if (outcome === 'running') {
+    return (
+      <span className="w-tr__status w-tr__status--working" role="img" aria-label="running">
+        <Spinner />
+      </span>
+    )
+  }
+  return (
+    <span className={`w-tr__status ${outcome === 'error' ? 'w-tr__status--blocked' : 'w-tr__status--ready'}`} role="img" aria-label={outcome}>
+      {outcome === 'error' ? <Cross /> : <Check />}
+    </span>
+  )
+}
+
+function StepRow({ step }: { step: SubagentStep }) {
+  // Steps come seconds apart: the clock with seconds, the date and all in the tooltip.
+  const when = rowTimeOf(step.at, step.at ?? 0)
+  return (
+    <li style={STEP_STYLES.step} data-testid="transcript-subagent-step" data-outcome={step.outcome}>
+      <time className="w-tr__muted w-mono" style={STEP_STYLES.time} dateTime={step.at === null ? undefined : new Date(step.at).toISOString()} title={when?.full} data-testid="transcript-subagent-step-time">
+        {when === null ? '' : when.full.slice(-8)}
+      </time>
+      <span className="w-mono" style={STEP_STYLES.text} title={step.text} data-testid="transcript-subagent-step-text">
+        {step.text}
+      </span>
+      <StepOutcome outcome={step.outcome} />
+    </li>
+  )
+}
+
+/** The latest steps of a working Subagent, live; found as its line is, by its Agent call, else by its task. */
+function SubagentStepList({ id, run, callId }: { id: string; run: SubagentRun; callId?: string | undefined }) {
+  const steps = useContext(SubagentStepsOf)
+  const own = (callId === undefined ? undefined : steps?.[callId]) ?? steps?.[run.taskId]
+  const shown = useMemo(() => subagentSteps(own ?? []), [own])
+  return (
+    <ol id={id} style={STEP_STYLES.list} data-testid="transcript-subagent-steps">
+      {shown.length === 0 ? <li className="w-tr__muted">No steps yet</li> : shown.map((step) => <StepRow key={step.id} step={step} />)}
+    </ol>
+  )
+}
+
+/**
+ * A Subagent's row whose call is not among the events. While the Subagent works in a live Session, the row is a line
+ * that opens into its steps; once it ended, the plain row it always was (worfy-agent-activity ticket 05).
+ */
+function SubagentRow({ item, findId }: { item: Extract<TranscriptItem, { kind: 'subagent' }>; findId: string | undefined }) {
+  const working = useWorking(item.run)
+  const [open, setOpen] = useLine(`${item.key}:steps`)
+  const stepsId = useId()
+  const head = (
+    <>
+      <span className="w-tr__tool-name">Subagent</span>
+      {item.run.subagentType ? (
+        <span className="w-mono w-tr__muted" title={item.run.subagentType} data-testid="transcript-subagent-type">
+          {subagentTypeLabel(item.run.subagentType)}
+        </span>
+      ) : null}
+      <span className="w-tr__tool-summary" data-find={findId}>
+        {item.run.description ?? item.run.taskId}
+      </span>
+      <SubagentStatus run={item.run} callId={item.toolUseId} />
+    </>
+  )
+  return (
+    <Row at={item.at} testId="transcript-subagent">
+      {working ? (
+        <>
+          <button type="button" className="w-tr__chip-row" style={STEP_STYLES.toggle} aria-expanded={open} aria-controls={open ? stepsId : undefined} onClick={() => setOpen(!open)} data-testid="transcript-subagent-toggle">
+            <Chevron open={open} />
+            {head}
+          </button>
+          {open ? (
+            <div className="w-tr__tool-details">
+              <SubagentStepList id={stepsId} run={item.run} callId={item.toolUseId} />
+            </div>
+          ) : null}
+        </>
+      ) : (
+        <div className="w-tr__chip-row">{head}</div>
+      )}
+    </Row>
+  )
+}
+
 function ToolStatus({ call }: { call: ToolCall }) {
-  if (call.subagent) return <SubagentStatus run={call.subagent} />
+  if (call.subagent) return <SubagentStatus run={call.subagent} callId={call.id} />
   if (call.result === null) {
     return (
       <span className="w-tr__status w-tr__status--working" data-testid="tool-running">
@@ -376,12 +526,19 @@ function ToolStatus({ call }: { call: ToolCall }) {
 }
 
 function ToolRow({ call, row }: { call: ToolCall; row: string }) {
-  const [open, setOpen] = useLine(`${row}:${call.id}`)
+  const [closedOpen, setClosedOpen] = useLine(`${row}:${call.id}`)
+  // While its Subagent works, the Agent call's line opens into its steps, its own state: once it ended, the row is
+  // closed and opens as it did before (worfy-agent-activity ticket 05).
+  const [stepsOpen, setStepsOpen] = useLine(`${row}:${call.id}:steps`)
+  const working = useWorking(call.subagent) && AGENT_TOOLS.has(call.name)
+  const open = working ? stepsOpen : closedOpen
+  const setOpen = working ? setStepsOpen : setClosedOpen
+  const stepsId = useId()
   const summary = call.subagent?.description ?? toolSummary(call.input)
   return (
     <div className="w-tr__tool" data-testid="tool-call" data-tool={call.name}>
       <div className="w-tr__tool-head">
-        <button type="button" className="w-tr__tool-line" aria-expanded={open} onClick={() => setOpen(!open)}>
+        <button type="button" className="w-tr__tool-line" aria-expanded={open} aria-controls={working && open ? stepsId : undefined} onClick={() => setOpen(!open)}>
           <Chevron open={open} />
           <span className="w-tr__tool-name" data-find={partId(row, `${call.id}:name`)}>
             {call.name}
@@ -395,6 +552,7 @@ function ToolRow({ call, row }: { call: ToolCall; row: string }) {
       </div>
       {open ? (
         <div className="w-tr__tool-details">
+          {working && call.subagent !== null ? <SubagentStepList id={stepsId} run={call.subagent} callId={call.id} /> : null}
           <pre className="w-tr__pre w-mono">{clip(json(call.input))}</pre>
           {call.result ? <pre className={`w-tr__pre w-mono${call.result.isError ? ' w-tr__pre--error' : ''}`}>{clip(call.result.content)}</pre> : null}
           {call.subagent?.summary ? <pre className="w-tr__pre w-mono">{clip(call.subagent.summary)}</pre> : null}
@@ -522,6 +680,8 @@ function quoteTarget(item: Extract<TranscriptItem, { kind: 'text' }>): Record<st
 
 function Item({ item, props, product, number }: { item: TranscriptItem; props: TranscriptProps; product: boolean; number?: number }) {
   const assistant = props.assistantLabel ?? 'claude'
+  // The real values of Masking in place of the placeholders, unless «As the model saw it» is on (transcript-view.ts).
+  const { shown, rehypePlugins } = useContext(MaskingContext)
   const current = props.find?.current
   // What find's current match opens in this row: its line «N tools» or the row's closed line.
   const revealing = current !== undefined && current !== null && current.row === item.key ? current : null
@@ -537,7 +697,7 @@ function Item({ item, props, product, number }: { item: TranscriptItem; props: T
           <QuotedPrompt text={item.text} parsed={quoted} attachments={item.attachments} assistant="advisor" find={find('prompt')} />
         ) : item.text !== '' || item.attachments.length === 0 ? (
           <div className="w-pmsg__text" data-find={find('prompt')}>
-            {item.text}
+            {maskedText(item.text, shown)}
           </div>
         ) : null}
         {quoted !== null ? null : <MessageAttachments attachments={item.attachments} />}
@@ -559,7 +719,7 @@ function Item({ item, props, product, number }: { item: TranscriptItem; props: T
     return (
       <Message who="advisor" item={item} number={number} testId="transcript-text">
         <div data-streaming={item.streaming || undefined} data-find={find('text')} {...quoteTarget(item)}>
-          <Markdown text={item.text} projectId={props.projectId} breaks runId={item.anchor} />
+          <Markdown text={item.text} projectId={props.projectId} breaks runId={item.anchor} rehypePlugins={rehypePlugins} />
         </div>
       </Message>
     )
@@ -575,7 +735,7 @@ function Item({ item, props, product, number }: { item: TranscriptItem; props: T
             <>
               {item.text !== '' || item.attachments.length === 0 ? (
                 <div className="w-tr__prompt" data-find={find('prompt')}>
-                  {item.text}
+                  {maskedText(item.text, shown)}
                 </div>
               ) : null}
               <MessageAttachments attachments={item.attachments} />
@@ -589,7 +749,7 @@ function Item({ item, props, product, number }: { item: TranscriptItem; props: T
         // The F mockups show no time on the answer: it stays in the label's tooltip.
         <Row label={item.synthetic ? 'claude code' : assistant} labelKind="assistant" at={item.at} time="tooltip" testId="transcript-text">
           <div className={item.synthetic ? 'w-tr__synthetic' : undefined} data-streaming={item.streaming || undefined} data-find={find('text')} {...quoteTarget(item)}>
-            <Markdown text={item.text} projectId={props.projectId} breaks runId={item.anchor} />
+            <Markdown text={item.text} projectId={props.projectId} breaks runId={item.anchor} rehypePlugins={rehypePlugins} />
           </div>
           <MessageActions item={item} lines={props.attachmentLines === true} fork={fork} />
         </Row>
@@ -599,7 +759,7 @@ function Item({ item, props, product, number }: { item: TranscriptItem; props: T
         <Row testId="transcript-thinking">
           <Disclosure testId="thinking" reveal={reveal('fold')} summary={<span className="w-tr__muted">{item.streaming ? 'Thinking…' : 'Thinking'}</span>}>
             <div className="w-tr__thinking" data-find={find('thinking')}>
-              {item.text}
+              {maskedText(item.text, shown)}
             </div>
           </Disclosure>
         </Row>
@@ -636,22 +796,8 @@ function Item({ item, props, product, number }: { item: TranscriptItem; props: T
       )
     }
     case 'subagent':
-      return (
-        <Row at={item.at} testId="transcript-subagent">
-          <div className="w-tr__chip-row">
-            <span className="w-tr__tool-name">Subagent</span>
-            {item.run.subagentType ? (
-              <span className="w-mono w-tr__muted" title={item.run.subagentType} data-testid="transcript-subagent-type">
-                {subagentTypeLabel(item.run.subagentType)}
-              </span>
-            ) : null}
-            <span className="w-tr__tool-summary" data-find={item.run.description === null ? undefined : find('subagent')}>
-              {item.run.description ?? item.run.taskId}
-            </span>
-            <SubagentStatus run={item.run} />
-          </div>
-        </Row>
-      )
+      return <SubagentRow item={item} findId={item.run.description === null ? undefined : find('subagent')} />
+
     case 'hook': {
       const { event } = item
       const failed = HOOK_FAILURES.has(event.outcome) || (event.exitCode !== null && event.exitCode !== 0)
@@ -813,6 +959,12 @@ export function Transcript(props: TranscriptProps) {
   // A Product Session's chat draws the conversation only; the rows are folded as for any Session.
   const items = useMemo(() => (inProduct ? productChatItems(folded) : folded), [inProduct, folded])
   const index = useMemo(() => new Map(items.map((item, at) => [item.key, at])), [items])
+  // Masking (worfy-prompt-privacy ticket 08): the real values behind the placeholders of the chat's texts, from the
+  // Session's table; «As the model saw it» shows the placeholders. Tool calls show what the agent ran, as it ran it.
+  const placeholders = useMemo(() => placeholdersIn(items.flatMap((item) => (item.kind === 'prompt' || item.kind === 'text' || item.kind === 'thinking' ? [item.text] : []))), [items])
+  const maskedValues = useMaskedValues(props.masking ?? null, placeholders)
+  const [modelView, setModelView] = useState(false)
+  const masking = useMemo(() => maskingView(maskedValues, modelView), [maskedValues, modelView])
   // The chips of a Product Session's chat, from all its rows; none in any other.
   const product = inProduct && props.projectId !== undefined ? props.projectId : null
   const chips = useMemo(() => (product === null ? null : transcriptChips(folded, shownInProductChat)), [product, folded])
@@ -838,8 +990,23 @@ export function Transcript(props: TranscriptProps) {
   // A chat that goes while the pointer is on one of its messages leaves no node lit.
   useEffect(() => (product === null ? undefined : () => lightNodes([])), [product])
   const pinned = useMemo(() => openRequests(items, events, sessionId), [items, events, sessionId])
-  // What the advisor does now, from the latest events (ticket 29): only while a Product Session's turn runs.
-  const status = useMemo(() => (inProduct && working ? advisorStatus(events) : null), [inProduct, working, events])
+  // What the advisor does now, from the latest events (ticket 29): only while a Product Session's turn runs. The
+  // tracker takes in only the events that came since the last render (agent-status.ts, worfy-agent-activity 02).
+  // The same status gives the line of each working Subagent of a live Session (worfy-agent-activity ticket 04); a
+  // transcript read from a file has none.
+  const [trackStatus] = useState(statusTracker)
+  const live = sessionId !== null
+  const agentStatus = useMemo(() => (live || (inProduct && working) ? trackStatus(events, firstIndex) : null), [live, inProduct, working, events, firstIndex, trackStatus])
+  const status = useMemo(() => (inProduct && working && agentStatus !== null ? advisorLine(agentStatus) : null), [inProduct, working, agentStatus])
+  // A row's line redraws only when its own text or step changes (SubagentStatusLine).
+  // A live Session keeps each Subagent's steps apart from its main thread (store.ts, `steps`): they make its line and its
+  // open row (worfy-agent-activity ticket 05).
+  const steps = useSubagentSteps(sessionId)
+  const subagentLines = useMemo(() => (live && agentStatus !== null ? agentStatusLines(agentStatus, steps).subagents : NO_SUBAGENT_LINES), [live, agentStatus, steps])
+  // What the agent of a live Session does now, at the end of its transcript (worfy-agent-activity ticket 03): the main
+  // thread's line while a turn runs, or while it waits for the user's answer to a request of that turn. A Product
+  // Session keeps its own line (`status` above) and gets no second one.
+  const sessionLine = useMemo(() => (!inProduct && live && agentStatus !== null && turnRuns(working, agentStatus) ? advisorLine(agentStatus) : null), [inProduct, live, working, agentStatus])
   const now = useToday()
   const [lines] = useState(() => new Map<string, LineState>())
   const log = useRef<HTMLDivElement>(null)
@@ -1187,7 +1354,8 @@ export function Transcript(props: TranscriptProps) {
       if ((item.kind === 'prompt' || item.kind === 'text') && item.recordUuid !== undefined) props.onFork?.(item.recordUuid)
       return
     }
-    copy(copyText(item, props.attachmentLines === true), button)
+    // A message copies as it is shown: with the real values, or the placeholders «As the model saw it».
+    copy(unmask(copyText(item, props.attachmentLines === true), masking.shown), button)
   }
 
   const loadEarlier = () => {
@@ -1285,6 +1453,16 @@ export function Transcript(props: TranscriptProps) {
       </div>,
     )
   }
+  // The end of any other live Session's transcript while a turn runs: one line, what its agent does now and for how long.
+  if (sessionLine !== null) {
+    rows.push(
+      <div key="status" className="w-tr__item" role="status" data-testid="session-status-end">
+        <Row testId="session-status">
+          <SubagentStatusLine line={sessionLine} testId="session-status-line" style={SESSION_LINE} />
+        </Row>
+      </div>,
+    )
+  }
   // What waits in the queue stands after everything, the running turn included, until main delivers it (ticket 28).
   if (inProduct && queued !== null) rows.push(<QueuedRows key="queued" queue={queued} sessionId={sessionId} />)
 
@@ -1293,6 +1471,20 @@ export function Transcript(props: TranscriptProps) {
 
   return (
     <>
+      {maskedValues.size > 0 ? (
+        <div className="w-tr-masking">
+          <button
+            type="button"
+            className="w-tr-masking__toggle"
+            aria-pressed={modelView}
+            title={modelView ? 'The placeholders the model got are shown. Click to show the real values' : 'Show the placeholders the model got in place of the hidden values'}
+            data-testid="transcript-model-view"
+            onClick={() => setModelView(!modelView)}
+          >
+            As the model saw it
+          </button>
+        </div>
+      ) : null}
       {/* eslint-disable-next-line jsx-a11y/click-events-have-key-events, jsx-a11y/no-noninteractive-element-interactions -- one listener for the icons of every row inside, which are buttons: a key on them comes up as a click. */}
       <div
         ref={(element) => {
@@ -1317,7 +1509,13 @@ export function Transcript(props: TranscriptProps) {
           </div>
         ) : null}
         <NowContext.Provider value={now}>
-          <Lines.Provider value={lines}>{rows.length === 0 ? <div className="w-tr__empty">No messages yet</div> : rows}</Lines.Provider>
+          <Lines.Provider value={lines}>
+            <SubagentLines.Provider value={subagentLines}>
+              <SubagentStepsOf.Provider value={live ? steps : null}>
+                <MaskingContext.Provider value={masking}>{rows.length === 0 ? <div className="w-tr__empty">No messages yet</div> : rows}</MaskingContext.Provider>
+              </SubagentStepsOf.Provider>
+            </SubagentLines.Provider>
+          </Lines.Provider>
         </NowContext.Provider>
       </div>
       <div ref={announced} className="w-qsr" aria-live="polite" data-testid="transcript-copied" />

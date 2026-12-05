@@ -39,7 +39,13 @@
 // - a `cache` event (what Claude Code's hooks told of the prompt cache, worfy-limits-ledger ticket 11) is not part of
 //   the transcript either: the store keeps the latest, for the lines before a cache loss (cache-lines.ts), until the
 //   next `result` — the response that came after it — spends it. The cache lifetime it named stays past that
-//   `result` (`cacheLifetime`), and `resultAt` marks each live `result`, so the lines ask the ledger again.
+//   `result` (`cacheLifetime`), and `resultAt` marks each live `result`, so the lines ask the ledger again;
+// - the events of a Subagent (`parentToolUseId` set: its calls, their answers, its text) are not part of the main
+//   thread: each Subagent keeps its own short list of its latest ones (`steps`, worfy-agent-activity ticket 05), so
+//   however many steps Subagents take, they push no event of the main thread out of the window of KEEP_EVENTS. A
+//   Subagent's own Agent and Workflow calls and their answers go to the main list as well: the Subagent tree reads them
+//   there (src/shared/transcript/subagents.ts, subagentSignals). The list goes when its Subagent's task finished, and
+//   every list when the Session closed or stopped with an error.
 //
 // Nothing here is saved: the transcript file is the record of the Session (ADR 0002, ADR 0005).
 // A view of a Session that has a transcript — a resumed one, the Orchestrator after a restart —
@@ -53,6 +59,7 @@ import { typedText } from '../../shared/agent/attachments'
 import type { AgentEvent, AgentEventEnvelope, ContextUsage, QueueSnapshot } from '../../shared/agent/events'
 import type { McpServerRow } from '../../shared/agent/mcp-status'
 import type { SessionSettings } from '../../shared/agent/settings'
+import { AGENT_TOOLS, WORKFLOW_TOOL } from '../../shared/transcript/subagents'
 import type { CacheLifetime } from '../../shared/usage/cache-loss'
 import { invoke, subscribe } from '../ipc'
 import { quietMinutes } from './format'
@@ -61,6 +68,16 @@ import { toolsHiddenRenamed } from './transcript-view'
 
 /** Events kept per Session; older ones are dropped first. */
 export const KEEP_EVENTS = 5000
+
+/** Events kept of each Subagent's steps (SessionLog.steps); older ones are dropped first. */
+export const KEEP_SUBAGENT_EVENTS = 100
+
+/**
+ * Subagents whose steps a Session keeps at most (SessionLog.steps): the one that stepped longest ago goes first. A live
+ * Codex Session sends no end of its Subagents; its lists go by this cap, or when their tree says they ended
+ * (dropSubagentSteps).
+ */
+export const KEEP_SUBAGENT_LISTS = 20
 
 /**
  * How long a `delta` waits at the longest for the animation frame that brings it: a hidden window, or one another
@@ -79,6 +96,13 @@ export interface SessionLog {
    * old events does not rebuild every row.
    */
   first: number
+  /**
+   * The latest events of each Subagent, by the id its events carry in `parentToolUseId` (a Claude Code Subagent's
+   * Agent call, a Codex Subagent's thread), oldest first, KEEP_SUBAGENT_EVENTS at most each. Absent: none came.
+   */
+  steps?: SubagentSteps
+  /** The last event the log took was a Subagent's: a delta of the main thread after it opens a block of its own. */
+  afterStep?: boolean
   /** The last message the user sent and Claude Code has not echoed yet. */
   echo: string | null
   /** The Session's message queue; null until main reported it. */
@@ -123,6 +147,9 @@ export interface SessionMcp {
 /** The logs of Sessions, by Session id. */
 export type SessionLogs = Readonly<Record<string, SessionLog>>
 
+/** The latest events of each Subagent of a Session, by the id of its thread of steps (SessionLog.steps). */
+export type SubagentSteps = Readonly<Record<string, readonly AgentEvent[]>>
+
 interface LogsStore {
   logs: SessionLogs
 }
@@ -153,10 +180,54 @@ function joined(last: AgentEvent | undefined, event: AgentEvent): DeltaEvent | n
   return { ...last, text: last.text + event.text }
 }
 
-function append(log: SessionLog, event: AgentEvent): Pick<SessionLog, 'events' | 'first'> {
+type Appended = Pick<SessionLog, 'events' | 'first' | 'steps' | 'afterStep'>
+
+/** The Subagent whose event `event` is, by the id its steps carry; null for an event of the main thread. */
+const stepOwner = (event: AgentEvent): string | null => ('parentToolUseId' in event ? event.parentToolUseId : null)
+
+/** Whether a Subagent's event, after its kept events `own`, is one the Subagent tree reads: its Agent or Workflow call, or that call's answer. */
+function treeSignal(own: readonly AgentEvent[], event: AgentEvent): boolean {
+  const opens = (name: string): boolean => AGENT_TOOLS.has(name) || name === WORKFLOW_TOOL
+  if (event.type === 'tool_use') return opens(event.name)
+  return event.type === 'tool_result' && own.some((each) => each.type === 'tool_use' && each.id === event.toolUseId && opens(each.name))
+}
+
+/**
+ * `steps` with the list of `owner` now `list`, last in the order (the Subagent that stepped latest), and no more than
+ * KEEP_SUBAGENT_LISTS lists: those at the front, which stepped longest ago, go.
+ */
+function withList(steps: SubagentSteps | undefined, owner: string, list: readonly AgentEvent[]): SubagentSteps {
+  const next: Record<string, readonly AgentEvent[]> = {}
+  const others = steps === undefined ? [] : Object.keys(steps).filter((id) => id !== owner)
+  for (const id of others.slice(Math.max(0, others.length - (KEEP_SUBAGENT_LISTS - 1)))) next[id] = steps![id]!
+  next[owner] = list
+  return next
+}
+
+function append(log: SessionLog, event: AgentEvent): Appended {
   const { events, first } = log
-  const block = joined(events[events.length - 1], event)
-  return block === null ? capped([...events, event], first) : { events: [...events.slice(0, -1), block], first }
+  const owner = stepOwner(event)
+  if (owner !== null) {
+    const own = log.steps?.[owner] ?? EMPTY
+    const block = joined(own[own.length - 1], event)
+    const kept = block === null ? [...own, event] : [...own.slice(0, -1), block]
+    const steps = withList(log.steps, owner, kept.length > KEEP_SUBAGENT_EVENTS ? kept.slice(kept.length - KEEP_SUBAGENT_EVENTS) : kept)
+    return treeSignal(own, event) ? { ...capped([...events, event], first), steps, afterStep: false } : { events, first, steps, afterStep: true }
+  }
+  const block = log.afterStep === true ? null : joined(events[events.length - 1], event)
+  return { ...(block === null ? capped([...events, event], first) : { events: [...events.slice(0, -1), block], first }), afterStep: false }
+}
+
+/** The steps of a Session's Subagents after `event` of the main thread: a finished task's go, and all go once the Session closed or failed. */
+function stepsAfter(steps: SubagentSteps | undefined, event: AgentEvent): SubagentSteps | undefined {
+  if (steps === undefined) return steps
+  if (event.type === 'state' && (event.state === 'closed' || event.state === 'error')) return {}
+  if (event.type !== 'subagent' || event.phase !== 'finished') return steps
+  const ids = [event.toolUseId, event.taskId].filter((id): id is string => id !== null && steps[id] !== undefined)
+  if (ids.length === 0) return steps
+  const left = { ...steps }
+  for (const id of ids) delete left[id]
+  return left
 }
 
 // ── deltas waiting for the animation frame ──────────────────────────────────
@@ -298,12 +369,14 @@ export function acceptAgentEvent({ sessionId, event: received }: AgentEventEnvel
       const merged = after ? capped([...older.events, ...newer.events], before.first) : before
       // An `init` in the newer log came after any pick made in the older one.
       const modelPick = newer !== older && (newer.modelPick !== null || newer.events.some((each) => each.type === 'init')) ? newer.modelPick : older.modelPick
+      const steps = newer === older ? older.steps : older.steps === undefined && newer.steps === undefined ? undefined : { ...older.steps, ...newer.steps }
       return {
         logs: {
           ...others,
           [sessionId]: {
             events: merged.events,
             first: merged.first,
+            ...(steps === undefined ? {} : { steps }),
             echo: newer.echo ?? older.echo,
             queue: newer.queue ?? older.queue,
             settings: newer.settings ?? older.settings,
@@ -351,16 +424,20 @@ export function acceptAgentEvent({ sessionId, event: received }: AgentEventEnvel
           ...append(log, { type: 'notice', kind: 'user', text: event.text, ...(event.attachments?.length ? { attachments: event.attachments } : {}), at: event.at }),
           echo: event.text,
         }
-      default:
+      default: {
         if (event.type === 'notice' && event.kind === 'user' && log.echo !== null && event.text === log.echo) return { ...log, echo: null }
+        const appended = append(log, event)
+        const steps = stepsAfter(appended.steps ?? log.steps, event)
         return {
           ...log,
-          ...append(log, event),
+          ...appended,
+          ...(steps === undefined ? {} : { steps }),
           echo: event.type === 'result' ? null : log.echo,
           modelPick: event.type === 'init' ? null : log.modelPick,
           ...(event.type === 'result' ? { narration: NO_NARRATION, cache: null, resultAt: event.at ?? Date.now() } : {}),
           ...(event.type === 'state' && event.state !== 'busy' ? { quietSince: null } : {}),
         }
+      }
     }
   })
 }
@@ -440,6 +517,33 @@ export function ensureAgentEvents(): void {
     subscribed = false
     console.error('agent.event: cannot subscribe', error)
   }
+}
+
+/**
+ * Lets the kept steps of Subagents `ids` of a Session go: their tree says they ended (claude-home/subagents.ts). A live
+ * Codex Session sends no event at a Subagent's end, so only its tree tells. Nothing changes while none of them is kept.
+ */
+export function dropSubagentSteps(sessionId: string, ids: readonly string[]): void {
+  const steps = useSessionLogs.getState().logs[sessionId]?.steps
+  if (steps === undefined || !ids.some((id) => steps[id] !== undefined)) return
+  useSessionLogs.setState(({ logs }) => {
+    const log = logs[sessionId]
+    if (log?.steps === undefined) return { logs }
+    const left = { ...log.steps }
+    for (const id of ids) delete left[id]
+    return { logs: { ...logs, [sessionId]: { ...log, steps: left } } }
+  })
+}
+
+const NO_STEPS: SubagentSteps = {}
+
+/**
+ * The latest events of each Subagent of a live Session (SessionLog.steps); none for null or a Session without a log.
+ * It reads the store as it is and subscribes to no Session: the view of a live Session already does (useSessionLog),
+ * and a transcript read from a file, which gets none, starts no subscription for it.
+ */
+export function useSubagentSteps(sessionId: string | null): SubagentSteps {
+  return useSessionLogs((state) => (sessionId === null ? NO_STEPS : (state.logs[sessionId]?.steps ?? NO_STEPS)))
 }
 
 /** The kept events of a Session and the position of the first of them; empty for null or a Session nothing arrived from yet. */

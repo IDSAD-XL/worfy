@@ -85,8 +85,8 @@ export function claudeMemoryHandlers(deps: ClaudeMemoryDeps): HandlerModule {
   ] satisfies HandlerModule
 }
 
-/** The repositories of a Project of the store: those of its layout, or its root alone. */
-async function appRepos(projectId: string): Promise<readonly MemoryRepo[]> {
+/** The repositories of a Project of the store: those of its layout, or its root alone. The Instructions take them too (project-instructions.ts). */
+export async function appRepos(projectId: string): Promise<readonly MemoryRepo[]> {
   const [{ projectStore }, { projectLayouts }] = await Promise.all([import('../projects/store'), import('../workflow/folder')])
   const root = projectStore().get(projectId).path
   const layout = await projectLayouts().get(root)

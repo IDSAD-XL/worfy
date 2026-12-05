@@ -217,3 +217,24 @@ worfy ничего не пишет в репозитории Project-ов — н
   (`src/main/projects/pause.ts`). Пишет только main, через `src/main/storage/json-file.ts`, по действию человека; снятие
   паузы удаляет файл. Значит то, что файл есть: содержимое (версия и время нажатия) — для читателя. В репозиторий
   Project-а файл не попадает; Linked machine с доступом Full ставит и снимает паузу на той Machine, где Project.
+- 2026-12-04 — Epic `worfy-project-panel`, Ticket 01 ([ADR-0119](0119-window-start-and-project-panel.md), пункты 3–5):
+  две новые записи в `<Project data folder>` в `WORFY_DATA_DIR`. Имена файлов и код записи — за Ticket-ом 04 (hub просьб).
+  - «Sent» ответа на Ticket группы Waits for you: Ticket, его `Status:` и `Blocked reason:` в момент отправки и время.
+    Запись появляется, когда ответ ушёл сообщением Orchestrator-у, и уходит, когда у Ticket-а поменялись `Status:` или
+    `Blocked reason:`; через 24 часа без перемены просьба читается «Not recorded yet». Слов владельца там нет: они в
+    сообщении Orchestrator-у, а в Ticket ответ записывает он сам (ADR-0002).
+  - Dismiss остановленного Run-а: id Run-а, который кончился сбоем, и время щелчка. Просьба Resume этого Run-а больше не
+    показывается; новый Run Project-а снимает её и без Dismiss.
+  - Пишет только main, по действию человека в Project panel. В репозиторий Project-а файлы не попадают, на другие Machine
+    не синхронизируются; Linked machine с доступом Full пишет их на той Machine, где Project, с Read only — нет (ADR-0066).
+- 2026-12-04 — Epic `worfy-results`, Ticket 01 ([ADR-0120](0120-results-and-library.md), пункты 6 и 7): ещё две записи в
+  `<Project data folder>` в `WORFY_DATA_DIR`. Имена файлов и код записи — за Ticket-ами 07, 08 (картинки) и 09 (Pinned
+  Card); как снимается картинка, решает ADR spike-а, Ticket 02.
+  - **Pinned Card** — одна на Project: какая Card закреплена вкладкой Project panel. Пишет только main, по Pin в деталях
+    Card-а или «+» → Pin a Card; Node-ы Card-а на Canvas не меняются. Из окна Linked machine закрепить Card нельзя
+    ни при каком уровне доступа: Pin — канал `project`, handler которого отказывает с причиной каждому вызову через
+    Link (`isRemoteCall`), и Linked machine с Full access этот файл тоже не пишет.
+  - **Картинки Card-ов и прототипов** — снимки для плиток Results и Library. Пишет только main, после снимка; лежат
+    рядом с данными Card-а и уходят вместе с Card-ой и с Project-ом. Отдаются только своей Machine: Linked machine
+    вместо них видит плитку «Preview on the other Machine».
+  - В репозиторий Project-а ни одна из записей не попадает, на другие Machine не синхронизируется.

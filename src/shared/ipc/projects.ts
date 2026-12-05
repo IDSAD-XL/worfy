@@ -180,6 +180,19 @@ export const projectsSettingsSet = invokeChannel(
  */
 export const projectsSettingsDefaults = invokeChannel('projects.settings.defaults', z.void(), projectSettingsAnswerSchema, 'project', 'read')
 
+/** A Project's own word list for Masking, in plain text (worfy-prompt-privacy ticket 05). */
+const ownWordsSchema = z.object({ words: z.array(z.string().max(200)).max(1000) })
+
+/**
+ * The own word list of a Project — clients, companies, projects, internal hosts — as Masking hides them
+ * (worfy-prompt-privacy ticket 05). Kept in the Masking store, a 0600 file, never in settings.json (advisor's decision
+ * 6). `local`: the list in plain text is seen in Project settings on this Machine only, never by a Linked machine.
+ */
+export const projectsMaskingWordsGet = invokeChannel('projects.masking.words.get', projectId, ownWordsSchema, 'local')
+
+/** Saves the own word list: each word trimmed, empty ones and repeats left out. Answers the list as saved. `local`, as the read. */
+export const projectsMaskingWordsSet = invokeChannel('projects.masking.words.set', z.object({ id: z.string().min(1), ...ownWordsSchema.shape }), ownWordsSchema, 'local')
+
 /**
  * A screen of a Linked machine shows Project `projectId` of this Machine (null: none any more;
  * worfy-link ticket 09). `screen` names the screen among those of the calling client. While some
@@ -542,6 +555,8 @@ declare module './channels' {
     'projects.settings.get': typeof projectsSettingsGet
     'projects.settings.set': typeof projectsSettingsSet
     'projects.settings.defaults': typeof projectsSettingsDefaults
+    'projects.masking.words.get': typeof projectsMaskingWordsGet
+    'projects.masking.words.set': typeof projectsMaskingWordsSet
     'projects.hold': typeof projectsHold
     'projects.changed': typeof projectsChanged
     'projects.settings.changed': typeof projectsSettingsChanged

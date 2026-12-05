@@ -1,7 +1,8 @@
 # 15: Codex — отказ push и `gh pr create` scheduled run-а в hook guard Harness-а
 
 Type: task
-Status: claimed 2026-12-04T13:55Z
+Status: done 2026-12-04T17:18Z
+PR: #2593
 Blocked by: 06
 Source: решение владельца 2026-12-03 — вариант (г) [ADR-0118](../../../docs/adr/0118-schedules.md), «Как держится Q1
 spec-а»: на Claude Code hook ждёт человека, на Codex — отказ
@@ -38,7 +39,9 @@ change»): guard — путь проверок, без такой записи �
       красные до правки.
   - evidence: test-run pass · `bash harness/hooks/tests/guard-merge.test.sh` exit 0 (264 passed; 9 new deny cases red before the guard change) · mac - · 827f12dd053377bffa9edbbd0866151cab261f66
   - evidence: test-run pass · `bash harness/hooks/tests/guard-merge.test.sh` exit 0 (267 passed; round 2: gh -R/--repo before pr and WORFY_SCHEDULED_RUN=true cases, red against their mutants) · mac - · 9948a23e9224477c2595fa086a84f2c2e5b13895
+  - evidence: review pass · PR #2593 · - - · b77510a446158e89528aa65c12f22d76cca812f1
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0; `ci-ok` зелёный на head PR, Windows job-ы guard прошли.
+  - evidence: ci-check pass · https://github.com/IDSAD-XL/worfy/actions/runs/47356915691/job/145131745204 · ci - · b77510a446158e89528aa65c12f22d76cca812f1
 
 ## Итог
 

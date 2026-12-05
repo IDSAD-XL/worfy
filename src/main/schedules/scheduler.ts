@@ -34,6 +34,7 @@
 //
 // The log names the ids of the Schedule and the run; never the text of the prompt.
 import { randomUUID } from 'node:crypto'
+import { EventEmitter } from 'node:events'
 import { nextOccurrences, type RecurrenceRule } from '../../shared/schedules/recurrence'
 import type { Schedule, ScheduledRun } from '../../shared/schedules/schedule'
 import type { RunNotice, RunResume, RunStarted } from './run'
@@ -103,8 +104,45 @@ type MissedReason = 'Mac asleep' | 'worfy closed'
 /** What made the scheduler look at the dates. */
 type TickSource = 'start' | 'resume' | 'timer'
 
+/**
+ * What a launch came to: a run under way, or none — with the reason when nothing was started and no line written, null
+ * when the launch wrote its line (skipped, or a run that ended before it could start).
+ */
+type Launch = { underWay: true } | { underWay: false; notStarted: string | null }
+
+/** The dates of a rule found due: how many, the first and the latest. */
+export interface DueDates {
+  count: number
+  first: number
+  latest: number
+}
+
+/**
+ * The scheduled runs in flight in this process: from the moment their date is dealt with until the run ends, or until
+ * it turns out no run starts. The Windows background (tray.ts, worfy-schedules ticket 11) stays for them: the date of
+ * a Once makes it Finished before its run has even started.
+ */
+let inFlight = 0
+const flights = new EventEmitter<{ changed: [] }>()
+
+function flight(delta: 1 | -1): void {
+  inFlight += delta
+  flights.emit('changed')
+}
+
+/** How many scheduled runs are in flight (see `inFlight`). */
+export function scheduledRunsInFlight(): number {
+  return inFlight
+}
+
+/** Calls `listener` at each change of scheduledRunsInFlight(); answers the function that stops it. */
+export function onScheduledRunsInFlight(listener: () => void): () => void {
+  flights.on('changed', listener)
+  return () => flights.off('changed', listener)
+}
+
 /** The dates of `rule` after `after` up to `now`: how many, the first and the latest; null when none. */
-export function datesUpTo(rule: RecurrenceRule, after: number, now: number): { count: number; first: number; latest: number } | null {
+export function datesUpTo(rule: RecurrenceRule, after: number, now: number): DueDates | null {
   let count = 0
   let first = 0
   let latest = 0
@@ -215,6 +253,8 @@ export class ScheduleScheduler {
     if (schedule === undefined) return Promise.reject(new Error(`No schedule with id ${scheduleId}`))
     if (this.deps.store.stateOf(schedule) !== 'Active') return Promise.reject(new Error('Only an Active schedule runs now'))
     if (this.waiting.has(scheduleId) || this.deps.runs.running(scheduleId)) return Promise.reject(new Error('A run of this schedule is under way'))
+    // In flight like a date's run (ticket 11): the Windows background stays until it ends; inTurn gives the count back.
+    flight(1)
     const launched = this.inTurn(schedule, 'run now', this.deps.now()).then((notStarted) => {
       if (notStarted !== null) throw new Error(notStarted)
     })
@@ -222,11 +262,26 @@ export class ScheduleScheduler {
     return launched
   }
 
-  /** A launch after the one before it; the Schedule counts as waiting until its launch is over. */
+  /**
+   * A launch after the one before it; the Schedule counts as waiting until its launch is over. It holds the count of
+   * flight() its caller took, and gives it back once no run of it is under way (a run under way gives it back at its
+   * end). Answers why nothing was started at its turn, with no line written; null when the run went or wrote its line.
+   */
   private inTurn(schedule: Schedule, kind: ScheduledRun['kind'], plannedAt: number): Promise<string | null> {
     this.waiting.set(schedule.id, (this.waiting.get(schedule.id) ?? 0) + 1)
     return this.queue
       .then(() => this.launch(schedule, kind, plannedAt))
+      .then(
+        (launch) => {
+          if (launch.underWay) return null
+          flight(-1)
+          return launch.notStarted
+        },
+        (error: unknown) => {
+          flight(-1)
+          throw error
+        },
+      )
       .finally(() => {
         const left = (this.waiting.get(schedule.id) ?? 1) - 1
         if (left > 0) this.waiting.set(schedule.id, left)
@@ -306,26 +361,39 @@ export class ScheduleScheduler {
     if (!this.mayRun(schedule)) return
     const dates = datesUpTo(schedule.rule, schedule.handledUntil, now)
     if (dates === null) return
-    const { count, first, latest } = dates
+    // In flight before the date is marked dealt with: a Once is Finished from then on, while its run is still to come
+    // (worfy-schedules ticket 11). A run queued keeps the count until it ends (enqueue); anything else gives it back here.
+    flight(1)
+    let queued = false
+    try {
+      queued = this.dealWith(schedule, dates, now, from)
+    } finally {
+      if (!queued) flight(-1)
+    }
+  }
+
+  /** The dates of one Schedule found due; answers whether a run was queued. */
+  private dealWith(schedule: Schedule, { count, first, latest }: DueDates, now: number, from: TickSource): boolean {
     // Dealt with before anything else: a date never gets a second run, whatever comes next.
     this.deps.store.markHandled(schedule.id, latest)
     if (this.deps.store.stateOf(schedule) === 'Needs Accept') {
       // Its consent is gone, and the newest line says so already: one «consent lost» is enough until the next Accept.
       const [newest] = this.deps.store.history(schedule.id)
-      if (newest?.outcome?.kind === 'skipped' && newest.outcome.reason === 'consent lost') return
+      if (newest?.outcome?.kind === 'skipped' && newest.outcome.reason === 'consent lost') return false
     }
     if (from === 'timer' && count === 1 && now - latest <= ON_TIME_MS) {
       this.enqueue(schedule, 'scheduled', latest)
-      return
+      return true
     }
     const reason: MissedReason = from === 'start' ? 'worfy closed' : 'Mac asleep'
     if (now - latest <= CATCH_UP_MS) {
       if (count > 1) this.missed(schedule, first, count - 1, reason, now)
       this.enqueue(schedule, 'catch-up', latest)
-      return
+      return true
     }
     const line = this.missed(schedule, first, count, reason, now)
     this.deps.runs.tell(schedule.id, { kind: 'missed-long', count }, line.id)
+    return false
   }
 
   /** A line «Missed (N)». */
@@ -336,6 +404,7 @@ export class ScheduleScheduler {
     return line
   }
 
+  /** Queues the run; it holds the count of flight() due() took, and gives it back once no run of it is under way. */
   private enqueue(schedule: Schedule, kind: ScheduledRun['kind'], plannedAt: number): void {
     this.queue = this.inTurn(schedule, kind, plannedAt).then(
       () => undefined,
@@ -345,21 +414,22 @@ export class ScheduleScheduler {
 
   /**
    * One run: the pause of the Project (not for a Run now), keep-awake, the run, its 2 hours, the failures in a row at its
-   * end. Answers why nothing was started at its turn, with no line written; null when the run went or wrote its line.
+   * end. Answers whether the run is under way (then its end gives back the count of flight()); when it is not, why
+   * nothing was started at its turn, with no line written, or null when it wrote its line.
    */
-  private async launch(due: Schedule, kind: ScheduledRun['kind'], plannedAt: number): Promise<string | null> {
+  private async launch(due: Schedule, kind: ScheduledRun['kind'], plannedAt: number): Promise<Launch> {
     // Read again at its turn: the run before it may have taken a while (a slow fetch), and meanwhile worfy may quit, or
     // the person pause or delete the Schedule. Then the date stays dealt with, and nothing starts.
-    if (!this.started) return QUITTING
+    if (!this.started) return { underWay: false, notStarted: QUITTING }
     const schedule = this.list().find((each) => each.id === due.id)
     if (schedule === undefined || schedule.paused !== null) {
       this.log(`[schedules] ${due.id}: paused or deleted before its run started`)
-      return 'The schedule was paused or deleted before its run started'
+      return { underWay: false, notStarted: 'The schedule was paused or deleted before its run started' }
     }
     if (kind !== 'run now' && this.deps.projectPaused(schedule.projectId)) {
       this.deps.store.putRun(schedule.id, { ...emptyLine(plannedAt, kind), endedAt: this.deps.now(), outcome: { kind: 'skipped', reason: 'Project is paused' } })
       this.log(`[schedules] ${schedule.id}: skipped, the Project is paused`)
-      return null
+      return { underWay: false, notStarted: null }
     }
     const awake = this.deps.keepAwake()
     awake.start()
@@ -373,7 +443,7 @@ export class ScheduleScheduler {
     if (started.line.outcome !== null) {
       awake.stop()
       this.ended(schedule.id, started.line)
-      return null
+      return { underWay: false, notStarted: null }
     }
     // A run under way is the only one of its Schedule (ScheduledRuns.start refuses a second): one deadline each.
     this.deadlines.set(schedule.id, { at: (started.line.startedAt ?? this.deps.now()) + RUN_LIMIT_MS, timingOut: false })
@@ -386,7 +456,8 @@ export class ScheduleScheduler {
         this.deadlines.delete(schedule.id)
         this.plan()
       })
-    return null
+      .finally(() => flight(-1))
+    return { underWay: true }
   }
 
   /** A run ended: the third failure in a row pauses the Schedule. */

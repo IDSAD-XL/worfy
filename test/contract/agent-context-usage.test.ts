@@ -72,7 +72,15 @@ describe('the context usage of a Session', () => {
     await vi.waitFor(() => expect(ofType('context')).toHaveLength(1))
     expect(ofType('context')[0]).toEqual({
       type: 'context',
-      usage: { percentage: 10, totalTokens: 20000, windowTokens: 200000, autoCompactThreshold: 167000, autoCompactEnabled: true },
+      usage: {
+        percentage: 10,
+        totalTokens: 20000,
+        windowTokens: 200000,
+        autoCompactThreshold: 167000,
+        autoCompactEnabled: true,
+        // The breakdown comes in the same answer (worfy-agent-activity ticket 07).
+        breakdown: { parts: [{ part: 'messages', name: 'Messages', tokens: 20000, items: [] }], freeTokens: null },
+      },
     })
     // The cheap form: from the last response's usage, no token-count requests.
     expect(asks).toEqual([{ detail: 'summary' }])
@@ -102,6 +110,26 @@ describe('the context usage of a Session', () => {
     // The same numbers after the result are not sent again.
     await new Promise((done) => setTimeout(done, 50))
     expect(ofType('context')).toHaveLength(3)
+  })
+
+  it('the breakdown costs no extra ask: one summary ask per result and one per compaction (worfy-agent-activity ticket 07)', async () => {
+    const { session, ofType, asks, releases, turn } = harness('context')
+    await vi.waitFor(() => expect(session.state).toBe('idle'))
+    await turn('one')
+    await turn('two')
+    await vi.waitFor(() => expect(ofType('context')).toHaveLength(2))
+    expect(asks).toHaveLength(2)
+
+    // The third turn compacts: one ask for the compaction, then one for its result.
+    session.send('three')
+    await vi.waitFor(() => expect(ofType('context')).toHaveLength(3))
+    expect(asks).toHaveLength(3)
+    releases.release('compacted')
+    await vi.waitFor(() => expect(ofType('result')).toHaveLength(3))
+    await vi.waitFor(() => expect(asks).toHaveLength(4))
+    await new Promise((done) => setTimeout(done, 50))
+    expect(asks).toEqual([{ detail: 'summary' }, { detail: 'summary' }, { detail: 'summary' }, { detail: 'summary' }])
+    expect(ofType('context').every((event) => event.usage?.breakdown?.parts[0]?.part === 'messages')).toBe(true)
   })
 
   it('a failed ask is no failed turn: the event says "no data"', async () => {

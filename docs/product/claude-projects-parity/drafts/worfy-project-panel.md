@@ -1,5 +1,8 @@
 # worfy-project-panel: worfy открывается на разговоре Orchestrator-а, рядом — панель Project-а
 
+Moved to .scratch/worfy-project-panel/spec.md on 2026-12-04 ([spec](../../../../.scratch/worfy-project-panel/spec.md), 13
+Ticket-ов в `.scratch/worfy-project-panel/issues/`). Этот файл больше не правится.
+
 Advisor draft
 
 Status: принят владельцем 2026-12-03, ответ на Q46–Q55: «все да». Критик разобрал первую редакцию

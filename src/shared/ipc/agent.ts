@@ -35,6 +35,18 @@
 // (src/shared/agent/quiet.ts) brings a `quiet` event with `quietSince`, the time of its last sign; the
 // next sign or the end of the turn brings it null. Main looks once a minute; `agent.controls` answers it too.
 // worfy-stuck-agents ticket 06: `agent.restart`, the Restart of the hint line of a quiet turn.
+//
+// worfy-prompt-privacy ticket 08: `agent.maskingTable` answers the real values behind the placeholders of a Session,
+// for the chat of a window on this Machine.
+//
+// worfy-prompt-privacy ticket 06: the input field masks a paste at once (`agent.maskPaste`), a selection by hand
+// (`agent.maskPiece`), reads the table and the Project's Masking (`agent.maskingInput`), puts a value on the own word
+// list (`agent.maskAlways`) and shows the text as the driver gets it (`agent.maskPreview`); every one is `local`, as the
+// real values they carry. `agent.send` takes the field's choices — the shield's level and the placeholders sent as is —
+// from a window of this Machine only.
+//
+// worfy-prompt-privacy ticket 07: a long paste opens the review sheet, which asks main what the paste holds
+// (`agent.maskReview`, `local` too) and pastes by the categories it chose with `agent.maskPaste`.
 import { z } from 'zod'
 import { attachmentSchema, attachmentSourceSchema, attachResultSchema, MAX_ATTACHMENTS } from '../agent/attachments'
 import { slashCommandSchema } from '../agent/commands'
@@ -43,11 +55,27 @@ import { mcpServerActionSchema, mcpServerRowSchema } from '../agent/mcp-status'
 import { questionPickSchema } from '../agent/questions'
 import { modelOptionSchema, sessionSettingsSchema, settingsChangeSchema } from '../agent/settings'
 import { MAX_SIDE_QUESTION } from '../agent/side-question'
+import { CATEGORIES } from '../masking/categories'
+import { projectMaskingSchema } from '../projects/action-templates'
 import { capabilitiesSchema } from '../vendors/capabilities'
+import { vendorIdSchema } from '../vendors/vendor'
 import { absolutePathSchema } from '../paths'
 import { eventChannel, invokeChannel } from './channels'
 
 const sessionId = z.string().min(1)
+
+/** The longest text the input field's Masking channels take: a pasted log of about a megabyte. */
+export const MAX_MASKED_INPUT = 1_000_000
+
+/** One placeholder of Masking, ‹TYPE_N› (src/shared/masking/placeholders.ts). */
+const placeholderSchema = z.string().regex(/^‹[A-Z][A-Z_]{0,40}_[0-9]{1,9}›$/u)
+
+/**
+ * The person's Masking choices for one message of the input field (worfy-prompt-privacy ticket 06): the level,
+ * categories and mode the shield's menu chose in place of the Project's, and the placeholders sent as is.
+ */
+export const messageMaskingSchema = z.object({ override: projectMaskingSchema.optional(), reveal: z.array(placeholderSchema).max(500).default([]) })
+export type MessageMaskingChoice = z.input<typeof messageMaskingSchema>
 
 export const agentStart = invokeChannel(
   'agent.start',
@@ -78,7 +106,13 @@ export type ChatCommandAnswer = z.infer<typeof chatCommandAnswerSchema>
 export const agentSend = invokeChannel(
   'agent.send',
   z
-    .object({ sessionId, text: z.string(), attachments: z.array(attachmentSchema).max(MAX_ATTACHMENTS).default([]) })
+    .object({
+      sessionId,
+      text: z.string(),
+      attachments: z.array(attachmentSchema).max(MAX_ATTACHMENTS).default([]),
+      /** The input field's Masking choices (ticket 06 of worfy-prompt-privacy); only a window of this Machine sends them. */
+      masking: messageMaskingSchema.optional(),
+    })
     .refine((message) => message.text.trim() !== '' || message.attachments.length > 0, 'the message is empty'),
   z.object({ autopilot: chatCommandAnswerSchema }).optional(),
   'project',
@@ -258,8 +292,66 @@ export const agentMcpAllowAll = invokeChannel(
 
 export const agentEvent = eventChannel('agent.event', agentEventEnvelope, 'project', 'read')
 
+/**
+ * The table "placeholder → value" of a Session's Masking (worfy-prompt-privacy ticket 08): the real values the chat
+ * of a window on this Machine shows in place of the placeholders its events carry. The Session is named as the
+ * Masking store keys it (src/main/masking/store.ts): its Vendor and the Vendor's id of it. `local`, so a Linked
+ * machine never reaches it (advisor's decision 5): neither the events nor any `project` channel carry a real value,
+ * and a chat on a Linked machine shows the placeholders. No values for a Session without a table.
+ */
+export const agentMaskingTable = invokeChannel(
+  'agent.maskingTable',
+  z.object({ vendor: vendorIdSchema, id: sessionId }),
+  z.object({ values: z.record(z.string(), z.string()) }),
+  'local',
+)
+
+/** The Masking state of a Session for its input field: the Project's level, categories and mode, and the table. */
+export const agentMaskingInput = invokeChannel(
+  'agent.maskingInput',
+  z.object({ sessionId }),
+  z.object({
+    /** The Masking of the Project the Session is in; null outside a Project. */
+    settings: projectMaskingSchema.nullable(),
+    /** The real values of the Session's table, by placeholder: what the field shows of a masked piece. */
+    values: z.record(z.string(), z.string()),
+  }),
+  'local',
+)
+
+/** A paste into the input field, masked into the Session's table: by the Project's settings, or by the shield's (`override`). */
+export const agentMaskPaste = invokeChannel('agent.maskPaste', z.object({ sessionId, text: z.string().max(MAX_MASKED_INPUT), override: projectMaskingSchema.optional() }), z.object({ text: z.string() }), 'local')
+
+/** «Mask» on a selection of the input field: the piece's placeholder in this Session. */
+export const agentMaskPiece = invokeChannel('agent.maskPiece', z.object({ sessionId, value: z.string().trim().min(1).max(MAX_MASKED_INPUT) }), z.object({ placeholder: z.string() }), 'local')
+
+/** «Always mask» on a masked piece: its real value goes on the own word list of the Session's Project. */
+export const agentMaskAlways = invokeChannel('agent.maskAlways', z.object({ sessionId, placeholder: placeholderSchema }), z.object({}), 'local')
+
+/** Preview for the model: the text exactly as the driver would get it, sent now with the field's choices; nothing is written. */
+export const agentMaskPreview = invokeChannel('agent.maskPreview', z.object({ sessionId, text: z.string().max(MAX_MASKED_INPUT), masking: messageMaskingSchema.default({ reveal: [] }) }), z.object({ text: z.string() }), 'local')
+
+const reviewedValueSchema = z.object({ start: z.number().int().nonnegative(), end: z.number().int().nonnegative(), category: z.enum(CATEGORIES) })
+
+/**
+ * The review sheet of a long paste (ticket 07): the values of every category, where each stands in `text`, and those of
+ * `categories` with the placeholder `agent.maskPaste` by exactly them gives each now. Written nowhere.
+ */
+export const agentMaskReview = invokeChannel(
+  'agent.maskReview',
+  z.object({ sessionId, text: z.string().max(MAX_MASKED_INPUT), categories: z.array(z.enum(CATEGORIES)).max(CATEGORIES.length) }),
+  z.object({ found: z.array(reviewedValueSchema), planned: z.array(reviewedValueSchema.extend({ placeholder: placeholderSchema })) }),
+  'local',
+)
+
 declare module './channels' {
   interface IpcContract {
+    'agent.maskReview': typeof agentMaskReview
+    'agent.maskingInput': typeof agentMaskingInput
+    'agent.maskPaste': typeof agentMaskPaste
+    'agent.maskPiece': typeof agentMaskPiece
+    'agent.maskAlways': typeof agentMaskAlways
+    'agent.maskPreview': typeof agentMaskPreview
     'agent.start': typeof agentStart
     'agent.send': typeof agentSend
     'agent.sideQuestion': typeof agentSideQuestion
@@ -285,5 +377,6 @@ declare module './channels' {
     'agent.mcpAction': typeof agentMcpAction
     'agent.mcpAllowAll': typeof agentMcpAllowAll
     'agent.event': typeof agentEvent
+    'agent.maskingTable': typeof agentMaskingTable
   }
 }

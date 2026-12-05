@@ -316,14 +316,25 @@ test('gate on Ticket 07 and its Session: red by the marker, green by the transcr
     await expect(session.getByTestId('checks-gate')).toHaveAttribute('data-value', 'green')
     await window.screenshot({ path: test.info().outputPath('checks-badges-green.png') })
 
-    // Read-only: gh ran `pr list` only; nothing changed under the Claude home but the marker the
-    // test removed, nor in the Project and its worktree.
-    const calls = readFileSync(ghLog, 'utf8')
-      .split('\n')
-      .filter(Boolean)
-      .map((line) => JSON.parse(line) as string[])
-    expect(calls.length).toBeGreaterThan(0)
-    for (const args of calls) expect(args.slice(0, 2)).toEqual(['pr', 'list'])
+    // Read-only: gh ran its two reads only — `pr list` (the PR badges, and the path of a Ticket in work) and
+    // `run list --branch` (the CI runs of a Ticket branch for its path, worfy-ticket-path ticket 03, read once
+    // the Canvas shows the Project); nothing changed under the Claude home but the marker the test removed, nor in
+    // the Project and its worktree.
+    const ghCalls = (): string[][] =>
+      readFileSync(ghLog, 'utf8')
+        .split('\n')
+        .filter(Boolean)
+        .map((line) => JSON.parse(line) as string[])
+    const prList = (args: string[]): boolean => args[0] === 'pr' && args[1] === 'list'
+    const runListOfBranch = (args: string[]): boolean => args[0] === 'run' && args[1] === 'list' && args.includes('--branch')
+    // Both reads are made, not only allowed: the reader polls the Project on open, after the badges' own read, so
+    // its `run list` is waited for. A single-repository Project that stopped reading GitHub fails here.
+    await expect.poll(() => ghCalls().some(prList)).toBe(true)
+    await expect.poll(() => ghCalls().some(runListOfBranch)).toBe(true)
+    for (const args of ghCalls()) {
+      const read = prList(args) || runListOfBranch(args)
+      expect(read, `gh ${args.join(' ')} is one of the reads`).toBe(true)
+    }
     const homeAfter = listing(claudeHome, (path) => path === ghDir)
     const expectedHome = { ...homeBefore }
     delete expectedHome[relative(claudeHome, marker)]

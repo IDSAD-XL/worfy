@@ -31,7 +31,8 @@ Modes menu: that menu belongs to the Orchestrator.
 the toolbar's background, holds a violet "Product Session" label, "Product Session" and the topic of the Mind map (the
 Project's name until a topic is known), the Vendor, the state, the Session switcher, the share of accepted advice (see
 the last section) and Interrupt. The share shows only once the Project has advice, decided or not. It has no Model,
-Effort, Permissions, Cost, "Hide tools" or layout switch. When the header is short of room, the share gives way first:
+Effort, Permissions, Cost, "Hide tools", layout switch or "← Orchestrator": the header has no icon for that arrow to
+stand in place of, and the room it took was the share's. When the header is short of room, the share gives way first:
 it ends in "…", and in a narrow header it is gone. The Session switcher is never narrower than 140 px and shows the
 Session's name, ending in "…" when it is long, with the whole name in its tooltip. A narrower header shows the state as
 its icon alone, the word in its tooltip and for a screen reader, and the narrowest leaves the Vendor to the chat's
@@ -102,7 +103,11 @@ The input field keeps about 126 px in a chat as narrow as the agents list leaves
   and description ("Critic is reviewing: Review the roadmap draft"); what it does inside does not change the line. A
   tool worfy does not know reads "Using <name>". Thinking, and the time between a tool's answer and the next step,
   read "Thinking…"; the answer as it comes, "Writing the answer". The line is derived from the Session's events only:
-  the advisor is not asked for it. There is no switch to show the details.
+  the advisor is not asked for it. There is no switch to show the details. It is the line of the Session's main thread
+  from the same module that gives every Session and Subagent its status line ([Sessions](sessions.md)), and its time
+  ticks on the window's one clock. Only its look and its time are the chat's own: "4 s", then "1 m 15 s", where other
+  status lines read "· 1 min". A Product Session has no second status line in its chat; its Node on the Canvas shows the
+  same line as any Session Node.
 - Under the status line, a live summary: the last one to three short lines, oldest first, of what the advisor is doing
   and why, for example "Compares three sources on competitor prices to size the niche". They are dimmed, small and
   tagged "summary", with the tooltip "Short summary by Haiku while the advisor works". worfy asks Haiku for a line
@@ -262,7 +267,7 @@ these commands itself: it writes nothing into the repository ([ADR-0005](../adr/
 | `src/renderer/session/ProductRailPanels.tsx` | The Critic, Idea generator and Drafts panels of the strip |
 | `src/renderer/session/product-session.ts` | `shownInProductChat`: the rows the chat shows; the input field's items it leaves out; `chatQueue`: the queue as the chat draws it |
 | `src/renderer/session/Transcript.tsx`, `src/renderer/session/session.css` | The chat as bubbles |
-| `src/renderer/session/advisor-status.ts`, `src/renderer/session/AdvisorStatus.tsx` | The status line: the step from the latest events, and its time |
+| `src/renderer/session/advisor-status.ts`, `src/renderer/session/agent-status.ts`, `src/renderer/session/AdvisorStatus.tsx`, `src/renderer/session/window-clock.ts` | The status line: the main thread's line of the agent status module, made one event at a time, and its time on the window's one clock |
 | `src/main/agent/narrator.ts`, `src/main/agent/app-narrator.ts`, `src/main/vendors/claude/narrator.ts` | The live summary: when to ask, the digest, the switch read before each request, and Haiku's request |
 | `src/renderer/session/Narration.tsx`, `src/renderer/settings/SessionsSection.tsx` | The live summary under the status line, and its switch |
 | `src/renderer/session/QueuedMessages.tsx` | The queued messages at the end of the chat, "Send queued" and "×" |

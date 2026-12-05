@@ -663,7 +663,7 @@ they stay above the window.
 
 | Group | Section | What it holds |
 |---|---|---|
-| App | General | Interface scale; Memory in the version popover; Fold Epics without work after (the «Older» group of the Epics section, see [Workflow](workflow.md)); View buttons (Reset layout); Version; Updates, where Update is on: see [Updates](updates.md) |
+| App | General | Interface scale; Memory in the version popover; Fold Epics without work after (the «Older» group of the Epics section, see [Workflow](workflow.md)); View buttons (Reset layout); on Windows only, "Keep worfy running in the background while schedules are active" (closing the last window then leaves worfy in the tray, with Open worfy and Quit, while a Schedule is Active or a scheduled run is still going) and "Start worfy when I sign in" (with the first on and a Schedule Active, the start opens no window, only the tray icon), both off until turned on; Version; Updates, where Update is on: see [Updates](updates.md) |
 | App | Health | The First run checks with their actions and "Check again". Opening the section checks. A pressed button shows its work with a spinner and its own words ("Checking…", "Installing…", "Downloading…"), and its row says "Running…" (every row says "Checking…" while "Check again" runs); the other buttons are off, and their tooltip says another check is running. A long action (npm, qmd models, qmd collections, the Harness) names its step and the time it has taken under its row |
 | App | Shortcuts | The list of the Keyboard shortcuts window |
 | App | Machines | The switches of the link and the access level of each Linked machine: see [Link](link.md) |

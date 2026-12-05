@@ -115,6 +115,20 @@ save". While Autopilot runs the Orchestrator, nothing is sent and `product_save`
 
 The chip's text is the state's name: `needs_permission` reads "needs permission". The exception is a Live Session Node whose Session is not running: it reads "finished", or "new" before the first start.
 
+**Status line.** While a turn of a Session that worfy runs is `busy` or `needs_permission`, one line says what its agent
+does now and how long this step has taken: `Reading notes.md · 12 s`, then `· 6 min`. It follows the rules of a Subagent's
+line (Subagent, "Status line"): a tool is a verb with its main argument, a file by its name only, an argument cut to 48
+characters; between steps and before the first one it reads `Thinking…`, while the answer comes `Writing the answer`, and
+while a permission request or a question waits `Waiting for your permission` or `Waiting for your answer`, counted from the
+request. Claude Code and Codex Sessions get it alike, from their tool calls and from Codex's commands, file changes and MCP
+calls. The line stands at the end of the Session view's transcript, after every row, and on the Session Node under the line
+of its Vendor, where `Working…` stood; the Node's last answer, when it has one, stays under it. On the Node it is one line,
+cut to the Node's width, with the whole line in the tooltip. A Node in a window opened while the Session waits has no event of
+the request: it reads `Waiting for your permission` with no time, for a question too, until the next event of the turn.
+Once the turn ended there is no line. A Product Session's chat
+keeps its own status line and Live summary ([Product Session](product-session.md)) and has no second one; its Node gets the
+same line as any other. A Session started outside worfy has no line.
+
 **A quiet turn.** A turn that has gone 10 minutes without a sign of life is quiet. The chip of the Session view's header
 then reads `busy · quiet N min`, where N is the whole minutes since the last sign, and it goes on by the clock. A sign of life
 is any event of the agent, including the hidden ones: a hook that starts, runs or ends, and thinking tokens. These do not
@@ -309,6 +323,41 @@ request either, the chat says the Session waits for an answer this window cannot
 - Files picked with "+" inside the Project go by their path, at any size.
 - Files picked outside the Project, and every dropped file, are copied into the Project's data folder, up to 20 MB each.
 
+**Masking in the input field.** In a window on this Machine, a pasted text is masked before it reaches the field: main
+replaces each value the Masking finds with its placeholder (`‹API_KEY_1›`) in the Session's table, so the field and its
+draft hold placeholders, never the value. What the person types while main masks a paste stays, after the pasted text.
+A shield sits on the Send button, a badge over its corner that takes no room of the send group, with the count of
+masked values in the field, a value once, and no number while nothing is masked. Its menu holds the level slider, the
+categories with their counts, Detect only and Preview for the model, and ends with two lines: «Masking does not cover
+what the agent reads itself» and «Masking can miss things». The level, categories and mode chosen there apply
+to this message only — its pastes, its send and the line for the model — and never change the Project's settings; after
+the send the field goes by the Project's settings again. Preview for the model shows over the field the text exactly as
+the driver would get it, the line for the model included. A click inside a placeholder opens its menu: "Send as is"
+gives the model the real value of that placeholder in this message, the others stay masked. Only the driver gets the
+value: worfy's `prompt` event, queue and draft keep the placeholder. The agent's own transcript holds what the model
+got, the value included, and the chat reads earlier rows from that transcript as they are. A queued message handed to
+a Session with another table (a fresh relaunch) opens nothing. "Always mask" puts the value on the
+Project's own word list; the menu names its category. A selection offers "Mask": the selected text becomes a
+placeholder of its own (`‹SECRET_n›`) wherever it stands in the field outside a placeholder; a selection that starts or
+ends inside a placeholder offers nothing. All of it goes through `local` channels: a window of a Linked machine has no
+shield and pastes as before, and `agent.send` refuses its Masking choices. Session.send still masks the whole message,
+typed text too, by the Project's settings or the shield's choice for it. While the message's Masking turns a category
+on, a line under the attachments says what it does not check: «Images are not checked» for an attached image, and «The
+agent reads @… itself, without Masking» for the files the text names with `@` (a word with a `/` or a file extension
+after `@`). What Masking hides and what it leaves: [Masking](masking.md).
+
+**Review sheet of a long paste.** A pasted text of 300 characters or more — a dump, a report — does not go into the
+field at once while the message's Masking turns a category on: a review sheet opens, a modal window. On the left
+stands the original with every value Masking finds marked, of every category, the Project's own words included; on the
+right, the text the model gets; at the side, the categories found with their counts. A category turned off or on there
+counts for this paste only, and the right side follows it. "Insert masked" puts the paste in masked by the sheet's
+categories; a value the send would mask but the sheet left open goes in as a placeholder sent as is, so the model gets
+the value and the field still holds no real value. "Insert as is" is the same with every category off: the model gets
+the original. The focus and Enter go to "Insert masked" in Mask and to "Insert as is" in Detect only. While the sheet
+is open the field takes no typing, and the paste goes in place of the selection it was pasted over. "Cancel", Esc or
+a click outside the window puts nothing in, also while main is still masking the paste; Esc never interrupts a busy
+agent then. A shorter paste goes into the field masked at once, with no sheet.
+
 **Comments on quotes.** In the Session view, text selected inside one agent answer, of Claude Code or Codex, can be
 commented on. A button next to the selection says "Comment ⇧⌘M"; a right click (a two-finger click on a trackpad) opens
 "Comment" and "Copy"; ⇧⌘M (Ctrl+Shift+M) does the same. A selection across two messages says "Select inside one message
@@ -385,6 +434,44 @@ the Session opened last in this Project while its Node is on the Canvas, and oth
 choice lives as long as the window. The Session picker lists the Orchestrator first, then the running Sessions, then the
 rest. Subagents are not in it.
 
+**Project panel.** Right of a Session's transcript stands the rail: Binding and Subagents. The Orchestrator has the
+Project panel in its place, and no other Session has it; it shows once the Layout names the Node the Orchestrator. Its tabs
+are Work, Context and Session, walked with ← and → once a tab has the focus; only the open tab is drawn. It opens on Work; back
+from a Subagent's window it shows the tab it was left on, until the window is reloaded. Session holds the rail's
+blocks as they were. Context holds two blocks. Instructions lists the files the agents of the Project read, those that
+are there: the CLAUDE.md of each repository, the personal CLAUDE.md of the Claude home, the AGENTS.md of each repository,
+the rules.md of the Profile and the rules of the Harness plugin Sessions load — the copy this build carries, with the
+plugin installed or no Harness at all: its rules for every agent, its rules for the Orchestrator and the user's own
+Harness rules; with the old Harness Sessions load no plugin, and these rows are not there. Each row says where the file comes from and its size; Open opens it in the app the system
+assigns to Markdown, and a file that turns out not to be Markdown, or is gone, is refused with the reason under the
+list. Claude memory is the panel of [Settings → Claude memory](claude-memory.md) for this Project. Both are the files of
+the Machine worfy runs on: a window on a Project of a Linked machine shows neither, says why in each block, and asks
+nothing. Work holds the sections of the Project's work, and a section opens the details of a row in place of
+the sections, with "← Work" back. Its section is **In work**: the Tickets on a Stage of the Pipeline other than Queued and
+Done that are neither blocked nor waiting for the owner, each a row with the Ticket's title over the three steps Working
+(Implementing), PR (CI to Release) and Landing (Gate and merge to Closing), the step it is on marked. Rows stand under
+their Epic, "worfy-memory · 5 of 7 done", with the chip Autopilot on the Epic a Run of Autopilot drives; no Wave number.
+At most five rows, the most recently claimed first; the rest are "N more in Pipeline", which opens the Pipeline. A live
+Session of the Project that is bound to no Ticket shows under "Without a Ticket" only while its turn goes; a click opens
+it. A Project without Epics shows "Plan your first epic →", which opens the Orchestrator and sends it nothing; with
+Epics and nothing in work the section is not drawn. A row's details hold its step, its PR, who works on it, the Stage and
+for how long, and Open Ticket (its card on the Canvas). A Ticket a live Session of its own is bound to has "Open
+Session". Any other — a Ticket of a Wave, worked on by a Subagent of the Orchestrator bound to it — has "Open in the
+Orchestrator": the tab
+Session with that Subagent's row marked; a mark in the "Done (N)" group opens it once, and it stays as the person leaves it. The panel is 320 pixels wide. Its left
+edge drags it from 320 to 640 pixels, and so do ← and → on that edge; a double click puts back 320. The width is kept in
+the app settings of the Machine, as the sidebar's. The conversation keeps at least 360 pixels: short of room the panel
+narrows to 320 pixels, then folds into a strip of 40 pixels at the window's right edge. A click on the strip opens the
+panel over the conversation, and Esc closes it again. With the sidebar at its default width, a window 1280 pixels wide
+shows the whole panel and one 800 pixels wide the strip. The chevron right of the tabs, "Collapse the Project panel",
+folds it into the strip by choice, kept on the Machine too; a click on the strip in a window with room unfolds it. Toasts
+and Getting started stand at the right edge of the conversation, left of the panel, of the strip and of the panel opened
+over it, as far as a whole toast still fits in the window; on any other view and in focus mode, at the window's edge.
+Every other Session but a Product Session, a read-only
+one too, has "← Orchestrator" at the start of its header, in place of the Session's icon; it opens the Orchestrator's
+conversation, as the palette's "Go to Orchestrator" does. A header under 1400 pixels wide shows its arrow alone, so the
+header loses no room to it; the button's name and tooltip still say where it goes. A Subagent's window keeps its arrow back to its parent instead.
+
 The transcript follows new messages while the reader is at its bottom. Once they scroll up, a round arrow button at its
 bottom right, "Jump to latest", goes down to the newest message (at once with Reduce motion) and follows again; it is
 not shown at the bottom. A dot on it says that new rows came below since the reader left the bottom. The transcript of a
@@ -396,6 +483,16 @@ at 60% and 85%. Before the first report it says "no data". The tooltip reads
 `84.2K / 200K tokens · autocompact at 167K`, or ends in `autocompact off`. A new figure rolls its digits into place, as
 the Limits in the toolbar do. The first figure shows at once, and so does every new one
 under Reduce motion.
+
+**Context Map.** Once the meter has a figure, the ring is a button: a click, Enter or Space opens the Context Map, a
+popover over it. On top it says what is used, what is left before autocompact, the ring's figure and the window. Under
+that a thin bar spans the window: the parts of the context in their colours, the free space, the room autocompact keeps
+(hatched) and a mark at the threshold. The list below gives each part with its colour, name, tokens and share of what
+is used, in a fixed order: Messages, System tools, Memory files, MCP tools, System prompt, Skills, Custom agents. A
+part's colour stays the same whatever its size. A row with items opens into its five largest: kinds of messages, system
+tools, memory files, MCP servers with their tools, sections of the system prompt, skills or agent types. The last row is the free space. The numbers are those of the
+last answer and of the last compaction, not of a running turn. A Session whose agent reports only the total, as Codex
+does, gets the line "No breakdown: this Session’s agent reports only the total." under the total and the window.
 
 **Lines before a cache loss.** Three lines say what the next request reads again when the prompt cache is lost. None of
 them asks anything or holds the action back.
@@ -498,6 +595,17 @@ When that Project cannot be opened, an error toast says why.
 - **worfy is a view.** A Session runs with the user's own settings, `CLAUDE.md` and hooks, and worfy keeps its own state only
   in its data folder ([ADR-0002](../adr/0002-worfy-is-a-view-over-the-workflow.md),
   [ADR-0005](../adr/0005-worfy-own-state-inventory.md)).
+- **A status line is worked out from the events, not asked for.** One module, `src/renderer/session/agent-status.ts`,
+  takes each new event of a Session and moves the line of its main thread and of each of its Subagents one step
+  (`statusTracker`); it does not walk the list of events again. The window has one clock for every line on screen
+  (`src/renderer/session/window-clock.ts`): it ticks once a second while a line is shown and stops with the last one. No
+  model is asked, so the lines cost no limits.
+- **The Context Map reads the same answer as the meter.** After each answer and each compaction the Claude driver asks
+  Claude Code for `getContextUsage({ detail: 'summary' })` (`src/main/vendors/claude/session.ts`), and
+  `contextBreakdownOf` (`src/shared/vendors/claude/events.ts`) adds the parts of the window to the `context` event: each
+  part by Claude Code's id for it, with its five largest items, and the free space. A colour belongs to a part, not to
+  its place by size (`--context-messages` … `--context-custom-agents` in `src/renderer/theme/tokens.css`). Codex reports
+  the total only, so its `context` event has no parts.
 - **An id arrives late.** A new Session passes its own uuid to Claude Code. A resumed one keeps a temporary `pending-` id until
   `system/init`, and then a `renamed` event moves everything to the real id. Channels accept both. When the real id
   already has live events — a Session started again with `resume`, such as the Orchestrator Autopilot gives back — those
@@ -547,6 +655,9 @@ for a process also asks the system.
 | ---- | ----- |
 | One Session: states, send, Interrupt, crash | `src/main/agent/session.ts`, `src/main/agent/session/` |
 | A quiet turn: the rule, the signs main reads, the chip and the line with Interrupt and Restart | `src/shared/agent/quiet.ts`, `src/main/agent/session/quiet-signs.ts`, `src/renderer/session/SessionStateChip.tsx`, `src/renderer/session/composer/QuietTurn.tsx` |
+| The status line of a running turn: the Session view and the Session Node | `src/renderer/session/agent-status.ts`, `src/renderer/session/advisor-status.ts` (`advisorLine`), `src/renderer/session/SubagentStatusLine.tsx`, `src/renderer/session/Transcript.tsx`, `src/renderer/canvas/nodes/SessionNode.tsx` |
+| The window's one clock of the status lines, and the form of their time | `src/renderer/session/window-clock.ts`, `src/renderer/session/format.ts` (`stepTime`) |
+| The context meter and the Context Map: the parts in the `context` event, the figures, the popover and the colours of the parts | `src/shared/agent/events.ts` (`contextBreakdownSchema`), `src/shared/vendors/claude/events.ts` (`contextBreakdownOf`), `src/renderer/session/composer/ContextMeter.tsx`, `src/renderer/session/context-map.ts`, `src/renderer/session/ContextMap.tsx`, `src/renderer/session/context-map.css`, `src/renderer/theme/tokens.css` |
 | The registry of live Sessions, the test agent | `src/main/agent/session/registry.ts`, `src/main/agent/app-registry.ts`, `src/main/agent/fake-query.ts` |
 | Query options, MCP and skills lists, autocompact | `src/main/vendors/claude/options.ts`, `src/main/vendors/claude/query.ts` |
 | A side question (`/btw`) | `src/shared/agent/side-question.ts`, `src/main/vendors/claude/side-question.ts`, `src/renderer/session/side-questions.ts`, `src/renderer/session/SideQuestions.tsx` |
@@ -569,12 +680,16 @@ for a process also asks the system.
 | Events, settings and channels | `src/shared/agent/events.ts`, `src/shared/agent/settings.ts`, `src/shared/ipc/agent.ts`, `src/shared/ipc/sessions.ts`, `src/shared/ipc/orchestrator.ts` |
 | Handlers | `src/main/ipc/agent.ts`, `src/main/ipc/sessions.ts`, `src/main/ipc/orchestrator.ts`, `src/main/ipc/session-autocompact.ts` |
 | Session view | `src/renderer/session/SessionView.tsx`, `src/renderer/session/MessageInput.tsx`, `src/renderer/session/navigation.ts` |
+| Project panel and «← Orchestrator» | `src/renderer/project-panel/ProjectPanel.tsx`, `src/renderer/project-panel/place.ts`, `src/renderer/project-panel/ToOrchestrator.tsx`, `src/renderer/project-panel/tab.ts`, `test/unit/project-panel.test.tsx` |
+| In work of the Project panel | `src/renderer/project-panel/InWork.tsx`, `src/renderer/project-panel/in-work.ts`, `src/renderer/project-panel/in-work-sources.ts`, `src/renderer/project-panel/in-work-actions.ts`, `src/renderer/session/rail/marked-subagent.ts`, `test/unit/project-panel-in-work.test.tsx`, `test/unit/project-panel-in-work-sources.test.tsx` |
+| The tab Context: the Instructions main lists and opens, the Claude memory | `src/renderer/project-panel/ContextTab.tsx`, `src/main/projects/instructions.ts`, `src/shared/ipc/project-instructions.ts`, `src/main/ipc/project-instructions.ts`, `test/unit/project-instructions.test.ts`, `test/unit/project-instructions-app.test.ts`, `test/unit/project-panel-context.test.tsx` |
 | Drafts of the input fields | `src/renderer/session/drafts.ts` |
 | Lines before a cache loss: the rules, the line over the field, the cache hooks, what the ledger gives | `src/renderer/session/cache-lines.ts`, `src/renderer/session/CacheLine.tsx`, `src/main/vendors/claude/options.ts` (`cacheHooks`), `src/main/usage/service.ts` (`cache`), `src/shared/ipc/ledger.ts` (`ledger.cache`) |
 | Comments on quotes: the model and the agent's text, the store, the layer and the bubble | `src/renderer/session/quote-comments.ts`, `src/renderer/session/quote-store.ts`, `src/renderer/session/QuoteComments.tsx`, `src/renderer/session/QuoteCommentParts.tsx`, `src/renderer/session/QuotedPrompt.tsx`, `src/renderer/session/comment-image.ts` |
 | Renderer store, the join of past and live events | `src/renderer/session/store.ts` |
 | Cards | `src/renderer/session/PermissionCard.tsx`, `src/renderer/session/QuestionCard.tsx` |
 | Items under the input field, found by glob | `src/renderer/session/composer/` |
+| Masking in the input field: the shield, its menu, a masked piece's menu, the preview, the review sheet of a long paste; Send as is opened for the driver only | `src/renderer/session/composer/Masking.tsx`, `src/renderer/session/MaskingSheet.tsx`, `src/renderer/session/composer/masking-input.ts`, `src/main/agent/session/masking.ts`, `src/main/agent/session.ts`, `src/main/ipc/agent.ts` |
 | Nodes | `src/renderer/canvas/nodes/SessionNode.tsx`, `src/renderer/canvas/nodes/OrchestratorNode.tsx`, `src/renderer/canvas/overlays/SessionNodes.tsx` |
 | Autocompact settings | `src/renderer/settings/SessionsSection.tsx`, `src/shared/settings/app-settings.ts` |
 | Notifications | `src/main/notify.ts`, `src/renderer/session/notification-target.ts` |
@@ -586,7 +701,12 @@ The modules of the Modes menu, of Auto-continue and of the countdown are on the
 message to the Session, keeping the order of one Session's messages. The Session passes it to its Vendor's SessionHandle, or to
 the queue during a turn. The driver of the Vendor turns its agent's messages into `AgentEvent`s, the shared schema that
 transcript files are parsed into ([Vendors](vendors.md)). The
-events go to every client on `agent.event`, and the renderer store keeps the newest 5000 per Session. `queue`, `settings`,
+events go to every client on `agent.event`, and the renderer store keeps the newest 5000 per Session. A Subagent's events
+(its calls, their answers, its text) are not among them: each Subagent keeps its own newest 100, so Subagents push none of
+the 5000 out. A list goes when the Subagent's task finishes or its tree says it ended (a live Codex Session sends no end of
+a Subagent), and every list when the Session closes or stops with an error; the lists of 20 Subagents are kept at most, the
+one that stepped longest ago going first. Its own Agent and Workflow calls and their answers are in both, for
+the Subagent tree. `queue`, `settings`,
 `context` and `cache` events are not transcript rows: the store keeps only the latest of each, and a `cache` event only until
 the next `result`. Streamed `delta` events wait for the next animation frame and are one update of the store per frame, or
 after 100 ms in a window that draws no frame (a hidden one, which may run that timer up to a second late). The delta that opens
@@ -616,6 +736,10 @@ ships without a type), and its answer reaches the windows on `agent.sideAnswer`.
 - `test/unit/move-to-background.test.tsx`, `test/contract/agent-move-to-background.test.ts`,
   `test/contract/move-to-background-sdk.test.ts`: Move to background; the last over the real SDK and a stand-in process.
 - `test/unit/session-store.test.tsx`: the renderer store, its updates per frame and its readers per Session.
+- `test/unit/agent-status.test.tsx`: the status line module and the window's clock; `test/unit/session-status-line.test.tsx`
+  and `test/unit/session-node-product.test.tsx`: the line at the end of the Session view and on the Session Node.
+- `test/unit/claude-events.test.ts`, `test/contract/agent-context-usage.test.ts`: the parts of the `context` event;
+  `test/unit/context-meter.test.tsx`, `test/unit/context-map.test.tsx`: the meter and the Context Map.
 - `test/e2e/session-view.spec.ts`, `test/e2e/session-controls.spec.ts`, `test/e2e/permissions.spec.ts`,
   `test/e2e/session-question.spec.ts`, `test/e2e/session-resume.spec.ts`, `test/e2e/own-sessions.spec.ts`,
   `test/e2e/orchestrator.spec.ts`, `test/e2e/chat-attachments.spec.ts`, `test/e2e/context-meter.spec.ts`.
@@ -645,9 +769,27 @@ the running ones. A click opens the row, and that choice is not saved. These Nod
 moved by hand. They move with the Session's Node. A Subagent's Node dragged onto a Ticket or an Epic frame binds it, and the
 Node goes back to its place.
 
-**In the Session view.** The rail lists them newest first, with a "Done (N)" group that adds " · N interrupted". The group's
+**In the Session view.** The rail (the tab Session of the Orchestrator's Project panel) lists them newest first, with a "Done (N)" group that adds " · N interrupted". The group's
 open state is kept per Session in the window's memory. With none there, the block says "No Subagents yet". A click opens the
 Subagent's transcript, read-only.
+
+**Status line.** While a Subagent of a Session that worfy runs is working, it says what it does now and how long this step has
+taken: `Reading notes.md · 12 s`, then `· 6 min`. A tool is a verb with its main argument, a file by its name only, an
+argument cut to 48 characters; between steps it reads `Thinking…`. The line takes the last line of its Node, in place of what
+the Subagent was asked; a line of its own under its name in the rail; and the place of `running` on its row of the transcript.
+Each is cut to its width, with the whole line in the tooltip. The Subagent's own steps make it: for Claude Code its tool calls in
+the Session's stream, a background Subagent's too, after the turn ended; for Codex the commands, file changes and MCP calls
+of its thread. When the Subagent ends, the line goes and everything looks as before. A Subagent of a Session worfy does not
+hold (a terminal, Claude desktop) has no line. A Bash call of a Subagent that Claude Code reports as a task of its own is no
+Subagent: it gets no line and no Subagent row of its own in the transcript.
+
+**Steps.** While a Subagent of a Session that worfy runs is working, its row of the transcript opens by a click or by Enter and
+Space into its latest steps, up to 10, live: each call with the time it began (`10:00:03`), what it does in the words of the
+status line, and a mark of how it ended — a spinner while it runs, a check when done, a cross on an error, each named for a
+screen reader. With none yet the row says "No steps yet". The row of an Agent call shows the call's input under the steps.
+When the Subagent ends, the row is closed and looks and opens as before. A Session worfy does not hold has no steps to open:
+its Subagent's own transcript, opened from the rail, shows them. In a Codex Session the live call that starts a Subagent is
+a plain tool row, with no line and no steps: that Subagent's line is on its Node and in the rail.
 
 **Status.**
 
@@ -678,6 +820,8 @@ nothing is left. Hidden entries survive a restart, up to the latest 20 000 per S
 
 The answer has to fit one link message. When it does not, the texts of results and answers are cut, first to 1000 characters,
 then to 200, then to the summary line, and the answer says that it was truncated. With read-only access, Hide does not show.
+The status lines are not in that answer: the Linked machine gets the Session's events as a window of this Machine does and
+draws the same lines from them, from the next step after it connected.
 
 ### How it works
 
@@ -694,6 +838,12 @@ then to 200, then to the summary line, and the answer says that it was truncated
 - **Quiet is a mark, not a status.** A file that stands still says nothing certain about the Subagent, so it stays `running`
   and only gets `quiet N min`. The threshold is the 10 minutes after which a Session's turn counts as quiet
   (`QUIET_MARK_MS` in `src/shared/agent/quiet.ts`).
+- **The status line comes from the live events, not the files.** A Claude Code Subagent's steps carry the id of its Agent call
+  (`parentToolUseId`), in the foreground and the background alike; a file is read every few seconds and would lag. A Codex
+  Subagent's items come on the Session's own connection with its thread's id, and the Codex driver gives its commands, file
+  changes and MCP calls out as calls under that id. One module (`src/renderer/session/agent-status.ts`) turns the events into
+  lines, one event at a time, and the window's one clock moves their time. The line shows only while the tree says the
+  Subagent runs, so a step that never got its answer does not outlive it.
 
 ### Implementation
 
@@ -707,6 +857,8 @@ then to 200, then to the summary line, and the answer says that it was truncated
 | When it is read again and sent | `src/main/push/scheduler.ts`, `src/main/push/transcripts.ts`, `src/main/usage/transcript-index/changes.ts` |
 | The renderer's subscriptions | `src/renderer/push.ts` |
 | Renderer state, fold, labels | `src/renderer/claude-home/subagents.ts` |
+| The status line of a working Subagent | `src/renderer/session/agent-status.ts`, `src/renderer/session/SubagentStatusLine.tsx`, `src/renderer/claude-home/subagents.ts` (`useSubagentLine`), `src/main/vendors/codex/items.ts` (`follow`) |
+| The steps of a working Subagent | `src/renderer/session/store.ts` (`steps`), `src/renderer/session/fold.ts` (`subagentSteps`), `src/renderer/session/Transcript.tsx` |
 | Rail | `src/renderer/session/rail/SubagentsRail.tsx` |
 | Canvas | `src/renderer/canvas/sources/subagents.ts`, `src/renderer/canvas/nodes/SubagentNode.tsx` |
 
@@ -729,5 +881,7 @@ as the one the main process already has, so the main process lists, states and r
 **Main tests.** `test/unit/subagents.test.ts`, `test/contract/claude-home-subagents.test.ts`,
 `test/contract/claude-home-subagents-link.test.ts`, `test/unit/subagent-trees.test.tsx`, `test/unit/subagent-nodes.test.tsx`,
 `test/unit/push-scheduler.test.ts`, `test/unit/pushed-channel.test.tsx`, `test/contract/push-channels.test.ts`,
-`test/e2e/subagent-tree.spec.ts`.
+`test/e2e/subagent-tree.spec.ts`. The status line and the steps of a working Subagent: `test/unit/subagent-nodes.test.tsx`
+(its Node, the rail, its row of the transcript), `test/unit/subagent-steps.test.tsx`, `test/unit/codex-items.test.ts` and
+`test/contract/codex-session.test.ts` (the steps of a Codex Subagent's thread).
 

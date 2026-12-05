@@ -1,5 +1,8 @@
 # worfy-ticket-path: путь Ticket-а — где он шёл долго и куда возвращался
 
+Moved to .scratch/worfy-ticket-path/spec.md on 2026-12-04 ([spec](../../../../.scratch/worfy-ticket-path/spec.md), 8
+Ticket-ов в `.scratch/worfy-ticket-path/issues/`). Этот файл больше не правится.
+
 Advisor draft
 
 Status: принят владельцем 2026-12-04: «да». Ответы на три вопроса — в конце черновика. Перенос в Epic —

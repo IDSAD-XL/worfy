@@ -16,7 +16,9 @@ The issue tracker is the ticket folder of the worfy project profile: `"${CLAUDE_
 
 Check with the user that these seams match their expectations.
 
-3. Write the spec using the template below, then publish it to the project issue tracker. It carries no label.
+3. Write the spec using the template below and fill its Waves section (step 4), then publish it to the project issue tracker. It carries no label.
+
+4. Fill the Waves section of the spec: on "run wave N of epic X" `/worfy:epic-wave` takes the tickets of row N of this table. A wave is the set of tickets that run at the same time, one agent each. A row holds the wave number, counted from 1; the ticket numbers as the ticket files spell them, joined by a comma and a space (`05, 06`); and why these tickets go together. Tickets of one wave do not wait for each other: none names another in its `Blocked by:` line, and they share no file of their trail section (the heading `"${CLAUDE_PLUGIN_ROOT}/bin/profile" --field tickets.trail_section` prints). The waves follow the order of dependencies: a ticket's wave comes after the waves of all its blockers. If the tickets are not cut yet, publish the section with the header and separator rows only: `/worfy:to-tickets` fills the table once it has written them, from their `Blocked by:` lines; for "run wave N" the preflight runs tickets that share files one after the other.
 
 <spec-template>
 
@@ -67,6 +69,15 @@ A list of testing decisions that were made. Include:
 ## Out of Scope
 
 A description of the things that are out of scope for this spec.
+
+## Waves
+
+The order in which the tickets run, one row per wave (step 4 of the process); replace the example rows.
+
+| Wave | Tickets | Why |
+| --- | --- | --- |
+| 1 | 01, 02 | no blockers; no shared file |
+| 2 | 03 | blocked by 01 |
 
 ## Further Notes
 

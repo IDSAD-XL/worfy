@@ -1,0 +1,262 @@
+// The store of Masking (worfy-prompt-privacy ticket 04): the table "placeholder → value" of each Session and the
+// Project's own word list, in one file of worfy's data folder, 0600 in a 0700 folder, as the link's secrets
+// (src/main/link/secrets.ts). A new store over the same file stands for a restart of worfy. A table goes when its
+// Session has no history left: Claude Code deleted its transcript (cleanupPeriodDays), Codex its rollout. Real
+// folders under the system's temporary folder, made-up values only; no Electron, no real Claude or Codex home.
+import { createHash } from 'node:crypto'
+import { chmodSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, statSync, unlinkSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join, relative } from 'node:path'
+import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { maskText } from '../../src/shared/masking/engine'
+import { MaskingStore, maskingFile, sessionHistoryLeft, type MaskedSession } from '../../src/main/masking/store'
+import { readProjectSettings, writeProjectSettings } from '../../src/main/projects/settings'
+import { defaultProjectSettings } from '../../src/shared/projects/action-templates'
+import { removeTestTree } from '../remove'
+
+const EMAIL = 'anna.made-up@example.com'
+const OTHER_EMAIL = 'boris.made-up@example.org'
+const WORD = 'Zorblax Industries'
+
+const CLAUDE_SESSION: MaskedSession = { vendor: 'claude', id: '0d6f4c9e-1111-4222-8333-944455556666' }
+const CODEX_SESSION: MaskedSession = { vendor: 'codex', id: '019a0b1c-2d3e-7f40-8152-6374a5b6c7d8' }
+
+/** The files under `dir` whose text holds `text`, relative to `dir`. */
+function filesHolding(dir: string, text: string): string[] {
+  const out: string[] = []
+  for (const entry of readdirSync(dir, { recursive: true, withFileTypes: true })) {
+    if (!entry.isFile()) continue
+    const path = join(entry.parentPath, entry.name)
+    if (readFileSync(path, 'utf8').includes(text)) out.push(relative(dir, path))
+  }
+  return out.sort()
+}
+
+const sha = (path: string): string => createHash('sha256').update(readFileSync(path)).digest('hex')
+
+let root: string
+
+beforeEach(() => {
+  root = realpathSync(mkdtempSync(join(tmpdir(), 'worfy-masking-store-')))
+})
+
+afterEach(() => {
+  removeTestTree(root)
+})
+
+describe('the table of a Session', () => {
+  it('is written to the file and read again by a new store after a restart; the file is 0600 in a 0700 folder', () => {
+    const data = join(root, 'data')
+    const store = new MaskingStore(maskingFile(data))
+    const table = store.table(CLAUDE_SESSION)
+    // A placeholder of an older Session stood in the text: no value of this one may take its number.
+    const first = maskText(`mail ${EMAIL} and ‹EMAIL_2›`, { level: 'secretsContacts' }, table)
+    expect(first.text).toBe('mail ‹EMAIL_1› and ‹EMAIL_2›')
+    store.saveTable(CLAUDE_SESSION, table)
+
+    const file = maskingFile(data)
+    if (process.platform !== 'win32') {
+      // On Windows a file has no POSIX mode: the folder is the user's own AppData (link-pairing.test.ts does the same).
+      expect(statSync(file).mode & 0o777).toBe(0o600)
+      expect(statSync(join(data, 'masking')).mode & 0o777).toBe(0o700)
+    }
+
+    const again = new MaskingStore(maskingFile(data)).table(CLAUDE_SESSION)
+    expect(again.valueOf('‹EMAIL_1›')).toBe(EMAIL)
+    // The same value keeps its placeholder after the restart, a new one takes the next number free of the foreign one.
+    expect(maskText(`again ${EMAIL.toUpperCase()}, now ${OTHER_EMAIL}`, { level: 'secretsContacts' }, again).text).toBe('again ‹EMAIL_1›, now ‹EMAIL_3›')
+    expect(again.valueOf('‹EMAIL_2›')).toBeUndefined()
+    expect(new MaskingStore(maskingFile(data)).table(CODEX_SESSION).valueOf('‹EMAIL_1›')).toBeUndefined()
+  })
+
+  it('of one Session is apart from the table of another, and a Session with no table gets an empty one', () => {
+    const store = new MaskingStore(maskingFile(root))
+    const claude = store.table(CLAUDE_SESSION)
+    claude.placeholderFor('EMAIL', EMAIL)
+    store.saveTable(CLAUDE_SESSION, claude)
+    const codex = store.table(CODEX_SESSION)
+    codex.placeholderFor('EMAIL', OTHER_EMAIL)
+    store.saveTable(CODEX_SESSION, codex)
+
+    const read = new MaskingStore(maskingFile(root))
+    expect(read.table(CLAUDE_SESSION).valueOf('‹EMAIL_1›')).toBe(EMAIL)
+    expect(read.table(CODEX_SESSION).valueOf('‹EMAIL_1›')).toBe(OTHER_EMAIL)
+    expect(read.table({ vendor: 'claude', id: 'never-seen' }).valueOf('‹EMAIL_1›')).toBeUndefined()
+  })
+})
+
+describe('the own word list of a Project', () => {
+  it('is kept in the same file, read after a restart, and never reaches worfy’s settings', () => {
+    const data = join(root, 'data')
+    // The Project's own folder in worfy's data folder, with its settings.json beside the store.
+    const projectData = join(data, 'projects', 'repo-0a1b2c3d')
+    mkdirSync(projectData, { recursive: true })
+    writeProjectSettings(projectData, defaultProjectSettings('plugin'), 'plugin')
+    const settingsBefore = sha(join(projectData, 'settings.json'))
+
+    const store = new MaskingStore(maskingFile(data))
+    store.setWords('repo-0a1b2c3d', [WORD, 'Project Kestrel'])
+    expect(new MaskingStore(maskingFile(data)).words('repo-0a1b2c3d')).toEqual([WORD, 'Project Kestrel'])
+    expect(new MaskingStore(maskingFile(data)).words('another-9f8e7d6c')).toEqual([])
+
+    // The one file under worfy's data folder that holds the word is the store's.
+    expect(filesHolding(data, WORD)).toEqual([relative(data, maskingFile(data))])
+    expect(sha(join(projectData, 'settings.json'))).toBe(settingsBefore)
+    expect(JSON.stringify(readProjectSettings(projectData, 'plugin'))).not.toContain(WORD)
+
+    // An empty list removes the Project's entry.
+    store.setWords('repo-0a1b2c3d', [])
+    expect(filesHolding(data, WORD)).toEqual([])
+    expect(JSON.parse(readFileSync(maskingFile(data), 'utf8'))).toEqual({ version: 1, secrets: {} })
+    expect(new MaskingStore(maskingFile(data)).words('repo-0a1b2c3d')).toEqual([])
+  })
+})
+
+describe('a table goes with the history of its Session', () => {
+  const OLD = Date.parse('2026-11-01T10:00:00Z')
+  const NOW = Date.parse('2026-12-04T10:00:00Z')
+
+  /** A store with a table for each of `sessions`, saved at OLD. */
+  function storeWith(sessions: readonly MaskedSession[]): MaskingStore {
+    const store = new MaskingStore(maskingFile(join(root, 'data')), { now: () => OLD })
+    for (const session of sessions) {
+      const table = store.table(session)
+      table.placeholderFor('EMAIL', `${session.id}@example.com`)
+      store.saveTable(session, table)
+    }
+    return new MaskingStore(maskingFile(join(root, 'data')), { now: () => NOW })
+  }
+
+  function claudeTranscript(home: string, folder: string, id: string): string {
+    mkdirSync(join(home, 'projects', folder), { recursive: true })
+    const path = join(home, 'projects', folder, `${id}.jsonl`)
+    writeFileSync(path, '{"type":"user"}\n')
+    return path
+  }
+
+  /** A rollout of Codex thread `id` under the name `name` gives it (`<id>.jsonl` by default). */
+  function codexRollout(home: string, id: string, name = `${id}.jsonl`): string {
+    mkdirSync(join(home, 'sessions', '2026', '11', '01'), { recursive: true })
+    const path = join(home, 'sessions', '2026', '11', '01', `rollout-2026-11-01T10-00-00-${name}`)
+    writeFileSync(path, '{"type":"session_meta"}\n')
+    return path
+  }
+
+  /** Every file under `dir` with its sha256: the homes of Claude Code and Codex are read, never written. */
+  function filesUnder(dir: string): Record<string, string> {
+    const out: Record<string, string> = {}
+    for (const entry of readdirSync(dir, { recursive: true, withFileTypes: true })) {
+      const path = join(entry.parentPath, entry.name)
+      out[relative(dir, path)] = entry.isFile() ? sha(path) : 'folder'
+    }
+    return out
+  }
+
+  /** `files` without the file at `path` under `dir`. */
+  function without(files: Record<string, string>, dir: string, path: string): Record<string, string> {
+    const rest = { ...files }
+    delete rest[relative(dir, path)]
+    return rest
+  }
+
+  it('Claude Code deleted the transcript: the table of that Session is deleted, the table of a Session with a transcript stays', async () => {
+    const claudeHome = join(root, 'claude')
+    const codexHome = join(root, 'codex')
+    mkdirSync(codexHome)
+    const kept: MaskedSession = { vendor: 'claude', id: '5a5a5a5a-1111-4222-8333-944455556666' }
+    const transcript = claudeTranscript(claudeHome, '-work-repo', CLAUDE_SESSION.id)
+    claudeTranscript(claudeHome, '-work-repo--claude-worktrees-07', kept.id)
+    const store = storeWith([CLAUDE_SESSION, kept])
+    const claudeBefore = filesUnder(claudeHome)
+
+    const homes = { claudeHome, codexHome }
+    expect(await store.pruneWithoutHistory((session) => sessionHistoryLeft(session, homes))).toEqual([])
+    unlinkSync(transcript)
+    expect(await store.pruneWithoutHistory((session) => sessionHistoryLeft(session, homes))).toEqual([CLAUDE_SESSION])
+
+    const read = new MaskingStore(maskingFile(join(root, 'data')))
+    expect(read.table(CLAUDE_SESSION).valueOf('‹EMAIL_1›')).toBeUndefined()
+    expect(read.table(kept).valueOf('‹EMAIL_1›')).toBe(`${kept.id}@example.com`)
+    expect(filesHolding(join(root, 'data'), CLAUDE_SESSION.id)).toEqual([])
+    // Nothing was written into either home: only the transcript the test removed is gone.
+    expect(filesUnder(claudeHome)).toEqual(without(claudeBefore, claudeHome, transcript))
+    expect(filesUnder(codexHome)).toEqual({})
+  })
+
+  it('Codex deleted the rollout: the table of that thread is deleted; an archived, compressed or reverted rollout is history that stays', async () => {
+    const claudeHome = join(root, 'claude')
+    const codexHome = join(root, 'codex')
+    const archived: MaskedSession = { vendor: 'codex', id: '019a0b1c-0000-7f40-8152-6374a5b6c7d8' }
+    // Codex compresses a rollout older than 7 days (ADR-0094) and names a reverted thread's rollout `<id>_<rollout id>`.
+    const compressed: MaskedSession = { vendor: 'codex', id: '019a0b1c-1111-7f40-8152-6374a5b6c7d8' }
+    const reverted: MaskedSession = { vendor: 'codex', id: '019a0b1c-2222-7f40-8152-6374a5b6c7d8' }
+    const revertedCompressed: MaskedSession = { vendor: 'codex', id: '019a0b1c-3333-7f40-8152-6374a5b6c7d8' }
+    const rollout = codexRollout(codexHome, CODEX_SESSION.id)
+    codexRollout(codexHome, compressed.id, `${compressed.id}.jsonl.zst`)
+    codexRollout(codexHome, reverted.id, `${reverted.id}_019a0b1d-aaaa-7f40-8152-6374a5b6c7d8.jsonl`)
+    codexRollout(codexHome, revertedCompressed.id, `${revertedCompressed.id}_019a0b1d-bbbb-7f40-8152-6374a5b6c7d8.jsonl.zst`)
+    mkdirSync(join(codexHome, 'archived_sessions'), { recursive: true })
+    writeFileSync(join(codexHome, 'archived_sessions', `rollout-2026-10-30T08-00-00-${archived.id}.jsonl`), '{}\n')
+    // Neither a Claude transcript under the same id nor a file of another kind is a rollout of the thread.
+    claudeTranscript(claudeHome, '-work-repo', CODEX_SESSION.id)
+    writeFileSync(join(codexHome, 'sessions', '2026', '11', '01', `rollout-2026-11-01T10-00-00-${CODEX_SESSION.id}.jsonl.bak`), '{}\n')
+    writeFileSync(join(codexHome, 'sessions', '2026', '11', '01', `notes-2026-11-01T10-00-00-${CODEX_SESSION.id}.jsonl`), '{}\n')
+    const sessions = [CODEX_SESSION, archived, compressed, reverted, revertedCompressed]
+    const store = storeWith(sessions)
+    const claudeBefore = filesUnder(claudeHome)
+    const codexBefore = filesUnder(codexHome)
+
+    const homes = { claudeHome, codexHome }
+    expect(await store.pruneWithoutHistory((session) => sessionHistoryLeft(session, homes))).toEqual([])
+    unlinkSync(rollout)
+    expect(await store.pruneWithoutHistory((session) => sessionHistoryLeft(session, homes))).toEqual([CODEX_SESSION])
+    const read = new MaskingStore(maskingFile(join(root, 'data')))
+    expect(read.table(CODEX_SESSION).valueOf('‹EMAIL_1›')).toBeUndefined()
+    for (const session of sessions.slice(1)) expect(read.table(session).valueOf('‹EMAIL_1›')).toBe(`${session.id}@example.com`)
+    expect(filesUnder(codexHome)).toEqual(without(codexBefore, codexHome, rollout))
+    expect(filesUnder(claudeHome)).toEqual(claudeBefore)
+  })
+
+  // A folder the owner cannot read: POSIX modes only; a process running as root reads it anyway.
+  it.skipIf(process.platform === 'win32' || process.getuid?.() === 0)('a history folder that cannot be read rejects the check, and the table stays', async () => {
+    const claudeHome = join(root, 'claude')
+    const codexHome = join(root, 'codex')
+    codexRollout(codexHome, 'another-thread')
+    mkdirSync(join(claudeHome, 'projects'), { recursive: true })
+    const shut = [join(codexHome, 'sessions', '2026'), join(claudeHome, 'projects')]
+    const store = storeWith([CLAUDE_SESSION, CODEX_SESSION])
+    const before = sha(maskingFile(join(root, 'data')))
+    for (const dir of shut) chmodSync(dir, 0o000)
+    try {
+      const homes = { claudeHome, codexHome }
+      await expect(sessionHistoryLeft(CODEX_SESSION, homes)).rejects.toThrow(/EACCES/)
+      await expect(sessionHistoryLeft(CLAUDE_SESSION, homes)).rejects.toThrow(/EACCES/)
+      expect(await store.pruneWithoutHistory((session) => sessionHistoryLeft(session, homes))).toEqual([])
+    } finally {
+      for (const dir of shut) chmodSync(dir, 0o700)
+    }
+    expect(sha(maskingFile(join(root, 'data')))).toBe(before)
+  })
+
+  it('keeps a table saved within the last hour, whose agent may not have written its transcript yet, and one whose check failed', async () => {
+    const data = join(root, 'data')
+    const fresh: MaskedSession = { vendor: 'claude', id: 'fresh-0001' }
+    const store = new MaskingStore(maskingFile(data), { now: () => NOW - 30 * 60_000 })
+    const table = store.table(fresh)
+    table.placeholderFor('EMAIL', EMAIL)
+    store.saveTable(fresh, table)
+    const failing = storeWith([CODEX_SESSION])
+    const before = sha(maskingFile(data))
+
+    const later = new MaskingStore(maskingFile(data), { now: () => NOW })
+    expect(
+      await later.pruneWithoutHistory(async (session) => {
+        if (session.vendor === 'codex') throw new Error('EACCES')
+        return false
+      }),
+    ).toEqual([])
+    expect(sha(maskingFile(data))).toBe(before)
+    expect(new MaskingStore(maskingFile(data)).table(fresh).valueOf('‹EMAIL_1›')).toBe(EMAIL)
+    expect(failing.table(CODEX_SESSION).valueOf('‹EMAIL_1›')).toBe(`${CODEX_SESSION.id}@example.com`)
+  })
+})

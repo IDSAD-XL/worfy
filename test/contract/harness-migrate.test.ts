@@ -23,6 +23,8 @@ import { claudeJsonPath, HARNESS_AGENTS, hasLegacyHarness, HARNESS_SKILLS, PERSO
 import { rewriteHarnessPaths } from '../../src/main/harness/migrate/profiles'
 import { applyOptions, backupDir, everything, fileId, findNode, git, hookCommands, makeSandbox, omit, pathWithoutClaude, plan, planOptions, posix, read, readJson, REPO, run, sandbox, selection, treeOf, useSandbox } from './harness-migrate-harness'
 import { ms } from '../time-scale'
+import { bridgeFile } from '../../src/main/harness/status-line'
+import { harnessHome } from '../../src/main/storage/paths'
 
 // The IPC module (src/main/ipc/harness-migration.ts) runs here without Electron: a dev build
 // (`app.isPackaged` false) whose dialog and installer are watched. hasLegacyHarness and the installer
@@ -518,6 +520,20 @@ describe('the move', () => {
     expect(readJson(join(sandbox.claudeHome, 'settings.json')).statusLine).toEqual({ ...before, command: bridgeLine(bridge) })
   })
 
+  it('the bridge inside an app: the move copies the bridge of this build into the Harness home and points the status line there (worfy-harness-standalone 04)', async () => {
+    const resources = join(sandbox.root, 'worfy.app', 'Contents', 'Resources')
+    mkdirSync(resources, { recursive: true })
+    for (const name of ['statusline-bridge.sh', 'statusline-bridge.mjs']) writeFileSync(join(resources, name), `// ${name} of this build\n`)
+    const bridge = join(sandbox.harnessHome, BRIDGE_FILE)
+    const options = { bridgeScript: bridge, bridgeSource: resources }
+    const before = readJson(join(sandbox.claudeHome, 'settings.json')).statusLine as Record<string, unknown>
+    expect(existsSync(bridge)).toBe(false)
+    const result = await applyMigration(selection(plan(options)), applyOptions(options))
+    expect(result.outcome).toBe('done')
+    expect(readJson(join(sandbox.claudeHome, 'settings.json')).statusLine).toEqual({ ...before, command: bridgeLine(bridge) })
+    for (const name of ['statusline-bridge.sh', 'statusline-bridge.mjs']) expect(read(join(sandbox.harnessHome, name))).toBe(`// ${name} of this build\n`)
+  })
+
   it('the qmd group: "Remove" takes the three scripts, the hook and the record together; "Keep" leaves all five, .claude.json byte for byte', async () => {
     const claudeJson = read(sandbox.claudeJson)
     const result = await applyMigration(selection(plan(), (id) => (id === 'qmd' ? 'keep' : undefined)), applyOptions())
@@ -825,6 +841,38 @@ describe('the IPC of a dev build on the real ~/.claude', () => {
       expect(electron.dialog.showMessageBox).not.toHaveBeenCalled()
     } finally {
       if (saved.WORFY_CLAUDE_HOME !== undefined) process.env.WORFY_CLAUDE_HOME = saved.WORFY_CLAUDE_HOME
+    }
+  })
+})
+
+// worfy-harness-standalone ticket 04: a packaged build names the bridge in the Harness home and copies
+// it from its Resources. Only paths are built: no file is read or written.
+describe('the IPC of a packaged build: the status line bridge in the Harness home', () => {
+  it('the move form and "Limits from terminal" name the bridge in harnessHome(env) and take it from process.resourcesPath', async () => {
+    // Paths that are never created: the functions only build paths.
+    const claudeHome = resolve('/worfy-hs04-packaged', '.claude')
+    const resources = resolve('/worfy-hs04-packaged', 'worfy.app', 'Contents', 'Resources')
+    const saved = { packaged: electron.app.isPackaged, resources: Object.getOwnPropertyDescriptor(process, 'resourcesPath'), WORFY_CLAUDE_HOME: process.env.WORFY_CLAUDE_HOME }
+    electron.app.isPackaged = true
+    Object.defineProperty(process, 'resourcesPath', { value: resources, configurable: true, writable: true })
+    process.env.WORFY_CLAUDE_HOME = claudeHome
+    try {
+      const home = harnessHome(process.env)
+      expect(home).toBe(join(claudeHome, 'worfy-harness'))
+      const { planOptions: ipcPlanOptions } = await import('../../src/main/ipc/harness-migration')
+      expect(ipcPlanOptions()).toMatchObject({ harnessHome: home, bridgeScript: bridgeFile(process.platform, home), bridgeSource: resources })
+      // What src/main/ipc/first-run.ts gives the "Limits from terminal" row and its action, and the start refreshes.
+      const { limitsBridgeDeps } = await import('../../src/main/harness/status-line-app')
+      expect(limitsBridgeDeps()).toEqual({ settingsFile: join(claudeHome, 'settings.json'), bridge: bridgeFile(process.platform, home), source: resources, platform: process.platform })
+      electron.app.isPackaged = false
+      expect(ipcPlanOptions()).toMatchObject({ bridgeScript: null, bridgeSource: null })
+      expect(limitsBridgeDeps()).toMatchObject({ bridge: null, source: null })
+    } finally {
+      electron.app.isPackaged = saved.packaged
+      if (saved.resources === undefined) Reflect.deleteProperty(process, 'resourcesPath')
+      else Object.defineProperty(process, 'resourcesPath', saved.resources)
+      if (saved.WORFY_CLAUDE_HOME === undefined) delete process.env.WORFY_CLAUDE_HOME
+      else process.env.WORFY_CLAUDE_HOME = saved.WORFY_CLAUDE_HOME
     }
   })
 })

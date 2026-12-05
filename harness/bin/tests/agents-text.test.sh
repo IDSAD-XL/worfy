@@ -987,7 +987,8 @@ if [ -f "$EPIC_WAVE" ]; then
         'On the `land` path (section 4, "Merge with land"), the merges of the wave went only through `bin/land` in the background' \
         '`<state file>…` are the state files of `land` of this wave and every earlier state file whose PRs still wait' \
         '(cd <repo> && "${CLAUDE_PLUGIN_ROOT}/bin/wave-brief" <epic> --land <state file>…) >"<run folder>/wave-brief.txt"' \
-        'Then stop. The next wave comes from worfy Autopilot or the owner, and a new session starts with `wave-brief`'; do
+        'Then stop. The next wave comes from worfy Autopilot or the owner, and a new session starts with `wave-brief`' \
+        'section that starts with `/worfy:epic-wave` or `no command:`, word for word, as `Next wave: <that line>`: the ready command of the next wave, with the numbers of the tickets that are open, not in work and have every blocker done'; do
         if printf '%s' "$s5" | grep -qF -- "$p"; then ok "epic-wave, section 5: '$p'"
         else bad "epic-wave, section 5: no '$p'"; fi
     done

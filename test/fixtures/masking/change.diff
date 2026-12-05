@@ -1,0 +1,36 @@
+diff --git a/src/billing/stripe.ts b/src/billing/stripe.ts
+index 3f9c2ab..8d41e07 100644
+--- a/src/billing/stripe.ts
++++ b/src/billing/stripe.ts
+@@ -1,12 +1,15 @@
+ import Stripe from 'stripe'
++import { requireEnv } from '../config/env'
+
+-const stripe = new Stripe(process.env.STRIPE_SECRET_KEY!, { apiVersion: '2024-06-20' })
++const STRIPE_SECRET_KEY = requireEnv('STRIPE_SECRET_KEY')
++const stripe = new Stripe(STRIPE_SECRET_KEY, { apiVersion: '2024-06-20' })
+
+ export async function refund(paymentIntentId: string, amountCents: number): Promise<void> {
+-  await stripe.refunds.create({ payment_intent: paymentIntentId, amount: amountCents })
++  const idempotencyKey = `refund-${paymentIntentId}-${amountCents}`
++  await stripe.refunds.create({ payment_intent: paymentIntentId, amount: amountCents }, { idempotencyKey })
+ }
+diff --git a/.env.example b/.env.example
+index 1a2b3c4..5d6e7f8 100644
+--- a/.env.example
++++ b/.env.example
+@@ -3,3 +3,4 @@
+ DATABASE_URL=postgres://app:<password>@localhost:5432/orders
+ STRIPE_SECRET_KEY=
++STRIPE_WEBHOOK_SECRET=<your webhook secret>
+ SENTRY_DSN=
+diff --git a/.github/workflows/deploy.yml b/.github/workflows/deploy.yml
+index 77aa1e0..91bc2d3 100644
+--- a/.github/workflows/deploy.yml
++++ b/.github/workflows/deploy.yml
+@@ -12,6 +12,8 @@ jobs:
+       - run: pnpm deploy
+         env:
+           STRIPE_SECRET_KEY: ${{ secrets.STRIPE_SECRET_KEY }}
++          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
++          DB_PASSWORD: ${DB_PASSWORD}

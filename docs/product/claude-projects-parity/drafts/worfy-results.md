@@ -1,5 +1,8 @@
 # worfy-results: Results в панели и Library — что получилось, с превью
 
+Moved to .scratch/worfy-results/spec.md on 2026-12-04 ([spec](../../../../.scratch/worfy-results/spec.md), 11 Ticket-ов
+в `.scratch/worfy-results/issues/`). Этот файл больше не правится.
+
 Advisor draft
 
 Status: принят владельцем 2026-12-04, ответ на Q56–Q62: «все да». Критик разобрал первую редакцию

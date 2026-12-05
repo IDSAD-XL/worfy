@@ -104,6 +104,11 @@
 // permission request, a hook still running, a background task's output file or the gate's output that
 // grew, a live e2e lock — it sends `quiet` with the time of the last sign. The next event of the agent,
 // or the end of the turn, sends `quiet` null. The Session only reports it: nothing is interrupted.
+//
+// send() is the one point of Masking (worfy-prompt-privacy ticket 03, session/masking.ts): each message — from the
+// input field, a Card, Autopilot, the Orchestrator, Link — is masked by its Project's settings before it is queued,
+// shown in the `prompt` event or given to the driver, so the queue, the events and both drivers see only
+// placeholders. A side question is masked the same way.
 import { randomUUID } from 'node:crypto'
 import type { Attachment } from '../../shared/agent/attachments'
 import { emptyTaskFold, foldTaskEvent, isTaskEvent, liveTasks, sameTasks, type BackgroundTask, type TaskFold } from '../../shared/agent/background-tasks'
@@ -123,7 +128,7 @@ import {
 } from '../../shared/agent/settings'
 import { CLAUDE_CAPABILITIES, type Capabilities } from '../../shared/vendors/capabilities'
 import type { VendorDriver } from '../vendors/driver'
-import type { AgentProcess, RefusalDetails, SessionHandle, SessionPart, SessionStart } from '../vendors/session'
+import type { AgentProcess, RefusalDetails, SessionHandle, SessionMessage, SessionPart, SessionStart } from '../vendors/session'
 import { isWorfyOwnServer, sameMcpRows, type McpServerAction, type McpServerRow } from '../../shared/agent/mcp-status'
 import { claudeMcp } from '../vendors/claude/mcp'
 import { McpActionRefused } from '../vendors/mcp'
@@ -132,10 +137,11 @@ import { shownAttachments } from './attachments'
 import { guardLogFile } from './guard-log'
 import { PermissionGate } from './permissions'
 import { MessageQueue, type QueueEntry } from './queue'
+import type { CarriedMasking, MessageMasking, SessionMasker } from './session/masking'
 import { mergeSettings } from './session/models'
 import { EXIT_WAIT_MS, exitOf, HALT_TURN_MS, hasExited, KILL_EXIT_MS, stopWaiting, waitForExit, within } from './session/process'
 import { defaultQuietWatch, type QuietWatch } from './session/quiet-signs'
-import { pushSettings, STDERR_KEEP, type Run } from './session/run'
+import { pushSettings, STDERR_KEEP, type MaskedOutgoing, type Run } from './session/run'
 import type { EventSink, SessionControls, SessionInfo } from './session/types'
 import { ATTENDED, launchSettings, settingsChangeRefusal, type SessionLaunch } from './session-settings'
 
@@ -331,6 +337,11 @@ export class Session {
      * Session's file in it is its `WORFY_GUARD_LOG`, the same for every process it starts. Null: no such variable.
      */
     guardLogFolder: string | null = null,
+    /**
+     * The Masking of this Session (worfy-prompt-privacy ticket 03, session/masking.ts): every text and attachment
+     * for the agent passes it in send(). Null: the Session gives the agent its messages as they are.
+     */
+    private readonly masker: SessionMasker | null = null,
   ) {
     this.quietWatch = { ...defaultQuietWatch(), ...quiet }
     this.guardLog = guardLogFolder === null ? null : guardLogFile(guardLogFolder)
@@ -483,21 +494,65 @@ export class Session {
    * started again with `resume` first, once the process it closed has exited (begin()); the message
    * waits for the new process meanwhile.
    */
-  send(text: string, attachments: readonly Attachment[] = []): 'sent' | 'queued' {
+  send(given: string, attached: readonly Attachment[] = [], choice: MessageMasking = {}): 'sent' | 'queued' {
     this.assertOpen()
-    if (text.trim() === '' && attachments.length === 0) throw new Error('The message is empty')
+    if (given.trim() === '' && attached.length === 0) throw new Error('The message is empty')
+    // The one point of Masking (worfy-prompt-privacy ticket 03): the queue, the `prompt` event and the driver all
+    // get the masked message. `choice`: the input field's shield and Send as is (ticket 06); the values of Send as
+    // is are opened only in what the driver gets (forDriver).
+    const { text, attachments, notices } = this.masked(given, attached, choice)
+    // An attached file Masking could not cover is left out, and the person is told; nothing left: no message.
+    if (text.trim() === '' && attachments.length === 0) throw new Error(notices.join('\n'))
+    for (const notice of notices) this.notice(notice)
+    // The choice goes with the message, with the table it was masked by: Send as is opens only by that table.
+    const masking: CarriedMasking | undefined =
+      choice.override === undefined && (choice.reveal ?? []).length === 0 ? undefined : { ...choice, ...(this.masker === null ? {} : { maskedIn: { masker: this.masker, id: this.maskingId() } }) }
     if (this.halted) {
       // The process is about to be closed: the message waits, held, for the Session after it.
-      this.queue.add(text, attachments)
+      this.queue.add(text, attachments, masking)
       this.queue.pause()
       return 'queued'
     }
     if (this.stateValue === 'busy' || this.stateValue === 'needs_permission' || this.heldBack || this.holding) {
-      this.queue.add(text, attachments)
+      this.queue.add(text, attachments, masking)
       return 'queued'
     }
-    this.deliver(text, attachments)
+    this.deliver({ text, attachments, masking })
     return 'sent'
+  }
+
+  /**
+   * `text` as send() gives it to the agent, masked by the Project's Masking (worfy-prompt-privacy ticket 03): what a
+   * sender journals or looks for in the `prompt` event. A text already masked comes back as it is.
+   */
+  agentText(text: string): string {
+    return this.masked(text, []).text
+  }
+
+  /**
+   * Names worfy writes into this Session's messages itself — Epic, Ticket and branch names, the Project's path —
+   * that Masking leaves as they are from now on (advisor's decision 3 of worfy-prompt-privacy).
+   */
+  keepUnmasked(names: readonly string[]): void {
+    this.masker?.keepUnmasked(names)
+  }
+
+  /**
+   * The Masking of this Session for its input field (worfy-prompt-privacy ticket 06): its masker and the id its table
+   * is under now. Null for a Session that masks nothing.
+   */
+  inputMasking(): { masker: SessionMasker; id: string | null } | null {
+    return this.masker === null ? null : { masker: this.masker, id: this.maskingId() }
+  }
+
+  /** The Vendor's id of the Session, as the Masking store keys its table; null while a resumed one waits for `init`. */
+  private maskingId(): string | null {
+    return this.sdkSessionId ?? (this.current.startsWith('pending-') ? null : this.current)
+  }
+
+  private masked(text: string, attachments: readonly Attachment[], choice: MessageMasking = {}): { text: string; attachments: readonly Attachment[]; notices: readonly string[] } {
+    if (this.masker === null) return { text, attachments, notices: [] }
+    return this.masker.message(text, attachments, this.maskingId(), choice)
   }
 
   /** The queue as it is now. */
@@ -743,7 +798,8 @@ export class Session {
     if (question.trim() === '') return { refused: SIDE_QUESTION_EMPTY }
     const handle = this.run?.handle ?? null
     if (handle === null) return { refused: NOT_RUNNING }
-    const reply = handle.askAside?.(question.trim()) ?? null
+    // Text for the agent as any message is: masked (worfy-prompt-privacy ticket 03).
+    const reply = handle.askAside?.(this.agentText(question.trim())) ?? null
     return reply === null ? { refused: NO_SIDE_QUESTIONS } : { reply }
   }
 
@@ -1004,16 +1060,25 @@ export class Session {
     if (this.closing) throw new Error(`Session ${this.current} is closed`)
   }
 
-  /** Gives the agent one user message and starts its turn. */
-  private deliver(text: string, attachments: readonly Attachment[]): void {
+  /** Gives the agent one user message, masked, and starts its turn. */
+  private deliver(message: MaskedOutgoing): void {
+    const { text, attachments } = message
     if (this.stateValue === 'error' || this.run === null) void this.begin()
-    // The row shows the text as typed and the attachments by name (worfy-ui ticket 28).
+    // The row shows the text as typed and the attachments by name (worfy-ui ticket 28); placeholders stay.
     this.emit({ type: 'prompt', text: text.trim() === '' ? '' : text, attachments: shownAttachments(attachments) })
     const run = this.run
-    const message = { text, attachments }
-    if (run?.handle) void run.handle.send(message)
+    if (run?.handle) void run.handle.send(this.forDriver(message))
     else run?.waiting.push(message)
     this.setState('busy')
+  }
+
+  /**
+   * A masked message as the driver gives it to the agent, and nothing else gets it: the values of Send as is opened,
+   * and the line for the model about placeholders with the first masked message (worfy-prompt-privacy ticket 06).
+   */
+  private forDriver({ text, attachments, masking }: MaskedOutgoing): SessionMessage {
+    if (this.masker === null) return { text, attachments }
+    return { text: this.masker.forDriver(text, attachments, this.maskingId(), masking), attachments }
   }
 
   /**
@@ -1081,7 +1146,7 @@ export class Session {
   private next(): void {
     if (this.halted || this.holding) return
     const item = this.queue.take()
-    if (item !== undefined) this.deliver(item.text, item.attachments)
+    if (item !== undefined) this.deliver(item)
   }
 
   /** Starts the agent's next process; settles once it has started, or failed to. */
@@ -1194,7 +1259,7 @@ export class Session {
       }
       run.handle = handle
       this.lastHandle = handle
-      for (const message of run.waiting.splice(0)) void handle.send(message)
+      for (const message of run.waiting.splice(0)) void handle.send(this.forDriver(message))
       this.catchUp(run, handle)
       for await (const event of handle.events) {
         if (!isCurrent()) return
@@ -1268,6 +1333,7 @@ export class Session {
         return
       case 'init':
         this.sdkSessionId = event.sdkSessionId
+        this.masker?.rekey(event.sdkSessionId)
         this.initModel = event.model
         if (event.sdkSessionId !== this.current) {
           const from = this.current

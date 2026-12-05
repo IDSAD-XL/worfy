@@ -12,7 +12,7 @@ Schedule нельзя было создать или поправить без A
 
 ## 2. Run now идёт через планировщик
 
-Code: `src/main/schedules/scheduler.ts:212-235` · key lines: 216, 217, 218, 219, 227, 229, 231
+Code: `src/main/schedules/scheduler.ts:250-290` · key lines: 254, 255, 257, 258, 259, 271, 273, 276, 286
 
 ```ts
   runNow(scheduleId: string): Promise<void> {
@@ -21,6 +21,8 @@ Code: `src/main/schedules/scheduler.ts:212-235` · key lines: 216, 217, 218, 219
     if (schedule === undefined) return Promise.reject(new Error(`No schedule with id ${scheduleId}`))
     if (this.deps.store.stateOf(schedule) !== 'Active') return Promise.reject(new Error('Only an Active schedule runs now'))
     if (this.waiting.has(scheduleId) || this.deps.runs.running(scheduleId)) return Promise.reject(new Error('A run of this schedule is under way'))
+    // In flight like a date's run (ticket 11): the Windows background stays until it ends; inTurn gives the count back.
+    flight(1)
     const launched = this.inTurn(schedule, 'run now', this.deps.now()).then((notStarted) => {
       if (notStarted !== null) throw new Error(notStarted)
     })
@@ -28,11 +30,26 @@ Code: `src/main/schedules/scheduler.ts:212-235` · key lines: 216, 217, 218, 219
     return launched
   }
 
-  /** A launch after the one before it; the Schedule counts as waiting until its launch is over. */
+  /**
+   * A launch after the one before it; the Schedule counts as waiting until its launch is over. It holds the count of
+   * flight() its caller took, and gives it back once no run of it is under way (a run under way gives it back at its
+   * end). Answers why nothing was started at its turn, with no line written; null when the run went or wrote its line.
+   */
   private inTurn(schedule: Schedule, kind: ScheduledRun['kind'], plannedAt: number): Promise<string | null> {
     this.waiting.set(schedule.id, (this.waiting.get(schedule.id) ?? 0) + 1)
     return this.queue
       .then(() => this.launch(schedule, kind, plannedAt))
+      .then(
+        (launch) => {
+          if (launch.underWay) return null
+          flight(-1)
+          return launch.notStarted
+        },
+        (error: unknown) => {
+          flight(-1)
+          throw error
+        },
+      )
       .finally(() => {
         const left = (this.waiting.get(schedule.id) ?? 1) - 1
         if (left > 0) this.waiting.set(schedule.id, left)
@@ -45,7 +62,8 @@ Code: `src/main/schedules/scheduler.ts:212-235` · key lines: 216, 217, 218, 219
   Run now) ждёт очереди (`waiting`), или worfy закрывается; иначе ставит в ту же очередь `launch` с видом `run now` и
   моментом щелчка. `launch` даёт keep-awake, срок «старт + 2 часа» и счёт трёх сбоев подряд — те же, что у run-а по
   дате. Run now, который ждал очереди, отказывает с причиной, если к его ходу Schedule на паузе, удалён или worfy
-  закрывается.
+  закрывается. Как run по дате, Run now считается в счётчике run-ов в полёте (`flight`, Ticket 11 из main), пока не
+  кончится: фоновый режим Windows не закрывается под ним; `inTurn` возвращает счёт, если run не пошёл.
 - Почему здесь: бриф требует, чтобы Run now получил тот же предел 2 часа через механизм планировщика, а не копию.
   «Недоступна, пока идёт run этого Schedule или Schedule не Active» — строка «Что строить». Отказ без строки истории и
   `waiting` для запуска по дате — замечание review второго раунда.
@@ -57,13 +75,13 @@ Code: `src/main/schedules/scheduler.ts:212-235` · key lines: 216, 217, 218, 219
 
 ## 3. Пауза Project-а не держит Run now
 
-Code: `src/main/schedules/scheduler.ts:359-363` · key lines: 359
+Code: `src/main/schedules/scheduler.ts:429-433` · key lines: 429
 
 ```ts
     if (kind !== 'run now' && this.deps.projectPaused(schedule.projectId)) {
       this.deps.store.putRun(schedule.id, { ...emptyLine(plannedAt, kind), endedAt: this.deps.now(), outcome: { kind: 'skipped', reason: 'Project is paused' } })
       this.log(`[schedules] ${schedule.id}: skipped, the Project is paused`)
-      return null
+      return { underWay: false, notStarted: null }
     }
 ```
 
@@ -169,6 +187,8 @@ Code: `src/renderer/schedules/ScheduleCard.tsx:70-73` · key lines: 72
   закрывается» на прежнем коде красные (2), после — exit 0. Новые test-ы против мутантов, 5 из 5 красные: без
   `waiting` в проверке, `launch` без причины для паузы и удаления, Save без `limits`, `modelAlias` без сравнения модели,
   кнопка без `!runNow.pending`.
+- Слияние с main (счётчик run-ов в полёте, Ticket 11): test «Run now в полёте, пока идёт; не пошедший возвращает
+  счёт» в `test/unit/schedule-scheduler.test.ts` — exit 0.
 - `test/e2e/schedules.spec.ts` локально не запускался: только в CI.
 
 ## Проверить себя
@@ -177,10 +197,10 @@ Code: `src/renderer/schedules/ScheduleCard.tsx:70-73` · key lines: 72
    still in progress»?
    - Ответ: каждый запуск в очереди держит Schedule в `waiting` до конца своего `launch`, и `runNow` отказывает до
      очереди, строки нет.
-   - Строки: `src/main/schedules/scheduler.ts:217-234`
+   - Строки: `src/main/schedules/scheduler.ts:255-289`
 2. Как Run now получает предел 2 часа?
    - Ответ: он идёт через тот же `launch`, который ставит срок «старт + 2 часа» в дедлайны планировщика.
-   - Строки: `src/main/schedules/scheduler.ts:218-229`
+   - Строки: `src/main/schedules/scheduler.ts:258-273`
 3. Почему правка имени не снимает согласие, а правка модели снимает?
    - Ответ: в `changedConsent` только Prompt, Project, Vendor и Model; имя уходит через Save (`schedules.update`).
    - Строки: `src/renderer/schedules/ScheduleEditor.tsx:208-209`

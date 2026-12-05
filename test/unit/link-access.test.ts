@@ -236,6 +236,8 @@ describe('the read-or-write mark of `project` channels', () => {
     'agent.models',
     // The open permission and question requests, for a window that did not see them go out (worfy-product-session ticket 30).
     'agent.requests',
+    // The Asks of a Project (worfy-project-panel ticket 04): the list the hub of Asks built from what main already holds.
+    'asks.get',
     // What waits in the Projects of this Machine, as its Assistant's section shows it (worfy-assistant ticket 18): the
     // Linked machine's Assistant shows it read-only; nothing in it acts.
     'assistant.waiting',
@@ -298,6 +300,8 @@ describe('the read-or-write mark of `project` channels', () => {
     'docs.open',
     'docs.read',
     'ecoMode.read',
+    // The summary of an Epic's returns (worfy-ticket-path ticket 06): paths read with gh and git, nothing written.
+    'epicReturns.read',
     // The switch "Code stories for PRs" reads the Profile through bin/profile-set --read (worfy-code-stories ticket 03), as ecoMode.read.
     'codeStoriesSetting.read',
     // The Integrations of the Machine and how the Project uses them, and their status: no secret in either (worfy-integrations ticket 03).
@@ -346,6 +350,10 @@ describe('the read-or-write mark of `project` channels', () => {
     'projects.reviewer.get',
     'projects.settings.defaults',
     'projects.settings.get',
+    // The list of a Project's Results (worfy-results ticket 03; ADR-0120, point 6): Card files, topic folders, the
+    // workflow model, git history and stories.json are read; a Linked machine gets placeholders for the pictures.
+    'results.close',
+    'results.get',
     // The Runs of a Project and a Run's timeline, read on the Machine where it ran (worfy-flight-recorder
     // ticket 17): the Journals, transcripts and gate logs are read; «Retry» only reads gh again, as checks.get.
     'runs.close',
@@ -373,6 +381,11 @@ describe('the read-or-write mark of `project` channels', () => {
     'terminal.shells',
     'terminalAi.fix.state',
     'terminalAi.request.state',
+    // The path of a Ticket (worfy-ticket-path ticket 03): read-only gh and git, the marks file; watching a Project polls
+    // gh as checks.get does, and nothing is written.
+    'ticketPath.close',
+    'ticketPath.get',
+    'ticketPath.open',
     // The text of one Ticket file, for the focused Ticket (worfy-polish ticket 33), as docs.read.
     'tickets.read',
     'trash.list',

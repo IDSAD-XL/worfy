@@ -163,6 +163,39 @@ tk block ep 09 "another reason" >/dev/null 2>&1
 grep -q '^Waits:' "$E/09-new.md" && bad "block with a new reason and no --waits kept a stale Waits" || ok "block with a new reason and no --waits drops the old Waits"
 grep -qx 'Blocked reason: another reason' "$E/09-new.md" && ok "block replaces the reason" || bad "reason not replaced"
 
+# owner, team and agent are written in lower case, whatever case they come in; a machine name stays as given.
+W="$R/wt/issues"; mkdir -p "$W"
+printf '%s\n' '# 01 — waits' '' 'Type: task' 'Status: blocked 2026-12-01T10:00Z' 'Blocked reason: waits for someone' 'Blocked by: —' >"$W/01-waits.md"
+waits_is() { # <--waits value> <expected Waits line>
+    out="$(tk block wt 01 --waits "$1" 2>&1)"; rc=$?
+    if [ "$rc" -eq 0 ] && [ "$(grep -c '^Waits:' "$W/01-waits.md")" -eq 1 ] && grep -qx "$2" "$W/01-waits.md"; then
+        ok "block --waits '$1' writes '$2'"
+    else bad "block --waits '$1': exit $rc, $out, $(grep '^Waits:' "$W/01-waits.md")"; fi
+}
+waits_is Team 'Waits: team'
+waits_is AGENT 'Waits: agent'
+waits_is Owner 'Waits: owner'
+waits_is ' tEaM ' 'Waits: team'
+waits_is 'Mac mini' 'Waits: Mac mini'
+waits_is 'Agents' 'Waits: Agents'
+out="$(tk block wt 01 --waits=Agent 2>&1)"; rc=$?
+[ "$rc" -eq 0 ] && grep -qx 'Waits: agent' "$W/01-waits.md" && ok "block --waits=Agent writes 'Waits: agent'" || bad "--waits=Agent: exit $rc, $out"
+got="$(json | jq -r '.tickets[] | select(.epic == "wt" and .num == 1) | .waits')"
+[ "$got" = agent ] && ok "epic-status reads the lower-case waits" || bad "epic-status wt waits: $got"
+# The refusals stay as they were: same exit code, same text, the file untouched.
+cp "$W/01-waits.md" "$T/w01"
+refused() { # <description> <expected text> <ticket arguments...>
+    local what="$1" want="$2"; shift 2
+    out="$(tk "$@" 2>&1)"; rc=$?
+    [ "$rc" -eq 1 ] && [[ "$out" == *"$want"* ]] && cmp -s "$T/w01" "$W/01-waits.md" && ok "$what -> exit 1, file unchanged" || bad "$what: exit $rc, $out"
+}
+refused "empty --waits" "--waits needs a value" block wt 01 --waits ""
+refused "blank --waits" "--waits needs one line: owner, team, agent or a machine name" block wt 01 --waits "   "
+refused "--waits with a line break" "--waits needs one line: owner, team, agent or a machine name" block wt 01 --waits "Team
+x"
+refused "--waits Team with claim" "--waits goes only with block, not with claim" claim wt 01 --waits Team
+refused "--waits Owner with open" "--waits goes only with block, not with open" open wt 01 --waits Owner
+
 tk claim ep 04 --branch ep/04 >/dev/null 2>&1
 if grep -Eqx "Status: claimed $NOW" "$E/04-russian.md" && ! grep -Eq '^(Blocked reason|Waits):' "$E/04-russian.md" && grep -qx 'Branch: ep/04' "$E/04-russian.md"; then
     ok "claim: Status claimed with time; Blocked reason and Waits removed; Branch written"

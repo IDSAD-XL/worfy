@@ -1,0 +1,16 @@
+commit 9fceb02d0ae598e95dc970b74767f19372d61af8
+Author: Dev Example <dev@example.com>
+Date:   Mon Nov 30 08:14:02 2026 +0000
+
+    fix(orders): retry the refund when the payment provider answers 409
+
+2026-11-30T08:15:11.204Z INFO  request_id=3b241101-e2bb-4255-8caf-4136c566a962 trace=5f1e8a3c9d2b4e7f8a6c1d0e9b3a2f4c path=/api/v1/orders/58213/refund status=200 duration_ms=184
+2026-11-30T08:15:11.391Z WARN  retrying job 7c9e6679-7425-40de-944b-e07fc1f90ae7 (attempt 2/5) after 409 from payments
+2026-11-30T08:15:12.002Z ERROR at refund (/home/someone/work/orders-api/src/billing/stripe.ts:42:11)
+    at processTicksAndRejections (node:internal/process/task_queues:95:5)
+    at async /home/someone/work/orders-api/node_modules/bullmq/dist/cjs/classes/worker.js:519:26
+Build 1733040912 finished: artifact sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855
+Cache key: v3-deps-ab12cd34ef56ab78cd90ef12ab34cd56ef78ab90
+Docker image orders-api@sha256:a3ed95caeb02ffe68cdd9fd84406680ae93d633cb16422d00e8a7c22955b46d4
+Merged 2b8f4e1 and 77aa1e0 into main at 2026-11-30 08:16:40 (+0000), 12 files, 1534 insertions
+Copied C:\Users\someone\src\orders-api\dist\main.js to /var/lib/orders-api/releases/20261130081640/

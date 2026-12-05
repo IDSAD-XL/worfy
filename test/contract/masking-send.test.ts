@@ -1,0 +1,477 @@
+// Masking in Session.send (worfy-prompt-privacy ticket 03), Seam 2 of the epic's spec: Session.send → driver, over the
+// real Session registry with Claude Code on the fake agent and Codex on the fake app-server (WORFY_CODEX=fake, which
+// test/setup-contract.ts sets), each over its real driver, and the tables in a Masking store of the test:
+// - a key from the input field, a Card and an attached text file reaches each driver only as placeholders; a text
+//   already masked goes as it is; the attached file is given as a masked copy in worfy's data folder, the file itself
+//   unchanged;
+// - every event of the Session (`prompt` and the agent's answers) carries only placeholders;
+// - the line for the model about placeholders goes with the first masked message of the Session, and only with it;
+// - Masking off: the text reaches the driver as before, and nothing is written to the store;
+// - Autopilot (faultRun, autopilot-faults-setup.ts): the Epic's, a Ticket's and a branch's name and the Project's path
+//   in the Wave's message stay as they are although each holds a word of the own list, the key and the own word
+//   elsewhere are masked, and the run journal keeps only the masked text.
+// The keys are put together from pieces when the test runs: scripts/check-personal.mjs and GitHub push protection
+// would see a whole one in the file.
+import { spawn, type ChildProcess, type SpawnOptions } from 'node:child_process'
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, statSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { basename, dirname, join, resolve } from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { fakeQueryFactory } from '../../src/main/agent/fake-query'
+import { SessionRegistry } from '../../src/main/agent/session'
+import { hasExited } from '../../src/main/agent/session/process'
+import { MODEL_LINE } from '../../src/main/agent/session/masking'
+import { CardAsk } from '../../src/main/cards/ask'
+import { MaskingStore } from '../../src/main/masking/store'
+import { claudeSessions } from '../../src/main/vendors/claude/session'
+import { codexSessions } from '../../src/main/vendors/codex/session'
+import type { AgentEvent } from '../../src/shared/agent/events'
+import { CARD_KIND } from '../../src/shared/canvas/tools'
+import type { LayoutNode } from '../../src/shared/layout/types'
+import type { MaskingSettings } from '../../src/shared/masking/engine'
+import type { VendorId } from '../../src/shared/vendors/vendor'
+import { removeTestTree } from '../remove'
+import { scriptNode } from '../script-node'
+import { ms } from '../time-scale'
+import { EPIC, faultRun, PROJECT, until } from './autopilot-faults-setup'
+
+vi.mock('electron', () => ({
+  app: { isPackaged: false, getAppPath: () => '/nowhere', on: () => undefined },
+  BrowserWindow: { getAllWindows: () => [], fromWebContents: () => null },
+  dialog: { showMessageBox: () => Promise.reject(new Error('no dialog in this test')) },
+  powerSaveBlocker: { start: () => 0, stop: () => undefined, isStarted: () => false },
+}))
+
+const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..')
+const AGENT_SCRIPTS = join(REPO_ROOT, 'test', 'fixtures', 'agent-scripts')
+/** Three turns, on either fake; the first answer repeats the key's placeholder, as a model told to keep it does. */
+const SCRIPT = 'masking-three-turns'
+const ANSWER_MS = ms(10_000)
+
+/** A GitHub token of the right shape, made up and put together here. */
+const KEY = `gh${'p'}_${'a1B2c3D4'.repeat(5).slice(0, 36)}`
+const MASKED_KEY = '‹API_KEY_1›'
+/** An npm token, made up the same way: only the first message has it. */
+const NPM_KEY = `np${'m'}_${'k3j4h5g6f7'.repeat(4).slice(0, 36)}`
+/** A client's name on the Project's own word list. */
+const CLIENT = `Zorb${'lax'}`
+const SECRETS: MaskingSettings = { level: 'secrets', ownWords: [CLIENT] }
+
+let scratch: string
+let repo: string
+let registries: SessionRegistry[] = []
+let children: ChildProcess[] = []
+
+beforeEach(() => {
+  scratch = realpathSync(mkdtempSync(join(tmpdir(), 'worfy-masking-send-')))
+  repo = join(scratch, 'repo')
+  mkdirSync(repo, { recursive: true })
+  mkdirSync(join(scratch, 'claude-home'))
+  vi.stubEnv('WORFY_CLAUDE_HOME', join(scratch, 'claude-home'))
+})
+
+afterEach(async () => {
+  for (const registry of registries) registry.closeAll()
+  registries = []
+  for (const child of children) {
+    if (child.pid === undefined || hasExited(child)) continue
+    const exited = new Promise<void>((done) => child.once('exit', () => done()))
+    child.kill('SIGKILL')
+    await exited
+  }
+  children = []
+  vi.unstubAllEnvs()
+  removeTestTree(scratch)
+})
+
+/** The texts of the fake app-server's turn/start requests, in order: what Codex was given. */
+function codexTurnTexts(log: string): string[] {
+  let text: string
+  try {
+    text = readFileSync(log, 'utf8')
+  } catch {
+    return []
+  }
+  return text
+    .split('\n')
+    .filter((line) => line.trim() !== '')
+    .map((line) => JSON.parse(line) as { method?: string; params?: { input?: { type?: string; text?: string }[] } })
+    .filter((each) => each.method === 'turn/start')
+    .map((each) => (each.params?.input ?? []).flatMap((item) => (item.type === 'text' && item.text !== undefined ? [item.text] : [])).join('\n'))
+}
+
+/** One Session of `vendor` in the Project, on its real driver over its fake; `masking` read at each message. */
+function harness(vendor: VendorId, masking: MaskingSettings | null) {
+  const store = new MaskingStore(join(scratch, 'data', 'masking', 'store.json'))
+  const copiesDir = join(scratch, 'data', 'attachments', 'masked')
+  const claudeTexts: string[] = []
+  const claude = claudeSessions(
+    fakeQueryFactory({
+      scriptsDir: AGENT_SCRIPTS,
+      script: SCRIPT,
+      record: (call) => {
+        if (call.kind === 'message') claudeTexts.push(call.text)
+      },
+    }),
+  )
+  const log = join(scratch, 'codex.log')
+  const codex = codexSessions(() =>
+    Promise.resolve({
+      runtime: { packaged: false, resourcesPath: '/Resources', platform: process.platform, arch: process.arch },
+      appPath: REPO_ROOT,
+      clientVersion: '9.9.9',
+      env: { ...process.env, WORFY_CODEX_SCRIPT: SCRIPT, WORFY_CODEX_LOG: log },
+      spawnProcess: (_file: string, args: readonly string[], spawnOptions: SpawnOptions): ChildProcess => {
+        const child = spawn(scriptNode(), args, spawnOptions)
+        children.push(child)
+        return child
+      },
+      log: () => undefined,
+    }),
+  )
+  const registry = new SessionRegistry({ sessionsOf: (each) => (each === 'claude' ? claude : codex) }, undefined, undefined, {}, null, {
+    settings: (cwd) => (cwd === repo ? masking : null),
+    store,
+    copiesDir,
+  })
+  registries.push(registry)
+  const events: AgentEvent[] = []
+  const session = registry.start(repo, undefined, (_id, event) => events.push(event), undefined, undefined, undefined, vendor)
+  /** What the driver gave its agent, message by message. */
+  const sent = (): string[] => (vendor === 'claude' ? [...claudeTexts] : codexTurnTexts(log))
+  const results = (): number => events.filter((event) => event.type === 'result').length
+  /** Sends and waits for the turn's end. */
+  const turn = async (send: () => void): Promise<void> => {
+    const before = results()
+    send()
+    await vi.waitFor(() => expect(results()).toBe(before + 1), { timeout: ANSWER_MS })
+  }
+  /** The Session's table as the store keeps it, under the Vendor's id of the Session. */
+  const table = () => store.table({ vendor, id: session.sdkId ?? session.id })
+  return { registry, session, store, copiesDir, events, sent, turn, table }
+}
+
+type Harness = ReturnType<typeof harness>
+
+/** A Card the Session last edited: its `session.ask` goes to that Session, through Session.send. */
+function cardOf(h: Harness): CardAsk {
+  const node: LayoutNode = { id: 'card-1', kind: CARD_KIND, x: 0, y: 0, w: 300, h: 200, hidden: false, locked: false, pinned: false, tags: [], data: { lastEditor: h.session.id } }
+  return new CardAsk({
+    nodes: () => [node],
+    sessions: () => [h.session.info()],
+    orchestrator: () => Promise.reject(new Error('the Card goes to its last editor in this test')),
+    cardTitle: () => Promise.resolve('Deploy notes'),
+    refuseUnattended: () => undefined,
+    send: (sessionId, text) => void h.registry.get(sessionId).send(text),
+  })
+}
+
+/** A text file outside the Project with the key in it: an attachment worfy copied, as attach() makes it. */
+function attachedFile(name: string, text: string): { kind: 'file'; name: string; path: string; size: number; copied: boolean } {
+  const dir = join(scratch, 'outside')
+  mkdirSync(dir, { recursive: true })
+  const path = join(dir, name)
+  writeFileSync(path, text)
+  return { kind: 'file', name, path, size: statSync(path).size, copied: true }
+}
+
+/** The input field, a Card and an attachment: three turns, each with the key. */
+async function threeInputs(h: Harness) {
+  await h.turn(() => h.session.send(`deploy with ${KEY} and ${NPM_KEY} for ${CLIENT}`))
+  const card = cardOf(h)
+  const asked = await card.prepare(PROJECT, 'card-1', `rotate ${KEY} today`)
+  await h.turn(() => card.finish(PROJECT, asked.askId, true))
+  const file = attachedFile('notes.txt', `token=${KEY}\nclient: ${CLIENT}\n`)
+  await h.turn(() => h.session.send(`already masked: ${MASKED_KEY}`, [file]))
+  return { file }
+}
+
+describe.each(['claude', 'codex'] as const)('Session.send masks every text for the agent on %s', (vendor) => {
+  it('a key from the input field, a Card and an attachment reaches the driver only as placeholders; masked text passes as it is', async () => {
+    const h = harness(vendor, SECRETS)
+    const { file } = await threeInputs(h)
+    const sent = h.sent()
+    expect(sent).toHaveLength(3)
+    for (const text of sent) for (const value of [KEY, NPM_KEY, CLIENT]) expect(text).not.toContain(value)
+    expect(sent[0]).toContain(`deploy with ${MASKED_KEY} and ‹API_KEY_2› for ‹WORD_1›`)
+    // One value keeps one placeholder for the whole Session, whichever input brought it.
+    expect(sent[1]).toContain(`Message from Card "Deploy notes" (card-1):\n\nrotate ${MASKED_KEY} today`)
+    expect(sent[2]).toContain(`already masked: ${MASKED_KEY}`)
+    // The attachment: a masked copy in worfy's data folder, the file the person attached as it was.
+    const copy = /Attached files: (\S+)/u.exec(sent[2]!)?.[1]
+    expect(copy).toBeDefined()
+    expect(copy!.startsWith(h.copiesDir)).toBe(true)
+    expect(readFileSync(copy!, 'utf8')).toBe(`token=${MASKED_KEY}\nclient: ‹WORD_1›\n`)
+    expect(readFileSync(file.path, 'utf8')).toBe(`token=${KEY}\nclient: ${CLIENT}\n`)
+    // The real values stay in the Session's table, under the Vendor's id of the Session: the first message's too,
+    // masked before Codex named its thread.
+    expect(h.table().valueOf(MASKED_KEY)).toBe(KEY)
+    expect(h.table().valueOf('‹API_KEY_2›')).toBe(NPM_KEY)
+    expect(h.table().valueOf('‹WORD_1›')).toBe(CLIENT)
+  })
+
+  it('every event of the Session carries only placeholders: prompts and answers', async () => {
+    const h = harness(vendor, SECRETS)
+    await threeInputs(h)
+    const all = JSON.stringify(h.events)
+    for (const value of [KEY, NPM_KEY, CLIENT]) expect(all).not.toContain(value)
+    const prompts = h.events.flatMap((event) => (event.type === 'prompt' ? [event.text] : []))
+    expect(prompts).toEqual([`deploy with ${MASKED_KEY} and ‹API_KEY_2› for ‹WORD_1›`, `Message from Card "Deploy notes" (card-1):\n\nrotate ${MASKED_KEY} today`, `already masked: ${MASKED_KEY}`])
+    // The agent's answer names the placeholder it was given, and the event passes it on as it is.
+    expect(all).toContain(`First answer: kept ${MASKED_KEY} as it is.`)
+  })
+
+  it('the line about placeholders goes with the first masked message of the Session, and only with it', async () => {
+    const h = harness(vendor, SECRETS)
+    await h.turn(() => h.session.send('hello, nothing hidden here'))
+    await h.turn(() => h.session.send(`deploy with ${KEY}`))
+    await h.turn(() => h.session.send(`and again ${KEY}`))
+    const sent = h.sent()
+    expect(sent.map((text) => text.includes(MODEL_LINE))).toEqual([false, true, false])
+    expect(sent[1]).toBe(`deploy with ${MASKED_KEY}\n\n${MODEL_LINE}`)
+    expect(sent[2]).toBe(`and again ${MASKED_KEY}`)
+    // The line is for the model: the Session's view shows the message as it was masked.
+    expect(JSON.stringify(h.events)).not.toContain(MODEL_LINE)
+  })
+
+  it("the Project's path and a leading slash command stay as they are in any message, a word of the own list in them", async () => {
+    const h = harness(vendor, { level: 'secrets', ownWords: [CLIENT, 'repo', 'notes'] })
+    await h.turn(() => h.session.send(`/notes-check ${repo}/src/app.ts for the repo of ${CLIENT}`))
+    expect(h.sent()[0]).toContain(`${repo}/src/app.ts for the ‹WORD_1› of ‹WORD_2›`)
+    expect(h.events.flatMap((event) => (event.type === 'prompt' ? [event.text] : []))).toEqual([`/notes-check ${repo}/src/app.ts for the ‹WORD_1› of ‹WORD_2›`])
+  })
+
+  it('with Masking off the text reaches the driver as before and nothing is written to the store', async () => {
+    const h = harness(vendor, { level: 'off', ownWords: [CLIENT] })
+    const file = attachedFile('notes.txt', `token=${KEY}\n`)
+    // A text that looks masked already is not noted either.
+    await h.turn(() => h.session.send(`deploy with ${KEY} for ${CLIENT} as ‹API_KEY_7›`, [file]))
+    expect(h.sent()).toEqual([`deploy with ${KEY} for ${CLIENT} as ‹API_KEY_7›\n\nAttached files: ${file.path}`])
+    expect(h.table().snapshot()).toEqual({ values: {}, foreign: [] })
+    expect(() => statSync(join(scratch, 'data', 'masking', 'store.json'))).toThrow()
+  })
+})
+
+describe.each(['claude', 'codex'] as const)('what Session.send keeps as it is on %s', (vendor) => {
+  it('a kept name inside a key does not keep the key: the key is masked whole', async () => {
+    // An Epic named `api`, kept by Ship ticket or Run wave for the whole Session, and a key with `api` inside it.
+    const h = harness(vendor, SECRETS)
+    h.session.keepUnmasked(['api'])
+    const key = `gh${'p'}_X${'api'}${'7Rv2Lm9Q'.repeat(4)}`
+    await h.turn(() => h.session.send(`use ${key} for the api`))
+    expect(h.sent()[0]).toContain(`use ${MASKED_KEY} for the api`)
+    expect(h.sent()[0]).not.toContain(key)
+  })
+
+  it('a message or an attachment that starts with a path keeps no value in it: only a slash command name stays', async () => {
+    const h = harness(vendor, { level: 'secrets', ownWords: [CLIENT, 'worfy'] })
+    const file = attachedFile('grep.txt', `/var/log/app.log:3:token=${KEY}\n`)
+    await h.turn(() => h.session.send(`/var/log/app.log:3:token=${KEY}`, [file]))
+    await h.turn(() => h.session.send(`/tmp/x?k=${KEY}`))
+    await h.turn(() => h.session.send(`/worfy:epic-wave tickets 03 of epic ${CLIENT}`))
+    const sent = h.sent()
+    for (const text of sent) expect(text).not.toContain(KEY)
+    expect(sent[0]).toContain(`/var/log/app.log:3:token=${MASKED_KEY}`)
+    const copy = /Attached files: (\S+)/u.exec(sent[0]!)?.[1]
+    expect(readFileSync(copy!, 'utf8')).toBe(`/var/log/app.log:3:token=${MASKED_KEY}\n`)
+    expect(sent[1]).toContain(`/tmp/x?k=${MASKED_KEY}`)
+    expect(sent[2]).toBe('/worfy:epic-wave tickets 03 of epic ‹WORD_1›')
+  })
+
+  it('a message sent while a turn runs waits in the queue masked and reaches the driver masked', async () => {
+    const h = harness(vendor, SECRETS)
+    h.session.send('first, nothing hidden here')
+    expect(h.session.send(`then rotate ${KEY}`)).toBe('queued')
+    const queued = JSON.stringify(h.session.queued())
+    expect(queued).toContain(`then rotate ${MASKED_KEY}`)
+    expect(queued).not.toContain(KEY)
+    await vi.waitFor(() => expect(h.events.filter((event) => event.type === 'result')).toHaveLength(2), { timeout: ANSWER_MS })
+    const queueEvents = JSON.stringify(h.events.filter((event) => event.type === 'queue'))
+    expect(queueEvents).toContain(`then rotate ${MASKED_KEY}`)
+    expect(queueEvents).not.toContain(KEY)
+    expect(h.sent()[1]).toContain(`then rotate ${MASKED_KEY}`)
+    expect(h.sent()[1]).not.toContain(KEY)
+  })
+
+  it('a key glued to a slash command name is masked; the name of a real command stays', async () => {
+    const h = harness(vendor, { level: 'secrets', ownWords: ['worfy'] })
+    await h.turn(() => h.session.send(`/x:${KEY} what is it`))
+    await h.turn(() => h.session.send(`/${KEY} what is it`))
+    await h.turn(() => h.session.send('/worfy:epic-wave tickets 03 of epic x'))
+    const sent = h.sent()
+    for (const text of sent) expect(text).not.toContain(KEY)
+    expect(sent[0]).toContain(`/x:${MASKED_KEY} what is it`)
+    expect(sent[1]).toBe(`/${MASKED_KEY} what is it`)
+    expect(sent[2]).toBe('/worfy:epic-wave tickets 03 of epic x')
+  })
+
+  it('a text file that is not UTF-8 (Latin-1, no NUL byte) is masked into a copy too', async () => {
+    const h = harness(vendor, SECRETS)
+    const dir = join(scratch, 'outside')
+    mkdirSync(dir, { recursive: true })
+    const path = join(dir, 'prices.csv')
+    // `é` is one byte in Latin-1, which is not UTF-8.
+    writeFileSync(path, Buffer.from(`café;${KEY}\n`, 'latin1'))
+    const file = { kind: 'file' as const, name: 'prices.csv', path, size: statSync(path).size, copied: true }
+    await h.turn(() => h.session.send('the prices', [file]))
+    const sent = h.sent()[0]!
+    expect(sent).not.toContain(path)
+    const copy = /Attached files: (\S+)/u.exec(sent)?.[1]
+    expect(copy!.startsWith(h.copiesDir)).toBe(true)
+    expect(readFileSync(copy!, 'utf8')).toBe(`café;${MASKED_KEY}\n`)
+  })
+
+  it('a UTF-16 text file with a BOM is masked into a copy; a file with NUL bytes and no BOM goes as it is', async () => {
+    const h = harness(vendor, SECRETS)
+    const dir = join(scratch, 'outside')
+    mkdirSync(dir, { recursive: true })
+    const text = `token=${KEY}\n`
+    // What Windows PowerShell 5 `>` writes: UTF-16LE with the BOM FF FE; and the big-endian form, FE FF.
+    const le = join(dir, 'le.txt')
+    writeFileSync(le, Buffer.concat([Buffer.from([0xff, 0xfe]), Buffer.from(text, 'utf16le')]))
+    const be = join(dir, 'be.txt')
+    writeFileSync(be, Buffer.concat([Buffer.from([0xfe, 0xff]), Buffer.from(text, 'utf16le').swap16()]))
+    const binary = join(dir, 'data.bin')
+    writeFileSync(binary, Buffer.from(text, 'utf16le'))
+    const files = [le, be, binary].map((path) => ({ kind: 'file' as const, name: basename(path), path, size: statSync(path).size, copied: true }))
+    await h.turn(() => h.session.send('three files', files))
+    const sent = h.sent()[0]!
+    expect(sent).not.toContain(le)
+    expect(sent).not.toContain(be)
+    expect(sent).toContain(binary)
+    const copies = [...sent.matchAll(/(\S+[\\/](?:le|be)\.txt)/gu)].map((match) => match[1]!)
+    expect(copies).toHaveLength(2)
+    for (const copy of copies) {
+      expect(copy.startsWith(h.copiesDir)).toBe(true)
+      expect(readFileSync(copy, 'utf8')).toBe(`token=${MASKED_KEY}\n`)
+    }
+  })
+
+  it('a text attachment up to 4 MB is masked; a larger one is left out with a notice, and the message goes', async () => {
+    const h = harness(vendor, SECRETS)
+    const line = `${'x'.repeat(63)}\n`
+    // Just under and just over 4 MB: the limit Session.send masks at once in main (the worfy-perf budget).
+    const big = attachedFile('big.log', `token=${KEY}\n${line.repeat(64 * 1024 - 2)}`)
+    const huge = attachedFile('huge.log', `token=${KEY}\n${line.repeat(64 * 1024 + 2)}`)
+    expect(big.size).toBeLessThan(4 * 2 ** 20)
+    expect(huge.size).toBeGreaterThan(4 * 2 ** 20)
+    await h.turn(() => h.session.send('two logs', [big, huge]))
+    const sent = h.sent()[0]!
+    expect(sent).not.toContain(big.path)
+    expect(sent).not.toContain(huge.path)
+    const copy = /Attached files: (\S+)/u.exec(sent)?.[1]
+    expect(copy!.startsWith(h.copiesDir)).toBe(true)
+    expect(readFileSync(copy!, 'utf8').startsWith(`token=${MASKED_KEY}\n`)).toBe(true)
+    expect(JSON.stringify(h.events.filter((event) => event.type === 'notice'))).toContain('huge.log was left out of the message')
+    // Nothing left to send: the message is refused with the notice, and the driver gets nothing.
+    expect(() => h.session.send('', [huge])).toThrow('huge.log was left out of the message')
+    expect(h.sent()).toHaveLength(1)
+  })
+
+  it('a masked copy that cannot be written leaves the file out with a notice: the message goes, the original never', async () => {
+    const h = harness(vendor, SECRETS)
+    // The copies' folder cannot be made: a file stands where its parent should be.
+    mkdirSync(join(scratch, 'data'), { recursive: true })
+    writeFileSync(join(scratch, 'data', 'attachments'), '')
+    const file = attachedFile('notes.txt', `token=${KEY}\n`)
+    await h.turn(() => h.session.send(`see the notes, ${CLIENT}`, [file]))
+    expect(h.sent()[0]).toContain('see the notes, ‹WORD_1›')
+    expect(h.sent()[0]).not.toContain(file.path)
+    expect(JSON.stringify(h.events.filter((event) => event.type === 'notice'))).toContain('notes.txt was left out of the message')
+  })
+})
+
+describe.each(['claude', 'codex'] as const)('Send as is of the input field (worfy-prompt-privacy ticket 06) on %s', (vendor) => {
+  /** The key pasted into the input field of the Session: its placeholder, the value in the Session's table. */
+  function pasted(h: Harness, text: string): string {
+    const masking = h.session.inputMasking()
+    if (masking === null) throw new Error('the Session masks nothing')
+    return masking.masker.paste(text, masking.id)
+  }
+
+  it('opens the value only in what the driver gets: the prompt event keeps the placeholder', async () => {
+    const h = harness(vendor, SECRETS)
+    const text = pasted(h, `rotate ${KEY} and ${NPM_KEY}`)
+    expect(text).not.toContain(KEY)
+    await h.turn(() => h.session.send(text, [], { reveal: [MASKED_KEY] }))
+    expect(h.sent()[0]).toContain(`rotate ${KEY} and ‹API_KEY_2›`)
+    const prompts = JSON.stringify(h.events.filter((event) => event.type === 'prompt'))
+    expect(prompts).toContain(`rotate ${MASKED_KEY} and ‹API_KEY_2›`)
+    expect(prompts).not.toContain(KEY)
+  })
+
+  it('a queued message keeps the placeholder in the queue and its events; the driver gets the value when it goes', async () => {
+    const h = harness(vendor, SECRETS)
+    const text = pasted(h, `then rotate ${KEY}`)
+    h.session.send('first, nothing hidden here')
+    expect(h.session.send(text, [], { reveal: [MASKED_KEY] })).toBe('queued')
+    expect(JSON.stringify(h.session.queued())).not.toContain(KEY)
+    await vi.waitFor(() => expect(h.events.filter((event) => event.type === 'result')).toHaveLength(2), { timeout: ANSWER_MS })
+    expect(JSON.stringify(h.events.filter((event) => event.type === 'queue' || event.type === 'prompt'))).not.toContain(KEY)
+    expect(h.sent()[1]).toContain(`then rotate ${KEY}`)
+  })
+
+  it("a queued message handed to the Session that replaces its own (a fresh relaunch) opens nothing by the new Session's table", async () => {
+    const h = harness(vendor, SECRETS)
+    const text = pasted(h, `then rotate ${KEY}`)
+    h.session.send('first, nothing hidden here')
+    expect(h.session.send(text, [], { reveal: [MASKED_KEY] })).toBe('queued')
+    const taken = h.session.handOverQueue()
+    const next = h.registry.start(repo, undefined, () => undefined, undefined, undefined, undefined, vendor)
+    await vi.waitFor(() => expect(next.state).toBe('idle'), { timeout: ANSWER_MS })
+    // The new Session's own table gives the same placeholder to another value.
+    const masking = next.inputMasking()
+    if (masking === null) throw new Error('the Session masks nothing')
+    expect(masking.masker.paste(`old ${NPM_KEY}`, masking.id)).toBe(`old ${MASKED_KEY}`)
+    next.adoptQueue(taken)
+    await vi.waitFor(() => expect(h.sent().some((each) => each.includes('then rotate'))).toBe(true), { timeout: ANSWER_MS })
+    const handed = h.sent().find((each) => each.includes('then rotate'))
+    expect(handed).toContain(`then rotate ${MASKED_KEY}`)
+    expect(handed).not.toContain(NPM_KEY)
+    expect(handed).not.toContain(KEY)
+  })
+
+  it('the shield at Secrets in a Project with Masking off masks the message and gives the line about placeholders', async () => {
+    const h = harness(vendor, { level: 'off', ownWords: [] })
+    await h.turn(() => h.session.send(`rotate ${KEY}`, [], { override: { level: 'secrets', mode: 'mask' } }))
+    expect(h.sent()[0]).toContain(`rotate ${MASKED_KEY}`)
+    expect(h.sent()[0]).toContain(MODEL_LINE)
+  })
+})
+
+describe.each(['claude', 'codex'] as const)('Autopilot with Masking on %s', (vendor) => {
+  it("the Epic's, a Ticket's and a branch's name and the Project's path stay as they are; the journal keeps only placeholders", async () => {
+    // Every identifier holds a word of the own list: the Epic `demo`, Ticket 01-ticket-1, branch demo/01, the
+    // Project's folder `repo`. The client's name elsewhere in the text is masked, and so is the key.
+    const h = faultRun({
+      vendor,
+      ...(vendor === 'codex' ? { codexScripts: ['turn', 'autopilot-wave', 'resume'] } : {}),
+      masking: { level: 'secrets', ownWords: [CLIENT, EPIC, 'ticket', 'repo'] },
+      runWave: (root) => `/epic-wave tickets {tickets} of epic {epic}\n${CLIENT} asks: read ${root}/.scratch/{epic}/issues/01-ticket-1.md on branch {epic}/01 with ${KEY}`,
+    })
+    // After the Wave, no Wave is ready: the run asks the Orchestrator to process the gate queue (as the machine that
+    // serves it), with a text of its template that holds the key and the client's name too. On Claude Code only: the
+    // fake app-server's Wave script has one turn, and the journal line is written before any driver sees the text.
+    const gate = vendor === 'claude'
+    if (gate) h.launcher.autopilotGateQueue = () => Promise.resolve(`/worfy:gate-queue for ${CLIENT} with ${KEY}`)
+    expect(await h.start()).toEqual({ refusal: null })
+    // The Wave's turn is found by its masked prompt: the run sees it finish.
+    await until(() => h.kinds(1).includes('wave-finished'), 'Wave 1 to finish', ms(10_000))
+    if (gate) await until(() => h.kinds(1).includes('gate-queue'), 'the gate queue to be sent', ms(10_000))
+    await h.autopilot.forceStop(PROJECT)
+    if (gate) expect(h.journal(1).find((event) => event.kind === 'gate-queue')).toMatchObject({ text: `/worfy:gate-queue for ‹WORD_1› with ${MASKED_KEY}` })
+
+    const wave = h.messages().find((text) => text.includes('/epic-wave'))
+    expect(wave).toBeDefined()
+    expect(wave).toContain(`/epic-wave tickets 01, 02 of epic ${EPIC}\n‹WORD_1› asks: read ${h.repo}/.scratch/${EPIC}/issues/01-ticket-1.md on branch ${EPIC}/01 with ${MASKED_KEY}`)
+    for (const text of h.messages()) {
+      expect(text).not.toContain(KEY)
+      expect(text).not.toContain(CLIENT)
+    }
+    const journal = h.journals().join('\n')
+    expect(journal).not.toContain(KEY)
+    expect(journal).not.toContain(CLIENT)
+    expect(h.journal(1).find((event) => event.kind === 'wave-started')).toMatchObject({ text: expect.stringContaining(`with ${MASKED_KEY}`) as unknown })
+  })
+})

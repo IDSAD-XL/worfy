@@ -1,5 +1,8 @@
 # worfy-agent-activity: видно, что делает агент
 
+Moved to .scratch/worfy-agent-activity/spec.md on 2026-12-04 ([spec](../../../../.scratch/worfy-agent-activity/spec.md),
+11 Ticket-ов в `.scratch/worfy-agent-activity/issues/`). Этот файл больше не правится.
+
 Advisor draft
 
 Status: принят владельцем 2026-12-04: «Принимаю». На все три вопроса владелец ответил, ответы внесены. Критику

@@ -1721,6 +1721,8 @@ describe('on a read-only screen of a Linked machine', () => {
       answers: {
         'projects.settings.get': () => ({ ok: true, value: { actionTemplates: { shipTicket: '/ship-ticket {epic} {NN}', runWave: '', gateQueue: '', prReply: '', fixChecks: '', resolveConflicts: '', addressComments: '', ownerCheck: '' } } }),
         'terminal.shells': () => ({ ok: true, value: [] }),
+        // The own word list of Masking (worfy-prompt-privacy ticket 05) the dialog reads too.
+        'projects.masking.words.get': () => ({ ok: true, value: { words: [] } }),
       },
     })
     const { ProjectSettings } = await import('../../src/renderer/shell/ProjectSettings')
@@ -1839,6 +1841,8 @@ describe('"Read pull requests from GitHub" in Project settings', () => {
           return { ok: true, value: { actionTemplates: TEMPLATES } }
         },
         'terminal.shells': () => ({ ok: true, value: [] }),
+        // The own word list of Masking (worfy-prompt-privacy ticket 05) the dialog reads too.
+        'projects.masking.words.get': () => ({ ok: true, value: { words: [] } }),
       },
     })
     const { ProjectSettings } = await import('../../src/renderer/shell/ProjectSettings')

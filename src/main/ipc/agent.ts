@@ -23,6 +23,9 @@
 // them and is not told to the input observers, since the agent's conversation does not see it (a running run would
 // journal it as a person stepping in). Its text and its answer go into no log. A `/btw` message that comes by agent.send
 // (the field of a Session Node) is refused: Claude Code does not run it there, and it would be a message of the person.
+//
+// agent.maskingTable (worfy-prompt-privacy ticket 08) reads a Session's table of Masking from the store
+// (src/main/masking/store.ts), the file it survives a restart in, for the chat of a window on this Machine.
 import { readFile, stat } from 'node:fs/promises'
 import * as nativePath from 'node:path'
 import { basename, join } from 'node:path'
@@ -35,6 +38,7 @@ import type { ChatStartAnswer, ChatStartRequest } from '../autopilot/chat-start'
 import { toEveryWindow } from '../broadcast'
 import { harnessScriptEnv } from '../harness/script-env'
 import { insideProjects, isRemoteCall, localProjectOf, realInsideProjects, setSessionFolders } from '../link/caller'
+import { appMaskingStore, type MaskingStore } from '../masking/store'
 import { projectForCwd } from '../mcp/canvas-server'
 import { projectStore } from '../projects/store'
 import { leadsToRemote } from '../remote-links'
@@ -53,6 +57,13 @@ import {
   agentEvent,
   agentInterrupt,
   agentList,
+  agentMaskAlways,
+  agentMaskingInput,
+  agentMaskingTable,
+  agentMaskPaste,
+  agentMaskPiece,
+  agentMaskPreview,
+  agentMaskReview,
   agentMcp,
   agentMcpAction,
   agentMcpAllowAll,
@@ -80,6 +91,9 @@ import { waveTickets } from '../../shared/workflow/wave-plan'
 import { defineHandler, emit, type EventTarget, type HandlerModule } from './index'
 import { profileSetRunner, type ProfileSetRunner } from './pipeline'
 import { allowMcpServer, allowMcpServers } from './profile-edit'
+
+/** Why the input field's Masking refuses a Linked machine (worfy-prompt-privacy ticket 06). */
+export const MASKING_STAYS_HERE = 'the real values of a Session stay on this Machine'
 
 /** Sends one event to every client of the app; tests pass their own clients. */
 export type Broadcast = (send: (target: EventTarget) => void) => void
@@ -246,6 +260,8 @@ export function agentHandlers(
   chat: ChatCommandDeps = appChatCommands,
   /** `bin/profile-set`, for Allow; the app's (profileSetRunner) when absent. */
   profileSet: () => ProfileSetRunner = () => profileSetRunner(claudeHome(), harnessScriptEnv),
+  /** The Masking store whose tables agent.maskingTable answers; the app's one when absent. */
+  masking: () => MaskingStore = appMaskingStore,
 ): HandlerModule {
   const sink = everyClientSink(clients)
   // The link adapter refuses a call, and a link client an event, of a Session in a Project local to
@@ -260,6 +276,13 @@ export function agentHandlers(
   // The messages of one Session reach it in the order they were sent, though checking the
   // attachments of one takes longer than checking another's.
   const lastSend = new WeakMap<Session, Promise<unknown>>()
+  /** The Masking of a Session for the input field of a window of this Machine; refused to anyone else, and to a Session that masks nothing. */
+  const inputMasking = (sessionId: string, event: { readonly sender?: unknown }) => {
+    if (isRemoteCall(event)) throw new Error(MASKING_STAYS_HERE)
+    const masking = registry().get(sessionId).inputMasking()
+    if (masking === null) throw new Error('this Session has no Masking')
+    return masking
+  }
   const attachAll = async (sessionId: string, sources: Parameters<typeof attach>[0][], keep = false) => {
     const imagesDir = attachments.imagesDir()
     const target = { ...attachments.target(registry().get(sessionId).cwd), imagesDir }
@@ -281,9 +304,12 @@ export function agentHandlers(
       const folder = insideProjects(event, cwd, projects, 'the folder')
       return { sessionId: registry().start(folder, resume, sink).id }
     }),
-    defineHandler(agentSend, ({ sessionId, text, attachments: attached }) => {
+    defineHandler(agentSend, ({ sessionId, text, attachments: attached, masking: choice }, { event }) => {
       const session = registry().get(sessionId)
       if (sideQuestionIn(text) !== null) throw new Error(SIDE_QUESTION_ELSEWHERE)
+      // Send as is opens real values of the table, which stay on this Machine: a Linked machine's field has no shield.
+      if (choice !== undefined && isRemoteCall(event)) throw new Error(MASKING_STAYS_HERE)
+      const masking = choice ?? {}
       // A message with attachments is no command: the files would have nowhere to go.
       const command = attached.length === 0 ? parseChatCommand(text) : null
       if (command !== null) {
@@ -298,7 +324,7 @@ export function agentHandlers(
             }))
             if (answer !== null) return { autopilot: answer }
             registry().noteInput(sessionId, 'sent a message')
-            session.send(text, [])
+            session.send(text, [], masking)
             return undefined
           })
         lastSend.set(session, answered)
@@ -320,7 +346,7 @@ export function agentHandlers(
             // command the message reaches the run that command starts, and that run journals it.
             registry().noteInput(sessionId, 'sent a message')
           }
-          session.send(text, list)
+          session.send(text, list, masking)
         })
       lastSend.set(session, sent)
       return sent.then(() => undefined)
@@ -350,6 +376,39 @@ export function agentHandlers(
       return { results: left.length === 0 ? results : [...results, { ok: false as const, name: left.join(', '), error: tooManyAttachments(left) }] }
     }),
     defineHandler(agentCommands, async ({ sessionId }) => ({ commands: await registry().get(sessionId).commands() })),
+    // `local`: the link adapter never registers it. The check here keeps the values in, should a client without a
+    // window ever reach the handler another way.
+    defineHandler(agentMaskingTable, ({ vendor, id }, { event }) => {
+      if (isRemoteCall(event)) throw new Error(MASKING_STAYS_HERE)
+      return { values: masking().table({ vendor, id }).snapshot().values }
+    }),
+    // The input field's Masking (worfy-prompt-privacy ticket 06): `local` and checked here, as agent.maskingTable.
+    defineHandler(agentMaskingInput, ({ sessionId }, { event }) => {
+      const { masker, id } = inputMasking(sessionId, event)
+      return { settings: masker.projectSettings(), values: masker.values(id) }
+    }),
+    defineHandler(agentMaskPaste, ({ sessionId, text, override }, { event }) => {
+      const { masker, id } = inputMasking(sessionId, event)
+      return { text: masker.paste(text, id, override) }
+    }),
+    defineHandler(agentMaskPiece, ({ sessionId, value }, { event }) => {
+      const { masker, id } = inputMasking(sessionId, event)
+      return { placeholder: masker.maskPiece(value, id) }
+    }),
+    defineHandler(agentMaskAlways, ({ sessionId, placeholder }, { event }) => {
+      const { masker, id } = inputMasking(sessionId, event)
+      masker.alwaysMask(placeholder, id)
+      return {}
+    }),
+    defineHandler(agentMaskPreview, ({ sessionId, text, masking: choice }, { event }) => {
+      const { masker, id } = inputMasking(sessionId, event)
+      return { text: masker.preview(text, id, choice) }
+    }),
+    // The review sheet of a long paste (ticket 07): `local` and checked here, as the field's other channels.
+    defineHandler(agentMaskReview, ({ sessionId, text, categories }, { event }) => {
+      const { masker, id } = inputMasking(sessionId, event)
+      return masker.review(text, id, categories)
+    }),
     defineHandler(agentInterrupt, async ({ sessionId }) => {
       const session = registry().get(sessionId)
       registry().noteInput(sessionId, 'interrupted the turn')

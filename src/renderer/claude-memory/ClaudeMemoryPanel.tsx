@@ -21,6 +21,9 @@ import { READ_ONLY } from './locks'
 import { Button } from '../theme/Button'
 import './claude-memory.css'
 
+/** What a window on a Project of a Linked machine shows in place of the panel: the memory is the machine's worfy runs on. */
+export const CLAUDE_MEMORY_ELSEWHERE = 'Claude memory is shown in worfy on the Machine of the Project: it is that machine’s.'
+
 export interface ClaudeMemoryPanelProps {
   /** The Project whose repositories are shown; a Project of this Machine. */
   projectId: string

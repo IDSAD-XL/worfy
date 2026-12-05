@@ -130,3 +130,26 @@ expect "a manual Codex Session: git push -u origin HEAD -> allow" allow "$(bash_
 3. Почему на Claude Code этого отказа нет?
    - Ответ: `scheduledCodex` требует Codex; на Claude Code push scheduled run-а держит hook worfy до ответа владельца.
    - Строки: `harness/hooks/guard.mjs:2914`
+
+## 7. Что нашёл review и что осталось
+
+> VERIFIED (round 3, CI fix; head b77510a446158e89528aa65c12f22d76cca812f1)
+>
+> PR #2593, worfy-schedules/15. Round 2 (5c52991f1) was VERIFIED; its CI was red on one deterministic shell test, bin/tests/plugin-neutral.test.sh («decision record numbers (adr-[0-9]{4}) in 1 lines»): a new guard.mjs comment named this project's ADR and epic.
+> Delta (1 line, harness/hooks/guard.mjs:2909): the comment now says the work "waits on the run's branch for a person, as the owner decided for scheduled runs" — no ADR number, no epic name; no other `adr-NNNN` in the harness diff. Read by the orchestrator: a comment only.
+>
+> Act on: none
+> Consider: none
+> Noted: none
+> Dismissed: none
+>
+> Ran (implementer): plugin-neutral.test.sh 38 passed exit 0 (with the normal HOME; the empty-HOME run is CI's), guard-merge.test.sh 267 passed exit 0, `pnpm lint`, story-check exit 0.
+>
+> Review depth: medium — the ticket (round 3: a one-line comment fix, read by the orchestrator)
+> Review tokens: not measured
+
+Code: `harness/hooks/guard.mjs:2909-2909` · key lines: 2909
+
+```mjs
+// nor opens a PR: its work waits on the run's branch for a person, as the owner decided for scheduled runs. On
+```

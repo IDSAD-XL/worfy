@@ -112,6 +112,32 @@
     [notes/fit-ticket-path.md](notes/fit-ticket-path.md). Черновик принят 2026-12-04: «да». Перенос в Epic —
     [записка для Orchestrator-а](для-orchestrator-а-worfy-ticket-path.md), место в очереди решает владелец.
     [Прототип](prototype-ticket-path.html) с выдуманными данными выбросить после переноса;
+  - ход агента — начат 2026-12-04: «давай просто следующий». Что происходило внутри одного хода агента: время каждого
+    вызова tool, параллельные вызовы, повторы после ошибки, Subagent-ы внутри хода, состояния Session. Уже закрыто
+    принятыми черновиками: строка «что делает сейчас» и live-шаги Subagent-а
+    ([worfy-agent-activity](drafts/worfy-agent-activity.md)), Stages и возвраты Ticket-а
+    ([worfy-ticket-path](drafts/worfy-ticket-path.md)). Факты — [notes/fit-live-work.md](notes/fit-live-work.md),
+    разделы Agent Sequence и Agent State Machine, вариант (б). Единица — один ход одной Session с её Subagent-ами, от
+    prompt до result: переключатель Transcript | Sequence в Session view и в view Subagent-а, вход из Run history,
+    только события, которые worfy уже получает, без модели — «Да». Смены состояния Session записывать: маленький
+    журнал на Session в папке данных worfy (состояние и время, какой вызов ждал permission, итог хода), без текста
+    tools; вид — полоса и цифры на ходе, без диаграммы состояний — «да, согласен». Причина: в файле transcript-а нет
+    длительности ожидания permission, событий `status` и итога хода (`src/shared/transcript/parse.ts`). Поправка
+    2026-12-04: само решение по permission и кто ответил в файле есть, поле `permissionDecision` у каждого
+    `tool_result`; журнал его не копирует (ADR-0005). Факты — [notes/fit-agent-turn.md](notes/fit-agent-turn.md). Agent Lanes входит сюда же:
+    live-режим Work track — «Добавляем лайв режим в work track»; совет советника отложить его отклонён. Сейчас Work
+    track читает данные при открытии и смене периода и за работой не следит (`docs/features/work-track.md:25-26`).
+    Единица уточнена фактами [notes/fit-agent-turn.md](notes/fit-agent-turn.md): почти все Subagent-ы background и
+    переживают ход «от prompt-а до result», поэтому ход — от сообщения человека до следующего, ходы Claude Code внутри —
+    разделами, Subagent-ы — до своего конца — «вопрос 4 - да». Вид — вариант A [прототипа](prototype-agent-turn.html),
+    sequence diagram: «вариант А самый подходящий, но можно сделать читаемей. Например названия файлов или команд от
+    названий инструментов выделять». Прототип переделывается под новую единицу и читаемость. Черновик Epic-а —
+    [drafts/worfy-agent-turn.md](drafts/worfy-agent-turn.md), 2026-12-04. Критик:
+    [разбор](../critic/worfy-agent-turn-2026-12-04.md), вердикт Reorder; все три возражения приняты — «да», «да», «да».
+    Стало 13 Ticket-ов в 7 волнах. Переделанный прототип: chip tool и моноширинный аргумент, ответ на строке вызова,
+    полоса «Where time went» — «да прототип норм / берем все три». Черновик принят 2026-12-04: «принимаю». Перенос в
+    Epic — [записка для Orchestrator-а](для-orchestrator-а-worfy-agent-turn.md), место в очереди решает владелец.
+    [Прототип](prototype-agent-turn.html) с выдуманными данными выбросить после переноса;
   - Conflict Radar дешёвый (пересечение списков файлов) или точный (`git merge-tree`). Точный пишет объекты в
     репозиторий, а Changes обещает ничего не писать (`docs/features/changes.md:3-4`).
 - Имя конструктора автоматизаций: «workflow» уже занято шестью смыслами, «Automation» свободно.

@@ -50,6 +50,24 @@ export function contactSheetOf(clip: string): string {
   return `${clip.replace(/\.[^./\\]*$/, '')}.sheet.png`
 }
 
+/**
+ * The file below the Tickets root an Evidence line's ref names, `<epic>/evidence/…`: a path in backticks, resolved
+ * against the Ticket file's folder `<epic>/issues/` (worfy-results ticket 03). Null for a ref that is no path in
+ * backticks, is absolute, has a `\` or a `:`, leaves the Tickets root, or lands outside the `evidence/` folder of an
+ * Epic: the Evidence store would not serve it (EVIDENCE_FILE_PATTERN of src/shared/images.ts).
+ */
+export function evidenceFileOf(epic: string, ref: string): string | null {
+  const path = /^`([^`\s]+)`$/u.exec(ref)?.[1]
+  if (path === undefined || path.startsWith('/') || path.includes('\\') || path.includes(':')) return null
+  const parts = [epic, 'issues']
+  for (const part of path.split('/')) {
+    if (part === '' || part === '.') continue
+    if (part !== '..') parts.push(part)
+    else if (parts.pop() === undefined) return null
+  }
+  return parts.length >= 3 && parts[1] === 'evidence' ? parts.join('/') : null
+}
+
 /** Why `fields` is not an Evidence line; null when it is one. */
 export function evidenceProblem(f: RawFields): string | null {
   if (!has(KINDS, f.kind)) return `kind is one of ${KINDS.join(', ')}, got "${f.kind}"`

@@ -1,7 +1,8 @@
 // The main-thread budget test of worfy-perf (ticket 01; spec, Seam 1): main's services run on the
 // heavy-user fixture (test/contract/perf/heavy-user.ts) as the app drives them — their polls, compressed —
 // while a writer streams records into the heavy Session, and the meter (test/contract/perf/budget.ts) takes
-// the main-thread blocks. One scenario per source of load the spec names, plus all of them at once.
+// the main-thread blocks. One scenario per source of load the spec names, plus all of them at once, and one of the
+// hub of Asks (worfy-project-panel ticket 04), which keeps the budget too.
 // Each prints its p99 and longest block. The file is the vitest project `budget`, which runs after
 // every other project of a run (vitest.config.ts); its scenarios run on Linux in CI and under
 // `pnpm test:perf` (RUNS_SCENARIOS below).
@@ -24,11 +25,18 @@ import { tmpdir } from 'node:os'
 import { join, relative } from 'node:path'
 import { Worker } from 'node:worker_threads'
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
+import { AsksHub } from '../../src/main/asks/hub'
+import { askSources, type AppAskParts } from '../../src/main/asks/sources'
+import { ScheduleStore } from '../../src/main/schedules/store'
+import { CardStore } from '../../src/main/cards/store'
 import { BindingSignalReader } from '../../src/main/claude-home/binding-signals'
 import { ClaudeHomeRegistry } from '../../src/main/claude-home/registry'
 import { SubagentReader } from '../../src/main/claude-home/subagents'
 import { DocsWatcher } from '../../src/main/docs/watch'
+import { ResultsHub } from '../../src/main/results/hub'
+import { ResultSources } from '../../src/main/results/sources'
 import { FlightRecorder, type RunProfile } from '../../src/main/flight-recorder/service'
+import { POLL_INTERVAL_MS, TicketPathReader } from '../../src/main/flight-recorder/ticket-path-reader'
 import { archiveRegistry, AutoArchiver, sessionBindings } from '../../src/main/layout/archive'
 import { LayoutStore } from '../../src/main/layout/store'
 import { canvasBindings, LedgerService } from '../../src/main/usage/service'
@@ -39,9 +47,11 @@ import type { IndexStart } from '../../src/main/usage/transcript-index/start'
 import { fullLayout } from '../../src/main/workflow/folder'
 import { readWorkflow } from '../../src/main/workflow/reader'
 import { StageReader, type StageSources } from '../../src/main/workflow/stages'
+import type { RecurrenceRule } from '../../src/shared/schedules/recurrence'
 import { formatJournalLine, makeRunId, type JournalEvent } from '../../src/shared/autopilot/journal'
 import { bindingWorkflowOf } from '../../src/shared/binding/resolve'
 import { DEFAULT_PIPELINE } from '../../src/shared/workflow/pipeline'
+import type { WorkflowModel } from '../../src/shared/workflow/types'
 import { bundleForkWorker } from './fork-worker-bundle'
 import { bundleIndexWorker } from './index-worker-bundle'
 import { allowance, bestOf, block, BUDGET, budgetMode, budgetScale, checksP99, judge, machineSpeedMs, measureBlocks, medianOf, NOISE_MARGIN, noiseDecision, NOISE_RUNS, readKnown, RECORDED_NOISE, REFERENCE, reportLine, SCENARIO_RUNS, SPEED_SCALE, speedScale, type Blocks, type KnownViolation, type NoiseDecision, type Verdict } from './perf/budget'
@@ -385,6 +395,252 @@ async function sessionFork(): Promise<void> {
   await forkTranscript(forkSource(), FORK_SOURCE, forkUuid(FORK_RECORDS))
 }
 
+/** The workflow model of the heavy Workflow folder, read once for the hub of Asks: the app's workflow hub keeps it in memory. */
+let asksModel: WorkflowModel | undefined
+
+let asksRuns = 0
+
+/** A rule of a Schedule of the scenario: every day at 07:40. */
+const ASKS_DAILY: RecurrenceRule = { freq: 'DAILY', interval: 1, byHour: [7], byMinute: 40, start: '2026-11-01T07:40', timeZone: 'Europe/Berlin' }
+
+/**
+ * The hub of Asks (worfy-project-panel ticket 04) over its real sources (src/main/asks/sources.ts): the list of every
+ * Project from the heavy model's Tickets, four Sessions with an open question each, and 20 Schedules of a real Schedule
+ * store in a folder of the fixture, with a subscriber. Every 10 ms a Session of one Project asks a new question; every
+ * 30 ms its PR inbox, every 50 ms its journal, every 70 ms its Ticket files tell; every 500 ms a Schedule is paused or
+ * resumed (the store writes its files) and a Run dismissed. The Sessions, the workflow hub, the PR inbox, Acceptance
+ * and Autopilot are stand-ins that answer from memory, as the app's do. The app's second between two builds of a
+ * Project is ten times shorter here, as the polls of the other scenarios are.
+ */
+async function asksHub(): Promise<void> {
+  const root = user.workflow.root
+  const git = async (_cwd: string, args: readonly string[]) => (args[0] === 'worktree' ? worktreeList() : '')
+  asksModel ??= (await readWorkflow({ root, claudeHome: user.claudeHome, env: async () => ({}), layout: fullLayout(root), git }, async (_cwd, ref) => JSON.stringify({ ...user.workflow.epicStatus, ref: ref ?? 'main' }))).model
+  const model = asksModel
+  const projects = user.projects.map((project, n) => ({ id: projectId(n), path: project.root }))
+  const dir = join(user.dataDir, `asks-${++asksRuns}`)
+  const store = new ScheduleStore(join(dir, 'schedules'), { now: () => HEAVY_NOW })
+  const ids = Array.from({ length: 20 }, (_, n) => store.create({ name: `audit ${n}`, projectId: projectId(n % projects.length), vendor: 'claude', model: 'claude-opus-5-5', modelAlias: null, prompt: 'Audit the modules.', rule: ASKS_DAILY, limits: 'global' }, { kind: 'form' }).id)
+
+  const infos = projects.flatMap((project) => Array.from({ length: 4 }, (_, n) => ({ sessionId: `${project.id}-s${n}`, sdkSessionId: null, cwd: project.path, state: 'needs_permission' as const })))
+  /** The id of each Session's open question; a new id is a new question. */
+  const open = new Map(infos.map((info) => [info.sessionId, 'q0']))
+  const question = (requestId: string) => ({ type: 'question_request', requestId, toolUseId: null, questions: [{ question: 'Which of the three plans should the Wave take? '.repeat(4) }] })
+  const sinks = new Set<(sessionId: string, event: never) => void>()
+  const lines = new Set<(event: JournalEvent) => void>()
+  const prs = new Set<(projectId: string) => void>()
+  const workflow = new Map<string, { send: (delta: never) => void }>()
+  const listen =
+    <T>(set: Set<T>) =>
+    (listener: T) => {
+      set.add(listener)
+      return () => void set.delete(listener)
+    }
+  let tick = 0
+  const parts: AppAskParts = {
+    projects: () => projects,
+    dataDir: (id) => join(dir, 'projects', id),
+    onProjectsChange: () => () => undefined,
+    sessions: {
+      list: () => infos,
+      find: (id: string) => ({ openRequests: () => [question(open.get(id) ?? 'q0')] }) as never,
+      observe: listen(sinks as Set<never>),
+    },
+    workflow: {
+      open: (path: string, subscriber: { send: (delta: never) => void }) => {
+        workflow.set(path, subscriber)
+        return Promise.resolve(model)
+      },
+      close: (path: string) => Promise.resolve(workflow.delete(path)),
+      model: () => Promise.resolve(model),
+    } as unknown as AppAskParts['workflow'],
+    prInbox: { snapshot: (id) => ({ projectId: id, enabled: true, viewer: 'me', groups: [{ group: 'needs-review', rows: Array.from({ length: tick % 3 }, () => ({})) }] }) as never, onChange: listen(prs) },
+    acceptance: () => Promise.resolve({ subscribe: () => Promise.resolve({ groups: [] } as never), unsubscribe: () => true }),
+    autopilot: () => Promise.resolve(null),
+    onAutopilotChange: () => () => undefined,
+    journal: { onLine: listen(lines), newest: () => Promise.resolve(null) },
+    schedules: store,
+    now: () => Date.now(),
+  }
+  const hub = new AsksHub(askSources(parts), { gapMs: 100, now: () => Date.now() })
+  let sent = 0
+  hub.subscribe('budget', () => (sent += 1))
+  try {
+    await Promise.all(projects.map((project) => hub.list(project.id)))
+    await poll(10, POLL_FOR_MS, async () => {
+      tick += 1
+      const project = projects[tick % projects.length]!
+      const session = `${project.id}-s${tick % 4}`
+      open.set(session, `q${tick}`)
+      for (const sink of sinks) sink(session, { type: 'question_request' } as never)
+      if (tick % 3 === 0) for (const listener of prs) listener(project.id)
+      if (tick % 5 === 0) for (const listener of lines) listener({ kind: 'wave-sent', run: 'run-1', project: project.id, epic: 'heavy', at: new Date().toISOString() } as unknown as JournalEvent)
+      if (tick % 7 === 0) workflow.get(project.path)?.send({} as never)
+      if (tick % 50 === 0) {
+        const id = ids[(tick / 50) % ids.length]!
+        if (store.get(id).paused === null) store.pause(id, { kind: 'user' })
+        else store.resume(id)
+        hub.dismissRun(project.id, `run-${tick}`)
+      }
+    })
+  } finally {
+    hub.close()
+  }
+  // The scenario measures lists that were built and sent, not a hub that told nobody.
+  expect(sent).toBeGreaterThan(0)
+}
+
+/** A PR of a Ticket branch as gh answers it: 20 commits, the Gate's comments, the agents' marks. */
+function ticketPr(branch: string, n: number): Record<string, unknown> {
+  const at = (minutes: number) => new Date(HEAVY_NOW - 86_400_000 + minutes * 60_000).toISOString()
+  const oid = (k: number) => (n * 100 + k).toString(16).padStart(40, '0')
+  return {
+    number: 1000 + n,
+    headRefName: branch,
+    state: 'OPEN',
+    createdAt: at(5),
+    mergedAt: null,
+    closedAt: null,
+    headRefOid: oid(19),
+    commits: Array.from({ length: 20 }, (_, k) => ({ oid: oid(k), committedDate: at(k * 30) })),
+    comments: [0, 1, 2].map((k) => ({ author: { login: 'owner' }, body: k === 2 ? 'VERIFIED' : 'REJECTED: a finding', createdAt: at(k * 200 + 100) })),
+    statusCheckRollup: [{ __typename: 'StatusContext', context: 'review', state: 'SUCCESS', createdAt: at(590) }],
+    mergeCommit: null,
+  }
+}
+
+/**
+ * The paths of Tickets (worfy-ticket-path ticket 03): the reader polls the Tickets in work of the heavy Project — its
+ * 5-minute poll every 100 ms here — while the path of a Ticket in Done is asked as the popover «path» asks it, a new one
+ * each step. gh and git are stand-ins: a PR of 20 commits and 50 runs for each branch, the history of each Ticket file.
+ */
+async function ticketPaths(): Promise<void> {
+  const turn = (): Promise<void> => new Promise((resolve) => setImmediate(resolve))
+  const root = user.workflow.root
+  const git = async (_cwd: string, args: readonly string[]) => (args[0] === 'worktree' ? worktreeList() : '')
+  const { model } = await readWorkflow({ root, claudeHome: user.claudeHome, env: async () => ({}), layout: fullLayout(root), git }, async (_cwd, ref) => JSON.stringify({ ...user.workflow.epicStatus, ref: ref ?? 'main' }))
+  const runs = JSON.stringify(Array.from({ length: 50 }, (_, k) => ({ databaseId: k + 1, attempt: 1, name: 'ci', event: 'pull_request', headSha: k.toString(16).padStart(40, '0'), status: 'completed', conclusion: k % 4 === 0 ? 'failure' : 'success', createdAt: new Date(HEAVY_NOW - 86_400_000 + k * 600_000).toISOString(), startedAt: new Date(HEAVY_NOW - 86_400_000 + k * 600_000).toISOString(), updatedAt: new Date(HEAVY_NOW - 86_400_000 + k * 600_000 + 300_000).toISOString() })))
+  const history = (spec: string): string => {
+    const file = spec.replace('*', 'a-ticket')
+    return [3, 2, 1]
+      .flatMap((k) => [`\x1e${k.toString(16).padStart(40, '0')}\t2026-11-0${k}T10:00:00Z\t2026-11-0${k}T10:00:00Z\tTicket`, `diff --git a/${file} b/${file}`, `--- a/${file}`, `+++ b/${file}`, '@@ -4 +4 @@', `-Status: ${k === 1 ? 'open' : 'claimed'}`, `+Status: ${k === 1 ? 'claimed' : k === 2 ? 'blocked' : 'claimed'} 2026-11-0${k}T10:00Z`])
+      .join('\n')
+  }
+  let tick: (() => Promise<void>) | null = null
+  // The reader's clock: each step of the timer comes an interval after the last, so each poll has a new budget.
+  let clock = HEAVY_NOW
+  const reader = new TicketPathReader({
+    projectRoot: () => root,
+    profile: async () => ({ name: 'heavy', mode: 'full', finish: 'pr-green-ci', pipeline: DEFAULT_PIPELINE, account: 'owner', accountReason: null, crossMachineGate: null, reason: null }),
+    // Each answer comes in a later turn of the loop, as a child process's output does.
+    gh: async (_root, args) => {
+      await turn()
+      if (args[0] === 'pr') {
+        const branch = args[args.indexOf('--head') + 1] ?? ''
+        return JSON.stringify([ticketPr(branch, branch.length)])
+      }
+      return args.includes('--branch') ? runs : '[]'
+    },
+    git: async (_cwd, args) => {
+      await turn()
+      if (args.includes('--show-toplevel')) return { code: 0, stdout: `${root}\n.scratch/\n` }
+      return args.includes('log') ? { code: 0, stdout: args.includes('--remotes') ? '' : history(String(args.at(-2))) } : { code: 0, stdout: '' }
+    },
+    tickets: async () => model.tickets,
+    harnessHome: join(user.home, 'harness'),
+    now: () => clock,
+    schedule: (step) => {
+      tick = step
+      return () => (tick = null)
+    },
+  })
+  const done = model.tickets.filter((ticket) => ticket.state === 'done')
+  let asked = 0
+  let read = 0
+  reader.subscribe(() => (read += 1))
+  const stop = reader.watch(projectId(0))
+  try {
+    await poll(100, POLL_FOR_MS, async () => {
+      clock += POLL_INTERVAL_MS
+      await tick?.()
+      const ticket = done[asked++ % Math.max(done.length, 1)]
+      if (ticket !== undefined) await reader.read(projectId(0), ticket)
+    })
+  } finally {
+    stop()
+    reader.dispose()
+  }
+  // The scenario measures paths that were read, not a reader that read nothing.
+  expect(read).toBeGreaterThan(0)
+}
+
+/**
+ * Results (worfy-results ticket 03): the list of the Workflow Project — its 40 Cards, 36 prototypes, the screenshots of
+ * 300 Tickets and its Code stories — read when a window asks, then again on each move of the main branch, which comes
+ * every 100 ms: the app reads a Project at most once a second, the scenario ten times as often. Each move is another
+ * commit, so each read parses git's history anew; git is a stand-in, its answers as long as the fixture's history.
+ */
+async function resultsList(): Promise<void> {
+  const root = user.workflow.root
+  const epicStatus = async (_cwd: string, ref: string | null) => JSON.stringify({ ...user.workflow.epicStatus, ref: ref ?? 'main' })
+  const read = await readWorkflow({ root, claudeHome: user.claudeHome, env: async () => ({}), layout: fullLayout(root), git: async (_cwd, args) => (args[0] === 'worktree' ? worktreeList() : '') }, epicStatus)
+  let commit = 1
+  const sha = (): string => commit.toString(16).padStart(40, '0')
+  const files: string[] = []
+  const shot = (ticket: { epic: string; num: number }, n: number) => {
+    // Two screens, each in both themes: one screenshot each.
+    const file = `${String(ticket.num).padStart(2, '0')}-shot-${Math.floor(n / 2)}-${n % 2 === 0 ? 'light' : 'dark'}.png`
+    files.push(`${ticket.epic}/evidence/${file}`)
+    return { kind: 'screenshot', verdict: 'pass' as const, ref: `\`../evidence/${file}\``, platform: 'mac', copy: 'dev', sha: 'abcdef1', scrub: null, line: 9 }
+  }
+  const tickets = read.model.tickets.map((ticket, n) =>
+    n >= 300 ? ticket : { ...ticket, evidence: [{ index: 1, text: 'Shown', checked: true, manual: true, needs: null, errors: [], line: 8, state: 'verified' as const, reason: null, evidence: [0, 1, 2, 3].map((k) => shot(ticket, k)) }] },
+  )
+  const epics = read.model.epics.map((epic) => ({ ...epic, stories: Array.from({ length: 15 }, (_, n) => ({ kind: 'pr' as const, path: `${epic.epic}/stories/${String(n + 1).padStart(2, '0')}-story.md`, ticket: String(n + 1).padStart(2, '0'), version: 'v' })) }))
+  for (const epic of epics) files.push(...epic.stories.map((story) => story.path))
+  const model = (): WorkflowModel => ({ ...read.model, epics, tickets, source: { ref: 'refs/remotes/origin/main', sha: sha(), updatedAt: null, notice: null } })
+  const added = files.map((file, n) => `@${String(Math.floor(HEAVY_NOW / 1000) - n * 60)}\n\n.scratch/${file}\n`).join('')
+  const versions = user.results.prototypes.map((file, n) => `@${String(Math.floor(HEAVY_NOW / 1000) - n * 600)}\n\n:000000 100644 ${'0'.repeat(40)} ${'2'.repeat(40)} A\t${file}\n`).join('')
+  const git = async (_cwd: string, args: readonly string[]): Promise<string> => {
+    if (args[0] === 'rev-parse') return `${root}\n`
+    if (args[0] === 'for-each-ref') return `refs/remotes/origin/main\0${sha()}\0\0${String(Math.floor(HEAVY_NOW / 1000))}\n`
+    if (args.includes('--diff-filter=A')) return added
+    if (args.includes('--raw')) return versions
+    // Every prototype on disk is the version main has.
+    if (args[0] === 'hash-object') return args.slice(args.indexOf('--') + 1).map(() => `${'2'.repeat(40)}\n`).join('')
+    return ''
+  }
+  let moved: ((at: string) => void) | null = null
+  const id = 'heavy-0000000a'
+  const cards = new CardStore({ dataDirOf: () => user.results.dataDir, projectIds: () => [id], watch: false })
+  const hub = new ResultsHub(
+    new ResultSources({
+      project: () => ({ id, root, dataDir: user.results.dataDir }),
+      layout: async () => ({ ...fullLayout(root), finish: 'pr-green-ci' }),
+      cards,
+      nodes: () => [],
+      workflow: { open: async () => model(), close: async () => true, model: async () => model() },
+      git,
+      topicsPollMs: 200,
+      onMainMoved: (listener) => ((moved = listener), () => void (moved = null)),
+      onStorySaved: () => () => undefined,
+    }),
+    { gapMs: 100, now: () => performance.now() },
+  )
+  try {
+    const first = await hub.subscribe(id, 'window', () => undefined)
+    expect(first.length).toBeGreaterThan(500)
+    await poll(100, POLL_FOR_MS, async () => {
+      commit += 1
+      moved?.(root)
+    })
+    await vi.waitFor(() => expect(hub.reads).toBeGreaterThan(3), { timeout: ms(5000), interval: 50 })
+  } finally {
+    hub.close()
+    await cards.close()
+  }
+}
+
 /** Every source at once, on live streaming. */
 async function allAtOnce(): Promise<void> {
   // Settled, not raced: a source that fails leaves none of the others running into the next test.
@@ -402,6 +658,9 @@ const SCENARIOS: readonly [string, () => Promise<void>][] = [
   ['limits', () => limits()],
   ['docs-watch', docsWatch],
   ['session-fork', sessionFork],
+  ['asks-hub', asksHub],
+  ['ticket-path', ticketPaths],
+  ['results-list', resultsList],
   ['all-at-once', allAtOnce],
 ]
 

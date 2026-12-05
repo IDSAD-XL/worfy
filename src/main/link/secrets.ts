@@ -23,6 +23,11 @@ export interface SecretStore {
   readonly setAside?: string | null
 }
 
+/** A SecretStore that also lists its keys: the Masking store walks its Session tables (worfy-prompt-privacy ticket 04). */
+export interface ListedSecretStore extends SecretStore {
+  keys(): string[]
+}
+
 const secretsSchema = z.object({ version: z.literal(1), secrets: z.record(z.string(), z.string()) })
 
 /** File mode of the secrets file and of its folder. */
@@ -37,13 +42,13 @@ let temporaryCounter = 0
  * be read as secrets is set aside under `<name>.unreadable-<time>` with a message that names the
  * file only, and the store starts empty; `setAside` is the name of the file it was set aside as.
  */
-function readSecrets(file: string): { secrets: Record<string, string>; setAside: string | null } {
+function readSecrets(file: string, owner: string): { secrets: Record<string, string>; setAside: string | null } {
   let text: string
   try {
     text = readFileSync(file, 'utf8')
   } catch (error) {
     if (error instanceof Error && 'code' in error && error.code === 'ENOENT') return { secrets: {}, setAside: null }
-    throw new Error(`could not read the link secrets file ${file}: ${error instanceof Error && 'code' in error ? String(error.code) : 'read failed'}`, { cause: error })
+    throw new Error(`could not read the ${owner} secrets file ${file}: ${error instanceof Error && 'code' in error ? String(error.code) : 'read failed'}`, { cause: error })
   }
   let parsed: z.output<typeof secretsSchema> | undefined
   try {
@@ -57,16 +62,20 @@ function readSecrets(file: string): { secrets: Record<string, string>; setAside:
   let target = base
   for (let n = 1; existsSync(target); n++) target = `${base}-${n}`
   renameSync(file, target)
-  console.warn(`[link] ${file} could not be read and was moved to ${basename(target)}; the link secrets start empty`)
+  console.warn(`[${owner}] ${file} could not be read and was moved to ${basename(target)}; the ${owner} secrets start empty`)
   return { secrets: {}, setAside: basename(target) }
 }
 
 /** The secrets file in `file`, 0600; read once, then kept in memory and written whole on each change. */
-export class FileSecretStore implements SecretStore {
+export class FileSecretStore implements ListedSecretStore {
   private cache: Record<string, string> | undefined
   private setAsideAs: string | null = null
 
-  constructor(private readonly file: string) {}
+  /** `owner` names the secrets in the log line and the errors: `link` by default, `masking` for the Masking store. */
+  constructor(
+    private readonly file: string,
+    private readonly owner: string = 'link',
+  ) {}
 
   /**
    * The name of the file the secrets file was set aside as when it could not be read; null before the
@@ -78,7 +87,7 @@ export class FileSecretStore implements SecretStore {
 
   private load(): Record<string, string> {
     if (this.cache === undefined) {
-      const read = readSecrets(this.file)
+      const read = readSecrets(this.file, this.owner)
       this.cache = read.secrets
       this.setAsideAs = read.setAside
     }
@@ -87,6 +96,10 @@ export class FileSecretStore implements SecretStore {
 
   get(key: string): string | undefined {
     return this.load()[key]
+  }
+
+  keys(): string[] {
+    return Object.keys(this.load())
   }
 
   set(key: string, value: string): void {
@@ -116,7 +129,7 @@ export class FileSecretStore implements SecretStore {
       renameSync(temporary, this.file)
     } catch (error) {
       removeFile(temporary)
-      throw new Error(`could not write the link secrets file ${this.file}: ${error instanceof Error && 'code' in error ? String(error.code) : 'write failed'}`, { cause: error })
+      throw new Error(`could not write the ${this.owner} secrets file ${this.file}: ${error instanceof Error && 'code' in error ? String(error.code) : 'write failed'}`, { cause: error })
     }
   }
 }
