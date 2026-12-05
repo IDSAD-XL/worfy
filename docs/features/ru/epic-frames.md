@@ -1,6 +1,6 @@
 # Epic frames
 
-> Перевод [английской версии](../epic-frames.md), commit `e3c54550`.
+> Перевод [английской версии](../epic-frames.md), commit `same-pr`.
 
 Два Feature на [Canvas](canvas.md). **Epic frame** рисует Epic и его Ticket-ы. **Done shelf** держит готовые Epic-и как chip-ы.
 Термины объяснены в [Concepts](concepts.md). Что значат Ticket-ы и их состояния, написано на странице [Workflow](workflow.md).
@@ -26,6 +26,15 @@ Epic-а и chevron, который сворачивает рамку. Рамка
 
 На Level 1 есть chip «Ready wave · N», когда готовых к запуску Ticket-ов N, а у такого Ticket-а есть chip Ready. Ticket шириной 240 и высотой
 не меньше 138, по своему содержимому. Между колонками 24, между строками 12. Двойной клик по Ticket-у открывает focus mode.
+
+**Строка статуса агента на Ticket-е.** Пока над Ticket-ом работает агент, его карточка показывает строку статуса этого
+агента под заголовком: что он делает сейчас и сколько идёт этот шаг, `Running pnpm test · 12 s`. Агент — Session или
+Subagent, привязанный к Ticket-у Binding-ом, в любом режиме: Autopilot run, Wave, которую ведут руками, Ship ticket или
+Session, привязанная вручную. Если работают двое, например implementer и reviewer, карточка показывает строку того, чей
+шаг начался позже, и `+1`. Если не работает никто или есть только Session, которую ведёт не worfy, строки нет.
+Строка — одна строка, обрезанная по ширине карточки, с полным текстом в tooltip. Выше на 20 пикселей становится только
+карточка со строкой, поэтому рамка раскладывает свои карточки заново, когда строка появляется или уходит, а не на
+каждом шаге. Остальное — на странице [Workflow](workflow.md).
 
 **Стопка done.** На метке колонки Done есть переключатель. Открытие стопки не сдвигает ни открытый Ticket, ни полосу. Это состояние view: оно не
 сохраняется и не входит в undo. Esc без выделения, без открытого диалога или меню и не в текстовом поле сворачивает стопку, открытую последней. Под слоем [focus mode](focus-mode.md) оно ничего не сворачивает, и стопка остаётся открытой; что
@@ -77,6 +86,8 @@ Web Worker, чтобы было меньше пересечений и лини�
 | `src/renderer/canvas/elk/client.ts`, `src/renderer/canvas/elk/layout.ts` | Запросы к ELK и работа Web Worker |
 | `src/renderer/canvas/nodes/EpicFrameNode.tsx`, `src/renderer/canvas/epic-frame.css` | Рамка |
 | `src/renderer/canvas/edges/blocking.ts`, `src/renderer/canvas/edge-types/RoutedEdge.tsx` | Линии `Blocked by` |
+| `src/renderer/canvas/ticket-agent-line.ts`, `src/renderer/canvas/sources/workflow-bindings.ts` (`ticketAgentsOf`), `src/renderer/canvas/nodes/TicketNode.tsx` | Строка статуса агента на Ticket-е: привязанные к нему агенты, кто из них работает, строка и `+N` |
+| `src/renderer/canvas/ticket-card.ts` (`AGENT_LINE`), `src/renderer/canvas/epic-layout.ts` (`agentLines`) | Место под эту строку — только у карточек, где она есть сейчас |
 
 **Поток данных.** Модель workflow приходит в `sources/epics.ts`. Синхронный `layoutEpic` рисует Ticket-ы по номерам с прямыми линиями, пока ELK не дал первый ответ.
 Пока идёт более новый запрос, прежние места сохраняются, а новый Ticket ждёт. На неудачный запрос отвечает синхронная раскладка, а свёрнутая или пустая рамка
@@ -88,6 +99,9 @@ Web Worker, чтобы было меньше пересечений и лини�
 - `test/unit/epic-arrangement.test.ts`, `test/unit/epic-arrangement-record.test.tsx`: K, порядок и автоматические записи.
 - `test/unit/epic-canvas.test.tsx`, `test/unit/elk-client.test.tsx`: рамки из workflow, запросы к ELK и сбои.
 - `test/e2e/epic-frame.spec.ts`, `test/e2e/epic-columns.spec.ts`, `test/e2e/epic-frame-undo.spec.ts`: в настоящем окне.
+- `test/unit/ticket-card.test.tsx`: строка статуса агента на карточке (один агент, двое, ни одного), её место и раскладка;
+  `test/e2e/ticket-agent-line.spec.ts`: строка на карточке Ticket-а, запущенного вручную, затем Ticket-а, привязанного
+  вручную.
 
 ## Done shelf
 

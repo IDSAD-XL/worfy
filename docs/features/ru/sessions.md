@@ -101,6 +101,20 @@ save» или «Silent mode: nothing to save». Пока Autopilot ведёт Or
 Текст chip-а — имя состояния: `needs_permission` читается как «needs permission». Исключение — Live Session Node, чья
 Session не запущена: он пишет «finished», а до первого запуска «new».
 
+**Строка статуса.** Пока turn Session, которую ведёт worfy, в `busy` или `needs_permission`, одна строка говорит, что её
+агент делает сейчас и сколько идёт этот шаг: `Reading notes.md · 12 s`, затем `· 6 min`. Она следует правилам строки
+Subagent-а (Subagent, «Строка статуса»): tool — глаголом с его главным аргументом, файл — только по имени, аргумент
+обрезан до 48 знаков; между шагами и до первого шага она пишет `Thinking…`, пока идёт ответ — `Writing the answer`, а
+пока ждёт запрос разрешения или вопрос — `Waiting for your permission` или `Waiting for your answer`, со временем от
+запроса. Session-ы Claude Code и Codex получают её одинаково: из своих вызовов tool-ов и из команд, изменений файлов и
+вызовов MCP у Codex. Строка стоит в конце transcript-а в Session view, после всех строк, и на Session Node под строкой
+Vendor-а, там, где стоял `Working…`; последний ответ Node-а, если он есть, остаётся под ней. На Node это одна строка,
+обрезанная по ширине Node-а, с полным текстом в tooltip. У Node-а в окне, открытом, пока Session ждёт, события запроса
+нет: он пишет `Waiting for your permission` без времени, и для вопроса тоже, до следующего события turn-а. Когда turn
+кончился, строки нет. Чат Product Session оставляет свою строку статуса и Live summary
+([Product Session](product-session.md)), второй строки у него нет; её Node получает ту же строку, что любой другой.
+У Session, начатой вне worfy, строки нет.
+
 **Тихий turn.** Turn, который 10 минут идёт без признаков жизни, — тихий. Chip в шапке Session view тогда пишет
 `busy · quiet N min`, где N — целые минуты с последнего признака, и счёт идёт по часам. Признак жизни — любое событие агента,
 включая скрытые: hook, который стартует, идёт или кончается, и токены thinking. Тишиной не считаются и вещи, которые событий
@@ -311,6 +325,16 @@ transcript-а Session только для чтения и у чата Product Se
 `autocompact off`. Новое значение прокручивает свои цифры на место, как Cost в шапке и на Node Orchestrator-а. Первое
 значение появляется сразу, и с Reduce motion — каждое новое тоже.
 
+**Context Map.** Когда у meter есть значение, кольцо — кнопка: щелчок, Enter или Space открывают Context Map, popover над
+ним. Вверху сказано, сколько занято, сколько осталось до autocompact, значение кольца и размер окна. Под этим тонкая
+полоса на всё окно: части контекста своими цветами, свободное место, запас, который держит autocompact (заштрихован), и
+отметка порога. Список ниже даёт каждую часть с её цветом, именем, токенами и долей от занятого, в постоянном порядке:
+Messages, System tools, Memory files, MCP tools, System prompt, Skills, Custom agents. Цвет части один и тот же при
+любом её размере. Строка с элементами раскрывается в пять самых больших: виды сообщений, system tools, memory files,
+MCP server-ы с их tools, разделы system prompt, skills или типы агентов. Последняя строка — свободное место. Числа — те,
+что пришли после последнего ответа и последней compaction, а не во время turn-а. Session, чей агент сообщает только
+итог, как Codex, получает под итогом и размером окна строку «No breakdown: this Session’s agent reports only the total.»
+
 **Окно autocompact.** В Settings → Sessions три строки. Первые две — окна autocompact: Orchestrator, окно которого используют
 и его Subagent-ы, и Other Sessions. Третья, «Live summary while the advisor works», — переключатель live summary у Product
 Session ([Product Session](product-session.md)). Каждая — «Claude Code default» или Custom, от 100K до 1M с шагом 10K.
@@ -384,6 +408,17 @@ Session шлёт не больше одного уведомления за 10 �
 - **worfy — это view.** Session работает с настройками, `CLAUDE.md` и hook-ами самого пользователя, а своё состояние worfy
   хранит только в своей папке данных ([ADR-0002](../../adr/0002-worfy-is-a-view-over-the-workflow.md),
   [ADR-0005](../../adr/0005-worfy-own-state-inventory.md)).
+- **Строка статуса выводится из событий, а не запрашивается.** Один модуль, `src/renderer/session/agent-status.ts`, берёт
+  каждое новое событие Session и сдвигает на шаг строку её главного потока и строку каждого её Subagent-а
+  (`statusTracker`); заново по списку событий он не идёт. У окна один таймер на все строки на экране
+  (`src/renderer/session/window-clock.ts`): он тикает раз в секунду, пока видна хоть одна строка, и останавливается с
+  последней. Модель не спрашивают, поэтому строки не тратят лимиты.
+- **Context Map читает тот же ответ, что и meter.** После каждого ответа и каждой compaction driver Claude спрашивает у
+  Claude Code `getContextUsage({ detail: 'summary' })` (`src/main/vendors/claude/session.ts`), а `contextBreakdownOf`
+  (`src/shared/vendors/claude/events.ts`) добавляет в событие `context` части окна: каждую часть по её id у Claude Code,
+  с пятью самыми большими элементами, и свободное место. Цвет принадлежит части, а не её месту по размеру
+  (`--context-messages` … `--context-custom-agents` в `src/renderer/theme/tokens.css`). Codex сообщает только итог,
+  поэтому в его событии `context` частей нет.
 - **Id приходит поздно.** Новая Session передаёт Claude Code свой uuid. Продолженная держит временный id `pending-` до
   `system/init`, а затем событие `renamed` переносит всё на настоящий id. Каналы принимают оба. Когда у настоящего id уже
   есть live-события — у Session, запущенной снова с `resume`, например у Orchestrator-а, которого возвращает Autopilot, — они
@@ -434,6 +469,9 @@ Claude Code не доходит. `bash.exe` из Path может оказать�
 | --- | --- |
 | Одна Session: состояния, отправка, Interrupt, crash | `src/main/agent/session.ts`, `src/main/agent/session/` |
 | Тихий turn: правило, признаки, которые читает main, chip и строка с Interrupt и Restart | `src/shared/agent/quiet.ts`, `src/main/agent/session/quiet-signs.ts`, `src/renderer/session/SessionStateChip.tsx`, `src/renderer/session/composer/QuietTurn.tsx` |
+| Строка статуса идущего turn-а: Session view и Session Node | `src/renderer/session/agent-status.ts`, `src/renderer/session/advisor-status.ts` (`advisorLine`), `src/renderer/session/SubagentStatusLine.tsx`, `src/renderer/session/Transcript.tsx`, `src/renderer/canvas/nodes/SessionNode.tsx` |
+| Один таймер окна для строк статуса и форма их времени | `src/renderer/session/window-clock.ts`, `src/renderer/session/format.ts` (`stepTime`) |
+| Context meter и Context Map: части в событии `context`, числа, popover и цвета частей | `src/shared/agent/events.ts` (`contextBreakdownSchema`), `src/shared/vendors/claude/events.ts` (`contextBreakdownOf`), `src/renderer/session/composer/ContextMeter.tsx`, `src/renderer/session/context-map.ts`, `src/renderer/session/ContextMap.tsx`, `src/renderer/session/context-map.css`, `src/renderer/theme/tokens.css` |
 | Registry живых Session-ов, test-агент | `src/main/agent/session/registry.ts`, `src/main/agent/app-registry.ts`, `src/main/agent/fake-query.ts` |
 | Опции query, списки MCP и skills, autocompact | `src/main/vendors/claude/options.ts`, `src/main/vendors/claude/query.ts` |
 | Slash-меню Codex: skills, `/compact`, `/review` | `src/main/vendors/codex/commands.ts`, `src/main/vendors/codex/session.ts` |
@@ -466,7 +504,12 @@ Claude Code не доходит. `bash.exe` из Path может оказать�
 Session, сохраняя порядок сообщений одной Session. Session передаёт его в SessionHandle своего Vendor-а, а во время turn-а —
 в очередь. Driver Vendor-а превращает сообщения своего агента в `AgentEvent`-ы — общую схему, в которую разбираются и файлы
 transcript-ов ([Vendors](vendors.md)). События идут всем клиентам по `agent.event`, а store в renderer хранит 5000 последних
-для каждой Session. События `queue`, `settings` и `context` не строки transcript-а: store хранит только последнее из
+для каждой Session. События Subagent-а (его вызовы, ответы на них, его текст) в их число не входят: у каждого Subagent-а
+свои 100 последних, так что Subagent-ы не вытесняют ни одного из 5000. Список уходит, когда задача Subagent-а кончилась
+или его дерево говорит, что он кончился (live Session Codex не шлёт события о конце Subagent-а), а все списки — когда
+Session закрывается или останавливается с ошибкой; хранятся списки не больше 20 Subagent-ов, и первым уходит тот, кто
+шагал давнее всех. Его собственные вызовы Agent и Workflow и ответы на них есть в обоих местах — для дерева Subagent-ов.
+События `queue`, `settings` и `context` не строки transcript-а: store хранит только последнее из
 каждого вида.
 
 **Главные test-ы.**
@@ -485,6 +528,10 @@ transcript-ов ([Vendors](vendors.md)). События идут всем кли
 - `test/e2e/session-view.spec.ts`, `test/e2e/session-controls.spec.ts`, `test/e2e/permissions.spec.ts`,
   `test/e2e/session-question.spec.ts`, `test/e2e/session-resume.spec.ts`, `test/e2e/own-sessions.spec.ts`,
   `test/e2e/orchestrator.spec.ts`, `test/e2e/chat-attachments.spec.ts`, `test/e2e/context-meter.spec.ts`.
+- `test/unit/agent-status.test.tsx`: модуль строки статуса и таймер окна; `test/unit/session-status-line.test.tsx` и
+  `test/unit/session-node-product.test.tsx`: строка в конце Session view и на Session Node.
+- `test/unit/claude-events.test.ts`, `test/contract/agent-context-usage.test.ts`: части в событии `context`;
+  `test/unit/context-meter.test.tsx`, `test/unit/context-map.test.tsx`: meter и Context Map.
 - `test/unit/quote-comments.test.ts`, `test/unit/quote-store.test.tsx`, `test/unit/quote-comments-ui.test.tsx`,
   `test/contract/agent-quote-comments.test.ts`, `test/e2e/quote-comments.spec.ts`: комментарии к цитатам.
 
@@ -509,6 +556,26 @@ Session. Node Subagent-а, перетащенный на Ticket или рамк�
 **В Session view.** Rail показывает их от новых к старым, с группой «Done (N)», к которой добавляется « · N interrupted».
 Открытость группы хранится для каждой Session в памяти окна. Если их нет, блок пишет «No Subagents yet». Клик открывает
 transcript Subagent-а только для чтения.
+
+**Строка статуса.** Пока Subagent Session, которую ведёт worfy, работает, строка говорит, что он делает сейчас и сколько
+идёт этот шаг: `Reading notes.md · 12 s`, затем `· 6 min`. Tool — глаголом с его главным аргументом, файл — только по
+имени, аргумент обрезан до 48 знаков; между шагами она пишет `Thinking…`. Строка занимает последнюю строку его Node-а,
+вместо того, о чём Subagent-а попросили; свою строку под его именем в rail; и место `running` на его строке в
+transcript-е. Каждая обрезана по своей ширине, с полным текстом в tooltip. Строку дают собственные шаги Subagent-а: у
+Claude Code — его вызовы tool-ов в потоке Session, у background Subagent-а тоже, и после конца turn-а; у Codex — команды,
+изменения файлов и вызовы MCP его thread-а. Когда Subagent кончился, строки нет, и всё выглядит как раньше. У
+Subagent-а Session, которую ведёт не worfy (терминал, Claude desktop), строки нет. Вызов Bash Subagent-а, о котором
+Claude Code сообщает как об отдельной задаче, — не Subagent: он не получает ни строки, ни своей строки Subagent-а в
+transcript-е.
+
+**Шаги.** Пока Subagent Session, которую ведёт worfy, работает, его строка в transcript-е открывается щелчком или
+клавишами Enter и Space в его последние шаги, до 10, live: каждый вызов со временем, когда он начался (`10:00:03`), что
+он делает — словами строки статуса — и отметкой, чем он кончился: спиннер, пока идёт, галочка, когда готов, крестик при
+ошибке, у каждой своё имя для screen reader. Пока шагов нет, строка пишет «No steps yet». Строка вызова Agent показывает
+под шагами ввод вызова. Когда Subagent кончился, строка закрыта и выглядит и открывается как раньше. У Session, которую
+ведёт не worfy, открывать нечего: шаги показывает собственный transcript Subagent-а, открытый из rail. В Session Codex
+live-вызов, который запускает Subagent-а, — обычная строка tool-а, без строки статуса и без шагов: строка этого
+Subagent-а есть на его Node и в rail.
 
 **Статус.**
 
@@ -539,7 +606,8 @@ Subagent-а Session на Codex файла нет, и отметки он не п
 
 Ответ должен помещаться в одно сообщение link. Когда не помещается, тексты результатов и ответов обрезаются сначала до 1000
 символов, затем до 200, затем до строки summary, и ответ сообщает, что он обрезан. При read-only доступе Hide не
-показывается.
+показывается. Строк статуса в этом ответе нет: Linked machine получает события Session так же, как окно этой Machine, и
+рисует по ним те же строки — со следующего шага после того, как подключилась.
 
 ### How it works
 
@@ -556,6 +624,12 @@ Subagent-а Session на Codex файла нет, и отметки он не п
 - **Тишина — отметка, а не статус.** Файл, который стоит на месте, ничего точного о Subagent-е не говорит, поэтому он
   остаётся `running` и только получает `quiet N min`. Порог — те же 10 минут, после которых turn Session считается тихим
   (`QUIET_MARK_MS` в `src/shared/agent/quiet.ts`).
+- **Строка статуса берётся из live-событий, а не из файлов.** Шаги Subagent-а Claude Code несут id его вызова Agent
+  (`parentToolUseId`), и у foreground, и у background; файл читается раз в несколько секунд и отставал бы. Item-ы
+  Subagent-а Codex приходят по собственному соединению Session с id его thread-а, и driver Codex отдаёт его команды,
+  изменения файлов и вызовы MCP как вызовы под этим id. Один модуль (`src/renderer/session/agent-status.ts`) превращает
+  события в строки, по одному событию за раз, а их время двигает один таймер окна. Строка видна, только пока дерево
+  говорит, что Subagent работает, поэтому шаг, так и не получивший ответа, не переживает Subagent-а.
 
 ### Implementation
 
@@ -566,6 +640,8 @@ Subagent-а Session на Codex файла нет, и отметки он не п
 | Скрытые записи, `hidden-subagents.json` в папке данных Project-а | `src/main/claude-home/hidden-subagents.ts` |
 | Ответ для Linked machine | `src/main/ipc/claude-home.ts` |
 | Состояние в renderer, свёртка, подписи | `src/renderer/claude-home/subagents.ts` |
+| Строка статуса работающего Subagent-а | `src/renderer/session/agent-status.ts`, `src/renderer/session/SubagentStatusLine.tsx`, `src/renderer/claude-home/subagents.ts` (`useSubagentLine`), `src/main/vendors/codex/items.ts` (`follow`) |
+| Шаги работающего Subagent-а | `src/renderer/session/store.ts` (`steps`), `src/renderer/session/fold.ts` (`subagentSteps`), `src/renderer/session/Transcript.tsx` |
 | Rail | `src/renderer/session/rail/SubagentsRail.tsx` |
 | Canvas | `src/renderer/canvas/sources/subagents.ts`, `src/renderer/canvas/nodes/SubagentNode.tsx` |
 
@@ -575,4 +651,6 @@ Subagent-а Session на Codex файла нет, и отметки он не п
 
 **Главные test-ы.** `test/unit/subagents.test.ts`, `test/contract/claude-home-subagents.test.ts`,
 `test/contract/claude-home-subagents-link.test.ts`, `test/unit/subagent-trees.test.tsx`, `test/unit/subagent-nodes.test.tsx`,
-`test/e2e/subagent-tree.spec.ts`.
+`test/e2e/subagent-tree.spec.ts`. Строка статуса и шаги работающего Subagent-а: `test/unit/subagent-nodes.test.tsx` (его
+Node, rail, его строка в transcript-е), `test/unit/subagent-steps.test.tsx`, `test/unit/codex-items.test.ts` и
+`test/contract/codex-session.test.ts` (шаги thread-а Subagent-а Codex).

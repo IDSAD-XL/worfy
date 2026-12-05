@@ -1,6 +1,6 @@
 # Product Session
 
-> Перевод [английской версии](../product-session.md), commit `same-pr`.
+> Перевод [английской версии](../product-session.md), commit `b845a725`.
 
 Product Session — Session, которая не пишет код, а советует Product owner-у: предлагает, спорит с планом, пишет черновики
 Epic-ов и записывает разговор на Mind map. Решает человек. На странице три раздела: Product Session описывает саму Session и
@@ -29,7 +29,8 @@ Product Session предлагает и никогда не ставит Epic в
 **Экран.** Session view у Product Session построен так, как его рисует прототип владельца. В шапке — фиолетовая метка
 «Product Session», «Product Session» и тема Mind map (пока темы нет — имя Project-а), Vendor, состояние, переключатель
 Session, доля принятых советов (см. последний раздел) и Interrupt. Доля видна, только когда у Project-а есть советы,
-решённые или нет. Model, Effort, Permissions, Cost, «Hide tools» и переключателя раскладки в ней нет. Тело — три части рядом:
+решённые или нет. Model, Effort, Permissions, Cost, «Hide tools», переключателя раскладки и «← Orchestrator» в ней нет: в
+шапке нет значка, вместо которого стояла бы эта стрелка, а место, которое она занимала, отдано доле. Тело — три части рядом:
 
 | Часть | Что в ней |
 |---|---|
@@ -78,7 +79,11 @@ Session, доля принятых советов (см. последний ра
   the work»; qmd — «Searching the docs». Subagent показывает свой тип и описание («Critic is reviewing: Review the
   roadmap draft»); что он делает внутри, строку не меняет. Незнакомый worfy tool — «Using <name>». Thinking и время
   между ответом tool-а и следующим шагом — «Thinking…»; ответ, пока он идёт, — «Writing the answer». Строка выводится
-  только из событий Session: советника о ней не спрашивают. Переключателя деталей нет.
+  только из событий Session: советника о ней не спрашивают. Переключателя деталей нет. Это строка главного потока Session
+  из того же модуля, который даёт строку статуса каждой Session и каждому Subagent-у ([Sessions](sessions.md)), а её время
+  идёт по одному общему таймеру окна. Свои у чата только вид строки и форма времени: «4 s», затем «1 m 15 s», тогда как
+  другие строки статуса пишут «· 1 min». Второй строки статуса в чате Product Session нет; её Node на Canvas показывает ту
+  же строку, что любой Session Node.
 - Поиск (⌘F) ищет только в том, что показывает чат, и только в прочитанных сообщениях: часть файла transcript-а за
   «Load earlier» не ищется, и строка поиска тогда пишет «Earlier messages not loaded».
 - В строке ввода — текст, Send, Interrupt во время хода и прикрепление файла или картинки. Pickers, context meter, чипа
@@ -212,7 +217,7 @@ checkout-а, если сообщение, чей скрипт запущен, е
 | `src/renderer/session/ProductRailPanels.tsx` | Панели Critic, Idea generator и Drafts полосы |
 | `src/renderer/session/product-session.ts` | `shownInProductChat`: какие строки показывает чат; какие пункты строки ввода убраны; `chatQueue`: очередь, как её рисует чат |
 | `src/renderer/session/Transcript.tsx`, `src/renderer/session/session.css` | Чат пузырями |
-| `src/renderer/session/advisor-status.ts`, `src/renderer/session/AdvisorStatus.tsx` | Строка статуса: шаг по последним событиям и его время |
+| `src/renderer/session/advisor-status.ts`, `src/renderer/session/agent-status.ts`, `src/renderer/session/AdvisorStatus.tsx`, `src/renderer/session/window-clock.ts` | Строка статуса: строка главного потока модуля статуса агента, по одному событию за раз, и её время по одному общему таймеру окна |
 | `src/renderer/session/QueuedMessages.tsx` | Сообщения очереди в конце чата, «Send queued» и «×» |
 | `src/renderer/session/MessageInput.tsx`, `src/renderer/session/transcript-find.ts` | Строка ввода в одну линию, поиск по показанным строкам |
 | `src/renderer/session/SplitDivider.tsx` | Разделитель |
