@@ -85,8 +85,9 @@ check "the tickets of a row are joined by a comma and a space" 'joined by a comm
 check "tickets of one wave do not block each other" 'Tickets of one wave do not wait for each other: none names another in its `Blocked by:` line'
 check "tickets of one wave share no file of their trail section" 'they share no file of their trail section'
 check "waves follow the order of dependencies" 'The waves follow the order of dependencies'
-check "with the tickets not cut yet, the section is published with the header row only" 'publish the section with the header row only'
-check "with the tickets not cut yet, /worfy:to-tickets fills the table from the Blocked by: lines" '`/worfy:to-tickets` fills the table once it has written them, from their `Blocked by:` lines; the preflight drops tickets that share files'
+check "with the tickets not cut yet, the section is published with the header and separator rows only" 'publish the section with the header and separator rows only'
+check "with the tickets not cut yet, /worfy:to-tickets fills the table from the Blocked by: lines" '`/worfy:to-tickets` fills the table once it has written them, from their `Blocked by:` lines'
+check "tickets that share files run one after the other" 'for "run wave N" the preflight runs tickets that share files one after the other'
 check "the table is what /worfy:epic-wave reads for row N" '`/worfy:epic-wave` takes the tickets of row N of this table'
 check "step 3 publishes the spec after step 4 fills the Waves section" 'fill its Waves section (step 4), then publish it'
 check "the template's hint says to replace the example rows" 'replace the example rows'
@@ -97,6 +98,19 @@ cut() { # cut DESCRIPTION PHRASE: the text of to-tickets carries PHRASE
     case "$CUT_FLAT" in *"$2"*) ok "to-tickets: $1" ;; *) bad "to-tickets: $1 — missing: $2" ;; esac
 }
 cut "after the local files, it fills the ## Waves table of the spec" 'fill the `## Waves` table of the spec'
+# The spec is where to-spec wrote it, under the tickets root (in Silent mode the Workflow folder outside the
+# repository), not the profile field as written: `--field tickets.spec` prints a path relative to nothing.
+SPEC_AT='`<tickets root>/<epic>/spec.md`'
+cut "the spec is the one under the tickets root" "the spec, $SPEC_AT"
+cut "bin/ticket root names the absolute tickets root, the Workflow folder in Silent mode" \
+    '(`"${CLAUDE_PLUGIN_ROOT}/bin/ticket" root` prints the absolute tickets root; in Silent mode the Workflow folder)'
+case "$CUT_FLAT" in
+    *'--field tickets.spec'*) bad "to-tickets: the spec path comes from --field tickets.spec, not from the tickets root" ;;
+    *) ok "to-tickets: the spec path does not come from --field tickets.spec" ;;
+esac
+TRACKER="$SKILLS/../bin/TICKETS.md"
+grep -qF -- "**Spec**: $SPEC_AT" "$TRACKER" && ok "TICKETS.md: the planning skills write the spec at $SPEC_AT" \
+    || bad "TICKETS.md: the Spec line no longer says $SPEC_AT"
 cut "the table is filled from the tickets' Blocked by: lines" "from the tickets' \`Blocked by:\` lines"
 cut "the row form is the one to-spec gives" 'ticket numbers joined by a comma and a space'
 cut "a ticket's wave comes after the waves of all its blockers" "a ticket's wave comes after the waves of all its blockers"

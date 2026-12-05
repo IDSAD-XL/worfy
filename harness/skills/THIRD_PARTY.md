@@ -66,8 +66,9 @@ pointers to the profile, the Agent review section of `code-review`, the manual-i
 - The spec template of `to-spec` has a section `## Waves`, a table `| Wave | Tickets | Why |`, and step 4 of its
   process says how to fill it: ticket numbers joined by a comma and a space, no `Blocked by:` edge and no shared file
   of the trail section inside one wave, waves in the order of dependencies; step 3 publishes the spec after step 4.
-  When the tickets are not cut yet, the section goes out with the header row only, and `to-tickets`, once it has
-  written the local ticket files, fills the table from their `Blocked by:` lines. `/worfy:epic-wave` takes row N of
+  When the tickets are not cut yet, the section goes out with the header and separator rows only, and `to-tickets`,
+  once it has written the local ticket files, fills the table of the spec at `<tickets root>/<epic>/spec.md` from
+  their `Blocked by:` lines. `/worfy:epic-wave` takes row N of
   that table on "run wave N of epic X" (`bin/tests/to-spec-waves.test.sh`).
 - `code-review` has a section of worfy's own, "When worfy runs you for Agent review", before "Why
   two axes": run over a pull request for worfy's Agent review, it writes its findings as a review
