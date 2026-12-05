@@ -46,10 +46,64 @@ Q30, Q56; истории 1, 2, 4, 5, 6, 7, 13, 21, 22, 23; «Волны», Wave 
 ## Готово, когда
 
 - [ ] Unit test-ы: выбор плиток, один ряд и сетка 2×2, 7 дней тишины, «+N».
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/project-panel-results.test.tsx` exit 0 · mac - · 0974e2de6e8a4b9037d1af6518c2e88d0f91c5da
 - [ ] Component test: плитка с картинкой и рисованная; клип со знаком ▶; Project без Code stories и Evidence — Results
       только с тем, что есть.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/project-panel-results.test.tsx` exit 0 · mac - · 0974e2de6e8a4b9037d1af6518c2e88d0f91c5da
 - [ ] Component test: открытие каждого вида — Card в деталях, скриншот поверх окна, Code story в её виде, прототип в
       программе по умолчанию.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/project-panel-results.test.tsx` exit 0 · mac - · 0974e2de6e8a4b9037d1af6518c2e88d0f91c5da
 - [ ] Component test: картинка результата в строке In work.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/project-panel-results.test.tsx` exit 0 · mac - · 0974e2de6e8a4b9037d1af6518c2e88d0f91c5da
 - [ ] Component test: окно Linked machine — «Preview on the other Machine» вместо картинок.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/project-panel-results.test.tsx` exit 0 · mac - · 0974e2de6e8a4b9037d1af6518c2e88d0f91c5da
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0; `ci-ok` зелёный на head PR.
+
+## Итог
+
+Раздел Results вкладки Work панели Project-а, между Needs you и In work; список — тот, что строит main (Ticket 03).
+
+- **Что показывает** — `src/renderer/project-panel/results-tiles.ts`, чистые функции: `shownTiles` берёт плитки
+  `resultTiles` (Ticket 03: Code story плиткой не бывает, скриншоты одного Ticket-а — одна плитка с `more`), четыре для
+  сетки 2×2 или две для одного ряда (`resultsLayoutOf`: ряд, когда просьб больше одной, Q30); новейшая плитка старше 7
+  дней — плиток нет. `ticketPicture` — картинка строки In work; `tileLabel` — что слышит screen reader (вид, название,
+  время, «N more screenshots»).
+- **Список в окне** — `results-store.ts`: `results.get` при первом участнике (Results или In work), `results.changed`
+  дальше, `results.close`, когда уходит последний; список, за которым никто не следит, не хранится.
+- **Картинка** — `ResultPicture.tsx`: скриншот из store Evidence с commit-ом строки (Ticket 04), тёмный снимок — через
+  `<source media="(prefers-color-scheme: dark)">`; клип — `<video preload="metadata">` и ▶; Card и прототип —
+  рисованная плитка (значок вида и название); файл, который не загрузился, — тоже рисованная; окно Linked machine —
+  «Preview on the other Machine». Там же `CardDetail`: картинка, когда менялась, к какому Ticket-у привязана, Session,
+  Open on Canvas.
+- **Открыть** — `open-result.tsx` (`openResult`) и `results-actions.ts`: Card — детали вместо разделов, «← Work» назад;
+  Open on Canvas — Canvas по центру на её Node, спрятанный или в архиве сначала возвращается (`showNode`), как команда
+  «go to» палитры; скриншот — `ImageOverlay` поверх окна, в теме worfy; клип — новый `ClipOverlay` в
+  `src/renderer/canvas/nodes/EvidencePreview.tsx` (без звука, с controls); прототип — `shell.openInEditor`, вопрос
+  задаёт main, как для любого `.html`; Code story — `openStoryFile` (файл) или `stories.saved` и `openMadeStory`
+  (кнопкой). В окне Linked machine прототип, скриншот и клип показывают toast «File is on <Machine>».
+- **In work** — `InWorkList` получил `pictureOf`; строка с картинкой ставит её слева от названия.
+- Feature page `docs/features/sessions.md` — абзац о Results и строка таблицы файлов; было «The next section is In
+  work», стало верно.
+- Tests: `test/unit/project-panel-results.test.tsx` (26). Сначала test-ы были красными: 17 из 26 (на macOS без учёта
+  регистра `./Results` находил `results.ts` — модуль переименован в `results-tiles.ts`), потом 5 (Project id без
+  метки Project-а не даёт адреса Evidence). Файл test-ов написан после первого наброска кода, а не до него.
+- Mutant-ы (8), все красные: ряд уже при одной просьбе; без правила 7 дней; без `<source>` тёмной темы; прототип
+  открывается и в окне Linked machine; нет `results.close`; картинка In work без сверки номера Ticket-а; Node Card-а
+  только по id Node-а (без `data.cardId`); скриншот поверх окна без выбора темы.
+
+Решено по ходу, где Ticket и spec молчат:
+
+- 7 дней считаются по новейшей плитке; если она моложе 7 дней, показываются новейшие плитки, и более старые тоже.
+- Card и прототип считаются «с картинкой» и для плиток, и для правила 7 дней: картинка у них будет (Ticket-ы 07, 08),
+  пока — рисованная.
+- Пока main не ответил, раздела нет; Project вовсе без результатов — заголовок Results без плиток.
+- Время на плитке — «3 h ago» под названием; точное время — в `dateTime` элемента `<time>`.
+- Картинка строки In work — только из Evidence (скриншот или клип); Card, привязанная к Ticket-у, картинки строке не
+  даёт, пока картинок Card-ов нет.
+- Скриншот поверх окна — без «Open in default app» (у матрицы Evidence он есть): путь файла от корня Project-а окно из
+  списка не знает.
+- Card без Node на Canvas: Open on Canvas пишет «No Node on the Canvas shows this Card.», вид не меняется.
+- Открытие Code story уже есть в `openResult`, но плиткой Code story не бывает: строка Code stories и Library — Ticket
+  06, им этот путь и нужен; test открывает её через `openResult`.
+- `test/unit/project-panel-needs-you.test.tsx` вне следа: он перечисляет разделы вкладки Work, Results внесён.
+- Перевод `docs/features/ru/` не правился (ADR-0088); полную страницу пишет Ticket 10.
