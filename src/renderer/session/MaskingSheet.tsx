@@ -1,6 +1,7 @@
-import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { CATEGORIES, enabledCategories, exactlyCategories, type MaskingCategory } from '../../shared/masking/categories'
 import { invoke } from '../ipc'
+import { Dialog } from '../theme/kit/Dialog'
 import { CATEGORY_LABELS, maskedPieces, type HeldPaste, type InputMasking } from './composer/masking-input'
 import './composer/masking.css'
 
@@ -17,7 +18,12 @@ import './composer/masking.css'
 //   value the send would mask but the sheet left open stands as a placeholder sent as is (Send as is of ticket 06), so
 //   the model gets it as the sheet showed and the field, and its draft, still hold no real value. Insert as is is the
 //   same with every category turned off: the model gets the original.
-// - Closing the sheet — Cancel, Escape — puts nothing in and asks main nothing more.
+// - The sheet is a modal window of the kit (theme/kit/Dialog.tsx): the focus stays in it, Esc anywhere closes it and
+//   reaches no key of the field (a busy agent is not interrupted), and the field is read-only while it is open, so the
+//   paste goes in place of the selection it was pasted over.
+// - Closing the sheet — Cancel, Esc, the backdrop — puts nothing in, even while main still masks the paste: the
+//   answer is dropped.
+// - The focus and Enter go to the button of the mode: Insert masked in Mask, Insert as is in Detect only.
 // - A shorter paste, and any paste while Masking turns no category on, goes as before, with no sheet.
 
 /** A value of the paste, as main found it. */
@@ -47,6 +53,9 @@ function pieces<V extends Value>(text: string, values: readonly V[], mark: (valu
   return out
 }
 
+const ACTION = 'w-masking__action'
+const PRIMARY = 'w-masking__action w-masking__action--primary'
+
 const lines = (text: string): string => {
   const count = text.split('\n').length
   return `${count} ${count === 1 ? 'line' : 'lines'}`
@@ -60,11 +69,16 @@ export function MaskingSheet({ sessionId, paste, masking, onInsert, onClose }: {
   const [on, setOn] = useState<ReadonlySet<MaskingCategory>>(byMessage)
   const [inserting, setInserting] = useState(false)
   const [review, setReview] = useState<Review | null>(null)
-  // Focused at once: Enter inserts masked, Escape cancels.
-  const insertMasked = useRef<HTMLButtonElement>(null)
+  // Closed — Cancel, Esc, the backdrop — while main masks the paste: its answer is dropped.
+  const open = useRef(true)
   useEffect(() => {
-    insertMasked.current?.focus()
+    open.current = true
+    return () => {
+      open.current = false
+    }
   }, [])
+  // The button of the mode has the focus and Enter: Insert as is in Detect only, which shows and sends as is.
+  const asIsFirst = mode === 'detect'
 
   const masked = (chosen: ReadonlySet<MaskingCategory>): MaskingCategory[] => CATEGORIES.filter((category) => chosen.has(category) || sendMasks.has(category))
   const asked = masked(on)
@@ -87,9 +101,10 @@ export function MaskingSheet({ sessionId, paste, masking, onInsert, onClose }: {
     setInserting(true)
     const by = masked(chosen)
     const text = by.length === 0 ? paste.text : await masking.paste(paste.text, exactlyCategories(by))
+    if (!open.current) return
     // The values the send would mask that the sheet left open: their placeholders, new in this paste, go as is.
-    const open = (category: MaskingCategory | null) => category !== null && sendMasks.has(category) && !chosen.has(category)
-    masking.keepAsIs([...new Set(maskedPieces(text).filter((piece) => open(piece.category) && !paste.text.includes(piece.placeholder)).map((piece) => piece.placeholder))])
+    const left = (category: MaskingCategory | null) => category !== null && sendMasks.has(category) && !chosen.has(category)
+    masking.keepAsIs([...new Set(maskedPieces(text).filter((piece) => left(piece.category) && !paste.text.includes(piece.placeholder)).map((piece) => piece.placeholder))])
     onInsert(text)
   }
   const toggle = (category: MaskingCategory) =>
@@ -98,12 +113,6 @@ export function MaskingSheet({ sessionId, paste, masking, onInsert, onClose }: {
       if (!next.delete(category)) next.add(category)
       return next
     })
-  const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
-    if (event.key !== 'Escape') return
-    event.preventDefault()
-    event.stopPropagation()
-    onClose()
-  }
 
   const counts = new Map<MaskingCategory, number>()
   for (const value of shown?.found ?? []) counts.set(value.category, (counts.get(value.category) ?? 0) + 1)
@@ -125,8 +134,15 @@ export function MaskingSheet({ sessionId, paste, masking, onInsert, onClose }: {
   )
 
   return (
-    // eslint-disable-next-line jsx-a11y/no-noninteractive-element-interactions -- the sheet's Esc: the key comes up from the controls inside.
-    <div className="w-masking__sheet" role="dialog" aria-label="Review the paste" data-testid="masking-sheet" onKeyDown={onKeyDown}>
+    // The kit's modal window: Esc and the backdrop close it, the focus stays in it, the page behind takes no key.
+    <Dialog
+      open
+      onClose={onClose}
+      label="Review the paste"
+      className="w-masking__sheet"
+      data-testid="masking-sheet"
+      initialFocus={(window) => window.querySelector<HTMLElement>('[data-default]')}
+    >
       <div className="w-masking__sheet-top">
         <span className="w-masking__heading">Review the paste</span>
         <span className="w-masking__note" data-testid="masking-sheet-summary">
@@ -134,7 +150,7 @@ export function MaskingSheet({ sessionId, paste, masking, onInsert, onClose }: {
         </span>
       </div>
       <div className="w-masking__sheet-mid">
-        <div className="w-masking__categories w-masking__sheet-side" aria-label="Categories of this paste">
+        <div className="w-masking__categories w-masking__sheet-side" role="group" aria-label="Categories of this paste">
           {CATEGORIES.filter((category) => counts.has(category)).map((category) => (
             <label key={category} className="w-masking__category" data-testid={`masking-sheet-category-${category}`}>
               <input type="checkbox" checked={on.has(category)} onChange={() => toggle(category)} />
@@ -167,13 +183,13 @@ export function MaskingSheet({ sessionId, paste, masking, onInsert, onClose }: {
         <button type="button" className="w-masking__action" onClick={onClose}>
           Cancel
         </button>
-        <button type="button" className="w-masking__action" disabled={inserting} onClick={() => void insert(new Set())}>
+        <button type="button" className={asIsFirst ? PRIMARY : ACTION} data-default={asIsFirst || undefined} disabled={inserting} onClick={() => void insert(new Set())}>
           Insert as is
         </button>
-        <button ref={insertMasked} type="button" className="w-masking__action w-masking__action--primary" disabled={inserting} onClick={() => void insert(on)}>
+        <button type="button" className={asIsFirst ? ACTION : PRIMARY} data-default={!asIsFirst || undefined} disabled={inserting} onClick={() => void insert(on)}>
           Insert masked
         </button>
       </div>
-    </div>
+    </Dialog>
   )
 }

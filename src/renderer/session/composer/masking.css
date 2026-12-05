@@ -159,20 +159,18 @@
   overflow-wrap: anywhere;
 }
 
-/* The review sheet of a long paste (MaskingSheet.tsx, ticket 07; variant B of the prototype): over the composer, the
-   categories at the side, the original and the text for the model side by side. */
+/* The review sheet of a long paste (MaskingSheet.tsx, ticket 07; variant B of the prototype): a modal window of the kit
+   (theme/kit/Dialog.tsx), the categories at the side, the original and the text for the model side by side. Its
+   border and shadow are the Settings window's (settings/settings.css): in the dark theme no shadow, the border alone. */
 .w-masking__sheet {
-  position: absolute;
-  right: 0;
-  bottom: calc(100% + var(--space-2));
-  left: 0;
-  z-index: 20;
   display: flex;
   flex-direction: column;
-  height: min(480px, 60vh);
+  width: min(1100px, calc(100vw - 40px));
+  height: min(560px, calc(100vh - 80px));
   border: 1px solid var(--border-strong);
-  border-radius: var(--radius-button);
+  border-radius: var(--radius-popover);
   background: var(--surface);
+  color: var(--text);
   box-shadow: var(--shadow-node);
 }
 

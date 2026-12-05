@@ -588,6 +588,8 @@ export function MessageInput({ nodeId, sessionId, busy, history, recipient, draf
       rows={1}
       value={text}
       disabled={disabled}
+      // A long paste in the review sheet (MaskingSheet.tsx) goes in place of the selection: the text waits for it.
+      readOnly={held !== null}
       onChange={(event) => {
         edit(event.target.value)
         readCaret(event.target)

@@ -343,13 +343,16 @@ shield and pastes as before, and `agent.send` refuses its Masking choices. Sessi
 typed text too, by the Project's settings or the shield's choice for it.
 
 **Review sheet of a long paste.** A pasted text of 300 characters or more — a dump, a report — does not go into the
-field at once while the message's Masking turns a category on: a review sheet opens over the composer. On the left
+field at once while the message's Masking turns a category on: a review sheet opens, a modal window. On the left
 stands the original with every value Masking finds marked, of every category, the Project's own words included; on the
 right, the text the model gets; at the side, the categories found with their counts. A category turned off or on there
 counts for this paste only, and the right side follows it. "Insert masked" puts the paste in masked by the sheet's
 categories; a value the send would mask but the sheet left open goes in as a placeholder sent as is, so the model gets
 the value and the field still holds no real value. "Insert as is" is the same with every category off: the model gets
-the original. "Cancel" or Esc puts nothing in. A shorter paste goes into the field masked at once, with no sheet.
+the original. The focus and Enter go to "Insert masked" in Mask and to "Insert as is" in Detect only. While the sheet
+is open the field takes no typing, and the paste goes in place of the selection it was pasted over. "Cancel", Esc or
+a click outside the window puts nothing in, also while main is still masking the paste; Esc never interrupts a busy
+agent then. A shorter paste goes into the field masked at once, with no sheet.
 
 **Comments on quotes.** In the Session view, text selected inside one agent answer, of Claude Code or Codex, can be
 commented on. A button next to the selection says "Comment ⇧⌘M"; a right click (a two-finger click on a trackpad) opens

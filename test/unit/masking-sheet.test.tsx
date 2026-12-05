@@ -28,7 +28,10 @@ const pasteOf = (length: number): string => `${DUMP}${'2026-12-01 12:00:01 INFO 
 let project: ProjectMasking
 let table: PlaceholderTable
 let sent: OutgoingMessage[]
+/** While set, main answers a paste only once it settles. */
+let pasteHeld: Promise<void> | null = null
 const asked: string[] = []
+let mounts = 0
 
 const only = (categories: readonly MaskingCategory[]): MaskingSettings => ({ level: 'off', categories: Object.fromEntries(categories.map((category) => [category, true])), mode: 'detect' })
 
@@ -58,11 +61,13 @@ beforeEach(() => {
   localStorage.clear()
   asked.length = 0
   sent = []
+  pasteHeld = null
   project = { level: 'secrets', mode: 'mask' }
   table = new PlaceholderTable()
   ;(globalThis as { worfy?: WorfyBridge }).worfy = {
     invoke: async (channel: string, input: Record<string, unknown>) => {
       asked.push(channel)
+      if (channel === 'agent.maskPaste' && pasteHeld !== null) await pasteHeld
       try {
         return Promise.resolve({ ok: true, value: answer(channel, input) })
       } catch (error) {
@@ -79,20 +84,22 @@ afterEach(() => {
   vi.restoreAllMocks()
 })
 
-async function mount() {
+async function mount({ busy = false, onInterrupt = () => undefined }: { busy?: boolean; onInterrupt?: () => void } = {}) {
   const { MessageInput } = await import('../../src/renderer/session/MessageInput')
   render(
     <MessageInput
       sessionId="s"
-      draft="chat:p-00000001/node-1"
-      busy={false}
+      // A draft key of its own: a draft a test before this one still has to write (drafts.ts writes after a delay, in a
+      // module vi.resetModules left behind) never reaches this field.
+      draft={`chat:p-00000001/node-${++mounts}`}
+      busy={busy}
       history={[]}
       recipient="Session"
       onSend={(message) => {
         sent.push(message)
         return Promise.resolve(null)
       }}
-      onInterrupt={() => undefined}
+      onInterrupt={onInterrupt}
     />,
   )
   const field = screen.getByRole('textbox', { name: 'Message Session' }) as HTMLTextAreaElement
@@ -211,5 +218,96 @@ describe('the review sheet of a long paste', () => {
     expect(field.value).toBe('')
     expect(asked).not.toContain('agent.maskPaste')
     expect(table.snapshot().values).toEqual({})
+  })
+})
+
+describe('the sheet is modal (review round 1)', () => {
+  it('is a modal window of the kit, and the field takes no typing while it is open', async () => {
+    const { field, paste } = await mount()
+    await paste(pasteOf(300))
+    const sheet = await openSheet()
+    expect(sheet.getAttribute('aria-modal')).toBe('true')
+    expect(sheet.hasAttribute('data-kit-dialog')).toBe(true)
+    expect(field.readOnly).toBe(true)
+    await click(within(sheet).getByRole('button', { name: 'Cancel' }))
+    expect(field.readOnly).toBe(false)
+  })
+
+  it('puts the paste in place of the selection the field had', async () => {
+    const { field, paste } = await mount()
+    await act(async () => {
+      fireEvent.change(field, { target: { value: 'abc def ghi' } })
+    })
+    await act(async () => {
+      field.setSelectionRange(4, 7)
+      fireEvent.select(field)
+    })
+    const text = pasteOf(300)
+    await paste(text)
+    const sheet = await openSheet()
+    await click(within(sheet).getByRole('button', { name: 'Insert masked' }))
+    await vi.waitFor(() => expect(field.value).toBe(`abc ${text.replace(KEY, '‹API_KEY_1›')} ghi`))
+  })
+
+  it('Esc with the focus in the field closes the sheet and leaves a busy agent running', async () => {
+    const interrupted = vi.fn()
+    const { field, paste } = await mount({ busy: true, onInterrupt: interrupted })
+    await paste(pasteOf(300))
+    await openSheet()
+    await act(async () => {
+      field.focus()
+      fireEvent.keyDown(field, { key: 'Escape' })
+    })
+    expect(screen.queryByRole('dialog', { name: 'Review the paste' })).toBeNull()
+    expect(interrupted).not.toHaveBeenCalled()
+    expect(field.value).toBe('')
+  })
+
+  it('a paste cancelled while main masks it never lands in the field', async () => {
+    let release = () => undefined as void
+    pasteHeld = new Promise<void>((done) => {
+      release = done
+    })
+    const { field, paste } = await mount()
+    await paste(pasteOf(300))
+    const sheet = await openSheet()
+    await click(within(sheet).getByRole('button', { name: 'Insert masked' }))
+    await click(within(sheet).getByRole('button', { name: 'Cancel' }))
+    expect(screen.queryByRole('dialog', { name: 'Review the paste' })).toBeNull()
+    await act(async () => {
+      release()
+      await pasteHeld
+    })
+    await act(async () => {
+      await new Promise((done) => setTimeout(done, 0))
+    })
+    expect(field.value).toBe('')
+  })
+
+  it('takes the focus to the button of the mode: Insert masked in Mask, Insert as is in Detect only', async () => {
+    const { paste } = await mount()
+    await paste(pasteOf(300))
+    const sheet = await openSheet()
+    expect(document.activeElement).toBe(within(sheet).getByRole('button', { name: 'Insert masked' }))
+  })
+
+  it('in Detect only the focus is on Insert as is', async () => {
+    project = { level: 'secrets', mode: 'detect' }
+    const { paste } = await mount()
+    await paste(pasteOf(300))
+    const sheet = await openSheet()
+    expect(document.activeElement).toBe(within(sheet).getByRole('button', { name: 'Insert as is' }))
+  })
+})
+
+describe('Masking off', () => {
+  it('opens no sheet for a long paste: it goes into the field as it is', async () => {
+    project = { level: 'off', mode: 'mask' }
+    const { field, paste } = await mount()
+    const text = pasteOf(400)
+    await paste(text)
+    await vi.waitFor(() => expect(field.value).toBe(text))
+    expect(screen.queryByRole('dialog', { name: 'Review the paste' })).toBeNull()
+    expect(asked).not.toContain('agent.maskReview')
   })
 })
