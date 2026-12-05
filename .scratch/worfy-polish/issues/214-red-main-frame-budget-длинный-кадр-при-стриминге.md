@@ -59,6 +59,7 @@ contract test, 469635698 — панель Needs you). Сценарий расш�
 - [ ] Исправление в коде; unit или component test на исправленное место, красный до правки.
 - [ ] Бюджет 200 ms и timeout-ы test-а не изменены.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/frame-budget.test.ts` exit 0 (33 tests; judgeFrames still red past 200 ms, the diff leaves FRAME_BUDGET and test.setTimeout alone) · mac - · 2e01b6524
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/frame-budget.test.ts` exit 0 (36 tests; judgeFrames still red past 200 ms, the diff leaves FRAME_BUDGET and test.setTimeout alone) · mac - · 58237c7af
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0; `ci-ok` зелёный на head PR.
 
 ## Итог
@@ -78,9 +79,8 @@ contract test, 469635698 — панель Needs you). Сценарий расш�
 | 47527123176 (зелёный) | 40.9 | 50.1 | 98.1 | 38.2 |
 
 Длинный кадр бывает во всех трёх частях, то есть он не привязан к одному виду (Canvas, Session view, Ticket card).
-В красных run-ах до 1 % кадров длиннее 100 ms (p99 69–135 ms), в зелёном — ни одного. Значит, это не один редкий
-случай, а хвост одной и той же работы, которая иногда растягивается за 200 ms. Что именно это за работа, лог не говорит:
-test печатал только p95, p99 и максимум каждой части.
+В красных run-ах кадров длиннее 100 ms около 1 %, а в двух run-ах больше (p99 115.7 и 134.9 ms). В зелёном таких кадров
+нет. Одна ли это работа во всех длинных кадрах, лог не говорит: test печатал только p95, p99 и максимум каждой части.
 
 **Что проверено по коду.** Самая большая работа renderer-а на этой fixture — ответ `claudeHome.subagentsPushed` о
 тяжёлой Session: main присылает его примерно раз в секунду, пока writer fixture пишет в файлы её Subagent-ов
@@ -93,14 +93,16 @@ test печатал только p95, p99 и максимум каждой ча�
 
 **Что добавляет PR.** Каждый кадр streaming run-а от 100 ms (`SLOW_FRAME_MS`) печатается строкой
 `[frames] slow frame of … ms in part … at <время>` вместе с тем, что пришло в этом кадре:
-- события окна: все event channel-ы из `src/shared/ipc/`, `agent.event` — по типу события;
+- события окна: `agent.event` — в окне, по типу события; все остальные channel-ы — в main, по имени, в момент
+  отправки (`<channel> (sent)`). В окне на них нет listener-а: bridge копирует payload каждому listener-у в потоке
+  renderer-а, а ответ о Subagent-ах — около 2.4 MB в секунду (review раунда 1);
 - long animation frame-ы renderer-а (`PerformanceObserver`, тип `long-animation-frame`): длина, blocking, render,
   style и layout, три самых долгих script-а с тем, кто их вызвал, и местом в bundle;
 - блоки main thread больше 200 ms из лога watchdog-а (`<data folder>/diagnostics/main-thread.log`, worfy-perf 03).
 
 Кадр без long animation frame значит, что поток renderer-а был свободен и кадр ждал другой процесс. Следующий красный
 CI run этой строкой назовёт виновника. Код строк — `test/e2e/frame-budget.ts` (`slowFrameLines`, `watchInWindow`,
-`seenInWindow`, `eventChannelNames`), unit test-ы — `test/unit/frame-budget.test.ts`, красные до правки.
+`seenInWindow`, `watchSentInMain`, `sentInMain`), unit test-ы — `test/unit/frame-budget.test.ts`, красные до правки.
 
 Бюджет 200 ms, судья кадров и timeout-ы не менялись. Записи в `test/perf/known/frames/` нет.
 
