@@ -1,7 +1,7 @@
 # 05 — Конец Wave: отчёт печатает готовую команду следующей Wave
 
 Type: task
-Status: open
+Status: claimed 2026-12-05T02:43Z
 Blocked by: —
 Source: [spec.md](../spec.md), «Ticket-ы», строка 05; «Решения по реализации» («Конец Wave»); история 13; «Волны», Wave 1
 

@@ -328,6 +328,27 @@ const heldLines = open
     )
 const done = tickets.filter((t) => t.state === "done").length
 
+// The next wave as one line: the command epic-wave accepts ("tickets NN, NN of epic X", step-1-preflight.md), never
+// cut, so the line can be pasted whole; with no ticket ready, what the next wave waits for instead.
+function nextLine() {
+    if (ready.length) return `/worfy:epic-wave tickets ${ready.map((t) => pad2(t.num)).join(", ")} of epic ${epic}`
+    if (done === tickets.length) return "no command: every ticket of the epic is done"
+    const nums = (list) => cut([...new Set(list)].sort((a, b) => a - b).map(pad2).join(", "), 400)
+    if (!open.length) {
+        const left = tickets.filter((t) => t.state !== "done").map((t) => t.num)
+        return `no command: no ticket is left to start — the epic is done when ${nums(left)} ${left.length > 1 ? "are" : "is"} done`
+    }
+    // A held ticket waits for its blockers that are not done; an open blocker that is not in work is held itself, so
+    // the line names what it waits for in turn — unless every blocker is such a ticket (a cycle), then all of them.
+    const blockers = open.filter((t) => t.blockedParsed).flatMap((t) => t.blockedNums.filter((n) => stateOf.has(n) && stateOf.get(n) !== "done"))
+    const outside = blockers.filter((n) => stateOf.get(n) !== "open" || inWork.has(n))
+    const parts = []
+    if (blockers.length) parts.push(`wait for ${nums(outside.length ? outside : blockers)} to be done`)
+    const unreadBlocked = open.filter((t) => !t.blockedParsed)
+    if (unreadBlocked.length) parts.push(`fix Blocked by of ${nums(unreadBlocked.map((t) => t.num))}`)
+    return `no command: no ticket is ready — ${parts.join("; ")}`
+}
+
 const journal = []
 if (!project) journal.push(`none: no project name (profile --name exit ${name.code})`)
 else if (!newestRun) journal.push(`none: no run folder of ${epic} in ${runsDir}`)
@@ -371,6 +392,7 @@ function render(max) {
     say("")
     say("## Next wave")
     say(ready.length ? `ready (open, not in work, every blocker done): ${cut(ready.map((t) => pad2(t.num)).join(", "), 400)}` : "ready: none")
+    say(nextLine())
     for (const l of capped(heldLines)) say(l)
     say(`done ${done}/${tickets.length}`)
     say("")
