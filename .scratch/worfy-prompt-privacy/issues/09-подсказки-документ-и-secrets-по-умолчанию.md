@@ -1,7 +1,8 @@
 # 09 — Подсказки о границах, документ функции и «Secrets» по умолчанию у всех Project-ов
 
 Type: task
-Status: claimed 2026-12-05T06:55Z
+Status: done 2026-12-05T09:14Z
+PR: #2666
 Branch: worfy-prompt-privacy/09
 Blocked by: 06, 07
 Source: [spec.md](../spec.md), «Ticket-ы», строка 9; «Решения по реализации» → «Интерфейс» (подсказки о границах,
@@ -43,12 +44,16 @@ Source: [spec.md](../spec.md), «Ticket-ы», строка 9; «Решения �
 
 - [ ] Contract test: новый Project и каждый Project, подключённый до этого Ticket-а, получают уровень «Secrets».
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/masking-settings.test.ts` exit 0 · mac - · ee0fdb2cebaa04f80f4a98c22acc1c0c87abd9c9
+  - evidence: review pass · PR #2666 · - - · fee931824d473174207eb1cfa3a53539e99f549c
 - [ ] Unit test-ы: подсказки в меню щита есть; картинка в поле ввода показывает «Images are not checked»; `@`-файл
       показывает предупреждение.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/masking-input-field.test.tsx test/unit/project-settings-masking.test.tsx` exit 0 · mac - · ee0fdb2cebaa04f80f4a98c22acc1c0c87abd9c9
+  - evidence: review pass · PR #2666 · - - · fee931824d473174207eb1cfa3a53539e99f549c
 - [ ] Документ функции (en и ru) и строка в `docs/features/README.md` влиты.
   - evidence: commit pass · worfy-prompt-privacy/09: Secrets by default, boundary hints and the Masking feature page · - - · ee0fdb2cebaa04f80f4a98c22acc1c0c87abd9c9
+  - evidence: review pass · PR #2666 · - - · fee931824d473174207eb1cfa3a53539e99f549c
 - [ ] Все Ticket-ы Epic-а закрыты; планка Q4 (Ticket 01) зелёная в CI; Windows verdict хранилища (Ticket 04) получен.
+  - evidence: review pass · PR #2666 · - - · fee931824d473174207eb1cfa3a53539e99f549c
 - [ ] (вручную) Сделай: в Stable worfy в Session Claude Code вставь лог с ключом, дамп и письмо клиента, отправь →
       Должно быть: в transcript-е агента нет ни одного настоящего значения (поиск по файлу); чат показывает настоящие
       значения; после перезапуска worfy — тоже.
@@ -59,6 +64,7 @@ Source: [spec.md](../spec.md), «Ticket-ы», строка 9; «Решения �
 - [ ] (вручную) Владелец принял Epic.
   - needs: mac stable
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0; `ci-ok` зелёный на head PR.
+  - evidence: ci-check pass · https://github.com/IDSAD-XL/worfy/actions/runs/47492869379/job/145593696180 · ci - · fee931824d473174207eb1cfa3a53539e99f549c
 
 ## Итог
 

@@ -1,7 +1,8 @@
 # 212 — `/worfy:to-tickets` пишет файлы Ticket-ов в tickets root, а не в `.scratch/` репозитория
 
 Type: task
-Status: claimed 2026-12-05T06:04Z
+Status: done 2026-12-05T09:14Z
+PR: #2663
 Blocked by: 209
 Source: review PR #2653 (worfy-polish 209), раунд 3, находка вне diff; вердикт 2653-r3
 
@@ -35,8 +36,10 @@ Silent mode tickets root — Workflow folder вне репозитория (`har
 - [ ] Shell test: фраза шага 5 называет tickets root и `bin/ticket root`, жёсткого `.scratch/<feature-slug>/issues/`
       в тексте нет; test красный до правки.
   - evidence: test-run pass · `bash harness/bin/tests/to-spec-waves.test.sh` exit 0 (red before the edit: 2 failed) · mac - · 43414cfdd87ecd97a7982b70f4039ad98323dd12
+  - evidence: review pass · PR #2663 · - - · 5ee55664adc8c5bd2a82ddedfd5c63df5006080f
 - [ ] `pnpm lint` и contract test третьих skill-ов с exit 0; `ci-ok` зелёный.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/harness-third-party-skills.test.ts` exit 0; `pnpm lint` exit 0 · mac - · 43414cfdd87ecd97a7982b70f4039ad98323dd12
+  - evidence: ci-check pass · https://github.com/IDSAD-XL/worfy/actions/runs/47487942885/job/145577983448 · ci - · 5ee55664adc8c5bd2a82ddedfd5c63df5006080f
 
 ## Итог
 

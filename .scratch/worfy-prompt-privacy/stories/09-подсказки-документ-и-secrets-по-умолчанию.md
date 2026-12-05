@@ -158,3 +158,28 @@ Code: `src/renderer/session/MessageInput.tsx:498-498` · key lines: 498
    - Ответ: когда Masking сообщения не включает ни одной категории (Off у Project-а и у щита) или поле без Masking
      (окно Linked machine).
    - Строки: `src/renderer/session/composer/Masking.tsx:126-126`
+
+## 8. Что нашёл review и что осталось
+
+> VERIFIED
+>
+> Round 1 of worfy-prompt-privacy 09 (boundary hints, the Masking feature page, and «Secrets» as the default level of every Project), head fee931824, depth medium, two lenses (correctness with test coverage, docs). No high or med finding. The default holds on every read path: main reads the setting through `projectMasking` (src/shared/projects/action-templates.ts:307) and every send — Autopilot, an Action, Link — goes through `Session.send` → `appSessionMasking` (app-registry.ts:80); the renderer takes the level from main; Off stays only outside a Project (masking-input.ts:177); a saved Off reads as Off; a missing field is not written to disk. No message an existing e2e spec or agent-script fixture sends holds anything the «Secrets» detectors catch, and a Project's own word list is empty by default. The page matches the code: categories and levels (categories.ts:18-25), detectors, the 4 MB file limit (masking.ts:50), the 1-hour table (store.ts:31), the slash-command rule (masking.ts:154-178), the 300-character sheet threshold (masking-input.ts:240); RU says what EN says; headers and README rows follow docs/features/README.md.
+>
+> Noted (low):
+> - Masking.tsx:116 — the @-file hint fires on code (`@types/node`, a Python decorator `@app.route("/login")`), and misses a path in backticks.
+> - Masking.tsx:129 — «Masking reads the text of a message only» is not exact: an attached text file is masked too (main/agent/session/masking.ts:19,448). «Masking does not read images» would be.
+> - MessageInput.tsx:618 — the hint in the Product Session field has no test (a mutant without it stays green).
+> - masking.md:68 and sessions.md:345 quote the image hint shorter than the UI string, and say «for each file» where the UI shows one line listing the files.
+> - masking.md:61 — the review sheet opens only when Masking is ready and has a category on (`opensSheet`, masking-input.ts:252).
+> - Open question, outside this PR: a Linked machine on a build before this change reads a missing field as Off, while «Project settings» on this machine shows «Secrets».
+>
+> Mutants: 4/5 red (`projectMasking` ignoring the saved choice; the regex without the space before `@`; hints with Masking off; an image not counted); the fifth is the Product Session field above. Commands (reviewers, head fee931824): masking and app-registry tests exit 0 (125); shared-registry tests exit 0 (369); check-feature-docs exit 0 (43 pages); feature-docs-lag exit 0.
+>
+> Review depth: medium — ticket «Кто:» line
+> Review tokens: 242402
+
+Code: `src/shared/projects/action-templates.ts:307-307` · key lines: 307
+
+```ts
+  return settings.masking ?? DEFAULT_MASKING
+```

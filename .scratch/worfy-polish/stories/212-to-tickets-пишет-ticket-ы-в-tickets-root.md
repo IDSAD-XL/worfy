@@ -73,3 +73,34 @@ grep -qF -- "**Ticket of the map**: \`<tickets root>/<epic>/issues/NN-slug.md\`"
 2. Что сделает test красным, если кто-то поменяет место Ticket-ов карты в `bin/TICKETS.md`, а skill оставит прежним?
    - Ответ: проверка строки «Ticket of the map»: она ищет в `bin/TICKETS.md` тот же путь `<tickets root>/<epic>/issues/`.
    - Строки: `harness/bin/tests/to-spec-waves.test.sh:122-124`
+
+## 5. Что нашёл review и что осталось
+
+> VERIFIED
+>
+> Round 1 of worfy-polish 212 (`/worfy:to-tickets` writes Ticket files into the tickets root, not into the repository's `.scratch/`), head 5ee55664a, depth low, one lens (correctness with test coverage). No high or med finding. Step 5 of harness/skills/to-tickets/SKILL.md:62 now writes `<tickets root>/<epic>/issues/<NN>-<slug>.md` and says that `bin/ticket root` prints the absolute tickets root (the Workflow folder outside the repository in Silent mode); this matches «Ticket of the map» in harness/bin/TICKETS.md:482. The new sha256 in test/contract/harness-third-party-skills.test.ts equals the file's shasum; the THIRD_PARTY.md entry for line 62 describes the change. No other instruction under harness/ still writes Tickets into `.scratch/<…>/issues/`.
+>
+> Noted (low, outside the diff): harness/bin/TICKETS.md:9 still defines a Ticket as `<repo>/.scratch/<epic>/issues/NN-slug.md`, which does not hold in Silent mode; old text, not introduced here.
+>
+> Mutants: 2/2 red (hard `.scratch/<feature-slug>/issues/` back in the skill — 2 FAIL; the `bin/ticket root` note removed — 1 FAIL). Commands (reviewer, head 5ee55664a): to-spec-waves.test.sh exit 0 (42); plugin-neutral.test.sh exit 0 (38); vitest harness-third-party-skills contract test exit 0 (54).
+>
+> Review depth: low — ticket «Кто:» line
+> Review tokens: 71309
+
+Code: `harness/skills/to-tickets/SKILL.md:62-62` · key lines: 62
+
+```md
+- **Local files** → write one file per ticket under `<tickets root>/<epic>/issues/<NN>-<slug>.md` (`"${CLAUDE_PLUGIN_ROOT}/bin/ticket" root` prints the absolute tickets root; in Silent mode the Workflow folder), numbered from `01` in dependency order (blockers first). Each file's `Blocked by:` line lists the numbers of the tickets it depends on (`Blocked by: 01, 03`), or says `None — can start immediately`. Use the per-ticket file template below: one ticket per file, never a single combined file; its `## Done when` heading is the heading `tickets.done_section` of the profile (`"${CLAUDE_PLUGIN_ROOT}/bin/profile" --field tickets.done_section`). Then fill the `## Waves` table of the spec, `<tickets root>/<epic>/spec.md`, from the tickets' `Blocked by:` lines: one row `| <wave> | <tickets> | <why> |` per wave, counted from 1, ticket numbers joined by a comma and a space (`05, 06`); a ticket's wave comes after the waves of all its blockers, and tickets of one wave do not block each other. `/worfy:epic-wave` runs row N on "run wave N of epic X".
+```
+
+Code: `harness/bin/TICKETS.md:482-482` · key lines: 482
+
+```md
+- **Ticket of the map**: `<tickets root>/<epic>/issues/NN-slug.md`, numbered from `01`, with the
+```
+
+Code: `harness/bin/TICKETS.md:9-9` · key lines: 9
+
+```md
+A unit of work. The file `<repo>/.scratch/<epic>/issues/NN-slug.md`.
+```
