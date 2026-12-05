@@ -139,6 +139,7 @@
         "test/e2e/browser-viewport.spec.ts",
         "test/e2e/browser-webview-guard.spec.ts",
         "test/e2e/browser.spec.ts",
+        "test/e2e/card-snapshot-spike.spec.ts",
         "test/e2e/controls.spec.ts",
         "test/e2e/layers-menu.spec.ts",
         "test/e2e/layers-popover.spec.ts",
