@@ -60,11 +60,13 @@ contract test, 469635698 — панель Needs you). Сценарий расш�
   - evidence: review pass · PR #2680 · - - · 862aef219cb313976e15d40c884175489d71a564
 - [ ] Исправление в коде; unit или component test на исправленное место, красный до правки.
   - evidence: review pass · PR #2680 · - - · 862aef219cb313976e15d40c884175489d71a564
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/session-node-views.test.tsx` exit 0 (3 tests; 2 red before the fix in src/renderer/session/node-sessions.ts) · mac - · 13aa5113e5a6aac283196694ab13e863ec40e317
 - [ ] Бюджет 200 ms и timeout-ы test-а не изменены.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/frame-budget.test.ts` exit 0 (33 tests; judgeFrames still red past 200 ms, the diff leaves FRAME_BUDGET and test.setTimeout alone) · mac - · 2e01b6524
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/frame-budget.test.ts` exit 0 (36 tests; judgeFrames still red past 200 ms, the diff leaves FRAME_BUDGET and test.setTimeout alone) · mac - · 58237c7af
   - evidence: review pass · PR #2680 · - - · 862aef219cb313976e15d40c884175489d71a564
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/frame-budget.test.ts` exit 0 (41 tests; FRAME_BUDGET, judgeFrames and test.setTimeout unchanged by the diff) · mac - · e8741465c872cfcd6d5c0615dbcca20330b01f55
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/frame-budget.test.ts` exit 0 (41 tests; FRAME_BUDGET, judgeFrames and test.setTimeout unchanged by the diff) · mac - · 13aa5113e5a6aac283196694ab13e863ec40e317
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0; `ci-ok` зелёный на head PR.
   - evidence: ci-check pass · https://github.com/IDSAD-XL/worfy/actions/runs/47537989955/job/145732627560 · ci - · 862aef219cb313976e15d40c884175489d71a564
   - evidence: gate pass · `gate fast` exit 0 · mac - · e8741465c872cfcd6d5c0615dbcca20330b01f55
@@ -120,35 +122,68 @@ CI run этой строкой назовёт виновника. Код стр�
 
 **Что показал красный run.** Push run 47560449178 (80c5e7b1c), job `macos-e2e (1/3)`, test упал в попытке и в retry:
 streaming max 332.2 ms, p99 134.3 ms, machine speed 82.1 ms. В двух попытках 17 строк `slow frame` (100–332 ms, во всех
-трёх частях). В них 25 long animation frame-ов renderer-а: у 24 blocking 0 ms, у одного 19 ms; render не больше 25 ms;
-script-а нет ни в одном. В main блоков больше 200 ms нет. События в этих кадрах: чаще никаких, иначе
-`sessions.changed (sent)` и `agent.event`; `claudeHome.subagentsPushed (sent)` нет ни в одном медленном кадре. Кроме того,
-в retry пустой Canvas без стриминга (`empty 3`) дал кадр 141.2 ms.
+трёх частях). В них 23 разных long animation frame-а renderer-а (два названы в двух строках каждый): blocking 0 ms у всех,
+кроме одного с 19 ms; render не больше 25 ms; script-а нет ни в одном. В main блоков больше 200 ms нет. События в этих
+кадрах: чаще никаких, иначе `sessions.changed (sent)` и `agent.event`; `claudeHome.subagentsPushed (sent)` нет ни в одном
+медленном кадре.
 
-**Что из этого следует.** blocking long animation frame-а — сумма того, на сколько каждая задача потока renderer-а в этом
-кадре длиннее 50 ms (render прибавляется к самой длинной). blocking 0 ms значит, что ни одна задача потока не шла 50 ms и
-дольше. Пауза сборки мусора этого потока идёт внутри задачи (внутри script-а или своей задачей V8), поэтому пауза на
-130–330 ms дала бы blocking больше 0. Значит, длинный кадр не от script-а и не от сборки мусора в потоке renderer-а:
-поток почти всё время кадра ждал. Main тоже не держал кадр 200 ms и больше. Остаются процессы и потоки, которых запись не
-видела: процесс GPU (композиция и растеризация, на виртуальной машине runner-а возможно программная), поток compositor-а
-или растеризации renderer-а, либо кадр просто не запросили (источник кадров runner-а). Кадр 141.2 ms на пустом Canvas
-говорит о том же: такой кадр бывает и без данных heavy-user fixture.
+**Что из этого следует, а что нет.** blocking long animation frame-а — сумма того, на сколько каждая задача потока
+renderer-а в этом кадре длиннее 50 ms (render прибавляется к самой длинной). blocking 0 ms значит только, что ни одна
+задача потока не шла 50 ms и дольше. Много задач по 20–45 ms, script-ы короче 5 ms (Chromium их не называет), разбор IPC и
+шаги сборки мусора тоже дают blocking 0. Поэтому ни «поток ждал», ни «не сборка мусора» эти строки не доказывают. Кадр
+141.2 ms пустого Canvas (`empty 3` в retry) — из отдельного запуска, без fixture и без строк long animation frame и CPU:
+он показывает только, что такой кадр бывает и без fixture.
 
-Гипотеза о сборке мусора из-за ответа о Subagent-ах (около 2.4 MB раз в секунду, по словам Orchestrator-а до 40 MB) этими
-данными не подтверждается: blocking 0 ms и ни одного `claudeHome.subagentsPushed` в медленных кадрах. Перевод этого ответа
-на patch-и — PR #2700 (worfy-polish 216). Он уменьшает работу renderer-а, но по этим данным длинный кадр не убирает.
+Гипотеза о сборке мусора из-за ответа о Subagent-ах этими данными не подтверждается и не опровергается; ни одного
+`claudeHome.subagentsPushed` в медленных кадрах нет. Перевод этого ответа на patch-и — PR #2700 (worfy-polish 216), он уже
+в `main`.
 
-**Что добавляет PR.** Пока идёт streaming run, main раз в 100 ms (`CPU_SAMPLE_MS`) берёт `app.getAppMetrics()` и
+**Что добавляет PR: запись CPU.** Пока идёт streaming run, main раз в 250 ms (`CPU_SAMPLE_MS`; в первом раунде 100 ms) берёт `app.getAppMetrics()` и
 запоминает накопленное время CPU каждого процесса (`cumulativeCPUUsage`, не `percentCPUUsage`: его сбрасывает любой
 другой вызов, например индикатор памяти). Строка медленного кадра получает часть
 `cpu over the <N> ms around it: gpu …%, renderer …%, main …%, utility …%` — доля одного ядра у каждого вида процесса между
 последним замером до кадра и первым после него. Одна строка `[frames] gpu feature status: …` печатает
-`app.getGPUFeatureStatus()`: композиция и растеризация на GPU или программные. Как читать следующий красный run: процесс
-GPU около 100 % — кадр ждал GPU; renderer заметно занят при пустом потоке renderer-а — compositor или растеризация в
-renderer-е; все низкие — кадр не запросили, это runner. Код — `test/e2e/frame-budget.ts` (`watchCpuInMain`, `cpuInMain`,
-`cpuIn`, `gpuStatusLine`), вызов — `test/e2e/frame-budget.spec.ts`, unit test-ы — `test/unit/frame-budget.test.ts`,
-красные до правки; три мутанта (выбор замера до кадра, `setInterval`, процесс без замера до кадра) убиты.
+`app.getGPUFeatureStatus()`: композиция и растеризация на GPU или программные. Как читать: процесс GPU около 100 % —
+кадр ждал GPU; renderer заметно занят без long task-а его потока — короткие задачи потока renderer-а или его потоки
+compositor-а и растеризации; все низкие — кадр не запросили. Код — `test/e2e/frame-budget.ts` (`watchCpuInMain`,
+`cpuInMain`, `cpuIn`, `gpuStatusLine`), вызов — `test/e2e/frame-budget.spec.ts`, unit test-ы —
+`test/unit/frame-budget.test.ts`, красные до правки. Мутанты убиты: выбор замера до кадра, `setInterval`, процесс без
+замера до кадра, сумма нескольких процессов одного вида (fixture теперь с двумя процессами `Tab`).
 
-Пункт 2 (исправление в коде) не сделан: исправлять в renderer-е нечего, пока не названо, чего ждал кадр. Бюджет 200 ms,
-судья кадров и timeout-ы не менялись. Записи в `test/perf/known/frames/` нет. Ticket остаётся открытым до следующего
-красного run-а с этими строками.
+### Второй раунд PR #2702: что показала запись CPU и исправление
+
+**Что показал CI run 47567562966 на head PR.** Четыре попытки (две в каждом запуске job-а): max 400.8, 301.7, 1249.5 и
+216.7 ms, p99 132.5, 102.5, 264 и 84.5 ms. GPU работает на железе: `gpu_compositing enabled`, `rasterization enabled`. В 53
+медленных кадрах процесс renderer-а занят на 21–211 % одного ядра (в среднем около 95 %), main — на 5–123 %, процесс GPU
+— на 1–14 %. Значит, кадр ждёт не GPU: renderer занят, а раз long task-ов в его потоке нет, это короткие задачи потока или
+потоки compositor-а и растеризации. В 28 из 53 медленных кадров есть `sessions.changed (sent)`, в длинных их много: кадр
+1249.5 ms — ×23, кадры 368.2 и 416.5 ms — ×10 и ×11. В кадре 1249.5 ms ещё и блок main 236 ms `ledger.read`.
+
+**Стоит ли сама запись кадров.** Три попытки из четырёх лежат в разбросе `main` без записи CPU (run 47560449178: max 332.2
+и 300.2, p99 134.3 и 67.6; run-ы из таблицы выше: max 201–685, p99 69–135). Четвёртая (1249.5 ms) совпала со всплеском
+×23 `sessions.changed` и блоком `ledger.read`. Цену `app.getAppMetrics()` на runner-е отдельно никто не мерил, поэтому
+замер стал реже: раз в 250 ms вместо 100 ms.
+
+**Причина, на которую указывают строки, и что она стоит.** Main шлёт окну `sessions.changed` на каждое событие Session
+Node-а, на каждый text delta тоже (`src/main/agent/node-sessions.ts`, `apply` → `setView` → `publish`), и почти всегда
+меняется только `version`. Session Ship ticket-а — Session Node, её delta идут примерно 25 в секунду. В renderer-е каждый
+такой view создавал новый объект `byNode` в store (`src/renderer/session/node-sessions.ts`, `acceptSessionNodeView`), и
+заново рисовались все, кто следит за views: каждая видимая Ticket card (`useTicketAgentLine` → `useSessionNodeViews`),
+источник Epic-ов Canvas-а (`useTicketsWithAgentLine` в `src/renderer/canvas/sources/epics.ts` заново считает строку агента
+у всех Ticket-ов Project-а), Session Node этой Session, Sessions в sidebar, `NotificationTarget` и `ClaudeServers`. Это
+короткие задачи потока renderer-а по одной на сообщение, десятки в секунду: ровно та картина — blocking 0 ms при занятом
+renderer-е. Что это единственная причина, не доказано: в 25 медленных кадрах `sessions.changed` нет.
+
+**Исправление (пункт 2).** `acceptSessionNodeView` берёт view, отличающийся от того, что уже есть, только `version`, без
+нового объекта: двигается только версия Node-а (поле `versions` store-а), `byNode` и сам view остаются теми же, и никто из
+следящих не рисуется заново. Изменившийся view берётся как раньше; старый view (гонка ответа `sessions.views` и события)
+отбрасывается и тогда, когда новее был view без изменений. Test — `test/unit/session-node-views.test.tsx`: 24 view без
+изменений не рисуют заново ни `useSessionNodeViews`, ни `useSessionNodeView`, ни `useSessionNodeViewOf`; до правки красный
+(2 из 3). Мутанты убиты: версия не двигается на view без изменений (гонка), вложенный объект (`restart`) считается
+равным.
+
+**Что осталось.** Сам main по-прежнему шлёт `sessions.changed` на каждый delta: проверку «view не изменился» в
+`src/main/agent/node-sessions.ts` (`setView`) этот ticket не правит — файла нет в разделе «Где в коде». Блок main 236 ms
+`ledger.read` тоже не тронут. Бюджет 200 ms, судья кадров и timeout-ы не менялись. Записи в `test/perf/known/frames/` нет.
+Хватит ли исправления, скажет следующий macOS run job-а `macos-e2e` на этом PR; если медленные кадры останутся, строки CPU
+и событий покажут, что осталось.
