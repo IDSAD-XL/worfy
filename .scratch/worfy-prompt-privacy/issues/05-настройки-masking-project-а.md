@@ -42,15 +42,18 @@ Q4 и третий раунд (Masking выключен по умолчанию 
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/masking-settings.test.ts` exit 0 · mac - · 999443fe30e958446708f3a2e155f32a9d7ac491
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/masking-settings.test.ts` exit 0 · mac - · 0b66f15658f8069656b611d4caa43404f5f8e5b6
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/masking-settings.test.ts` exit 0 · mac - · cd0d8ad59c82bbaa49be64d4f08af088b4a8ef8a
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/masking-settings.test.ts test/contract/main-ipc-wiring.test.ts` exit 0 · mac - · 7bfabdaf06164111d7cea240140fc13260253f36
 - [ ] Contract test: свой список слов не попадает в `settings.json` Project-а; канал, который отдаёт его в открытом
       виде, помечен `local`.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/masking-settings.test.ts` exit 0 · mac - · 999443fe30e958446708f3a2e155f32a9d7ac491
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/masking-settings.test.ts` exit 0 · mac - · 0b66f15658f8069656b611d4caa43404f5f8e5b6
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/masking-settings.test.ts test/contract/main-ipc-wiring.test.ts` exit 0 · mac - · cd0d8ad59c82bbaa49be64d4f08af088b4a8ef8a
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/masking-settings.test.ts test/contract/main-ipc-wiring.test.ts` exit 0 · mac - · 7bfabdaf06164111d7cea240140fc13260253f36
 - [ ] Unit test окна настроек: ползунок уровня, переключатели категорий, Detect only и список слов меняют настройку.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/project-settings-masking.test.tsx` exit 0 · mac - · 999443fe30e958446708f3a2e155f32a9d7ac491
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/project-settings-masking.test.tsx` exit 0 · mac - · 0b66f15658f8069656b611d4caa43404f5f8e5b6
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/project-settings-masking.test.tsx` exit 0 · mac - · cd0d8ad59c82bbaa49be64d4f08af088b4a8ef8a
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/project-settings-masking.test.tsx` exit 0 · mac - · 7bfabdaf06164111d7cea240140fc13260253f36
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0; `ci-ok` зелёный на head PR.
 
 ## Итог
@@ -95,9 +98,15 @@ Q4 и третий раунд (Masking выключен по умолчанию 
   поле не шлёт, как переключатель «Read pull requests from GitHub».
 - **Хранилище — через порт, а не импорт `MaskingStore` в обработчиках.** `ProjectWordStore` повторяет `words` и
   `setWords` хранилища Ticket-а 04. После merge #2629 ветка перенесена на `main`, и старт main подключает его перед
-  регистрацией обработчиков: `useProjectWordStore(new MaskingStore(maskingFile()))` в `src/main/index.ts`. Это не
+  регистрацией обработчиков: `useProjectWordStore(appMaskingStore())` в `src/main/index.ts`. Это не
   шаг `inStep`: конструктор хранилища не читает файл и упасть не может. Если список не читается, окно показывает
   вместо поля «Own words cannot be read: …», а Save остальных настроек работает.
+- **Один экземпляр `MaskingStore` на приложение** — `appMaskingStore()` в `src/main/masking/store.ts` (ревью, узкий
+  раунд 3). Второй экземпляр над тем же файлом держит свою копию записей и при каждой записи переписывает файл
+  целиком, то есть стёр бы слова первого. `Session.send` (Ticket 03) берёт этот же экземпляр.
+- Ревью, узкий раунд 3: `test/contract/main-ipc-wiring.test.ts` запускает старт над временной папкой данных, пишет список
+  через подключённое хранилище и проверяет файл `masking/store.json` с правами 0600 (кроме win32) и чтение новым
+  экземпляром. Красные мутанты: хранилище в памяти, файл вне папки данных, новый экземпляр на каждый вызов.
 - **Ползунок сбрасывает переключения категорий**: новый уровень берётся целиком. Категория, переключённая обратно в
   значение уровня, не хранится как переключение.
 - **Список слов на Linked machine не читается**: каналы `local`, и окно там пишет, что список правится на Machine

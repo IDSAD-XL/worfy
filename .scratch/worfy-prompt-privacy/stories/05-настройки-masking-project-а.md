@@ -135,17 +135,20 @@ Code: `src/main/index.ts:211-215` · key lines: 214, 215
       // The own word lists of Masking (worfy-prompt-privacy tickets 04, 05): the 0600 file of the Masking store, read on
       // first use, so this does no I/O and is not a step that can fail the start. Before the handlers, so
       // projects.masking.words.* never answer that the store is missing.
-      useProjectWordStore(new MaskingStore(maskingFile()))
+      useProjectWordStore(appMaskingStore())
       await inStep('registerIpc', () => registerIpc(ipcMain, { isTrustedSender: isAppUrl }))
 ```
 
-- Что делает: перед регистрацией обработчиков отдаёт им `MaskingStore` над `masking/store.json` папки данных worfy.
+- Что делает: перед регистрацией обработчиков отдаёт им единственный `MaskingStore` приложения (`appMaskingStore()`)
+  над `masking/store.json` папки данных worfy; `Session.send` (Ticket 03) возьмёт тот же экземпляр.
 - Почему здесь: здесь старт main регистрирует обработчики (`registerIpc`); строку в `src/main/index.ts` попросил
   оркестратор после merge #2629. Файла в «Где в коде» нет.
 - Без него: каналы `projects.masking.words.*` отказывают, и список слов нельзя сохранить.
 - Требование: [Что строить](../issues/05-настройки-masking-project-а.md#что-строить)
 - Риски и пробелы test-ов: `test/contract/main-ipc-wiring.test.ts` проверяет, что хранилище подключено один раз и
-  до первого обработчика; мутанты «строки нет» и «строка после `registerIpc`» — красные.
+  до первого обработчика, что это `appMaskingStore()`, и пишет через него список: файл `masking/store.json` временной
+  папки данных с правами 0600 (кроме win32) читается новым экземпляром. Мутанты «строки нет», «строка после
+  `registerIpc`», «хранилище в памяти», «файл вне папки данных» и «новый экземпляр на каждый вызов» — красные.
 
 ## 7. Окно шлёт только изменения, список — отдельно
 
