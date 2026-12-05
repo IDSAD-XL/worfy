@@ -210,3 +210,45 @@ Code: `src/main/claude-home/pulse.ts:227-230` · key lines: 229
    - Ответ: Ask-и несут только Ticket-ы, ждущие владельца, а точка должна показывать и Ticket, ждущий команду, —
      то, что карточка перестала считать.
    - Строки: `src/renderer/shell/views.tsx:73-75`
+
+## 10. Что нашёл review и что осталось
+
+> VERIFIED
+>
+> Medium review, two lenses (correctness, spec). No high or med findings.
+>
+> Noted (low, no fix required):
+> - `src/shared/ipc/pr-inbox.ts:18` — the comment on `PR_NEED_YOU` still says these groups make the «N PR need you» of a Project card (`src/main/ipc/project-pulse.ts`); this PR removed that part of the card. Both lenses raised it.
+> - `src/shared/asks/who-waits.ts:3` — the header still lists the Project card among the readers of `waitsForPerson`; after this PR only the Pipeline dot reads it.
+> - `askCount` parses the leading number of the Ask text; safe today because `asksOf` always writes `plural(n, …)` first, and `test/unit/view-zones.test.tsx:254` builds Asks with the real `asksOf`, so a wording change turns it red.
+> - Linked machines on different builds: an older peer may reject a `projectPulse` answer without `prNeedYou`/`waits`; no version-skew rule found, not blocking.
+>
+> Checked:
+> - Spec and ADR-0119: card shows «N busy · N need you» from the same `useAsks` count as the Work tab, «Sent» excluded; «N PR need you» and «N waits» gone; badge scopes (Acceptance and Schedules over all Projects, Pull requests over the open one); Pipeline dot keeps the board rule; the three choices are named in the ticket's result section.
+> - `docs/features/app-shell.md` changed paragraphs match the code; `check-feature-docs.mjs` exit 0, `feature-docs-lag.mjs` exit 0, `story-check --head 49f8ed6` exit 0.
+> - `pnpm typecheck` exit 0; the changed unit and contract tests via `scripts/vitest-electron.mjs`: 8 files, 207 tests, exit 0.
+> - Mutation testing, 4 mutants, all killed (no `chooseTab`; Sent counted on the card; Pull requests badge over all Projects; `askCount` ignores `checks`).
+> - Removed `prNeedYou`, `waits` and the `StageHub` subscriptions have no readers left in `src`, `test` or `docs/features`.
+>
+> Not run by the reviewers: e2e specs, `pnpm lint`, the full `pnpm test` and the gate — left to CI.
+>
+> Review depth: medium — rules.md default for a UI ticket
+> Review tokens: 242127
+
+Code: `src/shared/ipc/pr-inbox.ts:18-18` · key lines: 18
+
+```ts
+ * «N PR need you» of a Project card (src/main/ipc/project-pulse.ts).
+```
+
+Code: `src/shared/asks/who-waits.ts:3-3` · key lines: 3
+
+```ts
+// the dot of the Pipeline (src/shared/ipc/project-pulse.ts, waitsForPerson), the notifications and the attention core
+```
+
+Code: `test/unit/view-zones.test.tsx:254-254` · key lines: 254
+
+```tsx
+  it('reads the number of the Ask of the pull requests and of Ready to check in asksOf’s own words; any other Ask is one', async () => {
+```
