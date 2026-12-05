@@ -304,8 +304,9 @@ function stepperHeight(card: CardInput, width: number): number {
   const flagOf = (text: string): Item => ({ width: 8 + textWidth(text, { size: 11, weight: 700 }), height: () => STEPPER_LINE })
   const flag = flagOf('↺')
   // The rework flag: `↺N` on any Stage once the path has returns (worfy-ticket-path ticket 04), else `↺` while in work.
+  // Done without returns has the path button `↺` instead (ticket 05), as wide.
   const returns = card.returns ?? 0
-  const rework = returns > 0 ? [flagOf(`↺${returns}`)] : card.state === 'work' || card.state === 'blocked' ? [flag] : []
+  const rework = returns > 0 ? [flagOf(`↺${returns}`)] : card.state === 'work' || card.state === 'blocked' || card.state === 'done' ? [flag] : []
   const flags = [...rework, ...(card.state === 'blocked' ? [flag] : [])]
   const count = String((card.stages && card.stages.length >= 2 ? card.stages : DEFAULT_STAGE_TITLES).length)
   const parts = [label, ...flags, textItem(`${count}/${count}`, { ...STEPPER_FONT, mono: true }, 0, STEPPER_LINE)]

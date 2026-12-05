@@ -49,6 +49,9 @@ import '../epic-frame.css'
 // working the card has no line. That line alone is cut to the card's width, its whole text in the tooltip, as on a
 // Session Node; ticket-card.ts gives it its room (AGENT_LINE).
 //
+// The stepper's `↺N` is a button: a click or a key opens the Ticket's path, a popover of the kit in the Node, as «N
+// sessions» (worfy-ticket-path ticket 05, ../../pipeline/TicketPath.tsx).
+//
 // Nothing on the card is cut (worfy-canvas ticket 18): the title, the reason and the blockers line
 // wrap, the top row and the checks chips take more lines. The Node is as tall as ticket-card.ts
 // computes from the same data, so whatever is added here needs room there too.
@@ -197,6 +200,8 @@ function TicketNode({ id, data, width }: CanvasNodeProps) {
   const status = ticket.statusRaw === null ? null : reason ? `${ticket.statusRaw} — ${reason}` : ticket.statusRaw
   const stateLabel = ticket.state === 'work' ? 'claimed' : ticket.state === 'none' ? 'no status' : ticket.state
   const title = ticketTitle(ticket)
+  // What the stepper's `↺N` opens: the popover «path» of this Ticket (worfy-ticket-path ticket 05).
+  const path = useMemo(() => ({ projectId, epic: ticket.epic, num: ticket.num, title }), [projectId, ticket.epic, ticket.num, title])
 
   const file = useFileElsewhere()
   const inFocus = useInFocusTile()
@@ -242,7 +247,7 @@ function TicketNode({ id, data, width }: CanvasNodeProps) {
       <div className="w-ticket__top" {...keepOut}>
         <span className="w-mono w-ticket__num">{pad(ticket.num)}</span>
         <RepoChip root={root} ticket={ticket} />
-        {stage !== null && snapshot !== undefined ? <Stepper pipeline={snapshot.pipeline} stage={stage} narrow={narrow} returns={returns} /> : <StateChip ticket={ticket} />}
+        {stage !== null && snapshot !== undefined ? <Stepper pipeline={snapshot.pipeline} stage={stage} narrow={narrow} returns={returns} path={path} /> : <StateChip ticket={ticket} />}
         {placed.ready ? (
           // In the ready Wave: marked here, not by the Ticket's place in its column (ADR-0037).
           <Chip variant="ready" className="w-ticket__ready" data-testid="ticket-ready" label="Ready" />
