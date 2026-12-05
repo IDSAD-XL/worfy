@@ -149,17 +149,6 @@ export class MaskingStore {
   }
 }
 
-let shared: MaskingStore | undefined
-
-/**
- * The app's one store over maskingFile(): the store caches the file, so every reader and writer in main shares this
- * one, or one would answer what another has since changed. Made on first use.
- */
-export function sharedMaskingStore(): MaskingStore {
-  shared ??= new MaskingStore(maskingFile())
-  return shared
-}
-
 /** The homes the history of a Session is looked for in. */
 export interface HistoryHomes {
   /** Claude Code's home: transcripts under projects/. */

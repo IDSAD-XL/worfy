@@ -38,7 +38,7 @@ import type { ChatStartAnswer, ChatStartRequest } from '../autopilot/chat-start'
 import { toEveryWindow } from '../broadcast'
 import { harnessScriptEnv } from '../harness/script-env'
 import { insideProjects, isRemoteCall, localProjectOf, realInsideProjects, setSessionFolders } from '../link/caller'
-import { sharedMaskingStore, type MaskingStore } from '../masking/store'
+import { appMaskingStore, type MaskingStore } from '../masking/store'
 import { projectForCwd } from '../mcp/canvas-server'
 import { projectStore } from '../projects/store'
 import { leadsToRemote } from '../remote-links'
@@ -252,7 +252,7 @@ export function agentHandlers(
   /** `bin/profile-set`, for Allow; the app's (profileSetRunner) when absent. */
   profileSet: () => ProfileSetRunner = () => profileSetRunner(claudeHome(), harnessScriptEnv),
   /** The Masking store whose tables agent.maskingTable answers; the app's one when absent. */
-  masking: () => MaskingStore = sharedMaskingStore,
+  masking: () => MaskingStore = appMaskingStore,
 ): HandlerModule {
   const sink = everyClientSink(clients)
   // The link adapter refuses a call, and a link client an event, of a Session in a Project local to
