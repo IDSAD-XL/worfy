@@ -1,11 +1,9 @@
 # 214 — Красный `main`: e2e бюджета кадров при стриминге Session ловит одиночный кадр 200–700 ms
 
 Type: bug
-Status: blocked 2026-12-05T23:14Z
-Blocked reason: after #2702 (no redraw on version-only views) frame-budget is still red: frames over 200 ms at the end of a Session turn (tool_result/subagent/result, renderer 146–211 % CPU), e.g. main run 47569579016 on 87116e42a; main-side follow-up is polish 217
-Waits: agent
+Status: claimed 2026-12-05T23:42Z
 PR: #2702
-Branch: worfy-polish/214
+Branch: worfy-polish/214-turn-end
 Blocked by: —
 Source: Orchestrator 2026-12-05, красный `main` дважды. Push run 47511646109 на 1b2b736dc и push run 47531026889 на
 469635698, job `macos-e2e (1/3)`: test упал и в попытке, и в retry. Между ними push run 47527123176 на 2741d95b6

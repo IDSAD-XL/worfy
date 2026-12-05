@@ -21,16 +21,21 @@ import {
   judgeFrames,
   NOISE_WINDOWS,
   onTimeMs,
+  PROFILE_SAMPLE_US,
   RECORDED_FRAME_NOISE,
+  rendererCode,
   sentInMain,
   seenInWindow,
   SLOW_FRAME_MS,
   slowFrameLines,
+  SOURCE_CHARS,
+  sourceReader,
   STEP_EVERY,
   streamingScript,
   watchCpuInMain,
   watchInWindow,
   watchSentInMain,
+  type CpuProfile,
   type CpuSample,
   type LongAnimationFrame,
   type SlowFrame,
@@ -410,6 +415,73 @@ describe('what came in a slow frame (worfy-polish ticket 214)', () => {
         const { electron } = fakeElectron()
         expect(asSent(cpuInMain)(electron).samples).toEqual([])
       })
+    })
+  })
+
+  describe("what the renderer's JavaScript thread ran in it (the window's CPU profile)", () => {
+    const BUNDLE = 'file:///app/out/renderer/assets/index-abc.js'
+    const frameAt = (functionName: string, url: string, columnNumber: number) => ({ functionName, url, lineNumber: 0, columnNumber, scriptId: '1' })
+    // root → (idle), (garbage collector), (program), Electron's IPC dispatch → acceptAgentEvent → commitRoot → buildEpicNodes; root → tick
+    const profile: CpuProfile = {
+      nodes: [
+        { id: 1, callFrame: frameAt('(root)', '', -1), children: [2, 3, 4, 5, 9] },
+        { id: 2, callFrame: frameAt('(idle)', '', -1) },
+        { id: 3, callFrame: frameAt('(garbage collector)', '', -1) },
+        { id: 4, callFrame: frameAt('(program)', '', -1) },
+        { id: 5, callFrame: frameAt('', 'node:electron/js2c/renderer_init', 10), children: [6] },
+        { id: 6, callFrame: frameAt('acceptAgentEvent', BUNDLE, 0), children: [7] },
+        { id: 7, callFrame: frameAt('commitRoot', BUNDLE, 50), children: [8] },
+        { id: 8, callFrame: frameAt('buildEpicNodes', BUNDLE, 100) },
+        { id: 9, callFrame: frameAt('', BUNDLE, 150) },
+      ],
+      startTime: 1_000_000,
+      endTime: 1_560_000,
+      // Epoch: the profile starts 100 ms before the frame; the samples are at -50 (out), 10, 60, 110, 160, 210, 260, 360 and 460 (out).
+      samples: [2, 8, 8, 7, 3, 4, 9, 2, 8],
+      timeDeltas: [50_000, 60_000, 50_000, 50_000, 50_000, 50_000, 50_000, 100_000, 100_000],
+    }
+    const js = { profile, startAt: AT - 100, ownCode: rendererCode }
+    const jsOf = (seen: Parameters<typeof slowFrameLines>[1]['js']): string => slowFrameLines([frame], { events: [], longFrames: [], mainBlocks: [], ...(seen === undefined ? {} : { js: seen }) })[0]!
+
+    it('samples the renderer every millisecond: a frame over the budget has about 200 samples', () => {
+      expect(PROFILE_SAMPLE_US).toBe(1000)
+    })
+
+    it('counts each sample in the frame for the time until the next one, by the function it was in, and by the entry of worfy’s code its stack began in', () => {
+      expect(jsOf(js)).toMatch(
+        /; js over 450 ms sampled: \(anonymous\) index-abc\.js:1:151 100 ms, \(idle\) 100 ms, buildEpicNodes index-abc\.js:1:101 100 ms, \(garbage collector\) 50 ms, \(program\) 50 ms, other 50 ms; entries of worfy's code: acceptAgentEvent index-abc\.js:1:1 150 ms, \(anonymous\) index-abc\.js:1:151 100 ms$/,
+      )
+    })
+
+    it('reads the profile’s clock on the epoch by its start: the same samples a frame later are out of it', () => {
+      expect(jsOf({ ...js, startAt: AT - 600 })).toMatch(/; js: no sample$/)
+      expect(jsOf({ ...js, profile: { ...profile, samples: [], timeDeltas: [] } })).toMatch(/; js: no sample$/)
+      expect(jsOf(undefined)).not.toContain('js')
+    })
+
+    it('an entry is the outermost frame of worfy’s code, so a frame of other code above it does not hide it', () => {
+      expect(jsOf({ ...js, ownCode: (url) => url.startsWith('node:') })).toMatch(/entries of worfy's code: \(anonymous\) renderer_init:1:11 150 ms$/)
+      expect(jsOf({ ...js, ownCode: () => false })).toMatch(/entries of worfy's code: none$/)
+    })
+
+    it('tells a function of the minified bundle by the code it starts with', () => {
+      const line = ['function acceptAgentEvent(e){update(e)}', 'function commitRoot(r){flush(r)}', 'function buildEpicNodes(p){return   lay(p)}', 'function(t){draw(t)}'].map((code) => code.padEnd(50)).join('')
+      const read = vi.fn((url: string) => (url === BUNDLE ? `${line}\r\nsecond line` : null))
+      const line0 = jsOf({ ...js, source: sourceReader(read) })
+      expect(line0).toContain('buildEpicNodes index-abc.js:1:101 «function buildEpicNodes(p){return lay(p)} function(t){draw(t)} »')
+      // The bundle is read once for all its functions.
+      expect(read.mock.calls.map(([url]) => url)).toEqual([BUNDLE])
+    })
+
+    it('the code of a place: SOURCE_CHARS of it, white space made one, none past the line or for a file not read', () => {
+      const source = sourceReader((url) => (url === 'a' ? `x\r\n  function  f(){${'y'.repeat(200)}}` : null))
+      // 80 characters from column 2: `function  f(){` (14) and 66 of the y's; the two spaces then read as one.
+      expect(source('a', 1, 2)).toBe(`function f(){${'y'.repeat(SOURCE_CHARS - 14)}`)
+      expect(source('a', 0, 1)).toBeNull()
+      expect(source('a', 5, 0)).toBeNull()
+      expect(source('b', 0, 0)).toBeNull()
+      expect(rendererCode(BUNDLE)).toBe(true)
+      expect(rendererCode('file:///app/out/preload/index.js')).toBe(false)
     })
   })
 
