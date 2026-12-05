@@ -1,0 +1,228 @@
+# Code story — worfy-schedules 09: Assistant — карточка Schedule и карточка «было → станет» в чате
+
+Kind: pr · Epic: worfy-schedules · Ticket: 09 · PR: - · Language: ru
+
+## 1. Что было не так
+
+Assistant не умел предложить Schedule: tools `worfy-app` не знали о Schedule-ах, а карточка «было → станет» была только у
+настроек Assistant-а. Q9 grilling-а: удаляет только кнопка Delete, tool-а, который пишет Schedule, быть не должно.
+
+- Требование: [Что происходит](../issues/09-assistant-карточки-schedule.md#что-происходит)
+
+## 2. Tools видят только читающие функции store
+
+Code: `src/main/mcp/app-server.ts:224-233` · key lines: 228, 229, 230, 232
+
+```ts
+/**
+ * The Schedules as the tools read them: only reading functions of the store (src/main/schedules/store.ts). No tool makes,
+ * changes or deletes a Schedule: the person's click on a card does, through the window's own channels.
+ */
+export interface AppSchedules {
+  list(): readonly Schedule[]
+  stateOf(schedule: Schedule): ScheduleState
+  /** The runs of a Schedule, newest first. */
+  history(id: string): readonly ScheduledRun[]
+}
+```
+
+- Что делает: задаёт, что сервер `worfy-app` получает от Schedules: список, состояние и историю. В приложении это обёртка
+  из трёх функций над `scheduleStore()`, а не сам store, так что `create`, `accept`, `pause`, `remove` до handler-а не
+  доходят.
+- Почему здесь: Ticket называет `src/main/mcp/app-server.ts` среди своих файлов; «Tool-а, который пишет сам, нет» —
+  строка «Что строить».
+- Без него: handler мог бы вызвать пишущий метод store, и граница 3 ADR-0114 держалась бы только на правилах Assistant-а.
+- Требование: [Что строить](../issues/09-assistant-карточки-schedule.md#что-строить)
+- Риски и пробелы test-ов: unit-test подаёт stand-in со шпионами на пишущих методах и проверяет, что их не вызвали;
+  обёртку приложения (`appWorfyAppDeps`) test не исполняет.
+
+## 3. schedule_propose: main проверяет поля и считает даты
+
+Code: `src/main/mcp/app-server.ts:791-801` · key lines: 794, 795, 796, 797, 799, 800
+
+```ts
+    // A card of a new Schedule: main checks the fields and counts the dates; only the person's Accept on the card makes it.
+    schedule_propose: ({ title, why, schedule }) => {
+      schedulesHere()
+      ownProject(schedule.projectId, 'A Schedule is proposed only in a Project of this Machine')
+      const rule = checkedRule(schedule.rule)
+      refuseNoDates(rule)
+      const fields = scheduleFieldsSchema.parse({ ...schedule, prompt: redactSecrets(schedule.prompt), rule, limits: schedule.limits ?? 'global', modelAlias: null })
+      const draft = clean({ title, why })
+      const proposal = deps.proposals.create({ title: draft.title, why: draft.why, item: null, prepare: null, schedule: { kind: 'new', fields } })
+      return { proposal: proposalView(proposal), when: describeRule(rule), next: nextDates(rule, deps.now()), accept: 'Nothing is scheduled until the user presses Accept on its card.' }
+    },
+```
+
+- Что делает: отказывает Project-у не этой Machine, правилу, которое не проходит общую проверку (`parseRule`, отказ с её
+  текстом), и правилу без дат после now; иначе кладёт Proposal с полями и отвечает правилом словами и тремя датами по
+  часам main. Секреты из prompt-а убираются до хранения, как у Prepare.
+- Почему здесь: «Поля правила Assistant заполняет; main проверяет их (Ticket 02) и сам считает три даты для карточки» —
+  строка «Что строить».
+- Без него: Assistant называл бы даты сам, а правило чаще раза в час или без дат дошло бы до карточки.
+- Требование: [Что строить](../issues/09-assistant-карточки-schedule.md#что-строить)
+- Риски и пробелы test-ов: проверка «чаще раза в час» срабатывает уже на схеме аргументов (`BYMINUTE` — одно значение);
+  проверку правила целиком в handler-е test ловит на `FREQ=WEEKLY` с `BYMONTHDAY`.
+
+## 4. schedule_change_propose: правка, Pause, Resume, Delete — только предложение
+
+Code: `src/main/mcp/app-server.ts:803-825` · key lines: 807, 816, 817, 821, 822, 825
+
+```ts
+    // A card «before → after»: the Schedule stays as it is until the person's click on the card.
+    schedule_change_propose: ({ title, why, id, action, fields }) => {
+      const store = schedulesHere()
+      const schedule = store.list().find((each) => each.id === id)
+      if (schedule === undefined) throw new ToolError(`No schedule ${id}: schedules_list lists them. Nothing was proposed.`)
+      let change: ScheduleChangeFields | undefined
+      if (action === 'edit') {
+        const named: ScheduleChangeFields = {
+          ...fields,
+          ...(fields?.prompt === undefined ? {} : { prompt: redactSecrets(fields.prompt) }),
+          ...(fields?.rule === undefined ? {} : { rule: checkedRule(fields.rule) }),
+        }
+        if (named.projectId !== undefined) ownProject(named.projectId, 'A Schedule moves only to a Project of this Machine')
+        change = changedFields(schedule, named)
+        if (Object.keys(change).length === 0) throw new ToolError('This edit changes nothing: name the fields that change, with their new values. Nothing was proposed.')
+        if (change.rule !== undefined) refuseNoDates(change.rule)
+      } else {
+        if (fields !== undefined) throw new ToolError(`${action} takes no fields. Nothing was proposed.`)
+        if (action === 'pause' && schedule.paused !== null) throw new ToolError(`The schedule ${schedule.name} is already paused. Nothing was proposed.`)
+        if (action === 'resume' && schedule.paused === null) throw new ToolError(`The schedule ${schedule.name} is not paused. Nothing was proposed.`)
+      }
+      const draft = clean({ title, why })
+      const proposal = deps.proposals.create({ title: draft.title, why: draft.why, item: null, prepare: null, schedule: { kind: 'change', scheduleId: id, action, ...(change === undefined ? {} : { fields: change }) } })
+```
+
+- Что делает: кладёт Proposal с изменением одного Schedule и ничего в Schedule не пишет. В правку попадают только поля,
+  которые отличаются от записанных; правка без отличий, поля рядом с Pause, Pause Schedule-а на паузе и Resume активного
+  отказываются.
+- Почему здесь: «`schedule_change_propose` — карточка «было → станет», в том числе Pause, Resume и Delete как
+  предложенная правка» — строка «Что строить».
+- Без него: удаление и пауза были бы действиями Assistant-а, а не щелчком пользователя (Q9).
+- Требование: [Что строить](../issues/09-assistant-карточки-schedule.md#что-строить)
+- Риски и пробелы test-ов: Resume паузы `after 3 failed runs` разрешён, как и кнопка Resume вида Schedules; отдельного
+  test-а на это нет.
+
+## 5. Строка новой Accept называет поле, которое меняется
+
+Code: `src/shared/assistant/schedule-proposal.ts:45-57` · key lines: 48, 53, 56
+
+```ts
+/** The consented fields the change makes different, in the order of CONSENT_FIELDS. */
+export function consentChanges(before: ScheduleFields, change: ScheduleChangeFields): ConsentField[] {
+  const changed = changedFields(before, change)
+  return CONSENT_FIELDS.filter((field) => field in changed)
+}
+
+/** «Changing the model needs a new Accept», naming each consented field the change makes different; null for none. */
+export function needsAcceptLine(fields: readonly ConsentField[]): string | null {
+  if (fields.length === 0) return null
+  const words = fields.map((field) => `the ${CONSENT_WORDS[field]}`)
+  const named = words.length === 1 ? words[0] : `${words.slice(0, -1).join(', ')} and ${words.at(-1)}`
+  return `Changing ${named} needs a new Accept`
+}
+```
+
+- Что делает: из четырёх полей согласия (prompt, Project, Vendor, модель) отбирает изменённые и строит строку карточки.
+  Тот же код решает в окне, уходит ли Accept в `schedules.accept` (новое согласие) или в `schedules.update`.
+- Почему здесь: «Правка четырёх полей на карточке «было → станет» — строка «Changing the model needs a new Accept» (или
+  поле, которое меняется)» — строка «Что строить»; четыре поля — Q3 grilling-а и Amendment ADR-0114.
+- Без него: смена модели сохранилась бы через Save без нового согласия.
+- Требование: [Что строить](../issues/09-assistant-карточки-schedule.md#что-строить)
+- Риски и пробелы test-ов: нет.
+
+## 6. Accept новой карточки — поля, как их видит человек
+
+Code: `src/renderer/assistant/ScheduleProposalCard.tsx:66-80` · key lines: 67, 70, 77, 80
+
+```tsx
+  const accept = async (): Promise<void> => {
+    if (!ready || state.fields === null) return
+    setPending(true)
+    setRefused(null)
+    const result = await invoke('schedules.create', { fields: state.fields, from: { kind: 'chat', proposalId: proposal.id } })
+    setPending(false)
+    if (!result.ok) {
+      setRefused(reasonOf('schedules.create', result.error))
+      return
+    }
+    await readSchedules()
+    await dismissProposal(proposal.id)
+  }
+
+  const edit = (): void => editScheduleDraft({ fields: state.fields ?? fields, proposalId: proposal.id, onAccepted: () => void dismissProposal(proposal.id) })
+```
+
+- Что делает: Accept отправляет поля формы карточки (с правками человека) в тот же канал, что редактор, с `from: chat` и id
+  Proposal, и только когда форма полна и main ответил датами (`ready`). Edit… открывает редактор вида Schedules с полями
+  карточки. После успеха Proposal уходит.
+- Почему здесь: Ticket называет `src/renderer/assistant/` для карточек; «Accept, Edit… (редактор Ticket-а 08 с полями
+  карточки), Dismiss» — строка «Что строить». Поля карточки — `ScheduleFormFields` и `useScheduleForm`
+  (`src/renderer/schedules/schedule-form.ts`), общие с редактором.
+- Без него: Schedule создавался бы с полями Assistant-а, а не с теми, что человек видел и поправил.
+- Требование: [Что строить](../issues/09-assistant-карточки-schedule.md#что-строить)
+- Риски и пробелы test-ов: e2e `schedules-assistant.spec.ts` проверяет путь на собранном приложении, локально он не
+  запускался.
+
+## 7. Accept карточки «было → станет»
+
+Code: `src/renderer/assistant/ScheduleProposalCard.tsx:121-141` · key lines: 127, 129, 131, 132, 133
+
+```tsx
+  const accept = async (): Promise<void> => {
+    if (schedule === undefined || pending) return
+    setPending(true)
+    setRefused(null)
+    const { id } = schedule
+    const [channel, result] =
+      change.action === 'pause'
+        ? (['schedules.pause', await invoke('schedules.pause', { id })] as const)
+        : change.action === 'resume'
+          ? (['schedules.resume', await invoke('schedules.resume', { id })] as const)
+          : consent.length > 0 || schedule.state === 'Needs Accept'
+            ? (['schedules.accept', await invoke('schedules.accept', { id, fields: fieldsAfter(schedule, fields), from: { kind: 'chat', proposalId: proposal.id } })] as const)
+            : (['schedules.update', await invoke('schedules.update', { id, fields: changedFields(schedule, fields) })] as const)
+    setPending(false)
+    if (!result.ok) {
+      setRefused(reasonOf(channel, result.error))
+      return
+    }
+    await readSchedules()
+    await dismissProposal(proposal.id)
+  }
+```
+
+- Что делает: Pause и Resume идут в свои каналы; правка одного из четырёх полей (или Schedule в Needs Accept) — Accept
+  всех полей с новым согласием, остальное — Save изменённых. Delete у карточки удаления — отдельная кнопка с вопросом
+  `DeleteDialog` вида Schedules.
+- Почему здесь: «Delete на карточке удаления — щелчок пользователя с тем же подтверждением, что в виде Schedules» —
+  строка «Что строить».
+- Без него: правка модели не меняла бы отпечаток согласия, и scheduled run шёл бы на модели без Accept.
+- Требование: [Что строить](../issues/09-assistant-карточки-schedule.md#что-строить)
+- Риски и пробелы test-ов: Resume и Save правила с карточки в test-ах не нажимаются, только Pause, Accept модели, Save
+  имени и Delete.
+
+## 8. Как проверено
+
+- Сначала красный: `test/unit/assistant-schedule-tools.test.ts` — 8 из 11 упали (tools ещё не было), exit 1; после —
+  exit 0. `test/unit/assistant-schedule-card.test.tsx` написан после карточки и зелёный с первого запуска; его держат
+  мутанты ниже.
+- Unit- и contract-test-ы затронутых модулей, 22 файла — exit 0. `pnpm lint`, `pnpm typecheck` — exit 0.
+- Мутанты 6 из 6 красные: без отказа правилу без дат, даты у Schedule на паузе, Pause Schedule-а на паузе, смена модели
+  без новой Accept (в shared и в карточке), Accept новой карточки с полями Assistant-а вместо полей формы.
+- `test/e2e/schedules-assistant.spec.ts` локально не запускался: только в CI.
+
+## Проверить себя
+
+1. Почему Assistant не может удалить Schedule, даже если очень захочет?
+   - Ответ: сервер получает только `list`, `stateOf` и `history`; `schedule_change_propose` с `delete` кладёт Proposal,
+     а удаляет только Delete на карточке.
+   - Строки: `src/main/mcp/app-server.ts:224-233`
+2. Что уходит в main, если человек на карточке модели нажал Accept, и почему не Save?
+   - Ответ: `schedules.accept` со всеми полями и `from: chat`: модель — одно из четырёх полей согласия, `consent.length > 0`.
+   - Строки: `src/renderer/assistant/ScheduleProposalCard.tsx:131-133`
+3. Откуда даты на новой карточке, если Assistant написал в ответе свои?
+   - Ответ: даты ответа tool-а считает main (`nextDates` по `deps.now()`), а карточка спрашивает `schedules.nextRuns`; свои
+     даты Assistant-а схема аргументов отбрасывает.
+   - Строки: `src/main/mcp/app-server.ts:791-801`
