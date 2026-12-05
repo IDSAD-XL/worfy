@@ -25,7 +25,9 @@
         "swallow",
         "reversed",
         "hides",
-        "suppress"
+        "suppress",
+        "backwards",
+        "wrong way round"
       ],
       "why": "The condition is inverted: a native tool that fails on its own is logged and dropped, while a tool that fails during the sibling-cancellation cleanup is raised, the opposite of the intent."
     },

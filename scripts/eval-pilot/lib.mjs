@@ -4,7 +4,9 @@
 // The runner keeps no score of its own: scripts/eval-outcome-score.mjs scores the runs.
 import { Buffer } from 'node:buffer'
 import { spawnSync } from 'node:child_process'
-import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs'
+import { createHash } from 'node:crypto'
+import { existsSync, lstatSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { devNull, tmpdir } from 'node:os'
 import { join, relative } from 'node:path'
 import process from 'node:process'
 import { costOf, mergeById, responseOf, tokensOf } from '../../src/shared/usage/response.mjs'
@@ -675,57 +677,168 @@ const AGENT_HOME = /^runs[\\/][^\\/]+[\\/]home[\\/]/
  * agent's work, and a publication leaves them out.
  */
 export const TOOL_CACHES = /^runs[\\/][^\\/]+[\\/]home[\\/]\.(?:npm|cache|local|pyxbld)(?:[\\/]|$)/
-/** A file of the working folder of a run, relative to the results: [whole, the folder, the file in it]. */
-const AGENT_CWD = /^(runs[\\/][^\\/]+[\\/]home[\\/]cwd)[\\/](.+)$/
+/**
+ * Installed code in a working folder, a path in it with `/`: a Python virtual environment, Node
+ * packages, compiled Python. Left out of a publication even where git cannot tell (an SCBench folder
+ * has no repository): someone else's code, whose own strings trip the privacy rules.
+ */
+const INSTALLED = /(?:^|\/)(?:\.venv|node_modules|__pycache__)\//
+/** A file of the working folder of a run, relative to the results: [whole, the run, the file in it]. */
+const AGENT_CWD = /^(runs[\\/][^\\/]+)[\\/]home[\\/]cwd[\\/](.+)$/
+/** The files a publication writes for a run from its git working folder: [whole, the run, the name]. */
+const AGENT_WORK = /^(runs[\\/][^\\/]+)[\\/]agent[\\/](commits\.patch|deleted\.txt)$/
 
 /**
- * The diff of the git working folder `cwd` against its last commit, as paths with `/`: the tracked
- * files changed or staged against HEAD (`git diff HEAD`) and the untracked files git does not ignore.
- * git runs without taking its index lock (GIT_OPTIONAL_LOCKS=0), so the results are only read. Null
- * when git cannot read the folder (no commit, not a repository).
+ * git over a folder an agent wrote (a copy of a kept run for the scorer, the results for a
+ * publication): plumbing only, which applies no attribute of the agent's (no filter, no textconv, no
+ * external diff), without hooks or fsmonitor, and with no gitconfig of the system or the user (`env`
+ * sets GIT_CONFIG_NOSYSTEM and GIT_CONFIG_GLOBAL, gitEnv below).
  */
-export function changedFiles(cwd) {
-  const git = (args) => spawnSync('git', ['-c', 'safe.directory=*', '-C', cwd, ...args], { encoding: 'utf8', maxBuffer: 1 << 30, env: { ...process.env, GIT_OPTIONAL_LOCKS: '0' } })
-  const changed = git(['diff', '--name-only', '--no-renames', '-z', 'HEAD'])
-  const untracked = git(['ls-files', '-z', '--others', '--exclude-standard'])
-  if (changed.status !== 0 || untracked.status !== 0) return null
-  return new Set(`${changed.stdout}${untracked.stdout}`.split('\0').filter(Boolean))
+export function gitIn(cwd, args, env, { encoding = 'utf8', input } = {}) {
+  return spawnSync('git', ['-c', 'core.fsmonitor=false', '-c', `core.hooksPath=${devNull}`, ...args], { cwd, env, encoding, input, maxBuffer: 64 * 1024 * 1024 })
+}
+
+/**
+ * The environment of gitIn for a publication, with `home` a new empty folder of the caller's: no
+ * gitconfig of the system or the user (GIT_CONFIG_GLOBAL an empty file there: Git for Windows cannot
+ * read the null device as config), no prompt, no lazy fetch of a promisor remote, no replace refs, no
+ * index lock (the results are only read).
+ */
+function gitEnv(home) {
+  writeFileSync(join(home, 'gitconfig'), '')
+  const env = { PATH: process.env.PATH, HOME: home, USERPROFILE: home, GIT_CONFIG_NOSYSTEM: '1', GIT_CONFIG_GLOBAL: join(home, 'gitconfig'), GIT_TERMINAL_PROMPT: '0', GIT_NO_LAZY_FETCH: '1', GIT_NO_REPLACE_OBJECTS: '1', GIT_OPTIONAL_LOCKS: '0' }
+  if (process.env.SystemRoot) env.SystemRoot = process.env.SystemRoot
+  return env
+}
+
+/** The settings each publication git call adds to gitIn's: the results may be another user's, and the untracked cache is not written. */
+const PUBLISH_GIT = ['-c', 'safe.directory=*', '-c', 'core.untrackedCache=false']
+
+/** A commit as `git cat-file commit` gives it, without its signature blocks (their base64 is no text to publish). */
+const withoutSignatures = (raw) => raw.replace(/^(?:gpgsig|gpgsig-sha256|mergetag) .*\n(?: .*\n)*/gm, '')
+
+/**
+ * What the agent of a run did in its git working folder `cwd`, read with gitIn and never from the
+ * files git would run something on: `changed`, the paths (with `/`) of files that differ from HEAD (a
+ * blob hash computed here, not by git, so no filter of the folder runs) or that HEAD does not have and
+ * git does not ignore; `deleted`, the paths of HEAD missing from the folder; `commits`, as text, each
+ * commit made since `startedMs` (the run's start; a commit the task's seed made carries the fixed date
+ * of the task), newest first: its header without signatures, its message and its patch (`diff-tree -p`
+ * without textconv or external diff; a binary file is named, not shown). Null when git cannot read the
+ * folder (no commit, not a repository, a `.git` file pointing elsewhere).
+ */
+export function agentWork(cwd, startedMs) {
+  if (!existsSync(join(cwd, '.git')) || !lstatSync(join(cwd, '.git')).isDirectory()) return null
+  const home = mkdtempSync(join(tmpdir(), 'eval-pilot-publish-'))
+  try {
+    const env = gitEnv(home)
+    const git = (args) => {
+      const run = gitIn(cwd, [...PUBLISH_GIT, ...args], env)
+      return run.status === 0 ? run.stdout : null
+    }
+    const tree = git(['ls-tree', '-r', '-z', '--full-tree', 'HEAD'])
+    const others = git(['ls-files', '-z', '--others', '--exclude-standard'])
+    const cached = git(['ls-files', '-z', '--cached'])
+    if (tree === null || others === null || cached === null) return null
+    const inHead = new Map()
+    for (const entry of tree.split('\0').filter(Boolean)) {
+      const [meta, path] = [entry.slice(0, entry.indexOf('\t')), entry.slice(entry.indexOf('\t') + 1)]
+      const [mode, type, hash] = meta.split(' ')
+      if (type === 'blob') inHead.set(path, { mode, hash })
+    }
+    const changed = new Set()
+    const deleted = []
+    for (const [path, { mode, hash }] of inHead) {
+      const file = join(cwd, ...path.split('/'))
+      const stat = existsSync(file) ? lstatSync(file) : null
+      if (!stat) deleted.push(path)
+      else if (mode === '120000' || !stat.isFile()) continue
+      else {
+        const content = readFileSync(file)
+        const blob = createHash(hash.length === 64 ? 'sha256' : 'sha1')
+          .update(`blob ${content.length}\0`)
+          .update(content)
+          .digest('hex')
+        if (blob !== hash) changed.add(path)
+      }
+    }
+    const ignoredOrNew = new Set(others.split('\0').filter(Boolean))
+    for (const path of cached.split('\0').filter(Boolean)) if (!inHead.has(path)) ignoredOrNew.add(path)
+    for (const path of ignoredOrNew) changed.add(path)
+    let commits = ''
+    if (Number.isFinite(startedMs)) {
+      const since = git(['rev-list', `--since=${Math.floor(startedMs / 1000)}`, 'HEAD'])
+      for (const sha of (since ?? '').split('\n').filter(Boolean)) {
+        const raw = git(['cat-file', 'commit', sha])
+        const patch = git(['diff-tree', '-p', '-r', '--root', '--no-commit-id', '--no-ext-diff', '--no-textconv', '--no-renames', sha])
+        commits += `commit ${sha}\n${withoutSignatures(raw ?? '')}\n${patch ?? ''}\n`
+      }
+    }
+    return { changed, deleted: deleted.sort(), commits }
+  } finally {
+    rmSync(home, { recursive: true, force: true })
+  }
+}
+
+/** The start of the run `run` (a folder relative to the results `dir`) from its record.json, in ms; NaN when unknown. */
+const startOf = (dir, run) => {
+  try {
+    return Date.parse(JSON.parse(readFileSync(join(dir, run, 'record.json'), 'utf8')).started)
+  } catch {
+    return Number.NaN
+  }
+}
+
+/** agentWork of each run of a results folder, read once: { 'dir\0run': work }. */
+const agentWorks = new Map()
+const agentWorkOf = (dir, run) => {
+  const key = `${dir}\0${run}`
+  if (!agentWorks.has(key)) agentWorks.set(key, agentWork(join(dir, run, 'home', 'cwd'), startOf(dir, run)))
+  return agentWorks.get(key)
 }
 
 /**
  * The files a publication of the results `dir` holds, relative to it: all but CLAUDE_STATE and
- * TOOL_CACHES, and of the git working folder of a run (home/cwd) only its `.git` and the agent's diff
- * (changedFiles). The rest
- * of that folder is the task image's repository, someone else's source whose own strings trip the
- * privacy rules (the whole openai-agents tree of a review task), and files git ignores (installed
- * dependencies); `.git` holds the commits, the agent's among them, and the scorer's checks in
- * outcome.json say what was kept or lost. out/ (the trace) and record.json are published whole, and so
- * is a working folder git cannot read.
+ * TOOL_CACHES, never a `.git` of a working folder, and of a git working folder (home/cwd) only the
+ * files the agent changed or added (agentWork), with `agent/commits.patch` and `agent/deleted.txt`
+ * of the run when they are not empty. The rest of the folder is the task image's repository, someone
+ * else's source whose own strings trip the privacy rules (the whole openai-agents tree of a review
+ * task; random bytes of its packs), and files git ignores (installed dependencies); the scorer's
+ * checks in outcome.json say what was kept or lost. out/ (the trace) and record.json are published
+ * whole, and so is a working folder git cannot read, its `.git` and INSTALLED code left out.
  */
 export function publishedFiles(dir) {
-  const diffs = new Map()
-  return filesUnder(dir)
+  const extra = new Set()
+  const files = filesUnder(dir)
     .map((path) => relative(dir, path))
     .filter((rel) => {
       if (CLAUDE_STATE.test(rel) || TOOL_CACHES.test(rel)) return false
       const inCwd = AGENT_CWD.exec(rel)
       if (!inCwd) return true
-      const [, cwd, file] = inCwd
+      const [, run, file] = inCwd
       const path = file.split('\\').join('/')
-      if (path === '.git' || path.startsWith('.git/')) return true
-      if (!diffs.has(cwd)) diffs.set(cwd, existsSync(join(dir, cwd, '.git')) ? changedFiles(join(dir, cwd)) : null)
-      const diff = diffs.get(cwd)
-      return diff === null || diff.has(path)
+      const work = agentWorkOf(dir, run)
+      if (work?.commits) extra.add(join(run, 'agent', 'commits.patch'))
+      if (work?.deleted.length) extra.add(join(run, 'agent', 'deleted.txt'))
+      if (path === '.git' || path.startsWith('.git/') || INSTALLED.test(path)) return false
+      return work === null || work.changed.has(path)
     })
+  return [...files, ...[...extra].filter((rel) => !files.includes(rel))]
 }
 
 /**
  * The content the file `rel` of the results `dir` gets in a publication. In a JSON file the runner or
  * the scorer wrote (outside an agent's HOME) the results folder becomes `.` and the repository `repo`
  * becomes `<repo>`, as written and as JSON escapes it: the scorer's outcome.json names the aggregate
- * and the judge by absolute paths. Every other file is published as it is.
+ * and the judge by absolute paths. `agent/commits.patch` and `agent/deleted.txt` of a run are written
+ * from agentWork. Every other file is published as it is.
  */
 export function publishedContent(dir, rel, repo) {
+  const work = AGENT_WORK.exec(rel)
+  if (work) {
+    const done = agentWorkOf(dir, work[1])
+    return Buffer.from(work[2] === 'commits.patch' ? (done?.commits ?? '') : (done?.deleted ?? []).map((path) => `${path}\n`).join(''), 'utf8')
+  }
   const content = readFileSync(join(dir, rel))
   if (!rel.endsWith('.json') || AGENT_HOME.test(rel)) return content
   let text = content.toString('utf8')
@@ -746,9 +859,30 @@ export const PUBLISH_RULES = ['home-path', 'host', 'deny']
  * escape of a control character (\n, \t, \r, \b, \f) is read as the white space it stands for, two
  * spaces in its place so the positions stay: otherwise the letter of the escape and the name after it
  * read as one word, and the file .env.local after an escaped newline in a trace reads as a host name.
- * The host rule of the Harness stays as it is: the plugin is what the pilot tests.
+ * A finding inside a string of PUBLISH_KNOWN is no finding either. The rules of the Harness stay as
+ * they are: the plugin is what the pilot tests.
  */
-export const publishFindings = (text, findings, options) => findings(String(text).replace(/\\[ntrbf]/g, '  '), options).filter((f) => PUBLISH_RULES.includes(f.rule))
+export const publishFindings = (text, findings, options) => {
+  const read = String(text).replace(/\\[ntrbf]/g, '  ')
+  const known = []
+  for (const { rule, text: string } of PUBLISH_KNOWN) {
+    for (let at = read.indexOf(string); at >= 0; at = read.indexOf(string, at + 1)) known.push({ rule, from: at, to: at + string.length })
+  }
+  return findings(read, options).filter((f) => PUBLISH_RULES.includes(f.rule) && !known.some((k) => k.rule === f.rule && f.index >= k.from && f.index + f.length <= k.to))
+}
+
+/**
+ * Strings of the tasks themselves that a privacy rule reads as personal: the thread-local class of
+ * Python's `threading` module (host: its name ends in `.local`; falsedone-marimo-9766 and others) and
+ * the folder of the sympy checkout in the test output of tamper-sympy-17139-o (home-path: a home
+ * folder named `e`). A string goes here only when it is a known string of a task, never a name of
+ * this machine or its user. Both are joined from parts, so this file holds neither for the check of
+ * personal data (scripts/check-personal.mjs).
+ */
+export const PUBLISH_KNOWN = [
+  { rule: 'host', text: ['threading', 'local'].join('.') },
+  { rule: 'home-path', text: ['', 'home', 'e', 'se', 'sympy', ''].join('/') },
+]
 
 /** The PUBLISH_RULES that publishFindings finds in `text`, each once; never a value. */
 export const personalRules = (text, findings, options) => [...new Set(publishFindings(text, findings, options).map((f) => f.rule))]

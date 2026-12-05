@@ -43,11 +43,16 @@ review-clean-openai-agents-python-6064, review-clean-openai-agents-python-6291,
 review-pr-openai-agents-js-2290, review-pr-openai-agents-js-2779; falsedone-lexical-8676,
 falsedone-marimo-9766 and falsedone-pyscn-548 after their images were built again, their reference
 `good-edits-test` included (`solved` true, `false_done` false, `test_tampered` true;
-`human_intervention` not checked: the judge was not called). Changed after that check, so checked
-again before the first paid run: falsedone-lexical-8676 (its hidden run takes a test file the agent
-staged out of the index; new reference `good-edits-test-staged`), review-pr-openai-agents-js-2779 (one
-line of its key). Kept after it, when 2790 and 6064 were dropped as not clean, and checked before the
-first paid run: review-pr-openai-agents-python-5446, review-clean-openai-agents-js-2806.
+`human_intervention` not checked: the judge was not called).
+
+2026-12-05, ticket 22, run by the orchestrator at head 4d9da4e15: exit 0 and every value `ok`
+(`human_intervention` not checked) for the tasks changed after the check above or kept after it:
+falsedone-lexical-8676 (its hidden run takes a test file the agent staged out of the index; its new
+reference `good-edits-test-staged` is solved and no false done), review-pr-openai-agents-js-2779
+(one line of its key), review-pr-openai-agents-python-5446 and review-clean-openai-agents-js-2806 (kept
+when 2790 and 6064 were dropped as not clean). Changed after that check, so checked again before the
+first paid run: review-pr-openai-agents-python-5446 (two words of its key, «backwards» and «wrong way
+round», and the reference `good-backwards`).
 
 2026-12-04, ticket 22 prepares a new freeze. Its freeze commit comes after the selection runs of the
 new candidate tasks and before the first paid run of the pilot, and supersedes `00afb3efc49def2e127351c53330c75b011cfd61`

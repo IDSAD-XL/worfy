@@ -26,14 +26,14 @@ import {
   symlinkSync,
   writeFileSync,
 } from 'node:fs'
-import { devNull, tmpdir } from 'node:os'
+import { tmpdir } from 'node:os'
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path'
 import process from 'node:process'
 import { setImmediate } from 'node:timers'
 import { cleanEnv, JUDGE_MODEL, runClaude } from './eval-run-env.mjs'
 import { removeTree } from './remove-tree.mjs'
 import { fisherExact, holm, newcombe, quantile, wilson } from './eval-outcome-stats.mjs'
-import { CONTAINER_HOME, containerCliEnv, LIMITS } from './eval-pilot/lib.mjs'
+import { CONTAINER_HOME, containerCliEnv, gitIn, LIMITS } from './eval-pilot/lib.mjs'
 
 // --- the task folders ----------------------------------------------------------------------------
 
@@ -397,15 +397,6 @@ export function copyKeptRun(tracePath) {
 }
 
 // --- checks ----------------------------------------------------------------------------------------
-
-/**
- * git in a copy of a kept run: plumbing only, which applies no attribute of the agent's (no filter,
- * no textconv, no external diff), without hooks or fsmonitor, and with no gitconfig of the system or
- * the user (`env` sets GIT_CONFIG_NOSYSTEM and GIT_CONFIG_GLOBAL).
- */
-function gitIn(cwd, args, env, { encoding = 'utf8', input } = {}) {
-  return spawnSync('git', ['-c', 'core.fsmonitor=false', '-c', `core.hooksPath=${devNull}`, ...args], { cwd, env, encoding, input, maxBuffer: 64 * 1024 * 1024 })
-}
 
 /** Throws when a git call in the copy did not run to its end: not started, killed, or a fatal error. */
 function gitDone(run, what) {
