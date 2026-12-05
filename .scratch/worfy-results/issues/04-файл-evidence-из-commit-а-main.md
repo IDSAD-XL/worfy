@@ -60,8 +60,8 @@ Source: [spec.md](../spec.md), «Ticket-ы», 04; «Проблема» («Нов
 - **Разбор адреса** — `parseImageUrl` в `src/main/images/protocol.ts` читает `commit`: только полный SHA (40 или 64
   hex). Иное значение, два `commit` — 404. Store без `committed` (картинки сообщений, Canvas) отдаёт файл, как раньше.
 - **Байты commit-а** — `committedFile` в `src/main/images/stores.ts`: `git ls-tree -z -l` одного пути в
-  `<sha>^{commit}` и `git cat-file blob <oid>` — два отдельных процесса git с окружением `gitEnv` (без prompt-а и
-  optional locks). Ссылка (mode 120000), submodule, нет файла, нет commit-а — 404; файл больше 8 MB — 413, байты не
+  `<sha>^{commit}` и `git cat-file blob <oid>` — два отдельных процесса git с окружением `evidenceGitEnv`: `gitEnv`
+  (без prompt-а и optional locks) и `GIT_NO_LAZY_FETCH=1`, так что partial clone не скачивает blob из `origin`. Ссылка (mode 120000), submodule, нет файла, нет commit-а — 404; файл больше 8 MB — 413, байты не
   читаются. Имя проверяется теми же правилами store (`EVIDENCE_FILE_PATTERN`, части без `..`, расширения).
 - **Где читается commit** — `evidenceImageStore`: только когда `resolveSource` Project-а даёт main-ветку (`ref`);
   иначе `committed` отвечает null и файл берётся с диска, как раньше.
@@ -78,6 +78,11 @@ Source: [spec.md](../spec.md), «Ticket-ы», 04; «Проблема» («Нов
 - Mutant-ы (6), все красные: проверка «main-ветка» обращена; Range клипа из commit-а читает с начала файла; ссылка в
   commit-е не отклоняется; Acceptance не передаёт commit; `evidenceCommitOf` берёт sha модели из папки; contact sheet
   без commit-а.
+- Второй круг (ревью PR #2669): `TicketEvidence` (focus mode) без commit-а — новый unit test в
+  `test/unit/evidence-matrix.test.tsx`, mutant красный; `COMMIT_SHA` — ровно 40 или 64 hex (41–63 git прочёл бы как
+  имя ref), test с 41 и 63 hex красный до правки; `GIT_NO_LAZY_FETCH=1` для `ls-tree` и `cat-file` — contract test на
+  настоящем partial clone (`--filter=blob:none` через `file://`) был красным (200, blob скачан), mutant-ы без переменной у
+  каждого из двух процессов красные.
 
 Решено по ходу, где Ticket и spec молчат:
 

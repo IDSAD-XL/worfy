@@ -71,7 +71,7 @@ Code: `src/main/images/protocol.ts:412-423` · key lines: 414, 415, 418, 422
 
 ## 4. Байты commit-а — из git objects, только для Project-а, читаемого из main
 
-Code: `src/main/images/stores.ts:105-112` · key lines: 107, 108, 111
+Code: `src/main/images/stores.ts:124-131` · key lines: 126, 127, 130
 
 ```ts
   const committed = async (commit: string, name: string): Promise<CommittedFile | null> => {
@@ -97,7 +97,7 @@ Code: `src/main/images/stores.ts:105-112` · key lines: 107, 108, 111
 
 ## 5. Из commit-а — только файл, без ссылок и не больше 8 MB
 
-Code: `src/main/images/stores.ts:73-86` · key lines: 75, 77, 79, 81
+Code: `src/main/images/stores.ts:92-105` · key lines: 94, 96, 98, 100
 
 ```ts
   for (const record of listed.split('\0')) {
@@ -124,7 +124,25 @@ Code: `src/main/images/stores.ts:73-86` · key lines: 75, 77, 79, 81
 - Требование: [Что строить](../issues/04-файл-evidence-из-commit-а-main.md#что-строить), пункт 1
 - Риски и пробелы test-ов: ссылка, файл больше 8 MB, несуществующий commit и путь вне `evidence/` — в contract test-е.
 
-## 6. Перемотка клипа из commit-а
+## 6. Без lazy fetch: в partial clone git не ходит в origin
+
+Code: `src/main/images/stores.ts:59-59` · key lines: 59
+
+```ts
+export const evidenceGitEnv = (env: Readonly<Record<string, string | undefined>>): Record<string, string | undefined> => ({ ...gitEnv(env), GIT_NO_LAZY_FETCH: '1' })
+```
+
+- Что делает: оба процесса git, `ls-tree` (`evidenceGit`) и `cat-file blob` (`readBlob`), получают окружение `gitEnv`
+  и `GIT_NO_LAZY_FETCH=1`. В partial clone, где blob-а нового скриншота нет, файл не находится (404), а не скачивается.
+- Почему здесь: находка ревью PR #2669, круг 1: без него git в partial clone (`--filter=blob:none`), чья папка отстаёт
+  от main, скачал бы blob из `origin` (до 60 с) и записал бы его в `.git/objects` — против ADR-0005 и пункта 4
+  «Готово, когда».
+- Без него: worfy писал бы в репозиторий Project-а и ходил бы в сеть при показе миниатюры.
+- Требование: [Готово, когда](../issues/04-файл-evidence-из-commit-а-main.md#готово-когда), пункт 4
+- Риски и пробелы test-ов: contract test делает настоящий partial clone через `file://`; git старше 2.44 переменную не
+  знает, и на нём lazy fetch остался бы.
+
+## 7. Перемотка клипа из commit-а
 
 Code: `src/main/images/protocol.ts:357-367` · key lines: 358, 363, 364
 
@@ -150,7 +168,7 @@ function committedResponse(method: string, extension: string, store: ImageStore,
 - Требование: [Что строить](../issues/04-файл-evidence-из-commit-а-main.md#что-строить), пункт 3
 - Риски и пробелы test-ов: перемотка в настоящем окне (Chromium) не проверялась — только ответы handler-а.
 
-## 7. Матрица Evidence и Acceptance передают commit модели
+## 8. Матрица Evidence и Acceptance передают commit модели
 
 Code: `src/renderer/acceptance/AcceptanceView.tsx:277-277` · key lines: 277
 
@@ -165,35 +183,38 @@ Code: `src/renderer/acceptance/AcceptanceView.tsx:277-277` · key lines: 277
 - Без него: окно строило бы адрес без commit-а, и main читал бы диск.
 - Требование: [Что строить](../issues/04-файл-evidence-из-commit-а-main.md#что-строить), пункт 4
 - Риски и пробелы test-ов: строка пункта приходит из очереди Acceptance, а commit — из модели workflow; если main
-  сдвинулся между ними, адрес назовёт новый commit — файл в нём тот же, пока его не удалили.
+  сдвинулся между ними, адрес назовёт новый commit — файл в нём тот же, пока его не удалили. Focus mode
+  (`TicketEvidence`) и Acceptance — каждый со своим unit test-ом.
 
-## 8. Что сознательно не меняли
+## 9. Что сознательно не меняли
 
 - `.github/workflows/ci.yml` не менялся: новый contract test идёт в общем наборе shard-ов.
 - `src/main/workflow/reader.ts` и `src/main/ipc/images.ts` не менялись: commit уже есть в модели (`source.sha`), а
   `images.status` идёт через тот же handler.
 - Окно Linked machine по-прежнему не показывает Evidence: store Evidence не отдаётся по связи.
 
-## 9. Как проверено
+## 10. Как проверено
 
-- `node scripts/vitest-electron.mjs test/contract/evidence-from-commit.test.ts` — 7 test-ов; до кода красные 7 из 7,
-  после — exit 0. Настоящий git-репозиторий, папка на commit-е до `origin/main`.
+- `node scripts/vitest-electron.mjs test/contract/evidence-from-commit.test.ts` — 9 test-ов, exit 0; первые 7 до кода
+  были красными, test partial clone до `GIT_NO_LAZY_FETCH` был красным (200 вместо 404). Настоящий git-репозиторий,
+  папка на commit-е до `origin/main`.
 - Test-ы затронутых модулей (протокол картинок, store Evidence, Canvas и Linked machine картинки, projects, matrix,
-  Acceptance, правила Evidence, results-list) — 12 файлов, 370 test-ов, exit 0. `pnpm lint`, `pnpm typecheck` — exit 0.
+  Acceptance, правила Evidence, results-list) — 12 файлов, 373 test-а, exit 0. `pnpm lint`, `pnpm typecheck` — exit 0.
   Gate fast не запускался по брифу.
-- Mutant-ы (6), все красные: проверка «main-ветка» обращена; Range клипа из commit-а читает с начала; ссылка в commit-е
-  не отклоняется; Acceptance не передаёт commit; `evidenceCommitOf` берёт sha модели из папки; contact sheet без
-  commit-а.
+- Mutant-ы (9), все красные: проверка «main-ветка» обращена; Range клипа из commit-а читает с начала; ссылка в commit-е
+  не отклоняется; Acceptance не передаёт commit; focus mode (`TicketEvidence`) не передаёт commit; `evidenceCommitOf`
+  берёт sha модели из папки; contact sheet без commit-а; `readBlob` и `evidenceGit` без `GIT_NO_LAZY_FETCH` (каждый
+  отдельно). Для `COMMIT_SHA` test с 41 hex был красным до правки regex-а.
 
 ## Проверить себя
 
 1. Project в Silent mode, адрес файла Evidence несёт commit. Откуда придут байты и почему?
    - Ответ: с диска: `resolveSource` для Silent mode не даёт main-ветку, `committed` отвечает null, и handler идёт
      прежним путём.
-   - Строки: `src/main/images/stores.ts:108`, `src/main/images/protocol.ts:422`
+   - Строки: `src/main/images/stores.ts:127`, `src/main/images/protocol.ts:422`
 2. В commit-е по пути скриншота лежит символическая ссылка на другой файл. Что получит окно?
    - Ответ: 404 — запись `ls-tree` с mode 120000 отклоняется до чтения байтов.
-   - Строки: `src/main/images/stores.ts:77`
+   - Строки: `src/main/images/stores.ts:96`
 3. Модель прочитана из папки, потому что main-ветка не разрешилась, и у источника есть sha HEAD. Будет ли commit в адресе?
    - Ответ: нет — commit берётся только у источника с `ref`, а у такого источника `ref` null.
    - Строки: `src/shared/workflow/evidence.ts:262`

@@ -9,6 +9,7 @@ import { execFileSync } from 'node:child_process'
 import { lstatSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, relative } from 'node:path'
+import { pathToFileURL } from 'node:url'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { evidenceImagesStore, IMAGE_SCHEME } from '../../src/shared/images'
 import { DEFAULT_DOC_HEADINGS } from '../../src/shared/workflow/doc-headings'
@@ -25,9 +26,9 @@ vi.mock('electron', () => ({
 }))
 
 const { createImageHandler, imageStatus, parseImageUrl } = await import('../../src/main/images/protocol')
-const { evidenceImageStore, readBlob } = await import('../../src/main/images/stores')
+const { evidenceGit, evidenceGitEnv, evidenceImageStore, readBlob } = await import('../../src/main/images/stores')
 const { fullLayout } = await import('../../src/main/workflow/folder')
-const { refTree, resolveSource, runGit, sourceView } = await import('../../src/main/workflow/main-ref')
+const { refTree, resolveSource, sourceView } = await import('../../src/main/workflow/main-ref')
 type ProjectLayout = ReturnType<typeof fullLayout>
 
 const DEMO = 'demo-0a1b2c3d'
@@ -77,7 +78,7 @@ const projects = (layoutOf: (root: string) => ProjectLayout = () => layout) => (
   places: { home: join(scratch, 'home') },
   git: (cwd: string, args: string[]) => {
     gitCalls.push(args)
-    return runGit(cwd, args)
+    return evidenceGit(cwd, args)
   },
   blob: (cwd: string, oid: string, limit: number) => {
     blobCalls.push(oid)
@@ -217,6 +218,35 @@ describe('an Evidence file of a folder that lags behind main', () => {
     expect(parseImageUrl(`${IMAGE_SCHEME}://${evidenceImagesStore(DEMO)}/x.png?commit=HEAD`)).toBeNull()
     expect(parseImageUrl(`${IMAGE_SCHEME}://${evidenceImagesStore(DEMO)}/x.png?commit=--output%3Dx`)).toBeNull()
     expect(gitCalls.flat().some((arg) => arg.startsWith('--output'))).toBe(false)
+  })
+})
+
+describe('a partial clone without the blob of the file', () => {
+  it('fetches nothing from origin: the file is not found, and nothing is written into the clone', async () => {
+    git(['config', 'uploadpack.allowFilter', 'true'])
+    const clone = join(scratch, 'clone')
+    // Only the blobs of `work` come with the clone; those of the Evidence, on `landed`, stay at origin.
+    execFileSync('git', ['clone', '-q', '--filter=blob:none', '-b', 'work', pathToFileURL(root).href, clone])
+    execFileSync('git', ['update-ref', 'refs/remotes/origin/main', main], { cwd: clone })
+    const blob = git(['rev-parse', `${main}:.scratch/demo/evidence/04-shot.png`]).trim()
+    const present = () => execFileSync('git', ['cat-file', '--batch-check=%(objectname)', '--batch-all-objects'], { cwd: clone, encoding: 'utf8' }).split('\n')
+    expect(present()).not.toContain(blob)
+    handle = createImageHandler((store) => evidenceImageStore(store, { ids: () => [DEMO], rootOf: () => clone, layoutOf: async () => fullLayout(clone), places: { home: join(scratch, 'home') } }))
+    const before = snapshot(clone)
+    // A lazy fetch would bring the blob from origin, write it into the clone and serve it.
+    expect((await get(evidenceFileAt(DEMO, 'demo/evidence/04-shot.png', main)!)).status).toBe(404)
+    expect(snapshot(clone)).toEqual(before)
+    // Each of the two git processes on its own: neither the listing nor the blob's read fetches it.
+    await expect(evidenceGit(clone, ['ls-tree', '-z', '-l', '--full-tree', main, '--', '.scratch/demo/evidence/04-shot.png'])).resolves.not.toMatch(/ \d+\t/u)
+    await expect(readBlob(clone, blob, 1024 * 1024)).rejects.toThrow()
+    expect(snapshot(clone)).toEqual(before)
+    expect(present()).not.toContain(blob)
+  })
+
+  it('the git that reads a commit runs without a lazy fetch and without a variable that points it elsewhere', () => {
+    const env = evidenceGitEnv({ PATH: '/bin', GIT_DIR: '/elsewhere/.git', GIT_NO_LAZY_FETCH: '0' })
+    expect(env).toMatchObject({ PATH: '/bin', GIT_NO_LAZY_FETCH: '1', GIT_TERMINAL_PROMPT: '0', GIT_OPTIONAL_LOCKS: '0' })
+    expect(env.GIT_DIR).toBeUndefined()
   })
 })
 

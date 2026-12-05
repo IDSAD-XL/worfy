@@ -328,7 +328,8 @@ even off screen, is cut to the size of the screen.
 - **The file comes from the same commit as its line.** In Full mode with the Tickets in git, worfy reads the Evidence lines
   from a commit of the main branch ([Workflow](workflow.md)), and the address of each file carries that commit,
   `?commit=<sha>`. The bytes then come from git objects of that commit — `git ls-tree` and `git cat-file blob`, two git
-  processes that write nothing into the repository — not from the Project folder. So a folder that lags behind the main
+  processes that write nothing into the repository — not from the Project folder. They run without a lazy fetch
+  (`GIT_NO_LAZY_FETCH=1`): in a partial clone that lacks the file's blob the file is not found rather than fetched. So a folder that lags behind the main
   branch still shows the screenshot that main has, instead of "File not found". The names served, the 8 MB limit and the
   seeking of a clip stay the same. In Silent mode, for a Tickets root outside git and when the main branch does not
   resolve, the lines are read from the folder, and so are the files.

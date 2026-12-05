@@ -7,7 +7,8 @@
 //
 // An Evidence file whose address names a commit (worfy-results ticket 04; ADR-0120, point 5) is read from git objects of
 // that commit when the Project's workflow is read from its main branch (resolveSource, ADR-0107): `git ls-tree` finds the
-// file in the commit and `git cat-file blob` gives its bytes, two git processes in the repository, which write nothing.
+// file in the commit and `git cat-file blob` gives its bytes, two git processes in the repository, which write nothing:
+// no lazy fetch in a partial clone either (evidenceGitEnv).
 // Where the workflow is read from the folder — Silent mode, a Tickets root outside git, a main branch that does not
 // resolve — the file comes from the Tickets root on the disk, as before.
 import { execFile } from 'node:child_process'
@@ -19,7 +20,7 @@ import { canvasImageStore } from '../layout/images'
 import { projectStore } from '../projects/store'
 import { dataRoot } from '../storage/paths'
 import { projectLayouts, type ProjectLayout } from '../workflow/folder'
-import { gitEnv, resolveSource, runGit, type RefGitRunner } from '../workflow/main-ref'
+import { gitEnv, resolveSource, type RefGitRunner } from '../workflow/main-ref'
 import { attachmentImageStore, type CommittedFile, type ImageStore, type ImageStoreLocator } from './protocol'
 
 /** The stores a store name names on this Machine that a Linked machine may ask for, or null. */
@@ -36,7 +37,7 @@ export interface EvidenceProjects {
   layoutOf: (root: string) => Promise<ProjectLayout>
   /** The checks of workflowPlaces (src/main/ipc/shell.ts); replaced in tests. */
   places?: PlaceOptions
-  /** git for the main branch and the listing of a commit (runGit of main-ref.ts); replaced in tests. */
+  /** git for the main branch (runGit of main-ref.ts) and the listing of a commit (evidenceGit); replaced in tests. */
   git?: RefGitRunner
   /** The bytes of a blob (readBlob); replaced in tests. */
   blob?: BlobReader
@@ -45,12 +46,30 @@ export interface EvidenceProjects {
 /** Reads blob `oid` of the repository at `cwd`, up to `limit` bytes; rejects when git fails or the blob is larger. */
 export type BlobReader = (cwd: string, oid: string, limit: number) => Promise<Buffer>
 
-const BLOB_TIMEOUT_MS = 60_000
+const GIT_TIMEOUT_MS = 60_000
+/** The most `git ls-tree` of one path prints. */
+const LISTING_LIMIT_BYTES = 1024 * 1024
 
-/** `git cat-file blob <oid>` as its own process, with the environment of every git worfy runs for the workflow (gitEnv). */
+/**
+ * The environment of the git that reads an Evidence file of a commit: that of every git worfy runs for the workflow
+ * (gitEnv), and no lazy fetch. In a partial clone (`--filter=blob:none`) whose folder lags behind main, the blob of a
+ * new screenshot is not in the clone; without GIT_NO_LAZY_FETCH git would fetch it from `origin` and write it into
+ * `.git/objects` (ADR-0005: worfy writes nothing into a Project's repository). Without it the file is not found.
+ */
+export const evidenceGitEnv = (env: Readonly<Record<string, string | undefined>>): Record<string, string | undefined> => ({ ...gitEnv(env), GIT_NO_LAZY_FETCH: '1' })
+
+/** `git <args>` in `cwd` for the files of a commit, with evidenceGitEnv; answers its stdout. */
+export const evidenceGit: RefGitRunner = (cwd, args) =>
+  new Promise((resolvePromise, reject) => {
+    execFile('git', args, { cwd, encoding: 'utf8', maxBuffer: LISTING_LIMIT_BYTES, timeout: GIT_TIMEOUT_MS, env: evidenceGitEnv(process.env), windowsHide: true }, (error, stdout) =>
+      error ? reject(error) : resolvePromise(stdout),
+    )
+  })
+
+/** `git cat-file blob <oid>` as its own process, with evidenceGitEnv. */
 export const readBlob: BlobReader = (cwd, oid, limit) =>
   new Promise((resolvePromise, reject) => {
-    execFile('git', ['cat-file', 'blob', oid], { cwd, encoding: 'buffer', maxBuffer: limit, timeout: BLOB_TIMEOUT_MS, env: gitEnv(process.env), windowsHide: true }, (error, stdout) =>
+    execFile('git', ['cat-file', 'blob', oid], { cwd, encoding: 'buffer', maxBuffer: limit, timeout: GIT_TIMEOUT_MS, env: evidenceGitEnv(process.env), windowsHide: true }, (error, stdout) =>
       error ? reject(error) : resolvePromise(stdout),
     )
   })
@@ -61,7 +80,7 @@ export const readBlob: BlobReader = (cwd, oid, limit) =>
  * does not have, a path that is no file there, a link (mode 120000) or a submodule; `too-large` for a file over `limit`,
  * whose bytes are not read.
  */
-export async function committedFile(top: string, commit: string, path: string, limit: number, git: RefGitRunner = runGit, blob: BlobReader = readBlob): Promise<CommittedFile> {
+export async function committedFile(top: string, commit: string, path: string, limit: number, git: RefGitRunner = evidenceGit, blob: BlobReader = readBlob): Promise<CommittedFile> {
   if (!COMMIT_SHA.test(commit)) return 'missing'
   let listed: string
   try {

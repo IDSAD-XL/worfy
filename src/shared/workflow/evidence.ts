@@ -251,7 +251,7 @@ export function evidenceSummary(items: readonly Pick<EvidenceItem, 'state'>[]): 
 export const EVIDENCE_COMMIT_PARAM = 'commit'
 
 /** A commit as git prints it in full: SHA-1, or SHA-256 in a repository made with it. Nothing else is read as one. */
-export const COMMIT_SHA = /^[0-9a-f]{40,64}$/u
+export const COMMIT_SHA = /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/u
 
 /**
  * The main branch commit a workflow model's Evidence lines were read from (ADR-0107; worfy-results ticket 04): the

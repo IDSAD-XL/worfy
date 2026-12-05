@@ -244,7 +244,8 @@ describe('worfy-image:// serves nothing else', () => {
     const commit = 'c'.repeat(40)
     expect(parseImageUrl(`${url(NAME)}?commit=${commit}`)).toEqual({ host: ATTACHMENT_IMAGES_STORE, name: NAME, commit })
     expect(parseImageUrl(`${url(NAME)}?commit=${'d'.repeat(64)}`)?.commit).toBe('d'.repeat(64))
-    for (const bad of ['HEAD', 'c'.repeat(39), 'C'.repeat(40), `${commit}^`, '']) expect(parseImageUrl(`${url(NAME)}?commit=${encodeURIComponent(bad)}`)).toBeNull()
+    // 41 to 63 hex digits are no full SHA: git would read them as a ref name.
+    for (const bad of ['HEAD', 'c'.repeat(39), 'c'.repeat(41), 'c'.repeat(63), 'c'.repeat(65), 'C'.repeat(40), `${commit}^`, '']) expect(parseImageUrl(`${url(NAME)}?commit=${encodeURIComponent(bad)}`)).toBeNull()
     expect(parseImageUrl(`${url(NAME)}?commit=${commit}&commit=${commit}`)).toBeNull()
     // A store that reads no commit serves its file as before.
     const response = await get(`${url(NAME)}?commit=${commit}`)
