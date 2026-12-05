@@ -19,7 +19,8 @@ import './masking.css'
 //   categories and mode chosen there are this message's — its pastes and its send — and never the Project's
 //   settings; the send takes the field back to them.
 // - A click on a placeholder in the field opens its menu: Send as is (the driver gets the real value of this one, the
-//   others stay masked; the queue, the `prompt` event and the transcript keep the placeholder), Always mask (the value
+//   others stay masked; worfy's queue, `prompt` event and draft keep the placeholder, the agent's own transcript holds
+//   the value the model got), Always mask (the value
 //   goes on the Project's own word list) and its category. A selection offers Mask: the piece, wherever it stands in
 //   the field outside a placeholder, becomes a placeholder of its own; a selection that cuts a placeholder offers
 //   nothing.

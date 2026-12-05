@@ -109,12 +109,30 @@ describe('Send as is', () => {
     const pasted = masker.paste(`key ${KEY} mail ${EMAIL}`, null)
     const sent = masker.message(pasted, [], null, { reveal: ['‹API_KEY_1›'] })
     expect(sent.text).toBe('key ‹API_KEY_1› mail ‹EMAIL_1›')
-    expect(masker.forDriver(sent.text, [], null, { reveal: ['‹API_KEY_1›'] })).toBe(`key ${KEY} mail ‹EMAIL_1›\n\n${MODEL_LINE}`)
+    expect(masker.forDriver(sent.text, [], null, { reveal: ['‹API_KEY_1›'], maskedIn: { masker, id: null } })).toBe(`key ${KEY} mail ‹EMAIL_1›\n\n${MODEL_LINE}`)
   })
 
   it('opens nothing for a placeholder of no value in this Session', () => {
     const { masker } = bench({ level: 'secrets' })
-    expect(masker.forDriver('see ‹API_KEY_4›', [], null, { reveal: ['‹API_KEY_4›'] })).toBe(`see ‹API_KEY_4›\n\n${MODEL_LINE}`)
+    expect(masker.forDriver('see ‹API_KEY_4›', [], null, { reveal: ['‹API_KEY_4›'], maskedIn: { masker, id: null } })).toBe(`see ‹API_KEY_4›\n\n${MODEL_LINE}`)
+  })
+
+  it("opens only by the table the message was masked by: another Session's table, or none named, opens nothing", () => {
+    const first = bench({ level: 'secrets' })
+    const pasted = first.masker.paste(`key ${KEY}`, 'conversation-1')
+    const next = bench({ level: 'secrets' })
+    expect(next.masker.paste(`old ${OTHER_KEY}`, 'conversation-2')).toBe('old ‹API_KEY_1›')
+    const reveal = ['‹API_KEY_1›']
+    // A fresh Session took the queue over: its table is under another id.
+    expect(next.masker.forDriver(pasted, [], 'conversation-2', { reveal, maskedIn: { masker: first.masker, id: 'conversation-1' } })).not.toContain(OTHER_KEY)
+    expect(next.masker.forDriver(pasted, [], 'conversation-2', { reveal })).not.toContain(OTHER_KEY)
+    // A Session that resumes the same conversation reads the same table of the store.
+    expect(next.masker.forDriver(pasted, [], 'conversation-2', { reveal, maskedIn: { masker: first.masker, id: 'conversation-2' } })).toContain(OTHER_KEY)
+    // The masker's own table follows the Session's ids: masked while the id was unknown, sent once it is known.
+    const own = bench({ level: 'secrets' })
+    const early = own.masker.paste(`key ${KEY}`, null)
+    own.masker.rekey('conversation-3')
+    expect(own.masker.forDriver(early, [], 'conversation-3', { reveal, maskedIn: { masker: own.masker, id: null } })).toContain(KEY)
   })
 
   it('opens the value with Masking off too: the placeholder came from the paste', () => {
@@ -122,7 +140,7 @@ describe('Send as is', () => {
     const pasted = b.masker.paste(`key ${KEY}`, null)
     b.project.level = 'off'
     expect(b.masker.message(pasted, [], null, { reveal: ['‹API_KEY_1›'] }).text).toBe('key ‹API_KEY_1›')
-    expect(b.masker.forDriver(pasted, [], null, { reveal: ['‹API_KEY_1›'] })).toBe(`key ${KEY}`)
+    expect(b.masker.forDriver(pasted, [], null, { reveal: ['‹API_KEY_1›'], maskedIn: { masker: b.masker, id: null } })).toBe(`key ${KEY}`)
   })
 })
 
@@ -151,13 +169,13 @@ describe('Preview for the model', () => {
     // Without the shield the Project's Masking is off: no line.
     expect(b.masker.preview(pasted, null)).toBe(pasted)
     const sent = b.masker.message(pasted, [], null, choice)
-    expect(b.masker.forDriver(sent.text, [], null, choice)).toBe(preview)
+    expect(b.masker.forDriver(sent.text, [], null, { ...choice, maskedIn: { masker: b.masker, id: null } })).toBe(preview)
   })
 
   it('a message all of whose placeholders go as they are gets no model line, and the line waits for the next masked one', () => {
     const b = bench({ level: 'secrets' })
     const pasted = b.masker.paste(`key ${KEY}`, null)
-    expect(b.masker.forDriver(pasted, [], null, { reveal: ['‹API_KEY_1›'] })).toBe(`key ${KEY}`)
+    expect(b.masker.forDriver(pasted, [], null, { reveal: ['‹API_KEY_1›'], maskedIn: { masker: b.masker, id: null } })).toBe(`key ${KEY}`)
     expect(b.masker.forDriver(pasted, [], null)).toBe(`${pasted}\n\n${MODEL_LINE}`)
   })
 })

@@ -1,7 +1,7 @@
 // One process of a Session's agent (session.ts) and how a settings change reaches it.
 import type { SessionSettings } from '../../../shared/agent/settings'
 import type { SessionHandle, SessionMessage } from '../../vendors/session'
-import type { MessageMasking } from './masking'
+import type { CarriedMasking } from './masking'
 
 export const STDERR_KEEP = 20
 
@@ -10,7 +10,7 @@ export const STDERR_KEEP = 20
  * the values of Send as is are opened only in what the driver gets.
  */
 export interface MaskedOutgoing extends SessionMessage {
-  masking?: MessageMasking | undefined
+  masking?: CarriedMasking | undefined
 }
 
 /** One process of the agent and what belongs to it; replaced when a crashed Session is resumed. */

@@ -81,6 +81,15 @@ export interface MessageMasking {
   reveal?: readonly string[] | undefined
 }
 
+/**
+ * A message's choice as main carries it with the masked message (the queue, a hand-over to another Session):
+ * `maskedIn` is the masker of the Session that masked it and the id its table was under then. Send as is opens only by
+ * that table: the masker's own (its table follows the Session's ids), or the same Vendor conversation's in the store.
+ */
+export interface CarriedMasking extends MessageMasking {
+  maskedIn?: { masker: SessionMasker; id: string | null } | undefined
+}
+
 /** The type of a piece the person masked by hand (Mask on a selection): a secret of no known format. */
 const MANUAL_TYPE = 'SECRET'
 
@@ -233,7 +242,7 @@ export class SessionMasker {
   }
 
   /**
-   * The text and attachments masked, as the queue, the `prompt` event and the transcript keep them; `id` is the
+   * The text and attachments masked, as worfy's queue, `prompt` event and draft keep them; `id` is the
    * Vendor's id of the Session, null while unknown. `choice.override` masks by the shield's level instead of the
    * Project's; Send as is stays closed here: only the driver gets its values (forDriver).
    * Attachments that are not text files, or that nothing was found in, stay as they are.
@@ -255,11 +264,15 @@ export class SessionMasker {
 
   /**
    * The text of a masked message (message()) as the driver gives it to the agent: the placeholders of Send as is
-   * opened to their values in the Session's table, then MODEL_LINE when it goes with it (withModelLine). Nothing else
-   * gets this text: the queue, the `prompt` event and the transcript keep the placeholders.
+   * opened to their values in the Session's table, then MODEL_LINE when it goes with it (withModelLine). worfy's
+   * `prompt` event, queue and draft keep the placeholders; the agent's own transcript holds this text. A message masked
+   * by another table (`choice.maskedIn`: a fresh Session took the queue over) opens nothing: there the same
+   * placeholder may stand for another value.
    */
-  forDriver(text: string, attachments: readonly Attachment[], id: string | null, choice: MessageMasking = {}): string {
-    return this.withModelLine(this.revealed(text, choice.reveal, id), attachments, choice.override)
+  forDriver(text: string, attachments: readonly Attachment[], id: string | null, choice: CarriedMasking = {}): string {
+    const { maskedIn } = choice
+    const sameTable = maskedIn !== undefined && (maskedIn.masker === this || (maskedIn.id !== null && maskedIn.id === id))
+    return this.withModelLine(this.revealed(text, sameTable ? choice.reveal : undefined, id), attachments, choice.override)
   }
 
   /**

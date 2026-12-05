@@ -332,8 +332,10 @@ categories with their counts, Detect only and Preview for the model. The level, 
 to this message only — its pastes, its send and the line for the model — and never change the Project's settings; after
 the send the field goes by the Project's settings again. Preview for the model shows over the field the text exactly as
 the driver would get it, the line for the model included. A click inside a placeholder opens its menu: "Send as is"
-gives the model the real value of that placeholder in this message, the others stay masked; only the driver gets the
-value, while the queue, the `prompt` event and the transcript keep the placeholder. "Always mask" puts the value on the
+gives the model the real value of that placeholder in this message, the others stay masked. Only the driver gets the
+value: worfy's `prompt` event, queue and draft keep the placeholder. The agent's own transcript holds what the model
+got, the value included, and the chat reads earlier rows from that transcript as they are. A queued message handed to
+a Session with another table (a fresh relaunch) opens nothing. "Always mask" puts the value on the
 Project's own word list; the menu names its category. A selection offers "Mask": the selected text becomes a
 placeholder of its own (`‹SECRET_n›`) wherever it stands in the field outside a placeholder; a selection that starts or
 ends inside a placeholder offers nothing. All of it goes through `local` channels: a window of a Linked machine has no

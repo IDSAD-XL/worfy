@@ -137,7 +137,7 @@ import { shownAttachments } from './attachments'
 import { guardLogFile } from './guard-log'
 import { PermissionGate } from './permissions'
 import { MessageQueue, type QueueEntry } from './queue'
-import type { MessageMasking, SessionMasker } from './session/masking'
+import type { CarriedMasking, MessageMasking, SessionMasker } from './session/masking'
 import { mergeSettings } from './session/models'
 import { EXIT_WAIT_MS, exitOf, HALT_TURN_MS, hasExited, KILL_EXIT_MS, stopWaiting, waitForExit, within } from './session/process'
 import { defaultQuietWatch, type QuietWatch } from './session/quiet-signs'
@@ -504,7 +504,9 @@ export class Session {
     // An attached file Masking could not cover is left out, and the person is told; nothing left: no message.
     if (text.trim() === '' && attachments.length === 0) throw new Error(notices.join('\n'))
     for (const notice of notices) this.notice(notice)
-    const masking = choice.override === undefined && (choice.reveal ?? []).length === 0 ? undefined : choice
+    // The choice goes with the message, with the table it was masked by: Send as is opens only by that table.
+    const masking: CarriedMasking | undefined =
+      choice.override === undefined && (choice.reveal ?? []).length === 0 ? undefined : { ...choice, ...(this.masker === null ? {} : { maskedIn: { masker: this.masker, id: this.maskingId() } }) }
     if (this.halted) {
       // The process is about to be closed: the message waits, held, for the Session after it.
       this.queue.add(text, attachments, masking)

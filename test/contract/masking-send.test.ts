@@ -412,6 +412,26 @@ describe.each(['claude', 'codex'] as const)('Send as is of the input field (worf
     expect(h.sent()[1]).toContain(`then rotate ${KEY}`)
   })
 
+  it("a queued message handed to the Session that replaces its own (a fresh relaunch) opens nothing by the new Session's table", async () => {
+    const h = harness(vendor, SECRETS)
+    const text = pasted(h, `then rotate ${KEY}`)
+    h.session.send('first, nothing hidden here')
+    expect(h.session.send(text, [], { reveal: [MASKED_KEY] })).toBe('queued')
+    const taken = h.session.handOverQueue()
+    const next = h.registry.start(repo, undefined, () => undefined, undefined, undefined, undefined, vendor)
+    await vi.waitFor(() => expect(next.state).toBe('idle'), { timeout: ANSWER_MS })
+    // The new Session's own table gives the same placeholder to another value.
+    const masking = next.inputMasking()
+    if (masking === null) throw new Error('the Session masks nothing')
+    expect(masking.masker.paste(`old ${NPM_KEY}`, masking.id)).toBe(`old ${MASKED_KEY}`)
+    next.adoptQueue(taken)
+    await vi.waitFor(() => expect(h.sent().some((each) => each.includes('then rotate'))).toBe(true), { timeout: ANSWER_MS })
+    const handed = h.sent().find((each) => each.includes('then rotate'))
+    expect(handed).toContain(`then rotate ${MASKED_KEY}`)
+    expect(handed).not.toContain(NPM_KEY)
+    expect(handed).not.toContain(KEY)
+  })
+
   it('the shield at Secrets in a Project with Masking off masks the message and gives the line about placeholders', async () => {
     const h = harness(vendor, { level: 'off', ownWords: [] })
     await h.turn(() => h.session.send(`rotate ${KEY}`, [], { override: { level: 'secrets', mode: 'mask' } }))
