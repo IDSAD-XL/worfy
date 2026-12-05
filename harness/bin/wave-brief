@@ -103,7 +103,9 @@ if (!model.epics.some((e) => e.epic === epic)) {
     process.exit(1)
 }
 const tickets = model.tickets.filter((t) => t.epic === epic)
-const stateOf = new Map(tickets.map((t) => [t.num, t.state]))
+// A ticket merged by land with its `ticket done` still in the docs queue (donePending) is done for the tickets it
+// blocks, as epic-status and the preflight of epic-wave count it; its own line still shows the state its file says.
+const stateOf = new Map(tickets.map((t) => [t.num, t.donePending !== undefined && t.donePending !== null ? "done" : t.state]))
 const g = (args) => {
     const r = run(GIT, args)
     return r.code === 0 ? r.out.trim() : ""
@@ -331,7 +333,8 @@ const done = tickets.filter((t) => t.state === "done").length
 // The next wave as one line: the command epic-wave accepts ("tickets NN, NN of epic X", step-1-preflight.md), never
 // cut, so the line can be pasted whole; with no ticket ready, what the next wave waits for instead.
 function nextLine() {
-    if (ready.length) return `/worfy:epic-wave tickets ${ready.map((t) => pad2(t.num)).join(", ")} of epic ${epic}`
+    if (ready.length) return `/worfy:epic-wave tickets ${ready.map((t) => t.num).sort((a, b) => a - b).map(pad2).join(", ")} of epic ${epic}`
+    if (!tickets.length) return "no command: the epic has no tickets yet"
     if (done === tickets.length) return "no command: every ticket of the epic is done"
     const nums = (list) => cut([...new Set(list)].sort((a, b) => a - b).map(pad2).join(", "), 400)
     if (!open.length) {
@@ -339,13 +342,15 @@ function nextLine() {
         return `no command: no ticket is left to start — the epic is done when ${nums(left)} ${left.length > 1 ? "are" : "is"} done`
     }
     // A held ticket waits for its blockers that are not done; an open blocker that is not in work is held itself, so
-    // the line names what it waits for in turn — unless every blocker is such a ticket (a cycle), then all of them.
+    // the line names what it waits for in turn. When no chain ends at a ticket in work or at a Blocked by that does not
+    // read, every held ticket waits for another held one: a cycle, which only a fix of Blocked by frees.
     const blockers = open.filter((t) => t.blockedParsed).flatMap((t) => t.blockedNums.filter((n) => stateOf.has(n) && stateOf.get(n) !== "done"))
     const outside = blockers.filter((n) => stateOf.get(n) !== "open" || inWork.has(n))
-    const parts = []
-    if (blockers.length) parts.push(`wait for ${nums(outside.length ? outside : blockers)} to be done`)
     const unreadBlocked = open.filter((t) => !t.blockedParsed)
+    const parts = []
+    if (outside.length) parts.push(`wait for ${nums(outside)} to be done`)
     if (unreadBlocked.length) parts.push(`fix Blocked by of ${nums(unreadBlocked.map((t) => t.num))}`)
+    else if (!outside.length) parts.push(`fix Blocked by of ${nums(blockers)} (cycle)`)
     return `no command: no ticket is ready — ${parts.join("; ")}`
 }
 
