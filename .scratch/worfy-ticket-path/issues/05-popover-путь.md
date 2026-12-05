@@ -44,10 +44,13 @@ Source: [spec.md](../spec.md), «Ticket-ы», 5; «Решение», пункт 
 - [ ] Component test-ы: ряд Stages с временем и попытками, у CI — запуски и красные; дуги со счётом; список попыток с
       причинами; «новый commit · причина неизвестна»; «≈».
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/ticket-path-popover.test.tsx` exit 0 · mac - · 09902ad99205fa5ac0fba544b60ce2b2187cd0e1
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/ticket-path-popover.test.tsx` exit 0 · mac - · 15469f2208c16305937cddd6bf83c8977d4b7303
 - [ ] Component test: Ticket в Done — индикатор чтения, потом путь.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/ticket-path-popover.test.tsx` exit 0 · mac - · 09902ad99205fa5ac0fba544b60ce2b2187cd0e1
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/ticket-path-popover.test.tsx test/unit/ticket-card.test.tsx` exit 0 · mac - · 15469f2208c16305937cddd6bf83c8977d4b7303
 - [ ] axe без нарушений; popover открывается с клавиатуры; Stages и причины есть текстом.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/ticket-path-popover.test.tsx test/unit/ticket-stepper.test.tsx test/unit/ticket-card.test.tsx` exit 0 · mac - · 09902ad99205fa5ac0fba544b60ce2b2187cd0e1
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/ticket-path-popover.test.tsx test/unit/ticket-stepper.test.tsx test/unit/ticket-card.test.tsx` exit 0 · mac - · 15469f2208c16305937cddd6bf83c8977d4b7303
 - [ ] e2e: popover «путь» открывается в Node поверх соседних Node-ов, по образцу e2e popover-а «N sessions».
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0; `ci-ok` зелёный на head PR.
 
