@@ -2,8 +2,9 @@
 // the test's own temporary folder: its transcript — a bulk of turns (test/big-transcript.ts), then an Agent call, its
 // launch and a task-notification with the Subagent's report for each Subagent — and `<session>/subagents/` with an
 // `agent-<id>.jsonl` and an `agent-<id>.meta.json` per Subagent, as Claude Code writes them. Reports and last answers
-// are 5 to 10 thousand characters, as an implementer's or a reviewer's with its evidence are. Nothing of it is real data, and nothing this size is
-// committed.
+// are 12 to 30 thousand characters: longer than real ones, so that one read of the Subagents push before ticket 216
+// held the main thread over the budget on a fast machine too (in the app it held it 760-830 ms). Nothing of it is real
+// data, and nothing this size is committed.
 import { appendFileSync, closeSync, mkdirSync, openSync, writeFileSync, writeSync } from 'node:fs'
 import { appendFile } from 'node:fs/promises'
 import { join } from 'node:path'

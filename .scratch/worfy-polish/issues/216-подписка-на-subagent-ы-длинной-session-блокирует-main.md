@@ -43,7 +43,59 @@ Source: жалоба владельца 2026-12-05 («интерфейс сил�
 ## Готово, когда
 
 - [ ] Измерение до правки: время одного чтения push-а на fixture ~2400 Subagent-ов по частям — в «Итог».
+  - evidence: test-run pass · `WORFY_PERF_BUDGET=full node scripts/vitest-electron.mjs test/contract/main-thread-budget.test.ts -t "Subagents push of a long Session"` exit 0; parts before and after in the result section · mac - · a0e154d46f693037c5167e2f137bc0e1efe54277
 - [ ] Test: повторное чтение после записи одного файла Session на этой fixture укладывается в 50 ms главного потока
       (или работа вне главного потока), красный до правки.
+  - evidence: test-run pass · `WORFY_PERF_BUDGET=full node scripts/vitest-electron.mjs test/contract/main-thread-budget.test.ts -t "Subagents push of a long Session"` exit 0 (red before the fix: exit 1, best of 3 runs 64.3 ms over 50 ms) · mac - · a0e154d46f693037c5167e2f137bc0e1efe54277
 - [ ] Test: дерево Subagent-ов после записи одного Subagent-а то же, что при чтении с нуля.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/subagents-tree-patch.test.ts` exit 0 · mac - · a0e154d46f693037c5167e2f137bc0e1efe54277
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0; `ci-ok` зелёный на head PR.
+
+## Итог
+
+**Fixture.** `test/contract/perf/long-session.ts` пишет во временную папку test-а сгенерированную Session: 2400
+Subagent-ов (5 идущих), у каждого вызов Agent, запуск и task-notification в transcript-е, `agent-<id>.jsonl` и
+`agent-<id>.meta.json`; отчёты и последние ответы — 12–30 тысяч символов по-русски. Это больше настоящих отчётов: с
+отчётами в 3–7 тысяч символов одно чтение до правки держало главный поток 29–58 ms, у самого предела, и test не был бы
+красным до правки на быстрой машине (в приложении — 760–830 ms). Transcript — 99,7 MB (8 MB начала из
+`test/big-transcript.ts` плюс вызовы Agent и task-notification-ы), `subagents/` — 124,5 MB. Ответ `claudeHome.subagents`
+для окна — 9595 сигналов и 2400 файлов, 40,9 MB после сериализации. Настоящих данных нет.
+
+**Замер до правки** (Mac, скорость машины 10,4–10,8 ms по `machineSpeedMs`; index — в worker-е, как в приложении; окно
+сериализует то, что ему послано, как IPC Electron). Части одного чтения push-а, время главного потока:
+- индекс: приём ответа worker-а (весь ответ, 2400 файлов) — 30–47 ms, из них сборка мусора 14–21 ms;
+- обрезка под лимиты для окна (`cutToLimits`) — 13–18 ms;
+- сравнение с прошлым ответом в scheduler-е (`isDeepStrictEqual`) — 6–9 ms;
+- сборка и отправка ответа окну (сериализация 40,9 MB) — 14–16 ms.
+
+Всё это — одна задача главного потока: самый длинный блок на одно чтение — 60–64 ms после записи transcript-а Session
+(ничего не изменилось, отправки нет) и 70–91 ms после записи одного идущего Subagent-а. Budget test того же сценария
+(`measureBlocks`, разрешение 10 ms): 38,6–73,2 и 42,7–68,9 ms, лучший из трёх прогонов 64,3 ms — красный при пределе 50 ms.
+
+**Правка — выбран кэш по файлу**, а не push только изменившихся Subagent-ов: форма push-а для renderer-а и для Linked
+machine старой сборки не меняется.
+- Индекс (`src/main/usage/transcript-index/agents.ts`) делает файл Subagent-а заново, только когда изменилась запись
+  его meta или transcript-а (`once`, ключ — gen записей), и agent-а workflow run-а — только при изменении journal-а
+  (`inRuns`). Дерево, где все сигналы и файлы — те же объекты, сохраняет свою версию: запись transcript-а Session без
+  нового сигнала не даёт нового ответа. На вопрос с прошлой версией индекс отвечает patch-ем: изменившиеся элементы
+  целиком, остальные — номером в копии спрашивающего (`patchOf`).
+- Main (`KnownTrees`, `src/main/claude-home/subagents.ts`) собирает дерево из своей копии и patch-а: неизменившиеся
+  Subagent-ы — те же объекты. Patch против другой версии или с номером вне копии не принимается — спрашивается всё
+  дерево.
+- `claudeHome.subagents` для окна обрезает каждый сигнал и файл один раз, по объекту (`cutEach`,
+  `src/main/ipc/claude-home.ts`); ответ держит прошлые объекты везде, кроме изменившегося, и `isDeepStrictEqual`
+  scheduler-а проходит их сравнением ссылок.
+
+**Замер после правки**, та же fixture и машина: приём ответа индекса — 0,9–1,2 ms; чтение после записи transcript-а
+Session — самый длинный блок 4,6–8,2 ms (по budget test-у 2,1–2,3 ms), ничего не отправляется; после записи одного
+Subagent-а — 18–30 ms (по budget test-у 19,3–24,4 ms), из них около 14 ms — сериализация ответа окну.
+
+**Что осталось.** Изменившийся ответ окну по-прежнему уходит целиком (40,9 MB на этой fixture): его сериализация —
+главная часть оставшихся ~20 ms, и renderer разбирает его целиком. Ответ Linked machine маскируется и режется целиком
+на каждое чтение, как раньше: кэш маскирования зависит от таблицы Session, это не трогал. Почему в приложении было
+760–830 ms при 60–90 ms на fixture, замер не показывает: вероятно, больший объём данных, IPC Electron и сборка мусора
+большой кучи main; правка убирает приём, обрезку и сравнение всего дерева на каждую запись.
+
+Test-ы: `test/contract/main-thread-budget.test.ts`, «the Subagents push of a long Session» (CI на Linux и `pnpm test:perf`),
+и `test/contract/subagents-tree-patch.test.ts` — patch индекса, обрезка для окна и дерево после каждого вида записи против
+чтения с нуля (везде). `test/contract/transcript-index-failed-reads.test.ts` собирает patch так же, как `KnownTrees`.
