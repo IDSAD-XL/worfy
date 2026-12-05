@@ -2,7 +2,7 @@
 
 Type: bug
 Status: claimed 2026-12-05T10:21Z
-PR: —
+PR: #2672
 Blocked by: —
 Source: Orchestrator 2026-12-05, fix-forward красного `main`. Push run 47490441049 на 126f48e58, job
 `macos-tests (1/3)`: test упал дважды (повтор vitest ×1). Commit run-а не трогал ни
