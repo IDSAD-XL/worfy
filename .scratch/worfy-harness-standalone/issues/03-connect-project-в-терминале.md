@@ -41,7 +41,51 @@ Source: [spec.md](../spec.md), «Ticket-ы», строка 03; «Проблем�
 
 - [ ] Shell test: `profile-set --field github.account --set <login>` пишет поле, `profile --field github.account`
       печатает его; повторная запись меняет значение.
+  - evidence: test-run pass · `bash harness/bin/tests/profile-set.test.sh` exit 0 · mac - · 1939962bac28c84fc709e70d2a44b928460a1c18
 - [ ] Shell test: `project-connect --facts` ничего не пишет ни в репозиторий, ни в Harness home.
+  - evidence: test-run pass · `bash harness/bin/tests/project-connect.test.sh` exit 0 · mac - · 1939962bac28c84fc709e70d2a44b928460a1c18
 - [ ] Текст skill-а: `--facts` запускается самим skill-ом, аккаунт спрашивается из `gh auth status`, черновик и «да»
       перед записью остались; проверка текста skill-ов (`harness/bin/tests/skill-text.sh`) зелёная.
+  - evidence: test-run pass · `bash harness/bin/tests/project-connect.test.sh` exit 0 · mac - · 1939962bac28c84fc709e70d2a44b928460a1c18
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0; `ci-ok` зелёный на head PR.
+
+## Итог
+
+`/worfy:connect-project` в терминале больше не просит вставить вывод команды и спрашивает аккаунт GitHub:
+
+- `harness/skills/connect-project/SKILL.md` — черновик по-прежнему собирается Read, Glob и Grep; `--facts` — единственное
+  исключение, и только в терминале. Раздел «Without `--draft-only`» начинается с двух шагов: skill сам запускает
+  `project-connect --facts <folder>`, потом `gh auth status` и предлагает каждый аккаунт, под которым есть вход, и «none».
+  Выбранный login идёт в черновик как `profile.github.account`, «none», нет `gh` или нет входа — `null`. Дальше без
+  изменений: черновик показан (теперь и с `github.account`), `--check`, явное «да», запись, `profile`. Строка «Full и
+  Silent проходят те же шаги» — Silent подключается так же. Правило `github.account` ушло из «Values you set without
+  asking» в отдельный абзац: с `--draft-only` — `null` (аккаунт предлагает форма worfy), в терминале — выбор человека.
+  В конце — как сменить аккаунт позже: `profile-set --field github.account --read`, затем `--expect … --set`.
+- Часть `--draft-only` прямо говорит «Run no Bash, not even `--facts`»: draft Session worfy по-прежнему без Bash, и eval
+  `connect-project-draft` (ни одной команды shell) остаётся верным.
+- `harness/bin/project-connect` — только комментарий к `--facts`: в терминале его запускает сам skill. Код `--facts` не
+  менялся: он уже только читал.
+- `harness/bin/profile-set` не менялся: `--field github.account` уже писал поле. Тикет просил test, его нет — теперь есть.
+- `harness/bin/tests/profile-set.test.sh` — раздел `--field github.account`: чтение без поля (`null`, `profile` — exit 4),
+  отказ на `5`, `true`, массив и объект (`--set` и `--check`, файл и история не меняются), запись `demo-bot` (`profile`
+  печатает его, остальные поля байт в байт, один commit с именем поля), повторная запись `other-bot` меняет значение,
+  старый fingerprint — exit 5, `null` пишется как `null`.
+- `harness/bin/tests/project-connect.test.sh` — `--facts` не пишет ничего в Harness home (файлы, их hash, HEAD), под
+  HOME и в папке над репозиториями; проверки текста skill-а через `skill-text.sh`: нет «paste» и «ask the user to run»,
+  терминальная часть запускает `--facts` с кодом выхода, часть `--draft-only` без Bash, порядок
+  `--facts` → `gh auth status` → черновик → `--check` → «да» → запись, запрет `gh auth login|switch|logout` и
+  `--show-token`, строка про Silent, `profile-set --field github.account`, одно правило `github.account`.
+
+Решено по ходу, где Ticket молчит:
+
+- **Вторая читающая команда.** Тикет делает исключение из «never Bash» ровно для `--facts`, но вопрос об аккаунте требует
+  `gh auth status`. Исключение для черновика осталось одно (`--facts`); `gh auth status` — отдельный шаг терминальной
+  части после черновика из файлов, только чтение, без `--show-token`.
+- **Аккаунт не переключается.** Skill не трогает глобальный аккаунт `gh` (`login`, `switch`, `logout` запрещены текстом):
+  GH_TOKEN нужного аккаунта и так ставит hook `gh-token-env.mjs` по `github.account`.
+- **«None» — допустимый ответ**: `github.account` `null`, и skill говорит, что тогда агенты работают под активным
+  аккаунтом `gh`.
+- **Feature page не правилась**: строка `connect-project` в `docs/features/skills-agents-and-hooks.md` («drafts a Profile
+  … and writes them after confirmation») остаётся верной; раздел про Harness без приложения — тикет 09.
+- Пункт `ci-ok` и полный `pnpm test` здесь не проверены: локально прогнаны `pnpm lint` и `pnpm typecheck` (exit 0) и
+  test-ы затронутых модулей; `ci-ok` ждёт Orchestrator.
