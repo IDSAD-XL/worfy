@@ -11,23 +11,24 @@
 // - Identifiers worfy writes itself are not masked (advisor's decision 3): the Session's cwd, the name of the slash
 //   command a message starts with, and what its senders name (keepUnmasked: Epic, Ticket and branch names, the
 //   Project's path). The text is masked as a whole first, and a value found entirely inside one of them stays as it
-//   is; a value that only overlaps one (a key with a kept `api` inside it) is masked whole.
+//   is; a value that only overlaps one (a key with a kept `api` inside it) is masked whole, and a secret or a finance
+//   value is never kept for being in the command's name (`/x:<key>`).
 // - The first message of the Session that carries a placeholder gets one line for the model (advisor's decision 4,
 //   MODEL_LINE), at its end: a slash command stays first. A resumed Session whose table already holds values has had
 //   it. The line goes to the agent only: the Session's `prompt` event shows the message as it was masked.
 // - An attached text file is masked into a copy in worfy's data folder, and the agent gets the copy's path (advisor's
-//   decision 1); the file itself is never written. A file nothing is found in keeps its path. A file that is not
-//   text (a NUL byte, not UTF-8) or that cannot be read goes as it is: Masking does not cover what the agent reads
-//   itself. A text file is masked up to MASKED_FILE_LIMIT_BYTES, the most worfy copies; a larger one (only a file
-//   inside the Project can be) or one whose copy cannot be written is left out of the message with a notice, and
-//   the message goes without it: its real values never go.
+//   decision 1); the file itself is never written. A file nothing is found in keeps its path. Text is a file with no
+//   NUL byte, UTF-8 or else read as Latin-1. A file that is not text (a NUL byte) or that cannot be read goes as it
+//   is: Masking does not cover what the agent reads itself. A text file is masked up to MASKED_FILE_LIMIT_BYTES, at
+//   once in main; a larger one, or one whose copy cannot be written, is left out of the message with a notice, and the
+//   message goes without it: its real values never go.
 // - Masking off (level `off`), a cwd in no Project, or settings that cannot be read: the text goes as it did
 //   before, and the store is not touched.
 import { randomUUID } from 'node:crypto'
 import { closeSync, mkdirSync, openSync, readFileSync, readSync, statSync, writeFileSync } from 'node:fs'
 import { basename, dirname, join } from 'node:path'
 import { ticketNumber } from '../../../shared/actions/render-template'
-import { FILE_COPY_LIMIT_BYTES, type Attachment } from '../../../shared/agent/attachments'
+import type { Attachment } from '../../../shared/agent/attachments'
 import { enabledCategories } from '../../../shared/masking/categories'
 import { maskText, type MaskingSettings } from '../../../shared/masking/engine'
 import { PLACEHOLDER, PlaceholderTable } from '../../../shared/masking/placeholders'
@@ -38,10 +39,10 @@ import type { MaskingStore } from '../../masking/store'
 export const MODEL_LINE = 'Values written as ‹TYPE_N› were hidden by the person on purpose: keep each one exactly as it is, never guess or fill in the real value.'
 
 /**
- * The largest attached text file worfy masks into a copy: the most it copies into its data folder at all. Session.send
- * reads and masks it at once, in main: about 40 ms a MB, so up to under a second for the largest.
+ * The largest attached text file worfy masks into a copy. Session.send reads, masks and writes it at once, in main, so
+ * the limit keeps that under the worfy-perf budget of 200 ms for a block of the main thread: about 40 ms a MB.
  */
-export const MASKED_FILE_LIMIT_BYTES = FILE_COPY_LIMIT_BYTES
+export const MASKED_FILE_LIMIT_BYTES = 4 * 2 ** 20
 
 /** The notice of an attached file left out of a message, its real values not to reach the agent. */
 export const leftOut = (name: string, why: string): string => `worfy: ${name} was left out of the message: ${why}`
@@ -81,11 +82,9 @@ const empty = (table: PlaceholderTable): boolean => {
  */
 const SLASH_COMMAND = /^\s*\/[A-Za-z][\w:-]*(?=\s|$)/u
 
-/** The spans of `text` the identifiers in `keep` take, and the slash command's name when `command`. */
-function keptSpans(text: string, keep: ReadonlySet<string>, command: boolean): [number, number][] {
+/** The spans of `text` the identifiers in `keep` take. */
+function keptSpans(text: string, keep: ReadonlySet<string>): [number, number][] {
   const spans: [number, number][] = []
-  const slash = command ? SLASH_COMMAND.exec(text) : null
-  if (slash !== null) spans.push([0, slash[0].length])
   for (const word of keep) {
     if (word === '') continue
     for (let at = text.indexOf(word); at !== -1; at = text.indexOf(word, at + word.length)) spans.push([at, at + word.length])
@@ -93,46 +92,49 @@ function keptSpans(text: string, keep: ReadonlySet<string>, command: boolean): [
   return spans
 }
 
+/** Categories a slash command's name never keeps: a key or a card number glued to a `/` is no command. */
+const NEVER_A_COMMAND: ReadonlySet<string> = new Set(['secrets', 'finance'])
+
 /**
  * Masks `text` as a whole, into the table, and leaves as it is only a value found entirely inside a kept span: a
  * kept name inside a longer value (an Epic `api` inside a key) keeps nothing of it. `command`: the text is a message,
- * whose leading slash command's name is kept.
+ * whose leading slash command's name is kept, but never a secret or a finance value in it (`/x:<key>`).
  */
 function maskAround(text: string, keep: ReadonlySet<string>, settings: MaskingSettings, table: PlaceholderTable, command: boolean): string {
   const { found } = maskText(text, { ...settings, mode: 'detect' }, table)
   if (settings.mode === 'detect' || found.length === 0) return text
-  const spans = keptSpans(text, keep, command)
+  const spans = keptSpans(text, keep)
+  const slash = command ? SLASH_COMMAND.exec(text) : null
+  const inCommand = (value: { end: number; category: string }): boolean => slash !== null && value.end <= slash[0].length && !NEVER_A_COMMAND.has(value.category)
   let masked = ''
   let from = 0
   for (const value of found) {
-    if (spans.some(([start, end]) => start <= value.start && value.end <= end)) continue
+    if (inCommand(value) || spans.some(([start, end]) => start <= value.start && value.end <= end)) continue
     masked += text.slice(from, value.start) + table.placeholderFor(value.type, value.value)
     from = value.end
   }
   return masked + text.slice(from)
 }
 
-/** The text of a file when it is one: no NUL byte, and UTF-8 throughout. */
+/**
+ * The text of a file when it is one, that is when it has no NUL byte: UTF-8, or else Latin-1 (a cp1251 log or a Latin-1
+ * CSV decodes byte by byte, so every value in it is still seen; the copy is written in UTF-8).
+ */
 function textOf(bytes: Buffer): string | null {
   if (bytes.includes(0)) return null
   try {
     return new TextDecoder('utf-8', { fatal: true }).decode(bytes)
   } catch {
-    return null
+    return bytes.toString('latin1')
   }
 }
 
-/** Whether a file too large to read whole is text, by its first 64 KB: no NUL byte, UTF-8 (a cut last character allowed). */
+/** Whether a file too large to read whole is text, by its first 64 KB: no NUL byte, as textOf tells. */
 function startIsText(path: string): boolean {
   const bytes = Buffer.alloc(64 * 1024)
   const fd = openSync(path, 'r')
   try {
-    const start = bytes.subarray(0, readSync(fd, bytes, 0, bytes.length, 0))
-    if (start.includes(0)) return false
-    new TextDecoder('utf-8', { fatal: true }).decode(start, { stream: true })
-    return true
-  } catch {
-    return false
+    return !bytes.subarray(0, readSync(fd, bytes, 0, bytes.length, 0)).includes(0)
   } finally {
     closeSync(fd)
   }

@@ -26,7 +26,6 @@ import { CardAsk } from '../../src/main/cards/ask'
 import { MaskingStore } from '../../src/main/masking/store'
 import { claudeSessions } from '../../src/main/vendors/claude/session'
 import { codexSessions } from '../../src/main/vendors/codex/session'
-import { FILE_COPY_LIMIT_BYTES } from '../../src/shared/agent/attachments'
 import type { AgentEvent } from '../../src/shared/agent/events'
 import { CARD_KIND } from '../../src/shared/canvas/tools'
 import type { LayoutNode } from '../../src/shared/layout/types'
@@ -295,10 +294,42 @@ describe.each(['claude', 'codex'] as const)('what Session.send keeps as it is on
     expect(h.sent()[1]).not.toContain(KEY)
   })
 
-  it('a text attachment over 2 MB is masked too; one over the copy limit is left out with a notice, and the message goes', async () => {
+  it('a key glued to a slash command name is masked; the name of a real command stays', async () => {
+    const h = harness(vendor, { level: 'secrets', ownWords: ['worfy'] })
+    await h.turn(() => h.session.send(`/x:${KEY} what is it`))
+    await h.turn(() => h.session.send(`/${KEY} what is it`))
+    await h.turn(() => h.session.send('/worfy:epic-wave tickets 03 of epic x'))
+    const sent = h.sent()
+    for (const text of sent) expect(text).not.toContain(KEY)
+    expect(sent[0]).toContain(`/x:${MASKED_KEY} what is it`)
+    expect(sent[1]).toBe(`/${MASKED_KEY} what is it`)
+    expect(sent[2]).toBe('/worfy:epic-wave tickets 03 of epic x')
+  })
+
+  it('a text file that is not UTF-8 (Latin-1, no NUL byte) is masked into a copy too', async () => {
     const h = harness(vendor, SECRETS)
-    const big = attachedFile('big.log', `token=${KEY}\n${`${'x'.repeat(63)}\n`.repeat(48 * 1024)}`)
-    const huge = attachedFile('huge.log', `token=${KEY}\n${'y'.repeat(FILE_COPY_LIMIT_BYTES)}`)
+    const dir = join(scratch, 'outside')
+    mkdirSync(dir, { recursive: true })
+    const path = join(dir, 'prices.csv')
+    // `é` is one byte in Latin-1, which is not UTF-8.
+    writeFileSync(path, Buffer.from(`café;${KEY}\n`, 'latin1'))
+    const file = { kind: 'file' as const, name: 'prices.csv', path, size: statSync(path).size, copied: true }
+    await h.turn(() => h.session.send('the prices', [file]))
+    const sent = h.sent()[0]!
+    expect(sent).not.toContain(path)
+    const copy = /Attached files: (\S+)/u.exec(sent)?.[1]
+    expect(copy!.startsWith(h.copiesDir)).toBe(true)
+    expect(readFileSync(copy!, 'utf8')).toBe(`café;${MASKED_KEY}\n`)
+  })
+
+  it('a text attachment up to 4 MB is masked; a larger one is left out with a notice, and the message goes', async () => {
+    const h = harness(vendor, SECRETS)
+    const line = `${'x'.repeat(63)}\n`
+    // Just under and just over 4 MB: the limit Session.send masks at once in main (the worfy-perf budget).
+    const big = attachedFile('big.log', `token=${KEY}\n${line.repeat(64 * 1024 - 2)}`)
+    const huge = attachedFile('huge.log', `token=${KEY}\n${line.repeat(64 * 1024 + 2)}`)
+    expect(big.size).toBeLessThan(4 * 2 ** 20)
+    expect(huge.size).toBeGreaterThan(4 * 2 ** 20)
     await h.turn(() => h.session.send('two logs', [big, huge]))
     const sent = h.sent()[0]!
     expect(sent).not.toContain(big.path)

@@ -75,7 +75,7 @@ Code: `src/main/agent/session.ts:1051-1059` · key lines: 1052, 1055
 
 ## 4. Строка для модели — один раз за Session
 
-Code: `src/main/agent/session/masking.ts:208-218` · key lines: 213, 216
+Code: `src/main/agent/session/masking.ts:210-220` · key lines: 215, 218
 
 ```ts
   /**
@@ -103,7 +103,7 @@ Code: `src/main/agent/session/masking.ts:208-218` · key lines: 213, 216
 
 ## 5. Идентификаторы worfy остаются как есть
 
-Code: `src/main/agent/session/masking.ts:78-113` · key lines: 82, 102, 108
+Code: `src/main/agent/session/masking.ts:79-117` · key lines: 83, 96, 108, 112
 
 ```ts
 /**
@@ -112,11 +112,9 @@ Code: `src/main/agent/session/masking.ts:78-113` · key lines: 82, 102, 108
  */
 const SLASH_COMMAND = /^\s*\/[A-Za-z][\w:-]*(?=\s|$)/u
 
-/** The spans of `text` the identifiers in `keep` take, and the slash command's name when `command`. */
-function keptSpans(text: string, keep: ReadonlySet<string>, command: boolean): [number, number][] {
+/** The spans of `text` the identifiers in `keep` take. */
+function keptSpans(text: string, keep: ReadonlySet<string>): [number, number][] {
   const spans: [number, number][] = []
-  const slash = command ? SLASH_COMMAND.exec(text) : null
-  if (slash !== null) spans.push([0, slash[0].length])
   for (const word of keep) {
     if (word === '') continue
     for (let at = text.indexOf(word); at !== -1; at = text.indexOf(word, at + word.length)) spans.push([at, at + word.length])
@@ -124,19 +122,24 @@ function keptSpans(text: string, keep: ReadonlySet<string>, command: boolean): [
   return spans
 }
 
+/** Categories a slash command's name never keeps: a key or a card number glued to a `/` is no command. */
+const NEVER_A_COMMAND: ReadonlySet<string> = new Set(['secrets', 'finance'])
+
 /**
  * Masks `text` as a whole, into the table, and leaves as it is only a value found entirely inside a kept span: a
  * kept name inside a longer value (an Epic `api` inside a key) keeps nothing of it. `command`: the text is a message,
- * whose leading slash command's name is kept.
+ * whose leading slash command's name is kept, but never a secret or a finance value in it (`/x:<key>`).
  */
 function maskAround(text: string, keep: ReadonlySet<string>, settings: MaskingSettings, table: PlaceholderTable, command: boolean): string {
   const { found } = maskText(text, { ...settings, mode: 'detect' }, table)
   if (settings.mode === 'detect' || found.length === 0) return text
-  const spans = keptSpans(text, keep, command)
+  const spans = keptSpans(text, keep)
+  const slash = command ? SLASH_COMMAND.exec(text) : null
+  const inCommand = (value: { end: number; category: string }): boolean => slash !== null && value.end <= slash[0].length && !NEVER_A_COMMAND.has(value.category)
   let masked = ''
   let from = 0
   for (const value of found) {
-    if (spans.some(([start, end]) => start <= value.start && value.end <= end)) continue
+    if (inCommand(value) || spans.some(([start, end]) => start <= value.start && value.end <= end)) continue
     masked += text.slice(from, value.start) + table.placeholderFor(value.type, value.value)
     from = value.end
   }
@@ -145,8 +148,9 @@ function maskAround(text: string, keep: ReadonlySet<string>, settings: MaskingSe
 ```
 
 - Что делает: движок ищет значения во всём тексте сразу; значение остаётся как есть, только если оно целиком внутри
-  имени slash command в начале сообщения или внутри сохраняемого имени. Остальные значения заменяются placeholder-ами
-  той же таблицы.
+  имени slash command в начале сообщения или внутри сохраняемого имени. Имя команды не сохраняет значения категорий
+  secrets и finance: `/x:<ключ>` и `/<токен>` маскируются (ревью раунда 2). Остальные значения заменяются
+  placeholder-ами той же таблицы.
 - Почему здесь: правило — решение советника 3; движок Ticket-а 01 не менялся, поэтому отбор находок — в модуле
   Session. Поиск по всему тексту, а не по кускам между именами, и имя команды без пути — по ревью раунда 1: при
   разрезании ключ с `api` внутри (Epic `api`) распадался на куски, которых детектор не узнаёт, а путь в начале
@@ -189,7 +193,7 @@ Code: `src/main/actions/launch.ts:590-598` · key lines: 593, 597
 
 ## 7. Таблица под id Session у Vendor-а
 
-Code: `src/main/agent/session/masking.ts:220-230` · key lines: 223, 229
+Code: `src/main/agent/session/masking.ts:222-232` · key lines: 225, 231
 
 ```ts
   /** The Session learned its Vendor id (`init`): the table goes under it. */
@@ -215,7 +219,7 @@ Code: `src/main/agent/session/masking.ts:220-230` · key lines: 223, 229
 
 ## 8. Замаскированная копия вложения
 
-Code: `src/main/agent/session/masking.ts:263-289` · key lines: 268, 270, 277, 285
+Code: `src/main/agent/session/masking.ts:265-291` · key lines: 270, 272, 279, 287
 
 ```ts
   /** The attachment as the agent gets it, or the notice of a text file left out (leftOut). */
@@ -247,18 +251,20 @@ Code: `src/main/agent/session/masking.ts:263-289` · key lines: 268, 270, 277, 2
   }
 ```
 
-- Что делает: текстовый файл до 20 МБ читается, маскируется и пишется копией в папку данных worfy; агент получает путь
-  копии. Текстовый файл больше 20 МБ и файл, чью копию не удалось записать, выпадают из сообщения с notice. Файл без
-  находок, двоичный или нечитаемый идёт своим путём; оригинал не пишется никогда.
+- Что делает: текстовый файл (без байта NUL; UTF-8, иначе Latin-1) до 4 МБ читается, маскируется и пишется копией в
+  папку данных worfy; агент получает путь копии. Текстовый файл больше 4 МБ и файл, чью копию не удалось записать,
+  выпадают из сообщения с notice. Файл без находок, двоичный или нечитаемый идёт своим путём; оригинал не пишется
+  никогда.
 - Почему здесь: `src/main/agent/attachments.ts` назван в «Где в коде», но маскирование нужно в `send`, где известны
-  настройки и таблица; копия в папке данных — решение советника 1. Предел 20 МБ — предел, до которого worfy копирует
-  файлы вообще; `send` синхронный и маскирует в main (замер — около 40 мс на МБ), это и отказ вместо асинхронной
-  копии записаны в «Итог».
+  настройки и таблица; копия в папке данных — решение советника 1. Предел 4 МБ держит синхронное маскирование в main
+  в бюджете worfy-perf (не больше 200 мс): замер файла чуть меньше 4 МБ — 127–160 мс; замер и отказ вместо worker-а
+  записаны в «Итог».
 - Без него: агент читал бы вложенный файл с настоящими значениями; при папке данных, куда нельзя писать, `send`
   бросал бы ошибку и сообщение терялось бы.
 - Требование: [Что строить, пункт 6](../issues/03-masking-в-session-send.md#что-строить)
-- Риски и пробелы test-ов: двоичный файл больше 20 МБ идёт своим путём, его определяют по первым 64 КБ; test-а на
-  двоичный файл нет.
+- Риски и пробелы test-ов: файл больше 4 МБ считается двоичным по байту NUL в первых 64 КБ и тогда идёт своим путём;
+  test-а на двоичный файл нет. Файл в иной однобайтной кодировке (cp1251) читается как Latin-1: ключи и номера
+  находятся, а слово своего списка кириллицей — нет.
 
 ## 9. Подключение в приложении и удаление таблиц
 
@@ -315,6 +321,9 @@ export function pruneMaskingTables(store: Pick<MaskingStore, 'pruneWithoutHistor
   журнала gate queue с `text` вместо `masked`, `appSessionMasking()` → `null`, без `keepUnmasked` в продолжении Wave,
   в «Record owner check» и в действиях над PR. После исправления — `masking-send.test.ts` exit 0, 22 test-а; test-ы
   затронутых модулей — 136 файлов, exit 0; `pnpm typecheck` и `pnpm lint` — exit 0.
+- Ревью раунда 2. Новые test-ы красные на прежнем коде, зелёные после: ключ, приклеенный к имени команды
+  (`/x:<ключ>`, `/<токен>`; `/worfy:epic-wave …` остаётся как есть), файл Latin-1, предел 4 МБ (файл чуть меньше
+  маскируется, чуть больше выпадает с notice). `masking-send.test.ts` — exit 0, 26 test-ов.
 
 ## Проверить себя
 
@@ -322,7 +331,7 @@ export function pruneMaskingTables(store: Pick<MaskingStore, 'pruneWithoutHistor
    Session его ещё не знала?
    - Ответ: первое сообщение маскируется в таблицу под временным id Session, а `init` вызывает `rekey`, который
      сохраняет эту таблицу под id, названным Codex.
-   - Строки: `src/main/agent/session/masking.ts:220-230`
+   - Строки: `src/main/agent/session/masking.ts:222-232`
 2. Почему окно Session не показывает строку о placeholder-ах, хотя агент её получил?
    - Ответ: событие `prompt` уходит с текстом до `withModelLine`; строку получает только сообщение драйверу.
    - Строки: `src/main/agent/session.ts:1051-1059`
