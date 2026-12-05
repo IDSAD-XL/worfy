@@ -74,6 +74,11 @@ name: CI
 #   them all. scripts/e2e-shard.mjs splits them by the Windows times of test/e2e/timings.json, so the
 #   longest shard, with the setup of its job, stays within 10 min. It blocks ci-ok like every other
 #   job since ten push runs on main in a row had it green.
+# - harness-standalone: the Harness without the app on Linux, macOS and Windows (Git Bash): the plugin
+#   installed from harness/ into a fresh Claude Code folder, the practice project connected, gate fast
+#   green and epic-status (worfy-harness-standalone ticket 02). A pull request runs it only when it
+#   changes harness/, package.json or this file (isStandalonePath of scripts/ci-scope.mjs); a push to
+#   main always.
 # - ci-ok: green when every job the run needs succeeded (scripts/ci-ok.mjs). A merge reads this check.
 #
 # The Electron binary. Electron 44 downloads it on the first require('electron'), not at install, and
@@ -100,10 +105,12 @@ name: CI
 # and the spec files of its macOS paths (up to three, when such a path runs every spec file) when it
 # changes the app and a macOS path, for one (macos-tests) when it changes only a macOS path outside
 # the app, and for none when it changes only other scripts, the Harness's tests and evals or unit and
-# contract tests; macos-package comes on top when it changes a build input. The push to main runs
-# them all: 7 macOS jobs (3 macos-tests, 3 macos-e2e, macos-package), two of which wait for a free
-# runner. Windows and Linux jobs share a limit of 20 at a time: one run asks for at most 18 of
-# them (lint-typecheck, 4 linux-tests, 5 windows and 8 windows-e2e).
+# contract tests; macos-package comes on top when it changes a build input. The macOS part of
+# harness-standalone comes on top when it changes harness/, package.json or this file. The push to main runs
+# them all: 8 macOS jobs (3 macos-tests, 3 macos-e2e, macos-package, harness-standalone), three of
+# which wait for a free runner. Windows and Linux jobs share a limit of 20 at a time: one run asks for
+# at most 20 of them (lint-typecheck, 4 linux-tests, 5 windows, 8 windows-e2e and the Linux and
+# Windows parts of harness-standalone).
 #
 # The manual run stays: Actions → CI → Run workflow, or `gh workflow run ci.yml --ref <ref> -f
 # job=check` (lint, typecheck and the Linux shards — the batch run of a Wave) and `-f job=full-macos`
@@ -651,6 +658,59 @@ jobs:
           if-no-files-found: ignore
           retention-days: 14
 
+  # The Harness without the app (worfy-harness-standalone ticket 02), on Linux, macOS and Windows in
+  # Git Bash: harness/bin/tests/fixtures/standalone-project/check.sh installs the plugin from harness/
+  # into a fresh Claude Code folder (HOME and CLAUDE_CONFIG_DIR under runner.temp) with
+  # `claude plugin marketplace add` and `claude plugin install`, connects the practice project next to
+  # it with project-connect and no question, and runs gate fast (green) and epic-status (the line of
+  # the practice epic) from the installed copy. Node and npm only: no pnpm install, no Electron.
+  # Claude Code is the one the Agent SDK of package.json carries (its claudeCodeVersion), installed
+  # from npm into runner.temp. The plugin commands need no sign-in and no network (checked offline on
+  # a Mac, ticket 02): no key, token or secret reaches the job, and check.sh unsets their variables.
+  # A pull request runs it only when it changes harness/, package.json or this file
+  # (scripts/ci-scope.mjs, isStandalonePath); ci-ok needs it like every other job.
+  harness-standalone:
+    needs: changes
+    if: fromJSON(needs.changes.outputs.expect)['harness-standalone']
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        os:
+          - ubuntu-26.04
+          - macos-latest
+          - windows-latest
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - name: Read the Agent SDK version of package.json
+        id: sdk
+        run: node -e "require('fs').appendFileSync(process.env.GITHUB_OUTPUT, 'version=' + require('./package.json').dependencies['@anthropic-ai/claude-agent-sdk'] + '\n')"
+      # npm view prints nothing for a version without the field: the step stops then rather than
+      # install whatever version npm would take for an empty one.
+      - name: Install the Claude Code of that Agent SDK
+        env:
+          SDK: ${{ steps.sdk.outputs.version }}
+          PREFIX: ${{ runner.temp }}/claude-code
+        run: |
+          version="$(npm view "@anthropic-ai/claude-agent-sdk@$SDK" claudeCodeVersion)"
+          [ -n "$version" ] || { echo "the Agent SDK $SDK names no claudeCodeVersion"; exit 1; }
+          npm install --prefix "$PREFIX" --no-audit --no-fund "@anthropic-ai/claude-code@$version"
+          "$PREFIX/node_modules/.bin/claude" --version
+      - name: Install the plugin, connect the practice project, run gate fast and epic-status
+        env:
+          CLAUDE: ${{ runner.temp }}/claude-code/node_modules/.bin/claude
+          WORK: ${{ runner.temp }}/harness-standalone
+        run: bash harness/bin/tests/fixtures/standalone-project/check.sh harness "$WORK"
+
   # Runs whatever happened before it (always()), so the check reports on every run; a cancelled run
   # reads as red, never as a skipped check.
   ci-ok:
@@ -663,6 +723,7 @@ jobs:
       - macos-package
       - windows
       - windows-e2e
+      - harness-standalone
     if: always()
     runs-on: ubuntu-26.04
     timeout-minutes: 5

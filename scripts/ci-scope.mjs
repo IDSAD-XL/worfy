@@ -39,6 +39,8 @@
 //   `node scripts/affected-tests.mjs <tests-base> HEAD` after its install (that script needs the
 //   dependencies; this one runs before them). Every other run — a push, a run by hand, a diff that
 //   cannot be read, no file changed — leaves `tests-base` empty: the whole suite.
+//   harness-standalone runs on a pull request only when it changes a path of isStandalonePath
+//   (harness/, package.json, ci.yml); a push runs it with every other job.
 // - workflow_dispatch: JOB=check runs lint-typecheck and linux-tests, as the batch run of a Wave did
 //   before CI ran on pull requests; JOB=full-macos runs lint-typecheck and the macOS jobs.
 //
@@ -55,8 +57,14 @@ import process from 'node:process'
 import { pathToFileURL } from 'node:url'
 import { listSpecs, readTimings } from './e2e-shard.mjs'
 
-const JOBS = ['lint-typecheck', 'linux-tests', 'macos-tests', 'macos-e2e', 'macos-package', 'windows', 'windows-e2e']
+const JOBS = ['lint-typecheck', 'linux-tests', 'macos-tests', 'macos-e2e', 'macos-package', 'windows', 'windows-e2e', 'harness-standalone']
 const MACOS = ['macos-tests', 'macos-e2e', 'macos-package']
+
+// The paths whose change makes a pull request run harness-standalone, the Harness installed without the
+// app on three systems (worfy-harness-standalone ticket 02): the Harness with its practice project
+// (harness/), package.json (the job installs the Claude Code of the Agent SDK it pins) and the
+// workflow itself. Any other change leaves the job and its three runners, one of them macOS, alone.
+export const isStandalonePath = (path) => path.startsWith('harness/') || path === 'package.json' || path === '.github/workflows/ci.yml'
 
 // Folders whose every file counts as code, Markdown included: the app, the tests, the Harness, the
 // scripts and the design spec. Tests read Markdown from them: test/contract/harness-evals-outcome.test.ts
@@ -633,6 +641,10 @@ function decide(env) {
   const why = `code changed: ${code.slice(0, 20).join(' ')}${code.length > 20 ? ` and ${code.length - 20} more` : ''}`
   if (event === 'push') return { expect: only(JOBS), why }
   const decided = pullRequest(code, code.includes(CI_WORKFLOW) ? ciPackaging(env.BASE) : null, env.BASE)
+  if (!code.some(isStandalonePath)) {
+    decided.expect['harness-standalone'] = false
+    decided.notes.push('no path of harness/, package.json or ci.yml, so no harness-standalone')
+  }
   const testsBase = commitOf(env.BASE)
   const tests = testsBase ? `linux-tests and windows run the test files the diff touches since ${testsBase}` : 'the base commit could not be named, so linux-tests and windows run every test file'
   return { expect: decided.expect, files: decided.files, e2e: decided.e2e, testsBase, tests, why: [why, ...decided.notes].join('; ') }

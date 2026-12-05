@@ -97,6 +97,16 @@ By hand, from the repository root:
 
     bash harness/bin/tests/profile.test.sh
 
+The CI job `harness-standalone` checks the Harness without the app on Linux, macOS and Windows (Git
+Bash): `bin/tests/fixtures/standalone-project/check.sh` installs the plugin from this folder into a
+fresh Claude Code folder with `claude plugin marketplace add` and `claude plugin install`, connects
+the practice project next to it (`project/`, one epic `demo` with one ticket) through
+`project-connect` with no question, and runs `gate fast` (green) and `epic-status demo` from the
+installed copy. The plugin commands need no sign-in and no network. By hand, with Claude Code on the
+PATH and a work folder that does not exist yet:
+
+    bash harness/bin/tests/fixtures/standalone-project/check.sh harness <work folder>
+
 Each test checks the scripts next to it (`harness/bin`, `harness/hooks`); `BIN_DIR` and `HOOKS_DIR`
 point it at another copy. Registries, gate state and profiles are temporary folders. The checks
 against the live gate registry (`~/.claude/worfy-harness/gate/config.json`, or the older
