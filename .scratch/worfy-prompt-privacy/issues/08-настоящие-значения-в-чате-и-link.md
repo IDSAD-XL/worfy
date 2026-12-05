@@ -39,7 +39,54 @@ machine); «Решения по test-ам», Seam 2 и Seam 2, Link; истор�
 
 - [ ] Contract test Link: ни одно настоящее значение не доходит до Linked machine — ни в событиях Session, ни в
       ответах каналов `project`; канал таблицы для Link закрыт.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/masking-link.test.ts` exit 0 · mac - · 21d0ff3cf1e5d109b8c85db7151a4335c8b236fc
 - [ ] Unit test-ы чата: настоящее значение с подчёркиванием, по наведению — placeholder; «As the model saw it»
       показывает placeholder-ы.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/masking-chat.test.tsx` exit 0 · mac - · 21d0ff3cf1e5d109b8c85db7151a4335c8b236fc
 - [ ] Contract test: после перезапуска (новый экземпляр хранилища) канал таблицы отдаёт те же значения.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/masking-link.test.ts` exit 0 · mac - · 21d0ff3cf1e5d109b8c85db7151a4335c8b236fc
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0; `ci-ok` зелёный на head PR.
+
+## Итог
+
+Канал таблицы — `agent.maskingTable` в `src/shared/ipc/agent.ts`, метка `local`: вход — Vendor и id Session у
+Vendor-а (как ключ `MaskingStore` из Ticket-а 04), ответ — `{ values: { placeholder: значение } }`, пустой, если
+таблицы нет. Обработчик — в `src/main/ipc/agent.ts`, читает таблицу из хранилища, то есть из файла
+`masking/store.json`: после перезапуска worfy значения те же.
+
+- Чат (`src/renderer/session/Transcript.tsx`) показывает настоящие значения в prompt-ах, тексте агента (и в
+  тексте, и в блоках кода) и в thinking: `<span class="w-masked">` с пунктирным подчёркиванием (`session.css`), в
+  tooltip — placeholder. Подстановка — `src/renderer/session/transcript-view.ts`: `maskedParts`, `maskedText` для
+  простого текста, rehype-plugin `rehypeMaskedValues` для markdown (подставляет после разбора markdown, так что
+  значение никогда не читается как разметка), `useMaskedValues` — запрос таблицы.
+- Переключатель «As the model saw it» стоит над логом, справа, и виден, пока у чата есть скрытые значения. Copy
+  сообщения берёт текст, как он показан: со значениями или с placeholder-ами.
+- Таблица запрашивается, когда в тексте чата появился placeholder, и снова, когда пришёл новый, которого не было в
+  прошлом ответе. Placeholder, которого таблица не знает (чужой), остаётся как есть и второй раз не запрашивается.
+- Link: адаптер Link (`src/main/link/ipc-adapter.ts`) регистрирует только каналы `link` и `project`, так что канал
+  `local` ему закрыт без правки адаптера; вызов отказан «not open to Linked machines». Обработчик сам ещё раз отказывает
+  клиенту без окна (`isRemoteCall`). Окно, которое показывает Linked machine, таблицу не запрашивает вовсе: канал
+  `local` из такого окна ушёл бы в main своей машины, где таблицы этой Session нет.
+- Хранилище в main одно на приложение: `sharedMaskingStore()` в `src/main/masking/store.ts`. `FileSecretStore`
+  кэширует файл, и два экземпляра над одним файлом не видели бы записей друг друга. `Session.send` (Ticket 03) и
+  список слов (Ticket 05) должны брать этот же экземпляр.
+
+Выбор там, где Ticket молчит:
+
+- Строки tool call-ов показывают placeholder-ы: агент выполнил команду именно с placeholder-ом, и настоящее значение
+  там приписало бы ему то, чего он не запускал.
+- Подсказка по наведению — атрибут `title` с placeholder-ом, без своего всплывающего элемента.
+- «As the model saw it» не запоминается: каждый новый вид чата открывается с настоящими значениями.
+- Таблица Subagent-а — таблица его Session: тексты Subagent-а в read-only виде тоже показывают её значения.
+- Prompt с комментариями к цитатам (`QuotedPrompt.tsx`) остаётся с placeholder-ами: компонент не в «Где в коде».
+- Вне «Где в коде» правились: `src/main/ipc/agent.ts` (обработчик канала), `src/main/masking/store.ts`
+  (`sharedMaskingStore`), `src/renderer/markdown/Markdown.tsx` (свойство `rehypePlugins`), `SessionView.tsx` и
+  `ExternalSessionPanel.tsx` (передают Session в чат; read-only вид — то, что открывается после перезапуска),
+  `session.css`, английская страница `docs/features/transcripts-and-usage.md`.
+
+Test-ы: `test/contract/masking-link.test.ts` — настоящие обработчики `agent`, окно и Linked machine через
+`createLinkIpc` и `LinkPeer`: события и ответы `agent.list`, `agent.requests`, `agent.commands` для Linked machine без
+настоящих значений, канал таблицы не зарегистрирован и отказан при доступе `all` и `read`, отказ обработчика клиенту без
+окна, тот же ответ от нового экземпляра хранилища после перезапуска, пустой ответ для чужой Session и другого Vendor-а.
+`test/unit/masking-chat.test.tsx` — подчёркивание и placeholder в tooltip, «As the model saw it» туда и обратно, код и
+thinking, повторный запрос, окно на Linked machine, Copy.
