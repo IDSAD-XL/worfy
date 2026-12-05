@@ -27,6 +27,13 @@ the file: after a restart of worfy, or when Autopilot starts the Orchestrator ag
 **Hide tools.** A button in the header folds tool calls into one "N tools" line. A failed call and a call that starts a Subagent
 stay visible. The choice is per Session, in the window's local storage, and follows the Session to its new id.
 
+**Masked values.** A Session's events carry the placeholders Masking put in place of hidden values (`‹API_KEY_1›`), as the
+model got them. The Transcript shows the real values instead, in prompts, the agent's text (prose and code alike) and
+thinking, each with a dashed underline and its placeholder in the tooltip. Tool calls show what the agent ran, placeholders and
+all. "As the model saw it" above the log, there while the Transcript has masked values, shows the placeholders; Copy takes a
+message as it is shown. The values come from the Session's table in worfy's data folder, so they are back after a restart of
+worfy. A window on a Linked machine shows the placeholders: the table never leaves the Machine the Session runs on.
+
 **Find.** ⌘F opens a find bar over the Transcript. The query needs 2 characters, and case is ignored. It searches user messages,
 Claude's text, thinking, a tool's name and one line about it, a Subagent's description, a hook's name and output, notices and
 errors. It does not search a tool's whole input or result. It counts the text a row shows, so a hook's output and an added notice
@@ -59,6 +66,9 @@ The find bar opens with Ctrl+F, and back is Ctrl+[.
 - **The file is the record.** Nothing in the renderer store is saved ([ADR-0002](../adr/0002-worfy-is-a-view-over-the-workflow.md)).
 - **Where live starts in the file.** Messages, tool calls and tasks carry ids that both sources have. The live part starts at the
   first shared id, and goes back over the prompts that open the live events.
+- **Real values by a local channel.** The view reads a Session's table of Masking by `agent.maskingTable`, a `local` channel
+  that the link never opens, once a text holds a placeholder and again when a new one comes. No event and no `project`
+  channel carries a real value.
 - **A tail is safe to re-read.** The cursor moves only past complete lines and carries the file's identity, so a truncated or
   replaced file gives a `reset`.
 
@@ -71,6 +81,7 @@ The find bar opens with Ctrl+F, and back is Ctrl+[.
 | Fold, rows, drawn window | `src/renderer/session/fold.ts`, `src/renderer/session/Transcript.tsx`, `src/renderer/session/rows/` |
 | Find | `src/shared/transcript/find.ts`, `src/main/claude-home/transcript-find.ts`, `src/renderer/session/transcript-find.ts`, `src/renderer/session/SessionFind.tsx` |
 | Hide tools | `src/renderer/session/transcript-view.ts`, `src/renderer/session/HideToolsButton.tsx` |
+| Masked values | `src/renderer/session/transcript-view.ts`, `src/shared/ipc/agent.ts`, `src/main/ipc/agent.ts`, `src/main/masking/store.ts` |
 | Project search | `src/main/claude-home/search.ts`, `src/renderer/palette/CommandPalette.tsx` |
 | A Codex thread's transcript | `src/main/vendors/codex/history.ts`, `src/main/vendors/codex/sessions-on-canvas.ts`, `src/main/ipc/claude-home.ts` |
 | Read-only view | `src/renderer/session/ExternalSessionPanel.tsx`, `src/renderer/session/read-only-line.ts` |

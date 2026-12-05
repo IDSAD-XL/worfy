@@ -1,4 +1,7 @@
-import { useCallback, useLayoutEffect, useRef, useSyncExternalStore } from 'react'
+import { createContext, createElement, useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
+import { PLACEHOLDER } from '../../shared/masking/placeholders'
+import type { VendorId } from '../../shared/vendors/vendor'
+import { hasPreloadBridge, invoke, windowMachine } from '../ipc'
 
 // Where the choice of the Session view's «Hide tools» button (HideToolsButton.tsx, worfy-ui ticket
 // 25) is kept: per Session, in this window's localStorage. It is how this screen shows a transcript,
@@ -161,4 +164,148 @@ export function useSessionToolsHidden(where: { projectId: string; nodeId: string
     if (sessionId !== null && before === hideToolsKey({ projectId, nodeId, sessionId: null })) moveToolsHidden(before, key)
   }, [key, liveId, projectId, nodeId, sessionId])
   return useToolsHidden(key)
+}
+
+// ── the real values of Masking (worfy-prompt-privacy ticket 08) ─────────────────────────────────────
+//
+// The events of a Session carry placeholders only (‹API_KEY_1›): what the model got. The chat shows the real values
+// in their place, with a dashed underline and the placeholder in the tooltip; «As the model saw it» shows the
+// placeholders. The values come from the Session's table in main, by `agent.maskingTable`, a `local` channel: a
+// window on a Linked machine never asks for it, so its chat keeps the placeholders (advisor's decision 5). The
+// table is asked for once a text holds a placeholder, and again when one comes that the last answer lacked; a
+// placeholder no answer knows (a foreign one, quoted from elsewhere) stays as it is and is not asked for twice.
+
+/** A Session as the Masking store keys its table: its Vendor and the Vendor's id of it. */
+export interface MaskedSessionRef {
+  vendor: VendorId
+  id: string
+}
+
+/** The real value behind each placeholder of a Session's table. */
+export type MaskedValues = ReadonlyMap<string, string>
+
+const NO_VALUES: MaskedValues = new Map()
+
+/** A piece of a text: as it is, or a placeholder of the table with its real value. */
+export type MaskedPart = string | { placeholder: string; value: string }
+
+/** `text` cut at the placeholders `values` knows; one string when it holds none. */
+export function maskedParts(text: string, values: MaskedValues): MaskedPart[] {
+  const parts: MaskedPart[] = []
+  let from = 0
+  for (const match of text.matchAll(PLACEHOLDER)) {
+    const value = values.get(match[0])
+    if (value === undefined) continue
+    if (match.index > from) parts.push(text.slice(from, match.index))
+    parts.push({ placeholder: match[0], value })
+    from = match.index + match[0].length
+  }
+  if (from < text.length || parts.length === 0) parts.push(text.slice(from))
+  return parts
+}
+
+/** `text` with the real value in place of each placeholder `values` knows: what Copy takes. */
+export function unmask(text: string, values: MaskedValues): string {
+  return values.size === 0 ? text : text.replace(PLACEHOLDER, (placeholder) => values.get(placeholder) ?? placeholder)
+}
+
+/** Every placeholder in `texts`. */
+export function placeholdersIn(texts: Iterable<string>): Set<string> {
+  const found = new Set<string>()
+  for (const text of texts) for (const [placeholder] of text.matchAll(PLACEHOLDER)) found.add(placeholder)
+  return found
+}
+
+const MASKED_CLASS = 'w-masked'
+const MASKED_TEST_ID = 'masked-value'
+
+/** A plain text of the chat with the real values in place, each a span with the placeholder in its tooltip. */
+export function maskedText(text: string, values: MaskedValues): ReactNode {
+  const parts = maskedParts(text, values)
+  if (parts.length === 1 && typeof parts[0] === 'string') return text
+  return parts.map((part, at) =>
+    typeof part === 'string' ? part : createElement('span', { key: at, className: MASKED_CLASS, title: part.placeholder, 'data-placeholder': part.placeholder, 'data-testid': MASKED_TEST_ID }, part.value),
+  )
+}
+
+/** The part of a hast tree (the markdown of a message, after remark) the substitution walks. */
+interface HastNode {
+  type: string
+  value?: string
+  tagName?: string
+  properties?: Record<string, unknown>
+  children?: HastNode[]
+}
+
+function substitute(node: HastNode, values: MaskedValues): void {
+  if (node.children === undefined) return
+  node.children = node.children.flatMap((child): HastNode[] => {
+    if (child.type !== 'text' || child.value === undefined) {
+      substitute(child, values)
+      return [child]
+    }
+    const parts = maskedParts(child.value, values)
+    if (parts.length === 1 && typeof parts[0] === 'string') return [child]
+    return parts.map((part) =>
+      typeof part === 'string'
+        ? { type: 'text', value: part }
+        : { type: 'element', tagName: 'span', properties: { className: [MASKED_CLASS], title: part.placeholder, dataPlaceholder: part.placeholder, dataTestid: MASKED_TEST_ID }, children: [{ type: 'text', value: part.value }] },
+    )
+  })
+}
+
+/**
+ * A rehype plugin for Markdown (its `rehypePlugins`): the real values in place in the parsed message, prose and code
+ * alike, so a value is never read as markdown and Copy of a code block takes it as shown.
+ */
+export function rehypeMaskedValues(values: MaskedValues): () => (tree: unknown) => void {
+  return () => (tree) => substitute(tree as HastNode, values)
+}
+
+/** What the rows of a chat show: the real values (none while «As the model saw it» is on), and the plugin for markdown. */
+export interface MaskingView {
+  shown: MaskedValues
+  rehypePlugins: (() => (tree: unknown) => void)[] | undefined
+}
+
+export const MaskingContext = createContext<MaskingView>({ shown: NO_VALUES, rehypePlugins: undefined })
+
+/** The view for `values`, with the real values shown or, «As the model saw it», the placeholders. */
+export function maskingView(values: MaskedValues, modelView: boolean): MaskingView {
+  const shown = modelView ? NO_VALUES : values
+  return { shown, rehypePlugins: shown.size === 0 ? undefined : [rehypeMaskedValues(shown)] }
+}
+
+/**
+ * The table of `session` as main last answered it, for the placeholders in the chat's texts. Asked for when a
+ * placeholder comes that neither the answer nor an earlier ask covers; never in a window on a Linked machine, nor
+ * without a Session.
+ */
+export function useMaskedValues(session: MaskedSessionRef | null, placeholders: ReadonlySet<string>): MaskedValues {
+  const vendor = session?.vendor ?? null
+  const id = session?.id ?? null
+  const key = vendor === null || id === null ? null : `${vendor}:${id}`
+  const [got, setGot] = useState<{ key: string; values: MaskedValues; asked: ReadonlySet<string> } | null>(null)
+  const current = got !== null && got.key === key ? got : null
+  const values = current?.values ?? NO_VALUES
+  const missing = [...placeholders]
+    .filter((placeholder) => !values.has(placeholder) && current?.asked.has(placeholder) !== true)
+    .sort()
+    .join(' ')
+  useEffect(() => {
+    if (vendor === null || id === null || key === null || missing === '' || windowMachine() !== null || !hasPreloadBridge()) return
+    let live = true
+    void invoke('agent.maskingTable', { vendor, id }).then((result) => {
+      if (!live || !result.ok) return
+      setGot((before) => ({
+        key,
+        values: new Map(Object.entries(result.value.values)),
+        asked: new Set([...(before?.key === key ? before.asked : []), ...missing.split(' ')]),
+      }))
+    })
+    return () => {
+      live = false
+    }
+  }, [vendor, id, key, missing])
+  return values
 }

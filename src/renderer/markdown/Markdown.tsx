@@ -66,6 +66,12 @@ export interface MarkdownProps {
   showLinkHost?: boolean
   /** The message this text is, by a name that stays: its command blocks have Run where the chat offers it (snippet-run.ts). */
   runId?: string | undefined
+  /**
+   * Rehype plugins run on the parsed text before it is drawn; none by default. A Session's chat passes the one that
+   * puts the real values of Masking in place of their placeholders (worfy-prompt-privacy ticket 08, transcript-view.ts).
+   * Kept the same between renders by the caller, or the text is parsed again.
+   */
+  rehypePlugins?: Options['rehypePlugins'] | undefined
 }
 
 /** remark plugins: autolink-edges runs last, on the links remark-gfm made. */
@@ -271,7 +277,7 @@ function TaskCheckbox({ node, ...rest }: InputHTMLAttributes<HTMLInputElement> &
   return <input {...rest} aria-label={rest.type === 'checkbox' && name !== undefined && name !== '' ? name : rest['aria-label']} />
 }
 
-export function Markdown({ text, projectId, baseDir, breaks = false, github, story = false, storySelected, storyAside, showLinkHost = false, runId }: MarkdownProps) {
+export function Markdown({ text, projectId, baseDir, breaks = false, github, story = false, storySelected, storyAside, showLinkHost = false, runId, rehypePlugins }: MarkdownProps) {
   const githubRepo = github === undefined ? undefined : github.repo
   const storyLines = useMemo(() => ({ selected: storySelected, aside: storyAside }), [storySelected, storyAside])
   const plugins = useMemo<NonNullable<Options['remarkPlugins']>>(() => {
@@ -322,7 +328,7 @@ export function Markdown({ text, projectId, baseDir, breaks = false, github, sto
     <div className={githubRepo === undefined ? 'w-md' : 'w-md w-md--github'}>
       <StoryLines.Provider value={storyLines}>
         <SnippetMessageContext.Provider value={runId ?? null}>
-          <ReactMarkdown remarkPlugins={plugins} components={components} urlTransform={keepWindowsPaths}>
+          <ReactMarkdown remarkPlugins={plugins} rehypePlugins={rehypePlugins} components={components} urlTransform={keepWindowsPaths}>
             {text}
           </ReactMarkdown>
         </SnippetMessageContext.Provider>
