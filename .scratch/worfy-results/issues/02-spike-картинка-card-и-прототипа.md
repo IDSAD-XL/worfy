@@ -1,7 +1,8 @@
 # 02: Spike — картинка Card-а и прототипа, два способа; первая проверка — фокус
 
 Type: task
-Status: claimed 2026-12-04T19:41Z
+Status: done 2026-12-05T21:53Z
+PR: #2622
 Branch: worfy-results/02
 Blocked by: —
 Source: [spec.md](../spec.md), «Ticket-ы», 02; «Решение», 3; «Решено советником» («Картинка Card-а и прототипа», таблица
@@ -66,10 +67,13 @@ worfy.
       набранный в поле разговора, дошёл целиком. Итог — в «Итог» и в ADR.
   - evidence: test-run pass · `playwright test test/e2e/card-snapshot-spike.spec.ts` (job macos-e2e, CI run 47423571149) exit 0; focus-row lines: webview way 0 of 54 lost, iframe way 53-54 · mac - · 9e2bf7767fcbc1890968bfa82540e56d7009f372
   - evidence: test-run pass · `playwright test test/e2e/card-snapshot-spike.spec.ts` (job windows-e2e 8/8, CI run 47423571149) exit 0; focus-row lines: webview way 0 of 54 lost, iframe way 53-54 · windows - · 9e2bf7767fcbc1890968bfa82540e56d7009f372
+  - evidence: review pass · PR #2622 · - - · ddda11c43649bb0dc0a338612cd00955fc583fd5
 - [ ] Оба способа проверены на 20 Card-ах и 5 прототипах по каждому критерию «Что строить», 3; таблица итогов — в ADR.
   - evidence: test-run pass · `playwright test test/e2e/card-snapshot-spike.spec.ts` (jobs macos-e2e and windows-e2e 8/8, CI run 47423571149) exit 0; 20 Cards and 5 prototypes both ways, criteria table in ADR-0121 · mac - · 9e2bf7767fcbc1890968bfa82540e56d7009f372
+  - evidence: review pass · PR #2622 · - - · ddda11c43649bb0dc0a338612cd00955fc583fd5
 - [ ] Замеры памяти и времени одной и четырёх картинок записаны в ADR.
   - evidence: test-run pass · `playwright test test/e2e/card-snapshot-spike.spec.ts` (jobs macos-e2e and windows-e2e 8/8, CI run 47423571149) exit 0; prototypes-costs lines, memory and time table in ADR-0121 · mac - · 9e2bf7767fcbc1890968bfa82540e56d7009f372
+  - evidence: review pass · PR #2622 · - - · ddda11c43649bb0dc0a338612cd00955fc583fd5
 - [ ] (вручную) Сделай: в собранном worfy на ПК пройди проверку фокуса и снимок обоими способами при масштабе окна 1 и
       2 → Должно быть: ни одного потерянного знака, картинки похожи на Card-ы.
   - needs: windows
@@ -79,6 +83,7 @@ worfy.
   - evidence: test-run pass · `pnpm typecheck` exit 0, `pnpm lint` exit 0, `node scripts/vitest-electron.mjs test/unit/e2e-card-snapshot-spike.test.ts` exit 0; pnpm test and ci-ok not run here · mac - · 5c8fd6e78d408c84a210bbbe78950e8e6acf709d
   - evidence: test-run pass · pnpm typecheck exit 0, pnpm lint exit 0, node scripts/vitest-electron.mjs test/unit/e2e-card-snapshot-spike.test.ts exit 0; pnpm test and ci-ok not run here · mac - · 6f85ab1b28e1bcf2815a409576f6d16937b9d2eb
   - evidence: test-run pass · `pnpm typecheck` exit 0, `pnpm lint` exit 0, `node scripts/vitest-electron.mjs test/unit/e2e-card-snapshot-spike.test.ts` exit 0 (22 tests); pnpm test and ci-ok not run here · mac - · d85892f58ff2f2185b8cc88bf4736d4fdd11a7db
+  - evidence: ci-check pass · https://github.com/IDSAD-XL/worfy/actions/runs/47506139374/job/145633501334 · ci - · ddda11c43649bb0dc0a338612cd00955fc583fd5
 
 ## Итог
 

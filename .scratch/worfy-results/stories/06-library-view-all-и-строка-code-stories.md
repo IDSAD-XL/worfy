@@ -309,3 +309,14 @@ export function LibraryHost() {
 3. Владелец открыл из Library Code story. Что станет с Library и почему?
    - Ответ: она закроется до перехода в Story view, иначе модальный слой закрыл бы собой этот вид.
    - Строки: `src/renderer/results/Library.tsx:154`, `src/renderer/results/Library.tsx:155`
+
+## 12. Что нашёл review и что осталось
+
+> VERIFIED
+>
+> Rebase check of dd9f2fdaf onto main after #2698 (worfy-results 09). `git range-diff` against the reviewed head 1942473ff: three of four commits identical; the first differs only in `docs/features/sessions.md`, the code table, where the Pinned Card row from main and the Library row of this PR now both stay. No code change. Since ticket 09 the Card details carry Pin, so Pin also shows when a Card is opened from the Library — the same details, as the spec's «Pin in the Card details» says.
+>
+> Implementer's run on the new head: 20 test files (library, results, project-panel incl. pinned, pinned-card IPC, palette, shell) 389 tests exit 0, `pnpm typecheck` 0, `pnpm lint` 0, `check-feature-docs` 0, `story-check` 0, `evidence-check --changed` 0.
+>
+> Review depth: medium — ticket header (rebase re-check by the orchestrator)
+> Review tokens: not measured

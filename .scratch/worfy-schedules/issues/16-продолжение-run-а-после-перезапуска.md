@@ -1,7 +1,8 @@
 # 16: Продолжение scheduled run-а после перезапуска worfy (ADR-0108)
 
 Type: task
-Status: claimed 2026-12-05T20:34Z
+Status: done 2026-12-05T21:53Z
+PR: #2704
 Branch: worfy-schedules/16
 Blocked by: 05, 08
 Source: отступление Ticket-а 05 (PR #2591) от spec-а, раздел «Сбои и что видит пользователь», строка «Перезапуск worfy посреди
@@ -44,10 +45,13 @@ run-а»; Ticket 06, «Итог», пункт «Перезапуск (ADR-0108)�
       неизвестные побочные эффекты — Interrupted с уведомлением; 2 часа — от первого старта. Test-ы, красные до правки.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/schedule-scheduler.test.ts test/unit/schedule-run-outcome.test.ts test/unit/continuity-rules.test.ts` exit 0 (115 passed; 22 new tests red before the change; 12 mutants killed, the 1-hour and 2-hour boundaries and a second run of the date among them) · mac - · 2f532b042bde08ecf88751063dd2ba751cc89a62
   - evidence: test-run pass · `node scripts/vitest-electron.mjs` over 23 test files of the touched modules exit 0 (533 passed; round 2) · mac - · 1bc3e6e05a1e1e634f83c70e88c517f8c62baa72
+  - evidence: review pass · PR #2704 · - - · e701346b5fbbd4e38956ca8591a291669044c063
 - [ ] Session человека продолжается continuity.ts как раньше; Session run-а — никогда attended.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/continuity.test.ts test/contract/app-orchestrators-continue.test.ts test/contract/app-orchestrators-pause.test.ts test/contract/update-restart-continuity.test.ts test/unit/live-sessions.test.ts test/contract/live-sessions.test.ts test/unit/schedule-run-outcome.test.ts` exit 0 (person Sessions as before; a run continues only with scheduleLaunch, unattended) · mac - · 2f532b042bde08ecf88751063dd2ba751cc89a62
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/live-sessions.test.ts test/unit/schedule-run-outcome.test.ts` exit 0 (round 2: a resumed run Session never gets a record before it is marked, red before the fix; a failure while quitting leaves the line cut off; mutants R2-M1..M3 red) · mac - · 1bc3e6e05a1e1e634f83c70e88c517f8c62baa72
+  - evidence: review pass · PR #2704 · - - · e701346b5fbbd4e38956ca8591a291669044c063
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0; `ci-ok` зелёный на head PR.
+  - evidence: ci-check pass · https://github.com/IDSAD-XL/worfy/actions/runs/47569315888/job/145833158133 · ci - · e701346b5fbbd4e38956ca8591a291669044c063
 
 ## Итог
 

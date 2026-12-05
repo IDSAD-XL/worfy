@@ -1,7 +1,8 @@
 # 216 — Подписка на Subagent-ы длинной Session блокирует главный поток на ~0,8 s каждые ~2 s: ввод и прокрутка статтерят
 
 Type: bug
-Status: claimed 2026-12-05T19:47Z
+Status: done 2026-12-05T21:53Z
+PR: #2700
 Blocked by: —
 Source: жалоба владельца 2026-12-05 («интерфейс сильно лагает, особенно при скролле в сайдбаре и при вводе текста»);
 журнал блокировок главного потока worfy (`diagnostics/main-thread.log` в папке данных) на 0.4.0+3a285f0.
@@ -44,12 +45,16 @@ Source: жалоба владельца 2026-12-05 («интерфейс сил�
 
 - [ ] Измерение до правки: время одного чтения push-а на fixture ~2400 Subagent-ов по частям — в «Итог».
   - evidence: test-run pass · `WORFY_PERF_BUDGET=full node scripts/vitest-electron.mjs test/contract/main-thread-budget.test.ts -t "Subagents push of a long Session"` exit 0; parts and bytes sent to the window before and after in the result section · mac - · bf646f221ff083184e0be2b9e6e3c623eee41c40
+  - evidence: review pass · PR #2700 · - - · 5875bb5bdde91ed1ddec84833953261dd04883dc
 - [ ] Test: повторное чтение после записи одного файла Session на этой fixture укладывается в 50 ms главного потока
       (или работа вне главного потока), красный до правки.
   - evidence: test-run pass · `WORFY_PERF_BUDGET=full node scripts/vitest-electron.mjs test/contract/main-thread-budget.test.ts -t "Subagents push of a long Session"` exit 0 (red before the fix: exit 1, best of 3 runs 64.3 ms over 50 ms) · mac - · bf646f221ff083184e0be2b9e6e3c623eee41c40
+  - evidence: review pass · PR #2700 · - - · 5875bb5bdde91ed1ddec84833953261dd04883dc
 - [ ] Test: дерево Subagent-ов после записи одного Subagent-а то же, что при чтении с нуля.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/subagents-tree-patch.test.ts` exit 0 · mac - · bf646f221ff083184e0be2b9e6e3c623eee41c40
+  - evidence: review pass · PR #2700 · - - · 5875bb5bdde91ed1ddec84833953261dd04883dc
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0; `ci-ok` зелёный на head PR.
+  - evidence: ci-check pass · https://github.com/IDSAD-XL/worfy/actions/runs/47566492814/job/145824043071 · ci - · 5875bb5bdde91ed1ddec84833953261dd04883dc
 
 ## Итог
 
