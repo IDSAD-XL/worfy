@@ -835,4 +835,18 @@ describe('the count of returns on the card (worfy-ticket-path ticket 04)', () =>
     expect(twelve! - none!).toBe(cardHeight({ ...work, waits: at, returns: 12 }) - cardHeight({ ...work, waits: at }))
     expect(twelve).toBeGreaterThan(none!)
   })
+
+  it('a Ticket in Done without returns has the room of its path button ↺ (worfy-ticket-path ticket 05)', () => {
+    // Over a last Stage a character longer each time: the first name that takes another line with ↺1, and without a count.
+    const names = Array.from({ length: 120 }, (_, at) => ['Queued', 'Implementing', 'D'.repeat(at + 1)])
+    const oneLine = cardHeight({ ...base, state: 'done', stages: ['Queued', 'Implementing', 'Done'] })
+    const firstTaller = (returns: number | undefined): number => names.findIndex((stages) => cardHeight({ ...base, state: 'done', stages, returns }) > oneLine)
+    const withCount = firstTaller(1)
+    expect(withCount).toBeGreaterThan(0)
+    // ↺ is one digit narrower than ↺1: the card without a count wraps at most a character later, not at the width of a
+    // whole flag later — its row already holds the button.
+    expect(firstTaller(undefined) - withCount).toBeGreaterThanOrEqual(0)
+    expect(firstTaller(undefined) - withCount).toBeLessThanOrEqual(1)
+    expect(firstTaller(0)).toBe(firstTaller(undefined))
+  })
 })

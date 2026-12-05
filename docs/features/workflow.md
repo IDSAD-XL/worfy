@@ -401,7 +401,10 @@ A mark counts only on the head commit, so a new push makes earlier verdicts stop
 | Stuck | The time on the Stage reached its threshold | A frame, and `stuck: on CI for 3 h` in the tooltip | The same |
 
 **The path of a Ticket.** On a Ticket's Card the stepper's `↺3` — or `↺` while the path is not read yet — is a button. A
-click, or Enter or Space on it, opens the popover `Path of <epic>/<NN>` on the Card, over the Nodes next to it:
+Ticket in Done whose path worfy has not read (after a restart only Tickets in work are read) has a grey `↺` in the
+colours of done instead, labelled `Show the path` for a screen reader; once read with returns it shows `↺3`. A click,
+or Enter or Space on the button, opens the popover `Path of <epic>/<NN>` on the Card, over the Nodes next to it,
+without selecting the Node; keys pressed in the popover do not select or move the Node either:
 
 - Under the heading, a line with the number of returns (and how many of them have no known reason), the time from the
   Ticket's first event, and the Stage and attempt it stands on now, or `done`.

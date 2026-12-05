@@ -4,7 +4,10 @@
 // under the row the attempts by time with the reason of each return: «new commit · reason unknown» where none is seen,
 // «≈» where a time is a commit's or a merge's. A Ticket in Done is read when the popover opens: «Reading …» until main
 // sends its path. main is stood in: `ticketPath.get` answers, `ticketPath.changed` is sent by the test.
+import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
+import { ReactFlow, ReactFlowProvider } from '@xyflow/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { TicketPathStateWire } from '../../src/shared/ipc/ticket-path'
 import type { PipelineColumn, PipelineTicket } from '../../src/shared/ipc/pipeline'
@@ -208,10 +211,19 @@ describe('the popover «path» of a Ticket', () => {
     await act(async () => send(READ, 'ep/05', 'other-project'))
     expect(within(dialog).getByRole('status')).toBeTruthy()
 
-    const done = { ...PATH, done: true, attempts: [...PATH.attempts.slice(0, -1), attempt('Agent review', ['agent-review'], 140, 150, 3), attempt('Done', ['done'], 150, 150, 1)] }
+    // A path that reached Done has the Done Stage in its row, as the model gives it.
+    const done = {
+      ...PATH,
+      done: true,
+      attempts: [...PATH.attempts.slice(0, -1), attempt('Agent review', ['agent-review'], 140, 150, 3), attempt('Done', ['done'], 150, 150, 1)],
+      stages: [...PATH.stages, { id: 'done', label: 'Done', time: 0, attempts: 1, approx: false, ci: null }],
+    }
     await act(async () => send({ state: 'read', path: done as never, at: at(200), problems: ['GitHub did not answer: offline'] }))
     expect(within(dialog).queryByRole('status')).toBeNull()
     expect(within(dialog).getByRole('list', { name: 'Stages' })).toBeTruthy()
+    // Done: no Stage is the one it stands on now, and no attempt is «now».
+    expect(within(dialog).getAllByTestId('stage-row-stage').map((box) => box.dataset.state)).toEqual(['passed', 'passed', 'passed', 'passed', 'passed'])
+    expect(text(dialog)).not.toContain(' now')
     expect(text(within(dialog).getByTestId('path-sub'))).toBe('2 returns, 1 with no known reason · 2h 30m · done')
     expect(text(within(dialog).getByTestId('path-problems'))).toBe('GitHub did not answer: offline')
   })
@@ -243,6 +255,20 @@ describe('the popover «path» of a Ticket', () => {
     expect(text(screen.getByTestId('path-failed'))).toBe('The path was not read: no Ticket ep/05 in the workflow of the Project')
   })
 
+  it('a call that failed on the way says so in plain words: a Linked machine out of reach is named, not the channel', async () => {
+    ipc.invoke.mockImplementation((channel: string) =>
+      Promise.resolve(channel === 'ticketPath.get' ? { ok: false, error: 'ticketPath.get: Mini is unreachable' } : { ok: true, value: { watching: true } }),
+    )
+    fireEvent.click(renderStepper())
+    await act(async () => undefined)
+    expect(text(screen.getByTestId('path-failed'))).toBe('The path was not read: Mini is unreachable')
+  })
+
+  it('the Ticket and its title are the heading of the popover', async () => {
+    const dialog = await openRead()
+    expect(within(dialog).getByRole('heading', { name: 'ep/05 · Steps of a running Subagent' })).toBeTruthy()
+  })
+
   it('has only the names of Stages and reasons: no text of a verdict or a tool', async () => {
     const dialog = await openRead()
     expect(text(dialog)).not.toMatch(/REJECTED:|Bash|Read\(|Edit\(/u)
@@ -271,5 +297,175 @@ describe('the popover «path» of a Ticket', () => {
     expect(flag.getAttribute('aria-label')).toBe('rework: show the path')
     fireEvent.click(flag)
     expect(screen.getByRole('dialog', { name: 'Path of ep/05' })).toBeTruthy()
+  })
+
+  it('a Ticket in Done with no path read (after a restart nothing polled it) has a path button, a grey ↺, that opens and reads it', async () => {
+    render(<Stepper pipeline={PIPELINE} stage={on('done', { kind: 'done' } as Partial<PipelineTicket>)} path={PATH_OF} />)
+    expect(screen.queryByTestId('stepper-rework')).toBeNull()
+    const button = screen.getByTestId('stepper-path')
+    expect(button.tagName).toBe('BUTTON')
+    expect(text(button)).toBe('↺')
+    expect(button.getAttribute('aria-label')).toBe('Show the path')
+    fireEvent.click(button)
+    expect(getCalls()).toEqual([['ticketPath.get', { projectId: PROJECT, epic: 'ep', num: 5 }]])
+    await act(async () => answer({ state: 'reading' }))
+    const dialog = screen.getByRole('dialog', { name: 'Path of ep/05' })
+    expect(text(within(dialog).getByRole('status'))).toBe('Reading the path of ep/05…')
+    // The path read has no returns: the button stays, the popover stays open.
+    await act(async () => send({ ...READ, path: { ...PATH, done: true, returns: [], arcs: [], returnCount: 0, unknownReturns: 0 } as never }))
+    expect(screen.getByRole('dialog', { name: 'Path of ep/05' })).toBeTruthy()
+    expect(screen.getByTestId('stepper-path')).toBe(button)
+    expect(await axeViolations(screen.getByTestId('ticket-stepper'))).toEqual([])
+  })
+
+  it('a Ticket in Done whose path has returns shows ↺N, not the grey ↺; the popover opened from the grey ↺ stays open when the count comes', async () => {
+    const done = on('done', { kind: 'done' } as Partial<PipelineTicket>)
+    const { rerender } = render(<Stepper pipeline={PIPELINE} stage={done} path={PATH_OF} />)
+    fireEvent.click(screen.getByTestId('stepper-path'))
+    await act(async () => answer({ state: 'reading' }))
+    await act(async () => send(READ))
+    // The Card's count of returns arrives with the same path: the flag becomes ↺2 under the open popover.
+    rerender(<Stepper pipeline={PIPELINE} stage={done} returns={2} path={PATH_OF} />)
+    expect(text(screen.getByTestId('stepper-rework'))).toBe('↺2')
+    expect(screen.queryByTestId('stepper-path')).toBeNull()
+    const dialog = screen.getByRole('dialog', { name: 'Path of ep/05' })
+    expect(within(dialog).getByRole('list', { name: 'Attempts' })).toBeTruthy()
+  })
+
+  it('a Ticket in work without returns or rework has no button: nothing to show yet, the Card as before', () => {
+    render(<Stepper pipeline={PIPELINE} stage={on('ci')} returns={0} path={PATH_OF} />)
+    expect(screen.queryByTestId('stepper-rework')).toBeNull()
+    expect(screen.queryByTestId('stepper-path')).toBeNull()
+  })
+})
+
+// ── on the Canvas: the flag and the popover belong to themselves, not to the Node ──────────────
+
+const CANVAS_TYPES = { ticket: () => <Stepper pipeline={PIPELINE} stage={on('agent-review')} returns={2} path={PATH_OF} /> }
+
+function renderOnCanvas(onNodesChange: (changes: { type: string }[]) => void) {
+  const globals = globalThis as { ResizeObserver?: unknown }
+  globals.ResizeObserver ??= class {
+    observe(): void {}
+    unobserve(): void {}
+    disconnect(): void {}
+  }
+  render(
+    <div style={{ width: 800, height: 600 }}>
+      <ReactFlowProvider>
+        <ReactFlow defaultNodes={[{ id: 'ticket:ep/5', type: 'ticket', position: { x: 0, y: 0 }, data: {} }]} defaultEdges={[]} nodeTypes={CANVAS_TYPES} onNodesChange={onNodesChange} />
+      </ReactFlowProvider>
+    </div>,
+  )
+  // React Flow keeps a Node it has not measured hidden (jsdom measures nothing): found by its test id.
+  const flag = screen.getByTestId('stepper-rework')
+  return { flag, node: flag.closest<HTMLElement>('.react-flow__node')! }
+}
+
+const selected = (node: HTMLElement): boolean => node.classList.contains('selected')
+
+describe('the popover «path» on the Canvas', () => {
+  it('a click on ↺N opens the path and neither selects the Node nor reaches it', () => {
+    const { flag, node } = renderOnCanvas(() => undefined)
+    fireEvent.click(flag)
+    expect(screen.getByRole('dialog', { name: 'Path of ep/05' })).toBeTruthy()
+    expect(selected(node)).toBe(false)
+    // A double click does not reach it either.
+    fireEvent.doubleClick(flag)
+    expect(selected(node)).toBe(false)
+    // The control: a click on the Node itself selects it.
+    fireEvent.click(node)
+    expect(selected(node)).toBe(true)
+  })
+
+  it('Enter or Space on the flag, and keys inside the popover, are not the Node\'s: no selection, no move', async () => {
+    const changes: { type: string }[] = []
+    const { flag, node } = renderOnCanvas((list) => changes.push(...list))
+    fireEvent.keyDown(flag, { key: 'Enter' })
+    fireEvent.keyDown(flag, { key: ' ' })
+    expect(selected(node)).toBe(false)
+    fireEvent.click(flag)
+    await act(async () => answer(READ))
+    const dialog = screen.getByRole('dialog', { name: 'Path of ep/05' })
+    fireEvent.keyDown(dialog, { key: 'Enter' })
+    expect(selected(node)).toBe(false)
+    // A selected Node: the arrows pressed in its popover do not move it.
+    act(() => {
+      fireEvent.click(node)
+    })
+    expect(selected(node)).toBe(true)
+    changes.length = 0
+    fireEvent.keyDown(within(dialog).getByRole('list', { name: 'Attempts' }), { key: 'ArrowRight' })
+    expect(changes.filter((change) => change.type === 'position')).toEqual([])
+    // The control: the same key on the Node moves it.
+    fireEvent.keyDown(node, { key: 'ArrowRight' })
+    expect(changes.filter((change) => change.type === 'position').length).toBeGreaterThan(0)
+  })
+})
+
+// ── the flag's colours and height (stepper.css) ─────────────────────────────────────────────
+
+const STEPPER_CSS = readFileSync(join(import.meta.dirname, '../../src/renderer/pipeline/stepper.css'), 'utf8')
+const TOKENS_CSS = readFileSync(join(import.meta.dirname, '../../src/renderer/theme/tokens.css'), 'utf8')
+
+/** The declarations of the rule whose selector list is exactly `selector`. */
+function declarations(source: string, selector: string): Record<string, string> {
+  const at = source
+    .replace(/\/\*[\s\S]*?\*\//gu, '')
+    .split('}')
+    .find((block) => block.split('{')[0]?.trim() === selector)
+  if (at === undefined) return {}
+  return Object.fromEntries(
+    (at.split('{')[1] ?? '')
+      .split(';')
+      .map((line) => line.trim())
+      .filter((line) => line.includes(':'))
+      .map((line) => [line.slice(0, line.indexOf(':')).trim(), line.slice(line.indexOf(':') + 1).trim()]),
+  )
+}
+
+function tokensOf(block: string): Record<string, string> {
+  return Object.fromEntries([...block.matchAll(/(--[\w-]+)\s*:\s*(#[0-9a-fA-F]{6})\s*;/gu)].map(([, name, value]) => [name!, value!]))
+}
+const LIGHT = tokensOf(TOKENS_CSS.slice(TOKENS_CSS.indexOf(':root {'), TOKENS_CSS.indexOf('}', TOKENS_CSS.indexOf(':root {'))))
+const darkStart = TOKENS_CSS.indexOf('@media (prefers-color-scheme: dark)')
+const DARK = { ...LIGHT, ...tokensOf(TOKENS_CSS.slice(darkStart, TOKENS_CSS.indexOf('}', TOKENS_CSS.indexOf('{', TOKENS_CSS.indexOf('{', darkStart) + 1)))) }
+
+function luminance(hex: string): number {
+  const channel = (offset: number): number => {
+    const value = Number.parseInt(hex.slice(offset, offset + 2), 16) / 255
+    return value <= 0.03928 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4
+  }
+  return 0.2126 * channel(1) + 0.7152 * channel(3) + 0.0722 * channel(5)
+}
+const contrast = (a: string, b: string): number => {
+  const [high, low] = [luminance(a), luminance(b)].sort((x, y) => y - x) as [number, number]
+  return (high + 0.05) / (low + 0.05)
+}
+const colourOf = (value: string | undefined, tokens: Record<string, string>): string => {
+  const name = /^var\((--[\w-]+)\)$/u.exec(value ?? '')?.[1]
+  const hex = name === undefined ? undefined : tokens[name]
+  if (hex === undefined) throw new Error(`not a token colour: ${value}`)
+  return hex
+}
+
+describe('the button flags of the Stepper (stepper.css)', () => {
+  it.each([
+    ['↺N', '.w-stepper__flag--rework'],
+    ['grey ↺ of Done', '.w-stepper__flag--path'],
+  ])('%s keeps a text contrast of 4.5:1 or more at rest and on hover, in both themes', (_name, variant) => {
+    const rest = declarations(STEPPER_CSS, variant)
+    for (const tokens of [LIGHT, DARK]) {
+      for (const state of [rest, { ...rest, ...declarations(STEPPER_CSS, '.w-stepper__flag--button:hover'), ...declarations(STEPPER_CSS, `${variant}:hover`) }]) {
+        expect(contrast(colourOf(state.color, tokens), colourOf(state.background, tokens))).toBeGreaterThanOrEqual(4.5)
+      }
+    }
+  })
+
+  it('as a button the flag keeps the flag\'s 14 px line: no font shorthand and no line-height of its own', () => {
+    const button = declarations(STEPPER_CSS, '.w-stepper__flag--button')
+    expect(Object.keys(button)).not.toContain('font')
+    expect(Object.keys(button)).not.toContain('line-height')
+    expect(declarations(STEPPER_CSS, '.w-stepper__flag')['line-height']).toBe('14px')
   })
 })

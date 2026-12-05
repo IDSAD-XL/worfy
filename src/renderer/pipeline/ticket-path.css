@@ -12,7 +12,9 @@
   color: var(--text);
 }
 .w-path__heading {
+  margin: 0;
   padding-bottom: var(--space-1);
+  font-size: inherit;
   font-weight: 600;
 }
 .w-path__sub {

@@ -16,7 +16,7 @@ import type { StageRow } from '../../shared/flight-recorder/ticket-path'
 import type { TicketPathStateWire } from '../../shared/ipc/ticket-path'
 import { StageRowView } from '../flight-recorder/StageRow'
 import { formatDuration } from '../flight-recorder/store'
-import { invoke, subscribe } from '../ipc'
+import { invoke, readableReason, subscribe } from '../ipc'
 import { Popover } from '../theme/kit/Popover'
 import { useTicketReturns } from './useTicketReturns'
 import './ticket-path.css'
@@ -63,7 +63,8 @@ function useTicketPath(ref: TicketPathRef): View {
     }
     void invoke('ticketPath.get', { projectId, epic, num }).then((result) => {
       if (!live) return
-      if (!result.ok) setView({ kind: 'failed', reason: result.error })
+      // A Linked machine out of reach reads «<Machine> is unreachable», without the channel's name.
+      if (!result.ok) setView({ kind: 'failed', reason: readableReason(result.error) })
       else if (result.value.state !== 'reading') setView(viewOf(result.value))
     })
     return () => {
@@ -187,16 +188,16 @@ function PathContent({ pathOf }: { pathOf: TicketPathRef }) {
   const name = nameOf(pathOf)
   return (
     <>
-      <div className="w-path__heading">
+      <h3 className="w-path__heading">
         <span className="w-mono">{name}</span> · {pathOf.title}
-      </div>
+      </h3>
       <PathBody view={view} name={name} />
     </>
   )
 }
 
 /**
- * The flag `↺N` (or `↺`) of the Stepper as the trigger of the popover «path»: `flag` is the flag's button, its text,
+ * The flag `↺N` (or `↺`, or «path» on a Ticket in Done) of the Stepper as the trigger of the popover «path»: `flag` is the flag's button, its text,
  * class and words as the Stepper draws them.
  */
 export function TicketPathPopover({ pathOf, flag }: { pathOf: TicketPathRef; flag: ReactElement<Record<string, unknown>> }) {
@@ -208,7 +209,8 @@ export function TicketPathPopover({ pathOf, flag }: { pathOf: TicketPathRef; fla
       onOpenChange={onOpenChange}
       label={`Path of ${nameOf(pathOf)}`}
       testId="ticket-path"
-      className="w-path"
+      // `nokey`: a key pressed in the popover is not React Flow's — it neither selects the Node nor moves it.
+      className="w-path nokey"
       side="bottom"
       align="start"
       inNode

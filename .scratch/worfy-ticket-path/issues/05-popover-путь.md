@@ -57,9 +57,17 @@ Popover «путь» — новый компонент `src/renderer/pipeline/Ti
 
 - Нажатие. Флаг Stepper-а на карточке (`Stepper.tsx`, проп `path`) — теперь `<button>` и trigger popover-а kit-а
   с `inNode`, как «N sessions»: щелчок, Enter или Space открывают «Path of `<epic>/<NN>`». Клик по флагу не доходит до
-  Node (`stopPropagation`, класс `nodrag`): Node не выделяется и не уходит в focus mode. Подпись для screen reader-а —
-  «3 returns to an earlier Stage: show the path». Без пропа `path` (Pipeline board и все прочие места) флаг остаётся
-  меткой `role="img"`, как раньше. `TicketNode.tsx` передаёт `path` — проект, Epic, номер и заголовок Ticket-а.
+  Node (`stopPropagation`, класс `nodrag`): Node не выделяется и не уходит в focus mode. Класс `nokey` у кнопки и у
+  popover-а: клавиши не выделяют Node и стрелки внутри popover-а его не двигают (React Flow пропускает `.nokey`).
+  Подпись для screen reader-а — «3 returns to an earlier Stage: show the path». Без пропа `path` (Pipeline board и все
+  прочие места) флаг остаётся меткой `role="img"`, как раньше. `TicketNode.tsx` передаёт `path` — проект, Epic, номер и
+  заголовок Ticket-а.
+- Ticket в Done, чей путь не прочитан (после перезапуска reader опрашивает только Ticket-ы в работе): на месте флага
+  кнопка — серый `↺` в цветах done, подпись «Show the path». Popover читает путь по запросу; когда приходит счёт
+  возвратов, кнопка становится `↺N`, а открытый popover остаётся открытым. Высота карточки (`ticket-card.ts`) учитывает
+  эту кнопку как `↺`; Ticket-ы с `returns` 0 и без счёта по-прежнему одной высоты.
+- Флаг-кнопка: при наведении цвета не меняются (контраст текста как у флага), только обводка `currentColor`; шрифт —
+  longhand-свойствами, чтобы строка флага осталась 14 px.
 - Данные. При каждом открытии popover спрашивает `ticketPath.get` и слушает `ticketPath.changed` только своего
   Project-а и своего Ticket-а (`<epic>/<NN>`). Ответ `reading` (Ticket в Done, который reader ещё не держит) — строка
   `role="status"` «Reading the path of `<epic>/<NN>`…», пока main не пришлёт путь. Путь, пришедший событием раньше
@@ -71,21 +79,27 @@ Popover «путь» — новый компонент `src/renderer/pipeline/Ti
   время от первого события, текущая Stage и попытка или `done`. Ниже — ряд Stages с дугами `StageRowView` Ticket-а 02. Под ним
   список «Attempts»: `#N`, Stage, у CI — запуски и красные, время, `≈` у приблизительного; возврат стоит под попыткой,
   которую он закончил: «back to `<Stage>` · `<причина>`», в том числе «new commit · reason unknown». Ошибки источников
-  (`problems`) — списком под путём; путь, который не прочитан, — `role="alert"` с причиной.
+  (`problems`) — списком под путём; путь, который не прочитан, — `role="alert"` с причиной (через `readableReason`:
+  недоступная Linked machine — «`<Machine>` is unreachable»). Заголовок popover-а — `h3`.
 - `StageRow.tsx`: у Stage с `ci` под попытками строка «N runs, M red». В Run history у Stage spans `ci` всегда `null`,
   поэтому там ничего не меняется.
 - Feature page `docs/features/workflow.md` (английская): абзац «The path of a Ticket» и подпись флага на карточке.
   Русский перевод — Ticket 07.
-- Test-ы: `test/unit/ticket-path-popover.test.tsx` (13: ряд, дуги, попытки, «≈», «причина неизвестна», Done с
-  индикатором, чужой Ticket и Project, повторное открытие, ошибка, клавиатура, axe), карточка — в
-  `test/unit/ticket-stepper.test.tsx`; подписи флага в `test/unit/ticket-card.test.tsx` обновлены под кнопку. e2e
-  `test/e2e/ticket-path-popover.spec.ts` (щелчок и Enter, popover поверх соседних Node-ов и внутри окна, фокус внутри, Esc
-  возвращает фокус на флаг) локально не запускался — только в CI, поэтому у пункта 4 нет строки evidence.
+- Test-ы: `test/unit/ticket-path-popover.test.tsx` (23: ряд, дуги, попытки, «≈», «причина неизвестна», Done с
+  индикатором, чужой Ticket и Project, повторное открытие, ошибка, клавиатура, axe, заголовок, кнопка Ticket-а в Done;
+  на React Flow — клик и клавиши не выделяют и не двигают Node; контраст флага в покое и при наведении в обеих темах,
+  строка 14 px), карточка — в `test/unit/ticket-stepper.test.tsx`; в `test/unit/ticket-card.test.tsx` подписи флага
+  обновлены под кнопку и добавлен test места для кнопки Ticket-а в Done. e2e `test/e2e/ticket-path-popover.spec.ts`
+  (щелчок и Enter, popover поверх соседних Node-ов и внутри окна, Node не выделен, фокус внутри, Esc возвращает фокус на
+  флаг) локально не запускался — только в CI, поэтому у пункта 4 нет строки evidence.
 
 Выбор, где Ticket молчит:
 
 - Popover открывает и голый `↺` (Ticket в rework, путь ещё не прочитан): иначе до первого чтения нажимать было бы не на
-  что. Ticket в Done без флага (путь не читался с запуска worfy) popover-а не открывает — места нажатия нет.
+  что.
+- Кнопка Ticket-а в Done — серый `↺`, а не слово: она шириной с `↺`, так что высота карточки меняется только у Done с
+  очень длинным именем последней Stage. Ticket в работе без возвратов и без rework кнопки не получает — показывать
+  нечего, карточка как раньше.
 - Время строки под заголовком — от начала первой попытки до конца последней; `≈`, если приблизительна одна из этих двух
   границ.
 - Возврат относится к последней попытке, начавшейся строго раньше его времени.
@@ -93,6 +107,7 @@ Popover «путь» — новый компонент `src/renderer/pipeline/Ti
 
 Файлы вне «Где в коде»: `src/renderer/pipeline/TicketPath.tsx` и `ticket-path.css` (новые),
 `src/renderer/pipeline/stepper.css`, `src/renderer/flight-recorder/StageRow.tsx` и `stage-row.css` (запуски CI),
+`src/renderer/canvas/ticket-card.ts` (место для кнопки Ticket-а в Done, review round 1),
 `docs/features/workflow.md`, `test/unit/ticket-path-popover.test.tsx`, `test/unit/ticket-stepper.test.tsx`,
 `test/unit/ticket-card.test.tsx`, `test/e2e/ticket-path-popover.spec.ts` (новый, по образцу `layers-popover.spec.ts`:
 в том файле нет Pipeline и `gh`, без которых флага нет).

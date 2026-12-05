@@ -158,7 +158,8 @@ test("a click on the Card's ↺ opens the Ticket's path in the Node, over the No
       return covered.length > 0 && covered.every((each) => each.onTop)
     })
     .toBe(true)
-  // Opening it neither opened focus mode nor moved the Card.
+  // Opening it neither selected the Node nor opened focus mode.
+  await expect(window.locator('.react-flow__node', { has: card })).not.toHaveClass(/\bselected\b/u)
   await expect(card).not.toHaveAttribute('data-focused', 'true')
 
   await window.keyboard.press('Escape')
@@ -176,6 +177,8 @@ test("the Card's ↺ opens the path from the keyboard: Enter on the focused flag
   const popover = window.getByRole('dialog', { name: 'Path of demo/02' })
   await expect(popover).toBeVisible()
   await expect.poll(() => focusInside(popover)).toBe(true)
+  // Enter was the popover's, not React Flow's: the Node is not selected.
+  await expect(window.locator('.react-flow__node', { has: card })).not.toHaveClass(/\bselected\b/u)
   await window.keyboard.press('Escape')
   await expect(popover).toHaveCount(0)
   await expect(flag).toBeFocused()
