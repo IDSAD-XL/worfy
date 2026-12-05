@@ -1,7 +1,8 @@
 # 211 — Два e2e узкого заголовка Session то проходят, то нет после панели Project-а
 
 Type: bug
-Status: open
+Status: claimed 2026-12-05T00:40Z
+Branch: worfy-polish/211
 Blocked by: None — can start immediately
 Source: красные CI run-ы PR #2625 и #2630 в ночь 2026-12-04 → 05; правило владельца 2026-12-02 (Q3) о flaky test-ах,
 записанных в открытый Ticket
