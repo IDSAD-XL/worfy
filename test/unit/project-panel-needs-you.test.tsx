@@ -393,6 +393,33 @@ describe('Answer to a Ticket of Waits for you', () => {
     expect(sent('asks.answerSent')).toEqual([])
     expect(screen.queryByTestId('ticket-answer-sent')).toBeNull()
   })
+
+  it('the «Sent» of this window holds only until the hub\'s next list: a list without the mark brings the field back (review round 1)', async () => {
+    await mount([ticketAsk()])
+    await answer('The data folder.')
+    expect(screen.getByTestId('ticket-answer-sent').getAttribute('data-state')).toBe('sent')
+    // The Orchestrator recorded the answer and the Ticket waits for the owner again: the hub's list has no mark.
+    emit('asks.changed', listOf([{ ...ticketAsk(null), text: 'And which file name?' }]))
+    expect(screen.queryByTestId('ticket-answer-sent')).toBeNull()
+    expect(screen.getByTestId('ticket-answer-field')).toBeTruthy()
+    expect(screen.getByRole('tab', { name: 'Work, 1 need you' })).toBeTruthy()
+  })
+
+  it('a hub list with the same Ask and no mark also ends the window\'s own «Sent»', async () => {
+    await mount([ticketAsk()])
+    await answer('The data folder.')
+    emit('asks.changed', listOf([ticketAsk(null)]))
+    expect(screen.queryByTestId('ticket-answer-sent')).toBeNull()
+  })
+
+  it('a refused «Sent» record is said, and the Ask does not read «Sent»', async () => {
+    delete answers['asks.answerSent']
+    await mount([ticketAsk()])
+    await answer('The data folder.')
+    expect(sent('agent.send')).toHaveLength(1)
+    expect(screen.getByRole('alert').textContent).toBe('The answer went to the Orchestrator, but «Sent» was not kept: no asks.answerSent')
+    expect(screen.queryByTestId('ticket-answer-sent')).toBeNull()
+  })
 })
 
 describe('Review and Accept lead to their views', () => {
@@ -437,6 +464,34 @@ describe("the Orchestrator's own Ask, and the toast", () => {
     await click(screen.getByRole('tab', { name: 'Context' }))
     act(() => acceptQuestionEvent({ sessionId: 's-2', event: questionRequest('q-3') }))
     expect(toasts.getState().toasts.map((each) => each.key)).toEqual(['question:q-3'])
+  })
+
+  it('a question of another Project still gives its toast while this panel stands open on Work (review round 1)', async () => {
+    acceptSessionNodeView({ projectId: 'beta', nodeId: 'node-9', vendor: 'claude', sessionId: 's-9', sdkSessionId: 's-9', state: 'needs_permission', error: null, cwd: '/repos/beta', model: null, version: 1 } as SessionNodeView)
+    await mount([])
+    act(() => acceptQuestionEvent({ sessionId: 's-9', event: questionRequest('q-9') }))
+    expect(toasts.getState().toasts.map((each) => each.key)).toEqual(['question:q-9'])
+  })
+
+  it('a panel folded into the strip does not hide the toast: the question is not in sight there (review round 1)', async () => {
+    screenState.collapsed = true
+    acceptSessionNodeView({ projectId: 'alpha', nodeId: 'node-2', vendor: 'claude', sessionId: 's-2', sdkSessionId: 's-2', state: 'needs_permission', error: null, cwd: '/repos/alpha', model: null, version: 1 } as SessionNodeView)
+    await mount([])
+    expect(screen.getByTestId('project-panel-strip')).toBeTruthy()
+    act(() => acceptQuestionEvent({ sessionId: 's-2', event: questionRequest('q-4') }))
+    expect(toasts.getState().toasts.map((each) => each.key)).toEqual(['question:q-4'])
+  })
+
+  it('an Ask of the Orchestrator without a request (its Session in error) leads to the Orchestrator, which main starts again (review round 1)', async () => {
+    answers['orchestrator.open'] = () => ({})
+    useNavigation.setState({ view: 'canvas', opened: {}, offCanvas: {} })
+    const failed = ask({ id: `session:${ORCHESTRATOR}:error`, kind: 'session-error', verb: 'Resume', title: ORCHESTRATOR, text: 'The Session stopped with an error', target: { kind: 'session', sessionId: ORCHESTRATOR } })
+    await mount([failed])
+    const line = within(lineOf(failed.id)).getAllByRole('button')[0]!
+    expect(line.getAttribute('aria-expanded')).toBeNull()
+    await click(line)
+    expect(sent('orchestrator.open')).toEqual([{ projectId: 'alpha' }])
+    expect(useNavigation.getState().view).toBe('session')
   })
 })
 

@@ -10,9 +10,11 @@
 //   Orchestrator as a message (`agent.send`, as from the conversation's field, so a Run journals it as `human-input`):
 //   worfy's words, then the owner's unchanged (needs-you.ts, ticketAnswerMessage). Then the hub keeps «Sent»
 //   (`asks.answerSent`), and after 24 hours without a change of the Ticket the Ask reads «Not recorded yet», Send again.
+//   The window shows «Sent» at once, but only until the hub's next list, which says itself whether the answer is kept.
 // - Review «N PRs need you» and Accept «N checks are ready» are one line each that opens its view.
 // - An Ask of the Orchestrator itself is one line: its card is in the conversation beside the panel, and the line
-//   scrolls the conversation to it.
+//   scrolls the conversation to it. Its Ask without a request (its Session in `error`) opens the Orchestrator, which
+//   main starts again if it is down.
 // - The Resume Asks and a Product Session's Answer show their words and where they lead; ticket 08 gives them their
 //   own actions.
 //
@@ -40,7 +42,9 @@ function lead(ask: Ask, actions: NeedsYouActions, orchestrator: ReadonlySet<stri
   const { target } = ask
   if (target.kind === 'session') {
     const { sessionId, requestId } = target
-    if (isOrchestratorAsk(ask, orchestrator)) return requestId === undefined ? null : () => actions.showOrchestratorCard(sessionId, requestId)
+    // The Orchestrator's own request: its card in the conversation. Its own Ask without a request (its Session in
+    // `error`): the Orchestrator, which main starts again if it is down.
+    if (isOrchestratorAsk(ask, orchestrator)) return requestId === undefined ? actions.openOrchestrator : () => actions.showOrchestratorCard(sessionId, requestId)
     return () => actions.openSession(sessionId)
   }
   if (target.kind === 'ticket') return () => actions.openTicket(target)
@@ -82,10 +86,12 @@ export interface TicketAnswerProps {
   /** The Orchestrator's live Session, the answer's addressee; null while none runs. */
   orchestrator: string | null
   actions: NeedsYouActions
+  /** The revision of the hub's list the Ask came in: a «Sent» of this window holds only while it is the newest. */
+  revision: number
 }
 
 /** The answer to a Ticket of Waits for you: its `Blocked reason:`, the field, «Sent» and «Not recorded yet». */
-export function TicketAnswer({ projectId, ask, orchestrator, actions }: TicketAnswerProps) {
+export function TicketAnswer({ projectId, ask, orchestrator, actions, revision }: TicketAnswerProps) {
   const target = ask.target.kind === 'ticket' ? ask.target : null
   const root = useProjects()?.projects.find((project) => project.id === projectId)?.path
   const { model } = useWorkflow(root)
@@ -94,15 +100,17 @@ export function TicketAnswer({ projectId, ask, orchestrator, actions }: TicketAn
   const [words, setWords] = useState('')
   const [again, setAgain] = useState(false)
   const [sending, setSending] = useState(false)
-  const [sentHere, setSentHere] = useState(false)
+  // The revision of the list that stood when «Sent» was kept from here; null: none.
+  const [sentIn, setSentIn] = useState<number | null>(null)
   const [problem, setProblem] = useState<string | null>(null)
   const field = useId()
   if (target === null) return null
   // The Ticket as the workflow model reads it: the hub's text is cut to 300 characters, and is the title when no reason is given.
   const ticket = model?.tickets.find((each) => each.epic === target.epic && each.num === target.num)
   const blockedReason = ticket === undefined ? ask.text : (ticket.blockedReason ?? null)
-  // Sent from here: «Sent» at once, until the hub's next list says it too.
-  const sent = ask.sent?.state ?? (sentHere ? 'sent' : null)
+  // Sent from here: «Sent» at once, but only until the hub's next list, which says itself whether the answer is kept: a
+  // Ticket that waits for the owner again has the same Ask id, and must offer the field again.
+  const sent = ask.sent?.state ?? (sentIn === revision ? 'sent' : null)
 
   const send = async (): Promise<void> => {
     if (sending || words.trim() === '') return
@@ -110,6 +118,7 @@ export function TicketAnswer({ projectId, ask, orchestrator, actions }: TicketAn
       setProblem('The Orchestrator is not running: open it and send again')
       return
     }
+    const shown = revision
     setSending(true)
     setProblem(null)
     const text = ticketAnswerMessage({ epic: target.epic, num: target.num, title: ticket?.title ?? ask.title, blockedReason }, words, running)
@@ -121,10 +130,10 @@ export function TicketAnswer({ projectId, ask, orchestrator, actions }: TicketAn
     }
     const marked = await invoke('asks.answerSent', { projectId, epic: target.epic, num: target.num })
     setSending(false)
-    if (!marked.ok) console.error('asks.answerSent failed, the Ask will not read «Sent»:', marked.error)
     setWords('')
     setAgain(false)
-    setSentHere(true)
+    if (marked.ok) setSentIn(shown)
+    else setProblem(`The answer went to the Orchestrator, but «Sent» was not kept: ${marked.error}`)
   }
 
   return (
@@ -188,12 +197,12 @@ export function TicketAnswer({ projectId, ask, orchestrator, actions }: TicketAn
 }
 
 /** The body of the Ask standing open. */
-function AskBody({ projectId, ask, orchestrator, actions, go }: { projectId: string; ask: Ask; orchestrator: string | null; actions: NeedsYouActions; go: (() => void) | null }) {
+function AskBody({ projectId, ask, orchestrator, actions, go, revision }: { projectId: string; ask: Ask; orchestrator: string | null; actions: NeedsYouActions; go: (() => void) | null; revision: number }) {
   const { target } = ask
   if ((ask.kind === 'session-question' || ask.kind === 'permission') && target.kind === 'session' && target.requestId !== undefined) {
     return <SessionRequest projectId={projectId} sessionId={target.sessionId} requestId={target.requestId} text={ask.text} />
   }
-  if (ask.kind === 'ticket') return <TicketAnswer projectId={projectId} ask={ask} orchestrator={orchestrator} actions={actions} />
+  if (ask.kind === 'ticket') return <TicketAnswer projectId={projectId} ask={ask} orchestrator={orchestrator} actions={actions} revision={revision} />
   return (
     <>
       <p className="w-needs-you__text">{ask.text}</p>
@@ -211,6 +220,8 @@ function AskBody({ projectId, ask, orchestrator, actions, go }: { projectId: str
 export interface NeedsYouListProps {
   projectId: string
   asks: readonly Ask[]
+  /** The revision of the hub's list. */
+  revision: number
   /** The Orchestrator's live Session, which the answers to Tickets go to; null while none runs. */
   orchestrator: string | null
   /** Every id the Orchestrator goes by: its live one and the one Claude Code gave its files. */
@@ -219,7 +230,7 @@ export interface NeedsYouListProps {
 }
 
 /** The section over a list of Asks; exported for tests, which pass their own actions. */
-export function NeedsYouList({ projectId, asks, orchestrator, orchestratorIds, actions }: NeedsYouListProps) {
+export function NeedsYouList({ projectId, asks, revision, orchestrator, orchestratorIds, actions }: NeedsYouListProps) {
   const [chosen, setChosen] = useState<string | null>(null)
   const nameOf = useNameOf(projectId, orchestratorIds)
   const id = useId()
@@ -255,7 +266,7 @@ export function NeedsYouList({ projectId, asks, orchestrator, orchestratorIds, a
               </button>
               {isOpen ? (
                 <div id={body} className="w-needs-you__body" role="region" aria-label={`${ask.verb}: ${name}`}>
-                  <AskBody projectId={projectId} ask={ask} orchestrator={orchestrator} actions={actions} go={go} />
+                  <AskBody projectId={projectId} ask={ask} orchestrator={orchestrator} actions={actions} go={go} revision={revision} />
                 </div>
               ) : null}
             </li>
@@ -272,5 +283,5 @@ export function NeedsYou({ projectId, sessionId, claudeSessionId }: WorkSectionP
   const orchestratorIds = useMemo(() => new Set([sessionId, claudeSessionId].filter((each): each is string => typeof each === 'string')), [sessionId, claudeSessionId])
   const actions = useMemo(() => needsYouActions(projectId), [projectId])
   if (list === null || list.asks.length === 0) return null
-  return <NeedsYouList projectId={projectId} asks={list.asks} orchestrator={sessionId} orchestratorIds={orchestratorIds} actions={actions} />
+  return <NeedsYouList projectId={projectId} asks={list.asks} revision={list.revision} orchestrator={sessionId} orchestratorIds={orchestratorIds} actions={actions} />
 }

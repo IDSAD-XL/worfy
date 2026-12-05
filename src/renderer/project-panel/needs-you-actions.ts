@@ -1,10 +1,11 @@
 // Where a line of Needs you of the Project panel leads (worfy-project-panel ticket 07, NeedsYou.tsx): a Ticket's card
 // on the Canvas, a Session, the views Pull requests, Acceptance and Schedules, and the card of the Orchestrator's own
-// request in its conversation beside the panel. Only views open here: the answers go from NeedsYou.tsx.
+// request in its conversation beside the panel, and the Orchestrator itself for its own Ask without a request (its Session
+// in `error`). Only views open here: the answers go from NeedsYou.tsx.
 import { openAcceptance } from '../acceptance/open'
 import { openPrInboxOf } from '../pr-inbox/open'
 import { projectsNow } from '../projects/useProjects'
-import { setView } from '../session/navigation'
+import { openOrchestrator, setView } from '../session/navigation'
 import { loadOpenRequests } from '../session/store'
 import { inWorkActions } from './in-work-actions'
 
@@ -15,6 +16,8 @@ export interface NeedsYouActions {
   openPullRequests: () => void
   openAcceptance: () => void
   openSchedules: () => void
+  /** The Orchestrator's conversation, which main starts again if it is down: for its own Ask without a request card. */
+  openOrchestrator: () => void
   /** Scrolls the Orchestrator's conversation to the card of its request. */
   showOrchestratorCard: (sessionId: string, requestId: string) => void
 }
@@ -46,6 +49,11 @@ export function needsYouActions(projectId: string): NeedsYouActions {
     },
     openAcceptance: () => void openAcceptance(),
     openSchedules: () => setView('schedules'),
+    openOrchestrator: () => {
+      void openOrchestrator(projectId).then((refused) => {
+        if (refused !== undefined) console.error('The Orchestrator could not be opened:', refused)
+      })
+    },
     showOrchestratorCard: (sessionId, requestId) => {
       const card = cardInConversation(requestId)
       if (card !== null) {
