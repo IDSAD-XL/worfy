@@ -1,0 +1,64 @@
+// Where a line of Needs you of the Project panel leads (worfy-project-panel ticket 07, NeedsYou.tsx): a Ticket's card
+// on the Canvas, a Session, the views Pull requests, Acceptance and Schedules, and the card of the Orchestrator's own
+// request in its conversation beside the panel. Only views open here: the answers go from NeedsYou.tsx.
+import { openAcceptance } from '../acceptance/open'
+import { openPrInboxOf } from '../pr-inbox/open'
+import { projectsNow } from '../projects/useProjects'
+import { setView } from '../session/navigation'
+import { loadOpenRequests } from '../session/store'
+import { inWorkActions } from './in-work-actions'
+
+/** What the section's lines lead to; the section's own by default (needsYouActions), a test's in a test. */
+export interface NeedsYouActions {
+  openTicket: (ticket: { epic: string; num: number }) => void
+  openSession: (sessionId: string) => void
+  openPullRequests: () => void
+  openAcceptance: () => void
+  openSchedules: () => void
+  /** Scrolls the Orchestrator's conversation to the card of its request. */
+  showOrchestratorCard: (sessionId: string, requestId: string) => void
+}
+
+/** The card of request `requestId` in the conversation, not one the panel draws; null when the transcript has none. */
+function cardInConversation(requestId: string): HTMLElement | null {
+  for (const element of document.querySelectorAll<HTMLElement>('[data-request-id]')) {
+    if (element.getAttribute('data-request-id') === requestId && element.closest('[data-testid="project-panel"]') === null) return element
+  }
+  return null
+}
+
+/** Scrolls to the card and puts the focus on its first control, so the keys answer it at once. */
+function reveal(card: HTMLElement): void {
+  card.scrollIntoView?.({ block: 'center' })
+  card.querySelector<HTMLElement>('button:not([disabled]), input:not([disabled])')?.focus({ preventScroll: true })
+}
+
+/** The section's own actions in Project `projectId`. */
+export function needsYouActions(projectId: string): NeedsYouActions {
+  const inWork = inWorkActions(projectId)
+  return {
+    openTicket: inWork.openTicket,
+    openSession: inWork.openSession,
+    openPullRequests: () => {
+      void openPrInboxOf(projectId, projectsNow()?.activeId ?? undefined).then((refused) => {
+        if (refused !== undefined) console.error('The Pull requests view could not be opened:', refused)
+      })
+    },
+    openAcceptance: () => void openAcceptance(),
+    openSchedules: () => setView('schedules'),
+    showOrchestratorCard: (sessionId, requestId) => {
+      const card = cardInConversation(requestId)
+      if (card !== null) {
+        reveal(card)
+        return
+      }
+      // A window that opened after the request went out draws its card once main tells it of the request.
+      void loadOpenRequests(sessionId).then(() =>
+        setTimeout(() => {
+          const late = cardInConversation(requestId)
+          if (late !== null) reveal(late)
+        }, 0),
+      )
+    },
+  }
+}

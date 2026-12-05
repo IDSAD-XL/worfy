@@ -6,10 +6,13 @@
 // another window, or cancelled. A read-only screen (worfy-link ticket 25) gets "Open" only.
 //
 // "On screen" is the Session view showing that Session (shown-session.ts): the toast is for the
-// Canvas, the Pipeline board and the Session view of another Session.
+// Canvas, the Pipeline board and the Session view of another Session. Nor is it shown for a Project
+// whose Project panel stands open on Work (worfy-project-panel ticket 07): the question is in its
+// Needs you already.
 import type { AgentEventEnvelope } from '../../shared/agent/events'
 import { ORCHESTRATOR_KIND } from '../../shared/ipc/orchestrator'
 import { acceptOrchestratorView } from '../canvas/nodes/orchestrator-view'
+import { workShownProject } from '../project-panel/work-shown'
 import { dismissToast, showToast, type ToastAction } from '../toast/toasts'
 import { invoke, showSubscribeError, subscribe, windowMachine } from '../ipc'
 import { readOnlyNow } from '../projects/read-only-now'
@@ -25,6 +28,16 @@ const toastKey = (requestId: string): string => `question:${requestId}`
 /** Whether the Session view of this window shows `sessionId` now. */
 function onScreen(sessionId: string): boolean {
   return useNavigation.getState().view === 'session' && useShownSession.getState().sessionId === sessionId
+}
+
+/**
+ * Whether the question shows in Needs you already (worfy-project-panel ticket 07): the Project panel of the Session's
+ * Project stands open on its tab Work in this window (project-panel/work-shown.ts). The notifications of macOS are
+ * another path and do not change.
+ */
+function inNeedsYou(sessionId: string): boolean {
+  const shown = workShownProject()
+  return shown !== null && targetOf(sessionId)?.projectId === shown
 }
 
 /** The Node of the Session among the views this window has now: a Session Node or an Orchestrator; null when none. */
@@ -82,7 +95,7 @@ export function acceptQuestionEvent({ sessionId, event }: AgentEventEnvelope): v
     dismissToast(toastKey(event.requestId))
     return
   }
-  if (event.type !== 'question_request' || onScreen(sessionId)) return
+  if (event.type !== 'question_request' || onScreen(sessionId) || inNeedsYou(sessionId)) return
   const first = event.questions[0]!
   const open: ToastAction = { label: 'Open', run: () => openAsking(sessionId) }
   const options = first.options

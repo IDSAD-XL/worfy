@@ -1,7 +1,8 @@
 # 07: Needs you — Answer, Allow, Review, Accept; ответ на Ticket и «Sent»; toast
 
 Type: task
-Status: open
+Status: claimed 2026-12-05T09:49Z
+Branch: worfy-project-panel/07
 Blocked by: 03, 04
 Source: [spec.md](../spec.md), «Ticket-ы», 07; «Решение», 3; «Решено советником» («Просьбы» — строки Answer, Allow,
 Review, Accept; «Ответ на Ticket»; «Просьба самого Orchestrator-а»; «Toast о вопросе»); «Решения по реализации»
