@@ -434,7 +434,8 @@ the Session opened last in this Project while its Node is on the Canvas, and oth
 choice lives as long as the window. The Session picker lists the Orchestrator first, then the running Sessions, then the
 rest. Subagents are not in it.
 
-**Project panel.** Right of a Session's transcript stands the rail: Binding and Subagents. The Orchestrator has the
+**Project panel.** The whole Feature, with a table of every kind of Ask, is on its own page,
+[Project panel](project-panel.md). Right of a Session's transcript stands the rail: Binding and Subagents. The Orchestrator has the
 Project panel in its place, and no other Session has it; it shows once the Layout names the Node the Orchestrator. Its tabs
 are Work, Context and Session, and Pinned Card while the Project pins a Card, walked with ← and → once a tab has the focus; only the open tab is drawn. It opens on Work; back
 from a Subagent's window it shows the tab it was left on, until the window is reloaded. Session holds the rail's

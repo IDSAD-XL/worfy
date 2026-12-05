@@ -24,6 +24,9 @@ manual items, usually after it. Terms are explained in [Concepts](concepts.md).
 - The **Acceptance** section of the sidebar counts the queue by Project, and its rail button carries the count of Ready
   to check ([App shell](app-shell.md#sidebar)). A click on a row opens the view on that Project's first row of that
   group.
+- **Needs you** of the Project panel ([Project panel](project-panel.md#needs-you)) holds Ready to check of its Project as
+  one Ask, "N checks are ready", counted as the View button counts; a click opens this view. The badge of the View
+  button is the sum of these Asks over every Project.
 - The Command palette has **Acceptance** in its View group. A Manual check row of the palette (found only by typing)
   opens the view on its item when the item is in the queue, else goes to its Ticket.
 - A click on an "is waiting for you" notification opens the view on that Ticket when the queue holds it, else the
@@ -91,7 +94,9 @@ view says "Reading the Tickets…"; with no row in any group it says "No check w
   this Project: stop it to record an owner check". On a read-only screen the tooltip of a read-only screen comes first.
 
 **A Ticket of Waits for you** shows "Waits for you", its `Blocked reason:`, **Open Ticket** and **Open Orchestrator**
-(the Session view of the Project's Orchestrator); it has no Pass and no Fail: it waits for a decision, not a check.
+(the Session view of the Project's Orchestrator); it has no Pass and no Fail: it waits for a decision, not a check. The
+same Ticket is an Answer Ask in Needs you of the Project panel, whose field sends your words to the Orchestrator, during
+an Autopilot run too, and reads "Sent" until the Ticket changes ([Project panel](project-panel.md#needs-you)).
 
 #### On a Linked machine
 

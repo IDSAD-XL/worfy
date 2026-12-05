@@ -3,7 +3,8 @@
   "summary": [
     "Session — один разговор с Claude Code. Свои Session-ы worfy запускает сам, каждая — Node на Canvas, а Orchestrator — главная Session Project-а. Session-ы, которые вы начали в терминале или в Claude desktop, тоже видны, только для чтения.",
     "Пока идёт turn Session, которую ведёт worfy, строка статуса говорит, что агент делает сейчас и сколько идёт этот шаг, например «Running pnpm test · 6 min». Она стоит в конце Session view и на Session Node. У каждого работающего Subagent-а своя строка — на его Node и в rail. В Transcript-е Session на Claude Code строка работающего Subagent-а тоже показывает его строку статуса и открывается в его последние шаги. Карточка Ticket-а показывает строку агента, который над ним работает.",
-    "Кольцо context meter открывает Context Map: из чего состоит контекстное окно, часть за частью, в токенах, и сколько осталось до autocompact."
+    "Кольцо context meter открывает Context Map: из чего состоит контекстное окно, часть за частью, в токенах, и сколько осталось до autocompact.",
+    "Окно открывается на разговоре Orchestrator-а, если только «Open worfy on» в Settings → General не говорит Canvas. Рядом с разговором стоит Project panel. Её вкладка Work перечисляет то, что ждёт вас в Project-е, — Ask-и, каждый начинается со своего глагола: Answer — ответить на вопрос или на Ticket, Allow — разрешить команду, Resume — продолжить Run или Session, Review — посмотреть pull request-ы, Accept — принять проверки. На Ask отвечают прямо в Project panel, или его строка открывает свой вид. Дальше идут Results работы и Ticket-ы в работе, каждый на шаге Working, PR или Landing. Context перечисляет инструкции, которые читают агенты, и Claude memory; Session хранит блоки rail-а: Binding и Subagent-ов. «N need you» на карточке Project-а в sidebar считает те же Ask-и: оно заменило «N PR need you» и «N waits», и Ticket, который ждёт team, в него больше не входит."
   ],
   "scene": {
     "description": "Session-ы в worfy. На Canvas лежат Orchestrator, главная Session Project-а; Session, которая запускает Subagent-а, он стоит справа от неё; и Session только для чтения. worfy передаёт ваши сообщения из Orchestrator-а и из Session в Claude Code. Claude Code пишет каждый разговор в файл в Claude home и сообщает Limits. worfy читает файл, добавляет живые события и показывает всё вместе как Transcript. Терминал или Claude desktop тоже пишут туда свои Session-ы; такую Session worfy показывает как Node только для чтения, а Resume продолжает её в worfy, когда она закончилась.",
@@ -89,7 +90,8 @@
       "Каждая Session — один долгий query Claude Agent SDK в main process. Его вход — очередь, поэтому новое сообщение уходит в уже работающий процесс Claude Code, а не запускает новый. Каждое сообщение SDK становится AgentEvent-ами, и они идут во все окна по agent.event.",
       "Запись разговора — файл транскрипта, а renderer store ничего не сохраняет. Строки транскрипта разбираются в те же AgentEvent-ы, что и живые, поэтому оба рисует одна свёртка. Транскрипты в Claude home worfy только читает.",
       "Limits сводят три источника: rate_limit_event каждой Session, rate_limits, которые Claude Code передаёт status line, и запрос usage.",
-      "Строки статуса Session-ов и Subagent-ов считаются в renderer из тех же AgentEvent-ов, по одному событию за раз, а их время двигает один таймер на окно: модель не спрашивают. Context Map показывает части окна, о которых Claude Code сообщает вместе с размером контекста после каждого ответа и каждой compaction; Codex сообщает только итог."
+      "Строки статуса Session-ов и Subagent-ов считаются в renderer из тех же AgentEvent-ов, по одному событию за раз, а их время двигает один таймер на окно: модель не спрашивают. Context Map показывает части окна, о которых Claude Code сообщает вместе с размером контекста после каждого ответа и каждой compaction; Codex сообщает только итог.",
+      "Ask-и каждого Project-а собирает в main process один hub из того, за чем worfy и так следит: вопросы, запросы разрешения и ошибки Session-ов, Ticket-ы, Acceptance, PR inbox, journal Autopilot-а и Schedule-ы. Он ничего не опрашивает, собирает список Project-а не чаще раза в секунду и модель не спрашивает. Project panel, карточка в sidebar и badge-и View button-ов читают один и тот же список."
     ],
     "files": {
       "src/main/agent/session.ts": "Одна Session: состояния, отправка, очередь, Interrupt и падение",
@@ -104,7 +106,8 @@
     "limits": [
       "К сообщению можно приложить до 20 вложений. Картинка — до 3,75 МБ, файл, который копируется в папку данных Project-а, — до 20 МБ.",
       "Transcript открывается на последних 4 МБ файла, а Load earlier читает дальше назад. Renderer хранит 5000 самых новых живых событий каждой Session, а отдельно от них — 100 самых новых событий каждого Subagent-а, не больше чем для 20 Subagent-ов.",
-      "Продолжить можно только законченную Session: два процесса не должны писать один транскрипт."
+      "Продолжить можно только законченную Session: два процесса не должны писать один транскрипт.",
+      "Project panel шириной от 320 до 640 пикселей и оставляет разговору не меньше 360; когда места не хватает, она складывается в полосу 40 пикселей. In work показывает не больше пяти Ticket-ов, а ответ на Ticket читается «Not recorded yet», если Ticket не изменился за 24 часа."
     ]
   }
 }

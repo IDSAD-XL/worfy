@@ -118,9 +118,15 @@ The line above the button shows the state of the run:
 | `wave too long for window · resumes 23:00` | The Run mode is Start window: the next Wave usually takes longer than what is left of the window. |
 | `stopping · 2 tickets in work` | A Stop came. Two Tickets of the current Wave are in work. Without any it says `stopping`. |
 | `stopped: no ready wave` | The run is over, with its reason (see [Why a run stops](autopilot-faults.md#why-a-run-stops)). |
-| `cut off by restart · 14:05` | A restart of the app cut the run off at 14:05, and it did not go on by itself: the cut was more than an hour ago, or it already went on twice within the hour. **Resume** and **Discard** stand beside it, and the Autopilot button waits for them ([after a restart of the app](autopilot-faults.md#after-a-restart-of-the-app)). |
+| `cut off by restart · 14:05` | A restart of the app cut the run off at 14:05, and it did not go on by itself: the cut was more than an hour ago, or it already went on twice within the hour. **Resume** and **Discard** stand beside it, and the Autopilot button waits for them ([after a restart of the app](autopilot-faults.md#after-a-restart-of-the-app)). The same two stand in its Resume Ask in Needs you of the Project panel. |
 | `stopped: turn error · 2 background tasks still run` | The run is over and gave the Orchestrator back to a person at once; two of its background tasks still run there. |
 | `Epic 2/3: checkout · Wave 1 · running` | A run over a queue of three Epics is on the second, `checkout`. Any line above gets this start when the queue holds more than one Epic, after the stop too. |
+
+**In the Project panel.** What a run leaves to you is a Resume Ask in Needs you of the Orchestrator's Project panel
+([Project panel](project-panel.md#needs-you)): a run a restart cut off, with Resume and Discard; a run that ended in a
+failure, with the reason from its journal, "Start again…" (this Start Autopilot window over its Epic) and Dismiss; a
+Ticket left over unknown side effects, with "Checked, include". A run a person stopped gives no Ask. The Epic a run drives
+carries the chip Autopilot in In work of the same panel.
 
 **A run over a queue of Epics** goes through it in order, one Epic at a time, in one Run mode; named Tickets go only with
 a queue of one Epic. When an Epic has no Wave left (`no-ready-wave`, `blocked-tickets`, `tickets-done`), a fresh read
