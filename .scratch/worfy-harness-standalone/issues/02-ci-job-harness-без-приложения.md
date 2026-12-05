@@ -38,6 +38,8 @@ Bash; вход и сеть для `claude plugin` на runner-е); возраж�
 - `harness/bin/tests/fixtures/standalone-project/` — новый учебный Project
 - `harness/README.md` — раздел «Tests»: строка о новом job-е
 - `.github/workflows/ci.yml` — новый job «Harness без приложения» на Linux, macOS и Windows; job входит в `ci-ok`
+- `scripts/ci-scope.mjs` — правило, когда job «Harness без приложения» нужен (ключ в `JOBS`); без него `ci-ok` не может ждать job
+- `test/contract/ci-workflow.test.ts` — убрать job из списка неразобранных
 - Только чтение: `harness/hooks/gate.mjs` — job запускает `gate fast`, сам gate не меняется
 
 ## Готово, когда
