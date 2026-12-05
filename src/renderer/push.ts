@@ -5,6 +5,8 @@
 // - A key is the channel's input: its users share one subscription, and the last one to leave closes it.
 // - Updates have versions: one that is older than the one shown is dropped, whichever way it came.
 // - The same answer again (a subscription opened anew) is not handed on: what is made of it stays the same objects.
+// - A channel with `patched` may be sent only what changed since the answer the key has; a key that has another answer
+//   subscribes again and is answered whole (worfy-polish ticket 216).
 // - A key main does not push — an older Linked machine has no such channel, the machine cannot be reached, the call
 //   failed — is asked for by the channel's plain call, as before the push: at once, when its user says something changed
 //   (changed), and, where it was polled then (polled), every UNPUSHED_MS or so (pollEvery) by one timer for every such key of the window. One
@@ -34,7 +36,7 @@ interface PushNames {
  */
 type OnResult<I, T> = (input: I, result: PushedResult<T>, changed: boolean, asked: number | null) => void
 
-interface PushOptions<I> {
+interface PushOptions<I, T> {
   /** Numbers the plain calls, for a user who orders them with other ones. */
   stamp?: () => number
   /** Whether a key main does not push is asked for on the timer; always, by default. */
@@ -43,6 +45,12 @@ interface PushOptions<I> {
   askFirst?: boolean
   /** At which tick of the timer a key main does not push is asked for: each, by default. */
   pollEvery?: number
+  /**
+   * For a channel main sends what changed on (src/shared/push.ts, pushPatchFields): the answer `patch` makes of the one
+   * before; null when it does not fit that one. A key that has not the answer the patch is of subscribes again, and is
+   * answered whole.
+   */
+  patched?: (before: T, patch: never) => T | null
 }
 
 interface Key<I, T> {
@@ -79,6 +87,12 @@ function updateOf(value: unknown): { version: number; result: PushedResult<never
   return typeof update?.version === 'number' && typeof update.result?.ok === 'boolean' ? (update as { version: number; result: PushedResult<never> }) : null
 }
 
+/** The patch in an event (pushPatchFields of src/shared/push.ts); null for anything else. */
+function patchOf(value: unknown): { version: number; since: number; patch: unknown } | null {
+  const update = value as { version?: unknown; since?: unknown; patch?: unknown } | null | undefined
+  return typeof update?.version === 'number' && typeof update.since === 'number' && update.patch !== undefined ? (update as { version: number; since: number; patch: unknown }) : null
+}
+
 const ticks = new Set<() => void>()
 let timer: ReturnType<typeof setInterval> | undefined
 
@@ -113,7 +127,7 @@ export function pushedChannel<N extends PushNames>(
   names: N,
   keyOf: (input: InvokeInput<N['ask']>) => string,
   onResult: OnResult<InvokeInput<N['ask']>, InvokeOutput<N['ask']>>,
-  { stamp = () => 0, polled = () => true, askFirst = true, pollEvery = 1 }: PushOptions<InvokeInput<N['ask']>> = {},
+  { stamp = () => 0, polled = () => true, askFirst = true, pollEvery = 1, patched }: PushOptions<InvokeInput<N['ask']>, InvokeOutput<N['ask']>> = {},
 ): PushedChannel<InvokeInput<N['ask']>> {
   type I = InvokeInput<N['ask']>
   type T = InvokeOutput<N['ask']>
@@ -203,11 +217,18 @@ export function pushedChannel<N extends PushNames>(
     try {
       unsubscribe = subscribe(names.pushed, (payload: EventPayload<EventName>) => {
         const update = updateOf(payload)
-        const key = update === null ? undefined : keys.get(keyOf(payload as unknown as I))
-        if (key === undefined || update === null) return
+        const patch = update === null && patched !== undefined ? patchOf(payload) : null
+        const key = update === null && patch === null ? undefined : keys.get(keyOf(payload as unknown as I))
+        if (key === undefined) return
         key.pushed = true
         key.failures = 0
-        takeUpdate(key, update)
+        if (update !== null) takeUpdate(key, update)
+        else if (patch !== null && patch.version > key.version) {
+          // What changed since an answer this key may not have: the one it has, or else the answer whole.
+          const value = key.version === patch.since && key.value !== undefined ? patched?.(key.value, patch.patch as never) : null
+          if (value === null || value === undefined) void read(key)
+          else takeUpdate(key, { version: patch.version, result: { ok: true, value } })
+        }
       })
     } catch (error) {
       console.error(`${names.pushed}: cannot subscribe`, error)

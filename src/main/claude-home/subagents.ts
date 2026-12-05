@@ -7,7 +7,8 @@
 // The files are read where the transcript index runs (src/main/usage/transcript-index/agents.ts,
 // worfy-perf ticket 04): in its worker thread in the app, so this side lists, states and reads no
 // file of a Subagent for the tree. It asks with the version of the answer it has, and an answer
-// with nothing changed is the one it kept, not a copy. Besides `subagents/` itself, only
+// with nothing changed is the one it kept, not a copy; an answer with some Subagents changed comes as a patch, and
+// every other Subagent is the object it kept (worfy-polish ticket 216). Besides `subagents/` itself, only
 // `subagents/workflows/wf_*/` is listed — the agents of workflow scripts and their run's
 // `journal.jsonl` (ticket worfy-daily/17, ADR-0035) — and nothing deeper. Nothing here writes
 // anywhere (ADR 0005).
@@ -18,7 +19,7 @@
 import { readdir, readFile, stat } from 'node:fs/promises'
 import { basename, dirname, join } from 'node:path'
 import { WORKFLOW_RUN_ID, type SubagentFile, type SubagentSignal } from '../../shared/transcript/subagents'
-import { AGENT_ID, KnownAnswers, lazyAgentIndex, localAgentIndex, MAX_WORKFLOW_RUNS, transcriptSessionId, WORKFLOWS, type AgentIndexPort, type SubagentTree } from '../usage/transcript-index/agents'
+import { AGENT_ID, KnownTrees, lazyAgentIndex, localAgentIndex, MAX_WORKFLOW_RUNS, transcriptSessionId, WORKFLOWS, type AgentIndexPort } from '../usage/transcript-index/agents'
 import { processState } from './registry'
 
 export { transcriptSessionId }
@@ -122,7 +123,7 @@ async function sessionRuns(
 export class SubagentReader {
   private readonly processState: NonNullable<SubagentReaderOptions['processState']>
   private readonly index: AgentIndexPort
-  private readonly trees = new KnownAnswers<SubagentTree>()
+  private readonly trees = new KnownTrees()
   /** The signals with `session-closed` last, by the signals they extend: the same while the tree holds. */
   private readonly closed = new WeakMap<SubagentSignal[], SubagentSignal[]>()
 

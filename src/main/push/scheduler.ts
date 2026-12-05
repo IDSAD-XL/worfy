@@ -17,6 +17,8 @@
 //   is sent one update at a time. The keys that changed meanwhile wait, and each goes out as it is then: what a slow
 //   connection carries is the latest answer, never a queue of them. A key all of whose clients wait is not read meanwhile.
 //   An update too large for the connection is a failure of its key for that client.
+// - Each send is told the update the subscriber was given last (`given`, by its call or a send), so a channel may send
+//   only what changed since (src/main/push/handlers.ts, worfy-polish ticket 216).
 //
 // One timer serves every key; it never keeps the process running.
 import { isDeepStrictEqual } from 'node:util'
@@ -74,9 +76,10 @@ export interface PushSource<T> {
 
 /**
  * Sends an update to a client. To one over a connection: false when it is too large for it, and then nothing was sent;
- * else `out` is called once the update is out of this process, or never will be.
+ * else `out` is called once the update is out of this process, or never will be. `given` is the update the client was
+ * given last for this key, by its call or a send; null — none, or it did not fit.
  */
-export type PushSend<T> = (update: PushUpdate<T>, out: () => void) => boolean | void
+export type PushSend<T> = (update: PushUpdate<T>, out: () => void, given: PushUpdate<T> | null) => boolean | void
 
 const TOO_LARGE = 'the answer is too large to send over the link'
 
@@ -107,6 +110,8 @@ interface Subscriber {
   answered: boolean
   /** Its last update was too large for its connection. */
   tooLarge: boolean
+  /** The update it was given last, by its call or a send. */
+  given: PushUpdate<unknown> | null
 }
 
 /** What a client over a connection is sent. */
@@ -184,7 +189,7 @@ export class PushScheduler {
       this.entries.set(key, entry)
     }
     // One that asks again (a second window behind one client of a Linked machine) keeps being sent to meanwhile.
-    const subscriber: Subscriber = entry.subscribers.get(client.id) ?? { client, send: send as Subscriber['send'], answered: false, tooLarge: false }
+    const subscriber: Subscriber = entry.subscribers.get(client.id) ?? { client, send: send as Subscriber['send'], answered: false, tooLarge: false, given: null }
     entry.subscribers.set(client.id, subscriber)
     if (entry.update === null || !entry.update.result.ok) await (entry.reading ?? this.read(entry, false))
     else {
@@ -194,6 +199,7 @@ export class PushScheduler {
     }
     const update = entry.update as PushUpdate<T>
     subscriber.answered = true
+    subscriber.given = update
     this.arm()
     return update
   }
@@ -362,12 +368,15 @@ export class PushScheduler {
     }
     if (outbox !== null) outbox.busy = true
     try {
-      const fits = subscriber.send(update, out) !== false
+      const given = subscriber.given
+      // Until it is sent, what the client has is not known: a send that throws leaves it so.
+      subscriber.given = null
+      const fits = subscriber.send(update, out, given) !== false
       if (!fits) {
         // Said once, not at every change.
         if (!subscriber.tooLarge) console.error(`[push] ${entry.source.channel} for ${String(client.id)} failed: ${TOO_LARGE}`)
-        if (subscriber.tooLarge || subscriber.send({ version: update.version, result: { ok: false, error: TOO_LARGE } }, out) === false) out()
-      }
+        if (subscriber.tooLarge || subscriber.send({ version: update.version, result: { ok: false, error: TOO_LARGE } }, out, null) === false) out()
+      } else subscriber.given = update
       subscriber.tooLarge = !fits
     } catch (error) {
       console.error(`[push] ${entry.source.channel} could not be sent`, error)

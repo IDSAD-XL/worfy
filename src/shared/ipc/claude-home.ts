@@ -6,7 +6,7 @@
 import { z } from 'zod'
 import { agentEvent } from '../agent/events'
 import { absolutePathSchema } from '../paths'
-import { pushClosedSchema, pushFields } from '../push'
+import { arrayPatchSchema, patched, patchOf, pushClosedSchema, pushFields, pushPatchFields } from '../push'
 import { findNeedle, MIN_TRANSCRIPT_FIND } from '../transcript/find'
 import { subagentFileSchema, subagentSignalSchema, type SubagentInfo } from '../transcript/subagents'
 import { eventChannel, invokeChannel } from './channels'
@@ -408,7 +408,40 @@ export const claudeHomeChanged = eventChannel(
 /** Subscribes the calling window to the answers of `claudeHome.subagents` for one Session, as `claudeHome.watchLive` does. */
 export const claudeHomeWatchSubagents = invokeChannel('claudeHome.watchSubagents', claudeHomeSubagents.input, z.object(pushFields(claudeHomeSubagents.output)), 'project', 'read')
 export const claudeHomeUnwatchSubagents = invokeChannel('claudeHome.unwatchSubagents', claudeHomeSubagents.input, pushClosedSchema, 'project', 'read')
-export const claudeHomeSubagentsPushed = eventChannel('claudeHome.subagentsPushed', claudeHomeSubagents.input.extend(pushFields(claudeHomeSubagents.output)), 'project', 'read')
+
+/** An answer of `claudeHome.subagents` against the one before it: its signals and files as patches, its other fields whole. */
+const subagentsPatchSchema = z.object({
+  signals: arrayPatchSchema(subagentSignalSchema),
+  files: arrayPatchSchema(subagentFileSchema),
+  rest: claudeHomeSubagents.output.omit({ signals: true, files: true }),
+})
+type SubagentsAnswer = z.output<typeof claudeHomeSubagents.output>
+export type SubagentsPatch = z.output<typeof subagentsPatchSchema>
+
+/** `after` against `before`, both answers of `claudeHome.subagents`: a signal or file that is the same object is its index. */
+export function subagentsPatchOf(before: SubagentsAnswer, after: SubagentsAnswer): SubagentsPatch {
+  const { signals, files, ...rest } = after
+  return { signals: patchOf(before.signals, signals), files: patchOf(before.files, files), rest }
+}
+
+/** The answer `patch` makes of `before`; null when it names a signal or file `before` does not have. */
+export function patchedSubagents(before: SubagentsAnswer, patch: SubagentsPatch): SubagentsAnswer | null {
+  const signals = patched(before.signals, patch.signals)
+  const files = patched(before.files, patch.files)
+  return signals === null || files === null ? null : { ...patch.rest, signals, files }
+}
+
+/**
+ * The changes of a subscription of `claudeHome.watchSubagents`. A window of this Machine that has the answer before is
+ * sent only what changed (pushPatchFields): with a long Session the whole answer is tens of MB (worfy-polish ticket 216).
+ * A Linked machine is sent the answer whole.
+ */
+export const claudeHomeSubagentsPushed = eventChannel(
+  'claudeHome.subagentsPushed',
+  z.union([claudeHomeSubagents.input.extend(pushFields(claudeHomeSubagents.output)), claudeHomeSubagents.input.extend(pushPatchFields(subagentsPatchSchema))]),
+  'project',
+  'read',
+)
 
 declare module './channels' {
   interface IpcContract {

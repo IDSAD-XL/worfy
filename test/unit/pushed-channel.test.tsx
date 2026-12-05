@@ -166,6 +166,66 @@ describe('a key main pushes', () => {
   })
 })
 
+// worfy-polish ticket 216: main sends a window only what changed since the answer it has (src/shared/push.ts).
+describe('a key main sends what changed on', () => {
+  /** The patch of these tests: the pids of the answer, each a pid or `@<index>` of the one in the answer before. */
+  type Live = ReturnType<typeof live>
+  const patched = (before: Live, patch: string[]): Live | null => {
+    const pids = patch.map((item) => (item.startsWith('@') ? before.live[Number(item.slice(1))]?.pid : Number(item)))
+    return pids.every((pid) => pid !== undefined) ? live(...(pids as number[])) : null
+  }
+  const patch = (version: number, since: number, items: string[]) => ({ version, since, patch: items })
+
+  it('makes the answer of the patch of the one it has, and subscribes again, to be answered whole, when it has another one', async () => {
+    let version = 1
+    answers[LINKS.watch] = () => ({ ok: true, value: update(version, live(version * 10)) })
+    const links = channel({ patched: patched as never })
+    links.open({ projectRoot: ROOT })
+    await settle()
+    emit(ROOT, patch(2, 1, ['@0', '11']))
+    expect(got).toEqual(['/repo 10', '/repo 10,11'])
+    expect(times(LINKS.watch)).toBe(1)
+
+    // Of an answer it does not have (version 1, it has 2): the whole one is asked for.
+    version = 3
+    emit(ROOT, patch(3, 1, ['@0']))
+    await settle()
+    expect(times(LINKS.watch)).toBe(2)
+    expect(got.at(-1)).toBe('/repo 30')
+
+    // A patch that does not fit the answer it has: the same.
+    version = 5
+    emit(ROOT, patch(4, 3, ['@7']))
+    await settle()
+    expect(times(LINKS.watch)).toBe(3)
+    expect(got.at(-1)).toBe('/repo 50')
+
+    // One older than the answer it has is dropped, as an update is.
+    emit(ROOT, patch(4, 3, ['@0', '99']))
+    await settle()
+    expect(times(LINKS.watch)).toBe(3)
+    expect(got).toEqual(['/repo 10', '/repo 10,11', '/repo 30', '/repo 50'])
+  })
+
+  it('the same answer made of a patch is not changed; a channel that makes nothing of patches leaves them', async () => {
+    answers[LINKS.watch] = () => ({ ok: true, value: update(1, live(1, 2)) })
+    const links = channel({ patched: patched as never })
+    links.open({ projectRoot: ROOT })
+    await settle()
+    emit(ROOT, patch(2, 1, ['@0', '@1']))
+    expect(got).toEqual(['/repo 1,2', '=/repo 1,2'])
+
+    got = []
+    const plain = channel()
+    plain.open({ projectRoot: '/other' })
+    await settle()
+    emit('/other', patch(2, 1, ['@0', '3']))
+    await settle()
+    expect(got).toEqual(['/other 1,2'])
+    expect(times(LINKS.watch, '/other')).toBe(1)
+  })
+})
+
 describe('a key main does not push', () => {
   it('an older Machine is asked at once, when its user hears of a change, and on one timer for every key of every channel', async () => {
     answers[LINKS.watch] = () => NOT_OPEN
