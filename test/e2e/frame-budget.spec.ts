@@ -1,14 +1,36 @@
 import { spawn, type ChildProcess } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { chmodSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
-import { rm } from 'node:fs/promises'
+import { chmodSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
+import { readFile, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { basename, join } from 'node:path'
 import { expect, test, type ElectronApplication, type Page } from '@playwright/test'
+import { blockLogFiles, parseBlockLine, WATCHDOG_TICK_MS } from '../../src/main/perf/watchdog'
 import { machineSpeedMs, medianOf, readKnown } from '../contract/perf/budget'
 import { startStreaming, writeHeavyUser, type HeavyUser, type Streaming } from '../contract/perf/heavy-user'
 import { catScript } from '../harness-node'
-import { FRAMES_KNOWN_DIR, FRAMES_SCENARIO, FRAMES_SUBAGENTS, frameBudgetMode, frameLine, frameNoiseDecision, frameStats, judgeFrames, NOISE_WINDOWS, onTimeMs, RECORDED_FRAME_NOISE, streamingScript, type FrameStats } from './frame-budget'
+import {
+  eventChannelNames,
+  FRAMES_KNOWN_DIR,
+  FRAMES_SCENARIO,
+  FRAMES_SUBAGENTS,
+  frameBudgetMode,
+  frameLine,
+  frameNoiseDecision,
+  frameStats,
+  judgeFrames,
+  NOISE_WINDOWS,
+  onTimeMs,
+  RECORDED_FRAME_NOISE,
+  seenInWindow,
+  SLOW_FRAME_MS,
+  slowFrameLines,
+  streamingScript,
+  watchInWindow,
+  type FrameStats,
+  type MainBlock,
+  type SlowFrame,
+} from './frame-budget'
 import { canvasReady, launchApp } from './helpers'
 import { ms } from '../time-scale'
 
@@ -40,6 +62,9 @@ import { ms } from '../time-scale'
 // refresh of the display (16 ms budget); a known violation in test/perf/known/frames/ moves the limit
 // to its saved numbers plus the noise margin.
 //
+// Each frame of the streaming run from SLOW_FRAME_MS on is printed with what came in it (worfy-polish ticket 214): the
+// window's events, the renderer's long animation frames and main's blocks over 200 ms (frame-budget.ts, slowFrameLines).
+//
 // It runs on macOS, where CI measured the budget: on the macos-e2e runner and under `pnpm test:frames`
 // (frameBudgetMode), which checks the 16 ms part on any machine.
 
@@ -60,7 +85,11 @@ const FULL = frameBudgetMode(process.env) === 'full'
 test.skip(process.platform !== 'darwin' && !FULL, 'the frame budget is measured on macOS (the macos-e2e runner); pnpm test:frames measures it anywhere')
 
 type Bridge = { invoke(channel: string, input?: unknown): Promise<{ ok: boolean; value?: unknown; error?: string }>; on(channel: string, listener: (payload: unknown) => void): void }
-type FramesPage = { requestAnimationFrame(callback: (now: number) => void): number; __worfyFrames?: { intervals: number[]; on: boolean } }
+type FramesPage = {
+  requestAnimationFrame(callback: (now: number) => void): number
+  performance: { timeOrigin: number; now(): number }
+  __worfyFrames?: { intervals: number[]; slow: Omit<SlowFrame, 'part'>[]; on: boolean }
+}
 type StreamPage = { worfy: Bridge; __worfyStream?: { sessionId: string; deltas: number; done: boolean } }
 type ReleaseMain = { worfyFakeRelease?: (name: string) => void; __worfyFramesRelease?: ReturnType<typeof setInterval> }
 
@@ -74,28 +103,35 @@ test.afterEach(async () => {
 
 const delay = (msecs: number): Promise<void> => new Promise((done) => setTimeout(done, msecs))
 
-/** The intervals between the window's animation frames while `during` runs, and how long it ran. */
-async function recordFrames(window: Page, during: () => Promise<void>): Promise<{ intervals: number[]; durationMs: number }> {
-  await window.evaluate(() => {
+/**
+ * The intervals between the window's animation frames while `during` runs, how long it ran, and the frames from
+ * SLOW_FRAME_MS on with their epoch times.
+ */
+async function recordFrames(window: Page, during: () => Promise<void>): Promise<{ intervals: number[]; slow: Omit<SlowFrame, 'part'>[]; durationMs: number }> {
+  await window.evaluate((slowMs) => {
     const page = globalThis as unknown as FramesPage
-    const state = { intervals: [] as number[], on: true }
+    const state = { intervals: [] as number[], slow: [] as Omit<SlowFrame, 'part'>[], on: true }
     page.__worfyFrames = state
     let last: number | undefined
     const tick = (now: number): void => {
       if (!state.on) return
-      if (last !== undefined) state.intervals.push(now - last)
+      if (last !== undefined) {
+        state.intervals.push(now - last)
+        const origin = page.performance.timeOrigin
+        if (now - last >= slowMs) state.slow.push({ startAt: origin + last, endAt: origin + now, ms: now - last })
+      }
       last = now
       page.requestAnimationFrame(tick)
     }
     page.requestAnimationFrame(tick)
-  })
+  }, SLOW_FRAME_MS)
   const started = Date.now()
-  const stop = (): Promise<number[]> =>
+  const stop = (): Promise<{ intervals: number[]; slow: Omit<SlowFrame, 'part'>[] }> =>
     window.evaluate(() => {
       const state = (globalThis as unknown as FramesPage).__worfyFrames
-      if (state === undefined) return []
+      if (state === undefined) return { intervals: [], slow: [] }
       state.on = false
-      return state.intervals
+      return { intervals: state.intervals, slow: state.slow }
     })
   try {
     await during()
@@ -104,8 +140,24 @@ async function recordFrames(window: Page, during: () => Promise<void>): Promise<
     await stop().catch(() => undefined)
     throw error
   }
-  const intervals = await stop()
-  return { intervals, durationMs: Date.now() - started }
+  const { intervals, slow } = await stop()
+  return { intervals, slow, durationMs: Date.now() - started }
+}
+
+/** The event channels the window can get: those src/shared/ipc/ declares. */
+function eventChannels(): string[] {
+  const dir = join(import.meta.dirname, '..', '..', 'src', 'shared', 'ipc')
+  return eventChannelNames(readdirSync(dir).filter((name) => name.endsWith('.ts')).map((name) => readFileSync(join(dir, name), 'utf8')))
+}
+
+/** main's blocks over 200 ms in the data folder's watchdog log (worfy-perf ticket 03); none when there is no log. */
+async function mainBlocks(dataDir: string): Promise<MainBlock[]> {
+  const texts = await Promise.all(blockLogFiles(join(dataDir, 'diagnostics')).map((file) => readFile(file, 'utf8').catch(() => '')))
+  return texts
+    .join('\n')
+    .split('\n')
+    .map(parseBlockLine)
+    .filter((block) => block !== null)
 }
 
 /** The Project id worfy gives a folder (src/main/projects/store.ts, projectId). */
@@ -263,9 +315,10 @@ test('renderer frames while a Session streams on the heavy-user fixture: p95, p9
         if (event.type === 'result') stream.done = true
       })
     }, orchestrator)
+    await window.evaluate(watchInWindow, eventChannels())
 
     writer = startStreaming(user)
-    const parts: { name: string; intervals: number[]; durationMs: number }[] = []
+    const parts: { name: string; intervals: number[]; slow: Omit<SlowFrame, 'part'>[]; durationMs: number }[] = []
     /** One part of the streaming run: the releases go on while `during` runs and stop after it, out of the measure. */
     const measurePart = async (name: string, during: () => Promise<void>): Promise<void> => {
       const part = await recordFrames(window, async () => {
@@ -326,6 +379,11 @@ test('renderer frames while a Session streams on the heavy-user fixture: p95, p9
 
     const stats = frameStats(intervals)
     console.info(frameLine(FRAMES_SCENARIO, stats, durationMs))
+    // What came in each slow frame. The watchdog writes a block at its next tick: one tick more, and its log has them all.
+    const seen = await window.evaluate(seenInWindow)
+    await delay(WATCHDOG_TICK_MS + 100)
+    const slow = parts.flatMap((part) => part.slow.map((frame) => ({ part: part.name, ...frame })))
+    for (const line of slowFrameLines(slow, { ...seen, mainBlocks: await mainBlocks(user.dataDir) })) console.info(line)
     const known = (await readKnown(FRAMES_KNOWN_DIR)).get(FRAMES_SCENARIO) ?? null
     const verdict = judgeFrames(FRAMES_SCENARIO, stats, known, { checkFrame: noise.checkFrame, onTimeMs: onTime, speedMs })
     for (const note of verdict.notes) console.info(`[frames] ${note}`)

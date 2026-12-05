@@ -171,6 +171,173 @@ export function frameLine(name: string, stats: FrameStats, durationMs: number): 
   return `[frames] ${name}: p95 ${stats.p95Ms} ms, p99 ${stats.p99Ms} ms, max ${stats.maxMs} ms, median ${stats.medianMs} ms (${stats.frames} frames over ${Math.round(durationMs)} ms)`
 }
 
+// ── what came in a slow frame (worfy-polish ticket 214) ─────────────────────
+//
+// CI saw one frame of 200–700 ms in a streaming run whose p95 stayed at one or two refreshes: a rare long task, not a
+// slow stream. The numbers alone do not say whose. So each frame of the streaming run from SLOW_FRAME_MS on is told of
+// with what was going on in it: the stream events the window got (by channel, `agent.event` by its event type), the
+// renderer's long animation frames (Chromium's `long-animation-frame` entries: how long the renderer's thread was
+// busy, in what render and in which scripts), and the main thread's blocks over 200 ms (the watchdog's log, worfy-perf
+// ticket 03). A slow frame with no long animation frame in it is time the renderer's thread did not spend: the frame
+// waited for another process. Every time is milliseconds since the epoch, so the renderer's and main's line up.
+
+/** A frame from this long on is told of one by one: the budget is 200 ms, and the frames between show what grows into one. */
+export const SLOW_FRAME_MS = 100
+
+/** A frame of the streaming run from SLOW_FRAME_MS on: the interval between two rAF callbacks, and the part it was in. */
+export interface SlowFrame {
+  part: string
+  startAt: number
+  endAt: number
+  ms: number
+}
+
+/** An event the window got: its channel, `agent.event:<type>` for an agent event. */
+export interface StreamEventAt {
+  at: number
+  name: string
+}
+
+/** A `long-animation-frame` entry of the renderer, its times made epoch ones. */
+export interface LongAnimationFrame {
+  startAt: number
+  ms: number
+  blockingMs: number
+  /** From the render's start (rAF callbacks, style, layout) to the frame's end; 0 for a frame that rendered nothing. */
+  renderMs: number
+  styleAndLayoutMs: number
+  /** The scripts that ran in it: what called each (`invoker`), its kind, where it is (`source`) and how long it ran. */
+  scripts: readonly { invoker: string; type: string; source: string; ms: number }[]
+}
+
+/** A block of main's thread over 200 ms, as the watchdog writes it (src/main/perf/watchdog.ts, Block). */
+export interface MainBlock {
+  at: number
+  ms: number
+  label: string
+}
+
+const overlaps = (frame: SlowFrame, at: number, ms: number): boolean => at < frame.endAt && at + ms > frame.startAt
+const fixed = (value: number): number => Math.round(value)
+
+function eventsIn(frame: SlowFrame, events: readonly StreamEventAt[]): string {
+  const counts = new Map<string, number>()
+  for (const event of events) if (event.at > frame.startAt && event.at <= frame.endAt) counts.set(event.name, (counts.get(event.name) ?? 0) + 1)
+  if (counts.size === 0) return 'events: none'
+  const sorted = [...counts].sort(([a, one], [b, other]) => other - one || a.localeCompare(b))
+  return `events: ${sorted.map(([name, count]) => `${name} ×${count}`).join(', ')}`
+}
+
+function rendererIn(frame: SlowFrame, longFrames: readonly LongAnimationFrame[] | null): string {
+  if (longFrames === null) return 'renderer: long animation frames not measured'
+  const inFrame = longFrames.filter((each) => overlaps(frame, each.startAt, each.ms)).sort((a, b) => a.startAt - b.startAt)
+  if (inFrame.length === 0) return 'renderer: no long animation frame'
+  const one = (each: LongAnimationFrame): string => {
+    const scripts = [...each.scripts].sort((a, b) => b.ms - a.ms).slice(0, 3)
+    const named = scripts.length === 0 ? 'no script' : `scripts ${scripts.map((script) => `${script.invoker} ${fixed(script.ms)} ms at ${script.source || script.type}`).join(', ')}`
+    return `a long animation frame of ${fixed(each.ms)} ms (blocking ${fixed(each.blockingMs)} ms, render ${fixed(each.renderMs)} ms, style and layout ${fixed(each.styleAndLayoutMs)} ms), ${named}`
+  }
+  return `renderer: ${inFrame.map(one).join('; ')}`
+}
+
+function mainIn(frame: SlowFrame, blocks: readonly MainBlock[]): string {
+  const inFrame = blocks.filter((block) => overlaps(frame, block.at, block.ms)).sort((a, b) => a.at - b.at)
+  if (inFrame.length === 0) return 'main: no block over 200 ms'
+  return `main: ${inFrame.map((block) => `a block of ${block.ms} ms, ${block.label}`).join('; ')}`
+}
+
+/** One line per slow frame, in the order of time: its part, length and time, and what came in it. */
+export function slowFrameLines(
+  frames: readonly SlowFrame[],
+  seen: { events: readonly StreamEventAt[]; longFrames: readonly LongAnimationFrame[] | null; mainBlocks: readonly MainBlock[] },
+): string[] {
+  return [...frames]
+    .sort((a, b) => a.startAt - b.startAt)
+    .map((frame) => `[frames] slow frame of ${round(frame.ms)} ms in part ${frame.part} at ${new Date(frame.startAt).toISOString()}: ${eventsIn(frame, seen.events)}; ${rendererIn(frame, seen.longFrames)}; ${mainIn(frame, seen.mainBlocks)}`)
+}
+
+/** What the window watches while it streams (watchInWindow); read and stopped by seenInWindow. */
+export interface WindowWatch {
+  events: StreamEventAt[]
+  /** Null where the window has no `long-animation-frame` entries. */
+  longFrames: LongAnimationFrame[] | null
+  stop: () => void
+}
+
+/**
+ * Runs in the window (Playwright's evaluate sends its source text, so it uses nothing outside itself): from now on the
+ * window notes each event of `channels` it gets, `agent.event` by its event type, and its long animation frames.
+ */
+export function watchInWindow(channels: readonly string[]): void {
+  type Script = { invoker?: string; invokerType?: string; sourceURL?: string; sourceFunctionName?: string; sourceCharPosition?: number; duration: number }
+  type Entry = { startTime: number; duration: number; blockingDuration?: number; renderStart?: number; styleAndLayoutStart?: number; scripts?: Script[] }
+  type Observer = {
+    supportedEntryTypes?: readonly string[]
+    new (callback: (list: { getEntries(): unknown[] }) => void): { observe(options: { type: string; buffered?: boolean }): void; disconnect(): void }
+  }
+  const page = globalThis as unknown as {
+    worfy: { on(channel: string, listener: (payload: unknown) => void): number; off(id: number): void }
+    performance: { timeOrigin: number; now(): number }
+    PerformanceObserver?: Observer
+    __worfyWatch?: WindowWatch
+  }
+  const origin = page.performance.timeOrigin
+  const events: StreamEventAt[] = []
+  const ids = channels.map((name) =>
+    page.worfy.on(name, (payload) => {
+      const type = name === 'agent.event' ? (payload as { event?: { type?: unknown } } | null)?.event?.type : undefined
+      events.push({ at: origin + page.performance.now(), name: typeof type === 'string' ? `${name}:${type}` : name })
+    }),
+  )
+  const where = (script: Script): string => {
+    const file = (script.sourceURL ?? '').split('/').at(-1) ?? ''
+    const name = script.sourceFunctionName ? ` ${script.sourceFunctionName}` : ''
+    return file === '' ? name.trim() : `${file}:${script.sourceCharPosition ?? -1}${name}`
+  }
+  const Observer = page.PerformanceObserver
+  const longFrames: LongAnimationFrame[] | null = Observer?.supportedEntryTypes?.includes('long-animation-frame') === true ? [] : null
+  const observer =
+    Observer === undefined || longFrames === null
+      ? null
+      : new Observer((list) => {
+          for (const entry of list.getEntries() as Entry[]) {
+            const end = entry.startTime + entry.duration
+            longFrames.push({
+              startAt: origin + entry.startTime,
+              ms: entry.duration,
+              blockingMs: entry.blockingDuration ?? 0,
+              renderMs: entry.renderStart ? end - entry.renderStart : 0,
+              styleAndLayoutMs: entry.styleAndLayoutStart ? end - entry.styleAndLayoutStart : 0,
+              scripts: (entry.scripts ?? []).map((script) => ({ invoker: script.invoker ?? '', type: script.invokerType ?? '', source: where(script), ms: script.duration })),
+            })
+          }
+        })
+  observer?.observe({ type: 'long-animation-frame' })
+  page.__worfyWatch = {
+    events,
+    longFrames,
+    stop: () => {
+      observer?.disconnect()
+      for (const id of ids) page.worfy.off(id)
+    },
+  }
+}
+
+/** Runs in the window: what it saw since watchInWindow, the watch stopped; nothing for a window never watched. */
+export function seenInWindow(): Pick<WindowWatch, 'events' | 'longFrames'> {
+  const watch = (globalThis as unknown as { __worfyWatch?: WindowWatch }).__worfyWatch
+  if (watch === undefined) return { events: [], longFrames: null }
+  watch.stop()
+  return { events: watch.events, longFrames: watch.longFrames }
+}
+
+/** The names of the event channels declared in `sources`, the texts of src/shared/ipc/*.ts, each once. */
+export function eventChannelNames(sources: readonly string[]): string[] {
+  const names = new Set<string>()
+  for (const source of sources) for (const match of source.matchAll(/eventChannel\(\s*'([^']+)'/g)) names.add(match[1]!)
+  return [...names]
+}
+
 /**
  * The two Subagents of the streaming turn (worfy-agent-activity ticket 09): the background one starts first, as Claude
  * Code starts it, then the foreground one the turn waits for. The test finds their rows in the Session view by the
