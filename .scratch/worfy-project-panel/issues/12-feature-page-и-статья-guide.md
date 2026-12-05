@@ -1,7 +1,8 @@
 # 12: Feature page EN и RU, статья Guide
 
 Type: task
-Status: claimed 2026-12-05T19:59Z
+Status: done 2026-12-05T21:53Z
+PR: #2699
 Branch: worfy-project-panel/12
 Blocked by: 06, 09, 10, 11
 Source: [spec.md](../spec.md), «Ticket-ы», 12; «Решение»; «Решено советником»; «Риски» («Число в sidebar меняет смысл»:
@@ -42,12 +43,16 @@ feature page говорит об этом прямо); «Волны», Wave 6
 - [ ] Страницы en и ru говорят одно и то же и называют все виды просьб таблицы spec-а; `node scripts/check-feature-docs.mjs`
       — exit 0.
   - evidence: test-run pass · `node scripts/check-feature-docs.mjs` exit 0 · mac - · c64d195c739149b65bda42cd16795c6fb071ccde
+  - evidence: review pass · PR #2699 · - - · e4b7ae918c8e8675338b744dcf294c967010cd4a
 - [ ] Страницы о старте окна, rail-е, карточке Project-а и badge-ах описывают новое поведение; смена смысла «N need
       you» названа прямо.
   - evidence: commit pass · worfy-project-panel/12: the Project panel feature page, English and Russian, and its Guide section · - - · c64d195c739149b65bda42cd16795c6fb071ccde
+  - evidence: review pass · PR #2699 · - - · e4b7ae918c8e8675338b744dcf294c967010cd4a
 - [ ] Статья Guide есть в en и ru; test текстов Guide зелёный.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/guide-content.test.tsx` exit 0 · mac - · c64d195c739149b65bda42cd16795c6fb071ccde
+  - evidence: review pass · PR #2699 · - - · e4b7ae918c8e8675338b744dcf294c967010cd4a
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0; `ci-ok` зелёный на head PR.
+  - evidence: ci-check pass · https://github.com/IDSAD-XL/worfy/actions/runs/47565379116/job/145821290426 · ci - · e4b7ae918c8e8675338b744dcf294c967010cd4a
 
 ## Итог
 

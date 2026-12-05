@@ -299,3 +299,71 @@ LINK_MAX_PAYLOAD. Ответ на вызов `watch…` и на простой `
    Ответ: handler шлёт patch только окну этой машины; ответ Linked machine режет и проверяет соединение, и он идёт
    целиком.
    Строки: `src/main/push/handlers.ts:54`
+
+## 13. Что нашёл review и что осталось
+
+> VERIFIED
+>
+> Medium review, two lenses (correctness, perf), on 5875bb5bd.
+>
+> Correctness: the window never stays apart from main. A patch `{version, since, patch}` applies only on the exact `since` version, otherwise the window subscribes again and gets the whole answer (`src/renderer/push.ts:226-229`); `given` is cleared before a send, so a throwing send leads to a whole answer next time (`src/main/push/scheduler.ts:371-379`, `src/main/push/handlers.ts:156`); a rebuilt index gives a new version and a full tree (`src/main/usage/transcript-index/agents.ts:464-472`); `given` is freed with its subscriber (`scheduler.ts:221`); a Linked machine call always gets the whole answer through `masker.masked`; the union schema is checked by zod in `emit` (`src/main/ipc/index.ts:217`). 5 own mutants red (remote check, silent drop of a stale patch, `since` check, meta gen in the `once` key, `journal.gen` in `inRuns`).
+>
+> Perf: the budget test goes the real path (index worker, `claudeHomeHandlers`, `PushScheduler`, zod `emit`, `v8.serialize` for IPC) on 2400 Subagents: after a Session write 1.8 ms, after a Subagent write 11.1 ms (limit 80.7 ms); 75 144 bytes sent of 40 851 919. Mutants red: whole answer always sent (caught by the bytes check), no `once` cache, no `cutEach` cache.
+>
+> Noted (low):
+> - `src/main/usage/transcript-index/agents.ts:385,390` the workflow-run agent cache is keyed by the journal's `gen`, so a write to one run's `journal.jsonl` rebuilds and re-sends all agents of that run; the fixture has no workflow run, so the budget test does not measure it.
+> - Outside the diff: `src/renderer/claude-home/subagents.ts:208,227` the renderer still rebuilds the whole Subagent tree on every change; its cost on 2400 Subagents is not measured. The fix removes the 40 MB deserialisation per push and every push after a Session write with no new signal; whether tree rebuilds still cost frames is for the owner's check after the update.
+>
+> Checked: the 6 changed test files 127 passed exit 0, 21 neighbouring unit/contract tests 492 passed exit 0, `main-thread-budget` "Subagents push of a long Session" with `WORFY_PERF_BUDGET=full` exit 0, `subagents-tree-patch`, `push-channels`, `transcript-index-failed-reads`, `push-scheduler`, `pushed-channel` 108/108 exit 0.
+>
+> Review depth: medium — ticket header
+> Review tokens: 252858
+
+Code: `src/renderer/push.ts:226-229` · key lines: 226
+
+```ts
+        else if (patch !== null && patch.version > key.version) {
+          // What changed since an answer this key may not have: the one it has, or else the answer whole.
+          const value = key.version === patch.since && key.value !== undefined ? patched?.(key.value, patch.patch as never) : null
+          if (value === null || value === undefined) void read(key)
+```
+
+Code: `src/main/push/scheduler.ts:371-379` · key lines: 371
+
+```ts
+      const given = subscriber.given
+      // Until it is sent, what the client has is not known: a send that throws leaves it so.
+      subscriber.given = null
+      const fits = subscriber.send(update, out, given) !== false
+      if (!fits) {
+        // Said once, not at every change.
+        if (!subscriber.tooLarge) console.error(`[push] ${entry.source.channel} for ${String(client.id)} failed: ${TOO_LARGE}`)
+        if (subscriber.tooLarge || subscriber.send({ version: update.version, result: { ok: false, error: TOO_LARGE } }, out, null) === false) out()
+      } else subscriber.given = update
+```
+
+Code: `src/main/usage/transcript-index/agents.ts:464-472` · key lines: 464
+
+```ts
+    return this.locked(meta, async () => {
+      const stamp = await this.fs.stat(path)
+      const same = sameStamp(meta.stamp, stamp)
+      if (same && !meta.unread) return meta
+      let value: unknown = null
+      let unread = false
+      if (stamp !== null && stamp.isFile && stamp.size <= META_MAX_BYTES) {
+        try {
+          value = JSON.parse(await this.readMeta(path)) as unknown
+```
+
+Code: `src/main/ipc/index.ts:217-217` · key lines: 217
+
+```ts
+  const parsed = definition.payload.safeParse(payload)
+```
+
+Code: `src/main/usage/transcript-index/agents.ts:385-385` · key lines: 385
+
+```ts
+        if (!seen.has(agentId) && AGENT_ID.test(agentId)) made.push(this.once(`${dir}\0${agentId}\0journal`, String(journal.gen), () => emptySubagentFile(agentId, null)))
+```

@@ -257,3 +257,18 @@ e2e. Сам e2e spec локально не запускался — его го�
 3. Почему без переменной окружения не стартует даже приложение?
    - Ответ: hook-и и test-ы зарегистрированы внутри `describe` после `test.skip`, вне его ничего нет
    - Строки: `test/e2e/card-snapshot-spike.spec.ts:568-572`
+
+## 11. Что нашёл review и что осталось
+
+> VERIFIED
+>
+> Round 4 of PR #2622 (worfy-results 02), narrow: the verdict of round 3 (head 38003c793) moves to head ddda11c43. The only change is test/unit/e2e-card-snapshot-spike.test.ts:243: the spec's text is split with /\r?\n/ instead of '\n'. On 38003c793 the Windows full-suite job failed there (expected '})\r' to be '})'): a Windows checkout gives the spec CRLF line ends. The test file passes locally, exit 0 (22 tests). No other split on '\n' in the PR's files.
+>
+> Review depth: narrow — one-line test fix by the orchestrator
+> Review tokens: not measured
+
+Code: `test/unit/e2e-card-snapshot-spike.test.ts:243-243` · key lines: 243
+
+```ts
+    // A Windows checkout gives the spec CRLF line ends.
+```

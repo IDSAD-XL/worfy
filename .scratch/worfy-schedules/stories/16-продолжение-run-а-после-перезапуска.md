@@ -189,3 +189,52 @@ Code: `src/main/agent/live-sessions.ts:284-288` · key lines: 288
 3. Где правило часа для run-а — своё или общее с Session человека?
    - Ответ: общее: `runRestartChecks` зовёт тот же `hourAndCap`, что и `Continuity.one`.
    - Строки: `src/main/agent/continuity.ts:866`
+
+## 9. Что нашёл review и что осталось
+
+> VERIFIED
+>
+> Round 2 of the high review, three lenses (correctness, continuity regression, spec) on e701346b5, delta from e4905b60d.
+>
+> Closed from round 1:
+> 1. The resumed run's Session no longer reaches `live-sessions.json`: `records()` skips an unattended Session on a Session Node (`src/main/agent/live-sessions.ts:288`). The unattended flag comes from the launch (`session.ts:366`) and exists at `registry.start`, before the first event, so the previous launch's file survives and a kill in that window cannot continue the run's Session attended. Only a scheduled run starts an unattended Session on a Session Node (`src/main/schedules/run.ts:463`); the other unattended launches are the Orchestrator's (`orchestrator.ts:409,547`), whose Node kind is not a Session Node. A Session handed to a person becomes attended (`becomeAttended`, `session.ts:754`) and gets its record on its next event (`test/unit/live-sessions.test.ts:368`). Test `live-sessions.test.ts:375` red without the skip; a mutant that widens the skip to every unattended Session is red in 3 tests.
+> 2. `test/unit/schedule-run-outcome.test.ts:737` (departing, `state: error`) kills the round-1 surviving mutant of `run.ts:681`.
+> 3. The Interrupted history line (`src/renderer/schedules/words.ts:75`) equals the notice; the comment at `src/shared/schedules/schedule.ts:135-138` lists every cause.
+> 4. Dated Amendment 2026-12-05 to ADR-0108 (`docs/adr/0108-…md:128-137`), in the form of the 2026-11-29 one, matches the code (`lastEventAt` at most every 30 s, `continuedAt`, `sessionId` in the history line; a quit leaves the line without an outcome).
+>
+> Noted (low): ADR-0118 line 90 («ADR-0108 не меняется») has no pointer to the new Amendment; `src/main/schedules/run.ts:744` a run being stopped by the 2-hour limit when worfy quits ends Interrupted, not Timed out; `continuity.ts:819` restart text for an unreadable transcript has no test (older).
+>
+> Checked: 7 files 258 passed, 10 files 215 passed exit 0; `story-check` and `check-feature-docs` exit 0; round-2 mutants 4 red.
+>
+> Review depth: high — ticket header
+> Review tokens: 400454
+
+Code: `src/main/agent/live-sessions.ts:288-288` · key lines: 288
+
+```ts
+      if (owner.kind === 'session-node' && session?.unattended === true) continue
+```
+
+Code: `src/main/schedules/run.ts:463-463` · key lines: 463
+
+```ts
+    unattended: true,
+```
+
+Code: `test/unit/live-sessions.test.ts:368-368` · key lines: 368
+
+```ts
+    // Given back (Session.becomeAttended): attended from now on, a person's.
+```
+
+Code: `test/unit/schedule-run-outcome.test.ts:737-737` · key lines: 737
+
+```ts
+  it('worfy quits under the run and its Session fails first (Session.fail sends `error`): the line stays cut off too', async () => {
+```
+
+Code: `src/renderer/schedules/words.ts:75-75` · key lines: 75
+
+```ts
+      return 'Interrupted: worfy restarted during the run and did not continue it'
+```

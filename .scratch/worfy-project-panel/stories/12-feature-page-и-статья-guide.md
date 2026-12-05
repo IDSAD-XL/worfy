@@ -153,3 +153,54 @@ Code: `src/renderer/guide/topics/sessions/en.json:7-7` · key lines: 7
 3. Сколько Ask-ов даёт группа Ready to check с пятью проверками и сколько — три pull request-а, которым нужны вы?
    - Ответ: по одной: «N checks are ready» на всю группу и «N PRs need you» на все pull request-ы.
    - Строки: `docs/features/project-panel.md:106`, `docs/features/project-panel.md:108`
+
+## 9. Что нашёл review и что осталось
+
+> VERIFIED
+>
+> Round 2 of the medium review, two lenses (claims EN against the code, ru twins and Guide), on the delta 3d37fde50..e4b7ae918.
+>
+> Closed from round 1:
+> - [med] the Russian texts now keep the glossary terms Ask / Ask-и / Ask-ов and Project panel as `CONTEXT.md` writes them, in `docs/features/ru/project-panel.md`, `ru/app-shell.md`, `ru/acceptance.md`, `ru/autopilot.md`, `ru/sessions.md`, `ru/projects.md`, `ru/README.md` and `src/renderer/guide/topics/sessions/ru.json:7`. The remaining «панель» / «просьба» words are older, unrelated places (the sidebar panel, Command palette, Find, the agent's `autopilot_start` request).
+> - [optional] `ru/app-shell.md:217-220` names the three badges that count Asks, as the English `app-shell.md:223-226` does; the code backs them (`src/renderer/shell/views.tsx:105-106,111-112,124-125`).
+> - [optional] `docs/features/project-panel.md:134-136` and `ru/project-panel.md:242` add the last Epic of a queue that waits for you: its outcome is `blocked` (`src/shared/flight-recorder/from-journal.ts:190`) and only `failed` gives a Resume Ask (`src/shared/asks/asks.ts:253`).
+>
+> Noted (low, unchanged): `src/renderer/guide/topics/sessions/topic.json` does not list `docs/features/project-panel.md`, so the Assistant does not offer the Sessions topic for that page and `scripts/guide-lag.mjs` does not watch it.
+>
+> Checked: `check-feature-docs.mjs` exit 0 (44 pages), `feature-docs-lag.mjs` exit 0, Guide unit tests + `feature-pages-in-build` 200 tests exit 0, `story-check` on e4b7ae918 exit 0; ru headers unchanged and honest (`d9067e4b`, `6244e105`).
+>
+> Review depth: medium — ticket header
+> Review tokens: 310753
+
+Code: `src/renderer/guide/topics/sessions/ru.json:7-7` · key lines: 7
+
+```json
+    "Окно открывается на разговоре Orchestrator-а, если только «Open worfy on» в Settings → General не говорит Canvas. Рядом с разговором стоит Project panel. Её вкладка Work перечисляет то, что ждёт вас в Project-е, — Ask-и, каждый начинается со своего глагола: Answer — ответить на вопрос или на Ticket, Allow — разрешить команду, Resume — продолжить Run или Session, Review — посмотреть pull request-ы, Accept — принять проверки. На Ask отвечают прямо в Project panel, или его строка открывает свой вид. Дальше идут Results работы и Ticket-ы в работе, каждый на шаге Working, PR или Landing. Context перечисляет инструкции, которые читают агенты, и Claude memory; Session хранит блоки rail-а: Binding и Subagent-ов. «N need you» на карточке Project-а в sidebar считает те же Ask-и: оно заменило «N PR need you» и «N waits», и Ticket, который ждёт team, в него больше не входит."
+```
+
+Code: `src/renderer/shell/views.tsx:105-106` · key lines: 105
+
+```tsx
+function useReadyBadge(): RailBadge | undefined {
+  const ready = countOf(useEveryProjectAsks(), ['checks'])
+```
+
+Code: `docs/features/project-panel.md:134-136` · key lines: 134
+
+```md
+ended in a failure gives the reason from its journal. Only a failure gives an Ask: never a run a person stopped,
+cancelled, interrupted or discarded, or that quitting worfy ended, nor one that ended with every Ticket done, no ready
+Wave, only blocked Tickets left, or the last Epic of a queue waiting for you. "Start again…" opens the Start Autopilot
+```
+
+Code: `src/shared/flight-recorder/from-journal.ts:190-190` · key lines: 190
+
+```ts
+  'waits-owner': 'blocked',
+```
+
+Code: `src/shared/asks/asks.ts:253-253` · key lines: 253
+
+```ts
+export const stopAsks = (reason: AutopilotStopReason): boolean => STOP_OUTCOMES[reason] === 'failed'
+```

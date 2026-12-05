@@ -1,7 +1,8 @@
 # 06: Library, «View all» и строка Code stories под плитками
 
 Type: task
-Status: claimed 2026-12-05T19:43Z
+Status: done 2026-12-05T21:53Z
+PR: #2696
 Branch: worfy-results/06
 Blocked by: 05
 Source: [spec.md](../spec.md), «Ticket-ы», 06; «Решение», 1 и 2; «Решено советником» («Results» — строка Code stories;
@@ -43,15 +44,20 @@ Source: [spec.md](../spec.md), «Ticket-ы», 06; «Решение», 1 и 2; «
       PR и Session.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/library.test.ts` exit 0 · mac - · 575641f2dece415bb42ecf2980b1f8c895887f72
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/library.test.ts` exit 0 (r1: topic, America/Santiago) · mac - · 3e5b43896d7088eee4e53b9c57682a29dafa5d5e
+  - evidence: review pass · PR #2696 · - - · dd9f2fdaf7d95ee6b0386943760978b7065333cf
 - [ ] Component test: строка Code stories открывает Library с фильтром Code stories; «View all» — без фильтра; Esc
       закрывает.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/library-view.test.tsx` exit 0 · mac - · 575641f2dece415bb42ecf2980b1f8c895887f72
+  - evidence: review pass · PR #2696 · - - · dd9f2fdaf7d95ee6b0386943760978b7065333cf
 - [ ] Component test: Library открывается из Command palette на Canvas.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/library-view.test.tsx` exit 0 · mac - · 575641f2dece415bb42ecf2980b1f8c895887f72
+  - evidence: review pass · PR #2696 · - - · dd9f2fdaf7d95ee6b0386943760978b7065333cf
 - [ ] Component test: 300 новейших, «Show older» добавляет следующие; картинки грузятся только видимые.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/library-view.test.tsx test/unit/library.test.ts` exit 0 · mac - · 575641f2dece415bb42ecf2980b1f8c895887f72
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/library-view.test.tsx` exit 0 (r1: page reset after Show older) · mac - · 3e5b43896d7088eee4e53b9c57682a29dafa5d5e
+  - evidence: review pass · PR #2696 · - - · dd9f2fdaf7d95ee6b0386943760978b7065333cf
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0; `ci-ok` зелёный на head PR.
+  - evidence: ci-check pass · https://github.com/IDSAD-XL/worfy/actions/runs/47568614522/job/145830335112 · ci - · dd9f2fdaf7d95ee6b0386943760978b7065333cf
 
 ## Итог
 
