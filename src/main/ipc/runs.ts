@@ -47,8 +47,8 @@ export function runsHandlers(service: () => Promise<Pick<FlightRecorder, 'list' 
 
 let shared: Promise<FlightRecorder> | undefined
 
-/** The Profile's values the timeline needs, through `bin/profile` with the Harness scripts' environment. */
-async function appProfile(root: string): Promise<RunProfile> {
+/** The Profile's values the timeline needs, through `bin/profile` with the Harness scripts' environment; the path of a Ticket (ticket-path.ts) needs the same. */
+export async function appProfile(root: string): Promise<RunProfile> {
   const [{ readGithubAccount, readPipelineProfile, profileRunner }, { readCrossMachineGate }, { harnessScriptEnv }, { claudeHome }, { DEFAULT_PIPELINE }] = await Promise.all([
     import('../workflow/profile'),
     import('../github/gate-queue'),

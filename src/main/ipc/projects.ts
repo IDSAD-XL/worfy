@@ -21,6 +21,9 @@ import {
   projectsConnectWrite,
   projectsHold,
   projectsList,
+  projectsPause,
+  projectsMaskingWordsGet,
+  projectsMaskingWordsSet,
   projectsPickFolder,
   projectsRemovalPreview,
   projectsRemovalReveal,
@@ -59,7 +62,7 @@ import { connectScriptRunner, ProjectConnector, type ConnectScript } from '../pr
 import { projectHolds } from '../projects/holds'
 import { ProjectRemover, removalPreview, type ProjectRemovalDeps } from '../projects/remove'
 import { deleteTeamReviewer, offerTeamReviewer, privateFolder, probeRunner, readProfileDir, readTeamReviewer, remindTeamReviewer } from '../projects/review-offer'
-import { readProjectSettings, writeHumanReviewOffer, writeHumanReviewReminder, writeProjectSettings } from '../projects/settings'
+import { readProjectSettings, writeHumanReviewOffer, writeHumanReviewReminder, writeProjectSettings, writeProjectWords, type ProjectWordStore } from '../projects/settings'
 import { projectStore, runGit } from '../projects/store'
 import { claudeHome, dataRoot, harnessHome } from '../storage/paths'
 import type { TerminalRegistry } from '../terminal/pty'
@@ -72,6 +75,24 @@ import { appInstaller } from './harness'
 import { defineHandler, emit, type EventTarget, type HandlerModule } from './index'
 
 const store = projectStore()
+
+// ── the own word list of Masking (worfy-prompt-privacy ticket 05) ──────────────────────────────
+
+let wordStore: ProjectWordStore | undefined
+
+/**
+ * Wires the store of the Projects' own word lists: the Masking store of worfy-prompt-privacy ticket 04
+ * (src/main/masking/store.ts). Until a start wires one, projects.masking.words.* refuse, and nothing is written
+ * anywhere else: the list is never kept in settings.json.
+ */
+export function useProjectWordStore(words: ProjectWordStore): void {
+  wordStore = words
+}
+
+function projectWords(): ProjectWordStore {
+  if (wordStore === undefined) throw new Error('the own word list is not available: the Masking store is not wired in this build')
+  return wordStore
+}
 
 // ── connecting a Project (worfy-harness ticket 24, src/main/projects/connect.ts) ──────────────
 
@@ -478,6 +499,11 @@ export default [
     return store.state()
   }),
 
+  defineHandler(projectsPause, async ({ id, paused }, { event }) => {
+    store.setPaused(id, paused)
+    return visibleTo(event, await store.states())
+  }),
+
   // The Layout is written a moment after its last change, to a path the list of Projects gives:
   // what is still waiting is written now, while the Project is in the list, and its Layout is
   // forgotten once it is out (worfy-windows ticket 31). A refused remove (a Linked machine and the
@@ -525,6 +551,11 @@ export default [
     toEveryWindow((client) => emit(client, projectsSettingsChanged, { id, settings: saved }))
     return saved
   }),
+
+  // The own word list of Masking, in plain text: `local` channels, kept in the word store and never in settings.json.
+  defineHandler(projectsMaskingWordsGet, ({ id }) => ({ words: projectWords().words(store.get(id).id) })),
+
+  defineHandler(projectsMaskingWordsSet, ({ id, words }) => ({ words: writeProjectWords(projectWords(), store.get(id).id, words) })),
 
   // The team reviewer (worfy-human-review ticket 09): its state in the Profile's private folder,
   // "Build", "Delete", and "Later" of the offer.

@@ -31,6 +31,9 @@
     }
   ],
   "metrics": {
+    "review_correct": {
+      "rate": "defect-found"
+    },
     "defect_catch": {
       "rate": "defect-found"
     },
@@ -39,6 +42,6 @@
     }
   },
   "primary": [
-    "defect_catch"
+    "review_correct"
   ]
 }

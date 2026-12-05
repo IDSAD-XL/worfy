@@ -42,9 +42,11 @@ import { appPrInboxSource, startPrInbox } from './ipc/pr-inbox'
 import { startGettingStarted } from './ipc/getting-started'
 import { appInstaller, onHarnessInstalled } from './ipc/harness'
 import { appUrlMatcher, emit, registerIpc } from './ipc/index'
+import { useProjectWordStore } from './ipc/projects'
 import { appUpdate, startUpdateChecks } from './ipc/update'
 import { appNoteLink } from './link/notes'
 import { appLinkService, onAppLinkStart, startAppLink, stopLinkOnQuit } from './link/service'
+import { appMaskingStore } from './masking/store'
 import { installAppMenu } from './menu'
 import { workflowHub } from './ipc/workflow'
 import { archiveRegistry, archiveSettings, archiveStamps, archiveTickMs, AutoArchiver, sessionBindings, startAppArchiver } from './layout/archive'
@@ -55,6 +57,8 @@ import { startAppWatchdog } from './perf/watchdog'
 import { projectStore } from './projects/store'
 import { appSubagentCalls, followShutdown, OpenCalls, QUIT_HALT_TURN_MS, QuitGrace, quitSteps, setAppQuitGrace } from './quit-grace'
 import { quietWindows } from './quiet-windows'
+import { startSchedules } from './schedules/app'
+import { startWindowsBackground } from './schedules/tray'
 import { registerAppSchemes } from './schemes'
 import { appSettingsStore } from './settings/store'
 import { checkDataFolder, inStep, reportStartupFailure } from './startup-failure'
@@ -146,6 +150,19 @@ function start(): void {
   const openCalls = new OpenCalls()
   const grace = installQuitGrace(openCalls)
 
+  // Windows: worfy in the background while Schedules are active, and the login item (worfy-schedules ticket 11,
+  // schedules/tray.ts). «Open worfy» of the tray icon brings the window back, or opens one.
+  const { background, stop: stopBackground } = startWindowsBackground(() => {
+    const [window] = appWindows(BrowserWindow.getAllWindows())
+    if (window === undefined) {
+      createMainWindow()
+      return
+    }
+    if (window.isMinimized()) window.restore()
+    window.focus()
+  })
+  app.on('will-quit', stopBackground)
+
   // WORFY_QUIET_WINDOWS=1, e2e tests only (quiet-windows.ts): worfy never comes to the front, has no
   // Dock icon, and Chromium keeps painting its transparent window; WORFY_KEEP_PAINTING=1, every e2e
   // start, keeps the painting switches alone. Switches count only before ready, and the activation
@@ -191,6 +208,10 @@ function start(): void {
       // Calls are accepted only from the renderer location the window itself loads. A dev run whose
       // ELECTRON_RENDERER_URL is not an http(s) URL fails here, named as the dev server load it is.
       const isAppUrl = inStep('loadURL', () => appUrlMatcher(rendererEntry()))
+      // The own word lists of Masking (worfy-prompt-privacy tickets 04, 05): the 0600 file of the Masking store, read on
+      // first use, so this does no I/O and is not a step that can fail the start. Before the handlers, so
+      // projects.masking.words.* never answer that the store is missing.
+      useProjectWordStore(appMaskingStore())
       await inStep('registerIpc', () => registerIpc(ipcMain, { isTrustedSender: isAppUrl }))
       // Navigation, new windows and permissions for every page, the window and its Cards alike.
       // A Browser's <webview> attaches only on the partition of a Browser profile of a Project of
@@ -291,6 +312,14 @@ function start(): void {
       } catch (error) {
         console.error('[assistant] the attention core did not start', error)
       }
+      // The scheduler of the Schedules (worfy-schedules ticket 05): after the core, whose items its runs raise, and after
+      // the notifications. It deals with the dates missed while worfy was closed at once, and with those the Mac slept
+      // through on waking. Not a startup step: worfy runs without it.
+      try {
+        app.on('will-quit', startSchedules(powerMonitor))
+      } catch (error) {
+        console.error('[schedules] the scheduler did not start', error)
+      }
       // The Assistant's section and its own notifications (worfy-assistant ticket 14): after the core, whose items they show.
       try {
         app.on('will-quit', startAssistantWindow())
@@ -330,8 +359,11 @@ function start(): void {
       )
       // A page that fails to load is reported by createMainWindow itself, as step loadURL or
       // loadFile, and only for this first window; windows opened later only log such a failure.
-      inStep('createMainWindow', () => createMainWindow({ firstOfStart: true }))
+      // A start at sign-in on Windows with the background on and an Active Schedule opens no window, only the tray icon
+      // (worfy-schedules ticket 11, schedules/tray.ts); every other start opens the window.
+      if (!background.startsHidden(process.argv)) inStep('createMainWindow', () => createMainWindow({ firstOfStart: true }))
       started = true
+      background.start()
       // The Autopilot Runs a restart cut off go on in their journals, or wait for Resume or Discard (worfy-continuity
       // ticket 06): after the first window, whose creation opens the active Project's Orchestrator. Not a startup step:
       // worfy runs without it.
@@ -351,9 +383,9 @@ function start(): void {
       reportStartupFailure(error)
     })
 
-  app.on('window-all-closed', () => {
-    if (process.platform !== 'darwin') app.quit()
-  })
+  // The last window closed quits worfy except on macOS, and except on Windows while it stays in the background for an
+  // Active Schedule: then the tray icon shows (worfy-schedules ticket 11, schedules/tray.ts).
+  app.on('window-all-closed', () => background.allClosed())
 }
 
 /**

@@ -536,6 +536,19 @@ describe('Session.exited', () => {
     expect(stub.order()).toEqual(['spawn 1', KILLED(1)])
   })
 
+  it('pids() names the process of the Session while it lives (worfy-polish ticket 183)', async () => {
+    const stub = new StubProcesses(() => 'exit-at-once')
+    stubs.push(stub)
+    const registry = new SessionRegistry(stub.wrap(fakeQueryFactory({ scriptsDir: join(scratch, 'scripts'), script: 'turn' })))
+    registries.push(registry)
+    const session = registry.start(repo, undefined, () => undefined)
+    await vi.waitFor(() => expect(session.pids()).toHaveLength(1), { timeout: ms(15_000) })
+    expect(() => process.kill(session.pids()[0]!, 0)).not.toThrow()
+    session.close()
+    await session.exited(5000)
+    expect(session.pids()).toEqual([])
+  })
+
   // A process that obeys its SIGTERM: the Session closed during the start closes it as soon as its
   // driver hands it over, so it ends at that SIGTERM, well before exited() would kill it at the limit.
   it('closes the process of a start still in progress once its driver answers: SIGTERM, not the SIGKILL at the limit', async () => {

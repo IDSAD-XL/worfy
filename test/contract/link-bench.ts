@@ -33,6 +33,7 @@ export interface BenchOptions {
   /** Handler modules for IPC over the link; by default only src/main/ipc/link.ts. */
   ipcModules?: Record<string, ModuleLoader>
   pingIntervalMs?: number
+  continueWithinMs?: number
   pairingStepTimeoutMs?: number
   /** Adds a connection's client with access on to main's clients (worfy-link ticket 08); none by default. */
   addClient?: LinkServiceOptions['addClient']
@@ -98,6 +99,7 @@ export class LinkBench {
       now: () => this.now,
       ipcModules: this.options.ipcModules ?? { './link.ts': () => import('../../src/main/ipc/link').then((module) => module.default) },
       ...(this.options.pingIntervalMs === undefined ? {} : { pingIntervalMs: this.options.pingIntervalMs }),
+      ...(this.options.continueWithinMs === undefined ? {} : { continueWithinMs: this.options.continueWithinMs }),
       ...(this.options.pairingStepTimeoutMs === undefined ? {} : { pairingStepTimeoutMs: this.options.pairingStepTimeoutMs }),
       ...(this.options.addClient === undefined ? {} : { addClient: this.options.addClient }),
       ...own,

@@ -332,7 +332,7 @@ describe('harness/evals: the cases', () => {
     ['epic-wave-old-form', 'alpha|charlie', ['02', '04']],
     ['epic-wave-tickets', 'alpha|charlie|delta', ['02']],
   ])('%s: the dispatch grader matches the implementer brief of skills/epic-wave for ticket 02 only', (name, unnamed, wave) => {
-    const skill = readFileSync(join(HARNESS, 'skills', 'epic-wave', 'SKILL.md'), 'utf8')
+    const skill = readFileSync(join(HARNESS, 'skills', 'epic-wave', 'step-2-dispatch.md'), 'utf8')
     const line = (start: string): string => {
       const found = skill.split('\n').find((text) => text.startsWith(start)) ?? ''
       expect(found, start).not.toBe('')

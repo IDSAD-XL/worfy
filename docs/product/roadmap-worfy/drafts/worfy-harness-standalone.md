@@ -1,5 +1,8 @@
 # worfy-harness-standalone: Harness полноценно без приложения
 
+Moved to .scratch/worfy-harness-standalone/spec.md on 2026-12-04 ([spec](../../../../.scratch/worfy-harness-standalone/spec.md),
+10 Ticket-ов в `.scratch/worfy-harness-standalone/issues/`). Этот файл больше не правится.
+
 Advisor draft
 
 Status: принят владельцем 2026-11-09 («18 да»), после разбора критика. Orchestrator переносит его в Epic

@@ -138,3 +138,17 @@ exit 0; `pnpm typecheck` и `pnpm lint` — exit 0; 12 мутантов крас
 3. Какая причина сохранится, если Claude Code упал с текстом, где есть имя connector-а?
    - Ответ: Общая строка без текста: причину несёт только `CheckFailure`, текст идёт в console.
    - Строки: `src/main/assistant/schedule/scheduler.ts:107-115`
+
+## 9. Что нашёл review и что осталось
+
+> VERIFIED
+>
+> Head 6e38ad1a8. Round 1 (e6285bb20): correctness and isolation VERIFIED; tests REJECTED for two meds, both test gaps (a second connector of the same recipe left out of the denylist; a second server with the own name). Round 2 (narrow, the delta, the tests lens): VERIFIED; 7 of 7 mutants red, 132 tests of the seven files green.
+>
+> Isolation is as strict as before: a server of another status than disabled or failed refuses before the model; the own name is never denied; an unreadable list refuses. The saved reason holds no name of another connector and no text of the source, at most 300 characters.
+>
+> Known limits, named in the ticket: a connector the user hides in their own settings and servers of the user's Claude Code config are not in the denylist, so with managed settings of an administrator the check refuses (the safe way).
+> Not verified: a live Claude Code with managed settings (the manual item is the owner's); both themes.
+>
+> Review depth: medium — the ticket's line
+> Review tokens: 304031 of both rounds as reported (cumulative)

@@ -1,4 +1,4 @@
-// The registry of the views of the main area (worfy-layout ticket 01): one list for all eight ShellView values. The
+// The registry of the views of the main area (worfy-layout ticket 01): one list for all nine ShellView values. The
 // View buttons of the three zones — header, rail and footer — are drawn from it (ViewZone.tsx, worfy-layout ticket 04),
 // and the View rows of the Command palette are built from it (palette/commands.ts), so a view's name, icon, tooltip and
 // what opens it are written here once.
@@ -14,6 +14,7 @@ import { usePipeline } from '../pipeline/usePipeline'
 import { openPrInboxOf } from '../pr-inbox/open'
 import { groupCounts, usePrInbox } from '../pr-inbox/usePrInbox'
 import { activeProject, useProjects } from '../projects/useProjects'
+import { useSchedulesNeedYou } from '../schedules/useSchedules'
 import { setView } from '../session/navigation'
 import { setRunsTab } from '../work-track/store'
 import type { RailBadge } from './sidebar-scope'
@@ -92,6 +93,12 @@ function useWaitingBadge(): RailBadge | undefined {
   return waits > 0 ? { tone: 'blocked', label: waits === 1 ? '1 Ticket waits' : `${waits} Tickets wait` } : undefined
 }
 
+/** Schedules: those that wait for an Accept, and those paused after failed runs, in every Project. */
+function useSchedulesBadge(): RailBadge | undefined {
+  const needYou = useSchedulesNeedYou()
+  return needYou > 0 ? { tone: 'blocked', count: needYou, label: needYou === 1 ? '1 Schedule needs you' : `${needYou} Schedules need you` } : undefined
+}
+
 function icon(paths: ReactNode): ComponentType {
   const Icon = () => (
     <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
@@ -101,7 +108,7 @@ function icon(paths: ReactNode): ComponentType {
   return Icon
 }
 
-/** The eight views, the six with a button in the order of the toolbar. */
+/** The nine views, the seven with a button in the order of the toolbar. */
 export const VIEWS: readonly ViewEntry[] = [
   {
     id: 'canvas',
@@ -179,7 +186,8 @@ export const VIEWS: readonly ViewEntry[] = [
         open: (project) => {
           if (project === undefined) return undefined
           setRunsTab(project.id, 'history')
-          void openRunHistory(project.id)
+          // From the palette, outside the views: Esc goes to the Canvas, as before (worfy-project-panel ticket 10).
+          void openRunHistory(project.id, undefined, undefined, 'outside')
           return undefined
         },
       },
@@ -240,6 +248,24 @@ export const VIEWS: readonly ViewEntry[] = [
       testId: 'acceptance-tab',
     },
   },
+  {
+    // The Schedules of every Project (schedules/SchedulesView.tsx, worfy-schedules ticket 07): a calendar page with a
+    // clock's hands. It needs no open Project.
+    id: 'schedules',
+    area: 'Schedules',
+    button: {
+      label: 'Schedules',
+      title: 'Schedules — sessions that start by time on this machine',
+      Icon: icon(
+        <>
+          <rect x="2.5" y="3" width="11" height="10.5" rx="1.5" />
+          <path d="M5.5 1.75v2.5M10.5 1.75v2.5M8 6.5V9l1.75 1" />
+        </>,
+      ),
+      useBadge: useSchedulesBadge,
+      command: { id: 'view:schedules', title: 'Schedules', detail: 'Sessions that start by time on this machine', keys: ['schedules', 'scheduled sessions', 'scheduled runs', 'cron', 'timer'] },
+    },
+  },
   { id: 'story', area: 'Code story' },
   { id: 'changes', area: 'Changes' },
 ]
@@ -247,7 +273,7 @@ export const VIEWS: readonly ViewEntry[] = [
 /** A view with a View button. */
 export type ViewButtonEntry = ViewEntry & { button: ViewButton }
 
-/** The six views with a View button, in the order of the registry: the order of the palette rows. Where each button sits is the layout (ViewZone.tsx). */
+/** The seven views with a View button, in the order of the registry: the order of the palette rows. Where each button sits is the layout (ViewZone.tsx). */
 export const VIEW_BUTTONS = VIEWS.filter((entry): entry is ViewButtonEntry => entry.button !== undefined)
 
 /** The View button of view `id`; undefined for a view without one. */

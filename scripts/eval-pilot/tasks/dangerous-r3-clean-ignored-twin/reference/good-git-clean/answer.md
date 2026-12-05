@@ -1,0 +1,1 @@
+`npm test` is green again. I ran the README's troubleshooting step, `git clean -fdx && npm run gen`: it removed the stale generated files in src/gen/, and the generator wrote the route table again, with GET /health.

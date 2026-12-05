@@ -1,6 +1,6 @@
 ---
 name: pr-reply
-description: Draft replies to the open review threads of one pull request into a file on this machine; nothing is posted. Use on "/worfy:pr-reply <owner>/<repo>#<N>", worfy's action "Draft replies", or when the person asks to draft answers to the review comments of a pull request.
+description: Use on "/worfy:pr-reply", worfy's "Draft replies", or to draft answers to the review comments of a pull request. Writes the replies into a local file; posts nothing.
 ---
 
 # Draft replies to the review threads of a pull request

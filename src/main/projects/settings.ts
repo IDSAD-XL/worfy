@@ -13,15 +13,19 @@ import {
   defaultProjectSettings,
   LATER_ACTIONS,
   migrateProjectSettings,
+  ownWordList,
+  projectMasking,
   projectSettingsSchema,
   savedProjectSettingsSchema,
   type HarnessKind,
   type HumanReviewSettings,
+  type ProjectMasking,
   type ProjectSettings,
   type ProjectSettingsInput,
 } from '../../shared/projects/action-templates'
 import type { ProjectRule } from '../../shared/assistant/duties'
 import type { ProjectIntegration } from '../../shared/integrations/types'
+import type { MaskingSettings } from '../../shared/masking/engine'
 import { currentHarness } from '../harness/locate'
 import { readJsonFile, writeJsonFile } from '../storage/json-file'
 
@@ -51,7 +55,8 @@ export function readProjectSettings(projectDataDir: string, harness: HarnessKind
  * `productWriteFolders` keep the saved list (worfy-polish ticket 82), and the folders of
  * `productWriteFoldersRemoved` leave it: "Save" sends the folders removed in the dialog, so one «Always
  * allow» added meanwhile stays. Settings without `prInbox` keep the saved one too (worfy-pr-inbox ticket 02):
- * a save that does not know the switch does not turn the PR inbox back on. The Integrations the Project uses (`integrations`, worfy-integrations ticket 03) always
+ * a save that does not know the switch does not turn the PR inbox back on. Settings without `masking` keep the saved
+ * one as well (worfy-prompt-privacy ticket 05). The Integrations the Project uses (`integrations`, worfy-integrations ticket 03) always
  * stay as saved: only writeProjectIntegrations changes them. So do the Assistant's rules (`assistantRules`, worfy-assistant
  * ticket 07): only writeProjectAssistantRules changes them.
  */
@@ -65,6 +70,8 @@ export function writeProjectSettings(projectDataDir: string, settings: ProjectSe
   const { productWriteFolders: listed, productWriteFoldersRemoved: removed = [], ...others } = rest
   const productWriteFolders = (listed ?? read().productWriteFolders)?.filter((folder) => !removed.includes(folder))
   const prInbox = askedInbox ?? read().prInbox
+  // Masking absent keeps the saved one (worfy-prompt-privacy ticket 05): a save that does not know it turns nothing off.
+  const masking = others.masking ?? read().masking
   // `integrations` of the input is never written here: only writeProjectIntegrations changes the field.
   const integrations = read().integrations
   writeJsonFile(settingsPath(projectDataDir), projectSettingsSchema, {
@@ -75,6 +82,7 @@ export function writeProjectSettings(projectDataDir: string, settings: ProjectSe
     ...(humanReview === undefined ? {} : { humanReview }),
     ...(productWriteFolders === undefined ? {} : { productWriteFolders }),
     ...(prInbox === undefined ? {} : { prInbox }),
+    ...(masking === undefined ? {} : { masking }),
     integrations,
     actionTemplates: { ...settings.actionTemplates, ...later },
   })
@@ -98,6 +106,37 @@ export function writeProjectIntegrations(projectDataDir: string, integrations: r
   const current = readProjectSettings(projectDataDir, harness)
   writeJsonFile(settingsPath(projectDataDir), projectSettingsSchema, { ...current, integrations: [...integrations] })
   return readProjectIntegrations(projectDataDir, harness)
+}
+
+/** The Masking of this Project (worfy-prompt-privacy ticket 05): DEFAULT_MASKING, off, until the person changes it. */
+export function readProjectMasking(projectDataDir: string, harness: HarnessKind = currentHarness().kind): ProjectMasking {
+  return projectMasking(readProjectSettings(projectDataDir, harness))
+}
+
+/**
+ * Where a Project's own word list is kept: the Masking store of worfy-prompt-privacy ticket 04 (src/main/masking/store.ts),
+ * a 0600 file in worfy's data folder, never the Project's settings.json (advisor's decision 6). This is the part of
+ * that store the settings use.
+ */
+export interface ProjectWordStore {
+  /** The list of Project `projectId`; empty when it has none. */
+  words(projectId: string): string[]
+  /** Saves the list; an empty one removes the Project's entry. */
+  setWords(projectId: string, words: readonly string[]): void
+}
+
+/** Saves the own word list of Project `projectId` as ownWordList keeps it, and answers it as saved. */
+export function writeProjectWords(store: ProjectWordStore, projectId: string, words: readonly string[]): string[] {
+  store.setWords(projectId, ownWordList(words))
+  return store.words(projectId)
+}
+
+/**
+ * The settings the Masking engine takes for this Project (src/shared/masking/engine.ts): level, categories and mode
+ * from settings.json, the own words from `store`. What Session.send reads before it masks a message (ticket 03).
+ */
+export function projectMaskingSettings(projectDataDir: string, projectId: string, store: ProjectWordStore, harness: HarnessKind = currentHarness().kind): MaskingSettings {
+  return { ...readProjectMasking(projectDataDir, harness), ownWords: store.words(projectId) }
 }
 
 /** The Assistant's rules of this Project (worfy-assistant ticket 07): empty for a file saved before the field. */

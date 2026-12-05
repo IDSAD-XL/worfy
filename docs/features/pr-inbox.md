@@ -125,13 +125,15 @@ chooses again only when the selected PR leaves the inbox. With one PR, that PR i
   of a Ticket an entry that is a verification path (CI files, the Harness, `CLAUDE.md` and the like), a folder or any
   glob — fail-closed, the owner's decision of 2026-11-29: a folder or a glob always needs the mark, a plain path only
   when it is a verification path or a folder above one (`.claude`, `.github`) — or one with no Ticket that changes such
-  a path. A line says what it changes (`Verification paths: adds .github/workflows/ci.yml to the
-  trail of worfy-x 07`) and **Allow verification change** writes the commit status `owner` success on the PR's head,
+  a path, or one that changes such a path by a trail entry older than it ([Gate](gate-and-github.md)). A line says what
+  it changes (`Verification paths: adds .github/workflows/ci.yml to the trail of worfy-x 07`, `… changes
+  scripts/ci/run.sh by an entry of the trail of worfy-x 07 older than its verification path`, or `… by the trail of
+  worfy-x 07, whose entry is not dated: <reason>`) and **Allow verification change** writes the commit status `owner` success on the PR's head,
   once. After it the line says `Allowed: the commit status owner is on <head>, and land may merge it`, and the button
   goes. A head that moved since the view read it is refused beside the button, and nothing is written; the line and
   the button are then of the new head. A Profile with no `github.account` shows a muted `Verification paths could not
   be read: …` line, with no button. A click that finds the PR
-  needs the mark no more (closed, or its change no longer touches such a path) writes nothing, and the strip goes. A new
+  needs the mark no more (closed, marked already, or its change no longer touches such a path) writes nothing, and the strip goes. A new
   push needs a new click: the mark is of one commit. A path outside the trail of the PR's own Ticket is never allowed
   this way. A PR whose head is not in the Project's checkout yet says `Verification paths: not known yet — …`, with no
   button: the view fetches nothing. A PR that needs no mark, or a Project with no Profile, shows nothing; a Linked
@@ -146,7 +148,7 @@ chooses again only when the selected PR leaves the inbox. With one PR, that PR i
 - **Conversation**: the last comments of the PR's conversation tab, when it has any.
 
 A comment reads as it does on GitHub: its body is GitHub-flavoured markdown — bold, italic, strikethrough, inline code,
-lists (nested and numbered), quotes, code blocks (without syntax colours), tables, task lists (read-only), headings
+lists (nested and numbered), quotes, code blocks (with Copy, no syntax colours), tables, task lists (read-only), headings
 sized for a comment, and horizontal rules; a single newline is a line break, as in a GitHub comment. A ```` ```suggestion ````
 block shows under the label "Suggested change", its lines as added lines; an empty one says "Delete the lines". `@login`
 and `@org/team` are links to the person or the team on GitHub, `#123` a link to that issue or PR of the PR's repository
@@ -477,7 +479,9 @@ draft: Start review is inactive there, and Review mode opens read only through *
 - Allow verification change (the fourth write of main): the strip asks `prInbox.verification` (`local`), which runs
   `land --verification <N>` of the Harness in the Project's folder of the PR's repository, with GH_TOKEN of the
   Profile's `github.account`. land answers one JSON line: the head, the PR's state, its `owner` status, the trail
-  extensions with verification paths, the verification paths of a PR with no Ticket, and whether it needs the mark;
+  extensions with verification paths, the verification paths of a PR with no Ticket, those whose trail entry predates
+  them (`predates`; null once the mark is on the head, so a view opened after the click shows no strip for such a PR), and
+  whether it needs the mark;
   the app keeps no second copy of the rule. It runs no `git fetch`: it reads the base branch at
   `refs/remotes/origin/<main>` as the periodic fetch of an open Project left it ([ADR-0107](../adr/0107-workflow-read-from-main-branch.md)),
   and a head that is not in the checkout is answered as not known yet (`unknown`); a folder with no Profile is answered

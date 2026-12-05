@@ -190,6 +190,11 @@ loop. Such a run stays cut off. Its status line says `cut off by restart · 14:0
 the Epic is inactive and a start of any run in the Project is refused. **Resume** continues the run as above. **Discard**
 ends it with `run-stopped` `discarded` (see below), and the next start begins a new run.
 
+**A paused Project.** A cut-off run of a [paused Project](projects.md#the-pause-of-a-project) does not go on by itself either: it stays cut off with
+"The Project is paused: the Run goes on when the Project is resumed", and Resume and Discard work. When the pause is
+lifted it goes on as above. A second restart during the pause decides by the hour rule anew. A run under way is not
+touched by the pause: it sends its next Waves, and its own Stop ends it.
+
 On a Linked machine, Resume and Discard need full access, as Start Autopilot does: `autopilot.resume` and
 `autopilot.discard` are write calls. With read-only access the line shows and the buttons do not.
 

@@ -5,10 +5,14 @@
 // starts from a chat (sharedChatStarts) run over the same Orchestrators and a stand-in Session
 // registry, Project list and workflow read (worfy-polish ticket 50). A run that waits for the busy
 // Orchestrator asks the app's Orchestrators what keeps it busy, and Start now takes it through them
-// (worfy-autopilot-queue ticket 07).
+// (worfy-autopilot-queue ticket 07). Each state the app's Autopilot publishes reaches the listeners of
+// src/main/autopilot/state-listeners.ts, the hub of Asks among them (worfy-project-panel ticket 04).
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { WAIT_MESSAGE } from '../../src/main/autopilot/chat-start'
 import type { AutopilotDeps } from '../../src/main/autopilot/run'
+import { onAutopilotState } from '../../src/main/autopilot/state-listeners'
+import type { JournalEvent } from '../../src/shared/autopilot/journal'
+import { autopilotResume, type AutopilotState } from '../../src/shared/ipc/autopilot'
 import type { HarnessKind } from '../../src/shared/projects/action-templates'
 
 vi.mock('electron', () => ({
@@ -20,6 +24,8 @@ vi.mock('electron', () => ({
 
 const stand = vi.hoisted(() => ({
   harness: 'plugin' as HarnessKind,
+  heldMayGo: vi.fn<(projectId: string) => void>(),
+  projects: { list: [] as { id: string }[], paused: new Set<string>(), listeners: new Set<() => void>() },
   orchestrators: {
     newUnattendedSession: vi.fn((projectId: string) => Promise.resolve({ projectId, sessionId: 'new-session' })),
     setUnattended: vi.fn<(projectId: string, unattended: boolean, approval?: unknown, options?: { waitForWork?: boolean }) => Promise<null>>(() => Promise.resolve(null)),
@@ -46,7 +52,7 @@ const stand = vi.hoisted(() => ({
   },
 }))
 
-vi.mock('../../src/main/agent/app-orchestrators', async (original) => ({ ...(await original<object>()), sharedOrchestrators: () => stand.orchestrators }))
+vi.mock('../../src/main/agent/app-orchestrators', async (original) => ({ ...(await original<object>()), sharedOrchestrators: () => stand.orchestrators, heldMayGo: stand.heldMayGo }))
 vi.mock('../../src/main/agent/app-registry', async (original) => ({
   ...(await original<object>()),
   sharedRegistry: () => ({
@@ -59,7 +65,15 @@ vi.mock('../../src/main/agent/app-registry', async (original) => ({
 }))
 vi.mock('../../src/main/projects/store', async (original) => ({
   ...(await original<object>()),
-  projectStore: () => ({ get: (id: string) => ({ id, name: 'Demo', path: '/nowhere/demo' }), list: () => [] }),
+  projectStore: () => ({
+    get: (id: string) => ({ id, name: 'Demo', path: '/nowhere/demo' }),
+    list: () => stand.projects.list,
+    paused: (id: string) => stand.projects.paused.has(id),
+    onChange: (listener: () => void) => {
+      stand.projects.listeners.add(listener)
+      return () => stand.projects.listeners.delete(listener)
+    },
+  }),
 }))
 vi.mock('../../src/main/workflow/reader', async (original) => ({
   ...(await original<object>()),
@@ -72,7 +86,7 @@ vi.mock('../../src/main/harness/locate', async (original) => ({
   currentHarness: () => ({ kind: stand.harness, binDir: '/nowhere', gateDir: '/nowhere', harnessHome: '/nowhere', checked: ['/nowhere', '/nowhere'] }),
 }))
 
-const { sharedAutopilot, sharedChatStarts } = await import('../../src/main/ipc/autopilot')
+const { autopilotHandlers, continueCutOffRuns, sharedAutopilot, sharedChatStarts } = await import('../../src/main/ipc/autopilot')
 
 /** What the app's Autopilot was built with. */
 const deps = (): AutopilotDeps => (sharedAutopilot() as unknown as { deps: AutopilotDeps }).deps
@@ -106,6 +120,90 @@ describe('the deps of the app\'s Autopilot (worfy-throughput ticket 52)', () => 
     expect(deps().harness()).toBe('plugin')
     stand.harness = 'legacy'
     expect(deps().harness()).toBe('legacy')
+  })
+})
+
+describe('the pause of a Project (worfy-polish ticket 183)', () => {
+  it("the Autopilot's pause is the Project store's, read on each call", () => {
+    expect(deps().paused?.('demo-00000183')).toBe(false)
+    stand.projects.paused.add('demo-00000183')
+    expect(deps().paused?.('demo-00000183')).toBe(true)
+    expect(deps().paused?.('demo-00000050')).toBe(false)
+    stand.projects.paused.clear()
+  })
+
+  it('a Run that stopped lets what the pause held go on; one that goes on does not', () => {
+    const state = { projectId: 'demo-00000183', epic: 'demo', status: 'running', wave: 1 } as never
+    deps().onChange?.(state)
+    expect(stand.heldMayGo).not.toHaveBeenCalled()
+    deps().onChange?.({ ...(state as object), status: 'stopped' } as never)
+    expect(stand.heldMayGo.mock.calls).toEqual([['demo-00000183']])
+  })
+
+  it('Resume of a Run cut off, gone on or refused: what the pause held beside it is asked of after it', async () => {
+    const order: string[] = []
+    stand.heldMayGo.mockImplementation((projectId) => void order.push(`asked ${projectId}`))
+    const state = { projectId: 'demo-00000183', status: 'running' }
+    const resumeCutOff = vi.fn(() => Promise.resolve(state as never))
+    const resume = autopilotHandlers(() => ({ resumeCutOff, state: () => state }) as never).find((handler) => handler.channel === autopilotResume)!
+    const press = () => resume.handle({ projectId: 'demo-00000183' } as never, { event: {} as never })
+    resumeCutOff.mockImplementationOnce(() => (order.push('resumed'), Promise.resolve(state as never)))
+    expect(await press()).toEqual(state)
+    expect(order).toEqual(['resumed', 'asked demo-00000183'])
+    resumeCutOff.mockRejectedValueOnce(new Error('A Run goes on already'))
+    await expect(press()).rejects.toThrow('A Run goes on already')
+    expect(order).toEqual(['resumed', 'asked demo-00000183', 'asked demo-00000183'])
+    stand.heldMayGo.mockReset()
+  })
+
+  it('each change of the Projects, a lift among them, asks of each whether its held Run goes on', async () => {
+    stand.projects.list = [{ id: 'demo-00000183' }, { id: 'demo-00000050' }]
+    const continued = vi.spyOn(sharedAutopilot(), 'continueCutOff').mockResolvedValue({} as never)
+    const lifted = vi.spyOn(sharedAutopilot(), 'pauseLifted').mockResolvedValue({} as never)
+    await continueCutOffRuns()
+    expect(continued.mock.calls).toEqual([['demo-00000183'], ['demo-00000050']])
+    expect(lifted).not.toHaveBeenCalled()
+    // Whether a Run has a claim on the Orchestrator is known of each from here on.
+    expect(stand.heldMayGo.mock.calls).toEqual([['demo-00000183'], ['demo-00000050']])
+    for (const listener of stand.projects.listeners) listener()
+    expect(lifted.mock.calls).toEqual([['demo-00000183'], ['demo-00000050']])
+    // A Run that went on there took the Orchestrator of what the pause held beside it; one that could not go is asked of as well.
+    await vi.waitFor(() => expect(stand.heldMayGo.mock.calls.slice(2)).toEqual([['demo-00000183'], ['demo-00000050']]))
+    stand.heldMayGo.mockClear()
+    vi.spyOn(console, 'error').mockImplementationOnce(() => undefined).mockImplementationOnce(() => undefined)
+    lifted.mockRejectedValue(new Error('the lift failed'))
+    for (const listener of stand.projects.listeners) listener()
+    await vi.waitFor(() => expect(stand.heldMayGo.mock.calls).toEqual([['demo-00000183'], ['demo-00000050']]))
+    stand.projects.list = []
+    continued.mockRestore()
+    lifted.mockRestore()
+  })
+})
+
+describe('a state the app\'s Autopilot publishes reaches the hub of Asks (worfy-project-panel ticket 04)', () => {
+  it('a Run a restart cut off, left so at the start without a journal line, is told to an onAutopilotState listener with its Project', async () => {
+    const projectId = 'demo-00000004'
+    const run = '2026-12-04T08-00-00-000Z-0c0ffe'
+    const at = new Date(Date.now() - 60_000).toISOString()
+    // The newest Run of the journal was cut off by a quit; the Project is paused, so the start leaves it cut off.
+    const cut = [
+      { kind: 'run-started', at, run, project: projectId, epic: 'demo' },
+      { kind: 'run-suspended', at, run, project: projectId, epic: 'demo', cause: 'quit', wave: 0, tickets: [], wait: null },
+    ] as unknown as JournalEvent[]
+    const pastRuns = vi.spyOn(deps(), 'pastRuns').mockResolvedValue([cut])
+    stand.projects.paused.add(projectId)
+    vi.spyOn(console, 'warn').mockImplementationOnce(() => undefined)
+    const heard: AutopilotState[] = []
+    const stop = onAutopilotState((state) => void heard.push(state))
+    try {
+      const state = await sharedAutopilot().continueCutOff(projectId)
+      expect(state).toMatchObject({ projectId, cutOff: { after: 'quit' } })
+      expect(heard.map((told) => [told.projectId, told.cutOff?.after])).toEqual([[projectId, 'quit']])
+    } finally {
+      stop()
+      stand.projects.paused.clear()
+      pastRuns.mockRestore()
+    }
   })
 })
 

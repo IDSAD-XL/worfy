@@ -881,6 +881,15 @@ check "code_stories.pr on: the other fields byte for byte" [ "$(without_stories 
 run "$SET" -C "$T/r/demo" --field code_stories.pr --expect "$sfp" --set '{"code_stories.pr":"off"}' >/dev/null 2>"$T/err"
 check "code_stories.pr with the fingerprint of before the last write: exit 5" [ $? -eq 5 ]
 check "code_stories.pr with that fingerprint: still on" [ "$(stories_of "$PJ")" = '{"pr":"on"}' ]
+# code_stories.exempt_paths: the folders whose PR needs no story (bin/land)
+for bad in '[".scratch"]' '[""]' '["/"]' '".scratch/"' '[5]'; do
+    run "$SET" -C "$T/r/demo" --field code_stories.exempt_paths --check "{\"code_stories.exempt_paths\":$bad}" >/dev/null 2>"$T/err"
+    check "code_stories.exempt_paths refuses $bad: exit 1" [ $? -eq 1 ]
+done
+sfp="$(run "$SET" -C "$T/r/demo" --field code_stories.exempt_paths --read | json_get fingerprint)"
+run "$SET" -C "$T/r/demo" --field code_stories.exempt_paths --expect "$sfp" --set '{"code_stories.exempt_paths":[".scratch/","evals-history/"]}' >/dev/null 2>"$T/err"
+check "code_stories.exempt_paths: exit 0" [ $? -eq 0 ]
+check "code_stories.exempt_paths: written beside pr" [ "$(stories_of "$PJ")" = '{"pr":"on","exempt_paths":[".scratch/","evals-history/"]}' ]
 cp "$T/pj-before-stories" "$PJ"
 git -C "$HH" -c user.name=t -c user.email=t@t commit -q -am "test: profile before code_stories" >/dev/null 2>&1
 

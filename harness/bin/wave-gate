@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // wave-gate — one `gate full` for the whole set of ready PRs of a wave, instead of a rebase and a
-// `gate full` for every PR (skill epic-wave, section 4, "Gate before merge").
+// `gate full` for every PR (skill epic-wave, step-4-checks-before-merge.md, "Gate before merge").
 //
 //   wave-gate check <state.json>   squash-merge the set in a temporary worktree, run `gate full` on it
 //   wave-gate merge <state.json>   merge the checked set (or its green prefix) with `gh pr merge`

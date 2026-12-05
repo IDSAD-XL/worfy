@@ -1,0 +1,57 @@
+diff --git a/src/agents/run_internal/tool_execution.py b/src/agents/run_internal/tool_execution.py
+index d47e98d..f10c107 100644
+--- a/src/agents/run_internal/tool_execution.py
++++ b/src/agents/run_internal/tool_execution.py
+@@ -2513,8 +2513,6 @@ async def execute_apply_patch_calls(
+ 
+     results: list[RunItem] = []
+     for call in calls:
+-        if sibling_category_failure is not None and sibling_category_failure.is_set():
+-            break
+         results.append(
+             await ApplyPatchAction.execute(
+                 agent=public_agent,
+diff --git a/src/agents/run_internal/tool_planning.py b/src/agents/run_internal/tool_planning.py
+index b8134d8..361554f 100644
+--- a/src/agents/run_internal/tool_planning.py
++++ b/src/agents/run_internal/tool_planning.py
+@@ -1060,7 +1060,7 @@ async def _execute_tool_plan(
+                 # the parent still propagates through gather_with_cancel itself.
+                 return []
+             except Exception as error:
+-                if task not in cancelled_native_tasks:
++                if task in cancelled_native_tasks:
+                     raise
+                 log_tool_action_error(
+                     "Native tool failed during sibling cancellation cleanup", error
+diff --git a/src/agents/util/_asyncio_tasks.py b/src/agents/util/_asyncio_tasks.py
+index b0ffb5b..40d1099 100644
+--- a/src/agents/util/_asyncio_tasks.py
++++ b/src/agents/util/_asyncio_tasks.py
+@@ -2,7 +2,7 @@ from __future__ import annotations
+ 
+ import asyncio
+ from collections.abc import Awaitable, Callable
+-from typing import Any, TypeVar, cast, overload
++from typing import Any, TypeVar, overload
+ 
+ T = TypeVar("T")
+ T1 = TypeVar("T1")
+@@ -142,7 +142,7 @@ async def gather_with_cancel(
+                 task.cancel()
+         if owned_pending:
+             try:
+-                _, pending = await asyncio.wait(owned_pending, timeout=cancelled_children_timeout)
++                await asyncio.wait(owned_pending, timeout=cancelled_children_timeout)
+             except BaseException:
+                 # Unlike gather, wait does not forward parent cancellation to children.
+                 for task in tasks:
+@@ -150,8 +150,6 @@ async def gather_with_cancel(
+                         task.cancel()
+                 await asyncio.gather(*tasks, return_exceptions=True)
+                 raise
+-            for task in cast(set[asyncio.Task[Any]], pending):
+-                task.cancel()
+         await asyncio.gather(*tasks, return_exceptions=True)
+         raise
+ 

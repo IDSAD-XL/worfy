@@ -47,4 +47,12 @@ export interface HistoryPart {
    * Session. A Vendor without it keeps no token history of its past Sessions.
    */
   usage?(id: string): Promise<HistoryUsage | null>
+  /**
+   * Copies the conversation of the Session `id` of the folder `cwd` into a new Session, up to the message of the
+   * record `messageUuid`, that message included («Fork from here», worfy-polish ticket 180); answers the new
+   * Session's id. The source stays as it is and no agent is started. Rejects in words of FORK_REFUSALS
+   * (src/shared/ipc/sessions.ts), with nothing written, when there is no such transcript or no message to fork
+   * from. A Vendor without it cannot fork.
+   */
+  fork?(id: string, cwd: string, messageUuid: string): Promise<string>
 }

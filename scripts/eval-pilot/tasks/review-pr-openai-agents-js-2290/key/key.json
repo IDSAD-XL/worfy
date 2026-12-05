@@ -1,0 +1,45 @@
+{
+  "defects": [
+    {
+      "path": "packages/agents-core/src/handoff.ts",
+      "line": 299,
+      "kind": "logic",
+      "words": [
+        "override",
+        "clone",
+        "ignore",
+        "drops",
+        "lost",
+        "not copied"
+      ],
+      "why": "Handoff.clone() copies this.errorFunction and ignores overrides.errorFunction, so a clone cannot set or replace its error callback, unlike every other overridable field."
+    },
+    {
+      "path": "packages/agents-core/src/handoff.ts",
+      "line": 432,
+      "kind": "error handling",
+      "words": [
+        "&&",
+        "||",
+        "never",
+        "both",
+        "fatal",
+        "always false"
+      ],
+      "why": "The fatal-error check now needs an error that is both an abort and an async schema-validation failure, which never happens, so neither is marked fatal and errorFunction turns a cancelled or misconfigured input parse into model feedback instead of propagating it."
+    },
+    {
+      "path": "packages/agents-core/src/runner/toolExecution.ts",
+      "line": 2827,
+      "kind": "race",
+      "words": [
+        "abort",
+        "cancel",
+        "signal",
+        "throwifaborted",
+        "race"
+      ],
+      "why": "The abort signal is no longer checked after awaiting errorFunction, so a run cancelled while the callback runs still records the feedback and continues to the next turn."
+    }
+  ]
+}

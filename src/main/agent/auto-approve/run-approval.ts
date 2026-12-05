@@ -33,6 +33,9 @@
 // it is seen, and so is the scratchpad and the TMPDIR of the process. A list that cannot be read
 // approves nothing: an empty one would turn off the hard denies of other worktrees. A command whose
 // shell folder the Vendor did not tell is not judged in another folder.
+//
+// The judging of a request (policyJudge) is also that of a scheduled run, with its own roots
+// (src/main/schedules/approval.ts, worfy-schedules ticket 13).
 import { execFile } from 'node:child_process'
 import { randomBytes } from 'node:crypto'
 import { mkdir, readdir, readFile, realpath, stat } from 'node:fs/promises'
@@ -328,7 +331,7 @@ export async function readGitFacts(folder: string, env: NodeJS.ProcessEnv): Prom
  * worktree that fails it reads another repository's config and hooks. (A `.git` file that names a folder out of
  * `<checkout>/.git/worktrees/` the policy refuses itself: ownRepository.)
  */
-async function sharesGitDir(path: string, common: string, platform: NodeJS.Platform): Promise<boolean> {
+export async function sharesGitDir(path: string, common: string, platform: NodeJS.Platform): Promise<boolean> {
   const named = /^gitdir: (.+)$/.exec((await firstLine(join(path, '.git'))) ?? '')?.[1]
   if (named === undefined) return false
   const gitDir = resolve(path, named)
@@ -359,7 +362,7 @@ export async function readCheckouts(root: string, env: NodeJS.ProcessEnv): Promi
 }
 
 /** Whether `a` and `b` name one folder; without case on macOS and Windows. */
-function samePath(a: string, b: string, platform: NodeJS.Platform): boolean {
+export function samePath(a: string, b: string, platform: NodeJS.Platform): boolean {
   const key = (path: string): string => (platform === 'darwin' || platform === 'win32' ? resolve(path).toLowerCase() : resolve(path))
   return key(a) === key(b)
 }
@@ -395,6 +398,11 @@ export interface LaunchApproval {
   judge(request: ApprovalRequest, at: ApprovalAt): Promise<Decision>
   /** Whether a parked request may wait for the owner now: not while the run stops (worfy-auto-approve ticket 07); absent: it may. */
   parks?(): boolean
+  /**
+   * A scheduled run's answer about a push (src/main/schedules/approval.ts, judgePush; worfy-schedules ticket 06), which
+   * the Claude driver's hook asks before it puts the push to the owner. Absent: any other run; the hook asks nothing.
+   */
+  judgePush?(request: ApprovalRequest, at: ApprovalAt): Promise<{ answer: 'refuse' | 'ask'; decision: Decision }>
 }
 
 /** One run's side of the policy (openRunApproval). */
@@ -417,10 +425,10 @@ export interface RunApproval {
   close(): Promise<void>
 }
 
-export interface RunApprovalOptions {
+/** Where a run's requests are judged (policyJudge): the Project, the app and the environment of the Session's shell. */
+export interface JudgeSource {
   /** The Project's root: the repository the run reads, its `.scratch`. */
   root: string
-  epic: string
   /** worfy's data folder (WORFY_DATA_DIR). */
   dataDir: string
   harnessHome: string | null
@@ -431,7 +439,19 @@ export interface RunApprovalOptions {
   /** The live Sessions (the app's SessionRegistry). */
   sessions: { list(): ReadonlyArray<Pick<SessionInfo, 'sessionId' | 'cwd'>> }
   platform?: NodeJS.Platform
+}
+
+export interface RunApprovalOptions extends JudgeSource {
+  epic: string
   now?: () => Date
+}
+
+/** The roots of one request, besides the scratchpad its Session names (ApprovalAt.scratchpad). */
+export interface RequestRoots {
+  worktrees: readonly string[]
+  scratch: string | null
+  /** The run's folder for temporary files. */
+  runTemp: string
 }
 
 const COMMAND_TOOLS = new Set(['Bash', 'commandExecution'])
@@ -464,23 +484,112 @@ export async function sweepRunTemps(dataDir: string, before: Date = new Date()):
   }
 }
 
-/** Starts the policy's side of one run; throws when it cannot (the run then goes without a policy). */
-export async function openRunApproval(options: RunApprovalOptions): Promise<RunApproval> {
-  const platform = options.platform ?? process.platform
+/** The environment git runs in for the reads of `source`. */
+export const readsEnv = (source: JudgeSource): NodeJS.ProcessEnv => source.gitEnv ?? { ...source.shellEnv, GIT_CONFIG_PARAMETERS }
+
+/**
+ * Judges the requests of one run by the approval policy, each with the roots `rootsAt` gives it. The real paths of
+ * `start` are recorded now; a worktree, the run's folder and the scratchpad not among them, the first time a request has
+ * it. A `.scratch` is recorded only here, so one that is not in `start` is no root.
+ */
+export function policyJudge(source: JudgeSource, start: readonly string[], rootsAt: (checkouts: readonly Checkout[], at: ApprovalAt) => RequestRoots): (request: ApprovalRequest, at: ApprovalAt) => Promise<Decision> {
+  const platform = source.platform ?? process.platform
   const win = platform === 'win32'
-  const gitEnv: NodeJS.ProcessEnv = options.gitEnv ?? { ...options.shellEnv, GIT_CONFIG_PARAMETERS }
-  const facts = await readGitFacts(options.root, gitEnv)
-  const run = makeRunId((options.now ?? (() => new Date()))(), randomBytes(RUN_ID_SUFFIX_LENGTH / 2).toString('hex'))
-  const runTemp = join(runTempsDir(options.dataDir), run)
-  await mkdir(runTemp, { recursive: true })
-  const environment: Readonly<Record<string, string>> = { TMPDIR: runTemp, ...gitEnvironment(facts.hooksActive) }
-  const scratch = join(options.root, '.scratch')
-  const recorded: Record<string, string> = recordRoots([scratch, runTemp], platform)
+  const gitEnv = readsEnv(source)
+  const recorded: Record<string, string> = recordRoots(start, platform)
   /** Records a root the first time it is seen: its real path now is the one later requests are held to. */
   const record = (path: string | null | undefined): void => {
     const normal = path === null || path === undefined ? null : normalizePath(path, win)
     if (normal !== null && !(normal in recorded)) Object.assign(recorded, recordRoots([normal], platform))
   }
+  return async (request, at) => {
+    if (at.cwd === null && COMMAND_TOOLS.has(request.tool)) return refusal('no-cwd')
+    const checkouts = await readCheckouts(source.root, gitEnv)
+    if (checkouts === null) return refusal('no-checkouts')
+    const { worktrees, scratch, runTemp } = rootsAt(checkouts, at)
+    for (const path of [...worktrees, at.scratchpad, runTemp]) record(path)
+    const env: Readonly<Record<string, string | undefined>> = at.env ?? { ...source.shellEnv, ...at.started }
+    const context: PolicyContext = {
+      platform,
+      cwd: at.cwd ?? source.root,
+      env,
+      known: at.known === undefined ? undefined : new Set(at.known),
+      worktrees,
+      scratch,
+      runTemp,
+      scratchpad: at.scratchpad,
+      dataDir: source.dataDir,
+      harnessHome: source.harnessHome,
+      sessionId: at.sessionId,
+      sessions: source.sessions,
+      checkouts,
+      // Not read: a request that neither writes nor runs git is decided without them.
+      defaultBranch: 'main',
+      rebaseUpdateRefs: null,
+      remotes: null,
+      hooksPath: null,
+      hooksActive: null,
+      recordedRoots: { ...recorded },
+    }
+    const needs = gitNeeds(request, context)
+    if (!needs.writes && needs.git.length === 0) return judge(request, context)
+    const now = await readGitFacts(source.root, gitEnv).catch(() => null)
+    if (now === null) return refusal('no-git-facts')
+    // Each checkout is read once per request, and only when it may see config of its own.
+    const reads = new Map<string, Promise<GitFacts | null>>()
+    const read = (folder: string): Promise<GitFacts | null> => {
+      const known = reads.get(folder) ?? readGitFacts(folder, gitEnv).catch(() => null)
+      reads.set(folder, known)
+      return known
+    }
+    // Whether each worktree keeps its git folder in the Project's, checked once per request from the files.
+    const shares = new Map<string, Promise<boolean>>()
+    const sharing = (checkout: string): Promise<boolean> => {
+      const known = shares.get(checkout) ?? (now.commonDir === null ? Promise.resolve(false) : sharesGitDir(checkout, now.commonDir, platform))
+      shares.set(checkout, known)
+      return known
+    }
+    const factsOf = async (folder: string): Promise<GitFacts | null> => {
+      const checkout = checkoutOf(folder, checkouts, platform)
+      // Outside every checkout git is never approved: nothing to read there.
+      if (checkout === null) return null
+      if (samePath(checkout, source.root, platform)) return now
+      // A worktree whose git folder is not the Project's reads another config and other hooks: not known, so git there
+      // is parked (git-hooks).
+      if (!(await sharing(checkout))) return null
+      return now.checkoutConfig ? read(checkout) : now
+    }
+    const folders = [...new Set([...(needs.writes && now.checkoutConfig ? worktrees : []), ...needs.git])]
+    const found = await Promise.all(folders.map(factsOf))
+    const facts = new Map(folders.map((folder, n) => [folder, found[n] ?? null]))
+    const decision = judge(request, {
+      ...context,
+      defaultBranch: now.defaultBranch,
+      rebaseUpdateRefs: now.rebaseUpdateRefs,
+      remotes: now.remotes,
+      hooksPath: now.hooksPath,
+      hooksActive: now.hooksActive,
+      configFiles: now.configFiles,
+      gitFacts: facts,
+    })
+    const hooksOff = [now, ...needs.git.map((folder) => facts.get(folder) ?? null)].every((each) => each?.hooksActive === false)
+    // A variable of the run's git environment counts only when each command surely gets it (ApprovalAt.known): Codex
+    // pins them, but an include_only of the owner's drops them from the command's shell (worfy-auto-approve ticket 14).
+    const gets = (name: string): string | undefined => (at.known === undefined || at.known.includes(name) ? at.started[name] : undefined)
+    const gitSafe = gets('GIT_CONFIG_PARAMETERS') === GIT_CONFIG_PARAMETERS && (hooksOff || gets('GIT_NO_LAZY_FETCH') === '1')
+    if (decision.outcome === 'allow' && !gitSafe && decision.rule.split('+').includes(GIT_RULE)) return { outcome: 'park', rule: 'git-without-run-environment', hint: null, targets: decision.targets }
+    return decision
+  }
+}
+
+/** Starts the policy's side of one run; throws when it cannot (the run then goes without a policy). */
+export async function openRunApproval(options: RunApprovalOptions): Promise<RunApproval> {
+  const facts = await readGitFacts(options.root, readsEnv(options))
+  const run = makeRunId((options.now ?? (() => new Date()))(), randomBytes(RUN_ID_SUFFIX_LENGTH / 2).toString('hex'))
+  const runTemp = join(runTempsDir(options.dataDir), run)
+  await mkdir(runTemp, { recursive: true })
+  const environment: Readonly<Record<string, string>> = { TMPDIR: runTemp, ...gitEnvironment(facts.hooksActive) }
+  const scratch = join(options.root, '.scratch')
   let wave: string[] = []
   let waveEpic = options.epic
   return {
@@ -492,89 +601,14 @@ export async function openRunApproval(options: RunApprovalOptions): Promise<RunA
       wave = [...tickets]
       waveEpic = epic ?? options.epic
     },
-    judge: async (request, at) => {
-      if (at.cwd === null && COMMAND_TOOLS.has(request.tool)) return refusal('no-cwd')
-      const checkouts = await readCheckouts(options.root, gitEnv)
-      if (checkouts === null) return refusal('no-checkouts')
+    judge: policyJudge(options, [scratch, runTemp], (checkouts, at) => {
       // shortcut: the Wave's worktrees are found by the branch `<epic>/<NN>`, the default of the Profile's
       // tickets.branch; redo when a Project with another template runs Autopilot with Auto-approval.
       const branches = new Set(wave.map((ticket) => `${waveEpic}/${ticket}`))
       const worktrees = checkouts.filter((checkout) => checkout.branch !== null && branches.has(checkout.branch)).map((checkout) => checkout.path)
       // The folder for temporary files of this process: the one it started with, also another run's.
-      const temp = at.started['TMPDIR'] ?? runTemp
-      for (const path of [...worktrees, at.scratchpad, temp]) record(path)
-      const env: Readonly<Record<string, string | undefined>> = at.env ?? { ...options.shellEnv, ...at.started }
-      const context: PolicyContext = {
-        platform,
-        cwd: at.cwd ?? options.root,
-        env,
-        known: at.known === undefined ? undefined : new Set(at.known),
-        worktrees,
-        scratch,
-        runTemp: temp,
-        scratchpad: at.scratchpad,
-        dataDir: options.dataDir,
-        harnessHome: options.harnessHome,
-        sessionId: at.sessionId,
-        sessions: options.sessions,
-        checkouts,
-        // Not read: a request that neither writes nor runs git is decided without them.
-        defaultBranch: 'main',
-        rebaseUpdateRefs: null,
-        remotes: null,
-        hooksPath: null,
-        hooksActive: null,
-        recordedRoots: { ...recorded },
-      }
-      const needs = gitNeeds(request, context)
-      if (!needs.writes && needs.git.length === 0) return judge(request, context)
-      const now = await readGitFacts(options.root, gitEnv).catch(() => null)
-      if (now === null) return refusal('no-git-facts')
-      // Each checkout is read once per request, and only when it may see config of its own.
-      const reads = new Map<string, Promise<GitFacts | null>>()
-      const read = (folder: string): Promise<GitFacts | null> => {
-        const known = reads.get(folder) ?? readGitFacts(folder, gitEnv).catch(() => null)
-        reads.set(folder, known)
-        return known
-      }
-      // Whether each worktree keeps its git folder in the Project's, checked once per request from the files.
-      const shares = new Map<string, Promise<boolean>>()
-      const sharing = (checkout: string): Promise<boolean> => {
-        const known = shares.get(checkout) ?? (now.commonDir === null ? Promise.resolve(false) : sharesGitDir(checkout, now.commonDir, platform))
-        shares.set(checkout, known)
-        return known
-      }
-      const factsOf = async (folder: string): Promise<GitFacts | null> => {
-        const checkout = checkoutOf(folder, checkouts, platform)
-        // Outside every checkout git is never approved: nothing to read there.
-        if (checkout === null) return null
-        if (samePath(checkout, options.root, platform)) return now
-        // A worktree whose git folder is not the Project's reads another config and other hooks: not known, so git there
-        // is parked (git-hooks).
-        if (!(await sharing(checkout))) return null
-        return now.checkoutConfig ? read(checkout) : now
-      }
-      const folders = [...new Set([...(needs.writes && now.checkoutConfig ? worktrees : []), ...needs.git])]
-      const found = await Promise.all(folders.map(factsOf))
-      const facts = new Map(folders.map((folder, n) => [folder, found[n] ?? null]))
-      const decision = judge(request, {
-        ...context,
-        defaultBranch: now.defaultBranch,
-        rebaseUpdateRefs: now.rebaseUpdateRefs,
-        remotes: now.remotes,
-        hooksPath: now.hooksPath,
-        hooksActive: now.hooksActive,
-        configFiles: now.configFiles,
-        gitFacts: facts,
-      })
-      const hooksOff = [now, ...needs.git.map((folder) => facts.get(folder) ?? null)].every((each) => each?.hooksActive === false)
-      // A variable of the run's git environment counts only when each command surely gets it (ApprovalAt.known): Codex
-      // pins them, but an include_only of the owner's drops them from the command's shell (worfy-auto-approve ticket 14).
-      const gets = (name: string): string | undefined => (at.known === undefined || at.known.includes(name) ? at.started[name] : undefined)
-      const gitSafe = gets('GIT_CONFIG_PARAMETERS') === GIT_CONFIG_PARAMETERS && (hooksOff || gets('GIT_NO_LAZY_FETCH') === '1')
-      if (decision.outcome === 'allow' && !gitSafe && decision.rule.split('+').includes(GIT_RULE)) return { outcome: 'park', rule: 'git-without-run-environment', hint: null, targets: decision.targets }
-      return decision
-    },
+      return { worktrees, scratch, runTemp: at.started['TMPDIR'] ?? runTemp }
+    }),
     close: () => removeTreeAsync(runTemp),
   }
 }

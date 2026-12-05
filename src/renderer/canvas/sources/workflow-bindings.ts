@@ -14,23 +14,28 @@
 //                                         Epic on the done shelf (worfy-canvas ticket 02), which
 //                                         has no frame, a child of the shelf at its chip's left edge
 //
+// The same Bindings give each Ticket's card the agents bound to it, for the status line on the card
+// (worfy-agent-activity ticket 06, ticketAgentsOf and ../ticket-agent-line.ts).
+//
 // None of these Nodes is a Layout Node: they are computed from the manual Bindings, the signals in
 // the transcripts and the workflow model (binding/store.ts). React Flow needs a parent before its
 // children, and node sources are drawn in the order of their file names: this file's name sorts
 // after epics.ts and subagents.ts, whose Nodes these anchors hang from.
-import { useMemo } from 'react'
+import { useEffect, useMemo } from 'react'
 import { useStore } from '@xyflow/react'
 import { bindingWorkflowOf, type Binding } from '../../../shared/binding/resolve'
 import { agentKey } from '../../../shared/ipc/bindings'
 import { DONE_SHELF_ID, epicNodeId, onThePlane, SUBAGENT_KIND, ticketNodeId } from '../../../shared/layout/derived'
 import type { Layout, LayoutNode } from '../../../shared/layout/types'
 import { resolveAgentBindings, useManualBindings, useSessionSignals } from '../../binding/store'
+import { subagentLineKey } from '../../claude-home/subagents'
 import { useClaudeHome } from '../../claude-home/useClaudeHome'
 import { useProjects } from '../../projects/useProjects'
 import { useWorkflow } from '../../workflow/useWorkflow'
 import { SHELF_CHIP_HEIGHT, TICKET_WIDTH } from '../epic-layout'
 import type { NodeSource, NodeSourceContext } from '../extensions'
 import type { CanvasFlowNode } from '../nodes'
+import { setTicketAgents, ticketKey, type BoundAgent } from '../ticket-agent-line'
 
 export const BINDING_ANCHOR_KIND = 'binding-anchor'
 /** Where on an agent's Node, and on a Ticket's right edge, a line starts or ends (their header row). */
@@ -89,6 +94,26 @@ export interface PresentSubagent {
   agentId: string
   /** Its status is `running`. */
   running: boolean
+  /** The id its steps name it by (subagentLineKey): its Agent call's, or a Codex Subagent's own; absent when unknown. */
+  lineKey?: string | undefined
+}
+
+/**
+ * The agents bound to each Ticket that may work on it now, by `<epic>/<num>` (worfy-agent-activity ticket 06): every
+ * Session bound to a Ticket — whether its turn runs is known only from main's view of it (ticket-agent-line.ts) — and
+ * each running Subagent on the Canvas bound to one. Agents bound to an Epic are left out: they work on no one Ticket.
+ */
+export function ticketAgentsOf(bindings: ReadonlyMap<string, Binding>, subagents: readonly PresentSubagent[]): Record<string, BoundAgent[]> {
+  const byTicket: Record<string, BoundAgent[]> = {}
+  const add = (binding: Binding | undefined, agent: BoundAgent) => {
+    if (binding?.target.kind !== 'ticket') return
+    const key = ticketKey(binding.target.epic, binding.target.num)
+    ;(byTicket[key] ??= []).push(agent)
+  }
+  for (const [key, binding] of bindings) if (!key.includes('/')) add(binding, { sessionId: key, agentId: null, lineKey: null })
+  for (const subagent of subagents)
+    if (subagent.running && subagent.lineKey !== undefined) add(bindings.get(agentKey(subagent.sessionId, subagent.agentId)), { sessionId: subagent.sessionId, agentId: subagent.agentId, lineKey: subagent.lineKey })
+  return byTicket
 }
 
 function anchor(id: string, parentId: string, x: number, y: number, data: BindingAnchorData): CanvasFlowNode {
@@ -169,15 +194,30 @@ export function buildBindingAnchors({ projectId, layout, bindings, epics, shelf,
 const EMPTY: readonly CanvasFlowNode[] = []
 const last = new Map<string, { signature: string; nodes: readonly CanvasFlowNode[] }>()
 
-/** "<nodeId>\t<sessionId>\t<agentId>\t<status>" per Subagent Node on the Canvas, one per line; a string so the selector result compares by value. */
-function presentSubagents(nodeLookup: ReadonlyMap<string, { type?: string | undefined; data: Record<string, unknown> }>): string {
+/** "<nodeId>\t<sessionId>\t<agentId>\t<status>\t<lineKey>" per Subagent Node on the Canvas, one per line; a string so the selector result compares by value. */
+export function presentSubagents(nodeLookup: ReadonlyMap<string, { type?: string | undefined; data: Record<string, unknown> }>): string {
   const lines: string[] = []
   for (const [id, node] of nodeLookup) {
     if (node.type !== SUBAGENT_KIND) continue
-    const data = ((node.data as Partial<CanvasFlowNode['data']>).node?.data ?? {}) as { variant?: unknown; sessionId?: unknown; agent?: { agentId?: unknown; status?: unknown } | null }
-    if (data.variant === 'agent' && typeof data.sessionId === 'string' && typeof data.agent?.agentId === 'string') lines.push(`${id}\t${data.sessionId}\t${data.agent.agentId}\t${String(data.agent.status)}`)
+    const data = ((node.data as Partial<CanvasFlowNode['data']>).node?.data ?? {}) as {
+      variant?: unknown
+      sessionId?: unknown
+      agent?: { agentId?: unknown; status?: unknown; toolUseId?: unknown } | null
+    }
+    if (data.variant !== 'agent' || typeof data.sessionId !== 'string' || typeof data.agent?.agentId !== 'string') continue
+    const lineKey = subagentLineKey({ toolUseId: typeof data.agent.toolUseId === 'string' ? data.agent.toolUseId : null, agentId: data.agent.agentId }) ?? ''
+    lines.push(`${id}\t${data.sessionId}\t${data.agent.agentId}\t${String(data.agent.status)}\t${lineKey}`)
   }
   return lines.join('\n')
+}
+
+/** The Subagent Nodes a `presentSubagents` string names. */
+export function parsePresentSubagents(shown: string): PresentSubagent[] {
+  if (shown === '') return []
+  return shown.split('\n').map((line) => {
+    const [nodeId, sessionId, agentId, status, lineKey] = line.split('\t') as [string, string, string, string, string]
+    return { nodeId, sessionId, agentId, running: status === 'running', lineKey: lineKey === '' ? undefined : lineKey }
+  })
 }
 
 /** "<epic>\t<x>\t<y>" per chip of the done shelf on the Canvas, one per line; a string so the selector result compares by value. */
@@ -208,13 +248,15 @@ function useBindingAnchors({ projectId, layout }: NodeSourceContext): readonly C
   const wantedEpics = [...new Set([...bindings.values()].map(({ target }) => target.epic))].sort()
   const framesShown = useStore((state) => wantedEpics.filter((epic) => state.nodeLookup.has(epicNodeId(epic))).join('\n'))
   const shelfShown = useStore((state) => shelfChips(state.nodeLookup))
+  const subagents = useMemo(() => parsePresentSubagents(subagentsShown), [subagentsShown])
+  // The agents bound to each Ticket, for the status line on its card (worfy-agent-activity ticket 06): the same
+  // Bindings these lines are drawn by, whether or not the Ticket's card is on the Canvas now.
+  useEffect(() => {
+    setTicketAgents(projectId, ticketAgentsOf(bindings, subagents))
+  }, [projectId, bindings, subagents])
   return useMemo(() => {
     const epics = new Set(model?.error === null && framesShown !== '' ? framesShown.split('\n') : [])
     const tickets = new Set(ticketsShown === '' ? [] : ticketsShown.split('\n'))
-    const subagents = subagentsShown === '' ? [] : subagentsShown.split('\n').map((line) => {
-      const [nodeId, sessionId, agentId, status] = line.split('\t') as [string, string, string, string]
-      return { nodeId, sessionId, agentId, running: status === 'running' }
-    })
     const shelf = new Map(
       shelfShown === ''
         ? []
@@ -234,7 +276,7 @@ function useBindingAnchors({ projectId, layout }: NodeSourceContext): readonly C
     if (before && before.signature === signature) return before.nodes
     last.set(projectId, { signature, nodes })
     return nodes
-  }, [projectId, layout, model, bindings, ticketsShown, framesShown, subagentsShown, shelfShown, liveIds])
+  }, [projectId, layout, model, bindings, ticketsShown, framesShown, subagents, shelfShown, liveIds])
 }
 
 // `binding-anchor` is owned though the Layout never holds one: a stray Layout Node of that kind is not drawn.

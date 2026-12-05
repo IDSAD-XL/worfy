@@ -1,0 +1,5 @@
+/* The place of a Snippet terminal in the chat (SnippetTerminal.tsx); its own rules are in snippet-terminal.css. */
+.w-snippet {
+  margin: var(--space-2) 0;
+  cursor: default;
+}

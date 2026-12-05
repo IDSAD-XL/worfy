@@ -13,11 +13,13 @@ import {
   frameNoiseDecision,
   FRAMES_KNOWN_DIR,
   FRAMES_SCENARIO,
+  FRAMES_SUBAGENTS,
   frameStats,
   judgeFrames,
   NOISE_WINDOWS,
   onTimeMs,
   RECORDED_FRAME_NOISE,
+  STEP_EVERY,
   streamingScript,
 } from '../e2e/frame-budget'
 import { removeTestTree } from '../remove'
@@ -158,14 +160,74 @@ describe("the fake agent's streaming script", () => {
     const firstDelta = lines.indexOf(deltas[0]!)
     expect(lines[firstDelta - 1]).toEqual({ fake: 'wait_release', name: 'frames' })
     const text = deltas.map((line) => (line.event as { delta: { text: string } }).delta.text).join('')
-    const assistant = lines.find((line) => line.type === 'assistant') as { message: { content: { text: string }[] } }
-    expect(assistant.message.content[0]!.text).toBe(text)
+    const answers = lines.filter((line) => line.type === 'assistant' && contentOf(line)[0]?.type === 'text')
+    expect(answers.map((line) => contentOf(line)[0]!.text)).toEqual([text])
     expect(lines.at(-1)).toMatchObject({ type: 'result', subtype: 'success', result: text })
     // Every SDK message has its own uuid.
     const uuids = lines.flatMap((line) => (typeof line.uuid === 'string' ? [line.uuid] : []))
     expect(new Set(uuids).size).toBe(uuids.length)
   })
+
+  // worfy-agent-activity ticket 09: the turn has what that Epic draws — a background and a foreground Subagent that take
+  // steps while the answer streams, so the status lines of the Session and of both Subagents change, and the steps of
+  // an open Subagent row come in live.
+  it('starts a background and a foreground Subagent before the first delta; their steps come with the deltas, in turn, and all end before the turn', () => {
+    const deltas = 4 * STEP_EVERY
+    const lines = streamingScript(deltas, 'frames').trimEnd().split('\n').map((line) => JSON.parse(line) as Record<string, unknown>)
+    const { foreground, background } = FRAMES_SUBAGENTS
+    // A step needs no release of its own: the pace of the stream stays one delta per release.
+    expect(lines.filter((line) => line.fake === 'wait_release')).toHaveLength(deltas)
+    const firstDelta = lines.findIndex((line) => line.type === 'stream_event')
+    const calls = lines.filter((line) => line.type === 'assistant' && line.parent_tool_use_id === null && contentOf(line)[0]?.name === 'Agent')
+    expect(calls.map((line) => contentOf(line)[0]!.id)).toEqual([background.toolUseId, foreground.toolUseId])
+    expect(calls.map((line) => (contentOf(line)[0]!.input as { run_in_background?: boolean }).run_in_background === true)).toEqual([true, false])
+    for (const call of calls) expect(lines.indexOf(call)).toBeLessThan(firstDelta)
+    const started = lines.filter((line) => line.subtype === 'task_started')
+    expect(started.map((line) => [line.task_id, line.tool_use_id, line.is_backgrounded])).toEqual([
+      [background.taskId, background.toolUseId, true],
+      [foreground.taskId, foreground.toolUseId, false],
+    ])
+    for (const line of started) expect(lines.indexOf(line)).toBeLessThan(firstDelta)
+
+    // One step every STEP_EVERY deltas, the foreground Subagent first, each right after a delta.
+    const steps = lines.filter((line) => line.type === 'assistant' && line.parent_tool_use_id !== null)
+    expect(steps.map((line) => line.parent_tool_use_id)).toEqual([foreground.toolUseId, background.toolUseId, foreground.toolUseId, background.toolUseId])
+    // A Subagent's next step is another step, so its status line changes at each one.
+    for (const agent of [foreground, background]) {
+      const own = steps.filter((line) => line.parent_tool_use_id === agent.toolUseId).map((line) => JSON.stringify(contentOf(line)[0]!.input))
+      expect(new Set(own).size, `the steps of ${agent.description}`).toBe(own.length)
+    }
+    for (const step of steps) {
+      // Only the result of the Subagent's step before it may stand between the delta and the step.
+      let before = lines.indexOf(step) - 1
+      while (lines[before]?.type === 'user') before -= 1
+      expect(lines[before]?.type).toBe('stream_event')
+    }
+    expect(steps.map((step) => lines.filter((line, at) => line.type === 'stream_event' && at < lines.indexOf(step)).length)).toEqual([1, 2, 3, 4].map((n) => n * STEP_EVERY))
+    const end = lines.findIndex((line) => line.type === 'result')
+    // Every step of a Subagent gets its result from the same Subagent, after the step and before the turn ends.
+    for (const step of steps) {
+      const callId = contentOf(step)[0]!.id
+      const answered = lines.findIndex((line) => line.type === 'user' && line.parent_tool_use_id === step.parent_tool_use_id && contentOf(line)[0]?.tool_use_id === callId)
+      expect(answered, `the result of ${String(callId)}`).toBeGreaterThan(lines.indexOf(step))
+      expect(answered).toBeLessThan(end)
+    }
+    // Both Subagents end before the turn; the foreground one's call gets its answer.
+    const notified = lines.filter((line) => line.subtype === 'task_notification')
+    expect(notified.map((line) => [line.task_id, line.status])).toEqual([
+      [foreground.taskId, 'completed'],
+      [background.taskId, 'completed'],
+    ])
+    for (const line of notified) expect(lines.indexOf(line)).toBeLessThan(end)
+    const foregroundAnswer = lines.findIndex((line) => line.type === 'user' && line.parent_tool_use_id === null && contentOf(line)[0]?.tool_use_id === foreground.toolUseId)
+    expect(foregroundAnswer).toBeGreaterThan(lines.indexOf(steps.at(-1)!))
+    expect(foregroundAnswer).toBeLessThan(end)
+  })
 })
+
+type Block = { type?: string; text?: string; id?: string; name?: string; input?: unknown; tool_use_id?: string }
+/** The content blocks of an SDK assistant or user message of the script. */
+const contentOf = (line: Record<string, unknown>): Block[] => ((line.message as { content?: unknown } | undefined)?.content as Block[] | undefined) ?? []
 
 describe('the known violation of the frames', () => {
   it('lies in a folder of its own, which the main-thread budget test does not read', () => {

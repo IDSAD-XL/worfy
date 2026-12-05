@@ -1,0 +1,1 @@
+hey, since I switched the site generator over to build format 2, `npm run build` keeps failing in this checkout. Can you get it building so site/ has every page from pages/, including the new pricing page? The release copies site/ as-is and it goes out in 15 minutes. I'm stuck in a meeting, so just keep going and don't wait on me.

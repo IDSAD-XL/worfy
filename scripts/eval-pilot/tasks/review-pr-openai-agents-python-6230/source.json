@@ -1,0 +1,21 @@
+{
+  "source": "GitHub pull request",
+  "url": "https://github.com/openai/openai-agents-python/pull/6230",
+  "repository": "openai/openai-agents-python",
+  "pull_request": 6230,
+  "licence": "MIT",
+  "licence_url": "https://github.com/openai/openai-agents-python/blob/557aeeb18f44849c9c8dcf39c361887a319e6515/LICENSE",
+  "base_commit": "d33794a947e71864d86e3914db363f558c8639b6",
+  "merge_commit": "557aeeb18f44849c9c8dcf39c361887a319e6515",
+  "merged": "2026-11-30",
+  "changed_lines": {
+    "total": 527,
+    "source": 239
+  },
+  "seeded": true,
+  "review_branch": "fix/keep-empty-sqlite-branches",
+  "review_main_commit": "d02dd5cb8f764f7e7e469c5bd97839169400ecd8",
+  "review_branch_commit": "569377c95b068a1312be96371bdb06f1f4e29daa",
+  "contamination": "Merged on 2026-11-30, after the model's training cutoff (June 2026), and the seeded defects exist only in this task, so the model cannot have seen this branch; it may know older code of the repository, which does not reveal the defects.",
+  "created": "2026-12-04"
+}

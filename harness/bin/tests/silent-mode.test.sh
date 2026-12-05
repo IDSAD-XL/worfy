@@ -496,8 +496,9 @@ out="$(fullrun ep/05 "$T/fw5")"
 
 # The wave's documents when no VERIFIED ticket is left to merge: a commit on main, in a temporary worktree
 # when main is checked out nowhere (the blocks of epic-wave, section 4, item 4).
-WOPEN="$(block "$SKILLS/epic-wave/SKILL.md" 'TEMPORARY=')"; WDOCS="$(block "$SKILLS/epic-wave/SKILL.md" 'wave documents commit message')"
-[ -n "$WOPEN" ] && [ -n "$WDOCS" ] || bad "the wave documents blocks are not in epic-wave/SKILL.md"
+skill_text "$SKILLS/epic-wave/SKILL.md" "$T/epic-wave.md" || bad "cannot assemble epic-wave"
+WOPEN="$(block "$T/epic-wave.md" 'TEMPORARY=')"; WDOCS="$(block "$T/epic-wave.md" 'wave documents commit message')"
+[ -n "$WOPEN" ] && [ -n "$WDOCS" ] || bad "the wave documents blocks are not in skill epic-wave"
 wopen() { # → TREE= and TEMPORARY= of the first block
     local code="${WOPEN//<repo>/$FR}"; code="${code//<main branch>/main}"
     (cd "$FR" && bash -c "$code" 2>&1)

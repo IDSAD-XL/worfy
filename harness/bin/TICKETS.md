@@ -67,7 +67,7 @@ starts with the word `owner` (or that word of another language, lib/input-words.
 acceptance, which merges nothing. A ticket without a `Who:` line has code. The status does not decide it: an open
 ticket has no `PR:` line, so that line cannot tell a ticket with code still to do from an acceptance. The **last PR
 of the epic with code** is the PR of the one ticket with code that is not done yet, all others done; `land
-<state file> --epic-story` names it before its merge (skill `epic-wave`, "The epic story"), and once it is merged
+<state file> --epic-story` names it before its merge (skill `epic-wave`, `step-4-code-story.md`, "The epic story"), and once it is merged
 the story of the epic is put together (**Code story**).
 
 **Ticket of several repositories**
@@ -244,6 +244,8 @@ Where it lives:
 - the story of the PR of ticket NN — `<tickets root>/<epic>/stories/NN-<slug>.md`, the slug of the ticket file;
 - the story of an epic — `<tickets root>/<epic>/story.md`;
 - in Silent mode both lie in the Workflow folder, and the branch gets nothing — as with Evidence lines.
+
+A PR that only adds or changes plain files in the folders of the profile's `code_stories.exempt_paths` needs no story.
 
 ````text
 # Code story — demo-cart 04: Cart total in cents

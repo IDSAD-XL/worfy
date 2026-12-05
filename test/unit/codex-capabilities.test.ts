@@ -26,6 +26,8 @@ import type { SessionHandle } from '../../src/main/vendors/session'
 describe('the capabilities of Codex', () => {
   it('pass the schema of capabilities', () => {
     expect(capabilitiesSchema.parse(CODEX_CAPABILITIES)).toEqual(CODEX_CAPABILITIES)
+    // No «Move to background» (worfy-polish ticket 205): absent, as no reason of it is shown.
+    expect(CODEX_CAPABILITIES.moveToBackground).toBeUndefined()
   })
 
   it('has three presets in Codex\'s words, each an approval policy and a sandbox', () => {

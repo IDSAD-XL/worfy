@@ -27,6 +27,7 @@ import type {
   SDKTaskNotificationMessage,
   SDKTaskProgressMessage,
   SDKTaskStartedMessage,
+  SDKTaskUpdatedMessage,
   SDKUserMessage,
   SessionStartHookInput,
 } from '@anthropic-ai/claude-agent-sdk'
@@ -130,6 +131,11 @@ const EXCEPTIONS: readonly Exception[] = [
     reason: 'set on Subagent tasks; no capture ran a Subagent',
   },
   {
+    kind: 'system/task_updated',
+    path: `patch.${'is_backgrounded' satisfies keyof SDKTaskUpdatedMessage['patch']}`,
+    reason: 'a task moved from the foreground (worfy-polish 205); the captured update is of a task that ended, and no capture moved one',
+  },
+  {
     kind: 'system/task_notification',
     path: 'usage' satisfies keyof SDKTaskNotificationMessage,
     reason: 'the captured notification is of a Bash background task, which reports no usage',
@@ -144,6 +150,13 @@ const EXCEPTIONS: readonly Exception[] = [
     path: 'parent_tool_use_id' satisfies keyof SDKAssistantMessage,
     type: typeof ('toolu_example' satisfies SDKAssistantMessage['parent_tool_use_id']),
     reason: 'the messages of a Subagent carry the tool use that started it; no capture ran a Subagent',
+  },
+  {
+    kind: 'user',
+    path: 'parent_tool_use_id' satisfies keyof SDKUserMessage,
+    type: typeof ('toolu_example' satisfies SDKUserMessage['parent_tool_use_id']),
+    reason:
+      "a Subagent's tool result carries the Agent call that started it, as the spike of worfy-agent-activity 01 saw on the pinned SDK (its run of 2026-12-04: «user parent=agent-call [tool_result]»); no capture ran a Subagent",
   },
   // The account of the 2026-11-10 capture (Claude Code 2.1.322) has no five-hour window, the
   // 2026-10-05 one (2.1.289) had it as { utilization, resetsAt }; the Limits scenarios keep playing
@@ -288,6 +301,7 @@ describe('the fake agent plays only shapes the real SDK sent', () => {
 /** The methods of QueryHandle, at run time; tsc keeps the list whole. */
 const HANDLE_METHODS = [
   'interrupt',
+  'backgroundTasks',
   'close',
   'accountInfo',
   'setModel',

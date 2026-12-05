@@ -1,6 +1,6 @@
-// The registry of the views (worfy-layout ticket 01, src/renderer/shell/views.tsx): one list gives the toolbar's six
+// The registry of the views (worfy-layout ticket 01, src/renderer/shell/views.tsx): one list gives the toolbar's seven
 // View buttons — their label, tooltip, why one is inactive, the Acceptance count and what a press opens — and the View
-// rows of the Command palette, a row for each of the six, Pipeline board among them.
+// rows of the Command palette, a row for each of the seven, Pipeline board among them.
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
@@ -16,7 +16,7 @@ import { useNavigation } from '../../src/renderer/session/navigation'
 import { ToolbarView, type ShellView } from '../../src/renderer/shell/Toolbar'
 import { VIEWS } from '../../src/renderer/shell/views'
 import { VIEW_BUTTON_IDS } from '../../src/shared/layout/view-buttons'
-// The registry's six buttons all in the header (worfy-layout ticket 04 puts them in three zones; test/unit/view-zones.test.tsx).
+// The registry's seven buttons all in the header (worfy-layout ticket 04 puts them in three zones; test/unit/view-zones.test.tsx).
 const ALL_IN_HEADER = { header: [...VIEW_BUTTON_IDS], rail: [], footer: [] }
 
 const PROJECT = { id: 'auberge-00000001', name: 'auberge', branch: 'main' }
@@ -41,7 +41,7 @@ afterEach(() => {
 })
 
 describe('the registry', () => {
-  it('names the main area of each of the eight views; only six of them have a View button', () => {
+  it('names the main area of each of the nine views; only seven of them have a View button', () => {
     expect(VIEWS.map((view) => [view.id, view.area])).toEqual([
       ['canvas', 'Canvas'],
       ['session', 'Session'],
@@ -49,15 +49,16 @@ describe('the registry', () => {
       ['history', 'Run history'],
       ['pull-requests', 'Pull requests'],
       ['acceptance', 'Acceptance'],
+      ['schedules', 'Schedules'],
       ['story', 'Code story'],
       ['changes', 'Changes'],
     ])
-    expect(VIEWS.filter((view) => view.button !== undefined).map((view) => view.id)).toEqual(['canvas', 'session', 'pipeline', 'history', 'pull-requests', 'acceptance'])
+    expect(VIEWS.filter((view) => view.button !== undefined).map((view) => view.id)).toEqual(['canvas', 'session', 'pipeline', 'history', 'pull-requests', 'acceptance', 'schedules'])
   })
 })
 
 describe('the View buttons of the toolbar', () => {
-  it('are the six views in their order, each with its tooltip', () => {
+  it('are the seven views in their order, each with its tooltip', () => {
     const tabs = renderToolbar({ project: PROJECT })
     const buttons = tabs.getAllByRole('button') as HTMLButtonElement[]
     expect(buttons.map((tab) => [tab.getAttribute('aria-label'), tab.title])).toEqual([
@@ -67,6 +68,7 @@ describe('the View buttons of the toolbar', () => {
       ['Runs', 'Run history'],
       ['Pull requests', 'Pull requests of the open Project'],
       ['Acceptance', 'Checks that wait for you'],
+      ['Schedules', 'Schedules — sessions that start by time on this machine'],
     ])
     expect(buttons.every((button) => button.getAttribute('aria-disabled') === null)).toBe(true)
   })
@@ -89,11 +91,11 @@ describe('the View buttons of the toolbar', () => {
     expect(onViewChange).not.toHaveBeenCalled()
   })
 
-  it('the other five switch the shell view, as the tabs did', () => {
+  it('the other six switch the shell view, as the tabs did', () => {
     const onViewChange = vi.fn()
     const tabs = renderToolbar({ project: PROJECT, onViewChange })
-    for (const name of ['Canvas', 'Session', 'Pipeline', 'Pull requests', 'Acceptance']) fireEvent.click(tabs.getByRole('button', { name }))
-    expect(onViewChange.mock.calls).toEqual([['canvas'], ['session'], ['pipeline'], ['pull-requests'], ['acceptance']])
+    for (const name of ['Canvas', 'Session', 'Pipeline', 'Pull requests', 'Acceptance', 'Schedules']) fireEvent.click(tabs.getByRole('button', { name }))
+    expect(onViewChange.mock.calls).toEqual([['canvas'], ['session'], ['pipeline'], ['pull-requests'], ['acceptance'], ['schedules']])
     expect(openRunHistory).not.toHaveBeenCalled()
   })
 
@@ -109,7 +111,7 @@ describe('the View buttons of the toolbar', () => {
 })
 
 describe('the View rows of the Command palette', () => {
-  it('has a row for each of the six views, with the texts they had; Pipeline board is new', () => {
+  it('has a row for each of the seven views, with the texts they had; Pipeline board is new', () => {
     expect(viewRows(context()).filter((row) => VIEW_ROW_IDS.includes(row.id)).map((row) => [row.id, row.title])).toEqual([
       ['view:canvas', 'Switch to Canvas'],
       ['view:session', 'Switch to Session'],
@@ -117,11 +119,12 @@ describe('the View rows of the Command palette', () => {
       ['open-run-history', 'Open Run history'],
       ['view:pull-requests', 'Pull requests'],
       ['view:acceptance', 'Acceptance'],
+      ['view:schedules', 'Schedules'],
     ])
   })
 
   it('without a Project keeps the rows of the views that need none', () => {
-    expect(viewRows(context({ project: undefined })).filter((row) => VIEW_ROW_IDS.includes(row.id)).map((row) => row.id)).toEqual(['view:canvas', 'view:session', 'view:pipeline', 'view:acceptance'])
+    expect(viewRows(context({ project: undefined })).filter((row) => VIEW_ROW_IDS.includes(row.id)).map((row) => row.id)).toEqual(['view:canvas', 'view:session', 'view:pipeline', 'view:acceptance', 'view:schedules'])
   })
 
   it('Pipeline board opens the Pipeline board, and says so while it is shown', async () => {
@@ -133,4 +136,4 @@ describe('the View rows of the Command palette', () => {
   })
 })
 
-const VIEW_ROW_IDS = ['view:canvas', 'view:session', 'view:pipeline', 'open-run-history', 'view:pull-requests', 'view:acceptance']
+const VIEW_ROW_IDS = ['view:canvas', 'view:session', 'view:pipeline', 'open-run-history', 'view:pull-requests', 'view:acceptance', 'view:schedules']

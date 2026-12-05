@@ -4,11 +4,13 @@
 // it arrived for a live event (ticket 14).
 //
 // Only the main thread of the Session is folded: text, thinking and tool calls of a subagent
-// (parentToolUseId set) belong to the subagent tree (ticket 15). Bookkeeping events (init,
+// (parentToolUseId set) belong to the subagent tree (ticket 15); a working Subagent's row opens into its latest
+// steps (subagentSteps, worfy-agent-activity ticket 05). Bookkeeping events (init,
 // status, commands, account, rate limits, unknown SDK messages) draw nothing.
-import type { MessageAttachment } from '../../shared/agent/attachments'
+import { typedText, type MessageAttachment } from '../../shared/agent/attachments'
 import type { AgentEvent } from '../../shared/agent/events'
 import { AGENT_TOOLS } from '../../shared/transcript/subagents'
+import { stepText } from './agent-status'
 import { INTERRUPT_NOTICE } from './history'
 import { quoteAnchor } from './quote-comments'
 
@@ -40,13 +42,14 @@ export interface ToolCall {
  */
 export type TranscriptItem = { at: number | null } & (
   /** The user's message: the text as typed, and what went with it (worfy-ui ticket 28). */
-  | { kind: 'prompt'; key: string; text: string; attachments: MessageAttachment[] }
+  | { kind: 'prompt'; key: string; text: string; attachments: MessageAttachment[]; recordUuid?: string }
   /**
    * `streaming`: still being written (deltas), replaced by the whole block when it arrives. `anchor`: the
    * whole block's message id and the hash of its text (quote-comments.ts, quoteAnchor), which a comment
-   * on a quote of it keeps (worfy-polish ticket 102); none while it streams.
+   * on a quote of it keeps (worfy-polish ticket 102); none while it streams. `recordUuid`: the transcript record of a
+   * message «Fork from here» may fork after (worfy-polish ticket 180).
    */
-  | { kind: 'text'; key: string; text: string; synthetic: boolean; streaming: boolean; anchor?: string }
+  | { kind: 'text'; key: string; text: string; synthetic: boolean; streaming: boolean; anchor?: string; recordUuid?: string }
   | { kind: 'thinking'; key: string; text: string; streaming: boolean }
   /** Consecutive tool calls, drawn as one group. */
   | { kind: 'tools'; key: string; calls: ToolCall[] }
@@ -70,6 +73,18 @@ export type TranscriptItem = { at: number | null } & (
   | { kind: 'extension'; key: string; event: AgentEvent }
 )
 
+/**
+ * What Copy under a message copies: an answer's Markdown, a prompt as it is shown; '' for any other row. With
+ * `attachmentLines` (TranscriptProps) a prompt read from the history has lines worfy added in its text, and goes
+ * without them; one that shows attachments is live, and its text is the person's alone.
+ * shortcut: such a history does not tell what went with a prompt, so a last paragraph of the same form (attachmentLines) the
+ * person typed goes too, redo when codexTranscript (src/main/vendors/codex/history.ts) gives the attachments apart.
+ */
+export function copyText(item: TranscriptItem, attachmentLines: boolean): string {
+  if (item.kind === 'prompt') return attachmentLines && item.attachments.length === 0 ? typedText(item.text) : item.text
+  return item.kind === 'text' ? item.text : ''
+}
+
 /** The position in the Session of the event that opened a row (its key, foldTranscript): rows in order have growing positions. */
 export const rowOrder = (key: string): number => Number(key.slice(1))
 
@@ -83,12 +98,15 @@ export function foldTranscript(events: readonly AgentEvent[], extensionTypes: Re
   const items: TranscriptItem[] = []
   const calls = new Map<string, ToolCall>()
   const subagents = new Map<string, SubagentRun>()
+  // The tasks of Bash calls inside Subagents (`local_bash`): no Subagents.
+  const bashTasks = new Set<string>()
   let streamingText: number | null = null
   let streamingThinking: number | null = null
   // The open group of tool calls: the next tool_use joins it until another row comes between.
   let group: Extract<TranscriptItem, { kind: 'tools' }> | null = null
   // A whole text block's anchor: its message id and its text, whatever came before it (quoteAnchor).
   const anchorOf = (messageId: string, text: string): { anchor?: string } => (messageId === '' ? {} : { anchor: quoteAnchor(messageId, text) })
+  const recordOf = (event: EventOf<'text'> | EventOf<'notice'>): { recordUuid?: string } => (event.recordUuid === undefined ? {} : { recordUuid: event.recordUuid })
   // The rows of hooks shown while they run (a Stop hook of Codex), by event and name: the run's end takes
   // the row's place, or drops it when it said nothing (worfy-multi-vendor ticket 47).
   const runningHooks = new Map<string, number>()
@@ -125,7 +143,7 @@ export function foldTranscript(events: readonly AgentEvent[], extensionTypes: Re
       case 'notice':
         if (event.kind === 'user') {
           // The interruption is shown once, by the turn's result.
-          if (!INTERRUPT_NOTICE.test(event.text)) push({ kind: 'prompt', key, at, text: event.text, attachments: event.attachments ?? [] })
+          if (!INTERRUPT_NOTICE.test(event.text)) push({ kind: 'prompt', key, at, text: event.text, attachments: event.attachments ?? [], ...recordOf(event) })
         } else {
           push({
             kind: 'notice',
@@ -159,10 +177,10 @@ export function foldTranscript(events: readonly AgentEvent[], extensionTypes: Re
         if (current?.kind === 'text') {
           // The whole block replaces the streamed one, and so does its time: a transcript file
           // has only the block, and the row reads the same after a restart.
-          replace(slot as number, { ...current, at: at ?? current.at, text: event.text, streaming: false, ...anchorOf(event.messageId, event.text) })
+          replace(slot as number, { ...current, at: at ?? current.at, text: event.text, streaming: false, ...anchorOf(event.messageId, event.text), ...recordOf(event) })
           streamingText = null
         } else {
-          push({ kind: 'text', key, at, text: event.text, synthetic: event.synthetic, streaming: false, ...anchorOf(event.messageId, event.text) })
+          push({ kind: 'text', key, at, text: event.text, synthetic: event.synthetic, streaming: false, ...anchorOf(event.messageId, event.text), ...recordOf(event) })
         }
         return
       }
@@ -196,6 +214,10 @@ export function foldTranscript(events: readonly AgentEvent[], extensionTypes: Re
         return
       }
       case 'subagent': {
+        // A Bash call of a Subagent that Claude Code reports as a task of its own (`local_bash`, a call of ~3 s or longer)
+        // is no Subagent: no row of its own, at its start or its end (worfy-agent-activity ticket 05). One of the main
+        // thread, run in the background, stays on its call's row.
+        if (bashTasks.has(event.taskId)) return
         const known = subagents.get(event.taskId)
         if (known) {
           // A start that named no one (a Codex spawn_agent) is named by a later event of the same task.
@@ -213,9 +235,13 @@ export function foldTranscript(events: readonly AgentEvent[], extensionTypes: Re
           status: event.phase === 'finished' ? event.status : null,
           summary: event.summary,
         }
-        subagents.set(event.taskId, run)
         // A subagent started by an Agent tool call of this thread is shown on that call's row.
         const call = event.toolUseId === null ? undefined : calls.get(event.toolUseId)
+        if (event.taskType === 'local_bash' && !call) {
+          bashTasks.add(event.taskId)
+          return
+        }
+        subagents.set(event.taskId, run)
         if (call) call.subagent = run
         else push({ kind: 'subagent', key, at, run, ...(event.toolUseId === null ? {} : { toolUseId: event.toolUseId }) })
         return
@@ -264,6 +290,38 @@ function quietHook(event: EventOf<'hook'>): boolean {
   return event.outcome === 'completed' && (event.exitCode === null || event.exitCode === 0) && event.stdout.trim() === '' && event.stderr.trim() === ''
 }
 
+/** One step of a working Subagent, as its open row shows it (worfy-agent-activity ticket 05): a call and how it ended. */
+export interface SubagentStep {
+  id: string
+  /** What the step does, as the Subagent's status line says it (agent-status.ts, stepText). */
+  text: string
+  /** When the call was made. */
+  at: number | null
+  outcome: 'running' | 'done' | 'error'
+}
+
+/** The steps an open Subagent row shows at most: the latest. */
+export const SHOWN_STEPS = 10
+
+/**
+ * The latest steps of a Subagent from its kept events (store.ts, `steps`), oldest first: each call it made, from its
+ * `tool_use` to its `tool_result`. A task Claude Code reports (`subagent`) is no step.
+ */
+export function subagentSteps(events: readonly AgentEvent[], most = SHOWN_STEPS): SubagentStep[] {
+  const steps: SubagentStep[] = []
+  const byId = new Map<string, number>()
+  for (const event of events) {
+    if (event.type === 'tool_use') {
+      byId.set(event.id, steps.length)
+      steps.push({ id: event.id, text: stepText(event.name, event.input), at: event.at ?? null, outcome: 'running' })
+    } else if (event.type === 'tool_result') {
+      const at = byId.get(event.toolUseId)
+      if (at !== undefined) steps[at] = { ...steps[at]!, outcome: event.isError ? 'error' : 'done' }
+    }
+  }
+  return steps.slice(-most)
+}
+
 /** A stretch of a run with tools hidden: calls folded into one «N tools» line, or calls drawn as they are. */
 export interface ToolSegment {
   folded: boolean
@@ -295,8 +353,8 @@ export const DRAW_ALL_UP_TO = 150
 export const OVERSCAN = 1000
 /** Rows drawn at most, whatever their heights. */
 export const MAX_DRAWN = 250
-/** The height a row not measured yet is taken to have, while no row is measured. */
-export const ROW_ESTIMATE = 60
+/** The height a row not measured yet is taken to have, while no row is measured: 60, and the 12 a message's icons add (session.css, .w-tr__actions). */
+export const ROW_ESTIMATE = 72
 /** Rows drawn before the log is measured: the newest, where it opens. */
 export const FIRST_DRAWN = 40
 

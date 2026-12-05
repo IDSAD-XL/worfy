@@ -6,7 +6,7 @@ What surrounds the Canvas in every window, on every Project. Nine Features: the 
 
 A window is the sidebar on the left, the main area on the right with the toolbar over it, and the footer across the whole
 width at the bottom. The toolbar holds the title of the Project, the View buttons of its zone, the Limits (see
-[Transcripts and usage](transcripts-and-usage.md)) and the "Search or run…" field of the Command palette. Six View buttons
+[Transcripts and usage](transcripts-and-usage.md)), the button that pauses the Project (see [Projects](projects.md)) and the "Search or run…" field of the Command palette. Seven View buttons
 pick what the main area shows, and each stands in one of three zones: the toolbar, the sidebar's rail or the footer (see
 [View buttons](#view-buttons)). Every view stays mounted while another one is shown, so switching back finds it as it was.
 
@@ -107,7 +107,8 @@ about a new red row: only the dot.
 
 **The Projects section** shows each Project of the window's Machine as a card of two lines: the name and the branch, then
 its live state, "N busy · N PR need you · N waits", or "quiet". A long branch stays on one line, takes at most half of it
-and is cut with an ellipsis, so the name keeps the rest; its tooltip holds the whole branch. The switcher's menu gives a
+and is cut with an ellipsis, so the name keeps the rest; its tooltip holds the whole branch. A [paused
+Project](projects.md#the-pause-of-a-project) carries a chip with the pause mark alone after its name, its word in the tooltip. The switcher's menu gives a
 branch at most half of an item the same way. Busy is in the colour of work, the other two in the
 colour of a block. A part that is zero or unknown is left out. "PR need you" counts the pull requests that need your
 review, answer or fix; it is unknown while the Project's PR inbox is off. "Waits" counts the Tickets in work that are
@@ -184,10 +185,11 @@ Main tests: `test/unit/sidebar-scope.test.tsx`, `test/unit/error-boundary.test.t
 
 ### Behaviour
 
-A View button switches the main area to one of six views: **Canvas**, **Session**, **Pipeline** (see
+A View button switches the main area to one of seven views: **Canvas**, **Session**, **Pipeline** (see
 [Workflow](workflow.md)), **Runs** (see [Flight Recorder](flight-recorder.md) and [Work track](work-track.md)), **Pull
-requests** (see [Pull requests](pr-inbox.md)) and **Acceptance** (see [Acceptance](acceptance.md)). A Code story and the
-Changes of a Ticket have no button: they open from their Ticket.
+requests** (see [Pull requests](pr-inbox.md)), **Acceptance** (see [Acceptance](acceptance.md)) and **Schedules**: the
+Schedules of every Project of the Machine, each with its history. A Code story and the Changes of a Ticket have no
+button: they open from their Ticket.
 
 Each button stands in one of three zones, in an order of its own:
 
@@ -195,19 +197,20 @@ Each button stands in one of three zones, in an order of its own:
 |---|---|---|---|
 | Header | The group of the toolbar, after the title of the Project | Canvas, Session | Icon, label and badge |
 | Sidebar | A block of the rail under a thin line, after the sections of the top group and before Health check | Pull requests, Acceptance | A square of 34 pixels with an 18-pixel icon and a small window mark in its corner; the tooltip on the right |
-| Footer | The left part of the footer | Pipeline, Runs | 22 pixels high: icon, label and badge |
+| Footer | The left part of the footer | Pipeline, Runs, Schedules | 22 pixels high: icon, label and badge |
 
 These pages call the top strip the toolbar; "Header" is the name of its zone in the button's menu. Where the buttons
 stand is the layout. It is one per Machine, kept in the app settings of this computer, and every window of this computer
-shows it and follows each change at once. No button can be hidden: each of the six always stands in exactly one zone. A
+shows it and follows each change at once. No button can be hidden: each of the seven always stands in exactly one zone. A
 zone may be empty and then draws nothing, except during a drag.
 
 **Pressed, badges, tooltips.** The button of the view on screen is pressed, in whatever zone it stands, and a press on it
 opens its view again. Runs opens the Run history at the newest Run and keeps the Project's choice between Run history
 and Work track. The tooltips are "Canvas", "Session view", "Pipeline board", "Run history", "Pull requests of the open
-Project" and "Checks that wait for you". A badge counts what its view shows: Pull requests the pull requests of the open
-Project that need you, Acceptance the checks Ready to check of every Project, and Pipeline has a dot while a Ticket of
-the open Project is blocked or waits for a person. Canvas, Session and Runs have no badge. A screen reader hears the
+Project", "Checks that wait for you" and "Schedules — sessions that start by time on this machine". A badge counts what
+its view shows: Pull requests the pull requests of the open Project that need you, Acceptance the checks Ready to check
+of every Project, Schedules those that wait for your Accept or are paused after failed runs, and Pipeline has a dot while
+a Ticket of the open Project is blocked or waits for a person. Canvas, Session and Runs have no badge. A screen reader hears the
 badge as the button's description. On the rail a button shows no badge while the section of the same name stands there
 with its own, and the window mark on its icon says that it opens a view of the main area, not a panel of the sidebar.
 
@@ -267,7 +270,7 @@ show.
 
 ### How it works
 
-One registry holds the eight views of the main area, the six with a button among them. Each view's name, tooltip, icon,
+One registry holds the nine views of the main area, the seven with a button among them. Each view's name, tooltip, icon,
 badge, whether it needs a Project and what a press opens are written there once, and the View rows of the Command
 palette are built from it too. A badge reads the source its view already reads: every view stays mounted, so a badge
 asks main and GitHub for nothing new.
@@ -393,7 +396,7 @@ next typing or pick. While a command runs, another pick does nothing.
 | Group | Rows |
 |---|---|
 | Action | New session; New Product Session; a "New …" for each item of the Canvas menu; Tidy up; Arrange by Epic; Re-pack; Archive finished sessions now; Process gate queue; Run wave `<epic>`; Ship ticket `<epic>/<NN>`; Open changes `<epic>/<NN>`; Resolve conflicts, Fix checks and Address comments `<owner>/<repo>#<N>`; Reconnect machine…; Remove machine…; Update worfy |
-| View | Switch to Canvas; Switch to Session; Pipeline board; Open Run history, with a Project; Pull requests, with a Project; Acceptance; First-run checks; Health check; Getting started; Settings…; Keyboard shortcuts; worfy Guide; Guide: `<Topic>`, for each Topic; Show only tag `<tag>`; Show all Nodes |
+| View | Switch to Canvas; Switch to Session; Pipeline board; Open Run history, with a Project; Pull requests, with a Project; Acceptance; Schedules; First-run checks; Health check; Getting started; Settings…; Keyboard shortcuts; worfy Guide; Guide: `<Topic>`, for each Topic; Show only tag `<tag>`; Show all Nodes |
 | Project | Switch to project `<name>`, for each other Project |
 | Go to | Orchestrator; each Epic, Ticket and ADR; each Node of the Layout, except those worfy draws from the workflow and binding anchors |
 | Manual check | Each unchecked manual check of a Ticket. These rows appear only after typing |
@@ -660,7 +663,7 @@ they stay above the window.
 
 | Group | Section | What it holds |
 |---|---|---|
-| App | General | Interface scale; Memory in the version popover; Fold Epics without work after (the «Older» group of the Epics section, see [Workflow](workflow.md)); View buttons (Reset layout); Version; Updates, where Update is on: see [Updates](updates.md) |
+| App | General | Interface scale; Memory in the version popover; Fold Epics without work after (the «Older» group of the Epics section, see [Workflow](workflow.md)); View buttons (Reset layout); on Windows only, "Keep worfy running in the background while schedules are active" (closing the last window then leaves worfy in the tray, with Open worfy and Quit, while a Schedule is Active or a scheduled run is still going) and "Start worfy when I sign in" (with the first on and a Schedule Active, the start opens no window, only the tray icon), both off until turned on; Version; Updates, where Update is on: see [Updates](updates.md) |
 | App | Health | The First run checks with their actions and "Check again". Opening the section checks. A pressed button shows its work with a spinner and its own words ("Checking…", "Installing…", "Downloading…"), and its row says "Running…" (every row says "Checking…" while "Check again" runs); the other buttons are off, and their tooltip says another check is running. A long action (npm, qmd models, qmd collections, the Harness) names its step and the time it has taken under its row |
 | App | Shortcuts | The list of the Keyboard shortcuts window |
 | App | Machines | The switches of the link and the access level of each Linked machine: see [Link](link.md) |
@@ -712,7 +715,7 @@ setting stays as it was. Most sections word it "Not saved: …".
   the version chip in the footer. Terminal sessions are not counted. Main samples the memory only while the setting is on
   and a version popover is open.
 - **View buttons** has Reset layout: Canvas and Session back in the toolbar, Pull requests and Acceptance on the rail,
-  Pipeline and Runs in the footer, as the item of a View button's menu does (see [View buttons](#view-buttons)). It is
+  Pipeline, Runs and Schedules in the footer, as the item of a View button's menu does (see [View buttons](#view-buttons)). It is
   inactive while the layout is the default one.
 - **Version** is the build number, `<major>.<minor>.<N>`, as the version chip of the footer shows it: N counts the commits from the start of
   the history to the commit worfy was built from (`git rev-list --count HEAD`), so a newer build of `main` has a bigger

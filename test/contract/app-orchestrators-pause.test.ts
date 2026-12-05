@@ -1,0 +1,423 @@
+// The app's wiring of the pause of a Project for the continuation after a restart (continueAfterRestart of
+// src/main/agent/app-orchestrators.ts, worfy-polish ticket 183): the pause is pause.json of the Project's data folder,
+// the lift comes through the Project store, an Orchestrator a person worked in meanwhile gets no message and its queue
+// back, and the held record stays in live-sessions.json. The Session registry and its watcher stand in, on the fake
+// agent, which registers its processes in the Claude home as Claude Code does; the rest is the app's own, over a data
+// folder and a Claude home of the test.
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import type * as AppRegistry from '../../src/main/agent/app-registry'
+import { fakeQueryFactory } from '../../src/main/agent/fake-query'
+import type { LiveSessions } from '../../src/main/agent/live-sessions'
+import { Session, SessionRegistry, STATIC_CLAUDE_PARTS, type QueryRequest } from '../../src/main/agent/session'
+import { projectDirName } from '../../src/main/claude-home/registry'
+import { claudeSessions } from '../../src/main/vendors/claude/session'
+import { LIVE_SESSIONS_FILE, LIVE_SESSIONS_VERSION, type LiveSession } from '../../src/shared/agent/live-sessions'
+import { DEFAULT_ACTION_TEMPLATES } from '../../src/shared/projects/action-templates'
+import { removeTestTree } from '../remove'
+import { ms } from '../time-scale'
+
+vi.mock('electron', () => ({
+  app: { isPackaged: false, getAppPath: () => '/nowhere', getVersion: () => '0.0.0', on: () => undefined },
+  BrowserWindow: { getAllWindows: () => [], fromWebContents: () => null },
+  dialog: { showMessageBox: () => Promise.reject(new Error('no dialog in this test')) },
+  powerSaveBlocker: { start: () => 0, stop: () => undefined, isStarted: () => false },
+}))
+
+/** The registry the app's Sessions run in, and its watcher of live Sessions, made by each test. */
+const stand = vi.hoisted(() => ({ registry: null as unknown, live: null as unknown, liveSessionsOf: null as unknown }))
+vi.mock('../../src/main/agent/app-registry', async (original) => {
+  const real = await original<typeof AppRegistry>()
+  stand.liveSessionsOf = real.liveSessionsOf
+  return { ...real, sharedRegistry: () => stand.registry, tellLiveSessions: (tell: (live: LiveSessions) => void) => tell(stand.live as LiveSessions) }
+})
+
+/** The wait for the fake agent: the test's own limit, so a loaded machine does not end it sooner (vi.waitFor's default is 1 s). */
+const UNTIL = { timeout: ms(15_000), interval: 20 }
+
+const PROJECT = 'demo-00000183'
+const CLAUDE_SESSION = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaa183'
+
+let scratch: string
+let data: string
+let home: string
+let registry: SessionRegistry
+/** What each start of a Session asked the fake agent for, in order. */
+let requests: QueryRequest[] = []
+/** The pids of the processes of the Sessions of this worfy: the fake agent registers itself with the test's own. */
+let pids: number[]
+
+beforeEach(() => {
+  scratch = realpathSync.native(mkdtempSync(join(tmpdir(), 'worfy-app-orchestrators-pause-')))
+  const repo = join(scratch, 'repo')
+  data = join(scratch, 'data')
+  mkdirSync(repo)
+  mkdirSync(join(data, PROJECT), { recursive: true })
+  writeFileSync(join(data, 'projects.json'), JSON.stringify({ projects: [{ id: PROJECT, name: 'repo', path: repo }], activeId: PROJECT }))
+  writeFileSync(join(data, PROJECT, 'settings.json'), JSON.stringify({ actionTemplates: DEFAULT_ACTION_TEMPLATES }))
+  home = join(scratch, 'claude-home')
+  const dir = join(home, 'projects', projectDirName(repo))
+  mkdirSync(dir, { recursive: true })
+  const lines = [
+    { type: 'user', cwd: repo, sessionId: CLAUDE_SESSION, isSidechain: false, message: { role: 'user', content: 'hello' } },
+    { type: 'assistant', cwd: repo, sessionId: CLAUDE_SESSION, isSidechain: false, message: { model: 'claude-sonnet-5', role: 'assistant', content: [{ type: 'text', text: 'Hello.' }] } },
+  ]
+  writeFileSync(join(dir, `${CLAUDE_SESSION}.jsonl`), lines.map((line) => `${JSON.stringify(line)}\n`).join(''))
+  vi.stubEnv('WORFY_DATA_DIR', data)
+  vi.stubEnv('WORFY_CLAUDE_HOME', home)
+  vi.stubEnv('WORFY_HARNESS_HOME', join(scratch, 'harness-home'))
+  vi.stubEnv('WORFY_AGENT', 'fake')
+  vi.spyOn(console, 'warn').mockImplementation(() => undefined)
+  requests = []
+  pids = [process.pid]
+  vi.spyOn(Session.prototype, 'pids').mockImplementation(() => pids)
+  // Four turns that end by themselves.
+  const scripts = join(scratch, 'agent-scripts')
+  mkdirSync(scripts)
+  writeFileSync(join(scripts, 'turns.jsonl'), readFileSync(join(import.meta.dirname, '..', 'fixtures', 'agent-scripts', 'turn.jsonl'), 'utf8').repeat(4))
+  const fake = fakeQueryFactory({ scriptsDir: scripts, script: 'turns', registryHome: home })
+  const claude = claudeSessions((request) => (requests.push(request), fake(request)), { model: () => null, effort: () => null })
+  registry = new SessionRegistry({ sessionsOf: () => claude, partsOf: () => STATIC_CLAUDE_PARTS })
+  stand.registry = registry
+})
+
+afterEach(() => {
+  registry.closeAll()
+  vi.restoreAllMocks()
+  vi.unstubAllEnvs()
+  removeTestTree(scratch)
+})
+
+const NEXT: LiveSession['queue'] = { items: [{ text: 'then the docs', files: [], images: [] }], held: false }
+const CONTINUE = expect.stringMatching(/^worfy restarted at/u)
+
+/** The Orchestrator cut off in a turn a minute ago, its Project paused or not, and the continuation of this start run; `prompts` are its messages. */
+async function startAfterRestart(paused: boolean, options: { queue?: LiveSession['queue']; kind?: LiveSession['kind']; beforeRun?: () => void | Promise<void> } = {}) {
+  vi.resetModules()
+  const { continueAfterRestart, sharedOrchestrators } = await import('../../src/main/agent/app-orchestrators')
+  const { sharedNodeSessions } = await import('../../src/main/agent/app-node-sessions')
+  const { layoutStore } = await import('../../src/main/layout/store')
+  const { projectStore } = await import('../../src/main/projects/store')
+  const live = (stand.liveSessionsOf as typeof AppRegistry.liveSessionsOf)(registry, (projectId) => join(data, projectId))
+  stand.live = live
+  const kind = options.kind ?? 'orchestrator'
+  const node =
+    kind === 'orchestrator'
+      ? { kind, x: 40, y: 40, w: 360, h: 200, locked: true, data: { sessionId: CLAUDE_SESSION, costUsd: 1 } }
+      : { kind: 'session', x: 40, y: 40, w: 340, h: 220, data: { origin: 'worfy', vendor: 'claude', sessionId: CLAUDE_SESSION } }
+  layoutStore().apply(PROJECT, { op: 'create', node })
+  const nodeId = layoutStore().get(PROJECT).layout.nodes.find((each) => each.kind === node.kind)!.id
+  const record: LiveSession = {
+    nodeId,
+    kind,
+    vendor: 'claude',
+    vendorSessionId: CLAUDE_SESSION,
+    state: 'busy',
+    queue: options.queue ?? { items: [], held: false },
+    runId: null,
+    lastEventAt: Date.now() - 60_000,
+    continuedAt: [],
+  }
+  const file = join(data, PROJECT, LIVE_SESSIONS_FILE)
+  writeFileSync(file, JSON.stringify({ version: LIVE_SESSIONS_VERSION, sessions: [record] }))
+  const prompts: string[] = []
+  registry.observe((_sessionId, event) => {
+    if (event.type === 'prompt') prompts.push(event.text)
+  })
+  if (paused) projectStore().setPaused(PROJECT, true)
+  await options.beforeRun?.()
+  const autopilot = await import('../../src/main/ipc/autopilot')
+  await autopilot.continueCutOffRuns()
+  await continueAfterRestart()
+  const orchestrator = () => sharedOrchestrators().liveSession(PROJECT)
+  const idle = () => vi.waitFor(() => expect(orchestrator()?.state).toBe('idle'), UNTIL)
+  const open = async () => {
+    await sharedOrchestrators().open(PROJECT)
+    await idle()
+    return orchestrator()!
+  }
+  /** A person's message, its turn to the end. */
+  const work = async (text: string): Promise<void> => {
+    orchestrator()!.send(text)
+    await vi.waitFor(() => expect(prompts).toContain(text), UNTIL)
+    await idle()
+  }
+  const kept = async (): Promise<LiveSession[]> => {
+    await live.settled()
+    return (JSON.parse(readFileSync(file, 'utf8')) as { sessions: LiveSession[] }).sessions
+  }
+  /** What the continuation reported of the Node, in order. */
+  const reports = (): string[] => vi.mocked(console.warn).mock.calls.flatMap(([line]) => (typeof line === 'string' && line.startsWith(`[continuity] ${PROJECT} `) ? [line.slice(line.indexOf('): ') + 3)] : []))
+  const reported = (line: string) => vi.waitFor(() => expect(reports()).toContain(line), UNTIL)
+  const setPaused = (value: boolean): unknown => projectStore().setPaused(PROJECT, value)
+  return { prompts, nodeId, record, orchestrator, orchestrators: sharedOrchestrators(), nodes: sharedNodeSessions(), open, idle, work, kept, reports, reported, setPaused, autopilot: autopilot.sharedAutopilot() }
+}
+
+const HELD = 'interrupted: the Project is paused'
+const SKIPPED = 'skipped: it has worked since, started by hand'
+const TOOK = 'an Autopilot run took the Orchestrator over; what the restart cut off is not continued'
+const QUEUE_WAITS = 'an Autopilot run owns the Orchestrator; its queue of before the restart waits'
+const QUEUE_BACK = 'skipped: its queue of before the restart is back, held'
+const CUT_OFF = 'interrupted: an Autopilot run a restart cut off waits for Resume or Discard'
+
+describe('the continuation after a restart in a paused Project (worfy-polish ticket 183)', () => {
+  it('not paused, the Orchestrator goes on at once, as before', async () => {
+    const h = await startAfterRestart(false)
+    await vi.waitFor(() => expect(h.prompts).toEqual([CONTINUE]), UNTIL)
+    expect(requests).toHaveLength(1)
+  })
+
+  it('nothing starts on the pause, opening its Orchestrator by hand included, and its record stays for the next start; resumed, it gets the message once', async () => {
+    const h = await startAfterRestart(true, { queue: NEXT })
+    expect(requests).toEqual([])
+    expect(await h.kept()).toEqual([{ ...h.record, paused: true }])
+    // Its process is registered in the Claude home with the very session the restart cut off, as Claude Code's is.
+    const session = await h.open()
+    expect(requests.map((request) => request.resume)).toEqual([CLAUDE_SESSION])
+    expect(readdirSync(join(home, 'sessions'))).toHaveLength(1)
+    expect(h.prompts).toEqual([])
+    expect(session.queued().items).toEqual([])
+    expect(await h.kept()).toEqual([{ ...h.record, paused: true }])
+
+    h.setPaused(false)
+    await h.reported('continued')
+    await vi.waitFor(() => expect(h.prompts).toEqual([CONTINUE, 'then the docs']), UNTIL)
+    expect(requests).toHaveLength(1)
+    await h.idle()
+    h.setPaused(true)
+    h.setPaused(false)
+    await h.work('And now by hand.')
+    expect(h.prompts).toEqual([CONTINUE, 'then the docs', 'And now by hand.'])
+    expect(session.queued().items).toEqual([])
+    expect(h.reports()).toEqual([HELD, 'continued'])
+    expect(await h.kept()).toEqual([])
+  })
+
+  it('a message a person sends on the pause goes, and the lift then sends nothing of its own and gives the record up', async () => {
+    const h = await startAfterRestart(true)
+    const session = await h.open()
+    await h.work('Go on by hand.')
+    h.setPaused(false)
+    await h.reported(SKIPPED)
+    await h.idle()
+    expect(h.prompts).toEqual(['Go on by hand.'])
+    expect(session.queued()).toEqual({ items: [], paused: false })
+    expect(await h.kept()).toEqual([])
+  })
+
+  it('the Orchestrator a person worked in, closed and opened again: the lift sends nothing into its new Session either', async () => {
+    const h = await startAfterRestart(true)
+    const first = await h.open()
+    await h.work('Go on by hand.')
+    first.close()
+    await vi.waitFor(() => expect(h.orchestrator()).toBeNull(), UNTIL)
+    const session = await h.open()
+    expect(requests.map((request) => request.resume)).toEqual([CLAUDE_SESSION, CLAUDE_SESSION])
+    expect(session.id).not.toBe(first.id)
+    h.setPaused(false)
+    await h.reported(SKIPPED)
+    await h.idle()
+    expect(h.prompts).toEqual(['Go on by hand.'])
+    expect(session.queued().items).toEqual([])
+  })
+
+  it('the queue of before the restart stays in the file while a person works, and the lift brings it back held', async () => {
+    const h = await startAfterRestart(true, { queue: NEXT })
+    const session = await h.open()
+    await h.work('Go on by hand.')
+    expect(session.queued().items).toEqual([])
+    expect(await h.kept()).toEqual([{ ...h.record, state: 'idle', queue: { ...NEXT, held: true }, paused: true }])
+
+    h.setPaused(false)
+    await h.reported(SKIPPED)
+    expect(session.queued()).toMatchObject({ items: [{ text: 'then the docs' }], paused: true })
+    expect(h.prompts).toEqual(['Go on by hand.'])
+    // From here on it is the queue of the live Session.
+    await vi.waitFor(async () => expect(await h.kept()).toMatchObject([{ state: 'idle', queue: { items: [{ text: 'then the docs' }], held: true } }]), UNTIL)
+    expect((await h.kept())[0]).not.toHaveProperty('paused')
+    session.sendQueued()
+    await vi.waitFor(() => expect(h.prompts).toEqual(['Go on by hand.', 'then the docs']), UNTIL)
+  })
+
+  it('an Autopilot Run owns the Orchestrator at the lift: nothing goes into it, the queue waits in the file and comes back held once the Run is over', async () => {
+    const h = await startAfterRestart(true, { queue: NEXT })
+    // Whether the Harness's hooks run in Claude Code is not this test's: the Run's own check of them is left out.
+    const { vendorDriver } = await import('../../src/main/vendors/registry')
+    Object.assign(vendorDriver('claude'), { harnessHooks: undefined })
+    await h.open()
+    await h.orchestrators.setUnattended(PROJECT, true)
+    await h.idle()
+    expect(h.orchestrator()!.unattended).toBe(true)
+    h.setPaused(false)
+    await h.reported(`skipped: ${TOOK}; ${QUEUE_WAITS}`)
+    expect(h.prompts).toEqual([])
+    expect(h.orchestrator()!.queued()).toEqual({ items: [], paused: false })
+    expect(await h.kept()).toMatchObject([{ state: 'idle', queue: { ...NEXT, held: true }, paused: true }])
+
+    await h.orchestrators.setUnattended(PROJECT, false)
+    await h.reported(QUEUE_BACK)
+    expect(h.orchestrator()!.unattended).toBe(false)
+    expect(h.orchestrator()!.queued()).toMatchObject({ items: [{ text: 'then the docs' }], paused: true })
+    expect(h.prompts).toEqual([])
+  })
+
+  it('a Run waits or starts, its Session not taken yet: the same; the stop of the Run brings the queue back', async () => {
+    const h = await startAfterRestart(true, { queue: NEXT })
+    const session = await h.open()
+    const claim = vi.spyOn(h.autopilot, 'claim').mockReturnValue('owns')
+    h.setPaused(false)
+    await h.reported(`skipped: ${TOOK}; ${QUEUE_WAITS}`)
+    expect(session.queued().items).toEqual([])
+    claim.mockReturnValue('none')
+    ;(h.autopilot as unknown as { deps: { onChange(state: unknown): void } }).deps.onChange({ ...h.autopilot.state(PROJECT), status: 'stopped' })
+    await h.reported(QUEUE_BACK)
+    expect(session.queued()).toMatchObject({ items: [{ text: 'then the docs' }], paused: true })
+    expect(h.prompts).toEqual([])
+  })
+
+  const TURNS: [string, LiveSession['queue']][] = [
+    ['a turn', { items: [], held: false }],
+    ['a turn with a queue', NEXT],
+  ]
+  for (const [name, queue] of TURNS) {
+    it(`${name}, and a Run cut off that waits for a person: it stays in the file at the lift; Discard, and it goes on`, async () => {
+      const h = await startAfterRestart(true, { queue })
+      const session = await h.open()
+      const claim = vi.spyOn(h.autopilot, 'claim').mockReturnValue('cut-off')
+      h.setPaused(false)
+      await h.reported(CUT_OFF)
+      expect(h.prompts).toEqual([])
+      expect(session.queued().items).toEqual([])
+      expect(await h.kept()).toEqual([{ ...h.record, paused: true }])
+      claim.mockReturnValue('none')
+      // As discardCutOff tells it.
+      ;(h.autopilot as unknown as { deps: { onChange(state: unknown): void } }).deps.onChange({ ...h.autopilot.state(PROJECT), status: 'stopped' })
+      await h.reported('continued')
+      await vi.waitFor(() => expect(h.prompts).toEqual([CONTINUE, ...queue.items.map(({ text }) => text)]), UNTIL)
+      await h.idle()
+      expect(await h.kept()).toEqual([])
+    })
+
+    it(`${name}, and a Run cut off that a person resumes: the Run takes its place, and that is reported`, async () => {
+      const h = await startAfterRestart(true, { queue })
+      const session = await h.open()
+      const claim = vi.spyOn(h.autopilot, 'claim').mockReturnValue('cut-off')
+      h.setPaused(false)
+      await h.reported(CUT_OFF)
+      vi.spyOn(h.autopilot, 'resumeCutOff').mockImplementation(() => {
+        claim.mockReturnValue('owns')
+        return Promise.resolve(h.autopilot.state(PROJECT))
+      })
+      const { autopilotHandlers } = await import('../../src/main/ipc/autopilot')
+      const { autopilotResume } = await import('../../src/shared/ipc/autopilot')
+      const resume = autopilotHandlers(() => h.autopilot).find((handler) => handler.channel === autopilotResume)!
+      await resume.handle({ projectId: PROJECT } as never, { event: {} as never })
+      await h.reported(`skipped: ${TOOK}${queue.items.length === 0 ? '' : `; ${QUEUE_WAITS}`}`)
+      expect(h.prompts).toEqual([])
+      expect(session.queued().items).toEqual([])
+      expect(await h.kept()).toMatchObject(queue.items.length === 0 ? [] : [{ state: 'idle', queue: { ...NEXT, held: true }, paused: true }])
+    })
+  }
+
+  for (const other of ["worfy's Terminal", "a process that is not the open Session's own"]) {
+    it(`the Session cut off also runs in ${other}: the lift sends nothing, its queue waits`, async () => {
+      const h = await startAfterRestart(true, { queue: NEXT })
+      const session = await h.open()
+      const [entry] = readdirSync(join(home, 'sessions'))
+      if (other === "worfy's Terminal") writeFileSync(join(home, 'sessions', '999999.json'), JSON.stringify({ ...(JSON.parse(readFileSync(join(home, 'sessions', entry!), 'utf8')) as object), entrypoint: 'cli' }))
+      else pids = []
+      h.setPaused(false)
+      await vi.waitFor(() => expect(h.reports().at(-1)).toMatch(/^interrupted: it runs in another program/u), UNTIL)
+      expect(session.queued().items).toEqual([])
+      expect(h.prompts).toEqual([])
+      expect(await h.kept()).toMatchObject([{ state: 'idle', queue: { items: NEXT.items, held: true }, paused: true }])
+    })
+  }
+
+  it('"New Orchestrator Session" on the pause: the Session cut off is no longer its own, and the new one gets no message', async () => {
+    const h = await startAfterRestart(true)
+    await h.open()
+    await h.orchestrators.newConversation(PROJECT)
+    await h.idle()
+    h.setPaused(false)
+    await h.reported(SKIPPED)
+    await h.idle()
+    expect(h.prompts).toEqual([])
+    expect(h.orchestrator()!.queued().items).toEqual([])
+    expect(requests.map((request) => request.resume)).toEqual([CLAUDE_SESSION, undefined])
+  })
+
+  it('a Session Node started on the pause by hand, and closed: the lift does not start it again', async () => {
+    const h = await startAfterRestart(true, { kind: 'session-node' })
+    expect(await h.kept()).toEqual([{ ...h.record, paused: true }])
+    await h.nodes.start(PROJECT, h.nodeId)
+    await vi.waitFor(() => expect(h.prompts).toEqual([CONTINUE]), UNTIL)
+    await vi.waitFor(() => expect(registry.list()).toMatchObject([{ state: 'idle' }]), UNTIL)
+    registry.get(registry.list()[0]!.sessionId).close()
+    await vi.waitFor(() => expect(registry.list()).toEqual([]), UNTIL)
+    h.setPaused(false)
+    await h.reported(SKIPPED)
+    expect(requests).toHaveLength(1)
+    expect(h.prompts).toEqual([CONTINUE])
+    expect(await h.kept()).toEqual([])
+  })
+
+  it('a Session Node nobody started goes on at the lift', async () => {
+    const h = await startAfterRestart(true, { kind: 'session-node' })
+    h.setPaused(false)
+    await h.reported('continued')
+    await vi.waitFor(() => expect(h.prompts).toEqual([CONTINUE]), UNTIL)
+    expect(requests.map((request) => request.resume)).toEqual([CLAUDE_SESSION])
+  })
+
+  it('a Wave an earlier start held for the pause goes at the lift; once a person works in the Orchestrator it is given up, for a later start too', async () => {
+    const { changeUpdateState, readUpdateState } = await import('../../src/main/update/state')
+    const state = join(data, 'update', 'state.json')
+    const held = [{ projectId: PROJECT, epic: 'demo-epic', version: '0.6.0', at: Date.now() - 2 * 60 * 60_000 }]
+    const holdWave = (): void => {
+      changeUpdateState((before) => ({ ...before, waveHeld: held }), state)
+      writeFileSync(join(data, PROJECT, LIVE_SESSIONS_FILE), JSON.stringify({ version: LIVE_SESSIONS_VERSION, sessions: [] }))
+    }
+    const h = await startAfterRestart(true, { beforeRun: holdWave })
+    expect(h.reports()).toEqual([HELD])
+    expect(readUpdateState(state).waveHeld).toEqual(held)
+    await h.open()
+    await h.work('Go on by hand.')
+    expect(readUpdateState(state).waveHeld).toEqual([{ ...held[0], settled: true }])
+    h.setPaused(false)
+    await h.reported(SKIPPED)
+    await h.idle()
+    expect(h.prompts).toEqual(['Go on by hand.'])
+  })
+
+  it('a person works in the Orchestrator before the Wave is held: it is given up as it is held', async () => {
+    const { changeUpdateState, readUpdateState } = await import('../../src/main/update/state')
+    const state = join(data, 'update', 'state.json')
+    const held = [{ projectId: PROJECT, epic: 'demo-epic', version: '0.6.0', at: Date.now() - 60_000 }]
+    const h = await startAfterRestart(true, {
+      beforeRun: async () => {
+        changeUpdateState((before) => ({ ...before, waveHeld: held }), state)
+        writeFileSync(join(data, PROJECT, LIVE_SESSIONS_FILE), JSON.stringify({ version: LIVE_SESSIONS_VERSION, sessions: [] }))
+        const { sharedOrchestrators } = await import('../../src/main/agent/app-orchestrators')
+        const { projectStore } = await import('../../src/main/projects/store')
+        await sharedOrchestrators().open(PROJECT)
+        const observe = registry.observe.bind(registry)
+        const sinks: Parameters<typeof observe>[0][] = []
+        vi.spyOn(registry, 'observe').mockImplementation((sink) => {
+          sinks.push(sink)
+          return observe(sink)
+        })
+        // The moment the pause is asked of the Wave: the person's turn begins right then.
+        const paused = projectStore().paused.bind(projectStore())
+        vi.spyOn(projectStore(), 'paused').mockImplementation((id) => {
+          for (const sink of sinks) sink(sharedOrchestrators().liveSession(PROJECT)!.id, { type: 'state', state: 'busy', error: null } as never)
+          return paused(id)
+        })
+      },
+    })
+    expect(h.reports()).toEqual([HELD])
+    expect(readUpdateState(state).waveHeld).toEqual([{ ...held[0], settled: true }])
+  })
+})

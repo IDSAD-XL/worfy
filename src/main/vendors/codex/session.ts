@@ -679,9 +679,13 @@ class CodexSession implements SessionHandle, CodexModelSource, CodexSkillSource,
     // Request ids are the process's, not a thread's: Codex withdraws an approval of any of its threads.
     if (notification.method === 'serverRequest/resolved') this.withdraw(notification.params.requestId)
     const { threadId } = (notification.params ?? {}) as { threadId?: unknown }
-    // Another thread of the same process (a Subagent's) is not this Session's: none of its events are
-    // shown, but its approvals are asked here, and they name their item only by id.
-    if (typeof threadId === 'string' && this.threadId !== '' && threadId !== this.threadId) return this.items.follow(notification)
+    // Another thread of the same process (a Subagent's) is not this Session's: only its steps go out, as the
+    // Subagent's calls (items.ts, follow; worfy-agent-activity ticket 04), and its approvals are asked here,
+    // which name their item only by id.
+    if (typeof threadId === 'string' && this.threadId !== '' && threadId !== this.threadId) {
+      for (const event of this.items.follow(notification)) this.out.push(event)
+      return
+    }
     if (notification.method === 'turn/started') this.activeTurn = notification.params.turn.id
     for (const event of this.items.take(notification)) {
       // The turn a `result` ended, whichever notification gave it (turn/completed or error).

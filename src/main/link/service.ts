@@ -44,6 +44,7 @@ import { LinkConnectError, openLinkSocket } from './client'
 import { CLOSE_REPLACED, CLOSE_REVOKED, CLOSE_UNLINKED, LinkConnection } from './connection'
 import { LinkConnections, watchNetwork, type LinkConnectionsOptions } from './connections'
 import { bonjourBackend, LinkDiscovery, mdnsInterfaces, onSameNetwork, type BonjourLike, type BonjourSocketOptions } from './discovery'
+import { CONTINUE_CALL, CONTINUE_WITHIN_MS, continueInputSchema, EventStream } from './event-stream'
 import { loadIdentity, MACHINE_KEY, saveIdentity, type MachineIdentity } from './identity'
 import { createLinkIpc, LinkPeer, type LinkIpcAdapter, type LocalMachine } from './ipc-adapter'
 import {
@@ -116,14 +117,15 @@ export interface LinkServiceEvents {
   /** A Linked machine was forgotten: revoked here, or the other side revoked this one. */
   unlinked: [{ id: string; name: string; by: 'this-machine' | 'other-machine' }]
   connected: [{ id: string; name: string }]
-  disconnected: [{ id: string; name: string }]
+  /** `reason`: how the last connection ended, in words for the journal (connection.ts). */
+  disconnected: [{ id: string; name: string; reason: string }]
   'certificate-changed': [{ id: string; name: string }]
   /**
    * An IPC event pushed by a Linked machine (worfy-link ticket 08), with the connection it came
    * over: with two connections open to one Machine, its broadcasts arrive on both, and the
    * receiver keeps one connection's (remote-calls.ts, worfy-link ticket 09).
    */
-  'ipc-event': [{ machineId: string; channel: string; payload: unknown; connection: LinkConnection }]
+  'ipc-event': [{ machineId: string; channel: string; payload: unknown; connection: LinkConnection; stream?: string; n?: number }]
   /** A connection's Machine said who it is in a `hello` (its build and platform: announced()). */
   hello: [{ id: string }]
   /** The link settings changed (settings.ts). */
@@ -179,6 +181,8 @@ export interface LinkServiceOptions {
    */
   addClient?: (client: Client) => void
   pingIntervalMs?: number
+  /** How long a drop may last for the windows of the other side to go on; CONTINUE_WITHIN_MS by default. */
+  continueWithinMs?: number
   /** The limit on each step of a dial to a Linked machine (client.ts); 10 s by default. */
   dialTimeoutMs?: number
   codeTtlMs?: number
@@ -196,6 +200,12 @@ export interface LinkServiceOptions {
    * app's report; nowhere by default, so a test that does not ask for it tells nothing.
    */
   health?: LinkHealthReports
+}
+
+/** What this side keeps for one connection of a Linked machine: its clients, and their events to it. */
+interface LinkSide {
+  readonly peer: LinkPeer
+  readonly stream: EventStream
 }
 
 const messageOf = (error: unknown): string => (error instanceof Error ? error.message : String(error))
@@ -258,8 +268,14 @@ export class LinkService extends EventEmitter<LinkServiceEvents> {
   private readonly accepted = new WeakMap<LinkConnection, ReadonlySet<string>>()
   /** The build and platform each connection's Machine said in its last `hello` (worfy-acceptance ticket 07); gone with the connection. */
   private readonly announcedBy = new WeakMap<LinkConnection, Announced>()
-  /** The clients of every open connection (ipc-adapter.ts); they follow the access switch. */
-  private readonly peers = new Set<LinkPeer>()
+  /** The name of the other side's stream over each connection, from its last `hello`; absent for a build before worfy-polish ticket 190. */
+  private readonly theirStream = new WeakMap<LinkConnection, string>()
+  /** The number of the last event that came over each connection. */
+  private readonly lastEvent = new WeakMap<LinkConnection, number>()
+  /** The clients of every connection and their events; they follow the access switch. */
+  private readonly sides = new Map<LinkConnection, LinkSide>()
+  /** The ones whose connection broke off, until the Machine goes on over another one or continueWithinMs is over. */
+  private readonly away = new Map<LinkSide, NodeJS.Timeout>()
   private readonly certificateChanged = new Set<string>()
   /** The Linked machine row of Health check. */
   private readonly health: LinkHealth
@@ -304,7 +320,13 @@ export class LinkService extends EventEmitter<LinkServiceEvents> {
     this.settings.on('changed', (value) => {
       // Off, or another level: the connection's `project` client is destroyed now, and its
       // subscriptions with it; a level on makes a fresh one (ipc-adapter.ts, LinkPeer.setAccess).
-      for (const peer of this.peers) peer.setAccess(this.settings.levelOf(peer.machineId))
+      for (const [connection, side] of this.sides) {
+        if (!this.followAccess(side)) continue
+        // The old client's subscriptions are gone: nobody may go on with the stream they were made on.
+        side.stream.restart()
+        this.sendHello(connection)
+      }
+      for (const side of [...this.away.keys()]) if (this.followAccess(side)) this.dropAway(side)
       if (!value.tailscale) this.closeTailscalePeers()
       this.emit('settings', value)
     })
@@ -664,6 +686,27 @@ export class LinkService extends EventEmitter<LinkServiceEvents> {
     return this.openConnection(machineId)
   }
 
+  /** The other side's stream over `connection`, also after it closed; undefined when it names none. */
+  streamOf(connection: LinkConnection): string | undefined {
+    return this.theirStream.get(connection)
+  }
+
+  /** The number of the last event that came over `connection`; 0 when none did, or the other side numbers none. */
+  receivedOver(connection: LinkConnection): number {
+    return this.lastEvent.get(connection) ?? 0
+  }
+
+  /**
+   * Asks the other side of `connection` to go on over it with `stream`, after its event `received`
+   * (event-stream.ts). True when it does: what was subscribed over the old connection stays.
+   */
+  async continueOver(connection: LinkConnection, stream: string, received: number): Promise<boolean> {
+    const result = await connection.call(CONTINUE_CALL, { stream, received }, this.continueWithinMs)
+    if (!result.ok || result.value !== true) return false
+    this.theirStream.set(connection, stream)
+    return true
+  }
+
   // ---- service messages ------------------------------------------------------------------------
 
   /**
@@ -679,7 +722,7 @@ export class LinkService extends EventEmitter<LinkServiceEvents> {
 
   /** Whether the connection sendMessage would use to `machineId` named `message` in its last `hello` (ADR-0079). */
   accepts(machineId: string, message: LinkMessage): boolean {
-    const connection = this.openConnection(machineId)
+    const connection = this.newestConnection(machineId)
     return connection !== undefined && (this.accepted.get(connection)?.has(message.name) ?? false)
   }
 
@@ -688,14 +731,19 @@ export class LinkService extends EventEmitter<LinkServiceEvents> {
    * would use by default); undefined while it is not connected or has not said it yet. `platform` is absent for a build
    * before worfy-acceptance ticket 07.
    */
-  announced(machineId: string, connection: LinkConnection | undefined = this.openConnection(machineId)): Announced | undefined {
+  announced(machineId: string, connection: LinkConnection | undefined = this.newestConnection(machineId)): Announced | undefined {
     return connection === undefined || connection.machineId !== machineId || !connection.isOpen ? undefined : this.announcedBy.get(connection)
   }
 
-  /** Sends a service message to Linked machine `machineId`; throws when it is not connected. */
+  /**
+   * Sends a service message to Linked machine `machineId` over the newest open connection to it;
+   * throws when it is not connected. Not the oldest (worfy-polish 202): an older one may be open
+   * here and dead on the network until its heartbeat cuts it, and the message would be lost there.
+   * Not over every one: the other side would hand a note (notes.ts) on once per connection.
+   */
   sendMessage<S extends z.ZodType>(machineId: string, message: LinkMessage<S>, payload: z.input<S>): void {
     const parsed = this.messages.outgoing(message, payload)
-    const connection = this.openConnection(machineId)
+    const connection = this.newestConnection(machineId)
     if (connection === undefined) throw new Error(`link message ${message.name}: Machine ${machineId} is not connected`)
     connection.send({ t: 'msg', name: message.name, payload: parsed })
   }
@@ -728,6 +776,7 @@ export class LinkService extends EventEmitter<LinkServiceEvents> {
       }
     }
     this.connections.clear()
+    for (const side of [...this.away.keys()]) this.dropAway(side)
     for (const ws of this.pairingSockets) ws.terminate()
     this.pairingSockets.clear()
     this.pairingWindow.close()
@@ -764,6 +813,13 @@ export class LinkService extends EventEmitter<LinkServiceEvents> {
   private openConnection(machineId: string): LinkConnection | undefined {
     for (const connection of this.connections.get(machineId) ?? []) if (connection.isOpen) return connection
     return undefined
+  }
+
+  /** The open connection to `machineId` that opened last, the one sendMessage uses; a set keeps the order connections were added in. */
+  private newestConnection(machineId: string): LinkConnection | undefined {
+    let newest: LinkConnection | undefined
+    for (const connection of this.connections.get(machineId) ?? []) if (connection.isOpen) newest = connection
+    return newest
   }
 
   /**
@@ -816,6 +872,7 @@ export class LinkService extends EventEmitter<LinkServiceEvents> {
   private forget(machineId: string, by: 'this-machine' | 'other-machine'): void {
     const record = this.store.get(machineId)
     for (const connection of this.connections.get(machineId) ?? []) connection.close(by === 'this-machine' ? CLOSE_REVOKED : CLOSE_UNLINKED, 'unlinked')
+    this.dropSides(machineId)
     if (record === undefined) return
     this.store.remove(machineId)
     try {
@@ -832,6 +889,82 @@ export class LinkService extends EventEmitter<LinkServiceEvents> {
     this.updateReasons()
   }
 
+  private get continueWithinMs(): number {
+    return this.options.continueWithinMs ?? CONTINUE_WITHIN_MS
+  }
+
+  /** Gives the clients of `side` the access level of their Machine; true when that ended a `project` client. */
+  private followAccess({ peer }: LinkSide): boolean {
+    const before = peer.projectClient
+    peer.setAccess(this.settings.levelOf(peer.machineId))
+    return before !== null && before !== peer.projectClient
+  }
+
+  /** Machine `machineId` is forgotten: its clients go now, also when its access level could not be cleared. */
+  private dropSides(machineId: string): void {
+    for (const side of [...this.sides.values(), ...this.away.keys()]) {
+      if (side.peer.machineId !== machineId) continue
+      this.dropAway(side)
+      side.peer.close()
+    }
+  }
+
+  private dropAway(side: LinkSide): void {
+    clearTimeout(this.away.get(side))
+    if (this.away.delete(side)) side.peer.close()
+  }
+
+  /**
+   * The connection of `side` closed. Its clients stay for a while when the Machine may go on with
+   * them: it still is a Linked machine (dropSides closed them otherwise), its build can ask for it,
+   * and it has a `project` client.
+   */
+  private leave(connection: LinkConnection, side: LinkSide): void {
+    this.sides.delete(connection)
+    if (this.stopped || side.peer.projectClient === null || !this.theirStream.has(connection)) {
+      side.peer.close()
+      return
+    }
+    const timer = setTimeout(() => this.dropAway(side), this.continueWithinMs)
+    timer.unref()
+    this.away.set(side, timer)
+  }
+
+  /**
+   * Answers CONTINUE_CALL over `connection`: the clients that Machine had over an earlier connection
+   * go on over this one, with the events after `received`; the ones made for this connection go.
+   * An earlier connection this side still holds open is given up at the other end, and is closed.
+   */
+  private answerContinue(connection: LinkConnection, id: number, input: unknown): void {
+    const asked = continueInputSchema.safeParse(input)
+    const own = this.sides.get(connection)
+    const found = asked.success ? this.sideOf(connection.machineId, asked.data.stream) : undefined
+    const goes = asked.success && own !== undefined && found !== undefined && found.side !== own && found.side.stream.canContinue(asked.data.received)
+    // Before the events: the other side knows then which stream they belong to.
+    connection.answer(id, CONTINUE_CALL, { ok: true, value: goes })
+    if (found === undefined) return
+    if (!goes) {
+      // Its windows start afresh: what they had is of no use any more.
+      this.dropAway(found.side)
+      return
+    }
+    clearTimeout(this.away.get(found.side))
+    this.away.delete(found.side)
+    if (found.connection !== undefined) this.sides.delete(found.connection)
+    // Closed, not cut: the close frame of the other side, with its code for the journal, may still be on its way.
+    found.connection?.close(1000, 'replaced by a newer connection')
+    own.peer.close()
+    this.sides.set(connection, found.side)
+    found.side.stream.moveTo(connection, asked.data.received)
+  }
+
+  /** The side of Machine `machineId` whose events are `stream`, and its connection while that is open here. */
+  private sideOf(machineId: string, stream: string): { side: LinkSide; connection?: LinkConnection } | undefined {
+    for (const side of this.away.keys()) if (side.peer.machineId === machineId && side.stream.id === stream) return { side }
+    for (const [connection, side] of this.sides) if (side.peer.machineId === machineId && side.stream.id === stream) return { side, connection }
+    return undefined
+  }
+
   /**
    * Takes an established WebSocket of a Linked machine into service; undefined (and the socket
    * closed) when the Machine was forgotten while the handshake ran, or the service stopped.
@@ -846,11 +979,12 @@ export class LinkService extends EventEmitter<LinkServiceEvents> {
       ...(this.options.pingIntervalMs === undefined ? {} : { pingIntervalMs: this.options.pingIntervalMs }),
       warn: this.warn,
     })
+    const stream = new EventStream(connection)
     const peer = new LinkPeer({
       machineId: record.id,
       describe: () => `${record.id} (${this.store.get(record.id)?.name ?? record.name})`,
-      push: (channel, payload) => connection.event(channel, payload),
-      deliver: (channel, payload, out) => connection.deliver(channel, payload, out),
+      push: (channel, payload) => stream.event(channel, payload),
+      deliver: (channel, payload, out) => stream.deliver(channel, payload, out),
       local: () => this.localMachine(),
       ...(this.options.addClient === undefined ? {} : { addClient: this.options.addClient }),
       warn: this.warn,
@@ -858,7 +992,7 @@ export class LinkService extends EventEmitter<LinkServiceEvents> {
     if (peerAddress !== undefined) this.peerAddress.set(connection, peerAddress)
     const endpoint = dialledAt ?? peerAddress
     if (endpoint !== undefined) this.endpoints.set(connection, endpoint)
-    this.peers.add(peer)
+    this.sides.set(connection, { peer, stream })
     peer.setAccess(this.settings.levelOf(record.id))
     let set = this.connections.get(record.id)
     if (set === undefined) {
@@ -866,30 +1000,33 @@ export class LinkService extends EventEmitter<LinkServiceEvents> {
       this.connections.set(record.id, set)
     }
     set.add(connection)
-    connection.on('frame', (frame) => void this.onFrame(connection, peer, frame))
-    connection.once('close', (code) => {
-      this.peers.delete(peer)
-      peer.close()
+    connection.on('frame', (frame) => void this.onFrame(connection, frame))
+    connection.once('close', (code, reason) => {
+      // Absent once its clients went on over another connection.
+      const side = this.sides.get(connection)
+      if (side !== undefined) this.leave(connection, side)
       const current = this.connections.get(record.id)
       current?.delete(connection)
       if (current?.size === 0) this.connections.delete(record.id)
       // The other side set an address by hand: the connection it dialled there stays, so no `disconnected` below.
       if (code === CLOSE_REPLACED && !this.replaced.has(connection)) this.logReplaced(record.id, connection, this.openConnection(record.id))
       const name = this.store.get(record.id)?.name ?? record.name
-      if (!this.isConnected(record.id)) this.emit('disconnected', { id: record.id, name })
+      if (!this.isConnected(record.id)) this.emit('disconnected', { id: record.id, name, reason })
     })
     this.sendHello(connection)
     this.emit('connected', { id: record.id, name: record.name })
     return connection
   }
 
-  /** `hello` of a connection: who this Machine is and the service messages it accepts (ADR-0079). Pairing's `hello` carries no list. */
+  /** `hello` of a connection: who this Machine is, the service messages it accepts (ADR-0079) and the stream of its events (event-stream.ts). Pairing's `hello` carries no list. */
   private sendHello(connection: LinkConnection): void {
     const hello: Hello = { ...this.hello(), accepts: this.messages.names().slice(0, MAX_ACCEPTS), platform: this.options.platform ?? linkPlatform() }
+    const side = this.sides.get(connection)
+    if (side !== undefined) hello.stream = side.stream.id
     connection.send({ t: 'msg', name: helloMessage.name, payload: this.messages.outgoing(helloMessage, hello) })
   }
 
-  private async onFrame(connection: LinkConnection, peer: LinkPeer, frame: Frame): Promise<void> {
+  private async onFrame(connection: LinkConnection, frame: Frame): Promise<void> {
     // A Machine forgotten meanwhile gets nothing more from this side.
     if (this.store.get(connection.machineId) === undefined) {
       connection.close(CLOSE_UNLINKED, 'unlinked')
@@ -902,7 +1039,9 @@ export class LinkService extends EventEmitter<LinkServiceEvents> {
           const hello = helloMessage.schema.safeParse(frame.payload)
           if (hello.success) {
             this.accepted.set(connection, new Set(hello.data.accepts ?? []))
-            const { build, platform } = hello.data
+            const { build, platform, stream } = hello.data
+            if (stream === undefined) this.theirStream.delete(connection)
+            else this.theirStream.set(connection, stream)
             this.announcedBy.set(connection, platform === undefined ? { build } : { build, platform })
           }
         }
@@ -910,6 +1049,13 @@ export class LinkService extends EventEmitter<LinkServiceEvents> {
         if (frame.name === helloMessage.name && this.announcedBy.has(connection)) this.emit('hello', { id: connection.machineId })
         return
       case 'call': {
+        // Of the link itself: no handler answers it, and it opens no IPC channel.
+        if (frame.channel === CONTINUE_CALL) {
+          this.answerContinue(connection, frame.id, frame.input)
+          return
+        }
+        const peer = this.sides.get(connection)?.peer
+        if (peer === undefined) return
         const result = await this.ipcAdapter().then(
           (adapter) => adapter.call(peer, frame.channel, frame.input, this.identity.name),
           (error: unknown): IpcResult<unknown> => ({ ok: false, error: `${frame.channel}: IPC over the link is unavailable (${messageOf(error)})` }),
@@ -918,7 +1064,8 @@ export class LinkService extends EventEmitter<LinkServiceEvents> {
         return
       }
       case 'event':
-        this.emit('ipc-event', { machineId: connection.machineId, channel: frame.channel, payload: frame.payload, connection })
+        if (frame.n !== undefined) this.lastEvent.set(connection, frame.n)
+        this.emit('ipc-event', { machineId: connection.machineId, channel: frame.channel, payload: frame.payload, connection, ...(frame.s === undefined || frame.n === undefined ? {} : { stream: frame.s, n: frame.n }) })
         return
       case 'result':
         return
@@ -1283,7 +1430,7 @@ export function wireAppLink(service: LinkService, options: WireAppLinkOptions): 
   // The journal's account of each Linked machine (log-file.ts): when it comes and goes, and where.
   // A new address has its own line (connectAt): `connected` comes before the address is kept.
   service.on('connected', ({ id, name }) => console.log(`[link] Machine ${id} (${name}) is connected`))
-  service.on('disconnected', ({ id, name }) => console.log(`[link] Machine ${id} (${name}) is disconnected`))
+  service.on('disconnected', ({ id, name, reason }) => console.log(`[link] Machine ${id} (${name}) is disconnected: ${reason}`))
   sleep.on('resumed', () => again('this Machine woke up'))
   // The line names what changed (worfy-link ticket 42): `+Wi-Fi 10.0.0.7, -Wi-Fi 192.168.0.193`.
   const stopWatch = watchNetwork(({ added, removed }) => again(`the network of this Machine changed (${[...added.map((entry) => `+${entry}`), ...removed.map((entry) => `-${entry}`)].join(', ')})`), {

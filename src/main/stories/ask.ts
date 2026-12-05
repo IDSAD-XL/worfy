@@ -41,6 +41,9 @@ const ASK_VERDICT_MAX_CHARS = 10_000
 /** The bound of a note on what could not be read (an error of gh, say). */
 const ASK_NOTE_MAX_CHARS = 1_000
 
+/** How many of the last questions to end main remembers the outcome of, for a window that follows one (StoryAsker.follow). */
+export const ASK_ENDED_KEPT = 20
+
 /** The longest request a question sends; the bounds of its parts keep it under this, and a longer one is not sent. */
 export const ASK_PROMPT_MAX_CHARS = 4 * ASK_PART_MAX_CHARS + ASK_MAX_VERDICTS * ASK_VERDICT_MAX_CHARS + FRAGMENT_MAX_CHARS + STORY_QUESTION_MAX_CHARS + 64_000
 
@@ -287,7 +290,9 @@ export interface StoryAskerDeps {
 const link = (line: AskAnswer['lines'][number], commit: string): string => `${line.path}:${line.from === line.to ? String(line.from) : `${String(line.from)}-${String(line.to)}`}@${commit}`
 
 export class StoryAsker {
-  private readonly running = new Map<string, AbortController>()
+  private readonly running = new Map<string, { stop: AbortController; outcome: Promise<StoryAskOutcome> }>()
+  /** How the last ASK_ENDED_KEPT questions ended, oldest first: for a window that lost the answer to the link (follow). */
+  private readonly ended = new Map<string, StoryAskOutcome>()
 
   constructor(private readonly deps: StoryAskerDeps) {}
 
@@ -300,7 +305,32 @@ export class StoryAsker {
 
     // Registered before the first wait, so a Stop pressed while the Vendor is asked what it can do is not lost.
     const stop = new AbortController()
-    this.running.set(request.questionId, stop)
+    const outcome = this.answer(request, question, stop, onActivity)
+    this.running.set(request.questionId, { stop, outcome })
+    try {
+      const ended = await outcome
+      this.ended.set(request.questionId, ended)
+      for (const id of [...this.ended.keys()].slice(0, Math.max(0, this.ended.size - ASK_ENDED_KEPT))) this.ended.delete(id)
+      return ended
+    } finally {
+      this.running.delete(request.questionId)
+    }
+  }
+
+  /**
+   * The end of question `questionId` asked before, for a window whose wait for it the link gave up (worfy-polish 201):
+   * the same outcome its ask() gives, while it runs or after it ended; null when no question under that id is known.
+   * Nothing is asked again.
+   */
+  follow(questionId: string): Promise<StoryAskOutcome> | null {
+    const run = this.running.get(questionId)
+    if (run !== undefined) return run.outcome
+    const ended = this.ended.get(questionId)
+    return ended === undefined ? null : Promise.resolve(ended)
+  }
+
+  /** The question itself, under Stop `stop`; never rejects. */
+  private async answer(request: AskRequest, question: string, stop: AbortController, onActivity: (text: string) => void): Promise<StoryAskOutcome> {
     try {
       let refusal: string | null
       try {
@@ -349,8 +379,6 @@ export class StoryAsker {
     } catch (error) {
       if (stop.signal.aborted) return { status: 'stopped' }
       return { status: 'failed', reason: `The question could not be answered: ${messageOf(error)}` }
-    } finally {
-      this.running.delete(request.questionId)
     }
   }
 
@@ -358,7 +386,7 @@ export class StoryAsker {
   stop(questionId: string): boolean {
     const run = this.running.get(questionId)
     if (run === undefined) return false
-    run.abort()
+    run.stop.abort()
     return true
   }
 }

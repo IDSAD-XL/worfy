@@ -362,7 +362,7 @@ describe('the events of a turn: what the scripts do not play', () => {
     expect(items.item('msg_1')).toBeUndefined()
   })
 
-  it('follows another thread\'s tool items the same way without giving events, so their approvals find them', () => {
+  it('follows another thread\'s tool items the same way, so their approvals find them', () => {
     const items = new CodexItems(CONTEXT)
     const [started, completed] = notificationsOf('approval').filter((notification) => notification.method === 'item/started' || notification.method === 'item/completed')
     items.follow(started as ServerNotification)
@@ -371,10 +371,68 @@ describe('the events of a turn: what the scripts do not play', () => {
     expect(items.item('cmd_1')).toBeUndefined()
     items.follow(notificationsOf('turn').find((notification) => notification.method === 'item/started') as ServerNotification)
     expect(items.item('msg_1')).toBeUndefined()
-    // Nothing of what it followed shows up in the thread's own events.
-    expect(items.take(completed as ServerNotification)).toEqual([expect.objectContaining({ type: 'tool_use', id: 'cmd_1' }), expect.objectContaining({ type: 'tool_result', toolUseId: 'cmd_1' })])
+    // What it followed is not the thread's own: its own item is a call of the Session's thread, as before.
+    expect(items.take(completed as ServerNotification)).toEqual([expect.objectContaining({ type: 'tool_use', id: 'cmd_1', parentToolUseId: null }), expect.objectContaining({ type: 'tool_result', toolUseId: 'cmd_1', parentToolUseId: null })])
+  })
+
+  // worfy-agent-activity ticket 04, by the spike of ticket 01: a Subagent's steps are the tool items of its thread, which
+  // come on the Session's own connection. They go out as that Subagent's calls — `parentToolUseId` is its thread's id,
+  // which its Node and rail row know it by (subagents.ts, `agentId`) — and the status line names them.
+  it('gives a Subagent\'s tool items as its steps: a tool_use when one starts and a tool_result when it completes, named by its thread', () => {
+    const items = new CodexItems(CONTEXT)
+    const sub = notificationsOf('subagent-approval').filter((notification) => (notification.params as { threadId?: unknown }).threadId === 'thr_sub_1')
+    const [started, completed] = sub.filter((notification) => notification.method === 'item/started' || notification.method === 'item/completed')
+    expect(items.follow(started as ServerNotification)).toEqual([
+      { type: 'tool_use', id: 'patch_sub_1', name: 'fileChange', input: { changes: [{ path: '/fake/project/sub.md', kind: { type: 'add' }, diff: '+written by the Subagent\n' }] }, parentToolUseId: 'thr_sub_1' },
+    ])
+    expect(items.follow(completed as ServerNotification)).toEqual([{ type: 'tool_result', toolUseId: 'patch_sub_1', content: 'add /fake/project/sub.md', isError: false, parentToolUseId: 'thr_sub_1' }])
+    // A tool item that completes without having started gives both then; anything but its tools, and its turn's end, give none.
+    const command = itemStarted('thr_sub_1', { type: 'commandExecution', id: 'cmd_sub_2', command: 'ls', cwd: '/fake/project', status: 'completed', aggregatedOutput: 'a', exitCode: 0, commandActions: [] })
+    expect(items.follow({ ...command, method: 'item/completed' } as ServerNotification)).toEqual([
+      { type: 'tool_use', id: 'cmd_sub_2', name: 'commandExecution', input: { command: 'ls', cwd: '/fake/project' }, parentToolUseId: 'thr_sub_1' },
+      { type: 'tool_result', toolUseId: 'cmd_sub_2', content: 'a', isError: false, parentToolUseId: 'thr_sub_1' },
+    ])
+    // An MCP call of the Subagent is a step too, named as the Session's own MCP calls are.
+    expect(items.follow(itemStarted('thr_sub_1', { type: 'mcpToolCall', id: 'mcp_sub_1', server: 'qmd', tool: 'query', status: 'inProgress', arguments: { query: 'status line' }, result: null, error: null }))).toEqual([
+      { type: 'tool_use', id: 'mcp_sub_1', name: 'mcp__qmd__query', input: { query: 'status line' }, parentToolUseId: 'thr_sub_1' },
+    ])
+    expect(items.follow(itemStarted('thr_sub_1', { type: 'agentMessage', id: 'msg_sub', text: '' }))).toEqual([])
+    expect(items.follow(itemStarted('thr_sub_1', { type: 'collabAgentToolCall', id: 'collab_sub', tool: 'wait', status: 'inProgress', senderThreadId: 'thr_sub_1', receiverThreadIds: [], prompt: null, agentsStates: {} }))).toEqual([])
+    expect(items.follow(sub.find((notification) => notification.method === 'turn/completed') as ServerNotification)).toEqual([])
+    for (const event of [...items.follow(started as ServerNotification), ...items.follow(completed as ServerNotification)]) expect(agentEvent.safeParse(event).success).toBe(true)
+  })
+
+  // The line these steps give (agent-status.ts) is the renderer's: test/unit/subagent-nodes.test.tsx draws it on the
+  // Node of a Codex Subagent from such events.
+  it('the live recording: the Subagent\'s file change and command come out as its steps, in order, by its thread; the Session\'s own events are as before', () => {
+    const notifications = notificationsOf('subagent', RECORDINGS)
+    const thread = sessionThreadOf(notifications)
+    const routed = (follow: boolean): AgentEvent[] => {
+      const items = new CodexItems({ ...CONTEXT, threadId: () => thread })
+      return notifications.flatMap((notification) => {
+        const of = (notification.params as { threadId?: unknown } | undefined)?.threadId
+        if (typeof of !== 'string' || of === thread) return items.take(notification)
+        const steps = items.follow(notification)
+        return follow ? steps : []
+      })
+    }
+    const events = routed(true)
+    const steps = events.filter((event) => 'parentToolUseId' in event && event.parentToolUseId !== null)
+    expect(steps.map((event) => [event.type, event.type === 'tool_use' ? event.name : event.type === 'tool_result' ? event.toolUseId : null, (event as { parentToolUseId: string }).parentToolUseId])).toEqual([
+      ['tool_use', 'fileChange', SUBAGENT_THREAD],
+      ['tool_result', 'exec-7ede0dcf-f7df-4f9f-824b-3c7ea69ac361', SUBAGENT_THREAD],
+      ['tool_use', 'commandExecution', SUBAGENT_THREAD],
+      ['tool_result', 'exec-c856001a-ac70-40c2-8df1-07ff1a27d26d', SUBAGENT_THREAD],
+    ])
+    expect(steps[0]).toMatchObject({ input: { changes: [{ path: '/capture/project/sub.txt' }] } })
+    expect(steps[2]).toMatchObject({ input: { command: '/bin/zsh -lc ls', cwd: '/capture/project' } })
+    // Without them, the Session's own events are exactly what they were before the Subagent's steps came out.
+    expect(events.filter((event) => !steps.includes(event))).toEqual(routed(false))
   })
 })
+
+/** The Subagent's thread of the live recording (subagent.jsonl:48, `agentThreadId`). */
+const SUBAGENT_THREAD = '01a19fd3-0fd4-7781-a1a0-c036ecb09e8e'
 
 /**
  * The usage records of `notifications` (worfy-limits-ledger ticket 06), routed as the Codex Session routes them
@@ -475,6 +533,13 @@ describe('the pieces of the translation', () => {
     expect(contextUsageOf({ ...usage, total: usage.last, modelContextWindow: null })).toBeNull()
     expect(contextUsageOf({ ...usage, total: usage.last, modelContextWindow: 0 })).toBeNull()
     expect(contextUsageOf({ ...usage, total: usage.last, modelContextWindow: 40 })?.percentage).toBe(25)
+  })
+
+  it('a Codex context usage has the total and the window, no breakdown (worfy-agent-activity ticket 07)', () => {
+    const usage = { last: { totalTokens: 10, inputTokens: 10, cachedInputTokens: 0, cacheWriteInputTokens: 0, outputTokens: 0, reasoningOutputTokens: 0 } }
+    const context = contextUsageOf({ ...usage, total: usage.last, modelContextWindow: 40 })
+    expect(context).toStrictEqual({ percentage: 25, totalTokens: 10, windowTokens: 40, autoCompactThreshold: null, autoCompactEnabled: false })
+    expect(context).not.toHaveProperty('breakdown')
   })
 
   it('a command\'s result: no output is empty; a completed one that exited non-zero failed, one without an exit code did not', () => {

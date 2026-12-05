@@ -14,6 +14,7 @@
 // way: every wait for a person — the owner or a Machine — gives a note with its `Waits:` and its
 // key, and the display (TicketNotes, src/main/notify.ts) decides which Machines show it. `team` and
 // `agent` give none.
+import { isPerson, whoWaits } from '../../shared/asks/who-waits'
 import type { Ticket, WorkflowDelta, WorkflowModel } from '../../shared/workflow/types'
 import { MAX_INTERVAL_MS } from '../github/prs'
 import type { WaitNote } from '../notify'
@@ -47,8 +48,8 @@ export const waitKey = (ticket: WaitingTicket): string => {
   return `${ticket.epic}\0${ticket.num}\0\0${ticket.state}\0${ticket.blockedReason ?? ''}`
 }
 
-/** Whether `Waits:` names a person: the owner or a Machine, not `team` or `agent`. */
-export const waitsForPerson = (waits: string | null | undefined): waits is string => waits !== null && waits !== undefined && waits !== '' && waits !== 'team' && waits !== 'agent'
+/** Whether `Waits:` names a person: the owner or a Machine, not `team` or `agent` (whoWaits, the one rule of ADR-0119). */
+export const waitsForPerson = (waits: string | null | undefined): waits is string => isPerson(whoWaits({ waits }))
 
 /** The text of a wait's notification (Q10): its Blocked reason, else `<epic> NN — <title>`. */
 export const waitBody = (ticket: WaitingTicket): string => ticket.blockedReason ?? `${refOf(ticket)} — ${ticket.title}`

@@ -6,17 +6,37 @@ import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFil
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { schedulesHandlers } from '../../src/main/ipc/schedules'
+import { clients } from '../../src/main/broadcast'
+import { announceSchedules, schedulesHandlers } from '../../src/main/ipc/schedules'
 import type { HandlerModule } from '../../src/main/ipc/index'
+import { setLocalProjects } from '../../src/main/link/caller'
 import { createLinkIpc, LinkPeer, notOpenRefusal, readOnlyRefusal } from '../../src/main/link/ipc-adapter'
-import { consentHolds, ScheduleStore } from '../../src/main/schedules/store'
+import { consentHolds, scheduleStore, ScheduleStore } from '../../src/main/schedules/store'
 import type { IpcResult } from '../../src/shared/ipc/channels'
 import type { AccessLevel } from '../../src/shared/ipc/link'
 import { pauseReasonText, SCHEDULE_STATES, scheduledRunSchema, type PauseReason, type ScheduledRun, type ScheduleFields } from '../../src/shared/schedules/schedule'
 import type { RecurrenceRule } from '../../src/shared/schedules/recurrence'
 import { removeTestTree } from '../remove'
 
-vi.mock('electron', () => ({ app: { on: () => undefined } }))
+/** What the open window of this Machine got. */
+const { windowSent } = vi.hoisted(() => ({ windowSent: [] as [string, unknown][] }))
+vi.mock('electron', () => ({
+  app: { on: () => undefined },
+  BrowserWindow: { getAllWindows: () => [{ isDestroyed: () => false, webContents: { id: 1, isDestroyed: () => false, send: (channel: string, payload: unknown) => windowSent.push([channel, payload]) } }] },
+}))
+
+// A disk that takes no write while `full`.
+const { disk } = vi.hoisted(() => ({ disk: { full: false } }))
+vi.mock('../../src/main/storage/json-file', async (importOriginal) => {
+  const real = await importOriginal<typeof import('../../src/main/storage/json-file')>()
+  return {
+    ...real,
+    writeJsonFile: (...args: Parameters<typeof real.writeJsonFile>) => {
+      if (disk.full) throw new Error('no space left')
+      real.writeJsonFile(...args)
+    },
+  }
+})
 
 const NOW = Date.parse('2026-11-28T10:00:00Z')
 const HOUR = 3_600_000
@@ -600,7 +620,7 @@ describe('the channels', () => {
     await call('schedules.resume', { id })
     expect(stateOf(id)).toBe('Active')
     await call('schedules.delete', { id })
-    expect(await call('schedules.list', undefined)).toEqual({ schedules: [] })
+    expect(await call('schedules.list', undefined)).toMatchObject({ schedules: [] })
   })
 
   it('a history that cannot be opened leaves its Schedule without a last run; the list still answers', async () => {
@@ -691,5 +711,106 @@ describe('the channels', () => {
       expect((await ipc.call(peer, 'schedules.pause', { id }, MACHINE.name)).ok).toBe(true)
       expect(store.get(id).paused).toEqual({ kind: 'linked', machine: expected })
     }
+  })
+
+  // worfy-schedules ticket 07: the view reads the list again on `schedules.changed`.
+  it('the list names the time zone of the Machine', async () => {
+    const options = vi.spyOn(Intl.DateTimeFormat.prototype, 'resolvedOptions').mockReturnValue({ timeZone: 'America/New_York' } as Intl.ResolvedDateTimeFormatOptions)
+    try {
+      expect(await linked('read', 'schedules.list', undefined)).toMatchObject({ ok: true, value: { timeZone: 'America/New_York' } })
+    } finally {
+      options.mockRestore()
+    }
+  })
+
+  describe('a change is announced', () => {
+    const DEMO = 'demo-0000000d'
+
+    it('of the store of the app, as soon as the channels are loaded', () => {
+      windowSent.length = 0
+      scheduleStore().emit('changed', DEMO)
+      expect(windowSent).toEqual([['worfy:schedules.changed', { projectId: DEMO }]])
+    })
+
+    it('by the store, with the Project, after each write: the list it is read again for has the change', () => {
+      const heard: [string, number][] = []
+      store.on('changed', (projectId) => heard.push([projectId, newStore().list().length]))
+      const { id } = store.create(fields(), FORM)
+      expect(heard).toEqual([['worfy-0000000a', 1]])
+      for (const change of [
+        () => store.update(id, { name: 'nightly' }),
+        () => store.dropConsent(id),
+        () => store.accept(id, fields(), FORM),
+        () => store.pause(id, BY_YOU),
+        () => store.resume(id),
+        () => store.markHandled(id, NOW + HOUR),
+        () => store.putRun(id, run()),
+      ]) {
+        heard.length = 0
+        change()
+        expect(heard).toEqual([['worfy-0000000a', 1]])
+      }
+      // A Schedule moved to another Project is news for both.
+      heard.length = 0
+      store.update(id, { projectId: DEMO })
+      expect(heard).toEqual([['worfy-0000000a', 1], [DEMO, 1]])
+      heard.length = 0
+      store.remove(id)
+      expect(heard).toEqual([[DEMO, 0]])
+    })
+
+    it('never by a read, a refusal or a write that failed', () => {
+      const { id } = store.create(fields(), FORM)
+      const heard = vi.fn()
+      store.on('changed', heard)
+      store.list()
+      store.history(id)
+      expect(() => store.create(fields(), FORM)).toThrow('already exists')
+      expect(() => store.update(id, { rule: NEVER })).toThrow('This rule has no dates')
+      disk.full = true
+      try {
+        for (const change of [() => store.pause(id, BY_YOU), () => store.putRun(id, run()), () => store.remove(id), () => store.create(fields({ name: 'second' }), FORM)]) {
+          expect(change).toThrow('no space left')
+        }
+      } finally {
+        disk.full = false
+      }
+      expect(heard).not.toHaveBeenCalled()
+    })
+
+    it('to every window and to the Linked machines, at any level of access; not of a Project kept on this Machine only', () => {
+      announceSchedules(store)
+      setLocalProjects(() => [{ id: DEMO, name: 'demo', path: join(root, 'demo') }])
+      const pushed: [AccessLevel, string, unknown][] = []
+      const peers = (['off', 'read', 'all'] as const).map((level, n) => {
+        const peer = new LinkPeer({
+          machineId: `3333333${n}-3333-4333-8333-333333333333`,
+          describe: () => level,
+          push: (channel, payload) => pushed.push([level, channel, payload]),
+          local: () => ({ ...MACHINE, protocol: 1, build: '1' }),
+          addClient: (client) => clients.add(client),
+          warn: () => undefined,
+        })
+        peer.setAccess(level)
+        return peer
+      })
+      try {
+        windowSent.length = 0
+        store.create(fields(), FORM)
+        store.create(fields({ projectId: DEMO }), FORM)
+      } finally {
+        for (const peer of peers) peer.close()
+        setLocalProjects(() => [])
+      }
+      const seen = { projectId: 'worfy-0000000a' }
+      expect(windowSent).toEqual([
+        ['worfy:schedules.changed', seen],
+        ['worfy:schedules.changed', { projectId: DEMO }],
+      ])
+      expect(pushed).toEqual([
+        ['read', 'schedules.changed', seen],
+        ['all', 'schedules.changed', seen],
+      ])
+    })
   })
 })

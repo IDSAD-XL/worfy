@@ -11,7 +11,9 @@ import { LiveSessions, TOUCH_MS, type LiveSessionsFs } from '../../src/main/agen
 import type { EventSink, InputListener, Session } from '../../src/main/agent/session'
 import type { AgentEvent } from '../../src/shared/agent/events'
 import { LIVE_SESSIONS_FILE, LIVE_SESSIONS_VERSION, parseLiveSessions, type LiveSession } from '../../src/shared/agent/live-sessions'
+import type { OrchestratorView } from '../../src/shared/ipc/orchestrator'
 import type { SessionNodeView } from '../../src/shared/ipc/sessions'
+import { markRunSession, unmarkRunSession } from '../../src/main/schedules/run-sessions'
 import { removeTestTree } from '../remove'
 
 const RUN = '2026-11-18T01-02-03-004Z-abc123'
@@ -144,8 +146,100 @@ const nodeView = (sessionId: string, nodeId = 'node-1'): SessionNodeView => ({
   version: 1,
 })
 
+const orchestratorView = (sessionId: string): OrchestratorView => ({ projectId: 'p1', nodeId: 'orch', sessionId, state: 'idle', error: null, vendor: 'claude', model: null, costUsd: 0, statusBlock: null, version: 1 })
+
 const fileOf = (projectId = 'p1'): string => join(dir, projectId, LIVE_SESSIONS_FILE)
 const recordsOf = (projectId = 'p1'): LiveSession[] => parseLiveSessions(readFileSync(fileOf(projectId), 'utf8'), (line) => expect.fail(line))
+
+describe('a record held for the pause of its Project (worfy-polish ticket 183)', () => {
+  it('is written, marked, next to the live ones, and read back so; a write of another Session keeps it; released, it goes', async () => {
+    const { registry, live } = watcher()
+    live.hold('p1', record)
+    await live.settled()
+    expect(recordsOf()).toEqual([{ ...record, paused: true }])
+    registry.sessions.set('s2', { sdkId: 'sdk-2', unattended: false })
+    live.node(nodeView('s2', 'node-2'))
+    registry.state('s2', 'busy')
+    await live.settled()
+    expect(recordsOf().map((each) => [each.nodeId, each.paused])).toEqual([
+      ['node-1', true],
+      ['node-2', undefined],
+    ])
+    live.release('p1', 'node-1')
+    await live.settled()
+    expect(recordsOf().map((each) => each.nodeId)).toEqual(['node-2'])
+  })
+
+  it('a Session idle on its Node leaves it; a turn of it, started by hand, takes its place for good', async () => {
+    const { registry, live } = watcher()
+    live.hold('p1', record)
+    registry.sessions.set('s1', { sdkId: 'sdk-1', unattended: false })
+    live.node(nodeView('s1'))
+    registry.state('s1', 'idle')
+    await live.settled()
+    expect(recordsOf()).toEqual([{ ...record, paused: true }])
+    registry.state('s1', 'busy')
+    await live.settled()
+    expect(recordsOf()).toMatchObject([{ nodeId: 'node-1', vendorSessionId: 'sdk-1', state: 'busy' }])
+    expect(recordsOf()[0]).not.toHaveProperty('paused')
+    registry.state('s1', 'idle')
+    await live.settled()
+    expect(recordsOf()).toEqual([])
+  })
+
+  it("an Orchestrator's turn, started by hand, takes the place of the message alone: the queue of before the restart waits on, held, until it is released", async () => {
+    const { registry, live } = watcher()
+    const held: LiveSession = { ...record, nodeId: 'orch', kind: 'orchestrator' }
+    live.hold('p1', held)
+    registry.sessions.set('o1', { sdkId: null, unattended: false })
+    live.orchestrator(orchestratorView('o1'))
+    registry.state('o1', 'busy')
+    registry.queue('o1', ['after this'])
+    await live.settled()
+    // Two records of the Node: its own turn, which no pause held, and the queue.
+    expect(recordsOf()).toMatchObject([
+      { nodeId: 'orch', state: 'busy', queue: { items: [{ text: 'after this' }], held: false }, runId: null },
+      { nodeId: 'orch', vendorSessionId: held.vendorSessionId, state: 'idle', queue: { items: [{ text: 'next', files: ['/tmp/notes.md'] }], held: true }, paused: true },
+    ])
+    expect(recordsOf()[0]).not.toHaveProperty('paused')
+    registry.queue('o1', [])
+    registry.state('o1', 'idle')
+    await live.settled()
+    expect(recordsOf()).toEqual([{ ...held, state: 'idle', queue: { items: held.queue.items, held: true }, paused: true }])
+    live.release('p1', 'orch')
+    await live.settled()
+    expect(recordsOf()).toEqual([])
+  })
+
+  it('while a Run owns the Orchestrator its record is the Run\'s, and the queue of before the restart waits apart', async () => {
+    const { registry, live } = watcher()
+    const held: LiveSession = { ...record, nodeId: 'orch', kind: 'orchestrator' }
+    live.hold('p1', held)
+    registry.sessions.set('o1', { sdkId: 'sdk-run', unattended: true })
+    live.orchestrator(orchestratorView('o1'))
+    live.autopilot({ projectId: 'p1', status: 'running', run: RUN })
+    registry.state('o1', 'busy')
+    await live.settled()
+    expect(recordsOf()).toHaveLength(2)
+    const run = recordsOf().find((each) => each.runId === RUN)
+    expect(run).toMatchObject({ nodeId: 'orch', vendorSessionId: 'sdk-run', queue: { items: [], held: false } })
+    expect(run).not.toHaveProperty('paused')
+    expect(recordsOf().find((each) => each.runId === null)).toEqual({ ...held, state: 'idle', queue: { items: held.queue.items, held: true }, paused: true })
+  })
+
+  it('an Orchestrator that had no queue leaves nothing behind once it works again', async () => {
+    const { registry, live } = watcher()
+    live.hold('p1', { ...record, nodeId: 'orch', kind: 'orchestrator', queue: { items: [], held: false } })
+    registry.sessions.set('o1', { sdkId: 'sdk-o', unattended: false })
+    live.orchestrator(orchestratorView('o1'))
+    registry.state('o1', 'busy')
+    await live.settled()
+    expect(recordsOf()[0]).not.toHaveProperty('paused')
+    registry.state('o1', 'idle')
+    await live.settled()
+    expect(recordsOf()).toEqual([])
+  })
+})
 
 describe('LiveSessions', () => {
   it('a Session Node in a turn with a queue gets a record; idle with an empty queue, it goes', async () => {
@@ -254,6 +348,26 @@ describe('LiveSessions', () => {
     // The ten changes made during the first write go out together in one more write.
     expect(writes).toBe(2)
     expect(recordsOf()[0]?.queue.items.map((item) => item.text)).toEqual(texts)
+  })
+
+  it("a scheduled run's Session gets no record, so a restart never continues it as a person's; given back, it does (worfy-schedules ticket 06)", async () => {
+    const { registry, live } = watcher()
+    registry.sessions.set('s1', { sdkId: 'sdk-1', unattended: false })
+    registry.sessions.set('run-1', { sdkId: 'sdk-run', unattended: true })
+    live.node(nodeView('s1'))
+    live.node(nodeView('run-1', 'node-run'))
+    markRunSession('run-1')
+    try {
+      registry.state('s1', 'busy')
+      registry.state('run-1', 'busy')
+      await live.settled()
+      expect(recordsOf().map((each) => each.nodeId)).toEqual(['node-1'])
+    } finally {
+      unmarkRunSession('run-1')
+    }
+    registry.queue('run-1', ['next'])
+    await live.settled()
+    expect(recordsOf().map((each) => each.nodeId)).toEqual(['node-1', 'node-run'])
   })
 
   it('a resumed Session keeps its record through its rename, and a late view with its old id', async () => {

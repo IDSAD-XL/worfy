@@ -6,8 +6,13 @@
 // lines (LineAnswer): the agent's text, what it rests on — or "no support", in the story's words — and the lines of
 // code it quotes. main keeps it with the story; the view reads the kept ones once per story (story-answers.ts). The
 // words of the field and of the answer follow the story's language (labels.json), as the story's own labels do.
-import { useEffect, useState, type KeyboardEvent } from 'react'
+//
+// In a window on a Linked machine the link waits 30 seconds for an answer, and the model may take longer (worfy-polish
+// 201): the question goes on there, so the window follows it by its questionId (`stories.ask` with `follow`) and asks
+// the model nothing again; Stop still ends it. A connection lost puts the field back with the question in it, and says so.
+import { useEffect, useRef, useState, type KeyboardEvent } from 'react'
 import { failureReason } from '../../shared/ipc/channels'
+import { LINK_NO_ANSWER, LINK_UNREACHABLE } from '../../shared/ipc/linked'
 import { STORY_QUESTION_MAX_CHARS, type StoryAnswer, type StoryAnswerSource, type StoryQuestionLines } from '../../shared/ipc/stories'
 import { storyLabels, type StoryFile, type StoryLabels, type StoryLanguage } from '../../shared/stories/schema'
 import { invoke, subscribe } from '../ipc'
@@ -22,7 +27,8 @@ import './story-progress.css'
 
 /** What the field shows: the question being written, the agent answering, or why no answer came. */
 type Run =
-  | { kind: 'idle' }
+  /** `lost`: the connection to the Linked machine went while it answered; the field shows why, with the question kept. */
+  | { kind: 'idle'; lost?: string }
   | { kind: 'running'; questionId: string; lines: string[]; stopping: boolean }
   | { kind: 'stopped' }
   | { kind: 'failed'; reason: string }
@@ -47,6 +53,14 @@ export function LineQuestion({ projectId, story, about, code, onAnswer, onClose,
   const [question, setQuestion] = useState('')
   const [run, setRun] = useState<Run>({ kind: 'idle' })
   const running = run.kind === 'running' ? run.questionId : null
+  // Whether the field is still on screen: a question the link lost is followed only while it is.
+  const live = useRef(true)
+  useEffect(() => {
+    live.current = true
+    return () => {
+      live.current = false
+    }
+  }, [])
 
   useEffect(() => {
     if (running === null) return
@@ -63,10 +77,18 @@ export function LineQuestion({ projectId, story, about, code, onAnswer, onClose,
     onBusy?.(true)
     // A story made by the button: the key it was kept under, so the answer and the PR's material are its repository's.
     const key = madeStoryKey(story)
-    const result = await invoke('stories.ask', { questionId, projectId, story, about, code, question: text, ...(key === undefined ? {} : { key }) })
+    const input = { questionId, projectId, story, about, code, question: text, ...(key === undefined ? {} : { key }) }
+    let result = await invoke('stories.ask', input)
+    // The link stopped waiting, and the question goes on there: wait for the same one again, as long as the field is shown.
+    while (!result.ok && LINK_NO_ANSWER.test(result.error) && live.current) result = await invoke('stories.ask', { ...input, follow: true })
     onBusy?.(false)
     if (!result.ok) {
-      setRun({ kind: 'failed', reason: failureReason('stories.ask', result.error) })
+      const machine = LINK_UNREACHABLE.exec(result.error)?.[1]
+      setRun(
+        machine === undefined
+          ? { kind: 'failed', reason: failureReason('stories.ask', result.error) }
+          : { kind: 'idle', lost: `The connection to ${machine} was lost, and the answer did not come. Ask again when ${machine} is back.` },
+      )
       return
     }
     const outcome = result.value
@@ -106,6 +128,11 @@ export function LineQuestion({ projectId, story, about, code, onAnswer, onClose,
   if (run.kind === 'idle') {
     return (
       <div className="w-line-question" data-testid="line-question">
+        {run.lost === undefined ? null : (
+          <p className="w-story-progress__reason" role="alert">
+            {run.lost}
+          </p>
+        )}
         <textarea
           className="w-line-question__input"
           aria-label={name}

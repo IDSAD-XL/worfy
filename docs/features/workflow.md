@@ -19,13 +19,32 @@ collapsed and put on the Done shelf is on the [Canvas](canvas.md) page. A card c
   `open`, `claimed`, `blocked`, `done` or `no status`.
 - A `Ready` chip when the Ticket is in the ready Wave.
 - The title: the first H1 of the file without its leading number, or the slug of the file name when there is no H1.
+- While an agent works on the Ticket, its status line: what it does now and how long this step has taken, `Running pnpm
+  test · 12 s`. See [The agent's line on the card](#the-agents-line-on-the-card).
 - The reason of a blocked Ticket that has one. Otherwise one line: `no blockers`, `waiting on 03, 04`,
   `blocked by 03 · done`, or why the Ticket needs attention.
 - Badges and actions: the chips of [Gate and GitHub](gate-and-github.md), the chip `Evidence n/m`, the count of archived
   Sessions, Ship ticket and Open PR.
 
-Nothing on the card is cut. Text wraps and the card grows in height, from 138 pixels at a width of 240. Its tooltip shows the Status line with
+Nothing on the card is cut, except the agent's status line. Text wraps and the card grows in height, from 138 pixels at a width of 240. Its tooltip shows the Status line with
 the reason, and `(in <branch>)` for a status that came from a worktree branch.
+
+#### The agent's line on the card
+
+The agent is the Session or Subagent [bound](#binding) to the Ticket, in any mode: an Autopilot run, a Wave run by hand, Ship
+ticket, a Session bound by hand. An agent works now when it has a status line. A Session that worfy runs has one while its turn
+runs or waits for the user's answer. A running Subagent of such a Session has one too. The text is the one the agent shows on
+its own Node: `Reading notes.md`, `Running pnpm test`, `Thinking…`, `Waiting for your permission`
+([Sessions](sessions.md)).
+
+- **Two agents at work**, an implementer and a reviewer for example: the card shows the line whose step began later, then
+  `+1`. The tooltip of `+1` reads "1 more agent works on this Ticket".
+- **No agent at work**: no line. The card looks as it did before.
+- **A Session that worfy does not run**, a Claude Code started in a terminal for example, sends no events, so it gives no line.
+  Its Binding line on the Canvas stays.
+
+The line is one line, 16 pixels high. Its text is cut with `…` to the card's width, and the tooltip shows all of it. Only a
+card with a line has that room (20 pixels with the gap), so the frame lays its cards out again when a line appears or goes.
 
 **Evidence.** A Ticket whose done section has checkbox items shows the chip `Evidence n/m`: n items verified by their
 Evidence lines (`- evidence: …` under an item, written by `ticket evidence` of the Harness) out of all m items. It is green
@@ -195,7 +214,7 @@ Machine. Focus mode reads the file there too, and "Open in editor" shows the toa
   no such commit (a Silent story whose Ticket has no PR yet, a commit this clone does not have), the story's own code
   is shown, marked as the code of the PR's head with the reason.
 - **A Code story opens from where its Epic or Ticket is.** The Story view shows a story over the whole main area; Esc
-  goes back to the Canvas. It opens from **Code story** on the Epic frame, beside its archived Sessions, and in the
+  goes back to the view it was opened from, and to the Canvas when the Command palette or a toast opened it. It opens from **Code story** on the Epic frame, beside its archived Sessions, and in the
   frame's **⋯**; from **Code story** on a Ticket card, beside **Open PR**; from **Code story** of a pull request in
   [Pull requests](pr-inbox.md); from the Command palette's **Open code story**, a row per Epic and per Ticket with a
   story; and from the toast "The Code story of Epic <name> is ready" with **Open**. On a card **Code story** is inactive,
@@ -280,6 +299,7 @@ Machine. Focus mode reads the file there too, and "Open in editor" shows the toa
 | The renderer's shared copy | `src/renderer/workflow/useWorkflow.ts` |
 | Frames and cards as Nodes; columns; card height | `src/renderer/canvas/sources/epics.ts`, `src/renderer/canvas/epic-layout.ts`, `src/renderer/canvas/ticket-card.ts` |
 | The views | `src/renderer/canvas/nodes/TicketNode.tsx`, `src/renderer/canvas/nodes/TicketBody.tsx`, `src/renderer/canvas/nodes/ticket-text.ts`, `src/renderer/canvas/nodes/EpicFrameNode.tsx` |
+| The agent's line on the card: the agents bound to each Ticket, which of them works, the line | `src/renderer/canvas/sources/workflow-bindings.ts` (`ticketAgentsOf`), `src/renderer/canvas/ticket-agent-line.ts` |
 | Evidence: the items' states, the chip, the matrix, its screenshots and clips | `src/shared/workflow/evidence.ts`, `src/renderer/canvas/badges/Evidence.tsx`, `src/renderer/canvas/nodes/EvidenceMatrix.tsx`, `src/renderer/canvas/nodes/EvidencePreview.tsx`, `src/main/images/stores.ts`, `src/renderer/canvas/badges/evidence.css` |
 | The arrows | `src/renderer/canvas/edges/blocking.ts` |
 | Sidebar, palette, first-epic label | `src/renderer/shell/sidebar/EpicsSection.tsx`, `src/renderer/shell/sidebar/epics-order.ts`, `src/renderer/palette/commands.ts`, `src/renderer/canvas/overlays/FirstEpic.tsx` |
@@ -296,6 +316,8 @@ copy, and `sources/epics.ts` turns the copy into Nodes. The same hub serves the 
 
 - `test/e2e/epic-frame.spec.ts`, `test/e2e/ticket-focus.spec.ts`, `test/e2e/ship-ticket.spec.ts`, `test/e2e/ticket-evidence.spec.ts`:
   the Feature in the app.
+- `test/e2e/ticket-agent-line.spec.ts`: the agent's line on the card of a Ticket shipped by hand, then of the Ticket the same
+  Session is bound to by hand, on the fake agent.
 - `test/contract/workflow-reader.test.ts`, `test/contract/tickets-read.test.ts`, `test/contract/actions.test.ts`: a stub
   `epic-status` run as a child process, the file guard and the channels.
 - `test/unit/waves.test.ts`, `test/unit/epic-layout.test.ts`, `test/unit/ticket-card.test.tsx`,
@@ -558,7 +580,8 @@ rail. The automatic Binding applies again. A launch Binding is not removed by th
 An unbound Session reads "Not bound. Drop the Session's Node on a Ticket or an Epic frame to bind it."
 
 **What else reads a Binding.** The Family of a Node, the "ticket done" rule of the automatic Archive, "Arrange by Epic" and the
-choice of active Epics in the strip of frames; see [Canvas](canvas.md) and [Sessions](sessions.md).
+choice of active Epics in the strip of frames; see [Canvas](canvas.md) and [Sessions](sessions.md). The status line on a
+Ticket's card comes from the agents bound to it ([The agent's line on the card](#the-agents-line-on-the-card)).
 
 #### On a Linked machine
 

@@ -23,6 +23,11 @@
 // itself (a task-notification) has no `prompt`. Each start drops the calls and the Limits news of the turn
 // before, so a later turn is judged by its own calls and its own Limits status only.
 //
+// While the Project is paused (src/main/projects/pause.ts, worfy-polish ticket 183) nothing goes either: the pause is
+// asked when the continuation would go, not when its timer was set. A wait whose time comes then stays, held, and the
+// lift of the pause fires it once more under the same guards; Cancel, a person's message, the switch, a run or the
+// close of the Session end it as any wait, and Retry now sends it. A turn under way is not touched.
+//
 // What it does is told in the Orchestrator's transcript as worfy's own `notice` lines, which the model
 // does not get: «worfy: API error 529, retry 2 of 5 at 14:20», «worfy: sent "continue" (retry 2 of 5)»,
 // «worfy: not retried: `git push …` may or may not have run», «worfy: waiting for the Limits, resumes
@@ -62,6 +67,10 @@ export interface OrchestratorContinueDeps {
   enabled(projectId: string): boolean
   /** Calls `listener` on each change of the settings where the switch lives; answers the unsubscribe. */
   observeSettings?(listener: () => void): () => void
+  /** Whether the Project is paused now (ProjectStore.paused): a fired wait is held then (worfy-polish ticket 183). */
+  paused?(projectId: string): boolean
+  /** Calls `listener` when a Project was paused or resumed; answers the unsubscribe. */
+  observePause?(listener: () => void): () => void
   /** The Limits state of limits.json (LimitsTracker.snapshot). */
   limits(): LimitsState
   /** The windows of a Vendor other than Claude as last read (LimitsTracker.windowsOf); null when unknown. */
@@ -93,6 +102,14 @@ interface Entry {
   unwatch: () => void
   /** A turn of the Session goes on: it started (`prompt` or `busy`) and has not ended. */
   inTurn: boolean
+  /** The wait whose time came while the Project was paused, by its id: the lift of the pause fires it once more. */
+  held: Wait | null
+}
+
+/** One wait of an entry: which of its two, and the id that tells it from a later one. */
+interface Wait {
+  kind: 'retry' | 'limits'
+  id: number
 }
 
 /** The temporary error in the words of a transcript line. */
@@ -139,6 +156,11 @@ export class OrchestratorContinue {
       this.tell()
     })
     if (unobserve !== undefined) this.cleanups.push(unobserve)
+    const unpause = deps.observePause?.(() => {
+      this.pauseChanged()
+      this.tell()
+    })
+    if (unpause !== undefined) this.cleanups.push(unpause)
   }
 
   /** A new view of an Orchestrator (Orchestrators' `publish`): which Session is the Project's now. */
@@ -180,13 +202,13 @@ export class OrchestratorContinue {
 
   /**
    * Retry now (worfy-retry ticket 07): the continuation the Project waits to send after an API error goes
-   * at once, as at its timer — the same attempt, and the timer sends nothing after it. Answers whether a
-   * retry waited.
+   * at once, as at its timer — the same attempt, and the timer sends nothing after it. A person asks for
+   * it, so a paused Project does not hold it. Answers whether a retry waited.
    */
   retryNow(projectId: string): boolean {
     const entry = this.entries.get(projectId)
     if (entry === undefined || entry.retry.until === null) return false
-    this.continueRetry(entry)
+    this.continueRetry(entry, null)
     this.tell()
     return true
   }
@@ -230,7 +252,7 @@ export class OrchestratorContinue {
       ...(this.deps.windows === undefined ? {} : { windows: this.deps.windows }),
       ...timing,
     })
-    const entry: Entry = { projectId, sessionId, vendor, retry, limits, unwatch: () => undefined, inTurn: false }
+    const entry: Entry = { projectId, sessionId, vendor, retry, limits, unwatch: () => undefined, inTurn: false, held: null }
     entry.unwatch = limits.watch((id) => id === entry.sessionId)
     return entry
   }
@@ -348,12 +370,12 @@ export class OrchestratorContinue {
   }
 
   private retryFired(entry: Entry, id: number): void {
-    if (entry.retry.isCurrent(id)) this.continueRetry(entry)
+    if (entry.retry.isCurrent(id)) this.continueRetry(entry, id)
   }
 
-  /** The retry the entry waits for goes now, if its Session is ready for it (ready). */
-  private continueRetry(entry: Entry): void {
-    const session = this.ready(entry)
+  /** The retry the entry waits for (by its timer: wait `id`; asked by a person: null) goes now, if its Session is ready for it (ready). */
+  private continueRetry(entry: Entry, id: number | null): void {
+    const session = this.ready(entry, id === null ? null : { kind: 'retry', id })
     if (session === null) return
     const retry = entry.retry.retry
     const text = entry.retry.resume()
@@ -363,17 +385,17 @@ export class OrchestratorContinue {
   private limitsFired(entry: Entry, id: number): void {
     if (!entry.limits.isCurrent(id)) return
     // Claude reads nothing: the continuation goes at once, as before worfy-retry ticket 08.
-    if (!listsWindows(entry.vendor)) return this.limitsResume(entry, null)
-    if (this.ready(entry) === null) return
-    // A person, the switch, a run or the quit may end the wait while the windows are read.
+    if (!listsWindows(entry.vendor)) return this.limitsResume(entry, id, null)
+    if (this.ready(entry, { kind: 'limits', id }) === null) return
+    // A person, the switch, a run, the pause or the quit may end or hold the wait while the windows are read.
     void entry.limits.stillRefused(entry.vendor, this.deps.usage).then((again) => {
-      if (entry.limits.isCurrent(id)) this.limitsResume(entry, again)
+      if (entry.limits.isCurrent(id)) this.limitsResume(entry, id, again)
     })
   }
 
-  /** The Limits wait is over: `again` (a window the fresh read still finds used up) waits once more, else the continuation goes. */
-  private limitsResume(entry: Entry, again: LimitsHit | null): void {
-    const session = this.ready(entry)
+  /** The Limits wait `id` is over: `again` (a window the fresh read still finds used up) waits once more, else the continuation goes. */
+  private limitsResume(entry: Entry, id: number, again: LimitsHit | null): void {
+    const session = this.ready(entry, { kind: 'limits', id })
     if (session === null) return
     if (again !== null) {
       this.limitsHit(entry, again)
@@ -385,9 +407,11 @@ export class OrchestratorContinue {
 
   /**
    * The Session a fired wait sends to, or null: the wait ends without a message when the Session is
-   * gone, a run owns it, the switch is off, or a turn is under way (that turn's end decides).
+   * gone, a run owns it, the switch is off, or a turn is under way (that turn's end decides). While the Project
+   * is paused the wait `wait` is held, not ended: the lift of the pause fires it once more (pauseChanged). Null
+   * for a continuation a person asked for, which the pause does not hold.
    */
-  private ready(entry: Entry): ReturnType<OrchestratorContinueDeps['session']> | null {
+  private ready(entry: Entry, wait: Wait | null): ReturnType<OrchestratorContinueDeps['session']> | null {
     let session: ReturnType<OrchestratorContinueDeps['session']>
     try {
       session = this.deps.session(entry.sessionId)
@@ -410,7 +434,23 @@ export class OrchestratorContinue {
       this.notice(entry, 'worfy: a turn is under way; nothing was sent, its end decides')
       return null
     }
+    if (wait !== null && this.deps.paused?.(entry.projectId) === true) {
+      entry.held = wait
+      this.notice(entry, 'worfy: the Project is paused; the continuation goes when it is resumed', () => this.waiting(entry))
+      return null
+    }
     return session
+  }
+
+  /** A Project was paused or resumed: the wait whose time came during a pause that is lifted now fires once more, if it still goes on. */
+  private pauseChanged(): void {
+    for (const entry of this.entries.values()) {
+      const held = entry.held
+      if (held === null || this.deps.paused?.(entry.projectId) === true) continue
+      entry.held = null
+      if (held.kind === 'retry') this.retryFired(entry, held.id)
+      else this.limitsFired(entry, held.id)
+    }
   }
 
   private send(entry: Entry, session: ReturnType<OrchestratorContinueDeps['session']>, text: string): boolean {

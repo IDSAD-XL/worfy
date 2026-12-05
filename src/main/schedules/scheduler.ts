@@ -1,0 +1,450 @@
+// The scheduler of the Schedules of this Machine (worfy-schedules ticket 05; ADR-0118, item 5; the spec's section on the
+// scheduler and its table of failures; owner's decisions Q10 and Q12 of the grilling): it starts the scheduled runs
+// (run.ts) at their dates.
+//
+// - One timer for the nearest date of every Schedule that may run, and the nearest end of a run's 2 hours; it waits at
+//   most MAX_TIMER_MS and plans again, so a change of the system clock is caught within the hour. Time is main's clock
+//   (`now`, mainClock of src/main/clock.ts: an e2e test sets it with WORFY_NOW). No jitter: the person waits for the run
+//   at 07:40, and Schedules of one minute start one after the other. A change of the Machine's time zone moves no date:
+//   the zone is the rule's (recurrence.ts), and the dates are moments.
+// - The dates after the last one dealt with (Schedule.handledUntil) up to now: one that came on time (the timer, at most
+//   ON_TIME_MS late) is a run. At the start of main, on the system's `resume` and for a timer that came late: when the
+//   latest of them is at most CATCH_UP_MS old, one catch-up run for it and one line «Missed (N)» for the others; older,
+//   one line «Missed (N)» and an Attention item, and no run. Each date is dealt with once: the Schedule's handledUntil
+//   moves past it before its run starts. On `suspend` the timer stands until `resume`.
+// - Before a run, read at its turn: a Schedule paused or deleted while its run waited, or a scheduler stopped meanwhile
+//   (worfy quits), starts nothing. A Project that is paused (src/main/projects/pause.ts, worfy-polish 183) gets the line «Skipped:
+//   Project is paused» and no notification; Run now, which a person clicks, is not the scheduler's and goes. The rest is
+//   the run's own (ScheduledRuns.start): a run of the Schedule still under way («Skipped: previous run still in
+//   progress»), the Limits threshold (limits.ts, ticket 04), the consent (store.ts, ticket 03).
+// - A run goes at most RUN_LIMIT_MS from its start by the clock: then its turn is interrupted, and a minute later
+//   (TIMEOUT_GRACE_MS) it is stopped if the turn has not ended; the outcome is Timed out (ScheduledRuns.timeOut).
+// - FAILURES_TO_PAUSE runs in a row that ended Error or Timed out pause the Schedule «after 3 failed runs» with an
+//   Attention item and a notification. A Done, a Needs you or an Interrupted ends the row; a Skipped or a Missed line
+//   neither counts nor ends it: no run went.
+// - keep-awake of the type 'prevent-app-suspension' (as src/main/autopilot/power.ts holds one) for each run, from its
+//   start to its end, never between runs.
+// - A Schedule whose rule has no date left (Once, COUNT, UNTIL) is Finished once its last date is dealt with: the store
+//   counts the state from handledUntil.
+// - A line a restart of worfy cut off (no outcome) ends Interrupted, with a notification (ScheduledRuns.afterRestart).
+//   shortcut: the run's Session is never continued after a restart, not even within the hour of ADR-0108: no record
+//   says when the Session's last event came (live-sessions.ts keeps none for a run's Session), and continuity.ts's checks
+//   of a previous process still running and of the unknown side effects are not applied to it. Redo with a record of
+//   the run's last event and those checks.
+//
+// The log names the ids of the Schedule and the run; never the text of the prompt.
+import { randomUUID } from 'node:crypto'
+import { EventEmitter } from 'node:events'
+import { nextOccurrences, type RecurrenceRule } from '../../shared/schedules/recurrence'
+import type { Schedule, ScheduledRun } from '../../shared/schedules/schedule'
+import type { RunNotice, RunResume, RunStarted } from './run'
+import type { ScheduleStore } from './store'
+
+/** The longest a timer of the scheduler waits before it plans again: an hour. */
+export const MAX_TIMER_MS = 60 * 60_000
+
+/** The oldest a missed date may be and still get a catch-up run (Q10): 6 hours. */
+export const CATCH_UP_MS = 6 * 60 * 60_000
+
+/** The longest a run goes from its start (Q12): 2 hours. */
+export const RUN_LIMIT_MS = 2 * 60 * 60_000
+
+/** How long an interrupted turn of a run that went past its 2 hours has to end before the Session is stopped. */
+export const TIMEOUT_GRACE_MS = 60_000
+
+/** How late the timer may come for its date to be on time, and a run rather than a catch-up. */
+export const ON_TIME_MS = 5 * 60_000
+
+/** Runs in a row that end Error or Timed out before the Schedule pauses. */
+export const FAILURES_TO_PAUSE = 3
+
+/** How long the scheduler waits before it tries again a date it could not deal with (a write that failed). */
+export const RETRY_MS = 60_000
+
+/** How many dates are counted at once: the rule's own check counts 500. */
+const BATCH = 500
+
+/** What the scheduler asks of the scheduled runs (ScheduledRuns, run.ts). */
+export interface SchedulerRuns {
+  start(scheduleId: string, kind: ScheduledRun['kind'], plannedAt: number): Promise<RunStarted>
+  timeOut(scheduleId: string, graceMs?: number): Promise<void>
+  afterRestart(scheduleId: string, line: ScheduledRun, resume: RunResume | null): Promise<ScheduledRun>
+  tell(scheduleId: string, notice: Extract<RunNotice, { kind: 'missed-long' | 'paused-after-failures' }>, revision: string): void
+}
+
+/** One holder of keep-awake (KeepAwake of src/main/autopilot/power.ts). */
+export interface RunKeepAwake {
+  start(): void
+  stop(): void
+}
+
+export interface ScheduleSchedulerDeps {
+  store: Pick<ScheduleStore, 'list' | 'stateOf' | 'markHandled' | 'putRun' | 'pause' | 'history'>
+  runs: SchedulerRuns
+  /** Whether the Project is paused (readPaused); never throws. */
+  projectPaused(projectId: string): boolean
+  /** A new keep-awake, for one run. */
+  keepAwake(): RunKeepAwake
+  /** main's clock, ms. */
+  now(): number
+  /** Subscribes to the changes of the store; answers the unsubscribe. */
+  onChange?(listener: () => void): () => void
+  setTimer?: (callback: () => void, ms: number) => unknown
+  clearTimer?: (timer: unknown) => void
+  log?(message: string, error?: unknown): void
+}
+
+/** Why the dates passed without a run. */
+type MissedReason = 'Mac asleep' | 'worfy closed'
+
+/** What made the scheduler look at the dates. */
+type TickSource = 'start' | 'resume' | 'timer'
+
+/** The dates of a rule found due: how many, the first and the latest. */
+export interface DueDates {
+  count: number
+  first: number
+  latest: number
+}
+
+/**
+ * The scheduled runs in flight in this process: from the moment their date is dealt with until the run ends, or until
+ * it turns out no run starts. The Windows background (tray.ts, worfy-schedules ticket 11) stays for them: the date of
+ * a Once makes it Finished before its run has even started.
+ */
+let inFlight = 0
+const flights = new EventEmitter<{ changed: [] }>()
+
+function flight(delta: 1 | -1): void {
+  inFlight += delta
+  flights.emit('changed')
+}
+
+/** How many scheduled runs are in flight (see `inFlight`). */
+export function scheduledRunsInFlight(): number {
+  return inFlight
+}
+
+/** Calls `listener` at each change of scheduledRunsInFlight(); answers the function that stops it. */
+export function onScheduledRunsInFlight(listener: () => void): () => void {
+  flights.on('changed', listener)
+  return () => flights.off('changed', listener)
+}
+
+/** The dates of `rule` after `after` up to `now`: how many, the first and the latest; null when none. */
+export function datesUpTo(rule: RecurrenceRule, after: number, now: number): DueDates | null {
+  let count = 0
+  let first = 0
+  let latest = 0
+  let cursor = after
+  for (;;) {
+    const batch = nextOccurrences(rule, cursor, BATCH)
+    for (const date of batch) {
+      if (date > now) return count === 0 ? null : { count, first, latest }
+      if (count === 0) first = date
+      count += 1
+      latest = date
+    }
+    if (batch.length < BATCH) return count === 0 ? null : { count, first, latest }
+    cursor = latest
+  }
+}
+
+/** Whether a line ended a run that failed: Error or Timed out. */
+const failed = (line: ScheduledRun): boolean => line.outcome?.kind === 'error' || line.outcome?.kind === 'timed-out'
+/** Whether a line is a run that went (or tried to): a Skipped or a Missed one is not. */
+const ran = (line: ScheduledRun): boolean => line.outcome !== null && line.outcome.kind !== 'skipped' && line.outcome.kind !== 'missed'
+
+/** How many runs in a row ended Error or Timed out, from the newest line of `history` (newest first). */
+export function failuresInRow(history: readonly ScheduledRun[]): number {
+  let count = 0
+  for (const line of history) {
+    if (!ran(line)) continue
+    if (!failed(line)) return count
+    count += 1
+  }
+  return count
+}
+
+/** A run under way: when its 2 hours end, and whether it is being timed out. */
+interface Deadline {
+  at: number
+  timingOut: boolean
+}
+
+export class ScheduleScheduler {
+  private timer: unknown = null
+  private started = false
+  private asleep = false
+  /** The runs under way, by Schedule. */
+  private readonly deadlines = new Map<string, Deadline>()
+  /** The starts one after the other: Schedules of one minute start in a row. */
+  private queue: Promise<void> = Promise.resolve()
+  /** When a date could not be dealt with: it is tried again after RETRY_MS, not at once. */
+  private failedAt: number | null = null
+  private unsubscribe: (() => void) | null = null
+
+  constructor(private readonly deps: ScheduleSchedulerDeps) {}
+
+  /** At the start of main: the lines a restart cut off end, the dates missed while worfy was closed are dealt with. */
+  start(): void {
+    if (this.started) return
+    this.started = true
+    this.unsubscribe = this.deps.onChange?.(() => this.plan()) ?? null
+    for (const schedule of this.list()) {
+      let history: ScheduledRun[]
+      try {
+        history = this.deps.store.history(schedule.id)
+      } catch (error) {
+        this.log(`[schedules] ${schedule.id}: the history could not be read`, error)
+        continue
+      }
+      for (const line of history) {
+        if (line.outcome !== null) continue
+        void this.deps.runs.afterRestart(schedule.id, line, null).catch((error: unknown) => this.log(`[schedules] ${schedule.id}: run ${line.id} cut off by the restart was not ended`, error))
+      }
+    }
+    this.tick('start')
+  }
+
+  /** On will-quit: no timer any more; the runs under way go to their end. */
+  stop(): void {
+    this.started = false
+    this.clear()
+    this.unsubscribe?.()
+    this.unsubscribe = null
+  }
+
+  /** The Mac goes to sleep: the timer stands. */
+  suspend(): void {
+    this.asleep = true
+    this.clear()
+  }
+
+  /** The Mac woke: the dates it slept through, the runs that went past their 2 hours meanwhile. */
+  resume(): void {
+    this.asleep = false
+    if (this.started) this.tick('resume')
+  }
+
+  /** Plans the timer anew: a Schedule changed, a run ended. */
+  plan(): void {
+    this.clear()
+    if (!this.started || this.asleep) return
+    const now = this.deps.now()
+    let next = Infinity
+    for (const schedule of this.list()) {
+      if (!this.mayRun(schedule)) continue
+      const date = nextOccurrences(schedule.rule, schedule.handledUntil, 1)[0]
+      if (date !== undefined) next = Math.min(next, date)
+    }
+    for (const { at, timingOut } of this.deadlines.values()) if (!timingOut) next = Math.min(next, at)
+    if (next === Infinity) return
+    const retry = this.failedAt !== null && now - this.failedAt < RETRY_MS
+    const wait = next <= now ? (retry ? RETRY_MS : 0) : Math.min(next - now, MAX_TIMER_MS)
+    this.timer = (this.deps.setTimer ?? ((run, ms) => setTimeout(run, ms)))(() => {
+      this.timer = null
+      this.tick('timer')
+    }, wait)
+  }
+
+  private clear(): void {
+    if (this.timer === null) return
+    ;(this.deps.clearTimer ?? ((timer) => clearTimeout(timer as ReturnType<typeof setTimeout>)))(this.timer)
+    this.timer = null
+  }
+
+  private list(): Schedule[] {
+    try {
+      return this.deps.store.list()
+    } catch (error) {
+      this.log('[schedules] the Schedules could not be read', error)
+      return []
+    }
+  }
+
+  /** Not paused and with a date left. Needs Accept may run: the run itself writes «Skipped: consent lost». */
+  private mayRun(schedule: Schedule): boolean {
+    return schedule.paused === null && this.deps.store.stateOf(schedule) !== 'Finished'
+  }
+
+  /**
+   * The dates due now and the runs past their 2 hours. `from`: the start of main (the dates passed while worfy was
+   * closed), the system's resume (while the Mac slept), or the timer — a date it comes for on time is a run, and one it
+   * comes late for was slept through.
+   */
+  private tick(from: TickSource): void {
+    if (!this.started || this.asleep) return
+    const now = this.deps.now()
+    for (const [scheduleId, deadline] of this.deadlines) {
+      if (deadline.timingOut || deadline.at > now) continue
+      deadline.timingOut = true
+      this.log(`[schedules] ${scheduleId}: the run went past 2 hours`)
+      void this.deps.runs.timeOut(scheduleId, TIMEOUT_GRACE_MS).catch((error: unknown) => this.log(`[schedules] ${scheduleId}: the run could not be timed out`, error))
+    }
+    this.failedAt = null
+    for (const schedule of this.list()) {
+      try {
+        this.due(schedule, now, from)
+      } catch (error) {
+        this.failedAt = now
+        this.log(`[schedules] ${schedule.id}: the dates due could not be dealt with`, error)
+      }
+    }
+    this.plan()
+  }
+
+  /** The dates of one Schedule up to now. */
+  private due(schedule: Schedule, now: number, from: TickSource): void {
+    if (!this.mayRun(schedule)) return
+    const dates = datesUpTo(schedule.rule, schedule.handledUntil, now)
+    if (dates === null) return
+    // In flight before the date is marked dealt with: a Once is Finished from then on, while its run is still to come
+    // (worfy-schedules ticket 11). A run queued keeps the count until it ends (enqueue); anything else gives it back here.
+    flight(1)
+    let queued = false
+    try {
+      queued = this.dealWith(schedule, dates, now, from)
+    } finally {
+      if (!queued) flight(-1)
+    }
+  }
+
+  /** The dates of one Schedule found due; answers whether a run was queued. */
+  private dealWith(schedule: Schedule, { count, first, latest }: DueDates, now: number, from: TickSource): boolean {
+    // Dealt with before anything else: a date never gets a second run, whatever comes next.
+    this.deps.store.markHandled(schedule.id, latest)
+    if (this.deps.store.stateOf(schedule) === 'Needs Accept') {
+      // Its consent is gone, and the newest line says so already: one «consent lost» is enough until the next Accept.
+      const [newest] = this.deps.store.history(schedule.id)
+      if (newest?.outcome?.kind === 'skipped' && newest.outcome.reason === 'consent lost') return false
+    }
+    if (from === 'timer' && count === 1 && now - latest <= ON_TIME_MS) {
+      this.enqueue(schedule, 'scheduled', latest)
+      return true
+    }
+    const reason: MissedReason = from === 'start' ? 'worfy closed' : 'Mac asleep'
+    if (now - latest <= CATCH_UP_MS) {
+      if (count > 1) this.missed(schedule, first, count - 1, reason, now)
+      this.enqueue(schedule, 'catch-up', latest)
+      return true
+    }
+    const line = this.missed(schedule, first, count, reason, now)
+    this.deps.runs.tell(schedule.id, { kind: 'missed-long', count }, line.id)
+    return false
+  }
+
+  /** A line «Missed (N)». */
+  private missed(schedule: Schedule, first: number, count: number, reason: MissedReason, now: number): ScheduledRun {
+    const line: ScheduledRun = { ...emptyLine(first, 'scheduled'), endedAt: now, outcome: { kind: 'missed', reason, count } }
+    this.deps.store.putRun(schedule.id, line)
+    this.log(`[schedules] ${schedule.id}: missed ${count} (${reason})`)
+    return line
+  }
+
+  /** Queues the run; it holds the count of flight() due() took, and gives it back once no run of it is under way. */
+  private enqueue(schedule: Schedule, kind: ScheduledRun['kind'], plannedAt: number): void {
+    this.queue = this.queue
+      .then(() => this.launch(schedule, kind, plannedAt))
+      .then(
+        (underWay) => {
+          if (!underWay) flight(-1)
+        },
+        (error: unknown) => {
+          flight(-1)
+          this.log(`[schedules] ${schedule.id}: the run could not start`, error)
+        },
+      )
+  }
+
+  /**
+   * One run: the pause of the Project, keep-awake, the run, its 2 hours, the failures in a row at its end. Answers
+   * whether the run is under way: then its end gives back the count of flight().
+   */
+  private async launch(due: Schedule, kind: ScheduledRun['kind'], plannedAt: number): Promise<boolean> {
+    // Read again at its turn: the run before it may have taken a while (a slow fetch), and meanwhile worfy may quit, or
+    // the person pause or delete the Schedule. Then the date stays dealt with, and nothing starts.
+    if (!this.started) return false
+    const schedule = this.list().find((each) => each.id === due.id)
+    if (schedule === undefined || schedule.paused !== null) {
+      this.log(`[schedules] ${due.id}: paused or deleted before its run started`)
+      return false
+    }
+    if (this.deps.projectPaused(schedule.projectId)) {
+      this.deps.store.putRun(schedule.id, { ...emptyLine(plannedAt, kind), endedAt: this.deps.now(), outcome: { kind: 'skipped', reason: 'Project is paused' } })
+      this.log(`[schedules] ${schedule.id}: skipped, the Project is paused`)
+      return false
+    }
+    const awake = this.deps.keepAwake()
+    awake.start()
+    let started: RunStarted
+    try {
+      started = await this.deps.runs.start(schedule.id, kind, plannedAt)
+    } catch (error) {
+      awake.stop()
+      throw error
+    }
+    if (started.line.outcome !== null) {
+      awake.stop()
+      this.ended(schedule.id, started.line)
+      return false
+    }
+    // A run under way is the only one of its Schedule (ScheduledRuns.start refuses a second): one deadline each.
+    this.deadlines.set(schedule.id, { at: (started.line.startedAt ?? this.deps.now()) + RUN_LIMIT_MS, timingOut: false })
+    this.plan()
+    void started.ended
+      .then((line) => this.ended(schedule.id, line))
+      .catch((error: unknown) => this.log(`[schedules] ${schedule.id}: the end of run ${started.line.id} was not seen`, error))
+      .finally(() => {
+        awake.stop()
+        this.deadlines.delete(schedule.id)
+        this.plan()
+      })
+      .finally(() => flight(-1))
+    return true
+  }
+
+  /** A run ended: the third failure in a row pauses the Schedule. */
+  private ended(scheduleId: string, line: ScheduledRun): void {
+    if (!failed(line)) return
+    try {
+      if (failuresInRow(this.deps.store.history(scheduleId)) < FAILURES_TO_PAUSE) return
+      const before = this.deps.store.list().find((each) => each.id === scheduleId)
+      if (before === undefined || before.paused !== null) return
+      this.deps.store.pause(scheduleId, { kind: 'failures' })
+      this.log(`[schedules] ${scheduleId}: paused after ${FAILURES_TO_PAUSE} failed runs`)
+      this.deps.runs.tell(scheduleId, { kind: 'paused-after-failures' }, line.id)
+    } catch (error) {
+      this.log(`[schedules] ${scheduleId}: the failures in a row could not be counted`, error)
+    }
+  }
+
+  private log(message: string, error?: unknown): void {
+    if (this.deps.log !== undefined) this.deps.log(message, error)
+    else if (error === undefined) console.info(message)
+    else console.warn(message, error)
+  }
+}
+
+/** A line of history before anything happened to it. */
+function emptyLine(plannedAt: number, kind: ScheduledRun['kind']): ScheduledRun {
+  return { id: randomUUID(), plannedAt, kind, startedAt: null, endedAt: null, outcome: null, sessionId: null, nodeId: null, worktree: null, branch: null, pr: null }
+}
+
+/** The system's sleep, as Electron's powerMonitor tells it. */
+export interface PowerEvents {
+  on(event: 'suspend' | 'resume', listener: () => void): unknown
+  removeListener?(event: 'suspend' | 'resume', listener: () => void): unknown
+}
+
+/** Passes the system's `suspend` and `resume` to `scheduler`; answers a function that stops it. */
+export function followPower(scheduler: Pick<ScheduleScheduler, 'suspend' | 'resume'>, power: PowerEvents): () => void {
+  const suspend = (): void => scheduler.suspend()
+  const resume = (): void => scheduler.resume()
+  power.on('suspend', suspend)
+  power.on('resume', resume)
+  return () => {
+    power.removeListener?.('suspend', suspend)
+    power.removeListener?.('resume', resume)
+  }
+}

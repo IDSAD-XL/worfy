@@ -2,6 +2,8 @@ import type { CSSProperties } from 'react'
 import type { ContextUsage } from '../../../shared/agent/events'
 import { BLOCKED_FROM, WORKING_FROM, type LimitLevel } from '../../../shared/agent/limits'
 import { AnimatedNumber } from '../../theme/AnimatedNumber'
+import { formatTokens as tokens } from '../context-map'
+import { ContextMap } from '../ContextMap'
 import { useSessionContext } from '../store'
 import type { ComposerItemProps } from './index'
 
@@ -11,7 +13,8 @@ import type { ComposerItemProps } from './index'
 // what `/context` and the SDK's `percentage` measure against. With autocompact off, or no
 // threshold given, it falls back to that `percentage`. main asks after every turn and every
 // compaction (src/main/agent/session.ts); until an answer, or when the ask failed, the ring is
-// empty and says "no data".
+// empty and says "no data". With an answer the ring is a button that opens the Context Map
+// (../ContextMap.tsx, worfy-agent-activity ticket 08): what the window is made of.
 //
 // The colours are the levels of the Limits bars (src/renderer/limits/LimitBar.tsx), at the same
 // shares of this one.
@@ -52,14 +55,6 @@ function levelOf(percent: number): LimitLevel {
   return 'normal'
 }
 
-/** 950, 84.2K, 200K, 1M, 1.2M. */
-function tokens(count: number): string {
-  const short = (value: number, unit: string) => `${Number(value.toFixed(1))}${unit}`
-  if (count >= 1_000_000) return short(count / 1_000_000, 'M')
-  if (count >= 1_000) return short(count / 1_000, 'K')
-  return String(Math.round(count))
-}
-
 /** `84.2K / 200K tokens · autocompact at 167K`, or `… · autocompact off`. */
 function titleOf(usage: ContextUsage): string {
   const used = `${tokens(usage.totalTokens)} / ${tokens(usage.windowTokens)} tokens`
@@ -77,12 +72,13 @@ export default function ContextMeter({ sessionId }: ComposerItemProps) {
   const level = exact === null ? null : levelOf(exact)
   const share = exact === null ? 0 : Math.min(Math.max(exact, 0), 100) / 100
   const percent = exact === null ? null : Math.round(exact)
+  const said = usage === null ? null : `${percent}% · ${titleOf(usage)}`
   const meter =
     usage === null
       ? { 'aria-label': 'Context window: no data' }
-      : { role: 'meter', 'aria-label': 'Context window', 'aria-valuenow': percent ?? 0, 'aria-valuemin': 0, 'aria-valuemax': 100, 'aria-valuetext': `${percent}% · ${titleOf(usage)}` }
+      : { role: 'meter', 'aria-label': 'Context window', 'aria-valuenow': percent ?? 0, 'aria-valuemin': 0, 'aria-valuemax': 100, 'aria-valuetext': said ?? '' }
 
-  return (
+  const ring = (
     <span
       className="w-context-meter"
       data-testid="context-meter"
@@ -112,5 +108,12 @@ export default function ContextMeter({ sessionId }: ComposerItemProps) {
         {percent === null ? 'no data' : <AnimatedNumber value={percent} suffix="%" />}
       </span>
     </span>
+  )
+  // Nothing to show before the first answer: the ring opens the Context Map only with one.
+  if (usage === null || percent === null || said === null) return ring
+  return (
+    <ContextMap usage={usage} percent={percent} label={said}>
+      {ring}
+    </ContextMap>
   )
 }

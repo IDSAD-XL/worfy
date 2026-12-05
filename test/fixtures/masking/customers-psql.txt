@@ -1,0 +1,8 @@
+billing=> SELECT id, full_name, email, phone, card, city, created_at, total_eur FROM customers ORDER BY id;
+ id |  full_name  |      email      |      phone       |        card         |  city  |     created_at      | total_eur
+----+-------------+-----------------+------------------+---------------------+--------+---------------------+-----------
+  1 | Jane Roe    | {{JANE_EMAIL}}  | +1 202 555 0143  | 4111 1111 1111 1111 | Boston | 2026-03-02 09:14:11 |   1250.00
+  2 | John Smith  | {{JOHN_EMAIL}}  | +44 20 7946 0958 | 5555 5555 5555 4444 | Leeds  | 2026-03-05 17:40:02 |    980.50
+  3 | Wei Chen    | {{WEI_EMAIL}}   |                  |                     | Denver | 2026-04-19 12:30:41 |      0.00
+  4 | Jane Roe    | {{JANE_EMAIL}}  | +1 202 555 0143  | 4111 1111 1111 1111 | Boston | 2026-10-30 21:05:17 |     99.90
+(4 rows)

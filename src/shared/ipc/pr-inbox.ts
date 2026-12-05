@@ -335,7 +335,7 @@ export const prInboxSend = invokeChannel(
 /**
  * What the owner's mark of a PR is about (worfy-harness-guarantees ticket 10; the spec of that Epic, Q3 (a)): `land
  * --verification` of the Harness reads it by the rule `land` merges by. `needed` — the PR adds a verification path to
- * the trail of a Ticket, or has no Ticket and changes one: `land` merges it only with the commit status `owner` success
+ * the trail of a Ticket, has no Ticket and changes one, or changes one by an older trail entry: `land` merges it only with the commit status `owner` success
  * on its head, which Allow verification change writes. `lines` — what the mark allows, one line each («adds
  * .github/workflows/ci.yml to the trail of worfy-x 07»); `allowed` — the status is success on `head` already; `error` —
  * why it could not be read (then `needed` is false and nothing is offered); `unknown` — why it is not known yet: the PR's

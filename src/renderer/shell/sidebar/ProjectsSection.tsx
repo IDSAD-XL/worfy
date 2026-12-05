@@ -16,6 +16,7 @@ import { onAddProjectRequest } from '../../projects/add-project'
 import { useGateQueue } from '../../projects/useGateQueue'
 import { pulseOf, pulseParts, useProjectPulse } from '../../projects/useProjectPulse'
 import { acceptMachineProjects, openProject, useProjectGroups, useProjects, type ProjectGroup } from '../../projects/useProjects'
+import { ChipIcon } from '../../theme/Chip'
 import { ContextMenu } from '../../theme/kit/ContextMenu'
 import { Dialog } from '../../theme/kit/Dialog'
 import { MenuItem } from '../../theme/kit/Menu'
@@ -80,6 +81,7 @@ const styles = {
   // The branch gives way to the name: it shrinks, never takes more than half of the line, and a long one is cut
   // with an ellipsis on one line (worfy-polish ticket 111). The shared `.w-row__trailing` stays as it is: the chips
   // of the other rows must not be cut.
+  paused: { flex: 'none', padding: '0 3px' },
   branchBox: { flex: '0 1 auto', minWidth: 0, maxWidth: '50%' },
   branch: { minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' },
   // Under the name: the icon's width and the gap after it. No part is ever cut (worfy-polish ticket 113): the parts
@@ -396,6 +398,14 @@ function ProjectCard({ project, selected, pulse, onSelect }: { project: ProjectV
           <span className="w-row__label" style={{ fontWeight: 600 }}>
             {project.name}
           </span>
+          {/* Its pause (worfy-polish ticket 183), of another Machine's Project too; the button is the toolbar's
+              (toolbar/ProjectPause.tsx). The mark alone, its word in the name and the tooltip: next to a long branch
+              a word would leave the Project's name no room (worfy-polish ticket 111). */}
+          {project.paused === true ? (
+            <span role="img" aria-label="Paused" className="w-chip w-chip--stopped" data-testid="project-paused" style={styles.paused} title="Paused: worfy starts nothing new in this Project by itself">
+              <ChipIcon variant="stopped" />
+            </span>
+          ) : null}
           <span className="w-row__trailing" style={styles.branchBox}>
             <span className="w-mono" style={styles.branch} title={project.branch ?? undefined}>
               {project.branch ?? '—'}

@@ -71,6 +71,12 @@ export const capabilitiesSchema = z
      * version or a live Session: the driver's capabilities(session) gives them then.
      */
     models: z.array(vendorModelSchema),
+    /**
+     * A running foreground command or Subagent can go on in the background («Move to background», worfy-polish ticket
+     * 205). Absent: it cannot, and no such action is drawn. No flag with a reason: a worfy on a Linked machine that does
+     * not know the field reads the rest as before, and one that does not give it has no such channel either.
+     */
+    moveToBackground: z.boolean().optional(),
     /** Why a capability is missing, by flag. */
     unsupported: z.partialRecord(capabilityFlagSchema, z.string().min(1)),
   })
@@ -121,5 +127,6 @@ export const CLAUDE_CAPABILITIES: Capabilities = {
   permissionPresets: PERMISSION_MODES.map((id) => ({ id, ...CLAUDE_PRESETS[id] })),
   effortLevels: [...EFFORT_LEVELS],
   models: [],
+  moveToBackground: true,
   unsupported: { steer: 'A message sent during a turn waits in the queue and goes when the turn ends.' },
 }

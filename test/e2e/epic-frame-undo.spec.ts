@@ -122,8 +122,9 @@ async function launch(): Promise<LaunchedApp> {
   await expect(launched.window.getByTestId('canvas')).toHaveAttribute('data-project-id', PROJECT_ID)
   // A known width, not the platform's default: the frame's header, its Collapse button at the right
   // end included, has room for the drag of the test (issue #1153); 1520 px since the header holds «Code story» too
-  // (worfy-code-stories ticket 10, HEADER_CHROME_WIDTH of epic-layout.ts).
-  await canvasReady(launched, { size: { width: 1520, height: 900 } })
+  // (worfy-code-stories ticket 10), 1600 px since it holds «Returns» too (worfy-ticket-path ticket 06; both counted in
+  // HEADER_CHROME_WIDTH of epic-layout.ts).
+  await canvasReady(launched, { size: { width: 1600, height: 900 } })
   return launched
 }
 

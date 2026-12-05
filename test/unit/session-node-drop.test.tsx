@@ -405,6 +405,21 @@ async function submit(message?: string) {
   })
 }
 
+describe('a side question (/btw) in the Node (worfy-polish ticket 181)', () => {
+  it.each([
+    ['not started', [] as SessionNodeView[]],
+    ['running', [view('live-1')]],
+  ])('of a Session that is %s: refused with the reason, nothing is started or sent, the text stays', async (_name, current) => {
+    views = current
+    await mount({ origin: 'worfy', sessionId: SAVED }, current.length === 0 ? 'finished' : 'idle')
+    await submit('/btw what broke?')
+    expect(screen.getByTestId('session-node').textContent).toContain('Ask a side question (/btw) in the Session view')
+    expect(called('sessions.start')).toEqual([])
+    expect(sentTexts()).toEqual([])
+    expect(input().value).toBe('/btw what broke?')
+  })
+})
+
 describe('one send after another', () => {
   it('sends again once the first send has finished', async () => {
     await mountRunning()

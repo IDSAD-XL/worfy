@@ -12,6 +12,7 @@ const M = '0b7c4a52-3c1e-4f6e-9a4b-6d2f0c1e8a11'
 const remote = vi.hoisted(() => ({
   started: true,
   calls: [] as { machine: string; channel: string; input: unknown }[],
+  gone: [] as ((() => boolean) | undefined)[],
 }))
 
 vi.mock('electron', () => ({ BrowserWindow: { getAllWindows: () => [] } }))
@@ -22,8 +23,9 @@ vi.mock('../../src/main/link/remote-calls', async () => {
     machines() {
       return []
     }
-    call(machine: string, channel: string, input: unknown): Promise<IpcResult<unknown>> {
+    call(machine: string, channel: string, input: unknown, options?: { gone?: () => boolean }): Promise<IpcResult<unknown>> {
       remote.calls.push({ machine, channel, input })
+      remote.gone.push(options?.gone)
       return Promise.resolve({ ok: true, value: { from: machine } })
     }
   })()
@@ -56,12 +58,44 @@ const holds = () => remote.calls.filter((entry) => entry.channel === 'projects.h
 beforeEach(() => {
   remote.started = true
   remote.calls.length = 0
+  remote.gone.length = 0
 })
 
 describe('linked.invoke', () => {
   it("passes a window's call on to the Linked machine and answers with its result", async () => {
     expect(await call('linked.invoke', { machine: M, channel: 'layout.get', input: { projectId: 'p' } })).toEqual({ ok: true, value: { ok: true, value: { from: M } } })
     expect(remote.calls).toEqual([{ machine: M, channel: 'layout.get', input: { projectId: 'p' } }])
+  })
+
+  it.each(['linked.invoke', 'linked.open'])('%s names the page that called: gone once the window shows another document or closes, and no other page is', async (channel) => {
+    const window = new Contents(61)
+    const input = channel === 'linked.open' ? { machine: M, projectId: 'p' } : { machine: M, channel: 'layout.get', input: {} }
+    const gones = (): (boolean | undefined)[] => remote.gone.map((gone) => gone?.())
+    await call(channel, input, window)
+    expect(gones()).toEqual([false])
+    window.emit('did-navigate', {}, 'file:///index.html', -1, '')
+    // The next page of the same window, and another window; `linked.open` lets the Project go in between.
+    remote.gone.splice(1)
+    await call(channel, input, window)
+    await call(channel, input, new Contents(62))
+    expect(gones()).toEqual([true, false, false])
+    window.emit('destroyed')
+    expect(gones().slice(0, 3)).toEqual([true, true, false])
+  })
+
+  it('a call that lets go names no page: it runs although its window has gone meanwhile', async () => {
+    const window = new Contents(63)
+    await call('linked.invoke', { machine: M, channel: 'docs.open', input: { projectId: 'gone-63' } }, window)
+    await call('linked.invoke', { machine: M, channel: 'docs.close', input: { projectId: 'gone-63' } }, window)
+    await call('linked.open', { machine: M, projectId: 'p' }, window)
+    await call('linked.open', { machine: M, projectId: null }, window)
+    window.emit('destroyed')
+    expect(remote.calls.map((entry, at) => [entry.channel, remote.gone[at]?.()])).toEqual([
+      ['docs.open', true],
+      ['docs.close', undefined],
+      ['projects.hold', true],
+      ['projects.hold', undefined],
+    ])
   })
 
   it('answers {ok:false} inside the value while the link has not started', async () => {

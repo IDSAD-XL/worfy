@@ -1,6 +1,6 @@
 // Allow verification change (worfy-harness-guarantees ticket 10; the spec of that Epic, Q3 (a)): the owner's mark on a
-// PR that adds a verification path to the trail of a Ticket, or that has no Ticket and changes one — the commit status
-// `owner` success on the PR's head, which harness/bin/land waits for before it merges such a PR. The fourth write of
+// PR that adds a verification path to the trail of a Ticket, that has no Ticket and changes one, or that changes one by a
+// trail entry older than it (worfy-polish ticket 185) — the commit status `owner` success on the PR's head, which harness/bin/land waits for before it merges such a PR. The fourth write of
 // main to GitHub, beside the replies of pr-reply-send.ts (ADR-0105) and the review of pr-review-submit.ts (ADR-0112),
 // and built the same way: look, check, one POST, only on the owner's click.
 //
@@ -40,6 +40,8 @@ const answerSchema = z.object({
   state: z.string().optional(),
   owner: z.string().nullish(),
   needsOwner: z.boolean().optional(),
+  /** null also when the mark is on the head: land does not ask the history then. `reason` — why the entry is not dated. */
+  predates: z.object({ file: z.string(), ticket: z.string().nullable(), paths: z.array(z.string()), reason: z.string().nullish() }).nullish(),
   added: z.array(z.object({ file: z.string(), ticket: z.string().nullable(), paths: z.array(z.string()) })).optional(),
   noTicket: z.object({ reason: z.string().nullish(), paths: z.array(z.string()) }).nullish(),
   error: z.string().optional(),
@@ -71,6 +73,11 @@ const messageOf = (error: unknown): string => (error instanceof Error ? error.me
 const short = (sha: string): string => sha.slice(0, 8)
 const firstLine = (text: string): string => text.trim().split(/\r?\n/u)[0]?.trim() ?? ''
 
+const predatesLine = ({ file, ticket, paths, reason }: NonNullable<VerificationAnswer['predates']>): string =>
+  reason == null
+    ? `changes ${paths.join(', ')} by an entry of the trail of ${ticket ?? file} older than its verification path`
+    : `changes ${paths.join(', ')} by the trail of ${ticket ?? file}, whose entry is not dated: ${reason}`
+
 /** What the view shows of an answer of land. */
 export function lookOf(answer: VerificationAnswer): OwnerMarkLook {
   if (answer.error !== undefined) return { needed: false, head: answer.head ?? null, lines: [], allowed: false, error: answer.error }
@@ -78,6 +85,7 @@ export function lookOf(answer: VerificationAnswer): OwnerMarkLook {
   const lines = [
     ...(answer.added ?? []).map((entry) => `adds ${entry.paths.join(', ')} to the trail of ${entry.ticket ?? entry.file}`),
     ...(answer.noTicket == null ? [] : [`changes ${answer.noTicket.paths.join(', ')}, and the PR has no Ticket`]),
+    ...(answer.predates == null ? [] : [predatesLine(answer.predates)]),
   ]
   const needed = answer.needsOwner === true && answer.state === 'OPEN' && typeof answer.head === 'string'
   return { needed, head: answer.head ?? null, lines: needed ? lines : [], allowed: needed && answer.owner === 'success', error: null }
@@ -133,7 +141,7 @@ export class OwnerMark {
       }
       if (look.error !== null) return refused(`The PR could not be read, nothing is written: ${look.error}`, look)
       if (typeof look.unknown === 'string') return refused(`Not known yet, nothing is written: ${look.unknown}`, look)
-      if (!look.needed) return refused('The PR needs no owner mark now: it is closed, or it changes no verification path that needs one', look)
+      if (!look.needed) return refused('The PR needs no owner mark now: it is closed, its head has the mark, or it changes no verification path that needs one', look)
       if (look.head !== head) return refused(`The PR moved to ${short(look.head ?? '')} since the view showed ${short(head)}: look at the new head first`, look)
       if (look.allowed) return { outcome: 'already', reason: null, look }
       try {

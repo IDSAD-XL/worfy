@@ -171,6 +171,8 @@ describe('the way back from a Subagent window', () => {
     render(<ExternalSessionPanel projectId={PROJECT} nodeId="claude-session:7777" sessionId={SESSION} />)
     await screen.findByText('terminal')
     expect(screen.queryByRole('button', { name: /^Back to/ })).toBeNull()
+    // Like every Session but the Orchestrator, it leads to the Orchestrator (worfy-project-panel ticket 03).
+    expect(screen.getByRole('button', { name: 'Go to Orchestrator' }).textContent).toBe('← Orchestrator')
   })
 })
 

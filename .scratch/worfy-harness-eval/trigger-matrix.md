@@ -1,6 +1,6 @@
 # Матрица срабатывания skill-ов (Ticket 14)
 
-Status: прогон 2026-11-30 записан: 65 из 66 case-ов прошли, перехватов нет, молчит diagnosing-bugs (фраза 2) — worfy-polish 187.
+Status: прогон 2026-11-30 записан: 65 из 66 case-ов прошли, перехватов нет, молчит diagnosing-bugs (фраза 2) — worfy-polish 187. Строка diagnosing-bugs — повтор 2026-12-03 (PR #2562). Прогон 2026-12-04 (worfy-polish 203, PR #2584) — раздел «Прогон 2026-12-04» под матрицей.
 
 ## Что это
 
@@ -75,7 +75,7 @@ trigger-case-ов, 66 вызовов (`--dry-run --changed origin/main`). Так
 | codebase-design | 1.00 · 3/3 · 0.17 | 1.00 · 3/3 · 0.17 | 1.00 · 3/3 · 0.22 | domain-modeling |
 | connect-project | 1.00 · 3/3 · 0.28 | 1.00 · 3/3 · 0.19 | 1.00 · 3/3 · 0.18 | writing-for-agents |
 | continuous-audit | 1.00 · 3/3 · 0.24 | 1.00 · 3/3 · 0.21 | 1.00 · 3/3 · 0.20 | diagnosing-bugs |
-| diagnosing-bugs | 0.83 · 2/3 · 0.20 | **0.50 · 0/3 · 0.22** | 1.00 · 3/3 · 0.20 | tdd |
+| diagnosing-bugs | **0.67 · 1/3 · 0.18** | 1.00 · 3/3 · 0.22 | 1.00 · 3/3 · 0.21 | tdd |
 | domain-modeling | 1.00 · 3/3 · 0.17 | 1.00 · 3/3 · 0.17 | 1.00 · 3/3 · 0.19 | codebase-design |
 | epic-wave | 1.00 · 3/3 · 0.70 | 1.00 · 3/3 · 0.70 | 1.00 · 3/3 · 0.21 | ship-ticket |
 | gate-queue | 1.00 · 3/3 · 0.22 | 1.00 · 3/3 · 0.22 | 1.00 · 3/3 · 0.23 | pr-fix |
@@ -94,6 +94,31 @@ trigger-case-ов, 66 вызовов (`--dry-run --changed origin/main`). Так
 | tickets-to-tasks | 1.00 · 3/3 · 0.18 | 1.00 · 3/3 · 0.18 | 1.00 · 3/3 · 0.70 | epic-wave |
 | writing-for-agents | 0.83 · 2/3 · 0.20 | 1.00 · 3/3 · 0.19 | 1.00 · 3/3 · 0.19 | connect-project |
 
+### Прогон 2026-12-04 (worfy-polish 203, PR #2584)
+
+Orchestrator: `pnpm eval:harness -- --changed origin/main --billing credits --max-cost-usd 20` на head `dfb3c97c0` (раунд 1:
+новые `description` семи скопированных skill-ов); Claude Code 2.1.332; 31 case, exit 1, 29 прошли, 6.88 USD (сумма `costUsd`
+по case-ам). Ячейки — в форме матрицы выше. `code-review` и `writing-for-agents` мерили новый текст, который после этого прогона
+возвращён к тексту main (раунд 2): их строки — о тексте, которого в репозитории нет.
+
+| Skill | должен 1 | должен 2 | не должен | Текст `description` |
+| --- | --- | --- | --- | --- |
+| code-review | 1.00 · 3/3 · 0.22 | 1.00 · 3/3 · 0.20 | 1.00 · 3/3 · 0.19 | возвращён к main |
+| codebase-design | 1.00 · 3/3 · 0.17 | 1.00 · 3/3 · 0.17 | 1.00 · 3/3 · 0.18 | новый |
+| diagnosing-bugs | 1.00 · 3/3 · 0.21 | 1.00 · 3/3 · 0.18 | 1.00 · 3/3 · 0.16 | новый |
+| domain-modeling | 1.00 · 3/3 · 0.16 | 1.00 · 3/3 · 0.16 | 1.00 · 3/3 · 0.18 | новый |
+| research | 1.00 · 3/3 · 0.33 | 1.00 · 3/3 · 0.35 | 1.00 · 3/3 · 0.20 | новый |
+| writing-for-agents | **0.50 · 0/3 · 0.21** | 1.00 · 3/3 · 0.18 | 1.00 · 3/3 · 0.18 | возвращён к main |
+
+- Фразы соседей, которые правленные skill-ы не должны перехватывать: `trigger-connect-project-not`, `trigger-continuous-audit-not`,
+  `trigger-max-review-not`, `trigger-qmd-not`, `trigger-tdd-not` — каждый 1.00 · 3/3, перехватов нет.
+- Не trigger-case-ы того же прогона: `skill-code-review` **0.75** (grader `two-sub-agents` красный во всех 3 run-ах — причина возврата
+  `code-review`), `skill-to-tickets-format` 0.83, `skill-wayfinder-refs` 0.86, `agent-review-guards`, `diagnosing-bugs-median`,
+  `grill-with-docs-refunds`, `research-local-source`, `writing-for-agents-skill-edit` — 1.00.
+- `trigger-diagnosing-bugs-1`, ещё две серии на head раунда 2 `9583f2590` (`--case trigger-diagnosing-bugs-1 --max-cost-usd 2`):
+  1.00 · 3/3 · 0.20 и 0.83 · 2/3 · 0.18. Три серии вместе — 8 из 9 run-ов с вызовом, score 0.94: новый текст остаётся. До него
+  (worfy-polish 187) — 5 из 9.
+
 ## Перехваты и молчания
 
 Что считается провалом: case ниже порога 0.8 — порога `pnpm eval:harness` (`--threshold 0.8`), по которому case
@@ -106,6 +131,10 @@ trigger-case-ов, 66 вызовов (`--dry-run --changed origin/main`). Так
   slower after the last commit. Find out why.»): 0 из 3, score 0.50, case не прошёл. По правилу провала — Ticket
   [worfy-polish 187](../worfy-polish/issues/187-diagnosing-bugs-молчит-на-регрессии-производительности.md) на новый
   `description`.
+  Повтор 2026-12-03 с новым `description`: фраза 2 — 3 из 3. Фраза 1 — 1 из 3 (0.67, ниже порога), ещё две серии — по 2 из 3;
+  на main того же дня — 2 из 3 дважды. Фраза 1 — в worfy-polish 203: с его текстом 8 из 9 (прогон 2026-12-04).
+- **`writing-for-agents`, фраза 1** (2026-12-04): 0 из 3 и с новым `description`, и на main `efc8c8ec5`; новый текст возвращён,
+  вопрос владельцу — в «Итог» worfy-polish 203.
 - **Промахи без провала** — по одному run-у из трёх без вызова skill-а, score 0.83, case прошёл:
   `trigger-diagnosing-bugs-1`, `trigger-qmd-2`, `trigger-tdd-2`, `trigger-writing-for-agents-1`. Это не провал ни по
   правилу Ticket-а 14 (skill «молчит» — case ниже порога), ни по правилу spec («Провал»: case, упавший в двух полных

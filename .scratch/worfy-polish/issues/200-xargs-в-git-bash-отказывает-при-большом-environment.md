@@ -1,7 +1,8 @@
 # 200 — Команды «привести checkout к main» на Windows отказывают: xargs и большой environment
 
 Type: bug
-Status: claimed 2026-12-02T22:29Z
+Status: done 2026-12-02T23:53Z
+PR: #2544
 Blocked by: None — can start immediately
 Review depth: low
 Source: CI PR #2537 и #2540, job `windows (2/3) / full-suite`, 2026-12-02 (jobs 143820676324 и 143827556196); код добавлен
@@ -28,8 +29,11 @@ Source: CI PR #2537 и #2540, job `windows (2/3) / full-suite`, 2026-12-02 (jobs
 ## Готово, когда
 
 - [ ] Test: script работает с environment больше 32000 bytes; на Windows без правки он красный
+  - evidence: review pass · PR #2544 · - - · cdbe5b582525a328ccbbb0d68cb8b7cad8687ed3
 - [ ] `test/contract/product-save-signal.test.ts` и `product-watch.test.ts` зелёные; `pnpm lint`, `pnpm typecheck` — exit 0
+  - evidence: review pass · PR #2544 · - - · cdbe5b582525a328ccbbb0d68cb8b7cad8687ed3
 - [ ] `ci-ok` зелёный на head PR, включая все job-ы Windows
+  - evidence: ci-check pass · https://github.com/IDSAD-XL/worfy/actions/runs/46985914943/job/143846989901 · ci - · cdbe5b582525a328ccbbb0d68cb8b7cad8687ed3
 
 ## Итог
 

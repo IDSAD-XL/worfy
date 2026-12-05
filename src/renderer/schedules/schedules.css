@@ -1,0 +1,166 @@
+/* The Schedules view (SchedulesView.tsx); the count on its View button is the common badge (shell.css). Values come from
+   tokens.css only, so both themes come for free. One column of cards by Project; the history opens inside its card. */
+
+.w-shell__content--schedules {
+  background: var(--bg);
+}
+.w-sch {
+  height: 100%;
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  padding: var(--space-3) var(--space-4) var(--space-4);
+  overflow: hidden auto;
+}
+.w-sch__head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--space-3);
+}
+.w-sch__heading {
+  margin: 0;
+  font-size: var(--text-15);
+  line-height: 20px;
+  font-weight: 600;
+  color: var(--text);
+}
+.w-sch__project {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  max-width: 760px;
+}
+.w-sch__project-name {
+  margin: 0;
+  font-size: var(--text-13);
+  line-height: 18px;
+  font-weight: 600;
+  color: var(--text-secondary);
+  overflow-wrap: anywhere;
+}
+.w-sch-muted {
+  margin: 0;
+  font-size: var(--text-12);
+  line-height: 17px;
+  color: var(--text-muted);
+}
+.w-sch-error {
+  margin: 0;
+  font-size: var(--text-12);
+  line-height: 17px;
+  color: var(--blocked-text);
+  overflow-wrap: anywhere;
+}
+
+/* ── a card ── */
+.w-sch-card {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  padding: var(--space-3) var(--space-4);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-node);
+  background: var(--surface);
+  color: var(--text);
+  overflow-wrap: anywhere;
+}
+.w-sch-card__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+}
+.w-sch-card__head > .w-chip {
+  flex: none;
+}
+.w-sch-card__name {
+  margin: 0;
+  font-size: var(--text-15);
+  line-height: 20px;
+  font-weight: 600;
+}
+.w-sch-card__line {
+  margin: 0;
+  font-size: var(--text-13);
+  line-height: 18px;
+}
+.w-sch-card__buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  padding-top: var(--space-1);
+}
+
+/* ── the history of a card ── */
+.w-sch-history {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding-top: var(--space-2);
+}
+.w-sch-runs {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.w-sch-run {
+  padding: var(--space-2) 0;
+  border-top: 1px solid var(--border);
+}
+.w-sch-run__head {
+  margin: 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--space-2);
+  font-size: var(--text-12);
+  line-height: 17px;
+}
+.w-sch-run__outcome {
+  margin: 0;
+  font-size: var(--text-13);
+  line-height: 18px;
+}
+.w-sch-run__links {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+.w-sch-run__branch {
+  font-family: var(--font-mono);
+  font-size: var(--text-11);
+  color: var(--text-secondary);
+}
+
+/* ── Delete ── */
+.w-sch-dialog {
+  width: 420px;
+  max-width: calc(100vw - 32px);
+  max-height: calc(100vh - 32px);
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  padding: var(--space-4);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-popover);
+  background: var(--surface);
+  color: var(--text);
+  box-shadow: var(--shadow-node);
+  overflow: hidden auto;
+  outline: none;
+}
+.w-sch-dialog__text {
+  margin: 0;
+  font-size: var(--text-13);
+  line-height: 18px;
+  overflow-wrap: anywhere;
+}
+.w-sch-dialog__buttons {
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--space-2);
+}

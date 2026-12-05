@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { expect, test, type Locator, type Page } from '@playwright/test'
 import { writeMarkedTranscript } from '../big-transcript'
-import { launchApp } from './helpers'
+import { animatedText, launchApp } from './helpers'
 import { ms } from '../time-scale'
 
 // The Session view against the built app, on the fake agent: the script
@@ -510,6 +510,79 @@ test('⌘F finds in the whole history of a resumed Session: «N of M», Enter an
     await expect(bar).toHaveCount(0)
     expect(await painted('worfy-find')).toEqual([])
     expect(await painted('worfy-find-current')).toEqual([])
+  } finally {
+    await launched.close()
+  }
+})
+
+// worfy-agent-activity ticket 09: a long turn on the fake agent (test/fixtures/agent-scripts/agent-activity.jsonl) with a
+// background Subagent (the reviewer, «Review the diff») and a foreground one (the scout, «Map the code»). The script
+// holds at each `activity` release, so every state of the turn is seen: the Session's status line changes from its own
+// command to its Subagent, each Subagent's line changes with its step, the scout's row opens into its steps and a new
+// step shows in it live; once the turn ends, no line is left, and the ring of the context meter opens the Context Map.
+test('a long turn with a foreground and a background Subagent: the lines change, the steps come live, the Context Map opens (worfy-agent-activity ticket 09)', async () => {
+  const launched = await launchApp({ env: { WORFY_DATA_DIR: dataDir, WORFY_CLAUDE_HOME: claudeHome, WORFY_AGENT_SCRIPT: 'agent-activity' } })
+  try {
+    const { app, window } = launched
+    const release = () => app.evaluate(() => (globalThis as unknown as { worfyFakeRelease: (name: string) => void }).worfyFakeRelease('activity'))
+    const node = window.getByTestId('orchestrator-node')
+    await expect(node.getByTestId('orchestrator-state')).toHaveText('idle')
+    await node.locator('.w-orchestrator__header').dblclick()
+    const view = window.locator('.w-shell__view[data-view="session"]').getByTestId('session-view')
+    await expect(view.getByTestId('session-state')).toHaveText('idle')
+    const field = view.getByRole('textbox', { name: 'Message Orchestrator' })
+    await field.fill('map the code and review the diff')
+    await field.press('Enter')
+
+    // The Session's own command: its line says it, with the time of the step.
+    const sessionLine = view.getByTestId('session-status-line')
+    await expect(sessionLine.getByTestId('session-status-line-text')).toHaveText('Running git status')
+    await expect(sessionLine.getByTestId('session-status-line-time')).toHaveText(/^· \d+ (s|min)$/u)
+
+    // Both Subagents work: the Session's line names the one it waits for, each Subagent's row its own step.
+    await release()
+    const agentRow = (description: string): Locator => view.locator('[data-testid="tool-call"][data-tool="Agent"]').filter({ hasText: description })
+    const scout = agentRow('Map the code')
+    const reviewer = agentRow('Review the diff')
+    await expect(sessionLine.getByTestId('session-status-line-text')).toHaveText('Scout is working on: Map the code')
+    await expect(scout.getByTestId('transcript-subagent-line-text')).toHaveText('Reading fold.ts')
+    await expect(reviewer.getByTestId('transcript-subagent-line-text')).toHaveText('Running pnpm lint')
+
+    // The scout's row opens into its steps: the one it takes now runs.
+    const toggle = scout.locator('.w-tr__tool-line')
+    await expect(toggle).toHaveAttribute('aria-expanded', 'false')
+    await toggle.click()
+    await expect(toggle).toHaveAttribute('aria-expanded', 'true')
+    const steps = scout.getByTestId('transcript-subagent-steps')
+    await expect(steps.getByTestId('transcript-subagent-step-text')).toHaveText(['Reading fold.ts'])
+    await expect(steps.getByTestId('transcript-subagent-step')).toHaveAttribute('data-outcome', 'running')
+    await view.getByTestId('transcript').screenshot({ path: test.info().outputPath('09-agent-activity-steps.png') })
+
+    // The next steps: both lines change, and the open row shows the new step live after the finished one.
+    await release()
+    await expect(scout.getByTestId('transcript-subagent-line-text')).toHaveText('Editing store.ts')
+    await expect(reviewer.getByTestId('transcript-subagent-line-text')).toHaveText('Searching the files for “subagentSteps”')
+    await expect(steps.getByTestId('transcript-subagent-step-text')).toHaveText(['Reading fold.ts', 'Editing store.ts'])
+    await expect(steps.getByTestId('transcript-subagent-step')).toHaveCount(2)
+    await expect(steps.getByTestId('transcript-subagent-step').nth(0)).toHaveAttribute('data-outcome', 'done')
+    await expect(steps.getByTestId('transcript-subagent-step').nth(1)).toHaveAttribute('data-outcome', 'running')
+    await expect(sessionLine.getByTestId('session-status-line-text')).toHaveText('Scout is working on: Map the code')
+
+    // The turn ends: no status line is left, the Subagents' rows are closed rows again.
+    await release()
+    await expect(view.getByTestId('transcript-turn-done')).toHaveCount(1)
+    await expect(view.getByTestId('session-status-line')).toHaveCount(0)
+    await expect(view.getByTestId('transcript-subagent-line')).toHaveCount(0)
+    await expect(view.getByTestId('transcript-subagent-steps')).toHaveCount(0)
+
+    // The ring of the context meter opens the Context Map of the turn, once the meter read it.
+    await expect(animatedText(view.getByTestId('context-meter-value'))).toHaveText('10%')
+    await view.getByTestId('context-map-trigger').click()
+    const map = window.getByRole('dialog', { name: 'Context Map' })
+    await expect(map).toBeVisible()
+    await expect(map.getByTestId('context-map-total')).toHaveText('16.7K used · 150.3K left before autocompact · 10% · window 200K')
+    await window.keyboard.press('Escape')
+    await expect(map).toBeHidden()
   } finally {
     await launched.close()
   }

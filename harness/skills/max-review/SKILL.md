@@ -1,6 +1,6 @@
 ---
 name: max-review
-description: Review a whole branch before a risky merge — two lenses (correctness and simplification), each optionally on two Claude models, a synthesis, sceptic agents and the four groups of findings, then one verdict with the prefix MAX-REVIEW. Use when the owner asks for it ("/worfy:max-review <branch>", "max review", "review this branch with two models") and from skill epic-wave, section 4, for a ticket whose header marks it as risky. Edits nothing, merges nothing.
+description: Use when the owner asks ("/worfy:max-review", "max review", "review this branch with two models") or from epic-wave for a ticket marked risky. Reviews a whole branch for correctness and simplification before a risky merge.
 ---
 
 # Max review of a branch before a risky merge

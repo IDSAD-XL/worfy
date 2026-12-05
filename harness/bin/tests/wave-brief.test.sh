@@ -229,6 +229,10 @@ n="$(wc -c <"$T/out" | tr -d ' ')"
 
 # --- 9. the commands of skill epic-wave run as written: the save at the end of a wave and the first command of a new session
 SKILL="${SKILL_FILE:-$HERE/../../skills/epic-wave/SKILL.md}"
+# The skill as an agent reads it in full: SKILL.md with its step files in place (skill-text.sh).
+. "$HERE/skill-text.sh"
+skill_text "$SKILL" "$T/skill.md" || bad "cannot assemble $SKILL"
+SKILL="$T/skill.md"
 save="$(grep -F 'bin/wave-brief' "$SKILL" | grep -F '# a wave without a human')"
 first="$(grep -F 'bin/wave-brief" <epic>); echo' "$SKILL")"
 fill() { local c="${1//<epic>/e}"; c="${c//<state file>…/$(tn "$S")}"; c="${c//<run folder>/$(tn "$W3")}"; printf '%s' "${c//<repo>/$(tn "$R")}"; }

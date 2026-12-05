@@ -5,6 +5,7 @@
 import type { Attachment } from '../../shared/agent/attachments'
 import type { SlashCommand } from '../../shared/agent/commands'
 import type { AgentEvent } from '../../shared/agent/events'
+import type { SideReply } from '../../shared/agent/side-question'
 import type { Question } from '../../shared/agent/questions'
 import type { ModelOption, SessionSettings } from '../../shared/agent/settings'
 import type { SessionKind } from '../../shared/ipc/sessions'
@@ -22,6 +23,14 @@ export const EPIC_VARIABLE = 'WORFY_EPIC'
  */
 export const UNATTENDED_VARIABLE = 'WORFY_UNATTENDED'
 export const GUARD_DATA_VARIABLE = 'WORFY_GUARD_DATA_DIR'
+
+/**
+ * `1` in the Session of a scheduled run (worfy-schedules ticket 06; ADR-0118, how Q1 of the spec holds): its own mark,
+ * apart from WORFY_UNATTENDED, which an Autopilot run's Session has too. The run sets it among the variables of its
+ * launch (src/main/schedules/run.ts, scheduleLaunch), so the agent's process gets it in every Auto-approval mode; the
+ * guard hook of the Harness reads it on Codex (worfy-schedules ticket 15).
+ */
+export const SCHEDULED_RUN_VARIABLE = 'WORFY_SCHEDULED_RUN'
 
 /** The guard's variables of a Session: none for a manual Session of worfy at its default data folder. */
 export function guardVariables(unattended: boolean, env: Readonly<Record<string, string | undefined>> = process.env): Record<string, string> {
@@ -119,6 +128,18 @@ export interface SessionApproval {
   decided(decision: ApprovalDecided): void
   /** Whether a parked request may wait for the owner now (worfy-auto-approve ticket 07); absent: it may. */
   parks?(): boolean
+  /**
+   * A scheduled run's answer about `git push` or `gh pr create` (worfy-schedules tickets 13 and 06; ADR-0118, how Q1 of
+   * the spec holds), asked by the driver's hook before the owner is, in every mode: `refuse` — a hard deny, no question;
+   * `ask` — the owner decides. Absent: no Session of a scheduled run, and the hook asks nothing. Never rejects.
+   */
+  judgePush?(request: ApprovalRequest, where: ApprovalWhere): Promise<PushVerdict>
+}
+
+/** What a scheduled run says about a push (SessionApproval.judgePush): refuse it, or ask the owner; with the policy's decision. */
+export interface PushVerdict {
+  answer: 'refuse' | 'ask'
+  decision: Decision
 }
 
 /** What the agent of a Session is started with; the same for a start and a resume. */
@@ -185,6 +206,13 @@ export interface SessionHandle {
   /** Sends a message: queued while a turn runs, or into the turn when the Vendor can steer. */
   send(message: SessionMessage): Promise<void>
   interrupt(): Promise<void>
+  /**
+   * Moves the running foreground call `toolUseId` — a command or a Subagent — to the background: the call answers at
+   * once, the turn goes on, and the end of the task comes as that of any background task (worfy-polish ticket 205).
+   * Always of one call: without an id the SDK answers true whatever it did. False: nothing was moved. Rejects with the agent's refusal. null: the running agent
+   * cannot. Absent: a Vendor that cannot.
+   */
+  moveToBackground?(toolUseId: string): Promise<boolean> | null
   /** Ends the process: its events end, and a permission request it still has open is withdrawn. */
   close(): void
   /** null: the Vendor's default model (for Claude, the user's own model from settings.json). */
@@ -197,6 +225,11 @@ export interface SessionHandle {
   models(): Promise<ModelOption[]>
   /** The slash menu's rows: those the running agent lists, else what it last said of them. */
   commands(): Promise<SlashCommand[]>
+  /**
+   * Asks a side question (`/btw`, worfy-polish ticket 181): answered from the conversation, also while a turn runs,
+   * and kept out of it. Never rejects. null: the running agent takes none. Absent: a Vendor without side questions.
+   */
+  askAside?(question: string): Promise<SideReply> | null
   /**
    * What the agent does, as worfy's events. `account` comes once the agent answered its start check:
    * until then the Session is `starting`. `init` comes at the start of every turn and `result` at its

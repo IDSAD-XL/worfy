@@ -734,7 +734,10 @@ function updateCommands({ update }: CommandContext): PaletteCommand[] {
   return commands
 }
 
-/** "Open code story" for each Epic with its story and each Ticket with the story of its PR (worfy-code-stories ticket 10). */
+/**
+ * "Open code story" for each Epic with its story and each Ticket with the story of its PR (worfy-code-stories ticket 10).
+ * Opened from outside the views, so Esc goes to the Canvas, as before (worfy-project-panel ticket 10).
+ */
 function storyCommands({ project, model }: CommandContext): PaletteCommand[] {
   if (!project || !model || model.error !== null) return []
   const projectId = project.id
@@ -748,7 +751,7 @@ function storyCommands({ project, model }: CommandContext): PaletteCommand[] {
       title: 'Open code story',
       detail: `Epic ${epic.epic}`,
       keys: [`code story ${epic.epic}`, `story ${epic.epic}`],
-      run: () => openStoryFile(projectId, path),
+      run: () => openStoryFile(projectId, path, 'outside'),
     })
   }
   for (const ticket of model.tickets) {
@@ -764,7 +767,7 @@ function storyCommands({ project, model }: CommandContext): PaletteCommand[] {
       title: 'Open code story',
       detail: `${ref} — ${ticket.title}`,
       keys: [`code story ${ref}`, `story ${ref}`],
-      run: () => openStoryFile(projectId, path),
+      run: () => openStoryFile(projectId, path, 'outside'),
     })
   }
   return commands

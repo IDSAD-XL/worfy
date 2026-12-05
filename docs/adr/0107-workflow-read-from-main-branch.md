@@ -105,3 +105,11 @@ HEAD, неотслеживаемые файлы на пути нового Epic-
   — ни base branch, ни head PR, ни `refs/pull` — и ничего не пишет: он читает checkout таким, каким его оставил fetch
   этого пункта (review round 1 PR #2391 убрал первый вариант с fetch-ем). Head, которого в checkout нет, — ответ
   `unknown`: вид пишет «Verification paths: not known yet» без кнопки. Пункт 6 не расширяется.
+- **2026-12-04 — пункт 2: файлы Evidence — из того же commit-а, что и их строки** (Epic `worfy-results`, Ticket 01;
+  [ADR-0120](0120-results-and-library.md), пункт 5; решение владельца Q48). До этого строки Evidence Ticket-а читались из
+  commit-а main-ветки, а сами скриншоты и клипы — с диска, из корня Ticket-ов (`evidenceImageStore`,
+  `src/main/images/stores.ts`): у отставшей папки новая строка давала «File not found». Теперь адрес файла Evidence
+  несёт commit, из которого прочитана строка, и байты берутся из git objects этого commit-а, отдельным процессом git.
+  Где пункты 1, 4 и «Последствия» оставляют рабочее дерево — Silent mode, корень Ticket-ов вне git, main-ветка, которая не
+  разрешается, `local-green` с папкой на main или на ветке Ticket-а, корень над несколькими repository, — файл
+  по-прежнему с диска. Имена файлов store Evidence, предел 8 MB и перемотка клипа не меняются; код — Ticket 04 Epic-а.

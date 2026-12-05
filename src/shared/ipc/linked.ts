@@ -23,6 +23,17 @@ import { eventChannel, invokeChannel } from './channels'
  */
 export const linkedResultSchema = z.union([z.object({ ok: z.literal(true), value: z.unknown() }), z.object({ ok: z.literal(false), error: z.string() })])
 
+/** What a call to a Linked machine answers while no connection to it is open, or when it closes during the call. */
+export const unreachable = (channel: string, machineName: string): string => `${channel}: ${machineName} is unreachable`
+/** What it answers when the Linked machine's answer does not come in time. */
+export const noAnswer = (channel: string, machineName: string): string => `${channel}: ${machineName} did not answer in time`
+/** The second of the two, as a call answers it. */
+export const LINK_NO_ANSWER = /^[\w.]+: .+ did not answer in time$/
+/** The first of the two, as a call answers it; the Machine's name is its first group. */
+export const LINK_UNREACHABLE = /^[\w.]+: (.+) is unreachable$/
+/** Either of the two: the link lost the answer, and what the call asked for may go on there. Not a handler's own failure. */
+export const LINK_LOST_ANSWER = /^[\w.]+: .+ (did not answer in time|is unreachable)$/
+
 const channelName = z.string().min(1).max(200)
 
 /**
@@ -48,7 +59,7 @@ export const linkedMachineSchema = z.object({
   readOnly: z.boolean(),
   /**
    * Changes whenever what a window sees of the Machine starts afresh: another connection carries
-   * the calls (what the old one subscribed to is gone), or sharing came back on. A window showing
+   * the calls and what the old one subscribed to is gone, or sharing came back on. A window showing
    * this Machine loads again then.
    */
   epoch: z.number().int().nonnegative(),

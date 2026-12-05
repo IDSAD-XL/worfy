@@ -15,6 +15,7 @@ import { setPendingInput, usePendingInput } from '../session/pending-input'
 import { openSettings } from '../settings/settings-window'
 import { setAppSettings, useAppSettings } from '../settings/useAppSettings'
 import { openFirstRun, useFirstRun } from '../shell/first-run-store'
+import { insetRight, rightInset } from '../toast/placement'
 import { showToast } from '../toast/toasts'
 import CostSwitch from './CostSwitch'
 import DoneScreen from './DoneScreen'
@@ -369,6 +370,7 @@ export function GettingStartedPanel({ sessionView = false }: { sessionView?: boo
   const snapshot = useGettingStarted()
   const focusAsked = useGettingStartedStore((store) => store.focusAsked)
   const [collapsed, choose] = useCollapsed()
+  const inset = rightInset((state) => state.inset)
   const heading = useRef<HTMLHeadingElement>(null)
   const pill = useRef<HTMLButtonElement>(null)
   // Where the focus goes once a click of the pill or of "Collapse" has replaced the button it was on.
@@ -429,7 +431,9 @@ export function GettingStartedPanel({ sessionView = false }: { sessionView?: boo
   })
 
   if (snapshot === null || !shown) return null
-  const place: CSSProperties | undefined = sessionView ? { top: TOP_IN_SESSION } : undefined
+  // At the right edge of the conversation while the Project panel stands beside it, as the toasts (toast/placement.ts).
+  const right = insetRight(inset)
+  const place: CSSProperties | undefined = sessionView ? { top: TOP_IN_SESSION, ...(right === undefined ? {} : { right }) } : undefined
 
   const toggle = (next: boolean): void => {
     focusNext.current = next ? 'pill' : 'heading'

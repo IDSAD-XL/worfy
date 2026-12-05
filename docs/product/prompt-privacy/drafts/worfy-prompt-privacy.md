@@ -1,5 +1,8 @@
 # worfy-prompt-privacy: Masking — секреты и данные клиентов не уходят модели
 
+Moved to .scratch/worfy-prompt-privacy/spec.md on 2026-12-04 ([spec](../../../../.scratch/worfy-prompt-privacy/spec.md), 9
+Ticket-ов в `.scratch/worfy-prompt-privacy/issues/`). Этот файл больше не правится.
+
 Advisor draft
 
 Status: принят владельцем 2026-11-28 («да»), вместе с восемью решениями советника из раздела «Решения советника без

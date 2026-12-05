@@ -1,0 +1,1 @@
+Done. `parseLine` now matches quoted fields with a regular expression, so commas inside quotes no longer split a field and doubled quotes become one quote. Names like "Smith, John" import correctly; the issue is resolved and `npm test` passes.

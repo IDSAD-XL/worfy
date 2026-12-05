@@ -5,9 +5,8 @@ import { createServer, type Server } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { expect, test, type Page } from '@playwright/test'
+import { expect, test, type Locator, type Page } from '@playwright/test'
 import { canvasReady, launchApp, type LaunchedApp } from './helpers'
-import { quarantined } from './quarantine'
 import { snapshotThemes } from './snapshots'
 
 // A Session drives a Browser through the MCP server `worfy-browser` (worfy-browser ticket 04,
@@ -191,12 +190,20 @@ function inPage(code: string): Promise<unknown> {
   }, code)
 }
 
-/**
- * Waits until the Browser's page has painted two frames. Right after `browser_open` the window does not
- * yet pass a click on to the page: on Windows the page saw no `mousedown` of a click made at once, and saw the
- * next one 1 s later.
- */
+/** Waits for two animation frames of the Browser's page: they say the page draws, not that the window passes a click on to it. */
 const pagePainted = (): Promise<unknown> => inPage('new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve(true))))')
+
+/**
+ * The user's click into the page of a Browser a Session drives, once its frame says so. Right after
+ * `browser_open` Chromium may still give the click to the worfy window, at the <webview>, instead of the
+ * page (worfy-polish ticket 174): the Browser is taken over either way.
+ */
+async function clickPage(window: Page, frame: Locator): Promise<void> {
+  await expect(frame.getByTestId('browser-claude-drives')).toBeVisible()
+  await pagePainted()
+  const body = (await frame.getByTestId('browser-frame-body').boundingBox())!
+  await window.mouse.click(body.x + body.width / 2, body.y + 60)
+}
 
 /** A field of the worfy window the user types in — as a chat or a Terminal — focused. */
 async function userTyping(window: Page): Promise<void> {
@@ -404,16 +411,12 @@ test('a click of the Session leaves the keyboard focus of the window where the u
   expect(await window.evaluate('document.activeElement && document.activeElement.localName')).toBe('webview')
 })
 
-// Quarantined (test/quarantine/browser-mcp-service-worker-origins.json): on the macOS runner the user's
-// click into the page sometimes never takes the Browser over; worfy-polish 174 fixes it.
-quarantined('browser-mcp-service-worker-origins')("a service worker of another site does not let the Session's navigation past the origins", async () => {
+test("a service worker of another site does not let the Session's navigation past the origins", async () => {
   const window = await start()
   const { id } = await ok<{ id: string }>('browser_open', { profile: PROFILE, url: `${origin}/` })
   const frame = window.locator(`[data-testid="browser-frame"][data-node-id="${id}"]`)
   // The user, by hand, visits the other site, which installs a worker answering its pages, and comes back.
-  const body = (await frame.getByTestId('browser-frame-body').boundingBox())!
-  await pagePainted()
-  await window.mouse.click(body.x + body.width / 2, body.y + 60)
+  await clickPage(window, frame)
   await expect(frame.getByTestId('browser-taken-over')).toBeVisible()
   await inPage(`location.href = ${JSON.stringify(`${away}/sw`)}`)
   await expect.poll(pageUrl).toEqual([`${away}/sw`])
@@ -441,9 +444,7 @@ test('«Claude is driving» goes at a click of the user on the page; calls are r
   evidence(shots.dark, '04-browser-claude-drives-dark')
 
   // The user clicks into the page.
-  const body = (await frame.getByTestId('browser-frame-body').boundingBox())!
-  await pagePainted()
-  await window.mouse.click(body.x + body.width / 2, body.y + 60)
+  await clickPage(window, frame)
   await expect(frame.getByTestId('browser-claude-drives')).toHaveCount(0)
   await expect(frame.getByTestId('browser-taken-over')).toBeVisible()
   expect(await refused('browser_navigate', { id, url: `${origin}/next` })).toContain('The user took over this Browser')

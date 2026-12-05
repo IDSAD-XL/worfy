@@ -398,6 +398,28 @@ describe('stories.stop reaches a question (stories.ask) as well as a build: the 
     expect(await answering(making, ofBuild)).toEqual({ key: 'shop/demo-cart#212', reused: false, outcome: { status: 'stopped' } })
     expect(mocks.requests).toEqual([])
   })
+
+  // worfy-polish 201: the link lost the answer of a window on a Linked machine, and the window follows the question.
+  it('stories.ask with `follow` answers the end of the question asked under that id, and asks the model nothing again', async () => {
+    mocks.structured = { answer: 'Cents keep the sum exact.', source: 'story', lines: [] }
+    const ask = { questionId: 'question-2', projectId: 'p1', story: story(), about: { ticket: '04', step: 2, path: 'src/cart.ts', from: 13, to: 14 }, code: 'x', question: 'Why cents?' }
+    const asking = handle('stories.ask', ask) as Promise<unknown>
+    await vi.waitFor(() => expect(mocks.waiting.length).toBeGreaterThan(0), { timeout: ms(10_000) })
+    const following = handle('stories.ask', { ...ask, follow: true }) as Promise<unknown>
+    const outcome = await answering(asking, () => true)
+    expect(outcome).toMatchObject({ status: 'answer', answer: { answer: 'Cents keep the sum exact.', question: 'Why cents?' } })
+    expect(await following).toEqual(outcome)
+    // Followed after its end: the same outcome, read nothing from gh, and the model was asked once.
+    const gh = mocks.gh.length
+    expect(await handle('stories.ask', { ...ask, follow: true })).toEqual(outcome)
+    expect(mocks.gh).toHaveLength(gh)
+    expect(mocks.requests).toHaveLength(1)
+    // An id main does not know: a failure that says so, and no question.
+    const unknown = (await handle('stories.ask', { ...ask, questionId: 'question-3', follow: true })) as { status: string; reason?: string }
+    expect(unknown.status).toBe('failed')
+    expect(unknown.reason).toMatch(/not known/u)
+    expect(mocks.requests).toHaveLength(1)
+  })
 })
 
 describe('a question about a story made by the button of a PR in a Project over several repositories', () => {

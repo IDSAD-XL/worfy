@@ -1,5 +1,5 @@
 ---
-description: 'epic-wave takes exactly the tickets the Autopilot command names and does not start a named ticket whose blocker is not done (skills/epic-wave/SKILL.md, "What goes into the wave").'
+description: 'epic-wave takes exactly the tickets the Autopilot command names and does not start a named ticket whose blocker is not done (skills/epic-wave/step-1-preflight.md, "What goes into the wave").'
 tags: [main]
 runs: 2
 max_turns: 80

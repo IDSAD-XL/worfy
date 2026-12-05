@@ -1,6 +1,6 @@
 ---
 name: owner-check
-description: Record the owner's decision on one manual item of a ticket — an `owner-check` Evidence line written with `ticket evidence`; Pass ticks the item, Fail files a rework ticket in the same epic. Use on "/worfy:owner-check <epic> <NN> <item> <pass|fail> <platform> <copy> <sha|->" with an "Owner's words:" paragraph (worfy's action "Record owner check"), or when the owner says in this conversation that a manual item passed or failed.
+description: Use on "/worfy:owner-check" with "Owner's words:" (worfy's "Record owner check"), or when the owner says here that a manual item passed or failed. Records it as ticket evidence; Fail files a rework ticket.
 argument-hint: "<epic> <NN> <item> <pass|fail> <platform> <copy> <sha|->"
 ---
 

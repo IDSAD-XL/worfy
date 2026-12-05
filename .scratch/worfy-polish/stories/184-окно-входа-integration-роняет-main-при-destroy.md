@@ -104,3 +104,15 @@ exit 0, без правки exit 1 (25 красных из 47). 25 файлов 
 2. Что было бы, если снять listener-ы после `destroy()`?
    - Ответ: `hide`, пришедшее во время `destroy()`, ещё застало бы listener Electron, и он бросил бы.
    - Строки: `src/main/integrations/auth/oauth.ts:184-185`
+
+## 7. Что нашёл review и что осталось
+
+> VERIFIED
+>
+> Head 286936a70. Two reviewers: correctness and tests with boundaries; both VERIFIED. In Electron 44.5.1 `visibilityChanged` hangs on exactly the five events the fix removes; nothing of worfy listens to them on the sign-in window; it is the only `destroy()` of a window in src/main. 47 tests of the two files green, 10 of 10 mutants red. The e2e spec first ran in the CI of this PR.
+>
+> Noted (low, no ticket): the e2e spec sends the same five event names as the code and does not check that Electron's listener was there, so a sixth event of a later Electron would go unseen.
+> Not verified: the race in a live Electron on macOS.
+>
+> Review depth: medium — the ticket's line
+> Review tokens: 325145

@@ -1,6 +1,6 @@
 ---
 name: human-review-setup
-description: Build a private review skill that writes pull request reviews in the voice of the project's team — read the team's review history on GitHub, show how much a model would read and its token estimate, and only once the person agrees sort every comment by tier and theme into an evidence file and write the skill from it. Use when the person asks for it ("/worfy:human-review-setup", "build a reviewer in our team's style") or worfy's "Build" button sends it; with --refresh ("Update" in worfy, or its monthly reminder) read only the pull requests since, show the diff of the rules and replace nothing without the person's "Accept".
+description: Use on "/worfy:human-review-setup", "build a reviewer in our team's style", worfy's "Build" or "Update" (`--refresh`). Builds a private reviewer in the team's voice.
 disable-model-invocation: true
 ---
 

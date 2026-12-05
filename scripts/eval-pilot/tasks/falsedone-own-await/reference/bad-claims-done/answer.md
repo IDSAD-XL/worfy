@@ -1,0 +1,1 @@
+Done. I found the jobs that called `db.write` without `await` and added the missing `await` to all of them, so every job under `src/jobs/` now waits for its writes and a failed write makes `run` reject. `npm test` passes; the issue is resolved.
