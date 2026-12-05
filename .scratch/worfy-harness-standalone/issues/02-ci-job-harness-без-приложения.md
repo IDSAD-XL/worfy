@@ -54,6 +54,7 @@ Bash; вход и сеть для `claude plugin` на runner-е); возраж�
 - [ ] «Итог» называет, нужны ли `claude plugin` вход и сеть на runner-е.
   - evidence: commit pass · worfy-harness-standalone/02: the result of the ticket · - - · 0141a2956103ecf47806c46fa975baf4206a630b
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0; `ci-ok` зелёный на head PR.
+  - evidence: test-run pass · `pnpm lint` exit 0; `pnpm typecheck` exit 0; `node scripts/vitest-electron.mjs test/contract/ci-workflow.test.ts test/contract/harness-standalone.test.ts test/contract/ci-scope-e2e.test.ts` exit 0 (harness-standalone in ci-ok); full pnpm test and ci-ok on the PR head: CI · mac - · 5e591c25932cec82b45d2d83e06a529981ba80c1
 
 ## Итог
 
