@@ -2,14 +2,18 @@ import { useEffect, useId, useRef, useState, type CSSProperties } from 'react'
 import {
   ACTION_LABELS,
   ACTIONS,
+  ownWordList,
   PLACEHOLDER_DESCRIPTIONS,
   PLACEHOLDERS,
+  projectMasking,
   templateError,
   SHIP_TICKET_VENDOR,
   type ActionTemplates,
+  type ProjectMasking,
   type TerminalShellSetting,
 } from '../../shared/projects/action-templates'
 import type { CodeStoriesSettingState } from '../../shared/ipc/code-stories-setting'
+import { CATEGORIES, enabledCategories, LEVELS, type MaskingCategory, type MaskingLevel } from '../../shared/masking/categories'
 import type { TeamReviewerState } from '../../shared/ipc/projects'
 import { UNNAMED_VENDOR, VENDOR_IDS, vendorLabel, type VendorId } from '../../shared/vendors/vendor'
 import { invoke, invokeOn, windowMachine } from '../ipc'
@@ -139,6 +143,15 @@ export function ProjectSettings({ project, machine, onClose }: ProjectSettingsPr
   // "Read pull requests from GitHub" as loaded, and as switched in the dialog: absent in settings.json reads as on.
   const [loadedInbox, setLoadedInbox] = useState(true)
   const [inbox, setInbox] = useState(true)
+  // Masking (worfy-prompt-privacy ticket 05) as loaded — off when settings.json has none — and as set in the dialog.
+  const [loadedMasking, setLoadedMasking] = useState<ProjectMasking>(projectMasking({}))
+  const [masking, setMasking] = useState<ProjectMasking>(projectMasking({}))
+  // The own word list: as loaded (undefined until it is, or when it cannot be), and the text of its field, one word a line.
+  const [loadedWords, setLoadedWords] = useState<readonly string[]>()
+  const [wordsText, setWordsText] = useState('')
+  const [wordsFailure, setWordsFailure] = useState<string>()
+  // The list in plain text is read and written only on the Machine of the Project (`local` channels).
+  const remote = (machine === undefined ? windowMachine() : machine) !== null
   // The fields as loaded: "Build" of the team reviewer closes the window only when none was edited since.
   const [loadedFields, setLoadedFields] = useState<string>()
   const [shells, setShells] = useState<ShellOptions>([])
@@ -172,9 +185,19 @@ export function ProjectSettings({ project, machine, onClose }: ProjectSettingsPr
         setFolders(result.value.productWriteFolders ?? [])
         setLoadedInbox(result.value.prInbox ?? true)
         setInbox(result.value.prInbox ?? true)
-        setLoadedFields(fieldsKey(result.value.actionTemplates, result.value.terminalShell, result.value.defaultVendor ?? 'none', result.value.productWriteFolders ?? [], result.value.prInbox ?? true))
+        setLoadedMasking(projectMasking(result.value))
+        setMasking(projectMasking(result.value))
+        setLoadedFields(fieldsKey(result.value.actionTemplates, result.value.terminalShell, result.value.defaultVendor ?? 'none', result.value.productWriteFolders ?? [], result.value.prInbox ?? true, projectMasking(result.value)))
       } else setFailure(result.error)
     })
+    if (!remote)
+      void invoke('projects.masking.words.get', id).then((result) => {
+        if (!active) return
+        if (result.ok) {
+          setLoadedWords(result.value.words)
+          setWordsText(result.value.words.join('\n'))
+        } else setWordsFailure(result.error)
+      })
     // No answer, or a failure, leaves the list empty: the field is not shown.
     void (machine === undefined ? invoke('terminal.shells') : invokeOn(machine, 'terminal.shells')).then((result) => {
       if (active && result.ok) setShells(result.value)
@@ -182,10 +205,12 @@ export function ProjectSettings({ project, machine, onClose }: ProjectSettingsPr
     return () => {
       active = false
     }
-  }, [project.id, machine])
+  }, [project.id, machine, remote])
 
   const loaded = templates !== undefined
-  const edited = templates !== undefined && loadedFields !== undefined && fieldsKey(templates, terminalShell, vendor, folders, inbox) !== loadedFields
+  const words = ownWordList(wordsText.split('\n'))
+  const wordsEdited = loadedWords !== undefined && JSON.stringify(words) !== JSON.stringify(loadedWords)
+  const edited = wordsEdited || (templates !== undefined && loadedFields !== undefined && fieldsKey(templates, terminalShell, vendor, folders, inbox, masking) !== loadedFields)
   useEffect(() => {
     if (loaded) firstField.current?.focus()
   }, [loaded])
@@ -209,11 +234,20 @@ export function ProjectSettings({ project, machine, onClose }: ProjectSettingsPr
       ...(productWriteFoldersRemoved.length === 0 ? {} : { productWriteFoldersRemoved }),
       // Only a change: a save that leaves the switch alone keeps what settings.json says.
       ...(inbox === loadedInbox ? {} : { prInbox: inbox }),
+      // Only a change, as the switch above: Masking never chosen stays absent, and reads as off.
+      ...(sameMasking(masking, loadedMasking) ? {} : { masking }),
     }
     const result = await call('projects.settings.set', { id: project.id, settings })
+    if (!result.ok) {
+      setSaving(false)
+      setFailure(result.error)
+      return
+    }
+    // The own word list goes on its own `local` channel to the Masking store, never with the settings.
+    const wordsSaved = wordsEdited ? await invoke('projects.masking.words.set', { id: project.id, words }) : undefined
     setSaving(false)
-    if (result.ok) onClose()
-    else setFailure(result.error)
+    if (wordsSaved !== undefined && !wordsSaved.ok) setFailure(wordsSaved.error)
+    else onClose()
   }
 
   // The defaults depend on the Harness on the machine (worfy-harness ticket 12): main says which.
@@ -357,6 +391,16 @@ export function ProjectSettings({ project, machine, onClose }: ProjectSettingsPr
         </section>
       ) : null}
 
+      {templates ? (
+        <MaskingSection
+          masking={masking}
+          onChange={setMasking}
+          words={remote ? null : { text: wordsText, loaded: loadedWords !== undefined, failure: wordsFailure }}
+          onWordsChange={setWordsText}
+          readOnly={readOnly}
+        />
+      ) : null}
+
       {project.path === undefined ? null : <CodeStoriesSection root={project.path} machine={machine} readOnly={readOnly} />}
 
       {project.path === undefined ? null : (
@@ -437,8 +481,120 @@ export function ProjectSettings({ project, machine, onClose }: ProjectSettingsPr
 }
 
 /** The editable fields of the dialog as one string, to tell whether any was edited since the load. */
-function fieldsKey(templates: ActionTemplates, terminalShell: TerminalShellSetting | undefined, vendor: VendorChoice, folders: readonly string[], inbox: boolean): string {
-  return JSON.stringify([templates, terminalShell ?? null, vendor, folders, inbox])
+function fieldsKey(templates: ActionTemplates, terminalShell: TerminalShellSetting | undefined, vendor: VendorChoice, folders: readonly string[], inbox: boolean, masking: ProjectMasking): string {
+  return JSON.stringify([templates, terminalShell ?? null, vendor, folders, inbox, maskingKey(masking)])
+}
+
+/** Masking as one string, whatever the order its categories were turned in. */
+function maskingKey(masking: ProjectMasking): string {
+  const categories = CATEGORIES.flatMap((category) => (masking.categories?.[category] === undefined ? [] : [[category, masking.categories[category]]]))
+  return JSON.stringify([masking.level, masking.mode, categories])
+}
+
+const sameMasking = (a: ProjectMasking, b: ProjectMasking): boolean => maskingKey(a) === maskingKey(b)
+
+/** The names of the levels on the slider, from Off up (worfy-prompt-privacy spec, owner decision Q4). */
+const LEVEL_LABELS: Readonly<Record<MaskingLevel, string>> = {
+  off: 'Off',
+  secrets: 'Secrets',
+  secretsContacts: 'Secrets + contacts',
+  allPersonal: 'All personal',
+}
+
+const CATEGORY_LABELS: Readonly<Record<MaskingCategory, string>> = {
+  secrets: 'Secrets',
+  finance: 'Finance',
+  contacts: 'Contacts',
+  network: 'Network',
+  people: 'People',
+  identifiers: 'Identifiers',
+  ownWords: 'Own words',
+}
+
+interface MaskingSectionProps {
+  masking: ProjectMasking
+  onChange: (masking: ProjectMasking) => void
+  /**
+   * The own word list's field; null on a Linked machine, where the list in plain text is never sent. `failure`: why the
+   * list could not be read (the field is then not shown).
+   */
+  words: { text: string; loaded: boolean; failure: string | undefined } | null
+  onWordsChange: (text: string) => void
+  /** Why the Project of a Linked machine is shared read-only; null with full access. */
+  readOnly: string | null
+}
+
+/**
+ * "Masking" of Project settings (worfy-prompt-privacy ticket 05, stories 12, 13, 15, 16): the level on one slider, each
+ * category on or off over the level, Detect only, and the Project's own word list. Moving the slider drops the
+ * categories turned over the previous level: the new level's set is taken whole. A category switched back to what
+ * the level says keeps no override. All of it applies on Save; the word list goes to the Masking store, not settings.json.
+ */
+function MaskingSection({ masking, onChange, words, onWordsChange, readOnly }: MaskingSectionProps) {
+  const wordsId = useId()
+  const enabled = enabledCategories(masking.level, masking.categories)
+  const byLevel = enabledCategories(masking.level)
+  const disabled = readOnly !== null
+
+  // A category switched to what the level says keeps no override; no override left, no `categories`.
+  const setCategory = (category: MaskingCategory, on: boolean): void => {
+    const categories = Object.fromEntries(
+      CATEGORIES.flatMap((each) => {
+        const value = each === category ? (on === byLevel.has(category) ? undefined : on) : masking.categories?.[each]
+        return value === undefined ? [] : [[each, value]]
+      }),
+    )
+    onChange(Object.keys(categories).length === 0 ? { level: masking.level, mode: masking.mode } : { level: masking.level, categories, mode: masking.mode })
+  }
+
+  return (
+    <section style={styles.field} aria-label="Masking" data-testid="project-settings-masking">
+      <span style={styles.label}>Masking</span>
+      <div style={styles.toggle}>
+        <input
+          type="range"
+          min={0}
+          max={LEVELS.length - 1}
+          step={1}
+          aria-label="Masking level"
+          aria-valuetext={LEVEL_LABELS[masking.level]}
+          value={LEVELS.indexOf(masking.level)}
+          disabled={disabled}
+          style={{ flex: 1 }}
+          onChange={(event) => onChange({ level: LEVELS[Number(event.target.value)] ?? 'off', mode: masking.mode })}
+        />
+        <span data-testid="project-settings-masking-level">{LEVEL_LABELS[masking.level]}</span>
+      </div>
+      <div role="group" aria-label="Masking categories" style={styles.folders}>
+        {CATEGORIES.map((category) => (
+          <div key={category} style={styles.toggle}>
+            <span>{CATEGORY_LABELS[category]}</span>
+            <SettingSwitch label={CATEGORY_LABELS[category]} checked={enabled.has(category)} onChange={(on) => setCategory(category, on)} disabled={disabled} title={readOnly ?? undefined} />
+          </div>
+        ))}
+      </div>
+      <div style={styles.toggle}>
+        <span style={styles.label}>Detect only</span>
+        <SettingSwitch label="Detect only" checked={masking.mode === 'detect'} onChange={(on) => onChange({ ...masking, mode: on ? 'detect' : 'mask' })} disabled={disabled} title={readOnly ?? undefined} />
+      </div>
+      <span style={styles.hint}>Detect only shows what Masking would hide and sends the text as it is.</span>
+      {words === null ? (
+        <span style={styles.hint}>The own word list is edited on the Machine of the Project.</span>
+      ) : (
+        <>
+          <label htmlFor={wordsId} style={styles.label}>
+            Own words
+          </label>
+          {words.loaded ? (
+            <textarea id={wordsId} rows={4} spellCheck={false} style={{ ...styles.input, height: 'auto', padding: 'var(--space-2)' }} value={words.text} disabled={disabled} onChange={(event) => onWordsChange(event.target.value)} />
+          ) : null}
+          <span style={styles.hint}>Clients, companies, projects, internal hosts: one a line. Kept on this machine only, not in the Project&apos;s settings file.</span>
+          {/* A list that cannot be read is no error of the dialog: the rest saves as before, the field is not shown. */}
+          {words.failure === undefined ? null : <span style={styles.hint}>Own words cannot be read: {words.failure}</span>}
+        </>
+      )}
+    </section>
+  )
 }
 
 /** A date as `YYYY-MM-DD` in the local time of the window. */

@@ -47,6 +47,19 @@ export function maskingFile(root: string = dataRoot()): string {
   return join(root, 'masking', 'store.json')
 }
 
+let shared: MaskingStore | undefined
+
+/**
+ * The one MaskingStore of the app, over maskingFile() of the data folder (worfy-prompt-privacy ticket 05): the own word
+ * lists of Project settings and, with ticket 03, the tables of Session.send. Every user of the file takes this
+ * instance: a second one keeps its own copy of the entries and rewrites the whole file on each set, so it would drop
+ * what the other wrote. Made on first use, so the data folder is read then.
+ */
+export function appMaskingStore(): MaskingStore {
+  shared ??= new MaskingStore(maskingFile())
+  return shared
+}
+
 const tableKey = (session: MaskedSession): string => `${TABLE}${session.vendor}:${session.id}`
 
 function sessionOf(key: string): MaskedSession | null {

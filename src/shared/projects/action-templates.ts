@@ -5,6 +5,7 @@
 import { z } from 'zod'
 import { projectRuleSchema } from '../assistant/duties'
 import { projectIntegrationSchema } from '../integrations/types'
+import { CATEGORIES, LEVELS, type MaskingMode } from '../masking/categories'
 import { vendorIdSchema, type VendorId } from '../vendors/vendor'
 
 /** The placeholders a template may contain, written as `{name}`. */
@@ -281,6 +282,35 @@ export const humanReviewSettingsSchema = z.object({
 })
 export type HumanReviewSettings = z.output<typeof humanReviewSettingsSchema>
 
+/**
+ * The Masking of a Project (worfy-prompt-privacy ticket 05): the level of the engine (src/shared/masking/categories.ts),
+ * the categories turned on or off over it, and the mode — Mask, or Detect only. The own word list is not here: it is
+ * kept in the Masking store, a 0600 file (advisor's decision 6), and read through its own `local` channels.
+ */
+export const projectMaskingSchema = z.object({
+  level: z.enum(LEVELS),
+  categories: z.partialRecord(z.enum(CATEGORIES), z.boolean()).optional(),
+  mode: z.enum(['mask', 'detect'] as const satisfies readonly MaskingMode[]),
+})
+export type ProjectMasking = z.output<typeof projectMaskingSchema>
+
+/**
+ * Masking of a Project whose settings have no `masking` field: off. A new Project and one connected before the field
+ * both read so; the field is written only once the person changes Masking in Project settings, so the last Ticket of
+ * the Epic (09) can turn «Secrets» on for every Project that has not chosen.
+ */
+export const DEFAULT_MASKING: ProjectMasking = { level: 'off', mode: 'mask' }
+
+/** The Masking of `settings`: the saved one, or DEFAULT_MASKING when none is saved. */
+export function projectMasking(settings: { masking?: ProjectMasking }): ProjectMasking {
+  return settings.masking ?? DEFAULT_MASKING
+}
+
+/** The own word list as it is kept: each word trimmed, empty ones and repeats left out, in the order given. */
+export function ownWordList(words: readonly string[]): string[] {
+  return [...new Set(words.map((word) => word.trim()).filter((word) => word !== ''))]
+}
+
 /** A Project's settings, kept in `<Project data folder>/settings.json`. */
 export const projectSettingsSchema = z.object({
   actionTemplates: actionTemplatesSchema,
@@ -319,6 +349,11 @@ export const projectSettingsSchema = z.object({
    * finished, and the Orchestrator sleeps». Absent until the first one. Only writeProjectAssistantRules changes it.
    */
   assistantRules: z.array(projectRuleSchema).optional(),
+  /**
+   * Masking (worfy-prompt-privacy ticket 05): absent until the person changes it in Project settings, which reads as
+   * DEFAULT_MASKING. A key the schema does not name — an own word list sent along — is dropped, never written.
+   */
+  masking: projectMaskingSchema.optional(),
 })
 export type ProjectSettings = z.output<typeof projectSettingsSchema>
 
@@ -369,6 +404,9 @@ export const savedProjectSettingsSchema = projectSettingsSchema.extend({
     .transform((rules) => rules.flatMap((rule) => projectRuleSchema.safeParse(rule).data ?? []))
     .optional()
     .catch(undefined),
+  // A level, a category or a mode this version does not know (a data folder of a later worfy, a hand edit) reads as
+  // not chosen: Masking off, and the rest of the file stays.
+  masking: projectSettingsSchema.shape.masking.catch(undefined),
 })
 export type SavedProjectSettings = z.output<typeof savedProjectSettingsSchema>
 
