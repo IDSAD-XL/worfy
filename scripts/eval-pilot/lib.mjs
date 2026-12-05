@@ -6,6 +6,7 @@ import { Buffer } from 'node:buffer'
 import { spawnSync } from 'node:child_process'
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs'
 import { join, relative } from 'node:path'
+import process from 'node:process'
 import { costOf, mergeById, responseOf, tokensOf } from '../../src/shared/usage/response.mjs'
 
 /** Where a run's folder is inside its container: HOME, the working folder under it, the plugin copy. */
