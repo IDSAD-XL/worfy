@@ -2,6 +2,7 @@
 
 Type: bug
 Status: claimed 2026-12-05T18:12Z
+PR: #2688
 Branch: worfy-polish/215
 Blocked by: —
 Source: review PR #2682 (worfy-polish 197), lens evidence, находка вне scope: `kill -f` остался в
