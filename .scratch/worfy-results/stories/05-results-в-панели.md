@@ -81,8 +81,7 @@ export function ResultPicture({ projectId, result }: { projectId: string; result
   браузер сам меняет картинку при смене темы — почему так, кроме этого, не записано.
 - Без него: тёмная worfy показывала бы светлый скриншот; файл, которого нет, оставлял бы пустую плитку.
 - Требование: [Что строить](../issues/05-results-в-панели.md#что-строить), пункты 2, 3 и 7
-- Риски и пробелы test-ов: jsdom не грузит картинки — переход на рисованную плитку после `onError` test-ом не проверен.
-  Как выглядят плитки на экране, не проверено: e2e и снимков нет.
+- Риски и пробелы test-ов: переход на рисованную плитку проверен `fireEvent.error` на `img` и на `video`. Как выглядят плитки на экране, не проверено: e2e и снимков нет.
 
 ## 4. Открыть: каждый вид там, где ему место
 
@@ -186,7 +185,7 @@ export function InWork(props: WorkSectionProps) {
   const actions = inWorkActions(props.projectId)
   const pictureOf = (row: InWorkTicketRow): ReactNode => {
     const result = results === null ? null : ticketPicture(results, row.epic, row.num)
-    return result === null ? null : <ResultPicture projectId={props.projectId} result={result} />
+    return result === null ? null : <ResultPicture key={pictureKey(result)} projectId={props.projectId} result={result} />
   }
   return (
     <InWorkList
@@ -200,7 +199,8 @@ export function InWork(props: WorkSectionProps) {
 ```
 
 - Что делает: строка Ticket-а получает картинку его новейшего результата с файлом Evidence (`ticketPicture`); нет такой —
-  строка прежняя.
+  строка прежняя. `key` — id результата и commit его файла (`pictureKey`): новый результат или тот же из нового
+  commit-а — новая картинка, и не загрузившаяся раньше пробуется снова (находка ревью r1).
 - Почему здесь: Ticket называет строку In work; `InWorkList` получает картинку функцией, чтобы test-ы In work,
   которые передают свой вид, не менялись.
 - Без него: строка In work не показывала бы, что её Ticket уже сделал.
@@ -225,6 +225,9 @@ export function InWork(props: WorkSectionProps) {
 - Mutant-ы (8), все красные: ряд уже при одной просьбе; без правила 7 дней; без `<source>` тёмной темы; прототип
   открывается в окне Linked machine; нет `results.close`; картинка In work без номера Ticket-а; Node Card-а без
   `data.cardId`; скриншот поверх окна без выбора темы.
+- Второй круг (ревью r1): 31 test, exit 0. Новые test-ы: два test-а `key` картинки были красными до правки; mutant-ы
+  `asks.asks.length` вместо `needYouCount`, `onError` у `img` и у `video` без `setBroken(true)`, `>=` на границе 7
+  дней — каждый красный.
 
 ## Проверить себя
 

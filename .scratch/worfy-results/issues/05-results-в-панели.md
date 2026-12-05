@@ -47,16 +47,20 @@ Q30, Q56; истории 1, 2, 4, 5, 6, 7, 13, 21, 22, 23; «Волны», Wave 
 
 - [ ] Unit test-ы: выбор плиток, один ряд и сетка 2×2, 7 дней тишины, «+N».
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/project-panel-results.test.tsx` exit 0 · mac - · 0974e2de6e8a4b9037d1af6518c2e88d0f91c5da
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/project-panel-results.test.tsx` exit 0 · mac - · b6cda2a5673d93365e22fdfce728aa10304d45f9
 - [ ] Component test: плитка с картинкой и рисованная; клип со знаком ▶; Project без Code stories и Evidence — Results
       только с тем, что есть.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/project-panel-results.test.tsx` exit 0 · mac - · 0974e2de6e8a4b9037d1af6518c2e88d0f91c5da
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/project-panel-results.test.tsx` exit 0 · mac - · b6cda2a5673d93365e22fdfce728aa10304d45f9
 - [ ] Component test: открытие каждого вида — Card в деталях, скриншот поверх окна, Code story в её виде, прототип в
       программе по умолчанию.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/project-panel-results.test.tsx` exit 0 · mac - · 0974e2de6e8a4b9037d1af6518c2e88d0f91c5da
 - [ ] Component test: картинка результата в строке In work.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/project-panel-results.test.tsx` exit 0 · mac - · 0974e2de6e8a4b9037d1af6518c2e88d0f91c5da
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/project-panel-results.test.tsx` exit 0 · mac - · b6cda2a5673d93365e22fdfce728aa10304d45f9
 - [ ] Component test: окно Linked machine — «Preview on the other Machine» вместо картинок.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/project-panel-results.test.tsx` exit 0 · mac - · 0974e2de6e8a4b9037d1af6518c2e88d0f91c5da
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/project-panel-results.test.tsx` exit 0 · mac - · b6cda2a5673d93365e22fdfce728aa10304d45f9
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0; `ci-ok` зелёный на head PR.
 
 ## Итог
@@ -90,6 +94,17 @@ Q30, Q56; истории 1, 2, 4, 5, 6, 7, 13, 21, 22, 23; «Волны», Wave 
 - Mutant-ы (8), все красные: ряд уже при одной просьбе; без правила 7 дней; без `<source>` тёмной темы; прототип
   открывается и в окне Linked machine; нет `results.close`; картинка In work без сверки номера Ticket-а; Node Card-а
   только по id Node-а (без `data.cardId`); скриншот поверх окна без выбора темы.
+- Второй круг (ревью PR #2692, r1), четыре находки:
+  - `docs/features/sessions.md`: «Preview on the other Machine» — у плиток и в деталях Card-а; в строках In work окна
+    Linked machine картинки нет.
+  - `<ResultPicture>` получил `key` — id результата и commit файла (`pictureKey` в `results-tiles.ts`) в плитке и в
+    строке In work: картинка, которая не загрузилась, пробуется снова, когда приходит новый результат Ticket-а или тот
+    же из нового commit-а. Два новых component test-а были красными до правки.
+  - Component test: `fireEvent.error` на `img` и на `video` — рисованная плитка; mutant-ы без `setBroken(true)` у
+    каждого красные.
+  - Component test: две просьбы, одна уже отправлена — сетка 2×2; mutant `asks.asks.length` вместо `needYouCount`
+    красный.
+  - Ещё (находка low): test на границе ровно 7 дней; mutant `>=` вместо `>` красный.
 
 Решено по ходу, где Ticket и spec молчат:
 
