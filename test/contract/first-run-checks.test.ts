@@ -23,6 +23,7 @@ import type { UpdateSnapshot } from '../../src/shared/ipc/update'
 import { NODE, NODE_DIR, nodeScript, OUT_OF_MEMORY, scriptsEnv } from '../harness-node'
 import { removeTestTree } from '../remove'
 import { shellStub } from '../shell-stub'
+import { ms } from '../time-scale'
 
 // The real runner of the Harness scripts, with the time limit each call asked for recorded: the
 // limit of the Harness scripts row is otherwise seen only after a 15 s wait.
@@ -1658,7 +1659,7 @@ describe('harness/bin/machine-check prints the lines of these checks', () => {
       hint,
       command,
     }))
-    const run = spawnSync(NODE, [MACHINE_CHECK], { cwd: root, env, encoding: 'utf8', timeout: 60_000 })
+    const run = spawnSync(NODE, [MACHINE_CHECK], { cwd: root, env, encoding: 'utf8', timeout: ms(60_000) })
     expect(run.stderr).toBe('')
     const script = scriptRows(run.stdout)
     expect(script.map((row) => row.title)).toEqual(screen.map((row) => row.title))
