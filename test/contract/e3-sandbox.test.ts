@@ -1302,47 +1302,75 @@ describe.skipIf(ON_WINDOWS)('e3-sandbox.sh lock-run', () => {
 // no pkill, so the heartbeat's `sleep 300` outlived every run. Processes are looked at and ended
 // through bash (scratch/bin/procs.sh): in Git Bash the pids of the script are MSYS pids, which
 // process.kill of Node does not know.
+/**
+ * A `kill` with -f among its options (`/usr/bin/kill -f -9 <pid>`). In Git for Windows, when its
+ * target is still alive 200 ms after the signal, kill -f walks the Windows processes by the parent
+ * pid each one recorded when it started (exit_process_tree, winsup/cygwin/include/cygwin/
+ * exit_process.h in msys2-runtime) and sends SIGKILL to every leader of an MSYS process group it
+ * meets there, without going into that group. Windows hands the pid of an ended process to the next
+ * one, and an exec under an MSYS parent ends the old Windows process at once (spawn.cc), so the walk
+ * also meets leaders that are not descendants of the target: process groups of other tests. That is
+ * the mark of the code 2304 in harness-evals-outcome (worfy-polish 197): four scaffold shells, each
+ * the leader of its group, ended by SIGKILL together while this describe ran (CI run 47532036740),
+ * and the children of each, in the same group, ran on. A kill -KILL by MSYS pid reaches no one else: the
+ * runtime gives MSYS pids round-robin up to 4 194 304 (create_cygwin_pid, pinfo.cc).
+ */
+const KILL_F = /\bkill\b(\s+-\S+)*\s+-[A-Za-z]*f/
+/**
+ * The words of a failed attempt of the 40 runs: when it started, its error, and each run that did not
+ * exit 0 with its code and the time it ended (UTC), then all the codes in order.
+ */
+function failedAttempt(started: string, codes: string[], ended: string[], error: unknown): string {
+  const failed = codes.flatMap((code, i) => (code === '0' ? [] : [`run ${i + 1}: ${code} at ${ended[i] ?? 'no end'}`]))
+  return [
+    `40 runs of lock-run, the attempt started at ${started}: ${error instanceof Error ? error.message : String(error)}`,
+    `runs that did not exit 0: ${failed.length === 0 ? 'none' : failed.join(', ')}`,
+    `exit codes of the ${codes.length} runs: ${codes.join(' ') || 'none'}`,
+  ].join('\n')
+}
 describe('e3-sandbox.sh lock-run: the release of the heartbeat, also in Git Bash', () => {
   /** Puts $STUBS (the stand-ins) first on the PATH, in the POSIX form Git Bash needs there. */
   const FRONT = 's=$STUBS; command -v cygpath >/dev/null 2>&1 && s=$(cygpath -u "$s"); PATH="$s:$PATH"'
   const procsScript = (): string => join(scratch, 'bin', 'procs.sh')
   const boundedScript = (): string => join(scratch, 'bin', 'bounded.sh')
+  const procsLines = (): string[] => [
+    '# procs.sh alive <pid>...: prints the pids (all recorded by the test) that are alive and whose command',
+    '#   line has $TEXT (from the environment, so the command line of this script never has it), or cannot be',
+    '#   read: in Git Bash that is a process deaf to signals, such as a heartbeat stopped and then killed.',
+    '# procs.sh end <pid>...: kill -KILL each pid. Not through Windows (kill -f): that can end processes',
+    '#   other tests started (KILL_F in e3-sandbox.test.ts).',
+    '# procs.sh kill9 <pid>...: kill -KILL, a signal: the trap of the process does not run.',
+    'cmd_of() { if [ -r "/proc/$1/cmdline" ]; then tr "\\0" " " <"/proc/$1/cmdline" 2>/dev/null; else ps -ww -o command= -p "$1" 2>/dev/null; fi; }',
+    'mode=$1; shift',
+    'for p in "$@"; do',
+    '  case $mode in',
+    '    alive) kill -0 "$p" 2>/dev/null && case "$(cmd_of "$p")" in "" | *"$TEXT"*) echo "$p" ;; esac ;;',
+    '    end | kill9) kill -KILL "$p" 2>/dev/null ;;',
+    '  esac',
+    'done',
+    'exit 0',
+  ]
+  const boundedLines = (): string[] => [
+    '# bounded.sh <seconds> <out file> <command>...: runs the command, its output in <out file>, and waits',
+    '# at most <seconds> for it. Exits with its code, or 124 when it was still running: then its children',
+    '# (by /proc/<pid>/ppid in Git Bash, else pgrep -P: Linux has no such file) and the command itself are',
+    '# ended with kill -KILL (procs.sh end).',
+    '# The launcher of Git Bash puts /usr/bin first on the PATH, in front of the stand-ins: put them back first.',
+    FRONT,
+    's=$1 out=$2; shift 2',
+    '"$@" >"$out" 2>&1 & p=$!',
+    '# By the clock: in Git Bash each `sleep` takes a start-up of its own, so a count of steps runs twice as long.',
+    'end=$((SECONDS + s))',
+    'while [ "$SECONDS" -lt "$end" ] && kill -0 "$p" 2>/dev/null; do /bin/sleep 0.05; done',
+    'kill -0 "$p" 2>/dev/null || { wait "$p"; exit $?; }',
+    'if [ -e "/proc/$$/ppid" ]; then kids=; for f in /proc/[0-9]*/ppid; do read -r pp 2>/dev/null <"$f" && [ "$pp" = "$p" ] && { f=${f%/ppid}; kids="$kids ${f#/proc/}"; }; done; else kids=$(pgrep -P "$p"); fi',
+    `sh '${procsScript()}' end $kids "$p"`,
+    'wait "$p" 2>/dev/null',
+    'exit 124',
+  ]
   beforeEach(() => {
-    stubCommand('procs.sh', [
-      '# procs.sh alive <pid>...: prints the pids (all recorded by the test) that are alive and whose command',
-      '#   line has $TEXT (from the environment, so the command line of this script never has it), or cannot be',
-      '#   read: in Git Bash that is a process deaf to signals, such as a heartbeat stopped and then killed.',
-      '# procs.sh end <pid>...: ends each pid, through Windows (kill -f) where it has /proc/<pid>/winpid.',
-      '# procs.sh kill9 <pid>...: kill -KILL, a signal: the trap of the process does not run.',
-      'cmd_of() { if [ -r "/proc/$1/cmdline" ]; then tr "\\0" " " <"/proc/$1/cmdline" 2>/dev/null; else ps -ww -o command= -p "$1" 2>/dev/null; fi; }',
-      'mode=$1; shift',
-      'for p in "$@"; do',
-      '  case $mode in',
-      '    alive) kill -0 "$p" 2>/dev/null && case "$(cmd_of "$p")" in "" | *"$TEXT"*) echo "$p" ;; esac ;;',
-      '    end) if [ -e "/proc/$p/winpid" ]; then /usr/bin/kill -f -9 "$p"; else kill -KILL "$p"; fi 2>/dev/null ;;',
-      '    kill9) kill -KILL "$p" 2>/dev/null ;;',
-      '  esac',
-      'done',
-      'exit 0',
-    ])
-    stubCommand('bounded.sh', [
-      '# bounded.sh <seconds> <out file> <command>...: runs the command, its output in <out file>, and waits',
-      '# at most <seconds> for it. Exits with its code, or 124 when it was still running: then its children',
-      '# (by /proc/<pid>/ppid in Git Bash, else pgrep -P: Linux has no such file) and the command itself are',
-      '# ended, through Windows where they have a winpid.',
-      '# The launcher of Git Bash puts /usr/bin first on the PATH, in front of the stand-ins: put them back first.',
-      FRONT,
-      's=$1 out=$2; shift 2',
-      '"$@" >"$out" 2>&1 & p=$!',
-      '# By the clock: in Git Bash each `sleep` takes a start-up of its own, so a count of steps runs twice as long.',
-      'end=$((SECONDS + s))',
-      'while [ "$SECONDS" -lt "$end" ] && kill -0 "$p" 2>/dev/null; do /bin/sleep 0.05; done',
-      'kill -0 "$p" 2>/dev/null || { wait "$p"; exit $?; }',
-      'if [ -e "/proc/$$/ppid" ]; then kids=; for f in /proc/[0-9]*/ppid; do read -r pp 2>/dev/null <"$f" && [ "$pp" = "$p" ] && { f=${f%/ppid}; kids="$kids ${f#/proc/}"; }; done; else kids=$(pgrep -P "$p"); fi',
-      `sh '${procsScript()}' end $kids "$p"`,
-      'wait "$p" 2>/dev/null',
-      'exit 124',
-    ])
+    stubCommand('procs.sh', procsLines())
+    stubCommand('bounded.sh', boundedLines())
     stubCommand('started.sh', [
       '# started.sh <pid file>: exit 0 once the pid in the file runs the real `sleep`. The stand-in `sleep`',
       '# records its pid before it execs the real one; a trap that comes in between finds a process in the',
@@ -1371,19 +1399,34 @@ describe('e3-sandbox.sh lock-run: the release of the heartbeat, also in Git Bash
     return done()
   }
 
-  it('the Git Bash branch of the trap kills the heartbeat without kill -STOP and ends its children through Windows', () => {
-    // Behaviour alone cannot show a STOP put back there: the bounded wait below ends even a deaf
-    // heartbeat after 1 s. So this reads the trap's Git Bash branch out of the script.
+  it('the Git Bash branch of the trap kills the heartbeat and its children with kill -KILL: no kill -STOP, no kill -f', () => {
+    // Behaviour alone cannot show a STOP put back there: the trap's wait is bounded either way. Nor
+    // can a Mac show a kill -f: it acts only in Git Bash, and only on processes it should not reach
+    // (worfy-polish 197). So this reads the trap's Git Bash branch and the commands of the script.
     const text = readFileSync(SCRIPT, 'utf8')
     const head = `trap 'if [ -e /proc/'"$hb"'/winpid ]; then `
     const start = text.indexOf(head)
     expect(start, 'the trap has no Git Bash branch').toBeGreaterThan(0)
     const branch = text.slice(start + head.length, text.indexOf('; else ', start))
     expect(branch).toContain(`kill -KILL '"$hb"'`)
-    expect(branch).toContain('/usr/bin/kill -f -9 $c')
-    expect(branch).toContain(`/usr/bin/kill -f -9 '"$hb"'`)
+    expect(branch).toContain('kill -KILL $c')
     // STOP by name or by number: SIGSTOP is 17 in Cygwin and on macOS, 19 on Linux.
     expect(branch).not.toMatch(/STOP|kill +-(s +)?(17|19)\b/)
+    // kill -f of Git for Windows can end processes that are not the target's (KILL_F): neither the
+    // script nor the scripts of this test that end processes use it.
+    const commands = (lines: string[]): string[] => lines.filter((line) => !line.trimStart().startsWith('#') && KILL_F.test(line))
+    expect(commands(text.split('\n')), 'kill -f in e3-sandbox.sh').toEqual([])
+    expect(commands([...procsLines(), ...boundedLines()]), 'kill -f in procs.sh or bounded.sh').toEqual([])
+  })
+
+  it('a failed attempt of the 40 runs names each run that did not exit 0, with its code and end', () => {
+    const words = failedAttempt('2026-12-05T14:44:05.241Z', ['0', '2304', '124+lock'], ['2026-12-05T14:44:06.000Z', '2026-12-05T14:44:09.180Z', '2026-12-05T14:44:24.500Z'], new Error('exit codes of the 40 runs'))
+    expect(words.split('\n')).toEqual([
+      '40 runs of lock-run, the attempt started at 2026-12-05T14:44:05.241Z: exit codes of the 40 runs',
+      'runs that did not exit 0: run 2: 2304 at 2026-12-05T14:44:09.180Z, run 3: 124+lock at 2026-12-05T14:44:24.500Z',
+      'exit codes of the 3 runs: 0 2304 124+lock',
+    ])
+    expect(failedAttempt('t', [], [], 'heartbeat sleeps left').split('\n').slice(1)).toEqual(['runs that did not exit 0: none', 'exit codes of the 0 runs: none'])
   })
 
   it('40 runs each end within 15 s and leave no heartbeat shell or sleep behind', async () => {
@@ -1398,6 +1441,8 @@ describe('e3-sandbox.sh lock-run: the release of the heartbeat, also in Git Bash
     stubCommand('sleep', [`if [ "$1" = 300 ]; then echo "$$" >> "$HB_PIDS"; echo "$$" >> '${sleeps}'; echo "$PPID" >> '${shells}'; fi`, 'exec /bin/sleep "$@"'])
     const waitThenWork = ['sh', '-c', 'n=0; until sh "$STARTED" "$HB_PIDS"; do n=$((n + 1)); [ "$n" -le 200 ] || exit 9; /bin/sleep 0.05; done; /bin/sleep 0.3', marker]
     const codes: string[] = []
+    const ended: string[] = []
+    const started = new Date().toISOString()
     try {
       for (let i = 1; i <= 40; i++) {
         const run = spawnSync(gitBash(), [boundedScript(), '15', join(scratch, 'run.out'), ON_WINDOWS ? '/usr/bin/bash' : 'bash', SCRIPT, 'lock-run', ...waitThenWork], {
@@ -1409,6 +1454,7 @@ describe('e3-sandbox.sh lock-run: the release of the heartbeat, also in Git Bash
           killSignal: 'SIGKILL',
         })
         codes.push(run.error === undefined ? String(run.status) : 'timeout')
+        ended.push(new Date().toISOString())
         if (existsSync(lock)) codes[codes.length - 1] += '+lock'
         if (existsSync(lock)) rmdirSync(lock)
       }
@@ -1418,6 +1464,11 @@ describe('e3-sandbox.sh lock-run: the release of the heartbeat, also in Git Bash
       await until(() => procs('alive', linesOf(sleeps), 'sleep 300').length === 0, 10_000)
       expect(procs('alive', linesOf(shells), marker), 'heartbeat shells left').toEqual([])
       expect(procs('alive', linesOf(sleeps), 'sleep 300'), 'heartbeat sleeps left').toEqual([])
+    } catch (error) {
+      // When the retry of vitest passes, the CI log keeps only a FLAKY line of this attempt, not its
+      // error; stderr stays there. The ends of the runs line up with the failures of other tests.
+      console.error(failedAttempt(started, codes, ended, error))
+      throw error
     } finally {
       procs('end', procs('alive', linesOf(shells), marker))
       procs('end', procs('alive', linesOf(sleeps), 'sleep 300'))

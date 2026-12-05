@@ -850,6 +850,10 @@ done 2>/dev/null`
  * 196, exitCodeMeaning): who sent the signal is not known. So a failure says when the script ended,
  * what ran beside it and its last commands; on Windows also the processes of the MSYS runtime at that
  * moment. It comes after every lane has ended, with the failure of each: one bash hit, or several.
+ * The fourth time (CI run 47532036740) all four scaffolds then running ended so, and the bash each had
+ * started, in the same process group, ran on: the mark of `kill -f` of Git for Windows, which the
+ * release of the lock-run heartbeat in e3-sandbox.sh then used (KILL_F in e3-sandbox.test.ts,
+ * worfy-polish 197).
  * `recorded` is called with the name of a failed script as soon as that is recorded.
  */
 async function keptRuns(parent: string, scaffold: string, agents: Record<string, string>, answer: string, recorded: (which: string) => void = () => {}): Promise<Record<string, { root: string; trace: string }>> {
