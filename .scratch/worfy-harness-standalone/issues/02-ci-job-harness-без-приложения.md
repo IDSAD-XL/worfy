@@ -1,7 +1,8 @@
 # 02 — CI job «Harness без приложения», первая версия: Linux, macOS, Windows на сегодняшнем Harness
 
 Type: task
-Status: open
+Status: claimed 2026-12-05T10:20Z
+Branch: worfy-harness-standalone/02
 Blocked by: —
 Source: [spec.md](../spec.md), «Ticket-ы», строка 02; «Решения по test-ам» (главный seam); «Риски» (Windows без Git
 Bash; вход и сеть для `claude plugin` на runner-е); возражение 3 критика; решение владельца Q13; истории 14, 15, 19;

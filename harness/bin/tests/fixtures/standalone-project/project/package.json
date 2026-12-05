@@ -1,0 +1,9 @@
+{
+  "name": "standalone-project",
+  "private": true,
+  "description": "The practice project of the CI job harness-standalone: one module, one test, one epic with one ticket.",
+  "scripts": {
+    "lint": "node --check sum.mjs",
+    "test": "node --test"
+  }
+}

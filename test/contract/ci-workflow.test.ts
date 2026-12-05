@@ -73,9 +73,14 @@ function value(block: string[], key: string): string | undefined {
 /** The items of a block list (`- a`), without the dash. */
 const items = (block: string[]): string[] => block.map((line) => line.trim().replace(/^- /, ''))
 
-const JOBS = ['changes', 'lint-typecheck', 'linux-tests', 'macos-tests', 'macos-e2e', 'macos-package', 'windows', 'windows-e2e', 'ci-ok']
-/** The jobs that ci-scope.mjs decides on: every job but itself and ci-ok. */
-const DECIDED = JOBS.filter((name) => name !== 'changes' && name !== 'ci-ok')
+const JOBS = ['changes', 'lint-typecheck', 'linux-tests', 'macos-tests', 'macos-e2e', 'macos-package', 'windows', 'windows-e2e', 'harness-standalone', 'ci-ok']
+/**
+ * The jobs scripts/ci-scope.mjs does not name yet: harness-standalone (worfy-harness-standalone ticket
+ * 02) runs when linux-tests does and is not in ci-ok until ci-scope.mjs names it.
+ */
+const UNDECIDED = ['harness-standalone']
+/** The jobs that ci-scope.mjs decides on: every job but itself, ci-ok and UNDECIDED. */
+const DECIDED = JOBS.filter((name) => name !== 'changes' && name !== 'ci-ok' && !UNDECIDED.includes(name))
 
 /**
  * The four steps that take the Electron binary from actions/cache (worfy-polish 74), line by line as
@@ -435,10 +440,38 @@ describe('ci.yml: every pull request and every push to main, one check for the m
 
   it('ci-ok needs every other job, runs whatever happened before it, and asks scripts/ci-ok.mjs', () => {
     const ok = job('ci-ok')
-    expect(items(under(ok, '    needs:'))).toEqual(JOBS.filter((name) => name !== 'ci-ok'))
+    expect(items(under(ok, '    needs:'))).toEqual(JOBS.filter((name) => name !== 'ci-ok' && !UNDECIDED.includes(name)))
     expect(value(ok, 'if')).toBe('always()')
     expect(ok).toContain('          NEEDS: ${{ toJSON(needs) }}')
     expect(runs('ci-ok')).toEqual(['node scripts/ci-ok.mjs'])
+  })
+
+  it('harness-standalone installs the Harness without the app on Linux, macOS and Windows in Git Bash, with the Claude Code of the app\'s Agent SDK', () => {
+    const standalone = job('harness-standalone')
+    expect(value(standalone, 'needs')).toBe('changes')
+    expect(value(standalone, 'if')).toBe("fromJSON(needs.changes.outputs.expect)['linux-tests']")
+    expect(value(standalone, 'runs-on')).toBe('${{ matrix.os }}')
+    const strategy = under(standalone, '    strategy:')
+    expect(value(strategy, 'fail-fast')).toBe('false')
+    expect(items(under(under(strategy, '      matrix:'), '        os:'))).toEqual(['ubuntu-26.04', 'macos-latest', 'windows-latest'])
+    // Git Bash on Windows, the shell the Harness asks for there.
+    expect(under(under(standalone, '    defaults:'), '      run:')).toEqual(['        shell: bash'])
+    // Node only: no pnpm install of the app, no Electron, no secret, no sign-in.
+    expect(standalone.join('\n')).not.toMatch(/pnpm|electron|secrets\.|ANTHROPIC_|OAUTH_TOKEN/i)
+    expect(runs('harness-standalone')).toEqual([
+      `node -e "require('fs').appendFileSync(process.env.GITHUB_OUTPUT, 'version=' + require('./package.json').dependencies['@anthropic-ai/claude-agent-sdk'] + '\\n')"`,
+      '|',
+      'bash harness/bin/tests/fixtures/standalone-project/check.sh harness "$WORK"',
+    ])
+    // The Claude Code that the Agent SDK of package.json carries (its claudeCodeVersion), so the job
+    // installs the plugin with the Claude Code the app runs; the pin must be one exact version.
+    const sdk = (JSON.parse(readFileSync(join(REPO, 'package.json'), 'utf8')) as { dependencies: Record<string, string> }).dependencies['@anthropic-ai/claude-agent-sdk']
+    expect(sdk).toMatch(/^\d+\.\d+\.\d+$/)
+    expect(standalone).toContain('          SDK: ${{ steps.sdk.outputs.version }}')
+    expect(standalone).toContain('          version="$(npm view "@anthropic-ai/claude-agent-sdk@$SDK" claudeCodeVersion)"')
+    expect(standalone).toContain('          npm install --prefix "$PREFIX" --no-audit --no-fund "@anthropic-ai/claude-code@$version"')
+    expect(standalone).toContain('          CLAUDE: ${{ runner.temp }}/claude-code/node_modules/.bin/claude')
+    expect(standalone).toContain('          WORK: ${{ runner.temp }}/harness-standalone')
   })
 
   it('the job changes hands the event, the input and the base to scripts/ci-scope.mjs through env', () => {
