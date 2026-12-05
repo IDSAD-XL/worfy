@@ -41,8 +41,56 @@ Source: [spec.md](../spec.md), «Ticket-ы», 06; «Решение», 1 и 2; «
 
 - [ ] Unit test-ы: счёт Code stories от начала вчерашнего дня; дни Library; фильтр по виду; поиск по названию, Ticket-у,
       PR и Session.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/library.test.ts` exit 0 · mac - · 575641f2dece415bb42ecf2980b1f8c895887f72
 - [ ] Component test: строка Code stories открывает Library с фильтром Code stories; «View all» — без фильтра; Esc
       закрывает.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/library-view.test.tsx` exit 0 · mac - · 575641f2dece415bb42ecf2980b1f8c895887f72
 - [ ] Component test: Library открывается из Command palette на Canvas.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/library-view.test.tsx` exit 0 · mac - · 575641f2dece415bb42ecf2980b1f8c895887f72
 - [ ] Component test: 300 новейших, «Show older» добавляет следующие; картинки грузятся только видимые.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/library-view.test.tsx test/unit/library.test.ts` exit 0 · mac - · 575641f2dece415bb42ecf2980b1f8c895887f72
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0; `ci-ok` зелёный на head PR.
+
+## Итог
+
+Library — слой поверх окна со всеми результатами Project-а, и два входа в неё из Results; список — тот же, что строит
+main (Ticket 03) и держит окно (`results-store.ts` Ticket-а 05), второго списка нет.
+
+- **Правила** — `src/shared/results/library.ts`, чистые функции: `storiesSinceYesterday` — Code stories от местной
+  полуночи вчерашнего дня (`startOfYesterday`); `libraryDays` — дни по местной дате, новейший первым, в дне плитки
+  `resultTiles` Ticket-а 03 (скриншоты одного Ticket-а — одна плитка с «+N») и под ними Code stories; `matchesFilter`;
+  `matchesSearch` — каждое слово запроса должно найтись в названии, Ticket-е («worfy-results 06» или
+  «worfy-results/06»), PR («#2692») или id Session; `libraryView` — фильтр и поиск, затем первые `limit` (300, шаг
+  «Show older» — ещё 300) и сколько осталось; `dayLabel` — Today, Yesterday или дата.
+- **Слой** — `src/renderer/results/Library.tsx`: модальный Dialog kit-а (Esc закрывает, Tab ходит по кнопкам, фокус
+  возвращается), фокус на поле поиска; фильтр — ToggleGroup kit-а; плитка — та же картинка `ResultPicture` Ticket-а 05,
+  но только когда плитка попала в вид (IntersectionObserver, запас 200 px; без него — сразу), и картинка остаётся;
+  строка Code story — название, Ticket, PR, время. У плитки и строки подписано, откуда результат: Ticket, PR, Session
+  (первые 8 знаков), тема прототипа; screen reader слышит вид, название, время, потом происхождение. Открытие — тот же
+  `openResult` Ticket-а 05.
+- **Как открывается** — `library-store.ts` (`openLibrary(projectId, filter)`): «View all» в заголовке Results, строка
+  «N Code stories since yesterday →» под плитками (фильтр Code stories) и команда «Library» палитры
+  (`src/renderer/palette/commands.ts`, группа View, есть при открытом Project-е на любом виде, на экране только чтения
+  активна). Слой смонтирован один раз в `src/renderer/shell/AppShell.tsx`.
+- Feature page `docs/features/sessions.md` — абзац о Results (было «only the heading stays», теперь заголовок с «View
+  all» и строка Code stories) и строка таблицы файлов. Полная страница и статья Guide — Ticket 10.
+- Tests: `test/unit/library.test.ts` (15) и `test/unit/library-view.test.tsx` (16); до кода оба файла были красными
+  (модулей не было). Прогнаны все unit и contract test-ы затронутых модулей — 26 файлов, 607 test-ов, exit 0;
+  `pnpm typecheck`, `pnpm lint` — exit 0. `pnpm test` целиком и `ci-ok` — CI на PR.
+- Mutant-ы (8), все красные: счёт с начала сегодняшнего дня; Screenshots без клипов; поиск без Session; картинка сразу,
+  без IntersectionObserver; без среза 300; строка Code stories открывает без фильтра; host Library игнорирует фильтр;
+  Open on Canvas закрывает Library при неудаче, а не при успехе.
+
+Выборы, где Ticket молчит:
+
+- Фильтр Screenshots держит и клипы Evidence: отдельного фильтра для клипов в списке нет.
+- Одна Code story — «1 Code story since yesterday →», не «1 Code stories».
+- Детали Card-а из Library открываются внутри Library, «← Library» назад: панели рядом может не быть (Canvas). Code
+  story и Open on Canvas уводят в другой вид — Library закрывается за ними; скриншот и клип — поверх Library.
+- Поиск — по словам: каждое слово должно найтись хотя бы в одном поле; тема прототипа в поиск не входит (Ticket
+  называет четыре поля).
+- Смена фильтра или запроса возвращает к первым 300.
+- Пустой список — «No Results yet.», ничего не нашлось — «Nothing matches.», пока список не прочитан — «Reading the
+  Results…».
+- Слой смонтирован в `AppShell.tsx`, которого нет в «Где в коде»: команда палитры должна открывать Library и на Canvas,
+  где панели нет.
