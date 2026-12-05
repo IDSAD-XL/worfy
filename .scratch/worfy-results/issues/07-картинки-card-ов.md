@@ -57,8 +57,10 @@ Source: [spec.md](../spec.md), «Ticket-ы», 07 и строка под спис
 - [ ] e2e: toast над плиткой на картинку не попадает; снимки двух тем; axe без нарушений.
 - [ ] Test: изменение файлов или данных Card-а и смена темы переснимают; две неудачи — рисованная плитка.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/card-pictures.test.ts test/contract/results-list.test.ts test/unit/card-snapshot.test.tsx test/unit/results.test.ts` exit 0 · mac - · 2ef38a3653951347a212f1324861bcced2b4ba06
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/card-pictures.test.ts test/contract/results-list.test.ts test/unit/card-snapshot.test.tsx test/unit/results.test.ts` exit 0 (round 1) · mac - · d74aee94f36520c849bead69313e02453ab3a9e9
 - [ ] Картинки лежат в папке данных Project-а; в репозиторий ничего не записано (test).
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/card-pictures.test.ts test/contract/results-list.test.ts test/unit/card-snapshot.test.tsx test/unit/results.test.ts` exit 0 · mac - · 2ef38a3653951347a212f1324861bcced2b4ba06
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/card-pictures.test.ts test/contract/results-list.test.ts test/unit/card-snapshot.test.tsx test/unit/results.test.ts` exit 0 (round 1) · mac - · d74aee94f36520c849bead69313e02453ab3a9e9
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0; `ci-ok` зелёный на head PR.
 
 ## Итог
@@ -116,3 +118,24 @@ Source: [spec.md](../spec.md), «Ticket-ы», 07 и строка под спис
 - Вне списка файлов Ticket-а пришлось менять общий контракт и IPC: `src/shared/images.ts`, `src/shared/results/result.ts`,
   `src/shared/results/rules.ts`, `src/shared/ipc/results.ts`, `src/main/ipc/results.ts`; и stub `matchMedia` в
   `test/unit/project-panel-results.test.tsx` (плитка теперь слушает смену темы).
+
+Круг 1 (ревью REJECTED: Card, которая часто пишет данные, не получала картинки; предел 6 с не держал ни один test):
+
+- **Изменение одних данных не прерывает снимок.** Очередь окна (`card-snapshots.ts`) ведёт слоты: Card, часть версии
+  её файлов и тема; версия целиком — отдельно. Изменение данных сохраняет слот, и страница снимка остаётся; ключ плитки
+  (`pictureKey`) больше не содержит версию. Пока новая картинка не снята, плитка показывает последнюю картинку тех же
+  файлов (`images()` main отдаёт её). Повторный снимок из-за одних данных — не чаще раза в 30 с (`PICTURE_RETAKE_MS`):
+  раньше main отвечает `later` с `afterMs`, и окно спрашивает снова через это время. Выбор 30 с — мой, в Ticket-е числа
+  нет. Изменение файлов снимает сразу, как раньше.
+- **Пределы закреплены.** `SNAPSHOT_TIMING` — время движка в app; contract test проверяет 1500, 6000, 500 и 30 000 мс.
+  В e2e зависшая Card крутит цикл до загрузки: её страница должна уйти не позже 6,5 с после появления, дважды, потом
+  плитка остаётся рисованной и третьей страницы нет.
+- **Project и картинки — выбор: они следуют за папкой данных.** `ProjectStore.remove` оставляет папку данных Project-а
+  (так задумано), и картинки остаются в ней вместе с остальными данными Project-а; написано в `docs/features/sessions.md`.
+- **Необязательное, сделано:** гостю снимка — `setWebRTCIPHandlingPolicy('disable_non_proxied_udp')`, session-у снимка —
+  прокси `direct` (WebRTC не видят ни CSP, ни фильтр запросов); `skip` забывается, когда окно снова показано; e2e-проба
+  пробует ещё `prompt` и `print`. Не сделано: `<link rel=dns-prefetch>` — DNS-запрос без ответа странице, исключение не
+  записано в ADR-0121 (ADR правит только orchestrator).
+- Mutant-ы круга (10), все красные: `SNAPSHOT_LIMIT_MS = 8500`; `SNAPSHOT_SETTLE_MS = 2000`; `limitMs: 8500` в
+  `SNAPSHOT_TIMING`; без ответа `later`; картинка любых файлов показывается; слот с полной версией; ключ плитки с версией;
+  `skip` не забывается; `later` как `skip`; без политики WebRTC.
