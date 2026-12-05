@@ -39,8 +39,11 @@ export const MIN_FRAME_WIDTH = 520
  * Autopilot runs, 517.5 px while one runs over this Epic ("Stop autopilot" and "⋯"), the widest.
  * (453 px on 2026-10-06, before the Stop and "⋯" buttons and the kind icon.) Plus 90 px since worfy-code-stories
  * ticket 10: the "Code story" action button (10 letters of 12 px, 8 px padding each side, its border) and its 10 px gap.
+ * Plus 72 px since worfy-ticket-path ticket 06: the "Returns" action button (7 letters of 12 px, 8 px padding each
+ * side, its border) and its 10 px gap; without them the Epic's name was cut on macOS (epic-frame.spec.ts:858,
+ * node-kinds.spec.ts:109).
  */
-export const HEADER_CHROME_WIDTH = 625
+export const HEADER_CHROME_WIDTH = 697
 /** One character of the Epic's name in the header: 18 px monospace, 0.6 em. */
 export const NAME_CHAR_WIDTH = 11
 export const PROGRESS_SEGMENTS = 12
