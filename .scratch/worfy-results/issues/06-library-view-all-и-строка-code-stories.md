@@ -42,6 +42,7 @@ Source: [spec.md](../spec.md), «Ticket-ы», 06; «Решение», 1 и 2; «
 - [ ] Unit test-ы: счёт Code stories от начала вчерашнего дня; дни Library; фильтр по виду; поиск по названию, Ticket-у,
       PR и Session.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/library.test.ts` exit 0 · mac - · 575641f2dece415bb42ecf2980b1f8c895887f72
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/library.test.ts` exit 0 (r1: topic, America/Santiago) · mac - · 3e5b43896d7088eee4e53b9c57682a29dafa5d5e
 - [ ] Component test: строка Code stories открывает Library с фильтром Code stories; «View all» — без фильтра; Esc
       закрывает.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/library-view.test.tsx` exit 0 · mac - · 575641f2dece415bb42ecf2980b1f8c895887f72
@@ -49,6 +50,7 @@ Source: [spec.md](../spec.md), «Ticket-ы», 06; «Решение», 1 и 2; «
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/library-view.test.tsx` exit 0 · mac - · 575641f2dece415bb42ecf2980b1f8c895887f72
 - [ ] Component test: 300 новейших, «Show older» добавляет следующие; картинки грузятся только видимые.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/library-view.test.tsx test/unit/library.test.ts` exit 0 · mac - · 575641f2dece415bb42ecf2980b1f8c895887f72
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/library-view.test.tsx` exit 0 (r1: page reset after Show older) · mac - · 3e5b43896d7088eee4e53b9c57682a29dafa5d5e
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0; `ci-ok` зелёный на head PR.
 
 ## Итог
