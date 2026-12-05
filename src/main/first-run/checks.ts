@@ -807,10 +807,15 @@ function harness(status: HarnessStatus, behind: HarnessBehind | null): Row {
   const install = (label: string): Check['actions'] => (status.canInstall ? [action('harness-install', label)] : [])
   const devRun = status.canInstall ? '' : ' (a dev run only shows the state: start the packaged app to install)'
   switch (state.kind) {
-    case 'installed':
-      return state.enabled
-        ? row('ok', state.version)
-        : row('warn', `${state.version}, disabled`, 'Enable the plugin in Claude Code', 'claude plugin enable worfy@worfy-harness')
+    case 'installed': {
+      // Installed by hand from GitHub or a clone (worfy-harness-standalone ticket 06): a commit's SHA is
+      // no broken install; keeping it is a choice, and Replace is the other one.
+      const version = state.source === undefined ? state.version : `${state.version} from ${state.source}`
+      if (!state.enabled) return row('warn', `${version}, disabled`, 'Enable the plugin in Claude Code', 'claude plugin enable worfy@worfy-harness')
+      if (state.source === undefined) return row('ok', version)
+      const bundled = status.bundledVersion === null ? '' : ` (${status.bundledVersion})`
+      return row('ok', version, `Installed outside worfy, so worfy leaves it alone. Keep it as it is, or Replace puts the Harness of this build${bundled} in its place${devRun}`, null, install('Replace'))
+    }
     case 'not-installed':
       return row('fail', 'not installed', `Install the Harness of this build${status.bundledVersion ? ` (${status.bundledVersion})` : ''}${devRun}`, null, install('Install'))
     case 'outdated': {

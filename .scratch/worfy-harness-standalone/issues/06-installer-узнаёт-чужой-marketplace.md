@@ -1,7 +1,7 @@
 # 06 — Installer приложения узнаёт чужой marketplace `worfy-harness`
 
 Type: task
-Status: open
+Status: claimed 2026-12-05T14:46Z
 Blocked by: 01
 Source: [spec.md](../spec.md), «Ticket-ы», строка 06; «Решения по реализации» («Одно имя marketplace», «Версии в
 источнике нет» — случай «версия не из сборки приложения»); «Решения по test-ам» (unit test-ы на чужой marketplace);

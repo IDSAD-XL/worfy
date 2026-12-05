@@ -23,8 +23,14 @@ export type HarnessStep = z.infer<typeof harnessStepSchema>
 export const harnessStateSchema = z.discriminatedUnion('kind', [
   /** No copy in <harnessHome>/plugin/, or Claude Code does not list the plugin. */
   z.object({ kind: z.literal('not-installed') }),
-  /** The copy and the plugin Claude Code lists carry the version of this build. */
-  z.object({ kind: z.literal('installed'), version: z.string(), enabled: z.boolean() }),
+  /**
+   * The copy and the plugin Claude Code lists carry the version of this build. With `source`: Claude
+   * Code installs the plugin from a marketplace `worfy-harness` that is not worfy's copy — GitHub
+   * (ADR-0122) or a clone, installed by hand (worfy-harness-standalone ticket 06) — named as the row
+   * shows it (`GitHub IDSAD-XL/worfy`, `the folder <path>`); `version` is then the commit's SHA, and
+   * worfy replaces that Harness only after the dialog.
+   */
+  z.object({ kind: z.literal('installed'), version: z.string(), enabled: z.boolean(), source: z.string().optional() }),
   /**
    * Installed with another version (`from`; null when Claude Code names none): an update would bring `to`.
    * `sameVersion` — the same semver from another commit (worfy-harness ticket 67): worfy cannot tell

@@ -13,6 +13,7 @@ import { tmpdir } from 'node:os'
 import { dirname, join, relative, resolve, sep } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { harnessCheck } from '../../src/main/first-run/checks'
 import { bundledClaudeBinary, claudeExecutablePath } from '../../src/main/vendors/claude/options'
 import {
   claudeCommandEnv,
@@ -108,7 +109,10 @@ function makeBundle(target: string, version: string, dependencies: string[] = [D
 // The stub keeps Claude Code's side (the marketplaces it knows, the plugins it has installed) in
 // STUB_CLAUDE_STATE, outside the sandbox, so the sandbox shows only what worfy itself wrote. A
 // marketplace is a folder (the Harness copy: its name comes from marketplace.json) or `owner/repo`
-// (its name is the repository's). What a test can ask of it, each by the start of the command line,
+// (its name is the repository's); `marketplace list --json` names them as Claude Code does, a
+// `directory` with its `path` or a `github` source with its `repo`. A `marketplace add` of a name it
+// knows points that name at the new source, as Claude Code does (ADR-0122, decision 1). What a test
+// can ask of it, each by the start of the command line,
 // several joined with `|`:
 //   STUB_CLAUDE_RUNTIME     a file: each call appends how it runs, {"runAsNode", "type"} (ELECTRON_RUN_AS_NODE
 //                           and Electron's process.type, null when unset)
@@ -139,7 +143,9 @@ if (command === 'plugin marketplace list') {
     process.stderr.write("error: unknown command 'list'\\n")
     process.exit(1)
   }
-  process.stdout.write(JSON.stringify(Object.entries(state.marketplaces).map(([name, source]) => ({ name, source })), null, 2) + '\\n')
+  // As Claude Code prints it: the kind of the source, and the folder or the repository it names.
+  const entry = (name, source) => (isAbsolute(source) ? { name, source: 'directory', path: source } : { name, source: 'github', repo: source })
+  process.stdout.write(JSON.stringify(Object.entries(state.marketplaces).map(([name, source]) => entry(name, source)), null, 2) + '\\n')
 } else if (command === 'plugin marketplace add') {
   const source = args[3]
   const name = isAbsolute(source) ? manifest(source, 'marketplace.json').name : basename(source)
@@ -1324,6 +1330,155 @@ describe('a rename refused by a held-open file (Windows)', () => {
   })
 })
 
+// worfy-harness-standalone ticket 06: the marketplace `worfy-harness` installed by hand — from GitHub
+// (ADR-0122, the channel without the app) or from a clone — is not replaced without asking. Its
+// version is the commit's SHA, not a build version, and that is not a broken install.
+describe('a worfy-harness marketplace installed by hand (GitHub or a clone)', () => {
+  const SHA = '0123456789ab'
+  const GITHUB = 'GitHub IDSAD-XL/worfy'
+  let info: ReturnType<typeof vi.spyOn>
+
+  beforeEach(() => {
+    info = vi.spyOn(console, 'info').mockImplementation(() => undefined)
+  })
+  afterEach(() => {
+    info.mockRestore()
+  })
+
+  /** Claude Code installs worfy from `source` (a repository `owner/repo` or a folder) at the commit SHA, as `marketplace add` and `install` by hand leave it. */
+  const installedByHand = (source: string): void =>
+    setStubState((state) => {
+      state.marketplaces[HARNESS_MARKETPLACE] = source
+      state.plugins[HARNESS_PLUGIN_ID] = SHA
+    })
+  /** Claude Code's own record of the marketplaces it knows, which `marketplace add` writes into the Claude home. */
+  const knownMarketplaces = (): void => {
+    mkdirSync(join(sb.claudeHome, 'plugins'), { recursive: true })
+    writeFileSync(join(sb.claudeHome, 'plugins', 'known_marketplaces.json'), JSON.stringify({ [HARNESS_MARKETPLACE]: { source: { source: 'github', repo: 'IDSAD-XL/worfy' } } }))
+  }
+  const logged = (): string[] => info.mock.calls.map((call) => String(call[0]))
+  const recording = (plans: InstallPlan[], answer: boolean) => (plan: InstallPlan): Promise<boolean> => {
+    plans.push(plan)
+    return Promise.resolve(answer)
+  }
+
+  it('from GitHub over the app\'s copy: the state is installed with the SHA and the source, the Harness row is ok and offers Replace, and the log names the source', async () => {
+    const bundle = makeBundle(join(sb.root, 'bundle-v1'), V1, [])
+    await installer(bundle).install(yes)
+    installedByHand('IDSAD-XL/worfy')
+    clearCalls()
+
+    const status = await installer(bundle).status()
+    expect(status.state).toEqual({ kind: 'installed', version: SHA, enabled: true, source: GITHUB })
+    expect(commands()).toEqual([LIST, MARKETPLACES])
+    expect(logged()).toEqual([`[harness] Claude Code installs ${HARNESS_PLUGIN_ID} ${SHA} from ${GITHUB}, not from worfy's copy in ${sb.pluginDir}: worfy does not replace it without asking`])
+
+    const row = await harnessCheck({ harness: () => Promise.resolve(status) })
+    expect(row).toMatchObject({ id: 'harness', status: 'ok', detail: `${SHA} from ${GITHUB}`, actions: [{ id: 'harness-install', label: 'Replace' }] })
+    expect(row.hint).toContain('Keep it as it is')
+    expect(row.hint).toContain(`Replace puts the Harness of this build (${V1}) in its place`)
+  })
+
+  it('Keep (the dialog answered Cancel): nothing changes — no write, the marketplace and the version stay, the plugin folder and settings.json byte for byte; the log has the choice', async () => {
+    const bundle = makeBundle(join(sb.root, 'bundle-v1'), V1, [])
+    await installer(bundle).install(yes)
+    installedByHand('IDSAD-XL/worfy')
+    clearCalls()
+    const tree = treeOf(sb.pluginDir)
+    const settings = readFileSync(join(sb.claudeHome, 'settings.json'), 'utf8')
+
+    const plans: InstallPlan[] = []
+    const result = await installer(bundle).install(recording(plans, false))
+    expect(plans).toHaveLength(1)
+    expect(plans[0]).toMatchObject({ foreign: GITHUB, from: SHA, to: V1, copy: false, commands: [['plugin', 'marketplace', 'add', sb.pluginDir], ['plugin', 'update', HARNESS_PLUGIN_ID, '--scope', 'user']] })
+    const text = confirmationText(plans[0]!)
+    expect(text.button).toBe('Replace')
+    expect(text.message).toBe(`Replace the worfy Harness ${SHA} from ${GITHUB} with this build's ${V1}?`)
+    expect(text.detail).toContain('Cancel keeps your installation as it is')
+
+    expect(result).toMatchObject({ outcome: 'declined', status: { state: { kind: 'installed', version: SHA, source: GITHUB } } })
+    expect(writes()).toEqual([])
+    expect(stubState().marketplaces[HARNESS_MARKETPLACE]).toBe('IDSAD-XL/worfy')
+    expect(stubState().plugins[HARNESS_PLUGIN_ID]).toBe(SHA)
+    expect(treeOf(sb.pluginDir)).toEqual(tree)
+    expect(readFileSync(join(sb.claudeHome, 'settings.json'), 'utf8')).toBe(settings)
+    expect(logged()).toContain(`[harness] kept ${HARNESS_PLUGIN_ID} ${SHA} from ${GITHUB}: the user chose not to replace it`)
+  })
+
+  it('Replace: the marketplace points at the app\'s copy again and worfy is updated to this build; the log has the choice', async () => {
+    await installer(makeBundle(join(sb.root, 'bundle-v1'), V1, [])).install(yes)
+    installedByHand('IDSAD-XL/worfy')
+    clearCalls()
+    const bundle = makeBundle(join(sb.root, 'bundle-v2'), V2, [])
+
+    const result = await installer(bundle).install(yes)
+    expect(writes()).toEqual([`plugin marketplace add ${sb.pluginDir}`, UPDATE_WORFY])
+    expect(stubState().marketplaces[HARNESS_MARKETPLACE]).toBe(sb.pluginDir)
+    expect(stubState().plugins[HARNESS_PLUGIN_ID]).toBe(V2)
+    expect(treeOf(sb.pluginDir)).toEqual(treeOf(bundle))
+    expect(result).toMatchObject({ outcome: 'done', status: { state: { kind: 'installed', version: V2, enabled: true } } })
+    expect(result.status.state).not.toHaveProperty('source')
+    expect(logged()).toContain(`[harness] replacing ${HARNESS_PLUGIN_ID} ${SHA} from ${GITHUB} with this build's ${V2}: the user chose Replace`)
+  })
+
+  it('from a clone, with no copy of the app yet: Claude Code\'s record of the marketplace makes the state read the lists, and the row names the folder', async () => {
+    const clone = join(sb.root, 'clone')
+    installedByHand(clone)
+    knownMarketplaces()
+    const bundle = makeBundle(join(sb.root, 'bundle-v1'), V1, [])
+
+    const status = await installer(bundle).status()
+    expect(status.state).toEqual({ kind: 'installed', version: SHA, enabled: true, source: `the folder ${clone}` })
+    expect(commands()).toEqual([LIST, MARKETPLACES])
+    const row = await harnessCheck({ harness: () => Promise.resolve(status) })
+    expect(row).toMatchObject({ status: 'ok', detail: `${SHA} from the folder ${clone}`, actions: [{ id: 'harness-install', label: 'Replace' }] })
+
+    // Replace: the copy goes in, the marketplace points at it, and worfy is updated to this build.
+    const result = await installer(bundle).install(yes)
+    expect(stubState().marketplaces[HARNESS_MARKETPLACE]).toBe(sb.pluginDir)
+    expect(result.status.state).toEqual({ kind: 'installed', version: V1, enabled: true })
+  })
+
+  it('without the app\'s copy and without a record of the marketplace the state still runs no claude', async () => {
+    installedByHand('IDSAD-XL/worfy')
+    const status = await installer(makeBundle(join(sb.root, 'bundle-v1'), V1, [])).status()
+    expect(status.state).toEqual({ kind: 'not-installed' })
+    expect(calls()).toEqual([])
+  })
+
+  it('a version that is not a build version from worfy\'s own copy is still refused as one worfy cannot compare', async () => {
+    const bundle = makeBundle(join(sb.root, 'bundle-v1'), V1, [])
+    await installer(bundle).install(yes)
+    setStubState((state) => {
+      state.plugins[HARNESS_PLUGIN_ID] = SHA
+    })
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined)
+    try {
+      const status = await installer(bundle).status()
+      expect(status.state).toMatchObject({ kind: 'error', step: 'copy' })
+      expect((status.state as { reason: string }).reason).toContain(`worfy cannot compare the installed Harness version "${SHA}"`)
+    } finally {
+      warn.mockRestore()
+    }
+  })
+
+  it('a marketplace list worfy cannot read: the state is the one worfy had before, a refusal it cannot compare, never a replacement', async () => {
+    const bundle = makeBundle(join(sb.root, 'bundle-v1'), V1, [])
+    await installer(bundle).install(yes)
+    installedByHand('IDSAD-XL/worfy')
+    clearCalls()
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined)
+    try {
+      const result = await installer(bundle, { env: { ...sb.env, STUB_CLAUDE_NO_MARKETPLACE_LIST: '1' } }).install(yes)
+      expect(result.status.state).toMatchObject({ kind: 'error', step: 'copy' })
+      expect(writes()).toEqual([])
+      expect(stubState().marketplaces[HARNESS_MARKETPLACE]).toBe('IDSAD-XL/worfy')
+    } finally {
+      warn.mockRestore()
+    }
+  })
+})
+
 describe('the dev build', () => {
   it('offers the install only when packaged or with WORFY_CLAUDE_HOME', () => {
     expect(installOffered({ packaged: false, env: {} })).toBe(false)
@@ -1651,6 +1806,66 @@ describe.skipIf(process.platform !== 'darwin' && process.platform !== 'win32')('
 
     for (const command of plans[0]!.commands) expect(run(command).status).toBe(0)
   }, ms(120_000))
+
+  it('a Harness installed by hand from a clone (worfy-harness-standalone ticket 06): the state names the folder, Keep changes nothing, Replace points the marketplace at the app\'s copy with the build version', async () => {
+    const claude = sdkClaude()
+    const env = sandboxClaudeEnv()
+    const run = (args: string[]): { status: number | null; stdout: string; out: string } => {
+      const result = spawnSync(claude, args, { env, cwd: sb.root, encoding: 'utf8', timeout: ms(60_000) })
+      return { status: result.status, stdout: String(result.stdout), out: `${String(result.stdout)}\n${String(result.stderr)}` }
+    }
+    const ok = (args: string[]): string => {
+      const result = run(args)
+      expect({ args, status: result.status, out: result.out }).toMatchObject({ args, status: 0 })
+      return result.stdout
+    }
+    const git = (cwd: string, ...args: string[]): string => {
+      const result = spawnSync('git', ['-c', 'user.name=worfy test', '-c', 'user.email=test@example.invalid', '-c', 'commit.gpgsign=false', ...args], { cwd, encoding: 'utf8' })
+      expect({ args, status: result.status, stderr: result.stderr }).toMatchObject({ args, status: 0 })
+      return result.stdout.trim()
+    }
+    const listed = (): { id: string; version: string } | undefined => (JSON.parse(ok(['plugin', 'list', '--json'])) as { id: string; version: string }[]).find(({ id }) => id === HARNESS_PLUGIN_ID)
+    const marketplace = (): Record<string, unknown> | undefined => (JSON.parse(ok(['plugin', 'marketplace', 'list', '--json'])) as { name: string }[]).find(({ name }) => name === HARNESS_MARKETPLACE)
+
+    // A clone shaped like this repository: the root manifest of ADR-0122 and the plugin in harness/, no version, no dependency.
+    const clone = join(sb.root, 'clone')
+    mkdirSync(join(clone, '.claude-plugin'), { recursive: true })
+    mkdirSync(join(clone, 'harness', '.claude-plugin'), { recursive: true })
+    cpSync(join(REPO, '.claude-plugin', 'marketplace.json'), join(clone, '.claude-plugin', 'marketplace.json'))
+    const { name, description } = JSON.parse(readFileSync(join(REPO, 'harness', '.claude-plugin', 'plugin.json'), 'utf8')) as { name: string; description?: string }
+    writeFileSync(join(clone, 'harness', '.claude-plugin', 'plugin.json'), JSON.stringify({ name, description }))
+    writeFileSync(join(clone, 'harness', 'README.md'), 'a clone\n')
+    git(clone, 'init', '--quiet')
+    git(clone, 'add', '.')
+    git(clone, 'commit', '--quiet', '-m', 'clone')
+    const head = git(clone, 'rev-parse', 'HEAD')
+    ok(['plugin', 'marketplace', 'add', clone])
+    ok(['plugin', 'install', HARNESS_PLUGIN_ID, '--scope', 'user'])
+    const byHand = listed()?.version ?? ''
+    expect({ byHand, commit: head.startsWith(byHand) && byHand.length >= 7 }).toMatchObject({ commit: true })
+
+    const bundle = makeBundle(join(sb.root, 'bundle-v1'), V1, [])
+    const subject = installer(bundle, { claude, env })
+    const info = vi.spyOn(console, 'info').mockImplementation(() => undefined)
+    try {
+      const status = await subject.status()
+      expect(status.state).toMatchObject({ kind: 'installed', version: byHand, source: `the folder ${clone}` })
+
+      const kept = await subject.install(() => Promise.resolve(false))
+      expect(kept.outcome).toBe('declined')
+      expect(listed()?.version).toBe(byHand)
+      expect(marketplace()).toMatchObject({ source: 'directory', path: clone })
+      expect(existsSync(sb.pluginDir)).toBe(false)
+
+      const replaced = await subject.install(yes)
+      expect(replaced.status.state).toEqual({ kind: 'installed', version: V1, enabled: true })
+      expect(listed()?.version).toBe(V1)
+      expect(marketplace()).toMatchObject({ source: 'directory', path: sb.pluginDir })
+      expect(info.mock.calls.map((call) => String(call[0]))).toContain(`[harness] replacing ${HARNESS_PLUGIN_ID} ${byHand} from the folder ${clone} with this build's ${V1}: the user chose Replace`)
+    } finally {
+      info.mockRestore()
+    }
+  }, ms(180_000))
 })
 
 describe('a .mjs Claude Code (WORFY_CLAUDE in tests)', () => {
