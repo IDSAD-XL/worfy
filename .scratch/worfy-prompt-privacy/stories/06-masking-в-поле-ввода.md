@@ -12,7 +12,7 @@ Kind: pr · Epic: worfy-prompt-privacy · Ticket: 06 · PR: - · Language: ru
 
 ## 2. Вставка маскируется в таблицу Session сразу
 
-Code: `src/main/agent/session/masking.ts:282-290` · key lines: 283, 287, 288
+Code: `src/main/agent/session/masking.ts:295-303` · key lines: 296, 300, 301
 
 ```ts
   paste(text: string, id: string | null, override?: MaskingOverride): string {
@@ -74,7 +74,7 @@ Code: `src/renderer/session/MessageInput.tsx:400-419` · key lines: 406, 410, 41
 
 ## 4. «Send as is» открывает значение только драйверу
 
-Code: `src/main/agent/session.ts:1062-1080` · key lines: 1066, 1068, 1079
+Code: `src/main/agent/session.ts:1064-1082` · key lines: 1068, 1070, 1081
 
 ```ts
   private deliver(message: MaskedOutgoing): void {
@@ -107,10 +107,32 @@ Code: `src/main/agent/session.ts:1062-1080` · key lines: 1066, 1068, 1079
 - Без него: значение «Send as is» попадало в событие `prompt` и в снимок очереди, а их слышит Linked machine (ревью
   раунда 1).
 - Требование: [Что строить](../issues/06-masking-в-поле-ввода.md#что-строить)
-- Риски и пробелы test-ов: сообщение, переданное Session-у, которая заменила прежнюю (Autopilot), открывается по
-  таблице новой Session; без значения там placeholder остаётся. Этот путь test не проверяет.
+- Риски и пробелы test-ов: transcript самого агента хранит то, что получила модель, то есть значение; история чата
+  читает его без Masking (названный пробел в «Итог»).
 
-## 5. Linked machine не присылает выбор Masking
+## 5. Значение открывает только та таблица, что маскировала сообщение
+
+Code: `src/main/agent/session/masking.ts:272-276` · key lines: 274, 275
+
+```ts
+  forDriver(text: string, attachments: readonly Attachment[], id: string | null, choice: CarriedMasking = {}): string {
+    const { maskedIn } = choice
+    const sameTable = maskedIn !== undefined && (maskedIn.masker === this || (maskedIn.id !== null && maskedIn.id === id))
+    return this.withModelLine(this.revealed(text, sameTable ? choice.reveal : undefined, id), attachments, choice.override)
+  }
+```
+
+- Что делает: выбор сообщения несёт `maskedIn` — masker Session, которая его замаскировала, и id её таблицы тогда.
+  Открывает тот же masker (его таблица идёт за id Session) или та же беседа Vendor-а в хранилище (resume); иначе
+  `reveal` отбрасывается, и placeholder остаётся.
+- Почему здесь: только masker знает, чья у него таблица; `Session.send` записывает `maskedIn`, очередь и передача
+  очереди (`handOverQueue`, `adoptQueue`) несут его с сообщением.
+- Без него: после `fresh` relaunch Orchestrator-а новая Session открыла бы `‹API_KEY_1›` по своей таблице, где он
+  значит другой ключ, и модель получила бы значение, которого человек не открывал (ревью раунда 2).
+- Требование: [Что строить](../issues/06-masking-в-поле-ввода.md#что-строить)
+- Риски и пробелы test-ов: нет.
+
+## 6. Linked machine не присылает выбор Masking
 
 Code: `src/main/ipc/agent.ts:309-311` · key lines: 310
 
@@ -128,9 +150,9 @@ Code: `src/main/ipc/agent.ts:309-311` · key lines: 310
 - Требование: [Что строить](../issues/06-masking-в-поле-ввода.md#что-строить)
 - Риски и пробелы test-ов: contract test проверяет отказ через адаптер Link; без окна обработчик отказывает тоже.
 
-## 6. Предпросмотр на копии таблицы
+## 7. Предпросмотр на копии таблицы
 
-Code: `src/main/agent/session/masking.ts:306-311` · key lines: 308, 310
+Code: `src/main/agent/session/masking.ts:319-324` · key lines: 321, 323
 
 ```ts
   preview(text: string, id: string | null, choice: MessageMasking = {}): string {
@@ -150,7 +172,7 @@ Code: `src/main/agent/session/masking.ts:306-311` · key lines: 308, 310
 - Требование: [Что строить](../issues/06-masking-в-поле-ввода.md#что-строить)
 - Риски и пробелы test-ов: вложения в предпросмотре не показаны: их копия делается при отправке.
 
-## 7. Щит сидит на кнопке Send
+## 8. Щит сидит на кнопке Send
 
 Code: `src/renderer/session/MessageInput.tsx:464-473` · key lines: 465, 469
 
@@ -176,7 +198,7 @@ Code: `src/renderer/session/MessageInput.tsx:464-473` · key lines: 465, 469
 - Риски и пробелы test-ов: положение значка проверено unit test-ом по разметке; как он выглядит, видно только в e2e
   и вручную.
 
-## 8. «Mask» не режет placeholder
+## 9. «Mask» не режет placeholder
 
 Code: `src/renderer/session/composer/masking-input.ts:71-87` · key lines: 73, 82
 
@@ -207,12 +229,12 @@ export function maskEverywhere(text: string, value: string, placeholder: string)
 - Требование: [Что строить](../issues/06-masking-в-поле-ввода.md#что-строить)
 - Риски и пробелы test-ов: нет.
 
-## 9. Что сознательно не меняли
+## 10. Что сознательно не меняли
 
 - Поле Session Node на Canvas осталось без щита: его нет в «Где в коде»; `Session.send` маскирует и его сообщения.
 - Лист проверки длинной вставки — Ticket 07; подсказки о границах и включение «Secrets» по умолчанию — Ticket 09.
 
-## 10. Как проверено
+## 11. Как проверено
 
 - Раунд 1: `node scripts/vitest-electron.mjs test/unit/masking-input.test.ts` до кода main — exit 1, все 10 test-ов
   красные; после — exit 0.
@@ -223,6 +245,9 @@ export function maskEverywhere(text: string, value: string, placeholder: string)
 - Мутанты раунда 2, все красные: открытие значения снова в `message`; строка для модели без уровня щита; «Mask» без
   проверки краёв; замена и внутри placeholder-ов; склейка вставки по старым границам; `addOwnWord` ничего не пишет; щит
   снова кнопкой рядом с Send.
+- Раунд 3: test передачи очереди свежей Session (`test/contract/masking-send.test.ts`) до правки — exit 1, на обоих
+  Vendor-ах модель получала чужой ключ; после — exit 0. Мутанты, красные: открытие без проверки masker-а; открытие без
+  проверки id беседы. 112 файлов unit и contract — exit 0.
 - `test/e2e/masking.spec.ts` локально не запускался: e2e — только в CI.
 
 ## Проверить себя
@@ -233,7 +258,7 @@ export function maskEverywhere(text: string, value: string, placeholder: string)
 2. Почему событие `prompt` не несёт значение «Send as is»?
    - Ответ: оно рождается из замаскированного текста; значение открывает только `forDriver`, а его результат уходит
      лишь в `handle.send`.
-   - Строки: `src/main/agent/session.ts:1066-1068`
+   - Строки: `src/main/agent/session.ts:1068-1070`
 3. Почему щит не меняет ширину группы Send?
    - Ответ: он лежит в обёртке Send абсолютно позиционированным значком, а обёртка шириной с саму кнопку.
    - Строки: `src/renderer/session/MessageInput.tsx:464-473`

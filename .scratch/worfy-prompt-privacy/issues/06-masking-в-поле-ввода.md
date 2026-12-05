@@ -47,6 +47,7 @@ Source: [spec.md](../spec.md), «Ticket-ы», строка 6; «Решение»
       список слов; черновик на диске не содержит настоящего значения.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/masking-input.test.ts test/unit/masking-input-field.test.tsx test/contract/masking-link.test.ts` exit 0 · mac - · 2df8ad83d103ee7d4b10326389799fe268c2a78e
   - evidence: test-run pass · node scripts/vitest-electron.mjs test/unit/masking-input.test.ts test/unit/masking-input-field.test.tsx test/contract/masking-link.test.ts test/contract/masking-send.test.ts test/contract/app-registry-masking.test.ts exit 0 · mac - · 11606949a2efa0f7f732b00205fb432a7de9ece9
+  - evidence: test-run pass · node scripts/vitest-electron.mjs <112 unit and contract files of the touched modules, masking-input, masking-input-field, masking-send, masking-link, app-registry-masking among them> exit 0 · mac - · 0b971fbfd5efbb5413ed706dd59884c5a1ee2486
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0; `ci-ok` зелёный на head PR.
 
 ## Итог
@@ -90,9 +91,18 @@ Source: [spec.md](../spec.md), «Ticket-ы», строка 6; «Решение»
   по настройкам Project-а. Неотправленное сообщение выбор сохраняет. Настройки Project-а не пишутся никогда.
 - **«Send as is» — по placeholder-у, не по значению в черновике.** Черновик хранит placeholder, сообщение несёт список
   `reveal`, main подставляет настоящее значение только в текст для драйвера (`forDriver`). Очередь, событие `prompt`
-  (его слышит Linked machine) и transcript держат placeholder (ревью раунда 1). Сообщение, отданное Session-у,
-  которая заменила прежнюю (Autopilot), открывается по таблице новой Session: если там значения нет, placeholder
-  остаётся. От Linked machine `agent.send` с выбором Masking отказывается.
+  (его слышит Linked machine) и черновик worfy держат placeholder (ревью раунда 1); transcript самого агента хранит то,
+  что получила модель, то есть значение. Выбор едет с сообщением вместе с таблицей, по которой оно замаскировано
+  (`maskedIn`: masker Session и id таблицы). Открывается только по ней: masker той же Session или та же беседа Vendor-а
+  в хранилище (resume). Сообщение, переданное свежей Session (`fresh` relaunch Orchestrator-а), не открывает ничего:
+  там тот же placeholder может значить другое значение (ревью раунда 2). От Linked machine `agent.send` с выбором
+  Masking отказывается.
+- **Названный пробел: история чата читается из transcript агента без Masking.** Ранние строки чата (при открытии
+  Session и «Load earlier») приходят каналом `claudeHome.transcript` (`src/main/ipc/claude-home.ts:471`, область
+  `project`, его зовёт и Linked machine), а у Codex — из его thread-а. Чтение ничего не маскирует. После «Send as is»
+  строка этого сообщения покажет значение, в том числе окну Linked machine. Masking при чтении — не одна строка
+  (нужна таблица Session по id и замена её значений во всех событиях) и в этот Ticket не входит; нужен отдельный
+  Ticket.
 - **Строка для модели** идёт по уровню сообщения: щит на Secrets при выключенном Masking Project-а её добавляет.
   Сообщение, где все placeholder-ы открыты, строки не получает, и она ждёт следующего замаскированного.
 - **«Mask» на выделении** скрывает выделенный текст везде, где он стоит в поле вне placeholder-ов, одним
