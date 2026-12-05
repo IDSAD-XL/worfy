@@ -395,6 +395,7 @@ describe('palette commands', () => {
       'view:pipeline',
       // The Acceptance view is over every Project (worfy-acceptance ticket 06).
       'view:acceptance',
+      'view:schedules',
       'first-run',
       'health-check',
       'getting-started',
@@ -495,7 +496,7 @@ describe('palette commands', () => {
       expect(await command!.run()).toBeUndefined()
     }
     // The Project the window shows each time, and no Run: the screen picks the newest.
-    expect(openRunHistory.mock.calls).toEqual([['p1'], ['p2']])
+    expect(openRunHistory.mock.calls).toEqual([['p1', undefined, undefined, 'outside'], ['p2', undefined, undefined, 'outside']])
     for (const query of ['run history', 'autopilot runs', 'flight recorder']) expect(rankItems(buildCommands(context()), query)[0]?.id).toBe('open-run-history')
     expect(ids(context({ project: undefined }))).not.toContain('open-run-history')
   })

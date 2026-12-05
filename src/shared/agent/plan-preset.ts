@@ -23,9 +23,13 @@ export const PLAN_LABELS: Readonly<Record<Plan, string>> = Object.freeze({ pro: 
 export const AGENT_ROLES = ['implementer', 'reviewer', 'scout', 'verifier'] as const
 export type AgentRole = (typeof AGENT_ROLES)[number]
 
+/** The models and efforts a role can have, by the draft schema (harness/profiles/draft.schema.json, `agents`). */
+export const AGENT_MODELS = ['sonnet', 'opus'] as const
+export const AGENT_EFFORTS = ['low', 'medium', 'high'] as const
+
 export interface RoleSettings {
-  model: 'sonnet' | 'opus'
-  effort: 'low' | 'medium' | 'high'
+  model: (typeof AGENT_MODELS)[number]
+  effort: (typeof AGENT_EFFORTS)[number]
 }
 
 /** The fields of a Profile a preset writes, as `bin/profile-set --field workflow.agents --field agents --set` takes them. */

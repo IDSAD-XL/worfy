@@ -21,6 +21,8 @@ import { launchApp } from './helpers'
 // worfy-integrations ticket 09: Sign in with OAuth in worfy's own window against the OAuth stub
 // (test/fixtures/integrations/oauth-stub.ts), an Integration turned on while a Session runs reaching it on Restart, and
 // a refused refresh read as «Sign-in needed» in the row, in the chip «MCP n/m» and in Settings → Health.
+//
+// worfy-polish ticket 184: a sign-in window worfy destroys gets a late event of macOS, and main goes on.
 
 const EVIDENCE_DIR = process.env.WORFY_EVIDENCE_DIR
 
@@ -60,6 +62,13 @@ test.afterEach(async () => {
   await stub.close()
   await removeDir(scratch)
 })
+
+interface Bridge {
+  invoke(channel: string, input?: unknown): Promise<{ ok: boolean; value?: { integration?: { id: string } }; error?: string }>
+}
+
+const bridgeCall = (window: Page, channel: string, input: unknown) =>
+  window.evaluate(([name, value]) => (globalThis as unknown as { worfy: Bridge }).worfy.invoke(name as string, value), [channel, input] as const)
 
 /** Project settings of `name`, on its Integrations tab. */
 async function openIntegrations(window: Page, name: string): Promise<Locator> {
@@ -274,6 +283,72 @@ test('Sign in with OAuth in worfy`s window; Restart gives the Integration to the
     await shoot(window, health, 'health-row', '09')
   } finally {
     await app.close()
+    await oauth.close()
+  }
+})
+
+test('the sign-in window ends with a refusal, with a success and by the person closing it, and a late event of a destroyed window is no uncaught exception of main', async () => {
+  const oauth = await startOAuthStub()
+  const env = { WORFY_DATA_DIR: dataDir, WORFY_CLAUDE_HOME: claudeHome }
+  const launched = await launchApp({ env })
+  try {
+    const { window } = launched
+    // The sign-in windows, in order: the first one's page is the service's refusal, the second one's is the stub's own,
+    // which approves at once, the third one is closed as the person closes it. macOS sends a destroyed window a late
+    // event only sometimes, so each destroy() is followed by one of each that Electron's BrowserWindow listens to. An
+    // uncaught exception of main ends the app, and close() below says so (uncaughtExit of helpers.ts).
+    await launched.app.evaluate(({ app }) => {
+      const seen = { opened: 0, destroyed: 0, late: 0 }
+      Object.assign(globalThis, { signInWindows: seen })
+      app.on('browser-window-created', (_event, signIn) => {
+        seen.opened += 1
+        const nth = seen.opened
+        const load = signIn.loadURL.bind(signIn)
+        signIn.loadURL = (url) => {
+          if (nth === 1) {
+            const asked = new URL(url).searchParams
+            return load(asked.get('redirect_uri') + '?error=access_denied&state=' + asked.get('state'))
+          }
+          if (nth === 2) return load(url)
+          setImmediate(() => signIn.close())
+          return Promise.resolve()
+        }
+        const destroy = signIn.destroy.bind(signIn)
+        signIn.destroy = () => {
+          destroy()
+          seen.destroyed += 1
+          setImmediate(() => {
+            for (const name of ['show', 'hide', 'minimize', 'maximize', 'restore']) (signIn as unknown as NodeJS.EventEmitter).emit(name)
+            seen.late += 1
+          })
+        }
+      })
+    })
+    const added = await bridgeCall(window, 'integrations.add', { projectId: ALPHA, service: 'custom', label: 'Tracker A', auth: 'oauth', transport: { kind: 'http', url: oauth.url } })
+    const id = added.value?.integration?.id
+    expect(id, JSON.stringify(added)).toBeDefined()
+    const signIn = () => bridgeCall(window, 'integrations.signIn', { projectId: ALPHA, id })
+    const counts = () =>
+      launched.app.evaluate(({ BrowserWindow }) => ({
+        ...(globalThis as unknown as { signInWindows: { opened: number; destroyed: number; late: number } }).signInWindows,
+        left: BrowserWindow.getAllWindows().length,
+      }))
+
+    const refused = await signIn()
+    expect(refused.ok).toBe(false)
+    expect(refused.error).toContain('the service did not sign you in: access_denied')
+    await expect.poll(counts).toEqual({ opened: 1, destroyed: 1, late: 1, left: 1 })
+
+    expect(await signIn()).toMatchObject({ ok: true })
+    await expect.poll(counts).toEqual({ opened: 2, destroyed: 2, late: 2, left: 1 })
+
+    // The person's own close: Electron destroys the window, worfy does not.
+    const closed = await signIn()
+    expect(closed.ok).toBe(false)
+    expect(closed.error).toContain('The sign-in window was closed before the sign-in finished.')
+    await expect.poll(counts).toEqual({ opened: 3, destroyed: 2, late: 2, left: 1 })
+  } finally {
+    await launched.close()
     await oauth.close()
   }
 })

@@ -99,6 +99,33 @@ describe('the watch of the Cards of a Project, by the rules of Windows', () => {
     await vi.waitFor(() => expect(seen.at(-1)).toMatchObject({ cardId: 'c1', revision: 2 }), { timeout: ms(2000), interval: 5 })
   })
 
+  it('watch() of a Project with no Cards folder: the first Card, written before the watch of its folder began and asked about by nobody, is a change', async () => {
+    const disk = windowsDisk({ [`${DATA}\\layout.json`]: FILE })
+    const { store, seen } = makeStore(disk)
+    store.watch(PROJECT)
+    await watching(disk, [DATA])
+    disk.put(`${CARDS}\\c2\\index.html`, FILE)
+    await watching(disk, [`${CARDS} (recursive)`])
+    await changed(seen, 'c2')
+    expect(seen).toEqual([expect.objectContaining({ cardId: 'c2', exists: true, revision: 1 })])
+  })
+
+  it('watch(): a report of the Cards folder with no name reads every Card in it, also one nobody asked about', async () => {
+    const disk = windowsDisk({ ...TWO_CARDS, [`${CARDS}\\c3\\index.html`]: FILE })
+    const { store, seen } = makeStore(disk)
+    store.watch(PROJECT)
+    await store.info(PROJECT, 'c1')
+    await watching(disk, [`${CARDS} (recursive)`])
+    disk.nameless(CARDS)
+    await changed(seen, 'c3')
+    await changed(seen, 'c2')
+    expect(seen.map((info) => [info.cardId, info.revision]).sort()).toEqual([
+      ['c1', 1],
+      ['c2', 1],
+      ['c3', 1],
+    ])
+  })
+
   it('a report of the Cards folder with no name — Windows lost events — reads every Card that was asked about again, and no other', async () => {
     const disk = windowsDisk({ ...TWO_CARDS, [`${CARDS}\\c3\\index.html`]: FILE })
     const { store, seen } = makeStore(disk)

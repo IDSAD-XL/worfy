@@ -3,6 +3,7 @@ import { rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { expect, test, type ElectronApplication, type Locator, type Page } from '@playwright/test'
+import { expectAccessible } from './axe'
 import { animatedText, launchApp } from './helpers'
 
 // The context meter under the input field (worfy-polish ticket 23) against the built app, on the
@@ -15,7 +16,7 @@ import { animatedText, launchApp } from './helpers'
 //
 // The meter never takes width from the pickers: the bar has two lines (worfy-throughput ticket 60),
 // the meter on the line of the hint and the pickers on the line below with Send, in every width. In
-// the 1280×800 window with the sidebar and the rail shown the permission mode of the default model
+// the 1280×800 window with the sidebar and the Project panel at its default width shown the permission mode of the default model
 // is whole, in every state of the meter (test/e2e/session-controls.spec.ts asks the same of the
 // pickers).
 //
@@ -110,7 +111,7 @@ async function resize(app: ElectronApplication, bar: Locator, width: number, hei
 /**
  * The meter is in the bar, on the line of the hint, apart from the pickers, which stand on the line
  * below with Send; the permission mode of the default model is not cut (in the 1280×800 window with
- * the sidebar and the rail shown, and wider).
+ * the sidebar and the Project panel at its default width shown, and wider).
  */
 async function expectPickersKeepTheirRoom(composer: Locator, state: string): Promise<void> {
   const bar = composer.locator('.w-composer__bar')
@@ -180,6 +181,53 @@ test('the context meter shows the share of the autocompact threshold after each 
     await expectPickersKeepTheirRoom(composer, 'a wide bar')
     const [meterBox, barBox] = [await box(meter), await box(composer.locator('.w-composer__bar'))]
     expect(barBox.x + barBox.width - (meterBox.x + meterBox.width)).toBeLessThan(16)
+  } finally {
+    await app.close()
+  }
+})
+
+// worfy-agent-activity ticket 08: after a turn the ring opens the Context Map, with a click and with Enter.
+// The first turn's answer has two parts, Messages (12K) and Memory files (4.7K, one file), of 16.7K used
+// before the 167K threshold of a 200K window. axe finds no critical or serious violation in the open
+// popover, its Memory files row opened, in the light theme and in the dark one.
+test('the ring opens the Context Map with a click and with Enter, and axe passes it in both themes', async () => {
+  const app = await launchApp({ env: { WORFY_DATA_DIR: dataDir, WORFY_CLAUDE_HOME: claudeHome, WORFY_AGENT_SCRIPT: 'context-meter' } })
+  try {
+    const { window } = app
+    const view = await openSession(window)
+    const field = view.getByRole('textbox', { name: 'Message Orchestrator' })
+    await field.fill('turn 1')
+    await field.press('Enter')
+    await expect(view.getByTestId('transcript-turn-done')).toHaveCount(1)
+    await expect(animatedText(view.getByTestId('context-meter-value'))).toHaveText('10%')
+
+    const ring = view.getByTestId('context-map-trigger')
+    const map = window.getByRole('dialog', { name: 'Context Map' })
+    await ring.click()
+    await expect(map).toBeVisible()
+    await expect(map.getByTestId('context-map-total')).toHaveText('16.7K used · 150.3K left before autocompact · 10% · window 200K')
+    await expect(map.locator('.w-context-map__name')).toHaveText(['Messages', 'Memory files', 'Free before autocompact'])
+    await expect(map.locator('.w-context-map__tokens')).toHaveText(['12K', '4.7K', '150.3K'])
+
+    await map.getByRole('button', { name: 'Memory files' }).click()
+    await expect(map.getByText('/project/CLAUDE.md')).toBeVisible()
+
+    try {
+      for (const scheme of ['light', 'dark'] as const) {
+        await window.emulateMedia({ colorScheme: scheme })
+        await expectAccessible(window, `Context Map, ${scheme}`, { include: '[data-testid="context-map"]' })
+      }
+    } finally {
+      await window.emulateMedia({ colorScheme: null })
+    }
+
+    // Esc closes it and gives the focus back to the ring; Enter on the ring opens it again.
+    await window.keyboard.press('Escape')
+    await expect(map).toBeHidden()
+    await expect(ring).toBeFocused()
+    await window.keyboard.press('Enter')
+    await expect(map).toBeVisible()
+    await expect(map.getByTestId('context-map-total')).toHaveText('16.7K used · 150.3K left before autocompact · 10% · window 200K')
   } finally {
     await app.close()
   }

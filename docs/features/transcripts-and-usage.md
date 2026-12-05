@@ -27,6 +27,14 @@ the file: after a restart of worfy, or when Autopilot starts the Orchestrator ag
 **Hide tools.** A button in the header folds tool calls into one "N tools" line. A failed call and a call that starts a Subagent
 stay visible. The choice is per Session, in the window's local storage, and follows the Session to its new id.
 
+**Masked values.** A Session's events carry the placeholders Masking put in place of hidden values (`‹API_KEY_1›`), as the
+model got them. The Transcript shows the real values instead, in prompts, the agent's text (prose and code alike) and
+thinking, each with a dashed underline and its placeholder in the tooltip. Tool calls show what the agent ran, placeholders and
+all, and so does a link: the address it shows is the one it opens. "As the model saw it" above the log, there while the
+Transcript has masked values, shows the placeholders; Copy takes a message as it is shown. A comment on a quote keeps the
+quote with the placeholders, in its draft too: a selection that starts or ends inside a shown value takes the whole value. The values come from the Session's table in worfy's data folder, so they are back after a restart of
+worfy. A window on a Linked machine shows the placeholders: the table never leaves the Machine the Session runs on.
+
 **Find.** ⌘F opens a find bar over the Transcript. The query needs 2 characters, and case is ignored. It searches user messages,
 Claude's text, thinking, a tool's name and one line about it, a Subagent's description, a hook's name and output, notices and
 errors. It does not search a tool's whole input or result. It counts the text a row shows, so a hook's output and an added notice
@@ -59,6 +67,9 @@ The find bar opens with Ctrl+F, and back is Ctrl+[.
 - **The file is the record.** Nothing in the renderer store is saved ([ADR-0002](../adr/0002-worfy-is-a-view-over-the-workflow.md)).
 - **Where live starts in the file.** Messages, tool calls and tasks carry ids that both sources have. The live part starts at the
   first shared id, and goes back over the prompts that open the live events.
+- **Real values by a local channel.** The view reads a Session's table of Masking by `agent.maskingTable`, a `local` channel
+  that the link never opens, once a text holds a placeholder and again when a new one comes. No event and no `project`
+  channel carries a real value.
 - **A tail is safe to re-read.** The cursor moves only past complete lines and carries the file's identity, so a truncated or
   replaced file gives a `reset`.
 
@@ -71,6 +82,7 @@ The find bar opens with Ctrl+F, and back is Ctrl+[.
 | Fold, rows, drawn window | `src/renderer/session/fold.ts`, `src/renderer/session/Transcript.tsx`, `src/renderer/session/rows/` |
 | Find | `src/shared/transcript/find.ts`, `src/main/claude-home/transcript-find.ts`, `src/renderer/session/transcript-find.ts`, `src/renderer/session/SessionFind.tsx` |
 | Hide tools | `src/renderer/session/transcript-view.ts`, `src/renderer/session/HideToolsButton.tsx` |
+| Masked values | `src/renderer/session/transcript-view.ts`, `src/shared/ipc/agent.ts`, `src/main/ipc/agent.ts`, `src/main/masking/store.ts` |
 | Project search | `src/main/claude-home/search.ts`, `src/renderer/palette/CommandPalette.tsx` |
 | A Codex thread's transcript | `src/main/vendors/codex/history.ts`, `src/main/vendors/codex/sessions-on-canvas.ts`, `src/main/ipc/claude-home.ts` |
 | Read-only view | `src/renderer/session/ExternalSessionPanel.tsx`, `src/renderer/session/read-only-line.ts` |
@@ -89,15 +101,17 @@ and a cursor. Later reads continue from the cursor, and "Load earlier" reads bac
 
 ### Behaviour
 
-Claude home is Claude Code's own folder, `~/.claude`. worfy reads it and writes nothing there from this Feature. It gives worfy
-three things for a Project: the live Sessions, the past Sessions and their transcripts.
+Claude home is Claude Code's own folder, `~/.claude`. worfy reads it and writes nothing there from this Feature; the one
+transcript worfy makes is the copy of "Fork from here" ([Sessions](sessions.md)). It gives worfy three
+things for a Project: the live Sessions, the past Sessions and their transcripts.
 
 **A live Session** is an entry in Claude Code's registry of Sessions whose process runs and whose start time matches, so a reused
 process id does not count. Its status is idle, busy or unknown. A Session started outside worfy gets a read-only Node when it starts, placed
 next to its Ticket or Epic when its Binding is already known. The Node stays, finished, after the process is gone. A Node the user
 removed does not come back during this run of the app. A Session worfy runs gets no such Node.
 
-**A past Session** is a transcript file that Claude Code wrote.
+**A past Session** is a transcript file that Claude Code wrote, or the copy of one that "Fork from here" made; after the
+copy only Claude Code writes it.
 
 **Which Sessions belong to a Project.** A Session belongs when its working directory is the Project's root, one of its worktrees or
 inside them. A folder's name alone proves nothing. A Session whose working directory cannot be read counts only for a local caller,
@@ -121,7 +135,9 @@ of one.
 ### How it works
 
 - **Read-only by decision.** These are Claude Code's files, and worfy's own state lives in its data folder
-  ([ADR-0002](../adr/0002-worfy-is-a-view-over-the-workflow.md), [ADR-0005](../adr/0005-worfy-own-state-inventory.md)).
+  ([ADR-0002](../adr/0002-worfy-is-a-view-over-the-workflow.md), [ADR-0005](../adr/0005-worfy-own-state-inventory.md)). The
+  exception is the Amendment of ADR-0005 of 2026-12-03: when the person presses "Fork from here", worfy makes one new
+  transcript next to the source, under a name that is not taken. It writes no transcript that exists.
 - **Where things are.** A live Session is `sessions/<pid>.json`, a past one is `projects/<folder>/<id>.jsonl`. The folder name comes
   from the working directory: non-alphanumeric characters become `-`, and a name over 200 characters is cut with a hash added.
 - **A file is read at both ends.** A history row needs the head and the tail: 64 KB each, the head growing to 1 MB when needed. At
@@ -266,6 +282,11 @@ The Session view's header shows the same share in its field **Week** ([Sessions]
 - **The status line needs consent.** The user's `statusLine` in `settings.json` changes only through the Harness migration
   ([ADR-0040](../adr/0040-harness-delivery-local-marketplace.md),
   [ADR-0047](../adr/0047-harness-lessons-by-pr-early-owner-switch.md)). The user's status line keeps its output and exit code.
+- **The script lives in the Harness home.** worfy copies it from the app into `~/.claude/worfy-harness/` and points the
+  status line there, so removing the app leaves the status line working: the script still runs the user's own command. A
+  status line that runs the copy inside the app, as earlier builds wrote it, is repointed by the Harness migration form.
+  Each start of the installed app replaces that copy with its own when they differ, so an Update brings a fixed script;
+  it never creates the copy and never follows a status line command of the user's own.
 - **One merge rule.** A newer update replaces the older one of the same window. An update without a reset time keeps a known reset
   still ahead, and one without a status keeps the known status within the same window: resets at most an hour apart.
 - **A window the plan does not have.** Only the usage request can say so: a window its answer gives as null is one the plan does

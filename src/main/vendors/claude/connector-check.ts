@@ -13,7 +13,10 @@
 //   transcript, worfy's own empty folder outside every Project;
 // - one connector: the policy tier allows only its address (`allowedMcpServers` with one `serverUrl`, the form the
 //   Sessions use since worfy-mcp-live ticket 12, mcp-addresses.ts). Not --strict-mcp-config: Claude Code then leaves
-//   out every claude.ai connector (the spike of worfy-mcp-live ticket 11, reason `restricted`);
+//   out every claude.ai connector (the spike of worfy-mcp-live ticket 11, reason `restricted`). The user's other
+//   connectors are denied by name besides (`settings.deniedMcpServers`, worfy-polish ticket 189): an admin's managed
+//   settings on the machine drop worfy's policy tier (`parentSettingsBehavior`, 'first-wins'), so its allowlist is gone
+//   there, while a denylist merges from every settings source and wins over any allowlist (sdk.d.ts of 0.3.332);
 // - only its read tools: no built-in tool but the structured answer (`tools`), every other tool of the connector out of
 //   the model's context (`disallowedTools`, whose names come from the connector's list), only the read tools allowed
 //   (`allowedTools` under `dontAsk`, and canUseTool refuses the rest too).
@@ -136,6 +139,8 @@ export function readToolsOf(connector: Connector, named: readonly string[]): str
 /** What a check asks one call for. */
 export interface ConnectorCallSpec {
   connector: Connector
+  /** The names of the user's other claude.ai connectors: turned off in the call. */
+  others: readonly string[]
   /** The recipe's read tools; only those readToolsOf keeps go to the call. */
   readTools: readonly string[]
   /** The shape of the answer (SDK option `outputFormat`). */
@@ -150,6 +155,13 @@ export interface ConnectorCheckOptionsInput {
   spec: ConnectorCallSpec
   stderr?: ((data: string) => void) | undefined
 }
+
+/**
+ * The entries that turn `names` off in a call. Claude Code compares a denied name word for word, dots and spaces too, and
+ * takes no empty name and none with spaces around it: such a name is left out, and the check refuses when it starts.
+ */
+const deniedNames = (names: readonly string[], own: string): { serverName: string }[] =>
+  names.filter((name) => name !== own && name !== '' && name.trim() === name).map((serverName) => ({ serverName }))
 
 /** What one check starts Claude Code with. Throws for a connector without an address it can allow, or without read tools. */
 export function connectorCheckOptions(input: ConnectorCheckOptionsInput): Options {
@@ -176,6 +188,7 @@ export function connectorCheckOptions(input: ConnectorCheckOptionsInput): Option
     settingSources: [],
     mcpServers: {},
     managedSettings: { allowManagedMcpServersOnly: true, allowedMcpServers: [{ serverUrl: address }] },
+    settings: { deniedMcpServers: deniedNames(input.spec.others, connector.name) },
     tools: [STRUCTURED_OUTPUT_TOOL],
     allowedTools: allowed,
     disallowedTools: [...ONE_SHOT_DISALLOWED_TOOLS, ...others],
@@ -252,26 +265,31 @@ export type ConnectorCallEnd =
   /** `detail`: the result's subtype and its errors. */
   | { kind: 'no-answer'; detail: string; usage: CallUsage; costUsd: number; model: string; toolTokens: number }
 
+/** The statuses the SDK gives a server (McpServerStatus); any other text of Claude Code's is told as `unknown`. */
+const SERVER_STATUSES: readonly unknown[] = ['connected', 'failed', 'needs-auth', 'pending', 'disabled']
+export const statusText = (status: unknown): string => (SERVER_STATUSES.includes(status) ? String(status) : 'unknown')
 
 /**
  * Why the call `spec` may not go on: another server than its connector, a connector not connected, a tool in the
  * context that is not one of its read tools or that writes, the tools over CONNECTOR_TOOLS_MAX_TOKENS; null when it may.
- * With it, the tokens the connector's tools take.
+ * With it, the tokens the connector's tools take. A reason reaches the marks of the checks and Settings: it names no
+ * server but the connector. Of the other servers only those `disabled` or `failed` are off for sure; any other status,
+ * one the SDK does not know too, refuses.
  */
 function limitOf(spec: ConnectorCallSpec, status: unknown, usage: unknown): { reason: string } | { tokens: number } {
   const servers = Array.isArray(status) ? status.filter(isRecord) : []
   const own = servers.find((server) => server.name === spec.connector.name)
   if (own === undefined) return { reason: `Claude Code did not start ${spec.connector.name}` }
-  if (own.status !== 'connected') return { reason: `${spec.connector.name} is ${String(own.status)}` }
-  const others = servers.filter((server) => server !== own && server.status !== 'disabled' && server.status !== 'failed').map((server) => String(server.name))
-  if (others.length > 0) return { reason: `Claude Code started ${others.join(', ')} next to ${spec.connector.name}` }
+  if (own.status !== 'connected') return { reason: `${spec.connector.name} is ${statusText(own.status)}` }
+  const others = servers.filter((server) => server !== own && server.status !== 'disabled' && server.status !== 'failed').map((server) => statusText(server.status))
+  if (others.length > 0) return { reason: `Claude Code started ${others.length === 1 ? 'another server' : `${others.length} other servers`} (${[...new Set(others)].join(', ')}) next to ${spec.connector.name}` }
   if (!isRecord(usage) || !Array.isArray(usage.mcpTools)) return { reason: 'Claude Code did not say what the context holds' }
   const allowed = new Set(readToolsOf(spec.connector, spec.readTools).map((tool) => mcpToolName(spec.connector.name, tool)))
   let tokens = 0
   for (const tool of usage.mcpTools) {
     if (!isRecord(tool) || typeof tool.name !== 'string') return { reason: 'Claude Code did not say what the context holds' }
     const full = tool.name.startsWith('mcp__') ? tool.name : `mcp__${String(tool.serverName)}__${tool.name}`
-    if (!allowed.has(full)) return { reason: `the context holds ${full}, which is not a read tool of ${spec.connector.name}` }
+    if (!allowed.has(full)) return { reason: `the context holds ${full.startsWith(mcpToolName(spec.connector.name, '')) ? full : 'a tool'}, which is not a read tool of ${spec.connector.name}` }
     tokens += typeof tool.tokens === 'number' ? tool.tokens : 0
   }
   // An allow list: the structured answer is the one built-in tool, in the context or loadable on demand.

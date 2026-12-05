@@ -18,6 +18,7 @@ import { LinkConnection } from '../../src/main/link/connection'
 import { generateCertificate } from '../../src/main/link/identity'
 import { setLocalProjects } from '../../src/main/link/caller'
 import { LinkPeer, LinkSender, localMachineOf } from '../../src/main/link/ipc-adapter'
+import { projectsAccessMessage, RemoteCalls } from '../../src/main/link/remote-calls'
 import { CONNECT_PATH, defineLinkMessage, helloMessage, LINK_MAX_PAYLOAD, LINK_PROTOCOL_VERSION, MAX_ACCEPTS, PAIR_PATH, PAIRING_MAX_PAYLOAD } from '../../src/main/link/messages'
 import { startLinkServer } from '../../src/main/link/server'
 import { pushHandlers } from '../../src/main/push/handlers'
@@ -516,7 +517,84 @@ describe('service messages', () => {
     // The sender refuses a payload outside its own schema.
     expect(() => a.service.sendMessage(b.service.machine.id, note, { text: 1 } as never)).toThrow(/does not match its schema/)
   })
+
+  it('two connections to one Machine, the older open but silent: a change of access goes over the newer one at once; revoke still closes both (worfy-polish 202)', async () => {
+    newBench()
+    const { a, b } = await linkedPair()
+    const aId = a.service.machine.id
+    const bId = b.service.machine.id
+    bench!.rememberTokens()
+    // The older connection: open on A's side, but nothing on B's side reads it, not even a ping.
+    const silent = await bareConnection(b, a)
+    await expect.poll(() => a.service.isConnected(bId)).toBe(true)
+    silent.pause()
+    // The newer one, live on both sides.
+    await a.service.connect(bId)
+    await expect.poll(() => b.service.isConnected(aId)).toBe(true)
+    const received: unknown[] = []
+    b.service.registerMessage(projectsAccessMessage, (payload) => {
+      received.push(payload)
+    })
+    const calls = new RemoteCalls(a.service, { warn: (message) => errors.push(message) })
+    a.service.settings.set({ projectsAccess: true })
+    a.service.settings.setLevel(bId, 'read')
+    await expect.poll(() => received.at(-1)).toEqual({ on: true, level: 'read' })
+    expect(calls.machines().find((machine) => machine.id === bId)?.online).toBe(true)
+    // B's `hello` naming the message came over the live connection only: A asks the one it sends over.
+    expect(a.service.accepts(bId, projectsAccessMessage)).toBe(true)
+    expect(a.service.announced(bId)?.build).toEqual(expect.any(String))
+
+    silent.resume()
+    const code = closeCode(silent)
+    a.service.revoke(bId)
+    expect(await code).toBe(4003)
+    await expect.poll(() => b.service.isConnected(aId)).toBe(false)
+    expect(a.service.isConnected(bId)).toBe(false)
+  })
+
+  it('the newest connection already closing is passed over: the message goes over the one still open (worfy-polish 202)', async () => {
+    newBench()
+    const { a, b } = await linkedPair()
+    const bId = b.service.machine.id
+    const note = defineLinkMessage('test.note', z.object({ text: z.string() }))
+    const received: unknown[] = []
+    b.service.registerMessage(note, (payload) => {
+      received.push(payload)
+    })
+    await a.service.connect(bId)
+    await a.service.connect(bId)
+    const open = connectionsOf(a, bId)
+    expect(open.length).toBe(2)
+    // Closing, not yet gone: the set still holds it until its `close` comes.
+    open.at(-1)?.close()
+    a.service.sendMessage(bId, note, { text: 'over the older one' })
+    await expect.poll(() => received).toEqual([{ text: 'over the older one' }])
+  })
+
+  it('two live connections to one Machine: a message goes over one of them, so it arrives once (worfy-polish 202)', async () => {
+    newBench()
+    const { a, b } = await linkedPair()
+    const bId = b.service.machine.id
+    const note = defineLinkMessage('test.note', z.object({ text: z.string() }))
+    const received: string[] = []
+    b.service.registerMessage(note, ({ text }) => {
+      received.push(text)
+    })
+    await a.service.connect(bId)
+    await a.service.connect(bId)
+    expect(connectionsOf(a, bId).length).toBe(2)
+    a.service.sendMessage(bId, note, { text: 'first' })
+    a.service.sendMessage(bId, note, { text: 'control' })
+    await expect.poll(() => received.includes('control')).toBe(true)
+    // A call goes over the other (older) connection: its answer comes after B handled every frame sent there before it.
+    expect((await a.service.call(bId, 'link.ping')).ok).toBe(true)
+    expect(received.filter((text) => text === 'first')).toEqual(['first'])
+    expect(received).toEqual(['first', 'control'])
+  })
 })
+
+/** The connections of `from` to Machine `to`, in the order they opened; the service keeps no public list of them. */
+const connectionsOf = (from: BenchMachine, to: string): LinkConnection[] => [...((from.service as unknown as { connections: Map<string, Set<LinkConnection>> }).connections.get(to) ?? [])]
 
 describe('the messages a Machine accepts (ADR-0079)', () => {
   const hello = { id: randomUUID(), name: 'beta', protocol: LINK_PROTOCOL_VERSION, build: '0.2.0+bench', port: 4100 }
@@ -676,7 +754,7 @@ describe('the heartbeat', () => {
     await a.service.connect(b.service.machine.id)
     const gone = new Promise((resolve) => a.service.once('disconnected', resolve))
     await b.service.stop()
-    expect(await gone).toEqual({ id: b.service.machine.id, name: 'beta' })
+    expect(await gone).toEqual({ id: b.service.machine.id, name: 'beta', reason: expect.any(String) })
     expect(a.service.isConnected(b.service.machine.id)).toBe(false)
   })
 })
@@ -862,7 +940,7 @@ describe('a peer at a Tailscale address', () => {
     expect(b.service.isConnected(aId)).toBe(true)
     const gone = new Promise((resolve) => a.service.once('disconnected', resolve))
     b.service.settings.set({ tailscale: false })
-    expect(await gone).toEqual({ id: b.service.machine.id, name: 'beta' })
+    expect(await gone).toEqual({ id: b.service.machine.id, name: 'beta', reason: expect.any(String) })
     await expect.poll(() => b.service.isConnected(aId)).toBe(false)
   })
 
@@ -991,7 +1069,7 @@ describe('dialing a Tailscale address from this Machine', () => {
     const gone = new Promise((resolve) => b.service.once('disconnected', resolve))
     a.service.settings.set({ tailscale: false })
     expect(a.service.isConnected(bId)).toBe(false)
-    expect(await gone).toEqual({ id: a.service.machine.id, name: 'alpha' })
+    expect(await gone).toEqual({ id: a.service.machine.id, name: 'alpha', reason: expect.any(String) })
   })
 
   it('switching the setting off cuts this Machine\'s own pairing attempt to a Tailscale address at once', async () => {

@@ -41,7 +41,14 @@ export const frameSchema = z.discriminatedUnion('t', [
   z.object({ t: z.literal('msg'), name: z.string().min(1).max(200), payload: z.unknown().optional() }),
   z.object({ t: z.literal('call'), id: z.number().int().nonnegative(), channel: z.string().min(1).max(200), input: z.unknown().optional() }),
   z.object({ t: z.literal('result'), id: z.number().int().nonnegative(), result: ipcResultSchema }),
-  z.object({ t: z.literal('event'), channel: z.string().min(1).max(200), payload: z.unknown().optional() }),
+  z.object({
+    t: z.literal('event'),
+    channel: z.string().min(1).max(200),
+    payload: z.unknown().optional(),
+    /** The stream of the event and its number there (event-stream.ts); absent from a build before worfy-polish ticket 190. */
+    s: z.string().min(1).max(100).optional(),
+    n: z.number().int().positive().optional(),
+  }),
 ])
 
 export type Frame = z.output<typeof frameSchema>
@@ -89,6 +96,11 @@ export const helloMessage = defineLinkMessage(
      * this build does not know is dropped too, so the rest of the `hello` still counts.
      */
     platform: z.enum(LINK_PLATFORMS).optional().catch(undefined),
+    /**
+     * The stream of this Machine's events over this connection (worfy-polish ticket 190, event-stream.ts): after a short
+     * drop the other side asks to go on with it. Absent from a build before it, which cannot; a build before it drops the field.
+     */
+    stream: z.string().min(1).max(100).optional().catch(undefined),
   }),
 )
 

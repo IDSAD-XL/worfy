@@ -1,6 +1,6 @@
 ---
 name: to-tickets
-description: Break a plan, spec, or the current conversation into a set of tracer-bullet tickets, each declaring its blocking edges, published to the configured tracker (edges as text in one file per ticket locally, or native blocking links on a real tracker).
+description: Use to break a plan, a spec or the current conversation into tracer-bullet tickets. Publishes them to the configured tracker, each with its blocking edges.
 disable-model-invocation: true
 ---
 
@@ -59,7 +59,7 @@ Iterate until the user approves the breakdown.
 
 Publish the approved tickets. **How** depends on the tracker `/worfy:connect-project` configured; the tickets are the same either way, only the shape of the blocking edges changes:
 
-- **Local files** → write one file per ticket under `.scratch/<feature-slug>/issues/<NN>-<slug>.md`, numbered from `01` in dependency order (blockers first). Each file's `Blocked by:` line lists the numbers of the tickets it depends on (`Blocked by: 01, 03`), or says `None — can start immediately`. Use the per-ticket file template below: one ticket per file, never a single combined file; its `## Done when` heading is the heading `tickets.done_section` of the profile (`"${CLAUDE_PLUGIN_ROOT}/bin/profile" --field tickets.done_section`).
+- **Local files** → write one file per ticket under `<tickets root>/<epic>/issues/<NN>-<slug>.md` (`"${CLAUDE_PLUGIN_ROOT}/bin/ticket" root` prints the absolute tickets root; in Silent mode the Workflow folder), numbered from `01` in dependency order (blockers first). Each file's `Blocked by:` line lists the numbers of the tickets it depends on (`Blocked by: 01, 03`), or says `None — can start immediately`. Use the per-ticket file template below: one ticket per file, never a single combined file; its `## Done when` heading is the heading `tickets.done_section` of the profile (`"${CLAUDE_PLUGIN_ROOT}/bin/profile" --field tickets.done_section`). Then fill the `## Waves` table of the spec, `<tickets root>/<epic>/spec.md`, from the tickets' `Blocked by:` lines: one row `| <wave> | <tickets> | <why> |` per wave, counted from 1, ticket numbers joined by a comma and a space (`05, 06`); a ticket's wave comes after the waves of all its blockers, and tickets of one wave do not block each other. `/worfy:epic-wave` runs row N on "run wave N of epic X".
 - **A real issue tracker (GitHub, Linear, …)** → publish one issue per ticket in dependency order (blockers first) so each ticket's blocking edges can reference real identifiers. Use the platform's native blocking relationship where it has one; otherwise set each ticket's "Blocked by" to the blocking issues. If the source was an existing issue, make each ticket its sub-issue (tracker doc's operation). The tickets carry no label; they are agent-grabbable by construction.
 
 **A manual item is written for the owner.** One step per item:

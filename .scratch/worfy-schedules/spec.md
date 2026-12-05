@@ -303,7 +303,7 @@ Actions. Пределы: ChatGPT — не чаще раза в час на пл�
   (`PARK_LIMIT_MS`, 60 минут, `src/main/agent/auto-approve/park.ts`). Без ответа — отказ с подсказкой, ход кончается, исход
   Needs you. Session остаётся на Canvas: человек продолжает её сам, это уже не scheduled run.
 - **Исход.** Конец хода без запроса и ошибки — Done. Ошибка старта (worktree, Session, Vendor) или ошибка API — Error.
-  Уведомление — только Error, Timed out и Needs you (Q16), через `src/main/notify.ts`: он работает и при выключенном
+  Уведомление — по таблице «Сбои и что видит пользователь» (Q16; подтвердил владелец 2026-12-03), через `src/main/notify.ts`: он работает и при выключенном
   Assistant-е, а свои уведомления Assistant-а тогда молчат (`docs/features/assistant.md`, «While it is off…»).
 - **Перезапуск worfy посреди run-а** — по ADR-0108: Session продолжается сама, если обрыв не дольше часа; иначе исход
   Interrupted. Предел 2 часа считается от первого старта.
@@ -405,6 +405,7 @@ Spec только предлагает текст; ADR правит Ticket 01.
 | Limits на пороге или выше | run-а нет | Skipped: Limits (окно и доля) | — | — |
 | Limits кончились посреди run-а | ход стоит | Needs you | да | да |
 | Прошлый run ещё идёт | run-а нет | Skipped: previous run still in progress | — | — |
+| Project на паузе (worfy-polish 183) | run-а нет; Run now человеком идёт | Skipped: Project is paused | — | — |
 | Run дольше 2 ч | Interrupt, потом остановка | Timed out | — | да |
 | Запрос в park | ждёт до 60 мин | Needs you, если без ответа | да | да |
 | Project удалён из worfy или папки нет | Schedule на паузу «Project not found» | Skipped: Project not found | если есть где держать | да |
@@ -443,7 +444,7 @@ Spec только предлагает текст; ADR правит Ticket 01.
   - `test/unit/schedule-limits.test.ts` — глобальные 80 %, недельный выключен и включён, порог Schedule поверх
     глобального, окна Codex, нет данных.
   - `test/unit/schedule-run-outcome.test.ts` — события Session → Done, Needs you, Error; park → Attention item и
-    уведомление; уведомлений нет на Done и Skipped.
+    уведомление; уведомлений нет на Done, Missed и Skipped из-за Limits, идущего run-а или паузы Project-а.
   - `test/unit/schedule-approval-roots.test.ts` — запись в worktree run-а — allow; в рабочую копию Project-а — не allow;
     `git push` — park.
   - `test/unit/schedules-view.test.tsx`, `test/unit/schedule-editor.test.tsx` — состояния карточки, Delete с
@@ -467,9 +468,9 @@ Spec только предлагает текст; ADR правит Ticket 01.
 
 ## Ticket-ы
 
-14 Ticket-ов. Каждый — один PR со своими test-ами; «Готово, когда» каждого кончается пунктом: `pnpm lint`,
+15 Ticket-ов. Каждый — один PR со своими test-ами; «Готово, когда» каждого кончается пунктом: `pnpm lint`,
 `pnpm typecheck`, `pnpm test` — exit 0, `ci-ok` зелёный на head PR. Номера 01–12 — как в первом черновике; корни
-Approval policy выделены из 06 в новый Ticket 13 (возражение 3 critic-а), приёмка стала 14.
+Approval policy выделены из 06 в новый Ticket 13 (возражение 3 critic-а), приёмка стала 14; 15 добавлен 2026-12-03.
 
 1. **01 — ADR Schedule-ов, Amendment-ы и исключение ADR-0005.** Новый ADR, Amendment ADR-0114 (граница 3) и ADR-0098
    (пункт 3, корни), Amendment ADR-0005 — исключение: main сам делает worktree-ы и ветки `schedule/*` в репозитории
@@ -495,7 +496,7 @@ Approval policy выделены из 06 в новый Ticket 13 (возраже
    подтверждением, история; без Run now (он в Ticket-е 08). Агент. Blocked by: 03.
    Готово, когда: `schedules-view.test.tsx` и `view-buttons.test.ts` зелёные, снимки обеих тем приложены.
 8. **08 — Редактор и Run now.** New schedule и Edit: поля, пресеты, Custom RRULE, пояс, три даты от main, порог,
-   Accept/Save, проверка git; кнопка Run now на карточке. Агент. Blocked by: 02, 05, 07.
+   Accept/Save, проверка git; кнопка Run now на карточке. Агент. Blocked by: 02, 05, 07, 15.
    Готово, когда: `schedule-editor.test.tsx` и `schedules.spec.ts` зелёные с выключенным Assistant-ом, Run now стартует run.
 9. **09 — Assistant.** Tools `schedules_list`, `schedule_propose`, `schedule_change_propose`; карточки в чате; Delete
    только кнопкой. Агент. Blocked by: 05, 08.
@@ -509,16 +510,19 @@ Approval policy выделены из 06 в новый Ticket 13 (возраже
     Готово, когда: на Windows CI job закрытое окно при включённом фоне не завершает worfy, обе настройки выключены по
     умолчанию.
 12. **12 — Документация en и ru.** `docs/features/schedules.md` и `docs/features/ru/schedules.md`; правки `app-shell`,
-    `assistant`, `link`; CONTEXT.md — View button с семью видами. Агент. Blocked by: 05–11, 13.
+    `assistant`, `link`; CONTEXT.md — View button с семью видами. Агент. Blocked by: 05–11, 13, 15.
     Готово, когда: страницы en и ru говорят одно и то же и называют все случаи таблицы сбоев.
 13. **13 — Корни Approval policy scheduled run-а.** `src/main/agent/auto-approve/roots.ts` и контекст политики для
     scheduled run-а: корни — его worktree, папка `<WORFY_DATA_DIR>/schedule-tmp/<run>` и scratchpad Session-а; рабочая
     копия Project-а и `.scratch` — не корни; push — park, как раньше. Код по Amendment-у ADR-0098 из Ticket-а 01.
     Агент. Blocked by: 01, 03.
     Готово, когда: `schedule-approval-roots.test.ts` зелёный, прежние test-ы Approval policy не менялись.
-14. **14 — Приёмка владельцем.** Mac Stable и ПК, ручные пункты раздела «Готово, когда». Владелец. Blocked by: 01–13;
+14. **14 — Приёмка владельцем.** Mac Stable и ПК, ручные пункты раздела «Готово, когда». Владелец. Blocked by: 01–13, 15;
     `blocked --waits owner`.
     Готово, когда: владелец принял Epic.
+15. **15 — Codex: отказ push.** Hook guard Harness-а при признаке scheduled run-а на Codex отказывает `git push` и
+    `gh pr create` (ADR-0118, «Как держится Q1 spec-а»). Агент. Blocked by: 06.
+    Готово, когда: test-ы guard-а зелёные, Autopilot на Codex и Claude Code — как раньше.
 
 ## Волны
 
@@ -528,11 +532,11 @@ Approval policy выделены из 06 в новый Ticket 13 (возраже
 | 2 | 03 | 02 | хранилище держит правило в схеме |
 | 3 | 04, 13, 07 | 03 / 01, 03 / 03 | порог (`src/main/schedules/limits.ts`, Settings), корни (`auto-approve/roots.ts`), вид (`src/renderer/schedules/`, `views.tsx`, `view-buttons.ts`): общих файлов нет |
 | 4 | 06, 10 | 03, 13 / 07 | run (`run.ts`) и окно Linked machine (`ScheduleCard.tsx`, `link-access`) |
-| 5 | 05 | 04, 06 | планировщику нужны порог и run (`scheduler.ts`, `index.ts`) |
-| 6 | 08, 11 | 02, 05, 07 / 05 | e2e редактора и Run now ждут планировщик и run; Windows правит `index.ts` после 05 |
-| 7 | 09 | 05, 08 | карточки чата повторяют поля редактора |
-| 8 | 12 | 05–11, 13 | документация по сделанному |
-| 9 | 14 | 01–13 | приёмка |
+| 5 | 05, 15 | 04, 06 / 06 | планировщику нужны порог и run (`scheduler.ts`, `index.ts`) |
+| 6 | 08, 11 | 02, 05, 07, 15 / 05 | e2e редактора и Run now ждут планировщик и run; Windows правит `index.ts` после 05 |
+| 7 | 09, 16 | 05, 08 / 05, 08 | карточки чата повторяют поля редактора; 16 — продолжение run-а после перезапуска (`scheduler.ts` после 08) |
+| 8 | 12 | 05–11, 13, 15, 16 | документация по сделанному |
+| 9 | 14 | 01–13, 15, 16 | приёмка |
 
 Wave, которую берут в работу, вычисляется заново в момент запуска (CONTEXT.md, термин Wave); таблица — прогноз по
 Blocked by и спискам файлов. 11 ждёт 05 не по смыслу, а потому что оба правят `src/main/index.ts`. Wave-ов на одну больше,
@@ -569,7 +573,7 @@ spec-а»).
       не дольше 2 часов; больше 20 активных нельзя.
 - [ ] Порог Limits — глобальный в Settings (80 %, недельный выключен) и свой у Schedule; run выше порога пропущен со
       строкой.
-- [ ] Уведомление — только Error, Timed out и Needs you; «нужен человек» — Attention item.
+- [ ] Уведомление — по таблице «Сбои и что видит пользователь»; «нужен человек» — Attention item.
 - [ ] View button Schedules переносится между зонами; история хранит 50 run-ов; Delete — только кнопкой с подтверждением.
 - [ ] Linked machine видит Schedules без правки; при Full access ставит на паузу, при Read only только смотрит.
 - [ ] На Windows обе настройки есть и выключены по умолчанию; в фоне — значок в tray с «Open worfy» и «Quit».

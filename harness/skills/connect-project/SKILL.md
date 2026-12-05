@@ -1,6 +1,6 @@
 ---
 name: connect-project
-description: Connect a project to the Harness — read the repository (or the folder above several repositories), propose its profile, rules.md and gate registry entries, and with the user's confirmation write them through bin/project-connect. Use on "/worfy:connect-project <folder> <full|silent>", when worfy's "Add project" dialog asks for a draft (`--draft-only`), or when the user says "connect this project", "register the project in the Harness".
+description: Use on "connect this project", "register the project in the Harness", "/worfy:connect-project" or a draft for worfy's "Add project". Proposes the profile and writes it on confirmation.
 ---
 
 # Connect a project
@@ -29,14 +29,16 @@ The result is a **draft**: one JSON object `{ profile, rules, gate }` by the sch
 ## You only read files
 
 Nothing is written while the draft is made — not in the project, not in `~/.claude`, not in
-`$HARNESS_HOME`. The draft is made with **Read, Glob and Grep only — never Bash**: no git command,
-no install, no build, no test run; the commands go into the draft as text.
+`$HARNESS_HOME`. The draft is made with **Read, Glob and Grep only**: no git command, no install, no
+build, no test run; the commands go into the draft as text. Two commands break this rule, both only
+read and only in a terminal: `--facts` and `gh auth status` (steps 1 and 2 of "Without `--draft-only`").
 
 What only a command could tell — the kind of the folder, and per repository its current and default
 branch, whether it has commits, its remotes and `origin` — comes as **facts**: the JSON of
-`"${CLAUDE_PLUGIN_ROOT}/bin/project-connect" --facts <folder>`. worfy runs it and puts it under the
-first message (`Facts of the repositories …`); take the values from there. In a terminal session
-without that block, ask the user to run that one command and paste its output.
+`"${CLAUDE_PLUGIN_ROOT}/bin/project-connect" --facts <folder>`, which only reads and writes nothing
+anywhere. With `--draft-only`, worfy runs it and puts it under the first message (`Facts of the
+repositories …`); take the values from there. In a terminal, run it yourself first (section
+"Without `--draft-only`").
 
 ## What to read
 
@@ -73,11 +75,16 @@ In a project over several repositories, read each repository, and the folder abo
 - `mcp.allowed` — `["plugin_worfy_qmd", "worfy-canvas"]`;
 - `attribution` — `"off"` in Silent mode, `"on"` in Full mode: a Silent project's commits and PRs
   carry no Claude attribution lines unless the user asks for them;
-- `github.account` — `null` (the account is chosen later);
 - `tickets.branch` — `<epic>/<NN>` in Full mode, `null` in Silent mode (the branch is named by the
   change);
 - `review.lenses` — two to four lenses that fit the code (correctness, module boundaries, tests,
   security for a web backend); `review.ticket_lenses` — two or three of them.
+
+One value is the user's choice:
+
+- `github.account` — the GitHub login the project's agents use for `gh` (pull requests, checks).
+  `null` with `--draft-only`: worfy's form offers the accounts. In a terminal, the login the user
+  picks at the account question (section "Without `--draft-only`"), `null` when they pick none.
 
 The profile name: the repository folder name in lower case (the folder above the repositories for
 several), letters, digits, dots, dashes and underscores. Every `commands.*` the project lacks is
@@ -100,8 +107,8 @@ skills — no `CLAUDE.md` or `AGENTS.md` block, no `docs/agents/`.
 
 ## With `--draft-only` (worfy)
 
-Return the draft as the structured output and stop. Do not call `project-connect`, do not ask
-questions: worfy shows the draft in a form, the person edits it there, and worfy writes it. The
+Return the draft as the structured output and stop. Run no Bash, not even `--facts`: the facts are
+in the first message. Do not call `project-connect`, do not ask questions: worfy shows the draft in a form, the person edits it there, and worfy writes it. The
 lines of "Tracker and glossary of the skills" go into `rules` as facts, with `docs/agents/issue-tracker.md`
 in `## Sources` when the GitHub or GitLab line is there. For a
 Silent draft worfy sets `attribution` to `"off"` itself before the form, whatever the draft says,
@@ -109,18 +116,38 @@ and the person changes it in the form.
 
 ## Without `--draft-only` (a terminal)
 
-1. Show the draft: the profile fields that matter (name, mode, Workflow folder, commands, gate
-   scripts, finish), the tracker and glossary lines of "Tracker and glossary of the skills",
-   `rules.md`, the gate entries.
-2. Check it, nothing is written:
+Full and Silent mode go through the same steps; only the values of "Values you set without asking"
+differ.
+
+1. Facts, before reading anything else: `"${CLAUDE_PLUGIN_ROOT}/bin/project-connect" --facts <folder>; echo "EXIT=$?"`.
+   Exit 0 prints the JSON of "You only read files"; exit 1 says why the folder is no project (no
+   folder, or neither a git repository nor a folder above two or more) — tell the user and stop. Then read the files and
+   make the draft.
+2. GitHub account: `gh auth status; echo "EXIT=$?"` only reads — never `gh auth login`, `gh auth switch`, `gh auth logout` or `--show-token`:
+   other sessions use the global account. Offer each `github.com` account that gh itself stores —
+   logged in with `(keyring)`, or with the path of gh's config file — and "none". Leave out a login
+   from `GH_TOKEN` or `GITHUB_TOKEN` and any other host: the plugin's session hook takes the token
+   with `gh auth token -u <login>`, which knows only the stored `github.com` accounts.
+   The login the user picks goes into the draft as `profile.github.account`; "none", no `gh` or no
+   login — `null`, and say that agents then use whatever `gh` account is active.
+3. Show the draft: the profile fields that matter (name, mode, Workflow folder, commands, gate
+   scripts, finish, `github.account`), the tracker and glossary lines of "Tracker and glossary of
+   the skills", `rules.md`, the gate entries.
+4. Check it, nothing is written:
    `"${CLAUDE_PLUGIN_ROOT}/bin/project-connect" --check <<'JSON' … JSON` — exit 1 names each
    problem with its field (`profile.name: the name is taken`); fix them with the user.
-3. Ask for confirmation. Only on an explicit yes:
+5. Ask for confirmation. Only on an explicit yes:
    `"${CLAUDE_PLUGIN_ROOT}/bin/project-connect" <<'JSON' … JSON; echo "EXIT=$?"`.
    Exit 0 prints `{ name, profileDir, gateKeys, workflowFolder, excludes, qmd }`; `qmd.status:
    "skipped"` carries the reason (no qmd, models not downloaded) — the connection still holds.
-4. Verify: `"${CLAUDE_PLUGIN_ROOT}/bin/profile" -C <folder>; echo "EXIT=$?"` — exit 0, the profile
+6. Verify: `"${CLAUDE_PLUGIN_ROOT}/bin/profile" -C <folder>; echo "EXIT=$?"` — exit 0, the profile
    printed.
+
+The account of a connected project changes later through `profile-set`, again on an explicit yes:
+`"${CLAUDE_PLUGIN_ROOT}/bin/profile-set" -C <folder> --field github.account --read` prints the
+`fingerprint`; `"${CLAUDE_PLUGIN_ROOT}/bin/profile-set" -C <folder> --field github.account --expect <fingerprint> --set '{"github.account":"<login>"}'`
+writes the login (`null` — no account) and commits it in the git of `$HARNESS_HOME`. The next
+session takes it up.
 
 `project-connect` writes `$HARNESS_HOME/projects/<name>/` and the gate registry, creates the default
 Workflow folder with `git init`, commits once in the git of `$HARNESS_HOME` and rolls everything

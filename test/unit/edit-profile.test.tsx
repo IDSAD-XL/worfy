@@ -7,7 +7,9 @@
 // Linked machine shows the form without Save. main is replaced: what it answers is set by each test, and what
 // it was asked is recorded; the check answers as bin/profile-set --check does. Beside the MCP servers list
 // stands the status of each name in the newest Session of the Project on this Machine (worfy-mcp-live
-// ticket 04): the rows of the `mcp` events this window got.
+// ticket 04): the rows of the `mcp` events this window got. The model and effort of each Harness agent role
+// are fields of the form (ticket 182).
+import { readFileSync } from 'node:fs'
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { PROFILE_CHANGED, PROFILE_EDIT_FIELDS, type ProfileEditRead } from '../../src/shared/ipc/profile-edit'
@@ -67,6 +69,14 @@ Object.assign(VALUES, {
   'language.team': 'en',
   'language.docs': 'ru',
   attribution: 'off',
+  'agents.implementer.model': 'opus',
+  'agents.implementer.effort': 'high',
+  'agents.reviewer.model': 'sonnet',
+  'agents.reviewer.effort': 'medium',
+  'agents.scout.model': null,
+  'agents.scout.effort': 'low',
+  'agents.verifier.model': null,
+  'agents.verifier.effort': null,
 })
 /**
  * profileEdit.check as `bin/profile-set --check` answers for these fields (test/contract/profile-edit.test.ts runs the
@@ -142,6 +152,16 @@ const advance = (by: number) =>
     await new Promise<void>((done) => setImmediate(done))
   })
 const input = (form: HTMLElement, label: string): HTMLInputElement => within(form).getByLabelText(label) as HTMLInputElement
+/** Opens the select `label` and chooses `value` (null: Escape, nothing chosen); the values it offered. */
+function pick(root: HTMLElement, label: string, value: string | null): string[] {
+  const select = within(root).getByLabelText(label)
+  fireEvent.click(select)
+  const options = screen.getAllByRole('option')
+  if (value === null) fireEvent.keyDown(select, { key: 'Escape' })
+  else fireEvent.click(options.find((option) => option.getAttribute('data-value') === value)!)
+  expect(screen.queryByRole('option')).toBeNull()
+  return options.map((option) => option.getAttribute('data-value') ?? '')
+}
 const calls = (channel: string): unknown[] => main.calls.filter((call) => call.channel === channel).map((call) => call.input)
 /** The values of the last check: what the form would send. */
 const lastCheck = (): Record<string, unknown> => (calls('profileEdit.check').at(-1) as { values: Record<string, unknown> }).values
@@ -195,6 +215,52 @@ describe('Edit profile', () => {
     expect(within(form).queryByLabelText('Workflow folder')).toBeNull()
     // Nothing edited: nothing to save.
     expect(save(form).disabled).toBe(true)
+  })
+
+  it('the model and effort of each agent role show with their value, an absent one as the default, and the choices are those of the draft schema (ticket 182)', async () => {
+    const form = await openForm()
+    const section = within(form).getByRole('region', { name: 'Agent roles' })
+    const shown = Object.fromEntries([...section.querySelectorAll<HTMLElement>('[data-field]')].map((field) => [field.dataset.field, field.querySelector('[role="combobox"]')?.getAttribute('data-value')]))
+    expect(shown).toEqual({
+      'agents.implementer.model': 'opus',
+      'agents.implementer.effort': 'high',
+      'agents.reviewer.model': 'sonnet',
+      'agents.reviewer.effort': 'medium',
+      'agents.scout.model': '',
+      'agents.scout.effort': 'low',
+      'agents.verifier.model': '',
+      'agents.verifier.effort': '',
+    })
+    expect(within(section).getByLabelText('Verifier model').textContent).toContain('default')
+    const { properties } = JSON.parse(readFileSync('harness/profiles/draft.schema.json', 'utf8')).properties.profile.properties.agents as { properties: Record<string, { properties: Record<string, { enum: (string | null)[] }> }> }
+    for (const role of ['Implementer', 'Reviewer', 'Scout', 'Verifier']) {
+      for (const part of ['model', 'effort']) {
+        const choices = pick(section, `${role} ${part}`, null)
+        expect(choices, `${role} ${part}`).toEqual(['', ...properties[role.toLowerCase()]!.properties[part]!.enum.filter((one) => one !== null)])
+      }
+    }
+    // What Eco mode does to these fields is said where they stand.
+    expect(section.textContent).toContain('Eco mode writes these fields too: turning it on sets sonnet and medium for every role, turning it off clears them all.')
+    expect(save(form).disabled).toBe(true)
+  })
+
+  it('a role\'s model and effort picked are checked and saved at agents.<role>, the other roles as read; a refusal shows under its field (ticket 182)', async () => {
+    const form = await openForm()
+    pick(form, 'Verifier model', 'sonnet')
+    pick(form, 'Scout effort', '')
+    const wanted = { ...VALUES, 'agents.verifier.model': 'sonnet', 'agents.scout.effort': null }
+    await checked(form)
+    expect(lastCheck()).toEqual(wanted)
+    expect(save(form).disabled).toBe(false)
+    main.answers['profileEdit.write'] = { ok: true, value: { status: 'invalid', reason: 'refused', issues: [{ path: 'agents.verifier.model', message: 'must be one of "sonnet", "opus", null' }] } }
+    await act(async () => {
+      fireEvent.click(save(form))
+    })
+    expect(calls('profileEdit.write')).toEqual([{ root: '/repos/shop', values: wanted, expected: FP }])
+    const field = form.querySelector('[data-field="agents.verifier.model"]') as HTMLElement
+    expect(within(field).getByRole('alert').textContent).toBe('must be one of "sonnet", "opus", null')
+    expect(within(form).getByLabelText('Verifier model').getAttribute('aria-invalid')).toBe('true')
+    expect(within(form).getByTestId('edit-profile-message').textContent).toBe('The Harness refused a value: see the field.')
   })
 
   it('an edit is checked by the Harness; a cleared verify is sent empty, its refusal shows under the field and Save waits', async () => {

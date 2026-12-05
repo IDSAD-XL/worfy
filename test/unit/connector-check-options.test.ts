@@ -99,7 +99,7 @@ describe('the read tools of a connector', () => {
 
 describe('connectorCheckOptions', () => {
   const READ = ['slack_search_public_and_private', 'slack_read_thread', 'slack_read_user_profile']
-  const options = () => connectorCheckOptions({ env: ENV, runtime: DEV, cwd: connectorCheckDir(DATA_DIR), spec: { connector: slack(), readTools: READ, outputSchema: SCHEMA } })
+  const options = () => connectorCheckOptions({ env: ENV, runtime: DEV, cwd: connectorCheckDir(DATA_DIR), spec: { connector: slack(), others: ['claude.ai Atlassian', 'claude.ai Acme Metrics (2)'], readTools: READ, outputSchema: SCHEMA } })
 
   it('asks Haiku 5.5 in worfy’s own folder, without the settings of the user or a Project, without a transcript', () => {
     expect(options()).toMatchObject({
@@ -130,6 +130,13 @@ describe('connectorCheckOptions', () => {
     expect(options()).not.toHaveProperty('strictMcpConfig')
     expect(JSON.stringify(options())).not.toContain('worfy-app')
     expect(JSON.stringify(options())).not.toContain('worfy-canvas')
+  })
+
+  // worfy-polish ticket 189: a denylist holds where an admin's managed settings drop worfy's policy tier.
+  it('turns the user’s other connectors off by name, never its own, and no name Claude Code does not take', () => {
+    expect(options().settings).toEqual({ deniedMcpServers: [{ serverName: 'claude.ai Atlassian' }, { serverName: 'claude.ai Acme Metrics (2)' }] })
+    const odd = connectorCheckOptions({ env: ENV, runtime: DEV, cwd: '/x', spec: { connector: slack(), others: ['claude.ai Slack', '', ' claude.ai Padded', 'claude.ai SLACK', 'claude.ai Acme'], readTools: READ, outputSchema: SCHEMA } })
+    expect(odd.settings).toEqual({ deniedMcpServers: [{ serverName: 'claude.ai SLACK' }, { serverName: 'claude.ai Acme' }] })
   })
 
   it('offers only the connector’s read tools: no tool of Claude Code but the structured answer, the rest of the connector out of the context', () => {
@@ -165,12 +172,12 @@ describe('connectorCheckOptions', () => {
 
   it('refuses a connector without an address it can allow, and a call without read tools', () => {
     const atlassian = { ...slack(), url: null }
-    expect(() => connectorCheckOptions({ env: ENV, runtime: DEV, cwd: '/x', spec: { connector: atlassian, readTools: READ, outputSchema: SCHEMA } })).toThrow(/address/u)
-    expect(() => connectorCheckOptions({ env: ENV, runtime: DEV, cwd: '/x', spec: { connector: slack(), readTools: [], outputSchema: SCHEMA } })).toThrow(/read tool/u)
+    expect(() => connectorCheckOptions({ env: ENV, runtime: DEV, cwd: '/x', spec: { connector: atlassian, others: [], readTools: READ, outputSchema: SCHEMA } })).toThrow(/address/u)
+    expect(() => connectorCheckOptions({ env: ENV, runtime: DEV, cwd: '/x', spec: { connector: slack(), others: [], readTools: [], outputSchema: SCHEMA } })).toThrow(/read tool/u)
   })
 
   it('runs the bundled Claude Code in the packaged app', () => {
-    const packaged = connectorCheckOptions({ env: ENV, runtime: PACKAGED, cwd: '/x', spec: { connector: slack(), readTools: READ, outputSchema: SCHEMA } })
+    const packaged = connectorCheckOptions({ env: ENV, runtime: PACKAGED, cwd: '/x', spec: { connector: slack(), others: [], readTools: READ, outputSchema: SCHEMA } })
     expect(packaged.pathToClaudeCodeExecutable).toBe(posix.join(PACKAGED.resourcesPath, 'app.asar.unpacked', 'node_modules', '@anthropic-ai', 'claude-agent-sdk-darwin-arm64', 'claude'))
   })
 

@@ -38,7 +38,8 @@ Source: …
 - `Blocked reason: <text>` — only while `blocked`; `ticket block <epic> <NN> <reason>` writes it.
 - `Waits: owner | team | agent | <machine name>` — who the ticket waits for (`team` — other people,
   for example reviewers). `ticket block … --waits <who>` writes it; `claim`, `open` and `done`
-  remove it together with `Blocked reason:`.
+  remove it together with `Blocked reason:`. `owner`, `team` and `agent` are written in lower case,
+  whatever case they are passed in (`--waits Team` writes `Waits: team`); a machine name is written as given.
 - `PR: #<N>` — `ticket done … --pr N` (Full mode; Silent mode has no `--pr`), or `ticket pr <epic> <NN> #N` when
   the PR is open.
 - `Branch:`, `Repo:`, `Type:`, `Blocked by:`, `Source:` — as before. `ticket claim … --branch B --repo R` writes
@@ -67,7 +68,7 @@ starts with the word `owner` (or that word of another language, lib/input-words.
 acceptance, which merges nothing. A ticket without a `Who:` line has code. The status does not decide it: an open
 ticket has no `PR:` line, so that line cannot tell a ticket with code still to do from an acceptance. The **last PR
 of the epic with code** is the PR of the one ticket with code that is not done yet, all others done; `land
-<state file> --epic-story` names it before its merge (skill `epic-wave`, "The epic story"), and once it is merged
+<state file> --epic-story` names it before its merge (skill `epic-wave`, `step-4-code-story.md`, "The epic story"), and once it is merged
 the story of the epic is put together (**Code story**).
 
 **Ticket of several repositories**
@@ -244,6 +245,8 @@ Where it lives:
 - the story of the PR of ticket NN — `<tickets root>/<epic>/stories/NN-<slug>.md`, the slug of the ticket file;
 - the story of an epic — `<tickets root>/<epic>/story.md`;
 - in Silent mode both lie in the Workflow folder, and the branch gets nothing — as with Evidence lines.
+
+A PR that only adds or changes plain files in the folders of the profile's `code_stories.exempt_paths` needs no story.
 
 ````text
 # Code story — demo-cart 04: Cart total in cents

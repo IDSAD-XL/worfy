@@ -68,6 +68,11 @@ has implementer 'node "${CLAUDE_PLUGIN_ROOT}/hooks/gate.mjs" fast </dev/null; ec
 # epic-wave-ship-ticket.test.sh pins it word for word and runs it. Both agents carry the same lines,
 # the exit-3 rule and the rule about the gate's writes into the real Harness home.
 EW_REF="${EPIC_WAVE_SKILL_FILE:-$ROOT/skills/epic-wave/SKILL.md}"
+# The skill as an agent reads it in full: SKILL.md with its step files in place (skill-text.sh). Every check of
+# epic-wave below reads this text.
+mkdir -p "$T/epic-wave"
+skill_text "$EW_REF" "$T/epic-wave/SKILL.md" || bad "cannot assemble $EW_REF"
+EW_REF="$T/epic-wave/SKILL.md"
 # recipe_of FILE: the recipe's lines, unindented, from the line that reads the Harness home to the gate call.
 recipe_of() {
     awk '{ l = $0; sub(/\r$/, "", l); sub(/^ +/, "", l) } l ~ /^H="\$\(node / { p = 1 } p { print l } p && l ~ /hooks\/gate\.mjs/ { exit }' "$1"
@@ -575,7 +580,7 @@ s6 "the CI wait of ship-ticket step 8 is not the implementer's" \
 STEP8_TEXT="$(cat "$ROOT/skills/ship-ticket/step-8-pr-and-ci.md")"
 in_text "$STEP8_TEXT" 'An implementer agent (`worfy:implementer`) reads no CI and does not wait here: its finish is the PR, one `mergeStateStatus` check and its report, without reading CI' \
     && ok "ship-ticket step 8: the CI wait is not the implementer's" || bad "ship-ticket step 8: no line that the implementer does not wait for CI"
-in_text "$(cat "$ROOT/skills/epic-wave/SKILL.md")" 'The implementer does not wait for CI: after its report the orchestrator waits for the project'"'"'s final CI check (for example `ci-ok`) on the PR head, the Pipeline stage `ci`.' \
+in_text "$(cat "$EW_REF")" 'The implementer does not wait for CI: after its report the orchestrator waits for the project'"'"'s final CI check (for example `ci-ok`) on the PR head, the Pipeline stage `ci`.' \
     && ok "epic-wave: the orchestrator waits for CI after the implementer's report" || bad "epic-wave: no line that the orchestrator waits for CI after the implementer's report"
 
 # The definition's own lines, which skill_text replaces by the step files: the description and the two pointers.
@@ -587,7 +592,7 @@ grep -F 'skills/ship-ticket/implementer-e2e.md` when' "$RAW_IM" | grep -qF '2 mi
 grep -F 'skills/ship-ticket/implementer-finish.md` at this step' "$RAW_IM" | grep -qF 'after the PR you wait for nothing' \
     && ok "implementer.md: the finish pointer says nothing is waited for after the PR" || bad "implementer.md: the finish pointer has no 'wait for nothing'"
 # 1: epic-wave section 3 waits for the head's CI before the review mark and the verifier.
-EW3="$(awk '/^## 3\. /{s=1} s && /^## 4\. /{exit} s' "$ROOT/skills/epic-wave/SKILL.md")"
+EW3="$(awk '/^## 3\. /{s=1} s && /^## 4\. /{exit} s' "$EW_REF")"
 in_text "$EW3" '**First the CI of the head.** With `pr-green-ci` and `agent-review` after `ci` the orchestrator waits for CI on the PR head with the CI wait block of section 4 before `review pending` and the verifier' \
     && ok "epic-wave section 3: the CI of the head is waited for before the verifier" || bad "epic-wave section 3: no wait for the head's CI before the verifier"
 in_text "$EW3" 'Red CI goes to a rework round (below) or to the project'"'"'s quarantine rule, without a verifier:' \
@@ -626,8 +631,8 @@ in_text "$WHERE" 'Refused (it, or an Edit there) — stop, no way around through
     && ok "implementer: a refused EnterWorktree without isolation is a stop" || bad "implementer: no stop on a refused EnterWorktree"
 
 # --- 11b3. epic-wave sections 2 and 3: no CI in the brief, one background wait, the same implementer --
-EW_ALL="$(cat "$ROOT/skills/epic-wave/SKILL.md")"
-EW2="$(awk '/^## 2\. /{s=1} s && /^## 3\. /{exit} s' "$ROOT/skills/epic-wave/SKILL.md")"
+EW_ALL="$(cat "$EW_REF")"
+EW2="$(awk '/^## 2\. /{s=1} s && /^## 3\. /{exit} s' "$EW_REF")"
 ew2() { if in_text "$EW2" "$2"; then ok "epic-wave section 2: $1"; else bad "epic-wave section 2: $1 — no '$2'"; fi; }
 ew3() { if in_text "$EW3" "$2"; then ok "epic-wave section 3: $1"; else bad "epic-wave section 3: $1 — no '$2'"; fi; }
 ew2 "the brief does not ask to wait for CI" \
@@ -668,7 +673,7 @@ in_text "$RW_TEXT" 'a rework brief that reaches you through `SendMessage` (`Rewo
 pin() { # pin <name> <file> <literal sentence>; the file's line breaks read as spaces
     if in_text "$(cat "$2")" "$3"; then ok "pin: $1"; else bad "pin: $1 — no '$3' in $2"; fi
 }
-IMF="$AGENTS/implementer.md"; STS="$ROOT/skills/ship-ticket"; EWF="$ROOT/skills/epic-wave/SKILL.md"
+IMF="$AGENTS/implementer.md"; STS="$ROOT/skills/ship-ticket"; EWF="$EW_REF"
 pin "implementer: the launch tree is clean before the first edit" "$IMF" 'Before the first edit `git status --porcelain` prints nothing.'
 pin "implementer: a launch directory without isolation is someone else's" "$IMF" 'A launch directory without isolation is someone else'"'"'s tree, whatever `worktree-lock status` says.'
 pin "implementer: the first-round Worktree form and its base" "$IMF" '(`git checkout -b <branch> <base>`, `<base>` = `worktree.base`; a rework round: `implementer-rework-round.md`)'
@@ -710,9 +715,9 @@ in_text "$(cat "$EWF")" 'an implementer subagent edits only in a tree it entered
 # worfy-dev-speed 04: land queues the done marks; the orchestrator flushes the queue at the end of the wave (section 5) and
 # before it computes the next one (section 1, before the preflight that reads epic-status), and section 4 says both.
 FLUSH='"${CLAUDE_PLUGIN_ROOT}/bin/land" --docs-flush -C <repo> --watch'
-EW1="$(awk '/^## 1\. /{s=1} s && /^## 2\. /{exit} s' "$ROOT/skills/epic-wave/SKILL.md")"
-EW4="$(awk '/^## 4\. /{s=1} s && /^## 5\. /{exit} s' "$ROOT/skills/epic-wave/SKILL.md")"
-EW5="$(awk '/^## 5\. /{s=1} s && /^## How to resume/{exit} s' "$ROOT/skills/epic-wave/SKILL.md")"
+EW1="$(awk '/^## 1\. /{s=1} s && /^## 2\. /{exit} s' "$EW_REF")"
+EW4="$(awk '/^## 4\. /{s=1} s && /^## 5\. /{exit} s' "$EW_REF")"
+EW5="$(awk '/^## 5\. /{s=1} s && /^## How to resume/{exit} s' "$EW_REF")"
 in_text "$EW1" "$FLUSH; echo \"EXIT=\$?\"" && in_text "$EW1" 'Flush it before the preflight, so that the `Blocked by` of the next wave reads `done`' \
     && ok "epic-wave section 1: the docs queue is flushed before the next wave is computed" || bad "epic-wave section 1: no flush of the docs queue before the wave"
 flush_at="$(printf '%s\n' "$EW1" | grep -nF -- '--docs-flush' | head -n 1 | cut -d: -f1)"
@@ -742,7 +747,7 @@ flush9_at="$(printf '%s\n' "$S9" | grep -nF -- "$FLUSH" | head -n 1 | cut -d: -f
 # The deferred line lives in not_verified (11a); the verifier of skill epic-wave checks the report by
 # the lens "implementer's report", which reads not_verified as what the implementer did not check; the
 # skill also names the deferred line as not green.
-EW_TEXT="$(cat "$ROOT/skills/epic-wave/SKILL.md")"
+EW_TEXT="$(cat "$EW_REF")"
 in_text "$EW_TEXT" 'Then the verifier checks the report by the lens "implementer'"'"'s report" of agent `worfy:reviewer`' \
     && ok "epic-wave: the verifier checks the report by the lens implementer's report" \
     || bad "epic-wave: the verifier does not use the lens implementer's report"
@@ -944,7 +949,7 @@ verdict_at="$(grep -n '^The first line of the answer is the verdict, plain text'
     || bad "reviewer: the verdict rule is not a paragraph of its own with a Right: and a Wrong: line (line [$verdict_at])"
 rv "a failed profile line comes second under the lens implementer's report" \
     'as the first line of your answer (the second under the lens "implementer'"'"'s report", whose first line is the verdict)'
-EPIC_WAVE="${EPIC_WAVE_SKILL_FILE:-$ROOT/skills/epic-wave/SKILL.md}"
+EPIC_WAVE="$EW_REF"
 if [ ! -f "$EPIC_WAVE" ]; then bad "epic-wave SKILL.md not found at $EPIC_WAVE"
 else
     ew_flat="$(tr '\n' ' ' <"$EPIC_WAVE" | tr -s ' ')"
@@ -982,7 +987,8 @@ if [ -f "$EPIC_WAVE" ]; then
         'On the `land` path (section 4, "Merge with land"), the merges of the wave went only through `bin/land` in the background' \
         '`<state file>…` are the state files of `land` of this wave and every earlier state file whose PRs still wait' \
         '(cd <repo> && "${CLAUDE_PLUGIN_ROOT}/bin/wave-brief" <epic> --land <state file>…) >"<run folder>/wave-brief.txt"' \
-        'Then stop. The next wave comes from worfy Autopilot or the owner, and a new session starts with `wave-brief`'; do
+        'Then stop. The next wave comes from worfy Autopilot or the owner, and a new session starts with `wave-brief`' \
+        'section that starts with `/worfy:epic-wave` or `no command:`, word for word, as `Next wave: <that line>`: the ready command of the next wave, with the numbers of the tickets that are open, not in work and have every blocker done'; do
         if printf '%s' "$s5" | grep -qF -- "$p"; then ok "epic-wave, section 5: '$p'"
         else bad "epic-wave, section 5: no '$p'"; fi
     done
@@ -1060,7 +1066,7 @@ else bad "profiles/README.md: the row of review.lenses has no '$LENSES_ROW'"; fi
 SK="$ROOT/skills"
 FINISH="$SK/ship-ticket/implementer-finish.md" REPORT="$SK/ship-ticket/implementer-report.md"
 GUI="$SK/ship-ticket/step-6-manual-gui-checks.md" MERGE="$SK/ship-ticket/step-9-merge.md"
-CLOSE="$SK/ship-ticket/step-11-close.md" EWS="$SK/epic-wave/SKILL.md"
+CLOSE="$SK/ship-ticket/step-11-close.md" EWS="$EW_REF"
 ev() { if flat_has "$1" "$3"; then ok "$2: '$3'"; else bad "$2: no '$3'"; fi; } # $1 = file, $2 = label, $3 = literal text
 # The definition itself names the command: the step file is read only at step 6.
 grep -F 'skills/ship-ticket/implementer-finish.md` at this step' "$ROOT/agents/implementer.md" | grep -qF '`ticket evidence`' \
@@ -1406,8 +1412,8 @@ grep -qF -- '- [ ] (manual) Do: <what the owner does> → Expect: <what the owne
 # Skill epic-wave, section 2: a ticket whose only open step is the owner's look in a Stable copy after the next
 # update is done after its merge, not blocked; section 5: the report counts such items, and once a week the
 # orchestrator brings them to the owner on one Card built from `epic-status --manual-open`.
-EW2="$(awk '/^## 2\. /{s=1} s && /^## 3\. /{exit} s' "$ROOT/skills/epic-wave/SKILL.md")"
-EW5="$(awk '/^## 5\. /{s=1} s && /^## How to resume/{exit} s' "$ROOT/skills/epic-wave/SKILL.md")"
+EW2="$(awk '/^## 2\. /{s=1} s && /^## 3\. /{exit} s' "$EW_REF")"
+EW5="$(awk '/^## 5\. /{s=1} s && /^## How to resume/{exit} s' "$EW_REF")"
 while IFS= read -r s; do
     in_text "$EW2" "$s" && ok "epic-wave section 2: '$s'" || bad "epic-wave section 2: no '$s'"
 done <<'EOF'

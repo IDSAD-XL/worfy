@@ -1,9 +1,8 @@
 import type { RailBlock, RailBlockProps } from './rail/index'
 
-// The right rail of a Session started outside worfy (ExternalSessionPanel.tsx): the blocks of rail/
-// (rail/index.ts) one under another. SessionView.tsx still has its own copy of this component for a
-// Session of worfy; tickets 18 and 19 edit that file in the same wave, so the copy is replaced by
-// this one only after they merge.
+// The right rail of a Session: the blocks of rail/ (rail/index.ts) one under another. A Session of
+// worfy (SessionView.tsx) and one started outside worfy (ExternalSessionPanel.tsx) show it at their
+// right; the Orchestrator shows it as the tab Session of its Project panel (project-panel/ProjectPanel.tsx).
 
 export function SessionRail({ blocks, ...props }: RailBlockProps & { blocks: readonly RailBlock[] }) {
   if (blocks.length === 0) return null

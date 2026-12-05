@@ -1,0 +1,167 @@
+# epic-wave, section 4: items 1-4, deploy, documents, cleanup
+
+Plugin root: `CLAUDE_PLUGIN_ROOT` in this file is the plugin folder, the one that holds `bin/` and `skills/`: the path you read this file from, without `/skills/epic-wave/<this file>`. Claude Code spells it out only in SKILL.md and the agent definitions, and Bash may have it empty: in every command below put that folder in its place, or start the command with `export CLAUDE_PLUGIN_ROOT=<that folder>;`.
+
+1. Ordinary PRs with code — with `merge_gate: "wave"` as a set (above); otherwise one after another,
+   as `VERIFIED` verdicts arrive.
+2. PRs touching paths from `F serial_merge.paths` (migrations, deploy changes) — one at a time, by
+   the rule `F serial_merge.rule`. No field — "the profile requires no serial merge".
+3. Production check — once, after the last code merge. Only if `F deploy` exists; if not —
+   "production check skipped: the project does not deploy". How it deploys — `F deploy.how`; what
+   not to run locally and which variables are needed — `F deploy.smoke`, `F deploy.env`:
+
+The block runs whole, together with the `sha=` line: shell state does not persist between calls.
+Start it in one Bash call with `run_in_background: true` and
+`timeout: 7200000` and end the turn; read it at its notification. `F deploy.ci_run_check` prints the
+`status` and the `conclusion` of every CI run of `$sha`, as `gh run list --commit $sha --json status,conclusion`
+does: the block waits, 50 min at most, while it prints nothing or `[]` or a run is `queued`, `in_progress`, `pending`,
+`waiting` or `requested`. The last output still names one of these or no run, or the session died meanwhile — start the
+same call again: it only reads. A run `completed` without `success` — the deploy failed, and production
+is "not verified":
+
+```bash
+sha=$(gh pr view <N> --json mergeCommit --jq .mergeCommit.oid)
+n=0; until r=$(<F deploy.ci_run_check>); echo "$r"; case "$r" in (""|"[]"|*queued*|*in_progress*|*pending*|*waiting*|*requested*) [ "$n" -ge 50 ] ;; (*) true ;; esac; do n=$((n + 1)); sleep 60; done   # the check uses $sha
+got=$(<F deploy.production_check>); echo "EXIT=$? commit=$got sha=$sha"
+```
+
+The expectation is `F deploy.production_expect`: a non-zero `EXIT`, an empty `commit`, or a
+`commit` not equal to `$sha` — production is "not verified", and the report says exactly that. The
+staging password never goes into command arguments — only the way `F deploy.production_check`
+passes it.
+
+**Deploy before close** (a `deploy` Stage in the Pipeline, section 0). A merged ticket closes
+(`ticket done`, item 4) only when its merge commit is deployed: a commit that carries the deploy mark
+has the merge commit among its ancestors. Who deploys and when is the project's rule (`rules.md`;
+worfy: the orchestrator's `pnpm install:stable`, which marks the commit it installed). With
+`environment` on the Stage the mark is a successful GitHub Deployment of that environment; without
+it, the commit status `deploy` `success` — Full mode only: in Silent mode only a Deployment counts.
+The block, for each merged PR, after the deploy:
+
+```bash
+F() { "${CLAUDE_PLUGIN_ROOT}/bin/profile" -C <repo> --field "$@" 2>/dev/null; }
+M=<main branch>; merge=$(cd <repo> && gh pr view <N> --json mergeCommit --jq .mergeCommit.oid) || echo "PR <N>: no merge commit from gh"
+env=$(node -e 'const d = JSON.parse(process.argv[1]).find((s) => s.kind === "deploy"); process.stdout.write((d && d.environment) || "")' "$(F _resolved.pipeline)")
+git -C <repo> fetch -q origin "$M"; deployed=
+if [ -n "$env" ]; then          # the Deployments of the environment, the newest first; the latest status of one counts
+  while read -r id sha; do
+    git -C <repo> merge-base --is-ancestor "$merge" "$sha" 2>/dev/null || continue
+    [ "$(cd <repo> && gh api "repos/{owner}/{repo}/deployments/$id/statuses" --jq '.[0].state')" = success ] && { deployed=$sha; break; }
+  done < <(cd <repo> && gh api "repos/{owner}/{repo}/deployments?environment=$env&per_page=20" --jq '.[] | "\(.id) \(.sha)"')
+else                            # the commit status deploy, from the tip of the main branch down to the merge commit
+  while read -r sha; do
+    [ "$(cd <repo> && gh api "repos/{owner}/{repo}/commits/$sha/status" --jq '[.statuses[] | select(.context == "deploy" and .state == "success")] | length')" -gt 0 ] 2>/dev/null && { deployed=$sha; break; }
+  done < <(git -C <repo> rev-list --first-parent "$merge^..origin/$M" 2>/dev/null)
+fi
+echo "DEPLOYED=${deployed:-none}"
+```
+
+`DEPLOYED=<sha>` — deployed: the ticket closes in item 4. `DEPLOYED=none` — not yet: the ticket stays
+`claimed` with its PR merged, item 4 does not close it, and its report row says "waits for deploy";
+the wave goes on, and the wave or the session that finds the ticket deployed closes it (section "How
+to resume a wave").
+
+4. The documents PR — last, after production is verified. `ticket` edits ticket files in the worktree
+   where it runs, so the wave's statuses and one state-file edit per wave go on its branch.
+   With `local-green` there is no documents PR: each ticket's `ticket done` and result section are
+   one commit on **its own branch**, made after its green `gate full`, under the lock, by the same
+   block that fast-forwards the main branch (`/worfy:ship-ticket`, step 11, step 3). The wave's
+   state-file edit and `ticket block` of the removed tickets ride in that commit of the wave's last
+   merged ticket — while the wave still has a `VERIFIED` ticket not yet merged. If it has none (the
+   last ticket was removed after the others had merged, or every ticket was removed), the wave's
+   documents are one commit on the main branch, under the lock: in the tree where the main branch is
+   checked out, or, when it is checked out nowhere (`single`), in a temporary worktree of the main
+   branch, removed afterwards. `<main branch>` is the `MAIN=` line of the merge block. The temporary
+   worktree has a fixed path in the repository's git directory, so a tree left by a session break is
+   found and reused instead of being taken for the main checkout:
+
+```bash
+M=<main branch>
+TMPW="$(git -C <repo> rev-parse --path-format=absolute --git-common-dir)/worfy-wave-docs"
+git -C <repo> worktree prune
+W=$(git -C <repo> worktree list --porcelain | awk -v b="branch refs/heads/$M" 'BEGIN { while ((getline l) > 0) { if (l ~ /^worktree /) w = substr(l, 10); if (l == b) print w } }')
+if [ -z "$W" ]; then git -C <repo> worktree add -q "$TMPW" "$M" && W=$TMPW; fi
+[ "$W" = "$TMPW" ] || TMPW=no
+echo "TREE=$W"; echo "TEMPORARY=$TMPW"
+```
+
+   In `TREE`: `ticket block` for each removed ticket (run from `TREE`), the state file, the result
+   sections. Then, still under the lock — the block commits only this epic's folder of the tickets
+   root and the state file, and removes the temporary worktree whether the commit worked or not:
+
+```bash
+F() { "${CLAUDE_PLUGIN_ROOT}/bin/profile" -C <repo> --field "$@" 2>/dev/null; }
+W=<TREE>; TMPW=<TEMPORARY>; E=<epic>; rc=0
+DOCS=(); r=$(F tickets.root); h=$(F docs.handoff.path)
+[ -n "$r" ] && [ "$r" != null ] && [ -e "$W/${r%/}/$E" ] && DOCS+=("${r%/}/$E")
+[ -n "$h" ] && [ "$h" != null ] && [ -e "$W/$h" ] && DOCS+=("$h")
+if [ "${#DOCS[@]}" -gt 0 ] && [ -n "$(git -C "$W" status --porcelain -- "${DOCS[@]}")" ]; then
+  git -C "$W" add -A -- "${DOCS[@]}" && git -C "$W" commit -q -m "<wave documents commit message>" -- "${DOCS[@]}"; rc=$?
+fi
+[ "$rc" -eq 0 ] || echo "WAVE DOCS COMMIT FAILED: fix the cause (hook, signing, user.email), then both blocks again"
+[ "$TMPW" = no ] || git -C <repo> worktree remove --force "$TMPW"
+echo "EXIT=$rc"
+```
+
+   `EXIT=0` — the documents are on the main branch (or there was nothing to commit: a second run).
+   `WAVE DOCS COMMIT FAILED` in a temporary worktree discards the prepared documents with the tree:
+   prepare them again in the next `TREE`; in the main checkout they stay staged there. (Decided
+   without the owner, confirm.) In Silent mode — neither, see the end of this item.
+   The state file (`F docs.handoff`: `path`, `kind`, `check`) is a snapshot; its rules are in
+   skill `/worfy:ship-ticket`, step 11. The wave rewrites only its own epic's lines: what is in
+   progress and what waits for the owner. Do not add a block per wave; the details of the wave
+   go into the result sections of its tickets. The `debt:` lines from the gate verdicts go into
+   the result section of their ticket; the state file gets one line that links there. A wave that
+   closes the epic sorts its debts: those worth doing become tickets of the next epic, the rest
+   stay in the result sections. The closed epic leaves the other sections and becomes one line
+   among the pointers to where the rest lives. The story of the wave goes into the documents PR
+   description, lessons that generalize go where `F lessons` says (with `local-green` the story
+   goes into the documents commit message). Run `F docs.handoff.check`, if the profile sets it,
+   before push. No `docs.handoff` — "the project has no state file".
+   Before the push of a documents PR the session makes by hand (not the one `land` makes: `land` runs the
+   same check itself), run the privacy check of the tickets root in its tree:
+   `node "${CLAUDE_PLUGIN_ROOT}/bin/evidence-check" --changed; echo "EXIT=$?"`. `EXIT=0` — push.
+   `EXIT=1` — fix each finding (a placeholder in place of the value: `~`, `<host>`, `<uuid>`; a new
+   screenshot gets its `scrub:` line once a person has checked it) and do not push until it is 0.
+   `EXIT=2` — the check did not run: no push, and the report says so. In Silent mode the tickets root is
+   outside the repository, and the check finds nothing to check.
+   In Silent mode `ticket` has already written the statuses into the Workflow folder, and the state
+   file, the result sections and the lessons are files there too: the repository gets no documents
+   PR and no documents commit. When the Workflow folder is a git repository of its own, the wave ends
+   with a local commit there, without push (the story of the wave is its message):
+
+```bash
+F() { "${CLAUDE_PLUGIN_ROOT}/bin/profile" -C <repo> --field "$@"; }
+W=$(F _resolved.workflow_folder)
+if git -C "$W" rev-parse --git-dir >/dev/null 2>&1 && [ -z "$(git -C "$W" rev-parse --show-prefix)" ]; then   # its own repository; no path compare: Git Bash spells C:/ and /c/
+  git -C "$W" add -A . && git -C "$W" commit -q -m "<epic>: wave of tickets <NN>, <NN> — statuses, state file"; echo "EXIT=$?"
+else echo "the Workflow folder is not a git repository of its own: the files are saved, nothing to commit"; fi
+```
+
+
+```bash
+"${CLAUDE_PLUGIN_ROOT}/bin/ticket" done <epic> <NN> --pr <N>                  # for each merged ticket (with deploy in the Pipeline — each DEPLOYED one); with local-green — without --pr
+"${CLAUDE_PLUGIN_ROOT}/bin/ticket" done <epic> <NN> --pr <repo>#<N> --pr <repo>#<N>   # a ticket of several repositories: one --pr per Repo: line, once all its PRs are merged
+"${CLAUDE_PLUGIN_ROOT}/bin/ticket" block <epic> <NN> "<reason it was rejected by the gate>"   # for each removed one; the reason in the docs' language
+```
+
+A conflict with the base at any step: the implementer rebases onto the base in its own worktree
+(regenerate the migration with `F numbering.migrations.generate`, do not resolve it by hand), then
+the gate again, then the merge. The next PR is taken after the previous one is merged: CI runs on
+the fresh merge commit. CI does not start on a PR in state `DIRTY`, and the wave's documents
+commit changes ticket files, so open PRs (of the next wave, of a parallel wave, not yet merged)
+become `DIRTY`. So check `mergeStateStatus` and rebase before the rework round and before waiting
+for CI, not after. With `F workflow.ci` `batch` there is no CI to wait for: check `mergeable`
+(`CONFLICTING` — rebase) before the rework round and before the merge.
+
+**Cleanup after the merge.** Once a ticket's PR (and the wave's documents PR) is merged — at once
+`git worktree remove <worktree>` and `git branch -D <branch>`; the verifiers' worktrees too. A
+rework round's tree (`isolation: "worktree"`, section 3) leaves its own branch behind after the
+agent checked the ticket branch out there: delete it too (`git branch -D worktree-agent-<id>`); a
+first round's tree (section 2) the same. With
+`local-green` the same after `MERGED=0` (`git branch -d <branch>` — the branch, with its documents
+commit, is in the main branch by then). A
+worktree stays only for a ticket removed from the wave with an open PR. An old ticket branch in a
+live worktree is not litter but a false signal: worfy reads ticket status from worktree branches
+too, and `claimed` from a merged branch overrides `done` on main (a board once showed "3 in work"
+after the merge).

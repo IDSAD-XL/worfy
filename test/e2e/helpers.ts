@@ -795,9 +795,9 @@ export async function openVersionPopover(window: Page): Promise<Locator> {
   return popover
 }
 /**
- * The View button of view `id` (`canvas`, `session`, `pipeline`, `history` for Runs, `pull-requests`, `acceptance`) in
+ * The View button of view `id` (`canvas`, `session`, `pipeline`, `history` for Runs, `pull-requests`, `acceptance`, `schedules`) in
  * whichever zone the layout puts it — header, rail or footer (src/renderer/shell/ViewZone.tsx, worfy-layout ticket 04).
- * By default Canvas and Session stand in the header, Pull requests and Acceptance on the rail, Pipeline and Runs in the footer.
+ * By default Canvas and Session stand in the header, Pull requests and Acceptance on the rail, Pipeline, Runs and Schedules in the footer.
  */
 export const viewButton = (window: Page, id: string): Locator => window.locator(`[data-view-button="${id}"]`)
 

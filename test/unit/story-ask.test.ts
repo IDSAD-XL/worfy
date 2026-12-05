@@ -4,7 +4,7 @@
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { describe, expect, it, vi } from 'vitest'
-import { readAskAnswer, StoryAsker } from '../../src/main/stories/ask'
+import { ASK_ENDED_KEPT, readAskAnswer, StoryAsker } from '../../src/main/stories/ask'
 import { storySchema, type Story } from '../../src/shared/stories/schema'
 import type { Capabilities } from '../../src/shared/vendors/capabilities'
 
@@ -128,5 +128,63 @@ describe('the answer of the invisible agent', () => {
     await expect(outcome).resolves.toEqual({ status: 'stopped' })
     expect(oneShot).not.toHaveBeenCalled()
     expect(save).not.toHaveBeenCalled()
+  })
+
+  // worfy-polish 201: a window on a Linked machine loses the answer when the link stops waiting; it follows the question
+  // by its id, and the model is not asked again.
+  it('follows a question by its id: while it runs, its end; after its end, how it ended; an unknown id, none', async () => {
+    const save = vi.fn()
+    let reply: (value: { text: string; structured: unknown }) => void = () => undefined
+    let started: () => void = () => undefined
+    const running = new Promise<void>((resolve) => (started = resolve))
+    const oneShot = vi.fn(
+      () =>
+        new Promise<{ text: string; structured: unknown }>((resolve) => {
+          reply = resolve
+          started()
+        }),
+    )
+    const asker = new StoryAsker({ oneShot: () => oneShot, capabilities: () => Promise.resolve(can), runDir: () => '/run', material, commit: () => Promise.resolve(HEAD), save, mkdir: () => undefined })
+    expect(asker.follow('q-1')).toBeNull()
+    const asked = asker.ask(request, () => undefined)
+    const followed = asker.follow('q-1')
+    expect(followed).not.toBeNull()
+    await running
+    reply({ text: '', structured: { answer: 'Cents keep the sum exact.', source: 'story', lines: [] } })
+    const outcome = await asked
+    expect(outcome).toMatchObject({ status: 'answer', answer: { answer: 'Cents keep the sum exact.' } })
+    await expect(followed).resolves.toEqual(outcome)
+    // Ended: followed again, the same outcome, and nothing asked or kept a second time.
+    await expect(asker.follow('q-1')).resolves.toEqual(outcome)
+    expect(oneShot).toHaveBeenCalledTimes(1)
+    expect(save).toHaveBeenCalledTimes(1)
+    expect(asker.follow('q-2')).toBeNull()
+  })
+
+  it('a Stop of a followed question ends it as stopped; the ends of only the last questions are kept', async () => {
+    const asker = new StoryAsker({
+      oneShot: () => (_prompt, options) => new Promise((_resolve, reject) => options.signal?.addEventListener('abort', () => reject(new Error('stopped')))),
+      capabilities: () => Promise.resolve(can),
+      runDir: () => '/run',
+      material,
+      commit: () => Promise.resolve(HEAD),
+      save: vi.fn(),
+      mkdir: () => undefined,
+    })
+    void asker.ask(request, () => undefined)
+    const followed = asker.follow('q-1')
+    expect(asker.stop('q-1')).toBe(true)
+    await expect(followed).resolves.toEqual({ status: 'stopped' })
+    // The ends kept are bounded: once ASK_ENDED_KEPT questions more ended, the first one is not known any more.
+    for (let index = 0; index < ASK_ENDED_KEPT; index++) {
+      const id = `q-more-${String(index)}`
+      const one = asker.ask({ ...request, questionId: id }, () => undefined)
+      asker.stop(id)
+      await one
+    }
+    expect(asker.follow('q-1')).toBeNull()
+    // Exactly ASK_ENDED_KEPT are kept: the oldest of them still answers, as does the newest.
+    await expect(asker.follow('q-more-0')).resolves.toEqual({ status: 'stopped' })
+    await expect(asker.follow(`q-more-${String(ASK_ENDED_KEPT - 1)}`)).resolves.toEqual({ status: 'stopped' })
   })
 })

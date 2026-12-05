@@ -289,7 +289,8 @@ export interface SessionOptionsInput {
   /**
    * The id of a new SDK session (worfy-daily ticket 24): Claude Code starts the conversation under
    * it and writes it to its entry in ~/.claude/sessions before system/init. Ignored with `resume`:
-   * the SDK takes it there only together with forkSession, which worfy never asks for.
+   * the SDK takes it there only together with the option forkSession, which worfy never asks for:
+   * «Fork from here» (fork.ts) copies the transcript first, and the Session resumes the copy.
    */
   sessionId?: string | undefined
   /** Receives Claude Code's stderr, to explain a crash. */
@@ -430,6 +431,11 @@ export interface SessionOptionsInput {
    * the PreToolUse hook refuses a write to Claude memory while no one is at the Session. Absent: no memory guard.
    */
   memoryGuard?: MemoryGuard | undefined
+  /**
+   * The guard of a scheduled run's Session (worfy-schedules ticket 06, push-guard.ts): the PreToolUse hook puts `git push`
+   * and `gh pr create` to the owner, after the memory guard. Absent: none.
+   */
+  pushGuard?: ToolUseGuard | undefined
 }
 
 /**
@@ -957,6 +963,8 @@ export function sessionOptions(input: SessionOptionsInput): Options {
   const guard = eachGuard([
     ...(input.memoryGuard === undefined ? [] : [memoryGuard(input.memoryGuard, input.cwd, input.runtime.platform)]),
     ...(input.kind === 'product' ? [productGuard(input.productFolder ?? null, input.cwd, input.runtime.platform, input.productWrites)] : []),
+    // A scheduled run's push waits for the owner (worfy-schedules ticket 06): last, after every refusal of its own.
+    ...(input.pushGuard === undefined ? [] : [input.pushGuard]),
   ])
   // The cache hooks go next to the PreToolUse hook, never in its place (worfy-limits-ledger ticket 11).
   const hooks = {

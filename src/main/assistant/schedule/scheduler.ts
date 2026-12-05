@@ -96,15 +96,42 @@ export interface CheckRunResult {
   coveredUntil?: number
 }
 
+/** The longest reason of a failed check the marks keep, in characters. */
+export const CHECK_REASON_MAX = 300
+
+/**
+ * A failure of a check whose reason the person may read in Settings (worfy-polish ticket 189): `reason` holds nothing a
+ * source wrote and names no connector of the user but the check's own. The message of any other error may, so the marks
+ * keep OTHER_FAILURE for it, and the console its text.
+ */
+export class CheckFailure extends Error {
+  constructor(
+    message: string,
+    readonly reason: string,
+  ) {
+    super(message)
+    this.name = 'CheckFailure'
+  }
+}
+
+/** The reason of a failure that is no CheckFailure. */
+export const OTHER_FAILURE = 'the check stopped on an error; worfy’s console has its text'
+
 export type CheckRun = (context: CheckRunContext) => Promise<void | CheckRunResult>
 
 /**
  * When a kind last started a run, when the last run that succeeded started, and how many runs failed in a row since
  * (ticket 22; absent — none). A count the schema refuses (a file edited by hand) reads as none, so the file is not set
  * aside for it. A build before ticket 22 reads a mark with `failures` and drops the field: its object schema is not
- * strict, so it does not set the file aside either.
+ * strict, so it does not set the file aside either. `reason` (worfy-polish ticket 189) is why the last of those failures
+ * came; it is there only with `failures`, and is read and dropped by the same rules.
  */
-export const checkMarkSchema = z.object({ startedAt: z.number().optional(), succeededAt: z.number().optional(), failures: z.number().int().min(1).optional().catch(undefined) })
+export const checkMarkSchema = z.object({
+  startedAt: z.number().optional(),
+  succeededAt: z.number().optional(),
+  failures: z.number().int().min(1).optional().catch(undefined),
+  reason: z.string().min(1).max(CHECK_REASON_MAX).optional().catch(undefined),
+})
 export type CheckMark = z.output<typeof checkMarkSchema>
 
 export const checkMarksSchema = z.partialRecord(checkKindSchema, checkMarkSchema)
@@ -213,7 +240,7 @@ export class CheckScheduler {
       entry.seen = { enabled, intervalMinutes }
       const failures = this.readMarks()[kind]?.failures
       if ((turnedOn || newInterval) && failures !== undefined) {
-        this.mark(kind, { failures: undefined })
+        this.mark(kind, { failures: undefined, reason: undefined })
         if (failures >= BACKOFF_AFTER_FAILURES) console.info(`[assistant] the ${kind} check was ${turnedOn ? 'turned on again' : 'given another interval'}: back to its usual interval`)
       }
     }
@@ -254,6 +281,12 @@ export class CheckScheduler {
   /** How many runs of `kind` failed in a row, as the marks keep it (ticket 22); 0 when none did. Settings show it (ticket 15). */
   failures(kind: CheckKind): number {
     return this.readMarks()[kind]?.failures ?? 0
+  }
+
+  /** Why the last run of `kind` failed, as the marks keep it; null when it succeeded, or no reason is known. */
+  failureReason(kind: CheckKind): string | null {
+    const mark = this.readMarks()[kind]
+    return mark?.failures === undefined ? null : (mark.reason ?? null)
   }
 
   private active(): boolean {
@@ -320,14 +353,14 @@ export class CheckScheduler {
     this.mark(kind, { startedAt: now })
     // The run ends once: by its answer or by the time limit, whichever comes first; the other is ignored.
     let ended = false
-    const end = (succeeded: boolean, coveredUntil?: number): void => {
+    const end = (succeeded: boolean, coveredUntil?: number, reason?: string): void => {
       if (ended) return
       ended = true
       this.clearTimer(limit)
       const failures = this.readMarks()[kind]?.failures ?? 0
       // A run that covered only part of its time moves `since` that far, never past its own start.
-      if (succeeded) this.mark(kind, { succeededAt: coveredUntil === undefined ? now : Math.min(now, coveredUntil), failures: undefined })
-      else if (BACKOFF_KINDS.includes(kind)) this.mark(kind, { failures: failures + 1 })
+      if (succeeded) this.mark(kind, { succeededAt: coveredUntil === undefined ? now : Math.min(now, coveredUntil), failures: undefined, reason: undefined })
+      else if (BACKOFF_KINDS.includes(kind)) this.mark(kind, { failures: failures + 1, reason: reason?.slice(0, CHECK_REASON_MAX) })
       entry.running = false
       entry.spread = this.draw()
       this.noteBackoff(kind, entry, succeeded ? 0 : failures + 1, failures)
@@ -335,7 +368,7 @@ export class CheckScheduler {
     }
     const limit = this.setTimer(() => {
       console.warn(`[assistant] the ${kind} check did not end in ${CHECK_RUN_TIMEOUT_MS / MINUTE_MS} minutes: counted as failed`)
-      end(false)
+      end(false, undefined, `the check did not end in ${CHECK_RUN_TIMEOUT_MS / MINUTE_MS} minutes`)
     }, CHECK_RUN_TIMEOUT_MS)
     let result: Promise<void | CheckRunResult>
     try {
@@ -347,7 +380,7 @@ export class CheckScheduler {
       (answer) => end(true, answer?.coveredUntil),
       (error: unknown) => {
         if (!ended) console.warn(`[assistant] the ${kind} check failed: ${error instanceof Error ? error.message : String(error)}`)
-        end(false)
+        end(false, undefined, error instanceof CheckFailure ? error.reason : OTHER_FAILURE)
       },
     )
   }

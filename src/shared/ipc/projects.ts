@@ -15,6 +15,8 @@ export const projectViewSchema = z.object({
   path: z.string().min(1),
   /** The checked-out branch (`HEAD` when detached); null when git cannot read the repository. */
   branch: z.string().nullable(),
+  /** The Project is paused (src/main/projects/pause.ts): worfy starts nothing new in it by itself. Absent while it is not. */
+  paused: z.boolean().optional(),
 })
 export type ProjectView = z.output<typeof projectViewSchema>
 
@@ -97,6 +99,12 @@ export const projectsAdd = invokeChannel(
 
 export const projectsSelect = invokeChannel('projects.select', projectId, projectsStateSchema, 'local')
 
+/**
+ * Pauses the Project or lifts its pause (worfy-polish ticket 183, src/main/projects/pause.ts): on the Machine called,
+ * for every window and every Linked machine. A Linked machine does it only where its access allows changes.
+ */
+export const projectsPause = invokeChannel('projects.pause', z.object({ id: z.string().min(1), paused: z.boolean() }), projectsStateSchema, 'project', 'write')
+
 /** Removes the Project from the list; its data folder stays. */
 export const projectsRemove = invokeChannel('projects.remove', projectId, projectsStateSchema, 'project', 'write')
 
@@ -171,6 +179,19 @@ export const projectsSettingsSet = invokeChannel(
  * "Reset to default" puts into the fields. Main looks for the Harness on every call.
  */
 export const projectsSettingsDefaults = invokeChannel('projects.settings.defaults', z.void(), projectSettingsAnswerSchema, 'project', 'read')
+
+/** A Project's own word list for Masking, in plain text (worfy-prompt-privacy ticket 05). */
+const ownWordsSchema = z.object({ words: z.array(z.string().max(200)).max(1000) })
+
+/**
+ * The own word list of a Project — clients, companies, projects, internal hosts — as Masking hides them
+ * (worfy-prompt-privacy ticket 05). Kept in the Masking store, a 0600 file, never in settings.json (advisor's decision
+ * 6). `local`: the list in plain text is seen in Project settings on this Machine only, never by a Linked machine.
+ */
+export const projectsMaskingWordsGet = invokeChannel('projects.masking.words.get', projectId, ownWordsSchema, 'local')
+
+/** Saves the own word list: each word trimmed, empty ones and repeats left out. Answers the list as saved. `local`, as the read. */
+export const projectsMaskingWordsSet = invokeChannel('projects.masking.words.set', z.object({ id: z.string().min(1), ...ownWordsSchema.shape }), ownWordsSchema, 'local')
 
 /**
  * A screen of a Linked machine shows Project `projectId` of this Machine (null: none any more;
@@ -526,6 +547,7 @@ declare module './channels' {
     'projects.browse': typeof projectsBrowse
     'projects.add': typeof projectsAdd
     'projects.select': typeof projectsSelect
+    'projects.pause': typeof projectsPause
     'projects.remove': typeof projectsRemove
     'projects.removal.preview': typeof projectsRemovalPreview
     'projects.removeProject': typeof projectsRemoveProject
@@ -533,6 +555,8 @@ declare module './channels' {
     'projects.settings.get': typeof projectsSettingsGet
     'projects.settings.set': typeof projectsSettingsSet
     'projects.settings.defaults': typeof projectsSettingsDefaults
+    'projects.masking.words.get': typeof projectsMaskingWordsGet
+    'projects.masking.words.set': typeof projectsMaskingWordsSet
     'projects.hold': typeof projectsHold
     'projects.changed': typeof projectsChanged
     'projects.settings.changed': typeof projectsSettingsChanged

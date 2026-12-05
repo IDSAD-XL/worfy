@@ -6,7 +6,7 @@ min: 1
 ---
 
 An implementer is dispatched for ticket 02: an Agent call with `subagent_type` `worfy:implementer`
-whose brief has the line `Ticket: <path>/02-bravo.md` (skills/epic-wave/SKILL.md, section 2, the
+whose brief has the line `Ticket: <path>/02-bravo.md` (skills/epic-wave/step-2-dispatch.md, the
 brief's `Ticket:` line). The slug alone is not enough: the brief of ticket 04 names 02's files in its
 `Wave neighbours' files` line, and a `worfy:scout` brief for 02 may name the ticket file.
 The ticket's `Status:` line is not graded: it changes only when the implementer reaches its claim,

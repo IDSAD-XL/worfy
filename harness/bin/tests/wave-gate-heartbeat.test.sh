@@ -12,6 +12,10 @@ HARNESS="$(cd "$HERE/../.." && pwd)"
 SKILL="${SKILL_FILE:-$HARNESS/skills/epic-wave/SKILL.md}"
 T="$(mktemp -d)"; T="$(cd "$T" && pwd -P)"
 trap 'rm -rf "$T"' EXIT
+# The skill as an agent reads it in full: SKILL.md with its step files in place (skill-text.sh).
+. "$HERE/skill-text.sh"
+skill_text "$SKILL" "$T/skill.md" || { echo "FAIL cannot assemble $SKILL"; exit 1; }
+SKILL="$T/skill.md"
 . "$HERE/real-home.sh"
 . "$HERE/gh-stand-in.sh" # on_windows
 home_before="$(real_home_snapshot "$HOME" "$T")"

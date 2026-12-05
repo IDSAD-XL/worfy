@@ -5,8 +5,10 @@ import { invoke } from '../ipc'
 import { useFileElsewhere } from '../machines/useFileElsewhere'
 import { revealedNote } from '../toast/revealed'
 import { remarkAutolinkEdges } from './autolink-edges'
+import { CodeBlock } from './CodeBlock'
 import { remarkGithub, textOf, type GithubOptions } from './github'
 import { classifyLink, isWindowsPathLink, linkHost } from './links'
+import { SnippetMessageContext } from './snippet-run'
 import { remarkSoftBreaks } from '../../shared/markdown/soft-breaks'
 import './markdown.css'
 
@@ -27,6 +29,9 @@ import './markdown.css'
 // file that is not a document (`.command`, `.term`, `.app`, `.exe`…) is not opened unasked: main asks
 // "Open", "Show in Finder" or "Cancel", and when it was shown the reason appears next to the link
 // (toast/revealed.ts, worfy-polish ticket 35).
+//
+// A code block has a Copy button (CodeBlock.tsx, worfy-polish ticket 207); the special blocks below have none. With the
+// opt-in prop `runId`, in a Session's chat, a block that is a command also has Run (ticket 208, snippet-run.ts).
 //
 // With the opt-in prop `github` it reads a comment of a pull request as GitHub shows it (worfy-polish ticket 104):
 // `@login` mentions, `#123` references, a ```suggestion block as a suggested change, an image as a link to it, and
@@ -59,6 +64,14 @@ export interface MarkdownProps {
    * default; the Assistant's messages turn it on (worfy-polish ticket 162).
    */
   showLinkHost?: boolean
+  /** The message this text is, by a name that stays: its command blocks have Run where the chat offers it (snippet-run.ts). */
+  runId?: string | undefined
+  /**
+   * Rehype plugins run on the parsed text before it is drawn; none by default. A Session's chat passes the one that
+   * puts the real values of Masking in place of their placeholders (worfy-prompt-privacy ticket 08, transcript-view.ts).
+   * Kept the same between renders by the caller, or the text is parsed again.
+   */
+  rehypePlugins?: Options['rehypePlugins'] | undefined
 }
 
 /** remark plugins: autolink-edges runs last, on the links remark-gfm made. */
@@ -264,7 +277,7 @@ function TaskCheckbox({ node, ...rest }: InputHTMLAttributes<HTMLInputElement> &
   return <input {...rest} aria-label={rest.type === 'checkbox' && name !== undefined && name !== '' ? name : rest['aria-label']} />
 }
 
-export function Markdown({ text, projectId, baseDir, breaks = false, github, story = false, storySelected, storyAside, showLinkHost = false }: MarkdownProps) {
+export function Markdown({ text, projectId, baseDir, breaks = false, github, story = false, storySelected, storyAside, showLinkHost = false, runId, rehypePlugins }: MarkdownProps) {
   const githubRepo = github === undefined ? undefined : github.repo
   const storyLines = useMemo(() => ({ selected: storySelected, aside: storyAside }), [storySelected, storyAside])
   const plugins = useMemo<NonNullable<Options['remarkPlugins']>>(() => {
@@ -293,7 +306,7 @@ export function Markdown({ text, projectId, baseDir, breaks = false, github, sto
         </span>
       ),
       ...(githubRepo === undefined && !story
-        ? {}
+        ? { pre: CodeBlock }
         : {
             pre: ({ node, children }) => {
               const code = node?.children[0]
@@ -305,7 +318,7 @@ export function Markdown({ text, projectId, baseDir, breaks = false, github, sto
                 const meta = code?.type === 'element' ? (code.data as { meta?: unknown } | undefined)?.meta : undefined
                 return <StoryCode text={textOf(code)} meta={typeof meta === 'string' ? meta : ''} />
               }
-              return <pre>{children}</pre>
+              return <CodeBlock node={node}>{children}</CodeBlock>
             },
           }),
     }),
@@ -314,9 +327,11 @@ export function Markdown({ text, projectId, baseDir, breaks = false, github, sto
   return (
     <div className={githubRepo === undefined ? 'w-md' : 'w-md w-md--github'}>
       <StoryLines.Provider value={storyLines}>
-        <ReactMarkdown remarkPlugins={plugins} components={components} urlTransform={keepWindowsPaths}>
-          {text}
-        </ReactMarkdown>
+        <SnippetMessageContext.Provider value={runId ?? null}>
+          <ReactMarkdown remarkPlugins={plugins} rehypePlugins={rehypePlugins} components={components} urlTransform={keepWindowsPaths}>
+            {text}
+          </ReactMarkdown>
+        </SnippetMessageContext.Provider>
       </StoryLines.Provider>
     </div>
   )

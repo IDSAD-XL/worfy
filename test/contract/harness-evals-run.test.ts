@@ -764,6 +764,11 @@ describe('harness/evals/lib/coverage.json: which case checks which rule file', (
       'epic-wave-old-form', 'epic-wave-tickets', 'reviewer-verdict', 'trigger-epic-wave-1', 'trigger-epic-wave-2', 'trigger-epic-wave-not', 'trigger-ship-ticket-not',
       'trigger-tickets-to-tasks-not',
     ])
+    // The step files of epic-wave (worfy-polish 177): the cases whose run reads the file, or a reason.
+    expect(pick('harness/skills/epic-wave/step-1-preflight.md').cases).toEqual(['epic-wave-old-form', 'epic-wave-tickets'])
+    expect(pick('harness/skills/epic-wave/step-2-dispatch.md').cases).toEqual(['epic-wave-old-form', 'epic-wave-tickets'])
+    expect(pick('harness/skills/epic-wave/step-3-verification-gate.md').cases).toEqual(['epic-wave-old-form', 'epic-wave-tickets', 'reviewer-verdict'])
+    expect(pick('harness/skills/epic-wave/step-4-land.md').cases).toEqual([])
     // The trigger cases of orchestrator-rules take their two moments from the pointers of orchestrator.md (worfy-harness-eval 14).
     expect(pick('harness/hooks/rules/orchestrator.md').cases).toEqual(['status-block', 'trigger-orchestrator-rules-1', 'trigger-orchestrator-rules-2'])
     expect(pick('harness/hooks/inject-rules.mjs').cases).toEqual(['compaction-state', 'status-block'])

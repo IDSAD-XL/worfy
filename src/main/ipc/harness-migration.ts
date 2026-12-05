@@ -29,9 +29,11 @@ export function planOptions(): Omit<PlanOptions, 'pluginState'> {
     harnessHome: harnessHome(env),
     claudeJson: claudeJsonPath(env, home),
     userHome: commandEnv.HOME ?? homedir(),
-    // The bridge of this build (ticket 15 puts it into the .app; on Windows the .mjs that node runs,
-    // worfy-windows ticket 13); a dev build has none of its own.
-    bridgeScript: app.isPackaged ? bridgeFile(process.platform, process.resourcesPath) : null,
+    // The bridge in the Harness home (on Windows the .mjs that node runs, worfy-windows ticket 13),
+    // copied there from the .app's Resources (ticket 15 puts it there) by the move
+    // (worfy-harness-standalone ticket 04); a dev build has none of its own.
+    bridgeScript: app.isPackaged ? bridgeFile(process.platform, harnessHome(env)) : null,
+    bridgeSource: app.isPackaged ? process.resourcesPath : null,
     offered: installOffered({ packaged: app.isPackaged, env }),
     env: { ...commandEnv },
   }
@@ -51,7 +53,7 @@ export function migrationConfirmationText(summary: MigrationSummary): { message:
     `${summary.removed} files and folders of the old Harness leave ~/.claude.`,
     summary.hooks > 0 ? `${summary.hooks} hook records leave settings.json.` : null,
     summary.sections > 0 ? `${summary.sections} sections leave CLAUDE.md.` : null,
-    summary.statusLine ? 'The status line runs the bridge of this build.' : null,
+    summary.statusLine ? 'The status line runs the bridge of this build, copied into the Harness home.' : null,
     summary.qmd ? 'The qmd record leaves .claude.json.' : null,
     summary.moved > 0 ? `${summary.moved} Profiles and state folders move into the Harness home.` : null,
     '',

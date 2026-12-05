@@ -1,6 +1,6 @@
 ---
 name: product-ideas
-description: Suggest three to five product ideas for what to build next, each with whom it is for, why now, a cost in tickets and how to tell it worked, at least one of them against the current roadmap, and put each on the topic's Mind map. Use when the product owner asks for ideas, "what next", "what should we build", or "what are we missing".
+description: Use when the product owner asks for ideas, "what next", "what should we build" or "what are we missing". Suggests 3 to 5 product ideas, at least one against the roadmap, on the Mind map.
 ---
 
 # Product ideas

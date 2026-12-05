@@ -4,6 +4,7 @@
 // window is windowOpener over a stand-in of Electron whose page follows the service's redirects, so the request hook
 // of the real window code catches the redirect. Through the proxy (src/main/integrations/proxy.ts) a Session's tool
 // call meets an expired token, a refresh and a refused refresh. No real service, no real token, no Electron.
+import { EventEmitter } from 'node:events'
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs'
 import { rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
@@ -41,13 +42,18 @@ let clients: Client[]
 let logged: string[]
 /** The partitions sign-in windows opened on, and the ones Sign out cleared. */
 let windows: string[]
+/** The partitions of the sign-in windows worfy destroyed. */
+let destroyedWindows: string[]
+/** Whether the service's page refuses the sign-in. */
+let pageRefuses: boolean
 let cleared: string[]
 /** Every access and refresh token the store kept at some point: what must not leak. */
 let seen: Set<string>
 
 /**
  * A stand-in of Electron's session and BrowserWindow: loadURL follows the page's redirects as a browser does and asks
- * the partition's request hook before each one; a cancelled request stops there.
+ * the partition's request hook before each one; a cancelled request stops there. As in Electron, the window's own
+ * `hide` listener throws once the window is destroyed, and destroy() ends with a late `hide`, as macOS may send it.
  */
 function fakeElectron(): WindowElectron {
   const hooks = new Map<string, ((details: { url: string }, callback: (response: { cancel?: boolean }) => void) => void) | null>()
@@ -55,8 +61,12 @@ function fakeElectron(): WindowElectron {
     session: { fromPartition: (partition) => ({ webRequest: { onBeforeRequest: (listener) => void hooks.set(partition, listener) } }) },
     BrowserWindow: class {
       private destroyed = false
+      private readonly events = new EventEmitter()
       readonly webContents = {}
       constructor(private readonly options: Record<string, unknown>) {
+        this.events.on('hide', () => {
+          if (this.destroyed) throw new TypeError('Object has been destroyed')
+        })
         windows.push((options.webPreferences as { partition: string }).partition)
       }
       async loadURL(url: string): Promise<void> {
@@ -67,17 +77,30 @@ function fakeElectron(): WindowElectron {
           const cancelled = await new Promise<boolean>((resolve) => (hook === null || hook === undefined ? resolve(false) : hook({ url: next }, (response) => resolve(response.cancel === true))))
           if (cancelled) throw new Error('ERR_BLOCKED_BY_CLIENT')
           const answer = await fetch(next, { redirect: 'manual' })
+          const asked = new URL(next).searchParams
+          if (pageRefuses) {
+            next = `${asked.get('redirect_uri')}?error=access_denied&state=${asked.get('state')}`
+            continue
+          }
           const location = answer.headers.get('location')
           if (location === null) return
           next = new URL(location, next).toString()
         }
       }
-      on(): void {}
+      on(event: string, listener: () => void): void {
+        this.events.on(event, listener)
+      }
+      removeAllListeners(event: string): void {
+        this.events.removeAllListeners(event)
+      }
       isDestroyed(): boolean {
         return this.destroyed
       }
       destroy(): void {
         this.destroyed = true
+        destroyedWindows.push((this.options.webPreferences as { partition: string }).partition)
+        this.events.emit('closed')
+        this.events.emit('hide')
       }
     },
   }
@@ -89,6 +112,8 @@ beforeEach(async () => {
   stub = await startOAuthStub()
   store = new IntegrationStore(join(data, 'integrations'))
   windows = []
+  destroyedWindows = []
+  pageRefuses = false
   cleared = []
   clients = []
   seen = new Set()
@@ -203,6 +228,20 @@ describe('sign-in with OAuth', () => {
     expect(stub.authorizations[0]?.scope).toBe('read write delete admin')
     expect(stub.tokenRequests.map((entry) => entry.outcome)).toEqual(['issued'])
     expect(windows).toEqual([])
+  })
+
+  it('a sign-in that succeeded and one the service refused each destroy their window, and the late `hide` of it ends neither', async () => {
+    const id = addOAuth('Acme — client A')
+    await oauth.signIn(id)
+    expect(destroyedWindows).toEqual([partitionOf(id)])
+    pageRefuses = true
+    await expect(oauth.signIn(id)).rejects.toThrow(/the service did not sign you in: access_denied/u)
+    expect(windows).toEqual([partitionOf(id), partitionOf(id)])
+    expect(destroyedWindows).toEqual(windows)
+    // Nothing of the refused sign-in is left: the next one opens.
+    pageRefuses = false
+    await oauth.signIn(id)
+    expect(destroyedWindows).toHaveLength(3)
   })
 
   it('refuses a redirect that brings the service’s refusal, and keeps no token', async () => {

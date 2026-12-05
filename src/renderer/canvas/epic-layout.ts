@@ -39,8 +39,11 @@ export const MIN_FRAME_WIDTH = 520
  * Autopilot runs, 517.5 px while one runs over this Epic ("Stop autopilot" and "⋯"), the widest.
  * (453 px on 2026-10-06, before the Stop and "⋯" buttons and the kind icon.) Plus 90 px since worfy-code-stories
  * ticket 10: the "Code story" action button (10 letters of 12 px, 8 px padding each side, its border) and its 10 px gap.
+ * Plus 72 px since worfy-ticket-path ticket 06: the "Returns" action button (7 letters of 12 px, 8 px padding each
+ * side, its border) and its 10 px gap; without them the Epic's name was cut on macOS (epic-frame.spec.ts:858,
+ * node-kinds.spec.ts:109).
  */
-export const HEADER_CHROME_WIDTH = 625
+export const HEADER_CHROME_WIDTH = 697
 /** One character of the Epic's name in the header: 18 px monospace, 0.6 em. */
 export const NAME_CHAR_WIDTH = 11
 export const PROGRESS_SEGMENTS = 12
@@ -155,6 +158,16 @@ export interface CardContext {
    * (`limitsLinesOf` of badges/limits-share.ts): such a card draws the chip of its share of the week on a line of its own.
    */
   limits?: Readonly<Record<string, true>> | undefined
+  /**
+   * The Tickets an agent works on now (worfy-agent-activity ticket 06), by `<epic>/<num>` (useTicketsWithAgentLine of
+   * ticket-agent-line.ts): such a card draws the agent's status line under its title.
+   */
+  agentLines?: Readonly<Record<string, true>> | undefined
+  /**
+   * The returns of the Tickets whose paths main's reader has read (worfy-ticket-path ticket 04), by `<epic>/<num>`
+   * (useTicketReturns): such a card draws `↺N` on its stepper, wider than `↺`.
+   */
+  returns?: Readonly<Record<string, number>> | undefined
 }
 
 export const routeKey = (blocker: number, blocked: number): string => `${blocker}->${blocked}`
@@ -281,6 +294,8 @@ export function cardHeights(tickets: readonly LayoutTicket[], columns: EpicColum
       sideEffects: cards.sideEffects?.[`${t.epic}/${t.num}`] === true,
       changes: showsChanges(t),
       limits: cards.limits?.[`${t.epic}/${t.num}`] === true,
+      agentLine: cards.agentLines?.[`${t.epic}/${t.num}`] === true,
+      returns: cards.returns?.[`${t.epic}/${t.num}`],
     })
     heights.set(t.num, height)
   }

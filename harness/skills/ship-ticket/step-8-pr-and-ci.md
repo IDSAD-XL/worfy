@@ -13,7 +13,8 @@ result section in the Workflow folder. With `F attribution` `off` there is no at
 **The Code story of the PR comes first.** With `F code_stories.pr` `on` the PR of a ticket carries its Code story,
 committed on the branch before `gh pr create` (in Silent mode it stays in the Workflow folder): `land` does not merge
 the PR without it or with a red `story-check`. An implementer writes it at its step 6 (`implementer-finish.md`); a
-session that opens the PR itself writes it now.
+session that opens the PR itself writes it now. A PR that only adds or changes plain files in the folders of
+`F code_stories.exempt_paths` needs no story.
 Read `${CLAUDE_PLUGIN_ROOT}/skills/ship-ticket/story-pr.md` before `gh pr create` when `F code_stories.pr` prints `on` and the story is not on the branch yet: where it lies, what it says, how `story-check` checks it.
 
 ```bash
@@ -119,17 +120,21 @@ waiting for CI. A wave's documents commit changes ticket files — after it the 
 usually `DIRTY`. What else the change must fix so that CI does not turn red after the merge —
 `rules.md`.
 
-Wait for CI with one long command, not frequent polling: an agent has a limited number of turns,
-and a merge was cut off twice in the middle of CI. The Bash call has timeout 600000; if it did not
-finish waiting, repeat the same command:
+Wait for CI with one command in the background, not frequent polling: the Bash call has
+`run_in_background: true` and `timeout: 7200000`, the turn ends, and the end of the command arrives as
+a notification. In the foreground it would hold the turn, and the person's message with it: the guard
+refuses it there. The command reached its limit, or the session died while it waited — start it again:
 
 ```bash
 sha=$(gh pr view <N> --json headRefOid --jq .headRefOid)
 id=$(gh run list --branch <branch> --limit 10 --json databaseId,headSha \
        --jq "[.[] | select(.headSha==\"$sha\")][0].databaseId")
 if [ -z "$id" ]; then echo "NO RUN"; else
-  set -o pipefail; gh run watch "$id" --exit-status --compact --interval 30 | tail -n 5; echo "EXIT=$?"; fi
+  gh run watch "$id" --exit-status --compact --interval 60; echo "EXIT=$?"; fi
 ```
+
+No `tail` after that wait: what it prints every minute shows an Autopilot run that it is alive (a
+background command silent for an hour stops the run). Of its output read the last lines only.
 
 `NO RUN` is not red CI: the run has not been created yet, or the PR is `DIRTY` (see above), or the
 PR changes only paths the project's CI skips (`paths-ignore` in the workflow, usually documents).

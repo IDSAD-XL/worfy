@@ -1,6 +1,6 @@
 ---
 name: overnight-fix-loop
-description: An autonomous overnight run over the modules of any registered project — adversarial tests, fixing until green, mutation testing, review, merging each module into the night branch, one PR into the main branch in the morning. Takes the module layout, commands, GitHub account and deploy from the profile (`${CLAUDE_PLUGIN_ROOT}/bin/profile`). Manual invocation only, for the night — `/worfy:overnight-fix-loop <modules>` or `claude -p`; asks the user no questions.
+description: Use by hand only, for the night ("/worfy:overnight-fix-loop" or `claude -p`). Tests, fixes and reviews modules unattended, one PR in the morning.
 disable-model-invocation: true
 ---
 
@@ -257,7 +257,9 @@ The implementer returns the PR number and stops there: the merge is the orchestr
 
 ### 1h. Merging the module — done by the orchestrator
 
-Checks and merge — three separate commands, no pipe between them:
+Checks and merge — three separate commands, no pipe between them. The first waits: start it with
+`run_in_background: true` and `timeout: 7200000`, end the turn, and go on at its notification (the session died — start
+it again):
 
 ```bash
 gh pr checks <N> --watch --fail-fast; echo "EXIT=$?"
@@ -315,7 +317,8 @@ this list — an entry in `FAILURE.md` and the morning report, the module's work
 ## 2. Integrating the night — one PR into the main branch, left open until morning
 
 The queue is empty or the time budget is used up — first write `OVERNIGHT-REPORT.md` (section 3), which also
-serves as the PR body; then open the PR of the night branch and wait for the checks:
+serves as the PR body; then open the PR of the night branch and wait for the checks, with `run_in_background: true`
+and `timeout: 7200000` (the end arrives as a notification; after a session break only the last line again):
 
 ```bash
 F() { "${CLAUDE_PLUGIN_ROOT}/bin/profile" --field "$@"; }
@@ -331,7 +334,7 @@ triage in the morning: fixing at night what is green module by module but red to
 
 With `F workflow.ci` `batch` the PR gets no checks, and `gh pr checks` is not run. The night gets one CI run, on
 the night branch: the CI file and the `wave-gate ci` block of skill `/worfy:epic-wave`, section 4, "Batch CI on the
-main branch", with `overnight/<date>` in place of `<main branch>`; then its wait block. The report gets the run's
+main branch" in `step-4-push-run-and-batch-ci.md`, with `overnight/<date>` in place of `<main branch>`; then its wait block. The report gets the run's
 URL and its result instead of the checks; a red run is triaged in the morning the same way.
 
 ## 3. Morning report
@@ -349,6 +352,9 @@ What is left for the human is to confirm the merge. After their "yes" — two co
 ```bash
 gh pr merge <N> --merge --delete-branch      # module commits stay separate; --squash if one is needed
 ```
+
+The check waits for CI: start it with `run_in_background: true` and `timeout: 7200000`, and end the turn (the session
+died — start it again):
 
 ```bash
 F() { "${CLAUDE_PLUGIN_ROOT}/bin/profile" --field "$@"; }
@@ -379,7 +385,8 @@ The four labels are what worfy parses; the values are in `F language.reports`.
 
 With no human at the terminal any permission request stops `-p`, and `--permission-mode dontAsk` answers
 it with a refusal — the same stop; hence `--dangerously-skip-permissions`. The ceiling is money: `claude` has no flag for the number of turns.
-Run from the project root: that is how `profile` finds the profile.
+Run from the project root: that is how `profile` finds the profile. Before Claude Code 2.1.292 a `-p` run stopped a
+background command when its turn ended: there the waits for CI run in the foreground.
 
 ```bash
 cd <project root> && claude -p "/worfy:overnight-fix-loop <module dir> <module dir> until 06:30" \

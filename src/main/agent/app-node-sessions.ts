@@ -28,6 +28,23 @@ import { SessionSettingsStore } from './session-settings'
 
 let shared: NodeSessions | null = null
 
+type VendorSessions = (projectRoot: RegistryRoot) => Promise<KnownSessions>
+let sources: { claude: ClaudeHomeRegistry; known: Record<VendorId, VendorSessions> } | null = null
+
+/** One registry of the Claude home: an unchanged transcript is read once. */
+function sessionSources(): { claude: ClaudeHomeRegistry; known: Record<VendorId, VendorSessions> } {
+  if (sources === null) {
+    const claude = new ClaudeHomeRegistry({ home: claudeHome() })
+    sources = { claude, known: vendorSessions(claude) }
+  }
+  return sources
+}
+
+/** What `vendor` knows of a Project's Sessions, as the rule of Resume learns it: for Run at a code block (worfy-polish ticket 208). */
+export function knownSessions(vendor: VendorId, projectRoot: RegistryRoot): Promise<KnownSessions> {
+  return sessionSources().known[vendor](projectRoot)
+}
+
 /**
  * The Vendors whose sign-in the first-run check already demands (spec decision 6: the first release
  * needs Claude Code): New session does not start a process of theirs only to ask it again.
@@ -41,7 +58,7 @@ const SIGNED_IN_AT_FIRST_RUN: ReadonlySet<VendorId> = new Set(['claude'])
  * Codex again only when it is older than CODEX_SESSIONS_POLL_MS; which thread still runs in a terminal
  * Codex does not tell (spec decision 9).
  */
-function vendorSessions(claude: ClaudeHomeRegistry): Record<VendorId, (projectRoot: RegistryRoot) => Promise<KnownSessions>> {
+function vendorSessions(claude: ClaudeHomeRegistry): Record<VendorId, VendorSessions> {
   const codex = appCodexSessions((root) => claude.roots({ path: root, local: true }))
   return {
     claude: (projectRoot) => claude.sessions(projectRoot),
@@ -55,14 +72,13 @@ function vendorSessions(claude: ClaudeHomeRegistry): Record<VendorId, (projectRo
 /** The app's Node Sessions, made on first use. */
 export function sharedNodeSessions(): NodeSessions {
   if (shared === null) {
-    const claude = new ClaudeHomeRegistry({ home: claudeHome() })
-    const known = vendorSessions(claude)
+    const { claude } = sessionSources()
     shared = new NodeSessions({
       layout: layoutStore(),
       projectPath: (projectId) => projectStore().get(projectId).path,
       defaultVendor: (projectId) => readProjectSettings(projectStore().dataDir(projectStore().get(projectId).id)).defaultVendor,
       vendorRefusal: signInRefusal((vendor) => vendorDriver(vendor).account, { trusted: SIGNED_IN_AT_FIRST_RUN }),
-      vendorSessions: (vendor, projectRoot) => known[vendor](projectRoot),
+      vendorSessions: knownSessions,
       registry: sharedRegistry(),
       // The same file as the Orchestrators' (app-orchestrators.ts): one per Project, keyed by Node id.
       settings: new SessionSettingsStore((projectId) => projectStore().dataDir(projectStore().get(projectId).id)),
@@ -76,6 +92,7 @@ export function sharedNodeSessions(): NodeSessions {
       },
       productEnded: (projectId) => void appSaveSignal().signal(projectId),
       narrator: (emit) => appNarrator(emit),
+      fork: { copier: (vendor) => vendorDriver(vendor).history.fork, live: (sessionId) => sharedRegistry().find(sessionId) },
     })
   }
   return shared

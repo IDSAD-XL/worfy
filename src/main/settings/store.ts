@@ -13,7 +13,8 @@
 // a file edited by hand — reads as not chosen, and the rest of the file stays. `autopilotBudget`
 // (worfy-throughput ticket 41) is kept the same way, and so is `autopilotRun` (the default Run mode and
 // the Start window, worfy-resource-planner ticket 04); a window whose edges meet in the file reads as
-// not chosen, and a change that would make them meet is refused. `autoUpdate` ("Update automatically",
+// not chosen, and a change that would make them meet is refused. `scheduleLimits` (the Limits thresholds of scheduled
+// runs, worfy-schedules ticket 04) is kept as `autopilotBudget` is; a `week` of null is a choice: off. `autoUpdate` ("Update automatically",
 // worfy-update ticket 03) is on in a file written before it existed, as `memoryIndicator` is.
 // `epicsOlderAfter` (worfy-polish ticket 98) is absent until the person picks a threshold in Settings → General; one
 // this version does not know reads as not chosen.
@@ -35,6 +36,8 @@
 // Settings → Updates, kept only once chosen; absent or not a boolean reads as off.
 // `prInboxNotify` and `prInboxDigest` (worfy-pr-inbox ticket 07) are the switches of Settings → Pull requests, kept
 // only once chosen; absent or not a boolean reads as on.
+// `backgroundWhileScheduled` and `startAtSignIn` (worfy-schedules ticket 11) are the Windows switches of Settings →
+// General, kept only once chosen; absent or not a boolean reads as off.
 // `assistantSchedule` (worfy-assistant ticket 04) is read, merged and compared by src/shared/assistant/schedule/settings.ts,
 // and `assistant` (worfy-assistant ticket 15) by src/shared/assistant/settings.ts.
 // `viewButtons` (worfy-layout ticket 02) is the View button layout, absent until the person moves a button
@@ -42,6 +45,9 @@
 // repairViewButtons (src/shared/layout/view-buttons.ts): an unknown id is dropped, a missing one goes
 // to the end of its default zone, the wrong shape is the default layout — never an unreadable file.
 // A build without a view that a newer build added keeps the layout without it on its next write.
+// `projectPanel` (worfy-project-panel ticket 03) holds the width and the fold of the Project panel, kept only once
+// chosen: a width in the file is clamped as the sidebar's, and one of the wrong type, like a fold that is not a
+// boolean, reads as not chosen while the rest of the file stays.
 //
 // The file is read once, on first use; the store then answers from memory and every write puts the
 // whole state back. An edit of the file made outside worfy (by hand, or by an agent's shell command)
@@ -66,6 +72,7 @@ import {
   autoUpdateOf,
   clampAutoCompactWindow,
   clampScale,
+  clampProjectPanelWidth,
   clampSidebarWidth,
   defaultAppSettings,
   INTERFACE_SCALE_DEFAULT,
@@ -76,6 +83,7 @@ import {
   autopilotBudgetChoiceSchema,
   autopilotRunChoiceSchema,
   guideLanguageSchema,
+  scheduleThresholdsChoiceSchema,
   productSessionSplitSchema,
   START_WINDOW_SAME_HOURS,
   startWindowValid,
@@ -188,6 +196,13 @@ const appSettingsFileSchema = z.object({
     .transform(({ mode, windowFrom, windowTo }) => (startWindowValid({ windowFrom, windowTo }) ? { mode, windowFrom, windowTo } : { mode }))
     .optional()
     .catch(undefined),
+  scheduleLimits: z
+    .object({
+      fiveHour: scheduleThresholdsChoiceSchema.shape.fiveHour.catch(undefined),
+      week: scheduleThresholdsChoiceSchema.shape.week.catch(undefined),
+    })
+    .optional()
+    .catch(undefined),
   guideLanguage: guideLanguageSchema.optional().catch(undefined),
   // Each entry on its own: one that is not a Project id with Shadow or On is dropped, so it reads as Off.
   autoApproval: z
@@ -211,6 +226,12 @@ const appSettingsFileSchema = z.object({
   prInboxDigest: z.boolean().optional().catch(undefined),
   // Repaired, never refused: an id another build wrote is dropped, a missing one goes back to its zone.
   viewButtons: z.unknown().transform(repairViewButtons).optional().catch(undefined),
+  backgroundWhileScheduled: z.boolean().optional().catch(undefined),
+  startAtSignIn: z.boolean().optional().catch(undefined),
+  projectPanel: z
+    .object({ width: z.number().transform(clampProjectPanelWidth).optional().catch(undefined), collapsed: z.boolean().optional().catch(undefined) })
+    .optional()
+    .catch(undefined),
   revision: z.number().int().nonnegative().default(0),
 })
 
@@ -234,6 +255,15 @@ function prInboxChoice(current: Pick<AppSettings, 'prInboxNotify' | 'prInboxDige
   const notify = patch.prInboxNotify ?? current.prInboxNotify
   const digest = patch.prInboxDigest ?? current.prInboxDigest
   return { ...(notify === undefined ? {} : { prInboxNotify: notify }), ...(digest === undefined ? {} : { prInboxDigest: digest }) }
+}
+
+type BackgroundFields = Pick<AppSettings, 'backgroundWhileScheduled' | 'startAtSignIn'>
+
+/** The two Windows switches of Settings → General after `patch` (worfy-schedules ticket 11): each one chosen, the others absent (off). */
+function backgroundChoice(current: BackgroundFields, patch: BackgroundFields = {}): BackgroundFields {
+  const background = patch.backgroundWhileScheduled ?? current.backgroundWhileScheduled
+  const signIn = patch.startAtSignIn ?? current.startAtSignIn
+  return { ...(background === undefined ? {} : { backgroundWhileScheduled: background }), ...(signIn === undefined ? {} : { startAtSignIn: signIn }) }
 }
 
 type ArchiveChoice = AppSettings['sessionArchive']
@@ -267,6 +297,16 @@ function budgetChoice(current: BudgetChoice, patch?: BudgetChoice): Pick<AppSett
   const reservePercent = patch?.reservePercent ?? current?.reservePercent
   if (enabled === undefined && reservePercent === undefined) return {}
   return { autopilotBudget: { ...(enabled === undefined ? {} : { enabled }), ...(reservePercent === undefined ? {} : { reservePercent }) } }
+}
+
+type ThresholdsChoice = AppSettings['scheduleLimits']
+
+/** The thresholds of scheduled runs after `patch`, with only the chosen ones, or nothing while none is; null is the week chosen off. */
+function thresholdsChoice(current: ThresholdsChoice, patch?: ThresholdsChoice): Pick<AppSettings, 'scheduleLimits'> {
+  const fiveHour = patch?.fiveHour ?? current?.fiveHour
+  const week = patch?.week === undefined ? current?.week : patch.week
+  if (fiveHour === undefined && week === undefined) return {}
+  return { scheduleLimits: { ...(fiveHour === undefined ? {} : { fiveHour }), ...(week === undefined ? {} : { week }) } }
 }
 
 type RunChoice = AppSettings['autopilotRun']
@@ -304,6 +344,18 @@ function productSessionChoice(current: AppSettings['productSession'], patch?: Ap
   const liveSummary = patch?.liveSummary ?? current?.liveSummary
   if (split === undefined && liveSummary === undefined) return {}
   return { productSession: { ...(split === undefined ? {} : { split }), ...(liveSummary === undefined ? {} : { liveSummary }) } }
+}
+
+/**
+ * The Project panel after `patch`: a field left out kept, a width brought into range and null taking it back to
+ * the default; nothing while neither a width nor a fold is chosen.
+ */
+function projectPanelChoice(current: AppSettings['projectPanel'], patch?: AppSettingsPatch['projectPanel']): Pick<AppSettings, 'projectPanel'> {
+  const patched = patch?.width
+  const width = patched === undefined ? current?.width : patched === null ? undefined : clampProjectPanelWidth(patched)
+  const collapsed = patch?.collapsed ?? current?.collapsed
+  if (width === undefined && collapsed === undefined) return {}
+  return { projectPanel: { ...(width === undefined ? {} : { width }), ...(collapsed === undefined ? {} : { collapsed }) } }
 }
 
 /** One window and whether the person chose it. */
@@ -354,9 +406,12 @@ function copy(settings: AppSettings): AppSettings {
     ...sleepChoice(settings.browserSleep),
     ...budgetChoice(settings.autopilotBudget),
     ...runChoice(settings.autopilotRun),
+    ...thresholdsChoice(settings.scheduleLimits),
     ...(settings.guideLanguage === undefined ? {} : { guideLanguage: settings.guideLanguage }),
     ...productSessionChoice(settings.productSession),
+    ...projectPanelChoice(settings.projectPanel),
     ...prInboxChoice(settings),
+    ...backgroundChoice(settings),
     ...modesChoice(settings.autoApproval),
     ...continuesChoice(settings.autoContinue),
     ...viewButtonsField(settings.viewButtons),
@@ -390,9 +445,12 @@ function merge(current: AppSettings, patch: AppSettingsPatch, now: number): AppS
     ...sleepChoice(current.browserSleep, patch.browserSleep),
     ...budgetChoice(current.autopilotBudget, patch.autopilotBudget),
     ...runChoice(current.autopilotRun, patch.autopilotRun),
+    ...thresholdsChoice(current.scheduleLimits, patch.scheduleLimits),
     ...guideLanguageAfter(current.guideLanguage, patch.guideLanguage),
     ...productSessionChoice(current.productSession, patch.productSession),
+    ...projectPanelChoice(current.projectPanel, patch.projectPanel),
     ...prInboxChoice(current, patch),
+    ...backgroundChoice(current, patch),
     // Never from the patch: setAutoApproval() is the one way to change a mode.
     ...modesChoice(current.autoApproval),
     // Nor Auto-continue: setAutoContinue() is the one way to change it.
@@ -443,11 +501,17 @@ function same(a: AppSettings, b: AppSettings): boolean {
     a.autopilotRun?.mode === b.autopilotRun?.mode &&
     a.autopilotRun?.windowFrom === b.autopilotRun?.windowFrom &&
     a.autopilotRun?.windowTo === b.autopilotRun?.windowTo &&
+    a.scheduleLimits?.fiveHour === b.scheduleLimits?.fiveHour &&
+    a.scheduleLimits?.week === b.scheduleLimits?.week &&
     a.guideLanguage === b.guideLanguage &&
     a.productSession?.split === b.productSession?.split &&
     a.productSession?.liveSummary === b.productSession?.liveSummary &&
+    a.projectPanel?.width === b.projectPanel?.width &&
+    a.projectPanel?.collapsed === b.projectPanel?.collapsed &&
     a.prInboxNotify === b.prInboxNotify &&
     a.prInboxDigest === b.prInboxDigest &&
+    a.backgroundWhileScheduled === b.backgroundWhileScheduled &&
+    a.startAtSignIn === b.startAtSignIn &&
     a.autoCompactWindow.orchestrator === b.autoCompactWindow.orchestrator &&
     a.autoCompactWindow.other === b.autoCompactWindow.other &&
     autoCompactWindowChosen(a, 'orchestrator') === autoCompactWindowChosen(b, 'orchestrator') &&

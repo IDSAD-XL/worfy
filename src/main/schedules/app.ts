@@ -1,0 +1,88 @@
+// The Schedules in the running app (worfy-schedules ticket 05): the scheduled runs (run.ts, ticket 06) over the app's
+// store, Projects, Limits, git, approval policy, Sessions on the Canvas, attention core and notifications, and the
+// scheduler (scheduler.ts) over main's clock and the system's sleep. src/main/index.ts starts it after the attention
+// core, whose items it raises, and stops it on will-quit.
+import { join } from 'node:path'
+import { sharedRegistry } from '../agent/app-registry'
+import { sharedNodeSessions } from '../agent/app-node-sessions'
+import { agentEnv } from '../agent/env'
+import { appAttentionCore } from '../assistant/core/app'
+import { scheduleAttention, scheduleAttentionResolved } from '../assistant/core/sources'
+import { KeepAwake, electronPowerDeps } from '../autopilot/power'
+import { appNow } from '../clock'
+import { notifySchedule } from '../notify'
+import { readPaused } from '../projects/pause'
+import { projectStore } from '../projects/store'
+import { autoApprovalMode } from '../settings/store'
+import { dataRoot, harnessHome } from '../storage/paths'
+import { openScheduleApproval, scheduleTempsDir } from './approval'
+import { mayStart } from './limits'
+import { canvasRunSessions, gitRun, gitWorktrees, ScheduledRuns, type GitRun } from './run'
+import { followPower, ScheduleScheduler, type PowerEvents } from './scheduler'
+import { consentHolds, scheduleStore } from './store'
+
+/** git in the login shell's environment, as the Sessions get it: the ssh agent and the keys a fetch needs. */
+const shellGit: GitRun = async (cwd, args) => gitRun((await agentEnv()).env)(cwd, args)
+
+let runs: ScheduledRuns | null = null
+
+/** The scheduled runs of the app; made on first use. Run now (ticket 08) starts its run here too. */
+export function appScheduledRuns(): ScheduledRuns {
+  runs ??= new ScheduledRuns({
+    store: scheduleStore(),
+    project: (projectId) => {
+      const project = projectStore().find(projectId)
+      return project === undefined ? null : { name: project.name, root: project.path }
+    },
+    // The exact id the Schedule was accepted with: no Vendor lists its models before a Session of it starts.
+    model: (schedule) => Promise.resolve(schedule.model),
+    consentHolds: (schedule, model) => consentHolds(schedule, model),
+    mayStart: (schedule) => mayStart(schedule),
+    // A folder that is never made: no hook of the repository runs from a git command of a run.
+    worktrees: gitWorktrees({ git: shellGit, noHooks: join(scheduleTempsDir(dataRoot()), 'no-hooks') }),
+    approval: async ({ projectId, root, worktree, run }) =>
+      openScheduleApproval({ root, worktree, run, dataDir: dataRoot(), harnessHome: harnessHome(), shellEnv: (await agentEnv()).env, sessions: sharedRegistry(), mode: () => autoApprovalMode(projectId) }),
+    startSession: canvasRunSessions(sharedNodeSessions()),
+    attention: {
+      raise: (item) => {
+        const core = appAttentionCore()
+        if (core !== null) scheduleAttention(core, item)
+      },
+      resolve: (scheduleId, projectId) => {
+        const core = appAttentionCore()
+        if (core !== null) scheduleAttentionResolved(core, scheduleId, projectId)
+      },
+    },
+    notify: notifySchedule,
+    now: appNow,
+  })
+  return runs
+}
+
+/** Whether the Project is paused; one this Machine does not list is not: its run says «Project not found». */
+function projectPaused(projectId: string): boolean {
+  const store = projectStore()
+  return store.find(projectId) !== undefined && readPaused(store.dataDir(projectId))
+}
+
+/** Starts the scheduler of the app and follows `power`; answers the function that stops both. */
+export function startSchedules(power: PowerEvents): () => void {
+  const store = scheduleStore()
+  const scheduler = new ScheduleScheduler({
+    store,
+    runs: appScheduledRuns(),
+    projectPaused,
+    keepAwake: () => new KeepAwake(electronPowerDeps(), 'prevent-app-suspension'),
+    now: appNow,
+    onChange: (listener) => {
+      store.on('changed', listener)
+      return () => store.off('changed', listener)
+    },
+  })
+  const stopPower = followPower(scheduler, power)
+  scheduler.start()
+  return () => {
+    scheduler.stop()
+    stopPower()
+  }
+}

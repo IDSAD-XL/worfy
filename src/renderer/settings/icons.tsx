@@ -25,6 +25,7 @@ const GLYPHS: Record<SettingsIconName, ReactElement> = {
   chat: <Icon name="chat" size={SIZE} />,
   list: <Icon name="list" size={SIZE} />,
   pr: <Icon name="pr" size={SIZE} />,
+  clock: <Icon name="clock" size={SIZE} />,
   // The Assistant's own mark.
   spark: <Spark size={SIZE} />,
   // Two sliders with their knobs: the app's own settings.

@@ -497,6 +497,8 @@ export function sdkQueryFactory(
       ...(product ? { kind: 'product' as const, productFolder: folder, productWrites: productWritesFor(request, productWriteList) } : {}),
       // A Session that starts without a person writes no Claude memory while no one is at it (worfy-memory ticket 02).
       ...(request.unattended === true ? { memoryGuard: memoryGuardFor(request, { ...environment.env, ...request.environment }) } : {}),
+      // A scheduled run's push waits for the owner (worfy-schedules ticket 06).
+      ...(request.pushGuard === undefined ? {} : { pushGuard: request.pushGuard }),
     })
     request.processEnv?.(options.env ?? environment.env)
     const handle = query({ prompt: request.prompt, options }) as QueryHandle
@@ -527,7 +529,9 @@ function fakeOptionsFromEnv(env: NodeJS.ProcessEnv): FakeQueryOptions {
     // WORFY_AGENT_REGISTRY=1: each fake Claude Code writes its entry to <WORFY_CLAUDE_HOME>/sessions, as the real one does.
     registryHome: env.WORFY_AGENT_REGISTRY === '1' ? env.WORFY_CLAUDE_HOME : undefined,
     // A Product Session's guard, which Claude Code would run before canUseTool (worfy-polish ticket 82).
-    preToolUse: (request) => (request.kind === 'product' ? productHooks(request).then(fakePreToolUse) : undefined),
+    // A scheduled run's push guard too (worfy-schedules ticket 06): an e2e run meets the owner's question.
+    preToolUse: (request) =>
+      request.kind === 'product' ? productHooks(request).then(fakePreToolUse) : request.pushGuard !== undefined ? Promise.resolve(fakePreToolUse(toolUseHooks(undefined, request.pushGuard))) : undefined,
     ...(env.WORFY_AGENT_MCP_ALLOWLIST === 'profile' ? { mcpAllowlist: async (request: QueryRequest) => profileAllowlist(request.cwd, definedOnly(await harnessScriptEnv())) } : {}),
     // The Project's Integrations, through the app's proxy as a real Session gets them (worfy-integrations ticket 08).
     integrations: async (request) => {

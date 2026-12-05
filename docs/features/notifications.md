@@ -56,8 +56,11 @@ one. The note waits for its window's page for up to 30 seconds, and after that a
 
 ### Toasts
 
-Toasts stand at the right edge of a window, above everything else in it, the Settings window included. Each has a Dismiss
-button.
+Toasts stand at the right edge of a window, above everything else in it, the Settings window included. While the window
+shows the Orchestrator's Session view, outside focus mode, they stand at the right edge of its conversation instead,
+left of the Project panel or of its strip, and of the panel opened over the conversation, but never so far that a toast
+leaves the window: in a narrow window they then overlap that panel ([Sessions](sessions.md), "Project panel"). Each has
+a Dismiss button.
 
 | Kind | Stays | Buttons |
 |---|---|---|

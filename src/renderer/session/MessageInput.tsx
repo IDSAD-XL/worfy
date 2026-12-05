@@ -1,5 +1,6 @@
 import { useEffect, useImperativeHandle, useLayoutEffect, useRef, useState, type ChangeEvent, type ClipboardEvent, type KeyboardEvent, type ReactNode, type Ref } from 'react'
 import type { Attachment, AttachResult } from '../../shared/agent/attachments'
+import type { MessageMaskingChoice } from '../../shared/ipc/agent'
 import { SHORTCUTS } from '../../shared/shortcuts'
 import { invoke, windowMachine } from '../ipc'
 import { writeAction } from '../projects/read-only'
@@ -12,6 +13,9 @@ import { attachFiles as attachFilesIn, roomFor, takeAttached, type FileKind } fr
 import { CacheLine } from './CacheLine'
 import { dropRefusal } from './chat-drop'
 import { composerItems } from './composer/index'
+import { MaskedPieceMenu, MaskingBoundary, MaskSelection } from './composer/Masking'
+import { MaskingSheet } from './MaskingSheet'
+import { insertAt, opensSheet, pieceAt, useInputMasking, useMaskingPreview, type HeldPaste, type MaskedPiece } from './composer/masking-input'
 import { formatSize } from './attachment-format'
 import { clearDraft, useDraft } from './drafts'
 import { composerHint } from './hints'
@@ -60,11 +64,21 @@ import { useSlashMenu } from './SlashMenu'
 // Over the field, once the Session's prompt cache is gone (a pause longer than it lives, a model switch), a line says
 // what the next message re-reads (CacheLine.tsx, worfy-limits-ledger ticket 11). It asks nothing: the message goes
 // as typed.
+//
+// Masking (composer/Masking.tsx, worfy-prompt-privacy ticket 06): a pasted text is masked in main before it is put in,
+// so the field and its draft hold placeholders, not the values; the shield stands on Send. A click on a placeholder
+// opens its menu (Send as is, Always mask), a selection offers Mask, and Preview for the model shows over the field
+// what the driver gets. The send carries the shield's level and the placeholders sent as is, then forgets them. A paste
+// from LONG_PASTE characters opens the review sheet first (MaskingSheet.tsx, ticket 07), which puts it in or nothing.
+// Under the attachments stand the boundary hints (MaskingBoundary, ticket 09): a pasted image is not checked, and a
+// file named with `@` is read by the agent itself, without Masking.
 
 /** A message as the field sends it. */
 export interface OutgoingMessage {
   text: string
   attachments: Attachment[]
+  /** The shield's level and the placeholders sent as is (composer/Masking.tsx); none when the person chose nothing. */
+  masking?: MessageMaskingChoice
 }
 
 export interface MessageInputProps {
@@ -108,8 +122,10 @@ const MAX_HEIGHT = 200
 /** The items of the bar's two lines (composer/index.ts): the hint line's, and the controls line's. */
 const hintItems = composerItems.filter((item) => item.line === 'hint')
 const controlItems = composerItems.filter((item) => item.line === 'controls')
-/** The items a Product Session's field keeps, in one line. */
-const productItems = composerItems.filter((item) => !PRODUCT_SESSION_HIDDEN_COMPOSER_ITEMS.includes(item.id))
+/** The items on the Send button, over its corner: the Masking shield. */
+const sendItems = composerItems.filter((item) => item.line === 'send')
+/** The items a Product Session's field keeps, in one line; its send group keeps the send items. */
+const productItems = composerItems.filter((item) => item.line !== 'send' && !PRODUCT_SESSION_HIDDEN_COMPOSER_ITEMS.includes(item.id))
 
 /** An attachment shown as a chip; `key` tells two attachments of one name apart. */
 export interface Chip {
@@ -200,6 +216,13 @@ export function MessageInput({ nodeId, sessionId, busy, history, recipient, draf
   // On a read-only screen (worfy-link ticket 25) the field is off as when no Session runs, and says why.
   const readOnly = useReadOnly()
   const disabled = sessionId === null || readOnly !== null
+  const masking = useInputMasking(sessionId)
+  const preview = useMaskingPreview(sessionId, text, masking)
+  // The masked piece whose menu is open; it closes when the piece leaves the field.
+  const [piece, setPiece] = useState<MaskedPiece | null>(null)
+  const openPiece = piece !== null && text.includes(piece.placeholder) ? piece : null
+  // A long paste the review sheet holds (MaskingSheet.tsx): nothing of it is in the field yet.
+  const [held, setHeld] = useState<HeldPaste | null>(null)
 
   // Grows with the text up to MAX_HEIGHT.
   useLayoutEffect(() => {
@@ -332,9 +355,12 @@ export function MessageInput({ nodeId, sessionId, busy, history, recipient, draf
     changeChips(() => [])
     setAt(null)
     sendingCount.current = attached.length
-    const failure = await onSend({ text: message, attachments: attached.map((chip) => chip.attachment) })
+    const choice = masking.choice()
+    const failure = await onSend({ text: message, attachments: attached.map((chip) => chip.attachment), ...(choice === undefined ? {} : { masking: choice }) })
     sendingCount.current = 0
     setSending(false)
+    // Sent: the next message goes by the Project's Masking again, nothing in it as is. Not sent: the choices stay with the text.
+    if (failure === null) masking.reset()
     if (failure !== null) {
       // Not sent: the text and the attachments come back so nothing is lost.
       setText((current) => (current === '' ? message : current))
@@ -376,10 +402,42 @@ export function MessageInput({ nodeId, sessionId, busy, history, recipient, draf
   const onPaste = (event: ClipboardEvent<HTMLTextAreaElement>) => {
     if (disabled) return
     const images = [...event.clipboardData.files].filter((file) => file.type.startsWith('image/'))
-    // Text pastes as text; only a pasted image becomes an attachment.
-    if (images.length === 0) return
+    // Text pastes as text, masked first (composer/Masking.tsx); only a pasted image becomes an attachment.
+    if (images.length === 0) {
+      if (!masking.ready) return
+      const pasted = event.clipboardData.getData('text/plain')
+      if (pasted === '') return
+      // The real text never reaches the field, nor so its draft: main masks it, and the masked text is put in. The
+      // selection goes at once; what the person types meanwhile stays, after the paste.
+      event.preventDefault()
+      const { selectionStart: start, selectionEnd: end } = event.currentTarget
+      // A long one waits in the review sheet, the selection with it: the sheet puts it in, or nothing.
+      if (sessionId !== null && opensSheet(pasted, masking)) {
+        setHeld({ text: pasted, start, end })
+        return
+      }
+      if (start !== end) {
+        placeCaret.current = start
+        setText((current) => current.slice(0, start) + current.slice(end))
+      }
+      void masking.paste(pasted).then((masked) => {
+        const caretNow = field.current?.selectionStart ?? start
+        placeCaret.current = caretNow >= start ? caretNow + masked.length : caretNow
+        setText((current) => insertAt(current, start, masked))
+        setAt(null)
+      })
+      return
+    }
     event.preventDefault()
     void attachFiles(images, 'pasted')
+  }
+
+  /** A click inside a placeholder of the field opens its menu (variant A of the Masking prototype). */
+  const onFieldClick = () => {
+    readCaret()
+    const element = field.current
+    if (!masking.ready || element === null || element.selectionStart !== element.selectionEnd) return
+    setPiece(pieceAt(element.value, element.selectionStart))
   }
 
   useImperativeHandle(ref, () => ({
@@ -408,9 +466,71 @@ export function MessageInput({ nodeId, sessionId, busy, history, recipient, draf
   const items = (shown: typeof composerItems) =>
     shown.map(({ id, Component }) => (
       <span key={id} className="w-composer__item" data-item={id}>
-        <Component sessionId={sessionId} busy={busy} text={text} setText={edit} />
+        <Component sessionId={sessionId} busy={busy} text={text} setText={edit} masking={masking} />
       </span>
     ))
+  // Masking of the field: the shield sits on Send, over its corner, so the send group keeps its width (variant C of the
+  // prototype; test/e2e/session-controls.spec.ts); Mask for a selection stands outside the group; the preview and a
+  // masked piece's menu over the field.
+  const withShield = (button: ReactNode) => (
+    <span className="w-masking__on-send">
+      {button}
+      {sendItems.map(({ id, Component }) => (
+        <span key={id} className="w-masking__badge" data-item={id}>
+          <Component sessionId={sessionId} busy={busy} text={text} setText={edit} masking={masking} />
+        </span>
+      ))}
+    </span>
+  )
+  const maskSelection = (
+    <MaskSelection
+      text={text}
+      start={caret}
+      end={caretEnd}
+      masking={masking}
+      update={(change) => {
+        setText(change)
+        setAt(null)
+      }}
+      onError={setError}
+    />
+  )
+  const boundary = <MaskingBoundary text={text} images={chips.some((chip) => chip.attachment.kind === 'image')} masking={masking} />
+  const maskingPreview =
+    preview === null ? null : (
+      <div className="w-masking__preview" data-testid="masking-preview" aria-label="Preview for the model">
+        <div className="w-masking__row">
+          <span className="w-masking__heading">Preview for the model: the message goes so</span>
+          <button type="button" className="w-masking__action" onClick={() => masking.setPreview(false)}>
+            Back to the text
+          </button>
+        </div>
+        <pre className="w-masking__preview-text w-mono" data-testid="masking-preview-text">
+          {preview}
+        </pre>
+      </div>
+    )
+  const sheet =
+    held === null || sessionId === null ? null : (
+      <MaskingSheet
+        key={held.text}
+        sessionId={sessionId}
+        paste={held}
+        masking={masking}
+        onClose={() => {
+          setHeld(null)
+          field.current?.focus()
+        }}
+        onInsert={(inserted) => {
+          setHeld(null)
+          placeCaret.current = held.start + inserted.length
+          setText((current) => insertAt(current.slice(0, held.start) + current.slice(held.end), held.start, inserted))
+          setAt(null)
+          field.current?.focus()
+        }}
+      />
+    )
+  const pieceMenu = openPiece === null ? null : <MaskedPieceMenu key={openPiece.placeholder} piece={openPiece} masking={masking} anchor={field} onClose={() => setPiece(null)} />
   const interruptButton = busy ? (
     <button type="button" className="w-session__button" data-testid="input-interrupt" {...writeAction(readOnly, onInterrupt)}>
       <StopIcon />
@@ -471,13 +591,15 @@ export function MessageInput({ nodeId, sessionId, busy, history, recipient, draf
       rows={1}
       value={text}
       disabled={disabled}
+      // A long paste in the review sheet (MaskingSheet.tsx) goes in place of the selection: the text waits for it.
+      readOnly={held !== null}
       onChange={(event) => {
         edit(event.target.value)
         readCaret(event.target)
       }}
       onSelect={() => readCaret()}
       onKeyUp={() => readCaret()}
-      onClick={() => readCaret()}
+      onClick={onFieldClick}
       onKeyDown={onKeyDown}
       onPaste={onPaste}
     />
@@ -493,14 +615,19 @@ export function MessageInput({ nodeId, sessionId, busy, history, recipient, draf
         <div className="w-composer__anchor">
           {slash.element}
           {attachments}
+          {boundary}
+          {maskingPreview}
+          {pieceMenu}
+          {sheet}
           <div className="w-composer__line" data-line="product">
             {attach}
             {items(productItems)}
             <div className="w-composer__box" data-disabled={disabled || undefined} data-testid="message-input-box">
               {fieldElement}
             </div>
+            {maskSelection}
             <span className="w-composer__send-group" data-testid="input-send-group">
-              {productSendButton}
+              {withShield(productSendButton)}
             </span>
           </div>
         </div>
@@ -515,12 +642,16 @@ export function MessageInput({ nodeId, sessionId, busy, history, recipient, draf
       <CacheLine sessionId={sessionId} busy={busy} />
       <div className="w-composer__anchor">
         {slash.element}
+        {sheet}
         <div
           className="w-composer__box"
           data-disabled={disabled || undefined}
           data-testid="message-input-box"
         >
           {attachments}
+          {boundary}
+          {maskingPreview}
+          {pieceMenu}
           {fieldElement}
           <div className="w-composer__bar">
             {/* The hint line: attach, the hints, the items that stand there (the MCP chip, the context meter, the queue) and Interrupt. */}
@@ -528,6 +659,7 @@ export function MessageInput({ nodeId, sessionId, busy, history, recipient, draf
               {attach}
               <span className="w-composer__hint w-mono">{composerHint()}</span>
               <span className="w-composer__spacer" />
+              {maskSelection}
               {items(hintItems)}
               {interruptButton}
             </div>
@@ -538,7 +670,7 @@ export function MessageInput({ nodeId, sessionId, busy, history, recipient, draf
                 <span className="w-composer__hint w-composer__send-hint" data-reserve={busy ? 'Return to send' : 'Return to queue'}>
                   <span>{busy ? 'Return to queue' : 'Return to send'}</span>
                 </span>
-                {sendButton}
+                {withShield(sendButton)}
               </span>
             </div>
           </div>

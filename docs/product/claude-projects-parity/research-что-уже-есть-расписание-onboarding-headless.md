@@ -232,8 +232,8 @@ Ticket-ов.
 | Пункт | Что есть (страница, Epic или Ticket, состояние) | Настоящий пробел | Прежнее решение, которое задевает |
 |---|---|---|---|
 | Повторяющиеся поправки и сбои → предложенные правки Harness, Skill, Hook или test | База уроков: каждый сбой сначала записывается как инцидент в «Итог» Ticket-а (`docs/lessons/README.md:91-92`). Вывод инцидента — test, hook или eval case (`:102`). Класс «Правило Harness или prompt-а»: механическое — hook и его test; нужно суждение модели — eval case; правка текста — только PR в `harness/` (`:57`). Skill retro запускает только человек (`harness/skills/retro/SKILL.md:4`); он предлагает улучшения окружения агента и показывает их человеку (`:7`, `:15-25`). Dislike Assistant-а пишет правило в его память; правила видны в Settings и удаляются (`docs/features/assistant.md:121-125`, `:280-281`). | Сборщика повторяющихся поправок по всем Session-ам и Run-ам нет. Retro разбирает одну Session. | Epic `worfy-lessons-loop` (сигналы трудностей копятся, по кнопке Session готовит PR с lessons) отложен: «Вернуться после этих двух Epic-ов» — `worfy-stuck-agents` и `worfy-limits-ledger` (`competitors/README.md:595-596`, `:863-865`). Ни один из двух не закрыт. |
-| Проверка на воспроизводимых задачах | План `worfy-harness-eval`: срабатывание всех 21 skill-а, пилот worfy-harness 52, 12 новых case-ов по риску, результаты в git, `--changed` по PR (`docs/product/harness-eval/map.md:52-54`). Пилот сравнивает worfy в обычной работе и в Autopilot с Claude Code без plugin-а; задачи публичные, прогон может повторить любой (`docs/product/harness-eval/drafts/worfy-harness-eval.md:51-55`). | Сегодня оба набора eval-ов запускаются только руками на Mac владельца. Outcome-пилот ни разу не запускался (`docs/product/harness-eval/research-текущие-eval-ы.md:8`, `:11`). | Не найдено. |
-| Одобрение владельца, никаких автономных правок политики | Case или фраза, упавшие в двух полных прогонах подряд, — Ticket в worfy-polish. Убрать или слить skill решает владелец (`docs/product/harness-eval/map.md:60-61`). Запрещено добавлять правило prompt-а без проверки, что оно что-то меняет (`docs/lessons/README.md:114-115`). Догадка в инциденте или уроке запрещена (`:116`). | Нет: правило уже такое. | Совпадает с предложением. |
+| Проверка на воспроизводимых задачах | План `worfy-harness-eval`: срабатывание всех 21 skill-а, пилот worfy-harness 52, 12 новых case-ов по риску, результаты в git, `--changed` по PR (`docs/product/harness-eval/map.md:52-54`). Пилот сравнивает worfy в обычной работе и в Autopilot с Claude Code без plugin-а; задачи публичные, запуск может повторить любой (`docs/product/harness-eval/drafts/worfy-harness-eval.md:51-55`). | Сегодня оба набора eval-ов запускаются только руками на Mac владельца. Outcome-пилот ни разу не запускался (`docs/product/harness-eval/research-текущие-eval-ы.md:8`, `:11`). | Не найдено. |
+| Одобрение владельца, никаких автономных правок политики | Case или фраза, упавшие в двух полных запусках подряд, — Ticket в worfy-polish. Убрать или слить skill решает владелец (`docs/product/harness-eval/map.md:60-61`). Запрещено добавлять правило prompt-а без проверки, что оно что-то меняет (`docs/lessons/README.md:114-115`). Догадка в инциденте или уроке запрещена (`:116`). | Нет: правило уже такое. | Совпадает с предложением. |
 | Память вкл. и выкл., курируемые варианты; принятые исходы и цена | Сравнение «с Harness / без» есть только у case-а compaction-state (`docs/product/harness-eval/research-текущие-eval-ы.md:10`). Ablation runs — кандидат после Ticket-а 52 (`competitors/README.md:751`). | Сравнения по памяти нет. | Личная память пользователя не входит в Harness (`docs/roadmap.md:461-462`): чтение памяти как входа — новое решение. |
 
 **Выводы.**
@@ -305,10 +305,10 @@ Users should not surrender familiar conveniences when migrating» (`proposal:7`)
 
 - Факты о Claude Code — desktop, cloud sessions, Projects, scheduled tasks, Remote Control, auto memory — взяты из досье
   от 2026-11-13. С текущей документацией Anthropic они не сверены: сеть не открывалась.
-- Работает ли `claude setup-token` с Session-ами worfy через Agent SDK на host-е без экрана. Не хватает пробы на
+- Работает ли `claude setup-token` с Session-ами worfy через Agent SDK на host-е без экрана. Не хватает проверки на
   отдельной машине.
-- Может ли worfy работать на сервере без открытого окна. Пакета для Linux нет (`docs/features/README.md:71-72`); проба
-  не делалась.
+- Может ли worfy работать на сервере без открытого окна. Пакета для Linux нет (`docs/features/README.md:71-72`);
+  проверка не делалась.
 - Как Linked machine отвечает на запрос разрешения (permission prompt) Session-а. Вывод сделан по
   `docs/features/sessions.md:371`; код не читался.
 - Кто запускает skill `continuous-audit` «in scheduled runs». Вызова в worfy нет; внешний планировщик нигде не записан.

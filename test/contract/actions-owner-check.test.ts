@@ -21,6 +21,7 @@ import { actionsHandlers } from '../../src/main/ipc/actions'
 import { appUrlMatcher, registerIpc } from '../../src/main/ipc/index'
 import { LayoutStore } from '../../src/main/layout/store'
 import { createLinkIpc, LinkPeer, readOnlyRefusal } from '../../src/main/link/ipc-adapter'
+import { MaskingStore } from '../../src/main/masking/store'
 import { failureReason, IPC_CHANNEL_PREFIX, type IpcResult } from '../../src/shared/ipc/channels'
 import type { AccessLevel } from '../../src/shared/ipc/link'
 import { defaultActionTemplates } from '../../src/shared/projects/action-templates'
@@ -119,10 +120,16 @@ interface AfterOpen {
  * runs between the Orchestrator's open and the rest of the click, `afterCheck` between the service's check of the item
  * and the send: a Session closing, a Run of Autopilot starting.
  */
-async function harness(options: { template?: string; autopilot?: boolean; afterOpen?: (at: AfterOpen) => void; afterCheck?: (at: AfterOpen) => void } = {}) {
+async function harness(options: { template?: string; autopilot?: boolean; afterOpen?: (at: AfterOpen) => void; afterCheck?: (at: AfterOpen) => void; ownWords?: string[] } = {}) {
   const calls: FakeCall[] = []
   const releases = new FakeReleases()
-  const registry = new SessionRegistry(fakeQueryFactory({ scriptsDir: scripts(), script: 'held', record: (call) => calls.push(call), releases }))
+  // `ownWords`: Masking on in the Project (worfy-prompt-privacy ticket 03), with that own word list.
+  const ownWords = options.ownWords
+  const masking =
+    ownWords === undefined
+      ? null
+      : { settings: (cwd: string) => (cwd === repo ? { level: 'secrets' as const, ownWords } : null), store: new MaskingStore(join(scratch, 'masking.json')), copiesDir: join(scratch, 'masked') }
+  const registry = new SessionRegistry(fakeQueryFactory({ scriptsDir: scripts(), script: 'held', record: (call) => calls.push(call), releases }), undefined, undefined, {}, null, masking)
   registries.push(registry)
   const orchestrators = new Orchestrators({
     layout: new LayoutStore((projectId) => join(scratch, 'data', projectId), { delayMs: 0 }),
@@ -217,6 +224,15 @@ describe('actions.ownerCheck (worfy-acceptance ticket 03)', () => {
     expect(result).toMatchObject({ ok: true, value: { text, delivery: 'sent' } })
     await vi.waitFor(() => expect(h.messages()).toEqual([text]))
     expect(readSentDecisions(dataDir).map((each) => each.verdict)).toEqual(['pass'])
+    h.releases.release('turn')
+  })
+
+  it("with Masking on, the Epic's name reaches the Orchestrator unmasked, though it is a word of the own list (worfy-prompt-privacy 03)", async () => {
+    const h = await harness({ ownWords: ['demo'] })
+    const result = await h.invoke({ ...DECISION, verdict: 'pass', sha: '-', words: '' })
+    const text = "/worfy:owner-check demo 03 2 pass mac stable -\n\nOwner's words:"
+    expect(result).toMatchObject({ ok: true, value: { text, delivery: 'sent' } })
+    await vi.waitFor(() => expect(h.messages()).toEqual([text]))
     h.releases.release('turn')
   })
 

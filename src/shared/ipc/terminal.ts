@@ -19,10 +19,17 @@
 // clicks.
 //
 // `terminal.open` may name a command (worfy-harness ticket 19): main types it into the shell it
-// starts, once the shell has started. Only the commands of TERMINAL_COMMANDS are accepted, so the
-// renderer still never names a program of its own; opening a shell that already runs types nothing.
+// starts, once the shell has started. Only the commands of TERMINAL_COMMANDS are accepted, so over
+// `terminal.open` the renderer still never names a program of its own; opening a shell that already
+// runs types nothing. The one channel that takes a command from the renderer is `terminal.snippet.run`.
+//
+// The Snippet terminals (worfy-polish ticket 208): Run at a code block of a chat. A shell of its own per block, run by
+// main (src/main/terminal/snippets.ts) over channels of their own. All of them are `local`: a Linked machine never runs
+// a command here; a Card and an agent have no IPC at all. The caller names the Session and the block and gives the
+// block's text; the folder and the shell are main's to choose.
 import { z } from 'zod'
 import { terminalShellSettingSchema } from '../projects/action-templates'
+import { RUN_COMMAND_LIMIT, runnableText } from '../terminal/snippet'
 import { eventChannel, invokeChannel } from './channels'
 
 /** The `kind` of a Terminal Node in the Layout. */
@@ -160,6 +167,65 @@ export const terminalExit = eventChannel(
 /** A new shell started for the terminal (Restart on some screen); a view showing the old exit opens again. */
 export const terminalStarted = eventChannel('terminal.started', z.object({ ...terminalRef, pid: z.number().int().positive() }), 'project', 'read')
 
+/** A code block of a chat: `snippetId` names the message and the block's place in it. */
+export const snippetRefSchema = z.object({
+  projectId: z.string().min(1),
+  sessionId: z.string().min(1).max(200),
+  snippetId: z.string().min(1).max(300),
+})
+export type SnippetRef = z.output<typeof snippetRefSchema>
+
+const shellExit = z.object({ exitCode: z.number().int(), signal: z.number().int().nullable() })
+
+export const snippetTerminalSchema = z.object({
+  snippetId: z.string().min(1),
+  command: z.string(),
+  /** Which run of the block this is: Run again starts another. */
+  run: z.number().int().positive(),
+  /** Null while it runs. */
+  exit: shellExit.nullable(),
+})
+export type SnippetTerminal = z.output<typeof snippetTerminalSchema>
+
+/** Runs the text of a block in a new shell in the Session's folder; does nothing while the block's shell runs. */
+export const terminalSnippetRun = invokeChannel(
+  'terminal.snippet.run',
+  snippetRefSchema.extend({ command: z.string().max(RUN_COMMAND_LIMIT).refine(runnableText, 'the text holds characters the block does not show'), cols: cells, rows: cells }),
+  z.void(),
+  'local',
+)
+
+/** The kept output of a block's terminal, to draw it; starts nothing. The shell takes the size of the caller's view. */
+export const terminalSnippetAttach = invokeChannel(
+  'terminal.snippet.attach',
+  snippetRefSchema.extend({ cols: cells, rows: cells }),
+  z.object({ run: z.number().int().positive(), replay: z.string(), end: z.number().int().nonnegative(), sizes: z.array(replaySizeSchema) }).superRefine(sizesInOrder),
+  'local',
+)
+
+/** Keys typed in a block's terminal, or with `reply` an answer of the view to the program, as `terminal.input` has them. */
+export const terminalSnippetInput = invokeChannel('terminal.snippet.input', snippetRefSchema.extend({ data: z.string().min(1).max(1_000_000), reply: z.boolean().optional() }), z.void(), 'local')
+
+export const terminalSnippetResize = invokeChannel('terminal.snippet.resize', snippetRefSchema.extend({ cols: cells, rows: cells }), z.void(), 'local')
+
+/** Ctrl+C; the second call ends the shell. The output stays. */
+export const terminalSnippetStop = invokeChannel('terminal.snippet.stop', snippetRefSchema, z.void(), 'local')
+
+/** Ends the shell and forgets its output. */
+export const terminalSnippetClose = invokeChannel('terminal.snippet.close', snippetRefSchema, z.void(), 'local')
+
+/** The terminals of a Session not closed yet: a window that comes back draws them again. */
+export const terminalSnippetList = invokeChannel('terminal.snippet.list', snippetRefSchema.omit({ snippetId: true }), z.array(snippetTerminalSchema), 'local')
+
+export const terminalSnippetOutput = eventChannel(
+  'terminal.snippet.output',
+  snippetRefSchema.extend({ run: z.number().int().positive(), data: z.string(), end: z.number().int().nonnegative() }),
+  'local',
+)
+
+/** A terminal of the Session started, exited or was closed; all of its terminals. */
+export const terminalSnippetChanged = eventChannel('terminal.snippet.changed', snippetRefSchema.omit({ snippetId: true }).extend({ terminals: z.array(snippetTerminalSchema) }), 'local')
+
 declare module './channels' {
   interface IpcContract {
     'terminal.open': typeof terminalOpen
@@ -171,5 +237,14 @@ declare module './channels' {
     'terminal.output': typeof terminalOutput
     'terminal.exit': typeof terminalExit
     'terminal.started': typeof terminalStarted
+    'terminal.snippet.run': typeof terminalSnippetRun
+    'terminal.snippet.attach': typeof terminalSnippetAttach
+    'terminal.snippet.input': typeof terminalSnippetInput
+    'terminal.snippet.resize': typeof terminalSnippetResize
+    'terminal.snippet.stop': typeof terminalSnippetStop
+    'terminal.snippet.close': typeof terminalSnippetClose
+    'terminal.snippet.list': typeof terminalSnippetList
+    'terminal.snippet.output': typeof terminalSnippetOutput
+    'terminal.snippet.changed': typeof terminalSnippetChanged
   }
 }

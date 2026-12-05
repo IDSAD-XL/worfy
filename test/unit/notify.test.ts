@@ -119,7 +119,7 @@ vi.mock('../../src/main/ipc/pipeline', async () => {
   return { stageHub }
 })
 
-const { MATCH_KEY_TTL_MS, NOTIFY_INTERVAL_MS, NoteDisplay, Notifier, RECEIVED_LIMIT, TicketNotes, ticketRecipients, appWaitsSources, GateQueueNotices, electronDeps, electronNotifyDeps, electronWindowNoteDeps, installGateQueueNotifications, installNotifications, followAppLinkPauses, installPairingPauseNotes, openNote, pairingPauseNoteBody } = await import('../../src/main/notify')
+const { MATCH_KEY_TTL_MS, NOTIFY_INTERVAL_MS, NoteDisplay, Notifier, RECEIVED_LIMIT, TicketNotes, ticketRecipients, appWaitsSources, GateQueueNotices, electronDeps, electronNotifyDeps, electronWindowNoteDeps, installGateQueueNotifications, installNotifications, notifySchedule, followAppLinkPauses, installPairingPauseNotes, openNote, pairingPauseNoteBody } = await import('../../src/main/notify')
 const { GATE_QUEUE_INTERVAL_MS, waitingPrs } = await import('../../src/main/github/gate-queue')
 const { NORMAL_WINDOWS, quietWindows } = await import('../../src/main/quiet-windows')
 const { app: electronApp } = await import('electron')
@@ -265,6 +265,23 @@ describe('Notifier', () => {
     h.wait(NOTIFY_INTERVAL_MS)
     h.notifier.sessionEvent('s1', permission('git push origin main'))
     expect(h.shown[1]?.note).toEqual({ title: 'alpha', body: 'Needs permission: Bash git push origin main', sessionId: 's1', projectRoot: null })
+  })
+
+  it('stays quiet for a Session a scheduled run drives, and shows the run\'s own note (worfy-schedules ticket 06)', () => {
+    const shown: Note[] = []
+    const runs = new Set(['run-session'])
+    const notifier = new Notifier({ focused: () => false, show: (note) => shown.push(note), open: () => undefined, now: () => 1_000_000 }, undefined, (id) => runs.has(id))
+    notifier.sessionEvent('run-session', init('/Users/test/alpha'))
+    notifier.sessionEvent('run-session', result())
+    notifier.sessionEvent('run-session', permission())
+    notifier.sessionEvent('run-session', question())
+    expect(shown).toEqual([])
+    notifier.scheduleNote({ title: 'Nightly audit', body: 'Failed in alpha: API Error: 500', sessionId: 'run-session' })
+    expect(shown).toEqual([{ title: 'Nightly audit', body: 'Failed in alpha: API Error: 500', sessionId: 'run-session', projectRoot: null }])
+    runs.delete('run-session')
+    notifier.sessionEvent('other', init('/Users/test/beta'))
+    notifier.sessionEvent('other', result())
+    expect(shown).toHaveLength(2)
   })
 
   it('sends one notification per Session in 10 s, each Session on its own', () => {
@@ -537,6 +554,50 @@ describe('Electron notifications', () => {
       electronNotifyDeps.show({ title: 'alpha', body: 'Done', sessionId: 's1', projectRoot: null }, () => undefined)
     })
     expect(electron.shown).toEqual([{ title: 'alpha', body: 'Done' }])
+  })
+
+  it('a scheduled run (worfy-schedules ticket 06): its Session gives no note of its own; its notes show, with or without a Session', async () => {
+    const { markRunSession, unmarkRunSession } = await import('../../src/main/schedules/run-sessions')
+    let sink: ((sessionId: string, event: AgentEvent) => void) | null = null
+    const shown: string[] = []
+    const windowNotes: string[] = []
+    const stop = installNotifications(
+      {
+        observe: (each) => {
+          sink = each
+          return () => (sink = null)
+        },
+      },
+      new Set(),
+      { focused: () => false, show: (note) => shown.push(`${note.title}: ${note.body} (${note.sessionId})`), open: () => undefined, now: () => 0 },
+      undefined,
+      undefined,
+      { focused: () => false, show: (note) => windowNotes.push(`${note.title}: ${note.body}`), open: () => undefined },
+    )
+    markRunSession('run-session')
+    try {
+      sink!('run-session', init('/Users/test/alpha'))
+      sink!('run-session', result())
+      expect(shown).toEqual([])
+      notifySchedule({ title: 'Nightly audit', body: 'Failed in alpha: API Error: 500', sessionId: 'run-session' })
+      expect(shown).toEqual(['Nightly audit: Failed in alpha: API Error: 500 (run-session)'])
+      for (const body of ['Skipped: Project not found. The schedule is paused.', 'Skipped in alpha: the model is not available', 'Skipped in alpha: consent lost. The schedule needs a new Accept.']) {
+        notifySchedule({ title: 'Nightly audit', body, sessionId: null })
+      }
+      expect(windowNotes).toEqual([
+        'Nightly audit: Skipped: Project not found. The schedule is paused.',
+        'Nightly audit: Skipped in alpha: the model is not available',
+        'Nightly audit: Skipped in alpha: consent lost. The schedule needs a new Accept.',
+      ])
+    } finally {
+      unmarkRunSession('run-session')
+      stop()
+    }
+    // Stopped: a note is logged and dropped.
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined)
+    notifySchedule({ title: 'Nightly audit', body: 'late', sessionId: null })
+    expect(windowNotes).toHaveLength(3)
+    warn.mockRestore()
   })
 
   it('feeds the registry watchers’ live Sessions to the notifier until stopped', () => {

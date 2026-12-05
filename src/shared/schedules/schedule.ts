@@ -1,0 +1,155 @@
+// A Schedule — which Session to start and when (worfy-schedules ticket 03; the spec's data model) — and one line of its
+// history, a scheduled run. Stored by src/main/schedules/store.ts in worfy's data folder; the rule is recurrence.ts.
+import { z } from 'zod'
+import { vendorIdSchema } from '../vendors/vendor'
+import { recurrenceRuleSchema } from './recurrence'
+
+export const SCHEDULE_NAME_MAX = 60
+/** As a prepared Session's text (`assistant.start`, src/shared/ipc/assistant.ts). */
+export const SCHEDULE_PROMPT_MAX = 20_000
+/** The Active Schedules of a Machine (owner's decision Q12). */
+export const ACTIVE_SCHEDULES_MAX = 20
+/** The lines of history kept of each Schedule (Q20). */
+export const SCHEDULE_HISTORY_MAX = 50
+/** The longest name of a Linked machine a pause keeps. */
+const MACHINE_NAME_MAX = 100
+
+/**
+ * The id of a Schedule, and the name of its history file: a lower-case UUID and nothing else, so no id from a window, a
+ * Linked machine or a file edited by hand leads to another file, on a file system without case either.
+ */
+export const scheduleIdSchema = z.string().regex(/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/, 'not the id of a schedule')
+
+/** A share of a Limits window, percent. */
+const shareSchema = z.int().min(1).max(100)
+
+/** The Limits threshold: the one of Settings, or the Schedule's own — the 5-hour window, and the week if it has one (Q18). */
+export const scheduleLimitsSchema = z.union([z.literal('global'), z.object({ fiveHour: shareSchema, week: shareSchema.nullable() })])
+
+/** What the person fills in and accepts. */
+export const scheduleFieldsSchema = z.object({
+  /** One line; taken once in a Project. The branch takes its slug from it. */
+  name: z.string().trim().min(1).max(SCHEDULE_NAME_MAX).regex(/^\P{Cc}*$/u, 'a name is one line of text'),
+  /** A Project of this Machine. */
+  projectId: z.string().min(1),
+  vendor: vendorIdSchema,
+  /** The exact id of the model, which consent is given to (Q4 of the spec). */
+  model: z.string().min(1).max(200),
+  /** The alias the person picked, which led to `model` then; null when they picked the model itself. */
+  modelAlias: z.string().min(1).max(200).nullable(),
+  /** Exactly what the Session gets: not trimmed, not changed. */
+  prompt: z
+    .string()
+    .max(SCHEDULE_PROMPT_MAX)
+    .refine((text) => text.trim() !== '', 'the prompt is empty'),
+  rule: recurrenceRuleSchema,
+  limits: scheduleLimitsSchema,
+})
+export type ScheduleFields = z.output<typeof scheduleFieldsSchema>
+
+/** Where an Accept came from: the form, or a card of the Assistant's chat. */
+export const acceptedFromSchema = z.discriminatedUnion('kind', [z.object({ kind: z.literal('form') }), z.object({ kind: z.literal('chat'), proposalId: z.string().min(1).max(200) })])
+export type AcceptedFrom = z.output<typeof acceptedFromSchema>
+
+const consentSchema = z.object({
+  /** SHA-256 of the text, the Project id, the Vendor and the exact model id (fingerprintOf, src/main/schedules/store.ts). */
+  fingerprint: z.string().min(1),
+  acceptedAt: z.number(),
+  from: acceptedFromSchema,
+})
+
+export const pauseReasonSchema = z.discriminatedUnion('kind', [
+  z.object({ kind: z.literal('user') }),
+  z.object({ kind: z.literal('linked'), machine: z.string().min(1).max(MACHINE_NAME_MAX) }),
+  z.object({ kind: z.literal('failures') }),
+  z.object({ kind: z.literal('project') }),
+])
+export type PauseReason = z.output<typeof pauseReasonSchema>
+
+/** The reason as the spec writes it: "Paused <reason>" on a card, or the reason alone. */
+export function pauseReasonText(reason: PauseReason): string {
+  switch (reason.kind) {
+    case 'user':
+      return 'by you'
+    case 'linked':
+      return `from ${reason.machine}`
+    case 'failures':
+      return 'after 3 failed runs'
+    case 'project':
+      return 'Project not found'
+  }
+}
+
+/** The reason of a pause that came from a Linked machine; its name comes from that machine, so it is cut to one line. */
+export function pausedFrom(machineName: string | undefined): PauseReason {
+  const machine = (machineName ?? '').replace(/\p{Cc}+/gu, ' ').slice(0, MACHINE_NAME_MAX).trim()
+  return { kind: 'linked', machine: machine === '' ? 'a linked machine' : machine }
+}
+
+/** A Schedule as schedules.json keeps it. Its state is not stored: ScheduleStore.stateOf() counts it. */
+export const scheduleSchema = scheduleFieldsSchema.extend({
+  id: scheduleIdSchema,
+  /** The branch of a run is `schedule/<slug>/<date>`; taken once in a Project. */
+  slug: z.string().max(SCHEDULE_NAME_MAX).regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/, 'not a slug'),
+  /** The dates up to this moment are dealt with: by a run, a catch-up, a line of history or the person's own click. */
+  handledUntil: z.number(),
+  /** Null when it is not paused. A reason this build cannot read is still a pause. */
+  paused: pauseReasonSchema.nullable().default(null).catch({ kind: 'user' }),
+  /** Null when there is none, or what is there cannot be read: Needs Accept. */
+  consent: consentSchema.nullable().default(null).catch(null),
+})
+export type Schedule = z.output<typeof scheduleSchema>
+
+/**
+ * The parts of a rule without the checks of the rule as a whole, for one that has passed them: they count its first 500
+ * dates, which for 20 Schedules held the main thread for 50 ms.
+ */
+export const checkedRuleSchema = z.strictObject(recurrenceRuleSchema.shape)
+
+/** The states, as the interface names them. */
+export const SCHEDULE_STATES = ['Active', 'Paused', 'Needs Accept', 'Finished'] as const
+export type ScheduleState = (typeof SCHEDULE_STATES)[number]
+
+/** Why a date had no run. «Project is paused»: the pause of the Project (worfy-polish 183) holds what the scheduler starts. */
+export const SKIP_REASONS = ['Limits', 'previous run still in progress', 'Project not found', 'model not available', 'consent lost', 'Project is paused'] as const
+
+const reasonText = z.string().min(1).max(2_000)
+
+/** A scheduled run: one line of the history of a Schedule. */
+export const scheduledRunSchema = z.object({
+  id: z.uuid(),
+  /** The date of the rule, ms; of a run now, the moment of the click. */
+  plannedAt: z.number(),
+  kind: z.enum(['scheduled', 'catch-up', 'run now']),
+  /** Null when no run started (Skipped, Missed). */
+  startedAt: z.number().nullable(),
+  endedAt: z.number().nullable(),
+  /** Null while the run goes on. */
+  outcome: z
+    .discriminatedUnion('kind', [
+      z.object({ kind: z.literal('done') }),
+      z.object({ kind: z.literal('needs-you'), reason: reasonText }),
+      z.object({ kind: z.literal('error'), reason: reasonText }),
+      /** The run went past 2 hours. */
+      z.object({ kind: z.literal('timed-out') }),
+      /** worfy was closed for more than an hour in the middle of the run. */
+      z.object({ kind: z.literal('interrupted') }),
+      z.object({ kind: z.literal('skipped'), reason: z.enum(SKIP_REASONS), detail: reasonText.optional() }),
+      /** `count` dates passed. */
+      z.object({ kind: z.literal('missed'), reason: z.enum(['Mac asleep', 'worfy closed']), count: z.int().min(1) }),
+    ])
+    .nullable(),
+  sessionId: z.string().min(1).nullable(),
+  /** The Session's Node on the Canvas. */
+  nodeId: z.string().min(1).nullable(),
+  /** The run's worktree while it is there: null once worfy removed it clean, or when none was made. Kept after the run: «worktree kept». */
+  worktree: z.string().min(1).nullable(),
+  branch: z.string().min(1).nullable(),
+  /** The commit the run's branch started from (worfy-schedules ticket 06): a worktree is clean only on it. */
+  base: z.string().min(1).max(100).optional(),
+  /** `git fetch` failed: the worktree started from the local default branch (the spec's table of failures). */
+  offline: z.literal(true).optional(),
+  /** The PR of the branch, when the PR inbox sees one. */
+  pr: z.url({ protocol: /^https$/ }).nullable(),
+})
+export type ScheduledRun = z.output<typeof scheduledRunSchema>

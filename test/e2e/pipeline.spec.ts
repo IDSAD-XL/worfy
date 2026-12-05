@@ -178,7 +178,7 @@ test('the Pipeline tab shows the board, a claim moves a card without a reload, a
   }
 })
 
-/** The tooltips of the six View buttons, as the view registry (src/renderer/shell/views.tsx) gives them. */
+/** The tooltips of the seven View buttons, as the view registry (src/renderer/shell/views.tsx) gives them. */
 const VIEW_TOOLTIPS: Record<string, string> = {
   canvas: 'Canvas',
   session: 'Session view',
@@ -186,15 +186,16 @@ const VIEW_TOOLTIPS: Record<string, string> = {
   history: 'Run history',
   'pull-requests': 'Pull requests of the open Project',
   acceptance: 'Checks that wait for you',
+  schedules: 'Schedules — sessions that start by time on this machine',
 }
-const VIEW_NAMES: Record<string, string> = { canvas: 'Canvas', session: 'Session', pipeline: 'Pipeline', history: 'Runs', 'pull-requests': 'Pull requests', acceptance: 'Acceptance' }
+const VIEW_NAMES: Record<string, string> = { canvas: 'Canvas', session: 'Session', pipeline: 'Pipeline', history: 'Runs', 'pull-requests': 'Pull requests', acceptance: 'Acceptance', schedules: 'Schedules' }
 
 test('the View buttons keep their names and tooltips in every zone; the header and the footer keep their labels in a window over 1100 px', async () => {
   const launched = await launch()
   try {
     const { app, window } = launched
-    // The default layout (worfy-layout ticket 04): two buttons in the header, two on the rail, two in the footer.
-    const zones: Record<string, string> = { canvas: 'header', session: 'header', 'pull-requests': 'rail', acceptance: 'rail', pipeline: 'footer', history: 'footer' }
+    // The default layout (worfy-layout ticket 04): two buttons in the header, two on the rail, three in the footer.
+    const zones: Record<string, string> = { canvas: 'header', session: 'header', 'pull-requests': 'rail', acceptance: 'rail', pipeline: 'footer', history: 'footer', schedules: 'footer' }
     const sizes = [
       { width: 1280, labels: true },
       { width: 1600, labels: true },

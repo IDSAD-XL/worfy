@@ -2,7 +2,9 @@
 // over the real harness/bin/profile-set, in a temporary Harness home with one registered Project. A valid
 // edit is written through profile-set, bin/profile prints the new value and the Harness's git has the
 // commit; a value against the draft schema (an empty verify, a ticket path without NN, an unknown finish)
-// is refused with its field and profile.json does not change; a stranger fingerprint is a conflict. With a
+// is refused with its field and profile.json does not change; a stranger fingerprint is a conflict. The model
+// and effort of the agent roles are fields of the form too (ticket 182), and Eco mode writes the same ones: a
+// write of one over a read made before the other's is a conflict. With a
 // stub of the script, every call is a run of bin/profile-set with the fields of PROFILE_EDIT_FIELDS, and
 // worfy writes no profile.json of its own.
 import { execFileSync, spawn, spawnSync } from 'node:child_process'
@@ -24,6 +26,7 @@ vi.mock('../../src/main/harness/script-env', () => ({ harnessScriptEnv: () => Pr
 
 const { profileEditHandlers, PROFILE_SET_TOO_OLD } = await import('../../src/main/ipc/profile-edit')
 const { HarnessScriptStartError, readVerificationPaths } = await import('../../src/main/workflow/profile')
+const { ecoModeHandlers } = await import('../../src/main/ipc/eco-mode')
 type Handlers = ReturnType<typeof profileEditHandlers>
 type Run = { code: number | null; stdout: string; stderr: string }
 
@@ -196,6 +199,8 @@ describe('profileEdit over the real bin/profile-set', () => {
     ['an empty verify', 'commands.verify', '', 'must not be empty'],
     ['a ticket path without NN', 'tickets.path', '.scratch/<epic>/issues/*.md', 'must match the pattern "NN"'],
     ['an unknown finish', 'workflow.finish', 'merge-train', 'must be one of "pr-green-ci", "local-green"'],
+    ['a model the schema does not take', 'agents.scout.model', 'haiku', 'must be one of "sonnet", "opus", null'],
+    ['an effort the schema does not take', 'agents.verifier.effort', 'max', 'must be one of "low", "medium", "high", null'],
   ])('%s is refused with its field by the check and by the write; profile.json does not change', async (_name, field, value, message) => {
     const module = handlers()
     const state = await read(module)
@@ -208,6 +213,55 @@ describe('profileEdit over the real bin/profile-set', () => {
     expect(refused.reason).toContain(`${field}: ${message}`)
     expect(profileText()).toBe(before)
     expect(commits()).toBe(commitsBefore)
+  })
+
+  it('a model and an effort of a role are written at agents.<role> alone; a save that leaves them as they were changes none of them (ticket 182)', async () => {
+    const agents = { implementer: { model: 'opus' }, scout: { effort: 'low' }, reviewer: null }
+    writeFileSync(profileJson, `${JSON.stringify({ ...PROFILE, agents }, null, 2)}\n`)
+    const module = handlers()
+    const state = await read(module)
+    expect(state.values).toMatchObject({ 'agents.implementer.model': 'opus', 'agents.implementer.effort': null, 'agents.scout.effort': 'low', 'agents.reviewer.model': null, 'agents.verifier.effort': null })
+    expect(await call(module, 'profileEdit.write', { root: repo, values: { ...state.values, title: 'New' }, expected: state.fingerprint })).toMatchObject({ status: 'saved' })
+    expect(JSON.parse(profileText())).toEqual({ ...PROFILE, title: 'New', agents })
+    const next = await read(module)
+    const values = { ...next.values, 'agents.verifier.model': 'sonnet', 'agents.verifier.effort': 'high', 'agents.implementer.effort': 'medium', 'agents.scout.effort': null }
+    expect(await call(module, 'profileEdit.check', { root: repo, values })).toEqual([])
+    expect(await call(module, 'profileEdit.write', { root: repo, values, expected: next.fingerprint })).toMatchObject({ status: 'saved' })
+    expect(JSON.parse(profileText())).toEqual({ ...PROFILE, title: 'New', agents: { implementer: { model: 'opus', effort: 'medium' }, scout: {}, reviewer: null, verifier: { model: 'sonnet', effort: 'high' } } })
+    expect(JSON.parse(profileField('agents.verifier'))).toEqual({ model: 'sonnet', effort: 'high' })
+  })
+
+  it('Eco mode and Edit profile do not undo each other in silence: a write over a read made before the other\'s write is a conflict (ticket 182)', async () => {
+    const edit = handlers()
+    const eco = ecoModeHandlers({ projects: () => [{ path: repo }], profileSet })
+    const readEco = async (): Promise<string> => ((await call(eco, 'ecoMode.read', { root: repo })) as { fingerprint: string }).fingerprint
+    const roles = (): unknown => (JSON.parse(profileText()) as { agents?: unknown }).agents
+    const set = async (on: boolean, expected: string) => call(eco, 'ecoMode.set', { root: repo, on, expected })
+    const write = async (state: Available, changes: Record<string, unknown>) => call(edit, 'profileEdit.write', { root: repo, values: { ...state.values, ...changes }, expected: state.fingerprint })
+
+    // The form was open while Eco mode was turned on: Save is refused, the eco set stays.
+    const opened = await read(edit)
+    const ecoOpened = await readEco()
+    expect(await set(true, ecoOpened)).toMatchObject({ status: 'saved', on: true })
+    const eachSonnet = roles()
+    expect(await write(opened, { 'agents.scout.model': 'opus' })).toEqual({ status: 'conflict' })
+    expect(roles()).toEqual(eachSonnet)
+
+    // Read again: the save changes its role alone, and Eco mode stays on.
+    const ecoRead = await readEco()
+    expect(await write(await read(edit), { 'agents.scout.model': 'opus' })).toMatchObject({ status: 'saved' })
+    expect(roles()).toEqual({ ...(eachSonnet as object), scout: { model: 'opus', effort: 'medium' } })
+    expect(await call(eco, 'ecoMode.read', { root: repo })).toMatchObject({ available: true, on: true })
+
+    // The Modes menu read the Profile before that save: its click writes nothing.
+    expect(await set(false, ecoRead)).toEqual({ status: 'conflict' })
+    expect(roles()).toMatchObject({ scout: { model: 'opus' } })
+
+    // A save of other fields leaves the menu's fingerprint good.
+    const ecoNow = await readEco()
+    expect(await write(await read(edit), { title: 'New' })).toMatchObject({ status: 'saved' })
+    expect(await set(false, ecoNow)).toMatchObject({ status: 'saved', on: false })
+    expect(roles()).toBeUndefined()
   })
 
   // The unit test's check answers this way too: the form sends a cleared verify or ticket path as "", never null.

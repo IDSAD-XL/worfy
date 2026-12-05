@@ -38,6 +38,5 @@ docs PR вместе с файлами темы или сразу после н�
 ## Попутно, не правка roadmap (пункт 5г)
 
 План `worfy-harness-eval` владелец принял 2026-11-24
-([черновик](../harness-eval/drafts/worfy-harness-eval.md)). На `c66e7215a` папки `.scratch/worfy-harness-eval` нет.
-Если перенос плана в Epic ещё не стоит в очереди, его стоит поставить. Тема `claude-projects-parity` отдала туда
-сравнение worfy с Claude Code из PR #2270.
+([черновик](../harness-eval/drafts/worfy-harness-eval.md)). Дополнено 2026-11-28: он уже в работе, его Ticket 01 — PR
+#2364. Делать ничего не нужно. Тема `claude-projects-parity` отдала туда сравнение worfy с Claude Code из PR #2270.

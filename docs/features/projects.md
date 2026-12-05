@@ -354,6 +354,30 @@ Pipeline board.
 
 Adding a listed Project the Harness knows selects it and says `<name> is already in the list.`
 
+#### The pause of a Project
+
+One button in the toolbar pauses the Project the window shows, and the same button resumes it. Paused, it says "Paused",
+and the Project's row in the Projects section carries a chip with the pause mark; its tooltip and its name for a screen
+reader say "Paused". Every window shows the same state at once.
+
+In a paused Project worfy starts nothing new by itself:
+
+- no Session goes on after a restart of worfy, an Update included ([Sessions](sessions.md), "After a restart");
+- Auto-continue sends no continuation of a turn outside an Autopilot run ([Orchestrator modes](orchestrator-modes.md));
+- the Assistant and worfy wake no Orchestrator and continue no Session ([Assistant](assistant.md));
+- an Autopilot run that a restart cut off does not go on ([Autopilot faults and recovery](autopilot-faults.md));
+- a Schedule of the Project starts no run at its date, a catch-up included: its history gets the line "Skipped:
+  Project is paused", with no notification.
+
+The pause is read at the moment something would start, not when its timer was set. A start already under way when the
+button is pressed goes on, as a running turn does: the pause stops no turn and no Autopilot run. A run under way sends
+its next Waves; its own Stop ends it. What the user starts by hand starts as ever: a message, Continue, Retry now, Wake,
+Start Autopilot. Resuming the Project lets what waited go on.
+
+The pause is the file `pause.json` in the Project's data folder, so it survives a restart of worfy. A Project is paused
+while that file exists, whatever it holds: a broken file, or one a newer build wrote, never resumes a Project and never
+holds worfy up. Removing the Project from the list does not end its pause.
+
 **The context menu of a row.**
 
 - "Project settings…" holds the message templates of "Ship ticket", "Run wave", "Process gate queue", "Draft replies",
@@ -424,18 +448,33 @@ Adding a listed Project the Harness knows selects it and says `<name> is already
   Profile as it is now. Any other refusal shows under the switch. A read-only Linked machine sees the value with the
   switch turned off. On, the implementer writes the story before the PR and checks it with `harness/bin/story-check`
   (`harness/skills/ship-ticket/story-pr.md`), and `harness/bin/land` does not merge a ticket's PR without its story
-  or with a red check of it; off, neither happens. Either way, after the merge `land`'s documents PR appends to a
+  (but for a PR only in the folders of `code_stories.exempt_paths`, [Code stories](code-stories.md)) or with a red check
+  of it; off, neither happens. Either way, after the merge `land`'s documents PR appends to a
   ticket's story the step "What review found and what remains": the saved review verdict quoted as it is and the lines
-  of the merged head it names, with no model call (`harness/skills/epic-wave/SKILL.md`, "The review step of the Code
+  of the merged head it names, with no model call (`harness/skills/epic-wave/step-4-code-story.md`, "The review step of the Code
   story"). When the state file of `land` holds the Epic's last PR with code (`land --epic-story`; an owner's acceptance
   ticket does not count), an agent of the Orchestrator puts together the Epic's story, and the documents PR of that
-  merge carries it as `<epic>/story.md` (in Silent mode it goes into the Workflow folder; `harness/skills/epic-wave/SKILL.md`,
+  merge carries it as `<epic>/story.md` (in Silent mode it goes into the Workflow folder; `harness/skills/epic-wave/step-4-code-story.md`,
   "The epic story").
+- "Masking" in "Project settings…" holds the Masking settings of the Project: the level on one slider (Off, Secrets,
+  Secrets + contacts, All personal), a switch for each category over the level (Secrets, Finance, Contacts, Network,
+  People, Identifiers, Own words), "Detect only", and the Project's own word list, one word a line. Moving the slider
+  takes the new level's categories whole; a category switched back to what the level says keeps no override. Level,
+  categories and mode are saved with Save in the field `masking` of the Project's settings. A Project without the field,
+  new or connected before it, goes by «Secrets» in Mask mode, and so does one whose field this version cannot read; the
+  field is written only once the person changes Masking, and a saved choice, Off included, stays. The word list
+  is trimmed, without empty lines and repeats, and is never written to the settings file: Save sends it on its own
+  channels `projects.masking.words.get` and `projects.masking.words.set` to the Masking store on this Machine, the file
+  `masking/store.json` of worfy's data folder (0600). Both
+  channels are `local`, so a Linked machine never reads the list; its screen says the list is edited on the Machine of the
+  Project. A list that cannot be read shows why in place of the field, and Save of the other settings works as before.
+  What these settings mask and what they do not: [Masking](masking.md).
 - "Edit profile…" in "Project settings…" opens the Project's Profile in a form over the dialog. It has the fields of the
   Review step of "Add project" and those that step does not show: the title, the commands, the ticket path, spec, files
   section, done section and branch, the finish, `parallel`, the review and ticket lenses, the MCP servers, the skills
-  allowed, the GitHub account, the ADR folder, its status label, the feature pages, the glossary and the state file, the
-  three languages, the attribution and the four worktree fields. The name, `mode` and the Workflow folder show as text: the
+  allowed, the model and effort of each Harness agent role (implementer, reviewer, scout and verifier; "default" is no
+  value in the Profile, so the role has the one of its agent file), the GitHub account, the ADR folder, its status label,
+  the feature pages, the glossary and the state file, the three languages, the attribution and the four worktree fields. The name, `mode` and the Workflow folder show as text: the
   mode and the folder are "Changed by moving the workflow files", and the move button sits under them ("Moving between
   the modes" above). The Gate registry entries and `rules.md` are not in the
   form. Every edit goes to the Harness, which checks it by the rules of the draft schema
@@ -522,7 +561,7 @@ A window shows the Projects of one Machine, named in its address (`machine` and 
 - The toolbar shows `<name> · <Machine> · <branch>`.
 
 With full access a Linked machine may add and remove Projects there. It may not remove that Machine's active Project: "only
-its own screen removes it". With read-only access the write actions stay on screen, inactive, and the tooltip says
+its own screen removes it". It may pause and resume a Project there too. With read-only access the write actions stay on screen, inactive, and the tooltip says
 `<name> gives this Machine read-only access`. Switching stays active.
 
 A Project marked local to its Machine, such as the Demo project, is not in the list a Linked machine gets. A call that names
@@ -549,6 +588,9 @@ it is refused.
 - `src/main/projects/store.ts`: `ProjectStore`, the list in `<data root>/projects.json`, the branch through `git`, and
   `onChange`, the event for "the active Project switched". `states()` gives the list for this Machine's windows and for a
   Linked machine.
+- `src/main/projects/pause.ts`: the pause of a Project, read and written by `ProjectStore` (`paused`, `setPaused`);
+  `src/renderer/shell/toolbar/ProjectPause.tsx`: its button. Who asks for it is in `src/main/agent/continuity.ts`,
+  `src/main/agent/orchestrator-continue.ts`, `src/main/assistant/actions/closed-list.ts` and `src/main/autopilot/run.ts`.
 - `src/main/projects/settings.ts`, `src/shared/projects/action-templates.ts`: the settings of a Project, its
   Integrations (`readProjectIntegrations`, `writeProjectIntegrations`) among them.
   `src/main/projects/review-offer.ts`: the team reviewer offer after an add, the reminder to update it (`refreshDue`), and
@@ -559,6 +601,7 @@ it is refused.
   `src/main/projects/holds.ts`: `ProjectHolds`. `src/main/ipc/linked.ts`: `linked.open` turns a window's choice into a hold.
 - `src/main/ipc/projects.ts`, `src/shared/ipc/projects.ts`: the channels and their access. `projects.select` is `local`,
   `projects.pickFolder` is `desktop`, and `projects.list`, `projects.remove`, `projects.add` and `projects.hold` are `project`.
+  So is `projects.pause`, a `write` one: a Linked machine with full access pauses and resumes, one with read-only access does not.
   `projects.removal.preview`, `projects.removeProject` and `projects.removal.reveal` ("Remove project…") are `local`: a
   Linked machine never removes a Project from this Machine's Harness.
 - `src/main/projects/remove.ts`: "Remove project…", its preview, the checks before it and the order of its steps;
@@ -603,6 +646,8 @@ the new Project opens. The renderer takes the answer through `acceptProjectsStat
   Tickets and documents hubs, the removal of a watched Silent Project under a Harness that refuses as Windows does
   while a watch holds the Workflow folder. `test/unit/remove-project.test.tsx`: its dialog. `test/e2e/projects-connect.spec.ts`: connect, remove, connect again in
   the built app. `harness/bin/tests/project-connect.test.sh`: `--remove`, then the same paths connected again.
+- `test/contract/projects.test.ts`: the file of the pause. `test/unit/project-pause.test.tsx`: its button, the chip and the
+  words of a held wait. `test/contract/app-orchestrators-pause.test.ts`: the pause reaches what worfy starts.
 - `test/contract/projects-hold.test.ts`, `test/unit/project-holds.test.ts`: holds. `test/contract/link-access.test.ts`,
   `test/unit/link-access.test.ts`: what a Linked machine may call.
 

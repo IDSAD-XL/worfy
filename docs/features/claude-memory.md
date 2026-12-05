@@ -15,7 +15,9 @@ the [version popover](app-shell.md) and the rules the Assistant wrote in
 **Where it is.** Settings → Claude memory, in the group Agents right after Assistant. It shows the memory of the
 window's active Project on this Machine: "What Claude Code remembers for each repository of this Project on this
 machine. Every Session of a repository loads its index." With no Project open it says so. The memory is read when the
-section opens, on Reload and after a save or a delete of this window; it is not watched.
+section opens, on Reload and after a save or a delete of this window; it is not watched. The same panel, as it is, is
+the block Claude memory of the tab Context in the Orchestrator's Project panel ([Sessions](sessions.md)), for that
+Project.
 
 **A group per repository.** A Project of several repositories has a group for each, in the order of its Profile, since
 each repository has its own memory folder. A group shows the repository's name, the path of its folder and "Show in

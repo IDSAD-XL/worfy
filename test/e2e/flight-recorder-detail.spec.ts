@@ -5,7 +5,9 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { expect, test, type Locator, type Page } from '@playwright/test'
 import { projectDirName } from '../../src/main/claude-home/registry'
+import { withReturns } from './night-returns'
 import { ms } from '../time-scale'
+import { expectAccessible } from './axe'
 import { launchApp, type LaunchedApp } from './helpers'
 import { relocatedJsonText } from './relocate-fixture'
 
@@ -20,7 +22,9 @@ import { relocatedJsonText } from './relocate-fixture'
 // — Overview, Links, Source — the PR opens in the browser (shell.openExternal is replaced by a recorder in
 // main), the transcript of an agent in its Subagent's view; selecting the retry #2 outlines its cause, a
 // Wait and an Orchestrator turn mark the rows of their Tickets; «Problems only» and the filter by Ticket
-// change the tree and give it back.
+// change the tree and give it back. The Overview of a Ticket has its row of Stages (worfy-ticket-path ticket 02),
+// with no call to gh and no axe violation; a second test draws a row with arcs, in the panel and in the tab Rounds,
+// from a variant of the gh answers (test/e2e/night-returns.ts).
 
 const FIXTURES = join(import.meta.dirname, '..', 'fixtures', 'flight-recorder')
 const NIGHT = join(FIXTURES, 'night-run')
@@ -275,6 +279,25 @@ test('the detail panel, «Retry» of GitHub, the outline of a retry cause, the r
     await expect(ticketRows(window)).toHaveCount(4)
     await expect(rows).toHaveCount(all)
 
+    // worfy-ticket-path ticket 02: the Overview of a Ticket has its row of Stages; 07 never went back, so no arc.
+    // gh is not asked for it, and axe finds nothing in it, in either theme.
+    const reads = ghCalls()
+    await rowOf(window, 'ticket:worfy-pipeline/07').scrollIntoViewIfNeeded()
+    await rowOf(window, 'ticket:worfy-pipeline/07').locator('.w-fr-name').click()
+    await expect(panel).toHaveAttribute('data-span-id', 'ticket:worfy-pipeline/07')
+    await panel.getByRole('tab', { name: 'Overview' }).click()
+    const stageRow = panel.getByRole('region', { name: 'Stages of Ticket 07' })
+    await expect(stageRow.getByTestId('stage-row-stage')).toHaveText([/^Implementing/, /^CI/, /^Agent review/, /^Gate & merge/, /^Closing.*· last$/])
+    await expect(stageRow.getByTestId('stage-row-arcs')).toHaveCount(0)
+    await expect(stageRow.getByTestId('stage-row-no-returns')).toHaveText('No returns to an earlier Stage.')
+    expect(ghCalls()).toBe(reads)
+    for (const scheme of ['light', 'dark'] as const) {
+      await window.emulateMedia({ colorScheme: scheme })
+      await expectAccessible(window, `Run history, the Stages of a Ticket (${scheme})`, { include: '[data-testid="stage-row"]' })
+    }
+    await window.emulateMedia({ colorScheme: null })
+    await snapshots(window, 'ticket-stages')
+
     // The transcript of the retry's agent opens in its Subagent's view.
     await retryRow.scrollIntoViewIfNeeded()
     await retryRow.locator('.w-fr-row__tree').click()
@@ -286,6 +309,76 @@ test('the detail panel, «Retry» of GitHub, the outline of a retry cause, the r
     await expect(session).toHaveAttribute('data-agent-id', 'a60e687cd0ab6803e')
     // Its first message, read from its file.
     await expect(session).toContainText('skills `epic-wave`')
+  } finally {
+    await launched.close()
+  }
+})
+
+/** The night Run's gh answers with returns of Ticket 07 (night-returns.ts), in a folder of the test; its path. */
+function ghWithReturns(): string {
+  const dir = join(scratch, 'gh-returns')
+  mkdirSync(dir, { recursive: true })
+  for (const file of readdirSync(join(NIGHT, 'gh'))) writeFileSync(join(dir, file), JSON.stringify(withReturns(JSON.parse(readFileSync(join(NIGHT, 'gh', file), 'utf8')))))
+  return dir
+}
+
+/**
+ * A stand-in for the Harness's bin/profile in the test's Claude home: `--field github.account` is `owner`, the
+ * account of the gh stand-in (FR_GH_ACCOUNT); every other question has no answer (exit 4), as for a Project with
+ * no Profile. Only the Project's account speaks for the Gate (src/shared/flight-recorder/from-github.ts): without
+ * it the night Run's REJECTED and VERIFIED comments are no verdicts, and Ticket 07 has no return at all.
+ */
+function accountProfile(): void {
+  const bin = join(scratch, 'claude', 'bin')
+  mkdirSync(bin, { recursive: true })
+  const script = [
+    "const args = process.argv.slice(2)",
+    "if (args[args.indexOf('--field') + 1] === 'github.account') process.stdout.write('owner\\n')",
+    'else process.exitCode = 4',
+    '',
+  ].join('\n')
+  // Not a shebang on its first line: main starts it with node (harnessScriptCommand), on Windows too.
+  writeFileSync(join(bin, 'profile'), script)
+}
+
+// worfy-ticket-path ticket 02: a row of Stages with arcs, in the detail panel and in the tab Rounds, with axe in both
+// themes. test/contract/flight-recorder-night-returns.test.ts checks the same fixture, read with the same Profile
+// answers, gives Ticket 07 its two arcs.
+test('the row of Stages with arcs of a Ticket that went back: in the detail panel and in the tab Rounds, with no axe violation', async () => {
+  test.setTimeout(ms(120_000))
+  const { env, heal } = prepareNight()
+  await heal()
+  accountProfile()
+  const launched = await launchApp({ env: { ...env, FR_GH_DIR: ghWithReturns() } })
+  try {
+    const { window, app } = launched
+    await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]?.setContentSize(1600, 1000))
+    await withHook(launched)
+    await openHistory(window)
+    await expect(window.getByTestId('run-history-epic')).toHaveText('worfy-pipeline')
+    await window.getByRole('button', { name: 'Expand all', exact: true }).click()
+    const panel = window.getByTestId('run-history-detail')
+    await rowOf(window, 'ticket:worfy-pipeline/07').scrollIntoViewIfNeeded()
+    await rowOf(window, 'ticket:worfy-pipeline/07').locator('.w-fr-name').click()
+    await expect(panel).toHaveAttribute('data-span-id', 'ticket:worfy-pipeline/07')
+    const stageRow = panel.getByRole('region', { name: 'Stages of Ticket 07' })
+    await expect(stageRow.getByTestId('stage-row-arc')).toHaveCount(2)
+    await expect(stageRow.getByTestId('stage-row-reason')).toHaveText(['↩ Agent review → Implementing ×1 · Gate REJECTED', '↩ Gate & merge → Agent review ×1 · new commit · reason unknown'])
+    for (const scheme of ['light', 'dark'] as const) {
+      await window.emulateMedia({ colorScheme: scheme })
+      await expectAccessible(window, `Run history, the Stages of a Ticket with returns (${scheme})`, { include: '[data-testid="stage-row"]' })
+    }
+    // The tab Rounds of «Where the Limits went»: the row of each Ticket that went back.
+    const limits = window.getByTestId('run-history-limits')
+    await limits.getByRole('tab', { name: 'Rounds' }).click()
+    const rows = limits.getByTestId('run-history-limits-stage-rows')
+    await expect(rows.getByRole('region', { name: 'Stages of Ticket 07' })).toBeVisible()
+    for (const scheme of ['light', 'dark'] as const) {
+      await window.emulateMedia({ colorScheme: scheme })
+      await expectAccessible(window, `Run history, the tab Rounds with rows of Stages (${scheme})`, { include: '[data-testid="run-history-limits-stage-rows"]' })
+    }
+    await window.emulateMedia({ colorScheme: null })
+    await snapshots(window, 'ticket-stages-returns')
   } finally {
     await launched.close()
   }

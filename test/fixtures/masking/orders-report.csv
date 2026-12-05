@@ -1,0 +1,5 @@
+order_id,customer,email,iban,amount_eur,status,order_date,note
+5001,Emma Brown,{{EMMA_EMAIL}},GB82 WEST 1234 5698 7654 32,1250.00,paid,2026-10-01,
+5002,"Martin, Lucas",{{LUCAS_EMAIL}},NULL,980.50,overdue,2026-10-03,"reminder sent, no answer"
+5003,Emma Brown,{{EMMA_EMAIL}},GB82 WEST 1234 5698 7654 32,310.00,paid,2026-10-09,
+5004,Olga Petrova,,DE89 3704 0044 0532 0130 00,75.00,refunded,2026-10-12,charged twice

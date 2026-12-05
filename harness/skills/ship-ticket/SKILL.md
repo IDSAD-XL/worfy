@@ -1,6 +1,6 @@
 ---
 name: ship-ticket
-description: Carry one ticket of any registered project from claim to the finish its profile declares — worktree or main checkout, reserved ADR/migration numbers, failing test first, bare verification runs, review agents, then PR + green CI + merge + production check, or locally green checks. Project commands, paths, deploy and numbering come from `${CLAUDE_PLUGIN_ROOT}/bin/profile`. Use when starting or resuming work on a ticket from the project's ticket folder (`tickets.path`, e.g. .scratch/<epic>/issues/), when running a wave of them, or when reviewing a PR another session or person wrote ("review #237 — low").
+description: 'Use to ship a project ticket, start or resume work on it, run a wave of them, or when reviewing a PR another session or person wrote ("review #237 — low"). Carries the work from claim to the finish its profile declares.'
 ---
 
 # Carry a ticket from claim to finish
@@ -59,7 +59,7 @@ Two fields set the shape of the whole loop — read them right away:
 With `pr-green-ci` a third field says where GitHub CI runs: `F workflow.ci` — `pr` (also when the
 field is absent): CI on the PR head, waited for in step 8; `batch`: CI does not
 run on a PR and is not a merge condition, it runs once on the main branch after the wave is merged
-(skill `/worfy:epic-wave`, section 4, "Batch CI on the main branch").
+(skill `/worfy:epic-wave`, section 4, "Batch CI on the main branch" in `step-4-push-run-and-batch-ci.md`).
 
 **The Pipeline** — `F _resolved.pipeline`: the Stages the ticket goes through, in
 order; without `workflow.pipeline` in the profile — the default `queued`, `implementing`, `ci`,

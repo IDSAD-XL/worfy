@@ -4,7 +4,8 @@
 // marked; a click on the right half of the screen or → goes on, on the left half or ← goes back. A wide window puts
 // the code on the left and the text on the right, a narrow one (under NARROW_WIDTH) one column, text first. An
 // Epic story has its chapters over the segments: Start, a ring per PR of the Epic, Seams between tickets, Summary
-// and Check, then Check yourself when the story has questions. Esc goes back to the Canvas.
+// and Check, then Check yourself when the story has questions. Esc goes back to where the story was opened
+// (worfy-project-panel ticket 10).
 //
 // What a screen shows is the story's own words, in its language: the field labels, the frame titles and "not
 // recorded" come from labels.json, and "not recorded" is shown as it is. The words of the view itself are English.
@@ -33,7 +34,7 @@ import {
 } from '../../shared/stories/schema'
 import type { StoryAnswer, StoryQuestionLines, StoryReadMark } from '../../shared/ipc/stories'
 import { Markdown } from '../markdown/Markdown'
-import { setView, useNavigation } from '../session/navigation'
+import { leaveReturnable, setView, useNavigation } from '../session/navigation'
 import { Button } from '../theme/Button'
 import { Chip } from '../theme/Chip'
 import { Tab, TabList, TabPanel, Tabs } from '../theme/kit/Tabs'
@@ -734,7 +735,7 @@ export function StoryView({ story, codeOf, projectId, storyDir, active = true }:
           </b>
           <span className="w-story__spacer" />
           <span className="w-story__hint">
-            <kbd>←</kbd> <kbd>→</kbd> · <kbd>Esc</kbd> Canvas
+            <kbd>←</kbd> <kbd>→</kbd> · <kbd>Esc</kbd> Back
           </span>
         </div>
       </div>
@@ -754,7 +755,7 @@ export function StoryView({ story, codeOf, projectId, storyDir, active = true }:
 }
 
 /**
- * The view as the shell mounts it (AppShell.tsx): the story openStory gave, Esc back to the Canvas, the focus on
+ * The view as the shell mounts it (AppShell.tsx): the story openStory gave, Esc back where it was opened, the focus on
  * the view at each opening, and back to the Canvas when another Project is picked in the sidebar.
  */
 export function StoryScreen({ activeProjectId }: { activeProjectId?: string | undefined }) {
@@ -783,8 +784,9 @@ export function StoryScreen({ activeProjectId }: { activeProjectId?: string | un
     holder.current?.querySelector<HTMLElement>('[data-testid="story-view"]')?.focus()
   }, [active, opened])
 
-  // Esc goes back to the Canvas, unless something else takes it: an open layer — a dialog, a menu, a Select's list
-  // (theme/open-layers.ts) — or a text field. As Run history does (flight-recorder/RunHistoryView.tsx).
+  // Esc goes back where the story was opened (leaveReturnable), unless something else takes it: an open layer — a
+  // dialog, a menu, a Select's list (theme/open-layers.ts) — or a text field. As Run history does
+  // (flight-recorder/RunHistoryView.tsx).
   useEffect(() => {
     if (!active) return
     const onKey = (event: KeyboardEvent) => {
@@ -792,7 +794,7 @@ export function StoryScreen({ activeProjectId }: { activeProjectId?: string | un
       const target = event.target instanceof Element ? event.target : null
       if (layerOf(target) !== null || target?.closest('input, textarea, [contenteditable="true"], [contenteditable=""]')) return
       if (openLayers().length > 0) return
-      setView('canvas')
+      leaveReturnable('story')
     }
     globalThis.addEventListener('keydown', onKey)
     return () => globalThis.removeEventListener('keydown', onKey)

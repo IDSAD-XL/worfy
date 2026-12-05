@@ -56,6 +56,10 @@
 //   `autopilotBudget`, it holds only what the person chose in Settings → Autopilot; autopilotRunOf()
 //   fills the rest: the window 23:00–07:00, and while no mode is chosen, Budget-aware with the budget
 //   on and Fastest with it off, so a Run goes as it did before the modes;
+// - `scheduleLimits` — the thresholds of the Limits a scheduled run starts under (worfy-schedules ticket 04), percent of
+//   a window: `fiveHour`, and `week`, null while it is off. Like `autopilotBudget`, it holds only what the person chose
+//   in Settings → Schedules; scheduleThresholdsOf() fills the rest: 80 %, and the week off. Main reads it before every
+//   run (src/main/schedules/limits.ts);
 // - `guideLanguage` — the language the worfy Guide is read in, EN or RU (worfy-guide ticket 03,
 //   ADR-0090): set by the switch in the Guide's header; absent while the person has not chosen, and
 //   the Guide follows the system language (src/renderer/guide/language.ts). The rest of the window
@@ -78,6 +82,13 @@
 // - `viewButtons` — which View button sits in which zone of the window, header, rail or footer, and in
 //   what order (worfy-layout ticket 02, src/shared/layout/view-buttons.ts); absent while the person has
 //   moved none, and again after Reset layout: the default layout;
+// - `backgroundWhileScheduled` and `startAtSignIn` — the two switches of Settings → General on Windows (worfy-schedules
+//   ticket 11, src/main/schedules/tray.ts): keep worfy in the tray once its last window closes while a Schedule is Active,
+//   and the login item; absent while not chosen: off (backgroundWhileScheduledOf, startAtSignInOf);
+// - `projectPanel` — the Project panel beside the Orchestrator's conversation (worfy-project-panel ticket 03,
+//   ADR-0119 point 5): `width`, in CSS pixels as `sidebar.width`, once the person dragged its left edge, and
+//   `collapsed`, once the person folded it into its strip; absent while neither is chosen: 320 px, unfolded
+//   (projectPanelOf). The window may show it narrower or as a strip (src/renderer/project-panel/place.ts);
 // - `revision` — grows with every write, so a renderer keeps the newest of the states it hears.
 import { z } from 'zod'
 import { assistantScheduleChoiceSchema } from '../assistant/schedule/settings'
@@ -85,6 +96,7 @@ import { assistantChoiceSchema, assistantStateSchema } from '../assistant/settin
 import { DEFAULT_START_WINDOW, RUN_MODES, type RunMode, type StartWindow } from '../autopilot/run-mode'
 import { defaultViewButtons, viewButtonsPatchSchema, viewButtonsSchema, type ViewButtons } from '../layout/view-buttons'
 import { PROJECT_ID_HASH_LENGTH, PROJECT_ID_HASH_SUFFIX } from '../projects/project-id'
+import { scheduleLimitsSchema } from '../schedules/schedule'
 
 /** The languages of the worfy Guide (ADR-0090): English, the main one, and Russian. */
 export const GUIDE_LANGUAGES = ['en', 'ru'] as const
@@ -269,6 +281,17 @@ export interface AutopilotRunSettings {
   window: StartWindow
 }
 
+/** The thresholds of a Schedule's own (src/shared/schedules/schedule.ts): those of Settings have the same two. */
+const thresholdsSchema = scheduleLimitsSchema.options[1]
+/** The thresholds a scheduled run starts under, percent of a window; `week` is null while it is off. */
+export type ScheduleThresholds = z.output<typeof thresholdsSchema>
+
+/** What the person chose in Settings → Schedules: each field only once chosen; `week` null is chosen too: off. */
+export const scheduleThresholdsChoiceSchema = thresholdsSchema.partial()
+
+/** The thresholds of a Machine whose person chose nothing (owner's decision Q18 of the worfy-schedules spec). */
+export const SCHEDULE_THRESHOLD_DEFAULTS: Readonly<ScheduleThresholds> = Object.freeze({ fiveHour: 80, week: null })
+
 /** The positions of the Auto-approval switch (Q1 of the worfy-auto-approve spec): Off, Shadow, On. */
 export const AUTO_APPROVAL_MODES = ['off', 'shadow', 'on'] as const
 export const autoApprovalModeSchema = z.enum(AUTO_APPROVAL_MODES)
@@ -320,6 +343,30 @@ export function clampSidebarWidth(width: number): number {
   return Math.min(Math.max(Math.round(width), SIDEBAR_WIDTH_MIN), SIDEBAR_WIDTH_MAX)
 }
 
+/**
+ * The width of the Project panel until the person drags its left edge, and again after a double click on it: 320 px,
+ * its narrowest, not the 400 px first planned (ADR-0119, Amendment 2026-12-04). The window the app opens in is 1280 ×
+ * 800 outside: 1280 px inside on macOS, 1264 px on Windows (its frame takes 16). With the sidebar at its default 264 px
+ * the Orchestrator's conversation keeps 696 and 680 px, and its input bar keeps Send on the pickers' line, which takes
+ * 672 px on macOS and holds at 676 px on Windows (test/e2e/session-controls.spec.ts). A file with no width takes this
+ * one; a width the person dragged to stays as saved.
+ */
+export const PROJECT_PANEL_WIDTH_DEFAULT = 320
+/** The narrowest Project panel; short of room below it, the window folds it into its strip. */
+export const PROJECT_PANEL_WIDTH_MIN = 320
+/** The widest Project panel, whatever the window. */
+export const PROJECT_PANEL_WIDTH_MAX = 640
+export const projectPanelWidthSchema = z.number().int().min(PROJECT_PANEL_WIDTH_MIN).max(PROJECT_PANEL_WIDTH_MAX)
+
+/** A width brought into PROJECT_PANEL_WIDTH_MIN … PROJECT_PANEL_WIDTH_MAX, in whole pixels; a number that is none (NaN) is the default. */
+export function clampProjectPanelWidth(width: number): number {
+  if (!Number.isFinite(width)) return PROJECT_PANEL_WIDTH_DEFAULT
+  return Math.min(Math.max(Math.round(width), PROJECT_PANEL_WIDTH_MIN), PROJECT_PANEL_WIDTH_MAX)
+}
+
+/** What the person chose for the Project panel; a field not chosen is absent. */
+export const projectPanelChoiceSchema = z.object({ width: projectPanelWidthSchema.optional(), collapsed: z.boolean().optional() })
+
 export const appSettingsSchema = z.object({
   interfaceScale: z.number().min(INTERFACE_SCALE_MIN).max(INTERFACE_SCALE_MAX),
   sidebar: z.object({
@@ -362,6 +409,8 @@ export const appSettingsSchema = z.object({
   autopilotBudget: autopilotBudgetChoiceSchema.optional(),
   /** The default Run mode and the Start window the person chose; absent while none is (see autopilotRunOf). */
   autopilotRun: autopilotRunChoiceSchema.refine(startWindowValid, START_WINDOW_SAME_HOURS).optional(),
+  /** The Limits thresholds of scheduled runs the person chose; absent while none is (see scheduleThresholdsOf). */
+  scheduleLimits: scheduleThresholdsChoiceSchema.optional(),
   /** The language the person chose in the Guide; absent while none is (the system's language then). */
   guideLanguage: guideLanguageSchema.optional(),
   /** The Auto-approval mode by Project id; absent while every Project is Off (see autoApprovalOf). */
@@ -380,6 +429,12 @@ export const appSettingsSchema = z.object({
   prInboxDigest: z.boolean().optional(),
   /** The View button layout the person made (worfy-layout ticket 02); absent while none is: the default (see viewButtonsOf). */
   viewButtons: viewButtonsSchema.optional(),
+  /** Windows: keep running in the tray while Schedules are active (worfy-schedules ticket 11); absent: off. */
+  backgroundWhileScheduled: z.boolean().optional(),
+  /** Windows: start worfy when the person signs in (worfy-schedules ticket 11); absent: off. */
+  startAtSignIn: z.boolean().optional(),
+  /** The width and the fold of the Project panel the person chose (worfy-project-panel ticket 03); absent while none is (see projectPanelOf). */
+  projectPanel: projectPanelChoiceSchema.optional(),
   revision: z.number().int().nonnegative(),
 })
 export type AppSettings = z.output<typeof appSettingsSchema>
@@ -423,6 +478,8 @@ export const appSettingsPatchSchema = z.object({
    * at the same hour — both given so, or one against the other in force — is refused by the store.
    */
   autopilotRun: autopilotRunChoiceSchema.optional(),
+  /** Each field given is chosen, as in `sessionArchive`; a share outside 1–100 is refused. */
+  scheduleLimits: scheduleThresholdsChoiceSchema.optional(),
   /** The language of the Guide; once chosen it stays chosen. */
   guideLanguage: guideLanguageSchema.optional(),
   /** Each check field given is chosen, as in `sessionArchive`; work hours given replace the old ones whole. */
@@ -444,6 +501,13 @@ export const appSettingsPatchSchema = z.object({
    * button left out goes back to its default zone. null is Reset layout: the field goes.
    */
   viewButtons: viewButtonsPatchSchema.nullable().optional(),
+  backgroundWhileScheduled: z.boolean().optional(),
+  startAtSignIn: z.boolean().optional(),
+  /**
+   * The Project panel: a field left out stays as it is. Any width: the store brings it into range with
+   * clampProjectPanelWidth; null takes it back to the default, the field goes.
+   */
+  projectPanel: z.object({ width: z.number().nullable().optional(), collapsed: z.boolean().optional() }).optional(),
 })
 export type AppSettingsPatch = z.input<typeof appSettingsPatchSchema>
 
@@ -474,6 +538,16 @@ export function autoUpdateOf(settings: Pick<AppSettings, 'autoUpdate'>): boolean
   return settings.autoUpdate ?? true
 }
 
+/** Whether "Keep worfy running in the background while schedules are active" is on: off unless set on (worfy-schedules ticket 11). */
+export function backgroundWhileScheduledOf(settings: Pick<AppSettings, 'backgroundWhileScheduled'>): boolean {
+  return settings.backgroundWhileScheduled ?? false
+}
+
+/** Whether "Start worfy when I sign in" is on: off unless set on (worfy-schedules ticket 11). */
+export function startAtSignInOf(settings: Pick<AppSettings, 'startAtSignIn'>): boolean {
+  return settings.startAtSignIn ?? false
+}
+
 /** Whether "Install updates at a Wave boundary" is on: off unless set on (worfy-dev-speed ticket 07). */
 export function installAtWaveBoundaryOf(settings: Pick<AppSettings, 'installAtWaveBoundary'>): boolean {
   return settings.installAtWaveBoundary ?? false
@@ -482,6 +556,11 @@ export function installAtWaveBoundaryOf(settings: Pick<AppSettings, 'installAtWa
 /** The width of the sidebar the person chose, else SIDEBAR_WIDTH_DEFAULT; the window may show it narrower (sidebar-width.ts). */
 export function sidebarWidthOf(settings: Pick<AppSettings, 'sidebar'>): number {
   return settings.sidebar.width ?? SIDEBAR_WIDTH_DEFAULT
+}
+
+/** The Project panel as the person left it: the width dragged to, else 320 px, and whether it is folded into its strip. */
+export function projectPanelOf(settings: Pick<AppSettings, 'projectPanel'>): { width: number; collapsed: boolean } {
+  return { width: settings.projectPanel?.width ?? PROJECT_PANEL_WIDTH_DEFAULT, collapsed: settings.projectPanel?.collapsed ?? false }
 }
 
 /** The Mind map's share of a Product Session's screen: the one the person chose, else 60 / 40. */
@@ -566,6 +645,12 @@ export function autopilotBudgetOf(settings: Pick<AppSettings, 'autopilotBudget'>
 export function autopilotRunOf(settings: Pick<AppSettings, 'autopilotRun' | 'autopilotBudget'>): AutopilotRunSettings {
   const mode = settings.autopilotRun?.mode ?? (autopilotBudgetOf(settings).enabled ? 'budget-aware' : 'fastest')
   return { mode, window: startWindowOf(settings.autopilotRun) }
+}
+
+/** The Limits thresholds of scheduled runs in force: each the person chose, else its default. */
+export function scheduleThresholdsOf(settings: Pick<AppSettings, 'scheduleLimits'>): ScheduleThresholds {
+  const { fiveHour = SCHEDULE_THRESHOLD_DEFAULTS.fiveHour, week = SCHEDULE_THRESHOLD_DEFAULTS.week } = settings.scheduleLimits ?? {}
+  return { fiveHour, week }
 }
 
 type WindowSettings = Pick<AppSettings, 'autoCompactWindow' | 'autoCompactWindowChosen'>

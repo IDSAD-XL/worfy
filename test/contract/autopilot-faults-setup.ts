@@ -40,6 +40,8 @@
 //   worfy-continuity ticket 06), after reading the external calls of its cut-off Wave (held-tickets.ts) from
 //   `transcripts`: a folder of the test that stands for the Claude home's folder of the Project, empty unless the test
 //   writes `<session>.jsonl` and `<session>/subagents/agent-<id>.jsonl` there.
+// - Masking (worfy-prompt-privacy ticket 03): `masking` gives every Session in the Project those settings, with the
+//   tables in a store of the test (`maskingStore`); `runWave` puts the Project's own "Run wave" template in place.
 //
 // A test file that imports this module mocks `electron` as autopilot-faults-api.test.ts does. The
 // module's afterEach stops every run, closes every Session, kills every stub and fake process and
@@ -47,7 +49,7 @@
 import { execFileSync, spawn, type ChildProcess, type SpawnOptions } from 'node:child_process'
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join, relative } from 'node:path'
+import { join, relative, sep } from 'node:path'
 import { afterEach } from 'vitest'
 import { ActionLauncher } from '../../src/main/actions/launch'
 import { fakeInventoryStarter, fakeQueryFactory, FakeReleases, type FakeCall } from '../../src/main/agent/fake-query'
@@ -78,6 +80,8 @@ import type { OrchestratorView } from '../../src/shared/ipc/orchestrator'
 import { DEFAULT_ACTION_TEMPLATES } from '../../src/shared/projects/action-templates'
 import { CLAUDE_CAPABILITIES, type Capabilities } from '../../src/shared/vendors/capabilities'
 import type { VendorId } from '../../src/shared/vendors/vendor'
+import type { MaskingSettings } from '../../src/shared/masking/engine'
+import { MaskingStore } from '../../src/main/masking/store'
 import type { RecoveryExpect, RecoveryInput, StatusWrite } from '../autopilot-invariants'
 import { removeTestTree } from '../remove'
 import { scriptNode } from '../script-node'
@@ -181,6 +185,13 @@ export interface FaultRunOptions {
    * Absent: no list, no inventory.
    */
   mcpAllowlist?: readonly string[]
+  /**
+   * Masking of every Session in the Project (worfy-prompt-privacy ticket 03): these settings for a cwd in the
+   * Project, the tables in a Masking store of the test (`maskingStore`). Absent: the Sessions mask nothing.
+   */
+  masking?: MaskingSettings
+  /** The Project's "Run wave" template, given the Project's root; the default template when absent. */
+  runWave?: (repo: string) => string
 }
 
 // ── the clock of the test ────────────────────────────────────────────────────
@@ -483,6 +494,8 @@ export function faultRun(options: FaultRunOptions = {}) {
   const inventory = options.mcpAllowlist === undefined ? null : new McpInventory(fakeInventoryStarter({ scriptsDir: inventoryScript.dir, script: inventoryScript.name }))
   const claude = claudeSessions(claudeFactory, {}, inventory)
   const quiet = options.quietHungMs === undefined ? {} : { markMs: QUIET_MARK_MS, lookMs: 20, now: () => clock.now, outside: () => Promise.resolve(NO_OUTSIDE_SIGNS) }
+  const maskingStore = new MaskingStore(join(scratch, 'masking', 'store.json'))
+  const masking = options.masking
   const registry = new SessionRegistry(
     {
       sessionsOf: (each) => (each === 'codex' ? codex : claude),
@@ -491,6 +504,8 @@ export function faultRun(options: FaultRunOptions = {}) {
     undefined,
     undefined,
     quiet,
+    null,
+    masking === undefined ? null : { settings: (cwd) => (cwd === repo || cwd.startsWith(`${repo}${sep}`) ? masking : null), store: maskingStore, copiesDir: join(dataRoot, 'attachments', 'masked') },
   )
   cleanups.push(() => registry.closeAll())
 
@@ -554,7 +569,7 @@ export function faultRun(options: FaultRunOptions = {}) {
   }
   const launcher = new ActionLauncher({
     projectRoot: () => repo,
-    settings: () => ({ actionTemplates: { ...DEFAULT_ACTION_TEMPLATES } }),
+    settings: () => ({ actionTemplates: { ...DEFAULT_ACTION_TEMPLATES, ...(options.runWave === undefined ? {} : { runWave: options.runWave(repo) }) } }),
     branch: () => Promise.resolve('main'),
     workflow,
     sessions: { create: () => ({ nodeId: 'n', sessionId: 's' }) as never },
@@ -612,7 +627,13 @@ export function faultRun(options: FaultRunOptions = {}) {
   mkdirSync(transcripts, { recursive: true })
 
   const states: AutopilotState[] = []
+  /** The Project is paused (worfy-polish ticket 183). */
+  let paused = false
+  const setPaused = (value: boolean): void => {
+    paused = value
+  }
   const deps: AutopilotDeps = {
+    paused: () => paused,
     projectRoot: () => repo,
     selfRefusal: () => Promise.resolve(null),
     // Each read is kept in workflowReads until it settles.
@@ -782,7 +803,10 @@ export function faultRun(options: FaultRunOptions = {}) {
       return autopilot
     },
     restartApp,
+    setPaused,
     registry,
+    /** The Masking store of the Sessions' tables (`masking`); empty without it. */
+    maskingStore,
     orchestrators,
     launcher,
     tracker,

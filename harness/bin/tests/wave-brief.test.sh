@@ -3,7 +3,7 @@
 # (tickets done, claimed, blocked with Waits:, open with and without done blockers), a state file of bin/land, a
 # gh stub that answers `gh pr list`, and run folders of the decision log, the brief shows the merged PRs and the
 # last LAND= line, the waiting tickets with their reason, the epic's open PRs with their marks, the next wave
-# and the journal; without a state file it says land has not run; a brief saved in the run folder names the
+# with its ready /worfy:epic-wave command (or, with no ticket ready, what to wait for) and the journal; without a state file it says land has not run; a brief saved in the run folder names the
 # state file for the next session; an unknown epic is exit 1; the output stays under 12 000 bytes; and the run
 # writes nothing and asks gh only to read.
 # gh is always the stub: no network, no real gh, no credential.
@@ -75,8 +75,25 @@ tk "$R" e 07-g.md '# 07 — seventh\n\nStatus: open\nBlocked by: —\n'
 tk "$R" e 08-h.md '# 08 — eighth\n\nStatus: open\nBlocked by: —\n'
 tk "$R" e 09-i.md '# 09 — ninth\n\nStatus: open\nBlocked by: 01\n'
 tk "$R" other 01-x.md '# 01 — other\n\nStatus: claimed 2026-10-28T09:00Z\nBlocked by: —\n'
+# Epics with no ticket ready: h — 01 claimed, 02 behind 01, 03 behind the open 02, 04 with a Blocked by line that does not
+# read, 05 open but in work (branch h/05-x), 06 behind 05; f — 01 done, 02 claimed, nothing left to start; d — every
+# ticket done.
+tk "$R" h 01-a.md '# 01 — first\n\nStatus: claimed 2026-10-28T09:00Z\nBlocked by: —\n'
+tk "$R" h 02-b.md '# 02 — second\n\nStatus: open\nBlocked by: 01\n'
+tk "$R" h 03-c.md '# 03 — third\n\nStatus: open\nBlocked by: 02\n'
+tk "$R" h 04-d.md '# 04 — fourth\n\nStatus: open\nBlocked by: after the review\n'
+tk "$R" h 05-e.md '# 05 — fifth\n\nStatus: open\nBlocked by: —\n'
+tk "$R" h 06-f.md '# 06 — sixth\n\nStatus: open\nBlocked by: 05\n'
+tk "$R" f 01-a.md '# 01 — first\n\nStatus: done 2026-10-28T10:00Z\nBlocked by: —\n'
+tk "$R" f 02-b.md '# 02 — second\n\nStatus: claimed 2026-10-28T09:00Z\nBlocked by: 01\n'
+tk "$R" d 01-a.md '# 01 — first\n\nStatus: done 2026-10-28T10:00Z\nBlocked by: —\n'
+tk "$R" d 02-b.md '# 02 — second\n\nStatus: done 2026-10-28T10:05Z\nBlocked by: 01\n'
+# c — 01 and 02 open, each behind the other: a cycle.
+tk "$R" c 01-a.md '# 01 — first\n\nStatus: open\nBlocked by: 02\n'
+tk "$R" c 02-b.md '# 02 — second\n\nStatus: open\nBlocked by: 01\n'
 git -C "$R" add -A && git -C "$R" commit -q -m tickets
 git -C "$R" branch e/09-x
+git -C "$R" branch h/05-x
 S11=1111111111111111111111111111111111111111 S12=2222222222222222222222222222222222222222
 H13=3333333333333333333333333333333333333333 D900=9999999999999999999999999999999999999999
 cat >"$GHD/prs.json" <<EOF
@@ -110,6 +127,10 @@ brief() { (cd "$R" && "$WB" "$@") >"$T/out" 2>"$T/err"; }
 has() { grep -qF -- "$1" "$T/out"; }
 section() { awk -v h="## $1" '$0 == h { on = 1; next } on && /^## / { exit } on' "$T/out"; }
 in_section() { section "$1" | grep -qF -- "$2"; }
+# The next wave command as wave-brief prints it: $1 the ticket numbers ("06, 07"), $2 the epic.
+wave_cmd() { printf '/worfy:epic-wave tickets %s of epic %s' "$1" "$2"; }
+# The section has that command as a whole line.
+has_cmd() { section 'Next wave' | grep -qxF -- "$(wave_cmd "$1" "$2")"; }
 
 # --- 1. the full brief on the fixture ----------------------------------------------------------------
 # Every file and folder under $T (the repository, the Harness home, the folder of the state file), with the
@@ -138,6 +159,12 @@ in_section 'Open PRs' "#21 e/04 · branch fix-the-pc-path @ ${S12:0:8} · marks:
 in_section 'Next wave' 'ready (open, not in work, every blocker done): 06, 07' && in_section 'Next wave' '05 waits for 03' && in_section 'Next wave' 'done 2/9' \
     && ! in_section 'Next wave' '08' && ! in_section 'Next wave' '09' \
     && ok "next wave: the open tickets not in work with every blocker done, the held one and what it waits for" || bad "next wave: $(section 'Next wave')"
+# The command line is the whole line, in the form step-1-preflight.md of epic-wave accepts: "tickets NN, NN of epic X",
+# two digits at least, joined by a comma and a space.
+has_cmd '06, 07' e \
+    && section 'Next wave' | grep -Eqx -- '/worfy:epic-wave tickets [0-9]{2,}(, [0-9]{2,})* of epic e' \
+    && [ "$(section 'Next wave' | grep -c -- '/worfy:epic-wave')" = 1 ] && ! in_section 'Next wave' 'no command' \
+    && ok "next wave: the ready command of the next wave, one line, with the ready tickets" || bad "next wave, command: $(section 'Next wave')"
 in_section Journal "run folder: $(np "$NEW")" && in_section Journal "(2 rows)" && ok "journal: the newest run folder of the epic and its decision log" || bad "journal: $(section Journal)"
 has 'Stage: /implement · e 2/9' && ok "epic: the Stage line of epic-status" || bad "epic: no Stage line: $(head -n 3 "$T/out")"
 n="$(wc -c <"$T/out" | tr -d ' ')"
@@ -148,6 +175,50 @@ n="$(wc -c <"$T/out" | tr -d ' ')"
 # --- 2. no state file and no saved brief: land has not run, exit 0 -------------------------------------
 brief e; rc=$?
 [ "$rc" = 0 ] && in_section Land 'land has not run' && ! has 'LAND=' && ok "no state file: 'land has not run', exit 0" || bad "no state file: exit $rc: $(section Land)"
+
+# --- 2a. no ticket ready: no command, a line that says what to wait for --------------------------------------
+# h: 02 waits for the claimed 01, 03 for the open 02 (not a thing to wait for itself), 06 for 05 (open, but in work),
+# 04's Blocked by does not read.
+brief h; rc=$?
+[ "$rc" = 0 ] && in_section 'Next wave' 'ready: none' \
+    && section 'Next wave' | grep -qx -- 'no command: no ticket is ready — wait for 01, 05 to be done; fix Blocked by of 04' \
+    && ! in_section 'Next wave' '/worfy:epic-wave' \
+    && ok "next wave, none ready: no command, wait for the claimed and the in-work blockers, fix the unread Blocked by" || bad "next wave, none ready: exit $rc: $(section 'Next wave')"
+# f: no open ticket left, 02 is claimed
+brief f; rc=$?
+[ "$rc" = 0 ] && section 'Next wave' | grep -qx -- 'no command: no ticket is left to start — the epic is done when 02 is done' \
+    && ! in_section 'Next wave' '/worfy:epic-wave' \
+    && ok "next wave, nothing to start: no command, the tickets still in work" || bad "next wave, nothing to start: exit $rc: $(section 'Next wave')"
+# d: every ticket done
+brief d; rc=$?
+[ "$rc" = 0 ] && section 'Next wave' | grep -qx -- 'no command: every ticket of the epic is done' && ! in_section 'Next wave' '/worfy:epic-wave' \
+    && ok "next wave, epic done: no command, says the epic is done" || bad "next wave, epic done: exit $rc: $(section 'Next wave')"
+# c: two open tickets behind each other — only a fix of Blocked by frees them
+brief c; rc=$?
+[ "$rc" = 0 ] && section 'Next wave' | grep -qx -- 'no command: no ticket is ready — fix Blocked by of 01, 02 (cycle)' \
+    && ok "next wave, a cycle: no command, fix Blocked by of both tickets" || bad "next wave, a cycle: exit $rc: $(section 'Next wave')"
+# n: an epic with a spec and no tickets yet
+mkdir -p "$R/.scratch/n/issues"; printf '# n\n' >"$R/.scratch/n/spec.md"
+brief n; rc=$?
+[ "$rc" = 0 ] && section 'Next wave' | grep -qx -- 'no command: the epic has no tickets yet' \
+    && ok "next wave, no tickets: says the epic has none yet" || bad "next wave, no tickets: exit $rc: $(section 'Next wave') $(cat "$T/err")"
+# q: 01 merged, its done mark still in the docs queue of land (<HARNESS_HOME>/gate/state/docs-queue-<key>.json, the
+# shape epic-status reads): 01 counts as done for 02 behind it, as in epic-status and the preflight of epic-wave.
+tk "$R" q 01-a.md '# 01 — first\n\nStatus: claimed 2026-10-28T09:00Z\nBlocked by: —\n'
+tk "$R" q 02-b.md '# 02 — second\n\nStatus: open\nBlocked by: 01\n'
+mkdir -p "$HARNESS_HOME/gate/state"
+node -e 'const fs=require("fs");const [f,c]=process.argv.slice(1);fs.writeFileSync(f,JSON.stringify({common:c,prs:[{number:61,epic:"q",ticket:"01"}],docs:[]}))' \
+    "$(tn "$HARNESS_HOME/gate/state/docs-queue-t.json")" "$(git -C "$R" rev-parse --path-format=absolute --git-common-dir)"
+brief q; rc=$?
+[ "$rc" = 0 ] && in_section 'Next wave' 'ready (open, not in work, every blocker done): 02' \
+    && has_cmd 02 q \
+    && ok "next wave, docs queue: a blocker merged with its done mark queued counts as done" || bad "next wave, docs queue: exit $rc: $(section 'Next wave')"
+# many: 110 ready tickets — the ready list is cut at 400 characters, the command never is
+for i in $(seq 10 119); do tk "$R" many "$i-o.md" "# $i — open $i\n\nStatus: open\nBlocked by: —\n"; done
+want="$(node -e 'const n=[];for(let i=10;i<120;i++)n.push(String(i));process.stdout.write(`/worfy:epic-wave tickets ${n.join(", ")} of epic many`)')"
+brief many; rc=$?
+[ "$rc" = 0 ] && section 'Next wave' | grep -qxF -- "$want" && ! in_section 'Next wave' 'ready (open, not in work, every blocker done): 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 77, 78, 79, 80, 81, 82, 83, 84, 85, 86, 87, 88, 89, 90, 91, 92, 93, 94, 95, 96, 97, 98, 99, 100, 101, 102, 103, 104, 105, 106, 107, 108, 109, 110, 111, 112, 113, 114, 115, 116, 117, 118, 119' \
+    && ok "next wave, 110 ready tickets: the whole command, not cut" || bad "next wave, 110 ready: exit $rc: $(section 'Next wave' | head -c 600)"
 
 # --- 3. a brief saved in the run folder names the state file for the next session --------------------------
 (cd "$R" && "$WB" e --land "$(tn "$S")") >"$NEW/wave-brief.txt"
@@ -207,6 +278,7 @@ for i in $(seq 70 99); do tk "$R" big "$i-o.md" "# $i — open $i\n\nStatus: ope
 brief big; rc=$?
 n="$(wc -c <"$T/out" | tr -d ' ')"
 [ "$rc" = 0 ] && in_section Waiting '… and 35 more' && in_section 'Next wave' '… and 5 more' && [ "$n" -lt 12000 ] \
+    && in_section 'Next wave' 'no command: no ticket is ready — wait for 10, 11, 12 to be done' \
     && ok "big epic: lists cut at 25 lines, $n bytes < 12000" || bad "big epic: exit $rc, $n bytes: $(section Waiting | tail -n 2)"
 
 # 50 blocked tickets with long reasons, 50 open PRs on branches of the epic that match no ticket and 50 held open tickets: every list fits its
@@ -229,6 +301,10 @@ n="$(wc -c <"$T/out" | tr -d ' ')"
 
 # --- 9. the commands of skill epic-wave run as written: the save at the end of a wave and the first command of a new session
 SKILL="${SKILL_FILE:-$HERE/../../skills/epic-wave/SKILL.md}"
+# The skill as an agent reads it in full: SKILL.md with its step files in place (skill-text.sh).
+. "$HERE/skill-text.sh"
+skill_text "$SKILL" "$T/skill.md" || bad "cannot assemble $SKILL"
+SKILL="$T/skill.md"
 save="$(grep -F 'bin/wave-brief' "$SKILL" | grep -F '# a wave without a human')"
 first="$(grep -F 'bin/wave-brief" <epic>); echo' "$SKILL")"
 fill() { local c="${1//<epic>/e}"; c="${c//<state file>…/$(tn "$S")}"; c="${c//<run folder>/$(tn "$W3")}"; printf '%s' "${c//<repo>/$(tn "$R")}"; }
@@ -282,7 +358,8 @@ in_section Waiting '01 claimed · PR lib#41, app#118' && in_section Waiting '02 
     && ok "two repositories: a waiting ticket lists its PRs with their repositories" || bad "two repositories, waiting: $(section Waiting)"
 has 'Stage: /implement · mr 0/4 · main · ' && has ' — both · PR lib#41, app#118 · waits for release lib-v1.4.0' \
     && ok "two repositories: the Stage line names both PRs and the release" || bad "two repositories, Stage: $(head -n 3 "$T/out")"
-in_section 'Next wave' 'ready (open, not in work, every blocker done): 03' && ok "two repositories: an open ticket with no PR of its own is ready" || bad "two repositories, next wave: $(section 'Next wave')"
+in_section 'Next wave' 'ready (open, not in work, every blocker done): 03' && has_cmd 03 mr \
+    && ok "two repositories: an open ticket with no PR of its own is ready" || bad "two repositories, next wave: $(section 'Next wave')"
 # one repository fails: its PRs are not read, the other's are, and the section says which one
 printf 'not json' >"$GHD/prs-app.json"
 (cd "$ML" && "$WB" mr) >"$T/out" 2>"$T/err"; rc=$?

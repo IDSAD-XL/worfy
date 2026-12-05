@@ -11,6 +11,7 @@ import { createRequire } from 'node:module'
 import { tmpdir } from 'node:os'
 import { join, relative, sep } from 'node:path'
 import { describe, expect, it } from 'vitest'
+import { parseWavePlan } from '../../src/shared/workflow/wave-plan'
 import { removeTestTree } from '../remove'
 import { scriptNode } from '../script-node'
 
@@ -81,18 +82,20 @@ const UPSTREAM: Record<string, string> = {
 // beyond the list changes the hash. A new edit updates THIRD_PARTY.md and this map together.
 const EDITED: Record<string, string> = {
   'code-review/SKILL.md': 'a16bf4a6a3a68fa8457376877fd4ce485023a34cc0e856a4a6d7e488c13c4bee',
-  'domain-modeling/SKILL.md': '0bc08303c0874c9ef11a54fa0783c55d6520844ad5c7bce8202a314c9276eabd',
+  'codebase-design/SKILL.md': '05afb7358120cc2100ef0b27c81e3575a952ab4202c7fe64b6767235dc77a517',
+  'diagnosing-bugs/SKILL.md': 'dc84b745e8c56853e541b880dcca5177cb2e194d9fdd807ad6dddcaf69238376',
+  'domain-modeling/SKILL.md': 'e72c3781764c34f7459f20ed87bb9bf3ab4abf4bbf63662964d1e7864712dd87',
   'grill-me/SKILL.md': '310e9e01d9b18a9bbe949de4d9c238402919c570342de771f2e221af6221d6df',
   'grill-with-docs/SKILL.md': '55287c9fd1f0b72bdb01657d4c25db66911c8e171c90bb42c86d3063d8e01be3',
   'improve-codebase-architecture/HTML-REPORT.md': '907a9abe4b549e46477384195f0e07cf42dfbb61eaab68f14b025484ea191382',
   'improve-codebase-architecture/SKILL.md': 'dfd0ed01e99c8f6ee282a67543e687a53c8ec5fdb6f9767c717d4290d2930629',
+  'research/SKILL.md': '3a5568975de81ac0cd336c0a765e70ee4295ce0be7e3b819b40961d30ef808fe',
   'retro/SKILL.md': '9947999f355426af8552db3bbf8fdf725ad1830ad533ee760978e1e1d55f81a6',
   'tdd/SKILL.md': '6c5b6da52ffe622f30c3deba006811e3e7e0532ae1e539a0bc3578d8dbf8eaf2',
   'teach/SKILL.md': '04c70a169b35aae5f8e10861250aedd81a3b7d4f859a1248d8e94f327f5cc5bc',
-  'to-spec/SKILL.md': '8f9c899397afb0fcbbf6e65d5a80746e7d9dec532cd7c8867b6ae33ef80e3f2e',
-  'to-tickets/SKILL.md': '241bff3422692a80dd92b39a8e8c0a29ea7dc5df3bc29299b3e1adc04c74b162',
-  'wayfinder/SKILL.md': 'e0bc29e391256cb08b00d8c754ff826daf6f40e9a553d5351234083c8c1f3801',
-}
+  'to-spec/SKILL.md': 'e686d765f5b94b31fce095e002963d2545fd3dd2776e5859dbae8e15158d2e87',
+  'to-tickets/SKILL.md': '4bf28ebfcac8a95087aeb56549aafd5dccf150870dad00bbb605b442315d8a12',
+  'wayfinder/SKILL.md': 'e0bc29e391256cb08b00d8c754ff826daf6f40e9a553d5351234083c8c1f3801',}
 
 // sha256 of LICENSE at the root of the 1.3.1 copy.
 const UPSTREAM_LICENSE = '0e7ac423bf2c6e223b7c5b156f8cf72da49d748e56a1641402c31f22ad07dbb5'
@@ -372,5 +375,17 @@ describe('the copied skills write where worfy reads', () => {
       },
     ])
     expect(text.replaceAll(/\s+/g, ' ')).toContain('its `## Done when` heading is the heading `tickets.done_section` of the profile')
+  })
+
+  // worfy-polish 209: the Waves table of to-spec is the plan the app's command "wave N of epic X" reads.
+  it("the Waves table of the to-spec template is read by the app's wave plan parser", () => {
+    const text = readFileSync(join(SKILLS, 'to-spec', 'SKILL.md'), 'utf8')
+    const template = /<spec-template>\n([\s\S]*?)<\/spec-template>/.exec(text)?.[1] ?? ''
+    expect(parseWavePlan(template)).toEqual(
+      new Map([
+        [1, [1, 2]],
+        [2, [3]],
+      ]),
+    )
   })
 })

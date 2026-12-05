@@ -35,10 +35,37 @@ export const queueSnapshotSchema = z.object({ items: z.array(queuedMessageSchema
 export type QueueSnapshot = z.output<typeof queueSnapshotSchema>
 
 /**
+ * The parts a context window is made of, in their fixed order (worfy-agent-activity ticket 07): the
+ * order of the list and of the colours, never the order by size. `other` is a part Claude Code
+ * names that worfy does not know; it keeps Claude Code's name.
+ */
+export const CONTEXT_PARTS = ['messages', 'system_tools', 'memory_files', 'mcp_tools', 'system_prompt', 'skills', 'custom_agents', 'other'] as const
+export type ContextPartId = (typeof CONTEXT_PARTS)[number]
+
+const contextLeafSchema = z.object({ name: z.string(), tokens: z.number() })
+
+/** An item inside a part: a memory file, an MCP server (with its largest tools), a skill, a kind of message. */
+export const contextItemSchema = contextLeafSchema.extend({ items: z.array(contextLeafSchema).optional() })
+export type ContextItem = z.output<typeof contextItemSchema>
+
+/** One part of the window: its tokens and its largest items, largest first. */
+export const contextPartSchema = z.object({ part: z.enum(CONTEXT_PARTS), name: z.string(), tokens: z.number(), items: z.array(contextItemSchema) })
+export type ContextPart = z.output<typeof contextPartSchema>
+
+/**
+ * What the context window is made of: its parts in the order of CONTEXT_PARTS and the free space
+ * Claude Code counts (null when its answer has no free row).
+ */
+export const contextBreakdownSchema = z.object({ parts: z.array(contextPartSchema), freeTokens: z.number().nullable() })
+export type ContextBreakdown = z.output<typeof contextBreakdownSchema>
+
+/**
  * How full a Session's context window is, as Claude Code's getContextUsage() reports it — the
  * numbers of `/context` (worfy-polish ticket 23). `windowTokens` is the window the percentage is
  * measured against: the autocompact window, which on a 1M model may be smaller than the model's
  * own. `autoCompactThreshold`: the tokens at which Claude Code compacts; null when it does not say.
+ * `breakdown`: what the window is made of, from the same answer; absent when the answer has none
+ * and for Codex, whose adapter gets only the total (worfy-agent-activity ticket 07).
  */
 export const contextUsageSchema = z.object({
   percentage: z.number(),
@@ -46,6 +73,7 @@ export const contextUsageSchema = z.object({
   windowTokens: z.number(),
   autoCompactThreshold: z.number().nullable(),
   autoCompactEnabled: z.boolean(),
+  breakdown: contextBreakdownSchema.optional(),
 })
 export type ContextUsage = z.output<typeof contextUsageSchema>
 
@@ -74,6 +102,12 @@ export const permissionOptionIdSchema = z.string().min(1)
  * (src/renderer/session/store.ts). Absent when nothing says; the transcript then shows no time.
  */
 const at = z.number().optional()
+
+/**
+ * The `uuid` of the transcript record a message came from (src/shared/transcript/parse.ts, forkableEvents): what
+ * «Fork from here» names the message by (worfy-polish ticket 180). Only an event read from a file has it.
+ */
+const recordUuid = z.string()
 
 /** A member of `agentEvent`: its own fields, and when it happened. */
 const timed = <Shape extends z.ZodRawShape>(shape: Shape) => z.object({ ...shape, at })
@@ -253,7 +287,7 @@ export const agentEvent = z.discriminatedUnion('type', [
     tokenSource: nullableString,
   }),
   /** A whole text block of an assistant message. `synthetic`: written by Claude Code, not the model. */
-  timed({ type: z.literal('text'), text: z.string(), messageId: z.string(), parentToolUseId: nullableString, synthetic: z.boolean() }),
+  timed({ type: z.literal('text'), text: z.string(), messageId: z.string(), parentToolUseId: nullableString, synthetic: z.boolean(), recordUuid: recordUuid.optional() }),
   timed({ type: z.literal('thinking'), text: z.string(), messageId: z.string(), parentToolUseId: nullableString }),
   /** A piece of text or thinking while the block is still being written (partial messages). */
   timed({ type: z.literal('delta'), kind: z.enum(['text', 'thinking']), text: z.string(), parentToolUseId: nullableString }),
@@ -278,6 +312,7 @@ export const agentEvent = z.discriminatedUnion('type', [
     kind: z.enum(['synthetic', 'user', 'local_command', 'notification']),
     text: z.string(),
     attachments: z.array(messageAttachmentSchema).optional(),
+    recordUuid: recordUuid.optional(),
     /**
      * A link under a notice of worfy's own: `open-health-check` opens Settings → Health (a Codex Session
      * that starts without GH_TOKEN, worfy-auth-check ticket 08); `open-health` does the same under a notice
@@ -430,7 +465,7 @@ export function isMainOnlyEvent(event: AgentEvent): boolean {
 export const agentEventEnvelope = z.object({ sessionId: z.string(), event: agentEvent })
 export type AgentEventEnvelope = z.infer<typeof agentEventEnvelope>
 
-/** Whether two context usages are the same numbers; null is "no data". */
+/** Whether two context usages are the same numbers and the same breakdown; null is "no data". */
 export function sameContextUsage(a: ContextUsage | null, b: ContextUsage | null): boolean {
   if (a === null || b === null) return a === b
   return (
@@ -438,6 +473,8 @@ export function sameContextUsage(a: ContextUsage | null, b: ContextUsage | null)
     a.totalTokens === b.totalTokens &&
     a.windowTokens === b.windowTokens &&
     a.autoCompactThreshold === b.autoCompactThreshold &&
-    a.autoCompactEnabled === b.autoCompactEnabled
+    a.autoCompactEnabled === b.autoCompactEnabled &&
+    // Both breakdowns come from contextUsageOf, which builds them in one fixed key order.
+    JSON.stringify(a.breakdown) === JSON.stringify(b.breakdown)
   )
 }

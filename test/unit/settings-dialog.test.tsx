@@ -107,7 +107,7 @@ describe('collectSections', () => {
     expect(groupSections(real).map(({ group, sections: inGroup }) => [group, inGroup.map(({ title }) => title)])).toEqual([
       ['App', ['General', 'Health', 'Shortcuts', 'Machines', 'Diagnostics']],
       ['Agents', ['Assistant', 'Claude memory', 'Terminal AI', 'Vendors', 'Sessions']],
-      ['Workflow', ['Autopilot', 'Plan', 'Pipeline', 'Pull requests']],
+      ['Workflow', ['Autopilot', 'Plan', 'Pipeline', 'Pull requests', 'Schedules']],
       ['Workspace', ['Canvas', 'Browser', 'Integrations']],
     ])
   })

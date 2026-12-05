@@ -8,7 +8,8 @@
 // - A read: per Ticket branch `gh pr list --state all --head <branch>` (the exact branch), then for a
 //   branch with a PR the workflow runs of the branch, and for a merged PR the runs of its merge commit
 //   (CI in batch on the main branch). Calls run one after another, so a Run of many Tickets does not
-//   burst gh.
+//   burst gh. A read with a branch prefix (the summary of an Epic) takes the PRs of the branches under it
+//   from one `gh pr list --search head:<prefix>` instead.
 // - gh fails (no network, no gh login for the account, an answer that is not JSON): the read is "GitHub
 //   did not answer" with the reason, and the timeline is built from the local sources. That answer is
 //   kept for the interval too, so a failing gh is not run more than once a minute; `retry` (the «Retry»
@@ -28,6 +29,11 @@ export const PRS_PER_BRANCH = 10
 // shortcut: only the newest RUNS_PER_BRANCH runs of a branch are read, so the early CI of a Ticket pushed more often than that is missing; page with `--created` when a Ticket's branch runs CI that often.
 export const RUNS_PER_BRANCH = 50
 export const RUNS_PER_COMMIT = 20
+/**
+ * The PRs one search by a branch prefix takes (`--search head:<prefix>`, a read with `prefix`): one page of gh's search.
+ * A full page may have left PRs out, so then every branch is looked up on its own, as without a prefix.
+ */
+export const PREFIX_SEARCH_LIMIT = 100
 
 // repoPageUrl lives in src/main/github/remote.ts, beside parseRemote: the workflow reader takes it from there.
 export { repoPageUrl } from '../github/remote'
@@ -45,6 +51,12 @@ export interface GithubReaderOptions {
    * access row out of `ok`, the next read that answers takes it back. Nothing by default.
    */
   health?: GithubHealth
+  /**
+   * Whether the runs of each merged PR's merge commit are read (one gh call per merged PR); true by default. They are CI
+   * work of the timeline and change no Stage, so the path of a Ticket (ticket-path-reader.ts) reads without them: at most
+   * 2 calls a branch.
+   */
+  mergeRuns?: boolean
 }
 
 interface Entry {
@@ -89,10 +101,13 @@ export class GithubReader {
   /**
    * The PRs of these Ticket branches in the Project at `root`, with their runs. Runs gh only when the
    * interval has passed since the last read of the same branches, or with `retry`; one read at a time.
+   * With `prefix` (`<epic>/`, the summary of an Epic: worfy-ticket-path ticket 06) the PRs of the branches that start
+   * with it come from one search, `gh pr list --search head:<prefix>`, instead of one lookup each.
    */
-  read(root: string, branches: readonly string[], options: { retry?: boolean } = {}): Promise<GithubRead> {
+  read(root: string, branches: readonly string[], options: { retry?: boolean; prefix?: string } = {}): Promise<GithubRead> {
     const wanted = [...new Set(branches)].filter(safeArg).sort()
-    const key = `${root}\n${wanted.join('\n')}`
+    const prefix = options.prefix !== undefined && safeArg(options.prefix) ? options.prefix : null
+    const key = `${root}\n${prefix === null ? '' : `head:${prefix}\n`}${wanted.join('\n')}`
     const now = this.now()
     // Answers of other branch sets that are out of date go: the next read of them runs gh anyway.
     for (const [other, entry] of this.entries) {
@@ -102,7 +117,7 @@ export class GithubReader {
     this.entries.set(key, entry)
     if (entry.running !== null) return entry.running
     if (entry.read !== null && !options.retry && now - entry.read.at < this.interval) return Promise.resolve(entry.read)
-    entry.running = this.fetch(root, wanted, now).then((read) => {
+    entry.running = this.fetch(root, wanted, now, prefix).then((read) => {
       entry.read = read
       entry.running = null
       return read
@@ -110,17 +125,30 @@ export class GithubReader {
     return entry.running
   }
 
-  private async fetch(root: string, branches: readonly string[], at: number): Promise<GithubRead> {
+  private async fetch(root: string, branches: readonly string[], at: number, prefix: string | null): Promise<GithubRead> {
     const gh = (args: readonly string[]) => this.options.gh(root, args)
     try {
+      // The PRs of the branches under the prefix, by branch; null — no search, or a full page: each branch is looked up.
+      let searched: Map<string, GithubPr[]> | null = null
+      if (prefix !== null && branches.some((branch) => branch.startsWith(prefix))) {
+        const found = prsOf(await gh(['pr', 'list', '--state', 'all', '--search', `head:${prefix}`, '--limit', String(PREFIX_SEARCH_LIMIT), '--json', PR_FIELDS]))
+        if (found.length < PREFIX_SEARCH_LIMIT) {
+          searched = new Map()
+          // GitHub's search matches more than the prefix (words of a branch name): only the exact branches are kept.
+          for (const pr of found) if (typeof pr.headRefName === 'string') searched.set(pr.headRefName, [...(searched.get(pr.headRefName) ?? []), pr])
+        }
+      }
       const prs: GithubPr[] = []
       for (const branch of branches) {
-        const own = prsOf(await gh(['pr', 'list', '--state', 'all', '--head', branch, '--limit', String(PRS_PER_BRANCH), '--json', PR_FIELDS]))
+        const own =
+          searched !== null && prefix !== null && branch.startsWith(prefix)
+            ? (searched.get(branch) ?? []).slice(0, PRS_PER_BRANCH)
+            : prsOf(await gh(['pr', 'list', '--state', 'all', '--head', branch, '--limit', String(PRS_PER_BRANCH), '--json', PR_FIELDS]))
         if (own.length === 0) continue
         const ciRuns = runsOf(await gh(['run', 'list', '--branch', branch, '--limit', String(RUNS_PER_BRANCH), '--json', RUN_FIELDS]))
         for (const pr of own) {
           const merge = pr.mergeCommit?.oid
-          const mergeRuns = typeof merge === 'string' && SHA.test(merge) ? runsOf(await gh(['run', 'list', '--commit', merge, '--limit', String(RUNS_PER_COMMIT), '--json', RUN_FIELDS])) : []
+          const mergeRuns = this.options.mergeRuns !== false && typeof merge === 'string' && SHA.test(merge) ? runsOf(await gh(['run', 'list', '--commit', merge, '--limit', String(RUNS_PER_COMMIT), '--json', RUN_FIELDS])) : []
           prs.push({ ...pr, ciRuns, mergeRuns })
         }
       }

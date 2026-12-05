@@ -153,6 +153,7 @@ describe('a check over a connector', () => {
     expect(fake.prompts[0]).toContain('Other')
     expect(fake.specs).toHaveLength(1)
     expect(fake.specs[0]?.connector.name).toBe('claude.ai Slack')
+    expect(fake.specs[0]?.others).toEqual(['claude.ai Atlassian'])
     expect(fake.specs[0]?.readTools).toEqual(['slack_search_public_and_private', 'slack_read_thread', 'slack_read_user_profile'])
     expect(fake.specs[0]?.outputSchema).toEqual(sourceAnswerJsonSchema())
     expect(fake.closed).toBe(1)
@@ -291,7 +292,7 @@ describe('an answer of the wrong form', () => {
     await Promise.resolve()
     warn.mockRestore()
     checks.stop()
-    expect(marks.read().slack).toEqual({ startedAt: NOW, succeededAt: SINCE, failures: 1 })
+    expect(marks.read().slack).toEqual({ startedAt: NOW, succeededAt: SINCE, failures: 1, reason: 'every entry of the answer (5) fails the form' })
   })
 
   it('succeeds on an answer with no entries: nothing new came', async () => {
@@ -323,7 +324,47 @@ describe('the call is limited before the model is called', () => {
 
   it('refuses when Claude Code started another server next to the connector', async () => {
     const status = [...SLACK_STATUS, ...(SERVERS as { name: string }[]).filter((each) => each.name === 'github')]
-    await refused(fakeClaude('answer-good.jsonl', { status }), /github/u)
+    await refused(fakeClaude('answer-good.jsonl', { status }), /started another server \(connected\) next to claude\.ai Slack/u)
+  })
+
+  // worfy-polish ticket 189: only a server that is off for sure does not count; one whose status is not known counts.
+  it.each(['connected', 'pending', 'needs-auth', 'something-new'])('refuses when another server is %s, and names no server in the reason', async (status) => {
+    const fake = fakeClaude('answer-good.jsonl', { status: [...SLACK_STATUS, { name: 'claude.ai Acme One', status }, { name: 'claude.ai Acme Two', status }] })
+    const { journal, run } = setup(fake)
+    const told = status === 'something-new' ? 'unknown' : status
+    await expect(run()).rejects.toMatchObject({ reason: `the call was refused before the model: Claude Code started 2 other servers (${told}) next to claude.ai Slack` })
+    expect(fake.prompts).toEqual([])
+    expect(journal.join('\n')).not.toContain('Acme')
+  })
+
+  it.each(['disabled', 'failed'])('goes on when another server is %s', async (status) => {
+    const fake = fakeClaude('answer-good.jsonl', { status: [...SLACK_STATUS, { name: 'claude.ai Acme One', status }] })
+    await setup(fake).run()
+    expect(fake.prompts).toHaveLength(1)
+  })
+
+  it('refuses when a second server has the connector’s own name', async () => {
+    const fake = fakeClaude('answer-good.jsonl', { status: [...SLACK_STATUS, ...SLACK_STATUS.map((each) => ({ ...each }))] })
+    await expect(setup(fake).run()).rejects.toMatchObject({ reason: 'the call was refused before the model: Claude Code started another server (connected) next to claude.ai Slack' })
+    expect(fake.prompts).toEqual([])
+  })
+
+  // The second one's key begins with the connector's own.
+  it.each(['claude_ai_Acme', 'claude_ai_Slack_2'])('refuses a tool of another server (%s) in the context without naming it', async (key) => {
+    const usage = { ...CONTEXT, mcpTools: [...CONTEXT.mcpTools, { name: `mcp__${key}__x`, serverName: key, tokens: 10 }] }
+    const fake = fakeClaude('answer-good.jsonl', { usage })
+    const { journal, run } = setup(fake)
+    await expect(run()).rejects.toMatchObject({ reason: 'the call was refused before the model: the context holds a tool, which is not a read tool of claude.ai Slack' })
+    expect(fake.prompts).toEqual([])
+    expect(journal.join('\n')).not.toContain('Acme')
+  })
+
+  it('tells a status of the connector the SDK does not know as unknown', async () => {
+    const status = SLACK_STATUS.map((each) => ({ ...each, status: 'claude.ai Acme is broken' }))
+    const { run } = setup(fakeClaude('answer-good.jsonl', { status }))
+    await expect(run()).rejects.toMatchObject({ reason: 'the call was refused before the model: claude.ai Slack is unknown' })
+    const listed = setup(fakeClaude('answer-good.jsonl'), { listConnectors: () => Promise.resolve(connectorsOf(status)) })
+    await expect(listed.run()).rejects.toMatchObject({ reason: 'its connector is unknown: it waits in claude.ai' })
   })
 
   it('refuses when the connector itself did not connect', async () => {

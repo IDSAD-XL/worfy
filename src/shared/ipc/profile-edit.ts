@@ -14,6 +14,7 @@
 // Machine's Project, and `bin/profile-set` runs on the Machine the Project lives on. Reading and checking
 // are `read`; writing is `write`, open only with full access.
 import { z } from 'zod'
+import { AGENT_ROLES } from '../agent/plan-preset'
 import { absolutePathSchema } from '../paths'
 import { invokeChannel } from './channels'
 import { pipelineFingerprintSchema } from './pipeline'
@@ -35,6 +36,9 @@ export const PROFILE_EDIT_FIELDS = [
   'review.ticket_lenses',
   'mcp.allowed',
   'skills.allowed',
+  // Eco mode (eco-mode.ts) writes the whole of `agents`; here each value is a field of its own, so a role left as
+  // it was keeps its value, and a write of either over a read made before the other's write is a conflict.
+  ...AGENT_ROLES.flatMap((role) => [`agents.${role}.model`, `agents.${role}.effort`] as const),
   'github.account',
   'docs.adr_dir',
   'docs.adr_status_label',

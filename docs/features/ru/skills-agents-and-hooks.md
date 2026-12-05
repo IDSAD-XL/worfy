@@ -326,6 +326,13 @@ Subagent-е, часть `compaction` (`harness/hooks/rules/compaction.md`) до�
 попытку 10 с, на команду две попытки всего, так что hook укладывается в свой лимит. Если проверка не может прочитать Profile, команда идёт
 дальше.
 
+**Scheduled run на Codex не делает push.** С `WORFY_SCHEDULED_RUN=1`, который worfy ставит Session-у run-а Schedule-а,
+Session Codex получает отказ на каждый `git push` и `gh pr create` (и на его alias `gh pr new`) в любой папке, с причиной
+«A scheduled run does not push: it waits for a person» (`scheduled-push`). Push guard узнаёт тем же разбором, что и
+остальные правила push, и за теми же обёртками. На Claude Code такой push держит hook самого worfy, пока владелец не
+ответит, поэтому guard его там не трогает. Codex ведёт scheduled run в Full access без такого hook-а: без Harness его
+push не держит ничто. Autopilot (только `WORFY_UNATTENDED`) делает push как раньше, на Codex и на Claude Code.
+
 #### On Windows
 
 Hooks запускают `profile` как `node <script>`, а не по его первой строке. Текст правил показывает корень plugin-а как `C:/…`, а домашняя

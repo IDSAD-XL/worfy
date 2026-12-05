@@ -58,9 +58,9 @@ const panel = (over: Partial<AssistantSettingsView> = {}): AssistantSettingsView
   pauseAfter: 5,
   rules: [{ id: 'rule-1', text: 'Do not show Slack mention items in shop', duty: 'source:slack', createdAt: NOW - MIN }],
   checks: [
-    { kind: 'slack', failures: 3, nextAt: new Date(NOW).setHours(14, 20, 0, 0), running: false },
-    { kind: 'jira', failures: 0, nextAt: null, running: false },
-    { kind: 'main-ci', failures: 0, nextAt: null, running: false },
+    { kind: 'slack', failures: 3, reason: 'its connector is needs-auth: it waits in claude.ai', nextAt: new Date(NOW).setHours(14, 20, 0, 0), running: false },
+    { kind: 'jira', failures: 0, reason: null, nextAt: null, running: false },
+    { kind: 'main-ci', failures: 0, reason: null, nextAt: null, running: false },
   ],
   wakesToday: 3,
   usage: {
@@ -140,6 +140,14 @@ describe('Settings → Assistant: General', () => {
     expect(screen.queryByTestId('settings-assistant-failures-jira')).toBeNull()
     fireEvent.click(within(line).getByRole('button', { name: 'Check now' }))
     await waitFor(() => expect(sent('assistant.checkNow')).toEqual([{ kind: 'slack' }]))
+  })
+
+  // worfy-polish ticket 189.
+  it('under the failures is the reason of the last one; a check whose reason is not known has no such line', async () => {
+    await mount(slackOn, panel({ checks: [{ kind: 'slack', failures: 2, reason: 'its connector is needs-auth: it waits in claude.ai', nextAt: null, running: false }, { kind: 'jira', failures: 1, reason: null, nextAt: null, running: false }] }))
+    expect(screen.getByTestId('settings-assistant-failure-reason-slack').textContent).toBe('Last failure: its connector is needs-auth: it waits in claude.ai')
+    expect(screen.getByTestId('settings-assistant-failures-jira').textContent).not.toContain('Last failure')
+    expect(screen.queryByTestId('settings-assistant-failure-reason-jira')).toBeNull()
   })
 
   it('Check now of a check that is turned off cannot be pressed: it would read a source the person turned off', async () => {

@@ -14,14 +14,16 @@
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import type { ReactNode } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { IpcResult, WorfyBridge } from '../../src/shared/ipc/channels'
 import type { PipelineSnapshot, PipelineTicket } from '../../src/shared/ipc/pipeline'
 import type { PrApprovals, PrInboxRow, PrInboxSnapshot, PrInboxThread } from '../../src/shared/ipc/pr-inbox'
 import type { ProjectsState } from '../../src/shared/ipc/projects'
 import type { AppSettings } from '../../src/shared/settings/app-settings'
-import { stageId, stageLabel, stageOf, type CheckFact, type PipelineStage, type StageFacts } from '../../src/shared/workflow/pipeline'
+import { DEFAULT_PIPELINE, stageId, stageLabel, stageOf, type CheckFact, type PipelineStage, type StageFacts } from '../../src/shared/workflow/pipeline'
 import type { Ticket, WorkflowModel } from '../../src/shared/workflow/types'
+import { axeViolations } from './jsdom-axe'
 
 /** worfy: Queued → Implementing → CI → Agent review → Check «windows» → Gate & merge → Deploy → Closing → Done. */
 const WORFY: PipelineStage[] = [
@@ -183,6 +185,9 @@ function preload(options: { projects: ProjectsState; pipelines: Record<string, P
         return options.pipelines[root] ? { ok: true, value: options.pipelines[root] } : { ok: false, error: `no Project at ${root}` }
       case 'workflow.open':
         return options.models[root] ? { ok: true, value: options.models[root] } : { ok: false, error: `no Project at ${root}` }
+      // The Canvas's cards ask for the Sessions of the Project (their agents' status lines): none run.
+      case 'sessions.views':
+        return { ok: true, value: { views: [] } }
       default:
         return { ok: true, value: { closed: true } }
     }
@@ -971,5 +976,172 @@ describe('«Waits: N answers» on a card on Human review (worfy-pr-inbox ticket 
     expect(columnOf(cardOf('atalaya', 9))).toBe('queued')
     expect(within(cardOf('atalaya', 9)).queryByTestId('approvals-chip')).toBeNull()
     expect(screen.getAllByTestId('approvals-chip')).toHaveLength(1)
+  })
+})
+
+describe('«Rework ×N» on the board (worfy-ticket-path ticket 04)', () => {
+  /** A path read by main's reader with `returnCount` returns, as `ticketPath.changed` carries it. */
+  const readPath = (ticketId: string, returnCount: number) => ({
+    state: 'read',
+    path: { ticket: ticketId, done: false, attempts: [], stages: [], returns: [], arcs: [], returnCount, unknownReturns: 0, journal: null },
+    at: 1,
+    problems: [],
+  })
+
+  it('a card with returns reads «Rework ×N» on any Stage, with the number in words for a screen reader; without a count, «Rework» as before', async () => {
+    const { PipelineBoardView } = await import('../../src/renderer/pipeline/PipelineBoard')
+    const { container } = render(<PipelineBoardView name="worfy" snapshot={worfySnapshot()} titles={TITLES} returns={{ 'worfy-pipeline/5': 3, 'worfy-pipeline/6': 1, 'worfy-pipeline/4': 0 }} onOpenTicket={() => undefined} />)
+    const rework = within(cardOf('worfy-pipeline', 5)).getByTestId('pipeline-rework')
+    expect(rework.textContent).toBe('Rework ×3')
+    expect(rework.getAttribute('aria-label')).toBe('Rework, 3 returns to an earlier Stage')
+    expect(rework.dataset.returns).toBe('3')
+    // On CI with red checks, after one return: not rework now, but the count of its path.
+    const failing = within(cardOf('worfy-pipeline', 6)).getByTestId('pipeline-rework')
+    expect(failing.textContent).toBe('Rework ×1')
+    expect(failing.getAttribute('aria-label')).toBe('Rework, 1 return to an earlier Stage')
+    // No returns, and the Stage says no rework: no flag.
+    expect(within(cardOf('worfy-pipeline', 4)).queryByTestId('pipeline-rework')).toBeNull()
+    expect(await axeViolations(container)).toEqual([])
+  })
+
+  it('the board watches its Project: «Rework» until the reader has read the path, then «Rework ×N»', async () => {
+    preload({ projects: PROJECTS, pipelines: { [WORFY_ROOT]: worfySnapshot() }, models: { [WORFY_ROOT]: worfyModel() }, answers: { 'ticketPath.open': () => ({ watching: true }) } })
+    const { PipelineBoard } = await import('../../src/renderer/pipeline/PipelineBoard')
+    const { unmount } = render(<PipelineBoard project={PROJECTS.projects[0]} />)
+    await waitFor(() => expect(within(cardOf('worfy-pipeline', 5)).getByTestId('pipeline-rework').textContent).toBe('Rework'))
+    await waitFor(() => expect(main.calls.filter((call) => call.channel === 'ticketPath.open')).toEqual([{ channel: 'ticketPath.open', input: { projectId: 'worfy-00000001' } }]))
+    // Nothing is asked by Ticket: the poll of main reads the Tickets in work within its gh budget.
+    expect(main.calls.filter((call) => call.channel === 'ticketPath.get')).toEqual([])
+
+    act(() => main.emit('ticketPath.changed', { projectId: 'worfy-00000001', ticket: 'worfy-pipeline/05', state: readPath('worfy-pipeline/05', 2) }))
+    expect(within(cardOf('worfy-pipeline', 5)).getByTestId('pipeline-rework').textContent).toBe('Rework ×2')
+    // Still reading another Ticket: no count for it.
+    act(() => main.emit('ticketPath.changed', { projectId: 'worfy-00000001', ticket: 'worfy-pipeline/06', state: { state: 'reading' } }))
+    expect(within(cardOf('worfy-pipeline', 6)).queryByTestId('pipeline-rework')).toBeNull()
+
+    unmount()
+    await waitFor(() => expect(main.calls.filter((call) => call.channel === 'ticketPath.close')).toEqual([{ channel: 'ticketPath.close', input: { projectId: 'worfy-00000001' } }]))
+  })
+})
+
+describe('the counts of a Project in the window (worfy-ticket-path ticket 04, useTicketReturns.ts)', () => {
+  const PROJECT = 'worfy-00000001'
+  const callsOf = (channel: string) => main.calls.filter((call) => call.channel === channel)
+  /** The microtasks and a turn of the timers: the `open` and `close` that may go out by now have gone. */
+  const settle = () => act(() => new Promise<void>((resolve) => setTimeout(resolve, 0)))
+  const readPath = (ticketId: string, returnCount: number) => ({
+    state: 'read',
+    path: { ticket: ticketId, done: false, attempts: [], stages: [], returns: [], arcs: [], returnCount, unknownReturns: 0, journal: null },
+    at: 1,
+    problems: [],
+  })
+
+  async function probe() {
+    const { useTicketReturns } = await import('../../src/renderer/pipeline/useTicketReturns')
+    return function Probe({ name }: { name: string }) {
+      const returns = useTicketReturns(PROJECT)
+      return <span data-testid={name}>{returns['worfy-pipeline/5'] ?? '-'}</span>
+    }
+  }
+
+  it('of two views of one Project, the first to leave closes nothing and the other keeps its count; the last one closes', async () => {
+    preload({ projects: PROJECTS, pipelines: {}, models: {}, answers: { 'ticketPath.open': () => ({ watching: true }) } })
+    const Probe = await probe()
+    const first = render(<Probe name="first" />)
+    render(<Probe name="second" />)
+    await settle()
+    expect(callsOf('ticketPath.open')).toHaveLength(1)
+    act(() => main.emit('ticketPath.changed', { projectId: PROJECT, ticket: 'worfy-pipeline/05', state: readPath('worfy-pipeline/05', 4) }))
+    expect(screen.getByTestId('second').textContent).toBe('4')
+
+    first.unmount()
+    await settle()
+    expect(callsOf('ticketPath.close')).toEqual([])
+    // Still watched: the next path reaches the view that stays.
+    act(() => main.emit('ticketPath.changed', { projectId: PROJECT, ticket: 'worfy-pipeline/05', state: readPath('worfy-pipeline/05', 5) }))
+    expect(screen.getByTestId('second').textContent).toBe('5')
+
+    cleanup()
+    await settle()
+    expect(callsOf('ticketPath.close')).toEqual([{ channel: 'ticketPath.close', input: { projectId: PROJECT } }])
+  })
+
+  it('a Project shown again keeps the counts it had: main polls it again only after 5 minutes and sends nothing before', async () => {
+    preload({ projects: PROJECTS, pipelines: {}, models: {}, answers: { 'ticketPath.open': () => ({ watching: true }) } })
+    const Probe = await probe()
+    const { unmount } = render(<Probe name="before" />)
+    await settle()
+    act(() => main.emit('ticketPath.changed', { projectId: PROJECT, ticket: 'worfy-pipeline/05', state: readPath('worfy-pipeline/05', 3) }))
+    expect(screen.getByTestId('before').textContent).toBe('3')
+    unmount()
+    await settle()
+    expect(callsOf('ticketPath.close')).toHaveLength(1)
+
+    render(<Probe name="again" />)
+    expect(screen.getByTestId('again').textContent).toBe('3')
+    await settle()
+    expect(callsOf('ticketPath.open')).toHaveLength(2)
+  })
+
+  it('a view that leaves while main has not answered its open sends the close only after that answer', async () => {
+    preload({ projects: PROJECTS, pipelines: {}, models: {}, answers: { 'ticketPath.open': () => ({ watching: true }) } })
+    const bridge = (globalThis as { worfy?: WorfyBridge }).worfy!
+    const inner = bridge.invoke.bind(bridge)
+    let answer: () => void = () => undefined
+    const answered = new Promise<void>((resolve) => (answer = resolve))
+    const order: string[] = []
+    bridge.invoke = ((channel: string, input: unknown) => {
+      if (!channel.startsWith('ticketPath.')) return inner(channel as never, input as never)
+      order.push(`${channel} sent`)
+      const reply = channel === 'ticketPath.open' ? answered.then(() => inner(channel as never, input as never)) : inner(channel as never, input as never)
+      return reply.then((result) => {
+        order.push(`${channel} answered`)
+        return result
+      })
+    }) as WorfyBridge['invoke']
+    const Probe = await probe()
+    const { unmount } = render(<Probe name="brief" />)
+    // The open goes out once the renderer is idle; the view leaves after it was sent, before main answered it.
+    await settle()
+    expect(order).toEqual(['ticketPath.open sent'])
+    unmount()
+    await settle()
+    expect(order).toEqual(['ticketPath.open sent'])
+    answer()
+    await settle()
+    expect(order).toEqual(['ticketPath.open sent', 'ticketPath.open answered', 'ticketPath.close sent', 'ticketPath.close answered'])
+  })
+
+  it('the Canvas: a card of the Epic source grows by the line ↺12 needs once its path comes, and the others keep their height', async () => {
+    const { cardHeight } = await import('../../src/renderer/canvas/ticket-card')
+    // The default Pipeline: beside its shorter names the flag shares a line with whom the Ticket waits for.
+    const titles = DEFAULT_PIPELINE.map(stageLabel)
+    const input = { num: 5, title: 'x', state: 'work' as const, ready: false, reason: null, meta: { lead: 'no blockers', nums: null, tail: '', attention: false }, stages: titles }
+    // Whom it waits for, long enough that ↺12 takes another line of the top row and ↺ does not.
+    const waits = Array.from({ length: 200 }, (_, at) => 'w'.repeat(at + 1)).find((each) => cardHeight({ ...input, waits: each, returns: 12 }) > cardHeight({ ...input, waits: each }))!
+    expect(waits).toBeDefined()
+    const inWork = (num: number): Ticket => ({ ...modelTicket('worfy-pipeline', num, 'x'), statusRaw: 'claimed', state: 'work', waits })
+    preload({
+      projects: PROJECTS,
+      pipelines: { [WORFY_ROOT]: snapshotOf(WORFY_ROOT, DEFAULT_PIPELINE, []) },
+      models: { [WORFY_ROOT]: { root: WORFY_ROOT, epics: [{ epic: 'worfy-pipeline', hasSpec: true, hasMap: false, title: 'Pipeline' }], tickets: [inWork(5), inWork(6)], error: null, branchErrors: [] } },
+      answers: { 'ticketPath.open': () => ({ watching: true }), 'prInbox.get': () => ({ projectId: PROJECT, rows: [], searchedAt: null, error: null }) },
+    })
+    const { renderHook } = await import('@testing-library/react')
+    const { ReactFlowProvider } = await import('@xyflow/react')
+    const { default: source } = await import('../../src/renderer/canvas/sources/epics')
+    const wrapper = ({ children }: { children: ReactNode }) => <ReactFlowProvider>{children}</ReactFlowProvider>
+    const context = { projectId: PROJECT, layout: { nodes: [], viewport: { x: 0, y: 0, zoom: 1 } } } as Parameters<typeof source.useNodes>[0]
+    const { result } = renderHook(() => source.useNodes(context), { wrapper })
+    const heightOf = (num: number) => result.current.find((node) => node.type === 'ticket' && node.id.endsWith(`/${num}`))?.height
+    await waitFor(() => expect(heightOf(5)).toBeDefined())
+    await waitFor(() => expect(callsOf('ticketPath.open')).toEqual([{ channel: 'ticketPath.open', input: { projectId: PROJECT } }]))
+    const [five, six] = [heightOf(5)!, heightOf(6)!]
+    expect(five).toBe(six)
+
+    act(() => main.emit('ticketPath.changed', { projectId: PROJECT, ticket: 'worfy-pipeline/05', state: readPath('worfy-pipeline/05', 12) }))
+    await waitFor(() => expect(heightOf(5)).toBe(five + cardHeight({ ...input, waits, returns: 12 }) - cardHeight({ ...input, waits })))
+    expect(heightOf(5)).toBeGreaterThan(five)
+    expect(heightOf(6)).toBe(six)
   })
 })

@@ -5,7 +5,7 @@
 // (UTC+2 in winter, UTC+3 in summer).
 import { EventEmitter } from 'node:events'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { BACKOFF_AFTER_FAILURES, BACKOFF_CEILING_MS, CHECK_RUN_TIMEOUT_MS, CheckScheduler, followPower, MAX_TIMER_MS, memoryCheckMarks, SCHEDULE_JITTER, type CheckMarksStore, type CheckRunContext } from '../../src/main/assistant/schedule/scheduler'
+import { BACKOFF_AFTER_FAILURES, BACKOFF_CEILING_MS, CHECK_REASON_MAX, CHECK_RUN_TIMEOUT_MS, CheckFailure, CheckScheduler, followPower, MAX_TIMER_MS, memoryCheckMarks, OTHER_FAILURE, SCHEDULE_JITTER, type CheckMarksStore, type CheckRunContext } from '../../src/main/assistant/schedule/scheduler'
 import type { AssistantScheduleChoice, AssistantScheduleSettings } from '../../src/shared/assistant/schedule/settings'
 import type { WorkHours } from '../../src/shared/assistant/schedule/work-hours'
 
@@ -707,6 +707,87 @@ describe('the Assistant turned off (worfy-assistant ticket 15)', () => {
     expect(checks.whyNotNow('jira')).toBeNull()
     on = false
     expect(checks.whyNotNow('jira')).toBe('assistant-off')
+  })
+})
+
+describe('the reason of the last failure (worfy-polish ticket 189)', () => {
+  const slackEvery = (minutes: number): void => choose({ checks: { slack: { enabled: true, intervalMinutes: minutes, sleepOutsideWorkHours: false } } })
+  async function runOnce(checks: CheckScheduler, kind: 'slack' | 'main-ci' = 'slack'): Promise<void> {
+    expect(checks.runNow(kind)).toBe(true)
+    await vi.advanceTimersByTimeAsync(0)
+  }
+
+  it('is kept with the failures, replaced by the next one, and cleared by a success', async () => {
+    vi.setSystemTime(utc(2026, 11, 25, 8, 0))
+    slackEvery(5)
+    marks = memoryCheckMarks({ slack: { startedAt: Date.now() - MINUTE } })
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined)
+    const checks = scheduler()
+    let next: Error | null = new CheckFailure('the slack check: its connector is needs-auth', 'its connector is needs-auth')
+    checks.register('slack', () => (next === null ? Promise.resolve() : Promise.reject(next)))
+    checks.start()
+    expect(checks.failureReason('slack')).toBeNull()
+    await runOnce(checks)
+    expect(checks.failureReason('slack')).toBe('its connector is needs-auth')
+    expect(marks.read().slack).toMatchObject({ failures: 1, reason: 'its connector is needs-auth' })
+    next = new CheckFailure('x', 'y'.repeat(CHECK_REASON_MAX + 1))
+    await runOnce(checks)
+    expect(checks.failureReason('slack')).toBe('y'.repeat(CHECK_REASON_MAX))
+    next = null
+    await runOnce(checks)
+    expect(checks.failureReason('slack')).toBeNull()
+    expect(marks.read().slack?.reason).toBeUndefined()
+    warn.mockRestore()
+  })
+
+  it('of any other error is told without its text, which goes to the console alone', async () => {
+    vi.setSystemTime(utc(2026, 11, 25, 8, 0))
+    slackEvery(5)
+    marks = memoryCheckMarks({ slack: { startedAt: Date.now() - MINUTE } })
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined)
+    const checks = scheduler()
+    checks.register('slack', () => Promise.reject(new Error('claude.ai Acme Metrics was blocked')))
+    checks.start()
+    await runOnce(checks)
+    expect(checks.failureReason('slack')).toBe(OTHER_FAILURE)
+    expect(JSON.stringify(marks.read())).not.toContain('Acme')
+    expect(warn.mock.calls.map((call) => String(call[0])).join()).toContain('Acme Metrics')
+    warn.mockRestore()
+  })
+
+  it('of a run over its time limit says so; main-ci, which keeps no failures, keeps no reason', async () => {
+    vi.setSystemTime(utc(2026, 11, 25, 8, 0))
+    choose({ checks: { slack: { enabled: true, intervalMinutes: 60, sleepOutsideWorkHours: false }, 'main-ci': { enabled: true, intervalMinutes: 60, sleepOutsideWorkHours: false } } })
+    marks = memoryCheckMarks({ slack: { startedAt: Date.now() - MINUTE }, 'main-ci': { startedAt: Date.now() - MINUTE } })
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined)
+    const checks = scheduler()
+    checks.register('slack', () => new Promise(() => undefined))
+    checks.register('main-ci', () => Promise.reject(new CheckFailure('x', 'the network is down')))
+    checks.start()
+    await runOnce(checks, 'main-ci')
+    expect(checks.failureReason('main-ci')).toBeNull()
+    await runOnce(checks)
+    await vi.advanceTimersByTimeAsync(CHECK_RUN_TIMEOUT_MS)
+    expect(checks.failureReason('slack')).toBe('the check did not end in 10 minutes')
+    warn.mockRestore()
+  })
+
+  it('without failures is not told', () => {
+    marks = memoryCheckMarks({ slack: { startedAt: 1, reason: 'its connector is needs-auth' } })
+    expect(scheduler().failureReason('slack')).toBeNull()
+  })
+
+  it('goes with the failures when the check is given another interval', () => {
+    vi.setSystemTime(utc(2026, 11, 25, 8, 0))
+    slackEvery(60)
+    marks = memoryCheckMarks({ slack: { startedAt: Date.now() - MINUTE, failures: 2, reason: 'its connector is needs-auth' } })
+    const checks = scheduler()
+    checks.register('slack', () => Promise.resolve())
+    expect(checks.failureReason('slack')).toBe('its connector is needs-auth')
+    slackEvery(30)
+    checks.reschedule()
+    expect(checks.failureReason('slack')).toBeNull()
+    expect(marks.read().slack?.reason).toBeUndefined()
   })
 })
 

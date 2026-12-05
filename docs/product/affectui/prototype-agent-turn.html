@@ -1,0 +1,1180 @@
+<!doctype html>
+<!--
+  PROTOTYPE — throwaway. Topic affectui, 2026-12-04, round 2: the owner chose variant A (sequence diagram).
+  Question: what should the view of one unit of agent work look like? A unit runs from the human's message to the
+  human's next message. Inside it run several Claude Code turns: the human's message starts the first; each next one is
+  started by a background Subagent's report (task notification). A Subagent may finish after the next message.
+  URL: theme=light|dark, turn=live|done, states=no|yes (does worfy record Session state changes?),
+  answers=compact|full, summary=on|off, big=0|1; also sel=<step> and mode=transcript.
+  All data is made up. The view model is one pure function over AgentEvent-like records (prompt, thinking, text,
+  tool_use, tool_result, subagent, notice, status, permission_request, state, result): no model calls, no new source.
+-->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Prototype · agent turn · Sequence</title>
+<style>
+  :root, body[data-theme="light"] {
+    --ground:#F7F7F9; --toolbar:#F2F2F5; --toolbar-border:#DCDCE0;
+    --surface:#FFFFFF; --raised:#F2F2F5; --selected:#E1ECFB; --border:#E2E2E6; --border-strong:#CFCFD4;
+    --text:#1D1D1F; --text-2:#48484A; --muted:#636366; --accent:#0062CC;
+    --work-text:#0062CC; --work-bg:#E6F0FC; --work-dot:#0071E3;
+    --ready-text:#146B4B; --ready-bg:#E4F4EC; --ready-dot:#30B07E;
+    --back:#A84B00; --back-bg:#FFF0DE;
+    --shadow:0 1px 2px rgba(0,0,0,.06), 0 4px 12px rgba(0,0,0,.06);
+    --s1:#257de0; --s2:#f47230; --s3:#00b894; --s4:#f2a600; --s5:#ee7fac; --on-s4:#0b0b0b;
+    --crit:#dc3c3d; --hl:#FFF4C2; --frame-bg:rgba(29,29,31,.025);
+  }
+  body[data-theme="dark"] {
+    --ground:#121110; --toolbar:#181715; --toolbar-border:#2E2B28;
+    --surface:#1B1A18; --raised:#22201E; --selected:#2A2825; --border:#2E2B28; --border-strong:#3B3834;
+    --text:#ECE8E1; --text-2:#C2BCB2; --muted:#9C968D; --accent:#C8F25A;
+    --work-text:#5E9BFF; --work-bg:#1A2233; --work-dot:#5E9BFF;
+    --ready-text:#C8F25A; --ready-bg:#23281A; --ready-dot:#C8F25A;
+    --back:#FFAE5C; --back-bg:#2E2216;
+    --shadow:none;
+    --s1:#338ced; --s2:#e76624; --s3:#00a888; --s4:#d28e05; --s5:#e24d8b; --on-s4:#ffffff;
+    --crit:#dc3c3d; --hl:#3A3320; --frame-bg:rgba(236,232,225,.035);
+  }
+  /* one colour per kind of time (validated: dataviz validate_palette.js, both themes); chips keep white text at 4.96:1 */
+  body { --c-tool:var(--s1); --c-model:var(--s2); --c-sub:var(--s3); --c-wait:var(--s4); --c-compact:var(--s5);
+    --chip-tool:#1f6fcf; --chip-err:#c93334; --on-s3:#0b0b0b; }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--ground); color:var(--text); padding:12px 16px 0;
+    font:13px/1.4 -apple-system, BlinkMacSystemFont, "SF Pro Text", "Helvetica Neue", sans-serif; }
+  .mono { font-family:ui-monospace, "SF Mono", Menlo, monospace; font-variant-numeric:tabular-nums; }
+  .note { max-width:1400px; margin:0 auto 10px; padding:7px 14px; border:1px dashed var(--border-strong); border-radius:8px;
+    color:var(--text-2); background:var(--surface); font-size:12px; line-height:1.45; }
+  .note b { color:var(--text); }
+  .window { max-width:1400px; margin:0 auto; border:1px solid var(--border-strong); border-radius:10px; overflow:hidden;
+    background:var(--surface); box-shadow:var(--shadow); display:flex; flex-direction:column; height:calc(100vh - 186px); min-height:540px; }
+  .toolbar { height:36px; flex:none; display:flex; align-items:center; gap:12px; padding:0 12px; background:var(--toolbar); border-bottom:1px solid var(--toolbar-border); }
+  .lights { display:flex; gap:6px; } .lights i { width:11px; height:11px; border-radius:50%; display:block; background:var(--border-strong); }
+  .seg { display:flex; flex:none; border:1px solid var(--border); border-radius:6px; overflow:hidden; font-size:12px; }
+  .seg span, .seg button { padding:3px 10px; color:var(--text-2); background:none; border:0; font:inherit; cursor:pointer; }
+  .seg .on, .seg [aria-selected="true"] { background:var(--raised); color:var(--text); font-weight:600; }
+  .spacer { flex:1; }
+  .chip { display:inline-flex; flex:none; align-items:center; gap:4px; padding:1px 6px; border-radius:4px; font-size:12px; white-space:nowrap; }
+  .chip.work { color:var(--work-text); background:var(--work-bg); }
+  .chip.plain { color:var(--text-2); background:var(--raised); }
+  .chip.back { color:var(--back); background:var(--back-bg); }
+  .chip.fake { color:var(--back); border:1px dashed var(--back); }
+  .shead { flex:none; display:flex; align-items:center; gap:10px; padding:7px 14px; border-bottom:1px solid var(--border); min-width:0; }
+  .sname { font-weight:600; font-size:15px; flex:none; }
+  .utitle { flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; color:var(--text-2); }
+  .picker { display:flex; flex:none; align-items:center; gap:2px; font-size:12px; color:var(--text-2); }
+  .picker button { border:1px solid var(--border); background:var(--surface); color:var(--text-2); border-radius:5px; width:22px; height:22px; cursor:pointer; font:inherit; padding:0; }
+  .picker button:disabled { opacity:.4; cursor:default; }
+  .picker span { padding:0 6px; }
+  .sbody { flex:1; min-height:0; position:relative; display:flex; }
+  .view { flex:1; min-width:0; overflow:auto; position:relative; }
+  .view.flat { overflow:hidden; }
+  .sfoot { flex:none; display:flex; flex-wrap:wrap; gap:3px 14px; align-items:center; padding:6px 14px; border-top:1px solid var(--border); font-size:12px; color:var(--text-2); background:var(--raised); }
+  .mut { color:var(--muted); }
+  .sm { font-size:11px; }
+  button:focus-visible, [tabindex]:focus-visible { outline:2px solid var(--accent); outline-offset:1px; }
+  .x { color:var(--crit); font-weight:700; } .ok { color:var(--ready-dot); }
+  .spin { display:inline-block; flex:none; width:10px; height:10px; border-radius:50%; border:2px solid var(--work-dot); border-right-color:transparent; animation:spin 1s linear infinite; vertical-align:-1px; }
+  @keyframes spin { to { transform:rotate(360deg); } }
+  @keyframes pulse { 50% { opacity:.55; } }
+  .btn { font:inherit; font-size:12px; border:1px solid var(--border-strong); background:var(--surface); color:var(--text); border-radius:6px; padding:3px 10px; cursor:pointer; }
+  .vbar { display:flex; align-items:center; gap:6px 12px; padding:6px 14px 6px; font-size:12px; color:var(--text-2); flex-wrap:wrap; }
+  .vbar .lg { display:inline-flex; align-items:center; gap:5px; color:var(--muted); }
+  .vnote { margin:10px 14px 14px; padding:7px 12px; border:1px dashed var(--border-strong); border-radius:8px; color:var(--text-2); font-size:12px; max-width:900px; }
+  .sw { display:inline-block; flex:none; width:10px; height:10px; border-radius:2px; }
+  .f-tool { background:var(--c-tool); } .f-model { background:var(--c-model); } .f-sub { background:var(--c-sub); }
+  .f-compact { background:var(--c-compact); } .f-err { background:var(--crit); } .f-idle { background:var(--border-strong); }
+  .f-wait { background:repeating-linear-gradient(135deg, var(--c-wait) 0 2px, transparent 2px 5px); box-shadow:inset 0 0 0 1px var(--c-wait); }
+  /* status line, as in the agent-activity prototype */
+  .sl { display:flex; align-items:center; gap:6px; min-width:0; color:var(--text-2); }
+  .sl .dot { width:7px; height:7px; border-radius:50%; background:var(--work-dot); flex:0 0 auto; animation:pulse 1.4s ease-in-out infinite; }
+  .sl .txt { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; min-width:0; }
+  .sl .time { color:var(--muted); flex:0 0 auto; }
+  .endline { padding:6px 14px 8px; }
+
+  /* where time went (the bar of the old variant B) */
+  .wtw { padding:8px 14px 4px; }
+  .wtw h4 { margin:0 0 5px; font-size:12px; font-weight:600; display:flex; gap:8px; align-items:baseline; }
+  .wtw .hr { margin-left:auto; display:flex; gap:12px; font-weight:400; color:var(--text-2); }
+  .sbar { display:flex; gap:2px; height:8px; max-width:900px; }
+  .sbar > span { display:block; height:100%; min-width:2px; }
+  .sbar > span:first-child { border-radius:4px 0 0 4px; } .sbar > span:last-child { border-radius:0 4px 4px 0; }
+  .lgd { display:flex; flex-wrap:wrap; gap:3px 16px; margin-top:6px; font-size:12px; color:var(--text-2); }
+  .lgd > span { display:inline-flex; gap:5px; align-items:center; white-space:nowrap; }
+  .lgd b { font-weight:600; color:var(--text); }
+
+  /* A: sequence diagram */
+  .seq { position:relative; }
+  .lanes { position:sticky; top:0; z-index:6; height:34px; background:var(--surface); border-bottom:1px solid var(--border); }
+  .lc { position:absolute; top:6px; transform:translateX(-50%); display:inline-flex; align-items:center; gap:5px; padding:2px 10px; border:1px solid var(--border-strong);
+    border-radius:999px; background:var(--surface); font-size:12px; font-weight:600; white-space:nowrap; box-shadow:var(--shadow); }
+  .lc i { width:8px; height:8px; border-radius:50%; display:block; }
+  .kc-you i { background:var(--text-2); } .kc-model i { background:var(--c-model); } .kc-sub i { background:var(--c-sub); } .kc-tool i { background:var(--c-tool); }
+  .dia { position:relative; }
+  .dia svg { position:absolute; left:0; top:0; overflow:visible; }
+  .life { stroke-width:1; } .life.you { stroke:var(--text-2); opacity:.45; } .life.model { stroke:var(--c-model); opacity:.65; } .life.tool { stroke:var(--c-tool); opacity:.5; }
+  .life.after { stroke-dasharray:3 4; opacity:.3; }
+  .ln { fill:none; stroke:currentColor; stroke-width:1.5; }
+  .ln.dash { stroke-dasharray:5 4; }
+  .hd { fill:currentColor; } .hd.open { fill:none; stroke:currentColor; stroke-width:1.5; }
+  .k-tool { color:var(--c-tool); } .k-model { color:var(--c-model); } .k-sub { color:var(--c-sub); } .k-wait { color:var(--c-wait); }
+  .k-err { color:var(--crit); } .k-you { color:var(--text-2); }
+  .act { fill:currentColor; opacity:.3; } .act.live { animation:pulse 1.4s ease-in-out infinite; }
+  .actd { fill:none; stroke:currentColor; stroke-width:1.2; stroke-dasharray:3 3; }
+  .ndot { fill:var(--c-model); }
+  .fin { fill:var(--surface); stroke:currentColor; stroke-width:1.5; }
+  .endl { stroke:var(--text); stroke-width:1.5; }
+  .tailg { opacity:.55; }
+  .hzp { fill:var(--c-wait); } .hzr { fill:url(#hz); stroke:var(--c-wait); stroke-width:1; }
+  .frame { fill:var(--frame-bg); stroke:var(--border-strong); } .frame.retry { stroke:var(--back); stroke-opacity:.6; }
+  .band { fill:var(--c-compact); opacity:.15; }
+  .ftab { position:absolute; font-size:11px; padding:0 7px; height:17px; line-height:16px; border:1px solid var(--border-strong); border-width:0 1px 1px 0;
+    border-radius:6px 0 6px 0; background:var(--raised); color:var(--text-2); white-space:nowrap; z-index:1; }
+  .ftab.retry { color:var(--back); background:var(--back-bg); border-color:var(--back); }
+  .gt { position:absolute; left:4px; width:50px; text-align:right; transform:translateY(-50%); font-size:11px; color:var(--muted); }
+  .tag { position:absolute; transform:translate(-50%,-50%); display:block; height:18px; padding:0 7px; border-radius:4px; z-index:2;
+    font:11px/16px -apple-system, BlinkMacSystemFont, "SF Pro Text", sans-serif; border:1px solid transparent; cursor:pointer; text-align:left; white-space:nowrap; }
+  .tag > span { display:block; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .tag.l { transform:translate(0,-50%); }
+  .tag.t-wait { background:var(--c-wait); color:var(--on-s4); }
+  .tag.t-ghost { background:var(--surface); color:var(--text-2); border-color:var(--border-strong); }
+  .tag.kb-wait { border-left:3px solid var(--c-wait); } .tag.kb-you { border-left:3px solid var(--text-2); } .tag.kb-compact { border-left:3px solid var(--c-compact); }
+  .tag.sel, .lb.sel, .nt.sel, .endtag.sel, .finl.sel { outline:2px solid var(--accent); outline-offset:2px; }
+  .aside { position:absolute; transform:translate(0,-50%); font-size:11px; color:var(--muted); white-space:nowrap; font-style:italic; }
+  /* a call: the tool name as a chip in its lifeline's colour, the argument monospace on a neutral box, the duration right-aligned */
+  .lb { position:absolute; transform:translateY(-50%); height:20px; display:flex; align-items:center; gap:5px; padding:0; margin:0; border:0; border-radius:5px;
+    background:none; color:var(--text); font:12px/1 -apple-system, BlinkMacSystemFont, "SF Pro Text", sans-serif; cursor:pointer; text-align:left; white-space:nowrap; z-index:2; }
+  .lb:hover .ag, .lb:hover .tx, .lb:hover .rs { box-shadow:0 0 0 1px var(--border-strong); }
+  .tc { flex:none; padding:0 6px; border-radius:4px; font-size:11px; font-weight:600; line-height:17px; background:var(--chip-tool); color:#fff; }
+  .tc.sub { background:var(--c-sub); color:var(--on-s3); }
+  .tc.err { background:var(--chip-err); color:#fff; }
+  .ag { display:inline-flex; min-width:0; flex:0 1 auto; padding:0 5px; border-radius:4px; background:var(--raised); border:1px solid var(--border);
+    font-size:11.5px; line-height:16px; color:var(--text-2); overflow:hidden; }
+  .ag .dir { color:var(--muted); overflow:hidden; text-overflow:ellipsis; min-width:0; flex:0 1 auto; }
+  .ag b { flex:none; font-weight:650; color:var(--text); }
+  .ag b.pat { flex:0 1 auto; min-width:0; overflow:hidden; text-overflow:ellipsis; }
+  .ag .rest { overflow:hidden; text-overflow:ellipsis; min-width:0; flex:0 1000 auto; padding-left:.6ch; }
+  .ag .rest.dim { color:var(--muted); }
+  .tx { min-width:0; flex:0 1 auto; overflow:hidden; text-overflow:ellipsis; color:var(--text); background:var(--surface); padding:0 3px; line-height:17px; }
+  .rs { min-width:0; flex:0 1 auto; overflow:hidden; text-overflow:ellipsis; color:var(--text-2); background:var(--surface); padding:0 3px; font-size:11.5px; line-height:17px; }
+  .rs.bad { color:var(--crit); }
+  .du { flex:none; margin-left:auto; padding:0 4px; background:var(--surface); color:var(--text-2); font-size:11.5px; line-height:17px; text-align:right; }
+  .du.long { font-weight:700; color:var(--text); }
+  /* the agent's own notes: quieter than the calls */
+  .nt { position:absolute; transform:translateY(-50%); border:0; margin:0; padding:0 4px; background:var(--surface); color:var(--muted); cursor:pointer; z-index:2;
+    font:italic 12px/18px -apple-system, BlinkMacSystemFont, "SF Pro Text", sans-serif; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; text-align:left; }
+  /* one section per Claude Code turn; folds to one line */
+  .sec { position:absolute; left:0; display:flex; align-items:center; gap:10px; padding:0 14px 0 10px; margin:0; border:0; border-top:1px solid var(--border-strong);
+    background:var(--raised); color:var(--text-2); font:12px/1 -apple-system, BlinkMacSystemFont, "SF Pro Text", sans-serif; cursor:pointer; text-align:left; z-index:3; white-space:nowrap; overflow:hidden; }
+  .sec b { color:var(--text); font-weight:600; font-size:13px; }
+  .sec .car { width:12px; color:var(--muted); }
+  .sec .strong { font-weight:700; color:var(--text); }
+  .sec .fx { min-width:0; overflow:hidden; text-overflow:ellipsis; color:var(--muted); font-style:italic; }
+  .endtag { position:absolute; transform:translateY(-50%); display:flex; gap:8px; align-items:center; max-width:900px; margin:0; padding:2px 10px; border:1.5px solid var(--text);
+    border-radius:999px; background:var(--surface); color:var(--text); font:12px/16px -apple-system, BlinkMacSystemFont, "SF Pro Text", sans-serif; cursor:pointer; white-space:nowrap; z-index:3; }
+  .endtag .mut { overflow:hidden; text-overflow:ellipsis; }
+  .finl { position:absolute; transform:translate(-100%,-50%); margin:0; padding:0 4px; border:0; background:var(--surface); color:var(--text-2); cursor:pointer; z-index:2;
+    font:italic 12px/18px -apple-system, BlinkMacSystemFont, "SF Pro Text", sans-serif; white-space:nowrap; }
+  .tailw { position:absolute; left:0; top:0; width:100%; height:100%; opacity:.55; pointer-events:none; }
+  .tailw > * { pointer-events:auto; }
+  .lgk { display:inline-block; width:22px; height:0; border-top:1.5px solid var(--c-tool); }
+  .lgk.d { border-top-style:dashed; }
+
+  /* the mock Transcript, as today */
+  .cwrap { display:flex; flex-direction:column; height:100%; }
+  .tscroll { flex:1; min-height:0; overflow:auto; position:relative; padding:10px 14px 14px; }
+  .tr { display:flex; flex-direction:column; gap:5px; max-width:900px; }
+  .trow { border-radius:6px; padding:1px 6px; margin:0 -6px; cursor:pointer; }
+  .trow.hl { background:var(--hl); box-shadow:inset 3px 0 0 var(--back); }
+  .t-user { margin-left:auto; background:var(--selected); border-radius:8px; padding:6px 10px; max-width:80%; width:max-content; }
+  .t-think { color:var(--muted); font-size:12px; }
+  .t-tool { display:flex; gap:8px; align-items:center; color:var(--text-2); font-size:12px; min-width:0; }
+  .t-tool .arg { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .t-sub, .t-rep { border:1px solid var(--border); border-radius:8px; padding:5px 10px; display:flex; gap:8px; align-items:center; font-size:12px; color:var(--text-2); }
+  .t-sub b { color:var(--text); font-weight:600; }
+  .t-rep { border-left:3px solid var(--c-sub); }
+  .t-notice { color:var(--muted); font-size:12px; border-top:1px dashed var(--border-strong); padding-top:4px; }
+  .t-next { color:var(--text-2); font-size:12px; border-top:1.5px solid var(--text); padding-top:4px; margin-top:6px; }
+
+  /* detail panel */
+  .detail { position:absolute; right:12px; top:10px; width:360px; max-height:calc(100% - 20px); overflow:auto; background:var(--surface); border:1px solid var(--border-strong);
+    border-radius:10px; box-shadow:0 6px 24px rgba(0,0,0,.14); padding:10px 12px 12px; z-index:8; font-size:12px; }
+  body[data-theme="dark"] .detail { box-shadow:0 6px 24px rgba(0,0,0,.55); }
+  .detail[hidden] { display:none; }
+  .dh { display:flex; align-items:center; gap:6px; margin-bottom:8px; font-size:13px; }
+  .dh .xbtn { margin-left:auto; border:0; background:none; color:var(--muted); font-size:16px; line-height:1; cursor:pointer; padding:0 2px; }
+  .detail dl { display:grid; grid-template-columns:74px minmax(0,1fr); gap:4px 8px; margin:0 0 8px; }
+  .detail dt { color:var(--muted); } .detail dd { margin:0; overflow-wrap:anywhere; color:var(--text); }
+  .detail .dn { color:var(--muted); font-size:11px; margin:0 0 8px; }
+  .detail ol { margin:0 0 8px; padding-left:18px; color:var(--text-2); }
+
+  /* prototype chrome */
+  .switcher { position:fixed; left:50%; bottom:10px; transform:translateX(-50%); display:flex; flex-direction:column; align-items:center; gap:3px; background:#111; color:#fff;
+    border-radius:16px; padding:6px 12px 6px; box-shadow:0 6px 24px rgba(0,0,0,.35); z-index:30; font-size:12px; width:max-content; max-width:calc(100vw - 32px); }
+  .switcher .r1 { display:flex; gap:6px; align-items:center; flex-wrap:wrap; justify-content:center; }
+  .switcher button { background:#2a2a2a; color:#fff; border:0; border-radius:999px; padding:4px 10px; cursor:pointer; font:inherit; }
+  .switcher button:disabled { opacity:.4; cursor:default; }
+  .switcher .lbl { padding:0 8px; font-weight:600; }
+  .switcher .hint { color:#cfcfcf; font-size:11px; text-align:center; max-width:1300px; }
+  .tip { position:fixed; pointer-events:none; background:var(--text); color:var(--surface); font-size:12px; padding:4px 8px; border-radius:6px; z-index:40; display:none; max-width:440px; }
+</style>
+</head>
+<body data-theme="light">
+
+<div class="note">
+  <b>Прототип, выбросить после решения. Данные выдуманы.</b> Вариант A — sequence diagram. Единица теперь — от вашего сообщения до следующего
+  (здесь 18 мин). Внутри несколько ходов Claude Code: первый начинает ваше сообщение, каждый следующий — отчёт фонового Subagent-а. Subagent
+  живёт на своей линии от запуска до отчёта и может закончить уже после вашего следующего сообщения. Для читаемости: tool — цветной chip,
+  аргумент — моноширинный на сером; короткий успешный ответ — в строке вызова; длительности справа; заметки агента тише; сверху «Where time went».
+  Щелчок по шагу — панель деталей, ▾ у Turn сворачивает ход.
+</div>
+
+<div class="window">
+  <div class="toolbar">
+    <div class="lights"><i></i><i></i><i></i></div>
+    <div class="seg"><span>Canvas</span><span class="on">Session</span></div>
+    <b>worfy</b><div class="spacer"></div>
+    <span class="chip plain">Prototype</span><span class="chip fake">данные выдуманы</span>
+  </div>
+  <div class="shead">
+    <span class="sname" id="sname"></span><span class="chip" id="chip"></span><span class="utitle" id="utitle"></span>
+    <div class="seg" role="tablist" aria-label="View of the unit">
+      <button role="tab" id="mT" data-act="mode" data-v="transcript">Transcript</button><button role="tab" id="mS" data-act="mode" data-v="sequence">Sequence</button>
+    </div>
+    <div class="picker"><button id="tPrev" aria-label="Previous prompt" data-tip="В прототипе нарисована только эта единица">‹</button><span id="turnLbl" class="mono"></span><button id="tNext" aria-label="Next prompt" data-tip="В прототипе нарисована только эта единица">›</button></div>
+  </div>
+  <div class="sbody"><div class="view" id="view"></div><aside class="detail" id="detail" role="dialog" aria-label="Step details" hidden></aside></div>
+  <div class="sfoot" id="foot"></div>
+</div>
+
+<div class="tip" id="tip"></div>
+<div class="switcher" role="toolbar" aria-label="Prototype controls">
+  <div class="r1">
+    <span class="lbl">A · Sequence diagram</span>
+    <button data-act="theme" id="bTheme"></button><button data-act="turn" id="bTurn"></button><button data-act="states" id="bStates"></button>
+    <button data-act="answers" id="bAnswers"></button><button data-act="summary" id="bSummary"></button><button data-act="big" id="bBig"></button><button data-act="pause" id="bPause"></button>
+  </div>
+  <div class="hint" id="hint"></div>
+</div>
+
+<script>
+'use strict';
+// ---------- helpers ----------
+const $ = (s) => document.querySelector(s);
+const esc = (s) => String(s == null ? '' : s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+function dur(s) {
+  if (s < 9.95) return `${Math.max(0, s).toFixed(1)} s`;
+  const r = Math.round(s);
+  if (r < 60) return `${r} s`;
+  if (r < 3600) return r % 60 ? `${Math.floor(r / 60)} min ${r % 60} s` : `${r / 60} min`;
+  const m = Math.round((r % 3600) / 60), h = Math.floor(r / 3600) + (m === 60 ? 1 : 0);
+  return m % 60 ? `${h} h ${m % 60} min` : `${h} h`;
+}
+function clock(s, fine) {
+  const r = fine ? Math.round(s * 10) / 10 : Math.floor(s + 1e-6), h = Math.floor(r / 3600), m = Math.floor((r % 3600) / 60), x = r % 60;
+  const ss = fine ? x.toFixed(1).padStart(4, '0') : String(Math.floor(x)).padStart(2, '0');
+  return h ? `${h}:${String(m).padStart(2, '0')}:${ss}` : `${m}:${ss}`;
+}
+const union = (iv) => {
+  const s = iv.filter((p) => p[1] > p[0]).map((p) => p.slice()).sort((p, q) => p[0] - q[0]), out = [];
+  for (const p of s) { const l = out[out.length - 1]; if (l && p[0] <= l[1]) l[1] = Math.max(l[1], p[1]); else out.push(p); }
+  return out;
+};
+const total = (iv) => union(iv).reduce((t, p) => t + p[1] - p[0], 0);
+const minus = (iv, cut) => {
+  const c = union(cut), out = [];
+  for (const [a, b] of union(iv)) {
+    let x = a;
+    for (const [p, q] of c) { if (q <= x || p >= b) continue; if (p > x) out.push([x, p]); x = Math.max(x, q); }
+    if (x < b) out.push([x, b]);
+  }
+  return out;
+};
+const mask = (s) => String(s).replace(/\/Users\/[^/\s]+/g, '~').replace(/\b[A-Za-z0-9_-]{32,}\b/g, '••••'); // Masking, as in the Transcript
+const mainArg = (c) => { const i = c.input || {}; return i.file_path || i.command || i.pattern || i.description || ''; };
+const short = (c) => (c.input && c.input.file_path ? mainArg(c).split('/').pop() : mainArg(c));
+const label = (c) => (c.name === 'Agent' ? `${c.input.subagent_type} · ${c.input.description}` : `${c.name} ${mask(mainArg(c))}`);
+const pl = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;
+const firstLine = (s) => String(s || '').split('\n')[0];
+const sumDur = (cs) => cs.reduce((t, c) => t + c.end - c.start, 0);
+const ruPl = (n, one, few, many) => { const a = n % 10, b = n % 100; return `${n} ${a === 1 && b !== 11 ? one : a >= 2 && a <= 4 && (b < 12 || b > 14) ? few : many}`; };
+
+// ---------- the made-up unit, as the records worfy already receives ----------
+const SP = 'src/main/schedules/', SR = 'src/renderer/schedules/', TEST = 'pnpm test test/unit/schedules';
+function unitSmall() {
+  const L = [];
+  const e = (t, type, o) => L.push({ t, type, parentToolUseId: null, ...o });
+  const c = (id, name, input, t0, t1, isError, content, parent = null) => {
+    L.push({ t: t0, type: 'tool_use', id, name, input, parentToolUseId: parent });
+    L.push({ t: t1, type: 'tool_result', toolUseId: id, isError, content, parentToolUseId: parent });
+  };
+  const upd = (p) => `The file ${p} has been updated.`, launched = 'Async agent launched successfully. It works in the background; you are notified when it completes.';
+  // Turn 1 · you
+  e(0, 'state', { state: 'busy' });
+  e(0, 'prompt', { text: 'Ship ticket worfy-schedules/08: the Schedule editor and Run now. Tests first; push the branch when they pass.' });
+  e(0.2, 'status', { status: 'requesting' });
+  e(20, 'thinking', { messageId: 'm1', text: 'The ticket wants a Run now button on the card and an editor for the recurrence. run.ts owns the run.' });
+  e(23.6, 'text', { messageId: 'm1', text: "I'll read the run code, the Schedule type and the view first." });
+  c('r1', 'Read', { file_path: SP + 'run.ts' }, 24.0, 24.4, false, "1  import { approvalFor } from './approval'");
+  c('r2', 'Read', { file_path: 'src/shared/schedules/schedule.ts' }, 24.0, 24.6, false, "1  import { z } from 'zod'");
+  c('r3', 'Read', { file_path: SR + 'SchedulesView.tsx' }, 24.1, 25.1, false, "1  import { useSchedules } from './useSchedules'");
+  c('g1', 'Grep', { pattern: 'runSchedule', path: 'src' }, 31.0, 32.2, false, 'Found 4 files');
+  c('e1', 'Edit', { file_path: SP + 'run.ts' }, 40.0, 40.3, false, upd(SP + 'run.ts'));
+  c('e2', 'Edit', { file_path: SR + 'ScheduleCard.tsx' }, 47.0, 47.2, false, upd(SR + 'ScheduleCard.tsx'));
+  e(54.6, 'text', { messageId: 'm4', text: 'An Explore agent looks for other callers while I run the tests.' });
+  c('a1', 'Agent', { subagent_type: 'Explore', description: 'Find every caller of runSchedule', run_in_background: true }, 55.0, 55.3, false, launched);
+  e(55.0, 'subagent', { phase: 'started', taskId: 'task-1', toolUseId: 'a1', subagentType: 'Explore', description: 'Find every caller of runSchedule', isBackgrounded: true });
+  c('b1', 'Bash', { command: TEST }, 62, 186, true, 'FAIL test/unit/schedules/run.test.ts > Run now skips a paused Schedule');
+  e(199.5, 'text', { messageId: 'm6', text: 'Run now does not skip a paused Schedule. Fixing run.ts.' });
+  c('e3', 'Edit', { file_path: SP + 'run.ts' }, 200.0, 200.3, false, upd(SP + 'run.ts'));
+  c('b2', 'Bash', { command: TEST }, 206, 384, true, 'FAIL test/unit/schedules/store.test.ts > keeps the editor draft after a reload');
+  e(397.5, 'text', { messageId: 'm8', text: 'The editor draft is lost on reload. Saving it in store.ts.' });
+  c('e4', 'Edit', { file_path: SP + 'store.ts' }, 398.0, 398.2, false, upd(SP + 'store.ts'));
+  c('b3', 'Bash', { command: TEST }, 404, 506, false, 'Test Files  6 passed (6) · Tests  48 passed (48)');
+  e(520, 'text', { messageId: 'm10', text: 'Tests pass. Waiting for Explore before the commit.' });
+  e(520, 'result', { durationMs: 520000, numTurns: 10, costUsd: 0.71, isError: false });       // live only
+  e(520, 'state', { state: 'idle' });
+  // Explore works in the background on its own lifeline
+  const x = (id, name, input, t0, t1, isError, content) => c(id, name, input, t0, t1, isError, content, 'a1');
+  x('s1', 'Grep', { pattern: 'runSchedule', path: 'src' }, 70.0, 71.1, false, 'Found 4 files');
+  x('s2', 'Read', { file_path: SP + 'run-sessions.ts' }, 130.0, 130.4, false, "1  import { startSession } from '../agent/sessions'");
+  x('s3', 'Read', { file_path: SP + 'approval.ts' }, 130.0, 130.6, false, "1  import type { Schedule } from '../../shared/schedules/schedule'");
+  x('s4', 'Grep', { pattern: 'paused', path: 'src/main/schedules' }, 190.0, 190.9, false, 'Found 3 files');
+  x('s5', 'Read', { file_path: SP + 'limits.ts' }, 250.0, 250.3, false, "1  import { limitState } from '../limits'");
+  x('s6', 'Read', { file_path: SR + 'useSchedules.ts' }, 310.0, 310.4, false, "1  import { useEffect, useState } from 'react'");
+  x('s7', 'Read', { file_path: SR + 'RunNow.tsx' }, 370.0, 370.1, true, 'File does not exist.');
+  x('s8', 'Glob', { pattern: 'src/renderer/schedules/*.tsx' }, 380.0, 380.2, false, 'src/renderer/schedules/ScheduleCard.tsx (and 2 more)');
+  x('s9', 'Read', { file_path: 'docs/features/schedules.md' }, 450.0, 450.5, false, '1  # Schedules');
+  const rep1 = 'Two callers: the scheduler loop and Run now. approval.ts lets a paused Schedule through.';
+  e(575, 'text', { messageId: 'x1', text: rep1, parentToolUseId: 'a1' });
+  e(580, 'subagent', { phase: 'finished', taskId: 'task-1', toolUseId: 'a1', status: 'completed', result: rep1 });
+  // Turn 2 · report from Explore: its task notification is a message to Agent, and it starts the turn
+  e(580, 'notice', { kind: 'task-notification', toolUseId: 'a1', text: rep1 });
+  e(580, 'state', { state: 'busy' });
+  e(580.2, 'status', { status: 'requesting' });
+  e(600, 'thinking', { messageId: 'm11', text: 'Explore says approval.ts lets a paused Schedule through. One guard there, then the commit.' });
+  e(605.6, 'text', { messageId: 'm11', text: 'approval.ts lets a paused Schedule through. Adding the guard, then the commit.' });
+  c('e5', 'Edit', { file_path: SP + 'approval.ts' }, 606.0, 606.3, false, upd(SP + 'approval.ts'));
+  c('c1', 'Bash', { command: 'git commit -am "worfy-schedules/08: Schedule editor and Run now"' }, 640.0, 641.4, false, '[worfy-schedules-08 3f9c2e1] worfy-schedules/08: Schedule editor and Run now');
+  c('p1', 'Bash', { command: 'git push -u origin worfy-schedules-08' }, 652.0, 786.0, false, "branch 'worfy-schedules-08' set up to track 'origin/worfy-schedules-08'.");
+  e(652.1, 'permission_request', { toolUseId: 'p1', toolName: 'Bash', subject: 'git push' });    // live only
+  e(652.1, 'state', { state: 'needs_permission' });                                             // live; on disk only if states are recorded
+  e(782.1, 'state', { state: 'busy' });
+  e(786.0, 'status', { status: 'compacting' });                                                 // live only
+  e(826.0, 'status', { status: null });
+  e(826.0, 'notice', { kind: 'synthetic', compactSummary: true, text: 'This session is being continued from a previous conversation…' }); // the compact summary row
+  e(889.5, 'text', { messageId: 'm14', text: 'The push went through. A reviewer agent checks the diff in the background.' });
+  c('a2', 'Agent', { subagent_type: 'reviewer', description: 'Review the diff of worfy-schedules/08', run_in_background: true }, 890.0, 890.4, false, launched);
+  e(890.0, 'subagent', { phase: 'started', taskId: 'task-2', toolUseId: 'a2', subagentType: 'reviewer', description: 'Review the diff of worfy-schedules/08', isBackgrounded: true });
+  e(910, 'text', { messageId: 'm15', text: 'Done for now: the branch is pushed. The reviewer reports when it is done.' });
+  e(910, 'result', { durationMs: 330000, numTurns: 6, costUsd: 0.52, isError: false });
+  e(910, 'state', { state: 'idle' });
+  // the reviewer, in the background; it finishes after your next message
+  const v = (id, name, input, t0, t1, isError, content) => c(id, name, input, t0, t1, isError, content, 'a2');
+  v('v1', 'Read', { file_path: SP + 'run.ts' }, 920.0, 920.4, false, "1  import { approvalFor } from './approval'");
+  v('v2', 'Read', { file_path: SP + 'store.ts' }, 935.0, 935.3, false, "1  import Store from 'electron-store'");
+  v('v3', 'Read', { file_path: SP + 'approval.ts' }, 950.0, 950.4, false, "1  import type { Schedule } from '../../shared/schedules/schedule'");
+  v('v4', 'Read', { file_path: SR + 'ScheduleCard.tsx' }, 965.0, 965.3, false, "1  import { RunNow } from './RunNow'");
+  v('v5', 'Bash', { command: 'pnpm lint' }, 1040, 1105, false, '0 problems');
+  // your next message ends the unit
+  e(1080, 'prompt', { next: true, text: 'Also show the time of the next run on the card.' });
+  const rep2 = 'No blocking findings. One nit in words.ts.';
+  e(1285, 'text', { messageId: 'y1', text: rep2, parentToolUseId: 'a2' });
+  e(1290, 'subagent', { phase: 'finished', taskId: 'task-2', toolUseId: 'a2', status: 'completed', result: rep2 });
+  L.sort((p, q) => p.t - q.t);
+  return { events: L, end: 1080, liveNow: 652.1 + 72, tokens: '1.02M tokens in · 13.8k out', prompt: 5, prompts: 6, session: 'implementer · worfy-schedules/08' };
+}
+
+// 600 generated steps: 5 turns, 4 background Subagents, runs of Read, Edit and Bash, retries, 2 waits, 2 compactions
+function unitBig() {
+  let seed = 20261204;
+  const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+  const FILES = [SP + 'run.ts', SP + 'store.ts', SP + 'approval.ts', SP + 'limits.ts', SP + 'run-sessions.ts', SR + 'SchedulesView.tsx', SR + 'ScheduleCard.tsx',
+    SR + 'ScheduleHistory.tsx', SR + 'useSchedules.ts', SR + 'words.ts', 'src/shared/schedules/schedule.ts', 'src/shared/schedules/recurrence.ts',
+    'test/unit/schedules/run.test.ts', 'test/unit/schedules/store.test.ts', 'test/unit/schedules/schedule-editor.test.tsx', 'docs/features/schedules.md'];
+  const PAT = ['runSchedule', 'paused', 'recurrence', 'draft', 'runNow', 'approvalFor'];
+  const SUBS = [['Explore', 'Find the callers of runSchedule', 30], ['Explore', 'Map the scheduler tests', 28], ['Plan', 'Plan the editor state', 26], ['general-purpose', 'Check the docs pages', 24]];
+  const REP = ['Two callers; both go through approval.ts.', 'The scheduler tests live in test/unit/schedules: 6 files.', 'Keep the draft in the store; the editor reads it back.', 'Two docs pages mention Run now; one is out of date.'];
+  const MAIN = 600 - SUBS.reduce((a, s) => a + s[2], 0);      // 492 steps of the main agent
+  const BUDGET = [150, 125, 110, 85];                          // per turn; the fifth takes the rest
+  const LAUNCH = { 0: [[10, 0], [70, 1]], 1: [[30, 2]], 2: [[20, 3]] }; // [main step of the turn, Subagent]
+  const L = [], subs = SUBS.map(() => ({ launched: false }));
+  let t = 0, id = 0, mainN = 0, liveAt = null, t2 = null;
+  const pick = (a) => a[Math.floor(rnd() * a.length)];
+  const e = (at, type, o) => L.push({ t: at, type, parentToolUseId: null, ...o });
+  const call = (name, input, at, d, err, out, parent = null) => {
+    const i = 'k' + ++id;
+    L.push({ t: at, type: 'tool_use', id: i, name, input, parentToolUseId: parent });
+    L.push({ t: at + d, type: 'tool_result', toolUseId: i, isError: err, content: out, parentToolUseId: parent });
+    return i;
+  };
+  const think = (lo, hi) => { t += lo + rnd() * (hi - lo); };
+  e(0, 'state', { state: 'busy' });
+  e(0, 'prompt', { text: 'Ship tickets worfy-schedules/08 to 11 in one go: the editor, Run now, history and the docs. Push after each.' });
+  for (let k = 0; k < 5; k++) {
+    if (k) { // the report of Subagent k-1 starts this turn
+      const s = subs[k - 1], res = `${SUBS[k - 1][0]}: ${REP[k - 1]}`;
+      t += 6 + rnd() * 40; s.end = t;
+      e(t - 4, 'text', { messageId: 'z' + k, text: res, parentToolUseId: s.id });
+      e(t, 'subagent', { phase: 'finished', taskId: s.task, toolUseId: s.id, status: 'completed', result: res });
+      e(t, 'notice', { kind: 'task-notification', toolUseId: s.id, text: res });
+      e(t, 'state', { state: 'busy' });
+    }
+    const t0 = t, budget = k < 4 ? BUDGET[k] : MAIN - mainN, keep = k === 4 ? 1 : 0;
+    if (k === 2) t2 = t0;
+    let m = 0, waitDone = !(k === 1 || k === 3), compDone = waitDone;
+    const room = (n = 1) => m + n <= budget - keep;
+    const step = () => { m++; mainN++; };
+    think(8, 20);
+    e(t, 'thinking', { messageId: 'q' + k, text: ['Four tickets. The editor first; the others build on it.', 'Explore found two callers. Guarding approval.ts first.', 'The tests map is in. Writing the history tests next.', 'The plan keeps the draft in the store. Wiring the editor.', 'The docs need one fix. Then the whole suite.'][k] });
+    while (room()) {
+      const ln = (LAUNCH[k] || []).find(([at, j]) => at <= m && !subs[j].launched);
+      if (ln) {
+        const j = ln[1], i = call('Agent', { subagent_type: SUBS[j][0], description: SUBS[j][1], run_in_background: true }, t, 0.3, false, 'Async agent launched successfully.');
+        e(t, 'subagent', { phase: 'started', taskId: 'task-' + i, toolUseId: i, subagentType: SUBS[j][0], description: SUBS[j][1], isBackgrounded: true });
+        Object.assign(subs[j], { launched: true, id: i, task: 'task-' + i, start: t }); step(); t += 0.3; think(3, 9); continue;
+      }
+      if (!waitDone && m >= Math.floor(budget / 2)) {
+        waitDone = true;
+        const w = 50 + rnd() * 100, i = 'k' + ++id; step();
+        L.push({ t, type: 'tool_use', id: i, name: 'Bash', input: { command: 'git push' }, parentToolUseId: null });
+        e(t + 0.1, 'permission_request', { toolUseId: i, toolName: 'Bash', subject: 'git push' });
+        e(t + 0.1, 'state', { state: 'needs_permission' }); e(t + 0.1 + w, 'state', { state: 'busy' });
+        t += 0.1 + w + 3.4; L.push({ t, type: 'tool_result', toolUseId: i, isError: false, content: 'Everything up-to-date', parentToolUseId: null });
+        think(3, 9); continue;
+      }
+      if (!compDone && m >= Math.floor(budget * 0.7)) {
+        compDone = true;
+        e(t, 'status', { status: 'compacting' }); t += 38 + rnd() * 22;
+        e(t, 'status', { status: null }); e(t, 'notice', { kind: 'synthetic', compactSummary: true, text: 'Compact summary' });
+      }
+      think(3, 13);
+      const r = rnd();
+      if (r < 0.42) {
+        if (rnd() < 0.3 && room(3)) { for (let j = 0; j < 3; j++) { call('Read', { file_path: pick(FILES) }, t + j * 0.04, 0.2 + rnd() * 0.8, false, '1  import …'); step(); } t += 1.2; think(2, 6); }
+        const n = 2 + Math.floor(rnd() * 13);
+        for (let j = 0; j < n && room(); j++) { if (j) think(1.5, 5); const d = 0.2 + rnd() * 0.7; call('Read', { file_path: pick(FILES) }, t, d, false, '1  import …'); step(); t += d; }
+      } else if (r < 0.52) {
+        const d = 0.5 + rnd(); call('Grep', { pattern: pick(PAT), path: 'src' }, t, d, false, 'Found 3 files'); step(); t += d;
+      } else if (r < 0.78) {
+        const n = 1 + Math.floor(rnd() * 4);
+        for (let j = 0; j < n && room(); j++) { if (j) think(4, 12); const f = pick(FILES.slice(0, 12)); call('Edit', { file_path: f }, t, 0.2, false, `The file ${f} has been updated.`); step(); t += 0.2; }
+      } else {
+        const cmd = pick(['pnpm test test/unit/schedules', 'pnpm test test/unit/schedules/store.test.ts', 'pnpm lint', 'pnpm typecheck']);
+        for (let run = 0; run < 3 && room(); run++) {
+          const fail = run < 2 && rnd() < 0.4, d = 15 + rnd() * 150;
+          if (k === 2 && liveAt == null && d > 40) liveAt = t + 30;
+          call('Bash', { command: cmd }, t, d, fail, fail ? `${cmd}: 1 failed` : 'passed'); step(); t += d;
+          if (!fail || !room()) break;
+          think(6, 16); e(t, 'text', { messageId: 'q' + id, text: 'It fails. Fixing it.' });
+          const f = pick(FILES.slice(0, 12)); call('Edit', { file_path: f }, t, 0.2, false, `The file ${f} has been updated.`); step(); t += 0.2; think(3, 8);
+        }
+      }
+    }
+    if (k === 4) {
+      think(4, 9); e(t, 'text', { messageId: 'qz', text: 'All four are in. Running the whole suite before the report.' });
+      call('Bash', { command: 'pnpm test' }, t, 95, false, 'Test Files  212 passed (212) · Tests  1204 passed (1204)'); step(); t += 95;
+    }
+    think(6, 12);
+    e(t, 'text', { messageId: 'qe' + k, text: ['The editor is in and pushed. Waiting for the Subagents before Run now.', 'Run now is in. Waiting for the test map.', 'History tests are written. Waiting for the plan.', 'The editor keeps its draft now. Waiting for the docs check.', 'Done. Tickets 08 to 11 are in, each pushed. The whole suite passes.'][k] });
+    e(t, 'result', { durationMs: Math.round((t - t0) * 1000), numTurns: 30, costUsd: 3 + rnd() * 3, isError: false }); e(t, 'state', { state: 'idle' });
+    if (k === 2 && liveAt == null) liveAt = (t0 + t) / 2;
+  }
+  const end = t + 150;
+  e(end, 'prompt', { next: true, text: 'Now the history view, please.' });
+  // each Subagent's own steps, spread over its life
+  subs.forEach((s, j) => {
+    const span = s.end - 14 - (s.start + 5);
+    Array.from({ length: SUBS[j][2] }, () => s.start + 5 + rnd() * span).sort((a, b) => a - b).forEach((a) => {
+      const nm = rnd() < 0.6 ? 'Read' : rnd() < 0.6 ? 'Grep' : 'Glob', d = 0.15 + rnd() * 0.9, err = nm === 'Read' && rnd() < 0.06;
+      call(nm, nm === 'Read' ? { file_path: pick(FILES) } : nm === 'Grep' ? { pattern: pick(PAT), path: 'src' } : { pattern: 'src/**/*schedule*' }, a, d, err,
+        err ? 'File does not exist.' : nm === 'Read' ? '1  import …' : 'Found 3 files', s.id);
+    });
+  });
+  L.sort((p, q) => p.t - q.t);
+  return { events: L, end, liveNow: liveAt != null ? liveAt : t2 + 60, tokens: '9.8M tokens in · 131k out', prompt: 2, prompts: 3, session: 'implementer · worfy-schedules/08–11' };
+}
+
+// ---------- the unit model: one pure function over the records ----------
+const quick = (M, c) => !c.running && !c.isError && c.end - c.start < 10 && !M.waitOf[c.id] && !M.hiddenWait.has(c.id);
+const secOf = (M, t) => { let s = 0; M.turns.forEach((u, i) => { if (u.start <= t + 1e-9) s = i; }); return s; };
+function build(U, o) {
+  const fileOnly = (e) => !(e.type === 'status' || e.type === 'permission_request' || e.type === 'result' || (e.type === 'state' && !o.states));
+  const now = o.live ? Math.min(o.now, U.end) : Infinity;
+  const ev = U.events.filter((e) => (o.live ? e.t <= now + 1e-9 : fileOnly(e)));
+  const next = ev.find((e) => e.type === 'prompt' && e.next), first = ev.find((e) => e.type === 'prompt' && !e.next);
+  const M = { live: o.live, ev, waitKnown: o.live || o.states, byId: new Map(), all: [], unitEnd: next ? next.t : null, nextMsg: next || null, prompt: first ? first.text : '' };
+  M.last = o.live ? now : Math.max(...ev.map((e) => e.t));       // the last drawn moment; past the unit end for the Subagents
+  M.now = o.live ? now : M.last;
+  M.end = M.unitEnd != null ? M.unitEnd : M.now;                    // the unit so far
+  for (const e of ev) {
+    if (e.type === 'tool_use') { const c = { id: e.id, name: e.name, input: e.input, parent: e.parentToolUseId, start: e.t, end: null, isError: false, out: '' }; M.byId.set(e.id, c); M.all.push(c); }
+    else if (e.type === 'tool_result') { const c = M.byId.get(e.toolUseId); if (c) { c.end = e.t; c.isError = e.isError; c.out = e.content; } }
+  }
+  M.all.forEach((c) => { if (c.end == null) { c.end = M.now; c.running = true; } });
+  M.main = M.all.filter((c) => !c.parent);
+  // Subagents: a lifeline from the launch to the report
+  M.subs = ev.filter((e) => e.type === 'subagent' && e.phase === 'started').map((e) => {
+    const fin = ev.find((x) => x.type === 'subagent' && x.phase === 'finished' && x.taskId === e.taskId);
+    const s = { id: e.toolUseId, type: e.subagentType, desc: e.description, bg: !!e.isBackgrounded, c: M.byId.get(e.toolUseId),
+      kids: M.all.filter((x) => x.parent === e.toolUseId), start: e.t, end: fin ? fin.t : M.now, running: !fin, result: fin ? fin.result : '' };
+    s.after = M.unitEnd != null && (s.running || s.end > M.unitEnd + 1e-9);
+    return s;
+  });
+  const same = {}; M.subs.forEach((s) => { same[s.type] = (same[s.type] || 0) + 1; s.name = same[s.type] > 1 ? `${s.type} ${same[s.type]}` : s.type; });
+  M.subOf = Object.fromEntries(M.subs.map((s) => [s.id, s]));
+  // turns: your message starts the first; a Subagent's report (task notification) starts each next one
+  const trig = [{ t: first ? first.t : 0, by: 'you' }];
+  ev.forEach((e) => { if (e.type === 'notice' && e.kind === 'task-notification' && (M.unitEnd == null || e.t < M.unitEnd)) trig.push({ t: e.t, by: 'report', sub: M.subOf[e.toolUseId], text: e.text }); });
+  trig.sort((p, q) => p.t - q.t);
+  const mainRow = (e) => !e.parentToolUseId && ['thinking', 'text', 'tool_use', 'tool_result', 'notice', 'result'].includes(e.type) && e.kind !== 'task-notification';
+  M.turns = trig.map((g, i) => {
+    const lim = i + 1 < trig.length ? trig[i + 1].t : M.unitEnd != null ? M.unitEnd : Infinity;
+    const inTurn = ev.filter((e) => e.t >= g.t && e.t < lim), res = inTurn.find((e) => e.type === 'result'), rows = inTurn.filter(mainRow);
+    const running = o.live && !res && i === trig.length - 1 && M.unitEnd == null;
+    const end = running ? M.now : res ? res.t : rows.length ? Math.max(...rows.map((e) => e.t)) : g.t;
+    return { i, start: g.t, end, lim, by: g.by, sub: g.sub, text: g.text, running, result: res || null };
+  });
+  // waits for you: a live permission_request, or recorded state changes; never from the file alone
+  M.waits = [];
+  ev.forEach((e) => {
+    if (e.type !== 'permission_request') return;
+    const nx = ev.find((x) => x.t >= e.t && x.type === 'state' && x.state !== 'needs_permission');
+    M.waits.push({ id: e.toolUseId, tool: e.toolName, subject: e.subject, start: e.t, end: nx ? nx.t : M.now, open: !nx, src: 'live' });
+  });
+  if (!M.waits.length) ev.forEach((e) => {
+    if (e.type !== 'state' || e.state !== 'needs_permission') return;
+    const nx = ev.find((x) => x.t > e.t && x.type === 'state' && x.state !== 'needs_permission');
+    const c = M.main.find((x) => x.start <= e.t && x.end >= e.t && x.name !== 'Agent');
+    M.waits.push({ id: c ? c.id : null, tool: c ? c.name : '', subject: c ? mainArg(c).split(' ').slice(0, 2).join(' ') : '', start: e.t, end: nx ? nx.t : M.now, open: !nx, src: 'recorded' });
+  });
+  M.waitOf = Object.fromEntries(M.waits.filter((w) => w.id).map((w) => [w.id, w]));
+  M.hiddenWait = new Set(M.waitKnown ? [] : U.events.filter((e) => e.type === 'permission_request' && e.t <= M.last).map((e) => e.toolUseId));
+  // compactions: live status, or the compact summary row and the main row before it
+  M.comps = [];
+  ev.forEach((e) => {
+    if (e.type !== 'status' || e.status !== 'compacting') return;
+    const nx = ev.find((x) => x.t > e.t && x.type === 'status' && x.status !== 'compacting');
+    M.comps.push({ start: e.t, end: nx ? nx.t : M.now, open: !nx, src: 'status' });
+  });
+  if (!M.comps.length) ev.forEach((e, i) => {
+    if (e.type !== 'notice' || !e.compactSummary) return;
+    let j = i - 1; while (j >= 0 && (ev[j].parentToolUseId || ev[j].type === 'subagent' || ev[j].type === 'state')) j--;
+    M.comps.push({ start: j >= 0 ? ev[j].t : e.t, end: e.t, src: 'rows' });
+  });
+  // the agent's notes; the last text of a finished turn is its answer to you
+  let prev = 0;
+  M.notes = [];
+  ev.forEach((e) => {
+    if (e.parentToolUseId || e.type === 'subagent' || e.type === 'state' || e.next) return;
+    if (e.type === 'thinking' || e.type === 'text') M.notes.push({ i: M.notes.length, t: e.t, kind: e.type, text: e.text, d: e.t - prev });
+    prev = e.t;
+  });
+  M.turns.forEach((u) => {
+    u.calls = M.all.filter((c) => c.start >= u.start && c.start < u.lim && c.start <= M.end);
+    u.errs = u.calls.filter((c) => c.isError).length;
+    if (u.running) return;
+    const ts = M.notes.filter((n) => n.kind === 'text' && n.t >= u.start && n.t < u.lim), lastText = ts[ts.length - 1];
+    const lastCall = Math.max(u.start, ...M.main.filter((c) => c.start >= u.start && c.start < u.lim).map((c) => c.end));
+    if (lastText && lastText.t >= lastCall) { lastText.final = true; u.final = lastText; }
+  });
+  M.steps = M.all.filter((c) => c.start <= M.end);
+  // where time went, from your message to your next one: wait > compaction > tools > model (in a turn) > Subagents (no turn ran) > idle
+  const clip = (iv) => iv.map(([a, b]) => [Math.max(0, a), Math.min(b, M.end)]).filter(([a, b]) => b > a);
+  const turnIv = clip(M.turns.map((u) => [u.start, u.end])), callIv = clip(M.main.map((c) => [c.start, c.end]));
+  const waitIv = clip(M.waits.map((w) => [w.start, w.end])), compIv = clip(M.comps.map((x) => [x.start, x.end])), subIv = clip(M.subs.map((s) => [s.start, s.end]));
+  M.cats = {
+    tool: total(minus(callIv, waitIv.concat(compIv))),
+    model: total(minus(turnIv, callIv.concat(compIv, waitIv))),
+    sub: total(minus(subIv, turnIv.concat(callIv, compIv, waitIv))),
+    wait: total(waitIv),
+    compact: total(minus(compIv, waitIv)),
+  };
+  M.cats.idle = Math.max(0, M.end - Object.values(M.cats).reduce((a, b) => a + b, 0));
+  M.subWork = M.subs.reduce((a, s) => a + Math.max(0, Math.min(s.end, M.end) - s.start), 0);
+  // parallel: overlapping tool_use → tool_result intervals; retry: the same tool and main argument after an isError result
+  M.pars = []; M.chains = [];
+  [null, ...M.subs.map((s) => s.id)].forEach((p) => {
+    const cs = M.all.filter((c) => (c.parent || null) === p).sort((a, b) => a.start - b.start);
+    let cur = null;
+    for (const c of cs) {
+      if (cur && c.start < cur.end) { cur.calls.push(c); cur.end = Math.max(cur.end, c.end); }
+      else { cur = { calls: [c], start: c.start, end: c.end, parent: p }; M.pars.push(cur); }
+    }
+    cs.forEach((c) => {
+      if (!c.isError || c.chain) return;
+      const chain = [c]; let last = c;
+      while (last.isError) {
+        const nx = cs.slice(cs.indexOf(last) + 1).find((x) => x.name === last.name && mainArg(x) === mainArg(last));
+        if (!nx) break; chain.push(nx); last = nx;
+      }
+      if (chain.length < 2) return;
+      const g = { calls: chain, start: c.start, end: last.end, parent: p, name: c.name, arg: mainArg(c), running: !!last.running };
+      g.members = cs.filter((x) => x.start >= g.start && x.start <= last.start);
+      chain.forEach((x) => (x.chain = g)); M.chains.push(g);
+    });
+  });
+  M.pars = M.pars.filter((g) => g.calls.length > 1);
+  M.pars.forEach((g) => g.calls.forEach((c) => (c.par = g)));
+  return M;
+}
+
+// ---------- prototype state ----------
+const S = { theme: 'light', turn: 'done', states: 'no', answers: 'compact', summary: 'on', big: false, mode: 'sequence', sel: null, open: {}, hl: [],
+  scrollTo: null, scrollSel: false, follow: false, resetScroll: false, paused: false, now: 0 };
+let SMALL = null, BIG = null, CUR = null, RUNS = {};
+const cur = () => (S.big ? (BIG = BIG || unitBig()) : (SMALL = SMALL || unitSmall()));
+const isOpen = (key, def) => (key in S.open ? S.open[key] : def);
+const secDefault = (M, i) => (!S.big ? true : M.live && M.unitEnd == null ? i === M.turns.length - 1 : i === 0); // a big unit opens one turn
+const rowOf = (c) => (c.parent ? 's-' + c.parent : c.name === 'Agent' ? 's-' + c.id : 'c-' + c.id);
+const stepOf = (M, c) => (c.name === 'Agent' && M.subOf[c.id] ? 'sub:' + c.id : 'c:' + c.id);
+
+// ---------- shared pieces ----------
+function wtw(M, right) {
+  const C = [['tool', 'Tools'], ['model', 'Model'], ['sub', 'Subagents'], ['wait', 'Waiting for you'], ['compact', 'Compaction'], ['idle', 'Idle']];
+  const tot = M.end || 1, live = M.live && M.unitEnd == null, pc = (v) => `${Math.round((v / tot) * 100)}%`;
+  const parts = C.filter(([k]) => M.cats[k] > (k === 'idle' ? 0.5 : 0.05));
+  const bar = parts.map(([k, n]) => `<span class="f-${k}" style="flex:${M.cats[k].toFixed(2)}" data-tip="${n} · ${dur(M.cats[k])} · ${pc(M.cats[k])}"></span>`).join('');
+  const lg = parts.map(([k, n]) => `<span><i class="sw f-${k}"></i>${n} <b class="mono">${dur(M.cats[k])}</b><span class="mut mono">${pc(M.cats[k])}</span></span>`).join('');
+  const notes = [M.subs.length ? `Subagents: only the time when no turn ran; inside the unit they worked ${dur(M.subWork)} in all.` : '',
+    M.waitKnown ? '' : 'Waits for your answers are not recorded: they count as tool time.'].filter(Boolean).join(' ');
+  return `<div class="wtw"><h4>Where time went <span class="mono mut">${dur(tot)}${live ? ' so far' : ''}</span><span class="mut" style="font-weight:400">from your message to ${live ? 'now' : 'your next one'}</span>${right ? `<span class="hr">${right}</span>` : ''}</h4>
+    <div class="sbar" role="img" aria-label="Where time went: ${parts.map(([k, n]) => `${n} ${dur(M.cats[k])}`).join(', ')}">${bar}</div><div class="lgd">${lg}</div>
+    ${notes ? `<div class="mut sm" style="margin-top:3px">${notes}</div>` : ''}</div>`;
+}
+const verb = (c) => ({ Bash: 'Running ', Read: 'Reading ', Edit: 'Editing ', Grep: 'Searching for ', Glob: 'Finding ' }[c.name] || c.name + ' ') + short(c);
+function statusHTML(M) {
+  if (!M.live || M.unitEnd != null) return '';
+  const u = M.turns[M.turns.length - 1], w = M.waits.find((x) => x.open), x = M.comps.find((y) => y.open);
+  const c = M.main.filter((y) => y.running && y.name !== 'Agent').pop(), subs = M.subs.filter((y) => y.running);
+  let txt = 'Thinking…', since = Math.max(u.start, ...M.main.filter((y) => y.end <= M.now && y.start >= u.start).map((y) => y.end));
+  if (w) { txt = `Waiting for your answer · ${w.subject}`; since = w.start; }
+  else if (x) { txt = 'Compacting the context'; since = x.start; }
+  else if (c) { txt = verb(c); since = c.start; }
+  else if (!u.running) { txt = subs.length ? `Idle · ${subs.map((y) => y.name).join(', ')} working in the background` : 'Idle'; since = u.end; }
+  return `<div class="endline"><div class="sl"><span class="dot" aria-hidden="true"></span><span class="txt">${esc(txt)}</span><span class="time mono">· ${dur(M.now - since)}</span></div></div>`;
+}
+const bigNote = (M, rows, drawn) => (S.big ? `<div class="vnote">Большая единица: ${ruPl(M.steps.length, 'шаг', 'шага', 'шагов')}, ${ruPl(M.turns.length, 'ход', 'хода', 'ходов')} Claude Code,
+  ${ruPl(M.subs.length, 'Subagent', 'Subagent-а', 'Subagent-ов')}. Повторы свёрнуты (например, <span class="mono">Read ×14</span>), открыт один Turn, остальные — одной строкой; ▸ разворачивает.
+  Всего ${ruPl(rows, 'строка', 'строки', 'строк')}. Настоящий вид рисует только строки около видимой области, не больше 250, как Transcript; здесь нарисовано ${drawn}.</div>` : '');
+
+// ---------- A: sequence diagram ----------
+function lanesOf(M) {
+  const order = ['Read', 'Grep', 'Glob', 'Edit', 'Write', 'Bash'], ix = (n) => (order.indexOf(n) < 0 ? 99 : order.indexOf(n));
+  const ls = [{ id: 'you', name: 'You', k: 'you' }, { id: 'agent', name: 'Agent', k: 'model' }];
+  // only the tools this unit used get a lifeline; the Subagents sit to the right, beside the work of the turns
+  [...new Set(M.main.filter((c) => c.name !== 'Agent').map((c) => c.name))].sort((a, b) => ix(a) - ix(b)).forEach((n) => ls.push({ id: 'tool:' + n, name: n, k: 'tool' }));
+  M.subs.forEach((s) => ls.push({ id: 'sub:' + s.id, name: s.name, k: 'sub', tip: `Subagent · ${s.desc} · from its launch to its report` }));
+  return ls;
+}
+function rowsA(M) {
+  const full = S.answers === 'full', pts = [], runs = {};
+  M.turns.forEach((u) => pts.push({ t: u.start, o: -2, k: 'sec', u }));
+  pts.push({ t: M.turns[0].start, o: -1, k: 'prompt' });
+  M.turns.forEach((u) => { if (u.by === 'report' && u.sub) pts.push({ t: u.start, o: -1, k: 'report', u, s: u.sub }); });
+  M.notes.forEach((n) => pts.push({ t: n.t, o: 2, k: n.final ? 'answer' : 'note', n }));
+  M.main.forEach((c) => {
+    if (!full && quick(M, c)) { pts.push({ t: c.start, o: 3, k: 'q', c }); return; } // a short successful answer sits on its call's row
+    pts.push({ t: c.start, o: 3, k: 'call', c });
+    if (!c.running) pts.push({ t: c.end, o: 0, k: 'ret', c });
+  });
+  M.subs.forEach((s) => s.kids.forEach((c) => {
+    if (c.running || c.end - c.start >= 10) { pts.push({ t: c.start, o: 3, k: 'kcall', c }); if (!c.running) pts.push({ t: c.end, o: 0, k: 'kret', c }); }
+    else pts.push({ t: c.start, o: 3, k: 'kid', c });
+  }));
+  M.waits.forEach((w) => { pts.push({ t: w.start, o: 3.5, k: 'wout', w }); if (!w.open) pts.push({ t: w.end, o: 0, k: 'wback', w }); });
+  M.comps.forEach((x, i) => pts.push({ t: x.start, o: 1, k: 'band', x, i }));
+  if (M.unitEnd != null) pts.push({ t: M.unitEnd, o: -3, k: 'end' });
+  M.subs.forEach((s) => { if (s.after && !s.running) pts.push({ t: s.end, o: 1, k: 'fin', s }); });
+  pts.sort((p, q) => p.t - q.t || p.o - q.o);
+  const rows = [];
+  for (let i = 0; i < pts.length; i++) {
+    const p = pts[i], nx = pts[i + 1];
+    if (p.k === 'call' && nx && nx.k === 'ret' && nx.c === p.c) { rows.push({ k: 'pair', c: p.c, t: p.t }); i++; } // a call and its answer side by side
+    else rows.push(p);
+    if ((p.k === 'call' || p.k === 'q') && M.hiddenWait.has(p.c.id)) rows.push({ k: 'aside', c: p.c, t: null });
+  }
+  // fold runs of 3 or more short successful calls of one tool on one lane
+  const out = [];
+  for (let i = 0; i < rows.length; i++) {
+    const r = rows[i];
+    const ok = (q) => q && q.c && q.k === r.k && (q.k === 'q' || q.k === 'pair' || q.k === 'kid') && q.c.name === r.c.name && q.c.parent === r.c.parent
+      && !q.c.par && !q.c.chain && !q.c.isError && q.c.name !== 'Agent' && q.c.end - q.c.start < 10;
+    if (ok(r)) {
+      let j = i; while (ok(rows[j + 1])) j++;
+      if (j - i >= 2) {
+        const run = rows.slice(i, j + 1).map((q) => q.c); runs[r.c.id] = run;
+        if (isOpen('run:' + r.c.id, false)) rows.slice(i, j + 1).forEach((q) => out.push(q));
+        else out.push({ k: r.k === 'kid' ? 'krun' : 'run', run, c: r.c, t: r.t });
+        i = j; continue;
+      }
+    }
+    out.push(r);
+  }
+  // a folded turn keeps only its strip; rows past your next message stay visible, faded
+  const res = []; let lastSec = 0;
+  for (const r of out) {
+    if (r.k === 'end') { res.push(r); continue; }
+    if (M.unitEnd != null && r.t != null && r.t > M.unitEnd + 1e-9) { r.tail = true; res.push(r); continue; }
+    if (r.k === 'sec') { lastSec = r.u.i; res.push(r); continue; }
+    const si = r.t == null ? lastSec : secOf(M, r.t); lastSec = si;
+    if (isOpen('turn:' + si, secDefault(M, si))) res.push(r);
+  }
+  return { rows: res, runs };
+}
+const CW = 6.9; // px per character of the 11.5px monospace, to cut a folder from its front
+function fitDir(dir, n) {
+  if (dir.length <= n) return dir;
+  const segs = dir.split('/').filter(Boolean); let out = '';
+  for (let i = segs.length - 1; i >= 0; i--) { const nx = segs[i] + '/' + out; if (nx.length + 2 > n) break; out = nx; }
+  return '…/' + out;
+}
+function argHTML(c, room) { // a file: muted folder + strong name; a command: strong program + the rest; a pattern: strong
+  const i = c.input || {};
+  if (i.file_path) {
+    const p = mask(i.file_path), k = p.lastIndexOf('/'), dir = p.slice(0, k + 1), name = p.slice(k + 1);
+    return `<span class="ag mono"><span class="dir">${esc(fitDir(dir, Math.floor((room - 12) / CW) - name.length))}</span><b>${esc(name)}</b></span>`;
+  }
+  if (i.command) {
+    const cmd = mask(i.command), sp = cmd.indexOf(' ');
+    return `<span class="ag mono"><b>${esc(sp < 0 ? cmd : cmd.slice(0, sp))}</b>${sp < 0 ? '' : `<span class="rest">${esc(cmd.slice(sp + 1))}</span>`}</span>`;
+  }
+  if (i.pattern && c.name === 'Glob' && i.pattern.includes('/')) { // a glob reads like a path: muted folder + strong file part
+    const k = i.pattern.lastIndexOf('/'), name = i.pattern.slice(k + 1);
+    return `<span class="ag mono"><span class="dir">${esc(fitDir(i.pattern.slice(0, k + 1), Math.floor((room - 12) / CW) - name.length))}</span><b>${esc(name)}</b></span>`;
+  }
+  if (i.pattern) return `<span class="ag mono"><b class="pat">${esc(i.pattern)}</b>${i.path ? `<span class="rest dim">in ${esc(i.path)}</span>` : ''}</span>`;
+  return `<span class="ag mono">${esc(mainArg(c))}</span>`;
+}
+const chipW = (n) => n.length * 7 + 14;
+const textW = (h) => (h ? h.replace(/<[^>]+>/g, '').length * CW + 10 : 0); // rough width of a right-hand duration
+const durHTML = (s, pre, live) => `<span class="du mono${s >= 60 ? ' long' : ''}">${pre || ''}${live ? '<span class="spin"></span> ' : ''}${dur(s)}</span>`;
+const OK = '<span class="ok">✓</span> ', BAD = '<span class="x">✗</span> ';
+function viewA(M) {
+  const U = cur(), lanes = lanesOf(M), viewW = $('#view').clientWidth || 1360;
+  const G = 62, KLW = 240, xs = {}, cw = (l) => l.name.length * 6.6 + 30; // lanes keep their header chips apart
+  let tx = 704, sx = null, pt = null, ps = null;
+  lanes.forEach((l) => {
+    if (l.k === 'you') xs[l.id] = 104;
+    else if (l.k === 'model') xs[l.id] = 366;
+    else if (l.k === 'tool') { if (pt) tx += Math.max(76, (cw(pt) + cw(l)) / 2 + 4); xs[l.id] = Math.round(tx); pt = l; }
+  });
+  if (!pt) tx = 628;
+  lanes.forEach((l) => {
+    if (l.k !== 'sub') return;
+    sx = sx == null ? tx + Math.max(92, (pt ? cw(pt) : 0) / 2 + cw(l) / 2 + 4) : sx + Math.max(88, (cw(ps) + cw(l)) / 2 + 4);
+    xs[l.id] = Math.round(sx); ps = l;
+  });
+  const X = (id) => xs[id], ax = X('agent'), yx = X('you'), lastX = Math.max(...Object.values(xs));
+  const W = Math.round(Math.max(viewW - 2, lastX + 24 + KLW + 14));
+  const laneX = (c) => X(c.parent ? 'sub:' + c.parent : c.name === 'Agent' ? 'sub:' + c.id : 'tool:' + c.name);
+  const firstSub = lanes.find((l) => l.k === 'sub'), noteW = Math.min(560, (firstSub ? X(firstSub.id) : W) - ax - 40);
+  const { rows: allRows, runs } = rowsA(M); RUNS = runs;
+  const liveNow = M.live && M.unitEnd == null;
+  const rows = allRows.length > 250 ? (liveNow ? allRows.slice(-250) : allRows.slice(0, 250)) : allRows;
+  // frames: parallel calls and retry chains
+  const idx = {};
+  rows.forEach((r, i) => (r.run || (r.c ? [r.c] : [])).forEach((c) => (idx[c.id] = idx[c.id] || []).push(i)));
+  const frames = [];
+  const addF = (k, g, lbl) => { const ix = g.calls.flatMap((c) => idx[c.id] || []); if (ix.length) frames.push({ k, g, lbl, r0: Math.min(...ix), r1: Math.max(...ix) }); };
+  M.pars.forEach((g) => addF('par', g, `parallel ×${g.calls.length}`));
+  M.chains.forEach((g) => addF('retry', g, `retry ×${g.calls.length} · ${g.name} ${g.arg}`));
+  frames.sort((a, b) => (b.r1 - b.r0) - (a.r1 - a.r0));
+  const padT = {}, padB = {};
+  frames.forEach((f) => { f.nt = padT[f.r0] || 0; padT[f.r0] = f.nt + 22; f.nb = padB[f.r1] || 0; padB[f.r1] = f.nb + 8; });
+  const HA = { sec: 32, prompt: 30, report: 30, answer: 30, note: 22, q: 28, run: 28, call: 28, ret: 28, pair: 46, kid: 24, krun: 24, kcall: 24, kret: 24,
+    wout: 28, wback: 28, band: 30, aside: 18, end: 40, fin: 30 };
+  let y = 6;
+  rows.forEach((r, i) => { y += padT[i] || 0; r.y0 = y; r.h = HA[r.k]; r.y = y + r.h / 2; y += r.h + (padB[i] || 0); });
+  const H = y + 14;
+  // where each step sits; a folded turn sends its steps to its strip
+  const rowY = {}, secY = {};
+  rows.forEach((r) => {
+    if (r.k === 'sec') secY[r.u.i] = r.y;
+    else if (r.k === 'report') rowY['rep:' + r.s.id] = r.y;
+    else if (r.k === 'fin') rowY['fin:' + r.s.id] = r.y;
+    else if (r.k === 'end') rowY.end = r.y;
+    (r.run || (r.c ? [r.c] : [])).forEach((c) => { if (rowY['c:' + c.id] == null) rowY['c:' + c.id] = r.k === 'pair' ? r.y - 11 : r.y; });
+  });
+  const firstRow = rows.find((r) => r.t != null), firstT = firstRow ? firstRow.t : 0;
+  const yAt = (key, t) => {
+    if (rowY[key] != null) return rowY[key];
+    const si = secOf(M, t);
+    if (!isOpen('turn:' + si, secDefault(M, si)) && secY[si] != null) return secY[si];
+    return t < firstT ? 0 : H - 8;
+  };
+  const endY = rowY.end;
+  let back = '', mid = '', top = '', html = '', tailSvg = '', tailHtml = '';
+  const tag = (x, yy, text, cls, step, mw, left) => `<button class="tag ${cls}${left ? ' l' : ''}${S.sel === step ? ' sel' : ''}" data-step="${esc(step)}" style="left:${Math.round(x)}px;top:${Math.round(yy)}px;max-width:${Math.max(60, Math.round(mw))}px" data-tip="${esc(text)}"><span>${esc(text)}</span></button>`;
+  const lab = (x, yy, w, inner, step, tip) => `<button class="lb${S.sel === step ? ' sel' : ''}" data-step="${esc(step)}" style="left:${Math.round(x)}px;top:${Math.round(yy)}px;width:${Math.max(40, Math.round(w))}px" data-tip="${esc(tip)}">${inner}</button>`;
+  const arr = (x1, x2, yy, k, dashed) => {
+    const d = x2 > x1 ? 1 : -1, xe = x2 - d;
+    return `<g class="${k}"><path class="ln${dashed ? ' dash' : ''}" d="M${x1} ${yy}H${xe}"/>${dashed
+      ? `<path class="hd open" d="M${xe - d * 7} ${yy - 4}L${xe} ${yy}L${xe - d * 7} ${yy + 4}"/>`
+      : `<path class="hd" d="M${xe - d * 8} ${yy - 4}L${xe} ${yy}L${xe - d * 8} ${yy + 4}Z"/>`}</g>`;
+  };
+  const loop = (x, yy, k) => `<g class="${k}"><path class="ln" d="M${x + 4} ${yy - 5}H${x + 16}V${yy + 5}H${x + 8}"/><path class="hd" d="M${x + 12} ${yy + 1}L${x + 5} ${yy + 5}L${x + 12} ${yy + 9}Z"/></g>`;
+  const tipOf = (c) => `${label(c)} · ${dur(c.end - c.start)}${c.running ? ' so far' : ''}${c.isError ? ' · failed: ' + firstLine(c.out) : ''}`;
+  // the label of a call: chip + argument, from the owner's lifeline; the duration ends at the tool's lifeline
+  const callInner = (c, w, right) => {
+    const s = c.name === 'Agent' && M.subOf[c.id];
+    if (s) return `<span class="tc sub">${esc(s.name)}</span><span class="tx">${esc(s.desc)}</span>${right}`;
+    return `<span class="tc">${esc(c.name)}</span>${argHTML(c, w - chipW(c.name) - 6 - textW(right))}${right}`;
+  };
+  const retInner = (c) => {
+    const s = c.name === 'Agent' && M.subOf[c.id], d = c.end - c.start;
+    const txt = s ? 'launched; it works in the background' : c.isError || d >= 10 ? mask(firstLine(c.out)) : '';
+    return `<span class="rs${c.isError ? ' bad' : ''}">${c.isError ? BAD : OK}${esc(txt)}</span>${durHTML(d)}`;
+  };
+  const runInner = (run, w) => `<span class="tc">${esc(run[0].name)}</span><span class="ag mono"><b>×${run.length}</b><span class="rest">${esc(run.map(short).join(', '))}</span></span>${durHTML(sumDur(run), OK)}`;
+  const secHTML = (r) => {
+    const u = r.u, open = isOpen('turn:' + u.i, secDefault(M, u.i)), d = u.end - u.start;
+    return `<button class="sec" data-toggle="turn:${u.i}" aria-expanded="${open}" style="top:${Math.round(r.y0 + 3)}px;height:${r.h - 6}px;width:${W}px">
+      <span class="car" aria-hidden="true">${open ? '▾' : '▸'}</span><b>Turn ${u.i + 1} · ${u.by === 'you' ? 'you' : `report from ${esc(u.sub.name)}`}</b>
+      <span class="mono mut">${clock(u.start)}–${u.running ? 'now' : clock(u.end)}</span><span class="mono${d >= 60 ? ' strong' : ''}">${u.running ? `running · ${dur(d)}` : dur(d)}</span>
+      <span>${pl(u.calls.length, 'step')}</span>${u.errs ? `<span class="x">${pl(u.errs, 'error')}</span>` : ''}${u.final ? `<span class="fx">“${esc(u.final.text)}”</span>` : ''}</button>`;
+  };
+  const open = {};
+  // lifelines: solid up to your next message, dashed and faded after it; a Subagent's runs from its launch to its report
+  lanes.forEach((l) => {
+    if (l.k === 'sub') return;
+    const x = X(l.id);
+    back += `<line class="life ${l.k}" x1="${x}" y1="0" x2="${x}" y2="${endY != null ? endY : H}"/>`;
+    if (endY != null && endY < H) back += `<line class="life ${l.k} after" x1="${x}" y1="${endY}" x2="${x}" y2="${H}"/>`;
+  });
+  M.subs.forEach((s) => {
+    const x = X('sub:' + s.id), y0 = yAt('c:' + s.id, s.start);
+    const y1 = s.after && endY != null ? endY : s.running ? H - 8 : rowY['rep:' + s.id] != null ? rowY['rep:' + s.id] : yAt('rep:' + s.id, s.end);
+    if (y1 > y0) mid += `<rect class="act k-sub${s.running && !s.after ? ' live' : ''}" x="${x - 4}" y="${y0}" width="8" height="${y1 - y0}" rx="2"/>`;
+    if (s.after && endY != null) { const y2 = s.running ? H - 8 : yAt('fin:' + s.id, s.end); if (y2 > y1) tailSvg += `<g class="k-sub"><rect class="actd" x="${x - 4}" y="${y1}" width="8" height="${y2 - y1}" rx="2"/></g>`; }
+  });
+  frames.forEach((f) => {
+    let x0, x1;
+    if (f.g.parent != null) { const x = X('sub:' + f.g.parent); x0 = x - 28; x1 = Math.min(W - 4, x + 24 + KLW + 8); }
+    else { x0 = ax - 28; x1 = Math.max(...(f.k === 'retry' ? f.g.members : f.g.calls).map(laneX)) + 28; }
+    const y0 = rows[f.r0].y0 - padT[f.r0] + f.nt + 2, y1 = rows[f.r1].y0 + rows[f.r1].h + padB[f.r1] - f.nb - 3;
+    back += `<rect class="frame ${f.k}" x="${x0}" y="${y0}" width="${x1 - x0}" height="${y1 - y0}" rx="6"/>`;
+    html += `<span class="ftab ${f.k}" style="left:${x0}px;top:${y0}px">${esc(f.lbl)}</span>`;
+  });
+  rows.forEach((r) => {
+    const yy = r.y, c = r.c; let h = '', sv = '', sm = '';
+    if (r.t != null && r.k !== 'sec') h += `<span class="gt mono" style="top:${yy}px">${clock(r.t)}</span>`;
+    switch (r.k) {
+      case 'sec': h += secHTML(r); break;
+      case 'prompt': sv += arr(yx + 4, ax - 5, yy, 'k-you'); h += tag((yx + ax) / 2, yy, M.prompt, 't-ghost kb-you', 'prompt', ax - yx - 24); break;
+      case 'answer': sv += arr(ax - 5, yx + 4, yy, 'k-you', true); h += tag((yx + ax) / 2, yy, r.n.text, 't-ghost kb-you', 'n:' + r.n.i, ax - yx - 24); break;
+      case 'note':
+        sm += `<circle class="ndot" cx="${ax}" cy="${yy}" r="3"/>`;
+        h += `<button class="nt${S.sel === 'n:' + r.n.i ? ' sel' : ''}" data-step="n:${r.n.i}" style="left:${ax + 10}px;top:${yy}px;max-width:${noteW}px" data-tip="${esc(r.n.text)}">${r.n.kind === 'thinking' ? `Thinking · ${dur(r.n.d)}` : esc(r.n.text)}</button>`;
+        break;
+      case 'report': {
+        const s = r.s, x = X('sub:' + s.id);
+        sv += arr(x - 5, ax + 5, yy, 'k-sub', true);
+        h += lab(ax + 14, yy, x - 16 - ax - 14, `<span class="tc sub">${esc(s.name)}</span><span class="tx"><span class="mut">report ·</span> ${esc(r.u.text)}</span>${durHTML(s.end - s.start)}`,
+          'rep:' + s.id, `Report from ${s.name}, after ${dur(s.end - s.start)}: ${r.u.text}`);
+        break;
+      }
+      case 'q': case 'call': case 'pair': {
+        const s = c.name === 'Agent' && M.subOf[c.id], x = laneX(c) + (c.par ? c.par.calls.indexOf(c) * 5 : 0), kc = s ? 'k-sub' : 'k-tool';
+        const w = x - 16 - ax - 14, yc = r.k === 'pair' ? yy - 11 : yy, d = c.end - c.start;
+        sv += arr(ax + 5, x - 5, yc, kc);
+        const right = r.k === 'q' ? durHTML(d, OK + (s ? 'launched · ' : '')) : c.running ? durHTML(d, '', true) : '';
+        h += lab(ax + 14, yc, w, callInner(c, w, right), stepOf(M, c), tipOf(c));
+        if (r.k === 'q' && !s) sm += `<rect class="act ${kc}" x="${x - 4}" y="${yy - 6}" width="8" height="12" rx="2"/>`;
+        if (r.k === 'call') { open[c.id] = yy; if (c.running && !s) sm += `<rect class="act ${kc} live" x="${x - 4}" y="${yy}" width="8" height="${H - 8 - yy}" rx="2"/>`; }
+        if (r.k === 'pair') {
+          sv += arr(x - 5, ax + 5, yy + 11, c.isError ? 'k-err' : kc, true);
+          if (!s) sm += `<rect class="act ${kc}" x="${x - 4}" y="${yy - 11}" width="8" height="22" rx="2"/>`;
+          h += lab(ax + 14, yy + 11, w, retInner(c), stepOf(M, c), tipOf(c));
+        }
+        break;
+      }
+      case 'ret': {
+        const s = c.name === 'Agent' && M.subOf[c.id], x = laneX(c) + (c.par ? c.par.calls.indexOf(c) * 5 : 0), kc = s ? 'k-sub' : 'k-tool';
+        const y0 = open[c.id] != null ? open[c.id] : yy - 12;
+        sv += arr(x - 5, ax + 5, yy, c.isError ? 'k-err' : kc, true);
+        if (!s) sm += `<rect class="act ${kc}" x="${x - 4}" y="${y0}" width="8" height="${yy - y0}" rx="2"/>`;
+        h += lab(ax + 14, yy, x - 16 - ax - 14, retInner(c), stepOf(M, c), tipOf(c));
+        break;
+      }
+      case 'run': {
+        const x = laneX(c), w = x - 16 - ax - 14;
+        sv += arr(ax + 5, x - 5, yy, 'k-tool');
+        sm += `<rect class="act k-tool" x="${x - 4}" y="${yy - 6}" width="8" height="12" rx="2"/>`;
+        h += lab(ax + 14, yy, w, runInner(r.run, w), 'run:' + c.id, `${c.name} ×${r.run.length} · ${r.run.map(short).join(', ')}`);
+        break;
+      }
+      case 'kid': case 'krun': case 'kcall': case 'kret': {
+        const x = X('sub:' + c.parent), kw = Math.min(KLW, W - (x + 24) - 6), d = c.end - c.start;
+        let inner = '', step = 'c:' + c.id, tip = tipOf(c);
+        if (r.k === 'kid') { const right = durHTML(d, c.isError ? BAD : OK); sv += loop(x, yy, c.isError ? 'k-err' : 'k-tool'); inner = `<span class="tc${c.isError ? ' err' : ''}">${esc(c.name)}</span>${argHTML(c, kw - chipW(c.name) - 6 - textW(right))}${right}`; }
+        else if (r.k === 'krun') { sv += loop(x, yy, 'k-tool'); inner = runInner(r.run, kw); step = 'run:' + c.id; tip = `${c.name} ×${r.run.length} · ${r.run.map(short).join(', ')}`; }
+        else if (r.k === 'kcall') {
+          sv += `<g class="k-tool"><path class="ln" d="M${x + 4} ${yy}H${x + 13}"/><path class="hd" d="M${x + 10} ${yy - 4}L${x + 17} ${yy}L${x + 10} ${yy + 4}Z"/></g>`;
+          open[c.id] = yy; if (c.running) sm += `<rect class="act k-tool live" x="${x + 12}" y="${yy}" width="6" height="${H - 8 - yy}" rx="2"/>`;
+          inner = `<span class="tc">${esc(c.name)}</span>${argHTML(c, kw - chipW(c.name) - 70)}${c.running ? durHTML(d, '', true) : ''}`;
+        } else {
+          const y0 = open[c.id] != null ? open[c.id] : yy - 12;
+          sm += `<rect class="act k-tool" x="${x + 12}" y="${y0}" width="6" height="${yy - y0}" rx="2"/>`;
+          sv += arr(x + 16, x + 4, yy, c.isError ? 'k-err' : 'k-tool', true);
+          inner = `<span class="rs${c.isError ? ' bad' : ''}">${c.isError ? BAD : OK}${esc(mask(firstLine(c.out)))}</span>${durHTML(d)}`;
+        }
+        h += lab(x + 24, yy, kw, inner, step, tip);
+        break;
+      }
+      case 'wout': {
+        const w = r.w, cw = M.byId.get(w.id);
+        sv += arr(ax - 5, yx + 4, yy, 'k-wait'); open['w' + w.id] = yy;
+        h += tag((yx + ax) / 2, yy, w.open ? `Waiting for you · ${dur(M.now - w.start)}` : `Permission · ${w.subject}`, 't-wait', 'w:' + w.id, ax - yx - 24);
+        if (w.open && cw) back += `<rect class="hzr" x="${laneX(cw) - 4}" y="${yy}" width="8" height="${H - 8 - yy}" rx="2"/>`;
+        break;
+      }
+      case 'wback': {
+        const w = r.w, cw = M.byId.get(w.id), y0 = open['w' + w.id];
+        sv += arr(yx + 4, ax - 5, yy, 'k-wait', true);
+        h += tag((yx + ax) / 2, yy, `Allowed · ${dur(w.end - w.start)}`, 't-ghost kb-wait', 'w:' + w.id, ax - yx - 24);
+        if (cw && y0 != null) sv += `<rect class="hzr" x="${laneX(cw) - 4}" y="${y0}" width="8" height="${yy - y0}" rx="2"/>`;
+        break;
+      }
+      case 'band': {
+        const x0 = yx - 34, x1 = lastX + 34;
+        back += `<rect class="band" x="${x0}" y="${yy - 12}" width="${x1 - x0}" height="24" rx="4"/>`;
+        h += tag(ax + 14, yy, `Compaction · ${dur(r.x.end - r.x.start)}${r.x.open ? '…' : ''}`, 't-ghost kb-compact', 'k:' + r.i, 260, true);
+        break;
+      }
+      case 'aside': h += `<span class="aside" style="left:${ax + 14}px;top:${yy}px">↳ the time of this call includes the wait for your answer · not recorded</span>`; break;
+      case 'end':
+        back += `<line class="endl" x1="${G - 2}" y1="${yy}" x2="${W - 6}" y2="${yy}"/>`;
+        h += `<button class="endtag${S.sel === 'next' ? ' sel' : ''}" data-step="next" style="left:${yx - 12}px;top:${yy}px" data-tip="${esc(M.nextMsg.text)}"><b>your next message · ${clock(M.unitEnd)}</b><span class="mut">“${esc(M.nextMsg.text)}” · starts Prompt ${U.prompt + 1}</span></button>`;
+        break;
+      case 'fin': {
+        const s = r.s, x = X('sub:' + s.id);
+        sv += `<circle class="fin k-sub" cx="${x}" cy="${yy}" r="4.5"/>`;
+        h += `<button class="finl${S.sel === 'sub:' + s.id ? ' sel' : ''}" data-step="sub:${s.id}" style="left:${x - 12}px;top:${yy}px">${esc(s.name)} finished after your next message · ${clock(s.end)} · its report goes to Prompt ${U.prompt + 1}</button>`;
+        break;
+      }
+    }
+    if (r.tail) { tailSvg += sv + sm; tailHtml += h; } else { top += sv; mid += sm; html += h; }
+  });
+  const errs = M.steps.filter((q) => q.isError).length;
+  const counts = `<b>${pl(M.steps.length, 'step')}</b><span>${pl(errs, 'error')}</span><span>${pl(M.turns.length, 'turn')}</span><span>${pl(M.subs.length, 'Subagent')}</span>${S.big ? `<span class="mut">${allRows.length} rows after folding</span>` : ''}`;
+  const legend = `<span class="lg"><i class="lgk"></i>call</span><span class="lg"><i class="lgk d"></i>answer or report</span><span class="lg"><i class="sw f-err"></i>error</span>
+    <span class="lg"><i class="sw f-wait"></i>your permission</span><span class="lg"><i class="sw f-compact"></i>compaction</span><span class="mut">· time is order, not scale</span>`;
+  const chips = lanes.map((l) => `<span class="lc kc-${l.k}" style="left:${X(l.id)}px"${l.tip ? ` data-tip="${esc(l.tip)}"` : ''}><i></i>${esc(l.name)}</span>`).join('');
+  return `${S.summary === 'on' ? wtw(M, counts) : ''}<div class="vbar">${S.summary === 'on' ? '' : counts}<span class="spacer"></span>${legend}</div>
+    <div class="seq" style="width:${W}px"><div class="lanes">${chips}</div>
+      <div class="dia" style="height:${H}px"><svg width="${W}" height="${H}" aria-hidden="true">
+        <defs><pattern id="hz" width="5" height="5" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect class="hzp" width="2" height="5"/></pattern></defs>
+        ${back}${mid}${top}<g class="tailg">${tailSvg}</g></svg>${html}<div class="tailw">${tailHtml}</div></div></div>
+    ${statusHTML(M)}${bigNote(M, allRows.length, rows.length)}`;
+}
+
+// ---------- the mock Transcript, as today ----------
+function tRows(M) {
+  const it = [{ t: M.turns[0].start - 0.002, id: 'prompt', step: 'prompt', h: `<div class="t-user">${esc(M.prompt)}</div>` }];
+  M.turns.forEach((u) => { if (u.by === 'report' && u.sub) it.push({ t: u.start - 0.001, id: 'r-' + u.sub.id, step: 'rep:' + u.sub.id, h: `<div class="t-rep"><span class="tc sub">${esc(u.sub.name)}</span><span>Report · ${esc(u.text)}</span></div>` }); });
+  M.notes.forEach((n) => it.push({ t: n.t, id: 'n-' + n.i, step: 'n:' + n.i, h: n.kind === 'thinking' ? '<div class="t-think">▸ Thinking</div>' : `<div class="t-text">${esc(n.text)}</div>` }));
+  M.main.forEach((c) => {
+    const s = c.name === 'Agent' && M.subOf[c.id];
+    if (s) it.push({ t: c.start, id: 's-' + c.id, step: 'sub:' + c.id, h: `<div class="t-sub">${s.running ? '<span class="spin"></span>' : '<span class="ok">✓</span>'}<b>${esc(s.name)}</b><span>${esc(s.desc)}</span><span class="mut">· background · ${s.running ? 'running' : s.after ? 'finished after your next message' : 'reported at ' + clock(s.end)}</span></div>` });
+    else it.push({ t: c.start, id: 'c-' + c.id, step: 'c:' + c.id, h: `<div class="t-tool">${c.running ? '<span class="spin"></span>' : c.isError ? '<span class="x">✗</span>' : '<span class="ok">✓</span>'}<b>${esc(c.name)}</b><span class="mono arg">${esc(mask(mainArg(c)))}</span></div>` });
+  });
+  M.comps.forEach((x, i) => it.push({ t: x.end, id: 'k-' + i, step: 'k:' + i, h: '<div class="t-notice">Context compacted</div>' }));
+  if (M.nextMsg) it.push({ t: M.unitEnd, id: 'next', step: 'next', h: `<div class="t-next">Your next message · ${clock(M.unitEnd)} · starts the next unit</div><div class="t-user">${esc(M.nextMsg.text)}</div>` });
+  return it.sort((p, q) => p.t - q.t);
+}
+function transcriptHTML(M) {
+  const rows = tRows(M), n = rows.length;
+  let from = 0;
+  if (n > 250 && S.hl.length) { const hi = rows.findIndex((r) => r.id === S.hl[0]); if (hi >= 0) from = Math.max(0, Math.min(n - 250, hi - 125)); }
+  const shown = rows.slice(from, from + 250);
+  const note = n > 250 ? `<div class="vnote" style="margin:0 0 10px">Нарисованы строки ${from + 1}–${from + shown.length} из ${n}. Transcript рисует не больше 250 строк вокруг видимой области; «Show in Transcript» сдвигает это окно.</div>` : '';
+  return `${note}<div class="tr">${shown.map((r) => `<div class="trow${S.hl.includes(r.id) ? ' hl' : ''}" data-row="${r.id}" data-step="${esc(r.step)}">${r.h}</div>`).join('')}
+    ${statusHTML(M).replace('class="endline"', 'class="endline" style="padding:6px 0"')}</div>`;
+}
+
+// ---------- detail panel ----------
+function rowsFor(M, key) {
+  const [k, a, b] = key.split(':');
+  if (k === 'c') { const c = M.byId.get(a); return c ? [rowOf(c)] : []; }
+  if (k === 'w') return ['c-' + a];
+  if (k === 'k') return ['k-' + a];
+  if (k === 'n') return ['n-' + a];
+  if (k === 'sub') return ['s-' + a];
+  if (k === 'rep') return ['r-' + a];
+  if (k === 'prompt') return ['prompt'];
+  if (k === 'next') return ['next'];
+  if (k === 'g') { const g = (a === 'par' ? M.pars : M.chains).find((x) => x.calls[0].id === b); return g ? [...new Set((a === 'par' ? g.calls : g.members).map(rowOf))] : []; }
+  if (k === 'run') { const run = RUNS[a]; return run ? [...new Set(run.map(rowOf))] : []; }
+  return [];
+}
+function detailHTML(M, key) {
+  const U = cur(), [k, a] = key.split(':'), row = (n, v) => `<dt>${n}</dt><dd>${v}</dd>`, at = (t) => `${clock(t, true)} after your message`;
+  let head = '', dl = '', note = '', list = '', more = '';
+  if (k === 'c') {
+    const c = M.byId.get(a); if (!c) return null;
+    const w = M.waitOf[c.id];
+    head = `<span class="tc${c.isError ? ' err' : ''}">${esc(c.name)}</span>${c.running ? '<span class="spin"></span>' : c.isError ? '<span class="x">✗ failed</span>' : '<span class="ok">✓</span>'}${c.parent ? `<span class="mut">in Subagent ${esc(M.subOf[c.parent].name)}</span>` : ''}`;
+    dl = row('Argument', `<span class="mono">${esc(mask(mainArg(c)))}</span>`) + row('Start', at(c.start))
+      + row('Duration', `${dur(c.end - c.start)}${c.running ? ', still running' : ''}${w ? `<br><span class="mut">of it waiting for you ${dur(w.end - w.start)}${w.open ? ' so far' : ''}</span>` : ''}${M.hiddenWait.has(c.id) ? '<br><span class="mut">includes the wait for your answer · not recorded</span>' : ''}`)
+      + row(c.isError ? 'Error' : 'Result', c.running ? '<span class="mut">no result yet</span>' : `<span class="mono">${esc(mask(firstLine(c.out)))}</span>`);
+    if (c.par) note += `Ran in parallel with ${pl(c.par.calls.length - 1, 'other call')}. `;
+    if (c.chain) note += `Run ${c.chain.calls.indexOf(c) + 1} of ${c.chain.calls.length} in a retry chain. `;
+    if (!c.parent && S.answers === 'compact' && quick(M, c)) note += 'Answers compact: the short successful answer sits on the row of its call. ';
+    note += 'The argument is masked, as in the Transcript.';
+  } else if (k === 'w') {
+    const w = M.waits.find((x) => String(x.id) === a); if (!w) return null;
+    head = '<i class="sw f-wait"></i><b>Waiting for you</b>';
+    dl = row('Asked', `Permission for <span class="mono">${esc(w.tool)} ${esc(w.subject)}</span>`) + row('Start', at(w.start)) + row('Waited', `${dur(w.end - w.start)}${w.open ? ', still waiting' : ''}`)
+      + row('Source', w.src === 'live' ? 'live event <span class="mono">permission_request</span>, then the Session state' : 'recorded Session state: needs_permission → busy');
+  } else if (k === 'k') {
+    const x = M.comps[+a]; if (!x) return null;
+    head = '<i class="sw f-compact"></i><b>Compaction</b>';
+    dl = row('Start', at(x.start)) + row('Duration', `${dur(x.end - x.start)}${x.open ? ', running' : ''}`)
+      + row('Source', x.src === 'rows' ? 'the file: from the row before to the compact summary row' : 'live <span class="mono">status: compacting</span>');
+  } else if (k === 'n' || k === 'prompt') {
+    const n = k === 'n' ? M.notes[+a] : { t: M.turns[0].start, kind: 'prompt', text: M.prompt }; if (!n) return null;
+    head = `<b>${n.kind === 'prompt' ? 'Your message' : n.final ? 'Answer' : n.kind === 'thinking' ? 'Thinking' : 'Text'}</b>`;
+    dl = row('At', at(n.t)) + (n.kind === 'thinking' ? row('Took', `about ${dur(n.d)}`) : '') + row(n.kind === 'thinking' ? 'First line' : 'Text', esc(firstLine(n.text)));
+    if (n.kind === 'prompt') note = `It starts Turn 1 and names this unit: Prompt ${U.prompt}.`;
+    else if (n.final) note = 'The last text of a turn is its answer to you: a dashed arrow back to You.';
+  } else if (k === 'next') {
+    if (!M.nextMsg) return null;
+    const late = M.subs.filter((s) => s.after);
+    head = '<b>Your next message</b>';
+    dl = row('At', at(M.unitEnd)) + row('Text', esc(M.nextMsg.text)) + row('Starts', `Prompt ${U.prompt + 1}`);
+    note = `This unit ends here.${late.length ? ` Still working then: ${late.map((s) => s.name).join(', ')}. ${late.length > 1 ? 'Their reports go' : 'Its report goes'} to Prompt ${U.prompt + 1}.` : ''}`;
+  } else if (k === 'sub') {
+    const s = M.subOf[a]; if (!s) return null;
+    head = `<span class="tc sub">${esc(s.name)}</span><b>Subagent</b>${s.running ? '<span class="spin"></span>' : ''}`;
+    dl = row('Task', esc(s.desc)) + row('Launched', `${at(s.start)}${s.bg ? '<br><span class="mut">in the background: <span class="mono">Agent</span> answered “launched” at once</span>' : ''}`)
+      + row(s.running ? 'Running' : 'Report', s.running ? `${dur(M.now - s.start)} so far` : `${at(s.end)}, after ${dur(s.end - s.start)}`)
+      + row('Steps', `${s.kids.length} · ${pl(s.kids.filter((c) => c.isError).length, 'error')}`) + (s.result ? row('Said', esc(s.result)) : '');
+    note = s.after ? `It finished after your next message: its report goes to Prompt ${U.prompt + 1}. Its lifeline runs dashed past the end line.`
+      : s.running ? 'Its report will start the next turn.' : 'Its report started the next turn. Its read-only view has the same Transcript | Sequence switch.';
+  } else if (k === 'rep') {
+    const u = M.turns.find((x) => x.sub && x.sub.id === a); if (!u) return null;
+    head = `<span class="tc sub">${esc(u.sub.name)}</span><b>Report</b>`;
+    dl = row('At', at(u.start)) + row('Starts', `Turn ${u.i + 1}`) + row('Text', esc(u.text)) + row('Worked', `${dur(u.sub.end - u.sub.start)} · ${pl(u.sub.kids.length, 'step')}`);
+    note = 'A background Subagent reports with a message to Agent (task notification). That message starts a new Claude Code turn.';
+  } else if (k === 'run') {
+    const run = RUNS[a]; if (!run) return null;
+    const opened = isOpen('run:' + a, false);
+    head = `<span class="tc">${esc(run[0].name)}</span><b>×${run.length}</b>${run[0].parent ? `<span class="mut">in Subagent ${esc(M.subOf[run[0].parent].name)}</span>` : ''}`;
+    dl = row('Start', at(run[0].start)) + row('Calls', `${dur(sumDur(run))} in total over ${dur(run[run.length - 1].end - run[0].start)}`);
+    list = `<ol>${run.slice(0, 8).map((c) => `<li>${esc(short(c))} · ${dur(c.end - c.start)}</li>`).join('')}${run.length > 8 ? `<li class="mut">${run.length - 8} more</li>` : ''}</ol>`;
+    note = 'Three or more short successful calls of one tool in a row fold into one line.';
+    more = `<button class="btn" data-act="run" data-key="${esc(a)}">${opened ? 'Fold the run' : 'Unfold the run'}</button> `;
+  } else return null;
+  return `<div class="dh">${head}<button class="xbtn" data-act="close" aria-label="Close">×</button></div><dl>${dl}</dl>${list}${note ? `<p class="dn">${note}</p>` : ''}
+    ${more}<button class="btn" data-act="show" data-key="${esc(key)}">Show in Transcript</button>`;
+}
+
+// ---------- render ----------
+function render() {
+  document.body.dataset.theme = S.theme;
+  const U = cur(), live = S.turn === 'live';
+  const M = build(U, { live, states: S.states === 'yes', now: S.now });
+  CUR = M;
+  const st = [...M.ev].reverse().find((e) => e.type === 'state'), state = live && M.unitEnd == null ? (st ? st.state : 'busy') : 'idle';
+  const chip = $('#chip'); chip.className = 'chip ' + ({ busy: 'work', needs_permission: 'back' }[state] || 'plain'); chip.textContent = state.replace('_', ' ');
+  $('#sname').textContent = U.session;
+  $('#utitle').textContent = `“${M.prompt}”`; $('#utitle').title = M.prompt;
+  $('#turnLbl').textContent = `Prompt ${U.prompt} of ${live && M.unitEnd == null ? U.prompt : U.prompts} · ${pl(M.turns.length, 'turn')}`;
+  $('#tNext').disabled = live && M.unitEnd == null;
+  $('#mT').setAttribute('aria-selected', String(S.mode === 'transcript')); $('#mS').setAttribute('aria-selected', String(S.mode === 'sequence'));
+  const view = $('#view'), ts = $('#tscroll'), flat = S.mode === 'transcript', sc0 = flat ? ts : view;
+  const keep = S.resetScroll ? { top: 0, left: 0, t: 0 } : { top: view.scrollTop, left: view.scrollLeft, t: ts ? ts.scrollTop : 0 };
+  const atBottom = !!sc0 && sc0.scrollHeight - sc0.scrollTop - sc0.clientHeight < 40;
+  view.classList.toggle('flat', flat);
+  view.innerHTML = flat ? `<div class="cwrap"><div class="tscroll" id="tscroll">${transcriptHTML(M)}</div></div>` : viewA(M);
+  view.scrollTop = keep.top; view.scrollLeft = keep.left;
+  const ts2 = $('#tscroll'), sc = flat ? ts2 : view;
+  if (ts2) ts2.scrollTop = keep.t;
+  const selEl = S.scrollSel && S.sel ? view.querySelector(`[data-step="${S.sel}"]`) : null;
+  if (S.scrollTo && ts2) { const el = ts2.querySelector(`[data-row="${S.scrollTo}"]`); if (el) ts2.scrollTop = Math.max(0, el.offsetTop - ts2.clientHeight / 3); }
+  else if (selEl && sc) sc.scrollTop = Math.max(0, selEl.getBoundingClientRect().top - sc.getBoundingClientRect().top + sc.scrollTop - sc.clientHeight / 2);
+  else if (live && M.unitEnd == null && sc && (S.follow || atBottom)) sc.scrollTop = sc.scrollHeight; // a live unit follows its newest step
+  S.scrollTo = null; S.scrollSel = false; S.follow = false; S.resetScroll = false;
+  const det = $('#detail'), dh = S.sel ? detailHTML(M, S.sel) : null;
+  if (!dh) S.sel = null;
+  det.hidden = !dh; det.innerHTML = dh || '';
+  const errs = M.steps.filter((c) => c.isError).length, cost = M.ev.filter((e) => e.type === 'result').reduce((a, e) => a + e.costUsd, 0);
+  const base = `<span>${pl(M.turns.length, 'turn')}</span><span>${pl(M.steps.length, 'step')}</span><span>${pl(errs, 'error')}</span><span>${pl(M.subs.length, 'Subagent')}</span>`;
+  $('#foot').innerHTML = live && M.unitEnd == null
+    ? `<b class="mono">${dur(M.end)} so far</b>${base}${cost ? `<span class="mono">$${cost.toFixed(2)}</span><span class="mut">cost of the finished turns, from their result events</span>` : '<span class="mut">Tokens and cost come with the result of each turn.</span>'}`
+    : `<b class="mono">${dur(M.end)}</b><span class="mut">from your message to your next one</span>${base}<span class="mono">${U.tokens}</span><span class="mut">Read from the transcript files: length from the row times, tokens summed from each answer, no cost.</span>`;
+  $('#bTheme').textContent = S.theme === 'dark' ? 'Dark' : 'Light';
+  $('#bTurn').textContent = `Turn: ${S.turn}`;
+  $('#bStates').textContent = `States recorded: ${S.states}`;
+  $('#bAnswers').textContent = `Answers: ${S.answers}`;
+  $('#bSummary').textContent = `Summary bar: ${S.summary}`;
+  $('#bBig').textContent = `Big turn: ${S.big ? 'on' : 'off'}`;
+  $('#bPause').textContent = S.paused ? 'Resume' : 'Pause'; $('#bPause').disabled = !live;
+  $('#hint').innerHTML = `${esc(S.answers === 'compact'
+    ? 'Answers compact: короткий успешный ответ (меньше 10 s) — в строке вызова, «✓ 0.4 s» у линии tool-а. Своя стрелка ответа — у ошибки, вызова от 10 s, отчёта, ожидания.'
+    : 'Answers full: у каждого вызова агента своя пунктирная стрелка ответа, как в прошлой версии A. Шаги Subagent-а — петли на его линии в обоих режимах.')}<br>${esc(live ? 'Live: ожидание ответа на git push видно всегда — оно приходит событием; States на live не влияет.'
+    : S.states === 'yes' ? 'States yes: worfy пишет смены состояния Session-а — ожидание ответа на git push в Turn 2 видно отдельно.'
+      : 'States no: смены состояния не пишутся — ожидание ответа спрятано во времени git push, части «Waiting for you» нет.')}`;
+  try { history.replaceState(null, '', `${location.pathname}?${new URLSearchParams({ theme: S.theme, turn: S.turn, states: S.states, answers: S.answers, summary: S.summary, big: S.big ? '1' : '0' })}`); }
+  catch (e) { /* jsdom refuses replaceState on file://; the view still works */ }
+}
+
+// ---------- wiring ----------
+(function readUrl() {
+  const q = new URLSearchParams(location.search);
+  S.theme = q.get('theme') === 'dark' ? 'dark' : 'light';
+  S.turn = q.get('turn') === 'live' ? 'live' : 'done';
+  S.states = q.get('states') === 'yes' ? 'yes' : 'no';
+  S.answers = q.get('answers') === 'full' ? 'full' : 'compact';
+  S.summary = q.get('summary') === 'off' ? 'off' : 'on';
+  S.big = q.get('big') === '1';
+  if (q.get('mode') === 'transcript') S.mode = 'transcript';
+  if (q.get('sel')) { S.sel = q.get('sel'); S.scrollSel = true; }
+  S.now = cur().liveNow; S.follow = S.turn === 'live';
+})();
+function act(name, el) {
+  const fresh = () => { S.resetScroll = true; S.follow = S.turn === 'live'; };
+  if (name === 'theme') S.theme = S.theme === 'dark' ? 'light' : 'dark';
+  else if (name === 'turn') { S.turn = S.turn === 'live' ? 'done' : 'live'; S.now = cur().liveNow; S.open = {}; fresh(); }
+  else if (name === 'states') S.states = S.states === 'yes' ? 'no' : 'yes';
+  else if (name === 'answers') S.answers = S.answers === 'compact' ? 'full' : 'compact';
+  else if (name === 'summary') S.summary = S.summary === 'on' ? 'off' : 'on';
+  else if (name === 'big') { S.big = !S.big; S.now = cur().liveNow; S.sel = null; S.hl = []; S.open = {}; fresh(); }
+  else if (name === 'pause') S.paused = !S.paused;
+  else if (name === 'mode') { S.mode = el.dataset.v; fresh(); }
+  else if (name === 'close') S.sel = null;
+  else if (name === 'run') S.open['run:' + el.dataset.key] = !isOpen('run:' + el.dataset.key, false);
+  else if (name === 'show') { S.mode = 'transcript'; S.hl = rowsFor(CUR, el.dataset.key); S.scrollTo = S.hl[0] || null; }
+  render();
+}
+document.addEventListener('click', (e) => {
+  const t = e.target;
+  if (!t || !t.closest) return;
+  const tg = t.closest('[data-toggle]');
+  if (tg) { S.open[tg.dataset.toggle] = tg.getAttribute('aria-expanded') !== 'true'; render(); return; }
+  const a = t.closest('[data-act]');
+  if (a) { act(a.dataset.act, a); return; }
+  const st = t.closest('[data-step]');
+  if (st) { S.sel = st.dataset.step; render(); }
+});
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && S.sel) { S.sel = null; render(); } });
+const tip = $('#tip');
+document.addEventListener('mousemove', (e) => {
+  const el = e.target && e.target.closest && e.target.closest('[data-tip]');
+  if (!el) { tip.style.display = 'none'; return; }
+  tip.textContent = el.dataset.tip; tip.style.display = 'block';
+  tip.style.left = `${Math.min(e.clientX + 12, window.innerWidth - 300)}px`; tip.style.top = `${e.clientY + 14}px`;
+});
+render();
+setInterval(() => { // the one shared 1 s clock of the window
+  if (S.turn !== 'live' || S.paused) return;
+  const end = cur().end;
+  if (S.now >= end) return;
+  S.now = Math.min(end, S.now + 1);
+  render();
+}, 1000);
+</script>
+</body>
+</html>

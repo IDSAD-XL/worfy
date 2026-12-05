@@ -38,7 +38,8 @@ these folders alone: upstream links the files of a skill relatively, not through
 ## Reference edits
 
 Every file is the 1.3.1 file byte for byte, except the references, the ticket header, the two
-pointers to the profile, the Agent review section of `code-review` and the manual-item rule of `to-tickets` below. Nothing else in the text changed: words such as issue, label,
+pointers to the profile, the Agent review section of `code-review`, the manual-item rule of `to-tickets`, the Waves section of
+`to-spec` and `to-tickets`, the place of the ticket files of `to-tickets` and the `description` of five skills below. Nothing else in the text changed: words such as issue, label,
 `resolved` and `GLOSSARY.md` stay upstream's, and `bin/TICKETS.md`, section "Wayfinding operations", reads them in worfy's terms.
 
 - A call of the Skill tool names the skill `worfy:<name>` instead of `<name>`.
@@ -62,14 +63,37 @@ pointers to the profile, the Agent review section of `code-review` and the manua
   `needs:` line, and what the orchestrator prepares as items of the same ticket without the manual
   mark; its local ticket template shows such an item. The Acceptance view of worfy reads the steps
   from the ticket itself.
+- The spec template of `to-spec` has a section `## Waves`, a table `| Wave | Tickets | Why |`, and step 4 of its
+  process says how to fill it: ticket numbers joined by a comma and a space, no `Blocked by:` edge and no shared file
+  of the trail section inside one wave, waves in the order of dependencies; step 3 publishes the spec after step 4.
+  When the tickets are not cut yet, the section goes out with the header and separator rows only, and `to-tickets`,
+  once it has written the local ticket files, fills the table of the spec at `<tickets root>/<epic>/spec.md` from
+  their `Blocked by:` lines. `/worfy:epic-wave` takes row N of
+  that table on "run wave N of epic X" (`bin/tests/to-spec-waves.test.sh`).
+- `to-tickets` writes the local ticket files under the tickets root, `<tickets root>/<epic>/issues/<NN>-<slug>.md`
+  (`bin/ticket root` prints it; in Silent mode the Workflow folder outside the repository), instead of upstream's
+  `.scratch/<feature-slug>/issues/`, so `/worfy:epic-wave` and the app find them (`bin/tests/to-spec-waves.test.sh`).
 - `code-review` has a section of worfy's own, "When worfy runs you for Agent review", before "Why
   two axes": run over a pull request for worfy's Agent review, it writes its findings as a review
   draft through `bin/pr-review-draft`, suggests the verdict only, and posts nothing to GitHub.
+- `diagnosing-bugs` has another `description`, short and trigger first: it names the complaints about slow
+  work ("got slower", "takes longer since", "find out why"), because with the 1.3.1 text the model did not
+  call the skill on a request to find a performance regression. The text below the frontmatter is upstream's.
+- `codebase-design`, `diagnosing-bugs`, `domain-modeling`, `research` and `to-tickets` have a `description`
+  that is trigger first: what the user asks or when the skill is needed comes first, then one sentence of what
+  the skill does. `codebase-design`, `research` and `to-tickets` were longer than 200 characters;
+  `domain-modeling` and `diagnosing-bugs` missed a phrase of their own in the trigger cases on main `efc8c8ec5`.
+  The descriptions of all skills share the limit of the skill list of Claude Code and Codex. Only line 3 of each
+  `SKILL.md` changed. `code-review` and `writing-for-agents` keep their text: with a trigger-first one their eval
+  cases failed (`skill-code-review`, `trigger-writing-for-agents-1`).
 
 | File | Line | Edit |
 | --- | --- | --- |
 | `skills/code-review/SKILL.md` | 13 | tracker sentence |
 | `skills/code-review/SKILL.md` | 82-138 | the section "When worfy runs you for Agent review" |
+| `skills/codebase-design/SKILL.md` | 3 | the `description` |
+| `skills/diagnosing-bugs/SKILL.md` | 3 | the `description` |
+| `skills/domain-modeling/SKILL.md` | 3 | the `description` |
 | `skills/domain-modeling/SKILL.md` | 12 | the glossary and the ADR folder of the profile |
 | `skills/grill-me/SKILL.md` | 7 | Skill tool: `"worfy:grilling"` |
 | `skills/grill-with-docs/SKILL.md` | 7 | Skill tool: `"worfy:grilling"`, `"worfy:domain-modeling"` |
@@ -78,16 +102,20 @@ pointers to the profile, the Agent review section of `code-review` and the manua
 | `skills/improve-codebase-architecture/SKILL.md` | 64 | Skill tool: `"worfy:grilling"` |
 | `skills/improve-codebase-architecture/SKILL.md` | 66 | Skill tool: `"worfy:domain-modeling"` |
 | `skills/improve-codebase-architecture/HTML-REPORT.md` | 42, 108, 123 | `/worfy:codebase-design` |
+| `skills/research/SKILL.md` | 3 | the `description` |
 | `skills/retro/SKILL.md` | 11 | Skill tool: `worfy:writing-for-agents` |
 | `skills/retro/SKILL.md` | 44 | the `worfy:writing-for-agents` skill |
 | `skills/tdd/SKILL.md` | 26 | Skill tool: `"worfy:codebase-design"` |
 | `skills/tdd/SKILL.md` | 38 | the `worfy:code-review` skill |
 | `skills/teach/SKILL.md` | 12 | `/worfy:teach` |
 | `skills/to-spec/SKILL.md` | 9 | tracker sentence |
-| `skills/to-spec/SKILL.md` | 19 | no triage label |
+| `skills/to-spec/SKILL.md` | 19 | no triage label; publish after the Waves section of step 4 |
+| `skills/to-spec/SKILL.md` | 21 | step 4: the rule that fills the Waves section |
+| `skills/to-spec/SKILL.md` | 73-80 | the Waves section of the spec template |
+| `skills/to-tickets/SKILL.md` | 3 | the `description` |
 | `skills/to-tickets/SKILL.md` | 11 | tracker sentence |
 | `skills/to-tickets/SKILL.md` | 60 | the tracker `/worfy:connect-project` configured |
-| `skills/to-tickets/SKILL.md` | 62 | the `Blocked by:` line of the header; the `## Done when` heading |
+| `skills/to-tickets/SKILL.md` | 62 | the ticket files under the tickets root; the `Blocked by:` line of the header; the `## Done when` heading; the `## Waves` table of the spec |
 | `skills/to-tickets/SKILL.md` | 63 | no triage label |
 | `skills/to-tickets/SKILL.md` | 65-73 | the rule for a manual item: one owner step, `needs:`, preparation without the mark |
 | `skills/to-tickets/SKILL.md` | 83-87 | ticket header: `Type: task`, `Status: open`, `Blocked by:` |
@@ -97,7 +125,6 @@ pointers to the profile, the Agent review section of `code-review` and the manua
 | `skills/wayfinder/SKILL.md` | 77, 115 | Skill tool: `"worfy:research"` |
 | `skills/wayfinder/SKILL.md` | 78 | Skill tool: `"worfy:prototype"` |
 | `skills/wayfinder/SKILL.md` | 79, 111, 124 | Skill tool: `"worfy:grilling"`, `"worfy:domain-modeling"` |
-
 `test/contract/harness-third-party-skills.test.ts` pins the sha256 of every 1.3.1 file: a file not
 in this table must match it, a file in the table must differ from it and match the hash the test
 pins for the edited file.

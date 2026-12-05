@@ -151,7 +151,14 @@ function CheckRow({ kind, check, choose }: { kind: CheckKind; check: SettingsChe
       </div>
       {check !== undefined && check.failures > 0 ? (
         <div className="w-asst-set__failures" role="status" data-testid={`settings-assistant-failures-${kind}`}>
-          <span>{failureLine(check)}</span>
+          <span>
+            {failureLine(check)}
+            {check.reason === null ? null : (
+              <span className="w-asst-set__reason" data-testid={`settings-assistant-failure-reason-${kind}`}>
+                Last failure: {check.reason}
+              </span>
+            )}
+          </span>
           {/* A check the person turned off is not read on a click either. */}
           <button type="button" className="w-action" disabled={check.running || !settings.enabled} title={settings.enabled ? undefined : 'Turn the check on to run it'} onClick={() => void checkNow(kind)}>
             Check now

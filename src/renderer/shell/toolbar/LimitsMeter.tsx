@@ -32,7 +32,7 @@ import { VendorBadge } from '../../session/VendorBadge'
 // reset times (src/renderer/shell/shell.css): each bar shows its value, whose tooltip names the rest
 // (src/renderer/limits/LimitBar.tsx).
 
-// The toolbar's only item since the Harness and the app version moved to the footer (shell/footer/VersionChip.tsx).
+// After the pause of the Project (ProjectPause.tsx).
 export const order = 100
 
 const GAP = 12

@@ -107,6 +107,10 @@ export interface WindowRequest {
 /** Opens the sign-in window; the app's is windowOpener(Electron). */
 export type OpenWindow = (request: WindowRequest) => RedirectWait
 
+/** The events of a window that Electron's own BrowserWindow code listens to (its listener `visibilityChanged`). */
+const VISIBILITY_EVENTS = ['show', 'hide', 'minimize', 'maximize', 'restore'] as const
+type VisibilityEvent = (typeof VISIBILITY_EVENTS)[number]
+
 /** The parts of Electron the sign-in window uses; tests pass a stand-in. */
 export interface WindowElectron {
   session: {
@@ -119,6 +123,7 @@ export interface WindowElectron {
   BrowserWindow: new (options: Record<string, unknown>) => {
     loadURL(url: string): Promise<void>
     on(event: 'closed', listener: () => void): void
+    removeAllListeners(event: VisibilityEvent): unknown
     isDestroyed(): boolean
     destroy(): void
     webContents: unknown
@@ -170,7 +175,14 @@ export function windowOpener(electron: WindowElectron, prepare: (contents: unkno
       outcome,
       close: () => {
         end(new Error('The sign-in was ended.'))
-        if (!win.isDestroyed()) win.destroy()
+        if (win.isDestroyed()) return
+        // On macOS a shown window may get `hide` after destroy(). Electron's own listener of that event asks the window
+        // whether it is visible and throws «Object has been destroyed», an uncaught exception of main (worfy-polish
+        // ticket 184). The window goes away here, so nobody needs these events any more: their listeners go first. Not
+        // hide() and a wait for `hide`: on macOS that event tells a change of occlusion, and none may come for a window
+        // already covered by another, which would then stay for good.
+        for (const event of VISIBILITY_EVENTS) win.removeAllListeners(event)
+        win.destroy()
       },
     }
   }

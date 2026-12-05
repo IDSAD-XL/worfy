@@ -459,10 +459,12 @@ const handlers: HandlerModule = [
   // fake agent's story releases, which would take globalThis.worfyFakeRelease from the Sessions' fake agent in e2e runs.
   defineHandler(storiesRunning, ({ projectId, target }) => (sharedMaker === undefined ? null : sharedMaker.runningOf(projectId, target))),
 
-  defineHandler(storiesAsk, async ({ questionId, projectId, folder, story, about, code, question, key: madeKey }, { event }) => {
+  defineHandler(storiesAsk, async ({ questionId, projectId, folder, story, about, code, question, key: madeKey, follow }, { event }) => {
     // Made before the first wait: under WORFY_AGENT=fake the asker's fake agent puts its release on globalThis when it
     // is made, and an e2e test releases the answer as soon as the progress bar shows.
     const answering = asker()
+    // The link lost the answer to the window (worfy-polish 201): the end of the same question, and no second one.
+    if (follow === true) return (await answering.follow(questionId)) ?? { status: 'failed' as const, reason: `The question ${questionId} is not known here: its answer is lost. Ask it again.` }
     const store = projectStore()
     const project = store.get(projectId)
     // A story made by the button names the key it was kept under: the repository of its PR (ticket 11), whose clone

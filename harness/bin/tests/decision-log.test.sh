@@ -376,6 +376,10 @@ two "no hard links, a log created by another process after the look" checked sec
 # The plugin root is a folder with a space in its name; its bin/ holds the script under test and a
 # stand-in for bin/profile. EPIC_WAVE_FILE points at another copy of the skill.
 EW="${EPIC_WAVE_FILE:-$HARNESS/skills/epic-wave/SKILL.md}"
+# The skill as an agent reads it in full: SKILL.md with its step files in place (skill-text.sh).
+. "$HARNESS/bin/tests/skill-text.sh"
+skill_text "$EW" "$T/epic-wave.md" || bad "cannot assemble $EW"
+EW="$T/epic-wave.md"
 block="$(awk '/^```bash/{inb=1; buf=""; next} /^```/{if(inb && index(buf,"bin/decision-log")) printf "%s", buf; inb=0; next} inb{buf=buf $0 "\n"}' "$EW")"
 [ -n "$block" ] && ok "epic-wave: a bash block calls bin/decision-log" || bad "epic-wave: no bash block with bin/decision-log in $EW"
 mkdir -p "$T/repo" "$T/cwd"

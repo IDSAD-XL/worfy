@@ -1,6 +1,6 @@
 ---
 name: pr-fix
-description: Fix the failing checks, the conflict with the base or the review comments of the person's pull request in a worktree of its branch, commit, and push only when the person answers "Push". Use on "/worfy:pr-fix <checks|conflicts|comments> <owner>/<repo>#<N> [<sha>]", worfy's actions "Fix checks", "Resolve conflicts" and "Address comments", or when the person asks to fix the red CI, the merge conflict or the review comments of their pull request.
+description: Use on "/worfy:pr-fix", worfy's "Fix checks", "Resolve conflicts", "Address comments", or to fix the red CI, merge conflict or review comments of the person's pull request. Commits, and pushes only on "Push".
 ---
 
 # Fix the checks, the conflict or the review comments of a pull request

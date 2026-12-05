@@ -39,6 +39,18 @@ describe('readJsonFile', () => {
     expect(readFileSync(join(dir, ASIDE), 'utf8')).toBe('{ "name": "half-written')
   })
 
+  it('logs the file and "not valid JSON", never what stands in it', () => {
+    for (const text of ['swordfish', '{ "name": "swordfish', '{ "name": "a" swordfish, "count": 1 }', '']) {
+      vi.mocked(console.warn).mockClear()
+      writeFileSync(file, text)
+      readJsonFile(file, schema, { now })
+      const log = vi.mocked(console.warn).mock.calls.flat().join(' ')
+      expect(log, text).toContain(file)
+      expect(log, text).toMatch(/not valid JSON$/)
+      expect(log, text).not.toContain('swordfish')
+    }
+  })
+
   it('sets aside a file that parses but does not match the schema', () => {
     writeFileSync(file, JSON.stringify({ name: 'x', count: 'many' }))
     expect(readJsonFile(file, schema, { now })).toBeUndefined()

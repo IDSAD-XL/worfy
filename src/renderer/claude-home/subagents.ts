@@ -26,7 +26,8 @@ import type { HiddenSubagents } from '../../shared/ipc/claude-home'
 import { buildSubagentTree, flattenSubagents, subagentSignals, type SubagentFile, type SubagentInfo, type SubagentSignal } from '../../shared/transcript/subagents'
 import { invoke, subscribe } from '../ipc'
 import { pushedChannel } from '../push'
-import { useSessions, type SessionLogs } from '../session/store'
+import { agentStatusLines, statusTracker, type AgentStatus, type AgentStatusLine } from '../session/agent-status'
+import { dropSubagentSteps, useSessions, type SessionLog, type SessionLogs } from '../session/store'
 import { useClaudeHome } from './useClaudeHome'
 
 export interface SessionFiles {
@@ -270,6 +271,17 @@ export function useSubagentTrees(root: string | undefined, sessionIds: readonly 
     if (root === undefined || ids === '') return
     for (const sessionId of ids.split('\n')) noteRunning(root, sessionId, anyRunning(trees.get(sessionId) ?? EMPTY_TREE))
   }, [root, ids, trees])
+  // The steps a Session's store keeps of a Subagent its tree says ended go (worfy-agent-activity ticket 05): a live
+  // Codex Session sends no event at a Subagent's end, so only its tree tells.
+  useEffect(() => {
+    for (const [sessionId, tree] of trees) {
+      const ended = flattenSubagents(tree).flatMap((info) => {
+        const key = info.status === 'running' ? null : subagentLineKey(info)
+        return key === null ? [] : [key]
+      })
+      if (ended.length > 0) dropSubagentSteps(sessionId, ended)
+    }
+  }, [trees])
   useEffect(() => {
     if (root !== undefined && ids !== '') noteHistory(root, history)
   }, [root, ids, history, bySession])
@@ -281,6 +293,96 @@ export function useSubagentTree(root: string | undefined, sessionId: string | nu
   const ids = useMemo(() => (sessionId ? [sessionId] : []), [sessionId])
   const trees = useSubagentTrees(root, ids)
   return (sessionId ? trees.get(sessionId) : undefined) ?? EMPTY_TREE
+}
+
+// ── the status line of a working Subagent ───────────────────────────────────
+
+// What a working Subagent does now (worfy-agent-activity ticket 04): the lines of agent-status.ts, from the live events
+// of the Session, as the spike of ticket 01 chose. A Claude Code Subagent's steps are the events whose `parentToolUseId`
+// is its Agent call — the tree's `toolUseId` — in the background too; a Codex Subagent's are its thread's items, which
+// main gives with the thread's id — the tree's `agentId` — as `parentToolUseId` (src/main/vendors/codex/items.ts,
+// follow). A Session worfy does not hold has no live events, and so no lines: its Subagents look as they did. A Linked
+// machine gets the same events on `agent.event` and draws the same lines; the answer of `claudeHome.subagents` carries
+// none. A line shows only while its Subagent's tree says it runs.
+
+const NO_LINES: ReadonlyMap<string, AgentStatusLine> = new Map()
+
+interface SessionLines {
+  track: (events: readonly AgentEvent[], first?: number) => AgentStatus
+  status: AgentStatus | null
+  steps: SessionLog['steps']
+  lines: ReadonlyMap<string, AgentStatusLine>
+}
+
+/**
+ * The lines of each live Session read so far, by Session id: its tracker takes in only the events that came since. A
+ * Session with no log, or whose last event closed it, keeps none.
+ */
+const linesBySession = new Map<string, SessionLines>()
+
+/** How many Sessions keep a tracker of their lines now; for tests. */
+export const trackedLineSessions = (): number => linesBySession.size
+
+const sameLine = (a: AgentStatusLine, b: AgentStatusLine): boolean => a.key === b.key && a.text === b.text && a.since === b.since
+
+/** The Session closed and nothing came after: none of its Subagents works any more (agent-status.ts ends them all). */
+const closed = (events: readonly AgentEvent[]): boolean => {
+  const last = events.at(-1)
+  return last?.type === 'state' && last.state === 'closed'
+}
+
+/**
+ * The status lines of the working Subagents of a live Session, by the id of their thread of steps (subagentLineKey). A
+ * line that did not change keeps its object, and the map stays the same while none changed: a Node that reads one
+ * line draws again only when that line changes. A closed Session lets its tracker go; one resumed after that starts a
+ * new tracker from its first event.
+ */
+export function subagentLinesOf(sessionId: string, log: Pick<SessionLog, 'events' | 'first' | 'steps'> | undefined): ReadonlyMap<string, AgentStatusLine> {
+  // The store drops every Subagent's steps when the Session closes: steps kept after that came after it.
+  const steps = log?.steps !== undefined && Object.keys(log.steps).length > 0
+  if (log === undefined || (!steps && (log.events.length === 0 || closed(log.events)))) {
+    linesBySession.delete(sessionId)
+    return NO_LINES
+  }
+  let kept = linesBySession.get(sessionId)
+  if (kept === undefined) {
+    kept = { track: statusTracker(), status: null, steps: undefined, lines: NO_LINES }
+    linesBySession.set(sessionId, kept)
+  }
+  // A Subagent's steps are kept apart from the main thread (store.ts, `steps`): its line comes from them.
+  const status = kept.track(log.events, log.first)
+  if (status === kept.status && log.steps === kept.steps) return kept.lines
+  kept.status = status
+  kept.steps = log.steps
+  const fresh = agentStatusLines(status, log.steps).subagents
+  let changed = fresh.size !== kept.lines.size
+  const lines = new Map<string, AgentStatusLine>()
+  for (const [id, line] of fresh) {
+    const before = kept.lines.get(id)
+    const same = before !== undefined && sameLine(before, line)
+    lines.set(id, same ? before : line)
+    if (!same) changed = true
+  }
+  if (changed) kept.lines = lines.size === 0 ? NO_LINES : lines
+  return kept.lines
+}
+
+/** The id a Subagent's steps name it by: its Agent call's (Claude Code), else its own (a Codex Subagent's thread). */
+export const subagentLineKey = (info: Pick<SubagentInfo, 'toolUseId' | 'agentId'>): string | null => info.toolUseId ?? info.agentId
+
+/** What the Subagent `info` of the Session `sessionId` does now; null when it does not run or its Session sent no step. */
+export function useSubagentLine(sessionId: string | null | undefined, info: Pick<SubagentInfo, 'toolUseId' | 'agentId' | 'status'>): AgentStatusLine | null {
+  const id = info.status === 'running' ? (sessionId ?? null) : null
+  const key = subagentLineKey(info)
+  const ids = useMemo(() => (id === null ? [] : [id]), [id])
+  return useSessions(ids, (logs) => (id === null || key === null ? null : (subagentLinesOf(id, logs[id]).get(key) ?? null)))
+}
+
+/** The status lines of the working Subagents of the Session `sessionId`, by subagentLineKey; none for no Session. */
+export function useSubagentLines(sessionId: string | null | undefined): ReadonlyMap<string, AgentStatusLine> {
+  const id = sessionId ?? null
+  const ids = useMemo(() => (id === null ? [] : [id]), [id])
+  return useSessions(ids, (logs) => (id === null ? NO_LINES : subagentLinesOf(id, logs[id])))
 }
 
 // ── how a Subagent's time is shown ──────────────────────────────────────────

@@ -13,16 +13,18 @@
 // A run that could not read its source — no connector, one waiting for a sign-in in claude.ai, a call refused or
 // without an answer, an answer outside the form, an answer whose every entry fails the form (ticket 22) — throws, so
 // the scheduler keeps `since` at the last success and the next run covers the same time again; after several such
-// runs in a row the scheduler waits longer between them. An answer with no entries at all is a success: nothing new. An answer at its cap (SOURCE_ITEMS_MAX) covers the time only up to its newest
+// runs in a row the scheduler waits longer between them. The reason it throws (CheckFailure) is kept with the mark of
+// the check and shown in Settings (worfy-polish ticket 189): it holds nothing a source wrote and names no connector but
+// the source's own. An answer with no entries at all is a success: nothing new. An answer at its cap (SOURCE_ITEMS_MAX) covers the time only up to its newest
 // item, and the run says so (CheckRunResult), so the next run asks from there. A usage ledger that cannot be written
 // costs a log line, not the items of a paid answer.
 import type { AttentionEvent } from '../../../shared/assistant/attention'
 import type { SourceCheckKind } from '../../../shared/assistant/schedule/settings'
 import { SOURCE_ITEMS_MAX, sourceAnswerJsonSchema, sourceItemsOf, type SourceItem } from '../../../shared/assistant/source-items'
-import { readToolsOf, type Connector, type ConnectorCallEnd, type ConnectorCallSpec } from '../../vendors/claude/connector-check'
+import { readToolsOf, statusText, type Connector, type ConnectorCallEnd, type ConnectorCallSpec } from '../../vendors/claude/connector-check'
 import type { AssistantUsageLedger } from '../budget/ledger'
 import type { AttentionCore } from '../core/attention-core'
-import type { CheckRun, CheckRunResult } from '../schedule/scheduler'
+import { CheckFailure, type CheckRun, type CheckRunResult } from '../schedule/scheduler'
 
 /** How far back the first check of a kind reads, when no run has succeeded yet: a day. Decided without the owner. */
 export const FIRST_CHECK_LOOKBACK_MS = 24 * 60 * 60_000
@@ -89,17 +91,19 @@ export function sourceEventOf(item: SourceItem, kind: SourceCheckKind, projects:
 export function sourceCheckRun(recipe: ConnectorRecipe, deps: SourceCheckDeps): CheckRun {
   const fail = (why: string): never => {
     deps.log(`[assistant] the ${recipe.kind} check: ${why}`)
-    throw new Error(`the ${recipe.kind} check: ${why}`)
+    throw new CheckFailure(`the ${recipe.kind} check: ${why}`, why)
   }
   return async ({ since, now }) => {
-    const connectors = (await deps.listConnectors()).filter((each) => recipe.isConnector(each.name))
+    const listed = await deps.listConnectors()
+    const connectors = listed.filter((each) => recipe.isConnector(each.name))
     const connector = connectors.find((each) => each.status === 'connected') ?? connectors[0]
     if (connector === undefined) return fail('the user has no claude.ai connector for it')
-    if (connector.status !== 'connected') return fail(`its connector is ${connector.status}: it waits in claude.ai`)
+    if (connector.status !== 'connected') return fail(`its connector is ${statusText(connector.status)}: it waits in claude.ai`)
     const readTools = readToolsOf(connector, recipe.readTools)
     if (readTools.length === 0) return fail('its connector has no read tool the recipe names')
     const projects = deps.projects()
-    const end = await deps.ask({ connector, readTools, outputSchema: sourceAnswerJsonSchema() }, messageOf(recipe, since ?? now - FIRST_CHECK_LOOKBACK_MS, now, projects))
+    const others = listed.filter((each) => each !== connector).map((each) => each.name)
+    const end = await deps.ask({ connector, others, readTools, outputSchema: sourceAnswerJsonSchema() }, messageOf(recipe, since ?? now - FIRST_CHECK_LOOKBACK_MS, now, projects))
     if (end.kind === 'refused') return fail(`the call was refused before the model: ${end.reason}`)
     try {
       deps.ledger.noteCall({ kind: 'source-check', source: recipe.kind, wakeId: null, model: end.model, usage: end.usage, costUsd: end.costUsd })

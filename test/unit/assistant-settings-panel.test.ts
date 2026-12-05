@@ -38,7 +38,7 @@ function world({
 } = {}) {
   const store = memory()
   const duties = new Duties({ now: () => NOW, store, projects: () => projects.map((project) => project.id) })
-  const marks = memoryCheckMarks({ slack: { startedAt: NOW - 2 * MINUTE, failures: 3 }, jira: { startedAt: NOW - 2 * MINUTE, succeededAt: NOW - 2 * MINUTE } })
+  const marks = memoryCheckMarks({ slack: { startedAt: NOW - 2 * MINUTE, failures: 3, reason: 'its connector is needs-auth: it waits in claude.ai' }, jira: { startedAt: NOW - 2 * MINUTE, succeededAt: NOW - 2 * MINUTE } })
   const checks = new CheckScheduler({ now: () => NOW, settings: () => settings, marks, random: () => 0.5, setTimer: () => 0, clearTimer: () => undefined })
   checks.register('slack', () => Promise.resolve())
   checks.register('jira', () => Promise.resolve())
@@ -77,10 +77,10 @@ describe('the view of Settings → Assistant', () => {
     const checks = view().checks
     expect(checks.map((check) => check.kind)).toEqual(['slack', 'jira', 'main-ci'])
     const slack = checks.find((check) => check.kind === 'slack')
-    expect(slack).toMatchObject({ failures: 3, running: false })
+    expect(slack).toMatchObject({ failures: 3, reason: 'its connector is needs-auth: it waits in claude.ai', running: false })
     // Backed off after three failures: twice its interval of 10 minutes, spread by the middle draw.
     expect(slack?.nextAt).toBe(NOW - 2 * MINUTE + 20 * MINUTE)
-    expect(checks.find((check) => check.kind === 'jira')).toMatchObject({ failures: 0, nextAt: null })
+    expect(checks.find((check) => check.kind === 'jira')).toMatchObject({ failures: 0, reason: null, nextAt: null })
   })
 
   it('the usage of the day and the week: by source, by wake and for the conversation; the shares in percent and marked as an estimate', () => {

@@ -197,6 +197,10 @@ if (waitsArg !== null) {
     waitsArg = waitsArg.trim()
     if (!waitsArg || /[\r\n]/.test(waitsArg)) die("--waits needs one line: owner, team, agent or a machine name")
     if (cmd !== "block") die(`--waits goes only with block, not with ${cmd}`)
+    // The three words are written in lower case: readers compare them as words, and `Team` read as a machine name
+    // once. A machine name stays as given.
+    const lower = waitsArg.toLowerCase()
+    if (["owner", "team", "agent"].includes(lower)) waitsArg = lower
 }
 if (epicArg !== null && cmd !== "migrate") die(`--epic goes only with migrate, not with ${cmd}`)
 if ((contextsArg && cmd !== "mark") || (shaArg !== null && cmd !== "mark" && cmd !== "evidence"))
@@ -1232,7 +1236,7 @@ function mark() {
 // Where the marks of this ticket live — the one rule. The marks file: Silent mode, and Full mode with
 // workflow.finish local-green when the ticket's repository has no origin. Otherwise a commit status of the
 // repository's origin on GitHub; any other origin, or no origin with another finish, is refused as before.
-// Whoever reads the marks applies the same rule (skill epic-wave, "Checks before merge").
+// Whoever reads the marks applies the same rule (skill epic-wave, step-4-checks-before-merge.md, "Checks before merge").
 function marksStore() {
     if (prof._resolved?.mode === "silent") return { file: true }
     const dir = markRepo()

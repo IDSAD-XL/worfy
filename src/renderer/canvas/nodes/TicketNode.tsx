@@ -9,12 +9,15 @@ import { invoke } from '../../ipc'
 import { useFileElsewhere } from '../../machines/useFileElsewhere'
 import Stepper from '../../pipeline/Stepper'
 import { stageOfTicket, usePipeline } from '../../pipeline/usePipeline'
+import { useTicketReturns } from '../../pipeline/useTicketReturns'
+import { SubagentStatusLine } from '../../session/SubagentStatusLine'
 import { Chip } from '../../theme/Chip'
 import { showRevealed } from '../../toast/revealed'
 import { actions, badges, type SlotSubject } from '../badges'
 import { useProjectRepos } from '../badges/use-checks'
 import { repoChipText, ticketTitle } from '../epic-layout'
 import type { TicketNodeData } from '../sources/epics'
+import { useTicketAgentLine, type TicketAgentLine } from '../ticket-agent-line'
 import { blockersLine, blockersString, pad, type TICKET_MIN_HEIGHT, type TICKET_WIDTH } from '../ticket-card'
 import { TicketEvidence } from './EvidenceMatrix'
 import type { CanvasNodeProps } from './index'
@@ -39,6 +42,15 @@ import '../epic-frame.css'
 // implementer that may act outside the machine has no result) has the mark «unknown side effects» on a line of its own
 // under the title, while it is in work; its tooltip names the calls, and a click shows the toast with "Checked,
 // include" again (autopilot/unknown-side-effects.ts). ticket-card.ts gives the line its room (SIDE_EFFECTS_LINE).
+//
+// While an agent works on the Ticket — in an Autopilot run, a wave run by hand or a Session bound by hand — a line under
+// the title says what it does now and for how long (worfy-agent-activity ticket 06, ../ticket-agent-line.ts): the agent
+// comes from its Binding, the line is the one its Session or Subagent shows elsewhere; «+1» when two work. With none
+// working the card has no line. That line alone is cut to the card's width, its whole text in the tooltip, as on a
+// Session Node; ticket-card.ts gives it its room (AGENT_LINE).
+//
+// The stepper's `↺N` is a button: a click or a key opens the Ticket's path, a popover of the kit in the Node, as «N
+// sessions» (worfy-ticket-path ticket 05, ../../pipeline/TicketPath.tsx).
 //
 // Nothing on the card is cut (worfy-canvas ticket 18): the title, the reason and the blockers line
 // wrap, the top row and the checks chips take more lines. The Node is as tall as ticket-card.ts
@@ -106,6 +118,30 @@ function SideEffectsMark({ projectId, ticket, actions: calls, keepOut }: { proje
   )
 }
 
+/** The room of the agent's line: one line of 16 px that neither grows nor shrinks (AGENT_LINE of ticket-card.ts). */
+const AGENT_ROW = { display: 'flex', alignItems: 'baseline', gap: 4, flex: 'none', height: 16, lineHeight: '16px', minWidth: 0, fontSize: 'var(--text-12)', color: 'var(--text-secondary)' } as const
+const AGENT_STEP = { flex: '0 1 auto' } as const
+const AGENT_MORE = { flex: 'none', fontWeight: 600, whiteSpace: 'nowrap', fontVariantNumeric: 'tabular-nums' } as const
+
+/**
+ * What the agent working on the Ticket does now and how long this step has taken (worfy-agent-activity ticket 06): the
+ * status line its Session or Subagent shows elsewhere, cut to the card's width with the whole text in its tooltip, as on
+ * a Session Node; «+N» when more agents work on the Ticket now.
+ */
+function AgentLine({ agent, keepOut }: { agent: TicketAgentLine; keepOut: KeepOut }) {
+  const others = agent.more === 1 ? '1 more agent works' : `${agent.more} more agents work`
+  return (
+    <div className="w-ticket__agent" style={AGENT_ROW} data-testid="ticket-agent" {...keepOut}>
+      <SubagentStatusLine line={agent.line} testId="ticket-agent-line" style={AGENT_STEP} />
+      {agent.more > 0 ? (
+        <span style={AGENT_MORE} title={`${others} on this Ticket`} data-testid="ticket-agent-more">
+          +{agent.more}
+        </span>
+      ) : null}
+    </div>
+  )
+}
+
 /** The line under the title, the same text as ticket-card.ts gives room for (`blockersLine`). */
 function BlockersLine({ data, keepOut }: { data: TicketNodeData; keepOut: KeepOut }) {
   const { ticket, placed, waitingOn } = data
@@ -153,6 +189,8 @@ function TicketNode({ id, data, width }: CanvasNodeProps) {
   const { snapshot } = usePipeline(root)
   const stage = stageOfTicket(snapshot, ticket)
   const column = stage === null ? undefined : snapshot?.pipeline[stage.index]
+  // The returns of its path once main's reader has read it (worfy-ticket-path ticket 04): `↺N` on the stepper.
+  const returns = useTicketReturns(projectId)[`${ticket.epic}/${ticket.num}`]
   // The top row holds the stepper with the Ready chip or the repository chip only in its narrow form.
   const repos = useProjectRepos(root)
   const narrow = placed.ready || (repos?.repos.length ?? 0) > 1 || (width ?? defaultWidth) < defaultWidth
@@ -162,6 +200,8 @@ function TicketNode({ id, data, width }: CanvasNodeProps) {
   const status = ticket.statusRaw === null ? null : reason ? `${ticket.statusRaw} — ${reason}` : ticket.statusRaw
   const stateLabel = ticket.state === 'work' ? 'claimed' : ticket.state === 'none' ? 'no status' : ticket.state
   const title = ticketTitle(ticket)
+  // What the stepper's `↺N` opens: the popover «path» of this Ticket (worfy-ticket-path ticket 05).
+  const path = useMemo(() => ({ projectId, epic: ticket.epic, num: ticket.num, title }), [projectId, ticket.epic, ticket.num, title])
 
   const file = useFileElsewhere()
   const inFocus = useInFocusTile()
@@ -173,6 +213,8 @@ function TicketNode({ id, data, width }: CanvasNodeProps) {
   // The mark of Unknown side effects, while the Ticket is in work (ticket-card.ts counts the same).
   const unknownCalls = useUnknownSideEffects(projectId, ticket.epic, ticket.num)
   const sideEffects = ticket.state === 'work' ? unknownCalls : null
+  // What the agent working on the Ticket does now, from its Binding, in any mode (ticket-card.ts counts the same).
+  const agent = useTicketAgentLine(projectId, ticket.epic, ticket.num)
 
   const openInEditor = () => {
     // In a window on a Linked machine the Ticket file lies there: the toast instead of its editor.
@@ -205,7 +247,7 @@ function TicketNode({ id, data, width }: CanvasNodeProps) {
       <div className="w-ticket__top" {...keepOut}>
         <span className="w-mono w-ticket__num">{pad(ticket.num)}</span>
         <RepoChip root={root} ticket={ticket} />
-        {stage !== null && snapshot !== undefined ? <Stepper pipeline={snapshot.pipeline} stage={stage} narrow={narrow} /> : <StateChip ticket={ticket} />}
+        {stage !== null && snapshot !== undefined ? <Stepper pipeline={snapshot.pipeline} stage={stage} narrow={narrow} returns={returns} path={path} /> : <StateChip ticket={ticket} />}
         {placed.ready ? (
           // In the ready Wave: marked here, not by the Ticket's place in its column (ADR-0037).
           <Chip variant="ready" className="w-ticket__ready" data-testid="ticket-ready" label="Ready" />
@@ -225,6 +267,7 @@ function TicketNode({ id, data, width }: CanvasNodeProps) {
       <div className="w-ticket__title" title={title} {...keepOut}>
         {title}
       </div>
+      {agent === null ? null : <AgentLine agent={agent} keepOut={keepOut} />}
       {sideEffects === null ? null : <SideEffectsMark projectId={projectId} ticket={ticket} actions={sideEffects} keepOut={keepOut} />}
       {reason ? (
         <div className="w-ticket__reason" title={reason} {...keepOut}>

@@ -1,5 +1,6 @@
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type DragEvent, type FormEvent } from 'react'
 import type { AgentEvent } from '../../../shared/agent/events'
+import { SIDE_QUESTION_ELSEWHERE, sideQuestionIn } from '../../../shared/agent/side-question'
 import { chatCommandToast } from '../../../shared/autopilot/chat-command'
 import { TRANSCRIPT_WINDOW_BYTES } from '../../../shared/ipc/claude-home'
 import type { ProjectView } from '../../../shared/ipc/projects'
@@ -23,12 +24,15 @@ import { invoke } from '../../ipc'
 import { writeAction, writeItem } from '../../projects/read-only'
 import { activeProject, useProjects, useReadOnly } from '../../projects/useProjects'
 import { checkFiles, readFiles, roomFor, takeAttached } from '../../session/attach-files'
+import { advisorLine } from '../../session/advisor-status'
+import { statusTracker } from '../../session/agent-status'
 import { clearDraft, draftKey, useDraft } from '../../session/drafts'
 import { STATE_CHIPS } from '../../session/format'
 import { AttachmentChips, type Chip } from '../../session/MessageInput'
 import { openSession } from '../../session/navigation'
 import { isRunning, useSessionNodeView } from '../../session/node-sessions'
 import { useSessionLog } from '../../session/store'
+import { SubagentStatusLine } from '../../session/SubagentStatusLine'
 import { VendorBadge } from '../../session/VendorBadge'
 import { Menu, MenuCheckboxItem, MenuItem } from '../../theme/kit/Menu'
 import { StatusChip, type Status } from '../../theme/primitives'
@@ -61,6 +65,8 @@ import type { CanvasNodeProps } from './index'
 //   shows «Interrupted by restart», the reason in its tooltip, and Continue: Resume, then the continuation
 //   message main kept for it (src/main/agent/continuity.ts). Until the live
 //   Session answers, a resumed Node shows the last answer of its transcript (worfy-daily ticket 22).
+//   While a turn runs, one status line under the line of its Vendor says what the agent does now and for how long
+//   (session/agent-status.ts; worfy-agent-activity ticket 03), where «Working…» stood; once it ended, no line.
 //   A file or an image dropped on the Node goes with the next message, as one dropped on the input
 //   field of the Session view does (session/attach-files.ts): main checks it, it shows as a chip
 //   above the Node's input field, and a refusal shows in the Node's problem line. A drop on a Node
@@ -173,6 +179,11 @@ const styles = {
     cursor: 'text',
   },
   quiet: { flex: 1, minHeight: 0, fontSize: 'var(--text-12)', color: 'var(--text-muted)' },
+  // The status line of a running turn (worfy-agent-activity ticket 03): one line of its own, the Node's width at most.
+  status: { flex: 'none', fontSize: 'var(--text-12)', color: 'var(--text-secondary)' },
+  // The same line while the open request is not known here: its text only, cut as the line's is (SubagentStatusLine).
+  waitLine: { flex: 'none', display: 'flex', minWidth: 0, fontSize: 'var(--text-12)', color: 'var(--text-secondary)' },
+  waitText: { minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' },
   error: { flex: 'none', fontSize: 'var(--text-11)', color: 'var(--text-secondary)', overflowWrap: 'anywhere', whiteSpace: 'pre-line' },
   // Files over the Node: the accent ring of a selected Node, dashed like the Session view's field.
   dragging: { borderColor: 'var(--accent)', borderStyle: 'dashed', boxShadow: 'var(--shadow-node), 0 0 0 1px var(--accent)' },
@@ -225,6 +236,9 @@ const refuseFiles = {
 }
 
 /** The last answer of the Session itself (not a Subagent's, not text Claude Code wrote), or null. */
+/** The line of a Session that waits for an answer to a request this window has no event of (worfy-agent-activity 03). */
+const UNSEEN_WAIT = 'Waiting for your permission'
+
 function lastAnswer(events: readonly AgentEvent[]): string | null {
   for (let at = events.length - 1; at >= 0; at -= 1) {
     const event = events[at]
@@ -578,6 +592,17 @@ function LiveSessionNode({
         : { status: 'ready', label: 'new' }
   const cwd = (running ? view.cwd : undefined) ?? recorded?.cwd ?? project.path
   const busy = running && view.state === 'busy'
+  // What its agent does now, while a turn runs or waits for the user's answer (worfy-agent-activity ticket 03): the main
+  // thread's line of the agent status module, where «Working…» stood. The tracker takes in only the new events.
+  const [trackStatus] = useState(statusTracker)
+  const agentStatus = useMemo(() => (running ? trackStatus(log.events, log.first) : null), [running, log.events, log.first, trackStatus])
+  const turn = running && (view.state === 'busy' || view.state === 'needs_permission')
+  // A window opened while the Session waits has no event of the open request (only the Session view loads them,
+  // open-requests.ts): main's state says it waits, so the line says so too, with no time, as when it asked is not known.
+  // main's state does not tell a question from a permission request: it reads as the permission.
+  const unseenWait = running && view.state === 'needs_permission' && agentStatus !== null && agentStatus.waiting.length === 0
+  const statusLine = turn && agentStatus !== null && !unseenWait ? advisorLine(agentStatus) : null
+  const lineShown = statusLine !== null || unseenWait
   const subject: SlotSubject | null = saved === undefined ? null : { kind: 'session', projectId: project.id, root: project.path, sessionId: saved }
 
   /** Starts (or resumes) the Session behind this Node; answers its id for `agent.*`, or null. */
@@ -602,6 +627,8 @@ function LiveSessionNode({
     const text = draft.trim()
     const attached = chipsNow.current
     if (readOnly !== null || sendingNow.current !== null || (text === '' && attached.length === 0)) return
+    // A side question (worfy-polish ticket 181) is refused before anything is started for it; main refuses it too.
+    if (sideQuestionIn(text) !== null) return setProblem(SIDE_QUESTION_ELSEWHERE)
     // The message leaves the field at once, as in the Session view's field: what is typed, dropped
     // or removed while it is on its way (Resume can take a while) belongs to the next message.
     sendingNow.current = attached
@@ -766,12 +793,25 @@ function LiveSessionNode({
               onProblem={setProblem}
             />
         </div>
+        {/* One line, cut to the Node's width; the answer, when there is one, stays under it. */}
+        {statusLine !== null ? (
+          <SubagentStatusLine line={statusLine} testId="session-node-line" style={styles.status} />
+        ) : unseenWait ? (
+          <span style={styles.waitLine} title={UNSEEN_WAIT} data-testid="session-node-line">
+            <span style={styles.waitText} data-testid="session-node-line-text">
+              {UNSEEN_WAIT}
+            </span>
+          </span>
+        ) : null}
         {answer !== null ? (
           <pre className="w-mono nodrag nowheel" style={styles.answer} data-testid="session-node-answer">
             {answer}
           </pre>
         ) : (
-          <div style={styles.quiet}>{running ? (busy ? 'Working…' : 'No answer yet') : 'Not running'}</div>
+          // Under a line the room stays, empty: the problem line and the badges do not move while the turn runs.
+          <div style={styles.quiet} data-testid="session-node-quiet">
+            {lineShown ? null : running ? (busy ? 'Working…' : 'No answer yet') : 'Not running'}
+          </div>
         )}
         {problem !== null ? (
           <div style={styles.error} role="alert" data-testid="session-node-error">

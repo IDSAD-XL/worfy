@@ -94,7 +94,7 @@ the fast-forward. With `pr-green-ci`:
 ```
 
 With `deploy` in the Pipeline (section 0) `ticket done` waits for the deploy: skill
-`/worfy:epic-wave`, section 4, "Deploy before close" — who deploys, and the block that says whether
+`/worfy:epic-wave`, section 4, "Deploy before close" in `step-4-order-deploy-and-documents.md` — who deploys, and the block that says whether
 the merge commit is deployed. `DEPLOYED=none` — the ticket stays `claimed` with its PR merged, and
 the report says "waits for deploy".
 
@@ -108,7 +108,7 @@ description (with `local-green` — into the commit message) and the ticket's re
 owner's answer into an ADR or the ticket — or is deleted. In Silent mode the story goes into the
 ticket's result section in the Workflow folder, not into the PR description or the commit message, and
 the state file, the lessons and the ADRs are files of the Workflow folder; when it is a git repository
-they are committed there locally (`/worfy:epic-wave`, section 4, item 4), without push.
+they are committed there locally (`/worfy:epic-wave`, section 4, item 4 in `step-4-order-deploy-and-documents.md`), without push.
 
 - Low-severity debts from review stay in the ticket's result section; the state file holds one
   line that links there.

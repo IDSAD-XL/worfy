@@ -10,7 +10,8 @@ the Evidence lines and their commit.
 **When.** Only when `"${CLAUDE_PLUGIN_ROOT}/bin/profile" -C <repo> --field code_stories.pr` prints `on` (the
 default when the profile does not set it). `off` — say "Code story skipped: code_stories.pr is off". With
 `workflow.finish: "local-green"` there is no PR and no story. With `on`, `land` does not merge a ticket's PR
-without its story or with a red `story-check`: the story is part of the PR, not an extra.
+without its story or with a red `story-check`: the story is part of the PR, not an extra. A PR that only adds or
+changes plain files in the folders of the profile's `code_stories.exempt_paths` needs no story.
 
 **Where.** `<tickets root>/<epic>/stories/<NN>-<slug>.md`, where `<tickets root>` is what
 `"${CLAUDE_PLUGIN_ROOT}/bin/ticket" root` prints and `<NN>-<slug>` is the name of the ticket file. In Silent mode

@@ -13,7 +13,7 @@ import { createLinkIpc, LinkPeer, LinkSender } from '../../src/main/link/ipc-ada
 import { APP_SETTINGS_FILE, AppSettingsStore } from '../../src/main/settings/store'
 import { appSettingsChanged, appSettingsGet, appSettingsSet } from '../../src/shared/ipc/app-settings'
 import { IPC_CHANNEL_PREFIX, type IpcResult } from '../../src/shared/ipc/channels'
-import { AUTOPILOT_BUDGET_DEFAULTS, autopilotBudgetOf, autopilotRunOf, autoCompactWindowChosen, autoUpdateOf, BROWSER_SLEEP_DEFAULTS, installAtWaveBoundaryOf, browserSleepOf, clampScale, clampSidebarWidth, DEFAULT_APP_SETTINGS, epicsOlderAfterOf, liveSummaryOf, prInboxDigestOf, prInboxNotifyOf, productSessionSplitOf, SESSION_ARCHIVE_DEFAULTS, sessionArchiveOf, SIDEBAR_WIDTH_DEFAULT, SIDEBAR_WIDTH_MAX, SIDEBAR_WIDTH_MIN, sidebarWidthOf, type AppSettings, viewButtonsOf } from '../../src/shared/settings/app-settings'
+import { AUTOPILOT_BUDGET_DEFAULTS, autopilotBudgetOf, autopilotRunOf, autoCompactWindowChosen, autoUpdateOf, BROWSER_SLEEP_DEFAULTS, installAtWaveBoundaryOf, browserSleepOf, clampScale, clampSidebarWidth, DEFAULT_APP_SETTINGS, epicsOlderAfterOf, liveSummaryOf, prInboxDigestOf, prInboxNotifyOf, productSessionSplitOf, PROJECT_PANEL_WIDTH_DEFAULT, PROJECT_PANEL_WIDTH_MAX, PROJECT_PANEL_WIDTH_MIN, projectPanelOf, SCHEDULE_THRESHOLD_DEFAULTS, scheduleThresholdsOf, SESSION_ARCHIVE_DEFAULTS, sessionArchiveOf, SIDEBAR_WIDTH_DEFAULT, SIDEBAR_WIDTH_MAX, SIDEBAR_WIDTH_MIN, sidebarWidthOf, type AppSettings, viewButtonsOf } from '../../src/shared/settings/app-settings'
 import { DEFAULT_VIEW_BUTTONS } from '../../src/shared/layout/view-buttons'
 import { removeTestTree } from '../remove'
 
@@ -282,6 +282,53 @@ describe('AppSettingsStore', () => {
     expect(settings.sidebar.width).toBe(read)
   })
 
+  it('the Project panel (worfy-project-panel ticket 03): absent until chosen; width and fold merge apart, the width clamped, null takes it back; a fresh store reads both', () => {
+    const file = freshFile()
+    const store = new AppSettingsStore(file)
+    expect(store.get().projectPanel).toBeUndefined()
+    expect(projectPanelOf(store.get())).toStrictEqual({ width: PROJECT_PANEL_WIDTH_DEFAULT, collapsed: false })
+    expect(store.set({ projectPanel: { width: 520 } }).projectPanel).toStrictEqual({ width: 520 })
+    // The fold leaves the width as it was.
+    const folded = store.set({ projectPanel: { collapsed: true } })
+    expect(folded.projectPanel).toStrictEqual({ width: 520, collapsed: true })
+    expect(folded.revision).toBe(2)
+    // The same choice again changes nothing, so nothing is written.
+    expect(store.set({ projectPanel: { width: 520, collapsed: true } }).revision).toBe(2)
+    // Read back by a fresh store: the next start of worfy.
+    expect(projectPanelOf(new AppSettingsStore(file).get())).toStrictEqual({ width: 520, collapsed: true })
+    expect(store.set({ projectPanel: { width: 100 } }).projectPanel?.width).toBe(PROJECT_PANEL_WIDTH_MIN)
+    expect(store.set({ projectPanel: { width: 9999 } }).projectPanel?.width).toBe(PROJECT_PANEL_WIDTH_MAX)
+    expect(store.set({ projectPanel: { width: 400.6 } }).projectPanel?.width).toBe(401)
+    const reset = store.set({ projectPanel: { width: null, collapsed: false } })
+    expect(reset.projectPanel).toStrictEqual({ collapsed: false })
+    expect(JSON.parse(readFileSync(file, 'utf8')).projectPanel).toStrictEqual({ collapsed: false })
+  })
+
+  it.each([
+    ['no Project panel at all', {}, { width: 320, collapsed: false }],
+    ['a fold but no width', { projectPanel: { collapsed: true } }, { width: 320, collapsed: true }],
+    ['a width saved at the former default, 400 px', { projectPanel: { width: 400 } }, { width: 400, collapsed: false }],
+  ])('a file with %s (ADR-0119, Amendment 2026-12-04): the default width is 320 px, a saved width stays as saved', (_name, fields, panel) => {
+    const file = freshFile()
+    writeFileSync(file, JSON.stringify({ interfaceScale: 1, ...fields, revision: 4 }))
+    expect(projectPanelOf(new AppSettingsStore(file).get())).toStrictEqual(panel)
+  })
+
+  it.each([
+    ['narrower than the least', { width: 100, collapsed: true }, { width: PROJECT_PANEL_WIDTH_MIN, collapsed: true }],
+    ['a width of the wrong type', { width: 'wide', collapsed: true }, { collapsed: true }],
+    ['a fold of the wrong type', { width: 500, collapsed: 'yes' }, { width: 500 }],
+    ['not an object', 'wide', undefined],
+  ])('a Project panel in the file that is %s reads clamped, or as not chosen, and the rest of the file is read', (_name, projectPanel, read) => {
+    const file = freshFile()
+    mkdirSync(join(file, '..'), { recursive: true })
+    writeFileSync(file, JSON.stringify({ interfaceScale: 1.3, projectPanel, revision: 5 }))
+    const settings = new AppSettingsStore(file).get()
+    expect(settings.interfaceScale).toBe(1.3)
+    expect(settings.revision).toBe(5)
+    expect(settings.projectPanel).toStrictEqual(read)
+  })
+
   it('clampSidebarWidth keeps a width within its bounds, in whole pixels; a number that is none falls back to the default', () => {
     expect([SIDEBAR_WIDTH_MIN, SIDEBAR_WIDTH_DEFAULT, SIDEBAR_WIDTH_MAX]).toEqual([220, 264, 640])
     expect(clampSidebarWidth(219)).toBe(220)
@@ -515,6 +562,42 @@ describe('AppSettingsStore', () => {
     expect(autopilotBudgetOf(new AppSettingsStore(outside).get())).toEqual({ enabled: false, reservePercent: 15 })
   })
 
+  it('the Limits thresholds of scheduled runs (worfy-schedules ticket 04): an older file gives the defaults, 80 % and the week off; a choice is kept field by field, one outside the bounds in the file reads as not chosen', () => {
+    const file = freshFile()
+    mkdirSync(join(file, '..'), { recursive: true })
+    writeFileSync(file, JSON.stringify({ interfaceScale: 1.2, revision: 4 }))
+    const store = new AppSettingsStore(file)
+    expect(store.get()).not.toHaveProperty('scheduleLimits')
+    expect(scheduleThresholdsOf(store.get())).toEqual({ fiveHour: 80, week: null })
+    expect(SCHEDULE_THRESHOLD_DEFAULTS).toEqual({ fiveHour: 80, week: null })
+
+    expect(store.set({ scheduleLimits: { week: 90 } })).toMatchObject({ scheduleLimits: { week: 90 }, revision: 5 })
+    expect(JSON.parse(readFileSync(file, 'utf8')).scheduleLimits).toStrictEqual({ week: 90 })
+    expect(store.set({ scheduleLimits: { fiveHour: 65 } }).scheduleLimits).toStrictEqual({ fiveHour: 65, week: 90 })
+    expect(store.set({ interfaceScale: 1.3 }).scheduleLimits).toStrictEqual({ fiveHour: 65, week: 90 })
+    // Off again is a choice too, not a field left out.
+    expect(store.set({ scheduleLimits: { week: null } })).toMatchObject({ scheduleLimits: { fiveHour: 65, week: null }, revision: 8 })
+    const reread = new AppSettingsStore(file).get()
+    expect(reread.scheduleLimits).toStrictEqual({ fiveHour: 65, week: null })
+    expect(scheduleThresholdsOf(reread)).toEqual({ fiveHour: 65, week: null })
+    // The same choice again changes nothing.
+    expect(store.set({ scheduleLimits: { fiveHour: 65, week: null } }).revision).toBe(8)
+
+    for (const [written, kept] of [
+      [{ fiveHour: 0, week: 101 }, undefined],
+      [{ fiveHour: '80', week: 70 }, { week: 70 }],
+      [{ fiveHour: 100, week: 1.5 }, { fiveHour: 100 }],
+      ['80', undefined],
+    ] as const) {
+      const outside = freshFile()
+      mkdirSync(join(outside, '..'), { recursive: true })
+      writeFileSync(outside, JSON.stringify({ interfaceScale: 1.1, scheduleLimits: written }))
+      const read = new AppSettingsStore(outside).get()
+      expect(read.interfaceScale, JSON.stringify(written)).toBe(1.1)
+      expect(read.scheduleLimits, JSON.stringify(written)).toStrictEqual(kept)
+    }
+  })
+
   it('the default Run mode and the Start window (worfy-resource-planner ticket 04): an older file gives none chosen; a choice is kept field by field and outlives the budget switch', () => {
     const file = freshFile()
     mkdirSync(join(file, '..'), { recursive: true })
@@ -651,7 +734,7 @@ describe('AppSettingsStore', () => {
     expect(store.get()).not.toHaveProperty('viewButtons')
     expect(viewButtonsOf(store.get())).toEqual(DEFAULT_VIEW_BUTTONS)
 
-    const moved = { header: ['canvas', 'session', 'history'], rail: ['pull-requests', 'acceptance'], footer: ['pipeline'] } as const
+    const moved = { header: ['canvas', 'session', 'history'], rail: ['pull-requests', 'acceptance'], footer: ['pipeline', 'schedules'] } as const
     const changed: AppSettings[] = []
     store.on('changed', (settings) => changed.push(settings))
     expect(store.set({ viewButtons: { header: [...moved.header], rail: [...moved.rail], footer: [...moved.footer] } })).toMatchObject({ viewButtons: moved, revision: 3 })
@@ -664,7 +747,7 @@ describe('AppSettingsStore', () => {
 
     // A layout a window sends is repaired too: a repeat is dropped, a button left out goes back to its zone.
     expect(store.set({ viewButtons: { header: ['history', 'history'], rail: [], footer: ['canvas'] } })).toMatchObject({
-      viewButtons: { header: ['history', 'session'], rail: ['pull-requests', 'acceptance'], footer: ['canvas', 'pipeline'] },
+      viewButtons: { header: ['history', 'session'], rail: ['pull-requests', 'acceptance'], footer: ['canvas', 'pipeline', 'schedules'] },
       revision: 5,
     })
     // Reset layout: the field goes, the default is in force, the revision grows; null once more changes nothing.
@@ -683,9 +766,9 @@ describe('AppSettingsStore', () => {
     const others = { interfaceScale: 1.3, sidebar: { collapsed: { epics: true }, visible: { normal: false, focus: true } }, memoryIndicator: false, prInboxNotify: false, revision: 7 }
     const cases: [unknown, unknown][] = [
       // A build newer than this one: a view this one does not know.
-      [{ header: ['canvas', 'timeline'], rail: ['session', 'pull-requests', 'acceptance'], footer: ['pipeline', 'history'] }, { header: ['canvas'], rail: ['session', 'pull-requests', 'acceptance'], footer: ['pipeline', 'history'] }],
+      [{ header: ['canvas', 'timeline'], rail: ['session', 'pull-requests', 'acceptance'], footer: ['pipeline', 'history'] }, { header: ['canvas'], rail: ['session', 'pull-requests', 'acceptance'], footer: ['pipeline', 'history', 'schedules'] }],
       // A repeat, an id of the wrong type, a button missing.
-      [{ header: ['canvas', 'canvas', 3], rail: ['acceptance'], footer: ['history', 'session'] }, { header: ['canvas'], rail: ['acceptance', 'pull-requests'], footer: ['history', 'session', 'pipeline'] }],
+      [{ header: ['canvas', 'canvas', 3], rail: ['acceptance'], footer: ['history', 'session'] }, { header: ['canvas'], rail: ['acceptance', 'pull-requests'], footer: ['history', 'session', 'pipeline', 'schedules'] }],
       // The wrong shape: the default layout.
       ['header', DEFAULT_VIEW_BUTTONS],
       [null, DEFAULT_VIEW_BUTTONS],
@@ -923,6 +1006,15 @@ describe('appSettings channels', () => {
     expect(await call('appSettings.get')).toMatchObject({ ok: true, value: { autopilotBudget: { enabled: true, reservePercent: 50 } } })
   })
 
+  it('appSettings.set takes the Limits thresholds of scheduled runs within 1–100, the week off too, and refuses the others (worfy-schedules ticket 04)', async () => {
+    const call = await windowCaller()
+    expect(await call('appSettings.set', { scheduleLimits: { fiveHour: 1, week: 100 } })).toMatchObject({ ok: true, value: { scheduleLimits: { fiveHour: 1, week: 100 } } })
+    for (const outside of [{ fiveHour: 0 }, { fiveHour: 101 }, { fiveHour: 80.5 }, { fiveHour: null }, { week: 0 }, { week: 101 }, { week: 'off' }]) {
+      expect((await call('appSettings.set', { scheduleLimits: outside })).ok, JSON.stringify(outside)).toBe(false)
+    }
+    expect(await call('appSettings.set', { scheduleLimits: { week: null } })).toMatchObject({ ok: true, value: { scheduleLimits: { fiveHour: 1, week: null } } })
+  })
+
   it('appSettings.set takes the Run mode and the Start window by whole hours, and refuses a mode it does not know, an hour off 0–23 and edges that meet (worfy-resource-planner ticket 04)', async () => {
     const call = await windowCaller()
     expect(await call('appSettings.set', { autopilotRun: { mode: 'start-window', windowFrom: 22, windowTo: 6 } })).toMatchObject({ ok: true, value: { autopilotRun: { mode: 'start-window', windowFrom: 22, windowTo: 6 } } })
@@ -935,7 +1027,7 @@ describe('appSettings channels', () => {
 
   it('appSettings.set takes a whole View button layout and null, and refuses an unknown id or a zone missing (worfy-layout ticket 02)', async () => {
     const call = await windowCaller()
-    const layout = { header: ['session'], rail: ['canvas', 'pull-requests', 'acceptance'], footer: ['history', 'pipeline'] }
+    const layout = { header: ['session'], rail: ['canvas', 'pull-requests', 'acceptance'], footer: ['history', 'pipeline', 'schedules'] }
     expect(await call('appSettings.set', { viewButtons: layout })).toMatchObject({ ok: true, value: { viewButtons: layout } })
     for (const refused of [{ ...layout, header: ['session', 'timeline'] }, { header: ['session'], rail: [] }, 'default', []]) {
       expect((await call('appSettings.set', { viewButtons: refused })).ok, JSON.stringify(refused)).toBe(false)

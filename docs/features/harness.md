@@ -367,8 +367,8 @@ in Codex's Full access too ([ADR-0115](../adr/0115-harness-guarantees-in-hook-an
   and the Edit profile form shows it read only ([Projects](projects.md)). The trail of the Ticket on the tip of the base
   branch decides, never the branch itself: a PR cannot give itself the right. The guard refuses a Subagent's edit
   outside the trail with the next step ("write the need into your report; the Orchestrator adds the path to the
-  trail"); `land` holds a PR with such a path, and a PR that adds a verification path to a trail waits for the owner's
-  click ([Gate](gate-and-github.md)). The same check refuses a Subagent's `ticket mark` and any agent Session's
+  trail"); `land` holds a PR with such a path, and a PR that adds a verification path to a trail, or changes
+  one by a trail entry that came without the owner's mark, waits for the owner's click ([Gate](gate-and-github.md)). The same check refuses a Subagent's `ticket mark` and any agent Session's
   `profile-set` of the fields the merge condition depends on.
 - **Protected areas.** The guard refuses a write or a removal in the areas of the hard deny of the approval policy
   ([Auto-approval](auto-approval.md)): `~/.claude`, `~/.codex`, the secrets and shell rc files of the home folder,
@@ -388,6 +388,17 @@ in Codex's Full access too ([ADR-0115](../adr/0115-harness-guarantees-in-hook-an
   Ticket 15 of `worfy-harness-eval`: the paid cases keep only what takes a model, what the agent does after a refusal
   (`harness/evals/guard-after-refusal/`) and after the Stop hook held its turn on a red Gate
   (`harness/evals/stop-after-red-gate/`).
+
+**A wait does not hold the turn.** The orchestrator's wait for CI, for a lock or for `land --watch` is a background
+command: the turn ends, the person can write, and the end of the command arrives as a notification that starts the next
+turn. The skills say so at each wait, with the limit of the command (`timeout`, 2 hours at most) and what to do when the
+Session died meanwhile: start the same command again. A wait that prints while it lasts (`gh run watch`, a loop with an
+`echo`) may take the 2 hours; a silent one (`land --watch`, the main-branch lock) has a limit under an hour and is started
+again after it, since an Autopilot run stops on a background command that is silent for an hour. On Claude Code the guard refuses the main
+Session the forms of a foreground wait that it knows, listed on [Hooks](skills-agents-and-hooks.md#hooks); another form
+passes it. It refuses nothing in a headless `claude -p`, in any version: before Claude Code 2.1.292 such a run stopped a
+background command when its turn ended, so there, and on Codex, which has no background call, a command waits in the
+turn.
 
 The full rules of each guard section, their rule ids and what each one lets through are on
 [Hooks](skills-agents-and-hooks.md#hooks). Each refusal is a line of the refusal log, which an Autopilot run copies

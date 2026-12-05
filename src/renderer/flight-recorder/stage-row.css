@@ -1,0 +1,116 @@
+/* The row of Stages with arcs (StageRow.tsx; worfy-ticket-path ticket 02): boxes of a fixed width the arcs are
+   drawn from, on worfy's tokens. A Stage's dot has the Stepper's colours (pipeline/stepper.css): passed — the ready
+   dot, the Stage the Ticket stands on last — the working dot and colours, with a word beside. The arcs, their counts
+   and the reasons have the Stepper's rework colours (the ↺ flag). Wider than its place, the row scrolls sideways. */
+.w-stage-row {
+  margin-top: var(--space-2);
+  font-size: var(--text-11);
+  line-height: 15px;
+  color: var(--text);
+}
+.w-stage-row__track {
+  overflow-x: auto;
+}
+.w-stage-row__stages {
+  display: flex;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.w-stage-row__stage {
+  flex: none;
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  padding: 4px 6px;
+  border: 1px solid var(--border-strong);
+  border-radius: 6px;
+  background: var(--surface);
+}
+.w-stage-row__stage[data-state='current'] {
+  border-color: var(--working-dot);
+  background: var(--working-bg);
+}
+.w-stage-row__name {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--text-secondary);
+  overflow-wrap: anywhere;
+}
+.w-stage-row__stage[data-state='current'] .w-stage-row__name {
+  color: var(--working-text);
+  font-weight: 600;
+}
+.w-stage-row__dot {
+  flex: none;
+  box-sizing: border-box;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  border: 1px solid var(--ready-dot);
+  background: var(--ready-dot);
+}
+.w-stage-row__stage[data-state='current'] .w-stage-row__dot {
+  border-color: var(--working-dot);
+  background: var(--working-dot);
+}
+.w-stage-row__time {
+  font-size: var(--text-12);
+}
+.w-stage-row__tries {
+  color: var(--text-muted);
+}
+.w-stage-row__ci {
+  color: var(--text-secondary);
+}
+.w-stage-row__here {
+  color: var(--working-text);
+}
+.w-stage-row__arcs {
+  display: block;
+  overflow: visible;
+}
+.w-stage-row__arc,
+.w-stage-row__head {
+  fill: none;
+  stroke: var(--blocked-ring);
+}
+.w-stage-row__head {
+  stroke-width: 2;
+}
+.w-stage-row__count-bg {
+  fill: var(--blocked-bg);
+}
+.w-stage-row__count {
+  fill: var(--blocked-text);
+  font-size: var(--text-11);
+  font-variant-numeric: tabular-nums;
+}
+.w-stage-row__reasons {
+  margin: 2px 0 0;
+  padding: 0;
+  list-style: none;
+  color: var(--blocked-text);
+}
+.w-stage-row__none {
+  margin: 2px 0 0;
+  color: var(--text-muted);
+}
+/* The rows of the Tickets that went back, in the tab Rounds of «Where the Limits went» (LimitsBlock.tsx). */
+.w-fr-limits__stage-rows {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  margin-top: var(--space-2);
+}
+/* Words for a screen reader only: the «×N» on screen says the same. */
+.w-stage-row__sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
