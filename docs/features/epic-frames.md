@@ -27,6 +27,15 @@ Level 1 has the chip "Ready wave · N" when N Tickets are ready, and a ready Tic
 wide and at least 138 tall, as tall as its content. Columns are 24 apart and rows 12. Double click on a Ticket opens
 focus mode.
 
+**The agent's status line on a Ticket.** While an agent works on a Ticket, its card shows that agent's status line
+under the title: what it does now and how long this step has taken, `Running pnpm test · 12 s`. The agent is the
+Session or Subagent bound to the Ticket by a Binding, in any mode: an Autopilot run, a Wave run by hand, Ship ticket or a
+Session bound by hand. With two agents at work, an implementer and a reviewer for example, the card shows the line whose
+step began later and `+1`. With none, or with only a Session that worfy does not run, there is no line. The line is one
+line cut to the card's width, with the whole text in its tooltip. Only a card with a line is taller, by 20 pixels, so the
+frame lays out its cards again when a line appears or goes, not at each step. The rest is on
+[Workflow](workflow.md#the-agents-line-on-the-card).
+
 **Done stack.** The Done column label has a toggle. Opening the stack moves neither an open Ticket nor the strip. It is
 a view state: it is not saved and is not in undo. Esc with nothing selected, no dialog or menu open, and not in a text
 field folds the stack opened last. Under the [focus mode](focus-mode.md) layer it folds nothing and the stack stays open; what
@@ -84,6 +93,8 @@ screens show one Project with the same places ([ADR-0075](../adr/0075-epic-frame
 | `src/renderer/canvas/elk/client.ts`, `src/renderer/canvas/elk/layout.ts` | The ELK requests and the Web Worker's work |
 | `src/renderer/canvas/nodes/EpicFrameNode.tsx`, `src/renderer/canvas/epic-frame.css` | The frame |
 | `src/renderer/canvas/edges/blocking.ts`, `src/renderer/canvas/edge-types/RoutedEdge.tsx` | The `Blocked by` lines |
+| `src/renderer/canvas/ticket-agent-line.ts`, `src/renderer/canvas/sources/workflow-bindings.ts` (`ticketAgentsOf`), `src/renderer/canvas/nodes/TicketNode.tsx` | The agent's status line on a Ticket: the agents bound to it, which of them works, the line and `+N` |
+| `src/renderer/canvas/ticket-card.ts` (`AGENT_LINE`), `src/renderer/canvas/epic-layout.ts` (`agentLines`) | The room of that line, given only to the cards that have one now |
 
 **Data flow.** The workflow model reaches `sources/epics.ts`. Synchronous `layoutEpic` draws Tickets by number with
 straight lines until ELK has its first answer. While a newer request is out, the earlier places are kept and a new
@@ -98,6 +109,8 @@ Nodes.
 - `test/unit/epic-canvas.test.tsx`, `test/unit/elk-client.test.tsx`: frames from the workflow, ELK requests and
   failures.
 - `test/e2e/epic-frame.spec.ts`, `test/e2e/epic-columns.spec.ts`, `test/e2e/epic-frame-undo.spec.ts`: on a real window.
+- `test/unit/ticket-card.test.tsx`: the agent's status line on a card (one agent, two, none), its room and the layout;
+  `test/e2e/ticket-agent-line.spec.ts`: the line on the card of a Ticket shipped by hand, then of a Ticket bound by hand.
 
 ## Done shelf
 

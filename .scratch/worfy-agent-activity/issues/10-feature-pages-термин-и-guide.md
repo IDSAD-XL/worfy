@@ -1,7 +1,8 @@
 # 10 — Feature pages EN и RU (Sessions, Product Session, Epic frames), термины в глоссарии, статья Guide
 
 Type: task
-Status: open
+Status: claimed 2026-12-05T02:07Z
+Branch: worfy-agent-activity/10
 Blocked by: 03, 04, 05, 06, 08
 Source: [spec.md](../spec.md), «Ticket-ы», 10; «Слова» (строка статуса, шаг, Context Map); «Решение»; «Решено
 советником»; «Волны», Wave 5

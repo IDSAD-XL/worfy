@@ -560,6 +560,17 @@ When that Project cannot be opened, an error toast says why.
 - **worfy is a view.** A Session runs with the user's own settings, `CLAUDE.md` and hooks, and worfy keeps its own state only
   in its data folder ([ADR-0002](../adr/0002-worfy-is-a-view-over-the-workflow.md),
   [ADR-0005](../adr/0005-worfy-own-state-inventory.md)).
+- **A status line is worked out from the events, not asked for.** One module, `src/renderer/session/agent-status.ts`,
+  takes each new event of a Session and moves the line of its main thread and of each of its Subagents one step
+  (`statusTracker`); it does not walk the list of events again. The window has one clock for every line on screen
+  (`src/renderer/session/window-clock.ts`): it ticks once a second while a line is shown and stops with the last one. No
+  model is asked, so the lines cost no limits.
+- **The Context Map reads the same answer as the meter.** After each answer and each compaction the Claude driver asks
+  Claude Code for `getContextUsage({ detail: 'summary' })` (`src/main/vendors/claude/session.ts`), and
+  `contextBreakdownOf` (`src/shared/vendors/claude/events.ts`) adds the parts of the window to the `context` event: each
+  part by Claude Code's id for it, with its five largest items, and the free space. A colour belongs to a part, not to
+  its place by size (`--context-messages` … `--context-custom-agents` in `src/renderer/theme/tokens.css`). Codex reports
+  the total only, so its `context` event has no parts.
 - **An id arrives late.** A new Session passes its own uuid to Claude Code. A resumed one keeps a temporary `pending-` id until
   `system/init`, and then a `renamed` event moves everything to the real id. Channels accept both. When the real id
   already has live events — a Session started again with `resume`, such as the Orchestrator Autopilot gives back — those
@@ -610,6 +621,8 @@ for a process also asks the system.
 | One Session: states, send, Interrupt, crash | `src/main/agent/session.ts`, `src/main/agent/session/` |
 | A quiet turn: the rule, the signs main reads, the chip and the line with Interrupt and Restart | `src/shared/agent/quiet.ts`, `src/main/agent/session/quiet-signs.ts`, `src/renderer/session/SessionStateChip.tsx`, `src/renderer/session/composer/QuietTurn.tsx` |
 | The status line of a running turn: the Session view and the Session Node | `src/renderer/session/agent-status.ts`, `src/renderer/session/advisor-status.ts` (`advisorLine`), `src/renderer/session/SubagentStatusLine.tsx`, `src/renderer/session/Transcript.tsx`, `src/renderer/canvas/nodes/SessionNode.tsx` |
+| The window's one clock of the status lines, and the form of their time | `src/renderer/session/window-clock.ts`, `src/renderer/session/format.ts` (`stepTime`) |
+| The context meter and the Context Map: the parts in the `context` event, the figures, the popover and the colours of the parts | `src/shared/agent/events.ts` (`contextBreakdownSchema`), `src/shared/vendors/claude/events.ts` (`contextBreakdownOf`), `src/renderer/session/composer/ContextMeter.tsx`, `src/renderer/session/context-map.ts`, `src/renderer/session/ContextMap.tsx`, `src/renderer/session/context-map.css`, `src/renderer/theme/tokens.css` |
 | The registry of live Sessions, the test agent | `src/main/agent/session/registry.ts`, `src/main/agent/app-registry.ts`, `src/main/agent/fake-query.ts` |
 | Query options, MCP and skills lists, autocompact | `src/main/vendors/claude/options.ts`, `src/main/vendors/claude/query.ts` |
 | A side question (`/btw`) | `src/shared/agent/side-question.ts`, `src/main/vendors/claude/side-question.ts`, `src/renderer/session/side-questions.ts`, `src/renderer/session/SideQuestions.tsx` |
@@ -687,6 +700,10 @@ ships without a type), and its answer reaches the windows on `agent.sideAnswer`.
 - `test/unit/move-to-background.test.tsx`, `test/contract/agent-move-to-background.test.ts`,
   `test/contract/move-to-background-sdk.test.ts`: Move to background; the last over the real SDK and a stand-in process.
 - `test/unit/session-store.test.tsx`: the renderer store, its updates per frame and its readers per Session.
+- `test/unit/agent-status.test.tsx`: the status line module and the window's clock; `test/unit/session-status-line.test.tsx`
+  and `test/unit/session-node-product.test.tsx`: the line at the end of the Session view and on the Session Node.
+- `test/unit/claude-events.test.ts`, `test/contract/agent-context-usage.test.ts`: the parts of the `context` event;
+  `test/unit/context-meter.test.tsx`, `test/unit/context-map.test.tsx`: the meter and the Context Map.
 - `test/e2e/session-view.spec.ts`, `test/e2e/session-controls.spec.ts`, `test/e2e/permissions.spec.ts`,
   `test/e2e/session-question.spec.ts`, `test/e2e/session-resume.spec.ts`, `test/e2e/own-sessions.spec.ts`,
   `test/e2e/orchestrator.spec.ts`, `test/e2e/chat-attachments.spec.ts`, `test/e2e/context-meter.spec.ts`.
@@ -735,7 +752,8 @@ Space into its latest steps, up to 10, live: each call with the time it began (`
 status line, and a mark of how it ended — a spinner while it runs, a check when done, a cross on an error, each named for a
 screen reader. With none yet the row says "No steps yet". The row of an Agent call shows the call's input under the steps.
 When the Subagent ends, the row is closed and looks and opens as before. A Session worfy does not hold has no steps to open:
-its Subagent's own transcript, opened from the rail, shows them.
+its Subagent's own transcript, opened from the rail, shows them. In a Codex Session the live call that starts a Subagent is
+a plain tool row, with no line and no steps: that Subagent's line is on its Node and in the rail.
 
 **Status.**
 
@@ -827,5 +845,7 @@ as the one the main process already has, so the main process lists, states and r
 **Main tests.** `test/unit/subagents.test.ts`, `test/contract/claude-home-subagents.test.ts`,
 `test/contract/claude-home-subagents-link.test.ts`, `test/unit/subagent-trees.test.tsx`, `test/unit/subagent-nodes.test.tsx`,
 `test/unit/push-scheduler.test.ts`, `test/unit/pushed-channel.test.tsx`, `test/contract/push-channels.test.ts`,
-`test/e2e/subagent-tree.spec.ts`.
+`test/e2e/subagent-tree.spec.ts`. The status line and the steps of a working Subagent: `test/unit/subagent-nodes.test.tsx`
+(its Node, the rail, its row of the transcript), `test/unit/subagent-steps.test.tsx`, `test/unit/codex-items.test.ts` and
+`test/contract/codex-session.test.ts` (the steps of a Codex Subagent's thread).
 

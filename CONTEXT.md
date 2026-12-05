@@ -321,6 +321,14 @@ _Avoid_: встроенный терминал, консоль, чат-терм�
 Короткие строки о том, что Product Session делает сейчас и зачем; их пишет Haiku по ходу turn-а. Видны только пока идёт ответ, под строкой статуса чата, и уходят, когда ответ пришёл. Это не сообщения чата: в транскрипте и истории Session их нет. Включается переключателем «Live summary while the advisor works» в Settings → Sessions (решение владельца 2026-11-09, ticket worfy-product-session 32).
 _Avoid_: narrator (имя внутри кода, не в UI и не в docs/features), сводка, статус-сообщения, комментарий Haiku
 
+**Status line**:
+Строка статуса — одна строка о том, что агент делает сейчас и сколько идёт этот шаг, например `Editing fold.ts · 12 s`. Шаг — один вызов tool, ответ модели или «Thinking…». Строка есть у Session, которую ведёт worfy (Claude Code или Codex), пока идёт её turn, и у каждого её работающего Subagent-а; карточка Ticket-а показывает строку агента, привязанного к нему Binding-ом. Строка выводится из событий Session, модель о ней не спрашивают (spec worfy-agent-activity, принят владельцем 2026-12-04).
+_Avoid_: статус-сообщение, прогресс-бар, индикатор, Live summary (это строки Haiku под строкой статуса Product Session), chip состояния (это состояние Session: `busy`, `idle`…)
+
+**Context Map**:
+Popover у кольца context meter: из чего состоит контекстное окно Session — сообщения, system tools, memory files, MCP tools, system prompt, skills, custom agents — и сколько токенов занимает каждая часть, а также свободное место и порог autocompact. Числа — после последнего ответа или compaction. Агент, который сообщает только итог, как Codex, разбивки не даёт (spec worfy-agent-activity, вид — вариант A прототипа, решение владельца 2026-12-04).
+_Avoid_: карта контекста, breakdown (это поле события `context`, из которого Context Map берёт части), context meter (это само кольцо)
+
 **Subagent**:
 Агент, которого Session запустила для части работы (например, scout, implementer, reviewer); у него свой транскрипт и итог, и он принадлежит запустившей его Session.
 _Avoid_: субагент, воркер, teammate

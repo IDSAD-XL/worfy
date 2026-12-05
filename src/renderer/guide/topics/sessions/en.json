@@ -1,7 +1,9 @@
 {
   "title": "Sessions",
   "summary": [
-    "A Session is one conversation with Claude Code. worfy runs your Sessions itself, each as a Node on the Canvas, and the Orchestrator is the Project's main Session. Sessions you started in a terminal or Claude desktop show up too, read-only."
+    "A Session is one conversation with Claude Code. worfy runs your Sessions itself, each as a Node on the Canvas, and the Orchestrator is the Project's main Session. Sessions you started in a terminal or Claude desktop show up too, read-only.",
+    "While a turn of a Session worfy runs goes on, a status line says what the agent does now and how long this step has taken, for example \"Running pnpm test · 6 min\". It stands at the end of the Session view and on the Session Node. Each working Subagent has its own on its Node and in the rail. In the Transcript of a Claude Code Session, a working Subagent's row shows its line too and opens into its latest steps. The card of a Ticket shows the line of the agent working on it.",
+    "The ring of the context meter opens the Context Map: what the context window is made of, part by part, in tokens, and how much is left before autocompact."
   ],
   "scene": {
     "description": "Sessions in worfy. On the Canvas lie the Orchestrator, the Project's main Session; a Session, which starts a Subagent shown to its right; and a read-only Session. worfy passes your messages from the Orchestrator and the Session to Claude Code. Claude Code writes each conversation to a file in Claude home and reports the Limits. worfy reads the file, adds the live events and shows both as the Transcript. A terminal or Claude desktop writes its Sessions there too; worfy shows such a Session as a read-only Node, and Resume continues it in worfy once it has finished.",
@@ -37,7 +39,7 @@
       "resume": "Resume, once finished",
       "step1": "You write to a Session from its Node or from the Session view, and worfy passes the message to Claude Code. A message sent during a turn waits in a queue.",
       "step2": "Claude Code writes the conversation to a file in Claude home. worfy reads the file, adds the live events and shows both as the Transcript.",
-      "step3": "A Session can start Subagents. Each one gets a Node to the right of its Session, with its status.",
+      "step3": "A Session can start Subagents. Each one gets a Node to the right of its Session, with its status and, while it works, its status line.",
       "step4": "Sessions started in a terminal or Claude desktop show up as read-only Nodes. Resume continues one in worfy once it has finished.",
       "step5": "Claude Code reports the Limits: how much of your subscription's 5-hour and 7-day windows is used."
     }
@@ -86,7 +88,8 @@
     "text": [
       "Each Session is one long-running query of the Claude Agent SDK in the main process. Its input is a queue, so a new message goes into the running Claude Code process instead of starting another one. Each SDK message becomes AgentEvents, which go to every window on agent.event.",
       "The transcript file is the record, and the renderer store saves nothing. Transcript lines are parsed into the same AgentEvents as the live ones, so one fold draws both. worfy only reads the transcripts in Claude home.",
-      "The Limits merge three sources: each Session's rate_limit_event, the rate_limits that Claude Code gives the status line, and a usage request."
+      "The Limits merge three sources: each Session's rate_limit_event, the rate_limits that Claude Code gives the status line, and a usage request.",
+      "The status lines of Sessions and Subagents are worked out in the renderer from the same AgentEvents, one event at a time, and one clock per window moves their time: no model is asked. The Context Map shows the parts of the window that Claude Code reports with the context figure after each answer and each compaction; Codex reports only the total."
     ],
     "files": {
       "src/main/agent/session.ts": "One Session: its states, send, the queue, Interrupt and a crash",
@@ -100,7 +103,7 @@
     },
     "limits": [
       "A message takes up to 20 attachments. An image may be up to 3.75 MB, and a file copied into the Project's data folder up to 20 MB.",
-      "A Transcript opens on the last 4 MB of its file, and Load earlier reads further back. The renderer keeps the newest 5000 live events of each Session.",
+      "A Transcript opens on the last 4 MB of its file, and Load earlier reads further back. The renderer keeps the newest 5000 live events of each Session, and apart from them the newest 100 events of each Subagent, for 20 Subagents at most.",
       "Only a finished Session can be resumed, because two processes must not write one transcript."
     ]
   }
