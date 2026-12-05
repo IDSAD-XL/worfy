@@ -410,6 +410,7 @@ describe('startWindowsBackground: the app over Electron, the app settings, the S
     const scheduler = new ScheduleScheduler({
       store: scheduleStore(),
       runs: {
+        running: () => false,
         start: (scheduleId, kind, plannedAt) => {
           const line: ScheduledRun = { id: 'run-1', plannedAt, kind, startedAt: Date.now(), endedAt: null, outcome: null, sessionId: null, nodeId: null, worktree: null, branch: null, pr: null }
           return Promise.resolve({ line, ended: new Promise<ScheduledRun>((done) => (end = done)) })

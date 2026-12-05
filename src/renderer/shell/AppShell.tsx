@@ -10,7 +10,7 @@ import { GettingStartedPanel } from '../getting-started/GettingStartedPanel'
 import { GuideHost } from '../guide/GuideHost'
 import { MachineDialogs } from '../machines/MachineDialogs'
 import { PullRequestsView } from '../pr-inbox/PrInboxView'
-import { SchedulesView } from '../schedules/SchedulesView'
+import { SchedulesWithEditor } from '../schedules/ScheduleEditor'
 import { useInterfaceScale } from '../settings/interface-scale'
 import { useAppSettings } from '../settings/useAppSettings'
 import { SettingsDialog } from '../settings/SettingsDialog'
@@ -178,10 +178,10 @@ export function AppShell({ project, canvas, session, pipeline, history, view: co
                 <AcceptanceView />
               </ErrorBoundary>
             </div>
-            {/* The Schedules of every Project (worfy-schedules ticket 07): no Project needed. */}
+            {/* The Schedules of every Project (worfy-schedules ticket 07) and their editor (ticket 08): no Project needed. */}
             <div className="w-shell__view" data-view="schedules" hidden={view !== 'schedules'}>
               <ErrorBoundary scope="view" name="schedules">
-                <SchedulesView />
+                <SchedulesWithEditor />
               </ErrorBoundary>
             </div>
             {/* A Code story (worfy-code-stories ticket 09): openStory (stories/open.ts) opens it, Esc leaves it. */}

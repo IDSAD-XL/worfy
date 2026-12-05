@@ -614,3 +614,149 @@ describe('ScheduleScheduler: 2 hours, three failures', () => {
     expect(store.get(id).paused).toBeNull()
   })
 })
+
+describe('ScheduleScheduler: Run now (worfy-schedules ticket 08)', () => {
+  it('starts a run of kind «run now» at the click, past the pause of the Project, with keep-awake; the dates stay as they were', async () => {
+    const id = scheduleAt(DATE - 5 * HOUR, { projectId: PAUSED_PROJECT })
+    startScheduler()
+    const click = Date.now()
+    await scheduler?.runNow(id)
+    expect(starts).toEqual([[id, 'run now', click]])
+    expect(history(id)[0]).toMatchObject({ kind: 'run now', plannedAt: click, outcome: null })
+    expect(sessions).toHaveLength(1)
+    expect(awake.held).toBe(1)
+    sessions[0]?.emit(turnEnd())
+    await vi.advanceTimersByTimeAsync(0)
+    expect(history(id)[0]?.outcome).toEqual({ kind: 'done' })
+    expect(awake.held).toBe(0)
+    // The date of the rule is the scheduler's still: the paused Project skips it as before.
+    await vi.advanceTimersByTimeAsync(5 * HOUR)
+    expect(history(id)[0]).toMatchObject({ kind: 'scheduled', plannedAt: DATE, outcome: { kind: 'skipped', reason: 'Project is paused' } })
+  })
+
+  it('has the same 2 hours: the turn is interrupted, a minute later the Session stops; Timed out with a notification', async () => {
+    const id = scheduleAt(DATE - 5 * HOUR)
+    startScheduler()
+    await scheduler?.runNow(id)
+    const session = sessions[0]
+    await vi.advanceTimersByTimeAsync(RUN_LIMIT_MS - 1_000)
+    expect(session?.interrupted).toBe(false)
+    await vi.advanceTimersByTimeAsync(1_000)
+    expect(session?.interrupted).toBe(true)
+    expect(session?.closed).toBe(false)
+    await vi.advanceTimersByTimeAsync(TIMEOUT_GRACE_MS)
+    expect(session?.closed).toBe(true)
+    expect(history(id)[0]).toMatchObject({ kind: 'run now', outcome: { kind: 'timed-out' } })
+    expect(notes).toEqual([{ title: 'nightly-audit', body: 'Timed out after 2 hours in demo', sessionId: 'session-1' }])
+    expect(awake.held).toBe(0)
+  })
+
+  it('is refused while a run of the Schedule is under way or waits its turn, for a Schedule that is not Active, and once the scheduler stopped; no line is written', async () => {
+    const id = scheduleAt(DATE - 5 * HOUR)
+    const other = store.create(fields({ name: 'weekly-deps' }), { kind: 'form' }).id
+    let release: () => void = () => undefined
+    startGate = new Promise((done) => (release = done))
+    startScheduler()
+    const first = scheduler?.runNow(id)
+    // Still starting: a second click finds it under way.
+    await expect(scheduler?.runNow(id)).rejects.toThrow('A run of this schedule is under way')
+    release()
+    await first
+    await expect(scheduler?.runNow(id)).rejects.toThrow('A run of this schedule is under way')
+    expect(history(id)).toHaveLength(1)
+    store.pause(other, { kind: 'user' })
+    await expect(scheduler?.runNow(other)).rejects.toThrow('Only an Active schedule runs now')
+    store.resume(other)
+    store.dropConsent(other)
+    await expect(scheduler?.runNow(other)).rejects.toThrow('Only an Active schedule runs now')
+    expect(history(other)).toEqual([])
+    scheduler?.stop()
+    store.accept(other, fields({ name: 'weekly-deps' }), { kind: 'form' })
+    await expect(scheduler?.runNow(other)).rejects.toThrow('worfy is quitting')
+    expect(history(other)).toEqual([])
+    expect(sessions).toHaveLength(1)
+  })
+
+  it('is refused while a run at the Schedule’s date waits its turn in the queue: no «previous run still in progress» line follows', async () => {
+    const first = scheduleAt(DATE - HOUR)
+    const waiting = store.create(fields({ name: 'weekly-deps' }), { kind: 'form' }).id
+    let release: () => void = () => undefined
+    startGate = new Promise((done) => (release = done))
+    startScheduler()
+    await vi.advanceTimersByTimeAsync(HOUR)
+    // The first Session is still starting; the date of the second waits its turn.
+    expect(starts).toEqual([[first, 'scheduled', DATE]])
+    await expect(scheduler?.runNow(waiting)).rejects.toThrow('A run of this schedule is under way')
+    release()
+    await vi.advanceTimersByTimeAsync(0)
+    expect(starts).toEqual([
+      [first, 'scheduled', DATE],
+      [waiting, 'scheduled', DATE],
+    ])
+    expect(history(waiting).map((line) => [line.kind, line.outcome])).toEqual([['scheduled', null]])
+    expect(notes).toEqual([])
+  })
+
+  it('a Run now that waits its turn rejects with the reason once its Schedule is paused or deleted, or worfy quits, meanwhile', async () => {
+    const first = scheduleAt(DATE - HOUR)
+    const paused = store.create(fields({ name: 'weekly-deps' }), { kind: 'form' }).id
+    const deleted = store.create(fields({ name: 'release-notes' }), { kind: 'form' }).id
+    let release: () => void = () => undefined
+    startGate = new Promise((done) => (release = done))
+    startScheduler()
+    const running = scheduler?.runNow(first)
+    const pausedNow = scheduler?.runNow(paused)
+    const deletedNow = scheduler?.runNow(deleted)
+    store.pause(paused, { kind: 'user' })
+    store.remove(deleted)
+    release()
+    await running
+    await expect(pausedNow).rejects.toThrow('paused or deleted before its run started')
+    await expect(deletedNow).rejects.toThrow('paused or deleted before its run started')
+    const late = store.create(fields({ name: 'late-audit' }), { kind: 'form' }).id
+    startGate = new Promise((done) => (release = done))
+    const other = store.create(fields({ name: 'other-audit' }), { kind: 'form' }).id
+    const otherNow = scheduler?.runNow(other)
+    const lateNow = scheduler?.runNow(late)
+    scheduler?.stop()
+    release()
+    await otherNow?.catch(() => undefined)
+    await expect(lateNow).rejects.toThrow('worfy is quitting')
+    expect(history(late)).toEqual([])
+  })
+
+  it('an Error of a run now counts toward the three failures in a row, like a date’s', async () => {
+    const id = scheduleAt(DATE - 5 * HOUR)
+    startScheduler()
+    for (let n = 0; n < 3; n++) {
+      await scheduler?.runNow(id)
+      sessions[n]?.emit(at({ type: 'state', state: 'error', error: 'crashed' }))
+      await vi.advanceTimersByTimeAsync(0)
+    }
+    expect(store.get(id).paused).toEqual({ kind: 'failures' })
+  })
+
+  it('is in flight like a date’s run until it ends; a Run now that starts nothing gives its count back (worfy-schedules ticket 11)', async () => {
+    const id = scheduleAt(DATE - 5 * HOUR)
+    const deleted = store.create(fields({ name: 'release-notes' }), { kind: 'form' }).id
+    const before = scheduledRunsInFlight()
+    startScheduler()
+    await scheduler?.runNow(id)
+    expect(scheduledRunsInFlight() - before).toBe(1)
+    sessions[0]?.emit(turnEnd())
+    await vi.advanceTimersByTimeAsync(0)
+    expect(scheduledRunsInFlight() - before).toBe(0)
+    let release: () => void = () => undefined
+    startGate = new Promise((done) => (release = done))
+    const running = scheduler?.runNow(id)
+    const deletedNow = scheduler?.runNow(deleted)
+    store.remove(deleted)
+    release()
+    await running
+    await expect(deletedNow).rejects.toThrow('paused or deleted before its run started')
+    expect(scheduledRunsInFlight() - before).toBe(1)
+    sessions[1]?.emit(turnEnd())
+    await vi.advanceTimersByTimeAsync(0)
+    expect(scheduledRunsInFlight() - before).toBe(0)
+  })
+})

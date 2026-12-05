@@ -164,3 +164,97 @@
   justify-content: flex-end;
   gap: var(--space-2);
 }
+
+/* ── the editor (ScheduleEditor.tsx, worfy-schedules ticket 08) ── */
+.w-sch-editor {
+  width: 600px;
+}
+.w-sch-editor__title {
+  margin: 0;
+  font-size: var(--text-15);
+  line-height: 20px;
+  font-weight: 600;
+}
+.w-sch-field {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  min-width: 0;
+}
+.w-sch-field__label {
+  padding: 0;
+  font-size: var(--text-12);
+  line-height: 17px;
+  font-weight: 600;
+  color: var(--text-secondary);
+}
+.w-sch-input {
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  padding: var(--space-1) var(--space-2);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-button);
+  background: var(--bg);
+  color: var(--text);
+  font: inherit;
+  font-size: var(--text-13);
+}
+.w-sch-input:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -1px;
+}
+.w-sch-input--mono {
+  font-family: var(--font-mono);
+  font-size: var(--text-12);
+}
+.w-sch-editor__prompt {
+  resize: vertical;
+}
+.w-sch-editor__row {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
+  gap: var(--space-2);
+}
+.w-sch-editor__days,
+.w-sch-editor__limits {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.w-sch-editor__limits {
+  flex-direction: column;
+  align-items: stretch;
+}
+.w-sch-editor__day {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  font-size: var(--text-13);
+}
+.w-sch-editor__next {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--space-2);
+  font-size: var(--text-13);
+}
+.w-sch-editor__dates {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1) var(--space-3);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.w-sch-editor__accept-line {
+  margin: 0;
+  font-size: var(--text-13);
+  line-height: 18px;
+  font-weight: 600;
+  color: var(--blocked-text);
+}

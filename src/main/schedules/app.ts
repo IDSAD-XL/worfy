@@ -26,7 +26,7 @@ const shellGit: GitRun = async (cwd, args) => gitRun((await agentEnv()).env)(cwd
 
 let runs: ScheduledRuns | null = null
 
-/** The scheduled runs of the app; made on first use. Run now (ticket 08) starts its run here too. */
+/** The scheduled runs of the app; made on first use. Run now (ticket 08) reaches them through the scheduler (runScheduleNow). */
 export function appScheduledRuns(): ScheduledRuns {
   runs ??= new ScheduledRuns({
     store: scheduleStore(),
@@ -65,6 +65,18 @@ function projectPaused(projectId: string): boolean {
   return store.find(projectId) !== undefined && readPaused(store.dataDir(projectId))
 }
 
+/** The scheduler of the app while it runs: Run now goes through it, for its queue, keep-awake and 2 hours. */
+let appScheduler: ScheduleScheduler | null = null
+
+/**
+ * Run now of the Schedule (worfy-schedules ticket 08; ScheduleScheduler.runNow): refused while the scheduler does not run —
+ * it did not start, or worfy quits.
+ */
+export function runScheduleNow(scheduleId: string): Promise<void> {
+  if (appScheduler === null) return Promise.reject(new Error('Schedules do not run in this worfy: its scheduler did not start'))
+  return appScheduler.runNow(scheduleId)
+}
+
 /** Starts the scheduler of the app and follows `power`; answers the function that stops both. */
 export function startSchedules(power: PowerEvents): () => void {
   const store = scheduleStore()
@@ -81,6 +93,7 @@ export function startSchedules(power: PowerEvents): () => void {
   })
   const stopPower = followPower(scheduler, power)
   scheduler.start()
+  appScheduler = scheduler
   return () => {
     scheduler.stop()
     stopPower()

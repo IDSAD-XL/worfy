@@ -1,13 +1,30 @@
 // Handlers of the `schedules` domain (src/shared/ipc/schedules.ts; worfy-schedules ticket 03) over the store of
-// src/main/schedules/store.ts.
+// src/main/schedules/store.ts. Run now goes to the scheduler of the app, and «Next runs:» of the editor is counted here by
+// main's clock (worfy-schedules ticket 08).
 //
 // A Linked machine (its calls pass only `schedules.list`, `schedules.history` and, with full access, `schedules.pause`:
 // src/main/link/ipc-adapter.ts) sees the Schedules of the Projects it sees: those of the list that are not kept on this
 // Machine only (`localOnly`, as in `projects.list`). Any other Schedule does not exist for it. The link's own filter
 // reads the Project a call names, and these calls name a Schedule, so the filter is here.
-import { schedulesAccept, schedulesChanged, schedulesCreate, schedulesDelete, schedulesHistory, schedulesList, schedulesPause, schedulesResume, schedulesRunNow, schedulesUpdate, type ScheduleView } from '../../shared/ipc/schedules'
+import {
+  NEXT_RUNS,
+  schedulesAccept,
+  schedulesChanged,
+  schedulesCreate,
+  schedulesDelete,
+  schedulesHistory,
+  schedulesList,
+  schedulesNextRuns,
+  schedulesPause,
+  schedulesResume,
+  schedulesRunNow,
+  schedulesUpdate,
+  type ScheduleView,
+} from '../../shared/ipc/schedules'
+import { nextOccurrences, parseRule } from '../../shared/schedules/recurrence'
 import { pausedFrom, type Schedule, type ScheduledRun } from '../../shared/schedules/schedule'
 import { toEveryWindow } from '../broadcast'
+import { appNow } from '../clock'
 import { isRemoteCall } from '../link/caller'
 import { LinkSender } from '../link/ipc-adapter'
 import { appLinkService } from '../link/service'
@@ -21,6 +38,10 @@ export interface SchedulesDeps {
   projects: () => readonly { readonly id: string; readonly localOnly?: true }[]
   /** The name of the Linked machine with this id. */
   machineName: (machineId: string) => string | undefined
+  /** Run now through the scheduler of the app (runScheduleNow, src/main/schedules/app.ts; ticket 08). */
+  runNow: (scheduleId: string) => Promise<void>
+  /** main's clock (appNow), which «Next runs:» counts from. */
+  now: () => number
 }
 
 /** The handlers over a store; tests pass their own. */
@@ -103,9 +124,15 @@ export function schedulesHandlers(deps: SchedulesDeps): HandlerModule {
       return {}
     }),
 
-    defineHandler(schedulesRunNow, ({ id }) => {
+    defineHandler(schedulesRunNow, async ({ id }) => {
       store().get(id)
-      throw new Error('worfy cannot start scheduled runs yet')
+      await deps.runNow(id)
+      return {}
+    }),
+
+    defineHandler(schedulesNextRuns, ({ rule }) => {
+      const parsed = parseRule(rule)
+      return parsed.ok ? { ok: true as const, dates: nextOccurrences(parsed.rule, deps.now(), NEXT_RUNS) } : parsed
     }),
   ] satisfies HandlerModule
 }
@@ -123,4 +150,7 @@ export default schedulesHandlers({
   store: scheduleStore,
   projects: () => projectStore().list(),
   machineName: (machineId) => appLinkService()?.linkedMachines().find(({ id }) => id === machineId)?.name,
+  // Loaded at the first Run now: the scheduler's module brings the Sessions and the notifications with it.
+  runNow: async (scheduleId) => (await import('../schedules/app')).runScheduleNow(scheduleId),
+  now: appNow,
 })

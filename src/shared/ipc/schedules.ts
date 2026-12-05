@@ -57,8 +57,25 @@ export const schedulesResume = invokeChannel('schedules.resume', byId, done, 'lo
 /** Deletes a Schedule and its history; worktrees and branches stay. Only on the person's click on Delete (Q9). */
 export const schedulesDelete = invokeChannel('schedules.delete', byId, done, 'local')
 
-/** Starts a run now. Refused until worfy starts scheduled runs (worfy-schedules tickets 06 and 08). */
+/**
+ * Starts a run now (worfy-schedules ticket 08): done once its Session started, or its line says why it did not (Limits,
+ * consent). Refused for a Schedule that is not Active or whose run is under way.
+ */
 export const schedulesRunNow = invokeChannel('schedules.runNow', byId, done, 'local')
+
+/** How many dates «Next runs:» of the editor shows. */
+export const NEXT_RUNS = 3
+
+/**
+ * The next dates of a rule the editor holds, after now by main's clock (worfy-schedules ticket 08): main counts them, the
+ * window only shows them. A rule main refuses gets the text the person reads under the field.
+ */
+export const schedulesNextRuns = invokeChannel(
+  'schedules.nextRuns',
+  z.object({ rule: z.unknown() }),
+  z.union([z.object({ ok: z.literal(true), dates: z.array(z.number()).max(NEXT_RUNS) }), z.object({ ok: z.literal(false), error: z.string().min(1) })]),
+  'local',
+)
 
 declare module './channels' {
   interface IpcContract {
@@ -72,5 +89,6 @@ declare module './channels' {
     'schedules.resume': typeof schedulesResume
     'schedules.delete': typeof schedulesDelete
     'schedules.runNow': typeof schedulesRunNow
+    'schedules.nextRuns': typeof schedulesNextRuns
   }
 }

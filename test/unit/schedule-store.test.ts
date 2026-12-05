@@ -580,8 +580,20 @@ describe('the channels', () => {
     { id: 'demo-0000000d', localOnly: true as const },
   ]
 
+  /** The Schedules Run now was asked for, in order; `runNowAnswer` is what it answers. */
+  let ranNow: string[] = []
+  let runNowAnswer: () => Promise<void> = () => Promise.resolve()
+  beforeEach(() => {
+    ranNow = []
+    runNowAnswer = () => Promise.resolve()
+  })
+  const runNow = (id: string): Promise<void> => {
+    ranNow.push(id)
+    return runNowAnswer()
+  }
+
   const handlers = (): HandlerModule =>
-    schedulesHandlers({ store: () => store, projects: () => PROJECTS, machineName: (id) => (id === LINKED ? 'Studio' : undefined) })
+    schedulesHandlers({ store: () => store, projects: () => PROJECTS, machineName: (id) => (id === LINKED ? 'Studio' : undefined), runNow, now: () => clock })
 
   /** A call from a window of this Machine, with the channel's schemas on both sides. */
   async function call(name: string, input: unknown): Promise<unknown> {
@@ -630,13 +642,33 @@ describe('the channels', () => {
     expect((await call('schedules.list', undefined)) as Listed).toMatchObject({ schedules: [{ id: closed, lastRun: null }, { id: open, lastRun: { kind: 'scheduled' } }] })
   })
 
-  it('a Project this Machine does not have is refused, and so is a run until worfy starts them', async () => {
+  it('a Project this Machine does not have is refused', async () => {
     await expect(call('schedules.create', { fields: fields({ projectId: 'gone-0000000c' }), from: FORM })).rejects.toThrow('Project not found')
     const { id } = store.create(fields(), FORM)
     await expect(call('schedules.accept', { id, fields: fields({ projectId: 'gone-0000000c' }), from: FORM })).rejects.toThrow('Project not found')
     await expect(call('schedules.update', { id, fields: { projectId: 'gone-0000000c' } })).rejects.toThrow('Project not found')
-    await expect(call('schedules.runNow', { id })).rejects.toThrow('cannot start scheduled runs yet')
     expect(store.history(id)).toEqual([])
+  })
+
+  it('Run now goes to the scheduler of the app, and its refusal comes back as it is (worfy-schedules ticket 08)', async () => {
+    const { id } = store.create(fields(), FORM)
+    expect(await call('schedules.runNow', { id })).toEqual({})
+    expect(ranNow).toEqual([id])
+    runNowAnswer = () => Promise.reject(new Error('A run of this schedule is under way'))
+    await expect(call('schedules.runNow', { id })).rejects.toThrow('A run of this schedule is under way')
+    // A Schedule this Machine does not have never reaches it.
+    await expect(call('schedules.runNow', { id: randomUUID() })).rejects.toThrow('No schedule with id')
+    expect(ranNow).toEqual([id, id])
+  })
+
+  it('the next three dates of a rule, after now by main’s clock; a rule main refuses gets the text for the person (worfy-schedules ticket 08)', async () => {
+    // 28 November 2026, 11:00 in Berlin: today's 07:40 has passed.
+    expect(await call('schedules.nextRuns', { rule: DAILY })).toEqual({ ok: true, dates: ['2026-11-29T06:40:00Z', '2026-11-30T06:40:00Z', '2026-12-01T06:40:00Z'].map(Date.parse) })
+    clock = Date.parse('2026-11-30T06:00:00Z')
+    expect(await call('schedules.nextRuns', { rule: ONCE })).toEqual({ ok: true, dates: [Date.parse('2026-11-30T06:40:00Z')] })
+    expect(await call('schedules.nextRuns', { rule: OVER })).toEqual({ ok: true, dates: [] })
+    expect(await call('schedules.nextRuns', { rule: { ...DAILY, freq: 'HOURLY', byHour: undefined, byMinute: 0, interval: 0 } })).toMatchObject({ ok: false })
+    expect(await call('schedules.nextRuns', { rule: 'FREQ=MINUTELY' })).toMatchObject({ ok: false, error: expect.any(String) as string })
   })
 
   it('Accept and Pause at once: neither is lost, in either order', async () => {
@@ -703,7 +735,7 @@ describe('the channels', () => {
     for (const [name, expected] of [['x'.repeat(5_000), 'x'.repeat(100)], ['two\nlines', 'two lines'], ['\u0000 ', 'a linked machine'], [undefined, 'a linked machine']] as const) {
       const id = store.create(fields({ name: randomUUID() }), FORM).id
       const ipc = await createLinkIpc({
-        modules: { schedules: () => Promise.resolve(schedulesHandlers({ store: () => store, projects: () => PROJECTS, machineName: () => name })) },
+        modules: { schedules: () => Promise.resolve(schedulesHandlers({ store: () => store, projects: () => PROJECTS, machineName: () => name, runNow, now: () => clock })) },
         isLinked: () => true,
       })
       const peer = new LinkPeer({ machineId: LINKED, describe: () => 'linked', push: () => undefined, local: () => ({ ...MACHINE, protocol: 1, build: '1' }), warn: () => undefined })
