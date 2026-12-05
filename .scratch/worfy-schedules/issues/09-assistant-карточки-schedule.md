@@ -100,10 +100,9 @@ scheduleId, action, fields?}`); вид окна передаёт его как �
 - **Новая карточка редактируется целиком**, карточка «было → станет» — нет: её правит Assistant новой карточкой.
 - **Prompt в ответах tools** — outside text (его писал человек или Assistant); секреты из prompt-а убираются до хранения,
   как у Prepare.
-- **Строка `scripts/e2e-specs.table.json` не добавлена**: guard отказал («verification path, the trail of worfy-schedules 09
-  does not name it»): путь стоял в «Где в коде» уже на main, но на строке-продолжении, которую guard не читает. Docs PR
-  #2706 ставит его отдельным пунктом; строка таблицы ждёт его merge. `schedules-assistant.spec.ts` в CI всё равно идёт:
-  правок путей Assistant-а ни одно правило таблицы не покрывает, такой PR гоняет все spec-и.
+- **Строка `scripts/e2e-specs.table.json` — во втором раунде**: в первом guard отказал («verification path, the trail of
+  worfy-schedules 09 does not name it»): путь стоял в «Где в коде» уже на main, но на строке-продолжении, которую guard не
+  читает. Docs PR #2706 поставил его отдельным пунктом.
 
 Второй раунд (review REJECTED):
 
@@ -113,7 +112,10 @@ scheduleId, action, fields?}`); вид окна передаёт его как �
   (смена имени, смена модели) сначала падали.
 - `schedule_change_propose` с `projectId` другой Machine — test на отказ.
 - Даты tools — по часам правила с его поясом, а не UTC ISO; карточка смены правила показывает три даты нового правила.
-- Строка в `scripts/e2e-specs.table.json` — после merge docs PR #2706.
+- После merge docs PR #2706 правило Schedules view в `scripts/e2e-specs.table.json` получило
+  `test/e2e/schedules-assistant.spec.ts` и пути `src/renderer/assistant/ScheduleProposalCard.tsx` и
+  `src/renderer/schedules/schedule-form.ts`: правка одного `ScheduleEditor.tsx` (или карточки, или формы) теперь гоняет
+  четыре spec-а, с новым. Таблица — verification path: PR ждёт «Allow verification change» владельца.
 
 Осталось: `schedules-assistant.spec.ts` локально не запускался (без локального e2e) — его проверяет CI; `pnpm test` целиком и
-`ci-ok` — CI; строка таблицы e2e — после #2706. Пункты 2 и 3 «Готово, когда» без строк evidence.
+`ci-ok` — CI. Пункты 2 и 3 «Готово, когда» без строк evidence.
