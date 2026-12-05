@@ -36,6 +36,22 @@ line cut to the card's width, with the whole text in its tooltip. Only a card wi
 frame lays out its cards again when a line appears or goes, not at each step. The rest is on
 [Workflow](workflow.md#the-agents-line-on-the-card).
 
+**Returns of an Epic.** The action **Returns** in the header, right of «N sessions» and «Code story», opens a popover
+`Returns · <epic>`: every move of the Epic's Tickets back to an earlier Stage, counted by the pair «from → to». The pair
+seen most often comes first, for example `Agent review → Implementing ×14`, with a bar by its count and, under it, its
+reasons with their counts (`Gate REJECTED 9 · check/windows 5`) and its Tickets (`05×2` for two returns of Ticket 05).
+A line above says how many returns over how many Tickets. Returns seen only as a new commit are not in the pairs: they
+are one line of their own, `New commit · reason unknown ×N`, with their pairs and Tickets. An Epic without returns says
+`No Ticket of this Epic went back to an earlier Stage.` A Ticket whose path was not read, and a source that did not
+answer, are listed under the summary. Red CI is not a return: its runs stay inside CI, in the
+[path of a Ticket](workflow.md#pipeline).
+
+The summary is read only when the popover opens, never polled: `Reading the paths of N Tickets…` shows until main
+answers, and each opening asks again. Paths the reader already holds are taken as they are; the others are read with one
+GitHub search for the PRs of every branch of the Epic, then the CI runs of each branch with a PR, and kept in memory.
+For an Epic of 28 Tickets that is at most 29 `gh` calls when every Ticket has a PR, once. No model is called and
+nothing is written. A window on a Linked machine with read access opens it the same way, from the Project's Machine.
+
 **Done stack.** The Done column label has a toggle. Opening the stack moves neither an open Ticket nor the strip. It is
 a view state: it is not saved and is not in undo. Esc with nothing selected, no dialog or menu open, and not in a text
 field folds the stack opened last. Under the [focus mode](focus-mode.md) layer it folds nothing and the stack stays open; what
@@ -95,6 +111,9 @@ screens show one Project with the same places ([ADR-0075](../adr/0075-epic-frame
 | `src/renderer/canvas/edges/blocking.ts`, `src/renderer/canvas/edge-types/RoutedEdge.tsx` | The `Blocked by` lines |
 | `src/renderer/canvas/ticket-agent-line.ts`, `src/renderer/canvas/sources/workflow-bindings.ts` (`ticketAgentsOf`), `src/renderer/canvas/nodes/TicketNode.tsx` | The agent's status line on a Ticket: the agents bound to it, which of them works, the line and `+N` |
 | `src/renderer/canvas/ticket-card.ts` (`AGENT_LINE`), `src/renderer/canvas/epic-layout.ts` (`agentLines`) | The room of that line, given only to the cards that have one now |
+| `src/renderer/canvas/actions/EpicReturns.tsx`, `src/renderer/canvas/actions/epic-returns.css` | The action Returns and its popover |
+| `src/shared/flight-recorder/epic-returns.ts` | `epicReturns`: the pairs, their reasons and Tickets, and the line of unknown reasons, from the paths. Pure |
+| `src/shared/ipc/epic-returns.ts`, `src/main/ipc/epic-returns.ts`, `src/main/flight-recorder/ticket-path-reader.ts` (`readEpic`) | The channel `epicReturns.read` and the read of every path of an Epic |
 
 **Data flow.** The workflow model reaches `sources/epics.ts`. Synchronous `layoutEpic` draws Tickets by number with
 straight lines until ELK has its first answer. While a newer request is out, the earlier places are kept and a new
@@ -111,6 +130,9 @@ Nodes.
 - `test/e2e/epic-frame.spec.ts`, `test/e2e/epic-columns.spec.ts`, `test/e2e/epic-frame-undo.spec.ts`: on a real window.
 - `test/unit/ticket-card.test.tsx`: the agent's status line on a card (one agent, two, none), its room and the layout;
   `test/e2e/ticket-agent-line.spec.ts`: the line on the card of a Ticket shipped by hand, then of a Ticket bound by hand.
+- `test/unit/epic-returns.test.ts`, `test/unit/epic-returns-action.test.tsx`: the summary of returns and its popover;
+  `test/contract/epic-returns.test.ts`: the read of an Epic's paths on a fake `gh`, and its number of calls;
+  `test/e2e/epic-returns.spec.ts`: the action in the app, with the keyboard and axe.
 
 ## Done shelf
 
