@@ -342,6 +342,15 @@ ends inside a placeholder offers nothing. All of it goes through `local` channel
 shield and pastes as before, and `agent.send` refuses its Masking choices. Session.send still masks the whole message,
 typed text too, by the Project's settings or the shield's choice for it.
 
+**Review sheet of a long paste.** A pasted text of 300 characters or more — a dump, a report — does not go into the
+field at once while the message's Masking turns a category on: a review sheet opens over the composer. On the left
+stands the original with every value Masking finds marked, of every category, the Project's own words included; on the
+right, the text the model gets; at the side, the categories found with their counts. A category turned off or on there
+counts for this paste only, and the right side follows it. "Insert masked" puts the paste in masked by the sheet's
+categories; a value the send would mask but the sheet left open goes in as a placeholder sent as is, so the model gets
+the value and the field still holds no real value. "Insert as is" is the same with every category off: the model gets
+the original. "Cancel" or Esc puts nothing in. A shorter paste goes into the field masked at once, with no sheet.
+
 **Comments on quotes.** In the Session view, text selected inside one agent answer, of Claude Code or Codex, can be
 commented on. A button next to the selection says "Comment ⇧⌘M"; a right click (a two-finger click on a trackpad) opens
 "Comment" and "Copy"; ⇧⌘M (Ctrl+Shift+M) does the same. A selection across two messages says "Select inside one message
@@ -673,7 +682,7 @@ for a process also asks the system.
 | Renderer store, the join of past and live events | `src/renderer/session/store.ts` |
 | Cards | `src/renderer/session/PermissionCard.tsx`, `src/renderer/session/QuestionCard.tsx` |
 | Items under the input field, found by glob | `src/renderer/session/composer/` |
-| Masking in the input field: the shield, its menu, a masked piece's menu, the preview; Send as is opened for the driver only | `src/renderer/session/composer/Masking.tsx`, `src/renderer/session/composer/masking-input.ts`, `src/main/agent/session/masking.ts`, `src/main/agent/session.ts`, `src/main/ipc/agent.ts` |
+| Masking in the input field: the shield, its menu, a masked piece's menu, the preview, the review sheet of a long paste; Send as is opened for the driver only | `src/renderer/session/composer/Masking.tsx`, `src/renderer/session/MaskingSheet.tsx`, `src/renderer/session/composer/masking-input.ts`, `src/main/agent/session/masking.ts`, `src/main/agent/session.ts`, `src/main/ipc/agent.ts` |
 | Nodes | `src/renderer/canvas/nodes/SessionNode.tsx`, `src/renderer/canvas/nodes/OrchestratorNode.tsx`, `src/renderer/canvas/overlays/SessionNodes.tsx` |
 | Autocompact settings | `src/renderer/settings/SessionsSection.tsx`, `src/shared/settings/app-settings.ts` |
 | Notifications | `src/main/notify.ts`, `src/renderer/session/notification-target.ts` |

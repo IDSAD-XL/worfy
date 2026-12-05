@@ -14,7 +14,8 @@ import { CacheLine } from './CacheLine'
 import { dropRefusal } from './chat-drop'
 import { composerItems } from './composer/index'
 import { MaskedPieceMenu, MaskSelection } from './composer/Masking'
-import { insertAt, pieceAt, useInputMasking, useMaskingPreview, type MaskedPiece } from './composer/masking-input'
+import { MaskingSheet } from './MaskingSheet'
+import { insertAt, opensSheet, pieceAt, useInputMasking, useMaskingPreview, type HeldPaste, type MaskedPiece } from './composer/masking-input'
 import { formatSize } from './attachment-format'
 import { clearDraft, useDraft } from './drafts'
 import { composerHint } from './hints'
@@ -67,7 +68,8 @@ import { useSlashMenu } from './SlashMenu'
 // Masking (composer/Masking.tsx, worfy-prompt-privacy ticket 06): a pasted text is masked in main before it is put in,
 // so the field and its draft hold placeholders, not the values; the shield stands on Send. A click on a placeholder
 // opens its menu (Send as is, Always mask), a selection offers Mask, and Preview for the model shows over the field
-// what the driver gets. The send carries the shield's level and the placeholders sent as is, then forgets them.
+// what the driver gets. The send carries the shield's level and the placeholders sent as is, then forgets them. A paste
+// from LONG_PASTE characters opens the review sheet first (MaskingSheet.tsx, ticket 07), which puts it in or nothing.
 
 /** A message as the field sends it. */
 export interface OutgoingMessage {
@@ -217,6 +219,8 @@ export function MessageInput({ nodeId, sessionId, busy, history, recipient, draf
   // The masked piece whose menu is open; it closes when the piece leaves the field.
   const [piece, setPiece] = useState<MaskedPiece | null>(null)
   const openPiece = piece !== null && text.includes(piece.placeholder) ? piece : null
+  // A long paste the review sheet holds (MaskingSheet.tsx): nothing of it is in the field yet.
+  const [held, setHeld] = useState<HeldPaste | null>(null)
 
   // Grows with the text up to MAX_HEIGHT.
   useLayoutEffect(() => {
@@ -405,6 +409,11 @@ export function MessageInput({ nodeId, sessionId, busy, history, recipient, draf
       // selection goes at once; what the person types meanwhile stays, after the paste.
       event.preventDefault()
       const { selectionStart: start, selectionEnd: end } = event.currentTarget
+      // A long one waits in the review sheet, the selection with it: the sheet puts it in, or nothing.
+      if (sessionId !== null && opensSheet(pasted, masking)) {
+        setHeld({ text: pasted, start, end })
+        return
+      }
       if (start !== end) {
         placeCaret.current = start
         setText((current) => current.slice(0, start) + current.slice(end))
@@ -498,6 +507,26 @@ export function MessageInput({ nodeId, sessionId, busy, history, recipient, draf
         </pre>
       </div>
     )
+  const sheet =
+    held === null || sessionId === null ? null : (
+      <MaskingSheet
+        key={held.text}
+        sessionId={sessionId}
+        paste={held}
+        masking={masking}
+        onClose={() => {
+          setHeld(null)
+          field.current?.focus()
+        }}
+        onInsert={(inserted) => {
+          setHeld(null)
+          placeCaret.current = held.start + inserted.length
+          setText((current) => insertAt(current.slice(0, held.start) + current.slice(held.end), held.start, inserted))
+          setAt(null)
+          field.current?.focus()
+        }}
+      />
+    )
   const pieceMenu = openPiece === null ? null : <MaskedPieceMenu key={openPiece.placeholder} piece={openPiece} masking={masking} anchor={field} onClose={() => setPiece(null)} />
   const interruptButton = busy ? (
     <button type="button" className="w-session__button" data-testid="input-interrupt" {...writeAction(readOnly, onInterrupt)}>
@@ -583,6 +612,7 @@ export function MessageInput({ nodeId, sessionId, busy, history, recipient, draf
           {attachments}
           {maskingPreview}
           {pieceMenu}
+          {sheet}
           <div className="w-composer__line" data-line="product">
             {attach}
             {items(productItems)}
@@ -606,6 +636,7 @@ export function MessageInput({ nodeId, sessionId, busy, history, recipient, draf
       <CacheLine sessionId={sessionId} busy={busy} />
       <div className="w-composer__anchor">
         {slash.element}
+        {sheet}
         <div
           className="w-composer__box"
           data-disabled={disabled || undefined}

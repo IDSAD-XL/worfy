@@ -1,0 +1,215 @@
+// The review sheet of a long paste (worfy-prompt-privacy ticket 07; composer/MaskingSheet.tsx, MessageInput.tsx). A
+// paste from LONG_PASTE characters opens the sheet instead of going into the field: the original with what was found
+// marked, the text for the model, the categories with their counts. Behind the window's bridge stands a stand-in of
+// main's handlers of the field's `local` channels over the shared engine and a table in memory, as in
+// masking-input-field.test.tsx; what main itself answers is test/unit/masking-input.test.ts.
+// - A paste of 299 characters goes into the field masked, with no sheet.
+// - A category turned off or on in the sheet changes the text for the model; Insert masked puts the paste in by the
+//   sheet's categories, and a value the send would mask but the sheet left open goes as is.
+// - Insert as is gives the model the original; closing the sheet puts nothing in and asks main nothing.
+// The keys are put together when the test runs: scripts/check-personal.mjs would see a whole one in the file.
+import { act, fireEvent, render, screen, within } from '@testing-library/react'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import type { WorfyBridge } from '../../src/shared/ipc/channels'
+import { CATEGORIES, type MaskingCategory } from '../../src/shared/masking/categories'
+import { maskText, type MaskingSettings } from '../../src/shared/masking/engine'
+import { PlaceholderTable } from '../../src/shared/masking/placeholders'
+import type { ProjectMasking } from '../../src/shared/projects/action-templates'
+import type { OutgoingMessage } from '../../src/renderer/session/MessageInput'
+
+/** A GitHub token of the right shape, made up. */
+const KEY = `gh${'p'}_${'k3L4m5N6'.repeat(5).slice(0, 36)}`
+const EMAIL = 'boris.made-up@example.com'
+const DUMP = ` id | email                     | detail\n----+---------------------------+-------\n  1 | ${EMAIL} | ${KEY}\n(1 row)\n`
+
+/** `DUMP` and a log line after it, `length` characters long. */
+const pasteOf = (length: number): string => `${DUMP}${'2026-12-01 12:00:01 INFO sync done '.repeat(20)}`.slice(0, length)
+
+let project: ProjectMasking
+let table: PlaceholderTable
+let sent: OutgoingMessage[]
+const asked: string[] = []
+
+const only = (categories: readonly MaskingCategory[]): MaskingSettings => ({ level: 'off', categories: Object.fromEntries(categories.map((category) => [category, true])), mode: 'detect' })
+
+/** A stand-in of main's handlers of the field's channels (src/main/ipc/agent.ts). */
+function answer(channel: string, input: Record<string, unknown>): unknown {
+  switch (channel) {
+    case 'agent.maskingInput':
+      return { settings: project, values: table.snapshot().values }
+    case 'agent.maskPaste':
+      return { text: maskText(input.text as string, (input.override as ProjectMasking | undefined) ?? project, table).text }
+    case 'agent.maskReview': {
+      const text = input.text as string
+      const copy = PlaceholderTable.restore(table.snapshot())
+      const place = ({ start, end, category }: { start: number; end: number; category: MaskingCategory }) => ({ start, end, category })
+      return {
+        found: maskText(text, only(CATEGORIES), copy).found.map(place),
+        planned: maskText(text, only(input.categories as MaskingCategory[]), copy).found.map((value) => ({ ...place(value), placeholder: copy.placeholderFor(value.type, value.value) })),
+      }
+    }
+    default:
+      throw new Error(`no ${channel}`)
+  }
+}
+
+beforeEach(() => {
+  vi.resetModules()
+  localStorage.clear()
+  asked.length = 0
+  sent = []
+  project = { level: 'secrets', mode: 'mask' }
+  table = new PlaceholderTable()
+  ;(globalThis as { worfy?: WorfyBridge }).worfy = {
+    invoke: async (channel: string, input: Record<string, unknown>) => {
+      asked.push(channel)
+      try {
+        return Promise.resolve({ ok: true, value: answer(channel, input) })
+      } catch (error) {
+        return Promise.resolve({ ok: false, error: error instanceof Error ? error.message : String(error) })
+      }
+    },
+    on: () => 1,
+    off: () => undefined,
+  } as unknown as WorfyBridge
+})
+
+afterEach(() => {
+  delete (globalThis as { worfy?: WorfyBridge }).worfy
+  vi.restoreAllMocks()
+})
+
+async function mount() {
+  const { MessageInput } = await import('../../src/renderer/session/MessageInput')
+  render(
+    <MessageInput
+      sessionId="s"
+      draft="chat:p-00000001/node-1"
+      busy={false}
+      history={[]}
+      recipient="Session"
+      onSend={(message) => {
+        sent.push(message)
+        return Promise.resolve(null)
+      }}
+      onInterrupt={() => undefined}
+    />,
+  )
+  const field = screen.getByRole('textbox', { name: 'Message Session' }) as HTMLTextAreaElement
+  await vi.waitFor(() => expect(screen.getByTestId('masking-shield')).toBeTruthy())
+  const paste = async (text: string) => {
+    await act(async () => {
+      fireEvent.paste(field, { clipboardData: { files: [], types: ['text/plain'], getData: (type: string) => (type === 'text/plain' ? text : '') } })
+    })
+  }
+  const send = async () => {
+    await act(async () => {
+      fireEvent.keyDown(field, { key: 'Enter' })
+    })
+  }
+  return { field, paste, send }
+}
+
+/** The sheet, once main answered what the paste holds. */
+async function openSheet(): Promise<HTMLElement> {
+  const sheet = await screen.findByRole('dialog', { name: 'Review the paste' })
+  await vi.waitFor(() => expect(within(sheet).getByTestId('masking-sheet-model').textContent).not.toBe(''))
+  return sheet
+}
+
+const model = (sheet: HTMLElement) => within(sheet).getByTestId('masking-sheet-model').textContent ?? ''
+const category = (sheet: HTMLElement, name: string) => within(sheet).getByRole('checkbox', { name: new RegExp(`^${name}`, 'u') }) as HTMLInputElement
+const click = async (element: HTMLElement) => {
+  await act(async () => {
+    fireEvent.click(element)
+  })
+}
+/** The field's text as the driver gets it: the placeholders sent as is opened to their values. */
+const forDriver = (text: string, reveal: readonly string[]) => reveal.reduce((out, placeholder) => out.replaceAll(placeholder, table.valueOf(placeholder) ?? placeholder), text)
+
+describe('a paste shorter than LONG_PASTE', () => {
+  it('opens no sheet: 299 characters go into the field masked at once', async () => {
+    const { field, paste } = await mount()
+    const text = pasteOf(299)
+    expect(text).toHaveLength(299)
+    await paste(text)
+    await vi.waitFor(() => expect(field.value).toContain('‹API_KEY_1›'))
+    expect(screen.queryByRole('dialog', { name: 'Review the paste' })).toBeNull()
+    expect(asked).not.toContain('agent.maskReview')
+  })
+})
+
+describe('the review sheet of a long paste', () => {
+  it('opens at 300 characters: the original marked, the text for the model, the categories with their counts; the field waits', async () => {
+    const { field, paste } = await mount()
+    await paste(pasteOf(300))
+    const sheet = await openSheet()
+    expect(field.value).toBe('')
+    const marks = [...within(sheet).getByTestId('masking-sheet-original').querySelectorAll('mark')]
+    expect(marks.map((mark) => [mark.textContent, mark.dataset.category, mark.dataset.on])).toEqual([
+      [EMAIL, 'contacts', 'false'],
+      [KEY, 'secrets', 'true'],
+    ])
+    expect(model(sheet)).toContain('‹API_KEY_1›')
+    expect(model(sheet)).not.toContain(KEY)
+    expect(model(sheet)).toContain(EMAIL)
+    expect(category(sheet, 'Secrets').checked).toBe(true)
+    expect(category(sheet, 'Contacts').checked).toBe(false)
+    expect(within(sheet).getByTestId('masking-sheet-category-secrets').textContent).toContain('1')
+    expect(within(sheet).getByTestId('masking-sheet-category-contacts').textContent).toContain('1')
+  })
+
+  it('a category turned on or off for this paste changes the text for the model; Insert masked puts it in so', async () => {
+    const { field, paste, send } = await mount()
+    const text = pasteOf(320)
+    await paste(text)
+    const sheet = await openSheet()
+    await click(category(sheet, 'Contacts'))
+    await vi.waitFor(() => expect(model(sheet)).toContain('‹EMAIL_1›'))
+    expect(model(sheet)).not.toContain(EMAIL)
+    await click(category(sheet, 'Secrets'))
+    await vi.waitFor(() => expect(model(sheet)).toContain(KEY))
+    expect(model(sheet)).not.toContain('‹API_KEY_1›')
+    await click(within(sheet).getByRole('button', { name: 'Insert masked' }))
+    await vi.waitFor(() => expect(screen.queryByRole('dialog', { name: 'Review the paste' })).toBeNull())
+    // The key the send would mask stands as a placeholder sent as is; the email is masked though the level leaves it.
+    expect(field.value).toContain('‹API_KEY_1›')
+    expect(field.value).toContain('‹EMAIL_1›')
+    expect(field.value).not.toContain(KEY)
+    expect(screen.getByTestId('masking-count').textContent).toBe('1')
+    await send()
+    expect(sent[0]?.masking).toEqual({ reveal: ['‹API_KEY_1›'] })
+    const driver = forDriver(sent[0]?.text ?? '', sent[0]?.masking?.reveal ?? [])
+    expect(driver).toBe(text.replace(EMAIL, '‹EMAIL_1›'))
+  })
+
+  it('Insert as is gives the model the original: whatever the send would mask goes as is', async () => {
+    const { field, paste, send } = await mount()
+    const text = pasteOf(400)
+    await paste(text)
+    const sheet = await openSheet()
+    await click(within(sheet).getByRole('button', { name: 'Insert as is' }))
+    await vi.waitFor(() => expect(field.value).not.toBe(''))
+    expect(screen.queryByRole('dialog', { name: 'Review the paste' })).toBeNull()
+    expect(screen.queryByTestId('masking-count')).toBeNull()
+    await send()
+    expect(forDriver(sent[0]?.text ?? '', sent[0]?.masking?.reveal ?? [])).toBe(text)
+  })
+
+  it('closed without a choice — Escape or Cancel — puts nothing in and masks nothing', async () => {
+    const { field, paste } = await mount()
+    await paste(pasteOf(300))
+    await openSheet()
+    await act(async () => {
+      fireEvent.keyDown(screen.getByRole('dialog', { name: 'Review the paste' }), { key: 'Escape' })
+    })
+    expect(screen.queryByRole('dialog', { name: 'Review the paste' })).toBeNull()
+    await paste(pasteOf(300))
+    const again = await openSheet()
+    await click(within(again).getByRole('button', { name: 'Cancel' }))
+    expect(screen.queryByRole('dialog', { name: 'Review the paste' })).toBeNull()
+    expect(field.value).toBe('')
+    expect(asked).not.toContain('agent.maskPaste')
+    expect(table.snapshot().values).toEqual({})
+  })
+})

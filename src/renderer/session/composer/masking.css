@@ -158,3 +158,102 @@
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
+
+/* The review sheet of a long paste (MaskingSheet.tsx, ticket 07; variant B of the prototype): over the composer, the
+   categories at the side, the original and the text for the model side by side. */
+.w-masking__sheet {
+  position: absolute;
+  right: 0;
+  bottom: calc(100% + var(--space-2));
+  left: 0;
+  z-index: 20;
+  display: flex;
+  flex-direction: column;
+  height: min(480px, 60vh);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-button);
+  background: var(--surface);
+  box-shadow: var(--shadow-node);
+}
+
+.w-masking__sheet-top,
+.w-masking__sheet-bottom {
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-2);
+}
+
+.w-masking__sheet-top {
+  border-bottom: 1px solid var(--border);
+}
+
+.w-masking__sheet-bottom {
+  justify-content: flex-end;
+  border-top: 1px solid var(--border);
+}
+
+.w-masking__sheet-bottom > .w-masking__note {
+  margin-right: auto;
+}
+
+.w-masking__sheet-mid {
+  display: grid;
+  flex: 1;
+  grid-template-columns: 160px minmax(0, 1fr) minmax(0, 1fr);
+  min-height: 0;
+}
+
+.w-masking__sheet-side {
+  padding: var(--space-2);
+  overflow: auto;
+  border-right: 1px solid var(--border);
+}
+
+.w-masking__sheet-pane {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  min-width: 0;
+  min-height: 0;
+  padding: var(--space-2);
+}
+
+.w-masking__sheet-pane + .w-masking__sheet-pane {
+  border-left: 1px solid var(--border);
+}
+
+.w-masking__sheet-text {
+  flex: 1;
+  margin: 0;
+  overflow: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+/* A value found in the original: filled while its category is on for this paste, outlined while it is off. */
+.w-masking__found {
+  border-radius: 3px;
+  background: none;
+  color: inherit;
+  outline: 1px dashed var(--border-strong);
+}
+
+.w-masking__found[data-on='true'] {
+  background: var(--blocked-bg);
+  color: var(--blocked-text);
+  outline: none;
+}
+
+.w-masking__action--primary {
+  border-color: var(--primary);
+  background: var(--primary);
+  color: var(--primary-text);
+}
+
+.w-masking__action:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
