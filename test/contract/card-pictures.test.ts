@@ -4,7 +4,7 @@
 // shown, one at a time, after load and quiet, by the limit; it lies in the Project data folder and nothing else is
 // written; the page gets no network, no permission, no window, no download and no navigation off its Card; its storage
 // is cleared before and after; two failures leave the tile drawn until the files change.
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, statSync, utimesSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, statSync, utimesSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -27,7 +27,7 @@ interface FakeSession extends SnapshotSession {
   filter: ((details: { url: string }, callback: (response: { cancel: boolean }) => void) => void) | null
   download: ((event: unknown, item: { cancel(): void }) => void) | null
   handler: ((request: Request) => Response | Promise<Response>) | null
-  proxy: string | null
+  proxy: { proxyRules: string; proxyBypassRules: string } | null
 }
 
 function fakeSession(): FakeSession {
@@ -45,7 +45,7 @@ function fakeSession(): FakeSession {
     protocol: { handle: (_scheme, handler) => (session.handler = handler) },
     proxy: null,
     setProxy: (config) => {
-      session.proxy = config.mode
+      session.proxy = config
       return Promise.resolve()
     },
     clearStorageData: () => {
@@ -380,6 +380,33 @@ describe('taken again when the files, the data or the theme change; two failures
     expect(listPictures()).toEqual([cardPictureName('c1', stamp, 'light')])
   })
 
+  it('a window that asks with older data of the same files gets the page; the picture is kept under the version main sees', async () => {
+    const asked = await stampOf('c1')
+    writeFileSync(dataFile('c1'), JSON.stringify({ n: 5 }))
+    utimesSync(dataFile('c1'), new Date(), new Date(Date.now() + 10_000))
+    const now = await stampOf('c1')
+    expect(now.slice(0, 8)).toBe(asked.slice(0, 8))
+    const answer = await pictures.start({ projectId: PROJECT, cardId: 'c1', stamp: asked, theme }, true)
+    if (answer.status !== 'page') throw new Error(`no page: ${answer.status}`)
+    const guest = fakeGuest(session, () => Promise.resolve(picture()))
+    pictures.guestCreated(guest)
+    const taken = pictures.wait(answer.token)
+    guest.emit('did-stop-loading')
+    expect(await taken).toBe(true)
+    expect(listPictures()).toEqual([cardPictureName('c1', now, 'light')])
+  })
+
+  it('worfy’s theme changed before the picture came: it is not kept under the old theme, and is no failure', async () => {
+    const attempt = await takeWith('c1', () => {
+      theme = 'dark'
+      return Promise.resolve(picture())
+    })
+    expect(await attempt.taken).toBe(false)
+    expect(existsSync(picturesDir()) ? listPictures() : []).toEqual([])
+    expect((await pictures.images(PROJECT, [await versionOf('c1')])).get('c1')!.gaveUp).toBe(false)
+    expect(changes).toEqual([])
+  })
+
   it('a page that goes before its picture — the tile left the screen — is no failure of the Card', async () => {
     for (let n = 0; n < 3; n += 1) {
       const attempt = await takeWith('c1', () => new Promise<CapturedPicture>(() => undefined))
@@ -437,7 +464,8 @@ describe('the rights of the snapshot page (Q58)', () => {
   it('no WebRTC past the CSP and the request filter, which do not see it: UDP only through a proxy, and there is none', async () => {
     const { guest } = await takeWith('c1', () => new Promise<CapturedPicture>(() => undefined))
     expect(guest.webrtc).toBe('disable_non_proxied_udp')
-    expect(session.proxy).toBe('direct')
+    // A proxy that answers nothing: TURN over TCP and preconnect reach no host the Card chooses, loopback included.
+    expect(session.proxy).toEqual({ proxyRules: 'socks5://127.0.0.1:9', proxyBypassRules: '<-loopback>' })
   })
 
   it('its storage lives until the picture ends: cleared before the page comes and after it goes', async () => {

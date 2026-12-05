@@ -5,9 +5,10 @@
 // into it: the list, the settings and the data folder of a Project all live under worfy's data root.
 import { createHash } from 'node:crypto'
 import { execFile } from 'node:child_process'
-import { mkdirSync, statSync } from 'node:fs'
+import { mkdirSync, rmSync, statSync } from 'node:fs'
 import { basename, dirname, join, resolve as resolvePath } from 'node:path'
 import { z } from 'zod'
+import { CARD_PICTURES_DIR } from '../../shared/images'
 import type { ProjectsState, ProjectView } from '../../shared/ipc/projects'
 import { harnessScriptEnv, type HarnessScriptEnvSource } from '../harness/script-env'
 import { readJsonFile, writeJsonFile } from '../storage/json-file'
@@ -327,7 +328,8 @@ export class ProjectStore {
   }
 
   /**
-   * Removes the Project from the list; its data folder is kept. With `keepActive` the active
+   * Removes the Project from the list; its data folder is kept, but for its Card pictures, which go
+   * with the Project (ADR-0120, item 7; worfy-results ticket 07). With `keepActive` the active
    * Project may not be removed (a Linked machine does not switch the screens of this Machine,
    * worfy-link ticket 08): that throws, and nothing changes.
    */
@@ -337,6 +339,12 @@ export class ProjectStore {
     if (options.keepActive === true && activeId === id) throw new Error(`${this.get(id).name} is the active Project of this Machine; only its own screen removes it`)
     const rest = projects.filter((project) => project.id !== id)
     this.commit({ projects: rest, activeId: activeId === id ? (rest[0]?.id ?? null) : activeId })
+    try {
+      rmSync(join(this.dataDir(id), CARD_PICTURES_DIR), { recursive: true, force: true, maxRetries: 3 })
+    } catch (error) {
+      // The Project is out of the list all the same; a picture a window still holds open (Windows) stays.
+      console.warn(`[projects] the Card pictures of ${id} could not be deleted`, error)
+    }
   }
 }
 

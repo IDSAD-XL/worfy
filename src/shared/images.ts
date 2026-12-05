@@ -132,6 +132,9 @@ export function evidenceFileUrl(projectId: string, relPath: string, machineLabel
 /** The first part of the store name of a Project's Card pictures: `card-pictures-<project label>`. */
 export const CARD_PICTURES_STORE = 'card-pictures'
 
+/** The folder of a Project's Card pictures, inside its data folder; it goes with the Project (ADR-0120, item 7). */
+export const CARD_PICTURES_DIR = 'card-pictures'
+
 /** The themes of worfy a Card's picture is taken in: one picture of each. */
 export const PICTURE_THEMES = ['light', 'dark'] as const
 export type PictureTheme = (typeof PICTURE_THEMES)[number]

@@ -24,7 +24,7 @@
 import { createHash, randomUUID } from 'node:crypto'
 import { lstat, mkdir, readdir, rename, unlink, writeFile } from 'node:fs/promises'
 import * as nativePath from 'node:path'
-import { CARD_PICTURE_FILE_PATTERN, cardPictureName, PICTURE_STAMP_PATTERN, PICTURE_THEMES, type PictureTheme } from '../../shared/images'
+import { CARD_PICTURE_FILE_PATTERN, CARD_PICTURES_DIR, cardPictureName, PICTURE_STAMP_PATTERN, PICTURE_THEMES, type PictureTheme } from '../../shared/images'
 import type { ResultImage } from '../../shared/results/result'
 import { SNAPSHOT_PARTITION } from '../browser/attach-policy'
 import { CARD_DATA_DIR } from '../cards/data'
@@ -32,8 +32,8 @@ import { cardUrl, createSnapshotCardHandler, CARD_SCHEME, parseCardUrl, projectL
 
 export type PictureImage = Extract<ResultImage, { status: 'picture' }>
 
-/** The folder of the Card pictures, inside a Project's data folder. */
-export const CARD_PICTURES_DIR = 'card-pictures'
+/** The folder of the Card pictures, inside a Project's data folder (src/shared/images.ts). */
+export { CARD_PICTURES_DIR }
 /** How long the page must be quiet — loaded, no new load started — before its picture is taken. */
 export const SNAPSHOT_SETTLE_MS = 1500
 /** The most a page lives, from the window's start to its picture; a page that has not given one by then is a failure. */
@@ -73,6 +73,9 @@ export function cardPictureStamp(changedAt: number, dataChangedAt: number | null
 /** The files part of a stamp: the failures are counted by it, so a change of the data alone does not try again. */
 const filesPart = (stamp: string): string => stamp.slice(0, 8)
 
+/** The proxy of the snapshot session: the discard port of this machine, where nothing answers a SOCKS client. */
+const DEAD_PROXY = 'socks5://127.0.0.1:9'
+
 /**
  * The kept picture of Card `cardId` in `theme` among `names` that shows the files of `stamp`: of `stamp` itself, else of
  * the same files with older data; null when none. A new picture deletes the older ones (keep), so there is one at most.
@@ -96,7 +99,7 @@ export interface SnapshotSession {
   on(event: 'will-download', listener: (event: unknown, item: { cancel(): void }) => void): void
   protocol: { handle(scheme: string, handler: (request: Request) => Response | Promise<Response>): void }
   clearStorageData(): Promise<void>
-  setProxy(config: { mode: 'direct' }): Promise<void>
+  setProxy(config: { proxyRules: string; proxyBypassRules: string }): Promise<void>
 }
 
 /** A picture as Electron's capturePage gives it. */
@@ -289,8 +292,15 @@ export class CardPictures {
       const dataChangedAt = await this.dataChangedAt(request.projectId, request.cardId)
       const stamp = changedAt === null ? null : cardPictureStamp(changedAt, dataChangedAt)
       const dir = this.dir(request.projectId)
-      const kept = keptOfFiles(await readdir(dir).catch(() => [] as string[]), request.cardId, request.stamp, request.theme)
-      if (stamp === null || stamp !== request.stamp || kept === cardPictureName(request.cardId, request.stamp, request.theme) || this.gaveUp(request.projectId, request.cardId, stamp)) {
+      // Only the files part must be the one main sees: a window a list behind on the data alone (a Card that writes its
+      // data often) gets the page all the same, and the picture is of the version main sees now.
+      if (stamp === null || filesPart(stamp) !== filesPart(request.stamp)) {
+        this.job = null
+        return { status: 'skip' }
+      }
+      job.stamp = stamp
+      const kept = keptOfFiles(await readdir(dir).catch(() => [] as string[]), request.cardId, stamp, request.theme)
+      if (kept === cardPictureName(request.cardId, stamp, request.theme) || this.gaveUp(request.projectId, request.cardId, stamp)) {
         this.job = null
         return { status: 'skip' }
       }
@@ -430,6 +440,11 @@ export class CardPictures {
       picture = null
     }
     if (job.ended) return
+    // worfy's theme changed while the page was drawn: the picture is not of `job.theme`, and the Card did not fail.
+    if (this.deps.theme() !== job.theme) {
+      job.end(false, false)
+      return
+    }
     if (picture === null || picture.isEmpty()) {
       job.end(false, true)
       return
@@ -491,8 +506,9 @@ export class CardPictures {
     session.setPermissionCheckHandler(() => false)
     session.webRequest.onBeforeRequest((details, callback) => callback({ cancel: !snapshotRequestAllowed(details.url) }))
     session.on('will-download', (_event, item) => item.cancel())
-    // No proxy: so WebRTC, which may only send UDP through one (guestCreated), sends none.
-    void session.setProxy({ mode: 'direct' }).catch(() => undefined)
+    // A proxy that answers nothing, for loopback too: WebRTC, which may only go through a proxy (guestCreated), and a
+    // preconnect reach no host the Card chooses. The Card's own files are served by the handler, never through it.
+    void session.setProxy({ proxyRules: DEAD_PROXY, proxyBypassRules: '<-loopback>' }).catch(() => undefined)
     session.protocol.handle(CARD_SCHEME, createSnapshotCardHandler(() => this.page()))
     this.guarded = true
     return session
