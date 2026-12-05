@@ -5,7 +5,7 @@ Kind: pr · Epic: worfy-polish · Ticket: 214 · PR: - · Language: ru
 ## 1. Что было не так
 
 `test/e2e/frame-budget.spec.ts` падал на `main` с кадром 200–700 ms при p95 около 34 ms. По логам CI длинный кадр бывает
-во всех трёх частях streaming run-а (Canvas, Session view, Ticket card), а в красных run-ах около 1 % кадров длиннее
+во всех трёх частях streaming run-а (Canvas, Session view, Ticket card), а в красных run-ах до 1 % кадров длиннее
 100 ms. Test печатал только p95, p99 и максимум каждой части, поэтому лог не говорил, чем занят такой кадр. Разовый
 замер в Node самой большой работы renderer-а на этой fixture (ответ `claudeHome.subagentsPushed` о 1700 Subagent-ах,
 около 2.4 MB) дал около 12 ms на ответ: этого мало для 200–700 ms. Причина по коду не доказана, и PR добавляет запись
