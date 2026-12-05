@@ -67,6 +67,7 @@ contract test, 469635698 — панель Needs you). Сценарий расш�
   - evidence: review pass · PR #2680 · - - · 862aef219cb313976e15d40c884175489d71a564
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/frame-budget.test.ts` exit 0 (41 tests; FRAME_BUDGET, judgeFrames and test.setTimeout unchanged by the diff) · mac - · e8741465c872cfcd6d5c0615dbcca20330b01f55
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/frame-budget.test.ts` exit 0 (41 tests; FRAME_BUDGET, judgeFrames and test.setTimeout unchanged by the diff) · mac - · 13aa5113e5a6aac283196694ab13e863ec40e317
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/session-node-views.test.tsx test/unit/frame-budget.test.ts` exit 0 (45 tests; FRAME_BUDGET, judgeFrames and test.setTimeout unchanged by the diff) · mac - · 548185d2912d64222b0c189e67fafa462b510c60
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0; `ci-ok` зелёный на head PR.
   - evidence: ci-check pass · https://github.com/IDSAD-XL/worfy/actions/runs/47537989955/job/145732627560 · ci - · 862aef219cb313976e15d40c884175489d71a564
   - evidence: gate pass · `gate fast` exit 0 · mac - · e8741465c872cfcd6d5c0615dbcca20330b01f55
@@ -138,7 +139,7 @@ renderer-а в этом кадре длиннее 50 ms (render прибавля
 `claudeHome.subagentsPushed` в медленных кадрах нет. Перевод этого ответа на patch-и — PR #2700 (worfy-polish 216), он уже
 в `main`.
 
-**Что добавляет PR: запись CPU.** Пока идёт streaming run, main раз в 250 ms (`CPU_SAMPLE_MS`; в первом раунде 100 ms) берёт `app.getAppMetrics()` и
+**Что добавляет PR: запись CPU.** Пока идёт streaming run, main раз в 100 ms (`CPU_SAMPLE_MS`) берёт `app.getAppMetrics()` и
 запоминает накопленное время CPU каждого процесса (`cumulativeCPUUsage`, не `percentCPUUsage`: его сбрасывает любой
 другой вызов, например индикатор памяти). Строка медленного кадра получает часть
 `cpu over the <N> ms around it: gpu …%, renderer …%, main …%, utility …%` — доля одного ядра у каждого вида процесса между
@@ -161,29 +162,39 @@ compositor-а и растеризации; все низкие — кадр не
 
 **Стоит ли сама запись кадров.** Три попытки из четырёх лежат в разбросе `main` без записи CPU (run 47560449178: max 332.2
 и 300.2, p99 134.3 и 67.6; run-ы из таблицы выше: max 201–685, p99 69–135). Четвёртая (1249.5 ms) совпала со всплеском
-×23 `sessions.changed` и блоком `ledger.read`. Цену `app.getAppMetrics()` на runner-е отдельно никто не мерил, поэтому
-замер стал реже: раз в 250 ms вместо 100 ms.
+×23 `sessions.changed` и блоком `ledger.read`. Цену `app.getAppMetrics()` на runner-е отдельно никто не мерил. Во втором
+раунде замер был реже (250 ms), в третьем снова 100 ms: 35 из 53 медленных кадров длятся 100–200 ms, и при 250 ms
+промежуток вокруг кадра длиннее его до 500 ms, доля каждого процесса размывается в 2–3 раза; а данных, что замер раз в
+100 ms портит кадры, нет.
 
-**Причина, на которую указывают строки, и что она стоит.** Main шлёт окну `sessions.changed` на каждое событие Session
+**Длинные кадры и `sessions.changed`: что строки показывают, а что нет.** Из 18 кадров длиннее 200 ms в run 47567562966
+в 9 нет ни одного `sessions.changed` (216.6, 227.9, 366, 268.7, 301.7, 332.4, 248.4, 215.1 и 216.7 ms); в run 47566927418
+так же (263.2, 265.7, 216.5 ms). Во всех шести красных попытках есть кадр длиннее 200 ms в конце turn-а Session: события
+`tool_result`, `subagent`, `background_tasks`, `result`, renderer занят на 146–211 % ядра. А самые длинные кадры с
+`sessions.changed` (1249.5, 436.3, 400.8, 368.2 ms) идут при renderer-е на 40–45 %: большую часть такого кадра он не
+работал. Поэтому `sessions.changed` не причина кадров дольше 200 ms. Главный открытый кандидат — работа renderer-а в конце
+turn-а Session.
+
+**Лишняя перерисовка, которую убирает PR.** Main шлёт окну `sessions.changed` на каждое событие Session
 Node-а, на каждый text delta тоже (`src/main/agent/node-sessions.ts`, `apply` → `setView` → `publish`), и почти всегда
 меняется только `version`. Session Ship ticket-а — Session Node, её delta идут примерно 25 в секунду. В renderer-е каждый
 такой view создавал новый объект `byNode` в store (`src/renderer/session/node-sessions.ts`, `acceptSessionNodeView`), и
 заново рисовались все, кто следит за views: каждая видимая Ticket card (`useTicketAgentLine` → `useSessionNodeViews`),
 источник Epic-ов Canvas-а (`useTicketsWithAgentLine` в `src/renderer/canvas/sources/epics.ts` заново считает строку агента
 у всех Ticket-ов Project-а), Session Node этой Session, Sessions в sidebar, `NotificationTarget` и `ClaudeServers`. Это
-короткие задачи потока renderer-а по одной на сообщение, десятки в секунду: ровно та картина — blocking 0 ms при занятом
-renderer-е. Что это единственная причина, не доказано: в 25 медленных кадрах `sessions.changed` нет.
+лишняя работа renderer-а на каждый delta, но не доказанная причина кадров дольше 200 ms (выше).
 
-**Исправление (пункт 2).** `acceptSessionNodeView` берёт view, отличающийся от того, что уже есть, только `version`, без
+**Что меняет PR.** `acceptSessionNodeView` берёт view, отличающийся от того, что уже есть, только `version`, без
 нового объекта: двигается только версия Node-а (поле `versions` store-а), `byNode` и сам view остаются теми же, и никто из
 следящих не рисуется заново. Изменившийся view берётся как раньше; старый view (гонка ответа `sessions.views` и события)
 отбрасывается и тогда, когда новее был view без изменений. Test — `test/unit/session-node-views.test.tsx`: 24 view без
 изменений не рисуют заново ни `useSessionNodeViews`, ни `useSessionNodeView`, ни `useSessionNodeViewOf`; до правки красный
-(2 из 3). Мутанты убиты: версия не двигается на view без изменений (гонка), вложенный объект (`restart`) считается
-равным.
+(2 из 3). Ещё один test: изменившийся v3, затем более старый изменившийся v2 — v2 отбрасывается. Мутанты убиты: версия не
+двигается на view без изменений; версия не пишется на изменившемся view; вложенный объект (`restart`) считается равным.
 
-**Что осталось.** Сам main по-прежнему шлёт `sessions.changed` на каждый delta: проверку «view не изменился» в
-`src/main/agent/node-sessions.ts` (`setView`) этот ticket не правит — файла нет в разделе «Где в коде». Блок main 236 ms
-`ledger.read` тоже не тронут. Бюджет 200 ms, судья кадров и timeout-ы не менялись. Записи в `test/perf/known/frames/` нет.
-Хватит ли исправления, скажет следующий macOS run job-а `macos-e2e` на этом PR; если медленные кадры останутся, строки CPU
-и событий покажут, что осталось.
+**Что осталось.** Этот PR убирает только лишние перерисовки на view, где изменилась одна `version`. Кадры дольше 200 ms в
+конце turn-а Session он не трогает, поэтому test `frame-budget` после него, скорее всего, останется красным, и ticket этим
+PR не закрывается: пункт 2 открыт, следующий шаг — работа renderer-а в конце turn-а. Отдельный ticket, не в этом PR: main
+шлёт view на каждое событие Session Node-а (`src/main/agent/node-sessions.ts`, `apply` → `setView` → `publish`), даже когда
+изменилась одна `version`; main должен такой view не слать. Блок main 236 ms `ledger.read` тоже не тронут. Бюджет 200 ms,
+судья кадров и timeout-ы не менялись. Записи в `test/perf/known/frames/` нет.

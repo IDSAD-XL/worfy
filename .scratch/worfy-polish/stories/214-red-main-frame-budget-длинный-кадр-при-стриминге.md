@@ -8,9 +8,12 @@ Kind: pr · Epic: worfy-polish · Ticket: 214 · PR: - · Language: ru
 script-а. blocking 0 ms говорит только, что ни одна задача потока renderer-а не шла 50 ms и дольше. Этот PR сначала
 добавил замер CPU процессов вокруг медленного кадра. CI run 47567562966 на head PR ответил: в 53 медленных кадрах
 renderer занят на 21–211 % одного ядра, процесс GPU — на 1–14 %. Значит, renderer работает короткими задачами (или
-потоками compositor-а и растеризации), а не ждёт GPU. В длинных кадрах много `sessions.changed`: ×23 в кадре 1249.5 ms.
-Main шлёт его на каждое событие Session Node-а, каждый text delta тоже, и почти всегда меняется только `version`. А
-renderer на каждый такой view рисовал заново всё, что следит за views Session Node-ов.
+потоками compositor-а и растеризации), а не ждёт GPU. Причину кадров дольше 200 ms строки не называют: в 9 из 18 таких
+кадров нет `sessions.changed`, а во всех красных попытках есть такой кадр в конце turn-а Session (`tool_result`,
+`subagent`, `result`, renderer на 146–211 %) — это главный открытый кандидат, и этот PR его не трогает. Зато строки
+показали лишнюю работу: main шлёт `sessions.changed` на каждое событие Session Node-а, каждый text delta тоже, почти всегда
+с одной новой `version`, а renderer на каждый такой view рисовал заново всё, что следит за views Session Node-ов. PR
+убирает эти лишние перерисовки; test `frame-budget` после него, скорее всего, останется красным.
 
 - Требование: [Итог, второй раунд](../issues/214-red-main-frame-budget-длинный-кадр-при-стриминге.md#второй-раунд-pr-2702-что-показала-запись-cpu-и-исправление)
 
@@ -38,8 +41,9 @@ export function acceptSessionNodeView(view: SessionNodeView): void {
 - Без него: на каждый text delta Session Ship ticket-а (примерно 25 в секунду) заново рисуются все видимые Ticket card-ы,
   источник Epic-ов Canvas-а (он считает строку агента у всех Ticket-ов Project-а), Session Node и Sessions в sidebar.
 - Требование: [Что строить, пункт 2](../issues/214-red-main-frame-budget-длинный-кадр-при-стриминге.md#что-строить)
-- Риски и пробелы test-ов: что этого хватит, чтобы кадр не уходил за 200 ms, unit test не доказывает: в 25 из 53
-  медленных кадров `sessions.changed` нет. Это скажет macOS run job-а `macos-e2e`. Сравнение `same` рассчитано на простые
+- Риски и пробелы test-ов: кадры дольше 200 ms это не убирает (в 9 из 18 нет `sessions.changed`). Гонку со старым view
+  держат два test-а: после view без изменений и после изменившегося v3 более старый v2 отбрасывается; мутант без записи
+  `versions` на изменившемся view красный. Сравнение `same` рассчитано на простые
   данные (строки, числа, null, вложенные объекты); поле, которое придёт как `undefined` в одном view и отсутствует в
   другом, считается изменением, и view берётся, как раньше.
 
@@ -67,32 +71,33 @@ const sameButVersion = (a: SessionNodeView, b: SessionNodeView): boolean => same
 - Требование: [Что строить, пункт 2](../issues/214-red-main-frame-budget-длинный-кадр-при-стриминге.md#что-строить)
 - Риски и пробелы test-ов: мутант «вложенный объект всегда равен» убит test-ом с двумя разными `restart`.
 
-## 4. Main замеряет CPU процессов, теперь раз в 250 ms
+## 4. Main замеряет CPU процессов раз в 100 ms
 
-Code: `test/e2e/frame-budget.ts:266-271` · key lines: 271
+Code: `test/e2e/frame-budget.ts:266-272` · key lines: 272
 
 ```ts
 /**
  * How often main samples the CPU of the processes while the streaming run is measured; the two samples around a slow
- * frame are at most two intervals longer than the frame. Every 100 ms at first (run 47567562966); 250 ms since, so the
- * sampling, which runs on main's thread, costs less while it still tells a busy renderer from a busy GPU process.
+ * frame are at most two intervals longer than the frame. Most slow frames are 100–200 ms long, so a longer interval
+ * would blur the share of each process two or three times; at 100 ms (run 47567562966) three of four attempts stayed
+ * within the spread of main's runs without the sampling.
  */
-export const CPU_SAMPLE_MS = 250
+export const CPU_SAMPLE_MS = 100
 ```
 
 - Что делает: `watchCpuInMain` в main берёт `app.getAppMetrics()` с таким шагом и запоминает накопленное время CPU
   каждого процесса; `cpuIn` печатает в строке медленного кадра долю ядра у main, renderer-а и GPU между замерами вокруг
   кадра; `gpuStatusLine` — одну строку `app.getGPUFeatureStatus()`.
-- Почему здесь: Ticket называет `test/e2e/frame-budget.ts`. Реже, чем в первом раунде, потому что цену замера на
-  runner-е никто не мерил, а одна из четырёх попыток на head PR вышла хуже разброса `main`.
-- Без него: следующий run не скажет, занят ли renderer после исправления.
+- Почему здесь: Ticket называет `test/e2e/frame-budget.ts`. 100 ms, а не 250 ms второго раунда: 35 из 53 медленных
+  кадров длятся 100–200 ms, и при 250 ms доля каждого процесса размывается в 2–3 раза (замечание review раунда 2).
+- Без него: следующий run не скажет, чем занят renderer в кадрах конца turn-а.
 - Требование: [Что строить, пункт 1](../issues/214-red-main-frame-budget-длинный-кадр-при-стриминге.md#что-строить)
-- Риски и пробелы test-ов: промежуток вокруг кадра до 500 ms длиннее самого кадра, доля размыта. Настоящий
-  `getAppMetrics` проверяет только e2e на macOS; локально e2e не запускался (запрет brief-а).
+- Риски и пробелы test-ов: цену замера на runner-е никто не мерил; три попытки из четырёх при 100 ms лежали в разбросе
+  `main`. Настоящий `getAppMetrics` проверяет только e2e на macOS; локально e2e не запускался (запрет brief-а).
 
 ## 5. Доля CPU каждого вида процесса вокруг кадра
 
-Code: `test/e2e/frame-budget.ts:282-296` · key lines: 283,284,290,292
+Code: `test/e2e/frame-budget.ts:283-297` · key lines: 284,285,291,293
 
 ```ts
 function cpuIn(frame: SlowFrame, samples: readonly CpuSample[]): string {
@@ -130,12 +135,12 @@ Main по-прежнему шлёт `sessions.changed` на каждое соб�
 
 ## 7. Как проверено
 
-- `node scripts/vitest-electron.mjs test/unit/session-node-views.test.tsx` — до правки 2 из 3 красные, после — exit 0.
+- `node scripts/vitest-electron.mjs test/unit/session-node-views.test.tsx` — до правки 2 из 3 красные, после — exit 0; теперь 4 test-а.
 - 17 test-файлов модулей (все, что импортируют `src/renderer/session/node-sessions.ts`, плюс
   `test/unit/frame-budget.test.ts` и `test/unit/session-nodes.test.tsx`) — exit 0, 614 test-ов.
-- Мутанты убиты: версия не двигается на view без изменений; вложенный объект всегда равен; нет суммы процессов одного
+- Мутанты убиты: версия не двигается на view без изменений; версия не пишется на изменившемся view; вложенный объект всегда равен; нет суммы процессов одного
   вида.
-- `pnpm typecheck`, `pnpm lint`, `gate fast` — exit 0.
+- `pnpm typecheck`, `pnpm lint` — exit 0; gate fast в раунде 2 и 3 не запускался (CI гоняет весь набор).
 
 ## Проверить себя
 
@@ -148,4 +153,4 @@ Main по-прежнему шлёт `sessions.changed` на каждое соб�
    Lines: `src/renderer/session/node-sessions.ts:20-28`
 3. Что в строках CPU указало на renderer, а не на GPU?
    Answer: процесс renderer-а занят на 21–211 % ядра, процесс GPU — на 1–14 % в тех же кадрах.
-   Lines: `test/e2e/frame-budget.ts:282-296`
+   Lines: `test/e2e/frame-budget.ts:283-297`
