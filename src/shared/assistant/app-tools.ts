@@ -10,7 +10,10 @@
 import { z } from 'zod'
 import { ATTENTION_STATES, ITEM_CLOSE_WHY_MAX } from './attention'
 import { answerTopicSchema, ANSWER_TEXT_MAX, COMMITMENT_TEXT_MAX } from './memory'
+import { checkedRuleSchema, scheduleFieldsSchema, scheduleIdSchema, scheduleLimitsSchema } from '../schedules/schedule'
+import { vendorIdSchema } from '../vendors/vendor'
 import { preparedSessionSchema, PROPOSAL_CLOSE_WHY_MAX, proposalTitleSchema, proposalWhySchema } from './proposals'
+import { SCHEDULE_CHANGE_ACTIONS } from './schedule-proposal'
 import { settingsChangeSchema } from './settings-change'
 
 export const WORFY_APP_SERVER_NAME = 'worfy-app'
@@ -59,6 +62,19 @@ const closeWhy = (max: number) =>
     .refine((value) => value.trim() !== '', 'must not be empty or blanks only')
 const EPIC_NAME = /^[A-Za-z0-9][A-Za-z0-9._-]*$/u
 
+/**
+ * The fields of a Schedule the Assistant fills in (worfy-schedules ticket 09): those of the editor. The rule comes as its
+ * parts; main checks it whole (parseRule: not more often than once an hour) and counts its dates itself.
+ */
+const scheduleToolFields = {
+  name: scheduleFieldsSchema.shape.name,
+  projectId: id,
+  vendor: vendorIdSchema,
+  model: scheduleFieldsSchema.shape.model,
+  prompt: scheduleFieldsSchema.shape.prompt,
+  rule: checkedRuleSchema,
+}
+
 export const appToolShapes = {
   projects_list: {},
   items_list: {
@@ -90,6 +106,15 @@ export const appToolShapes = {
     due: z.iso.datetime({ offset: true }).optional(),
   },
   memory_forget: { id },
+  schedules_list: { projectId: id.optional() },
+  schedule_propose: { title: proposalTitleSchema, why: proposalWhySchema, schedule: z.object({ ...scheduleToolFields, limits: scheduleLimitsSchema.optional() }) },
+  schedule_change_propose: {
+    title: proposalTitleSchema,
+    why: proposalWhySchema,
+    id: scheduleIdSchema,
+    action: z.enum(SCHEDULE_CHANGE_ACTIONS),
+    fields: z.object({ ...scheduleToolFields, limits: scheduleLimitsSchema }).partial().optional(),
+  },
 } satisfies Record<string, z.ZodRawShape>
 
 export type AppToolName = keyof typeof appToolShapes
@@ -136,4 +161,11 @@ export const appToolDescriptions: Record<AppToolName, string> = {
   memory_note:
     'Keep in your memory what your next Session must know: a commitment (kind commitment: what you said you would do or look at again, with due, ISO 8601, when you named a time), or an answer of the user (kind answer: the topic you asked about and the answer in the user\'s words; a new answer on a topic replaces the old one). Answers the entry with its id.',
   memory_forget: 'Drop a commitment that is done or an answer that no longer holds, by its id.',
+  schedules_list:
+    'The Schedules of this Machine (only of projectId with it): Sessions worfy starts by time. Each: id, name, Project, Vendor, the exact model id, its prompt, its rule (rule, and when in words), Limits, state (Active, Paused, Needs Accept, Finished) and why it is paused, the next three dates main counts (none unless Active) and the outcomes of its newest runs.' +
+    DATA,
+  schedule_propose:
+    'Propose a new Schedule: title, why, and schedule — name (one line, up to 60 characters, new in its Project), projectId (a Project of this Machine), vendor (claude or codex), model (the exact model id), prompt (exactly the text each run\'s Session gets, written out whole), rule (freq HOURLY, DAILY, WEEKLY or MONTHLY; interval; byDay such as MO or, monthly, 1MO; byMonthDay; byHour; byMinute, one value; count or until; start, the wall time YYYY-MM-DDTHH:MM it begins at; timeZone, an IANA name: never more often than once an hour) and limits (global, the default, or fiveHour and week shares). main checks the fields and answers the rule in words and the next three dates it counts: never write dates yourself, say these. The user sees a card with the fields, may change them, and Accepts it or not. Nothing changes until the user presses Accept.',
+  schedule_change_propose:
+    'Propose a change of a Schedule schedules_list names (id): action edit with the fields that change, or pause, resume or delete. The user sees each field before and after; a change of the prompt, the Project, the Vendor or the model needs a new Accept, and until then the Schedule runs as it was. You never pause, resume, change or delete a Schedule yourself. Nothing changes until the user presses Accept, or Delete on a card of deletion.',
 }

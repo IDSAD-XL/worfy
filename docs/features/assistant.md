@@ -140,6 +140,20 @@ Assistant on or off, change the number that pauses a duty, or the Projects of a 
 A change that can never apply, such as a mode an action may not have, is refused when the Assistant proposes it, and
 again on Apply.
 
+**Cards of Schedules.** The Assistant never makes, changes, pauses, resumes or deletes a Schedule itself: it proposes a
+card, and only the user's click on it changes anything. A card of a new Schedule has the fields of the Schedule editor —
+Name, Project, Vendor, Model, Prompt (the exact text, shown whole), When, Time zone, Limits — filled in by the Assistant
+and checked by main, "Next runs:" with the three dates main counts (never dates the Assistant wrote), "Runs only on this
+machine while worfy is open and the machine is awake." and "Nothing is scheduled until you press Accept.". The user may
+change any field on the card; Accept makes the Schedule as the card shows it, Edit… opens the editor of the Schedules
+view with the card's fields, and Dismiss drops the card. A card «before → after» proposes a change of a Schedule: one
+row per field that changes (Name, Project, Vendor, Model, Prompt, When, Limits), or the state for a Pause or a Resume,
+with "Not now" and "Accept". A change of the prompt, the Project, the Vendor or the model adds the line "Changing the
+model needs a new Accept" (naming the fields that change); until Accept the Schedule runs as it was. A card of deletion
+has Delete in place of Accept, which asks the same question as the Schedules view ("Delete schedule "<name>"? Its
+history goes too; worktrees and branches stay."). After the click the card goes; the Accept is recorded as coming from
+the chat, with the proposal. The cards stand in Chat, after the conversation, and among the Proposals of Waits.
+
 **Summary** counts the last 16 hours over the Projects of this Machine, by worfy itself, without the model: how many
 items came, how many things were done on their own, how many Runs stopped, how many items wait. Below: the morning
 summary, the text the Assistant wrote on its morning wake; "By Project", one line per Project; "What to take first", the
@@ -222,6 +236,7 @@ of worfy. Every channel `assistant.*` is local to this Machine, except `assistan
 | The view and every click | `src/main/assistant/window/view.ts`, `src/main/assistant/window/app.ts`, the section's file `src/main/assistant/window/store.ts` |
 | The proposals | `src/main/assistant/proposals/book.ts`, `src/shared/assistant/proposals.ts` |
 | The «before → after» change, its rows, Apply and Undo | `src/shared/assistant/settings-change.ts`, `src/main/assistant/settings/panel.ts` |
+| The cards of Schedules, their rows and clicks | `src/shared/assistant/schedule-proposal.ts`, `src/renderer/assistant/ScheduleProposalCard.tsx`, the fields of `src/renderer/schedules/ScheduleEditor.tsx` |
 | What waits on a Linked machine | `src/main/assistant/window/linked.ts`, `src/shared/assistant/linked.ts` |
 | Channels | `src/shared/ipc/assistant.ts`, `src/main/ipc/assistant.ts` |
 | The section in the window | `src/renderer/shell/sidebar/AssistantSection.tsx`, `src/renderer/assistant/` |
@@ -230,7 +245,8 @@ of worfy. Every channel `assistant.*` is local to this Machine, except `assistan
 Main tests: `test/unit/assistant-attention-core.test.ts`, `test/unit/assistant-attention-sources.test.ts`,
 `test/unit/assistant-window.test.ts`, `test/unit/assistant-window-app.test.ts`, `test/unit/assistant-panel.test.tsx`,
 `test/unit/assistant-linked-waits.test.ts`, `test/contract/assistant-two-machines.test.ts`,
-`test/contract/feature-pages-in-build.test.ts`.
+`test/contract/feature-pages-in-build.test.ts`, `test/unit/assistant-schedule-tools.test.ts`,
+`test/unit/assistant-schedule-card.test.tsx`, `test/e2e/schedules-assistant.spec.ts`.
 
 ## Duties and Action modes
 
@@ -439,8 +455,10 @@ Assistant, in the [Limits ledger](limits-ledger.md).
 Session waits for its end. It runs with the model `opus`, at most 40 turns and 15 minutes, in a folder outside every
 Project, without `CLAUDE.md` and without the settings of a Project or of the user, and keeps no transcript. Its only
 tools are those of the MCP server `worfy-app`: reading what waits (Projects, items, the workflow, PR threads, the tail
-of a Session, Autopilot Runs, the Limits), searching and reading the feature pages, proposals, `action_run` for the
-closed list and Start Autopilot, and notes in its memory. Its first message, written by main, names the reason, the
+of a Session, Autopilot Runs, the Limits, the Schedules of this Machine), searching and reading the feature pages,
+proposals (among them the cards of Schedules: `schedule_propose` and `schedule_change_propose`, whose answers carry the
+rule in words and the dates main counts), `action_run` for the closed list and Start Autopilot, and notes in its memory.
+No tool writes a Schedule. Its first message, written by main, names the reason, the
 short record of each item handed over (at most 20; the others by id), its memory and the user's message.
 
 **Reading the items.** `items_list` answers one page at a time: 20 short records by default, at most 50, urgent first,

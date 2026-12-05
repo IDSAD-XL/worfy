@@ -416,6 +416,8 @@ export class AssistantWindow {
         why: proposal.why,
         prepare: proposal.prepare === null ? null : { ...proposal.prepare, projectName: names.get(proposal.prepare.projectId) ?? null, by: 'assistant' as const },
         change: this.changeCard(proposal),
+        // A card of a Schedule (worfy-schedules ticket 09): the window reads the Schedule and asks main for the dates.
+        ...(proposal.schedule == null ? {} : { schedule: proposal.schedule }),
         createdAt: proposal.createdAt,
         rating: this.rating({ kind: 'proposal', id: proposal.id }),
       }))

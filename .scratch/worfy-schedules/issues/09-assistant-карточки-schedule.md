@@ -1,7 +1,8 @@
 # 09: Assistant — карточка Schedule и карточка «было → станет» в чате
 
 Type: task
-Status: open
+Status: claimed 2026-12-05T20:38Z
+Branch: worfy-schedules/09
 Blocked by: 05, 08
 Source: [spec.md](../spec.md), «Ticket-ы», 09; «Решения по реализации» («Assistant»); «Набросок функции», шаги 1, 2, 7;
 решения владельца Q3, Q7, Q9 grilling-а; «Волны», Wave 7
