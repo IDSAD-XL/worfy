@@ -379,12 +379,16 @@ describe('what the transcript index reads again', () => {
         },
         { timeout: ms(10_000), interval: 20 },
       )
-      expect(read.usage.map((record) => record.id)).not.toContain('msg_unmarked')
       // Late events of the fixture's copy may be among the paths too: S1's must be one of them.
       expect(reported).toContain(S1_FILE(claude))
       expect(starts).toBe(1)
       expect(failures).toBe(0)
-      expect(read).toEqual(expected)
+      // An event without a path (a dropped batch, e.g. a ReadDirectoryChangesW overflow) is a sweep by design, and a
+      // sweep reads S5 too: only without one does the answer prove that no sweep brought the lines.
+      if (!reported.includes(null)) {
+        expect(read.usage.map((record) => record.id)).not.toContain('msg_unmarked')
+        expect(read).toEqual(expected)
+      }
     } finally {
       index.close()
     }
