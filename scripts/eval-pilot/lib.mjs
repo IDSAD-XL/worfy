@@ -5,11 +5,12 @@
 import { Buffer } from 'node:buffer'
 import { spawnSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { existsSync, lstatSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { existsSync, lstatSync, mkdtempSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs'
 import { devNull, tmpdir } from 'node:os'
 import { join, relative } from 'node:path'
 import process from 'node:process'
 import { costOf, mergeById, responseOf, tokensOf } from '../../src/shared/usage/response.mjs'
+import { removeTree } from '../remove-tree.mjs'
 
 /** Where a run's folder is inside its container: HOME, the working folder under it, the plugin copy. */
 export const CONTAINER_HOME = '/eval/home'
@@ -776,7 +777,7 @@ export function agentWork(cwd, startedMs) {
     }
     return { changed, deleted: deleted.sort(), commits }
   } finally {
-    rmSync(home, { recursive: true, force: true })
+    removeTree(home)
   }
 }
 
