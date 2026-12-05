@@ -223,6 +223,8 @@ export interface ContinuedSession {
   send(text: string): unknown
   notice(text: string): void
   adoptQueue(taken: { items: readonly QueueEntry[]; paused: boolean }): void
+  /** Names Masking leaves as they are in the Session's messages (Session.keepUnmasked, worfy-prompt-privacy 03). */
+  keepUnmasked?(names: readonly string[]): void
 }
 
 /** Gives the Session its message, its queue and the notice lines; a failure of one notice does not stop the rest. */
@@ -672,6 +674,8 @@ export class Continuity {
     // Counted before it starts, as for a record.
     wave.note(projectId, startedAt)
     const session = await this.deps.orchestrator(projectId)
+    // The Epic's name goes to the agent unmasked (worfy-prompt-privacy 03): `continue <epic>` and `wave-brief <epic>`.
+    session.keepUnmasked?.([epic])
     session.send(waveContinueText({ version: restart.version, epic, brief }))
     session.notice(`worfy: updated to ${restart.version} at ${at} (Wave boundary), sent "continue ${epic}"`)
     return waveOutcome(projectId, 'continued', null)
