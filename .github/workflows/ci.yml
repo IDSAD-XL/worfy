@@ -659,8 +659,10 @@ jobs:
           retention-days: 14
 
   # The Harness without the app (worfy-harness-standalone ticket 02), on Linux, macOS and Windows in
-  # Git Bash: harness/bin/tests/fixtures/standalone-project/check.sh installs the plugin from harness/
-  # into a fresh Claude Code folder (HOME and CLAUDE_CONFIG_DIR under runner.temp) with
+  # Git Bash: harness/bin/tests/fixtures/standalone-project/check.sh installs the plugin through the
+  # manifest at the repository root, .claude-plugin/marketplace.json (plugin source ./harness, the
+  # GitHub channel of ADR-0122, ticket 01), into a fresh Claude Code folder (HOME and
+  # CLAUDE_CONFIG_DIR under runner.temp) with
   # `claude plugin marketplace add` and `claude plugin install`, connects the practice project next to
   # it with project-connect and no question, and runs gate fast (green) and epic-status (the line of
   # the practice epic) from the installed copy. Node and npm only: no pnpm install, no Electron.
@@ -709,7 +711,7 @@ jobs:
         env:
           CLAUDE: ${{ runner.temp }}/claude-code/node_modules/.bin/claude
           WORK: ${{ runner.temp }}/harness-standalone
-        run: bash harness/bin/tests/fixtures/standalone-project/check.sh harness "$WORK"
+        run: bash harness/bin/tests/fixtures/standalone-project/check.sh . "$WORK"
 
   # Runs whatever happened before it (always()), so the check reports on every run; a cancelled run
   # reads as red, never as a skipped check.

@@ -455,7 +455,11 @@ describe('ci.yml: every pull request and every push to main, one check for the m
     expect(runs('harness-standalone')).toEqual([
       `node -e "require('fs').appendFileSync(process.env.GITHUB_OUTPUT, 'version=' + require('./package.json').dependencies['@anthropic-ai/claude-agent-sdk'] + '\\n')"`,
       '|',
-      'bash harness/bin/tests/fixtures/standalone-project/check.sh harness "$WORK"',
+      // The repository root, not harness/: the install goes through the root manifest
+      // .claude-plugin/marketplace.json (plugin source ./harness), the channel of ADR-0122
+      // (worfy-harness-standalone ticket 01, item 3). harness/ as a source, the app's local
+      // marketplace of ADR-0040, stays checked by test/contract/harness-install.test.ts.
+      'bash harness/bin/tests/fixtures/standalone-project/check.sh . "$WORK"',
     ])
     // The Claude Code that the Agent SDK of package.json carries (its claudeCodeVersion), so the job
     // installs the plugin with the Claude Code the app runs; the pin must be one exact version.
