@@ -12,7 +12,7 @@ Kind: pr · Epic: worfy-results · Ticket: 07 · PR: - · Language: ru
 
 ## 2. Стены session-а снимка: ни разрешений, ни запросов мимо Card, ни загрузок
 
-Code: `src/main/results/card-pictures.ts:487-499` · key lines: 490, 492, 493, 495, 496
+Code: `src/main/results/card-pictures.ts:502-515` · key lines: 505, 507, 508, 511, 512
 
 ```ts
   private guardSession(): SnapshotSession {
@@ -22,8 +22,9 @@ Code: `src/main/results/card-pictures.ts:487-499` · key lines: 490, 492, 493, 4
     session.setPermissionCheckHandler(() => false)
     session.webRequest.onBeforeRequest((details, callback) => callback({ cancel: !snapshotRequestAllowed(details.url) }))
     session.on('will-download', (_event, item) => item.cancel())
-    // No proxy: so WebRTC, which may only send UDP through one (guestCreated), sends none.
-    void session.setProxy({ mode: 'direct' }).catch(() => undefined)
+    // A proxy that answers nothing, for loopback too: WebRTC, which may only go through a proxy (guestCreated), and a
+    // preconnect reach no host the Card chooses. The Card's own files are served by the handler, never through it.
+    void session.setProxy({ proxyRules: DEAD_PROXY, proxyBypassRules: '<-loopback>' }).catch(() => undefined)
     session.protocol.handle(CARD_SCHEME, createSnapshotCardHandler(() => this.page()))
     this.guarded = true
     return session
@@ -31,8 +32,9 @@ Code: `src/main/results/card-pictures.ts:487-499` · key lines: 490, 492, 493, 4
 ```
 
 - Что делает: ставит на partition `worfy-card-snapshot` (в памяти) один раз: отказ во всех разрешениях, отмену любого
-  запроса, кроме `worfy-card:`, `data:` и `about:`, отмену загрузок, прокси `direct` (WebRTC гостя шлёт UDP только через
-  прокси — его нет; круг 1 ревью) и свой обработчик `worfy-card`, который отдаёт страницу снимка.
+  запроса, кроме `worfy-card:`, `data:` и `about:`, отмену загрузок, прокси, который никому не отвечает
+  (`socks5://127.0.0.1:9`, loopback тоже через него: WebRTC гостя и preconnect не доходят до хоста, выбранного Card-ой;
+  круги 1 и 2 ревью) и свой обработчик `worfy-card`, который отдаёт страницу снимка.
 - Почему здесь: Ticket называет `src/main/results/` для снимков; права — пункт 2 «Что строить» и раздел «Права
   страницы снимка» ADR-0121. Фильтр запросов стоит рядом с CSP, чтобы сеть закрывала не одна страница.
 - Без него: Card в снимке могла бы ходить в сеть через то, что CSP не ловит, скачивать файлы и просить камеру.
@@ -140,7 +142,7 @@ Code: `src/main/window.ts:380-386` · key lines: 383, 385
 
 ## 7. Гость снимка: без окон и переходов наружу
 
-Code: `src/main/results/card-pictures.ts:359-380` · key lines: 361, 364, 368, 374
+Code: `src/main/results/card-pictures.ts:369-390` · key lines: 371, 374, 378, 384
 
 ```ts
   guestCreated(guest: SnapshotGuest): boolean {
@@ -178,7 +180,7 @@ Code: `src/main/results/card-pictures.ts:359-380` · key lines: 361, 364, 368, 3
 
 ## 8. Тишина 1,5 с и предел 6 с
 
-Code: `src/main/results/card-pictures.ts:395-417` · key lines: 396, 403, 408, 413
+Code: `src/main/results/card-pictures.ts:405-427` · key lines: 406, 413, 418, 423
 
 ```ts
     // A load that starts — a navigation inside the Card — ends the quiet; the wait starts again when it stops.
@@ -262,7 +264,7 @@ export const snapshotSlot = (projectId: string, cardId: string, stamp: string, t
 
 ## 11. Не чаще раза в 30 с, если изменились только данные
 
-Code: `src/main/results/card-pictures.ts:297-305` · key lines: 299, 301, 304
+Code: `src/main/results/card-pictures.ts:307-315` · key lines: 309, 311, 314
 
 ```ts
       // Only the data changed since the kept picture: taken again no sooner than PICTURE_RETAKE_MS after it.
@@ -285,7 +287,30 @@ Code: `src/main/results/card-pictures.ts:297-305` · key lines: 299, 301, 304
 - Риски и пробелы test-ов: время берётся из mtime файла картинки; часы, ушедшие назад, удлиняют ожидание не больше чем
   до 30 с.
 
-## 12. Что сознательно не меняли
+## 12. Картинки уходят с Project-ом (круг 2 ревью)
+
+Code: `src/main/projects/store.ts:341-347` · key lines: 343
+
+```ts
+    this.commit({ projects: rest, activeId: activeId === id ? (rest[0]?.id ?? null) : activeId })
+    try {
+      rmSync(join(this.dataDir(id), CARD_PICTURES_DIR), { recursive: true, force: true, maxRetries: 3 })
+    } catch (error) {
+      // The Project is out of the list all the same; a picture a window still holds open (Windows) stays.
+      console.warn(`[projects] the Card pictures of ${id} could not be deleted`, error)
+    }
+```
+
+- Что делает: когда Project уходит из списка, его папка `card-pictures` стирается; остальная папка данных остаётся,
+  как и раньше.
+- Почему здесь: ADR-0120, пункт 7: «Картинки уходят вместе с Card-ой и с Project-ом». `ProjectStore.remove` — общий
+  путь «Remove from list» и «Remove project…»; файл вне списка Ticket-а, его назвал бриф круга 2.
+- Без него: картинки удалённого Project-а лежали бы в папке данных без срока.
+- Требование: [Что строить](../issues/07-картинки-card-ов.md#что-строить), пункт 5
+- Риски и пробелы test-ов: на Windows файл, который держит открытым окно, не удалится — Project всё равно уходит, а в
+  log пишется предупреждение; этот случай test не воспроизводит.
+
+## 13. Что сознательно не меняли
 
 - `src/main/browser/cdp.ts`: гость снимка не становится страницей CDP — CDP-страницы Browser-а появляются только через
   `browser.page.live`, а его страница снимка не зовёт.
@@ -294,7 +319,7 @@ Code: `src/main/results/card-pictures.ts:297-305` · key lines: 299, 301, 304
 - Строки In work показывают только картинки Evidence, не Card-ов.
 - `docs/features/ru/` не правился (ADR-0088).
 
-## 13. Как проверено
+## 14. Как проверено
 
 - `node scripts/vitest-electron.mjs` на 38 файлах test-ов затронутых модулей — exit 0 (после правки stub-а
   `matchMedia` в `test/unit/project-panel-results.test.tsx`: до неё 6 test-ов были красными).
@@ -309,6 +334,9 @@ Code: `src/main/results/card-pictures.ts:297-305` · key lines: 299, 301, 304
   `SNAPSHOT_LIMIT_MS = 8500`, `SNAPSHOT_SETTLE_MS = 2000`, `limitMs: 8500` в `SNAPSHOT_TIMING`, без `later`, картинка
   любых файлов, слот с полной версией, ключ плитки с версией, `skip` не забывается, `later` как `skip`, без политики
   WebRTC.
+- Круг 2: 4 новых test-а сначала красные (картинки с Project-ом, старые данные тех же файлов, смена темы, мёртвый
+  прокси); после правки 15 файлов, 443 test-а — exit 0. Mutant-ы (4), все красные: без `rmSync`, сравнение всей версии,
+  без проверки темы, `proxyBypassRules: '<local>'`.
 
 ## Проверить себя
 
@@ -316,10 +344,10 @@ Code: `src/main/results/card-pictures.ts:297-305` · key lines: 299, 301, 304
    происходит со временем снимка?
    - Ответ: запрос отменяет фильтр session-а (и CSP второй страницы), а `did-start-loading` сбрасывает ожидание тишины —
      снимок берётся через 1,5 с после конца второй загрузки, но не позже предела.
-   - Строки: `src/main/results/card-pictures.ts:492`, `src/main/results/card-pictures.ts:396`
+   - Строки: `src/main/results/card-pictures.ts:507`, `src/main/results/card-pictures.ts:406`
 2. Renderer создаёт `<webview>` на partition снимка с адресом другой Card, пока main снимает первую. Что будет?
    - Ответ: `will-attach-webview` его не пустит: адрес не тот, которого main ждёт.
    - Строки: `src/main/browser/attach-policy.ts:76`
 3. Плитка ушла с экрана, пока страница грузилась. Считается ли это неудачей Card-а?
    - Ответ: нет — `destroyed` до снимка кончает снимок без неудачи.
-   - Строки: `src/main/results/card-pictures.ts:408`
+   - Строки: `src/main/results/card-pictures.ts:418`

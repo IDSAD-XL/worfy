@@ -58,9 +58,11 @@ Source: [spec.md](../spec.md), «Ticket-ы», 07 и строка под спис
 - [ ] Test: изменение файлов или данных Card-а и смена темы переснимают; две неудачи — рисованная плитка.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/card-pictures.test.ts test/contract/results-list.test.ts test/unit/card-snapshot.test.tsx test/unit/results.test.ts` exit 0 · mac - · 2ef38a3653951347a212f1324861bcced2b4ba06
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/card-pictures.test.ts test/contract/results-list.test.ts test/unit/card-snapshot.test.tsx test/unit/results.test.ts` exit 0 (round 1) · mac - · d74aee94f36520c849bead69313e02453ab3a9e9
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/card-pictures.test.ts test/contract/results-list.test.ts test/unit/card-snapshot.test.tsx` exit 0 (round 2) · mac - · eb3508cd705e894a32f04daa58e5974ca68083fb
 - [ ] Картинки лежат в папке данных Project-а; в репозиторий ничего не записано (test).
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/card-pictures.test.ts test/contract/results-list.test.ts test/unit/card-snapshot.test.tsx test/unit/results.test.ts` exit 0 · mac - · 2ef38a3653951347a212f1324861bcced2b4ba06
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/card-pictures.test.ts test/contract/results-list.test.ts test/unit/card-snapshot.test.tsx test/unit/results.test.ts` exit 0 (round 1) · mac - · d74aee94f36520c849bead69313e02453ab3a9e9
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/card-pictures.test.ts test/contract/projects.test.ts test/contract/results-list.test.ts test/unit/card-snapshot.test.tsx` exit 0 (round 2) · mac - · eb3508cd705e894a32f04daa58e5974ca68083fb
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0; `ci-ok` зелёный на head PR.
 
 ## Итог
@@ -130,8 +132,8 @@ Source: [spec.md](../spec.md), «Ticket-ы», 07 и строка под спис
 - **Пределы закреплены.** `SNAPSHOT_TIMING` — время движка в app; contract test проверяет 1500, 6000, 500 и 30 000 мс.
   В e2e зависшая Card крутит цикл до загрузки: её страница должна уйти не позже 6,5 с после появления, дважды, потом
   плитка остаётся рисованной и третьей страницы нет.
-- **Project и картинки — выбор: они следуют за папкой данных.** `ProjectStore.remove` оставляет папку данных Project-а
-  (так задумано), и картинки остаются в ней вместе с остальными данными Project-а; написано в `docs/features/sessions.md`.
+- ~~Project и картинки: они следуют за папкой данных~~ — отменено в круге 2: ADR-0120, пункт 7, требует, чтобы
+  картинки уходили с Project-ом.
 - **Необязательное, сделано:** гостю снимка — `setWebRTCIPHandlingPolicy('disable_non_proxied_udp')`, session-у снимка —
   прокси `direct` (WebRTC не видят ни CSP, ни фильтр запросов); `skip` забывается, когда окно снова показано; e2e-проба
   пробует ещё `prompt` и `print`. Не сделано: `<link rel=dns-prefetch>` — DNS-запрос без ответа странице, исключение не
@@ -139,3 +141,18 @@ Source: [spec.md](../spec.md), «Ticket-ы», 07 и строка под спис
 - Mutant-ы круга (10), все красные: `SNAPSHOT_LIMIT_MS = 8500`; `SNAPSHOT_SETTLE_MS = 2000`; `limitMs: 8500` в
   `SNAPSHOT_TIMING`; без ответа `later`; картинка любых файлов показывается; слот с полной версией; ключ плитки с версией;
   `skip` не забывается; `later` как `skip`; без политики WebRTC.
+
+Круг 2 (ревью REJECTED: картинки оставались после удаления Project-а, а ADR-0120, пункт 7, велит им уходить):
+
+- **Картинки уходят с Project-ом.** `ProjectStore.remove` (`src/main/projects/store.ts`) после удаления из списка
+  стирает `<папка данных Project-а>/card-pictures`; остальная папка данных остаётся, как раньше. Через него идут и
+  «Remove from list», и «Remove project…». Файл вне списка Ticket-а — правка по брифу круга 2. Имя папки
+  (`CARD_PICTURES_DIR`) перенесено в `src/shared/images.ts`, чтобы `src/main/projects/` не тянул `src/main/results/`.
+  Если Windows держит файл открытым, Project всё равно уходит из списка, а не удалённая картинка пишется в log.
+  Test: `test/contract/projects.test.ts`, mutant без `rmSync` — красный.
+- **Необязательное, сделаны все три:** прокси session-а снимка — `socks5://127.0.0.1:9` с `<-loopback>` (TURN по TCP и
+  preconnect не доходят ни до какого хоста, loopback тоже); `start` сравнивает только часть версии с файлами и снимает
+  версию, которую main видит сейчас; перед сохранением тема worfy проверяется снова: сменилась — снимок не сохраняется
+  и неудачей не считается. dns-prefetch оставлен — его записывает orchestrator в ADR-0121.
+- Mutant-ы круга (4), все красные: без `rmSync` в `ProjectStore.remove`; сравнение всей версии в `start`; без проверки
+  темы при снимке; `proxyBypassRules: '<local>'`.
