@@ -3,7 +3,7 @@
 // back on the tab it was left on, not on Work. Nothing is written to disk: a new window starts on Work.
 import { create } from 'zustand'
 
-export type ProjectPanelTab = 'work' | 'session'
+export type ProjectPanelTab = 'work' | 'context' | 'session'
 
 /** The tab chosen in each Project's panel, by Project id; a Project not in it shows Work. */
 export const shownTabs = create<{ byProject: Readonly<Record<string, ProjectPanelTab>> }>(() => ({ byProject: {} }))

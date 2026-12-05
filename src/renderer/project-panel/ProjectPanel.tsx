@@ -7,16 +7,17 @@ import { SessionRail } from '../session/SessionRail'
 import { setAppSettings, useAppSettings } from '../settings/useAppSettings'
 import { Divider } from '../theme/kit/Divider'
 import { fittingInset, rightInset } from '../toast/placement'
+import { ContextTab } from './ContextTab'
 import { PROJECT_PANEL_KEY_STEP, PROJECT_PANEL_STRIP, panelPlace, panelWidthMax, type PanelPlace } from './place'
 import './project-panel.css'
 import { chooseTab, shownTabs, type ProjectPanelTab } from './tab'
 import { WORK_SECTIONS, type WorkDetail, type WorkSection } from './work-sections'
 
 // The Project panel (worfy-project-panel ticket 03, ADR-0119 point 2): beside the conversation of the Orchestrator,
-// in place of the rail, and nowhere else (SessionView.tsx puts it there by the Layout). Two tabs: Work — the
+// in place of the rail, and nowhere else (SessionView.tsx puts it there by the Layout). Three tabs: Work — the
 // sections Needs you and In work, which tickets 07 and 05 build, with the details of a row in place of the
-// sections and «← Work» back — and Session, the blocks of the rail as they were (SessionRail.tsx). Context comes
-// with ticket 06. A hidden tab is not drawn.
+// sections and «← Work» back — Context, the Instructions of the Project and its Claude memory (ContextTab.tsx,
+// ticket 06) — and Session, the blocks of the rail as they were (SessionRail.tsx). A hidden tab is not drawn.
 //
 // Its place (place.ts): 320 px wide (PROJECT_PANEL_WIDTH_DEFAULT), its left edge dragged from 320 to 640 px, the width kept in the app settings
 // of the Machine (`projectPanel.width`) once a gesture ends, as the sidebar's (shell/sidebar-width.ts). The
@@ -29,6 +30,7 @@ import { WORK_SECTIONS, type WorkDetail, type WorkSection } from './work-section
 type Tab = ProjectPanelTab
 const TABS: readonly { tab: Tab; label: string }[] = [
   { tab: 'work', label: 'Work' },
+  { tab: 'context', label: 'Context' },
   { tab: 'session', label: 'Session' },
 ]
 
@@ -206,7 +208,7 @@ export function ProjectPanel({ blocks, workSections = WORK_SECTIONS, ...rail }: 
         )}
       </div>
       <div className="w-project-panel__body" role="tabpanel" id={`${id}-panel`} aria-labelledby={tabId(tab)}>
-        {tab === 'work' ? <WorkTab rail={rail} sections={workSections} /> : <SessionRail blocks={blocks} {...rail} />}
+        {tab === 'work' ? <WorkTab rail={rail} sections={workSections} /> : tab === 'context' ? <ContextTab projectId={rail.projectId} /> : <SessionRail blocks={blocks} {...rail} />}
       </div>
     </>
   )

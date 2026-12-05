@@ -401,9 +401,17 @@ rest. Subagents are not in it.
 
 **Project panel.** Right of a Session's transcript stands the rail: Binding and Subagents. The Orchestrator has the
 Project panel in its place, and no other Session has it; it shows once the Layout names the Node the Orchestrator. Its tabs
-are Work and Session, walked with ← and → once a tab has the focus; only the open tab is drawn. It opens on Work; back
+are Work, Context and Session, walked with ← and → once a tab has the focus; only the open tab is drawn. It opens on Work; back
 from a Subagent's window it shows the tab it was left on, until the window is reloaded. Session holds the rail's
-blocks as they were. Work holds the sections of the Project's work, and a section opens the details of a row in place of
+blocks as they were. Context holds two blocks. Instructions lists the files the agents of the Project read, those that
+are there: the CLAUDE.md of each repository, the personal CLAUDE.md of the Claude home, the AGENTS.md of each repository,
+the rules.md of the Profile and the rules of the Harness plugin Sessions load — the copy this build carries, with the
+plugin installed or no Harness at all: its rules for every agent, its rules for the Orchestrator and the user's own
+Harness rules; with the old Harness Sessions load no plugin, and these rows are not there. Each row says where the file comes from and its size; Open opens it in the app the system
+assigns to Markdown, and a file that turns out not to be Markdown, or is gone, is refused with the reason under the
+list. Claude memory is the panel of [Settings → Claude memory](claude-memory.md) for this Project. Both are the files of
+the Machine worfy runs on: a window on a Project of a Linked machine shows neither, says why in each block, and asks
+nothing. Work holds the sections of the Project's work, and a section opens the details of a row in place of
 the sections, with "← Work" back. Its section is **In work**: the Tickets on a Stage of the Pipeline other than Queued and
 Done that are neither blocked nor waiting for the owner, each a row with the Ticket's title over the three steps Working
 (Implementing), PR (CI to Release) and Landing (Gate and merge to Closing), the step it is on marked. Rows stand under
@@ -626,6 +634,7 @@ for a process also asks the system.
 | Session view | `src/renderer/session/SessionView.tsx`, `src/renderer/session/MessageInput.tsx`, `src/renderer/session/navigation.ts` |
 | Project panel and «← Orchestrator» | `src/renderer/project-panel/ProjectPanel.tsx`, `src/renderer/project-panel/place.ts`, `src/renderer/project-panel/ToOrchestrator.tsx`, `src/renderer/project-panel/tab.ts`, `test/unit/project-panel.test.tsx` |
 | In work of the Project panel | `src/renderer/project-panel/InWork.tsx`, `src/renderer/project-panel/in-work.ts`, `src/renderer/project-panel/in-work-sources.ts`, `src/renderer/project-panel/in-work-actions.ts`, `src/renderer/session/rail/marked-subagent.ts`, `test/unit/project-panel-in-work.test.tsx`, `test/unit/project-panel-in-work-sources.test.tsx` |
+| The tab Context: the Instructions main lists and opens, the Claude memory | `src/renderer/project-panel/ContextTab.tsx`, `src/main/projects/instructions.ts`, `src/shared/ipc/project-instructions.ts`, `src/main/ipc/project-instructions.ts`, `test/unit/project-instructions.test.ts`, `test/unit/project-instructions-app.test.ts`, `test/unit/project-panel-context.test.tsx` |
 | Drafts of the input fields | `src/renderer/session/drafts.ts` |
 | Lines before a cache loss: the rules, the line over the field, the cache hooks, what the ledger gives | `src/renderer/session/cache-lines.ts`, `src/renderer/session/CacheLine.tsx`, `src/main/vendors/claude/options.ts` (`cacheHooks`), `src/main/usage/service.ts` (`cache`), `src/shared/ipc/ledger.ts` (`ledger.cache`) |
 | Comments on quotes: the model and the agent's text, the store, the layer and the bubble | `src/renderer/session/quote-comments.ts`, `src/renderer/session/quote-store.ts`, `src/renderer/session/QuoteComments.tsx`, `src/renderer/session/QuoteCommentParts.tsx`, `src/renderer/session/QuotedPrompt.tsx`, `src/renderer/session/comment-image.ts` |
