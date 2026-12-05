@@ -1,7 +1,8 @@
 # 09: Sidebar и badge-и — на один расчёт просьб
 
 Type: task
-Status: claimed 2026-12-05T18:03Z
+Status: done 2026-12-05T18:41Z
+PR: #2687
 Branch: worfy-project-panel/09
 Blocked by: 04, 07, 08
 Source: [spec.md](../spec.md), «Ticket-ы», 09; «Решение», 4; «Решено советником» («Sidebar»); решения владельца Q41,
@@ -39,13 +40,18 @@ Q48, Q49; истории 4, 30; «Риски» («Число в sidebar меня
 - [ ] Component test: карточка Project-а — «N busy» и «N need you»; «N PR need you» и «N waits» нет; «Sent» в число не
       входит.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/sidebar-all-projects.test.tsx test/unit/project-pulse-line.test.tsx` exit 0 · mac - · 6af6e7368773a7e6b234392e7234021042e2283a
+  - evidence: review pass · PR #2687 · - - · 49f8ed6195b9b36d196d12e84b1f83832847ffe6
 - [ ] Component test: щелчок по «N need you» открывает разговор Orchestrator-а этого Project-а с панелью на Work.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/sidebar-all-projects.test.tsx` exit 0 · mac - · 6af6e7368773a7e6b234392e7234021042e2283a
+  - evidence: review pass · PR #2687 · - - · 49f8ed6195b9b36d196d12e84b1f83832847ffe6
 - [ ] Test: число на карточке и на вкладке Work одно и то же для одного снимка просьб.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/sidebar-all-projects.test.tsx` exit 0 · mac - · 6af6e7368773a7e6b234392e7234021042e2283a
+  - evidence: review pass · PR #2687 · - - · 49f8ed6195b9b36d196d12e84b1f83832847ffe6
 - [ ] Test: badge-и Acceptance и Schedules считают по всем Project-ам, Pull requests и Pipeline — по открытому.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/view-zones.test.tsx test/unit/schedules-view.test.tsx test/unit/acceptance-view.test.tsx` exit 0 · mac - · 6af6e7368773a7e6b234392e7234021042e2283a
+  - evidence: review pass · PR #2687 · - - · 49f8ed6195b9b36d196d12e84b1f83832847ffe6
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0; `ci-ok` зелёный на head PR.
+  - evidence: ci-check pass · https://github.com/IDSAD-XL/worfy/actions/runs/47553569370/job/145783206921 · ci - · 49f8ed6195b9b36d196d12e84b1f83832847ffe6
 
 ## Итог
 
