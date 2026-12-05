@@ -20,7 +20,9 @@ import { ms } from '../time-scale'
 //   2. the heavy user: the Workflow Project of the heavy-user fixture (test/contract/perf/heavy-user.ts)
 //      open on the Canvas, with its Session of about 142 MB and its tree of 1700 Subagents, five of them
 //      running, and the fixture's writer appending to them; the Orchestrator on the fake agent streams
-//      an answer of STREAM_DELTAS text deltas, one every RELEASE_EVERY_MS.
+//      an answer of STREAM_DELTAS text deltas. A release goes out every RELEASE_EVERY_MS and lets one delta of one
+//      Session pass; the Orchestrator and the shipped Ticket's Session (below) take them in turn, so each gets one
+//      every two RELEASE_EVERY_MS.
 // With what worfy-agent-activity draws (ticket 09): the fixture's Epics and Tickets are on the Canvas (an `epic-status`
 // stand-in prints the fixture's answer), and a Ticket shipped by hand (shippedTicket) has a Session of its own on the fake
 // agent, bound to it by launch, so the Ticket's card and the Session's Node carry the status line of that Session. Both

@@ -192,6 +192,11 @@ describe("the fake agent's streaming script", () => {
     // One step every STEP_EVERY deltas, the foreground Subagent first, each right after a delta.
     const steps = lines.filter((line) => line.type === 'assistant' && line.parent_tool_use_id !== null)
     expect(steps.map((line) => line.parent_tool_use_id)).toEqual([foreground.toolUseId, background.toolUseId, foreground.toolUseId, background.toolUseId])
+    // A Subagent's next step is another step, so its status line changes at each one.
+    for (const agent of [foreground, background]) {
+      const own = steps.filter((line) => line.parent_tool_use_id === agent.toolUseId).map((line) => JSON.stringify(contentOf(line)[0]!.input))
+      expect(new Set(own).size, `the steps of ${agent.description}`).toBe(own.length)
+    }
     for (const step of steps) {
       // Only the result of the Subagent's step before it may stand between the delta and the step.
       let before = lines.indexOf(step) - 1
