@@ -328,7 +328,8 @@ replaces each value the Masking finds with its placeholder (`‹API_KEY_1›`) i
 draft hold placeholders, never the value. What the person types while main masks a paste stays, after the pasted text.
 A shield sits on the Send button, a badge over its corner that takes no room of the send group, with the count of
 masked values in the field, a value once, and no number while nothing is masked. Its menu holds the level slider, the
-categories with their counts, Detect only and Preview for the model. The level, categories and mode chosen there apply
+categories with their counts, Detect only and Preview for the model, and ends with two lines: «Masking does not cover
+what the agent reads itself» and «Masking can miss things». The level, categories and mode chosen there apply
 to this message only — its pastes, its send and the line for the model — and never change the Project's settings; after
 the send the field goes by the Project's settings again. Preview for the model shows over the field the text exactly as
 the driver would get it, the line for the model included. A click inside a placeholder opens its menu: "Send as is"
@@ -340,7 +341,10 @@ Project's own word list; the menu names its category. A selection offers "Mask":
 placeholder of its own (`‹SECRET_n›`) wherever it stands in the field outside a placeholder; a selection that starts or
 ends inside a placeholder offers nothing. All of it goes through `local` channels: a window of a Linked machine has no
 shield and pastes as before, and `agent.send` refuses its Masking choices. Session.send still masks the whole message,
-typed text too, by the Project's settings or the shield's choice for it.
+typed text too, by the Project's settings or the shield's choice for it. While the message's Masking turns a category
+on, a line under the attachments says what it does not check: «Images are not checked» for an attached image, and «The
+agent reads @… itself, without Masking» for the files the text names with `@` (a word with a `/` or a file extension
+after `@`). What Masking hides and what it leaves: [Masking](masking.md).
 
 **Review sheet of a long paste.** A pasted text of 300 characters or more — a dump, a report — does not go into the
 field at once while the message's Masking turns a category on: a review sheet opens, a modal window. On the left

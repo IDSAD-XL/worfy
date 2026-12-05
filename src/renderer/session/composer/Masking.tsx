@@ -24,6 +24,9 @@ import './masking.css'
 //   goes on the Project's own word list) and its category. A selection offers Mask: the piece, wherever it stands in
 //   the field outside a placeholder, becomes a placeholder of its own; a selection that cuts a placeholder offers
 //   nothing.
+// - The boundary hints (ticket 09, advisor's decision 8): the shield's menu ends with what Masking does not cover —
+//   what the agent reads itself — and that it can miss things; the field says that an image in it is not checked and
+//   that a file named with `@` is read by the agent itself (MaskingBoundary).
 
 /** The only item on the Send button: its order does not matter. */
 export const order = 10
@@ -38,7 +41,7 @@ function ShieldIcon() {
   )
 }
 
-/** The shield's menu: the level, the categories with their counts, Detect only and Preview for the model. */
+/** The shield's menu: the level, the categories with their counts, Detect only, Preview for the model and the limits. */
 function ShieldMenu({ masking, counts }: { masking: InputMasking; counts: Partial<Record<MaskingCategory, number>> }) {
   const { current } = masking
   const enabled = enabledCategories(current.level, current.categories)
@@ -96,6 +99,44 @@ function ShieldMenu({ masking, counts }: { masking: InputMasking; counts: Partia
         <input type="checkbox" checked={masking.preview} onChange={(event) => masking.setPreview(event.target.checked)} />
         <span>Preview for the model</span>
       </label>
+      <div className="w-masking__limits" data-testid="masking-limits">
+        <span className="w-masking__note">Masking does not cover what the agent reads itself</span>
+        <span className="w-masking__note">Masking can miss things</span>
+      </div>
+    </div>
+  )
+}
+
+/**
+ * The files a prompt names with `@` (`@src/app.ts`, `@./notes/log.txt`): the agent reads them itself, so Masking never
+ * sees what is in them. A word counts when it holds a `/` or a dot followed by a letter or digit: `@anna`, `@team.` and
+ * an email (no space before its `@`) are no file.
+ */
+function fileReferences(text: string): string[] {
+  const names = [...text.matchAll(/(?:^|\s)@([^\s@]+)/gu)].map((match) => (match[1] ?? '').replace(/[.,;:!?)]+$/u, ''))
+  return [...new Set(names.filter((name) => /\/|\.[\p{L}\p{N}]/u.test(name)))]
+}
+
+/**
+ * The boundary hints of the input field (worfy-prompt-privacy ticket 09, advisor's decision 8): an image in the field is
+ * not checked, and a file named with `@` is read by the agent itself, without Masking. Shown only while the message's
+ * Masking turns a category on: with Masking off nothing is checked anyway.
+ */
+export function MaskingBoundary({ text, images, masking }: { text: string; images: boolean; masking: InputMasking }) {
+  if (!masking.ready || enabledCategories(masking.current.level, masking.current.categories).size === 0) return null
+  const files = fileReferences(text)
+  const notes = [
+    ...(images ? ['Images are not checked: Masking reads the text of a message only'] : []),
+    ...(files.length > 0 ? [`The agent reads ${files.map((file) => `@${file}`).join(', ')} itself, without Masking`] : []),
+  ]
+  if (notes.length === 0) return null
+  return (
+    <div className="w-masking__boundary" role="note" data-testid="masking-boundary">
+      {notes.map((note) => (
+        <span key={note} className="w-masking__note">
+          {note}
+        </span>
+      ))}
     </div>
   )
 }

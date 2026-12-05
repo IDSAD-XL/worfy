@@ -37,6 +37,7 @@ Epic-ам и Ticket-ам.
 | [Evidence](evidence.md) | Evidence, privacy check, снимки и клипы |
 | [Code stories](code-stories.md) | Code story: story PR, story Epic-а, story по кнопке, `story-check` и guard на merge; вид Story, вопрос к строке, Check yourself, отметки «прочитано» |
 | [Sessions](sessions.md) | Session, Subagent |
+| [Masking](masking.md) | Masking: категории и уровни, «Secrets» по умолчанию, где маскируется, поле ввода, чат и Linked machine, подсказки о границах, чего Masking не закрывает |
 | [MCP servers of a Session](mcp-servers.md) | Chip «MCP n/m» и его popover, Reconnect, Sign in, Turn off for this Session, Allow, подхват нового сервера, query инвентаря, статус в Project settings |
 | [Product Session](product-session.md) | Product Session, Mind map, критик перед приёмкой spec-а, продуктовые идеи, доля принятых советов |
 | [Orchestrator modes](orchestrator-modes.md) | Меню Modes: Eco mode, Auto-approval, Auto-continue; продолжение ручного хода Orchestrator-а и его обратный отсчёт |
