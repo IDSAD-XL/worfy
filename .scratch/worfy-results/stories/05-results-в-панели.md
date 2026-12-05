@@ -240,3 +240,27 @@ export function InWork(props: WorkSectionProps) {
 3. In work закрыли, а Results на экране. Отпишется ли окно от списка?
    - Ответ: нет — `results.close` уходит, только когда ушёл последний участник.
    - Строки: `src/renderer/project-panel/results-store.ts:51`, `src/renderer/project-panel/results-store.ts:62`
+
+## 9. Что нашёл review и что осталось
+
+> VERIFIED
+>
+> Round 2 (narrow, delta 97a0f71ef..be9906668). All four r1 items are fixed, each new test goes red on its mutant, no other behaviour change.
+>
+> 1. `docs/features/sessions.md:486` now matches the code: in a Linked machine window the tiles and the Card details show «Preview on the other Machine» (`CardDetail` draws `ResultPicture`); In work rows show no picture (`ticketPicture` takes only Evidence, `results-tiles.ts:44`).
+> 2. `pictureKey` (id + commit, `results-tiles.ts:51`) keys `<ResultPicture>` in `InWork.tsx:207` and `Results.tsx:38`; removing either key turns a test red.
+> 3. Without `onError` on the `img` three tests go red; without it on the `video` one test goes red.
+> 4. `asks.asks.length` instead of `needYouCount` turns the «two asks, one sent → 2×2» test red; the 7-day boundary has a test at exactly `RESULTS_QUIET_MS` (`>=` instead of `>` goes red).
+>
+> Commands: `scripts/vitest-electron.mjs` on the three project-panel test files — 88/88, exit 0; six mutants — each exit 1, all undone, tree clean on be9906668.
+>
+> Noted (low, unchanged): the late-answer guard `users.has` in `results-store.ts:19` is held by no test.
+>
+> Review depth: medium — ticket header (round 2, narrow)
+> Review tokens: 100531
+
+Code: `docs/features/sessions.md:486-486` · key lines: 486
+
+```md
+window on a Project of a Linked machine shows "Preview on the other Machine" in place of the picture of every tile and
+```
