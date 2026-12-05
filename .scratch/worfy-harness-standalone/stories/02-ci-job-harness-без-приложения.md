@@ -75,37 +75,49 @@ Code: `.github/workflows/ci.yml:698-711` · key lines: 703, 704, 705, 709, 711
 
 ## 4. Установка plugin-а в свежую папку Claude Code
 
-Code: `harness/bin/tests/fixtures/standalone-project/check.sh:45-55` · key lines: 46, 47, 48, 54
+Code: `harness/bin/tests/fixtures/standalone-project/check.sh:47-67` · key lines: 48, 49, 57, 58, 63, 66
 
 ```bash
 step "install the plugin from $SOURCE into $CLAUDE_CONFIG_DIR"
 "$CLAUDE" plugin marketplace add "$SOURCE" || fail "claude plugin marketplace add failed"
 "$CLAUDE" plugin install worfy@worfy-harness || fail "claude plugin install worfy@worfy-harness failed"
+# The installed copy must lie inside the fresh Claude Code folder: an entry pointing back at the
+# checkout would check the scripts of the repository, not what the install gave (exit 2).
 PLUGIN="$(node -e '
-const file = require("node:path").join(process.env.CLAUDE_CONFIG_DIR, "plugins", "installed_plugins.json")
-const entry = JSON.parse(require("node:fs").readFileSync(file, "utf8")).plugins?.["worfy@worfy-harness"]?.[0]
+const fs = require("node:fs"), path = require("node:path")
+const dir = process.env.CLAUDE_CONFIG_DIR
+const entry = JSON.parse(fs.readFileSync(path.join(dir, "plugins", "installed_plugins.json"), "utf8")).plugins?.["worfy@worfy-harness"]?.[0]
 if (!entry?.installPath) process.exit(1)
+const inside = path.relative(fs.realpathSync.native(dir), fs.realpathSync.native(entry.installPath))
+if (inside === "" || inside.startsWith("..") || path.isAbsolute(inside)) { process.stdout.write(entry.installPath); process.exit(2) }
 process.stdout.write(entry.installPath)
-')" || fail "worfy@worfy-harness is not in $CLAUDE_CONFIG_DIR/plugins/installed_plugins.json"
+')"
+case $? in
+    0) ;;
+    2) fail "the installed copy $PLUGIN is not inside the Claude Code folder $CLAUDE_CONFIG_DIR" ;;
+    *) fail "worfy@worfy-harness is not in $CLAUDE_CONFIG_DIR/plugins/installed_plugins.json" ;;
+esac
 [ -f "$PLUGIN/hooks/gate.mjs" ] || fail "the installed copy $PLUGIN has no hooks/gate.mjs"
 echo "installed: $PLUGIN"
 ```
 
 - Что делает: добавляет `harness/` как marketplace `worfy-harness` и ставит из него plugin `worfy` в папку
   `CLAUDE_CONFIG_DIR`, которую скрипт выше направил в рабочую папку (там же `HOME` и `USERPROFILE`). Дальше скрипт
-  работает только с установленной копией: её путь — `installPath` из `installed_plugins.json`.
+  работает только с установленной копией: её путь — `installPath` из `installed_plugins.json`, и он обязан лежать
+  внутри `CLAUDE_CONFIG_DIR` (сравнение по настоящим путям), иначе exit 1 с этим именем шага.
 - Почему здесь: Ticket просит «свежую временную папку Claude Code, установку plugin-а из папки репозитория».
   Marketplace — `harness/.claude-plugin/marketplace.json`, тот же, что ставит приложение; manifest в корне — п. 3
   Ticket-а 01.
 - Без него: job проверял бы скрипты из checkout-а, а не то, что получает человек после `claude plugin install`.
 - Требование: [Что строить](../issues/02-ci-job-harness-без-приложения.md#что-строить)
-- Риски и пробелы test-ов: contract test подменяет `claude` (подставной скрипт пишет ту же запись
-  `installed_plugins.json`); настоящий Claude Code скрипт видит только в CI и при ручном запуске (на Mac — без сети,
-  exit 0).
+- Риски и пробелы test-ов: contract test подменяет `claude`: подставной скрипт копирует папку в
+  `plugins/cache/` (без tests и evals) и пишет ту же запись `installed_plugins.json`, а со `STANDIN_INSTALL=checkout`
+  указывает на сам checkout — тогда скрипт красный (ревью, раунд 1). Настоящий Claude Code скрипт видит только в CI и
+  при ручном запуске (на Mac — без сети, exit 0).
 
 ## 5. Gate fast и epic-status — из установленной копии
 
-Code: `harness/bin/tests/fixtures/standalone-project/check.sh:69-81` · key lines: 70, 73, 74, 77, 80, 81
+Code: `harness/bin/tests/fixtures/standalone-project/check.sh:81-93` · key lines: 82, 85, 86, 89, 92, 93
 
 ```bash
 step "gate fast in the practice project"
@@ -130,13 +142,17 @@ printf '%s\n' "$out"
   падает.
 - Без него: job был бы зелёным при «nothing ran» или при пустом ответе `epic-status`.
 - Требование: [Готово, когда](../issues/02-ci-job-harness-без-приложения.md#готово-когда)
-- Риски и пробелы test-ов: красные случаи проверены на копии fixture (сломанный `sum.mjs`, переименованный Epic), а не
-  временной поломкой в PR, как просит п. 2.
+- Риски и пробелы test-ов: красные случаи проверены на копии fixture, а не временной поломкой в PR, как просит п. 2:
+  сломанный `sum.mjs` (gate red), пустой `root.fast` в `draft.json` (gate exit 0 без зелёной строки), переименованный
+  Epic (`epic-status` exit 1), второй Ticket (`epic-status` exit 0 со строкой `demo 0/2`).
 
 ## 6. Как проверено
 
 - `node scripts/vitest-electron.mjs test/contract/ci-workflow.test.ts` — exit 1 до правки `ci.yml` (3 красных), exit 0
-  после; `test/contract/harness-standalone.test.ts` — exit 0 (4 test-а).
+  после; `test/contract/harness-standalone.test.ts` — exit 0 (7 test-ов; раунд 1 ревью добавил три: checkout вместо
+  копии, gate без зелёной строки, `demo 0/2`).
+- Раунд 1 ревью: mutant `true` вместо проверки строки `[gate] green (` и `true` вместо проверки `demo 0/1` — красные в
+  новых test-ах; mutant без отказа по `installPath` вне `CLAUDE_CONFIG_DIR` — красный.
 - `check.sh` с настоящим Claude Code 2.1.332 в `sandbox-exec` без сети — exit 0: `[gate] green (fast)`, строка
   `demo 0/1`.
 - Mutant-ы красные: без проверки exit code gate, без проверок `epic-status`, `match` черновика не на Project, без
@@ -151,7 +167,7 @@ printf '%s\n' "$out"
 Ответ: gate отвечает exit 0 и когда ничего не запустил («nothing ran») или не смог проверить; зелёный — только со
 строкой `[gate] green (`.
 
-Строки: `harness/bin/tests/fixtures/standalone-project/check.sh:73-74`
+Строки: `harness/bin/tests/fixtures/standalone-project/check.sh:85-86`
 
 ### 2. Почему job не ставит последний Claude Code из npm?
 

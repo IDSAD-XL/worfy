@@ -35,9 +35,11 @@ CLAUDE="${CLAUDE:-claude}"
 [ ! -e "$WORK/home" ] || fail "$WORK/home exists: the work folder must be fresh"
 mkdir -p "$WORK/home"
 export HOME="$WORK/home" USERPROFILE="$WORK/home" CLAUDE_CONFIG_DIR="$WORK/home/.claude"
-unset HARNESS_HOME CLAUDE_PLUGIN_ROOT CLAUDE_GATE_CONFIG CLAUDE_GATE_RESOLVE CLAUDE_GATE_STATE CLAUDE_PROFILES_DIR \
-    CLAUDE_PROFILE_BIN CLAUDE_TICKET_BIN ANTHROPIC_API_KEY ANTHROPIC_AUTH_TOKEN CLAUDE_CODE_OAUTH_TOKEN
-export DISABLE_AUTOUPDATER=1
+# EVAL_HARNESS_HOME and EVAL_GIT: hooks/eval-env.cjs falls back to them for the Harness home and git.
+unset HARNESS_HOME EVAL_HARNESS_HOME EVAL_GIT CLAUDE_PLUGIN_ROOT CLAUDE_GATE_CONFIG CLAUDE_GATE_RESOLVE CLAUDE_GATE_STATE \
+    CLAUDE_PROFILES_DIR CLAUDE_PROFILE_BIN CLAUDE_TICKET_BIN ANTHROPIC_API_KEY ANTHROPIC_AUTH_TOKEN CLAUDE_CODE_OAUTH_TOKEN
+# No update and no telemetry from the runner.
+export DISABLE_AUTOUPDATER=1 CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1
 # project-connect commits into the git repository of the Harness home; a runner has no git identity.
 export GIT_AUTHOR_NAME="${GIT_AUTHOR_NAME:-Harness Standalone}" GIT_AUTHOR_EMAIL="${GIT_AUTHOR_EMAIL:-harness-standalone@example.invalid}"
 export GIT_COMMITTER_NAME="${GIT_COMMITTER_NAME:-Harness Standalone}" GIT_COMMITTER_EMAIL="${GIT_COMMITTER_EMAIL:-harness-standalone@example.invalid}"
@@ -45,12 +47,22 @@ export GIT_COMMITTER_NAME="${GIT_COMMITTER_NAME:-Harness Standalone}" GIT_COMMIT
 step "install the plugin from $SOURCE into $CLAUDE_CONFIG_DIR"
 "$CLAUDE" plugin marketplace add "$SOURCE" || fail "claude plugin marketplace add failed"
 "$CLAUDE" plugin install worfy@worfy-harness || fail "claude plugin install worfy@worfy-harness failed"
+# The installed copy must lie inside the fresh Claude Code folder: an entry pointing back at the
+# checkout would check the scripts of the repository, not what the install gave (exit 2).
 PLUGIN="$(node -e '
-const file = require("node:path").join(process.env.CLAUDE_CONFIG_DIR, "plugins", "installed_plugins.json")
-const entry = JSON.parse(require("node:fs").readFileSync(file, "utf8")).plugins?.["worfy@worfy-harness"]?.[0]
+const fs = require("node:fs"), path = require("node:path")
+const dir = process.env.CLAUDE_CONFIG_DIR
+const entry = JSON.parse(fs.readFileSync(path.join(dir, "plugins", "installed_plugins.json"), "utf8")).plugins?.["worfy@worfy-harness"]?.[0]
 if (!entry?.installPath) process.exit(1)
+const inside = path.relative(fs.realpathSync.native(dir), fs.realpathSync.native(entry.installPath))
+if (inside === "" || inside.startsWith("..") || path.isAbsolute(inside)) { process.stdout.write(entry.installPath); process.exit(2) }
 process.stdout.write(entry.installPath)
-')" || fail "worfy@worfy-harness is not in $CLAUDE_CONFIG_DIR/plugins/installed_plugins.json"
+')"
+case $? in
+    0) ;;
+    2) fail "the installed copy $PLUGIN is not inside the Claude Code folder $CLAUDE_CONFIG_DIR" ;;
+    *) fail "worfy@worfy-harness is not in $CLAUDE_CONFIG_DIR/plugins/installed_plugins.json" ;;
+esac
 [ -f "$PLUGIN/hooks/gate.mjs" ] || fail "the installed copy $PLUGIN has no hooks/gate.mjs"
 echo "installed: $PLUGIN"
 

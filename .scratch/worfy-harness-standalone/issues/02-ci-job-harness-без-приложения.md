@@ -85,6 +85,10 @@ Bash; вход и сеть для `claude plugin` на runner-е); возраж�
   он нужен, job в `needs` у `ci-ok` и правка `test/contract/ci-workflow.test.ts` (там список `UNDECIDED`).
 - Вне trail-а: `test/contract/ci-workflow.test.ts` (его проверка списка job-ов краснеет от любого нового job-а) и новый
   `test/contract/harness-standalone.test.ts`.
+- Ревью, раунд 1 (часть A): `check.sh` красный и когда `installPath` не внутри `CLAUDE_CONFIG_DIR`; новые случаи
+  contract test-а — gate exit 0 без строки `[gate] green (` (пустой `root.fast`), `epic-status` exit 0 со строкой
+  `demo 0/2`, установка, указывающая на checkout. `check.sh` ставит `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1` и
+  снимает `EVAL_HARNESS_HOME`, `EVAL_GIT`.
 - П. 2 «на временной поломке в PR» не сделан: implementer не ждёт CI. Красный путь скрипта проверен contract test-ом
   и mutant-ами.
 - Файлы учебного Epic-а (`project/.scratch/…`) не покрывает `scripts/affected-tests.table.json`: PR, который их правит,
