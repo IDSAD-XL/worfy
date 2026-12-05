@@ -34,7 +34,22 @@ Session, привязанная вручную. Если работают дво
 шаг начался позже, и `+1`. Если не работает никто или есть только Session, которую ведёт не worfy, строки нет.
 Строка — одна строка, обрезанная по ширине карточки, с полным текстом в tooltip. Выше на 20 пикселей становится только
 карточка со строкой, поэтому рамка раскладывает свои карточки заново, когда строка появляется или уходит, а не на
-каждом шаге. Остальное — на странице [Workflow](workflow.md).
+каждом шаге. Остальное — на странице [Workflow](workflow.md#строка-агента-на-карточке).
+
+**Возвраты Epic-а.** Действие **Returns** в шапке, справа от «N sessions» и «Code story», открывает popover
+`Returns · <epic>`: все переходы Ticket-ов Epic-а назад, на более раннюю Stage, посчитанные по парам «откуда → куда».
+Самая частая пара идёт первой, например `Agent review → Implementing ×14`, с полосой по её счёту, а под ней — её причины
+со счётом (`Gate REJECTED 9 · check/windows 5`) и её Ticket-ы (`05×2` — два возврата Ticket-а 05). Строка над списком
+говорит, сколько возвратов на сколько Ticket-ов. Возвраты, у которых виден только новый commit, в пары не входят: это
+одна отдельная строка `New commit · reason unknown ×N` со своими парами и Ticket-ами. Epic без возвратов говорит `No
+Ticket of this Epic went back to an earlier Stage.` Ticket, чей путь не прочитан, и источник, который не ответил,
+перечислены под сводкой. Красный CI — не возврат: его запуски остаются внутри CI, в [пути Ticket-а](workflow.md#pipeline).
+
+Сводка читается только при открытии popover-а и никогда не опрашивается: пока main не ответит, видна строка `Reading the
+paths of N Tickets…`, и каждое открытие спрашивает заново. Пути, которые reader уже держит, берутся как есть; остальные
+читаются одним поиском GitHub по PR всех веток Epic-а, затем запусками CI каждой ветки с PR, и остаются в памяти. Для
+Epic-а из 28 Ticket-ов это около 29 вызовов `gh`, один раз. Модель не вызывается, ничего не пишется. Окно на Linked
+machine с доступом на чтение открывает сводку так же, с Machine Project-а.
 
 **Стопка done.** На метке колонки Done есть переключатель. Открытие стопки не сдвигает ни открытый Ticket, ни полосу. Это состояние view: оно не
 сохраняется и не входит в undo. Esc без выделения, без открытого диалога или меню и не в текстовом поле сворачивает стопку, открытую последней. Под слоем [focus mode](focus-mode.md) оно ничего не сворачивает, и стопка остаётся открытой; что
@@ -88,6 +103,9 @@ Web Worker, чтобы было меньше пересечений и лини�
 | `src/renderer/canvas/edges/blocking.ts`, `src/renderer/canvas/edge-types/RoutedEdge.tsx` | Линии `Blocked by` |
 | `src/renderer/canvas/ticket-agent-line.ts`, `src/renderer/canvas/sources/workflow-bindings.ts` (`ticketAgentsOf`), `src/renderer/canvas/nodes/TicketNode.tsx` | Строка статуса агента на Ticket-е: привязанные к нему агенты, кто из них работает, строка и `+N` |
 | `src/renderer/canvas/ticket-card.ts` (`AGENT_LINE`), `src/renderer/canvas/epic-layout.ts` (`agentLines`) | Место под эту строку — только у карточек, где она есть сейчас |
+| `src/renderer/canvas/actions/EpicReturns.tsx`, `src/renderer/canvas/actions/epic-returns.css` | Действие Returns и его popover |
+| `src/shared/flight-recorder/epic-returns.ts` | `epicReturns`: пары, их причины и Ticket-ы и строка неизвестных причин из путей. Чистая функция |
+| `src/shared/ipc/epic-returns.ts`, `src/main/ipc/epic-returns.ts`, `src/main/flight-recorder/ticket-path-reader.ts` (`readEpic`) | Канал `epicReturns.read` и чтение всех путей Epic-а |
 
 **Поток данных.** Модель workflow приходит в `sources/epics.ts`. Синхронный `layoutEpic` рисует Ticket-ы по номерам с прямыми линиями, пока ELK не дал первый ответ.
 Пока идёт более новый запрос, прежние места сохраняются, а новый Ticket ждёт. На неудачный запрос отвечает синхронная раскладка, а свёрнутая или пустая рамка
@@ -102,6 +120,9 @@ Web Worker, чтобы было меньше пересечений и лини�
 - `test/unit/ticket-card.test.tsx`: строка статуса агента на карточке (один агент, двое, ни одного), её место и раскладка;
   `test/e2e/ticket-agent-line.spec.ts`: строка на карточке Ticket-а, запущенного вручную, затем Ticket-а, привязанного
   вручную.
+- `test/unit/epic-returns.test.ts`, `test/unit/epic-returns-action.test.tsx`: сводка возвратов и её popover;
+  `test/contract/epic-returns.test.ts`: чтение путей Epic-а на fake `gh` и число вызовов;
+  `test/e2e/epic-returns.spec.ts`: действие в приложении, с клавиатуры и с axe.
 
 ## Done shelf
 

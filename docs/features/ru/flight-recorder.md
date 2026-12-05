@@ -41,8 +41,10 @@ Run history занимает всю главную область окна вм�
 выбором Project-а. Toast остановки, **History**, **Run history** в «⋯» и **Open Run** панели Work track называют run
 или Epic, поэтому тоже всегда показывают Run history.
 
-**Esc** возвращает на Canvas, если только его не забирает диалог, меню или текстовое поле. Выбор другого Project-а в
-боковой панели тоже возвращает на Canvas.
+**Esc** возвращает туда, откуда экран открыли, — в разговор Session (ту же Session), на Canvas или в другой вид, если
+только его не забирает диалог, меню или текстовое поле. Если экран открыли из Command palette или из toast-а
+остановленного Run-а, Esc возвращает на Canvas. Открытие другого Run-а с самого экрана не меняет, куда ведёт Esc. Выбор
+другого Project-а в боковой панели тоже возвращает на Canvas.
 
 #### Заголовок
 
@@ -64,7 +66,8 @@ run-а, который ещё идёт. Run по очереди Epic-ов наз
 - число Wave и Ticket-ы `done`, `blocked` и `cut-off`. `blocked` и `cut-off` считаются только после остановки run-а:
   пока он идёт, Ticket, который не `done`, в том числе заблокированный, считается `not done yet`. После остановки
   Ticket-ы, не попавшие ни в одну из этих трёх групп, считаются `stopped`;
-- `Retries`: попытки агентов, CI run-ов, gate run-ов и скриптов начиная с `#2`;
+- `Retries`: попытки агентов, CI run-ов, gate run-ов и скриптов начиная с `#2`. Это повторы работы, а не возвраты
+  Ticket-а на более раннюю Stage: возвраты — дуги его ряда Stages в [панели подробностей](#панель-подробностей);
 - режим Run, `Mode Budget-aware`, и прогноз Epic-а рядом с долей недели, которую run занял на деле:
   `Forecast 18–31% · actual 24%`. Что пишет каждая часть, когда она неизвестна, — на странице
   [Run planning](run-planning.md). Режим виден всегда, когда journal его называет; прогноз и факт — только при строке
@@ -84,6 +87,34 @@ run-а, который ещё идёт. Run по очереди Epic-ов наз
   превысить длину run-а.
 - **Waits by cause**: итог каждой причины и его доля в run-е. Причина `background tasks` считает только время, когда
   никакая работа run-а не идёт, и говорит `without work`: её итог короче её полос на дорожке Wait.
+
+#### Куда ушли Limits
+
+Под сводкой блок **Where the Limits went** говорит, какую долю 7-дневного окна Limits занял run и на что. Каждое число —
+оценка по токенам transcript-ов этой Machine и несёт `≈`. Заголовок называет долю недели, от которой посчитана оценка:
+`estimate from tokens at this window’s rate (week at 58%)`.
+
+- **Итог**: `≈22% of the week by tokens · actual 24% (journal)`. Факт — собственная доля journal-а run-а, как в
+  заголовке: `actual: unknown`, когда ни одна Wave не дала замера, и tooltip с числом Wave, которые он считает, когда
+  какая-то законченная Wave в него не вошла. У run-а, который ещё идёт, есть оценка, а факта пока нет.
+- **Not counted (journal − estimate)**: факт минус оценка, может быть отрицательным. Tooltip называет то, чего
+  transcript-ы этой Machine не видят: другие Machine, claude.ai, Live summary, Terminal AI. Строка видна, только когда
+  факт посчитал каждую Wave run-а.
+- **Без оценки** (неделя использована меньше чем на 5 %, её доля или сброс неизвестны, или ничто ничего не весит) итог
+  показывает токены и `not enough data yet` с причиной, например `the week is at 2%`, и ни одна строка не показывает
+  долю. Run на Codex показывает свои токены и не показывает долю недели: никогда `Not counted`, никаких долларов API и
+  никаких слов о доле окна или `not enough data yet` — ответ Codex ничего не весит в окне Claude.
+- **Вкладки** Tickets, Roles, Rounds, Models и Cache losses: строка на Ticket (Orchestrator — строка своего Epic-а),
+  роль, раунд (первый проход или rework по его причине), модель и причину потери prompt cache, у каждой — доля, токены и
+  часть контекста, прочитанная из кэша. У run-а на Claude доллары API строки — только в её tooltip, как
+  `API-equivalent`. Под Roles подсказка говорит, что меняет Eco mode, со ссылкой, которая открывает меню Modes
+  Orchestrator-а. Под Rounds у каждого Ticket-а с rework перечислены его попытки `#2`, `#3`; клик выбирает эту попытку
+  на шкале времени. Ниже у каждого Ticket-а, который возвращался на более раннюю Stage, — его ряд Stages с дугами, как
+  в [панели подробностей](#панель-подробностей).
+
+Блок читается, когда run открывают, и снова, когда run на экране останавливается, а не на каждое изменение живого
+run-а. Если ledger не прочитать, блок говорит это с причиной. Как считается оценка и чего она не видит — [Limits
+ledger](limits-ledger.md).
 
 #### Шкала времени
 
@@ -159,7 +190,20 @@ run-а, который ещё идёт. Run по очереди Epic-ов наз
 Клик по полосе или строке открывает внизу панель с тремя вкладками:
 
 - **Overview**: вид, старт, конец, длительность, self time, исход, попытка (со ссылкой на span, который повтор
-  повторяет), причина, путь в дереве, заметка span-а, а для Ticket-а — его блокировки.
+  повторяет), причина, путь в дереве, заметка span-а, а для Ticket-а — его блокировки. Под ними у Ticket-а — его ряд
+  Stages: Stages, до которых он дошёл в этом run-е, в ряд, у каждой — время (`≈`, когда граница — время commit-а из git
+  или span покрывает Stages, которые источники не разделяют) и попытки `×N`. Stages стоят в том порядке, в каком Ticket
+  проходил их вперёд, то есть в порядке Pipeline-а; Stage, куда он впервые попал возвратом, стоит перед Stage, откуда
+  он вернулся, и перед любой Stage, чей вид идёт после её вида в списке видов Stage (`STAGE_KINDS`; у check-а места там
+  нет). Stage, на которой он стоял последней, — в цветах working и со словом `now` (живой run) или `last`; у Ticket-а,
+  дошедшего до Done, такой нет. Каждый возврат на более раннюю Stage считается на одной дуге на пару «откуда → куда» под
+  рядом. Дуга приходит в Stage, куда Ticket вернулся: вердикт Gate или отметка `failure` возвращают Ticket на
+  Implementing, даже если он ушёл с Implementing в ту же секунду; такая Stage, где он не провёл времени, получает
+  коробку без времени. Под дугами строка на каждую дугу называет причины: `Gate REJECTED`, `Gate NARROW` (так же и для
+  статуса `review`, согласного с Gate), имя отметки, например `check/windows`, `new commit · reason unknown`, когда
+  head сменился, и `reason unknown`, когда нет. У Ticket-а, который ни разу не возвращался, дуг нет, а есть строка
+  `No returns to an earlier Stage.` Ряд строится из Stage spans run-а, которые уже на экране: открытие ничего не
+  читает. Stages и причины — текст для screen reader-а, дуги — картинка.
 - **Links**: PR и commit, transcript, Ticket-ы, вердикт, id агента и id Session — те из них, что есть у span-а. PR и
   commit открываются в системном браузере, на странице репозитория, которую называет remote `origin` Project-а, на
   хосте этого remote. Без такого remote они — простой текст, и их tooltip говорит почему. Transcript открывается там,
@@ -184,6 +228,22 @@ run-а без них (Off или ни одного запроса) блока н
   секретами в виде `***`; ничего не читается заново.
 
 Когда список длинный, блок прокручивается сам по себе. Linked machine видит такой же блок.
+
+#### Блок Guard
+
+Run, в котором guard hook Harness-а отказал вызову, показывает в заголовке `Guard · N refused` после причины остановки,
+а под панелью подробностей — блок **Guard**. У run-а без отказов нет ни того, ни другого. Блок перечисляет строки
+`guard-deny` journal-а run-а по времени:
+
+- **Time** — когда guard отказал, по местному времени;
+- **Who** — Subagent, сделавший вызов, с его Ticket-ом, если guard его знал, или `Orchestrator` для главной Session;
+- **Rule** — правило guard-а словами, например `verification path outside the trail`; id правила — в tooltip;
+- **Command** — команда, как её хранит journal, сокращённая и с секретами в виде `***`, или tool для правки.
+
+worfy даёт каждой Session, которую запускает, на Claude Code и на Codex, переменную `WORFY_GUARD_LOG`: по файлу на
+Session в папке данных (`guard-log/<id>.jsonl`), куда guard дописывает строку на каждый отказ. Autopilot run читает
+файл своей Session в конце каждого хода и один раз, когда отпускает Session, и пишет в свой journal отказы, сделанные с
+тех пор, как он взял Session. У Session, которую запустил не worfy, такого файла нет, и её отказов в Run history нет.
 
 #### Живой run
 
@@ -210,6 +270,7 @@ Run history не хранит копий. Run живёт, пока живут е
 | Источник | Хранится |
 |---|---|
 | Journal Autopilot-а | worfy никогда его не чистит, поэтому каркас каждого run-а остаётся: его Wave-ы, ожидания, статусы Ticket-ов и остановка. |
+| Файлы guard-а (`guard-log/<id>.jsonl` в папке данных) | worfy их никогда не чистит. Блок Guard читает journal, а не эти файлы: отказ есть в нём, как только run его скопировал. |
 | Transcript-ы | Пока их хранит Claude Code: `cleanupPeriodDays` в его настройках, по умолчанию 30 дней. Текущий Month в [Work track](work-track.md) уходит назад не больше чем на 31 день, поэтому значение 35 или больше сохраняет его целиком; более раннему Month нужно больше. |
 | Gate log-и | Запись каждого gate run-а (`timings.json`) — 31 день. Папка run-а, потерявшая запись, тоже помечается. |
 | GitHub | Не чистится. |
@@ -250,7 +311,10 @@ Journal — это каркас. Две его строки существуют
 ([ADR-0092](../../adr/0092-run-history.md)).
 
 **Какой transcript принадлежит Wave.** Его называет `wave-started.session`. В journal без этого поля есть текст Wave, и
-берётся Session, чей prompt с этим текстом лежит ближе всего к старту Wave. Journal без того и другого или файл,
+берётся Session, чей prompt с этим текстом лежит ближе всего к старту Wave. Prompt ищется только рядом со стартом
+Wave: записи transcript-а идут по порядку своего времени, поэтому место находится делением файла пополам, и читаются
+записи от часа до старта до часа после него, а не весь transcript. Prompt, чья запись выбилась из этого порядка больше
+чем на час, может не найтись. Journal без того и другого или файл,
 которого больше нет, дают подпись `transcript deleted`. Transcript принадлежит Project-у, когда папка, которую называют
 его записи, лежит в корне Project-а; имя папки самого transcript-а здесь не решает.
 
@@ -280,7 +344,9 @@ run-а.
 ([ADR-0067](../../adr/0067-pipeline-in-profile-and-sha-bound-agent-marks.md)). На каждом событии источника Stage
 Ticket-а вычисляется по фактам, известным к этому событию, по тем же правилам, что и доска на странице
 [Workflow](workflow.md). Событие — это граница: claim, открытие PR, старт и конец CI, вердикт или отметка, merge,
-`done`. Без события границы нет.
+`done`. Без события границы нет. Та же функция Stage spans (`stagesOf`) строит путь любого Ticket-а вне run-а, целиком,
+по `↺N` на карточке ([Workflow](workflow.md#pipeline)); ряд Stages Ticket-а здесь берётся из уже посчитанных span-ов
+run-а, поэтому кончается вместе с run-ом и ничего нового не читает.
 
 **Блокировка — отметка, повтор — span.** Блокировка не span: это отметка в строке Ticket-а, которая длится, пока её не
 снимут или run не кончится. Повтор — новый span того же вида со следующим номером попытки, связанный со span-ом,
@@ -290,10 +356,24 @@ Ticket-а вычисляется по фактам, известным к это
 параллельно. То, что случилось после конца run-а, например merge вручную на следующий день, частью run-а не является.
 
 **Живая шкала времени.** Пока окно держит открытым живой run, main каждые 5 секунд смотрит, вырос ли journal или
-прочитанный им transcript, и вычисляет заново только тогда. Transcript-ы дочитываются с места, где остановилось
-прошлое чтение, и разбор каждого файла берёт только новые строки. Thread-ы run-а на Codex так не читаются: см. «Run на
-Codex» в разделе How it works. GitHub хранит свой ответ минуту, как это делают badge-и PR. Оконченный run читается
-целиком, один раз на вычисление, и нигде не хранится.
+transcript run-а, и вычисляет заново только тогда, а для GitHub — раз в минуту: он хранит свой ответ столько же, как
+это делают badge-и PR. Когда нового нет, ни один файл не читается и окну ничего не уходит.
+
+- Transcript-ы дочитываются в worker thread-е индекса transcript-ов ([Limits ledger](limits-ledger.md)) одним
+  чтением, общим с Limits ledger: каждый файл дочитывается с места, где остановилось прошлое чтение, и разбор берёт
+  только новые строки. Файл открывается снова, только когда файловая система сообщила об изменении; потерянное событие
+  ловится в пределах минуты. Run с Wave, которая не называет Session, тоже дочитывается. Journal разбирается дальше с
+  последней строки, запись gate run-а читается один раз, а journal-ы других run-ов заново не читаются.
+- Тот же worker строит шкалу времени и сводку из фактов всех источников и отвечает тем, что изменилось на шкале: span-ы,
+  новые или изменённые (span, который ещё идёт, тянется до текущего момента, поэтому он среди них). Вся шкала
+  вычисляется заново из сохранённых фактов; ограничено только чтение — новыми строками. Окно получает изменения
+  (`runs.patched`) и номер вида, который они меняют; окно, у которого другой вид, открывает run заново. Окно более
+  старого worfy получает весь вид (`runs.changed`), так же как и каждое окно после перезапуска worker-а.
+- К остановившемуся worker-у обращаются ещё раз; если и это не удалось, следующий шаг, через 5 секунд, спрашивает
+  снова. Если worker вообще не может запуститься, индекс работает в main process, и шкала строится там.
+- Thread-ы run-а на Codex читаются целиком в main process: см. «Run на Codex» выше.
+- Оконченный run читается целиком, один раз на вычисление, и нигде не хранится. То, что хранилось для живого run-а,
+  уходит, когда он останавливается и когда ни одно окно не держит его открытым.
 
 ### Implementation
 
@@ -310,22 +390,32 @@ Codex» в разделе How it works. GitHub хранит свой ответ 
 | `src/shared/flight-recorder/from-gate.ts` | Факты gate log-а и commit-ов `gate:`. |
 | `src/shared/flight-recorder/journal-walk.mjs`, `src/shared/flight-recorder/pr-facts.mjs` | Разбор journal и PR, общий со `scripts/critical-path.mjs`; простые модули с объявлениями типов. |
 | `src/main/flight-recorder/service.ts` | Сервис: run-ы Project-а, шкала времени одного run-а из всех reader-ов, живое повторное вычисление и Retry. |
+| `src/main/flight-recorder/journal-tail.ts` | Journal открытого run-а, разобранный дальше с последней строки. |
+| `src/main/flight-recorder/run-timelines.ts` | Шкала времени и сводка run-а, построенные там, где читаются его transcript-ы (в worker-е индекса transcript-ов), и что изменилось у живого run-а. |
+| `src/main/usage/run-reads.ts` | Transcript-ы run-а, как их читает worker: одно чтение живого run-а для шкалы времени и для Limits ledger. |
+| `src/main/flight-recorder/tail-lines.ts` | Строки transcript-ов живого run-а, дочитанные с прошлого чтения. |
+| `src/main/flight-recorder/wave-prompts.ts` | Когда отправлен prompt Wave, которая не называет Session: поиск рядом со стартом Wave. |
 | `src/main/flight-recorder/transcripts.ts` | Находит и читает transcript-ы Orchestrator-а и Subagent-ов run-а; для run-а на Codex — его thread-ы через часть драйвера Codex, отвечающую за историю. |
 | `src/main/vendors/codex/history.ts` | Thread Codex-а в виде записей transcript-а, со стартами и концами Subagent-ов как событиями `subagent`. |
 | `src/main/flight-recorder/github.ts` | Спрашивает `gh`, не чаще раза в минуту, и страницу репозитория по remote `origin`. |
 | `src/main/flight-recorder/gate-logs.ts` | Читает gate log-и в домашней папке Harness. |
 | `src/main/flight-recorder/local-verdicts.ts` | Файл отметок и git для Ticket-ов без PR. |
 | `src/main/flight-recorder/worktree-path.ts` | Единая форма пути worktree, которую передаёт каждый reader. |
-| `src/main/ipc/runs.ts`, `src/shared/ipc/runs.ts` | Каналы IPC `runs` и форма view run-а. |
+| `src/shared/flight-recorder/patch.ts` | Что изменилось между двумя шкалами времени и как получить вторую из первой. Чистые функции. |
+| `src/main/ipc/runs.ts`, `src/shared/ipc/runs.ts` | Каналы IPC `runs`, форма view run-а и форма его изменения. |
 | `src/renderer/flight-recorder/RunsView.tsx` | Вид Runs: переключатель `Run history \| Work track`; Run history остаётся смонтированным, скрытым, под Work track. |
 | `src/renderer/flight-recorder/RunHistoryView.tsx` | Экран: заголовок, notice-ы, сводка, шкала времени, панель; Esc. |
 | `src/renderer/flight-recorder/Timeline.tsx` | Элементы управления, ось и мини-карта, масштаб, строки и полосы. |
 | `src/renderer/flight-recorder/label-layout.ts` | Куда ставится подпись полосы. Чистые функции. |
 | `src/renderer/flight-recorder/filter.ts` | Фильтр, Problems only, что подсвечивает выбор. Чистые функции. |
-| `src/renderer/flight-recorder/DetailPanel.tsx` | Панель подробностей, notice GitHub и Retry, блок Auto-approval. |
+| `src/renderer/flight-recorder/DetailPanel.tsx` | Панель подробностей, notice GitHub и Retry, блок Auto-approval, блок Guard. |
+| `src/renderer/flight-recorder/StageRow.tsx`, `src/renderer/flight-recorder/stage-row.css` | Ряд Stages Ticket-а с дугами, в панели подробностей и под Rounds. |
+| `src/shared/flight-recorder/ticket-path.ts` | Путь Ticket-а; `stageRowOfTicket` строит ряд Stages с дугами Ticket-а run-а из его Stage spans. Чистые функции. |
+| `src/shared/autopilot/guard-deny.ts`, `src/main/agent/guard-log.ts` | Строка log-а guard-а как строка journal `guard-deny`, слова его правил, счёт `Guard · N refused`; файл log-а Session и reader, который за ним следует. |
 | `src/shared/autopilot/auto-approval-summary.ts` | Счётчики решений Auto-approval run-а и строка в чате Orchestrator-а в конце run-а. Чистые функции. |
 | `src/renderer/flight-recorder/SummaryStrip.tsx` | Сводка. |
-| `src/renderer/flight-recorder/store.ts` | Состояние экрана и строки дерева. |
+| `src/renderer/flight-recorder/LimitsBlock.tsx` | Блок Where the Limits went, над ledger-ом run-а из `ledger.read` (`src/shared/ipc/ledger.ts`, `src/main/usage/service.ts`). |
+| `src/renderer/flight-recorder/store.ts` | Состояние экрана, ledger run-а и строки дерева. |
 | `src/renderer/flight-recorder/stop-toast.ts` | Toast остановки. |
 | `src/renderer/flight-recorder/open.ts` | `openRunHistory`, который вызывает каждый вход. |
 | `src/renderer/canvas/actions/AutopilotAction.tsx` | «History» у строки состояния и «Run history» в «⋯». |
@@ -341,9 +431,10 @@ Codex» в разделе How it works. GitHub хранит свой ответ 
    кончаются PR), gate log-и, а для Ticket-ов без PR — файл отметок и git. Каждый reader передаёт факты;
    `buildTimeline` делает из них span-ы, а `summarize` — сводку. Строки `auto-approval` run-а попадают во view как
    есть; если среди них есть строка в Shadow, сервис ещё читает каждый journal Project-а ради
-   `Shadow: N decisions so far`.
-3. Пока run живой и окно его держит, сервис вычисляет заново при росте его файлов и шлёт `runs.changed`. `runs.close`
-   отпускает run, когда окно показывает другой run или уходит из view.
+   `Shadow: N decisions so far`. Когда шкала времени готова, окно спрашивает `ledger.read` о ledger-е run-а, и снова —
+   когда run на экране останавливается.
+3. Пока run живой и окно его держит, сервис вычисляет заново при росте его файлов и шлёт то, что изменилось,
+   `runs.patched`. `runs.close` отпускает run, когда окно показывает другой run или уходит из view.
 4. `runs.retry` сразу спрашивает GitHub и отвечает новой шкалой времени.
 5. Toast остановки приходит из `autopilot.changed`: остановленное состояние несёт id run-а и его счётчики.
 
@@ -366,7 +457,9 @@ Codex» в разделе How it works. GitHub хранит свой ответ 
 | `test/unit/flight-recorder-summary.test.ts`, `test/unit/flight-recorder-summary-waits.test.ts` | Self time и сводку; ожидание background tasks без работы. |
 | `test/unit/flight-recorder-journal.test.ts`, `test/unit/flight-recorder-transcript.test.ts`, `test/unit/flight-recorder-github.test.ts`, `test/unit/flight-recorder-gate.test.ts` | Факты каждого источника. |
 | `test/unit/flight-recorder-sources.test.ts` | Разбор, общий со `scripts/critical-path.mjs`. |
-| `test/unit/flight-recorder-view.test.tsx`, `test/unit/flight-recorder-detail.test.tsx` | Экран над ночным run-ом: заголовок, сводку, `#N`, блокировки, панель. |
+| `test/unit/flight-recorder-view.test.tsx`, `test/unit/flight-recorder-detail.test.tsx` | Экран над ночным run-ом: заголовок, сводку, `#N`, блокировки, панель; изменения живого run-а; ряд Stages Ticket-а с дугами в панели и под Rounds без вызова main. |
+| `test/unit/ticket-path.test.ts` | Путь Ticket-а и ряд Stages, который дают Stage spans run-а: те же Stages, попытки и дуги, что у пути из тех же событий; порядок Pipeline-а и цель дуги, когда span-ы обрезаны или выброшены. |
+| `test/unit/view-return.test.tsx` | Куда Esc возвращает с экрана — по тому, откуда его открыли. |
 | `test/unit/flight-recorder-reason-words.test.tsx` | `until` в причине ожидания по местному времени, в фиксированном часовом поясе и в день перевода часов. |
 | `test/unit/flight-recorder-filter.test.ts`, `test/unit/flight-recorder-label-layout.test.ts` | Фильтр и Problems only; место подписей. |
 | `test/unit/flight-recorder-stop-toast.test.ts` | Toast остановки: один на run, последний на Project. |
@@ -374,7 +467,12 @@ Codex» в разделе How it works. GitHub хранит свой ответ 
 | `test/unit/toolbar-runs.test.tsx` | **View button Runs**: его место после Canvas, Session и Pipeline при раскладке, где все шесть в toolbar, Project, который он передаёт, нажатость на экране, неактивность без Project-а, его tooltip. |
 | `test/unit/work-track-view.test.tsx` | Переключатель `Run history \| Work track`, который запоминается для каждого Project-а. |
 | `test/contract/flight-recorder-service.test.ts` | Сервис над всеми reader-ами, живое повторное вычисление, Retry, решения Auto-approval run-а и решения Shadow Project-а на данный момент. |
+| `test/contract/flight-recorder-live-steps.test.ts` | Шаги живого run-а: после 100 дописанных строк и после случайных изменений его файлов, в main process и через настоящий worker, вид тот же, что даёт чтение целиком; шаг без нового не открывает ни одного файла и ничего не шлёт; prompt Wave, которая не называет Session, найденный без чтения transcript-а целиком; worker, который умирает; потерянное событие; кто держит чтение run-а; journal, разбираемый по мере роста. |
+| `test/unit/flight-recorder-patch.test.ts` | Изменения между двумя списками, шкалами времени и видами дают второй из первого. |
+| `test/contract/main-thread-budget.test.ts` | Flight Recorder живого run-а тяжёлого пользователя в пределах бюджета main thread ([ADR-0116](../../adr/0116-main-thread-budget.md)). |
 | `test/contract/flight-recorder-transcripts.test.ts`, `test/contract/flight-recorder-github.test.ts`, `test/contract/flight-recorder-gate-logs.test.ts` | Reader-ы в main. Test transcript-ов ещё читает run на Codex из поддельного app-server (`test/fixtures/codex-scripts/flight-recorder-run.jsonl`). |
 | `test/unit/auto-approve-summary.test.ts` | Решения Auto-approval из journal, их счётчики, схема view, которая их сохраняет, и строка в чате в конце run-а. |
+| `test/unit/guard-deny.test.ts` | Log guard-а над `test/fixtures/guard-log/refusals.jsonl` и над настоящим hook-ом, строка `guard-deny` и её факты, reader, файл log-а на Session. Run, который их пишет, покрывает `test/unit/autopilot-run.test.ts`. |
 | `test/contract/runs-ipc.test.ts` | Каналы `runs`. |
-| `test/e2e/flight-recorder.spec.ts`, `test/e2e/flight-recorder-detail.spec.ts` | Собранное приложение: экран, подписи, которые не пересекают ни одной полосы, панель, Retry, Problems only. |
+| `test/contract/flight-recorder-night-returns.test.ts` | Ночной run над `test/e2e/night-returns.ts` — вариантом его ответов `gh`, где Ticket 07 вернулся дважды: в его ряду дуги REJECTED Gate-а и нового commit-а. |
+| `test/e2e/flight-recorder.spec.ts`, `test/e2e/flight-recorder-detail.spec.ts` | Собранное приложение: экран, подписи, которые не пересекают ни одной полосы, панель, Retry, Problems only; ряд Stages Ticket-а с возвратами и без, в панели и под Rounds, с axe. |

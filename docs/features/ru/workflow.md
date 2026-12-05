@@ -20,13 +20,34 @@
   `claimed`, `blocked`, `done` или `no status`.
 - Chip `Ready`, когда Ticket входит в ready Wave.
 - Заголовок: первый H1 файла без начального номера или slug имени файла, если H1 нет.
+- Пока над Ticket-ом работает агент, — его строку статуса: что он делает сейчас и сколько длится этот шаг, `Running pnpm
+  test · 12 s`. См. [Строка агента на карточке](#строка-агента-на-карточке).
 - Причину у заблокированного Ticket-а, если она есть. Иначе одну строку: `no blockers`, `waiting on 03, 04`,
   `blocked by 03 · done` или почему Ticket требует внимания.
 - Значки и действия: chip-ы из [Gate and GitHub](gate-and-github.md), chip `Evidence n/m`, число Session в Archive, Ship
   ticket и Open PR.
 
-На карточке ничего не обрезается. Текст переносится, и карточка растёт в высоту, начиная со 138 пикселей при ширине 240. Её
-tooltip показывает строку Status с причиной и `(in <branch>)` для статуса, который пришёл из ветки worktree.
+На карточке ничего не обрезается, кроме строки статуса агента. Текст переносится, и карточка растёт в высоту, начиная со 138
+пикселей при ширине 240. Её tooltip показывает строку Status с причиной и `(in <branch>)` для статуса, который пришёл из ветки
+worktree.
+
+#### Строка агента на карточке
+
+Агент — Session или Subagent, [связанный](#binding) с Ticket-ом, в любом режиме: Autopilot run, Wave, запущенная вручную,
+Ship ticket, Session, связанная вручную. Агент работает сейчас, когда у него есть строка статуса. У Session, которую ведёт
+worfy, она есть, пока идёт её ход или пока он ждёт ответа пользователя. У работающего Subagent-а такой Session — тоже. Текст
+тот же, что агент показывает на своём Node: `Reading notes.md`, `Running pnpm test`, `Thinking…`, `Waiting for your
+permission` ([Sessions](sessions.md)).
+
+- **Два агента за работой**, например implementer и reviewer: карточка показывает строку того, чей шаг начался позже, и
+  `+1`. Tooltip у `+1` — «1 more agent works on this Ticket».
+- **Ни один агент не работает**: строки нет. Карточка выглядит как раньше.
+- **Session, которую ведёт не worfy**, например Claude Code, запущенный в терминале, событий не шлёт, поэтому строки не
+  даёт. Её линия Binding на Canvas остаётся.
+
+Строка одна, высотой 16 пикселей. Её текст обрезается `…` по ширине карточки, а tooltip показывает его целиком. Место под
+неё (20 пикселей вместе с отступом) есть только у карточки со строкой, поэтому frame раскладывает свои карточки заново,
+когда строка появляется или уходит.
 
 **Evidence.** Ticket, в разделе готовности которого есть пункты с checkbox, показывает chip `Evidence n/m`: n пунктов,
 подтверждённых их строками Evidence (`- evidence: …` под пунктом, их пишет `ticket evidence` из Harness), из всех m пунктов.
@@ -171,10 +192,13 @@ Project-а. Focus mode тоже читает файл там, а «Open in edito
   Метка ручного пункта читается в трёх видах, что бы ни назвал Profile: его собственная, `manual` и старая русская
   `вручную`. Поэтому `(manual)` — ручной пункт в Project-е, чей Profile называет `вручную`, и наоборот.
 - **Чтения следуют за изменениями.** Событие файла под корнем Ticket-ов ведёт к одному полному `epic-status` после 300 мс тишины
-  и не позже чем через 1 с после первого события серии. Когда список читается из главной ветки, одно событие файла ничего
-  заново не читает: список читается снова, когда эта ветка сдвигается (fetch, merge). Чтения не накладываются друг на друга.
-  В Full mode отслеживаются ещё git refs и список worktree, и заново читаются только ветки, у которых сдвинулся head, по
-  четыре за раз. Ветка, чтение которой не удалось, сохраняет статус из своего последнего удачного чтения и читается снова
+  и не позже чем через 1 с после первого события серии. Затем worfy заново читает и разбирает только файлы Ticket-ов, у
+  которых mtime или размер изменились с прошлого чтения; остальные сохраняют свой прошлый разбор. Когда список читается из
+  главной ветки, одно событие файла ничего заново не читает: список читается снова, когда эта ветка сдвигается (fetch,
+  merge). Чтения не накладываются друг на друга. В Full mode отслеживаются ещё git refs и список worktree, и заново
+  читаются только ветки, у которых сдвинулся head, все в одном запуске `epic-status` (`--ref` на каждую ветку); более
+  старый Harness, который читает одну ветку за запуск, получает по запуску на ветку, по четыре за раз, и так же —
+  запуск с несколькими ветками, который упал целиком, чтобы плохая ветка падала одна. Ветка, чтение которой не удалось, сохраняет статус из своего последнего удачного чтения и читается снова
   сама по себе через 30 с, затем через 1 мин, 2 мин и каждые 5 минут, пока чтение не удаётся; новый commit на ней
   начинает ожидания заново. Неудавшийся `git worktree list` — такое неудачное чтение сразу для всех веток: ни один worktree
   не считается исчезнувшим, каждая ветка сохраняет статус из своего последнего удачного чтения, а каждый открытый Ticket
@@ -200,7 +224,7 @@ Project-а. Focus mode тоже читает файл там, а «Open in edito
   ещё нет PR, commit, которого нет в этом клоне), показывается собственный код story с пометкой, что это код head PR, и с
   причиной.
 - **Code story открывается там, где её Epic или Ticket.** Story view показывает story на всю главную область; Esc
-  возвращает к Canvas. Она открывается из **Code story** на frame Epic-а, рядом с его архивными Session, и в **⋯** frame;
+  возвращает в тот вид, откуда её открыли, и на Canvas, если её открыли Command palette или toast. Она открывается из **Code story** на frame Epic-а, рядом с его архивными Session, и в **⋯** frame;
   из **Code story** на карточке Ticket-а, рядом с **Open PR**; из **Code story** pull request в
   [Pull requests](pr-inbox.md); из **Open code story** в Command palette — строки на каждый Epic и каждый Ticket со
   story; и из toast «The Code story of Epic <name> is ready» с **Open**. На карточке **Code story** неактивна, с причиной,
@@ -284,6 +308,7 @@ Project-а. Focus mode тоже читает файл там, а «Open in edito
 | Общая копия в renderer | `src/renderer/workflow/useWorkflow.ts` |
 | Frame-ы и карточки как Node-ы; колонки; высота карточки | `src/renderer/canvas/sources/epics.ts`, `src/renderer/canvas/epic-layout.ts`, `src/renderer/canvas/ticket-card.ts` |
 | View | `src/renderer/canvas/nodes/TicketNode.tsx`, `src/renderer/canvas/nodes/TicketBody.tsx`, `src/renderer/canvas/nodes/ticket-text.ts`, `src/renderer/canvas/nodes/EpicFrameNode.tsx` |
+| Строка агента на карточке: агенты, связанные с каждым Ticket-ом, кто из них работает, строка | `src/renderer/canvas/sources/workflow-bindings.ts` (`ticketAgentsOf`), `src/renderer/canvas/ticket-agent-line.ts` |
 | Evidence: состояния пунктов, chip, матрица, её снимки и клипы | `src/shared/workflow/evidence.ts`, `src/renderer/canvas/badges/Evidence.tsx`, `src/renderer/canvas/nodes/EvidenceMatrix.tsx`, `src/renderer/canvas/nodes/EvidencePreview.tsx`, `src/main/images/stores.ts`, `src/renderer/canvas/badges/evidence.css` |
 | Стрелки | `src/renderer/canvas/edges/blocking.ts` |
 | Sidebar, Command palette, надпись первого Epic-а | `src/renderer/shell/sidebar/EpicsSection.tsx`, `src/renderer/shell/sidebar/epics-order.ts`, `src/renderer/palette/commands.ts`, `src/renderer/canvas/overlays/FirstEpic.tsx` |
@@ -300,6 +325,8 @@ Project-а. Focus mode тоже читает файл там, а «Open in edito
 
 - `test/e2e/epic-frame.spec.ts`, `test/e2e/ticket-focus.spec.ts`, `test/e2e/ship-ticket.spec.ts`, `test/e2e/ticket-evidence.spec.ts`:
   Feature в приложении.
+- `test/e2e/ticket-agent-line.spec.ts`: строка агента на карточке Ticket-а, запущенного вручную, а затем Ticket-а, с которым
+  та же Session связана вручную, на fake-агенте.
 - `test/contract/workflow-reader.test.ts`, `test/contract/tickets-read.test.ts`, `test/contract/actions.test.ts`: stub
   `epic-status`, запущенный как дочерний процесс, проверка файлов и каналы.
 - `test/unit/waves.test.ts`, `test/unit/epic-layout.test.ts`, `test/unit/ticket-card.test.tsx`,
@@ -372,12 +399,37 @@ CI, Agent review, Gate & merge, Closing, Done.
 |---|---|---|---|
 | Blocked | Статус `blocked`, на любом Stage | `Blocked: <reason>` | `!` с причиной в tooltip |
 | Rework | На Implementing с отметкой `failure` на head commit | `Rework` | `↺` |
+| Returns | Путь Ticket-а N раз уходил назад, на более раннюю Stage, на какой бы Stage он ни стоял сейчас. Путь даёт reader жизни Ticket-а в worfy: он раз в 5 минут заново читает Ticket-ы в работе Project-а, который показан на Canvas или на board, и шлёт каждый прочитанный путь окнам, которые его показывают. Окно держит полученные счета, пока оно открыто, в том числе после того, как Project скрыли и показали снова. Пока у окна нет пути Ticket-а (окно, открывшее Project в пределах 5 минут после последнего чтения, получает его со следующим) или если чтение не удалось, Ticket показывает флаг Rework выше. Подпись для screen reader-а называет число: `3 returns to an earlier Stage`; на карточке, где флаг открывает путь (ниже), — `3 returns to an earlier Stage: show the path` | `Rework ×3` | `↺3` |
 | `failing` | На CI с упавшим check | Подпись | В tooltip |
 | `gate running`, `waiting for gate`, `gate busy` | На Gate & merge, пока занята e2e-блокировка из Profile: этим PR, другими или без читаемого владельца | Подпись | В tooltip |
 | Waits | Строка `Waits:`, иначе `team` на Human review, Release и Awaiting merge, иначе `agent`. На Done нет | `Waits: <who>` | `<who>` |
 | Answers | На Human review review threads его PR ждут ответа пользователя, по данным [PR inbox](pr-inbox.md) (см. [PR и CI badges](gate-and-github.md#pr-и-ci-badges)) | `Waits: 2 answers` | Нет |
 | Approvals | На Human review его PR открыт, у базовой ветки есть правило ревью, а PR ещё не одобрен (ни GitHub, ни собственным счётом worfy, когда GitHub решения не даёт), по данным [PR inbox](pr-inbox.md); Ticket в нескольких репозиториях показывает первый такой PR | `Waits: team · 1/2 approvals`: это chip одобрений PR inbox, поэтому `✕ 1/2` при запрошенных изменениях и `1/?`, когда правило не видно аккаунту | Нет |
 | Stuck | Время на Stage достигло порога | Рамка и `stuck: on CI for 3 h` в tooltip | То же |
+
+**Путь Ticket-а.** На карточке Ticket-а `↺3` stepper-а (или `↺`, пока путь ещё не прочитан) — кнопка. У Ticket-а в Done,
+чей путь worfy не прочитал (после перезапуска читаются только Ticket-ы в работе), вместо неё серый `↺` в цветах done с
+подписью `Show the path` для screen reader-а; когда путь прочитан и в нём есть возвраты, кнопка показывает `↺3`. Щелчок,
+Enter или Space на кнопке открывают popover `Path of <epic>/<NN>` на карточке, поверх соседних Node-ов, не выделяя Node;
+клавиши, нажатые в popover-е, тоже не выделяют и не двигают Node:
+
+- Под заголовком — строка с числом возвратов (и сколько из них без известной причины), временем от первого события
+  Ticket-а и Stage и попыткой, на которой он стоит сейчас, или `done`.
+- Stages, до которых дошёл Ticket, в ряд, у каждой — время и число попыток; у CI ещё число запусков и сколько из них
+  красных. Красный CI — не возврат: Ticket остаётся на CI. Под рядом — одна дуга на пару «откуда → куда» со счётом, а под
+  дугами строкой — причины каждой пары.
+- Попытки по времени: `#N`, Stage, запуски CI, время, а под попыткой, которая кончилась возвратом, — `back to <Stage> ·
+  <reason>`. Причина — `Gate REJECTED`, `Gate NARROW`, имя отметки `failure` (`review`, `check/<name>`) или `new commit ·
+  reason unknown`, когда виден только новый commit.
+- Время со знаком `≈` приблизительное: его граница — время commit-а или merge-а, а не события.
+
+Показываются только имена Stages и причины, никогда — текст вердикта или аргументы tool-а. Каждое открытие заново
+спрашивает путь у reader-а. У Ticket-а в работе он есть после 5-минутного чтения. Ticket в Done читается, когда popover
+открывается (не больше 2 вызовов `gh`, затем путь держится в памяти, пока worfy работает), и до тех пор видна строка
+`Reading the path of <epic>/<NN>…`. Источник, который не ответил, назван под путём; путь, который не прочитался совсем,
+говорит почему. Окно на Linked machine открывает путь так же, с той Machine. Возвраты всех Ticket-ов Epic-а, посчитанные
+по парам «откуда → куда», — под **Returns** в шапке его frame ([Epic frames](epic-frames.md)). У Ticket-а из Autopilot
+run-а такой же ряд Stages есть в [Run history](flight-recorder.md#панель-подробностей).
 
 **Пороги stuck.**
 
@@ -476,6 +528,23 @@ on <Machine>»: запись отклоняется для каждой Linked m
   ждёт, его CI не оценивается: красный CI потребителя до release не помечает Ticket `failing`; после release красный CI
   снова красный. Stage Ticket-а несёт `release`, каждую строку с `released`, `waiting` или `not checked`, для board.
   Project без Release в Pipeline не видит такого Stage, его строки `Release:` ничего не меняют, и ничего не спрашивается.
+- **Путь Ticket-а вычисляется, а не хранится.** Reader жизни Ticket-а в worfy собирает события одного Ticket-а из
+  источников [Flight Recorder](flight-recorder.md): его PR и запуски CI его ветки из GitHub (не больше 2 вызовов `gh` на
+  Ticket), файл отметок и reflog его ветки для Ticket-а без PR и историю строки `Status:` собственного файла Ticket-а в git
+  (2 `git log`). Те же Stage spans, что у Flight Recorder, превращают их в путь — от первого события до Done или до
+  текущего момента, без обрезки концом run-а. Возврат — переход назад, на более раннюю Stage: отметка `failure` на head-е
+  (вердикт Gate считается отметкой `review`) возвращает Ticket на Implementing, а новый commit — на CI. GitHub отдаёт
+  статусы только head-а, поэтому отметка на прежнем head-е после push-а теряется; тогда виден только новый commit, и
+  возврат подписан `new commit · reason unknown`. Граница, которую поставил push, merge или факт из git, — время этого
+  commit-а, отсюда `≈`. Модель не вызывается.
+- **Чтение и квота GitHub.** Reader опрашивает только Ticket-ы в работе (`claimed` или `blocked`) Project-а, который
+  показывает Canvas или board, раз в 5 минут. Ticket в Queued или в Done и Returns Epic-а читаются только по запросу. Опрос
+  тратит не больше 30 вызовов `gh` за интервал на все Project-ы вместе, а интервал начинается не раньше чем через 5 минут
+  после прошлого, то есть не больше 360 вызовов за час: квота одна на аккаунт GitHub, общая с PR inbox и CI. Первыми идут
+  Ticket-ы, прочитанные давнее всего; остальные ждут следующего интервала. Чтение по запросу в этот бюджет не входит и
+  стоит не больше 2 вызовов на Ticket. Пути держатся в памяти, пока worfy работает, и на диск ничего не пишется
+  ([ADR-0092](../../adr/0092-run-history.md) в силе: вычисляется при открытии). Project над несколькими репозиториями
+  читает только историю `Status:`, а корень Ticket-ов вне git — только текущую строку `Status:`; путь говорит об этом.
 - **Profile, который нельзя прочитать,** даёт Pipeline по умолчанию и причину в snapshot.
 - **Редактор никогда не пишет Profile сам.** Он идёт через `bin/profile-set` из Harness с fingerprint того, что прочитал
   ([ADR-0073](../../adr/0073-profile-set-writes-the-pipeline.md)). Правила Pipeline есть в Harness и в worfy, и contract test даёт обеим
@@ -503,6 +572,11 @@ on <Machine>»: запись отклоняется для каждой Linked m
 | Секция sidebar; открытие board | `src/renderer/shell/sidebar/PipelineSection.tsx`, `src/renderer/pipeline/open.ts` |
 | Редактор | `src/renderer/settings/PipelineSection.tsx` |
 | Уведомления об ожиданиях | `src/main/workflow/waits-notify.ts`, `src/main/notify.ts`, `src/renderer/canvas/overlays/NotificationTarget.tsx` |
+| Путь Ticket-а: его Stages, попытки, возвраты и причины из его событий | `src/shared/flight-recorder/ticket-path.ts`, поверх `stagesOf` в `src/shared/flight-recorder/spans.ts` |
+| Reader жизни Ticket-а: источники, кэш, опрос раз в 5 минут и его бюджет `gh` | `src/main/flight-recorder/ticket-path-reader.ts`, `src/main/flight-recorder/github.ts`, `src/main/work-track/ticket-status.ts` |
+| Его каналы `ticketPath.*` | `src/shared/ipc/ticket-path.ts`, `src/main/ipc/ticket-path.ts` |
+| `↺N` и `Rework ×N`: счета, которые держит окно | `src/renderer/pipeline/useTicketReturns.ts`, `src/renderer/pipeline/Stepper.tsx`, `src/renderer/pipeline/PipelineBoard.tsx` |
+| Popover «путь» | `src/renderer/pipeline/TicketPath.tsx`, `src/renderer/pipeline/ticket-path.css`, ряд — `src/renderer/flight-recorder/StageRow.tsx` |
 
 **Поток данных.** Первый view Project-а вызывает `pipeline.get`. `StageHub` запускает вычисление, которое подписывается на hub workflow
 только ради изменений полей. Для каждого чтения `StageReader` берёт Profile, PR, отметки и head веток Ticket-ов в работе и блокировку, а
@@ -519,6 +593,10 @@ on <Machine>»: запись отклоняется для каждой Linked m
 - `test/contract/pipeline-rules-agree.test.ts`: две копии правил дают один вердикт.
 - `test/unit/pipeline-board.test.tsx`, `test/unit/ticket-stepper.test.tsx`, `test/unit/settings-pipeline.test.tsx`: view.
 - `test/unit/notify.test.ts`: уведомления об ожиданиях и кому они приходят.
+- `test/unit/ticket-path.test.ts`: путь из событий: возвраты и их счёт, каждая причина, `reason unknown`, `≈`.
+- `test/contract/ticket-path-reader.test.ts`, `test/contract/ticket-path-ipc.test.ts`: reader на fake `gh` и git: вызовы на
+  Ticket, кэш, опрос только Ticket-ов в работе, бюджет за час; каналы.
+- `test/unit/ticket-path-popover.test.tsx`, `test/e2e/ticket-path-popover.spec.ts`: popover «путь» на карточке.
 
 ## Binding
 
@@ -559,7 +637,8 @@ rail. Снова действует автоматический Binding. Bindin
 bound. Drop the Session's Node on a Ticket or an Epic frame to bind it.»
 
 **Что ещё читает Binding.** Family Node-а, правило «ticket done» автоматического Archive, «Arrange by Epic» и выбор активных Epic-ов в полосе
-frame-ов; см. [Canvas](canvas.md) и [Sessions](sessions.md).
+frame-ов; см. [Canvas](canvas.md) и [Sessions](sessions.md). Строка статуса на карточке Ticket-а берётся от связанных с ним
+агентов ([Строка агента на карточке](#строка-агента-на-карточке)).
 
 #### On a Linked machine
 
@@ -590,7 +669,10 @@ frame-ов; см. [Canvas](canvas.md) и [Sessions](sessions.md).
 - **У Subagent нет своего cwd и ветки.** Его файл несёт значения его Session, поэтому они убираются из его сигналов, и решает его задача,
   если он не сделал claim и не вызвал `/epic-wave` или `/ship-ticket`.
 - **Чтение инкрементальное.** Main сворачивает новые строки каждого transcript в состояние, поэтому повторный запрос стоит только того, что
-  дописано. Renderer спрашивает снова, когда transcript меняется, и каждые 3 с для живой Session, потому что файл Subagent не отслеживается.
+  дописано. Они читаются снова, когда индекс transcript-ов сообщает об изменении файла Session или её Subagent-ов, не чаще раза в
+  секунду на Session, и уходят в renderer, только когда изменились; то же страховочное чтение, что у дерева Subagent-ов
+  ([Sessions](sessions.md)), находит изменение, чьё событие потерялось. Linked machine с worfy, который не шлёт изменений сам,
+  спрашивает, когда transcript меняется, и каждые 5 с для живой Session.
 - **Session Codex читается из её thread.** Файла transcript у неё нет. Её команды берутся из её thread Codex через историю
   драйвера Codex тем же разбором, что Bash-команда Claude Code, а ветка — та, что сейчас checkout-нута в папке её последней
   команды. Codex спрашивается снова, только когда список Session Codex Project-а, который запрашивается каждые 30 с,
@@ -610,7 +692,7 @@ Claim, путь к Ticket-у и папка worktree читаются с `\` та
 | Правила и цели | `src/shared/binding/resolve.ts` |
 | Сигналы из записей transcript | `src/shared/binding/signals.ts` |
 | Чтение ветки или папки как Ticket-а | `src/shared/workflow/ticket-ref.ts` |
-| Инкрементальное чтение transcript-ов | `src/main/claude-home/binding-signals.ts` |
+| Инкрементальное чтение transcript-ов, в worker thread-е индекса transcript-ов | `src/main/usage/transcript-index/agents.ts`; спрашивающая сторона — `src/main/claude-home/binding-signals.ts` |
 | Чтение thread Session Codex | `src/main/vendors/codex/binding.ts` |
 | Хранилище ручных Binding и Binding запуска | `src/main/layout/bindings.ts` |
 | IPC | `src/shared/ipc/bindings.ts`, `src/main/ipc/bindings.ts` |
@@ -620,8 +702,10 @@ Claim, путь к Ticket-у и папка worktree читаются с `\` та
 | Блок rail | `src/renderer/session/rail/BindingRail.tsx` |
 | Читатели в других местах | `src/renderer/canvas/family.ts`, `src/main/layout/archive.ts`, `src/renderer/canvas/arrange-by-epic-command.ts`, `src/renderer/canvas/arrangement-record.ts` |
 
-**Поток данных.** `useSessionSignals` вызывает `bindings.signals` для каждой Session на плоскости, а `BindingSignalReader` отвечает сигналами
-Session и каждого Subagent, у которого есть transcript. `useManualBindings` вызывает `bindings.get`, а затем следует за `bindings.changed`.
+**Поток данных.** `useSessionSignals` подписывается через `bindings.watchSignals` на каждую Session на плоскости, а `BindingSignalReader`
+отвечает сигналами Session и каждого Subagent, у которого есть transcript. Сам он файлов не читает: их читает worker thread индекса
+transcript-ов, из тех же чтений, что и дерево Subagent-ов, а ответ, в котором ничего не изменилось, возвращается тем, что у main
+process уже есть. Автоматический Archive и Limits ledger спрашивают его так же. `useManualBindings` вызывает `bindings.get`, а затем следует за `bindings.changed`.
 `resolveAgentBindings` применяет правила к обоим источникам и модели workflow, поэтому изменение любого из трёх видно сразу.
 `sources/workflow-bindings.ts` вешает невидимые Node-ы-якоря на агентов и цели, а `edges/bindings.ts` рисует линии между ними.
 

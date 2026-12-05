@@ -1,7 +1,8 @@
 # 07 — Feature pages EN и RU (Workflow, Flight Recorder, Epic frames) и статья Guide
 
 Type: task
-Status: open
+Status: claimed 2026-12-05T06:16Z
+Branch: worfy-ticket-path/07
 Blocked by: 02, 04, 05, 06
 Source: [spec.md](../spec.md), «Ticket-ы», 7; «Слова» (Stage, возврат, путь Ticket-а); «Решение»; «Решено советником»;
 «Волны», Wave 5

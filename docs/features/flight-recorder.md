@@ -64,7 +64,9 @@ says `Epic filter: <epic>`. Then the facts of the chosen run:
 - the number of Waves, and the Tickets `done`, `blocked` and `cut-off`. `blocked` and `cut-off` are counted only once
   the run has stopped: while it goes on, a Ticket that is not done, a blocked one included, counts as `not done yet`.
   After the stop, Tickets that are none of these three count as `stopped`;
-- `Retries`: the attempts from `#2` on of agents, CI runs, gate runs and scripts;
+- `Retries`: the attempts from `#2` on of agents, CI runs, gate runs and scripts. They count repeats of work, not moves
+  of a Ticket back to an earlier Stage: those are the arcs of its row of Stages in the
+  [detail panel](#the-detail-panel);
 - the Run mode, `Mode Budget-aware`, and the Epic forecast beside the share of the week the run took:
   `Forecast 18–31% · actual 24%`. [Run planning](run-planning.md) says what each part reads when it is not known. The
   mode shows whenever the journal names it; the forecast and the actual only with a `forecast` line in the journal;
@@ -341,7 +343,9 @@ the `Agent` call or a resuming `SendMessage` to its report, and not the life of 
 **Stages are computed.** A Stage is not stored ([ADR-0067](../adr/0067-pipeline-in-profile-and-sha-bound-agent-marks.md)). At each
 event of a source, the Stage of the Ticket is computed over the facts known up to it, by the same rules as the board of
 the [Workflow](workflow.md) page. An event is a boundary: the claim, a PR opened, CI started and ended, a verdict or a
-mark, the merge, `done`. Without one there is no boundary.
+mark, the merge, `done`. Without one there is no boundary. The same function of Stage spans (`stagesOf`) makes the path
+of any Ticket outside a run, whole, on the card's `↺N` ([Workflow](workflow.md#pipeline)); a Ticket's row of Stages here
+comes from the spans of the run already computed, so it ends with the run and reads nothing new.
 
 **A block is a mark, a retry is a span.** A block is not a span: it is a mark on the Ticket's row that lasts until it
 is cleared or the run ends. A retry is a new span of the same kind with the next attempt number, linked to the span that
