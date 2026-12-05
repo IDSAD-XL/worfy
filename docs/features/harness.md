@@ -35,7 +35,7 @@ still opens by itself while the popover is closed.
 | State | Text | Icon button | When |
 |---|---|---|---|
 | Not installed | `Harness not installed` | Install | The plugin folder is missing, or Claude Code does not list the plugin |
-| Installed | `Harness <version>` | None | The copy and the plugin Claude Code lists carry this build's version |
+| Installed | `Harness <version>` | None | The copy and the plugin Claude Code lists carry this build's version, or the Harness was [installed by hand](#a-harness-installed-by-hand) |
 | Disabled | `Harness <version> · disabled` | Enable, with the accent and a dot | The same, and the plugin is disabled in Claude Code. See below |
 | Outdated | `Harness <from>` | Update Harness, with the accent and a dot | Another version is installed. The tooltip says `<from> → <to>` |
 | Same version | `Harness <from>` | Replace Harness | The same semver from another commit, see below. When GitHub says it is behind, the row is Outdated |
@@ -112,14 +112,44 @@ lists are both compared, because they differ after a failed `plugin update`.
 | The same string | Nothing to do for the plugin |
 | Lower semver | Update, through the dialog |
 | Same semver from another commit, or one of the two `.dirty` | Replace, through a dialog that says worfy cannot tell which one is newer |
-| Higher semver, or not a build version | Refused: an error of the step `copy`, with no dialog, copy or command. The reason names the way out: open the build that installed it, or remove the folder by hand and press Install |
+| Higher semver, or not a build version | Refused: an error of the step `copy`, with no dialog, copy or command. The reason names the way out: open the build that installed it, or remove the folder by hand and press Install. A plugin installed by hand from another source is not compared, see below |
 
 With the folder removed by hand, the dialog says that it installs an older Harness. A copy that an interrupted install
 set aside counts as installed for this comparison.
 
+#### A Harness installed by hand
+
+The marketplace `worfy-harness` can also come from GitHub (`claude plugin marketplace add IDSAD-XL/worfy`,
+[ADR-0122](../adr/0122-harness-github-marketplace-channel.md)) or from a clone of the repository. Claude Code then lists
+`worfy@worfy-harness` with the commit's SHA as its version, not a build version. When the version it lists is not a
+build version, worfy reads `claude plugin marketplace list --json`. A source other than the plugin folder is the user's
+own install:
+
+- The state is installed. The Harness plugin row of the [First run screen](onboarding.md) passes, as
+  `<SHA> from GitHub IDSAD-XL/worfy` or `<SHA> from the folder <path>`, with a hint that offers both choices, keeping it
+  or Replace. The version chip shows `Harness <SHA>`. Claude Code reporting the plugin broken is still an error.
+- worfy does not replace it on its own. Replace on that row asks first: the dialog names the source and says that
+  Cancel keeps the installation as it is. The version chip offers no button for it. Replace runs
+  `claude plugin marketplace add <plugin folder>`, which Claude Code takes as a new source for the same name, then
+  `claude plugin update worfy@worfy-harness --scope user`, after the copy when the folder lacks this build's version.
+  Cancel writes nothing.
+- The log has a line with the source when the state first finds it, and one with the choice: `replacing … the user chose
+  Replace` or `kept … not replaced without the user's consent`.
+
+When only the marketplace was added by hand and the plugin is not installed from it, the state is not installed with
+that source: the row fails as `not installed, the marketplace from <source>`, names the command that installs the
+plugin from it, and offers Replace. Replace asks first in the same way, then runs `claude plugin marketplace add
+<plugin folder>` and `claude plugin install worfy@worfy-harness --scope user`. The install after an Update or a roll
+back of the Stable copy never replaces such a marketplace: it installs nothing, and the log says why.
+
+Without the plugin folder, the state runs `claude` only when Claude Code's record of its marketplaces
+(`plugins/known_marketplaces.json` in the Claude home) names `worfy-harness`. With the folder there, a Claude Code that
+cannot list its marketplaces leaves the refusal above in place.
+
 **After an Update or a roll back of the Stable copy there is no second dialog.** The press of "Restart now" or "Roll
 back" was the consent to that copy's Harness. At the first start of the new copy, worfy installs its Harness when the
-installed one is outdated or missing, through the same installer and commands as above. It does so once: the record of
+installed one is outdated or missing, through the same installer and commands as above, but never over a marketplace
+`worfy-harness` [added by hand](#a-harness-installed-by-hand). It does so once: the record of
 the restart is marked as used first, so a failed install is not tried again until the user presses the button. A
 failure is the usual error state with Retry, and the Update state marks it for a notice. An install started from the
 version popover at that moment is shared, and Cancel in its dialog leaves the Harness as it was. When the copy that starts is not the one
