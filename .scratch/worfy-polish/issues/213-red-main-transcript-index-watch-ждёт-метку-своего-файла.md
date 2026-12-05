@@ -1,7 +1,7 @@
 # 213 — Красный `main`: contract test настоящего watch индекса транскриптов ждёт любую метку, а не метку своего файла
 
 Type: bug
-Status: claimed 2026-12-05T10:21Z
+Status: done 2026-12-05T10:53Z
 PR: #2672
 Blocked by: —
 Source: Orchestrator 2026-12-05, fix-forward красного `main`. Push run 47490441049 на 126f48e58, job
@@ -45,13 +45,17 @@ FSEvents на macOS приносит события копии fixture с зад
 - [ ] Test ждёт ответ со строкой `msg_watched`, а не любую метку; при задержанном событии файла S1 прежнее ожидание
       красное с той же ошибкой, что в CI, новое — зелёное.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/transcript-index.test.ts -t "watch of the file system" --repeats 4 --retry 0` with the S1 event held back 300 ms: old wait exit 1 (to include msg_watched), new wait exit 0 · mac - · 1071e8f92
+  - evidence: review pass · PR #2672 · - - · 2f5e3a5bef20f2901bf6d2aac412a050c9611f39
 - [ ] Исправленный test зелёный 30 запусков подряд на Mac без повторов (`--repeats 29 --retry 0`); все unit и contract
       test-ы модуля `src/main/usage/transcript-index/` зелёные.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/transcript-index.test.ts -t "watch of the file system" --repeats 29 --retry 0` exit 0 (30 of 30); 13 contract files of the module exit 0 (217 passed) · mac - · 1071e8f92
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/transcript-index.test.ts -t "watch of the file system" --repeats 29 --retry 0` exit 0 (30 of 30); 13 contract files of the module exit 0 (217 passed) · mac - · 327408e62
+  - evidence: review pass · PR #2672 · - - · 2f5e3a5bef20f2901bf6d2aac412a050c9611f39
 - [ ] `pnpm typecheck` и `pnpm lint` с exit 0; `ci-ok` зелёный.
   - evidence: test-run pass · `pnpm typecheck` exit 0; `pnpm lint` exit 0 · mac - · 1071e8f92
   - evidence: test-run pass · `pnpm typecheck` exit 0; `pnpm lint` exit 0 · mac - · 327408e62
+  - evidence: ci-check pass · https://github.com/IDSAD-XL/worfy/actions/runs/47510334227/job/145647827122 · ci - · 2f5e3a5bef20f2901bf6d2aac412a050c9611f39
 - [ ] Test красный, если watch не называет файл (`changed(null)` в `watch.ts:18`) и если индекс делает sweep на каждом
       вопросе (`index.ts:180`).
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/transcript-index.test.ts -t "watch of the file system" --retry 0` exit 1 with changed(null) in watch.ts:18 (S1 not among the paths) and exit 1 with a sweep on every begin() at index.ts:180 (msg_unmarked read; S1 path check red too) · mac - · 327408e62
+  - evidence: review pass · PR #2672 · - - · 2f5e3a5bef20f2901bf6d2aac412a050c9611f39

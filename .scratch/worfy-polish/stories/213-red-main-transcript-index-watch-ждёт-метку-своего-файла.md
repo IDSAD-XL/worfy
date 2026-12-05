@@ -120,3 +120,16 @@ Code: `test/contract/transcript-index.test.ts:368-391` · key lines: 369,377,383
    - Ответ: события S5 индексу не передаются, поэтому `msg_unmarked` может прочесть только sweep. Если её нет в ответе,
      строку S1 принесла метка события, а не sweep.
    - Строки: `test/contract/transcript-index.test.ts:355`, `test/contract/transcript-index.test.ts:383`
+
+## 6. Что нашёл review и что осталось
+
+> VERIFIED
+>
+> Round 2 of PR #2672 (worfy-polish 213: fix-forward of the red main), head 2f5e3a5be, depth low, one lens (correctness) on the delta ec6e684c8..791abd3da, plus a narrow orchestrator change on top.
+> - Both round-1 mutants are now red: `changed(null)` in watch.ts:18 (S1 is not among the reported paths) and a sweep on every begin() (index.ts:180; also red in the neighbours :269 and :296). At 791abd3da the test is 10/10 green.
+> - The S5 check (its events are held back; a line appended there must not appear) cannot be met by a legitimate read within the wait: the sweep timer is 15 minutes (SWEEP_MS) with real clocks, the watch starts once and never fails, the first sweep runs before the append, folder-level events re-list names without resetting S5's stamp, and the wrapper compares the realpath-based S5 path exactly.
+> - The reviewer's one low — an event without a path is a sweep by design (e.g. a ReadDirectoryChangesW overflow) and would read S5, making the test red — is closed by the orchestrator in 2227f5b2a: the no-sweep checks run only when no pathless event was reported; `S1 among the reported paths` still kills the `changed(null)` mutant (shown: exit 1). Code story fragment updated in 2f5e3a5be (story-check ok). The transcript-index contract test 10/10 exit 0; eslint on the file exit 0.
+> - No timeout raised (`ms(10_000)`, interval 20), no sleep.
+>
+> Review depth: low — ticket «Кто:» line
+> Review tokens: 142144
