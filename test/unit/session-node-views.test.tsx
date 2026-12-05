@@ -102,4 +102,12 @@ describe("main's views of the Session Nodes in the renderer", () => {
     act(() => acceptSessionNodeView({ ...view, state: 'idle', version: 6 }))
     expect(sessionNodeViewOf(view.sessionId)?.state).toBe('idle')
   })
+
+  it('an older view is dropped after a newer one that changed: an event brings v3, the answer asked before it v2', () => {
+    const view = firstView()
+    act(() => acceptSessionNodeView({ ...view, state: 'idle', version: 3 }))
+    act(() => acceptSessionNodeView({ ...view, version: 2 }))
+    expect(sessionNodeViewOf(view.sessionId)?.state).toBe('idle')
+    expect(sessionNodeViewOf(view.sessionId)?.version).toBe(3)
+  })
 })

@@ -265,10 +265,11 @@ export interface CpuSample {
 
 /**
  * How often main samples the CPU of the processes while the streaming run is measured; the two samples around a slow
- * frame are at most two intervals longer than the frame. Every 100 ms at first (run 47567562966); 250 ms since, so the
- * sampling, which runs on main's thread, costs less while it still tells a busy renderer from a busy GPU process.
+ * frame are at most two intervals longer than the frame. Most slow frames are 100–200 ms long, so a longer interval
+ * would blur the share of each process two or three times; at 100 ms (run 47567562966) three of four attempts stayed
+ * within the spread of main's runs without the sampling.
  */
-export const CPU_SAMPLE_MS = 250
+export const CPU_SAMPLE_MS = 100
 
 const PROCESS_NAMES: Readonly<Record<string, string>> = { Browser: 'main', Tab: 'renderer', GPU: 'gpu' }
 
