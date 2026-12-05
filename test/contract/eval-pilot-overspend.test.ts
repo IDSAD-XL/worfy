@@ -257,10 +257,12 @@ describe('the report of the cost requests', () => {
     expect(run(['--results', resultsFolder(runs), '--allow-deviations']).text).toContain('| cost-q1-where | unknown | not decided: 3 costs unknown |')
   })
 
-  it('names the limits of the gate in the trace and the headline metric of SCBench', () => {
+  it('names the limits of the gate in the trace, and that only a confirmatory family of freeze.json gives a win', () => {
     const { text } = run(['--results', resultsFolder(cost([0.2, 0.2, 0.2]))])
     expect(text).toMatch(/A gate is read from the Bash commands.*timeout 600 node.*run by a hook is not seen/)
-    expect(text).toMatch(/SCBench `solved` as a headline metric/)
+    // The freeze of ticket 22 (FREEZE.md, rule 5): SCBench is no longer a fifth confirmatory test.
+    expect(text).not.toMatch(/SCBench `solved` as a headline metric/)
+    expect(text).toMatch(/Only the families freeze\.json marks `confirmatory` have such a test \(FREEZE\.md, rule 5\): a family reported without a test.* is no win\./)
   })
 
   it('writes no report with personal data in it', () => {
@@ -273,7 +275,8 @@ describe('the report of the cost requests', () => {
 
   it('a deviation stops it without --allow-deviations: an answer that could not be scored, a request without its runs', () => {
     const runs = cost([0.2, 0.2, 0.2])
-    const unknown = runs.map((r, i) => (i === 0 ? { ...r, outcome: { answered: null } } : r))
+    // The other metrics the scorer gives every task stay: the report reads them too.
+    const unknown = runs.map((r, i) => (i === 0 ? { ...r, outcome: { ...r.outcome, answered: null } } : r))
     const refused = run(['--results', resultsFolder(unknown)])
     expect(refused.done.status).toBe(1)
     expect(refused.done.stderr).toContain('answered is unknown')

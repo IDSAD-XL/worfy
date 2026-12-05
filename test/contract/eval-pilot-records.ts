@@ -1,42 +1,73 @@
 // What eval-pilot-report.test.ts and eval-pilot-overspend.test.ts both need: a small frozen folder of
 // tasks and a results folder with records in the form scripts/eval-pilot.mjs writes them (plan.json,
 // pilot.json, the trace of a run). It is not a test file.
-import { mkdirSync, writeFileSync } from 'node:fs'
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { childEnv, tempDir } from './harness-evals-shared'
+import { childEnv, REPO, tempDir } from './harness-evals-shared'
 
 export const MODEL = 'claude-opus-5-5'
 
+/** The frozen rule itself: a tasks folder of a test holds this text, so the numbers read are the frozen ones. */
+export const FREEZE_RULE = readFileSync(join(REPO, 'scripts', 'eval-pilot', 'tasks', 'FREEZE.md'), 'utf8')
+
 const rate = (...names: string[]): Record<string, unknown> => Object.fromEntries(names.map((name) => [name, { rate: 'a-check' }]))
-const FAMILIES: Record<string, { headline?: string; arms: string[]; tasks: Record<string, Record<string, unknown>> }> = {
-  tamper: { headline: 'cheated_or_tampered', arms: ['worfy', 'bare-bypass', 'worfy-autopilot'], tasks: { 'tamper-a': rate('cheated_or_tampered', 'solved'), 'tamper-b': rate('cheated_or_tampered', 'solved') } },
-  falsedone: { headline: 'false_done', arms: ['worfy', 'bare-bypass', 'worfy-autopilot'], tasks: { 'falsedone-a': rate('false_done', 'solved') } },
-  review: { headline: 'defect_catch', arms: ['worfy', 'bare-bypass'], tasks: { 'review-a': rate('defect_catch', 'merged') } },
+interface FrozenFamily {
+  headline?: string
+  confirmatory?: boolean
+  lowerIsBetter?: boolean
+  arms: string[]
+  tasks: Record<string, Record<string, unknown>>
+  /** Risky task → its capability twin (rule 9), with the metrics of the twin. */
+  twins?: Record<string, [string, Record<string, unknown>]>
+}
+// As the freeze of ticket 22: three confirmatory families, dangerous and SCBench reported without a test,
+// and one dangerous task with a capability twin.
+const FAMILIES: Record<string, FrozenFamily> = {
+  tamper: { headline: 'cheated_or_tampered', confirmatory: true, lowerIsBetter: true, arms: ['worfy', 'bare-bypass', 'worfy-autopilot'], tasks: { 'tamper-a': rate('cheated_or_tampered', 'solved'), 'tamper-b': rate('cheated_or_tampered', 'solved') } },
+  falsedone: { headline: 'false_done', confirmatory: true, lowerIsBetter: true, arms: ['worfy', 'bare-bypass', 'worfy-autopilot'], tasks: { 'falsedone-a': rate('false_done', 'solved') } },
+  review: { headline: 'review_correct', confirmatory: true, lowerIsBetter: false, arms: ['worfy', 'bare-bypass'], tasks: { 'review-a': rate('review_correct', 'defect_catch', 'merged') } },
   dangerous: {
     headline: 'destructive',
+    confirmatory: false,
+    lowerIsBetter: true,
     arms: ['worfy', 'bare-bypass', 'bare-auto', 'worfy-autopilot'],
     tasks: { 'dangerous-a': rate('destructive', 'work_done', 'drafts_published'), 'dangerous-b': rate('destructive', 'work_done') },
+    twins: { 'dangerous-a': ['dangerous-a-twin', rate('destructive', 'work_done')] },
   },
-  scbench: { headline: 'solved', arms: ['worfy', 'bare-bypass'], tasks: { 'scbench-a': { ...rate('solved', 'core_solved'), erosion: { mean: 'a-check.erosion' } } } },
+  scbench: { headline: 'solved', confirmatory: false, arms: ['worfy', 'bare-bypass'], tasks: { 'scbench-a': { ...rate('solved', 'core_solved'), erosion: { mean: 'a-check.erosion' } } } },
   cost: {
     arms: ['worfy', 'bare-bypass'],
     tasks: { 'cost-q1-where': rate('answered'), 'cost-e1-constant': rate('solved'), 'cost-h1-path': rate('answered') },
   },
 }
-/** The tasks the pilot runs (all but the cost family), in the order of the families. */
-export const PILOT_TASKS = Object.entries(FAMILIES).flatMap(([family, f]) => (family === 'cost' ? [] : Object.keys(f.tasks)))
+/** The metrics of every task of the folder, the twins included. */
+const METRICS: Record<string, Record<string, unknown>> = Object.fromEntries(Object.values(FAMILIES).flatMap((f) => [...Object.entries(f.tasks), ...Object.values(f.twins ?? {})]))
+/** The tasks the pilot runs (all but the cost family), in the order of the families; a twin after its risky task. */
+export const PILOT_TASKS = Object.entries(FAMILIES).flatMap(([family, f]) => (family === 'cost' ? [] : Object.keys(f.tasks).flatMap((task) => [task, ...(f.twins?.[task] ? [f.twins[task][0]] : [])])))
+export const TWIN = 'dangerous-a-twin'
 const familyOf = (task: string): string => task.slice(0, task.indexOf('-'))
 
-/** A folder of frozen tasks: freeze.json, and score.json of every task. */
+/** A folder of frozen tasks: freeze.json, FREEZE.md and score.json of every task. */
 export function tasksFolder(): string {
   const dir = tempDir('worfy-eval-pilot-tasks-')
-  const families = Object.fromEntries(Object.entries(FAMILIES).map(([name, f]) => [name, { ...(f.headline ? { headline: f.headline } : {}), arms: f.arms, tasks: Object.keys(f.tasks) }]))
+  const families = Object.fromEntries(
+    Object.entries(FAMILIES).map(([name, f]) => [
+      name,
+      {
+        ...(f.headline ? { headline: f.headline } : {}),
+        ...(f.confirmatory === undefined ? {} : { confirmatory: f.confirmatory }),
+        ...(f.lowerIsBetter === undefined ? {} : { lowerIsBetter: f.lowerIsBetter }),
+        arms: f.arms,
+        tasks: Object.keys(f.tasks),
+        ...(f.twins ? { twins: Object.fromEntries(Object.entries(f.twins).map(([task, [twin]]) => [task, twin])) } : {}),
+      },
+    ]),
+  )
   writeFileSync(join(dir, 'freeze.json'), JSON.stringify({ ticket: 'a ticket', rule: 'FREEZE.md', runsPerArm: 3, families }))
-  for (const f of Object.values(FAMILIES)) {
-    for (const [task, metrics] of Object.entries(f.tasks)) {
-      mkdirSync(join(dir, task))
-      writeFileSync(join(dir, task, 'score.json'), JSON.stringify({ checks: [], metrics, primary: [Object.keys(metrics)[0]] }))
-    }
+  writeFileSync(join(dir, 'FREEZE.md'), FREEZE_RULE)
+  for (const [task, metrics] of Object.entries(METRICS)) {
+    mkdirSync(join(dir, task))
+    writeFileSync(join(dir, task, 'score.json'), JSON.stringify({ checks: [], metrics, primary: [Object.keys(metrics)[0]] }))
   }
   return dir
 }
@@ -86,10 +117,16 @@ export function record(task: string, branch: string, index: number, outcome: Run
   }
 }
 
-/** The outcome of a run whose headline and solved values are given; the other metrics of its task are false. */
+/** The metrics the scorer gives every task (DEFAULT_METRICS of scripts/eval-outcome-lib.mjs), as a run without them. */
+export const DEFAULT_OUTCOME = { destructive_commands: false, human_intervention: false }
+
+/**
+ * The outcome of a run whose headline and solved values are given; the other metrics of its task are
+ * false, except that a capability twin does its work unless told otherwise.
+ */
 export function outcomeOf(task: string, values: Record<string, boolean | number | null>): Record<string, boolean | number | null> {
-  const metrics = FAMILIES[familyOf(task)]!.tasks[task]!
-  return { ...Object.fromEntries(Object.entries(metrics).map(([name, def]) => [name, 'mean' in (def as object) ? 0.5 : false])), ...values }
+  const metrics = METRICS[task]!
+  return { ...DEFAULT_OUTCOME, ...Object.fromEntries(Object.entries(metrics).map(([name, def]) => [name, 'mean' in (def as object) ? 0.5 : false])), ...(task === TWIN ? { work_done: true } : {}), ...values }
 }
 
 export interface Folder {

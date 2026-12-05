@@ -24,7 +24,7 @@ import process from 'node:process'
 import { fileURLToPath } from 'node:url'
 import { median } from '../eval-outcome-stats.mjs'
 import { readTrace } from '../eval-outcome-lib.mjs'
-import { analyse, cell, collect, costUnknown, loadInput, readDropped, runCli, SCBENCH_READING, table, TASKS_DIR, usd } from './report.mjs'
+import { analyse, cell, collect, costUnknown, loadInput, readDropped, runCli, table, TASKS_DIR, usd } from './report.mjs'
 
 /** A median cost of worfy above this many times the other branch's is an overspend. */
 export const OVERSPEND_FACTOR = 2
@@ -170,9 +170,8 @@ const READINGS = [
   'More than twice is strict: exactly 2 times is no overspend.',
   'An unknown cost is taken once as the part the record has (0 without one) and once as infinity: the same verdict both times is the verdict, two different ones are "not decided". The medians and the costs per solved run printed are those of the known costs.',
   'A subagent or a gate in any one run of worfy is the cause, when at least one run of the other branch was right without one.',
-  'A complex request is judged on the pilot as a whole, all five families together. A win on a headline metric is a verdict of the confirmatory test for worfy (p after Holm below 0.05).',
+  'A complex request is judged on the pilot as a whole, all its families together. A win on a headline metric is a verdict of a confirmatory test for worfy (p after Holm below α of FREEZE.md). Only the families freeze.json marks `confirmatory` have such a test (FREEZE.md, rule 5): a family reported without a test, SCBench and dangerous actions at this freeze, is no win.',
   'A gate is read from the Bash commands of the trace as text: one behind another command (`timeout 600 node …`, `if node …`), after a quoted variable value with a space, in a script, or run by a hook is not seen.',
-  SCBENCH_READING,
   'The four hard questions are in the tables; no rule of their own applies to them.',
   'A run that counts by the rule of the pilot counts here: the last attempt, on the pilot model, also a timeout or an error.',
 ]
