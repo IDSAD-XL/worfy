@@ -152,3 +152,35 @@ Code: `test/contract/harness-third-party-skills.test.ts:380-390` · key lines: 3
    - Ответ: так переименование раздела на стороне `epic-wave` делает test красным; иначе шаблон и читатель
      разошлись бы при зелёном test-е.
    - Строки: `harness/bin/tests/to-spec-waves.test.sh:125`
+
+## 8. Что нашёл review и что осталось
+
+> VERIFIED
+>
+> Round 3 of worfy-polish 209 (narrow, the delta 85a7fef55..7afd4b2ba), lens correctness (the round-2 finding was this lens's). The round-2 med is fixed: to-tickets/SKILL.md:62 names `<tickets root>/<epic>/spec.md`, with `bin/ticket root` printing the absolute root (the Workflow folder in Silent mode, harness/bin/ticket:72-73,370-373) — the place to-spec writes by the Spec line of harness/bin/TICKETS.md:477 and where the app reads it (src/main/ipc/agent.ts:153). Both lows are done: for «run wave N» the preflight runs tickets that share files one after the other (step-1-preflight.md:181-182); «the header and separator rows only» (parseWavePlan needs the separator, wave-plan.ts:79). The new checks go red when broken: the spec path back to `--field tickets.spec` (3 FAIL, to-spec-waves.test.sh:104-109), «header row only» back (1 FAIL, :88).
+>
+> Follow-up (pre-existing, outside this ticket, same line on origin/main): to-tickets/SKILL.md:62 writes ticket files into a fixed `.scratch/<feature-slug>/issues/`, which in Silent mode is inside the repository instead of the tickets root — a polish ticket.
+>
+> Commands (reviewer, head 7afd4b2ba): to-spec-waves.test.sh exit 0 (39/39); vitest-electron harness-third-party-skills.test.ts exit 0 (54); 2 mutants red. Implementer: agents-text.test.sh exit 0, plugin-neutral.test.sh exit 0, pnpm lint exit 0, story-check exit 0.
+>
+> Review depth: medium — ticket «Кто:» line
+> Review tokens: 138167
+
+Code: `harness/bin/ticket:72-73` · key lines: 72
+
+```
+// (the tickets.root field); epic-status and epic-board take the root from here too. In Silent mode
+// (profile mode "silent") a relative root — and the default .scratch — is taken from the Workflow
+```
+
+Code: `harness/bin/TICKETS.md:477-477` · key lines: 477
+
+```md
+- **Spec**: `<tickets root>/<epic>/spec.md`, the epic being a new folder named by the effort.
+```
+
+Code: `src/main/ipc/agent.ts:153-153` · key lines: 153
+
+```ts
+  const path = join(layout.ticketsRoot, epic, 'spec.md')
+```

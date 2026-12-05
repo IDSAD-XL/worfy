@@ -1,7 +1,8 @@
 # 10 — Feature pages EN и RU (Sessions, Product Session, Epic frames), термины в глоссарии, статья Guide
 
 Type: task
-Status: claimed 2026-12-05T02:07Z
+Status: done 2026-12-05T05:53Z
+PR: #2647
 Branch: worfy-agent-activity/10
 Blocked by: 03, 04, 05, 06, 08
 Source: [spec.md](../spec.md), «Ticket-ы», 10; «Слова» (строка статуса, шаг, Context Map); «Решение»; «Решено
@@ -41,11 +42,15 @@ Source: [spec.md](../spec.md), «Ticket-ы», 10; «Слова» (строка �
       Subagent-а, Context Map, Codex, Linked machine.
   - evidence: commit pass · worfy-agent-activity/10: the status line, the Subagent steps and the Context Map on the feature pages, in the glossary and the Guide · - - · eac6c7a58bb7752b26fe8151ec95c4fccae31d25
   - evidence: test-run pass · `node scripts/check-feature-docs.mjs` exit 0 and `node scripts/feature-docs-lag.mjs` exit 0 (every path on the EN pages exists; RU headers readable) · mac - · eac6c7a58bb7752b26fe8151ec95c4fccae31d25
+  - evidence: review pass · PR #2647 · - - · 4311e58bd0072c5bab74db3c6a541340528096d8
 - [ ] `CONTEXT.md` определяет Status line и Context Map.
   - evidence: commit pass · worfy-agent-activity/10: the status line, the Subagent steps and the Context Map on the feature pages, in the glossary and the Guide · - - · eac6c7a58bb7752b26fe8151ec95c4fccae31d25
+  - evidence: review pass · PR #2647 · - - · 4311e58bd0072c5bab74db3c6a541340528096d8
 - [ ] Тема Guide Sessions на EN и RU называет строку статуса и Context Map.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/guide-content.test.tsx` exit 0 (sessions: every string has its English and its Russian version; 14 guide and feature-page test files, 262 tests) · mac - · eac6c7a58bb7752b26fe8151ec95c4fccae31d25
+  - evidence: review pass · PR #2647 · - - · 4311e58bd0072c5bab74db3c6a541340528096d8
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0; `ci-ok` зелёный на head PR.
+  - evidence: ci-check pass · https://github.com/IDSAD-XL/worfy/actions/runs/47466906009/job/145514361775 · ci - · 4311e58bd0072c5bab74db3c6a541340528096d8
 
 ## Итог
 

@@ -1,7 +1,8 @@
 # 03: Список результатов в main — время и происхождение
 
 Type: task
-Status: claimed 2026-12-04T20:10Z
+Status: done 2026-12-05T05:53Z
+PR: #2625
 Branch: worfy-results/03
 Blocked by: 01
 Source: [spec.md](../spec.md), «Ticket-ы», 03; «Решено советником» («Время результата», «Откуда результат»,
@@ -55,17 +56,23 @@ Source: [spec.md](../spec.md), «Ticket-ы», 03; «Решено советни�
 - [ ] Unit test-ы: что считается результатом, порядок, сборка скриншотов Ticket-а в одну плитку с «+N», одна картинка на
       две темы.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/results.test.ts` exit 0 · mac - · 4d9b288d037f7bba5c76abcd4cc64791000160f4
+  - evidence: review pass · PR #2625 · - - · 6307c6c882294511bfe2e612920aa350c46f5dd6
 - [ ] Unit test-ы на время каждого вида, в том числе прототип, изменённый на диске, и прототип, совпавший с версией в
       main.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/results.test.ts` exit 0 · mac - · 4d9b288d037f7bba5c76abcd4cc64791000160f4
+  - evidence: review pass · PR #2625 · - - · 6307c6c882294511bfe2e612920aa350c46f5dd6
 - [ ] Contract test: событие источника (файл Card-а, папка темы, движение main, сохранённая Code story) меняет список у
       окна; одинаковый список не отправляется; окно Linked machine видит список.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/results-list.test.ts` exit 0 · mac - · 4d9b288d037f7bba5c76abcd4cc64791000160f4
+  - evidence: review pass · PR #2625 · - - · 6307c6c882294511bfe2e612920aa350c46f5dd6
 - [ ] Contract test: в репозиторий Project-а ничего не записано.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/results-list.test.ts` exit 0 · mac - · 4d9b288d037f7bba5c76abcd4cc64791000160f4
+  - evidence: review pass · PR #2625 · - - · 6307c6c882294511bfe2e612920aa350c46f5dd6
 - [ ] Сценарий бюджета ADR-0116 для списка: p99 не больше 50 мс, ни одной остановки дольше 200 мс.
   - evidence: test-run pass · `WORFY_PERF_BUDGET=full node scripts/vitest-electron.mjs test/contract/main-thread-budget.test.ts -t results-list` exit 0 (p99 7.6 ms, max 9.5 ms) · mac - · 4d9b288d037f7bba5c76abcd4cc64791000160f4
+  - evidence: review pass · PR #2625 · - - · 6307c6c882294511bfe2e612920aa350c46f5dd6
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0; `ci-ok` зелёный на head PR.
+  - evidence: ci-check pass · https://github.com/IDSAD-XL/worfy/actions/runs/47470625162/job/145533350381 · ci - · 6307c6c882294511bfe2e612920aa350c46f5dd6
 
 ## Итог
 

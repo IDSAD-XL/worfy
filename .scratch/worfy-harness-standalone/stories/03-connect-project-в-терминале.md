@@ -170,3 +170,18 @@ check "github.account demo-bot: one commit more" [ "$(commits)" -eq $((before_co
 3. Почему проверки `.git` стоят до цикла с `git status`, а не после?
    - Ответ: сам `git status` может обновить index внутри `.git`; снимок после него менялся бы не из-за `--facts`.
    - Строки: `harness/bin/tests/project-connect.test.sh:163-173`
+
+## 9. Что нашёл review и что осталось
+
+> VERIFIED
+>
+> Round 2 of worfy-harness-standalone 03 (`/worfy:connect-project` in the terminal), head a7a0206e8 (rebased on main), two lenses (correctness incl. leaked secrets, tests). The round-1 med is fixed: project-connect.test.sh now snapshots every file of each fixture repository's `.git` with a content hash after creating them and before the first `--facts` (:139), re-snapshots after the test's own `origin/HEAD` change (:152-154) and compares before the first `git status` (:172); the mutant `git config worfy.factsmutant 1` in `repoFacts` is red (4 FAIL); two runs on the head gave no false red. All five lows are done: the `gh auth login/switch/logout` and `--show-token` lines may stand only next to «never» (the added `gh auth switch` line is red); `github.account: null` with `--draft-only` is pinned (red); SKILL.md:33-34 names both read-only exceptions (`--facts`, `gh auth status`, terminal only); the account offer is limited to github.com accounts gh itself stores — an account kept in gh's config file also gets `GH_TOKEN` (gh-token-env.mjs:95-102 drops GH_TOKEN/GITHUB_TOKEN and checks only the exit code of `gh auth token -u <login>`, which reads the keyring, then hosts.yml); `home_files` compares contents (a write to an existing HOME file is red). No token is printed anywhere.
+>
+> Noted (low): project-connect.test.sh:363 filters line by line on the word «never», so a `gh auth switch` appended to the line that already says «never» passes; compare with the exact forbidding phrase.
+>
+> Mutants: tests 4/4 red; correctness — none new (text only).
+>
+> Commands (reviewers, head a7a0206e8): project-connect.test.sh exit 0 (244, twice). Implementer: profile-set.test.sh exit 0 (385), skills-allowed.test.sh exit 0, skill-positional-tokens.test.sh exit 0, pnpm lint exit 0, story-check exit 0, evidence-check --changed exit 0.
+>
+> Review depth: medium — ticket «Кто:» line
+> Review tokens: 195789
