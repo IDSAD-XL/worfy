@@ -27,10 +27,14 @@ FSEvents на macOS приносит события копии fixture с зад
 
 1. Test ждёт ответ, в котором есть дописанная строка: чтение повторяется в `vi.waitFor`, пока ответ не содержит
    `msg_watched`. Без timeout-ов длиннее прежних и без пауз.
-2. Test по-прежнему проверяет именно watch: watch стартовал один раз и ни разу не упал — значит, после первого вопроса
-   индекс не делал sweep (SWEEP_MS — 15 минут), и строку прочёл только по метке события.
-3. Код индекса не меняется: событие не теряется (метка снимается до чтения, событие во время чтения ставит её снова —
-   `list`/`stat` в `src/main/usage/transcript-index/index.ts`).
+2. Test по-прежнему проверяет именно watch (review раунд 1):
+   - путь файла S1 есть среди путей, которые сообщил watch. Поздние события копии fixture тоже могут быть среди них,
+     поэтому test не требует, чтобы путь S1 был единственным;
+   - события transcript-а S5 обёртка до индекса не доводит, и строка, дописанная в S5, в ответе не появляется. Её мог бы
+     прочесть только sweep, значит строку S1 принесла метка события;
+   - watch стартовал один раз и ни разу не упал.
+3. Код индекса не меняется: событие не теряется. Метка снимается до чтения
+   (`src/main/usage/transcript-index/index.ts:218` в `list`, `:236` в `stat`), а событие во время чтения ставит её снова.
 
 ## Где в коде
 
@@ -46,3 +50,5 @@ FSEvents на macOS приносит события копии fixture с зад
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/transcript-index.test.ts -t "watch of the file system" --repeats 29 --retry 0` exit 0 (30 of 30); 13 contract files of the module exit 0 (217 passed) · mac - · 1071e8f92
 - [ ] `pnpm typecheck` и `pnpm lint` с exit 0; `ci-ok` зелёный.
   - evidence: test-run pass · `pnpm typecheck` exit 0; `pnpm lint` exit 0 · mac - · 1071e8f92
+- [ ] Test красный, если watch не называет файл (`changed(null)` в `watch.ts:18`) и если индекс делает sweep на каждом
+      вопросе (`index.ts:180`).
