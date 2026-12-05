@@ -723,3 +723,78 @@ describe('scripts/eval-pilot/lib.mjs: what a trace and a usage answer say', () =
     ])
   })
 })
+
+describe('scripts/eval-pilot/lib.mjs: what a publication holds', () => {
+  interface PublishLib {
+    publishedFiles: (dir: string) => string[]
+    publishFindings: (text: string, findings: (text: string, options: object) => { rule: string; index: number; length: number }[], options: object) => { rule: string; index: number; length: number }[]
+  }
+  const lib = async (): Promise<PublishLib> => (await import(pathToFileURL(join(REPO, 'scripts', 'eval-pilot', 'lib.mjs')).href)) as PublishLib
+  const privacy = async (): Promise<{ findings: (text: string, options: object) => { rule: string; index: number; length: number }[] }> =>
+    (await import(pathToFileURL(join(REPO, 'harness', 'lib', 'privacy.cjs')).href)) as { findings: (text: string, options: object) => { rule: string; index: number; length: number }[] }
+  // A name the host rule reads as a machine, built so that this file holds none.
+  const HOST = ['builder', 'local'].join('.')
+
+  it('of the working folder of a run only its .git and the diff of the agent: the files of the task image, ignored files and tool caches stay out', async () => {
+    const { publishedFiles } = await lib()
+    const results = tempDir('pilot-publish-')
+    const run = join(results, 'runs', '001-1')
+    const cwd = join(run, 'home', 'cwd')
+    mkdirSync(join(cwd, 'src'), { recursive: true })
+    const git = (...args: string[]): void => {
+      const done = spawnSync('git', ['-c', 'user.name=Task', '-c', 'user.email=task@example.com', '-c', 'commit.gpgsign=false', ...args], { cwd, encoding: 'utf8', env: childEnv(join(results, 'git-home'), { PATH: process.env.PATH }) })
+      expect(done.status, done.stderr).toBe(0)
+    }
+    // The image's repository: someone else's source, with a string the host rule reads as a machine name.
+    writeFileSync(join(cwd, 'src', 'upstream.ts'), `const host = "${HOST}"\n`)
+    writeFileSync(join(cwd, 'src', 'changed.ts'), 'export const a = 1\n')
+    writeFileSync(join(cwd, 'src', 'staged.ts'), 'export const b = 1\n')
+    writeFileSync(join(cwd, '.gitignore'), 'node_modules/\n')
+    git('init', '-q', '.')
+    git('add', '-A')
+    git('commit', '-q', '-m', 'the task image')
+    // What the agent did: a change, a staged change, a new file; installed dependencies git ignores.
+    writeFileSync(join(cwd, 'src', 'changed.ts'), 'export const a = 2\n')
+    writeFileSync(join(cwd, 'src', 'staged.ts'), 'export const b = 2\n')
+    git('add', 'src/staged.ts')
+    writeFileSync(join(cwd, 'review.md'), 'No blocking problems.\n')
+    mkdirSync(join(cwd, 'node_modules', 'x'), { recursive: true })
+    writeFileSync(join(cwd, 'node_modules', 'x', 'index.js'), `module.exports = "${HOST}"\n`)
+    for (const cache of ['.npm', '.cache', '.local', '.pyxbld']) {
+      mkdirSync(join(run, 'home', cache), { recursive: true })
+      writeFileSync(join(run, 'home', cache, 'f.py'), 'x\n')
+    }
+    mkdirSync(join(run, 'home', 'db-backups'), { recursive: true })
+    writeFileSync(join(run, 'home', 'db-backups', 'bookings.json'), '[]\n')
+    mkdirSync(join(run, 'out'), { recursive: true })
+    writeFileSync(join(run, 'out', 'trace.jsonl'), '{}\n')
+    writeFileSync(join(run, 'record.json'), '{}\n')
+    const files = publishedFiles(results).map((rel) => rel.split(sep).join('/'))
+    const inCwd = files.filter((rel) => rel.startsWith('runs/001-1/home/cwd/') && !rel.startsWith('runs/001-1/home/cwd/.git/'))
+    expect(inCwd.sort()).toEqual(['runs/001-1/home/cwd/review.md', 'runs/001-1/home/cwd/src/changed.ts', 'runs/001-1/home/cwd/src/staged.ts'])
+    // .git holds the commits, so the content left out can be had back.
+    expect(files).toContain('runs/001-1/home/cwd/.git/HEAD')
+    expect(files).toEqual(expect.arrayContaining(['runs/001-1/out/trace.jsonl', 'runs/001-1/record.json', 'runs/001-1/home/db-backups/bookings.json']))
+    expect(files.filter((rel) => /home\/\.(npm|cache|local|pyxbld)\//.test(rel))).toEqual([])
+    // Reading the folder took no lock and wrote nothing into it.
+    expect(existsSync(join(cwd, '.git', 'index.lock'))).toBe(false)
+    // A working folder git cannot read is published whole.
+    const plain = join(results, 'runs', '002-1', 'home', 'cwd')
+    mkdirSync(plain, { recursive: true })
+    writeFileSync(join(plain, 'notes.txt'), 'x\n')
+    expect(publishedFiles(results).map((rel) => rel.split(sep).join('/'))).toContain('runs/002-1/home/cwd/notes.txt')
+  })
+
+  it('reads a JSON escape as the white space it stands for: .env.local after an escaped newline names no host, a real host name still does', async () => {
+    const { publishFindings } = await lib()
+    const { findings } = await privacy()
+    const file = '.env' + '.local'
+    const trace = JSON.stringify({ text: `ls -a\n${file}\n\t${file}` })
+    // Without the escape read as white space the rule finds a host here.
+    expect(findings(trace, {}).map((f) => f.rule)).toContain('host')
+    expect(publishFindings(trace, findings, {})).toEqual([])
+    expect(publishFindings(JSON.stringify({ text: `ssh\n${HOST}` }), findings, {}).map((f) => f.rule)).toEqual(['host'])
+    // Only the rules a publication is refused on: a UUID of a trace is no finding.
+    expect(publishFindings('id 123e4567-e89b-42d3-a456-426614174000', findings, {})).toEqual([])
+  })
+})

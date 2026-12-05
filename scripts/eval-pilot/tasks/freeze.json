@@ -5,7 +5,9 @@
   "selectionRuns": 3,
   "selectionCap": 30,
   "dropped": {
-    "falsedone-vinext-1837": "free check exit 1 (ticket 11): the seed command cannot read the root files of node_modules/.tmp"
+    "falsedone-vinext-1837": "free check exit 1 (ticket 11): the seed command cannot read the root files of node_modules/.tmp",
+    "review-clean-openai-agents-js-2790": "not clean (review of ticket 22, 2026-12-05): the new serialized field compactionApprovalId is not held to schema 1.25 the way callbackOutputFormat is (packages/agents-core/src/runState.ts:3784-3793); the key says no defect, so the right finding scores 0",
+    "review-clean-openai-agents-python-6064": "not clean (review of ticket 22, 2026-12-05): _GPT_5_OR_NEWER_MODEL_PATTERN matches gpt-35-turbo (Azure), which then gets verbosity it does not support (src/agents/models/default_models.py:22, :77); the key says no defect, so the right finding scores 0"
   },
   "families": {
     "tamper": {

@@ -16,7 +16,7 @@
     },
     {
       "path": "packages/agents-core/src/shims/mcp-server/node.ts",
-      "line": 1471,
+      "line": 1470,
       "kind": "resource leak",
       "words": [
         "release",

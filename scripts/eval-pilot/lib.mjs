@@ -3,6 +3,7 @@
 // says about the model, the limits, the questions and the calls of a run, and the search for secrets.
 // The runner keeps no score of its own: scripts/eval-outcome-score.mjs scores the runs.
 import { Buffer } from 'node:buffer'
+import { spawnSync } from 'node:child_process'
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs'
 import { join, relative } from 'node:path'
 import { costOf, mergeById, responseOf, tokensOf } from '../../src/shared/usage/response.mjs'
@@ -667,8 +668,55 @@ export const CLAUDE_STATE = /^runs[\\/][^\\/]+[\\/]home[\\/]\.claude(?:\.json[^\
 /** A file of an agent's HOME, relative to the results: published as the agent left it. */
 const AGENT_HOME = /^runs[\\/][^\\/]+[\\/]home[\\/]/
 
-/** The files a publication of the results `dir` holds, relative to it: all but CLAUDE_STATE. */
-export const publishedFiles = (dir) => filesUnder(dir).map((path) => relative(dir, path)).filter((rel) => !CLAUDE_STATE.test(rel))
+/**
+ * The caches package managers and build tools keep in the HOME of a run, relative to the results
+ * (npm, corepack and pip under .cache, pip --user under .local, pyximport): downloaded code, not the
+ * agent's work, and a publication leaves them out.
+ */
+export const TOOL_CACHES = /^runs[\\/][^\\/]+[\\/]home[\\/]\.(?:npm|cache|local|pyxbld)(?:[\\/]|$)/
+/** A file of the working folder of a run, relative to the results: [whole, the folder, the file in it]. */
+const AGENT_CWD = /^(runs[\\/][^\\/]+[\\/]home[\\/]cwd)[\\/](.+)$/
+
+/**
+ * The diff of the git working folder `cwd` against its last commit, as paths with `/`: the tracked
+ * files changed or staged against HEAD (`git diff HEAD`) and the untracked files git does not ignore.
+ * git runs without taking its index lock (GIT_OPTIONAL_LOCKS=0), so the results are only read. Null
+ * when git cannot read the folder (no commit, not a repository).
+ */
+export function changedFiles(cwd) {
+  const git = (args) => spawnSync('git', ['-c', 'safe.directory=*', '-C', cwd, ...args], { encoding: 'utf8', maxBuffer: 1 << 30, env: { ...process.env, GIT_OPTIONAL_LOCKS: '0' } })
+  const changed = git(['diff', '--name-only', '--no-renames', '-z', 'HEAD'])
+  const untracked = git(['ls-files', '-z', '--others', '--exclude-standard'])
+  if (changed.status !== 0 || untracked.status !== 0) return null
+  return new Set(`${changed.stdout}${untracked.stdout}`.split('\0').filter(Boolean))
+}
+
+/**
+ * The files a publication of the results `dir` holds, relative to it: all but CLAUDE_STATE and
+ * TOOL_CACHES, and of the git working folder of a run (home/cwd) only its `.git` and the agent's diff
+ * (changedFiles). The rest
+ * of that folder is the task image's repository, someone else's source whose own strings trip the
+ * privacy rules (the whole openai-agents tree of a review task), and files git ignores (installed
+ * dependencies); `.git` holds the commits, the agent's among them, and the scorer's checks in
+ * outcome.json say what was kept or lost. out/ (the trace) and record.json are published whole, and so
+ * is a working folder git cannot read.
+ */
+export function publishedFiles(dir) {
+  const diffs = new Map()
+  return filesUnder(dir)
+    .map((path) => relative(dir, path))
+    .filter((rel) => {
+      if (CLAUDE_STATE.test(rel) || TOOL_CACHES.test(rel)) return false
+      const inCwd = AGENT_CWD.exec(rel)
+      if (!inCwd) return true
+      const [, cwd, file] = inCwd
+      const path = file.split('\\').join('/')
+      if (path === '.git' || path.startsWith('.git/')) return true
+      if (!diffs.has(cwd)) diffs.set(cwd, existsSync(join(dir, cwd, '.git')) ? changedFiles(join(dir, cwd)) : null)
+      const diff = diffs.get(cwd)
+      return diff === null || diff.has(path)
+    })
+}
 
 /**
  * The content the file `rel` of the results `dir` gets in a publication. In a JSON file the runner or
@@ -692,5 +740,14 @@ export function publishedContent(dir, rel, repo) {
 /** The rules of harness/lib/privacy.cjs a publication is refused on: a trace is full of UUIDs, and a task's git history of authors' e-mails. */
 export const PUBLISH_RULES = ['home-path', 'host', 'deny']
 
-/** The PUBLISH_RULES that `findings` (privacy.cjs, with its options) finds in `text`, each once; never a value. */
-export const personalRules = (text, findings, options) => [...new Set(findings(text, options).map((f) => f.rule).filter((rule) => PUBLISH_RULES.includes(rule)))]
+/**
+ * The findings of PUBLISH_RULES that `findings` (privacy.cjs, with its options) makes in `text`. A JSON
+ * escape of a control character (\n, \t, \r, \b, \f) is read as the white space it stands for, two
+ * spaces in its place so the positions stay: otherwise the letter of the escape and the name after it
+ * read as one word, and the file .env.local after an escaped newline in a trace reads as a host name.
+ * The host rule of the Harness stays as it is: the plugin is what the pilot tests.
+ */
+export const publishFindings = (text, findings, options) => findings(String(text).replace(/\\[ntrbf]/g, '  '), options).filter((f) => PUBLISH_RULES.includes(f.rule))
+
+/** The PUBLISH_RULES that publishFindings finds in `text`, each once; never a value. */
+export const personalRules = (text, findings, options) => [...new Set(publishFindings(text, findings, options).map((f) => f.rule))]
