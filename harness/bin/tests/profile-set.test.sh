@@ -893,6 +893,55 @@ check "code_stories.exempt_paths: written beside pr" [ "$(stories_of "$PJ")" = '
 cp "$T/pj-before-stories" "$PJ"
 git -C "$HH" -c user.name=t -c user.email=t@t commit -q -am "test: profile before code_stories" >/dev/null 2>&1
 
+# --- --field github.account: the account the Project's agents use for GitHub ------------------------------
+# Skill connect-project asks for it in a terminal; a later change of the account goes through profile-set.
+without_github() { node -e 'const p=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8")); delete p.github; process.stdout.write(JSON.stringify(p,null,2)+"\n")' "$1"; }
+github_of() { node -e 'const p=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8")); const g=p.github; process.stdout.write(g===undefined?"absent":JSON.stringify(g))' "$1"; }
+cp "$PJ" "$T/pj-before-github"
+check "github.account: the fixture is in the form profile-set writes" [ "$(without_github "$PJ")" = "$(cat "$PJ")" ]
+before_commits="$(commits)"
+out="$(run "$SET" -C "$T/r/demo" --field github.account --read)"
+check "github.account --read without the field: null" [ "$(json_get fields <<<"$out")" = '{"github.account":null}' ]
+gfp="$(json_get fingerprint <<<"$out")"
+run "$PROFILE" -C "$T/r/demo" --field github.account >/dev/null 2>&1
+check "github.account absent: bin/profile --field exits 4" [ $? -eq 4 ]
+for bad in '5' 'true' '["demo-bot"]' '{"login":"demo-bot"}'; do
+    for how in --set --check; do
+        if [ "$how" = --set ]; then run "$SET" -C "$T/r/demo" --field github.account --expect "$gfp" --set "{\"github.account\":$bad}" >/dev/null 2>"$T/err"; else run "$SET" -C "$T/r/demo" --field github.account --check "{\"github.account\":$bad}" >/dev/null 2>"$T/err"; fi
+        rc=$?
+        check "github.account $how refuses $bad: exit 1" [ "$rc" -eq 1 ]
+        check "github.account $how refuses $bad: stderr names the field" grep -qF -- "github.account: must be string or null" "$T/err"
+    done
+done
+check "github.account refused: profile.json is unchanged" cmp -s "$PJ" "$T/pj-before-github"
+check "github.account refused: no commit" [ "$(commits)" -eq "$before_commits" ]
+out="$(run "$SET" -C "$T/r/demo" --field github.account --expect "$gfp" --set '{"github.account":"demo-bot"}' 2>"$T/err")"
+rc=$?
+check "github.account demo-bot: exit 0" [ "$rc" -eq 0 ]
+[ "$rc" -eq 0 ] || echo "     stderr: $(head -c 400 "$T/err")"
+check "github.account demo-bot: written" [ "$(github_of "$PJ")" = '{"account":"demo-bot"}' ]
+check "github.account demo-bot: bin/profile prints it" [ "$(run "$PROFILE" -C "$T/r/demo" --field github.account)" = demo-bot ]
+check "github.account demo-bot: the other fields byte for byte" [ "$(without_github "$PJ")" = "$(cat "$T/pj-before-github")" ]
+check "github.account demo-bot: one commit more" [ "$(commits)" -eq $((before_commits + 1)) ]
+check "github.account demo-bot: the commit names the field" git -C "$HH" log -1 --format=%s | grep -qF "github.account"
+gfp_old="$gfp"
+gfp="$(json_get fingerprint <<<"$out")"
+out="$(run "$SET" -C "$T/r/demo" --field github.account --expect "$gfp" --set '{"github.account":"other-bot"}' 2>"$T/err")"
+check "github.account written again: exit 0" [ $? -eq 0 ]
+check "github.account written again: the new value" [ "$(github_of "$PJ")" = '{"account":"other-bot"}' ]
+check "github.account written again: bin/profile prints the new value" [ "$(run "$PROFILE" -C "$T/r/demo" --field github.account)" = other-bot ]
+check "github.account written again: one more commit" [ "$(commits)" -eq $((before_commits + 2)) ]
+run "$SET" -C "$T/r/demo" --field github.account --expect "$gfp_old" --set '{"github.account":"demo-bot"}' >/dev/null 2>"$T/err"
+check "github.account with the fingerprint of before the writes: exit 5" [ $? -eq 5 ]
+check "github.account with that fingerprint: still other-bot" [ "$(github_of "$PJ")" = '{"account":"other-bot"}' ]
+gfp="$(json_get fingerprint <<<"$out")"
+# null: the schema requires account in github, so it is written null and bin/profile reads no account.
+run "$SET" -C "$T/r/demo" --field github.account --expect "$gfp" --set '{"github.account":null}' >/dev/null 2>"$T/err"
+check "github.account null: exit 0" [ $? -eq 0 ]
+check "github.account null: written null" [ "$(github_of "$PJ")" = '{"account":null}' ]
+cp "$T/pj-before-github" "$PJ"
+git -C "$HH" -c user.name=t -c user.email=t@t commit -q -am "test: profile before github.account" >/dev/null 2>&1
+
 # --- a Harness home inside another git repository gets no commit -----------------------------------------
 OUTER="$T/outer"
 HH3="$OUTER/hh3"

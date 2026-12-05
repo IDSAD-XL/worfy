@@ -1,7 +1,8 @@
 # 03 — `/worfy:connect-project` в терминале: факты сам, аккаунт GitHub; `profile-set` пишет `github.account`
 
 Type: task
-Status: open
+Status: claimed 2026-12-05T02:56Z
+Branch: worfy-harness-standalone/03
 Blocked by: —
 Source: [spec.md](../spec.md), «Ticket-ы», строка 03; «Проблема» (ручная вставка вывода, нет вопроса об аккаунте);
 «Решения по реализации» («`/worfy:connect-project` в терминале»); истории 7, 8, 9; «Волны», Wave 1

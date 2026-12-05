@@ -40,7 +40,8 @@
 //   --check        only the checks; writes nothing.
 //   --schema-only  only the schema of profiles/draft.schema.json; writes nothing.
 //   --facts <dir>  only reads: what a draft needs that only a command could tell (owner decision
-//                  2026-10-09: the draft Session has no Bash) — the kind of the folder (a git
+//                  2026-10-09: worfy's draft Session has no Bash, so worfy runs it; in a terminal
+//                  skill connect-project runs it itself) — the kind of the folder (a git
 //                  repository, or a folder above two or more repositories) and per repository its
 //                  name, path, current branch, default branch, whether it has commits, its remotes
 //                  (credentials taken out of the URLs) and origin. Prints JSON; no stdin.

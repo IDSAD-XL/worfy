@@ -10,7 +10,9 @@
 # with nothing changed; a failure half-way is rolled back; one commit in the git of HARNESS_HOME;
 # the qmd step runs only with qmd and its models, after the commit; the project's repository stays
 # clean — a Silent project gets `.claude/worktrees/` in .git/info/exclude, once, and nothing else;
-# --facts reads remotes and branches of a repository and of a folder above several, and writes nothing;
+# --facts reads remotes and branches of a repository and of a folder above several, and writes nothing (not in the
+# repositories, the Harness home or HOME); skill connect-project runs --facts itself in a terminal and asks for the
+# GitHub account from `gh auth status` before the draft is shown and confirmed;
 # --no-qmd skips the qmd step; --remove takes the profile, its registry entries, its runs folder and its own
 # qmd collections away in one commit, refuses an unknown or unsafe name, and rolls a failure back; the paths it
 # frees connect again, and a Workflow folder the user chose stays with everything in it.
@@ -112,6 +114,11 @@ git -C "$HARNESS_HOME" add -A
 git -C "$HARNESS_HOME" commit -q -m base
 
 # --- --facts: only reads -------------------------------------------------------------------
+# Skill connect-project runs --facts itself in a terminal, before the user says yes to anything: it must
+# write nothing in the Harness home (files, hashes, HEAD) or anywhere else under HOME.
+home_files() { (cd "$HOME" && find . -path ./.claude/worfy-harness/.git -prune -o -print | sort); }
+facts_hh_before="$(state)"
+facts_home_before="$(home_files)"
 repo "$T/f-remote"
 git -C "$T/f-remote" remote add origin "https://someone:s3cret@example.com/acme/shop.git"
 git -C "$T/f-remote" remote add upstream "git@example.com:acme/shop.git"
@@ -131,6 +138,7 @@ mkdir -p "$T/f-ws"
 repo "$T/f-ws/api"
 repo "$T/f-ws/web"
 mkdir -p "$T/f-ws/notes"
+ws_before="$(cd "$T/f-ws" && find . -path ./api/.git -prune -o -path ./web/.git -prune -o -print | sort)"
 check "--facts of a folder above two repositories: multi-repo" 0 '"kind": "multi-repo"' "$CONNECT" --facts "$T/f-ws"
 check "--facts lists both repositories" 0 "$(jpath "$T/f-ws/web")" "$CONNECT" --facts "$T/f-ws"
 mkdir -p "$T/f-none/docs"
@@ -139,6 +147,12 @@ check "--facts without a folder is exit 2" 2 "" "$CONNECT" --facts
 for r in f-remote f-plain f-ws/api f-ws/web; do
     [ -z "$(git -C "$T/$r" status --porcelain --ignored --untracked-files=all)" ] && ok "--facts left $r clean" || bad "--facts changed $r"
 done
+[ "$(cd "$T/f-ws" && find . -path ./api/.git -prune -o -path ./web/.git -prune -o -print | sort)" = "$ws_before" ] \
+    && ok "--facts wrote nothing in the folder above the repositories" || bad "--facts changed $T/f-ws"
+[ "$(state)" = "$facts_hh_before" ] && ok "--facts wrote nothing in the Harness home (files, contents, HEAD)" \
+    || bad "--facts changed the Harness home: $(diff <(printf '%s\n' "$facts_hh_before") <(state) | head -5)"
+[ "$(home_files)" = "$facts_home_before" ] && ok "--facts wrote no file under HOME" \
+    || bad "--facts changed HOME: $(diff <(printf '%s\n' "$facts_home_before") <(home_files) | head -5)"
 
 # --- Silent mode with the default Workflow folder ---------------------------------
 repo "$T/shop"
@@ -284,6 +298,48 @@ worfy_part="$(sed -n '/^## With `--draft-only`/,/^## Without `--draft-only`/p' "
 [[ "$worfy_part" == *'worfy sets `attribution` to `"off"` itself'* ]] && [ "$(grep -c 'worfy sets `attribution`' "$SKILL")" = 1 ] && [[ "$rule" != *"worfy"* ]] \
     && ok "skill connect-project says that worfy sets off only in its --draft-only part" || bad "skill connect-project, worfy's part: [$worfy_part] rule: [$rule]"
 check "the draft schema requires attribution" 0 "" jq -e '.properties.profile.required | index("attribution")' "$HARNESS/profiles/draft.schema.json"
+
+# The terminal run of the skill (worfy-harness-standalone 03): it runs the read-only --facts itself (no output pasted
+# by the user), asks for the GitHub account from `gh auth status` into the draft, and still shows the draft and waits
+# for an explicit yes before the write. Read as an agent reads the skill, step files in place (skill-text.sh).
+. "$(dirname "$0")/skill-text.sh"
+skill_text "$SKILL" "$T/connect-skill.md" || bad "cannot assemble $SKILL"
+ST="$T/connect-skill.md"
+terminal="$(sed -n '/^## Without `--draft-only`/,$p' "$ST")"
+worfy_only="$(sed -n '/^## With `--draft-only`/,/^## Without `--draft-only`/p' "$ST")"
+before_terminal="$(sed -n '1,/^## Without `--draft-only`/p' "$ST")"
+facts_cmd='"${CLAUDE_PLUGIN_ROOT}/bin/project-connect" --facts <folder>'
+# line_of <text> <fixed string>: the number of the first line holding it, or 0.
+line_of() { local n; n="$(grep -nF -- "$2" <<<"$1" | head -1 | cut -d: -f1)"; echo "${n:-0}"; }
+! grep -qiE 'paste|ask the user to run' "$ST" && ok "skill connect-project never asks the user to run --facts and paste its output" \
+    || bad "skill connect-project still asks for pasted output: $(grep -niE 'paste|ask the user to run' "$ST")"
+[[ "$terminal" == *"$facts_cmd; echo \"EXIT=\$?\""* ]] && ok "the terminal part runs --facts itself, with its exit code" \
+    || bad "the terminal part does not run $facts_cmd"
+[[ "$worfy_only" == *"no Bash"* ]] && ok "the --draft-only part runs no Bash: worfy gives the facts" || bad "the --draft-only part: [$worfy_only]"
+[[ "$before_terminal" == *'**Read, Glob and Grep only**'* && "$before_terminal" == *'`--facts` is the one command'* ]] \
+    && ok "drafting stays Read, Glob and Grep, with --facts the one exception" || bad "the drafting rule: $(grep -n 'Glob and Grep' "$ST")"
+n_status="$(line_of "$terminal" 'gh auth status; echo "EXIT=$?"')"
+n_account="$(line_of "$terminal" '`profile.github.account`')"
+n_show="$(line_of "$terminal" '. Show the draft:')"
+n_facts="$(line_of "$terminal" "$facts_cmd")"
+n_check="$(line_of "$terminal" 'project-connect" --check')"
+n_yes="$(line_of "$terminal" 'Only on an explicit yes')"
+n_write="$(line_of "$terminal" "project-connect\" <<'JSON'")"
+[ "$n_status" -gt 0 ] && [ "$n_account" -gt 0 ] && [ "$n_status" -le "$n_account" ] \
+    && ok "the terminal part asks for the account from gh auth status and puts it into the draft as github.account" \
+    || bad "the account question: gh auth status at $n_status, github.account at $n_account"
+[ "$n_show" -gt 0 ] && [ "$n_check" -gt "$n_show" ] && [ "$n_yes" -gt "$n_check" ] && [ "$n_write" -gt "$n_yes" ] && [ "$n_status" -gt 0 ] && [ "$n_status" -lt "$n_show" ] \
+    && [ "$n_facts" -gt 0 ] && [ "$n_facts" -lt "$n_status" ] \
+    && ok "facts, then the account, then the draft shown and checked, and the write only after an explicit yes" \
+    || bad "terminal order: facts $n_facts, account $n_status, show $n_show, check $n_check, yes $n_yes, write $n_write"
+[[ "$terminal" == *'never `gh auth login`, `gh auth switch`, `gh auth logout` or `--show-token`'* ]] \
+    && ok "the account question changes no gh login and prints no token" || bad "the terminal part does not forbid gh auth changes"
+[[ "$terminal" == *"Full and Silent mode go through the same steps"* ]] && ok "a Silent project connects in the terminal the same way" \
+    || bad "the terminal part does not say Silent mode goes the same way"
+[[ "$terminal" == *'profile-set" -C <folder> --field github.account'* ]] && ok "the terminal part names profile-set for a later change of the account" \
+    || bad "the terminal part does not name profile-set --field github.account"
+! grep -qF 'the account is chosen later' "$ST" && [ "$(grep -c '^- `github.account` — ' "$ST")" = 1 ] \
+    && ok "the draft's github.account rule names both ways, once" || bad "github.account rules: $(grep -n 'github.account' "$ST")"
 
 # --- a project over two repositories: Silent, the folder above them is the Workflow folder ---
 draft ws silent "\"$T/ws\"" "$T/ws/api" "$T/ws/web" >"$T/ws.json"
