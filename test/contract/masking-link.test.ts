@@ -3,6 +3,8 @@
 // "placeholder → value" of its Session through `agent.maskingTable`, a `local` channel. A Linked machine hears the
 // same events and calls the same `project` channels, through the link adapter (src/main/link/ipc-adapter.ts), but
 // never reaches the table: no real value gets there. A new store over the same file stands for a restart of worfy.
+// The input field's Masking (ticket 06) is the same: its channels are `local`, and a Linked machine cannot send a
+// placeholder as is, which would open a real value of the table to the agent and to the events it hears.
 //
 // The real agent handlers run over a stand-in Session registry (no Claude Code, no Codex), a store in a temporary
 // folder, and a link peer without a network: what the adapter would send over the connection is kept here.
@@ -12,12 +14,13 @@ import { join } from 'node:path'
 import type { IpcMainInvokeEvent } from 'electron'
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { EventSink, SessionRegistry } from '../../src/main/agent/session'
-import { agentHandlers } from '../../src/main/ipc/agent'
+import { SessionMasker } from '../../src/main/agent/session/masking'
+import { agentHandlers, MASKING_STAYS_HERE } from '../../src/main/ipc/agent'
 import { registerIpc, type IpcMainLike } from '../../src/main/ipc/index'
 import { createLinkIpc, LinkPeer, notOpenRefusal, type LinkIpcAdapter } from '../../src/main/link/ipc-adapter'
 import { MaskingStore, maskingFile, type MaskedSession } from '../../src/main/masking/store'
 import type { AgentEvent } from '../../src/shared/agent/events'
-import { agentMaskingTable } from '../../src/shared/ipc/agent'
+import { agentMaskAlways, agentMaskingInput, agentMaskingTable, agentMaskPaste, agentMaskPiece, agentMaskPreview } from '../../src/shared/ipc/agent'
 import { IPC_CHANNEL_PREFIX, type IpcResult } from '../../src/shared/ipc/channels'
 import { removeTestTree } from '../remove'
 
@@ -67,16 +70,31 @@ beforeEach(() => {
 
 afterEach(() => {
   removeTestTree(root)
+  sentToSession.length = 0
 })
 
 afterAll(() => {
   removeTestTree(env.scratch)
 })
 
-/** A Session registry that starts nothing: its one Session is SESSION, and its sink is the agent handlers'. */
-function standInRegistry(): { registry: SessionRegistry; sink: () => EventSink } {
+/** The messages the stand-in Session was given, with the input field's Masking choices (ticket 06). */
+const sentToSession: { text: string; choice: unknown }[] = []
+
+/**
+ * A Session registry that starts nothing: its one Session is SESSION, and its sink is the agent handlers'. Its input
+ * field's Masking (ticket 06) is a real SessionMasker over `store`, at level `secrets`, its table under SESSION.
+ */
+function standInRegistry(store: MaskingStore): { registry: SessionRegistry; sink: () => EventSink } {
   let sink: EventSink | undefined
-  const session = { id: SESSION.id, cwd: '', openRequests: () => [], commands: async () => [] }
+  const masker = new SessionMasker({ settings: () => ({ level: 'secrets' }), store, copiesDir: join(root, 'masked') }, SESSION.vendor, repo, SESSION.id)
+  const session = {
+    id: SESSION.id,
+    cwd: '',
+    openRequests: () => [],
+    commands: async () => [],
+    inputMasking: () => ({ masker, id: SESSION.id }),
+    send: (text: string, _attachments: unknown, choice: unknown) => void sentToSession.push({ text, choice }),
+  }
   const registry = {
     start: (cwd: string, _resume: string | undefined, events: EventSink) => {
       session.cwd = cwd
@@ -88,6 +106,7 @@ function standInRegistry(): { registry: SessionRegistry; sink: () => EventSink }
       return session
     },
     list: () => [{ sessionId: SESSION.id, cwd: session.cwd, state: 'idle' as const }],
+    noteInput: () => undefined,
   } as unknown as SessionRegistry
   return {
     registry,
@@ -117,7 +136,7 @@ interface Bench {
 }
 
 async function bench(store: MaskingStore): Promise<Bench> {
-  const { registry, sink } = standInRegistry()
+  const { registry, sink } = standInRegistry(store)
   const windowEvents: Bench['windowEvents'] = []
   const linkedEvents: Bench['linkedEvents'] = []
   const windowSender = { id: 1, send: (channel: string, payload: unknown) => windowEvents.push({ channel, payload }) }
@@ -238,5 +257,55 @@ describe('the table channel after a restart', () => {
     const b = await bench(new MaskingStore(file))
     expect(await b.window('agent.maskingTable', { vendor: 'claude', id: 'another-session' })).toEqual({ ok: true, value: { values: {} } })
     expect(await b.window('agent.maskingTable', { vendor: 'codex', id: SESSION.id })).toEqual({ ok: true, value: { values: {} } })
+  })
+})
+
+describe('the input field of worfy-prompt-privacy ticket 06', () => {
+  const FIELD_CHANNELS = [agentMaskingInput, agentMaskPaste, agentMaskPiece, agentMaskAlways, agentMaskPreview]
+  const inputs: Record<string, unknown> = {
+    'agent.maskingInput': { sessionId: SESSION.id },
+    'agent.maskPaste': { sessionId: SESSION.id, text: `token ${KEY}` },
+    'agent.maskPiece': { sessionId: SESSION.id, value: 'Nightjar' },
+    'agent.maskAlways': { sessionId: SESSION.id, placeholder: '‹API_KEY_1›' },
+    'agent.maskPreview': { sessionId: SESSION.id, text: 'see ‹API_KEY_1›', masking: { reveal: ['‹API_KEY_1›'] } },
+  }
+
+  it('masks a paste into the table and answers its values to a window of this Machine', async () => {
+    const b = await bench(new MaskingStore(file))
+    await b.window('agent.start', { cwd: repo })
+    expect(await b.window('agent.maskPaste', { sessionId: SESSION.id, text: `token ${KEY}` })).toEqual({ ok: true, value: { text: `token ${keyPlaceholder}` } })
+    expect(await b.window('agent.maskingInput', { sessionId: SESSION.id })).toEqual({
+      ok: true,
+      value: { settings: { level: 'secrets', mode: 'mask' }, values: { [keyPlaceholder]: KEY, [emailPlaceholder]: EMAIL } },
+    })
+  })
+
+  it('has local channels only: the link adapter never registers them, refuses them by name, and the handlers refuse a client without a window', async () => {
+    const b = await bench(new MaskingStore(file))
+    await b.window('agent.start', { cwd: repo })
+    const linkedClient = b.peer.projectClient
+    for (const channel of FIELD_CHANNELS) {
+      expect(channel.access).toBe('local')
+      expect(b.adapter.channels()).not.toContain(channel.name)
+      const answer = await b.linked(channel.name, inputs[channel.name])
+      expect(answer).toEqual({ ok: false, error: notOpenRefusal(channel.name) })
+      const direct = await b.windowListener(channel.name)({ senderFrame: { url: WINDOW_URL }, sender: linkedClient } as unknown as IpcMainInvokeEvent, inputs[channel.name])
+      expect(direct.ok).toBe(false)
+      expect(leaks([answer, direct])).toEqual([])
+    }
+  })
+
+  it('takes Send as is from a window of this Machine, and refuses it to a Linked machine', async () => {
+    const b = await bench(new MaskingStore(file))
+    await b.window('agent.start', { cwd: repo })
+    const message = { sessionId: SESSION.id, text: `deploy with ${keyPlaceholder}`, masking: { reveal: [keyPlaceholder] } }
+    expect((await b.window('agent.send', message)).ok).toBe(true)
+    expect(sentToSession).toEqual([{ text: message.text, choice: { reveal: [keyPlaceholder] } }])
+    const linked = await b.linked('agent.send', message)
+    expect(linked).toEqual({ ok: false, error: expect.stringContaining(MASKING_STAYS_HERE) })
+    expect(sentToSession).toHaveLength(1)
+    // A Linked machine's message without choices goes as before.
+    expect((await b.linked('agent.send', { sessionId: SESSION.id, text: 'hello' })).ok).toBe(true)
+    expect(sentToSession[1]).toEqual({ text: 'hello', choice: {} })
   })
 })

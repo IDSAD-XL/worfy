@@ -1,0 +1,204 @@
+import { useEffect, useState } from 'react'
+import type { MessageMaskingChoice } from '../../../shared/ipc/agent'
+import { VALUE_TYPES, type MaskingCategory, type MaskingLevel, type ValueType } from '../../../shared/masking/categories'
+import { PLACEHOLDER } from '../../../shared/masking/placeholders'
+import type { ProjectMasking } from '../../../shared/projects/action-templates'
+import { invoke } from '../../ipc'
+
+// The state of Masking in the input field (worfy-prompt-privacy ticket 06), for the shield and the menus of
+// Masking.tsx and for MessageInput.tsx: what main answers of the Session's Masking (every channel `local`), the
+// choices the person made for this message, and the placeholders of the field's text. Kept apart from Masking.tsx,
+// which holds components only.
+
+export const LEVEL_LABELS: Readonly<Record<MaskingLevel, string>> = {
+  off: 'Off',
+  secrets: 'Secrets',
+  secretsContacts: 'Secrets + contacts',
+  allPersonal: 'All personal',
+}
+
+export const CATEGORY_LABELS: Readonly<Record<MaskingCategory, string>> = {
+  secrets: 'Secrets',
+  finance: 'Finance',
+  contacts: 'Contacts',
+  network: 'Network',
+  people: 'People',
+  identifiers: 'Identifiers',
+  ownWords: 'Own words',
+}
+
+/** Masking off: what the field goes by outside a Project, until the shield chooses a level. */
+export const MASKING_OFF: ProjectMasking = { level: 'off', mode: 'mask' }
+
+/** A placeholder in the field: where it stands, and its category. */
+export interface MaskedPiece {
+  placeholder: string
+  start: number
+  end: number
+  category: MaskingCategory | null
+}
+
+/** The placeholders of `text`, where each stands. */
+export function maskedPieces(text: string): MaskedPiece[] {
+  return [...text.matchAll(PLACEHOLDER)].map((match) => {
+    const placeholder = match[0]
+    const type = placeholder.slice(1, placeholder.lastIndexOf('_'))
+    return { placeholder, start: match.index, end: match.index + placeholder.length, category: Object.hasOwn(VALUE_TYPES, type) ? VALUE_TYPES[type as ValueType] : null }
+  })
+}
+
+/** The placeholder the caret at `position` stands inside of, its edges aside; null for none. */
+export function pieceAt(text: string, position: number): MaskedPiece | null {
+  return maskedPieces(text).find((piece) => piece.start < position && position < piece.end) ?? null
+}
+
+/** The masked values of `text` by category, a value once; the ones sent as is not counted. */
+export function maskedCounts(text: string, reveal: ReadonlySet<string>): { total: number; byCategory: Partial<Record<MaskingCategory, number>> } {
+  const seen = new Set<string>()
+  const byCategory: Partial<Record<MaskingCategory, number>> = {}
+  for (const piece of maskedPieces(text)) {
+    if (seen.has(piece.placeholder) || reveal.has(piece.placeholder) || piece.category === null) continue
+    seen.add(piece.placeholder)
+    byCategory[piece.category] = (byCategory[piece.category] ?? 0) + 1
+  }
+  return { total: seen.size, byCategory }
+}
+
+/** The selected piece «Mask» would mask: trimmed; null for none, a blank one or one with a placeholder's mark in it. */
+export function selectedPiece(text: string, start: number, end: number): string | null {
+  const value = text.slice(Math.min(start, end), Math.max(start, end)).trim()
+  return value === '' || value.includes('‹') || value.includes('›') ? null : value
+}
+
+/** The field's Masking: what the shield, the menu of a masked piece and the send work with. */
+export interface InputMasking {
+  /** Main answered for this Session: the field masks its pastes and shows the shield. */
+  ready: boolean
+  /** The Masking of the Project the Session is in; null outside one. */
+  project: ProjectMasking | null
+  /** What this message goes by: the shield's choice, or the Project's. */
+  current: ProjectMasking
+  /** The shield chose for this message: the Project's settings stay as they are. */
+  overridden: boolean
+  choose(next: ProjectMasking): void
+  /** The placeholders this message sends as is. */
+  reveal: ReadonlySet<string>
+  toggleReveal(placeholder: string): void
+  /** The real values of the Session's table, by placeholder. */
+  values: Readonly<Record<string, string>>
+  /** The pasted text masked in main; the text as it is when main cannot. */
+  paste(text: string): Promise<string>
+  /** The placeholder of a piece masked by hand; an error text when it could not be. */
+  maskPiece(value: string): Promise<{ placeholder: string } | { error: string }>
+  /** Puts the real value on the Project's own word list; an error text when it could not. */
+  alwaysMask(placeholder: string): Promise<string | null>
+  preview: boolean
+  setPreview(on: boolean): void
+  /** The choices `agent.send` takes with this message; none when there are none. */
+  choice(): MessageMaskingChoice | undefined
+  /** After a send: the Project's settings again, nothing sent as is, no preview. */
+  reset(): void
+}
+
+/** What main answered for a Session. */
+interface Answer {
+  sessionId: string
+  ok: boolean
+  project: ProjectMasking | null
+  values: Record<string, string>
+}
+
+/** The person's choices for the message of a Session's field. */
+interface Choices {
+  sessionId: string | null
+  override: ProjectMasking | null
+  reveal: ReadonlySet<string>
+  preview: boolean
+}
+
+const noChoices = (sessionId: string | null): Choices => ({ sessionId, override: null, reveal: new Set(), preview: false })
+
+/** The Masking of the input field of Session `sessionId`; another Session starts over. */
+export function useInputMasking(sessionId: string | null): InputMasking {
+  const [answer, setAnswer] = useState<Answer | null>(null)
+  const [asked, setAsked] = useState(0)
+  const [stored, setChoices] = useState<Choices>(() => noChoices(sessionId))
+
+  useEffect(() => {
+    if (sessionId === null) return
+    let gone = false
+    void invoke('agent.maskingInput', { sessionId }).then((result) => {
+      if (gone) return
+      setAnswer(result.ok ? { sessionId, ok: true, project: result.value.settings, values: result.value.values } : { sessionId, ok: false, project: null, values: {} })
+    })
+    return () => {
+      gone = true
+    }
+  }, [sessionId, asked])
+
+  const refresh = () => setAsked((count) => count + 1)
+  const mine = answer !== null && answer.sessionId === sessionId ? answer : null
+  const ready = mine?.ok === true
+  const project = mine?.project ?? null
+  const choices = stored.sessionId === sessionId ? stored : noChoices(sessionId)
+  const change = (next: Partial<Choices>) => setChoices((now) => ({ ...(now.sessionId === sessionId ? now : noChoices(sessionId)), ...next }))
+  const { override, reveal } = choices
+
+  return {
+    ready,
+    project,
+    current: override ?? project ?? MASKING_OFF,
+    overridden: override !== null,
+    choose: (next) => change({ override: next }),
+    reveal,
+    toggleReveal: (placeholder) => {
+      const next = new Set(reveal)
+      if (!next.delete(placeholder)) next.add(placeholder)
+      change({ reveal: next })
+    },
+    values: mine?.values ?? {},
+    paste: async (text) => {
+      if (sessionId === null || !ready) return text
+      const result = await invoke('agent.maskPaste', { sessionId, text, ...(override === null ? {} : { override }) })
+      if (!result.ok) return text
+      if (result.value.text !== text) refresh()
+      return result.value.text
+    },
+    maskPiece: async (value) => {
+      if (sessionId === null) return { error: 'The Session is not running' }
+      const result = await invoke('agent.maskPiece', { sessionId, value })
+      if (!result.ok) return { error: result.error }
+      refresh()
+      return { placeholder: result.value.placeholder }
+    },
+    alwaysMask: async (placeholder) => {
+      if (sessionId === null) return 'The Session is not running'
+      const result = await invoke('agent.maskAlways', { sessionId, placeholder })
+      return result.ok ? null : result.error
+    },
+    preview: choices.preview,
+    setPreview: (on) => change({ preview: on }),
+    choice: () => (override === null && reveal.size === 0 ? undefined : { ...(override === null ? {} : { override }), reveal: [...reveal] }),
+    reset: () => setChoices(noChoices(sessionId)),
+  }
+}
+
+/** The text of the field as the driver would get it with the field's choices, read from main while the preview is on. */
+export function useMaskingPreview(sessionId: string | null, text: string, masking: InputMasking): string | null {
+  const on = masking.preview && masking.ready && sessionId !== null
+  // The Session, the text and the choices in one string: the preview is asked again when one of them changes.
+  const key = JSON.stringify([sessionId, text, masking.choice() ?? null])
+  const [shown, setShown] = useState<{ key: string; text: string } | null>(null)
+  useEffect(() => {
+    if (!on) return
+    const [id, body, choice] = JSON.parse(key) as [string, string, MessageMaskingChoice | null]
+    let gone = false
+    void invoke('agent.maskPreview', { sessionId: id, text: body, ...(choice === null ? {} : { masking: choice }) }).then((result) => {
+      if (!gone) setShown({ key, text: result.ok ? result.value.text : `The preview could not be made: ${result.error}` })
+    })
+    return () => {
+      gone = true
+    }
+  }, [on, key])
+  return on && shown !== null && shown.key === key ? shown.text : null
+}

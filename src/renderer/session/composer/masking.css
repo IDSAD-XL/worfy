@@ -1,0 +1,119 @@
+/* Masking in the input field (Masking.tsx, worfy-prompt-privacy ticket 06): the shield on Send, its menu, Mask for a
+   selection, the preview for the model and the menu of a masked piece. */
+
+.w-masking__shield,
+.w-masking__mask {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 3px;
+  height: 24px;
+  padding: 0 6px;
+  box-sizing: border-box;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-button);
+  background: var(--surface);
+  color: var(--text-muted);
+  font: inherit;
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+}
+
+.w-masking__shield[data-tone='on'] {
+  color: var(--accent);
+}
+
+.w-masking__shield[data-mode='detect'] {
+  border-style: dashed;
+}
+
+.w-masking__shield:focus-visible,
+.w-masking__mask:focus-visible,
+.w-masking__action:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+.w-masking__menu {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  min-width: 240px;
+  max-width: 340px;
+}
+
+.w-masking__row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+}
+
+.w-masking__heading {
+  font-weight: 600;
+}
+
+.w-masking__note {
+  color: var(--text-muted);
+  font-size: var(--text-12, 12px);
+}
+
+.w-masking__categories {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.w-masking__category {
+  display: grid;
+  grid-template-columns: 16px 1fr auto;
+  align-items: center;
+  gap: var(--space-1);
+}
+
+.w-masking__count {
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.w-masking__placeholder {
+  color: var(--accent);
+}
+
+/* The real value stays blurred until the pointer is over it: someone may be looking at the screen. */
+.w-masking__value {
+  overflow-wrap: anywhere;
+  filter: blur(4px);
+  transition: filter 120ms;
+}
+
+.w-masking__value:hover {
+  filter: none;
+}
+
+.w-masking__action {
+  align-self: flex-start;
+  padding: 2px var(--space-2);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-button);
+  background: var(--surface-raised);
+  color: var(--text);
+  font: inherit;
+  cursor: pointer;
+}
+
+.w-masking__preview {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  padding: var(--space-2);
+  border-bottom: 1px dashed var(--border-strong);
+}
+
+.w-masking__preview-text {
+  max-height: 160px;
+  margin: 0;
+  overflow: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}

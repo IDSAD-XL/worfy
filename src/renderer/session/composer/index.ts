@@ -10,9 +10,12 @@
 //
 // The bar has two lines (worfy-throughput ticket 60): the hint line (attach, the hints, then the
 // items that say `export const line = 'hint'` — the MCP chip, the context meter and the queue — and Interrupt),
-// and the controls line (every other item, left to right, then «Return to send» and Send).
+// and the controls line (every other item, left to right, then «Return to send» and Send). An item that says
+// `export const line = 'send'` stands in the send group, right before Send: the Masking shield (Masking.tsx,
+// worfy-prompt-privacy ticket 06).
 import type { ComponentType } from 'react'
 import { collectExtensions } from '../../shell/registry'
+import type { InputMasking } from './masking-input'
 
 export interface ComposerItemProps {
   /** The live Session's id; null while none runs. */
@@ -22,10 +25,15 @@ export interface ComposerItemProps {
   /** The text in the field, and a way to replace it. */
   text: string
   setText: (text: string) => void
+  /** The field's Masking (Masking.tsx, worfy-prompt-privacy ticket 06); absent where the field has none. */
+  masking?: InputMasking
 }
 
-/** The line of the bar an item stands on: the hint's, or the controls' (the default). */
-export type ComposerLine = 'hint' | 'controls'
+/** The line of the bar an item stands on: the hint's, the controls' (the default), or the send group, on Send. */
+export type ComposerLine = 'hint' | 'controls' | 'send'
+
+const LINES: readonly ComposerLine[] = ['hint', 'controls', 'send']
+const lineOf = (value: unknown): ComposerLine => LINES.find((line) => line === value) ?? 'controls'
 
 export interface ComposerItem {
   id: string
@@ -38,7 +46,7 @@ export interface ComposerItem {
 const idOf = (path: string): string => path.slice(path.lastIndexOf('/') + 1).replace(/\.[^.]+$/u, '')
 
 export function collectComposerItems(modules: Record<string, unknown>): ComposerItem[] {
-  const lines = new Map(Object.entries(modules).map(([path, module]) => [idOf(path), (module as { line?: unknown } | undefined)?.line === 'hint' ? 'hint' : 'controls'] as const))
+  const lines = new Map(Object.entries(modules).map(([path, module]) => [idOf(path), lineOf((module as { line?: unknown } | undefined)?.line)] as const))
   return collectExtensions(modules).map(({ id, order, Component }) => ({ id, order, line: lines.get(id) ?? 'controls', Component: Component as ComponentType<ComposerItemProps> }))
 }
 

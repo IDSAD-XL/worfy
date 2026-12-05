@@ -137,7 +137,7 @@ import { shownAttachments } from './attachments'
 import { guardLogFile } from './guard-log'
 import { PermissionGate } from './permissions'
 import { MessageQueue, type QueueEntry } from './queue'
-import type { SessionMasker } from './session/masking'
+import type { MessageMasking, SessionMasker } from './session/masking'
 import { mergeSettings } from './session/models'
 import { EXIT_WAIT_MS, exitOf, HALT_TURN_MS, hasExited, KILL_EXIT_MS, stopWaiting, waitForExit, within } from './session/process'
 import { defaultQuietWatch, type QuietWatch } from './session/quiet-signs'
@@ -494,12 +494,12 @@ export class Session {
    * started again with `resume` first, once the process it closed has exited (begin()); the message
    * waits for the new process meanwhile.
    */
-  send(given: string, attached: readonly Attachment[] = []): 'sent' | 'queued' {
+  send(given: string, attached: readonly Attachment[] = [], choice: MessageMasking = {}): 'sent' | 'queued' {
     this.assertOpen()
     if (given.trim() === '' && attached.length === 0) throw new Error('The message is empty')
     // The one point of Masking (worfy-prompt-privacy ticket 03): the queue, the `prompt` event and the driver all
-    // get the masked message.
-    const { text, attachments, notices } = this.masked(given, attached)
+    // get the masked message. `choice`: the input field's shield and Send as is (ticket 06).
+    const { text, attachments, notices } = this.masked(given, attached, choice)
     // An attached file Masking could not cover is left out, and the person is told; nothing left: no message.
     if (text.trim() === '' && attachments.length === 0) throw new Error(notices.join('\n'))
     for (const notice of notices) this.notice(notice)
@@ -533,11 +533,22 @@ export class Session {
     this.masker?.keepUnmasked(names)
   }
 
-  private masked(text: string, attachments: readonly Attachment[]): { text: string; attachments: readonly Attachment[]; notices: readonly string[] } {
+  /**
+   * The Masking of this Session for its input field (worfy-prompt-privacy ticket 06): its masker and the id its table
+   * is under now. Null for a Session that masks nothing.
+   */
+  inputMasking(): { masker: SessionMasker; id: string | null } | null {
+    return this.masker === null ? null : { masker: this.masker, id: this.maskingId() }
+  }
+
+  /** The Vendor's id of the Session, as the Masking store keys its table; null while a resumed one waits for `init`. */
+  private maskingId(): string | null {
+    return this.sdkSessionId ?? (this.current.startsWith('pending-') ? null : this.current)
+  }
+
+  private masked(text: string, attachments: readonly Attachment[], choice: MessageMasking = {}): { text: string; attachments: readonly Attachment[]; notices: readonly string[] } {
     if (this.masker === null) return { text, attachments, notices: [] }
-    // The Vendor's id of the Session, as the Masking store keys its table; null while a resumed one waits for `init`.
-    const id = this.sdkSessionId ?? (this.current.startsWith('pending-') ? null : this.current)
-    return this.masker.message(text, attachments, id)
+    return this.masker.message(text, attachments, this.maskingId(), choice)
   }
 
   /** The queue as it is now. */

@@ -20,7 +20,7 @@ import { app } from 'electron'
 import { appMaskingStore, sessionHistoryLeft, type HistoryHomes, type MaskingStore } from '../masking/store'
 import { exposeBrowserToolsToFakeAgent } from '../mcp/browser-server'
 import { projectForCwd } from '../mcp/canvas-server'
-import { projectMaskingSettings } from '../projects/settings'
+import { projectMaskingSettings, writeProjectWords } from '../projects/settings'
 import { projectStore } from '../projects/store'
 import { claudeHome, dataRoot } from '../storage/paths'
 import { codexHomeOf } from '../vendors/codex/account'
@@ -81,6 +81,12 @@ export function appSessionMasking(): SessionMasking {
     },
     store,
     copiesDir: join(dataRoot(), 'attachments', 'masked'),
+    // «Always mask» of the input field (ticket 06): onto the own word list in the same store, as Project settings keep it.
+    addOwnWord: (cwd, word) => {
+      const project = projectForCwd(projectStore().list(), cwd)
+      if (project === undefined) throw new Error('the Session is in no Project, and has no own word list')
+      writeProjectWords(store, project.id, [...store.words(project.id), word])
+    },
   }
 }
 

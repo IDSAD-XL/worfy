@@ -1,5 +1,6 @@
 import { useEffect, useImperativeHandle, useLayoutEffect, useRef, useState, type ChangeEvent, type ClipboardEvent, type KeyboardEvent, type ReactNode, type Ref } from 'react'
 import type { Attachment, AttachResult } from '../../shared/agent/attachments'
+import type { MessageMaskingChoice } from '../../shared/ipc/agent'
 import { SHORTCUTS } from '../../shared/shortcuts'
 import { invoke, windowMachine } from '../ipc'
 import { writeAction } from '../projects/read-only'
@@ -12,6 +13,8 @@ import { attachFiles as attachFilesIn, roomFor, takeAttached, type FileKind } fr
 import { CacheLine } from './CacheLine'
 import { dropRefusal } from './chat-drop'
 import { composerItems } from './composer/index'
+import { MaskedPieceMenu, MaskSelection } from './composer/Masking'
+import { pieceAt, useInputMasking, useMaskingPreview, type MaskedPiece } from './composer/masking-input'
 import { formatSize } from './attachment-format'
 import { clearDraft, useDraft } from './drafts'
 import { composerHint } from './hints'
@@ -60,11 +63,18 @@ import { useSlashMenu } from './SlashMenu'
 // Over the field, once the Session's prompt cache is gone (a pause longer than it lives, a model switch), a line says
 // what the next message re-reads (CacheLine.tsx, worfy-limits-ledger ticket 11). It asks nothing: the message goes
 // as typed.
+//
+// Masking (composer/Masking.tsx, worfy-prompt-privacy ticket 06): a pasted text is masked in main before it is put in,
+// so the field and its draft hold placeholders, not the values; the shield stands on Send. A click on a placeholder
+// opens its menu (Send as is, Always mask), a selection offers Mask, and Preview for the model shows over the field
+// what the driver gets. The send carries the shield's level and the placeholders sent as is, then forgets them.
 
 /** A message as the field sends it. */
 export interface OutgoingMessage {
   text: string
   attachments: Attachment[]
+  /** The shield's level and the placeholders sent as is (composer/Masking.tsx); none when the person chose nothing. */
+  masking?: MessageMaskingChoice
 }
 
 export interface MessageInputProps {
@@ -108,8 +118,10 @@ const MAX_HEIGHT = 200
 /** The items of the bar's two lines (composer/index.ts): the hint line's, and the controls line's. */
 const hintItems = composerItems.filter((item) => item.line === 'hint')
 const controlItems = composerItems.filter((item) => item.line === 'controls')
-/** The items a Product Session's field keeps, in one line. */
-const productItems = composerItems.filter((item) => !PRODUCT_SESSION_HIDDEN_COMPOSER_ITEMS.includes(item.id))
+/** The items of the send group, right before Send: the Masking shield. */
+const sendItems = composerItems.filter((item) => item.line === 'send')
+/** The items a Product Session's field keeps, in one line; its send group keeps the send items. */
+const productItems = composerItems.filter((item) => item.line !== 'send' && !PRODUCT_SESSION_HIDDEN_COMPOSER_ITEMS.includes(item.id))
 
 /** An attachment shown as a chip; `key` tells two attachments of one name apart. */
 export interface Chip {
@@ -200,6 +212,11 @@ export function MessageInput({ nodeId, sessionId, busy, history, recipient, draf
   // On a read-only screen (worfy-link ticket 25) the field is off as when no Session runs, and says why.
   const readOnly = useReadOnly()
   const disabled = sessionId === null || readOnly !== null
+  const masking = useInputMasking(sessionId)
+  const preview = useMaskingPreview(sessionId, text, masking)
+  // The masked piece whose menu is open; it closes when the piece leaves the field.
+  const [piece, setPiece] = useState<MaskedPiece | null>(null)
+  const openPiece = piece !== null && text.includes(piece.placeholder) ? piece : null
 
   // Grows with the text up to MAX_HEIGHT.
   useLayoutEffect(() => {
@@ -332,9 +349,12 @@ export function MessageInput({ nodeId, sessionId, busy, history, recipient, draf
     changeChips(() => [])
     setAt(null)
     sendingCount.current = attached.length
-    const failure = await onSend({ text: message, attachments: attached.map((chip) => chip.attachment) })
+    const choice = masking.choice()
+    const failure = await onSend({ text: message, attachments: attached.map((chip) => chip.attachment), ...(choice === undefined ? {} : { masking: choice }) })
     sendingCount.current = 0
     setSending(false)
+    // Sent: the next message goes by the Project's Masking again, nothing in it as is. Not sent: the choices stay with the text.
+    if (failure === null) masking.reset()
     if (failure !== null) {
       // Not sent: the text and the attachments come back so nothing is lost.
       setText((current) => (current === '' ? message : current))
@@ -376,10 +396,31 @@ export function MessageInput({ nodeId, sessionId, busy, history, recipient, draf
   const onPaste = (event: ClipboardEvent<HTMLTextAreaElement>) => {
     if (disabled) return
     const images = [...event.clipboardData.files].filter((file) => file.type.startsWith('image/'))
-    // Text pastes as text; only a pasted image becomes an attachment.
-    if (images.length === 0) return
+    // Text pastes as text, masked first (composer/Masking.tsx); only a pasted image becomes an attachment.
+    if (images.length === 0) {
+      if (!masking.ready) return
+      const pasted = event.clipboardData.getData('text/plain')
+      if (pasted === '') return
+      // The real text never reaches the field, nor so its draft: main masks it, and the masked text is put in.
+      event.preventDefault()
+      const { selectionStart: start, selectionEnd: end } = event.currentTarget
+      void masking.paste(pasted).then((masked) => {
+        placeCaret.current = start + masked.length
+        setText((current) => current.slice(0, start) + masked + current.slice(end))
+        setAt(null)
+      })
+      return
+    }
     event.preventDefault()
     void attachFiles(images, 'pasted')
+  }
+
+  /** A click inside a placeholder of the field opens its menu (variant A of the Masking prototype). */
+  const onFieldClick = () => {
+    readCaret()
+    const element = field.current
+    if (!masking.ready || element === null || element.selectionStart !== element.selectionEnd) return
+    setPiece(pieceAt(element.value, element.selectionStart))
   }
 
   useImperativeHandle(ref, () => ({
@@ -408,9 +449,31 @@ export function MessageInput({ nodeId, sessionId, busy, history, recipient, draf
   const items = (shown: typeof composerItems) =>
     shown.map(({ id, Component }) => (
       <span key={id} className="w-composer__item" data-item={id}>
-        <Component sessionId={sessionId} busy={busy} text={text} setText={edit} />
+        <Component sessionId={sessionId} busy={busy} text={text} setText={edit} masking={masking} />
       </span>
     ))
+  // Masking of the field: Mask for a selection and the shield stand before Send; the preview and a masked piece's menu over the field.
+  const maskingControls = (
+    <>
+      <MaskSelection text={text} start={caret} end={caretEnd} masking={masking} setText={edit} onError={setError} />
+      {items(sendItems)}
+    </>
+  )
+  const maskingPreview =
+    preview === null ? null : (
+      <div className="w-masking__preview" data-testid="masking-preview" aria-label="Preview for the model">
+        <div className="w-masking__row">
+          <span className="w-masking__heading">Preview for the model: the message goes so</span>
+          <button type="button" className="w-masking__action" onClick={() => masking.setPreview(false)}>
+            Back to the text
+          </button>
+        </div>
+        <pre className="w-masking__preview-text w-mono" data-testid="masking-preview-text">
+          {preview}
+        </pre>
+      </div>
+    )
+  const pieceMenu = openPiece === null ? null : <MaskedPieceMenu key={openPiece.placeholder} piece={openPiece} masking={masking} anchor={field} onClose={() => setPiece(null)} />
   const interruptButton = busy ? (
     <button type="button" className="w-session__button" data-testid="input-interrupt" {...writeAction(readOnly, onInterrupt)}>
       <StopIcon />
@@ -477,7 +540,7 @@ export function MessageInput({ nodeId, sessionId, busy, history, recipient, draf
       }}
       onSelect={() => readCaret()}
       onKeyUp={() => readCaret()}
-      onClick={() => readCaret()}
+      onClick={onFieldClick}
       onKeyDown={onKeyDown}
       onPaste={onPaste}
     />
@@ -493,6 +556,8 @@ export function MessageInput({ nodeId, sessionId, busy, history, recipient, draf
         <div className="w-composer__anchor">
           {slash.element}
           {attachments}
+          {maskingPreview}
+          {pieceMenu}
           <div className="w-composer__line" data-line="product">
             {attach}
             {items(productItems)}
@@ -500,6 +565,7 @@ export function MessageInput({ nodeId, sessionId, busy, history, recipient, draf
               {fieldElement}
             </div>
             <span className="w-composer__send-group" data-testid="input-send-group">
+              {maskingControls}
               {productSendButton}
             </span>
           </div>
@@ -521,6 +587,8 @@ export function MessageInput({ nodeId, sessionId, busy, history, recipient, draf
           data-testid="message-input-box"
         >
           {attachments}
+          {maskingPreview}
+          {pieceMenu}
           {fieldElement}
           <div className="w-composer__bar">
             {/* The hint line: attach, the hints, the items that stand there (the MCP chip, the context meter, the queue) and Interrupt. */}
@@ -535,6 +603,8 @@ export function MessageInput({ nodeId, sessionId, busy, history, recipient, draf
             <div className="w-composer__line" data-line="controls">
               {items(controlItems)}
               <span className="w-composer__send-group" data-testid="input-send-group">
+                {/* Before the hint: Send stays right after «Return to send» (test/e2e/session-controls.spec.ts). */}
+                {maskingControls}
                 <span className="w-composer__hint w-composer__send-hint" data-reserve={busy ? 'Return to send' : 'Return to queue'}>
                   <span>{busy ? 'Return to queue' : 'Return to send'}</span>
                 </span>
