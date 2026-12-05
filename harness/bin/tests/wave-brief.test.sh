@@ -127,6 +127,10 @@ brief() { (cd "$R" && "$WB" "$@") >"$T/out" 2>"$T/err"; }
 has() { grep -qF -- "$1" "$T/out"; }
 section() { awk -v h="## $1" '$0 == h { on = 1; next } on && /^## / { exit } on' "$T/out"; }
 in_section() { section "$1" | grep -qF -- "$2"; }
+# The next wave command as wave-brief prints it: $1 the ticket numbers ("06, 07"), $2 the epic.
+wave_cmd() { printf '/worfy:epic-wave tickets %s of epic %s' "$1" "$2"; }
+# The section has that command as a whole line.
+has_cmd() { section 'Next wave' | grep -qxF -- "$(wave_cmd "$1" "$2")"; }
 
 # --- 1. the full brief on the fixture ----------------------------------------------------------------
 # Every file and folder under $T (the repository, the Harness home, the folder of the state file), with the
@@ -157,7 +161,7 @@ in_section 'Next wave' 'ready (open, not in work, every blocker done): 06, 07' &
     && ok "next wave: the open tickets not in work with every blocker done, the held one and what it waits for" || bad "next wave: $(section 'Next wave')"
 # The command line is the whole line, in the form step-1-preflight.md of epic-wave accepts: "tickets NN, NN of epic X",
 # two digits at least, joined by a comma and a space.
-section 'Next wave' | grep -qx -- '/worfy:epic-wave tickets 06, 07 of epic e' \
+has_cmd '06, 07' e \
     && section 'Next wave' | grep -Eqx -- '/worfy:epic-wave tickets [0-9]{2,}(, [0-9]{2,})* of epic e' \
     && [ "$(section 'Next wave' | grep -c -- '/worfy:epic-wave')" = 1 ] && ! in_section 'Next wave' 'no command' \
     && ok "next wave: the ready command of the next wave, one line, with the ready tickets" || bad "next wave, command: $(section 'Next wave')"
@@ -207,7 +211,7 @@ node -e 'const fs=require("fs");const [f,c]=process.argv.slice(1);fs.writeFileSy
     "$(tn "$HARNESS_HOME/gate/state/docs-queue-t.json")" "$(git -C "$R" rev-parse --path-format=absolute --git-common-dir)"
 brief q; rc=$?
 [ "$rc" = 0 ] && in_section 'Next wave' 'ready (open, not in work, every blocker done): 02' \
-    && section 'Next wave' | grep -qx -- '/worfy:epic-wave tickets 02 of epic q' \
+    && has_cmd 02 q \
     && ok "next wave, docs queue: a blocker merged with its done mark queued counts as done" || bad "next wave, docs queue: exit $rc: $(section 'Next wave')"
 # many: 110 ready tickets — the ready list is cut at 400 characters, the command never is
 for i in $(seq 10 119); do tk "$R" many "$i-o.md" "# $i — open $i\n\nStatus: open\nBlocked by: —\n"; done
@@ -354,7 +358,7 @@ in_section Waiting '01 claimed · PR lib#41, app#118' && in_section Waiting '02 
     && ok "two repositories: a waiting ticket lists its PRs with their repositories" || bad "two repositories, waiting: $(section Waiting)"
 has 'Stage: /implement · mr 0/4 · main · ' && has ' — both · PR lib#41, app#118 · waits for release lib-v1.4.0' \
     && ok "two repositories: the Stage line names both PRs and the release" || bad "two repositories, Stage: $(head -n 3 "$T/out")"
-in_section 'Next wave' 'ready (open, not in work, every blocker done): 03' && section 'Next wave' | grep -qx -- '/worfy:epic-wave tickets 03 of epic mr' \
+in_section 'Next wave' 'ready (open, not in work, every blocker done): 03' && has_cmd 03 mr \
     && ok "two repositories: an open ticket with no PR of its own is ready" || bad "two repositories, next wave: $(section 'Next wave')"
 # one repository fails: its PRs are not read, the other's are, and the section says which one
 printf 'not json' >"$GHD/prs-app.json"
