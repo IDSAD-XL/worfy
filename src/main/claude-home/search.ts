@@ -24,6 +24,10 @@
 // read is not asked again in that search, and the answer says transcripts were left unsearched. Each
 // hit of such a thread names its Vendor (`vendor`); a hit of Claude Code names none.
 //
+// A search with `mask` (a Linked machine's, worfy-prompt-privacy ticket 10) masks each message that matches,
+// and the title of its Session, and matches the masked message again: the snippet holds placeholders only,
+// and a query that matched only a real value finds nothing, so no hit tells that a value is there.
+//
 // Read only: nothing here writes, and no hit, query or snippet is logged — a transcript may hold
 // secrets, and the snippet goes only to the window that asked.
 import { open, readdir } from 'node:fs/promises'
@@ -73,6 +77,12 @@ export interface VendorThreads {
   /** The events of the Project's thread `id`; null when the last list did not name it. */
   transcript(projectRoot: string, id: string): Promise<AgentEvent[] | null>
 }
+
+/**
+ * What masks the texts of one Session's hit for a Linked machine: called once per Session that has a matching message,
+ * with its Vendor (`claude` for a transcript of Claude Code) and id; `done` once its texts are masked.
+ */
+export type SearchMask = (session: { vendor: string; sessionId: string }) => { text: (text: string) => string; done: () => void }
 
 export interface SearchResult {
   hits: TranscriptHit[]
@@ -190,8 +200,8 @@ export class TranscriptSearch {
     private readonly vendors: readonly VendorThreads[] = [],
   ) {}
 
-  /** The Sessions of the Project at `projectRoot` whose conversation contains `query`, newest first. */
-  async search(projectRoot: RegistryRoot, query: string): Promise<SearchResult> {
+  /** The Sessions of the Project at `projectRoot` whose conversation contains `query`, newest first; `mask`: see the top of the file. */
+  async search(projectRoot: RegistryRoot, query: string, mask?: SearchMask): Promise<SearchResult> {
     const wanted = collapse(query)
     if (wanted.length < TRANSCRIPT_SEARCH.minQuery) return { hits: [], limited: false }
     const pattern = matcher(wanted)
@@ -248,25 +258,35 @@ export class TranscriptSearch {
       if (text === undefined) continue
       read += 1
       bytes += text.size
-      const hit = this.find(candidate, text.messages, pattern, wanted.length)
+      const hit = this.find(candidate, text.messages, pattern, wanted.length, mask)
       if (hit !== undefined) hits.push(hit)
     }
     return { hits, limited }
   }
 
-  private find(candidate: Candidate, messages: readonly string[], pattern: RegExp, length: number): TranscriptHit | undefined {
-    for (const message of messages) {
-      const match = pattern.exec(message)
-      if (match === null) continue
-      return {
-        sessionId: candidate.sessionId,
-        ...(candidate.title === undefined ? {} : { title: candidate.title }),
-        at: candidate.at,
-        snippet: snippetAround(message, match.index, Math.max(length, match[0].length)),
-        ...(candidate.kind === 'vendor' ? { vendor: candidate.source.vendor } : {}),
+  private find(candidate: Candidate, messages: readonly string[], pattern: RegExp, length: number, mask: SearchMask | undefined): TranscriptHit | undefined {
+    // Made at the first message that matches, and done before the next await of the search.
+    let masker: ReturnType<SearchMask> | undefined
+    try {
+      for (const raw of messages) {
+        if (!pattern.test(raw)) continue
+        if (mask !== undefined) masker ??= mask({ vendor: candidate.kind === 'vendor' ? candidate.source.vendor : 'claude', sessionId: candidate.sessionId })
+        const message = masker === undefined ? raw : masker.text(raw)
+        const match = pattern.exec(message)
+        if (match === null) continue
+        const title = candidate.title === undefined || masker === undefined ? candidate.title : masker.text(candidate.title)
+        return {
+          sessionId: candidate.sessionId,
+          ...(title === undefined ? {} : { title }),
+          at: candidate.at,
+          snippet: snippetAround(message, match.index, Math.max(length, match[0].length)),
+          ...(candidate.kind === 'vendor' ? { vendor: candidate.source.vendor } : {}),
+        }
       }
+      return undefined
+    } finally {
+      masker?.done()
     }
-    return undefined
   }
 
   /**

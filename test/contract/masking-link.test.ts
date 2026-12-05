@@ -5,18 +5,27 @@
 // never reaches the table: no real value gets there. A new store over the same file stands for a restart of worfy.
 // The input field's Masking (ticket 06) is the same: its channels are `local`, and a Linked machine cannot send a
 // placeholder as is, which would open a real value of the table to the agent and to the events it hears.
+// The history a chat reads from the agent's own transcript (ticket 10) holds what the model got: a value opened by
+// Send as is, a key in a tool's result. Read by a Linked machine — the transcript, a Subagent's, a Codex thread, the
+// search's snippet, a Session's title, the count of Find — it is masked by the Session's table and the Project's
+// detectors; a window of this Machine reads it as before.
 //
 // The real agent handlers run over a stand-in Session registry (no Claude Code, no Codex), a store in a temporary
 // folder, and a link peer without a network: what the adapter would send over the connection is kept here.
-import { mkdirSync, mkdtempSync, realpathSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, realpathSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { IpcMainInvokeEvent } from 'electron'
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { EventSink, SessionRegistry } from '../../src/main/agent/session'
 import { SessionMasker } from '../../src/main/agent/session/masking'
+import { ClaudeHomeRegistry, projectDirName } from '../../src/main/claude-home/registry'
+import type { Client } from '../../src/main/clients'
 import { agentHandlers, MASKING_STAYS_HERE } from '../../src/main/ipc/agent'
-import { registerIpc, type IpcMainLike } from '../../src/main/ipc/index'
+import { ClaudeHomeSubscriptions, claudeHomeHandlers } from '../../src/main/ipc/claude-home'
+import { appUrlMatcher, registerIpc, type IpcMainLike } from '../../src/main/ipc/index'
+import type { CodexSessions } from '../../src/main/vendors/codex/sessions-on-canvas'
+import { APP_URL, INDEX_HTML } from '../app-url'
 import { createLinkIpc, LinkPeer, notOpenRefusal, type LinkIpcAdapter } from '../../src/main/link/ipc-adapter'
 import { MaskingStore, maskingFile, type MaskedSession } from '../../src/main/masking/store'
 import type { AgentEvent } from '../../src/shared/agent/events'
@@ -307,5 +316,163 @@ describe('the input field of worfy-prompt-privacy ticket 06', () => {
     // A Linked machine's message without choices goes as before.
     expect((await b.linked('agent.send', { sessionId: SESSION.id, text: 'hello' })).ok).toBe(true)
     expect(sentToSession[1]).toEqual({ text: 'hello', choice: {} })
+  })
+})
+
+describe('the history of a Session read from the agent’s own transcript (worfy-prompt-privacy ticket 10)', () => {
+  /** A key no one masked: the agent read it with a tool. Put together at run time, as KEY is. */
+  const TOKEN = ['ghp', 'R8kT'.repeat(9)].join('_')
+  const CODEX: MaskedSession = { vendor: 'codex', id: '7e1d2c3b-4a59-4687-9876-a5b4c3d2e1f0' }
+  const AGENT = 'a1b2c3'
+  const at = '2026-12-01T00:00:00.000Z'
+  const line = (record: object): string => JSON.stringify({ timestamp: at, cwd: repo, gitBranch: 'main', isSidechain: false, sessionId: SESSION.id, ...record })
+  const userSays = (uuid: string, content: unknown): string => line({ type: 'user', uuid, message: { role: 'user', content } })
+  const agentSays = (uuid: string, content: unknown[]): string => line({ type: 'assistant', uuid, message: { id: `msg-${uuid}`, role: 'assistant', model: 'claude', content } })
+  /** What the model got: KEY opened by Send as is, TOKEN in the output of a tool, EMAIL in the agent's answer. */
+  const records = (): string =>
+    [
+      userSays('u1', `deploy with ${KEY}`),
+      agentSays('a1', [{ type: 'tool_use', id: 'toolu_1', name: 'Bash', input: { command: 'cat .env' } }]),
+      userSays('u2', [{ type: 'tool_result', tool_use_id: 'toolu_1', content: `GITHUB_TOKEN=${TOKEN}` }]),
+      agentSays('a2', [{ type: 'text', text: `Deployed; the report went to ${EMAIL}.` }]),
+    ].join('\n') + '\n'
+  /** A thread of Codex, as the Codex driver reads it: the same values. */
+  const codexEvents = (): AgentEvent[] => [
+    prompt(`deploy with ${KEY}`),
+    { type: 'tool_result', toolUseId: 'call_1', content: `GITHUB_TOKEN=${TOKEN}`, isError: false, parentToolUseId: null },
+    says(`Deployed; the report went to ${EMAIL}.`),
+  ]
+  const codex: CodexSessions = {
+    sessions: () => ({
+      sessions: [{ sessionId: CODEX.id, title: `deploy with ${KEY}`, size: 1, modifiedAt: 1, live: false, vendor: 'codex' }],
+      available: true,
+      loading: false,
+    }),
+    settled: async () => [],
+    transcript: async (_root, id) => (id === CODEX.id ? codexEvents() : null),
+    cached: () => [{ id: CODEX.id, cwd: repo, title: `deploy with ${KEY}`, updatedAt: 1, origin: 'worfy' }],
+  }
+
+  /** Every real value a Linked machine must not get, of those `values` hold. */
+  const realIn = (values: readonly unknown[]): string[] => {
+    const text = JSON.stringify(values)
+    return [KEY, EMAIL, TOKEN].filter((value) => text.includes(value))
+  }
+
+  async function history() {
+    const home = join(root, 'claude-home')
+    const folder = join(home, 'projects', projectDirName(repo))
+    mkdirSync(join(folder, SESSION.id, 'subagents'), { recursive: true })
+    mkdirSync(join(home, 'sessions'), { recursive: true })
+    writeFileSync(join(folder, `${SESSION.id}.jsonl`), records())
+    writeFileSync(join(folder, SESSION.id, 'subagents', `agent-${AGENT}.jsonl`), records())
+    // The Codex thread's table holds KEY and EMAIL too: Send as is opened them there.
+    const store = new MaskingStore(file)
+    const table = store.table(CODEX)
+    table.placeholderFor('API_KEY', KEY)
+    table.placeholderFor('EMAIL', EMAIL)
+    store.saveTable(CODEX, table)
+
+    const registry = new ClaudeHomeRegistry({ home, listWorktrees: async () => [repo], isAlive: async () => false })
+    const subscriptions = new ClaudeHomeSubscriptions(registry, new Set())
+    const masking = async () => ({ settings: () => ({ level: 'secrets' as const }), store })
+    const handlers = new Map<string, Listener>()
+    const ipc: IpcMainLike = { handle: (channel, listener) => void handlers.set(channel, listener as Listener) }
+    await registerIpc(ipc, {
+      modules: { './claude-home.ts': async () => claudeHomeHandlers(registry, subscriptions, undefined, () => [{ path: repo }], undefined, undefined, codex, undefined, undefined, masking) },
+      isTrustedSender: appUrlMatcher({ indexHtml: INDEX_HTML }),
+    })
+    const client = (id: string | number): Client => ({ id, send: () => undefined, isDestroyed: () => false, once: () => undefined }) as unknown as Client
+    const call =
+      (sender: Client) =>
+      async (channel: string, input: unknown): Promise<unknown> => {
+        const listener = handlers.get(IPC_CHANNEL_PREFIX + channel)
+        if (listener === undefined) throw new Error(`no handler for ${channel}`)
+        const answer = await listener({ senderFrame: { url: APP_URL }, sender } as unknown as IpcMainInvokeEvent, input)
+        if (!answer.ok) throw new Error(`${channel}: ${answer.error}`)
+        return answer.value
+      }
+    return { store, linked: call(client('link:alpha-machine/1')), window: call(client(7)), close: () => subscriptions.closeAll() }
+  }
+
+  /** The placeholder of `value` in the table of `session`, as the store keeps it now. */
+  const placeholderOf = (store: MaskingStore, session: MaskedSession, value: string): string =>
+    Object.entries(store.table(session).snapshot().values).find(([, real]) => real === value)?.[0] ?? `no placeholder of ${value.slice(0, 3)}…`
+
+  it('gives a Linked machine the transcript with placeholders only — the table’s, and a new one for the key in a tool’s result — and a window the records as they are', async () => {
+    const h = await history()
+    try {
+      const reads = [
+        { projectRoot: repo, sessionId: SESSION.id },
+        { projectRoot: repo, sessionId: SESSION.id, back: { bytes: 64 * 1024 } },
+      ]
+      for (const read of reads) {
+        const linked = (await h.linked('claudeHome.transcript', read)) as { events: AgentEvent[]; offsets: number[] }
+        expect(realIn([linked])).toEqual([])
+        expect(JSON.stringify(linked)).toContain(keyPlaceholder)
+        expect(JSON.stringify(linked)).toContain(emailPlaceholder)
+        // The key no one masked was found by the Project's detectors and went into the Session's table.
+        expect(JSON.stringify(linked)).toContain(placeholderOf(h.store, SESSION, TOKEN))
+        // The same events, in the same places: only their texts changed.
+        const window = (await h.window('claudeHome.transcript', read)) as typeof linked
+        expect(linked.offsets).toEqual(window.offsets)
+        expect(linked.events.map((event) => event.type)).toEqual(window.events.map((event) => event.type))
+        expect(realIn([window])).toEqual([KEY, EMAIL, TOKEN])
+      }
+      const subagent = { projectRoot: repo, sessionId: SESSION.id, agentId: AGENT }
+      const linked = await h.linked('claudeHome.subagentTranscript', subagent)
+      expect(realIn([linked])).toEqual([])
+      expect(JSON.stringify(linked)).toContain(keyPlaceholder)
+      expect(realIn([await h.window('claudeHome.subagentTranscript', subagent)])).toEqual([KEY, EMAIL, TOKEN])
+    } finally {
+      await h.close()
+    }
+  })
+
+  it('does the same for a Codex thread, by the thread’s own table', async () => {
+    const h = await history()
+    try {
+      // The list of the Project's Codex Sessions names the thread first, as the window's would.
+      await h.window('claudeHome.sessions', { projectRoot: repo })
+      const read = { projectRoot: repo, sessionId: CODEX.id }
+      const linked = await h.linked('claudeHome.transcript', read)
+      expect(realIn([linked])).toEqual([])
+      expect(JSON.stringify(linked)).toContain(placeholderOf(h.store, CODEX, KEY))
+      expect(JSON.stringify(linked)).toContain(placeholderOf(h.store, CODEX, TOKEN))
+      expect(realIn([await h.window('claudeHome.transcript', read)])).toEqual([KEY, EMAIL, TOKEN])
+    } finally {
+      await h.close()
+    }
+  })
+
+  it('gives a Linked machine no real value in the search’s snippet, a Session’s title or the count of Find, and no answer that tells a value is there', async () => {
+    const h = await history()
+    try {
+      const sessions = (await h.linked('claudeHome.sessions', { projectRoot: repo })) as { history: { sessionId: string; title?: string }[] }
+      expect(sessions.history.map((session) => session.sessionId).sort()).toEqual([SESSION.id, CODEX.id].sort())
+      expect(realIn([sessions])).toEqual([])
+      expect(sessions.history.find((session) => session.sessionId === SESSION.id)?.title).toBe(`deploy with ${keyPlaceholder}`)
+      expect(realIn([await h.window('claudeHome.sessions', { projectRoot: repo })])).toEqual([KEY])
+
+      const found = (await h.linked('claudeHome.search', { projectRoot: repo, query: 'deploy with' })) as { hits: { sessionId: string; snippet: string }[] }
+      expect(found.hits.map((hit) => hit.sessionId).sort()).toEqual([SESSION.id, CODEX.id].sort())
+      expect(realIn([found])).toEqual([])
+      expect(found.hits.find((hit) => hit.sessionId === SESSION.id)?.snippet).toBe(`deploy with ${keyPlaceholder}`)
+      expect(realIn([await h.window('claudeHome.search', { projectRoot: repo, query: 'deploy with' })])).toEqual([KEY])
+      // A piece of a real value finds nothing for a Linked machine; a window finds both Sessions by it.
+      const piece = KEY.slice(0, 20)
+      expect(await h.linked('claudeHome.search', { projectRoot: repo, query: piece })).toEqual({ hits: [], limited: false })
+      expect(((await h.window('claudeHome.search', { projectRoot: repo, query: piece })) as { hits: unknown[] }).hits).toHaveLength(2)
+
+      // Find counts what the Session view searches: the messages, not a tool's result.
+      for (const query of [piece, EMAIL]) {
+        const find = { projectRoot: repo, sessionId: SESSION.id, query, before: 1_000_000 }
+        expect(await h.linked('claudeHome.transcriptFind', find)).toEqual({ found: true, hits: [], total: 0, skipped: 0 })
+        expect(((await h.window('claudeHome.transcriptFind', find)) as { total: number }).total).toBe(1)
+        expect(await h.linked('claudeHome.transcriptFind', { ...find, agentId: AGENT })).toEqual({ found: true, hits: [], total: 0, skipped: 0 })
+      }
+    } finally {
+      await h.close()
+    }
   })
 })

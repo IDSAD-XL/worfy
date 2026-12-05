@@ -15,8 +15,15 @@
 // The live Sessions a watcher sees also go to liveSessionListeners (ticket 21: a notification when
 // a Session from the registry finishes its turn, src/main/notify.ts): once when the watcher starts,
 // and again after each change of the registry.
+//
+// The history a Linked machine reads is masked (worfy-prompt-privacy ticket 10, HistoryMasker in
+// src/main/agent/session/masking.ts): the events of `claudeHome.transcript` (a Codex thread's too) and
+// `claudeHome.subagentTranscript`, the titles of `claudeHome.sessions`, the snippets and titles of
+// `claudeHome.search`, and the text `claudeHome.transcriptFind` counts in. A window of this Machine reads
+// it as it is: its chat shows the real values through the `local` table channel (ticket 08).
 import { resolve } from 'node:path'
 import { imageRef } from '../agent/attachments'
+import { historyMaskers, type HistoryMasker, type HistoryMasking } from '../agent/session/masking'
 import { HiddenSubagents } from '../claude-home/hidden-subagents'
 import { ClaudeHomeRegistry, processGoneNow, rootPath, type ClaudeHomeChange, type ClaudeHomeWatch, type RegistryRoot } from '../claude-home/registry'
 import { SEARCH_LIMITS, TranscriptSearch, type VendorThreads } from '../claude-home/search'
@@ -30,6 +37,7 @@ import { projectStore } from '../projects/store'
 import { pushHandlers } from '../push/handlers'
 import { appPush, type PushScheduler } from '../push/scheduler'
 import { followTranscripts, LIVE_TOPIC, touchSession, pushedTranscript, transcriptTopics } from '../push/transcripts'
+import type { MaskedSession } from '../masking/store'
 import { claudeHome } from '../storage/paths'
 import { appCodexSessions, codexTranscriptAnswer, NO_CODEX_SESSIONS, type CodexSessions } from '../vendors/codex/sessions-on-canvas'
 import { appCodexSubagents, NO_CODEX_SUBAGENTS, type CodexSubagents } from '../vendors/codex/subagents'
@@ -53,12 +61,14 @@ import {
   claudeHomeUnwatchSubagents,
   claudeHomeWatchLive,
   claudeHomeWatchSubagents,
+  type HistorySession,
   type LiveSession,
 } from '../../shared/ipc/claude-home'
 import type { AgentEvent } from '../../shared/agent/events'
 import { findNeedle } from '../../shared/transcript/find'
 import { forkableEvents, mainThreadEvents, parseTranscriptLine, timedEvent, type TranscriptEntry } from '../../shared/transcript/parse'
 import { summaryLine, type SubagentFile, type SubagentInfo, type SubagentSignal } from '../../shared/transcript/subagents'
+import { isVendorId, UNNAMED_VENDOR } from '../../shared/vendors/vendor'
 import { defineHandler, emit, type HandlerModule } from './index'
 
 /** The client the subscriptions serve (src/main/clients.ts); tests pass a fake. */
@@ -352,10 +362,31 @@ async function readTranscript(path: string, read: TranscriptRead, events: (entri
   return { found: true, ...parse(chunk.lines, chunk.offsets), cursor: chunk.cursor, reset: chunk.reset, more: chunk.more }
 }
 
+/** The Session `sessionId` of a Vendor a hit or a history entry names: an unknown name (a later worfy's) reads as Claude Code's. */
+const sessionOf = (vendor: string | undefined, sessionId: string): MaskedSession => ({ vendor: vendor !== undefined && isVendorId(vendor) ? vendor : UNNAMED_VENDOR, id: sessionId })
+
+/** `answer` with its events masked by the masker of `session`; as it is without `maskers` (a window's call). */
+function maskedEvents<T extends { events: AgentEvent[] }>(maskers: ((session: MaskedSession) => HistoryMasker) | null, session: MaskedSession, answer: T): T {
+  if (maskers === null) return answer
+  const masker = maskers(session)
+  const events = masker.strings(answer.events)
+  masker.save()
+  return { ...answer, events }
+}
+
+/** `title` of the Session `sessionId` of `vendor`, masked by that Session's masker. */
+function maskedTitle(maskers: (session: MaskedSession) => HistoryMasker, vendor: string | undefined, sessionId: string, title: string): string {
+  const masker = maskers(sessionOf(vendor, sessionId))
+  const masked = masker.text(title)
+  masker.save()
+  return masked
+}
+
 /**
  * Builds the handler list over a registry; the default export uses the real Claude home. A call
  * from a Linked machine names the root of a Project of `projects` or one of its worktrees
- * (src/main/link/caller.ts).
+ * (src/main/link/caller.ts), and gets the history masked by `historyMasking` (worfy-prompt-privacy
+ * ticket 10; null: as it is).
  */
 export function claudeHomeHandlers(
   registry: ClaudeHomeRegistry,
@@ -367,8 +398,18 @@ export function claudeHomeHandlers(
   codex: CodexSessions = NO_CODEX_SESSIONS,
   codexSubagents: CodexSubagents = NO_CODEX_SUBAGENTS,
   push: PushScheduler = appPush,
+  historyMasking: () => Promise<HistoryMasking | null> = async () => null,
 ): HandlerModule {
   const notFound = { found: false, events: [], cursor: { offset: 0, fileId: null }, reset: false, more: false }
+  /**
+   * The maskers of the history of the Sessions of `root` for a call from a Linked machine; null for a window's. Each is
+   * made after the read it masks, and masks and saves at once (HistoryMasker).
+   */
+  const maskersFor = async (event: { readonly sender?: unknown }, root: RegistryRoot): Promise<((session: MaskedSession) => HistoryMasker) | null> => {
+    if (!isRemoteCall(event)) return null
+    const masking = await historyMasking()
+    return masking === null ? null : historyMaskers(masking, rootPath(root))
+  }
   // The search reads the Codex threads the last list of the Project's Codex Sessions named, never asking for a list itself.
   const codexThreads: VendorThreads = { vendor: 'codex', cached: (root) => codex.cached(root), transcript: (root, id) => codex.transcript(root, id) }
   const finder = search ?? new TranscriptSearch(registry, SEARCH_LIMITS, [codexThreads])
@@ -455,11 +496,15 @@ export function claudeHomeHandlers(
       // The Codex part never waits: its ask starts here, in the background, and the answer takes what
       // Codex had given by the time the Claude home was read (src/main/vendors/codex/sessions-on-canvas.ts).
       codex.sessions(rootPath(root))
+      const maskers = await maskersFor(event, root)
       const claude = await registry.sessions(root)
       const codexAnswer = codex.sessions(rootPath(root))
-      if (!codexAnswer.available && codexAnswer.sessions.length === 0) return claude
+      // A title is the first prompt when the Session has no other: for a Linked machine, masked by its Session's table.
+      const titled = (history: HistorySession[]): HistorySession[] =>
+        maskers === null ? history : history.map((session) => (session.title === undefined ? session : { ...session, title: maskedTitle(maskers, session.vendor, session.sessionId, session.title) }))
+      if (!codexAnswer.available && codexAnswer.sessions.length === 0) return { ...claude, history: titled(claude.history) }
       const history = [...claude.history, ...codexAnswer.sessions].sort((a, b) => b.modifiedAt - a.modifiedAt || a.sessionId.localeCompare(b.sessionId))
-      return { ...claude, history, ...(codexAnswer.available ? { codex: true } : {}), ...(codexAnswer.loading ? { codexLoading: true } : {}) }
+      return { ...claude, history: titled(history), ...(codexAnswer.available ? { codex: true } : {}), ...(codexAnswer.loading ? { codexLoading: true } : {}) }
     }),
     defineHandler(claudeHomeLive, ({ projectRoot }, { event }) => liveOf(projectRoot, event)),
     defineHandler(claudeHomeWatchLive, livePush.watch),
@@ -470,11 +515,12 @@ export function claudeHomeHandlers(
     }),
     defineHandler(claudeHomeTranscript, async ({ projectRoot, sessionId, ...read }, { event }) => {
       const root = await rootOf(projectRoot, event)
+      const maskers = await maskersFor(event, root)
       const path = await registry.transcriptPath(root, sessionId)
-      if (path !== null) return readTranscript(path, read, forkableEvents)
+      if (path !== null) return maskedEvents(maskers, { vendor: 'claude', id: sessionId }, await readTranscript(path, read, forkableEvents))
       // A Codex thread of the Project: only one the last list of its Codex Sessions named.
       const events = await codex.transcript(rootPath(root), sessionId)
-      return events === null ? notFound : codexTranscriptAnswer(events, read)
+      return events === null ? notFound : maskedEvents(maskers, { vendor: 'codex', id: sessionId }, codexTranscriptAnswer(events, read))
     }),
     defineHandler(claudeHomeSubagents, async ({ projectRoot, sessionId }, { event }) => {
       const root = await rootOf(projectRoot, event)
@@ -490,10 +536,13 @@ export function claudeHomeHandlers(
       const canceled = new AbortController()
       if (name !== undefined) reads.set(name, canceled)
       try {
-        const session = await registry.transcriptPath(await rootOf(projectRoot, event), sessionId)
+        const root = await rootOf(projectRoot, event)
+        const maskers = await maskersFor(event, root)
+        const session = await registry.transcriptPath(root, sessionId)
         const path = session === null ? null : await subagentTranscriptPath(session, agentId)
         if (path === null) return notFound
-        return await readTranscript(path, { cursor, maxBytes, back, known, signal: canceled.signal }, (entries) => entries.map(timedEvent))
+        // A Subagent's records are masked by the table of the Session that started it.
+        return maskedEvents(maskers, { vendor: 'claude', id: sessionId }, await readTranscript(path, { cursor, maxBytes, back, known, signal: canceled.signal }, (entries) => entries.map(timedEvent)))
       } finally {
         if (name !== undefined && reads.get(name) === canceled) reads.delete(name)
       }
@@ -503,13 +552,31 @@ export function claudeHomeHandlers(
       canceled?.abort(new Error('the read was canceled'))
       return { canceled: canceled !== undefined }
     }),
-    defineHandler(claudeHomeSearch, async ({ projectRoot, query }, { event }) => finder.search(await rootOf(projectRoot, event), query)),
+    defineHandler(claudeHomeSearch, async ({ projectRoot, query }, { event }) => {
+      const root = await rootOf(projectRoot, event)
+      const maskers = await maskersFor(event, root)
+      if (maskers === null) return finder.search(root, query)
+      return finder.search(root, query, ({ vendor, sessionId }) => {
+        const masker = maskers(sessionOf(vendor, sessionId))
+        return { text: (text) => masker.text(text), done: () => masker.save() }
+      })
+    }),
     defineHandler(claudeHomeTranscriptFind, async ({ projectRoot, sessionId, agentId, query, before, from }, { event }) => {
-      const session = await registry.transcriptPath(await rootOf(projectRoot, event), sessionId)
+      const root = await rootOf(projectRoot, event)
+      const maskers = await maskersFor(event, root)
+      const session = await registry.transcriptPath(root, sessionId)
       const path = session === null || agentId === undefined ? session : await subagentTranscriptPath(session, agentId)
       if (path === null) return { found: false, hits: [], total: 0, skipped: 0 }
       // The same events as the reads above: the Session's own thread, or every record of a Subagent's file.
-      return findInTranscript(path, findNeedle(query), before, agentId === undefined ? mainThreadEvents : (entries) => entries.map(timedEvent), FIND_LIMITS, from)
+      const events = agentId === undefined ? mainThreadEvents : (entries: TranscriptEntry[]) => entries.map(timedEvent)
+      if (maskers === null) return findInTranscript(path, findNeedle(query), before, events, FIND_LIMITS, from)
+      // For a Linked machine, in the masked text: a real value is counted nowhere. Each line that may hold the query is
+      // masked with its own masker, made and saved at once: the find awaits between the slices it reads.
+      // shortcut: a line is read only when its raw text may hold the query (findInTranscript), so a placeholder the
+      // detectors give a value of the file is not counted where the view has not loaded; redo when Find of a
+      // placeholder from a Linked machine has to count the whole history.
+      const masked = (entries: TranscriptEntry[]): AgentEvent[] => maskedEvents(maskers, { vendor: 'claude', id: sessionId }, { events: events(entries) }).events
+      return findInTranscript(path, findNeedle(query), before, masked, FIND_LIMITS, from)
     }),
   ]
 }
@@ -518,5 +585,19 @@ const appRegistry = new ClaudeHomeRegistry({ home: claudeHome() })
 followTranscripts(appPush)
 const appCodex = appCodexSessions((root) => appRegistry.roots({ path: root, local: true }))
 
+/** The Masking of the app's Sessions, for the history a Linked machine reads; imported on its first call. */
+const appHistoryMasking = (): Promise<HistoryMasking> => import('../agent/app-registry').then(({ appSessionMasking }) => appSessionMasking())
+
 // The Subagent files are read in the worker thread of the transcript index (worfy-perf ticket 04).
-export default claudeHomeHandlers(appRegistry, undefined, new SubagentReader({ index: appAgentIndex }), undefined, undefined, undefined, appCodex, appCodexSubagents(appCodex)) satisfies HandlerModule
+export default claudeHomeHandlers(
+  appRegistry,
+  undefined,
+  new SubagentReader({ index: appAgentIndex }),
+  undefined,
+  undefined,
+  undefined,
+  appCodex,
+  appCodexSubagents(appCodex),
+  undefined,
+  appHistoryMasking,
+) satisfies HandlerModule

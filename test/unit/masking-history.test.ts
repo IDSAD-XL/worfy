@@ -1,0 +1,135 @@
+// The history a Linked machine reads (worfy-prompt-privacy ticket 10, HistoryMasker in
+// src/main/agent/session/masking.ts): each value of the Session's table becomes its placeholder, the Project's
+// detectors mask the rest into the same table — in Mask even when the Project is in Detect only —, the fields that name
+// an event's kind or link it stay as they are, and the Project's path is kept.
+// The keys are put together when the test runs: scripts/check-personal.mjs would see a whole one in the file.
+import { describe, expect, it, vi } from 'vitest'
+import { historyMaskers, type HistoryMasking } from '../../src/main/agent/session/masking'
+import type { MaskedSession } from '../../src/main/masking/store'
+import type { AgentEvent } from '../../src/shared/agent/events'
+import type { MaskingSettings } from '../../src/shared/masking/engine'
+import { PlaceholderTable } from '../../src/shared/masking/placeholders'
+
+/** A GitHub token of the right shape, made up. */
+const KEY = `gh${'p'}_${'q7W8e9R0'.repeat(5).slice(0, 36)}`
+/** A second one, made up the same way: in no table. */
+const OTHER_KEY = `gh${'p'}_${'z1X2c3V4'.repeat(5).slice(0, 36)}`
+const EMAIL = 'anna.made-up@example.com'
+const CWD = '/projects/demo'
+const SESSION: MaskedSession = { vendor: 'claude', id: 'session-1' }
+
+function bench(settings: () => MaskingSettings | null, seed: (table: PlaceholderTable) => void = () => undefined) {
+  const tables = new Map<string, PlaceholderTable>()
+  const saved: string[] = []
+  const first = new PlaceholderTable()
+  seed(first)
+  tables.set(`${SESSION.vendor}:${SESSION.id}`, first)
+  const deps: HistoryMasking = {
+    settings,
+    store: {
+      table: ({ vendor, id }) => PlaceholderTable.restore((tables.get(`${vendor}:${id}`) ?? new PlaceholderTable()).snapshot()),
+      saveTable: ({ vendor, id }, table) => {
+        saved.push(`${vendor}:${id}`)
+        tables.set(`${vendor}:${id}`, PlaceholderTable.restore(table.snapshot()))
+      },
+    },
+  }
+  const values = (session: MaskedSession = SESSION) => tables.get(`${session.vendor}:${session.id}`)?.snapshot().values ?? {}
+  return { maskers: historyMaskers(deps, CWD), saved, values }
+}
+
+describe('the history of a Session for a Linked machine', () => {
+  it('gives each value of the table its placeholder and masks a new key into the table, saved once', () => {
+    const b = bench(
+      () => ({ level: 'secrets' }),
+      (table) => {
+        table.placeholderFor('API_KEY', KEY)
+        table.placeholderFor('EMAIL', EMAIL)
+      },
+    )
+    const masker = b.maskers(SESSION)
+    expect(masker.text(`deploy with ${KEY}, report to ${EMAIL}`)).toBe('deploy with ‹API_KEY_1›, report to ‹EMAIL_1›')
+    expect(masker.text(`GITHUB_TOKEN=${OTHER_KEY}`)).toBe('GITHUB_TOKEN=‹API_KEY_2›')
+    expect(b.saved).toEqual([])
+    masker.save()
+    expect(b.saved).toEqual(['claude:session-1'])
+    expect(b.values()).toEqual({ '‹API_KEY_1›': KEY, '‹EMAIL_1›': EMAIL, '‹API_KEY_2›': OTHER_KEY })
+  })
+
+  it('saves nothing when the table already had every value', () => {
+    const b = bench(
+      () => ({ level: 'secrets' }),
+      (table) => void table.placeholderFor('API_KEY', KEY),
+    )
+    const masker = b.maskers(SESSION)
+    expect(masker.text(`token ${KEY}`)).toBe('token ‹API_KEY_1›')
+    masker.save()
+    expect(b.saved).toEqual([])
+  })
+
+  it('masks in Mask when the Project is in Detect only, and by the table alone when Masking is off', () => {
+    const detect = bench(() => ({ level: 'secrets', mode: 'detect' })).maskers(SESSION)
+    expect(detect.text(`token ${OTHER_KEY}`)).toBe('token ‹API_KEY_1›')
+    const off = bench(
+      () => ({ level: 'off' }),
+      (table) => void table.placeholderFor('EMAIL', EMAIL),
+    ).maskers(SESSION)
+    expect(off.text(`token ${OTHER_KEY} to ${EMAIL}`)).toBe(`token ${OTHER_KEY} to ‹EMAIL_1›`)
+    // A cwd in no Project: the table alone too.
+    expect(bench(() => null).maskers(SESSION).text(`token ${OTHER_KEY}`)).toBe(`token ${OTHER_KEY}`)
+  })
+
+  it('masks at level secrets when the settings cannot be read, and reads them once for all the Sessions of an answer', () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined)
+    try {
+      const settings = vi.fn((): MaskingSettings => {
+        throw new Error('settings.json is broken')
+      })
+      const b = bench(settings)
+      expect(b.maskers(SESSION).text(`token ${OTHER_KEY}`)).toBe('token ‹API_KEY_1›')
+      expect(b.maskers({ vendor: 'codex', id: 'thread-1' }).text(`token ${OTHER_KEY}`)).toBe('token ‹API_KEY_1›')
+      expect(settings).toHaveBeenCalledTimes(1)
+    } finally {
+      warn.mockRestore()
+    }
+  })
+
+  it('finds a value of the table spelled with its whitespace collapsed, as the search keeps a message, and a longer value before one inside it', () => {
+    const b = bench(
+      () => ({ level: 'off' }),
+      (table) => {
+        table.placeholderFor('SECRET', 'Nightjar')
+        table.placeholderFor('SECRET', 'Project Nightjar\n  launch')
+      },
+    )
+    const masker = b.maskers(SESSION)
+    expect(masker.text('about Project Nightjar launch and Nightjar')).toBe('about ‹SECRET_2› and ‹SECRET_1›')
+    expect(masker.text('about Project Nightjar\n  launch')).toBe('about ‹SECRET_2›')
+  })
+
+  it('masks every text of the events and leaves the fields that name their kind or link them as they are', () => {
+    const b = bench(
+      () => ({ level: 'secrets' }),
+      // A piece masked by hand that is a common word.
+      (table) => void table.placeholderFor('SECRET', 'user'),
+    )
+    const events: AgentEvent[] = [
+      { type: 'notice', kind: 'user', text: 'the user said hi' },
+      { type: 'tool_use', id: 'user', name: 'Bash', input: { command: `curl -H "token: ${OTHER_KEY}" ${CWD}/user` }, parentToolUseId: null },
+      { type: 'tool_result', toolUseId: 'user', content: OTHER_KEY, isError: false, parentToolUseId: 'user' },
+    ]
+    const masker = b.maskers(SESSION)
+    expect(masker.strings(events)).toEqual([
+      { type: 'notice', kind: 'user', text: 'the ‹SECRET_1› said hi' },
+      { type: 'tool_use', id: 'user', name: 'Bash', input: { command: `curl -H "token: ‹API_KEY_1›" ${CWD}/‹SECRET_1›` }, parentToolUseId: null },
+      { type: 'tool_result', toolUseId: 'user', content: '‹API_KEY_1›', isError: false, parentToolUseId: 'user' },
+    ])
+    // The events given are not changed.
+    expect(events[2]).toMatchObject({ content: OTHER_KEY })
+  })
+
+  it('keeps the Project’s path, as Session.send keeps the cwd', () => {
+    const b = bench(() => ({ level: 'secrets', ownWords: ['demo'] }))
+    expect(b.maskers(SESSION).text(`cd ${CWD} && cat demo.txt`)).toMatch(new RegExp(`^cd ${CWD} && cat ‹[A-Z_]+_1›\\.txt$`, 'u'))
+  })
+})
