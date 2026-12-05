@@ -28,7 +28,10 @@
 //   the table of failures (noticeOf): name of the Schedule and of the Project, never the text of the prompt.
 // - A restart of worfy in the middle of a run (afterRestart): the Session is continued (ADR-0108) only with the run's
 //   policy opened again and the run's launch (canvasRunResume), and watched to its end; else the run is Interrupted,
-//   with a notification. Timed out (2 hours) is the scheduler's to call (timeOut).
+//   with a notification. Timed out (2 hours) is the scheduler's to call (timeOut). The line is the run's record for
+//   the start after (worfy-schedules ticket 16): the time of the Session's last event (at most once in TOUCH_MS), the
+//   id its Vendor gave it and the continuations within the hour; runRecord gives it to continuity.ts's checks. A
+//   Session closed while worfy quits (ScheduledRunDeps.departing) ends nothing: the line stays cut off.
 //
 // The log names the ids of the Schedule and the run and the outcome; never the text of the prompt.
 import { execFile } from 'node:child_process'
@@ -36,8 +39,10 @@ import { randomUUID } from 'node:crypto'
 import { stat } from 'node:fs/promises'
 import { join, resolve as resolvePath } from 'node:path'
 import type { AgentEvent } from '../../shared/agent/events'
+import type { LiveSession } from '../../shared/agent/live-sessions'
 import type { Schedule, ScheduledRun } from '../../shared/schedules/schedule'
 import { vendorLabel, type VendorId } from '../../shared/vendors/vendor'
+import { CONTINUED_WINDOW_MS, TOUCH_MS } from '../agent/live-sessions'
 import type { NodeSessions, ScheduledStart } from '../agent/node-sessions'
 import type { SessionLaunch } from '../agent/session-settings'
 import type { ScheduleItemKind } from '../assistant/core/sources'
@@ -351,7 +356,7 @@ function noticeText(notice: RunNotice, project: string): string {
     case 'timed-out':
       return `Timed out after 2 hours in ${project}`
     case 'interrupted':
-      return `Interrupted in ${project}: worfy was closed for over an hour`
+      return `Interrupted in ${project}: worfy restarted during the run and did not continue it`
     case 'missed':
     case 'missed-long':
       return `Missed ${notice.count} ${notice.count === 1 ? 'run' : 'runs'} in ${project}`
@@ -434,6 +439,11 @@ export interface ScheduledRunDeps {
   }
   notify(note: ScheduleRunNote): void
   now(): number
+  /**
+   * Whether worfy quits (SessionRegistry.isDeparting): a Session that closes or fails now is closed by the quit, and
+   * its run stays cut off for the start after (ADR-0108). Without it, never.
+   */
+  departing?(): boolean
   log?(message: string, error?: unknown): void
 }
 
@@ -477,6 +487,8 @@ interface Running {
   finishing: boolean
   /** While the run is timed out (timeOut): called when its interrupted turn ends; null before. */
   timingOut: (() => void) | null
+  /** When the line was last written with the time of the Session's last event. */
+  touchedAt: number
   unobserve: () => void
   done: (line: ScheduledRun) => void
 }
@@ -540,15 +552,17 @@ export class ScheduledRuns {
    * A line a restart of worfy cut off (no outcome). `resume` continues the run's Session by ADR-0108 with the launch it
    * is given (canvasRunResume): the run opens its policy again for the same worktree and run, and the Session goes on
    * unattended with it — the push hook and WORFY_SCHEDULED_RUN with it — and is watched to its end. Never continued
-   * any other way: without `resume` (worfy was closed over an hour, or past the cap), without the worktree on the line
-   * or the Project, with a policy that cannot be opened again or a continuation that fails, the run ends Interrupted,
-   * with a notification, and its worktree stays as it is.
+   * any other way: without `resume` (the scheduler's checks said no: ADR-0108's, the 2 hours, a paused Project),
+   * without the worktree on the line or the Project, with a policy that cannot be opened again or a continuation that
+   * fails, the run ends Interrupted, with a notification, and its worktree stays as it is. A continuation is counted on
+   * the line, for the cap of ADR-0108. Resolves once the Session goes on, or the run ended; `ended` with the last line.
    */
-  async afterRestart(scheduleId: string, line: ScheduledRun, resume: RunResume | null): Promise<ScheduledRun> {
+  async afterRestart(scheduleId: string, line: ScheduledRun, resume: RunResume | null): Promise<RunStarted> {
+    const ended = (last: ScheduledRun): RunStarted => ({ line: last, ended: Promise.resolve(last) })
     const schedule = this.deps.store.get(scheduleId)
     const project = this.deps.project(schedule.projectId)
     const made = line.worktree !== null && line.branch !== null && line.base !== undefined ? { path: line.worktree, branch: line.branch, base: line.base } : null
-    if (resume === null || project === null || made === null || this.busy.has(scheduleId)) return this.interrupted(schedule, project, line)
+    if (resume === null || project === null || made === null || this.busy.has(scheduleId)) return ended(this.interrupted(schedule, project, line))
     this.busy.add(scheduleId)
     let approval: ScheduleApproval
     try {
@@ -556,7 +570,7 @@ export class ScheduledRuns {
     } catch (error) {
       this.log(`[schedules] ${schedule.id}: the policy of run ${line.id} could not be opened again`, error)
       this.busy.delete(scheduleId)
-      return this.interrupted(schedule, project, line)
+      return ended(this.interrupted(schedule, project, line))
     }
     let session: RunSession
     try {
@@ -565,9 +579,14 @@ export class ScheduledRuns {
       this.log(`[schedules] ${schedule.id}: the Session of run ${line.id} was not continued`, error)
       await approval.close().catch((closing: unknown) => this.log(`[schedules] ${schedule.id}: the policy of run ${line.id} did not close`, closing))
       this.busy.delete(scheduleId)
-      return this.interrupted(schedule, project, line)
+      return ended(this.interrupted(schedule, project, line))
     }
-    return this.watch(schedule, project, { ...line, sessionId: session.sessionId(), nodeId: session.nodeId }, made, approval, session)
+    const now = this.deps.now()
+    const continuedAt = [...(line.continuedAt ?? []).filter((at) => at > now - CONTINUED_WINDOW_MS), now]
+    const current: ScheduledRun = { ...line, sessionId: session.sessionId(), nodeId: session.nodeId, lastEventAt: now, continuedAt }
+    this.put(schedule, current)
+    this.log(`[schedules] ${schedule.id}: run ${line.id} continued after a restart`)
+    return { line: current, ended: this.watch(schedule, project, current, made, approval, session) }
   }
 
   /** A run a restart cut off and worfy did not continue: Interrupted, with a notification. */
@@ -626,7 +645,7 @@ export class ScheduledRuns {
       await approval.close().catch((closing: unknown) => this.log(`[schedules] ${schedule.id}: the policy of run ${line.id} did not close`, closing))
       return this.endedBeforeSession(schedule, project, await this.cleanUp(project, current, made), `The Session could not start: ${messageOf(error)}`)
     }
-    current = { ...current, sessionId: session.sessionId(), nodeId: session.nodeId }
+    current = { ...current, sessionId: session.sessionId(), nodeId: session.nodeId, lastEventAt: this.deps.now() }
     this.put(schedule, current)
     this.log(`[schedules] ${schedule.id}: run ${line.id} started (${schedule.vendor})`)
     return { line: current, ended: this.watch(schedule, project, current, made, approval, session) }
@@ -636,7 +655,22 @@ export class ScheduledRuns {
   private watch(schedule: Schedule, project: RunProject | null, line: ScheduledRun, made: Running['made'], approval: ScheduleApproval | null, session: RunSession): Promise<ScheduledRun> {
     return new Promise<ScheduledRun>((done) => {
       const id = session.sessionId()
-      const run: Running = { schedule, project, line, made, approval, session, watch: new RunWatch(vendorLabel(schedule.vendor as VendorId)), ids: new Set([id]), raised: 0, finishing: false, timingOut: null, unobserve: () => undefined, done }
+      const run: Running = {
+        schedule,
+        project,
+        line,
+        made,
+        approval,
+        session,
+        watch: new RunWatch(vendorLabel(schedule.vendor as VendorId)),
+        ids: new Set([id]),
+        raised: 0,
+        finishing: false,
+        timingOut: null,
+        touchedAt: line.lastEventAt ?? this.deps.now(),
+        unobserve: () => undefined,
+        done,
+      }
       this.runs.set(schedule.id, run)
       markRunSession(id)
       run.unobserve = session.observe((sessionId, event) => this.event(run, sessionId, event))
@@ -644,10 +678,21 @@ export class ScheduledRuns {
   }
 
   private event(run: Running, sessionId: string, event: AgentEvent): void {
+    if (event.type === 'state' && (event.state === 'closed' || event.state === 'error') && this.deps.departing?.() === true) {
+      void this.cutOff(run)
+      return
+    }
+    // The record of the start after: the id the Vendor gave at once, the time of the last event at most once in TOUCH_MS.
+    const now = this.deps.now()
+    run.line = { ...run.line, lastEventAt: now }
     if (event.type === 'renamed') {
       renameRunSession(event.from, sessionId)
       run.ids.add(sessionId)
       run.line = { ...run.line, sessionId }
+    }
+    if (event.type === 'renamed' || now - run.touchedAt >= TOUCH_MS) {
+      run.touchedAt = now
+      this.put(run.schedule, run.line)
     }
     if (run.timingOut !== null) {
       // Timed out: the end of the interrupted turn, or any other end, only ends the wait; the outcome is Timed out.
@@ -683,6 +728,23 @@ export class ScheduledRuns {
     this.runs.delete(schedule.id)
     this.busy.delete(schedule.id)
     run.done(line)
+  }
+
+  /**
+   * worfy quits under the run (ADR-0108): no outcome, no notice — the line stays cut off, with the time of the Session's
+   * last event, for the start after to decide on (ScheduleScheduler.start). The policy closes; the Session stays a
+   * run's, so that the record of live Sessions never takes it for a person's; its worktree stays.
+   */
+  private async cutOff(run: Running): Promise<void> {
+    if (run.finishing) return
+    run.finishing = true
+    run.unobserve()
+    const { schedule, line } = run
+    await run.approval?.close().catch((error: unknown) => this.log(`[schedules] ${schedule.id}: the policy of run ${line.id} did not close`, error))
+    this.put(schedule, line)
+    this.log(`[schedules] ${schedule.id}: run ${line.id} cut off by the quit`)
+    this.runs.delete(schedule.id)
+    this.busy.delete(schedule.id)
   }
 
   /** Removes the worktree of `line` when it is clean; the line without it then. */
@@ -766,6 +828,28 @@ export function canvasRunSessions(nodes: Pick<NodeSessions, 'startScheduled'>): 
   return (start) => {
     const { projectId, ...rest } = start
     return Promise.resolve(runSessionOf((events) => nodes.startScheduled(projectId, { ...rest, events })))
+  }
+}
+
+/**
+ * The Session of a run a restart cut off as continuity.ts's checks read a record (runRestartChecks): a Session Node in
+ * a turn, cut off at the time of its last event (the run's start on a line of a build before that time was kept), with
+ * the run's continuations within the hour. Null when the line cannot be continued: no Node, no worktree, no start, or a
+ * Session its Vendor had not named yet.
+ */
+export function runRecord(line: ScheduledRun, vendor: VendorId): LiveSession | null {
+  const { nodeId, sessionId, worktree, startedAt } = line
+  if (nodeId === null || sessionId === null || sessionId.startsWith('pending-') || worktree === null || startedAt === null) return null
+  return {
+    nodeId,
+    kind: 'session-node',
+    vendor,
+    vendorSessionId: sessionId,
+    state: 'busy',
+    queue: { items: [], held: false },
+    runId: null,
+    lastEventAt: line.lastEventAt ?? startedAt,
+    continuedAt: line.continuedAt ?? [],
   }
 }
 

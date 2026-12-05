@@ -38,7 +38,11 @@ goes on by itself: the Orchestrator and Session Nodes alike, on Claude Code or C
 restarted and cut off its turn, which Subagents became Interrupted and their Tickets, and a request to check what each
 command already did before repeating it. The original message is not sent again. The queue comes back as it was, and a
 held queue stays held. The Session view shows the line `worfy: restarted at 14:05 (update), sent "continue"`; "(update)"
-appears only after Restart now of an Update. A Session that an Autopilot run owns is left to the run.
+appears only after Restart now of an Update. A Session that an Autopilot run owns is left to the run. A Session that a
+scheduled run drives is left to that run: it goes on under the first four rules below (calls without a result, the
+hour, the cap, a previous process), unattended and under the run's own
+approval policy, never as an attended Session, and only while the run's 2 hours, counted from its first start, are not
+over; otherwise the run ends Interrupted, with a notification.
 
 A Session does not go on by itself in these cases:
 

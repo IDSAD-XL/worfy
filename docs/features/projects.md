@@ -367,7 +367,8 @@ In a paused Project worfy starts nothing new by itself:
 - the Assistant and worfy wake no Orchestrator and continue no Session ([Assistant](assistant.md));
 - an Autopilot run that a restart cut off does not go on ([Autopilot faults and recovery](autopilot-faults.md));
 - a Schedule of the Project starts no run at its date, a catch-up included: its history gets the line "Skipped:
-  Project is paused", with no notification.
+  Project is paused", with no notification;
+- a scheduled run that a restart cut off does not go on: it ends Interrupted, with a notification.
 
 The pause is read at the moment something would start, not when its timer was set. A start already under way when the
 button is pressed goes on, as a running turn does: the pause stops no turn and no Autopilot run. A run under way sends

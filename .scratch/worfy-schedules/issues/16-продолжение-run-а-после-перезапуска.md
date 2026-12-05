@@ -1,7 +1,8 @@
 # 16: Продолжение scheduled run-а после перезапуска worfy (ADR-0108)
 
 Type: task
-Status: open
+Status: claimed 2026-12-05T20:34Z
+Branch: worfy-schedules/16
 Blocked by: 05, 08
 Source: отступление Ticket-а 05 (PR #2591) от spec-а, раздел «Сбои и что видит пользователь», строка «Перезапуск worfy посреди
 run-а»; Ticket 06, «Итог», пункт «Перезапуск (ADR-0108)» — «Зовёт Ticket 05»

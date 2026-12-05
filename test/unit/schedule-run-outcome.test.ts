@@ -16,7 +16,8 @@ import type { ParkEnd, ParkRequest } from '../../src/main/agent/auto-approve/par
 import type { SessionLaunch } from '../../src/main/agent/session-settings'
 import type { ScheduleApproval } from '../../src/main/schedules/approval'
 import { isRunSession } from '../../src/main/schedules/run-sessions'
-import { noticeOf, RunWatch, scheduleLaunch, ScheduledRuns, type RunSession, type RunSessionStart, type ScheduledRunDeps, type ScheduleItem, type ScheduleRunNote } from '../../src/main/schedules/run'
+import { TOUCH_MS } from '../../src/main/agent/live-sessions'
+import { noticeOf, RunWatch, runRecord, scheduleLaunch, ScheduledRuns, type RunSession, type RunSessionStart, type ScheduledRunDeps, type ScheduleItem, type ScheduleRunNote } from '../../src/main/schedules/run'
 import { PUSH_DENIED_MESSAGE, scheduledPushGuard } from '../../src/main/vendors/claude/push-guard'
 import { SCHEDULED_RUN_VARIABLE } from '../../src/main/vendors/session'
 import type { AgentEvent } from '../../src/shared/agent/events'
@@ -28,6 +29,10 @@ const ROOT = '/projects/demo'
 const WORKTREE = '/projects/demo/.claude/worktrees/schedule-nightly-audit-20261204-0740'
 const BRANCH = 'schedule/nightly-audit/2026-12-04-0740'
 const PLANNED = Date.UTC(2026, 11, 4, 6, 40)
+const MINUTE = 60_000
+const HOUR = 60 * MINUTE
+/** The notification of a run a restart cut off and worfy did not continue. */
+const INTERRUPTED_BODY = 'Interrupted in demo: worfy restarted during the run and did not continue it'
 /** A prompt with spaces at its ends and a line break: the Session gets it as it is. */
 const PROMPT = '  Audit the dependencies.\nWrite what you find.  '
 
@@ -627,9 +632,10 @@ describe('ScheduledRuns: a run that does not start', () => {
   it('a run cut off by a restart worfy did not continue is Interrupted, with a notification', async () => {
     const h = harness()
     const cut: ScheduledRun = { id: 'c0ffee00-0000-4000-8000-000000000001', plannedAt: PLANNED, kind: 'scheduled', startedAt: PLANNED, endedAt: null, outcome: null, sessionId: 'session-1', nodeId: 'node-1', worktree: WORKTREE, branch: BRANCH, pr: null }
-    const line = await h.runs.afterRestart(SCHEDULE_ID, cut, null)
+    const { line, ended } = await h.runs.afterRestart(SCHEDULE_ID, cut, null)
     expect(line).toMatchObject({ outcome: { kind: 'interrupted' }, endedAt: PLANNED, worktree: WORKTREE })
-    expect(h.notes).toEqual([{ title: 'Nightly audit', body: 'Interrupted in demo: worfy was closed for over an hour', sessionId: 'session-1' }])
+    expect(await ended).toBe(line)
+    expect(h.notes).toEqual([{ title: 'Nightly audit', body: INTERRUPTED_BODY, sessionId: 'session-1' }])
   })
 
   const cutOff = (more: Partial<ScheduledRun> = {}): ScheduledRun => ({ id: 'c0ffee00-0000-4000-8000-000000000002', plannedAt: PLANNED, kind: 'scheduled', startedAt: PLANNED, endedAt: null, outcome: null, sessionId: 'session-1', nodeId: 'node-1', worktree: WORKTREE, branch: BRANCH, base: 'abc123', pr: null, ...more })
@@ -638,11 +644,12 @@ describe('ScheduledRuns: a run that does not start', () => {
     const opened: unknown[] = []
     const h = harness({ approval: (open) => (opened.push(open), Promise.resolve(approvalStub())) })
     const launches: SessionLaunch[] = []
-    const watched = h.runs.afterRestart(SCHEDULE_ID, cutOff(), (launch) => {
+    const { line, ended } = await h.runs.afterRestart(SCHEDULE_ID, cutOff(), (launch) => {
       launches.push(launch)
       return Promise.resolve(h.session)
     })
-    await vi.waitFor(() => expect(h.session.listener).not.toBeNull())
+    expect(line.outcome).toBeNull()
+    expect(h.session.listener).not.toBeNull()
     expect(opened).toEqual([{ projectId: 'demo-0001', root: ROOT, worktree: WORKTREE, run: cutOff().id }])
     expect(launches).toHaveLength(1)
     expect(launches[0]?.unattended).toBe(true)
@@ -651,23 +658,30 @@ describe('ScheduledRuns: a run that does not start', () => {
     expect(h.runs.running(SCHEDULE_ID)).toBe(true)
     expect(isRunSession('session-1')).toBe(true)
     h.session.emit(result())
-    expect(await watched).toMatchObject({ outcome: { kind: 'done' } })
+    expect(await ended).toMatchObject({ outcome: { kind: 'done' } })
     expect(h.removed).toEqual([WORKTREE])
+  })
+
+  it('a continuation is counted on the line at once, against the cap of ADR-0108; those older than the hour drop off', async () => {
+    const h = harness()
+    const { line } = await h.runs.afterRestart(SCHEDULE_ID, cutOff({ continuedAt: [PLANNED - 2 * HOUR, PLANNED - 30 * MINUTE] }), () => Promise.resolve(h.session))
+    expect(line).toMatchObject({ continuedAt: [PLANNED - 30 * MINUTE, PLANNED], lastEventAt: PLANNED, startedAt: PLANNED })
+    expect(h.lines.at(-1)).toMatchObject({ continuedAt: [PLANNED - 30 * MINUTE, PLANNED] })
   })
 
   it('a policy that cannot be opened again: the Session is not continued, and the run is Interrupted', async () => {
     const h = harness({ approval: () => Promise.reject(new Error('the worktree is gone')) })
     const resume = vi.fn(() => Promise.resolve<RunSession>(h.session))
-    const line = await h.runs.afterRestart(SCHEDULE_ID, cutOff(), resume)
+    const { line } = await h.runs.afterRestart(SCHEDULE_ID, cutOff(), resume)
     expect(resume).not.toHaveBeenCalled()
     expect(line.outcome).toEqual({ kind: 'interrupted' })
-    expect(h.notes).toEqual([{ title: 'Nightly audit', body: 'Interrupted in demo: worfy was closed for over an hour', sessionId: 'session-1' }])
+    expect(h.notes).toEqual([{ title: 'Nightly audit', body: INTERRUPTED_BODY, sessionId: 'session-1' }])
     expect(h.runs.running(SCHEDULE_ID)).toBe(false)
   })
 
   it('a continuation that fails is Interrupted, and the policy opened for it closes', async () => {
     const h = harness()
-    const line = await h.runs.afterRestart(SCHEDULE_ID, cutOff(), () => Promise.reject(new Error('not resumable')))
+    const { line } = await h.runs.afterRestart(SCHEDULE_ID, cutOff(), () => Promise.reject(new Error('not resumable')))
     expect(line.outcome).toEqual({ kind: 'interrupted' })
     expect(h.approval.closed).toBe(true)
     expect(h.runs.running(SCHEDULE_ID)).toBe(false)
@@ -676,8 +690,83 @@ describe('ScheduledRuns: a run that does not start', () => {
   it('a line without its worktree is Interrupted without a continuation', async () => {
     const h = harness()
     const resume = vi.fn(() => Promise.resolve<RunSession>(h.session))
-    const line = await h.runs.afterRestart(SCHEDULE_ID, cutOff({ worktree: null, branch: null }), resume)
+    const { line } = await h.runs.afterRestart(SCHEDULE_ID, cutOff({ worktree: null, branch: null }), resume)
     expect(resume).not.toHaveBeenCalled()
     expect(line.outcome).toEqual({ kind: 'interrupted' })
   })
 })
+
+describe('ScheduledRuns: the record a restart reads (worfy-schedules ticket 16)', () => {
+  it('the time of the last event goes on the line at most once in TOUCH_MS, and the id the Vendor gave at once', async () => {
+    let now = PLANNED
+    const h = harness({ now: () => now })
+    await h.runs.start(SCHEDULE_ID, 'scheduled', PLANNED)
+    expect(h.lines.at(-1)).toMatchObject({ lastEventAt: PLANNED })
+    now = PLANNED + TOUCH_MS - 1
+    h.session.emit(at({ type: 'state', state: 'busy', error: null }))
+    expect(h.lines.at(-1)?.lastEventAt).toBe(PLANNED)
+    now = PLANNED + TOUCH_MS
+    h.session.emit(at({ type: 'state', state: 'busy', error: null }))
+    expect(h.lines.at(-1)?.lastEventAt).toBe(PLANNED + TOUCH_MS)
+    now = PLANNED + TOUCH_MS + 1
+    h.session.emitAs('thread-9', at({ type: 'renamed', from: 'session-1' }))
+    expect(h.lines.at(-1)).toMatchObject({ sessionId: 'thread-9', lastEventAt: PLANNED + TOUCH_MS + 1 })
+  })
+
+  it('worfy quits under the run: the close leaves the line without an outcome, with its last event, and tells no one', async () => {
+    let now = PLANNED
+    let departing = false
+    const h = harness({ now: () => now, departing: () => departing })
+    const { ended } = await h.runs.start(SCHEDULE_ID, 'scheduled', PLANNED)
+    now = PLANNED + 10_000
+    h.session.emit(at({ type: 'state', state: 'busy', error: null }))
+    departing = true
+    now = PLANNED + 20_000
+    h.session.emit(at({ type: 'state', state: 'closed', error: null }))
+    await vi.waitFor(() => expect(h.runs.running(SCHEDULE_ID)).toBe(false))
+    expect(h.lines.at(-1)).toMatchObject({ outcome: null, endedAt: null, lastEventAt: PLANNED + 10_000, worktree: WORKTREE })
+    expect(h.approval.closed).toBe(true)
+    expect(h.session.closed).toBe(false)
+    expect(h.removed).toEqual([])
+    expect(h.notes).toEqual([])
+    expect(h.items).toEqual([])
+    const settled = await Promise.race([ended.then(() => 'ended'), Promise.resolve('cut off')])
+    expect(settled).toBe('cut off')
+  })
+
+  it('a turn that ends while worfy quits ends the run as ever', async () => {
+    const h = harness({ departing: () => true })
+    const { ended } = await h.runs.start(SCHEDULE_ID, 'scheduled', PLANNED)
+    h.session.emit(result())
+    expect(await ended).toMatchObject({ outcome: { kind: 'done' } })
+  })
+
+  it('outside a quit a closed Session is still an Error', async () => {
+    const h = harness({ departing: () => false })
+    const { ended } = await h.runs.start(SCHEDULE_ID, 'scheduled', PLANNED)
+    h.session.emit(at({ type: 'state', state: 'closed', error: null }))
+    expect(await ended).toMatchObject({ outcome: { kind: 'error', reason: 'The Session closed before its turn ended' } })
+  })
+
+  it("the record of the run's Session for continuity.ts's checks: from the line, a Session Node in a turn", () => {
+    const line = cutOffLine({ lastEventAt: PLANNED + 5 * MINUTE, continuedAt: [PLANNED + MINUTE] })
+    expect(runRecord(line, 'codex')).toEqual({
+      nodeId: 'node-1',
+      kind: 'session-node',
+      vendor: 'codex',
+      vendorSessionId: 'session-1',
+      state: 'busy',
+      queue: { items: [], held: false },
+      runId: null,
+      lastEventAt: PLANNED + 5 * MINUTE,
+      continuedAt: [PLANNED + MINUTE],
+    })
+    // A line of a build before this one has no time of the last event: the start of the run stands for it.
+    expect(runRecord(cutOffLine({}), 'claude')?.lastEventAt).toBe(PLANNED)
+    for (const more of [{ nodeId: null }, { sessionId: null }, { sessionId: 'pending-1' }, { worktree: null }, { startedAt: null }]) expect(runRecord(cutOffLine(more), 'claude')).toBeNull()
+  })
+})
+
+function cutOffLine(more: Partial<ScheduledRun>): ScheduledRun {
+  return { id: 'c0ffee00-0000-4000-8000-000000000003', plannedAt: PLANNED, kind: 'scheduled', startedAt: PLANNED, endedAt: null, outcome: null, sessionId: 'session-1', nodeId: 'node-1', worktree: WORKTREE, branch: BRANCH, base: 'abc123', pr: null, ...more }
+}
