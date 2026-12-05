@@ -2,8 +2,9 @@
 // registerIpc (the wrapper the app uses) over a mocked `electron`, with the app's hub (src/main/claude-home/pulse.ts)
 // over a real registry of live Sessions in a temporary Claude home. The answer holds every Project of the Machine
 // with its live and busy Sessions — each Session in the Project whose root or worktree holds its cwd, the deepest
-// one — the pull requests that need the user and the Tickets that wait; `projectPulse.changed` reaches every
-// subscribed window after a change of the registry, of a PR inbox, of the Stages or of the Project list. One hub
+// one — and nothing else: «N need you» on the card is the count of the hub of Asks since worfy-project-panel ticket 09,
+// so the pull requests and the Tickets that wait are no longer here. `projectPulse.changed` reaches every
+// subscribed window after a change of the registry or of the Project list. One hub
 // serves every window and every Project: one read of the registry per change, whatever the number of windows, and
 // no watcher at all — the registry folder is polled. Nothing is written into the Claude home. A Linked machine's
 // client sees no Project kept on this Machine only, in the answer or in an event.
@@ -65,10 +66,6 @@ let handlers: Map<string, Listener>
 let hub: import('../../src/main/claude-home/pulse').ProjectPulseHub
 let registry: import('../../src/main/claude-home/registry').ClaudeHomeRegistry
 let projects: { id: string; path: string }[]
-let prNeedYou: Map<string, number | null>
-let waits: Map<string, number | null>
-const prListeners = new Set<() => void>()
-const waitsListeners = new Set<() => void>()
 const projectListeners = new Set<() => void>()
 /** The pids the cheap process check (PulseSources.gone) answers as ended. */
 const gonePids = new Set<number>()
@@ -125,10 +122,6 @@ function makeHub(Hub: typeof import('../../src/main/claude-home/pulse').ProjectP
       gone: (pid) => gonePids.has(pid),
       stamp: () => registry.registryStamp(),
       roots: (path) => registry.roots({ path, local: true }),
-      prNeedYou: (id) => prNeedYou.get(id) ?? null,
-      onPrChange: (listener) => (prListeners.add(listener), () => void prListeners.delete(listener)),
-      waits: (path) => waits.get(projects.find((project) => project.path === path)?.id ?? '') ?? null,
-      onWaitsChange: (listener) => (waitsListeners.add(listener), () => void waitsListeners.delete(listener)),
       onProjectsChange: (listener) => (projectListeners.add(listener), () => void projectListeners.delete(listener)),
       ...own,
     },
@@ -149,18 +142,6 @@ beforeEach(async () => {
     { id: BETA, path: beta },
     { id: INNER, path: inner },
   ]
-  prNeedYou = new Map([
-    [ALPHA, 2],
-    [BETA, null],
-    [INNER, 0],
-  ])
-  waits = new Map([
-    [ALPHA, 1],
-    [BETA, null],
-    [INNER, null],
-  ])
-  prListeners.clear()
-  waitsListeners.clear()
   projectListeners.clear()
   gonePids.clear()
   localOnly = new Set()
@@ -201,7 +182,7 @@ afterEach(() => {
 })
 
 describe('projectPulse.get', () => {
-  it('answers every Project in the order of the list, each with its live Sessions, how many are busy, its PRs that need you and its waits', async () => {
+  it('answers every Project in the order of the list, each with its live Sessions and how many are busy, and nothing more', async () => {
     const state = await pulse(makeWindow(1))
     expect(state.projects.map((project) => project.projectId)).toEqual([ALPHA, BETA, INNER])
     // The root, a folder inside it and a worktree listed by git; not the dead process, not the inner Project's.
@@ -209,11 +190,13 @@ describe('projectPulse.get', () => {
     expect(sessionsOf(state, BETA)).toEqual(['beta-root'])
     expect(sessionsOf(state, INNER)).toEqual(['inner-root'])
     expect(state.projects.flatMap((project) => project.live.map((session) => session.sessionId))).not.toContain('elsewhere')
-    expect(state.projects.map(({ projectId, busy, prNeedYou: pr, waits: wait }) => ({ projectId, busy, pr, wait }))).toEqual([
-      { projectId: ALPHA, busy: 2, pr: 2, wait: 1 },
-      { projectId: BETA, busy: 0, pr: null, wait: null },
-      { projectId: INNER, busy: 1, pr: 0, wait: null },
+    expect(state.projects.map(({ projectId, busy }) => ({ projectId, busy }))).toEqual([
+      { projectId: ALPHA, busy: 2 },
+      { projectId: BETA, busy: 0 },
+      { projectId: INNER, busy: 1 },
     ])
+    // The pull requests and the Tickets that wait are counted by the hub of Asks now (worfy-project-panel ticket 09).
+    for (const project of state.projects) expect(Object.keys(project).sort()).toEqual(['busy', 'live', 'projectId'])
     expect(byProject(state, BETA)?.live[0]).toEqual({ pid: 201, sessionId: 'beta-root', cwd: join(scratch, 'beta'), status: 'idle', entrypoint: 'cli' })
   })
 
@@ -229,9 +212,8 @@ describe('projectPulse.get', () => {
 
     writeLive(202, 'beta-new', join(scratch, 'beta'), 'busy')
     await vi.waitFor(() => expect(sessionsOf(window.sent.at(-1), BETA)).toEqual(['beta-root', 'beta-new']), { timeout: ms(2000), interval: 20 })
-    prNeedYou.set(ALPHA, 5)
-    for (const listener of prListeners) listener()
-    await vi.waitFor(() => expect(byProject(linked.sent.at(-1), ALPHA)?.prNeedYou).toBe(5), { timeout: ms(2000), interval: 20 })
+    writeLive(104, 'alpha-new', join(scratch, 'alpha'), 'idle')
+    await vi.waitFor(() => expect(sessionsOf(linked.sent.at(-1), ALPHA)).toContain('alpha-new'), { timeout: ms(2000), interval: 20 })
     expect(linked.sent.length).toBeGreaterThan(0)
     for (const state of linked.sent) {
       expect(state.projects.map((project) => project.projectId)).toEqual([ALPHA, INNER])
@@ -240,9 +222,8 @@ describe('projectPulse.get', () => {
 
     // Made local-only while subscribed: gone from the next event.
     localOnly = new Set([BETA, INNER])
-    prNeedYou.set(ALPHA, 6)
-    for (const listener of prListeners) listener()
-    await vi.waitFor(() => expect(byProject(linked.sent.at(-1), ALPHA)?.prNeedYou).toBe(6), { timeout: ms(2000), interval: 20 })
+    writeLive(105, 'alpha-newer', join(scratch, 'alpha'), 'idle')
+    await vi.waitFor(() => expect(sessionsOf(linked.sent.at(-1), ALPHA)).toContain('alpha-newer'), { timeout: ms(2000), interval: 20 })
     expect(linked.sent.at(-1)?.projects.map((project) => project.projectId)).toEqual([ALPHA])
   })
 
@@ -292,20 +273,12 @@ describe('projectPulse.changed', () => {
     expect(hub.reads - reads).toBe(1)
   })
 
-  it('reaches the windows after a change of a PR inbox, of the Stages and of the Project list; nothing while nothing changed', async () => {
+  it('reaches the windows after a change of the Project list; nothing while nothing changed', async () => {
     const window = makeWindow(1)
     await pulse(window)
     // A pause in which nothing may happen: the run's multiplier is for waits on what must come, it only lengthens this one.
     await new Promise((resolve) => setTimeout(resolve, 200))
     expect(window.sent).toEqual([])
-
-    prNeedYou.set(BETA, 4)
-    for (const listener of prListeners) listener()
-    await vi.waitFor(() => expect(byProject(window.sent.at(-1), BETA)?.prNeedYou).toBe(4), { timeout: ms(2000), interval: 20 })
-
-    waits.set(BETA, 3)
-    for (const listener of waitsListeners) listener()
-    await vi.waitFor(() => expect(byProject(window.sent.at(-1), BETA)?.waits).toBe(3), { timeout: ms(2000), interval: 20 })
 
     projects = projects.filter((project) => project.id !== INNER)
     for (const listener of projectListeners) listener()
@@ -384,20 +357,20 @@ describe('one hub for every window and every Project', () => {
       },
     })
     const first = makeWindow(1)
-    expect(byProject(await pulse(first), ALPHA)?.prNeedYou).toBe(2)
+    expect(sessionsOf(await pulse(first), BETA)).toEqual(['beta-root'])
     blocked = true
-    for (const listener of prListeners) listener()
+    for (const listener of projectListeners) listener()
     await vi.waitFor(() => expect(hold).not.toBeNull(), { timeout: ms(2000), interval: 5 })
     first.destroy()
     expect(hub.polling).toBe(false)
     blocked = false
     ;(hold as (() => void) | null)?.()
-    // The read that was running ends with the numbers of before.
+    // The read that was running ends with the Sessions of before.
     await new Promise((resolve) => setTimeout(resolve, 100))
     // Nobody listens now, so no change reaches the hub.
-    prNeedYou.set(ALPHA, 7)
+    writeLive(202, 'beta-new', join(scratch, 'beta'), 'busy')
     const second = makeWindow(2)
-    expect(byProject(await pulse(second), ALPHA)?.prNeedYou).toBe(7)
+    expect(sessionsOf(await pulse(second), BETA)).toEqual(['beta-root', 'beta-new'])
   })
 
   it('writes nothing into the Claude home', async () => {
@@ -423,54 +396,8 @@ describe('what counts in `waits`', () => {
 })
 
 describe('the sources of the app (appPulseSources)', () => {
-  type PrInboxSnapshot = import('../../src/shared/ipc/pr-inbox').PrInboxSnapshot
-  type PipelineSnapshot = import('../../src/shared/ipc/pipeline').PipelineSnapshot
-
-  /** A PR inbox snapshot with `count` rows in each named group; only `enabled` and `groups` are read. */
-  function inboxOf(enabled: boolean, counts: Partial<Record<string, number>>): PrInboxSnapshot {
-    const groups = (['needs-review', 'needs-answer', 'needs-fix', 'ready', 'waiting'] as const).map((group) => ({ group, rows: Array.from({ length: counts[group] ?? 0 }, () => ({}) as PrInboxSnapshot['groups'][number]['rows'][number]) }))
-    return { projectId: ALPHA, enabled, viewer: 'someone', groups, readAt: null } as unknown as PrInboxSnapshot
-  }
-
-  async function sourcesWith(snapshot: (projectId: string) => PrInboxSnapshot, current: (root: string) => PipelineSnapshot | null) {
+  it('are the registry of live Sessions and the Project list alone: no PR inbox and no Stages, the hub of Asks counts those', async () => {
     const { appPulseSources } = await import('../../src/main/ipc/project-pulse')
-    return appPulseSources({ registry, inbox: { snapshot, onChange: () => () => undefined }, stages: { current, onChange: () => () => undefined } })
-  }
-
-  it('counts the pull requests that need you — review, answer, fix — and not the ready or waiting ones', async () => {
-    const sources = await sourcesWith(() => inboxOf(true, { 'needs-review': 1, 'needs-answer': 2, 'needs-fix': 1, ready: 3, waiting: 4 }), () => null)
-    expect(sources.prNeedYou(ALPHA)).toBe(4)
-    const fixOnly = await sourcesWith(() => inboxOf(true, { 'needs-fix': 1, ready: 3, waiting: 1 }), () => null)
-    expect(fixOnly.prNeedYou(ALPHA)).toBe(1)
-    const none = await sourcesWith(() => inboxOf(true, {}), () => null)
-    expect(none.prNeedYou(ALPHA)).toBe(0)
-  })
-
-  it('answers null, not 0, while the PR inbox is off or the Project is gone', async () => {
-    const off = await sourcesWith(() => inboxOf(false, { 'needs-fix': 2 }), () => null)
-    expect(off.prNeedYou(ALPHA)).toBeNull()
-    const gone = await sourcesWith(() => {
-      throw new Error('no such Project')
-    }, () => null)
-    expect(gone.prNeedYou(ALPHA)).toBeNull()
-  })
-
-  it('counts the Tickets that wait for a person in the Stages main computes; null, not 0, when it computes none', async () => {
-    const ticket = (kind: string, blocked: unknown, waits: string | null) => ({ kind, blocked, waits })
-    const stages = { tickets: [ticket('agent-review', null, 'owner'), ticket('implementing', null, 'agent'), ticket('implementing', { reason: 'x' }, 'agent'), ticket('done', null, null)] } as unknown as PipelineSnapshot
-    const asked: string[] = []
-    const computed = await sourcesWith(
-      () => inboxOf(true, {}),
-      (root) => {
-        asked.push(root)
-        return stages
-      },
-    )
-    expect(computed.waits('/projects/alpha')).toBe(2)
-    expect(asked).toEqual(['/projects/alpha'])
-    const none = await sourcesWith(() => inboxOf(true, {}), () => null)
-    expect(none.waits('/projects/alpha')).toBeNull()
-    const empty = await sourcesWith(() => inboxOf(true, {}), () => ({ tickets: [] }) as unknown as PipelineSnapshot)
-    expect(empty.waits('/projects/alpha')).toBe(0)
+    expect(Object.keys(appPulseSources({ registry })).sort()).toEqual(['gone', 'live', 'onProjectsChange', 'projects', 'roots', 'stamp'])
   })
 })

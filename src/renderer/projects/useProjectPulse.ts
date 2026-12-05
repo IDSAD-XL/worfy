@@ -1,6 +1,5 @@
 // The live state of every Project of the window's Machine (worfy-polish ticket 99,
-// src/shared/ipc/project-pulse.ts): live and busy Sessions, pull requests that need the user, Tickets
-// that wait for a person. One copy per window: the first user asks `projectPulse.get`, which subscribes
+// src/shared/ipc/project-pulse.ts): its live and busy Sessions. One copy per window: the first user asks `projectPulse.get`, which subscribes
 // the window to `projectPulse.changed` for as long as it lives; every later user reads the same copy. The
 // subscription is never ended by the window (the channel has no close): main keeps one reader for all
 // windows anyway (src/main/claude-home/pulse.ts).
@@ -61,31 +60,29 @@ export function pulseOf(state: ProjectPulseState | undefined, projectId: string)
 
 /** One part of the live line of a card: its words, its colour and its tooltip, which says what it counts. */
 export interface PulsePart {
-  key: string
+  /** `need-you`: the part a click on which opens the Orchestrator's conversation (ProjectsSection.tsx). */
+  key: 'busy' | 'need-you'
   text: string
   tone: 'busy' | 'needs'
   /**
    * What the part counts, in plain words (worfy-polish ticket 113): the line's own words, as the prototype has
-   * them, are too short to say it. The pull requests and the Tickets are worded as the badges of the rail buttons
-   * of their sections (shell/sidebar/PullRequestsSection.tsx, PipelineSection.tsx).
+   * them, are too short to say it.
    */
   hint: string
 }
 
-/** The pull requests counted in `prNeedYou` (src/shared/ipc/project-pulse.ts). */
-const PR_KINDS = 'a review, an answer or a fix'
-/** The Tickets counted in `waits` (waitsForPerson, src/shared/ipc/project-pulse.ts). */
-const WAITS_KINDS = 'blocked, or waiting for a person, not an agent'
-
-/** The live line of a Project's card in the Projects section, as the sidebar prototype words it; empty for a quiet Project. */
-export function pulseParts(pulse: Pick<ProjectPulse, 'busy' | 'prNeedYou' | 'waits'>): PulsePart[] {
+/**
+ * The live line of a Project's card in the Projects section, as the sidebar prototype words it; empty for a quiet
+ * Project. `needYou` is the count of the Project's Asks, as the tab Work of its Project panel shows it
+ * (needYouCount, src/shared/asks/asks.ts; worfy-project-panel ticket 09); null while the Asks are not read.
+ */
+export function pulseParts(pulse: Pick<ProjectPulse, 'busy'>, needYou: number | null): PulsePart[] {
   const parts: PulsePart[] = []
-  const { busy, prNeedYou, waits } = pulse
+  const { busy } = pulse
   if (busy > 0) parts.push({ key: 'busy', text: `${busy} busy`, tone: 'busy', hint: busy === 1 ? '1 Session is in a turn' : `${busy} Sessions are in a turn` })
-  if (prNeedYou !== null && prNeedYou > 0) {
-    const hint = prNeedYou === 1 ? `1 pull request needs you: ${PR_KINDS}` : `${prNeedYou} pull requests need you: ${PR_KINDS}`
-    parts.push({ key: 'pr', text: `${prNeedYou} PR need you`, tone: 'needs', hint })
+  if (needYou !== null && needYou > 0) {
+    const hint = needYou === 1 ? '1 Ask waits for you in Needs you of the Project panel' : `${needYou} Asks wait for you in Needs you of the Project panel`
+    parts.push({ key: 'need-you', text: `${needYou} need you`, tone: 'needs', hint })
   }
-  if (waits !== null && waits > 0) parts.push({ key: 'waits', text: `${waits} waits`, tone: 'needs', hint: waits === 1 ? `1 Ticket waits: ${WAITS_KINDS}` : `${waits} Tickets wait: ${WAITS_KINDS}` })
   return parts
 }

@@ -1,7 +1,7 @@
 // The Asks of each Project as this window has them (worfy-project-panel ticket 07): the list of main's hub of Asks
 // (src/main/asks/hub.ts), read with `asks.get` when a part of the panel first needs it and kept current by
 // `asks.changed`. Needs you (NeedsYou.tsx) draws the list; the tab Work and the strip of the Project panel show its count
-// (ProjectPanel.tsx). Of two lists of one Project the one with the larger revision is kept: an answer to `asks.get` that
+// (ProjectPanel.tsx), and so do the Project's card in the sidebar and the badges of the View buttons (ticket 09). Of two lists of one Project the one with the larger revision is kept: an answer to `asks.get` that
 // comes after a newer event is late. Read-only: nothing here writes.
 import { useEffect } from 'react'
 import { create } from 'zustand'
@@ -34,19 +34,43 @@ function follow(): void {
   }
 }
 
+/** Reads the list of Project `projectId`, and follows `asks.changed`; answers the function that drops a late answer. */
+function read(projectId: string): () => void {
+  follow()
+  let current = true
+  void invoke('asks.get', { projectId }).then((result) => {
+    if (!current) return
+    if (result.ok) acceptAskList(result.value)
+    else console.error(`asks.get ${projectId} failed:`, result.error)
+  })
+  return () => {
+    current = false
+  }
+}
+
 /** The Asks of Project `projectId`; null until main's list is read (or while it cannot be). */
 export function useAsks(projectId: string): AskList | null {
   useEffect(() => {
-    follow()
-    let current = true
-    void invoke('asks.get', { projectId }).then((result) => {
-      if (!current) return
-      if (result.ok) acceptAskList(result.value)
-      else console.error(`asks.get ${projectId} failed:`, result.error)
-    })
-    return () => {
-      current = false
-    }
+    // The function that drops a late answer is the cleanup.
+    return read(projectId)
   }, [projectId])
   return useAskLists((state) => state.byProject[projectId] ?? null)
+}
+
+/**
+ * The lists of the Projects `projectIds` the window holds, in that order, each read as useAsks reads it; a Project
+ * whose list is not read yet is left out. The badges of the View buttons count from them (worfy-project-panel
+ * ticket 09, shell/views.tsx).
+ */
+export function useAsksOf(projectIds: readonly string[]): AskList[] {
+  // The ids as one string: a new array of the same Projects reads nothing again.
+  const key = projectIds.join('\n')
+  useEffect(() => {
+    const drops = key === '' ? [] : key.split('\n').map(read)
+    return () => {
+      for (const drop of drops) drop()
+    }
+  }, [key])
+  const byProject = useAskLists((state) => state.byProject)
+  return projectIds.flatMap((id) => byProject[id] ?? [])
 }

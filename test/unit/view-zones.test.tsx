@@ -1,6 +1,7 @@
 // The View buttons in their three zones (worfy-layout ticket 04; spec, the section on one button in three looks, Seam 3): the
 // header, the block of the rail under a line and the left of the footer draw the buttons the layout puts there, in its
-// order; the button of the view on screen is pressed in any zone; the badges come from the views' own sources; a zone
+// order; the button of the view on screen is pressed in any zone; the badges count the Asks of main's hub (worfy-project-panel
+// ticket 09) — Acceptance and Schedules of every Project, Pull requests of the open one — and the Pipeline's dot its board; a zone
 // without buttons draws nothing; while the sidebar is hidden the rail's buttons stand at the end of the header; in focus
 // mode the rail's and the footer's buttons are inert. Ticket 05 moves a button with its menu and keys, ticket 06 with a
 // drag: native drag events with a stub of DataTransfer, as test/unit/queue-list.test.tsx sends them.
@@ -9,22 +10,31 @@ import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
-const { openRunHistory, readyCount, prCounts, tickets } = vi.hoisted(() => ({
+const { openRunHistory, asks, projectList, asked, tickets } = vi.hoisted(() => ({
   openRunHistory: vi.fn(() => Promise.resolve()),
-  readyCount: { value: 0 },
-  prCounts: { value: [] as { group: string; count: number }[] },
+  /** The Asks of each Project, by Project id, as the window holds main's lists. */
+  asks: { value: {} as Record<string, Ask[]> },
+  /** The Projects of the window's Machine; none unless a test sets them. */
+  projectList: { value: undefined as ProjectsState | undefined },
+  /** The Projects whose Asks a badge read. */
+  asked: new Set<string>(),
   tickets: { value: [] as { kind: string; blocked: unknown; waits: string | null }[] },
 }))
 vi.mock('../../src/renderer/flight-recorder/open', () => ({ openRunHistory }))
-vi.mock('../../src/renderer/acceptance/useAcceptance', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('../../src/renderer/acceptance/useAcceptance')>()),
-  useReadyCount: () => readyCount.value,
+// The source of the badges of Acceptance, Schedules and Pull requests: the window's lists of Asks.
+vi.mock('../../src/renderer/project-panel/asks-store', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../src/renderer/project-panel/asks-store')>()),
+  useAsksOf: (ids: readonly string[]) =>
+    ids.map((id) => {
+      asked.add(id)
+      return { projectId: id, revision: 1, asks: asks.value[id] ?? [] }
+    }),
 }))
-// The sources the Pull requests and Pipeline views read: the badges count from them, not from the sections.
-vi.mock('../../src/renderer/pr-inbox/usePrInbox', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('../../src/renderer/pr-inbox/usePrInbox')>()),
-  groupCounts: () => prCounts.value,
+vi.mock('../../src/renderer/projects/useProjects', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../src/renderer/projects/useProjects')>()),
+  useProjects: () => projectList.value,
 }))
+// The source the Pipeline view reads: its dot counts from it, not from the section.
 vi.mock('../../src/renderer/pipeline/usePipeline', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../src/renderer/pipeline/usePipeline')>()),
   usePipeline: () => ({ snapshot: tickets.value.length === 0 ? undefined : { tickets: tickets.value }, error: undefined }),
@@ -49,6 +59,8 @@ vi.mock('../../src/renderer/settings/useAppSettings', async (importOriginal) => 
   }
 })
 
+import type { Ask } from '../../src/shared/asks/asks'
+import type { ProjectsState } from '../../src/shared/ipc/projects'
 import { VIEW_BUTTON_IDS, type ViewButtons } from '../../src/shared/layout/view-buttons'
 import { defaultAppSettings } from '../../src/shared/settings/app-settings'
 import { setFocusActive } from '../../src/renderer/focus/focus-state'
@@ -60,6 +72,21 @@ import { ToolbarView, type ShellView } from '../../src/renderer/shell/Toolbar'
 import type { ViewSwitch } from '../../src/renderer/shell/ViewZone'
 
 const PROJECT = { id: 'auberge-00000001', name: 'auberge', branch: 'main' }
+/** A second Project of the Machine, not the open one. */
+const OTHER = { id: 'bastide-00000002', name: 'bastide', branch: 'main' }
+
+/** An Ask of a view, as asksOf (src/shared/asks/asks.ts) words it. */
+function viewAsk(kind: 'checks' | 'pull-requests' | 'schedule-accept' | 'schedule-paused', text: string, id: string = kind): Ask {
+  const view = kind === 'checks' ? 'acceptance' : kind === 'pull-requests' ? 'pull-requests' : 'schedules'
+  const verb = kind === 'checks' ? 'Accept' : kind === 'schedule-paused' ? 'Resume' : 'Review'
+  return { id, kind, verb, title: id, text, since: null, target: { kind: 'view', view }, answerHere: kind === 'schedule-paused', sent: null }
+}
+
+/** The two Projects of the Machine, PROJECT open, and `count` checks Ready to check in PROJECT. */
+function ready(count: number): void {
+  projectList.value = { projects: [{ ...PROJECT, path: '/repos/auberge' }, { ...OTHER, path: '/repos/bastide' }], activeId: PROJECT.id, revision: 1 }
+  asks.value = { ...asks.value, [PROJECT.id]: [viewAsk('checks', `${count} ${count === 1 ? 'check is' : 'checks are'} ready`)] }
+}
 
 const names = (group: HTMLElement) => within(group).getAllByRole('button').map((button) => button.getAttribute('aria-label'))
 const header = () => within(screen.getByRole('banner')).getByRole('group', { name: 'View' })
@@ -81,8 +108,9 @@ beforeEach(() => useLayout(undefined))
 afterEach(() => {
   cleanup()
   act(() => setFocusActive(false))
-  readyCount.value = 0
-  prCounts.value = []
+  asks.value = {}
+  projectList.value = undefined
+  asked.clear()
   tickets.value = []
   openRunHistory.mockClear()
   patches.length = 0
@@ -214,7 +242,7 @@ describe('the three looks', () => {
 
 describe('the badges', () => {
   it('Acceptance carries its count in the header and in the footer', () => {
-    readyCount.value = 2
+    ready(2)
     useLayout({ header: ['canvas', 'acceptance'], rail: [], footer: ['session', 'pipeline', 'history', 'pull-requests'] })
     render(<AppShell project={PROJECT} />)
     expect(within(header()).getByTestId('acceptance-tab-count').textContent).toBe('2')
@@ -223,12 +251,60 @@ describe('the badges', () => {
     expect(within(footer()).getByRole('button', { name: 'Acceptance' }).getAttribute('aria-description')).toBe('2 checks ready to check')
   })
 
+  it('reads the number of the Ask of the pull requests and of Ready to check in asksOf’s own words; any other Ask is one', async () => {
+    const { asksOf } = await import('../../src/shared/asks/asks')
+    const { askCount } = await import('../../src/renderer/shell/views')
+    const made = asksOf({
+      now: 0,
+      sessions: [],
+      autopilot: null,
+      dismissedRuns: [],
+      tickets: [],
+      ticketAnswers: [],
+      pullRequests: [{ group: 'needs-review', rows: [{}, {}] }, { group: 'needs-fix', rows: [{}, {}, {}] }],
+      readyToCheck: Array.from({ length: 12 }, () => ({ kind: 'ticket' }) as never),
+      schedules: [],
+    })
+    expect(made.map((each) => [each.kind, askCount(each)])).toEqual([
+      ['pull-requests', 5],
+      ['checks', 12],
+    ])
+    expect(askCount(viewAsk('schedule-accept', 'Not accepted yet'))).toBe(1)
+  })
+
+  it('Acceptance and Schedules count the Asks of every Project, Pull requests those of the open one', () => {
+    ready(2)
+    asks.value = {
+      [PROJECT.id]: [viewAsk('pull-requests', '3 PRs need you'), viewAsk('schedule-accept', 'Not accepted yet', 'schedule:a:accept'), viewAsk('checks', '2 checks are ready')],
+      [OTHER.id]: [viewAsk('pull-requests', '5 PRs need you'), viewAsk('schedule-paused', 'Paused after 3 failed runs', 'schedule:b:paused'), viewAsk('schedule-accept', 'Changed since the last Accept', 'schedule:c:accept'), viewAsk('checks', '1 check is ready')],
+    }
+    useLayout({ header: ['canvas', 'acceptance', 'schedules', 'pull-requests'], rail: [], footer: ['session', 'pipeline', 'history'] })
+    render(<AppShell project={PROJECT} />)
+    expect(within(header()).getByTestId('acceptance-tab-count').textContent).toBe('3')
+    expect(within(header()).getByRole('button', { name: 'Acceptance' }).getAttribute('aria-description')).toBe('3 checks ready to check')
+    const schedules = within(header()).getByRole('button', { name: 'Schedules' })
+    expect(within(schedules).getByTestId('view-button-badge').textContent).toBe('3')
+    expect(schedules.getAttribute('aria-description')).toBe('3 Schedules need you')
+    const pulls = within(header()).getByRole('button', { name: 'Pull requests' })
+    expect(within(pulls).getByTestId('view-button-badge').textContent).toBe('3')
+    expect(pulls.getAttribute('aria-description')).toBe('3 pull requests need you')
+    expect([...asked].sort()).toEqual([OTHER.id, PROJECT.id].sort())
+    // Another Project opened: Pull requests counts its own, the others stay.
+    projectList.value = { ...projectList.value!, activeId: OTHER.id }
+    useLayout({ header: ['canvas', 'acceptance', 'schedules', 'pull-requests'], rail: [], footer: ['session', 'pipeline', 'history'] })
+    expect(within(within(header()).getByRole('button', { name: 'Pull requests' })).getByTestId('view-button-badge').textContent).toBe('5')
+    expect(within(header()).getByTestId('acceptance-tab-count').textContent).toBe('3')
+    // No Ask of a kind: no badge.
+    asks.value = { [PROJECT.id]: [viewAsk('checks', '1 check is ready')] }
+    useLayout({ header: ['canvas', 'acceptance', 'schedules', 'pull-requests'], rail: [], footer: ['session', 'pipeline', 'history'] })
+    expect(within(within(header()).getByRole('button', { name: 'Schedules' })).queryByTestId('view-button-badge')).toBeNull()
+    expect(within(within(header()).getByRole('button', { name: 'Pull requests' })).queryByTestId('view-button-badge')).toBeNull()
+    expect(within(header()).getByTestId('acceptance-tab-count').textContent).toBe('1')
+  })
+
   it('Pull requests counts the pull requests that need you, Pipeline has a dot while a Ticket waits for a person, in the footer and in the header', () => {
-    prCounts.value = [
-      { group: 'needs-review', count: 2 },
-      { group: 'needs-fix', count: 1 },
-      { group: 'yours', count: 5 },
-    ]
+    ready(0)
+    asks.value = { [PROJECT.id]: [viewAsk('pull-requests', '3 PRs need you')] }
     tickets.value = [
       { kind: 'implementing', blocked: null, waits: 'owner' },
       { kind: 'done', blocked: { reason: 'old' }, waits: null },
@@ -249,13 +325,13 @@ describe('the badges', () => {
   })
 
   it('on the rail a View button has no badge while its namesake section stands there with its own', () => {
-    readyCount.value = 2
+    ready(2)
     render(<SidebarView sections={[{ id: 'AcceptanceSection', order: 15, Component: () => null, rail: { title: 'Acceptance', end: false, start: true } }]} views={views()} />)
     expect(within(rail()).queryByTestId('acceptance-tab-count')).toBeNull()
   })
 
   it('on the rail a View button without a namesake section shows its badge, in the look of the rail', () => {
-    readyCount.value = 3
+    ready(3)
     render(<SidebarView sections={[]} views={views()} />)
     const count = within(rail()).getByTestId('acceptance-tab-count')
     expect(count.textContent).toBe('3')
@@ -263,7 +339,7 @@ describe('the badges', () => {
   })
 
   it('while the sidebar is hidden, the rail buttons stand at the end of the header after a line, with their badges', () => {
-    readyCount.value = 1
+    ready(1)
     render(<AppShell project={PROJECT} />)
     fireEvent.click(screen.getByRole('button', { name: 'Hide sidebar' }))
     expect(names(header())).toEqual(['Canvas', 'Session', 'Pull requests', 'Acceptance'])

@@ -1,6 +1,7 @@
 import { useEffect, useId, useState, type CSSProperties } from 'react'
 import { flushSync } from 'react-dom'
 import '../../canvas/actions/actions.css'
+import { needYouCount } from '../../../shared/asks/asks'
 import type { LinkState } from '../../../shared/ipc/link'
 import type { ProjectPulse } from '../../../shared/ipc/project-pulse'
 import type { ConnectFolder, ProjectsState, ProjectView } from '../../../shared/ipc/projects'
@@ -14,8 +15,11 @@ import { RemoveProject } from '../../projects/RemoveProject'
 import { readOnlyHint, writeItem } from '../../projects/read-only'
 import { onAddProjectRequest } from '../../projects/add-project'
 import { useGateQueue } from '../../projects/useGateQueue'
-import { pulseOf, pulseParts, useProjectPulse } from '../../projects/useProjectPulse'
+import { pulseOf, pulseParts, useProjectPulse, type PulsePart } from '../../projects/useProjectPulse'
 import { acceptMachineProjects, openProject, useProjectGroups, useProjects, type ProjectGroup } from '../../projects/useProjects'
+import { useAsks } from '../../project-panel/asks-store'
+import { chooseTab } from '../../project-panel/tab'
+import { openOrchestrator } from '../../session/navigation'
 import { ChipIcon } from '../../theme/Chip'
 import { ContextMenu } from '../../theme/kit/ContextMenu'
 import { Dialog } from '../../theme/kit/Dialog'
@@ -32,8 +36,11 @@ import { MachineName } from './MachinesSection'
  * First section of the sidebar (design F): every Project, by Machine. The Project switcher does not
  * filter it (worfy-polish ticket 94): it is where Projects are opened, added and removed. Each Project of
  * the window's Machine is a card of two lines, as in the sidebar prototype (worfy-polish ticket 99): its
- * name and branch, then its live state — «N busy · N PR need you · N waits», or «quiet» — from the live
- * state of the Projects (projects/useProjectPulse.ts). A Project of another Machine keeps its one line.
+ * name and branch, then its live state — «N busy · N need you», or «quiet». «N busy» comes from the live state
+ * of the Projects (projects/useProjectPulse.ts); «N need you» is the count of the Project's Asks, the number the tab
+ * Work of its Project panel shows (project-panel/asks-store.ts; worfy-project-panel ticket 09), and a click on it
+ * opens the conversation of the Project's Orchestrator with the panel on Work (Q49). A Project of another Machine
+ * keeps its one line.
  */
 export const order = 10
 export const railTitle = 'Projects'
@@ -94,7 +101,8 @@ const styles = {
   pulseItem: { display: 'flex', alignItems: 'center', minWidth: 0 },
   separator: { flex: 'none', width: PULSE_SEPARATOR, textAlign: 'center' },
   busy: { display: 'inline-flex', alignItems: 'center', gap: 4, color: 'var(--working-text)' },
-  needs: { color: 'var(--blocked-text)' },
+  // «N need you», the one part a click on which does more than open the Project.
+  needs: { color: 'var(--blocked-text)', cursor: 'pointer' },
 } satisfies Record<string, CSSProperties>
 
 type Message = { kind: 'notice' | 'error'; text: string }
@@ -303,6 +311,8 @@ function GroupState({ group }: { group: ProjectGroup }) {
 interface RowsProps {
   group: Pick<ProjectGroup, 'machine' | 'projects' | 'selectedId'>
   onSelect: (project: ProjectView) => void
+  /** A click on «N need you» of a card of the window's Machine. */
+  onNeedYou: (project: ProjectView) => void
   /** A right click on a row: its Project, the point, and the row's button. */
   onMenu: (project: ProjectView, x: number, y: number, opener: HTMLElement | null) => void
 }
@@ -314,8 +324,7 @@ const busyDot = <span style={{ width: 6, height: 6, borderRadius: '50%', backgro
  * whole to the next line, without the separator before it (see `styles.pulse`). Each part's tooltip says what it
  * counts; its empty `title` keeps the row's native tooltip, the Project's path, from showing over it.
  */
-function PulseLine({ pulse }: { pulse: ProjectPulse }) {
-  const parts = pulseParts(pulse)
+function PulseLine({ parts }: { parts: readonly PulsePart[] }) {
   return (
     <span style={styles.pulse} data-testid="project-pulse">
       {parts.length === 0 ? (
@@ -348,7 +357,7 @@ function PulseLine({ pulse }: { pulse: ProjectPulse }) {
 }
 
 /** The Project rows of one Machine: cards with the live state for the window's Machine. */
-function ProjectRows({ group, onSelect, onMenu }: RowsProps) {
+function ProjectRows({ group, onSelect, onNeedYou, onMenu }: RowsProps) {
   const state = useProjectPulse()
   // The live state is of the window's Machine alone: the other Machines' Projects keep their one line.
   const live = group.machine === windowMachine()
@@ -366,7 +375,11 @@ function ProjectRows({ group, onSelect, onMenu }: RowsProps) {
             onMenu(project, event.clientX, event.clientY, event.currentTarget.querySelector('button'))
           }}
         >
-          <ProjectCard project={project} selected={project.id === group.selectedId} pulse={live ? pulseOf(state, project.id) : undefined} onSelect={() => onSelect(project)} />
+          {live ? (
+            <LiveProjectCard project={project} selected={project.id === group.selectedId} pulse={pulseOf(state, project.id)} onSelect={() => onSelect(project)} onNeedYou={() => onNeedYou(project)} />
+          ) : (
+            <ProjectCard project={project} selected={project.id === group.selectedId} parts={undefined} onSelect={() => onSelect(project)} />
+          )}
         </li>
       ))}
     </ul>
@@ -374,22 +387,46 @@ function ProjectRows({ group, onSelect, onMenu }: RowsProps) {
 }
 
 /**
+ * The card of a Project of the window's Machine: «N busy» of its live state, and «N need you» — its Asks as the tab
+ * Work of its Project panel counts them, from the same list (worfy-project-panel ticket 09).
+ */
+function LiveProjectCard({ pulse, ...card }: Omit<CardProps, 'parts'> & { pulse: ProjectPulse | undefined; onNeedYou: () => void }) {
+  const asks = useAsks(card.project.id)
+  const parts = pulse === undefined ? undefined : pulseParts(pulse, asks === null ? null : needYouCount(asks.asks))
+  return <ProjectCard {...card} parts={parts} />
+}
+
+interface CardProps {
+  project: ProjectView
+  selected: boolean
+  /** The parts of its live line; undefined while its live state is unknown, or for another Machine's Project. */
+  parts: readonly PulsePart[] | undefined
+  onSelect: () => void
+  /** A click on «N need you»; a card without the part has none. */
+  onNeedYou?: () => void
+}
+
+/** Whether a click landed on the part «N need you» of a card's live line. */
+const onNeedYouPart = (target: EventTarget): boolean => target instanceof Element && target.closest('[data-pulse="need-you"]') !== null
+
+/**
  * A Project's row: its name and branch, and its live state under them when it is known. The focus is only ever
  * on the button, never on a part of the live line, so the parts' tooltips are its description as well: a
- * keyboard user and a screen reader get them too (worfy-polish ticket 147).
+ * keyboard user and a screen reader get them too (worfy-polish ticket 147). A click on «N need you» opens the
+ * Orchestrator's conversation, a click anywhere else and Enter open the Project.
  */
-function ProjectCard({ project, selected, pulse, onSelect }: { project: ProjectView; selected: boolean; pulse: ProjectPulse | undefined; onSelect: () => void }) {
+function ProjectCard({ project, selected, parts, onSelect, onNeedYou }: CardProps) {
   const describedBy = useId()
-  const hints = pulse === undefined ? [] : pulseParts(pulse).map((part) => `${part.hint}.`)
+  const hints = parts === undefined ? [] : parts.map((part) => `${part.hint}.`)
   return (
     <>
       <button
         type="button"
         className="w-row"
-        style={pulse === undefined ? undefined : styles.card}
+        style={parts === undefined ? undefined : styles.card}
         aria-current={selected ? 'true' : undefined}
         aria-describedby={hints.length === 0 ? undefined : describedBy}
-        onClick={onSelect}
+        onClick={(event) => (onNeedYou !== undefined && onNeedYouPart(event.target) ? onNeedYou() : onSelect())}
       >
         <span style={styles.cardLine}>
           <span className="w-row__icon" aria-hidden="true">
@@ -412,7 +449,7 @@ function ProjectCard({ project, selected, pulse, onSelect }: { project: ProjectV
             </span>
           </span>
         </span>
-        {pulse === undefined ? null : <PulseLine pulse={pulse} />}
+        {parts === undefined ? null : <PulseLine parts={parts} />}
       </button>
       {hints.length === 0 ? null : (
         <span id={describedBy} hidden>
@@ -520,6 +557,20 @@ export default function ProjectsSection() {
     if (failure !== undefined) fail(failure)
   }
 
+  /**
+   * «N need you» on a card (Q49): the Project opened, then the conversation of its Orchestrator with the Project panel
+   * on Work, where Needs you lists what the number counts. A panel the person folded stays folded: its strip shows the
+   * same number.
+   */
+  const openNeedYou = async (machine: string | null, project: ProjectView): Promise<void> => {
+    setMessage(undefined)
+    const failure = await openProject(machine, project.id)
+    if (failure !== undefined) return fail(failure)
+    chooseTab(project.id, 'work')
+    const refused = await openOrchestrator(project.id)
+    if (refused !== undefined) fail(refused)
+  }
+
   const remove = async (machine: string | null, project: ProjectView): Promise<void> => {
     setMessage(undefined)
     const result = await invokeOn(machine, 'projects.remove', { id: project.id })
@@ -559,6 +610,7 @@ export default function ProjectsSection() {
     <ProjectRows
       group={group}
       onSelect={(project) => void select(group.machine, project)}
+      onNeedYou={(project) => void openNeedYou(group.machine, project)}
       onMenu={(project, x, y, opener) => setMenu({ machine: group.machine, project, x, y, opener })}
     />
   )

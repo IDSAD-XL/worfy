@@ -1,7 +1,8 @@
 # 09: Sidebar и badge-и — на один расчёт просьб
 
 Type: task
-Status: open
+Status: claimed 2026-12-05T18:03Z
+Branch: worfy-project-panel/09
 Blocked by: 04, 07, 08
 Source: [spec.md](../spec.md), «Ticket-ы», 09; «Решение», 4; «Решено советником» («Sidebar»); решения владельца Q41,
 Q48, Q49; истории 4, 30; «Риски» («Число в sidebar меняет смысл»); «Волны», Wave 5

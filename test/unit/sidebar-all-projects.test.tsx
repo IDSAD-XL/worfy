@@ -1,13 +1,14 @@
 // The sidebar under «All Projects» (worfy-polish ticket 99): the Sessions and the ADRs of every Project of the
 // window's Machine, each Project under its name, the open one first; a click on another Project's row opens
 // that Project first, then the Session or the ADR. The Projects section's cards say each Project's live state
-// («N busy · N PR need you · N waits»), and the Sessions rail button counts the busy Sessions. The live state
-// comes from one answer of main (projectPulse.get), the other Projects' ADRs from one read each (docs.adrs);
-// here main is a stand-in bridge. The real sections are checked against the built app
-// (test/e2e/sidebar-rail.spec.ts).
+// («N busy · N need you»: the Asks of its Needs you, worfy-project-panel ticket 09), and the Sessions rail button counts
+// the busy Sessions. The live state comes from one answer of main (projectPulse.get), the Asks from main's hub of Asks
+// (asks.get, as the Project panel reads them), the other Projects' ADRs from one read each (docs.adrs); here main is a
+// stand-in bridge. The real sections are checked against the built app (test/e2e/sidebar-rail.spec.ts).
 import { act, fireEvent, render, renderHook, screen, waitFor, within } from '@testing-library/react'
 import type { ReactNode } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import type { Ask, AskList } from '../../src/shared/asks/asks'
 import type { WorfyBridge } from '../../src/shared/ipc/channels'
 import type { ProjectPulseState } from '../../src/shared/ipc/project-pulse'
 import type { ProjectsState } from '../../src/shared/ipc/projects'
@@ -29,12 +30,37 @@ const ALPHA_LIVE = [live(11, 'alpha-live-1', ALPHA.path, 'busy', 'Fix the build'
 const BETA_LIVE = [live(21, 'beta-live-1', BETA.path, 'busy', 'Write the docs'), live(22, 'beta-live-2', `${BETA.path}/.claude/worktrees/07`, 'idle')]
 const PULSE: ProjectPulseState = {
   projects: [
-    { projectId: ALPHA.id, live: ALPHA_LIVE, busy: 1, prNeedYou: 2, waits: 1 },
-    { projectId: BETA.id, live: BETA_LIVE, busy: 1, prNeedYou: 0, waits: null },
+    { projectId: ALPHA.id, live: ALPHA_LIVE, busy: 1 },
+    { projectId: BETA.id, live: BETA_LIVE, busy: 1 },
     // No live Session: no group of its own in the Sessions section.
-    { projectId: GAMMA.id, live: [], busy: 0, prNeedYou: null, waits: null },
+    { projectId: GAMMA.id, live: [], busy: 0 },
   ],
 }
+
+// The Asks of each Project, as main's hub of Asks answers `asks.get` (worfy-project-panel ticket 09): alpha owes two —
+// a question and the pull requests — and has an answer to a Ticket Sent, which is not counted; beta owes one; gamma none.
+const ask = (id: string, kind: Ask['kind'], verb: Ask['verb'], text: string, over: Partial<Ask> = {}): Ask => ({
+  id,
+  kind,
+  verb,
+  title: id,
+  text,
+  since: null,
+  target: { kind: 'session', sessionId: `${id}-session` },
+  answerHere: true,
+  sent: null,
+  ...over,
+})
+const ASKS: Record<string, Ask[]> = {
+  [ALPHA.id]: [
+    ask('question', 'session-question', 'Answer', 'Which branch?'),
+    ask('ticket', 'ticket', 'Answer', 'Which API key?', { target: { kind: 'ticket', epic: 'alpha-epic', num: 2 }, sent: { at: 1, state: 'sent' } }),
+    ask('pull-requests', 'pull-requests', 'Review', '2 PRs need you', { target: { kind: 'view', view: 'pull-requests' }, answerHere: false }),
+  ],
+  [BETA.id]: [ask('permission', 'permission', 'Allow', 'Bash: pnpm test')],
+  [GAMMA.id]: [],
+}
+const asksOf = (projectId: string): AskList => ({ projectId, revision: 1, asks: ASKS[projectId] ?? [] })
 const adr = (number: string, title: string) => ({ path: `docs/adr/${number}-x.md`, number, title, status: 'accepted', version: `v${number}` })
 const ADRS: Record<string, ReturnType<typeof adr>[]> = { [ALPHA.id]: [adr('0001', 'Alpha first')], [BETA.id]: [adr('0001', 'Beta first'), adr('0002', 'Beta second')], [GAMMA.id]: [] }
 
@@ -62,6 +88,9 @@ function bridge(): WorfyBridge {
         'sessions.views': { views: [] },
         'docs.open': { projectId, handoff: null, adrs: ADRS[projectId ?? ''] ?? [] },
         'docs.adrs': { adrs: ADRS[projectId ?? ''] ?? [] },
+        'asks.get': asksOf(projectId ?? ''),
+        // What the panel and the conversation ask for while they stand: the answer is not looked at here.
+        'orchestrator.open': { projectId, state: 'idle' },
         // The Canvas of beta has the Node of its first live Session.
         'layout.get': {
           projectId,
@@ -193,7 +222,7 @@ describe('Sessions under «All Projects»', () => {
     const nested = live(12, 'inner-live-1', `${INNER.path}/src`, 'busy', 'Inner work')
     // The open Project's registry answer holds every Session under its folder, the nested Project's too.
     alphaRegistry = [...ALPHA_LIVE, nested]
-    pulse = { projects: [...PULSE.projects, { projectId: INNER.id, live: [nested], busy: 1, prNeedYou: null, waits: null }] }
+    pulse = { projects: [...PULSE.projects, { projectId: INNER.id, live: [nested], busy: 1 }] }
     list = { ...LIST, projects: [...LIST.projects, INNER] }
     const projects = await import('../../src/renderer/projects/useProjects')
     projects.acceptProjectsState(list)
@@ -273,10 +302,12 @@ describe('Project cards', () => {
   it('says each Project of the window’s Machine in two lines: name and branch, then its live state or «quiet»', async () => {
     await mountSection('ProjectsSection')
     await waitFor(() => expect(screen.getAllByTestId('project-pulse')).toHaveLength(3))
-    const line = (id: string) => screen.getAllByTestId('project-row').find((row) => row.getAttribute('data-project-id') === id)?.querySelector('[data-testid="project-pulse"]')?.textContent
-    expect(line(ALPHA.id)).toBe('1 busy·2 PR need you·1 waits')
-    expect(line(BETA.id)).toBe('1 busy')
-    expect(line(GAMMA.id)).toBe('quiet')
+    // alpha's answer to a Ticket is Sent: not counted.
+    await waitFor(() => expect(lineOf(ALPHA.id)).toBe('1 busy·2 need you'))
+    expect(lineOf(BETA.id)).toBe('1 busy·1 need you')
+    expect(lineOf(GAMMA.id)).toBe('quiet')
+    // «N PR need you» and «N waits» are gone.
+    expect(screen.queryByText(/PR need you|\d waits/)).toBeNull()
     // The open Project's card is the current one.
     const alpha = screen.getAllByTestId('project-row').find((row) => row.getAttribute('data-project-id') === ALPHA.id)
     expect(alpha?.querySelector('button')?.getAttribute('aria-current')).toBe('true')
@@ -284,8 +315,73 @@ describe('Project cards', () => {
 
   it('words the parts as the prototype does, and leaves out what is unknown or zero', async () => {
     const { pulseParts } = await import('../../src/renderer/projects/useProjectPulse')
-    expect(pulseParts({ busy: 2, prNeedYou: 3, waits: 1 }).map((part) => part.text)).toEqual(['2 busy', '3 PR need you', '1 waits'])
-    expect(pulseParts({ busy: 0, prNeedYou: null, waits: null })).toEqual([])
-    expect(pulseParts({ busy: 0, prNeedYou: 0, waits: 4 }).map((part) => [part.text, part.tone])).toEqual([['4 waits', 'needs']])
+    expect(pulseParts({ busy: 2 }, 3).map((part) => [part.key, part.text, part.tone])).toEqual([
+      ['busy', '2 busy', 'busy'],
+      ['need-you', '3 need you', 'needs'],
+    ])
+    expect(pulseParts({ busy: 0 }, null)).toEqual([])
+    expect(pulseParts({ busy: 0 }, 0)).toEqual([])
+    expect(pulseParts({ busy: 0 }, 4).map((part) => [part.text, part.tone])).toEqual([['4 need you', 'needs']])
+  })
+
+  it('a click on «N need you» opens the conversation of that Project’s Orchestrator with the panel on Work', async () => {
+    const tab = await import('../../src/renderer/project-panel/tab')
+    const navigation = await import('../../src/renderer/session/navigation')
+    tab.chooseTab(BETA.id, 'context')
+    navigation.useNavigation.setState({ view: 'canvas', opened: { [BETA.id]: { nodeId: 'node-beta-1', projectId: BETA.id } } })
+    await mountSection('ProjectsSection')
+    await waitFor(() => expect(lineOf(BETA.id)).toBe('1 busy·1 need you'))
+    await act(async () => {
+      fireEvent.click(partOf(BETA.id, 'need-you'))
+    })
+    await waitFor(() => expect(asked.filter((call) => call.channel === 'orchestrator.open').map((call) => call.input)).toEqual([{ projectId: BETA.id }]))
+    // beta is opened first, then its Orchestrator: the Session view with no other Session of beta opened.
+    expect(asked.filter((call) => call.channel === 'projects.select').map((call) => call.input)).toEqual([{ id: BETA.id }])
+    expect(asked.findIndex((call) => call.channel === 'projects.select')).toBeLessThan(asked.findIndex((call) => call.channel === 'orchestrator.open'))
+    expect(navigation.useNavigation.getState().view).toBe('session')
+    expect(navigation.useNavigation.getState().opened[BETA.id]).toBeUndefined()
+    expect(tab.shownTabs.getState().byProject[BETA.id]).toBe('work')
+  })
+
+  it('a click elsewhere on the card only opens the Project, as before', async () => {
+    const navigation = await import('../../src/renderer/session/navigation')
+    navigation.useNavigation.setState({ view: 'canvas' })
+    await mountSection('ProjectsSection')
+    await waitFor(() => expect(lineOf(BETA.id)).toBe('1 busy·1 need you'))
+    await act(async () => {
+      fireEvent.click(partOf(BETA.id, 'busy'))
+    })
+    expect(asked.filter((call) => call.channel === 'projects.select').map((call) => call.input)).toEqual([{ id: BETA.id }])
+    expect(asked.filter((call) => call.channel === 'orchestrator.open')).toEqual([])
+    expect(navigation.useNavigation.getState().view).toBe('canvas')
+  })
+
+  it('shows on the card the number the tab Work of the Project panel shows, for one list of Asks', async () => {
+    await mountSection('ProjectsSection')
+    const { ProjectPanel } = await import('../../src/renderer/project-panel/ProjectPanel')
+    render(<ProjectPanel blocks={[]} projectId={ALPHA.id} nodeId="orchestrator-alpha" sessionId="orchestrator-alpha" claudeSessionId={undefined} workSections={[]} />)
+    const work = await screen.findByRole('tab', { name: /^Work, \d+ need you$/ })
+    const card = partOf(ALPHA.id, 'need-you').textContent ?? ''
+    expect(work.getAttribute('aria-label')).toBe('Work, 2 need you')
+    expect(card).toBe('2 need you')
+    // A new list of alpha reaches both at once.
+    const store = await import('../../src/renderer/project-panel/asks-store')
+    act(() => store.acceptAskList({ projectId: ALPHA.id, revision: 2, asks: [ASKS[ALPHA.id]![0]!] }))
+    expect(screen.getByRole('tab', { name: 'Work, 1 need you' })).toBeTruthy()
+    expect(partOf(ALPHA.id, 'need-you').textContent).toBe('1 need you')
   })
 })
+
+function cardOf(id: string): HTMLElement {
+  const row = screen.getAllByTestId('project-row').find((each) => each.getAttribute('data-project-id') === id)
+  if (row === undefined) throw new Error(`no card of ${id}`)
+  return row
+}
+
+const lineOf = (id: string): string | null | undefined => cardOf(id).querySelector('[data-testid="project-pulse"]')?.textContent
+
+function partOf(id: string, key: string): HTMLElement {
+  const part = cardOf(id).querySelector<HTMLElement>(`[data-pulse="${key}"]`)
+  if (part === null) throw new Error(`no part ${key} on the card of ${id}`)
+  return part
+}

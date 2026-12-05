@@ -1,10 +1,10 @@
-// The `projectPulse` domain (worfy-polish ticket 99): the live state of every Project of a Machine in one
-// answer — its live and busy Sessions, the pull requests that need the user, the Tickets that wait for a
-// person — for the sidebar under «All Projects»: the Sessions grouped by Project, the cards of the Projects
-// section and the busy badge of the Sessions rail button. main keeps one reader for all of it, whatever the
-// number of windows and Projects (src/main/claude-home/pulse.ts): the registry of live Sessions is one
-// folder for every Project, the PR inbox and the Stages of the Pipeline are main's own already. Read-only
-// (ADR-0002, ADR-0005); the main process side is src/main/ipc/project-pulse.ts.
+// The `projectPulse` domain (worfy-polish ticket 99): the live and busy Sessions of every Project of a Machine
+// in one answer, for the sidebar under «All Projects»: the Sessions grouped by Project, «N busy» on the cards of
+// the Projects section and the busy badge of the Sessions rail button. main keeps one reader for all of it,
+// whatever the number of windows and Projects (src/main/claude-home/pulse.ts): the registry of live Sessions is
+// one folder for every Project. «N need you» on a card is not here: it is the count of the Project's Asks, from
+// main's hub of Asks (src/main/asks/hub.ts, worfy-project-panel ticket 09). Read-only (ADR-0002, ADR-0005); the
+// main process side is src/main/ipc/project-pulse.ts.
 import { z } from 'zod'
 import { whoWaits } from '../asks/who-waits'
 import { liveSessionSchema } from './claude-home'
@@ -16,13 +16,6 @@ export const projectPulseSchema = z.object({
   live: z.array(liveSessionSchema),
   /** How many of `live` are busy, as Claude Code writes it. */
   busy: z.number().int().nonnegative(),
-  /** The pull requests in the groups that need the user (review, answer, fix); null while the Project's PR inbox is off. */
-  prNeedYou: z.number().int().nonnegative().nullable(),
-  /**
-   * The Tickets in work that are blocked or wait for a person (the owner, the team), not for an agent;
-   * null while main computes no Stages for the Project — no window shows its Pipeline.
-   */
-  waits: z.number().int().nonnegative().nullable(),
 })
 export type ProjectPulse = z.infer<typeof projectPulseSchema>
 
@@ -44,9 +37,9 @@ export const projectPulseGet = invokeChannel('projectPulse.get', z.void(), proje
 export const projectPulseChanged = eventChannel('projectPulse.changed', projectPulseStateSchema, 'project', 'read')
 
 /**
- * Whether a Ticket counts in `waits` (and in the dot of the Pipeline): in work (neither queued nor done), and blocked
- * or waiting for someone other than an agent — the one rule of who a Ticket waits for (whoWaits, ADR-0119) answers
- * anyone but `agent`.
+ * Whether a Ticket counts in the dot of the Pipeline: in work (neither queued nor done), and blocked or waiting for
+ * someone other than an agent — the one rule of who a Ticket waits for (whoWaits, ADR-0119) answers anyone but
+ * `agent`. The cards of the Projects section counted it as «N waits» until worfy-project-panel ticket 09.
  */
 export function waitsForPerson(ticket: { kind: string; blocked: unknown; waits: string | null }): boolean {
   const who = whoWaits({ kind: ticket.kind, blocked: ticket.blocked !== null, waits: ticket.waits })

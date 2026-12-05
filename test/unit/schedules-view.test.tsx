@@ -767,7 +767,16 @@ describe('a window on a Linked machine', () => {
 })
 
 describe('the count on the View button', () => {
-  it('is the Schedules that need the person: Needs Accept, and Paused after failures', async () => {
+  // Since worfy-project-panel ticket 09 the count is the Asks of main's hub of Asks (`asks.get`, `asks.changed`) of every
+  // Project: here the hub is asksOf over the Schedules of each Project.
+  it('is the Schedules that need the person in every Project: Needs Accept, and Paused after failures', async () => {
+    const { asksOf } = await import('../../src/shared/asks/asks')
+    let revision = 1
+    const asksFor = (projectId: string) => ({
+      projectId,
+      revision: (revision += 1),
+      asks: asksOf({ now: NOW, sessions: [], autopilot: null, dismissedRuns: [], tickets: [], ticketAnswers: [], pullRequests: null, readyToCheck: [], schedules: list.filter((each) => each.projectId === projectId) }),
+    })
     list = [
       schedule(1),
       schedule(2, { state: 'Needs Accept' }),
@@ -776,8 +785,10 @@ describe('the count on the View button', () => {
       // Counted once; and one whose dates are over waits for nobody.
       schedule(5, { state: 'Needs Accept', paused: { kind: 'failures' } }),
       schedule(6, { state: 'Finished', paused: { kind: 'failures' } }),
+      // Another Project's, not the open one: counted too.
+      schedule(7, { state: 'Needs Accept', projectId: DOCS }),
     ]
-    preload()
+    preload({ 'asks.get': (input) => ({ ok: true, value: asksFor((input as { projectId: string }).projectId) }) })
     const { VIEW_BUTTONS } = await import('../../src/renderer/shell/views')
     const entry = VIEW_BUTTONS.find(({ id }) => id === 'schedules')!
     function Badge() {
@@ -786,12 +797,15 @@ describe('the count on the View button', () => {
     }
     render(<Badge />)
     expect(screen.getByText('none')).toBeTruthy()
-    expect(await screen.findByText('3 blocked 3 Schedules need you')).toBeTruthy()
+    expect(await screen.findByText('4 blocked 4 Schedules need you')).toBeTruthy()
     list = [schedule(2, { state: 'Needs Accept' })]
-    await act(async () => emit('schedules.changed', { projectId: SHOP }))
+    await act(async () => {
+      emit('asks.changed', asksFor(SHOP))
+      emit('asks.changed', asksFor(DOCS))
+    })
     expect(await screen.findByText('1 blocked 1 Schedule needs you')).toBeTruthy()
     list = [schedule(1)]
-    await act(async () => emit('schedules.changed', { projectId: SHOP }))
+    await act(async () => emit('asks.changed', asksFor(SHOP)))
     expect(await screen.findByText('none')).toBeTruthy()
   })
 })
