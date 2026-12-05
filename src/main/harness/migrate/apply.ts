@@ -2,7 +2,8 @@
 // of the form. Before the first write everything the move takes or changes is copied into
 // <harnessHome>/backup-<date>/ with a manifest and restore.mjs (restore.ts). Then, step by step:
 //
-//   settings     hook records and the status line in settings.json
+//   settings     hook records and the status line in settings.json; the status line bridge copied
+//                into <harnessHome> first, when the status line row is applied
 //   claude-json  the qmd record of .claude.json (the only write outside the two homes)
 //   claude-md    the removed sections of CLAUDE.md
 //   state        Profiles (schema 2), the Gate registry and markers, worktree locks → <harnessHome>
@@ -30,7 +31,7 @@ import { jsonText, profileToSchema2, rewriteHarnessPaths } from './profiles'
 import { BACKUP_AFTER_DIR, BACKUP_CLAUDE_DIR, PENDING, restoreCommand, RESTORE_SCRIPT, treeHash, writeManifest, writeRestoreFiles, type Manifest } from './restore'
 import { realpathOnDisk } from '../../projects/real-path'
 import { removeFile, removeTree } from '../../storage/remove'
-import { statusLineCommandOf, withStatusLineCommand } from '../status-line'
+import { placeBridge, statusLineCommandOf, withStatusLineCommand } from '../status-line'
 
 export const MIGRATION_STEPS: readonly MigrationStep[] = ['backup', 'settings', 'claude-json', 'claude-md', 'state', 'files', 'epic-status', 'commit']
 
@@ -419,6 +420,10 @@ async function run(selection: MigrationSelection, options: ApplyOptions): Promis
       fixed = backup(backupDir, manifest, actions)
     })
     await step('settings', () => {
+      // The bridge goes into the Harness home before the status line names it (worfy-harness-standalone
+      // ticket 04). A restore after a later failure leaves the copy: nothing runs it then.
+      const bridgeSource = options.bridgeSource ?? null
+      if (actions.statusLine !== null && bridgeSource !== null) placeBridge(bridgeSource, harnessHome)
       if (writeSettings(claudeHome, actions, () => touching('settings.json'))) left('settings.json')
     })
     await step('claude-json', () => removeClaudeJsonRecord(options.claudeJson, manifest))
