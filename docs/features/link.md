@@ -284,7 +284,8 @@ active Project, and its active Project does not change.
   undoes only that screen's own changes. The live camera is the window's own, and one saved camera per Project is kept
   on the screen's Machine.
 
-**When the Projects cannot be reached.** The window keeps its Canvas under one line. After a connection lost for less
+**When the Projects cannot be reached.** The window keeps its Canvas under one line, and its Session view under the
+same line. After a connection lost for less
 than 10 seconds it goes on where it was, without loading again; otherwise it loads again by itself once they can be
 reached. The lines are: `<name> is unreachable` (no connection), `<name> stopped sharing its Projects` (access went off
 over there) or `<name> is no longer linked to this Machine` (the link was removed).

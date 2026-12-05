@@ -2,6 +2,10 @@
 // toolbar's switch and a double click on a Session's Node (OrchestratorNode.tsx) both go through
 // here; main.tsx hands the view to AppShell.
 //
+// The window starts on the view «Open worfy on» of Settings → General names (worfy-project-panel ticket 11): the
+// Orchestrator's conversation — the Session view with nothing opened — by default, or the Canvas (startOn). The view
+// belongs to the window, not to a Project: a change of Project keeps it.
+//
 // The Session view remembers the last Session opened in each Project, not one for the window
 // (worfy-polish ticket 44): back in a Project, the Session tab shows that Project's last Session
 // again, or its Orchestrator once that Session's Node is closed, archived or hidden. The memory
@@ -12,7 +16,8 @@ import { isSourceNodeId, shownOnCanvas } from '../../shared/layout/derived'
 import type { LayoutNode } from '../../shared/layout/types'
 import { currentLayout, useLayout } from '../canvas/useLayout'
 import { readSessionNodeData, readWorfySessionNodeData, SESSION_KIND } from '../claude-home/session-nodes'
-import { invoke, subscribe } from '../ipc'
+import { OPEN_ON_DEFAULT, openOnOf, type OpenOn } from '../../shared/settings/app-settings'
+import { hasPreloadBridge, invoke, subscribe } from '../ipc'
 import { readOnlyNow } from '../projects/read-only-now'
 import type { ShellView } from '../shell/Toolbar'
 
@@ -43,8 +48,58 @@ interface NavigationStore {
 
 export const useNavigation = create<NavigationStore>(() => ({ view: 'canvas', opened: {}, offCanvas: {} }))
 
+/**
+ * Whether the Canvas has been laid out once (worfy-project-panel ticket 11, the risks of the spec): shown, or laid out
+ * unseen at the start of a window that opens on the conversation. Until then the shell keeps the Canvas view in the
+ * layout, unseen and out of reach, instead of display:none — React Flow, a Terminal's xterm.js and a Browser's
+ * <webview> measure a real box at their first layout, as in a window that starts on the Canvas (AppShell.tsx).
+ */
+export const useCanvasLaidOut = create<{ laidOut: boolean }>(() => ({ laidOut: false }))
+
+/** Whether the start view is decided: main answered with «Open worfy on», or the person opened a view first. */
+let startDecided = false
+
 export function setView(view: ShellView): void {
+  startDecided = true
   useNavigation.setState({ view })
+}
+
+/** Whether the window's start view is decided (startOn); tests read it. */
+export function startViewDecided(): boolean {
+  return startDecided
+}
+
+/**
+ * Shows the view the window starts on, «Open worfy on» of Settings → General (worfy-project-panel ticket 11, Q49): the
+ * Session view — with nothing opened it shows the active Project's Orchestrator with its panel — or the Canvas. Once
+ * per window, and not after the person has opened a view: the view they chose stays. A change of Project later never
+ * changes the view.
+ */
+export function startOn(openOn: OpenOn): void {
+  if (startDecided) return
+  startDecided = true
+  useNavigation.setState({ view: openOn === 'canvas' ? 'canvas' : 'session' })
+}
+
+let askedStartView = false
+
+/**
+ * Asks main once for «Open worfy on» and starts the window on it (startOn). Without the preload bridge (a unit test of a
+ * component) nothing is asked and the window stays on the Canvas. A refusal of main leaves the default, the
+ * Orchestrator's conversation.
+ */
+export function followStartView(): void {
+  if (askedStartView || !hasPreloadBridge()) return
+  askedStartView = true
+  void invoke('appSettings.get').then((result) => {
+    if (!result.ok) console.error('appSettings.get failed, the window starts on the default view:', result.error)
+    startOn(result.ok ? openOnOf(result.value) : OPEN_ON_DEFAULT)
+  })
+}
+
+/** The Canvas has been laid out once: from now on the shell hides it as any other view (useCanvasLaidOut). */
+export function noteCanvasLaidOut(): void {
+  if (!useCanvasLaidOut.getState().laidOut) useCanvasLaidOut.setState({ laidOut: true })
 }
 
 /** The views over the whole main area that Esc leaves: a Code story and the Runs view (Run history, Work track). */
@@ -135,6 +190,7 @@ function followLayouts(): void {
 export function openSession(opened: OpenedSession): void {
   const placed = onCanvas(opened, currentLayout(opened.projectId)?.nodes)
   if (!placed) followLayouts()
+  startDecided = true
   useNavigation.setState((state) => ({
     view: 'session',
     opened: { ...state.opened, [opened.projectId]: opened },
@@ -194,6 +250,7 @@ export function nodeSession(node: LayoutNode, projectId: string, running: boolea
  * (src/main/agent/orchestrator.ts, open). Resolves to the reason when main refuses.
  */
 export async function openOrchestrator(projectId: string): Promise<string | undefined> {
+  startDecided = true
   useNavigation.setState((state) => ({ view: 'session', opened: without(state.opened, projectId), offCanvas: without(state.offCanvas, projectId) }))
   // A read-only screen (worfy-link ticket 25) only shows the Orchestrator: starting it is a write.
   if (readOnlyNow() !== null) return undefined

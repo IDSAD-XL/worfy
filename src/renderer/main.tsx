@@ -1,4 +1,4 @@
-import { StrictMode, type CSSProperties } from 'react'
+import { StrictMode, useEffect } from 'react'
 import { createRoot } from 'react-dom/client'
 // Tokens first: every other stylesheet reads its variables.
 import './theme/tokens.css'
@@ -12,15 +12,15 @@ import { guardFileDrops } from './drop-guard'
 // Loaded at start: the e2e hook of the Run history screen is set while the app's scripts run (open.ts).
 import { installRunStopToasts } from './flight-recorder/open'
 import { installGettingStartedNotice } from './getting-started/notice'
-import { windowMachine } from './ipc'
-import { useMachines } from './machines/useMachines'
+import { useShownMachine } from './machines/shown-machine'
+import { WithMachineNotice } from './machines/WithMachineNotice'
 import { RunsView } from './flight-recorder/RunsView'
 import { markPlatform } from './platform'
 import { PipelineBoard } from './pipeline/PipelineBoard'
 import { QuittingDialog } from './shell/QuittingDialog'
 import { installReviewOffers } from './projects/review-offer'
-import { activeProject, followActiveProject, useLinked, useProjects } from './projects/useProjects'
-import { setView, useNavigation } from './session/navigation'
+import { activeProject, followActiveProject, useProjects } from './projects/useProjects'
+import { followStartView, setView, useCanvasLaidOut, useNavigation } from './session/navigation'
 import { installQuestionToasts } from './session/question-toast'
 import { SessionView } from './session/SessionView'
 import { useStoryToasts } from './stories/use-story-toasts'
@@ -31,38 +31,6 @@ import { installPrInboxDigest } from './pr-inbox/digest'
 import { installUpdateToasts } from './update/toasts'
 import { installHarnessClaudeToasts } from './shell/harness-claude-toasts'
 import { followFirstRunReport } from './shell/first-run-store'
-
-const styles = {
-  column: { display: 'flex', flexDirection: 'column', width: '100%', height: '100%' },
-  fill: { position: 'relative', flex: 1, minHeight: 0 },
-  notice: {
-    flex: 'none',
-    padding: '6px 12px',
-    borderBottom: '1px solid var(--border)',
-    background: 'var(--surface-raised)',
-    color: 'var(--blocked-text)',
-    fontSize: 'var(--text-12)',
-    lineHeight: '16px',
-  },
-} satisfies Record<string, CSSProperties>
-
-/**
- * The Linked machine this window shows (worfy-link ticket 09): its name, and why its Projects
- * cannot be reached now — null when they can. Undefined in a window on this Machine.
- */
-function useShownMachine(): { name: string; problem: string | null } | undefined {
-  const machine = windowMachine()
-  const link = useMachines()
-  const linked = useLinked()
-  if (machine === null) return undefined
-  const record = link?.linked.find((candidate) => candidate.id === machine)
-  const info = linked?.machines.find((candidate) => candidate.id === machine)
-  const name = record?.name ?? 'The Linked machine'
-  if (link !== undefined && record === undefined) return { name, problem: `${name} is no longer linked to this Machine` }
-  if (record !== undefined && record.state !== 'online') return { name, problem: `${name} is unreachable` }
-  if (info?.sharing === 'no') return { name, problem: `${name} stopped sharing its Projects` }
-  return { name, problem: null }
-}
 
 export function App() {
   // The toolbar shows the active Project and its branch — with the Machine's name, when the window
@@ -76,9 +44,11 @@ export function App() {
   const shown = useShownMachine()
   const project = active ? { id: active.id, name: shown ? `${active.name} · ${shown.name}` : active.name, branch: active.branch ?? '—' } : undefined
   // The view is the app's, not the shell's: a double click on a Session's Node switches to the
-  // Session view (session/navigation.ts).
+  // Session view (session/navigation.ts). The window starts on the view «Open worfy on» names — the
+  // Orchestrator's conversation by default — and a change of Project keeps it (worfy-project-panel ticket 11).
   const view = useNavigation((store) => store.view)
-  const canvas = <Canvas projectId={active?.id} />
+  const canvasLaidOut = useCanvasLaidOut((store) => store.laidOut)
+  useEffect(followStartView, [])
   // The app version is the chip at the right end of the footer (shell/footer/VersionChip.tsx).
   // The toasts of the window (toast/ToastRegion.tsx) are drawn on <body>, above every view.
   return (
@@ -87,21 +57,12 @@ export function App() {
         project={project}
         view={view}
         onViewChange={setView}
+        canvasLaidOut={canvasLaidOut}
         canvas={
-          shown === undefined ? (
-            canvas
-          ) : (
-            // Over the Canvas, why the Linked machine's Projects cannot be reached now; the window
-            // loads again by itself once they can (useProjects.ts, acceptLinkedState).
-            <div style={styles.column}>
-              {shown.problem !== null ? (
-                <div role="status" data-testid="linked-machine-notice" style={styles.notice}>
-                  {shown.problem}
-                </div>
-              ) : null}
-              <div style={styles.fill}>{canvas}</div>
-            </div>
-          )
+          // Over the Canvas, as over the Session view, why the Linked machine's Projects cannot be reached now.
+          <WithMachineNotice testId="linked-machine-notice">
+            <Canvas projectId={active?.id} />
+          </WithMachineNotice>
         }
         session={<SessionView projectId={active?.id} projectName={active?.name} />}
         pipeline={<PipelineBoard project={active} />}

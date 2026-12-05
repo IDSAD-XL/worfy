@@ -1,5 +1,5 @@
 // Settings → General: the interface scale of this Machine (a slider, 80–150 % by steps of 10 %),
-// whether the version popover of the footer shows worfy's own memory (worfy-ui ticket 20; worfy-layout ticket 03), when an Epic of the sidebar without work
+// «Open worfy on», the view a window starts on (`openOn`, worfy-project-panel ticket 11), whether the version popover of the footer shows worfy's own memory (worfy-ui ticket 20; worfy-layout ticket 03), when an Epic of the sidebar without work
 // moves into the folded «Older» group (`epicsOlderAfter`, worfy-polish ticket 98), Reset layout of the View buttons
 // (`viewButtons`, worfy-layout ticket 05), the build version
 // (`app.version`), numbered as the version chip shows it with the build version next to it (worfy-update
@@ -10,7 +10,17 @@ import { useEffect, useRef, useState } from 'react'
 import { failureReason } from '../../shared/ipc/channels'
 import { DEFAULT_VIEW_BUTTONS, isDefault, sameViewButtons } from '../../shared/layout/view-buttons'
 import { buildVersionTooltip, numberedVersion } from '../../shared/version-number'
-import { backgroundWhileScheduledOf, epicsOlderAfterOf, INTERFACE_SCALE_MAX, INTERFACE_SCALE_MIN, INTERFACE_SCALE_STEP, startAtSignInOf, type EpicsOlderAfter } from '../../shared/settings/app-settings'
+import {
+  backgroundWhileScheduledOf,
+  epicsOlderAfterOf,
+  INTERFACE_SCALE_MAX,
+  INTERFACE_SCALE_MIN,
+  INTERFACE_SCALE_STEP,
+  openOnOf,
+  startAtSignInOf,
+  type EpicsOlderAfter,
+  type OpenOn,
+} from '../../shared/settings/app-settings'
 import { invoke } from '../ipc'
 import { currentPlatform } from '../platform'
 import { Button } from '../theme/Button'
@@ -121,6 +131,49 @@ function MemoryIndicatorRow() {
           void setAppSettings({ memoryIndicator: next }).then(setProblem)
         }}
         testId="settings-memory-indicator"
+      />
+    </SettingRow>
+  )
+}
+
+/** The views a window may start on, with their labels. */
+const OPEN_ON_OPTIONS: readonly SelectOption<OpenOn>[] = [
+  { value: 'orchestrator', label: 'Orchestrator' },
+  { value: 'canvas', label: 'Canvas' },
+]
+
+export const OPEN_ON_LABEL = 'Open worfy on'
+
+/**
+ * «Open worfy on» (worfy-project-panel ticket 11, Q49 of its spec): the view a window starts on — the Orchestrator's
+ * conversation of the active Project with its panel, the default, or the Canvas. Read when a window opens
+ * (session/navigation.ts, followStartView); the windows already open keep their view.
+ */
+function OpenOnRow() {
+  const openOn = useAppSettings(openOnOf)
+  const [problem, setProblem] = useState<string>()
+  return (
+    <SettingRow
+      label={OPEN_ON_LABEL}
+      description={
+        problem === undefined ? (
+          'The view a new window starts on. Changing the Project keeps the view you are in.'
+        ) : (
+          <span role="alert" data-testid="settings-open-on-problem">
+            Not saved: {problem}
+          </span>
+        )
+      }
+      testId="settings-open-on-row"
+    >
+      <Select
+        aria-label={OPEN_ON_LABEL}
+        value={openOn}
+        options={OPEN_ON_OPTIONS}
+        onChange={(value) => {
+          void setAppSettings({ openOn: value }).then(setProblem)
+        }}
+        data-testid="settings-open-on"
       />
     </SettingRow>
   )
@@ -263,6 +316,7 @@ export default function GeneralSection() {
   return (
     <>
       <InterfaceScaleRow />
+      <OpenOnRow />
       <MemoryIndicatorRow />
       <OlderEpicsRow />
       <ViewButtonsRow />

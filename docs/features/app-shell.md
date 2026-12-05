@@ -10,6 +10,13 @@ width at the bottom. The toolbar holds the title of the Project, the View button
 pick what the main area shows, and each stands in one of three zones: the toolbar, the sidebar's rail or the footer (see
 [View buttons](#view-buttons)). Every view stays mounted while another one is shown, so switching back finds it as it was.
 
+**The view a window starts on.** A window opens on the Orchestrator's conversation of the active Project, with the
+Project panel beside it, or on the Canvas: "Open worfy on" in Settings → General, Orchestrator until changed, kept on the
+Machine. Changing the Project keeps the view on screen. While the window shows another view the Canvas is laid out once,
+unseen, and is hidden after that, so its first show finds React Flow, its Terminals and its Browsers at their real size.
+When worfy cannot start the Orchestrator, "Starting the Orchestrator…" gives way to "The Orchestrator did not start:"
+with the reason and **Retry**, which asks again.
+
 A part that fails to render stays a part: a sidebar section, a tab of the Assistant or a view shows "This section failed
 to render" (or "This tab…", "This view…") with the error's message and **Reload**, and the rest of the window keeps
 working. An error outside all of them shows the message and **Reload window** instead of a blank window.
@@ -671,7 +678,7 @@ they stay above the window.
 
 | Group | Section | What it holds |
 |---|---|---|
-| App | General | Interface scale; Memory in the version popover; Fold Epics without work after (the «Older» group of the Epics section, see [Workflow](workflow.md)); View buttons (Reset layout); on Windows only, "Keep worfy running in the background while schedules are active" (closing the last window then leaves worfy in the tray, with Open worfy and Quit, while a Schedule is Active or a scheduled run is still going) and "Start worfy when I sign in" (with the first on and a Schedule Active, the start opens no window, only the tray icon), both off until turned on; Version; Updates, where Update is on: see [Updates](updates.md) |
+| App | General | Interface scale; Open worfy on (Orchestrator or Canvas, the view a new window starts on); Memory in the version popover; Fold Epics without work after (the «Older» group of the Epics section, see [Workflow](workflow.md)); View buttons (Reset layout); on Windows only, "Keep worfy running in the background while schedules are active" (closing the last window then leaves worfy in the tray, with Open worfy and Quit, while a Schedule is Active or a scheduled run is still going) and "Start worfy when I sign in" (with the first on and a Schedule Active, the start opens no window, only the tray icon), both off until turned on; Version; Updates, where Update is on: see [Updates](updates.md) |
 | App | Health | The First run checks with their actions and "Check again". Opening the section checks. A pressed button shows its work with a spinner and its own words ("Checking…", "Installing…", "Downloading…"), and its row says "Running…" (every row says "Checking…" while "Check again" runs); the other buttons are off, and their tooltip says another check is running. A long action (npm, qmd models, qmd collections, the Harness) names its step and the time it has taken under its row |
 | App | Shortcuts | The list of the Keyboard shortcuts window |
 | App | Machines | The switches of the link and the access level of each Linked machine: see [Link](link.md) |

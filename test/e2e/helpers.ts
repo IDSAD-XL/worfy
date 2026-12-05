@@ -301,7 +301,9 @@ async function uncaughtExit(child: ChildProcess, output: () => string): Promise<
  * bundle by default, or the packaged app when `executablePath` is given. Resolves once the first
  * window is on screen: main reports it visible (isVisible() true) or it has emitted 'show'.
  * Every e2e test launches the app through this helper, so a new isolation variable added to its
- * environment (launchEnv, launch-env.ts) covers the packaged-app tests too.
+ * environment (launchEnv, launch-env.ts) covers the packaged-app tests too. The window starts on the
+ * Canvas there (WORFY_OPEN_ON=canvas, «Open worfy on» of a Machine that chose nothing; worfy-project-panel
+ * ticket 11); `env: { WORFY_OPEN_ON: 'orchestrator' }` starts it on the Orchestrator's conversation.
  */
 export async function launchApp(options: LaunchOptions = {}): Promise<LaunchedApp> {
   const { executablePath, recordVideo } = options
