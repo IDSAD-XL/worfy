@@ -1,7 +1,8 @@
 # 07 — Feature pages EN и RU (Workflow, Flight Recorder, Epic frames) и статья Guide
 
 Type: task
-Status: claimed 2026-12-05T06:16Z
+Status: done 2026-12-05T09:14Z
+PR: #2664
 Branch: worfy-ticket-path/07
 Blocked by: 02, 04, 05, 06
 Source: [spec.md](../spec.md), «Ticket-ы», 7; «Слова» (Stage, возврат, путь Ticket-а); «Решение»; «Решено советником»;
@@ -37,9 +38,12 @@ Source: [spec.md](../spec.md), «Ticket-ы», 7; «Слова» (Stage, возв
 - [ ] Страницы EN и RU говорят одно и то же: `↺N`, `Rework ×N`, popover «путь», ряд в Run history, сводка Epic-а,
       частота чтения и квота GitHub.
   - evidence: test-run pass · `node scripts/feature-docs-lag.mjs` exit 0, workflow, flight-recorder and epic-frames not behind; `node scripts/check-feature-docs.mjs` exit 0 · mac - · 8d71c5c3112ea3c97563928a16a8be4bbbb2d291
+  - evidence: review pass · PR #2664 · - - · f3d693548febe2ecb22a4b0b86334873cdf7e4a4
 - [ ] Тема Guide Workflow на EN и RU называет путь Ticket-а и `↺N`.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/guide-content.test.tsx` exit 0 · mac - · 8d71c5c3112ea3c97563928a16a8be4bbbb2d291
+  - evidence: review pass · PR #2664 · - - · f3d693548febe2ecb22a4b0b86334873cdf7e4a4
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0; `ci-ok` зелёный на head PR.
+  - evidence: ci-check pass · https://github.com/IDSAD-XL/worfy/actions/runs/47489772444/job/145584774008 · ci - · f3d693548febe2ecb22a4b0b86334873cdf7e4a4
 
 ## Итог
 
