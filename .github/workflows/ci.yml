@@ -663,7 +663,8 @@ jobs:
   # into a fresh Claude Code folder (HOME and CLAUDE_CONFIG_DIR under runner.temp) with
   # `claude plugin marketplace add` and `claude plugin install`, connects the practice project next to
   # it with project-connect and no question, and runs gate fast (green) and epic-status (the line of
-  # the practice epic) from the installed copy. Node and npm only: no pnpm install, no Electron.
+  # the practice epic) from the installed copy. Before that, harness/bin/machine-check checks the
+  # runner's tools (ticket 07). Node and npm only: no pnpm install, no Electron.
   # Claude Code is the one the Agent SDK of package.json carries (its claudeCodeVersion), installed
   # from npm into runner.temp. The plugin commands need no sign-in and no network (checked offline on
   # a Mac, ticket 02): no key, token or secret reaches the job, and check.sh unsets their variables.
@@ -705,6 +706,25 @@ jobs:
           [ -n "$version" ] || { echo "the Agent SDK $SDK names no claudeCodeVersion"; exit 1; }
           npm install --prefix "$PREFIX" --no-audit --no-fund "@anthropic-ai/claude-code@$version"
           "$PREFIX/node_modules/.bin/claude" --version
+      # machine-check (worfy-harness-standalone ticket 07) with the runner's own tools and that Claude
+      # Code on the PATH. A runner has no gh sign-in (no token reaches this job), so the step wants exit
+      # 1 with "GitHub accounts: not signed in to any GitHub host" as the one failed row and no row that
+      # could not be checked: every other tool the Harness needs is there and new enough. Git Bash takes
+      # a PATH of /c/… folders, hence cygpath on Windows.
+      - name: Check the machine with machine-check
+        env:
+          CLAUDE_BIN: ${{ runner.temp }}/claude-code/node_modules/.bin
+          OUT: ${{ runner.temp }}/machine-check.txt
+        run: |
+          bin="$CLAUDE_BIN"
+          if command -v cygpath >/dev/null; then bin="$(cygpath -u "$bin")"; fi
+          code=0
+          PATH="$bin:$PATH" node harness/bin/machine-check >"$OUT" || code=$?
+          cat "$OUT"
+          [ "$code" = 1 ] || { echo "machine-check exited $code, not 1"; exit 1; }
+          [ "$(grep -c '^fail ' "$OUT")" = 1 ] || { echo "a row other than the gh sign-in failed"; exit 1; }
+          grep -qxF 'fail    GitHub accounts: not signed in to any GitHub host' "$OUT" || { echo "the failed row is not the gh sign-in"; exit 1; }
+          if grep -q '^unknown ' "$OUT"; then echo "a row could not be checked"; exit 1; fi
       - name: Install the plugin, connect the practice project, run gate fast and epic-status
         env:
           CLAUDE: ${{ runner.temp }}/claude-code/node_modules/.bin/claude
