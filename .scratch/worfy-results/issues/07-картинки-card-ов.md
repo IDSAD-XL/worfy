@@ -1,7 +1,8 @@
 # 07: Картинки Card-ов — по итогу spike
 
 Type: task
-Status: open
+Status: claimed 2026-12-05T21:54Z
+Branch: worfy-results/07
 Blocked by: 02, 05
 Source: [spec.md](../spec.md), «Ticket-ы», 07 и строка под списком («Если spike не удался…»); «Решение», 3;
 «Решено советником» («Картинка Card-а и прототипа»); «Решения по реализации» («Модули» → снимки, ответы странице;

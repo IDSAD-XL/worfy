@@ -29,6 +29,9 @@
 //   to this Machine's window (src/main/images/stores.ts). A `-`, not a `.`, before the label: the window
 //   (Chromium) reads a host whose last part is all digits as an IPv4 address and refuses the URL, and a
 //   project label of 8 hex digits is all digits now and then (`evidence.00000006`).
+// - `card-pictures-<project label>` — the pictures of a Project's Cards (worfy-results ticket 07; ADR-0121),
+//   `<Project data folder>/card-pictures/`, named `<card id>.<stamp>.<light|dark>.png` (cardPictureName). Only this
+//   Machine's window gets them (src/main/images/stores.ts): a Linked machine's window shows a placeholder.
 // A new store is a new store name and a new entry of the store locator in src/main/index.ts.
 import { imageFileName, type ImageMediaType } from './agent/attachments'
 import { MACHINE_LABEL_PATTERN } from './cards/bridge'
@@ -124,4 +127,32 @@ export function evidenceImagesStore(projectId: string): string | null {
 export function evidenceFileUrl(projectId: string, relPath: string, machineLabel: string | null): string | null {
   const store = evidenceImagesStore(projectId)
   return store === null ? null : `${IMAGE_SCHEME}://${imageHost({ store, machineLabel })}/${encodeURIComponent(relPath)}`
+}
+
+/** The first part of the store name of a Project's Card pictures: `card-pictures-<project label>`. */
+export const CARD_PICTURES_STORE = 'card-pictures'
+
+/** The themes of worfy a Card's picture is taken in: one picture of each. */
+export const PICTURE_THEMES = ['light', 'dark'] as const
+export type PictureTheme = (typeof PICTURE_THEMES)[number]
+
+/** The version of a Card a picture shows: 8 hex digits of its files' last change, then 8 of its data's (cardPictureStamp). */
+export const PICTURE_STAMP_PATTERN = /^[0-9a-f]{16}$/
+
+/** The names of the Card pictures store: `<card id>.<stamp>.<theme>.png`; a Card id is CARD_ID_PATTERN (src/shared/ipc/cards.ts). */
+export const CARD_PICTURE_FILE_PATTERN = /^([a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)\.([0-9a-f]{16})\.(light|dark)\.png$/
+
+/** The file of the picture of Card `cardId` at version `stamp` in `theme`. */
+export const cardPictureName = (cardId: string, stamp: string, theme: PictureTheme): string => `${cardId}.${stamp}.${theme}.png`
+
+/** The store name of a Project's Card pictures; null for a Project id without a project label. */
+export function cardPicturesStore(projectId: string): string | null {
+  const label = projectLabelOf(projectId)
+  return label === null ? null : `${CARD_PICTURES_STORE}-${label}`
+}
+
+/** The address of a picture of a Card of this Machine; null for a Project id without a project label. */
+export function cardPictureUrl(projectId: string, name: string): string | null {
+  const store = cardPicturesStore(projectId)
+  return store === null ? null : `${IMAGE_SCHEME}://${imageHost({ store, machineLabel: null })}/${encodeURIComponent(name)}`
 }
