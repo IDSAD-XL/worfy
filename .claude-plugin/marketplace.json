@@ -1,0 +1,14 @@
+{
+  "name": "worfy-harness",
+  "owner": { "name": "worfy" },
+  "metadata": {
+    "description": "The GitHub marketplace of the worfy Harness: the plugin is the folder harness/ of this repository, and its version is the commit SHA (ADR-0122). worfy itself installs from its own local marketplace, harness/.claude-plugin/marketplace.json (ADR-0040)."
+  },
+  "plugins": [
+    {
+      "name": "worfy",
+      "source": "./harness",
+      "description": "The worfy Harness: rules, agents, skills, scripts and hooks of the epic → ticket → wave workflow"
+    }
+  ]
+}

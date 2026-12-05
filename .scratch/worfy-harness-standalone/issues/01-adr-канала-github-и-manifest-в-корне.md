@@ -1,7 +1,8 @@
 # 01 — ADR о канале GitHub; manifest marketplace в корне репозитория, без версии в источнике
 
 Type: task
-Status: open
+Status: claimed 2026-12-05T10:05Z
+Branch: worfy-harness-standalone/01
 Blocked by: —
 Source: [spec.md](../spec.md), «Ticket-ы», строка 01; «Решения по реализации» («Канал установки», «Версии в источнике
 нет», «Обновление руками»); «Решения по test-ам» (шаг Ticket-а 01 в CI job); «Риски» (manifest в корне, установка из

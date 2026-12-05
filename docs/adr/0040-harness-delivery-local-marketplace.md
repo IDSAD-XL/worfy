@@ -146,3 +146,8 @@ ADR-0048).
   законченный onboarding и зелёные проверки на обеих платформах (macOS и Windows) без исключений. Подъём — отдельный
   PR: `package.json` и test `test/unit/build-version.test.ts`, который держит эту версию; строку `version` в
   `plugin.json` Harness пишет сборка, руками её не правят. 0.3.0 → 0.4.0 — первый подъём по новому правилу.
+- 2026-12-05 — довод против marketplace на GitHub в «Considered Options» («нужны сеть и доступ к private-репозиторию»)
+  снят: репозиторий публичный с 2026-10-28. Для людей без приложения Harness ставится с GitHub, из manifest-а
+  `.claude-plugin/marketplace.json` в корне репозитория, версия — SHA commit-а
+  ([ADR-0122](0122-harness-github-marketplace-channel.md), `worfy-harness-standalone` Ticket 01). Доставка Harness
+  приложением по этому ADR не меняется.
