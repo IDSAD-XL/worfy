@@ -68,8 +68,8 @@ answer, are listed under the summary. Red CI is not a return: its runs stay insi
 The summary is read only when the popover opens, never polled: `Reading the paths of N Tickets…` shows until main
 answers, and each opening asks again. Paths the reader already holds are taken as they are; the others are read with one
 GitHub search for the PRs of every branch of the Epic, then the CI runs of each branch with a PR, and kept in memory.
-For an Epic of 28 Tickets that is about 29 `gh` calls, once. No model is called and nothing is written. A window on a
-Linked machine with read access opens it the same way, from the Project's Machine.
+For an Epic of 28 Tickets that is at most 29 `gh` calls when every Ticket has a PR, once. No model is called and
+nothing is written. A window on a Linked machine with read access opens it the same way, from the Project's Machine.
 ```
 
 - Что делает: описывает действие Returns в шапке Epic frame; тот же текст — в `docs/features/ru/epic-frames.md`. Подписи

@@ -57,8 +57,8 @@ Ticket-ы 02, 04 и 05 уже описали `↺N`, `Rework ×N`, popover «п�
   (`POLL_INTERVAL_MS`, `POLL_GH_CALLS`, `GH_CALLS_PER_TICKET`, `inWork`).
 - **`docs/features/epic-frames.md`**: абзацы «Returns of an Epic» — действие Returns справа от «N sessions» и «Code
   story», пары «откуда → куда» самые частые первыми, причины и Ticket-ы пары, отдельная строка `New commit · reason
-  unknown ×N`, чтение только при открытии (`Reading the paths of N Tickets…`), один поиск GitHub на Epic, около 29
-  вызовов `gh` на Epic из 28 Ticket-ов, Linked machine; три строки Implementation и test-ы. Тексты сверены с
+  unknown ×N`, чтение только при открытии (`Reading the paths of N Tickets…`), один поиск GitHub на Epic, не больше
+  29 вызовов `gh` на Epic из 28 Ticket-ов, когда у каждого есть PR, Linked machine; три строки Implementation и test-ы. Тексты сверены с
   `src/renderer/canvas/actions/EpicReturns.tsx`.
 - **`docs/features/flight-recorder.md`**: `Retries` — повторы работы, а не возвраты Stage (возвраты — дуги ряда в панели
   подробностей); в «Stages are computed» — та же `stagesOf` строит путь любого Ticket-а вне run-а, а ряд в Run history
@@ -92,3 +92,7 @@ commit-а их в отчёте нет. Прогнаны 15 файлов test-о�
 
 Не проверено: `pnpm test` целиком и `ci-ok` (пункт 3) — по брифу полный набор гонит CI; gate fast не запускался (Mac
 занят eval-ом). Как тексты Guide выглядят в приложении, не смотрелось: приложение не запускалось.
+
+Review round 1 (REJECTED, один med и один low): в `ru/workflow.md` Linked machine со старым worfy теперь «спрашивают», а
+не «спрашивает» сама (`src/renderer/push.ts:8-10`); «about 29 `gh` calls» на `epic-frames.md` и в переводе стало «не
+больше 29, когда у каждого Ticket-а есть PR».
