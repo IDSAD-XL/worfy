@@ -1,23 +1,18 @@
 // Handlers of the `projectPulse` domain (src/shared/ipc/project-pulse.ts, worfy-polish ticket 99): the live
 // state of every Project of this Machine from the app's one hub (src/main/claude-home/pulse.ts), over the
-// app's registry of live Sessions, PR inbox reader and Stages. A window subscribes with its first
-// `projectPulse.get` and stays subscribed until it is gone; a Linked machine's client the same way.
+// app's registry of live Sessions and its Project list. A window subscribes with its first `projectPulse.get` and
+// stays subscribed until it is gone; a Linked machine's client the same way.
 //
 // A Linked machine sees no Project kept on this Machine only (`localOnly`), as in `projects.list`
 // (src/main/ipc/projects.ts, visibleTo): neither in the answer nor in any event after it. The link's own event
 // filter (src/main/link/ipc-adapter.ts, localProjectIn) looks at the top of a payload only, so the filter is here.
-import { PR_NEED_YOU } from '../../shared/ipc/pr-inbox'
-import { projectPulseChanged, projectPulseGet, waitsForPerson, type ProjectPulseState } from '../../shared/ipc/project-pulse'
+import { projectPulseChanged, projectPulseGet, type ProjectPulseState } from '../../shared/ipc/project-pulse'
 import { isRemoteCall } from '../link/caller'
-import type { PrInboxSource } from '../notify'
 import { ProjectPulseHub, type PulseSources } from '../claude-home/pulse'
 import { ClaudeHomeRegistry, processGoneNow } from '../claude-home/registry'
 import { ClientHolders, clientOf } from '../clients'
 import { projectStore } from '../projects/store'
 import { claudeHome } from '../storage/paths'
-import type { StageHub } from '../workflow/stages'
-import { stageHub } from './pipeline'
-import { appPrInboxSource } from './pr-inbox'
 import { defineHandler, emit, type HandlerModule } from './index'
 
 /** The ids of the Projects kept on this Machine only. */
@@ -50,39 +45,19 @@ export function projectPulseHandlers(hub: () => Pick<ProjectPulseHub, 'subscribe
   ]
 }
 
-/** The pull requests that need the user in a PR inbox snapshot; null while the inbox is off or the Project is gone. */
-function needYou(inbox: Pick<PrInboxSource, 'snapshot'>, projectId: string): number | null {
-  try {
-    const snapshot = inbox.snapshot(projectId)
-    if (!snapshot.enabled) return null
-    return snapshot.groups.filter(({ group }) => PR_NEED_YOU.has(group)).reduce((sum, { rows }) => sum + rows.length, 0)
-  } catch {
-    // A Project removed between the list and this read.
-    return null
-  }
-}
-
 export interface AppPulseParts {
   registry?: ClaudeHomeRegistry
-  inbox?: PrInboxSource
-  stages?: Pick<StageHub, 'current' | 'onChange'>
 }
 
-/** The sources of the app: its registry of live Sessions, its PR inbox reader, its Stages and its Project list. */
+/** The sources of the app: its registry of live Sessions and its Project list. */
 export function appPulseSources(parts: AppPulseParts = {}): PulseSources {
   const registry = parts.registry ?? new ClaudeHomeRegistry({ home: claudeHome() })
-  const inbox = parts.inbox ?? appPrInboxSource()
-  const stages = parts.stages ?? stageHub
   return {
     projects: () => projectStore().list(),
     live: () => registry.liveAll(),
     gone: processGoneNow,
     stamp: () => registry.registryStamp(),
     roots: (path) => registry.roots({ path, local: true }),
-    prNeedYou: (projectId) => needYou(inbox, projectId),
-    onPrChange: (listener) => inbox.onChange(() => listener()),
-    waits: (path) => stages.current(path)?.tickets.filter(waitsForPerson).length ?? null,
-    onWaitsChange: (listener) => stages.onChange(listener),
     onProjectsChange: (listener) => projectStore().onChange(() => listener()),
   }
 }

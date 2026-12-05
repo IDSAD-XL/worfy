@@ -106,18 +106,22 @@ about a new red row: only the dot.
 - Projects and Machines are not filtered: Projects is where Projects are opened, added and removed.
 
 **The Projects section** shows each Project of the window's Machine as a card of two lines: the name and the branch, then
-its live state, "N busy · N PR need you · N waits", or "quiet". A long branch stays on one line, takes at most half of it
+its live state, "N busy · N need you", or "quiet". A long branch stays on one line, takes at most half of it
 and is cut with an ellipsis, so the name keeps the rest; its tooltip holds the whole branch. A [paused
 Project](projects.md#the-pause-of-a-project) carries a chip with the pause mark alone after its name, its word in the tooltip. The switcher's menu gives a
-branch at most half of an item the same way. Busy is in the colour of work, the other two in the
-colour of a block. A part that is zero or unknown is left out. "PR need you" counts the pull requests that need your
-review, answer or fix; it is unknown while the Project's PR inbox is off. "Waits" counts the Tickets in work that are
-blocked or wait for a person, not for an agent. It is known only while a window shows the Project's Pipeline, which "All
-Projects" does. No part of the live line is cut: a part that does not fit moves whole to the next line, without the
-" · " before it, and the card grows with it. Each part has a tooltip that says what it counts: busy — the Sessions in a
-turn; PR need you — the pull requests that need your review, answer or fix; waits — the Tickets that are blocked, or wait
-for a person, not an agent. The same words are the description of the card itself, so the keyboard focus on the card
-and a screen reader give them too. A Project of a Linked machine keeps its single line.
+branch at most half of an item the same way. Busy is in the colour of work, need you in the
+colour of a block. A part that is zero or unknown is left out. "Need you" is the number of Asks in Needs you of the
+Project's panel, the number its Work tab shows, read from the same list: a question or a permission request of a
+Session, a Run, a Session or a Ticket to resume, a Ticket or a Product Session that waits for your answer, the pull
+requests that need you (one Ask for all of them), the Schedules that wait for you, and Ready to check of Acceptance
+(one Ask for all of it). An answer to a Ticket that reads "Sent" is not counted. The card counted
+"N PR need you" and "N waits" before; a Ticket that waits for the team or for a command is no longer in the card's
+number, and the dot of the Pipeline button still shows it. A click on "N need you" opens the Project, then the
+conversation of its Orchestrator with the panel on Work; a click anywhere else on the card opens the Project only. No
+part of the live line is cut: a part that does not fit moves whole to the next line, without the " · " before it, and
+the card grows with it. Each part has a tooltip that says what it counts: busy — the Sessions in a turn; need you — the
+Asks that wait for you in Needs you of the Project panel. The same words are the description of the card itself, so the
+keyboard focus on the card and a screen reader give them too. A Project of a Linked machine keeps its single line.
 
 **The Acceptance section** shows the [Acceptance](acceptance.md) queue by Project: each Project's name, then a row per
 group that holds a check of that Project — Ready to check, Update first, Waits for you, Failed — with its count. In work
@@ -147,8 +151,9 @@ whether it stands at the foot and whether a window that chose no section may sta
 badge stays current; the others are only hidden. The switcher's answer and the open section are kept in the window's local
 storage, in worfy's data folder. No setting of the app holds them.
 
-The other Projects cost no watcher per Project in each window. Their Sessions, busy counts, pull requests that need you
-and waits come in one answer from main, `projectPulse.get`, and one event, `projectPulse.changed`. Main keeps one reader
+The other Projects cost no watcher per Project in each window. Their Sessions and busy counts come in one answer from
+main, `projectPulse.get`, and one event, `projectPulse.changed`; their Asks come from main's one hub of Asks, which the
+Project panel reads too (`asks.get`, `asks.changed`). Main keeps one reader
 for every window. It lists the folder of live Sessions in the Claude home every second while a window is subscribed, and
 reads it again when it changed. A process that died without removing its file changes no file, so while a Session is
 live each poll also asks the system whether its process still runs, which starts no other process. The whole folder,
@@ -173,6 +178,7 @@ watcher. Only the open Project's documents are watched.
 | Project switcher | `src/renderer/shell/ProjectSwitcher.tsx` |
 | Answer, open section, badges | `src/renderer/shell/sidebar-scope.ts` |
 | Live state of every Project | `src/shared/ipc/project-pulse.ts`, `src/main/claude-home/pulse.ts`, `src/main/ipc/project-pulse.ts`, `src/renderer/projects/useProjectPulse.ts` |
+| "N need you" on a card, the Asks the badges count | `src/renderer/project-panel/asks-store.ts`, the hub `src/main/asks/hub.ts`, the count `needYouCount` in `src/shared/asks/asks.ts` |
 | A Session of another Project, opened after its Project | `src/renderer/shell/session-request.ts` |
 | Sections | `src/renderer/shell/sidebar/` |
 | What a part that fails to render shows | `src/renderer/shell/ErrorBoundary.tsx`, `src/renderer/shell/error-boundary.css`; placed in `Sidebar.tsx`, `AppShell.tsx`, `src/renderer/assistant/AssistantPanel.tsx` and `src/renderer/main.tsx` |
@@ -207,10 +213,12 @@ zone may be empty and then draws nothing, except during a drag.
 **Pressed, badges, tooltips.** The button of the view on screen is pressed, in whatever zone it stands, and a press on it
 opens its view again. Runs opens the Run history at the newest Run and keeps the Project's choice between Run history
 and Work track. The tooltips are "Canvas", "Session view", "Pipeline board", "Run history", "Pull requests of the open
-Project", "Checks that wait for you" and "Schedules — sessions that start by time on this machine". A badge counts what
-its view shows: Pull requests the pull requests of the open Project that need you, Acceptance the checks Ready to check
-of every Project, Schedules those that wait for your Accept or are paused after failed runs, and Pipeline has a dot while
-a Ticket of the open Project is blocked or waits for a person. Canvas, Session and Runs have no badge. A screen reader hears the
+Project", "Checks that wait for you" and "Schedules — sessions that start by time on this machine". Pull requests,
+Acceptance and Schedules count the Asks of the Projects, the list behind Needs you of the Project panel and "N need you"
+on the Project cards: Pull requests the pull requests of the open Project that need you, Acceptance the checks Ready to
+check of every Project, Schedules those of every Project that wait for your Accept or are paused after failed runs.
+Pipeline has a dot while a Ticket of the open Project is blocked or waits for a person, the team included, by its own
+rule over the board. Canvas, Session and Runs have no badge. A screen reader hears the
 badge as the button's description. On the rail a button shows no badge while the section of the same name stands there
 with its own, and the window mark on its icon says that it opens a view of the main area, not a panel of the sidebar.
 
