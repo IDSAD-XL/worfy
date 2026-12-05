@@ -419,8 +419,11 @@ lock_run() {
   # start and sends SIGKILL to every MSYS process-group leader it meets; Windows gives the pid of an
   # ended process to the next one, so these are not only descendants of the target. While the test of
   # this trap ran in CI, the leaders of four process groups of another test ended together with code
-  # 2304, the rest of each group unharmed: the mark of that walk (worfy-polish 197). kill -KILL goes
-  # by MSYS pid, which the runtime does not give out again until 4 194 304 more processes have started.
+  # 2304, the rest of each group unharmed: what that walk leaves, the most likely cause (worfy-polish
+  # 197). kill -KILL goes by MSYS pid, which the runtime does not give out again until 4 194 304 more
+  # processes have started, and reaches only its target, unless that has exec'ed and waits for what it
+  # started (the runtime then ends it through the same walk, dosig in exceptions.cc): the children of
+  # the heartbeat are `sleep` and `touch`.
   # Elsewhere the heartbeat is stopped first, and pkill runs only once ps
   # shows it stopped (STOP is delivered asynchronously), so it starts no new `sleep` after pkill has
   # killed its current one. A fork it began before the stop may still finish after ps shows it

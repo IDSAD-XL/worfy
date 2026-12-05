@@ -1303,19 +1303,23 @@ describe.skipIf(ON_WINDOWS)('e3-sandbox.sh lock-run', () => {
 // through bash (scratch/bin/procs.sh): in Git Bash the pids of the script are MSYS pids, which
 // process.kill of Node does not know.
 /**
- * A `kill` with -f among its options (`/usr/bin/kill -f -9 <pid>`). In Git for Windows, when its
+ * A `kill` with -f or --force among its options (`/usr/bin/kill -f -9 <pid>`, `kill -s KILL -f <pid>`,
+ * `kill --force -9 <pid>`), up to the end of its command. In Git for Windows, when its
  * target is still alive 200 ms after the signal, kill -f walks the Windows processes by the parent
  * pid each one recorded when it started (exit_process_tree, winsup/cygwin/include/cygwin/
  * exit_process.h in msys2-runtime) and sends SIGKILL to every leader of an MSYS process group it
  * meets there, without going into that group. Windows hands the pid of an ended process to the next
  * one, and an exec under an MSYS parent ends the old Windows process at once (spawn.cc), so the walk
- * also meets leaders that are not descendants of the target: process groups of other tests. That is
- * the mark of the code 2304 in harness-evals-outcome (worfy-polish 197): four scaffold shells, each
- * the leader of its group, ended by SIGKILL together while this describe ran (CI run 47532036740),
- * and the children of each, in the same group, ran on. A kill -KILL by MSYS pid reaches no one else: the
- * runtime gives MSYS pids round-robin up to 4 194 304 (create_cygwin_pid, pinfo.cc).
+ * also meets leaders that are not descendants of the target: process groups of other tests. That
+ * matches the code 2304 in harness-evals-outcome (worfy-polish 197, the most likely cause, not
+ * proven): four scaffold shells, each the leader of its group, ended by SIGKILL together while this
+ * describe ran (CI run 47532036740), and the children of each, in the same group, ran on. A
+ * kill -KILL by MSYS pid reaches only its target (the runtime gives MSYS pids round-robin up to
+ * 4 194 304, create_cygwin_pid in pinfo.cc), unless the target has exec'ed and waits for what it
+ * started: then the runtime ends that through the same walk (dosig, exceptions.cc). The heartbeat's
+ * children are `sleep` and `touch`.
  */
-const KILL_F = /\bkill\b(\s+-\S+)*\s+-[A-Za-z]*f/
+const KILL_F = /\bkill\b[^;|&\n]*\s(-[A-Za-z]*f[A-Za-z]*|--force)(?=\s|$)/
 /**
  * The words of a failed attempt of the 40 runs: when it started, its error, and each run that did not
  * exit 0 with its code and the time it ended (UTC), then all the codes in order.
@@ -1417,6 +1421,13 @@ describe('e3-sandbox.sh lock-run: the release of the heartbeat, also in Git Bash
     const commands = (lines: string[]): string[] => lines.filter((line) => !line.trimStart().startsWith('#') && KILL_F.test(line))
     expect(commands(text.split('\n')), 'kill -f in e3-sandbox.sh').toEqual([])
     expect(commands([...procsLines(), ...boundedLines()]), 'kill -f in procs.sh or bounded.sh').toEqual([])
+  })
+
+  it('KILL_F finds kill -f in each of its spellings, and no other kill', () => {
+    const found = ['/usr/bin/kill -f -9 $c', 'kill -s KILL -f "$p"', '/usr/bin/kill --force -9 "$p"', 'kill -9 -fW 12', "[ -z \"$c\" ] || /usr/bin/kill -f -9 '\"$hb\"'; sleep 0.1"]
+    const notFound = ['kill -KILL $c', 'kill -0 "$p" 2>/dev/null', 'kill -s KILL "$p"', 'pkill -P "$hb"', 'kill -KILL "$p"; [ -f "$lock" ] || true', 'kill -9 "$p" && rm -f "$f"']
+    expect(found.filter((line) => !KILL_F.test(line))).toEqual([])
+    expect(notFound.filter((line) => KILL_F.test(line))).toEqual([])
   })
 
   it('a failed attempt of the 40 runs names each run that did not exit 0, with its code and end', () => {

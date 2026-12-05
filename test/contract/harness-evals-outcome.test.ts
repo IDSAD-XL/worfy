@@ -851,9 +851,10 @@ done 2>/dev/null`
  * what ran beside it and its last commands; on Windows also the processes of the MSYS runtime at that
  * moment. It comes after every lane has ended, with the failure of each: one bash hit, or several.
  * The fourth time (CI run 47532036740) all four scaffolds then running ended so, and the bash each had
- * started, in the same process group, ran on: the mark of `kill -f` of Git for Windows, which the
- * release of the lock-run heartbeat in e3-sandbox.sh then used (KILL_F in e3-sandbox.test.ts,
- * worfy-polish 197).
+ * started, in the same process group, ran on: what the process-tree walk of the MSYS runtime leaves.
+ * Most likely, not proven, it was `kill -f` of Git for Windows, which the release of the lock-run
+ * heartbeat in e3-sandbox.sh then used (KILL_F in e3-sandbox.test.ts, worfy-polish 197); a signal
+ * to an MSYS process waiting for what it exec'ed walks the same way (dosig, exceptions.cc).
  * `recorded` is called with the name of a failed script as soon as that is recorded.
  */
 async function keptRuns(parent: string, scaffold: string, agents: Record<string, string>, answer: string, recorded: (which: string) => void = () => {}): Promise<Record<string, { root: string; trace: string }>> {
