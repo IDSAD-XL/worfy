@@ -40,7 +40,53 @@ Source: [spec.md](../spec.md), «Ticket-ы», 04; «Проблема» («Нов
 
 - [ ] Contract test: папка Project-а отстаёт от main, строка Evidence из main — скриншот открывается, байты из commit-а
       строки; «File not found» нет.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/evidence-from-commit.test.ts` exit 0 · mac - · 4d9c26fd2363ef30645a8a669b437d890da65669
 - [ ] Contract test: клип из commit-а перематывается.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/evidence-from-commit.test.ts` exit 0 · mac - · 4d9c26fd2363ef30645a8a669b437d890da65669
 - [ ] Contract test: Silent mode — файл с диска, как раньше.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/evidence-from-commit.test.ts` exit 0 · mac - · 4d9c26fd2363ef30645a8a669b437d890da65669
 - [ ] Чтение git objects идёт отдельным процессом; в репозиторий Project-а ничего не записано (test).
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/evidence-from-commit.test.ts` exit 0 · mac - · 4d9c26fd2363ef30645a8a669b437d890da65669
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0; `ci-ok` зелёный на head PR.
+
+## Итог
+
+Файл Evidence берётся из того же commit-а main, что и его строка (ADR-0120, пункт 5).
+
+- **Адрес** — `evidenceFileAt` в `src/shared/workflow/evidence.ts`: адрес store `evidence-<project label>` и
+  `?commit=<sha>`, когда строки прочитаны из main-ветки. Какой это commit, говорит `evidenceCommitOf`: `source.sha`
+  модели, если у её источника есть `ref`; для модели из папки (Silent mode, корень Ticket-ов вне git, main-ветка не
+  разрешилась) — null, адрес без commit-а, файл с диска.
+- **Разбор адреса** — `parseImageUrl` в `src/main/images/protocol.ts` читает `commit`: только полный SHA (40 или 64
+  hex). Иное значение, два `commit` — 404. Store без `committed` (картинки сообщений, Canvas) отдаёт файл, как раньше.
+- **Байты commit-а** — `committedFile` в `src/main/images/stores.ts`: `git ls-tree -z -l` одного пути в
+  `<sha>^{commit}` и `git cat-file blob <oid>` — два отдельных процесса git с окружением `gitEnv` (без prompt-а и
+  optional locks). Ссылка (mode 120000), submodule, нет файла, нет commit-а — 404; файл больше 8 MB — 413, байты не
+  читаются. Имя проверяется теми же правилами store (`EVIDENCE_FILE_PATTERN`, части без `..`, расширения).
+- **Где читается commit** — `evidenceImageStore`: только когда `resolveSource` Project-а даёт main-ветку (`ref`);
+  иначе `committed` отвечает null и файл берётся с диска, как раньше.
+- **Перемотка клипа** — общая часть ответа с Range вынесена в `rangedResponse`: клип с диска и клип из commit-а
+  отвечают 206 и `Content-Range` одинаково.
+- **Окно** — `EvidenceMatrix` получает `commit`; его передают `TicketEvidence` (focus mode) и `ItemPane` вида Acceptance
+  из `model.source`. `EvidencePreview` строит адрес скриншота, клипа и contact sheet через `evidenceFileAt`; ключ превью
+  включает commit, чтобы «File not found» прошлого commit-а не оставался.
+- Feature page `docs/features/evidence.md` — абзац «The file comes from the same commit as its line» и строки таблиц.
+- Tests: `test/contract/evidence-from-commit.test.ts` (новый, настоящий git-репозиторий, папка отстаёт от
+  `origin/main`), случай `?commit=` в `test/contract/image-protocol.test.ts`, адрес с commit-ом в
+  `test/unit/evidence-matrix.test.tsx` и `test/unit/acceptance-view.test.tsx`. Новый contract test был красным до кода
+  (7 из 7).
+- Mutant-ы (6), все красные: проверка «main-ветка» обращена; Range клипа из commit-а читает с начала файла; ссылка в
+  commit-е не отклоняется; Acceptance не передаёт commit; `evidenceCommitOf` берёт sha модели из папки; contact sheet
+  без commit-а.
+
+Решено по ходу, где Ticket и spec молчат:
+
+- Commit в адресе — параметр запроса `?commit=`, а не часть имени файла или host: имя store и имя файла остаются
+  прежними, старые адреса без commit-а работают как раньше.
+- Commit из адреса не сверяется с текущим commit-ом main: строка могла быть прочитана до того, как main сдвинулся, и её
+  файл в том commit-е по-прежнему верен. Читается только путь под корнем Ticket-ов, который отдаёт store.
+- Каждый запрос читает файл из git заново (два процесса, до 8 MB) — в коде помечено `shortcut:`; кэш по blob-у — если
+  перемотка клипа из main окажется медленной.
+- `.github/workflows/ci.yml` не менялся: новый contract test идёт в общем наборе shard-ов, правка CI ему не нужна.
+- Пункт 5 («Готово, когда»): `pnpm lint` и `pnpm typecheck` — exit 0 локально; `pnpm test` целиком и `ci-ok` — на CI
+  (gate fast по брифу не запускался: Mac занят eval-ом).
