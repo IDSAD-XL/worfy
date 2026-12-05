@@ -49,3 +49,41 @@ Bash; вход и сеть для `claude plugin` на runner-е); возраж�
 - [ ] Job красный, если `gate fast` или `epic-status` падает (проверено на временной поломке в PR и снято).
 - [ ] «Итог» называет, нужны ли `claude plugin` вход и сеть на runner-е.
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0; `ci-ok` зелёный на head PR.
+
+## Итог
+
+- Сначала падающий: новые проверки в `test/contract/ci-workflow.test.ts` (job `harness-standalone` на трёх ОС, в Git
+  Bash, с Claude Code той версии, что несёт Agent SDK) были красными до правки `ci.yml` — 3 test-а. Новый contract test
+  `test/contract/harness-standalone.test.ts` запускает скрипт job-а с подставным `claude`: зелёный на учебном Project-е,
+  красный, когда установка plugin-а отказала, `gate fast` красный (сломанный `sum.mjs`) или `epic-status` не знает Epic
+  `demo`.
+- Скрипт job-а — `harness/bin/tests/fixtures/standalone-project/check.sh <папка harness> <рабочая папка>`: `HOME`,
+  `USERPROFILE` и `CLAUDE_CONFIG_DIR` в рабочей папке, `claude plugin marketplace add` и `claude plugin install
+  worfy@worfy-harness`, дальше только установленная копия (`installPath` из `plugins/installed_plugins.json`):
+  `project-connect --no-qmd` с черновиком `draft.json`, `gate.mjs fast` — нужна строка `[gate] green (`, `epic-status
+  demo` — нужна строка `demo 0/1`. Учебный Project — `project/`: `sum.mjs`, `sum.test.mjs`, npm-скрипты `lint` и
+  `test` на одном node, Epic `demo` с Ticket-ом 01. `harness/bin/project-connect` и `harness/bin/epic-status` не
+  менялись: хватило их нынешних флагов.
+- **П. 3: вход и сеть командам `claude plugin` не нужны.** Проверено на Mac: Claude Code 2.1.332 в `sandbox-exec` с
+  запретом всей сети и записи в настоящие `~/.claude`, `~/.claude.json`, `~/Library` и `~/.local`; `CLAUDE_CONFIG_DIR`
+  во временной папке, переменные ключа и токена сняты. Обе команды — exit 0, затем `gate fast` green и строка
+  `demo 0/1`. Claude Code пробует отправить telemetry; неудача молча ложится в `telemetry/1p_failed_events…` и на exit
+  code не влияет. Сеть job-у нужна только чтобы взять сам Claude Code из npm (`npm view`, `npm install`) — без входа и
+  без secrets. Обход не нужен; `check.sh` всё равно снимает переменные ключа и токена.
+- Выбор, где Ticket молчит: версия Claude Code в job-е — `claudeCodeVersion` того Agent SDK, что закреплён в
+  `package.json` (сейчас 0.3.332 → 2.1.332), через `npm view`, а не число в `ci.yml`: обновление SDK не требует правки
+  пути проверок. Ставится в `runner.temp` через `npm install --prefix`, не глобально. Только node и npm: без `pnpm
+  install`, без Electron.
+- Выбор: plugin ставится из marketplace `harness/.claude-plugin/marketplace.json`, как его ставит приложение. Установка
+  через manifest в корне — п. 3 Ticket-а 01, здесь не добавлена.
+- **П. 4 не сделан: `ci-ok` job не ждёт.** `scripts/ci-ok.mjs` красный, когда у `ci-ok` в `needs` есть job, которого
+  нет в выходе `expect` скрипта `scripts/ci-scope.mjs`. `ci-scope.mjs` — путь проверок, в trail-е Ticket-а его нет, и
+  guard отказал в правке. Пока job идёт тогда же, когда `linux-tests` (любая правка кода, каждый push в main), и в
+  `ci-ok` не входит. Нужно: `scripts/ci-scope.mjs` в trail; затем ключ `harness-standalone` в `JOBS` с правилом, когда
+  он нужен, job в `needs` у `ci-ok` и правка `test/contract/ci-workflow.test.ts` (там список `UNDECIDED`).
+- Вне trail-а: `test/contract/ci-workflow.test.ts` (его проверка списка job-ов краснеет от любого нового job-а) и новый
+  `test/contract/harness-standalone.test.ts`.
+- П. 2 «на временной поломке в PR» не сделан: implementer не ждёт CI. Красный путь скрипта проверен contract test-ом
+  и mutant-ами.
+- Файлы учебного Epic-а (`project/.scratch/…`) не покрывает `scripts/affected-tests.table.json`: PR, который их правит,
+  запускает в CI весь набор test-ов.
