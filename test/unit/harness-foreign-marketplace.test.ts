@@ -46,8 +46,8 @@ describe('foreignSourceOf: where `worfy-harness` comes from when it is not worfy
   })
 
   it('on Windows the same folder in another case is worfy\'s own; elsewhere it is another folder', () => {
-    expect(foreignSourceOf({ name: 'worfy-harness', source: 'directory', path: 'C:\\Users\\Someone\\.claude\\worfy-harness\\plugin' }, 'c:\\users\\someone\\.claude\\worfy-harness\\plugin', 'win32')).toBeNull()
-    expect(foreignSourceOf({ name: 'worfy-harness', source: 'directory', path: '/Home/x/plugin' }, '/home/x/plugin', 'linux')).toBe('the folder /Home/x/plugin')
+    expect(foreignSourceOf({ name: 'worfy-harness', source: 'directory', path: 'D:\\Data\\Worfy-Harness\\plugin' }, 'd:\\data\\worfy-harness\\plugin', 'win32')).toBeNull()
+    expect(foreignSourceOf({ name: 'worfy-harness', source: 'directory', path: '/Srv/worfy/plugin' }, '/srv/worfy/plugin', 'linux')).toBe('the folder /Srv/worfy/plugin')
   })
 
   it('names each other source as Claude Code lists it', () => {

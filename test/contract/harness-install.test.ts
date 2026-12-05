@@ -1356,7 +1356,7 @@ describe('a worfy-harness marketplace installed by hand (GitHub or a clone)', ()
     mkdirSync(join(sb.claudeHome, 'plugins'), { recursive: true })
     writeFileSync(join(sb.claudeHome, 'plugins', 'known_marketplaces.json'), JSON.stringify({ [HARNESS_MARKETPLACE]: { source: { source: 'github', repo: 'IDSAD-XL/worfy' } } }))
   }
-  const logged = (): string[] => info.mock.calls.map((call) => String(call[0]))
+  const logged = (): string[] => info.mock.calls.map((call: unknown[]) => String(call[0]))
   const recording = (plans: InstallPlan[], answer: boolean) => (plan: InstallPlan): Promise<boolean> => {
     plans.push(plan)
     return Promise.resolve(answer)
