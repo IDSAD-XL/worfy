@@ -12,8 +12,9 @@
 // This is the second copy of the rules of harness/lib/evidence.cjs (spec of the worfy-evidence Epic, "Model"); the
 // two are held together by test/contract/evidence-rules-agree.test.ts on the Harness's shared fixtures
 // (harness/bin/tests/fixtures/evidence/). A change of a rule goes into both. Pure: no Node, no DOM.
+import { evidenceFileUrl } from '../images'
 import { accepted, DEFAULT_DOC_HEADINGS, escapeRegExp, manualMarks, OLD_DOC_HEADINGS, sectionHeadings, type DocHeadings } from './doc-headings'
-import type { EvidenceItem, EvidenceLine, EvidenceNeeds } from './types'
+import type { EvidenceItem, EvidenceLine, EvidenceNeeds, WorkflowSourceView } from './types'
 
 export const KINDS = ['commit', 'test-run', 'ci-check', 'gate', 'review', 'screenshot', 'video', 'owner-check'] as const
 export const VERDICTS = ['pass', 'fail'] as const
@@ -244,4 +245,29 @@ export function evidenceSummary(items: readonly Pick<EvidenceItem, 'state'>[]): 
     total: items.length,
     failed: items.filter((item) => item.state === 'failed').length,
   }
+}
+
+/** The query parameter of an Evidence file's address that names the commit its bytes come from (evidenceFileAt). */
+export const EVIDENCE_COMMIT_PARAM = 'commit'
+
+/** A commit as git prints it in full: SHA-1, or SHA-256 in a repository made with it. Nothing else is read as one. */
+export const COMMIT_SHA = /^[0-9a-f]{40,64}$/u
+
+/**
+ * The main branch commit a workflow model's Evidence lines were read from (ADR-0107; worfy-results ticket 04): the
+ * source's commit when the model was read from the main branch (its `ref` is set); null when it was read from the folder
+ * — Silent mode, a Tickets root outside git, a main branch that does not resolve — and the file is on the disk.
+ */
+export function evidenceCommitOf(source: WorkflowSourceView | null | undefined): string | null {
+  return source?.ref != null && source.sha !== null && COMMIT_SHA.test(source.sha) ? source.sha : null
+}
+
+/**
+ * The address of an Evidence file (evidenceFileUrl of src/shared/images.ts) from the commit its line was read from
+ * (ADR-0120, point 5): `?commit=<sha>`, and main reads the bytes from git objects of that commit; without a commit
+ * (null) main reads the Tickets root on the disk, as before. Null for a Project id without a project label.
+ */
+export function evidenceFileAt(projectId: string, relPath: string, commit: string | null): string | null {
+  const url = evidenceFileUrl(projectId, relPath, null)
+  return url === null || commit === null ? url : `${url}?${EVIDENCE_COMMIT_PARAM}=${commit}`
 }

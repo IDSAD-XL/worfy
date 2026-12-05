@@ -260,6 +260,15 @@ describe('the screenshot and the clip in the matrix', () => {
     expect(calls('shell.openInEditor')[1]).toEqual({ projectId: PROJECT, path: '.scratch/demo/evidence/12-clip.webm' })
   })
 
+  it('lines read from a main branch commit show the files of that commit: the screenshot, the clip and its sheet (worfy-results ticket 04)', () => {
+    const commit = 'c0ffee'.repeat(6) + 'c0ff'
+    render(<EvidenceMatrix projectId={PROJECT} epic="demo" items={media()} repoUrl={REPO} baseDir={FOLDER} commit={commit} />)
+    expect(within(shotRow()).getByTestId('evidence-thumb').querySelector('img')?.getAttribute('src')).toBe(`${STORE}/demo%2Fevidence%2F12-shot.png?commit=${commit}`)
+    expect(within(clipRow()).getByTestId('evidence-video').getAttribute('src')).toBe(`${STORE}/demo%2Fevidence%2F12-clip.webm?commit=${commit}`)
+    fireEvent.click(within(clipRow()).getByRole('link', { name: 'Contact sheet' }))
+    expect(within(screen.getByTestId('image-overlay')).getByTestId('image-overlay-image').getAttribute('src')).toBe(`${STORE}/demo%2Fevidence%2F12-clip.sheet.png?commit=${commit}`)
+  })
+
   it('a contact sheet that does not load closes the overlay and says why next to the clip, with a link to open it', async () => {
     ipc.status = 'missing'
     render(<EvidenceMatrix projectId={PROJECT} epic="demo" items={media()} repoUrl={REPO} baseDir={FOLDER} />)

@@ -1,7 +1,8 @@
 # 04: Файл Evidence из того же commit-а main, что и его строка
 
 Type: task
-Status: open
+Status: claimed 2026-12-05T09:49Z
+Branch: worfy-results/04
 Blocked by: 01
 Source: [spec.md](../spec.md), «Ticket-ы», 04; «Проблема» («Новейшие скриншоты могут не открыться»); «Решение», 4;
 «Решения по реализации» («Модули» → Evidence из commit-а); «Решения по test-ам», Seam 2; решение владельца Q48;

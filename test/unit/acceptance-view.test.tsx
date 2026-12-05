@@ -268,6 +268,19 @@ describe('the pane of an item', () => {
     await waitFor(() => expect(textOf(pane())).toContain('Your words go into the repository with the owner-check line'))
   })
 
+  it('shows the screenshot of the main branch commit the model was read from, not of the folder (worfy-results ticket 04)', async () => {
+    const sha = 'b'.repeat(40)
+    const line = { kind: 'screenshot', verdict: 'pass', ref: '`../evidence/03-cart.png`', platform: 'mac', copy: 'stable', sha: 'abcdef1', scrub: '2026-12-05', line: 13 } as const
+    const row = item(3, 2, 'Add an item to the cart', { item: evidenceItem(2, 'Add an item to the cart', { evidence: [line] }) })
+    await view(queue({ ready: [row] }), {
+      'workflow.open': (input) => ({
+        ok: true,
+        value: { root: (input as { root: string }).root, epics: [], tickets: MODEL_TICKETS, error: null, branchErrors: [], repoUrl: null, source: { ref: 'refs/remotes/origin/main', sha, updatedAt: null, notice: null } },
+      }),
+    })
+    await waitFor(() => expect(attrOf(within(pane()).getByTestId('evidence-thumb').querySelector('img'), 'src')).toBe(`worfy-image://evidence-0000000d/shop%2Fevidence%2F03-cart.png?commit=${sha}`))
+  })
+
   it.each([
     ['in', IN, IN.text, null],
     ['out, an update has it', out('available'), 'the change is in 0.4.2110', 'Update worfy'],

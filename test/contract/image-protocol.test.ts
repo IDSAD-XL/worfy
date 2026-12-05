@@ -234,10 +234,23 @@ describe('worfy-image:// serves nothing else', () => {
   })
 
   it('parses only an address of one file name', () => {
-    expect(parseImageUrl(url(NAME))).toEqual({ host: ATTACHMENT_IMAGES_STORE, name: NAME })
-    expect(parseImageUrl(url('a%20b.png'))).toEqual({ host: ATTACHMENT_IMAGES_STORE, name: 'a b.png' })
+    expect(parseImageUrl(url(NAME))).toEqual({ host: ATTACHMENT_IMAGES_STORE, name: NAME, commit: null })
+    expect(parseImageUrl(url('a%20b.png'))).toEqual({ host: ATTACHMENT_IMAGES_STORE, name: 'a b.png', commit: null })
     expect(parseImageUrl('not a url')).toBeNull()
     expect(parseImageUrl(url(`a/${NAME}`))).toBeNull()
+  })
+
+  it('reads the commit of an address (worfy-results ticket 04): one full SHA, nothing else', async () => {
+    const commit = 'c'.repeat(40)
+    expect(parseImageUrl(`${url(NAME)}?commit=${commit}`)).toEqual({ host: ATTACHMENT_IMAGES_STORE, name: NAME, commit })
+    expect(parseImageUrl(`${url(NAME)}?commit=${'d'.repeat(64)}`)?.commit).toBe('d'.repeat(64))
+    for (const bad of ['HEAD', 'c'.repeat(39), 'C'.repeat(40), `${commit}^`, '']) expect(parseImageUrl(`${url(NAME)}?commit=${encodeURIComponent(bad)}`)).toBeNull()
+    expect(parseImageUrl(`${url(NAME)}?commit=${commit}&commit=${commit}`)).toBeNull()
+    // A store that reads no commit serves its file as before.
+    const response = await get(`${url(NAME)}?commit=${commit}`)
+    expect(response.status).toBe(200)
+    expect(Buffer.from(await response.arrayBuffer())).toEqual(PNG)
+    expect((await get(`${url(NAME)}?commit=HEAD`)).status).toBe(404)
   })
 
   it('reads the store and the Linked machine from a host, and builds the host back', () => {

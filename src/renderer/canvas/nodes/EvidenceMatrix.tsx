@@ -1,5 +1,5 @@
 import type { MouseEvent, ReactNode } from 'react'
-import { evidenceSummary } from '../../../shared/workflow/evidence'
+import { evidenceCommitOf, evidenceSummary } from '../../../shared/workflow/evidence'
 import type { EvidenceItem, EvidenceLine, Ticket } from '../../../shared/workflow/types'
 import { invoke } from '../../ipc'
 import { useFileElsewhere } from '../../machines/useFileElsewhere'
@@ -24,7 +24,9 @@ import '../badges/evidence.css'
 // folder and opens in the system's default program with `shell.openInEditor`; on a Linked machine it shows
 // "File is on <Machine>" instead, as the Ticket's own links do. Under a `screenshot` or `video` line whose file
 // lies in `<epic>/evidence/` the matrix shows it too (EvidencePreview.tsx, worfy-evidence ticket 12): a thumbnail
-// that opens over the window, a clip that plays in place; not in a window on a Linked machine. worfy checks no link against its source: it
+// that opens over the window, a clip that plays in place; not in a window on a Linked machine. The files are those of the
+// main branch commit the lines were read from (`commit`; worfy-results ticket 04), so a Project folder that lags behind
+// main still shows them. worfy checks no link against its source: it
 // does not ask whether a CI run is green (spec of the Epic, decided without the owner, item 6). A Ticket
 // without checkbox items has no matrix.
 
@@ -103,9 +105,14 @@ export interface EvidenceMatrixProps {
   repoUrl: string | null
   /** The Ticket file's folder relative to the Project root; undefined until the file is read. */
   baseDir: string | undefined
+  /**
+   * The main branch commit the Evidence lines were read from (evidenceCommitOf of the workflow model's source): the
+   * previews show the files of that commit. Null or left out: the model was read from the folder, and so are the files.
+   */
+  commit?: string | null
 }
 
-export function EvidenceMatrix({ projectId, epic, items, repoUrl, baseDir }: EvidenceMatrixProps) {
+export function EvidenceMatrix({ projectId, epic, items, repoUrl, baseDir, commit = null }: EvidenceMatrixProps) {
   const file = useFileElsewhere()
   if (!items.length) return null
   const { verified, total } = evidenceSummary(items)
@@ -165,7 +172,8 @@ export function EvidenceMatrix({ projectId, epic, items, repoUrl, baseDir }: Evi
     const kind = previewKindOf(line.kind, target.path)
     const evidencePath = evidencePathOf(epic, target.label)
     if (kind === null || evidencePath === null) return null
-    return <EvidencePreview key={evidencePath} projectId={projectId} kind={kind} evidencePath={evidencePath} path={target.path} label={target.label} onOpen={openFile} />
+    // Keyed by the commit too: a file of another commit starts without the failure of the one before.
+    return <EvidencePreview key={`${commit ?? ''}:${evidencePath}`} projectId={projectId} kind={kind} evidencePath={evidencePath} commit={commit} path={target.path} label={target.label} onOpen={openFile} />
   }
 
   return (
@@ -216,5 +224,5 @@ export function EvidenceMatrix({ projectId, epic, items, repoUrl, baseDir }: Evi
 /** The matrix of a focused Ticket: its items, the repository's page from the workflow model, the folder of its file. */
 export function TicketEvidence({ projectId, root, ticket, read }: { projectId: string; root: string; ticket: Ticket; read: TicketText }) {
   const { model } = useWorkflow(root)
-  return <EvidenceMatrix projectId={projectId} epic={ticket.epic} items={ticket.evidence ?? []} repoUrl={model?.repoUrl ?? null} baseDir={linkFolderOf(read)} />
+  return <EvidenceMatrix projectId={projectId} epic={ticket.epic} items={ticket.evidence ?? []} repoUrl={model?.repoUrl ?? null} baseDir={linkFolderOf(read)} commit={evidenceCommitOf(model?.source)} />
 }
