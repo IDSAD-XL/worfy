@@ -232,12 +232,12 @@ export interface HistoryShape {
   readonly keep: ReadonlySet<string>
   readonly nested?: Readonly<Record<string, HistoryShape>>
   /**
-   * The most characters a text field of the record may hold in the answer's schema, or the function that cuts it so: the
-   * readers keep the agent's text whole, and a placeholder can be longer than the value it stands for (`Vq9` →
-   * `‹SECRET_1›`), so a text is cut after it is masked (cutMasked), never before — a value a cut would split is masked
-   * whole first.
+   * The most characters a text field of the record may hold in the answer's schema, or the function that makes the text
+   * shown of it (a cut, the first line; null: none): the readers keep the agent's text whole, and a placeholder can be
+   * longer than the value it stands for (`Vq9` → `‹SECRET_1›`), so a text is cut or reshaped after it is masked
+   * (cutMasked), never before — a value a cut or a reshaping would change is masked whole first.
    */
-  readonly limits?: Readonly<Record<string, number | ((text: string) => string)>>
+  readonly limits?: Readonly<Record<string, number | ((text: string) => string | null)>>
 }
 
 /**

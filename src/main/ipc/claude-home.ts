@@ -28,7 +28,7 @@ import { resolve } from 'node:path'
 import { imageRef } from '../agent/attachments'
 import { cutMasked, cutToLimits, EVENT_SHAPE, historyMaskers, type HistoryMasker, type HistoryMasking, type HistoryShape } from '../agent/session/masking'
 import { HiddenSubagents } from '../claude-home/hidden-subagents'
-import { ClaudeHomeRegistry, processGoneNow, rootPath, type ClaudeHomeChange, type ClaudeHomeWatch, type RegistryRoot } from '../claude-home/registry'
+import { ClaudeHomeRegistry, oneLineTitle, processGoneNow, rootPath, type ClaudeHomeChange, type ClaudeHomeWatch, type RegistryRoot } from '../claude-home/registry'
 import { SEARCH_LIMITS, TranscriptSearch, type VendorThreads } from '../claude-home/search'
 import { appAgentIndex, SubagentReader, subagentTranscriptPath } from '../claude-home/subagents'
 import { readLinesBefore, readNewLines, type FileEnd, type TailCursor } from '../claude-home/tail'
@@ -72,6 +72,7 @@ import { findNeedle } from '../../shared/transcript/find'
 import { forkableEvents, mainThreadEvents, parseTranscriptLine, timedEvent, type TranscriptEntry } from '../../shared/transcript/parse'
 import { SHORT_MAX, SUMMARY_MAX, summaryLine, TEXT_MAX, type SubagentFile, type SubagentInfo, type SubagentSignal } from '../../shared/transcript/subagents'
 import { isVendorId, UNNAMED_VENDOR } from '../../shared/vendors/vendor'
+import { findVerdict } from '../../shared/workflow/verdict.mjs'
 import { defineHandler, emit, type HandlerModule } from './index'
 
 /** The client the subscriptions serve (src/main/clients.ts); tests pass a fake. */
@@ -397,16 +398,25 @@ const FILE_SHAPE: HistoryShape = {
   },
 }
 
-/** A first line read whole (summaryLine with no limit) cut as summaryLine cuts it: to SUMMARY_MAX, its last character `…`. */
-const summaryCut = (line: string): string => (line.length > SUMMARY_MAX ? `${cutMasked(line, SUMMARY_MAX - 1)}…` : line)
+/**
+ * The line the tree shows of a text the reader keeps whole, made after masking: its first line without Markdown marks
+ * (summaryLine), cut as summaryLine cuts it — to SUMMARY_MAX, its last character `…` — but never inside a placeholder;
+ * null when it has no such line. A value whose spelling the line would change (`_` at its ends, a line break inside)
+ * is masked whole first.
+ */
+const shownLine = (text: string): string | null => {
+  const line = summaryLine(text, Infinity)
+  return line === null ? null : line.length > SUMMARY_MAX ? `${cutMasked(line, SUMMARY_MAX - 1)}…` : line
+}
 
 /**
- * A Subagent of a tree read from a Vendor (Codex): a description, a name and a summary are text, the first two lines
- * read whole (src/main/vendors/codex/subagents.ts); its children are the same.
+ * A Subagent of a tree read from a Vendor (Codex): a description, a name and a summary are text, the task and the
+ * answer kept whole by the reader (src/main/vendors/codex/subagents.ts) — the summary is the answer's line after a
+ * lead-in before its verdict; its children are the same.
  */
 const INFO_SHAPE: HistoryShape = {
   keep: new Set(['id', 'agentId', 'toolUseId', 'parentAgentId', 'subagentType', 'model', 'status', 'verdict']),
-  limits: { name: SHORT_MAX, description: summaryCut, summary: summaryCut },
+  limits: { name: SHORT_MAX, description: shownLine, summary: (text) => shownLine(findVerdict(text)?.text ?? text) },
   nested: {
     get children(): HistoryShape {
       return INFO_SHAPE
@@ -438,12 +448,16 @@ function maskedSubagents(maskers: ((session: MaskedSession) => HistoryMasker) | 
   return masked
 }
 
-/** `title` of the Session `sessionId` of `vendor`, masked by that Session's masker. */
-function maskedTitle(maskers: (session: MaskedSession) => HistoryMasker, vendor: string | undefined, sessionId: string, title: string): string {
+/**
+ * `title` of the Session `sessionId` of `vendor` — kept whole by the history (wholeTitle) — masked by that Session's
+ * masker, then cut as the lists show it (oneLineTitle); without `maskers` (a window of this Machine) only cut.
+ */
+function maskedTitle(maskers: ((session: MaskedSession) => HistoryMasker) | null, vendor: string | undefined, sessionId: string, title: string): string {
+  if (maskers === null) return oneLineTitle(title, cutMasked)
   const masker = maskers(sessionOf(vendor, sessionId))
   const masked = masker.text(title)
   masker.save()
-  return masked
+  return oneLineTitle(masked, cutMasked)
 }
 
 /**
@@ -566,7 +580,7 @@ export function claudeHomeHandlers(
       const codexAnswer = codex.sessions(rootPath(root))
       // A title is the first prompt when the Session has no other: for a Linked machine, masked by its Session's table.
       const titled = (history: HistorySession[]): HistorySession[] =>
-        maskers === null ? history : history.map((session) => (session.title === undefined ? session : { ...session, title: maskedTitle(maskers, session.vendor, session.sessionId, session.title) }))
+        history.map((session) => (session.title === undefined ? session : { ...session, title: maskedTitle(maskers, session.vendor, session.sessionId, session.title) }))
       if (!codexAnswer.available && codexAnswer.sessions.length === 0) return { ...claude, history: titled(claude.history) }
       const history = [...claude.history, ...codexAnswer.sessions].sort((a, b) => b.modifiedAt - a.modifiedAt || a.sessionId.localeCompare(b.sessionId))
       return { ...claude, history: titled(history), ...(codexAnswer.available ? { codex: true } : {}), ...(codexAnswer.loading ? { codexLoading: true } : {}) }

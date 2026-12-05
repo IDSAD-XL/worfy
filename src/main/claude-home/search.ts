@@ -35,7 +35,8 @@ import { join } from 'node:path'
 import type { AgentEvent } from '../../shared/agent/events'
 import { sessionIdSchema, TRANSCRIPT_SEARCH, type TranscriptHit } from '../../shared/ipc/claude-home'
 import { mainThreadEvents, parseTranscriptLines } from '../../shared/transcript/parse'
-import { rootPath, type ClaudeHomeRegistry, type RegistryRoot } from './registry'
+import { cutMasked } from '../agent/session/masking'
+import { oneLineTitle, rootPath, type ClaudeHomeRegistry, type RegistryRoot } from './registry'
 
 export interface SearchLimits {
   /** Transcripts read per search. */
@@ -274,7 +275,8 @@ export class TranscriptSearch {
         const message = masker === undefined ? raw : masker.text(raw)
         const match = pattern.exec(message)
         if (match === null) continue
-        const title = candidate.title === undefined || masker === undefined ? candidate.title : masker.text(candidate.title)
+        // The history keeps a title whole (wholeTitle): it is cut as the lists show it after masking (worfy-prompt-privacy ticket 10).
+        const title = candidate.title === undefined ? undefined : oneLineTitle(masker === undefined ? candidate.title : masker.text(candidate.title), cutMasked)
         return {
           sessionId: candidate.sessionId,
           ...(title === undefined ? {} : { title }),

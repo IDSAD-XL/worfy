@@ -29,7 +29,9 @@ import { touchSession } from '../../src/main/push/transcripts'
 import { ClaudeHomeSubscriptions, claudeHomeHandlers } from '../../src/main/ipc/claude-home'
 import { appUrlMatcher, registerIpc, type IpcMainLike } from '../../src/main/ipc/index'
 import { NO_CODEX_SESSIONS, type CodexSessions } from '../../src/main/vendors/codex/sessions-on-canvas'
-import type { CodexSubagents } from '../../src/main/vendors/codex/subagents'
+import { codexSubagentTree, type CodexSubagents } from '../../src/main/vendors/codex/subagents'
+import type { Thread } from '../../src/main/vendors/codex/protocol/ts/v2/Thread'
+import type { ThreadItem } from '../../src/main/vendors/codex/protocol/ts/v2/ThreadItem'
 import type { SubagentInfo } from '../../src/shared/transcript/subagents'
 import { APP_URL, INDEX_HTML } from '../app-url'
 import { createLinkIpc, LinkPeer, notOpenRefusal, type LinkIpcAdapter } from '../../src/main/link/ipc-adapter'
@@ -780,6 +782,63 @@ describe('the history of a Session read from the agent’s own transcript (worfy
       const windowSignals = (await h.window('bindings.signals', ask)) as { session: { claim: { command: string } | null; skill: { args: string } | null } }
       expect(windowSignals.session.claim?.command).toHaveLength(500)
       expect(windowSignals.session.skill?.args).toHaveLength(1000)
+    } finally {
+      await h.close()
+    }
+  })
+
+  it('takes a Codex tree’s first lines after masking: a value whose spelling the line’s cleaning would change, or that spans two lines, leaves no piece of it', async () => {
+    const h = await history()
+    const before = [...codexTree]
+    try {
+      /** Hidden by hand in the thread's table: a value with `_` at both ends, and one over two lines. */
+      const UNDER = '_Wb5nQx8_'
+      const SPLIT = 'Mf3kTr\nYp6wLd'
+      const table = h.store.table(CODEX)
+      table.placeholderFor('SECRET', UNDER)
+      table.placeholderFor('SECRET', SPLIT)
+      h.store.saveTable(CODEX, table)
+      // The tree as the Codex part reads it (codexSubagentTree): a Subagent whose task starts with UNDER and whose answer starts with SPLIT.
+      const child = 'thread-9'
+      const spawn = { parent_thread_id: CODEX.id, depth: 1, agent_path: null, agent_nickname: 'Ada', agent_role: 'explorer' }
+      const sub = { id: child, parentThreadId: CODEX.id, preview: `${UNDER} check the deploy`, status: { type: 'idle' }, createdAt: 1, updatedAt: 2, turns: [], agentNickname: 'Ada', agentRole: 'explorer', model: null, source: { subAgent: { thread_spawn: spawn } } } as unknown as Thread
+      const wait = { type: 'collabAgentToolCall', id: 'call_wait', tool: 'wait', status: 'completed', senderThreadId: CODEX.id, receiverThreadIds: [child], prompt: null, model: null, reasoningEffort: null, agentsStates: { [child]: { status: 'completed', message: `${SPLIT} is the key\nmore` } }, startedAtMs: 3000, completedAtMs: 9000 } as unknown as ThreadItem
+      const top = { id: CODEX.id, parentThreadId: null, preview: '', status: { type: 'idle' }, createdAt: 1, updatedAt: 2, source: 'vscode', turns: [{ id: 'turn_1', items: [wait], status: 'completed', startedAt: 1, completedAt: null, durationMs: null }] } as unknown as Thread
+      codexTree.splice(0, codexTree.length, ...codexSubagentTree(top, [top, sub], new Map()))
+
+      await h.window('claudeHome.sessions', { projectRoot: repo })
+      const ask = { projectRoot: repo, sessionId: CODEX.id }
+      const linked = (await h.linked('claudeHome.subagents', ask)) as { tree: SubagentInfo[] }
+      expect(['Wb5nQx8', 'Mf3kTr', 'Yp6wLd'].filter((piece) => JSON.stringify(linked).includes(piece))).toEqual([])
+      expect(linked.tree[0]).toMatchObject({ description: `${placeholderOf(h.store, CODEX, UNDER)} check the deploy`, summary: `${placeholderOf(h.store, CODEX, SPLIT)} is the key` })
+      // A window reads the lines as the tree shows them.
+      const window = (await h.window('claudeHome.subagents', ask)) as { tree: SubagentInfo[] }
+      expect(window.tree[0]).toMatchObject({ description: 'Wb5nQx8_ check the deploy', summary: 'Mf3kTr' })
+    } finally {
+      codexTree.splice(0, codexTree.length, ...before)
+      await h.close()
+    }
+  })
+
+  it('cuts a Session’s title after masking: a value across the cut leaves no piece of it in the history or the search, and a window gets the title cut as before', async () => {
+    const h = await history()
+    try {
+      const titled = '5e6f7a8b-9c0d-4e1f-8a2b-3c4d5e6f7a8b'
+      // The title is the first prompt, cut at 200 characters (199 and `…`).
+      writeFileSync(join(h.folder, `${titled}.jsonl`), `${userSays('t1', across('zebra-quartz ', 199, TOKEN))}\n`)
+      type Titles = { history: { sessionId: string; title?: string }[] }
+      const sessions = (await h.linked('claudeHome.sessions', { projectRoot: repo })) as Titles
+      const title = sessions.history.find((session) => session.sessionId === titled)?.title ?? ''
+      expect(title).toMatch(/^zebra-quartz \.+…$/u)
+      expect(pieces(sessions)).toEqual([])
+      const found = (await h.linked('claudeHome.search', { projectRoot: repo, query: 'zebra-quartz' })) as { hits: { sessionId: string; title?: string }[] }
+      expect(found.hits.map((hit) => hit.sessionId)).toEqual([titled])
+      expect(pieces(found)).toEqual([])
+
+      const window = (await h.window('claudeHome.sessions', { projectRoot: repo })) as Titles
+      expect(window.history.find((session) => session.sessionId === titled)?.title).toBe(`${across('zebra-quartz ', 199, TOKEN).slice(0, 199)}…`)
+      const windowFound = (await h.window('claudeHome.search', { projectRoot: repo, query: 'zebra-quartz' })) as { hits: { title?: string }[] }
+      expect(windowFound.hits[0]?.title).toHaveLength(200)
     } finally {
       await h.close()
     }
