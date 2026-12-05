@@ -94,7 +94,7 @@ const EDITED: Record<string, string> = {
   'tdd/SKILL.md': '6c5b6da52ffe622f30c3deba006811e3e7e0532ae1e539a0bc3578d8dbf8eaf2',
   'teach/SKILL.md': '04c70a169b35aae5f8e10861250aedd81a3b7d4f859a1248d8e94f327f5cc5bc',
   'to-spec/SKILL.md': 'e686d765f5b94b31fce095e002963d2545fd3dd2776e5859dbae8e15158d2e87',
-  'to-tickets/SKILL.md': '72671241c807aa4f3f2adba4a41fa83c1ed88847826837431c59be2a7633f893',
+  'to-tickets/SKILL.md': '4bf28ebfcac8a95087aeb56549aafd5dccf150870dad00bbb605b442315d8a12',
   'wayfinder/SKILL.md': 'e0bc29e391256cb08b00d8c754ff826daf6f40e9a553d5351234083c8c1f3801',}
 
 // sha256 of LICENSE at the root of the 1.3.1 copy.

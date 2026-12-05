@@ -39,7 +39,7 @@ these folders alone: upstream links the files of a skill relatively, not through
 
 Every file is the 1.3.1 file byte for byte, except the references, the ticket header, the two
 pointers to the profile, the Agent review section of `code-review`, the manual-item rule of `to-tickets`, the Waves section of
-`to-spec` and `to-tickets` and the `description` of five skills below. Nothing else in the text changed: words such as issue, label,
+`to-spec` and `to-tickets`, the place of the ticket files of `to-tickets` and the `description` of five skills below. Nothing else in the text changed: words such as issue, label,
 `resolved` and `GLOSSARY.md` stay upstream's, and `bin/TICKETS.md`, section "Wayfinding operations", reads them in worfy's terms.
 
 - A call of the Skill tool names the skill `worfy:<name>` instead of `<name>`.
@@ -70,6 +70,9 @@ pointers to the profile, the Agent review section of `code-review`, the manual-i
   once it has written the local ticket files, fills the table of the spec at `<tickets root>/<epic>/spec.md` from
   their `Blocked by:` lines. `/worfy:epic-wave` takes row N of
   that table on "run wave N of epic X" (`bin/tests/to-spec-waves.test.sh`).
+- `to-tickets` writes the local ticket files under the tickets root, `<tickets root>/<epic>/issues/<NN>-<slug>.md`
+  (`bin/ticket root` prints it; in Silent mode the Workflow folder outside the repository), instead of upstream's
+  `.scratch/<feature-slug>/issues/`, so `/worfy:epic-wave` and the app find them (`bin/tests/to-spec-waves.test.sh`).
 - `code-review` has a section of worfy's own, "When worfy runs you for Agent review", before "Why
   two axes": run over a pull request for worfy's Agent review, it writes its findings as a review
   draft through `bin/pr-review-draft`, suggests the verdict only, and posts nothing to GitHub.
@@ -112,7 +115,7 @@ pointers to the profile, the Agent review section of `code-review`, the manual-i
 | `skills/to-tickets/SKILL.md` | 3 | the `description` |
 | `skills/to-tickets/SKILL.md` | 11 | tracker sentence |
 | `skills/to-tickets/SKILL.md` | 60 | the tracker `/worfy:connect-project` configured |
-| `skills/to-tickets/SKILL.md` | 62 | the `Blocked by:` line of the header; the `## Done when` heading; the `## Waves` table of the spec |
+| `skills/to-tickets/SKILL.md` | 62 | the ticket files under the tickets root; the `Blocked by:` line of the header; the `## Done when` heading; the `## Waves` table of the spec |
 | `skills/to-tickets/SKILL.md` | 63 | no triage label |
 | `skills/to-tickets/SKILL.md` | 65-73 | the rule for a manual item: one owner step, `needs:`, preparation without the mark |
 | `skills/to-tickets/SKILL.md` | 83-87 | ticket header: `Type: task`, `Status: open`, `Blocked by:` |

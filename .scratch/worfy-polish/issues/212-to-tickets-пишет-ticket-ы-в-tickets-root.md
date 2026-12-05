@@ -1,7 +1,7 @@
 # 212 — `/worfy:to-tickets` пишет файлы Ticket-ов в tickets root, а не в `.scratch/` репозитория
 
 Type: task
-Status: open
+Status: claimed 2026-12-05T06:04Z
 Blocked by: 209
 Source: review PR #2653 (worfy-polish 209), раунд 3, находка вне diff; вердикт 2653-r3
 
