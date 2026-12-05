@@ -1,6 +1,6 @@
 // src/main/index.ts over a mocked `electron` module: the handlers it registers on ipcMain answer
 // only the renderer location the window loads (rendererEntry), not any frame that asks.
-import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, statSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { IpcMainInvokeEvent } from 'electron'
@@ -118,7 +118,9 @@ const startup: {
   stdioErrorListeners: number[]
   /** The word stores the first start wired (worfy-prompt-privacy ticket 05). */
   wordStores: { store: unknown; handlers: number }[]
-} = { pauseFollows: [], linkStarts: [], linkAfterWindow: false, schemes: [], served: [], servedBeforeWindow: false, policies: [], policyBeforeWindow: false, stdioErrorListeners: [], wordStores: [] }
+  /** The wired store is the app's one MaskingStore (appMaskingStore), so ticket 03 shares it instead of making another. */
+  sharedWordStore: boolean
+} = { pauseFollows: [], linkStarts: [], linkAfterWindow: false, schemes: [], served: [], servedBeforeWindow: false, policies: [], policyBeforeWindow: false, stdioErrorListeners: [], wordStores: [], sharedWordStore: false }
 
 const STDIO = [process.stdout, process.stderr]
 const dropListeners = (stream: NodeJS.WriteStream): number => stream.listeners('error').filter((listener) => listener === dropStdioError).length
@@ -141,10 +143,18 @@ afterAll(() => {
   if (originalResourcesPath) Object.defineProperty(process, 'resourcesPath', originalResourcesPath)
   else Reflect.deleteProperty(process, 'resourcesPath')
   removeTestTree(resources)
+  if (dataBefore === undefined) delete process.env.WORFY_DATA_DIR
+  else process.env.WORFY_DATA_DIR = dataBefore
+  removeTestTree(startData)
 })
+
+// The data folder of the first start: the Masking store it wires keeps its file there (worfy-prompt-privacy ticket 05).
+const startData = mkdtempSync(join(tmpdir(), 'worfy-wiring-start-data-'))
+const dataBefore = process.env.WORFY_DATA_DIR
 
 beforeAll(async () => {
   Object.defineProperty(process, 'resourcesPath', { value: resources, configurable: true, writable: true })
+  process.env.WORFY_DATA_DIR = startData
   link.startAppLink.mockImplementation(() => {
     link.handlersAtStart.push(electron.handlers.size)
     return Promise.resolve({})
@@ -161,6 +171,9 @@ beforeAll(async () => {
   startup.servedBeforeWindow =
     (electron.protocol.handle.mock.invocationCallOrder.at(-1) ?? Infinity) < (electron.createMainWindow.mock.invocationCallOrder[0] ?? -Infinity)
   startup.wordStores = [...wordStores.wired]
+  // The module index.ts loaded, before any vi.resetModules of this file.
+  const { appMaskingStore } = await import('../../src/main/masking/store')
+  startup.sharedWordStore = appMaskingStore() === wordStores.wired[0]?.store
   startup.linkStarts = link.startAppLink.mock.calls.map((args) => args[0])
   startup.pauseFollows = link.followAppLinkPauses.mock.calls
   startup.linkAfterWindow =
@@ -197,6 +210,18 @@ describe('the Masking store in src/main/index.ts (worfy-prompt-privacy ticket 05
     // By name: a later vi.resetModules of this file loads the class again, so identity would not hold.
     expect((startup.wordStores[0]?.store as object | undefined)?.constructor.name).toBe('MaskingStore')
     expect(startup.wordStores[0]?.handlers).toBe(0)
+    expect(startup.sharedWordStore).toBe(true)
+  })
+
+  it('the wired store writes the list to masking/store.json of the data folder, 0600, and a new store over that file reads it back', async () => {
+    const { MaskingStore, maskingFile } = await import('../../src/main/masking/store')
+    const store = startup.wordStores[0]?.store as InstanceType<typeof MaskingStore>
+    store.setWords('demo-00000001', ['Globex', 'Initech'])
+    const file = maskingFile(startData)
+    expect(existsSync(file)).toBe(true)
+    if (process.platform !== 'win32') expect(statSync(file).mode & 0o777).toBe(0o600)
+    // A restart: another instance over the file, as the next start makes.
+    expect(new MaskingStore(file).words('demo-00000001')).toStrictEqual(['Globex', 'Initech'])
   })
 })
 
