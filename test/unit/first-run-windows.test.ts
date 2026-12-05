@@ -600,7 +600,7 @@ describe('Limits from terminal (Windows)', () => {
     expect(checkOf(first.report, 'limits').status).toBe('ok')
     const written = readFileSync(settingsFile, 'utf8')
     const second = await actions(() => Promise.resolve(true)).run('limits-bridge')
-    expect(second).toMatchObject({ outcome: 'done', message: 'The status line already runs the bridge of this build' })
+    expect(second).toMatchObject({ outcome: 'done', message: 'The status line already runs the bridge in the Harness home' })
     expect(readFileSync(settingsFile, 'utf8')).toBe(written)
     expect(bridgeOf(statusLineCommandOf(written) ?? '')?.rest).toBe(" 'bash ~/.claude/statusline.sh'")
   })
@@ -611,6 +611,18 @@ describe('Limits from terminal (Windows)', () => {
     expect(row).toMatchObject({ status: 'warn', detail: 'statusLine runs a bridge other than the one in the Harness home', actions: [{ id: 'limits-bridge', label: 'Set up…' }] })
     const state = limitsBridgeState({ platform: 'win32', settingsFile, bridge, exists: existsSync })
     expect(state).toMatchObject({ kind: 'offer', command: `node '${bridge.replace(/\\/g, '/')}' 'bash x.sh'` })
+  })
+
+  it('no bridge in the Harness home yet, one in the app it is copied from: a Warning with "Set up…" (worfy-harness-standalone 04)', async () => {
+    settings({ type: 'command', command: `node 'C:/Program Files/worfy/resources/statusline-bridge.mjs' 'bash x.sh'` })
+    const source = 'C:\\Program Files\\worfy\\resources'
+    const home = 'C:\\Users\\someone\\.claude\\worfy-harness\\statusline-bridge.mjs'
+    const files = [`${GIT_CMD}\\git.exe`, GIT_BASH, PWSH, `${source}\\statusline-bridge.mjs`]
+    const row = checkOf(await runChecks(deps(WIN11, ALL, files, { limitsBridge: home, limitsBridgeSource: source })), 'limits')
+    expect(row).toMatchObject({ status: 'warn', detail: 'statusLine runs a bridge other than the one in the Harness home', actions: [{ id: 'limits-bridge', label: 'Set up…' }] })
+    // Without the app to copy from, nothing is offered that points at a missing file.
+    const none = checkOf(await runChecks(deps(WIN11, ALL, files, { limitsBridge: home })), 'limits')
+    expect(none).toMatchObject({ status: 'warn', hint: `This build has no ${home}`, actions: [] })
   })
 
   it('this build without its bridge file: a Warning without "Set up…", nothing offered that points at a missing file', async () => {

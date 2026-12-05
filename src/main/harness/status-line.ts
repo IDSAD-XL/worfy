@@ -5,7 +5,9 @@
 //
 // The bridge the command names lives in the Harness home, not in the app (worfy-harness-standalone
 // ticket 04): the .app ships it in its Resources, and placeBridge() copies it into <harnessHome>
-// right before worfy points `statusLine` at it. Removing the app then leaves the status line working:
+// right before worfy points `statusLine` at it, and refreshBridge() brings that copy up to the app's
+// at each start of a packaged build (an Update ships a new bridge). Removing the app then leaves the
+// status line working:
 // the bridge still runs the user's own command, and writes the Limits only into a data folder that
 // is there. A `statusLine` that runs the bridge inside an app (builds before that ticket) is a
 // bridge of another build, which the move form rewrites.
@@ -52,12 +54,13 @@ function bytesOf(path: string): Buffer | null {
  * Copies the bridge — its sh entry and its Node script — from `source` (the app's Resources) into
  * `home` (the Harness home), executable. Both are read first, so a missing one writes nothing. A
  * copy that already holds the same bytes is left alone; another is written beside its target and
- * renamed over it, so a status line that runs meanwhile never reads half a file. Throws when a file
- * cannot be read or written.
+ * renamed over it, so a status line that runs meanwhile never reads half a file. Returns how many
+ * files it wrote. Throws when a file cannot be read or written.
  */
-export function placeBridge(source: string, home: string): void {
+export function placeBridge(source: string, home: string): number {
   const files = [BRIDGE_ENTRY, BRIDGE_SCRIPT].map((name) => ({ name, bytes: readFileSync(join(source, name)) }))
   mkdirSync(home, { recursive: true })
+  let written = 0
   for (const { name, bytes } of files) {
     const target = join(home, name)
     if (bytesOf(target)?.equals(bytes) === true) continue
@@ -66,6 +69,7 @@ export function placeBridge(source: string, home: string): void {
       writeFileSync(tmp, bytes)
       chmodSync(tmp, 0o755)
       renameSync(tmp, target)
+      written += 1
     } catch (error) {
       try {
         unlinkSync(tmp)
@@ -74,6 +78,37 @@ export function placeBridge(source: string, home: string): void {
       }
       throw error
     }
+  }
+  return written
+}
+
+/** Where refreshBridge() reads the status line and finds the two copies of the bridge. */
+export interface RefreshBridgeOptions {
+  platform: NodeJS.Platform
+  /** Claude Code's settings.json. */
+  settingsFile: string
+  /** The bridge in the Harness home (bridgeFile()); null in a development build. */
+  bridge: string | null
+  /** The app's Resources, the copy of this build; null in a development build. */
+  source: string | null
+}
+
+/**
+ * Brings the copy of the bridge in the Harness home up to this build's (worfy-harness-standalone ticket
+ * 04, review round 1): an Update of the app ships a new bridge in its Resources, and the copy the status
+ * line runs would otherwise stay the old one for good. Only a copy the user's `statusLine` runs, and
+ * that is there, is replaced, and only when its bytes differ (placeBridge); a `statusLine` of the user's
+ * own or one that runs another bridge is never followed, and no copy is created. True when a file was
+ * written; false otherwise, also when anything failed: the status line keeps the copy it had.
+ */
+export function refreshBridge({ platform, settingsFile, bridge, source }: RefreshBridgeOptions): boolean {
+  if (bridge === null || source === null) return false
+  try {
+    const found = bridgeOf(statusLineCommandOf(readFileSync(settingsFile, 'utf8')) ?? '')
+    if (found === null || !samePath(platform, found.bridge, bridge) || bytesOf(bridge) === null) return false
+    return placeBridge(source, (platform === 'win32' ? win32 : posix).dirname(bridge)) > 0
+  } catch {
+    return false
   }
 }
 

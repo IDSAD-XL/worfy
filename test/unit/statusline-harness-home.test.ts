@@ -2,14 +2,15 @@
 // worfy writes runs <harnessHome>/statusline-bridge.sh (node '<harnessHome>/statusline-bridge.mjs'
 // on Windows), copied there from the app's Resources, so removing the app leaves the status line
 // working. A `statusLine` that runs the bridge inside an app is rewritten by the move form; a command
-// of the user's own, without a bridge, is never touched by it. Everything runs in a temporary
+// of the user's own, without a bridge, is never touched by it. After an Update the copy the status line
+// runs is brought up to the app's (refreshBridge, review round 1). Everything runs in a temporary
 // folder: no real ~/.claude and no real Harness home.
 import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, statSync, utimesSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { buildPlan, otherBuildBridge, type PlanOptions } from '../../src/main/harness/migrate/plan'
-import { BRIDGE_ENTRY, BRIDGE_SCRIPT, bridgeCommand, bridgeFile, limitsBridgeState, placeBridge } from '../../src/main/harness/status-line'
+import { BRIDGE_ENTRY, BRIDGE_SCRIPT, bridgeCommand, bridgeFile, limitsBridgeState, placeBridge, refreshBridge } from '../../src/main/harness/status-line'
 import { removeTestTree } from '../remove'
 
 const REPO = join(__dirname, '..', '..')
@@ -143,5 +144,46 @@ describe('placeBridge', () => {
   it('throws and writes nothing when the app has no bridge', () => {
     expect(() => placeBridge(join(root, 'gone'), harnessHome)).toThrow()
     expect(existsSync(harnessHome) ? readdirSync(harnessHome) : []).toEqual([])
+  })
+})
+
+describe('refreshBridge: the copy in the Harness home follows the app after an Update', () => {
+  const refresh = (source: string | null = resources): boolean => refreshBridge({ platform: PLATFORM, settingsFile, bridge: homeBridge(), source })
+  const stale = '// the bridge of an older build\n'
+
+  it('a statusLine that runs the copy in the Harness home: a copy that differs from the app is replaced, one that is the same is left alone', () => {
+    settings(bridgeCommand(PLATFORM, homeBridge(), ` '${USER_COMMAND}'`))
+    placeBridge(resources, harnessHome)
+    writeFileSync(join(harnessHome, BRIDGE_SCRIPT), stale)
+    expect(refresh()).toBe(true)
+    for (const name of [BRIDGE_ENTRY, BRIDGE_SCRIPT]) expect(readFileSync(join(harnessHome, name), 'utf8')).toBe(readFileSync(join(resources, name), 'utf8'))
+
+    const past = new Date('2026-01-01T00:00:00Z')
+    for (const name of [BRIDGE_ENTRY, BRIDGE_SCRIPT]) utimesSync(join(harnessHome, name), past, past)
+    expect(refresh()).toBe(false)
+    for (const name of [BRIDGE_ENTRY, BRIDGE_SCRIPT]) expect(statSync(join(harnessHome, name)).mtimeMs).toBe(past.getTime())
+    expect(readdirSync(harnessHome).sort()).toEqual([BRIDGE_SCRIPT, BRIDGE_ENTRY].sort())
+  })
+
+  it("a statusLine of the user's own, or one that runs the bridge inside the app: the stale copy is not touched", () => {
+    placeBridge(resources, harnessHome)
+    writeFileSync(join(harnessHome, BRIDGE_SCRIPT), stale)
+    for (const command of [USER_COMMAND, bridgeCommand(PLATFORM, appBridge(), ` '${USER_COMMAND}'`)]) {
+      settings(command)
+      expect(refresh(), command).toBe(false)
+      expect(readFileSync(join(harnessHome, BRIDGE_SCRIPT), 'utf8')).toBe(stale)
+    }
+  })
+
+  it('no copy in the Harness home, no settings.json, or no app to copy from: nothing is written', () => {
+    expect(refresh()).toBe(false)
+    settings(bridgeCommand(PLATFORM, homeBridge(), ` '${USER_COMMAND}'`))
+    expect(refresh()).toBe(false)
+    expect(existsSync(harnessHome)).toBe(false)
+    placeBridge(resources, harnessHome)
+    writeFileSync(join(harnessHome, BRIDGE_SCRIPT), stale)
+    expect(refresh(null)).toBe(false)
+    expect(refreshBridge({ platform: PLATFORM, settingsFile, bridge: null, source: resources })).toBe(false)
+    expect(readFileSync(join(harnessHome, BRIDGE_SCRIPT), 'utf8')).toBe(stale)
   })
 })

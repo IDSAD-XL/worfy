@@ -37,6 +37,7 @@ import { bundledHarnessVersion } from './harness/bundled'
 import { appAcceptance } from './ipc/acceptance'
 import { continueCutOffRuns, existingAutopilot } from './ipc/autopilot'
 import { liveSessionListeners, type LiveSessionsListener } from './ipc/claude-home'
+import { refreshLimitsBridge } from './ipc/first-run'
 import { sharedGateQueue } from './ipc/gate-queue'
 import { appPrInboxSource, startPrInbox } from './ipc/pr-inbox'
 import { startGettingStarted } from './ipc/getting-started'
@@ -213,6 +214,10 @@ function start(): void {
       // projects.masking.words.* never answer that the store is missing.
       useProjectWordStore(appMaskingStore())
       await inStep('registerIpc', () => registerIpc(ipcMain, { isTrustedSender: isAppUrl }))
+      // The status line bridge in the Harness home, brought up to this build's after an Update
+      // (worfy-harness-standalone ticket 04): packaged builds only, and only the copy the user's
+      // statusLine runs. Not a step that can fail the start: refreshBridge never throws.
+      refreshLimitsBridge()
       // Navigation, new windows and permissions for every page, the window and its Cards alike.
       // A Browser's <webview> attaches only on the partition of a Browser profile of a Project of
       // this Machine (worfy-browser ticket 03), read at each attach: a deleted profile's is refused.

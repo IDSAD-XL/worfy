@@ -34,7 +34,7 @@ import {
   type QmdHomes,
 } from '../harness/qmd'
 import { writeStatusLine } from '../harness/migrate/apply'
-import { limitsBridgeState, placeBridge } from '../harness/status-line'
+import { limitsBridgeState, placeBridge, refreshBridge } from '../harness/status-line'
 import type { HarnessStatus } from '../../shared/ipc/harness'
 import type { CheckId, FirstRunReport, RunnableAction } from '../../shared/ipc/first-run'
 import type { ProfileRun } from '../workflow/profile'
@@ -321,7 +321,11 @@ export class FirstRunActions {
     const { limits } = this.deps
     if (limits === undefined) return failed('this build does not set up the status line')
     const state = limitsBridgeState({ ...limits, exists: existsSync })
-    if (state.kind === 'bridged') return done('The status line already runs the bridge of this build')
+    if (state.kind === 'bridged') {
+      // The copy is brought up to this build's on the way, as at the start of the app (refreshBridge).
+      refreshBridge({ platform: limits.platform, settingsFile: limits.settingsFile, bridge: limits.bridge, source: limits.source ?? null })
+      return done('The status line already runs the bridge in the Harness home')
+    }
     if (state.kind === 'unavailable') return failed(state.reason)
     const confirmed = await this.deps.confirm({
       message: 'Send the Limits of Claude Code in a terminal to worfy?',

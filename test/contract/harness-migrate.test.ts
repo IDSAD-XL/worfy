@@ -23,12 +23,15 @@ import { claudeJsonPath, HARNESS_AGENTS, hasLegacyHarness, HARNESS_SKILLS, PERSO
 import { rewriteHarnessPaths } from '../../src/main/harness/migrate/profiles'
 import { applyOptions, backupDir, everything, fileId, findNode, git, hookCommands, makeSandbox, omit, pathWithoutClaude, plan, planOptions, posix, read, readJson, REPO, run, sandbox, selection, treeOf, useSandbox } from './harness-migrate-harness'
 import { ms } from '../time-scale'
+import { bridgeFile } from '../../src/main/harness/status-line'
+import { harnessHome } from '../../src/main/storage/paths'
 
 // The IPC module (src/main/ipc/harness-migration.ts) runs here without Electron: a dev build
 // (`app.isPackaged` false) whose dialog and installer are watched. hasLegacyHarness and the installer
 // stay the real ones, wrapped so a test can see whether they were called.
 const electron = vi.hoisted(() => ({
-  app: { isPackaged: false },
+  // `on`: src/main/ipc/first-run.ts listens for the window focus when it is imported.
+  app: { isPackaged: false, on: vi.fn() },
   BrowserWindow: { fromWebContents: () => null },
   dialog: { showMessageBox: vi.fn() },
 }))
@@ -839,6 +842,37 @@ describe('the IPC of a dev build on the real ~/.claude', () => {
       expect(electron.dialog.showMessageBox).not.toHaveBeenCalled()
     } finally {
       if (saved.WORFY_CLAUDE_HOME !== undefined) process.env.WORFY_CLAUDE_HOME = saved.WORFY_CLAUDE_HOME
+    }
+  })
+})
+
+// worfy-harness-standalone ticket 04: a packaged build names the bridge in the Harness home and copies
+// it from its Resources. Only paths are built: no file is read or written.
+describe('the IPC of a packaged build: the status line bridge in the Harness home', () => {
+  it('the move form and "Limits from terminal" name the bridge in harnessHome(env) and take it from process.resourcesPath', async () => {
+    // Paths that are never created: the functions only build paths.
+    const claudeHome = resolve('/worfy-hs04-packaged', '.claude')
+    const resources = resolve('/worfy-hs04-packaged', 'worfy.app', 'Contents', 'Resources')
+    const saved = { packaged: electron.app.isPackaged, resources: Object.getOwnPropertyDescriptor(process, 'resourcesPath'), WORFY_CLAUDE_HOME: process.env.WORFY_CLAUDE_HOME }
+    electron.app.isPackaged = true
+    Object.defineProperty(process, 'resourcesPath', { value: resources, configurable: true, writable: true })
+    process.env.WORFY_CLAUDE_HOME = claudeHome
+    try {
+      const home = harnessHome(process.env)
+      expect(home).toBe(join(claudeHome, 'worfy-harness'))
+      const { planOptions: ipcPlanOptions } = await import('../../src/main/ipc/harness-migration')
+      expect(ipcPlanOptions()).toMatchObject({ harnessHome: home, bridgeScript: bridgeFile(process.platform, home), bridgeSource: resources })
+      const { limitsBridgeDeps } = await import('../../src/main/ipc/first-run')
+      expect(limitsBridgeDeps()).toEqual({ settingsFile: join(claudeHome, 'settings.json'), bridge: bridgeFile(process.platform, home), source: resources, platform: process.platform })
+      electron.app.isPackaged = false
+      expect(ipcPlanOptions()).toMatchObject({ bridgeScript: null, bridgeSource: null })
+      expect(limitsBridgeDeps()).toMatchObject({ bridge: null, source: null })
+    } finally {
+      electron.app.isPackaged = saved.packaged
+      if (saved.resources === undefined) Reflect.deleteProperty(process, 'resourcesPath')
+      else Object.defineProperty(process, 'resourcesPath', saved.resources)
+      if (saved.WORFY_CLAUDE_HOME === undefined) delete process.env.WORFY_CLAUDE_HOME
+      else process.env.WORFY_CLAUDE_HOME = saved.WORFY_CLAUDE_HOME
     }
   })
 })

@@ -562,7 +562,7 @@ describe('the bridge in the Harness home', () => {
   it('a second set-up finds the bridge in the Harness home in place and writes nothing', async () => {
     await setUp()
     const written = readFileSync(settingsFile, 'utf8')
-    expect(await setUp()).toMatchObject({ outcome: 'done', message: 'The status line already runs the bridge of this build' })
+    expect(await setUp()).toMatchObject({ outcome: 'done', message: 'The status line already runs the bridge in the Harness home' })
     expect(readFileSync(settingsFile, 'utf8')).toBe(written)
   })
 })

@@ -285,6 +285,8 @@ The Session view's header shows the same share in its field **Week** ([Sessions]
 - **The script lives in the Harness home.** worfy copies it from the app into `~/.claude/worfy-harness/` and points the
   status line there, so removing the app leaves the status line working: the script still runs the user's own command. A
   status line that runs the copy inside the app, as earlier builds wrote it, is repointed by the Harness migration form.
+  Each start of the installed app replaces that copy with its own when they differ, so an Update brings a fixed script;
+  it never creates the copy and never follows a status line command of the user's own.
 - **One merge rule.** A newer update replaces the older one of the same window. An update without a reset time keeps a known reset
   still ahead, and one without a status keeps the known status within the same window: resets at most an hour apart.
 - **A window the plan does not have.** Only the usage request can say so: a window its answer gives as null is one the plan does
