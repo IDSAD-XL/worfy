@@ -141,17 +141,39 @@ Code: `src/main/schedules/run.ts:680-694` · key lines: 681, 687, 693
 - Риски и пробелы test-ов: точность `lastEventAt` — 30 секунд, в сторону «обрыв длиннее». Mutant-ы «закрытие при выходе
   как Error» и «`TOUCH_MS` `>=` → `>`» красные.
 
-## 6. Что сознательно не меняли
+## 6. Session run-а не попадает в live-sessions.json и до пометки
 
-- `live-sessions.ts`: Session run-а по-прежнему не получает записи, continuity.ts её не продолжает.
+Code: `src/main/agent/live-sessions.ts:284-288` · key lines: 288
+
+```ts
+      const session = this.deps.session(sessionId)
+      // An unattended Session on a Session Node is a scheduled run's from its first event, before the run can mark it
+      // (the registry tells this watcher before the run's own sink): never a record, or a restart would continue it as
+      // a person's, and its write would replace the file of the launch before (worfy-schedules ticket 16).
+      if (owner.kind === 'session-node' && session?.unattended === true) continue
+```
+
+- Что делает: unattended Session на Session Node не получает записи, помечена run-ом или ещё нет.
+- Почему здесь: review первого раунда — registry отдаёт событие наблюдателю раньше sink-а run-а
+  (`src/main/agent/session/registry.ts`), и `markRunSession` приходил позже первого `busy`.
+- Без него: продолженная Session run-а писалась бы как Session человека и переписывала файл прошлого запуска раньше,
+  чем его прочтёт continuity.ts; после падения в этот момент следующий старт продолжил бы её attended.
+- Требование: [Готово, когда](../issues/16-продолжение-run-а-после-перезапуска.md#готово-когда)
+- Риски и пробелы test-ов: правило держится на том, что unattended на Session Node бывает только scheduled run; отданная
+  человеку Session пишется снова лишь после `becomeAttended`. Mutant-ы «без проверки» и «проверка по Orchestrator-у»
+  красные.
+
+## 7. Что сознательно не меняли
+
+- `live-sessions.json` как запись run-а: запись run-а — его строка истории (ADR-0108, Amendment 2026-12-05).
 - Русский перевод feature pages (ADR-0088).
 
-## 7. Как проверено
+## 8. Как проверено
 
 - `node scripts/vitest-electron.mjs test/unit/schedule-scheduler.test.ts test/unit/schedule-run-outcome.test.ts
   test/unit/continuity-rules.test.ts` — до правки exit 1 (22 failed), после exit 0 (115 passed).
 - 37 файлов unit и contract test-ов затронутых модулей — exit 0 (972 passed, 15 skipped).
-- 12 mutant-ов — все красные.
+- 12 mutant-ов — все красные; второй раунд: 3 mutant-а — красные, 23 файла test-ов — 533 passed.
 - `pnpm typecheck`, `pnpm lint` (с `check-feature-docs` и `evidence-check --changed`) — exit 0.
 
 ## Проверить себя

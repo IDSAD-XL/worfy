@@ -43,8 +43,10 @@ run-а»; Ticket 06, «Итог», пункт «Перезапуск (ADR-0108)�
 - [ ] Обрыв до часа — Session run-а продолжается unattended, с политикой run-а; дольше часа, живой прежний процесс или
       неизвестные побочные эффекты — Interrupted с уведомлением; 2 часа — от первого старта. Test-ы, красные до правки.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/schedule-scheduler.test.ts test/unit/schedule-run-outcome.test.ts test/unit/continuity-rules.test.ts` exit 0 (115 passed; 22 new tests red before the change; 12 mutants killed, the 1-hour and 2-hour boundaries and a second run of the date among them) · mac - · 2f532b042bde08ecf88751063dd2ba751cc89a62
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs` over 23 test files of the touched modules exit 0 (533 passed; round 2) · mac - · 1bc3e6e05a1e1e634f83c70e88c517f8c62baa72
 - [ ] Session человека продолжается continuity.ts как раньше; Session run-а — никогда attended.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/continuity.test.ts test/contract/app-orchestrators-continue.test.ts test/contract/app-orchestrators-pause.test.ts test/contract/update-restart-continuity.test.ts test/unit/live-sessions.test.ts test/contract/live-sessions.test.ts test/unit/schedule-run-outcome.test.ts` exit 0 (person Sessions as before; a run continues only with scheduleLaunch, unattended) · mac - · 2f532b042bde08ecf88751063dd2ba751cc89a62
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/live-sessions.test.ts test/unit/schedule-run-outcome.test.ts` exit 0 (round 2: a resumed run Session never gets a record before it is marked, red before the fix; a failure while quitting leaves the line cut off; mutants R2-M1..M3 red) · mac - · 1bc3e6e05a1e1e634f83c70e88c517f8c62baa72
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0; `ci-ok` зелёный на head PR.
 
 ## Итог
@@ -102,6 +104,21 @@ Test-ы: 22 новых test-а в `schedule-scheduler`, `schedule-run-outcome` �
 - **Причина перезапуска** (`update`) в сообщении продолжения run-а не называется: оно говорит просто о перезапуске.
 - Порядок: продолжение ждёт в очереди планировщика до дат; ожидание прежнего процесса (до ~10 с) задерживает старт
   других Schedule-ов того же запуска.
+
+Второй раунд (review REJECTED):
+
+- **Session run-а в `live-sessions.json`.** Registry отдаёт событие наблюдателю раньше sink-а run-а. Поэтому продолженная
+  (и новая) Session run-а в состоянии `busy` успевала попасть в записи как Session человека до `markRunSession` и
+  переписать файл прошлого запуска раньше, чем его прочтёт continuity.ts. Теперь `LiveSessions.records` не пишет
+  unattended Session на Session Node вовсе: такая Session бывает только у scheduled run-а. Отданная человеку Session
+  становится attended (`becomeAttended`) и снова получает запись. Test был красным до правки.
+- **Сбой Session при выходе.** Test на `state: error` при `departing() = true`: строка остаётся без исхода.
+- **Текст строки истории** Interrupted (`src/renderer/schedules/words.ts`) — тот же, что у уведомления. Комментарий схемы
+  `interrupted` перечисляет причины.
+- **ADR-0108** — Amendment 2026-12-05: запись run-а лежит в строке истории, и выход оставляет строку без исхода до
+  следующего старта.
+- Mutant-ы раунда: «unattended Session Node снова пишется», «проверка без вида Node», «сбой при выходе — Error» —
+  красные. 23 файла test-ов затронутых модулей — 533 passed.
 
 Осталось: `pnpm test` целиком и `ci-ok` — CI. Ручной перезапуск приложения посреди run-а не проверялся (без запуска
 Electron по брифу).
