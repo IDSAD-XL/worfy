@@ -137,3 +137,14 @@ is ready. Then stop. The next wave comes from worfy Autopilot or the
 Ответ: да: `stateOf` считает Ticket с `donePending` done для тех, кого он блокирует.
 
 Строки: `harness/bin/wave-brief:108`
+
+## 7. Что нашёл review и что осталось
+
+> VERIFIED
+>
+> Narrow check of a CI fix (not a review round), head 1e0318c49 (rebased on main a44c2844b), delta 0e4551880..1e0318c49 checked by me. CI run 47471600602 on the round-2 head was red on harness/bin/tests/plugin-neutral.test.sh (linux-tests 3/4, windows harness-scripts 1/2): «bare ticket numbers» in three lines of harness/bin/tests/wave-brief.test.sh (:160, :210, :357), the literal expected commands `/worfy:epic-wave tickets 06, 07 of epic e`, `… 02 of epic q`, `… 03 of epic mr`. The fix changes only that test file: two helpers, `wave_cmd` (printf of the command form) and `has_cmd` (`grep -qxF` of that exact whole line in the `## Next wave` section), replace the three literal checks — the same exact whole-line match as before; the regex form check and the one-line count stay. No exception added; wave-brief and step-5-report.md unchanged. A mutant (numbers joined by «,» without a space) is red in two checks.
+>
+> Implementer's checks: plugin-neutral.test.sh exit 1 before (3 lines), exit 0 after (38 passed); wave-brief.test.sh exit 0 (53); agents-text.test.sh exit 0 (661); pnpm install --frozen-lockfile exit 0; pnpm lint exit 0; story-check exit 0. The round-2 verdict stands.
+>
+> Review depth: medium — ticket «Кто:» line
+> Review tokens: not measured

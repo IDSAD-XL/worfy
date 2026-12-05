@@ -1,7 +1,7 @@
 # 210 — `ticket block --waits` пишет owner, team и agent строчными
 
 Type: task
-Status: claimed 2026-12-05T03:12Z
+Status: done 2026-12-05T07:05Z
 PR: #2656
 Branch: worfy-polish/210
 Blocked by: None — can start immediately
@@ -39,12 +39,16 @@ Ticket-а [worfy-project-panel 02](../../worfy-project-panel/issues/02-кого-
 - [ ] Shell test, красный до правки: `ticket block … --waits Team`, `--waits AGENT` и `--waits Owner` пишут `Waits: team`,
   `Waits: agent` и `Waits: owner`; `--waits "Mac mini"` пишет `Waits: Mac mini`.
   - evidence: test-run pass · `bash harness/bin/tests/ticket-header.test.sh` exit 0 · mac - · 2386358667047b0e63e08f525004e4e2c637ef36
+  - evidence: review pass · PR #2656 · - - · 0bc993d57a026bd3f813040dc4d77cbe2a4aa6be
 - [ ] Shell test: пустой `--waits`, `--waits` с переносом строки и `--waits` не с `block` отказывают, как раньше.
   - evidence: test-run pass · `bash harness/bin/tests/ticket-header.test.sh` exit 0 · mac - · 2386358667047b0e63e08f525004e4e2c637ef36
+  - evidence: review pass · PR #2656 · - - · 0bc993d57a026bd3f813040dc4d77cbe2a4aa6be
 - [ ] `harness/bin/TICKETS.md` называет запись трёх слов строчными.
   - evidence: commit pass · worfy-polish/210: ticket block --waits writes owner, team and agent in lower case · - - · 2386358667047b0e63e08f525004e4e2c637ef36
+  - evidence: review pass · PR #2656 · - - · 0bc993d57a026bd3f813040dc4d77cbe2a4aa6be
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0; `ci-ok` зелёный на head PR.
   - evidence: test-run pass · `pnpm lint` exit 0, `pnpm typecheck` exit 0 · mac - · 2386358667047b0e63e08f525004e4e2c637ef36
+  - evidence: ci-check pass · https://github.com/IDSAD-XL/worfy/actions/runs/47473057225/job/145532276406 · ci - · 0bc993d57a026bd3f813040dc4d77cbe2a4aa6be
 
 ## Итог
 

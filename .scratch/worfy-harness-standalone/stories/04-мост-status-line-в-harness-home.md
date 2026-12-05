@@ -228,3 +228,14 @@ Code: `src/main/harness/migrate/apply.ts:422-428` · key lines: 425, 426
 4. Почему форма переноса не трогает `statusLine` с командой пользователя без моста?
    - Ответ: строка status line строится только при `found !== null`, то есть когда команда запускает мост.
    - Строки: `src/main/harness/migrate/plan.ts:436-447`
+
+## 10. Что нашёл review и что осталось
+
+> VERIFIED
+>
+> Round 3 of worfy-harness-standalone 04 (narrow, the delta 07c1cc67b..dff5c4ca0), two lenses (correctness, tests). Both round-2 findings are fixed: `limitsBridgeDeps` and `refreshLimitsBridge` moved to src/main/harness/status-line-app.ts, which computes no dataRoot() or path at import (its transitive imports — node:path, electron, storage/paths, ./status-line, node:os, src/shared/paths.ts — hold constants, regexes, a zod schema and `let currentBuildKind` only); index.ts imports only that module and calls it after registerIpc (:220); ipc/first-run.ts is lazy again (only `import.meta.glob` in registerIpc and a dynamic import in vendors/claude/account.ts:32). The new test/contract/main-status-line-wiring.test.ts (:100,:106) checks the copy is refreshed once after the IPC handlers are registered and that ipc/first-run is evaluated only after setBuildKind; the mutants «no start-up call» and «static import of ipc/first-run back» are red, the length of the recorded events catches zero or two calls. The round-2 low is closed too: a second «Set up…» brings a stale copy up to the app (statusline-bridge.test.ts, red without refreshBridge); the .sh/.mjs sentence in «Итог» and the story is now exact.
+>
+> Mutants: tests 3/3 red. Commands (reviewers, head dff5c4ca0): vitest-electron main-status-line-wiring, statusline-harness-home, statusline-bridge, harness-migrate, first-run-windows exit 0 (166 passed, 3 skipped); pnpm typecheck exit 0. Implementer: 51 unit+contract files exit 0 (1598 passed) incl. main-archive-wiring, main-ipc-wiring, startup-failure; pnpm lint exit 0; story-check exit 0.
+>
+> Review depth: medium — ticket «Кто:» line
+> Review tokens: 271070

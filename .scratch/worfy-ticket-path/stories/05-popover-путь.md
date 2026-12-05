@@ -251,3 +251,29 @@ Code: `src/renderer/canvas/ticket-card.ts:305-310` · key lines: 309
 3. Почему popover, открытый с серого `↺` Ticket-а в Done, не закрывается, когда приходит счёт возвратов?
    - Ответ: обе кнопки — `TicketPathPopover` в одной позиции дерева; React сохраняет его состояние, меняется только кнопка.
    - Строки: `src/renderer/pipeline/Stepper.tsx:203-240`
+
+## 9. Что нашёл review и что осталось
+
+> VERIFIED
+>
+> Round 2 of PR #2658 (worfy-ticket-path/05, the path popover), head 5e0cb3d89, both lenses.
+> - r1 item 1 fixed: hover keeps the background and adds a border; contrast 5.1:1 light, 8.4:1 dark; the flag is 14 px again (`stepper.css:131-139`); a mutant restoring the old hover fails 2 contrast tests.
+> - r1 item 2 fixed: `nokey` on the flag buttons (`Stepper.tsx:210`, `:230`) and the popover (`TicketPath.tsx:213`); mutants without either fail `ticket-path-popover.test.tsx:381`.
+> - r1 item 3 fixed: `KEEP_FROM_NODE` (`Stepper.tsx:68`); a mutant without `stopPropagation` fails `:368`; the e2e checks the Node gets no `selected` class.
+> - r1 item 4 fixed: a grey ↺ «Show the path» on a Done card (`Stepper.tsx:221`); nothing is read while closed; `ticketPath.get` on open, then «Reading…»; no render loop; an open popover stays open when ↺ becomes ↺N (a mutant forcing a remount fails `:321`); the card height reserves the button (`ticket-card.ts:309`, mutant fails `ticket-card.test.tsx:839`).
+> - Lows fixed: `current` without Done (mutant fails `:202`), `readableReason` (`:258`), `h3` title.
+> Noted (low, not blocking): `docs/features/workflow.md:403-407` says the grey ↺ is on a Done Ticket whose path was not read — it is also there when the path was read with 0 returns; `ticket-card.ts:309` reserves by the Ticket status while the button follows the Done Stage of the Pipeline (differs only for a Pipeline without Closing).
+> Ran: touched unit tests 97/97 exit 0; typecheck exit 0; story-check exit 0; 7 mutants red; trees clean.
+>
+> Review depth: medium — ticket «Кто:» line
+> Review tokens: 298518
+
+Code: `docs/features/workflow.md:403-407` · key lines: 403
+
+```md
+**The path of a Ticket.** On a Ticket's Card the stepper's `↺3` — or `↺` while the path is not read yet — is a button. A
+Ticket in Done whose path worfy has not read (after a restart only Tickets in work are read) has a grey `↺` in the
+colours of done instead, labelled `Show the path` for a screen reader; once read with returns it shows `↺3`. A click,
+or Enter or Space on the button, opens the popover `Path of <epic>/<NN>` on the Card, over the Nodes next to it,
+without selecting the Node; keys pressed in the popover do not select or move the Node either:
+```
