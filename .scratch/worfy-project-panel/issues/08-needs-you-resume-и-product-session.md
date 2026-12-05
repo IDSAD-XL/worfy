@@ -1,7 +1,8 @@
 # 08: Needs you — Resume и Product Session: Run, Session, side effects, Schedule
 
 Type: task
-Status: claimed 2026-12-05T14:46Z
+Status: done 2026-12-05T16:39Z
+PR: #2678
 Branch: worfy-project-panel/08
 Blocked by: 07
 Source: [spec.md](../spec.md), «Ticket-ы», 08 и строка под списком («Старт ждёт Ticket 8»); «Решено советником»
@@ -55,21 +56,28 @@ Session ждёт»; «Schedule»); решения владельца Q44, Q51, Q
 - [ ] Component test: прерванный перезапуском Run — Resume и Discard из панели вызывают те же каналы, что строка на
       Canvas.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/project-panel-resume.test.tsx` exit 0 · mac - · faa60a9efe5c1bf91e3eec904aaf66f4926b3be7
+  - evidence: review pass · PR #2678 · - - · 0af2f074fc9e64f4cebe774263d6b36a22db7219
 - [ ] Component test: Run со сбоем — причина словами, «Start again…» открывает окно Start Autopilot, Dismiss убирает
       просьбу и переживает перезапуск; Stop владельцем просьбы не даёт.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/project-panel-resume.test.tsx test/contract/asks-hub.test.ts` exit 0 · mac - · faa60a9efe5c1bf91e3eec904aaf66f4926b3be7
+  - evidence: review pass · PR #2678 · - - · 0af2f074fc9e64f4cebe774263d6b36a22db7219
 - [ ] Component test: Session в `error` и Session, прерванная перезапуском, — сообщение или Continue уходят в эту
       Session.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/project-panel-resume.test.tsx test/contract/asks-hub.test.ts` exit 0 · mac - · faa60a9efe5c1bf91e3eec904aaf66f4926b3be7
+  - evidence: review pass · PR #2678 · - - · 0af2f074fc9e64f4cebe774263d6b36a22db7219
 - [ ] Component test: «Checked, include» у Ticket-а с «unknown side effects» возвращает его в Run.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/project-panel-resume.test.tsx` exit 0 · mac - · faa60a9efe5c1bf91e3eec904aaf66f4926b3be7
+  - evidence: review pass · PR #2678 · - - · 0af2f074fc9e64f4cebe774263d6b36a22db7219
 - [ ] Component test: Schedule на паузе после трёх ошибок и Schedule, ждущий Accept, ведут в вид Schedules.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/project-panel-resume.test.tsx` exit 0 · mac - · faa60a9efe5c1bf91e3eec904aaf66f4926b3be7
+  - evidence: review pass · PR #2678 · - - · 0af2f074fc9e64f4cebe774263d6b36a22db7219
 - [ ] Component test: Product Session, которая ждёт владельца, — просьба Answer; пока работает её Subagent — просьбы
       нет.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/project-panel-resume.test.tsx test/contract/asks-hub.test.ts` exit 0 · mac - · faa60a9efe5c1bf91e3eec904aaf66f4926b3be7
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/asks-hub.test.ts test/unit/project-panel-resume.test.tsx` exit 0 · mac - · 8eed9ee0a803d8b09ec0b7c455df339895d4c66f
+  - evidence: review pass · PR #2678 · - - · 0af2f074fc9e64f4cebe774263d6b36a22db7219
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0; `ci-ok` зелёный на head PR.
+  - evidence: ci-check pass · https://github.com/IDSAD-XL/worfy/actions/runs/47535793209/job/145727089843 · ci - · 0af2f074fc9e64f4cebe774263d6b36a22db7219
 
 ## Итог
 

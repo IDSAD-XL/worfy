@@ -232,3 +232,49 @@ Code: `test/e2e/frame-budget.spec.ts:378-386` · key lines: 381,382,384,386
 3. Почему `watchInWindow` не может вызвать `overlaps` или другую функцию модуля?
    - Ответ: Playwright отправляет функцию в окно её текстом; имена вне её тела там не определены, и вызов упадёт.
    - Строки: `test/e2e/frame-budget.ts:300-314`
+
+## 9. Что нашёл review и что осталось
+
+> VERIFIED
+>
+> Round 2 (delta 5b4b3162c..862aef219). The med finding of round 1 is fixed: the fake observer (`test/unit/frame-budget.test.ts:347`) delivers entries only after `observe({ type: 'long-animation-frame' })`; mutant "no observe" → 3 of 36 red. `takeRecords()` before `disconnect()` has its own test. The main-side wrapper passes `this` and every argument on (`test/e2e/frame-budget.ts:355`), wraps only the measured window (`test/e2e/frame-budget.spec.ts:315`), sees every event (all go through `emit`, `src/main/ipc/index.ts:221`), adds only `startsWith` + `push` per send, and `sentInMain` restores the original `send`; mutant "send not restored" is red. The window listens only to `agent.event`, so no payload is copied per channel in the renderer.
+>
+> Not blocking (low):
+> - `test/unit/frame-budget.test.ts:470` — the fake `webContents.send` keeps only the channel name: mutants "payload dropped" and "`this` dropped" survive the unit tests (the macOS e2e would catch both).
+>
+> Lens spec (round 1): VERIFIED — item 1 measurement present; budget 200 ms, timeouts and the judge unchanged.
+>
+> Commands: `node scripts/vitest-electron.mjs test/unit/frame-budget.test.ts` — exit 0, 36/36; `pnpm typecheck` — exit 0; eslint on 3 files — exit 0.
+>
+> Review depth: medium — the ticket
+> Review tokens: 111997
+
+Code: `test/unit/frame-budget.test.ts:347-347` · key lines: 347
+
+```ts
+          return {
+```
+
+Code: `test/e2e/frame-budget.ts:355-355` · key lines: 355
+
+```ts
+    own.call(this, channel, ...args)
+```
+
+Code: `test/e2e/frame-budget.spec.ts:315-315` · key lines: 315
+
+```ts
+    const measured = await app.browserWindow(window)
+```
+
+Code: `src/main/ipc/index.ts:221-221` · key lines: 221
+
+```ts
+  target.send(IPC_CHANNEL_PREFIX + definition.name, parsed.data)
+```
+
+Code: `test/unit/frame-budget.test.ts:470-470` · key lines: 470
+
+```ts
+    function fakeBrowserWindow() {
+```

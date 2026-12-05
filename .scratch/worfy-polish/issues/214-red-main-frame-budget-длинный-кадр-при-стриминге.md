@@ -1,7 +1,8 @@
 # 214 — Красный `main`: e2e бюджета кадров при стриминге Session ловит одиночный кадр 200–700 ms
 
 Type: bug
-Status: claimed 2026-12-05T15:18Z
+Status: done 2026-12-05T16:39Z
+PR: #2680
 Branch: worfy-polish/214
 Blocked by: —
 Source: Orchestrator 2026-12-05, красный `main` дважды. Push run 47511646109 на 1b2b736dc и push run 47531026889 на
@@ -56,11 +57,15 @@ contract test, 469635698 — панель Needs you). Сценарий расш�
 ## Готово, когда
 
 - [ ] Причина длинного кадра названа в «Итог» с доказательством (лог CI, trace или test, который её воспроизводит).
+  - evidence: review pass · PR #2680 · - - · 862aef219cb313976e15d40c884175489d71a564
 - [ ] Исправление в коде; unit или component test на исправленное место, красный до правки.
+  - evidence: review pass · PR #2680 · - - · 862aef219cb313976e15d40c884175489d71a564
 - [ ] Бюджет 200 ms и timeout-ы test-а не изменены.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/frame-budget.test.ts` exit 0 (33 tests; judgeFrames still red past 200 ms, the diff leaves FRAME_BUDGET and test.setTimeout alone) · mac - · 2e01b6524
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/frame-budget.test.ts` exit 0 (36 tests; judgeFrames still red past 200 ms, the diff leaves FRAME_BUDGET and test.setTimeout alone) · mac - · 58237c7af
+  - evidence: review pass · PR #2680 · - - · 862aef219cb313976e15d40c884175489d71a564
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0; `ci-ok` зелёный на head PR.
+  - evidence: ci-check pass · https://github.com/IDSAD-XL/worfy/actions/runs/47537989955/job/145732627560 · ci - · 862aef219cb313976e15d40c884175489d71a564
 
 ## Итог
 
