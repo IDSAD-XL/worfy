@@ -341,16 +341,16 @@ describe('what came in a slow frame (worfy-polish ticket 214)', () => {
     const samples = [
       sample(-200, [[1, 'Browser', 10], [2, 'Tab', 20], [3, 'GPU', 30]]),
       // The last sample at or before the frame's start, and the first at or after its end: 500 ms apart.
-      sample(-50, [[1, 'Browser', 10], [2, 'Tab', 20], [3, 'GPU', 30], [4, 'Utility', 1], [9, 'Utility', 5]]),
-      sample(200, [[1, 'Browser', 10.01], [2, 'Tab', 20.05], [3, 'GPU', 30.2], [4, 'Utility', 1], [9, 'Utility', 5]]),
-      sample(450, [[1, 'Browser', 10.025], [2, 'Tab', 20.1], [3, 'GPU', 30.45], [4, 'Utility', 1.005], [5, 'Utility', 7]]),
+      sample(-50, [[1, 'Browser', 10], [2, 'Tab', 20], [6, 'Tab', 3], [3, 'GPU', 30], [4, 'Utility', 1], [9, 'Utility', 5]]),
+      sample(200, [[1, 'Browser', 10.01], [2, 'Tab', 20.05], [6, 'Tab', 3.02], [3, 'GPU', 30.2], [4, 'Utility', 1], [9, 'Utility', 5]]),
+      sample(450, [[1, 'Browser', 10.025], [2, 'Tab', 20.1], [6, 'Tab', 3.05], [3, 'GPU', 30.45], [4, 'Utility', 1.005], [5, 'Utility', 7]]),
       sample(600, [[1, 'Browser', 99], [2, 'Tab', 99], [3, 'GPU', 99]]),
     ]
 
     it('names the CPU each kind of process used over the samples around the frame, the busiest first; 100 % is one core', () => {
       const [line] = slowFrameLines([frame], { events: [], longFrames: [], mainBlocks: [], cpu: samples })
-      // gpu 0.45 s of 0.5 s, renderer 0.1 s, main 0.025 s; utility: only pid 4 lived through both samples.
-      expect(line).toMatch(/; main: no block over 200 ms; cpu over the 500 ms around it: gpu 90 %, renderer 20 %, main 5 %, utility 1 %$/)
+      // gpu 0.45 s of 0.5 s, renderer 0.1 s and 0.05 s of two processes, main 0.025 s; utility: only pid 4 lived through both samples.
+      expect(line).toMatch(/; main: no block over 200 ms; cpu over the 500 ms around it: gpu 90 %, renderer 30 %, main 5 %, utility 1 %$/)
     })
 
     it('says so when the samples do not reach around the frame, and says nothing of the CPU when it was not watched', () => {

@@ -183,10 +183,11 @@ export function frameLine(name: string, stats: FrameStats, durationMs: number): 
 // waited for another process. Every time is milliseconds since the epoch, so the renderer's and main's line up.
 //
 // Run 47560449178 showed the other case too: long animation frames of 130–330 ms with a blocking time of 0 ms, a render
-// of at most 25 ms and no script. A blocking time of 0 means no task of the renderer's thread ran 50 ms or more, so no
-// script and no garbage collection pause of that thread (it runs inside a task) made the frame long; the thread waited.
-// To name what for, main also samples the CPU of every process (watchCpuInMain) and each slow frame tells the share
-// of main, the renderer and the GPU process around it.
+// of at most 25 ms and no script. A blocking time of 0 means only that no single task of the renderer's thread ran
+// 50 ms or more: many shorter tasks, scripts under 5 ms and garbage collection steps give it too. To tell those from a
+// wait for another process, main also samples the CPU of every process (watchCpuInMain) and each slow frame tells the
+// share of main, the renderer and the GPU process around it. Run 47567562966 answered: in slow frames the renderer
+// process used 21–211 % of a core and the GPU process 1–14 %, so the renderer was busy, not waiting for the GPU.
 
 /** A frame from this long on is told of one by one: the budget is 200 ms, and the frames between show what grows into one. */
 export const SLOW_FRAME_MS = 100
@@ -263,19 +264,20 @@ export interface CpuSample {
 }
 
 /**
- * How often main samples the CPU of the processes while the streaming run is measured. A slow frame is 100 ms or more,
- * so the two samples around it are at most two intervals longer than the frame.
+ * How often main samples the CPU of the processes while the streaming run is measured; the two samples around a slow
+ * frame are at most two intervals longer than the frame. Every 100 ms at first (run 47567562966); 250 ms since, so the
+ * sampling, which runs on main's thread, costs less while it still tells a busy renderer from a busy GPU process.
  */
-export const CPU_SAMPLE_MS = 100
+export const CPU_SAMPLE_MS = 250
 
 const PROCESS_NAMES: Readonly<Record<string, string>> = { Browser: 'main', Tab: 'renderer', GPU: 'gpu' }
 
 /**
  * The CPU each kind of process used between the last sample at or before the frame's start and the first at or
  * after its end, as a share of that time: 100 % is one core. Only a process that lived through both samples counts.
- * A slow frame whose renderer thread was idle (a long animation frame with no blocking and no script) waited for
- * something else: a busy GPU process, a busy renderer compositor or raster thread (the renderer's CPU beside an idle
- * main thread of it), or nothing busy at all, a frame that was not asked for.
+ * A slow frame with no long task of the renderer's thread (a long animation frame with no blocking and no script)
+ * reads by it: a busy GPU process; a busy renderer, that is short tasks of its thread or its compositor and raster
+ * threads; or nothing busy at all, a frame that was not asked for.
  */
 function cpuIn(frame: SlowFrame, samples: readonly CpuSample[]): string {
   const before = samples.filter((each) => each.at <= frame.startAt).at(-1)
