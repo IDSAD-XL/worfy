@@ -43,7 +43,56 @@ Source: [spec.md](../spec.md), «Ticket-ы», 5; «Решение», пункт 
 
 - [ ] Component test-ы: ряд Stages с временем и попытками, у CI — запуски и красные; дуги со счётом; список попыток с
       причинами; «новый commit · причина неизвестна»; «≈».
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/ticket-path-popover.test.tsx` exit 0 · mac - · 09902ad99205fa5ac0fba544b60ce2b2187cd0e1
 - [ ] Component test: Ticket в Done — индикатор чтения, потом путь.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/ticket-path-popover.test.tsx` exit 0 · mac - · 09902ad99205fa5ac0fba544b60ce2b2187cd0e1
 - [ ] axe без нарушений; popover открывается с клавиатуры; Stages и причины есть текстом.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/ticket-path-popover.test.tsx test/unit/ticket-stepper.test.tsx test/unit/ticket-card.test.tsx` exit 0 · mac - · 09902ad99205fa5ac0fba544b60ce2b2187cd0e1
 - [ ] e2e: popover «путь» открывается в Node поверх соседних Node-ов, по образцу e2e popover-а «N sessions».
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0; `ci-ok` зелёный на head PR.
+
+## Итог
+
+Popover «путь» — новый компонент `src/renderer/pipeline/TicketPath.tsx` и `ticket-path.css`:
+
+- Нажатие. Флаг Stepper-а на карточке (`Stepper.tsx`, проп `path`) — теперь `<button>` и trigger popover-а kit-а
+  с `inNode`, как «N sessions»: щелчок, Enter или Space открывают «Path of `<epic>/<NN>`». Клик по флагу не доходит до
+  Node (`stopPropagation`, класс `nodrag`): Node не выделяется и не уходит в focus mode. Подпись для screen reader-а —
+  «3 returns to an earlier Stage: show the path». Без пропа `path` (Pipeline board и все прочие места) флаг остаётся
+  меткой `role="img"`, как раньше. `TicketNode.tsx` передаёт `path` — проект, Epic, номер и заголовок Ticket-а.
+- Данные. При каждом открытии popover спрашивает `ticketPath.get` и слушает `ticketPath.changed` только своего
+  Project-а и своего Ticket-а (`<epic>/<NN>`). Ответ `reading` (Ticket в Done, который reader ещё не держит) — строка
+  `role="status"` «Reading the path of `<epic>/<NN>`…», пока main не пришлёт путь. Путь, пришедший событием раньше
+  ответа `reading`, этим ответом не затирается. Закрытый popover содержимого не рисует, поэтому каждое открытие читает
+  заново. Пока он открыт, он держит Project открытым для reader-а (`useTicketReturns`), чтобы путь, прочитанный по
+  запросу, дошёл до окна. Linked machine идёт тем же путём: оба канала `project`/`read`, `renderer/ipc.ts` направляет их
+  на Machine окна.
+- Вид — вариант A прототипа без вкладки Graph. Строка под заголовком: число возвратов (и сколько без известной причины),
+  время от первого события, текущая Stage и попытка или `done`. Ниже — ряд Stages с дугами `StageRowView` Ticket-а 02. Под ним
+  список «Attempts»: `#N`, Stage, у CI — запуски и красные, время, `≈` у приблизительного; возврат стоит под попыткой,
+  которую он закончил: «back to `<Stage>` · `<причина>`», в том числе «new commit · reason unknown». Ошибки источников
+  (`problems`) — списком под путём; путь, который не прочитан, — `role="alert"` с причиной.
+- `StageRow.tsx`: у Stage с `ci` под попытками строка «N runs, M red». В Run history у Stage spans `ci` всегда `null`,
+  поэтому там ничего не меняется.
+- Feature page `docs/features/workflow.md` (английская): абзац «The path of a Ticket» и подпись флага на карточке.
+  Русский перевод — Ticket 07.
+- Test-ы: `test/unit/ticket-path-popover.test.tsx` (13: ряд, дуги, попытки, «≈», «причина неизвестна», Done с
+  индикатором, чужой Ticket и Project, повторное открытие, ошибка, клавиатура, axe), карточка — в
+  `test/unit/ticket-stepper.test.tsx`; подписи флага в `test/unit/ticket-card.test.tsx` обновлены под кнопку. e2e
+  `test/e2e/ticket-path-popover.spec.ts` (щелчок и Enter, popover поверх соседних Node-ов и внутри окна, фокус внутри, Esc
+  возвращает фокус на флаг) локально не запускался — только в CI, поэтому у пункта 4 нет строки evidence.
+
+Выбор, где Ticket молчит:
+
+- Popover открывает и голый `↺` (Ticket в rework, путь ещё не прочитан): иначе до первого чтения нажимать было бы не на
+  что. Ticket в Done без флага (путь не читался с запуска worfy) popover-а не открывает — места нажатия нет.
+- Время строки под заголовком — от начала первой попытки до конца последней; `≈`, если приблизительна одна из этих двух
+  границ.
+- Возврат относится к последней попытке, начавшейся строго раньше его времени.
+- Ширина popover-а — по содержимому, от 360 до 760 px в пределах окна, чтобы ряд Stages реже прокручивался.
+
+Файлы вне «Где в коде»: `src/renderer/pipeline/TicketPath.tsx` и `ticket-path.css` (новые),
+`src/renderer/pipeline/stepper.css`, `src/renderer/flight-recorder/StageRow.tsx` и `stage-row.css` (запуски CI),
+`docs/features/workflow.md`, `test/unit/ticket-path-popover.test.tsx`, `test/unit/ticket-stepper.test.tsx`,
+`test/unit/ticket-card.test.tsx`, `test/e2e/ticket-path-popover.spec.ts` (новый, по образцу `layers-popover.spec.ts`:
+в том файле нет Pipeline и `gh`, без которых флага нет).
