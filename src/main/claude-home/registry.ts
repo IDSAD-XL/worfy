@@ -494,11 +494,20 @@ async function headAndTail(
   }
 }
 
-/** A Session's title as the lists show it: on one line, at most MAX_TITLE characters, a cut one ending in «…». Codex's titles too (vendors/codex/history.ts). */
-export const oneLineTitle = (text: string): string => {
+/**
+ * A Session's title as the lists show it: on one line, at most MAX_TITLE characters, a cut one ending in «…», `cut`
+ * making the cut (one that never splits a placeholder, for a masked title). The history keeps the title whole
+ * (wholeTitle), Codex's too (vendors/codex/history.ts): the handlers cut it here after masking it for a Linked machine
+ * (src/main/ipc/claude-home.ts, search.ts), so a value the cut would split is masked whole first (worfy-prompt-privacy
+ * ticket 10).
+ */
+export const oneLineTitle = (text: string, cut: (line: string, max: number) => string = (line, max) => line.slice(0, max)): string => {
   const line = collapse(text)
-  return line.length > MAX_TITLE ? `${line.slice(0, MAX_TITLE - 1)}…` : line
+  return line.length > MAX_TITLE ? `${cut(line, MAX_TITLE - 1)}…` : line
 }
+
+/** A Session's title on one line, whole: its whitespace collapsed, as the masker knows a value too (HistoryMasker). */
+export const wholeTitle = (text: string): string => collapse(text)
 
 function lastString(list: readonly Record<string, unknown>[], type: string | undefined, field: string): string | undefined {
   for (let index = list.length - 1; index >= 0; index -= 1) {
@@ -598,7 +607,7 @@ async function historyEntry(path: string, sessionId: string): Promise<ReadEntry 
     firstPrompt(head)
   const entry = dropUndefined<HistoryRecord>({
     sessionId,
-    title: title === undefined ? undefined : oneLineTitle(title),
+    title: title === undefined ? undefined : wholeTitle(title),
     firstAt: firstString(head, 'timestamp'),
     lastAt: lastString(tail, undefined, 'timestamp') ?? lastString(head, undefined, 'timestamp'),
     cwd: firstString(head, 'cwd') ?? (await startCwd(path)),

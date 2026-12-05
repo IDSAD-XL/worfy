@@ -19,7 +19,7 @@
 // the Project — one the last list of the Project's Codex Sessions named (sessions-on-canvas.ts), so no
 // Codex starts for a Claude Session. worfy writes nothing into CODEX_HOME (ADR-0005).
 import { existsSync } from 'node:fs'
-import { flattenSubagents, summaryLine, type SubagentInfo, type SubagentStatus } from '../../../shared/transcript/subagents'
+import { flattenSubagents, type SubagentInfo, type SubagentStatus } from '../../../shared/transcript/subagents'
 import { findVerdict } from '../../../shared/workflow/verdict.mjs'
 import { appCodexStarter, CODEX_ASK_TIMEOUT_MS, codexHomeOf, withCodex, type CodexAsk, type StartCodex } from './account'
 import { THREAD_PAGE, THREAD_PAGES } from './history'
@@ -116,6 +116,9 @@ function seenIn(items: readonly ThreadItem[], seen: Map<string, Seen> = new Map(
   return seen
 }
 
+/** A text as it is; null for none or only whitespace. */
+const wholeText = (text: string | null | undefined): string | null => (typeof text === 'string' && text.trim() !== '' ? text : null)
+
 const itemsOf = (thread: Thread): ThreadItem[] => (thread.turns ?? []).flatMap((turn) => turn.items)
 
 /** The last turn of the thread was interrupted: a Subagent it left running was cut off with it. */
@@ -158,10 +161,12 @@ export function codexSubagentTree(root: Thread, threads: readonly Thread[], item
     else if (status === 'running' && cutOff && parentOf(thread) === root.id) status = 'interrupted'
     const startedAt = known?.startedAt ?? thread.createdAt * 1000
     const endedAt = status === 'running' ? null : (known?.status === status ? known.endedAt : null) ?? thread.updatedAt * 1000
-    // A reviewer's verdict is its first line that starts with VERIFIED or REJECTED (src/shared/workflow/verdict.mjs):
-    // a lead-in before it is dropped from the summary too.
+    // A reviewer's verdict is its first line that starts with VERIFIED or REJECTED (src/shared/workflow/verdict.mjs).
+    // The task and the answer stay whole: src/main/ipc/claude-home.ts masks them for a Linked machine and only then
+    // makes the lines the tree shows of them (the answer's after a lead-in before its verdict), so no value changes
+    // its spelling before masking (worfy-prompt-privacy ticket 10).
     const found = findVerdict(known?.message ?? null)
-    const summary = summaryLine(found?.text ?? known?.message ?? null)
+    const summary = wholeText(known?.message)
     infos.set(childId, {
       id: `agent:${childId}`,
       agentId: childId,
@@ -170,7 +175,7 @@ export function codexSubagentTree(root: Thread, threads: readonly Thread[], item
       name: thread.agentNickname ?? null,
       subagentType: thread.agentRole ?? null,
       model: known?.model ?? thread.model ?? null,
-      description: summaryLine(thread.preview),
+      description: wholeText(thread.preview),
       status,
       // A Codex Subagent runs beside its parent, which waits for it with a tool of its own.
       background: true,

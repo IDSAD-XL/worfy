@@ -4,6 +4,7 @@
 // that starts with one of them sends. The app-server itself is the contract test's
 // (test/contract/codex-history.test.ts, test/contract/codex-session.test.ts).
 import { describe, expect, it } from 'vitest'
+import { oneLineTitle } from '../../src/main/claude-home/registry'
 import { codexCommandOf, codexSlashCommands, CODEX_BUILT_IN_COMMANDS, slashName } from '../../src/main/vendors/codex/commands'
 import { codexHistorySessions, codexTranscript } from '../../src/main/vendors/codex/history'
 import type { Thread } from '../../src/main/vendors/codex/protocol/ts/v2/Thread'
@@ -96,7 +97,9 @@ describe('the past Sessions of a Project, from thread/list', () => {
     ])
   })
 
-  it('cuts a long first message as a Claude Session\'s title is cut: one line, at most 200 characters, «…» at the end (worfy-polish 51)', () => {
+  // The lists cut it as a Claude Session's title is cut — one line, at most 200 characters, «…» at the end (worfy-polish
+  // 51) — after masking it for a Linked machine (oneLineTitle in src/main/ipc/claude-home.ts, worfy-prompt-privacy 10).
+  it('gives a long first message as the title on one line and whole, for the lists to cut it as a Claude Session\'s title', () => {
     const sentence = 'Create the folder /tmp/acc if it does not exist and tell me what is there.'
     const preview = `${sentence}\n\n${sentence} ${sentence} ${sentence}`
     const [long, named] = codexHistorySessions(
@@ -104,9 +107,8 @@ describe('the past Sessions of a Project, from thread/list', () => {
       '/p',
       'linux',
     )
-    expect(long?.title).toHaveLength(200)
-    expect(long?.title).toBe(`${[sentence, sentence, sentence].join(' ')}`.slice(0, 199) + '…')
-    expect(long?.title).not.toContain('\n')
+    expect(long?.title).toBe([sentence, sentence, sentence, sentence].join(' '))
+    expect(oneLineTitle(long?.title ?? '')).toBe(`${[sentence, sentence, sentence].join(' ')}`.slice(0, 199) + '…')
     expect(named?.title).toBe('Two lines')
   })
 })
