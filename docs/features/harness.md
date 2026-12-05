@@ -136,13 +136,20 @@ own install:
 - The log has a line with the source when the state first finds it, and one with the choice: `replacing … the user chose
   Replace` or `kept … the user chose not to replace it`.
 
+When only the marketplace was added by hand and the plugin is not installed from it, the state is not installed with
+that source: the row fails as `not installed, the marketplace from <source>`, names the command that installs the
+plugin from it, and offers Replace. Replace asks first in the same way, then runs `claude plugin marketplace add
+<plugin folder>` and `claude plugin install worfy@worfy-harness --scope user`. The install after an Update or a roll
+back of the Stable copy never replaces such a marketplace: it installs nothing, and the log says why.
+
 Without the plugin folder, the state runs `claude` only when Claude Code's record of its marketplaces
-(`plugins/known_marketplaces.json` in the Claude home) names `worfy-harness`. A Claude Code that cannot list its
-marketplaces leaves the refusal above in place.
+(`plugins/known_marketplaces.json` in the Claude home) names `worfy-harness`. With the folder there, a Claude Code that
+cannot list its marketplaces leaves the refusal above in place.
 
 **After an Update or a roll back of the Stable copy there is no second dialog.** The press of "Restart now" or "Roll
 back" was the consent to that copy's Harness. At the first start of the new copy, worfy installs its Harness when the
-installed one is outdated or missing, through the same installer and commands as above. It does so once: the record of
+installed one is outdated or missing, through the same installer and commands as above, but never over a marketplace
+`worfy-harness` [added by hand](#a-harness-installed-by-hand). It does so once: the record of
 the restart is marked as used first, so a failed install is not tried again until the user presses the button. A
 failure is the usual error state with Retry, and the Update state marks it for a notice. An install started from the
 version popover at that moment is shared, and Cancel in its dialog leaves the Harness as it was. When the copy that starts is not the one

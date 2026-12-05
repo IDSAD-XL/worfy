@@ -21,8 +21,12 @@ export const harnessStepSchema = z.enum(['copy', 'marketplace add', 'install', '
 export type HarnessStep = z.infer<typeof harnessStepSchema>
 
 export const harnessStateSchema = z.discriminatedUnion('kind', [
-  /** No copy in <harnessHome>/plugin/, or Claude Code does not list the plugin. */
-  z.object({ kind: z.literal('not-installed') }),
+  /**
+   * No copy in <harnessHome>/plugin/, or Claude Code does not list the plugin. With `source`: the
+   * marketplace `worfy-harness` was added by hand from there (worfy-harness-standalone ticket 06), and
+   * an install replaces it only after the dialog — never the one after an Update.
+   */
+  z.object({ kind: z.literal('not-installed'), source: z.string().optional() }),
   /**
    * The copy and the plugin Claude Code lists carry the version of this build. With `source`: Claude
    * Code installs the plugin from a marketplace `worfy-harness` that is not worfy's copy — GitHub

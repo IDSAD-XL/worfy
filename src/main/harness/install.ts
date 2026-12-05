@@ -18,9 +18,11 @@
 //
 // A Harness installed by hand (worfy-harness-standalone ticket 06): the marketplace `worfy-harness`
 // from GitHub (ADR-0122) or from a clone, whose plugin carries the commit's SHA, not a build version.
-// When the plugin Claude Code lists carries a version that is not a build version, the marketplace
-// list says where `worfy-harness` comes from; a source other than <harnessHome>/plugin is the user's
-// own install. It is `installed` with its `source`, never a broken install, and worfy does not
+// When the plugin Claude Code lists carries a version that is not a build version — or no plugin is
+// listed and Claude Code records a marketplace `worfy-harness` — the marketplace list says where
+// `worfy-harness` comes from; a source other than <harnessHome>/plugin is the user's own install. It
+// is `installed` with its `source` (`not-installed` with it when only the marketplace was added by
+// hand), never a broken install, and worfy does not
 // replace it on its own: the plan points the marketplace at the copy again (`marketplace add`, which
 // Claude Code takes as a new source for the same name) and updates the plugin, only after the
 // dialog; its answer — Replace or keep — goes into the log. Without the plugin folder the state runs
@@ -258,7 +260,10 @@ interface Facts {
   dependencies: HarnessDependency[]
   /** Every id the same `plugin list` named; empty when it was not asked. */
   listed: ReadonlySet<string>
-  /** foreignSourceOf the marketplace `worfy-harness` when `entry` carries no build version; null when it is worfy's copy, or not asked or not read. */
+  /**
+   * foreignSourceOf the marketplace `worfy-harness` when `entry` carries no build version, or when there is no
+   * `entry` and Claude Code records that marketplace; null when it is worfy's copy, or not asked or not read.
+   */
   foreign: string | null
   /** The marketplace list when it was read for `foreign`, so a plan reads it once. */
   marketplaces?: MarketplaceList
@@ -510,12 +515,19 @@ function claudeConfirmationText(plan: InstallPlan): { button: string; message: s
   }
   if (plan.foreign !== undefined) {
     // A Harness installed by hand (worfy-harness-standalone ticket 06): its version is a commit, so no "from → to".
-    const installed = plan.from === null ? '' : ` ${plan.from}`
+    if (plan.from === null) {
+      // Only the marketplace was added by hand; the plugin is not installed from it.
+      lines.unshift(
+        `The marketplace ${HARNESS_MARKETPLACE} points at ${plan.foreign}, not at worfy's copy: it was added by hand, and the plugin ${HARNESS_PLUGIN_ID} is not installed. Replace points it at ${plan.pluginDir} and installs the Harness of this build. Cancel keeps the marketplace as it is: worfy changes nothing.`,
+        '',
+      )
+      return { button: 'Replace', message: `Replace the marketplace ${HARNESS_MARKETPLACE} from ${plan.foreign} with this build's Harness ${plan.to}?`, detail: lines.join('\n') }
+    }
     lines.unshift(
-      `Claude Code installs the plugin ${HARNESS_PLUGIN_ID}${installed} from ${plan.foreign}, not from worfy's copy: it was installed by hand. Replace points the marketplace ${HARNESS_MARKETPLACE} at ${plan.pluginDir} and puts the Harness of this build in its place. Cancel keeps your installation as it is: worfy changes nothing.`,
+      `Claude Code installs the plugin ${HARNESS_PLUGIN_ID} ${plan.from} from ${plan.foreign}, not from worfy's copy: it was installed by hand. Replace points the marketplace ${HARNESS_MARKETPLACE} at ${plan.pluginDir} and puts the Harness of this build in its place. Cancel keeps your installation as it is: worfy changes nothing.`,
       '',
     )
-    return { button: 'Replace', message: `Replace the worfy Harness${installed} from ${plan.foreign} with this build's ${plan.to}?`, detail: lines.join('\n') }
+    return { button: 'Replace', message: `Replace the worfy Harness ${plan.from} from ${plan.foreign} with this build's ${plan.to}?`, detail: lines.join('\n') }
   }
   // The copy in the folder and the version Claude Code lists both count: they differ after a failed `plugin update`.
   const installed = [plan.folder, plan.from]
@@ -698,8 +710,9 @@ export class HarnessInstaller {
     const agreed = await confirm(plan)
     if (plan.foreign !== undefined) {
       // The user's choice about a Harness installed by hand goes into the log either way (worfy-harness-standalone ticket 06).
-      const what = `${HARNESS_PLUGIN_ID}${plan.from === null ? '' : ` ${plan.from}`} from ${plan.foreign}`
-      console.info(agreed ? `[harness] replacing ${what} with this build's ${plan.to}: the user chose Replace` : `[harness] kept ${what}: the user chose not to replace it`)
+      // A Cancel in the dialog, or an install that does not ask (after an Update), which never replaces it.
+      const what = plan.from === null ? `the marketplace ${HARNESS_MARKETPLACE} from ${plan.foreign}` : `${HARNESS_PLUGIN_ID} ${plan.from} from ${plan.foreign}`
+      console.info(agreed ? `[harness] replacing ${what} with this build's ${plan.to}: the user chose Replace` : `[harness] kept ${what}: not replaced without the user's consent`)
     }
     if (!agreed) return { outcome: 'declined', status: await stateNow() }
 
@@ -853,7 +866,8 @@ export class HarnessInstaller {
     const bundled = manifestVersion(this.options.bundledDir)
     const folder = existsSync(this.pluginDir) ? manifestVersion(this.pluginDir) : undefined
     const setAside = folder === undefined ? this.setAside() : null
-    if (folder === undefined && !always && !this.marketplaceRecorded()) {
+    const recorded = this.marketplaceRecorded()
+    if (folder === undefined && !always && !recorded) {
       return { bundled, folder, entry: null, setAside, dependencies: this.unchecked(), listed: new Set(), foreign: null }
     }
     const list = await this.listed()
@@ -864,8 +878,10 @@ export class HarnessInstaller {
     })
     const entry = list.get(HARNESS_PLUGIN_ID) ?? null
     const facts: Facts = { bundled, folder, entry, setAside, dependencies, listed: new Set(list.keys()), foreign: null }
-    // A build version is worfy's own install; anything else may be a Harness installed by hand.
-    if (entry === null || (entry.version !== null && HARNESS_VERSION.test(entry.version))) return facts
+    // A build version is worfy's own install; anything else may be a Harness installed by hand. Without the
+    // plugin, a marketplace `worfy-harness` Claude Code records may be one added by hand too (`marketplace add`
+    // of a clone or of GitHub, the plugin not installed yet): the install would point it at the copy.
+    if (entry === null ? !recorded : entry.version !== null && HARNESS_VERSION.test(entry.version)) return facts
     const marketplaces = await this.marketplaces()
     const own = marketplaces.entries?.find(({ name }) => name === HARNESS_MARKETPLACE)
     return { ...facts, marketplaces, foreign: own === undefined ? null : foreignSourceOf(own, this.pluginDir) }
@@ -1001,8 +1017,11 @@ export class HarnessInstaller {
   }
 
   /** Logs that Claude Code installs a Harness by hand (worfy-harness-standalone ticket 06); a state read again logs the same one once. */
-  private logForeign(foreign: string, version: string | null): void {
-    const line = `[harness] Claude Code installs ${HARNESS_PLUGIN_ID}${version === null ? '' : ` ${version}`} from ${foreign}, not from worfy's copy in ${this.pluginDir}: worfy does not replace it without asking`
+  private logForeign(foreign: string, entry: PluginEntry | null): void {
+    const line =
+      entry === null
+        ? `[harness] the marketplace ${HARNESS_MARKETPLACE} points at ${foreign}, not at worfy's copy in ${this.pluginDir}, and ${HARNESS_PLUGIN_ID} is not installed: worfy does not replace it without asking`
+        : `[harness] Claude Code installs ${HARNESS_PLUGIN_ID}${entry.version === null ? '' : ` ${entry.version}`} from ${foreign}, not from worfy's copy in ${this.pluginDir}: worfy does not replace it without asking`
     if (line === this.loggedForeign) return
     this.loggedForeign = line
     console.info(line)
@@ -1015,9 +1034,11 @@ export class HarnessInstaller {
       this.logRefusal(refusal, false)
       return { kind: 'error', step: 'copy', reason: refusal }
     }
-    if (entry !== null && foreign !== null) {
+    if (foreign !== null) {
       // Installed by hand: its own dependencies are its own, and Claude Code reports a broken one in `errors`.
-      this.logForeign(foreign, entry.version)
+      // Only the marketplace added by hand: not installed, with the source the install would replace.
+      this.logForeign(foreign, entry)
+      if (entry === null) return { kind: 'not-installed', source: foreign }
       if (entry.errors.length > 0) return { kind: 'error', step: 'install', reason: entry.errors.join('\n') }
       return { kind: 'installed', version: entry.version ?? '', enabled: entry.enabled, source: foreign }
     }
@@ -1076,6 +1097,7 @@ export class HarnessInstaller {
         ['plugin', 'update', HARNESS_PLUGIN_ID, '--scope', 'user'],
       ]
     } else if (entry === null) {
+      // A marketplace added by hand (`foreign`) is pointed at the copy by the same `marketplace add`; the plan names it.
       commands = [
         ['plugin', 'marketplace', 'add', this.pluginDir],
         ['plugin', 'install', HARNESS_PLUGIN_ID, '--scope', 'user'],
@@ -1095,7 +1117,7 @@ export class HarnessInstaller {
         dependencyCommands,
         commands,
         legacyHarness: this.legacyHarness(),
-        ...(entry !== null && facts.foreign !== null ? { foreign: facts.foreign } : {}),
+        ...(facts.foreign !== null ? { foreign: facts.foreign } : {}),
       },
       marketplacesUnread,
     }

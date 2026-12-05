@@ -1,10 +1,14 @@
 // worfy-harness-standalone ticket 06: a Harness installed by hand — from GitHub (ADR-0122) or from a
 // clone — carries the commit's SHA as its version, not a build version, and that is not a broken
 // install: the Harness row of First run is ok and offers Replace, and worfy names where it came from.
+import { mkdirSync, mkdtempSync, realpathSync, symlinkSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { harnessCheck } from '../../src/main/first-run/checks'
 import { foreignSourceOf } from '../../src/main/harness/install'
 import type { HarnessState, HarnessStatus } from '../../src/shared/ipc/harness'
+import { removeTestTree } from '../remove'
 
 const BUILD = '0.4.0+abc1234'
 const SHA = '0123456789ab'
@@ -33,6 +37,12 @@ describe('the Harness row of a Harness installed by hand', () => {
     expect(answer.detail).toBe(`${SHA} from GitHub IDSAD-XL/worfy, disabled`)
   })
 
+  it('only the marketplace added by hand: not installed, naming the source, with the command to install from it and Replace', async () => {
+    const answer = await row({ kind: 'not-installed', source: 'GitHub IDSAD-XL/worfy' })
+    expect(answer).toMatchObject({ status: 'fail', detail: 'not installed, the marketplace from GitHub IDSAD-XL/worfy', command: 'claude plugin install worfy@worfy-harness --scope user', actions: [{ id: 'harness-install', label: 'Replace' }] })
+    expect(answer.hint).toContain(`Replace puts the Harness of this build (${BUILD}) in its place`)
+  })
+
   it('worfy\'s own install keeps its row: the version alone', async () => {
     const answer = await row({ kind: 'installed', version: BUILD, enabled: true })
     expect(answer).toMatchObject({ status: 'ok', detail: BUILD, actions: [] })
@@ -48,6 +58,20 @@ describe('foreignSourceOf: where `worfy-harness` comes from when it is not worfy
   it('on Windows the same folder in another case is worfy\'s own; elsewhere it is another folder', () => {
     expect(foreignSourceOf({ name: 'worfy-harness', source: 'directory', path: 'D:\\Data\\Worfy-Harness\\plugin' }, 'd:\\data\\worfy-harness\\plugin', 'win32')).toBeNull()
     expect(foreignSourceOf({ name: 'worfy-harness', source: 'directory', path: '/Srv/worfy/plugin' }, '/srv/worfy/plugin', 'linux')).toBe('the folder /Srv/worfy/plugin')
+  })
+
+  it('a link to worfy\'s copy is worfy\'s copy: the real paths are compared', () => {
+    const root = realpathSync(mkdtempSync(join(tmpdir(), 'worfy-foreign-source-')))
+    try {
+      const plugin = join(root, 'plugin')
+      mkdirSync(plugin)
+      const link = join(root, 'link')
+      symlinkSync(plugin, link, process.platform === 'win32' ? 'junction' : 'dir')
+      expect(foreignSourceOf({ name: 'worfy-harness', source: 'directory', path: link }, plugin)).toBeNull()
+      expect(foreignSourceOf({ name: 'worfy-harness', source: 'directory', path: root }, plugin)).toBe(`the folder ${root}`)
+    } finally {
+      removeTestTree(root)
+    }
   })
 
   it('names each other source as Claude Code lists it', () => {
