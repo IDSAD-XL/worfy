@@ -1566,7 +1566,43 @@ describe('harness/bin/machine-check prints the lines of these checks', () => {
     return rows
   }
 
-  const cases: { name: string; tools: string[]; env?: Record<string, string> }[] = [
+  /** What a scripted stand-in answers to one call. */
+  interface Answer {
+    stdout?: string
+    stderr?: string
+    code: number
+  }
+  type Answers = Record<string, Answer>
+
+  /**
+   * Puts the stand-in `name` on the PATH that answers each call from `answers`, keyed by its arguments
+   * (`--version`, `auth status`); another call exits 2. A Node script, started by a `/bin/sh` file
+   * (a `.cmd` one on Windows) with the tests' node, so it runs with the PATH left to the checks.
+   */
+  function scriptedTool(name: string, answers: Answers): void {
+    const script = join(root, `${name}-scripted.mjs`)
+    writeFileSync(
+      script,
+      [
+        `const answer = ${JSON.stringify(answers)}[process.argv.slice(2).join(' ')]`,
+        "if (answer === undefined) { process.stderr.write('scripted stand-in: unsupported\\n'); process.exitCode = 2 }",
+        "else { process.stdout.write(answer.stdout ?? ''); process.stderr.write(answer.stderr ?? ''); process.exitCode = answer.code }",
+        '',
+      ].join('\n'),
+    )
+    if (WINDOWS) {
+      writeFileSync(join(bin, `${name}.cmd`), `@"${NODE}" "${script}" %*\r\n`)
+    } else {
+      writeFileSync(join(bin, name), `#!/bin/sh\nexec "${NODE}" "${script}" "$@"\n`)
+      chmodSync(join(bin, name), 0o755)
+    }
+  }
+
+  const GH_VERSION: Answer = { stdout: 'gh version 2.62.0 (2024-11-14)\n', code: 0 }
+  /** gh whose `auth status` prints `text` and exits `code`. */
+  const ghStatus = (text: string, code: number): Answers => ({ '--version': GH_VERSION, 'auth status': { stdout: text, code } })
+
+  const cases: { name: string; tools: string[]; env?: Record<string, string>; scripted?: Record<string, Answers> }[] = [
     { name: 'every tool, gh signed in', tools: ALL_TOOLS },
     { name: 'without jq', tools: ['claude', 'gh', 'node', 'git'] },
     { name: 'without gh', tools: ['claude', 'node', 'jq', 'git'] },
@@ -1576,10 +1612,42 @@ describe('harness/bin/machine-check prints the lines of these checks', () => {
     { name: 'gh not signed in', tools: ALL_TOOLS, env: { FAKE_GH_ACCOUNT: '' } },
     { name: 'an older Claude Code', tools: ALL_TOOLS, env: { FAKE_CLAUDE_VERSION: '2.1.300' } },
     { name: 'without Claude Code', tools: ['gh', 'node', 'jq', 'git'] },
+    {
+      name: 'a working GH_TOKEN over a stored account',
+      tools: ALL_TOOLS,
+      scripted: {
+        gh: ghStatus(
+          'github.com\n  ✓ Logged in to github.com account alice (GH_TOKEN)\n  - Active account: true\n  ✓ Logged in to github.com account bob (keyring)\n  - Active account: false\n',
+          0,
+        ),
+      },
+    },
+    {
+      name: 'a GH_TOKEN that does not work, over a stored account',
+      tools: ALL_TOOLS,
+      scripted: {
+        gh: ghStatus(
+          'github.com\n  X Failed to log in to github.com using token (GH_TOKEN)\n  - Active account: true\n  - The token in GH_TOKEN is invalid.\n  ✓ Logged in to github.com account bob (keyring)\n  - Active account: false\n',
+          1,
+        ),
+      },
+    },
+    { name: 'GitHub did not answer in time for GH_TOKEN', tools: ALL_TOOLS, scripted: { gh: ghStatus('github.com\n  X Timeout trying to log in to github.com using token (GH_TOKEN)\n  - Active account: true\n', 1) } },
+    {
+      name: "the token of gh's active account does not work",
+      tools: ALL_TOOLS,
+      scripted: { gh: ghStatus('github.com\n  X Failed to log in to github.com account alice (keyring)\n  - Active account: true\n  - The token in keyring is invalid.\n', 1) },
+    },
+    { name: "GitHub did not answer in time for gh's active account", tools: ALL_TOOLS, scripted: { gh: ghStatus('github.com\n  X Timeout trying to log in to github.com account alice (keyring)\n  - Active account: true\n', 1) } },
+    { name: 'jq --version exits 3', tools: ALL_TOOLS, scripted: { jq: { '--version': { stderr: 'jq: error: cannot load its library\n', code: 3 } } } },
+    { name: 'node --version exits 3', tools: ALL_TOOLS, scripted: { node: { '--version': { stderr: 'node: bad option\n', code: 3 } } } },
+    { name: 'claude --version prints no version', tools: ALL_TOOLS, scripted: { claude: { '--version': { stdout: 'Claude Code\n', code: 0 } } } },
+    { name: 'claude --version exits 1', tools: ALL_TOOLS, scripted: { claude: { '--version': { stderr: 'claude: cannot start\n', code: 1 } } } },
   ]
 
-  it.each(cases)('$name: the same lines as the screen', async ({ tools: names, env: extra }) => {
-    tools(...names)
+  it.each(cases)('$name: the same lines as the screen', async ({ name, tools: names, env: extra, scripted = {} }) => {
+    tools(...names.filter((each) => !(each in scripted)))
+    for (const [each, answers] of Object.entries(scripted)) scriptedTool(each, answers)
     const env = loginEnv({ FAKE_CLAUDE_VERSION: OLDEST_CLAUDE, ...extra })
     const system = { platform: process.platform, release: osRelease(), arch: osArch() }
     const report = await runChecks(deps(env, { system, bundledClaudeCodeVersion: OLDEST_CLAUDE }))
@@ -1605,5 +1673,7 @@ describe('harness/bin/machine-check prints the lines of these checks', () => {
       }
     }
     expect(run.status).toBe(script.some((row) => row.status === 'fail' || row.status === 'unknown') ? 1 : 0)
+    // A row that could not be checked makes the machine not ready, as a failed one does.
+    if (name.includes('did not answer in time')) expect([script.find((row) => row.title === 'GitHub accounts')?.status, run.status]).toEqual(['unknown', 1])
   })
 })

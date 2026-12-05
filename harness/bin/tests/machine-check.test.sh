@@ -7,7 +7,8 @@
 #   - every tool there and gh signed in: exit 0, every row ok, the "Ready" line;
 #   - without jq: exit 1, the jq row fails with the install command (on Windows jq only warns, as on the
 #     first-run screen, and the exit is 0);
-#   - gh not signed in: exit 1, the "GitHub accounts" row fails with `gh auth login`;
+#   - gh not signed in: exit 1, the "GitHub accounts" row fails with `gh auth login`; GitHub did not
+#     answer in time: exit 1, the row is unknown;
 #   - Claude Code older than the one the Harness is checked on, or missing: exit 1, with `claude update`
 #     for the older one; node older than 22: exit 1;
 #   - the runs write nothing: not into HOME, the work folder, the temporary folder, bin/ or the real home;
@@ -47,6 +48,10 @@ printf "git stand-in: unsupported: %s\n" "$*" >&2; exit 2'
 stub gh 'case "$1 $2" in
   "--version "*) printf "gh version 2.62.0 (2024-11-14)\n"; exit 0 ;;
   "auth status")
+    if [ -n "${FAKE_GH_TIMEOUT:-}" ]; then
+      printf "github.com\n  X Timeout trying to log in to github.com account %s (keyring)\n  - Active account: true\n" "$FAKE_GH_TIMEOUT"
+      exit 1
+    fi
     if [ -n "${FAKE_GH_ACCOUNT:-}" ]; then
       printf "github.com\n  ✓ Logged in to github.com account %s (keyring)\n  - Active account: true\n" "$FAKE_GH_ACCOUNT"
       exit 0
@@ -126,6 +131,13 @@ if [ "$rc" = 1 ] && has "fail    GitHub accounts: not signed in to any GitHub ho
     && has "Not ready: 1 check failed (GitHub accounts)."; then
     ok "gh not signed in: exit 1, the GitHub accounts row fails with gh auth login"
 else bad "gh not signed in: exit $rc"; show; fi
+
+# 3b. GitHub did not answer in time: the row could not be checked, and that is not ready either.
+run FAKE_GH_TIMEOUT=alice
+if [ "$rc" = 1 ] && has "unknown GitHub accounts: Couldn't check: GitHub did not answer in time for alice" \
+    && has "Not ready: 1 could not be checked (GitHub accounts)." && ! has "fail"; then
+    ok "GitHub did not answer in time: exit 1, the GitHub accounts row unknown"
+else bad "GitHub did not answer in time: exit $rc"; show; fi
 
 # 4. An older Claude Code, and none.
 run FAKE_CLAUDE_VERSION=2.1.300
