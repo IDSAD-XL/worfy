@@ -3,8 +3,9 @@
 // one on the PATH of the "login shell" environment handed to the checks: a tool left out is not
 // installed. HOME, the Claude home, the Harness home and the Project folder are temporary too, and
 // the tools log their calls outside them, so a test can tell that the checks wrote nothing.
+import { spawnSync } from 'node:child_process'
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, statSync, symlinkSync, writeFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
+import { arch as osArch, release as osRelease, tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { FirstRunActions, type Confirmation } from '../../src/main/first-run/actions'
@@ -1522,5 +1523,87 @@ describe('askAccount: the Claude Code query of the sign-in check', () => {
     started(q)
     await tick(10)
     expect(q.closes).toBe(1)
+  })
+})
+
+// worfy-harness-standalone ticket 07: harness/bin/machine-check, the check of the machine without the
+// app, prints the rows of this screen for the tools it checks. Both run on the same stand-ins and the
+// same environment, on this machine's system, and every line of the script must be the screen's: the
+// title, the detail, the hint and the command. Two differences are the script's by design. Its tools
+// are those of the shell it runs in, so its "not found on the PATH" has no "of the login shell". And
+// Claude Code in the terminal: the app runs its own copy, so an old or missing one only warns there and
+// its hint says worfy is not blocked; the Harness without the app runs on that terminal one, so the
+// script fails the row with its own hint — the detail and the command stay the screen's.
+describe('harness/bin/machine-check prints the lines of these checks', () => {
+  const MACHINE_CHECK = join(REPO, 'harness', 'bin', 'machine-check')
+  /** The oldest Claude Code machine-check takes: the one the GitHub channel of the Harness was checked on. */
+  const OLDEST_CLAUDE = '2.1.332'
+  const IDS: readonly CheckId[] = ['claude-version', 'git', 'git-bash', 'gh', 'node', 'jq', 'gh-auth']
+  interface Line {
+    status: string
+    title: string
+    detail: string
+    hint: string
+    command: string | null
+  }
+
+  /** The rows of machine-check's output: `<status> <title>: <detail>`, then an indented hint and `run: <command>`, up to the blank line. */
+  function scriptRows(stdout: string): Line[] {
+    const rows: Line[] = []
+    for (const line of stdout.split(/\r?\n/u)) {
+      if (line === '') break
+      const head = /^(ok|warn|fail|unknown) +([^:]+): (.*)$/u.exec(line)
+      if (head !== null) {
+        rows.push({ status: head[1] ?? '', title: head[2] ?? '', detail: head[3] ?? '', hint: '', command: null })
+        continue
+      }
+      const last = rows.at(-1)
+      if (last === undefined) throw new Error(`a line before the first row: ${line}`)
+      const text = line.trim()
+      if (text.startsWith('run: ')) last.command = text.slice('run: '.length)
+      else last.hint = text
+    }
+    return rows
+  }
+
+  const cases: { name: string; tools: string[]; env?: Record<string, string> }[] = [
+    { name: 'every tool, gh signed in', tools: ALL_TOOLS },
+    { name: 'without jq', tools: ['claude', 'gh', 'node', 'git'] },
+    { name: 'without gh', tools: ['claude', 'node', 'jq', 'git'] },
+    { name: 'without git', tools: ['claude', 'gh', 'node', 'jq'] },
+    { name: 'without node', tools: ['claude', 'gh', 'jq', 'git'] },
+    { name: 'node 20', tools: ALL_TOOLS, env: { FAKE_NODE_VERSION: '20.11.0' } },
+    { name: 'gh not signed in', tools: ALL_TOOLS, env: { FAKE_GH_ACCOUNT: '' } },
+    { name: 'an older Claude Code', tools: ALL_TOOLS, env: { FAKE_CLAUDE_VERSION: '2.1.300' } },
+    { name: 'without Claude Code', tools: ['gh', 'node', 'jq', 'git'] },
+  ]
+
+  it.each(cases)('$name: the same lines as the screen', async ({ tools: names, env: extra }) => {
+    tools(...names)
+    const env = loginEnv({ FAKE_CLAUDE_VERSION: OLDEST_CLAUDE, ...extra })
+    const system = { platform: process.platform, release: osRelease(), arch: osArch() }
+    const report = await runChecks(deps(env, { system, bundledClaudeCodeVersion: OLDEST_CLAUDE }))
+    const screen = IDS.flatMap((id) => report.checks.filter((check) => check.id === id)).map(({ status, title, detail, hint, command }) => ({
+      status,
+      title,
+      detail: detail.replace('not found on the PATH of the login shell', 'not found on the PATH'),
+      hint,
+      command,
+    }))
+    const run = spawnSync(NODE, [MACHINE_CHECK], { cwd: root, env, encoding: 'utf8', timeout: 60_000 })
+    expect(run.stderr).toBe('')
+    const script = scriptRows(run.stdout)
+    expect(script.map((row) => row.title)).toEqual(screen.map((row) => row.title))
+    for (const [index, row] of script.entries()) {
+      const want = screen[index]
+      if (want === undefined) throw new Error(`no row ${row.title} on the screen`)
+      if (want.title === 'Claude Code in the terminal') {
+        expect({ detail: row.detail, command: row.command }).toEqual({ detail: want.detail, command: want.command })
+        expect(row.status).toBe(want.status === 'ok' ? 'ok' : 'fail')
+      } else {
+        expect(row).toEqual(want)
+      }
+    }
+    expect(run.status).toBe(script.some((row) => row.status === 'fail' || row.status === 'unknown') ? 1 : 0)
   })
 })

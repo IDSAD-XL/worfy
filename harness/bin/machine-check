@@ -1,0 +1,321 @@
+#!/usr/bin/env node
+// machine-check — what the Harness needs on this machine, for a person who runs it without the worfy
+// app: Claude Code in the terminal, git, Git Bash (Windows only), gh, node, jq and a gh sign-in.
+//
+//   machine-check
+//
+// Prints one row per check, `<status> <title>: <detail>`, and under a row that is not ok the hint and
+// the command to run (`run: <command>`); then one line, "Ready" or "Not ready". The lines are those of
+// the app's first-run screen for the same checks (a contract test of the app runs both on the same
+// stand-in tools and compares them), with two differences:
+//   - the tools are looked for on the PATH of the shell machine-check runs in, so a missing one is
+//     "not found on the PATH";
+//   - Claude Code in the terminal: the app runs its own copy and only warns, but the Harness without
+//     the app runs on this one, so a missing claude, or one older than OLDEST_CLAUDE, fails the row.
+// A status is ok, warn (said, not blocking), fail or unknown (could not be checked, e.g. GitHub did
+// not answer in time).
+//
+// It only reads: each tool runs with `--version` (gh also with `auth status`), nothing is installed,
+// signed in or written. Exit code: 0 — ready, no row failed or unknown; 1 — not ready; 2 — a usage
+// error.
+//
+// On Windows a tool is found as a terminal finds it: folder by folder of the PATH, `<name>.exe`, `.bat`
+// and `.cmd` in the order of PATHEXT; a `.cmd` (npm's claude.cmd) starts through cmd.exe, which Node
+// needs for it. jq only warns there: the Harness installs and runs without it.
+"use strict"
+const fs = require("node:fs")
+const path = require("node:path")
+const { spawnSync } = require("node:child_process")
+
+/** The oldest Claude Code the Harness takes: the one its GitHub channel was checked on (install, update, removal). */
+const OLDEST_CLAUDE = "2.1.332"
+const MIN_NODE_MAJOR = 22
+const QMD_NODE_NEED = "22.14 or newer (23.6 or newer on the 23 line)"
+const TOOL_TIMEOUT_MS = 15000
+const MAX_OUTPUT = 256 * 1024
+const WINGET_IDS = { git: "Git.Git", gh: "GitHub.cli", jq: "jqlang.jq", node: "OpenJS.NodeJS.LTS" }
+const JQ_WINDOWS_HINT = "Skill steps that call jq do not work without it; installing the Harness does not need it"
+const GIT_BASH_HINT = "Claude Code needs Git Bash for its Bash tool and the Harness hooks; C:\\Windows\\System32\\bash.exe starts WSL and does not count"
+const NOT_FOUND = "not found on the PATH"
+const USAGE = "usage: machine-check\n  Checks what the Harness needs on this machine; exit 0 — ready, 1 — not ready.\n"
+
+const WINDOWS = process.platform === "win32"
+const env = process.env
+
+/** The value of a variable; on Windows the name compares without case, as the system does. */
+function getVar(name) {
+    if (!WINDOWS) return env[name]
+    const upper = name.toUpperCase()
+    for (const [key, value] of Object.entries(env)) if (key.toUpperCase() === upper) return value
+    return undefined
+}
+
+const firstLine = (text) => text.split("\n").map((line) => line.trim()).find((line) => line !== "") ?? ""
+const lastLine = (text) => text.split("\n").map((line) => line.trim()).filter((line) => line !== "").at(-1) ?? ""
+
+/** `1.2.3` as numbers; null when there is none in the text. */
+function semver(text) {
+    const match = /(\d+)\.(\d+)\.(\d+)/.exec(text)
+    return match ? [Number(match[1]), Number(match[2]), Number(match[3])] : null
+}
+
+/** Negative when a is older than b. */
+function compareVersions(a, b) {
+    for (let index = 0; index < 3; index += 1) {
+        const diff = (a[index] ?? 0) - (b[index] ?? 0)
+        if (diff !== 0) return diff
+    }
+    return 0
+}
+
+const installCommand = (name) => (WINDOWS ? `winget install ${WINGET_IDS[name]}` : `brew install ${name}`)
+const isWindowsAbsolute = (dir) => /^(?:[A-Za-z]:[\\/]|\\\\)/.test(dir)
+/** The folders of the PATH on Windows: full paths only, quotes taken off. */
+const windowsPathDirs = () =>
+    (getVar("PATH") ?? "")
+        .split(";")
+        .map((raw) => raw.trim().replace(/^"(.*)"$/, "$1"))
+        .filter(isWindowsAbsolute)
+
+/** `<name>.exe`, `.bat` or `.cmd` on the PATH on Windows, in the order of PATHEXT, folder by folder; null when there is none. */
+function windowsProgram(name) {
+    const listed = (getVar("PATHEXT") ?? ".COM;.EXE;.BAT;.CMD")
+        .split(";")
+        .map((ext) => ext.trim().toLowerCase())
+        .filter((ext) => ext === ".exe" || ext === ".cmd" || ext === ".bat")
+    const extensions = listed.length > 0 ? listed : [".exe", ".bat", ".cmd"]
+    for (const dir of windowsPathDirs()) {
+        for (const ext of extensions) {
+            const file = path.win32.join(dir, `${name}${ext}`)
+            if (fs.existsSync(file)) return { file, cmd: ext !== ".exe" }
+        }
+    }
+    return null
+}
+
+/** Runs a tool of the PATH with constant arguments: { code, stdout, stderr, missing }. Never throws. */
+function runTool(name, args) {
+    let file = name
+    let fileArgs = args
+    let shell = false
+    if (WINDOWS) {
+        const program = windowsProgram(name)
+        if (program === null) return { code: null, stdout: "", stderr: "", missing: true }
+        file = program.file
+        if (program.cmd) {
+            const root = getVar("SystemRoot") ?? ""
+            shell = path.win32.join(/^[A-Za-z]:[\\/]/.test(root) ? root : "C:\\Windows", "System32", "cmd.exe")
+            file = [`"${program.file}"`, ...args].join(" ")
+            fileArgs = []
+        }
+    }
+    const run = spawnSync(file, fileArgs, { env, encoding: "utf8", timeout: TOOL_TIMEOUT_MS, maxBuffer: MAX_OUTPUT, windowsHide: true, shell })
+    const stdout = run.stdout ?? ""
+    const stderr = run.stderr ?? ""
+    const code = run.error?.code
+    if (code === "ENOENT" || code === "EACCES") return { code: null, stdout, stderr, missing: true }
+    if (code === "ETIMEDOUT") return { code: null, stdout: "", stderr: `${name} did not answer within ${Math.round(TOOL_TIMEOUT_MS / 1000)} s`, missing: false }
+    if (run.error) return { code: null, stdout, stderr: stderr || run.error.message, missing: false }
+    if (run.status === 0) return { code: 0, stdout, stderr, missing: false }
+    return { code: run.status, stdout, stderr: stderr || `Command failed: ${[name, ...args].join(" ")}`, missing: false }
+}
+
+const row = (status, detail, hint = "", command = null) => ({ status, detail, hint, command })
+
+function claudeVersion() {
+    const run = runTool("claude", ["--version"])
+    if (run.missing) return row("fail", NOT_FOUND, "Install Claude Code (claude.com/claude-code): the Harness runs on the claude of your terminal")
+    const found = semver(run.stdout)
+    if (run.code !== 0 || found === null) {
+        return row("fail", `claude --version answered no version${run.stderr ? `: ${lastLine(run.stderr)}` : ""}`, "Reinstall Claude Code: the Harness runs on the claude of your terminal", "claude update")
+    }
+    const version = found.join(".")
+    if (compareVersions(found, semver(OLDEST_CLAUDE)) < 0) {
+        return row("fail", `${version}, older than ${OLDEST_CLAUDE} in worfy`, `Update Claude Code: the Harness is checked on ${OLDEST_CLAUDE} and newer`, "claude update")
+    }
+    return row("ok", version)
+}
+
+function tool(name) {
+    const run = runTool(name, ["--version"])
+    const install = installCommand(name)
+    // On Windows jq is not required: missing or broken, it warns.
+    const optional = WINDOWS && name === "jq"
+    const status = optional ? "warn" : "fail"
+    if (run.missing) return row(status, NOT_FOUND, optional ? JQ_WINDOWS_HINT : "worfy does not install it: run the command in a terminal", install)
+    if (run.code !== 0) return row(status, `${name} --version failed: ${lastLine(run.stderr) || `exit ${String(run.code)}`}`, optional ? `Reinstall it. ${JQ_WINDOWS_HINT}` : "Reinstall it", install)
+    return row("ok", firstLine(run.stdout))
+}
+
+function node() {
+    const run = runTool("node", ["--version"])
+    const install = installCommand("node")
+    if (run.missing) return row("fail", NOT_FOUND, `The Harness scripts need node ${MIN_NODE_MAJOR} or newer`, install)
+    const found = semver(run.stdout)
+    if (run.code !== 0 || found === null) return row("fail", `node --version failed: ${lastLine(run.stderr) || `exit ${String(run.code)}`}`, "Reinstall it", install)
+    const version = found.join(".")
+    if (found[0] < MIN_NODE_MAJOR) return row("fail", `${version}, needs ${MIN_NODE_MAJOR} or newer`, `The Harness scripts need node ${MIN_NODE_MAJOR} or newer, and qmd needs ${QMD_NODE_NEED}`, install)
+    return row("ok", version)
+}
+
+/**
+ * Git Bash as Claude Code takes it: CLAUDE_CODE_GIT_BASH_PATH when set (a file under the Windows folder,
+ * System32\bash.exe, starts WSL and fails), else <root>\bin\bash.exe of the git.exe on the PATH (the
+ * root is above `cmd`, `bin`, `mingw64\bin` or `ucrt64\bin`), %ProgramFiles%\Git, %ProgramFiles(x86)%\Git
+ * or %LOCALAPPDATA%\Programs\Git.
+ */
+function gitBash() {
+    const systemRoot = (getVar("SystemRoot") || "C:\\Windows").toLowerCase()
+    const named = getVar("CLAUDE_CODE_GIT_BASH_PATH")
+    if (named !== undefined && named !== "") {
+        if (path.win32.normalize(named).toLowerCase().startsWith(`${path.win32.normalize(systemRoot)}\\`)) {
+            return row("fail", `CLAUDE_CODE_GIT_BASH_PATH is ${named}`, `${GIT_BASH_HINT}: point the variable at bash.exe of Git for Windows, or remove it`, `winget install ${WINGET_IDS.git}`)
+        }
+        if (!fs.existsSync(named)) return row("fail", `CLAUDE_CODE_GIT_BASH_PATH names a missing file: ${named}`, `${GIT_BASH_HINT}: point the variable at bash.exe of Git for Windows, or remove it`, `winget install ${WINGET_IDS.git}`)
+        return row("ok", named)
+    }
+    const candidates = []
+    const git = windowsPathDirs().map((dir) => path.win32.join(dir, "git.exe")).find((file) => fs.existsSync(file))
+    if (git) {
+        let root = path.win32.dirname(git)
+        const tail = path.win32.basename(root).toLowerCase()
+        if (tail === "cmd" || tail === "bin") root = path.win32.dirname(root)
+        if (["mingw64", "ucrt64"].includes(path.win32.basename(root).toLowerCase())) root = path.win32.dirname(root)
+        candidates.push(path.win32.join(root, "bin", "bash.exe"))
+    }
+    const programFiles = getVar("ProgramFiles")
+    if (programFiles) candidates.push(path.win32.join(programFiles, "Git", "bin", "bash.exe"))
+    const programFilesX86 = getVar("ProgramFiles(x86)")
+    if (programFilesX86) candidates.push(path.win32.join(programFilesX86, "Git", "bin", "bash.exe"))
+    const localAppData = getVar("LOCALAPPDATA")
+    if (localAppData) candidates.push(path.win32.join(localAppData, "Programs", "Git", "bin", "bash.exe"))
+    const found = candidates.find((candidate) => !candidate.toLowerCase().startsWith(`${systemRoot}\\`) && fs.existsSync(candidate))
+    if (found !== undefined) return row("ok", found)
+    return row("fail", "not found", GIT_BASH_HINT, `winget install ${WINGET_IDS.git}`)
+}
+
+// The report of `gh auth status`: gh 2.40 and later prints one entry per account, its first line marked
+// ✓ or X ("✓ Logged in to github.com account alice (keyring)", "X Failed to log in …", "X Timeout trying
+// to log in …") and "- Active account: true|false" under it; gh before 2.40 one account per host, with
+// "as alice". The word in parentheses is where gh took the token: a variable of its environment
+// (GH_TOKEN, GITHUB_TOKEN) wins over the stored accounts. Only a variable's name is printed, never a value.
+const TOKEN_VARIABLE = /^(?:GH|GITHUB)(?:_ENTERPRISE)?_TOKEN$/
+const isTokenVariable = (source) => source !== null && TOKEN_VARIABLE.test(source)
+const ENTRY = /(Logged in|Failed to log in|Timeout trying to log in) to (\S+) (?:(?:account|as) ([A-Za-z0-9_-]+)|using token)(?: \(([^)\r\n]+)\))?/
+const STATES = { "Logged in": "success", "Failed to log in": "error", "Timeout trying to log in": "timeout" }
+const ENTRY_LINE = /^\s*(?:✓|X)\s/
+const ACTIVE_LINE = /Active account: (true|false)/
+
+/** Every entry of `gh auth status`: { login, host, active, state, source }; one alone on its host with no "Active account" line is active. */
+function authEntries(output) {
+    const entries = []
+    const marked = new Set()
+    let current = null
+    for (const line of output.split(/\r?\n/)) {
+        const named = ENTRY.exec(line)
+        if (named !== null) {
+            current = { login: named[3] ?? null, host: named[2] ?? "", active: false, state: STATES[named[1] ?? ""] ?? "error", source: named[4] ?? null }
+            entries.push(current)
+            continue
+        }
+        if (ENTRY_LINE.test(line)) {
+            current = null
+            continue
+        }
+        const active = ACTIVE_LINE.exec(line)
+        if (active !== null && current !== null) {
+            current.active = active[1] === "true"
+            marked.add(current)
+        }
+    }
+    for (const entry of entries) {
+        if (!marked.has(entry) && entries.filter((each) => each.host === entry.host).length === 1) entry.active = true
+    }
+    return entries
+}
+
+function removeVariableCommand(variable) {
+    if (WINDOWS) return `[Environment]::SetEnvironmentVariable('${variable}', $null, 'User')`
+    if (process.platform === "darwin") return `launchctl unsetenv ${variable}`
+    return `unset ${variable}`
+}
+const variableHome = () => (WINDOWS ? "your user variables (setx)" : "your shell startup files (~/.zshrc, ~/.zprofile)")
+
+function ghAuth() {
+    const run = runTool("gh", ["auth", "status"])
+    if (run.missing) return row("fail", "gh is not installed", `Install gh first (${installCommand("gh")}), then sign in`)
+    const text = `${run.stdout}\n${run.stderr}`
+    const entries = authEntries(text)
+    const stored = entries.filter((entry) => entry.login !== null && !isTokenVariable(entry.source))
+    const working = stored.filter((entry) => entry.state === "success")
+    const named = working.map((entry) => `${entry.login} (${entry.source ?? "stored"})`).join(", ")
+    const fromVariables = entries.filter((entry) => isTokenVariable(entry.source))
+    const fromEnv = fromVariables.find((entry) => entry.active) ?? fromVariables[0] ?? null
+    if (fromEnv !== null) {
+        const variable = fromEnv.source
+        const remove = `${variable} comes from your environment and gh uses it over your stored accounts: put a working token in it, or remove it with the command and from ${variableHome()}`
+        if (fromEnv.state === "timeout") return row("unknown", `Couldn't check: GitHub did not answer in time for ${variable} from the environment`)
+        if (fromEnv.state !== "success") {
+            const over = working.length > 0 ? `; it overrides ${named}` : ""
+            return row("fail", `the token in ${variable} from the environment does not work${over}`, remove, removeVariableCommand(variable))
+        }
+        const who = fromEnv.login === null ? "" : ` (${fromEnv.login})`
+        const detail = working.length > 0 ? `${named}, ${variable} from the environment${who} overrides ${working.length === 1 ? "it" : "them"}` : `${variable} from the environment${who}`
+        return row("ok", detail)
+    }
+    const active = stored.find((entry) => entry.active)
+    if (active?.state === "timeout") return row("unknown", `Couldn't check: GitHub did not answer in time for ${active.login}`)
+    if (active !== undefined && active.state !== "success") {
+        return row("fail", `the token of ${active.login}, gh's active account, does not work`, `Sign in again with gh auth login as ${active.login}, or switch gh to a working account`, "gh auth login")
+    }
+    const accounts = entries.filter((entry) => entry.login !== null && entry.state === "success").map((entry) => `${entry.host}: ${entry.login}`)
+    if (accounts.length > 0) return row("ok", accounts.join(", "))
+    return row("fail", "not signed in to any GitHub host", "Sign in with gh auth login: you answer its questions yourself", "gh auth login")
+}
+
+/** The checks in the order of the first-run screen, with its titles. */
+const CHECKS = [
+    { title: "Claude Code in the terminal", check: claudeVersion },
+    { title: "git", check: () => tool("git") },
+    { title: "Git Bash", check: gitBash, windows: true },
+    { title: "gh", check: () => tool("gh") },
+    { title: "node", check: node },
+    { title: "jq", check: () => tool("jq") },
+    { title: "GitHub accounts", check: ghAuth },
+]
+
+function main(argv) {
+    if (argv.length === 1 && (argv[0] === "--help" || argv[0] === "-h")) {
+        process.stdout.write(USAGE)
+        return 0
+    }
+    if (argv.length > 0) {
+        process.stderr.write(`machine-check: unknown argument ${argv[0]}\n${USAGE}`)
+        return 2
+    }
+    const lines = []
+    const failed = []
+    const unknown = []
+    for (const { title, check, windows } of CHECKS) {
+        if (windows && !WINDOWS) continue
+        const { status, detail, hint, command } = check()
+        lines.push(`${status.padEnd(7)} ${title}: ${detail}`)
+        if (status !== "ok" && hint !== "") lines.push(`        ${hint}`)
+        if (status !== "ok" && command !== null) lines.push(`        run: ${command}`)
+        if (status === "fail") failed.push(title)
+        if (status === "unknown") unknown.push(title)
+    }
+    lines.push("")
+    if (failed.length === 0 && unknown.length === 0) {
+        lines.push("Ready: nothing is missing.")
+    } else {
+        const parts = []
+        if (failed.length > 0) parts.push(`${failed.length} check${failed.length === 1 ? "" : "s"} failed (${failed.join(", ")})`)
+        if (unknown.length > 0) parts.push(`${unknown.length} could not be checked (${unknown.join(", ")})`)
+        lines.push(`Not ready: ${parts.join("; ")}. Do what the lines under them say, then run machine-check again.`)
+    }
+    process.stdout.write(`${lines.join("\n")}\n`)
+    return failed.length === 0 && unknown.length === 0 ? 0 : 1
+}
+
+process.exitCode = main(process.argv.slice(2))
