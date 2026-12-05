@@ -1,8 +1,9 @@
-// Handlers of the `terminal` domain (src/shared/ipc/terminal.ts): the shells of Terminal Nodes.
+// Handlers of the `terminal` domain (src/shared/ipc/terminal.ts): the shells of Terminal Nodes, and those of
+// Run at a code block (below).
 //
-// A shell is started only for a Node of kind `terminal` that is in its Project's Layout, and
+// `terminal.open` starts a shell only for a Node of kind `terminal` that is in its Project's Layout, and
 // always in the Project's root: the renderer names the Node, never a folder or a program (a command
-// to type comes only from the fixed list of src/shared/ipc/terminal.ts, TERMINAL_COMMANDS). A shell
+// to type comes only from the fixed list of src/shared/ipc/terminal.ts, TERMINAL_COMMANDS). Its shell
 // ends when its Node is closed (terminal.close), when its Node leaves the Layout by any route,
 // when its Project leaves the list, when the last client that opened it is destroyed, and when the
 // app quits; the quit waits until every shell has exited.
@@ -20,14 +21,21 @@
 // Those shells also reach main over the socket of Terminal AI (worfy-terminal-ai ticket 03): the
 // link is made with the registry and closed when worfy exits; terminalShellLink() gives it to the
 // modules that push a message to a shell.
+//
+// Run at a code block of a chat (worfy-polish ticket 208) starts its shells in the same registry, over the
+// `terminal.snippet.*` channels: snippetHandlers() and sessionFolder() below, the terminals in
+// src/main/terminal/snippets.ts.
+import { stat } from 'node:fs/promises'
 import { app } from 'electron'
 import { agentEnv } from '../agent/env'
+import { toEveryWindow } from '../broadcast'
 import { clientOf, type Client } from '../clients'
 import { layoutStore, type LayoutChange } from '../layout/store'
 import { readProjectSettings } from '../projects/settings'
 import { projectStore } from '../projects/store'
 import { TerminalRegistry, terminalShellOptions, WINDOWS_CLOSE_BOUND_MS, type ShellOption, type TerminalSink } from '../terminal/pty'
 import { ShellIntegration } from '../terminal/shell-integration'
+import { SnippetTerminals } from '../terminal/snippets'
 import { ShellLink } from '../terminal-ai/shell-link'
 import type { TerminalShellSetting } from '../../shared/projects/action-templates'
 import {
@@ -39,6 +47,15 @@ import {
   terminalOutput,
   terminalResize,
   terminalShells,
+  terminalSnippetAttach,
+  terminalSnippetChanged,
+  terminalSnippetClose,
+  terminalSnippetInput,
+  terminalSnippetList,
+  terminalSnippetOutput,
+  terminalSnippetResize,
+  terminalSnippetRun,
+  terminalSnippetStop,
   terminalStarted,
   terminalTakeSize,
 } from '../../shared/ipc/terminal'
@@ -126,6 +143,43 @@ export function terminalHandlers(deps: TerminalDeps): HandlerModule {
       await deps.registry().close(terminalKey(projectId, nodeId))
     }),
   ]
+}
+
+/** The handlers of Run at a code block of a chat over its terminals; tests pass their own. */
+export function snippetHandlers(snippets: () => SnippetTerminals): HandlerModule {
+  return [
+    defineHandler(terminalSnippetRun, ({ command, cols, rows, ...ref }) => snippets().run(ref, command, { cols, rows })),
+    defineHandler(terminalSnippetAttach, ({ cols, rows, ...ref }) => snippets().attach(ref, { cols, rows })),
+    defineHandler(terminalSnippetInput, ({ data, reply, ...ref }) => snippets().input(ref, data, { reply: reply === true })),
+    defineHandler(terminalSnippetResize, ({ cols, rows, ...ref }) => snippets().resize(ref, { cols, rows })),
+    defineHandler(terminalSnippetStop, (ref) => snippets().stop(ref)),
+    defineHandler(terminalSnippetClose, (ref) => snippets().close(ref)),
+    defineHandler(terminalSnippetList, ({ projectId, sessionId }) => snippets().list(projectId, sessionId)),
+  ]
+}
+
+/** What main knows of the Sessions of a Project, for the folder Run starts in. */
+export interface SessionFolders {
+  projectRoot(projectId: string): string
+  /** The folder a Session worfy runs now is in; undefined for one it does not run. */
+  running(projectId: string, sessionId: string): string | undefined
+  /** The Session as the Claude home or the Layout records it, with its folder when it names one; undefined for none. */
+  recorded(projectId: string, root: string, sessionId: string): Promise<{ cwd?: string | undefined } | undefined>
+  isDirectory(path: string): Promise<boolean>
+}
+
+/** The folder of a Session: where it runs (a worktree or the Project's root), else the folder it recorded. Never a guess. */
+export async function sessionFolder(folders: SessionFolders, projectId: string, sessionId: string): Promise<string> {
+  const root = folders.projectRoot(projectId)
+  let cwd = folders.running(projectId, sessionId)
+  if (cwd === undefined) {
+    const recorded = await folders.recorded(projectId, root, sessionId)
+    if (recorded === undefined) throw new Error('This is no Session of the Project')
+    if (recorded.cwd === undefined) throw new Error('The folder of the Session is not known')
+    cwd = recorded.cwd
+  }
+  if (!(await folders.isDirectory(cwd))) throw new Error(`The folder of the Session is gone: ${cwd}`)
+  return cwd
 }
 
 /** Ends the shell of a Terminal Node that left the Layout, whoever removed it. */
@@ -250,7 +304,53 @@ export function terminalShellLink(): ShellLink {
   return appShellLink
 }
 
-export default terminalHandlers({
+/** The app's Sessions, loaded at the first Run: nothing of the agents starts with a Terminal. */
+async function appFolders(): Promise<SessionFolders> {
+  const [{ knownSessions, sharedNodeSessions }, { sharedOrchestrators }] = await Promise.all([import('../agent/app-node-sessions'), import('../agent/app-orchestrators')])
+  return {
+    projectRoot: (projectId) => projectStore().get(projectId).path,
+    running: (projectId, sessionId) => {
+      // The Node's view follows the folder the agent reports. That of a closed one may be the root, not its folder.
+      const view = sharedNodeSessions()
+        .list(projectId)
+        .find((each) => each.state !== 'closed' && (each.sessionId === sessionId || each.sdkSessionId === sessionId))
+      if (view !== undefined) return view.cwd
+      const orchestrator = sharedOrchestrators().liveSession(projectId)
+      return orchestrator !== null && (orchestrator.id === sessionId || orchestrator.sdkId === sessionId) ? orchestrator.cwd : undefined
+    },
+    recorded: async (projectId, root, sessionId) => {
+      // As Resume learns it (src/main/agent/app-node-sessions.ts): the Node of a Session says whose it is, not its folder.
+      const node = layoutStore()
+        .get(projectId)
+        .layout.nodes.find((each) => each.data.sessionId === sessionId)
+      for (const vendor of node?.data.vendor === 'codex' ? (['codex'] as const) : (['claude', 'codex'] as const)) {
+        const { live, history } = await knownSessions(vendor, { path: root, local: true })
+        const known = [...live, ...history].find((each) => each.sessionId === sessionId)
+        if (known !== undefined) return known
+      }
+      return undefined
+    },
+    isDirectory: async (path) => (await stat(path).catch(() => null))?.isDirectory() === true,
+  }
+}
+
+let appSnippets: SnippetTerminals | null = null
+
+function sharedSnippets(): SnippetTerminals {
+  if (appSnippets !== null) return appSnippets
+  const snippets = new SnippetTerminals({
+    registry: sharedRegistry,
+    folder: async (projectId, sessionId) => sessionFolder(await appFolders(), projectId, sessionId),
+    shell: (projectId) => readProjectSettings(projectStore().dataDir(projectId)).terminalShell,
+    output: (payload) => toEveryWindow((target) => emit(target, terminalSnippetOutput, payload)),
+    changed: (projectId, sessionId, terminals) => toEveryWindow((target) => emit(target, terminalSnippetChanged, { projectId, sessionId, terminals })),
+  })
+  projectStore().onChange(() => snippets.keepProjects(new Set(projectStore().list().map((project) => project.id))))
+  appSnippets = snippets
+  return snippets
+}
+
+export default [...terminalHandlers({
   registry: sharedRegistry,
   projectRoot: (projectId) => projectStore().get(projectId).path,
   isTerminalNode: (projectId, nodeId) =>
@@ -259,4 +359,4 @@ export default terminalHandlers({
       .layout.nodes.some((node) => node.id === nodeId && node.kind === TERMINAL_NODE_KIND),
   shellSetting: (projectId) => readProjectSettings(projectStore().dataDir(projectId)).terminalShell,
   shells: async () => terminalShellOptions((await agentEnv()).env),
-}) satisfies HandlerModule
+}), ...snippetHandlers(sharedSnippets)] satisfies HandlerModule

@@ -11,7 +11,7 @@
 // A pure module without the SDK's import, in shared: the reader of Claude's transcript files
 // (src/shared/transcript/parse.ts) uses its helpers too.
 import { z } from 'zod'
-import type { AgentEvent, ContextUsage } from '../../agent/events'
+import { CONTEXT_PARTS, type AgentEvent, type ContextBreakdown, type ContextItem, type ContextPart, type ContextPartId, type ContextUsage } from '../../agent/events'
 import { mcpSourceOf, type McpServerRow } from '../../agent/mcp-status'
 import { limitStateOf, limitUpdatesFromSdk, limitWindows } from '../../agent/limits'
 
@@ -174,7 +174,8 @@ export function toolResultText(content: unknown): string {
 // session_state_changed comes only with an env flag worfy does not set; its `idle` arrives while
 // background tasks still run, so worfy does not use it (ADR-0029). hook_started, hook_progress and
 // thinking_tokens are not shown either, but are signs of life of the turn (`alive`, worfy-stuck-agents ticket 03).
-const QUIET_SYSTEM = new Set(['session_state_changed'])
+// control_request_progress tells how a side question goes (`/btw`, worfy-polish ticket 181), which is no part of the turn.
+const QUIET_SYSTEM = new Set(['session_state_changed', 'control_request_progress'])
 
 /** The run a hook message names, as the `hook` of an `alive` event. */
 const sdkHookRun = z.object({ hook_id: str })
@@ -479,22 +480,149 @@ const sdkContextUsage = z.object({
   isAutoCompactEnabled: z.boolean(),
 })
 
+const sdkTokens = z.object({ name: z.string(), tokens: z.number() })
+
+/** The breakdown of the same answer, as much of it as `detail: 'summary'` gives (worfy-agent-activity ticket 07). */
+const sdkContextBreakdown = z.object({
+  categories: z.array(z.object({ id: optStr, name: z.string(), tokens: z.number(), kind: z.enum(['used', 'free', 'buffer', 'deferred']) })).min(1),
+  memoryFiles: z.array(z.object({ path: z.string(), tokens: z.number() })).nullish(),
+  mcpTools: z.array(z.object({ name: z.string(), serverName: z.string(), tokens: z.number(), isLoaded: z.boolean().nullish() })).nullish(),
+  systemTools: z.array(sdkTokens).nullish(),
+  systemPromptSections: z.array(sdkTokens).nullish(),
+  agents: z.array(z.object({ agentType: z.string(), tokens: z.number() })).nullish(),
+  skills: z.object({ skillFrontmatter: z.array(sdkTokens) }).nullish(),
+  messageBreakdown: z
+    .object({
+      toolCallTokens: z.number(),
+      toolResultTokens: z.number(),
+      attachmentTokens: z.number(),
+      assistantMessageTokens: z.number(),
+      userMessageTokens: z.number(),
+      redirectedContextTokens: z.number(),
+      unattributedTokens: z.number(),
+    })
+    .nullish(),
+})
+type SdkContextBreakdown = z.output<typeof sdkContextBreakdown>
+
+/** How many of a part's items the breakdown keeps: its largest; and as many tools of an MCP server. */
+export const CONTEXT_ITEMS_LIMIT = 5
+
+/**
+ * The part of each category `id` the SDK gives (SDKControlGetContextUsageResponse, "stable where the
+ * English name is not"). The seven parts carry their own id; the SDK's other ids (instructions of MCP
+ * servers, deferred tools, buffers, free space) are `other`. An id not listed here is a later CLI's
+ * and counts as absent: the name decides. Maps, so a name like "constructor" finds nothing rather
+ * than a key every object has.
+ */
+const PART_OF_ID = new Map<string, ContextPartId>([
+  ...CONTEXT_PARTS.filter((part) => part !== 'other').map((part): [string, ContextPartId] => [part, part]),
+  ...['mcp_instructions', 'mcp_tools_deferred', 'system_tools_deferred', 'autocompact_buffer', 'compact_buffer', 'free_space'].map((id): [string, ContextPartId] => [id, 'other']),
+])
+
+/** The part of each category name of a CLI that gives no `id` (its `/context` rows); any other name is `other`. */
+const PART_OF_CATEGORY = new Map<string, ContextPartId>([
+  ['messages', 'messages'],
+  ['system tools', 'system_tools'],
+  ['memory files', 'memory_files'],
+  ['mcp tools', 'mcp_tools'],
+  ['system prompt', 'system_prompt'],
+  ['skills', 'skills'],
+  ['custom agents', 'custom_agents'],
+])
+
+/** The largest items first, at most CONTEXT_ITEMS_LIMIT of them; items with no tokens are left out. */
+function largest<T extends { tokens: number }>(items: readonly T[]): T[] {
+  return items
+    .filter((item) => item.tokens > 0)
+    .sort((a, b) => b.tokens - a.tokens)
+    .slice(0, CONTEXT_ITEMS_LIMIT)
+}
+
+const leaf = (name: string, tokens: number): ContextItem => ({ name, tokens })
+
+/** The items inside one part, from the answer's own list for that part. */
+function itemsOf(part: ContextPartId, m: SdkContextBreakdown): ContextItem[] {
+  switch (part) {
+    case 'messages': {
+      const b = m.messageBreakdown
+      if (b === null || b === undefined) return []
+      return largest([
+        leaf('Tool calls', b.toolCallTokens),
+        leaf('Tool results', b.toolResultTokens),
+        leaf('Attachments', b.attachmentTokens),
+        leaf('Assistant messages', b.assistantMessageTokens),
+        leaf('User messages', b.userMessageTokens),
+        leaf('Redirected context', b.redirectedContextTokens),
+        leaf('Unattributed', b.unattributedTokens),
+      ])
+    }
+    case 'system_tools':
+      return largest((m.systemTools ?? []).map((tool) => leaf(tool.name, tool.tokens)))
+    case 'memory_files':
+      return largest((m.memoryFiles ?? []).map((file) => leaf(file.path, file.tokens)))
+    case 'mcp_tools': {
+      // A tool that is not loaded (deferred) is not in the window: its server counts only loaded ones.
+      const servers = new Map<string, ContextItem[]>()
+      for (const tool of m.mcpTools ?? []) {
+        if (tool.isLoaded === false) continue
+        servers.set(tool.serverName, [...(servers.get(tool.serverName) ?? []), leaf(tool.name, tool.tokens)])
+      }
+      return largest(
+        [...servers].map(([name, tools]) => ({ name, tokens: tools.reduce((sum, tool) => sum + tool.tokens, 0), items: largest(tools) })),
+      )
+    }
+    case 'system_prompt':
+      return largest((m.systemPromptSections ?? []).map((section) => leaf(section.name, section.tokens)))
+    case 'skills':
+      return largest((m.skills?.skillFrontmatter ?? []).map((skill) => leaf(skill.name, skill.tokens)))
+    case 'custom_agents':
+      return largest((m.agents ?? []).map((agent) => leaf(agent.agentType, agent.tokens)))
+    case 'other':
+      return []
+  }
+}
+
+/**
+ * The breakdown of a getContextUsage() answer: the window's parts (categories of kind `used`) in
+ * the order of CONTEXT_PARTS, each with its largest items, and the free space (kind `free`). The
+ * autocompact buffer and deferred tools are not parts: they are not in use. Undefined when the
+ * answer has no categories or a shape worfy does not know — the five numbers work without it.
+ */
+function contextBreakdownOf(answer: unknown): ContextBreakdown | undefined {
+  const parsed = sdkContextBreakdown.safeParse(answer)
+  if (!parsed.success) return undefined
+  const m = parsed.data
+  const parts: ContextPart[] = m.categories
+    .filter((category) => category.kind === 'used')
+    .map((category) => {
+      const part = PART_OF_ID.get(category.id ?? '') ?? PART_OF_CATEGORY.get(category.name.trim().toLowerCase()) ?? 'other'
+      return { part, name: category.name, tokens: category.tokens, items: itemsOf(part, m) }
+    })
+  // A stable sort: two parts Claude Code gives the same place keep its order.
+  parts.sort((a, b) => CONTEXT_PARTS.indexOf(a.part) - CONTEXT_PARTS.indexOf(b.part))
+  const free = m.categories.filter((category) => category.kind === 'free')
+  return { parts, freeTokens: free.length === 0 ? null : free.reduce((sum, category) => sum + category.tokens, 0) }
+}
+
 /**
  * The context usage in a getContextUsage() answer (SDKControlGetContextUsageResponse); null when
  * the answer lacks the numbers. The window is `rawMaxTokens`, the one `percentage` is measured
- * against (the autocompact window), not `maxTokens`.
+ * against (the autocompact window), not `maxTokens`. The breakdown comes from the same answer.
  */
 export function contextUsageOf(answer: unknown): ContextUsage | null {
   const parsed = sdkContextUsage.safeParse(answer)
   if (!parsed.success) return null
   const m = parsed.data
-  return {
+  const usage: ContextUsage = {
     percentage: m.percentage,
     totalTokens: m.totalTokens,
     windowTokens: m.rawMaxTokens,
     autoCompactThreshold: orNull(m.autoCompactThreshold),
     autoCompactEnabled: m.isAutoCompactEnabled,
   }
+  const breakdown = contextBreakdownOf(answer)
+  return breakdown === undefined ? usage : { ...usage, breakdown }
 }
 
 /** Whether an SDK message is system/compact_boundary: Claude Code has just compacted the Session's history. */

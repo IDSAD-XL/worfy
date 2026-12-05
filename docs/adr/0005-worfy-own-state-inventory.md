@@ -185,3 +185,56 @@ worfy ничего не пишет в репозитории Project-ов — н
   - Правило «worfy ничего не пишет в репозитории Project-ов» остаётся: папка памяти по умолчанию лежит вне их. Если
     пользователь в своём `settings.json` сам назвал папку внутри репозитория, его Save и Delete пишут туда.
   - Linked machine не участвует: каналы раздела — `local`, память Project-а другой Machine не читается и не пишется.
+- 2026-12-02 — **исключение для scheduled run-а и два файла** (`worfy-schedules`, Ticket 01;
+  [ADR-0118](0118-schedules.md); принято владельцем 2026-12-03). Исключение: для scheduled run-а main worfy сам
+  делает `git fetch` основной ветки, `git worktree add` на ветке `schedule/<slug>/<YYYY-MM-DD-HHmm>` в
+  `<Project>/.claude/worktrees/schedule-<slug>-<YYYYMMDD-HHmm>` и после run-а удаляет такой worktree вместе с веткой,
+  только если в нём нет правок и коммитов сверх базы. Другие ветки и worktree-ы worfy не трогает; ветку с коммитами не
+  удаляет никогда; запрет `worktree add` у экрана Changes (`src/main/changes/git.ts`) остаётся.
+  - «Нет правок» — `git status` пуст, untracked тоже правка; «нет коммитов» — ни на ветке, ни на HEAD worktree-а.
+    Не ясно — worktree остаётся. Оставленный worktree убирает только кнопка Remove worktree в истории, после
+    подтверждения пользователя; ветка с коммитами остаётся и тогда.
+  - Такой же fetch main уже делает, но только у Project-а, который показывает окно (ADR-0107, пункты 3 и 6). Новое здесь —
+    fetch Project-а, которого не показывает ни одно окно, worktree-ы и ветки.
+  - Инвентарь: `<WORFY_DATA_DIR>/schedules/schedules.json` — все Schedule-ы Machine с согласием и последней обработанной
+    датой; `<WORFY_DATA_DIR>/schedules/runs/<id>.json` — 50 последних run-ов одного Schedule, файл уходит вместе с ним
+    по Delete. Писать их будет только main, через `src/main/storage/json-file.ts`. В репозиторий Project-а эти файлы не
+    попадают, на другие Machine не синхронизируются; Linked machine читает их по каналам `read`, а с Full access ставит
+    Schedule на паузу (ADR-0066).
+- 2026-12-03 — `worfy-polish` Ticket 180: исключение — новый transcript от «Fork from here». По нажатию человека main
+  создаёт один файл `<Claude home>/projects/<папка transcript-а источника>/<новый uuid>.jsonl` функцией `forkSession`
+  Agent SDK через `sessionStore` worfy (`src/main/vendors/claude/fork-copy.ts`). Сам, без действия человека, worfy
+  transcript-ов не пишет.
+  - Только новое имя (флаг `wx`, права 0600): ни один существующий файл не пишется, исходный transcript только читается.
+  - Это не состояние worfy, а файл в формате Claude Code: дальше, после Resume, его пишет Claude Code, worfy — нет.
+  - Читает и пишет worker thread одного fork-а (`src/main/vendors/claude/fork-worker.ts`, ADR-0116 п. 7), main получает id
+    новой Session или текст отказа.
+  - Запись, которая не удалась, убирает свой недописанный файл; если worker умер или не ответил за 60 секунд, его файл
+    убирает main. Файл остаётся, только если worfy закрыли или убили посреди записи, если worker остановили между
+    созданием файла и сообщением о нём (тогда файл пустой) или если сам файл не удалось убрать.
+  - Linked machine с доступом Full вызывает это на той Machine, где Project; с доступом Read only — нет.
+- 2026-12-03 — `worfy-polish` Ticket 183: ещё один файл инвентаря, `<Project data folder>/pause.json` — пауза Project-а
+  (`src/main/projects/pause.ts`). Пишет только main, через `src/main/storage/json-file.ts`, по действию человека; снятие
+  паузы удаляет файл. Значит то, что файл есть: содержимое (версия и время нажатия) — для читателя. В репозиторий
+  Project-а файл не попадает; Linked machine с доступом Full ставит и снимает паузу на той Machine, где Project.
+- 2026-12-04 — Epic `worfy-project-panel`, Ticket 01 ([ADR-0119](0119-window-start-and-project-panel.md), пункты 3–5):
+  две новые записи в `<Project data folder>` в `WORFY_DATA_DIR`. Имена файлов и код записи — за Ticket-ом 04 (hub просьб).
+  - «Sent» ответа на Ticket группы Waits for you: Ticket, его `Status:` и `Blocked reason:` в момент отправки и время.
+    Запись появляется, когда ответ ушёл сообщением Orchestrator-у, и уходит, когда у Ticket-а поменялись `Status:` или
+    `Blocked reason:`; через 24 часа без перемены просьба читается «Not recorded yet». Слов владельца там нет: они в
+    сообщении Orchestrator-у, а в Ticket ответ записывает он сам (ADR-0002).
+  - Dismiss остановленного Run-а: id Run-а, который кончился сбоем, и время щелчка. Просьба Resume этого Run-а больше не
+    показывается; новый Run Project-а снимает её и без Dismiss.
+  - Пишет только main, по действию человека в Project panel. В репозиторий Project-а файлы не попадают, на другие Machine
+    не синхронизируются; Linked machine с доступом Full пишет их на той Machine, где Project, с Read only — нет (ADR-0066).
+- 2026-12-04 — Epic `worfy-results`, Ticket 01 ([ADR-0120](0120-results-and-library.md), пункты 6 и 7): ещё две записи в
+  `<Project data folder>` в `WORFY_DATA_DIR`. Имена файлов и код записи — за Ticket-ами 07, 08 (картинки) и 09 (Pinned
+  Card); как снимается картинка, решает ADR spike-а, Ticket 02.
+  - **Pinned Card** — одна на Project: какая Card закреплена вкладкой Project panel. Пишет только main, по Pin в деталях
+    Card-а или «+» → Pin a Card; Node-ы Card-а на Canvas не меняются. Из окна Linked machine закрепить Card нельзя
+    ни при каком уровне доступа: Pin — канал `project`, handler которого отказывает с причиной каждому вызову через
+    Link (`isRemoteCall`), и Linked machine с Full access этот файл тоже не пишет.
+  - **Картинки Card-ов и прототипов** — снимки для плиток Results и Library. Пишет только main, после снимка; лежат
+    рядом с данными Card-а и уходят вместе с Card-ой и с Project-ом. Отдаются только своей Machine: Linked machine
+    вместо них видит плитку «Preview on the other Machine».
+  - В репозиторий Project-а ни одна из записей не попадает, на другие Machine не синхронизируется.

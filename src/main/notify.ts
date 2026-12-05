@@ -14,6 +14,10 @@
 //   (src/main/ipc/claude-home.ts, liveSessionListeners). The first sight of a Session is not a
 //   transition.
 //
+// A scheduled run (worfy-schedules ticket 06, src/main/schedules/run.ts) tells of its own Session itself: while it drives
+// one (isRunSession), that Session's `result` and requests send nothing here, and the run's notes go out by the
+// spec's table of failures through notifySchedule — the Schedule's and the Project's name, never the prompt.
+//
 // One Session sends at most one notification in NOTIFY_INTERVAL_MS. A click on a notification
 // raises the window, leaves the note for its renderer to take (notify-pending.ts) and signals the
 // renderer to take it now (`notify.open`). On macOS worfy lives on after its last window closed,
@@ -91,6 +95,7 @@ import { workflowHub } from './ipc/workflow'
 import { pendingOpens, type PendingOpens } from './notify-pending'
 import { projectStore } from './projects/store'
 import { quietWindows, type QuietWindows } from './quiet-windows'
+import { isRunSession } from './schedules/run-sessions'
 import { appWindows, isSignInContents } from './sign-in-windows'
 import { createMainWindow } from './window'
 import { installWaitsNotifications, type WaitsHub } from './workflow/waits-notify'
@@ -308,8 +313,21 @@ export class Notifier {
     deps: NotifyDeps,
     /** The Linked machines that get this Machine's notes too; none when absent. */
     private readonly link?: Pick<NoteLink, 'send'>,
+    /**
+     * Whether a scheduled run drives the Session now (worfy-schedules ticket 06): the run tells of it itself
+     * (scheduleNote), so its turns and requests give no note here. Absent: none.
+     */
+    private readonly scheduled: (sessionId: string) => boolean = () => false,
   ) {
     this.display = new NoteDisplay(deps)
+  }
+
+  /**
+   * A note of a scheduled run that has a Session (notifySchedule): shown by this Machine's rules and sent to the Linked
+   * machines, as a note of that Session.
+   */
+  scheduleNote(note: ScheduleNote & { sessionId: string }): void {
+    this.notify({ title: note.title, body: clip(note.body), sessionId: note.sessionId, projectRoot: null })
   }
 
   /** A note a Linked machine decided on (src/main/link/notes.ts): shown here by this Machine's rules, sent nowhere. */
@@ -319,6 +337,7 @@ export class Notifier {
 
   /** One event of a Session worfy runs. */
   sessionEvent(sessionId: string, event: AgentEvent): void {
+    if ((event.type === 'result' || event.type === 'permission_request' || event.type === 'question_request') && this.scheduled(sessionId)) return
     switch (event.type) {
       case 'renamed':
         this.rename(event.from, sessionId)
@@ -909,6 +928,34 @@ export const electronWindowNoteDeps: WindowNoteDeps = thisPlatformDeps.window
 /** The same for the PR inbox's notifications. */
 export const electronPrInboxNoteDeps: PrInboxNoteDeps = thisPlatformDeps.prInbox
 
+/**
+ * A note of a scheduled run (worfy-schedules ticket 06; ADR-0118, item 9): an error or «needs you», by the spec's table
+ * of failures. Its title is the Schedule's name and its text names the Project, never the text of the prompt: a note
+ * reaches Linked machines and the lock screen. With the run's Session a click opens it and the note goes to the Linked
+ * machines as that Session's; without one (a run that never started) a click raises worfy's window and opens nothing.
+ */
+export interface ScheduleNote {
+  title: string
+  body: string
+  sessionId: string | null
+}
+
+let scheduleNotes: ((note: ScheduleNote) => void) | null = null
+
+/** Shows a scheduled run's note by the rules of installNotifications; logged and dropped before they started. */
+export function notifySchedule(note: ScheduleNote): void {
+  if (scheduleNotes === null) {
+    console.warn('[notify] a note of a scheduled run came before notifications started; it is not shown')
+    return
+  }
+  scheduleNotes(note)
+}
+
+/** A note of no Session (WindowNote): shown unless a worfy window has focus; a click raises the window. */
+function showWindowNote(deps: WindowNoteDeps, note: WindowNote): void {
+  unlessFocused(deps.focused(), () => deps.show(note, () => deps.open(note)))
+}
+
 /** Where the notes of the Tickets that wait for the owner come from: a workflow hub and a Project list. */
 export interface WaitsSources {
   hub: WaitsHub
@@ -941,6 +988,8 @@ export function installNotifications(
   link?: NoteLink & Partial<TicketLink>,
   /** The workflow hub and the Project list; `deps` shows and opens the Tickets' notes, Electron's by default. */
   waits?: WaitsSources & { deps?: NotifyDeps<TicketNote> },
+  /** The scheduled runs' notes of no Session (notifySchedule); Electron's by default. */
+  windows: WindowNoteDeps = electronWindowNoteDeps,
 ): () => void {
   let stopWaits: (() => void) | undefined
   let stopTickets: (() => void) | undefined
@@ -949,13 +998,20 @@ export function installNotifications(
     stopWaits = installWaitsNotifications(waits.hub, waits.projects, tickets)
     stopTickets = link?.receiveTicket?.((machineId, note) => void tickets.receive(machineId, note))
   }
-  const notifier = new Notifier(deps, link)
+  const notifier = new Notifier(deps, link, isRunSession)
+  const notes = (note: ScheduleNote): void => {
+    const { sessionId } = note
+    if (sessionId === null) showWindowNote(windows, { title: note.title, body: clip(note.body), sessionId: null })
+    else notifier.scheduleNote({ ...note, sessionId })
+  }
+  scheduleNotes = notes
   const stop = registry.observe((sessionId, event) => notifier.sessionEvent(sessionId, event))
   const onLive = (projectRoot: string, live: readonly LiveSession[]) => notifier.externalSessions(projectRoot, live)
   liveSessions.add(onLive)
   const stopReceiving = link?.receive((machineId, note) => notifier.received(machineId, note))
   return () => {
     stop()
+    if (scheduleNotes === notes) scheduleNotes = null
     liveSessions.delete(onLive)
     stopReceiving?.()
     stopTickets?.()

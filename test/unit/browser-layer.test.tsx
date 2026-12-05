@@ -9,7 +9,9 @@
 // (test/unit/browser-sleep.test.ts) — and the Browsers left on the Canvas not; its tile is
 // see-through and what focus mode covers is hidden, the page in the tile alone not inert, so it
 // takes input; each page lies on its own tile.
-import { act, render, screen, waitFor } from '@testing-library/react'
+// And a press on a page that reaches this window instead of the page (worfy-polish ticket 174): it
+// takes the Browser over from the Session that drives it.
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { ReactFlow, ReactFlowProvider, type Node } from '@xyflow/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { browserProfilesNow } from '../../src/renderer/browser/profiles'
@@ -31,6 +33,8 @@ const main = vi.hoisted(() => ({
   screens: [] as { projectId: string; visible: string[]; zoom: number }[],
   lives: ['b0'],
   away: [] as string[],
+  taken: [] as { projectId: string; nodeId: string }[],
+  listeners: new Map<string, Set<(event: unknown) => void>>(),
 }))
 vi.mock('../../src/renderer/ipc', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../src/renderer/ipc')>()),
@@ -38,6 +42,10 @@ vi.mock('../../src/renderer/ipc', async (importOriginal) => ({
     if (channel === 'browser.screen') {
       main.screens.push(input as unknown as { projectId: string; visible: string[]; zoom: number })
       return Promise.resolve({ ok: true, value: null })
+    }
+    if (channel === 'browser.control.take') {
+      main.taken.push(input as unknown as { projectId: string; nodeId: string })
+      return Promise.resolve({ ok: true, value: { taken: true } })
     }
     if (channel === 'browser.lives.list') {
       const lives = main.lives.map((nodeId) => ({ nodeId, live: true, unsaved: false, overLimit: false, picture: null, here: !main.away.includes(nodeId) }))
@@ -47,7 +55,11 @@ vi.mock('../../src/renderer/ipc', async (importOriginal) => ({
     const profiles = (main.profiles[input.projectId] ?? []).map((id): BrowserProfile => ({ id, name: id, origins: [], autopilot: false }))
     return Promise.resolve({ ok: true, value: { profiles } })
   },
-  subscribe: () => () => undefined,
+  subscribe: (channel: string, listener: (event: unknown) => void) => {
+    const listeners = main.listeners.get(channel) ?? new Set()
+    main.listeners.set(channel, listeners.add(listener))
+    return () => listeners.delete(listener)
+  },
 }))
 
 // Each test shows its own Project, so a list the profiles store kept from an earlier test is never read.
@@ -131,6 +143,84 @@ describe('the Browser layer with an old Browser (a page address, no `profile` ke
     expect(screen.queryByTestId('browser-choose-profile')).toBeNull()
     await waitFor(() => expect(apply).toHaveBeenCalledWith({ op: 'patchData', id: 'b0', data: { profile: 'default' } }))
     expect(apply).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe('a press on the page that Chromium gives to this window, not to the page (worfy-polish ticket 174)', () => {
+  let hadObserver = false
+  beforeEach(() => {
+    const globals = globalThis as { ResizeObserver?: unknown }
+    hadObserver = 'ResizeObserver' in globals
+    globals.ResizeObserver ??= class {
+      observe(): void {}
+      unobserve(): void {}
+      disconnect(): void {}
+    }
+    main.lives = ['b0', 'b1']
+    main.taken = []
+  })
+  afterEach(() => {
+    if (!hadObserver) delete (globalThis as { ResizeObserver?: unknown }).ResizeObserver
+    main.profiles = {}
+    main.lives = ['b0']
+  })
+
+  /** Two Browsers with their pages drawn; the <webview> of each. */
+  async function pages(projectId: string): Promise<{ b0: Element; b1: Element }> {
+    shown.projectId = projectId
+    main.profiles = { [projectId]: ['default'] }
+    drawCanvas([oldBrowser('b0'), oldBrowser('b1')])
+    await waitFor(() => expect(document.querySelectorAll('webview')).toHaveLength(2))
+    return { b0: document.querySelector('webview[data-browser-id="b0"]')!, b1: document.querySelector('webview[data-browser-id="b1"]')! }
+  }
+  /** main tells the window that a click of a Session on a Browser starts or ends. */
+  const pressing = (projectId: string, nodeId: string, phase: 'start' | 'end') => {
+    for (const listener of [...(main.listeners.get('browser.pressing') ?? [])]) listener({ projectId, nodeId, phase })
+  }
+
+  it('takes that Browser over, and no other', async () => {
+    const { b1 } = await pages('delta-3a4b5c6d')
+    fireEvent.pointerDown(b1)
+    expect(main.taken).toEqual([{ projectId: 'delta-3a4b5c6d', nodeId: 'b1' }])
+  })
+
+  it('is not asked by a move over the page', async () => {
+    const { b0 } = await pages('delta-4a5b6c7d')
+    fireEvent.pointerMove(b0)
+    fireEvent.pointerUp(b0)
+    expect(main.taken).toEqual([])
+  })
+
+  it("is not the user's while a Session clicks that Browser; one on another Browser is", async () => {
+    const project = 'delta-5a6b7c8d'
+    const { b0, b1 } = await pages(project)
+    pressing(project, 'b0', 'start')
+    fireEvent.pointerDown(b0)
+    expect(main.taken).toEqual([])
+    fireEvent.pointerDown(b1)
+    expect(main.taken).toEqual([{ projectId: project, nodeId: 'b1' }])
+    pressing(project, 'b0', 'end')
+    fireEvent.pointerDown(b0)
+    expect(main.taken).toEqual([
+      { projectId: project, nodeId: 'b1' },
+      { projectId: project, nodeId: 'b0' },
+    ])
+  })
+
+  it("is the user's while a Session clicks a Browser of the same id in another Project", async () => {
+    const project = 'delta-6a7b8c9d'
+    const { b0 } = await pages(project)
+    pressing('other-0a0a0a0a', 'b0', 'start')
+    fireEvent.pointerDown(b0)
+    expect(main.taken).toEqual([{ projectId: project, nodeId: 'b0' }])
+  })
+
+  it('is not asked once the page is gone', async () => {
+    const { b0 } = await pages('delta-7a8b9c0d')
+    cleanup()
+    fireEvent.pointerDown(b0)
+    expect(main.taken).toEqual([])
+    expect([...main.listeners.values()].reduce((sum, each) => sum + each.size, 0)).toBe(0)
   })
 })
 

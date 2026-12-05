@@ -398,7 +398,8 @@ Project Machine этого окна. Строка секции Pipeline или n
   Если оно изменилось, ничего не записывается: диалог говорит об этом и показывает Profile, каким он стал. Любой другой отказ
   виден под переключателем. Linked machine только для чтения видит значение с неактивным переключателем. Когда он включён,
   implementer пишет story до PR и проверяет её через `harness/bin/story-check` (`harness/skills/ship-ticket/story-pr.md`), а
-  `harness/bin/land` не вливает PR тикета без его story или с красной её проверкой; когда выключен, ни того, ни другого нет. В
+  `harness/bin/land` не вливает PR тикета без его story (кроме PR-а только в папках `code_stories.exempt_paths`,
+  [Code stories](code-stories.md)) или с красной её проверкой; когда выключен, ни того, ни другого нет. В
   обоих случаях после merge PR документов от `land` добавляет к story тикета шаг «What review found and what remains»:
   сохранённый verdict ревью, процитированный как есть, и строки влитого head-а, которые он называет, без вызова модели
   (`harness/skills/epic-wave/SKILL.md`, «The review step of the Code story»). Когда файл состояния `land` содержит последний PR

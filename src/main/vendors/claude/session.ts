@@ -63,6 +63,7 @@ import type {
 } from '../../agent/session/types'
 import type { SlashCommand } from '../../../shared/agent/commands'
 import type { McpServerRow } from '../../../shared/agent/mcp-status'
+import type { SideReply } from '../../../shared/agent/side-question'
 import type { AgentEvent, PermissionOption } from '../../../shared/agent/events'
 import { ASK_USER_QUESTION, parseQuestions } from '../../../shared/agent/questions'
 import { isSelectableModel, PERMISSION_MODES, type EffortChoice, type ModelOption, type PermissionModeChoice, type SessionSettings } from '../../../shared/agent/settings'
@@ -73,8 +74,10 @@ import { harnessLoadProblems, harnessNotice } from './harness-hooks'
 import { claudeMcpStatus, type ClaudeMcpLive } from './mcp'
 import type { McpAddresses } from './mcp-addresses'
 import { McpInventory, notAllowedRows, notStartedRows } from './mcp-inventory'
-import { claudeSettings } from './options'
+import { claudeSettings, type ToolUseGuard } from './options'
+import { scheduledPushGuard } from './push-guard'
 import { inventoryStarterFromEnv, queryFactoryFromEnv } from './query'
+import { askSideQuestion } from './side-question'
 
 /** What the model reads when the user pressed "Deny". */
 export const DENIED_MESSAGE = 'The user denied this tool call in worfy.'
@@ -265,6 +268,27 @@ function liveCanUseTool(opts: SessionStart, folders: ToolUseFolders | undefined)
   const unattended = unattendedCanUseTool(opts.refused, opts.approval, folders, createParker(opts.permissions))
   const attended = claudeCanUseTool(opts.permissions)
   return (toolName, input, options) => (opts.unattended ? unattended : attended)(toolName, input, options)
+}
+
+/**
+ * The push guard of a scheduled run's Session (worfy-schedules ticket 06, push-guard.ts): with the run's judgePush, the
+ * park on the Session's gate, and — read at each call — whether the Session is still unattended, so a Session the run
+ * gave back to a person is never asked about. Nothing for a Session of no scheduled run.
+ */
+function pushGuardOf(opts: SessionStart, folders: ToolUseFolders | undefined): { pushGuard?: ToolUseGuard } {
+  const approval = opts.approval
+  const judgePush = approval?.judgePush
+  if (approval === undefined || judgePush === undefined) return {}
+  const guard = scheduledPushGuard({
+    active: () => opts.unattended,
+    judge: (request, where) => judgePush.call(approval, request, where),
+    park: createParker(opts.permissions),
+    where: (toolUseId, cwd) => {
+      const where = folders?.take(toolUseId) ?? { cwd, scratchpad: null }
+      return where.cwd === null ? { ...where, cwd } : where
+    },
+  })
+  return { pushGuard: guard }
 }
 
 /** The ids of the answers to a Product Session's write outside its folder (claudeProductWriteAsker). */
@@ -466,6 +490,12 @@ class ClaudeSession implements SessionHandle, ClaudeLiveSession, ClaudeMcpLive {
     await this.queryValue?.interrupt()
   }
 
+  moveToBackground(toolUseId: string): Promise<boolean> | null {
+    // No query yet, or no more: nothing runs. A query without the method: the agent cannot.
+    if (this.queryValue === null) return Promise.resolve(false)
+    return this.queryValue.backgroundTasks?.(toolUseId) ?? null
+  }
+
   close(): void {
     const query = this.queryValue
     this.end()
@@ -505,6 +535,10 @@ class ClaudeSession implements SessionHandle, ClaudeLiveSession, ClaudeMcpLive {
 
   commands(): Promise<SlashCommand[]> {
     return this.catalog.list(this.queryValue)
+  }
+
+  askAside(question: string): Promise<SideReply> | null {
+    return this.queryValue === null ? null : askSideQuestion(this.queryValue, question)
   }
 
   /**
@@ -689,6 +723,7 @@ export function claudeSessions(factory: QueryFactory, given: Partial<UserDefault
       ...(opts.epic === undefined ? {} : { epic: opts.epic }),
       ...(opts.guardLog === undefined ? {} : { guardLog: opts.guardLog }),
       ...(folders === undefined ? {} : { toolUse: folders.record, processEnv: folders.started }),
+      ...pushGuardOf(opts, folders),
     })
     return handle
   }

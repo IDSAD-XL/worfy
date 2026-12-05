@@ -170,6 +170,10 @@ other than the remembered one counts only when the remembered certificate answer
 A connection is checked by a ping every 15 seconds, and one without a pong by the next ping is cut. On wake-up or a
 change of network each open connection is checked at once and is cut when no pong comes within 3 seconds.
 
+The journal line of a lost connection names its reason: `no answer to a ping for 15.0 s` with the time it was waited
+for, `closed by the other side, code <n>` (1006 stands for no close frame), `socket error <code>`, or that this Machine
+closed or cut it. It carries no address.
+
 **Change address…** takes an address or name with its port. worfy keeps it only if the certificate the Machine was
 linked with answers there, and that dial then becomes the connection: every other connection between the two Machines,
 whichever side dialled it, is closed, so the pair keeps only the new one. The Machine stays connected throughout, with
@@ -280,9 +284,10 @@ active Project, and its active Project does not change.
   undoes only that screen's own changes. The live camera is the window's own, and one saved camera per Project is kept
   on the screen's Machine.
 
-**When the Projects cannot be reached.** The window keeps its Canvas under one line, and loads again by itself once
-they can: `<name> is unreachable` (no connection), `<name> stopped sharing its Projects` (access went off over there)
-or `<name> is no longer linked to this Machine` (the link was removed).
+**When the Projects cannot be reached.** The window keeps its Canvas under one line. After a connection lost for less
+than 10 seconds it goes on where it was, without loading again; otherwise it loads again by itself once they can be
+reached. The lines are: `<name> is unreachable` (no connection), `<name> stopped sharing its Projects` (access went off
+over there) or `<name> is no longer linked to this Machine` (the link was removed).
 
 **Add project.** With Linked machines, "Add project" first asks for the Machine. On this Machine it opens the system
 folder picker. On a Linked machine the folders are browsed inside worfy, up to 2000 per folder, and the Project is
@@ -375,8 +380,24 @@ The Tailscale CLI is looked for on the Path, then in the Tailscale folder under 
   too. The `.local` name is learnt only from an announcement at the address of an open connection.
 - **One connection per Machine carries the calls.** Both sides dial, so two connections may be open, and a Machine is
   online while any is; Change address… closes all but its own. Calls go over one, and only its events are passed on.
-  When another connection takes over, or sharing comes back, or the level changes between Read only and Full access, a counter called the epoch changes: what
-  the old connection subscribed to is gone, and a window on that Machine loads again.
+  A service message, such as a change of access or a note, goes over the newest open connection: an older one may
+  still look open while the network under it is gone, until a ping without a pong cuts it. When a Machine is reached again, or sharing comes back, or the level changes between Read only and Full access, a
+  counter called the epoch changes: what the old connection subscribed to is gone, and a window on that Machine loads
+  again.
+- **A short drop keeps the epoch.** When a connection breaks off, each side keeps the other's clients for 10 seconds,
+  and with them what its windows subscribed to. Events are numbered, and the last 4 MiB of them are kept. Over the next
+  connection, also one that was open all along, the side with the windows asks to go on after the last event it got
+  (`link.continue`). It gets the events it missed, in order, and the epoch stays. The answer is no, and the epoch
+  changes, when the 10 seconds are over, when the missed events are no longer all kept, when the other worfy started
+  again, or when the access level changed. Meanwhile calls wait for the next connection and run in the order they were
+  made; a call of a window that has closed or loaded another page does not run, unless it lets go of something. A read that the drop left without an
+  answer is asked again, once. Both sides need a build that names its stream of events in `hello`; with an older build
+  on either side every drop changes the epoch.
+- **A drop that left a write without an answer changes the epoch.** The write may have run or not, and what the window
+  does next may hang on it: the keys of a Terminal go one call each. The write is not repeated. It answers
+  `<name> is unreachable`, and so does every call made in that drop, without waiting. Two writes do not count:
+  `browser.screen` (what the window shows) and `browser.frames.watch`. A window says each again every 20 seconds by
+  itself, so one may be on its way in any drop.
 - **Service messages are not IPC channels.** `hello`, `revoked`, `sleeping`, `awake`, `projects-access`, `note`,
   `ticket-note`, `autopilot-runs-ask` and `autopilot-runs` are the link's own, each parsed with a schema on arrival.
   Each `hello` lists what that build accepts, and a message added later, such as `ticket-note`, goes only to a Machine
@@ -417,6 +438,7 @@ per retry.
 | The client: dial, fingerprint before the token | `src/main/link/client.ts` |
 | SPAKE2, the code, failure counts | `src/main/link/pairing.ts` |
 | One connection: frames, calls, heartbeat | `src/main/link/connection.ts` |
+| Events kept over a short drop | `src/main/link/event-stream.ts` (tests: `test/contract/link-short-drop.test.ts`) |
 | Dials and their pauses, the watch on the network | `src/main/link/connections.ts` |
 | Bonjour; Tailscale CLI | `src/main/link/discovery.ts`, `src/main/link/tailscale.ts` |
 | Frames, protocol version, service messages | `src/main/link/messages.ts` |

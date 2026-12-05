@@ -3,13 +3,13 @@
 // Pure functions: no Node, no DOM. main runs them over the workflow hub's models (src/main/acceptance/service.ts).
 //
 // - A manual item waits for the owner while it has no `[x]` and is not verified (EvidenceItem, types.ts).
-// - A Ticket waits for the owner by itself when it is blocked and Autopilot's Epic queue says so (`ownersOwn`,
-//   the one rule, shared): `blocked` with `Waits: owner`. A Ticket with no status, which Autopilot also leaves to
-//   the owner, is not an acceptance here.
+// - A Ticket waits for the owner by itself when it is blocked and the one rule of who a Ticket waits for
+//   (src/shared/asks/who-waits.ts, ADR-0119) answers `owner`: `blocked` with `Waits: owner`. A Ticket with no
+//   status, which Autopilot also leaves to the owner, is not an acceptance here.
 // - "Merged" is read from the model alone, with no gh or git: the model is read from the Project's main branch
 //   (ADR-0107), so a Ticket `done` there, and not done only in its worktree branch, has its change merged. A Ticket
 //   done without a PR (Silent mode, `local-green`) reads the same.
-import { ownersOwn } from '../autopilot/epic-queue'
+import { whoWaits } from '../asks/who-waits'
 import type { AcceptanceGroup, AcceptanceGroupName, AcceptanceRow, AcceptanceSent, AcceptanceStable, AcceptanceTicket } from '../ipc/acceptance'
 import { ACCEPTANCE_GROUPS } from '../ipc/acceptance'
 import type { EvidenceItem, Ticket, WorkflowModel } from '../workflow/types'
@@ -51,10 +51,17 @@ function statusTime(at: string | null | undefined): number | null {
 }
 
 /**
- * A blocked Ticket that waits for the owner by itself: Autopilot's rule (`ownersOwn`), which also counts a Ticket with
- * no status; the spec's Waits for you and an acceptance Ticket are only `blocked` with `Waits: owner`.
+ * A blocked Ticket that waits for the owner by itself: `blocked` with `Waits: owner` (whoWaits). Unlike Autopilot's
+ * Epic queue (`ownersOwn`), a Ticket with no status is not one: the spec's Waits for you and an acceptance Ticket are
+ * only blocked ones.
  */
-const blockedOnOwner = (ticket: Ticket): boolean => ticket.state === 'blocked' && ownersOwn(ticket)
+const blockedOnOwner = (ticket: Ticket): boolean => ticket.state === 'blocked' && whoWaits({ blocked: true, waits: ticket.waits }) === 'owner'
+
+/**
+ * A Ticket of the group Waits for you: blocked on the owner, with no manual item that waits (such a Ticket's items go
+ * to the groups of checks). The Asks of the Project panel take it too (src/shared/asks/asks.ts).
+ */
+export const waitsForYou = (ticket: Ticket): boolean => blockedOnOwner(ticket) && !(ticket.evidence ?? []).some(itemWaitsForOwner)
 
 /** A Ticket done in the checkout: its change is merged. */
 const merged = (ticket: Ticket): boolean => ticket.state === 'done' && !doneOnlyInBranch(ticket)
@@ -92,7 +99,7 @@ export function acceptanceQueue(projects: readonly QueueProject[], options: Queu
       const items = ticket.evidence ?? []
       const waiting = items.filter(itemWaitsForOwner)
       if (waiting.length === 0) {
-        if (blockedOnOwner(ticket)) rows.get('waits')!.push({ order: [at, ticket.epic, ticket.num, 0], row: { kind: 'ticket', ticket: ticketOf(project, ticket) } })
+        if (waitsForYou(ticket)) rows.get('waits')!.push({ order: [at, ticket.epic, ticket.num, 0], row: { kind: 'ticket', ticket: ticketOf(project, ticket) } })
         continue
       }
       const prepared = items.filter((item) => !item.manual)

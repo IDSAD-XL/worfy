@@ -113,9 +113,14 @@ export function localTime(at: number, now: number): string {
  * The words of the countdown over the Orchestrator's input field for `wait` at `now`
  * (src/renderer/session/composer/ContinueCountdown.tsx): `API error 529 (overloaded) · retry 2 of 5 in
  * 4:12`, `Limits: 7-day window · resumes 14:20 (in 2:13:05)`, `Limits: no reset time reported · next try
- * in 27:40`.
+ * in 27:40`. A manual wait whose time has come while its Project is `paused` (worfy-polish ticket 183) is held:
+ * `API error 529 (overloaded) · retry 2 of 5 · held while the Project is paused`.
  */
-export function countdownLine(wait: NonNullable<ContinueWaitView>, now: number): string {
+export function countdownLine(wait: NonNullable<ContinueWaitView>, now: number, paused = false): string {
+  if (paused && wait.source === 'manual' && wait.at <= now) {
+    const what = wait.kind === 'retry' ? `${ERROR_WORDS[wait.error]} · retry ${wait.attempt} of ${wait.of}` : wait.window === null ? 'Limits: no reset time reported' : `Limits: ${wait.window} window`
+    return `${what} · held while the Project is paused`
+  }
   const left = countdownText(wait.at, now)
   if (wait.kind === 'retry') return `${ERROR_WORDS[wait.error]} · retry ${wait.attempt} of ${wait.of} in ${left}`
   if (wait.window === null) return `Limits: no reset time reported · next try in ${left}`

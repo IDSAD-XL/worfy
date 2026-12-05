@@ -121,6 +121,7 @@ story.
 
 **The merge guard.** With the switch on, `land` does not merge a PR of its state file that names an Epic and a Ticket
 unless its head holds exactly one story of that Ticket and `story-check --repo <repo> --head <head>` is green on it.
+The exceptions are in the table.
 
 | What `land` finds | What happens |
 |---|---|
@@ -130,6 +131,7 @@ unless its head holds exactly one story of that Ticket and `story-check --repo <
 | The Profile cannot be read (`bin/profile` exit 1), or `story-check` cannot check | The PR waits, never merged |
 | The checkout has no Profile (`bin/profile` exit 3) | No story is asked for |
 | A PR without a Ticket; a documents PR | Not checked |
+| No story, and the PR only adds or changes plain files in the folders of the Profile field `code_stories.exempt_paths` (`["<folder>/"]`, none by default) | Merged; the log says `no Code story needed: the PR changes only <folders>`. A deleted or moved file, a symbolic link, a submodule, a path with `..`, an empty diff or one that cannot be read: the story is required |
 
 The story is read from the head of the PR, never from the working tree of the checkout; in Silent mode, from the
 folder `ticket root` prints. In Full mode a story green at a head is not checked again for that head.
@@ -191,10 +193,11 @@ the path, is never overwritten: the documents PR waits red.
 | The implementer's step | `harness/skills/ship-ticket/story-pr.md`; named by `harness/agents/implementer.md`, `harness/skills/ship-ticket/implementer-finish.md`, `harness/skills/ship-ticket/implementer-silent-mode.md` |
 | The section `## Code story` of the PR's description | `harness/skills/ship-ticket/step-8-pr-and-ci.md` |
 | The field `code_stories.pr` | `harness/bin/profile`, `harness/profiles/draft.schema.json` |
+| The field `code_stories.exempt_paths` | `harness/bin/land`, `harness/profiles/draft.schema.json` |
 | The switch in Project settings | `src/renderer/shell/ProjectSettings.tsx`, `src/main/ipc/code-stories-setting.ts`, `src/shared/ipc/code-stories-setting.ts` |
 | The guard, the review step, `--epic-story`, `prs[].files` | `harness/bin/land` |
 | The verifier's item | `harness/agents/reviewer.md` |
-| The Epic story's agent and the Silent review step | `harness/skills/epic-wave/SKILL.md` |
+| The Epic story's agent and the Silent review step | `harness/skills/epic-wave/step-4-code-story.md` |
 | The eval of the implementer's story | `harness/evals/implementer-story/` |
 
 **Data flow.** The implementer writes the story, runs `story-check` and commits it in its PR; step 8 links it from the
@@ -221,8 +224,10 @@ from the main branch, or from the Workflow folder in Silent mode.
 ### Behaviour
 
 **Where it opens.** The Story view takes the whole main area of the window, as Run history does
-([Flight Recorder](flight-recorder.md)). Esc goes back to the Canvas, and so does picking another Project in the
-sidebar. With no story open it says "No Code story is open. A story opens from an Epic, a Ticket or a pull request."
+([Flight Recorder](flight-recorder.md)). Esc goes back to where the story was opened: the conversation of a Session
+(the same Session), the Canvas, Pull requests or another view. A story opened from the Command palette or a toast goes
+back to the Canvas. Picking another Project in the sidebar goes back to the Canvas too. With no story open it says
+"No Code story is open. A story opens from an Epic, a Ticket or a pull request."
 
 **The entries.**
 
@@ -248,7 +253,7 @@ shows the reason in an error toast.
   block, the diagram of the Seams step or "Check yourself" does not turn the screen, nor does a click that ends a
   selection of text.
 - The arrow keys turn screens too, and so do the edge buttons **Previous screen** and **Next screen**. The hint reads
-  "← → · Esc Canvas".
+  "← → · Esc Back".
 - 760 px wide and more, the code is on the left and the text on the right; narrower, one column with the text first.
 
 **A code step** shows its code block and its fields in the story's language: What it does under the title, the other
@@ -337,6 +342,17 @@ answers and its marks are reading, open with read-only access. Building a story,
 or an answer of "Check yourself" and Stop are writing: with read-only access the link refuses them. The build buttons
 are then inactive with the reason, and so is the switch **Code stories for PRs**, which still shows the value.
 
+A build takes longer than the 30 seconds a call over the link waits for its answer. When the answer is lost — "did not
+answer in time" or "is unreachable" — the window asks the Machine for the build under way and shows it in the bar to its
+end. With no build under way there, the kept story opens; with none kept, after **Rebuild story**, for a PR named without
+its `owner/name`, or when the Machine does not answer this question either, the bar shows the error of the link.
+
+An answer to a question about lines may also take longer than those 30 seconds. On "did not answer in time" the bar
+stays, and the window waits again for the same question on that Machine, by its id: the model is not asked a second
+time, and **Stop** still ends it. When the connection is lost ("is unreachable"), the field comes back with the question
+still in it and a line in words above it: "The connection to <Machine> was lost, and the answer did not come. Ask again
+when <Machine> is back."
+
 ### How it works
 
 - **The invisible agent is a `oneShot` of the Project's Vendor**, not a Session
@@ -394,13 +410,15 @@ kept in `stories.json`.
   `stories.json`, the builds under way by key (two keys at once, a second press joins, Stop ends only its own).
 - `test/unit/story-build-button.test.tsx`: a button that goes away does not stop its build, one that comes back shows
   the bar of its own build only (also on the Canvas, unpressed), an end right after main named the build, the Canvas
-  bar closes without Stop, the toasts of a story or a failure nobody follows.
+  bar closes without Stop, the toasts of a story or a failure nobody follows, a press whose answer the link lost.
+- `test/contract/remote-calls.test.ts`: the lines and the end of a build on a Linked machine arrive over the link.
 - `test/contract/story-ask.test.ts`, `test/unit/story-ask.test.ts`, `test/unit/line-question.test.tsx`: a question
-  about lines.
+  about lines, and one whose answer the link lost (followed by its id, Stop, a connection lost).
 - `test/unit/story-view.test.tsx`, `test/unit/story-entries.test.tsx`, `test/unit/story-toast.test.ts`,
   `test/unit/story-progress.test.tsx`, `test/unit/story-self-check.test.tsx`, `test/unit/markdown.test.tsx`,
   `test/unit/palette-commands.test.tsx`: the view, the entries, the toast, the progress bar, Check yourself and the
   read marks, the code block, the palette rows.
+- `test/unit/view-return.test.tsx`: where Esc goes back from the view, by where the story was opened.
 - `test/unit/link-access.test.ts`: which channels a Linked machine reaches with read-only access.
 - `test/e2e/code-story.spec.ts` with a fake agent, and `test/e2e/a11y.spec.ts`: the view on a fixture Epic, every
   entry, a question about a line and the marks after a restart, a story by the button with no new Session Node, and

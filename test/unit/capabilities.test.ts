@@ -36,6 +36,15 @@ describe('the capabilities of Claude Code', () => {
   it('passes its own schema', () => {
     expect(capabilitiesSchema.parse(CLAUDE_CAPABILITIES)).toEqual(CLAUDE_CAPABILITIES)
   })
+
+  it('can move a running foreground command to the background; capabilities that do not name it are valid and cannot', () => {
+    expect(CLAUDE_CAPABILITIES.moveToBackground).toBe(true)
+    // As a worfy of before worfy-polish ticket 205 gives them over the link.
+    const { moveToBackground, ...older } = CLAUDE_CAPABILITIES
+    expect(moveToBackground).toBe(true)
+    expect(capabilitiesSchema.parse(older).moveToBackground).toBeUndefined()
+    expect(capabilitiesSchema.safeParse({ ...older, moveToBackground: 'yes' }).success).toBe(false)
+  })
 })
 
 describe('the capabilities schema', () => {

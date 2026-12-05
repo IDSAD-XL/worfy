@@ -3,6 +3,34 @@
 // that column: the toolbar, a view's header with its buttons, an open popup. These come in as
 // vertical spans (the part of the column each one takes); the stack goes into the first free band
 // from the top where it fits whole.
+//
+// The column itself is the right edge of what the window shows in its middle: the right edge of the window,
+// or — while the Session view shows the Project panel beside the Orchestrator's conversation (worfy-project-panel
+// ticket 03) — the right edge of the conversation. The panel says how wide it stands at the window's right edge
+// in `rightInset`; the toasts and Getting started (GettingStartedPanel.tsx) stand that far left of it.
+import { create } from 'zustand'
+
+/** How many CSS pixels at the right edge of the window the Project panel, or its strip, takes; 0 while none shows. */
+export const rightInset = create<{ inset: number }>(() => ({ inset: 0 }))
+
+/** The width of the stack of toasts, `width` of `.w-toasts` in toast.css: Getting started (320 px) is narrower. */
+export const TOAST_WIDTH = 360
+/** The room between the stack and the window's edge, `--space-4` of tokens.css, which toast.css keeps on both sides. */
+export const TOAST_EDGE = 16
+
+/**
+ * The inset a window `windowWidth` px wide can give: at most what still leaves a whole toast and its room on both
+ * sides inside the window. A wide panel opened over the conversation of a narrow window would put the stack past the
+ * window's left edge; the stack then overlaps the panel rather than leaving the window.
+ */
+export function fittingInset(inset: number, windowWidth: number): number {
+  return Math.max(0, Math.min(inset, Math.floor(windowWidth) - 2 * TOAST_EDGE - TOAST_WIDTH))
+}
+
+/** The `right` of a stack kept `inset` px clear of the window's edge; undefined while nothing stands there (the style sheet's own). */
+export function insetRight(inset: number): string | undefined {
+  return inset > 0 ? `calc(var(--space-4) + ${inset}px)` : undefined
+}
 
 /** The part of the column, in px from the top of the window, that one element takes. */
 export interface Span {

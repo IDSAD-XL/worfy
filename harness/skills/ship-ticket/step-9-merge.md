@@ -12,14 +12,15 @@ gh pr merge <N> --squash
 Status and merge are never joined in one command: the pipe swallows the exit code. When several
 waves or workflows run in parallel, a merge and any commit to the main branch go one at a time,
 under the shared lock `mkdir "$(git -C <repo> rev-parse --path-format=absolute --git-common-dir)/main.lock"`
-(the command and the rule for a stuck lock — skill `/worfy:epic-wave`, section 4).
+(the command and the rule for a stuck lock — skill `/worfy:epic-wave`, section 4,
+`step-4-local-merge-and-queue.md`).
 
 The Pipeline (section 0) comes first. With `awaiting-merge` there is no merge here: people merge, and
 the ticket waits for them. With `human-review` the merge waits for
 `gh pr view <N> --json reviewDecision` to say `APPROVED`. With a `check` Stage the PR merges only
 while its head carries every `check/<name>` `success` or `skipped`: the marks, who sets them and the
-block that reads them — skill `/worfy:epic-wave`, section 4, "Checks before merge"; a PR whose line
-there is not `ready` waits, and a `failed` one goes back to rework. A Check that answers on the main
+block that reads them — skill `/worfy:epic-wave`, section 4, "Checks before merge" in
+`step-4-checks-before-merge.md`; a PR whose line there is not `ready` waits, and a `failed` one goes back to rework. A Check that answers on the main
 branch after the merge (the same section; worfy: `windows` for scope `pc`) is read there before the
 merge — the record of a red main branch holds it — and after the merge you ask its session for it on
 the merge commit yourself: no wave ends here to ask for it. With no `check` Stage in the
@@ -33,25 +34,30 @@ merged by this machine: the machine with `serve` checks, reports and merges it (
 (the reason in the docs' language) — and is closed when that PR is merged.
 
 The gate the project requires before this merge is `F workflow.merge_gate` — skill
-`/worfy:epic-wave`, section 4, "Gate before merge". With `"wave"`, a single ticket outside a wave
-is a set of one PR: the same three blocks, with `PRS=(<N>)`.
+`/worfy:epic-wave`, section 4, "Gate before merge" in `step-4-checks-before-merge.md`. With `"wave"`, a
+single ticket outside a wave is a set of one PR: the same three blocks, with `PRS=(<N>)`.
 With no `merge_gate` and `F workflow.ci` `pr` no gate full runs before the merge: the condition is the
 project's final CI check on the PR's head (its `rules.md` names it, for example `ci-ok`) completed
 with `success`, no CI run still going on that head, and the `review` mark `success` on the same head.
 The orchestrator merges through `bin/land`, a single ticket too — a state file of one PR (skill
-`/worfy:epic-wave`, section 4, "Merge with land"). `land` puts the ticket's `ticket done` into the docs
+`/worfy:epic-wave`, section 4, "Merge with land" in `step-4-land.md`). `land` puts the ticket's `ticket done` into the docs
 queue of the machine, and outside a wave no Wave end flushes it: right after `land`, run
-`"${CLAUDE_PLUGIN_ROOT}/bin/land" --docs-flush -C <repo> --watch` in the background, so the ticket is
-done on the main branch (an urgent ticket may take `land <state> --docs now` instead). CI on the PR may run only the tests its diff
+`LAND_WATCH_S=3000 "${CLAUDE_PLUGIN_ROOT}/bin/land" --docs-flush -C <repo> --watch` in the background with `timeout: 3500000`, so the ticket is
+done on the main branch (an urgent ticket may take `land <state> --docs now` instead). It and
+`LAND_WATCH_S=3000 "${CLAUDE_PLUGIN_ROOT}/bin/land" <state> --watch` are each a Bash call with `run_in_background: true` and `timeout: 3500000`: the turn
+ends, and the end arrives as a notification. `land` prints only at its end, and a background command
+silent for an hour stops an Autopilot run: hence the limit under an hour. It reached the limit, it ended
+on a wait for CI, or the session died — start the same command again, only once the first has ended (two
+runs of `land` on one state file are not kept apart): `land` goes on from its state file and its queue. CI on the PR may run only the tests its diff
 touches, as the project's `rules.md` says; the push to the main branch runs the whole suite. While
 the latest push run on the main branch is red, no PR with code is merged: the fix goes forward for at
 most one hour, then the culprit PR is reverted — skill `/worfy:epic-wave`, section 4,
-"A red push run on the main branch".
+"A red push run on the main branch" in `step-4-push-run-and-batch-ci.md`.
 
 With `F workflow.ci` `batch` the merge does not wait for CI: the PR merges on its gate when
 `mergeable` is `MERGEABLE`. A single ticket outside a wave is a wave of one: after its merge, the
 batch CI run on the main branch of skill `/worfy:epic-wave`, section 4, "Batch CI on the main
-branch" — dispatch, wait, and the same rule for a red run.
+branch" in `step-4-push-run-and-batch-ci.md` — dispatch, wait, and the same rule for a red run.
 
 **A ticket of several repositories** — more than one `Repo:` line; such a project merges by people
 (`F workflow.merge` `null`). Its PRs never go into a set or a state file of `land`: there is no
@@ -80,7 +86,7 @@ branch: a line on the branch after CI would make a new head and one more CI run.
   `gh pr checks <N> --json name,link --jq '.[] | select(.name == "<CI check>") | .link'`.
 
 Full mode: these lines go into the state file of `land` as `prs[].evidence` (skill
-`/worfy:epic-wave`, section 4, "Merge with land"), and `land` writes them in its documents PR before
+`/worfy:epic-wave`, section 4, "The Evidence lines of the close" in `step-4-land.md`), and `land` writes them in its documents PR before
 `ticket done`. Silent mode (no documents PR): after the verdict and the CI, before `ticket done`, the orchestrator writes them itself:
 `"${CLAUDE_PLUGIN_ROOT}/bin/ticket" evidence <epic> <NN> <item> review pass --ref "PR #<N>" --sha <head>` and
 `"${CLAUDE_PLUGIN_ROOT}/bin/ticket" evidence <epic> <NN> <item> ci-check pass --ref "<run URL>" --platform ci --sha <head>`,

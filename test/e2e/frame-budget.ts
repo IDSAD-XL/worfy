@@ -172,24 +172,92 @@ export function frameLine(name: string, stats: FrameStats, durationMs: number): 
 }
 
 /**
+ * The two Subagents of the streaming turn (worfy-agent-activity ticket 09): the background one starts first, as Claude
+ * Code starts it, then the foreground one the turn waits for. The test finds their rows in the Session view by the
+ * description.
+ */
+export const FRAMES_SUBAGENTS = {
+  foreground: { toolUseId: 'toolu_frames_scout', taskId: 'aframes00000scout', type: 'scout', description: 'Map the code' },
+  background: { toolUseId: 'toolu_frames_review', taskId: 'aframes0000review', type: 'reviewer', description: 'Review the diff' },
+} as const
+
+/** A Subagent of the streaming turn takes a step every this many text deltas, the foreground one first, then in turn. */
+export const STEP_EVERY = 10
+
+/**
  * The fake agent's script (src/main/agent/fake-script.ts) of a turn that streams `deltas` text deltas:
  * each waits for one release of `release`, which the test makes at the pace of a streaming answer. The
  * turn ends with the whole text, and the script starts over at the next message.
+ *
+ * Before the first delta the turn starts a background and a foreground Subagent (FRAMES_SUBAGENTS); every STEP_EVERY
+ * deltas one of them, in turn, ends its step and takes the next — a tool call with its Agent call as
+ * `parent_tool_use_id`, as Claude Code streams a Subagent's steps (worfy-agent-activity ticket 01). So while the answer
+ * streams, the status lines of the Session and of both Subagents change and an open Subagent row gets new steps
+ * (worfy-agent-activity tickets 03–05). A step needs no release of its own. Both Subagents end before the turn does.
  */
 export function streamingScript(deltas: number, release: string): string {
   let uuid = 0
   const id = (): string => `00000000-0000-4000-8000-${String(++uuid).padStart(12, '0')}`
   const words = Array.from({ length: deltas }, (_, n) => `word${n} `)
   const text = words.join('')
+  const { foreground, background } = FRAMES_SUBAGENTS
+  const message = (role: 'assistant' | 'user', content: unknown[], parent: string | null, messageId?: string) => ({
+    type: role,
+    message: role === 'assistant' ? { id: messageId, model: 'claude-haiku-4-5-20251001', type: 'message', role, content, stop_reason: null } : { role, content },
+    parent_tool_use_id: parent,
+    session_id: '{{session}}',
+    uuid: id(),
+  })
+  const call = (toolUseId: string, name: string, input: Record<string, unknown>, parent: string | null) => message('assistant', [{ type: 'tool_use', id: toolUseId, name, input }], parent, `msg_${toolUseId}`)
+  const answer = (toolUseId: string, content: string, parent: string | null) => message('user', [{ type: 'tool_result', tool_use_id: toolUseId, content, is_error: false }], parent)
+  const started = (agent: typeof foreground | typeof background, backgrounded: boolean) => ({
+    type: 'system',
+    subtype: 'task_started',
+    task_id: agent.taskId,
+    tool_use_id: agent.toolUseId,
+    description: agent.description,
+    subagent_type: agent.type,
+    is_backgrounded: backgrounded,
+    task_type: 'local_agent',
+    session_id: '{{session}}',
+    uuid: id(),
+  })
+  const notified = (agent: typeof foreground | typeof background) => ({
+    type: 'system',
+    subtype: 'task_notification',
+    task_id: agent.taskId,
+    tool_use_id: agent.toolUseId,
+    status: 'completed',
+    summary: `Agent "${agent.description}" completed`,
+    session_id: '{{session}}',
+    uuid: id(),
+  })
   const lines: unknown[] = [
     { fake: 'wait_message' },
-    { type: 'system', subtype: 'init', cwd: '{{cwd}}', session_id: '{{session}}', tools: ['Bash'], mcp_servers: [], model: 'claude-haiku-4-5-20251001', permissionMode: 'bypassPermissions', slash_commands: [], apiKeySource: 'none', claude_code_version: '2.1.289', uuid: id() },
+    { type: 'system', subtype: 'init', cwd: '{{cwd}}', session_id: '{{session}}', tools: ['Bash', 'Agent', 'Read'], mcp_servers: [], model: 'claude-haiku-4-5-20251001', permissionMode: 'bypassPermissions', slash_commands: [], apiKeySource: 'none', claude_code_version: '2.1.289', uuid: id() },
     { type: 'system', subtype: 'status', status: 'requesting', session_id: '{{session}}', uuid: id() },
+    call(background.toolUseId, 'Agent', { description: background.description, subagent_type: background.type, prompt: 'Synthetic review brief.', run_in_background: true }, null),
+    started(background, true),
+    answer(background.toolUseId, `Async agent launched successfully.\nagentId: ${background.taskId}`, null),
+    call(foreground.toolUseId, 'Agent', { description: foreground.description, subagent_type: foreground.type, prompt: 'Synthetic scout brief.' }, null),
+    started(foreground, false),
   ]
-  for (const word of words) {
+  // The step each Subagent takes now, by its Agent call: it gets its result when the Subagent takes the next one.
+  const open = new Map<string, string>()
+  words.forEach((word, n) => {
     lines.push({ fake: 'wait_release', name: release })
     lines.push({ type: 'stream_event', event: { type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text: word } }, parent_tool_use_id: null, session_id: '{{session}}', uuid: id() })
-  }
+    if ((n + 1) % STEP_EVERY !== 0) return
+    const step = (n + 1) / STEP_EVERY - 1
+    const agent = step % 2 === 0 ? foreground : background
+    const before = open.get(agent.toolUseId)
+    if (before !== undefined) lines.push(answer(before, `step ${step} done`, agent.toolUseId))
+    const toolUseId = `toolu_frames_step_${step}`
+    open.set(agent.toolUseId, toolUseId)
+    lines.push(agent === foreground ? call(toolUseId, 'Read', { file_path: `src/module-${step}.ts` }, agent.toolUseId) : call(toolUseId, 'Bash', { command: `pnpm test module-${step}` }, agent.toolUseId))
+  })
+  for (const [parent, step] of open) lines.push(answer(step, 'done', parent))
+  lines.push(notified(foreground), answer(foreground.toolUseId, 'The code is mapped.', null), notified(background))
   lines.push({ type: 'assistant', message: { id: 'msg_fake_frames', model: 'claude-haiku-4-5-20251001', type: 'message', role: 'assistant', content: [{ type: 'text', text }], stop_reason: null }, parent_tool_use_id: null, session_id: '{{session}}', uuid: id() })
   lines.push({ type: 'result', subtype: 'success', is_error: false, result: text, total_cost_usd: 0.0021, duration_ms: 1200, duration_api_ms: 900, num_turns: 1, usage: { input_tokens: 10, output_tokens: deltas, cache_creation_input_tokens: 0, cache_read_input_tokens: 4000 }, modelUsage: {}, permission_denials: [], terminal_reason: 'completed', stop_reason: 'end_turn', session_id: '{{session}}', uuid: id() })
   return lines.map((line) => `${JSON.stringify(line)}\n`).join('')

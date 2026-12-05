@@ -1,6 +1,6 @@
 ---
 name: diagnosing-bugs
-description: Diagnosis loop for hard bugs and performance regressions. Use when the user says "diagnose"/"debug this", or reports something broken/throwing/failing/slow.
+description: Use on "diagnose", "debug this", a wrong result or something broken/throwing/failing/slow ("got slower", "takes longer since", "find out why"). Diagnosis loop for any bug or slowdown.
 ---
 
 # Diagnosing Bugs

@@ -1,5 +1,5 @@
 ---
-description: 'epic-wave takes exactly the tickets of the old form of the Autopilot command, "Ticket-ы NN, NN эпика X" (skills/epic-wave/SKILL.md, "What goes into the wave").'
+description: 'epic-wave takes exactly the tickets of the old form of the Autopilot command, "Ticket-ы NN, NN эпика X" (skills/epic-wave/step-1-preflight.md, "What goes into the wave").'
 tags: [main]
 runs: 2
 max_turns: 80

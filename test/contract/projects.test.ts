@@ -463,6 +463,82 @@ describe('persistence', () => {
   })
 })
 
+describe('projects.pause (worfy-polish ticket 183)', () => {
+  const pausedOf = (state: State): Record<string, unknown> => Object.fromEntries(state.projects.map((project) => [project.name, (project as View & { paused?: boolean }).paused]))
+  const pauseFile = (id: string): string => join(dataDir, id, 'pause.json')
+
+  it('pauses one Project and lifts it, in the answer, the list and the broadcast; a Project not paused has no field; the repository is not touched', async () => {
+    const auberge = (await addOk(makeRepo('auberge'))).project
+    const shop = (await addOk(makeRepo('shop'))).project
+    electron.sent.length = 0
+    const answered = await value<State>('projects.pause', { id: auberge.id, paused: true })
+    expect(pausedOf(answered)).toStrictEqual({ auberge: true, shop: undefined })
+    expect(answered.projects.find((project) => project.id === shop.id)).toStrictEqual({ id: shop.id, name: 'shop', path: shop.path, branch: 'main' })
+    expect(answered.activeId).toBe(shop.id)
+    expect(pausedOf(await value<State>('projects.list'))).toStrictEqual({ auberge: true, shop: undefined })
+    const told = (): State[] => electron.sent.filter((item) => item.channel === IPC_CHANNEL_PREFIX + 'projects.changed').map((item) => item.payload as State)
+    await vi.waitFor(() => expect(told().some((state) => state.revision === answered.revision)).toBe(true))
+    expect(pausedOf(told().at(-1)!)).toStrictEqual({ auberge: true, shop: undefined })
+    expect(repoStatus(auberge.path)).toBe('')
+
+    const lifted = await value<State>('projects.pause', { id: auberge.id, paused: false })
+    expect(pausedOf(lifted)).toStrictEqual({ auberge: undefined, shop: undefined })
+    expect(lifted.revision).toBeGreaterThan(answered.revision)
+    expect(existsSync(pauseFile(auberge.id))).toBe(false)
+  })
+
+  it('survives a restart of worfy; pressed again, it keeps the first time; an unknown Project is an error and leaves no folder', async () => {
+    const { project } = await addOk(makeRepo('auberge'))
+    await value('projects.pause', { id: project.id, paused: true })
+    const written = readFileSync(pauseFile(project.id), 'utf8')
+    expect(JSON.parse(written)).toStrictEqual({ version: 1, at: expect.stringMatching(/^\d{4}-\d{2}-\d{2}T/u) })
+    await value('projects.pause', { id: project.id, paused: true })
+    expect(readFileSync(pauseFile(project.id), 'utf8')).toBe(written)
+
+    await start()
+    expect(pausedOf(await value<State>('projects.list'))).toStrictEqual({ auberge: true })
+    expect((await call('projects.pause', { id: 'gone-00000000', paused: true })).ok).toBe(false)
+    expect(existsSync(join(dataDir, 'gone-00000000'))).toBe(false)
+  })
+
+  it.each([
+    ['cut off', '{"version": 1, "at'],
+    ['empty', ''],
+    ['of a newer worfy', '{"version": 7, "until": "2027-01-01T00:00:00Z"}'],
+  ])('a pause.json that is %s pauses still: worfy starts, the file stays as it is, and the lift removes it', async (_name, text) => {
+    const { project } = await addOk(makeRepo('auberge'))
+    writeFileSync(pauseFile(project.id), text)
+    await start()
+    expect(pausedOf(await value<State>('projects.list'))).toStrictEqual({ auberge: true })
+    expect(readFileSync(pauseFile(project.id), 'utf8')).toBe(text)
+    expect(readdirSync(join(dataDir, project.id)).filter((name) => name.startsWith('pause.json'))).toStrictEqual(['pause.json'])
+    expect(pausedOf(await value<State>('projects.pause', { id: project.id, paused: false }))).toStrictEqual({ auberge: undefined })
+    expect(existsSync(pauseFile(project.id))).toBe(false)
+  })
+
+  it('a pause.json that cannot be looked at counts as a pause, with a log line and no error; only its absence does not', async () => {
+    const { readPaused } = await import('../../src/main/projects/pause')
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined)
+    onTestFinished(() => warn.mockRestore())
+    expect(readPaused(join(dataDir, 'never-made'))).toBe(false)
+    expect(warn).not.toHaveBeenCalled()
+    // A path no system looks at: the same answer on macOS, Linux and Windows, unlike a folder without permissions.
+    expect(readPaused(join(dataDir, 'not\0a-path'))).toBe(true)
+    expect(warn).toHaveBeenCalledTimes(1)
+  })
+
+  it('a Linked machine pauses and resumes while its access is on, and is refused while it is off; the pause is seen here', async () => {
+    const { project } = await addOk(makeRepo('auberge'))
+    const off = await linkedCaller(false)
+    expect((await off('projects.pause', { id: project.id, paused: true })).ok).toBe(false)
+    expect(pausedOf(await value<State>('projects.list'))).toStrictEqual({ auberge: undefined })
+    const on = await linkedCaller(true)
+    const answered = await on('projects.pause', { id: project.id, paused: true })
+    expect(answered.ok && pausedOf(answered.value as State)).toStrictEqual({ auberge: true })
+    expect(pausedOf(await value<State>('projects.list'))).toStrictEqual({ auberge: true })
+  })
+})
+
 describe('projects.settings', () => {
   it('gives a new Project the default templates and keeps a change across a restart', async () => {
     const { project } = await addOk(makeRepo('auberge'))

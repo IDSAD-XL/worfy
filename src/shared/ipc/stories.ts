@@ -262,6 +262,11 @@ export type StoryAskOutcome = z.output<typeof storyAskOutcomeSchema>
  * head is checked out, else the root. `key`: the key a story made by the button was kept under (`StoryMade.key`,
  * ticket 11): the answer is kept under it, and for `owner/name#N` main reads the PR in that repository (gh `--repo`)
  * and the checkout is that repository's — its worktree at the story's head, else its clone.
+ *
+ * `follow` (worfy-polish 201): no question is asked; the call answers how the question asked before under `questionId`
+ * ends — while it runs, when it ends; after its end, how it ended; `failed` when main knows no such question. A window
+ * on a Linked machine sends it when the link stopped waiting for the answer (`LINK_NO_ANSWER`, src/shared/ipc/linked.ts)
+ * while the question goes on there.
  */
 export const storiesAsk = invokeChannel(
   'stories.ask',
@@ -274,6 +279,7 @@ export const storiesAsk = invokeChannel(
     code: z.string().max(FRAGMENT_MAX_CHARS),
     question: z.string().trim().min(1).max(STORY_QUESTION_MAX_CHARS),
     key: storyKeySchema.optional(),
+    follow: z.literal(true).optional(),
   }),
   storyAskOutcomeSchema,
   'project',

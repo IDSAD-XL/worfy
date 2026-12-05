@@ -790,7 +790,7 @@ describe('claudeHome IPC channels', () => {
     const { events } = result.value as { events: { type: string; text?: string }[] }
     expect(events.map((event) => event.text)).not.toContain('from a subagent')
     // With the time of its record, so the row shows when it was written (ticket 14).
-    expect(events.at(-1)).toStrictEqual({ type: 'text', text: 'after the subagent', messageId: 'own-1', parentToolUseId: null, synthetic: false, at: Date.parse('2026-05-05T10:07:00.000Z') })
+    expect(events.at(-1)).toStrictEqual({ type: 'text', text: 'after the subagent', messageId: 'own-1', parentToolUseId: null, synthetic: false, at: Date.parse('2026-05-05T10:07:00.000Z'), recordUuid: 'own-1' })
   })
 
   it('names an image of a user message by the sha256 of its bytes, the copy main keeps, and sends no base64 (worfy-ui ticket 28)', async () => {
@@ -812,6 +812,7 @@ describe('claudeHome IPC channels', () => {
       kind: 'user',
       text: 'see',
       attachments: [{ kind: 'image', name: 'shot.png', mediaType: 'image/png', ref: createHash('sha256').update(bytes).digest('hex') }],
+      recordUuid: 'img-1',
     })
     expect(JSON.stringify(result)).not.toContain(bytes.toString('base64'))
   })

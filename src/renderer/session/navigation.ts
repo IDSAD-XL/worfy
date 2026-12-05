@@ -47,6 +47,49 @@ export function setView(view: ShellView): void {
   useNavigation.setState({ view })
 }
 
+/** The views over the whole main area that Esc leaves: a Code story and the Runs view (Run history, Work track). */
+export type ReturnableView = 'story' | 'history'
+
+/**
+ * Who opened such a view: a view of worfy — the conversation of a Session, the Project panel, the Canvas, Pull
+ * requests… — or something outside the views: the Command palette, a toast.
+ */
+export type OpenedFrom = 'view' | 'outside'
+
+/**
+ * Where Esc leads from each returnable view: the view shown when it was opened (worfy-project-panel ticket 10). Kept
+ * beside the store, not in it: nothing draws it. The Session view keeps its Session and its panel's tab while hidden,
+ * so going back to it shows them again.
+ */
+const returnTo = new Map<ReturnableView, ShellView>()
+
+/**
+ * Shows `view` and remembers where its Esc leads: back to the view shown now when a view opened it, to the Canvas — as
+ * before ticket 10 — when the palette or a toast did. Opened again from inside itself (Work track's "Open Run"), it
+ * keeps the place it was first opened from.
+ */
+export function openReturnable(view: ReturnableView, from: OpenedFrom = 'view'): void {
+  const shown = useNavigation.getState().view
+  if (from === 'outside') returnTo.set(view, 'canvas')
+  else if (shown !== view) returnTo.set(view, shown)
+  setView(view)
+}
+
+/**
+ * Esc out of `view`: back where it was opened from, the Canvas when nothing is remembered. The place is used up, so a
+ * story and Run history opened from each other never send Esc back and forth.
+ */
+export function leaveReturnable(view: ReturnableView): void {
+  const back = returnTo.get(view) ?? 'canvas'
+  returnTo.delete(view)
+  setView(back)
+}
+
+/** Forgets every place Esc would go back to; tests start from here. */
+export function forgetReturnPlaces(): void {
+  returnTo.clear()
+}
+
 function without<T>(record: Readonly<Record<string, T>>, key: string): Record<string, T> {
   const rest = { ...record }
   delete rest[key]

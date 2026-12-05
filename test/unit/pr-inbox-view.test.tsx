@@ -28,7 +28,7 @@ import type { ProjectsState } from '../../src/shared/ipc/projects'
 import type { AppSettings } from '../../src/shared/settings/app-settings'
 import type { Ticket, WorkflowModel } from '../../src/shared/workflow/types'
 import { VIEW_BUTTON_IDS } from '../../src/shared/layout/view-buttons'
-// The registry's six buttons all in the header (worfy-layout ticket 04 puts them in three zones; test/unit/view-zones.test.tsx).
+// The registry's seven buttons all in the header (worfy-layout ticket 04 puts them in three zones; test/unit/view-zones.test.tsx).
 const ALL_IN_HEADER = { header: [...VIEW_BUTTON_IDS], rail: [], footer: [] }
 
 const NOW = Date.parse('2026-11-10T12:00:00Z')
@@ -1721,6 +1721,8 @@ describe('on a read-only screen of a Linked machine', () => {
       answers: {
         'projects.settings.get': () => ({ ok: true, value: { actionTemplates: { shipTicket: '/ship-ticket {epic} {NN}', runWave: '', gateQueue: '', prReply: '', fixChecks: '', resolveConflicts: '', addressComments: '', ownerCheck: '' } } }),
         'terminal.shells': () => ({ ok: true, value: [] }),
+        // The own word list of Masking (worfy-prompt-privacy ticket 05) the dialog reads too.
+        'projects.masking.words.get': () => ({ ok: true, value: { words: [] } }),
       },
     })
     const { ProjectSettings } = await import('../../src/renderer/shell/ProjectSettings')
@@ -1801,7 +1803,7 @@ describe('the entries of the view', () => {
     const onViewChange = vi.fn()
     render(<ToolbarView items={[]} project={{ id: 'web-00000001', name: 'web', branch: 'main' }} view="canvas" onViewChange={onViewChange} sidebarVisible onToggleSidebar={() => {}} layout={ALL_IN_HEADER} />)
     const tabs = within(screen.getByRole('group', { name: 'View' }))
-    expect(tabs.getAllByRole('button').map((tab) => tab.getAttribute('aria-label'))).toEqual(['Canvas', 'Session', 'Pipeline', 'Runs', 'Pull requests', 'Acceptance'])
+    expect(tabs.getAllByRole('button').map((tab) => tab.getAttribute('aria-label'))).toEqual(['Canvas', 'Session', 'Pipeline', 'Runs', 'Pull requests', 'Acceptance', 'Schedules'])
     fireEvent.click(tabs.getByRole('button', { name: 'Pull requests' }))
     expect(onViewChange).toHaveBeenCalledWith('pull-requests')
     cleanup()
@@ -1839,6 +1841,8 @@ describe('"Read pull requests from GitHub" in Project settings', () => {
           return { ok: true, value: { actionTemplates: TEMPLATES } }
         },
         'terminal.shells': () => ({ ok: true, value: [] }),
+        // The own word list of Masking (worfy-prompt-privacy ticket 05) the dialog reads too.
+        'projects.masking.words.get': () => ({ ok: true, value: { words: [] } }),
       },
     })
     const { ProjectSettings } = await import('../../src/renderer/shell/ProjectSettings')

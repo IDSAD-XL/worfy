@@ -109,7 +109,9 @@ After the restart at a Wave boundary the Orchestrator of each Project told gets 
 to <version> at 14:05 (Wave boundary), sent "continue <epic>"" in its Session view. It gets this even when it was idle
 before the restart. It goes on by "How to resume a wave" of the skill `epic-wave` and takes the next Wave. The rules of
 continuity hold: a restart asked more than an hour before the start continues nothing, and at most two such
-continuations come within the hour (see [Sessions](sessions.md)).
+continuations come within the hour (see [Sessions](sessions.md)). In a [paused
+Project](projects.md#the-pause-of-a-project) the continue waits for the lift, however long the pause lasts; once the user
+works in that Orchestrator meanwhile, it is not sent at all.
 
 **The build.** worfy builds in its own clone in its data folder (see [Storage and
 diagnostics](storage-and-diagnostics.md)): `~/Library/Application Support/worfy/update/repo` on macOS,

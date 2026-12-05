@@ -250,16 +250,26 @@ point anywhere; a regular file hides no folder. The Ticket is the one the PR's b
 point the branch was cut from. So a trail that a documents PR extended after the branch was cut counts without a rebase,
 and a PR that writes the path into its own trail gains nothing. Only the list items of the trail count: a plain paragraph allows nothing, and
 a list item marked read only (`Read only:`) allows nothing either. A PR with such a path outside the trail waits, and the reason names the paths; so does a PR whose Ticket file is
-not on the main branch. Two kinds of PR wait for the owner's mark, the commit status `owner` success on the PR's head:
-a PR whose branch names no Ticket and that changes a verification path, and a PR that adds a verification path to the
-trail of a Ticket. Which added trail entries count is fail-closed (the owner's decision of 2026-11-29): a folder
+not on the main branch. Three kinds of PR wait for the owner's mark, the commit status `owner` success on the PR's head:
+a PR whose branch names no Ticket and that changes a verification path, a PR that adds a verification path to the
+trail of a Ticket, and a PR that changes a verification path by a trail entry older than it. An entry is added when the trail at the fork point of the PR or on the tip of the main branch has not
+got it: one that main took out meanwhile comes back with the PR. Which added trail entries count is fail-closed (the owner's decision of 2026-11-29): a folder
 (`src/`, `.github/`) and any glob or brace (`**/*.yml`, `{src,.github/workflows}/ci.yml`) always count, whatever they
 could reach; a plain path counts when it is a verification path or a folder above one (`.github/workflows/ci.yml` and
 `.claude` count, `notes/x.md` does not). A folder above one counts because a later PR whose trail names it could make
-it a link or a submodule. The owner writes it with **Allow verification change** in the view of the PR
+it a link or a submodule. An entry is older than its verification path when the PR that brought it to the main branch
+had no owner's mark: `land` asks that mark of every entry that is a verification path when it comes, but not in its own
+documents PR, and an entry merged without `land` has none either. The PR then waits with
+`verification path <paths>: trail entry of <epic> <NN> predates its verification path — the owner's mark`. The PR of an
+entry is the one GitHub names for the last commit of the main branch that put the entry into the Ticket file: a moved or
+reformatted line keeps its commit, a renamed file puts every entry in anew. A commit with no merged PR counts as no mark.
+A history that cannot be read (a shallow clone, git or `gh` with no answer) holds the PR until the mark is on its head.
+Tickets outside the repository (Silent mode) have no such history and are not asked. The owner writes
+the mark with **Allow verification change** in the view of the PR
 ([Pull requests](pr-inbox.md)); `land` never writes it, and a mark on an older commit counts for nothing. The mark never
 lets through a path outside the trail of the PR's own Ticket. `land --verification <N>` prints, as one line of JSON, what
-the mark of a PR is about: its head, its `owner` status, the trail extensions and whether it needs the mark. It runs no
+the mark of a PR is about: its head, its `owner` status, the trail extensions, the trail entry that predates its path
+(`predates`, with the reason when that is not known; not read once the mark is on the head) and whether it needs the mark. It runs no
 `git fetch` and writes nothing: it reads the checkout as it is, and a head that is not in it is answered as not known
 yet. The `land` line of a merged PR names its verification paths, and so does the line of a PR that adds one to a
 trail. The guard
@@ -295,7 +305,9 @@ documents fail, such as an Epic story that differs from the one on the main bran
 its state file rebuilds it once the state file is put right, and `land --docs-drop <N> -C <repo>` takes it out of the
 queue, leaving its Ticket to be closed by hand. `land --watch` flushes by itself once the oldest entry is an hour old, and
 the Orchestrator flushes at the end of each Wave and before it computes the next one, so `Blocked by` reads `done`; a
-single Ticket merged outside a Wave gets `land --docs-flush -C <repo> --watch` right after its `land`. `land --docs now` keeps the old way for one run, for a main fix or an urgent
+single Ticket merged outside a Wave gets `land --docs-flush -C <repo> --watch` right after its `land`. A `land --watch`
+runs as a background command: in the foreground of the main Session the guard refuses it, since it would hold the turn
+([Hooks](skills-agents-and-hooks.md#hooks)). `land --docs now` keeps the old way for one run, for a main fix or an urgent
 Ticket; a checkout the gate registry has no key for keeps it too, and Silent mode has no documents PR at all. Between
 the merge and the flush the main branch still says `claimed`: `epic-status` reads the queue and shows such a Ticket as
 `merged (done pending #N)`, `donePending` in `--json`, and names no wait for it on the line of a ticket it blocks. The
@@ -375,7 +387,7 @@ not the PR.
 |---|---|
 | The run itself | `harness/hooks/gate.mjs` |
 | One Gate full for a set of PRs, the screen check | `harness/bin/wave-gate` |
-| Gate before merge, the e2e lock | `harness/skills/epic-wave/SKILL.md` |
+| Gate before merge, the e2e lock | `harness/skills/epic-wave/step-4-checks-before-merge.md`, `harness/skills/epic-wave/step-4-land-run-and-set.md` |
 | Local finish | `harness/skills/ship-ticket/step-11-close.md` |
 | The pass over the queue | `harness/skills/gate-queue/SKILL.md` |
 | The queue as worfy reads it: role, rule of waiting, intervals | `src/main/github/gate-queue.ts` |
@@ -401,7 +413,7 @@ not the PR.
 - `harness/bin/tests/land-stage.test.sh`: the stage of a push run in progress (`workflow.main_stage_jobs`) and a main
   branch red on another machine (`red_elsewhere`).
 - `harness/bin/tests/land-verification.test.sh`: drafts, verification paths against the trail on the tip of the main
-  branch, the owner's mark, `land --check` and `land --verification`.
+  branch, the owner's mark, a trail entry older than its verification path, `land --check` and `land --verification`.
 - `harness/hooks/tests/guard-merge.test.sh`: the guard's merge rules; `test/unit/owner-mark.test.ts` and
   `test/unit/pr-inbox-verification.test.tsx`: the owner's mark.
 
@@ -567,7 +579,7 @@ How a red Gate full on `main` on the Windows PC is checked with `rerun`, `export
 | The e2e lock and the screen check of a rerun | `harness/lib/e2e-lock.cjs` |
 | worfy's reporters | `test/failure-records.ts`, `test/failures-reporter.ts` (in `vitest.config.ts`), `test/e2e/failures-reporter.ts` (in `playwright.config.ts`) |
 | Quarantine entries from the candidates | `scripts/quarantine-suggest.mjs`, with the rules of `test/quarantine.ts` |
-| The order of the commands after a red Gate full on `main` | `harness/skills/epic-wave/SKILL.md` |
+| The order of the commands after a red Gate full on `main` | `harness/skills/epic-wave/step-4-checks-before-merge.md` |
 
 **Files.** All of them are outside every repository. In the Gate's state folder: the run file
 `failures/<tag>--<run>.json`, where `<tag>/<run>` is the name of the run's log folder and the run id, the rerun file

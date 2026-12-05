@@ -284,8 +284,8 @@ test("at the edge of the window: a Ticket's history hangs under its button, and 
   await badge.click()
   await expect(history).toBeVisible()
   await expect(history).toHaveAttribute('data-side', 'top')
-  const over = await box(history)
-  expect(over.y + over.height).toBeLessThanOrEqual(near.y)
+  // The positioner settles a frame after data-side is set (worfy-polish 115): poll the place, not one read.
+  await expect.poll(async () => { const b = await box(history); return b.y + b.height }).toBeLessThanOrEqual(near.y)
   await expect.poll(() => insideWindow(window, history)).toBe(true)
   await expect.poll(() => onTop(history)).toBe(true)
   await window.keyboard.press('Escape')

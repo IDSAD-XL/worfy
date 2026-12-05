@@ -1003,6 +1003,18 @@ describe('SessionPanel', () => {
     expect(asked).toContainEqual({ channel: 'agent.interrupt', input: { sessionId: 'pending-1' } })
   })
 
+  // worfy-polish ticket 208: SnippetRuns around the chat's Transcript.
+  it('a command block of the chat has Run, over the Session Claude Code names', async () => {
+    answers['terminal.snippet.list'] = () => []
+    answers['terminal.snippet.run'] = () => undefined
+    answers['orchestrator.view'] = () => ({ view: view({ sessionId: 'sdk-1' }) })
+    await mountPanel()
+    emit('sdk-1', text('```bash\nls -l\n```'))
+    await act(async () => void fireEvent.click(await screen.findByTestId('code-run')))
+    expect(asked).toContainEqual({ channel: 'terminal.snippet.list', input: { projectId: 'alpha', sessionId: 'sdk-1' } })
+    expect(asked).toContainEqual({ channel: 'terminal.snippet.run', input: expect.objectContaining({ projectId: 'alpha', sessionId: 'sdk-1', command: 'ls -l' }) })
+  })
+
   it('draws a rail block from a file in rail/ without any change to the panel', async () => {
     await mountPanel({ './Binding.tsx': { default: (props: RailBlockProps) => <p>{`bound to ${props.nodeId} · ${props.sessionId}`}</p>, order: 10 } })
     expect(within(screen.getByTestId('session-rail')).getByText('bound to orch · pending-1')).toBeTruthy()
@@ -1235,10 +1247,22 @@ describe('SessionPanel', () => {
       expect(state.hasAttribute('title')).toBe(false)
     })
 
-    it('a plain Session keeps its icon and has no Product Session label', async () => {
+    // worfy-polish ticket 211: a Product Session has no icon, so «← Orchestrator» there stood in place of nothing. Its
+    // 34 px came out of the share of accepted advice, which gives way first: in a 1160 px window with the sidebar open
+    // the share shrank to 0 px (macOS, CI run 47438407598). The violet label stands first, as before the button came.
+    it('a Product Session has no «← Orchestrator»: the violet label stands first in its header', async () => {
+      await mountKind('product')
+      const header = screen.getByRole('banner')
+      expect(within(header).queryByRole('button', { name: 'Go to Orchestrator' })).toBeNull()
+      expect(header.firstElementChild).toBe(within(header).getByTestId('product-session-label'))
+    })
+
+    it('a plain Session has «← Orchestrator» in place of its icon and no Product Session label', async () => {
       await mountKind(undefined)
       const header = screen.getByRole('banner')
-      expect(header.querySelector('.w-session__icon')).not.toBeNull()
+      // Not the Orchestrator: the way back to it stands where the icon stood (worfy-project-panel ticket 03).
+      expect(header.querySelector('.w-session__icon')).toBeNull()
+      expect(header.firstElementChild).toBe(within(header).getByRole('button', { name: 'Go to Orchestrator' }))
       expect(within(header).queryByTestId('product-session-label')).toBeNull()
       expect(header.querySelector('.w-session__divider')).not.toBeNull()
     })

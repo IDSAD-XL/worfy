@@ -15,7 +15,8 @@ import type { PrInboxSnapshot } from '../../src/shared/ipc/pr-inbox'
 import type { Ticket, WorkflowModel } from '../../src/shared/workflow/types'
 import { installAttentionCore, type AttentionSources } from '../../src/main/assistant/core/install'
 import { attentionFileStore, attentionPaths } from '../../src/main/assistant/core/store'
-import { projectOfPath, SESSION_WAIT_MS } from '../../src/main/assistant/core/sources'
+import { projectOfPath, scheduleAttention, scheduleAttentionResolved, SESSION_WAIT_MS } from '../../src/main/assistant/core/sources'
+import { markRunSession, unmarkRunSession } from '../../src/main/schedules/run-sessions'
 import { removeTree } from '../../src/main/storage/remove'
 
 const temp = mkdtempSync(join(tmpdir(), 'worfy-attention-sources-'))
@@ -128,6 +129,31 @@ describe('the seven sources', () => {
     expect(core.items(ALPHA.id)[0]).toEqual(
       expect.objectContaining({ projectId: ALPHA.id, startedAt: Date.parse('2026-11-13T10:00Z'), revision: expect.any(String), state: 'new', duty: null, text: 'acceptance by the owner' }),
     )
+    stop()
+  })
+
+  it('a scheduled run (worfy-schedules ticket 06): its Session gives no item of its own, the Schedule does; one of no Project is the Machine\'s', async () => {
+    const h = harness({})
+    // No `scheduled` of its own: the core asks the runs' list (run-sessions.ts), as the app's does.
+    markRunSession('run-1')
+    const { core, stop } = installAttentionCore(h.sources)
+    h.session('run-1', { type: 'init', cwd: ALPHA.path } as AgentEvent)
+    h.session('run-1', { type: 'permission_request', requestId: 'p1', toolName: 'Bash', input: {} } as unknown as AgentEvent)
+    h.session('run-1', { type: 'state', state: 'error', error: 'rate_limit' } as AgentEvent)
+    expect(core.items(ALPHA.id)).toEqual([])
+
+    scheduleAttention(core, { scheduleId: 'sch-1', name: 'Nightly audit', projectId: ALPHA.id, kind: 'needs-you', text: 'Nightly audit needs you: Bash waits for your answer', revision: 'r1' })
+    scheduleAttention(core, { scheduleId: 'sch-2', name: 'Weekly deps', projectId: null, kind: 'project-not-found', text: 'Weekly deps: Skipped: Project not found. The schedule is paused.', revision: 'r1' })
+    const kinds = (scope: string | null) => core.items(scope).map((item) => `${item.source}:${item.kind}:${item.subject.kind}:${item.subject.id}:${item.state}`)
+    expect(kinds(ALPHA.id)).toEqual(['schedule:needs-you:schedule:sch-1:new'])
+    expect(kinds(null)).toEqual(['schedule:project-not-found:schedule:sch-2:new'])
+    scheduleAttentionResolved(core, 'sch-1', ALPHA.id)
+    expect(kinds(ALPHA.id)).toEqual(['schedule:needs-you:schedule:sch-1:closed'])
+
+    // Given back to a person, the Session's own items come again.
+    unmarkRunSession('run-1')
+    h.session('run-1', { type: 'permission_request', requestId: 'p2', toolName: 'Bash', input: {} } as unknown as AgentEvent)
+    expect(kinds(ALPHA.id)).toContain('session:permission:session:run-1:new')
     stop()
   })
 

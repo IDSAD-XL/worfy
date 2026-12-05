@@ -168,6 +168,21 @@ export async function listDir(dir: string): Promise<string[]> {
   }
 }
 
+/**
+ * Whether Claude Code still keeps the transcript of Session `id`: `<session>.jsonl` in any folder under
+ * `<home>/projects/`, a worktree's folder too. Gone once Claude Code deleted it by `cleanupPeriodDays`; the Masking
+ * store drops the Session's table then (worfy-prompt-privacy ticket 04). An id that names no transcript file has none.
+ */
+export async function claudeTranscriptLeft(home: string, id: string): Promise<boolean> {
+  const name = `${id}.jsonl`
+  if (!SESSION_FILE.test(name)) return false
+  const projects = join(home, 'projects')
+  for (const folder of await listDir(projects)) {
+    if ((await statOf(join(projects, folder, name)))?.isFile === true) return true
+  }
+  return false
+}
+
 /** A file's stamp: its modification time and size, and whether it is a regular file (not a folder by a file's name). */
 export interface Stamp {
   mtimeMs: number

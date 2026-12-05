@@ -90,9 +90,10 @@
         "test/e2e/linked-system-actions.spec.ts",
         "test/e2e/linked-tailscale.spec.ts",
         "test/e2e/pr-review.spec.ts",
+        "test/e2e/schedules-linked.spec.ts",
         "test/e2e/sidebar-sections.spec.ts"
       ],
-      "why": "The link between machines: its remote paths run only with a linked machine, in the specs that pair two apps (linkThroughUi, launchLinkedPair) or open the Linked machines settings: the linked-* specs, family.spec.ts, controls.spec.ts, browser-family.spec.ts and pr-review.spec.ts (Review mode read only in a window on a Linked machine, worfy-pr-review ticket 09); sidebar-sections and focus-sidebar show the Link machine button, autopilot.spec.ts and autopilot-faults.spec.ts reach service.ts through ipc/autopilot.ts. Left out: caller.ts and messages.ts (every ipc handler calls through them), ipc-adapter.ts (browser/read-only.ts, read by ipc/layout.ts for every canvas) and autopilot-runs.ts (ipc/autopilot.ts)."
+      "why": "The link between machines: its remote paths run only with a linked machine, in the specs that pair two apps (linkThroughUi, launchLinkedPair) or open the Linked machines settings: the linked-* specs, family.spec.ts, controls.spec.ts, browser-family.spec.ts, pr-review.spec.ts (Review mode read only in a window on a Linked machine, worfy-pr-review ticket 09) and schedules-linked.spec.ts (the Schedules view there, worfy-schedules ticket 10); sidebar-sections and focus-sidebar show the Link machine button, autopilot.spec.ts and autopilot-faults.spec.ts reach service.ts through ipc/autopilot.ts. Left out: caller.ts and messages.ts (every ipc handler calls through them), ipc-adapter.ts (browser/read-only.ts, read by ipc/layout.ts for every canvas) and autopilot-runs.ts (ipc/autopilot.ts)."
     },
     {
       "paths": [
@@ -274,6 +275,31 @@
         "test/e2e/codex-hooks-step.spec.ts"
       ],
       "why": "The step \"Approve the Harness hooks in Codex\" (worfy-multi-vendor ticket 39): it draws only after an install into Codex leaves the Harness hooks to approve, which needs a codex stand-in (WORFY_CODEX_CLI) and a CODEX_HOME, and codex-hooks-step.spec.ts is the only spec that installs into Codex. The check (harness-hooks.ts), its channel (harness.codexHooks in the ipc and shared harness files) and the install into Codex that sets the hooks to approve (codex-install.ts) run there end to end. Left out: HarnessStatus.tsx, which every window's version chip in the footer draws."
+    },
+    {
+      "paths": [
+        "src/renderer/schedules/ScheduleCard.tsx",
+        "src/renderer/schedules/ScheduleHistory.tsx",
+        "src/renderer/schedules/SchedulesView.tsx"
+      ],
+      "specs": [
+        "test/e2e/schedules-linked.spec.ts",
+        "test/e2e/view-buttons.spec.ts"
+      ],
+      "why": "The Schedules view (worfy-schedules tickets 07, 10): every window mounts it in the hidden view schedules, where without a Schedule it draws one line, and only these two specs keep Schedules and open it — view-buttons.spec.ts on this Machine, schedules-linked.spec.ts in a window on a Linked machine; its mount and its cards are covered by test/unit/schedules-view.test.tsx. Left out: useSchedules.ts, which every window runs for the badge of the View button, words.ts and schedules.css beside it, the schedules IPC of main, whose handlers every app loads, and AppShell.tsx."
+    },
+    {
+      "paths": [
+        "src/main/schedules/app.ts",
+        "src/main/schedules/run.ts",
+        "src/main/schedules/scheduler.ts"
+      ],
+      "specs": [
+        "test/e2e/schedules-linked.spec.ts",
+        "test/e2e/schedules-missed.spec.ts",
+        "test/e2e/view-buttons.spec.ts"
+      ],
+      "why": "The scheduler of the Schedules and the scheduled run (worfy-schedules tickets 05, 06): every app starts the scheduler (src/main/index.ts), which without a Schedule reads an empty list and sets no timer, and a run goes only at a date a Schedule has due. schedules-missed.spec.ts keeps Schedules whose dates passed while worfy was closed — a catch-up run through run.ts to Done, and a Missed line with an Attention item; schedules-linked.spec.ts and view-buttons.spec.ts keep Schedules with no date due, which the scheduler reads at the start. The timer, sleep, overlaps, 2 hours and three failures are covered by test/unit/schedule-scheduler.test.ts, the run by test/unit/schedule-run-outcome.test.ts and test/contract/schedule-worktree.test.ts. Left out: store.ts, limits.ts and approval.ts, which the schedules IPC and Settings of every app load."
     }
   ]
 }

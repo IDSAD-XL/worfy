@@ -33,6 +33,7 @@ describe('the state file of Update', () => {
       // "Install updates at a Wave boundary" (worfy-dev-speed ticket 07).
       waveBoundary: null,
       waveContinued: [],
+      waveHeld: [],
     })
 
     const written = changeUpdateState((state) => ({

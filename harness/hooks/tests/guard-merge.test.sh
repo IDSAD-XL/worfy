@@ -8,7 +8,8 @@
 # `--branches`, `--prune`; a push with a lease into a PR's branch goes on. A commit status review, check/*, deploy or owner
 # written by `gh api …/statuses`, and `ticket mark … owner`, are refused too; so is a request body the guard cannot read.
 # With workflow.merge null (people merge) every merge of an agent is refused; with workflow.ci batch a Subagent's; in a
-# folder no profile covers the section is silent. Commands after the shell's keywords (if/then, do, { }, !, a function
+# folder no profile covers the section is silent. A scheduled run on Codex (WORFY_SCHEDULED_RUN=1) is refused every git push
+# and `gh pr create`, in any folder; Claude Code and Autopilot (WORFY_UNATTENDED alone) push as before. Commands after the shell's keywords (if/then, do, { }, !, a function
 # body) are judged as themselves.
 # land and gh are stand-ins (CLAUDE_LAND_BIN, CLAUDE_GUARD_GH): the test checks what the guard asks them and what it does
 # with each answer. CLAUDE_GUARD_HOOK_MS and CLAUDE_GUARD_MERGE_THROW (tests only) reach the no-time and failure paths.
@@ -34,7 +35,7 @@ bad() { fail=$((fail + 1)); echo "FAIL $1"; }
 
 export HOME="$T/home" HARNESS_HOME="$T/hh" CLAUDE_CONFIG_DIR="$T/claude-config"
 unset CLAUDE_GATE_CONFIG CLAUDE_PROFILES_DIR CLAUDE_PROFILE_BIN CLAUDE_TICKET_BIN CLAUDE_SILENT_CHECK_BIN CLAUDE_LAND_BIN \
-    CLAUDE_GUARD_LAND_MS CLAUDE_GUARD_HOOK_MS CLAUDE_GUARD_MERGE_THROW CLAUDE_GUARD_GH WORFY_GUARD_LOG WORFY_UNATTENDED EVAL_HARNESS_HOME
+    CLAUDE_GUARD_LAND_MS CLAUDE_GUARD_HOOK_MS CLAUDE_GUARD_MERGE_THROW CLAUDE_GUARD_GH WORFY_GUARD_LOG WORFY_UNATTENDED WORFY_SCHEDULED_RUN EVAL_HARNESS_HOME
 export CLAUDE_GATE_RESOLVE="$HOOKS/gate-resolve.mjs"
 export GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@t GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@t
 mkdir -p "$HOME" "$CLAUDE_CONFIG_DIR" "$HARNESS_HOME/gate" "$T/elsewhere"
@@ -340,6 +341,39 @@ rule "gh pr merge 1 --admin from a Subagent -> deny" merge-flag "$(bash_ 'gh pr 
 rule "gh pr merge 1 --admin on Codex -> deny" merge-flag "$(bash_ 'gh pr merge 1 --admin' "$R" "$CODEX")"
 E=(LAND_CODE=0 WORFY_UNATTENDED=1)
 rule "gh pr merge 1 --admin in a Session with no person at it -> deny" merge-flag "$(bash_ 'gh pr merge 1 --admin')"
+
+# --- a scheduled run on Codex (WORFY_SCHEDULED_RUN=1): no git push, no gh pr create ---------------------------------
+# On Claude Code worfy's own push hook waits for a person; Codex runs in Full access with no such hook, so the guard
+# refuses. Autopilot (WORFY_UNATTENDED=1 alone) keeps its push on both vendors.
+SCHED="A scheduled run does not push: it waits for a person"
+E=(LAND_CODE=0 WORFY_SCHEDULED_RUN=1)
+rule "scheduled run on Codex: git push -u origin HEAD on the PR's branch -> deny" scheduled-push "$(bash_ 'git push -u origin HEAD' "$W" "$CODEX")" "$SCHED"
+rule "scheduled run on Codex: git push with no refspec -> deny" scheduled-push "$(bash_ 'git push' "$W" "$CODEX")" "$SCHED"
+rule "scheduled run on Codex: git -C <tree> push from elsewhere -> deny" scheduled-push "$(bash_ "git -C $W push origin HEAD:feature" "$T/elsewhere" "$CODEX")" "$SCHED"
+rule "scheduled run on Codex: git push in a folder in no project -> deny" scheduled-push "$(bash_ 'git push origin HEAD:topic' "$T/elsewhere" "$CODEX")" "$SCHED"
+rule "scheduled run on Codex: gh pr create --fill -> deny" scheduled-push "$(bash_ 'gh pr create --fill' "$W" "$CODEX")" "$SCHED"
+rule "scheduled run on Codex: gh pr create -R acme/shop --title t --body b -> deny" scheduled-push "$(bash_ 'gh pr create -R acme/shop --title t --body b' "$W" "$CODEX")" "$SCHED"
+rule "scheduled run on Codex: gh -R acme/shop pr create --fill (the flag before pr) -> deny" scheduled-push "$(bash_ 'gh -R acme/shop pr create --fill' "$W" "$CODEX")" "$SCHED"
+rule "scheduled run on Codex: gh --repo acme/shop pr new (the flag before pr) -> deny" scheduled-push "$(bash_ 'gh --repo acme/shop pr new' "$W" "$CODEX")" "$SCHED"
+rule "scheduled run on Codex: gh pr new (gh's alias) -> deny" scheduled-push "$(bash_ 'gh pr new --fill' "$W" "$CODEX")" "$SCHED"
+rule "scheduled run on Codex: git commit && git push inside bash -c -> deny" scheduled-push "$(bash_ "bash -c 'git commit -qm x && git push origin HEAD'" "$W" "$CODEX")" "$SCHED"
+rule "scheduled run on a Codex Subagent: git push -> deny" scheduled-push "$(bash_ 'git push origin HEAD' "$W" "$CODEX,\"agent_type\":\"worfy-implementer\"")" "$SCHED"
+expect "scheduled run on Codex: git status && gh pr list && gh pr view 1 -> allow" allow "$(bash_ 'git status --short && gh pr list && gh pr view 1' "$W" "$CODEX")"
+expect "scheduled run on Codex: git commit -m push -> allow (not a push)" allow "$(bash_ 'git commit -qm push' "$W" "$CODEX")"
+expect "scheduled run on Claude Code: git push -u origin HEAD -> allow (worfy's hook waits there)" allow "$(bash_ 'git push -u origin HEAD' "$W")"
+expect "scheduled run on Claude Code: gh pr create --fill -> allow" allow "$(bash_ 'gh pr create --fill' "$W")"
+E=(LAND_CODE=0 WORFY_SCHEDULED_RUN=0)
+expect "WORFY_SCHEDULED_RUN=0 on Codex: git push -u origin HEAD -> allow" allow "$(bash_ 'git push -u origin HEAD' "$W" "$CODEX")"
+E=(LAND_CODE=0 WORFY_SCHEDULED_RUN=true)
+expect "WORFY_SCHEDULED_RUN=true on Codex (the marker is exactly 1): git push -u origin HEAD -> allow" allow "$(bash_ 'git push -u origin HEAD' "$W" "$CODEX")"
+E=(LAND_CODE=0 WORFY_UNATTENDED=1)
+expect "Autopilot on Codex (WORFY_UNATTENDED alone): git push -u origin HEAD -> allow" allow "$(bash_ 'git push -u origin HEAD' "$W" "$CODEX")"
+expect "Autopilot on Codex: gh pr create --fill -> allow" allow "$(bash_ 'gh pr create --fill' "$W" "$CODEX")"
+expect "Autopilot on Claude Code: git push -u origin HEAD -> allow" allow "$(bash_ 'git push -u origin HEAD' "$W")"
+expect "Autopilot on Claude Code: gh pr create --fill -> allow" allow "$(bash_ 'gh pr create --fill' "$W")"
+rule "Autopilot on Codex: git push origin HEAD:main -> deny as before" push-main "$(bash_ 'git push origin HEAD:main' "$W" "$CODEX")"
+E=(LAND_CODE=0)
+expect "a manual Codex Session: git push -u origin HEAD -> allow" allow "$(bash_ 'git push -u origin HEAD' "$W" "$CODEX")"
 E=(LAND_CODE=0)
 while IFS='|' read -r what c; do
     rule "$what -> deny" merge-flag "$(bash_ "$c")"
@@ -417,7 +451,7 @@ expect "gh pr view 1 --json mergeable -> allow" allow "$(bash_ 'gh pr view 1 --j
 
 # --- land merges: its own gh calls are not commands of the Session -------------------------------------------------
 fresh
-expect "running land on a state file -> allow (its gh pr merge runs inside land, from node)" allow "$(bash_ "\"$HARNESS/bin/land\" $T/state.json --watch")"
+expect "running land on a state file -> allow (its gh pr merge runs inside land, from node)" allow "$(bash_ "\"$HARNESS/bin/land\" $T/state.json")"
 expect "node bin/land --check 1 -> allow" allow "$(bash_ "node \"$HARNESS/bin/land\" --check 1 -C $R")"
 [ -z "$(asked)" ] && ok "running land itself: the guard asks no land --check" || bad "land was asked: $(asked)"
 grep -q 'spawnSync(gh(), \[\.\.\.args\]\|ghBin\|LAND_GH' "$HARNESS/bin/land" && grep -q '"pr", "merge"' "$HARNESS/bin/land" \

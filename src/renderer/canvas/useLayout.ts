@@ -9,6 +9,7 @@ import { invoke, showSubscribeError, subscribe } from '../ipc'
 import { readOnlyNow } from '../projects/read-only-now'
 import { dropGoneDrafts } from '../session/drafts'
 import { dropGoneQuotes } from '../session/quote-store'
+import { dropGoneSideQuestions } from '../session/side-questions'
 import { holdTakeover, mainNowOf, noteLayoutChange, type LayoutChannel, type SendAnswer } from './history'
 import type { LayoutOps } from './layout-ops'
 import { screenId } from './screen'
@@ -29,10 +30,11 @@ export function acceptLayoutState(state: LayoutState): void {
   const current = useLayoutsStore.getState().byProject[state.projectId]
   if (current && state.revision < current.revision) return
   useLayoutsStore.setState(({ byProject }) => ({ byProject: { ...byProject, [state.projectId]: state } }))
-  // A Node gone from the Layout or archived takes its message drafts and its comments on quotes
-  // along (session/drafts.ts, session/quote-store.ts).
+  // A Node gone from the Layout or archived takes its message drafts, its comments on quotes and its
+  // side questions along (session/drafts.ts, session/quote-store.ts, session/side-questions.ts).
   dropGoneDrafts(state.projectId, current?.layout, state.layout)
   dropGoneQuotes(state.projectId, current?.layout, state.layout)
+  dropGoneSideQuestions(state.projectId, current?.layout, state.layout)
 }
 
 /**

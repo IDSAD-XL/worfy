@@ -1,0 +1,616 @@
+// The scheduler of the Schedules (src/main/schedules/scheduler.ts, worfy-schedules ticket 05; ADR-0118, item 5; the
+// spec's section on the scheduler and its table of failures): a run at its date; after worfy was closed or the Mac slept,
+// one catch-up run and «Missed (N−1)» for a gap of at most 6 hours, «Missed (N)» and an Attention item for a longer one;
+// no timer while the Mac sleeps; no two runs of one Schedule at once; a paused Project skips its date; 2 hours end a run
+// Timed out; three failed runs in a row pause the Schedule; a change of the Machine's time zone moves no date.
+//
+// The scheduler drives the real ScheduledRuns (run.ts) over the real store (store.ts) in a data folder of its own, with
+// vitest's fake timers as the clock. No git, no model: the worktrees, the policy and the Sessions are stand-ins.
+import { mkdtempSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import type { ScheduleApproval } from '../../src/main/schedules/approval'
+import { ScheduledRuns, type RunSession, type ScheduleItem, type ScheduleRunNote } from '../../src/main/schedules/run'
+import { CATCH_UP_MS, datesUpTo, failuresInRow, onScheduledRunsInFlight, RETRY_MS, RUN_LIMIT_MS, ScheduleScheduler, scheduledRunsInFlight, TIMEOUT_GRACE_MS } from '../../src/main/schedules/scheduler'
+import { consentHolds, ScheduleStore } from '../../src/main/schedules/store'
+import type { AgentEvent } from '../../src/shared/agent/events'
+import type { RecurrenceRule } from '../../src/shared/schedules/recurrence'
+import type { ScheduledRun, ScheduleFields } from '../../src/shared/schedules/schedule'
+import { removeTestTree } from '../remove'
+
+const HOUR = 3_600_000
+const MINUTE = 60_000
+/** 07:40 in Berlin on 4 December 2026 (UTC+1). */
+const DATE = Date.parse('2026-12-04T06:40:00Z')
+const PROJECT = 'demo-0000000a'
+const PAUSED_PROJECT = 'paused-0000000b'
+
+const DAILY: RecurrenceRule = { freq: 'DAILY', interval: 1, byHour: [7], byMinute: 40, start: '2026-11-01T07:40', timeZone: 'Europe/Berlin' }
+const HOURLY: RecurrenceRule = { freq: 'HOURLY', interval: 1, byMinute: 0, start: '2026-11-01T00:00', timeZone: 'Europe/Berlin' }
+/** Once, on 4 December 2026 at 07:40 in Berlin. */
+const ONCE: RecurrenceRule = { ...DAILY, start: '2026-12-04T07:40', count: 1 }
+
+const fields = (over: Partial<ScheduleFields> = {}): ScheduleFields => ({
+  name: 'nightly-audit',
+  projectId: PROJECT,
+  vendor: 'claude',
+  model: 'claude-opus-5-5',
+  modelAlias: null,
+  prompt: 'Audit the modules.',
+  rule: DAILY,
+  limits: 'global',
+  ...over,
+})
+
+const at = (event: Record<string, unknown>): AgentEvent => ({ at: Date.now(), ...event }) as AgentEvent
+const turnEnd = (more: Record<string, unknown> = {}): AgentEvent =>
+  at({
+    type: 'result',
+    subtype: 'success',
+    isError: false,
+    error: null,
+    text: 'Done.',
+    costUsd: 0,
+    durationMs: 1,
+    numTurns: 1,
+    usage: { inputTokens: 0, outputTokens: 0, cacheCreationInputTokens: 0, cacheReadInputTokens: 0 },
+    terminalReason: null,
+    interrupted: false,
+    ...more,
+  })
+
+/** A Session stand-in: the test sends its events. */
+class FakeSession implements RunSession {
+  readonly nodeId: string
+  listener: ((sessionId: string, event: AgentEvent) => void) | null = null
+  closed = false
+  interrupted = false
+  constructor(readonly id: string) {
+    this.nodeId = `node-${id}`
+  }
+  sessionId(): string {
+    return this.id
+  }
+  observe(listener: (sessionId: string, event: AgentEvent) => void): () => void {
+    this.listener = listener
+    return () => (this.listener = null)
+  }
+  emit(event: AgentEvent): void {
+    this.listener?.(this.id, event)
+  }
+  giveBack(): Promise<void> {
+    return Promise.resolve()
+  }
+  close(): Promise<void> {
+    this.closed = true
+    return Promise.resolve()
+  }
+  interrupt(): Promise<void> {
+    this.interrupted = true
+    return Promise.resolve()
+  }
+}
+
+const approvalStub = (): ScheduleApproval => ({
+  runTemp: '/data/schedule-tmp/run',
+  launch: { mode: () => 'on', environment: () => ({}), judge: () => Promise.resolve({ outcome: 'allow', rule: 'r', hint: null, targets: [] }), parks: () => true },
+  judgePush: () => Promise.resolve({ answer: 'ask', decision: { outcome: 'park', rule: 'git-push', hint: null, targets: [] } }),
+  close: () => Promise.resolve(),
+})
+
+let root: string
+let store: ScheduleStore
+let sessions: FakeSession[]
+let items: ScheduleItem[]
+let notes: ScheduleRunNote[]
+/** The starts, in order: the Schedule's id, the kind, the date. */
+let starts: [string, string, number][]
+/** How many keep-awake holders hold now, and how many ever started. */
+let awake: { held: number; started: number }
+let scheduler: ScheduleScheduler | null
+/** While set, a Session starts only once it settles: a start that takes its time (a slow `git fetch`). */
+let startGate: Promise<void> | null
+
+/** The store the scheduler sees; `over` replaces some of its calls (a write that fails). */
+function storeFor(over: Partial<Pick<ScheduleStore, 'markHandled'>> = {}): ConstructorParameters<typeof ScheduleScheduler>[0]['store'] {
+  return {
+    list: () => store.list(),
+    stateOf: (schedule) => store.stateOf(schedule),
+    markHandled: (id, until) => store.markHandled(id, until),
+    putRun: (id, line) => store.putRun(id, line),
+    pause: (id, reason) => store.pause(id, reason),
+    history: (id) => store.history(id),
+    ...over,
+  }
+}
+
+function startScheduler(schedulerStore = storeFor()): ScheduleScheduler {
+  const runs = new ScheduledRuns({
+    store,
+    project: (projectId) => ({ name: projectId === PROJECT ? 'demo' : 'paused', root: `/projects/${projectId}` }),
+    model: (schedule) => Promise.resolve(schedule.model),
+    consentHolds: (schedule, model) => consentHolds(schedule, model),
+    mayStart: () => ({ ok: true }),
+    worktrees: {
+      isRepository: () => Promise.resolve(true),
+      make: (projectRoot, slug, plannedAt) => Promise.resolve({ path: `${projectRoot}/.claude/worktrees/${slug}-${plannedAt}`, branch: `schedule/${slug}/${plannedAt}`, base: 'abc123', offline: false }),
+      removeIfClean: () => Promise.resolve(true),
+    },
+    approval: () => Promise.resolve(approvalStub()),
+    startSession: async () => {
+      if (startGate !== null) await startGate
+      const session = new FakeSession(`session-${sessions.length + 1}`)
+      sessions.push(session)
+      return session
+    },
+    attention: { raise: (item) => items.push(item), resolve: () => undefined },
+    notify: (note) => notes.push(note),
+    now: () => Date.now(),
+    log: () => undefined,
+  })
+  const start = runs.start.bind(runs)
+  runs.start = (scheduleId, kind, plannedAt) => {
+    starts.push([scheduleId, kind, plannedAt])
+    return start(scheduleId, kind, plannedAt)
+  }
+  scheduler = new ScheduleScheduler({
+    store: schedulerStore,
+    runs,
+    projectPaused: (projectId) => projectId === PAUSED_PROJECT,
+    keepAwake: () => {
+      let holding = false
+      return {
+        start: () => {
+          if (holding) return
+          holding = true
+          awake.held += 1
+          awake.started += 1
+        },
+        stop: () => {
+          if (!holding) return
+          holding = false
+          awake.held -= 1
+        },
+      }
+    },
+    now: () => Date.now(),
+    onChange: (listener) => {
+      store.on('changed', listener)
+      return () => store.off('changed', listener)
+    },
+    log: () => undefined,
+  })
+  scheduler.start()
+  return scheduler
+}
+
+/** Creates a Schedule at the moment `createdAt`: its dates up to then are dealt with. */
+function scheduleAt(createdAt: number, over: Partial<ScheduleFields> = {}): string {
+  vi.setSystemTime(createdAt)
+  return store.create(fields(over), { kind: 'form' }).id
+}
+
+const history = (id: string): ScheduledRun[] => store.history(id)
+
+beforeEach(() => {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'Date'] })
+  root = mkdtempSync(join(tmpdir(), 'worfy-scheduler-'))
+  store = new ScheduleStore(join(root, 'schedules'), { now: () => Date.now() })
+  sessions = []
+  items = []
+  notes = []
+  starts = []
+  awake = { held: 0, started: 0 }
+  scheduler = null
+  startGate = null
+})
+
+afterEach(() => {
+  scheduler?.stop()
+  vi.useRealTimers()
+  removeTestTree(root)
+})
+
+describe('the dates of a rule up to now', () => {
+  it('counts every date after the last one dealt with, past a batch of 500', () => {
+    const after = Date.parse('2026-11-01T00:30:00Z')
+    const dates = datesUpTo(HOURLY, after, after + 600 * HOUR)
+    expect(dates?.count).toBe(600)
+    expect(dates?.first).toBe(after + 30 * MINUTE)
+    expect(dates?.latest).toBe(after + 599 * HOUR + 30 * MINUTE)
+    expect(datesUpTo(DAILY, DATE, DATE + HOUR)).toBeNull()
+  })
+
+  it('counts the runs that failed in a row: Skipped and Missed neither count nor end the row, a Done ends it', () => {
+    const line = (outcome: ScheduledRun['outcome']): ScheduledRun => ({ id: 'x', plannedAt: 0, kind: 'scheduled', startedAt: 0, endedAt: 0, outcome, sessionId: null, nodeId: null, worktree: null, branch: null, pr: null })
+    const error = line({ kind: 'error', reason: 'x' })
+    expect(failuresInRow([error, line({ kind: 'skipped', reason: 'Limits' }), line({ kind: 'timed-out' }), line({ kind: 'missed', reason: 'Mac asleep', count: 2 }), error])).toBe(3)
+    expect(failuresInRow([error, line({ kind: 'done' }), error, error])).toBe(1)
+    expect(failuresInRow([line({ kind: 'needs-you', reason: 'x' }), error])).toBe(0)
+  })
+})
+
+describe('ScheduleScheduler: a run at its date', () => {
+  it('starts the run at its date, not before, with keep-awake only while it runs', async () => {
+    const id = scheduleAt(DATE - 40 * MINUTE)
+    startScheduler()
+    await vi.advanceTimersByTimeAsync(40 * MINUTE - 1_000)
+    expect(starts).toEqual([])
+    await vi.advanceTimersByTimeAsync(1_000)
+    expect(starts).toEqual([[id, 'scheduled', DATE]])
+    expect(awake.held).toBe(1)
+    expect(history(id)[0]).toMatchObject({ kind: 'scheduled', plannedAt: DATE, startedAt: DATE, outcome: null })
+    sessions[0]?.emit(turnEnd())
+    await vi.advanceTimersByTimeAsync(0)
+    expect(history(id)[0]?.outcome).toEqual({ kind: 'done' })
+    expect(awake).toEqual({ held: 0, started: 1 })
+    expect(notes).toEqual([])
+  })
+
+  it('a change of the Machine’s time zone moves no date', async () => {
+    const zone = process.env.TZ
+    try {
+      process.env.TZ = 'Europe/Berlin'
+      const id = scheduleAt(DATE - 3 * HOUR)
+      startScheduler()
+      await vi.advanceTimersByTimeAsync(HOUR)
+      process.env.TZ = 'America/New_York'
+      scheduler?.plan()
+      await vi.advanceTimersByTimeAsync(2 * HOUR - 1_000)
+      expect(starts).toEqual([])
+      await vi.advanceTimersByTimeAsync(1_000)
+      expect(starts).toEqual([[id, 'scheduled', DATE]])
+    } finally {
+      if (zone === undefined) delete process.env.TZ
+      else process.env.TZ = zone
+    }
+  })
+
+  it('plans again at most an hour ahead: a date three days off still starts on time', async () => {
+    const id = scheduleAt(DATE - 3 * 24 * HOUR + MINUTE, { rule: ONCE })
+    const timers = vi.spyOn(globalThis, 'setTimeout')
+    startScheduler()
+    expect(vi.getTimerCount()).toBe(1)
+    await vi.advanceTimersByTimeAsync(3 * 24 * HOUR - MINUTE - 1_000)
+    expect(starts).toEqual([])
+    await vi.advanceTimersByTimeAsync(1_000)
+    expect(starts).toEqual([[id, 'scheduled', DATE]])
+    // The one timer waited an hour at a time, not three days.
+    const waits = timers.mock.calls.map(([, ms]) => Number(ms ?? 0))
+    expect(Math.max(...waits)).toBe(HOUR)
+    expect(waits.filter((ms) => ms === HOUR).length).toBeGreaterThanOrEqual(71)
+  })
+
+  it('Schedules of one minute start one after the other, each once', async () => {
+    const first = scheduleAt(DATE - HOUR)
+    const second = store.create(fields({ name: 'weekly-deps' }), { kind: 'form' }).id
+    startScheduler()
+    await vi.advanceTimersByTimeAsync(HOUR)
+    expect(starts).toEqual([
+      [first, 'scheduled', DATE],
+      [second, 'scheduled', DATE],
+    ])
+    await vi.advanceTimersByTimeAsync(10 * MINUTE)
+    expect(starts).toHaveLength(2)
+  })
+
+  it('a run is in flight from the moment its date is dealt with until it ends: a Once is Finished before its run starts (worfy-schedules ticket 11)', async () => {
+    const id = scheduleAt(DATE - HOUR, { rule: ONCE })
+    // Other tests may leave a run of theirs under way: the count is read against this one's start.
+    const before = scheduledRunsInFlight()
+    const seen: [string, number][] = []
+    store.on('changed', () => seen.push([store.stateOf(store.get(id)), scheduledRunsInFlight() - before]))
+    let changes = 0
+    const stop = onScheduledRunsInFlight(() => (changes += 1))
+    startScheduler()
+    await vi.advanceTimersByTimeAsync(HOUR)
+    // The date dealt with makes the Once Finished, and its run is counted already.
+    expect(seen[0]).toEqual(['Finished', 1])
+    expect(scheduledRunsInFlight() - before).toBe(1)
+    sessions[0]?.emit(turnEnd())
+    await vi.advanceTimersByTimeAsync(0)
+    expect(scheduledRunsInFlight() - before).toBe(0)
+    expect(changes).toBe(2)
+    stop()
+  })
+
+  it('a date that starts no run gives its count back: a paused Project', async () => {
+    const before = scheduledRunsInFlight()
+    const paused = scheduleAt(DATE - HOUR, { projectId: PAUSED_PROJECT, rule: ONCE })
+    startScheduler()
+    await vi.advanceTimersByTimeAsync(HOUR)
+    expect(history(paused)[0]?.outcome).toEqual({ kind: 'skipped', reason: 'Project is paused' })
+    expect(starts).toEqual([])
+    expect(scheduledRunsInFlight() - before).toBe(0)
+  })
+
+  it('a date that starts no run gives its count back: dates missed over 6 hours ago', async () => {
+    const before = scheduledRunsInFlight()
+    const missed = scheduleAt(DATE - 3 * 24 * HOUR, { rule: DAILY })
+    vi.setSystemTime(DATE + 10 * HOUR)
+    startScheduler()
+    await vi.advanceTimersByTimeAsync(0)
+    expect(history(missed)[0]?.outcome).toMatchObject({ kind: 'missed', count: 3 })
+    expect(starts).toEqual([])
+    expect(scheduledRunsInFlight() - before).toBe(0)
+  })
+
+  it('a Once is Finished after its run, and the scheduler waits for nothing more', async () => {
+    const id = scheduleAt(DATE - HOUR, { rule: ONCE })
+    startScheduler()
+    await vi.advanceTimersByTimeAsync(HOUR)
+    sessions[0]?.emit(turnEnd())
+    await vi.advanceTimersByTimeAsync(0)
+    expect(store.stateOf(store.get(id))).toBe('Finished')
+    await vi.advanceTimersByTimeAsync(48 * HOUR)
+    expect(starts).toHaveLength(1)
+    expect(vi.getTimerCount()).toBe(0)
+  })
+})
+
+describe('ScheduleScheduler: worfy was closed, the Mac slept', () => {
+  it('worfy closed for 3 hours over an hourly rule: one catch-up for the latest date and «Missed (2)», no item, no notification', async () => {
+    const closedAt = Date.parse('2026-12-04T06:30:00Z')
+    const id = scheduleAt(closedAt, { rule: HOURLY })
+    vi.setSystemTime(closedAt + 3 * HOUR)
+    startScheduler()
+    await vi.advanceTimersByTimeAsync(0)
+    const latest = Date.parse('2026-12-04T09:00:00Z')
+    expect(starts).toEqual([[id, 'catch-up', latest]])
+    const [catchUp, missed] = history(id)
+    expect(catchUp).toMatchObject({ kind: 'catch-up', plannedAt: latest, outcome: null })
+    expect(missed).toMatchObject({ plannedAt: Date.parse('2026-12-04T07:00:00Z'), startedAt: null, outcome: { kind: 'missed', reason: 'worfy closed', count: 2 } })
+    expect(items).toEqual([])
+    expect(notes).toEqual([])
+  })
+
+  it('the latest date 3 hours ago, the only one: one catch-up, no Missed line', async () => {
+    const id = scheduleAt(DATE - MINUTE)
+    vi.setSystemTime(DATE + 3 * HOUR)
+    startScheduler()
+    await vi.advanceTimersByTimeAsync(0)
+    expect(starts).toEqual([[id, 'catch-up', DATE]])
+    expect(history(id)).toHaveLength(1)
+  })
+
+  it('the latest date 8 hours ago: «Missed (1)» and an Attention item, no run and no notification', async () => {
+    const id = scheduleAt(DATE - MINUTE)
+    vi.setSystemTime(DATE + 8 * HOUR)
+    startScheduler()
+    await vi.advanceTimersByTimeAsync(0)
+    expect(starts).toEqual([])
+    const [missed] = history(id)
+    expect(missed).toMatchObject({ plannedAt: DATE, outcome: { kind: 'missed', reason: 'worfy closed', count: 1 } })
+    expect(items).toEqual([expect.objectContaining({ scheduleId: id, projectId: PROJECT, kind: 'missed', text: 'nightly-audit: Missed 1 run in demo', revision: missed?.id })])
+    expect(notes).toEqual([])
+    // Dealt with: a restart does not count it again.
+    scheduler?.stop()
+    startScheduler()
+    await vi.advanceTimersByTimeAsync(0)
+    expect(history(id)).toHaveLength(1)
+  })
+
+  it('exactly 6 hours is still a catch-up; a minute more is Missed', async () => {
+    const id = scheduleAt(DATE - MINUTE)
+    vi.setSystemTime(DATE + CATCH_UP_MS)
+    startScheduler()
+    await vi.advanceTimersByTimeAsync(0)
+    expect(starts).toEqual([[id, 'catch-up', DATE]])
+    scheduler?.stop()
+    const late = scheduleAt(DATE - MINUTE, { name: 'late' })
+    vi.setSystemTime(DATE + CATCH_UP_MS + MINUTE)
+    startScheduler()
+    await vi.advanceTimersByTimeAsync(0)
+    expect(starts.filter(([scheduleId]) => scheduleId === late)).toEqual([])
+    expect(history(late)[0]?.outcome).toEqual({ kind: 'missed', reason: 'worfy closed', count: 1 })
+  })
+
+  it('while the Mac sleeps no run starts; on waking the slept dates are a catch-up and «Missed (N−1)», for «Mac asleep»', async () => {
+    const id = scheduleAt(Date.parse('2026-12-04T06:30:00Z'), { rule: HOURLY })
+    startScheduler()
+    scheduler?.suspend()
+    expect(vi.getTimerCount()).toBe(0)
+    await vi.advanceTimersByTimeAsync(3 * HOUR)
+    expect(starts).toEqual([])
+    scheduler?.resume()
+    await vi.advanceTimersByTimeAsync(0)
+    expect(starts).toEqual([[id, 'catch-up', Date.parse('2026-12-04T09:00:00Z')]])
+    expect(history(id)[1]?.outcome).toEqual({ kind: 'missed', reason: 'Mac asleep', count: 2 })
+  })
+
+  it('a timer that comes long after its date (a sleep without the event) is a catch-up, not a run on time', async () => {
+    const id = scheduleAt(DATE - HOUR)
+    startScheduler()
+    // The clock jumps past the date and the timer fires late.
+    vi.setSystemTime(DATE + HOUR)
+    await vi.advanceTimersByTimeAsync(HOUR)
+    expect(starts).toEqual([[id, 'catch-up', DATE]])
+  })
+
+  it('a line a restart cut off ends Interrupted, with a notification', async () => {
+    const id = scheduleAt(DATE + HOUR)
+    store.putRun(id, { id: '00000000-0000-4000-8000-000000000001', plannedAt: DATE, kind: 'scheduled', startedAt: DATE, endedAt: null, outcome: null, sessionId: 'session-old', nodeId: 'node-old', worktree: '/w', branch: 'schedule/x', pr: null })
+    startScheduler()
+    await vi.advanceTimersByTimeAsync(0)
+    expect(history(id)[0]?.outcome).toEqual({ kind: 'interrupted' })
+    expect(notes).toEqual([{ title: 'nightly-audit', body: 'Interrupted in demo: worfy was closed for over an hour', sessionId: 'session-old' }])
+    // No second run of that date, and its worktree stays as it was.
+    expect(starts).toEqual([])
+    expect(history(id)).toHaveLength(1)
+    expect(history(id)[0]).toMatchObject({ worktree: '/w', branch: 'schedule/x' })
+  })
+
+  it('a write of the date that fails is tried again after RETRY_MS, not at once', async () => {
+    scheduleAt(DATE - MINUTE)
+    vi.setSystemTime(DATE + HOUR)
+    const timers = vi.spyOn(globalThis, 'setTimeout')
+    startScheduler(
+      storeFor({
+        markHandled: () => {
+          throw new Error('no space left')
+        },
+      }),
+    )
+    expect(timers.mock.calls.at(-1)?.[1]).toBe(RETRY_MS)
+    await vi.advanceTimersByTimeAsync(RETRY_MS)
+    expect(timers.mock.calls.at(-1)?.[1]).toBe(RETRY_MS)
+    expect(starts).toEqual([])
+  })
+})
+
+describe('ScheduleScheduler: what holds a run', () => {
+  it('a run still under way: the next date is «Skipped: previous run still in progress», with no catch-up for it', async () => {
+    const id = scheduleAt(Date.parse('2026-12-04T06:30:00Z'), { rule: HOURLY })
+    startScheduler()
+    await vi.advanceTimersByTimeAsync(30 * MINUTE)
+    expect(starts).toHaveLength(1)
+    await vi.advanceTimersByTimeAsync(HOUR)
+    expect(starts).toHaveLength(2)
+    expect(history(id)[0]).toMatchObject({ plannedAt: Date.parse('2026-12-04T08:00:00Z'), outcome: { kind: 'skipped', reason: 'previous run still in progress' } })
+    expect(sessions).toHaveLength(1)
+    // The Skipped date let its keep-awake go at once: only the run under way holds one.
+    expect(awake).toEqual({ held: 1, started: 2 })
+    sessions[0]?.emit(turnEnd())
+    await vi.advanceTimersByTimeAsync(0)
+    expect(awake).toEqual({ held: 0, started: 2 })
+    await vi.advanceTimersByTimeAsync(10 * MINUTE)
+    expect(starts).toHaveLength(2)
+    expect(notes).toEqual([])
+  })
+
+  it('a paused Project: «Skipped: Project is paused», no Session, no item, no notification, no keep-awake', async () => {
+    const id = scheduleAt(DATE - HOUR, { projectId: PAUSED_PROJECT })
+    startScheduler()
+    await vi.advanceTimersByTimeAsync(HOUR)
+    expect(starts).toEqual([])
+    expect(history(id)[0]).toMatchObject({ kind: 'scheduled', plannedAt: DATE, startedAt: null, outcome: { kind: 'skipped', reason: 'Project is paused' } })
+    expect(sessions).toEqual([])
+    expect(items).toEqual([])
+    expect(notes).toEqual([])
+    expect(awake.started).toBe(0)
+  })
+
+  it('a run that waits for the one before it does not start once its Schedule is paused or deleted meanwhile', async () => {
+    const first = scheduleAt(DATE - HOUR)
+    const paused = store.create(fields({ name: 'weekly-deps' }), { kind: 'form' }).id
+    const deleted = store.create(fields({ name: 'release-notes' }), { kind: 'form' }).id
+    let release: () => void = () => undefined
+    startGate = new Promise((done) => (release = done))
+    startScheduler()
+    await vi.advanceTimersByTimeAsync(HOUR)
+    // The first Session is still starting; the other two wait their turn.
+    expect(starts).toEqual([[first, 'scheduled', DATE]])
+    store.pause(paused, { kind: 'user' })
+    store.remove(deleted)
+    release()
+    await vi.advanceTimersByTimeAsync(0)
+    expect(starts).toEqual([[first, 'scheduled', DATE]])
+    expect(history(paused)).toEqual([])
+    expect(sessions).toHaveLength(1)
+    expect(awake.held).toBe(1)
+  })
+
+  it('a run that waits its turn does not start once the scheduler stopped (worfy quits)', async () => {
+    const first = scheduleAt(DATE - HOUR)
+    store.create(fields({ name: 'weekly-deps' }), { kind: 'form' })
+    let release: () => void = () => undefined
+    startGate = new Promise((done) => (release = done))
+    startScheduler()
+    await vi.advanceTimersByTimeAsync(HOUR)
+    scheduler?.stop()
+    release()
+    await vi.advanceTimersByTimeAsync(0)
+    expect(starts).toEqual([[first, 'scheduled', DATE]])
+  })
+
+  it('a Schedule in Needs Accept: one «Skipped: consent lost» with one item and one notification, then silence until Accept', async () => {
+    const id = scheduleAt(Date.parse('2026-12-04T06:30:00Z'), { rule: HOURLY })
+    store.update(id, { prompt: 'Audit the modules again.' })
+    expect(store.stateOf(store.get(id))).toBe('Needs Accept')
+    startScheduler()
+    await vi.advanceTimersByTimeAsync(30 * MINUTE)
+    await vi.advanceTimersByTimeAsync(2 * HOUR)
+    expect(history(id)).toHaveLength(1)
+    expect(history(id)[0]).toMatchObject({ plannedAt: Date.parse('2026-12-04T07:00:00Z'), outcome: { kind: 'skipped', reason: 'consent lost' } })
+    expect(items).toEqual([expect.objectContaining({ scheduleId: id, kind: 'needs-accept' })])
+    expect(notes).toHaveLength(1)
+    expect(sessions).toEqual([])
+    expect(awake.held).toBe(0)
+  })
+
+  it('a Schedule the person paused gets no run and no line', async () => {
+    const id = scheduleAt(DATE - HOUR)
+    store.pause(id, { kind: 'user' })
+    startScheduler()
+    await vi.advanceTimersByTimeAsync(2 * HOUR)
+    expect(starts).toEqual([])
+    expect(history(id)).toEqual([])
+  })
+})
+
+describe('ScheduleScheduler: 2 hours, three failures', () => {
+  it('2 hours from the start: the turn is interrupted, a minute later the Session stops; Timed out with a notification', async () => {
+    const id = scheduleAt(DATE - HOUR)
+    startScheduler()
+    await vi.advanceTimersByTimeAsync(HOUR)
+    const session = sessions[0]
+    await vi.advanceTimersByTimeAsync(RUN_LIMIT_MS - 1_000)
+    expect(session?.interrupted).toBe(false)
+    const timers = vi.spyOn(globalThis, 'setTimeout')
+    await vi.advanceTimersByTimeAsync(1_000)
+    expect(session?.interrupted).toBe(true)
+    expect(session?.closed).toBe(false)
+    // In the grace minute the scheduler's timer waits for the next date, not for the deadline it already acted on.
+    await vi.advanceTimersByTimeAsync(TIMEOUT_GRACE_MS / 2)
+    expect(timers.mock.calls.length).toBeLessThan(10)
+    await vi.advanceTimersByTimeAsync(TIMEOUT_GRACE_MS / 2)
+    expect(session?.closed).toBe(true)
+    expect(history(id)[0]?.outcome).toEqual({ kind: 'timed-out' })
+    expect(notes).toEqual([{ title: 'nightly-audit', body: 'Timed out after 2 hours in demo', sessionId: 'session-1' }])
+    expect(awake.held).toBe(0)
+  })
+
+  it('2 hours count by the clock: a run the Mac slept through is timed out on waking', async () => {
+    scheduleAt(DATE - HOUR)
+    startScheduler()
+    await vi.advanceTimersByTimeAsync(HOUR)
+    scheduler?.suspend()
+    vi.setSystemTime(DATE + 3 * HOUR)
+    scheduler?.resume()
+    await vi.advanceTimersByTimeAsync(0)
+    expect(sessions[0]?.interrupted).toBe(true)
+  })
+
+  it('three runs in a row that end Error or Timed out pause the Schedule «after 3 failed runs», with an item and a notification', async () => {
+    const id = scheduleAt(DATE - HOUR)
+    startScheduler()
+    for (let day = 0; day < 2; day++) {
+      await vi.advanceTimersByTimeAsync(day === 0 ? HOUR : 24 * HOUR)
+      sessions[day]?.emit(at({ type: 'state', state: 'error', error: 'crashed' }))
+      await vi.advanceTimersByTimeAsync(0)
+    }
+    expect(store.get(id).paused).toBeNull()
+    await vi.advanceTimersByTimeAsync(24 * HOUR)
+    await vi.advanceTimersByTimeAsync(RUN_LIMIT_MS + TIMEOUT_GRACE_MS)
+    expect(history(id)[0]?.outcome).toEqual({ kind: 'timed-out' })
+    expect(store.get(id).paused).toEqual({ kind: 'failures' })
+    expect(store.stateOf(store.get(id))).toBe('Paused')
+    expect(items).toEqual([expect.objectContaining({ scheduleId: id, kind: 'paused-after-failures', text: 'nightly-audit: Paused in demo after 3 failed runs' })])
+    expect(notes.at(-1)).toEqual({ title: 'nightly-audit', body: 'Paused in demo after 3 failed runs', sessionId: null })
+    await vi.advanceTimersByTimeAsync(48 * HOUR)
+    expect(starts).toHaveLength(3)
+  })
+
+  it('a Done between the failures ends the row: no pause', async () => {
+    const id = scheduleAt(DATE - HOUR)
+    startScheduler()
+    const ends = [at({ type: 'state', state: 'error', error: 'x' }), turnEnd(), at({ type: 'state', state: 'error', error: 'x' }), at({ type: 'state', state: 'error', error: 'x' })]
+    for (const [day, end] of ends.entries()) {
+      await vi.advanceTimersByTimeAsync(day === 0 ? HOUR : 24 * HOUR)
+      sessions[day]?.emit(end)
+      await vi.advanceTimersByTimeAsync(0)
+    }
+    expect(store.get(id).paused).toBeNull()
+  })
+})

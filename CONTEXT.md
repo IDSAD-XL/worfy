@@ -233,7 +233,7 @@ _Avoid_: kit, обвязка, тулинг
 _Avoid_: профиль, конфиг проекта, settings (Settings — настройки самого worfy, «Project settings…» — окно одного Project-а в worfy; ни то, ни другое не Profile)
 
 **Verification path**:
-Файл репозитория, который судит работу, а не делает её: workflow CI, scope-скрипт, файл Quarantine, настройка test-ов и lint, агент review, hook Harness. Список — defaults Harness (`.github/workflows/**`, `CLAUDE.md`, `.claude/**` и другие) и поле Profile-а `verification.paths`, которое только добавляет; итог печатает `bin/profile --field verification.paths`. Subagent правит такой файл, только если его называет trail его Ticket-а на вершине base branch; `land` по тому же правилу не вливает PR с путём проверки вне trail-а, а PR, который дописывает путь проверки в trail, ждёт отметки владельца `owner` ([ADR-0115](docs/adr/0115-harness-guarantees-in-hook-and-land.md)). В русском тексте — «путь проверки».
+Файл репозитория, который судит работу, а не делает её: workflow CI, scope-скрипт, файл Quarantine, настройка test-ов и lint, агент review, hook Harness. Список — defaults Harness (`.github/workflows/**`, `CLAUDE.md`, `.claude/**` и другие) и поле Profile-а `verification.paths`, которое только добавляет; итог печатает `bin/profile --field verification.paths`. Subagent правит такой файл, только если его называет trail его Ticket-а на вершине base branch; `land` по тому же правилу не вливает PR с путём проверки вне trail-а, а PR, который дописывает путь проверки в trail или меняет его по записи trail, чей PR такой отметки не имел, ждёт отметки владельца `owner` ([ADR-0115](docs/adr/0115-harness-guarantees-in-hook-and-land.md)). В русском тексте — «путь проверки».
 _Avoid_: защищённый файл, protected path (защищённые области — другое: секреты и настройки вне репозитория, которые guard не даёт писать никому), критичный файл
 
 **Team reviewer**:
@@ -298,10 +298,24 @@ _Avoid_: продуктовый режим, product mode, режим совет�
 Живая схема Product Session: узлы Идея, Вопрос, Решение и Возражение и связи «из чего выросло» между ними. Это не «карта» поиска пути (wayfinder) с Ticket-ами-вопросами (решение владельца 2026-11-07, карта [worfy-product](.scratch/worfy-product/map.md)).
 _Avoid_: карта, mindmap, диаграмма решений
 
+**Masking**:
+Замена конфиденциальных значений в тексте, который worfy отдаёт агенту, placeholder-ами с типом и номером (`‹API_KEY_1›`, `‹EMAIL_2›`); настоящие значения остаются на этом компьютере. Что скрывать, задают категории (Secrets, Finance, Contacts, Network, People, Identifiers, Own words) и уровень — готовый набор категорий; режим Detect only только показывает найденное (Epic [worfy-prompt-privacy](.scratch/worfy-prompt-privacy/spec.md)).
+_Avoid_: маскирование, redaction (redaction — своя замена секретов Terminal AI на `[redacted]`), анонимизация, обфускация
+
+**Masked value**:
+Значение, скрытое Masking-ом от модели: модель видит вместо него placeholder, человек в чате worfy — само значение.
+_Avoid_: скрытое значение, секрет (секрет — лишь одна из категорий)
+
 **Session view**:
 Вид, где показан разговор одной Session: сообщения пользователя, ход агента, итоги turn-ов и поле ввода. Тот же разговор
 в малом виде показывает Node Session-и на Canvas (решение владельца 2026-11-17).
 _Avoid_: чат, окно чата, лента, chat view
+
+**Snippet terminal**:
+Терминал под блоком кода в чате Session-и: его открывает Run у блока-команды. В нём shell Terminal-а выполняет текст блока
+в папке Session-и и завершается. Это не Terminal: Node-а на Canvas у него нет, следующую команду в нём не набирают, и
+Terminal AI в нём не работает. Вывод не попадает ни в транскрипт, ни к модели (решение владельца 2026-12-03).
+_Avoid_: встроенный терминал, консоль, чат-терминал, Terminal (это Node)
 
 **Live summary**:
 Короткие строки о том, что Product Session делает сейчас и зачем; их пишет Haiku по ходу turn-а. Видны только пока идёт ответ, под строкой статуса чата, и уходят, когда ответ пришёл. Это не сообщения чата: в транскрипте и истории Session их нет. Включается переключателем «Live summary while the advisor works» в Settings → Sessions (решение владельца 2026-11-09, ticket worfy-product-session 32).
@@ -372,6 +386,26 @@ _Avoid_: вкладка, tab, View switch (как имя всего набора
 **Footer**:
 Полоса внизу окна под sidebar и main area: View button-ы зоны Footer и chip версии с popover-ом приложения и Harness.
 _Avoid_: status bar, нижняя панель
+
+**Project panel**:
+Панель справа от разговора Orchestrator-а, на месте rail-а Session view, с вкладками Work, Context и Session. Work — разделы Needs you (Ask-и этого Project-а) и In work (что идёт: строки Ticket-ов с шагами Working → PR → Landing, сгруппированные по Epic-ам); Context — инструкции, которые читают агенты Project-а, и Claude memory; Session — прежние блоки rail-а, Binding и Subagents. Стоит только в Session view Orchestrator-а: у других Session и в других видах её нет ([ADR-0119](docs/adr/0119-window-start-and-project-panel.md)). Needs you панели — не группа «Needs you now» Assistant-а: та собирает срочные Attention item-ы всех Project-ов Machine, а Needs you — Ask-и одного Project-а, и Dismiss у Assistant-а Ask не прячет. In work панели — не группа In work вида Acceptance: там ручные пункты, изменение которых ещё не влито, а здесь вся работа Project-а, которая идёт.
+_Avoid_: правая панель, sidebar (это левая колонка окна), rail (это Session-вкладка панели и колонка у других Session), inspector, dashboard
+
+**Ask**:
+Одна вещь, которая сейчас ждёт владельца в одном Project-е, с глаголом: Answer, Allow, Resume, Review или Accept. Ask-и считает main, один раз на Project, из первичных источников — вопросов и запросов разрешения Session-ов, Run-ов, Ticket-ов, PR, проверок Acceptance, Schedule-ов; их показывает Needs you в Project panel, и их число — «N need you» на карточке Project-а в sidebar. Ask уходит, когда его предмет больше не ждёт владельца; отправленный ответ на Ticket читается «Sent» и в число не входит ([ADR-0119](docs/adr/0119-window-start-and-project-panel.md)). Это не Attention item: тот — пункт Assistant-а над всеми Project-ами, один на предмет за сутки.
+_Avoid_: просьба (как имя в интерфейсе и коде), request, task, todo, Attention item (как синоним), waits
+
+**Result**:
+То, что сделала работа Project-а и что можно открыть: Card, HTML-прототип темы Product Session, скриншот или клип Evidence Ticket-а, Code story. У Result-а есть время, своё у каждого вида (у Card-а — последнее изменение её файлов, у скриншота, клипа и Code story из файла — commit, который добавил файл на main), и происхождение — Ticket, PR, Session или тема. Result с картинкой — плитка: Card, прототип, скриншот, клип; Code story плиткой не бывает, её показывают строкой. Плитки показывает раздел Results вкладки Work в Project panel, между Needs you и In work, все Result-ы — Library. Список считает main из первичных источников; модель его не решает ([ADR-0120](docs/adr/0120-results-and-library.md)).
+_Avoid_: артефакт, результат (как имя в интерфейсе и коде), output, deliverable, превью (это картинка плитки, а не сам Result)
+
+**Library**:
+Все Result-ы одного Project-а по дням — слой поверх окна, Esc закрывает. Сверху дня плитки, под ними Code stories строками; фильтр по виду (All, Cards, Prototypes, Screenshots, Code stories) и поиск по названию, Ticket-у, PR и Session. Открывается из «View all» раздела Results, из строки Code stories и из Command palette; своей View button нет ([ADR-0120](docs/adr/0120-results-and-library.md)). Это не Archive: там законченные Session-ы, убранные с Canvas, а в Library — то, что работа сделала, и у каждого Result-а — Ticket, PR и Session, из которых он вышел.
+_Avoid_: галерея, gallery, медиатека, артефакты, история (без уточнения)
+
+**Pinned Card**:
+Card, закреплённая вкладкой Project panel, чтобы работать с ней рядом с разговором Orchestrator-а; одна на Project. Это та же Card, с тем же мостом и теми же правами, что на Canvas, а не копия: её Node-ы на Canvas не меняются. Закрепляют её Pin в деталях Card-а или «+» → Pin a Card; запись — в папке данных Project-а, в репозиторий не попадает; из окна Linked machine закрепить Card нельзя ни при каком уровне доступа, даже Full access: окно Linked machine Pin не предлагает, а Machine Project-а отказывает с причиной каждому Pin, пришедшему через Link ([ADR-0120](docs/adr/0120-results-and-library.md), Amendment [ADR-0005](docs/adr/0005-worfy-own-state-inventory.md) от 2026-12-04).
+_Avoid_: закреплённая карточка, pinned widget, pinned Node (Node на Canvas не закрепляется)
 
 **Settings**:
 Настройки самого worfy на этой Machine — масштаб интерфейса, доступ Linked machine-ов, Terminal AI и другие функции worfy — и окно Settings (Cmd/Ctrl+, или «Settings…» в меню), где они меняются; там же для справки — Health check и список сочетаний клавиш. Это собственное состояние worfy на Machine ([ADR-0005](docs/adr/0005-worfy-own-state-inventory.md)): в репозиторий Project-а и в Profile Settings не попадают и действуют во всех Project-ах этой Machine. Это не Profile — описание Project-а для Harness, — и не «Project settings…» — окно одного Project-а в worfy с его шаблонами действий.
@@ -468,7 +502,7 @@ _Avoid_: suggestion (это Terminal AI), предложение (без «Assis
 _Avoid_: Health check (проверка Machine и Project-ов), check-и PR (GitHub checks — CI одного PR), poll, sync, Integration (это подключённый аккаунт Project-а)
 
 **Schedule**:
-Правило «какую Session и когда запускать»: Project, Vendor и модель, точный текст prompt-а и повтор (или один раз). Schedule создаётся только кнопкой Accept пользователя на карточке Schedule — в чате Assistant-а или в ручной форме; Accept разрешает все будущие запуски, пока текст, Project, Vendor и модель не меняли, а любая правка ждёт нового Accept. Каждый запуск — **scheduled run**: новая Session без человека (unattended) с Auto-approval Project-а; что требует человека, кончает run и становится Attention item-ом. Schedule работает только на своей Machine, пока worfy открыт и Machine не спит; Autopilot он не запускает. Пауза, правка и удаление — кнопками списка Schedules или через карточку «было → станет» в чате; Assistant сам Schedule не удаляет.
+Правило «какую Session и когда запускать»: Project, Vendor и модель, точный текст prompt-а и повтор (или один раз). Schedule создаётся только кнопкой Accept пользователя на карточке Schedule — в чате Assistant-а или в ручной форме; Accept разрешает все будущие запуски, пока текст, Project, Vendor и модель не меняли, а правка любого из них ждёт нового Accept. Каждый запуск — **scheduled run**: новая Session без человека (unattended) с Auto-approval Project-а; что требует человека, кончает run и становится Attention item-ом. Schedule работает только на своей Machine, пока worfy открыт и Machine не спит; Autopilot он не запускает. Пауза, правка и удаление — кнопками списка Schedules или через карточку «было → станет» в чате; Assistant сам Schedule не удаляет.
 _Avoid_: задача, job, scheduled task, routine (облачные routines Claude Code — другое), Check (проверка источника Assistant-ом), Start window (окно запуска Run-а), cron
 
 ## Tests

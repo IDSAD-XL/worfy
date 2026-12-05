@@ -57,7 +57,7 @@ import {
 } from '../../shared/ipc/claude-home'
 import type { AgentEvent } from '../../shared/agent/events'
 import { findNeedle } from '../../shared/transcript/find'
-import { mainThreadEvents, parseTranscriptLine, timedEvent, type TranscriptEntry } from '../../shared/transcript/parse'
+import { forkableEvents, mainThreadEvents, parseTranscriptLine, timedEvent, type TranscriptEntry } from '../../shared/transcript/parse'
 import { summaryLine, type SubagentFile, type SubagentInfo, type SubagentSignal } from '../../shared/transcript/subagents'
 import { defineHandler, emit, type HandlerModule } from './index'
 
@@ -471,7 +471,7 @@ export function claudeHomeHandlers(
     defineHandler(claudeHomeTranscript, async ({ projectRoot, sessionId, ...read }, { event }) => {
       const root = await rootOf(projectRoot, event)
       const path = await registry.transcriptPath(root, sessionId)
-      if (path !== null) return readTranscript(path, read, mainThreadEvents)
+      if (path !== null) return readTranscript(path, read, forkableEvents)
       // A Codex thread of the Project: only one the last list of its Codex Sessions named.
       const events = await codex.transcript(rootPath(root), sessionId)
       return events === null ? notFound : codexTranscriptAnswer(events, read)

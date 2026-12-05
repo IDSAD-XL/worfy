@@ -1232,7 +1232,7 @@ function mark() {
 // Where the marks of this ticket live — the one rule. The marks file: Silent mode, and Full mode with
 // workflow.finish local-green when the ticket's repository has no origin. Otherwise a commit status of the
 // repository's origin on GitHub; any other origin, or no origin with another finish, is refused as before.
-// Whoever reads the marks applies the same rule (skill epic-wave, "Checks before merge").
+// Whoever reads the marks applies the same rule (skill epic-wave, step-4-checks-before-merge.md, "Checks before merge").
 function marksStore() {
     if (prof._resolved?.mode === "silent") return { file: true }
     const dir = markRepo()

@@ -17,7 +17,10 @@
 // record at most once in TOUCH_MS: a streaming turn does not write the file at every delta.
 //
 // Until a Session of this run of the app has a record in a Project, the file of that Project is not written: it
-// keeps what the run before left there for the start to read. When the app quits, `stop` comes before the registry
+// keeps what the run before left there for the start to read. A record continuity.ts holds for the pause of its Project
+// (hold, worfy-polish ticket 183) is written with the rest, marked, until the pause is lifted or its Node has a turn or
+// a queue again: a second restart during the pause loses nothing. Of an Orchestrator that works again its queue stays,
+// held, in a record apart, until the lift gives it back. When the app quits, `stop` comes before the registry
 // closes the Sessions, so the closing does not empty the file: it keeps the Sessions cut off by the quit.
 import { mkdir, rename, rm, writeFile } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
@@ -27,6 +30,7 @@ import { LIVE_SESSIONS_FILE, LIVE_SESSIONS_VERSION, liveSessionsFileSchema, type
 import type { OrchestratorView } from '../../shared/ipc/orchestrator'
 import type { SessionNodeView } from '../../shared/ipc/sessions'
 import type { VendorId } from '../../shared/vendors/vendor'
+import { isRunSession } from '../schedules/run-sessions'
 import type { EventSink, InputListener, Session } from './session'
 
 /** How often the time of the last event alone rewrites a record. */
@@ -62,6 +66,12 @@ export interface LiveSessionsDeps {
   /** The clock, in milliseconds; tests pass a fixed one. */
   now?(): number
   fs?: LiveSessionsFs
+  /**
+   * Whether a scheduled run drives the Session now (worfy-schedules ticket 06): it gets no record, so continuity.ts never
+   * continues it after a restart as a person's Session (attended, without the run's policy); the run itself does
+   * (ScheduledRuns.afterRestart). The runs' own list (run-sessions.ts) when absent.
+   */
+  scheduled?(sessionId: string): boolean
 }
 
 /** What a view says of the Session behind a Node. */
@@ -118,6 +128,8 @@ export class LiveSessions {
   /** The Run that owns each Project's Orchestrator, while one runs. */
   private readonly runs = new Map<string, string>()
   private readonly continued = new Map<string, number[]>()
+  /** The records a paused Project's lift will continue, by Project and Node (hold). */
+  private readonly held = new Map<string, Map<string, LiveSession>>()
   private readonly slots = new Map<string, Slot>()
   private readonly cleanups: (() => void)[] = []
   private readonly now: () => number
@@ -155,6 +167,19 @@ export class LiveSessions {
     this.continued.set(nodeId, [...this.continuedOf(nodeId), at])
     const owner = [...this.owners.values()].find((each) => each.nodeId === nodeId)
     if (owner !== undefined) this.schedule(owner.projectId)
+  }
+
+  /** Keeps a record of the run before in the Project's file: its Session waits for the lift of the Project's pause. */
+  hold(projectId: string, record: LiveSession): void {
+    const held = this.held.get(projectId) ?? new Map<string, LiveSession>()
+    this.held.set(projectId, held)
+    held.set(record.nodeId, { ...record, paused: true })
+    this.schedule(projectId)
+  }
+
+  /** The Session of Node `nodeId` waits for the lift no more. */
+  release(projectId: string, nodeId: string): void {
+    if (this.held.get(projectId)?.delete(nodeId) === true) this.schedule(projectId)
   }
 
   /** Stops following the registry: nothing is written after it; a write under way still ends. */
@@ -247,13 +272,15 @@ export class LiveSessions {
     return (this.continued.get(nodeId) ?? []).filter((at) => at > since)
   }
 
-  /** The records of the Project's Sessions that have a turn or a queue, by Node. */
+  /** The records of the Project's Sessions that have a turn or a queue, by Node, and those held for its pause. */
   private records(projectId: string): LiveSession[] {
     const records: LiveSession[] = []
+    const held = this.held.get(projectId)
     for (const [sessionId, owner] of this.owners) {
-      if (owner.projectId !== projectId) continue
+      if (owner.projectId !== projectId || (this.deps.scheduled ?? isRunSession)(sessionId)) continue
       const track = this.tracks.get(sessionId)
       if (track === undefined || (!inTurn(track.state) && track.queue.items.length === 0)) continue
+      this.workedAgain(held, owner)
       const session = this.deps.session(sessionId)
       const run = owner.kind === 'orchestrator' && session?.unattended === true ? (this.runs.get(projectId) ?? null) : null
       records.push({
@@ -274,7 +301,19 @@ export class LiveSessions {
         continuedAt: this.continuedOf(owner.nodeId),
       })
     }
+    records.push(...(held?.values() ?? []))
     return records.sort((a, b) => (a.nodeId < b.nodeId ? -1 : a.nodeId > b.nodeId ? 1 : 0))
+  }
+
+  /**
+   * The Node of a held record works again, started by hand: of an Orchestrator only its queue waits on, held, in a record
+   * apart — the message of the restart is not its to get any more —; of a Session Node nothing, its Continue gave it all.
+   */
+  private workedAgain(held: Map<string, LiveSession> | undefined, owner: Owner): void {
+    const record = held?.get(owner.nodeId)
+    if (held === undefined || record === undefined) return
+    if (owner.kind !== 'orchestrator' || record.queue.items.length === 0) held.delete(owner.nodeId)
+    else held.set(owner.nodeId, { ...record, state: 'idle', queue: { items: record.queue.items, held: true } })
   }
 
   private schedule(projectId: string): void {

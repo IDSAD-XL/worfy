@@ -1,24 +1,27 @@
 import { useEffect, useRef, useState, type CSSProperties } from 'react'
 import { subagentTypeLabel } from '../../shared/agent/subagent-type'
 import { SHORTCUTS } from '../../shared/shortcuts'
-import { vendorLabel } from '../../shared/vendors/vendor'
+import { isVendorId, UNNAMED_VENDOR, vendorLabel } from '../../shared/vendors/vendor'
 import { flattenSubagents, type SubagentStatus } from '../../shared/transcript/subagents'
-import { readSessionNodeData, sessionStatus } from '../claude-home/session-nodes'
+import { readSessionNodeData, readWorfySessionNodeData, sessionStatus } from '../claude-home/session-nodes'
 import { useOrchestratorView } from '../canvas/nodes/orchestrator-view'
 import { useLayout } from '../canvas/useLayout'
 import { useSubagentTree } from '../claude-home/subagents'
 import { earlierControl, loadEarlierTranscript, transcriptStateNow, useClaudeHome, useSessionTranscript } from '../claude-home/useClaudeHome'
 import { invoke } from '../ipc'
+import { ToOrchestrator } from '../project-panel/ToOrchestrator'
 import { writeAction } from '../projects/read-only'
 import { useProjects, useReadOnly } from '../projects/useProjects'
 import { ariaKeys, label, matches } from '../shortcuts/match'
 import { StatusChip, type Status } from '../theme/primitives'
+import { useFork } from './fork'
 import { openSession, subagentParent, subagentSession, useNavigation, type OpenedSession } from './navigation'
 import { isRunning, useSessionNodeView } from './node-sessions'
 import type { RailBlock } from './rail/index'
 import { readOnlyLine, worfyNodeOf } from './read-only-line'
 import { SessionPicker } from './SessionPicker'
 import { SessionRail } from './SessionRail'
+import { SnippetRuns } from './SnippetTerminal'
 import { Transcript } from './Transcript'
 import { VendorBadge } from './VendorBadge'
 import { HideToolsButton } from './HideToolsButton'
@@ -136,12 +139,19 @@ export function ExternalSessionPanel({ projectId, nodeId, sessionId, agentId, bl
   const own = agentId === undefined ? worfyNodeOf(nodes, nodeId, sessionId) : undefined
   const ownRuns = isRunning(useSessionNodeView(projectId, own?.id ?? nodeId))
   const readOnly = useReadOnly()
+  // «Fork from here» (fork.ts) on a plain Session of worfy on Claude Code; a Session started elsewhere, a Subagent: none.
+  const ownData = own === undefined ? null : readWorfySessionNodeData(own.data)
+  const forks = readOnly === null && ownData !== null && ownData.kind === undefined && (ownData.vendor ?? UNNAMED_VENDOR) === UNNAMED_VENDOR
+  const fork = useFork(projectId, sessionId)
   const [resuming, setResuming] = useState(false)
   const [problem, setProblem] = useState<string | null>(null)
   const session = live?.find((each) => each.sessionId === sessionId)
   const sessionTitle = session?.name ?? history.find((each) => each.sessionId === sessionId)?.title ?? data?.name ?? `Session ${sessionId.slice(0, 8)}`
   // The Vendor of a Session the Claude home does not record (a Codex thread): from its Node, else from the history.
   const vendor = data?.vendor ?? history.find((each) => each.sessionId === sessionId)?.vendor
+  // The table of Masking is the Session's (worfy-prompt-privacy ticket 08): its Subagents' texts show its real values too.
+  const maskedVendor = ownData?.vendor ?? vendor ?? UNNAMED_VENDOR
+  const masking = isVendorId(maskedVendor) ? { vendor: maskedVendor, id: sessionId } : null
   let chip: { status: Status; label: string } =
     vendor !== undefined ? { status: 'done', label: 'unknown' } : live === undefined ? { status: 'ready', label: '…' } : sessionStatus(session)
   let title = sessionTitle
@@ -198,7 +208,8 @@ export function ExternalSessionPanel({ projectId, nodeId, sessionId, agentId, bl
   return (
     <div className="w-session" data-testid="session-view" data-session-id={sessionId} data-node-id={nodeId} data-agent-id={agentId} data-read-only="true">
       <header className="w-session__header" data-toast-keep-out="">
-        {agentId !== undefined ? <BackArrow to={back} name={backName} /> : null}
+        {/* A Subagent leads back to its parent; any other Session to the Orchestrator (worfy-project-panel ticket 03). */}
+        {agentId !== undefined ? <BackArrow to={back} name={backName} /> : <ToOrchestrator projectId={projectId} />}
         <h1 className="w-session__title" title={titleTooltip}>
           {title}
         </h1>
@@ -239,17 +250,22 @@ export function ExternalSessionPanel({ projectId, nodeId, sessionId, agentId, bl
               {empty}
             </div>
           ) : (
-            <Transcript
-              events={transcript.events}
-              firstIndex={transcript.first}
-              sessionId={null}
-              projectId={projectId}
-              assistantLabel={vendor === undefined ? 'claude' : vendorLabel(vendor, 'agent')}
-              earlier={earlierControl(transcript, root, sessionId, agentId)}
-              hideTools={hideTools}
-              find={find.transcript}
-              logRef={logRef}
-            />
+            <SnippetRuns projectId={projectId} sessionId={agentId === undefined ? sessionId : null}>
+              <Transcript
+                events={transcript.events}
+                firstIndex={transcript.first}
+                sessionId={null}
+                projectId={projectId}
+                assistantLabel={vendor === undefined ? 'claude' : vendorLabel(vendor, 'agent')}
+                earlier={earlierControl(transcript, root, sessionId, agentId)}
+                hideTools={hideTools}
+                find={find.transcript}
+                logRef={logRef}
+                onFork={forks ? fork : undefined}
+                attachmentLines={(ownData?.vendor ?? vendor ?? UNNAMED_VENDOR) !== UNNAMED_VENDOR}
+                masking={masking}
+              />
+            </SnippetRuns>
           )}
           <div className="w-composer" style={styles.composer}>
             <span data-testid="session-read-only">{line.text}</span>

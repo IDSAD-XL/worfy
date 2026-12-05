@@ -15,6 +15,9 @@ MR="${MAX_REVIEW_FILE:-$HARNESS/skills/max-review/SKILL.md}"
 EW="${EPIC_WAVE_FILE:-$HARNESS/skills/epic-wave/SKILL.md}"
 T="$(mktemp -d)"; T="$(cd "$T" && pwd -P)"
 trap 'rm -rf "$T"' EXIT
+# epic-wave as an agent reads it in full: SKILL.md with its step files in place (skill-text.sh).
+. "$HARNESS/bin/tests/skill-text.sh"
+[ -f "$EW" ] && { skill_text "$EW" "$T/epic-wave.md" || { echo "FAIL cannot assemble $EW"; exit 1; }; EW="$T/epic-wave.md"; }
 # The resume blocks commit in a temporary repository: with an empty HOME git has no identity and refuses the
 # commit ("unable to auto-detect email address"), and the branch e/07 is never made.
 export GIT_AUTHOR_NAME="${GIT_AUTHOR_NAME:-t}" GIT_AUTHOR_EMAIL="${GIT_AUTHOR_EMAIL:-t@t}"

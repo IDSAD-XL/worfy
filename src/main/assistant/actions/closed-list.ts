@@ -12,6 +12,8 @@
 //    Orchestrator no background task of it is alive; the Limits allow work (wake), or the wait for their reset is over
 //    (continue);
 // 5. a wake asked by main or the Assistant is within WAKES_PER_DAY wakes of that Orchestrator in 24 hours (`cap`).
+// In between, with the Session there: main and the Assistant start nothing in a paused Project (`paused`,
+// src/main/projects/pause.ts, worfy-polish ticket 183); the user's click does.
 // Then main sends its own text (WAKE_ORCHESTRATOR_TEXT, continueSessionText()), never one the caller gives, and every
 // call — done or refused — is a line of the Assistant's journal with the item that caused it. check() answers the same
 // verdict without acting and without a line: auto.ts asks it so a condition that does not hold yet fills no journal.
@@ -70,6 +72,8 @@ export interface ClosedListDeps {
   limits(): LimitsState
   /** Whether Auto-continue of the Project's Orchestrator waits to continue it (OrchestratorContinue.wait): it is not woken then. */
   continuing?(projectId: string): boolean
+  /** Whether the Project is paused now (ProjectStore.paused). */
+  paused?(projectId: string): boolean
   /** The Limits waits of the Sessions on the Canvas (limits-waits.ts). */
   waits: { wait(sessionId: string): SessionLimitsWait | null; resume(sessionId: string): void }
   journal: ActionJournal
@@ -193,6 +197,7 @@ export class ClosedList {
     if ((request.action === 'wake-orchestrator') !== (orchestrator === item.subject.id)) return refuse('no-target')
     const session = this.deps.session(item.subject.id)
     if (session === null) return refuse('no-target')
+    if (request.by !== 'user' && this.deps.paused?.(item.projectId) === true) return refuse('paused')
     if (session.unattended) return refuse('run-owns')
     if (session.state !== 'idle') return refuse('busy')
     const now = this.deps.now()

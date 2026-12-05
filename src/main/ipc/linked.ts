@@ -272,12 +272,25 @@ function debugRefusal(channel: string, input: unknown): string | null {
   return parsed.success && parsed.data.mode === 'off' ? null : handlerFailure(channel, autoApprovalDebugRefusal(blocked))
 }
 
-const watched = new WeakSet<object>()
+/** How many pages of each window watched have gone. */
+const pagesGone = new WeakMap<object, number>()
+
+/**
+ * Whether the page that `screen` shows now has gone, asked later: a call that waited for the link
+ * (worfy-polish ticket 190) does not run for a window that has closed or shows another page.
+ */
+function pageOf(screen: Screen | undefined): () => boolean {
+  if (typeof screen?.once !== 'function') return () => false
+  watch(screen)
+  const page = pagesGone.get(screen)
+  return () => pagesGone.get(screen) !== page
+}
 
 function watch(screen: Screen): void {
-  if (watched.has(screen)) return
-  watched.add(screen)
+  if (pagesGone.has(screen)) return
+  pagesGone.set(screen, 0)
   const leave = (): void => {
+    pagesGone.set(screen, (pagesGone.get(screen) ?? 0) + 1)
     release(screen)
     unsubscribe(screen)
   }
@@ -296,9 +309,11 @@ export default [
     if (channel.startsWith(IPC_CHANNEL_PREFIX)) return { ok: false as const, error: `${channel}: not a channel name` }
     const refusal = debugRefusal(channel, input)
     if (refusal !== null) return { ok: false as const, error: refusal }
-    const counted = countWindow(event.sender as unknown as Screen | undefined, machine, channel, input)
+    const screen = event.sender as unknown as Screen | undefined
+    const counted = countWindow(screen, machine, channel, input)
     if (counted.answer !== undefined) return counted.answer
-    const result = await calls.call(machine, channel, input)
+    // A close runs although its window has gone: countWindow counted the window out, so nobody else sends it.
+    const result = await calls.call(machine, channel, input, RULE_OF_CLOSE.has(channel) ? {} : { gone: pageOf(screen) })
     counted.after?.(result)
     return result
   }),
@@ -314,7 +329,8 @@ export default [
     watch(screen)
     if (projectId !== null) holding.set(screen.id, machine)
     else holding.delete(screen.id)
-    const result = await calls.call(machine, 'projects.hold', { screen: String(screen.id), projectId })
+    // Letting go runs although the window has gone: `holding` does not know it any more, so release() does not.
+    const result = await calls.call(machine, 'projects.hold', { screen: String(screen.id), projectId }, projectId === null ? {} : { gone: pageOf(screen) })
     if (!result.ok) throw new Error(result.error)
     return { projectId }
   }),

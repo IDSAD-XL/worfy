@@ -110,8 +110,8 @@ export const checkedRuleSchema = z.strictObject(recurrenceRuleSchema.shape)
 export const SCHEDULE_STATES = ['Active', 'Paused', 'Needs Accept', 'Finished'] as const
 export type ScheduleState = (typeof SCHEDULE_STATES)[number]
 
-/** Why a date had no run. */
-export const SKIP_REASONS = ['Limits', 'previous run still in progress', 'Project not found', 'model not available', 'consent lost'] as const
+/** Why a date had no run. «Project is paused»: the pause of the Project (worfy-polish 183) holds what the scheduler starts. */
+export const SKIP_REASONS = ['Limits', 'previous run still in progress', 'Project not found', 'model not available', 'consent lost', 'Project is paused'] as const
 
 const reasonText = z.string().min(1).max(2_000)
 
@@ -142,8 +142,13 @@ export const scheduledRunSchema = z.object({
   sessionId: z.string().min(1).nullable(),
   /** The Session's Node on the Canvas. */
   nodeId: z.string().min(1).nullable(),
+  /** The run's worktree while it is there: null once worfy removed it clean, or when none was made. Kept after the run: «worktree kept». */
   worktree: z.string().min(1).nullable(),
   branch: z.string().min(1).nullable(),
+  /** The commit the run's branch started from (worfy-schedules ticket 06): a worktree is clean only on it. */
+  base: z.string().min(1).max(100).optional(),
+  /** `git fetch` failed: the worktree started from the local default branch (the spec's table of failures). */
+  offline: z.literal(true).optional(),
   /** The PR of the branch, when the PR inbox sees one. */
   pr: z.url({ protocol: /^https$/ }).nullable(),
 })

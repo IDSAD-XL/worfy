@@ -1,0 +1,242 @@
+{
+  "version": 1,
+  "nodes": [
+    {
+      "id": "n0f77c050",
+      "kind": "idea",
+      "text": "Обзор Epic-а целиком: открыть Epic и прочитать его текст, все связанные файлы, материалы и работу. Это вид, понятный человеку: не нужно открывать каждый Ticket",
+      "from": null,
+      "advice": false,
+      "message": "d640523f-611f-4f19-94b7-c0a3778192bc"
+    },
+    {
+      "id": "nf62b9fe3",
+      "kind": "decision",
+      "text": "Состав обзора — пять частей из файлов main: шапка (этап, прогресс, дата принятия), текст spec-а с оглавлением, Ticket-ы по волнам с «## Итог» и текстом на месте, материалы по ссылкам, работа (PR-ы, Session-ы, Run history, Code story, Evidence, сводка возвратов без своей кнопки в шапке рамки)",
+      "from": "n0f77c050",
+      "status": "accepted",
+      "reason": "согласен",
+      "message": "6c89e34b-f57d-4fe9-8c68-35fd534e1dda"
+    },
+    {
+      "id": "n9f2c0dd8",
+      "kind": "decision",
+      "text": "Обзор открывается своим видом на всё окно; входы — двойной щелчок по рамке Epic-а, sidebar, Command palette, а в новом режиме — группа Epic-а в панели Project-а и имя Epic-а в разговоре с Orchestrator-ом",
+      "from": "n0f77c050",
+      "status": "accepted",
+      "reason": "Подходит",
+      "message": "c973b77a-8d59-4d00-b2ed-96d6f324fe2c"
+    },
+    {
+      "id": "n68b6fede",
+      "kind": "decision",
+      "text": "Связь с соседями: сводка возвратов — пункт «Returns» в меню «⋯» рамки и часть раздела «Работа» обзора; с worfy-results — независимо, тот Epic, что пойдёт вторым, добавляет фильтр по Epic-у в Library и ряд плиток результатов в «Материалах» обзора",
+      "from": "n0f77c050",
+      "status": "accepted",
+      "reason": "да",
+      "message": "7daef7d5-01d1-48cd-bfee-47a3c74a7ab4"
+    },
+    {
+      "id": "nacf9b432",
+      "kind": "decision",
+      "text": "Состав обзора, всё из файлов main без вызовов GitHub и модели: (1) шапка — Stage из epic-status, прогресс, дата принятия; (2) текст spec-а целиком с оглавлением; (3) Ticket-ы по волнам: состояние, PR, под каждым его «## Итог», полный текст раскрывается на месте; (4) материалы — файлы по ссылкам из spec-а и Ticket-ов: черновик Product Session, разбор критика, ADR по номеру, прототипы, заметки, файлы папки Epic-а; (5) работа — PR-ы из строк PR:, Session-ы, Run history, Code story, Evidence, сводка возвратов из worfy-ticket-path",
+      "from": "nf62b9fe3",
+      "status": "accepted",
+      "reason": "согласен",
+      "advice": true,
+      "message": "5f710036-f2a4-4620-8fd0-07909a1a4c83"
+    },
+    {
+      "id": "n2005b86c",
+      "kind": "decision",
+      "text": "Обзор — свой вид на всю основную область окна, как Code story, Changes и Run history; Esc — назад на Canvas. Входы: двойной щелчок по рамке Epic-а (сейчас он на рамке ничего не делает, на карточке Ticket-а так же открывает focus mode); строка Epic-а в sidebar; Command palette «Open epic overview». Закрытый Epic — из Command palette или после разворота рамки с полки Done. Новой кнопки в шапке рамки нет: шапка уже 625 px",
+      "from": "n9f2c0dd8",
+      "status": "accepted",
+      "reason": "Подходит",
+      "advice": true,
+      "message": "8cb56da5-9910-481b-ac49-12c0ccfb9d12"
+    },
+    {
+      "id": "nb3393bf3",
+      "kind": "decision",
+      "text": "Сводка возвратов открывается пунктом «Returns» в меню «⋯» рамки, рядом с Run history и Code story; ширины шапке не добавляет. В обзоре та же сводка — часть раздела «Работа». Так Ticket 6 Epic-а worfy-ticket-path можно делать в любом порядке Epic-ов",
+      "from": "n68b6fede",
+      "status": "accepted",
+      "reason": "да",
+      "advice": true,
+      "message": "d21c0a0d-86eb-4bff-b837-d68c60f28da6"
+    },
+    {
+      "id": "ndccfe417",
+      "kind": "decision",
+      "text": "Обзор и worfy-results делать независимо; связь добавляет тот Epic, что пойдёт вторым: в Library — фильтр по Epic-у (Card-ы, скриншоты, клипы и Code stories уже знают свой Ticket или Epic); в обзоре, в разделе «Материалы», — один ряд плиток результатов этого Epic-а и «View all in Library» с фильтром. Прототип знает только тему — обзор берёт его по ссылке из spec-а",
+      "from": "n68b6fede",
+      "status": "accepted",
+      "reason": "да",
+      "advice": true,
+      "message": "6f7a4632-0cd7-4d7e-9582-24895ba9ce67"
+    },
+    {
+      "id": "ne73ed39d",
+      "kind": "question",
+      "text": "Как читаются материалы в обзоре: markdown — внутри; прототипы .html — внутри или снаружи, в браузере (сейчас .html открывается снаружи только после вопроса, src/main/ipc/shell.ts:170-177)?",
+      "from": "nf62b9fe3",
+      "message": "ea077ca5-4aa4-4a60-b68f-88e25120d21e"
+    },
+    {
+      "id": "n423f6517",
+      "kind": "decision",
+      "text": "Материалы читаются внутри обзора: markdown и картинки — как сейчас Ticket и ADR; прототип .html — в том же sandbox-е, что Card (iframe со своим origin, сеть только https), с кнопкой «Open in browser», которая спрашивает, как сейчас. PDF и прочее — снаружи, как сейчас",
+      "from": "ne73ed39d",
+      "status": "rejected",
+      "reason": "Давай больше свободы в этом плане и интеграции в интерфейс ворфи",
+      "advice": true,
+      "message": "469e1d80-b9d0-4d57-aea7-0a4cd1558dfe"
+    },
+    {
+      "id": "n30f6cf8b",
+      "kind": "decision",
+      "text": "Материалы — часть интерфейса worfy: (1) в обзоре любой материал открывается на месте без вопросов — markdown, картинки, текст и код, прототип .html живой, как Card, с доступом к файлам рядом; PDF внутри, если встроенный просмотрщик Chromium включается (проверить); (2) любой материал перетаскивается из обзора на Canvas и становится Node-ом рядом с рамкой: markdown — как HANDOFF Node, картинка — Image Node, прототип — живой Node как Card; такой Node двигается, привязывается к Epic-у и открывается в focus mode плитками рядом с Ticket-ами; (3) Open in editor / Open in browser — запасные действия",
+      "from": "ne73ed39d",
+      "status": "rejected",
+      "reason": "Думаю пора больше давать свободы и в плане редактирования, ибо это удобно что можно поправить прямо на месте. В то же время как мы постепенно отходим от канваса (текущая запланированная работа по рефакторингу интерфейса и разработке нового режима отображения), стоит думать в эту сторону больше",
+      "advice": true,
+      "message": "e340635e-92e7-418c-9996-f5e8d20ee92f"
+    },
+    {
+      "id": "n0c4fc032",
+      "kind": "idea",
+      "text": "Больше свободы в редактировании: файлы можно поправить прямо на месте в worfy, это удобно",
+      "from": "ne73ed39d",
+      "advice": false,
+      "message": "e9bb63ec-5b11-4dad-a675-116031c48c35"
+    },
+    {
+      "id": "nfdaf4710",
+      "kind": "idea",
+      "text": "worfy постепенно отходит от Canvas (рефакторинг интерфейса, новый режим отображения): обзор и материалы проектировать в эту сторону, а не через Node-ы на Canvas",
+      "from": "n0f77c050",
+      "advice": false,
+      "message": "81e2dda5-d866-4d8e-8ad4-9dd0c599c061"
+    },
+    {
+      "id": "na04e8624",
+      "kind": "decision",
+      "text": "Правка и материалы без Canvas: (1) материал открывается на месте в обзоре, рядом со spec-ом или Ticket-ом (две колонки), и передаётся в разговор с Orchestrator-ом кнопкой «Ask about this»; Node-ов на Canvas нет; (2) правка на месте: markdown-материалы, текст spec-а и Ticket-ов, текст и код; строки шапки Ticket-а (Status:, Blocked by:, PR:) только для чтения — их пишет только bin/ticket; (3) worfy пишет файл в checkout Project-а, «Save» отдаёт его Orchestrator-у на обычный docs PR, как «сохрани» Product Session; до merge обзор показывает правку с пометкой «not in main yet»; нужен Amendment к ADR-0005; (4) входы из нового режима: группа Epic-а в панели Project-а и имя Epic-а в разговоре с Orchestrator-ом",
+      "from": "n0c4fc032",
+      "status": "accepted",
+      "reason": "вроде всё так, но обязательно уточни работает ли корректно в silent mode, потому что там репозиторий и так и так не используется",
+      "advice": true,
+      "message": "253f58dc-7eed-4046-9018-73944e79f045"
+    },
+    {
+      "id": "n310cfb0a",
+      "kind": "decision",
+      "text": "Схема обзора и правки в Silent mode (файлы workflow вне git, в Workflow folder): чтение с диска, «Save» — запись файла без PR, сверка версии перед записью, «Undo» из папки данных worfy, PR и CI пути Ticket-а — по строке Branch:",
+      "from": "na04e8624",
+      "status": "accepted",
+      "reason": "да",
+      "message": "163ab273-1308-4156-bbdd-9bf25a22d8be"
+    },
+    {
+      "id": "nb9b50a3e",
+      "kind": "decision",
+      "text": "Правила Silent mode: (1) «Save» — это запись файла в Workflow folder; PR и пометки «not in main yet» нет; (2) перед записью worfy сверяет файл с прочитанной версией и не пишет поверх изменённого bin/ticket или агентом; (3) прежнюю версию файла worfy держит в своей папке данных — «Undo» работает и без git; (4) исключение в ADR-0005 называет оба места: checkout в Full mode и Workflow folder в Silent mode; e2e test Silent mode меняется; (5) путь Ticket-а и сводка возвратов (worfy-ticket-path) в Silent mode берут PR и CI из GitHub по строке Branch:, как Pipeline; без PR — только marks file и reflog, и экран это говорит",
+      "from": "n310cfb0a",
+      "status": "accepted",
+      "reason": "да",
+      "advice": true,
+      "message": "deac1bb1-dbbe-4798-aa8a-f2076ce759d0"
+    },
+    {
+      "id": "na3b12720",
+      "kind": "decision",
+      "text": "Вид обзора — вариант B прототипа: шапка (этап, прогресс, дата принятия) и вкладки Overview, Spec, Tickets, Materials, Work. Overview — прогресс по волнам, последние «## Итог», справа сводки spec-а, материалов и работы",
+      "from": "n0f77c050",
+      "status": "accepted",
+      "reason": "Вариант B самый удачный",
+      "message": "6493d5a7-29a2-402f-9175-d3a5d50d86a3"
+    },
+    {
+      "id": "n8e365ced",
+      "kind": "decision",
+      "text": "Правка по разделам: «Edit» превращает раздел spec-а, Ticket-а или материала в markdown на месте, «Done» возвращает обычный вид",
+      "from": "n0c4fc032",
+      "status": "accepted",
+      "reason": "да",
+      "message": "3d9c9a3e-8212-475b-bacb-faa539cc5a51"
+    },
+    {
+      "id": "ndcb47e3c",
+      "kind": "decision",
+      "text": "Код продукта в обзоре только читается: файлы кода, на которые ссылается Ticket, открываются без правки; правка кода идёт через Ticket — ей нужны test-ы и gate. Править можно текст spec-а и Ticket-ов, материалы-документы и файлы папки Epic-а",
+      "from": "na04e8624",
+      "status": "accepted",
+      "reason": "да",
+      "advice": true,
+      "message": "9b9f9bf8-2314-4dfc-a953-3b818e9cf694"
+    },
+    {
+      "id": "nf8ea2f3c",
+      "kind": "decision",
+      "text": "Правка по разделам: у раздела spec-а, Ticket-а или материала кнопка «Edit» — раздел на месте становится своим markdown-текстом, «Done» возвращает обычный вид. Не WYSIWYG (он рискует ломать таблицы и разметку markdown) и не редактор всего файла (теряется место, где читал)",
+      "from": "n8e365ced",
+      "status": "accepted",
+      "reason": "да",
+      "advice": true,
+      "message": "13bfc2e3-59b4-4291-a7b2-cd3c20807843"
+    },
+    {
+      "id": "nc25f61e5",
+      "kind": "decision",
+      "text": "Перед приёмкой отдать черновик worfy-epic-overview критику: он меняет три ADR (0005, 0002, 0107) и впервые даёт worfy писать файлы Project-а — workflow-файлы, которые одновременно пишут bin/ticket и агенты",
+      "from": "n0f77c050",
+      "status": "accepted",
+      "reason": "да, отдавай",
+      "advice": true,
+      "message": "2c3ee7ea-fc63-43ad-8757-59b2f57b134d"
+    },
+    {
+      "id": "na052c474",
+      "kind": "decision",
+      "text": "Критик, возражение 1: в Full mode правка пишется в checkout, который отстаёт от main, а сверяется с версией из main — база правки не определена. Альтернатива: несохранённую правку держать в папке данных worfy (путь, версия main, новый текст), «Save» отдаёт Orchestrator-у текст на commit в ветку от main; ADR-0005 и ADR-0107 для Full mode не меняются",
+      "from": "nc25f61e5",
+      "status": "accepted",
+      "reason": "принимаем",
+      "source": "docs/product/critic/worfy-epic-overview-2026-12-04.md; src/main/product/save-signal.ts:11-12; docs/adr/0107-workflow-read-from-main-branch.md:79-81",
+      "advice": false,
+      "message": "faa6d0d0-f0e6-4500-b8aa-9c6afc478290"
+    },
+    {
+      "id": "n22f7f46d",
+      "kind": "decision",
+      "text": "Критик, возражение 2: Ticket 7 строит живой прототип с правами Card (Card API, хранилище), а принятый worfy-results даёт прототипу меньше прав (ни API, ни хранилища) и решает, как его показывать, spike-ом с ADR — два хоста одного вида файла с противоположными правилами. Вынести «прототип вживую» в свой Ticket, который ждёт этого ADR",
+      "from": "nc25f61e5",
+      "status": "accepted",
+      "reason": "да",
+      "source": "docs/product/critic/worfy-epic-overview-2026-12-04.md; src/main/cards/protocol.ts:19-21; docs/product/claude-projects-parity/drafts/worfy-results.md:83-84, :122, :134",
+      "advice": false,
+      "message": "dfc54bf7-d8bb-4ba1-8d59-568efc45408f"
+    },
+    {
+      "id": "n424afd0d",
+      "kind": "decision",
+      "text": "Критик, возражение 3: Ticket 10 соединяет редактор в UI с переделкой сигнала сохранения, который сейчас привязан к docs/product. Разделить на «Save в Full mode» (Blocked by: 9) и «редактор во вкладках» — они идут в одной волне",
+      "from": "nc25f61e5",
+      "status": "accepted",
+      "reason": "да",
+      "source": "docs/product/critic/worfy-epic-overview-2026-12-04.md; src/main/product/save-signal.ts:89, :143",
+      "advice": false,
+      "message": "812e6b40-3f29-4c11-b818-d07b35926991"
+    },
+    {
+      "id": "n24288abc",
+      "kind": "decision",
+      "text": "Черновик worfy-epic-overview принят после разбора критика: 15 Ticket-ов в 7 Wave-ах; перенос в Epic — orchestrator",
+      "from": "n0f77c050",
+      "status": "accepted",
+      "reason": "да",
+      "message": "1e7f4651-bf35-4cce-a1c4-f633d50b7774"
+    }
+  ]
+}

@@ -20,7 +20,11 @@
 // A row and a name of system/init that spell one command make one entry: the row's description and
 // hint, under the system/init name (the command's own name, which `/name` always runs, and never a
 // space in it), marked `skill` when system/init lists it under `skills`.
+//
+// `/btw` is added by worfy (worfy-polish ticket 181) when the live query takes side questions: Claude Code lists it in
+// no Session of the SDK, where it is a command of the terminal screen only (src/main/vendors/claude/side-question.ts).
 import type { SlashCommand } from '../../shared/agent/commands'
+import { SIDE_QUESTION_COMMAND } from '../../shared/agent/side-question'
 
 /** A row of supportedCommands() or system/commands_changed (SlashCommand of SDK 0.3.289), as far as worfy reads it. */
 export interface CommandInfoLike {
@@ -34,6 +38,8 @@ export interface CommandInfoLike {
 /** The part of a query the catalog asks; supportedCommands() is optional so older doubles still fit. */
 export interface CommandSource {
   supportedCommands?: (() => Promise<CommandInfoLike[]>) | undefined
+  /** There when the query takes side questions (src/main/vendors/claude/side-question.ts). */
+  askSideQuestion?: unknown
 }
 
 const record = (value: unknown): Record<string, unknown> | null => (typeof value === 'object' && value !== null ? (value as Record<string, unknown>) : null)
@@ -127,6 +133,7 @@ export class CommandCatalog {
       add(own, row, others)
     }
     for (const name of this.initNames) add(name, { name }, [])
+    if (typeof query?.askSideQuestion === 'function') add(SIDE_QUESTION_COMMAND, { name: SIDE_QUESTION_COMMAND, description: 'Ask a side question: it stays out of the conversation', argumentHint: '<question>' }, [])
     return [...listed.values()]
   }
 }

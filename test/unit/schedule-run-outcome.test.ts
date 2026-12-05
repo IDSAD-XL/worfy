@@ -1,0 +1,683 @@
+// A scheduled run and what comes of it (worfy-schedules ticket 06; ADR-0118, items 7–9, and how Q1 of the spec holds;
+// the spec's table of failures and what the user sees):
+// - the events of the run's Session make its outcome: Done, Needs you, Error;
+// - a request in park raises the Attention item «needs you» and a notification at once, and one without an answer ends
+//   the run as Needs you;
+// - the hook on `git push` and `gh pr create` asks the policy's judgePush first and then the owner, in Off, Shadow and
+//   On alike: the owner's answer, the wait limit and a hard deny;
+// - notifications: none on Done, Missed and Skipped for the Limits or a run under way; one on Interrupted and on
+//   Skipped for «Project not found», «model not available» and «consent lost»;
+// - the Session starts unattended in the run's worktree with exactly the accepted text and WORFY_SCHEDULED_RUN.
+// No git, no model: the worktrees and the Session are stand-ins (the real ones: test/contract/schedule-worktree.test.ts
+// and test/contract/schedule-codex-start.test.ts).
+import { describe, expect, it, vi } from 'vitest'
+import type { ApprovalRequest, Decision } from '../../src/main/agent/auto-approve/policy'
+import type { ParkEnd, ParkRequest } from '../../src/main/agent/auto-approve/park'
+import type { SessionLaunch } from '../../src/main/agent/session-settings'
+import type { ScheduleApproval } from '../../src/main/schedules/approval'
+import { isRunSession } from '../../src/main/schedules/run-sessions'
+import { noticeOf, RunWatch, scheduleLaunch, ScheduledRuns, type RunSession, type RunSessionStart, type ScheduledRunDeps, type ScheduleItem, type ScheduleRunNote } from '../../src/main/schedules/run'
+import { PUSH_DENIED_MESSAGE, scheduledPushGuard } from '../../src/main/vendors/claude/push-guard'
+import { SCHEDULED_RUN_VARIABLE } from '../../src/main/vendors/session'
+import type { AgentEvent } from '../../src/shared/agent/events'
+import type { Schedule, ScheduledRun } from '../../src/shared/schedules/schedule'
+import type { AutoApprovalMode } from '../../src/shared/settings/app-settings'
+
+const SCHEDULE_ID = '0b5f2d1c-7a3e-4c8b-9d6f-1e2a3b4c5d6e'
+const ROOT = '/projects/demo'
+const WORKTREE = '/projects/demo/.claude/worktrees/schedule-nightly-audit-20261204-0740'
+const BRANCH = 'schedule/nightly-audit/2026-12-04-0740'
+const PLANNED = Date.UTC(2026, 11, 4, 6, 40)
+/** A prompt with spaces at its ends and a line break: the Session gets it as it is. */
+const PROMPT = '  Audit the dependencies.\nWrite what you find.  '
+
+const at = (event: Record<string, unknown>): AgentEvent => ({ at: PLANNED, ...event }) as AgentEvent
+const result = (more: Record<string, unknown> = {}): AgentEvent =>
+  at({
+    type: 'result',
+    subtype: 'success',
+    isError: false,
+    error: null,
+    text: 'Done.',
+    costUsd: 0,
+    durationMs: 1,
+    numTurns: 1,
+    usage: { inputTokens: 0, outputTokens: 0, cacheCreationInputTokens: 0, cacheReadInputTokens: 0 },
+    terminalReason: null,
+    interrupted: false,
+    ...more,
+  })
+const parked = (requestId: string): AgentEvent =>
+  at({ type: 'permission_request', requestId, subject: 'Bash', toolName: 'Bash', toolUseId: 't1', input: { command: 'git push' }, title: null, description: null, blockedPath: null, suggestions: [], options: [{ id: 'allow', label: 'Allow', kind: 'allow' }], parked: { rule: 'git-push', targets: [] } })
+const resolved = (requestId: string, decision: string): AgentEvent => at({ type: 'permission_resolved', requestId, decision })
+
+function schedule(more: Partial<Schedule> = {}): Schedule {
+  return {
+    id: SCHEDULE_ID,
+    name: 'Nightly audit',
+    projectId: 'demo-0001',
+    vendor: 'claude',
+    model: 'claude-opus-4-5',
+    modelAlias: null,
+    prompt: PROMPT,
+    rule: { freq: 'DAILY', interval: 1, byDay: [], byMonthDay: [], byHour: [7], byMinute: [40], count: null, until: null, start: '2026-12-01T07:40', timeZone: 'Europe/Berlin' } as unknown as Schedule['rule'],
+    limits: 'global',
+    slug: 'nightly-audit',
+    handledUntil: PLANNED,
+    paused: null,
+    consent: { fingerprint: 'f', acceptedAt: 0, from: { kind: 'form' } },
+    ...more,
+  }
+}
+
+/** A Session stand-in: the test sends its events. */
+class FakeSession implements RunSession {
+  readonly nodeId = 'node-1'
+  listener: ((sessionId: string, event: AgentEvent) => void) | null = null
+  closed = false
+  givenBack = false
+  interrupted = false
+  id = 'session-1'
+  sessionId(): string {
+    return this.id
+  }
+  /** An event under another id: the Vendor renamed the Session (a Codex thread id, an SDK session id). */
+  emitAs(sessionId: string, event: AgentEvent): void {
+    this.id = sessionId
+    this.listener?.(sessionId, event)
+  }
+  observe(listener: (sessionId: string, event: AgentEvent) => void): () => void {
+    this.listener = listener
+    return () => (this.listener = null)
+  }
+  emit(event: AgentEvent): void {
+    this.listener?.(this.id, event)
+  }
+  giveBack(): Promise<void> {
+    this.givenBack = true
+    return Promise.resolve()
+  }
+  close(): Promise<void> {
+    this.closed = true
+    return Promise.resolve()
+  }
+  interrupt(): Promise<void> {
+    this.interrupted = true
+    return Promise.resolve()
+  }
+}
+
+const approvalStub = (mode: AutoApprovalMode = 'on', push: Awaited<ReturnType<ScheduleApproval['judgePush']>>['answer'] = 'ask'): ScheduleApproval & { closed: boolean } => {
+  const stub = {
+    closed: false,
+    runTemp: '/data/schedule-tmp/run',
+    launch: {
+      mode: () => mode,
+      environment: (): Record<string, string> => (mode === 'off' ? {} : { TMPDIR: '/data/schedule-tmp/run' }),
+      judge: () => Promise.resolve<Decision>({ outcome: 'allow', rule: 'r', hint: null, targets: [] }),
+      parks: () => !stub.closed,
+    },
+    judgePush: () => Promise.resolve({ answer: push, decision: { outcome: push === 'refuse' ? 'hard-deny' : 'park', rule: push === 'refuse' ? 'git-force-push' : 'git-push', hint: push === 'refuse' ? 'Never force-push.' : null, targets: [] } as Decision }),
+    close: () => {
+      stub.closed = true
+      return Promise.resolve()
+    },
+  }
+  return stub
+}
+
+interface Harness {
+  runs: ScheduledRuns
+  lines: ScheduledRun[]
+  items: ScheduleItem[]
+  resolvedItems: string[]
+  notes: ScheduleRunNote[]
+  starts: RunSessionStart[]
+  session: FakeSession
+  approval: ReturnType<typeof approvalStub>
+  removed: string[]
+  paused: string[]
+  dropped: string[]
+}
+
+function harness(over: Partial<ScheduledRunDeps> & { schedule?: Partial<Schedule>; clean?: boolean } = {}): Harness {
+  const lines: ScheduledRun[] = []
+  const items: ScheduleItem[] = []
+  const resolvedItems: string[] = []
+  const notes: ScheduleRunNote[] = []
+  const starts: RunSessionStart[] = []
+  const removed: string[] = []
+  const paused: string[] = []
+  const dropped: string[] = []
+  const session = new FakeSession()
+  const approval = approvalStub()
+  const current = schedule(over.schedule)
+  const deps: ScheduledRunDeps = {
+    store: {
+      get: () => current,
+      putRun: (_id, line) => {
+        const index = lines.findIndex((each) => each.id === line.id)
+        if (index === -1) lines.push(line)
+        else lines[index] = line
+      },
+      pause: (id) => {
+        paused.push(id)
+        return current
+      },
+      dropConsent: (id) => {
+        dropped.push(id)
+        return current
+      },
+    },
+    project: () => ({ name: 'demo', root: ROOT }),
+    model: (each) => Promise.resolve(each.model),
+    consentHolds: () => true,
+    mayStart: () => ({ ok: true }),
+    worktrees: {
+      isRepository: () => Promise.resolve(true),
+      make: () => Promise.resolve({ path: WORKTREE, branch: BRANCH, base: 'abc123', offline: false }),
+      removeIfClean: (_root, made) => {
+        if (over.clean === false) return Promise.resolve(false)
+        removed.push(made.path)
+        return Promise.resolve(true)
+      },
+    },
+    approval: () => Promise.resolve(approval),
+    startSession: (start) => {
+      starts.push(start)
+      return Promise.resolve(session)
+    },
+    attention: {
+      raise: (item) => items.push(item),
+      resolve: (scheduleId) => resolvedItems.push(scheduleId),
+    },
+    notify: (note) => notes.push(note),
+    now: () => PLANNED,
+    ...over,
+  }
+  return { runs: new ScheduledRuns(deps), lines, items, resolvedItems, notes, starts, session, approval, removed, paused, dropped }
+}
+
+describe('RunWatch: the events of the Session make the outcome', () => {
+  it('the end of the turn without a request or an error is Done', () => {
+    const watch = new RunWatch('Claude Code')
+    expect(watch.take(at({ type: 'state', state: 'busy', error: null }))).toEqual([])
+    expect(watch.take(result())).toEqual([{ kind: 'end', outcome: { kind: 'done' } }])
+  })
+
+  it('a turn that ended with an error is Error, with its reason', () => {
+    const watch = new RunWatch('Claude Code')
+    expect(watch.take(result({ isError: true, error: 'API Error: 529 overloaded' }))).toEqual([{ kind: 'end', outcome: { kind: 'error', reason: 'API Error: 529 overloaded' } }])
+  })
+
+  it('a Session that failed, or closed before its turn ended, is Error', () => {
+    expect(new RunWatch('Codex').take(at({ type: 'state', state: 'error', error: 'Codex exited' }))).toEqual([{ kind: 'end', outcome: { kind: 'error', reason: 'Codex exited' } }])
+    expect(new RunWatch('Codex').take(at({ type: 'state', state: 'closed', error: null }))).toEqual([{ kind: 'end', outcome: { kind: 'error', reason: 'The Session closed before its turn ended' } }])
+  })
+
+  it('a sign-in that failed and Limits that ran out are Needs you, at once and at the end', () => {
+    const signedOut = new RunWatch('Claude Code')
+    expect(signedOut.take(at({ type: 'account', loggedIn: false, subscriptionType: null, apiProvider: null, tokenSource: null }))).toEqual([{ kind: 'needs-you', reason: 'Claude Code is signed out' }])
+    expect(signedOut.take(at({ type: 'state', state: 'error', error: 'not logged in' }))).toEqual([{ kind: 'end', outcome: { kind: 'needs-you', reason: 'Claude Code is signed out' } }])
+    const limits = new RunWatch('Claude Code')
+    expect(limits.take(at({ type: 'limit_reached', vendor: 'claude', windowId: 'five_hour', resetsAt: null, reason: 'window' }))).toEqual([{ kind: 'needs-you', reason: 'the Limits ran out' }])
+    expect(limits.take(result({ isError: true, error: 'rate limited' }))).toEqual([{ kind: 'end', outcome: { kind: 'needs-you', reason: 'the Limits ran out' } }])
+  })
+
+  it('a request in park needs you at once; answered, the run goes on to Done', () => {
+    const watch = new RunWatch('Claude Code')
+    expect(watch.take(parked('r1'))).toEqual([{ kind: 'needs-you', reason: 'Bash waits for your answer' }])
+    expect(watch.take(resolved('r1', 'allow'))).toEqual([{ kind: 'answered' }])
+    expect(watch.take(result())).toEqual([{ kind: 'end', outcome: { kind: 'done' } }])
+  })
+
+  it('a request in park that got no answer ends the run as Needs you', () => {
+    const watch = new RunWatch('Claude Code')
+    watch.take(parked('r1'))
+    expect(watch.take(resolved('r1', 'cancelled'))).toEqual([])
+    expect(watch.take(result())).toEqual([{ kind: 'end', outcome: { kind: 'needs-you', reason: 'Bash got no answer in 60 minutes' } }])
+  })
+
+  it('an interrupted turn ends nothing: the run that interrupted it decides', () => {
+    expect(new RunWatch('Claude Code').take(result({ interrupted: true }))).toEqual([])
+  })
+
+  it('after the end nothing more counts', () => {
+    const watch = new RunWatch('Claude Code')
+    watch.take(result())
+    expect(watch.take(result({ isError: true, error: 'x' }))).toEqual([])
+    expect(watch.take(at({ type: 'state', state: 'closed', error: null }))).toEqual([])
+  })
+})
+
+describe('noticeOf: the table of failures, Attention items and notifications', () => {
+  it('no notification on Done, Missed and Skipped for the Limits or a run under way', () => {
+    expect(noticeOf({ kind: 'done' })).toEqual({ item: null, notify: false })
+    expect(noticeOf({ kind: 'missed', reason: 'Mac asleep', count: 2 })).toEqual({ item: null, notify: false })
+    expect(noticeOf({ kind: 'skipped', reason: 'Limits' })).toEqual({ item: null, notify: false })
+    expect(noticeOf({ kind: 'skipped', reason: 'previous run still in progress' })).toEqual({ item: null, notify: false })
+    // The pause of the Project (worfy-polish 183, ticket 05): the person paused it, so nothing tells them of it.
+    expect(noticeOf({ kind: 'skipped', reason: 'Project is paused' })).toEqual({ item: null, notify: false })
+  })
+
+  it('a notification on Interrupted, Error, Timed out and Needs you; an item on Needs you', () => {
+    expect(noticeOf({ kind: 'interrupted' })).toEqual({ item: null, notify: true })
+    expect(noticeOf({ kind: 'error', reason: 'x' })).toEqual({ item: null, notify: true })
+    expect(noticeOf({ kind: 'timed-out' })).toEqual({ item: null, notify: true })
+    expect(noticeOf({ kind: 'needs-you', reason: 'x' })).toEqual({ item: 'needs-you', notify: true })
+  })
+
+  it('an item and a notification on Skipped for «Project not found», «model not available» and «consent lost»', () => {
+    expect(noticeOf({ kind: 'skipped', reason: 'Project not found' })).toEqual({ item: 'project-not-found', notify: true })
+    expect(noticeOf({ kind: 'skipped', reason: 'model not available' })).toEqual({ item: 'model-not-available', notify: true })
+    expect(noticeOf({ kind: 'skipped', reason: 'consent lost' })).toEqual({ item: 'needs-accept', notify: true })
+  })
+
+  it('a Missed over 6 hours is an item without a notification; a pause after three failures is both', () => {
+    expect(noticeOf({ kind: 'missed-long', count: 3 })).toEqual({ item: 'missed', notify: false })
+    expect(noticeOf({ kind: 'paused-after-failures' })).toEqual({ item: 'paused-after-failures', notify: true })
+  })
+})
+
+describe('scheduleLaunch and the push hook: the owner is asked in Off, Shadow and On', () => {
+  const push: ApprovalRequest = { tool: 'Bash', input: { command: 'git push -u origin HEAD' } }
+  const call = { toolUseId: 't1', signal: new AbortController().signal }
+
+  for (const mode of ['off', 'shadow', 'on'] as const) {
+    it(`${mode}: the launch is unattended with WORFY_SCHEDULED_RUN, and a push waits for the owner's answer`, async () => {
+      const launch: SessionLaunch = scheduleLaunch(approvalStub(mode))
+      expect(launch.unattended).toBe(true)
+      expect(launch.approval?.environment()).toMatchObject({ [SCHEDULED_RUN_VARIABLE]: '1' })
+      const asked: ParkRequest[] = []
+      const judgePush = launch.approval?.judgePush
+      if (judgePush === undefined) throw new Error('the launch carries no judgePush')
+      const guard = scheduledPushGuard({
+        active: () => true,
+        judge: (request, where) => judgePush(request, { ...where, sessionId: 's', started: {} }),
+        park: (request) => {
+          asked.push(request)
+          return Promise.resolve<ParkEnd>({ outcome: 'answered', option: 'allow', kind: 'allow' })
+        },
+      })
+      expect(await guard('Bash', push.input, WORKTREE, call)).toEqual({ allow: true, asked: true })
+      expect(asked).toHaveLength(1)
+      expect(asked[0]).toMatchObject({ toolName: 'Bash', rule: 'git-push' })
+    })
+  }
+
+  const guardWith = (end: ParkEnd, answer: 'ask' | 'refuse' = 'ask', active = true) => {
+    const asked: ParkRequest[] = []
+    const judged: ApprovalRequest[] = []
+    const guard = scheduledPushGuard({
+      active: () => active,
+      judge: (request) => {
+        judged.push(request)
+        return Promise.resolve({ answer, decision: { outcome: answer === 'refuse' ? 'hard-deny' : 'park', rule: answer === 'refuse' ? 'git-force-push' : 'git-push', hint: answer === 'refuse' ? 'Never force-push.' : null, targets: [] } })
+      },
+      park: (request) => {
+        asked.push(request)
+        return Promise.resolve(end)
+      },
+    })
+    return { guard, asked, judged }
+  }
+
+  it("the owner's Deny refuses the push", async () => {
+    const { guard } = guardWith({ outcome: 'answered', option: 'deny', kind: 'deny' })
+    expect(await guard('Bash', { command: 'gh pr create --fill' }, WORKTREE, call)).toMatchObject({ allow: false })
+  })
+
+  it('no answer within the limit refuses it, and says that the owner did not answer', async () => {
+    const { guard } = guardWith({ outcome: 'expired' })
+    const decision = await guard('Bash', push.input, WORKTREE, call)
+    expect(decision.allow).toBe(false)
+    expect(decision).toMatchObject({ reason: expect.stringContaining('no answer') })
+  })
+
+  it('a hard deny is refused without a question, with the rule\'s hint', async () => {
+    const { guard, asked } = guardWith({ outcome: 'answered', option: 'allow', kind: 'allow' }, 'refuse')
+    expect(await guard('Bash', { command: 'git push --force origin main' }, WORKTREE, call)).toEqual({ allow: false, reason: expect.stringContaining('Never force-push.') })
+    expect(asked).toEqual([])
+  })
+
+  it('a push inside another command is found; a command without one is not judged', async () => {
+    const { guard, judged } = guardWith({ outcome: 'answered', option: 'allow', kind: 'allow' })
+    expect(await guard('Bash', { command: 'git status' }, WORKTREE, call)).toEqual({ allow: true })
+    expect(await guard('Read', { file_path: '/x' }, WORKTREE, call)).toEqual({ allow: true })
+    expect(judged).toEqual([])
+    expect(await guard('Bash', { command: 'git commit -m x && git push' }, WORKTREE, call)).toEqual({ allow: true, asked: true })
+    expect(judged).toHaveLength(1)
+  })
+
+  it('a push through the PowerShell tool waits for the owner too', async () => {
+    const { guard, asked } = guardWith({ outcome: 'answered', option: 'deny', kind: 'deny' })
+    expect(await guard('PowerShell', { command: 'git push origin HEAD' }, WORKTREE, call)).toEqual({ allow: false, reason: PUSH_DENIED_MESSAGE })
+    expect(asked).toHaveLength(1)
+  })
+
+  it('`gh pr new`, the alias of `gh pr create`, waits for the owner too', async () => {
+    const { guard, asked } = guardWith({ outcome: 'answered', option: 'deny', kind: 'deny' })
+    expect(await guard('Bash', { command: 'gh pr new --fill' }, WORKTREE, call)).toEqual({ allow: false, reason: PUSH_DENIED_MESSAGE })
+    expect(asked).toHaveLength(1)
+  })
+
+  it('a Session a person leads now is never asked about: judgePush is not called', async () => {
+    const { guard, judged, asked } = guardWith({ outcome: 'answered', option: 'allow', kind: 'allow' }, 'ask', false)
+    expect(await guard('Bash', push.input, WORKTREE, call)).toEqual({ allow: true })
+    expect(judged).toEqual([])
+    expect(asked).toEqual([])
+  })
+})
+
+describe('ScheduledRuns: one run', () => {
+  it('starts the Session unattended in the worktree with exactly the accepted text, and Done tells no one', async () => {
+    const h = harness()
+    const { line, ended } = await h.runs.start(SCHEDULE_ID, 'scheduled', PLANNED)
+    expect(line).toMatchObject({ kind: 'scheduled', plannedAt: PLANNED, startedAt: PLANNED, outcome: null, worktree: WORKTREE, branch: BRANCH, sessionId: 'session-1', nodeId: 'node-1' })
+    expect(h.starts).toHaveLength(1)
+    expect(h.starts[0]).toMatchObject({ projectId: 'demo-0001', cwd: WORKTREE, vendor: 'claude', model: 'claude-opus-4-5' })
+    expect(h.starts[0]?.text).toBe(PROMPT)
+    expect(h.starts[0]?.launch.unattended).toBe(true)
+    expect(h.runs.running(SCHEDULE_ID)).toBe(true)
+    expect(isRunSession('session-1')).toBe(true)
+
+    h.session.emit(result())
+    const done = await ended
+    expect(done).toMatchObject({ outcome: { kind: 'done' }, endedAt: PLANNED, worktree: null, branch: null })
+    expect(h.removed).toEqual([WORKTREE])
+    expect(h.session.closed).toBe(true)
+    expect(h.approval.closed).toBe(true)
+    expect(h.notes).toEqual([])
+    expect(h.items).toEqual([])
+    expect(h.runs.running(SCHEDULE_ID)).toBe(false)
+    expect(isRunSession('session-1')).toBe(false)
+  })
+
+  it('a worktree with changes is kept: its path and branch stay on the line', async () => {
+    const h = harness({ clean: false })
+    const { ended } = await h.runs.start(SCHEDULE_ID, 'catch-up', PLANNED)
+    h.session.emit(result())
+    expect(await ended).toMatchObject({ outcome: { kind: 'done' }, worktree: WORKTREE, branch: BRANCH })
+  })
+
+  it('a park raises the item and the notification at once; no answer ends the run as Needs you, the Session goes to a person', async () => {
+    const h = harness()
+    const { ended } = await h.runs.start(SCHEDULE_ID, 'scheduled', PLANNED)
+    h.session.emit(parked('r1'))
+    expect(h.items).toEqual([{ scheduleId: SCHEDULE_ID, name: 'Nightly audit', projectId: 'demo-0001', kind: 'needs-you', text: 'Nightly audit needs you: Bash waits for your answer', revision: expect.any(String) }])
+    expect(h.notes).toEqual([{ title: 'Nightly audit', body: 'Needs you in demo: Bash waits for your answer', sessionId: 'session-1' }])
+    h.session.emit(resolved('r1', 'cancelled'))
+    h.session.emit(result())
+    const line = await ended
+    expect(line.outcome).toEqual({ kind: 'needs-you', reason: 'Bash got no answer in 60 minutes' })
+    // The worktree stays for the person, and so does the live Session.
+    expect(line.worktree).toBe(WORKTREE)
+    expect(h.removed).toEqual([])
+    expect(h.session.givenBack).toBe(true)
+    expect(h.session.closed).toBe(false)
+    expect(h.notes).toHaveLength(2)
+    expect(h.notes.map((note) => note.body).join('\n')).not.toContain('Audit the dependencies')
+  })
+
+  it('a park the owner answered closes the item, and the run goes on to Done', async () => {
+    const h = harness()
+    const { ended } = await h.runs.start(SCHEDULE_ID, 'scheduled', PLANNED)
+    h.session.emit(parked('r1'))
+    h.session.emit(resolved('r1', 'allow'))
+    expect(h.resolvedItems).toEqual([SCHEDULE_ID])
+    h.session.emit(result())
+    expect((await ended).outcome).toEqual({ kind: 'done' })
+    expect(h.notes).toHaveLength(1)
+  })
+
+  it('an error of the turn is Error with a notification and no item', async () => {
+    const h = harness()
+    const { ended } = await h.runs.start(SCHEDULE_ID, 'scheduled', PLANNED)
+    h.session.emit(result({ isError: true, error: 'API Error: 500' }))
+    expect((await ended).outcome).toEqual({ kind: 'error', reason: 'API Error: 500' })
+    expect(h.notes).toEqual([{ title: 'Nightly audit', body: 'Failed in demo: API Error: 500', sessionId: 'session-1' }])
+    expect(h.items).toEqual([])
+  })
+
+  it('a worktree that cannot be made is Error before any Session, with a notification', async () => {
+    const h = harness({ worktrees: { isRepository: () => Promise.resolve(true), make: () => Promise.reject(new Error('fatal: invalid reference')), removeIfClean: () => Promise.resolve(false) } })
+    const { line, ended } = await h.runs.start(SCHEDULE_ID, 'run now', PLANNED)
+    expect(line.outcome).toEqual({ kind: 'error', reason: 'The worktree could not be made: fatal: invalid reference' })
+    expect(await ended).toBe(line)
+    expect(h.starts).toEqual([])
+    expect(h.notes).toEqual([{ title: 'Nightly audit', body: 'Failed in demo: The worktree could not be made: fatal: invalid reference', sessionId: null }])
+    expect(h.runs.running(SCHEDULE_ID)).toBe(false)
+  })
+
+  it('a Session the Vendor renamed is unmarked at the end: a person\'s Session under the new id is no run\'s', async () => {
+    const h = harness()
+    const { ended } = await h.runs.start(SCHEDULE_ID, 'scheduled', PLANNED)
+    h.session.emitAs('thread-2', at({ type: 'renamed', from: 'session-1' }))
+    expect(isRunSession('thread-2')).toBe(true)
+    h.session.emit(result())
+    expect(await ended).toMatchObject({ outcome: { kind: 'done' }, sessionId: 'thread-2' })
+    expect(isRunSession('thread-2')).toBe(false)
+    expect(isRunSession('session-1')).toBe(false)
+  })
+
+  it('Error closes the policy and the Session and removes a clean worktree', async () => {
+    const h = harness()
+    const { ended } = await h.runs.start(SCHEDULE_ID, 'scheduled', PLANNED)
+    h.session.emit(at({ type: 'state', state: 'error', error: 'crashed' }))
+    expect(await ended).toMatchObject({ outcome: { kind: 'error', reason: 'crashed' }, worktree: null, branch: null })
+    expect(h.removed).toEqual([WORKTREE])
+    expect(h.approval.closed).toBe(true)
+    expect(h.session.closed).toBe(true)
+  })
+
+  it('Timed out closes the policy and the Session and removes a clean worktree', async () => {
+    const h = harness()
+    const { ended } = await h.runs.start(SCHEDULE_ID, 'scheduled', PLANNED)
+    await h.runs.timeOut(SCHEDULE_ID)
+    expect(await ended).toMatchObject({ outcome: { kind: 'timed-out' }, worktree: null })
+    expect(h.removed).toEqual([WORKTREE])
+    expect(h.approval.closed).toBe(true)
+    expect(h.session.closed).toBe(true)
+  })
+
+  it('a policy that cannot be opened is Error, with no Session, and the clean worktree goes', async () => {
+    const h = harness({ approval: () => Promise.reject(new Error('the worktree is not listed')) })
+    const { line } = await h.runs.start(SCHEDULE_ID, 'scheduled', PLANNED)
+    expect(line).toMatchObject({ outcome: { kind: 'error', reason: 'The approval policy could not be opened: the worktree is not listed' }, worktree: null })
+    expect(h.starts).toEqual([])
+    expect(h.removed).toEqual([WORKTREE])
+    expect(h.runs.running(SCHEDULE_ID)).toBe(false)
+  })
+
+  it('a Session that cannot start is Error: the policy closes and the clean worktree goes', async () => {
+    const h = harness({ startSession: () => Promise.reject(new Error('no claude')) })
+    const { line } = await h.runs.start(SCHEDULE_ID, 'scheduled', PLANNED)
+    expect(line).toMatchObject({ outcome: { kind: 'error', reason: 'The Session could not start: no claude' }, worktree: null })
+    expect(h.approval.closed).toBe(true)
+    expect(h.removed).toEqual([WORKTREE])
+    expect(h.runs.running(SCHEDULE_ID)).toBe(false)
+  })
+
+  it('Timed out interrupts the turn, ends the run and notifies', async () => {
+    const h = harness()
+    const { ended } = await h.runs.start(SCHEDULE_ID, 'scheduled', PLANNED)
+    await h.runs.timeOut(SCHEDULE_ID)
+    expect(h.session.interrupted).toBe(true)
+    expect((await ended).outcome).toEqual({ kind: 'timed-out' })
+    expect(h.notes).toEqual([{ title: 'Nightly audit', body: 'Timed out after 2 hours in demo', sessionId: 'session-1' }])
+  })
+
+  it('Timed out with a grace: the Session is stopped only after the grace, unless the interrupted turn ends first (ticket 05)', async () => {
+    vi.useFakeTimers()
+    try {
+      const h = harness()
+      const { ended } = await h.runs.start(SCHEDULE_ID, 'scheduled', PLANNED)
+      const timing = h.runs.timeOut(SCHEDULE_ID, 60_000)
+      await vi.advanceTimersByTimeAsync(59_000)
+      expect(h.session.interrupted).toBe(true)
+      expect(h.session.closed).toBe(false)
+      await vi.advanceTimersByTimeAsync(1_000)
+      await timing
+      expect(h.session.closed).toBe(true)
+      expect((await ended).outcome).toEqual({ kind: 'timed-out' })
+
+      const early = harness()
+      const second = await early.runs.start(SCHEDULE_ID, 'scheduled', PLANNED)
+      const stopping = early.runs.timeOut(SCHEDULE_ID, 60_000)
+      await vi.advanceTimersByTimeAsync(10_000)
+      // The interrupted turn ends: the run ends Timed out now, not a minute later, and nothing else of the turn counts.
+      early.session.emit(result({ interrupted: true }))
+      await stopping
+      expect(early.session.closed).toBe(true)
+      expect((await second.ended).outcome).toEqual({ kind: 'timed-out' })
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('an interrupt that never answers (a hung agent) does not hold Timed out: after the grace the Session is stopped', async () => {
+    vi.useFakeTimers()
+    try {
+      const h = harness()
+      h.session.interrupt = () => {
+        h.session.interrupted = true
+        return new Promise<void>(() => undefined)
+      }
+      const { ended } = await h.runs.start(SCHEDULE_ID, 'scheduled', PLANNED)
+      void h.runs.timeOut(SCHEDULE_ID, 60_000)
+      await vi.advanceTimersByTimeAsync(60_000)
+      expect(h.session.interrupted).toBe(true)
+      expect(h.session.closed).toBe(true)
+      expect((await ended).outcome).toEqual({ kind: 'timed-out' })
+      expect(h.runs.running(SCHEDULE_ID)).toBe(false)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('an end the Session reaches while it is timed out is Timed out, not Error', async () => {
+    vi.useFakeTimers()
+    try {
+      const h = harness()
+      const { ended } = await h.runs.start(SCHEDULE_ID, 'scheduled', PLANNED)
+      const timing = h.runs.timeOut(SCHEDULE_ID, 60_000)
+      await vi.advanceTimersByTimeAsync(1_000)
+      h.session.emit(at({ type: 'state', state: 'closed' }))
+      await vi.advanceTimersByTimeAsync(60_000)
+      await timing
+      expect((await ended).outcome).toEqual({ kind: 'timed-out' })
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+})
+
+describe('ScheduledRuns: a run that does not start', () => {
+  it('Skipped for the Limits: a line with the window and the share, no notification, no item, no Session', async () => {
+    const h = harness({ mayStart: () => ({ ok: false, window: '5-hour', share: 84, threshold: 80 }) })
+    const { line } = await h.runs.start(SCHEDULE_ID, 'scheduled', PLANNED)
+    expect(line).toMatchObject({ startedAt: null, endedAt: PLANNED, outcome: { kind: 'skipped', reason: 'Limits', detail: '5-hour window 84 % ≥ 80 %' } })
+    expect(h.lines).toEqual([line])
+    expect(h.starts).toEqual([])
+    expect(h.notes).toEqual([])
+    expect(h.items).toEqual([])
+  })
+
+  it('Skipped while the previous run goes on: no notification', async () => {
+    const h = harness()
+    await h.runs.start(SCHEDULE_ID, 'scheduled', PLANNED)
+    const { line } = await h.runs.start(SCHEDULE_ID, 'scheduled', PLANNED + 3_600_000)
+    expect(line.outcome).toEqual({ kind: 'skipped', reason: 'previous run still in progress' })
+    expect(h.starts).toHaveLength(1)
+    expect(h.notes).toEqual([])
+  })
+
+  it('Project not found: the Schedule pauses, the item is the Machine\'s, and a notification goes out', async () => {
+    const h = harness({ project: () => null })
+    const { line } = await h.runs.start(SCHEDULE_ID, 'scheduled', PLANNED)
+    expect(line.outcome).toEqual({ kind: 'skipped', reason: 'Project not found' })
+    expect(h.paused).toEqual([SCHEDULE_ID])
+    expect(h.items).toEqual([expect.objectContaining({ kind: 'project-not-found', projectId: null })])
+    expect(h.notes).toEqual([{ title: 'Nightly audit', body: 'Skipped: Project not found. The schedule is paused.', sessionId: null }])
+  })
+
+  it('a Project folder that is no git repository is Project not found too', async () => {
+    const h = harness({ worktrees: { isRepository: () => Promise.resolve(false), make: () => Promise.reject(new Error('no')), removeIfClean: () => Promise.resolve(false) } })
+    const { line } = await h.runs.start(SCHEDULE_ID, 'scheduled', PLANNED)
+    expect(line.outcome).toEqual({ kind: 'skipped', reason: 'Project not found', detail: `${ROOT} is not a git repository` })
+  })
+
+  it('model not available: an item of the Project and a notification', async () => {
+    const h = harness({ model: () => Promise.resolve(null) })
+    const { line } = await h.runs.start(SCHEDULE_ID, 'scheduled', PLANNED)
+    expect(line.outcome).toEqual({ kind: 'skipped', reason: 'model not available' })
+    expect(h.items).toEqual([expect.objectContaining({ kind: 'model-not-available', projectId: 'demo-0001' })])
+    expect(h.notes).toHaveLength(1)
+  })
+
+  it('consent lost: Needs Accept, an item and a notification; an alias that leads elsewhere drops the consent', async () => {
+    const h = harness({ consentHolds: () => false, model: () => Promise.resolve('claude-opus-5'), schedule: { modelAlias: 'opus' } })
+    const { line } = await h.runs.start(SCHEDULE_ID, 'scheduled', PLANNED)
+    expect(line.outcome).toEqual({ kind: 'skipped', reason: 'consent lost' })
+    expect(h.dropped).toEqual([SCHEDULE_ID])
+    expect(h.items).toEqual([expect.objectContaining({ kind: 'needs-accept' })])
+    expect(h.notes).toEqual([{ title: 'Nightly audit', body: 'Skipped in demo: consent lost. The schedule needs a new Accept.', sessionId: null }])
+  })
+
+  it('a run cut off by a restart worfy did not continue is Interrupted, with a notification', async () => {
+    const h = harness()
+    const cut: ScheduledRun = { id: 'c0ffee00-0000-4000-8000-000000000001', plannedAt: PLANNED, kind: 'scheduled', startedAt: PLANNED, endedAt: null, outcome: null, sessionId: 'session-1', nodeId: 'node-1', worktree: WORKTREE, branch: BRANCH, pr: null }
+    const line = await h.runs.afterRestart(SCHEDULE_ID, cut, null)
+    expect(line).toMatchObject({ outcome: { kind: 'interrupted' }, endedAt: PLANNED, worktree: WORKTREE })
+    expect(h.notes).toEqual([{ title: 'Nightly audit', body: 'Interrupted in demo: worfy was closed for over an hour', sessionId: 'session-1' }])
+  })
+
+  const cutOff = (more: Partial<ScheduledRun> = {}): ScheduledRun => ({ id: 'c0ffee00-0000-4000-8000-000000000002', plannedAt: PLANNED, kind: 'scheduled', startedAt: PLANNED, endedAt: null, outcome: null, sessionId: 'session-1', nodeId: 'node-1', worktree: WORKTREE, branch: BRANCH, base: 'abc123', pr: null, ...more })
+
+  it("a run worfy continues after a restart gets a freshly opened policy, unattended with judgePush, and is watched to its end", async () => {
+    const opened: unknown[] = []
+    const h = harness({ approval: (open) => (opened.push(open), Promise.resolve(approvalStub())) })
+    const launches: SessionLaunch[] = []
+    const watched = h.runs.afterRestart(SCHEDULE_ID, cutOff(), (launch) => {
+      launches.push(launch)
+      return Promise.resolve(h.session)
+    })
+    await vi.waitFor(() => expect(h.session.listener).not.toBeNull())
+    expect(opened).toEqual([{ projectId: 'demo-0001', root: ROOT, worktree: WORKTREE, run: cutOff().id }])
+    expect(launches).toHaveLength(1)
+    expect(launches[0]?.unattended).toBe(true)
+    expect(launches[0]?.approval?.judgePush).toBeTypeOf('function')
+    expect(launches[0]?.approval?.environment()).toMatchObject({ [SCHEDULED_RUN_VARIABLE]: '1' })
+    expect(h.runs.running(SCHEDULE_ID)).toBe(true)
+    expect(isRunSession('session-1')).toBe(true)
+    h.session.emit(result())
+    expect(await watched).toMatchObject({ outcome: { kind: 'done' } })
+    expect(h.removed).toEqual([WORKTREE])
+  })
+
+  it('a policy that cannot be opened again: the Session is not continued, and the run is Interrupted', async () => {
+    const h = harness({ approval: () => Promise.reject(new Error('the worktree is gone')) })
+    const resume = vi.fn(() => Promise.resolve<RunSession>(h.session))
+    const line = await h.runs.afterRestart(SCHEDULE_ID, cutOff(), resume)
+    expect(resume).not.toHaveBeenCalled()
+    expect(line.outcome).toEqual({ kind: 'interrupted' })
+    expect(h.notes).toEqual([{ title: 'Nightly audit', body: 'Interrupted in demo: worfy was closed for over an hour', sessionId: 'session-1' }])
+    expect(h.runs.running(SCHEDULE_ID)).toBe(false)
+  })
+
+  it('a continuation that fails is Interrupted, and the policy opened for it closes', async () => {
+    const h = harness()
+    const line = await h.runs.afterRestart(SCHEDULE_ID, cutOff(), () => Promise.reject(new Error('not resumable')))
+    expect(line.outcome).toEqual({ kind: 'interrupted' })
+    expect(h.approval.closed).toBe(true)
+    expect(h.runs.running(SCHEDULE_ID)).toBe(false)
+  })
+
+  it('a line without its worktree is Interrupted without a continuation', async () => {
+    const h = harness()
+    const resume = vi.fn(() => Promise.resolve<RunSession>(h.session))
+    const line = await h.runs.afterRestart(SCHEDULE_ID, cutOff({ worktree: null, branch: null }), resume)
+    expect(resume).not.toHaveBeenCalled()
+    expect(line.outcome).toEqual({ kind: 'interrupted' })
+  })
+})

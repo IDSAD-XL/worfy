@@ -170,6 +170,30 @@ export const sessionsStart = invokeChannel('sessions.start', z.object({ projectI
  */
 export const sessionsResume = invokeChannel('sessions.resume', z.object({ projectId, sessionId: sdkSessionId }), sessionNodeViewSchema, 'project', 'write')
 
+/** Why «Fork from here» is refused, in the words the user sees. */
+export const FORK_REFUSALS = {
+  message: 'This message cannot be forked from',
+  transcript: 'No transcript of this Session',
+  vendor: 'Only a Session of Claude Code can be forked',
+  product: 'A Product Session cannot be forked',
+  notWorfy: 'Only a Session of worfy can be forked',
+  stopped: 'The copy of the transcript stopped before it was whole',
+} as const
+
+/**
+ * «Fork from here» (worfy-polish ticket 180): a new live Session Node that continues the conversation of the Session
+ * `sessionId` from its message of the transcript record `messageId` (AgentEvent, `recordUuid`), that message included.
+ * The source — its Node, process, transcript, draft and queue — stays as it is, so it may run. Refused in the words of
+ * FORK_REFUSALS, or of Resume when its folder is gone, with nothing made.
+ */
+export const sessionsFork = invokeChannel(
+  'sessions.fork',
+  z.object({ projectId, sessionId: sdkSessionId, messageId: sdkSessionId }),
+  sessionNodeViewSchema,
+  'project',
+  'write',
+)
+
 /** The verdict of Resume for each of the given Sessions of the Project. */
 export const sessionsResumable = invokeChannel(
   'sessions.resumable',
@@ -194,6 +218,7 @@ declare module './channels' {
     'sessions.vendors': typeof sessionsVendors
     'sessions.start': typeof sessionsStart
     'sessions.resume': typeof sessionsResume
+    'sessions.fork': typeof sessionsFork
     'sessions.resumable': typeof sessionsResumable
     'sessions.views': typeof sessionsViews
     'sessions.close': typeof sessionsClose

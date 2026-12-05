@@ -47,7 +47,7 @@ import {
   type AutopilotState,
 } from '../../shared/ipc/autopilot'
 import { autopilotRunOf } from '../../shared/settings/app-settings'
-import { sharedOrchestrators } from '../agent/app-orchestrators'
+import { heldMayGo, sharedOrchestrators } from '../agent/app-orchestrators'
 import { sharedRegistry, tellLiveSessions } from '../agent/app-registry'
 import { openRunApproval, sweepRunTemps } from '../agent/auto-approve/run-approval'
 import { agentEnv } from '../agent/env'
@@ -60,6 +60,7 @@ import { openRun, readRecentRuns, reopenRun } from '../autopilot/journal'
 import { KeepAwake } from '../autopilot/power'
 import { readOriginKey } from '../autopilot/origin'
 import { Autopilot, NO_RUN_MESSAGE, RunningElsewhere, selfProjectRefusal, type AutopilotDeps } from '../autopilot/run'
+import { tellAutopilotState } from '../autopilot/state-listeners'
 import { toEveryWindow } from '../broadcast'
 import { ClaudeHomeRegistry } from '../claude-home/registry'
 import { readMainRed } from '../gate/state'
@@ -133,9 +134,14 @@ export function autopilotHandlers(
       return current.startNow?.(projectId) ?? current.state(projectId)
     }),
     // Resume and Discard of a Run a restart cut off (worfy-continuity ticket 06).
-    defineHandler(autopilotResume, ({ projectId }) => {
+    defineHandler(autopilotResume, async ({ projectId }) => {
       const current = autopilot()
-      return current.resumeCutOff?.(projectId) ?? current.state(projectId)
+      try {
+        return (await current.resumeCutOff?.(projectId)) ?? current.state(projectId)
+      } finally {
+        // What the pause held beside that Run is told it was taken over (worfy-polish ticket 183).
+        heldMayGo(projectId)
+      }
     }),
     defineHandler(autopilotDiscard, ({ projectId }) => {
       const current = autopilot()
@@ -240,6 +246,7 @@ export function sharedAutopilot(): Autopilot {
     // A Run a restart cut off goes on in its own journal (worfy-continuity ticket 06), its cut-off Wave's external
     // calls read first from the transcripts of the Claude home.
     reopenJournal: (run) => reopenRun(run),
+    paused: (projectId) => projectStore().paused(projectId),
     heldTickets: (cut) => heldTickets({ transcriptPath: (root, sessionId) => new ClaudeHomeRegistry({ home: claudeHome() }).transcriptPath({ path: root, local: true }, sessionId) }, cut),
     harness: () => currentHarness().kind,
     keepAwake: () => new KeepAwake(),
@@ -261,7 +268,10 @@ export function sharedAutopilot(): Autopilot {
     onChange: (state: AutopilotState) => {
       // Which Run owns the Project's Orchestrator, for live-sessions.json (worfy-continuity ticket 03).
       tellLiveSessions((live) => live.autopilot(state))
+      if (state.status === 'stopped') heldMayGo(state.projectId)
       toEveryWindow((target) => emit(target, autopilotChanged, state))
+      // The hub of Asks (worfy-project-panel ticket 04): a Run cut off by a restart is an Ask without a journal line.
+      tellAutopilotState(state)
     },
     // Auto-approval (worfy-auto-approve ticket 04): the mode of app-settings.json, Off while a debugging
     // port or the inspector is open (autoApprovalMode); the policy's side of each run, with the shell
@@ -312,16 +322,26 @@ export function sharedAutopilot(): Autopilot {
 /**
  * At the start of the app (src/main/index.ts, once the first window is made): the last Run of each Project of this
  * Machine, when a restart cut it off, goes on or waits for Resume or Discard (Autopilot.continueCutOff, worfy-continuity
- * ticket 06). One Project after another; a failure is logged and the next one goes.
+ * ticket 06). One Project after another; a failure is logged and the next one goes. A Run the pause of its Project held
+ * goes on when the pause is lifted (worfy-polish ticket 183).
  */
 export async function continueCutOffRuns(): Promise<void> {
   const autopilot = sharedAutopilot()
+  projectStore().onChange(() => {
+    for (const { id } of projectStore().list()) {
+      autopilot
+        .pauseLifted(id)
+        .catch((error: unknown) => console.error(`[autopilot] ${id}: could not continue the Run its pause held`, error))
+        .finally(() => heldMayGo(id))
+    }
+  })
   for (const project of projectStore().list()) {
     try {
       await autopilot.continueCutOff(project.id)
     } catch (error) {
       console.error(`[autopilot] ${project.id}: could not continue the Run cut off by the restart`, error)
     }
+    heldMayGo(project.id)
   }
 }
 

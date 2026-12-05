@@ -1,0 +1,811 @@
+// A scheduled run (worfy-schedules ticket 06; ADR-0118, items 7–9 and how Q1 of the spec holds; the spec, the section
+// on the Scheduled run and the table of failures and what the user sees): one Session with the accepted text, in a
+// worktree of its own.
+//
+// - Before the start: the Project is in worfy's list, its folder is there and is a git repository — else the line
+//   «Skipped: Project not found» and the Schedule pauses; the model is one the Vendor offers (ScheduledRunDeps.model) —
+//   else «model not available»; the consent holds for that exact model — else «consent lost», and an alias that leads
+//   to another model now drops the consent for good; the Limits are under the threshold (limits.ts) — else «Limits» with
+//   the window and the share. A run of the Schedule under way skips the date: «previous run still in progress».
+// - The worktree (gitWorktrees; the exception of ADR-0005): `git fetch origin <default branch>`, then
+//   `git worktree add --no-track -b schedule/<slug>/<YYYY-MM-DD-HHmm> <Project>/.claude/worktrees/schedule-<slug>-
+//   <YYYYMMDD-HHmm> <base>`, the date in the rule's time zone and a `-2`, `-3` for a name already taken. Without the
+//   network the base is the local default branch, and the line says so (`offline`). No upstream, so a plain `git push`
+//   leads nowhere by itself. No git command of the run starts a hook of the repository (core.hooksPath points
+//   nowhere); the repository's filters still run (ADR-0118, open question 1, decided the hooks only).
+// - The Session: a new Node on the Project's Canvas through the seam of the Vendors (NodeSessions.startScheduled,
+//   ADR-0094), in the worktree, unattended, with the run's approval policy (approval.ts, ticket 13) and the run's own
+//   mark WORFY_SCHEDULED_RUN, and the text of the Schedule as it is at the start as its first message.
+// - The outcome (RunWatch): the end of the turn is Done; a request in park, a failed sign-in, Limits that ran out are
+//   Needs you — the Attention item and the notification go out at once, and a park without an answer ends the run as
+//   Needs you; an error of the turn or of the Session is Error. The run's push hook (src/main/vendors/claude/push-guard.ts)
+//   waits for the owner through the same park.
+// - After the run: its policy closes. Needs you gives the Session to a person as it runs, in its worktree: it is no
+//   scheduled run any more. Any other end closes the Session's process — its Node stays, for Resume — and a clean
+//   worktree (no change, no new or ignored file, no commit past its base) goes with its branch; any other stays,
+//   «worktree kept». A branch with commits is never deleted.
+// - Attention items (source `schedule`, src/main/assistant/core/sources.ts) and notifications (src/main/notify.ts) go by
+//   the table of failures (noticeOf): name of the Schedule and of the Project, never the text of the prompt.
+// - A restart of worfy in the middle of a run (afterRestart): the Session is continued (ADR-0108) only with the run's
+//   policy opened again and the run's launch (canvasRunResume), and watched to its end; else the run is Interrupted,
+//   with a notification. Timed out (2 hours) is the scheduler's to call (timeOut).
+//
+// The log names the ids of the Schedule and the run and the outcome; never the text of the prompt.
+import { execFile } from 'node:child_process'
+import { randomUUID } from 'node:crypto'
+import { stat } from 'node:fs/promises'
+import { join, resolve as resolvePath } from 'node:path'
+import type { AgentEvent } from '../../shared/agent/events'
+import type { Schedule, ScheduledRun } from '../../shared/schedules/schedule'
+import { vendorLabel, type VendorId } from '../../shared/vendors/vendor'
+import type { NodeSessions, ScheduledStart } from '../agent/node-sessions'
+import type { SessionLaunch } from '../agent/session-settings'
+import type { ScheduleItemKind } from '../assistant/core/sources'
+import type { ScheduleNote } from '../notify'
+import { SCHEDULED_RUN_VARIABLE } from '../vendors/session'
+import type { ScheduleApproval } from './approval'
+import type { MayStart } from './limits'
+import { markRunSession, renameRunSession, unmarkRunSession } from './run-sessions'
+import type { ScheduleStore } from './store'
+
+/** What a run ended with: the outcome of its line. */
+export type RunOutcome = NonNullable<ScheduledRun['outcome']>
+
+/** The note of a scheduled run, as run.ts hands it to notifySchedule. */
+export type ScheduleRunNote = ScheduleNote
+
+/** How long one git command of the run may take: a fetch over a slow network too. */
+const GIT_TIMEOUT_MS = 120_000
+
+// --- The worktree ----------------------------------------------------------------------------------------------------
+
+/** Runs git in `cwd`; answers its output, rejects with its first line of error. */
+export type GitRun = (cwd: string, args: readonly string[]) => Promise<string>
+
+/**
+ * git with `env`, never waiting for a password typed in a terminal: no one is there to type one. The ssh of a fetch is
+ * set in gitWorktrees, and only where the Project and the Machine set none (GIT_SSH_COMMAND would win over their own
+ * core.sshCommand).
+ */
+export function gitRun(env: NodeJS.ProcessEnv): GitRun {
+  const environment: NodeJS.ProcessEnv = { ...env, GIT_TERMINAL_PROMPT: '0' }
+  return (cwd, args) =>
+    new Promise((resolve, reject) => {
+      execFile('git', [...args], { cwd, env: environment, timeout: GIT_TIMEOUT_MS, windowsHide: true, maxBuffer: 16 * 1024 * 1024, encoding: 'utf8' }, (error, stdout, stderr) => {
+        if (error === null) resolve(stdout)
+        else reject(new Error((stderr.trim().split('\n')[0] ?? '') || error.message))
+      })
+    })
+}
+
+/** The worktree a run made: its folder, its branch, the commit it started from, and whether `git fetch` failed. */
+export interface MadeWorktree {
+  path: string
+  branch: string
+  base: string
+  offline: boolean
+}
+
+/** What a run does with git in the Project's repository. */
+export interface RunWorktrees {
+  /** Whether `root` is a folder git takes for a repository. */
+  isRepository(root: string): Promise<boolean>
+  /** Makes the run's worktree; rejects with git's reason. */
+  make(root: string, slug: string, plannedAt: number, timeZone: string): Promise<MadeWorktree>
+  /** Removes the worktree and its branch when nothing of the run is in them; answers whether it did. Never rejects. */
+  removeIfClean(root: string, made: Pick<MadeWorktree, 'path' | 'branch' | 'base'>): Promise<boolean>
+}
+
+/** The date of a run in the rule's zone, as its branch and its folder name it. */
+function stampOf(at: number, timeZone: string): { year: string; month: string; day: string; time: string } {
+  let parts: Intl.DateTimeFormatPart[]
+  try {
+    parts = new Intl.DateTimeFormat('en-US', { timeZone, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).formatToParts(at)
+  } catch {
+    // A zone this runtime does not know: UTC, so the run still gets a name.
+    return stampOf(at, 'UTC')
+  }
+  const part = (type: Intl.DateTimeFormatPartTypes): string => parts.find((each) => each.type === type)?.value ?? '00'
+  return { year: part('year'), month: part('month'), day: part('day'), time: `${part('hour')}${part('minute')}` }
+}
+
+/** `schedule/<slug>/<YYYY-MM-DD-HHmm>`: Q15 names the date, and an Hourly rule runs several times a day. */
+export function runBranch(slug: string, at: number, timeZone: string): string {
+  const { year, month, day, time } = stampOf(at, timeZone)
+  return `schedule/${slug}/${year}-${month}-${day}-${time}`
+}
+
+/** `<root>/.claude/worktrees/schedule-<slug>-<YYYYMMDD-HHmm>`: where Claude Code keeps its own, so the Canvas knows the Project by the cwd. */
+export function runWorktreePath(root: string, slug: string, at: number, timeZone: string): string {
+  const { year, month, day, time } = stampOf(at, timeZone)
+  return join(root, '.claude', 'worktrees', `schedule-${slug}-${year}${month}${day}-${time}`)
+}
+
+const isFolder = async (path: string): Promise<boolean> => (await stat(path).catch(() => null))?.isDirectory() === true
+const exists = async (path: string): Promise<boolean> => (await stat(path).catch(() => null)) !== null
+
+/** How many names a run tries in one minute: `-2` … `-20`. */
+const NAME_TRIES = 20
+
+/** The ssh of a fetch where neither the Project nor the Machine names one: it never asks for a password or a host key. */
+const BATCH_SSH = 'ssh -o BatchMode=yes'
+
+/**
+ * The worktrees of runs with `git`. `noHooks`: the hooks folder every git command of the run is pointed to — one that
+ * does not exist, so no hook of the repository runs (`reference-transaction` at a fetch or an update-ref,
+ * `post-checkout` at a worktree add, `post-index-change` at a status or a worktree remove). The agent of a run can write
+ * the hooks folder every worktree shares; main runs none of it. Nor does a status start an fsmonitor the repository
+ * names. Filters (`.gitattributes` and `filter.*` of the repository's config, Git LFS) still run at a checkout and a
+ * status: ADR-0118, open question 1, decided the hooks only. The same accepted class: the agent of a run can write the
+ * shared `.git/config` too — a `core.sshCommand`, a filter — and main's next fetch or checkout runs what it names.
+ */
+export function gitWorktrees({ git: plain, noHooks, log = (message, error) => console.warn(message, error) }: { git: GitRun; noHooks: string; log?: (message: string, error: unknown) => void }): RunWorktrees {
+  const git: GitRun = (cwd, args) => plain(cwd, ['-c', `core.hooksPath=${noHooks}`, '-c', 'core.fsmonitor=false', ...args])
+  const refExists = (root: string, ref: string): Promise<boolean> =>
+    git(root, ['rev-parse', '--verify', '--quiet', ref]).then(
+      () => true,
+      () => false,
+    )
+
+  /** Whether git lists a worktree at `path`, its folder there or not; read by the path, not by git's words in any language. */
+  const listed = async (root: string, path: string): Promise<boolean> => {
+    const list = await git(root, ['worktree', 'list', '--porcelain']).catch(() => '')
+    // Windows: git writes `C:/…`, and the case of a path does not count there.
+    const same = (each: string): string => (process.platform === 'win32' ? resolvePath(each).toLowerCase() : resolvePath(each))
+    const wanted = same(path)
+    return list.split(/\r?\n/).some((line) => line.startsWith('worktree ') && same(line.slice('worktree '.length)) === wanted)
+  }
+
+  /** The branch origin's HEAD names; else main or master, as origin or this clone has it; else the branch checked out. */
+  const defaultBranch = async (root: string): Promise<string> => {
+    const head = (await git(root, ['symbolic-ref', '--quiet', '--short', 'refs/remotes/origin/HEAD']).catch(() => '')).trim()
+    if (head.startsWith('origin/') && head.length > 'origin/'.length) return head.slice('origin/'.length)
+    for (const name of ['main', 'master']) {
+      if ((await refExists(root, `refs/remotes/origin/${name}`)) || (await refExists(root, `refs/heads/${name}`))) return name
+    }
+    return (await git(root, ['symbolic-ref', '--quiet', '--short', 'HEAD'])).trim()
+  }
+
+  return {
+    isRepository: async (root) => (await isFolder(root)) && (await refExists(root, 'HEAD')),
+
+    make: async (root, slug, plannedAt, timeZone) => {
+      const branch = await defaultBranch(root)
+      // The Project's (or the Machine's) own ssh command stays: a key named there is the one that reaches origin.
+      const sshCommand = (await git(root, ['config', '--get', 'core.sshCommand']).catch(() => '')).trim()
+      const ssh = sshCommand === '' ? ['-c', `core.sshCommand=${BATCH_SSH}`] : []
+      const offline = await git(root, [...ssh, 'fetch', '--quiet', '--no-tags', 'origin', branch]).then(
+        () => false,
+        (error: unknown) => {
+          log(`[schedules] git fetch of ${branch} failed; the run starts from the local branch`, error)
+          return true
+        },
+      )
+      const remote = `refs/remotes/origin/${branch}`
+      const local = `refs/heads/${branch}`
+      const order = offline ? [local, remote] : [remote, local]
+      let from: string | undefined
+      for (const ref of order) if (from === undefined && (await refExists(root, ref))) from = ref
+      if (from === undefined) throw new Error(`no branch ${branch} to start from`)
+      const base = (await git(root, ['rev-parse', '--verify', `${from}^{commit}`])).trim()
+      const name = runBranch(slug, plannedAt, timeZone)
+      const folder = runWorktreePath(root, slug, plannedAt, timeZone)
+      let refused: unknown = new Error(`every name of ${name} is taken`)
+      for (let n = 1; n <= NAME_TRIES; n++) {
+        const suffix = n === 1 ? '' : `-${n}`
+        const path = `${folder}${suffix}`
+        const named = `${name}${suffix}`
+        if ((await refExists(root, `refs/heads/${named}`)) || (await exists(path))) continue
+        try {
+          await git(root, ['worktree', 'add', '--quiet', '--no-track', '-b', named, path, base])
+          return { path, branch: named, base, offline }
+        } catch (error) {
+          // The branch this call made before git gave up (the name was free above): it goes, while it is at the base.
+          await git(root, ['update-ref', '-d', `refs/heads/${named}`, base]).catch(() => undefined)
+          // A path git still lists for a worktree whose folder is gone: the next name. Any other failure (a checkout
+          // filter that fails) would fail at every name: Error now.
+          if (!(await listed(root, path))) throw error
+          refused = error
+        }
+      }
+      throw refused
+    },
+
+    removeIfClean: async (root, made) => {
+      try {
+        const [status, head, onBranch, tip] = await Promise.all([
+          // Ignored files too: a fresh worktree has none, so any is the run's work, and `worktree remove` would delete it.
+          git(made.path, ['status', '--porcelain', '--untracked-files=all', '--ignored']),
+          git(made.path, ['rev-parse', 'HEAD']),
+          git(made.path, ['symbolic-ref', '--quiet', 'HEAD']),
+          git(root, ['rev-parse', '--verify', '--quiet', `refs/heads/${made.branch}`]),
+        ])
+        // A change, a new or ignored file, a commit, another branch: something of the run is there.
+        if (status.trim() !== '' || head.trim() !== made.base || onBranch.trim() !== `refs/heads/${made.branch}` || tip.trim() !== made.base) return false
+        // Without --force: git itself refuses a worktree that is not clean.
+        await git(root, ['worktree', 'remove', made.path])
+        // Deleted only while it still points at the base: a branch with commits stays, whatever happened meanwhile.
+        await git(root, ['update-ref', '-d', `refs/heads/${made.branch}`, made.base]).catch((error: unknown) => log(`[schedules] the branch ${made.branch} stays`, error))
+        return true
+      } catch (error) {
+        // Not known to be clean: it stays.
+        log(`[schedules] the worktree ${made.path} is kept`, error)
+        return false
+      }
+    },
+  }
+}
+
+// --- The outcome -----------------------------------------------------------------------------------------------------
+
+/** What an event of the run's Session means for the run: a person is needed now, a park was answered, the run ended. */
+export type RunSignal = { kind: 'needs-you'; reason: string } | { kind: 'answered' } | { kind: 'end'; outcome: RunOutcome }
+
+/**
+ * The outcome of a run from the events of its Session: the end of the turn is Done; a request in park, a failed
+ * sign-in or Limits that ran out need a person at once (the signal) and make the end Needs you; an error is Error. An
+ * interrupted turn ends nothing: the scheduler that interrupted it decides (Timed out). Nothing counts after the end.
+ */
+export class RunWatch {
+  private ended = false
+  /** Why a person is needed, once something needed one: the end is Needs you then. */
+  private needs: string | null = null
+  /** The requests in park, by id: their tool. */
+  private readonly parked = new Map<string, string>()
+
+  /** `vendor`: the Vendor's name, for a failed sign-in. */
+  constructor(private readonly vendor: string) {}
+
+  take(event: AgentEvent): RunSignal[] {
+    if (this.ended) return []
+    switch (event.type) {
+      case 'account':
+        return event.loggedIn ? [] : this.need(`${this.vendor} is signed out`)
+      case 'limit_reached':
+        return this.need('the Limits ran out')
+      case 'permission_request':
+        if (event.parked === undefined) return []
+        this.parked.set(event.requestId, event.toolName)
+        return [{ kind: 'needs-you', reason: `${event.toolName} waits for your answer` }]
+      case 'permission_resolved': {
+        const tool = this.parked.get(event.requestId)
+        if (tool === undefined) return []
+        this.parked.delete(event.requestId)
+        if (event.decision !== 'cancelled') return [{ kind: 'answered' }]
+        this.needs ??= `${tool} got no answer in 60 minutes`
+        return []
+      }
+      case 'result':
+        if (event.interrupted) return []
+        return this.end(event.isError ? { kind: 'error', reason: event.error ?? 'The turn ended with an error' } : { kind: 'done' })
+      case 'state':
+        if (event.state === 'error') return this.end({ kind: 'error', reason: event.error ?? 'The Session stopped with an error' })
+        if (event.state === 'closed') return this.end({ kind: 'error', reason: 'The Session closed before its turn ended' })
+        return []
+      default:
+        return []
+    }
+  }
+
+  private need(reason: string): RunSignal[] {
+    if (this.needs !== null) return []
+    this.needs = reason
+    return [{ kind: 'needs-you', reason }]
+  }
+
+  private end(outcome: RunOutcome): RunSignal[] {
+    this.ended = true
+    return [{ kind: 'end', outcome: this.needs === null ? outcome : { kind: 'needs-you', reason: this.needs } }]
+  }
+}
+
+// --- Attention items and notifications -------------------------------------------------------------------------------
+
+/** What a Schedule tells the person of: an outcome of a run, a long Missed, a pause after three failures (the scheduler's). */
+export type RunNotice = RunOutcome | { kind: 'missed-long'; count: number } | { kind: 'paused-after-failures' }
+
+/**
+ * The spec's table of failures (ADR-0118, item 9; confirmed by the owner 2026-12-03): which notice is an Attention item,
+ * and which a notification. No notification on Done, Missed and a Skipped for the Limits or a run under way.
+ */
+export function noticeOf(notice: RunNotice): { item: ScheduleItemKind | null; notify: boolean } {
+  switch (notice.kind) {
+    case 'done':
+    case 'missed':
+      return { item: null, notify: false }
+    case 'needs-you':
+      return { item: 'needs-you', notify: true }
+    case 'error':
+    case 'timed-out':
+    case 'interrupted':
+      return { item: null, notify: true }
+    case 'missed-long':
+      return { item: 'missed', notify: false }
+    case 'paused-after-failures':
+      return { item: 'paused-after-failures', notify: true }
+    case 'skipped':
+      switch (notice.reason) {
+        case 'Project not found':
+          return { item: 'project-not-found', notify: true }
+        case 'model not available':
+          return { item: 'model-not-available', notify: true }
+        case 'consent lost':
+          return { item: 'needs-accept', notify: true }
+        case 'Limits':
+        case 'previous run still in progress':
+        case 'Project is paused':
+          return { item: null, notify: false }
+      }
+  }
+}
+
+/** The words of a notice: the Project by its name, never the prompt. */
+function noticeText(notice: RunNotice, project: string): string {
+  switch (notice.kind) {
+    case 'done':
+      return `Done in ${project}`
+    case 'needs-you':
+      return `Needs you in ${project}: ${notice.reason}`
+    case 'error':
+      return `Failed in ${project}: ${notice.reason}`
+    case 'timed-out':
+      return `Timed out after 2 hours in ${project}`
+    case 'interrupted':
+      return `Interrupted in ${project}: worfy was closed for over an hour`
+    case 'missed':
+    case 'missed-long':
+      return `Missed ${notice.count} ${notice.count === 1 ? 'run' : 'runs'} in ${project}`
+    case 'paused-after-failures':
+      return `Paused in ${project} after 3 failed runs`
+    case 'skipped':
+      switch (notice.reason) {
+        case 'Project not found':
+          return 'Skipped: Project not found. The schedule is paused.'
+        case 'model not available':
+          return `Skipped in ${project}: the model is not available`
+        case 'consent lost':
+          return `Skipped in ${project}: consent lost. The schedule needs a new Accept.`
+        case 'Limits':
+          return `Skipped in ${project}: Limits`
+        case 'previous run still in progress':
+          return `Skipped in ${project}: previous run still in progress`
+        case 'Project is paused':
+          return `Skipped in ${project}: Project is paused`
+      }
+  }
+}
+
+/** An Attention item a Schedule raises (scheduleAttention). */
+export interface ScheduleItem {
+  scheduleId: string
+  name: string
+  /** null: the Machine's, for a Schedule whose Project is gone. */
+  projectId: string | null
+  kind: ScheduleItemKind
+  text: string
+  revision: string
+}
+
+// --- The run ---------------------------------------------------------------------------------------------------------
+
+/** A Project of this Machine as a run needs it. */
+export interface RunProject {
+  name: string
+  root: string
+}
+
+/** What a run starts its Session with (NodeSessions.startScheduled, without the events). */
+export type RunSessionStart = Omit<ScheduledStart, 'events'> & { projectId: string }
+
+/** The run's Session, as the run drives it. */
+export interface RunSession {
+  readonly nodeId: string
+  /** The Session's id now: the Vendor may rename it. */
+  sessionId(): string
+  /** Gets each event of the Session from now on, with the id it comes under; answers the function that stops it. */
+  observe(listener: (sessionId: string, event: AgentEvent) => void): () => void
+  /** Gives the live Session to a person: attended from now on, in the Node's own picks. */
+  giveBack(): Promise<void>
+  /** Ends the Session's process and waits for it to exit; its Node stays, for Resume. */
+  close(): Promise<void>
+  interrupt(): Promise<void>
+}
+
+/** Continues the Session of a run a restart cut off, with the run's launch (canvasRunResume); rejects when it cannot. */
+export type RunResume = (launch: SessionLaunch) => Promise<RunSession>
+
+export interface ScheduledRunDeps {
+  store: Pick<ScheduleStore, 'get' | 'putRun' | 'pause' | 'dropConsent'>
+  /** The Project of this Machine; null when it is not in worfy's list. */
+  project(projectId: string): RunProject | null
+  /** The exact model a run of `schedule` gets now (its alias resolved where the Vendor tells); null: not offered. */
+  model(schedule: Schedule): Promise<string | null>
+  /** Whether the consent holds for `schedule` run on `model` (store.ts, consentHolds). */
+  consentHolds(schedule: Schedule, model: string): boolean
+  mayStart(schedule: Schedule): MayStart
+  worktrees: RunWorktrees
+  /** Opens the policy's side of the run (openScheduleApproval); rejects when it cannot. */
+  approval(open: { projectId: string; root: string; worktree: string; run: string }): Promise<ScheduleApproval>
+  startSession(start: RunSessionStart): Promise<RunSession>
+  attention: {
+    raise(item: ScheduleItem): void
+    /** The owner answered what the Schedule waited for: its open items close. */
+    resolve(scheduleId: string, projectId: string): void
+  }
+  notify(note: ScheduleRunNote): void
+  now(): number
+  log?(message: string, error?: unknown): void
+}
+
+/** A run that started (or did not): its line now, and the line it ends with. */
+export interface RunStarted {
+  line: ScheduledRun
+  ended: Promise<ScheduledRun>
+}
+
+/**
+ * The launch of a run's Session: unattended, with the run's policy, its push answer (judgePush, which the Claude
+ * driver's hook asks) and WORFY_SCHEDULED_RUN in every Auto-approval mode, Off too.
+ */
+export function scheduleLaunch(approval: ScheduleApproval): SessionLaunch {
+  const { launch } = approval
+  return {
+    unattended: true,
+    approval: {
+      mode: () => launch.mode(),
+      environment: () => ({ ...launch.environment(), [SCHEDULED_RUN_VARIABLE]: '1' }),
+      judge: (request, at) => launch.judge(request, at),
+      parks: () => launch.parks?.() ?? true,
+      judgePush: (request, at) => approval.judgePush(request, at),
+    },
+  }
+}
+
+/** One run under way. */
+interface Running {
+  schedule: Schedule
+  project: RunProject | null
+  line: ScheduledRun
+  made: Pick<MadeWorktree, 'path' | 'branch' | 'base'> | null
+  approval: ScheduleApproval | null
+  session: RunSession
+  watch: RunWatch
+  /** Every id the Session had: each is unmarked at the end. */
+  ids: Set<string>
+  /** How many items the run raised: the revision of the next. */
+  raised: number
+  finishing: boolean
+  /** While the run is timed out (timeOut): called when its interrupted turn ends; null before. */
+  timingOut: (() => void) | null
+  unobserve: () => void
+  done: (line: ScheduledRun) => void
+}
+
+const messageOf = (error: unknown): string => (error instanceof Error ? error.message : String(error))
+
+/** The scheduled runs of this Machine: at most one of each Schedule at a time. */
+export class ScheduledRuns {
+  /** The Schedules with a run under way, from the first check to the end. */
+  private readonly busy = new Set<string>()
+  private readonly runs = new Map<string, Running>()
+
+  constructor(private readonly deps: ScheduledRunDeps) {}
+
+  /** Whether a run of the Schedule is under way. */
+  running(scheduleId: string): boolean {
+    return this.busy.has(scheduleId)
+  }
+
+  /**
+   * Runs the Schedule for the date `plannedAt` (of a Run now: the click): its line is written as it starts, or as the
+   * date is skipped. Resolves once the Session started, or the run ended before it could; `ended` with the last line.
+   */
+  async start(scheduleId: string, kind: ScheduledRun['kind'], plannedAt: number): Promise<RunStarted> {
+    const schedule = this.deps.store.get(scheduleId)
+    const line: ScheduledRun = { id: randomUUID(), plannedAt, kind, startedAt: null, endedAt: null, outcome: null, sessionId: null, nodeId: null, worktree: null, branch: null, pr: null }
+    if (this.busy.has(scheduleId)) return this.skipped(schedule, null, line, { kind: 'skipped', reason: 'previous run still in progress' })
+    this.busy.add(scheduleId)
+    try {
+      return await this.begin(schedule, line)
+    } catch (error) {
+      // A failure of worfy's own (the store, the deps): Error, and the Schedule is free again.
+      return this.endedBeforeSession(schedule, this.deps.project(schedule.projectId), line, `The run could not start: ${messageOf(error)}`)
+    } finally {
+      // No Session to watch — skipped, or ended before one: the Schedule is free again.
+      if (!this.runs.has(scheduleId)) this.busy.delete(scheduleId)
+    }
+  }
+
+  /**
+   * The run of the Schedule went past its 2 hours (the scheduler's call, ticket 05): its turn is interrupted, and the run
+   * ends Timed out once the turn ends or `graceMs` passed, whichever is first — then the Session is stopped. Whatever end
+   * the Session reaches meanwhile is Timed out too. The interrupt is not awaited (as Session.interruptTurn): the agent of
+   * a run that reaches 2 hours may hang, and its interrupt then never answers.
+   */
+  async timeOut(scheduleId: string, graceMs = 0): Promise<void> {
+    const run = this.runs.get(scheduleId)
+    if (run === undefined || run.finishing || run.timingOut !== null) return
+    let timer: ReturnType<typeof setTimeout> | undefined
+    const turnEnded = new Promise<void>((done) => {
+      run.timingOut = done
+      timer = setTimeout(done, graceMs)
+    })
+    void run.session.interrupt().catch((error: unknown) => this.log(`[schedules] ${scheduleId}: the interrupt failed`, error))
+    await turnEnded
+    clearTimeout(timer)
+    await this.finish(run, { kind: 'timed-out' })
+  }
+
+  /**
+   * A line a restart of worfy cut off (no outcome). `resume` continues the run's Session by ADR-0108 with the launch it
+   * is given (canvasRunResume): the run opens its policy again for the same worktree and run, and the Session goes on
+   * unattended with it — the push hook and WORFY_SCHEDULED_RUN with it — and is watched to its end. Never continued
+   * any other way: without `resume` (worfy was closed over an hour, or past the cap), without the worktree on the line
+   * or the Project, with a policy that cannot be opened again or a continuation that fails, the run ends Interrupted,
+   * with a notification, and its worktree stays as it is.
+   */
+  async afterRestart(scheduleId: string, line: ScheduledRun, resume: RunResume | null): Promise<ScheduledRun> {
+    const schedule = this.deps.store.get(scheduleId)
+    const project = this.deps.project(schedule.projectId)
+    const made = line.worktree !== null && line.branch !== null && line.base !== undefined ? { path: line.worktree, branch: line.branch, base: line.base } : null
+    if (resume === null || project === null || made === null || this.busy.has(scheduleId)) return this.interrupted(schedule, project, line)
+    this.busy.add(scheduleId)
+    let approval: ScheduleApproval
+    try {
+      approval = await this.deps.approval({ projectId: schedule.projectId, root: project.root, worktree: made.path, run: line.id })
+    } catch (error) {
+      this.log(`[schedules] ${schedule.id}: the policy of run ${line.id} could not be opened again`, error)
+      this.busy.delete(scheduleId)
+      return this.interrupted(schedule, project, line)
+    }
+    let session: RunSession
+    try {
+      session = await resume(scheduleLaunch(approval))
+    } catch (error) {
+      this.log(`[schedules] ${schedule.id}: the Session of run ${line.id} was not continued`, error)
+      await approval.close().catch((closing: unknown) => this.log(`[schedules] ${schedule.id}: the policy of run ${line.id} did not close`, closing))
+      this.busy.delete(scheduleId)
+      return this.interrupted(schedule, project, line)
+    }
+    return this.watch(schedule, project, { ...line, sessionId: session.sessionId(), nodeId: session.nodeId }, made, approval, session)
+  }
+
+  /** A run a restart cut off and worfy did not continue: Interrupted, with a notification. */
+  private interrupted(schedule: Schedule, project: RunProject | null, line: ScheduledRun): ScheduledRun {
+    const ended: ScheduledRun = { ...line, endedAt: this.deps.now(), outcome: { kind: 'interrupted' } }
+    this.put(schedule, ended)
+    this.alert(schedule, project, { kind: 'interrupted' }, line.sessionId, ended.id)
+    return ended
+  }
+
+  /** Tells the person of a notice the scheduler found (a long Missed, a pause after three failures). */
+  tell(scheduleId: string, notice: Extract<RunNotice, { kind: 'missed-long' | 'paused-after-failures' }>, revision: string): void {
+    const schedule = this.deps.store.get(scheduleId)
+    this.alert(schedule, this.deps.project(schedule.projectId), notice, null, revision)
+  }
+
+  /** The checks, the worktree, the policy and the Session; the Schedule is busy. */
+  private async begin(schedule: Schedule, line: ScheduledRun): Promise<RunStarted> {
+    const project = this.deps.project(schedule.projectId)
+    if (project === null) return this.projectGone(schedule, null, line)
+    if (!(await this.deps.worktrees.isRepository(project.root))) return this.projectGone(schedule, project, line, `${project.root} is not a git repository`)
+    const model = await this.deps.model(schedule).catch((error: unknown) => {
+      this.log(`[schedules] ${schedule.id}: the models of ${schedule.vendor} could not be read`, error)
+      return null
+    })
+    if (model === null) return this.skipped(schedule, project, line, { kind: 'skipped', reason: 'model not available' })
+    if (!this.deps.consentHolds(schedule, model)) {
+      // The alias leads to another model now: the consent is gone for good (Q4 of the spec).
+      if (schedule.modelAlias !== null && model !== schedule.model) this.deps.store.dropConsent(schedule.id)
+      return this.skipped(schedule, project, line, { kind: 'skipped', reason: 'consent lost' })
+    }
+    const limits = this.deps.mayStart(schedule)
+    if (!limits.ok) return this.skipped(schedule, project, line, { kind: 'skipped', reason: 'Limits', detail: `${limits.window} window ${limits.share} % ≥ ${limits.threshold} %` })
+
+    let current: ScheduledRun = { ...line, startedAt: this.deps.now() }
+    this.put(schedule, current)
+    let made: MadeWorktree
+    try {
+      made = await this.deps.worktrees.make(project.root, schedule.slug, line.plannedAt, schedule.rule.timeZone)
+    } catch (error) {
+      return this.endedBeforeSession(schedule, project, current, `The worktree could not be made: ${messageOf(error)}`)
+    }
+    current = { ...current, worktree: made.path, branch: made.branch, base: made.base, ...(made.offline ? { offline: true as const } : {}) }
+    this.put(schedule, current)
+    let approval: ScheduleApproval
+    try {
+      approval = await this.deps.approval({ projectId: schedule.projectId, root: project.root, worktree: made.path, run: line.id })
+    } catch (error) {
+      return this.endedBeforeSession(schedule, project, await this.cleanUp(project, current, made), `The approval policy could not be opened: ${messageOf(error)}`)
+    }
+    let session: RunSession
+    try {
+      // The text as the Schedule holds it at the start, which the consent was checked on: never a window's copy.
+      session = await this.deps.startSession({ projectId: schedule.projectId, cwd: made.path, vendor: schedule.vendor, model, launch: scheduleLaunch(approval), text: schedule.prompt })
+    } catch (error) {
+      await approval.close().catch((closing: unknown) => this.log(`[schedules] ${schedule.id}: the policy of run ${line.id} did not close`, closing))
+      return this.endedBeforeSession(schedule, project, await this.cleanUp(project, current, made), `The Session could not start: ${messageOf(error)}`)
+    }
+    current = { ...current, sessionId: session.sessionId(), nodeId: session.nodeId }
+    this.put(schedule, current)
+    this.log(`[schedules] ${schedule.id}: run ${line.id} started (${schedule.vendor})`)
+    return { line: current, ended: this.watch(schedule, project, current, made, approval, session) }
+  }
+
+  /** Follows the Session to the end of the run. */
+  private watch(schedule: Schedule, project: RunProject | null, line: ScheduledRun, made: Running['made'], approval: ScheduleApproval | null, session: RunSession): Promise<ScheduledRun> {
+    return new Promise<ScheduledRun>((done) => {
+      const id = session.sessionId()
+      const run: Running = { schedule, project, line, made, approval, session, watch: new RunWatch(vendorLabel(schedule.vendor as VendorId)), ids: new Set([id]), raised: 0, finishing: false, timingOut: null, unobserve: () => undefined, done }
+      this.runs.set(schedule.id, run)
+      markRunSession(id)
+      run.unobserve = session.observe((sessionId, event) => this.event(run, sessionId, event))
+    })
+  }
+
+  private event(run: Running, sessionId: string, event: AgentEvent): void {
+    if (event.type === 'renamed') {
+      renameRunSession(event.from, sessionId)
+      run.ids.add(sessionId)
+      run.line = { ...run.line, sessionId }
+    }
+    if (run.timingOut !== null) {
+      // Timed out: the end of the interrupted turn, or any other end, only ends the wait; the outcome is Timed out.
+      if ((event.type === 'result' && event.interrupted) || run.watch.take(event).some((signal) => signal.kind === 'end')) run.timingOut()
+      return
+    }
+    for (const signal of run.watch.take(event)) {
+      if (signal.kind === 'needs-you') this.alert(run.schedule, run.project, { kind: 'needs-you', reason: signal.reason }, sessionId, `${run.line.id}:${++run.raised}`)
+      else if (signal.kind === 'answered') this.deps.attention.resolve(run.schedule.id, run.schedule.projectId)
+      else void this.finish(run, signal.outcome)
+    }
+  }
+
+  /** Ends the run: the policy closes, the Session goes to a person or closes, a clean worktree goes, the line is written. */
+  private async finish(run: Running, outcome: RunOutcome): Promise<void> {
+    if (run.finishing) return
+    run.finishing = true
+    run.unobserve()
+    const { schedule, session } = run
+    await run.approval?.close().catch((error: unknown) => this.log(`[schedules] ${schedule.id}: the policy of run ${run.line.id} did not close`, error))
+    unmarkRunSession(...run.ids)
+    let line: ScheduledRun = { ...run.line, endedAt: this.deps.now(), outcome }
+    if (outcome.kind === 'needs-you') {
+      // A person goes on in the Session and its worktree: it is no scheduled run any more.
+      await session.giveBack().catch((error: unknown) => this.log(`[schedules] ${schedule.id}: the Session of run ${line.id} was not given back`, error))
+    } else {
+      await session.close().catch((error: unknown) => this.log(`[schedules] ${schedule.id}: the Session of run ${line.id} did not close`, error))
+      if (run.project !== null && run.made !== null) line = await this.cleanUp(run.project, line, run.made)
+    }
+    this.put(schedule, line)
+    this.alert(schedule, run.project, outcome, session.sessionId(), line.id)
+    this.log(`[schedules] ${schedule.id}: run ${line.id} ended: ${outcome.kind}`)
+    this.runs.delete(schedule.id)
+    this.busy.delete(schedule.id)
+    run.done(line)
+  }
+
+  /** Removes the worktree of `line` when it is clean; the line without it then. */
+  private async cleanUp(project: RunProject, line: ScheduledRun, made: Pick<MadeWorktree, 'path' | 'branch' | 'base'>): Promise<ScheduledRun> {
+    return (await this.deps.worktrees.removeIfClean(project.root, made)) ? { ...line, worktree: null, branch: null } : line
+  }
+
+  /** The run ended with an Error before any Session: no Session to open, the Schedule is free. */
+  private endedBeforeSession(schedule: Schedule, project: RunProject | null, line: ScheduledRun, reason: string): RunStarted {
+    const ended: ScheduledRun = { ...line, startedAt: line.startedAt ?? this.deps.now(), endedAt: this.deps.now(), outcome: { kind: 'error', reason } }
+    this.put(schedule, ended)
+    this.alert(schedule, project, { kind: 'error', reason }, null, ended.id)
+    this.log(`[schedules] ${schedule.id}: run ${ended.id} failed to start`)
+    this.busy.delete(schedule.id)
+    return { line: ended, ended: Promise.resolve(ended) }
+  }
+
+  /** The Project is gone, or is no repository: the Schedule pauses until a person resumes it. */
+  private projectGone(schedule: Schedule, project: RunProject | null, line: ScheduledRun, detail?: string): RunStarted {
+    try {
+      this.deps.store.pause(schedule.id, { kind: 'project' })
+    } catch (error) {
+      this.log(`[schedules] ${schedule.id}: could not pause`, error)
+    }
+    return this.skipped(schedule, project, line, { kind: 'skipped', reason: 'Project not found', ...(detail === undefined ? {} : { detail }) })
+  }
+
+  /** A date without a run: its line, and the notice by the table. */
+  private skipped(schedule: Schedule, project: RunProject | null, line: ScheduledRun, outcome: Extract<RunOutcome, { kind: 'skipped' }>): RunStarted {
+    const ended: ScheduledRun = { ...line, endedAt: this.deps.now(), outcome }
+    this.put(schedule, ended)
+    this.alert(schedule, project, outcome, null, ended.id)
+    this.log(`[schedules] ${schedule.id}: run ${ended.id} skipped: ${outcome.reason}`)
+    return { line: ended, ended: Promise.resolve(ended) }
+  }
+
+  /** Writes the line; a Schedule deleted meanwhile keeps none. */
+  private put(schedule: Schedule, line: ScheduledRun): void {
+    try {
+      this.deps.store.putRun(schedule.id, line)
+    } catch (error) {
+      this.log(`[schedules] ${schedule.id}: the line of run ${line.id} was not written`, error)
+    }
+  }
+
+  /** The Attention item and the notification of a notice, by the table (noticeOf). */
+  private alert(schedule: Schedule, project: RunProject | null, notice: RunNotice, sessionId: string | null, revision: string): void {
+    const { item, notify } = noticeOf(notice)
+    const text = noticeText(notice, project?.name ?? 'its Project')
+    try {
+      if (item !== null) {
+        this.deps.attention.raise({
+          scheduleId: schedule.id,
+          name: schedule.name,
+          // Nowhere to keep it in a Project that is gone: the Machine's.
+          projectId: item === 'project-not-found' ? null : schedule.projectId,
+          kind: item,
+          text: notice.kind === 'needs-you' ? `${schedule.name} needs you: ${notice.reason}` : `${schedule.name}: ${text}`,
+          revision,
+        })
+      }
+      if (notify) this.deps.notify({ title: schedule.name, body: text, sessionId })
+    } catch (error) {
+      this.log(`[schedules] ${schedule.id}: could not tell of ${notice.kind}`, error)
+    }
+  }
+
+  private log(message: string, error?: unknown): void {
+    if (this.deps.log !== undefined) this.deps.log(message, error)
+    else if (error === undefined) console.info(message)
+    else console.warn(message, error)
+  }
+}
+
+/**
+ * The Session of a run on the Project's Canvas (NodeSessions.startScheduled): its events go to the run's listeners, the
+ * give-back is the Node's, and close waits for the agent's process to exit, so the worktree is no process's folder when
+ * git removes it.
+ */
+export function canvasRunSessions(nodes: Pick<NodeSessions, 'startScheduled'>): ScheduledRunDeps['startSession'] {
+  return (start) => {
+    const { projectId, ...rest } = start
+    return Promise.resolve(runSessionOf((events) => nodes.startScheduled(projectId, { ...rest, events })))
+  }
+}
+
+/** Where the Session of a run a restart cut off is, and the message it goes on with (continuity.ts, restartText). */
+export interface RunResumed {
+  projectId: string
+  nodeId: string
+  sessionId: string
+  cwd: string
+  vendor: VendorId
+  text: string
+}
+
+/** The continuation of a run's Session on its Node (NodeSessions.resumeScheduled), with the launch the run gives it. */
+export function canvasRunResume(nodes: Pick<NodeSessions, 'resumeScheduled'>, resumed: RunResumed): RunResume {
+  const { projectId, ...rest } = resumed
+  return (launch) => Promise.resolve(runSessionOf((events) => nodes.resumeScheduled(projectId, { ...rest, launch, events })))
+}
+
+/** A started Session of a run as the run drives it: its events go to the run's listeners. */
+function runSessionOf(start: (events: ScheduledStart['events']) => ReturnType<NodeSessions['startScheduled']>): RunSession {
+  const listeners = new Set<(sessionId: string, event: AgentEvent) => void>()
+  const started = start((sessionId, event) => {
+    for (const listener of listeners) listener(sessionId, event)
+  })
+  const { session } = started
+  return {
+    nodeId: started.nodeId,
+    sessionId: () => session.id,
+    observe: (listener) => {
+      listeners.add(listener)
+      return () => listeners.delete(listener)
+    },
+    giveBack: () => started.giveBack(),
+    close: async () => {
+      session.close()
+      await session.exited()
+    },
+    interrupt: async () => {
+      await session.interrupt()
+    },
+  }
+}

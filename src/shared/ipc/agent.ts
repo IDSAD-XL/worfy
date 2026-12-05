@@ -25,6 +25,9 @@
 // worfy-flight-recorder ticket 22: an Autopilot command typed in a chat starts Autopilot instead of
 // reaching the agent, and `agent.send` answers what became of it.
 //
+// worfy-polish ticket 181: `agent.sideQuestion` asks a side question (`/btw`), and `agent.sideAnswer` brings its answer:
+// not the call itself, since a call over the link waits 30 s at most (src/main/link/connection.ts).
+//
 // worfy-mcp-live ticket 02: `agent.mcp` reads the MCP servers of the Session, the `mcp` event brings
 // their changes, and `agent.mcpAction` does what a server's row offers (Reconnect).
 //
@@ -32,6 +35,9 @@
 // (src/shared/agent/quiet.ts) brings a `quiet` event with `quietSince`, the time of its last sign; the
 // next sign or the end of the turn brings it null. Main looks once a minute; `agent.controls` answers it too.
 // worfy-stuck-agents ticket 06: `agent.restart`, the Restart of the hint line of a quiet turn.
+//
+// worfy-prompt-privacy ticket 08: `agent.maskingTable` answers the real values behind the placeholders of a Session,
+// for the chat of a window on this Machine; it is the one `local` channel of the domain.
 import { z } from 'zod'
 import { attachmentSchema, attachmentSourceSchema, attachResultSchema, MAX_ATTACHMENTS } from '../agent/attachments'
 import { slashCommandSchema } from '../agent/commands'
@@ -39,7 +45,9 @@ import { agentEventEnvelope, openRequestEvent, permissionOptionIdSchema, queueSn
 import { mcpServerActionSchema, mcpServerRowSchema } from '../agent/mcp-status'
 import { questionPickSchema } from '../agent/questions'
 import { modelOptionSchema, sessionSettingsSchema, settingsChangeSchema } from '../agent/settings'
+import { MAX_SIDE_QUESTION } from '../agent/side-question'
 import { capabilitiesSchema } from '../vendors/capabilities'
+import { vendorIdSchema } from '../vendors/vendor'
 import { absolutePathSchema } from '../paths'
 import { eventChannel, invokeChannel } from './channels'
 
@@ -81,6 +89,26 @@ export const agentSend = invokeChannel(
   'write',
 )
 
+/**
+ * Asks a side question of the Session: answered from its conversation and kept out of it. `id` is the caller's, and
+ * comes back with the answer. `refused`: nothing was asked, and why; null: the answer comes as agent.sideAnswer.
+ */
+export const agentSideQuestion = invokeChannel(
+  'agent.sideQuestion',
+  z.object({ sessionId, id: z.string().min(1).max(100), question: z.string().max(MAX_SIDE_QUESTION) }),
+  z.object({ refused: z.string().nullable() }),
+  'project',
+  'write',
+)
+
+/** What came of a side question: the answer, or why there is none. Every window gets it; only the one that asked knows its `id`. */
+export const agentSideAnswer = eventChannel(
+  'agent.sideAnswer',
+  z.object({ sessionId, id: z.string(), answer: z.string().nullable(), error: z.string().nullable() }),
+  'project',
+  'read',
+)
+
 /** What main makes of each thing attached, in the order given: an attachment, or why it was refused. */
 const attachResults = z.object({ results: z.array(attachResultSchema) })
 
@@ -105,6 +133,18 @@ export const agentAttachPick = invokeChannel('agent.attachPick', z.object({ sess
 export const agentCommands = invokeChannel('agent.commands', z.object({ sessionId }), z.object({ commands: z.array(slashCommandSchema) }), 'project', 'read')
 
 export const agentInterrupt = invokeChannel('agent.interrupt', z.object({ sessionId }), z.object({ interrupted: z.boolean() }), 'project', 'write')
+
+/**
+ * «Move to background» (worfy-polish ticket 205): the foreground command or Subagent the tool call `toolUseId` runs
+ * goes on as a background task and the turn goes on. `refused`: nothing was moved, and why.
+ */
+export const agentMoveToBackground = invokeChannel(
+  'agent.moveToBackground',
+  z.object({ sessionId, toolUseId: z.string().min(1) }),
+  z.object({ refused: z.string().nullable() }),
+  'project',
+  'write',
+)
 
 /**
  * Restart of the hint line of a quiet turn (worfy-stuck-agents ticket 06): the turn is interrupted, the old
@@ -222,14 +262,31 @@ export const agentMcpAllowAll = invokeChannel(
 
 export const agentEvent = eventChannel('agent.event', agentEventEnvelope, 'project', 'read')
 
+/**
+ * The table "placeholder → value" of a Session's Masking (worfy-prompt-privacy ticket 08): the real values the chat
+ * of a window on this Machine shows in place of the placeholders its events carry. The Session is named as the
+ * Masking store keys it (src/main/masking/store.ts): its Vendor and the Vendor's id of it. `local`, so a Linked
+ * machine never reaches it (advisor's decision 5): neither the events nor any `project` channel carry a real value,
+ * and a chat on a Linked machine shows the placeholders. No values for a Session without a table.
+ */
+export const agentMaskingTable = invokeChannel(
+  'agent.maskingTable',
+  z.object({ vendor: vendorIdSchema, id: sessionId }),
+  z.object({ values: z.record(z.string(), z.string()) }),
+  'local',
+)
+
 declare module './channels' {
   interface IpcContract {
     'agent.start': typeof agentStart
     'agent.send': typeof agentSend
+    'agent.sideQuestion': typeof agentSideQuestion
+    'agent.sideAnswer': typeof agentSideAnswer
     'agent.attach': typeof agentAttach
     'agent.attachPick': typeof agentAttachPick
     'agent.commands': typeof agentCommands
     'agent.interrupt': typeof agentInterrupt
+    'agent.moveToBackground': typeof agentMoveToBackground
     'agent.restart': typeof agentRestart
     'agent.close': typeof agentClose
     'agent.list': typeof agentList
@@ -246,5 +303,6 @@ declare module './channels' {
     'agent.mcpAction': typeof agentMcpAction
     'agent.mcpAllowAll': typeof agentMcpAllowAll
     'agent.event': typeof agentEvent
+    'agent.maskingTable': typeof agentMaskingTable
   }
 }

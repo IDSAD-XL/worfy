@@ -143,9 +143,13 @@ async function expectInCorner(window: Page, under: 'toolbar' | 'session' = 'tool
   const top = above.y + above.height + (under === 'session' ? 8 + 32 : 0)
   expect(panel.y).toBeGreaterThanOrEqual(top)
   expect(panel.y).toBeLessThanOrEqual(top + 24)
-  // The right edge at the window's, with the margin the toasts keep (16 px).
-  expect(page.width - (panel.x + panel.width)).toBeGreaterThanOrEqual(0)
-  expect(page.width - (panel.x + panel.width)).toBeLessThanOrEqual(24)
+  // The right edge at the window's, with the margin the toasts keep (16 px). In the Orchestrator's Session view the
+  // Project panel, or its strip, stands at the window's edge, and the panel stands at the conversation's right edge,
+  // left of it (worfy-project-panel ticket 03).
+  const projectPanel = under === 'session' ? sessionViewOf(window).locator('[data-testid="project-panel"], [data-testid="project-panel-strip"]') : null
+  const edge = projectPanel !== null && (await projectPanel.count()) > 0 ? ((await projectPanel.first().boundingBox())?.x ?? page.width) : page.width
+  expect(edge - (panel.x + panel.width)).toBeGreaterThanOrEqual(0)
+  expect(edge - (panel.x + panel.width)).toBeLessThanOrEqual(24)
   expect(Math.abs(panel.width - 320)).toBeLessThanOrEqual(3)
 }
 

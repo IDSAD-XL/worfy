@@ -27,7 +27,7 @@ The quotes around `<ref>` are single: in double quotes the shell runs what stand
 **The Code story of the PR, after the Evidence lines and before the PR** — only with `workflow.finish:
 "pr-green-ci"` and when `"${CLAUDE_PLUGIN_ROOT}/bin/profile" -C <repo> --field code_stories.pr` prints `on`: write
 the story, run `"${CLAUDE_PLUGIN_ROOT}/bin/story-check"` on it until it is green, and commit it in the same PR
-(Silent mode: it stays in the Workflow folder). Without it `land` does not merge the PR.
+(Silent mode: it stays in the Workflow folder). Without it `land` does not merge the PR; the one exception (`code_stories.exempt_paths`) is in `story-pr.md`.
 Where the story lies, what it says and how it is checked: `story-pr.md` next to this file, which your definition names at its step 6.
 
 `workflow.finish: "pr-green-ci"` — a PR and a green step 5 (gate fast); after the PR you wait for nothing.

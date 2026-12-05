@@ -1,6 +1,6 @@
 ---
 name: orchestrator-rules
-description: The orchestrator rules a main session needs at one moment, not every turn — Quota (before a phase, and at the fifth file it edits itself), Long output (before a test suite, build, linter or `land` run, and before reading agent output), Ticket status (before `claim`, `block` or `done`), State file (at a phase boundary and at session end) and State file vs ADR. Use when the orchestrator rules name one of these sections.
+description: Use as the orchestrator to mark a ticket claimed, blocked or done, before a phase, at the fifth file you edit, before tests, lint, a build, `land` or agent output, at session end, to update the state file or choose it vs an ADR. Holds the orchestrator rules for each.
 ---
 
 # Orchestrator rules for their moment
@@ -30,6 +30,18 @@ when it needs interpretation — a large failure set to triage, a bisect, a flak
 
 Read `land` and agent output as a summary: one line per PR and the verdict. The log stays in its
 file, opened by path, never whole into context.
+
+**A wait goes into the background.** A command that waits — for CI (`gh run watch`, `gh pr checks
+--watch`), for a lock, `land --watch` — is a Bash call with `run_in_background: true`: end the turn, and
+the end of the command arrives as a notification. In the foreground it holds the turn, and the person's
+message waits with it. Without `run_in_background: true` the guard refuses the forms it knows (`gh run watch`, `gh pr checks --watch`,
+`watch … gh`, `land --watch`, a loop with `sleep` at a timeout over 2 minutes), and the rule holds for every
+other one. A background command gets 30 minutes; `timeout: 7200000` gives it 2 hours, the most. A wait
+prints at least once an hour or ends before: an Autopilot run stops on a background command silent for an hour. It reached its limit, or the session died while it waited (its
+background commands die with it) — start the same command again; a block that also merges or commits,
+only when the merge or the commit is not there yet. Codex has no such call, and a headless `claude -p`
+before Claude Code 2.1.292 stops a background command when its turn ends: there the command waits in
+the turn. The guard is silent in every version of `claude -p`.
 
 ## Ticket status
 

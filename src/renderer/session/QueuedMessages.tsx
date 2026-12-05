@@ -1,5 +1,6 @@
 import { attachmentLines } from '../../shared/agent/attachments'
 import { invoke } from '../ipc'
+import { MoveAllToBackground } from './MoveToBackground'
 import { writeAction } from '../projects/read-only'
 import { useReadOnly } from '../projects/useProjects'
 import type { ChatQueue } from './product-session'
@@ -10,7 +11,8 @@ import { removeQueuedMessage } from './queue-removals'
 // everything else until main delivers it — then it is an ordinary message at its place (a `prompt` event).
 // A queue held by Interrupt or a crash says «queued · held» and offers «Send queued»; × takes a message out,
 // as the queue chip of a plain Session's input field does (composer/Queue.tsx); the same IPC calls. A closed
-// Session sends nothing more: its messages say «not sent» and have no actions.
+// Session sends nothing more: its messages say «not sent» and have no actions. The first message that waits for a turn a
+// foreground command holds has «Move to background» (worfy-polish ticket 205).
 
 const LABELS: Record<ChatQueue['status'], string> = { queued: 'queued', held: 'queued · held', 'not-sent': 'not sent' }
 
@@ -22,9 +24,9 @@ function report(call: string) {
 
 /** The rows of the queue, oldest first; the Transcript puts them after its last row. */
 export function QueuedRows({ queue, sessionId }: { queue: ChatQueue; sessionId: string | null }) {
-  const rows = queue.items.map((item) => (
+  const rows = queue.items.map((item, index) => (
     <div key={`queued:${item.id}`} className="w-tr__item w-tr__item--you">
-      <QueuedMessage id={item.id} text={item.text} status={queue.status} sessionId={sessionId} />
+      <QueuedMessage id={item.id} text={item.text} status={queue.status} sessionId={sessionId} first={index === 0} />
     </div>
   ))
   if (queue.status === 'held' && sessionId !== null) {
@@ -37,7 +39,7 @@ export function QueuedRows({ queue, sessionId }: { queue: ChatQueue; sessionId: 
   return <>{rows}</>
 }
 
-function QueuedMessage({ id, text, status, sessionId }: { id: string; text: string; status: ChatQueue['status']; sessionId: string | null }) {
+function QueuedMessage({ id, text, status, sessionId, first }: { id: string; text: string; status: ChatQueue['status']; sessionId: string | null; first: boolean }) {
   const readOnly = useReadOnly()
   // The queue keeps a message as main will send it, attachment paths included; the bubble shows what was typed.
   const lines = attachmentLines(text)
@@ -57,6 +59,7 @@ function QueuedMessage({ id, text, status, sessionId }: { id: string; text: stri
         <span className="w-pmsg__queued" data-testid="product-queued-label">
           {LABELS[status]}
         </span>
+        {first && status === 'queued' ? <MoveAllToBackground className="w-pmsg__unqueue" /> : null}
         {status !== 'not-sent' && sessionId !== null ? (
           <button type="button" className="w-pmsg__unqueue" aria-label="Remove queued message" data-testid="product-queued-remove" {...writeAction(readOnly, remove)}>
             ×

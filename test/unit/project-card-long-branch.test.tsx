@@ -61,6 +61,28 @@ describe('a Project card on a long branch', () => {
   })
 })
 
+describe('a paused Project card on a long branch (worfy-polish ticket 183)', () => {
+  it('the chip is its mark alone, of a width of its own, outside the branch and the name: the name keeps its room', async () => {
+    const projects = await import('../../src/renderer/projects/useProjects')
+    projects.acceptProjectsState({ ...LIST, projects: [{ ...LANTERN, paused: true }, KETTLE], revision: 2 })
+    const { default: ProjectsSection } = await import('../../src/renderer/shell/sidebar/ProjectsSection')
+    render(<ProjectsSection />)
+    await waitFor(() => expect(screen.getAllByTestId('project-row')).toHaveLength(2))
+    const chip = screen.getByRole('img', { name: 'Paused' })
+    // A word of 47 px took the name to 0 px at the sidebar's default width of 264 px.
+    expect(chip.textContent).toBe('')
+    expect(chip.querySelector('svg')).not.toBeNull()
+    expect(chip.style.flex).toBe('0 0 auto')
+    expect(chip.style.padding).toBe('0px 3px')
+    expect(chip.title).toMatch(/^Paused/u)
+    const card = screen.getAllByTestId('project-row').find((row) => row.contains(chip))
+    expect(card?.querySelector('.w-row__label')?.textContent).toBe('lantern')
+    const branch = within(card as HTMLElement).getByText(LONG_BRANCH)
+    truncates(branch)
+    expect(branch.parentElement?.contains(chip)).toBe(false)
+  })
+})
+
 describe('the Project switcher on a long branch', () => {
   it('gives the branch at most half of the item, so the name keeps the rest; the tooltip names both', async () => {
     const projects = await import('../../src/renderer/projects/useProjects')

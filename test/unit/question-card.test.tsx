@@ -222,6 +222,45 @@ describe('the question card', () => {
     expect(within(card).getByTestId('question-preview').querySelector('h2')?.textContent).toBe('17')
   })
 
+  describe('with code blocks in a preview', () => {
+    const CODE = { ...LAYOUT, options: [{ ...LAYOUT.options[0]!, preview: 'Run:\n\n```sh\npnpm test\n```\n\nthen\n\n```sh\npnpm lint\n```' }, LAYOUT.options[1]!] }
+    let written: string[]
+    beforeEach(() => {
+      written = []
+      Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: (text: string) => (written.push(text), Promise.resolve()) } })
+    })
+    afterEach(() => void Reflect.deleteProperty(navigator, 'clipboard'))
+    const copies = (card: HTMLElement) => within(card).queryAllByRole('button', { name: 'Copy code' })
+
+    it('keeps the preview of the focused option, not chosen, while the focus goes to one Copy in it and on to the next', async () => {
+      const card = await renderCard([request([CODE])])
+      const preview = within(card).getByTestId('question-preview')
+      expect([document.activeElement, options(card)[0]!.dataset.chosen]).toEqual([options(card)[0], 'false'])
+      // The focus of a mouse press: it leaves the option, whose preview stood only for that focus, before the click.
+      for (const at of [0, 1]) {
+        const copy = copies(card)[at]!
+        act(() => copy.focus())
+        expect([copies(card)[at], document.activeElement]).toEqual([copy, copy])
+        await click(copy)
+      }
+      expect(written).toEqual(['pnpm test', 'pnpm lint'])
+      // Out of the preview: it shows what is picked, here nothing.
+      act(() => copies(card)[1]!.blur())
+      expect(preview.dataset.empty).toBe('true')
+    })
+
+    it('Enter on Copy submits nothing, with the question answered too', async () => {
+      const card = await renderCard([request([CODE])])
+      await click(options(card)[0]!)
+      act(() => copies(card)[0]!.focus())
+      await key(copies(card)[0]!, 'Enter')
+      expect(answered()).toEqual([])
+      // The question is answered: Enter on its option does submit.
+      await key(options(card)[0]!, 'Enter')
+      expect(answered()).toHaveLength(1)
+    })
+  })
+
   it('never takes the focus from the field the user types in', async () => {
     const field = document.createElement('textarea')
     document.body.append(field)

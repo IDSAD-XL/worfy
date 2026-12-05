@@ -312,7 +312,7 @@ export function ViewZone({ zone, views, withRail = false, sectionNames }: ViewZo
         orientation={zone === 'rail' ? 'vertical' : 'horizontal'}
         data-zone={zone}
         // The header's labels give way at 1400 px from four buttons on (shell.css).
-        data-count={placed.length}
+        data-many={placed.length >= 4 ? 'true' : undefined}
         data-drop-zone={drag === null ? undefined : gap === null ? 'on' : 'over'}
         inert={zone !== 'header' && focusMode}
         onDragOver={onDragOver}
