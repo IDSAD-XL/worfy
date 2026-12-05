@@ -1101,6 +1101,9 @@ describe('the counts of a Project in the window (worfy-ticket-path ticket 04, us
     }) as WorfyBridge['invoke']
     const Probe = await probe()
     const { unmount } = render(<Probe name="brief" />)
+    // The open goes out once the renderer is idle; the view leaves after it was sent, before main answered it.
+    await settle()
+    expect(order).toEqual(['ticketPath.open sent'])
     unmount()
     await settle()
     expect(order).toEqual(['ticketPath.open sent'])

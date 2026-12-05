@@ -806,7 +806,8 @@ function useEpicNodes({ projectId, layout }: NodeSourceContext): readonly Canvas
   // string: a new step of that agent changes no height; the line coming or going does.
   const agentLines = useTicketsWithAgentLine(projectId)
   // The returns of the paths main's reader has read (worfy-ticket-path ticket 04), as one string: `↺N` is wider than `↺`.
-  const read = useTicketReturns(projectId)
+  // Only once the workflow model is here: the reader's first pass stays off the Project's start.
+  const read = useTicketReturns(model ? projectId : undefined)
   const returns = useMemo(() => JSON.stringify(read), [read])
   const cards = useMemo<CardContext>(
     () => ({

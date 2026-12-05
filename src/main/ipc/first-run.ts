@@ -71,7 +71,7 @@ import { gettingStartedState } from '../getting-started/state'
 import { bundledHarnessDir, bundledHarnessVersion } from '../harness/bundled'
 import { harnessScriptEnv, recaptureForCheckAgain } from '../harness/script-env'
 import { harnessHomes, locateHarness, scriptEnv } from '../harness/locate'
-import { bridgeFile } from '../harness/status-line'
+import { limitsBridgeDeps } from '../harness/status-line-app'
 import { projectStore, runGit } from '../projects/store'
 import { claudeHome, dataRoot, harnessHome } from '../storage/paths'
 import { projectLayouts } from '../workflow/folder'
@@ -190,9 +190,6 @@ const loginEnv = async (): Promise<Env> => (await agentEnv()).env
 /** accountInfo() of a Claude Code process, as the sign-in check asks it, until `signal`: Settings → Plan asks the plan this way (src/main/ipc/plan-preset.ts). */
 export const askSignedInAccount = async (signal?: AbortSignal): Promise<AccountInfoLike> => accountInfo(await loginEnv(), signal)
 
-/** The Limits bridge of this build (worfy-windows ticket 13); a dev build has none of its own. */
-const limitsBridge = (): string | null => (app.isPackaged ? bridgeFile(process.platform, process.resourcesPath) : null)
-
 /**
  * The Update of this copy as the checks read it: the build version that runs, as the Update check names it
  * (src/main/ipc/update.ts, appRunning), and its build number (worfy-update ticket 14).
@@ -211,7 +208,8 @@ async function checks(): Promise<FirstRunReport> {
     legacyHarness: () => oldHarnessPresent(planOptions()),
     homes: { harnessHome: harnessHome(), claudeHome: claudeHome() },
     projects: () => projectProfiles(env),
-    limitsBridge: limitsBridge(),
+    limitsBridge: limitsBridgeDeps().bridge,
+    limitsBridgeSource: limitsBridgeDeps().source,
     update: updateDep,
     // The Codex sign-in (worfy-auth-check ticket 08).
     vendorRows: appVendorRows,
@@ -257,7 +255,7 @@ function appActions(): FirstRunActions {
     installHarness: (confirm) => appInstaller().install(confirm),
     projects: async () => projectProfiles(await loginEnv()),
     binDir: join(harnessHome(), 'plugin', 'bin'),
-    limits: { settingsFile: join(claudeHome(), 'settings.json'), bridge: limitsBridge(), platform: process.platform },
+    limits: limitsBridgeDeps(),
     githubAccount: {
       candidate: async (projectId) => {
         const project = (await githubProjects()).find((each) => each.id === projectId && each.repos.length > 0)

@@ -7,10 +7,12 @@ import { launchApp } from './helpers'
 
 // Masking in the input field (worfy-prompt-privacy ticket 06; the epic's spec, Seam 3) against the built app, on the
 // fake agent (test/fixtures/agent-scripts/turn.jsonl). WORFY_AGENT_LOG makes the fake agent write down each user
-// message as the driver gave it. The Project's Masking is off, as for every Project until ticket 09: the level comes
+// message as the driver gave it. The Project never chose, so its Masking is «Secrets» (ticket 09); a higher level comes
 // from the shield's menu, for the message only.
 // - A pasted log with a key: the shield counts it, Preview for the model shows the placeholder, and the driver gets
 //   the placeholder, never the key.
+// - A pasted dump of 300 characters or more opens the review sheet (ticket 07): the original and the text for the
+//   model side by side; Insert masked puts the placeholders in, and the driver gets them.
 // - Send as is on a masked piece gives the model that piece only; Mask on a selection hides it.
 // The values are made up, and the key is put together when the test runs: scripts/check-personal.mjs and GitHub push
 // protection would see a whole one in the file.
@@ -93,12 +95,12 @@ async function chooseLevel(window: Page, view: Locator, level: number, name: str
   const menu = window.getByTestId('masking-menu')
   await menu.getByRole('slider', { name: 'Masking level' }).fill(String(level))
   await expect(menu.getByTestId('masking-level')).toHaveText(name)
-  await expect(menu.getByTestId('masking-scope')).toHaveText('This message only; the Project keeps Off')
+  await expect(menu.getByTestId('masking-scope')).toHaveText('This message only; the Project keeps Secrets')
   await window.keyboard.press('Escape')
   await expect(menu).toHaveCount(0)
 }
 
-test('a pasted log with a key: the shield counts it, the preview and the driver get the placeholder (worfy-prompt-privacy 06)', async () => {
+test('a pasted log with a key: the shield counts it, the preview and the driver get the placeholder (worfy-prompt-privacy 06, 09)', async () => {
   const launched = await launchApp({ env: { WORFY_DATA_DIR: dataDir, WORFY_CLAUDE_HOME: claudeHome, WORFY_AGENT_SCRIPT: 'turn', WORFY_AGENT_LOG: log } })
   try {
     const { window } = launched
@@ -107,7 +109,14 @@ test('a pasted log with a key: the shield counts it, the preview and the driver 
     // The shield sits on Send with no number while nothing is masked.
     await expect(view.getByTestId('masking-shield')).toBeVisible()
     await expect(view.getByTestId('masking-count')).toHaveCount(0)
-    await chooseLevel(window, view, 1, 'Secrets')
+    // The Project never chose: it goes by «Secrets» (ticket 09), and the menu says what Masking does not cover.
+    await view.getByTestId('masking-shield').click()
+    const levelMenu = window.getByTestId('masking-menu')
+    await expect(levelMenu.getByTestId('masking-level')).toHaveText('Secrets')
+    await expect(levelMenu.getByTestId('masking-scope')).toHaveText('As the Project settings say')
+    await expect(levelMenu.getByTestId('masking-limits')).toContainText('Masking does not cover what the agent reads itself')
+    await window.keyboard.press('Escape')
+    await expect(levelMenu).toHaveCount(0)
 
     await paste(window, LOG)
     await expect(field).toHaveValue(/‹API_KEY_1›/u)
@@ -127,6 +136,42 @@ test('a pasted log with a key: the shield counts it, the preview and the driver 
     const [sent] = messages()
     expect(sent).toContain('token ‹API_KEY_1› rejected')
     expect(sent).not.toContain(KEY)
+  } finally {
+    await launched.close()
+  }
+})
+
+test('a pasted dump of 300 characters or more opens the review sheet; Insert masked puts the placeholders in (worfy-prompt-privacy 07)', async () => {
+  const launched = await launchApp({ env: { WORFY_DATA_DIR: dataDir, WORFY_CLAUDE_HOME: claudeHome, WORFY_AGENT_SCRIPT: 'turn', WORFY_AGENT_LOG: log } })
+  try {
+    const { window } = launched
+    const view = await openOrchestrator(window)
+    const field = view.getByLabel('Message Orchestrator', { exact: true })
+    await chooseLevel(window, view, 2, 'Secrets + contacts')
+
+    const dump = [' id | email                     | detail', '----+---------------------------+-------', `  1 | ${EMAIL} | ${KEY}`, '(1 row)', ...Array.from({ length: 8 }, (_, row) => `2026-12-01 12:00:0${row} INFO sync step ${row} done`)].join('\n')
+    expect(dump.length).toBeGreaterThanOrEqual(300)
+    await paste(window, dump)
+    const sheet = window.getByRole('dialog', { name: 'Review the paste' })
+    await expect(sheet).toBeVisible()
+    await expect(field).toHaveValue('')
+    await expect(sheet.getByTestId('masking-sheet-original')).toContainText(KEY)
+    await expect(sheet.getByTestId('masking-sheet-model')).toContainText('‹API_KEY_1›')
+    await expect(sheet.getByTestId('masking-sheet-model')).toContainText('‹EMAIL_1›')
+    await expect(sheet.getByTestId('masking-sheet-model')).not.toContainText(KEY)
+    await expect(sheet.getByTestId('masking-sheet-category-secrets')).toContainText('1')
+    await sheet.getByRole('button', { name: 'Insert masked' }).click()
+    await expect(sheet).toHaveCount(0)
+    await expect(field).toHaveValue(/‹EMAIL_1› \| ‹API_KEY_1›/u)
+    await expect(field).not.toHaveValue(new RegExp(KEY, 'u'))
+    await expect(view.getByTestId('masking-count')).toHaveText('2')
+
+    await field.press('Enter')
+    await expect.poll(() => messages().length).toBe(1)
+    const [sent] = messages()
+    expect(sent).toContain('‹EMAIL_1› | ‹API_KEY_1›')
+    expect(sent).not.toContain(KEY)
+    expect(sent).not.toContain(EMAIL)
   } finally {
     await launched.close()
   }

@@ -151,10 +151,122 @@
   border-bottom: 1px dashed var(--border-strong);
 }
 
+/* The boundary hints of the field (Masking.tsx, ticket 09): a pasted image, a file named with @. */
+.w-masking__boundary {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  padding: var(--space-1) var(--space-2) 0;
+  overflow-wrap: anywhere;
+}
+
+.w-masking__limits {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+
 .w-masking__preview-text {
   max-height: 160px;
   margin: 0;
   overflow: auto;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
+}
+
+/* The review sheet of a long paste (MaskingSheet.tsx, ticket 07; variant B of the prototype): a modal window of the kit
+   (theme/kit/Dialog.tsx), the categories at the side, the original and the text for the model side by side. Its
+   border and shadow are the Settings window's (settings/settings.css): in the dark theme no shadow, the border alone. */
+.w-masking__sheet {
+  display: flex;
+  flex-direction: column;
+  width: min(1100px, calc(100vw - 40px));
+  height: min(560px, calc(100vh - 80px));
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-popover);
+  background: var(--surface);
+  color: var(--text);
+  box-shadow: var(--shadow-node);
+}
+
+.w-masking__sheet-top,
+.w-masking__sheet-bottom {
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-2);
+}
+
+.w-masking__sheet-top {
+  border-bottom: 1px solid var(--border);
+}
+
+.w-masking__sheet-bottom {
+  justify-content: flex-end;
+  border-top: 1px solid var(--border);
+}
+
+.w-masking__sheet-bottom > .w-masking__note {
+  margin-right: auto;
+}
+
+.w-masking__sheet-mid {
+  display: grid;
+  flex: 1;
+  grid-template-columns: 160px minmax(0, 1fr) minmax(0, 1fr);
+  min-height: 0;
+}
+
+.w-masking__sheet-side {
+  padding: var(--space-2);
+  overflow: auto;
+  border-right: 1px solid var(--border);
+}
+
+.w-masking__sheet-pane {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  min-width: 0;
+  min-height: 0;
+  padding: var(--space-2);
+}
+
+.w-masking__sheet-pane + .w-masking__sheet-pane {
+  border-left: 1px solid var(--border);
+}
+
+.w-masking__sheet-text {
+  flex: 1;
+  margin: 0;
+  overflow: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+/* A value found in the original: filled while its category is on for this paste, outlined while it is off. */
+.w-masking__found {
+  border-radius: 3px;
+  background: none;
+  color: inherit;
+  outline: 1px dashed var(--border-strong);
+}
+
+.w-masking__found[data-on='true'] {
+  background: var(--blocked-bg);
+  color: var(--blocked-text);
+  outline: none;
+}
+
+.w-masking__action--primary {
+  border-color: var(--primary);
+  background: var(--primary);
+  color: var(--primary-text);
+}
+
+.w-masking__action:disabled {
+  opacity: 0.6;
+  cursor: default;
 }

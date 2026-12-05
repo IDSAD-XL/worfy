@@ -38,8 +38,8 @@ import { closeSync, mkdirSync, openSync, readFileSync, readSync, statSync, write
 import { basename, dirname, join } from 'node:path'
 import { ticketNumber } from '../../../shared/actions/render-template'
 import type { Attachment } from '../../../shared/agent/attachments'
-import { enabledCategories } from '../../../shared/masking/categories'
-import { maskText, type MaskingSettings } from '../../../shared/masking/engine'
+import { CATEGORIES, enabledCategories, exactlyCategories, type MaskingCategory } from '../../../shared/masking/categories'
+import { maskText, type MaskedValue, type MaskingSettings } from '../../../shared/masking/engine'
 import { PLACEHOLDER, PlaceholderTable } from '../../../shared/masking/placeholders'
 import type { VendorId } from '../../../shared/vendors/vendor'
 import type { MaskedSession, MaskingStore } from '../../masking/store'
@@ -76,6 +76,21 @@ export interface SessionMasking {
 
 /** The level, categories and mode the shield's menu chose for one message (ticket 06), in place of the Project's. */
 export type MaskingOverride = Required<Pick<MaskingSettings, 'level' | 'mode'>> & Pick<MaskingSettings, 'categories'>
+
+/** A value of a long paste the review sheet shows (ticket 07): where it stands in the paste, and its category. */
+export interface ReviewedValue {
+  start: number
+  end: number
+  category: MaskingCategory
+}
+
+/** What the review sheet of a long paste shows (review). */
+export interface PasteReview {
+  /** The values of every category, the Project's own words included. */
+  found: ReviewedValue[]
+  /** The values of the chosen categories, each with the placeholder a paste by them now gives it. */
+  planned: (ReviewedValue & { placeholder: string })[]
+}
 
 /** The person's choices for one message of the input field (ticket 06). */
 export interface MessageMasking {
@@ -148,19 +163,24 @@ const NEVER_A_COMMAND: ReadonlySet<string> = new Set(['secrets', 'finance'])
  * whose leading slash command's name is kept, but never a secret or a finance value in it (`/x:<key>`).
  */
 function maskAround(text: string, keep: ReadonlySet<string>, settings: MaskingSettings, table: PlaceholderTable, command: boolean): string {
-  const { found } = maskText(text, { ...settings, mode: 'detect' }, table)
-  if (settings.mode === 'detect' || found.length === 0) return text
-  const spans = keptSpans(text, keep)
-  const slash = command ? SLASH_COMMAND.exec(text) : null
-  const inCommand = (value: { end: number; category: string }): boolean => slash !== null && value.end <= slash[0].length && !NEVER_A_COMMAND.has(value.category)
+  if (settings.mode === 'detect') return text
   let masked = ''
   let from = 0
-  for (const value of found) {
-    if (inCommand(value) || spans.some(([start, end]) => start <= value.start && value.end <= end)) continue
+  for (const value of valuesAround(text, keep, settings, table, command)) {
     masked += text.slice(from, value.start) + table.placeholderFor(value.type, value.value)
     from = value.end
   }
   return masked + text.slice(from)
+}
+
+/** The values of `text` maskAround masks by `settings`, in text order: the found ones a kept span leaves alone left out. */
+function valuesAround(text: string, keep: ReadonlySet<string>, settings: MaskingSettings, table: PlaceholderTable, command: boolean): MaskedValue[] {
+  const { found } = maskText(text, { ...settings, mode: 'detect' }, table)
+  if (found.length === 0) return found
+  const spans = keptSpans(text, keep)
+  const slash = command ? SLASH_COMMAND.exec(text) : null
+  const inCommand = (value: { end: number; category: string }): boolean => slash !== null && value.end <= slash[0].length && !NEVER_A_COMMAND.has(value.category)
+  return found.filter((value) => !inCommand(value) && !spans.some(([start, end]) => start <= value.start && value.end <= end))
 }
 
 /** The UTF-16 encoding a file's BOM names (FF FE: little-endian, as Windows PowerShell 5 `>` writes; FE FF: big). */
@@ -495,6 +515,22 @@ export class SessionMasker {
     const table = PlaceholderTable.restore(this.tableFor(id).snapshot())
     const masked = revealIn(settings === null ? text : maskAround(text, this.keep, settings, table, true), choice.reveal, table)
     return this.modelLineFor(masked, [], choice.override)
+  }
+
+  /**
+   * The review sheet of a long paste (ticket 07): the values of `text` of every category, where each stands, and those
+   * of `categories` with the placeholder paste(text, id, exactlyCategories(categories)) gives each now. As the paste,
+   * the Project's own words count and its kept names stay; a copy of the table takes the values: nothing is written.
+   */
+  review(text: string, id: string | null, categories: readonly MaskingCategory[]): PasteReview {
+    const table = PlaceholderTable.restore(this.tableFor(id).snapshot())
+    const all = this.settingsNow(exactlyCategories(CATEGORIES))
+    const chosen = this.settingsNow(exactlyCategories(categories))
+    const place = ({ start, end, category }: MaskedValue): ReviewedValue => ({ start, end, category })
+    return {
+      found: all === null ? [] : valuesAround(text, this.keep, all, table, false).map(place),
+      planned: chosen === null ? [] : valuesAround(text, this.keep, chosen, table, false).map((value) => ({ ...place(value), placeholder: table.placeholderFor(value.type, value.value) })),
+    }
   }
 
   /** The real values of the Session's table, by placeholder: what the input field shows of a masked piece. */

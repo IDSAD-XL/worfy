@@ -8,6 +8,8 @@
 // - A click on a placeholder: Send as is puts it on the message's list of placeholders sent as is; Always mask asks
 //   main to put the value on the own word list. A selection: Mask gives it a placeholder, wherever it stands.
 // - Preview for the model shows main's answer for the field's text and choices.
+// - The boundary hints (ticket 09): the shield's menu says what Masking does not cover; a pasted image and a file named
+//   with `@` each get their line under the attachments.
 // The keys are put together when the test runs: scripts/check-personal.mjs would see a whole one in the file.
 import { act, fireEvent, render, screen, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -58,6 +60,9 @@ function answer(channel: string, input: Record<string, unknown>): unknown {
       const choice = (input.masking ?? {}) as MessageMaskingChoice
       return { text: `for the model: ${masked(input.text as string, choice.override ?? project, PlaceholderTable.restore(table.snapshot()), choice.reveal)}` }
     }
+    case 'agent.attach':
+      // A pasted image, taken as main takes it (src/main/agent/attachments.ts): a chip of kind image.
+      return { results: [{ ok: true, attachment: { kind: 'image', name: 'image.png', mediaType: 'image/png', size: 4, data: 'iVBORw==' } }] }
     default:
       throw new Error(`no ${channel}`)
   }
@@ -271,6 +276,62 @@ describe('a paste main has not answered yet', () => {
     })
     await vi.waitFor(() => expect(field.value).toBe(`see ${LOG.replace(KEY, '‹API_KEY_1›')}!`))
     expect(field.value).not.toContain(KEY)
+  })
+})
+
+// The boundary hints (worfy-prompt-privacy ticket 09, advisor's decision 8): what Masking does not cover, said where it
+// matters — in the shield's menu, under a pasted image, and for a file the prompt names with `@`.
+describe('the boundary hints', () => {
+  const boundary = () => screen.queryByTestId('masking-boundary')?.textContent ?? null
+
+  it("the shield's menu says Masking does not cover what the agent reads itself, and that it can miss things", async () => {
+    await mount()
+    await act(async () => {
+      fireEvent.click(screen.getByTestId('masking-shield'))
+    })
+    const menu = await screen.findByTestId('masking-menu')
+    const limits = within(menu).getByTestId('masking-limits')
+    expect(limits.textContent).toContain('Masking does not cover what the agent reads itself')
+    expect(limits.textContent).toContain('Masking can miss things')
+  })
+
+  it('a pasted image in the field shows «Images are not checked»; with the image removed the hint goes', async () => {
+    const { field } = await mount()
+    expect(boundary()).toBeNull()
+    const image = new File([new Uint8Array([137, 80, 78, 71])], '', { type: 'image/png' })
+    await act(async () => {
+      fireEvent.paste(field, { clipboardData: { files: [image], types: ['Files'], getData: () => '' } })
+    })
+    await vi.waitFor(() => expect(screen.getByTestId('attachment-chip')).toBeTruthy())
+    expect(boundary()).toContain('Images are not checked')
+    await act(async () => {
+      fireEvent.click(screen.getByTestId('attachment-remove'))
+    })
+    expect(boundary()).toBeNull()
+  })
+
+  it('a file named with @ shows that the agent reads it itself, without Masking; an email or a bare @name does not', async () => {
+    const { field } = await mount()
+    await act(async () => {
+      fireEvent.change(field, { target: { value: `write to ${EMAIL}, ask @anna. and look at @team` } })
+    })
+    expect(boundary()).toBeNull()
+    await act(async () => {
+      fireEvent.change(field, { target: { value: 'why does @src/config/prod.env fail? see @README.md.' } })
+    })
+    const hint = boundary()
+    // The full stop that ends the sentence is not part of the name.
+    expect(hint).toContain('reads @src/config/prod.env, @README.md itself, without Masking')
+    expect(hint).not.toContain('Images')
+  })
+
+  it('with Masking off for the message nothing is checked, and no hint is shown', async () => {
+    project = { level: 'off', mode: 'mask' }
+    const { field } = await mount()
+    await act(async () => {
+      fireEvent.change(field, { target: { value: 'look at @src/config/prod.env' } })
+    })
+    expect(boundary()).toBeNull()
   })
 })
 

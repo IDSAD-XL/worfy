@@ -125,6 +125,27 @@
   background: var(--blocked-bg);
   color: var(--blocked-text);
 }
+/* The flag as the button of the popover «path» (TicketPath.tsx): the same mark, pressable. Longhands, not `font`: the
+   shorthand would undo the flag's 14 px line. Hover keeps the colours (their contrast) and rings the mark. */
+.w-stepper__flag--button {
+  border: 0;
+  font-family: inherit;
+  font-size: inherit;
+  font-weight: inherit;
+  cursor: pointer;
+}
+.w-stepper__flag--button:hover {
+  box-shadow: inset 0 0 0 1px currentColor;
+}
+/* The path button of a Ticket in Done whose path is not read: `↺` in the colours of done, not of rework. */
+.w-stepper__flag--path {
+  background: var(--done-bg);
+  color: var(--done-text);
+}
+.w-stepper__flag--button:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
 .w-stepper__flag--blocked {
   background: var(--blocked-bg);
   color: var(--blocked-text);

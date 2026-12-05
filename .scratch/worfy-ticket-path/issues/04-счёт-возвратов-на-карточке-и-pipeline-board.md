@@ -1,7 +1,8 @@
 # 04 — Счёт возвратов: `↺N` на карточке Ticket-а и `Rework ×N` на Pipeline board
 
 Type: task
-Status: claimed 2026-12-04T22:50Z
+Status: done 2026-12-05T05:53Z
+PR: #2637
 Branch: worfy-ticket-path/04
 Blocked by: 01, 03
 Source: [spec.md](../spec.md), «Ticket-ы», 4; «Решение», пункт 2; «Решения по реализации» («Карточка»); «Решения по
@@ -37,12 +38,16 @@ Orchestrator-а](../../../docs/product/affectui/для-orchestrator-а-worfy-tic
 
 - [ ] Component test-ы: `↺N` на карточке с числом возвратов; `Rework ×N` на Pipeline board; до чтения пути — `↺`.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/ticket-card.test.tsx test/unit/epic-layout.test.ts test/unit/epic-canvas.test.tsx test/unit/epics-ui.test.tsx test/unit/epic-node-memo.test.tsx test/unit/ticket-path.test.ts test/unit/pipeline-board.test.tsx test/unit/ticket-stepper.test.tsx test/unit/epic-returns.test.ts test/unit/epic-returns-action.test.tsx test/contract/ticket-path-ipc.test.ts test/contract/ticket-path-reader.test.ts test/contract/epic-returns.test.ts test/contract/flight-recorder-night-returns.test.ts test/contract/main-thread-budget.test.ts` exit 0 · mac - · a67bf697f0b5acaa0bfb1bfe95ba405abf12bd1a
+  - evidence: review pass · PR #2637 · - - · b8a707a7742deb1d34362f940f739d07b9c0cb5c
 - [ ] Test высоты: карточка с `↺12` не обрезает флаг и не меняет высоту у Ticket-а без возвратов.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/ticket-card.test.tsx test/unit/epic-layout.test.ts test/unit/epic-canvas.test.tsx test/unit/epics-ui.test.tsx test/unit/epic-node-memo.test.tsx test/unit/ticket-path.test.ts test/unit/pipeline-board.test.tsx test/unit/ticket-stepper.test.tsx test/unit/epic-returns.test.ts test/unit/epic-returns-action.test.tsx test/contract/ticket-path-ipc.test.ts test/contract/ticket-path-reader.test.ts test/contract/epic-returns.test.ts test/contract/flight-recorder-night-returns.test.ts test/contract/main-thread-budget.test.ts` exit 0 · mac - · a67bf697f0b5acaa0bfb1bfe95ba405abf12bd1a
+  - evidence: review pass · PR #2637 · - - · b8a707a7742deb1d34362f940f739d07b9c0cb5c
 - [ ] axe без нарушений; число возвратов есть в подписи.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/ticket-card.test.tsx test/unit/epic-layout.test.ts test/unit/epic-canvas.test.tsx test/unit/epics-ui.test.tsx test/unit/epic-node-memo.test.tsx test/unit/ticket-path.test.ts test/unit/pipeline-board.test.tsx test/unit/ticket-stepper.test.tsx test/unit/epic-returns.test.ts test/unit/epic-returns-action.test.tsx test/contract/ticket-path-ipc.test.ts test/contract/ticket-path-reader.test.ts test/contract/epic-returns.test.ts test/contract/flight-recorder-night-returns.test.ts test/contract/main-thread-budget.test.ts` exit 0 · mac - · a67bf697f0b5acaa0bfb1bfe95ba405abf12bd1a
+  - evidence: review pass · PR #2637 · - - · b8a707a7742deb1d34362f940f739d07b9c0cb5c
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0; `ci-ok` зелёный на head PR.
   - evidence: test-run pass · `pnpm lint && pnpm typecheck` exit 0 · mac - · a67bf697f0b5acaa0bfb1bfe95ba405abf12bd1a
+  - evidence: ci-check pass · https://github.com/IDSAD-XL/worfy/actions/runs/47464804541/job/145511832889 · ci - · b8a707a7742deb1d34362f940f739d07b9c0cb5c
 
 ## Итог
 

@@ -179,3 +179,35 @@ describe('Preview for the model', () => {
     expect(b.masker.forDriver(pasted, [], null)).toBe(`${pasted}\n\n${MODEL_LINE}`)
   })
 })
+
+describe('the review sheet of a long paste (worfy-prompt-privacy ticket 07)', () => {
+  it('finds the values of every category with their places, and plans the placeholders of the chosen ones, writing nothing', () => {
+    const b = bench({ level: 'secrets', ownWords: ['Nightjar'] })
+    b.masker.paste(`old ${OTHER_KEY}`, null)
+    const before = b.masker.values(null)
+    const text = `ask Nightjar: key ${KEY} for ${EMAIL} in ${CWD}`
+    const review = b.masker.review(text, null, ['contacts', 'ownWords'])
+    const at = (value: string) => ({ start: text.indexOf(value), end: text.indexOf(value) + value.length })
+    // Every category, the Project's own words included; the Project's own folder is kept, as the send keeps it.
+    expect(review.found).toEqual([
+      { ...at('Nightjar'), category: 'ownWords' },
+      { ...at(KEY), category: 'secrets' },
+      { ...at(EMAIL), category: 'contacts' },
+    ])
+    // The chosen categories only, numbered after what the table holds: the paste then gives the same placeholders.
+    expect(review.planned).toEqual([
+      { ...at('Nightjar'), category: 'ownWords', placeholder: '‹WORD_1›' },
+      { ...at(EMAIL), category: 'contacts', placeholder: '‹EMAIL_1›' },
+    ])
+    expect(b.masker.values(null)).toEqual(before)
+    const override = { level: 'off', categories: { contacts: true, ownWords: true }, mode: 'mask' } as const
+    expect(b.masker.paste(text, null, override)).toBe(`ask ‹WORD_1›: key ${KEY} for ‹EMAIL_1› in ${CWD}`)
+  })
+
+  it('plans nothing when no category is chosen, and still finds', () => {
+    const b = bench({ level: 'secrets' })
+    const review = b.masker.review(`key ${KEY}`, null, [])
+    expect(review.planned).toEqual([])
+    expect(review.found).toEqual([{ start: 4, end: 4 + KEY.length, category: 'secrets' }])
+  })
+})

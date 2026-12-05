@@ -191,3 +191,12 @@ Code: `src/main/ipc/results.ts:30-34` · key lines: 30, 32, 34
 3. Почему `git log` не запускается на изменение файла Card-а?
    - Ответ: времена из истории хранятся по commit-у main; пока main на том же commit-е, берутся сохранённые.
    - Строки: `src/main/results/sources.ts:241`, `src/main/results/sources.ts:243`
+
+## 9. Что нашёл review и что осталось
+
+> VERIFIED
+>
+> Narrow check of a main update (not a review round), head 6307c6c88: a merge of main (209280b98, which carries the macOS Epic header fix #2646) into the round-4 head c8c0fe0b3. The merge changes none of the PR's own files (git diff c8c0fe0b3 6307c6c88 on the PR's file list is empty). The round-4 verdict stands; the red of land 670 (epic-frame.spec.ts:858, node-kinds.spec.ts:109 on macOS) came from main and is fixed there by #2646.
+>
+> Review depth: medium — ticket «Кто:» line
+> Review tokens: not measured

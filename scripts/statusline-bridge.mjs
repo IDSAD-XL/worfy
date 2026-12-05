@@ -17,9 +17,11 @@
 // so to its own status line setup agent ("the command is executed through Git Bash") — or, without
 // Git Bash, the default shell of Node.
 //
-// In the .app it sits next to its entry Contents/Resources/statusline-bridge.sh, which the user's
-// `statusLine` names (electron-builder.yml): worfy points `statusLine` at it only through the Harness
-// migration form, after the user agrees (ADR-0040, ADR-0047). worfy only reads statusline-limits.json.
+// It sits next to its entry statusline-bridge.sh: in the .app in Contents/Resources (electron-builder.yml),
+// and in the Harness home, where worfy copies both and which the user's `statusLine` names, so the
+// status line works without the app (worfy-harness-standalone ticket 04). worfy points `statusLine` at
+// it only after the user agrees: the Harness migration form or "Set up…" of "Limits from terminal"
+// (ADR-0040, ADR-0047). worfy only reads statusline-limits.json.
 //
 // Without an argument it prints nothing. It writes nothing but that one file per folder, only into
 // a folder that exists (worfy has run), needs nothing but Node (no jq), and never fails the status

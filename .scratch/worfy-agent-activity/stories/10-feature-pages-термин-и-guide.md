@@ -109,3 +109,26 @@ Popover у кольца context meter: из чего состоит контек
    - Ответ: только когда строка появляется или уходит; новый шаг высоту не меняет, место в 20 пикселей есть лишь у
      карточки со строкой.
    - Строки: `docs/features/epic-frames.md:35`, `docs/features/epic-frames.md:36`
+
+## 6. Что нашёл review и что осталось
+
+> VERIFIED
+>
+> Round 1 of worfy-agent-activity 10 (feature pages EN and RU — Sessions, Product Session, Epic frames —, the terms Status line and Context Map in CONTEXT.md, the Guide topic Sessions), head 4311e58bd, two lenses (claims against the code, docs consistency). No high or med finding.
+>
+> Every added sentence about behaviour matches the code: the window clock once a second (window-clock.ts:6,19–25); `· N s` then `· N min` (format.ts:86–89) and the Product Session's «4 s», «1 m 15 s» with no second line in its chat (AdvisorStatus.tsx:12–15, Transcript.tsx:1009); the line on a Ticket card under its title, the newest step wins with `+N`, none for a Session worfy does not run, the card 20 px taller (TicketNode.tsx:259–262, ticket-agent-line.ts:64–66,105–110, ticket-card.ts:84); getContextUsage({ detail: 'summary' }) after `result` and after compaction, the five largest items (vendors/claude/session.ts:588,602,651; events.ts:509); Codex gives a total only and its Subagent call is `collabAgentToolCall`, no status line (codex/items.ts:145–151,176; subagents.ts:30); the store limits 5000/100/20 (store.ts:70,73,80). EN and RU twins say the same in every part the diff edits. No personal path or other project's name (check-personal exit 0).
+>
+> Named choices accepted: no new test (docs and Guide JSON only); ru/product-session.md header b845a725 shows the real lag (32 commits) instead of hiding it; ru/epic-frames.md `same-pr` is true; topic.json sources left so guide-lag keeps showing the lag; masking of the status line text, ru/workflow.md and ru/sessions.md lag left for later.
+>
+> Noted (low): CONTEXT.md:324–326 — say in `_Avoid_` that Claude Code's own `statusLine` (a Limits source, Guide sessions «How it works» text[2], transcripts-and-usage.md:273–284) is another thing; sessions.md:452 and the Guide «left before autocompact» only when autocompact is on (context-map.ts:47); ru/sessions.md misses `cache` in the data-flow list (pre-existing).
+>
+> Commands (reviewers, head 4311e58bd): pnpm install --frozen-lockfile exit 0; node scripts/check-feature-docs.mjs exit 0; node scripts/feature-docs-lag.mjs exit 0; vitest-electron guide-content exit 0; pnpm lint exit 0.
+>
+> Review depth: medium — ticket «Кто:» line
+> Review tokens: 226732
+
+Code: `CONTEXT.md:324-324` · key lines: 324
+
+```md
+**Status line**:
+```

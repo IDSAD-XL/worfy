@@ -328,7 +328,8 @@ replaces each value the Masking finds with its placeholder (`‹API_KEY_1›`) i
 draft hold placeholders, never the value. What the person types while main masks a paste stays, after the pasted text.
 A shield sits on the Send button, a badge over its corner that takes no room of the send group, with the count of
 masked values in the field, a value once, and no number while nothing is masked. Its menu holds the level slider, the
-categories with their counts, Detect only and Preview for the model. The level, categories and mode chosen there apply
+categories with their counts, Detect only and Preview for the model, and ends with two lines: «Masking does not cover
+what the agent reads itself» and «Masking can miss things». The level, categories and mode chosen there apply
 to this message only — its pastes, its send and the line for the model — and never change the Project's settings; after
 the send the field goes by the Project's settings again. Preview for the model shows over the field the text exactly as
 the driver would get it, the line for the model included. A click inside a placeholder opens its menu: "Send as is"
@@ -340,7 +341,22 @@ Project's own word list; the menu names its category. A selection offers "Mask":
 placeholder of its own (`‹SECRET_n›`) wherever it stands in the field outside a placeholder; a selection that starts or
 ends inside a placeholder offers nothing. All of it goes through `local` channels: a window of a Linked machine has no
 shield and pastes as before, and `agent.send` refuses its Masking choices. Session.send still masks the whole message,
-typed text too, by the Project's settings or the shield's choice for it.
+typed text too, by the Project's settings or the shield's choice for it. While the message's Masking turns a category
+on, a line under the attachments says what it does not check: «Images are not checked» for an attached image, and «The
+agent reads @… itself, without Masking» for the files the text names with `@` (a word with a `/` or a file extension
+after `@`). What Masking hides and what it leaves: [Masking](masking.md).
+
+**Review sheet of a long paste.** A pasted text of 300 characters or more — a dump, a report — does not go into the
+field at once while the message's Masking turns a category on: a review sheet opens, a modal window. On the left
+stands the original with every value Masking finds marked, of every category, the Project's own words included; on the
+right, the text the model gets; at the side, the categories found with their counts. A category turned off or on there
+counts for this paste only, and the right side follows it. "Insert masked" puts the paste in masked by the sheet's
+categories; a value the send would mask but the sheet left open goes in as a placeholder sent as is, so the model gets
+the value and the field still holds no real value. "Insert as is" is the same with every category off: the model gets
+the original. The focus and Enter go to "Insert masked" in Mask and to "Insert as is" in Detect only. While the sheet
+is open the field takes no typing, and the paste goes in place of the selection it was pasted over. "Cancel", Esc or
+a click outside the window puts nothing in, also while main is still masking the paste; Esc never interrupts a busy
+agent then. A shorter paste goes into the field masked at once, with no sheet.
 
 **Comments on quotes.** In the Session view, text selected inside one agent answer, of Claude Code or Codex, can be
 commented on. A button next to the selection says "Comment ⇧⌘M"; a right click (a two-finger click on a trackpad) opens
@@ -673,7 +689,7 @@ for a process also asks the system.
 | Renderer store, the join of past and live events | `src/renderer/session/store.ts` |
 | Cards | `src/renderer/session/PermissionCard.tsx`, `src/renderer/session/QuestionCard.tsx` |
 | Items under the input field, found by glob | `src/renderer/session/composer/` |
-| Masking in the input field: the shield, its menu, a masked piece's menu, the preview; Send as is opened for the driver only | `src/renderer/session/composer/Masking.tsx`, `src/renderer/session/composer/masking-input.ts`, `src/main/agent/session/masking.ts`, `src/main/agent/session.ts`, `src/main/ipc/agent.ts` |
+| Masking in the input field: the shield, its menu, a masked piece's menu, the preview, the review sheet of a long paste; Send as is opened for the driver only | `src/renderer/session/composer/Masking.tsx`, `src/renderer/session/MaskingSheet.tsx`, `src/renderer/session/composer/masking-input.ts`, `src/main/agent/session/masking.ts`, `src/main/agent/session.ts`, `src/main/ipc/agent.ts` |
 | Nodes | `src/renderer/canvas/nodes/SessionNode.tsx`, `src/renderer/canvas/nodes/OrchestratorNode.tsx`, `src/renderer/canvas/overlays/SessionNodes.tsx` |
 | Autocompact settings | `src/renderer/settings/SessionsSection.tsx`, `src/shared/settings/app-settings.ts` |
 | Notifications | `src/main/notify.ts`, `src/renderer/session/notification-target.ts` |

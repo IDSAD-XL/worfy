@@ -63,6 +63,7 @@ import {
   agentMaskPaste,
   agentMaskPiece,
   agentMaskPreview,
+  agentMaskReview,
   agentMcp,
   agentMcpAction,
   agentMcpAllowAll,
@@ -402,6 +403,11 @@ export function agentHandlers(
     defineHandler(agentMaskPreview, ({ sessionId, text, masking: choice }, { event }) => {
       const { masker, id } = inputMasking(sessionId, event)
       return { text: masker.preview(text, id, choice) }
+    }),
+    // The review sheet of a long paste (ticket 07): `local` and checked here, as the field's other channels.
+    defineHandler(agentMaskReview, ({ sessionId, text, categories }, { event }) => {
+      const { masker, id } = inputMasking(sessionId, event)
+      return masker.review(text, id, categories)
     }),
     defineHandler(agentInterrupt, async ({ sessionId }) => {
       const session = registry().get(sessionId)

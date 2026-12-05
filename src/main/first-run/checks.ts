@@ -53,8 +53,9 @@
 // - Windows: build 19044 (Windows 10 21H2) or newer, else fail; an architecture other than x64 warns.
 // - PowerShell: the shell a Terminal Node starts (terminalShell, ticket 10); Windows PowerShell
 //   without pwsh warns with `winget install Microsoft.PowerShell`.
-// - Limits from terminal: whether statusLine of settings.json runs the Limits bridge of this build
-//   (src/main/harness/status-line.ts); a warning with an action that points it there.
+// - Limits from terminal: whether statusLine of settings.json runs the Limits bridge in the Harness
+//   home (src/main/harness/status-line.ts; worfy-harness-standalone ticket 04); a warning with an
+//   action that copies the bridge there and points statusLine at it.
 // The system, its os.release(), its architecture and the answers of the tools come in through
 // CheckDeps, so a test checks Windows on any machine.
 import { closeSync, existsSync, fstatSync, openSync, readSync } from 'node:fs'
@@ -142,10 +143,13 @@ export interface CheckDeps {
   /** How a tool runs and how a file is looked for; tests give their own answers. */
   probes?: Partial<Probes>
   /**
-   * The Limits bridge of this build (bridgeFile() of src/main/harness/status-line.ts); null in a
-   * development build. Only the Windows row "Limits from terminal" reads it.
+   * The Limits bridge in the Harness home (bridgeFile() of src/main/harness/status-line.ts,
+   * worfy-harness-standalone ticket 04); null in a development build. Only the Windows row "Limits
+   * from terminal" reads it.
    */
   limitsBridge?: string | null
+  /** The app's Resources, which "Set up…" copies the bridge from; unset or null: none. */
+  limitsBridgeSource?: string | null
   /**
    * Update of this copy (worfy-update ticket 08): its snapshot (src/main/ipc/update.ts) and the build
    * version that runs, with its build number when it has one (ticket 14). Unset, or `enabled: false` (a dev build without WORFY_UPDATE=1): no "worfy
@@ -514,9 +518,10 @@ function limits(deps: CheckDeps, machine: Machine): Row {
     platform: machine.system.platform,
     settingsFile: join(deps.homes.claudeHome, 'settings.json'),
     bridge: deps.limitsBridge ?? null,
+    source: deps.limitsBridgeSource ?? null,
     exists: machine.probes.exists,
   })
-  if (state.kind === 'bridged') return row('ok', 'statusLine runs the bridge of this build')
+  if (state.kind === 'bridged') return row('ok', 'statusLine runs the bridge in the Harness home')
   if (state.kind === 'unavailable') return row('warn', state.detail, state.reason)
   return row('warn', state.detail, 'Limits of Claude Code in a terminal reach worfy only through its bridge; the dialog shows the new statusLine first', null, [action('limits-bridge', 'Set up…')])
 }

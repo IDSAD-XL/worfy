@@ -118,5 +118,9 @@ list`) and the run folders. Without `--land` it takes the state files from the n
 that is not empty. `EXIT=0` — the brief is written; `EXIT=1` — no such epic, or `epic-status`
 failed (the message says which); a section it could not read says so in its own line. The report
 gets one more line next to the decision log: `Wave brief: <run folder>/wave-brief.txt`, or the
-brief itself in a session with a human. Then stop. The next wave comes from worfy Autopilot or the
+brief itself in a session with a human. Under it, in both cases, goes the line of the brief's `## Next
+wave` section that starts with `/worfy:epic-wave` or `no command:`, word for word, as
+`Next wave: <that line>`: the ready command of the next wave, with the numbers of the tickets that are
+open, not in work and have every blocker done, for the owner to paste, or what the next wave waits for when no ticket
+is ready. Then stop. The next wave comes from worfy Autopilot or the
 owner, and a new session starts with `wave-brief` ("How to resume a wave").
