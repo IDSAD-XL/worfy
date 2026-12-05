@@ -176,3 +176,25 @@ Code: `src/renderer/canvas/nodes/SessionNode.tsx:796-815` · key lines: 798, 800
 3. Почему у Product Session в Session view нет второй строки, хотя её статус тот же?
    - Ответ: `sessionLine` не считается при `inProduct`; у неё остаётся своя строка `status` с Live summary.
    - Строки: `src/renderer/session/Transcript.tsx:992`
+
+## 9. Что нашёл review и что осталось
+
+> VERIFIED
+>
+> Round 2 of worfy-agent-activity 03 (the status line of a working Session), head c1b2414be, two lenses (correctness, tests), only the PR's own files 544b5427c..c1b2414be after the rebase.
+>
+> - Round-1 med 1 fixed: with `needs_permission` and no request event in the store (a window reopened while the Session waits), the Node says `Waiting for your permission` without a time (SessionNode.tsx:603-605, :799-805); never for `busy`; gone when the request event arrives or main leaves needs_permission. Main's state cannot tell a question from permission, and the page and «Итог» say so.
+> - Round-1 med 2 fixed: «Итог» and the Code story now say main's state decides whether there is a line, the events give its text and time.
+> - Lows fixed: the line stands above the answer (tested), the quiet filler is kept so badges do not jump. The Session view is unchanged.
+> - Mutants: line below the answer, unseenWait always false, without `waiting.length === 0`, fallback for busy, fallback with a time, filler removed — all red.
+> - Low (not blocking): a mutant `lineShown = statusLine !== null` survives (`No answer yet` next to the fallback on a Node without an answer — the code is right, the test does not check the filler text); UNSEEN_WAIT sits between lastAnswer's doc comment and the function (SessionNode.tsx:238-240); docs/features/sessions.md:127 says the fallback lasts «until the next event of the turn», the code keeps it until the request event or a state change.
+> - Ran (reviewers): 6 files 192/192 and 8 files 220/220 exit 0; pnpm typecheck exit 0 (both).
+>
+> Review depth: medium — ticket «Кто:» line
+> Review tokens: 226557
+
+Code: `docs/features/sessions.md:127-127` · key lines: 127
+
+```md
+the request: it reads `Waiting for your permission` with no time, for a question too, until the next event of the turn.
+```

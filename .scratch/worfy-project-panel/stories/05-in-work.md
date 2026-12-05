@@ -183,3 +183,18 @@ exit 0; `pnpm lint` — exit 0. Шестнадцать mutant-ов за два �
 3. Почему «N more in Pipeline» не считает Session-ы «Without a Ticket»?
    - Ответ: число берётся из строк Ticket-ов (`rows.length - shown.length`), а Session-ы идут отдельным списком
    - Строки: `src/renderer/project-panel/in-work.ts:153-169`
+
+## 10. Что нашёл review и что осталось
+
+> VERIFIED
+>
+> Round 2 of worfy-project-panel 05 (the «In work» section of the Work tab), head 6c921f630, two lenses (correctness, tests), delta fe9d57aba..6c921f630.
+>
+> - Round-1 med 1 fixed: SessionView.tsx:483 passes the Orchestrator's claudeSessionId to the panel; In work and the Session tab read the Subagent tree by the Claude Code file id. Live, resuming (`pending-…`), stopped, no-claude-id and Codex Orchestrators all checked by code; the SessionRail branch of other Sessions is untouched. Mutants `sessionId={null} claudeSessionId={null}` (ProjectPanel.tsx:288), `sessionId ?? claudeSessionId` (in-work-sources.ts:61) and SessionView.tsx:483 without claudeSessionId are red; the new component test runs the real useInWorkInput.
+> - Round-1 med 2 fixed: «an own Session wins over a Subagent» (in-work.ts:113), two mutant variants red.
+> - Lows fixed: a Ticket without a Subagent clears the old mark; a read error does not offer «Plan your first epic →»; «Done (N)» opens once per mark (SubagentsRail.tsx:158-163), no effect loop.
+> - Low (not blocking): openedForMark is not reset when the mark is cleared, so opening the same finished Subagent again after a Ticket without one does not reopen «Done (N)»; the «details stay live» claim is still untested.
+> - Ran (reviewers): 170 and 284 tests of the touched modules exit 0; pnpm typecheck exit 0 (both); 11 mutants, all red.
+>
+> Review depth: medium — ticket «Кто:» line
+> Review tokens: 248410

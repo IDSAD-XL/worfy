@@ -1,7 +1,8 @@
 # 03 — Строка статуса в Session view и на Session Node у каждой Session, Claude Code и Codex
 
 Type: task
-Status: claimed 2026-12-04T21:57Z
+Status: done 2026-12-05T00:56Z
+PR: #2632
 Blocked by: 02
 Source: [spec.md](../spec.md), «Ticket-ы», 3; «Решение», пункт 1; «Решения по test-ам», Seam 3; истории 1, 2, 3, 9, 10,
 20, 21; «Волны», Wave 2
@@ -36,14 +37,19 @@ Source: [spec.md](../spec.md), «Ticket-ы», 3; «Решение», пункт 
       конца хода строки нет.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/session-status-line.test.tsx` exit 0 (end of the transcript: line with the step time, Thinking…, Waiting for your permission; none once the turn ended) · mac - · e985232de
   - evidence: test-run pass · `node scripts/vitest-electron.mjs <52 unit files of the touched modules>` exit 0 (after the rebase onto main, 1471 tests) · mac - · 46577885a
+  - evidence: review pass · PR #2632 · - - · c1b2414bebe2c1d7648298857dee72ef038fd127
 - [ ] Component test: Session Node показывает строку статуса вместо `Working…`; длинная строка обрезается.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/session-node-product.test.tsx` exit 0 (describe «the status line of a running Session on its Node»: in place of Working…, cut to 48 and to the Node width) · mac - · e985232de
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/session-node-product.test.tsx` exit 0 (review r1: a window opened during a wait reads Waiting for your permission with no time; line above the answer; room kept under the line) · mac - · 46577885a
+  - evidence: review pass · PR #2632 · - - · c1b2414bebe2c1d7648298857dee72ef038fd127
 - [ ] Codex Session показывает строку по тем же правилам (test на событиях Codex).
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/session-status-line.test.tsx test/unit/session-node-product.test.tsx` exit 0 (Codex commandExecution and fileChange items in the Session view and on the Node) · mac - · e985232de
+  - evidence: review pass · PR #2632 · - - · c1b2414bebe2c1d7648298857dee72ef038fd127
 - [ ] Product Session выглядит как до Ticket-а: одна строка статуса и Live summary.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/session-status-line.test.tsx test/unit/product-transcript.test.tsx test/unit/advisor-status.test.tsx` exit 0 (one product-status line and Live summary, no session-status-line) · mac - · e985232de
+  - evidence: review pass · PR #2632 · - - · c1b2414bebe2c1d7648298857dee72ef038fd127
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0; `ci-ok` зелёный на head PR.
+  - evidence: ci-check pass · https://github.com/IDSAD-XL/worfy/actions/runs/47437411749/job/145416471608 · ci - · c1b2414bebe2c1d7648298857dee72ef038fd127
 
 ## Итог
 

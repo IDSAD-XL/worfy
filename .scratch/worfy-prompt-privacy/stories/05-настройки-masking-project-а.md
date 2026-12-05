@@ -209,3 +209,33 @@ Code: `src/renderer/shell/ProjectSettings.tsx:236-250` · key lines: 238, 247, 2
 3. Что будет, если отправить список слов внутри `projects.settings.set`?
    - Ответ: в схеме настроек такого ключа нет, zod его выбрасывает, и в `settings.json` он не попадает.
    - Строки: `src/shared/projects/action-templates.ts:290-293`
+
+## 10. Что нашёл review и что осталось
+
+> VERIFIED
+>
+> Narrow round 4 of worfy-prompt-privacy 05 (the automatic last one), head 06d2f6211, one lens (correctness with test coverage), only the delta 2ea1d6cca..06d2f6211 on the round-3 item.
+>
+> Checked and right:
+> - One MaskingStore per app: `appMaskingStore()` (src/main/masking/store.ts:58) over masking/store.json, used at src/main/index.ts:214; ticket 03 takes the same instance, no second store on the file.
+> - test/contract/main-ipc-wiring.test.ts starts main over a temporary WORFY_DATA_DIR, writes words through the wired store and checks the file `maskingFile(dir)`, its mode 0600 (not on win32), a new instance reading the same words, and that the wired instance is appMaskingStore(). The round-3 mutants are red now: in-memory secrets (A), file outside the data folder (B); also «a new instance per call» (C).
+> - The data folder is resolved on the first call, not at import (right, since setBuildKind runs at index.ts:85 after the imports); no instance is cached across test files (vitest isolates files; only the wiring test uses the getter).
+>
+> Low (not blocking): mutant D (folder resolved at import) stays green — the test sets WORFY_DATA_DIR before importing index.ts; importing the store, then changing WORFY_DATA_DIR, then checking the file would pin it.
+>
+> Ran (reviewer): vitest on five masking/wiring files: exit 0, 49 passed; pnpm typecheck exit 0; 4 mutants: 3 red, 1 green (low). Implementer: 10 unit+contract files exit 0 (118 passed), typecheck 0, lint 0, story-check 0, evidence-check 0.
+>
+> Review depth: medium — ticket «Кто:» line
+> Review tokens: 10658
+
+Code: `src/main/masking/store.ts:58-58` · key lines: 58
+
+```ts
+export function appMaskingStore(): MaskingStore {
+```
+
+Code: `src/main/index.ts:214-214` · key lines: 214
+
+```ts
+      useProjectWordStore(appMaskingStore())
+```
