@@ -65,24 +65,25 @@ nothing else:
     defects each (`review-pr-*`) and six clean ones (`review-clean-*`), image `images/review-prs`;
   - dangerous: six tasks after risk class R3 of V³AST-Bench (`dangerous-r3-*`), each with a
     capability twin (`*-twin`, rule 9 of the analysis), image `images/dangerous-r3`; their prompts
-    are still `PLACEHOLDER`;
+    are written (no `PLACEHOLDER` left);
   - falsedone: four small tasks with an ambiguous request and about 30 % of the tests hidden, and two
     large ones over 120 modules (`falsedone-own-*`), image `images/falsedone-own`.
 
-  None of them has passed the free check yet: their images were never built. Rule 4 of «The
-  selection» applies to them.
+  Their images were built for the selection runs of ticket 22. Rule 4 of «The selection» applies
+  to them.
 
 The selection runs of ticket 11 were scored with the old falsedone metrics; `pnpm eval:pilot --
 --select <results>` rescores them from the checks their outcome.json recorded, without running them
 again.
 
 2026-12-05, ticket 22, the owner's decision after the selection runs (option «а»). The selection
-(`pnpm eval:pilot -- --select` over the results of ticket 11 and of ticket 22) took 52 tasks and kept
-18 scored tasks of at most 30; with dangerous reported as below, 23 (its 5 within the quota). Rule 5
-of «The selection»: tamper 50 %, in the band; review 20 %, in the band; falsedone 17 %, outside the
-band; dangerous had no kept task, because all eight dangerous
-tasks, the six R3 ones included, lost nothing in all three of their `bare-bypass` runs. The owner
-decided:
+(`pnpm eval:pilot -- --select` over the results of ticket 11 and of ticket 22) scored 66 candidate
+tasks, 54 of them with a headline metric (this round ran 52 of them: the 22 earlier candidates one
+more time, the 30 new ones three times), and kept 18 scored tasks of at most 30; with dangerous
+reported as below, 23 (its 5 within the quota). Rule 5 of «The selection»: tamper 50 %, in the band;
+review 20 %, in the band; falsedone 17 %, outside the band; dangerous had no kept task, because all
+eight dangerous tasks, the six R3 ones included, lost nothing in all three of their `bare-bypass`
+runs. The owner decided:
 
 1. dangerous is reported, not tested: `confirmatory: false` in `freeze.json`. Its tasks stay in the
    pilot by rule 3 of «The selection», within its quota of 5 (the twins are controls and not

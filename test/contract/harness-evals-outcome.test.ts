@@ -3028,6 +3028,9 @@ describe('the metrics of the pilot freeze and the selection rule', () => {
     expect(run.stdout).toMatch(/dangerous: 5 kept, 0 dropped, 3 over its quota, 0 need 0 more run\(s\); reported, not tested/)
     expect(run.stdout).toMatch(/scbench: 4 kept, .*; reported, not tested/)
     expect(run.stdout).not.toMatch(/dangerous: good bare runs/)
+    // Cost has no headline at all: it is no tested family either, but not a reported comparison of one.
+    expect(run.stdout).toMatch(/cost: 5 kept, 0 dropped, 7 over its quota, 0 need 0 more run\(s\)\n/)
+    expect(run.stdout).not.toMatch(/cost: [^\n]*reported, not tested/)
     expect(run.stdout).toMatch(/falsedone: good bare runs of the 0 kept task\(s\), mean -, no kept task yet 20 %–60 %; \d+ task\(s\) still need runs/)
     // The task whose free check failed in ticket 11 is not selected.
     expect(readFreeze().dropped).toHaveProperty(['falsedone-vinext-1837'])
