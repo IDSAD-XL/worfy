@@ -193,6 +193,17 @@ describe('the own word list of a Project', () => {
     for (const word of ['Globex', 'Initech', 'db.internal.lan']) expect(file).not.toContain(word)
   })
 
+  it('with the real Masking store of ticket 04: the list lands in masking/store.json of the data folder, read back after a restart, not in settings.json', async () => {
+    const { MaskingStore, maskingFile } = await import('../../src/main/masking/store')
+    const id = await addProject('real-store')
+    await start(new MaskingStore(maskingFile(dataDir)))
+    await value('projects.masking.words.set', { id, words: ['Globex', 'Initech'] })
+    await start(new MaskingStore(maskingFile(dataDir)))
+    expect(await value('projects.masking.words.get', { id })).toStrictEqual({ words: ['Globex', 'Initech'] })
+    expect(readFileSync(maskingFile(dataDir), 'utf8')).toContain('Initech')
+    expect(readFileSync(settingsFile(id), 'utf8')).not.toContain('Initech')
+  })
+
   it('a word list sent inside the settings is not written to settings.json', async () => {
     const id = await addProject('smuggled')
     await value('projects.settings.set', { id, settings: { actionTemplates: TEMPLATES, masking: { level: 'secrets', mode: 'mask', ownWords: ['Globex'] }, ownWords: ['Initech'] } })

@@ -56,6 +56,16 @@ vi.mock('../../src/main/notify', async (importOriginal) => ({
   followAppLinkPauses: link.followAppLinkPauses,
 }))
 
+/**
+ * The word store the start wires for the own word lists of Masking (worfy-prompt-privacy ticket 05), recorded with how
+ * many IPC channels were registered then: the handlers of src/main/ipc/projects.ts stay the real ones.
+ */
+const wordStores = vi.hoisted(() => ({ wired: [] as { store: unknown; handlers: number }[] }))
+vi.mock('../../src/main/ipc/projects', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../src/main/ipc/projects')>()),
+  useProjectWordStore: (store: unknown) => wordStores.wired.push({ store, handlers: electron.handlers.size }),
+}))
+
 /** The menus set as the app menu (a plain list: mock call records are cleared between tests). */
 const appMenus = vi.hoisted((): unknown[] => [])
 
@@ -106,7 +116,9 @@ const startup: {
   policyBeforeWindow: boolean
   /** How many dropStdioError listeners process.stdout and process.stderr had gained once index.ts loaded. */
   stdioErrorListeners: number[]
-} = { pauseFollows: [], linkStarts: [], linkAfterWindow: false, schemes: [], served: [], servedBeforeWindow: false, policies: [], policyBeforeWindow: false, stdioErrorListeners: [] }
+  /** The word stores the first start wired (worfy-prompt-privacy ticket 05). */
+  wordStores: { store: unknown; handlers: number }[]
+} = { pauseFollows: [], linkStarts: [], linkAfterWindow: false, schemes: [], served: [], servedBeforeWindow: false, policies: [], policyBeforeWindow: false, stdioErrorListeners: [], wordStores: [] }
 
 const STDIO = [process.stdout, process.stderr]
 const dropListeners = (stream: NodeJS.WriteStream): number => stream.listeners('error').filter((listener) => listener === dropStdioError).length
@@ -148,6 +160,7 @@ beforeAll(async () => {
   // Every scheme is served before the first window: the last handle() comes before it.
   startup.servedBeforeWindow =
     (electron.protocol.handle.mock.invocationCallOrder.at(-1) ?? Infinity) < (electron.createMainWindow.mock.invocationCallOrder[0] ?? -Infinity)
+  startup.wordStores = [...wordStores.wired]
   startup.linkStarts = link.startAppLink.mock.calls.map((args) => args[0])
   startup.pauseFollows = link.followAppLinkPauses.mock.calls
   startup.linkAfterWindow =
@@ -175,6 +188,15 @@ describe('IPC wiring in src/main/index.ts', () => {
     expect(appMenus).toHaveLength(1)
     const { template } = appMenus[0] as { template: { label?: string; submenu?: { id?: string }[] }[] }
     expect(template.find((item) => item.label === 'View')?.submenu?.some((item) => item.id === 'view.minimap')).toBe(true)
+  })
+})
+
+describe('the Masking store in src/main/index.ts (worfy-prompt-privacy ticket 05)', () => {
+  it('wires a MaskingStore as the store of the own word lists once, before any IPC handler is registered', async () => {
+    expect(startup.wordStores).toHaveLength(1)
+    // By name: a later vi.resetModules of this file loads the class again, so identity would not hold.
+    expect((startup.wordStores[0]?.store as object | undefined)?.constructor.name).toBe('MaskingStore')
+    expect(startup.wordStores[0]?.handlers).toBe(0)
   })
 })
 

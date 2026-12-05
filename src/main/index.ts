@@ -42,9 +42,11 @@ import { appPrInboxSource, startPrInbox } from './ipc/pr-inbox'
 import { startGettingStarted } from './ipc/getting-started'
 import { appInstaller, onHarnessInstalled } from './ipc/harness'
 import { appUrlMatcher, emit, registerIpc } from './ipc/index'
+import { useProjectWordStore } from './ipc/projects'
 import { appUpdate, startUpdateChecks } from './ipc/update'
 import { appNoteLink } from './link/notes'
 import { appLinkService, onAppLinkStart, startAppLink, stopLinkOnQuit } from './link/service'
+import { MaskingStore, maskingFile } from './masking/store'
 import { installAppMenu } from './menu'
 import { workflowHub } from './ipc/workflow'
 import { archiveRegistry, archiveSettings, archiveStamps, archiveTickMs, AutoArchiver, sessionBindings, startAppArchiver } from './layout/archive'
@@ -206,6 +208,10 @@ function start(): void {
       // Calls are accepted only from the renderer location the window itself loads. A dev run whose
       // ELECTRON_RENDERER_URL is not an http(s) URL fails here, named as the dev server load it is.
       const isAppUrl = inStep('loadURL', () => appUrlMatcher(rendererEntry()))
+      // The own word lists of Masking (worfy-prompt-privacy tickets 04, 05): the 0600 file of the Masking store, read on
+      // first use, so this does no I/O and is not a step that can fail the start. Before the handlers, so
+      // projects.masking.words.* never answer that the store is missing.
+      useProjectWordStore(new MaskingStore(maskingFile()))
       await inStep('registerIpc', () => registerIpc(ipcMain, { isTrustedSender: isAppUrl }))
       // Navigation, new windows and permissions for every page, the window and its Cards alike.
       // A Browser's <webview> attaches only on the partition of a Browser profile of a Project of
