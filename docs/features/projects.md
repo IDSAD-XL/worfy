@@ -345,7 +345,10 @@ canvas."
 **Switching.** A click on a row switches, and so does `Switch to project <name>` in the Command palette, which lists every
 other Project of the window's Machine. A row of the Pipeline section, or the notification of a Ticket that waits for the owner,
 opens its Project the same way and shows its Pipeline board. The switch applies to the Canvas, the Session view and the
-Pipeline board.
+Pipeline board. A click on a row and the palette's command keep the view on screen: the conversation shows the
+Orchestrator of the Project now open, the Canvas its Canvas. A window that loads again, as one that moves to a Project
+of another Machine, starts on the view "Open worfy on" names ([Project panel](project-panel.md#the-start-of-a-window)).
+"N need you" on a Project's card opens the Project, then its Orchestrator's conversation with the Project panel on Work.
 
 - The active Project is one per Machine, and every window of the Machine follows it.
 - The list and the active Project survive a restart.

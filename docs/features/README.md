@@ -35,6 +35,7 @@ the [ADRs](../adr/) and in Tickets, and a page links to them.
 | [Evidence](evidence.md) | Evidence, privacy check, screenshots and clips |
 | [Code stories](code-stories.md) | Code story: the PR story, the Epic story, the story by the button, `story-check` and the merge guard; the Story view, a question about lines, Check yourself, read marks |
 | [Sessions](sessions.md) | Session, Subagent |
+| [Project panel](project-panel.md) | The start of a window on the Orchestrator's conversation and "Open worfy on"; the Project panel: its tabs, Needs you and every kind of Ask, "Sent" and "Not recorded yet", In work, Context, its place and strip, "N need you" in the sidebar, a Linked machine |
 | [Masking](masking.md) | Masking: categories and levels, «Secrets» by default, where it masks, the input field, the chat and a Linked machine, the boundary hints, what it does not cover |
 | [MCP servers of a Session](mcp-servers.md) | The chip «MCP n/m» and its popover, Reconnect, Sign in, Turn off for this Session, Allow, taking in a new server, the MCP inventory, the status in Project settings |
 | [Integrations](integrations.md) | Integration: an account of a service worfy signs in to and keeps on the Machine, the catalogue, a token or the service's sign-in page, the Tools filter and its price, Project settings and Settings → Integrations, Autopilot, Health check, a Linked machine |

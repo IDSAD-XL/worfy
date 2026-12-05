@@ -15,7 +15,7 @@ Project panel beside it, or on the Canvas: "Open worfy on" in Settings → Gener
 Machine. Changing the Project keeps the view on screen. While the window shows another view the Canvas is laid out once,
 unseen, and is hidden after that, so its first show finds React Flow, its Terminals and its Browsers at their real size.
 When worfy cannot start the Orchestrator, "Starting the Orchestrator…" gives way to "The Orchestrator did not start:"
-with the reason and **Retry**, which asks again.
+with the reason and **Retry**, which asks again. The start and the panel have their own page, [Project panel](project-panel.md).
 
 A part that fails to render stays a part: a sidebar section, a tab of the Assistant or a view shows "This section failed
 to render" (or "This tab…", "This view…") with the error's message and **Reload**, and the rest of the window keeps
@@ -122,8 +122,8 @@ Project's panel, the number its Work tab shows, read from the same list: a quest
 Session, a Run, a Session or a Ticket to resume, a Ticket or a Product Session that waits for your answer, the pull
 requests that need you (one Ask for all of them), the Schedules that wait for you, and Ready to check of Acceptance
 (one Ask for all of it). An answer to a Ticket that reads "Sent" is not counted. The card counted
-"N PR need you" and "N waits" before; a Ticket that waits for the team or for a command is no longer in the card's
-number, and the dot of the Pipeline button still shows it. A click on "N need you" opens the Project, then the
+"N PR need you" and "N waits" before; a Ticket that waits for the team or for another Machine is no longer in the card's
+number, and the dot of the Pipeline button still shows it ([Project panel](project-panel.md#needs-you)). A click on "N need you" opens the Project, then the
 conversation of its Orchestrator with the panel on Work; a click anywhere else on the card opens the Project only. No
 part of the live line is cut: a part that does not fit moves whole to the next line, without the " · " before it, and
 the card grows with it. Each part has a tooltip that says what it counts: busy — the Sessions in a turn; need you — the

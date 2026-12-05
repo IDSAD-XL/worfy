@@ -1,6 +1,6 @@
 # Autopilot
 
-> Перевод [английской версии](../autopilot.md), commit `same-pr`.
+> Перевод [английской версии](../autopilot.md), commit `6244e105`.
 
 Autopilot ведёт Wave-ы одного Epic-а одну за другой, без человека у Orchestrator-а. Он отправляет Wave, ждёт её конца,
 отправляет следующую готовую Wave и останавливается, когда готовой Wave нет или что-то пошло не так. Один такой проход
@@ -116,9 +116,15 @@ toast ошибки с причиной.
 | `wave too long for window · resumes 23:00` | Run mode — Start window: следующая Wave обычно идёт дольше, чем осталось от окна. |
 | `stopping · 2 tickets in work` | Пришёл Stop. Два Ticket-а текущей Wave в работе. Если таких нет, строка говорит `stopping`. |
 | `stopped: no ready wave` | Run окончен, с причиной (см. [Почему run останавливается](autopilot-faults.md#почему-run-останавливается)). |
-| `cut off by restart · 14:05` | Перезапуск приложения оборвал run в 14:05, и тот сам не пошёл дальше: обрыв был больше часа назад, или run уже дважды продолжался за этот час. Рядом стоят **Resume** и **Discard**, и кнопка Autopilot ждёт их ([после перезапуска приложения](autopilot-faults.md#после-перезапуска-приложения)). |
+| `cut off by restart · 14:05` | Перезапуск приложения оборвал run в 14:05, и тот сам не пошёл дальше: обрыв был больше часа назад, или run уже дважды продолжался за этот час. Рядом стоят **Resume** и **Discard**, и кнопка Autopilot ждёт их ([после перезапуска приложения](autopilot-faults.md#после-перезапуска-приложения)). Те же две кнопки стоят в его просьбе Resume в Needs you панели Project-а. |
 | `stopped: turn error · 2 background tasks still run` | Run окончен и сразу отдал Orchestrator человеку; две его фоновые задачи ещё идут там. |
 | `Epic 2/3: checkout · Wave 1 · running` | Run над очередью из трёх Epic-ов идёт по второму, `checkout`. Любая строка выше получает такое начало, когда в очереди больше одного Epic-а, и после остановки тоже. |
+
+**В панели Project-а.** То, что run оставляет вам, — просьба Resume в Needs you панели Project-а Orchestrator-а
+([Project panel](project-panel.md#needs-you)): run, оборванный перезапуском, — с Resume и Discard; run, кончившийся
+сбоем, — с причиной из его journal-а, «Start again…» (это окно Start Autopilot над его Epic-ом) и Dismiss; Ticket, оставленный
+из-за неизвестных побочных эффектов, — с «Checked, include». Run, который остановил человек, просьбы не даёт. Epic, который
+ведёт run, несёт chip Autopilot в In work той же панели.
 
 **Run над очередью Epic-ов** проходит её по порядку, по одному Epic-у за раз, в одном Run mode; названные Ticket-ы
 бывают только у очереди из одного Epic-а. Когда у Epic-а не осталось Wave (`no-ready-wave`, `blocked-tickets`,
@@ -192,6 +198,9 @@ tooltip «⋯». Идущую очередь меняет только чело�
   `human-input`: сообщение, сообщение от Card, Interrupt, «Send queued», удаление сообщения из очереди, смена настроек, в
   том числе та, в которой отказано. «Run wave», «Process gate queue» и «New Orchestrator Session», получившие отказ, строки не
   пишут, и действия в других Session тоже.
+- Ответ на Ticket, который ждёт вас, отправленный из Needs you панели Project-а, — тоже такое сообщение. Он ждёт в очереди
+  Orchestrator-а и меняет run: просит Orchestrator записать ответ в Ticket, вернуть его в open и не начинать его в этой
+  Wave. Его строка `human-input` ожидаема, это не дефект: Ticket ждал этого ответа.
 - Interrupt turn-а Wave завершает run с причиной `interrupted`.
 - Session использует только Browser profile с отметкой «Available to Autopilot», при открытии Browser обязана назвать
   Ticket этого Epic-а и никогда не входит в аккаунт. Подробности — на [странице Browser](browser.md).

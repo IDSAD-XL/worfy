@@ -24,6 +24,9 @@ Ticket ничего не пишет ([ADR-0002](../../adr/0002-worfy-is-a-view-o
   Project-а: вид — по всем Project-ам Machine.
 - Секция **Acceptance** sidebar-а считает очередь по Project-ам, а её кнопка на rail несёт счёт Ready to check
   ([App shell](app-shell.md#sidebar)). Клик по строке открывает вид на первой строке этой группы у этого Project-а.
+- **Needs you** панели Project-а ([Project panel](project-panel.md#needs-you)) держит Ready to check своего Project-а одной
+  просьбой, «N checks are ready», посчитанной так же, как считает View button; щелчок открывает этот вид. Badge View
+  button-а — сумма этих просьб по всем Project-ам.
 - В Command palette есть **Acceptance** в группе View. Строка Manual check палитры (находится только при вводе) открывает
   вид на своём пункте, когда пункт есть в очереди, иначе ведёт к своему Ticket-у.
 - Клик по уведомлению «is waiting for you» открывает вид на этом Ticket-е, когда очередь его держит, иначе Pipeline board
@@ -88,7 +91,9 @@ Tickets…»; когда ни в одной группе нет строки —
   чтения.
 
 **Ticket из Waits for you** показывает «Waits for you», свой `Blocked reason:`, **Open Ticket** и **Open Orchestrator**
-(Session view Orchestrator-а Project-а); Pass и Fail у него нет: он ждёт решения, а не проверки.
+(Session view Orchestrator-а Project-а); Pass и Fail у него нет: он ждёт решения, а не проверки. Тот же Ticket — просьба
+Answer в Needs you панели Project-а: её поле отправляет ваши слова Orchestrator-у, и во время run-а Autopilot-а тоже, и
+читается «Sent», пока Ticket не изменится ([Project panel](project-panel.md#needs-you)).
 
 #### On a Linked machine
 

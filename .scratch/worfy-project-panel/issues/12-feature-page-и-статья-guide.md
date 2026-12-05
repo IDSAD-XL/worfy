@@ -1,7 +1,8 @@
 # 12: Feature page EN и RU, статья Guide
 
 Type: task
-Status: open
+Status: claimed 2026-12-05T19:59Z
+Branch: worfy-project-panel/12
 Blocked by: 06, 09, 10, 11
 Source: [spec.md](../spec.md), «Ticket-ы», 12; «Решение»; «Решено советником»; «Риски» («Число в sidebar меняет смысл»:
 feature page говорит об этом прямо); «Волны», Wave 6
