@@ -32,10 +32,16 @@ export const AGENT_TOOLS: ReadonlySet<string> = new Set(['Agent', 'Task'])
 export const WORKFLOW_TOOL = 'Workflow'
 /** The type of the tree entry that stands for one run of a workflow script. */
 export const WORKFLOW_TYPE = 'workflow'
-/** Longest text kept from a result or an answer; the tree shows only its first line. */
+/**
+ * Longest text a result or an answer may have in an answer to the renderer or a Linked machine; the tree shows only its
+ * first line. The readers below keep the agent's own text (a result, an answer, a description, a name, a task's end) as
+ * it is: main cuts it to these limits after it masked it for a Linked machine (src/main/ipc/claude-home.ts), so a value
+ * a cut would split is masked whole first (worfy-prompt-privacy ticket 10).
+ */
 export const TEXT_MAX = 4000
 export const SHORT_MAX = 500
-const SUMMARY_MAX = 160
+/** Longest first line summaryLine gives, its `…` included. */
+export const SUMMARY_MAX = 160
 
 const time = z.number().nullable()
 const short = z.string().max(SHORT_MAX).nullable()
@@ -177,7 +183,8 @@ type Json = Record<string, unknown>
 const isObject = (value: unknown): value is Json => typeof value === 'object' && value !== null && !Array.isArray(value)
 const cap = (value: string, max: number): string => (value.length > max ? value.slice(0, max) : value)
 const shortOf = (value: unknown): string | null => (typeof value === 'string' && value !== '' ? cap(value, SHORT_MAX) : null)
-const longOf = (value: string | null | undefined): string | null => (value === null || value === undefined ? null : cap(value, TEXT_MAX))
+/** The agent's own text, as it is (see TEXT_MAX); null for anything but a non-empty string. */
+const textOf = (value: unknown): string | null => (typeof value === 'string' && value !== '' ? value : null)
 const msOf = (iso: string | undefined): number | null => {
   if (iso === undefined) return null
   const value = Date.parse(iso)
@@ -194,12 +201,12 @@ export const WORKFLOW_RUN_ID = /^wf_[A-Za-z0-9_-]{1,128}$/
 function workflowName(input: Json): string | null {
   if (typeof input.script === 'string') {
     const named = /\bname\s*:\s*(['"`])([^'"`\n]{1,200})\1/.exec(input.script)
-    if (named) return shortOf(named[2])
+    if (named) return textOf(named[2])
   }
   if (typeof input.scriptPath === 'string') {
     // With `/` or, on Windows, `\` (worfy-windows ticket 08).
     const file = lastPathSegment(input.scriptPath)
-    return shortOf(file.replace(/\.[cm]?[jt]s$/, '').replace(/-wf_[A-Za-z0-9_-]+$/, ''))
+    return textOf(file.replace(/\.[cm]?[jt]s$/, '').replace(/-wf_[A-Za-z0-9_-]+$/, ''))
   }
   return null
 }
@@ -238,8 +245,8 @@ export function subagentSignals(events: readonly TimedEvent[], calls: Set<string
         at,
         parentToolUseId: event.parentToolUseId,
         subagentType: shortOf(input.subagent_type),
-        description: shortOf(input.description),
-        name: shortOf(input.name),
+        description: textOf(input.description),
+        name: textOf(input.name),
         model: shortOf(input.model),
         background: input.run_in_background === true,
       })
@@ -248,21 +255,21 @@ export function subagentSignals(events: readonly TimedEvent[], calls: Set<string
         kind: 'result',
         toolUseId: event.toolUseId,
         at,
-        text: cap(event.content, TEXT_MAX),
+        text: event.content,
         isError: event.isError,
         launched: /^\s*Async agent launched/i.test(event.content),
       })
     } else if (event.type === 'subagent' && event.phase === 'started') {
-      signals.push({ kind: 'started', agentId: event.taskId, toolUseId: event.toolUseId, at, subagentType: shortOf(event.subagentType), description: shortOf(event.description) })
+      signals.push({ kind: 'started', agentId: event.taskId, toolUseId: event.toolUseId, at, subagentType: shortOf(event.subagentType), description: textOf(event.description) })
     } else if (event.type === 'subagent') {
       signals.push({
         kind: 'finished',
         agentId: event.taskId,
         toolUseId: event.toolUseId,
         at,
-        status: shortOf(event.status),
-        summary: shortOf(event.summary),
-        result: longOf(event.result),
+        status: textOf(event.status),
+        summary: textOf(event.summary),
+        result: event.result ?? null,
       })
     }
   }
@@ -331,8 +338,8 @@ export function emptySubagentFile(agentId: string, meta: unknown, transcript = f
 
 /** A journal result as text: itself when it is text, the `summary` of a structured one; null otherwise. */
 function journalResult(value: unknown): string | null {
-  if (typeof value === 'string') return longOf(value)
-  return isObject(value) && typeof value.summary === 'string' ? longOf(value.summary) : null
+  if (typeof value === 'string') return value
+  return isObject(value) && typeof value.summary === 'string' ? value.summary : null
 }
 
 /**
@@ -393,7 +400,7 @@ export function extendSubagentFile(file: SubagentFile, lines: readonly string[])
       if (typeof message.model === 'string' && message.model !== '<synthetic>') next.model = shortOf(message.model)
       const content = Array.isArray(message.content) ? message.content : []
       const texts = content.flatMap((block) => (isObject(block) && block.type === 'text' && typeof block.text === 'string' ? [block.text] : []))
-      if (texts.length > 0) next.finalText = cap(texts.join('\n'), TEXT_MAX)
+      if (texts.length > 0) next.finalText = texts.join('\n')
       next.ended = message.stop_reason === 'end_turn'
     } else if (record.type === 'user') {
       // A tool's result, or a message sent to the Subagent: it is working again.
@@ -415,9 +422,10 @@ export function subagentFile(agentId: string, meta: unknown, lines: readonly str
  * The first line of a final answer without markdown marks: heading and quote marks at the start,
  * and emphasis anywhere in the line — `**x**` and `*x*`, and `__x__` only at word boundaries, as in
  * CommonMark, so a tool name like `mcp__qmd__get` keeps its underscores (worfy-week ticket 12).
- * Null when there is no line.
+ * Null when there is no line. A line over `max` is cut to it, its last character `…`; main reads a Vendor's tree with
+ * no limit and cuts it after masking (src/main/ipc/claude-home.ts, worfy-prompt-privacy ticket 10).
  */
-export function summaryLine(text: string | null | undefined): string | null {
+export function summaryLine(text: string | null | undefined, max = SUMMARY_MAX): string | null {
   if (!text) return null
   for (const raw of text.split('\n')) {
     const line = raw
@@ -427,7 +435,7 @@ export function summaryLine(text: string | null | undefined): string | null {
       .replace(/^[\s#>*_`-]+/, '')
       .replace(/[\s*_`]+$/, '')
       .trim()
-    if (line !== '') return line.length > SUMMARY_MAX ? `${line.slice(0, SUMMARY_MAX - 1)}…` : line
+    if (line !== '') return line.length > max ? `${line.slice(0, max - 1)}…` : line
   }
   return null
 }

@@ -210,6 +210,27 @@ describe('codexSubagentTree', () => {
     ])
   })
 
+  // A value a cut would split is masked whole first: claudeHome.subagents cuts these lines after masking them
+  // (worfy-prompt-privacy ticket 10).
+  it('keeps the first lines of a Subagent\'s task and answer whole, for main to cut after masking', () => {
+    const wait = {
+      type: 'collabAgentToolCall',
+      id: 'call_wait',
+      tool: 'wait',
+      status: 'completed',
+      senderThreadId: SESSION,
+      receiverThreadIds: [ADA],
+      prompt: null,
+      model: null,
+      reasoningEffort: null,
+      agentsStates: { [ADA]: { status: 'completed', message: `${'a'.repeat(300)}\nmore` } },
+      startedAtMs: (T0 + 3) * 1000,
+      completedAtMs: (T0 + 9) * 1000,
+    } as ThreadItem
+    const tree = codexSubagentTree(withTurn(root, [activity(1, 'started', ADA, T0 + 1), wait]), [spawned(ADA, SESSION, 'Ada', { preview: 'p'.repeat(300) })], new Map())
+    expect(tree.map(({ description, summary }) => [description, summary])).toEqual([['p'.repeat(300), 'a'.repeat(300)]])
+  })
+
   // A reviewer's verdict is its first line that starts with VERIFIED or REJECTED (src/shared/workflow/verdict.mjs,
   // worfy-polish 91): a lead-in before it is dropped from the summary too; a word inside a sentence is no verdict.
   it('reads the verdict of an answer after a lead-in, and none from a word inside a sentence', () => {

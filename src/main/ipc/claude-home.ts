@@ -21,10 +21,12 @@
 // `claudeHome.subagentTranscript`, the texts of `claudeHome.subagents` and its push (an Agent tool's result, a
 // Subagent's answer, a Codex tree), the titles of `claudeHome.sessions`, the snippets and titles of
 // `claudeHome.search`, and the text `claudeHome.transcriptFind` counts in. A window of this Machine reads
-// it as it is: its chat shows the real values through the `local` table channel (ticket 08).
+// it as it is: its chat shows the real values through the `local` table channel (ticket 08). The texts of
+// `claudeHome.subagents` come whole from the readers and are cut to their limits here, after masking for a Linked
+// machine and as they are for a window.
 import { resolve } from 'node:path'
 import { imageRef } from '../agent/attachments'
-import { EVENT_SHAPE, historyMaskers, type HistoryMasker, type HistoryMasking, type HistoryShape } from '../agent/session/masking'
+import { cutMasked, cutToLimits, EVENT_SHAPE, historyMaskers, type HistoryMasker, type HistoryMasking, type HistoryShape } from '../agent/session/masking'
 import { HiddenSubagents } from '../claude-home/hidden-subagents'
 import { ClaudeHomeRegistry, processGoneNow, rootPath, type ClaudeHomeChange, type ClaudeHomeWatch, type RegistryRoot } from '../claude-home/registry'
 import { SEARCH_LIMITS, TranscriptSearch, type VendorThreads } from '../claude-home/search'
@@ -68,7 +70,7 @@ import {
 import type { AgentEvent } from '../../shared/agent/events'
 import { findNeedle } from '../../shared/transcript/find'
 import { forkableEvents, mainThreadEvents, parseTranscriptLine, timedEvent, type TranscriptEntry } from '../../shared/transcript/parse'
-import { SHORT_MAX, summaryLine, TEXT_MAX, type SubagentFile, type SubagentInfo, type SubagentSignal } from '../../shared/transcript/subagents'
+import { SHORT_MAX, SUMMARY_MAX, summaryLine, TEXT_MAX, type SubagentFile, type SubagentInfo, type SubagentSignal } from '../../shared/transcript/subagents'
 import { isVendorId, UNNAMED_VENDOR } from '../../shared/vendors/vendor'
 import { defineHandler, emit, type HandlerModule } from './index'
 
@@ -395,10 +397,16 @@ const FILE_SHAPE: HistoryShape = {
   },
 }
 
-/** A Subagent of a tree read from a Vendor (Codex): a description, a name and a summary are text; its children are the same. */
+/** A first line read whole (summaryLine with no limit) cut as summaryLine cuts it: to SUMMARY_MAX, its last character `…`. */
+const summaryCut = (line: string): string => (line.length > SUMMARY_MAX ? `${cutMasked(line, SUMMARY_MAX - 1)}…` : line)
+
+/**
+ * A Subagent of a tree read from a Vendor (Codex): a description, a name and a summary are text, the first two lines
+ * read whole (src/main/vendors/codex/subagents.ts); its children are the same.
+ */
 const INFO_SHAPE: HistoryShape = {
   keep: new Set(['id', 'agentId', 'toolUseId', 'parentAgentId', 'subagentType', 'model', 'status', 'verdict']),
-  limits: { name: SHORT_MAX, description: SHORT_MAX, summary: SHORT_MAX },
+  limits: { name: SHORT_MAX, description: summaryCut, summary: summaryCut },
   nested: {
     get children(): HistoryShape {
       return INFO_SHAPE
@@ -406,9 +414,19 @@ const INFO_SHAPE: HistoryShape = {
   },
 }
 
-/** `answer` of `claudeHome.subagents` with its texts masked by the masker of `session`; as it is without `maskers`. */
+/**
+ * `answer` of `claudeHome.subagents` with its texts masked by the masker of `session`, then cut to their limits; without
+ * `maskers` (a window of this Machine) only cut. The readers keep the texts whole (src/shared/transcript/subagents.ts).
+ */
 function maskedSubagents(maskers: ((session: MaskedSession) => HistoryMasker) | null, session: MaskedSession, answer: SubagentsAnswer): SubagentsAnswer {
-  if (maskers === null) return answer
+  if (maskers === null) {
+    return {
+      ...answer,
+      signals: cutToLimits(answer.signals, SIGNAL_SHAPE),
+      files: cutToLimits(answer.files, FILE_SHAPE),
+      ...(answer.tree === undefined ? {} : { tree: cutToLimits(answer.tree, INFO_SHAPE) }),
+    }
+  }
   const masker = maskers(session)
   const masked: SubagentsAnswer = {
     ...answer,

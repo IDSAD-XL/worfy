@@ -22,7 +22,7 @@ import { SessionMasker } from '../../src/main/agent/session/masking'
 import { ClaudeHomeRegistry, projectDirName } from '../../src/main/claude-home/registry'
 import type { Client } from '../../src/main/clients'
 import { agentHandlers, MASKING_STAYS_HERE } from '../../src/main/ipc/agent'
-import { bindingsHandlers } from '../../src/main/ipc/bindings'
+import { bindingsHandlers, type VendorBindingSignals } from '../../src/main/ipc/bindings'
 import type { BindingStore } from '../../src/main/layout/bindings'
 import { PushScheduler } from '../../src/main/push/scheduler'
 import { touchSession } from '../../src/main/push/transcripts'
@@ -35,6 +35,7 @@ import { APP_URL, INDEX_HTML } from '../app-url'
 import { createLinkIpc, LinkPeer, notOpenRefusal, type LinkIpcAdapter } from '../../src/main/link/ipc-adapter'
 import { MaskingStore, maskingFile, type MaskedSession } from '../../src/main/masking/store'
 import type { AgentEvent } from '../../src/shared/agent/events'
+import { EMPTY_AGENT_SIGNALS } from '../../src/shared/binding/resolve'
 import { agentMaskAlways, agentMaskingInput, agentMaskingTable, agentMaskPaste, agentMaskPiece, agentMaskPreview } from '../../src/shared/ipc/agent'
 import { IPC_CHANNEL_PREFIX, type IpcResult } from '../../src/shared/ipc/channels'
 import { removeTestTree } from '../remove'
@@ -389,6 +390,14 @@ describe('the history of a Session read from the agent’s own transcript (worfy
     cached: () => [{ id: CODEX.id, cwd: repo, title: `deploy with ${KEY}`, updatedAt: 1, origin: 'worfy' }],
   }
 
+  /** The Binding signals of the Codex thread, as its history gives them: TOKEN in the claim's command, KEY in a skill's arguments. */
+  const codexBinding: VendorBindingSignals = {
+    session: async (_root, id) =>
+      id === CODEX.id
+        ? { ...EMPTY_AGENT_SIGNALS, claim: { epic: 'demo-epic', num: 4, command: `GITHUB_TOKEN=${TOKEN} ticket claim demo-epic 04` }, skill: { name: 'epic-wave', args: `demo-epic with ${KEY}` } }
+        : null,
+  }
+
   /** Every real value a Linked machine must not get, of those `values` hold. */
   const realIn = (values: readonly unknown[]): string[] => {
     const text = JSON.stringify(values)
@@ -420,7 +429,7 @@ describe('the history of a Session read from the agent’s own transcript (worfy
       modules: {
         './claude-home.ts': async () =>
           claudeHomeHandlers(registry, subscriptions, undefined, () => [{ path: repo }], undefined, undefined, withCodex ? codex : NO_CODEX_SESSIONS, codexSubagents, push, masking),
-        './bindings.ts': async () => bindingsHandlers(() => ({}) as BindingStore, () => registry, undefined, () => [{ path: repo }], undefined, push, masking),
+        './bindings.ts': async () => bindingsHandlers(() => ({}) as BindingStore, () => registry, undefined, () => [{ path: repo }], () => [codexBinding], push, masking),
       },
       isTrustedSender: appUrlMatcher({ indexHtml: INDEX_HTML }),
     })
@@ -608,7 +617,7 @@ describe('the history of a Session read from the agent’s own transcript (worfy
     try {
       pieceIn(h.store, SESSION)
       pieceIn(h.store, CODEX)
-      // The Agent tool's result is read up to 4000 characters, the tree's texts are up to 500.
+      // The Agent tool's result is cut to 4000 characters, a Codex tree's description to 160.
       appendFileSync(
         join(h.folder, `${SESSION.id}.jsonl`),
         [
@@ -618,20 +627,49 @@ describe('the history of a Session read from the agent’s own transcript (worfy
       )
       if (codexTree[0] !== undefined) codexTree[0].description = `${PIECE} `.repeat(125)
 
-      const asked = (await h.linked('claudeHome.subagents', { projectRoot: repo, sessionId: SESSION.id })) as { signals: { kind: string; toolUseId?: string; text?: string }[] }
-      const result = asked.signals.find((signal) => signal.kind === 'result' && signal.toolUseId === 'toolu_4')?.text ?? ''
-      expect(result.length).toBeGreaterThan(3990)
-      expect(result.length).toBeLessThanOrEqual(4000)
-      expect(result).toMatch(WHOLE)
-      expect(result).not.toContain(PIECE)
+      // A Subagent's last answer up to 4000, its meta's description and name up to 500, a workflow agent's result up
+      // to 4000, and the end of a task — its status and summary up to 500, its result up to 4000.
+      const short = `${PIECE} `.repeat(125)
+      const long = `${PIECE} `.repeat(1000)
+      const subagents = join(h.folder, SESSION.id, 'subagents')
+      writeFileSync(join(subagents, 'agent-long1.jsonl'), `${agentSays('l1', [{ type: 'text', text: long }])}\n`)
+      writeFileSync(join(subagents, 'agent-long1.meta.json'), JSON.stringify({ agentType: 'general-purpose', description: short, name: short }))
+      mkdirSync(join(subagents, 'workflows', 'wf_cut1'), { recursive: true })
+      writeFileSync(join(subagents, 'workflows', 'wf_cut1', 'journal.jsonl'), `${JSON.stringify({ type: 'result', agentId: 'wlong1', result: long })}\n`)
+      appendFileSync(
+        join(h.folder, `${SESSION.id}.jsonl`),
+        `${userSays('u6', `<task-notification><task-id>long1</task-id><tool-use-id>toolu_4</tool-use-id><status>${short}</status><summary>${short}</summary><result>${long}</result></task-notification>`)}\n`,
+      )
+
+      type Answer = {
+        signals: { kind: string; toolUseId?: string; agentId?: string; text?: string; status?: string; summary?: string; result?: string }[]
+        files: { agentId: string; finalText: string | null; meta: { description?: string; name?: string } | null; workflow: { result: string | null } | null }[]
+      }
+      const asked = (await h.linked('claudeHome.subagents', { projectRoot: repo, sessionId: SESSION.id })) as Answer
+      /** `text` is cut to `limit`, just before a placeholder, and keeps none of the hidden piece. */
+      const fits = (text: string | null | undefined, limit: number): void => {
+        expect(text?.length).toBeGreaterThan(limit - 12)
+        expect(text?.length).toBeLessThanOrEqual(limit)
+        expect(text).toMatch(WHOLE)
+        expect(text).not.toContain(PIECE)
+      }
+      fits(asked.signals.find((signal) => signal.kind === 'result' && signal.toolUseId === 'toolu_4')?.text, 4000)
+      const finished = asked.signals.find((signal) => signal.kind === 'finished' && signal.agentId === 'long1')
+      fits(finished?.status, 500)
+      fits(finished?.summary, 500)
+      fits(finished?.result, 4000)
+      const file = asked.files.find((each) => each.agentId === 'long1')
+      fits(file?.finalText, 4000)
+      fits(file?.meta?.description, 500)
+      fits(file?.meta?.name, 500)
+      fits(asked.files.find((each) => each.agentId === 'wlong1')?.workflow?.result, 4000)
 
       await h.window('claudeHome.sessions', { projectRoot: repo })
       const tree = (await h.linked('claudeHome.subagents', { projectRoot: repo, sessionId: CODEX.id })) as { tree: SubagentInfo[] }
+      // A Codex tree's description is a first line read whole, cut as summaryLine cuts it: to 160, its last character `…`.
       const cut = tree.tree[0]?.description ?? ''
-      expect(cut.length).toBeGreaterThan(490)
-      expect(cut.length).toBeLessThanOrEqual(500)
-      expect(cut).toMatch(WHOLE)
-      expect(cut).not.toContain(PIECE)
+      expect(cut).toMatch(/…$/u)
+      fits(cut.slice(0, -1), 159)
     } finally {
       if (codexTree[0] !== undefined) codexTree[0].description = description
       await h.close()
@@ -675,6 +713,73 @@ describe('the history of a Session read from the agent’s own transcript (worfy
       expect(realIn(h.linkedHeard('bindings.signalsPushed'))).toEqual([])
       expect(JSON.stringify(h.linkedHeard('bindings.signalsPushed'))).toContain(`demo-epic again ${placeholderOf(h.store, bound, TOKEN)}`)
       await h.linked('bindings.unwatchSignals', ask)
+
+      // A Codex thread has no Claude transcript: its signals come from its history, masked by the thread's own table.
+      const codexAsk = { projectRoot: repo, sessionId: CODEX.id }
+      const codexSignals = (await h.linked('bindings.signals', codexAsk)) as Signals
+      expect(realIn([codexSignals])).toEqual([])
+      expect(codexSignals.session.claim).toEqual({ epic: 'demo-epic', num: 4, command: `GITHUB_TOKEN=${placeholderOf(h.store, CODEX, TOKEN)} ticket claim demo-epic 04` })
+      expect(codexSignals.session.skill).toEqual({ name: 'epic-wave', args: `demo-epic with ${placeholderOf(h.store, CODEX, KEY)}` })
+      expect(realIn([await h.window('bindings.signals', codexAsk)])).toEqual([KEY, TOKEN])
+    } finally {
+      await h.close()
+    }
+  })
+
+  /** A value hidden by hand in the Session's table: no detector knows it, nor any piece of it. */
+  const HAND = 'Zr7pLm4qWx'
+  /** `head`, then filler, then `value` from 5 characters before `limit`: a cut at the limit would split `value`. */
+  const across = (head: string, limit: number, value: string): string => `${head}${'.'.repeat(limit - 5 - head.length)}${value} and on`
+  /** The values of which `answer` holds the first 5 characters. */
+  const pieces = (answer: unknown): string[] => [TOKEN, HAND].filter((value) => JSON.stringify(answer).includes(value.slice(0, 5)))
+
+  it('masks a text before it is cut to its limit: a value across the cut leaves no piece of it for a Linked machine, and a window still gets the text cut to the limit', async () => {
+    const h = await history()
+    try {
+      const bound: MaskedSession = { vendor: 'claude', id: BOUND }
+      for (const session of [SESSION, bound]) {
+        const table = h.store.table(session)
+        table.placeholderFor('SECRET', HAND)
+        h.store.saveTable(session, table)
+      }
+      // The Agent tool's result is cut at 4000, its description at 500, a Subagent's last answer at 4000 and a task's summary at 500.
+      appendFileSync(
+        join(h.folder, `${SESSION.id}.jsonl`),
+        [
+          agentSays('x1', [{ type: 'tool_use', id: 'toolu_x1', name: 'Agent', input: { description: across('', 500, HAND), subagent_type: 'general-purpose', prompt: 'check' } }]),
+          userSays('x2', [{ type: 'tool_result', tool_use_id: 'toolu_x1', content: across('', 4000, TOKEN) }]),
+          userSays('x3', `<task-notification><task-id>x1</task-id><tool-use-id>toolu_x1</tool-use-id><status>completed</status><summary>${across('', 500, TOKEN)}</summary></task-notification>`),
+        ].join('\n') + '\n',
+      )
+      writeFileSync(join(h.folder, SESSION.id, 'subagents', 'agent-x1.jsonl'), `${agentSays('x4', [{ type: 'text', text: across('', 4000, HAND) }])}\n`)
+      // The claim's command is cut at 500, a skill's arguments at 1000.
+      writeFileSync(
+        join(h.folder, `${BOUND}.jsonl`),
+        [
+          agentSays('x5', [{ type: 'tool_use', id: 'toolu_x5', name: 'Bash', input: { command: across('ticket claim demo-epic 03 && echo ', 500, TOKEN) } }]),
+          agentSays('x6', [{ type: 'tool_use', id: 'toolu_x6', name: 'Skill', input: { skill: 'worfy:epic-wave', args: across('demo-epic ', 1000, HAND) } }]),
+        ].join('\n') + '\n',
+      )
+      const claude = { projectRoot: repo, sessionId: SESSION.id }
+      const ask = { projectRoot: repo, sessionId: BOUND }
+
+      expect(pieces(await h.linked('claudeHome.subagents', claude))).toEqual([])
+      expect(pieces(await h.linked('claudeHome.watchSubagents', claude))).toEqual([])
+      await h.linked('claudeHome.unwatchSubagents', claude)
+      const signals = (await h.linked('bindings.signals', ask)) as { session: { claim: { command: string } | null; skill: { args: string } | null } }
+      expect(pieces(signals)).toEqual([])
+      expect(signals.session.claim?.command).toMatch(/^ticket claim demo-epic 03 && echo \.+$/)
+      expect(pieces(await h.linked('bindings.watchSignals', ask))).toEqual([])
+      await h.linked('bindings.unwatchSignals', ask)
+
+      // This Machine's window reads the real text, cut to the same limits.
+      const window = (await h.window('claudeHome.subagents', claude)) as { signals: { kind: string; toolUseId?: string; text?: string; description?: string | null }[]; files: { agentId: string; finalText: string | null }[] }
+      expect(window.signals.find((signal) => signal.kind === 'result' && signal.toolUseId === 'toolu_x1')?.text).toHaveLength(4000)
+      expect(window.signals.find((signal) => signal.kind === 'call' && signal.toolUseId === 'toolu_x1')?.description).toHaveLength(500)
+      expect(window.files.find((file) => file.agentId === 'x1')?.finalText).toHaveLength(4000)
+      const windowSignals = (await h.window('bindings.signals', ask)) as { session: { claim: { command: string } | null; skill: { args: string } | null } }
+      expect(windowSignals.session.claim?.command).toHaveLength(500)
+      expect(windowSignals.session.skill?.args).toHaveLength(1000)
     } finally {
       await h.close()
     }

@@ -232,10 +232,46 @@ export interface HistoryShape {
   readonly keep: ReadonlySet<string>
   readonly nested?: Readonly<Record<string, HistoryShape>>
   /**
-   * The most characters a text field of the record may hold in the answer's schema: a placeholder can be longer than
-   * the value it stands for (`Vq9` → `‹SECRET_1›`), so a masked text over it is cut back (cutMasked).
+   * The most characters a text field of the record may hold in the answer's schema, or the function that cuts it so: the
+   * readers keep the agent's text whole, and a placeholder can be longer than the value it stands for (`Vq9` →
+   * `‹SECRET_1›`), so a text is cut after it is masked (cutMasked), never before — a value a cut would split is masked
+   * whole first.
    */
-  readonly limits?: Readonly<Record<string, number>>
+  readonly limits?: Readonly<Record<string, number | ((text: string) => string)>>
+}
+
+/**
+ * `value` — a record of `shape`, or an array of them — with every field but the kept ones and the nested records passed
+ * through `text`, at any depth, its keys included, then cut to its limit (HistoryShape). Arrays and objects are copied.
+ */
+function shaped<T>(value: T, shape: HistoryShape, text: (text: string) => string): T {
+  const free = (each: unknown): unknown => {
+    if (typeof each === 'string') return text(each)
+    if (Array.isArray(each)) return each.map(free)
+    if (typeof each === 'object' && each !== null) return Object.fromEntries(Object.entries(each).map(([key, item]) => [text(key), free(item)]))
+    return each
+  }
+  const record = (each: unknown, of: HistoryShape): unknown => {
+    if (Array.isArray(each)) return each.map((item) => record(item, of))
+    if (typeof each !== 'object' || each === null) return free(each)
+    return Object.fromEntries(
+      Object.entries(each).map(([key, item]) => {
+        const inner = of.nested?.[key]
+        if (inner !== undefined) return [key, record(item, inner)]
+        if (of.keep.has(key) && typeof item === 'string') return [key, item]
+        const masked = free(item)
+        const limit = of.limits?.[key]
+        if (limit === undefined || typeof masked !== 'string') return [key, masked]
+        return [key, typeof limit === 'number' ? cutMasked(masked, limit) : limit(masked)]
+      }),
+    )
+  }
+  return record(value, shape) as T
+}
+
+/** `value`, a record of `shape` or an array of them, with its text fields cut to their limits and nothing masked: for a window of this Machine. */
+export function cutToLimits<T>(value: T, shape: HistoryShape): T {
+  return shaped(value, shape, (text) => text)
 }
 
 /**
@@ -329,27 +365,7 @@ export class HistoryMasker {
    * kept ones and the nested records, at any depth, its keys included (HistoryShape). Arrays and objects are copied.
    */
   masked<T>(value: T, shape: HistoryShape): T {
-    const free = (each: unknown): unknown => {
-      if (typeof each === 'string') return this.text(each)
-      if (Array.isArray(each)) return each.map(free)
-      if (typeof each === 'object' && each !== null) return Object.fromEntries(Object.entries(each).map(([key, item]) => [this.text(key), free(item)]))
-      return each
-    }
-    const record = (each: unknown, of: HistoryShape): unknown => {
-      if (Array.isArray(each)) return each.map((item) => record(item, of))
-      if (typeof each !== 'object' || each === null) return free(each)
-      return Object.fromEntries(
-        Object.entries(each).map(([key, item]) => {
-          const inner = of.nested?.[key]
-          if (inner !== undefined) return [key, record(item, inner)]
-          if (of.keep.has(key) && typeof item === 'string') return [key, item]
-          const masked = free(item)
-          const limit = of.limits?.[key]
-          return [key, limit !== undefined && typeof masked === 'string' ? cutMasked(masked, limit) : masked]
-        }),
-      )
-    }
-    return record(value, shape) as T
+    return shaped(value, shape, (text) => this.text(text))
   }
 
   /** Saves the table when the detectors added to it. */

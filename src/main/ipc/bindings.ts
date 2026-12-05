@@ -8,7 +8,8 @@
 // The signals a Linked machine reads, asked or pushed, carry the agent's text from the transcript: the
 // `ticket claim` command and a skill's arguments. They are masked by the Session's Masking table and the
 // Project's detectors (worfy-prompt-privacy ticket 10, HistoryMasker in src/main/agent/session/masking.ts);
-// the Ticket and Epic a claim names stay, so the Linked machine binds the agent as before.
+// the Ticket and Epic a claim names stay, so the Linked machine binds the agent as before. Both come whole from the
+// readers and are cut to their limits here, after masking for a Linked machine and as they are for a window.
 import { resolve } from 'node:path'
 import { ARGS_MAX, COMMAND_MAX, EMPTY_AGENT_SIGNALS, type AgentSignals } from '../../shared/binding/resolve'
 import {
@@ -50,13 +51,17 @@ export interface VendorBindingSignals {
   session(root: string, sessionId: string): Promise<AgentSignals | null>
 }
 
-/** `signals` with the claim's command and the skill's arguments masked by `masker`, each cut back to its limit. */
-function maskedSignals(masker: HistoryMasker, signals: AgentSignals): AgentSignals {
+/**
+ * `signals` with the claim's command and the skill's arguments masked by `masker`, then cut to their limits; without a
+ * masker (a window of this Machine) only cut. The readers keep them whole (src/shared/binding/signals.ts).
+ */
+function maskedSignals(masker: HistoryMasker | null, signals: AgentSignals): AgentSignals {
   const { claim, skill } = signals
+  const text = (each: string): string => (masker === null ? each : masker.text(each))
   return {
     ...signals,
-    claim: claim === null ? null : { ...claim, command: cutMasked(masker.text(claim.command), COMMAND_MAX) },
-    skill: skill === null ? null : { ...skill, args: cutMasked(masker.text(skill.args), ARGS_MAX) },
+    claim: claim === null ? null : { ...claim, command: cutMasked(text(claim.command), COMMAND_MAX) },
+    skill: skill === null ? null : { ...skill, args: cutMasked(text(skill.args), ARGS_MAX) },
   }
 }
 
@@ -98,10 +103,9 @@ export function bindingsHandlers(
     // For a Linked machine: the masker of the Session's table, made after the read and saved at once (HistoryMasker).
     const masking = isRemoteCall(caller) ? await historyMasking() : null
     const masked = (answer: SessionBindingSignals, vendor: 'claude' | 'codex'): SessionBindingSignals => {
-      if (masking === null) return answer
-      const masker = historyMaskers(masking, rootPath(at))({ vendor, id: sessionId })
+      const masker = masking === null ? null : historyMaskers(masking, rootPath(at))({ vendor, id: sessionId })
       const out = { ...answer, session: maskedSignals(masker, answer.session), subagents: answer.subagents.map((each) => ({ ...each, signals: maskedSignals(masker, each.signals) })) }
-      masker.save()
+      masker?.save()
       return out
     }
     if (path !== null) return masked({ found: true, ...(await reader.session(path)) }, 'claude')

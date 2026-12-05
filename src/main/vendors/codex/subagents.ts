@@ -159,9 +159,10 @@ export function codexSubagentTree(root: Thread, threads: readonly Thread[], item
     const startedAt = known?.startedAt ?? thread.createdAt * 1000
     const endedAt = status === 'running' ? null : (known?.status === status ? known.endedAt : null) ?? thread.updatedAt * 1000
     // A reviewer's verdict is its first line that starts with VERIFIED or REJECTED (src/shared/workflow/verdict.mjs):
-    // a lead-in before it is dropped from the summary too.
+    // a lead-in before it is dropped from the summary too. The lines stay whole: src/main/ipc/claude-home.ts cuts them after
+    // masking them for a Linked machine (worfy-prompt-privacy ticket 10).
     const found = findVerdict(known?.message ?? null)
-    const summary = summaryLine(found?.text ?? known?.message ?? null)
+    const summary = summaryLine(found?.text ?? known?.message ?? null, Infinity)
     infos.set(childId, {
       id: `agent:${childId}`,
       agentId: childId,
@@ -170,7 +171,7 @@ export function codexSubagentTree(root: Thread, threads: readonly Thread[], item
       name: thread.agentNickname ?? null,
       subagentType: thread.agentRole ?? null,
       model: known?.model ?? thread.model ?? null,
-      description: summaryLine(thread.preview),
+      description: summaryLine(thread.preview, Infinity),
       status,
       // A Codex Subagent runs beside its parent, which waits for it with a tool of its own.
       background: true,
