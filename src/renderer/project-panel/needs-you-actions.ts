@@ -1,8 +1,10 @@
 // Where a line of Needs you of the Project panel leads (worfy-project-panel ticket 07, NeedsYou.tsx): a Ticket's card
 // on the Canvas, a Session, the views Pull requests, Acceptance and Schedules, and the card of the Orchestrator's own
 // request in its conversation beside the panel, and the Orchestrator itself for its own Ask without a request (its Session
-// in `error`). Only views open here: the answers go from NeedsYou.tsx.
+// in `error`), and the Start Autopilot window over the Epic of a Run that ended in a failure (ticket 08). Only views and
+// windows open here: the answers go from NeedsYou.tsx and ResumeAsk.tsx.
 import { openAcceptance } from '../acceptance/open'
+import { askStart, startQueue } from '../autopilot/start-modal'
 import { openPrInboxOf } from '../pr-inbox/open'
 import { projectsNow } from '../projects/useProjects'
 import { openOrchestrator, setView } from '../session/navigation'
@@ -20,6 +22,8 @@ export interface NeedsYouActions {
   openOrchestrator: () => void
   /** Scrolls the Orchestrator's conversation to the card of its request. */
   showOrchestratorCard: (sessionId: string, requestId: string) => void
+  /** «Start again…» of a Run that ended in a failure: the Start Autopilot window over its Epic. */
+  startAgain: (epic: string) => void
 }
 
 /** The card of request `requestId` in the conversation, not one the panel draws; null when the transcript has none. */
@@ -68,5 +72,17 @@ export function needsYouActions(projectId: string): NeedsYouActions {
         }, 0),
       )
     },
+    // As the Autopilot button of the Epic's frame: the window first; the start, a refusal and «Start anyway» are its own.
+    startAgain: (epic) =>
+      void askStart({
+        projectId,
+        epics: [epic],
+        from: 'canvas',
+        start: (mode, epics) => startQueue(projectId, epics, mode),
+        startAnyway: async (mode, epics) => {
+          const result = await startQueue(projectId, epics, mode, true)
+          return typeof result === 'object' ? result.elsewhere : result
+        },
+      }),
   }
 }

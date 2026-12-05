@@ -427,6 +427,8 @@ describe('the read-or-write mark of `project` channels', () => {
     'agent.start',
     // The record «Sent» of an answer to a Ticket of Waits for you (worfy-project-panel ticket 07): the answer went as a message.
     'asks.answerSent',
+    // The Dismiss of a failed Run's Resume Ask (worfy-project-panel ticket 08): a record of the hub, as «Sent».
+    'asks.dismissRun',
     // The Orchestrator modes (worfy-retry ticket 13): only full access changes them, on the Machine of the Project.
     'autoApproval.set',
     'autoContinue.set',

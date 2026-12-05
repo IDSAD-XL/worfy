@@ -1,7 +1,8 @@
 # 08: Needs you — Resume и Product Session: Run, Session, side effects, Schedule
 
 Type: task
-Status: open
+Status: claimed 2026-12-05T14:46Z
+Branch: worfy-project-panel/08
 Blocked by: 07
 Source: [spec.md](../spec.md), «Ticket-ы», 08 и строка под списком («Старт ждёт Ticket 8»); «Решено советником»
 («Просьбы» — строки Resume, Review от Schedule, Answer от Product Session; «Какие остановки Run-а дают Resume»; «Product

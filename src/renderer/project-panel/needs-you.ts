@@ -5,6 +5,9 @@ import type { Ask } from '../../shared/asks/asks'
 
 const nn = (num: number): string => String(num).padStart(2, '0')
 
+/** The kinds of Ask whose body ResumeAsk.tsx draws, each with its own answer (worfy-project-panel ticket 08). */
+export const RESUME_KINDS: ReadonlySet<Ask['kind']> = new Set(['run-cut-off', 'run-failed', 'session-error', 'session-cut-off', 'side-effects', 'schedule-paused'])
+
 /** The line under the answer field while a Run of Autopilot goes on. */
 export const RUN_GOES_ON = 'Autopilot runs: your answer waits in its queue and changes the run'
 

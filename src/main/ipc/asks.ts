@@ -8,7 +8,7 @@
 // that does not exist, and no `asks.changed` of it is sent to that client. The link adapter refuses such a call and
 // drops such an event by its `projectId` as well (src/main/link/ipc-adapter.ts, localProjectIn); the check here does not
 // lean on it.
-import { asksAnswerSent, asksChanged, asksGet } from '../../shared/ipc/asks'
+import { asksAnswerSent, asksChanged, asksDismissRun, asksGet } from '../../shared/ipc/asks'
 import type { AsksHub } from '../asks/hub'
 import { appAsksHub } from '../asks/app'
 import { isRemoteCall } from '../link/caller'
@@ -22,7 +22,7 @@ function appLocalOnly(): ReadonlySet<string> {
 }
 
 /** The handlers over a hub; tests pass their own hub and list of local-only Projects. */
-export function asksHandlers(hub: () => Pick<AsksHub, 'subscribe' | 'unsubscribe' | 'list' | 'markSent'>, localOnly: () => ReadonlySet<string> = appLocalOnly): HandlerModule {
+export function asksHandlers(hub: () => Pick<AsksHub, 'subscribe' | 'unsubscribe' | 'list' | 'markSent' | 'dismissRun'>, localOnly: () => ReadonlySet<string> = appLocalOnly): HandlerModule {
   /** The client holding each id leaves the hub when it is destroyed or another client takes its id. */
   const holders = new ClientHolders((id) => void hub().unsubscribe(id))
   return [
@@ -44,6 +44,11 @@ export function asksHandlers(hub: () => Pick<AsksHub, 'subscribe' | 'unsubscribe
     defineHandler(asksAnswerSent, async ({ projectId, epic, num }, { event }) => {
       if (isRemoteCall(event) && localOnly().has(projectId)) throw new Error(`No Project with id ${projectId}`)
       await hub().markSent(projectId, { epic, num })
+    }),
+    // The hub's record of the Dismiss of a failed Run (worfy-project-panel ticket 08), a write as the one above.
+    defineHandler(asksDismissRun, async ({ projectId, runId }, { event }) => {
+      if (isRemoteCall(event) && localOnly().has(projectId)) throw new Error(`No Project with id ${projectId}`)
+      hub().dismissRun(projectId, runId)
     }),
   ]
 }
