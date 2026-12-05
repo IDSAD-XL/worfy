@@ -113,3 +113,10 @@ Review, раунд 1 (REJECTED, две находки medium):
 - Мутанты раунда, все красные: без чтения списка при `entry === null` (2 test-а, включая бинарь SDK);
   `Object.hasOwn(...)` → `true` (1); без исхода `kept` (1); согласие после Update на любой план (1); сравнение без
   realpath (1); `errors` не проверяются (1).
+
+Review, раунд 2 (REJECTED, одна строка):
+
+- `docs/features/harness.md` цитирует строку log так, как её пишет код: `kept … not replaced without the user's
+  consent`. В `docs/features/onboarding.md` этой цитаты нет.
+- Установка после Update при ошибке шага `plugin list` возвращает `failed` с toast-ом, а не `current` молча. Test —
+  в `test/contract/update-harness.test.ts`; мутант (ветка не срабатывает) — красный.

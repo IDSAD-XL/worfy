@@ -257,6 +257,19 @@ describe('the Harness after an Update', () => {
     expect(readUpdateState(stateFile()).harnessAfterUpdate).toBe('failed')
   })
 
+  it('Claude Code cannot list its plugins at the start: failed with the toast, no install, restart.json taken', async () => {
+    await installedBefore(VA)
+    const record = restartRecord()
+    vi.spyOn(console, 'warn').mockImplementation(() => undefined)
+    sb.env.STUB_CLAUDE_FAIL = LIST
+    const { install, outcome, onChange } = await startWith(makeBundle(VB), VB)
+    expect(outcome).toBe('failed')
+    expect(install).not.toHaveBeenCalled()
+    expect(readUpdateState(stateFile()).harnessAfterUpdate).toBe('failed')
+    expect(onChange).toHaveBeenCalled()
+    expectTaken(record)
+  })
+
   it('an install that refuses to run (a dev run without a sandbox) counts as failed', async () => {
     await installedBefore(VA)
     const record = restartRecord()

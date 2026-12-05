@@ -112,26 +112,33 @@ Code: `src/main/harness/install.ts:710-716` · key lines: 710, 714, 715
 
 ## 5. Установка после Update не трогает ручной marketplace
 
-Code: `src/main/update/harness-after-update.ts:99-110` · key lines: 103, 105, 110
+Code: `src/main/update/harness-after-update.ts:99-116` · key lines: 100, 103, 111, 116
 
 ```ts
     const before = await installer.status()
-    if (before.state.kind !== 'outdated' && before.state.kind !== 'not-installed') return 'current'
-    // A marketplace `worfy-harness` added by hand (worfy-harness-standalone ticket 06) is replaced only
-    // through the dialog of an install the user starts: the press of the restart was no consent to that.
-    if (before.state.kind === 'not-installed' && before.state.source !== undefined) {
-      console.warn(`[update] the Harness of ${record.version} was not installed after the ${record.action}: the marketplace worfy-harness comes from ${before.state.source}, added by hand`)
-      return 'kept'
-    }
-    // No dialog: the press of the restart was the consent (spec R5), except for a plan that would replace a
-    // marketplace added by hand meanwhile (`foreign`). An install the version popover or the first-run screen
-    // started meanwhile is joined: its answer, its dialog's included, is this one's.
-    const result = await installer.install((plan) => Promise.resolve(plan.foreign === undefined))
+    if (before.state.kind === 'error' && before.state.step === 'plugin list') {
+      // Claude Code could not list its plugins: the Harness of this copy is not known to be there, and an
+      // install would read the same list first. A failure, with its toast, as the install's own would be.
+      outcome = 'failed'
+      console.warn(`[update] the Harness of ${record.version} was not installed after the ${record.action}`, before.state)
+    } else {
+      if (before.state.kind !== 'outdated' && before.state.kind !== 'not-installed') return 'current'
+      // A marketplace `worfy-harness` added by hand (worfy-harness-standalone ticket 06) is replaced only
+      // through the dialog of an install the user starts: the press of the restart was no consent to that.
+      if (before.state.kind === 'not-installed' && before.state.source !== undefined) {
+        console.warn(`[update] the Harness of ${record.version} was not installed after the ${record.action}: the marketplace worfy-harness comes from ${before.state.source}, added by hand`)
+        return 'kept'
+      }
+      // No dialog: the press of the restart was the consent (spec R5), except for a plan that would replace a
+      // marketplace added by hand meanwhile (`foreign`). An install the version popover or the first-run screen
+      // started meanwhile is joined: its answer, its dialog's included, is this one's.
+      const result = await installer.install((plan) => Promise.resolve(plan.foreign === undefined))
 ```
 
 - Что делает: установка Harness новой копии после Update или отката идёт без диалога. Над ручным marketplace она
   ничего не ставит (исход `kept`, строка в log). План с `foreign`, появившимся между чтением состояния и установкой,
-  получает «нет».
+  получает «нет». Если Claude Code не смог выдать список plugin-ов (ошибка на шаге `plugin list`), исход — `failed` с
+  toast-ом: раньше такой случай уходил в `current` без сообщения (review, раунд 2).
 - Почему здесь: review, раунд 1 — `installHarnessAfterUpdate` видел `not-installed` и ставил без диалога. Файла нет
   в «Где в коде».
 - Без него: Update молча переводил бы ручной marketplace на копию приложения.
@@ -184,7 +191,10 @@ Code: `src/main/first-run/checks.ts:810-818` · key lines: 813, 815, 817
 - Мутанты, все красные. Раунд 0: `refusal()` сравнивает plugin ручной установки; план без `marketplace add`; Keep не
   пишется в log; нет чтения `known_marketplaces.json`; строка `fail` вместо `ok`; своя папка считается чужой. Раунд 1:
   без чтения списка при `entry === null`; `Object.hasOwn(...)` → `true`; без исхода `kept` после Update; согласие
-  после Update на любой план; сравнение без realpath; `errors` ручной установки не проверяются.
+  после Update на любой план; сравнение без realpath; `errors` ручной установки не проверяются. Раунд 2: ветка
+  ошибки `plugin list` после Update не срабатывает.
+- Review, раунд 2: test «Claude Code cannot list its plugins at the start» в `test/contract/update-harness.test.ts` —
+  exit 0 вместе с `update-harness-wiring` и `harness-dependency-cleanup` (63 из 63).
 
 ## Проверить себя
 
@@ -195,7 +205,7 @@ Code: `src/main/first-run/checks.ts:810-818` · key lines: 813, 815, 817
    - Строки: `src/main/harness/install.ts:869-872`
 2. Что делает установка после Update, если marketplace `worfy-harness` добавлен руками и plugin не стоит?
    - Ответ: ничего не ставит, пишет предупреждение в log и возвращает `kept`.
-   - Строки: `src/main/update/harness-after-update.ts:103-106`
+   - Строки: `src/main/update/harness-after-update.ts:109-112`
 3. Почему SHA канала GitHub больше не даёт строке Harness ошибку «cannot compare»?
    - Ответ: `refusal()` не берёт версию plugin-а, когда известен чужой источник, а состояние — `installed` с `source`.
    - Строки: `src/main/harness/install.ts:1037-1044`

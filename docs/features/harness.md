@@ -134,7 +134,7 @@ own install:
   `claude plugin update worfy@worfy-harness --scope user`, after the copy when the folder lacks this build's version.
   Cancel writes nothing.
 - The log has a line with the source when the state first finds it, and one with the choice: `replacing … the user chose
-  Replace` or `kept … the user chose not to replace it`.
+  Replace` or `kept … not replaced without the user's consent`.
 
 When only the marketplace was added by hand and the plugin is not installed from it, the state is not installed with
 that source: the row fails as `not installed, the marketplace from <source>`, names the command that installs the
