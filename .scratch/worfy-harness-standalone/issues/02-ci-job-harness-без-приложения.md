@@ -1,7 +1,8 @@
 # 02 — CI job «Harness без приложения», первая версия: Linux, macOS, Windows на сегодняшнем Harness
 
 Type: task
-Status: claimed 2026-12-05T10:20Z
+Status: done 2026-12-05T20:51Z
+PR: #2673
 Branch: worfy-harness-standalone/02
 Blocked by: —
 Source: [spec.md](../spec.md), «Ticket-ы», строка 02; «Решения по test-ам» (главный seam); «Риски» (Windows без Git
@@ -48,13 +49,17 @@ Bash; вход и сеть для `claude plugin` на runner-е); возраж�
 - [ ] Job «Harness без приложения» зелёный на Linux, macOS и Windows на head PR: plugin поставлен в свежую временную
       папку Claude Code, учебный Project подключён без вопросов, `gate fast` — `[gate] green`, `epic-status` печатает
       строку учебного Epic-а.
+  - evidence: review pass · PR #2673 · - - · fbe542e0ae3d41a4906231bcf019b3396e72b616
 - [ ] Job красный, если `gate fast` или `epic-status` падает (проверено на временной поломке в PR и снято).
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/harness-standalone.test.ts test/contract/ci-workflow.test.ts` exit 0 · mac - · 0141a2956103ecf47806c46fa975baf4206a630b
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/harness-standalone.test.ts test/contract/ci-workflow.test.ts` exit 0 (7 cases, review round 1) · mac - · 3e450566dee78da5616ef35b89e49f799a1b62e2
+  - evidence: review pass · PR #2673 · - - · fbe542e0ae3d41a4906231bcf019b3396e72b616
 - [ ] «Итог» называет, нужны ли `claude plugin` вход и сеть на runner-е.
   - evidence: commit pass · worfy-harness-standalone/02: the result of the ticket · - - · 0141a2956103ecf47806c46fa975baf4206a630b
+  - evidence: review pass · PR #2673 · - - · fbe542e0ae3d41a4906231bcf019b3396e72b616
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0; `ci-ok` зелёный на head PR.
   - evidence: test-run pass · `pnpm lint` exit 0; `pnpm typecheck` exit 0; `node scripts/vitest-electron.mjs test/contract/ci-workflow.test.ts test/contract/harness-standalone.test.ts test/contract/ci-scope-e2e.test.ts` exit 0 (harness-standalone in ci-ok); full pnpm test and ci-ok on the PR head: CI · mac - · 5e591c25932cec82b45d2d83e06a529981ba80c1
+  - evidence: ci-check pass · https://github.com/IDSAD-XL/worfy/actions/runs/47512907706/job/145657744217 · ci - · fbe542e0ae3d41a4906231bcf019b3396e72b616
 
 ## Итог
 

@@ -204,3 +204,23 @@ Code: `src/renderer/schedules/ScheduleCard.tsx:70-73` · key lines: 72
 3. Почему правка имени не снимает согласие, а правка модели снимает?
    - Ответ: в `changedConsent` только Prompt, Project, Vendor и Model; имя уходит через Save (`schedules.update`).
    - Строки: `src/renderer/schedules/ScheduleEditor.tsx:208-209`
+
+## 8. Что нашёл review и что осталось
+
+> VERIFIED
+>
+> Round 3 of PR #2596 (worfy-schedules 08: the Schedule editor and Run now), narrow: the merge of origin/main at head 14c884c96 after round 2 was VERIFIED on 774f3a8c5. One reviewer, lens correctness, on the merge delta only.
+> - The in-flight count (while above zero, Windows background mode does not close) cannot leak or go below zero: Run now calls `flight(1)` (src/main/schedules/scheduler.ts:257) only after every early refusal (lines 251-255), and `inTurn` gives it back exactly once on each path: the run went (.finally, :459, also a cancelled run), the run did not start (:277), `launch` threw (:281).
+> - The scheduled path equals main's: `return false` / `return true` became `{ underWay: false, … }` / `{ underWay: true }`; enqueue errors still go to the log; `due()` and `dealWith` are untouched. The only reader of `launch` is :273; the tray listener (tray.ts:234) is wrapped in `safely`.
+> - scripts/e2e-specs.table.json: unchanged by the merge; against main only ScheduleEditor.tsx and schedules.spec.ts are added to the two Schedules entries, nothing of main's lost.
+> - Mutants: removing `flight(1)` at :257 — 1 test red; removing `flight(-1)` at :277 — 2 tests red. Low, not blocking: a no-op `flight(-1)` at :281 (the `launch` throw path) survives; the same gap exists on main. A unit test where `runs.start` rejects would close it.
+> - Ran: schedule-scheduler and schedule-windows-background unit tests exit 0 (55 passed); story-check on 14c884c96 exit 0. The implementer reports gate fast green and 16 schedules/editor/link-access test files exit 0 (404 tests).
+>
+> Review depth: narrow — merge of main with a conflict resolution
+> Review tokens: 73375
+
+Code: `src/main/schedules/scheduler.ts:257-257` · key lines: 257
+
+```ts
+    flight(1)
+```

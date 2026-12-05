@@ -199,3 +199,65 @@ Code: `src/renderer/project-panel/PanelPlus.tsx:29-37` · key lines: 29, 30
 3. Card откреплена, а последней была выбрана вкладка Pinned Card. Что покажет панель?
    - Ответ: Work — выбранная вкладка без закреплённой Card заменяется на Work.
    - Строки: `src/renderer/project-panel/ProjectPanel.tsx:124`
+
+## 10. Что нашёл review и что осталось
+
+> VERIFIED
+>
+> Medium review, two lenses (correctness, spec). No high or med findings.
+>
+> Noted (low, no fix required):
+> - `src/renderer/project-panel/pinned-card.ts:1-3, 16-29` — a pin change is not sent to other windows (a choice named in «Итог»); a window opened earlier shows the old pin until reload, and Unpin there writes `null` over the other window's pin; a failed `pinnedCard.get` is not read again until the Project changes. Both lenses raised it.
+> - `src/renderer/project-panel/PinnedCardTab.tsx:86` — the Card API bridge for the tab lives inside the Canvas (`src/renderer/canvas/Canvas.tsx:510`); if the Canvas failed to load or its view hit the error boundary, the pinned Card's `worfy.data.get/set` go unanswered.
+> - `src/main/ipc/pinned-card.ts:37-41` — `set` does not check that the Card exists in the Project; the UI only offers existing Cards.
+> - `PinnedCardTab.tsx:28`, `PanelPlus.tsx:31` — ADR-0120 says a Linked machine window does not offer Pin; the code shows Pin/Unpin disabled with the reason, which the ticket asks for; ticket 10 should word it so.
+>
+> Checked:
+> - One Card per Project in `<Project data folder>/pinned-card.json` (atomic write via a temporary file and rename, schema-checked; the card id is bounded by `CARD_ID_PATTERN` at the IPC input and when the file is read — no path traversal; `pinnedCard.get` returns only the id).
+> - Same iframe and rights as on Canvas: `CARD_SANDBOX`, `frameUrl`, `useCard` moved to `card-frame.ts` unchanged; the bridge answers the frame by `event.source`, so the same Card in the Node and in the tab does not mix answers; no `layout.*` call.
+> - `pinnedCard.set` refuses every call over Link, Unpin included (ADR-0005 Amendment: a Linked machine does not write this file); both channels are in the link-access lists.
+> - Files outside the trail are justified (new IPC and storage in main, `card-frame.ts` for react-refresh lint, `link-access.test.ts`). Nothing of tickets 06–08.
+> - `docs/features/sessions.md:439,506-514,733` match the code; `check-feature-docs.mjs` exit 0, `feature-docs-lag.mjs` exit 0, `story-check` exit 0.
+> - Tests by name: project-panel-pinned, pinned-card-ipc, link-access, card-bridge-overlay, node-kind-header, canvas-zoom — 103/103; seven project-panel files — 153/153; `pnpm typecheck` exit 0; eslint on the 15 changed files exit 0.
+> - Mutation testing: no Link refusal in `set`, no `data-card-id` in the tab, no return to Work after Unpin — all red.
+>
+> Not run by the reviewers: the live behaviour in Electron; CI.
+>
+> Review depth: medium — ticket header
+> Review tokens: 201004
+
+Code: `src/renderer/project-panel/pinned-card.ts:1-3` · key lines: 1
+
+```ts
+// The Pinned Card of each Project as this window has it (worfy-results ticket 09; ADR-0120, points 6 and 7): read with
+// `pinnedCard.get` when the panel of a Project first shows, changed only by Pin and Unpin through `pinnedCard.set`, which
+// main writes into the Project's data folder (src/main/ipc/pinned-card.ts). Pin opens the tab Pinned Card. A window of a
+```
+
+Code: `src/renderer/project-panel/PinnedCardTab.tsx:86-86` · key lines: 86
+
+```tsx
+    <div className="w-pinned-card" data-testid="pinned-card" data-card-id={cardId}>
+```
+
+Code: `src/renderer/canvas/Canvas.tsx:510-510` · key lines: 510
+
+```tsx
+          {overlays.map(({ id, Component }) => (
+```
+
+Code: `src/main/ipc/pinned-card.ts:37-41` · key lines: 37
+
+```ts
+    defineHandler(pinnedCardSet, ({ projectId, cardId }, { event }) => {
+      if (isRemoteCall(event)) throw new Error(PIN_ON_OWN_MACHINE)
+      const dataDir = dataDirOf(projectId)
+      writePinnedCard(dataDir, cardId)
+      return { projectId, cardId: readPinnedCard(dataDir) }
+```
+
+Code: `docs/features/sessions.md:439-439` · key lines: 439
+
+```md
+are Work, Context and Session, and Pinned Card while the Project pins a Card, walked with ← and → once a tab has the focus; only the open tab is drawn. It opens on Work; back
+```
