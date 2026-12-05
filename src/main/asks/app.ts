@@ -9,11 +9,11 @@ import { onJournalLine, readRecentRuns } from '../autopilot/journal'
 import { onAutopilotState } from '../autopilot/state-listeners'
 import { appPrInboxSource } from '../ipc/pr-inbox'
 import { workflowHub } from '../ipc/workflow'
-import { layoutStore } from '../layout/store'
+import { layoutStore, type LayoutStore } from '../layout/store'
 import { projectStore } from '../projects/store'
 import { scheduleStore } from '../schedules/store'
 import { AsksHub } from './hub'
-import { askSources, type AppAskParts } from './sources'
+import { askNodeChanges, askSources, type AppAskParts, type AskNodeView, type AskViewChange } from './sources'
 
 /** The parts of the app. */
 export function appAskParts(): AppAskParts {
@@ -36,18 +36,37 @@ export function appAskParts(): AppAskParts {
   }
 }
 
-/** The app's Session Nodes (worfy-project-panel ticket 08): their views from NodeSessions, archives from the layout store. */
-function appAskNodes(): NonNullable<AppAskParts['nodes']> {
+/** What the hub's Session Nodes are read from: the app's NodeSessions and layout store, or a test's stand-ins. */
+export interface AskNodeSources {
+  list: (projectId: string) => readonly AskNodeView[]
+  onView: (listener: (view: AskViewChange) => void) => () => void
+  layout: () => Pick<LayoutStore, 'get' | 'onChange'>
+}
+
+const APP_NODE_SOURCES: AskNodeSources = {
+  list: (projectId) => sharedNodeSessions().list(projectId),
+  onView: onSessionNodeView,
+  layout: layoutStore,
+}
+
+/**
+ * The app's Session Nodes (worfy-project-panel ticket 08): their views from NodeSessions, archives from the layout store.
+ * A view is published at every event of its Session; only a change of what the hub reads of it tells (askNodeChanges),
+ * so the text of a streaming Session builds nothing.
+ */
+export function appAskNodes(app: AskNodeSources = APP_NODE_SOURCES): NonNullable<AppAskParts['nodes']> {
   return {
-    list: (projectId) => sharedNodeSessions().list(projectId),
+    list: app.list,
     archived: (projectId, nodeId) => {
-      const node = layoutStore().get(projectId).layout.nodes.find((each) => each.id === nodeId)
+      const node = app.layout().get(projectId).layout.nodes.find((each) => each.id === nodeId)
       return node !== undefined && isArchived(node)
     },
     onChange: (listener) => {
+      const changes = askNodeChanges(listener)
       const stops = [
-        onSessionNodeView((view) => listener(view.projectId)),
-        layoutStore().onChange((change) => {
+        app.onView(changes.view),
+        app.layout().onChange((change) => {
+          if (change.op.op === 'remove') changes.forget(change.op.id)
           if (change.op.op === 'archive' || change.op.op === 'restore') listener(change.projectId)
         }),
       ]

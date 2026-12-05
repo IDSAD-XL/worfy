@@ -804,6 +804,12 @@ describe("the hub's sources (src/main/asks/sources.ts) over stand-in parts of th
     await pass(SECOND)
     expect(answer()).toEqual([])
 
+    // Its Subagent done, a background command of its own still runs: no Ask either.
+    h.tasks = [{ taskId: 'task-2', taskType: 'local_bash', description: 'pnpm build' }]
+    h.session('p1', { type: 'background_tasks_changed', tasks: [] })
+    await pass(SECOND)
+    expect(answer()).toEqual([])
+
     // Done: the Answer comes.
     h.tasks = []
     h.session('p1', { type: 'background_tasks_changed', tasks: [] })
@@ -835,6 +841,67 @@ describe("the hub's sources (src/main/asks/sources.ts) over stand-in parts of th
     await pass(2 * SECOND)
     expect(hub.builds.get(ALPHA)).toBe(builds)
     expect(window.sent).toEqual([])
+  })
+
+  it("the app's Session Nodes tell the hub only a change of what it reads of a view: a Session's stream of text builds nothing, its state one build; a removed Node tells again (ticket 08)", async () => {
+    const { appAskNodes } = await import('../../src/main/asks/app')
+    const h = standIns()
+    // NodeSessions publishes a view at each event of a Node's Session (src/main/agent/node-sessions.ts setView).
+    const viewListeners = new Set<(view: never) => void>()
+    const layoutListeners = new Set<(change: never) => void>()
+    const listen =
+      <T>(set: Set<T>) =>
+      (listener: T) => {
+        set.add(listener)
+        return () => void set.delete(listener)
+      }
+    h.parts.nodes = appAskNodes({
+      list: (projectId) => h.views.filter((view) => view.projectId === projectId) as never,
+      onView: listen(viewListeners) as never,
+      layout: () => ({ get: () => ({ layout: { nodes: [] } }), onChange: listen(layoutListeners) }) as never,
+    })
+    const publish = (view: object) => {
+      for (const listener of viewListeners) listener(view as never)
+    }
+    const layoutOp = (op: object) => {
+      for (const listener of layoutListeners) listener({ projectId: ALPHA, op } as never)
+    }
+    const { window } = await start(h)
+    expect([viewListeners.size, layoutListeners.size]).toEqual([1, 1])
+    const view = { projectId: ALPHA, nodeId: 'node-s', vendor: 'claude', sessionId: 's2', sdkSessionId: 's2', state: 'busy', error: null, cwd: projects[0]!.path, model: null, version: 1 }
+    publish(view)
+    await pass(2 * SECOND)
+    const builds = hub.builds.get(ALPHA)!
+    const sent = window.sent.length
+
+    // Its text, calls and their results: a view each, only its version grows.
+    for (let version = 2; version <= 30; version += 1) publish({ ...view, version })
+    await pass(2 * SECOND)
+    expect(hub.builds.get(ALPHA)).toBe(builds)
+    expect(window.sent.length).toBe(sent)
+
+    // The turn ends: one build, and the views of the next events build nothing again.
+    publish({ ...view, state: 'idle', version: 31 })
+    publish({ ...view, state: 'idle', version: 32 })
+    await pass(2 * SECOND)
+    expect(hub.builds.get(ALPHA)).toBe(builds + 1)
+
+    // The Node is removed: a Node of its id later tells with its first view.
+    layoutOp({ op: 'remove', id: 'node-s', keep: false })
+    publish({ ...view, state: 'idle', version: 1 })
+    await pass(2 * SECOND)
+    expect(hub.builds.get(ALPHA)).toBe(builds + 2)
+
+    // An archive or a restore tells; the other ops of the layout do not.
+    layoutOp({ op: 'move', id: 'node-s', x: 10, y: 10 })
+    await pass(2 * SECOND)
+    expect(hub.builds.get(ALPHA)).toBe(builds + 2)
+    layoutOp({ op: 'archive', nodes: ['node-s'] })
+    await pass(2 * SECOND)
+    expect(hub.builds.get(ALPHA)).toBe(builds + 3)
+
+    hub.close()
+    expect([viewListeners.size, layoutListeners.size]).toEqual([0, 0])
   })
 
   it('a read with no listener keeps nothing: the next one reads the Schedules again and dates a Session error anew', async () => {

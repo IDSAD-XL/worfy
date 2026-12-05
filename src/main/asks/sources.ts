@@ -19,7 +19,8 @@
 //
 // - Session Nodes (worfy-project-panel ticket 08): the app's NodeSessions — the closed view of a Node a restart cut off
 //   that worfy did not continue (its `restart`, src/main/agent/continuity.ts), and which live Session is a Product
-//   Session's; whether that Node is archived. A view published, and an archive or a restore of the layout, tell.
+//   Session's; whether that Node is archived. A change of what the hub reads of a view (its state, kind, Session id or
+//   `restart` — askNodeChanges; not the text a Session streams), and an archive or a restore of the layout, tell.
 // - A Product Session's turn (ticket 08; Q51): folded from its events as they come — the owner's messages, its last
 //   answer, the end of its turn, and the topic of its last successful `mind_map_*` call that names one (as its Mind map
 //   pane picks it, worfy-polish ticket 173) — and its live background tasks at the build. Its events and changes of its
@@ -114,13 +115,35 @@ function productAfter(fold: ProductFold, event: AgentEvent, now: number): Produc
 /** A Session Node's view as the hub reads it (src/main/agent/node-sessions.ts). */
 export type AskNodeView = Pick<SessionNodeView, 'nodeId' | 'kind' | 'sessionId' | 'state' | 'restart'>
 
+/** What the hub reads of a published view: its Node's Project, and the fields of AskNodeView. */
+export type AskViewChange = AskNodeView & Pick<SessionNodeView, 'projectId'>
+
+/**
+ * The filter of published Session Node views: NodeSessions publishes a view at every event of a Node's Session (its
+ * `version` grows), but the hub reads only its state, kind, Session id and `restart`. `view` tells `listener` the Node's
+ * Project only when one of those changed since the Node's last view; `forget` drops a Node that is gone, so a Node of
+ * the same id later tells again.
+ */
+export function askNodeChanges(listener: (projectId: string) => void): { view: (view: AskViewChange) => void; forget: (nodeId: string) => void } {
+  const last = new Map<string, string>()
+  return {
+    view: (view) => {
+      const key = JSON.stringify([view.state, view.kind ?? null, view.sessionId, view.restart?.at ?? null, view.restart?.reason ?? null])
+      if (last.get(view.nodeId) === key) return
+      last.set(view.nodeId, key)
+      listener(view.projectId)
+    },
+    forget: (nodeId) => void last.delete(nodeId),
+  }
+}
+
 /** The app's Session Nodes, for the Sessions a restart cut off and the Product Sessions. */
 export interface AskNodeParts {
   /** The views of the Project's Nodes whose Session runs, or ran (or was cut off) in this run of the app. */
   list(projectId: string): readonly AskNodeView[]
   /** Whether the Node is archived. */
   archived(projectId: string, nodeId: string): boolean
-  /** Calls the listener with the Project of each view published and of each archive or restore; answers the unsubscribe. */
+  /** Calls the listener with the Project of each change of what the hub reads of a view (askNodeChanges) and of each archive or restore; answers the unsubscribe. */
   onChange(listener: (projectId: string) => void): () => void
 }
 
@@ -352,7 +375,8 @@ export function askSources(parts: AppAskParts): AsksHubSources {
 
       const onSession = (sessionId: string, event: Parameters<Parameters<AppAskParts['sessions']['observe']>[0]>[1]): void => {
         if (PRODUCT_EVENTS.has(event.type)) {
-          // Folded for a Product Session only: the text and calls of every other Session build nothing.
+          // Folded for a Product Session only: the text and calls of every other Session build nothing. Its Node's views,
+          // published at each of these events too, tell only a change of its state (askNodeChanges).
           const projectId = projectOfSession.get(sessionId) ?? projectOfInfo(sessionId)
           if (projectId === null || productNode(projectId, sessionId) === undefined) return
           turns.set(sessionId, productAfter(turns.get(sessionId) ?? NO_FOLD, event, parts.now()))
