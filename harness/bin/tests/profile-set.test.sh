@@ -923,7 +923,7 @@ check "github.account demo-bot: written" [ "$(github_of "$PJ")" = '{"account":"d
 check "github.account demo-bot: bin/profile prints it" [ "$(run "$PROFILE" -C "$T/r/demo" --field github.account)" = demo-bot ]
 check "github.account demo-bot: the other fields byte for byte" [ "$(without_github "$PJ")" = "$(cat "$T/pj-before-github")" ]
 check "github.account demo-bot: one commit more" [ "$(commits)" -eq $((before_commits + 1)) ]
-check "github.account demo-bot: the commit names the field" git -C "$HH" log -1 --format=%s | grep -qF "github.account"
+check "github.account demo-bot: the commit names the field" grep -qF "github.account" <(git -C "$HH" log -1 --format=%s)
 gfp_old="$gfp"
 gfp="$(json_get fingerprint <<<"$out")"
 out="$(run "$SET" -C "$T/r/demo" --field github.account --expect "$gfp" --set '{"github.account":"other-bot"}' 2>"$T/err")"
