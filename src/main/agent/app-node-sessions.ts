@@ -9,7 +9,7 @@
 // Each Product Session has a narrator (app-narrator.ts, ticket 32).
 import { stat } from 'node:fs/promises'
 import { agentEvent } from '../../shared/ipc/agent'
-import { sessionsChanged } from '../../shared/ipc/sessions'
+import { sessionsChanged, type SessionNodeView } from '../../shared/ipc/sessions'
 import type { VendorId } from '../../shared/vendors/vendor'
 import { toEveryWindow } from '../broadcast'
 import { ClaudeHomeRegistry, rootPath, type RegistryRoot } from '../claude-home/registry'
@@ -27,6 +27,15 @@ import { NodeSessions, signInRefusal, type KnownSessions } from './node-sessions
 import { SessionSettingsStore } from './session-settings'
 
 let shared: NodeSessions | null = null
+
+/** Who hears each view published, besides the windows: the hub of Asks (src/main/asks/app.ts, worfy-project-panel ticket 08). */
+const viewListeners = new Set<(view: SessionNodeView) => void>()
+
+/** Calls the listener with each view of a Session Node published from now on; answers the unsubscribe. */
+export function onSessionNodeView(listener: (view: SessionNodeView) => void): () => void {
+  viewListeners.add(listener)
+  return () => void viewListeners.delete(listener)
+}
 
 type VendorSessions = (projectRoot: RegistryRoot) => Promise<KnownSessions>
 let sources: { claude: ClaudeHomeRegistry; known: Record<VendorId, VendorSessions> } | null = null
@@ -89,6 +98,13 @@ export function sharedNodeSessions(): NodeSessions {
         // Whose Session it is, for live-sessions.json (worfy-continuity ticket 03).
         tellLiveSessions((live) => live.node(view))
         toEveryWindow((target) => emit(target, sessionsChanged, view))
+        for (const listener of viewListeners) {
+          try {
+            listener(view)
+          } catch (error) {
+            console.warn('[sessions] a listener of Session Node views failed', error)
+          }
+        }
       },
       productEnded: (projectId) => void appSaveSignal().signal(projectId),
       narrator: (emit) => appNarrator(emit),

@@ -459,7 +459,18 @@ an Autopilot run also not to start it in this Wave), then your words unchanged. 
 your answer waits in its queue and changes the run" stands under the field. The Ask then reads "Sent" and leaves the
 number until the Ticket's `Status:` or `Blocked reason:` changes; a day without a change and it reads "Not recorded yet"
 with Send again. When the "Sent" mark cannot be kept, the reason stands under the field and the Ask does not read
-"Sent". "N PRs need you" opens Pull requests, "N checks are ready" opens Acceptance. An Ask of the Orchestrator
+"Sent". The Resume Asks open in place too. An Autopilot run a restart cut off says what cut it off and when, with
+Resume and Discard, as its line on the Canvas. A run that ended in a failure gives the reason from its journal, with
+"Start again…" (the Start Autopilot window over its Epic) and Dismiss, which stays dismissed after a restart of worfy; a
+run you stopped yourself gives no Ask. A Session in error shows the error and a field: your message continues the
+conversation. A Session a restart cut off says why worfy did not continue it, with Continue. A Ticket a run left to you
+over unknown side effects names the calls without a result, with "Checked, include", which gives it back to the run. A
+Schedule paused after three failed runs shows its last error, and Resume opens the Schedules view. A Schedule that
+needs Accept is a Review line that opens the Schedules view. A Product Session that ended its turn and waits for you
+(none of its Subagents or background tasks at work, no message of yours since) is an Answer line with its topic and
+the first lines of its last message that opens it; the Ask goes with your message or when its Node is archived. A turn
+that ended while no window listened for the Project's Asks gives no Answer until its next turn ends.
+"N PRs need you" opens Pull requests, "N checks are ready" opens Acceptance. An Ask of the Orchestrator
 itself is one line, and a click scrolls the conversation to its card; its Ask without a card (its Session in error)
 opens the Orchestrator, which is started again if it is down. An Ask goes once it is answered anywhere; the
 Assistant's Dismiss does not hide it. While the panel stands open on Work, whole or over the conversation, a question of a Session of
@@ -698,7 +709,7 @@ for a process also asks the system.
 | Handlers | `src/main/ipc/agent.ts`, `src/main/ipc/sessions.ts`, `src/main/ipc/orchestrator.ts`, `src/main/ipc/session-autocompact.ts` |
 | Session view | `src/renderer/session/SessionView.tsx`, `src/renderer/session/MessageInput.tsx`, `src/renderer/session/navigation.ts` |
 | Project panel and «← Orchestrator» | `src/renderer/project-panel/ProjectPanel.tsx`, `src/renderer/project-panel/place.ts`, `src/renderer/project-panel/ToOrchestrator.tsx`, `src/renderer/project-panel/tab.ts`, `test/unit/project-panel.test.tsx` |
-| Needs you of the Project panel: the Asks, the answers, «Sent», the toast it holds back | `src/renderer/project-panel/NeedsYou.tsx`, `src/renderer/project-panel/needs-you.ts`, `src/renderer/project-panel/needs-you-actions.ts`, `src/renderer/project-panel/asks-store.ts`, `src/renderer/project-panel/work-shown.ts`, `src/renderer/session/question-toast.ts`, `src/shared/ipc/asks.ts`, `src/main/ipc/asks.ts`, `test/unit/project-panel-needs-you.test.tsx`, `test/contract/asks-hub.test.ts` |
+| Needs you of the Project panel: the Asks, the answers, «Sent», the toast it holds back | `src/renderer/project-panel/NeedsYou.tsx`, `src/renderer/project-panel/ResumeAsk.tsx`, `src/renderer/project-panel/needs-you.ts`, `src/renderer/project-panel/needs-you-actions.ts`, `src/renderer/project-panel/asks-store.ts`, `src/renderer/project-panel/work-shown.ts`, `src/renderer/session/question-toast.ts`, `src/shared/ipc/asks.ts`, `src/main/ipc/asks.ts`, `src/main/asks/sources.ts`, `test/unit/project-panel-needs-you.test.tsx`, `test/unit/project-panel-resume.test.tsx`, `test/contract/asks-hub.test.ts` |
 | In work of the Project panel | `src/renderer/project-panel/InWork.tsx`, `src/renderer/project-panel/in-work.ts`, `src/renderer/project-panel/in-work-sources.ts`, `src/renderer/project-panel/in-work-actions.ts`, `src/renderer/session/rail/marked-subagent.ts`, `test/unit/project-panel-in-work.test.tsx`, `test/unit/project-panel-in-work-sources.test.tsx` |
 | The tab Context: the Instructions main lists and opens, the Claude memory | `src/renderer/project-panel/ContextTab.tsx`, `src/main/projects/instructions.ts`, `src/shared/ipc/project-instructions.ts`, `src/main/ipc/project-instructions.ts`, `test/unit/project-instructions.test.ts`, `test/unit/project-instructions-app.test.ts`, `test/unit/project-panel-context.test.tsx` |
 | Drafts of the input fields | `src/renderer/session/drafts.ts` |

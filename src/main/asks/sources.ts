@@ -17,13 +17,21 @@
 // - Schedules: the app's Schedule store and the newest line of each one's history, read once and kept until its
 //   `changed` event, which tells: the store reads its files at each call.
 //
+// - Session Nodes (worfy-project-panel ticket 08): the app's NodeSessions — the closed view of a Node a restart cut off
+//   that worfy did not continue (its `restart`, src/main/agent/continuity.ts), and which live Session is a Product
+//   Session's; whether that Node is archived. A change of what the hub reads of a view (its state, kind, Session id or
+//   `restart` — askNodeChanges; not the text a Session streams), and an archive or a restore of the layout, tell.
+// - A Product Session's turn (ticket 08; Q51): folded from its events as they come — the owner's messages, its last
+//   answer, the end of its turn, and the topic of its last successful `mind_map_*` call that names one (as its Mind map
+//   pane picks it, worfy-polish ticket 173) — and its live background tasks at the build. Its events and changes of its
+//   background tasks tell; the events of any other Session build nothing.
+//
 // A Session's request event in main carries no time, so an Ask's time is when the hub first saw the request (or the
 // error of a Session already in `error`), kept while it stays open: a build for another reason gives the same list.
-//
-// Not wired here, and so never an Ask yet: a Session cut off by a restart and a Product Session that waits —
-// worfy-project-panel ticket 08 brings both (src/main/agent/continuity.ts, src/main/product/topic.ts).
-import type { OpenRequestEvent } from '../../shared/agent/events'
+import type { AgentEvent, OpenRequestEvent } from '../../shared/agent/events'
 import type { AskSourceRequest, AskSourceRun, AskSourceSchedule, AskSourceSession, AskSourceAutopilot } from '../../shared/asks/asks'
+import type { SessionNodeView } from '../../shared/ipc/sessions'
+import { MIND_MAP_TOOL_NAMES, mindMapToolUseName } from '../../shared/product/tools'
 import { AUTOPILOT_STOP_REASONS, type AutopilotStopReason } from '../../shared/autopilot/cycle'
 import type { JournalEvent } from '../../shared/autopilot/journal'
 import type { AcceptanceState } from '../../shared/ipc/acceptance'
@@ -42,6 +50,102 @@ const SESSION_ERROR = 'The Session stopped with an error'
 
 /** The Session events that may change its Asks. */
 const SESSION_EVENTS: ReadonlySet<string> = new Set(['question_request', 'permission_request', 'question_resolved', 'permission_resolved', 'state', 'renamed', 'init'])
+
+/** The events of a Product Session that may change whether it waits for the owner. */
+const PRODUCT_EVENTS: ReadonlySet<string> = new Set(['prompt', 'text', 'tool_use', 'tool_result', 'result', 'subagent', 'background_tasks_changed'])
+
+/** The calls that name the topic a Product Session works on, as Claude Code names the tools. */
+const TOPIC_TOOLS: ReadonlySet<string> = new Set(MIND_MAP_TOOL_NAMES.map((name) => mindMapToolUseName(name)))
+
+/** The topic of a Product Session that has named none yet. */
+export const NO_TOPIC = 'No topic yet'
+
+/** How many lines of a Product Session's last message its Ask shows. */
+const PRODUCT_LINES = 3
+
+/** The first lines of a message that hold text, on one line. */
+export const firstLines = (text: string): string =>
+  text
+    .split('\n')
+    .map((line) => line.trim())
+    .filter((line) => line !== '')
+    .slice(0, PRODUCT_LINES)
+    .join(' ')
+
+/** What the hub folded of a Product Session's events: all of ProductTurn but what is read at a build. */
+interface ProductFold {
+  topic: string | null
+  lastMessage: string
+  turnEndedAt: number | null
+  ownerMessageAt: number | null
+  /** The topic of each call that names one, until its result. */
+  calls: ReadonlyMap<string, string>
+}
+
+const NO_FOLD: ProductFold = { topic: null, lastMessage: '', turnEndedAt: null, ownerMessageAt: null, calls: new Map() }
+
+/** A Product Session's fold after one more of its events. */
+function productAfter(fold: ProductFold, event: AgentEvent, now: number): ProductFold {
+  const at = event.at ?? now
+  switch (event.type) {
+    case 'prompt':
+      // The owner wrote: a turn begins.
+      return { ...fold, ownerMessageAt: at, turnEndedAt: null }
+    case 'text':
+      return event.parentToolUseId === null && !event.synthetic && event.text.trim() !== '' ? { ...fold, lastMessage: event.text } : fold
+    case 'tool_use': {
+      const topic = typeof event.input === 'object' && event.input !== null ? (event.input as { topic?: unknown }).topic : undefined
+      if (event.parentToolUseId !== null || !TOPIC_TOOLS.has(event.name) || typeof topic !== 'string' || topic === '') return fold
+      return { ...fold, calls: new Map(fold.calls).set(event.id, topic) }
+    }
+    case 'tool_result': {
+      const topic = fold.calls.get(event.toolUseId)
+      if (topic === undefined) return fold
+      const calls = new Map(fold.calls)
+      calls.delete(event.toolUseId)
+      return { ...fold, calls, topic: event.isError ? fold.topic : topic }
+    }
+    case 'result':
+      return { ...fold, turnEndedAt: at, lastMessage: event.text !== null && event.text.trim() !== '' ? event.text : fold.lastMessage }
+    default:
+      return fold
+  }
+}
+
+/** A Session Node's view as the hub reads it (src/main/agent/node-sessions.ts). */
+export type AskNodeView = Pick<SessionNodeView, 'nodeId' | 'kind' | 'sessionId' | 'state' | 'restart'>
+
+/** What the hub reads of a published view: its Node's Project, and the fields of AskNodeView. */
+export type AskViewChange = AskNodeView & Pick<SessionNodeView, 'projectId'>
+
+/**
+ * The filter of published Session Node views: NodeSessions publishes a view at every event of a Node's Session (its
+ * `version` grows), but the hub reads only its state, kind, Session id and `restart`. `view` tells `listener` the Node's
+ * Project only when one of those changed since the Node's last view; `forget` drops a Node that is gone, so a Node of
+ * the same id later tells again.
+ */
+export function askNodeChanges(listener: (projectId: string) => void): { view: (view: AskViewChange) => void; forget: (nodeId: string) => void } {
+  const last = new Map<string, string>()
+  return {
+    view: (view) => {
+      const key = JSON.stringify([view.state, view.kind ?? null, view.sessionId, view.restart?.at ?? null, view.restart?.reason ?? null])
+      if (last.get(view.nodeId) === key) return
+      last.set(view.nodeId, key)
+      listener(view.projectId)
+    },
+    forget: (nodeId) => void last.delete(nodeId),
+  }
+}
+
+/** The app's Session Nodes, for the Sessions a restart cut off and the Product Sessions. */
+export interface AskNodeParts {
+  /** The views of the Project's Nodes whose Session runs, or ran (or was cut off) in this run of the app. */
+  list(projectId: string): readonly AskNodeView[]
+  /** Whether the Node is archived. */
+  archived(projectId: string, nodeId: string): boolean
+  /** Calls the listener with the Project of each change of what the hub reads of a view (askNodeChanges) and of each archive or restore; answers the unsubscribe. */
+  onChange(listener: (projectId: string) => void): () => void
+}
 
 const STOP_REASONS: ReadonlySet<string> = new Set(AUTOPILOT_STOP_REASONS)
 
@@ -95,6 +199,8 @@ export interface AppAskParts {
   onAutopilotChange: (listener: (projectId: string) => void) => () => void
   journal: { onLine(listener: (event: JournalEvent) => void): () => void; newest(projectId: string): Promise<JournalEvent[] | null> }
   schedules: Pick<ScheduleStore, 'list' | 'stateOf' | 'history' | 'on' | 'off'>
+  /** The app's Session Nodes; absent: no Session cut off by a restart and no Product Session is an Ask. */
+  nodes?: AskNodeParts
   now: () => number
   log?: (message: string, error: unknown) => void
 }
@@ -118,6 +224,12 @@ export function askSources(parts: AppAskParts): AsksHubSources {
   let allSchedules: ReturnType<AppAskParts['schedules']['list']> | null = null
   /** The newest Run of each Project read so far; undefined until its journal is read. */
   const runs = new Map<string, AskSourceRun | null>()
+  /**
+   * What was heard of each Product Session's turn while listening.
+   * shortcut: a turn that ended before the hub listened (no window had asked for Asks since worfy started) gives no
+   * Ask until its next turn ends, redo when Asks must cover that — fold the end of the turn from its transcript at the first read.
+   */
+  const turns = new Map<string, ProductFold>()
   let ready: AcceptanceRow[] = []
   /** Whether the sources are listened to: only then does an event clear what a read keeps. */
   let listening = false
@@ -128,7 +240,33 @@ export function askSources(parts: AppAskParts): AsksHubSources {
     schedules.clear()
     allSchedules = null
     runs.clear()
+    turns.clear()
   }
+
+  /** The Product Session Node whose live Session is `sessionId`, in Project `projectId`; undefined for any other Session. */
+  const productNode = (projectId: string, sessionId: string): AskNodeView | undefined => parts.nodes?.list(projectId).find((view) => view.kind === 'product' && view.sessionId === sessionId)
+
+  /** A Product Session's turn now: what its events told, and its background tasks, Subagents apart, at this moment. */
+  const turnOf = (projectId: string, node: AskNodeView): AskSourceSession['product'] => {
+    const fold = turns.get(node.sessionId) ?? NO_FOLD
+    const tasks = parts.sessions.find(node.sessionId)?.backgroundTasks() ?? []
+    const subagents = tasks.filter((task) => task.taskType === 'local_agent').length
+    return {
+      topic: fold.topic ?? NO_TOPIC,
+      lastMessage: firstLines(fold.lastMessage),
+      turnEndedAt: fold.turnEndedAt,
+      subagents,
+      background: tasks.length - subagents,
+      ownerMessageAt: fold.ownerMessageAt,
+      archived: parts.nodes?.archived(projectId, node.nodeId) ?? false,
+    }
+  }
+
+  /** The Session Nodes of the Project a restart cut off and worfy did not continue: closed, with their `restart`. */
+  const cutOffOf = (projectId: string, live: ReadonlySet<string>): AskSourceSession[] =>
+    (parts.nodes?.list(projectId) ?? []).flatMap((view) =>
+      view.state === 'closed' && view.restart !== undefined && !live.has(view.sessionId) ? [{ id: view.sessionId, title: view.sessionId, requests: [], error: null, restart: view.restart, product: null }] : [],
+    )
 
   const projectOf = (cwd: string): string | null => {
     if (!projectOfCwd.has(cwd)) projectOfCwd.set(cwd, projectOfPath(parts.projects(), cwd))
@@ -137,29 +275,29 @@ export function askSources(parts: AppAskParts): AsksHubSources {
 
   const sessionsOf = (project: AsksProject): AskSourceSession[] => {
     const now = parts.now()
-    return parts.sessions
-      .list()
-      .filter((info) => info.state !== 'closed' && projectOf(info.cwd) === project.id)
-      .map((info) => {
-        // A request event of main carries no `at` (only the renderer stamps one): its time is when it was first seen,
-        // kept while it stays open, so a build for another reason gives the same Ask (and sends nothing).
-        const seen = firstSeen.get(info.sessionId) ?? new Map<string, number>()
-        const open = new Map<string, number>()
-        const requests = (parts.sessions.find(info.sessionId)?.openRequests() ?? []).map((event) => {
-          const at = event.at ?? seen.get(event.requestId) ?? now
-          open.set(event.requestId, at)
-          return requestOf({ ...event, at }, now)
-        })
-        if (open.size > 0) firstSeen.set(info.sessionId, open)
-        else firstSeen.delete(info.sessionId)
-        let error: AskSourceSession['error'] = null
-        if (info.state === 'error') {
-          // In `error` before the hub heard its `state` event: the error's time is when the hub first saw it.
-          error = errors.get(info.sessionId) ?? { text: SESSION_ERROR, at: now }
-          errors.set(info.sessionId, error)
-        } else errors.delete(info.sessionId)
-        return { id: info.sessionId, title: info.sessionId, requests, error, restart: null, product: null }
+    const infos = parts.sessions.list().filter((info) => info.state !== 'closed' && projectOf(info.cwd) === project.id)
+    const live = infos.map((info): AskSourceSession => {
+      // A request event of main carries no `at` (only the renderer stamps one): its time is when it was first seen,
+      // kept while it stays open, so a build for another reason gives the same Ask (and sends nothing).
+      const seen = firstSeen.get(info.sessionId) ?? new Map<string, number>()
+      const open = new Map<string, number>()
+      const requests = (parts.sessions.find(info.sessionId)?.openRequests() ?? []).map((event) => {
+        const at = event.at ?? seen.get(event.requestId) ?? now
+        open.set(event.requestId, at)
+        return requestOf({ ...event, at }, now)
       })
+      if (open.size > 0) firstSeen.set(info.sessionId, open)
+      else firstSeen.delete(info.sessionId)
+      let error: AskSourceSession['error'] = null
+      if (info.state === 'error') {
+        // In `error` before the hub heard its `state` event: the error's time is when the hub first saw it.
+        error = errors.get(info.sessionId) ?? { text: SESSION_ERROR, at: now }
+        errors.set(info.sessionId, error)
+      } else errors.delete(info.sessionId)
+      const node = productNode(project.id, info.sessionId)
+      return { id: info.sessionId, title: info.sessionId, requests, error, restart: null, product: node === undefined ? null : turnOf(project.id, node) }
+    })
+    return [...live, ...cutOffOf(project.id, new Set(infos.map((info) => info.sessionId)))]
   }
 
   const lastRun = async (projectId: string): Promise<AskSourceRun | null> => {
@@ -229,8 +367,22 @@ export function askSources(parts: AppAskParts): AsksHubSources {
       const tell = (projectId: string | null): void => {
         if (!stopped && projectId !== null) changed(projectId)
       }
+      /** The Project of a Session the registry holds, by its cwd; null for one it does not. */
+      const projectOfInfo = (sessionId: string): string | null => {
+        const info = parts.sessions.list().find((each) => each.sessionId === sessionId)
+        return info === undefined ? null : projectOf(info.cwd)
+      }
 
       const onSession = (sessionId: string, event: Parameters<Parameters<AppAskParts['sessions']['observe']>[0]>[1]): void => {
+        if (PRODUCT_EVENTS.has(event.type)) {
+          // Folded for a Product Session only: the text and calls of every other Session build nothing. Its Node's views,
+          // published at each of these events too, tell only a change of its state (askNodeChanges).
+          const projectId = projectOfSession.get(sessionId) ?? projectOfInfo(sessionId)
+          if (projectId === null || productNode(projectId, sessionId) === undefined) return
+          turns.set(sessionId, productAfter(turns.get(sessionId) ?? NO_FOLD, event, parts.now()))
+          tell(projectId)
+          return
+        }
         if (!SESSION_EVENTS.has(event.type)) return
         if (event.type === 'state') {
           if (event.state === 'error') errors.set(sessionId, { text: event.error ?? SESSION_ERROR, at: event.at ?? parts.now() })
@@ -245,6 +397,9 @@ export function askSources(parts: AppAskParts): AsksHubSources {
           firstSeen.delete(event.from)
           projectOfSession.set(sessionId, projectOfSession.get(event.from) ?? null)
           projectOfSession.delete(event.from)
+          const turn = turns.get(event.from)
+          if (turn !== undefined) turns.set(sessionId, turn)
+          turns.delete(event.from)
         }
         const info = parts.sessions.list().find((each) => each.sessionId === sessionId)
         if (info !== undefined) projectOfSession.set(sessionId, projectOf(info.cwd))
@@ -253,6 +408,7 @@ export function askSources(parts: AppAskParts): AsksHubSources {
           projectOfSession.delete(sessionId)
           errors.delete(sessionId)
           firstSeen.delete(sessionId)
+          turns.delete(sessionId)
         }
         // A Session never seen in the registry: whichever Project it was of may have lost an Ask.
         if (projectId === undefined) {
@@ -310,6 +466,8 @@ export function askSources(parts: AppAskParts): AsksHubSources {
         parts.journal.onLine(onLine),
         // A Run cut off by a restart (or let go of) changes the state without a journal line.
         parts.onAutopilotChange((projectId) => tell(projectId)),
+        // A Node a restart cut off, one that starts again, a Product Session's Node archived or restored.
+        parts.nodes?.onChange((projectId) => tell(projectId)) ?? (() => undefined),
         parts.onProjectsChange(() => {
           projectOfCwd.clear()
           if (!stopped) changed(null)

@@ -15,8 +15,12 @@
 // - An Ask of the Orchestrator itself is one line: its card is in the conversation beside the panel, and the line
 //   scrolls the conversation to it. Its Ask without a request (its Session in `error`) opens the Orchestrator, which
 //   main starts again if it is down.
-// - The Resume Asks and a Product Session's Answer show their words and where they lead; ticket 08 gives them their
-//   own actions.
+// - The Resume Asks open in place with their own answers (ResumeAsk.tsx, worfy-project-panel ticket 08): Resume and
+//   Discard of a Run a restart cut off, «Start again…» and Dismiss of a Run that failed, the message that continues a
+//   Session in `error`, Continue of a Session a restart cut off, «Checked, include» of a Ticket left over unknown side
+//   effects, Resume of a Schedule paused after three failed runs (in the Schedules view).
+// - A Product Session that ended its turn and waits (Answer: its topic and the first lines of its last message) and a
+//   Schedule that needs Accept (Review) are one line each that opens the Session or the Schedules view.
 //
 // An Ask goes by itself when it is answered anywhere: the hub's next list has it no more. The Assistant's Dismiss does
 // not hide it (Q42): nothing here reads the Assistant. On a read-only screen of a Linked machine (worfy-link ticket 25)
@@ -33,8 +37,9 @@ import { ensureAgentEvents, loadOpenRequests, useSessionLog } from '../session/s
 import { useWorkflow } from '../workflow/useWorkflow'
 import { useAsks } from './asks-store'
 import { sessionNodeOf, useAutopilotEpic } from './in-work-sources'
-import { isOrchestratorAsk, openAsk, opensInPlace, RUN_GOES_ON, ticketAnswerMessage } from './needs-you'
+import { isOrchestratorAsk, openAsk, opensInPlace, RESUME_KINDS, RUN_GOES_ON, ticketAnswerMessage } from './needs-you'
 import { needsYouActions, type NeedsYouActions } from './needs-you-actions'
+import { ResumeAsk } from './ResumeAsk'
 import type { WorkSectionProps } from './work-sections'
 
 /** Where a line that does not open in place leads. */
@@ -203,6 +208,7 @@ function AskBody({ projectId, ask, orchestrator, actions, go, revision }: { proj
     return <SessionRequest projectId={projectId} sessionId={target.sessionId} requestId={target.requestId} text={ask.text} />
   }
   if (ask.kind === 'ticket') return <TicketAnswer projectId={projectId} ask={ask} orchestrator={orchestrator} actions={actions} revision={revision} />
+  if (RESUME_KINDS.has(ask.kind)) return <ResumeAsk projectId={projectId} ask={ask} actions={actions} />
   return (
     <>
       <p className="w-needs-you__text">{ask.text}</p>

@@ -3,9 +3,9 @@
 // (src/main/asks/hub.ts), which builds each Project's list from the primary sources with asksOf
 // (src/shared/asks/asks.ts) when one of them changes, at most once a second per Project. Read-only, so a Linked
 // machine reads it too, for the Projects it may see (src/main/ipc/asks.ts). The answers go by the channels that exist
-// (a question, a permission, a message to a Session, Autopilot). The one `asks` channel that writes keeps the hub's own
-// record «Sent» of an answer to a Ticket (worfy-project-panel ticket 07): the answer itself went to the Orchestrator as
-// a message, by `agent.send`.
+// (a question, a permission, a message to a Session, Autopilot). The two `asks` channels that write keep the hub's own
+// records: «Sent» of an answer to a Ticket (worfy-project-panel ticket 07; the answer itself went to the Orchestrator as
+// a message, by `agent.send`), and the Dismiss of a failed Run (ticket 08).
 import { z } from 'zod'
 import { askListSchema } from '../asks/asks'
 import { eventChannel, invokeChannel } from './channels'
@@ -34,10 +34,18 @@ export const asksAnswerSent = invokeChannel(
   'write',
 )
 
+/**
+ * The owner's Dismiss of the Resume Ask of a Run that ended in a failure (worfy-project-panel ticket 08): the hub keeps
+ * it in the Project's data folder, so the Ask goes and does not come back after a restart of worfy
+ * (src/main/asks/hub.ts, dismissRun). A write: a read-only Linked machine is refused.
+ */
+export const asksDismissRun = invokeChannel('asks.dismissRun', z.object({ projectId: z.string().min(1), runId: z.string().min(1) }), z.void(), 'project', 'write')
+
 declare module './channels' {
   interface IpcContract {
     'asks.get': typeof asksGet
     'asks.changed': typeof asksChanged
     'asks.answerSent': typeof asksAnswerSent
+    'asks.dismissRun': typeof asksDismissRun
   }
 }
