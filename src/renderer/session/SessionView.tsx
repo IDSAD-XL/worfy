@@ -480,7 +480,7 @@ export function SessionPanel({ projectId, projectName, nodeId, blocks, workSecti
         <div className="w-session__body">
           {chat}
           {orchestratorNode ? (
-            <ProjectPanel blocks={blocks} workSections={workSections} projectId={projectId} nodeId={nodeId} sessionId={sessionId} />
+            <ProjectPanel blocks={blocks} workSections={workSections} projectId={projectId} nodeId={nodeId} sessionId={sessionId} claudeSessionId={claudeSessionId} />
           ) : (
             <SessionRail blocks={blocks} projectId={projectId} nodeId={nodeId} sessionId={sessionId} />
           )}

@@ -2,6 +2,7 @@
 // them one under another; a section opens the details of one of its rows in place of the sections, with «← Work»
 // back (spec of the Epic: details never open in a third column).
 import type { ComponentType, ReactNode } from 'react'
+import { InWork } from './InWork'
 
 /** The details a Work section opens in place of the sections. */
 export interface WorkDetail {
@@ -11,6 +12,11 @@ export interface WorkDetail {
 
 export interface WorkSectionProps {
   projectId: string
+  /** The Orchestrator's Node, whose conversation the panel stands beside. */
+  nodeId: string
+  /** The Orchestrator's Session (rail/index.ts, RailBlockProps): its Subagents are the Tickets of a Wave at work. */
+  sessionId: string | null
+  claudeSessionId?: string | null | undefined
   /** Shows `detail` in place of the sections, with «← Work» back. */
   openDetail: (detail: WorkDetail) => void
 }
@@ -21,5 +27,5 @@ export interface WorkSection {
   Component: ComponentType<WorkSectionProps>
 }
 
-/** The sections of the tab Work, in order: Needs you (ticket 07) and In work (ticket 05) come here. */
-export const WORK_SECTIONS: readonly WorkSection[] = []
+/** The sections of the tab Work, in order: Needs you (ticket 07) comes before In work (ticket 05). */
+export const WORK_SECTIONS: readonly WorkSection[] = [{ id: 'in-work', Component: InWork }]

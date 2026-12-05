@@ -155,3 +155,152 @@
   background: var(--surface-raised);
   border-left: 1px solid var(--border);
 }
+
+/* In work (InWork.tsx): the rows of work grouped by Epic, each a title over the steps Working → PR → Landing. */
+.w-in-work {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.w-in-work__heading {
+  margin: 0;
+  font-size: var(--text-11);
+  line-height: 14px;
+  font-weight: 600;
+  color: var(--text-muted);
+}
+
+.w-in-work__epic-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 20px;
+}
+
+.w-in-work__epic-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--text-11);
+  color: var(--text-secondary);
+}
+
+.w-in-work__rows {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.w-in-work__row {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 4px;
+  padding: 6px 8px;
+  border: 0;
+  border-radius: var(--radius-button);
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  font-size: var(--text-12);
+  text-align: left;
+}
+
+.w-in-work__row:hover {
+  box-shadow: var(--hover-shadow);
+}
+
+.w-in-work__title {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.w-in-work__steps {
+  display: flex;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.w-in-work__step {
+  flex: 1;
+  padding-top: 3px;
+  border-top: 3px solid var(--border-strong);
+  font-size: var(--text-11);
+  line-height: 14px;
+  color: var(--text-muted);
+}
+
+.w-in-work__step[data-state='passed'] {
+  border-top-color: var(--done-text);
+}
+
+.w-in-work__step[data-state='current'] {
+  border-top-color: var(--working-text);
+  color: var(--working-text);
+  font-weight: 600;
+}
+
+.w-in-work__more,
+.w-in-work__first-epic,
+.w-in-work__action {
+  align-self: flex-start;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--accent);
+  font: inherit;
+  font-size: var(--text-12);
+}
+
+.w-in-work__first-epic {
+  color: var(--text-secondary);
+}
+
+.w-in-work__first-epic:hover,
+.w-in-work__first-epic:focus-visible {
+  color: var(--accent);
+}
+
+.w-in-work__detail {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+.w-in-work__ref,
+.w-in-work__gone {
+  margin: 0;
+  font-size: var(--text-11);
+  color: var(--text-muted);
+}
+
+.w-in-work__facts {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: 6px 12px;
+  margin: 0;
+  font-size: var(--text-12);
+}
+
+.w-in-work__facts dt {
+  color: var(--text-muted);
+}
+
+.w-in-work__facts dd {
+  margin: 0;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.w-in-work__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+}
