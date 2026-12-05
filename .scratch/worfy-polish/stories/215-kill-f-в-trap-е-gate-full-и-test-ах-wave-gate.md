@@ -113,3 +113,37 @@ kf_left="$(commands_of "$HARNESS"/skills/epic-wave/*.md "$HERE"/wave-gate*.sh | 
    - Ответ: оно было для heartbeat-а, глухого к сигналам после `kill -STOP`; в ветке Git Bash `kill -STOP` нет, а через
      Windows идёт обход, задевающий чужие процессы.
    - Строки: `harness/skills/epic-wave/step-4-land-run-and-set.md:116`
+
+## 6. Что нашёл review и что осталось
+
+> VERIFIED
+>
+> Medium review, two lenses (correctness, windows). No high or med findings.
+>
+> Noted (low, no fix required):
+> - `harness/bin/tests/wave-gate-heartbeat.test.sh:73` — the `KILL_F` text check needs a space right after `kill`, so `kill.exe -f` slips past it (a mutant with `/usr/bin/kill.exe -f` in `wave-gate-world.sh:62` survived). The pattern in `test/contract/e3-sandbox.test.ts:1322` catches that form. No such spelling exists in `harness/` or `scripts/` today.
+>
+> Checked:
+> - Mac and Linux behaviour is unchanged: the `else` branch of the trap in the skill matches the old text byte for byte; `finish`, `run_each` and `stop_tree` outside Git Bash already used `kill -KILL`; `$STAND_IN_PARENTS` is filled only by the node stand-in, which is wired only `on_windows` (`wave-gate-world.sh:168`).
+> - The Git Bash branch of the trap is valid bash; its wait is bounded (20 × 0.1 s) and `wait $HB` runs only after `kill -0` shows the heartbeat gone, so the trap cannot hang.
+> - The PowerShell call in `wave-gate-world.sh:62` terminates exactly one process, by the Windows pid of wave-gate (the stand-in's `process.ppid`; wave-gate starts the stand-in via `process.execPath` without a shell), with exit code 137 as `wave-gate-merge.test.sh:18` expects. The argument has no `/` or `"`, so MSYS path conversion leaves it alone. A failing or missing PowerShell makes the case red, not hung. Measured CIM call times fit the 300 s per-file limit on Windows; no timeout raised.
+> - `git grep` over `harness`, `scripts`, `test`, `src`: `kill -f` remains only in comments and test patterns.
+> - macOS runs on fbf59ffdc: `wave-gate-heartbeat.test.sh` 27/0, `wave-gate.test.sh` 80/0, `wave-gate-lock.test.sh` 27/0, `wave-gate-merge.test.sh` 60/0, `wave-gate-lock-killed.test.sh` 5/0, `wave-gate-screen.test.sh` 25/0 — all exit 0; `scripts/vitest-electron.mjs` on harness-plugin, ticket-trail and e3-sandbox — 155 tests, exit 0.
+> - Mutation testing: restoring `kill -f -9 $HB` in the trap — red; removing `kill -KILL $HB` from the Git Bash branch — red; `kill.exe -f` in the stub — survived (the low finding above).
+>
+> Not run by the reviewers: the Git Bash and PowerShell branches execute only on Windows. This is a Harness-script PR: the merge waits for the Windows CI jobs (harness-scripts 1/2, 2/2) green on this head.
+>
+> Review depth: medium — rules.md default for a Harness-script ticket
+> Review tokens: 223585
+
+Code: `harness/bin/tests/wave-gate-heartbeat.test.sh:73-73` · key lines: 73
+
+```sh
+KILL_F='(^|[^[:alnum:]_])kill([[:space:]][^;|&]*)?[[:space:]](-[A-Za-z]*f[A-Za-z]*|--force)([[:space:]]|$)'
+```
+
+Code: `test/contract/e3-sandbox.test.ts:1322-1322` · key lines: 1322
+
+```ts
+const KILL_F = /\bkill\b[^;|&\n]*\s(-[A-Za-z]*f[A-Za-z]*|--force)(?=\s|$)/
+```
