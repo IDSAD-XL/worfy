@@ -41,8 +41,10 @@ Source: [spec.md](../spec.md), «Ticket-ы», 6; «Решение», пункт 
 - [ ] Component test-ы карточки: один работающий агент — его строка; двое — строка того, чей шаг новее, и «+1»; ни
       одного — карточка как до Ticket-а.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/ticket-card.test.tsx` exit 0 · mac - · 2c2aedeaa3827d481e399b3770b416a78c7177e2
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/ticket-card.test.tsx` exit 0 · mac - · 92807b585402f183a39fdcbeb8bb970d3589a5a0
 - [ ] Test высоты: карточка со строкой не обрезает строку и не налезает на соседей.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/ticket-card.test.tsx` exit 0 · mac - · 2c2aedeaa3827d481e399b3770b416a78c7177e2
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/ticket-card.test.tsx` exit 0 · mac - · 92807b585402f183a39fdcbeb8bb970d3589a5a0
 - [ ] e2e на fake agent: в ручной волне, без Autopilot, карточка Ticket-а показывает строку его Session; Session,
       привязанная вручную, тоже даёт строку.
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0; `ci-ok` зелёный на head PR.
@@ -87,6 +89,18 @@ agent status line», «which agents a Ticket card reads»: один агент (
 Шесть mutant-ов своего кода, каждый роняет test: выбор старшего шага вместо новейшего; Subagent без проверки
 `running`; Session работает в любом состоянии, кроме `closed`; раскладка не передаёт `agentLines`; нет строки ожидания
 без события запроса; `cardHeight` без `AGENT_LINE`.
+
+Review r1 (`REJECTED`, две находки medium):
+
+- Окно, где лога Session нет (открыто или перезагружено во время ожидания или одного долгого шага), не давало строки:
+  `mainStatus` отдавал null раньше проверки `needs_permission`. Теперь пустой лог читается как Session без событий,
+  как на Session Node: `Waiting for your permission` или `Thinking…`. Test ожидания идёт без событий Session и
+  проверяет и `busy`; до правки красный.
+- Путь Subagent-а от Node-а до карточки не был проверен: mutant `toolUseId: null` в `presentSubagents` выживал. Новый
+  test: implementer Orchestrator-а из живых событий → `buildSubagentNodes` → `presentSubagents` →
+  `parsePresentSubagents` (вынесен из `useBindingAnchors`) → `ticketAgentsOf` → строка на карточке. На mutant-е красный.
+- Находка low: test повторной раскладки того же Project-а без строки, со строкой и снова без — красный, если ключ кэша
+  кадра (`cardsKey` в `sources/epics.ts`) не учитывает `agentLines`.
 
 Решено по ходу, где Ticket молчит или где он расходится с кодом:
 

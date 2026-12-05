@@ -35,13 +35,13 @@ export function ticketAgentsOf(bindings: ReadonlyMap<string, Binding>, subagents
   файл уже разрешает Binding-и агентов на плоскости для линий.
 - Без него: карточке неоткуда узнать своих агентов, кроме второго разрешения Binding-ов на каждую карточку.
 - Требование: [Что строить](../issues/06-строка-статуса-на-карточке-ticket-а.md#что-строить), пункт 1
-- Риски и пробелы test-ов: Subagent без Node-а (скрыт, его Session не на плоскости) строки не даёт. Сам effect
-  публикации в component test-ах не исполняется: test-ы кладут список через `setTicketAgents`; путь целиком проверяет
-  e2e.
+- Риски и пробелы test-ов: Subagent без Node-а (скрыт, его Session не на плоскости) строки не даёт. Путь Subagent-а
+  от его Node-а (`presentSubagents`, id шагов — вызов Agent) до строки на карточке проверяет unit test (review r1);
+  сам effect публикации (`setTicketAgents` в `useBindingAnchors`) в unit test-ах не исполняется — его проверяет e2e.
 
 ## 3. Строка одного агента и выбор между двумя
 
-Code: `src/renderer/canvas/ticket-agent-line.ts:88-108` · key lines: 89, 90, 95, 106
+Code: `src/renderer/canvas/ticket-agent-line.ts:90-110` · key lines: 91, 92, 94, 97, 108
 
 ```ts
 function agentLine(agent: BoundAgent, views: Readonly<Record<string, SessionNodeView>>, logs: SessionLogs): AgentStatusLine | null {
@@ -49,8 +49,8 @@ function agentLine(agent: BoundAgent, views: Readonly<Record<string, SessionNode
   const view = turnView(views, agent.sessionId)
   if (view === undefined) return null
   const status = mainStatus(view.sessionId, logs[view.sessionId])
-  if (status === null) return null
-  // A window opened during the wait has no event of the open request: main's state says the Session waits.
+  // A window opened during the wait has no event of the open request: main's state says the Session waits. With no
+  // event at all, a running turn reads «Thinking…» (advisorLine).
   if (view.state === 'needs_permission' && status.waiting.length === 0) return { key: 'unseen-wait', text: UNSEEN_WAIT, since: null }
   return advisorLine(status)
 }
@@ -69,8 +69,10 @@ export function ticketAgentLine(agents: readonly BoundAgent[], views: Readonly<R
 
 - Что делает: у Subagent-а строка — из `subagentLinesOf` Ticket-а 04. У Session строка есть, пока main говорит `busy`
   или `needs_permission` (`turnView`); это главный поток модуля Ticket-а 02, со своим `statusTracker` на Session.
-  Окно без события запроса пишет `Waiting for your permission`, как Session Node. Из всех строк берётся та, чей шаг
-  начался позже, остальные считаются в `more`.
+  Окно без события запроса пишет `Waiting for your permission`, как Session Node. Окно, где лога Session нет совсем
+  (открыто или перезагружено во время ожидания или одного долгого шага), читает его как пустой, как Session Node:
+  `mainStatus` отдаёт `EMPTY_AGENT_STATUS` (review r1). Из всех строк берётся та, чей шаг начался позже, остальные
+  считаются в `more`.
 - Почему здесь: Ticket требует строку «из модуля Ticket-а 02, та же, что у Session (Ticket 03) или Subagent-а (Ticket
   04)» и «двое — строка того, чей шаг новее, и «+1»». Отдельный файл — потому что строку читают и карточка, и
   раскладка; почему не в `binding/store.ts` — not recorded, решение реализации.
@@ -111,7 +113,7 @@ function AgentLine({ agent, keepOut }: { agent: TicketAgentLine; keepOut: KeepOu
 
 ## 5. Высота: место только у карточки со строкой
 
-Code: `src/renderer/canvas/ticket-agent-line.ts:145-158` · key lines: 152, 155, 156
+Code: `src/renderer/canvas/ticket-agent-line.ts:147-160` · key lines: 154, 157, 158
 
 ```ts
 export function useTicketsWithAgentLine(projectId: string): string {
@@ -156,7 +158,13 @@ export function useTicketsWithAgentLine(projectId: string): string {
 - Шесть mutant-ов своего кода, каждый красный: старший шаг вместо новейшего; Subagent без проверки `running`; Session
   работает в любом состоянии, кроме `closed`; раскладка не передаёт `agentLines`; нет строки ожидания без события
   запроса; `cardHeight` без `AGENT_LINE`.
-- Unit test-ы затронутых модулей — 36 файлов, 858 test-ов, exit 0. `pnpm typecheck`, `pnpm lint` — exit 0.
+- Review r1 (`REJECTED`, две находки medium). (1) Окно без лога Session не давало строки во время ожидания или
+  долгого шага: test ожидания теперь идёт без событий Session и проверяет и `busy` (`Thinking…`) — до правки красный,
+  после зелёный. (2) Mutant `toolUseId: null` в `presentSubagents` выживал: новый test ведёт Subagent Orchestrator-а
+  от Node-а (`buildSubagentNodes` → `presentSubagents` → `ticketAgentsOf`) до строки на карточке, на mutant-е красный.
+  По находке low: test повторной раскладки того же Project-а без строки и со строкой — красный на ключе кэша кадра без
+  `agentLines`.
+- Unit test-ы затронутых модулей — 36 файлов, 860 test-ов, exit 0. `pnpm typecheck`, `pnpm lint` — exit 0.
 - e2e `test/e2e/ticket-agent-line.spec.ts` локально не запускался (по брифу); его и `pnpm test` целиком гонит CI.
   Gate fast не запускался по брифу.
 
@@ -165,10 +173,10 @@ export function useTicketsWithAgentLine(projectId: string): string {
 1. Почему раскладка получает от `useTicketsWithAgentLine` строку JSON, а не саму строку статуса?
    - Ответ: высоте важно только, есть ли строка; строка JSON не меняется от нового шага, и раскладка не пересчитывается
      на каждое событие агента.
-   - Строки: `src/renderer/canvas/ticket-agent-line.ts:155`, `src/renderer/canvas/ticket-agent-line.ts:156`
+   - Строки: `src/renderer/canvas/ticket-agent-line.ts:157`, `src/renderer/canvas/ticket-agent-line.ts:158`
 2. Session привязана к Ticket-у, её процесс жив, но ход кончился. Будет ли строка на карточке и почему?
    - Ответ: нет. Session работает, только пока main говорит `busy` или `needs_permission`; между ходами вид — `idle`.
-   - Строки: `src/renderer/canvas/ticket-agent-line.ts:90`, `src/renderer/canvas/ticket-agent-line.ts:91`
+   - Строки: `src/renderer/canvas/ticket-agent-line.ts:92`, `src/renderer/canvas/ticket-agent-line.ts:93`
 3. Почему у Subagent-а, привязанного к Ticket-у, может не быть строки, хотя он работает?
    - Ответ: его берут только с Node-а на Canvas и только с id шагов; у скрытого Subagent-а Node-а нет, и в список
      Ticket-а он не попадает.
