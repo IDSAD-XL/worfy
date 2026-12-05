@@ -49,7 +49,7 @@
 import { execFileSync, spawn, type ChildProcess, type SpawnOptions } from 'node:child_process'
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join, relative } from 'node:path'
+import { join, relative, sep } from 'node:path'
 import { afterEach } from 'vitest'
 import { ActionLauncher } from '../../src/main/actions/launch'
 import { fakeInventoryStarter, fakeQueryFactory, FakeReleases, type FakeCall } from '../../src/main/agent/fake-query'
@@ -505,7 +505,7 @@ export function faultRun(options: FaultRunOptions = {}) {
     undefined,
     quiet,
     null,
-    masking === undefined ? null : { settings: (cwd) => (cwd === repo || cwd.startsWith(`${repo}/`) ? masking : null), store: maskingStore, copiesDir: join(dataRoot, 'attachments', 'masked') },
+    masking === undefined ? null : { settings: (cwd) => (cwd === repo || cwd.startsWith(`${repo}${sep}`) ? masking : null), store: maskingStore, copiesDir: join(dataRoot, 'attachments', 'masked') },
   )
   cleanups.push(() => registry.closeAll())
 
