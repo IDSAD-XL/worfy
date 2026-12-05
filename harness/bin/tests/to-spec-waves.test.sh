@@ -4,18 +4,20 @@
 # the spec (skills/epic-wave/step-1-preflight.md). A spec written by to-spec without that table leaves the
 # wave command with nothing to run. The test checks the template's table, the rule that fills it, and
 # that the row form is the one the preflight reads: the section name, row N, ticket numbers of two digits
-# at least joined by a comma and a space.
+# at least joined by a comma and a space. A spec is usually written before its tickets are cut, so skill
+# to-tickets fills the table once it has written them: the test checks that sentence too.
 # Run: bash harness/bin/tests/to-spec-waves.test.sh; exit code 0 means every check passed.
 # SKILLS_DIR checks another copy of the skills folder.
 set -u
 SKILLS="${SKILLS_DIR:-$(cd "$(dirname "$0")/../.." && pwd)/skills}"
 SPEC="$SKILLS/to-spec/SKILL.md"
 PRE="$SKILLS/epic-wave/step-1-preflight.md"
+CUT="$SKILLS/to-tickets/SKILL.md"
 pass=0 fail=0
 ok()  { pass=$((pass + 1)); echo "ok   $1"; }
 bad() { fail=$((fail + 1)); echo "FAIL $1"; }
 
-for f in "$SPEC" "$PRE"; do
+for f in "$SPEC" "$PRE" "$CUT"; do
     [ -f "$f" ] || { bad "not found: $f"; echo "passed $pass, failed $fail"; exit 1; }
 done
 
@@ -83,8 +85,22 @@ check "the tickets of a row are joined by a comma and a space" 'joined by a comm
 check "tickets of one wave do not block each other" 'Tickets of one wave do not wait for each other: none names another in its `Blocked by:` line'
 check "tickets of one wave share no file of their trail section" 'they share no file of their trail section'
 check "waves follow the order of dependencies" 'The waves follow the order of dependencies'
-check "with the tickets not cut yet, the table is filled after /worfy:to-tickets" 'fill the table after `/worfy:to-tickets`'
+check "with the tickets not cut yet, the section is published with the header row only" 'publish the section with the header row only'
+check "with the tickets not cut yet, /worfy:to-tickets fills the table from the Blocked by: lines" '`/worfy:to-tickets` fills the table once it has written them, from their `Blocked by:` lines; the preflight drops tickets that share files'
 check "the table is what /worfy:epic-wave reads for row N" '`/worfy:epic-wave` takes the tickets of row N of this table'
+check "step 3 publishes the spec after step 4 fills the Waves section" 'fill its Waves section (step 4), then publish it'
+check "the template's hint says to replace the example rows" 'replace the example rows'
+
+# --- 2b. to-tickets fills the table ---------------------------------------------------------------
+CUT_FLAT="$(flat "$CUT")"
+cut() { # cut DESCRIPTION PHRASE: the text of to-tickets carries PHRASE
+    case "$CUT_FLAT" in *"$2"*) ok "to-tickets: $1" ;; *) bad "to-tickets: $1 — missing: $2" ;; esac
+}
+cut "after the local files, it fills the ## Waves table of the spec" 'fill the `## Waves` table of the spec'
+cut "the table is filled from the tickets' Blocked by: lines" "from the tickets' \`Blocked by:\` lines"
+cut "the row form is the one to-spec gives" 'ticket numbers joined by a comma and a space'
+cut "a ticket's wave comes after the waves of all its blockers" "a ticket's wave comes after the waves of all its blockers"
+cut "tickets of one wave do not block each other" 'tickets of one wave do not block each other'
 
 # --- 3. The same form as the preflight of epic-wave reads ---------------------------------------
 # The preflight takes row N of the plan table, the waves section of the spec.
