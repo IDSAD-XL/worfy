@@ -6,6 +6,7 @@ import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { ProductSessionContext } from '../../src/renderer/session/product-session'
 import { Transcript } from '../../src/renderer/session/Transcript'
 import { maskedParts, unmask } from '../../src/renderer/session/transcript-view'
 import type { AgentEvent } from '../../src/shared/agent/events'
@@ -92,6 +93,34 @@ describe('the chat of a Session with masked values', () => {
     await waitFor(() => expect(screen.getByTestId('transcript-text').querySelector('pre')?.textContent).toContain(`export TOKEN=${KEY}`))
     fireEvent.click(screen.getByText('Thinking'))
     expect(screen.getByTestId('transcript-thinking').textContent).toContain(`the key is ${KEY}`)
+  })
+
+  it('keeps the placeholder inside a link, so the address shown is the address it opens', async () => {
+    const events: AgentEvent[] = [says(`Call https://api.example.test/v1?key=${KEY_PH} or [the docs for ${KEY_PH}](https://docs.example.test/). Key: ${KEY_PH}`)]
+    render(<Transcript events={events} sessionId="s1" masking={SESSION} />)
+    await waitFor(() => expect(masked()).toHaveLength(1))
+    const links = [...screen.getByTestId('transcript-text').querySelectorAll('a')]
+    expect(links).toHaveLength(2)
+    expect(links[0]!.textContent).toBe(`https://api.example.test/v1?key=${KEY_PH}`)
+    expect(links[1]!.textContent).toBe(`the docs for ${KEY_PH}`)
+    for (const link of links) expect(link.textContent).not.toContain(KEY)
+    // Outside the links the value is shown real.
+    expect(masked()[0]!.textContent).toBe(KEY)
+  })
+
+  it('shows the real values in a Product Session chat too, the prompt and the advisor answer', async () => {
+    render(
+      <ProductSessionContext value={true}>
+        <Transcript events={TALK} sessionId="s1" projectId="p1" masking={SESSION} />
+      </ProductSessionContext>,
+    )
+    await waitFor(() => expect(masked()).toHaveLength(3))
+    expect(screen.getByTestId('transcript-prompt').textContent).toContain(`deploy with ${KEY}`)
+    expect(screen.getByTestId('transcript-text').textContent).toContain(KEY)
+    expect(log()).not.toContain(KEY_PH)
+    fireEvent.click(toggle()!)
+    expect(screen.getByTestId('transcript-prompt').textContent).toContain(`deploy with ${KEY_PH}`)
+    expect(masked()).toHaveLength(0)
   })
 
   it('asks again when a placeholder its table lacks comes, and not again for one the table still lacks', async () => {

@@ -217,6 +217,8 @@ export function placeholdersIn(texts: Iterable<string>): Set<string> {
 }
 
 const MASKED_CLASS = 'w-masked'
+/** The attribute of a shown hidden value that names its placeholder: comments on quotes read the quote back by it (quote-text.ts). */
+export const MASKED_PLACEHOLDER = 'data-placeholder'
 const MASKED_TEST_ID = 'masked-value'
 
 /** A plain text of the chat with the real values in place, each a span with the placeholder in its tooltip. */
@@ -224,7 +226,7 @@ export function maskedText(text: string, values: MaskedValues): ReactNode {
   const parts = maskedParts(text, values)
   if (parts.length === 1 && typeof parts[0] === 'string') return text
   return parts.map((part, at) =>
-    typeof part === 'string' ? part : createElement('span', { key: at, className: MASKED_CLASS, title: part.placeholder, 'data-placeholder': part.placeholder, 'data-testid': MASKED_TEST_ID }, part.value),
+    typeof part === 'string' ? part : createElement('span', { key: at, className: MASKED_CLASS, title: part.placeholder, [MASKED_PLACEHOLDER]: part.placeholder, 'data-testid': MASKED_TEST_ID }, part.value),
   )
 }
 
@@ -241,7 +243,8 @@ function substitute(node: HastNode, values: MaskedValues): void {
   if (node.children === undefined) return
   node.children = node.children.flatMap((child): HastNode[] => {
     if (child.type !== 'text' || child.value === undefined) {
-      substitute(child, values)
+      // A link keeps its placeholders: the address it shows is the address it opens (its href holds the placeholder).
+      if (child.tagName !== 'a') substitute(child, values)
       return [child]
     }
     const parts = maskedParts(child.value, values)

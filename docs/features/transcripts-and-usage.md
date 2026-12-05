@@ -30,8 +30,9 @@ stay visible. The choice is per Session, in the window's local storage, and foll
 **Masked values.** A Session's events carry the placeholders Masking put in place of hidden values (`‹API_KEY_1›`), as the
 model got them. The Transcript shows the real values instead, in prompts, the agent's text (prose and code alike) and
 thinking, each with a dashed underline and its placeholder in the tooltip. Tool calls show what the agent ran, placeholders and
-all. "As the model saw it" above the log, there while the Transcript has masked values, shows the placeholders; Copy takes a
-message as it is shown. The values come from the Session's table in worfy's data folder, so they are back after a restart of
+all, and so does a link: the address it shows is the one it opens. "As the model saw it" above the log, there while the
+Transcript has masked values, shows the placeholders; Copy takes a message as it is shown. A comment on a quote keeps the
+quote with the placeholders, in its draft too: a selection that starts or ends inside a shown value takes the whole value. The values come from the Session's table in worfy's data folder, so they are back after a restart of
 worfy. A window on a Linked machine shows the placeholders: the table never leaves the Machine the Session runs on.
 
 **Find.** ⌘F opens a find bar over the Transcript. The query needs 2 characters, and case is ignored. It searches user messages,
