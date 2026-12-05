@@ -37,6 +37,7 @@ Bash; вход и сеть для `claude plugin` на runner-е); возраж�
 - `harness/bin/epic-status` — проверка учебного Epic-а
 - `harness/bin/tests/fixtures/standalone-project/` — новый учебный Project
 - `harness/README.md` — раздел «Tests»: строка о новом job-е
+- `.github/workflows/ci.yml` — новый job «Harness без приложения» на Linux, macOS и Windows; job входит в `ci-ok`
 - Только чтение: `harness/hooks/gate.mjs` — job запускает `gate fast`, сам gate не меняется
 
 ## Готово, когда

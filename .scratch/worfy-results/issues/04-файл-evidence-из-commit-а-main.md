@@ -33,6 +33,7 @@ Source: [spec.md](../spec.md), «Ticket-ы», 04; «Проблема» («Нов
 - `src/renderer/canvas/nodes/evidence-files.ts`, `src/renderer/canvas/nodes/EvidencePreview.tsx`,
   `src/renderer/canvas/nodes/EvidenceMatrix.tsx`, `src/renderer/acceptance/AcceptanceView.tsx`
 - `test/contract/image-protocol.test.ts`, `test/contract/evidence-from-commit.test.ts` (новый)
+- `.github/workflows/ci.yml` — по тексту Ticket-а
 
 ## Готово, когда
 
