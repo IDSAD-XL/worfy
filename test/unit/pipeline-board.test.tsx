@@ -185,6 +185,9 @@ function preload(options: { projects: ProjectsState; pipelines: Record<string, P
         return options.pipelines[root] ? { ok: true, value: options.pipelines[root] } : { ok: false, error: `no Project at ${root}` }
       case 'workflow.open':
         return options.models[root] ? { ok: true, value: options.models[root] } : { ok: false, error: `no Project at ${root}` }
+      // The Canvas's cards ask for the Sessions of the Project (their agents' status lines): none run.
+      case 'sessions.views':
+        return { ok: true, value: { views: [] } }
       default:
         return { ok: true, value: { closed: true } }
     }
