@@ -114,14 +114,19 @@ const RUNTIME_TAG = `<script data-worfy-runtime>${CARD_RUNTIME_SCRIPT}</script>`
  * before <head> into the head it makes, so the runtime runs first whichever way the Card is written.
  */
 export function injectCardRuntime(html: string): string {
+  return withScriptFirst(html, RUNTIME_TAG)
+}
+
+/** `html` with `tag` at the start of its <head> (injectCardRuntime). */
+function withScriptFirst(html: string, tag: string): string {
   for (const pattern of [/<head(?:\s[^>]*)?>/i, /<html(?:\s[^>]*)?>/i, /<!doctype[^>]*>/i]) {
     const match = pattern.exec(html)
     if (match) {
       const end = match.index + match[0].length
-      return html.slice(0, end) + RUNTIME_TAG + html.slice(end)
+      return html.slice(0, end) + tag + html.slice(end)
     }
   }
-  return RUNTIME_TAG + html
+  return tag + html
 }
 
 /** The host part that names a Project: the hash that ends its id (src/main/projects/store.ts), or null when the id has none. */
@@ -352,6 +357,93 @@ export function allowFrameNavigation({ isMainFrame, frameUrl, targetUrl }: Frame
     current.projectLabel === target.projectLabel &&
     current.machineLabel === target.machineLabel
   )
+}
+
+// The snapshot page of a Card (worfy-results ticket 07; ADR-0121, the rights of the snapshot page): the same address
+// worfy-card://<card id>.<project label>/<path>, served on the session of the snapshot partition alone
+// (src/main/results/card-pictures.ts), with less than on the Canvas. Its CSP closes the network — connect, images and
+// fonts from https too — and its `sandbox` keeps scripts and the Card's own origin but no downloads, popups or modals.
+// Its HTML gets the snapshot runtime in place of the Card API runtime: the answers come with the page, no bridge to the
+// window is there. Only the Card of the snapshot under way is served; a Card of a Linked machine never.
+
+/**
+ * The Content-Security-Policy of a snapshot page: the Card's own files and data: only, no network at all, no frames,
+ * forms, plugins or <base>; `sandbox` without allow-downloads, allow-popups or allow-modals (ADR-0121, on downloads in the webview way).
+ */
+export const SNAPSHOT_CARD_CSP = [
+  "default-src 'self'",
+  "script-src 'self' 'unsafe-inline'",
+  "style-src 'self' 'unsafe-inline'",
+  "img-src 'self' data:",
+  "font-src 'self' data:",
+  "connect-src 'none'",
+  "frame-src 'none'",
+  "form-action 'none'",
+  "object-src 'none'",
+  "base-uri 'none'",
+  'sandbox allow-scripts allow-same-origin',
+].join('; ')
+
+/** Headers on every answer of the snapshot handler, found or not. */
+export const SNAPSHOT_CARD_HEADERS: Readonly<Record<string, string>> = { ...CARD_HEADERS, 'Content-Security-Policy': SNAPSHOT_CARD_CSP }
+
+/**
+ * The Card API of a snapshot page, as a script: `data.get` answers `data`, the Card's data as main read it; `data.set`
+ * answers success and keeps nothing; `ask` answers «canceled» and shows no dialog; `workflow.get` and
+ * `workflow.subscribe` give `workflow`, the snapshot of the workflow at the start of the picture. Both values go in as
+ * JSON with every `<` escaped, so no text of them closes the script.
+ */
+export function snapshotCardRuntime(data: unknown, workflow: unknown): string {
+  const json = (value: unknown): string => (JSON.stringify(value ?? null) ?? 'null').replace(/</g, '\\u003c')
+  return (
+    `(() => { const data = ${json(data)}; const workflow = ${json(workflow)}; const copy = (value) => JSON.parse(JSON.stringify(value));` +
+    ` const api = { data: Object.freeze({ get: () => Promise.resolve(copy(data)), set: () => Promise.resolve(undefined) }),` +
+    ` ask: () => Promise.resolve({ sent: false, canceled: true }),` +
+    ` workflow: Object.freeze({ get: () => Promise.resolve(copy(workflow)), subscribe: (listener) => { let on = true; Promise.resolve().then(() => { if (on) listener(copy(workflow)) }); return () => { on = false } } }) };` +
+    ` Object.defineProperty(window, 'worfy', { value: Object.freeze(api), enumerable: true, configurable: false, writable: false }) })();`
+  )
+}
+
+/** The page a snapshot handler serves now: the Card, the folder of its Project's Cards and its runtime (snapshotCardRuntime). */
+export interface SnapshotCardPage {
+  cardId: string
+  projectLabel: string
+  cardsDir: string
+  runtime: string
+}
+
+const snapshotPlain = (status: number, text: string): Response => new Response(text, { status, headers: { ...SNAPSHOT_CARD_HEADERS, 'Content-Type': 'text/plain; charset=utf-8' } })
+
+/**
+ * The worfy-card handler of the snapshot session: the files of the Card `page()` names, found and checked as on the
+ * Canvas (resolveCardFile), with SNAPSHOT_CARD_HEADERS; HTML with the snapshot runtime at the start of its <head>. Any
+ * other Card, a Card of a Linked machine, and any address while no snapshot is under way is a 404.
+ */
+export function createSnapshotCardHandler(page: () => SnapshotCardPage | null, options: CardFileOptions = {}): (request: CardRequest) => Promise<Response> {
+  return async (request) => {
+    if (request.method !== 'GET' && request.method !== 'HEAD') {
+      return new Response('Method not allowed', { status: 405, headers: { ...SNAPSHOT_CARD_HEADERS, Allow: 'GET, HEAD' } })
+    }
+    const address = parseCardUrl(request.url)
+    const current = page()
+    if (address === null || address.machineLabel !== undefined || current === null || address.cardId !== current.cardId || address.projectLabel !== current.projectLabel) {
+      return snapshotPlain(404, 'Not found')
+    }
+    const file = await resolveCardFile(current.cardsDir, address.cardId, address.pathname, options)
+    if (file === null) return snapshotPlain(404, 'Not found')
+    const extension = extname(file).toLowerCase()
+    const headers = { ...SNAPSHOT_CARD_HEADERS, 'Content-Type': CARD_CONTENT_TYPES[extension] ?? 'application/octet-stream' }
+    if (request.method === 'HEAD') return new Response(null, { status: 200, headers })
+    let body: Buffer
+    try {
+      body = await readFile(file)
+    } catch {
+      return snapshotPlain(404, 'Not found')
+    }
+    const html = extension === '.html' || extension === '.htm'
+    const tag = `<script data-worfy-snapshot>${current.runtime}</script>`
+    return new Response(html ? new TextEncoder().encode(withScriptFirst(new TextDecoder('utf-8', { ignoreBOM: true }).decode(body), tag)) : new Uint8Array(body), { status: 200, headers })
+  }
 }
 
 /** The privileges the scheme gets before the app is ready, with the app's other schemes (src/main/schemes.ts). */

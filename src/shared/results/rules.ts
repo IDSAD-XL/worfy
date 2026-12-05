@@ -68,6 +68,8 @@ export interface CardFact {
   changedAt: number
   session: string | null
   link: { epic: string; num: number | null } | null
+  /** Its picture (worfy-results ticket 07): the version to show and the files kept of it; absent — not taken here. */
+  picture?: Extract<ResultImage, { status: 'picture' }>
 }
 
 /** A prototype file of a topic, as it lies on disk now. */
@@ -194,7 +196,7 @@ export function assembleResults(facts: ResultFacts): Result[] {
       title: card.title?.trim() || card.cardId,
       at: iso(card.changedAt),
       origin: { ...NO_ORIGIN, session: card.session, epic: card.link?.epic ?? null, ticket: card.link?.num ?? null },
-      image: noImage('not-taken'),
+      image: card.picture ?? noImage('not-taken'),
       open: { kind: 'card', cardId: card.cardId },
     })
   }

@@ -378,7 +378,8 @@ describe('Results: opening each kind', () => {
   })
 
   it('a screenshot opens over the window, in worfy’s theme', async () => {
-    const dark = vi.fn(() => ({ matches: true }))
+    // A whole MediaQueryList as far as the panel reads it: a Card's tile follows the theme's changes too.
+    const dark = vi.fn(() => ({ matches: true, addEventListener: () => undefined, removeEventListener: () => undefined }))
     vi.stubGlobal('matchMedia', dark)
     await mount([screenshot('m/evidence/a-light.png', HOUR, { darkPath: 'm/evidence/a-dark.png' })])
     fireEvent.click(tiles()[0]!)
