@@ -20,9 +20,10 @@ export const order = 90
 export const WORKFLOW_WAIT_MS = 15_000
 
 /**
- * The Card frames on the Canvas now: each iframe inside a Card Node (CardNode.tsx marks the Node
- * with data-card-id), with the origin of the address it loads. A frame whose address names
- * another Card than its Node is left out.
+ * The Card frames in the window now: each iframe inside a Card Node (CardNode.tsx marks the Node
+ * with data-card-id) and the one of the tab Pinned Card of the Project panel, marked the same way
+ * (project-panel/PinnedCardTab.tsx, worfy-results ticket 09), with the origin of the address it
+ * loads. A frame whose address names another Card than its holder is left out.
  */
 function cardFrames(): CardFrame[] {
   const frames: CardFrame[] = []

@@ -1,5 +1,6 @@
 // Opening a Result where it belongs (worfy-results ticket 05; ADR-0120, point 4; the spec's adviser decision on opening):
-// a Card — its details in place of the sections of the tab Work, «← Work» back, with its picture and Open on Canvas; a
+// a Card — its details in place of the sections of the tab Work, «← Work» back, with its picture, Open on Canvas and Pin
+// (ticket 09); a
 // screenshot — over the window, in worfy's theme; a clip — playing over the window; a prototype — in the default program,
 // main asking first; a Code story — its Story view. In a Linked machine's window a file that opens only on its own
 // Machine says «File is on <Machine>» (machines/useFileElsewhere.ts). The one way a tile of Results opens, and the one
@@ -7,6 +8,7 @@
 import type { Result } from '../../shared/results/result'
 import { evidenceFileAt } from '../../shared/workflow/evidence'
 import { CardDetail } from './ResultPicture'
+import { PinAction } from './PinnedCardTab'
 import type { ResultsActions } from './results-actions'
 import { DARK_THEME } from './results-tiles'
 import type { WorkDetail } from './work-sections'
@@ -33,7 +35,16 @@ export function openResult(result: Result, context: OpenResultContext): void {
   const { image } = result
   switch (result.open.kind) {
     case 'card':
-      context.openDetail({ title: result.title, body: <CardDetail projectId={projectId} result={result} now={context.now} actions={actions} /> })
+      // Pin under the details (worfy-results ticket 09): the Card becomes the tab Pinned Card of the panel.
+      context.openDetail({
+        title: result.title,
+        body: (
+          <>
+            <CardDetail projectId={projectId} result={result} now={context.now} actions={actions} />
+            <PinAction projectId={projectId} cardId={result.open.cardId} />
+          </>
+        ),
+      })
       return
     case 'file':
       if (elsewhere.elsewhere) elsewhere.show()
