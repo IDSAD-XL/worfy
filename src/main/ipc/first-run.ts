@@ -71,7 +71,7 @@ import { gettingStartedState } from '../getting-started/state'
 import { bundledHarnessDir, bundledHarnessVersion } from '../harness/bundled'
 import { harnessScriptEnv, recaptureForCheckAgain } from '../harness/script-env'
 import { harnessHomes, locateHarness, scriptEnv } from '../harness/locate'
-import { bridgeFile, refreshBridge } from '../harness/status-line'
+import { limitsBridgeDeps } from '../harness/status-line-app'
 import { projectStore, runGit } from '../projects/store'
 import { claudeHome, dataRoot, harnessHome } from '../storage/paths'
 import { projectLayouts } from '../workflow/folder'
@@ -189,28 +189,6 @@ const loginEnv = async (): Promise<Env> => (await agentEnv()).env
 
 /** accountInfo() of a Claude Code process, as the sign-in check asks it, until `signal`: Settings → Plan asks the plan this way (src/main/ipc/plan-preset.ts). */
 export const askSignedInAccount = async (signal?: AbortSignal): Promise<AccountInfoLike> => accountInfo(await loginEnv(), signal)
-
-/**
- * The Limits bridge (worfy-windows ticket 13) in the Harness home, where "Set up…" copies it from the
- * app's Resources (worfy-harness-standalone ticket 04); a dev build has none of its own. The checks,
- * the action and the refresh at start read these.
- */
-export function limitsBridgeDeps(): { settingsFile: string; bridge: string | null; source: string | null; platform: NodeJS.Platform } {
-  return {
-    settingsFile: join(claudeHome(), 'settings.json'),
-    bridge: app.isPackaged ? bridgeFile(process.platform, harnessHome()) : null,
-    source: app.isPackaged ? process.resourcesPath : null,
-    platform: process.platform,
-  }
-}
-
-/**
- * At the start of a packaged build: the copy of the bridge in the Harness home that the user's
- * `statusLine` runs is brought up to this build's (refreshBridge). Never fails the start.
- */
-export function refreshLimitsBridge(): void {
-  if (refreshBridge(limitsBridgeDeps())) console.info('[first-run] the status line bridge in the Harness home was updated to this build')
-}
 
 /**
  * The Update of this copy as the checks read it: the build version that runs, as the Update check names it

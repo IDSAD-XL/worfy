@@ -30,8 +30,7 @@ import { harnessHome } from '../../src/main/storage/paths'
 // (`app.isPackaged` false) whose dialog and installer are watched. hasLegacyHarness and the installer
 // stay the real ones, wrapped so a test can see whether they were called.
 const electron = vi.hoisted(() => ({
-  // `on`: src/main/ipc/first-run.ts listens for the window focus when it is imported.
-  app: { isPackaged: false, on: vi.fn() },
+  app: { isPackaged: false },
   BrowserWindow: { fromWebContents: () => null },
   dialog: { showMessageBox: vi.fn() },
 }))
@@ -862,7 +861,8 @@ describe('the IPC of a packaged build: the status line bridge in the Harness hom
       expect(home).toBe(join(claudeHome, 'worfy-harness'))
       const { planOptions: ipcPlanOptions } = await import('../../src/main/ipc/harness-migration')
       expect(ipcPlanOptions()).toMatchObject({ harnessHome: home, bridgeScript: bridgeFile(process.platform, home), bridgeSource: resources })
-      const { limitsBridgeDeps } = await import('../../src/main/ipc/first-run')
+      // What src/main/ipc/first-run.ts gives the "Limits from terminal" row and its action, and the start refreshes.
+      const { limitsBridgeDeps } = await import('../../src/main/harness/status-line-app')
       expect(limitsBridgeDeps()).toEqual({ settingsFile: join(claudeHome, 'settings.json'), bridge: bridgeFile(process.platform, home), source: resources, platform: process.platform })
       electron.app.isPackaged = false
       expect(ipcPlanOptions()).toMatchObject({ bridgeScript: null, bridgeSource: null })

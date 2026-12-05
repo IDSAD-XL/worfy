@@ -559,10 +559,12 @@ describe('the bridge in the Harness home', () => {
     expect(await statusLine(command)).toEqual({ status: 0, stdout: 'previous line' })
   })
 
-  it('a second set-up finds the bridge in the Harness home in place and writes nothing', async () => {
+  it('a second set-up finds the bridge in the Harness home in place: settings.json stays, a stale copy is brought up to the app', async () => {
     await setUp()
     const written = readFileSync(settingsFile, 'utf8')
+    writeFileSync(join(harnessDir, 'statusline-bridge.mjs'), '// the bridge of an older build\n')
     expect(await setUp()).toMatchObject({ outcome: 'done', message: 'The status line already runs the bridge in the Harness home' })
     expect(readFileSync(settingsFile, 'utf8')).toBe(written)
+    expect(readFileSync(join(harnessDir, 'statusline-bridge.mjs'), 'utf8')).toBe(readFileSync(MJS, 'utf8'))
   })
 })
