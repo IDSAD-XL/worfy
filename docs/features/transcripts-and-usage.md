@@ -40,10 +40,12 @@ main masks it on the way out. Each value of the Session's table becomes its plac
 detectors mask the rest, in Mask even in Detect only, into the same table, so the window on this Machine shows the real
 value behind the new placeholder. Every text of an event is masked, a tool's whole input with the keys of its objects
 included; only the fields that name an event's kind or link it to another (`type`, `kind`, `toolUseId`, …) stay as they
-are. The Subagents of a Session (the Agent tool's result, a Subagent's last answer, a Codex tree), asked or pushed, the
-Project search's snippets and titles, the Session titles of the history and the count of Find come masked to a Linked
-machine the same way: a piece of a real value finds nothing there. A placeholder that stands for a value of the file is
-not found by the search, nor by Find in the part not loaded yet: the file holds the value, not the placeholder.
+are. The Subagents of a Session (the Agent tool's result, a Subagent's last answer, a task's status, a Codex tree) and
+its Binding signals (the `ticket claim` command, a skill's arguments), asked or pushed, the Project search's snippets and
+titles, the Session titles of the history and the count of Find come masked to a Linked machine the same way: a piece of
+a real value finds nothing there. A masked text can be longer than the real one; a field with a length limit is cut back
+to it, never inside a placeholder. A placeholder that stands for a value of the file is not found by the search, nor by
+Find in the part not loaded yet: the file holds the value, not the placeholder.
 
 **Find.** ⌘F opens a find bar over the Transcript. The query needs 2 characters, and case is ignored. It searches user messages,
 Claude's text, thinking, a tool's name and one line about it, a Subagent's description, a hook's name and output, notices and
@@ -80,7 +82,8 @@ The find bar opens with Ctrl+F, and back is Ctrl+[.
 - **Real values by a local channel.** The view reads a Session's table of Masking by `agent.maskingTable`, a `local` channel
   that the link never opens, once a text holds a placeholder and again when a new one comes. The events carry
   placeholders, and the `claudeHome` channels that give a Linked machine text read from a transcript — the transcripts,
-  the Subagents and their push, the search, the titles, Find — mask it on the way out.
+  the Subagents and their push, the search, the titles, Find — mask it on the way out, as `bindings.signals` and its push
+  do.
 - **A tail is safe to re-read.** The cursor moves only past complete lines and carries the file's identity, so a truncated or
   replaced file gives a `reset`.
 
@@ -93,7 +96,7 @@ The find bar opens with Ctrl+F, and back is Ctrl+[.
 | Fold, rows, drawn window | `src/renderer/session/fold.ts`, `src/renderer/session/Transcript.tsx`, `src/renderer/session/rows/` |
 | Find | `src/shared/transcript/find.ts`, `src/main/claude-home/transcript-find.ts`, `src/renderer/session/transcript-find.ts`, `src/renderer/session/SessionFind.tsx` |
 | Hide tools | `src/renderer/session/transcript-view.ts`, `src/renderer/session/HideToolsButton.tsx` |
-| Masked values | `src/renderer/session/transcript-view.ts`, `src/shared/ipc/agent.ts`, `src/main/ipc/agent.ts`, `src/main/masking/store.ts`, `src/main/ipc/claude-home.ts`, `src/main/agent/session/masking.ts` |
+| Masked values | `src/renderer/session/transcript-view.ts`, `src/shared/ipc/agent.ts`, `src/main/ipc/agent.ts`, `src/main/masking/store.ts`, `src/main/ipc/claude-home.ts`, `src/main/ipc/bindings.ts`, `src/main/agent/session/masking.ts` |
 | Project search | `src/main/claude-home/search.ts`, `src/renderer/palette/CommandPalette.tsx` |
 | A Codex thread's transcript | `src/main/vendors/codex/history.ts`, `src/main/vendors/codex/sessions-on-canvas.ts`, `src/main/ipc/claude-home.ts` |
 | Read-only view | `src/renderer/session/ExternalSessionPanel.tsx`, `src/renderer/session/read-only-line.ts` |
