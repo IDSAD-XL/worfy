@@ -1,7 +1,8 @@
 # 215 — `kill -f` в trap-е gate full (skill epic-wave) и в test-ах wave-gate: тот же риск, что в polish 197
 
 Type: bug
-Status: open
+Status: claimed 2026-12-05T18:12Z
+Branch: worfy-polish/215
 Blocked by: —
 Source: review PR #2682 (worfy-polish 197), lens evidence, находка вне scope: `kill -f` остался в
 `harness/skills/epic-wave/step-4-land-run-and-set.md:84,110` и в `harness/bin/tests/wave-gate*.sh`.
