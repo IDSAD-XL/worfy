@@ -1247,6 +1247,16 @@ describe('SessionPanel', () => {
       expect(state.hasAttribute('title')).toBe(false)
     })
 
+    // worfy-polish ticket 211: a Product Session has no icon, so «← Orchestrator» there stood in place of nothing. Its
+    // 34 px came out of the share of accepted advice, which gives way first: in a 1160 px window with the sidebar open
+    // the share shrank to 0 px (macOS, CI run 47438407598). The violet label stands first, as before the button came.
+    it('a Product Session has no «← Orchestrator»: the violet label stands first in its header', async () => {
+      await mountKind('product')
+      const header = screen.getByRole('banner')
+      expect(within(header).queryByRole('button', { name: 'Go to Orchestrator' })).toBeNull()
+      expect(header.firstElementChild).toBe(within(header).getByTestId('product-session-label'))
+    })
+
     it('a plain Session has «← Orchestrator» in place of its icon and no Product Session label', async () => {
       await mountKind(undefined)
       const header = screen.getByRole('banner')

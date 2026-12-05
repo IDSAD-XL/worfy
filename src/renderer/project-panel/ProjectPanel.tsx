@@ -101,6 +101,8 @@ export function ProjectPanel({ blocks, workSections = WORK_SECTIONS, ...rail }: 
   const kept = useKept()
   const [room, setRoom] = useState<number | null>(null)
   const measure = useBodyWidth(setRoom)
+  // The panel and the strip carry that width as `data-room` (worfy-polish ticket 211): the place follows the body a
+  // render after the page is laid out at a new width, and an e2e waits until the two agree before it measures.
   // Before the body is measured the panel stands as kept: the usual window has room for it.
   const place: PanelPlace = room === null ? (kept.collapsed ? { kind: 'strip' } : { kind: 'panel', width: kept.width }) : panelPlace(room, kept.width, kept.collapsed)
   const [over, setOver] = useState(false)
@@ -215,7 +217,7 @@ export function ProjectPanel({ blocks, workSections = WORK_SECTIONS, ...rail }: 
 
   if (place.kind === 'panel') {
     return (
-      <aside ref={measure} className="w-project-panel" aria-label="Project panel" data-testid="project-panel" style={{ width: `${place.width}px` }}>
+      <aside ref={measure} className="w-project-panel" aria-label="Project panel" data-testid="project-panel" data-room={room ?? undefined} style={{ width: `${place.width}px` }}>
         <Divider
           className="w-project-panel__resize"
           value={place.width}
@@ -239,7 +241,7 @@ export function ProjectPanel({ blocks, workSections = WORK_SECTIONS, ...rail }: 
   }
   return (
     <>
-      <div ref={measure} className="w-project-panel-strip" data-testid="project-panel-strip">
+      <div ref={measure} className="w-project-panel-strip" data-testid="project-panel-strip" data-room={room ?? undefined}>
         <button
           ref={strip}
           type="button"

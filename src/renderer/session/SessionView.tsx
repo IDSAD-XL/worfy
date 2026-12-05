@@ -233,9 +233,12 @@ export function SessionPanel({ projectId, projectName, nodeId, blocks, workSecti
   const product = orchestrator === undefined && (nodeSession?.kind ?? savedKind) === 'product'
   // The Project panel stands by the Layout, not by the Orchestrator's view (worfy-project-panel ticket 03): a Node
   // the Layout names the Orchestrator, so it never stands for a moment beside another Session. Any other Session —
-  // by the Layout, or by its view while the Layout is not read — has «← Orchestrator» in its header.
+  // by the Layout, or by its view while the Layout is not read — has «← Orchestrator» in its header, but a Product
+  // Session (worfy-polish ticket 211): it has no icon for the arrow to stand in place of, and the arrow's room came out
+  // of its share of accepted advice, which gives way first and shrank to nothing in a 1160 px window with the sidebar open.
   const orchestratorNode = savedNode?.kind === ORCHESTRATOR_KIND
   const otherSession = savedNode !== undefined ? !orchestratorNode : orchestrator === undefined && nodeSession !== undefined
+  const toOrchestrator = otherSession && !product
   // ⌘F (worfy-ui ticket 26): the live events and the transcript before them; main searches the part
   // of the file not read yet — only once the window shows a turn from before Resume (pastSettled).
   const logRef = useRef<HTMLDivElement>(null)
@@ -385,7 +388,7 @@ export function SessionPanel({ projectId, projectName, nodeId, blocks, workSecti
   return (
     <div className={`w-session${product ? ' w-session--product' : ''}`} data-testid="session-view" data-session-id={sessionId ?? undefined} data-node-id={nodeId} data-transcript-events={past.events.length}>
       <header className="w-session__header" data-toast-keep-out="">
-        {otherSession ? <ToOrchestrator projectId={projectId} /> : null}
+        {toOrchestrator ? <ToOrchestrator projectId={projectId} /> : null}
         {/* A Product Session carries the prototype's violet label in place of the icon (worfy-product-session ticket 27);
             another Session's «← Orchestrator» stands where the icon stood, as wide, so the header loses no room. */}
         {product ? (

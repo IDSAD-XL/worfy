@@ -432,7 +432,7 @@ shows the whole panel and one 800 pixels wide the strip. The chevron right of th
 folds it into the strip by choice, kept on the Machine too; a click on the strip in a window with room unfolds it. Toasts
 and Getting started stand at the right edge of the conversation, left of the panel, of the strip and of the panel opened
 over it, as far as a whole toast still fits in the window; on any other view and in focus mode, at the window's edge.
-Every other Session, a read-only
+Every other Session but a Product Session, a read-only
 one too, has "← Orchestrator" at the start of its header, in place of the Session's icon; it opens the Orchestrator's
 conversation, as the palette's "Go to Orchestrator" does. A header under 1400 pixels wide shows its arrow alone, so the
 header loses no room to it; the button's name and tooltip still say where it goes. A Subagent's window keeps its arrow back to its parent instead.

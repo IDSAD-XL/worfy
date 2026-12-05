@@ -295,8 +295,39 @@ async function box(locator: Locator): Promise<Box> {
 /**
  * Resizes the app's window until the page of `inPage` is `width` px wide. 800×520 is the smallest
  * window worfy allows, an outer size: smallestWindow sets it, and on Windows the page is narrower.
+ * Then it waits for the Project panel to take its place at that width (panelInPlace).
  */
 async function resizeWindow(app: ElectronApplication, inPage: Locator, width: number, height: number): Promise<void> {
+  await pageWidth(app, inPage, width, height)
+  await panelInPlace(inPage)
+}
+
+/**
+ * Waits until the Orchestrator's Project panel stands where the width of the Session's body puts it (worfy-polish
+ * ticket 211). The panel learns that width from a ResizeObserver and takes its place on the render after, so the page
+ * is already laid out at the window's new width a moment before: a bar measured then had the panel of the window
+ * before beside it (in the 800×520 window the 320 px panel of 1000×700, not the 40 px strip; Windows, CI run
+ * 47444780666). The panel and the strip carry the body width they were placed for (`data-room`, ProjectPanel.tsx).
+ * A Session without the panel has nothing to wait for.
+ */
+async function panelInPlace(inPage: Locator): Promise<void> {
+  await expect
+    .poll(
+      () =>
+        inPage.evaluate((element) => {
+          type Placed = { parentElement: { getBoundingClientRect(): { width: number } } | null; getAttribute(name: string): string | null }
+          const view = (element as unknown as { closest(selector: string): { querySelector(selector: string): Placed | null } | null }).closest('[data-testid="session-view"]')
+          const placed = view?.querySelector('[data-testid="project-panel-strip"], [data-testid="project-panel"]:not([data-over])') ?? null
+          if (placed === null) return true
+          return placed.parentElement !== null && placed.getAttribute('data-room') === String(Math.floor(placed.parentElement.getBoundingClientRect().width))
+        }),
+      { message: 'the Project panel stands where the width of the Session view puts it' },
+    )
+    .toBe(true)
+}
+
+/** Resizes the app's window until the page of `inPage` is `width` px wide (see resizeWindow). */
+async function pageWidth(app: ElectronApplication, inPage: Locator, width: number, height: number): Promise<void> {
   if (width === MIN_SIZE.width && height === MIN_SIZE.height) {
     await smallestWindow({ app, window: inPage.page() })
     return

@@ -430,6 +430,22 @@ describe('the width of the Project panel', () => {
     expect(asked.some((call) => call.channel === 'appSettings.set')).toBe(false)
   })
 
+  // worfy-polish ticket 211: the panel takes its place a render after the body's new width is laid out, so a bar
+  // measured in between had the panel of the window before beside it (the 320 px panel of 1000×700 in the 800×520
+  // window, Windows, CI run 47444780666). The panel and the strip name the body width they stand for, which an e2e
+  // compares with the body's width to know the panel stands where that width puts it (session-controls.spec.ts).
+  it('the panel and the strip name the width of the body they were placed for, once it is measured', async () => {
+    await mount()
+    expect(panel()!.hasAttribute('data-room')).toBe(false)
+    setRoom(bodyIn(1280))
+    expect(panel()!.getAttribute('data-room')).toBe(String(bodyIn(1280)))
+    setRoom(bodyIn(1200))
+    expect(panel()!.getAttribute('data-room')).toBe(String(bodyIn(1200)))
+    setRoom(bodyIn(800))
+    expect(panel()).toBeNull()
+    expect(screen.getByTestId('project-panel-strip').getAttribute('data-room')).toBe(String(bodyIn(800)))
+  })
+
   it('a click on the strip opens the panel over the conversation; Esc closes it and the focus goes back to the strip', async () => {
     await mount()
     setRoom(bodyIn(800))

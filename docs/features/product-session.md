@@ -31,7 +31,8 @@ Modes menu: that menu belongs to the Orchestrator.
 the toolbar's background, holds a violet "Product Session" label, "Product Session" and the topic of the Mind map (the
 Project's name until a topic is known), the Vendor, the state, the Session switcher, the share of accepted advice (see
 the last section) and Interrupt. The share shows only once the Project has advice, decided or not. It has no Model,
-Effort, Permissions, Cost, "Hide tools" or layout switch. When the header is short of room, the share gives way first:
+Effort, Permissions, Cost, "Hide tools", layout switch or "← Orchestrator": the header has no icon for that arrow to
+stand in place of, and the room it took was the share's. When the header is short of room, the share gives way first:
 it ends in "…", and in a narrow header it is gone. The Session switcher is never narrower than 140 px and shows the
 Session's name, ending in "…" when it is long, with the whole name in its tooltip. A narrower header shows the state as
 its icon alone, the word in its tooltip and for a screen reader, and the narrowest leaves the Vendor to the chat's
