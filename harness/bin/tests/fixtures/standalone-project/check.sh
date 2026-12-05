@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# The Harness without the app: what the CI job harness-standalone (.github/workflows/ci.yml) runs on
-# Linux, macOS and Windows (Git Bash).
+# The Harness without the app: what the CI job harness-standalone of the repository runs on Linux,
+# macOS and Windows (Git Bash).
 #
 #   bash check.sh <harness folder> <work folder>
 #
