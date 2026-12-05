@@ -36,14 +36,13 @@ Orchestrator-а](../../../docs/product/affectui/для-orchestrator-а-worfy-tic
 ## Готово, когда
 
 - [ ] Component test-ы: `↺N` на карточке с числом возвратов; `Rework ×N` на Pipeline board; до чтения пути — `↺`.
-  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/ticket-card.test.tsx test/unit/pipeline-board.test.tsx test/unit/ticket-stepper.test.tsx` exit 0 · mac - · 56a3fe4a0543e33c8ae60f60a1d4cd4837af177c
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/ticket-card.test.tsx test/unit/epic-layout.test.ts test/unit/epic-canvas.test.tsx test/unit/epics-ui.test.tsx test/unit/epic-node-memo.test.tsx test/unit/ticket-path.test.ts test/unit/pipeline-board.test.tsx test/unit/ticket-stepper.test.tsx test/unit/epic-returns.test.ts test/unit/epic-returns-action.test.tsx test/contract/ticket-path-ipc.test.ts test/contract/ticket-path-reader.test.ts test/contract/epic-returns.test.ts test/contract/flight-recorder-night-returns.test.ts test/contract/main-thread-budget.test.ts` exit 0 · mac - · a67bf697f0b5acaa0bfb1bfe95ba405abf12bd1a
 - [ ] Test высоты: карточка с `↺12` не обрезает флаг и не меняет высоту у Ticket-а без возвратов.
-  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/ticket-card.test.tsx test/unit/pipeline-board.test.tsx test/unit/ticket-stepper.test.tsx` exit 0 · mac - · 56a3fe4a0543e33c8ae60f60a1d4cd4837af177c
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/ticket-card.test.tsx test/unit/epic-layout.test.ts test/unit/epic-canvas.test.tsx test/unit/epics-ui.test.tsx test/unit/epic-node-memo.test.tsx test/unit/ticket-path.test.ts test/unit/pipeline-board.test.tsx test/unit/ticket-stepper.test.tsx test/unit/epic-returns.test.ts test/unit/epic-returns-action.test.tsx test/contract/ticket-path-ipc.test.ts test/contract/ticket-path-reader.test.ts test/contract/epic-returns.test.ts test/contract/flight-recorder-night-returns.test.ts test/contract/main-thread-budget.test.ts` exit 0 · mac - · a67bf697f0b5acaa0bfb1bfe95ba405abf12bd1a
 - [ ] axe без нарушений; число возвратов есть в подписи.
-  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/ticket-card.test.tsx test/unit/pipeline-board.test.tsx` exit 0 · mac - · 56a3fe4a0543e33c8ae60f60a1d4cd4837af177c
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/ticket-card.test.tsx test/unit/epic-layout.test.ts test/unit/epic-canvas.test.tsx test/unit/epics-ui.test.tsx test/unit/epic-node-memo.test.tsx test/unit/ticket-path.test.ts test/unit/pipeline-board.test.tsx test/unit/ticket-stepper.test.tsx test/unit/epic-returns.test.ts test/unit/epic-returns-action.test.tsx test/contract/ticket-path-ipc.test.ts test/contract/ticket-path-reader.test.ts test/contract/epic-returns.test.ts test/contract/flight-recorder-night-returns.test.ts test/contract/main-thread-budget.test.ts` exit 0 · mac - · a67bf697f0b5acaa0bfb1bfe95ba405abf12bd1a
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0; `ci-ok` зелёный на head PR.
-  - evidence: test-run pass · `pnpm lint && pnpm typecheck` exit 0 · mac - · 7565208d4ca1d17dfc4cae9b1a0a4415481c0835
-  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/ticket-path-ipc.test.ts test/contract/ticket-path-reader.test.ts test/unit/ticket-path.test.ts test/contract/flight-recorder-night-returns.test.ts test/contract/main-thread-budget.test.ts` exit 0 · mac - · 7565208d4ca1d17dfc4cae9b1a0a4415481c0835
+  - evidence: test-run pass · `pnpm lint && pnpm typecheck` exit 0 · mac - · a67bf697f0b5acaa0bfb1bfe95ba405abf12bd1a
 
 ## Итог
 
@@ -67,10 +66,17 @@ Orchestrator-а](../../../docs/product/affectui/для-orchestrator-а-worfy-tic
   «N returns to an earlier Stage» («1 return …» для одного); в общем tooltip Stepper-а — «N returns». Пока путь не
   прочитан — `↺`, как раньше, только при `rework` Stage.
 - Pipeline board (`PipelineBoard.tsx:138`): `Rework ×N`, подпись «Rework, N returns to an earlier Stage».
-- Высота карточки (`ticket-card.ts:297`–`301`): ширина флага считается по тексту `↺N`; Ticket без возвратов
+- Высота карточки (`ticket-card.ts:306`–`308`): ширина флага считается по тексту `↺N`; Ticket без возвратов
   (`returns` 0 или нет) считается как раньше. Счёт доходит до высоты через `CardContext.returns`
-  (`epic-layout.ts:162`, `epic-layout.ts:289`) из `useEpicNodes` (`epics.ts:805`). Счёт входит и в `cardsKey`
-  (`epics.ts:433`): без него кэш frame-а Epic-а не перестраивался, и Node карточки не рос, когда приходил счёт.
+  (`epic-layout.ts:167`, `epic-layout.ts:295`) из `useEpicNodes` (`epics.ts:810`). Счёт входит и в `cardsKey`
+  (`epics.ts:434`): без него кэш frame-а Epic-а не перестраивался, и Node карточки не рос, когда приходил счёт.
+- Ветка перенесена на main со строкой статуса агента на карточке (worfy-agent-activity 06): `CardContext`, `cardHeights`,
+  `cardsKey` и контекст карточек в `useEpicNodes` несут и `agentLines`, и `returns`; строка агента — отдельное слагаемое
+  `AGENT_LINE` высоты, `↺N` меняет только ширину флага Stepper-а. Без возвратов (`returns` 0 или нет) высота та же, что
+  на main, поэтому ожидание `ship-ticket.spec.ts` (frame вырос ровно на `AGENT_LINE`) держится: в его fixture у Ticket-а
+  нет возвратов. Без любого из двух в `cardsKey` падает свой test (`pipeline-board.test.tsx:1112`,
+  `ticket-card.test.tsx:674`). Сводка возвратов Epic-а (`readEpic`, Ticket 06) у Project-а над несколькими
+  репозиториями тоже не ищет PR в его корне (`test/contract/epic-returns.test.ts:200`).
 - axe проверяется в component test-ах: `test/unit/jsdom-axe.tsx` берёт axe-core через `@axe-core/playwright` (своей
   зависимости у проекта нет), все правила по умолчанию, кроме контраста цветов: jsdom ничего не рисует.
 - Feature page `docs/features/workflow.md`, таблица флагов: строка Returns. Русский перевод — Ticket 07.
