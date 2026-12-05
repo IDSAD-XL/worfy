@@ -41,13 +41,16 @@ Q4 и третий раунд (Masking выключен по умолчанию 
       записываются и читаются после перезапуска.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/masking-settings.test.ts` exit 0 · mac - · 999443fe30e958446708f3a2e155f32a9d7ac491
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/masking-settings.test.ts` exit 0 · mac - · 0b66f15658f8069656b611d4caa43404f5f8e5b6
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/masking-settings.test.ts` exit 0 · mac - · cd0d8ad59c82bbaa49be64d4f08af088b4a8ef8a
 - [ ] Contract test: свой список слов не попадает в `settings.json` Project-а; канал, который отдаёт его в открытом
       виде, помечен `local`.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/masking-settings.test.ts` exit 0 · mac - · 999443fe30e958446708f3a2e155f32a9d7ac491
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/masking-settings.test.ts` exit 0 · mac - · 0b66f15658f8069656b611d4caa43404f5f8e5b6
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/masking-settings.test.ts test/contract/main-ipc-wiring.test.ts` exit 0 · mac - · cd0d8ad59c82bbaa49be64d4f08af088b4a8ef8a
 - [ ] Unit test окна настроек: ползунок уровня, переключатели категорий, Detect only и список слов меняют настройку.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/project-settings-masking.test.tsx` exit 0 · mac - · 999443fe30e958446708f3a2e155f32a9d7ac491
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/project-settings-masking.test.tsx` exit 0 · mac - · 0b66f15658f8069656b611d4caa43404f5f8e5b6
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/project-settings-masking.test.tsx` exit 0 · mac - · cd0d8ad59c82bbaa49be64d4f08af088b4a8ef8a
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0; `ci-ok` зелёный на head PR.
 
 ## Итог
@@ -66,8 +69,11 @@ Q4 и третий раунд (Masking выключен по умолчанию 
 - `src/shared/ipc/projects.ts` — каналы `projects.masking.words.get` и `projects.masking.words.set`, оба `local`.
   Уровень, категории и режим идут прежними `projects.settings.get` и `projects.settings.set`: renderer (Ticket 06)
   читает их там.
-- `src/main/ipc/projects.ts` — обработчики двух каналов; хранилище подключает `useProjectWordStore(store)`. Пока его не
-  подключили, оба канала отказывают, и ничего никуда не пишется.
+- `src/main/ipc/projects.ts` — обработчики двух каналов; хранилище подключает `useProjectWordStore(store)`. Без
+  подключённого хранилища оба канала отказывают, и ничего никуда не пишется.
+- `src/main/index.ts` — старт main подключает `MaskingStore` Ticket-а 04 (`masking/store.json` папки данных, 0600) до
+  `registerIpc`. Test — `test/contract/main-ipc-wiring.test.ts`; мутанты «строки нет» и «строка после `registerIpc`» —
+  красные. `test/contract/masking-settings.test.ts` проверяет каналы и с настоящим `MaskingStore`.
 - `src/renderer/shell/ProjectSettings.tsx` — раздел «Masking» на вкладке General: ползунок уровня (Off, Secrets,
   Secrets + contacts, All personal), переключатель каждой категории, «Detect only», поле «Own words» по слову в
   строке. Всё уходит по Save.
@@ -87,10 +93,11 @@ Q4 и третий раунд (Masking выключен по умолчанию 
   как выключенный Masking. Поле появляется, только когда человек изменил Masking в окне. Так Ticket 09 сможет включить
   «Secrets» всем, кто не выбирал сам, и не тронет тех, кто выключил Masking намеренно. Save без изменений Masking
   поле не шлёт, как переключатель «Read pull requests from GitHub».
-- **Хранилище — через порт, а не импорт `MaskingStore`.** Ticket 04 (#2629) ещё не влит, и `src/main/masking/store.ts`
-  на `main` нет. `ProjectWordStore` повторяет его `words` и `setWords`; после merge Ticket-а 04 нужна одна строка в
-  старте main: `useProjectWordStore(new MaskingStore(maskingFile()))`. До неё окно показывает вместо поля «Own words
-  cannot be read: …», а Save остальных настроек работает.
+- **Хранилище — через порт, а не импорт `MaskingStore` в обработчиках.** `ProjectWordStore` повторяет `words` и
+  `setWords` хранилища Ticket-а 04. После merge #2629 ветка перенесена на `main`, и старт main подключает его перед
+  регистрацией обработчиков: `useProjectWordStore(new MaskingStore(maskingFile()))` в `src/main/index.ts`. Это не
+  шаг `inStep`: конструктор хранилища не читает файл и упасть не может. Если список не читается, окно показывает
+  вместо поля «Own words cannot be read: …», а Save остальных настроек работает.
 - **Ползунок сбрасывает переключения категорий**: новый уровень берётся целиком. Категория, переключённая обратно в
   значение уровня, не хранится как переключение.
 - **Список слов на Linked machine не читается**: каналы `local`, и окно там пишет, что список правится на Machine

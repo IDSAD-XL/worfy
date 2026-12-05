@@ -120,15 +120,34 @@ function projectWords(): ProjectWordStore {
 ```
 
 - Что делает: обработчики берут хранилище, которое подключил старт main; без него оба канала отказывают.
-- Почему здесь: `MaskingStore` Ticket-а 04 ещё не на `main` (PR #2629). `ProjectWordStore` — его `words` и `setWords`.
-  Файла `src/main/ipc/projects.ts` в «Где в коде» нет; обработчики каналов Project-а живут в нём.
+- Почему здесь: первый раунд писался до merge `MaskingStore` Ticket-а 04 (PR #2629). `ProjectWordStore` — его `words`
+  и `setWords`. Файла `src/main/ipc/projects.ts` в «Где в коде» нет; обработчики каналов Project-а живут в нём.
 - Без него: пришлось бы держать список в другом месте до Ticket-а 04, то есть нарушить решение советника 6.
 - Требование: [Что строить](../issues/05-настройки-masking-project-а.md#что-строить)
-- Риски и пробелы test-ов: старт main хранилище пока не подключает: нужна строка
-  `useProjectWordStore(new MaskingStore(maskingFile()))` после merge Ticket-а 04. До неё окно показывает, что список не
-  читается.
+- Риски и пробелы test-ов: без подключённого хранилища каналы отказывают; test есть в
+  `test/contract/masking-settings.test.ts`.
 
-## 6. Окно шлёт только изменения, список — отдельно
+## 6. Старт main подключает хранилище Ticket-а 04
+
+Code: `src/main/index.ts:211-215` · key lines: 214, 215
+
+```ts
+      // The own word lists of Masking (worfy-prompt-privacy tickets 04, 05): the 0600 file of the Masking store, read on
+      // first use, so this does no I/O and is not a step that can fail the start. Before the handlers, so
+      // projects.masking.words.* never answer that the store is missing.
+      useProjectWordStore(new MaskingStore(maskingFile()))
+      await inStep('registerIpc', () => registerIpc(ipcMain, { isTrustedSender: isAppUrl }))
+```
+
+- Что делает: перед регистрацией обработчиков отдаёт им `MaskingStore` над `masking/store.json` папки данных worfy.
+- Почему здесь: здесь старт main регистрирует обработчики (`registerIpc`); строку в `src/main/index.ts` попросил
+  оркестратор после merge #2629. Файла в «Где в коде» нет.
+- Без него: каналы `projects.masking.words.*` отказывают, и список слов нельзя сохранить.
+- Требование: [Что строить](../issues/05-настройки-masking-project-а.md#что-строить)
+- Риски и пробелы test-ов: `test/contract/main-ipc-wiring.test.ts` проверяет, что хранилище подключено один раз и
+  до первого обработчика; мутанты «строки нет» и «строка после `registerIpc`» — красные.
+
+## 7. Окно шлёт только изменения, список — отдельно
 
 Code: `src/renderer/shell/ProjectSettings.tsx:236-250` · key lines: 238, 247, 249
 
@@ -158,13 +177,12 @@ Code: `src/renderer/shell/ProjectSettings.tsx:236-250` · key lines: 238, 247, 2
 - Риски и пробелы test-ов: мутант «всегда слать `masking`» красный в `test/unit/project-settings-masking.test.tsx`.
   Если настройки сохранились, а список нет, настройки остаются сохранёнными.
 
-## 7. Что сознательно не меняли
+## 8. Что сознательно не меняли
 
 - `src/main/masking/store.ts` и всё остальное из PR Ticket-а 04 и Ticket-а 02 — не тронуто.
-- Старт main (`src/main/index.ts`) хранилище не подключает: подключать нечего, пока Ticket 04 не влит.
 - Русская страница `docs/features/ru/projects.md` не правилась: по `rules.md` в PR правится только английская.
 
-## 8. Как проверено
+## 9. Как проверено
 
 - `node scripts/vitest-electron.mjs test/contract/masking-settings.test.ts test/unit/project-settings-masking.test.tsx`
   до кода — exit 1, 16 красных; после — exit 0.
