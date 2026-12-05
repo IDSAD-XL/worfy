@@ -8,7 +8,10 @@
 // - A change «before → after»: each field as the Schedule has it now and as it would be, read from the Schedules the
 //   window sees; a change of the prompt, the Project, the Vendor or the model says it needs a new Accept, and until then
 //   the Schedule runs as it was. Accept saves or accepts it, pauses or resumes; a card of deletion has Delete, which asks
-//   the question of the Schedules view (DeleteDialog).
+//   the question of the Schedules view (DeleteDialog). A change of the rule shows main's next three dates of the new rule.
+// - A card never gives consent to what it does not show (review round 1): for a Schedule in Needs Accept, whose file may
+//   hold a prompt or a model nobody accepted, Accept only saves the changed fields (`schedules.update`), and the card
+//   sends the person to Review and Accept in the Schedules view.
 //
 // Only these clicks change a Schedule, through the channels of the Schedules view; after one the proposal is done and
 // goes. Nothing here is sent to the Assistant.
@@ -20,13 +23,17 @@ import { invoke } from '../ipc'
 import { useProjects } from '../projects/useProjects'
 import { DeleteDialog } from '../schedules/ScheduleCard'
 import { ScheduleFormFields } from '../schedules/ScheduleEditor'
-import { editScheduleDraft, useScheduleForm } from '../schedules/schedule-form'
+import { editScheduleDraft, useNextRuns, useScheduleForm } from '../schedules/schedule-form'
 import { readSchedules, reasonOf, useSchedules } from '../schedules/useSchedules'
+import { dateWords } from '../schedules/words'
 import { Icon, Spark } from './icons'
 import { dismissProposal } from './useAssistant'
 
 /** Where a Schedule runs, as the Schedules view says it. */
 export const RUNS_ONLY_HERE = 'Runs only on this machine while worfy is open and the machine is awake.'
+
+/** A change card of a Schedule in Needs Accept: its Accept saves, and consent is given in the Schedules view. */
+export const REVIEW_IN_SCHEDULES = 'This schedule needs Review and Accept in the Schedules view: Accept here only saves this change.'
 
 const machineZone = (timeZone: string | null): string => timeZone ?? new Intl.DateTimeFormat().resolvedOptions().timeZone
 
@@ -106,7 +113,7 @@ function NewScheduleCard({ proposal, fields }: { proposal: WindowProposal; field
 
 /** The card «before → after» of a change of a Schedule: its rows, the line of a new Accept, Accept or Delete. */
 function ScheduleChangeCard({ proposal, change }: { proposal: WindowProposal; change: ScheduleChangeProposal }): ReactElement {
-  const { schedules } = useSchedules()
+  const { schedules, timeZone } = useSchedules()
   const projects = useProjects()
   const [pending, setPending] = useState(false)
   const [refused, setRefused] = useState<string | null>(null)
@@ -115,8 +122,13 @@ function ScheduleChangeCard({ proposal, change }: { proposal: WindowProposal; ch
   const fields = change.fields ?? {}
   const projectName = (id: string): string => projects?.projects.find((project) => project.id === id)?.name ?? id
   const rows = schedule === undefined ? [] : scheduleChangeRows(schedule, change, projectName)
-  const consent = schedule === undefined || change.action !== 'edit' ? [] : consentChanges(schedule, fields)
+  // A Schedule in Needs Accept waits for Review and Accept of all four consent fields, which this card does not show:
+  // its Accept only saves the change, and the card names no consent of its own.
+  const waiting = schedule?.state === 'Needs Accept' && change.action === 'edit'
+  const consent = schedule === undefined || change.action !== 'edit' || waiting ? [] : consentChanges(schedule, fields)
   const line = needsAcceptLine(consent)
+  const newRule = change.action === 'edit' && schedule !== undefined ? (fields.rule ?? null) : null
+  const next = useNextRuns(newRule)
 
   const accept = async (): Promise<void> => {
     if (schedule === undefined || pending) return
@@ -128,7 +140,7 @@ function ScheduleChangeCard({ proposal, change }: { proposal: WindowProposal; ch
         ? (['schedules.pause', await invoke('schedules.pause', { id })] as const)
         : change.action === 'resume'
           ? (['schedules.resume', await invoke('schedules.resume', { id })] as const)
-          : consent.length > 0 || schedule.state === 'Needs Accept'
+          : consent.length > 0
             ? (['schedules.accept', await invoke('schedules.accept', { id, fields: fieldsAfter(schedule, fields), from: { kind: 'chat', proposalId: proposal.id } })] as const)
             : (['schedules.update', await invoke('schedules.update', { id, fields: changedFields(schedule, fields) })] as const)
     setPending(false)
@@ -153,6 +165,29 @@ function ScheduleChangeCard({ proposal, change }: { proposal: WindowProposal; ch
           <span className="w-asst-change__after">{row.after}</span>
         </div>
       ))}
+      {newRule !== null ? (
+        <div className="w-sch-editor__next" data-testid="schedule-next-runs">
+          <span className="w-sch-field__label">Next runs:</span>
+          {next?.ok === true ? (
+            next.dates.length === 0 ? (
+              <span className="w-sch-muted">No dates left</span>
+            ) : (
+              <ul className="w-sch-editor__dates">
+                {next.dates.map((date) => (
+                  <li key={date} data-testid="schedule-next-run">
+                    {dateWords(date, { rule: newRule.timeZone, machine: machineZone(timeZone) })}
+                  </li>
+                ))}
+              </ul>
+            )
+          ) : null}
+        </div>
+      ) : null}
+      {waiting ? (
+        <p className="w-sch-editor__accept-line w-asst-schedule__accept-line" data-testid="schedule-review-and-accept">
+          {REVIEW_IN_SCHEDULES}
+        </p>
+      ) : null}
       {line !== null ? (
         <p className="w-sch-editor__accept-line w-asst-schedule__accept-line" data-testid="schedule-needs-accept">
           {line}

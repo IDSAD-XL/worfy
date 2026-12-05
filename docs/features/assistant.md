@@ -148,8 +148,11 @@ machine while worfy is open and the machine is awake." and "Nothing is scheduled
 change any field on the card; Accept makes the Schedule as the card shows it, Edit… opens the editor of the Schedules
 view with the card's fields, and Dismiss drops the card. A card «before → after» proposes a change of a Schedule: one
 row per field that changes (Name, Project, Vendor, Model, Prompt, When, Limits), or the state for a Pause or a Resume,
-with "Not now" and "Accept". A change of the prompt, the Project, the Vendor or the model adds the line "Changing the
-model needs a new Accept" (naming the fields that change); until Accept the Schedule runs as it was. A card of deletion
+with "Not now" and "Accept". A change of the rule adds "Next runs:" with the three dates main counts for the new rule.
+A change of the prompt, the Project, the Vendor or the model adds the line "Changing the model needs a new Accept"
+(naming the fields that change); until Accept the Schedule runs as it was. A card for a Schedule in Needs Accept says
+"This schedule needs Review and Accept in the Schedules view: Accept here only saves this change.": its Accept saves the
+changed fields, and the Schedule stays in Needs Accept until Review and Accept there. A card of deletion
 has Delete in place of Accept, which asks the same question as the Schedules view ("Delete schedule "<name>"? Its
 history goes too; worktrees and branches stay."). After the click the card goes; the Accept is recorded as coming from
 the chat, with the proposal. The cards stand in Chat, after the conversation, and among the Proposals of Waits.
@@ -457,7 +460,7 @@ Project, without `CLAUDE.md` and without the settings of a Project or of the use
 tools are those of the MCP server `worfy-app`: reading what waits (Projects, items, the workflow, PR threads, the tail
 of a Session, Autopilot Runs, the Limits, the Schedules of this Machine), searching and reading the feature pages,
 proposals (among them the cards of Schedules: `schedule_propose` and `schedule_change_propose`, whose answers carry the
-rule in words and the dates main counts), `action_run` for the closed list and Start Autopilot, and notes in its memory.
+rule in words and the dates main counts, on the rule's wall clock with its time zone), `action_run` for the closed list and Start Autopilot, and notes in its memory.
 No tool writes a Schedule. Its first message, written by main, names the reason, the
 short record of each item handed over (at most 20; the others by id), its memory and the user's message.
 

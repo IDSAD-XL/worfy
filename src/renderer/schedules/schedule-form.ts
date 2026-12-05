@@ -102,7 +102,7 @@ function limitsOf(form: Form): ScheduleFields['limits'] | null {
 type NextAnswer = { key: string; ok: true; dates: number[] } | { key: string; ok: false; error: string }
 
 /** The next dates of `rule`, from main; null while it has not answered for this rule. */
-function useNextRuns(rule: RecurrenceRule | null): NextAnswer | null {
+export function useNextRuns(rule: RecurrenceRule | null): NextAnswer | null {
   const key = rule === null ? '' : JSON.stringify(rule)
   const [answer, setAnswer] = useState<NextAnswer | null>(null)
   useEffect(() => {

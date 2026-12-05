@@ -128,8 +128,9 @@ describe('schedule_propose', () => {
     const answer = json<{ proposal: { id: string; schedule: unknown }; next: string[]; when: string }>(await call('schedule_propose', { title: 'Daily audit', why: 'You asked for it.', schedule: NEW, next: ['2030-01-01T00:00:00Z'] }))
     const parsed = parseRule(RULE)
     if (!parsed.ok) throw new Error(parsed.error)
-    expect(answer.next).toEqual(nextOccurrences(parsed.rule, NOW, 3).map(iso))
-    expect(answer.next).toEqual(['2026-11-30T06:30:00.000Z', '2026-12-01T06:30:00.000Z', '2026-12-02T06:30:00.000Z'])
+    // The dates are main's moments, said on the rule's wall clock with its time zone: 06:30 UTC is 07:30 in Berlin.
+    expect(nextOccurrences(parsed.rule, NOW, 3).map(iso)).toEqual(['2026-11-30T06:30:00.000Z', '2026-12-01T06:30:00.000Z', '2026-12-02T06:30:00.000Z'])
+    expect(answer.next).toEqual(['2026-11-30T07:30 Europe/Berlin', '2026-12-01T07:30 Europe/Berlin', '2026-12-02T07:30 Europe/Berlin'])
     expect(answer.when).toBe('Weekdays at 07:30 (Europe/Berlin)')
     expect(proposals.list()).toEqual([
       expect.objectContaining({ id: answer.proposal.id, item: null, prepare: null, schedule: { kind: 'new', fields: { ...NEW, rule: parsed.rule, modelAlias: null, limits: 'global' } } }),
@@ -178,8 +179,9 @@ describe('schedule_change_propose', () => {
     ])
   })
 
-  it('refuses an unknown Schedule, an edit that changes nothing, fields beside a Pause, and a rule main refuses', async () => {
+  it('refuses an unknown Schedule, an edit that changes nothing, fields beside a Pause, a Project of the other machine, and a rule main refuses', async () => {
     const { call, proposals } = await world()
+    expect(refusal(await call('schedule_change_propose', { title: 'x', why: 'y', id: ID, action: 'edit', fields: { projectId: OTHER } }))).toMatch(/not a Project of this Machine/)
     expect(refusal(await call('schedule_change_propose', { title: 'x', why: 'y', id: '00000000-0000-4000-8000-000000000009', action: 'pause' }))).toMatch(/schedules_list/)
     expect(refusal(await call('schedule_change_propose', { title: 'x', why: 'y', id: ID, action: 'edit', fields: { name: 'daily-audit' } }))).toMatch(/changes nothing/)
     expect(refusal(await call('schedule_change_propose', { title: 'x', why: 'y', id: ID, action: 'edit' }))).toMatch(/changes nothing/)
@@ -205,7 +207,7 @@ describe('schedules_list', () => {
       limits: 'global',
       state: 'Active',
       paused: null,
-      next: ['2026-11-30T06:30:00.000Z', '2026-12-01T06:30:00.000Z', '2026-12-02T06:30:00.000Z'],
+      next: ['2026-11-30T07:30 Europe/Berlin', '2026-12-01T07:30 Europe/Berlin', '2026-12-02T07:30 Europe/Berlin'],
     })
     expect((active?.lastRuns as { outcome: unknown }[]).map((each) => each.outcome)).toEqual([{ kind: 'done' }, { kind: 'error', reason: 'The agent stopped' }])
     // A paused Schedule has no next date.

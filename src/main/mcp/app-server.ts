@@ -245,6 +245,14 @@ const RUN_KEYS: ReadonlySet<string> = new Set(['at', 'kind', 'run', 'project', '
 
 const iso = (ms: number): string => new Date(ms).toISOString()
 
+/** `ms` on the wall clock of `timeZone`, `YYYY-MM-DDTHH:MM <timeZone>`: a Schedule's date as its rule names it, so the Assistant repeats it and never converts it. */
+function wallDate(ms: number, timeZone: string): string {
+  const part: Record<string, string> = {}
+  const format = new Intl.DateTimeFormat('en-CA', { timeZone, hourCycle: 'h23', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' })
+  for (const { type, value } of format.formatToParts(ms)) part[type] = value
+  return `${part.year}-${part.month}-${part.day}T${part.hour}:${part.minute} ${timeZone}`
+}
+
 /** Every string of `value` with its secrets hidden; keys and shape as they were. */
 function redacted(value: unknown): unknown {
   if (typeof value === 'string') return redactSecrets(value)
@@ -457,7 +465,7 @@ function handlers(deps: WorfyAppDeps): Handlers {
     return parsed.rule
   }
   /** The next dates of a rule after `after`, counted by main: the Assistant never counts them (the spec, its section on the recurrence rule). */
-  const nextDates = (rule: RecurrenceRule, after: number): string[] => nextOccurrences(rule, after, NEXT_RUNS).map(iso)
+  const nextDates = (rule: RecurrenceRule, after: number): string[] => nextOccurrences(rule, after, NEXT_RUNS).map((ms) => wallDate(ms, rule.timeZone))
   const refuseNoDates = (rule: RecurrenceRule): void => {
     if (nextOccurrences(rule, deps.now(), 1).length === 0) throw new ToolError('This rule has no dates after now. Nothing was proposed.')
   }

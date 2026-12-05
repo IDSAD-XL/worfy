@@ -24,6 +24,8 @@ const NOW = Date.parse('2026-11-28T10:00:00Z')
  * What main answers for the dates: not the dates of the card's rule (07:30), so the card can only show them by asking
  * main, never by counting them itself.
  */
+/** The line of a change card for a Schedule in Needs Accept (worfy-schedules ticket 09, review round 1). */
+const REVIEW_IN_SCHEDULES = 'This schedule needs Review and Accept in the Schedules view: Accept here only saves this change.'
 const MAIN_DATES = ['2026-11-30T06:41:00Z', '2026-12-01T06:41:00Z', '2026-12-02T06:41:00Z'].map(Date.parse)
 const RULE = { freq: 'WEEKLY', interval: 1, byDay: ['MO', 'TU', 'WE', 'TH', 'FR'], byHour: [7], byMinute: 30, start: '2026-11-30T07:30', timeZone: 'Europe/Berlin' } as const
 
@@ -187,6 +189,27 @@ describe('the card «before → after» of a Schedule', () => {
     fireEvent.click(button(shown, 'Accept'))
     await waitFor(() => expect(sent('schedules.update')).toEqual([{ id: ID, fields: { name: 'morning-audit' } }]))
     expect(sent('schedules.accept')).toEqual([])
+  })
+
+  it.each([
+    ['the name', { name: 'morning-audit' }],
+    ['the model', { model: 'claude-sonnet-5' }],
+  ])('a Schedule in Needs Accept: a change of %s only saves what the card shows, and the Schedule stays Needs Accept', async (_what, fields) => {
+    // The prompt in the file is not the one consented to (edited by hand): the card shows no row of it.
+    const waiting = schedule({ state: 'Needs Accept', next: null, prompt: 'Audit the modules, then push.' })
+    const shown = await card({ kind: 'change', scheduleId: ID, action: 'edit', fields }, { 'schedules.list': () => ({ ok: true, value: { schedules: [waiting], timeZone: 'Europe/Berlin' } }) })
+    await waitFor(() => expect(within(shown).getByTestId('schedule-review-and-accept').textContent).toBe(REVIEW_IN_SCHEDULES))
+    expect(within(shown).queryByTestId('schedule-needs-accept')).toBeNull()
+    fireEvent.click(button(shown, 'Accept'))
+    await waitFor(() => expect(sent('schedules.update')).toEqual([{ id: ID, fields }]))
+    expect(sent('schedules.accept')).toEqual([])
+  })
+
+  it('a change of the rule shows the next three dates main answers for the new rule', async () => {
+    const rule = { ...FIELDS.rule, byMinute: 40, start: '2026-11-30T07:40' }
+    const shown = await card({ kind: 'change', scheduleId: ID, action: 'edit', fields: { rule } })
+    await waitFor(() => expect(nextRuns(shown)).toEqual(['Mon 30 Nov, 07:41', 'Tue 1 Dec, 07:41', 'Wed 2 Dec, 07:41']))
+    expect(sent('schedules.nextRuns')).toEqual([{ rule }])
   })
 
   it('Pause goes to schedules.pause on Accept', async () => {
