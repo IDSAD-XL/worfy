@@ -122,13 +122,41 @@ Code: `docs/adr/0040-harness-delivery-local-marketplace.md:149-153` · key lines
 - Риски и пробелы test-ов: форму ссылок и порядок ADR проверяют unit test-ы `docs-remote-links` и `docs-adr-order`; смысл
   — только ревью.
 
-## 6. Что сознательно не меняли
+## 6. Job «Harness без приложения» ставит через manifest в корне (второй PR Ticket-а, после Ticket-а 02)
+
+Code: `.github/workflows/ci.yml:710-714` · key lines: 714
+
+```yaml
+      - name: Install the plugin, connect the practice project, run gate fast and epic-status
+        env:
+          CLAUDE: ${{ runner.temp }}/claude-code/node_modules/.bin/claude
+          WORK: ${{ runner.temp }}/harness-standalone
+        run: bash harness/bin/tests/fixtures/standalone-project/check.sh . "$WORK"
+```
+
+- Что делает: шаг job-а `harness-standalone` передаёт `check.sh` корень checkout-а (`.`), а не `harness`.
+  `claude plugin marketplace add .` читает `.claude-plugin/marketplace.json` в корне, `claude plugin install
+  worfy@worfy-harness` берёт plugin из `./harness`; дальше — те же project-connect, gate fast и epic-status из
+  установленной копии, на Linux, macOS и Windows.
+- Почему здесь: пункт 4 «Что строить» и пункт 3 «Готово, когда» — шаг установки через manifest в корне в job-е
+  Ticket-а 02; Ticket называет `ci.yml` в «Где в коде». Замена источника, а не вторая установка: `check.sh` уже ставит
+  из любой папки с manifest-ом по имени `worfy-harness` и не меняется, а вторая установка в том же job-е — вторая
+  свежая рабочая папка и второй прогон gate fast на трёх ОС.
+- Без него: CI проверял бы только локальный marketplace приложения (`harness/`), и поломка manifest-а в корне — того,
+  что ставят люди без приложения, — дошла бы до них незамеченной.
+- Требование: [Что строить](../issues/01-adr-канала-github-и-manifest-в-корне.md#что-строить)
+- Риски и пробелы test-ов: установку из `harness/` настоящим Claude Code job больше не делает — её держат
+  `test/contract/harness-install.test.ts` (бинарь SDK, три ОС в `pnpm test`) и `test/contract/harness-standalone.test.ts`
+  (`check.sh` со stand-in `claude`). `scripts/ci-scope.mjs` не зовёт job на PR, который меняет только
+  `.claude-plugin/marketplace.json`; push в main зовёт всегда.
+
+## 7. Что сознательно не меняли
 
 - `harness/.claude-plugin/marketplace.json` и `harness/.claude-plugin/plugin.json` — как были; test держит их форму: имя, источник и отсутствие `version` в обоих manifest-ах.
-- `.github/workflows/ci.yml`: job «Harness без приложения» заводит Ticket 02, он не влит; шаг установки через
-  manifest в корне добавляется после его merge (пункт 4 «Что строить»).
+- `harness/bin/tests/fixtures/standalone-project/check.sh` — как был: ему всё равно, какой из двух manifest-ов
+  `worfy-harness` он получает.
 
-## 7. Как проверено
+## 8. Как проверено
 
 - `node scripts/vitest-electron.mjs test/contract/harness-github-marketplace.test.ts` — exit 1 без `.claude-plugin/`
   (3 из 5 красные), exit 0 с manifest-ом (5 из 5).
@@ -136,6 +164,10 @@ Code: `docs/adr/0040-harness-delivery-local-marketplace.md:149-153` · key lines
   `harness/.claude-plugin/plugin.json`.
 - `node scripts/vitest-electron.mjs test/unit/docs-adr-order.test.ts test/unit/docs-remote-links.test.ts test/contract/harness-github-marketplace.test.ts test/contract/harness-install.test.ts`
   — exit 0; `pnpm typecheck`, `pnpm lint` — exit 0.
+- Второй PR (шаг 6): `node scripts/vitest-electron.mjs test/contract/ci-workflow.test.ts` — exit 1 до правки
+  `ci.yml` (test строки шага красный), exit 0 после; вместе с `harness-standalone`, `harness-github-marketplace` и
+  `harness-install` — exit 0. Локально на Mac, бинарь Claude Code из пакета SDK, сеть закрыта proxy на закрытый
+  порт: `check.sh .` и `check.sh harness` — оба exit 0, `[gate] green (fast)` и строка `demo 0/1`.
 
 ## Проверить себя
 
@@ -153,7 +185,15 @@ Code: `docs/adr/0040-harness-delivery-local-marketplace.md:149-153` · key lines
 
 Строки: `test/contract/harness-github-marketplace.test.ts:171-181`
 
-## 8. Что нашёл review и что осталось
+### 3. Почему job ставит plugin из корня, а не из `harness/`, и что тогда проверяет путь приложения?
+
+Ответ: корень — канал людей без приложения (manifest `.claude-plugin/marketplace.json`, источник `./harness`), и
+поломка именно там иначе не видна в CI; путь приложения (`harness/`) держат contract test-ы установки, поэтому
+второй установки в job-е нет.
+
+Строки: `.github/workflows/ci.yml:714-714`
+
+## 9. Что нашёл review и что осталось
 
 > VERIFIED
 >
