@@ -1,0 +1,60 @@
+# 214 — Красный `main`: e2e бюджета кадров при стриминге Session ловит одиночный кадр 200–700 ms
+
+Type: bug
+Status: open
+Blocked by: —
+Source: Orchestrator 2026-12-05, красный `main` дважды. Push run 47511646109 на 1b2b736dc и push run 47531026889 на
+469635698, job `macos-e2e (1/3)`: test упал и в попытке, и в retry. Между ними push run 47527123176 на 2741d95b6
+зелёный.
+
+Кто: агент. Глубина review — `medium`.
+
+## Что происходит
+
+`test/e2e/frame-budget.spec.ts:185` — «renderer frames while a Session streams on the heavy-user fixture: p95, p99 and
+the longest frame» — падает на `expect(verdict.failures).toEqual([])` с
+`frames-streaming: a frame of N ms, over the budget of 200 ms`. Строки `[frames] summary` из логов CI:
+
+| Run | Попытка | machine speed | streaming p95 / p99 / max, ms | Итог |
+|---|---|---|---|---|
+| 47511646109 (1b2b736dc) | 1 | 64.9 | 34.4 / 115.7 / 401.4 | red |
+| 47511646109 (1b2b736dc) | retry | 36.1 | 35.6 / 134.9 / 384.3 | red |
+| 47531026889 (469635698) | 1 | 44.6 | 33.7 / 83.3 / 684.8 | red |
+| 47531026889 (469635698) | retry | 46.9 | 33.6 / 68.9 / 201.5 | red |
+| 47505983447 (661383d6c) | 1 | — | 33.4 / 72.5 / 251.4 | red, прошёл retry |
+| 47505983447 (661383d6c) | retry | — | 33.7 / 83.3 / 167.1 | green |
+| 47527123176 (2741d95b6) | 1 | — | 33.9 / 38.2 / 98.1 | green |
+
+p95 стоит на ~34 ms, а одиночный кадр уходит за 200 ms. Это не общее замедление, а редкая длинная задача в renderer-е
+(или в main, которая держит renderer). Commit-ы обоих красных run-ов renderer не трогали (1b2b736dc меняет только
+contract test, 469635698 — панель Needs you). Сценарий расширил `worfy-agent-activity` 09 (#2648, 789eecec5: строки
+статуса, открытая строка Subagent-а, Ticket card-ы); после него было несколько зелёных run-ов.
+
+Бюджет 200 ms — решение владельца (worfy-perf, 2026-12-01). Его не поднимают, timeout-ы тоже.
+
+## Что строить
+
+1. Найти, что даёт одиночный длинный кадр. По логам и artifact-ам CI (trace, `[frames]` строки), по коду renderer-а на
+   пути стриминга (`session-delta` по кадрам из `worfy-perf` 06, строки статуса и Subagent из `worfy-agent-activity`,
+   Ticket card-ы), по тому, что происходит в момент длинного кадра. Если причину не видно из того, что test уже пишет,
+   сначала добавить в test запись: время и длительность каждого кадра больше 100 ms и какие события стрима пришли в этом
+   кадре, чтобы следующий CI run назвал причину.
+2. Исправить причину в коде так, чтобы длинной задачи не было (разбить работу по кадрам, убрать синхронную работу из
+   обработчика события и т. п.).
+3. Если в этом PR причину найти нельзя: PR с записью из пункта 1, ticket остаётся открытым с тем, что известно.
+   Запись в `test/perf/known/frames/` (механизм «known» из `worfy-perf`) — только если правила `worfy-perf` разрешают её
+   для такого случая и она называет этот ticket; это решение reviewer проверяет отдельно.
+
+## Где в коде
+
+- `test/e2e/frame-budget.spec.ts`, `test/e2e/frame-budget.ts` — сценарий и судья кадров
+- `src/renderer/` на пути стриминга: store `session-delta` (worfy-perf 06), строки статуса и Subagent-ов
+  (worfy-agent-activity 02, 05, 09), Ticket card-ы со строкой агента
+- `docs/adr/` о бюджете кадров (worfy-perf)
+
+## Готово, когда
+
+- [ ] Причина длинного кадра названа в «Итог» с доказательством (лог CI, trace или test, который её воспроизводит).
+- [ ] Исправление в коде; unit или component test на исправленное место, красный до правки.
+- [ ] Бюджет 200 ms и timeout-ы test-а не изменены.
+- [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0; `ci-ok` зелёный на head PR.
