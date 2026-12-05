@@ -89,6 +89,9 @@
 //   ADR-0119 point 5): `width`, in CSS pixels as `sidebar.width`, once the person dragged its left edge, and
 //   `collapsed`, once the person folded it into its strip; absent while neither is chosen: 320 px, unfolded
 //   (projectPanelOf). The window may show it narrower or as a strip (src/renderer/project-panel/place.ts);
+// - `openOn` — «Open worfy on» of Settings → General (worfy-project-panel ticket 11, Q49): the view a window starts
+//   on, the Orchestrator's conversation or the Canvas; absent while not chosen: the Orchestrator (openOnOf). A change
+//   of Project never changes the view (src/renderer/session/navigation.ts);
 // - `revision` — grows with every write, so a renderer keeps the newest of the states it hears.
 import { z } from 'zod'
 import { assistantScheduleChoiceSchema } from '../assistant/schedule/settings'
@@ -367,6 +370,14 @@ export function clampProjectPanelWidth(width: number): number {
 /** What the person chose for the Project panel; a field not chosen is absent. */
 export const projectPanelChoiceSchema = z.object({ width: projectPanelWidthSchema.optional(), collapsed: z.boolean().optional() })
 
+/** The views a window may start on (worfy-project-panel ticket 11): the Orchestrator's conversation, or the Canvas. */
+export const OPEN_ON = ['orchestrator', 'canvas'] as const
+export const openOnSchema = z.enum(OPEN_ON)
+export type OpenOn = z.output<typeof openOnSchema>
+
+/** The start view of a Machine whose person chose none: the Orchestrator's conversation (Q49 of the spec). */
+export const OPEN_ON_DEFAULT: OpenOn = 'orchestrator'
+
 export const appSettingsSchema = z.object({
   interfaceScale: z.number().min(INTERFACE_SCALE_MIN).max(INTERFACE_SCALE_MAX),
   sidebar: z.object({
@@ -435,6 +446,8 @@ export const appSettingsSchema = z.object({
   startAtSignIn: z.boolean().optional(),
   /** The width and the fold of the Project panel the person chose (worfy-project-panel ticket 03); absent while none is (see projectPanelOf). */
   projectPanel: projectPanelChoiceSchema.optional(),
+  /** «Open worfy on» (worfy-project-panel ticket 11); absent while not chosen (see openOnOf). */
+  openOn: openOnSchema.optional(),
   revision: z.number().int().nonnegative(),
 })
 export type AppSettings = z.output<typeof appSettingsSchema>
@@ -508,6 +521,8 @@ export const appSettingsPatchSchema = z.object({
    * clampProjectPanelWidth; null takes it back to the default, the field goes.
    */
   projectPanel: z.object({ width: z.number().nullable().optional(), collapsed: z.boolean().optional() }).optional(),
+  /** Chosen once given, the Orchestrator too. */
+  openOn: openOnSchema.optional(),
 })
 export type AppSettingsPatch = z.input<typeof appSettingsPatchSchema>
 
@@ -561,6 +576,11 @@ export function sidebarWidthOf(settings: Pick<AppSettings, 'sidebar'>): number {
 /** The Project panel as the person left it: the width dragged to, else 320 px, and whether it is folded into its strip. */
 export function projectPanelOf(settings: Pick<AppSettings, 'projectPanel'>): { width: number; collapsed: boolean } {
   return { width: settings.projectPanel?.width ?? PROJECT_PANEL_WIDTH_DEFAULT, collapsed: settings.projectPanel?.collapsed ?? false }
+}
+
+/** The view a window starts on: the one the person chose, else the Orchestrator's conversation. */
+export function openOnOf(settings: Pick<AppSettings, 'openOn'>): OpenOn {
+  return settings.openOn ?? OPEN_ON_DEFAULT
 }
 
 /** The Mind map's share of a Product Session's screen: the one the person chose, else 60 / 40. */

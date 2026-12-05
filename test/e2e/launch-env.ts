@@ -104,6 +104,10 @@ function isolation(dataDir: string, claudeHome: string, profileDir: string, plat
     // The one message offering the Assistant to an updated user (worfy-assistant ticket 16) does not show by itself
     // either: it would stand next to the toasts the specs look at. A spec that tests it sets WORFY_ASSISTANT_OFFER_AUTO=1.
     WORFY_ASSISTANT_OFFER_AUTO: '0',
+    // The window starts on the Canvas, as before worfy-project-panel ticket 11: «Open worfy on» of a Machine that chose
+    // nothing (src/main/settings/store.ts, openOnFromEnv). The specs written for that start stay as they are; a spec of
+    // the start on the Orchestrator's conversation (orchestrator-start.spec.ts) sets WORFY_OPEN_ON=orchestrator.
+    WORFY_OPEN_ON: 'canvas',
     // The link server (worfy-link) listens on loopback only, so the macOS firewall never asks about
     // incoming connections, and Bonjour is off, so macOS never asks for the Local Network
     // permission: either prompt would stop a run. Linked worfy in a test reach each other at

@@ -1026,3 +1026,33 @@ describe('the active Node and a popup of a Node (worfy-ui-kit ticket 03)', () =>
     }
   })
 })
+
+// ── the first layout of the Canvas (worfy-project-panel ticket 11) ─────
+
+describe('the first layout of the Canvas (worfy-project-panel ticket 11)', () => {
+  it('tells the shell once React Flow has measured its pane, not while the view is display:none', async () => {
+    const navigation = await import('../../src/renderer/session/navigation')
+    navigation.useCanvasLaidOut.setState({ laidOut: false })
+    // checkVisibility() is false under display:none: React Flow then takes no size, and the Canvas is not laid out.
+    const visible = { now: false }
+    const before = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'checkVisibility')
+    Object.defineProperty(HTMLElement.prototype, 'checkVisibility', { configurable: true, value: () => visible.now })
+    const canvas = await renderCanvas('first-layout-0000', [node('n', 'note', 0, { text: '' })])
+    try {
+      await act(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 50))
+      })
+      expect(navigation.useCanvasLaidOut.getState().laidOut).toBe(false)
+      // Shown: React Flow measures its pane again on the resize, and two frames later the shell hears of it.
+      visible.now = true
+      act(() => {
+        window.dispatchEvent(new Event('resize'))
+      })
+      await waitFor(() => expect(navigation.useCanvasLaidOut.getState().laidOut).toBe(true))
+    } finally {
+      canvas.cleanup()
+      if (before === undefined) delete (HTMLElement.prototype as { checkVisibility?: unknown }).checkVisibility
+      else Object.defineProperty(HTMLElement.prototype, 'checkVisibility', before)
+    }
+  })
+})

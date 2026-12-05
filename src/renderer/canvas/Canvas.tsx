@@ -45,6 +45,7 @@ import {
   ReactFlow,
   ReactFlowProvider,
   useReactFlow,
+  useStore,
   useStoreApi,
   type NodeChange,
   type NodeTypes,
@@ -60,6 +61,7 @@ import { SHORTCUTS } from '../../shared/shortcuts'
 import { invoke, windowMachine } from '../ipc'
 import { isMac } from '../platform'
 import { useReadOnly } from '../projects/useProjects'
+import { noteCanvasLaidOut } from '../session/navigation'
 import { held, matches } from '../shortcuts/match'
 import { insideNodePopup } from '../theme/kit/layer'
 import { dropNodes, edgeSources, edgesOf, edgeTypes, nodeSources, overlays, type NodeSource } from './extensions'
@@ -145,9 +147,31 @@ interface FlowProps {
   opening: Viewport
 }
 
+/**
+ * Tells the shell the Canvas has been laid out once (worfy-project-panel ticket 11, session/navigation.ts): React Flow
+ * has measured its pane — it does not while the view is display:none — and two frames later its Nodes, a Terminal's
+ * xterm.js and a Browser's <webview> have taken their first measure too. A window that starts on the conversation lays
+ * the Canvas out unseen until then (AppShell.tsx), and hides it as any other view after.
+ */
+function useFirstLayoutNoted(): void {
+  const sized = useStore((flowState) => flowState.width > 0 && flowState.height > 0)
+  useEffect(() => {
+    if (!sized) return
+    let second = 0
+    const first = requestAnimationFrame(() => {
+      second = requestAnimationFrame(noteCanvasLaidOut)
+    })
+    return () => {
+      cancelAnimationFrame(first)
+      cancelAnimationFrame(second)
+    }
+  }, [sized])
+}
+
 function Flow({ projectId, state, opening }: FlowProps) {
   const flow = useReactFlow<CanvasFlowNode>()
   const store = useStoreApi<CanvasFlowNode>()
+  useFirstLayoutNoted()
   const wrapper = useRef<HTMLDivElement>(null)
   const dragScene = useRef<DragScene | null>(null)
   const resizes = useRef(new Map<string, ResizeSession>())

@@ -48,6 +48,10 @@
 // `projectPanel` (worfy-project-panel ticket 03) holds the width and the fold of the Project panel, kept only once
 // chosen: a width in the file is clamped as the sidebar's, and one of the wrong type, like a fold that is not a
 // boolean, reads as not chosen while the rest of the file stays.
+// `openOn` («Open worfy on», worfy-project-panel ticket 11) is absent until the person picks a start view in Settings →
+// General; one this version does not know reads as not chosen. The store of the running app may carry a start view of
+// the Machine from WORFY_OPEN_ON (openOnFromEnv; the e2e launches start on the Canvas, test/e2e/launch-env.ts): get()
+// answers it while nothing is chosen, and it is never written to the file.
 //
 // The file is read once, on first use; the store then answers from memory and every write puts the
 // whole state back. An edit of the file made outside worfy (by hand, or by an agent's shell command)
@@ -83,6 +87,8 @@ import {
   autopilotBudgetChoiceSchema,
   autopilotRunChoiceSchema,
   guideLanguageSchema,
+  openOnSchema,
+  type OpenOn,
   scheduleThresholdsChoiceSchema,
   productSessionSplitSchema,
   START_WINDOW_SAME_HOURS,
@@ -232,6 +238,7 @@ const appSettingsFileSchema = z.object({
     .object({ width: z.number().transform(clampProjectPanelWidth).optional().catch(undefined), collapsed: z.boolean().optional().catch(undefined) })
     .optional()
     .catch(undefined),
+  openOn: openOnSchema.optional().catch(undefined),
   revision: z.number().int().nonnegative().default(0),
 })
 
@@ -332,6 +339,11 @@ function epicsOlderAfterChoice(current: EpicsOlderAfter | undefined, patched: Ep
   return after === undefined ? {} : { epicsOlderAfter: after }
 }
 
+/** «Open worfy on» as the store keeps it: present only once chosen. */
+function openOnChoice(openOn: OpenOn | undefined): Pick<AppSettings, 'openOn'> {
+  return openOn === undefined ? {} : { openOn }
+}
+
 /** The language of the Guide after `patch`: once chosen, it stays chosen. */
 function guideLanguageAfter(current: GuideLanguage | undefined, patched: GuideLanguage | undefined): Pick<AppSettings, 'guideLanguage'> {
   const language = patched ?? current
@@ -410,6 +422,7 @@ function copy(settings: AppSettings): AppSettings {
     ...(settings.guideLanguage === undefined ? {} : { guideLanguage: settings.guideLanguage }),
     ...productSessionChoice(settings.productSession),
     ...projectPanelChoice(settings.projectPanel),
+    ...openOnChoice(settings.openOn),
     ...prInboxChoice(settings),
     ...backgroundChoice(settings),
     ...modesChoice(settings.autoApproval),
@@ -449,6 +462,8 @@ function merge(current: AppSettings, patch: AppSettingsPatch, now: number): AppS
     ...guideLanguageAfter(current.guideLanguage, patch.guideLanguage),
     ...productSessionChoice(current.productSession, patch.productSession),
     ...projectPanelChoice(current.projectPanel, patch.projectPanel),
+    // Once chosen it stays chosen, the Orchestrator too.
+    ...openOnChoice(patch.openOn ?? current.openOn),
     ...prInboxChoice(current, patch),
     ...backgroundChoice(current, patch),
     // Never from the patch: setAutoApproval() is the one way to change a mode.
@@ -508,6 +523,7 @@ function same(a: AppSettings, b: AppSettings): boolean {
     a.productSession?.liveSummary === b.productSession?.liveSummary &&
     a.projectPanel?.width === b.projectPanel?.width &&
     a.projectPanel?.collapsed === b.projectPanel?.collapsed &&
+    a.openOn === b.openOn &&
     a.prInboxNotify === b.prInboxNotify &&
     a.prInboxDigest === b.prInboxDigest &&
     a.backgroundWhileScheduled === b.backgroundWhileScheduled &&
@@ -520,6 +536,22 @@ function same(a: AppSettings, b: AppSettings): boolean {
   )
 }
 
+/** How a store is made: ReadOptions, and the start view of its Machine while the person chose none. */
+export interface AppSettingsStoreOptions extends ReadOptions {
+  /** Answered as `openOn` while the file has none; never written (WORFY_OPEN_ON, openOnFromEnv). */
+  openOnDefault?: OpenOn | undefined
+}
+
+/**
+ * The start view WORFY_OPEN_ON names for this Machine — `canvas` or `orchestrator` — or undefined for anything else.
+ * Every e2e launch sets `canvas` (test/e2e/launch-env.ts): the specs written for a window that starts on the Canvas
+ * keep it, and a spec of the start on the conversation sets `orchestrator`.
+ */
+export function openOnFromEnv(env: Readonly<Record<string, string | undefined>>): OpenOn | undefined {
+  const parsed = openOnSchema.safeParse(env.WORFY_OPEN_ON)
+  return parsed.success ? parsed.data : undefined
+}
+
 export class AppSettingsStore extends EventEmitter<{ changed: [AppSettings] }> {
   private value: AppSettings | undefined
 
@@ -529,7 +561,7 @@ export class AppSettingsStore extends EventEmitter<{ changed: [AppSettings] }> {
    */
   constructor(
     private readonly file: string,
-    private readonly options: ReadOptions = {},
+    private readonly options: AppSettingsStoreOptions = {},
   ) {
     super()
   }
@@ -551,9 +583,11 @@ export class AppSettingsStore extends EventEmitter<{ changed: [AppSettings] }> {
     return this.value
   }
 
-  /** A copy of the settings. */
+  /** A copy of the settings, with the Machine's start view while the person chose none. */
   get(): AppSettings {
-    return copy(this.current())
+    const settings = copy(this.current())
+    const openOn = settings.openOn ?? this.options.openOnDefault
+    return openOn === undefined ? settings : { ...settings, openOn }
   }
 
   /**
@@ -625,7 +659,7 @@ let shared: AppSettingsStore | undefined
 
 /** The store of the running app, over dataRoot(). Created on first use; creating it does no I/O. */
 export function appSettingsStore(): AppSettingsStore {
-  shared ??= new AppSettingsStore(join(dataRoot(), APP_SETTINGS_FILE))
+  shared ??= new AppSettingsStore(join(dataRoot(), APP_SETTINGS_FILE), { openOnDefault: openOnFromEnv(process.env) })
   return shared
 }
 
