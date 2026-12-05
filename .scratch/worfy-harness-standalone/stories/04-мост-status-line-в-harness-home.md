@@ -12,7 +12,7 @@ line терминала ломается. Этот Ticket кладёт мост 
 
 ## 2. Путь моста — Harness home, источник — Resources приложения
 
-Code: `src/main/ipc/first-run.ts:198-205` · key lines: 201, 202
+Code: `src/main/harness/status-line-app.ts:15-22` · key lines: 18, 19
 
 ```ts
 export function limitsBridgeDeps(): { settingsFile: string; bridge: string | null; source: string | null; platform: NodeJS.Platform } {
@@ -28,13 +28,16 @@ export function limitsBridgeDeps(): { settingsFile: string; bridge: string | nul
 - Что делает: строка «Limits from terminal», «Set up…» и обновление при старте считают мостом файл в Harness home, а
   `Resources` приложения — только местом, откуда его копируют. Так же устроен `planOptions()` формы переноса в
   `src/main/ipc/harness-migration.ts` (`bridgeScript` и `bridgeSource`).
-- Почему здесь: это единственное место, где строится путь моста; самих файлов в «Где в коде» нет, путь моста
+- Почему здесь: отдельный модуль без побочных действий при импорте — review, раунд 2: `src/main/index.ts` импортирует
+  его до `setBuildKind`, а статический импорт `src/main/ipc/first-run.ts` в `pnpm dev` читал бы папку данных
+  Stable-копии. Сам `src/main/ipc/first-run.ts` берёт путь отсюда. В «Где в коде» этих файлов нет, путь моста
   (`src/main/harness/status-line.ts`) — есть.
 - Без него: всё остальное оставалось бы как было: `statusLine` по-прежнему указывал бы внутрь приложения.
 - Требование: [Что строить](../issues/04-мост-status-line-в-harness-home.md#что-строить), пункт 1
 - Риски и пробелы test-ов: contract test в `test/contract/harness-migrate.test.ts` вызывает настоящие `planOptions()` и
-  `limitsBridgeDeps()` с mock-ом `electron` (`isPackaged: true`) и подменённым `process.resourcesPath`; вызов при старте
-  в `src/main/index.ts` test-ом не покрыт.
+  `limitsBridgeDeps()` с mock-ом `electron` (`isPackaged: true`) и подменённым `process.resourcesPath`;
+  `test/contract/main-status-line-wiring.test.ts` проверяет вызов при старте и порядок загрузки `ipc/first-run`. Что
+  `src/main/ipc/first-run.ts` передаёт строке и действию именно `limitsBridgeDeps()`, test не проверяет.
 
 ## 3. Копия моста в Harness home
 
@@ -93,10 +96,11 @@ export function refreshBridge({ platform, settingsFile, bridge, source }: Refres
 }
 ```
 
-- Что делает: при старте packaged-сборки (`refreshLimitsBridge()` в `src/main/ipc/first-run.ts`, вызов в
+- Что делает: при старте packaged-сборки (`refreshLimitsBridge()` в `src/main/harness/status-line-app.ts`, вызов в
   `src/main/index.ts`) копия моста, которую запускает `statusLine` пользователя, заменяется копией из `Resources`, если
-  её байты отличаются. Чужой `statusLine` и мост внутри приложения не трогаются, новая копия не создаётся, любая ошибка
-  оставляет прежнюю копию.
+  её байты отличаются. Чужой `statusLine` и мост внутри приложения не трогаются, новая копия не создаётся, ошибка не
+  валит старт. Файлы заменяются по одному: сбой между ними оставит новый `.sh` со старым `.mjs` — `.sh` принимает от
+  `.mjs` только `written`, иначе пишет Limits через jq, а следующий старт докопирует `.mjs`.
 - Почему здесь: review, раунд 1 — без этого копия в Harness home навсегда оставалась бы от сборки, которая её положила;
   место (старт или installer) review оставил на выбор, выбран старт: он бывает после каждого Update.
 - Без него: исправление моста в новой сборке не доходило бы до пользователей, у которых мост уже в Harness home.
@@ -205,7 +209,8 @@ Code: `src/main/harness/migrate/apply.ts:422-428` · key lines: 425, 426
 - Мутанты, все красные: «bridged» без проверки файла; `placeBridge` без пропуска одинаковой копии; без `chmod 0o755`;
   строка переноса без источника; перенос без `placeBridge`; «Set up…» без `placeBridge`. Раунд 1: мост в `Resources` в
   `src/main/ipc/first-run.ts` и в `src/main/ipc/harness-migration.ts`; `source: null` в `checks.ts`; `refreshBridge`
-  без сравнения пути; `refreshBridge` без проверки, что копия есть.
+  без сравнения пути; `refreshBridge` без проверки, что копия есть. Раунд 2: без вызова `refreshLimitsBridge()` в
+  `src/main/index.ts`; статический `import './ipc/first-run'` в `src/main/index.ts`; «Set up…» без `refreshBridge`.
 
 ## Проверить себя
 
