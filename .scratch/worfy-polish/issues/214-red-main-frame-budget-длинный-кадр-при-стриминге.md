@@ -61,6 +61,7 @@ contract test, 469635698 — панель Needs you). Сценарий расш�
 - [ ] Исправление в коде; unit или component test на исправленное место, красный до правки.
   - evidence: review pass · PR #2680 · - - · 862aef219cb313976e15d40c884175489d71a564
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/session-node-views.test.tsx` exit 0 (3 tests; 2 red before the fix in src/renderer/session/node-sessions.ts) · mac - · 13aa5113e5a6aac283196694ab13e863ec40e317
+  - evidence: test-run fail · frame-budget stays red: end-of-turn frames untouched by this PR · mac - · d42697124cc9887dd52d0c1416094cc7b82d70dd
 - [ ] Бюджет 200 ms и timeout-ы test-а не изменены.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/frame-budget.test.ts` exit 0 (33 tests; judgeFrames still red past 200 ms, the diff leaves FRAME_BUDGET and test.setTimeout alone) · mac - · 2e01b6524
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/frame-budget.test.ts` exit 0 (36 tests; judgeFrames still red past 200 ms, the diff leaves FRAME_BUDGET and test.setTimeout alone) · mac - · 58237c7af
@@ -161,8 +162,8 @@ compositor-а и растеризации; все низкие — кадр не
 1249.5 ms — ×23, кадры 368.2 и 416.5 ms — ×10 и ×11. В кадре 1249.5 ms ещё и блок main 236 ms `ledger.read`.
 
 **Стоит ли сама запись кадров.** Три попытки из четырёх лежат в разбросе `main` без записи CPU (run 47560449178: max 332.2
-и 300.2, p99 134.3 и 67.6; run-ы из таблицы выше: max 201–685, p99 69–135). Четвёртая (1249.5 ms) совпала со всплеском
-×23 `sessions.changed` и блоком `ledger.read`. Цену `app.getAppMetrics()` на runner-е отдельно никто не мерил. Во втором
+и 300.2, p99 134.3 и 67.6; run-ы из таблицы выше: max 201–685, p99 69–135). Четвёртая (1249.5 ms) пришлась на обычный
+поток `sessions.changed` (×23 за этот кадр) и блок main `ledger.read`. Цену `app.getAppMetrics()` на runner-е отдельно никто не мерил. Во втором
 раунде замер был реже (250 ms), в третьем снова 100 ms: 35 из 53 медленных кадров длятся 100–200 ms, и при 250 ms
 промежуток вокруг кадра длиннее его до 500 ms, доля каждого процесса размывается в 2–3 раза; а данных, что замер раз в
 100 ms портит кадры, нет.
