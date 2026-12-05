@@ -29,6 +29,7 @@ import { dirname, join } from 'node:path'
 import type { AgentSignals } from '../../../shared/binding/resolve'
 import { emptySignalState, extendSignals, type SignalState } from '../../../shared/binding/signals'
 import { lastPathSegment } from '../../../shared/paths'
+import { patched, patchOf, type ArrayPatch } from '../../../shared/push'
 import {
   emptySubagentFile,
   extendSubagentFile,
@@ -85,11 +86,8 @@ export interface Versioned<T> {
   answer: T | null
 }
 
-/**
- * An array as it is now, against the asker's copy of it: each item, or the index of the same item in that copy. Over the
- * worker's messages an unchanged item is a number, not a copy.
- */
-export type ArrayPatch<T> = (T | number)[]
+// The same patch of an array serves the worker's answers to main and main's pushes to a window (src/shared/push.ts).
+export { patched, patchOf, type ArrayPatch }
 
 /** What changed in a Subagent tree since the version `since`, the one the question named. */
 export interface SubagentTreePatch {
@@ -546,24 +544,6 @@ function fingerprintOf(used: readonly Kept[]): string {
 }
 
 const sameItems = <T>(a: readonly T[], b: readonly T[]): boolean => a.length === b.length && a.every((item, n) => item === b[n])
-
-/** `after` against `before`: each item of `after`, or its index in `before` when it is there. */
-export function patchOf<T extends object>(before: readonly T[], after: readonly T[]): ArrayPatch<T> {
-  const at = new Map<T, number>()
-  before.forEach((item, n) => at.set(item, n))
-  return after.map((item) => at.get(item) ?? item)
-}
-
-/** The array `patch` makes of `before`: each index replaced by that item of `before`; null when an index is not one of it. */
-export function patched<T>(before: readonly T[], patch: ArrayPatch<T>): T[] | null {
-  const out: T[] = []
-  for (const item of patch) {
-    if (typeof item !== 'number') out.push(item)
-    else if (Number.isInteger(item) && item >= 0 && item < before.length) out.push(before[item]!)
-    else return null
-  }
-  return out
-}
 
 /** The folder of the Subagents of the Session whose transcript is at `path`. */
 const subagentsFolder = (path: string): string => join(dirname(path), transcriptSessionId(path), 'subagents')

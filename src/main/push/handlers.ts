@@ -3,6 +3,7 @@
 // subscription is a key of its own: its answer is checked and cut as its calls are (src/main/link/caller.ts).
 import { clientOf, type Client, type NavigatingClient } from '../clients'
 import { isRemoteCall } from '../link/caller'
+import type { PushPatch } from '../../shared/push'
 import type { PushScheduler, PushSend, PushSource, PushUpdate } from './scheduler'
 
 /** The caller of a scheduled read, as the checks of src/main/link/caller.ts see it: no client, but remote or not. */
@@ -12,7 +13,7 @@ export interface PushCaller {
 const LOCAL: PushCaller = { sender: { id: 0 } }
 const REMOTE: PushCaller = { sender: { id: 'link:push' } }
 
-export interface PushChannel<I, T> {
+export interface PushChannel<I, T, P = never> {
   /** Its `watch…` channel: what its keys and the label of its reads are named by. */
   readonly channel: string
   /**
@@ -22,10 +23,22 @@ export interface PushChannel<I, T> {
   source(input: I, caller: PushCaller): Omit<PushSource<T>, 'channel'>
   /** Sends an update to the client subscribed. */
   send(target: Pick<Client, 'send'>, input: I, update: PushUpdate<T>): void
+  /**
+   * For a channel whose answers are large: a window of this Machine that was given the answer before is sent only what
+   * changed since (worfy-polish ticket 216). `of` is what makes `before` into `after`; `send` sends it. A Linked machine
+   * is sent each answer whole, as its connection checks it (LINK_MAX_PAYLOAD).
+   */
+  patches?: PushPatches<I, T, P>
+}
+
+/** What a window that has an answer is sent instead of the next one (PushChannel.patches). */
+export interface PushPatches<I, T, P> {
+  of(before: T, after: T): P
+  send(target: Pick<Client, 'send'>, input: I, patch: PushPatch<P>): void
 }
 
 /** The two handlers of a subscription, for defineHandler. */
-export function pushHandlers<I, T>(push: PushScheduler, { channel, source, send }: PushChannel<I, T>) {
+export function pushHandlers<I, T, P = never>(push: PushScheduler, { channel, source, send, patches }: PushChannel<I, T, P>) {
   type Context = { event: { readonly sender?: unknown } }
   const keyOf = (input: I, remote: boolean): string => JSON.stringify([channel, remote, input])
   return {
@@ -35,8 +48,12 @@ export function pushHandlers<I, T>(push: PushScheduler, { channel, source, send 
       if (client === undefined) throw new Error('the call came from no client')
       const remote = isRemoteCall(event)
       const { allowed, ...read } = source(input, remote ? REMOTE : LOCAL)
-      const to: PushSend<T> = (update, out) => {
-        if (client.deliver === undefined) return send(client, input, update)
+      const to: PushSend<T> = (update, out, given) => {
+        if (client.deliver === undefined) {
+          // A window of this Machine has the answer of `given`, and a newer one is ok too: what changed is enough.
+          if (remote || patches === undefined || given?.result.ok !== true || !update.result.ok || given.version >= update.version) return send(client, input, update)
+          return patches.send(client, input, { version: update.version, since: given.version, patch: patches.of(given.result.value, update.result.value) })
+        }
         // Over a connection: whether it fits, and when it is out (clients.ts).
         let fits = true
         send({ send: (name, payload) => (fits = client.deliver?.(name, payload, out) ?? true) }, input, update)

@@ -1,20 +1,26 @@
 // The Subagent tree of a Session after a write of one of its files (worfy-polish ticket 216): the transcript index's
 // worker (bundled as the app bundles it) brings over to main only the Subagents that changed, main cuts only those for a
-// window (src/main/ipc/claude-home.ts), and the tree is the same as one read from scratch after every kind of write — a
+// window (src/main/ipc/claude-home.ts) and pushes it only those (src/main/push/handlers.ts), and the tree is the same as
+// one read from scratch after every kind of write — a
 // Subagent's record, a new Subagent, its meta file, a workflow run and its journal, a file rewritten shorter, the
 // task-notification that ends one. Everything runs on a generated long Session (test/contract/perf/long-session.ts) in
 // the test's own folder; its Claude home is only read.
+import { EventEmitter } from 'node:events'
 import { appendFile, mkdir, mkdtemp, realpath, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { setTimeout as delay } from 'node:timers/promises'
+import { serialize } from 'node:v8'
 import { Worker } from 'node:worker_threads'
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest'
 import { ClaudeHomeRegistry } from '../../src/main/claude-home/registry'
 import { SubagentReader, type SessionSubagents } from '../../src/main/claude-home/subagents'
 import { ClaudeHomeSubscriptions, claudeHomeHandlers, type SubagentsAnswer } from '../../src/main/ipc/claude-home'
 import { PushScheduler } from '../../src/main/push/scheduler'
+import { touchSession } from '../../src/main/push/transcripts'
 import { KnownTrees, patched, type AgentIndexPort, type SubagentTree, type VersionedTree } from '../../src/main/usage/transcript-index/agents'
 import { WorkerIndex } from '../../src/main/usage/transcript-index/client'
+import { patchedSubagents, type SubagentsPatch } from '../../src/shared/ipc/claude-home'
 import { buildSubagentTree } from '../../src/shared/transcript/subagents'
 import { removeTestTree } from '../remove'
 import { bundleIndexWorker, UNWATCHED_INDEX_WORKER } from './index-worker-bundle'
@@ -189,6 +195,70 @@ describe('the Subagent tree of a long Session after a write of one of its files'
     expect(last.files.find((file) => file.agentId === runAgent)?.workflow).toMatchObject({ runId: 'wf_216-run', label: 'impl:216', end: 'completed', result: 'Run agent done.' })
     expect(last.files.some((file) => file.agentId === 'a216000000000002')).toBe(true)
     expect(last.files.find((file) => file.agentId === session.agentIds[0])?.meta).toMatchObject({ description: 'renamed by the test' })
+  })
+
+  it('pushes a window only what changed: under 1% of the whole answer for one Subagent, nothing for the Session alone, and the tree it makes is the one read from scratch', async () => {
+    const session = longSession(200)
+    const { reader } = readerOf(session.claudeHome)
+    let reads = 0
+    const read = reader.session.bind(reader)
+    reader.session = async (path) => {
+      const answer = await read(path)
+      reads += 1
+      return answer
+    }
+    const registry = new ClaudeHomeRegistry({ home: session.claudeHome, listWorktrees: async (root) => [root], isAlive: async () => true })
+    const push = new PushScheduler()
+    closers.push(() => push.dispose())
+    const handlers = claudeHomeHandlers(registry, new ClaudeHomeSubscriptions(registry, new Set(), push), reader, () => [{ path: session.projectRoot }], undefined, undefined, undefined, undefined, push)
+    // A window: what it is sent, serialized as Electron's IPC serializes it in main.
+    const sent: { payload: Record<string, unknown>; bytes: number }[] = []
+    const window = Object.assign(new EventEmitter(), {
+      id: 1,
+      isDestroyed: () => false,
+      send: (_channel: string, payload: Record<string, unknown>) => sent.push({ payload, bytes: serialize(payload).length }),
+    })
+    const input = { projectRoot: session.projectRoot, sessionId: session.sessionId }
+    const watch = handlers.find((handler) => handler.channel.name === 'claudeHome.watchSubagents')!
+    const first = (await watch.handle(input, { event: { sender: window } as never })) as { version: number; result: { ok: true; value: SubagentsAnswer } }
+    const whole = serialize(first).length
+    /** The answer the window has, made as the renderer makes it of each patch (src/renderer/push.ts). */
+    let shown = { version: first.version, value: first.result.value }
+
+    /** One read of the push after `write`; what it sent the window. */
+    const onePush = async (write: () => Promise<void>): Promise<{ payload: Record<string, unknown>; bytes: number }[]> => {
+      const [readsBefore, sentBefore] = [reads, sent.length]
+      await write()
+      touchSession(push, session.sessionId)
+      for (let waited = 0; reads === readsBefore && waited < 10_000; waited += 5) await delay(5)
+      // What the read set going after its answer — the cut, the compare, the send — ends in the same task.
+      await delay(20)
+      return sent.slice(sentBefore)
+    }
+
+    // The Session writes a record that is no signal of a Subagent: nothing is sent.
+    expect(await onePush(() => appendToSession(session, 1))).toEqual([])
+
+    for (const [what, write] of [
+      ['a running Subagent writes', () => appendToSubagent(session, session.running[0]!, 2)],
+      ['it writes again', () => appendToSubagent(session, session.running[0]!, 3)],
+      ['the Session starts a Subagent', () => startSubagent(session, 'a216000000000100')],
+      ['a task-notification ends a running Subagent', () => endSubagent(session, session.running[1]!)],
+    ] as const) {
+      const updates = await onePush(write)
+      expect(updates, what).toHaveLength(1)
+      const { payload, bytes } = updates[0]!
+      expect(payload, what).toMatchObject({ ...input, since: shown.version })
+      expect(payload.result, what).toBeUndefined()
+      expect(bytes, what).toBeLessThan(whole / 100)
+      const value = patchedSubagents(shown.value, payload.patch as SubagentsPatch)
+      expect(value, what).not.toBeNull()
+      shown = { version: payload.version as number, value: value! }
+      // The answer the window has is the one a window that never asked before gets, and so is its tree.
+      const scratch = await windowCall(session, readerOf(session.claudeHome).reader)()
+      expect(shown.value, what).toEqual(scratch)
+      expect(buildSubagentTree(shown.value), what).toEqual(buildSubagentTree(scratch))
+    }
   })
 })
 

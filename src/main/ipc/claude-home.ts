@@ -64,6 +64,8 @@ import {
   claudeHomeUnwatchSubagents,
   claudeHomeWatchLive,
   claudeHomeWatchSubagents,
+  subagentsPatchOf,
+  type SubagentsPatch,
   type HistorySession,
   type LiveSession,
 } from '../../shared/ipc/claude-home'
@@ -564,7 +566,7 @@ export function claudeHomeHandlers(
     },
     send: (target, input, update) => emit(target, claudeHomeLivePushed, { ...input, ...update }),
   })
-  const subagentsPush = pushHandlers<{ projectRoot: string; sessionId: string }, SubagentsAnswer>(push, {
+  const subagentsPush = pushHandlers<{ projectRoot: string; sessionId: string }, SubagentsAnswer, SubagentsPatch>(push, {
     channel: claudeHomeWatchSubagents.name,
     source: ({ projectRoot, sessionId }, caller) => {
       const transcript = pushedTranscript((root) => registry.transcriptPath(root, sessionId))
@@ -585,6 +587,8 @@ export function claudeHomeHandlers(
       }
     },
     send: (target, input, update) => emit(target, claudeHomeSubagentsPushed, { ...input, ...update }),
+    // A Subagent that did not change is the object the window was given before (cutEach): it goes as its index.
+    patches: { of: subagentsPatchOf, send: (target, input, patch) => emit(target, claudeHomeSubagentsPushed, { ...input, ...patch }) },
   })
   return [
     defineHandler(claudeHomeSessions, async ({ projectRoot }, { event }) => {

@@ -777,8 +777,8 @@ describe.skipIf(!RUNS_SCENARIOS)('the main-thread budget on the heavy-user fixtu
     let session: LongSession
     let index: WorkerIndex
     let push: PushScheduler
-    /** How many reads of the Subagents the push made, and how many updates the window was sent. */
-    const counts = { reads: 0, sent: 0 }
+    /** How many reads of the Subagents the push made, how many updates the window was sent, and the bytes of the last one and of the whole answer. */
+    const counts = { reads: 0, sent: 0, bytes: 0, whole: 0 }
 
     beforeAll(async () => {
       session = writeLongSession(join(base, 'long-session'), { seed: 216, agents: 2400, running: 5, bulkBytes: 8 * 1024 * 1024 })
@@ -802,12 +802,12 @@ describe.skipIf(!RUNS_SCENARIOS)('the main-thread budget on the heavy-user fixtu
         id: 1,
         isDestroyed: () => false,
         send: (_channel: string, payload: unknown) => {
-          serialize(payload)
+          counts.bytes = serialize(payload).length
           counts.sent += 1
         },
       })
       const watch = handlers.find((handler) => handler.channel.name === 'claudeHome.watchSubagents')!
-      await watch.handle({ projectRoot: session.projectRoot, sessionId: session.sessionId }, { event: { sender: window } as never })
+      counts.whole = serialize(await watch.handle({ projectRoot: session.projectRoot, sessionId: session.sessionId }, { event: { sender: window } as never })).length
     })
 
     afterAll(async () => {
@@ -839,11 +839,13 @@ describe.skipIf(!RUNS_SCENARIOS)('the main-thread budget on the heavy-user fixtu
         speeds.push(machineSpeedMs())
         runs.push(Math.max(ofSession.maxMs, ofSubagent.maxMs))
         limit = BUDGET.p99Ms * budgetScale(medianOf(speeds))
-        console.info(`[perf] subagents push of a long Session${n === 1 ? '' : ` (run ${n})`}: one read after a write of the Session ${ofSession.maxMs} ms, of a Subagent ${ofSubagent.maxMs} ms (limit ${limit.toFixed(1)} ms, machine speed ${medianOf(speeds)} ms)`)
+        console.info(`[perf] subagents push of a long Session${n === 1 ? '' : ` (run ${n})`}: one read after a write of the Session ${ofSession.maxMs} ms, of a Subagent ${ofSubagent.maxMs} ms (limit ${limit.toFixed(1)} ms, machine speed ${medianOf(speeds)} ms); sent ${counts.bytes} bytes of the whole ${counts.whole}`)
         // Another run only after a red one (ADR-0116, point 6).
         if (Math.min(...runs) <= limit || n >= SCENARIO_RUNS) break
       }
       expect(Math.min(...runs)).toBeLessThanOrEqual(limit)
+      // The window is sent what changed: the one Subagent, the others by their index (src/main/push/handlers.ts).
+      expect(counts.bytes).toBeLessThan(counts.whole / 100)
     })
   })
 
