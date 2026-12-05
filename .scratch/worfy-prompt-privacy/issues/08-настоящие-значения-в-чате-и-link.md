@@ -41,13 +41,16 @@ machine); «Решения по test-ам», Seam 2 и Seam 2, Link; истор�
       ответах каналов `project`; канал таблицы для Link закрыт.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/masking-link.test.ts` exit 0 · mac - · 21d0ff3cf1e5d109b8c85db7151a4335c8b236fc
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/masking-link.test.ts test/unit/masking-session-views.test.tsx` exit 0 · mac - · 5abbcf5970ef6e2aefae44ffc5e9fca602e41732
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/masking-link.test.ts test/unit/masking-session-views.test.tsx` exit 0 · mac - · df690fe46fd83b62c2093a03889747ecb0d3b8a2
 - [ ] Unit test-ы чата: настоящее значение с подчёркиванием, по наведению — placeholder; «As the model saw it»
       показывает placeholder-ы.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/masking-chat.test.tsx` exit 0 · mac - · 21d0ff3cf1e5d109b8c85db7151a4335c8b236fc
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/masking-chat.test.tsx test/unit/masking-quote-comments.test.tsx test/unit/masking-session-views.test.tsx` exit 0 · mac - · 5abbcf5970ef6e2aefae44ffc5e9fca602e41732
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/masking-chat.test.tsx test/unit/masking-quote-comments.test.tsx test/unit/masking-session-views.test.tsx` exit 0 · mac - · df690fe46fd83b62c2093a03889747ecb0d3b8a2
 - [ ] Contract test: после перезапуска (новый экземпляр хранилища) канал таблицы отдаёт те же значения.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/masking-link.test.ts` exit 0 · mac - · 21d0ff3cf1e5d109b8c85db7151a4335c8b236fc
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/masking-link.test.ts test/unit/masking-session-views.test.tsx` exit 0 · mac - · 5abbcf5970ef6e2aefae44ffc5e9fca602e41732
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/masking-link.test.ts test/unit/masking-session-views.test.tsx` exit 0 · mac - · df690fe46fd83b62c2093a03889747ecb0d3b8a2
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0; `ci-ok` зелёный на head PR.
 
 ## Итог
@@ -70,9 +73,8 @@ Vendor-а (как ключ `MaskingStore` из Ticket-а 04), ответ — `{ 
   `local` ему закрыт без правки адаптера; вызов отказан «not open to Linked machines». Обработчик сам ещё раз отказывает
   клиенту без окна (`isRemoteCall`). Окно, которое показывает Linked machine, таблицу не запрашивает вовсе: канал
   `local` из такого окна ушёл бы в main своей машины, где таблицы этой Session нет.
-- Хранилище в main одно на приложение: `sharedMaskingStore()` в `src/main/masking/store.ts`. `FileSecretStore`
-  кэширует файл, и два экземпляра над одним файлом не видели бы записей друг друга. `Session.send` (Ticket 03) и
-  список слов (Ticket 05) должны брать этот же экземпляр.
+- Хранилище в main одно на приложение: `appMaskingStore()` из `src/main/masking/store.ts` (Ticket 05, #2634).
+  `FileSecretStore` кэширует файл, и два экземпляра над одним файлом не видели бы записей друг друга.
 
 Выбор там, где Ticket молчит:
 
@@ -95,10 +97,12 @@ Vendor-а (как ключ `MaskingStore` из Ticket-а 04), ответ — `{ 
   значения, переключатель), `test/unit/masking-session-views.test.tsx` (SessionPanel для Node Codex — запрос с `codex` и
   id треда, не `pending-…`; Orchestrator; ExternalSessionPanel после перезапуска), в `masking-chat.test.tsx` — ссылки и
   чат Product Session.
-- `sharedMaskingStore()` остаётся до merge #2634: тот добавляет `appMaskingStore()` для того же; после него — rebase и
-  один геттер.
-- Вне «Где в коде» правились: `src/main/ipc/agent.ts` (обработчик канала), `src/main/masking/store.ts`
-  (`sharedMaskingStore`), `src/renderer/markdown/Markdown.tsx` (свойство `rehypePlugins`), `SessionView.tsx` и
+- После merge #2634 ветка перебазирована на `main`: свой `sharedMaskingStore()` убран, обработчик берёт
+  `appMaskingStore()`.
+
+Раунд 2 review: второй случай read-only вида — Node Codex, запрос таблицы с `codex` и id треда (мутант «Vendor всегда
+`claude`» в `ExternalSessionPanel.tsx` красный).
+- Вне «Где в коде» правились: `src/main/ipc/agent.ts` (обработчик канала), `src/renderer/markdown/Markdown.tsx` (свойство `rehypePlugins`), `SessionView.tsx` и
   `ExternalSessionPanel.tsx` (передают Session в чат; read-only вид — то, что открывается после перезапуска),
   `session.css`, английская страница `docs/features/transcripts-and-usage.md`.
 
