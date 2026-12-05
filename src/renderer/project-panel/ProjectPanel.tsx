@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, useSyncExternalStore, type KeyboardEvent } from 'react'
+import { needYouCount } from '../../shared/asks/asks'
 import { PROJECT_PANEL_WIDTH_DEFAULT, PROJECT_PANEL_WIDTH_MIN, projectPanelOf, type AppSettingsPatch } from '../../shared/settings/app-settings'
 import { useFocusState } from '../focus/focus-state'
 import { useNavigation } from '../session/navigation'
@@ -7,11 +8,13 @@ import { SessionRail } from '../session/SessionRail'
 import { setAppSettings, useAppSettings } from '../settings/useAppSettings'
 import { Divider } from '../theme/kit/Divider'
 import { fittingInset, rightInset } from '../toast/placement'
+import { useAsks } from './asks-store'
 import { ContextTab } from './ContextTab'
 import { PROJECT_PANEL_KEY_STEP, PROJECT_PANEL_STRIP, panelPlace, panelWidthMax, type PanelPlace } from './place'
 import './project-panel.css'
 import { chooseTab, shownTabs, type ProjectPanelTab } from './tab'
 import { WORK_SECTIONS, type WorkDetail, type WorkSection } from './work-sections'
+import { useShowWork } from './work-shown'
 
 // The Project panel (worfy-project-panel ticket 03, ADR-0119 point 2): beside the conversation of the Orchestrator,
 // in place of the rail, and nowhere else (SessionView.tsx puts it there by the Layout). Three tabs: Work — the
@@ -130,6 +133,11 @@ export function ProjectPanel({ blocks, workSections = WORK_SECTIONS, ...rail }: 
   const shown = sessionShown && !focusMode
   const windowWidth = useSyncExternalStore(followResize, windowWidthNow)
   const inset = !shown ? 0 : fittingInset(place.kind === 'panel' ? place.width : PROJECT_PANEL_STRIP + (shownOver ? overWidth : 0), windowWidth)
+  // The number of Asks the owner owes (ticket 07): on the tab Work and on the strip. While the panel stands open on
+  // Work its Project's questions show in Needs you, so their toast does not (session/question-toast.ts, work-shown.ts).
+  const asks = useAsks(rail.projectId)
+  const needYou = asks === null ? 0 : needYouCount(asks.asks)
+  useShowWork(shown && tab === 'work' && (place.kind === 'panel' || shownOver) ? rail.projectId : null)
   useLayoutEffect(() => {
     rightInset.setState({ inset })
   }, [inset])
@@ -180,6 +188,7 @@ export function ProjectPanel({ blocks, workSections = WORK_SECTIONS, ...rail }: 
         <div className="w-project-panel__tabs" role="tablist" aria-label="Project panel" onKeyDown={onTabKey}>
           {TABS.map((each) => {
             const selected = each.tab === tab
+            const counted = each.tab === 'work' && needYou > 0
             return (
               <button
                 key={each.tab}
@@ -194,9 +203,15 @@ export function ProjectPanel({ blocks, workSections = WORK_SECTIONS, ...rail }: 
                 aria-controls={selected ? `${id}-panel` : undefined}
                 tabIndex={selected ? 0 : -1}
                 data-tab={each.tab}
+                aria-label={counted ? `${each.label}, ${needYou} need you` : undefined}
                 onClick={() => choose(each.tab, false)}
               >
                 {each.label}
+                {counted ? (
+                  <span className="w-project-panel__count" data-testid="project-panel-need-you" aria-hidden="true">
+                    {needYou}
+                  </span>
+                ) : null}
               </button>
             )
           })}
@@ -250,6 +265,7 @@ export function ProjectPanel({ blocks, workSections = WORK_SECTIONS, ...rail }: 
           title="Show the Project panel"
           aria-expanded={shownOver}
           aria-controls={shownOver ? `${id}-over` : undefined}
+          aria-description={needYou > 0 ? `${needYou} need you` : undefined}
           onClick={onStrip}
         >
           <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinejoin="round" aria-hidden="true">
@@ -257,6 +273,11 @@ export function ProjectPanel({ blocks, workSections = WORK_SECTIONS, ...rail }: 
             <path d="M10 2.5v11" />
           </svg>
         </button>
+        {needYou > 0 ? (
+          <span className="w-project-panel__count" data-testid="project-panel-strip-need-you" aria-hidden="true">
+            {needYou}
+          </span>
+        ) : null}
       </div>
       {shownOver ? (
         // eslint-disable-next-line jsx-a11y/no-noninteractive-element-interactions -- Esc closes the panel: the keys come up from its tabs and controls; it is not a control itself.

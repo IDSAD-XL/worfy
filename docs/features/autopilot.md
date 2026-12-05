@@ -189,6 +189,10 @@ While a run goes on:
   `human-input`: a message, a Card's message, Interrupt, "Send queued", removing a queued message, a change of settings,
   also one that was refused. A refused "Run wave", "Process gate queue" or "New Orchestrator Session" writes no line, and neither do
   actions in other Sessions.
+- An answer to a Ticket that waits for you, sent from Needs you of the Project panel, is such a message too. It waits in
+  the Orchestrator's queue and changes the run: it asks the Orchestrator to write the answer into the Ticket, set it back
+  to open, and not start it in this Wave. Its `human-input` line is expected, not a defect: the Ticket waited for that
+  answer.
 - Interrupting a turn of the Wave ends the run with the reason `interrupted`.
 - The Session uses only the Browser profiles marked "Available to Autopilot", must name a Ticket of the Epic when it opens
   a Browser, and never signs in. The [Browser page](browser.md) covers this.

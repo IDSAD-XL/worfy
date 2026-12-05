@@ -23,7 +23,7 @@ import type { WorkSectionProps } from './work-sections'
 const NO_SESSIONS: readonly InWorkSession[] = []
 
 /** The Epic a Run of Autopilot drives in Project `projectId` now, from `autopilot.state` and `autopilot.changed`. */
-function useAutopilotEpic(projectId: string): string | null {
+export function useAutopilotEpic(projectId: string): string | null {
   const [state, setState] = useState<{ projectId: string; revision: number; epic: string | null } | null>(null)
   useEffect(() => {
     let current = true

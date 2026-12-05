@@ -425,6 +425,8 @@ describe('the read-or-write mark of `project` channels', () => {
     // A side question (worfy-polish ticket 181): a model call in the Session's agent, so only full access asks.
     'agent.sideQuestion',
     'agent.start',
+    // The record «Sent» of an answer to a Ticket of Waits for you (worfy-project-panel ticket 07): the answer went as a message.
+    'asks.answerSent',
     // The Orchestrator modes (worfy-retry ticket 13): only full access changes them, on the Machine of the Project.
     'autoApproval.set',
     'autoContinue.set',

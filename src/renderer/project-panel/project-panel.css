@@ -376,3 +376,184 @@
   flex-wrap: wrap;
   gap: var(--space-3);
 }
+
+/* The number of Asks the owner owes (ticket 07): beside «Work» on its tab, and under the strip's button. */
+.w-project-panel__count {
+  display: inline-block;
+  min-width: 16px;
+  margin-left: 5px;
+  padding: 0 4px;
+  border-radius: 8px;
+  background: var(--blocked-bg);
+  color: var(--blocked-text);
+  font-size: var(--text-11);
+  font-weight: 600;
+  line-height: 16px;
+  text-align: center;
+}
+.w-project-panel-strip .w-project-panel__count {
+  margin: 4px 0 0;
+}
+
+/* Needs you (NeedsYou.tsx): one Ask open, the others one line each; a Session's own card for its question or request. */
+.w-needs-you {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  font-size: var(--text-12);
+}
+
+.w-needs-you__heading {
+  margin: 0;
+  font-size: var(--text-11);
+  line-height: 14px;
+  font-weight: 600;
+  color: var(--text-muted);
+}
+
+.w-needs-you__count {
+  margin-left: 4px;
+  color: var(--blocked-text);
+}
+
+.w-needs-you__asks {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.w-needs-you__ask[data-open='true'] {
+  border: 1px solid var(--border);
+  border-radius: var(--radius-button);
+  background: var(--surface);
+}
+
+.w-needs-you__line {
+  width: 100%;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 6px;
+  padding: 6px 8px;
+  border: 0;
+  border-radius: var(--radius-button);
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  text-align: left;
+}
+.w-needs-you__line:hover {
+  box-shadow: var(--hover-shadow);
+}
+
+.w-needs-you__verb {
+  font-weight: 600;
+  color: var(--blocked-text);
+}
+
+.w-needs-you__name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.w-needs-you__chip {
+  padding: 0 4px;
+  border-radius: var(--radius-chip);
+  background: var(--done-bg);
+  color: var(--done-text);
+  font-size: var(--text-11);
+}
+
+.w-needs-you__summary {
+  flex-basis: 100%;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--text-secondary);
+}
+
+.w-needs-you__body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding: 0 8px 8px;
+}
+
+/* A Session's card in the panel: no «ask» column of the transcript, the card as wide as the panel. */
+.w-needs-you__body .w-tr__row {
+  display: block;
+}
+.w-needs-you__body .w-tr__who {
+  display: none;
+}
+
+.w-needs-you__text,
+.w-needs-you__reason,
+.w-needs-you__note,
+.w-needs-you__problem {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.w-needs-you__note,
+.w-needs-you__label {
+  color: var(--text-muted);
+  font-size: var(--text-11);
+}
+
+.w-needs-you__answer {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.w-needs-you__field {
+  box-sizing: border-box;
+  width: 100%;
+  padding: 6px 8px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-button);
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+  resize: vertical;
+}
+
+.w-needs-you__sent {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 6px;
+  color: var(--text-secondary);
+}
+
+.w-needs-you__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+}
+
+.w-needs-you__action {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--accent);
+  font: inherit;
+}
+.w-needs-you__action:disabled,
+.w-needs-you__action[aria-disabled='true'] {
+  color: var(--text-muted);
+}
+.w-needs-you__action--primary {
+  font-weight: 600;
+}
+
+.w-needs-you__problem {
+  color: var(--blocked-text);
+}

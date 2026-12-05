@@ -435,6 +435,26 @@ describe('the records of the hub: «Sent» and Dismiss', () => {
     expect(readdirSync(dataDir(ALPHA))).toEqual(['asks.json'])
   })
 
+  it('asks.answerSent from a window keeps «Sent» (worfy-project-panel ticket 07); a Project kept on this Machine does not exist for a Linked machine', async () => {
+    localOnly = new Set([BETA])
+    state.set(ALPHA, { ...empty(), tickets: [ticket(4)] })
+    state.set(BETA, { ...empty(), tickets: [ticket(4)] })
+    const window = makeWindow(1)
+    expect((await asks(window, ALPHA)).asks.map((ask) => [ask.kind, ask.sent])).toEqual([['ticket', null]])
+
+    expect(await call('asks.answerSent', window, { projectId: ALPHA, epic: 'worfy-memory', num: 4 })).toEqual({ ok: true, value: undefined })
+    await pass(SECOND)
+    expect(window.sent.at(-1)?.asks.map((ask) => [ask.kind, ask.sent])).toEqual([['ticket', { at: T0, state: 'sent' }]])
+
+    const linked = makeWindow('link:machine-b/1')
+    const refused = await call('asks.answerSent', linked, { projectId: BETA, epic: 'worfy-memory', num: 4 })
+    expect(refused.ok).toBe(false)
+    if (!refused.ok) expect(refused.error).toContain(`No Project with id ${BETA}`)
+    const notWaiting = await call('asks.answerSent', window, { projectId: ALPHA, epic: 'worfy-memory', num: 9 })
+    expect(notWaiting.ok).toBe(false)
+    expect(JSON.parse(readFileSync(join(dataDir(ALPHA), 'asks.json'), 'utf8')).ticketAnswers).toHaveLength(1)
+  })
+
   it('refuses an answer to a Ticket that does not wait for the owner', async () => {
     state.set(ALPHA, { ...empty(), tickets: [ticket(5, { waits: 'team' })] })
     await expect(hub.markSent(ALPHA, { epic: 'worfy-memory', num: 5 })).rejects.toThrow('worfy-memory 05 does not wait for your answer')
