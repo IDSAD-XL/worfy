@@ -461,13 +461,14 @@ holds worfy up. Removing the Project from the list does not end its pause.
   People, Identifiers, Own words), "Detect only", and the Project's own word list, one word a line. Moving the slider
   takes the new level's categories whole; a category switched back to what the level says keeps no override. Level,
   categories and mode are saved with Save in the field `masking` of the Project's settings. A Project without the field,
-  new or connected before it, has Masking off; the field is written only once the person changes Masking. The word list
+  new or connected before it, goes by «Secrets» in Mask mode, and so does one whose field this version cannot read; the
+  field is written only once the person changes Masking, and a saved choice, Off included, stays. The word list
   is trimmed, without empty lines and repeats, and is never written to the settings file: Save sends it on its own
   channels `projects.masking.words.get` and `projects.masking.words.set` to the Masking store on this Machine, the file
   `masking/store.json` of worfy's data folder (0600). Both
   channels are `local`, so a Linked machine never reads the list; its screen says the list is edited on the Machine of the
   Project. A list that cannot be read shows why in place of the field, and Save of the other settings works as before.
-  Nothing masks a message yet: the settings are what later tickets of the epic read.
+  What these settings mask and what they do not: [Masking](masking.md).
 - "Edit profile…" in "Project settings…" opens the Project's Profile in a form over the dialog. It has the fields of the
   Review step of "Add project" and those that step does not show: the title, the commands, the ticket path, spec, files
   section, done section and branch, the finish, `parallel`, the review and ticket lenses, the MCP servers, the skills

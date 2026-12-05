@@ -13,7 +13,7 @@ import { attachFiles as attachFilesIn, roomFor, takeAttached, type FileKind } fr
 import { CacheLine } from './CacheLine'
 import { dropRefusal } from './chat-drop'
 import { composerItems } from './composer/index'
-import { MaskedPieceMenu, MaskSelection } from './composer/Masking'
+import { MaskedPieceMenu, MaskingBoundary, MaskSelection } from './composer/Masking'
 import { MaskingSheet } from './MaskingSheet'
 import { insertAt, opensSheet, pieceAt, useInputMasking, useMaskingPreview, type HeldPaste, type MaskedPiece } from './composer/masking-input'
 import { formatSize } from './attachment-format'
@@ -70,6 +70,8 @@ import { useSlashMenu } from './SlashMenu'
 // opens its menu (Send as is, Always mask), a selection offers Mask, and Preview for the model shows over the field
 // what the driver gets. The send carries the shield's level and the placeholders sent as is, then forgets them. A paste
 // from LONG_PASTE characters opens the review sheet first (MaskingSheet.tsx, ticket 07), which puts it in or nothing.
+// Under the attachments stand the boundary hints (MaskingBoundary, ticket 09): a pasted image is not checked, and a
+// file named with `@` is read by the agent itself, without Masking.
 
 /** A message as the field sends it. */
 export interface OutgoingMessage {
@@ -493,6 +495,7 @@ export function MessageInput({ nodeId, sessionId, busy, history, recipient, draf
       onError={setError}
     />
   )
+  const boundary = <MaskingBoundary text={text} images={chips.some((chip) => chip.attachment.kind === 'image')} masking={masking} />
   const maskingPreview =
     preview === null ? null : (
       <div className="w-masking__preview" data-testid="masking-preview" aria-label="Preview for the model">
@@ -612,6 +615,7 @@ export function MessageInput({ nodeId, sessionId, busy, history, recipient, draf
         <div className="w-composer__anchor">
           {slash.element}
           {attachments}
+          {boundary}
           {maskingPreview}
           {pieceMenu}
           {sheet}
@@ -645,6 +649,7 @@ export function MessageInput({ nodeId, sessionId, busy, history, recipient, draf
           data-testid="message-input-box"
         >
           {attachments}
+          {boundary}
           {maskingPreview}
           {pieceMenu}
           {fieldElement}

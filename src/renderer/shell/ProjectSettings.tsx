@@ -143,7 +143,7 @@ export function ProjectSettings({ project, machine, onClose }: ProjectSettingsPr
   // "Read pull requests from GitHub" as loaded, and as switched in the dialog: absent in settings.json reads as on.
   const [loadedInbox, setLoadedInbox] = useState(true)
   const [inbox, setInbox] = useState(true)
-  // Masking (worfy-prompt-privacy ticket 05) as loaded — off when settings.json has none — and as set in the dialog.
+  // Masking (worfy-prompt-privacy ticket 05) as loaded — «Secrets» when settings.json has none — and as set in the dialog.
   const [loadedMasking, setLoadedMasking] = useState<ProjectMasking>(projectMasking({}))
   const [masking, setMasking] = useState<ProjectMasking>(projectMasking({}))
   // The own word list: as loaded (undefined until it is, or when it cannot be), and the text of its field, one word a line.
@@ -234,7 +234,7 @@ export function ProjectSettings({ project, machine, onClose }: ProjectSettingsPr
       ...(productWriteFoldersRemoved.length === 0 ? {} : { productWriteFoldersRemoved }),
       // Only a change: a save that leaves the switch alone keeps what settings.json says.
       ...(inbox === loadedInbox ? {} : { prInbox: inbox }),
-      // Only a change, as the switch above: Masking never chosen stays absent, and reads as off.
+      // Only a change, as the switch above: Masking never chosen stays absent, and reads as «Secrets».
       ...(sameMasking(masking, loadedMasking) ? {} : { masking }),
     }
     const result = await call('projects.settings.set', { id: project.id, settings })

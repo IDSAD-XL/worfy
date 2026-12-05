@@ -3,8 +3,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { ProjectSettings } from '../../src/renderer/shell/ProjectSettings'
 
 // "Masking" in "Project settings…" (worfy-prompt-privacy ticket 05): the level slider, the category switches over the
-// level, Detect only and the own word list. main is replaced: what it answers is set by each test, and what it was
-// asked is recorded.
+// level, Detect only and the own word list; a Project that never chose shows «Secrets» (ticket 09). main is replaced:
+// what it answers is set by each test, and what it was asked is recorded.
 
 type Answer = { ok: true; value: unknown } | { ok: false; error: string }
 const main = vi.hoisted(() => ({
@@ -65,11 +65,12 @@ afterEach(() => {
 })
 
 describe('Masking in Project settings', () => {
-  it('shows Masking off for a Project without the field, and a Save that touches nothing of it sends no masking and no words', async () => {
+  it('shows «Secrets» for a Project without the field (ticket 09), and a Save that touches nothing of it sends no masking and no words', async () => {
     await open()
-    expect(level().value).toBe('0')
-    expect(level().getAttribute('aria-valuetext')).toBe('Off')
-    expect(category('Secrets').getAttribute('aria-checked')).toBe('false')
+    expect(level().value).toBe('1')
+    expect(level().getAttribute('aria-valuetext')).toBe('Secrets')
+    expect(category('Secrets').getAttribute('aria-checked')).toBe('true')
+    expect(category('Contacts').getAttribute('aria-checked')).toBe('false')
     expect(detectOnly().getAttribute('aria-checked')).toBe('false')
     expect(words().value).toBe('Globex')
     await save()
@@ -155,9 +156,9 @@ describe('Masking in Project settings', () => {
     expect(within(masking()).queryByRole('textbox', { name: 'Own words' })).toBeNull()
     expect(within(masking()).getByText(/Own words cannot be read: the own word list is not available/)).toBeTruthy()
     expect(screen.queryByRole('alert')).toBeNull()
-    fireEvent.change(level(), { target: { value: '1' } })
+    fireEvent.change(level(), { target: { value: '2' } })
     await save()
-    expect(sent('projects.settings.set')).toStrictEqual({ id: PROJECT.id, settings: { actionTemplates: TEMPLATES, masking: { level: 'secrets', mode: 'mask' } } })
+    expect(sent('projects.settings.set')).toStrictEqual({ id: PROJECT.id, settings: { actionTemplates: TEMPLATES, masking: { level: 'secretsContacts', mode: 'mask' } } })
     expect(sent('projects.masking.words.set')).toBeUndefined()
     expect(onClose).toHaveBeenCalledOnce()
   })

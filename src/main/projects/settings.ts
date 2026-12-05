@@ -108,7 +108,11 @@ export function writeProjectIntegrations(projectDataDir: string, integrations: r
   return readProjectIntegrations(projectDataDir, harness)
 }
 
-/** The Masking of this Project (worfy-prompt-privacy ticket 05): DEFAULT_MASKING, off, until the person changes it. */
+/**
+ * The Masking of this Project (worfy-prompt-privacy ticket 05): DEFAULT_MASKING until the person changes it. That is
+ * the migration of ticket 09: a Project connected before it has no `masking` field unless the person chose, so it
+ * reads «Secrets» like a new one, with settings.json left as it is; a saved choice, Off included, is kept.
+ */
 export function readProjectMasking(projectDataDir: string, harness: HarnessKind = currentHarness().kind): ProjectMasking {
   return projectMasking(readProjectSettings(projectDataDir, harness))
 }

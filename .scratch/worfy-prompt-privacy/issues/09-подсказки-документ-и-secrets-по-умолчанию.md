@@ -1,7 +1,8 @@
 # 09 — Подсказки о границах, документ функции и «Secrets» по умолчанию у всех Project-ов
 
 Type: task
-Status: open
+Status: claimed 2026-12-05T06:55Z
+Branch: worfy-prompt-privacy/09
 Blocked by: 06, 07
 Source: [spec.md](../spec.md), «Ticket-ы», строка 9; «Решения по реализации» → «Интерфейс» (подсказки о границах,
 документ функции), «Таблица и настройки» (последний Ticket включает «Secrets»); решение советника 8; третий раунд

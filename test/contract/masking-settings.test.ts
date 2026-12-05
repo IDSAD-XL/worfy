@@ -1,5 +1,6 @@
 // The Masking settings of a Project (worfy-prompt-privacy ticket 05): level, categories and mode in the Project's
-// settings.json, the own word list in the Masking store and never in settings.json. src/main/ipc/projects.ts is
+// settings.json, the own word list in the Masking store and never in settings.json. A Project that never chose reads
+// «Secrets» (ticket 09), new or connected before; a saved choice stays. src/main/ipc/projects.ts is
 // registered through registerIpc (the same wrapper the app uses) over a mocked `electron`, against a real git
 // repository in a temporary folder and a temporary WORFY_DATA_DIR; the word store is an in-memory one of the shape
 // the Masking store of ticket 04 answers.
@@ -112,20 +113,47 @@ afterEach(() => {
 })
 
 describe('the Masking settings of a Project', () => {
-  it('a new Project has Masking off: settings.json has no masking field, and main reads level off in Mask mode', async () => {
+  it('a new Project gets «Secrets» (ticket 09): settings.json has no masking field, and main reads level secrets in Mask mode', async () => {
     const id = await addProject('fresh')
     expect(JSON.parse(readFileSync(settingsFile(id), 'utf8'))).not.toHaveProperty('masking')
-    const { readProjectMasking } = await import('../../src/main/projects/settings')
-    expect(readProjectMasking(join(dataDir, id))).toStrictEqual({ level: 'off', mode: 'mask' })
+    const { readProjectMasking, projectMaskingSettings } = await import('../../src/main/projects/settings')
+    expect(readProjectMasking(join(dataDir, id))).toStrictEqual({ level: 'secrets', mode: 'mask' })
+    // What Session.send hands the engine: «Secrets», so a key in a message is masked with no setting touched.
+    expect(projectMaskingSettings(join(dataDir, id), id, memoryStore())).toStrictEqual({ level: 'secrets', mode: 'mask', ownWords: [] })
   })
 
-  it('a Project connected before the field (a settings.json of an earlier build) has Masking off too', async () => {
-    const id = await addProject('older')
-    writeFileSync(settingsFile(id), `${JSON.stringify({ actionTemplates: TEMPLATES, prInbox: false })}\n`)
-    await start()
+  it('every Project connected before ticket 09 gets «Secrets» too: a settings.json of an earlier build, untouched on disk', async () => {
     const { readProjectMasking } = await import('../../src/main/projects/settings')
+    // A file of a build before the field (ticket 05), and one of a build with it where the person never chose.
+    for (const [name, saved] of [
+      ['older', { actionTemplates: TEMPLATES, prInbox: false }],
+      ['unchosen', { actionTemplates: TEMPLATES, defaultVendor: 'codex' }],
+    ] as const) {
+      const id = await addProject(name)
+      writeFileSync(settingsFile(id), `${JSON.stringify(saved)}\n`)
+      await start()
+      expect(readProjectMasking(join(dataDir, id))).toStrictEqual({ level: 'secrets', mode: 'mask' })
+      expect(await value('projects.settings.get', { id })).not.toHaveProperty('masking')
+      // Nothing is rewritten for it: the file stays as the earlier build left it.
+      expect(JSON.parse(readFileSync(settingsFile(id), 'utf8'))).toStrictEqual(saved)
+      // A save of another field keeps it unchosen, so it keeps reading «Secrets».
+      await value('projects.settings.set', { id, settings: { actionTemplates: TEMPLATES, prInbox: true } })
+      expect(JSON.parse(readFileSync(settingsFile(id), 'utf8'))).not.toHaveProperty('masking')
+      expect(readProjectMasking(join(dataDir, id))).toStrictEqual({ level: 'secrets', mode: 'mask' })
+    }
+  })
+
+  it('a level the person chose stays, Off included: the default never overrides a saved choice', async () => {
+    const { readProjectMasking } = await import('../../src/main/projects/settings')
+    const id = await addProject('chosen-off')
+    await value('projects.settings.set', { id, settings: { actionTemplates: TEMPLATES, masking: { level: 'off', mode: 'mask' } } })
+    await start()
     expect(readProjectMasking(join(dataDir, id))).toStrictEqual({ level: 'off', mode: 'mask' })
-    expect(await value('projects.settings.get', { id })).not.toHaveProperty('masking')
+    expect((await value('projects.settings.get', { id })).masking).toStrictEqual({ level: 'off', mode: 'mask' })
+    const other = await addProject('chosen-all')
+    writeFileSync(settingsFile(other), `${JSON.stringify({ actionTemplates: TEMPLATES, masking: { level: 'allPersonal', mode: 'detect' } })}\n`)
+    await start()
+    expect(readProjectMasking(join(dataDir, other))).toStrictEqual({ level: 'allPersonal', mode: 'detect' })
   })
 
   it('level, categories and mode are written, and read again after a restart; a save without them keeps them', async () => {
@@ -145,7 +173,7 @@ describe('the Masking settings of a Project', () => {
     expect(projectMaskingSettings(join(dataDir, id), id, memoryStore())).toStrictEqual({ ...masking, ownWords: ['Globex'] })
   })
 
-  it('a masking value this version does not know reads as off, and the rest of the file stays', async () => {
+  it('a masking value this version does not know reads as not chosen — «Secrets» —, and the rest of the file stays', async () => {
     const id = await addProject('unknown')
     writeFileSync(settingsFile(id), `${JSON.stringify({ actionTemplates: TEMPLATES, prInbox: false, masking: { level: 'paranoid', mode: 'mask' } })}\n`)
     await start()
@@ -153,7 +181,7 @@ describe('the Masking settings of a Project', () => {
     expect(got.masking).toBeUndefined()
     expect(got.prInbox).toBe(false)
     const { readProjectMasking } = await import('../../src/main/projects/settings')
-    expect(readProjectMasking(join(dataDir, id))).toStrictEqual({ level: 'off', mode: 'mask' })
+    expect(readProjectMasking(join(dataDir, id))).toStrictEqual({ level: 'secrets', mode: 'mask' })
   })
 
   it('refuses a level outside the engine levels', async () => {
@@ -170,7 +198,7 @@ describe('the Masking settings of a Project', () => {
     expect(readFileSync(settingsFile(id), 'utf8')).toBe(before)
   })
 
-  it('a stored file with a category this version does not know reads as Masking off, and the rest of the file stays', async () => {
+  it('a stored file with a category this version does not know reads as not chosen — «Secrets» —, and the rest of the file stays', async () => {
     const id = await addProject('unknown-category')
     writeFileSync(settingsFile(id), `${JSON.stringify({ actionTemplates: TEMPLATES, prInbox: false, masking: { level: 'allPersonal', categories: { madeUp: true }, mode: 'detect' } })}\n`)
     await start()
@@ -178,7 +206,7 @@ describe('the Masking settings of a Project', () => {
     expect(got.masking).toBeUndefined()
     expect(got.prInbox).toBe(false)
     const { readProjectMasking } = await import('../../src/main/projects/settings')
-    expect(readProjectMasking(join(dataDir, id))).toStrictEqual({ level: 'off', mode: 'mask' })
+    expect(readProjectMasking(join(dataDir, id))).toStrictEqual({ level: 'secrets', mode: 'mask' })
   })
 })
 
