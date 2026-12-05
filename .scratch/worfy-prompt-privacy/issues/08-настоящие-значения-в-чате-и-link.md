@@ -40,11 +40,14 @@ machine); «Решения по test-ам», Seam 2 и Seam 2, Link; истор�
 - [ ] Contract test Link: ни одно настоящее значение не доходит до Linked machine — ни в событиях Session, ни в
       ответах каналов `project`; канал таблицы для Link закрыт.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/masking-link.test.ts` exit 0 · mac - · 21d0ff3cf1e5d109b8c85db7151a4335c8b236fc
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/masking-link.test.ts test/unit/masking-session-views.test.tsx` exit 0 · mac - · 5abbcf5970ef6e2aefae44ffc5e9fca602e41732
 - [ ] Unit test-ы чата: настоящее значение с подчёркиванием, по наведению — placeholder; «As the model saw it»
       показывает placeholder-ы.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/masking-chat.test.tsx` exit 0 · mac - · 21d0ff3cf1e5d109b8c85db7151a4335c8b236fc
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/masking-chat.test.tsx test/unit/masking-quote-comments.test.tsx test/unit/masking-session-views.test.tsx` exit 0 · mac - · 5abbcf5970ef6e2aefae44ffc5e9fca602e41732
 - [ ] Contract test: после перезапуска (новый экземпляр хранилища) канал таблицы отдаёт те же значения.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/masking-link.test.ts` exit 0 · mac - · 21d0ff3cf1e5d109b8c85db7151a4335c8b236fc
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/masking-link.test.ts test/unit/masking-session-views.test.tsx` exit 0 · mac - · 5abbcf5970ef6e2aefae44ffc5e9fca602e41732
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0; `ci-ok` зелёный на head PR.
 
 ## Итог
@@ -79,6 +82,21 @@ Vendor-а (как ключ `MaskingStore` из Ticket-а 04), ответ — `{ 
 - «As the model saw it» не запоминается: каждый новый вид чата открывается с настоящими значениями.
 - Таблица Subagent-а — таблица его Session: тексты Subagent-а в read-only виде тоже показывают её значения.
 - Prompt с комментариями к цитатам (`QuotedPrompt.tsx`) остаётся с placeholder-ами: компонент не в «Где в коде».
+
+Раунд 1 review (REJECTED):
+
+- Комментарий к цитате хранил настоящее значение: `QuoteComments.tsx` брал `textContent` сообщения. Теперь текст
+  цитаты, её смещения и черновик в localStorage окна считаются по `quoteText` (`src/renderer/session/quote-text.ts`):
+  показанное скрытое значение считается своим placeholder-ом (атрибут `data-placeholder` у span-а). Выделение, которое
+  начинается или кончается внутри значения, берёт значение целиком. Те же смещения подсвечивают те же слова и с «As the
+  model saw it», и без него.
+- В ссылке (`a`, и autolink, и `[текст](адрес)`) placeholder остаётся: видимый адрес совпадает с тем, что открывается.
+- Новые test-ы: `test/unit/masking-quote-comments.test.tsx` (черновик и localStorage без значения, смещения внутри
+  значения, переключатель), `test/unit/masking-session-views.test.tsx` (SessionPanel для Node Codex — запрос с `codex` и
+  id треда, не `pending-…`; Orchestrator; ExternalSessionPanel после перезапуска), в `masking-chat.test.tsx` — ссылки и
+  чат Product Session.
+- `sharedMaskingStore()` остаётся до merge #2634: тот добавляет `appMaskingStore()` для того же; после него — rebase и
+  один геттер.
 - Вне «Где в коде» правились: `src/main/ipc/agent.ts` (обработчик канала), `src/main/masking/store.ts`
   (`sharedMaskingStore`), `src/renderer/markdown/Markdown.tsx` (свойство `rehypePlugins`), `SessionView.tsx` и
   `ExternalSessionPanel.tsx` (передают Session в чат; read-only вид — то, что открывается после перезапуска),

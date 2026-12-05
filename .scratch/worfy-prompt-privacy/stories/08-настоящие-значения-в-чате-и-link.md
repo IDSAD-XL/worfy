@@ -55,14 +55,15 @@ Code: `src/main/ipc/agent.ts:360-365` · key lines: 363, 364
 
 ## 4. Подстановка после разбора markdown
 
-Code: `src/renderer/session/transcript-view.ts:240-255` · key lines: 244, 247, 252
+Code: `src/renderer/session/transcript-view.ts:242-258` · key lines: 247, 250, 255
 
 ```ts
 function substitute(node: HastNode, values: MaskedValues): void {
   if (node.children === undefined) return
   node.children = node.children.flatMap((child): HastNode[] => {
     if (child.type !== 'text' || child.value === undefined) {
-      substitute(child, values)
+      // A link keeps its placeholders: the address it shows is the address it opens (its href holds the placeholder).
+      if (child.tagName !== 'a') substitute(child, values)
       return [child]
     }
     const parts = maskedParts(child.value, values)
@@ -77,17 +78,20 @@ function substitute(node: HastNode, values: MaskedValues): void {
 ```
 
 - Что делает: rehype-plugin проходит по уже разобранному дереву сообщения и меняет каждый известный placeholder на
-  `<span class="w-masked">` с настоящим значением и placeholder-ом в `title`. Текст и код — одинаково.
+  `<span class="w-masked">` с настоящим значением и placeholder-ом в `title` и `data-placeholder`. Текст и код —
+  одинаково; внутрь ссылки (`a`) не заходит.
 - Почему здесь: `transcript-view.ts` назван в «Где в коде» для подстановки; подставлять после разбора — выбор этого
-  Ticket-а: значение со `*` или `_` не превращается в разметку.
-- Без него: агент пишет markdown, и значение, вставленное в текст до разбора, могло бы сломать его вид.
+  Ticket-а: значение со `*` или `_` не превращается в разметку. Ссылку не трогать — находка раунда 1 review: `href`
+  держит placeholder, и показанный адрес не совпал бы с открываемым.
+- Без него: агент пишет markdown, и значение, вставленное в текст до разбора, могло бы сломать его вид; со входом в `a`
+  ссылка показывала бы один адрес, а открывала другой.
 - Требование: [Что строить](../issues/08-настоящие-значения-в-чате-и-link.md#что-строить)
 - Риски и пробелы test-ов: строки tool call-ов не подставляются намеренно; prompt с комментариями к цитатам
   (`QuotedPrompt`) остаётся с placeholder-ами.
 
 ## 5. Когда чат спрашивает таблицу
 
-Code: `src/renderer/session/transcript-view.ts:284-311` · key lines: 292, 296, 303
+Code: `src/renderer/session/transcript-view.ts:287-314` · key lines: 295, 299, 306
 
 ```ts
 export function useMaskedValues(session: MaskedSessionRef | null, placeholders: ReadonlySet<string>): MaskedValues {
@@ -130,15 +134,51 @@ export function useMaskedValues(session: MaskedSessionRef | null, placeholders: 
 - Риски и пробелы test-ов: запроса по таймеру нет; значение, добавленное в таблицу без нового placeholder-а в тексте,
   не нужно — чат показывает только то, что в тексте.
 
-## 6. Как проверено
+## 6. Цитата комментария — в тексте, который получила модель
+
+Code: `src/renderer/session/quote-text.ts:23-35` · key lines: 29, 31
+
+```ts
+function pieces(element: HTMLElement): Piece[] {
+  const walker = element.ownerDocument.createTreeWalker(element, 4 /* NodeFilter.SHOW_TEXT */)
+  const out: Piece[] = []
+  let lastSpan: HTMLElement | null = null
+  for (let node = walker.nextNode(); node !== null; node = walker.nextNode()) {
+    const text = node as Text
+    const span = maskedSpan(text, element)
+    if (span === null) out.push({ node: text, quoted: text.data, masked: false })
+    else out.push({ node: text, quoted: span === lastSpan ? '' : (span.getAttribute(MASKED_PLACEHOLDER) ?? ''), masked: true })
+    lastSpan = span
+  }
+  return out
+}
+```
+
+- Что делает: текст сообщения для комментариев к цитатам собирается из текстовых узлов, и показанное скрытое значение
+  идёт в него своим placeholder-ом. На этом тексте `QuoteComments.tsx` считает цитату, её смещения и подсветку
+  (`quoteText`, `quoteOffset`, `quoteRange`).
+- Почему здесь: находка раунда 1 review: цитата бралась из `textContent`, где после подстановки стоит настоящее
+  значение, и черновик уходил в localStorage окна; spec — «Черновик хранит только placeholder-ы».
+- Без него: черновик комментария хранит секрет в файлах Local Storage, а смещения после «As the model saw it» указывают
+  не на те слова.
+- Требование: [spec, Где маскируется](../spec.md#где-маскируется)
+- Риски и пробелы test-ов: подсветку через CSS Custom Highlight API jsdom не рисует; test проверяет диапазоны, которые
+  ей передаются.
+
+## 7. Как проверено
 
 - Новые test-ы до кода: `node scripts/vitest-electron.mjs test/contract/masking-link.test.ts test/unit/masking-chat.test.tsx`
   — exit 1, 12 красных; после — exit 0, 16 test-ов.
-- Test-ы затронутых модулей (обработчики `agent`, Link, Markdown, Transcript, SessionView, read-only вид, хранилище
-  Masking) — 55 файлов, exit 0. `pnpm typecheck` — exit 0; `pnpm lint` (с `check-personal`, `evidence-check`) — exit 0.
+- Test-ы затронутых модулей (обработчики `agent`, Link, Markdown, Transcript, SessionView, read-only вид, комментарии к
+  цитатам, хранилище Masking) — 59 файлов, exit 0. `pnpm typecheck` — exit 0; `pnpm lint` (с `check-personal`,
+  `evidence-check`) — exit 0.
 - Мутанты, все красные: обработчик без `isRemoteCall`, обработчик с Vendor-ом `claude` всегда, канал `project`/`read`
   вместо `local`, «As the model saw it» не убирает значения, окно на Linked machine спрашивает таблицу, без `asked`,
   подстановка пропускает `code`.
+- Раунд 1 review: новые test-ы до правок — exit 1 (ссылка и черновик цитаты). Мутанты раунда, все красные: span
+  значения считается обычным текстом, подстановка входит в `a`, `masking={null}` в `SessionView.tsx` и в
+  `ExternalSessionPanel.tsx`, ключ — живой id вместо id у Vendor-а, prompt и ответ Product Session без подстановки;
+  мутант «начало внутри значения не берёт его целиком» сначала выжил — test усилен.
 
 ## Проверить себя
 
@@ -148,7 +188,7 @@ export function useMaskedValues(session: MaskedSessionRef | null, placeholders: 
 2. Почему окно, которое показывает Linked machine, не спрашивает таблицу, хотя ответ всё равно был бы пустым?
    - Ответ: канал `local` из такого окна идёт в main своей машины, а не той, где идёт Session; чат там оставляет
      placeholder-ы и не делает лишний вызов.
-   - Строки: `src/renderer/session/transcript-view.ts:295-296`
+   - Строки: `src/renderer/session/transcript-view.ts:298-299`
 3. Почему подстановка идёт после разбора markdown, а не заменой в тексте?
    - Ответ: значение со знаками разметки, вставленное до разбора, стало бы разметкой; в дереве оно — просто текст узла.
-   - Строки: `src/renderer/session/transcript-view.ts:240-255`
+   - Строки: `src/renderer/session/transcript-view.ts:242-258`
