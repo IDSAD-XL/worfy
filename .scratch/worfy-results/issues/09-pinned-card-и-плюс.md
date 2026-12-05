@@ -1,7 +1,8 @@
 # 09: Pinned Card, «+» в панели и Pin в деталях Card-а
 
 Type: task
-Status: open
+Status: claimed 2026-12-05T19:43Z
+Branch: worfy-results/09
 Blocked by: 05
 Source: [spec.md](../spec.md), «Ticket-ы», 09; «Решение», 5; «Решено советником» («Pinned Card», «Linked machine»);
 «Решения по реализации» («Права», «Где живёт состояние»); «Решения по test-ам», Seam 3; решение владельца Q26; истории

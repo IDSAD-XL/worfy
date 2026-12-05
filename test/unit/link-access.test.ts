@@ -323,6 +323,8 @@ describe('the read-or-write mark of `project` channels', () => {
     // What the lines before a cache loss of a Session read (worfy-limits-ledger ticket 11): the same, for one Session.
     'ledger.cache',
     'orchestrator.view',
+    // The Pinned Card of a Project (worfy-results ticket 09): pinned-card.json of its data folder is read.
+    'pinnedCard.get',
     // Read-only git and gh, the marks files and the e2e lock, as checks.get; subscribing and leaving count as reading.
     'pipeline.close',
     'pipeline.get',
@@ -493,6 +495,8 @@ describe('the read-or-write mark of `project` channels', () => {
     'orchestrator.newConversation',
     // Moving a Mind map node or folding its branch writes the topic's mind-map.json (worfy-product-session ticket 09).
     'product.layout',
+    // Pin and Unpin of a Card (worfy-results ticket 09) write pinned-card.json; its handler refuses every call over the Link.
+    'pinnedCard.set',
     'projects.add',
     // Reads the folders of the whole disk, outside every Project.
     'projects.browse',

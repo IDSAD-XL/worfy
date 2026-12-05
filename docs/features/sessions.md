@@ -436,7 +436,7 @@ rest. Subagents are not in it.
 
 **Project panel.** Right of a Session's transcript stands the rail: Binding and Subagents. The Orchestrator has the
 Project panel in its place, and no other Session has it; it shows once the Layout names the Node the Orchestrator. Its tabs
-are Work, Context and Session, walked with ← and → once a tab has the focus; only the open tab is drawn. It opens on Work; back
+are Work, Context and Session, and Pinned Card while the Project pins a Card, walked with ← and → once a tab has the focus; only the open tab is drawn. It opens on Work; back
 from a Subagent's window it shows the tab it was left on, until the window is reloaded. Session holds the rail's
 blocks as they were. Context holds two blocks. Instructions lists the files the agents of the Project read, those that
 are there: the CLAUDE.md of each repository, the personal CLAUDE.md of the Claude home, the AGENTS.md of each repository,
@@ -503,7 +503,15 @@ the app settings of the Machine, as the sidebar's. The conversation keeps at lea
 narrows to 320 pixels, then folds into a strip of 40 pixels at the window's right edge. A click on the strip opens the
 panel over the conversation, and Esc closes it again. With the sidebar at its default width, a window 1280 pixels wide
 shows the whole panel and one 800 pixels wide the strip. The chevron right of the tabs, "Collapse the Project panel",
-folds it into the strip by choice, kept on the Machine too; a click on the strip in a window with room unfolds it. Toasts
+folds it into the strip by choice, kept on the Machine too; a click on the strip in a window with room unfolds it.
+"+" left of the chevron, "Add to the Project panel", has two items: Scheduled tasks opens the Schedules view, and Pin a
+Card lists the Project's Cards in place of the tab, with "← Back". Pin a Card, or Pin in a Card's details, makes that
+Card a fourth tab, **Pinned Card**: the Card itself, live, in the same frame with the same Card API and the same rights as
+on the Canvas; its Nodes on the Canvas do not change. A Project pins one Card: a second Pin replaces the first, and Unpin
+on the tab takes the tab away. The pinned Card is kept in the Project's data folder (`pinned-card.json`), never in its
+repository, and is there again after a restart. A window on a Project of a Linked machine shows the tab but pins and
+unpins nothing: Pin, Pin a Card and Unpin are inactive, with the reason beside them, and the Machine of the Project
+refuses such a call too. Toasts
 and Getting started stand at the right edge of the conversation, left of the panel, of the strip and of the panel opened
 over it, as far as a whole toast still fits in the window; on any other view and in focus mode, at the window's edge.
 Every other Session but a Product Session, a read-only
@@ -722,6 +730,7 @@ for a process also asks the system.
 | Project panel and «← Orchestrator» | `src/renderer/project-panel/ProjectPanel.tsx`, `src/renderer/project-panel/place.ts`, `src/renderer/project-panel/ToOrchestrator.tsx`, `src/renderer/project-panel/tab.ts`, `test/unit/project-panel.test.tsx` |
 | Needs you of the Project panel: the Asks, the answers, «Sent», the toast it holds back | `src/renderer/project-panel/NeedsYou.tsx`, `src/renderer/project-panel/ResumeAsk.tsx`, `src/renderer/project-panel/needs-you.ts`, `src/renderer/project-panel/needs-you-actions.ts`, `src/renderer/project-panel/asks-store.ts`, `src/renderer/project-panel/work-shown.ts`, `src/renderer/session/question-toast.ts`, `src/shared/ipc/asks.ts`, `src/main/ipc/asks.ts`, `src/main/asks/sources.ts`, `test/unit/project-panel-needs-you.test.tsx`, `test/unit/project-panel-resume.test.tsx`, `test/contract/asks-hub.test.ts` |
 | Results of the Project panel: the tiles, the drawn tile, a Card's details, the picture of an In work row | `src/renderer/project-panel/Results.tsx`, `src/renderer/project-panel/ResultPicture.tsx`, `src/renderer/project-panel/open-result.tsx`, `src/renderer/project-panel/results-tiles.ts`, `src/renderer/project-panel/results-store.ts`, `src/renderer/project-panel/results-actions.ts`, `src/renderer/canvas/nodes/EvidencePreview.tsx`, `src/shared/results/rules.ts`, `test/unit/project-panel-results.test.tsx` |
+| Pinned Card and "+" of the Project panel: the tab, Pin and Unpin, the record in the data folder | `src/renderer/project-panel/PinnedCardTab.tsx`, `src/renderer/project-panel/PanelPlus.tsx`, `src/renderer/project-panel/pinned-card.ts`, `src/renderer/canvas/nodes/card-frame.ts`, `src/shared/ipc/pinned-card.ts`, `src/main/ipc/pinned-card.ts`, `src/main/projects/pinned-card.ts`, `test/unit/project-panel-pinned.test.tsx`, `test/contract/pinned-card-ipc.test.ts` |
 | In work of the Project panel | `src/renderer/project-panel/InWork.tsx`, `src/renderer/project-panel/in-work.ts`, `src/renderer/project-panel/in-work-sources.ts`, `src/renderer/project-panel/in-work-actions.ts`, `src/renderer/session/rail/marked-subagent.ts`, `test/unit/project-panel-in-work.test.tsx`, `test/unit/project-panel-in-work-sources.test.tsx` |
 | The tab Context: the Instructions main lists and opens, the Claude memory | `src/renderer/project-panel/ContextTab.tsx`, `src/main/projects/instructions.ts`, `src/shared/ipc/project-instructions.ts`, `src/main/ipc/project-instructions.ts`, `test/unit/project-instructions.test.ts`, `test/unit/project-instructions-app.test.ts`, `test/unit/project-panel-context.test.tsx` |
 | Drafts of the input fields | `src/renderer/session/drafts.ts` |
