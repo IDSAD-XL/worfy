@@ -54,13 +54,19 @@ Source: [spec.md](../spec.md), «Ticket-ы», строка 3; «Решения �
 
 - [ ] Contract test с fake-драйверами Claude Code и Codex: prompt с ключом из поля ввода, Card, Autopilot и вложения
       доходит до драйвера только placeholder-ами; уже замаскированный текст не меняется.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/masking-send.test.ts` exit 0 · mac - · 8c775b91472af610e3b0648e69de19fe0240b324
 - [ ] Contract test: все события Session (`prompt` и ответы) несут только placeholder-ы; журнал Autopilot — тоже.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/masking-send.test.ts` exit 0 · mac - · 8c775b91472af610e3b0648e69de19fe0240b324
 - [ ] Contract test: имя Epic-а, Ticket-а, ветки и путь Project-а в сообщении Autopilot не маскируются, даже когда в
       них слово своего списка.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/masking-send.test.ts` exit 0 · mac - · 8c775b91472af610e3b0648e69de19fe0240b324
 - [ ] Contract test: строка о placeholder-ах есть в первом замаскированном сообщении Session и только в нём.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/masking-send.test.ts` exit 0 · mac - · 8c775b91472af610e3b0648e69de19fe0240b324
 - [ ] Contract test: вложенный текстовый файл — агент получает путь замаскированной копии в папке данных worfy;
       оригинал не меняется.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/masking-send.test.ts` exit 0 · mac - · 8c775b91472af610e3b0648e69de19fe0240b324
 - [ ] Contract test: при выключенном Masking (умолчание до Ticket-а 09) текст доходит до драйвера как раньше.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/masking-send.test.ts` exit 0 · mac - · 8c775b91472af610e3b0648e69de19fe0240b324
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0; `ci-ok` зелёный на head PR.
 
 ## Итог
