@@ -111,6 +111,17 @@ esac
 TRACKER="$SKILLS/../bin/TICKETS.md"
 grep -qF -- "**Spec**: $SPEC_AT" "$TRACKER" && ok "TICKETS.md: the planning skills write the spec at $SPEC_AT" \
     || bad "TICKETS.md: the Spec line no longer says $SPEC_AT"
+# The ticket files go to the same tickets root as the spec: in Silent mode a fixed
+# .scratch/ path would put them into the repository, where the preflight of epic-wave and the app do not look.
+ISSUES_AT='`<tickets root>/<epic>/issues/<NN>-<slug>.md`'
+cut "the ticket files are written under the tickets root" "write one file per ticket under $ISSUES_AT"
+case "$CUT_FLAT" in
+    *'.scratch/<feature-slug>/issues/'*) bad "to-tickets: the ticket files still go to the fixed path .scratch/<feature-slug>/issues/" ;;
+    *) ok "to-tickets: no fixed .scratch/<feature-slug>/issues/ path for the ticket files" ;;
+esac
+grep -qF -- "**Ticket of the map**: \`<tickets root>/<epic>/issues/NN-slug.md\`" "$TRACKER" \
+    && ok "TICKETS.md: a ticket of the map lies at <tickets root>/<epic>/issues/NN-slug.md" \
+    || bad "TICKETS.md: the Ticket of the map line no longer says <tickets root>/<epic>/issues/NN-slug.md"
 cut "the table is filled from the tickets' Blocked by: lines" "from the tickets' \`Blocked by:\` lines"
 cut "the row form is the one to-spec gives" 'ticket numbers joined by a comma and a space'
 cut "a ticket's wave comes after the waves of all its blockers" "a ticket's wave comes after the waves of all its blockers"
