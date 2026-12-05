@@ -1,7 +1,8 @@
 # 217 — main шлёт view Session Node-а на каждое событие Session, даже когда изменилась только `version`
 
 Type: bug
-Status: claimed 2026-12-05T23:26Z
+Status: done 2026-12-05T23:54Z
+PR: #2714
 Branch: worfy-polish/217
 Blocked by: —
 Source: review PR #2702 (worfy-polish 214), раунд 2, линза perf, 2026-12-05. Follow-up: правка 214 убрала лишние
@@ -40,12 +41,16 @@ Source: review PR #2702 (worfy-polish 214), раунд 2, линза perf, 2026-
 
 - [ ] Измерение до правки: сообщений `sessions.changed` в секунду и время главного потока на fixture — в «Итог».
   - evidence: test-run pass · `node scripts/vitest-electron.mjs --config test-results/p217/vitest.measure.config.ts` exit 0 (measurement outside the repo, numbers in Итог) · mac - · c259dac82caf905a78ce09a8803f7f93e3598d73
+  - evidence: review pass · PR #2714 · - - · 30eff29f586d527b5c2636804723f33efe810ef5
 - [ ] Test: поток порций текста без изменения view не даёт ни одного `sessions.changed`; изменение статуса даёт ровно
       одно; красный до правки.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/node-sessions.test.ts` exit 0, red before the fix · mac - · c259dac82caf905a78ce09a8803f7f93e3598d73
+  - evidence: review pass · PR #2714 · - - · 30eff29f586d527b5c2636804723f33efe810ef5
 - [ ] Test: опоздавший view по-прежнему отбрасывается в renderer-е (`test/unit/session-node-views.test.tsx` зелёный).
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/session-node-views.test.tsx` exit 0 · mac - · c259dac82caf905a78ce09a8803f7f93e3598d73
+  - evidence: review pass · PR #2714 · - - · 30eff29f586d527b5c2636804723f33efe810ef5
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0; `ci-ok` зелёный на head PR.
+  - evidence: ci-check pass · https://github.com/IDSAD-XL/worfy/actions/runs/47583369363/job/145876577612 · ci - · 30eff29f586d527b5c2636804723f33efe810ef5
 
 ## Итог
 
