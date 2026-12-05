@@ -1,7 +1,8 @@
 # 210 — `ticket block --waits` пишет owner, team и agent строчными
 
 Type: task
-Status: open
+Status: claimed 2026-12-05T03:12Z
+Branch: worfy-polish/210
 Blocked by: None — can start immediately
 Source: решение владельца 2026-12-04 (вопросы после review PR #2611, Q4, «все да»); вердикт review 2611-r1 и «Итог»
 Ticket-а [worfy-project-panel 02](../../worfy-project-panel/issues/02-кого-ждёт-ticket-и-список-просьб.md).

@@ -197,6 +197,10 @@ if (waitsArg !== null) {
     waitsArg = waitsArg.trim()
     if (!waitsArg || /[\r\n]/.test(waitsArg)) die("--waits needs one line: owner, team, agent or a machine name")
     if (cmd !== "block") die(`--waits goes only with block, not with ${cmd}`)
+    // The three words are written in lower case: readers compare them as words, and `Team` read as a machine name
+    // once. A machine name stays as given.
+    const word = waitsArg.toLowerCase()
+    if (["owner", "team", "agent"].includes(word)) waitsArg = word
 }
 if (epicArg !== null && cmd !== "migrate") die(`--epic goes only with migrate, not with ${cmd}`)
 if ((contextsArg && cmd !== "mark") || (shaArg !== null && cmd !== "mark" && cmd !== "evidence"))
