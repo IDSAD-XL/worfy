@@ -2,10 +2,11 @@
 // Results, a row of In work and a Card's details in the panel show. An Evidence screenshot shows in the theme of worfy
 // (its dark shot when the system is dark), a clip its first frame with ▶. A Card shows its picture of worfy's theme
 // (ticket 07): while there is none, a drawn tile — the icon of its kind and its title — under the page the picture is
-// taken from (CardSnapshot.tsx); after two failures, the drawn tile alone. A prototype's picture is not taken yet
+// taken from (CardSnapshot.tsx); after a change of its data alone, its last picture of the same files under that page;
+// after two failures, the drawn tile alone. A prototype's picture is not taken yet
 // (ticket 08): a drawn tile. A window of a Linked machine gets no pictures: «Preview on the other Machine».
 import { useSyncExternalStore, useState } from 'react'
-import { cardPictureUrl, type PictureTheme } from '../../shared/images'
+import { CARD_PICTURE_FILE_PATTERN, cardPictureUrl, type PictureTheme } from '../../shared/images'
 import type { Result } from '../../shared/results/result'
 import { evidenceFileAt } from '../../shared/workflow/evidence'
 import { CardSnapshot } from './CardSnapshot'
@@ -66,18 +67,24 @@ export function ResultPicture({ projectId, result }: { projectId: string; result
   if (image.status === 'picture') {
     const name = theme === 'dark' ? image.dark : image.light
     const src = name === null || broken ? null : cardPictureUrl(projectId, name)
+    // The picture kept may be of older data of the same files (main shows it until the new one is taken).
+    const current = name !== null && CARD_PICTURE_FILE_PATTERN.exec(name)?.[2] === image.stamp
+    // No picture of this version in this theme yet: the page it is taken from, over the drawn tile or the older picture.
+    const snapshot = image.gaveUp || current || result.open.kind !== 'card' ? null : <CardSnapshot projectId={projectId} cardId={result.open.cardId} stamp={image.stamp} theme={theme} />
     if (src !== null) {
       return (
-        <picture className="w-results__picture" data-testid="result-picture">
-          <img className="w-results__image" src={src} alt="" onError={() => setBroken(true)} />
-        </picture>
+        <>
+          <picture className="w-results__picture" data-testid="result-picture">
+            <img className="w-results__image" src={src} alt="" onError={() => setBroken(true)} />
+          </picture>
+          {snapshot}
+        </>
       )
     }
-    // No picture of this version in this theme yet: the drawn tile, and the page it is taken from while it is wanted.
     return (
       <>
         <Drawn result={result} />
-        {image.gaveUp || name !== null || result.open.kind !== 'card' ? null : <CardSnapshot projectId={projectId} cardId={result.open.cardId} stamp={image.stamp} theme={theme} />}
+        {snapshot}
       </>
     )
   }

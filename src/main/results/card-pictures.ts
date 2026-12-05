@@ -42,6 +42,11 @@ export const SNAPSHOT_LIMIT_MS = 6000
 export const SNAPSHOT_CAPTURE_RESERVE_MS = 500
 /** How long a page whose picture is over may take to go before the next one may start; then its renderer is stopped. */
 export const SNAPSHOT_RELEASE_MS = 1000
+/**
+ * The least time between two pictures of the same files in the same theme when only the Card's data changed: a Card
+ * that writes its data every second is taken again at most this often, and shows its last picture meanwhile.
+ */
+export const PICTURE_RETAKE_MS = 30_000
 /** Failures in a row, for the same files, after which the tile stays drawn until the files change. */
 export const SNAPSHOT_FAILURES = 2
 /** The size of a Card's page when no Node of the Canvas shows the Card: that of a new Card Node (CARD_SIZE). */
@@ -68,6 +73,21 @@ export function cardPictureStamp(changedAt: number, dataChangedAt: number | null
 /** The files part of a stamp: the failures are counted by it, so a change of the data alone does not try again. */
 const filesPart = (stamp: string): string => stamp.slice(0, 8)
 
+/**
+ * The kept picture of Card `cardId` in `theme` among `names` that shows the files of `stamp`: of `stamp` itself, else of
+ * the same files with older data; null when none. A new picture deletes the older ones (keep), so there is one at most.
+ */
+function keptOfFiles(names: readonly string[], cardId: string, stamp: string, theme: PictureTheme): string | null {
+  const exact = cardPictureName(cardId, stamp, theme)
+  if (names.includes(exact)) return exact
+  return (
+    names.find((name) => {
+      const match = CARD_PICTURE_FILE_PATTERN.exec(name)
+      return match !== null && match[1] === cardId && match[3] === theme && filesPart(match[2]!) === filesPart(stamp)
+    }) ?? null
+  )
+}
+
 /** The part of Electron's Session the snapshot partition needs. */
 export interface SnapshotSession {
   setPermissionRequestHandler(handler: (contents: unknown, permission: string, callback: (granted: boolean) => void) => void): void
@@ -76,6 +96,7 @@ export interface SnapshotSession {
   on(event: 'will-download', listener: (event: unknown, item: { cancel(): void }) => void): void
   protocol: { handle(scheme: string, handler: (request: Request) => Response | Promise<Response>): void }
   clearStorageData(): Promise<void>
+  setProxy(config: { mode: 'direct' }): Promise<void>
 }
 
 /** A picture as Electron's capturePage gives it. */
@@ -91,6 +112,7 @@ export interface SnapshotGuest {
   capturePage(): Promise<CapturedPicture>
   setWindowOpenHandler(handler: () => { action: 'deny' }): void
   setAudioMuted(muted: boolean): void
+  setWebRTCIPHandlingPolicy(policy: 'disable_non_proxied_udp'): void
   forcefullyCrashRenderer(): void
   on(event: 'will-frame-navigate' | 'will-navigate', listener: (details: { url: string; preventDefault(): void }) => void): void
   on(event: 'did-start-loading' | 'did-stop-loading' | 'destroyed', listener: () => void): void
@@ -120,10 +142,19 @@ export interface SnapshotTiming {
   limitMs: number
   reserveMs: number
   releaseMs: number
+  retakeMs: number
   now: () => number
 }
 
-const TIMING: SnapshotTiming = { settleMs: SNAPSHOT_SETTLE_MS, limitMs: SNAPSHOT_LIMIT_MS, reserveMs: SNAPSHOT_CAPTURE_RESERVE_MS, releaseMs: SNAPSHOT_RELEASE_MS, now: () => Date.now() }
+/** The times the app runs on. */
+export const SNAPSHOT_TIMING: Readonly<SnapshotTiming> = {
+  settleMs: SNAPSHOT_SETTLE_MS,
+  limitMs: SNAPSHOT_LIMIT_MS,
+  reserveMs: SNAPSHOT_CAPTURE_RESERVE_MS,
+  releaseMs: SNAPSHOT_RELEASE_MS,
+  retakeMs: PICTURE_RETAKE_MS,
+  now: () => Date.now(),
+}
 
 /** What the window asks: the picture of Card `cardId` at version `stamp` in `theme`. */
 export interface PictureRequest {
@@ -133,7 +164,11 @@ export interface PictureRequest {
   theme: PictureTheme
 }
 
-export type StartAnswer = { status: 'page'; token: string; partition: string; src: string; width: number; height: number } | { status: 'busy' } | { status: 'skip' }
+export type StartAnswer =
+  | { status: 'page'; token: string; partition: string; src: string; width: number; height: number }
+  | { status: 'busy' }
+  | { status: 'skip' }
+  | { status: 'later'; afterMs: number }
 
 /** One picture under way. */
 interface Job extends PictureRequest {
@@ -169,7 +204,7 @@ export class CardPictures {
     private readonly deps: CardPicturesDeps,
     paths: typeof nativePath = nativePath,
   ) {
-    this.timing = { ...TIMING, ...deps.timing }
+    this.timing = { ...SNAPSHOT_TIMING, ...deps.timing }
     this.paths = paths
   }
 
@@ -191,19 +226,17 @@ export class CardPictures {
   }
 
   /**
-   * The picture of each Card of the list: the version it must show and the files kept of that version. Pictures of a
-   * Card not in the list — gone, or in the trash — are deleted: they go with their Card.
+   * The picture of each Card of the list: the version it must show and the files kept of that Card's files — of this
+   * version, or of older data while the picture of the new data is not taken yet. Pictures of a Card not in the list —
+   * gone, or in the trash — are deleted: they go with their Card.
    */
   async images(projectId: string, cards: readonly CardVersion[]): Promise<Map<string, PictureImage>> {
     const dir = this.dir(projectId)
-    const names = new Set(await readdir(dir).catch(() => [] as string[]))
+    const names = await readdir(dir).catch(() => [] as string[])
     const images = new Map<string, PictureImage>()
     for (const card of cards) {
       const stamp = cardPictureStamp(card.changedAt, card.dataChangedAt)
-      const kept = (theme: PictureTheme): string | null => {
-        const name = cardPictureName(card.cardId, stamp, theme)
-        return names.has(name) ? name : null
-      }
+      const kept = (theme: PictureTheme): string | null => keptOfFiles(names, card.cardId, stamp, theme)
       images.set(card.cardId, { status: 'picture', stamp, light: kept('light'), dark: kept('dark'), gaveUp: this.gaveUp(projectId, card.cardId, stamp) })
     }
     const stale = [...names].filter((name) => {
@@ -228,7 +261,8 @@ export class CardPictures {
   /**
    * Starts the picture the window asks for: `skip` when there is none to take — the window is not on screen, the theme
    * or the version is not the one main sees now, the Card gave up or its picture is kept — `busy` while another is under
-   * way, `page` with the address of the page otherwise.
+   * way, `later` while the picture of the same files with older data is younger than PICTURE_RETAKE_MS (ask again after
+   * `afterMs`), `page` with the address of the page otherwise.
    */
   async start(request: PictureRequest, shown: boolean): Promise<StartAnswer> {
     if (!shown || !PICTURE_STAMP_PATTERN.test(request.stamp) || !PICTURE_THEMES.includes(request.theme) || request.theme !== this.deps.theme()) return { status: 'skip' }
@@ -254,14 +288,21 @@ export class CardPictures {
       const changedAt = await this.deps.changedAt(request.projectId, request.cardId)
       const dataChangedAt = await this.dataChangedAt(request.projectId, request.cardId)
       const stamp = changedAt === null ? null : cardPictureStamp(changedAt, dataChangedAt)
-      const name = cardPictureName(request.cardId, request.stamp, request.theme)
-      const kept = await lstat(this.paths.join(this.dir(request.projectId), name)).then(
-        () => true,
-        () => false,
-      )
-      if (stamp === null || stamp !== request.stamp || kept || this.gaveUp(request.projectId, request.cardId, stamp)) {
+      const dir = this.dir(request.projectId)
+      const kept = keptOfFiles(await readdir(dir).catch(() => [] as string[]), request.cardId, request.stamp, request.theme)
+      if (stamp === null || stamp !== request.stamp || kept === cardPictureName(request.cardId, request.stamp, request.theme) || this.gaveUp(request.projectId, request.cardId, stamp)) {
         this.job = null
         return { status: 'skip' }
+      }
+      // Only the data changed since the kept picture: taken again no sooner than PICTURE_RETAKE_MS after it.
+      if (kept !== null) {
+        const keptAt = (await lstat(this.paths.join(dir, kept)).catch(() => null))?.mtimeMs ?? 0
+        // At most the whole interval: a file time a little ahead of the clock does not make it longer.
+        const afterMs = Math.min(this.timing.retakeMs, Math.ceil(keptAt + this.timing.retakeMs - this.timing.now()))
+        if (afterMs > 0) {
+          this.job = null
+          return { status: 'later', afterMs }
+        }
       }
       const session = this.guardSession()
       await session.clearStorageData()
@@ -319,6 +360,8 @@ export class CardPictures {
     if (guest.session !== this.deps.session()) return false
     guest.setWindowOpenHandler(() => ({ action: 'deny' }))
     guest.setAudioMuted(true)
+    // WebRTC is seen neither by the CSP nor by the request filter: no UDP but through a proxy, and the page has none.
+    guest.setWebRTCIPHandlingPolicy('disable_non_proxied_udp')
     const job = this.job
     const host = job === null ? null : `${job.cardId}.${job.page.projectLabel}`
     const stay = (details: { url: string; preventDefault(): void }): void => {
@@ -448,6 +491,8 @@ export class CardPictures {
     session.setPermissionCheckHandler(() => false)
     session.webRequest.onBeforeRequest((details, callback) => callback({ cancel: !snapshotRequestAllowed(details.url) }))
     session.on('will-download', (_event, item) => item.cancel())
+    // No proxy: so WebRTC, which may only send UDP through one (guestCreated), sends none.
+    void session.setProxy({ mode: 'direct' }).catch(() => undefined)
     session.protocol.handle(CARD_SCHEME, createSnapshotCardHandler(() => this.page()))
     this.guarded = true
     return session

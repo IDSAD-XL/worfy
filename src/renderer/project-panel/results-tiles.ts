@@ -45,12 +45,13 @@ export function ticketPicture(results: readonly Result[], epic: string, num: num
 }
 
 /**
- * The React key of a Result's picture: its id and the commit of its file — for a Card, the version and the files of its
- * pictures. Another Result, or the same one from a new commit or version, is a new picture, and one that failed to load
- * before is tried again (ResultPicture.tsx).
+ * The React key of a Result's picture: its id and the commit of its file — for a Card, the files of its pictures, not
+ * its version: a Card whose data changes keeps the page of a picture under way (CardSnapshot.tsx). Another Result, or the
+ * same one from a new commit or a new picture, is a new picture, and one that failed to load before is tried again
+ * (ResultPicture.tsx).
  */
 export const pictureKey = (result: Result): string =>
-  `${result.id}@${result.image.status === 'evidence' ? (result.image.commit ?? '') : result.image.status === 'picture' ? `${result.image.stamp}:${result.image.light ?? ''}:${result.image.dark ?? ''}` : result.image.reason}`
+  `${result.id}@${result.image.status === 'evidence' ? (result.image.commit ?? '') : result.image.status === 'picture' ? `${result.image.light ?? ''}:${result.image.dark ?? ''}` : result.image.reason}`
 
 /** The kind of a Result in words, as a tile and a screen reader say it. */
 export const KIND_LABELS: Readonly<Record<ResultKind, string>> = { card: 'Card', prototype: 'Prototype', screenshot: 'Screenshot', clip: 'Clip', story: 'Code story' }

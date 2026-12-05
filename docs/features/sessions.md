@@ -492,8 +492,11 @@ Card goes to another of its pages; `data.get` and `workflow.get` answer, `data.s
 `ask` answers "canceled" with no dialog; its storage is its own and is wiped after the picture; it gets neither the
 mouse nor the keys, and opens no window, dialog or download. Menus, toasts and tooltips over the tile are not on the
 picture. A change of the Card's files or data, or of worfy's theme, takes it again, one picture for each theme; after
-two failures in a row the tile stays drawn until the Card's files change. The pictures are kept in the Project's data
-folder (`card-pictures`), never in the repository, and go with their Card; only this Machine shows them. When nothing with a picture came in the last 7 days, no tiles show: the heading with "View all"
+two failures in a row the tile stays drawn until the Card's files change. A change of the data alone does not stop a
+picture under way: the tile keeps showing the last picture of the same files and takes the new one at most once every
+30 s. The pictures are kept in the Project's data folder (`card-pictures`), never in the repository, and go with their
+Card; only this Machine shows them. Removing a Project from worfy keeps its data folder, so its pictures stay there with
+the rest of its data. When nothing with a picture came in the last 7 days, no tiles show: the heading with "View all"
 stays, and so does the line of Code stories. Under the tiles, "N Code stories since yesterday →" counts the Code stories
 from the start of yesterday, and is gone when there are none. "View all" opens the Library with every kind; the line
 opens it on Code stories only; the Command palette's "Library" opens it from any view, the Canvas too. The Library is a

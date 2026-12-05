@@ -9,7 +9,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { SNAPSHOT_PARTITION } from '../../src/main/browser/attach-policy'
-import { CardPictures, cardPictureStamp, snapshotNavigationAllowed, snapshotRequestAllowed, type CapturedPicture, type CardPicturesDeps, type SnapshotGuest, type SnapshotSession } from '../../src/main/results/card-pictures'
+import { CardPictures, cardPictureStamp, PICTURE_RETAKE_MS, SNAPSHOT_LIMIT_MS, SNAPSHOT_SETTLE_MS, SNAPSHOT_TIMING, snapshotNavigationAllowed, snapshotRequestAllowed, type CapturedPicture, type CardPicturesDeps, type SnapshotGuest, type SnapshotSession } from '../../src/main/results/card-pictures'
 import { newestChange } from '../../src/main/results/sources'
 import { cardPictureName, cardPictureUrl, type PictureTheme } from '../../src/shared/images'
 import { removeTestTree } from '../remove'
@@ -27,6 +27,7 @@ interface FakeSession extends SnapshotSession {
   filter: ((details: { url: string }, callback: (response: { cancel: boolean }) => void) => void) | null
   download: ((event: unknown, item: { cancel(): void }) => void) | null
   handler: ((request: Request) => Response | Promise<Response>) | null
+  proxy: string | null
 }
 
 function fakeSession(): FakeSession {
@@ -42,6 +43,11 @@ function fakeSession(): FakeSession {
     webRequest: { onBeforeRequest: (listener) => (session.filter = listener) },
     on: (_event, listener) => (session.download = listener),
     protocol: { handle: (_scheme, handler) => (session.handler = handler) },
+    proxy: null,
+    setProxy: (config) => {
+      session.proxy = config.mode
+      return Promise.resolve()
+    },
     clearStorageData: () => {
       session.cleared += 1
       return Promise.resolve()
@@ -54,6 +60,7 @@ interface FakeGuest extends SnapshotGuest {
   emit(event: string, ...args: unknown[]): void
   destroy(): void
   crashed: number
+  webrtc: string | null
   open: (() => { action: 'deny' }) | null
   navigate(url: string): boolean
 }
@@ -69,6 +76,8 @@ function fakeGuest(session: unknown, capture: () => Promise<CapturedPicture>): F
     capturePage: capture,
     setWindowOpenHandler: (handler) => (guest.open = handler),
     setAudioMuted: () => undefined,
+    webrtc: null,
+    setWebRTCIPHandlingPolicy: (policy: string) => (guest.webrtc = policy),
     forcefullyCrashRenderer: () => (guest.crashed += 1),
     on: (event: string, listener: Listener) => listeners.set(event, [...(listeners.get(event) ?? []), listener]),
     emit: (event, ...args) => {
@@ -119,7 +128,7 @@ function snapshotTree(dir: string): Record<string, string> {
   return files
 }
 
-const TIMING = { settleMs: 40, limitMs: 400, reserveMs: 60, releaseMs: 60 }
+const TIMING = { settleMs: 40, limitMs: 400, reserveMs: 60, releaseMs: 60, retakeMs: 300 }
 
 function make(overrides: Partial<CardPicturesDeps> = {}): CardPictures {
   // This test's session: a picture of an earlier test that ends late clears its own.
@@ -275,8 +284,9 @@ describe('the picture: after load and 1.5 s of quiet, by the limit at the latest
     expect(await first.taken).toBe(true)
     first.guest.destroy()
     const oldStamp = await stampOf('c1')
-    writeFileSync(dataFile('c1'), JSON.stringify({ n: 2 }))
-    utimesSync(dataFile('c1'), new Date(), new Date(Date.now() + 5000))
+    // A change of the files: taken again at once (a change of the data alone waits, see below).
+    writeFileSync(cardFile('c1'), '<!doctype html><title>c1</title><p>two</p>')
+    utimesSync(cardFile('c1'), new Date(), new Date(Date.now() + 5000))
     theme = 'dark'
     const dark = await takeWith('c1', () => Promise.resolve(picture()))
     expect(await dark.taken).toBe(true)
@@ -303,11 +313,14 @@ describe('taken again when the files, the data or the theme change; two failures
     utimesSync(dataFile('c1'), new Date(), new Date(Date.now() + 10_000))
     const afterData = (await pictures.images(PROJECT, [await versionOf('c1')])).get('c1')!
     expect(afterData.stamp).not.toBe(before.stamp)
-    expect(afterData.light).toBeNull()
+    // A change of the data alone: the picture of the same files stays shown until the new one is taken.
+    expect(afterData.light).toBe(before.light)
     writeFileSync(join(cardsDir, 'c1', 'app.js'), 'console.log(1)')
     utimesSync(join(cardsDir, 'c1', 'app.js'), new Date(), new Date(Date.now() + 20_000))
     const afterFiles = (await pictures.images(PROJECT, [await versionOf('c1')])).get('c1')!
     expect(afterFiles.stamp.slice(0, 8)).not.toBe(afterData.stamp.slice(0, 8))
+    // A change of the files: the picture of the old files is not shown.
+    expect(afterFiles.light).toBeNull()
     // The theme: each has its own picture, so a picture of the other theme is missing until it is taken.
     expect(afterFiles.dark).toBeNull()
   })
@@ -330,6 +343,41 @@ describe('taken again when the files, the data or the theme change; two failures
     expect((await pictures.images(PROJECT, [await versionOf('c1')])).get('c1')!.gaveUp).toBe(false)
     const again = await takeWith('c1', () => Promise.resolve(picture()))
     expect(await again.taken).toBe(true)
+  })
+
+  it('a change of the data while the picture is under way does not end it: the picture is kept under the version it started', async () => {
+    const stamp = await stampOf('c1')
+    let shoot: (value: CapturedPicture) => void = () => undefined
+    const attempt = await takeWith('c1', () => new Promise<CapturedPicture>((resolve) => (shoot = resolve)))
+    writeFileSync(dataFile('c1'), JSON.stringify({ n: 2 }))
+    utimesSync(dataFile('c1'), new Date(), new Date(Date.now() + 10_000))
+    await new Promise((resolve) => setTimeout(resolve, TIMING.settleMs * 2))
+    shoot(picture())
+    expect(await attempt.taken).toBe(true)
+    expect(listPictures()).toEqual([cardPictureName('c1', stamp, 'light')])
+  })
+
+  it('a change of the data alone is taken again no sooner than the re-take interval after the last picture (`later`)', async () => {
+    const first = await takeWith('c1', () => Promise.resolve(picture()))
+    expect(await first.taken).toBe(true)
+    first.guest.destroy()
+    writeFileSync(dataFile('c1'), JSON.stringify({ n: 2 }))
+    utimesSync(dataFile('c1'), new Date(), new Date(Date.now() + 10_000))
+    const stamp = await stampOf('c1')
+    const soon = await pictures.start({ projectId: PROJECT, cardId: 'c1', stamp, theme }, true)
+    if (soon.status !== 'later') throw new Error(`not later: ${soon.status}`)
+    expect(soon.afterMs).toBeGreaterThan(0)
+    expect(soon.afterMs).toBeLessThanOrEqual(TIMING.retakeMs)
+    expect(pictures.expectedSrc()).toBeNull()
+    // The other theme has no picture of these files yet: it is not held back.
+    theme = 'dark'
+    expect((await pictures.start({ projectId: PROJECT, cardId: 'c1', stamp, theme: 'dark' }, true)).status).toBe('page')
+    theme = 'light'
+    await new Promise((resolve) => setTimeout(resolve, TIMING.limitMs + TIMING.releaseMs))
+    await new Promise((resolve) => setTimeout(resolve, soon.afterMs))
+    const again = await takeWith('c1', () => Promise.resolve(picture()))
+    expect(await again.taken).toBe(true)
+    expect(listPictures()).toEqual([cardPictureName('c1', stamp, 'light')])
   })
 
   it('a page that goes before its picture — the tile left the screen — is no failure of the Card', async () => {
@@ -384,6 +432,12 @@ describe('the rights of the snapshot page (Q58)', () => {
     const item = { cancel: vi.fn() }
     session.download!({}, item)
     expect(item.cancel).toHaveBeenCalledTimes(1)
+  })
+
+  it('no WebRTC past the CSP and the request filter, which do not see it: UDP only through a proxy, and there is none', async () => {
+    const { guest } = await takeWith('c1', () => new Promise<CapturedPicture>(() => undefined))
+    expect(guest.webrtc).toBe('disable_non_proxied_udp')
+    expect(session.proxy).toBe('direct')
   })
 
   it('its storage lives until the picture ends: cleared before the page comes and after it goes', async () => {
@@ -442,5 +496,15 @@ describe('the rights of the snapshot page (Q58)', () => {
     expect(snapshotTree(cardsDir)).toEqual(cards)
     expect(snapshotTree(join(dataDir, 'card-data'))).toEqual(data)
     expect(readdirSync(dataDir).sort()).toEqual(['card-data', 'card-pictures', 'cards'])
+  })
+})
+
+describe('the limits the ticket names, as the app runs them', () => {
+  it('1.5 s of quiet, 6 s at most with 0.5 s of it for the capture, a re-take for the data no sooner than 30 s', () => {
+    expect(SNAPSHOT_SETTLE_MS).toBe(1500)
+    expect(SNAPSHOT_LIMIT_MS).toBe(6000)
+    expect(PICTURE_RETAKE_MS).toBe(30_000)
+    // The engine of the app runs on these, not on numbers of its own.
+    expect(SNAPSHOT_TIMING).toMatchObject({ settleMs: 1500, limitMs: 6000, reserveMs: 500, retakeMs: 30_000 })
   })
 })

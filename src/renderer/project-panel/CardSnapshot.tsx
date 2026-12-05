@@ -10,7 +10,7 @@
 import { createElement, useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react'
 import type { PictureTheme } from '../../shared/images'
 import { invoke } from '../ipc'
-import { snapshotKey, turnOver, useSnapshotQueue, wantPicture } from './card-snapshots'
+import { forgetSkips, snapshotSlot, turnOver, useSnapshotQueue, versionIs, versionOf, wantPicture } from './card-snapshots'
 
 /** How long a tile whose page main answered `busy` waits before it asks again. */
 export const BUSY_RETRY_MS = 1000
@@ -20,7 +20,12 @@ function useOnScreen(ref: RefObject<HTMLElement | null>): boolean {
   const [inView, setInView] = useState(() => typeof IntersectionObserver !== 'function')
   const [shown, setShown] = useState(() => document.visibilityState !== 'hidden')
   useEffect(() => {
-    const changed = (): void => setShown(document.visibilityState !== 'hidden')
+    const changed = (): void => {
+      const visible = document.visibilityState !== 'hidden'
+      // A `skip` may have come while the window was not shown: shown again, it is asked again.
+      if (visible) forgetSkips()
+      setShown(visible)
+    }
     document.addEventListener('visibilitychange', changed)
     return () => document.removeEventListener('visibilitychange', changed)
   }, [])
@@ -52,28 +57,37 @@ export interface CardSnapshotProps {
 
 /** Wants the picture of a Card while it is on screen, and on its turn draws the page it is taken from. */
 export function CardSnapshot({ projectId, cardId, stamp, theme }: CardSnapshotProps) {
-  const key = snapshotKey(projectId, cardId, stamp, theme)
+  // The slot holds the Card's files and the theme: a change of its data alone keeps the page of a picture under way.
+  const slot = snapshotSlot(projectId, cardId, stamp, theme)
   const holder = useRef<HTMLSpanElement>(null)
   const onScreen = useOnScreen(holder)
-  const turn = useSnapshotQueue((state) => state.turn === key)
+  const round = useSnapshotQueue((state) => (state.turn === slot ? state.round : null))
   const [page, setPage] = useState<SnapshotPage | null>(null)
   const [scale, setScale] = useState(1)
+
+  // Before the want: the queue gives a slot the turn only once it knows the version.
+  useEffect(() => {
+    versionIs(slot, stamp)
+  }, [slot, stamp])
 
   useEffect(() => {
     if (!onScreen) return
     // The function that takes the want back is the cleanup.
-    return wantPicture(key)
-  }, [onScreen, key])
+    return wantPicture(slot)
+  }, [onScreen, slot])
 
   useEffect(() => {
-    if (!turn) return
+    if (round === null) return
+    // The version of this turn: the one the slot must show when it starts; later changes are the next turn's.
+    const version = versionOf(slot)
+    if (version === null) return
     let live = true
     let retry: ReturnType<typeof setTimeout> | undefined
     const run = async (): Promise<void> => {
-      const started = await invoke('results.picture.start', { projectId, cardId, stamp, theme })
+      const started = await invoke('results.picture.start', { projectId, cardId, stamp: version, theme })
       if (!live) return
       if (!started.ok) {
-        turnOver(key, 'not-taken')
+        turnOver(slot, version, { outcome: 'not-taken' })
         return
       }
       const answer = started.value
@@ -82,14 +96,18 @@ export function CardSnapshot({ projectId, cardId, stamp, theme }: CardSnapshotPr
         return
       }
       if (answer.status === 'skip') {
-        turnOver(key, 'skip')
+        turnOver(slot, version, { outcome: 'skip' })
+        return
+      }
+      if (answer.status === 'later') {
+        turnOver(slot, version, { outcome: 'later', afterMs: answer.afterMs })
         return
       }
       setPage(answer)
       const waited = await invoke('results.picture.wait', { token: answer.token })
       if (!live) return
       setPage(null)
-      turnOver(key, waited.ok && waited.value.taken ? 'taken' : 'not-taken')
+      turnOver(slot, version, { outcome: waited.ok && waited.value.taken ? 'taken' : 'not-taken' })
     }
     void run()
     return () => {
@@ -98,7 +116,7 @@ export function CardSnapshot({ projectId, cardId, stamp, theme }: CardSnapshotPr
       // The page goes with the turn: main sees it go and ends the picture.
       setPage(null)
     }
-  }, [turn, key, projectId, cardId, stamp, theme])
+  }, [round, slot, projectId, cardId, theme])
 
   useLayoutEffect(() => {
     const box = holder.current

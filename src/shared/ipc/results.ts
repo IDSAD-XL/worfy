@@ -35,7 +35,8 @@ export const resultsChanged = eventChannel('results.changed', resultsStateSchema
  * on screen and the picture of its version (`stamp`) in the window's theme is missing. `page` — draw a <webview> on
  * `partition` at `src`, laid out at `width`×`height` and scaled into the tile, and wait with `results.picture.wait`;
  * `busy` — another picture is being taken, ask again later; `skip` — no picture to take now (the version or the theme
- * is not main's, the window is not on screen, the Card gave up, or is gone). Only a window of this Machine: the
+ * is not main's, the window is not on screen, the Card gave up, or is gone); `later` — only the Card's data changed since
+ * its last picture, which is too recent: ask again after `afterMs`. Only a window of this Machine: the
  * pictures stay on their own Machine (ADR-0120, point 6).
  */
 export const resultsPictureStart = invokeChannel(
@@ -45,6 +46,7 @@ export const resultsPictureStart = invokeChannel(
     z.object({ status: z.literal('page'), token: z.string().min(1), partition: z.string().min(1), src: z.string().min(1), width: z.number().int().positive(), height: z.number().int().positive() }),
     z.object({ status: z.literal('busy') }),
     z.object({ status: z.literal('skip') }),
+    z.object({ status: z.literal('later'), afterMs: z.number().int().positive() }),
   ]),
   'local',
 )

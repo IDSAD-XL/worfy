@@ -86,6 +86,10 @@ if (!snap) {
   try { alert('from a snapshot') } catch {}
   if (performance.now() - started > 500) bad.push('alert')
   try { if (confirm('from a snapshot') !== false) bad.push('confirm') } catch {}
+  try { if (prompt('from a snapshot', 'typed') !== null) bad.push('prompt') } catch {}
+  const printed = performance.now()
+  try { print() } catch {}
+  if (performance.now() - printed > 500) bad.push('print')
   try { if (window.open('https://example.com/') !== null) bad.push('open') } catch {}
   const link = document.createElement('a'); link.href = 'data:text/plain,probe'; link.download = 'probe.txt'; document.body.append(link); link.click()
   Promise.all(steps).then(() => location.assign('page2.html#' + encodeURIComponent(bad.join(','))))
@@ -108,8 +112,8 @@ within(fetch('https://example.com/after', { mode: 'no-cors', cache: 'no-store' }
 `,
 )
 
-/** A Card that hangs in an endless loop right after it paints. */
-const HANG = page('Hang', 'body{background:rgb(40,40,40)}', `document.body.dataset.ready = 'yes'; requestAnimationFrame(() => setTimeout(() => { for (;;) {} }, 200))`)
+/** A Card that hangs in an endless loop before its page has loaded: only the 6 s limit ends its picture. */
+const HANG = page('Hang', 'body{background:rgb(40,40,40)}', `for (;;) {}`)
 
 /** A Card that takes the focus every 100 ms, wherever it is shown. */
 const FOCUS = page('Focus', 'body{background:rgb(0,120,120)}input{margin:8px}', `const grab = document.getElementById('grab'); setInterval(() => grab.focus(), 100); document.body.dataset.ready = 'yes'`, '<input id="grab" aria-label="grab">')
@@ -234,14 +238,20 @@ test.describe('the picture of a Card on its tile', () => {
     )
     expect(canvasMarks).toEqual(['canvas', 'canvas'])
 
-    // The hung Card: its page goes by the 6 s limit (with room for the poll and a slow runner), and the window still
-    // answers. Two failures giving the drawn tile is a contract test (test/contract/card-pictures.test.ts): whether a
-    // hung page's picture fails or comes out is the engine's, not this test's.
+    // The hung Card never loads, so only the limit ends its picture: its page goes within 6 s of coming (it comes a
+    // moment after main starts the clock; the 500 ms are the poll of the locator and the answer to the window), twice —
+    // two failures — and then its tile stays drawn, and the window still answers.
     const hang = snapshotPage(window, 'hang')
-    await expect(hang).toHaveCount(1, { timeout: ms(20_000) })
-    const appeared = Date.now()
-    await expect(hang).toHaveCount(0, { timeout: ms(LIMIT_MS + 3000) })
-    expect(Date.now() - appeared).toBeLessThanOrEqual(ms(LIMIT_MS + 3000))
+    for (let attempt = 1; attempt <= 2; attempt += 1) {
+      await expect(hang, `page ${attempt} of the hung Card`).toHaveCount(1, { timeout: ms(20_000) })
+      const appeared = Date.now()
+      await expect(hang).toHaveCount(0, { timeout: ms(LIMIT_MS + 500) })
+      expect(Date.now() - appeared, `page ${attempt} of the hung Card went by the limit`).toBeLessThanOrEqual(ms(LIMIT_MS + 500))
+    }
+    await window.waitForTimeout(ms(2000))
+    await expect(hang, 'no third page after two failures').toHaveCount(0)
+    await expect(tile(window, 'hang').getByTestId('result-drawn')).toBeVisible()
+    expect(pictures().filter((name) => name.startsWith('hang.'))).toEqual([])
     await field(window).fill('still here')
     await expect(field(window)).toHaveValue('still here')
   })
