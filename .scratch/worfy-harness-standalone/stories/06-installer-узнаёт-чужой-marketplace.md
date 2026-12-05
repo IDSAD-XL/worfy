@@ -209,3 +209,55 @@ Code: `src/main/first-run/checks.ts:810-818` · key lines: 813, 815, 817
 3. Почему SHA канала GitHub больше не даёт строке Harness ошибку «cannot compare»?
    - Ответ: `refusal()` не берёт версию plugin-а, когда известен чужой источник, а состояние — `installed` с `source`.
    - Строки: `src/main/harness/install.ts:1037-1044`
+
+## 9. Что нашёл review и что осталось
+
+> VERIFIED
+>
+> Round 3, narrow (delta 103b60107..b6a2f81de). The med finding of round 2 is fixed: `docs/features/harness.md:137` quotes the line `src/main/harness/install.ts:715` writes (`kept … not replaced without the user's consent`). `src/main/update/harness-after-update.ts:100-104` changes one case only: a status `error` at step `plugin list` after an Update now returns `failed` with the toast (`:134`) instead of a silent `current`; the other outcomes go the old way (`:106-127`). The new case in `test/contract/update-harness.test.ts:260-271` checks `failed`, no install, the toast and restart.json marked used.
+>
+> Rounds 1-2 for the record: a foreign `worfy-harness` marketplace is never replaced silently (First run, Install, after an Update); claude runs without the app folder only when `known_marketplaces.json` names `worfy-harness`; all med mutants red.
+>
+> Commands on b6a2f81de: vitest on update-harness and update-harness-wiring — exit 0 (25/25); check-feature-docs — exit 0; story-check — exit 0.
+>
+> Review depth: medium — the ticket
+> Review tokens: 126669
+
+Code: `docs/features/harness.md:137-137` · key lines: 137
+
+```md
+  Replace` or `kept … not replaced without the user's consent`.
+```
+
+Code: `src/main/harness/install.ts:715-715` · key lines: 715
+
+```ts
+      console.info(agreed ? `[harness] replacing ${what} with this build's ${plan.to}: the user chose Replace` : `[harness] kept ${what}: not replaced without the user's consent`)
+```
+
+Code: `src/main/update/harness-after-update.ts:100-104` · key lines: 100
+
+```ts
+    if (before.state.kind === 'error' && before.state.step === 'plugin list') {
+      // Claude Code could not list its plugins: the Harness of this copy is not known to be there, and an
+      // install would read the same list first. A failure, with its toast, as the install's own would be.
+      outcome = 'failed'
+      console.warn(`[update] the Harness of ${record.version} was not installed after the ${record.action}`, before.state)
+```
+
+Code: `test/contract/update-harness.test.ts:260-271` · key lines: 260
+
+```ts
+  it('Claude Code cannot list its plugins at the start: failed with the toast, no install, restart.json taken', async () => {
+    await installedBefore(VA)
+    const record = restartRecord()
+    vi.spyOn(console, 'warn').mockImplementation(() => undefined)
+    sb.env.STUB_CLAUDE_FAIL = LIST
+    const { install, outcome, onChange } = await startWith(makeBundle(VB), VB)
+    expect(outcome).toBe('failed')
+    expect(install).not.toHaveBeenCalled()
+    expect(readUpdateState(stateFile()).harnessAfterUpdate).toBe('failed')
+    expect(onChange).toHaveBeenCalled()
+    expectTaken(record)
+  })
+```

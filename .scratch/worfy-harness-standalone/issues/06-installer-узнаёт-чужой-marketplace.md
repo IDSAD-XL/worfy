@@ -1,7 +1,8 @@
 # 06 — Installer приложения узнаёт чужой marketplace `worfy-harness`
 
 Type: task
-Status: claimed 2026-12-05T14:46Z
+Status: done 2026-12-05T17:35Z
+PR: #2681
 Blocked by: 01
 Source: [spec.md](../spec.md), «Ticket-ы», строка 06; «Решения по реализации» («Одно имя marketplace», «Версии в
 источнике нет» — случай «версия не из сборки приложения»); «Решения по test-ам» (unit test-ы на чужой marketplace);
@@ -39,13 +40,17 @@ Source: [spec.md](../spec.md), «Ticket-ы», строка 06; «Решения 
       Harness показывает выбор; запись в log есть.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/harness-foreign-marketplace.test.ts test/contract/harness-install.test.ts` exit 0 · mac - · 8de53645bb1bbf94923120bae99ebed6ac488196
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/harness-foreign-marketplace.test.ts test/contract/harness-install.test.ts test/contract/update-harness.test.ts` exit 0 · mac - · 762b869f0c5fc343824c80b56ab19c4a00dd287e
+  - evidence: review pass · PR #2681 · - - · b6a2f81de63361b9ace0e948d3435e76cd526e0d
 - [ ] Contract test: выбор «заменить» ставит локальный marketplace приложения; «оставить» ничего не меняет.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/harness-foreign-marketplace.test.ts test/contract/harness-install.test.ts` exit 0 · mac - · 8de53645bb1bbf94923120bae99ebed6ac488196
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/harness-foreign-marketplace.test.ts test/contract/harness-install.test.ts test/contract/update-harness.test.ts` exit 0 · mac - · 762b869f0c5fc343824c80b56ab19c4a00dd287e
+  - evidence: review pass · PR #2681 · - - · b6a2f81de63361b9ace0e948d3435e76cd526e0d
 - [ ] Unit test: версия-SHA канала GitHub не даёт строке Harness состояния сломанной установки.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/harness-foreign-marketplace.test.ts test/contract/harness-install.test.ts` exit 0 · mac - · 8de53645bb1bbf94923120bae99ebed6ac488196
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/harness-foreign-marketplace.test.ts test/contract/harness-install.test.ts test/contract/update-harness.test.ts` exit 0 · mac - · 762b869f0c5fc343824c80b56ab19c4a00dd287e
+  - evidence: review pass · PR #2681 · - - · b6a2f81de63361b9ace0e948d3435e76cd526e0d
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0; `ci-ok` зелёный на head PR.
+  - evidence: ci-check pass · https://github.com/IDSAD-XL/worfy/actions/runs/47544212398/job/145762517511 · ci - · b6a2f81de63361b9ace0e948d3435e76cd526e0d
 
 ## Итог
 
