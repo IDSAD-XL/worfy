@@ -102,6 +102,12 @@ Review r1 (`REJECTED`, две находки medium):
 - Находка low: test повторной раскладки того же Project-а без строки, со строкой и снова без — красный, если ключ кэша
   кадра (`cardsKey` в `sources/epics.ts`) не учитывает `agentLines`.
 
+Красный CI на land (windows-e2e): `test/e2e/ship-ticket.spec.ts` «Ship ticket puts the Session right of the Epic
+frames' column…» ждал кадр Epic-а той же высоты после Ship ticket, а карточка 07 теперь получает строку статуса
+Session — кадр выше ровно на `AGENT_LINE` (20 px). Смысл test-а — колонка не сдвинулась (ADR-0032): x, y и ширина
+сравниваются как раньше, высота — как прежняя плюс `AGENT_LINE`, не «любая». Другие e2e, где кадр или карточка
+меряются после старта Session, не нашлись.
+
 Решено по ходу, где Ticket молчит или где он расходится с кодом:
 
 - **Файлы вне «Где в коде».** Новый модуль `src/renderer/canvas/ticket-agent-line.ts`; высоту карточки на Canvas
