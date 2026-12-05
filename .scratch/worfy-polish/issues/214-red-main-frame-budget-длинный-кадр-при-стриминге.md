@@ -64,8 +64,10 @@ contract test, 469635698 — панель Needs you). Сценарий расш�
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/frame-budget.test.ts` exit 0 (33 tests; judgeFrames still red past 200 ms, the diff leaves FRAME_BUDGET and test.setTimeout alone) · mac - · 2e01b6524
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/frame-budget.test.ts` exit 0 (36 tests; judgeFrames still red past 200 ms, the diff leaves FRAME_BUDGET and test.setTimeout alone) · mac - · 58237c7af
   - evidence: review pass · PR #2680 · - - · 862aef219cb313976e15d40c884175489d71a564
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/frame-budget.test.ts` exit 0 (41 tests; FRAME_BUDGET, judgeFrames and test.setTimeout unchanged by the diff) · mac - · e8741465c872cfcd6d5c0615dbcca20330b01f55
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0; `ci-ok` зелёный на head PR.
   - evidence: ci-check pass · https://github.com/IDSAD-XL/worfy/actions/runs/47537989955/job/145732627560 · ci - · 862aef219cb313976e15d40c884175489d71a564
+  - evidence: gate pass · `gate fast` exit 0 · mac - · e8741465c872cfcd6d5c0615dbcca20330b01f55
 
 ## Итог
 
@@ -113,3 +115,40 @@ CI run этой строкой назовёт виновника. Код стр�
 
 **Что ещё неизвестно.** Сама причина. Нужен один CI run с этими строками на красном кадре. После него — исправление
 (пункт 2) и, если строки укажут на renderer, unit test на исправленное место.
+
+### Второй PR: красный run 47560449178 и запись CPU процессов
+
+**Что показал красный run.** Push run 47560449178 (80c5e7b1c), job `macos-e2e (1/3)`, test упал в попытке и в retry:
+streaming max 332.2 ms, p99 134.3 ms, machine speed 82.1 ms. В двух попытках 17 строк `slow frame` (100–332 ms, во всех
+трёх частях). В них 25 long animation frame-ов renderer-а: у 24 blocking 0 ms, у одного 19 ms; render не больше 25 ms;
+script-а нет ни в одном. В main блоков больше 200 ms нет. События в этих кадрах: чаще никаких, иначе
+`sessions.changed (sent)` и `agent.event`; `claudeHome.subagentsPushed (sent)` нет ни в одном медленном кадре. Кроме того,
+в retry пустой Canvas без стриминга (`empty 3`) дал кадр 141.2 ms.
+
+**Что из этого следует.** blocking long animation frame-а — сумма того, на сколько каждая задача потока renderer-а в этом
+кадре длиннее 50 ms (render прибавляется к самой длинной). blocking 0 ms значит, что ни одна задача потока не шла 50 ms и
+дольше. Пауза сборки мусора этого потока идёт внутри задачи (внутри script-а или своей задачей V8), поэтому пауза на
+130–330 ms дала бы blocking больше 0. Значит, длинный кадр не от script-а и не от сборки мусора в потоке renderer-а:
+поток почти всё время кадра ждал. Main тоже не держал кадр 200 ms и больше. Остаются процессы и потоки, которых запись не
+видела: процесс GPU (композиция и растеризация, на виртуальной машине runner-а возможно программная), поток compositor-а
+или растеризации renderer-а, либо кадр просто не запросили (источник кадров runner-а). Кадр 141.2 ms на пустом Canvas
+говорит о том же: такой кадр бывает и без данных heavy-user fixture.
+
+Гипотеза о сборке мусора из-за ответа о Subagent-ах (около 2.4 MB раз в секунду, по словам Orchestrator-а до 40 MB) этими
+данными не подтверждается: blocking 0 ms и ни одного `claudeHome.subagentsPushed` в медленных кадрах. Перевод этого ответа
+на patch-и — PR #2700 (worfy-polish 216). Он уменьшает работу renderer-а, но по этим данным длинный кадр не убирает.
+
+**Что добавляет PR.** Пока идёт streaming run, main раз в 100 ms (`CPU_SAMPLE_MS`) берёт `app.getAppMetrics()` и
+запоминает накопленное время CPU каждого процесса (`cumulativeCPUUsage`, не `percentCPUUsage`: его сбрасывает любой
+другой вызов, например индикатор памяти). Строка медленного кадра получает часть
+`cpu over the <N> ms around it: gpu …%, renderer …%, main …%, utility …%` — доля одного ядра у каждого вида процесса между
+последним замером до кадра и первым после него. Одна строка `[frames] gpu feature status: …` печатает
+`app.getGPUFeatureStatus()`: композиция и растеризация на GPU или программные. Как читать следующий красный run: процесс
+GPU около 100 % — кадр ждал GPU; renderer заметно занят при пустом потоке renderer-а — compositor или растеризация в
+renderer-е; все низкие — кадр не запросили, это runner. Код — `test/e2e/frame-budget.ts` (`watchCpuInMain`, `cpuInMain`,
+`cpuIn`, `gpuStatusLine`), вызов — `test/e2e/frame-budget.spec.ts`, unit test-ы — `test/unit/frame-budget.test.ts`,
+красные до правки; три мутанта (выбор замера до кадра, `setInterval`, процесс без замера до кадра) убиты.
+
+Пункт 2 (исправление в коде) не сделан: исправлять в renderer-е нечего, пока не названо, чего ждал кадр. Бюджет 200 ms,
+судья кадров и timeout-ы не менялись. Записи в `test/perf/known/frames/` нет. Ticket остаётся открытым до следующего
+красного run-а с этими строками.
