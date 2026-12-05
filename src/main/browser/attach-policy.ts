@@ -5,6 +5,10 @@
 // stays on, and no insecure content, Blink or experimental features, plugins or nested <webview>s. main runs it in `will-attach-webview` (installWebPolicy,
 // src/main/window.ts) and destroys the guest when it refuses.
 //
+// The one other <webview> is the page a Card's picture is taken from (ADR-0121; ADR-0078, Amendment of 2026-12-06):
+// the same walls, on the in-memory snapshot partition, and only with the address main awaits for the picture under way
+// (snapshotAttachRefusal).
+//
 // A pure function of what Electron hands to the event, so it is tested without Electron.
 
 /** The preferences of `will-attach-webview` the check reads: Electron's WebPreferences, as far as they matter here. */

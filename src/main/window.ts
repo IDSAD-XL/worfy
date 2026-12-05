@@ -367,6 +367,11 @@ export function allowSignInNavigation(contents: WebContents): void {
  * the request is not the page's own (browserWindowOpenHandler). It gets no permission: the
  * session of its partition is guarded when the <webview> is allowed to attach, before the page
  * exists, and the session of any guest again when the guest is created.
+ *
+ * The page a Card's picture is taken from (ADR-0121) is the other <webview>: it attaches on the
+ * snapshot partition only with the address of the picture under way (snapshotAttachRefusal), with
+ * dialogs off, and its guest is guarded by the picture engine (results/card-pictures.ts) — not by
+ * the Browser rules, the CDP control or the Open bar: it is not a Browser.
  * Runs once, after the app is ready, before the first window.
  */
 export function installWebPolicy(isAppUrl: (url: string) => boolean, browserPartitions: () => readonly string[] = () => []): void {

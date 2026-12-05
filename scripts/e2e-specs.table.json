@@ -144,9 +144,10 @@
         "test/e2e/layers-menu.spec.ts",
         "test/e2e/layers-popover.spec.ts",
         "test/e2e/linked-browser.spec.ts",
-        "test/e2e/orchestrator-start.spec.ts"
+        "test/e2e/orchestrator-start.spec.ts",
+        "test/e2e/results-card-picture.spec.ts"
       ],
-      "why": "The Browser node and its layer: web pages in the app, seen by the browser* specs, linked-browser.spec.ts, controls.spec.ts (a Browser node among the controls), layers-menu.spec.ts (the «Choose a profile» menu of a Browser node) and layers-popover.spec.ts (a press inside a Browser page closes a popover). Left out: read-only.ts (ipc/layout.ts), cdp.ts and origins.ts (the MCP server of every agent session), shared/browser/* and renderer browser-frame.ts and profiles.ts (the menu that creates nodes, create-items.ts)."
+      "why": "The Browser node and its layer: web pages in the app, seen by the browser* specs, linked-browser.spec.ts, controls.spec.ts (a Browser node among the controls), layers-menu.spec.ts (the «Choose a profile» menu of a Browser node) and layers-popover.spec.ts (a press inside a Browser page closes a popover); results-card-picture.spec.ts attaches the <webview> of a Card's picture through attach-policy.ts (worfy-results ticket 07). Left out: read-only.ts (ipc/layout.ts), cdp.ts and origins.ts (the MCP server of every agent session), shared/browser/* and renderer browser-frame.ts and profiles.ts (the menu that creates nodes, create-items.ts)."
     },
     {
       "paths": [
@@ -305,6 +306,16 @@
         "test/e2e/view-buttons.spec.ts"
       ],
       "why": "The scheduler of the Schedules and the scheduled run (worfy-schedules tickets 05, 06, 08): every app starts the scheduler (src/main/index.ts), which without a Schedule reads an empty list and sets no timer, and a run goes only at a date a Schedule has due or on Run now. schedules-missed.spec.ts keeps Schedules whose dates passed while worfy was closed — a catch-up run through run.ts to Done, and a Missed line with an Attention item; schedules.spec.ts makes a Schedule whose date comes while the app runs — a run on time to Done — and starts a Run now; schedules-linked.spec.ts and view-buttons.spec.ts keep Schedules with no date due, which the scheduler reads at the start. The timer, sleep, overlaps, 2 hours and three failures are covered by test/unit/schedule-scheduler.test.ts, the run by test/unit/schedule-run-outcome.test.ts and test/contract/schedule-worktree.test.ts. Left out: store.ts, limits.ts and approval.ts, which the schedules IPC and Settings of every app load."
+    },
+    {
+      "paths": [
+        "src/renderer/project-panel/CardSnapshot.tsx",
+        "src/renderer/project-panel/card-snapshots.ts"
+      ],
+      "specs": [
+        "test/e2e/results-card-picture.spec.ts"
+      ],
+      "why": "The page a Card's picture is taken from (worfy-results ticket 07, ADR-0121): a tile of Results draws it only for a Card whose picture is missing, and results-card-picture.spec.ts is the only spec file whose Project panel lists a Card; the queue and the tile are covered by test/unit/card-snapshot.test.tsx. Left out: src/main/results/card-pictures.ts, whose guard runs for every <webview> any window attaches (src/main/window.ts), the snapshot handler of src/main/cards/protocol.ts beside the Canvas one, and ResultPicture.tsx, which every tile of Results draws."
     }
   ]
 }
