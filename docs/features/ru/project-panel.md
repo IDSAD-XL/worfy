@@ -3,17 +3,17 @@
 > Перевод [английской версии](../project-panel.md), commit `same-pr`.
 
 Где открывается окно и что стоит рядом с разговором Orchestrator-а. Два Feature. **Старт окна** — вид, на котором
-открывается окно: разговор Orchestrator-а Project-а или Canvas. **Панель Project-а** (Project panel) стоит справа от этого
-разговора и отвечает на три вопроса о Project-е: что ждёт вас (Needs you), что сделала работа (Results) и что сейчас в
-работе (In work). **Просьба** (Ask) — одна вещь, которая сейчас ждёт вас в одном Project-е. Термины объяснены в
+открывается окно: разговор Orchestrator-а Project-а или Canvas. **Project panel** стоит справа от этого разговора и
+отвечает на три вопроса о Project-е: что ждёт вас (Needs you), что сделала работа (Results) и что сейчас в работе
+(In work). **Ask** — одна вещь, которая сейчас ждёт вас в одном Project-е. Термины объяснены в
 [Concepts](concepts.md); сам разговор — это Session view, он описан на странице [Sessions](sessions.md).
 
 ## Старт окна
 
 ### Behaviour
 
-**Вид, на котором открывается окно.** Окно открывается на разговоре Orchestrator-а активного Project-а, с панелью
-Project-а рядом, или на Canvas. Выбирает «Open worfy on» в Settings → General: Orchestrator, пока не изменено, или Canvas.
+**Вид, на котором открывается окно.** Окно открывается на разговоре Orchestrator-а активного Project-а, с Project panel
+рядом, или на Canvas. Выбирает «Open worfy on» в Settings → General: Orchestrator, пока не изменено, или Canvas.
 Выбор хранится на Machine и действует для следующего окна; уже открытые окна сохраняют свой вид. Canvas остаётся видом со
 своей View button ([App shell](app-shell.md#view-buttons)).
 
@@ -32,9 +32,9 @@ Project-а рядом, или на Canvas. Выбирает «Open worfy on» в
   шапки, на месте значка Session. Кнопка открывает разговор Orchestrator-а, как «Go to Orchestrator» палитры. Шапка уже
   1400 пикселей показывает одну стрелку; имя кнопки и её tooltip всё равно говорят, куда она ведёт. Окно Subagent-а
   вместо неё сохраняет свою стрелку назад к родителю.
-- «N need you» на карточке Project-а в sidebar открывает этот Project, затем разговор его Orchestrator-а с панелью на Work
-  ([App shell](app-shell.md#sidebar)).
-- Code story и вид Runs, открытые из разговора или из панели, по Esc возвращаются туда
+- «N need you» на карточке Project-а в sidebar открывает этот Project, затем разговор его Orchestrator-а с Project panel
+  на Work ([App shell](app-shell.md#sidebar)).
+- Code story и вид Runs, открытые из разговора или из Project panel, по Esc возвращаются туда
   ([Code stories](code-stories.md), [Flight Recorder](flight-recorder.md)). Esc в поле ввода разговора по-прежнему
   прерывает turn ([Sessions](sessions.md)).
 
@@ -68,32 +68,32 @@ Orchestrator-у).
 ### Behaviour
 
 **Где она стоит.** Справа от transcript-а Session стоит rail: Binding и Subagent-ы. У Orchestrator-а на его месте стоит
-панель Project-а, и ни у какой другой Session её нет; она появляется, когда Layout называет Node Orchestrator-ом.
+Project panel, и ни у какой другой Session её нет; она появляется, когда Layout называет Node Orchestrator-ом.
 
-- Ширина панели — 320 пикселей. Её левый край перетаскивает её от 320 до 640 пикселей, так же делают ← и → на этом крае;
-  двойной щелчок возвращает 320. Ширина хранится в настройках приложения на Machine, как ширина sidebar-а.
-- Разговору остаётся не меньше 360 пикселей. Когда места не хватает, панель сужается до 320 пикселей, а потом складывается
-  в полосу 40 пикселей у правого края окна, с числом просьб. Щелчок по полосе открывает панель поверх разговора, а Esc
-  снова её закрывает. При sidebar-е ширины по умолчанию окно шириной 1280 пикселей показывает панель целиком, а окно
-  шириной 800 — полосу.
+- Ширина Project panel — 320 пикселей. Её левый край перетаскивает её от 320 до 640 пикселей, так же делают ← и → на этом
+  крае; двойной щелчок возвращает 320. Ширина хранится в настройках приложения на Machine, как ширина sidebar-а.
+- Разговору остаётся не меньше 360 пикселей. Когда места не хватает, Project panel сужается до 320 пикселей, а потом
+  складывается в полосу 40 пикселей у правого края окна, с числом Ask-ов. Щелчок по полосе открывает Project panel поверх
+  разговора, а Esc снова её закрывает. При sidebar-е ширины по умолчанию окно шириной 1280 пикселей показывает Project
+  panel целиком, а окно шириной 800 — полосу.
 - Chevron справа от вкладок, «Collapse the Project panel», складывает её в полосу по выбору, и это тоже хранится на
   Machine; щелчок по полосе в окне, где хватает места, раскрывает её.
-- Toast-ы и Getting started стоят у правого края разговора, слева от панели, от полосы и от панели, открытой поверх
-  разговора, пока целый toast ещё помещается в окне ([Notifications](notifications.md)).
+- Toast-ы и Getting started стоят у правого края разговора, слева от Project panel, от полосы и от Project panel,
+  открытой поверх разговора, пока целый toast ещё помещается в окне ([Notifications](notifications.md)).
 
 **Вкладки.** Work, Context и Session; по ним ходят ← и →, когда фокус на вкладке. Рисуется только открытая вкладка.
-Панель открывается на Work; после окна Subagent-а она показывает вкладку, на которой её оставили, пока окно не
-перезагружено. Вкладка Work и полоса несут число просьб.
+Project panel открывается на Work; после окна Subagent-а она показывает вкладку, на которой её оставили, пока окно не
+перезагружено. Вкладка Work и полоса несут число Ask-ов.
 
 **Work** держит три раздела, Needs you, Results и In work, в этом порядке. Строка открывает свои подробности на месте
 разделов, с «← Work» назад. Results — то, что сделала работа, плитками, — описан на странице [Sessions](sessions.md).
 
 #### Needs you
 
-То, что ждёт вас в Project-е, по одной просьбе на строку, каждая начинается со своего глагола. Когда ничего не ждёт,
-раздела нет совсем. Просьбы, в порядке списка:
+То, что ждёт вас в Project-е, по одному Ask-у на строку, каждый начинается со своего глагола. Когда ничего не ждёт,
+раздела нет совсем. Ask-и, в порядке списка:
 
-| Глагол | Что ждёт | Что показывает просьба | Куда идёт ответ |
+| Глагол | Что ждёт | Что показывает Ask | Куда идёт ответ |
 |---|---|---|---|
 | Answer | Вопрос Session с вариантами | Вопрос, его варианты и «Other», по одному вопросу за раз | В эту Session |
 | Allow | Запрос разрешения Session | Команда или действие целиком, Allow, Deny и остальные варианты | В эту Session |
@@ -105,63 +105,63 @@ Orchestrator-у).
 | Resume | Schedule на паузе после трёх неудачных запусков | Его последняя ошибка, Resume | Вид Schedules |
 | Answer | Ticket группы Waits for you | Его `Blocked reason:`, поле, Open Ticket | Orchestrator-у, вашими словами |
 | Answer | Product Session кончила turn и ждёт | Её тема и первые строки её последнего сообщения | В эту Session, которую строка открывает |
-| Review | Pull request-ы групп Needs my review, Needs my answer и Needs a fix | Одна просьба на все, «N PRs need you» | Вид Pull requests |
+| Review | Pull request-ы групп Needs my review, Needs my answer и Needs a fix | Один Ask на все, «N PRs need you» | Вид Pull requests |
 | Review | Schedule ждёт Accept | Его имя, «Not accepted yet» или «Changed since the last Accept» | Вид Schedules |
-| Accept | Ready to check из Acceptance | Одна просьба на всю группу, «N checks are ready» | Вид Acceptance |
+| Accept | Ready to check из Acceptance | Один Ask на всю группу, «N checks are ready» | Вид Acceptance |
 
 Вопросы и запросы разрешения идут первыми, старшие первыми. Update first, Failed, In work и Older из
-[Acceptance](acceptance.md) — не просьбы.
+[Acceptance](acceptance.md) — не Ask-и.
 
-**Раскрыта одна просьба.** Из просьб, на которые отвечают в панели, раскрыта одна, а строка другой раскрывает её вместо
-раскрытой; остальные строки ведут к своему виду или к своей Session. Вопрос Session и её запрос разрешения раскрываются
-как собственная карточка Session, и отвечают на них так же, как в этой Session. Просьба самого Orchestrator-а — одна
-строка, и щелчок прокручивает разговор к её карточке, поэтому один вопрос никогда не рисуется на экране дважды; его
-просьба без карточки (его Session в ошибке) открывает Orchestrator, а тот запускается снова, если он не работает.
+**Раскрыт один Ask.** Из Ask-ов, на которые отвечают в Project panel, раскрыт один, а строка другого раскрывает его вместо
+раскрытого; остальные строки ведут к своему виду или к своей Session. Вопрос Session и её запрос разрешения раскрываются
+как собственная карточка Session, и отвечают на них так же, как в этой Session. Ask самого Orchestrator-а — одна строка,
+и щелчок прокручивает разговор к его карточке, поэтому один вопрос никогда не рисуется на экране дважды; его Ask без
+карточки (его Session в ошибке) открывает Orchestrator, а тот запускается снова, если он не работает.
 
 **Ответ на Ticket.** Ticket, который ждёт вашего ответа, показывает свой `Blocked reason:`, поле и Open Ticket. Send
-пишет Orchestrator-у: сначала слова worfy — Ticket, его `Blocked reason:` и просьба записать ответ в Ticket и вернуть его
+пишет Orchestrator-у: сначала слова worfy — Ticket, его `Blocked reason:` и указание записать ответ в Ticket и вернуть его
 в open, — затем ваши слова без изменений.
 
-- Во время run-а Autopilot-а сообщение ещё просит не начинать Ticket в этой Wave, а под полем стоит строка «Autopilot runs:
-  your answer waits in its queue and changes the run». Ответ ждёт в очереди Orchestrator-а, а journal run-а получает
+- Во время run-а Autopilot-а сообщение ещё говорит не начинать Ticket в этой Wave, а под полем стоит строка «Autopilot
+  runs: your answer waits in its queue and changes the run». Ответ ждёт в очереди Orchestrator-а, а journal run-а получает
   строку `human-input`, как для сообщения, набранного в разговоре ([Autopilot](autopilot.md)). Pass и Fail из Acceptance
   во время run-а неактивны; этот ответ — нет.
-- После Send просьба читается «Sent» («Sent. The Orchestrator records it in the Ticket.») и выходит из числа, пока у
+- После Send Ask читается «Sent» («Sent. The Orchestrator records it in the Ticket.») и выходит из числа, пока у
   Ticket-а не изменятся `Status:` или `Blocked reason:`.
-- Сутки без такого изменения — и она читается «Not recorded yet», с **Send again**, как Pass и Fail в Acceptance.
-- Когда отметку «Sent» сохранить не удалось, причина стоит под полем, и просьба не читается «Sent». Когда Orchestrator не
+- Сутки без такого изменения — и он читается «Not recorded yet», с **Send again**, как Pass и Fail в Acceptance.
+- Когда отметку «Sent» сохранить не удалось, причина стоит под полем, и Ask не читается «Sent». Когда Orchestrator не
   работает, ответ получает отказ: «The Orchestrator is not running: open it and send again».
 
-**Просьбы Resume** раскрываются на месте. У run-а, оборванного перезапуском, — Resume и Discard, как у его строки на
-Canvas. Run, кончившийся сбоем, даёт причину из своего journal-а. Просьбу даёт только сбой: никогда — run, который человек
+**Ask-и Resume** раскрываются на месте. У run-а, оборванного перезапуском, — Resume и Discard, как у его строки на Canvas.
+Run, кончившийся сбоем, даёт причину из своего journal-а. Ask даёт только сбой: никогда — run, который человек
 остановил, отменил, прервал или отбросил, или который кончился выходом из worfy, и никогда — run, который кончился тем,
-что все Ticket-ы сделаны, готовой Wave нет или остались только заблокированные Ticket-ы. «Start again…» открывает окно
-Start Autopilot над его Epic-ом; Dismiss убирает просьбу насовсем, и после перезапуска worfy тоже, и так же её убирает
-следующий run Project-а. Session в ошибке показывает ошибку и поле. У Session, оборванной перезапуском, — Continue. У
-Ticket-а, оставленного из-за неизвестных побочных эффектов, — «Checked, include». Resume у Schedule на паузе открывает
-вид Schedules.
+что все Ticket-ы сделаны, готовой Wave нет, остались только заблокированные Ticket-ы или последний Epic очереди ждёт вас.
+«Start again…» открывает окно Start Autopilot над его Epic-ом; Dismiss убирает Ask насовсем, и после перезапуска worfy
+тоже, и так же его убирает следующий run Project-а. Session в ошибке показывает ошибку и поле. У Session, оборванной
+перезапуском, — Continue. У Ticket-а, оставленного из-за неизвестных побочных эффектов, — «Checked, include». Resume у
+Schedule на паузе открывает вид Schedules.
 
 **Product Session, которая ждёт**, — её turn кончился, ни один её Subagent и ни одна её фоновая задача не работают, и
-вы с тех пор ничего не написали, — это строка Answer, которая её открывает. Просьба уходит с вашим сообщением или когда
-её Node уходит в архив. Turn, который кончился, пока ни одно окно не слушало просьбы Project-а, не даёт Answer до конца
-её следующего turn-а.
+вы с тех пор ничего не написали, — это строка Answer, которая её открывает. Ask уходит с вашим сообщением или когда её
+Node уходит в архив. Turn, который кончился, пока ни одно окно не слушало Ask-и Project-а, не даёт Answer до конца её
+следующего turn-а.
 
-**Когда просьба уходит.** Просьба уходит, как только на неё ответили где угодно: в панели, в Session, в её виде или в
-другом окне. Dismiss у [Assistant-а](assistant.md) её не прячет. Пока панель открыта на Work, целиком или поверх
+**Когда Ask уходит.** Ask уходит, как только на него ответили где угодно: в Project panel, в Session, в его виде или в
+другом окне. Dismiss у [Assistant-а](assistant.md) его не прячет. Пока Project panel открыта на Work, целиком или поверх
 разговора, вопрос Session её Project-а не даёт toast-а; сложенная в полосу, она ничего не прячет, а вопрос другого
 Project-а сохраняет свой toast. Системные уведомления не меняются.
 
-**«N need you» в sidebar.** Карточка Project-а в sidebar показывает «N busy · N need you». «N need you» — число просьб в
+**«N need you» в sidebar.** Карточка Project-а в sidebar показывает «N busy · N need you». «N need you» — число Ask-ов в
 Needs you, то же число, что показывает вкладка Work, без ответов с отметкой «Sent». Оно заменило «N PR need you» и
 «N waits» и считает другое:
 
-- pull request-ы, которым нужны вы, — одна просьба, а не по одной на pull request;
+- pull request-ы, которым нужны вы, — один Ask, а не по одному на pull request;
 - Ticket считается, только когда он заблокирован и ждёт вас (`Waits: owner`); Ticket, который ждёт team или другую
   Machine, больше не входит в число, и его по-прежнему показывает точка кнопки Pipeline;
-- вопросы и запросы разрешения Session-ов, просьбы Resume, Product Session, которая ждёт, Schedule-ы, которые ждут вас, и
+- вопросы и запросы разрешения Session-ов, Ask-и Resume, Product Session, которая ждёт, Schedule-ы, которые ждут вас, и
   Ready to check из Acceptance в него входят.
 
-Badge-и View button-ов Pull requests, Acceptance и Schedules берут свои числа из тех же просьб: Pull requests — pull
+Badge-и View button-ов Pull requests, Acceptance и Schedules берут свои числа из тех же Ask-ов: Pull requests — pull
 request-ы открытого Project-а, которым нужны вы, Acceptance — проверки Ready to check всех Project-ов, Schedules — те
 Schedule-ы всех Project-ов, которые ждут вашего Accept или стоят на паузе ([App shell](app-shell.md#view-buttons)).
 
@@ -190,21 +190,21 @@ CLAUDE.md каждого репозитория, личный CLAUDE.md в Claud
 правила plugin-а Harness-а, который загружают Session-ы (его правила для каждого агента, для Orchestrator-а и собственные
 правила пользователя в Harness-е). Каждая строка говорит, откуда файл, и его размер; Open открывает его в приложении,
 которое система назначила для Markdown, а файл, который оказался не Markdown или исчез, получает отказ с причиной под
-списком. **Claude memory** — панель [Settings → Claude memory](claude-memory.md) для этого Project-а.
+списком. **Claude memory** — раздел [Settings → Claude memory](claude-memory.md) для этого Project-а.
 
 **Session** держит блоки rail-а такими, какими они были: Binding ([Workflow](workflow.md)) и Subagent-ы
 ([Sessions](sessions.md)).
 
 #### On a Linked machine
 
-Окно на Project Linked machine показывает панель с просьбами тех Project-ов, к которым у него есть доступ. При доступе
-только для чтения каждый ответ в Needs you неактивен, а причина — в его tooltip. Instructions и Claude memory — файлы той
-Machine, на которой работает worfy: такое окно не показывает ни того, ни другого, говорит почему в каждом блоке и ничего
-не спрашивает.
+Окно на Project Linked machine показывает Project panel с Ask-ами тех Project-ов, к которым у него есть доступ. При
+доступе только для чтения каждый ответ в Needs you неактивен, а причина — в его tooltip. Instructions и Claude memory —
+файлы той Machine, на которой работает worfy: такое окно не показывает ни того, ни другого, говорит почему в каждом блоке
+и ничего не спрашивает.
 
 ### How it works
 
-- **Один hub просьб в main** на всё приложение, сколько бы ни было окон и Project-ов. Он держит список каждого Project-а,
+- **Один hub Ask-ов в main** на всё приложение, сколько бы ни было окон и Project-ов. Он держит список каждого Project-а,
   пока какое-то окно подписано, и собирает его одной чистой функцией над снимком первичных источников: вопросов, запросов
   разрешения и ошибок Session-ов, Ticket-ов модели workflow, Acceptance, PR inbox в том виде, в каком он прочитан
   последним, самого нового run-а Autopilot-а из его journal-а, Schedule-ов и Session Node-ов. Почему одно число, а не по
@@ -223,8 +223,8 @@ Machine, на которой работает worfy: такое окно не п
 - **Ответы идут каналами, которые уже есть**: ответ на вопрос и на запрос разрешения, сообщение в Session, Resume, Discard
   и include Autopilot-а, окно Start Autopilot. Сам список — чтение с правом чтения Project-а; «Sent» и Dismiss — запись,
   и Linked machine с доступом только для чтения получает отказ.
-- **Assistant и панель.** Assistant напоминает и предлагает по всем Project-ам; панель показывает открытое в одном
-  Project-е и принимает ответ. Списки у них отдельные: Dismiss у Assistant-а оставляет просьбу в панели.
+- **Assistant и Project panel.** Assistant напоминает и предлагает по всем Project-ам; Project panel показывает открытое
+  в одном Project-е и принимает ответ. Списки у них отдельные: Dismiss у Assistant-а оставляет Ask в Project panel.
 - **Скорость.** Скрытая вкладка не рисуется. Hub входит в сценарий бюджета main-потока
   [ADR-0116](../../adr/0116-main-thread-budget.md).
 
@@ -232,14 +232,14 @@ Machine, на которой работает worfy: такое окно не п
 
 | Что | Где |
 |---|---|
-| Просьба, список просьб Project-а, их порядок и счёт | `src/shared/asks/asks.ts` |
+| Ask, список Ask-ов Project-а, их порядок и счёт | `src/shared/asks/asks.ts` |
 | Кого ждёт Ticket | `src/shared/asks/who-waits.ts` |
 | Stage → шаг In work | `src/shared/asks/stage-step.ts` |
-| Hub просьб, его источники в приложении, его записи | `src/main/asks/hub.ts`, `src/main/asks/sources.ts`, `src/main/asks/app.ts`, `src/main/asks/store.ts` |
+| Hub Ask-ов, его источники в приложении, его записи | `src/main/asks/hub.ts`, `src/main/asks/sources.ts`, `src/main/asks/app.ts`, `src/main/asks/store.ts` |
 | Каналы `asks.get`, `asks.changed`, `asks.answerSent`, `asks.dismissRun` | `src/shared/ipc/asks.ts`, `src/main/ipc/asks.ts` |
-| Просьбы в окне | `src/renderer/project-panel/asks-store.ts` |
-| Панель, её вкладки, её место, полоса | `src/renderer/project-panel/ProjectPanel.tsx`, `src/renderer/project-panel/place.ts`, `src/renderer/project-panel/tab.ts`, `src/renderer/project-panel/project-panel.css` |
-| Needs you, ответ на Ticket, просьбы Resume | `src/renderer/project-panel/NeedsYou.tsx`, `src/renderer/project-panel/needs-you.ts`, `src/renderer/project-panel/needs-you-actions.ts`, `src/renderer/project-panel/ResumeAsk.tsx` |
+| Ask-и в окне | `src/renderer/project-panel/asks-store.ts` |
+| Project panel, её вкладки, её место, полоса | `src/renderer/project-panel/ProjectPanel.tsx`, `src/renderer/project-panel/place.ts`, `src/renderer/project-panel/tab.ts`, `src/renderer/project-panel/project-panel.css` |
+| Needs you, ответ на Ticket, Ask-и Resume | `src/renderer/project-panel/NeedsYou.tsx`, `src/renderer/project-panel/needs-you.ts`, `src/renderer/project-panel/needs-you-actions.ts`, `src/renderer/project-panel/ResumeAsk.tsx` |
 | Toast, который придерживается, пока открыта Work | `src/renderer/project-panel/work-shown.ts`, `src/renderer/session/question-toast.ts` |
 | In work | `src/renderer/project-panel/InWork.tsx`, `src/renderer/project-panel/in-work.ts`, `src/renderer/project-panel/in-work-sources.ts`, `src/renderer/project-panel/in-work-actions.ts` |
 | Context: Instructions и Claude memory | `src/renderer/project-panel/ContextTab.tsx`, `src/main/projects/instructions.ts`, `src/main/ipc/project-instructions.ts`, `src/renderer/claude-memory/ClaudeMemoryPanel.tsx` |
@@ -250,8 +250,8 @@ Product Session с работающим Subagent-ом и без, Stage → ша�
 (изменение источника доходит до окна, один и тот же список не отправляется дважды, Linked machine видит только свои
 Project-ы, записи переживают перезапуск, в репозиторий ничего не попадает); `test/contract/main-thread-budget.test.ts`
 (hub в пределах бюджета); `test/unit/project-panel.test.tsx` (вкладки, ширина, полоса, узкое окно);
-`test/unit/project-panel-needs-you.test.tsx` и `test/unit/project-panel-resume.test.tsx` (ответы, одна раскрытая
-просьба, ответ на Ticket во время run-а, только чтение); `test/unit/project-panel-in-work.test.tsx` и
+`test/unit/project-panel-needs-you.test.tsx` и `test/unit/project-panel-resume.test.tsx` (ответы, один раскрытый Ask,
+ответ на Ticket во время run-а, только чтение); `test/unit/project-panel-in-work.test.tsx` и
 `test/unit/project-panel-in-work-sources.test.tsx`; `test/unit/project-panel-context.test.tsx`,
 `test/unit/project-instructions.test.ts`; `test/unit/project-pulse-line.test.tsx` («N need you» на карточке);
 `test/e2e/orchestrator-start.spec.ts`.

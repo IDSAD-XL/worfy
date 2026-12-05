@@ -314,8 +314,8 @@ yet», пока ничего не решено. Доля считает узлы
 Память об этом выборе живёт столько же, сколько окно. Session picker показывает сначала Orchestrator, затем работающие
 Session-ы, затем остальные. Subagent-ов в нём нет.
 
-**Project panel.** Весь Feature, с таблицей всех видов просьб, — на своей странице, [Project panel](project-panel.md).
-Справа от transcript-а Session стоит rail: Binding и Subagent-ы. У Orchestrator-а на его месте стоит панель Project-а, и
+**Project panel.** Весь Feature, с таблицей всех видов Ask-ов, — на своей странице, [Project panel](project-panel.md).
+Справа от transcript-а Session стоит rail: Binding и Subagent-ы. У Orchestrator-а на его месте стоит Project panel, и
 ни у какой другой Session её нет; она появляется, когда Layout называет Node Orchestrator-ом. Её вкладки — Work, Context и
 Session; Session хранит блоки rail-а такими, какими они были. Work держит разделы Needs you, Results и In work, Context —
 Instructions Project-а и его Claude memory. Каждая другая Session, кроме Product Session, — и Session только для чтения
@@ -563,7 +563,7 @@ thread-ов Codex, и transcript-а, который можно открыть, �
 этот выбор не сохраняется. Эти Node не сохраняются в Layout и руками не двигаются. Они двигаются вместе с Node своей
 Session. Node Subagent-а, перетащенный на Ticket или рамку Epic-а, создаёт Binding и возвращается на своё место.
 
-**В Session view.** Rail (вкладка Session панели Project-а Orchestrator-а) показывает их от новых к старым, с группой «Done (N)», к которой добавляется « · N interrupted».
+**В Session view.** Rail (вкладка Session в Project panel Orchestrator-а) показывает их от новых к старым, с группой «Done (N)», к которой добавляется « · N interrupted».
 Открытость группы хранится для каждой Session в памяти окна. Если их нет, блок пишет «No Subagents yet». Клик открывает
 transcript Subagent-а только для чтения.
 

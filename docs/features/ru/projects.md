@@ -328,7 +328,7 @@ Project Machine этого окна. Строка секции Pipeline или n
 строке и команда палитры оставляют на экране тот же вид: разговор показывает Orchestrator Project-а, открытого теперь,
 Canvas — его Canvas. Окно, которое загружается заново, как окно, перешедшее к Project-у другой Machine, открывается на
 виде, который называет «Open worfy on» ([Project panel](project-panel.md#старт-окна)). «N need you» на карточке Project-а
-открывает Project, затем разговор его Orchestrator-а с панелью Project-а на Work.
+открывает Project, затем разговор его Orchestrator-а с Project panel на Work.
 
 - Активный Project один на Machine, и все окна этой Machine следуют за ним.
 - Список и активный Project переживают перезапуск.

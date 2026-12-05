@@ -133,8 +133,8 @@ answer into the Ticket and set it back to open — then your words unchanged.
 **The Resume Asks** open in place. A run a restart cut off has Resume and Discard, as its line on the Canvas. A run that
 ended in a failure gives the reason from its journal. Only a failure gives an Ask: never a run a person stopped,
 cancelled, interrupted or discarded, or that quitting worfy ended, nor one that ended with every Ticket done, no ready
-Wave or only blocked Tickets left. "Start again…" opens the Start
-Autopilot window over its Epic; Dismiss takes the Ask away for good, also after a restart of worfy, and so does the next
+Wave, only blocked Tickets left, or the last Epic of a queue waiting for you. "Start again…" opens the Start Autopilot
+window over its Epic; Dismiss takes the Ask away for good, also after a restart of worfy, and so does the next
 run of the Project. A Session in error shows the error and a field. A Session a restart cut off has Continue. A Ticket
 left over unknown side effects has "Checked, include". A paused Schedule's Resume opens the Schedules view.
 

@@ -12,12 +12,12 @@ Command palette. Шесть View button-ов выбирают, что показ
 rail sidebar или footer (см. [View buttons](#view-buttons)). Каждый вид остаётся смонтированным, пока показан другой,
 поэтому при возврате он такой же, каким был.
 
-**Вид, на котором открывается окно.** Окно открывается на разговоре Orchestrator-а активного Project-а, с панелью
-Project-а рядом, или на Canvas: «Open worfy on» в Settings → General, Orchestrator, пока не изменено, хранится на Machine.
+**Вид, на котором открывается окно.** Окно открывается на разговоре Orchestrator-а активного Project-а, с Project
+panel рядом, или на Canvas: «Open worfy on» в Settings → General, Orchestrator, пока не изменено, хранится на Machine.
 Смена Project-а оставляет на экране тот же вид. Пока окно показывает другой вид, Canvas один раз раскладывается невидимо,
 а потом скрывается, поэтому его первый показ застаёт React Flow, его Terminal-ы и его Browser-ы в настоящем размере. Когда
 worfy не может запустить Orchestrator, «Starting the Orchestrator…» сменяется на «The Orchestrator did not start:» с
-причиной и **Retry**, который спрашивает снова. У старта и панели своя страница, [Project panel](project-panel.md).
+причиной и **Retry**, который спрашивает снова. У старта и Project panel своя страница, [Project panel](project-panel.md).
 
 Часть, которая не смогла отрисоваться, остаётся частью: секция sidebar, tab Assistant-а или вид показывают «This section
 failed to render» (или «This tab…», «This view…») с сообщением ошибки и **Reload**, а остальное окно продолжает работать.
@@ -114,16 +114,16 @@ Machine, если их не выбрали, и проверка каждого �
 «N busy · N need you», или «quiet». Длинная ветка остаётся на одной строке, занимает не больше её половины и
 обрезается многоточием, так что имени остаётся остальное; в её tooltip вся ветка. Меню switcher-а так же даёт ветке не больше
 половины пункта. Busy — цветом работы, need you — цветом блокировки. Часть, равная нулю или неизвестная, не
-показывается. «Need you» — число просьб (Ask) в Needs you панели Project-а, то же число, что показывает её вкладка Work, из
-того же списка: вопрос или запрос разрешения Session; Run, Session или Ticket, которые нужно продолжить; Ticket или Product
-Session, которые ждут вашего ответа; pull request-ы, которым нужны вы (одна просьба на все); Schedule-ы, которые ждут вас; и
-Ready to check из Acceptance (одна просьба на всю группу). Ответ на Ticket с отметкой «Sent» не считается. Раньше карточка
+показывается. «Need you» — число Ask-ов в Needs you Project panel этого Project-а, то же число, что показывает её вкладка
+Work, из того же списка: вопрос или запрос разрешения Session; Run, Session или Ticket, которые нужно продолжить; Ticket или
+Product Session, которые ждут вашего ответа; pull request-ы, которым нужны вы (один Ask на все); Schedule-ы, которые ждут
+вас; и Ready to check из Acceptance (один Ask на всю группу). Ответ на Ticket с отметкой «Sent» не считается. Раньше карточка
 считала «N PR need you» и «N waits»; Ticket, который ждёт team или другую Machine, больше не входит в число карточки, и его
 по-прежнему показывает точка кнопки Pipeline ([Project panel](project-panel.md#needs-you)). Щелчок по «N need you»
-открывает Project, затем разговор его Orchestrator-а с панелью на Work; щелчок в любом другом месте карточки открывает
+открывает Project, затем разговор его Orchestrator-а с Project panel на Work; щелчок в любом другом месте карточки открывает
 только Project. Ни одна часть живой строки не обрезается: часть, которая не помещается, целиком переходит на следующую
 строку, без « · » перед ней, и карточка растёт вместе с ней. У каждой части есть tooltip, который говорит, что она
-считает: busy — Session-ы, у которых идёт turn; need you — просьбы, которые ждут вас в Needs you панели Project-а. Те же
+считает: busy — Session-ы, у которых идёт turn; need you — Ask-и, которые ждут вас в Needs you Project panel. Те же
 слова — описание самой карточки, поэтому их дают и фокус клавиатуры на карточке, и screen reader. Project Linked machine
 сохраняет одну строку.
 
@@ -155,8 +155,8 @@ worfy («No Project open», если Project не открыт), и «worfy — 
 worfy. Никакая настройка приложения их не хранит.
 
 Другие Project-ы не стоят ни одного watcher-а на Project в каждом окне. Их Session-ы и число занятых приходят одним ответом
-от main, `projectPulse.get`, и одним событием, `projectPulse.changed`; их просьбы — из одного hub-а просьб в main, который
-читает и панель Project-а (`asks.get`, `asks.changed`). Main держит
+от main, `projectPulse.get`, и одним событием, `projectPulse.changed`; их Ask-и — из одного hub-а Ask-ов в main, который
+читает и Project panel (`asks.get`, `asks.changed`). Main держит
 одно чтение на все окна. Оно перечисляет папку живых Session-ов в Claude home каждую секунду, пока какое-то окно подписано, и
 читает её снова, когда она изменилась. Процесс, который умер, не удалив свой файл, не меняет ни одного файла, поэтому, пока
 Session жива, каждый опрос ещё спрашивает систему, работает ли её процесс, и при этом не запускает другого процесса. Вся
@@ -180,7 +180,7 @@ Project, который хранится только на этой Machine. Pul
 | Project switcher | `src/renderer/shell/ProjectSwitcher.tsx` |
 | Ответ, открытая секция, badge-и | `src/renderer/shell/sidebar-scope.ts` |
 | Живое состояние каждого Project-а | `src/shared/ipc/project-pulse.ts`, `src/main/claude-home/pulse.ts`, `src/main/ipc/project-pulse.ts`, `src/renderer/projects/useProjectPulse.ts` |
-| «N need you» на карточке, просьбы, которые считают badge-и | `src/renderer/project-panel/asks-store.ts`, hub `src/main/asks/hub.ts`, счёт `needYouCount` в `src/shared/asks/asks.ts` |
+| «N need you» на карточке, Ask-и, которые считают badge-и | `src/renderer/project-panel/asks-store.ts`, hub `src/main/asks/hub.ts`, счёт `needYouCount` в `src/shared/asks/asks.ts` |
 | Session другого Project-а, открытая после её Project-а | `src/renderer/shell/session-request.ts` |
 | Секции | `src/renderer/shell/sidebar/` |
 | Что показывает часть, которая не смогла отрисоваться | `src/renderer/shell/ErrorBoundary.tsx`, `src/renderer/shell/error-boundary.css`; стоит в `Sidebar.tsx`, `AppShell.tsx`, `src/renderer/assistant/AssistantPanel.tsx` и `src/renderer/main.tsx` |
@@ -214,9 +214,10 @@ Changes Ticket-а кнопки нет: они открываются из сво
 **Нажатие, badge-и, tooltip-ы.** Кнопка вида, который сейчас на экране, нажата, в какой бы зоне она ни стояла, и нажатие
 на неё снова открывает её вид. Runs открывает Run history на самом новом Run-е и сохраняет выбор Project-а между Run
 history и Work track. Tooltip-ы: «Canvas», «Session view», «Pipeline board», «Run history», «Pull requests of the open
-Project» и «Checks that wait for you». Pull requests и Acceptance считают просьбы Project-ов — список, который стоит за
-Needs you панели Project-а и за «N need you» на карточках Project-ов: Pull requests — pull request-ы открытого Project-а,
-которым нужны вы, Acceptance — проверки Ready to check всех Project-ов. У Pipeline есть точка, пока Ticket открытого
+Project» и «Checks that wait for you». Pull requests, Acceptance и Schedules считают Ask-и Project-ов — список, который
+стоит за Needs you Project panel и за «N need you» на карточках Project-ов: Pull requests — pull request-ы открытого
+Project-а, которым нужны вы, Acceptance — проверки Ready to check всех Project-ов, Schedules — Schedule-ы всех Project-ов,
+которые ждут вашего Accept или стоят на паузе после неудачных запусков. У Pipeline есть точка, пока Ticket открытого
 Project-а заблокирован или ждёт человека, team в том числе, по своему правилу над доской. У Canvas, Session и Runs
 badge-а нет. Screen reader
 читает badge как описание кнопки. На rail кнопка не показывает badge, пока там стоит секция с тем же именем со своим

@@ -4,14 +4,14 @@ Kind: pr · Epic: worfy-project-panel · Ticket: 12 · PR: - · Language: ru
 
 ## 1. Что было не так
 
-Ticket-ы 03–11 описали панель Project-а и старт окна только на английских страницах, и разбросанно: панель — одним
-длинным абзацем в `sessions.md`, старт окна и карточку Project-а — в `app-shell.md`. Отдельной страницы о панели не было,
-таблицы всех видов просьб — тоже. Русские переводы говорили, что окно открывается на Canvas, а карточка считает
-«N PR need you · N waits». Guide о панели молчал.
+Ticket-ы 03–11 описали Project panel и старт окна только на английских страницах, и разбросанно: Project panel — одним
+длинным абзацем в `sessions.md`, старт окна и карточку Project-а — в `app-shell.md`. Отдельной страницы о Project panel не было,
+таблицы всех видов Ask-ов — тоже. Русские переводы говорили, что окно открывается на Canvas, а карточка считает
+«N PR need you · N waits». Guide о Project panel молчал.
 
 - Требование: [Что происходит](../issues/12-feature-page-и-статья-guide.md#что-происходит)
 
-## 2. Новая страница: все виды просьб одной таблицей
+## 2. Новая страница: все виды Ask-ов одной таблицей
 
 Code: `docs/features/project-panel.md:94-108` · key lines: 96, 98, 99, 104, 106, 108
 
@@ -33,12 +33,12 @@ Code: `docs/features/project-panel.md:94-108` · key lines: 96, 98, 99, 104, 106
 | Accept | Ready to check of Acceptance | One Ask for the whole group, "N checks are ready" | The Acceptance view |
 ```
 
-- Что делает: 13 строк в порядке `ASK_KINDS` из `src/shared/asks/asks.ts` — глагол, что ждёт, что показывает просьба и
-  куда идёт ответ. Тексты кнопок и строк взяты из `NeedsYou.tsx` и `ResumeAsk.tsx`, тексты просьб Schedule и PR — из
+- Что делает: 13 строк в порядке `ASK_KINDS` из `src/shared/asks/asks.ts` — глагол, что ждёт, что показывает Ask и
+  куда идёт ответ. Тексты кнопок и строк взяты из `NeedsYou.tsx` и `ResumeAsk.tsx`, тексты Ask-ов Schedule и PR — из
   `asksOf`. Та же таблица по-русски — в `docs/features/ru/project-panel.md`.
-- Почему здесь: Ticket, пункт 1 «Что строить», называет `docs/features/project-panel.md` и требует все виды просьб;
+- Почему здесь: Ticket, пункт 1 «Что строить», называет `docs/features/project-panel.md` и требует все виды Ask-ов;
   первый пункт «Готово, когда» — все виды таблицы spec-а.
-- Без него: виды просьб были рассыпаны по одному абзацу `sessions.md`, и нигде не было видно, что их ровно 13 и в каком
+- Без него: виды Ask-ов были рассыпаны по одному абзацу `sessions.md`, и нигде не было видно, что их ровно 13 и в каком
   порядке.
 - Требование: [Готово, когда](../issues/12-feature-page-и-статья-guide.md#готово-когда), пункт 1
 - Риски и пробелы test-ов: `check-feature-docs.mjs` проверяет только, что пути существуют. Совпадение таблицы с
@@ -80,7 +80,7 @@ number, and the dot of the Pipeline button still shows it ([Project panel](proje
 ```
 
 - Что делает: прежний текст говорил «waits for the team or for a command». Точка Pipeline показывает Ticket, который ждёт
-  владельца, другую Machine или team, а просьба берёт только владельца, так что из числа ушли team и другая Machine.
+  владельца, другую Machine или team, а Ask берёт только владельца, так что из числа ушли team и другая Machine.
   Ссылка ведёт на раздел Needs you новой страницы.
 - Почему здесь: Ticket, пункт 3 «Что строить», — поправить страницы о карточке Project-а и badge-ах.
 - Без него: страница называла бы ожидание «команды», которого в коде нет.
@@ -115,11 +115,11 @@ Code: `src/renderer/guide/topics/sessions/en.json:7-7` · key lines: 7
     "A window opens on the Orchestrator's conversation, unless \"Open worfy on\" in Settings → General says Canvas. Beside the conversation stands the Project panel. Its tab Work lists what waits for you in the Project as Asks, each starting with its verb: Answer a question or a Ticket, Allow a command, Resume a run or a Session, Review the pull requests, Accept the checks. You answer them in place, or the line opens their view. Then come the Results of the work and the Tickets in work, each on the step Working, PR or Landing. Context lists the instructions the agents read and the Claude memory; Session keeps the rail's Binding and Subagents. \"N need you\" on a Project's card in the sidebar counts the same Asks: it replaced \"N PR need you\" and \"N waits\", and a Ticket that waits for the team is no longer in it."
 ```
 
-- Что делает: четвёртый абзац summary темы Sessions; в том же файле — абзац Under the hood о hub-е просьб и строка
+- Что делает: четвёртый абзац summary темы Sessions; в том же файле — абзац Under the hood о hub-е Ask-ов и строка
   limits. Те же три строки — в `ru.json`.
-- Почему здесь: Ticket, пункт 4 «Что строить», разрешает раздел Topic-а `sessions`; выбран он, а не новый Topic: панель
+- Почему здесь: Ticket, пункт 4 «Что строить», разрешает раздел Topic-а `sessions`; выбран он, а не новый Topic: Project panel
   стоит в Session view Orchestrator-а, а новому Topic-у нужна своя сцена и строка в реестре.
-- Без него: Guide не называл бы ни панель, ни старт на разговоре.
+- Без него: Guide не называл бы ни Project panel, ни старт на разговоре.
 - Требование: [Готово, когда](../issues/12-feature-page-и-статья-guide.md#готово-когда), пункт 3
 - Риски и пробелы test-ов: `test/unit/guide-content.test.tsx` проверяет, что у каждой строки есть обе версии, но не их
   смысл.
@@ -144,12 +144,12 @@ Code: `src/renderer/guide/topics/sessions/en.json:7-7` · key lines: 7
 ## Проверить себя
 
 1. Почему Ticket, который ждёт team, больше не входит в «N need you», а точка кнопки Pipeline его по-прежнему показывает?
-   - Ответ: просьба берёт только Ticket, заблокированный на владельца (`Waits: owner`), а точка Pipeline — любого, кроме
+   - Ответ: Ask берёт только Ticket, заблокированный на владельца (`Waits: owner`), а точка Pipeline — любого, кроме
      агента.
    - Строки: `docs/features/project-panel.md:155`, `docs/features/project-panel.md:156`
 2. Куда уходит ответ на Ticket группы Waits for you и куда — ответ на вопрос Session?
    - Ответ: ответ на Ticket — Orchestrator-у, вашими словами; ответ на вопрос — в саму эту Session.
    - Строки: `docs/features/project-panel.md:96`, `docs/features/project-panel.md:104`
-3. Сколько просьб даёт группа Ready to check с пятью проверками и сколько — три pull request-а, которым нужны вы?
+3. Сколько Ask-ов даёт группа Ready to check с пятью проверками и сколько — три pull request-а, которым нужны вы?
    - Ответ: по одной: «N checks are ready» на всю группу и «N PRs need you» на все pull request-ы.
    - Строки: `docs/features/project-panel.md:106`, `docs/features/project-panel.md:108`
