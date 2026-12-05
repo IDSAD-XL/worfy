@@ -1,7 +1,7 @@
 // The rules of Library and of the line of Code stories under the tiles of Results (worfy-results ticket 06; ADR-0120,
 // point 2; the spec's adviser decisions on Results and on Library): the Code stories counted from the start of
 // yesterday; Library by day — a day's tiles on top (resultTiles of rules.ts), its Code stories as rows under them; the
-// filter by kind; the search by title, Ticket, PR and Session; the 300 newest first, the older ones after «Show older».
+// filter by kind; the search by title, Ticket, PR, Session and a prototype's topic; the 300 newest first, the older ones after «Show older».
 // A day is a local day of the window. Pure: no Node, no DOM.
 import type { Result, ResultKind, ResultOrigin } from './result'
 import { resultTiles, type ResultTile } from './rules'
@@ -29,18 +29,18 @@ const KINDS_OF: Readonly<Record<Exclude<LibraryFilter, 'all'>, readonly ResultKi
 /** How many Results Library shows first, and how many more each «Show older» adds. */
 export const LIBRARY_PAGE = 300
 
-/** The start of the local day of `ms`. */
-function startOfDay(ms: number): number {
+/**
+ * The start of the local day of `ms`, `shift` days later: taken from the calendar date each time. A day whose summer
+ * time starts at midnight begins at 01:00, and moving that hour a day back would cut the first hour off the day before.
+ */
+function startOfDay(ms: number, shift = 0): number {
   const day = new Date(ms)
-  day.setHours(0, 0, 0, 0)
-  return day.getTime()
+  return new Date(day.getFullYear(), day.getMonth(), day.getDate() + shift).getTime()
 }
 
-/** Local midnight one day before the day of `now`. */
+/** The start of the local day before the day of `now`. */
 export function startOfYesterday(now: number): number {
-  const day = new Date(startOfDay(now))
-  day.setDate(day.getDate() - 1)
-  return day.getTime()
+  return startOfDay(now, -1)
 }
 
 /** How many Code stories came from the start of yesterday on: the number of the line under the tiles of Results. */
@@ -62,7 +62,10 @@ export function ticketLabel(origin: ResultOrigin): string | null {
 /** The start of a Session id, as the window shows it. */
 export const sessionLabel = (session: string): string => session.slice(0, 8)
 
-/** The words a Result is found by: its title, its Ticket (both ways it is written), its PR and its Session. */
+/**
+ * The words a Result is found by: its title and where it came from (ADR-0120, point 4) — its Ticket (both ways it is
+ * written), its PR, its Session, a prototype's topic.
+ */
 function searchFields(result: Result): string[] {
   const { origin } = result
   const fields = [result.title]
@@ -70,10 +73,11 @@ function searchFields(result: Result): string[] {
   if (ticket !== null) fields.push(ticket, ticket.replace(' ', '/'))
   if (origin.pr !== null) fields.push(`#${origin.pr}`)
   if (origin.session !== null) fields.push(origin.session)
+  if (origin.topic !== null) fields.push(origin.topic)
   return fields.map((field) => field.toLowerCase())
 }
 
-/** Whether every word of `query` is found in the title, the Ticket, the PR or the Session of `result`. */
+/** Whether every word of `query` is found in the title, the Ticket, the PR, the Session or the topic of `result`. */
 export function matchesSearch(result: Result, query: string): boolean {
   const words = query.toLowerCase().split(/\s+/u).filter((word) => word !== '')
   if (words.length === 0) return true

@@ -57,10 +57,11 @@ Library — слой поверх окна со всеми результата�
 main (Ticket 03) и держит окно (`results-store.ts` Ticket-а 05), второго списка нет.
 
 - **Правила** — `src/shared/results/library.ts`, чистые функции: `storiesSinceYesterday` — Code stories от местной
-  полуночи вчерашнего дня (`startOfYesterday`); `libraryDays` — дни по местной дате, новейший первым, в дне плитки
+  полуночи вчерашнего дня (`startOfYesterday`; полночь берётся из календарной даты, поэтому день, чьё летнее время
+  начинается в полночь, не отрезает первый час у вчерашнего); `libraryDays` — дни по местной дате, новейший первым, в дне плитки
   `resultTiles` Ticket-а 03 (скриншоты одного Ticket-а — одна плитка с «+N») и под ними Code stories; `matchesFilter`;
   `matchesSearch` — каждое слово запроса должно найтись в названии, Ticket-е («worfy-results 06» или
-  «worfy-results/06»), PR («#2692») или id Session; `libraryView` — фильтр и поиск, затем первые `limit` (300, шаг
+  «worfy-results/06»), PR («#2692»), id Session или теме прототипа (ADR-0120, пункт 4); `libraryView` — фильтр и поиск, затем первые `limit` (300, шаг
   «Show older» — ещё 300) и сколько осталось; `dayLabel` — Today, Yesterday или дата.
 - **Слой** — `src/renderer/results/Library.tsx`: модальный Dialog kit-а (Esc закрывает, Tab ходит по кнопкам, фокус
   возвращается), фокус на поле поиска; фильтр — ToggleGroup kit-а; плитка — та же картинка `ResultPicture` Ticket-а 05,
@@ -80,6 +81,17 @@ main (Ticket 03) и держит окно (`results-store.ts` Ticket-а 05), в�
 - Mutant-ы (8), все красные: счёт с начала сегодняшнего дня; Screenshots без клипов; поиск без Session; картинка сразу,
   без IntersectionObserver; без среза 300; строка Code stories открывает без фильтра; host Library игнорирует фильтр;
   Open on Canvas закрывает Library при неудаче, а не при успехе.
+- Второй круг (ревью PR #2696, r1), четыре находки:
+  - поиск находит прототип по теме Product Session (`origin.topic`), как требует ADR-0120, пункт 4. Unit test был
+    красным на коде первого круга;
+  - `startOfDay` и `startOfYesterday` берут полночь из календарной даты, а не через `setHours` и `setDate`. Unit test с
+    `TZ=America/Santiago` (2026-09-06 начинается в 01:00): сейчас 09-06 10:00, Code story 09-05 00:30 попадает в счёт, её
+    день — «Yesterday». На коде первого круга test красный (начало вчера было 01:00);
+  - component test: `aria-label` строки Code story — вид, название, время, потом происхождение; mutant без вида и
+    времени красный;
+  - component test: после «Show older» новый запрос и новый фильтр снова показывают 300; mutant-ы без
+    `setLimit(LIBRARY_PAGE)` в поле поиска и в фильтре — каждый красный.
+  - Комментарий в начале `Results.tsx` о 7 днях исправлен; feature page называет поиск по теме.
 
 Выборы, где Ticket молчит:
 
@@ -87,8 +99,7 @@ main (Ticket 03) и держит окно (`results-store.ts` Ticket-а 05), в�
 - Одна Code story — «1 Code story since yesterday →», не «1 Code stories».
 - Детали Card-а из Library открываются внутри Library, «← Library» назад: панели рядом может не быть (Canvas). Code
   story и Open on Canvas уводят в другой вид — Library закрывается за ними; скриншот и клип — поверх Library.
-- Поиск — по словам: каждое слово должно найтись хотя бы в одном поле; тема прототипа в поиск не входит (Ticket
-  называет четыре поля).
+- Поиск — по словам: каждое слово должно найтись хотя бы в одном поле.
 - Смена фильтра или запроса возвращает к первым 300.
 - Пустой список — «No Results yet.», ничего не нашлось — «Nothing matches.», пока список не прочитан — «Reading the
   Results…».

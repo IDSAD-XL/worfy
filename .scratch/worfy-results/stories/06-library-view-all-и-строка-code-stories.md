@@ -12,24 +12,31 @@ Results в панели (Ticket 05) показывает до четырёх п�
 
 ## 2. Строка Code stories: счёт от начала вчерашнего дня
 
-Code: `src/shared/results/library.ts:46-50` · key lines: 48, 49
+Code: `src/shared/results/library.ts:36-44` · key lines: 38, 43
 
 ```ts
-/** How many Code stories came from the start of yesterday on: the number of the line under the tiles of Results. */
-export function storiesSinceYesterday(results: readonly Result[], now: number): number {
-  const since = startOfYesterday(now)
-  return results.filter((result) => result.kind === 'story' && Date.parse(result.at) >= since).length
+function startOfDay(ms: number, shift = 0): number {
+  const day = new Date(ms)
+  return new Date(day.getFullYear(), day.getMonth(), day.getDate() + shift).getTime()
+}
+
+/** The start of the local day before the day of `now`. */
+export function startOfYesterday(now: number): number {
+  return startOfDay(now, -1)
 }
 ```
 
-- Что делает: считает Code stories, пришедшие с местной полуночи вчерашнего дня; `startOfYesterday` сдвигает дату
-  через `setDate`, а не вычитает 24 часа, так что переход на летнее время счёт не ломает.
+- Что делает: начало местного дня берётся каждый раз из календарной даты (год, месяц, число со сдвигом); строка Code
+  stories считает всё, что пришло с начала вчерашнего дня (`storiesSinceYesterday`), а дни Library и их названия
+  Today и Yesterday строятся от тех же полуночей.
 - Почему здесь: Ticket называет `src/shared/results/` местом для чистых функций; «от начала вчерашнего дня» — решение
-  советника spec-а; почему день местный, а не UTC, не записано — выбран день, который видит владелец.
-- Без него: строка показывала бы другое число, чем владелец ждёт по словам «since yesterday».
-- Требование: [Что строить](../issues/06-library-view-all-и-строка-code-stories.md#что-строить), пункт 1
-- Риски и пробелы test-ов: test строит времена местным конструктором `Date`, поэтому проходит в любом поясе, но
-  день перехода на летнее время отдельно не проверен.
+  советника spec-а. Календарная дата вместо `setHours` и `setDate` — находка ревью r1: в поясе, где летнее время
+  начинается в полночь (America/Santiago, 2026-09-06), день начинается в 01:00, и сдвиг этого часа на день назад
+  отрезал первый час вчерашнего дня. Почему день местный, а не UTC, не записано.
+- Без него: Code story вчера в 00:30 в такой день не попала бы в счёт, а её день назывался бы датой, не Yesterday.
+- Требование: [Что строить](../issues/06-library-view-all-и-строка-code-stories.md#что-строить), пункты 1 и 3
+- Риски и пробелы test-ов: пояс с переходом в полночь проверен только для одного дня (America/Santiago,
+  2026-09-06), через `process.env.TZ` в test-е.
 
 ## 3. Строка и «View all» в Results
 
@@ -73,7 +80,7 @@ Code: `src/renderer/project-panel/Results.tsx:68-90` · key lines: 73, 86, 87
 
 ## 4. Дни, фильтр, поиск и первые 300
 
-Code: `src/shared/results/library.ts:93-117` · key lines: 101, 115, 116
+Code: `src/shared/results/library.ts:97-121` · key lines: 105, 119, 120
 
 ```ts
 export function libraryDays(results: readonly Result[]): LibraryDay[] {
@@ -116,7 +123,7 @@ export function libraryView(results: readonly Result[], { filter, query, limit }
 
 ## 5. Поиск по названию, Ticket-у, PR и Session
 
-Code: `src/shared/results/library.ts:66-82` · key lines: 70, 71, 72, 81
+Code: `src/shared/results/library.ts:69-86` · key lines: 73, 74, 75, 76, 85
 
 ```ts
 function searchFields(result: Result): string[] {
@@ -126,10 +133,11 @@ function searchFields(result: Result): string[] {
   if (ticket !== null) fields.push(ticket, ticket.replace(' ', '/'))
   if (origin.pr !== null) fields.push(`#${origin.pr}`)
   if (origin.session !== null) fields.push(origin.session)
+  if (origin.topic !== null) fields.push(origin.topic)
   return fields.map((field) => field.toLowerCase())
 }
 
-/** Whether every word of `query` is found in the title, the Ticket, the PR or the Session of `result`. */
+/** Whether every word of `query` is found in the title, the Ticket, the PR, the Session or the topic of `result`. */
 export function matchesSearch(result: Result, query: string): boolean {
   const words = query.toLowerCase().split(/\s+/u).filter((word) => word !== '')
   if (words.length === 0) return true
@@ -139,11 +147,16 @@ export function matchesSearch(result: Result, query: string): boolean {
 ```
 
 - Что делает: каждое слово запроса должно найтись хотя бы в одном поле: название, Ticket в двух записях
-  («worfy-results 06» и «worfy-results/06»), PR с «#» (так «2692» и «#2692» находят одно), полный id Session.
-- Почему здесь: четыре поля названы в Ticket-е; поиск по словам — выбор, записанный в «Итог».
-- Без него: «worfy-results 06» не нашёл бы скриншот, у которого Epic и номер лежат в разных полях.
+  («worfy-results 06» и «worfy-results/06»), PR с «#» (так «2692» и «#2692» находят одно), полный id Session, тема
+  Product Session у прототипа.
+- Почему здесь: четыре поля названы в Ticket-е; тему добавил второй круг — ADR-0120, пункт 4: «Происхождение видно у
+  каждого результата в Library и участвует в её поиске», а происхождение прототипа — его тема. Поиск по словам — выбор,
+  записанный в «Итог».
+- Без него: «worfy-results 06» не нашёл бы скриншот, у которого Epic и номер лежат в разных полях, а прототип темы
+  «onboarding» не нашёлся бы по ней.
 - Требование: [Что строить](../issues/06-library-view-all-и-строка-code-stories.md#что-строить), пункт 4
-- Риски и пробелы test-ов: тема прототипа в поиск не входит — Ticket её не называет.
+- Риски и пробелы test-ов: поиск идёт по подстроке: короткое слово вроде «06» находит и PR, в номере которого есть
+  «06».
 
 ## 6. Картинка только у видимой плитки
 
@@ -280,6 +293,10 @@ export function LibraryHost() {
   запускался по брифу.
 - Mutant-ы (8), все красные: счёт с начала сегодняшнего дня; Screenshots без клипов; поиск без Session; картинка сразу;
   без среза 300; строка открывает без фильтра; `LibraryHost` игнорирует фильтр; Open on Canvas закрывает при неудаче.
+- Второй круг (ревью r1): 35 test-ов в этих двух файлах, exit 0. Test-ы темы прототипа и пояса America/Santiago были
+  красными на коде первого круга. Mutant-ы `aria-label` строки Code story без вида и времени, без `setLimit` в поле
+  поиска, без `setLimit` в фильтре — каждый красный. Test-ы соседних модулей (8 файлов, 250 test-ов), `pnpm
+  typecheck`, `pnpm lint` — exit 0.
 
 ## Проверить себя
 
@@ -288,7 +305,7 @@ export function LibraryHost() {
    - Строки: `src/shared/results/library.ts:48`, `src/shared/results/library.ts:49`
 2. Владелец ищет «2692». Найдёт ли он результат, у которого PR #2692, хотя поле хранит «#2692»?
    - Ответ: да — каждое слово ищется как подстрока поля, а «2692» — подстрока «#2692».
-   - Строки: `src/shared/results/library.ts:71`, `src/shared/results/library.ts:81`
+   - Строки: `src/shared/results/library.ts:74`, `src/shared/results/library.ts:85`
 3. Владелец открыл из Library Code story. Что станет с Library и почему?
    - Ответ: она закроется до перехода в Story view, иначе модальный слой закрыл бы собой этот вид.
    - Строки: `src/renderer/results/Library.tsx:154`, `src/renderer/results/Library.tsx:155`

@@ -3,7 +3,7 @@
 // Project made, as tiles — only Results with a picture, the newest first: four in a 2×2 grid, or one row of two while
 // the owner owes more than one Ask (Q30); the screenshots of one Ticket in one tile with «+N». A tile shows the picture
 // of its Result, or a drawn tile while there is none (ResultPicture.tsx). When nothing with a picture came in 7 days,
-// only the heading stays. A window of a Linked machine gets no pictures: each tile says «Preview on the other
+// no tiles show: the heading with «View all» and the line of Code stories stay. A window of a Linked machine gets no pictures: each tile says «Preview on the other
 // Machine». The tiles are buttons, reached with Tab; a screen reader hears the kind, the title and the time of each.
 // The heading's «View all» opens Library (ticket 06, results/Library.tsx); under the tiles, the line «N Code stories since
 // yesterday →» — counted from the start of yesterday, absent when none came — opens it on Code stories only.

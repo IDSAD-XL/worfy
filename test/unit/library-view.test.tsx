@@ -287,6 +287,11 @@ describe('Library: days, filter, search, origin', () => {
     expect(shot!.getAttribute('aria-label')).toMatch(/^Screenshot, Screen s1, 3 h ago/u)
   })
 
+  it('a Code story row: a screen reader hears kind, title and time, then where it came from', () => {
+    mountLibrary([story('a', HOUR, 2692)])
+    expect(storyRows()[0]!.getAttribute('aria-label')).toBe('Code story, Story a, 1 h ago, demo-cart 04 · #2692')
+  })
+
   it('the filter shows one kind; the search finds by title, Ticket, PR and Session', () => {
     mountLibrary([story('a', HOUR, 2692), card('c1', 2 * HOUR), screenshot('s1', 3 * HOUR, 6), story('b', 4 * HOUR, 2600)])
     const dialog = library()!
@@ -328,6 +333,19 @@ describe('Library: the 300 newest first, «Show older»; only the pictures in vi
     fireEvent.click(screen.getByRole('button', { name: 'Show older' }))
     expect(storyRows()).toHaveLength(650)
     expect(screen.queryByRole('button', { name: 'Show older' })).toBeNull()
+  })
+
+  it('after «Show older», a new query or a new filter shows the first 300 again', () => {
+    mountLibrary(Array.from({ length: 650 }, (_, index) => story(`s${String(index).padStart(3, '0')}`, index * MINUTE)))
+    const dialog = library()!
+    fireEvent.click(screen.getByRole('button', { name: 'Show older' }))
+    expect(storyRows()).toHaveLength(600)
+    fireEvent.change(within(dialog).getByRole('searchbox', { name: 'Search Library' }), { target: { value: 'story' } })
+    expect(storyRows()).toHaveLength(300)
+    fireEvent.click(screen.getByRole('button', { name: 'Show older' }))
+    expect(storyRows()).toHaveLength(600)
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Code stories' }))
+    expect(storyRows()).toHaveLength(300)
   })
 
   it('a tile out of view loads no picture; it loads once the tile comes into view, and stays', () => {

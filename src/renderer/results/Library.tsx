@@ -6,7 +6,7 @@
 //
 // By day, the newest first: a day's tiles on top — the same tiles as Results, the screenshots of one Ticket in one tile
 // with «+N» — its Code stories as rows under them: title, PR, Ticket. A filter by kind — All, Cards, Prototypes,
-// Screenshots, Code stories — and a search by title, Ticket, PR and Session (src/shared/results/library.ts). Each Result
+// Screenshots, Code stories — and a search by title, Ticket, PR, Session and topic (src/shared/results/library.ts). Each Result
 // says the Ticket, PR and Session it came from; a screen reader hears its kind, title and time first. The 300 newest
 // first, «Show older» adds the next 300. A tile loads its picture only once it comes into view, and keeps it; the
 // picture is the one of Results (project-panel/ResultPicture.tsx), so a Linked machine's window sees «Preview on the

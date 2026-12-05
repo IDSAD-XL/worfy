@@ -5,7 +5,7 @@
 //
 // Days are the window's local days: every time below is built with the local Date constructor, so the test holds in
 // any time zone.
-import { describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import type { Result } from '../../src/shared/results/result'
 import { dayLabel, LIBRARY_PAGE, libraryDays, libraryView, matchesFilter, matchesSearch, startOfYesterday, storiesSinceYesterday } from '../../src/shared/results/library'
 
@@ -45,6 +45,30 @@ describe('the line of Code stories: counted from the start of yesterday', () => 
       result('screenshot', 'a', local(5, 7)),
     ]
     expect(storiesSinceYesterday(results, NOW)).toBe(3)
+  })
+
+  describe('in a zone whose summer time starts at midnight (America/Santiago, 2026-09-06 00:00 → 01:00)', () => {
+    let zone: string | undefined
+    beforeEach(() => {
+      zone = process.env.TZ
+      process.env.TZ = 'America/Santiago'
+    })
+    afterEach(() => {
+      if (zone === undefined) delete process.env.TZ
+      else process.env.TZ = zone
+    })
+
+    it('yesterday starts at its own midnight, not at the hour today began', () => {
+      const now = new Date(2026, 8, 6, 10).getTime()
+      // The zone has the gap: Sunday 2026-09-06 begins at 01:00, Saturday at 00:00.
+      expect(new Date(2026, 8, 6).getHours()).toBe(1)
+      const early = Date.parse('2026-09-05T00:30:00-04:00')
+      expect(startOfYesterday(now)).toBe(Date.parse('2026-09-05T00:00:00-04:00'))
+      expect(storiesSinceYesterday([result('story', 's', early)], now)).toBe(1)
+      const [day] = libraryDays([result('story', 's', early)])
+      expect(dayLabel(day!.start, now)).toBe('Yesterday')
+      expect(dayLabel(libraryDays([result('story', 't', now)])[0]!.start, now)).toBe('Today')
+    })
   })
 
   it('none since yesterday — zero, and the line is not drawn', () => {
@@ -128,6 +152,13 @@ describe('the search: by title, Ticket, PR and Session', () => {
   it('by Session id, its start as the window shows it', () => {
     expect(matchesSearch(board, '7f3a9c21')).toBe(true)
     expect(matchesSearch(shot, '7f3a9c21')).toBe(false)
+  })
+
+  it('a prototype by its Product Session topic', () => {
+    const welcome = result('prototype', 'w', 1, { topic: 'onboarding' }, 'Welcome screen')
+    expect(matchesSearch(welcome, 'onboarding')).toBe(true)
+    expect(matchesSearch(welcome, 'welcome onboard')).toBe(true)
+    expect(matchesSearch(shot, 'onboarding')).toBe(false)
   })
 
   it('every word of the query must be found; an empty query finds everything', () => {
