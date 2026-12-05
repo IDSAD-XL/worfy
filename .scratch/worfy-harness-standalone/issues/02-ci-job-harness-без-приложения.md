@@ -81,13 +81,14 @@ Bash; вход и сеть для `claude plugin` на runner-е); возраж�
   install`, без Electron.
 - Выбор: plugin ставится из marketplace `harness/.claude-plugin/marketplace.json`, как его ставит приложение. Установка
   через manifest в корне — п. 3 Ticket-а 01, здесь не добавлена.
-- **П. 4 не сделан: `ci-ok` job не ждёт.** `scripts/ci-ok.mjs` красный, когда у `ci-ok` в `needs` есть job, которого
-  нет в выходе `expect` скрипта `scripts/ci-scope.mjs`. `ci-scope.mjs` — путь проверок, в trail-е Ticket-а его нет, и
-  guard отказал в правке. Пока job идёт тогда же, когда `linux-tests` (любая правка кода, каждый push в main), и в
-  `ci-ok` не входит. Нужно: `scripts/ci-scope.mjs` в trail; затем ключ `harness-standalone` в `JOBS` с правилом, когда
-  он нужен, job в `needs` у `ci-ok` и правка `test/contract/ci-workflow.test.ts` (там список `UNDECIDED`).
-- Вне trail-а: `test/contract/ci-workflow.test.ts` (его проверка списка job-ов краснеет от любого нового job-а) и новый
-  `test/contract/harness-standalone.test.ts`.
+- **П. 4: job входит в `ci-ok`** (ревью, раунд 1, часть B, после docs PR #2674 с `scripts/ci-scope.mjs` в trail-е).
+  В первом раунде `ci-scope.mjs` был вне trail-а, guard отказал, и job шёл вне `ci-ok`; ревью показало, что красный
+  push run на main от такого job-а останавливал бы `land`. Теперь `harness-standalone` — ключ в `JOBS` у
+  `scripts/ci-scope.mjs`, в `needs` у `ci-ok` и в `if` job-а. Правило (`isStandalonePath`): pull request запускает job,
+  только когда меняет `harness/`, `package.json` (версия Agent SDK) или `ci.yml`; push в main — всегда; документы и
+  ручной запуск — нет. Выбор, где Ticket молчит: правка `test/` и `scripts/` вне `harness/` (кроме этих путей) job не
+  запускает, хотя `test/contract/harness-standalone.test.ts` его скрипт и проверяет — тот test идёт в `linux-tests`.
+- Вне trail-а: новый `test/contract/harness-standalone.test.ts`.
 - Ревью, раунд 1 (часть A): `check.sh` красный и когда `installPath` не внутри `CLAUDE_CONFIG_DIR`; новые случаи
   contract test-а — gate exit 0 без строки `[gate] green (` (пустой `root.fast`), `epic-status` exit 0 со строкой
   `demo 0/2`, установка, указывающая на checkout. `check.sh` ставит `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1` и

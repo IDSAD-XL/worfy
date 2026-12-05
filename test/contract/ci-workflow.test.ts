@@ -74,13 +74,8 @@ function value(block: string[], key: string): string | undefined {
 const items = (block: string[]): string[] => block.map((line) => line.trim().replace(/^- /, ''))
 
 const JOBS = ['changes', 'lint-typecheck', 'linux-tests', 'macos-tests', 'macos-e2e', 'macos-package', 'windows', 'windows-e2e', 'harness-standalone', 'ci-ok']
-/**
- * The jobs scripts/ci-scope.mjs does not name yet: harness-standalone (worfy-harness-standalone ticket
- * 02) runs when linux-tests does and is not in ci-ok until ci-scope.mjs names it.
- */
-const UNDECIDED = ['harness-standalone']
-/** The jobs that ci-scope.mjs decides on: every job but itself, ci-ok and UNDECIDED. */
-const DECIDED = JOBS.filter((name) => name !== 'changes' && name !== 'ci-ok' && !UNDECIDED.includes(name))
+/** The jobs that ci-scope.mjs decides on: every job but itself and ci-ok. */
+const DECIDED = JOBS.filter((name) => name !== 'changes' && name !== 'ci-ok')
 
 /**
  * The four steps that take the Electron binary from actions/cache (worfy-polish 74), line by line as
@@ -440,7 +435,7 @@ describe('ci.yml: every pull request and every push to main, one check for the m
 
   it('ci-ok needs every other job, runs whatever happened before it, and asks scripts/ci-ok.mjs', () => {
     const ok = job('ci-ok')
-    expect(items(under(ok, '    needs:'))).toEqual(JOBS.filter((name) => name !== 'ci-ok' && !UNDECIDED.includes(name)))
+    expect(items(under(ok, '    needs:'))).toEqual(JOBS.filter((name) => name !== 'ci-ok'))
     expect(value(ok, 'if')).toBe('always()')
     expect(ok).toContain('          NEEDS: ${{ toJSON(needs) }}')
     expect(runs('ci-ok')).toEqual(['node scripts/ci-ok.mjs'])
@@ -448,8 +443,7 @@ describe('ci.yml: every pull request and every push to main, one check for the m
 
   it('harness-standalone installs the Harness without the app on Linux, macOS and Windows in Git Bash, with the Claude Code of the app\'s Agent SDK', () => {
     const standalone = job('harness-standalone')
-    expect(value(standalone, 'needs')).toBe('changes')
-    expect(value(standalone, 'if')).toBe("fromJSON(needs.changes.outputs.expect)['linux-tests']")
+    // needs and if: the test of every job ci-scope.mjs decides, above.
     expect(value(standalone, 'runs-on')).toBe('${{ matrix.os }}')
     const strategy = under(standalone, '    strategy:')
     expect(value(strategy, 'fail-fast')).toBe('false')
@@ -1040,11 +1034,14 @@ describe('scripts/ci-scope.mjs', () => {
 
   const ALL = Object.fromEntries(DECIDED.map((name) => [name, true]))
   const ONLY_LINT = Object.fromEntries(DECIDED.map((name) => [name, name === 'lint-typecheck']))
-  const NO_PACKAGE = { ...ALL, 'macos-package': false }
+  // The shapes of a pull request below change no path of harness/, package.json or ci.yml, so they run
+  // no harness-standalone; withStandalone(shape) is the same pull request with such a path.
+  const NO_PACKAGE = { ...ALL, 'macos-package': false, 'harness-standalone': false }
   /** A pull request that changes the app but no build input and no macOS path: the e2e tests, no macos-package and no macos-tests. */
   const APP_ONLY = { ...NO_PACKAGE, 'macos-tests': false }
   /** A pull request that changes code but no app path: the Linux and Windows tests, no macOS job and no e2e on Windows. */
-  const NO_MACOS = { ...ALL, 'macos-tests': false, 'macos-e2e': false, 'macos-package': false, 'windows-e2e': false }
+  const NO_MACOS = { ...ALL, 'macos-tests': false, 'macos-e2e': false, 'macos-package': false, 'windows-e2e': false, 'harness-standalone': false }
+  const withStandalone = (shape: Record<string, boolean>): Record<string, boolean> => ({ ...shape, 'harness-standalone': true })
   /** A pull request that changes a macOS path outside the app: the macOS-only test files, no e2e. */
   const TESTS_ONLY = { ...NO_MACOS, 'macos-tests': true }
   // Test files of the base: two with a macOS-only test or assertion, one with a Windows-only test,
@@ -1133,6 +1130,30 @@ describe('scripts/ci-scope.mjs', () => {
     expect(result.parts).toEqual(['1/3', '2/3', '3/3'])
   })
 
+  it('a pull request runs harness-standalone only when it changes harness/, package.json or ci.yml (worfy-harness-standalone ticket 02)', () => {
+    const needs = (files: string[]): boolean | undefined => {
+      commitOnBase(files)
+      const result = scope({ EVENT: 'pull_request', BASE: base })
+      expect(result.status, result.stderr).toBe(0)
+      return result.expect?.['harness-standalone']
+    }
+    // The app alone, the tests of the app, the other scripts: no runner for the Harness.
+    expect(needs(['src/renderer/App.tsx'])).toBe(false)
+    expect(needs(['src/main/index.ts', 'test/unit/plain.test.ts', 'scripts/other.mjs'])).toBe(false)
+    // The Harness, its practice project, the Agent SDK version the job reads, the workflow itself.
+    expect(needs(['harness/bin/ticket'])).toBe(true)
+    expect(needs(['harness/README.md'])).toBe(true)
+    expect(needs(['harness/bin/tests/fixtures/standalone-project/check.sh'])).toBe(true)
+    expect(needs(['src/renderer/App.tsx', 'package.json'])).toBe(true)
+    commitTexts({ [CI_PATH]: ciWith('# what the workflow does', '# one more comment') })
+    expect(scope({ EVENT: 'pull_request', BASE: base }).expect?.['harness-standalone']).toBe(true)
+    // A change of documents only, and a run by hand, run no harness-standalone; a push runs it.
+    expect(needs(['README.md'])).toBe(false)
+    expect(scope({ EVENT: 'workflow_dispatch', JOB: 'check' }).expect?.['harness-standalone']).toBe(false)
+    commitOnBase(['src/renderer/App.tsx'])
+    expect(scope({ EVENT: 'push', BASE: base }).expect?.['harness-standalone']).toBe(true)
+  })
+
   it('a pull request that hands macos-tests a list asks for one part of it; without a list the whole suite runs in three', () => {
     commitOnBase(['src/main/menu.ts'])
     const listed = scope({ EVENT: 'pull_request', BASE: base })
@@ -1200,9 +1221,10 @@ describe('scripts/ci-scope.mjs', () => {
     commitOnBase(files)
     const result = scope({ EVENT: 'pull_request', BASE: base })
     expect(result.status, result.stderr).toBe(0)
-    expect(result.expect).toEqual(APP_ONLY)
+    // A look-alike of a packaged path inside harness/ is still a path of the Harness: harness-standalone runs.
+    expect(result.expect).toEqual(files.some((file) => file.startsWith('harness/')) ? withStandalone(APP_ONLY) : APP_ONLY)
     expect(result.files).toEqual([])
-    expect(result.stdout).toContain('no build input and no packaged path, so no macos-package; no macOS path, so no macos-tests\n')
+    expect(result.stdout).toContain('no build input and no packaged path, so no macos-package; no macOS path, so no macos-tests')
     // The same change pushed to main runs every job, macos-tests with every file.
     const push = scope({ EVENT: 'push', BASE: base })
     expect(push.expect).toEqual(ALL)
@@ -1215,7 +1237,7 @@ describe('scripts/ci-scope.mjs', () => {
     expect(result.status, result.stderr).toBe(0)
     expect(result.expect).toEqual(NO_PACKAGE)
     expect(result.files).toEqual(DARWIN_FILES)
-    expect(result.stdout).toContain('no build input and no packaged path, so no macos-package; scripts/ci-scope.mjs is a macOS path, so macos-tests runs the 2 macOS-only test files\n')
+    expect(result.stdout).toContain('no build input and no packaged path, so no macos-package; scripts/ci-scope.mjs is a macOS path, so macos-tests runs the 2 macOS-only test files; no path of harness/, package.json or ci.yml, so no harness-standalone\n')
   })
 
   // Each build input with whether it is a macOS path too: the dependencies and the packaging of the
@@ -1244,7 +1266,8 @@ describe('scripts/ci-scope.mjs', () => {
     commitOnBase([file])
     const result = scope({ EVENT: 'pull_request', BASE: base })
     expect(result.status, result.stderr).toBe(0)
-    expect(result.expect).toEqual({ ...ALL, 'macos-tests': macos })
+    // harness-standalone reads the Agent SDK version of package.json; the other build inputs leave it alone.
+    expect(result.expect).toEqual({ ...ALL, 'macos-tests': macos, 'harness-standalone': file === 'package.json' })
     expect(result.files).toEqual(macos ? DARWIN_FILES : [])
   })
 
@@ -1396,7 +1419,8 @@ describe('scripts/ci-scope.mjs', () => {
     commitTexts({ [CI_PATH]: text })
     const result = scope({ EVENT: 'pull_request', BASE: base })
     expect(result.status, result.stderr).toBe(0)
-    expect(result.expect).toEqual(NO_MACOS)
+    // Any change of ci.yml runs harness-standalone.
+    expect(result.expect).toEqual(withStandalone(NO_MACOS))
     expect(result.stdout).toContain(`${CI_PATH} changes nothing that packages the app or runs the e2e tests`)
   })
 
@@ -1404,7 +1428,7 @@ describe('scripts/ci-scope.mjs', () => {
     commitTexts({ [CI_PATH]: ciWith('  macos-tests:', '    timeout-minutes: 30') })
     const result = scope({ EVENT: 'pull_request', BASE: base })
     expect(result.status, result.stderr).toBe(0)
-    expect(result.expect).toEqual(TESTS_ONLY)
+    expect(result.expect).toEqual(withStandalone(TESTS_ONLY))
     expect(result.files).toEqual(DARWIN_FILES)
   })
 
@@ -1436,7 +1460,7 @@ describe('scripts/ci-scope.mjs', () => {
     commitTexts({ [CI_PATH]: form.replace(from, to) }, first)
     const result = scope({ EVENT: 'pull_request', BASE: first })
     expect(result.status, result.stderr).toBe(0)
-    expect(result.expect).toEqual(NO_MACOS)
+    expect(result.expect).toEqual(withStandalone(NO_MACOS))
   })
 
   it('a pull request that changes a job written on one line, {runs-on: …, steps: […]}, runs every job: its body is not read', () => {
@@ -1548,7 +1572,7 @@ describe('scripts/ci-scope.mjs', () => {
     ['a fixture no e2e test reads', 'test/fixtures/eval-stub/claude.cjs', TESTS_ONLY],
     ['a fixture neither the e2e tests nor a macOS-only test reads', 'test/fixtures/sdk-messages/a.json', NO_MACOS],
     // The build copies harness/ into the app.
-    ['Markdown under harness/', 'harness/skills/x/SKILL.md', APP_ONLY],
+    ['Markdown under harness/', 'harness/skills/x/SKILL.md', withStandalone(APP_ONLY)],
     // test/contract/harness-evals-outcome.test.ts reads the README files of scripts/eval-outcome/.
     ['Markdown under scripts/, which a test reads', 'scripts/eval-outcome/README.md', NO_MACOS],
     ['any Markdown under scripts/', 'scripts/notes.md', NO_MACOS],
@@ -1583,9 +1607,9 @@ describe('scripts/ci-scope.mjs', () => {
     commitOnBase(files)
     const pr = scope({ EVENT: 'pull_request', BASE: base })
     expect(pr.status, pr.stderr).toBe(0)
-    expect(pr.expect).toEqual(NO_MACOS)
+    expect(pr.expect).toEqual(files.some((file) => file.startsWith('harness/')) ? withStandalone(NO_MACOS) : NO_MACOS)
     expect(pr.files).toEqual([])
-    expect(pr.stdout).toContain('no app path, so no macos-e2e and no windows-e2e; no macOS path, so no macos-tests\n')
+    expect(pr.stdout).toContain('no app path, so no macos-e2e and no windows-e2e; no macOS path, so no macos-tests')
     // The same change pushed to main runs every job, macos-tests with every file.
     const push = scope({ EVENT: 'push', BASE: base })
     expect(push.expect).toEqual(ALL)
@@ -1602,16 +1626,16 @@ describe('scripts/ci-scope.mjs', () => {
 
   it.each([
     // The Harness the app carries: the build copies it, the e2e tests install and run it.
-    ['harness/bin/profile', APP_ONLY],
-    ['harness/agents/implementer.md', APP_ONLY],
-    ['harness/profiles/draft.schema.json', APP_ONLY],
-    ['harness/hooks/gate.mjs', APP_ONLY],
-    ['harness/evalsx/a.md', APP_ONLY],
+    ['harness/bin/profile', withStandalone(APP_ONLY)],
+    ['harness/agents/implementer.md', withStandalone(APP_ONLY)],
+    ['harness/profiles/draft.schema.json', withStandalone(APP_ONLY)],
+    ['harness/hooks/gate.mjs', withStandalone(APP_ONLY)],
+    ['harness/evalsx/a.md', withStandalone(APP_ONLY)],
     // The parts of harness/ the build leaves out (HARNESS_NOT_BUNDLED): no macOS path.
-    ['harness/bin/tests/profile.test.sh', NO_MACOS],
-    ['harness/hooks/tests/gate.test.mjs', NO_MACOS],
-    ['harness/evals/cases/a.json', NO_MACOS],
-    ['harness/evals-outcome/a.md', NO_MACOS],
+    ['harness/bin/tests/profile.test.sh', withStandalone(NO_MACOS)],
+    ['harness/hooks/tests/gate.test.mjs', withStandalone(NO_MACOS)],
+    ['harness/evals/cases/a.json', withStandalone(NO_MACOS)],
+    ['harness/evals-outcome/a.md', withStandalone(NO_MACOS)],
     // Scripts the macOS-only tests run on the real macOS: make-icons.test.ts with sips, hang-sample.test.ts with the ps of macOS.
     ['scripts/make-icons.mjs', TESTS_ONLY],
     ['scripts/hang-sample.mjs', TESTS_ONLY],
@@ -1633,7 +1657,7 @@ describe('scripts/ci-scope.mjs', () => {
     ['src/renderer/MacOS.tsx', APP_ONLY],
     ['scripts/notarize-mac.mjs', NO_MACOS],
     ['scripts/osx_sign.sh', NO_MACOS],
-    ['harness/bin/tests/mac.test.sh', NO_MACOS],
+    ['harness/bin/tests/mac.test.sh', withStandalone(NO_MACOS)],
   ])('a pull request that changes %s, a path named for macOS, runs macos-tests with the macOS-only files', (file, jobs) => {
     commitOnBase([file])
     const pr = scope({ EVENT: 'pull_request', BASE: base })

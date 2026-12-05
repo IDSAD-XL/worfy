@@ -12,12 +12,12 @@ Kind: pr · Epic: worfy-harness-standalone · Ticket: 02 · PR: - · Language: r
 
 ## 2. Job на трёх ОС, в Git Bash
 
-Code: `.github/workflows/ci.yml:671-685` · key lines: 673, 679, 680, 681, 682, 685
+Code: `.github/workflows/ci.yml:672-686` · key lines: 674, 680, 681, 682, 683, 686
 
 ```yaml
   harness-standalone:
     needs: changes
-    if: fromJSON(needs.changes.outputs.expect)['linux-tests']
+    if: fromJSON(needs.changes.outputs.expect)['harness-standalone']
     runs-on: ${{ matrix.os }}
     timeout-minutes: 15
     strategy:
@@ -33,18 +33,41 @@ Code: `.github/workflows/ci.yml:671-685` · key lines: 673, 679, 680, 681, 682, 
 ```
 
 - Что делает: один job, по части на Linux, macOS и Windows; каждая доходит до конца сама (`fail-fast: false`). Все
-  шаги — в bash, на Windows это Git Bash. Job идёт тогда же, когда `linux-tests`: при любой правке кода и на каждом
-  push в main.
+  шаги — в bash, на Windows это Git Bash. Идёт, когда `scripts/ci-scope.mjs` даёт ключу `harness-standalone`
+  значение `true` (шаг 3).
 - Почему здесь: Ticket называет `ci.yml` и три ОС; Git Bash на Windows — риск spec-а «Windows без Git Bash».
-  Условие `linux-tests` — временное: `scripts/ci-scope.mjs` не знает этого job-а, а его правка вне trail-а.
 - Без него: путь без приложения ломается молча — например, на Windows, где приложения нет.
 - Требование: [Что строить](../issues/02-ci-job-harness-без-приложения.md#что-строить)
-- Риски и пробелы test-ов: job не входит в `ci-ok` (п. 4 не сделан, см. «Итог» Ticket-а): красный job не мешает
-  merge, пока `scripts/ci-scope.mjs` его не назовёт. Его macOS-часть занимает ещё один из 5 macOS runner-ов.
+- Риски и пробелы test-ов: его macOS-часть занимает ещё один из 5 macOS runner-ов, когда pull request меняет
+  `harness/`, `package.json` или `ci.yml`, и на каждом push в main.
 
-## 3. Claude Code той версии, что несёт Agent SDK приложения
+## 3. Когда job нужен, и `ci-ok` его ждёт
 
-Code: `.github/workflows/ci.yml:698-711` · key lines: 703, 704, 705, 709, 711
+Code: `scripts/ci-scope.mjs:643-647` · key lines: 644, 645
+
+```js
+  const decided = pullRequest(code, code.includes(CI_WORKFLOW) ? ciPackaging(env.BASE) : null, env.BASE)
+  if (!code.some(isStandalonePath)) {
+    decided.expect['harness-standalone'] = false
+    decided.notes.push('no path of harness/, package.json or ci.yml, so no harness-standalone')
+  }
+```
+
+- Что делает: `harness-standalone` — ключ в `JOBS`, поэтому push в main и pull request получают `true` по умолчанию.
+  Pull request, ни один путь которого не проходит `isStandalonePath` (`harness/`, `package.json`, `ci.yml`), получает
+  `false`; изменение одних документов и ручной запуск job не зовут. `ci-ok` держит job в `needs`
+  (`.github/workflows/ci.yml:726`), и `scripts/ci-ok.mjs` требует от него `success`, когда ключ `true`.
+- Почему здесь: п. 4 Ticket-а («job входит в условие `ci-ok`»); `ci-ok.mjs` краснеет, если у `ci-ok` в `needs` есть job
+  без ключа в `expect`. Правило путей — ревью, раунд 1: три runner-а не нужны каждому pull request-у с кодом.
+- Без него: job вне `ci-ok`: его красный на push в main делает весь run красным, `land` видит красный main, хотя
+  `ci-ok` зелёный (ревью, раунд 1).
+- Требование: [Что строить](../issues/02-ci-job-harness-без-приложения.md#что-строить)
+- Риски и пробелы test-ов: `test/` и `scripts/` вне этих путей job не зовут, хотя
+  `test/contract/harness-standalone.test.ts` проверяет его скрипт — тот test идёт в `linux-tests`.
+
+## 4. Claude Code той версии, что несёт Agent SDK приложения
+
+Code: `.github/workflows/ci.yml:699-712` · key lines: 704, 705, 706, 710, 712
 
 ```yaml
       - name: Install the Claude Code of that Agent SDK
@@ -73,7 +96,7 @@ Code: `.github/workflows/ci.yml:698-711` · key lines: 703, 704, 705, 709, 711
 - Риски и пробелы test-ов: `test/contract/ci-workflow.test.ts` проверяет текст шагов, не их запуск. Что путь с
   `\` из `runner.temp` работает в Git Bash на Windows, покажет только сам job.
 
-## 4. Установка plugin-а в свежую папку Claude Code
+## 5. Установка plugin-а в свежую папку Claude Code
 
 Code: `harness/bin/tests/fixtures/standalone-project/check.sh:47-67` · key lines: 48, 49, 57, 58, 63, 66
 
@@ -115,7 +138,7 @@ echo "installed: $PLUGIN"
   указывает на сам checkout — тогда скрипт красный (ревью, раунд 1). Настоящий Claude Code скрипт видит только в CI и
   при ручном запуске (на Mac — без сети, exit 0).
 
-## 5. Gate fast и epic-status — из установленной копии
+## 6. Gate fast и epic-status — из установленной копии
 
 Code: `harness/bin/tests/fixtures/standalone-project/check.sh:81-93` · key lines: 82, 85, 86, 89, 92, 93
 
@@ -146,13 +169,16 @@ printf '%s\n' "$out"
   сломанный `sum.mjs` (gate red), пустой `root.fast` в `draft.json` (gate exit 0 без зелёной строки), переименованный
   Epic (`epic-status` exit 1), второй Ticket (`epic-status` exit 0 со строкой `demo 0/2`).
 
-## 6. Как проверено
+## 7. Как проверено
 
 - `node scripts/vitest-electron.mjs test/contract/ci-workflow.test.ts` — exit 1 до правки `ci.yml` (3 красных), exit 0
   после; `test/contract/harness-standalone.test.ts` — exit 0 (7 test-ов; раунд 1 ревью добавил три: checkout вместо
   копии, gate без зелёной строки, `demo 0/2`).
 - Раунд 1 ревью: mutant `true` вместо проверки строки `[gate] green (` и `true` вместо проверки `demo 0/1` — красные в
   новых test-ах; mutant без отказа по `installPath` вне `CLAUDE_CONFIG_DIR` — красный.
+- Раунд 1 ревью, часть B: `test/contract/ci-workflow.test.ts` с ключом `harness-standalone` и test-ом правила путей —
+  exit 1 до правки `ci-scope.mjs` и `ci.yml`, exit 0 после; mutant без `harness/` в `isStandalonePath` — красный;
+  `scripts/ci-ok.mjs` с упавшим `harness-standalone` — exit 1.
 - `check.sh` с настоящим Claude Code 2.1.332 в `sandbox-exec` без сети — exit 0: `[gate] green (fast)`, строка
   `demo 0/1`.
 - Mutant-ы красные: без проверки exit code gate, без проверок `epic-status`, `match` черновика не на Project, без
@@ -174,4 +200,4 @@ printf '%s\n' "$out"
 Ответ: он берёт `claudeCodeVersion` того Agent SDK, что закреплён в `package.json`, — версию, с которой работает
 приложение; пустой ответ npm останавливает шаг, а не ставит что попало.
 
-Строки: `.github/workflows/ci.yml:703-705`
+Строки: `.github/workflows/ci.yml:704-706`

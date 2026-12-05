@@ -76,8 +76,9 @@ name: CI
 #   job since ten push runs on main in a row had it green.
 # - harness-standalone: the Harness without the app on Linux, macOS and Windows (Git Bash): the plugin
 #   installed from harness/ into a fresh Claude Code folder, the practice project connected, gate fast
-#   green and epic-status (worfy-harness-standalone ticket 02). It runs when linux-tests does and is
-#   not yet part of ci-ok: scripts/ci-scope.mjs does not name it.
+#   green and epic-status (worfy-harness-standalone ticket 02). A pull request runs it only when it
+#   changes harness/, package.json or this file (isStandalonePath of scripts/ci-scope.mjs); a push to
+#   main always.
 # - ci-ok: green when every job the run needs succeeded (scripts/ci-ok.mjs). A merge reads this check.
 #
 # The Electron binary. Electron 44 downloads it on the first require('electron'), not at install, and
@@ -105,7 +106,7 @@ name: CI
 # changes the app and a macOS path, for one (macos-tests) when it changes only a macOS path outside
 # the app, and for none when it changes only other scripts, the Harness's tests and evals or unit and
 # contract tests; macos-package comes on top when it changes a build input. The macOS part of
-# harness-standalone comes on top of these whenever linux-tests runs. The push to main runs
+# harness-standalone comes on top when it changes harness/, package.json or this file. The push to main runs
 # them all: 8 macOS jobs (3 macos-tests, 3 macos-e2e, macos-package, harness-standalone), three of
 # which wait for a free runner. Windows and Linux jobs share a limit of 20 at a time: one run asks for
 # at most 20 of them (lint-typecheck, 4 linux-tests, 5 windows, 8 windows-e2e and the Linux and
@@ -666,11 +667,11 @@ jobs:
   # Claude Code is the one the Agent SDK of package.json carries (its claudeCodeVersion), installed
   # from npm into runner.temp. The plugin commands need no sign-in and no network (checked offline on
   # a Mac, ticket 02): no key, token or secret reaches the job, and check.sh unsets their variables.
-  # scripts/ci-scope.mjs does not name this job yet, so it runs when linux-tests does (any change of
-  # code, every push to main) and ci-ok does not need it until ci-scope.mjs names it.
+  # A pull request runs it only when it changes harness/, package.json or this file
+  # (scripts/ci-scope.mjs, isStandalonePath); ci-ok needs it like every other job.
   harness-standalone:
     needs: changes
-    if: fromJSON(needs.changes.outputs.expect)['linux-tests']
+    if: fromJSON(needs.changes.outputs.expect)['harness-standalone']
     runs-on: ${{ matrix.os }}
     timeout-minutes: 15
     strategy:
@@ -722,6 +723,7 @@ jobs:
       - macos-package
       - windows
       - windows-e2e
+      - harness-standalone
     if: always()
     runs-on: ubuntu-26.04
     timeout-minutes: 5
