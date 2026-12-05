@@ -10,6 +10,8 @@ import { machineSpeedMs, medianOf, readKnown } from '../contract/perf/budget'
 import { startStreaming, writeHeavyUser, type HeavyUser, type Streaming } from '../contract/perf/heavy-user'
 import { catScript } from '../harness-node'
 import {
+  CPU_SAMPLE_MS,
+  cpuInMain,
   FRAMES_KNOWN_DIR,
   FRAMES_SCENARIO,
   FRAMES_SUBAGENTS,
@@ -17,6 +19,7 @@ import {
   frameLine,
   frameNoiseDecision,
   frameStats,
+  gpuStatusLine,
   judgeFrames,
   NOISE_WINDOWS,
   onTimeMs,
@@ -26,6 +29,7 @@ import {
   SLOW_FRAME_MS,
   slowFrameLines,
   streamingScript,
+  watchCpuInMain,
   watchInWindow,
   watchSentInMain,
   type FrameStats,
@@ -64,7 +68,10 @@ import { ms } from '../time-scale'
 // to its saved numbers plus the noise margin.
 //
 // Each frame of the streaming run from SLOW_FRAME_MS on is printed with what came in it (worfy-polish ticket 214): the
-// window's events, the renderer's long animation frames and main's blocks over 200 ms (frame-budget.ts, slowFrameLines).
+// window's events, the renderer's long animation frames, main's blocks over 200 ms and the CPU each kind of process
+// (main, renderer, GPU) used around it, with one line of Chromium's GPU feature status (frame-budget.ts, slowFrameLines,
+// gpuStatusLine). The red run 47560449178 showed slow frames whose renderer thread ran no task over 50 ms and no script:
+// the CPU around them says which process the frame waited for.
 //
 // It runs on macOS, where CI measured the budget: on the macos-e2e runner and under `pnpm test:frames`
 // (frameBudgetMode), which checks the 16 ms part on any machine.
@@ -314,6 +321,7 @@ test('renderer frames while a Session streams on the heavy-user fixture: p95, p9
     await window.evaluate(watchInWindow)
     const measured = await app.browserWindow(window)
     await measured.evaluate(watchSentInMain)
+    await app.evaluate(watchCpuInMain, CPU_SAMPLE_MS)
 
     writer = startStreaming(user)
     const parts: { name: string; intervals: number[]; slow: Omit<SlowFrame, 'part'>[]; durationMs: number }[] = []
@@ -380,7 +388,9 @@ test('renderer frames while a Session streams on the heavy-user fixture: p95, p9
     // What came in each slow frame. The watchdog writes a block at its next tick: one tick more, and its log has them all.
     const { events, longFrames } = await window.evaluate(seenInWindow)
     const sent = await measured.evaluate(sentInMain)
-    const seen = { events: [...events, ...sent], longFrames }
+    const { samples: cpu, gpu } = await app.evaluate(cpuInMain)
+    console.info(gpuStatusLine(gpu))
+    const seen = { events: [...events, ...sent], longFrames, cpu }
     await delay(WATCHDOG_TICK_MS + 100)
     const slow = parts.flatMap((part) => part.slow.map((frame) => ({ part: part.name, ...frame })))
     for (const line of slowFrameLines(slow, { ...seen, mainBlocks: await mainBlocks(user.dataDir) })) console.info(line)

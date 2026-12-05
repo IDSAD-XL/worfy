@@ -181,6 +181,12 @@ export function frameLine(name: string, stats: FrameStats, durationMs: number): 
 // busy, in what render and in which scripts), and the main thread's blocks over 200 ms (the watchdog's log, worfy-perf
 // ticket 03). A slow frame with no long animation frame in it is time the renderer's thread did not spend: the frame
 // waited for another process. Every time is milliseconds since the epoch, so the renderer's and main's line up.
+//
+// Run 47560449178 showed the other case too: long animation frames of 130–330 ms with a blocking time of 0 ms, a render
+// of at most 25 ms and no script. A blocking time of 0 means no task of the renderer's thread ran 50 ms or more, so no
+// script and no garbage collection pause of that thread (it runs inside a task) made the frame long; the thread waited.
+// To name what for, main also samples the CPU of every process (watchCpuInMain) and each slow frame tells the share
+// of main, the renderer and the GPU process around it.
 
 /** A frame from this long on is told of one by one: the budget is 200 ms, and the frames between show what grows into one. */
 export const SLOW_FRAME_MS = 100
@@ -247,14 +253,103 @@ function mainIn(frame: SlowFrame, blocks: readonly MainBlock[]): string {
   return `main: ${inFrame.map((block) => `a block of ${block.ms} ms, ${block.label}`).join('; ')}`
 }
 
+/**
+ * The CPU of the app's processes at one moment (watchCpuInMain): each process by pid, its Electron process type
+ * (`Browser` is main, `Tab` a renderer, `GPU` the GPU process) and the seconds of CPU it used since it started.
+ */
+export interface CpuSample {
+  at: number
+  processes: readonly { pid: number; type: string; seconds: number }[]
+}
+
+/**
+ * How often main samples the CPU of the processes while the streaming run is measured. A slow frame is 100 ms or more,
+ * so the two samples around it are at most two intervals longer than the frame.
+ */
+export const CPU_SAMPLE_MS = 100
+
+const PROCESS_NAMES: Readonly<Record<string, string>> = { Browser: 'main', Tab: 'renderer', GPU: 'gpu' }
+
+/**
+ * The CPU each kind of process used between the last sample at or before the frame's start and the first at or
+ * after its end, as a share of that time: 100 % is one core. Only a process that lived through both samples counts.
+ * A slow frame whose renderer thread was idle (a long animation frame with no blocking and no script) waited for
+ * something else: a busy GPU process, a busy renderer compositor or raster thread (the renderer's CPU beside an idle
+ * main thread of it), or nothing busy at all, a frame that was not asked for.
+ */
+function cpuIn(frame: SlowFrame, samples: readonly CpuSample[]): string {
+  const before = samples.filter((each) => each.at <= frame.startAt).at(-1)
+  const after = samples.find((each) => each.at >= frame.endAt)
+  if (before === undefined || after === undefined) return 'cpu: not sampled'
+  const spanMs = after.at - before.at
+  const used = new Map<string, number>()
+  for (const end of after.processes) {
+    const start = before.processes.find((each) => each.pid === end.pid && each.type === end.type)
+    if (start === undefined) continue
+    const name = PROCESS_NAMES[end.type] ?? end.type.toLowerCase()
+    used.set(name, (used.get(name) ?? 0) + end.seconds - start.seconds)
+  }
+  const shares = [...used].map(([name, seconds]) => ({ name, percent: Math.round(((seconds * 1000) / spanMs) * 100) })).sort((a, b) => b.percent - a.percent || a.name.localeCompare(b.name))
+  return `cpu over the ${fixed(spanMs)} ms around it: ${shares.map((share) => `${share.name} ${share.percent} %`).join(', ')}`
+}
+
 /** One line per slow frame, in the order of time: its part, length and time, and what came in it. */
 export function slowFrameLines(
   frames: readonly SlowFrame[],
-  seen: { events: readonly StreamEventAt[]; longFrames: readonly LongAnimationFrame[] | null; mainBlocks: readonly MainBlock[] },
+  seen: { events: readonly StreamEventAt[]; longFrames: readonly LongAnimationFrame[] | null; mainBlocks: readonly MainBlock[]; cpu?: readonly CpuSample[] },
 ): string[] {
+  const cpu = seen.cpu === undefined ? null : [...seen.cpu].sort((a, b) => a.at - b.at)
   return [...frames]
     .sort((a, b) => a.startAt - b.startAt)
-    .map((frame) => `[frames] slow frame of ${round(frame.ms)} ms in part ${frame.part} at ${new Date(frame.startAt).toISOString()}: ${eventsIn(frame, seen.events)}; ${rendererIn(frame, seen.longFrames)}; ${mainIn(frame, seen.mainBlocks)}`)
+    .map(
+      (frame) =>
+        `[frames] slow frame of ${round(frame.ms)} ms in part ${frame.part} at ${new Date(frame.startAt).toISOString()}: ${eventsIn(frame, seen.events)}; ${rendererIn(frame, seen.longFrames)}; ${mainIn(frame, seen.mainBlocks)}${cpu === null ? '' : `; ${cpuIn(frame, cpu)}`}`,
+    )
+}
+
+/** Chromium's feature status of the app (app.getGPUFeatureStatus): whether the runner composites and rasterizes on a GPU. */
+export function gpuStatusLine(status: Readonly<Record<string, string>>): string {
+  const entries = Object.entries(status).sort(([a], [b]) => a.localeCompare(b))
+  return `[frames] gpu feature status: ${entries.length === 0 ? 'not known' : entries.map(([name, value]) => `${name} ${value}`).join(', ')}`
+}
+
+/** The part of main's electron module the CPU watch reads (Playwright's app.evaluate hands it the module first). */
+export interface MetricsElectron {
+  app: {
+    getAppMetrics(): readonly { pid: number; type: string; cpu: { cumulativeCPUUsage?: number } }[]
+    getGPUFeatureStatus(): object
+  }
+}
+
+/**
+ * Runs in main (Playwright's evaluate sends its source text, so it uses nothing outside itself): samples the CPU of
+ * every process of the app now and every `everyMs` until cpuInMain reads it. It reads the cumulative CPU time, not
+ * `percentCPUUsage`, which every other caller of app.getAppMetrics (the memory indicator) restarts.
+ */
+export function watchCpuInMain(electron: MetricsElectron, everyMs: number): void {
+  const main = globalThis as unknown as { performance: { timeOrigin: number; now(): number }; __worfyCpu?: { samples: CpuSample[]; timer: ReturnType<typeof setInterval> } }
+  const samples: CpuSample[] = []
+  const sample = (): void => {
+    const processes: CpuSample['processes'][number][] = []
+    for (const metric of electron.app.getAppMetrics()) {
+      const seconds = metric.cpu.cumulativeCPUUsage
+      if (seconds !== undefined) processes.push({ pid: metric.pid, type: metric.type, seconds })
+    }
+    samples.push({ at: main.performance.timeOrigin + main.performance.now(), processes })
+  }
+  sample()
+  main.__worfyCpu = { samples, timer: setInterval(sample, everyMs) }
+}
+
+/** Runs in main: the CPU samples since watchCpuInMain, the sampling stopped, and the GPU feature status; no samples for a main never watched. */
+export function cpuInMain(electron: MetricsElectron): { samples: CpuSample[]; gpu: Record<string, string> } {
+  const main = globalThis as unknown as { __worfyCpu?: { samples: CpuSample[]; timer: ReturnType<typeof setInterval> } }
+  const gpu = Object.fromEntries(Object.entries(electron.app.getGPUFeatureStatus()).map(([name, value]) => [name, String(value)]))
+  const watch = main.__worfyCpu
+  if (watch === undefined) return { samples: [], gpu }
+  clearInterval(watch.timer)
+  delete main.__worfyCpu
+  return { samples: watch.samples, gpu }
 }
 
 /** What the window watches while it streams (watchInWindow); read and stopped by seenInWindow. */
