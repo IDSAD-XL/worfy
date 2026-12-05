@@ -285,3 +285,51 @@ test-а были красными. Семь mutant-ов раунда 0, кажд
 3. Владелец нажал Resume у прерванного Run-а, а main Run не продолжил. Что увидит владелец?
    - Ответ: строку «Autopilot did not resume: …» со словами main под кнопками; просьба остаётся
    - Строки: `src/renderer/project-panel/ResumeAsk.tsx:80-86`
+
+## 13. Что нашёл review и что осталось
+
+> VERIFIED
+>
+> Round 2 (delta 6493f5fc6..0af2f074f). The med finding of round 1 is fixed in the real wiring: `appAskNodes` takes `APP_NODE_SOURCES` with `onView: onSessionNodeView` (`src/main/asks/app.ts:46-50`) and passes each view through `askNodeChanges` (`src/main/asks/sources.ts:127-138`), so the hub hears a node only when its `state`, `kind`, `sessionId` or `restart` changes. A Product Session's turn end still reaches the hub through its own Session events; error, restart, archive and restore are kept. The contract test calls `appAskNodes` itself (`test/contract/asks-hub.test.ts:846-905`); mutant "filter removed" is red.
+>
+> Not blocking (low):
+> - `src/main/asks/sources.ts:131` — mutant "no `restart` in the key" survives: no case publishes a view whose only change is the restart mark.
+> - From round 1, still open: the turn moved on `renamed`, `\r\n` in `firstLines`, `asks.dismissRun` with a made-up `runId`.
+>
+> Commands: `node scripts/vitest-electron.mjs test/unit/project-panel-resume.test.tsx test/contract/asks-hub.test.ts test/unit/link-access.test.ts` on 0af2f074f — exit 0 (62 tests).
+>
+> Review depth: medium — the ticket
+> Review tokens: 118007
+
+Code: `src/main/asks/app.ts:46-50` · key lines: 46
+
+```ts
+const APP_NODE_SOURCES: AskNodeSources = {
+  list: (projectId) => sharedNodeSessions().list(projectId),
+  onView: onSessionNodeView,
+  layout: layoutStore,
+}
+```
+
+Code: `src/main/asks/sources.ts:127-138` · key lines: 127
+
+```ts
+export function askNodeChanges(listener: (projectId: string) => void): { view: (view: AskViewChange) => void; forget: (nodeId: string) => void } {
+  const last = new Map<string, string>()
+  return {
+    view: (view) => {
+      const key = JSON.stringify([view.state, view.kind ?? null, view.sessionId, view.restart?.at ?? null, view.restart?.reason ?? null])
+      if (last.get(view.nodeId) === key) return
+      last.set(view.nodeId, key)
+      listener(view.projectId)
+    },
+    forget: (nodeId) => void last.delete(nodeId),
+  }
+}
+```
+
+Code: `src/main/asks/sources.ts:131-131` · key lines: 131
+
+```ts
+      const key = JSON.stringify([view.state, view.kind ?? null, view.sessionId, view.restart?.at ?? null, view.restart?.reason ?? null])
+```
