@@ -95,9 +95,13 @@ import {
 import { UNNAMED_VENDOR, type VendorId } from '../../shared/vendors/vendor'
 import type { WorkflowModel } from '../../shared/workflow/types'
 import type { Session } from '../agent/session'
+import { workflowIdentifiers } from '../agent/session/masking'
 
-/** The live Session an action talks to, as far as it needs it. */
-export type LaunchedSession = Pick<Session, 'send' | 'sdkId' | 'state'>
+/**
+ * The live Session an action talks to, as far as it needs it. `keepUnmasked` and `agentText` (worfy-prompt-privacy
+ * ticket 03): absent, the Session masks nothing.
+ */
+export type LaunchedSession = Pick<Session, 'send' | 'sdkId' | 'state'> & Partial<Pick<Session, 'keepUnmasked' | 'agentText'>>
 
 export interface LaunchDeps {
   /** The Project's repository root; throws for a Project that is not in the list. */
@@ -341,6 +345,8 @@ export class ActionLauncher {
       if (!state.enabled) throw new Error(state.reason)
       const view = this.deps.sessions.create(projectId, near, SHIP_TICKET_VENDOR)
       const session = this.deps.registry.get(view.sessionId)
+      // The Epic, Ticket and branch names and the Project's path go to the agent unmasked (worfy-prompt-privacy 03).
+      session.keepUnmasked?.(workflowIdentifiers(epic, root, model.tickets))
       session.send(state.text)
       this.launches.set(key, { projectId, epic, num, session })
       this.changed(projectId)
@@ -576,9 +582,12 @@ export class ActionLauncher {
     const session = this.deps.registry.get(view.sessionId)
     const wave = continuation === undefined ? state.text : waveWithContinuation(state.text, continuation)
     const text = brief ? waveBriefText(epic, wave) : wave
+    // The Epic, Ticket and branch names and the Project's path go to the agent unmasked (worfy-prompt-privacy 03).
+    session.keepUnmasked?.(workflowIdentifiers(epic, root, model.tickets))
     const delivery = session.send(text)
     this.bindWhenKnown(projectId, session, { kind: 'epic', epic })
-    return { sessionId: view.sessionId, text, delivery, tickets: state.tickets, skipped: state.skipped }
+    // The text as the agent got it, masked: what Autopilot journals and finds in the `prompt` event.
+    return { sessionId: view.sessionId, text: session.agentText?.(text) ?? text, delivery, tickets: state.tickets, skipped: state.skipped }
   }
 
   /** Settles when every Binding started so far is written or given up; for tests. */

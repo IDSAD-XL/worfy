@@ -10,6 +10,7 @@ import { claudeSessions, type UserDefaults } from '../../vendors/claude/session'
 import type { SessionPart } from '../../vendors/session'
 import { Session, STATIC_CLAUDE_PARTS, type SessionVendorParts } from '../session'
 import type { SessionLaunch } from '../session-settings'
+import { SessionMasker, type SessionMasking } from './masking'
 import type { QuietWatch } from './quiet-signs'
 import type { EventSink, InputListener, QueryFactory, SessionInfo } from './types'
 
@@ -52,6 +53,8 @@ export class SessionRegistry {
     private readonly quiet: Partial<QuietWatch> = {},
     /** The folder of the Sessions' guard files (guard-log.ts, worfy-harness-guarantees ticket 10); null: none. */
     readonly guardLogFolder: string | null = null,
+    /** What every Session masks its messages with (masking.ts, worfy-prompt-privacy ticket 03); null: no Masking. */
+    private readonly masking: SessionMasking | null = null,
   ) {
     if (typeof sessions !== 'function' && 'sessionsOf' in sessions) {
       this.starters = sessions
@@ -140,6 +143,7 @@ export class SessionRegistry {
       this.starters.partsOf?.(vendor) ?? STATIC_CLAUDE_PARTS,
       this.quiet,
       this.guardLogFolder,
+      this.masking === null ? null : new SessionMasker(this.masking, vendor, cwd, resume),
     )
     this.sessions.set(session.id, session)
     if (this.departing) session.hold()

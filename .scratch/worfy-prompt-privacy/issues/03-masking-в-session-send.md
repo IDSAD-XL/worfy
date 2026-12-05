@@ -1,7 +1,8 @@
 # 03 — `Session.send`: Masking всего текста для агента, события только с placeholder-ами
 
 Type: task
-Status: open
+Status: claimed 2026-12-05T00:46Z
+Branch: worfy-prompt-privacy/03
 Blocked by: 01, 04, 05
 Source: [spec.md](../spec.md), «Ticket-ы», строка 3; «Решения по реализации» → «Где маскируется», «Таблица и
 настройки» (журналы); решения советника 1, 3, 4; «Решения по test-ам», Seam 2; решение владельца Q3 и третий раунд
@@ -61,3 +62,49 @@ Source: [spec.md](../spec.md), «Ticket-ы», строка 3; «Решения �
       оригинал не меняется.
 - [ ] Contract test: при выключенном Masking (умолчание до Ticket-а 09) текст доходит до драйвера как раньше.
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0; `ci-ok` зелёный на head PR.
+
+## Итог
+
+`Session.send` — единственная точка Masking всего текста для агента. Сообщение маскируется до очереди, до события
+`prompt` и до драйвера, поэтому очередь, события и оба драйвера видят только placeholder-ы:
+
+- `src/main/agent/session/masking.ts` — новый модуль. `SessionMasker` одной Session: настройки Project-а читаются на
+  каждое сообщение, движок Ticket-а 01 маскирует текст, таблица лежит в хранилище Ticket-а 04 под id Session у Vendor-а.
+  Пока Session этого id не знает (Codex называет thread только в `init`), таблица ждёт в памяти, а `rekey` переносит её
+  под настоящий id. Там же строка для модели (`MODEL_LINE`), замаскированная копия вложения и `workflowIdentifiers`.
+- `src/main/agent/session.ts` — `send` маскирует сообщение первым шагом; `deliver` добавляет строку для модели только в
+  сообщение драйверу, событие `prompt` её не несёт; `init` переносит таблицу; side question (`/btw`) маскируется тоже.
+  Новые `agentText(text)` (текст, каким его получит агент) и `keepUnmasked(names)`.
+- `src/main/agent/session/registry.ts` — новый параметр `masking`: каждая Session получает свой `SessionMasker`.
+- `src/main/agent/app-registry.ts` — `appSessionMasking()`: Project по cwd Session, `projectMaskingSettings` Ticket-а 05,
+  единственный `appMaskingStore()`, копии вложений — `<папка данных>/attachments/masked`. Там же
+  `pruneMaskingTables`: один раз, когда создаётся реестр, удаляет таблицы Session-ов без истории (решение советника 2).
+- `src/main/actions/launch.ts` — «Ship ticket» и «Run wave» называют Session идентификаторы Epic-а
+  (`keepUnmasked`); «Run wave» отдаёт Autopilot замаскированный текст: его пишет `wave-started` и по нему run находит
+  свой `prompt`.
+- `src/main/autopilot/run.ts` — сообщение gate queue журналируется и ищется в событиях замаскированным.
+- `test/contract/masking-send.test.ts` — Seam 2 на настоящих драйверах Claude Code и Codex с fake-агентом и fake
+  app-server; `test/contract/autopilot-faults-setup.ts` получил опции `masking` и `runWave`; два новых сценария fake —
+  `masking-three-turns.jsonl` (три хода).
+
+Решено по ходу, где Ticket молчит:
+
+- **Идентификаторы worfy.** Не маскируются: cwd Session (путь Project-а), slash command в начале сообщения и имена,
+  которые отправитель назвал через `keepUnmasked`: Epic, файл Ticket-а `NN-slug`, ветки `<epic>/NN` и ветка worktree,
+  корень Project-а. Их называют «Ship ticket» и «Run wave» (`launch.ts`), в том числе для Autopilot. Список действует для
+  всех следующих сообщений этой Session, в том числе сообщений человека: агент всё равно видит эти имена в файлах.
+  Находка, которая пересекает такое имя, не маскируется; текст между именами маскируется по кускам.
+- **Строка для модели** — в конце первого сообщения с placeholder-ом (slash command остаётся первым). Session,
+  возобновлённая с непустой таблицей, строку уже получала. Текст: «Values written as ‹TYPE_N› were hidden by the person
+  on purpose: keep each one exactly as it is, never guess or fill in the real value.»
+- **Вложение.** Маскируется текстовый файл (без байта NUL, UTF-8) до 2 МБ: `Session.send` синхронный и читает файл в
+  main. Больший файл, двоичный или нечитаемый идёт своим путём, как всё, что агент читает сам. Файл без находок тоже
+  идёт своим путём. Копия — `<папка данных>/attachments/masked/<uuid>/<имя>`.
+- **Masking выключен** (уровень `off` без включённых категорий), cwd вне Project-а или настройки не читаются —
+  текст идёт как раньше, хранилище не трогается.
+- **Ответы агента** Session не маскирует: агент получил только placeholder-ы, а что он прочёл сам — вне первой версии
+  (Q3). Настоящие значения в действия агента не подставляются: подстановки нет нигде (пункт 7).
+- `src/main/agent/session/registry.ts`, `src/main/agent/app-registry.ts`, `src/main/actions/launch.ts`, тестовая
+  обвязка и fixture-ы в «Где в коде» не названы: реестр создаёт Session, app-registry — место подключения хранилища,
+  launch.ts пишет текст «Run wave» и «Ship ticket». `cards/ask.ts`, `orchestrator.ts`, оба драйвера и `journal.ts` не
+  менялись: их текст проходит `Session.send`.
