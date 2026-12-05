@@ -1,7 +1,9 @@
 # 01 — ADR о канале GitHub; manifest marketplace в корне репозитория, без версии в источнике
 
 Type: task
-Status: done 2026-12-05T14:45Z
+Status: blocked 2026-12-05T14:49Z
+Blocked reason: item 3 (install step in the job) waits the job of ticket 02 (PR #2673)
+Waits: agent
 PR: #2671
 Branch: worfy-harness-standalone/01
 Blocked by: —
