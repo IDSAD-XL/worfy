@@ -337,14 +337,37 @@ describe('what the transcript index reads again', () => {
 
   it('the watch of the file system tells of an appended line (recursive fs.watch: FSEvents, ReadDirectoryChangesW, inotify)', async () => {
     const claude = await datedHome(LEDGER_FIXTURE, 'events-real')
-    const index = new TranscriptIndex({ home: claude, watch: watchRecursive })
+    // The real watch, counted: started once and never failed, the index sweeps at the first question only (SWEEP_MS
+    // is far off), so a later answer holds the appended line only if an event marked its file.
+    let starts = 0
+    let failures = 0
+    const index = new TranscriptIndex({
+      home: claude,
+      watch: (root, changed, failed) => {
+        starts++
+        return watchRecursive(root, changed, (error) => {
+          failures++
+          failed(error)
+        })
+      },
+    })
     try {
       await throughIndex(index, claude, WEEK_INPUT)
       await appendFile(S1_FILE(claude), line('msg_watched'))
       await utimes(S1_FILE(claude), WRITTEN, WRITTEN)
-      await vi.waitFor(() => expect(index.pending).toBeGreaterThan(0), { timeout: ms(10_000), interval: 20 })
-      const read = await throughIndex(index, claude, WEEK_INPUT)
-      expect(read.usage.map((record) => record.id)).toContain('msg_watched')
+      // FSEvents delivers the events of the fixture's own copy (datedHome) late, after the watch has started: they
+      // mark the other files first, and the event of this file may come in a later batch (worfy-polish ticket 213).
+      // So the wait is for the answer that holds the line, not for any mark.
+      const read = await vi.waitFor(
+        async () => {
+          const answer = await throughIndex(index, claude, WEEK_INPUT)
+          expect(answer.usage.map((record) => record.id)).toContain('msg_watched')
+          return answer
+        },
+        { timeout: ms(10_000), interval: 20 },
+      )
+      expect(starts).toBe(1)
+      expect(failures).toBe(0)
       expect(read).toEqual(await fromTheStart.transcripts(claude, WEEK_INPUT))
     } finally {
       index.close()
