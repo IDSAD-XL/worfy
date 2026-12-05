@@ -1,9 +1,8 @@
 # 05: Results в панели — плитки Evidence, рисованные плитки, детали, картинка в In work
 
 Type: task
-Status: blocked 2026-12-04T16:55Z
-Blocked reason: ждёт `worfy-project-panel` 03, 05 и 07 (каркас панели, In work, Needs you)
-Waits: agent
+Status: claimed 2026-12-05T18:53Z
+Branch: worfy-results/05
 Blocked by: 03
 Source: [spec.md](../spec.md), «Ticket-ы», 05; «Решение», 1; «Решено советником» («Results», «Открыть», «Linked
 machine»); «Решения по реализации» («Модули» → окно); «Решения по test-ам», Seam 1 и Seam 3; решения владельца Q26, Q28,

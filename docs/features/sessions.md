@@ -475,14 +475,24 @@ itself is one line, and a click scrolls the conversation to its card; its Ask wi
 opens the Orchestrator, which is started again if it is down. An Ask goes once it is answered anywhere; the
 Assistant's Dismiss does not hide it. While the panel stands open on Work, whole or over the conversation, a question of a Session of
 its Project gets no toast; folded into the strip it hides none, and a question of another Project keeps its toast; the system notifications do not change. A window on a Project of a Linked machine with read-only access shows
-the Asks, and every answer in them is inactive with the reason as its tooltip. The next section is **In work**: the Tickets on a Stage of the Pipeline other than Queued and
+the Asks, and every answer in them is inactive with the reason as its tooltip. The next section is **Results**: what
+the work of the Project made, as tiles, the newest first — four in a 2×2 grid, or one row of two while more than one Ask
+waits. A tile is a Card, a prototype of a Product Session topic, or a screenshot or a clip of a Ticket's Evidence; a
+Code story is never a tile. The screenshots of one Ticket are one tile with "+N", in the theme of worfy; a clip shows its
+first frame with ▶. A Card and a prototype show a drawn tile, the icon of their kind and the title, until their
+pictures are taken. When nothing with a picture came in the last 7 days, only the heading stays. A tile opens a Card's
+details in place of the sections (its picture, when it changed, Open on Canvas), a screenshot over the window, a clip
+playing over the window, and a prototype in the default program after the question worfy asks for any HTML file. A
+window on a Project of a Linked machine shows "Preview on the other Machine" in place of every picture. The tiles are
+buttons; a screen reader hears the kind, the title and how long ago. The last section is **In work**: the Tickets on a Stage of the Pipeline other than Queued and
 Done that are neither blocked nor waiting for the owner, each a row with the Ticket's title over the three steps Working
 (Implementing), PR (CI to Release) and Landing (Gate and merge to Closing), the step it is on marked. Rows stand under
 their Epic, "worfy-memory · 5 of 7 done", with the chip Autopilot on the Epic a Run of Autopilot drives; no Wave number.
 At most five rows, the most recently claimed first; the rest are "N more in Pipeline", which opens the Pipeline. A live
 Session of the Project that is bound to no Ticket shows under "Without a Ticket" only while its turn goes; a click opens
 it. A Project without Epics shows "Plan your first epic →", which opens the Orchestrator and sends it nothing; with
-Epics and nothing in work the section is not drawn. A row's details hold its step, its PR, who works on it, the Stage and
+Epics and nothing in work the section is not drawn. A row whose Ticket has a screenshot or a clip in its Evidence shows
+the newest one left of its title. A row's details hold its step, its PR, who works on it, the Stage and
 for how long, and Open Ticket (its card on the Canvas). A Ticket a live Session of its own is bound to has "Open
 Session". Any other — a Ticket of a Wave, worked on by a Subagent of the Orchestrator bound to it — has "Open in the
 Orchestrator": the tab
@@ -710,6 +720,7 @@ for a process also asks the system.
 | Session view | `src/renderer/session/SessionView.tsx`, `src/renderer/session/MessageInput.tsx`, `src/renderer/session/navigation.ts` |
 | Project panel and «← Orchestrator» | `src/renderer/project-panel/ProjectPanel.tsx`, `src/renderer/project-panel/place.ts`, `src/renderer/project-panel/ToOrchestrator.tsx`, `src/renderer/project-panel/tab.ts`, `test/unit/project-panel.test.tsx` |
 | Needs you of the Project panel: the Asks, the answers, «Sent», the toast it holds back | `src/renderer/project-panel/NeedsYou.tsx`, `src/renderer/project-panel/ResumeAsk.tsx`, `src/renderer/project-panel/needs-you.ts`, `src/renderer/project-panel/needs-you-actions.ts`, `src/renderer/project-panel/asks-store.ts`, `src/renderer/project-panel/work-shown.ts`, `src/renderer/session/question-toast.ts`, `src/shared/ipc/asks.ts`, `src/main/ipc/asks.ts`, `src/main/asks/sources.ts`, `test/unit/project-panel-needs-you.test.tsx`, `test/unit/project-panel-resume.test.tsx`, `test/contract/asks-hub.test.ts` |
+| Results of the Project panel: the tiles, the drawn tile, a Card's details, the picture of an In work row | `src/renderer/project-panel/Results.tsx`, `src/renderer/project-panel/ResultPicture.tsx`, `src/renderer/project-panel/open-result.tsx`, `src/renderer/project-panel/results-tiles.ts`, `src/renderer/project-panel/results-store.ts`, `src/renderer/project-panel/results-actions.ts`, `src/renderer/canvas/nodes/EvidencePreview.tsx`, `src/shared/results/rules.ts`, `test/unit/project-panel-results.test.tsx` |
 | In work of the Project panel | `src/renderer/project-panel/InWork.tsx`, `src/renderer/project-panel/in-work.ts`, `src/renderer/project-panel/in-work-sources.ts`, `src/renderer/project-panel/in-work-actions.ts`, `src/renderer/session/rail/marked-subagent.ts`, `test/unit/project-panel-in-work.test.tsx`, `test/unit/project-panel-in-work-sources.test.tsx` |
 | The tab Context: the Instructions main lists and opens, the Claude memory | `src/renderer/project-panel/ContextTab.tsx`, `src/main/projects/instructions.ts`, `src/shared/ipc/project-instructions.ts`, `src/main/ipc/project-instructions.ts`, `test/unit/project-instructions.test.ts`, `test/unit/project-instructions-app.test.ts`, `test/unit/project-panel-context.test.tsx` |
 | Drafts of the input fields | `src/renderer/session/drafts.ts` |
