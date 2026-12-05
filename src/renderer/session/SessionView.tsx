@@ -3,7 +3,7 @@ import type { AgentEvent } from '../../shared/agent/events'
 import { sideQuestionIn } from '../../shared/agent/side-question'
 import { chatCommandToast } from '../../shared/autopilot/chat-command'
 import { ORCHESTRATOR_KIND, readOrchestratorData } from '../../shared/ipc/orchestrator'
-import { UNNAMED_VENDOR, vendorLabel } from '../../shared/vendors/vendor'
+import { isVendorId, UNNAMED_VENDOR, vendorLabel } from '../../shared/vendors/vendor'
 import { limitsWords, refreshLimits, useSessionLimits } from '../canvas/badges/limits-share'
 import { useOrchestratorView } from '../canvas/nodes/orchestrator-view'
 import { useLayout } from '../canvas/useLayout'
@@ -330,6 +330,11 @@ export function SessionPanel({ projectId, projectName, nodeId, blocks, workSecti
     })
   }
 
+  // The Session as the Masking store keys its table, for the real values in the chat (worfy-prompt-privacy ticket 08):
+  // its Vendor (the Orchestrator's agent is Claude Code) and the Vendor's id of it.
+  const maskedVendor = vendor ?? UNNAMED_VENDOR
+  const masking = claudeSessionId === null || !isVendorId(maskedVendor) ? null : { vendor: maskedVendor, id: claudeSessionId }
+
   // The transcript and the input field: the body of a plain Session, the chat of a Product Session.
   const chat = (
     <MoveToBackgroundContext.Provider value={background}>
@@ -370,6 +375,7 @@ export function SessionPanel({ projectId, projectName, nodeId, blocks, workSecti
         onJump={quotes.onJump}
         onFork={readOnly === null && !product && (vendor ?? UNNAMED_VENDOR) === UNNAMED_VENDOR ? fork : undefined}
         attachmentLines={(view?.vendor ?? savedVendor ?? UNNAMED_VENDOR) !== UNNAMED_VENDOR}
+        masking={masking}
       />
       </SnippetRuns>
       </SentQuotesContext.Provider>
