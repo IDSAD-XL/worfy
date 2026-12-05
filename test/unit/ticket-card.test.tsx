@@ -4,7 +4,7 @@
 // computes for that content.
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { act, cleanup, render, renderHook, screen } from '@testing-library/react'
+import { act, cleanup, render, renderHook, screen, waitFor } from '@testing-library/react'
 import { ReactFlowProvider } from '@xyflow/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { AgentEvent } from '../../src/shared/agent/events'
@@ -25,6 +25,7 @@ import { acceptSessionNodeView } from '../../src/renderer/session/node-sessions'
 import { acceptAgentEvent } from '../../src/renderer/session/store'
 import { ACTIONS_LINE, AGENT_LINE, cardHeight, charEm, checkRowsHeight, CONTENT_WIDTH, LIMITS_LINE, REVIEW_LINE, showsChanges, SIDE_EFFECTS_LINE, textLines, TICKET_MIN_HEIGHT, TICKET_WIDTH, type CardInput } from '../../src/renderer/canvas/ticket-card'
 import { takeMarks } from '../../src/renderer/autopilot/unknown-side-effects'
+import { axeViolations } from './jsdom-axe'
 
 // The badges and actions are their own tests' business: none here.
 vi.mock('../../src/renderer/canvas/badges', () => ({ actions: [], badges: [] }))
@@ -710,5 +711,127 @@ describe('which agents a Ticket card reads (workflow-bindings.ts)', () => {
         { sessionId: 's2', agentId: 'a1', lineKey: 'toolu_1' },
       ],
     })
+  })
+})
+
+// ── the count of returns (worfy-ticket-path ticket 04) ───────────────────────
+
+/** A path read by main's reader with `returnCount` returns, as `ticketPath.changed` carries it. */
+const readPath = (ticketId: string, returnCount: number) => ({
+  state: 'read' as const,
+  path: { ticket: ticketId, done: false, attempts: [], stages: [], returns: [], arcs: [], returnCount, unknownReturns: 0, journal: null },
+  at: 1,
+  problems: [],
+})
+
+/** This Machine's preload that answers the Pipeline and the checks, keeps every call and fires main's events. */
+function watchingBridge() {
+  const calls: { channel: string; input: unknown }[] = []
+  const handlers = new Map<number, { channel: string; handler: (payload: unknown) => void }>()
+  let next = 0
+  ;(globalThis as { worfy?: WorfyBridge }).worfy = {
+    invoke: (channel: string, input: unknown) => {
+      calls.push({ channel, input })
+      if (channel === 'pipeline.get') return Promise.resolve({ ok: true, value: snapshot })
+      if (channel === 'checks.repos') return Promise.resolve({ ok: true, value: { mode: 'full', repos: repoNames.map((name) => ({ name, path: `${ROOT}/${name}` })) } })
+      if (channel === 'ticketPath.open') return Promise.resolve({ ok: true, value: { watching: true } })
+      return Promise.resolve({ ok: true, value: { closed: true } })
+    },
+    on: (channel: string, handler: (payload: unknown) => void) => {
+      next += 1
+      handlers.set(next, { channel, handler })
+      return next
+    },
+    off: (id: number) => void handlers.delete(id),
+  } as unknown as WorfyBridge
+  const emit = (channel: string, payload: unknown) => {
+    for (const each of handlers.values()) if (each.channel === channel) each.handler(payload)
+  }
+  return { calls, emit }
+}
+
+describe('the count of returns on the card (worfy-ticket-path ticket 04)', () => {
+  it('↺ until the reader has read the path, then ↺N with the number in its label; a Ticket that went back from a later Stage has ↺N too', async () => {
+    snapshot = {
+      root: ROOT,
+      pipeline: PIPELINE,
+      tickets: [on('implementing', { num: 1, rework: true }), on('ci', { num: 2 }), on('ci', { num: 3 })],
+      error: null,
+    }
+    repoNames = ['repo']
+    const main = watchingBridge()
+    const cards = renderCards([ticket(1, { state: 'work', statusRaw: 'claimed' }), ticket(2, { state: 'work', statusRaw: 'claimed' }), ticket(3, { state: 'work', statusRaw: 'claimed' })])
+    const projectId = (cards[0]!.data as unknown as { node: { data: { projectId: string } } }).node.data.projectId
+    await waitFor(() => expect(card(1).querySelector('[data-testid="ticket-stepper"]')).not.toBeNull())
+    // The window watches the Project, so main reads its Tickets in work; no Ticket is asked for by itself.
+    await waitFor(() => expect(main.calls.filter((call) => call.channel === 'ticketPath.open')).toEqual([{ channel: 'ticketPath.open', input: { projectId } }]))
+    expect(main.calls.filter((call) => call.channel === 'ticketPath.get')).toEqual([])
+    const flag = (num: number) => card(num).querySelector<HTMLElement>('[data-testid="stepper-rework"]')
+    // Not read yet: the flag of rework as before, with no count; nothing on the Tickets without rework.
+    expect(flag(1)!.textContent).toBe('↺')
+    expect(flag(1)!.getAttribute('aria-label')).toBe('rework')
+    expect(flag(2)).toBeNull()
+
+    act(() => {
+      main.emit('ticketPath.changed', { projectId, ticket: 'demo/01', state: readPath('demo/01', 3) })
+      main.emit('ticketPath.changed', { projectId, ticket: 'demo/02', state: readPath('demo/02', 1) })
+      main.emit('ticketPath.changed', { projectId, ticket: 'demo/03', state: readPath('demo/03', 0) })
+      // Another Project's path changes nothing here.
+      main.emit('ticketPath.changed', { projectId: 'p-other', ticket: 'demo/03', state: readPath('demo/03', 5) })
+    })
+    expect(flag(1)!.textContent).toBe('↺3')
+    expect(flag(1)!.getAttribute('aria-label')).toBe('3 returns to an earlier Stage')
+    expect(flag(1)!.dataset.returns).toBe('3')
+    expect(card(1).querySelector<HTMLElement>('[data-testid="ticket-stepper"]')!.title).toBe('Implementing · rework · 3 returns · waits for agent · Stage 2 of 7')
+    // On CI after one return: the count, though the Ticket is not in rework now.
+    expect(flag(2)!.textContent).toBe('↺1')
+    expect(flag(2)!.getAttribute('aria-label')).toBe('1 return to an earlier Stage')
+    expect(flag(3)).toBeNull()
+    expect(await axeViolations(card(1))).toEqual([])
+    expect(await axeViolations(card(2))).toEqual([])
+
+    // A path main could not read again: back to what the Stage says.
+    act(() => main.emit('ticketPath.changed', { projectId, ticket: 'demo/01', state: { state: 'failed', reason: 'gh is not signed in', at: 2 } }))
+    expect(flag(1)!.textContent).toBe('↺')
+  })
+
+  it('the room for ↺12: wider than ↺, so it never takes the room of the Stage name or whom the Ticket waits for; a Ticket without returns keeps its height', () => {
+    const work: CardInput = { ...base, state: 'work' }
+    // Without a count, or with none, the card is as tall as before.
+    for (const state of ['open', 'work', 'blocked', 'done'] as const) {
+      expect(cardHeight({ ...base, state, returns: 0 }), state).toBe(cardHeight({ ...base, state }))
+      expect(cardHeight({ ...base, state, returns: undefined }), state).toBe(cardHeight({ ...base, state }))
+    }
+    // Whom the Ticket waits for, a character longer each time: ↺12 needs another line of the top row sooner than ↺.
+    const waits = Array.from({ length: 80 }, (_, at) => 'w'.repeat(at + 1))
+    const taller = waits.filter((each) => cardHeight({ ...work, waits: each, returns: 12 }) > cardHeight({ ...work, waits: each }))
+    expect(taller.length).toBeGreaterThan(0)
+    for (const each of waits) expect(cardHeight({ ...work, waits: each, returns: 12 })).toBeGreaterThanOrEqual(cardHeight({ ...work, waits: each }))
+    // A done Ticket read before it left work shows its count too, and has the room for it beside a long last Stage.
+    const names = Array.from({ length: 80 }, (_, at) => ['Queued', 'Implementing', 'D'.repeat(at + 1)])
+    const doneTaller = names.filter((stages) => cardHeight({ ...base, state: 'done', stages, returns: 12 }) > cardHeight({ ...base, state: 'done', stages }))
+    expect(doneTaller.length).toBeGreaterThan(0)
+    // No returns, over the same long rows: every card keeps its height, in work or not.
+    for (const state of ['open', 'work', 'blocked', 'done'] as const) {
+      for (const each of waits) expect(cardHeight({ ...base, state, waits: each, returns: 0 }), `${state}, waits ${each.length}`).toBe(cardHeight({ ...base, state, waits: each }))
+      for (const stages of names) expect(cardHeight({ ...base, state, stages, returns: 0 }), `${state}, Stage ${stages[2]!.length}`).toBe(cardHeight({ ...base, state, stages }))
+    }
+
+    // The layout gives the room by the reader's counts: only the card with ↺12 is taller.
+    snapshot = { root: ROOT, pipeline: PIPELINE, tickets: [], error: null }
+    repoNames = ['repo']
+    bridge()
+    const at = taller[0]!
+    const model: WorkflowModel = {
+      root: ROOT,
+      epics: [{ epic: 'demo', hasSpec: true, hasMap: false, title: 'Demo' }],
+      tickets: [ticket(1, { title: 'Short', state: 'work', statusRaw: 'claimed', waits: at }), ticket(2, { title: 'Short', state: 'work', statusRaw: 'claimed', waits: at })],
+      error: null,
+      branchErrors: [],
+    }
+    const nodes = buildEpicNodes(`p-card-${(project += 1)}`, ROOT, model, { nodes: [], viewport: { x: 0, y: 0, zoom: 1 } }, {}, [], {}, { returns: { 'demo/1': 12 } })
+    const [twelve, none] = nodes.filter((node) => node.type === 'ticket').map((node) => node.height!)
+    expect(twelve! - none!).toBe(cardHeight({ ...work, waits: at, returns: 12 }) - cardHeight({ ...work, waits: at }))
+    expect(twelve).toBeGreaterThan(none!)
   })
 })

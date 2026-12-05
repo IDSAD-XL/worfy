@@ -9,7 +9,7 @@
 import { afterEach, describe, expect, it } from 'vitest'
 import { PREFIX_SEARCH_LIMIT } from '../../src/main/flight-recorder/github'
 import type { RunProfile } from '../../src/main/flight-recorder/service'
-import { GH_CALLS_PER_TICKET, POLL_INTERVAL_MS, TicketPathReader, type TicketPathReaderOptions, type TicketRef } from '../../src/main/flight-recorder/ticket-path-reader'
+import { GH_CALLS_PER_TICKET, POLL_INTERVAL_MS, SEVERAL_REPOS, TicketPathReader, type TicketPathReaderOptions, type TicketRef } from '../../src/main/flight-recorder/ticket-path-reader'
 import { epicReturnsHandlers } from '../../src/main/ipc/epic-returns'
 import { createLinkIpc, LinkPeer } from '../../src/main/link/ipc-adapter'
 import type { GitRunner } from '../../src/main/workflow/stages'
@@ -82,6 +82,8 @@ interface WorldOptions {
   hook?: (args: readonly string[]) => Promise<void>
   /** The Profile cannot be read the first time it is asked. */
   profileFailsOnce?: boolean
+  /** The Project spans several repositories: its root is none. */
+  severalRepos?: boolean
 }
 
 /** Another Epic of the Project, whose name starts with the Epic's: its Tickets are not the Epic's. */
@@ -138,6 +140,7 @@ function world(tickets: TicketRef[], options: WorldOptions = {}): World {
     gh: ghStandIn,
     git: gitStandIn,
     tickets: async () => all(),
+    severalRepos: async () => options.severalRepos === true,
     harnessHome: '/harness',
     now: () => now,
     schedule: (tick) => {
@@ -192,6 +195,14 @@ describe('the summary of an Epic, read by the reader', () => {
       if (item.state.state !== 'read') throw new Error('read')
       expect(item.state.path.returns.map((back) => back.label)).toEqual(['Gate REJECTED'])
     }
+  })
+
+  it('a Project over several repositories: the summary runs no search and no gh in its root, each path says why', async () => {
+    const w = world(EPIC_28, { severalRepos: true })
+    const paths = await w.reader.readEpic(PROJECT, EPIC)
+
+    expect(w.gh).toEqual([])
+    expect(paths.every((item) => item.state.state === 'read' && item.state.problems.includes(SEVERAL_REPOS))).toBe(true)
   })
 
   it('keeps the paths it read: the second summary runs no gh', async () => {
