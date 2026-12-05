@@ -78,7 +78,7 @@ SHA commit-а (12 знаков). Решение и команды обновле
   `plugins/installed_plugins.json` нет `worfy-harness`; повторная установка проходит. Отдельный случай — маленький
   git-репозиторий с тем же manifest-ом: после второго commit-а `marketplace update` и `plugin update` дают версию —
   SHA второго commit-а. Test идёт на всех трёх ОС в обычном `pnpm test` (Linux, macOS, Windows в CI).
-- Красный до manifest-а: без `.claude-plugin/` в корне 2 из 4 test-ов падали (ENOENT и exit 1 у `marketplace add`).
+- Красный до manifest-а: без `.claude-plugin/` в корне 3 из 5 test-ов падают (ENOENT и exit 1 у `marketplace add`); раунд 1 ревью — test локального marketplace приложения теперь требует и отсутствия `version` в записи plugin-а (mutant с `"version": "9.9.9"` был зелёным, стал красным).
 - Mutation testing, 4 mutant-а, все красные: `source "./"` вместо `"./harness"` (2 test-а), `"version": "1.0.0"` в
   записи plugin-а (3), имя marketplace `worfy-gh` (3), `"version": "0.4.0"` в `harness/.claude-plugin/plugin.json`
   (3). После возврата — 5 из 5 зелёные.

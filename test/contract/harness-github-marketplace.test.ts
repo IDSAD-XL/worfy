@@ -49,10 +49,13 @@ describe('the marketplace manifest at the root of the repository', () => {
     expect(readJson(join(REPO, 'harness', '.claude-plugin', 'plugin.json'))).not.toHaveProperty('version')
   })
 
-  it("keeps the app's local marketplace as it was: the same name, the plugin worfy at its own folder", () => {
+  it("keeps the app's local marketplace as it was: the same name, the plugin worfy at its own folder, no version", () => {
     const local = readJson(join(REPO, 'harness', '.claude-plugin', 'marketplace.json'))
     expect(local.name).toBe(MARKETPLACE)
-    expect((local.plugins as MarketplaceEntry[]).map(({ name, source }) => ({ name, source }))).toEqual([{ name: 'worfy', source: './' }])
+    expect(local).not.toHaveProperty('version')
+    const plugins = local.plugins as MarketplaceEntry[]
+    expect(plugins.map(({ name, source }) => ({ name, source }))).toEqual([{ name: 'worfy', source: './' }])
+    expect(plugins[0]).not.toHaveProperty('version')
   })
 })
 

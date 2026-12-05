@@ -1,6 +1,6 @@
 # Code story — worfy-harness-standalone 01: ADR о канале GitHub; manifest marketplace в корне репозитория, без версии в источнике
 
-Kind: pr · Epic: worfy-harness-standalone · Ticket: 01 · PR: - · Language: ru
+Kind: pr · Epic: worfy-harness-standalone · Ticket: 01 · PR: #2671 · Language: ru
 
 ## 1. Что было не так
 
@@ -46,7 +46,7 @@ Code: `.claude-plugin/marketplace.json:1-14` · key lines: 2, 9, 10
 
 ## 3. Удаление без записей в настройках
 
-Code: `test/contract/harness-github-marketplace.test.ts:165-178` · key lines: 168, 170, 175, 177
+Code: `test/contract/harness-github-marketplace.test.ts:168-181` · key lines: 171, 173, 178, 180
 
 ```ts
     claudeOk('plugin', 'uninstall', PLUGIN_ID, '--scope', 'user')
@@ -79,7 +79,7 @@ Code: `test/contract/harness-github-marketplace.test.ts:165-178` · key lines: 1
 
 ## 4. Обновление на следующий commit
 
-Code: `test/contract/harness-github-marketplace.test.ts:205-212` · key lines: 208, 209, 211
+Code: `test/contract/harness-github-marketplace.test.ts:208-215` · key lines: 211, 212, 214
 
 ```ts
     writeFileSync(join(repo, 'harness', 'README.md'), 'second\n')
@@ -124,14 +124,14 @@ Code: `docs/adr/0040-harness-delivery-local-marketplace.md:149-153` · key lines
 
 ## 6. Что сознательно не меняли
 
-- `harness/.claude-plugin/marketplace.json` и `harness/.claude-plugin/plugin.json` — как были; test держит их форму.
+- `harness/.claude-plugin/marketplace.json` и `harness/.claude-plugin/plugin.json` — как были; test держит их форму: имя, источник и отсутствие `version` в обоих manifest-ах.
 - `.github/workflows/ci.yml`: job «Harness без приложения» заводит Ticket 02, он не влит; шаг установки через
   manifest в корне добавляется после его merge (пункт 4 «Что строить»).
 
 ## 7. Как проверено
 
 - `node scripts/vitest-electron.mjs test/contract/harness-github-marketplace.test.ts` — exit 1 без `.claude-plugin/`
-  (2 из 4 красные), exit 0 с manifest-ом (5 из 5).
+  (3 из 5 красные), exit 0 с manifest-ом (5 из 5).
 - Mutant-ы, все exit 1: `source "./"`; `"version": "1.0.0"` в записи plugin-а; имя `worfy-gh`; `"version"` в
   `harness/.claude-plugin/plugin.json`.
 - `node scripts/vitest-electron.mjs test/unit/docs-adr-order.test.ts test/unit/docs-remote-links.test.ts test/contract/harness-github-marketplace.test.ts test/contract/harness-install.test.ts`
@@ -144,11 +144,11 @@ Code: `docs/adr/0040-harness-delivery-local-marketplace.md:149-153` · key lines
 Ответ: без `version` Claude Code берёт версией SHA commit-а, и каждый commit доходит до пользователей канала;
 строку `<semver>+<SHA>` пишет только сборка приложения в свою копию.
 
-Строки: `test/contract/harness-github-marketplace.test.ts:205-212`
+Строки: `test/contract/harness-github-marketplace.test.ts:208-215`
 
 ### 2. Что после удаления остаётся в папке Claude Code и почему test всё же зелёный?
 
 Ответ: кеш plugin-а, telemetry и `declinedPlugins` в `.claude.json`; это не настройки, test перечисляет их явно и
 требует, чтобы `settings.json` и записи marketplace-ов и plugin-ов `worfy-harness` не называли.
 
-Строки: `test/contract/harness-github-marketplace.test.ts:168-178`
+Строки: `test/contract/harness-github-marketplace.test.ts:171-181`
