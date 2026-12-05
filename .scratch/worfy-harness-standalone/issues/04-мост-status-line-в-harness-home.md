@@ -39,9 +39,11 @@ Source: [spec.md](../spec.md), «Ticket-ы», строка 04; «Проблем�
 - [ ] Contract test в песочнице (`HOME` и `CLAUDE_CONFIG_DIR` во временной папке): после установки `statusLine`
       указывает на мост в Harness home; мост без папки приложения печатает строку предыдущей команды пользователя.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/statusline-bridge.test.ts test/contract/harness-migrate.test.ts` exit 0 · mac - · ce559453c099e9e21052e96c95074edf3dfe86e7
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/statusline-bridge.test.ts test/contract/harness-migrate.test.ts` exit 0 · mac - · 51b6691fb5eb729e0123ba2a3b20fb8a34277283
 - [ ] Unit test-ы: прежний путь внутри приложения переписывается на мост в Harness home; чужая команда `statusLine`
       без моста не трогается.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/statusline-harness-home.test.ts test/unit/first-run-windows.test.ts` exit 0 · mac - · ce559453c099e9e21052e96c95074edf3dfe86e7
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/statusline-harness-home.test.ts test/unit/first-run-windows.test.ts` exit 0 · mac - · 51b6691fb5eb729e0123ba2a3b20fb8a34277283
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0; `ci-ok` зелёный на head PR.
 
 ## Итог
@@ -63,14 +65,18 @@ Source: [spec.md](../spec.md), «Ticket-ы», строка 04; «Проблем�
 - `src/main/first-run/checks.ts`, `actions.ts` — строка «Limits from terminal» видит мост в Harness home
   (`limitsBridgeSource`); «Set up…» кладёт мост и называет копирование в диалоге.
 - `src/main/ipc/first-run.ts`, `src/main/ipc/harness-migration.ts` — путь моста `bridgeFile(platform, harnessHome())`,
-  источник — `process.resourcesPath` (только в packaged-сборке). Этих файлов нет в «Где в коде», но без них путь не
-  меняется: они единственные строят путь моста.
+  источник — `process.resourcesPath` (только в packaged-сборке); в `first-run.ts` это одна функция `limitsBridgeDeps()`
+  для строки, действия и обновления при старте. Этих файлов нет в «Где в коде», но без них путь не меняется: они
+  единственные строят путь моста. `src/main/index.ts` — вызов `refreshLimitsBridge()` при старте.
 - Комментарии `scripts/statusline-bridge.*` и `electron-builder.yml`, страницы `docs/features/onboarding.md` и
   `docs/features/transcripts-and-usage.md` (английские) — о новом месте моста.
 - Test-ы: `test/unit/statusline-harness-home.test.ts` (новый), `test/contract/statusline-bridge.test.ts` (песочница:
   «Set up…», `statusLine` на мост в Harness home, приложение удалено, status line печатает строку прежней команды),
   `test/contract/harness-migrate.test.ts` (перенос копирует мост и переписывает путь),
-  `test/unit/first-run-windows.test.ts` (новый текст строки).
+  `test/unit/first-run-windows.test.ts` (новый текст строки; мост ещё не в Harness home, но есть в приложении —
+  «Set up…»). Review, раунд 1: test-ы `refreshBridge` (старая копия заменяется, одинаковая остаётся, чужой
+  `statusLine` не трогается) и contract test настоящего wiring-а IPC (`planOptions()` и `limitsBridgeDeps()` при
+  `isPackaged: true`) в `test/contract/harness-migrate.test.ts`.
 
 Решено по ходу, где Ticket молчит:
 
@@ -78,9 +84,15 @@ Source: [spec.md](../spec.md), «Ticket-ы», строка 04; «Проблем�
   plugin-а заменяется целиком при каждом Update, а мост должен жить и после удаления приложения. `.gitignore` Harness
   home (`/*`) эти файлы не берёт в историю.
 - **Кто кладёт мост** — оба места, которые пишут `statusLine` (форма переноса и «Set up…»), с согласия пользователя.
-  Installer Harness-а (`src/main/harness/install.ts`) мост не трогает: файла нет в «Где в коде».
-  Следствие: после Update приложения с новой версией моста копия в Harness home остаётся прежней, пока пользователь
-  снова не пройдёт «Set up…» или форму переноса. Обновлять копию при установке Harness-а — отдельный Ticket, если нужен.
+  Installer Harness-а (`src/main/harness/install.ts`) мост не трогает.
+- **Обновление копии после Update (review, раунд 1)** — при старте приложения, а не в installer-е:
+  `refreshLimitsBridge()` (`src/main/ipc/first-run.ts`), вызов в `src/main/index.ts` сразу после регистрации IPC,
+  только в packaged-сборке. `refreshBridge` (`src/main/harness/status-line.ts`) заменяет копию в Harness home копией из
+  `Resources`, только если `statusLine` пользователя запускает именно эту копию, файл на месте и его байты отличаются.
+  Чужой `statusLine` и мост внутри приложения не трогаются, новая копия не создаётся, ошибка старт не валит. Почему
+  старт, а не installer: installer запускается только через диалог установки Harness-а, а копия моста нужна свежей при
+  каждом Update; старт packaged-сборки после Update бывает всегда. «Set up…» на уже настроенной строке тоже обновляет
+  копию и отвечает «The status line already runs the bridge in the Harness home».
 - **Текст строки** «Limits from terminal»: OK — «statusLine runs the bridge in the Harness home»; мост внутри приложения
   или другой сборки — «statusLine runs a bridge other than the one in the Harness home»; файл моста пропал —
   «statusLine runs <путь>, which is missing».
