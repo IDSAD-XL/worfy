@@ -98,7 +98,9 @@ in two attempts stops the skill with a question.
    decided without the owner. In a Session without a person a question to the user is declined automatically.
 3. **Verification gate**, with `agent-review` in the Pipeline: an agent named `verify-<NN>` checks each report.
 4. **Merge by policy**: CI, the marks and the merges.
-5. **Report**: then a saved brief, and the Session stops.
+5. **Report**: then a saved brief, and the Session stops. The report carries the line `Next wave:` from the
+   brief: the ready command `/worfy:epic-wave tickets NN, NN of epic X` with the Tickets that are open and have
+   every blocker done, or, with none ready, what the next Wave waits for.
 
 A new Session resumes by running `wave-brief` first.
 

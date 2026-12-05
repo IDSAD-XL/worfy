@@ -47,6 +47,8 @@ Source: [spec.md](../spec.md), «Ticket-ы», строка 05; «Решения 
   через запятую и пробел). Без готовых — строка `no command: …` с тем, чего ждать.
 - `harness/skills/epic-wave/step-5-report.md` — отчёт Wave в обоих путях (brief в файл и brief в отчёт) несёт строку
   `Next wave: <строка>` слово в слово из brief.
+- `docs/features/skills-agents-and-hooks.md` — шаг 5 «Report» Wave называет строку `Next wave:`. Только английская
+  страница: перевод в `docs/features/ru/` этот Ticket не называет (rules.md, ADR-0088).
 - `harness/bin/tests/wave-brief.test.sh` — Epic-и fixture `h`, `f`, `d`, `c` и проверки строки в основном случае, в
   случае двух репозиториев и в большом Epic-е.
 
