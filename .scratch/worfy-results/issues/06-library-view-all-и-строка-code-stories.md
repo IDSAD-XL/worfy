@@ -1,7 +1,8 @@
 # 06: Library, «View all» и строка Code stories под плитками
 
 Type: task
-Status: open
+Status: claimed 2026-12-05T19:43Z
+Branch: worfy-results/06
 Blocked by: 05
 Source: [spec.md](../spec.md), «Ticket-ы», 06; «Решение», 1 и 2; «Решено советником» («Results» — строка Code stories;
 «Library»; «Linked machine»); «Решения по test-ам», Seam 1 и Seam 3; решение владельца Q56; истории 2, 3, 15, 16, 17,

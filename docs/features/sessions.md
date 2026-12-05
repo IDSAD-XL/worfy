@@ -480,7 +480,15 @@ the work of the Project made, as tiles, the newest first — four in a 2×2 grid
 waits. A tile is a Card, a prototype of a Product Session topic, or a screenshot or a clip of a Ticket's Evidence; a
 Code story is never a tile. The screenshots of one Ticket are one tile with "+N", in the theme of worfy; a clip shows its
 first frame with ▶. A Card and a prototype show a drawn tile, the icon of their kind and the title, until their
-pictures are taken. When nothing with a picture came in the last 7 days, only the heading stays. A tile opens a Card's
+pictures are taken. When nothing with a picture came in the last 7 days, no tiles show: the heading with "View all"
+stays, and so does the line of Code stories. Under the tiles, "N Code stories since yesterday →" counts the Code stories
+from the start of yesterday, and is gone when there are none. "View all" opens the Library with every kind; the line
+opens it on Code stories only; the Command palette's "Library" opens it from any view, the Canvas too. The Library is a
+layer over the window, Esc closes it: the Results by day, the tiles of a day on top and its Code stories as rows under
+them (title, PR, Ticket); a filter (All, Cards, Prototypes, Screenshots — clips too —, Code stories) and a search by
+title, Ticket, PR and Session; each Result says its Ticket, PR and Session. It shows the 300 newest first, and "Show
+older" adds the next 300; a tile loads its picture only once it is in view. A Result opens there as from a tile; a
+Card's details open inside the Library, with "← Library" back. A tile opens a Card's
 details in place of the sections (its picture, when it changed, Open on Canvas), a screenshot over the window, a clip
 playing over the window, and a prototype in the default program after the question worfy asks for any HTML file. A
 window on a Project of a Linked machine shows "Preview on the other Machine" in place of the picture of every tile and
@@ -731,6 +739,7 @@ for a process also asks the system.
 | Needs you of the Project panel: the Asks, the answers, «Sent», the toast it holds back | `src/renderer/project-panel/NeedsYou.tsx`, `src/renderer/project-panel/ResumeAsk.tsx`, `src/renderer/project-panel/needs-you.ts`, `src/renderer/project-panel/needs-you-actions.ts`, `src/renderer/project-panel/asks-store.ts`, `src/renderer/project-panel/work-shown.ts`, `src/renderer/session/question-toast.ts`, `src/shared/ipc/asks.ts`, `src/main/ipc/asks.ts`, `src/main/asks/sources.ts`, `test/unit/project-panel-needs-you.test.tsx`, `test/unit/project-panel-resume.test.tsx`, `test/contract/asks-hub.test.ts` |
 | Results of the Project panel: the tiles, the drawn tile, a Card's details, the picture of an In work row | `src/renderer/project-panel/Results.tsx`, `src/renderer/project-panel/ResultPicture.tsx`, `src/renderer/project-panel/open-result.tsx`, `src/renderer/project-panel/results-tiles.ts`, `src/renderer/project-panel/results-store.ts`, `src/renderer/project-panel/results-actions.ts`, `src/renderer/canvas/nodes/EvidencePreview.tsx`, `src/shared/results/rules.ts`, `test/unit/project-panel-results.test.tsx` |
 | Pinned Card and "+" of the Project panel: the tab, Pin and Unpin, the record in the data folder | `src/renderer/project-panel/PinnedCardTab.tsx`, `src/renderer/project-panel/PanelPlus.tsx`, `src/renderer/project-panel/pinned-card.ts`, `src/renderer/canvas/nodes/card-frame.ts`, `src/shared/ipc/pinned-card.ts`, `src/main/ipc/pinned-card.ts`, `src/main/projects/pinned-card.ts`, `test/unit/project-panel-pinned.test.tsx`, `test/contract/pinned-card-ipc.test.ts` |
+| The Library, "View all" and the line of Code stories of Results | `src/renderer/results/Library.tsx`, `src/renderer/results/library-store.ts`, `src/shared/results/library.ts`, `src/renderer/palette/commands.ts`, `test/unit/library.test.ts`, `test/unit/library-view.test.tsx` |
 | In work of the Project panel | `src/renderer/project-panel/InWork.tsx`, `src/renderer/project-panel/in-work.ts`, `src/renderer/project-panel/in-work-sources.ts`, `src/renderer/project-panel/in-work-actions.ts`, `src/renderer/session/rail/marked-subagent.ts`, `test/unit/project-panel-in-work.test.tsx`, `test/unit/project-panel-in-work-sources.test.tsx` |
 | The tab Context: the Instructions main lists and opens, the Claude memory | `src/renderer/project-panel/ContextTab.tsx`, `src/main/projects/instructions.ts`, `src/shared/ipc/project-instructions.ts`, `src/main/ipc/project-instructions.ts`, `test/unit/project-instructions.test.ts`, `test/unit/project-instructions-app.test.ts`, `test/unit/project-panel-context.test.tsx` |
 | Drafts of the input fields | `src/renderer/session/drafts.ts` |

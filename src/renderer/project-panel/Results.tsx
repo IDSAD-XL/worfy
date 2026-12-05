@@ -5,15 +5,19 @@
 // of its Result, or a drawn tile while there is none (ResultPicture.tsx). When nothing with a picture came in 7 days,
 // only the heading stays. A window of a Linked machine gets no pictures: each tile says «Preview on the other
 // Machine». The tiles are buttons, reached with Tab; a screen reader hears the kind, the title and the time of each.
+// The heading's «View all» opens Library (ticket 06, results/Library.tsx); under the tiles, the line «N Code stories since
+// yesterday →» — counted from the start of yesterday, absent when none came — opens it on Code stories only.
 // What it shows is results-tiles.ts; the list, results-store.ts; how a tile opens, open-result.tsx and
 // results-actions.ts.
 import { useState, type ReactNode } from 'react'
 import { needYouCount } from '../../shared/asks/asks'
+import { storiesSinceYesterday } from '../../shared/results/library'
 import type { ResultTile } from '../../shared/results/rules'
 import type { Result } from '../../shared/results/result'
 import { ClipOverlay } from '../canvas/nodes/EvidencePreview'
 import { useNow } from '../limits/useLimits'
 import { useFileElsewhere } from '../machines/useFileElsewhere'
+import { openLibrary } from '../results/library-store'
 import { ImageOverlay } from '../session/MessageAttachments'
 import { useAsks } from './asks-store'
 import { openResult, type OpenResultContext, type ResultOverlay } from './open-result'
@@ -58,12 +62,18 @@ export function ResultsList({ results, needYou, ...context }: ResultsListProps) 
   const [overlay, setOverlay] = useState<ResultOverlay | null>(null)
   const layout = resultsLayoutOf(needYou)
   const tiles = shownTiles(results, now, layout)
+  const stories = storiesSinceYesterday(results, now)
 
   return (
     <section className="w-results" aria-labelledby="results-heading" data-testid="results">
-      <h2 id="results-heading" className="w-in-work__heading">
-        Results
-      </h2>
+      <div className="w-results__head">
+        <h2 id="results-heading" className="w-in-work__heading">
+          Results
+        </h2>
+        <button type="button" className="w-results__all" onClick={() => openLibrary(projectId)}>
+          View all
+        </button>
+      </div>
       {tiles.length === 0 ? null : (
         <ul className="w-results__tiles" data-layout={layout} data-testid="results-tiles">
           {tiles.map((tile) => (
@@ -72,6 +82,11 @@ export function ResultsList({ results, needYou, ...context }: ResultsListProps) 
             </li>
           ))}
         </ul>
+      )}
+      {stories === 0 ? null : (
+        <button type="button" className="w-results__stories" data-testid="results-stories" onClick={() => openLibrary(projectId, 'stories')}>
+          {stories} {stories === 1 ? 'Code story' : 'Code stories'} since yesterday →
+        </button>
       )}
       {overlay === null ? null : overlay.kind === 'clip' ? (
         <ClipOverlay src={overlay.src} name={overlay.name} onClose={() => setOverlay(null)} />

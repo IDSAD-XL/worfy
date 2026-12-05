@@ -57,6 +57,8 @@
 // "Open code story" (worfy-code-stories ticket 10) is a row per Epic with its `story.md` and per Ticket with the story of
 // its PR (`stories/<NN>-<slug>.md`), the Epic or the Ticket its detail: it opens that story in the Story view, as the
 // "Code story" buttons of the Epic frame and the Ticket card do (stories/open.ts). A read, so a read-only screen keeps it.
+// "Library" (worfy-results ticket 06) opens Library over any view, the Canvas too, on the Results of the open Project
+// (results/library-store.ts). A read, so a read-only screen keeps it.
 import type { AdrEntry } from '../../shared/ipc/docs'
 import type { ProjectView } from '../../shared/ipc/projects'
 import type { HistorySession } from '../../shared/ipc/claude-home'
@@ -87,6 +89,7 @@ import { invoke, windowMachine } from '../ipc'
 import { askRemoveMachine } from '../machines/machine-dialogs'
 import { linkStateNow, reconnectMachine } from '../machines/useMachines'
 import { openProject } from '../projects/useProjects'
+import { openLibrary } from '../results/library-store'
 import { epicStoryPath, openStoryFile, ticketStoryPath } from '../stories/open'
 import { openOrchestrator, openSession, setView } from '../session/navigation'
 import { openHealthCheck, openSettings } from '../settings/settings-window'
@@ -412,6 +415,21 @@ function viewCommands({ view, project, projects, layoutNodes, tagFilter }: Comma
       run: () => (open !== undefined ? open(project) : openView(entry, project)),
     }
   })
+  // Library (worfy-results ticket 06, ADR-0120 point 2): every Result of the open Project, a layer over any view, the
+  // Canvas too. A read, so a read-only screen keeps it.
+  if (project !== undefined) {
+    commands.push({
+      id: 'library',
+      group: 'View',
+      title: 'Library',
+      detail: 'Every Result of the Project, by day',
+      keys: ['library', 'results', 'code stories', 'screenshots', 'cards', 'prototypes'],
+      run: () => {
+        openLibrary(project.id)
+        return undefined
+      },
+    })
+  }
   // The first-run screen (worfy-harness ticket 19): always here, with or without a Project.
   commands.push({
     id: 'first-run',
