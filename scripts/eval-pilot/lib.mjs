@@ -639,23 +639,31 @@ function filesUnder(dir) {
  * [{ file (relative to `dir`), kind }], one per file and kind; never a value.
  */
 export function scanSecrets(dir, values) {
-  const found = []
-  const exact = Object.entries(values).filter(([, value]) => typeof value === 'string' && value.length >= 8)
-  for (const path of filesUnder(dir)) {
-    if (statSync(path).size === 0) continue
-    const content = readFileSync(path)
-    const text = content.toString('latin1')
-    const kinds = new Set()
-    for (const [kind, value] of exact) if (content.includes(value)) kinds.add(kind)
-    for (const [kind, pattern] of SECRET_FORMS) {
-      if (kinds.size === 0 && pattern.test(text)) {
-        kinds.add(kind)
-        break
-      }
-    }
-    for (const kind of kinds) found.push({ file: relative(dir, path), kind })
-  }
-  return found
+  const exact = exactSecrets(values)
+  return filesUnder(dir).flatMap((path) => (statSync(path).size === 0 ? [] : secretKinds(readFileSync(path), exact).map((kind) => ({ file: relative(dir, path), kind }))))
+}
+
+/**
+ * The same search over every file of a publication of `dir` as publishedContent writes it, before a
+ * byte is written. `agent/commits.patch` comes from the git objects of a run, and a secret the agent
+ * committed and then deleted stays there, compressed where scanSecrets cannot read it. Returns
+ * [{ file (relative to `dir`), kind }], one per file and kind; never a value.
+ */
+export function scanPublishedSecrets(dir, repo, values) {
+  const exact = exactSecrets(values)
+  return publishedFiles(dir).flatMap((rel) => secretKinds(publishedContent(dir, rel, repo), exact).map((kind) => ({ file: rel, kind })))
+}
+
+/** The [kind, value] pairs of `values` long enough to search for. */
+const exactSecrets = (values) => Object.entries(values).filter(([, value]) => typeof value === 'string' && value.length >= 8)
+
+/** The kinds of secret `content` holds: each exact value it holds, else the first form it matches. */
+function secretKinds(content, exact) {
+  const kinds = exact.filter(([, value]) => content.includes(value)).map(([kind]) => kind)
+  if (kinds.length > 0) return kinds
+  const text = content.toString('latin1')
+  const form = SECRET_FORMS.find(([, pattern]) => pattern.test(text))
+  return form ? [form[0]] : []
 }
 
 /** A secret as a line may show it: never a character of it, only its length. */

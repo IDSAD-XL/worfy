@@ -102,6 +102,7 @@ import {
   runModels,
   runQuestions,
   runTotals,
+  scanPublishedSecrets,
   scanSecrets,
   subagentCosts,
   taskNames,
@@ -675,6 +676,11 @@ if (brokenBy) stop(EXIT.failed, `stopped: ${brokenBy}; go on with --resume ${res
 if (stoppedBy) stop(EXIT.stopped, `stopped: ${stoppedBy}; go on after the reset with --resume ${resultsDir}`)
 if (options.publish && finished) {
   if (existsSync(options.publish)) stop(EXIT.failed, `--publish: ${options.publish} exists; name a new folder`)
+  // The secret search again, over every file as it would be published: agent/commits.patch is written
+  // from the git objects of a run, and a secret committed and then deleted is no file on disk.
+  const secrets = scanPublishedSecrets(resultsDir, REPO, machineSecrets())
+  for (const { file, kind } of secrets) process.stderr.write(`eval:pilot: secret found: ${join(resultsDir, file)} as published holds the ${kind}\n`)
+  if (secrets.length > 0) stop(EXIT.secret, `${secrets.length} secret(s) in the publication of ${resultsDir}: nothing is published`)
   // Every file as it would be published (publishedFiles, publishedContent) goes through the privacy
   // rules of the Harness first — a home folder path, a machine name, a word of the personal deny list
   // the hooks use — and one find publishes nothing.

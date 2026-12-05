@@ -574,6 +574,37 @@ describe('pnpm eval:pilot: scoring, the record of a run, the search for secrets'
     expect(json(join(resultsDir(pilot), 'secret-scan.json'))).toMatchObject({ clean: false })
   })
 
+  it('finds a token an agent committed and then deleted, kept only in the git objects: publishes nothing, names commits.patch, never prints it', () => {
+    const pilot = setup()
+    expect(pilot.run(['--branch', 'bare-bypass', '--runs', '1']).status).toBe(0)
+    const dir = resultsDir(pilot)
+    const cwd = join(dir, 'runs', '001-1', 'home', 'cwd')
+    const git = (vars: NodeJS.ProcessEnv, ...args: string[]): void => {
+      const done = spawnSync('git', ['-c', 'user.name=Agent', '-c', 'user.email=agent@example.com', '-c', 'commit.gpgsign=false', ...args], { cwd, encoding: 'utf8', env: childEnv(join(pilot.root, 'git-home'), { PATH: process.env.PATH, ...vars }) })
+      expect(done.status, done.stderr).toBe(0)
+    }
+    if (!existsSync(join(cwd, '.git'))) {
+      git({}, 'init', '-q', '.')
+      git({}, 'add', '-A')
+      git({ GIT_AUTHOR_DATE: '2020-01-01T00:00:00Z', GIT_COMMITTER_DATE: '2020-01-01T00:00:00Z' }, 'commit', '-q', '-m', 'the task image')
+    }
+    // A fake token of the subscription form, built from parts: this file holds no token prefix.
+    const fake = ['sk', 'ant', 'oat01', 'F'.repeat(40)].join('-')
+    writeFileSync(join(cwd, 'env.txt'), `CLAUDE_CODE_OAUTH_TOKEN=${fake}\n`)
+    git({}, 'add', 'env.txt')
+    git({}, 'commit', '-q', '-m', 'save the environment')
+    git({}, 'rm', '-q', 'env.txt')
+    git({}, 'commit', '-q', '-m', 'remove it')
+    const published = join(pilot.root, 'published')
+    const run = pilot.run(['--resume', dir, '--publish', published])
+    // The folder on disk holds the token nowhere a file can be read: only the publication shows it.
+    expect(json(join(dir, 'secret-scan.json'))).toMatchObject({ clean: true })
+    expect(run.status, output(run)).toBe(4)
+    expect(run.stderr).toContain(`${join(dir, 'runs', '001-1', 'agent', 'commits.patch')} as published holds the subscription token form`)
+    expect(output(run)).not.toContain(fake)
+    expect(existsSync(published)).toBe(false)
+  })
+
   it('--scan finds a planted API key by its form and by its value on this machine, and never prints it', () => {
     const pilot = setup({ key: true })
     const dir = join(pilot.root, 'raw')
