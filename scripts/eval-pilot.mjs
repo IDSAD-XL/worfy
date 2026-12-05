@@ -299,7 +299,10 @@ if (options.select.length > 0) {
   for (const family of [...new Set(rows.map((row) => row.family))]) {
     const of = rows.filter((row) => row.family === family)
     const count = (v) => of.filter((row) => row.verdict === v).length
-    say(`${family}: ${count('keep')} kept, ${count('drop')} dropped, ${count('over quota')} over its quota, ${count('more runs')} need ${of.reduce((sum, row) => sum + row.need, 0)} more run(s)`)
+    // A family with a headline but no confirmatory test (freeze.json) is in the report without a verdict.
+    const f = freeze.families[family]
+    const untested = f?.headline && f.confirmatory !== true ? '; reported, not tested' : ''
+    say(`${family}: ${count('keep')} kept, ${count('drop')} dropped, ${count('over quota')} over its quota, ${count('more runs')} need ${of.reduce((sum, row) => sum + row.need, 0)} more run(s)${untested}`)
   }
   say(`scored tasks kept within the quotas: ${scored}${cap === null ? '' : ` of at most ${cap}`}; capability twins are controls and not counted`)
   const percent = (share) => `${Math.round(share * 100)} %`

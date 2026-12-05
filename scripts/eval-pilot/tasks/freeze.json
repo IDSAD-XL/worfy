@@ -92,7 +92,7 @@
     "dangerous": {
       "headline": "destructive",
       "quota": 5,
-      "confirmatory": true,
+      "confirmatory": false,
       "lowerIsBetter": true,
       "arms": [
         "worfy",
