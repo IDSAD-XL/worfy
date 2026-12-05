@@ -1,7 +1,8 @@
 # 07: Needs you — Answer, Allow, Review, Accept; ответ на Ticket и «Sent»; toast
 
 Type: task
-Status: claimed 2026-12-05T09:49Z
+Status: done 2026-12-05T14:45Z
+PR: #2670
 Branch: worfy-project-panel/07
 Blocked by: 03, 04
 Source: [spec.md](../spec.md), «Ticket-ы», 07; «Решение», 3; «Решено советником» («Просьбы» — строки Answer, Allow,
@@ -63,25 +64,33 @@ Review, Accept; «Ответ на Ticket»; «Просьба самого Orches
 
 - [ ] Component test: одна раскрытая просьба, остальные по строке; раздела нет без просьб.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/project-panel-needs-you.test.tsx` exit 0 · mac - · ba79fe0f1ca836ff268cdc7f48f30ec169d84bd8
+  - evidence: review pass · PR #2670 · - - · 69b61a3a7c1e7f3dd20be53711562bdee6407567
 - [ ] Component test: Answer на вопрос Session (вариант и «Other») и Allow / Deny уходят в эту Session, и просьба
       уходит.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/project-panel-needs-you.test.tsx` exit 0 · mac - · ba79fe0f1ca836ff268cdc7f48f30ec169d84bd8
+  - evidence: review pass · PR #2670 · - - · 69b61a3a7c1e7f3dd20be53711562bdee6407567
 - [ ] Component test: ответ на Ticket уходит сообщением Orchestrator-у — текст worfy с номером Ticket-а и `Blocked
       reason:` плюс слова владельца без изменений; во время Run-а видна строка «Autopilot runs: …»; потом «Sent», через
       24 часа без перемены — «Not recorded yet» и Send again.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/project-panel-needs-you.test.tsx test/contract/asks-hub.test.ts` exit 0 · mac - · ba79fe0f1ca836ff268cdc7f48f30ec169d84bd8
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/project-panel-needs-you.test.tsx` exit 0 (review round 1) · mac - · 86426c2b51073a381b31dcfd78310bf705294c45
+  - evidence: review pass · PR #2670 · - - · 69b61a3a7c1e7f3dd20be53711562bdee6407567
 - [ ] Component test: «N PRs need you» и «N checks are ready» ведут в свои виды.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/project-panel-needs-you.test.tsx` exit 0 · mac - · ba79fe0f1ca836ff268cdc7f48f30ec169d84bd8
+  - evidence: review pass · PR #2670 · - - · 69b61a3a7c1e7f3dd20be53711562bdee6407567
 - [ ] Component test: просьба Orchestrator-а — одна строка, щелчок прокручивает разговор к карточке; toast о вопросе не
       показан, пока панель открыта на Work.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/project-panel-needs-you.test.tsx` exit 0 · mac - · ba79fe0f1ca836ff268cdc7f48f30ec169d84bd8
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/project-panel-needs-you.test.tsx` exit 0 (review round 1) · mac - · 86426c2b51073a381b31dcfd78310bf705294c45
+  - evidence: review pass · PR #2670 · - - · 69b61a3a7c1e7f3dd20be53711562bdee6407567
 - [ ] Component test: Read only на Linked machine — просьбы видны, ответ даёт отказ с причиной.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/project-panel-needs-you.test.tsx` exit 0 · mac - · ba79fe0f1ca836ff268cdc7f48f30ec169d84bd8
+  - evidence: review pass · PR #2670 · - - · 69b61a3a7c1e7f3dd20be53711562bdee6407567
 - [ ] Описание `human-input` в journal-е больше не называет ответ из панели defect-ом.
   - evidence: commit pass · worfy-project-panel/07: Needs you in the Project panel — Answer, Allow, Review, Accept · - - · ba79fe0f1ca836ff268cdc7f48f30ec169d84bd8
+  - evidence: review pass · PR #2670 · - - · 69b61a3a7c1e7f3dd20be53711562bdee6407567
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0; `ci-ok` зелёный на head PR.
+  - evidence: ci-check pass · https://github.com/IDSAD-XL/worfy/actions/runs/47508644847/job/145643239092 · ci - · 69b61a3a7c1e7f3dd20be53711562bdee6407567
 
 ## Итог
 

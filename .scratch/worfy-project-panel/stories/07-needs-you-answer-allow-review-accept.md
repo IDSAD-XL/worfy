@@ -255,3 +255,30 @@ exit 0; `pnpm lint` — exit 0. Против прежней проводки 6 �
    - Ответ: строка под полем — для владельца; Orchestrator должен знать, что Ticket нельзя начинать в этой Wave, и это
      говорит только сообщение
    - Строки: `src/renderer/project-panel/needs-you.ts:58`
+
+## 12. Что нашёл review и что осталось
+
+> VERIFIED
+>
+> Round 2 of PR #2670 (worfy-project-panel 07: Needs you in the Project panel), head 69b61a3a7, the same two lenses on the delta ded10ec65..69b61a3a7.
+> - Correctness: the window's «Sent» holds only for the hub list revision it was marked in (NeedsYou.tsx:113); a refused asks.answerSent shows its reason and no «Sent» (:135-136); tests at project-panel-needs-you.test.tsx:397, :408, :415. The toast of another Project's question (question-toast.ts:40, test :469) and the folded strip (ProjectPanel.tsx:140, test :476) are covered: the round-1 survivors are now red. The Orchestrator's error ask calls the same openOrchestrator as the Command palette (navigation.ts:196): read-only returns before the channel (:199), orchestrator.open is a write channel, and main starts the Orchestrator only when there is no record of it (src/main/agent/orchestrator.ts:311-319), so no restart loop.
+> - Spec: sessions.md, «Итог» and the Code story match the code at this head; check-feature-docs, feature-docs-lag, story-check exit 0.
+> - Low, not blocking: sessions.md:464 «started again if it is down» does not hold on a read-only screen (navigation.ts:199); the Code story's «Проверить себя» questions are numbered 1, 4, 2, 3; with In work row details open the toast is hidden while Needs you is not visible (ProjectPanel.tsx:140); the in-flight send guard (NeedsYou.tsx:116) has no test.
+> - Ran: project-panel-needs-you, asks-hub, link-access, question-card 101 tests exit 0; four mutants all red.
+>
+> Review depth: medium — ticket «Кто:» line
+> Review tokens: 239958
+
+Code: `src/main/agent/orchestrator.ts:311-319` · key lines: 311
+
+```ts
+    let entry = this.entries.get(projectId)
+    if (entry === undefined) {
+      entry = this.begin(projectId, path, options.firstSettings)
+      this.entries.set(projectId, entry)
+    }
+    await entry.ready
+    const view = this.views.get(entry.nodeId)
+    if (entry.cancelled || view === undefined) throw new Error(`the Orchestrator of ${projectId} was stopped`)
+    return view
+```

@@ -218,3 +218,22 @@ Code: `src/renderer/acceptance/AcceptanceView.tsx:277-277` · key lines: 277
 3. Модель прочитана из папки, потому что main-ветка не разрешилась, и у источника есть sha HEAD. Будет ли commit в адресе?
    - Ответ: нет — commit берётся только у источника с `ref`, а у такого источника `ref` null.
    - Строки: `src/shared/workflow/evidence.ts:262`
+
+## 11. Что нашёл review и что осталось
+
+> VERIFIED
+>
+> Round 2 of PR #2669 (worfy-results 04), head 4f2a69c9f, the same two lenses on the delta 01e580e9c..4f2a69c9f.
+> - Correctness: the med finding is closed: test/unit/evidence-matrix.test.tsx:275 renders TicketEvidence and goes red when `commit=` is removed at EvidenceMatrix.tsx:227. The partial-clone contract test catches a real lazy fetch (without GIT_NO_LAZY_FETCH the blob is fetched and the answer is 200 instead of 404); it builds the clone URL with pathToFileURL and sets uploadpack.allowFilter on the origin, so it holds on all three runners. The stricter COMMIT_SHA breaks nothing (main-ref.ts uses its own pattern).
+> - Security: both lows of round 1 are closed: COMMIT_SHA is exactly 40 or 64 hex for every reader (parseImageUrl, committedFile at stores.ts:84); ls-tree and cat-file run with evidenceGitEnv (GIT_NO_LAZY_FETCH=1, stores.ts:59-75, :83); a renamed variable turns 2 of 9 contract tests red. ls-tree now has a 1 MB output cap and a 60 s timeout; still execFile without a shell.
+> - Low, not blocking: git older than 2.44 ignores GIT_NO_LAZY_FETCH (e.g. Xcode Command Line Tools 15, git 2.39), so in a partial clone behind main it may still write fetched objects into .git/objects; the reading of ticket files from main (reader.ts) already behaves the same. The preview key at EvidenceMatrix.tsx:176 and the short «File not found» while the Acceptance model loads (AcceptanceView.tsx:277) stay without a test.
+> - Ran: 6 test files 167/167 exit 0; the two protocol contract tests 54/54 exit 0; typecheck exit 0; eslint on the changed files exit 0; mutants: TicketEvidence without commit red, env without GIT_NO_LAZY_FETCH red.
+>
+> Review depth: medium — ticket «Кто:» line
+> Review tokens: not measured
+
+Code: `test/unit/evidence-matrix.test.tsx:275-275` · key lines: 275
+
+```tsx
+  it('the matrix of a focused Ticket shows the files of the main branch commit its workflow model was read from (worfy-results ticket 04)', async () => {
+```
