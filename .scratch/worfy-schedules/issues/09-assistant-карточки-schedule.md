@@ -29,8 +29,9 @@ Source: [spec.md](../spec.md), «Ticket-ы», 09; «Решения по реал
 
 - `src/shared/assistant/app-tools.ts`, `src/main/mcp/app-server.ts`
 - `src/renderer/assistant/` — карточки (имена файлов — предложение)
-- `test/unit/assistant-schedule-tools.test.ts`, `test/e2e/schedules-assistant.spec.ts` (новые), строка в
-  `scripts/e2e-specs.table.json`
+- `test/unit/assistant-schedule-tools.test.ts`, `test/e2e/schedules-assistant.spec.ts` (новые)
+- `scripts/e2e-specs.table.json` — строка нового spec-а в правиле Schedules view и строки для
+  `src/renderer/assistant/ScheduleProposalCard.tsx` и `src/renderer/schedules/schedule-form.ts`
 
 ## Test-ы
 
