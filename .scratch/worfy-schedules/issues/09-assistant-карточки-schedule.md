@@ -45,6 +45,7 @@ Source: [spec.md](../spec.md), «Ticket-ы», 09; «Решения по реал
 
 - [ ] Assistant предлагает новый Schedule и правку карточками; применяет их только щелчок пользователя.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/assistant-schedule-tools.test.ts test/unit/assistant-schedule-card.test.tsx test/unit/schedule-editor.test.tsx test/contract/worfy-app-tools.test.ts` exit 0 · mac - · 04c6eeb476bdf72605d62e8b67ec06443050634f
+  - evidence: test-run pass · node scripts/vitest-electron.mjs test/unit/assistant-schedule-tools.test.ts test/unit/assistant-schedule-card.test.tsx test/unit/schedule-editor.test.tsx test/contract/worfy-app-tools.test.ts exit 0, 105 tests · mac - · f1bd925e04bae6add338c5cbc86c5148a4334ed6
 - [ ] `assistant-schedule-tools.test.ts` и `schedules-assistant.spec.ts` зелёные.
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0; `ci-ok` зелёный на head PR.
 
@@ -55,7 +56,8 @@ Tools `worfy-app` (`src/shared/assistant/app-tools.ts`, `src/main/mcp/app-server
 у Active, от `max(handledUntil, now)`, как `nextOf` store) и исходы пяти новейших run-ов; `schedule_propose` — карточка
 нового Schedule; `schedule_change_propose` — карточка «было → станет» с `edit`, `pause`, `resume` или `delete`. main
 проверяет поля: Project этой Machine, правило целиком (`parseRule`; отказ с текстом правила), дата после now есть, правка
-что-то меняет, Pause не у Schedule на паузе, Resume не у активного. Даты в ответе считает main по своим часам; ключи, которых
+что-то меняет, Pause не у Schedule на паузе, Resume не у активного. Даты в ответе считает main по своим часам и называет по
+часам правила с его поясом (`2026-11-30T07:30 Europe/Berlin`); ключи, которых
 нет в схеме, отбрасываются. Store tools получают только через `AppSchedules` (`list`, `stateOf`, `history`) — обёртку из
 трёх читающих функций: пишущий метод store до tool-а не доходит. Ни один tool Schedule не создаёт, не меняет и не удаляет.
 
@@ -68,8 +70,10 @@ scheduleId, action, fields?}`); вид окна передаёт его как �
   'chat', proposalId}`, Edit… — редактор вида Schedules с полями карточки (`editScheduleDraft`, Accept там тоже
   `from: chat`), Dismiss;
 - «было → станет» — строки изменённых полей или состояния, строка «Changing the model needs a new Accept» (называет поля
-  из четырёх, которые меняются); Accept — `schedules.accept` всех полей при смене одного из четырёх или у Needs Accept,
-  иначе `schedules.update` изменённых; Pause/Resume — `schedules.pause`/`schedules.resume`; у удаления — Delete с тем же
+  из четырёх, которые меняются), при смене правила — «Next runs:» нового правила от `schedules.nextRuns`; Accept —
+  `schedules.accept` всех полей при смене одного из четырёх, иначе `schedules.update` изменённых. У Schedule в Needs Accept
+  карточка пишет «This schedule needs Review and Accept in the Schedules view: Accept here only saves this change.», и
+  Accept — всегда `schedules.update` изменённых: Schedule остаётся Needs Accept до Review and Accept; Pause/Resume — `schedules.pause`/`schedules.resume`; у удаления — Delete с тем же
   вопросом, что в виде Schedules (`DeleteDialog`, теперь экспортирован). После щелчка Proposal удаляется.
 
 Вне «Где в коде» правились:
@@ -97,8 +101,19 @@ scheduleId, action, fields?}`); вид окна передаёт его как �
 - **Prompt в ответах tools** — outside text (его писал человек или Assistant); секреты из prompt-а убираются до хранения,
   как у Prepare.
 - **Строка `scripts/e2e-specs.table.json` не добавлена**: guard отказал («verification path, the trail of worfy-schedules 09
-  does not name it») — путь в «Где в коде» перенесён на вторую строку. `schedules-assistant.spec.ts` в CI всё равно идёт:
+  does not name it»): путь стоял в «Где в коде» уже на main, но на строке-продолжении, которую guard не читает. Docs PR
+  #2706 ставит его отдельным пунктом; строка таблицы ждёт его merge. `schedules-assistant.spec.ts` в CI всё равно идёт:
   правок путей Assistant-а ни одно правило таблицы не покрывает, такой PR гоняет все spec-и.
 
+Второй раунд (review REJECTED):
+
+- Карточка «было → станет» у Schedule в Needs Accept давала согласие на prompt и модель, которых не показывала: Accept
+  вызывал `schedules.accept` всех полей. Теперь Accept там — `schedules.update` изменённых полей, строка «Changing the
+  model needs a new Accept» не показывается, карточка отсылает к Review and Accept в виде Schedules. Test-ы этого случая
+  (смена имени, смена модели) сначала падали.
+- `schedule_change_propose` с `projectId` другой Machine — test на отказ.
+- Даты tools — по часам правила с его поясом, а не UTC ISO; карточка смены правила показывает три даты нового правила.
+- Строка в `scripts/e2e-specs.table.json` — после merge docs PR #2706.
+
 Осталось: `schedules-assistant.spec.ts` локально не запускался (без локального e2e) — его проверяет CI; `pnpm test` целиком и
-`ci-ok` — CI. Пункты 2 и 3 «Готово, когда» без строк evidence.
+`ci-ok` — CI; строка таблицы e2e — после #2706. Пункты 2 и 3 «Готово, когда» без строк evidence.

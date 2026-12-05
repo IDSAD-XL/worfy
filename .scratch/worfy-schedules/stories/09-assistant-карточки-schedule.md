@@ -38,7 +38,7 @@ export interface AppSchedules {
 
 ## 3. schedule_propose: main проверяет поля и считает даты
 
-Code: `src/main/mcp/app-server.ts:791-801` · key lines: 794, 795, 796, 797, 799, 800
+Code: `src/main/mcp/app-server.ts:799-809` · key lines: 802, 803, 804, 805, 807, 808
 
 ```ts
     // A card of a new Schedule: main checks the fields and counts the dates; only the person's Accept on the card makes it.
@@ -56,7 +56,8 @@ Code: `src/main/mcp/app-server.ts:791-801` · key lines: 794, 795, 796, 797, 799
 
 - Что делает: отказывает Project-у не этой Machine, правилу, которое не проходит общую проверку (`parseRule`, отказ с её
   текстом), и правилу без дат после now; иначе кладёт Proposal с полями и отвечает правилом словами и тремя датами по
-  часам main. Секреты из prompt-а убираются до хранения, как у Prepare.
+  часам main, названными по часам правила с его поясом (`2026-11-30T07:30 Europe/Berlin`): Assistant повторяет их, не
+  переводя. Секреты из prompt-а убираются до хранения, как у Prepare.
 - Почему здесь: «Поля правила Assistant заполняет; main проверяет их (Ticket 02) и сам считает три даты для карточки» —
   строка «Что строить».
 - Без него: Assistant называл бы даты сам, а правило чаще раза в час или без дат дошло бы до карточки.
@@ -66,7 +67,7 @@ Code: `src/main/mcp/app-server.ts:791-801` · key lines: 794, 795, 796, 797, 799
 
 ## 4. schedule_change_propose: правка, Pause, Resume, Delete — только предложение
 
-Code: `src/main/mcp/app-server.ts:803-825` · key lines: 807, 816, 817, 821, 822, 825
+Code: `src/main/mcp/app-server.ts:811-833` · key lines: 815, 824, 825, 829, 830, 833
 
 ```ts
     // A card «before → after»: the Schedule stays as it is until the person's click on the card.
@@ -134,7 +135,7 @@ export function needsAcceptLine(fields: readonly ConsentField[]): string | null 
 
 ## 6. Accept новой карточки — поля, как их видит человек
 
-Code: `src/renderer/assistant/ScheduleProposalCard.tsx:66-80` · key lines: 67, 70, 77, 80
+Code: `src/renderer/assistant/ScheduleProposalCard.tsx:73-87` · key lines: 74, 77, 84, 87
 
 ```tsx
   const accept = async (): Promise<void> => {
@@ -167,9 +168,17 @@ Code: `src/renderer/assistant/ScheduleProposalCard.tsx:66-80` · key lines: 67, 
 
 ## 7. Accept карточки «было → станет»
 
-Code: `src/renderer/assistant/ScheduleProposalCard.tsx:121-141` · key lines: 127, 129, 131, 132, 133
+Code: `src/renderer/assistant/ScheduleProposalCard.tsx:125-153` · key lines: 127, 128, 139, 141, 143, 144, 145
 
 ```tsx
+  // A Schedule in Needs Accept waits for Review and Accept of all four consent fields, which this card does not show:
+  // its Accept only saves the change, and the card names no consent of its own.
+  const waiting = schedule?.state === 'Needs Accept' && change.action === 'edit'
+  const consent = schedule === undefined || change.action !== 'edit' || waiting ? [] : consentChanges(schedule, fields)
+  const line = needsAcceptLine(consent)
+  const newRule = change.action === 'edit' && schedule !== undefined ? (fields.rule ?? null) : null
+  const next = useNextRuns(newRule)
+
   const accept = async (): Promise<void> => {
     if (schedule === undefined || pending) return
     setPending(true)
@@ -180,7 +189,7 @@ Code: `src/renderer/assistant/ScheduleProposalCard.tsx:121-141` · key lines: 12
         ? (['schedules.pause', await invoke('schedules.pause', { id })] as const)
         : change.action === 'resume'
           ? (['schedules.resume', await invoke('schedules.resume', { id })] as const)
-          : consent.length > 0 || schedule.state === 'Needs Accept'
+          : consent.length > 0
             ? (['schedules.accept', await invoke('schedules.accept', { id, fields: fieldsAfter(schedule, fields), from: { kind: 'chat', proposalId: proposal.id } })] as const)
             : (['schedules.update', await invoke('schedules.update', { id, fields: changedFields(schedule, fields) })] as const)
     setPending(false)
@@ -193,12 +202,15 @@ Code: `src/renderer/assistant/ScheduleProposalCard.tsx:121-141` · key lines: 12
   }
 ```
 
-- Что делает: Pause и Resume идут в свои каналы; правка одного из четырёх полей (или Schedule в Needs Accept) — Accept
-  всех полей с новым согласием, остальное — Save изменённых. Delete у карточки удаления — отдельная кнопка с вопросом
-  `DeleteDialog` вида Schedules.
+- Что делает: Pause и Resume идут в свои каналы; правка одного из четырёх полей — Accept всех полей с новым согласием,
+  остальное — Save изменённых. У Schedule в Needs Accept Accept всегда только сохраняет изменённые поля: карточка не
+  показывает prompt и модель, которые ждут согласия, и отсылает к Review and Accept в виде Schedules (второй раунд
+  review). При смене правила карточка спрашивает у main три даты нового правила. Delete у карточки удаления — отдельная
+  кнопка с вопросом `DeleteDialog` вида Schedules.
 - Почему здесь: «Delete на карточке удаления — щелчок пользователя с тем же подтверждением, что в виде Schedules» —
-  строка «Что строить».
-- Без него: правка модели не меняла бы отпечаток согласия, и scheduled run шёл бы на модели без Accept.
+  строка «Что строить»; spec: правка имени, правила или Limits согласия не трогает.
+- Без него: правка модели не меняла бы отпечаток согласия, и scheduled run шёл бы на модели без Accept; а у Needs
+  Accept правка имени дала бы согласие на prompt, которого человек не видел.
 - Требование: [Что строить](../issues/09-assistant-карточки-schedule.md#что-строить)
 - Риски и пробелы test-ов: Resume и Save правила с карточки в test-ах не нажимаются, только Pause, Accept модели, Save
   имени и Delete.
@@ -211,6 +223,10 @@ Code: `src/renderer/assistant/ScheduleProposalCard.tsx:121-141` · key lines: 12
 - Unit- и contract-test-ы затронутых модулей, 22 файла — exit 0. `pnpm lint`, `pnpm typecheck` — exit 0.
 - Мутанты 6 из 6 красные: без отказа правилу без дат, даты у Schedule на паузе, Pause Schedule-а на паузе, смена модели
   без новой Accept (в shared и в карточке), Accept новой карточки с полями Assistant-а вместо полей формы.
+- Второй раунд (review REJECTED): test-ы карточки у Needs Accept (смена имени, смена модели) и трёх дат нового правила
+  сначала красные — 3 из 13, exit 1; после — 13 из 13. Мутанты 5 из 5 красные: снова `|| schedule.state === 'Needs
+  Accept'`, без ветки Needs Accept, без дат нового правила, без проверки Project-а в `schedule_change_propose`, даты
+  tools в UTC ISO.
 - `test/e2e/schedules-assistant.spec.ts` локально не запускался: только в CI.
 
 ## Проверить себя
@@ -221,8 +237,8 @@ Code: `src/renderer/assistant/ScheduleProposalCard.tsx:121-141` · key lines: 12
    - Строки: `src/main/mcp/app-server.ts:224-233`
 2. Что уходит в main, если человек на карточке модели нажал Accept, и почему не Save?
    - Ответ: `schedules.accept` со всеми полями и `from: chat`: модель — одно из четырёх полей согласия, `consent.length > 0`.
-   - Строки: `src/renderer/assistant/ScheduleProposalCard.tsx:131-133`
+   - Строки: `src/renderer/assistant/ScheduleProposalCard.tsx:143-145`
 3. Откуда даты на новой карточке, если Assistant написал в ответе свои?
    - Ответ: даты ответа tool-а считает main (`nextDates` по `deps.now()`), а карточка спрашивает `schedules.nextRuns`; свои
      даты Assistant-а схема аргументов отбрасывает.
-   - Строки: `src/main/mcp/app-server.ts:791-801`
+   - Строки: `src/main/mcp/app-server.ts:799-809`
