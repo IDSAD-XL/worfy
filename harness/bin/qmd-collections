@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 // qmd-collections <project> — puts the project's documents into the global qmd index
-// and names the collections in its profile. qmd is part of the Harness: the user installs nothing.
+// and names the collections in its profile. qmd is part of the Harness: worfy or bin/qmd-install installs it
+// with the user's answer, and qmd-install --yes <project> runs this script after the install.
 //
 // Three collections, one name each on the whole machine:
 //   <project>-docs     ADRs, CONTEXT, HANDOFF and lessons — from the profile's docs.* and lessons;

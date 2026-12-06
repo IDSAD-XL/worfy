@@ -8,7 +8,9 @@
 #     qmd embed only after the consent to the models;
 #   - qmd-mcp: without the answer "downloaded", without qmd or on a node qmd dies on no server and one
 #     stderr line that names the grep fallback; the Russian query expansion model only for a project
-#     with language.docs ru; the plugin's .mcp.json, the agents' qmd tools and the Stop hook.
+#     with language.docs ru; the plugin's .mcp.json, the agents' qmd tools and the Stop hook;
+#   - qmd-install: without an answer only the question, with --no nothing installed and the search named as
+#     grep; with --yes the pinned version through npm, the models of qmd-mcp and the answer file.
 # Run: bash harness/bin/tests/qmd.test.sh; exit code 0 — everything passed.
 # BIN_DIR — run the test against another copy of the scripts.
 set -u
@@ -782,6 +784,101 @@ node -e 'process.exit(require(process.argv[1]).hooks.Stop.flatMap((h) => h.hooks
 for s in qmd-mcp qmd-refresh qmd-sync-main; do
     [ "$(head -n 1 "$PLUGIN/bin/$s")" = '#!/usr/bin/env node' ] && ok "bin/$s starts with #!/usr/bin/env node" || bad "bin/$s: $(head -n 1 "$PLUGIN/bin/$s")"
 done
+
+# --- 9. qmd-install: qmd and its models only with the user's answer ---------------------------
+# The Harness without the app. npm is a Node stand-in named by QMD_INSTALL_NPM: it writes
+# its arguments and, on `install`, puts a stand-in qmd into the global folder of npm (QMD_NPM_PREFIX; on Windows the
+# folder itself, elsewhere its bin). That qmd answers --version with QMD_STUB_VERSION (2.8.3 by default) and `pull`
+# with the lines of qmd 2.8.3 for the models it was given, or exit QMD_PULL_EXIT. No real npm, qmd or model.
+IN="$T/install"; mkdir -p "$IN/home" "$IN/hh/projects/r" "$IN/claude" "$IN/session"
+printf '{"schema": 2, "name": "r", "language": {"docs": "ru"}}\n' >"$IN/hh/projects/r/profile.json"
+node_stub "$IN/qmd-stub" 'const e = process.env
+fs.appendFileSync(T + "/install/qmd.calls", A.join(" ") + " gen=" + (e.QMD_GENERATE_MODEL || "unset") + " emb=" + (e.QMD_EMBED_MODEL || "unset") + "\n")
+if (A[0] === "--version") console.log("qmd " + (e.QMD_STUB_VERSION || "2.8.3"))
+if (A[0] === "pull") {
+    if (e.QMD_PULL_EXIT) { console.error("pull failed: no network"); process.exit(Number(e.QMD_PULL_EXIT)) }
+    for (const uri of [e.QMD_EMBED_MODEL, "hf:ggml-org/Qwen3-Reranker-0.6B-Q8_0-GGUF/qwen3-reranker-0.6b-q8_0.gguf", e.QMD_GENERATE_MODEL || "hf:tobil/qmd-query-expansion-1.7B-gguf/qmd-query-expansion-1.7B-q4_k_m.gguf"])
+        console.log("- " + uri + " -> model.gguf (600 MB, fresh)")
+}'
+node_stub "$IN/npm" 'fs.appendFileSync(T + "/install/npm.calls", A.join(" ") + "\n")
+if (process.env.NPM_EXIT) { console.error("npm ERR! 404"); process.exit(Number(process.env.NPM_EXIT)) }
+const dir = process.platform === "win32" ? process.env.QMD_NPM_PREFIX : process.env.QMD_NPM_PREFIX + "/bin"
+fs.mkdirSync(dir, { recursive: true })
+fs.copyFileSync(T + "/install/qmd-stub", dir + "/qmd")
+fs.chmodSync(dir + "/qmd", 0o755)'
+# inst <prefix> <args…>: qmd-install in the session folder with the temporary homes; out and err in $IN.
+inst() {
+    local prefix="$1"; shift
+    mkdir -p "$prefix/bin"
+    (cd "$IN/session" && HOME="$IN/home" HARNESS_HOME="$IN/hh" CLAUDE_CONFIG_DIR="$IN/claude" QMD_NPM_PREFIX="$prefix" \
+        QMD_INSTALL_NPM="$IN/npm" node "$BIN/qmd-install" "$@" >"$IN/out" 2>"$IN/err" </dev/null)
+}
+# No answer: the question with the version, the models and their size, nothing run, nothing written.
+inst "$IN/p1"; rc=$?
+[ "$rc" -eq 3 ] && grep -qF 'npm install -g @tobilu/qmd@2.8.3' "$IN/out" && grep -qF "$EMB (639 MB)" "$IN/out" && grep -qF "$RU (1107 MB)" "$IN/out" \
+    && ! grep -qF "$DEF" "$IN/out" && grep -qF '2.4 GB' "$IN/out" && grep -qF -- '--yes' "$IN/out" && grep -qF -- '--no-models' "$IN/out" && grep -qF -- '--no' "$IN/out" \
+    && [ ! -e "$IN/npm.calls" ] && [ ! -e "$IN/qmd.calls" ] && [ ! -e "$IN/hh/qmd-models" ] \
+    && ok "qmd-install, no answer: exit 3, the question names the pinned version and the models with their size, nothing run or written" \
+    || bad "qmd-install, no answer: rc=$rc out=[$(head -c 600 "$IN/out")] err=[$(cat "$IN/err")] npm=[$(cat "$IN/npm.calls" 2>/dev/null)]"
+# No: nothing installed, no model, no answer file; the script says the search goes through grep.
+inst "$IN/p1" --no; rc=$?
+[ "$rc" -eq 0 ] && grep -qF 'search of the Harness goes through grep' "$IN/out" && grep -qF 'qmd.fallback_grep' "$IN/out" \
+    && [ ! -e "$IN/npm.calls" ] && [ ! -e "$IN/qmd.calls" ] && [ ! -e "$IN/hh/qmd-models" ] && [ ! -e "$IN/p1/bin/qmd" ] \
+    && ok "qmd-install --no: exit 0, nothing installed or downloaded, no answer file, it says the search goes through grep" \
+    || bad "qmd-install --no: rc=$rc out=[$(cat "$IN/out")] err=[$(cat "$IN/err")]"
+# Without qmd the Harness answers with grep: qmd-mcp then names the grep fallback in its one line, with and without an answer.
+(cd "$IN/session" && HOME="$IN/home" HARNESS_HOME="$IN/hh" QMD_NPM_PREFIX="$IN/p1" QMD_MCP_NO_REFRESH=1 node "$BIN/qmd-mcp" >/dev/null 2>"$IN/mcp.err" </dev/null); rc=$?
+[ "$rc" -eq 3 ] && [ "$(wc -l <"$IN/mcp.err" | tr -d ' ')" = 1 ] && grep -q 'qmd.fallback_grep' "$IN/mcp.err" \
+    && ok "after qmd-install --no: qmd-mcp exits 3 with one line that names the grep fallback" || bad "qmd-mcp after --no: rc=$rc err=[$(cat "$IN/mcp.err")]"
+printf 'downloaded\n' >"$IN/hh/qmd-models"
+(cd "$IN/session" && HOME="$IN/home" HARNESS_HOME="$IN/hh" QMD_NPM_PREFIX="$IN/p1" QMD_MCP_NO_REFRESH=1 node "$BIN/qmd-mcp" >/dev/null 2>"$IN/mcp.err" </dev/null); rc=$?
+[ "$rc" -eq 127 ] && [ "$(wc -l <"$IN/mcp.err" | tr -d ' ')" = 1 ] && grep -q 'qmd not found' "$IN/mcp.err" && grep -q 'qmd.fallback_grep' "$IN/mcp.err" \
+    && ok "no qmd on the machine: qmd-mcp exits 127 with one line that names the grep fallback" || bad "qmd-mcp without qmd: rc=$rc err=[$(cat "$IN/mcp.err")]"
+rm -f "$IN/hh/qmd-models"
+# A node qmd dies on: nothing installed, one line that names the need.
+QMD_NODE_VERSION=22.13.1 inst "$IN/p1" --yes; rc=$?
+[ "$rc" -eq 1 ] && grep -q '22.13.1 is too old for qmd' "$IN/err" && [ ! -e "$IN/npm.calls" ] && [ ! -e "$IN/hh/qmd-models" ] \
+    && ok "qmd-install --yes on node 22.13.1: exit 1, npm not run, no answer file" || bad "qmd-install, old node: rc=$rc err=[$(cat "$IN/err")] npm=[$(cat "$IN/npm.calls" 2>/dev/null)]"
+# npm fails: exit 1 with its reason, no answer file.
+NPM_EXIT=1 inst "$IN/p1" --yes; rc=$?
+[ "$rc" -eq 1 ] && grep -qF 'npm install -g @tobilu/qmd@2.8.3 exited 1' "$IN/err" && [ ! -e "$IN/hh/qmd-models" ] && [ ! -e "$IN/qmd.calls" ] \
+    && ok "qmd-install --yes, npm fails: exit 1 with npm's exit code, no answer file, qmd not run" || bad "qmd-install, npm fails: rc=$rc err=[$(cat "$IN/err")]"
+rm -f "$IN/npm.calls"
+# Yes without the models: the pinned version through npm, the answer `skipped`, no `qmd pull`.
+inst "$IN/p2" --yes --no-models; rc=$?
+[ "$rc" -eq 0 ] && [ "$(cat "$IN/npm.calls" 2>/dev/null)" = 'install -g @tobilu/qmd@2.8.3' ] && grep -qF 'qmd 2.8.3 installed' "$IN/out" \
+    && [ "$(cat "$IN/hh/qmd-models" 2>/dev/null)" = skipped ] && ! grep -q '^pull' "$IN/qmd.calls" \
+    && ok "qmd-install --yes --no-models: npm installs @tobilu/qmd@2.8.3, the answer is skipped, no model downloaded" \
+    || bad "qmd-install --no-models: rc=$rc out=[$(cat "$IN/out")] err=[$(cat "$IN/err")] npm=[$(cat "$IN/npm.calls" 2>/dev/null)] answer=[$(cat "$IN/hh/qmd-models" 2>/dev/null)]"
+grep -qF 'no profile named' "$IN/out" && ok "qmd-install without a profile: it says how to add the collections" || bad "qmd-install without a profile: out=[$(cat "$IN/out")]"
+# Yes with qmd 2.8.3 in place: npm not run again; `qmd pull` with the models of qmd-mcp (the Russian one: profile r), the answer lists them.
+rm -f "$IN/npm.calls" "$IN/qmd.calls"
+inst "$IN/p2" --yes; rc=$?
+[ "$rc" -eq 0 ] && [ ! -e "$IN/npm.calls" ] && grep -qx "pull gen=$RU emb=$EMB" "$IN/qmd.calls" \
+    && [ "$(cat "$IN/hh/qmd-models" 2>/dev/null)" = "downloaded
+$EMB
+hf:ggml-org/Qwen3-Reranker-0.6B-Q8_0-GGUF/qwen3-reranker-0.6b-q8_0.gguf
+$RU" ] \
+    && ok "qmd-install --yes, qmd 2.8.3 in place: npm not run, qmd pull with the Russian model, the answer downloaded with the pulled models" \
+    || bad "qmd-install --yes: rc=$rc out=[$(cat "$IN/out")] err=[$(cat "$IN/err")] qmd=[$(cat "$IN/qmd.calls" 2>/dev/null)] answer=[$(cat "$IN/hh/qmd-models" 2>/dev/null)]"
+# The pull fails: exit 1, the answer file not rewritten.
+rm -f "$IN/hh/qmd-models"
+QMD_PULL_EXIT=4 inst "$IN/p2" --yes; rc=$?
+[ "$rc" -eq 1 ] && grep -qF 'qmd pull exited 4' "$IN/err" && [ ! -e "$IN/hh/qmd-models" ] \
+    && ok "qmd-install --yes, qmd pull fails: exit 1, no answer file" || bad "qmd-install, pull fails: rc=$rc err=[$(cat "$IN/err")] answer=[$(cat "$IN/hh/qmd-models" 2>/dev/null)]"
+# Another qmd version in place: a warning, no reinstall.
+rm -f "$IN/npm.calls"
+QMD_STUB_VERSION=2.9.0 inst "$IN/p2" --yes --no-models; rc=$?
+[ "$rc" -eq 0 ] && [ ! -e "$IN/npm.calls" ] && grep -qF 'qmd 2.9.0 is installed' "$IN/out" && grep -qF 'checked with 2.8.3' "$IN/out" \
+    && ok "qmd-install, another qmd version in place: a warning, npm not run" || bad "qmd-install, other version: rc=$rc out=[$(cat "$IN/out")] npm=[$(cat "$IN/npm.calls" 2>/dev/null)]"
+# Usage.
+inst "$IN/p2" --yes --no; rc=$?
+[ "$rc" -eq 2 ] && ok "qmd-install --yes --no: exit 2" || bad "qmd-install --yes --no: exit $rc"
+inst "$IN/p2" --no-models; rc=$?
+[ "$rc" -eq 2 ] && ok "qmd-install --no-models without --yes: exit 2" || bad "qmd-install --no-models alone: exit $rc"
+inst "$IN/p2" --force; rc=$?
+[ "$rc" -eq 2 ] && ok "qmd-install --force (unknown): exit 2" || bad "qmd-install --force: exit $rc"
+[ "$(head -n 1 "$PLUGIN/bin/qmd-install")" = '#!/usr/bin/env node' ] && ok "bin/qmd-install starts with #!/usr/bin/env node" || bad "bin/qmd-install: $(head -n 1 "$PLUGIN/bin/qmd-install")"
 
 echo "passed $pass, failed $fail"
 [ "$fail" -eq 0 ]
