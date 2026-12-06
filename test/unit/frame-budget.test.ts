@@ -9,8 +9,11 @@ import { inflateSync } from 'node:zlib'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { readKnown, type KnownViolation } from '../contract/perf/budget'
 import {
+  callIn,
+  cdpEvaluate,
   CPU_SAMPLE_MS,
   cpuInMain,
+  EPOCH_NOW,
   FRAME_BUDGET,
   frameBudgetMode,
   frameNoiseDecision,
@@ -25,6 +28,7 @@ import {
   PROFILE_SAMPLE_US,
   profilesAttempt,
   RECORDED_FRAME_NOISE,
+  recordFramesIn,
   rendererCode,
   sentInMain,
   seenInWindow,
@@ -32,8 +36,12 @@ import {
   slowFrameLines,
   SOURCE_CHARS,
   sourceReader,
+  startFramesInWindow,
+  startProfileAt,
   STEP_EVERY,
+  stopFramesInWindow,
   streamingScript,
+  waitInWindow,
   watchCpuInMain,
   watchInWindow,
   watchSentInMain,
@@ -46,6 +54,8 @@ import {
   libraryPictureHeight,
   librarySection,
   noisePng,
+  wheelBy,
+  wheelToEnds,
 } from '../e2e/frame-budget'
 import { EVIDENCE_FILE_LIMIT_BYTES } from '../../src/shared/images'
 import { evidenceResultOf } from '../../src/shared/results/rules'
@@ -465,7 +475,42 @@ describe('what came in a slow frame (worfy-polish ticket 214)', () => {
 
     it('counts each sample in the frame for the time until the next one, by the function it was in, and by the entry of worfy’s code its stack began in', () => {
       expect(jsOf(js)).toMatch(
-        /; js over 450 ms sampled: \(anonymous\) index-abc\.js:1:151 100 ms, \(idle\) 100 ms, buildEpicNodes index-abc\.js:1:101 100 ms, \(garbage collector\) 50 ms, \(program\) 50 ms, other 50 ms; entries of worfy's code: acceptAgentEvent index-abc\.js:1:1 150 ms, \(anonymous\) index-abc\.js:1:151 100 ms$/,
+        /; js over 450 ms sampled: \(anonymous\) index-abc\.js:1:151 100 ms, \(idle\) 100 ms, buildEpicNodes index-abc\.js:1:101 100 ms, \(garbage collector\) 50 ms, \(program\) 50 ms, other 50 ms; entries of worfy's code: acceptAgentEvent index-abc\.js:1:1 150 ms, \(anonymous\) index-abc\.js:1:151 100 ms; React renders: none; React effects: none$/,
+      )
+    })
+
+    it('names the React component whose render or effect a sample was in: the frame right above React’s call of it, with what it calls', () => {
+      // root → React's microtask → renderWithHooks → TicketNode → cardHeight; → renderWithHooks → EpicFrame;
+      // → commitHookEffectListMount → (anonymous effect) → bind; → commitHookEffectListUnmount → cleanup; root → acceptAgentEvent → renderWithHooks → Inner
+      const react: CpuProfile = {
+        nodes: [
+          { id: 1, callFrame: frameAt('(root)', '', -1), children: [2, 20] },
+          { id: 2, callFrame: frameAt('', BUNDLE, 10), children: [3, 6, 8, 11] },
+          { id: 3, callFrame: frameAt('renderWithHooks', BUNDLE, 20), children: [4] },
+          { id: 4, callFrame: frameAt('TicketNode', BUNDLE, 30), children: [5] },
+          { id: 5, callFrame: frameAt('cardHeight', BUNDLE, 40) },
+          { id: 6, callFrame: frameAt('renderWithHooksAgain', BUNDLE, 20), children: [7] },
+          { id: 7, callFrame: frameAt('EpicFrame', BUNDLE, 50) },
+          { id: 8, callFrame: frameAt('commitHookEffectListMount', BUNDLE, 60), children: [9] },
+          { id: 9, callFrame: frameAt('', BUNDLE, 70), children: [10] },
+          { id: 10, callFrame: frameAt('bind', BUNDLE, 80) },
+          { id: 11, callFrame: frameAt('commitHookEffectListUnmount', BUNDLE, 60), children: [12] },
+          { id: 12, callFrame: frameAt('cleanup', BUNDLE, 110) },
+          // A component rendered inside another's render (a nested root): the innermost one is named.
+          { id: 20, callFrame: frameAt('acceptAgentEvent', BUNDLE, 0), children: [21] },
+          { id: 21, callFrame: frameAt('renderWithHooks', BUNDLE, 20), children: [22] },
+          { id: 22, callFrame: frameAt('Outer', BUNDLE, 90), children: [23] },
+          { id: 23, callFrame: frameAt('renderWithHooks', BUNDLE, 20), children: [24] },
+          { id: 24, callFrame: frameAt('Inner', BUNDLE, 100) },
+        ],
+        startTime: 1_000_000,
+        endTime: 1_560_000,
+        // Samples at 10, 60, 110, 160, 210, 260, 310 and 360 ms of the frame, 50 ms each.
+        samples: [5, 4, 7, 10, 9, 24, 12, 2],
+        timeDeltas: [110_000, 50_000, 50_000, 50_000, 50_000, 50_000, 50_000, 50_000],
+      }
+      expect(jsOf({ ...js, profile: react })).toMatch(
+        /; React renders: TicketNode index-abc\.js:1:31 100 ms, EpicFrame index-abc\.js:1:51 50 ms, Inner index-abc\.js:1:101 50 ms; React effects: \(anonymous\) index-abc\.js:1:71 100 ms, cleanup index-abc\.js:1:111 50 ms$/,
       )
     })
 
@@ -476,8 +521,8 @@ describe('what came in a slow frame (worfy-polish ticket 214)', () => {
     })
 
     it('an entry is the outermost frame of worfy’s code, so a frame of other code above it does not hide it', () => {
-      expect(jsOf({ ...js, ownCode: (url) => url.startsWith('node:') })).toMatch(/entries of worfy's code: \(anonymous\) renderer_init:1:11 150 ms$/)
-      expect(jsOf({ ...js, ownCode: () => false })).toMatch(/entries of worfy's code: none$/)
+      expect(jsOf({ ...js, ownCode: (url) => url.startsWith('node:') })).toMatch(/entries of worfy's code: \(anonymous\) renderer_init:1:11 150 ms; React renders/)
+      expect(jsOf({ ...js, ownCode: () => false })).toMatch(/entries of worfy's code: none; React renders/)
     })
 
     it('tells a function of the minified bundle by the code it starts with', () => {
@@ -675,6 +720,64 @@ describe('what came in a slow frame (worfy-polish ticket 214)', () => {
   })
 })
 
+describe('the wheel of the library part goes over the window’s DevTools session (worfy-polish ticket 225, round 3)', () => {
+  type Sent = { method: string; params?: Record<string, unknown> }
+
+  /** A list that scrolls `end` px, behind a fake DevTools session: a wheel event moves it by its delta, within its ends. */
+  function fakeList(end: number, moves = true) {
+    const sent: Sent[] = []
+    let top = 0
+    const send = (method: string, params?: Record<string, unknown>): Promise<unknown> => {
+      sent.push({ method, ...(params === undefined ? {} : { params }) })
+      if (method === 'Input.dispatchMouseEvent' && moves) top = Math.min(end, Math.max(0, top + Number(params?.deltaY)))
+      if (method === 'Runtime.evaluate') {
+        const expression = String(params?.expression)
+        if (expression.includes('getBoundingClientRect')) return Promise.resolve({ result: { value: { x: 500, y: 400 } } })
+        if (expression.includes('scrollTop')) return Promise.resolve({ result: { value: { top, end } } })
+      }
+      return Promise.resolve({})
+    }
+    return { send, sent, top: () => top }
+  }
+  const waited: number[] = []
+  const wait = (ms: number): Promise<void> => {
+    waited.push(ms)
+    return Promise.resolve()
+  }
+
+  it('wheels the list to its end and back at a steady pace, with mouseWheel events at its middle and nothing but the DevTools session', async () => {
+    const list = fakeList(1000)
+    waited.length = 0
+    const steps = await wheelToEnds(list.send, '.w-library__body', { stepPx: 150, everyMs: 50, maxSteps: 100 }, wait)
+    expect(steps).toEqual({ down: 7, up: 7 })
+    expect(list.top()).toBe(0)
+    expect(new Set(list.sent.map(({ method }) => method))).toEqual(new Set(['Runtime.evaluate', 'Input.dispatchMouseEvent']))
+    const wheels = list.sent.filter(({ method }) => method === 'Input.dispatchMouseEvent').map(({ params }) => params)
+    expect(wheels).toHaveLength(14)
+    expect(wheels.every((params) => params?.type === 'mouseWheel' && params.x === 500 && params.y === 400 && params.deltaX === 0)).toBe(true)
+    expect(wheels.map((params) => params?.deltaY)).toEqual([...Array.from({ length: 7 }, () => 150), ...Array.from({ length: 7 }, () => -150)])
+    expect(waited).toEqual(Array.from({ length: 14 }, () => 50))
+    // The list is found by its selector in the window.
+    expect(list.sent.filter(({ method }) => method === 'Runtime.evaluate').every(({ params }) => String(params?.expression).includes('".w-library__body"'))).toBe(true)
+  })
+
+  it('a list that does not move under the wheel fails after maxSteps, not forever', async () => {
+    const list = fakeList(1000, false)
+    await expect(wheelToEnds(list.send, '.w-library__body', { stepPx: 150, everyMs: 50, maxSteps: 5 }, wait)).rejects.toThrow(/stopped at 0 of 1000 px/u)
+  })
+
+  it('wheels a given number of steps, down for a positive delta', async () => {
+    const list = fakeList(5000)
+    waited.length = 0
+    await wheelBy(list.send, '.w-library__body', { steps: 6, deltaY: 150, everyMs: 50 }, wait)
+    expect(list.top()).toBe(900)
+    await wheelBy(list.send, '.w-library__body', { steps: 6, deltaY: -150, everyMs: 50 }, wait)
+    expect(list.top()).toBe(0)
+    expect(new Set(list.sent.map(({ method }) => method))).toEqual(new Set(['Runtime.evaluate', 'Input.dispatchMouseEvent']))
+    expect(waited).toHaveLength(12)
+  })
+})
+
 describe('the Results of the library part (worfy-polish ticket 225)', () => {
   it('a noise PNG is a PNG of that size whose rows are stored, not compressed', () => {
     const png = noisePng(40, 30, 7)
@@ -711,5 +814,90 @@ describe('the Results of the library part (worfy-polish ticket 225)', () => {
       expect(lines.map((line) => evidenceResultOf(each.epic, line))).toEqual([{ kind: each.kind, path: `${each.epic}/evidence/${each.file}` }])
     }
     expect(() => libraryEvidence(tickets.slice(0, 100), { epic: 'epic-01', num: 1 })).toThrow(/100 Tickets|99 Tickets/u)
+  })
+})
+
+describe('the measure goes over the window’s DevTools session, out of reach of the trace’s DOM snapshots (review of PR #2740)', () => {
+  // Playwright's trace takes a DOM snapshot around window.evaluate and waitForFunction, not around a CDP command. The
+  // retry of push run 47646074824 failed on the snapshot after waitForFunction(done), inside the measured window.
+  const DONE = 'globalThis.__done === true'
+  type Sent = { method: string; params?: Record<string, unknown> }
+
+  /** A window behind a fake DevTools session: the frame recorder runs in this process, `paint` plays an animation frame. */
+  function fakeWindow(answers: { done?: boolean[] } = {}) {
+    const sent: Sent[] = []
+    const done = [...(answers.done ?? [true])]
+    let frame: ((now: number) => void) | undefined
+    vi.stubGlobal('requestAnimationFrame', (callback: (now: number) => void) => {
+      frame = callback
+      return 1
+    })
+    const send = (method: string, params?: Record<string, unknown>): Promise<unknown> => {
+      sent.push({ method, ...(params === undefined ? {} : { params }) })
+      const expression = params?.expression
+      if (expression === callIn(startFramesInWindow, SLOW_FRAME_MS)) return Promise.resolve({ result: { value: startFramesInWindow(SLOW_FRAME_MS) } })
+      if (expression === callIn(stopFramesInWindow)) return Promise.resolve({ result: { value: stopFramesInWindow() } })
+      if (expression === DONE) return Promise.resolve({ result: { value: done.shift() ?? true } })
+      return Promise.resolve({})
+    }
+    const paint = (now: number): void => {
+      const next = frame
+      frame = undefined
+      next?.(now)
+    }
+    return { send, sent, paint, requested: () => frame !== undefined }
+  }
+
+  afterEach(() => {
+    vi.unstubAllGlobals()
+    delete (globalThis as { __worfyFrames?: unknown }).__worfyFrames
+  })
+
+  it('starts, waits and stops only with Runtime.evaluate of the DevTools session, and takes the frames in between', async () => {
+    const window = fakeWindow({ done: [false, true] })
+    const inWindow = cdpEvaluate(window.send)
+    const taken = await recordFramesIn(inWindow, SLOW_FRAME_MS, async () => {
+      window.paint(1000)
+      window.paint(1016)
+      window.paint(1140)
+      await waitInWindow(inWindow, DONE, { pollMs: 0, timeoutMs: 1000 })
+    })
+    expect(window.sent.map(({ method }) => method)).toEqual(['Runtime.evaluate', 'Runtime.evaluate', 'Runtime.evaluate', 'Runtime.evaluate'])
+    expect(window.sent.map(({ params }) => params?.expression)).toEqual([callIn(startFramesInWindow, SLOW_FRAME_MS), DONE, DONE, callIn(stopFramesInWindow)])
+    expect(taken.intervals).toEqual([16, 124])
+    const origin = performance.timeOrigin
+    expect(taken.slow).toEqual([{ startAt: origin + 1016, endAt: origin + 1140, ms: 124 }])
+    // Stopped: a frame after the stop is not taken, and no next one is asked for.
+    window.paint(1300)
+    expect(window.requested()).toBe(false)
+  })
+
+  it('stops the recorder when the wait fails, and the failure goes on', async () => {
+    const window = fakeWindow({ done: [false] })
+    const inWindow = cdpEvaluate(window.send)
+    await expect(recordFramesIn(inWindow, SLOW_FRAME_MS, () => waitInWindow(inWindow, DONE, { pollMs: 0, timeoutMs: 0 }))).rejects.toThrow(/did not reach `globalThis.__done === true` in 0 ms/)
+    expect(window.sent.at(-1)?.params?.expression).toBe(callIn(stopFramesInWindow))
+  })
+
+  it('a Runtime.evaluate answers the value, and an exception in the window rejects', async () => {
+    const sent: Sent[] = []
+    const send = (method: string, params?: Record<string, unknown>): Promise<unknown> => {
+      sent.push({ method, ...(params === undefined ? {} : { params }) })
+      return Promise.resolve(params?.expression === 'boom' ? { exceptionDetails: { text: 'Uncaught', exception: { description: 'Error: boom' } } } : { result: { value: 42 } })
+    }
+    await expect(cdpEvaluate(send)<number>('6 * 7')).resolves.toBe(42)
+    expect(sent[0]).toEqual({ method: 'Runtime.evaluate', params: { expression: '6 * 7', returnByValue: true, awaitPromise: true } })
+    await expect(cdpEvaluate(send)('boom')).rejects.toThrow('in the window: Error: boom')
+  })
+
+  it('puts the profile’s start between the window’s times read right before and right after Profiler.start, on the same session', async () => {
+    const sent: string[] = []
+    const times = [5000, 5006]
+    const send = (method: string, params?: Record<string, unknown>): Promise<unknown> => {
+      sent.push(params?.expression === undefined ? method : `${method} ${String(params.expression)}`)
+      return Promise.resolve(method === 'Runtime.evaluate' ? { result: { value: times.shift() } } : {})
+    }
+    await expect(startProfileAt(send)).resolves.toEqual({ startAt: 5003, withinMs: 3 })
+    expect(sent).toEqual([`Runtime.evaluate ${EPOCH_NOW}`, 'Profiler.start', `Runtime.evaluate ${EPOCH_NOW}`])
   })
 })

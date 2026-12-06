@@ -192,7 +192,7 @@ async function listedIn(top: string, commit: string, path: string, git: RefGitRu
 
 ## 6. Замер: часть d — Library
 
-Code: `test/e2e/frame-budget.spec.ts:518-540` · key lines: 520, 533, 534, 540
+Code: `test/e2e/frame-budget.spec.ts:469-496` · key lines: 471, 484, 485, 494, 495
 
 ```ts
     // d. Library (worfy-polish ticket 225): over 300 Results with large screenshots and clips, every page shown, scrolled
@@ -217,14 +217,24 @@ Code: `test/e2e/frame-budget.spec.ts:518-540` · key lines: 520, 533, 534, 540
       )
       .toBe(true)
     console.info(`[frames] library: ${await tiles.count()} tiles, ${await library.locator('img').count()} pictures and ${await library.locator('video').count()} clips in the DOM at the top`)
-    await measurePart('library', () => scrollLibrary(window))
+    // Inside the measure only commands of the window's DevTools session: no Playwright page action, whose trace snapshot
+    // of the whole list would land in the measured frames (frame-budget.ts, wheelToEnds).
+    let wheeled = { down: 0, up: 0 }
+    await measurePart('library', async () => {
+      wheeled = await wheelToEnds(cdp.send, LIBRARY_LIST, { stepPx: WHEEL_STEP_PX, everyMs: WHEEL_EVERY_MS, maxSteps: LIBRARY_MAX_STEPS })
+    })
 ```
 
 - Что делает: после части c пишет 300 скриншотов (6 PNG из шума по 4,2–7,5 MB под 50 именами жёсткими ссылками) и 24
   клипа как Evidence Ticket-ов heavy-user fixture, открывает Library, показывает все страницы и меряет кадры, пока
-  колесо крутит список до конца и обратно. Кадры части идут в тот же вердикт, что у частей a–c.
+  колесо крутит список до конца и обратно. Колесо — события `mouseWheel` через `Input.dispatchMouseEvent` DevTools
+  session окна, положение списка читает `Runtime.evaluate` той же session (`wheelToEnds`). Кадры части идут в тот же
+  вердикт, что у частей a–c.
 - Почему здесь: тикет просит «часть `library` … после `ticket`, тем же `measurePart`», ≥300 Results, PNG по 4–8 MB и
-  клипы, тот же бюджет.
+  клипы, тот же бюджет. DevTools session вместо `window.mouse.wheel` — из круга 3: на красном run-е PR каждое действие
+  Playwright в замере снимало для trace снимок DOM списка из 360 плиток (макс. кадр 1699,5 ms мерил trace, а не
+  Library); #2740 так же перевёл на session остальные части. Событие колеса, а не `scrollTop` из скрипта, — ближе к
+  прокрутке человека: Chromium обрабатывает его как колесо мыши.
 - Без него: Library не мерялась, и подвисание не ловил ни один тест.
 - Требование: [Что строить](../issues/225-library-подвисает-при-прокрутке.md#что-строить)
 - Риски и пробелы test-ов: локально e2e не запускался; что часть красная без правки, не проверено — это рассуждение
@@ -237,6 +247,9 @@ Code: `test/e2e/frame-budget.spec.ts:518-540` · key lines: 520, 533, 534, 540
 - `node scripts/vitest-electron.mjs test/contract/evidence-from-commit.test.ts` — красный до правки, exit 0 после.
 - Круг 2: test-ы «два наблюдателя на весь список, root — список» и «один таймер на всю Library» — красные до правки,
   exit 0 после.
+- Круг 3: три test-а колеса через DevTools session (`wheelToEnds`, `wheelBy` в `test/unit/frame-budget.test.ts`) —
+  красные до правки (`wheelToEnds is not a function`), exit 0 после. Сама часть d локально не запускалась (без
+  локального e2e); её числа даст macos-e2e на head PR.
 - Все unit- и contract-тесты затронутых модулей (9 файлов, 208 test-ов) — exit 0; `pnpm typecheck` и `pnpm lint` —
   exit 0.
 - Мутанты: без `memo` у плитки, без выгрузки (`setNear(true)` вместо `false`), время прямо в плитке, без

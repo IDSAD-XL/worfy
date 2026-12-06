@@ -91,7 +91,12 @@ Source: владелец 2026-12-06, скриншот Results в Work panel: п�
   (`judgeFrames`, сценарий `frames-streaming`). Скриншоты — 6 PNG из шума от 4,2 до 7,5 MB (`noisePng`, без сжатия),
   каждый под 50 именами жёсткими ссылками: на диске 35 MB вместо 1,7 GB; у каждой картинки свой день. Клипы — копии
   `test/fixtures/evidence-clip/clip.webm`. Помощники и их unit-тесты — `test/e2e/frame-budget.ts`,
-  `test/unit/frame-budget.test.ts`.
+  `test/unit/frame-budget.test.ts`. Круг 3: колесо внутри замера — события `mouseWheel` через
+  `Input.dispatchMouseEvent` DevTools session окна, положение списка — `Runtime.evaluate` той же session
+  (`wheelToEnds`, `wheelBy`); ни одного действия Playwright между стартом и остановкой записи. Причина: на run-е PR
+  macos-e2e часть шла 316 s, p95 153 ms, макс. 1699,5 ms — trace Playwright снимал DOM списка вокруг каждого из ~138
+  `mouse.wheel`, и эти снимки попадали в кадры. Событие колеса, а не `scrollTop` из скрипта: ближе к прокрутке
+  человека, Chromium обрабатывает его как колесо мыши.
 - **Картинки у экрана, не все прокрученные.** `useSeen` заменён на `useNear` (`src/renderer/results/Library.tsx`):
   плитка ставит `<img>` или `<video>`, когда подходит к видимой части списка на 200 px, и снимает, когда уходит дальше
   1500 px. Наблюдателей два на весь список (`watchNearIn`), их `root` — сам прокручиваемый список (круг 2: в первом

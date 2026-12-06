@@ -1,7 +1,8 @@
 # 219 — CI Windows: `spawn ENAMETOOLONG`, когда список затронутых test-ов почти весь набор
 
 Type: bug
-Status: claimed 2026-12-06T06:54Z
+Status: done 2026-12-06T13:26Z
+PR: #2731
 Branch: worfy-polish/219
 Blocked by: —
 Source: CI run 47618127555 PR #2729 (worfy-polish 218), 2026-12-06: все три шарда `windows (n/3) / full-suite` упали
@@ -43,8 +44,11 @@ Source: CI run 47618127555 PR #2729 (worfy-polish 218), 2026-12-06: все тр�
 - [ ] Test: список, равный всему набору, и синтетический на 40 000 символов не дают argv процесса длиннее 32 767
       символов; красный до правки.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/vitest-electron.test.ts` exit 0 (34 passed; before the fix exit 1, 3 failed) · mac - · 3895ba956c8300375dc976814cfa8873179ca6ea
+  - evidence: review pass · PR #2731 · - - · 0efcb6b54dc7d7ac5df35ecbeffb3d5c711769a3
 - [ ] `windows (n/3) / full-suite` на PR, который затрагивает почти весь набор, запускает test-ы (не падает на spawn).
+  - evidence: review pass · PR #2731 · - - · 0efcb6b54dc7d7ac5df35ecbeffb3d5c711769a3
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0; `ci-ok` зелёный на head PR.
+  - evidence: ci-check pass · https://github.com/IDSAD-XL/worfy/actions/runs/47621036209/job/145996711686 · ci - · 0efcb6b54dc7d7ac5df35ecbeffb3d5c711769a3
 
 ## Итог
 

@@ -319,6 +319,123 @@ export const PROFILE_SAMPLE_US = 1000
  */
 export const profilesAttempt = (retry: number): boolean => retry > 0
 
+// The measure itself must not make frames. Playwright's trace of the app (test/e2e/helpers.ts, `snapshots: true`) takes
+// a snapshot of the whole DOM before and after each `window.evaluate`, `waitForFunction` and `screenshot`: 100–140 ms of
+// the window's thread on the heavy-user fixture. In the retry of push run 47646074824 the snapshot after
+// `waitForFunction(done)` was the 233.7 ms frame that failed the test, and the one before the recorder's stop the next
+// slow frame (review of PR #2740, round 1). A command of the window's own DevTools session gets no snapshot. So the
+// recorder starts, waits and stops only through `cdpEvaluate`, and the profile's start is read the same way.
+
+/** A command of the window's DevTools session (Playwright's `CDPSession.send`, whose trace takes no DOM snapshot). */
+export type CdpSend = (method: string, params?: Record<string, unknown>) => Promise<unknown>
+
+/** An expression run in the window, answering its value. */
+export type InWindow = <T>(expression: string) => Promise<T>
+
+/** Runs an expression in the window over its DevTools session (`Runtime.evaluate`); an exception in it rejects. */
+export function cdpEvaluate(send: CdpSend): InWindow {
+  return async <T>(expression: string): Promise<T> => {
+    const answer = (await send('Runtime.evaluate', { expression, returnByValue: true, awaitPromise: true })) as {
+      result?: { value?: unknown }
+      exceptionDetails?: { text?: string; exception?: { description?: string } }
+    }
+    if (answer.exceptionDetails !== undefined) throw new Error(`in the window: ${answer.exceptionDetails.exception?.description ?? answer.exceptionDetails.text ?? 'an exception'}`)
+    return answer.result?.value as T
+  }
+}
+
+/** `fn` called with `arg` in the window, as an expression: its code goes over as `window.evaluate` sends it, by its text. */
+export const callIn = (fn: (arg: never) => unknown, arg?: unknown): string => `(${fn.toString()})(${arg === undefined ? '' : JSON.stringify(arg)})`
+
+/** The window's epoch time in milliseconds, as an expression. */
+export const EPOCH_NOW = 'performance.timeOrigin + performance.now()'
+
+/** Waits until `expression` is true in the window, asking every `pollMs`; rejects after `timeoutMs`. */
+export async function waitInWindow(
+  inWindow: InWindow,
+  expression: string,
+  { pollMs, timeoutMs }: { pollMs: number; timeoutMs: number },
+  sleep: (ms: number) => Promise<void> = (ms) => new Promise((done) => setTimeout(done, ms)),
+): Promise<void> {
+  const deadline = Date.now() + timeoutMs
+  for (;;) {
+    if ((await inWindow<boolean>(expression)) === true) return
+    if (Date.now() >= deadline) throw new Error(`the window did not reach \`${expression}\` in ${timeoutMs} ms`)
+    await sleep(pollMs)
+  }
+}
+
+/** The frames a recorder took: the intervals between the window's animation frames, and those from `slowMs` on. */
+export interface FramesTaken {
+  intervals: number[]
+  slow: Omit<SlowFrame, 'part'>[]
+}
+
+type FramesPage = {
+  requestAnimationFrame(callback: (now: number) => void): number
+  performance: { timeOrigin: number; now(): number }
+  __worfyFrames?: FramesTaken & { on: boolean }
+}
+
+/** In the window: starts taking the interval between each two animation frames, and the frames from `slowMs` on with their epoch times. */
+export function startFramesInWindow(slowMs: number): void {
+  const page = globalThis as unknown as FramesPage
+  const state = { intervals: [] as number[], slow: [] as Omit<SlowFrame, 'part'>[], on: true }
+  page.__worfyFrames = state
+  let last: number | undefined
+  const tick = (now: number): void => {
+    if (!state.on) return
+    if (last !== undefined) {
+      state.intervals.push(now - last)
+      const origin = page.performance.timeOrigin
+      if (now - last >= slowMs) state.slow.push({ startAt: origin + last, endAt: origin + now, ms: now - last })
+    }
+    last = now
+    page.requestAnimationFrame(tick)
+  }
+  page.requestAnimationFrame(tick)
+}
+
+/** In the window: stops the frames startFramesInWindow takes and answers them. */
+export function stopFramesInWindow(): FramesTaken {
+  const state = (globalThis as unknown as FramesPage).__worfyFrames
+  if (state === undefined) return { intervals: [], slow: [] }
+  state.on = false
+  return { intervals: state.intervals, slow: state.slow }
+}
+
+/**
+ * The window's frames while `during` runs, and how long it ran. Started and stopped through `inWindow` (cdpEvaluate),
+ * so no trace snapshot of a call of the measure falls inside it; stopped also when `during` fails, so no rAF loop
+ * outlives the measure.
+ */
+export async function recordFramesIn(inWindow: InWindow, slowMs: number, during: () => Promise<void>, now: () => number = Date.now): Promise<FramesTaken & { durationMs: number }> {
+  await inWindow<void>(callIn(startFramesInWindow, slowMs))
+  const started = now()
+  const stop = (): Promise<FramesTaken> => inWindow<FramesTaken>(callIn(stopFramesInWindow))
+  try {
+    await during()
+  } catch (error) {
+    await stop().catch(() => undefined)
+    throw error
+  }
+  const { intervals, slow } = await stop()
+  return { intervals, slow, durationMs: now() - started }
+}
+
+/**
+ * Starts the window's CPU profile and puts its start on the epoch: the window's time read over the same DevTools
+ * session right before and right after `Profiler.start`, with no other call between them. `startAt` is the middle,
+ * known within `withinMs` either side.
+ */
+export async function startProfileAt(send: CdpSend): Promise<{ startAt: number; withinMs: number }> {
+  const inWindow = cdpEvaluate(send)
+  const before = await inWindow<number>(EPOCH_NOW)
+  await send('Profiler.start')
+  const after = await inWindow<number>(EPOCH_NOW)
+  return { startAt: (before + after) / 2, withinMs: (after - before) / 2 }
+}
+
 /** A V8 CPU profile as the Profiler domain's `Profiler.stop` answers it: the fields read here. */
 export interface CpuProfile {
   nodes: readonly { id: number; callFrame: { functionName: string; url: string; lineNumber: number; columnNumber: number }; children?: readonly number[] }[]
@@ -390,9 +507,19 @@ function topOf(times: ReadonlyMap<string, number>, top: number): string {
 }
 
 /**
+ * React's functions that call a component's render and an effect's callback. The bundle keeps React's names, and
+ * React's fiber loop calls each component from one of them, never from its parent component: the frame right above
+ * one of them on a sample's stack is the component (or effect) the sample was in, with all it calls. Its time is the
+ * component's own render, children apart; so a whole-list re-render or a heavy effect is named by the component.
+ */
+export const REACT_RENDERS: ReadonlySet<string> = new Set(['renderWithHooks', 'renderWithHooksAgain'])
+export const REACT_EFFECTS: ReadonlySet<string> = new Set(['commitHookEffectListMount', 'commitHookEffectListUnmount'])
+
+/**
  * What the samples of the renderer's JavaScript thread in `frame` ran: how many milliseconds were sampled, the
- * functions with the most time of their own, and the entries of worfy's code the work began in. A sample counts for
- * the time until the next one, at its epoch time; the profile's clock is put on the epoch by `startAt`.
+ * functions with the most time of their own, the entries of worfy's code the work began in, and the React
+ * components whose render or effect it was (REACT_RENDERS, REACT_EFFECTS). A sample counts for the time until the next
+ * one, at its epoch time; the profile's clock is put on the epoch by `startAt`.
  */
 function jsIn(frame: SlowFrame, seen: ProfileSeen): string {
   const { profile } = seen
@@ -404,6 +531,8 @@ function jsIn(frame: SlowFrame, seen: ProfileSeen): string {
   for (const node of profile.nodes) for (const child of node.children ?? []) parentOf.set(child, node.id)
   const self = new Map<string, number>()
   const entries = new Map<string, number>()
+  const renders = new Map<string, number>()
+  const effects = new Map<string, number>()
   let sampled = 0
   let at = profile.startTime
   for (let index = 0; index < samples.length; index++) {
@@ -419,17 +548,29 @@ function jsIn(frame: SlowFrame, seen: ProfileSeen): string {
     self.set(name, (self.get(name) ?? 0) + ms)
     // The outermost frame of worfy's code on the sample's stack: what started this work.
     let entry: ProfileFrame | undefined
+    // The innermost component (or effect) on the stack: the frame right above React's call of it.
+    let component: { frame: ProfileFrame; into: Map<string, number> } | undefined
     for (let id: number | undefined = node.id; id !== undefined; id = parentOf.get(id)) {
       const frameOf = byId.get(id)?.callFrame
       if (frameOf !== undefined && seen.ownCode(frameOf.url)) entry = frameOf
+      const caller = byId.get(parentOf.get(id) ?? -1)?.callFrame.functionName
+      if (component === undefined && frameOf !== undefined && caller !== undefined) {
+        if (REACT_RENDERS.has(caller)) component = { frame: frameOf, into: renders }
+        else if (REACT_EFFECTS.has(caller)) component = { frame: frameOf, into: effects }
+      }
     }
     if (entry !== undefined) {
       const entryName = functionLabel(entry, seen.source)
       entries.set(entryName, (entries.get(entryName) ?? 0) + ms)
     }
+    if (component !== undefined) {
+      const componentName = functionLabel(component.frame, seen.source)
+      component.into.set(componentName, (component.into.get(componentName) ?? 0) + ms)
+    }
   }
   if (sampled === 0) return 'js: no sample'
-  return `js over ${fixed(sampled)} ms sampled: ${topOf(self, 5)}; entries of worfy's code: ${entries.size === 0 ? 'none' : topOf(entries, 3)}`
+  const listOf = (times: ReadonlyMap<string, number>): string => (times.size === 0 ? 'none' : topOf(times, 3))
+  return `js over ${fixed(sampled)} ms sampled: ${topOf(self, 5)}; entries of worfy's code: ${listOf(entries)}; React renders: ${listOf(renders)}; React effects: ${listOf(effects)}`
 }
 
 /** One line per slow frame, in the order of time: its part, length and time, and what came in it. */
@@ -709,6 +850,59 @@ export const LIBRARY_RESULTS = { screenshots: 300, clips: 24, pictures: 6, minBy
 /** The scroll of the `library` part: WHEEL_STEP_PX by the wheel every WHEEL_EVERY_MS, down to the end and back. */
 export const WHEEL_STEP_PX = 150
 export const WHEEL_EVERY_MS = 50
+
+// The wheel goes over the window's DevTools session (round 3 of PR #2734): a Playwright page action — mouse.wheel,
+// locator.evaluate — takes a DOM snapshot for the trace, and a snapshot of a list of 360 tiles inside the measured window
+// measured the trace, not Library (red run of the PR: max 1699.5 ms). `Input.dispatchMouseEvent` of type `mouseWheel`
+// is a real wheel event, as a person's: Chromium scrolls the list under the pointer the way it scrolls for a mouse, with
+// its own wheel handling, rather than a script setting `scrollTop`; Playwright's mouse.wheel sends the same command.
+
+/** The middle of the element `selector` in the window and how far it is scrolled, as expressions of Runtime.evaluate. */
+const middleOf = (selector: string): string =>
+  `(() => { const box = document.querySelector(${JSON.stringify(selector)}).getBoundingClientRect(); return { x: Math.round(box.x + box.width / 2), y: Math.round(box.y + box.height / 2) } })()`
+const scrollOf = (selector: string): string =>
+  `(() => { const list = document.querySelector(${JSON.stringify(selector)}); return { top: list.scrollTop, end: list.scrollHeight - list.clientHeight } })()`
+
+const pause = (ms: number): Promise<void> => new Promise((done) => setTimeout(done, ms))
+
+/** One wheel event of `deltaY` px at the point `at` of the window, over its DevTools session. */
+const wheelAt = (send: CdpSend, at: { x: number; y: number }, deltaY: number): Promise<unknown> => send('Input.dispatchMouseEvent', { type: 'mouseWheel', x: at.x, y: at.y, deltaX: 0, deltaY })
+
+/**
+ * Wheels the list `selector` of the window to its end and back to its top, `stepPx` every `everyMs`, the pointer at the
+ * list's middle; only commands of the window's DevTools session. A list that has not reached an end after `maxSteps`
+ * fails: it does not move under the wheel. Answers how many steps each way took.
+ */
+export async function wheelToEnds(
+  send: CdpSend,
+  selector: string,
+  { stepPx, everyMs, maxSteps }: { stepPx: number; everyMs: number; maxSteps: number },
+  wait: (ms: number) => Promise<void> = pause,
+): Promise<{ down: number; up: number }> {
+  const inWindow = cdpEvaluate(send)
+  const at = await inWindow<{ x: number; y: number }>(middleOf(selector))
+  const steps = { down: 0, up: 0 }
+  for (const direction of ['down', 'up'] as const) {
+    for (;;) {
+      const { top, end } = await inWindow<{ top: number; end: number }>(scrollOf(selector))
+      if (direction === 'down' ? top >= end - 1 : top <= 0) break
+      if (steps[direction] >= maxSteps) throw new Error(`the list stopped at ${top} of ${end} px after ${maxSteps} steps ${direction}`)
+      steps[direction] += 1
+      await wheelAt(send, at, direction === 'down' ? stepPx : -stepPx)
+      await wait(everyMs)
+    }
+  }
+  return steps
+}
+
+/** Wheels the list `selector` of the window `steps` times by `deltaY` px, one every `everyMs`, over its DevTools session. */
+export async function wheelBy(send: CdpSend, selector: string, { steps, deltaY, everyMs }: { steps: number; deltaY: number; everyMs: number }, wait: (ms: number) => Promise<void> = pause): Promise<void> {
+  const at = await cdpEvaluate(send)<{ x: number; y: number }>(middleOf(selector))
+  for (let step = 0; step < steps; step++) {
+    await wheelAt(send, at, deltaY)
+    await wait(everyMs)
+  }
+}
 
 function pngChunk(type: string, data: Buffer): Buffer {
   const length = Buffer.alloc(4)
