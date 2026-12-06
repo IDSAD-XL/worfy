@@ -561,6 +561,107 @@
   color: var(--blocked-text);
 }
 
+/* A Ticket's Ask (worfy-polish ticket 220): its name, question or step whole, wrapped, never cut. */
+.w-needs-you__ask[data-open='true'] .w-needs-you__name {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.w-needs-you__question,
+.w-needs-you__happens {
+  margin: 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.w-needs-you__question {
+  color: var(--text);
+  font-weight: 600;
+}
+.w-needs-you__options {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.w-needs-you__option {
+  padding: 6px 8px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-button);
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+.w-needs-you__option:hover {
+  box-shadow: var(--hover-shadow);
+}
+.w-needs-you__option[data-recommended='true'] {
+  border-color: var(--accent);
+}
+.w-needs-you__option:disabled,
+.w-needs-you__option[aria-disabled='true'] {
+  color: var(--text-muted);
+}
+.w-needs-you__details {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 6px 8px;
+  border-left: 2px solid var(--border);
+  color: var(--text-secondary);
+}
+.w-needs-you__link {
+  color: var(--accent);
+  text-decoration: underline;
+  overflow-wrap: anywhere;
+}
+
+/* Waiting (Waiting.tsx): the Tickets blocked without Waits:, folded under a heading that says how many. */
+.w-waiting {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  font-size: var(--text-12);
+}
+.w-waiting__heading {
+  margin: 0;
+  font-size: var(--text-11);
+  line-height: 14px;
+  font-weight: 600;
+}
+.w-waiting__toggle {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--text-muted);
+  font: inherit;
+}
+.w-waiting__count {
+  margin-left: 4px;
+}
+.w-waiting__tickets {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.w-waiting__ticket {
+  display: flex;
+  flex-direction: column;
+  padding: 4px 8px;
+}
+.w-waiting__name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.w-waiting__reason {
+  color: var(--text-secondary);
+  overflow-wrap: anywhere;
+}
+
 /* A row of In work with the picture of its Ticket's Result (worfy-results ticket 05): the picture left of the text. */
 .w-in-work__row--picture {
   flex-direction: row;

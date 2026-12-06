@@ -239,7 +239,7 @@ describe('Results: which tiles', () => {
 
 describe('Results in the Project panel', () => {
   it('stands between Needs you and In work on the tab Work', () => {
-    expect(WORK_SECTIONS.map((each) => each.id)).toEqual(['needs-you', 'results', 'in-work'])
+    expect(WORK_SECTIONS.map((each) => each.id)).toEqual(['needs-you', 'results', 'in-work', 'waiting'])
   })
 
   it('a tile with a picture: the Evidence file of its commit, the dark shot for a dark worfy; a Card is a drawn tile', async () => {

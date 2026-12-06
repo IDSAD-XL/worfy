@@ -99,7 +99,7 @@ export interface TicketWorktree {
 }
 
 /** The Status line and the header facts beside it: a branch's status of its Ticket carries all of them. */
-type StatusFacts = Pick<Ticket, 'state' | 'statusRaw' | 'statusAt' | 'statusError' | 'blockedReason' | 'waits' | 'pr' | 'donePending'>
+type StatusFacts = Pick<Ticket, 'state' | 'statusRaw' | 'statusAt' | 'statusError' | 'blockedReason' | 'waits' | 'question' | 'options' | 'action' | 'pr' | 'donePending'>
 const statusFacts = (t: StatusFacts): StatusFacts => ({
   state: t.state,
   statusRaw: t.statusRaw,
@@ -107,6 +107,10 @@ const statusFacts = (t: StatusFacts): StatusFacts => ({
   statusError: t.statusError ?? null,
   blockedReason: t.blockedReason ?? null,
   waits: t.waits ?? null,
+  // A branch that blocks its Ticket on the owner carries what it asks too; none from an older Harness.
+  question: t.question ?? null,
+  options: t.options ?? [],
+  action: t.action ?? null,
   pr: t.pr ?? null,
   donePending: t.donePending ?? null,
 })
