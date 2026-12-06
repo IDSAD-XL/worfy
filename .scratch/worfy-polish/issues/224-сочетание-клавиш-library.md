@@ -1,7 +1,8 @@
 # 224 — Сочетание клавиш для Library: ⇧⌘L, Ctrl+Shift+L на Windows
 
 Type: task
-Status: claimed 2026-12-06T12:17Z
+Status: done 2026-12-06T15:47Z
+PR: #2739
 Branch: worfy-polish/224
 Blocked by: —
 Source: владелец 2026-12-06, скриншот Results в Work panel: Library открывается только из «View all», строки Code stories
@@ -65,13 +66,18 @@ Source: владелец 2026-12-06, скриншот Results в Work panel: Lib
 - [ ] Test реестра (`test/unit/shortcuts.test.tsx`) зелёный с новой записью: клавиши не совпадают ни с одной записью;
       accelerator — `CmdOrCtrl+Shift+L`.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/shortcuts.test.tsx test/contract/view-menu.test.ts` exit 0 · mac - · 97f206041a2535a8bf47875ca21501370d5eb56d
+  - evidence: review pass · PR #2739 · - - · eefcbf0f1c4ca13ba75800386cad07edd46a96f5
 - [ ] Test: команда меню Library открывает Library открытого Project-а; без Project-а пункт неактивен.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/shell.test.tsx test/contract/view-menu.test.ts` exit 0 · mac - · 97f206041a2535a8bf47875ca21501370d5eb56d
+  - evidence: review pass · PR #2739 · - - · eefcbf0f1c4ca13ba75800386cad07edd46a96f5
 - [ ] Test палитры: у «Library» подсказка ⇧⌘L (Ctrl+Shift+L на Windows).
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/palette-commands.test.tsx` exit 0 · mac - · 97f206041a2535a8bf47875ca21501370d5eb56d
+  - evidence: review pass · PR #2739 · - - · eefcbf0f1c4ca13ba75800386cad07edd46a96f5
 - [ ] `docs/features/app-shell.md` — строка Library в таблице сочетаний.
   - evidence: commit pass · worfy-polish/224: View ▸ Library with ⇧⌘L (Ctrl+Shift+L elsewhere) · - - · 97f206041a2535a8bf47875ca21501370d5eb56d
+  - evidence: review pass · PR #2739 · - - · eefcbf0f1c4ca13ba75800386cad07edd46a96f5
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0; `ci-ok` зелёный на head PR.
+  - evidence: ci-check pass · https://github.com/IDSAD-XL/worfy/actions/runs/47655259134/job/146116144451 · ci - · eefcbf0f1c4ca13ba75800386cad07edd46a96f5
 - [ ] (вручную) Сделай: в Stable worfy нажми ⇧⌘L на Canvas, в разговоре и в Terminal Node → Должно быть: Library
       открывается везде, служба macOS не перехватывает.
   - needs: mac stable

@@ -283,3 +283,14 @@ Model редактора остаётся точным id текстом. `sched
 3. Почему PR пишется в строку при изменении inbox, а не при чтении истории?
    Ответ: inbox знает только открытые PR; после merge ссылка пропала бы, а записанная в строку остаётся.
    Строки: `src/main/schedules/run.ts:1036-1046`
+
+## 13. Что нашёл review и что осталось
+
+> VERIFIED (narrow, round 3): origin/main merged after #2731, 8b49fa54f
+>
+> The r2 head 369105f43 was VERIFIED; its land stopped on Windows full-suite spawn ENAMETOOLONG (the affected test list over the Windows argv limit), fixed on main by #2731. The delta 369105f43..8b49fa54f is a merge of origin/main with no conflicts; it brings no change to this PR's own files (only scripts/vitest-electron.mjs, scripts/affected-tests.mjs, its test, documents and tickets from main).
+>
+> Implementer's checks on 8b49fa54f: unit tests of the touched modules 51 files 1269 tests EXIT=0; contract tests 102 files EXIT=0; pnpm typecheck EXIT=0; pnpm lint EXIT=0; story-check EXIT=0 (9 fragments match).
+>
+> Review depth: medium — ticket header (round 3 narrow, by the orchestrator)
+> Review tokens: not measured

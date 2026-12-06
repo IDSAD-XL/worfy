@@ -1,7 +1,8 @@
 # 221 — Hover: у блоков отступ и радиус, у текстовых ссылок подчёркивание
 
 Type: task
-Status: claimed 2026-12-06T11:58Z
+Status: done 2026-12-06T15:47Z
+PR: #2736
 Branch: worfy-polish/221
 Blocked by: —
 Source: владелец 2026-12-06, Work panel screenshots
@@ -68,17 +69,22 @@ Source: владелец 2026-12-06, Work panel screenshots
 - [ ] Общий стиль блока и класс ссылки заведены; плитки Results, вкладки, «Preview on the other Machine», «View all»,
       «N Code stories since yesterday →», «Open Ticket», «Open in the Orchestrator», «← Work» на них.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/hover-shape.test.ts test/unit/project-panel-results.test.tsx test/unit/project-panel-in-work.test.tsx test/unit/project-panel-needs-you.test.tsx` exit 0 · mac - · c89816c6c12ec6f3a3a2768ded9b08c5f5236e95
+  - evidence: review pass · PR #2736 · - - · 8909bcad3c59dac9b6e3b08c2aefb029a932f36d
 - [ ] Список исправленных мест с `file:line` — в «Итог».
   - evidence: commit pass · worfy-polish/221: hover of a block is a rounded box with room, a text link underlines · - - · c89816c6c12ec6f3a3a2768ded9b08c5f5236e95
+  - evidence: review pass · PR #2736 · - - · 8909bcad3c59dac9b6e3b08c2aefb029a932f36d
 - [ ] Test правил hover (пункт 4) или в «Итог» — почему он не дешёв; e2e `controls.spec.ts` проверяет ссылку и блок.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/hover-shape.test.ts` exit 0 · mac - · c89816c6c12ec6f3a3a2768ded9b08c5f5236e95
+  - evidence: review pass · PR #2736 · - - · 8909bcad3c59dac9b6e3b08c2aefb029a932f36d
 - [ ] Снимки до и после в тёмной теме — снимки агента из test-а (Playwright, `colorScheme: 'dark'`), не живого
       приложения: панель Work с hover на плитке, вкладке и ссылке; в `.scratch/worfy-polish/evidence/221-*.png`.
   - evidence: screenshot pass · `../evidence/221-before-dark.png` · mac dev · c89816c6c12ec6f3a3a2768ded9b08c5f5236e95 · scrub: 2026-12-06
   - evidence: screenshot pass · `../evidence/221-after-dark.png` · mac dev · c89816c6c12ec6f3a3a2768ded9b08c5f5236e95 · scrub: 2026-12-06
   - evidence: screenshot pass · `../evidence/221-before-light.png` · mac dev · c89816c6c12ec6f3a3a2768ded9b08c5f5236e95 · scrub: 2026-12-06
   - evidence: screenshot pass · `../evidence/221-after-light.png` · mac dev · c89816c6c12ec6f3a3a2768ded9b08c5f5236e95 · scrub: 2026-12-06
+  - evidence: review pass · PR #2736 · - - · 8909bcad3c59dac9b6e3b08c2aefb029a932f36d
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0; `ci-ok` зелёный на head PR.
+  - evidence: ci-check pass · https://github.com/IDSAD-XL/worfy/actions/runs/47667295345/job/146142776272 · ci - · 8909bcad3c59dac9b6e3b08c2aefb029a932f36d
 - [ ] (вручную) Сделай: на Mac Stable после обновления до main наведи указатель на плитку Results, вкладку панели,
       «View all» и «Open Ticket» в тёмной теме → Должно быть: у плитки и вкладки hover со скруглёнными углами и
       отступом, у ссылок — подчёркивание без прямоугольника.
