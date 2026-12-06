@@ -19,7 +19,7 @@ export function visibleText(element: Element): string {
       parts.push(node.textContent ?? '')
       return
     }
-    if (node instanceof Element && node.getAttribute('aria-hidden') === 'true') return
+    if (node instanceof Element && (node.getAttribute('aria-hidden') === 'true' || node.hasAttribute('hidden'))) return
     for (const child of node.childNodes) walk(child)
     parts.push(' ')
   }
@@ -27,9 +27,16 @@ export function visibleText(element: Element): string {
   return sanitize(parts.join(''))
 }
 
-/** Whether the aria-label of `element` holds the text it shows (the rule's verdict, without axe). */
+/** The name `element` is given: the text of the elements its aria-labelledby names (hidden ones too), else its aria-label. */
+function givenName(element: Element): string {
+  const ids = (element.getAttribute('aria-labelledby') ?? '').split(/\s+/u).filter((id) => id !== '')
+  if (ids.length === 0) return element.getAttribute('aria-label') ?? ''
+  return ids.map((id) => element.ownerDocument.getElementById(id)?.textContent ?? '').join(' ')
+}
+
+/** Whether the name of `element` holds the text it shows (the rule's verdict, without axe). */
 export function nameHoldsVisibleText(element: Element): { name: string; visible: string; holds: boolean } {
-  const name = sanitize(element.getAttribute('aria-label') ?? '')
+  const name = sanitize(givenName(element))
   const visible = visibleText(element)
   return { name, visible, holds: visible === '' || name.includes(visible) }
 }

@@ -7,12 +7,23 @@
 // a file of the Tickets root outside `evidence/`, a .mov, another Project, a layout that could not be
 // read, a Tickets root that holds the home folder, a Linked machine's address. The other stores keep
 // their answers: no clip, no Range, a file over the limit a 404.
-import { mkdirSync, mkdtempSync, realpathSync, statSync, symlinkSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, realpathSync, renameSync, statSync, symlinkSync, writeFileSync } from 'node:fs'
 import { open } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { EVIDENCE_FILE_LIMIT_BYTES, EVIDENCE_FILE_PATTERN, evidenceFileUrl, evidenceImagesStore, IMAGE_SCHEME, parseImageHost } from '../../src/shared/images'
+import {
+  EVIDENCE_FILE_LIMIT_BYTES,
+  EVIDENCE_FILE_PATTERN,
+  evidenceFileUrl,
+  evidenceImagesStore,
+  IMAGE_SCHEME,
+  IMAGE_WIDTH_PARAM,
+  MAX_PICTURE_WIDTH,
+  parseImageHost,
+  pictureAtWidth,
+  TILE_PICTURE_WIDTH,
+} from '../../src/shared/images'
 import { imagesFile } from '../../src/shared/ipc/images'
 import type { ImageFileOptions, MediaFile } from '../../src/main/images/protocol'
 import { removeTestTree } from '../remove'
@@ -411,5 +422,104 @@ describe('the stores of the app', () => {
     mkdirSync(join(scratch, 'data', DEMO, 'images'), { recursive: true })
     writeFileSync(join(scratch, 'data', DEMO, 'images', `${'a'.repeat(32)}.png`), PNG)
     expect(await ask('canvas.0a1b2c3d', `${'a'.repeat(32)}.png`)).toMatchObject({ status: 'file' })
+  })
+})
+
+describe('a tile asks its picture no wider than it shows it (worfy-polish ticket 225)', () => {
+  /** A resizer that tells what it was given: `small:<width>:<bytes of the picture>`, counted. */
+  const counting = () => {
+    const calls: number[] = []
+    const resize = (bytes: Uint8Array, width: number) => {
+      calls.push(width)
+      return new Uint8Array(Buffer.from(`small:${width}:${bytes.byteLength}`))
+    }
+    return { calls, resize }
+  }
+  /** Opens files as the handler does, and counts the opens. */
+  const opening = () => {
+    const opened: string[] = []
+    const open_: ImageFileOptions['open'] = async (path) => {
+      opened.push(path)
+      return open(path, 'r')
+    }
+    return { opened, open: open_ }
+  }
+  const at = (url: string, width: number) => `${url}?${IMAGE_WIDTH_PARAM}=${width}`
+
+  it('answers the copy the resizer made, a png, and the picture itself without a width', async () => {
+    const { calls, resize } = counting()
+    const tiles = createImageHandler((store) => evidenceImageStore(store, projects()), { resize })
+    const response = await tiles({ url: at(address('demo/evidence/12-shot.png'), TILE_PICTURE_WIDTH), method: 'GET' })
+    expect([response.status, response.headers.get('Content-Type'), response.headers.get('X-Content-Type-Options')]).toEqual([200, 'image/png', 'nosniff'])
+    expect(Buffer.from(await response.arrayBuffer()).toString()).toBe(`small:${TILE_PICTURE_WIDTH}:${PNG.length}`)
+    expect(calls).toEqual([TILE_PICTURE_WIDTH])
+    expect(Buffer.from(await (await tiles({ url: address('demo/evidence/12-shot.png'), method: 'GET' })).arrayBuffer())).toEqual(PNG)
+  })
+
+  it('makes the copy of a file once: the next tile of it, at once or later, reads no file and resizes nothing', async () => {
+    const { calls, resize } = counting()
+    const { opened, open: open_ } = opening()
+    const tiles = createImageHandler((store) => evidenceImageStore(store, projects()), { resize, open: open_ })
+    const url = at(address('demo/evidence/12-shot.png'), TILE_PICTURE_WIDTH)
+    const answers = await Promise.all([1, 2, 3].map(() => tiles({ url, method: 'GET' })))
+    expect(answers.map(({ status }) => status)).toEqual([200, 200, 200])
+    expect((await tiles({ url, method: 'GET' })).status).toBe(200)
+    expect(calls).toEqual([TILE_PICTURE_WIDTH])
+    expect(opened).toHaveLength(1)
+    // Another file at the path is another picture: its copy is made again.
+    const shot = join(tickets, 'demo', 'evidence', '12-shot.png')
+    writeFileSync(`${shot}.new`, Buffer.concat([PNG, Buffer.alloc(10)]))
+    renameSync(`${shot}.new`, shot)
+    expect(Buffer.from(await (await tiles({ url, method: 'GET' })).arrayBuffer()).toString()).toBe(`small:${TILE_PICTURE_WIDTH}:${PNG.length + 10}`)
+    expect(calls).toHaveLength(2)
+  })
+
+  it('serves the picture itself when the resizer makes no copy: it is no wider, or it is no picture it reads', async () => {
+    const tiles = createImageHandler((store) => evidenceImageStore(store, projects()), { resize: () => null })
+    const response = await tiles({ url: at(address('demo/evidence/12-shot.png'), TILE_PICTURE_WIDTH), method: 'GET' })
+    expect([response.status, response.headers.get('Content-Type')]).toEqual([200, 'image/png'])
+    expect(Buffer.from(await response.arrayBuffer())).toEqual(PNG)
+    const failing = createImageHandler((store) => evidenceImageStore(store, projects()), {
+      resize: () => {
+        throw new Error('not a picture')
+      },
+    })
+    expect(Buffer.from(await (await failing({ url: at(address('demo/evidence/12-shot.png'), 200), method: 'GET' })).arrayBuffer())).toEqual(PNG)
+  })
+
+  it('reads a file of a commit once for its copy', async () => {
+    const { calls, resize } = counting()
+    const committed = vi.fn(async () => ({ bytes: new Uint8Array(PNG) }))
+    const store = { dir: tickets, names: EVIDENCE_FILE_PATTERN, limit: EVIDENCE_FILE_LIMIT_BYTES, nested: true as const, media: true as const, committed }
+    const tiles = createImageHandler(() => store, { resize })
+    const url = pictureAtWidth(`${address('demo/evidence/12-shot.png')}?commit=${'a'.repeat(40)}`, TILE_PICTURE_WIDTH)
+    const answers = [await tiles({ url, method: 'GET' }), await tiles({ url, method: 'GET' })]
+    for (const answer of answers) expect(Buffer.from(await answer.arrayBuffer()).toString()).toBe(`small:${TILE_PICTURE_WIDTH}:${PNG.length}`)
+    expect(committed).toHaveBeenCalledTimes(1)
+    expect(calls).toHaveLength(1)
+  })
+
+  it('leaves a clip, a HEAD and a range as they were', async () => {
+    const { calls, resize } = counting()
+    const tiles = createImageHandler((store) => evidenceImageStore(store, projects()), { resize })
+    const clip = await tiles({ url: at(address('demo/evidence/12-clip.webm'), TILE_PICTURE_WIDTH), method: 'GET', headers: new Headers({ Range: 'bytes=0-9' }) })
+    expect([clip.status, Buffer.from(await clip.arrayBuffer())]).toEqual([206, CLIP.subarray(0, 10)])
+    expect((await tiles({ url: at(address('demo/evidence/12-shot.png'), TILE_PICTURE_WIDTH), method: 'HEAD' })).status).toBe(200)
+    expect(calls).toEqual([])
+  })
+
+  it('refuses a width that is not one whole number of pixels up to the largest', async () => {
+    const { resize } = counting()
+    const tiles = createImageHandler((store) => evidenceImageStore(store, projects()), { resize })
+    const url = address('demo/evidence/12-shot.png')
+    for (const query of ['width=0', 'width=-1', 'width=1.5', 'width=abc', 'width=', `width=${MAX_PICTURE_WIDTH + 1}`, 'width=100&width=200']) {
+      expect((await tiles({ url: `${url}?${query}`, method: 'GET' })).status, query).toBe(404)
+    }
+    expect((await tiles({ url: at(url, MAX_PICTURE_WIDTH), method: 'GET' })).status).toBe(200)
+  })
+
+  it('builds the address of a tile’s picture after a commit or alone', () => {
+    expect(pictureAtWidth('worfy-image://evidence-0a1b2c3d/demo%2Fevidence%2F12-shot.png', 480)).toBe('worfy-image://evidence-0a1b2c3d/demo%2Fevidence%2F12-shot.png?width=480')
+    expect(pictureAtWidth(`worfy-image://evidence-0a1b2c3d/a.png?commit=${'b'.repeat(40)}`, 480)).toBe(`worfy-image://evidence-0a1b2c3d/a.png?commit=${'b'.repeat(40)}&width=480`)
   })
 })

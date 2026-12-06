@@ -5,6 +5,7 @@
 import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { inflateSync } from 'node:zlib'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { readKnown, type KnownViolation } from '../contract/perf/budget'
 import {
@@ -48,7 +49,17 @@ import {
   type CpuSample,
   type LongAnimationFrame,
   type SlowFrame,
+  LIBRARY_RESULTS,
+  libraryEvidence,
+  libraryPictureHeight,
+  librarySection,
+  noisePng,
+  wheelBy,
+  wheelToEnds,
 } from '../e2e/frame-budget'
+import { EVIDENCE_FILE_LIMIT_BYTES } from '../../src/shared/images'
+import { evidenceResultOf } from '../../src/shared/results/rules'
+import { evidenceItems } from '../../src/shared/workflow/evidence'
 import { removeTestTree } from '../remove'
 
 describe('the numbers of a run of frames', () => {
@@ -706,6 +717,103 @@ describe('what came in a slow frame (worfy-polish ticket 214)', () => {
       window.webContents.send('worfy:checks.pushed', {})
       expect(delivered).toEqual(['worfy:checks.pushed'])
     })
+  })
+})
+
+describe('the wheel of the library part goes over the window’s DevTools session (worfy-polish ticket 225, round 3)', () => {
+  type Sent = { method: string; params?: Record<string, unknown> }
+
+  /** A list that scrolls `end` px, behind a fake DevTools session: a wheel event moves it by its delta, within its ends. */
+  function fakeList(end: number, moves = true) {
+    const sent: Sent[] = []
+    let top = 0
+    const send = (method: string, params?: Record<string, unknown>): Promise<unknown> => {
+      sent.push({ method, ...(params === undefined ? {} : { params }) })
+      if (method === 'Input.dispatchMouseEvent' && moves) top = Math.min(end, Math.max(0, top + Number(params?.deltaY)))
+      if (method === 'Runtime.evaluate') {
+        const expression = String(params?.expression)
+        if (expression.includes('getBoundingClientRect')) return Promise.resolve({ result: { value: { x: 500, y: 400 } } })
+        if (expression.includes('scrollTop')) return Promise.resolve({ result: { value: { top, end } } })
+      }
+      return Promise.resolve({})
+    }
+    return { send, sent, top: () => top }
+  }
+  const waited: number[] = []
+  const wait = (ms: number): Promise<void> => {
+    waited.push(ms)
+    return Promise.resolve()
+  }
+
+  it('wheels the list to its end and back at a steady pace, with mouseWheel events at its middle and nothing but the DevTools session', async () => {
+    const list = fakeList(1000)
+    waited.length = 0
+    const steps = await wheelToEnds(list.send, '.w-library__body', { stepPx: 150, everyMs: 50, maxSteps: 100 }, wait)
+    expect(steps).toEqual({ down: 7, up: 7 })
+    expect(list.top()).toBe(0)
+    expect(new Set(list.sent.map(({ method }) => method))).toEqual(new Set(['Runtime.evaluate', 'Input.dispatchMouseEvent']))
+    const wheels = list.sent.filter(({ method }) => method === 'Input.dispatchMouseEvent').map(({ params }) => params)
+    expect(wheels).toHaveLength(14)
+    expect(wheels.every((params) => params?.type === 'mouseWheel' && params.x === 500 && params.y === 400 && params.deltaX === 0)).toBe(true)
+    expect(wheels.map((params) => params?.deltaY)).toEqual([...Array.from({ length: 7 }, () => 150), ...Array.from({ length: 7 }, () => -150)])
+    expect(waited).toEqual(Array.from({ length: 14 }, () => 50))
+    // The list is found by its selector in the window.
+    expect(list.sent.filter(({ method }) => method === 'Runtime.evaluate').every(({ params }) => String(params?.expression).includes('".w-library__body"'))).toBe(true)
+  })
+
+  it('a list that does not move under the wheel fails after maxSteps, not forever', async () => {
+    const list = fakeList(1000, false)
+    await expect(wheelToEnds(list.send, '.w-library__body', { stepPx: 150, everyMs: 50, maxSteps: 5 }, wait)).rejects.toThrow(/stopped at 0 of 1000 px/u)
+  })
+
+  it('wheels a given number of steps, down for a positive delta', async () => {
+    const list = fakeList(5000)
+    waited.length = 0
+    await wheelBy(list.send, '.w-library__body', { steps: 6, deltaY: 150, everyMs: 50 }, wait)
+    expect(list.top()).toBe(900)
+    await wheelBy(list.send, '.w-library__body', { steps: 6, deltaY: -150, everyMs: 50 }, wait)
+    expect(list.top()).toBe(0)
+    expect(new Set(list.sent.map(({ method }) => method))).toEqual(new Set(['Runtime.evaluate', 'Input.dispatchMouseEvent']))
+    expect(waited).toHaveLength(12)
+  })
+})
+
+describe('the Results of the library part (worfy-polish ticket 225)', () => {
+  it('a noise PNG is a PNG of that size whose rows are stored, not compressed', () => {
+    const png = noisePng(40, 30, 7)
+    expect(png.subarray(0, 8)).toEqual(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]))
+    expect(png.subarray(12, 16).toString('latin1')).toBe('IHDR')
+    expect([png.readUInt32BE(16), png.readUInt32BE(20), png[24], png[25]]).toEqual([40, 30, 8, 2])
+    const dataAt = 8 + 25
+    expect(png.subarray(dataAt + 4, dataAt + 8).toString('latin1')).toBe('IDAT')
+    const rows = inflateSync(png.subarray(dataAt + 8, dataAt + 8 + png.readUInt32BE(dataAt)))
+    expect(rows.length).toBe((40 * 3 + 1) * 30)
+    expect(Array.from({ length: 30 }, (_, row) => rows[row * (40 * 3 + 1)])).toEqual(Array.from({ length: 30 }, () => 0))
+    expect(png.length).toBeGreaterThan(rows.length)
+    expect(noisePng(40, 30, 7)).toEqual(png)
+    expect(noisePng(40, 30, 8)).not.toEqual(png)
+  })
+
+  it('the pictures are 4 to 8 MB, under the limit of the Evidence store', () => {
+    const sizes = Array.from({ length: LIBRARY_RESULTS.pictures }, (_, index) => noisePng(LIBRARY_RESULTS.width, libraryPictureHeight(index), index + 1).length)
+    expect(Math.min(...sizes)).toBeGreaterThanOrEqual(4 * 1024 * 1024)
+    expect(Math.max(...sizes)).toBeLessThan(EVIDENCE_FILE_LIMIT_BYTES)
+    expect(new Set(sizes).size).toBe(LIBRARY_RESULTS.pictures)
+  })
+
+  it('a screenshot or a clip on each Ticket but the one left out, each line read back as a Result of its file', () => {
+    const tickets = Array.from({ length: 400 }, (_, n) => ({ epic: `epic-${String((n % 10) + 1).padStart(2, '0')}`, num: Math.floor(n / 10) + 1, slug: `generated-ticket-${Math.floor(n / 10) + 1}` }))
+    const evidence = libraryEvidence(tickets, { epic: 'epic-01', num: 1 })
+    expect(evidence.filter((each) => each.kind === 'screenshot')).toHaveLength(LIBRARY_RESULTS.screenshots)
+    expect(evidence.filter((each) => each.kind === 'clip')).toHaveLength(LIBRARY_RESULTS.clips)
+    expect(evidence.some((each) => each.epic === 'epic-01' && each.num === 1)).toBe(false)
+    expect(new Set(evidence.map((each) => `${each.epic}/${each.num}`)).size).toBe(evidence.length)
+    expect(new Set(evidence.map((each) => each.picture))).toEqual(new Set(Array.from({ length: LIBRARY_RESULTS.pictures }, (_, index) => index)))
+    for (const each of [evidence[0]!, evidence.at(-1)!]) {
+      const lines = evidenceItems(`# ${each.num}\n\nStatus: done\n${librarySection(each)}`).flatMap((item) => item.evidence)
+      expect(lines.map((line) => evidenceResultOf(each.epic, line))).toEqual([{ kind: each.kind, path: `${each.epic}/evidence/${each.file}` }])
+    }
+    expect(() => libraryEvidence(tickets.slice(0, 100), { epic: 'epic-01', num: 1 })).toThrow(/100 Tickets|99 Tickets/u)
   })
 })
 

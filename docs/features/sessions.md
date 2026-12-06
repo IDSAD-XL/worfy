@@ -512,7 +512,9 @@ Windows) open it from any view, the Canvas too. The Library is a
 layer over the window, Esc closes it: the Results by day, the tiles of a day on top and its Code stories as rows under
 them (title, PR, Ticket); a filter (All, Cards, Prototypes, Screenshots — clips too —, Code stories) and a search by
 title, Ticket, PR, Session and a prototype's topic; each Result says its Ticket, PR and Session. It shows the 300 newest first, and "Show
-older" adds the next 300; a tile loads its picture only once it is in view. A Result opens there as from a tile; a
+older" adds the next 300; a tile loads its picture only once it is near the view of the list, and drops it again once
+it is more than 1500 px of the list away, so a long scroll keeps only the pictures around the view. A tile shows a copy
+of its screenshot no wider than 480 pixels, which worfy makes once per file; opened, the screenshot is the whole one. A Result opens there as from a tile; a
 Card's details open inside the Library, with "← Library" back. A tile opens a Card's
 details in place of the sections (its picture, when it changed, Open on Canvas), a screenshot over the window, a clip
 playing over the window, and a prototype in the default program after the question worfy asks for any HTML file. A
