@@ -7,6 +7,7 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync
 import { join, sep } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { describe, expect, it } from 'vitest'
+import { removeTestTree } from '../remove'
 import { scriptNode } from '../script-node'
 import { ms } from '../time-scale'
 import { childEnv, REPO, tempDir } from './harness-evals-shared'
@@ -217,6 +218,18 @@ const records = (pilot: Pilot): RunRecord[] => {
 }
 const json = (file: string): Record<string, unknown> => JSON.parse(readFileSync(file, 'utf8')) as Record<string, unknown>
 const option = (args: string[], name: string): string | null => (args.includes(name) ? (args[args.indexOf(name) + 1] ?? null) : null)
+/** By run id: the scorer's metrics of its record in pilot.json, and the reason the scorer left it out with. */
+const scored = (pilot: Pilot): Record<string, { outcome: Record<string, unknown> | null; excluded: string | null }> => {
+  const { runs } = json(join(resultsDir(pilot), 'pilot.json')) as unknown as { runs: (RunRecord & { index: number; outcome: Record<string, unknown> | null })[] }
+  const { tasks } = json(join(resultsDir(pilot), 'outcome.json')) as unknown as { tasks: Record<string, { arms: Record<string, { excluded: { index: number; error: string }[] }> }> }
+  const { cases } = json(join(resultsDir(pilot), 'aggregate-result.json')) as unknown as { cases: { name: string; arms: Record<string, { id: string }[]> }[] }
+  return Object.fromEntries(
+    runs.map((record) => {
+      const at = cases.find((c) => c.name === record.task)!.arms[record.branch]!.findIndex((r) => r.id === record.id)
+      return [record.id, { outcome: record.outcome, excluded: tasks[record.task]!.arms[record.branch]!.excluded.find((e) => e.index === at)?.error ?? null }]
+    }),
+  )
+}
 const output = (run: SpawnSyncReturns<string>): string => `${run.stdout}${run.stderr}`
 
 describe('pnpm eval:pilot: the container of a run (claude and the container replaced by stubs)', () => {
@@ -407,6 +420,8 @@ describe('pnpm eval:pilot: the branches', () => {
     expect(run.status).toBe(1)
     expect(output(run)).toContain('runs: 1 error')
     expect(records(pilot)[0]!.reason).toContain('the seed command of the task failed (exit 3)')
+    // The agent never started: the folder is not its work, and the scorer gets no say about it.
+    expect(scored(pilot)['001']).toEqual({ outcome: null, excluded: expect.stringMatching(/the seed command of the task failed \(exit 3\); not scored: the agent left no trace/) })
   })
 })
 
@@ -422,6 +437,78 @@ describe('pnpm eval:pilot: the model and the limits', () => {
     const arm = outcome.tasks.alpha!.arms['bare-bypass']!
     expect(arm.runs).toEqual([])
     expect(arm.excluded[0]!.error).toContain('not claude-opus-5-5')
+  })
+
+  it('gives a timeout and an error the outcome of the scorer, an excluded run none, and a run without a trace or a working folder a reason instead of one', () => {
+    const pilot = setup()
+    expect(pilot.run(['--branch', 'bare-bypass', '--runs', '7']).status).toBe(0)
+    const dir = resultsDir(pilot)
+    const run = (id: string): string => join(dir, 'runs', `${id}-1`)
+    const now = (id: string, status: string, reason: string): void => {
+      const file = join(run(id), 'record.json')
+      writeFileSync(file, JSON.stringify({ ...json(file), status, reason }))
+    }
+    now('002', 'timeout', 'the turn ran longer than 90 min')
+    now('003', 'error', 'the run left no result event')
+    now('004', 'excluded', 'the model is another')
+    now('005', 'timeout', 'too long')
+    removeTestTree(join(run('005'), 'out', 'trace.jsonl'))
+    now('006', 'error', 'broken')
+    writeFileSync(join(run('006'), 'out', 'trace.jsonl'), '')
+    now('007', 'timeout', 'too long')
+    removeTestTree(join(run('007'), 'home'))
+    // The runs have ended, so --resume only scores again: the timeout solved nothing it did not write.
+    removeTestTree(join(run('002'), 'home', 'cwd', 'done.txt'))
+    const again = pilot.run(['--resume', dir])
+    expect(output(again)).toContain('7 of 7 runs done before; 0 to go')
+    expect(again.status).toBe(1)
+    const none = (excluded: string): object => ({ outcome: null, excluded })
+    const solved = (value: boolean): object => ({ outcome: expect.objectContaining({ solved: value }), excluded: null })
+    expect(scored(pilot)).toEqual({
+      '001': solved(true),
+      '002': solved(false),
+      '003': solved(true),
+      '004': none('the model is another'),
+      '005': none('too long; not scored: the agent left no trace'),
+      '006': none('broken; not scored: the agent left no trace'),
+      '007': none('too long; not scored: no working folder is left'),
+    })
+    expect(again.stderr).not.toContain('the scorer exited')
+  })
+
+  it('refuses to resume a plan on another commit of the plugin, or on a plugin not known to be clean; goes on at the same commit, without the plugin, and to score again', () => {
+    const pilot = setup({ calls: [{ limit: true }] })
+    expect(pilot.run(['--branch', 'worfy', '--runs', '1']).status).toBe(3)
+    const file = join(resultsDir(pilot), 'plan.json')
+    const plan = json(file) as { harness: { commit: string; dirty: boolean | null } }
+    const write = (harness: object): void => writeFileSync(file, JSON.stringify({ ...plan, harness: { ...plan.harness, ...harness } }))
+    const before = claudeCalls(pilot).length
+    const other = 'f'.repeat(40)
+    for (const [harness, message] of [
+      [{ commit: other }, `the plan ran the plugin at ${other}, this checkout has it at ${plan.harness.commit}`],
+      [{ commit: null }, `the plan ran the plugin at an unknown commit, this checkout has it at ${plan.harness.commit}`],
+      // The plugin of this test lies outside the repository: whether it is clean cannot be told.
+      [{ dirty: false }, `the plan ran the plugin at ${plan.harness.commit}, this checkout has it at ${plan.harness.commit} (with uncommitted changes, or not known to be without)`],
+    ] as const) {
+      write(harness)
+      const refused = pilot.run(['--resume', resultsDir(pilot)])
+      expect(refused.status).toBe(2)
+      expect(refused.stderr).toContain(message)
+      expect(claudeCalls(pilot)).toHaveLength(before)
+    }
+    write({})
+    const resumed = pilot.run(['--resume', resultsDir(pilot)])
+    expect(output(resumed)).toContain('runs: 1 limit, 1 counted')
+    expect(resumed.status).toBe(0)
+    // Nothing is left to run: the plugin is not used, so its commit does not stop the scoring.
+    write({ commit: other })
+    expect(pilot.run(['--resume', resultsDir(pilot)]).status).toBe(0)
+    // A plan whose branches load no plugin goes on at any commit.
+    const bare = setup({ calls: [{ limit: true }] })
+    expect(bare.run(['--branch', 'bare-bypass', '--runs', '1']).status).toBe(3)
+    const barePlan = join(resultsDir(bare), 'plan.json')
+    writeFileSync(barePlan, JSON.stringify({ ...json(barePlan), harness: { commit: other, dirty: false } }))
+    expect(bare.run(['--resume', resultsDir(bare)]).status).toBe(0)
   })
 
   it('stops on the first refusal by a limit; the cut run is not a failure, runs again on --resume, and the finished run does not', () => {
@@ -942,6 +1029,8 @@ describe('scripts/eval-pilot/lib.mjs: what a trace and a usage answer say', () =
     onlyModel: (models: string[], model: string) => boolean
     median: (values: number[]) => number | null
     autopilotTasks: (tasks: { name: string; family: string | null; test: string | null }[], medianCostUsd: number | null, seed: number) => string[]
+    runCostUsd: (events: unknown[]) => number
+    cutTurn: (events: unknown[]) => boolean
     subagentCosts: (events: unknown[]) => { subagent: string; cost_usd: number; tokens: number }[]
   }
   const lib = async (): Promise<Lib> => (await import(pathToFileURL(join(REPO, 'scripts', 'eval-pilot', 'lib.mjs')).href)) as Lib
@@ -989,6 +1078,39 @@ describe('scripts/eval-pilot/lib.mjs: what a trace and a usage answer say', () =
     expect(new Set(Array.from({ length: 8 }, (_, seed) => autopilotTasks(tasks, 40, seed).join(' '))).size).toBeGreaterThan(1)
     // Tasks without a family are one family.
     expect(autopilotTasks([{ name: 'x', family: null, test: 't' }, { name: 'y', family: null, test: 't' }], 20, 3)).toHaveLength(1)
+  })
+
+  it('the cost of a run is the running total of its Session, also after --resume; a lower total is a counter that started again', async () => {
+    const { runCostUsd } = await lib()
+    const results = (...costs: (number | undefined)[]): unknown[] => costs.map((cost) => ({ type: 'result', session_id: 's', ...(cost === undefined ? {} : { total_cost_usd: cost }) }))
+    expect(runCostUsd(results(3.596605, 3.596605))).toBe(3.596605)
+    expect(runCostUsd(results(0.5303, 0.6836))).toBe(0.6836)
+    expect(runCostUsd(results(0.5, 0.2, 0.3))).toBeCloseTo(0.8, 12)
+    expect(runCostUsd(results(0.5, 0.2, 0.1))).toBeCloseTo(0.8, 12)
+    // A crash at the start of a turn may carry a 0, and a result may carry no cost: neither is a new counter.
+    expect(runCostUsd(results(3.6, 0, 4))).toBe(4)
+    expect(runCostUsd(results(3.6, undefined, 4))).toBe(4)
+    expect(runCostUsd(results())).toBe(0)
+    // Another Session has a counter of its own.
+    expect(runCostUsd([...results(1, 2), { type: 'result', session_id: 't', total_cost_usd: 3 }, ...results(4)])).toBe(7)
+  })
+
+  it('a turn is cut when the trace goes on after its last result event', async () => {
+    const { cutTurn } = await lib()
+    const [init, answer, result] = [{ type: 'system', subtype: 'init' }, { type: 'assistant', message: {} }, { type: 'result' }]
+    expect(cutTurn([init, answer, result])).toBe(false)
+    expect(cutTurn([init, answer, result, init, answer])).toBe(true)
+    expect(cutTurn([init, answer, result, init])).toBe(true)
+    expect(cutTurn([init, answer, result, answer])).toBe(true)
+    expect(cutTurn([init, answer])).toBe(true)
+    expect(cutTurn([init, answer, result, init, answer, result])).toBe(false)
+    // A crash may end the last turn with a result of 0: what that turn cost is not in it.
+    const of = (cost: number): unknown => ({ type: 'result', total_cost_usd: cost })
+    expect(cutTurn([init, answer, of(3.6), init, answer, of(0)])).toBe(true)
+    expect(cutTurn([init, answer, of(3.6), init, of(0), init, answer, of(4)])).toBe(false)
+    expect(cutTurn([init, answer, of(0)])).toBe(false)
+    expect(cutTurn([init, answer, result, { type: 'system', subtype: 'status' }])).toBe(false)
+    expect(cutTurn([])).toBe(false)
   })
 
   it('counts the cost of each subagent call from the responses under it, each response once, at API list prices', async () => {
