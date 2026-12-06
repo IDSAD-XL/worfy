@@ -520,6 +520,7 @@ wave, Ship ticket, Fix checks, Resolve conflicts и Address comments, а так�
 | Window | Keyboard shortcuts | ⌘/ | Ctrl+/ |
 | Window | Keyboard shortcuts, вне текстового поля | ? | ? |
 | Window | Bigger, Smaller, Actual size интерфейса | ⌥⌘=, ⌥⌘-, ⌥⌘0 | Ctrl+Alt+=, Ctrl+Alt+-, Ctrl+Alt+0 |
+| Window | Library | ⇧⌘L | Ctrl+Shift+L |
 | Canvas | Zoom in, Zoom out | ⌘=, ⌘- | Ctrl+=, Ctrl+- |
 | Canvas | Undo, Redo | ⌘Z, ⇧⌘Z | Ctrl+Z, Ctrl+Shift+Z |
 | Canvas | Move the selection to the trash | ⌫ или Delete | Backspace или Delete |
@@ -599,7 +600,7 @@ Windows на Windows.
 | Меню приложения, названо по приложению (macOS) | About; Settings…; Services; Hide, Hide Others, Show All; Quit |
 | File | macOS: по умолчанию Electron. Windows: Settings…; Quit |
 | Edit | По умолчанию Electron |
-| View | Reload; Force Reload; Toggle Developer Tools; Actual size; Bigger; Smaller; Toggle Full Screen; Toggle Sidebar; Show Minimap |
+| View | Reload; Force Reload; Toggle Developer Tools; Actual size; Bigger; Smaller; Toggle Full Screen; Library; Toggle Sidebar; Show Minimap |
 | Window | По умолчанию Electron |
 | Help | worfy Guide; Keyboard Shortcuts; на macOS ещё системное поле поиска |
 
@@ -611,6 +612,8 @@ Windows на Windows.
   см. ниже. У обычного вида и focus mode отдельные ответы, и переключатель меняет ответ того, что сейчас показывает окно, для которого
   выбран пункт. Оба ответа — настройки Machine: все окна в этом режиме следуют за ними, и ответы переживают перезапуск. Кнопка в toolbar
   и в панели focus mode делает то же.
+- **Library** (⇧⌘L) открывает Library Project-а, который показывает окно, где бы ни был фокус: на Canvas, в Session view,
+  внутри Terminal. Без Project-а пункт неактивен. Library только читает, поэтому открывается и на экране Read only.
 - **worfy Guide** открывает [worfy Guide](#worfy-guide). Клавиши у него нет.
 - **Show Minimap** — это флажок, сначала включён. Он действует на все окна и живёт, пока worfy не выйдет.
 - Команда, выбранная сразу после появления окна, выполняется, а не теряется. Она ждёт страницу до 10 секунд, и ждать могут до 8 команд

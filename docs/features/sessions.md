@@ -321,7 +321,15 @@ Session itself is idle. The Node's badge then
 tells a question ("Waits for answer") from a permission request ("Needs permission") as before. Should main have no open
 request either, the chat says the Session waits for an answer this window cannot show; Interrupt refuses it.
 
-**Attachments.** "+", a drop anywhere on the chat and a pasted image all add a chip. A message takes 20 attachments.
+**Attachments.** "+", a drop anywhere on the chat and a pasted image all add an attachment to the field. A message
+takes 20 attachments. In the field of the Session view and of a Session Node, an image shows as a 48-pixel square
+thumbnail of itself, cropped to fill the square. Its name and size show on hover, and × in its corner removes it. Any
+other file is a chip with its icon, name, size and ×. The thumbnail is drawn from the image's bytes already in the window;
+nothing goes to main for it before the message is sent. A click on a thumbnail opens the image at full size over the
+window. ← and → go to the previous and the next image of the message, and so do the Previous and Next buttons at the
+sides. From the last image → goes on to the first, and ← from the first to the last. Escape, Close or a click on the
+picture closes it, and the focus goes back to the thumbnail. A sent message shows its images as thumbnails up to 160
+pixels on the longer side, and they open the same way, with the same arrows.
 
 - Images: PNG, JPEG, GIF and WebP, up to 3.75 MB each.
 - Files picked with "+" inside the Project go by their path, at any size.
@@ -488,7 +496,8 @@ first frame with ▶. A Card and a prototype show a drawn tile, the icon of thei
 pictures are taken. When nothing with a picture came in the last 7 days, no tiles show: the heading with "View all"
 stays, and so does the line of Code stories. Under the tiles, "N Code stories since yesterday →" counts the Code stories
 from the start of yesterday, and is gone when there are none. "View all" opens the Library with every kind; the line
-opens it on Code stories only; the Command palette's "Library" opens it from any view, the Canvas too. The Library is a
+opens it on Code stories only; the Command palette's "Library" and View ▸ Library of the app menu (⇧⌘L, Ctrl+Shift+L on
+Windows) open it from any view, the Canvas too. The Library is a
 layer over the window, Esc closes it: the Results by day, the tiles of a day on top and its Code stories as rows under
 them (title, PR, Ticket); a filter (All, Cards, Prototypes, Screenshots — clips too —, Code stories) and a search by
 title, Ticket, PR, Session and a prototype's topic; each Result says its Ticket, PR and Session. It shows the 300 newest first, and "Show

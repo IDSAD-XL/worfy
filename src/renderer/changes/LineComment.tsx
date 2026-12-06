@@ -265,11 +265,11 @@ export function LineCommentBox({ comment, lineChanged, onEdit, onDelete }: { com
       <div className="w-cl__bar">
         <span className="w-cl__muted">{images(comment.images.length).replace(/^ · /u, '')}</span>
         <span className="w-qtray__spacer" />
-        <button type="button" className="w-changes__link" data-testid="changes-comment-edit" onClick={onEdit}>
+        <button type="button" className="w-link w-changes__link" data-testid="changes-comment-edit" onClick={onEdit}>
           Edit
         </button>
         <span aria-hidden="true">·</span>
-        <button type="button" className="w-changes__link" data-testid="changes-comment-remove" onClick={onDelete}>
+        <button type="button" className="w-link w-changes__link" data-testid="changes-comment-remove" onClick={onDelete}>
           Delete
         </button>
       </div>

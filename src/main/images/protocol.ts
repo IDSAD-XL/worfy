@@ -43,7 +43,7 @@
 // no wider than the width, or one the resizer cannot read, is served itself. A clip, a HEAD and an image of a Linked
 // machine are served as without a width; a width that is not one whole number from 1 to MAX_PICTURE_WIDTH is a 404.
 //
-// The window's CSP opens `img-src` and `media-src` to this scheme ('self' too for images) only
+// The window's CSP opens `img-src` and `media-src` to this scheme ('self' and blob: too for images) only
 // (src/renderer/index.html). The scheme is standard and secure, like worfy-card://
 // (src/main/cards/protocol.ts): its URL has a host, and a page on file:// or on the dev server loads it
 // as an image; `stream` lets a <video> read it in ranges.

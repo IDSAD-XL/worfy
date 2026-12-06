@@ -337,12 +337,13 @@ describe('the schemes of the app', () => {
     ])
   })
 
-  it('the window loads images from worfy-image: and itself only, media from worfy-image: only', async () => {
+  it('the window loads images from worfy-image:, itself and object URLs (blob:) only, media from worfy-image: only', async () => {
     const { readFileSync } = await import('node:fs')
     const html = readFileSync(join(import.meta.dirname, '..', '..', 'src', 'renderer', 'index.html'), 'utf8')
     const csp = /http-equiv="Content-Security-Policy" content="([^"]*)"/.exec(html)?.[1] ?? ''
-    expect(csp.split('; ')).toContain("img-src 'self' worfy-image:")
-    expect(csp).not.toMatch(/img-src[^;]*(data:|blob:|https?:)/)
+    // blob:: the thumbnails of images attached in the input field, object URLs of their bytes (worfy-polish ticket 223).
+    expect(csp.split('; ')).toContain("img-src 'self' worfy-image: blob:")
+    expect(csp).not.toMatch(/img-src[^;]*(data:|https?:)/)
     // A clip of the Evidence matrix (worfy-evidence ticket 12): without media-src a <video> loads nothing.
     expect(csp.split('; ')).toContain('media-src worfy-image:')
   })

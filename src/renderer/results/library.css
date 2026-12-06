@@ -119,10 +119,11 @@
   color: var(--text-secondary);
 }
 
+/* The tiles take their room back from the margin (.w-hover-block--flush); the gap is that room on both sides. */
 .w-library__tiles {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: var(--space-3);
+  gap: 12px 16px;
   margin: 0;
   padding: 0;
   list-style: none;
@@ -199,10 +200,7 @@
   align-self: flex-start;
 }
 
+/* «← Library» is a text link (.w-link). */
 .w-library__back {
-  padding: 0;
-  border: 0;
-  background: none;
   color: var(--text-secondary);
-  font: inherit;
 }

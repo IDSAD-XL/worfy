@@ -692,7 +692,7 @@ function Legend() {
   const [open, setOpen] = useState(true)
   return (
     <div className="w-mind__legend" data-testid="mind-map-legend">
-      <button type="button" className="w-mind__legend-toggle" aria-expanded={open} onClick={() => setOpen((was) => !was)}>
+      <button type="button" className="w-link w-mind__legend-toggle" aria-expanded={open} onClick={() => setOpen((was) => !was)}>
         Legend
         {open ? <span className="w-mind__legend-hint"> · click a node for details</span> : null}
       </button>
@@ -720,7 +720,7 @@ function MessageLink({ projectId, message, onShowMessage, label = 'Show in the c
   const link = (
     // The name holds the words the link shows, the quote's number and author included: every visible word
     // of a button is in its name (axe, label-content-name-mismatch).
-    <button type="button" className="w-mind__link" aria-label={quote === undefined ? label : `${quoteLabel(quote)}: ${label}`} title={message} onClick={() => onShowMessage(message)}>
+    <button type="button" className="w-link w-mind__link" aria-label={quote === undefined ? label : `${quoteLabel(quote)}: ${label}`} title={message} onClick={() => onShowMessage(message)}>
       {quote === undefined ? 'Show in the chat' : quoteLabel(quote)}
     </button>
   )
@@ -856,7 +856,7 @@ function NodeCard({
           <>
             <dt>Grew from</dt>
             <dd>
-              <button type="button" className="w-mind__link" onClick={() => onPick(parent.id)}>
+              <button type="button" className="w-link w-mind__link" onClick={() => onPick(parent.id)}>
                 {parent.text}
               </button>
             </dd>

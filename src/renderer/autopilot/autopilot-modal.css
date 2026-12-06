@@ -125,15 +125,9 @@
   background: var(--working-dot);
 }
 
+/* A text link (.w-link). */
 .w-apstart__link {
-  padding: 0;
-  border: 0;
-  background: none;
-  color: var(--accent);
   font-size: var(--text-12);
-}
-.w-apstart__link:hover {
-  text-decoration: underline;
 }
 
 .w-apstart__notice {
@@ -218,6 +212,8 @@
   width: 14px;
   padding: 0;
   border: 0;
+  /* Rounded: the hover veil of a control fills the box. */
+  border-radius: var(--radius-chip);
   background: none;
   color: var(--text-muted);
   letter-spacing: -2px;

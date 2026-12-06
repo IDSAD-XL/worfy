@@ -233,7 +233,7 @@ function ModesFact({ projectId, onChange, off }: { projectId: string; onChange: 
       <ModeChip label={`Eco ${word(eco.on, eco.reading)}`} on={eco.on} title={eco.unavailable ?? eco.title} />
       <ModeChip label={`Auto-approval ${auto.mode === null ? unknown(auto.reading) : AUTO_APPROVAL_LABELS[auto.mode]}`} on={auto.mode === null ? null : auto.mode !== 'off'} title={auto.unavailable ?? (auto.mode === null ? 'Auto-approval' : AUTO_APPROVAL_TITLES[auto.mode])} />
       <ModeChip label={`Auto-continue ${word(cont.on, cont.reading)}`} on={cont.on} title={cont.unavailable ?? cont.title} />
-      <button type="button" className="w-apstart__link" data-testid="start-autopilot-change-modes" disabled={off} onClick={onChange}>
+      <button type="button" className="w-link w-apstart__link" data-testid="start-autopilot-change-modes" disabled={off} onClick={onChange}>
         change in Modes
       </button>
     </Fact>

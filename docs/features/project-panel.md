@@ -83,7 +83,7 @@ Project panel in its place, and no other Session has it; it shows once the Layou
 opens on Work; back from a Subagent's window it shows the tab it was left on, until the window is reloaded. The tab Work
 and the strip carry the number of Asks.
 
-**Work** holds three sections, Needs you, Results and In work, in this order. A row opens its details in place of the
+**Work** holds four sections, Needs you, Results, In work and Waiting, in this order. A row opens its details in place of the
 sections, with "← Work" back. Results — what the work made, as tiles — is described on [Sessions](sessions.md).
 
 #### Needs you
@@ -101,7 +101,7 @@ waits. The Asks, in the order of the list:
 | Resume | A Session a restart cut off | Why worfy did not continue it, Continue | That Session |
 | Resume | A Ticket a run left to you over unknown side effects | The calls without a result, "Checked, include" | Autopilot, which takes the Ticket back |
 | Resume | A Schedule paused after three failed runs | Its last error, Resume | The Schedules view |
-| Answer | A Ticket of the group Waits for you | Its `Blocked reason:`, a field, Open Ticket | The Orchestrator, in your words |
+| Question, Action or Answer | A Ticket of the group Waits for you | Its question whole with its options, or its one step, or — an old Ticket — its `Blocked reason:`; Details, Open Ticket | The Orchestrator, in your words |
 | Answer | A Product Session that ended its turn and waits | Its topic and the first lines of its last message | That Session, which the line opens |
 | Review | The pull requests of Needs my review, Needs my answer and Needs a fix | One Ask for all of them, "N PRs need you" | The Pull requests view |
 | Review | A Schedule that needs Accept | Its name, "Not accepted yet" or "Changed since the last Accept" | The Schedules view |
@@ -116,9 +116,23 @@ Session's own card and are answered the same way as in that Session. An Ask of t
 click scrolls the conversation to its card, so the same question is never drawn twice on one screen; its Ask without a
 card (its Session in error) opens the Orchestrator, which is started again if it is down.
 
-**An answer to a Ticket.** A Ticket that waits for your answer shows its `Blocked reason:`, a field and Open Ticket.
-Send writes to the Orchestrator: worfy's words first — the Ticket, its `Blocked reason:`, and the request to write the
-answer into the Ticket and set it back to open — then your words unchanged.
+**An answer to a Ticket.** A Ticket blocked with `Waits: owner` says what it asks of you in its header, and its Ask takes
+one of three forms; its line starts with the form's word.
+
+- **Question** — the Ticket's `Question:` and `Options:`. The Ask shows the question whole, wrapped and never cut, its
+  options as buttons (the recommended one marked "(recommended)" and framed), and a field for your own answer. An option
+  or Send writes to the Orchestrator: worfy's words first — the Ticket, its question, and the request to write the
+  answer into the Ticket and set it back to open — then the option you chose, or your words unchanged.
+- **Action** — the Ticket's `Action:`, one step. The Ask shows the step, **Done** and, when the step names a link or
+  the Acceptance, Pull requests or Schedules view, **Open**, which goes there; there is no field. Done tells the
+  Orchestrator the step is done and asks it to record that and set the Ticket back to open; worfy writes no status.
+- **Answer** — an older Ticket with `Waits: owner` and neither line. The Ask shows "No question recorded", its
+  `Blocked reason:` and a field; Send writes the Ticket, its `Blocked reason:` and your words as before.
+
+A Question and an Action have **Details**, which opens the Ticket file's section "What happens" in the panel — in a
+Ticket written in another language, its first section — with the link of its `Source:` line when it has one.
+Open Ticket shows its card on the Canvas. The Harness writes these lines: `ticket block <epic> <NN> <reason> --waits
+owner` is refused without `--question "…?"` (with an `--option` per option) or `--action "…"`.
 
 - During an Autopilot run the message also asks not to start the Ticket in this Wave, and the line "Autopilot runs: your
   answer waits in its queue and changes the run" stands under the field. The answer waits in the Orchestrator's queue,
@@ -179,6 +193,13 @@ Release) and **Landing** (Gate & merge, Awaiting merge, Deploy, Closing), the st
   Ticket of a Wave, worked on by a Subagent of the Orchestrator, has "Open in the Orchestrator": the tab Session with
   that Subagent's row marked.
 
+#### Waiting
+
+The Tickets blocked without a `Waits:` line: they wait for a release, a date or your later word and ask nothing now.
+They are no Ask — not in Needs you and not in its number on the tab, the strip or the Project's card. The section is
+folded, its heading "Waiting N"; open, it shows one line per Ticket: its title and its `Blocked reason:`. With no such
+Ticket the section is not drawn.
+
 #### Context and Session
 
 **Context** holds two blocks. **Instructions** lists the files the agents of the Project read, those that are there:
@@ -235,6 +256,7 @@ files of the Machine worfy runs on: such a window shows neither, says why in eac
 | The panel, its tabs, its place, the strip | `src/renderer/project-panel/ProjectPanel.tsx`, `src/renderer/project-panel/place.ts`, `src/renderer/project-panel/tab.ts`, `src/renderer/project-panel/project-panel.css` |
 | Needs you, the answer to a Ticket, the Resume Asks | `src/renderer/project-panel/NeedsYou.tsx`, `src/renderer/project-panel/needs-you.ts`, `src/renderer/project-panel/needs-you-actions.ts`, `src/renderer/project-panel/ResumeAsk.tsx` |
 | The toast held back while Work is open | `src/renderer/project-panel/work-shown.ts`, `src/renderer/session/question-toast.ts` |
+| Waiting | `src/renderer/project-panel/Waiting.tsx` |
 | In work | `src/renderer/project-panel/InWork.tsx`, `src/renderer/project-panel/in-work.ts`, `src/renderer/project-panel/in-work-sources.ts`, `src/renderer/project-panel/in-work-actions.ts` |
 | Context: Instructions and Claude memory | `src/renderer/project-panel/ContextTab.tsx`, `src/main/projects/instructions.ts`, `src/main/ipc/project-instructions.ts`, `src/renderer/claude-memory/ClaudeMemoryPanel.tsx` |
 | "N need you" on a card, the badges of the View buttons | `src/renderer/shell/sidebar/ProjectsSection.tsx`, `src/renderer/shell/views.tsx` |

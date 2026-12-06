@@ -416,13 +416,14 @@ function viewCommands({ view, project, projects, layoutNodes, tagFilter }: Comma
     }
   })
   // Library (worfy-results ticket 06, ADR-0120 point 2): every Result of the open Project, a layer over any view, the
-  // Canvas too. A read, so a read-only screen keeps it.
+  // Canvas too. A read, so a read-only screen keeps it. The detail is its key, View ▸ Library of the app menu
+  // (worfy-polish ticket 224).
   if (project !== undefined) {
     commands.push({
       id: 'library',
       group: 'View',
       title: 'Library',
-      detail: 'Every Result of the Project, by day',
+      detail: label(SHORTCUTS.library),
       keys: ['library', 'results', 'code stories', 'screenshots', 'cards', 'prototypes'],
       run: () => {
         openLibrary(project.id)
