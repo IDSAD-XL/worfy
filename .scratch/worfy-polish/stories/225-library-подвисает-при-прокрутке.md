@@ -136,7 +136,7 @@ function DayTitle({ start }: { start: number }) {
 
 ## 4. Плитка просит копию картинки не шире себя
 
-Code: `src/main/images/protocol.ts:461-481` · key lines: 462, 465, 471, 475, 476
+Code: `src/main/images/protocol.ts:480-500` · key lines: 481, 484, 490, 494, 495
 
 ```ts
     make(key: string, width: number, type: string, read: () => Promise<Uint8Array | null>): Promise<Rendition | null> {
@@ -224,7 +224,7 @@ async function listedIn(top: string, commit: string, path: string, git: RefGitRu
 
 ## 6. Замер: часть d — Library
 
-Code: `test/e2e/frame-budget.spec.ts:469-500` · key lines: 471, 484, 485, 492, 498, 499
+Code: `test/e2e/frame-budget.spec.ts:475-523` · key lines: 477, 490, 491, 498, 521, 522
 
 ```ts
     // d. Library (worfy-polish ticket 225): over 300 Results with large screenshots and clips, every page shown, scrolled
@@ -256,6 +256,23 @@ Code: `test/e2e/frame-budget.spec.ts:469-500` · key lines: 471, 484, 485, 492, 
     // Inside the measure only commands of the window's DevTools session: no Playwright page action, whose trace snapshot
     // of the whole list would land in the measured frames (frame-budget.ts, wheelToEnds).
     let wheeled = { down: 0, up: 0 }
+    // What the part allocates (worfy-polish ticket 229; frame-budget.ts, heapLine): the memory of each process before and
+    // after it, read in main, with the swap and the memory pressure of the machine (pressureOnMac), and on a retry the
+    // window's heap allocations sampled over its DevTools session. None is a check, nor a Playwright page action inside
+    // the measure.
+    console.info(memoryLine('before library', await app.evaluate(memoryInMain), pressureOnMac()))
+    const sampling = profilesAttempt(test.info().retry)
+      ? await cdp.session
+          .send('HeapProfiler.enable')
+          .then(() => cdp.session.send('HeapProfiler.startSampling'))
+          .then(
+            () => true,
+            (error: unknown) => {
+              console.info(`[frames] library heap: not sampled (${error instanceof Error ? error.message : String(error)})`)
+              return false
+            },
+          )
+      : false
     await measurePart('library', async () => {
       wheeled = await wheelToEnds(cdp.send, LIBRARY_LIST, { stepPx: WHEEL_STEP_PX, everyMs: WHEEL_EVERY_MS, maxSteps: LIBRARY_MAX_STEPS })
     })
@@ -309,3 +326,16 @@ Code: `test/e2e/frame-budget.spec.ts:469-500` · key lines: 471, 484, 485, 492, 
    - Строки: `src/renderer/results/Library.tsx:179-188`
    - Ответ: время в имени меняется раз в минуту; в `span` его обновляет маленький компонент с `useNow`, а сама плитка
      (`memo`) не перерисовывается.
+
+## 8. Что нашёл review и что осталось
+
+> VERIFIED: NARROW round 5 — merge of origin/main only (039ac76a4: #2738 image thumbnails, #2736 hover and links); no change to the ticket's code
+>
+> Head 643f4480f, merge of 675dda462 (round 4 VERIFIED, 2734-r4) and origin/main. Two conflicts, both resolved keeping each side:
+> 1. src/main/images/protocol.ts — header comment only: the branch's `?width=` paragraph stays; main's CSP wording ('self' and blob: for images) taken. No code line conflicted.
+> 2. src/renderer/results/Library.tsx — tile button: main's hover classes (w-hover-block w-hover-block--flush) taken; the branch's aria-labelledby on the minute-updated hidden name kept (main's aria-label used `now`, which the branch no longer passes to the tile).
+>
+> Implementer's commands on the merge head: 12 named unit+contract test files plus canvas image protocol, Projects and frame-budget tests — 371 passed, EXIT=0; pnpm typecheck EXIT=0; pnpm lint EXIT=0; story-check EXIT=0. The orchestrator re-read the combined diff of both files. CI on the head is the proof of the frame-budget Library part.
+>
+> Review depth: low — merge-only narrow check
+> Review tokens: not measured

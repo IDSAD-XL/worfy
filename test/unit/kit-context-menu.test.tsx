@@ -3,12 +3,15 @@
 // the focus goes — back to where it was, and to the opener under a window an item opens —, what closes
 // it, and its place at the edge of the window.
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
 import { useState, type KeyboardEvent } from 'react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { ContextMenu, type ContextMenuPoint, type ContextMenuProps } from '../../src/renderer/theme/kit/ContextMenu'
 import { Dialog } from '../../src/renderer/theme/kit/Dialog'
 import { MenuItem, MenuSeparator } from '../../src/renderer/theme/kit/Menu'
 import { LAYERS } from '../../src/renderer/theme/layers'
+import { axeViolations } from './jsdom-axe'
 
 /** A pointer press as a browser sends it: pointerdown, mousedown, pointerup, mouseup, click. */
 function press(element: Element): void {
@@ -293,6 +296,26 @@ describe('the kit ContextMenu', () => {
     expect(corner.left + 200).toBeLessThanOrEqual(800 - 8)
     expect(corner.top + 100).toBeLessThanOrEqual(590)
     expect(corner.top).toBeGreaterThanOrEqual(0)
+  })
+
+  it('its items without a class take the look of menu.css (worfy-polish 222): a rounded row with room, the inactive one muted; axe finds nothing', async () => {
+    const sheets = ['src/renderer/theme/tokens.css', 'src/renderer/theme/kit/menu.css'].map((file) => {
+      const style = document.createElement('style')
+      style.textContent = readFileSync(join(import.meta.dirname, '../..', file), 'utf8')
+      document.head.append(style)
+      return style
+    })
+    try {
+      render(<Area />)
+      const opened = await openAt()
+      const run = getComputedStyle(item('Run'))
+      expect([run.minHeight, run.paddingInline, run.borderRadius, run.flexWrap]).toEqual(['var(--row-height)', 'var(--space-2)', 'var(--radius-button)', 'wrap'])
+      const stop = getComputedStyle(item('Stop'))
+      expect([stop.color, stop.cursor]).toEqual(['var(--text-muted)', 'not-allowed'])
+      expect(await axeViolations(opened)).toEqual([])
+    } finally {
+      for (const style of sheets) style.remove()
+    }
   })
 })
 

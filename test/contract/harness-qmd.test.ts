@@ -14,6 +14,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import {
   MODELS_ANSWER_FILE,
   QMD_MODELS,
+  QMD_PACKAGE,
   QMD_VERSION,
   answerModels,
   installQmd,
@@ -294,6 +295,18 @@ describe('the models', () => {
     expect(shared).toContain(`RU_GENERATE_MODEL = "${RU}"`)
     expect(shared).toContain(`DEFAULT_GENERATE_MODEL = "${DEFAULT}"`)
     expect(shared).toContain(`path.join(harnessHome(), "${MODELS_ANSWER_FILE}")`)
+  })
+
+  // bin/qmd-install installs qmd without the app (worfy-harness-standalone ticket 08): the same pinned
+  // version and package, and the same model sizes in the question it asks.
+  it('the pinned qmd version, its package and the model sizes are the ones bin/qmd-install uses', () => {
+    const shared = createRequire(import.meta.url)(join(REPO, 'harness', 'lib', 'qmd-common.cjs')) as {
+      QMD_PACKAGE: string
+      QMD_VERSION: string
+      MODEL_BYTES: Record<string, number>
+    }
+    expect([shared.QMD_PACKAGE, shared.QMD_VERSION]).toEqual([QMD_PACKAGE, QMD_VERSION])
+    expect(shared.MODEL_BYTES).toEqual(Object.fromEntries(Object.values(QMD_MODELS).map((model) => [model.uri, model.bytes])))
   })
 })
 

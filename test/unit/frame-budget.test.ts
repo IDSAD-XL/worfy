@@ -11,6 +11,15 @@ import { readKnown, type KnownViolation } from '../contract/perf/budget'
 import {
   callIn,
   cdpEvaluate,
+  checkedParts,
+  REPORT_ONLY_PARTS,
+  heapLine,
+  heapSites,
+  memoryLine,
+  parseSwapUsage,
+  pressureLevel,
+  pressureOnMac,
+  type HeapNode,
   CPU_SAMPLE_MS,
   cpuInMain,
   EPOCH_NOW,
@@ -184,6 +193,14 @@ describe('the verdict on the streaming frames', () => {
     expect(fell.notes).toEqual(['s: the longest frame fell to 150 ms from the known 400 ms — ticket 06 may lower the saved number'])
     const within = judgeFrames('s', { p99Ms: 16.7, maxMs: 150 }, known, options)
     expect(within.notes).toContain('s: within the budget — the file of ticket 06 in test/perf/known/frames/ can be deleted')
+  })
+
+  it('judges every part but library, which is report-only until worfy-polish ticket 230', () => {
+    const parts = ['canvas', 'session-view', 'ticket', 'library'].map((name, index) => ({ name, intervals: [16.7, 100 * (index + 1)] }))
+    expect([...REPORT_ONLY_PARTS]).toEqual(['library'])
+    expect(checkedParts(parts).map((part) => part.name)).toEqual(['canvas', 'session-view', 'ticket'])
+    expect(frameStats(checkedParts(parts).flatMap((part) => part.intervals)).maxMs).toBe(300)
+    expect(checkedParts(parts, new Set()).map((part) => part.name)).toEqual(['canvas', 'session-view', 'ticket', 'library'])
   })
 })
 
@@ -899,5 +916,77 @@ describe('the measure goes over the window’s DevTools session, out of reach of
     }
     await expect(startProfileAt(send)).resolves.toEqual({ startAt: 5003, withinMs: 3 })
     expect(sent).toEqual([`Runtime.evaluate ${EPOCH_NOW}`, 'Profiler.start', `Runtime.evaluate ${EPOCH_NOW}`])
+  })
+})
+
+describe('what the library part allocates (worfy-polish ticket 229)', () => {
+  const node = (functionName: string, url: string, lineNumber: number, selfSize: number, children: HeapNode[] = []): HeapNode => ({ callFrame: { functionName, url, lineNumber }, selfSize, children })
+  const MB = 1024 * 1024
+  const head = node('(root)', '', -1, 0, [
+    node('render', 'file:///app/out/renderer/assets/index-abc.js?x=1', 99, 3 * MB, [node('useNear', 'file:///app/out/renderer/assets/index-abc.js', 9, 1 * MB)]),
+    node('render', 'file:///app/out/renderer/assets/index-abc.js', 99, 2 * MB),
+    node('', '', -1, 0.5 * MB),
+  ])
+
+  it('sums the bytes of one site over the tree and names it by function, file and line, the largest first', () => {
+    expect(heapSites(head, 5)).toEqual([
+      { site: 'render index-abc.js:100', bytes: 5 * MB },
+      { site: 'useNear index-abc.js:10', bytes: 1 * MB },
+      { site: '(anonymous)', bytes: 0.5 * MB },
+    ])
+    expect(heapSites(head, 1)).toEqual([{ site: 'render index-abc.js:100', bytes: 5 * MB }])
+  })
+
+  it('says all the bytes sampled, then the sites', () => {
+    expect(heapLine('library', head, 2)).toBe('[frames] library heap: 6.5 MB sampled as allocated in the window; render index-abc.js:100 5.0 MB, useNear index-abc.js:10 1.0 MB')
+    expect(heapLine('library', node('(root)', '', -1, 0))).toBe('[frames] library heap: 0.0 MB sampled as allocated in the window; no site')
+  })
+
+  it('says the free memory of the machine and the working set of each kind of process, summed', () => {
+    const seen = { processes: [{ type: 'Tab', workingSetKb: 300 * 1024 }, { type: 'Browser', workingSetKb: 200 * 1024 }, { type: 'Tab', workingSetKb: 100 * 1024 }], system: { totalKb: 7 * 1024 * 1024, freeKb: 512 * 1024 } }
+    expect(memoryLine('before library', seen)).toBe('[frames] memory before library: machine 512.0 MB free of 7168.0 MB; Browser 200.0 MB, Tab 400.0 MB')
+  })
+
+  it('adds main’s own JS memory, the swap in use and the memory pressure level, or says one is unknown', () => {
+    const seen = { processes: [{ type: 'Browser', workingSetKb: 200 * 1024 }], system: { totalKb: 7 * 1024 * 1024, freeKb: 64 * 1024 }, mainJs: { heapUsed: 40 * MB, external: 120 * MB } }
+    expect(memoryLine('after library', seen, { swap: { usedMb: 1234.5, totalMb: 2048 }, level: 'warning' })).toBe(
+      '[frames] memory after library: machine 64.0 MB free of 7168.0 MB; Browser 200.0 MB; main JS heap 40.0 MB, outside the heap 120.0 MB; swap 1234.5 MB used of 2048.0 MB; pressure warning',
+    )
+    expect(memoryLine('after library', { ...seen, mainJs: undefined }, { swap: null, level: null })).toBe(
+      '[frames] memory after library: machine 64.0 MB free of 7168.0 MB; Browser 200.0 MB; swap unknown; pressure unknown',
+    )
+  })
+
+  it('reads the swap of vm.swapusage in K, M or G', () => {
+    expect(parseSwapUsage('total = 2048.00M  used = 1234.50M  free = 813.50M  (encrypted)')).toEqual({ usedMb: 1234.5, totalMb: 2048 })
+    expect(parseSwapUsage('total = 3.00G  used = 512.00K  free = 3.00G  (encrypted)')).toEqual({ usedMb: 0.5, totalMb: 3072 })
+    expect(parseSwapUsage('total = 0.00M  used = 0.00M  free = 0.00M')).toEqual({ usedMb: 0, totalMb: 0 })
+    expect(parseSwapUsage('no swap here')).toBeNull()
+  })
+
+  it('names the kernel’s memory pressure levels', () => {
+    expect(pressureLevel('1\n')).toBe('normal')
+    expect(pressureLevel('2')).toBe('warning')
+    expect(pressureLevel('4')).toBe('critical')
+    expect(pressureLevel('3')).toBe('level 3')
+    expect(pressureLevel('')).toBeNull()
+    expect(pressureLevel('busy')).toBeNull()
+  })
+
+  it('reads the pressure with sysctl on macOS only, and a value sysctl does not give is unknown', () => {
+    const asked: string[] = []
+    const sysctl = (name: string): string => {
+      asked.push(name)
+      if (name === 'vm.swapusage') return 'total = 1024.00M  used = 100.00M  free = 924.00M  (encrypted)\n'
+      return '4\n'
+    }
+    expect(pressureOnMac('darwin', sysctl)).toEqual({ swap: { usedMb: 100, totalMb: 1024 }, level: 'critical' })
+    expect(asked).toEqual(['vm.swapusage', 'kern.memorystatus_vm_pressure_level'])
+    expect(pressureOnMac('linux', sysctl)).toBeNull()
+    expect(
+      pressureOnMac('darwin', () => {
+        throw new Error('sysctl: unknown oid')
+      }),
+    ).toEqual({ swap: null, level: null })
   })
 })

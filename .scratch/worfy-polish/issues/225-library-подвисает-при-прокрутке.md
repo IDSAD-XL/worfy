@@ -1,7 +1,10 @@
 # 225 — Library подвисает при прокрутке
 
 Type: bug
-Status: claimed 2026-12-06T11:52Z
+Status: blocked 2026-12-06T19:54Z
+Blocked reason: the code of #2734 was reverted by #2752 (main red: frame-budget part library had 215-833 ms GC frames); it comes back together with the fix of ticket 229 in PR #2751
+Waits: agent
+PR: #2734
 Branch: worfy-polish/225
 Blocked by: —
 Source: владелец 2026-12-06, скриншот Results в Work panel: прокрутка Library подвисает.
@@ -68,14 +71,20 @@ Source: владелец 2026-12-06, скриншот Results в Work panel: п�
 ## Готово, когда
 
 - [ ] Часть `library` в `test/e2e/frame-budget.spec.ts` (≥300 Results, большие PNG, клипы) красная до правки и зелёная
-      после, в CI (`ci-ok` на head PR), с тем же бюджетом, что у других частей.
+      после, в CI (`ci-ok` на head PR), с тем же бюджетом, что у других частей. Не выполнен: перенесён в ticket 230 —
+      по решению владельца 2026-12-06 (а) часть `library` только печатает свои кадры, пока ticket 230 не вернёт проверку.
+  - evidence: review pass · PR #2734 · - - · 643f4480f7f247f80574dbb656f32e3baea99847
 - [ ] Числа «до» и «после» (p95, p99, самый длинный кадр части `library`) — в «Итог».
+  - evidence: review pass · PR #2734 · - - · 643f4480f7f247f80574dbb656f32e3baea99847
 - [ ] Test: картинка далеко за экраном выгружена; `<video>` не смонтирован до подхода плитки к экрану; раз в минуту
       перерисовываются только подписи времени (счётчик отрисовок `LibraryTile`).
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/library-view.test.tsx test/contract/evidence-from-commit.test.ts` exit 0 · mac - · 664c80c4b77efef85b5555cfc3acee423ec9a774
+  - evidence: review pass · PR #2734 · - - · 643f4480f7f247f80574dbb656f32e3baea99847
 - [ ] Ни один timeout и ни один бюджет кадров не поднят (diff).
   - evidence: test-run pass · `git diff origin/main..HEAD -U0 | grep -E "^-.*(timeout|FRAME_BUDGET|maxMs|frameMs|setTimeout)"` exit 1, no line · mac - · 664c80c4b77efef85b5555cfc3acee423ec9a774
+  - evidence: review pass · PR #2734 · - - · 643f4480f7f247f80574dbb656f32e3baea99847
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0; `ci-ok` зелёный на head PR.
+  - evidence: ci-check pass · https://github.com/IDSAD-XL/worfy/actions/runs/47669959835/job/146155577951 · ci - · 643f4480f7f247f80574dbb656f32e3baea99847
 - [ ] (вручную) Сделай: в Stable worfy открой Library Project-а worfy, прокрути до конца и обратно, нажми «Show older»
       и прокрути снова → Должно быть: прокрутка не подвисает.
   - needs: mac stable
@@ -126,6 +135,12 @@ Source: владелец 2026-12-06, скриншот Results в Work panel: п�
   для копии картинки. «Колесо 21 шаг вниз и 117 вверх» — не рост списка: клик Playwright по «Show older» прокрутил
   список к концу, и замер начинался почти внизу. С круга 4 замер начинается сверху.
 - Круг 4 (копия не шире 480 px): числа даст macos-e2e на head PR.
+- После возврата вместе с 229 (PR #2751): часть `library` осталась красной на CI Mac — run 47698056648 (50b28be62):
+  583,3 ms, retry 369 ms; head bf3d6d170: 401,9 ms, retry 706,9 ms (p95 36–38 ms, p99 99–112 ms), длинные кадры —
+  в первые ~1,5 s части, без script-а и при низком CPU; swap 0, давление памяти normal. По решению владельца
+  2026-12-06, вариант (а), часть `library` — только отчёт: её строки печатаются, но бюджет её кадры не судит
+  (`REPORT_ONLY_PARTS` в `test/e2e/frame-budget.ts`). Первый пункт «Готово, когда» не выполнен и перенесён в ticket 230
+  (Library в бюджете кадров на CI Mac).
 
 Локально e2e не запускался (бриф: без локального e2e и без запуска Electron): числа — только из CI, строка
 `[frames] frames-streaming library: …` в логе job-а macos-e2e. «До» самых первых правок CI не дал: тестовый commit без

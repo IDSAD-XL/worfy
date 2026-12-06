@@ -13,9 +13,11 @@
 // The ratchet and the noise margin are ticket 01's (test/contract/perf/budget.ts: allowance, speedScale,
 // readKnown). The known violation of the frames lies in test/perf/known/frames/, not in test/perf/known/:
 // readKnown there feeds test/contract/main-thread-budget.test.ts, which has no frame scenario.
+import { execFileSync } from 'node:child_process'
 import { join } from 'node:path'
 import { crc32, deflateSync } from 'node:zlib'
 import { allowance, speedScale, type KnownViolation, type Verdict } from '../contract/perf/budget'
+import { ms } from '../time-scale'
 
 /** The budget (owner's answer Q2): a frame of 16 ms or less; the CI noise rule's coarse part: no frame over 200 ms. */
 export const FRAME_BUDGET = { frameMs: 16, maxMs: 200 } as const
@@ -170,6 +172,18 @@ export function judgeFrames(scenario: string, stats: Pick<FrameStats, 'p99Ms' | 
 /** The line a run of frames prints. */
 export function frameLine(name: string, stats: FrameStats, durationMs: number): string {
   return `[frames] ${name}: p95 ${stats.p95Ms} ms, p99 ${stats.p99Ms} ms, max ${stats.maxMs} ms, median ${stats.medianMs} ms (${stats.frames} frames over ${Math.round(durationMs)} ms)`
+}
+
+/**
+ * The parts of the streaming run whose frames are printed but not judged. `library` is report-only by the owner's
+ * decision of 2026-12-06 until worfy-polish ticket 230: on the CI Mac runner its first second and a half has frames of
+ * 400–700 ms with no script running and low CPU. Its lines, slow frames and memory still print.
+ */
+export const REPORT_ONLY_PARTS: ReadonlySet<string> = new Set(['library'])
+
+/** The parts the frame budget judges: every part but the report-only ones, in their order. */
+export function checkedParts<Part extends { name: string }>(parts: readonly Part[], reportOnly: ReadonlySet<string> = REPORT_ONLY_PARTS): Part[] {
+  return parts.filter((part) => !reportOnly.has(part.name))
 }
 
 // ── what came in a slow frame (worfy-polish ticket 214) ─────────────────────
@@ -592,6 +606,135 @@ export function slowFrameLines(
 export function gpuStatusLine(status: Readonly<Record<string, string>>): string {
   const entries = Object.entries(status).sort(([a], [b]) => a.localeCompare(b))
   return `[frames] gpu feature status: ${entries.length === 0 ? 'not known' : entries.map(([name, value]) => `${name} ${value}`).join(', ')}`
+}
+
+// What the `library` part allocates (worfy-polish ticket 229). The CPU profile of a red retry showed the long frames of
+// the part as garbage-collector pauses and stalls with no worfy code in them, and could not tell what fills the heap.
+// So a retry also samples the window's heap allocations (HeapProfiler.startSampling over the window's DevTools session)
+// while the part runs, and the test prints the memory of each process before and after it. Both only describe the run;
+// neither is a check.
+
+/** A node of a sampled heap profile, as HeapProfiler.stopSampling answers it: the fields read here. */
+export interface HeapNode {
+  callFrame: { functionName: string; url: string; lineNumber: number }
+  /** Bytes sampled as allocated in this frame itself. */
+  selfSize: number
+  children?: readonly HeapNode[]
+}
+
+/** The allocation sites of a sampled heap profile, the largest first: `<function> <file>:<line>` and the bytes sampled there. */
+export function heapSites(head: HeapNode, count: number): { site: string; bytes: number }[] {
+  const bytes = new Map<string, number>()
+  const walk = (node: HeapNode): void => {
+    if (node.selfSize > 0) {
+      const { functionName, url, lineNumber } = node.callFrame
+      const file = url === '' ? '' : (url.split(/[\\/]/).at(-1) ?? '').split('?')[0]
+      const site = `${functionName || '(anonymous)'}${file === '' ? '' : ` ${file}:${lineNumber + 1}`}`
+      bytes.set(site, (bytes.get(site) ?? 0) + node.selfSize)
+    }
+    for (const child of node.children ?? []) walk(child)
+  }
+  walk(head)
+  return [...bytes]
+    .map(([site, total]) => ({ site, bytes: total }))
+    .sort((a, b) => b.bytes - a.bytes || (a.site < b.site ? -1 : 1))
+    .slice(0, count)
+}
+
+const mb = (bytes: number): string => `${(bytes / 1024 / 1024).toFixed(1)} MB`
+
+/** The line of the sampled heap of a part: all the bytes sampled, then the largest sites. */
+export function heapLine(part: string, head: HeapNode, count = 12): string {
+  let total = 0
+  const sum = (node: HeapNode): void => {
+    total += node.selfSize
+    for (const child of node.children ?? []) sum(child)
+  }
+  sum(head)
+  const sites = heapSites(head, count)
+  return `[frames] ${part} heap: ${mb(total)} sampled as allocated in the window; ${sites.length === 0 ? 'no site' : sites.map(({ site, bytes }) => `${site} ${mb(bytes)}`).join(', ')}`
+}
+
+/** The memory of the app's processes and of the machine, as main reads it (memoryInMain). Sizes in KB, as Electron gives them. */
+export interface MemorySeen {
+  processes: { type: string; workingSetKb: number }[]
+  system: { totalKb: number; freeKb: number }
+  /** Main's own JS heap and the memory its JS objects hold outside it (Buffers, ArrayBuffers), in bytes. */
+  mainJs?: { heapUsed: number; external: number }
+}
+
+/** Reads the memory in main: Playwright's app.evaluate runs it there and hands it the electron module. */
+export const memoryInMain = ({ app }: { app: { getAppMetrics(): readonly { type: string; memory: { workingSetSize: number } }[] } }): MemorySeen => {
+  const system = (process as unknown as { getSystemMemoryInfo(): { total: number; free: number } }).getSystemMemoryInfo()
+  const { heapUsed, external } = process.memoryUsage()
+  return {
+    processes: app.getAppMetrics().map((metric) => ({ type: metric.type, workingSetKb: metric.memory.workingSetSize })),
+    system: { totalKb: system.total, freeKb: system.free },
+    mainJs: { heapUsed, external },
+  }
+}
+
+/**
+ * What says the machine is short of memory: on macOS the free memory alone does not (os.freemem and main's free count
+ * only pages no one holds, and the system keeps that low on purpose). The swap in use, and the memory pressure level
+ * the kernel reports — the one its own memory_pressure tool shows.
+ */
+export interface MemoryPressure {
+  swap: { usedMb: number; totalMb: number } | null
+  level: string | null
+}
+
+/** The kernel's memory pressure levels (kern.memorystatus_vm_pressure_level): 1 normal, 2 warning, 4 critical. */
+export function pressureLevel(value: string): string | null {
+  const level = Number(value.trim())
+  if (value.trim() === '' || !Number.isInteger(level)) return null
+  return ({ 1: 'normal', 2: 'warning', 4: 'critical' } as Record<number, string>)[level] ?? `level ${level}`
+}
+
+/** `sysctl -n vm.swapusage`: «total = 2048.00M  used = 1234.50M  free = 813.50M  (encrypted)», sizes in K, M or G. */
+export function parseSwapUsage(text: string): MemoryPressure['swap'] {
+  const size = (name: string): number | null => {
+    const found = new RegExp(`${name} = ([\\d.]+)([KMG])`, 'u').exec(text)
+    if (found === null) return null
+    return Number(found[1]) * { K: 1 / 1024, M: 1, G: 1024 }[found[2] as 'K' | 'M' | 'G']
+  }
+  const usedMb = size('used')
+  const totalMb = size('total')
+  return usedMb === null || totalMb === null ? null : { usedMb, totalMb }
+}
+
+/**
+ * Reads the memory pressure of this machine on macOS; null elsewhere. The test runs on the machine of the app, so it
+ * reads it in its own process: main has no require in the function app.evaluate hands it. A value the system does not
+ * give is null.
+ */
+export function pressureOnMac(platform: string = process.platform, sysctl: (name: string) => string = (name) => execFileSync('sysctl', ['-n', name], { encoding: 'utf8', timeout: ms(5_000) })): MemoryPressure | null {
+  if (platform !== 'darwin') return null
+  const read = (name: string): string | null => {
+    try {
+      return sysctl(name)
+    } catch {
+      return null
+    }
+  }
+  const swap = read('vm.swapusage')
+  const level = read('kern.memorystatus_vm_pressure_level')
+  return { swap: swap === null ? null : parseSwapUsage(swap), level: level === null ? null : pressureLevel(level) }
+}
+
+/**
+ * The line of the memory at a moment of the run: the machine's free memory, the working set of each kind of process,
+ * then, when known, main's own JS memory, the swap in use and the memory pressure level (pressureOnMac).
+ */
+export function memoryLine(when: string, seen: MemorySeen, pressure: MemoryPressure | null = null): string {
+  const byType = new Map<string, number>()
+  for (const { type, workingSetKb } of seen.processes) byType.set(type, (byType.get(type) ?? 0) + workingSetKb)
+  const kb = (value: number): string => mb(value * 1024)
+  const processes = [...byType].sort(([a], [b]) => (a < b ? -1 : 1)).map(([type, total]) => `${type} ${kb(total)}`)
+  const main = seen.mainJs === undefined ? '' : `; main JS heap ${mb(seen.mainJs.heapUsed)}, outside the heap ${mb(seen.mainJs.external)}`
+  const swap = pressure === null ? '' : pressure.swap === null ? '; swap unknown' : `; swap ${pressure.swap.usedMb.toFixed(1)} MB used of ${pressure.swap.totalMb.toFixed(1)} MB`
+  const level = pressure === null ? '' : `; pressure ${pressure.level ?? 'unknown'}`
+  return `[frames] memory ${when}: machine ${kb(seen.system.freeKb)} free of ${kb(seen.system.totalKb)}; ${processes.join(', ')}${main}${swap}${level}`
 }
 
 /** The part of main's electron module the CPU watch reads (Playwright's app.evaluate hands it the module first). */

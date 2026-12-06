@@ -176,6 +176,7 @@
     "bin/profile-set": "No case runs it: connect-project-draft stops at the draft (--draft-only), and no case changes a profile after it is written.",
     "bin/project-connect": "No run starts it: connect-project-draft stops at the draft (--draft-only); only its scaffold reads the facts with --facts before the run, and test/contract/harness-evals.test.ts holds those facts to the fixture.",
     "bin/qmd-collections": "The qmd index: the eval runner starts no qmd server, and the demo project has no qmd collections.",
+    "bin/qmd-install": "Installs qmd for a person without the app, only with that person's answer, by hand and in the CI job harness-standalone: no skill and no case runs it.",
     "bin/qmd-mcp": "The qmd index: the eval runner starts no qmd server, and the demo project has no qmd collections.",
     "bin/start-context": "Counts the starting context of the agents for a maintainer, by hand: no skill and no case runs it.",
     "hooks/calls.mjs": "Writes the call log only: nothing of it reaches the agent, and no grader reads the log.",

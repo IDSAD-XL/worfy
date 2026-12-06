@@ -14,7 +14,7 @@ Evidence `.jpeg` отдавался целиком, без копии.
 
 ## 2. Подмена файла symlink-ом — отказ и для адреса с шириной
 
-Code: `test/contract/evidence-image-protocol.test.ts:513-533` · key lines: 517, 518, 519, 529, 531
+Code: `test/contract/evidence-image-protocol.test.ts:514-534` · key lines: 518, 519, 520, 530, 532
 
 ```ts
   it('refuses a file put in place by a symlink between the check and the open, with a width as without one (worfy-polish 227)', async () => {
@@ -54,7 +54,7 @@ Code: `test/contract/evidence-image-protocol.test.ts:513-533` · key lines: 517,
 
 ## 3. macOS: QuickLook уменьшает PNG вне main, на своей копии байтов
 
-Code: `src/main/images/protocol.ts:238-258` · key lines: 240, 243, 247, 249, 250, 252, 254
+Code: `src/main/images/protocol.ts:257-277` · key lines: 259, 262, 266, 268, 269, 271, 273
 
 ```ts
 export function thumbnailResizer(system: ThumbnailSystem): PictureResizer {
@@ -100,7 +100,7 @@ export function thumbnailResizer(system: ThumbnailSystem): PictureResizer {
 
 ## 4. Копия — JPEG, PNG только при прозрачности
 
-Code: `src/main/images/protocol.ts:191-197` · key lines: 192, 194, 196
+Code: `src/main/images/protocol.ts:210-216` · key lines: 211, 213, 215
 
 ```ts
 export function encodeRendition(picture: ScaledPicture): Rendition {
@@ -123,7 +123,7 @@ export function encodeRendition(picture: ScaledPicture): Rendition {
 
 ## 5. Копию получает любая картинка хранилища
 
-Code: `src/main/images/protocol.ts:621-625` · key lines: 624, 625
+Code: `src/main/images/protocol.ts:646-650` · key lines: 649, 650
 
 ```ts
     // A copy no wider than the width: of any picture the store serves (an Evidence `.jpeg` too), for a GET (the head of
@@ -154,12 +154,12 @@ Code: `src/main/images/protocol.ts:621-625` · key lines: 624, 625
 ## Проверить себя
 
 1. Почему QuickLook получает не путь файла в хранилище, а копию байтов во временной папке?
-   - Строки: `src/main/images/protocol.ts:247-250`
+   - Строки: `src/main/images/protocol.ts:266-269`
    - Ответ: QuickLook открывает файл по пути сам, в своём процессе, и идёт по symlink-ам; байты же прочитаны из
      дескриптора, чей device и inode сверены с путём, так что подмена файла после проверки до QuickLook не доходит.
 2. Зачем рамка QuickLook считается из заголовка PNG, а не задаётся квадратом 480 × 480?
-   - Строки: `src/main/images/protocol.ts:240-243`
+   - Строки: `src/main/images/protocol.ts:259-262`
    - Ответ: картинка результата получает размер рамки целиком, так что квадратная рамка исказила бы пропорции снимка.
 3. Почему копия с прозрачным пикселем остаётся PNG?
-   - Строки: `src/main/images/protocol.ts:192-196`
+   - Строки: `src/main/images/protocol.ts:211-215`
    - Ответ: у JPEG нет альфы — прозрачный пиксель стал бы на плитке чёрным.

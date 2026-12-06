@@ -54,14 +54,20 @@ branches from the working tree.
 
 ## Where qmd comes from
 
-qmd is part of the Harness. You do not install it, download models or add
-collections yourself: each of these steps needs the user's consent or writes outside the project.
+qmd is part of the Harness, and the Harness works without it: its search then goes through `grep`.
+You do not install it, download models or add collections on your own: each of these steps needs
+the user's consent or writes outside the project. Two ways install it after the user agrees: worfy
+on its first-run screen, and, without the app, `node "${CLAUDE_PLUGIN_ROOT}/bin/qmd-install"`. Run
+with no option, that script only prints what it would install and download, with the size, and the
+three answers: `--yes [<profile>...]` (qmd, its models and the collections of those profiles),
+`--yes --no-models [<profile>...]` (qmd without the models: search by words only) and `--no`
+(nothing installed; the search goes through `grep`). Pass the user's answer, never your own.
 
 - **The server.** The plugin declares it in `${CLAUDE_PLUGIN_ROOT}/.mcp.json` as `qmd`; its tools
   are `mcp__plugin_worfy_qmd__query`, `__get`, `__multi_get`, `__status`. Sessions that worfy starts
   register the same command themselves as `plugin_worfy_qmd`, with the same tool names.
 - **The program.** `qmd` 2.8.3 (the version is pinned; the scripts rely on its behaviour), installed
-  by worfy with `npm install -g @tobilu/qmd@2.8.3` after the user agrees. It needs node 22.14 or newer (23.6 or newer on the 23 line):
+  with `npm install -g @tobilu/qmd@2.8.3` after the user agrees, by worfy or by `qmd-install`. It needs node 22.14 or newer (23.6 or newer on the 23 line):
   below that node dies loading qmd's database module, without a word, so the qmd scripts check the
   version first and say so in one line.
 - **The models** (about 2.4 GB) are downloaded only after the user agrees, by `qmd pull` with the
@@ -72,7 +78,8 @@ collections yourself: each of these steps needs the user's consent or writes out
   itself on the first query), and `qmd-refresh` runs `qmd update` but not `qmd embed`. Plain word
   search (`qmd search`, BM25) needs no models.
 - **The collections** of a project are added by `${CLAUDE_PLUGIN_ROOT}/bin/qmd-collections <profile>`
-  (worfy runs it when a project is connected and on its first-run screen): `<profile>-docs` (ADRs,
+  (worfy runs it when a project is connected and on its first-run screen, `qmd-install --yes <profile>`
+  after it installs qmd): `<profile>-docs` (ADRs,
   CONTEXT, HANDOFF and lessons from the profile's `docs.*` and `lessons`), `<profile>-tickets`
   (`.scratch/`) and `<profile>-memory` (Claude's memory of the project). In Full mode they are read
   from a git copy of the main branch (`~/.cache/qmd/<profile>-<branch>`), in Silent mode from the

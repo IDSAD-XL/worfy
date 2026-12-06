@@ -12,6 +12,7 @@ import { startStreaming, writeHeavyUser, type HeavyUser, type Streaming } from '
 import { catScript } from '../harness-node'
 import {
   cdpEvaluate,
+  checkedParts,
   CPU_SAMPLE_MS,
   cpuInMain,
   FRAMES_KNOWN_DIR,
@@ -22,14 +23,18 @@ import {
   frameNoiseDecision,
   frameStats,
   gpuStatusLine,
+  heapLine,
   judgeFrames,
   LIBRARY_RESULTS,
   libraryEvidence,
   libraryPictureHeight,
   librarySection,
+  memoryInMain,
+  memoryLine,
   NOISE_WINDOWS,
   noisePng,
   onTimeMs,
+  pressureOnMac,
   PROFILE_SAMPLE_US,
   profilesAttempt,
   RECORDED_FRAME_NOISE,
@@ -52,6 +57,7 @@ import {
   wheelToEnds,
   type CdpSend,
   type FrameStats,
+  type HeapNode,
   type InWindow,
   type MainBlock,
   type ProfileSeen,
@@ -495,9 +501,40 @@ test('renderer frames while a Session streams on the heavy-user fixture: p95, p9
     // Inside the measure only commands of the window's DevTools session: no Playwright page action, whose trace snapshot
     // of the whole list would land in the measured frames (frame-budget.ts, wheelToEnds).
     let wheeled = { down: 0, up: 0 }
+    // What the part allocates (worfy-polish ticket 229; frame-budget.ts, heapLine): the memory of each process before and
+    // after it, read in main, with the swap and the memory pressure of the machine (pressureOnMac), and on a retry the
+    // window's heap allocations sampled over its DevTools session. None is a check, nor a Playwright page action inside
+    // the measure.
+    console.info(memoryLine('before library', await app.evaluate(memoryInMain), pressureOnMac()))
+    const sampling = profilesAttempt(test.info().retry)
+      ? await cdp.session
+          .send('HeapProfiler.enable')
+          .then(() => cdp.session.send('HeapProfiler.startSampling'))
+          .then(
+            () => true,
+            (error: unknown) => {
+              console.info(`[frames] library heap: not sampled (${error instanceof Error ? error.message : String(error)})`)
+              return false
+            },
+          )
+      : false
     await measurePart('library', async () => {
       wheeled = await wheelToEnds(cdp.send, LIBRARY_LIST, { stepPx: WHEEL_STEP_PX, everyMs: WHEEL_EVERY_MS, maxSteps: LIBRARY_MAX_STEPS })
     })
+    if (sampling) {
+      const heap = await cdp.session.send('HeapProfiler.stopSampling').then(
+        ({ profile }) => profile.head as unknown as HeapNode,
+        (error: unknown) => {
+          console.info(`[frames] library heap: not read (${error instanceof Error ? error.message : String(error)})`)
+          return null
+        },
+      )
+      if (heap !== null) {
+        writeFileSync(test.info().outputPath('renderer-library.heapprofile'), JSON.stringify({ head: heap }))
+        console.info(heapLine('library', heap))
+      }
+    }
+    console.info(memoryLine('after library', await app.evaluate(memoryInMain), pressureOnMac()))
     console.info(`[frames] library: wheeled ${wheeled.down} steps down and ${wheeled.up} up, ${WHEEL_STEP_PX} px every ${WHEEL_EVERY_MS} ms`)
     console.info(`[frames] library: ${await library.locator('img').count()} pictures and ${await library.locator('video').count()} clips in the DOM after the scroll`)
     // A short scroll back keeps the pictures near the view (KEEP_MARGIN of Library.tsx, against the list that scrolls):
@@ -515,8 +552,12 @@ test('renderer frames while a Session streams on the heavy-user fixture: p95, p9
     expect(await library.locator('[data-frames-kept]').count(), 'the first tile keeps its picture over a short scroll back').toBe(1)
     expect(after, 'pictures mounted after a short scroll back').toBeGreaterThanOrEqual(before)
     expect(after, 'the tiles far from the view hold no picture').toBeLessThan(await tiles.count())
-    const intervals = parts.flatMap((part) => part.intervals)
-    const durationMs = parts.reduce((sum, part) => sum + part.durationMs, 0)
+    // The budget judges every part but the report-only ones (REPORT_ONLY_PARTS: `library`, by the owner's decision of
+    // 2026-12-06 until worfy-polish ticket 230); their lines above still print.
+    const judged = checkedParts(parts)
+    for (const part of parts.filter((each) => !judged.includes(each))) console.info(`[frames] ${part.name}: report-only, not judged (worfy-polish ticket 230)`)
+    const intervals = judged.flatMap((part) => part.intervals)
+    const durationMs = judged.reduce((sum, part) => sum + part.durationMs, 0)
     const written = await writer.stop()
     writer = undefined
 

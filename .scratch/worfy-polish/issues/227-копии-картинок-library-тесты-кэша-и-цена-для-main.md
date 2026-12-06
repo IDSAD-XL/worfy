@@ -116,3 +116,10 @@ main) локально не измерено — оценка reviewer-а 50–1
 
 Ещё mutant E — временная папка не удаляется — красный в двух test-ах `thumbnailResizer` (`expected [ 'worfy-thumbnail-…' ]
 to deeply equal []`).
+
+2026-12-07: в ветку влит `main` с 225 и 229 (#2751: закреплённые адреса `?v=`, `Cache-Control` копий
+`PICTURE_COPY_CACHE`, метка watchdog-а `protocol:images`). В `protocol.ts` слияние прошло без конфликта: остались оба
+поведения — асинхронный resizer 227 с типом копии и `renditionResponse(…, pinned)` из 229. Конфликты были только в
+импортах `evidence-image-protocol.test.ts` и в соседних describe в конце `image-protocol.test.ts`; оставлены оба. Resizer
+в test-ах кэша 229 переведён на форму `{ bytes, type }`. Unit- и contract-тесты затронутых модулей (8 файлов, 206
+test-ов), `pnpm typecheck` и `pnpm lint` — exit 0.

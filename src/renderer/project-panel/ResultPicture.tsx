@@ -67,12 +67,16 @@ export function ResultPicture({ projectId, result }: { projectId: string; result
   }
   const dark = image.darkPath === null ? null : evidenceFileAt(projectId, image.darkPath, image.commit)
   // A tile asks for a copy no wider than it shows (pictureAtWidth, worfy-polish ticket 225): main makes it once per
-  // file, and the window decodes some 500 × 300 pixels, not a whole screenshot of up to 8 MB.
+  // file, and the window decodes some 500 × 300 pixels, not a whole screenshot of up to 8 MB. The address pins the
+  // bytes, so the window keeps the copy and a tile shown again decodes and fetches nothing (worfy-polish ticket 229): a
+  // file of a commit by its commit; a file of the folder by its time (the newest of both themes' files, rules.ts), so
+  // a file written again is another address and an old copy is never shown.
+  const version = image.commit === null ? Date.parse(result.at) : null
   return (
     <picture className="w-results__picture" data-testid="result-picture">
-      {dark === null ? null : <source media={DARK_THEME} srcSet={pictureAtWidth(dark, TILE_PICTURE_WIDTH)} />}
+      {dark === null ? null : <source media={DARK_THEME} srcSet={pictureAtWidth(dark, TILE_PICTURE_WIDTH, version)} />}
       {/* Decoded off the main thread, so a scroll past large screenshots does not wait for them (worfy-polish ticket 225). */}
-      <img className="w-results__image" src={pictureAtWidth(src, TILE_PICTURE_WIDTH)} alt="" decoding="async" loading="lazy" onError={() => setBroken(true)} />
+      <img className="w-results__image" src={pictureAtWidth(src, TILE_PICTURE_WIDTH, version)} alt="" decoding="async" loading="lazy" onError={() => setBroken(true)} />
     </picture>
   )
 }
