@@ -309,3 +309,16 @@ Code: `test/e2e/frame-budget.spec.ts:469-500` · key lines: 471, 484, 485, 492, 
    - Строки: `src/renderer/results/Library.tsx:179-188`
    - Ответ: время в имени меняется раз в минуту; в `span` его обновляет маленький компонент с `useNow`, а сама плитка
      (`memo`) не перерисовывается.
+
+## 8. Что нашёл review и что осталось
+
+> VERIFIED: NARROW round 5 — merge of origin/main only (039ac76a4: #2738 image thumbnails, #2736 hover and links); no change to the ticket's code
+>
+> Head 643f4480f, merge of 675dda462 (round 4 VERIFIED, 2734-r4) and origin/main. Two conflicts, both resolved keeping each side:
+> 1. src/main/images/protocol.ts — header comment only: the branch's `?width=` paragraph stays; main's CSP wording ('self' and blob: for images) taken. No code line conflicted.
+> 2. src/renderer/results/Library.tsx — tile button: main's hover classes (w-hover-block w-hover-block--flush) taken; the branch's aria-labelledby on the minute-updated hidden name kept (main's aria-label used `now`, which the branch no longer passes to the tile).
+>
+> Implementer's commands on the merge head: 12 named unit+contract test files plus canvas image protocol, Projects and frame-budget tests — 371 passed, EXIT=0; pnpm typecheck EXIT=0; pnpm lint EXIT=0; story-check EXIT=0. The orchestrator re-read the combined diff of both files. CI on the head is the proof of the frame-budget Library part.
+>
+> Review depth: low — merge-only narrow check
+> Review tokens: not measured

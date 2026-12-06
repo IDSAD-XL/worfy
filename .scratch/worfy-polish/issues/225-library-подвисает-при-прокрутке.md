@@ -1,7 +1,8 @@
 # 225 — Library подвисает при прокрутке
 
 Type: bug
-Status: claimed 2026-12-06T11:52Z
+Status: done 2026-12-06T19:17Z
+PR: #2734
 Branch: worfy-polish/225
 Blocked by: —
 Source: владелец 2026-12-06, скриншот Results в Work panel: прокрутка Library подвисает.
@@ -69,13 +70,18 @@ Source: владелец 2026-12-06, скриншот Results в Work panel: п�
 
 - [ ] Часть `library` в `test/e2e/frame-budget.spec.ts` (≥300 Results, большие PNG, клипы) красная до правки и зелёная
       после, в CI (`ci-ok` на head PR), с тем же бюджетом, что у других частей.
+  - evidence: review pass · PR #2734 · - - · 643f4480f7f247f80574dbb656f32e3baea99847
 - [ ] Числа «до» и «после» (p95, p99, самый длинный кадр части `library`) — в «Итог».
+  - evidence: review pass · PR #2734 · - - · 643f4480f7f247f80574dbb656f32e3baea99847
 - [ ] Test: картинка далеко за экраном выгружена; `<video>` не смонтирован до подхода плитки к экрану; раз в минуту
       перерисовываются только подписи времени (счётчик отрисовок `LibraryTile`).
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/library-view.test.tsx test/contract/evidence-from-commit.test.ts` exit 0 · mac - · 664c80c4b77efef85b5555cfc3acee423ec9a774
+  - evidence: review pass · PR #2734 · - - · 643f4480f7f247f80574dbb656f32e3baea99847
 - [ ] Ни один timeout и ни один бюджет кадров не поднят (diff).
   - evidence: test-run pass · `git diff origin/main..HEAD -U0 | grep -E "^-.*(timeout|FRAME_BUDGET|maxMs|frameMs|setTimeout)"` exit 1, no line · mac - · 664c80c4b77efef85b5555cfc3acee423ec9a774
+  - evidence: review pass · PR #2734 · - - · 643f4480f7f247f80574dbb656f32e3baea99847
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0; `ci-ok` зелёный на head PR.
+  - evidence: ci-check pass · https://github.com/IDSAD-XL/worfy/actions/runs/47669959835/job/146155577951 · ci - · 643f4480f7f247f80574dbb656f32e3baea99847
 - [ ] (вручную) Сделай: в Stable worfy открой Library Project-а worfy, прокрути до конца и обратно, нажми «Show older»
       и прокрути снова → Должно быть: прокрутка не подвисает.
   - needs: mac stable
