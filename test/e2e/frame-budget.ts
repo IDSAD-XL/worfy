@@ -175,11 +175,10 @@ export function frameLine(name: string, stats: FrameStats, durationMs: number): 
 }
 
 /**
- * The parts of the streaming run whose frames are printed but not judged. `library` is report-only by the owner's
- * decision of 2026-12-06 until worfy-polish ticket 230: on the CI Mac runner its first second and a half has frames of
- * 400–700 ms with no script running and low CPU. Its lines, slow frames and memory still print.
+ * The parts of the streaming run whose frames are printed but not judged: none. `library` was report-only from
+ * 2026-12-06 until worfy-polish ticket 230 brought it back (its tiles near the view now take turns to mount).
  */
-export const REPORT_ONLY_PARTS: ReadonlySet<string> = new Set(['library'])
+export const REPORT_ONLY_PARTS: ReadonlySet<string> = new Set<string>()
 
 /** The parts the frame budget judges: every part but the report-only ones, in their order. */
 export function checkedParts<Part extends { name: string }>(parts: readonly Part[], reportOnly: ReadonlySet<string> = REPORT_ONLY_PARTS): Part[] {
@@ -416,6 +415,68 @@ export function stopFramesInWindow(): FramesTaken {
   if (state === undefined) return { intervals: [], slow: [] }
   state.on = false
   return { intervals: state.intervals, slow: state.slow }
+}
+
+// ── what mounts as Library opens (worfy-polish ticket 230) ──────────────────
+//
+// The long frames of part `library` fell in its first second and a half, as its tiles near the view mounted their
+// pictures. So the part tells how many <img> and <video> elements came into the list then and over the whole part.
+// Not a check: a line of the log.
+
+/** How long after its start the part counts what mounted as Library opening. */
+export const LIBRARY_OPENING_MS = 1_500
+
+/** The times, in ms from the start of the count, at which each <img> and each <video> came into the list. */
+export interface MountsTaken {
+  pictures: number[]
+  clips: number[]
+}
+
+/** The little of the window's DOM the count uses (the e2e code is typed without the DOM library). */
+type MountsNode = { nodeType: number; localName?: string; querySelectorAll?(selector: string): { length: number } }
+type MountsObserver = { observe(target: unknown, options: { childList: boolean; subtree: boolean }): void; disconnect(): void }
+type MountsPage = {
+  document: { querySelector(selector: string): unknown }
+  performance: { now(): number }
+  MutationObserver: new (callback: (records: { addedNodes: Iterable<MountsNode> }[]) => void) => MountsObserver
+  __worfyMounts?: MountsTaken & { observer: MountsObserver | null }
+}
+
+/** In the window: starts counting the <img> and <video> elements added under `selector`, with their times. */
+export function startMountsInWindow(selector: string): void {
+  const page = globalThis as unknown as MountsPage
+  const start = page.performance.now()
+  const state: MountsTaken & { observer: MountsObserver | null } = { pictures: [], clips: [], observer: null }
+  const list = page.document.querySelector(selector)
+  if (list !== null) {
+    state.observer = new page.MutationObserver((records) => {
+      const at = page.performance.now() - start
+      for (const record of records) {
+        for (const element of record.addedNodes) {
+          if (element.nodeType !== 1) continue
+          const count = (tag: 'img' | 'video'): number => (element.localName === tag ? 1 : 0) + (element.querySelectorAll?.(tag).length ?? 0)
+          for (let each = count('img'); each > 0; each -= 1) state.pictures.push(at)
+          for (let each = count('video'); each > 0; each -= 1) state.clips.push(at)
+        }
+      }
+    })
+    state.observer.observe(list, { childList: true, subtree: true })
+  }
+  page.__worfyMounts = state
+}
+
+/** In the window: stops the count startMountsInWindow began and answers it. */
+export function stopMountsInWindow(): MountsTaken {
+  const state = (globalThis as unknown as MountsPage).__worfyMounts
+  if (state === undefined) return { pictures: [], clips: [] }
+  state.observer?.disconnect()
+  return { pictures: state.pictures, clips: state.clips }
+}
+
+/** The line of what mounted in part `name`: in its first `openingMs`, and over the whole part. */
+export function mountLine(name: string, taken: MountsTaken, openingMs: number = LIBRARY_OPENING_MS): string {
+  const early = (times: number[]): number => times.filter((at) => at <= openingMs).length
+  return `[frames] ${name}: ${early(taken.pictures)} pictures and ${early(taken.clips)} clips mounted in the first ${openingMs / 1000} s of the part, ${taken.pictures.length} and ${taken.clips.length} over the whole part`
 }
 
 /**

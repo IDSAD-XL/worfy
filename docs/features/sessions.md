@@ -502,7 +502,9 @@ layer over the window, Esc closes it: the Results by day, the tiles of a day on 
 them (title, PR, Ticket); a filter (All, Cards, Prototypes, Screenshots — clips too —, Code stories) and a search by
 title, Ticket, PR, Session and a prototype's topic; each Result says its Ticket, PR and Session. It shows the 300 newest first, and "Show
 older" adds the next 300; a tile loads its picture only once it is near the view of the list, and drops it again once
-it is more than 1500 px of the list away, so a long scroll keeps only the pictures around the view. A tile shows a copy
+it is more than 1500 px of the list away, so a long scroll keeps only the pictures around the view. Tiles that come
+near together take turns: four pictures a frame, those in view first, and a clip's first frame one at a time when the
+window is idle, after the pictures. A tile shows a copy
 of its screenshot no wider than 480 pixels — a `.png`, `.jpg`, `.jpeg`, `.gif` or `.webp` alike — which worfy makes once
 per file, as a JPEG (a PNG when the picture has transparent pixels); on macOS the system's Quick Look scales a PNG
 outside the app's main process, so a new tile does not hold the app while it decodes a large screenshot. Opened, the

@@ -13,7 +13,9 @@
 //
 // A long scroll stays smooth (worfy-polish ticket 225): a tile mounts its picture — an <img>, a clip's <video> — only
 // while it is near the view of the list (useNear; two observers for the whole list, against the list that scrolls) and
-// drops it once it is far again, so the pictures in the DOM are the ones around the view, not every one scrolled past; a
+// drops it once it is far again, so the pictures in the DOM are the ones around the view, not every one scrolled past.
+// The tiles that come near together take turns (worfy-polish ticket 230): a few pictures per frame, those in view
+// first, and the clips' <video> one at a time in idle time, so opening Library does not decode them all in one frame; a
 // tile and a row are drawn again only when their Result changes (memo, one `open` for all of them), and one clock of the
 // minute (useMinute) redraws only the times and the day titles (Age, DayTitle, the names a screen reader hears), not
 // the list. The tiles far from the view are not laid out or painted (library.css,
@@ -58,34 +60,104 @@ const LOAD_MARGIN = '200px'
  */
 const KEEP_MARGIN = '1500px'
 
-/** Tells a tile whether it is near the view of the list, until the returned function stops it. */
-type WatchNear = (element: Element, onNear: (near: boolean) => void) => () => void
+/**
+ * How many tiles mount their picture in one animation frame (worfy-polish ticket 230). On the CI Mac runner Library
+ * opened with some 44 pictures mounting at once, and its first frames waited 400–700 ms on their decode and upload with
+ * no script running: a few per frame spread that work over the frames that follow.
+ */
+export const MOUNT_PER_FRAME = 4
+
+/** What a tile mounts: a picture (an <img>, a drawn tile, a placeholder) or a clip's <video>. */
+type Mount = 'picture' | 'clip'
+
+/** Tells a tile whether it may show its picture, until the returned function stops it. */
+type WatchNear = (element: Element, mount: Mount, onNear: (near: boolean) => void) => () => void
+
+/** How far an element is from the view of `root`, in pixels: 0 when any of it is in view. */
+function distanceFromView(root: Element, element: Element): number {
+  const view = root.getBoundingClientRect()
+  const box = element.getBoundingClientRect()
+  return box.bottom < view.top ? view.top - box.bottom : box.top > view.bottom ? box.top - view.bottom : 0
+}
 
 /**
  * Two observers for the whole list, against the element that scrolls (`root`): an element is near once it comes within
  * LOAD_MARGIN of the list's view, and far again once it is more than KEEP_MARGIN away. The root is the list, not the
  * window: an element scrolled out of the list is clipped by it, so a margin of the window would never reach it.
+ *
+ * A tile that comes near does not mount its picture at once (worfy-polish ticket 230): it waits its turn. Each animation
+ * frame lets MOUNT_PER_FRAME pictures in, those in the list's view first, then the nearest. A clip's <video> starts a
+ * media pipeline, so a clip is let in only in idle time, one per frame, once no picture waits. A tile that goes out of
+ * LOAD_MARGIN before its turn stops waiting, and waits again when it comes back.
  */
 function watchNearIn(root: Element): { watch: WatchNear; stop: () => void } {
-  const listeners = new Map<Element, (near: boolean) => void>()
+  const listeners = new Map<Element, { mount: Mount; onNear: (near: boolean) => void }>()
+  const waiting = new Set<Element>()
+  // The tiles let in and not yet far: one that comes back within LOAD_MARGIN still shows its picture, so it takes no turn.
+  const shown = new Set<Element>()
+  let frame: number | undefined
+  let idle: number | undefined
+  const nearest = (mount: Mount): Element[] =>
+    [...waiting]
+      .filter((element) => listeners.get(element)?.mount === mount)
+      .map((element) => ({ element, distance: distanceFromView(root, element) }))
+      .sort((a, b) => a.distance - b.distance)
+      .map((each) => each.element)
+  const letIn = (element: Element): void => {
+    waiting.delete(element)
+    shown.add(element)
+    listeners.get(element)?.onNear(true)
+  }
+  const nextFrame = (): void => {
+    if (frame !== undefined || idle !== undefined || waiting.size === 0) return
+    frame = requestAnimationFrame(onFrame)
+  }
+  function onFrame(): void {
+    frame = undefined
+    const pictures = nearest('picture')
+    for (const element of pictures.slice(0, MOUNT_PER_FRAME)) letIn(element)
+    if (pictures.length > MOUNT_PER_FRAME) nextFrame()
+    else if (waiting.size > 0) idle = whenIdle(onIdle)
+  }
+  function onIdle(): void {
+    idle = undefined
+    // A picture that came near meanwhile goes first; a clip waits for the frame after it.
+    if (nearest('picture').length === 0) {
+      const clip = nearest('clip')[0]
+      if (clip !== undefined) letIn(clip)
+    }
+    nextFrame()
+  }
   const load = new IntersectionObserver(
     (entries) => {
-      for (const entry of entries) if (entry.isIntersecting) listeners.get(entry.target)?.(true)
+      for (const entry of entries) {
+        if (!listeners.has(entry.target) || shown.has(entry.target)) continue
+        if (entry.isIntersecting) waiting.add(entry.target)
+        else waiting.delete(entry.target)
+      }
+      nextFrame()
     },
     { root, rootMargin: LOAD_MARGIN },
   )
   const keep = new IntersectionObserver(
     (entries) => {
-      for (const entry of entries) if (!entry.isIntersecting) listeners.get(entry.target)?.(false)
+      for (const entry of entries) {
+        if (entry.isIntersecting) continue
+        waiting.delete(entry.target)
+        shown.delete(entry.target)
+        listeners.get(entry.target)?.onNear(false)
+      }
     },
     { root, rootMargin: KEEP_MARGIN },
   )
-  const watch: WatchNear = (element, onNear) => {
-    listeners.set(element, onNear)
+  const watch: WatchNear = (element, mount, onNear) => {
+    listeners.set(element, { mount, onNear })
     load.observe(element)
     keep.observe(element)
     return () => {
       listeners.delete(element)
+      waiting.delete(element)
+      shown.delete(element)
       load.unobserve(element)
       keep.unobserve(element)
     }
@@ -95,22 +167,39 @@ function watchNearIn(root: Element): { watch: WatchNear; stop: () => void } {
     stop: () => {
       load.disconnect()
       keep.disconnect()
+      waiting.clear()
+      shown.clear()
+      if (frame !== undefined) cancelAnimationFrame(frame)
+      if (idle !== undefined) cancelWhenIdle(idle)
     },
   }
+}
+
+/** Calls `callback` once the window is idle; where there is no requestIdleCallback, on the next animation frame. */
+function whenIdle(callback: () => void): number {
+  return typeof requestIdleCallback === 'function' ? requestIdleCallback(callback) : requestAnimationFrame(callback)
+}
+
+function cancelWhenIdle(handle: number): void {
+  if (typeof cancelIdleCallback === 'function') cancelIdleCallback(handle)
+  else cancelAnimationFrame(handle)
 }
 
 /** The watch of the list a tile is in; null until the list is on screen, and where there is no IntersectionObserver. */
 const NearContext = createContext<WatchNear | null>(null)
 
-/** Whether the element is near the view of its list (watchNearIn). Always true where the engine has no IntersectionObserver. */
-function useNear(ref: RefObject<HTMLElement | null>): boolean {
+/**
+ * Whether the element is near the view of its list and its turn to mount `mount` has come (watchNearIn). Always true
+ * where the engine has no IntersectionObserver.
+ */
+function useNear(ref: RefObject<HTMLElement | null>, mount: Mount): boolean {
   const watch = useContext(NearContext)
   const [near, setNear] = useState(() => typeof IntersectionObserver !== 'function')
   useEffect(() => {
     const element = ref.current
     if (element === null || watch === null) return
-    return watch(element, setNear)
-  }, [ref, watch])
+    return watch(element, mount, setNear)
+  }, [ref, watch, mount])
   return near
 }
 
@@ -167,9 +256,11 @@ type OpenOne = (result: Result) => void
 
 const LibraryTile = memo(function LibraryTile({ projectId, tile, onOpen }: { projectId: string; tile: ResultTile; onOpen: OpenOne }) {
   const ref = useRef<HTMLButtonElement>(null)
-  const near = useNear(ref)
-  const nameId = useId()
   const { result, more } = tile
+  // A clip with its file shows the first frame in a <video>, which waits for idle time; a clip without one shows a
+  // drawn tile or a placeholder, as a picture does.
+  const near = useNear(ref, result.kind === 'clip' && result.image.status === 'evidence' ? 'clip' : 'picture')
+  const nameId = useId()
   const origin = originOf(result)
   return (
     <button

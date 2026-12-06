@@ -16,7 +16,7 @@ import type { WorkflowModel } from '../../src/shared/workflow/types'
 import { buildCommands, type CommandContext } from '../../src/renderer/palette/commands'
 import { ResultsList } from '../../src/renderer/project-panel/Results'
 import { useResultLists } from '../../src/renderer/project-panel/results-store'
-import { LibraryHost, LibraryView } from '../../src/renderer/results/Library'
+import { LibraryHost, LibraryView, MOUNT_PER_FRAME } from '../../src/renderer/results/Library'
 import { closeLibrary, openLibrary, useLibrary } from '../../src/renderer/results/library-store'
 
 // The picture of a tile, counted (worfy-polish ticket 225): a tile draws its picture every time it is drawn itself, so
@@ -100,6 +100,9 @@ function story(name: string, msAgo: number, pr = 31): Result {
 let list: Result[] = []
 let asked: { channel: string; input: unknown }[] = []
 let observed: { element: Element; callback: IntersectionObserverCallback; observer: IntersectionObserver; options: IntersectionObserverInit | undefined }[] = []
+// The window's animation frames and idle time, run by hand (worfy-polish ticket 230: the tiles near the view take turns
+// to mount their pictures, a few per frame, and the clips in idle time).
+let turns = { next: 0, frames: new Map<number, () => void>(), idles: new Map<number, () => void>() }
 
 beforeEach(() => {
   vi.useFakeTimers({ toFake: ['Date'] })
@@ -107,6 +110,19 @@ beforeEach(() => {
   list = []
   asked = []
   observed = []
+  turns = { next: 0, frames: new Map(), idles: new Map() }
+  vi.stubGlobal('requestAnimationFrame', (callback: FrameRequestCallback) => {
+    turns.next += 1
+    turns.frames.set(turns.next, () => callback(0))
+    return turns.next
+  })
+  vi.stubGlobal('cancelAnimationFrame', (handle: number) => turns.frames.delete(handle))
+  vi.stubGlobal('requestIdleCallback', (callback: IdleRequestCallback) => {
+    turns.next += 1
+    turns.idles.set(turns.next, () => callback({ didTimeout: false, timeRemaining: () => 50 }))
+    return turns.next
+  })
+  vi.stubGlobal('cancelIdleCallback', (handle: number) => turns.idles.delete(handle))
   ;(globalThis as { worfy?: WorfyBridge }).worfy = {
     invoke: (channel: string, input: unknown) => {
       asked.push({ channel, input })
@@ -155,12 +171,53 @@ async function settle() {
   })
 }
 
-/** Brings the tile of Result `id` into view, as the observer would on a scroll. */
-function scrollIntoView(id: string) {
+/** Runs the animation frames asked for so far; answers how many ran. */
+function runFrame(): number {
+  const due = [...turns.frames.values()]
+  turns.frames.clear()
+  act(() => {
+    for (const each of due) each()
+  })
+  return due.length
+}
+
+/** Runs the idle callbacks asked for so far; answers how many ran. */
+function runIdle(): number {
+  const due = [...turns.idles.values()]
+  turns.idles.clear()
+  act(() => {
+    for (const each of due) each()
+  })
+  return due.length
+}
+
+/** Runs frames and idle time until nothing waits for either. */
+function runTurns() {
+  for (let round = 0; round < 100; round += 1) if (runFrame() + runIdle() === 0) return
+  throw new Error('the frames never stop asking for more')
+}
+
+/** Brings the tile of Result `id` into view, as the observer would on a scroll, and by default lets its turn come. */
+function scrollIntoView(id: string, { turns: run = true }: { turns?: boolean } = {}) {
   const tile = screen.getAllByTestId('library-tile').find((each) => each.getAttribute('data-result') === id)!
   act(() => {
     for (const each of observed.filter((entry) => tile.contains(entry.element) || entry.element === tile)) {
       each.callback([{ isIntersecting: true, target: each.element } as unknown as IntersectionObserverEntry], each.observer)
+    }
+  })
+  if (run) runTurns()
+}
+
+/** Every tile comes near at once, as both observers report as Library opens: one callback each with every tile. */
+function openNearAll() {
+  const observers = [...new Set(observed.map((each) => each.observer))]
+  act(() => {
+    for (const observer of observers) {
+      const watched = observed.filter((each) => each.observer === observer)
+      watched[0]!.callback(
+        watched.map((each) => ({ isIntersecting: true, target: each.element }) as unknown as IntersectionObserverEntry),
+        observer,
+      )
     }
   })
 }
@@ -525,5 +582,105 @@ describe('Library: a long scroll', () => {
     expect(screen.getByRole('button', { name: 'Code story, Story a, 21 min ago, demo-cart 04 · #2692' })).toBe(storyRows()[0])
     expect(within(storyRows()[0]!).getByText('21 min ago').tagName).toBe('TIME')
     expect(pictures.drawn, 'tiles drawn again by the minute').toBe(drawn)
+  })
+})
+
+// ── Opening Library with many tiles near the view (worfy-polish ticket 230): on the CI Mac runner some 44 pictures
+// mounted in one frame, and the first frames waited 400–700 ms on their decode and upload. ─────────────────────────
+
+describe('Library: the tiles near the view take turns to mount', () => {
+  /** The ids of the tiles that hold an <img>, in the list's order. */
+  const withImage = () => libraryTiles().filter((tile) => tile.querySelector('img') !== null).map((tile) => tile.getAttribute('data-result'))
+
+  /**
+   * Lays the list out by hand (jsdom lays out nothing): its view is 0–350 px, tile `index` is at 100 px × (count − 1 −
+   * index), so the last tiles of the list are the ones in view and the first ones are below it.
+   */
+  function layOut(count: number) {
+    vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
+      const index = libraryTiles().indexOf(this)
+      const top = index === -1 ? 0 : 100 * (count - 1 - index)
+      const bottom = index === -1 ? 350 : top + 90
+      return { top, bottom, left: 0, right: 100, width: 100, height: bottom - top, x: 0, y: top, toJSON: () => ({}) }
+    })
+  }
+
+  it(`as Library opens, a frame mounts ${MOUNT_PER_FRAME} pictures, those in view first; the rest follow in the next frames and none is left out`, () => {
+    const shots = Array.from({ length: 10 }, (_, index) => screenshot(`s${index}`, (index + 1) * MINUTE, index + 1))
+    mountLibrary(shots)
+    layOut(shots.length)
+    openNearAll()
+    expect(document.querySelectorAll('img'), 'pictures mounted before the first frame').toHaveLength(0)
+    runFrame()
+    // Tiles 6–9 are at 300, 200, 100 and 0 px: in the view of 0–350 px.
+    expect(withImage()).toEqual(shots.slice(6).map((each) => each.id))
+    runFrame()
+    expect(document.querySelectorAll('img')).toHaveLength(2 * MOUNT_PER_FRAME)
+    expect(withImage()).toEqual(shots.slice(2).map((each) => each.id))
+    runTurns()
+    expect(withImage()).toEqual(shots.map((each) => each.id))
+    expect(turns.frames.size + turns.idles.size, 'callbacks left once every tile mounted').toBe(0)
+  })
+
+  it('a clip mounts no <video> until idle time, after the pictures, one at a time; it keeps preload="metadata" for its first frame', () => {
+    const results = [clip('c1', MINUTE, 1), screenshot('s1', 2 * MINUTE, 2), clip('c2', 3 * MINUTE, 3), screenshot('s2', 4 * MINUTE, 4)]
+    mountLibrary(results)
+    openNearAll()
+    runFrame()
+    expect(document.querySelectorAll('img')).toHaveLength(2)
+    expect(document.querySelectorAll('video'), 'clips mounted with the pictures').toHaveLength(0)
+    expect(runFrame(), 'a frame asked for while only clips wait').toBe(0)
+    runIdle()
+    expect(document.querySelectorAll('video')).toHaveLength(1)
+    expect(runIdle(), 'a second clip in the same idle time').toBe(0)
+    runFrame()
+    runIdle()
+    expect(document.querySelectorAll('video')).toHaveLength(2)
+    expect(document.querySelector('video')!.getAttribute('preload')).toBe('metadata')
+  })
+
+  it('a picture that comes near while a clip waits goes first', () => {
+    mountLibrary([clip('c1', MINUTE, 1), screenshot('s1', 2 * MINUTE, 2)])
+    scrollIntoView('clip:worfy-results/evidence/c1.webm', { turns: false })
+    runFrame()
+    scrollIntoView('screenshot:worfy-results/evidence/s1.png', { turns: false })
+    runIdle()
+    expect(document.querySelectorAll('video'), 'the clip let in before the picture').toHaveLength(0)
+    runFrame()
+    expect(document.querySelectorAll('img')).toHaveLength(1)
+    runTurns()
+    expect(document.querySelectorAll('video')).toHaveLength(1)
+  })
+
+  it('a tile that goes out of the margin before its turn does not mount; it does once it comes back', () => {
+    mountLibrary([screenshot('s1', MINUTE, 1)])
+    scrollIntoView('screenshot:worfy-results/evidence/s1.png', { turns: false })
+    const tile = libraryTiles()[0]!
+    const load = observed.find((each) => each.element === tile && each.options?.rootMargin === '200px')!
+    act(() => load.callback([{ isIntersecting: false, target: tile } as unknown as IntersectionObserverEntry], load.observer))
+    runTurns()
+    expect(document.querySelectorAll('img')).toHaveLength(0)
+    scrollIntoView('screenshot:worfy-results/evidence/s1.png')
+    expect(document.querySelectorAll('img')).toHaveLength(1)
+  })
+
+  it('a tile that still shows its picture takes no turn when it comes back within the margin', () => {
+    mountLibrary([screenshot('s1', MINUTE, 1)])
+    scrollIntoView('screenshot:worfy-results/evidence/s1.png')
+    const tile = libraryTiles()[0]!
+    const load = observed.find((each) => each.element === tile && each.options?.rootMargin === '200px')!
+    for (const isIntersecting of [false, true]) {
+      act(() => load.callback([{ isIntersecting, target: tile } as unknown as IntersectionObserverEntry], load.observer))
+    }
+    expect(turns.frames.size, 'a frame asked for a picture already shown').toBe(0)
+    expect(document.querySelectorAll('img')).toHaveLength(1)
+  })
+
+  it('Library closed while tiles wait leaves no frame or idle callback behind', () => {
+    mountLibrary([screenshot('s1', MINUTE, 1), clip('c1', 2 * MINUTE, 2)])
+    openNearAll()
+    expect(turns.frames.size).toBe(1)
+    cleanup()
+    expect(turns.frames.size + turns.idles.size).toBe(0)
   })
 })

@@ -1,7 +1,8 @@
 # 230 — Library в бюджете кадров на CI Mac: вернуть часть `library` в проверку
 
 Type: task
-Status: open
+Status: claimed 2026-12-06T23:29Z
+Branch: worfy-polish/230
 Blocked by: None
 Source: owner decision 2026-12-06 (а) on #2751
 
