@@ -92,6 +92,12 @@ describe('the menu of a Binding made by hand', () => {
     expect(screen.queryByTestId('binding-menu')).toBeNull()
   })
 
+  it('its item brings neither a class nor an inline look: it takes the kit’s item of menu.css, as every menu does (worfy-polish 222)', async () => {
+    await openMenu()
+    const item = screen.getByRole('menuitem', { name: 'Remove binding' })
+    expect([item.getAttribute('class'), item.getAttribute('style')]).toEqual([null, null])
+  })
+
   it('with no window over it, Escape closes the menu', async () => {
     await openMenu()
     const event = new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })

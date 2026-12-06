@@ -904,6 +904,9 @@ Terminal included.
 - A block a click acts on (a tile of Results, a tab of the Project panel, a row of In work) shows the veil inside a
   rounded box with room around its content. A text link («Open Ticket», «View all», «← Work») shows no veil: under the
   pointer and on keyboard focus it is underlined, and keyboard focus draws the same accent ring.
+- Every item of a menu is a row with room on its sides and the veil in a rounded box; a menu with a look of its own
+  keeps it. An inactive item is muted, and the reason it does nothing, where a menu gives one, is small text under its
+  name («+» → Pin a Card of the Project panel in a window of a Linked machine).
 
 #### macOS
 

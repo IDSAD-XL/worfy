@@ -15,6 +15,7 @@ import type { WorfyBridge } from '../../src/shared/ipc/channels'
 import { PIN_ON_OWN_MACHINE } from '../../src/shared/ipc/pinned-card'
 import type { Result } from '../../src/shared/results/result'
 import { defaultAppSettings } from '../../src/shared/settings/app-settings'
+import { axeViolations } from './jsdom-axe'
 
 vi.mock('../../src/renderer/settings/useAppSettings', () => ({
   useAppSettings: (select?: (settings: ReturnType<typeof defaultAppSettings>) => unknown) => (select ? select(defaultAppSettings()) : defaultAppSettings()),
@@ -258,6 +259,31 @@ describe('«+» of the panel', () => {
     expect(asked.filter(({ channel }) => channel === 'pinnedCard.set')).toEqual([])
     expect(tabNames()).toEqual(['Work', 'Context', 'Session'])
   })
+
+  it('the keys work on it (worfy-polish 222): the arrows, Home and End move, Enter chooses, Esc closes and gives the focus back to «+»', async () => {
+    await mount()
+    const plus = screen.getByRole('button', { name: 'Add to the Project panel' })
+    const menu = await openPlus()
+    expect(await axeViolations(menu)).toEqual([])
+    const focused = () => document.activeElement?.textContent
+    expect(focused()).toBe('Scheduled tasks')
+    fireEvent.keyDown(document.activeElement!, { key: 'ArrowDown' })
+    expect(focused()).toBe('Pin a Card')
+    fireEvent.keyDown(document.activeElement!, { key: 'Home' })
+    expect(focused()).toBe('Scheduled tasks')
+    fireEvent.keyDown(document.activeElement!, { key: 'End' })
+    expect(focused()).toBe('Pin a Card')
+    fireEvent.keyDown(document.activeElement!, { key: 'Escape' })
+    await settle()
+    expect(screen.queryByRole('menu', { name: 'Add to the Project panel' })).toBeNull()
+    expect(document.activeElement).toBe(plus)
+
+    await openPlus()
+    fireEvent.keyDown(document.activeElement!, { key: 'Enter' })
+    await settle()
+    expect(screen.queryByRole('menu', { name: 'Add to the Project panel' })).toBeNull()
+    expect(useNavigation.getState().view).toBe('schedules')
+  })
 })
 
 describe('a window of a Linked machine', () => {
@@ -273,7 +299,13 @@ describe('a window of a Linked machine', () => {
 
     const item = within(await openPlus()).getByRole('menuitem', { name: /Pin a Card/ })
     expect(item.getAttribute('aria-disabled')).toBe('true')
-    expect(within(item).getByTestId('pin-a-card-refused').textContent).toBe(PIN_ON_OWN_MACHINE)
+    const reason = within(item).getByTestId('pin-a-card-refused')
+    expect(reason.textContent).toBe(PIN_ON_OWN_MACHINE)
+    // The kit's note under the name of an inactive item (theme/kit/menu.css), not a look of the panel's own; the item
+    // itself brings no class, so it takes the kit's row; axe finds nothing in the menu with it.
+    expect(reason.className).toBe('w-kit-menu__note')
+    expect(item.hasAttribute('class')).toBe(false)
+    expect(await axeViolations(screen.getByRole('menu', { name: 'Add to the Project panel' }))).toEqual([])
     fireEvent.click(item)
     await settle()
     expect(screen.queryByTestId('pin-chooser')).toBeNull()
