@@ -533,9 +533,10 @@ async function autopilotProject(name, task, log) {
 /**
  * A node program that clears the folder named by its argument but its working folder `cwd`: the HOME of
  * the container of a chain run between two stages, so the next stage finds no transcript, login state
- * or memory of the one before. It runs inside the container, as the user whose files they are.
+ * or memory of the one before. It runs inside the container, as the user whose files they are. It
+ * removes with `rm` of node:fs/promises, which does not go through a junction (test/unit/no-rmsync.test.ts).
  */
-const CLEAR_HOME = "const fs = require('node:fs'), path = require('node:path'); for (const name of fs.readdirSync(process.argv[1])) if (name !== 'cwd') fs.rmSync(path.join(process.argv[1], name), { recursive: true, force: true })"
+const CLEAR_HOME = "const fs = require('node:fs'), { rm } = require('node:fs/promises'), path = require('node:path'); const home = process.argv[1]; Promise.all(fs.readdirSync(home).filter((name) => name !== 'cwd').map((name) => rm(path.join(home, name), { recursive: true, force: true }))).catch((error) => { console.error(String(error)); process.exitCode = 1 })"
 
 /** Copies the working folder `from` to `to` on this machine: folders, files, links as links; a socket, a pipe or a device is left out. */
 function keepFolder(from, to) {
