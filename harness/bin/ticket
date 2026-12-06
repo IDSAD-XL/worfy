@@ -1175,7 +1175,10 @@ function migrate() {
         `migrate: ${changes.length} files to change, ${skippedNew} already in the new format, ${skippedNone} without Status${dryRun ? " (-n: nothing written)" : ""}`,
     )
     if (noWaits.length) {
-        console.log(`blocked without Waits: ${noWaits.length} — set it with: ticket block <epic> <NN> --waits <owner|team|agent|machine>`)
+        console.log(
+            `blocked without Waits: ${noWaits.length} — set it with: ticket block <epic> <NN> --waits <team|agent|machine>, ` +
+                `or --waits owner with --question "…?" (and --option lines) or --action "…"; a ticket that waits for a release or a date keeps no Waits`,
+        )
         for (const l of noWaits) console.log(l)
     }
     if (!dryRun) for (const c of changes) writeTicket(c.target, { ...c.doc, lines: c.after })

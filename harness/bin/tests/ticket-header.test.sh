@@ -121,6 +121,8 @@ printf '\357\273\277# 10 — CRLF and BOM\r\n\r\nStatus: done 2026-08-23\r\nPR: 
     && ok "migrate keeps BOM and CRLF" || bad "10-crlf.md: $(od -c "$E/10-crlf.md" | head -5)"
 [[ "$out" == *"blocked without Waits:"*"ep/issues/04-russian.md"*"ep/issues/06-semicolon.md"* ]] \
     && ok "migrate lists the blocked tickets without Waits" || bad "no Waits list: $out"
+[[ "$out" == *'or --waits owner with --question "…?" (and --option lines) or --action "…"'* ]] \
+    && ok "migrate's hint names --question and --action for --waits owner" || bad "migrate hint: $out"
 [[ "$out" == *"07-note.md"*"note dropped: отчёт —"*"решение владельца — в «Итог»"* ]] \
     && ok "migrate names the note it dropped from a done line" || bad "no dropped note: $out"
 out="$(tk migrate --epic ep 2>&1)"; rc=$?
@@ -243,6 +245,17 @@ if grep -Eqx "Status: open $NOW" "$Q/01-asks.md" && ! grep -Eq '^(Blocked reason
 else bad "open qa 01:"; cat "$Q/01-asks.md"; fi
 got="$(json | jq -c '.tickets[] | select(.epic == "qa" and .num == 1) | [has("question"), has("options"), has("action")]')"
 [ "$got" = '[false,false,false]' ] && ok "epic-status --json: a ticket with none of them keeps the old object" || bad "epic-status keys: $got"
+# Where the Options: list ends: at the first line that is not `- …`. A paragraph, a body list and the `- [ ]` items of
+# the done section after it are not options; a Question: line of the body is not the ticket's question.
+printf '%s\n' '# 02 — options end' '' 'Type: task' 'Status: blocked 2026-12-06T10:00Z' 'Blocked reason: two stores fit' 'Waits: owner' \
+    'Question: Which store keeps the disputes?' 'Options:' '- Postgres (recommended)' '- SQLite' '' 'A plain paragraph.' '- a body list item' \
+    '' '## Done when' '' '- [ ] the store is chosen' '- [ ] (manual) the owner looks' 'Question: Not the header question?' >"$Q/02-end.md"
+printf '%s\n' '# 03 — body question' '' 'Type: task' 'Status: blocked 2026-12-06T10:00Z' 'Blocked reason: the keys' 'Waits: owner' \
+    'Action: Put the test keys into the vault' 'Blocked by: —' '' '## What happens' '' 'Question: Is this the question?' 'Options:' '- No' >"$Q/03-body.md"
+got="$(json | jq -c '[.tickets[] | select(.epic == "qa" and (.num == 2 or .num == 3)) | [.question, .options, .action]]')"
+[ "$got" = '[["Which store keeps the disputes?",["Postgres (recommended)","SQLite"],null],[null,[],"Put the test keys into the vault"]]' ] \
+    && ok "epic-status --json: Options: ends at the first line that is not '- …'; Question: and Options: of the body are not the header's" \
+    || bad "epic-status options end: $got"
 
 tk claim ep 04 --branch ep/04 >/dev/null 2>&1
 if grep -Eqx "Status: claimed $NOW" "$E/04-russian.md" && ! grep -Eq '^(Blocked reason|Waits|Question|Options|Action):' "$E/04-russian.md" && grep -qx 'Branch: ep/04' "$E/04-russian.md"; then

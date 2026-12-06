@@ -658,6 +658,39 @@ describe('a Ticket that waits: Question, Action, the old Answer, and Waiting', (
     ])
   })
 
+  it('the recommended mark follows the option that carries it, not the first; on a read-only screen an option and Done send nothing and say why', async () => {
+    screenState.readOnly = READ_ONLY
+    screenState.model = modelWith([{ ...QUESTION, options: ['The Project', 'The data folder (recommended)', 'Neither'] }, ACTION])
+    await mount([formAsk(4, 'question', LONG), formAsk(5, 'action', ACTION.action)])
+    const options = within(lineOf('ticket:worfy-memory/04:answer')).getAllByTestId('ticket-option')
+    expect(options.map((each) => each.getAttribute('data-recommended'))).toEqual(['false', 'true', 'false'])
+    await click(options[1]!)
+    expect(options[1]!.getAttribute('aria-disabled')).toBe('true')
+    expect(options[1]!.getAttribute('aria-description')).toBe(READ_ONLY)
+    await click(within(lineOf('ticket:worfy-memory/05:answer')).getAllByRole('button')[0]!)
+    const done = screen.getByTestId('ticket-action-done')
+    expect(done.getAttribute('aria-disabled')).toBe('true')
+    expect(done.getAttribute('aria-description')).toBe(READ_ONLY)
+    await click(done)
+    expect(sent('agent.send')).toEqual([])
+    expect(sent('asks.answerSent')).toEqual([])
+  })
+
+  it('Details opens in the panel and leaves the Canvas alone; Open Ticket is what leads to the Canvas', async () => {
+    answers['tickets.read'] = () => ({ path: '/repos/alpha/.scratch/worfy-memory/issues/04-index.md', relative: '.scratch/worfy-memory/issues/04-index.md', text: TICKET_FILE })
+    screenState.model = modelWith([QUESTION])
+    const opened: unknown[] = []
+    const actions = { openTicket: (ticket: unknown) => void opened.push(ticket), openSession: () => undefined, openPullRequests: () => undefined, openAcceptance: () => undefined, openSchedules: () => undefined, openOrchestrator: () => undefined, showOrchestratorCard: () => undefined, startAgain: () => undefined }
+    const { NeedsYouList } = await import('../../src/renderer/project-panel/NeedsYou')
+    render(<NeedsYouList projectId="alpha" asks={[formAsk(4, 'question', LONG)]} revision={1} orchestrator={ORCHESTRATOR} orchestratorIds={new Set([ORCHESTRATOR])} actions={actions} />)
+    await settle()
+    await click(screen.getByRole('button', { name: 'Details' }))
+    expect(screen.getByTestId('ticket-details')).toBeTruthy()
+    expect(opened).toEqual([])
+    await click(screen.getByRole('button', { name: 'Open Ticket' }))
+    expect(opened).toEqual([{ kind: 'ticket', epic: 'worfy-memory', num: 4 }])
+  })
+
   it('no Waiting Ticket: no section', async () => {
     screenState.model = modelWith([QUESTION])
     render(<Waiting projectId="alpha" nodeId="orch" sessionId={ORCHESTRATOR} openDetail={() => undefined} />)

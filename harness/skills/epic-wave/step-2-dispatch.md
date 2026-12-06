@@ -18,15 +18,15 @@ report came, or it was stopped), so nothing else writes in its worktree —
 `--question "<the question, whole>?" --option "<option> (recommended)" --option "<option>"` or
 `--action "<what to do, and where>"`; `<reason>` names what holds the ticket (the issue, the
 decision). Without `--question` or `--action` the block is refused. A ticket that waits for a
-release, a date or the owner's later word and asks nothing now is blocked without `--waits`.
+release, a date or the owner's later word and asks nothing now is blocked without `--waits`;
+worfy Autopilot ends its epic on it as on `Waits: owner`, and a run over a queue goes on.
 It does not stay `claimed`: worfy Autopilot counts a `claimed` ticket as stuck and spends its
 continuations on it, while a `blocked` ticket with `Waits: owner` shows as waiting for the owner.
-The rest is that of any other
-block: a line in the state file's list of what waits for the owner, a `blocked` row in the wave
-report (section 5), and the same `ticket block` in the documents PR (section 4, item 4). Once the
-owner answers, the ticket is claimed again and goes on in the wave. A ticket whose PR waits for
-People in the Pipeline (`human-review`, `awaiting-merge`, section 0) stays `claimed`: this rule
-does not cover it.
+The rest is that of any other block: a line in the state file's list of what waits for the owner,
+a `blocked` row in the wave report (section 5), and the same `ticket block` in the documents PR
+(section 4, item 4). Once the owner answers, the ticket is claimed again and goes on in the wave.
+A ticket whose PR waits for People in the Pipeline (`human-review`, `awaiting-merge`, section 0)
+stays `claimed`: this rule does not cover it.
 
 **Where the owner-stop status is written.** worfy reads the main branch with the committed ticket
 branch of each worktree laid over it, and a branch never undoes `blocked` or `done` of the main

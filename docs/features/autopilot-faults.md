@@ -264,7 +264,8 @@ after the turn (`wave-unfinished`), and the next ready Wave being the same set o
    message says instead: `Run it from any directory, with no commit: in Silent mode the status goes straight into the
    Workflow folder.` worfy writes no `Status:` itself: only the Orchestrator runs the
    command. A Ticket with `Waits: owner` waits for the owner, so the other Tickets of the Epic go on in the next Waves, and once
-   nothing is ready the Epic ends with `waits-owner` and a run over a queue goes on to the next Epic.
+   nothing is ready the Epic ends with `waits-owner` and a run over a queue goes on to the next Epic. A Ticket blocked with no
+   `Waits:` line (it waits for a release, a date or the owner's later word) ends its Epic the same way.
 3. **Stop.** If the Ticket is still in work after that turn, the run stops with the old reason, `wave-unfinished` or
    `no-progress`.
 
@@ -288,7 +289,7 @@ and the blocked Ticket as a red `!` with its `Blocked reason` and `Waits`.
 | `no-ready-wave` | Nothing is ready, and no `blocked` or status-less Ticket has all its blockers done. A run that finished the Epic ends this way. |
 | `tickets-done` | A run over named Tickets ended: every one of them is done in the checkout. Such a run takes only the ready Tickets of its list into each Wave. The button always runs the whole Epic, so a run it starts never ends this way. |
 | `blocked-tickets` | Nothing open is ready, and some `blocked` or status-less Tickets have all their blockers done. In a run over named Tickets, only Tickets of the list count. |
-| `waits-owner` | A run over a queue of Epics reached its last Epic, and only Tickets for the owner are left in it (`blocked` with `Waits: owner`, no status, or blocked only by such Tickets). The line says `stopped: waits for owner`; `tickets` names them. A run of one Epic stops with `blocked-tickets` then. |
+| `waits-owner` | A run over a queue of Epics reached its last Epic, and only Tickets for the owner are left in it (`blocked` with `Waits: owner`, `blocked` with no `Waits:` line — a Ticket that waits for a release, a date or the owner's later word — no status, or blocked only by such Tickets). The line says `stopped: waits for owner`; `tickets` names them. A run of one Epic stops with `blocked-tickets` then. |
 | `no-progress` | The next ready Wave is the same set of Tickets as the one just finished, after its Tickets had 2 continuations each and the Orchestrator was asked to set them aside ([a Ticket that stays in work](#a-ticket-that-stays-in-work)). |
 | `wave-unfinished` | A Ticket of the Wave stayed in work past the 10 minutes after the turn, after its 2 continuations and the set-aside turn. |
 | `main-red` | Main was red (the `land` marker) when a stuck Ticket was due for a continuation or a set-aside. The whole run stops, also in a queue of Epics. |

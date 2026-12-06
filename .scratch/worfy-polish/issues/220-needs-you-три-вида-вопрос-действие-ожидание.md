@@ -149,3 +149,13 @@ Source: владелец 2026-12-06, Work panel screenshots
 - Ответ вариантом идёт с подписью «The owner's choice:», свой текст — «The owner's words:».
 - Waiting — Ticket `blocked` без `Waits:` (или с пустой строкой); `Waits: team`, `agent` или имя машины — не Waiting.
 - Ticket-ы на main с `Waits: owner` этот PR не переписывает: это docs-PR Orchestrator-а (решение владельца выше).
+- Round 2 (review): Ticket вида Waiting в очереди Epic-ов Autopilot-а (ADR-0100, п. 2) заканчивает свой Epic, как
+  `Waits: owner`, и run идёт к следующему Epic-у (`leftAside` в `src/shared/autopilot/epic-queue.ts`). Раньше такой
+  Ticket останавливал весь run: после этого PR четыре Ticket-а без `Waits:` иначе стали бы стопом. `ownersOwn` не
+  тронут: Acceptance по-прежнему берёт в Waits for you только Ticket-ы владельца. `Waits: team`, `agent` или имя машины
+  по-прежнему останавливают run. Skill `step-2-dispatch.md` и страницы `autopilot.md`, `autopilot-faults.md` (с
+  переводами) говорят это.
+- Известная несостыковка версий: команда «set aside» Autopilot-а (`src/shared/autopilot/continuation.ts:87`) несёт
+  `--action`. worfy новее Harness-а (установку Harness-а отклонили после Update) получит от старого `ticket` отказ
+  «unknown flag: --action»; Harness новее worfy откажет старой команде без `--action` (exit 2). В обоих случаях
+  Orchestrator видит текст ошибки, а Ticket остаётся `claimed`, пока версии не сравняются.

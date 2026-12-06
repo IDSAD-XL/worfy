@@ -120,18 +120,35 @@ Code: `src/shared/autopilot/continuation.ts:86-87` · key lines: 87
 - Требование: [Что строить, п. 6](../issues/220-needs-you-три-вида-вопрос-действие-ожидание.md#что-строить)
 - Риски и пробелы test-ов: не записано
 
-## 7. Что сознательно не меняли
+## 7. Ticket вида Waiting заканчивает Epic в очереди Autopilot-а
+
+Code: `src/shared/autopilot/epic-queue.ts:50-50` · key lines: 50
+
+```ts
+const leftAside = (ticket: QueueTicket): boolean => ownersOwn(ticket) || (ticket.state === 'blocked' && (ticket.waits ?? '').trim() === '')
+```
+
+- Что делает: `epicOutcome` считает Ticket, заблокированный без строки `Waits:`, оставленным в стороне, как Ticket
+  владельца; Epic, где остались только такие, кончается `waits-owner`, и run над очередью идёт дальше.
+- Почему здесь: review round 1 нашёл, что без этого Waiting-Ticket останавливал весь run (ADR-0100, п. 2).
+  `ownersOwn` не тронут: его читает и Acceptance.
+- Без него: Epic, в котором остался только Ticket, ждущий релиза, останавливал бы run над очередью целиком.
+- Требование: [Что строить, п. 3](../issues/220-needs-you-три-вида-вопрос-действие-ожидание.md#что-строить)
+- Риски и пробелы test-ов: `Waits: team` и имя машины по-прежнему останавливают run; test-ы это закрепляют.
+
+## 8. Что сознательно не меняли
 
 11 Ticket-ов на main с `Waits: owner` не переписаны: по решению владельца это docs-PR Orchestrator-а. Группа Waits for
 you вида Acceptance (`src/shared/acceptance/queue.ts`) кода не поменяла: Ticket без `Waits:` туда и так не попадал;
 test это закрепляет. Глагол `ASK_VERBS` не расширен: вид идёт отдельным необязательным полем `form`, и старый worfy
 на Linked машине читает новый список.
 
-## 8. Как проверено
+## 9. Как проверено
 
 `bash harness/bin/tests/ticket-header.test.sh` — exit 0 (139). `node scripts/vitest-electron.mjs` по 149 файлам test-ов
-затронутых модулей — exit 0. `pnpm typecheck` и `pnpm lint` — exit 0. Пять мутантов (правило Waiting, отказ блока,
-строки `- ` в epic-status, `statusFacts`, вопрос из `Ask.text`) — каждый красный.
+затронутых модулей — exit 0. `pnpm typecheck` и `pnpm lint` — exit 0. Восемь мутантов (правило Waiting, отказ блока,
+строки `- ` в epic-status, конец списка `Options:`, `Question:` вне заголовка, `statusFacts`, вопрос из `Ask.text`,
+метка recommended) — каждый красный; `test/unit/epic-queue.test.ts` — exit 0.
 
 ## Проверить себя
 
