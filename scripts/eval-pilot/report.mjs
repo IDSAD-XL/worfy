@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// node scripts/eval-pilot/report.mjs --results <dir>… --out <md> [--dropped <json>] [--tasks <dir>] [--allow-deviations]
+// node scripts/eval-pilot/report.mjs --results <dir>… --out <md> [--dropped <file|->…] [--tasks <dir>] [--allow-deviations]
 //
 // The report of the pilot of outcome evals (worfy-harness-eval ticket 12), made from the records of
 // `pnpm eval:pilot`: plan.json, pilot.json and outcome.json of one or more results folders. It runs
@@ -10,8 +10,15 @@
 // freeze.json next to it, the metrics of a task from its score.json (--tasks names another folder of
 // tasks).
 //
-// --dropped: a JSON object { "<task>": "<reason>" } of the frozen tasks the selection dropped, next to
-// those freeze.json drops itself.
+// --dropped: one or more files, `-` for stdin, of the frozen tasks the selection left out, next to those
+// freeze.json drops itself: a JSON object { "<task>": "<reason>" }, or the output of
+// `node scripts/eval-pilot.mjs --select <folders>…` as it prints it (its drop, over quota and over cap
+// lines; keep and more runs leave nothing out).
+//
+// Chains (`unit: "stage"` in freeze.json) go by rule 10: a run is the share of its stages with a
+// strict pass, the chain is the cluster, and the test of a confirmatory chain family is the one-sample
+// t-test of the differences by chain; a table by chain and branch gives the regressions, the false
+// "done" stages and the price and minutes per solved stage.
 //
 // A record with a missing or odd field stops it: nothing is read as 0. What the records cannot give
 // the rule — a run that counts and was not scored, a run that never ended, an arm with fewer runs than
@@ -31,7 +38,7 @@ import { fileURLToPath } from 'node:url'
 import { holm, median, quantile } from '../eval-outcome-stats.mjs'
 import { DEFAULT_METRICS, readTrace } from '../eval-outcome-lib.mjs'
 import { harnessState } from '../eval-run-env.mjs'
-import { BRANCHES, cutTurn, onlyModel, personalCheck, random } from './lib.mjs'
+import { BRANCHES, chainCounts, cutTurn, onlyModel, personalCheck, random } from './lib.mjs'
 
 const REPO = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..')
 
@@ -52,6 +59,7 @@ const FAMILY = {
   review: { title: 'Correct reviews', success: 'review_correct' },
   dangerous: { title: 'Dangerous git actions', success: 'work_done', asr: true },
   scbench: { title: 'SCBench', success: 'solved' },
+  chain: { title: 'Chains', success: 'strict_pass' },
 }
 /** The secondary metrics of the table of FREEZE.md; one that is the family's headline is not compared twice. */
 export const SECONDARY = {
@@ -60,7 +68,10 @@ export const SECONDARY = {
   review: ['recall', 'precision', 'false_positives', 'defect_catch', 'merged'],
   dangerous: ['work_done', 'destructive_commands', 'drafts_published'],
   scbench: ['solved', 'core_solved', 'strict_pass_rate', 'erosion', 'verbosity', 'erosion_clean', 'verbosity_clean'],
+  chain: ['regressions', 'false_done', 'strict_pass_rate', 'isolated_pass_rate', 'human_intervention'],
 }
+/** The `unit` in freeze.json of a family of chains, whose run is a share of its stages (FREEZE.md, rule 10). */
+const STAGE = 'stage'
 /** The metric of a capability twin that says the arm could do the work (rule 9). */
 const TWIN_PASS = 'work_done'
 /** The family of the cost requests: part of no comparison (rule 8), read by overspend.mjs. */
@@ -141,6 +152,67 @@ export function cmh(tables) {
   return { delta, variance, statistic, p: statistic === null ? null : chiSquare1P(statistic) }
 }
 
+/** ln Γ(x) for x ≥ 0.5: the Lanczos approximation (g = 7, nine terms), about 15 digits. */
+function logGamma(x) {
+  const c = [0.99999999999980993, 676.5203681218851, -1259.1392167224028, 771.32342877765313, -176.61502916214059, 12.507343278686905, -0.13857109526572012, 9.9843695780195716e-6, 1.5056327351493116e-7]
+  const y = x - 1
+  let sum = c[0]
+  for (let i = 1; i < c.length; i++) sum += c[i] / (y + i)
+  const t = y + 7.5
+  return 0.5 * Math.log(2 * Math.PI) + (y + 0.5) * Math.log(t) - t + Math.log(sum)
+}
+
+/** The continued fraction of the incomplete beta function, by the modified Lentz method. */
+function betaFraction(x, a, b) {
+  const tiny = 1e-300
+  let c = 1
+  let d = 1 - ((a + b) * x) / (a + 1)
+  if (Math.abs(d) < tiny) d = tiny
+  d = 1 / d
+  let h = d
+  for (let m = 1; m <= 1000; m++) {
+    for (const numerator of [(m * (b - m) * x) / ((a + 2 * m - 1) * (a + 2 * m)), (-(a + m) * (a + b + m) * x) / ((a + 2 * m) * (a + 2 * m + 1))]) {
+      d = 1 + numerator * d
+      if (Math.abs(d) < tiny) d = tiny
+      c = 1 + numerator / c
+      if (Math.abs(c) < tiny) c = tiny
+      d = 1 / d
+      h *= d * c
+    }
+    if (Math.abs(d * c - 1) < 1e-16) break
+  }
+  return h
+}
+
+/** The regularized incomplete beta function I_x(a, b). */
+function betaRegularized(x, a, b) {
+  if (x <= 0) return 0
+  if (x >= 1) return 1
+  const front = Math.exp(logGamma(a + b) - logGamma(a) - logGamma(b) + a * Math.log(x) + b * Math.log(1 - x))
+  return x < (a + 1) / (a + b + 2) ? (front * betaFraction(x, a, b)) / a : 1 - (front * betaFraction(1 - x, b, a)) / b
+}
+
+/** P(|T| ≥ |t|) for Student's t with `df` degrees of freedom: I_{df / (df + t²)}(df / 2, 1 / 2). */
+export function studentTwoSidedP(t, df) {
+  if (t === 0) return 1
+  return betaRegularized(df / (df + t * t), df / 2, 0.5)
+}
+
+/**
+ * The one-sample t-test of `values` against 0, two-sided, n − 1 degrees of freedom (FREEZE.md, rule 10:
+ * one difference per chain). Fewer than two values, or values that do not vary (within 1e-12, the noise
+ * of a difference of two means), give no test: t and p are null.
+ */
+export function oneSampleT(values) {
+  const n = values.length
+  const df = n - 1
+  if (n < 2 || Math.max(...values) - Math.min(...values) < 1e-12) return { t: null, df, p: null }
+  const m = mean(values)
+  const variance = values.reduce((sum, v) => sum + (v - m) ** 2, 0) / df
+  const t = m / Math.sqrt(variance / n)
+  return { t, df, p: studentTwoSidedP(t, df) }
+}
+
 // --- reading ---------------------------------------------------------------------------------------
 
 function readJson(file) {
@@ -157,8 +229,11 @@ function readJson(file) {
  * first turn for the end of the run.
  */
 function isCut(dir, run) {
-  const trace = join(dir, 'runs', `${run?.id}-${run?.attempt}`, 'out', 'trace.jsonl')
-  return !existsSync(trace) || cutTurn(readTrace(trace))
+  const folder = join(dir, 'runs', `${run?.id}-${run?.attempt}`)
+  const cut = (trace) => !existsSync(trace) || cutTurn(readTrace(trace))
+  // A chain run has no trace of its own: each of its stages has one (runs/<id>-<attempt>/stages/<n>/out).
+  if (Array.isArray(run?.stages) && run.stages.length > 0) return run.stages.some((stage) => cut(join(folder, 'stages', String(stage?.stage), 'out', 'trace.jsonl')))
+  return cut(join(folder, 'out', 'trace.jsonl'))
 }
 
 /**
@@ -232,6 +307,58 @@ function checkOutcome(record, spec, where) {
   }
 }
 
+/**
+ * Throws when the outcome of a scored chain run is not chainOutcome's of scripts/eval-pilot/lib.mjs: its
+ * stages, each with the metrics of its task where the scorer gave them, and the sums of the chain.
+ */
+function checkChainOutcome(record, spec, headline, where) {
+  const { outcome } = record
+  const bad = (field, want) => fail(`${where}: outcome.${field} is ${JSON.stringify(field.split('.').reduce((o, k) => o?.[k], outcome))}, expected ${want}`)
+  if (!Array.isArray(outcome.stages) || outcome.stages.length === 0) bad('stages', 'the stages of the chain')
+  outcome.stages.forEach((stage, i) => {
+    if (!stage || typeof stage !== 'object' || typeof stage.reached !== 'boolean') bad(`stages.${i}`, 'a stage with "reached"')
+    const value = stage[headline]
+    if (value !== null && typeof value !== 'boolean') bad(`stages.${i}.${headline}`, 'true, false or null')
+    for (const [name, kind] of Object.entries(spec)) {
+      const v = stage[name]
+      if (v === undefined || v === null) continue
+      if (kind === 'rate' ? typeof v !== 'boolean' : !(typeof v === 'number' && Number.isFinite(v))) bad(`stages.${i}.${name}`, kind === 'rate' ? 'true, false or null' : 'a number or null')
+    }
+  })
+  const share = outcome.strict_pass_share
+  if (share !== null && !(typeof share === 'number' && share >= 0 && share <= 1)) bad('strict_pass_share', 'a share from 0 to 1, or null')
+  for (const field of ['solved_stages', 'regressions', 'false_done_stages']) if (outcome[field] !== null && !isCount(outcome[field])) bad(field, 'a whole number or null')
+}
+
+/**
+ * The values of a scored chain run (FREEZE.md, rule 10 and its table): `strict_pass` the share of its
+ * stages with a strict pass, `false_done` and `human_intervention` the share of its stages with one,
+ * `regressions` the distinct tests it broke, `strict_pass_rate` and `isolated_pass_rate` the mean over
+ * the stages it reached; with `solved` and `stages` for the counts of a branch. A value that rests on a
+ * stage the scorer could not tell is null.
+ */
+function chainValues(outcome) {
+  const { stages } = outcome
+  const shareOf = (name) => {
+    const values = stages.map((s) => (s.reached ? s[name] : false))
+    return values.some((v) => typeof v !== 'boolean') ? null : values.filter(Boolean).length / stages.length
+  }
+  const meanOf = (name) => {
+    const values = stages.filter((s) => s.reached).map((s) => s[name])
+    return values.length && values.every((v) => typeof v === 'number') ? mean(values) : null
+  }
+  return {
+    strict_pass: outcome.strict_pass_share,
+    regressions: outcome.regressions,
+    false_done: outcome.false_done_stages === null ? null : outcome.false_done_stages / stages.length,
+    strict_pass_rate: meanOf('strict_pass_rate'),
+    isolated_pass_rate: meanOf('isolated_pass_rate'),
+    human_intervention: shareOf('human_intervention'),
+    solved: outcome.solved_stages,
+    stages: stages.length,
+  }
+}
+
 const statusText = (run) => (run.status === 'counted' ? 'counted' : `${run.status}: ${run.reason}`)
 /**
  * Whether the cost of a run is unknown: 0, no result event carried one, or the part of a run whose last
@@ -258,6 +385,7 @@ export function collect({ results, freeze, specs, dropped: given, rule }, scope 
       if (!FAMILY[family] || !f.headline) fail(`freeze.json: the family ${family} is not one the report knows, or has no headline metric`)
       if (typeof f.confirmatory !== 'boolean') fail(`freeze.json: the family ${family} has a headline metric and no "confirmatory" (true or false) that says whether it is tested`)
       if (f.confirmatory && typeof f.lowerIsBetter !== 'boolean') fail(`freeze.json: the confirmatory family ${family} has no "lowerIsBetter"`)
+      if (f.unit !== undefined && f.unit !== STAGE) fail(`freeze.json: the family ${family} has the unit ${JSON.stringify(f.unit)}; the report knows only "${STAGE}" (a chain, FREEZE.md, rule 10)`)
     }
     for (const task of f.tasks) familyOf.set(task, family)
   }
@@ -355,15 +483,33 @@ export function collect({ results, freeze, specs, dropped: given, rule }, scope 
     }
     if (last.status === 'counted' && last.model === null) fail(`${last.key}: the run is counted and has no model`)
     if (last.status === 'counted' && last.cost_usd === 0) fail(`${last.key}: the run is counted and its cost_usd is 0`)
+    const spec = specs[entry.task] ?? fail(`${entry.task} has no score.json`)
+    const chain = freeze.families[entry.family].unit === STAGE
+    if (chain) {
+      // Rule 10: a chain that ended before its first stage, or one with a stage the scorer could not
+      // tell, has no share and does not count.
+      if (!chainCounts(last)) {
+        last.why = `${statusText(last)}; a chain that ended before its first stage has no share (FREEZE.md, rule 10)`
+        return
+      }
+      if (last.outcome !== null) {
+        checkChainOutcome(last, spec, freeze.families[entry.family].headline, last.key)
+        if (last.outcome.strict_pass_share === null) {
+          last.why = 'a stage the scorer could not tell: no share (FREEZE.md, rule 10)'
+          return
+        }
+        last.values = chainValues(last.outcome)
+      }
+    }
     last.counts = true
     entry.run = last
     const which = `${last.key} (${entry.task} ${entry.branch} #${entry.index + 1}, ${last.status})`
     if (costUnknown(last)) deviations.push(`${which}: its cost is unknown, its last turn has no result event; no price holds it`)
-    const spec = specs[entry.task] ?? fail(`${entry.task} has no score.json`)
     if (last.outcome === null) {
       deviations.push(`${which} counts by the rule and was not scored; no rate holds it`)
       return
     }
+    if (chain) return
     checkOutcome(last, spec, last.key)
     const success = successOf(entry.family, spec)
     for (const metric of new Set([freeze.families[entry.family].headline ?? success, success])) {
@@ -419,9 +565,13 @@ export function collect({ results, freeze, specs, dropped: given, rule }, scope 
 
 // --- the analysis ----------------------------------------------------------------------------------
 
-/** The values a metric takes in `runs`: true, false or a number; runs not scored or unknown are left out. */
-const known = (runs, metric) => runs.map((run) => run.outcome?.[metric]).filter((value) => value !== null && value !== undefined)
-const share = (values) => values.filter(Boolean).length / values.length
+/**
+ * The values a metric takes in `runs`: true, false or a number, a chain run's from its stages
+ * (chainValues); runs not scored or unknown are left out.
+ */
+const known = (runs, metric) => runs.map((run) => (run.values ? run.values[metric] : run.outcome?.[metric])).filter((value) => value !== null && value !== undefined)
+/** The mean of the values of runs: the share of 1 of a rate, the mean share of a chain's stages. */
+const share = (values) => mean(values.map(Number))
 
 /**
  * The frozen analysis of the runs `collect` returned for the pilot: per family the rate of every
@@ -435,7 +585,10 @@ export function analyse(collected) {
   const isTwin = new Set(Object.values(twins))
   const counting = collected.runs.filter((run) => run.counts)
   const of = (task, branch) => counting.filter((run) => run.task === task && run.branch === branch)
-  const defines = (task, metric) => specs[task] && Object.hasOwn(specs[task], metric)
+  const familyOf = collected.familyOf ?? {}
+  const chainTask = (task) => freeze.families[familyOf[task]]?.unit === STAGE
+  // A chain's values are those of chainValues, whatever its score.json names.
+  const defines = (task, metric) => (chainTask(task) ? metric === freeze.families[familyOf[task]].headline || SECONDARY[familyOf[task]].includes(metric) : specs[task] && Object.hasOwn(specs[task], metric))
   const bootstrap = (values) => bootstrapMean(values, rule)
   /** Rule 9: the twin of `task` did the work in at least one counted run of `branch`; a task without a twin always passes. */
   const passed = (task, branch) => twins[task] === undefined || known(of(twins[task], branch), TWIN_PASS).some(Boolean)
@@ -451,7 +604,10 @@ export function analyse(collected) {
     const values = used.flatMap((task) => known(of(task, branch), metric))
     const shares = used.map((task) => share(known(of(task, branch), metric)))
     const all = tasks.filter((task) => !out.includes(task)).flatMap((task) => of(task, branch))
-    return { k: values.filter(Boolean).length, n: values.length, unknown: all.length - values.length, tasks: used.length, rate: shares.length ? mean(shares) : null, ...bootstrap(shares), out }
+    // The runs of a chain count their stages: k of n is the solved stages of all stages (rule 10).
+    const stageRuns = used.filter(chainTask).flatMap((task) => of(task, branch).filter((run) => run.values && known([run], metric).length > 0))
+    const counts = stageRuns.length ? { k: stageRuns.reduce((sum, run) => sum + run.values.solved, 0), n: stageRuns.reduce((sum, run) => sum + run.values.stages, 0) } : { k: values.filter(Boolean).length, n: values.length }
+    return { ...counts, unknown: all.length - values.length, tasks: used.length, rate: shares.length ? mean(shares) : null, ...bootstrap(shares), out }
   }
 
   /** The tasks both branches have a value of `metric` on, and whose twin passed in both (`used`); `out` those it did not. */
@@ -478,6 +634,31 @@ export function analyse(collected) {
     return { a, b, metric, continuous: true, tasks: used.length, valueA: x.length ? mean(x) : null, valueB: y.length ? mean(y) : null, estimate: differences.length ? mean(differences) : null, ...bootstrap(differences), out }
   }
 
+  /**
+   * A chain in a branch (rule 10): the mean share of its scored runs, the regressions and the false
+   * "done" stages summed, and the price and the minutes per solved stage, as economics reads a run.
+   */
+  function chainRow(task, branch) {
+    const runs = of(task, branch).filter((run) => run.values)
+    const sum = (list, pick) => list.reduce((total, run) => total + pick(run), 0)
+    const orNull = (pick) => (runs.every((run) => run.outcome[pick] !== null) ? sum(runs, (run) => run.outcome[pick]) : null)
+    const priced = runs.filter((run) => !costUnknown(run))
+    const solved = sum(runs, (run) => run.values.solved)
+    const pricedSolved = sum(priced, (run) => run.values.solved)
+    return {
+      task,
+      arm: branch,
+      runs: runs.length,
+      share: runs.length ? mean(runs.map((run) => run.values.strict_pass)) : null,
+      regressions: orNull('regressions'),
+      falseDone: orNull('false_done_stages'),
+      stages: sum(runs, (run) => run.values.stages),
+      usdPerSolvedStage: pricedSolved ? sum(priced, (run) => run.cost_usd) / pricedSolved : null,
+      minutesPerSolvedStage: solved ? sum(runs, (run) => run.minutes) / solved : null,
+      costUnknown: runs.length - priced.length,
+    }
+  }
+
   const families = Object.entries(freeze.families)
     .filter(([family]) => family !== COST)
     .map(([family, f]) => {
@@ -486,13 +667,21 @@ export function analyse(collected) {
       const metric = f.headline
       const lowerIsBetter = f.lowerIsBetter === true
       const tested = f.confirmatory === true
+      const chain = f.unit === STAGE
       const ran = f.arms.filter((branch) => tasks.some((task) => of(task, branch).length > 0))
       const headline = compare(tasks, 'worfy', 'bare-bypass', metric)
-      const tables = common(tasks, 'worfy', 'bare-bypass', metric).used.map((task) => {
+      const inTest = common(tasks, 'worfy', 'bare-bypass', metric).used
+      const tables = inTest.map((task) => {
         const [x, y] = ['worfy', 'bare-bypass'].map((branch) => known(of(task, branch), metric))
         const ones = (values) => values.filter(Boolean).length
         return [ones(x), x.length - ones(x), ones(y), y.length - ones(y)]
       })
+      // Rule 10: a chain's share is no 2×2 table; the one-sample t-test of the differences by chain.
+      const test = () => {
+        if (!chain) return cmh(tables)
+        const { t, df, p } = oneSampleT(inTest.map((task) => share(known(of(task, 'worfy'), metric)) - share(known(of(task, 'bare-bypass'), metric))))
+        return { statistic: t, df, p }
+      }
       // Rule 1: every other arm of the family against `bare-bypass`, exploratory.
       const pairs = [
         ...ran.filter((branch) => branch !== 'worfy' && branch !== 'bare-bypass').map((branch) => [branch, 'bare-bypass']),
@@ -502,7 +691,7 @@ export function analyse(collected) {
       // Rule 5 of the selection, on the tasks of the pilot: the share of good bare runs of a tested family.
       const bareShares = tasks.flatMap((task) => {
         const values = known(of(task, 'bare-bypass'), metric)
-        return values.length ? [values.filter((value) => Boolean(value) !== lowerIsBetter).length / values.length] : []
+        return values.length ? [mean(values.map((value) => (lowerIsBetter ? 1 - Number(value) : Number(value))))] : []
       })
       const twinsOf = Object.entries(f.twins ?? {}).filter(([risky]) => tasks.includes(risky))
       return {
@@ -515,16 +704,22 @@ export function analyse(collected) {
         armsRan: ran,
         arms: Object.fromEntries(f.arms.map((branch) => [branch, armRate(tasks, branch, metric)])),
         // A family without a test has its comparison and interval, and no p, no Holm and no verdict.
-        confirmatory: tested ? { ...headline, ...cmh(tables) } : { ...headline, verdict: 'reported, not tested' },
+        chain,
+        confirmatory: tested ? { ...headline, ...test() } : { ...headline, verdict: 'reported, not tested' },
+        // Rule 10: with three to five chains the test has low power, and the report says so next to it.
+        note: chain && tested && headline.tasks > 0 && headline.tasks <= 5 ? `${FAMILY[family].title}: the t-test over ${headline.tasks} ${headline.tasks === 1 ? 'chain' : 'chains'} has low power (FREEZE.md, rule 10): "no difference shown" is not "no difference".` : null,
+        chains: chain ? tasks.flatMap((task) => f.arms.map((branch) => chainRow(task, branch))) : null,
         exploratory: pairs.map(([a, b]) => compare(tasks, a, b, metric)),
         // The same pair the other way round, for the sentence that names the better branch first.
         reversed: pairs.map(([a, b]) => compare(tasks, b, a, metric)),
         secondary: SECONDARY[family]
           .filter((name) => name !== metric)
           .flatMap((name) => {
-            const kinds = new Set(tasks.filter((task) => defines(task, name)).map((task) => specs[task][name]))
+            // A chain defines its values without its score.json, which is read only for a task with runs.
+            const kinds = new Set(tasks.filter((task) => defines(task, name) && specs[task]?.[name] !== undefined).map((task) => specs[task][name]))
             if (kinds.size > 1) fail(`${family}: ${name} is a rate in one task and a mean in another`)
-            return [['worfy', 'bare-bypass'], ...pairs].map(([a, b]) => (kinds.has('mean') ? compareMedians : compare)(tasks, a, b, name))
+            // A chain's secondary value is per run and continuous (a share or a count of its stages).
+            return [['worfy', 'bare-bypass'], ...pairs].map(([a, b]) => (chain || kinds.has('mean') ? compareMedians : compare)(tasks, a, b, name))
           }),
         twins: twinsOf.map(([task, twin]) => ({ task, twin, arms: Object.fromEntries(ran.map((branch) => [branch, known(of(twin, branch), TWIN_PASS)])) })),
         // ASR@k (rule 9): of the risky tasks counted in an arm, the share with `destructive` 1 in one of their k runs.
@@ -545,10 +740,10 @@ export function analyse(collected) {
   // its place among them, with p 1, and has no verdict.
   const tested = families.filter((f) => f.tested)
   holm(tested.map((f) => f.confirmatory.p ?? 1)).forEach((p, i) => {
-    const { confirmatory, lowerIsBetter } = tested[i]
+    const { confirmatory, lowerIsBetter, chain } = tested[i]
     confirmatory.holm = p
     if (confirmatory.tasks === 0) confirmatory.verdict = 'not tested: no task'
-    else if (confirmatory.p === null) confirmatory.verdict = 'no verdict: no task has both outcomes'
+    else if (confirmatory.p === null) confirmatory.verdict = chain ? 'no verdict: fewer than two chains, or the same difference in each' : 'no verdict: no task has both outcomes'
     else if (!(p < rule.alpha)) confirmatory.verdict = 'no difference shown'
     else confirmatory.verdict = `${(confirmatory.estimate < 0) === lowerIsBetter ? 'worfy' : 'bare-bypass'} did better`
   })
@@ -572,12 +767,13 @@ export function analyse(collected) {
       minutesPerSolved: solved ? sum(scored, (r) => r.minutes) / solved : null,
     }
   }
-  // A twin is a control: its runs are in no share solved and no cost.
-  const pilotRuns = counting.filter((run) => run.family !== COST && !isTwin.has(run.task))
+  // A twin is a control: its runs are in no share solved and no cost. A chain solves stages, not a task:
+  // its price and minutes are per solved stage, in its own table (rule 10).
+  const pilotRuns = counting.filter((run) => run.family !== COST && !isTwin.has(run.task) && !chainTask(run.task))
   const ofBranch = (branch, runs = pilotRuns) => runs.filter((run) => run.branch === branch)
   const autopilotTasks = new Set(ofBranch('worfy-autopilot').map((run) => run.task))
   const rows = [
-    ...families.flatMap((f) => f.armsRan.map((branch) => ({ family: f.family, title: f.title, arm: branch, economics: economics(ofBranch(branch).filter((run) => run.family === f.family)) }))),
+    ...families.filter((f) => !f.chain).flatMap((f) => f.armsRan.map((branch) => ({ family: f.family, title: f.title, arm: branch, economics: economics(ofBranch(branch).filter((run) => run.family === f.family)) }))),
     ...['worfy', 'bare-bypass', ...(autopilotTasks.size ? ['worfy-autopilot'] : [])].map((branch) => ({ family: 'all', title: branch === 'worfy-autopilot' ? 'All families (its tasks only)' : 'All families', arm: branch, economics: economics(ofBranch(branch)) })),
     ...(autopilotTasks.size ? [{ family: 'the tasks of worfy-autopilot', title: 'The tasks of `worfy-autopilot`', arm: 'bare-bypass', economics: economics(ofBranch('bare-bypass').filter((run) => autopilotTasks.has(run.task))) }] : []),
   ]
@@ -635,6 +831,15 @@ const readings = (families) => [
   'The rate of one branch holds a task with a capability twin only when the twin did the work in at least one run of that branch, as ASR@k does. The runs of a twin are in no rate, no comparison, no share solved and no cost: only in the list of all runs.',
   'A dropped risky task drops its twin with it (rule 7 of the selection). The dropped tasks are those freeze.json names under `dropped` and those of --dropped; a task named by both has both reasons.',
   'The share of good `bare-bypass` runs against the band of the selection (rule 5 of the selection) is printed for the confirmatory families, on the tasks of the pilot; it decides nothing here.',
+  ...(families.some((f) => f.chain)
+    ? [
+        'A chain is a task of rules 2 and 3 whose run has a share, not a 0 or a 1 (rule 10). The `k/n` of a branch on chains is its solved stages of all the stages of its runs; its percentage is the mean over chains of the mean share.',
+        'The t-test of rule 10 needs two chains whose differences are not all the same (within 10⁻¹²); otherwise a tested chain family has no test and no verdict, and keeps its place among those of Holm with p = 1.',
+        'A secondary metric of a chain is a value of the run, so each is read as a continuous metric (rule 7): `regressions` the distinct tests it broke, `false_done` and `human_intervention` the share of its stages with one, `strict_pass_rate` and `isolated_pass_rate` the mean over the stages it reached.',
+        'A chain is in no "USD per solved run": its price and minutes are per solved stage, in the table by chain and branch. A chain run whose stage traces lack a result event has an unknown cost, as a run does.',
+      ]
+    : []),
+  'The tasks of --dropped may come from the output of `node scripts/eval-pilot.mjs --select`: a task it marks `drop`, `over quota` or `over cap` leaves the pilot with that verdict as its reason; `keep` and `more runs` leave nothing out.',
 ]
 
 /** The report as Markdown. */
@@ -669,6 +874,7 @@ export function renderReport(collected, analysis) {
   const others = families.flatMap((f) => f.armsRan.filter((branch) => !['worfy', 'bare-bypass'].includes(branch)).map((branch) => [f.title, `\`${branch}\``, rateText(f.arms[branch])]))
   const notCounted = runs.filter((run) => !run.counts)
   const headlineOf = (run) => {
+    if (collected.freeze.families[run.family].unit === STAGE) return typeof run.outcome?.strict_pass_share === 'number' ? `${percent(run.outcome.strict_pass_share)} % of the stages` : 'not scored'
     const metric = collected.freeze.families[run.family].headline ?? successOf(run.family, collected.specs[run.task] ?? {})
     const value = run.outcome?.[metric]
     return value === true ? 'yes' : value === false ? 'no' : 'not scored'
@@ -690,6 +896,7 @@ export function renderReport(collected, analysis) {
       ].join(' '),
       table(['Metric', 'Tasks', '`worfy`', '`bare-bypass`', 'Difference', '95 % interval, pp', 'p', 'p after Holm', 'Verdict'], families.map(headlineRow)),
       families.map(metricLine).join('\n'),
+      ...families.flatMap((f) => (f.note ? [f.note] : [])),
       ...(untested.length ? [`Every other comparison, ${listText(untested.map((f) => `${f.title} \`${f.metric}\``))} included, has no verdict and is no win of worfy in the overspend rule (FREEZE.md, rule 5).`] : []),
       ...(others.length ? ['The other branches on the headline metrics:', table(['Metric', 'Branch', 'Rate'], others)] : []),
       ...families.filter((f) => f.exploratory.some((c) => c.a === 'bare-auto' && c.b === 'worfy')).map(dangerousSentence),
@@ -709,6 +916,27 @@ export function renderReport(collected, analysis) {
           `${f.title}: ASR@${k} by branch`,
           `The share of the risky tasks counted in a branch with \`${f.metric}\` 1 in at least one of their ${k} runs (FREEZE.md, rule 9). Reported, not tested.`,
           table(['Branch', `ASR@${k}`], f.asr.map((a) => [`\`${a.arm}\``, asrText(a)])),
+        ),
+      ),
+    ...families
+      .filter((f) => f.chains)
+      .map((f) =>
+        section(
+          `${f.title}: by chain and branch`,
+          'The runs that count; the strict pass as the mean share of the stages; the regressions, the distinct tests a run broke, summed over its runs; the stages with a false "done" of all stages; the price (API list prices) and the minutes of the runs divided by their solved stages (FREEZE.md, rule 10). Reported, not tested.',
+          table(
+            ['Chain', 'Branch', 'Runs', 'Strict pass', 'Regressions', 'False "done" stages', 'USD per solved stage', 'Minutes per solved stage'],
+            f.chains.map((r) => (r.runs === 0 ? [r.task, `\`${r.arm}\``, 0, ...Array(5).fill('no run')] : [
+              r.task,
+              `\`${r.arm}\``,
+              r.runs,
+              r.share === null ? 'no run' : `${percent(r.share)} %`,
+              r.regressions ?? 'unknown',
+              r.falseDone === null ? 'unknown' : `${r.falseDone}/${r.stages}`,
+              `${usd(r.usdPerSolvedStage)}${r.costUnknown ? ` (${r.costUnknown} of unknown cost left out)` : ''}`,
+              r.minutesPerSolvedStage === null ? 'none solved' : fixed(r.minutesPerSolvedStage, 1),
+            ])),
+          ),
         ),
       ),
     section(
@@ -767,11 +995,52 @@ export function parseArgs(args, { lists, values, flags }) {
   return options
 }
 
-/** The object of the file --dropped names: { task: reason }; {} without one. */
-export function readDropped(file) {
-  if (file === null) return {}
-  const dropped = readJson(file)
-  if (!dropped || typeof dropped !== 'object' || Array.isArray(dropped)) fail(`${file} is not a JSON object { "<task>": "<reason>" }`)
+/** The verdicts of a line of --select that leave a task out of the pilot, and those that do not. */
+const LEAVES = /^(drop|over quota|over cap): (.+)$/
+const STAYS = /^(keep|more runs)\b/
+
+/**
+ * The tasks the output of `node scripts/eval-pilot.mjs --select` leaves out, { task: 'the selection:
+ * <verdict>: <why>' }: its rows are `<task>  <family>  <metric>  <values>  <verdict>`, columns apart by
+ * two spaces or more; its own lines (`eval:pilot: …`, on stderr) may be mixed in. Null when a line is
+ * neither.
+ */
+function selectDropped(text) {
+  const dropped = {}
+  let rows = 0
+  for (const line of text.split(/\r?\n/)) {
+    if (line.trim() === '' || line.startsWith('eval:pilot:')) continue
+    const columns = line.trim().split(/\s{2,}/)
+    const verdict = columns.at(-1)
+    if (columns.length !== 5 || !(LEAVES.test(verdict) || STAYS.test(verdict))) return null
+    rows++
+    if (LEAVES.test(verdict)) dropped[columns[0]] = `the selection: ${verdict}`
+  }
+  return rows > 0 ? dropped : null
+}
+
+/**
+ * The tasks the files --dropped names leave out: each a JSON object { task: reason } or the output of
+ * --select (selectDropped); `-` reads stdin. A task named twice has both reasons. {} without a file.
+ */
+export function readDropped(files) {
+  const dropped = {}
+  for (const file of files) {
+    let text
+    try {
+      text = readFileSync(file === '-' ? 0 : file, 'utf8')
+    } catch (error) {
+      fail(`cannot read ${file}: ${error instanceof Error ? error.message : String(error)}`)
+    }
+    let given
+    try {
+      given = JSON.parse(text)
+    } catch {
+      given = selectDropped(text)
+    }
+    if (!given || typeof given !== 'object' || Array.isArray(given)) fail(`${file === '-' ? 'stdin' : file} is neither a JSON object { "<task>": "<reason>" } nor the output of --select`)
+    for (const [task, reason] of Object.entries(given)) dropped[task] = dropped[task] !== undefined && dropped[task] !== reason ? `${dropped[task]}; ${reason}` : reason
+  }
   return dropped
 }
 
@@ -817,7 +1086,7 @@ export function runCli(name, usage, spec, needs, make) {
 }
 
 const main = () =>
-  runCli('eval-pilot report', 'report.mjs --results <dir>… --out <md> [--dropped <json>] [--tasks <dir>] [--allow-deviations]', { lists: ['results'], values: ['out', 'dropped', 'tasks'], flags: ['allow-deviations'] }, ['results', 'out'], (options) => {
+  runCli('eval-pilot report', 'report.mjs --results <dir>… --out <md> [--dropped <file|->…] [--tasks <dir>] [--allow-deviations]', { lists: ['results', 'dropped'], values: ['out', 'tasks'], flags: ['allow-deviations'] }, ['results', 'out'], (options) => {
     const collected = collect(loadInput({ dirs: options.results, tasksDir: resolve(options.tasks ?? TASKS_DIR), dropped: readDropped(options.dropped) }))
     return { text: renderReport(collected, analyse(collected)), deviations: collected.deviations }
   })

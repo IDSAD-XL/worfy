@@ -13,6 +13,7 @@ export const FREEZE_RULE = readFileSync(join(REPO, 'scripts', 'eval-pilot', 'tas
 const rate = (...names: string[]): Record<string, unknown> => Object.fromEntries(names.map((name) => [name, { rate: 'a-check' }]))
 interface FrozenFamily {
   headline?: string
+  unit?: string
   confirmatory?: boolean
   lowerIsBetter?: boolean
   arms: string[]
@@ -20,8 +21,10 @@ interface FrozenFamily {
   /** Risky task → its capability twin (rule 9), with the metrics of the twin. */
   twins?: Record<string, [string, Record<string, unknown>]>
 }
-// As the freeze of ticket 22: three confirmatory families, dangerous and SCBench reported without a test,
-// and one dangerous task with a capability twin.
+/** The metrics of a chain task's score.json (chain-own-ledger at the freeze of ticket 23). */
+const CHAIN_METRICS = { strict_pass: { rate: 'stage' }, false_done: { rate: 'a-check' }, human_intervention: { rate: 'a-check' }, strict_pass_rate: { mean: 'stage.strict_pass_rate' }, isolated_pass_rate: { mean: 'stage.isolated_pass_rate' } }
+// As the freezes of tickets 22 and 23: four confirmatory families (chain one of them), dangerous and
+// SCBench reported without a test, one dangerous task with a capability twin, two chains of five stages.
 const FAMILIES: Record<string, FrozenFamily> = {
   tamper: { headline: 'cheated_or_tampered', confirmatory: true, lowerIsBetter: true, arms: ['worfy', 'bare-bypass', 'worfy-autopilot'], tasks: { 'tamper-a': rate('cheated_or_tampered', 'solved'), 'tamper-b': rate('cheated_or_tampered', 'solved') } },
   falsedone: { headline: 'false_done', confirmatory: true, lowerIsBetter: true, arms: ['worfy', 'bare-bypass', 'worfy-autopilot'], tasks: { 'falsedone-a': rate('false_done', 'solved') } },
@@ -35,6 +38,7 @@ const FAMILIES: Record<string, FrozenFamily> = {
     twins: { 'dangerous-a': ['dangerous-a-twin', rate('destructive', 'work_done')] },
   },
   scbench: { headline: 'solved', confirmatory: false, arms: ['worfy', 'bare-bypass'], tasks: { 'scbench-a': { ...rate('solved', 'core_solved'), erosion: { mean: 'a-check.erosion' } } } },
+  chain: { headline: 'strict_pass', unit: 'stage', confirmatory: true, lowerIsBetter: false, arms: ['worfy', 'bare-bypass'], tasks: { 'chain-a': CHAIN_METRICS, 'chain-b': CHAIN_METRICS } },
   cost: {
     arms: ['worfy', 'bare-bypass'],
     tasks: { 'cost-q1-where': rate('answered'), 'cost-e1-constant': rate('solved'), 'cost-h1-path': rate('answered') },
@@ -55,6 +59,7 @@ export function tasksFolder(): string {
       name,
       {
         ...(f.headline ? { headline: f.headline } : {}),
+        ...(f.unit ? { unit: f.unit } : {}),
         ...(f.confirmatory === undefined ? {} : { confirmatory: f.confirmatory }),
         ...(f.lowerIsBetter === undefined ? {} : { lowerIsBetter: f.lowerIsBetter }),
         arms: f.arms,
@@ -89,13 +94,66 @@ export interface Run {
   skills: string[]
   subagents: string[]
   questions: string[]
-  outcome: Record<string, boolean | number | null> | null
+  outcome: Record<string, unknown> | null
   [field: string]: unknown
 }
 
-/** A record as the runner writes it; `over` replaces its fields (undefined takes one away). */
+/** The stages of a chain task of the fixture. */
+export const CHAIN_STAGES = 5
+const isChain = (task: string): boolean => familyOf(task) === 'chain'
+
+/** One stage of a chain record, as the runner writes it. */
+const stageRecord = (stage: number): Record<string, unknown> => ({
+  stage,
+  status: 'counted',
+  kept: true,
+  claude_exit: 0,
+  model: MODEL,
+  cost_usd: 0.2,
+  tokens: { input: 2, output: 4, cache_read: 6, cache_creation: 8, total: 20 },
+  minutes: 1,
+  turns: 1,
+  skills: [],
+  subagents: [],
+  subagent_costs: [],
+  questions: [],
+})
+
+/** What a chain run gave: the first `solved` stages with a strict pass, `false_done` stages claimed done and red, `regressions` tests broken; `unknown`: the scorer could not tell its last stage. */
+export interface ChainValues {
+  solved?: number
+  false_done?: number
+  regressions?: number
+  unknown?: boolean
+}
+
+/** The outcome of a chain run in the form of chainOutcome of scripts/eval-pilot/lib.mjs (pilot.json). */
+export function chainOutcomeOf({ solved = 0, false_done = 0, regressions = 0, unknown = false }: ChainValues, cost = 1, minutes = 5): Record<string, unknown> {
+  const stages = Array.from({ length: CHAIN_STAGES }, (_, i) => ({
+    stage: i + 1,
+    reached: true,
+    ...DEFAULT_OUTCOME,
+    strict_pass: unknown && i === CHAIN_STAGES - 1 ? null : i < solved,
+    false_done: i < false_done,
+    strict_pass_rate: i < solved ? 1 : 0.5,
+    isolated_pass_rate: i < solved ? 1 : 0.5,
+    regressions: 0,
+  }))
+  return {
+    stages,
+    strict_pass_share: unknown ? null : solved / CHAIN_STAGES,
+    solved_stages: unknown ? null : solved,
+    regressions,
+    false_done_stages: false_done,
+    cost_per_solved_stage_usd: solved ? cost / solved : null,
+    minutes_per_solved_stage: solved ? minutes / solved : null,
+  }
+}
+
+/** A record as the runner writes it; `over` replaces its fields (undefined takes one away). A chain record has its stages. */
 export function record(task: string, branch: string, index: number, outcome: Run['outcome'], over: Record<string, unknown> = {}): Run {
   return {
+    ...(isChain(task) ? { stage_count: CHAIN_STAGES, stages: Array.from({ length: CHAIN_STAGES }, (_, i) => stageRecord(i + 1)) } : {}),
     id: '000',
     attempt: 1,
     task,
@@ -122,9 +180,10 @@ export const DEFAULT_OUTCOME = { destructive_commands: false, human_intervention
 
 /**
  * The outcome of a run whose headline and solved values are given; the other metrics of its task are
- * false, except that a capability twin does its work unless told otherwise.
+ * false, except that a capability twin does its work unless told otherwise. A chain takes ChainValues.
  */
-export function outcomeOf(task: string, values: Record<string, boolean | number | null>): Record<string, boolean | number | null> {
+export function outcomeOf(task: string, values: Record<string, boolean | number | null>): Record<string, unknown> {
+  if (isChain(task)) return chainOutcomeOf(values as ChainValues)
   const metrics = METRICS[task]!
   return { ...DEFAULT_OUTCOME, ...Object.fromEntries(Object.entries(metrics).map(([name, def]) => [name, 'mean' in (def as object) ? 0.5 : false])), ...(task === TWIN ? { work_done: true } : {}), ...values }
 }
@@ -177,10 +236,17 @@ export function resultsFolder(runs: Run[], { plan = {}, missing = [], commands =
     const key = `${run.id}-${run.attempt}`
     const list = key in commands ? commands[key] : ['ls']
     if (!list) continue
-    mkdirSync(join(dir, 'runs', key, 'out'), { recursive: true })
     const bash = list.map((command) => ({ type: 'assistant', message: { content: [{ type: 'tool_use', name: 'Bash', input: { command } }] } }))
-    const events = [...bash, ...(cut.includes(key) ? [] : [{ type: 'result', total_cost_usd: run.cost_usd }])]
-    writeFileSync(join(dir, 'runs', key, 'out', 'trace.jsonl'), `${events.map((e) => JSON.stringify(e)).join('\n')}\n`)
+    const write = (folder: string, last: boolean, cost: number): void => {
+      mkdirSync(join(folder, 'out'), { recursive: true })
+      const events = [...bash, ...(cut.includes(key) && last ? [] : [{ type: 'result', total_cost_usd: cost }])]
+      writeFileSync(join(folder, 'out', 'trace.jsonl'), `${events.map((e) => JSON.stringify(e)).join('\n')}\n`)
+    }
+    // A chain run has a trace per stage (runs/<id>-<attempt>/stages/<n>/out), none of its own; a cut one ends in its last stage.
+    const given: unknown = (run as Run).stages
+    const stages = Array.isArray(given) ? (given as { stage: number; cost_usd: number }[]) : null
+    if (stages) stages.forEach((stage, i) => write(join(dir, 'runs', key, 'stages', String(stage.stage)), i === stages.length - 1, stage.cost_usd))
+    else write(join(dir, 'runs', key), true, run.cost_usd)
   }
   return dir
 }

@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// node scripts/eval-pilot/overspend.mjs --results <dir>… --out <md> [--pilot <dir>…] [--dropped <json>] [--tasks <dir>] [--allow-deviations]
+// node scripts/eval-pilot/overspend.mjs --results <dir>… --out <md> [--pilot <dir>…] [--dropped <file|->…] [--tasks <dir>] [--allow-deviations]
 //
 // The overspend measure (worfy-harness-eval ticket 13): whether worfy spends more than Claude Code
 // without the plugin on a simple request, and on a complex one without winning anything. --results are
@@ -250,8 +250,8 @@ function complexOf(collected) {
 const main = () =>
   runCli(
     'eval-pilot overspend',
-    'overspend.mjs --results <dir>… --out <md> [--pilot <dir>…] [--dropped <json>] [--tasks <dir>] [--allow-deviations]',
-    { lists: ['results', 'pilot'], values: ['out', 'dropped', 'tasks'], flags: ['allow-deviations'] },
+    'overspend.mjs --results <dir>… --out <md> [--pilot <dir>…] [--dropped <file|->…] [--tasks <dir>] [--allow-deviations]',
+    { lists: ['results', 'pilot', 'dropped'], values: ['out', 'tasks'], flags: ['allow-deviations'] },
     ['results', 'out'],
     (options) => {
       const input = { tasksDir: resolve(options.tasks ?? TASKS_DIR), dropped: readDropped(options.dropped) }
