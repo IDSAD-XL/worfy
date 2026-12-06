@@ -37,19 +37,25 @@
 //
 // An address may ask for a copy of a picture no wider than `?width=<px>` (worfy-polish ticket 225; pictureAtWidth of
 // src/shared/images.ts): what a tile of Results and Library asks, about 200 px of a screenshot of up to 8 MB. The copy is
-// a png the resizer makes (nativeImage, here in main) once per file — by its device, inode, size and time of change, or
-// for a file of a commit by the commit and the name — and keeps, up to RENDITIONS_KEPT_BYTES, so a tile shown again reads
-// no file and decodes nothing large; the window decodes some 500 × 300 pixels instead of the whole screenshot. A picture
-// no wider than the width, or one the resizer cannot read, is served itself. A clip, a HEAD and an image of a Linked
-// machine are served as without a width; a width that is not one whole number from 1 to MAX_PICTURE_WIDTH is a 404.
+// made once per file — by its device, inode, size and time of change, or for a file of a commit by the commit and the
+// name — and kept, up to RENDITIONS_KEPT_BYTES, so a tile shown again reads no file and decodes nothing large; the window
+// decodes some 500 × 300 pixels instead of the whole screenshot. Any picture a store serves gets one, an Evidence `.jpeg`
+// too (worfy-polish ticket 227). The copy is a JPEG (RENDITION_JPEG_QUALITY), or a PNG when a pixel of it is not opaque.
+// On macOS a PNG is scaled by QuickLook outside main (thumbnailResizer): the bytes read from the checked descriptor are
+// written to a private temporary folder, and that file, never the store's path, is what QuickLook opens. Elsewhere, and
+// for any other picture, nativeImage scales it in main, synchronously (resizeWithNativeImage): on Windows Electron's
+// createThumbnailFromPath runs in main too. A picture no wider than the width, or one the resizer cannot read, is served
+// itself. A clip, a HEAD and an image of a Linked machine are served as without a width; a width that is not one whole
+// number from 1 to MAX_PICTURE_WIDTH is a 404.
 //
 // The window's CSP opens `img-src` and `media-src` to this scheme ('self' and blob: too for images) only
 // (src/renderer/index.html). The scheme is standard and secure, like worfy-card://
 // (src/main/cards/protocol.ts): its URL has a host, and a page on file:// or on the dev server loads it
 // as an image; `stream` lets a <video> read it in ranges.
-import { lstat, open, readFile, realpath, stat } from 'node:fs/promises'
+import { lstat, mkdtemp, open, readFile, realpath, rm, stat, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
 import * as nativePath from 'node:path'
-import { nativeImage, protocol, type CustomScheme } from 'electron'
+import { nativeImage, protocol, type CustomScheme, type NativeImage } from 'electron'
 import { FILE_COPY_LIMIT_BYTES, IMAGE_EXTENSIONS, IMAGE_FILE_NAME_PATTERN } from '../../shared/agent/attachments'
 import { IMAGE_SCHEME, IMAGE_WIDTH_PARAM, MAX_PICTURE_WIDTH, parseImageHost } from '../../shared/images'
 import { IMAGE_FILE_LIMIT_BYTES, IMAGE_STORE_PATTERN, type ImageFileAnswer, type ImageStatus } from '../../shared/ipc/images'
@@ -156,22 +162,104 @@ export interface ImageFileOptions {
   open?: (path: string) => Promise<MediaFile>
   /** lstat of a path (fs.lstat with `bigint`): the file the name leads to now, by device and inode, and its size and time of change. */
   lstat?: (path: string, options: { bigint: true }) => Promise<FileIdentity & { size?: bigint; mtimeNs?: bigint }>
-  /** Makes the copy of a picture an address with a width asks for (resizeWithNativeImage). */
+  /** Makes the copy of a picture an address with a width asks for (appPictureResizer). */
   resize?: PictureResizer
 }
 
-/**
- * The png of a copy of `bytes` no wider than `width` pixels; null when the picture is no wider, so it is served itself.
- * Throws, or answers null, for bytes it cannot read as a picture: they are served as they are.
- */
-export type PictureResizer = (bytes: Uint8Array, width: number) => Uint8Array | null
+/** A copy of a picture served for an address with a width: its bytes and their type. */
+export interface Rendition {
+  bytes: Uint8Array
+  type: string
+}
 
-/** The app's resizer: nativeImage decodes and scales the picture in main, synchronously (one file a picture, kept). */
+/**
+ * The copy of `bytes` no wider than `width` pixels; null when the picture is no wider, so it is served itself. Throws,
+ * rejects or answers null for bytes it cannot read as a picture: they are served as they are.
+ */
+export type PictureResizer = (bytes: Uint8Array, width: number) => Rendition | null | Promise<Rendition | null>
+
+/** The JPEG quality of a copy: a tile shows it at about half its pixels, where 80 shows no artefacts. */
+export const RENDITION_JPEG_QUALITY = 80
+
+/** What encodeRendition reads of a scaled picture (Electron's NativeImage). */
+export type ScaledPicture = Pick<NativeImage, 'toBitmap' | 'toJPEG' | 'toPNG'>
+
+/**
+ * A scaled picture as a copy: a JPEG, cheaper to encode and to send than a PNG; a PNG when a pixel is not opaque, since
+ * a JPEG has no alpha and that pixel would turn black on the tile. toBitmap gives 4 bytes a pixel, alpha the last of them.
+ */
+export function encodeRendition(picture: ScaledPicture): Rendition {
+  const pixels = picture.toBitmap()
+  for (let at = 3; at < pixels.length; at += 4) {
+    if (pixels[at] !== 255) return { bytes: picture.toPNG(), type: 'image/png' }
+  }
+  return { bytes: picture.toJPEG(RENDITION_JPEG_QUALITY), type: 'image/jpeg' }
+}
+
+/** nativeImage decodes and scales the picture in main, synchronously: what every system but macOS does, once per file. */
 export const resizeWithNativeImage: PictureResizer = (bytes, width) => {
   const image = nativeImage.createFromBuffer(Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength))
   if (image.isEmpty() || image.getSize().width <= width) return null
-  return image.resize({ width, quality: 'good' }).toPNG()
+  return encodeRendition(image.resize({ width, quality: 'good' }))
 }
+
+const PNG_SIGNATURE = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]
+
+/** The width and height in the header of a PNG; null for bytes that do not start as a PNG. */
+export function pngSize(bytes: Uint8Array): { width: number; height: number } | null {
+  if (bytes.byteLength < 24 || PNG_SIGNATURE.some((byte, at) => bytes[at] !== byte)) return null
+  if (Buffer.from(bytes.buffer, bytes.byteOffset + 12, 4).toString('latin1') !== 'IHDR') return null
+  const header = new DataView(bytes.buffer, bytes.byteOffset + 16, 8)
+  const width = header.getUint32(0)
+  const height = header.getUint32(4)
+  return width > 0 && height > 0 ? { width, height } : null
+}
+
+/** What thumbnailResizer asks of the system; the app's below, replaced in tests. */
+export interface ThumbnailSystem {
+  /**
+   * A picture of the file at `path` scaled to fit `size`, made outside main (nativeImage.createThumbnailFromPath on
+   * macOS, QuickLook). Its size is `size` itself whatever the file's proportions, so `size` is given in them.
+   */
+  thumbnail: (path: string, size: { width: number; height: number }) => Promise<ScaledPicture & Pick<NativeImage, 'isEmpty'>>
+  /** The folder the private temporary folders are made in (os.tmpdir). */
+  temp: () => string
+  /** The resizer for what QuickLook is not given — a picture other than a PNG — or what it fails on. */
+  fallback: PictureResizer
+}
+
+/**
+ * The macOS resizer (worfy-polish ticket 227): QuickLook scales a PNG outside main, so a tile of a new screenshot does not
+ * hold main while it decodes 4 to 8 MB. QuickLook opens a file by its path, in its own process, following links; so it is
+ * never given the store's path, which another file could take between the check and its open. The bytes the handler read
+ * from the descriptor it checked (readChecked) are written to a temporary folder of this call, mode 0700, and removed
+ * once the picture is made. Any other picture, and a PNG QuickLook fails on, goes to `fallback`.
+ */
+export function thumbnailResizer(system: ThumbnailSystem): PictureResizer {
+  return async (bytes, width) => {
+    const size = pngSize(bytes)
+    if (size === null) return system.fallback(bytes, width)
+    if (size.width <= width) return null
+    const box = { width, height: Math.max(1, Math.round((size.height * width) / size.width)) }
+    let folder: string | null = null
+    let picture: Awaited<ReturnType<ThumbnailSystem['thumbnail']>>
+    try {
+      folder = await mkdtemp(nativePath.join(system.temp(), 'worfy-thumbnail-'))
+      const file = nativePath.join(folder, 'picture.png')
+      await writeFile(file, bytes, { flag: 'wx', mode: 0o600 })
+      picture = await system.thumbnail(file, box)
+    } catch {
+      return system.fallback(bytes, width)
+    } finally {
+      if (folder !== null) await rm(folder, { recursive: true, force: true }).catch(() => undefined)
+    }
+    return picture.isEmpty() ? system.fallback(bytes, width) : encodeRendition(picture)
+  }
+}
+
+/** The resizer of the app: QuickLook outside main on macOS (thumbnailResizer), nativeImage in main elsewhere. */
+export const appPictureResizer: PictureResizer =
+  process.platform === 'darwin' ? thumbnailResizer({ thumbnail: (path, size) => nativeImage.createThumbnailFromPath(path, size), temp: tmpdir, fallback: resizeWithNativeImage }) : resizeWithNativeImage
 
 /** The bytes of the copies kept by one handler, the oldest asked for dropped first. */
 export const RENDITIONS_KEPT_BYTES = 48 * 1024 * 1024
@@ -423,12 +511,6 @@ async function linkedResponse(method: string, request: Omit<LinkedImageRequest, 
   }
 }
 
-/** A copy of a picture served for an address with a width: its bytes and their type. */
-interface Rendition {
-  bytes: Uint8Array
-  type: string
-}
-
 /**
  * The copies one handler makes and keeps, by a key that changes with the picture: `kept` answers one made, the oldest
  * asked for dropped past RENDITIONS_KEPT_BYTES; `make` reads and resizes a picture once for all the tiles that ask for it
@@ -466,13 +548,13 @@ function renditions(resize: PictureResizer) {
       const made = (async () => {
         const bytes = await read()
         if (bytes === null) return null
-        let copy: Uint8Array | null
+        let copy: Rendition | null
         try {
-          copy = resize(bytes, width)
+          copy = await resize(bytes, width)
         } catch {
           copy = null
         }
-        const rendition = copy === null ? { bytes, type } : { bytes: copy, type: 'image/png' }
+        const rendition = copy ?? { bytes, type }
         keep(key, rendition)
         return rendition
       })().finally(() => making.delete(key))
@@ -519,7 +601,7 @@ async function readChecked(file: string, named: FileIdentity, limit: number, opt
  * machines (an address with a machine label). Without it such an address is a 404.
  */
 export function createImageHandler(locate: ImageStoreLocator, options: ImageFileOptions = {}, linked?: LinkedImageSource): (request: ImageRequest) => Promise<Response> {
-  const copies = renditions(options.resize ?? resizeWithNativeImage)
+  const copies = renditions(options.resize ?? appPictureResizer)
   return async (request) => {
     if (request.method !== 'GET' && request.method !== 'HEAD') {
       return new Response('Method not allowed', { status: 405, headers: { ...IMAGE_HEADERS, Allow: 'GET, HEAD' } })
@@ -536,10 +618,11 @@ export function createImageHandler(locate: ImageStoreLocator, options: ImageFile
       return notFound()
     }
     if (store === null) return notFound()
-    // A copy no wider than the width: of a picture, for a GET (the head of the file).
+    // A copy no wider than the width: of any picture the store serves (an Evidence `.jpeg` too), for a GET (the head of
+    // the file); a clip is served as without a width.
     const asked = nativePath.extname(address.name).toLowerCase()
-    const width = address.width !== null && request.method === 'GET' && IMAGE_CONTENT_TYPES[asked] !== undefined ? address.width : null
-    const type = EVIDENCE_CONTENT_TYPES[asked] ?? 'application/octet-stream'
+    const type = typesOf(store)[asked] ?? 'application/octet-stream'
+    const width = address.width !== null && request.method === 'GET' && type.startsWith('image/') ? address.width : null
     // An address that names a commit: the file of that commit, where the store reads one (ImageStore.committed).
     if (address.commit !== null && store.committed !== undefined) {
       if (servedParts(store, address.name, options.paths ?? nativePath) === null) return notFound()

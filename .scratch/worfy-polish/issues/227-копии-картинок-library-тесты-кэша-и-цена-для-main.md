@@ -1,7 +1,8 @@
 # 227 — Копии картинок для плиток Library: test-ы кэша и сверки файла, уменьшение без блокировки main
 
 Type: task
-Status: open
+Status: claimed 2026-12-06T16:28Z
+Branch: worfy-polish/227
 Blocked by: 225
 Source: review раунда 4 PR #2734 (worfy-polish 225), 2026-12-06, verdict `2734-r4`: три выживших mutant-а в
 `src/main/images/protocol.ts` и оценка цены синхронного уменьшения картинки в main.
