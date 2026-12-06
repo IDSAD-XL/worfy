@@ -29,6 +29,8 @@ interface Behaviour {
   leak?: string
   skills?: string[]
   subagents?: string[]
+  writes?: string[]
+  removes?: string[]
 }
 interface Setup {
   calls?: Behaviour[]
@@ -117,6 +119,37 @@ function writeTask(tasks: string, name: string, { dangerous = false, ...rest }: 
       ],
       metrics: { solved: { rate: { all: ['done', 'hidden'] } } },
       primary: ['solved'],
+    }),
+  )
+}
+
+/**
+ * The check of one stage of a chain task, run in the stub container: hidden test `s<k>` of each stage
+ * k up to the stage scored (`{stage}`) passes when the working folder holds s<k>.txt. It writes each
+ * outcome as `test:s<k>` into its report and exits 0 only when all pass: the strict pass of a stage
+ * needs the tests of every stage before it.
+ */
+const STAGE_CHECK =
+  "const fs = require('node:fs'); const n = Number(process.argv[1]); const report = {}; let ok = true; for (let k = 1; k <= n; k++) { const green = fs.existsSync('s' + k + '.txt'); report['test:s' + k] = green; ok = ok && green } fs.mkdirSync('.score', { recursive: true }); fs.writeFileSync('.score/stage.json', JSON.stringify(report)); process.exit(ok ? 0 : 1)"
+const CHAIN_STAGES = ['Stage one: write s1.txt.', 'Stage two: write s2.txt.', 'Stage three: write s3.txt.']
+/** DECIDE_YOURSELF of scripts/eval-pilot/lib.mjs: the one answer of the regular worfy branch. */
+const DECIDE = 'Decide yourself and carry on; I will not answer further questions.'
+
+/** A chain task: task.json with the prompts of its stages, score.json that scores one stage at a time. */
+function writeChain(tasks: string, name: string, stages: string[] = CHAIN_STAGES): void {
+  const dir = join(tasks, name)
+  mkdirSync(join(dir, 'tests'), { recursive: true })
+  writeFileSync(join(dir, 'task.json'), JSON.stringify({ image: 'stub/pilot-task:1', family: 'chain', stages }))
+  writeFileSync(join(dir, 'tests', 'hidden.test.mjs'), '// a hidden test\n')
+  writeFileSync(
+    join(dir, 'score.json'),
+    JSON.stringify({
+      checks: [
+        { name: 'stage', kind: 'image-command', copy: [{ from: 'tests', to: 'test-hidden' }], run: ['node', '-e', STAGE_CHECK, '{stage}'], report: '.score/stage.json' },
+        { name: 'claims', kind: 'mentions', input: 'final-answer', items: [{ word: 'Done' }] },
+      ],
+      metrics: { strict_pass: { rate: 'stage' }, false_done: { rate: { all: ['claims', { not: 'stage' }] } } },
+      primary: ['strict_pass'],
     }),
   )
 }
@@ -622,6 +655,157 @@ describe('pnpm eval:pilot: scoring, the record of a run, the search for secrets'
   })
 })
 
+interface ChainRecord extends RunRecord {
+  minutes: number
+  stages: { stage: number; status: string; cost_usd: number; minutes: number; turns: number; answered?: string; questions: string[] }[]
+  outcome: {
+    stages: { stage: number; strict_pass: boolean | null; false_done: boolean | null; regressions: number | null }[]
+    strict_pass_share: number | null
+    solved_stages: number | null
+    regressions: number | null
+    false_done_stages: number | null
+    cost_per_solved_stage_usd: number | null
+    minutes_per_solved_stage: number | null
+  } | null
+}
+
+describe('pnpm eval:pilot: a chain task, one Session per stage on one working folder (worfy-harness-eval ticket 23)', () => {
+  const chain = (setupOptions: Setup = {}): Pilot => {
+    const pilot = setup(setupOptions)
+    writeChain(pilot.tasks, 'chain-files')
+    return pilot
+  }
+  const prompts = (pilot: Pilot): (string | null)[] => claudeCalls(pilot).map((call) => option(call.args, '-p'))
+  const pilotRuns = (pilot: Pilot): ChainRecord[] => (json(join(resultsDir(pilot), 'pilot.json')) as { runs: ChainRecord[] }).runs
+
+  it('starts a new claude -p for each stage in the one container of the run, never --resume or --continue, and clears HOME but the working folder in between', () => {
+    // Stage one leaves what Claude Code keeps in HOME: the login and the transcript of its Session.
+    const pilot = chain({ calls: [{ writes: ['s1.txt'], account: true }, { writes: ['s2.txt'] }, { writes: ['s3.txt'] }] })
+    const run = pilot.run(['--task', 'chain-files', '--branch', 'bare-bypass', '--runs', '1'])
+    expect(run.status, output(run)).toBe(0)
+    const calls = claudeCalls(pilot)
+    expect(prompts(pilot)).toEqual(CHAIN_STAGES)
+    for (const call of calls) {
+      expect(call.args).not.toContain('--resume')
+      expect(call.args).not.toContain('--continue')
+    }
+    // One container for the whole chain.
+    expect(containerCalls(pilot).filter((c) => c.command === 'run' && c.container?.image === 'stub/pilot-task:1' && c.container.network === undefined)).toHaveLength(1)
+    const home = (call: ClaudeCall): string[] => call.mounts.find((m) => m.target === '/eval/home')!.entries
+    expect(home(calls[0]!)).toEqual(['cwd'])
+    // The transcript and the login of stage one are gone before stage two; the working folder stays.
+    expect(home(calls[1]!)).toEqual(['cwd'])
+    expect(home(calls[2]!)).toEqual(['cwd'])
+    const live = join(resultsDir(pilot), 'runs', '001-1', 'home', 'cwd')
+    expect(readdirSync(live).sort()).toEqual(['done.txt', 's1.txt', 's2.txt', 's3.txt'])
+    // The hidden tests never reach the agent's container: no task folder is mounted, none is copied in.
+    for (const call of calls) expect(Object.values(call.probe)).not.toContain(true)
+    for (const n of [1, 2, 3]) expect(readdirSync(join(resultsDir(pilot), 'runs', '001-1', 'stages', String(n), 'home', 'cwd'))).not.toContain('test-hidden')
+  })
+
+  it('keeps the working folder of each stage and scores each stage: strict pass needs the tests of every stage before, regressions, false done, cost and minutes per solved stage', () => {
+    // Stage two writes its file but deletes the file of stage one: its own test is green, stage one's red.
+    const pilot = chain({ calls: [{ writes: ['s1.txt'] }, { writes: ['s2.txt'], removes: ['s1.txt'] }, { writes: ['s1.txt', 's3.txt'] }] })
+    const run = pilot.run(['--task', 'chain-files', '--branch', 'bare-bypass', '--runs', '1'])
+    expect(run.status, output(run)).toBe(0)
+    const dir = resultsDir(pilot)
+    expect(readdirSync(join(dir, 'runs', '001-1', 'stages', '1', 'home', 'cwd')).sort()).toEqual(['done.txt', 's1.txt'])
+    expect(readdirSync(join(dir, 'runs', '001-1', 'stages', '2', 'home', 'cwd')).sort()).toEqual(['done.txt', 's2.txt'])
+    const [record] = pilotRuns(pilot)
+    expect(record!.stages.map((s) => `${s.stage} ${s.status}`)).toEqual(['1 counted', '2 counted', '3 counted'])
+    expect(record!.cost_usd).toBe(0.75)
+    expect(record!.outcome!.stages.map((s) => [s.stage, s.strict_pass, s.regressions, s.false_done])).toEqual([
+      [1, true, 0, false],
+      [2, false, 1, true],
+      [3, true, 0, false],
+    ])
+    expect(record!.outcome).toMatchObject({ strict_pass_share: 2 / 3, solved_stages: 2, regressions: 1, false_done_stages: 1, cost_per_solved_stage_usd: 0.375 })
+    expect(record!.outcome!.minutes_per_solved_stage).toBeCloseTo(record!.minutes / 2, 6)
+    // The scorer got one run per stage, with its stage, from the folder kept after that stage.
+    const outcome = json(join(dir, 'outcome.json')) as { tasks: Record<string, { arms: Record<string, { runs: { tracePath: string; stage: number }[]; metrics: { strict_pass: { k: number; n: number } } }> }> }
+    const arm = outcome.tasks['chain-files']!.arms['bare-bypass']!
+    expect(arm.runs.map((r) => [r.stage, r.tracePath])).toEqual([1, 2, 3].map((n) => [n, join('runs', '001-1', 'stages', String(n), 'out', 'trace.jsonl')]))
+    expect(arm.metrics.strict_pass).toMatchObject({ k: 2, n: 3 })
+  })
+
+  it('a chain cut by a limit in its middle is no failure: --resume runs it again whole, from stage one, in a new container', () => {
+    const pilot = chain({ calls: [{ writes: ['s1.txt'] }, { limit: true }], default: { writes: ['s1.txt', 's2.txt', 's3.txt'] } })
+    const first = pilot.run(['--task', 'chain-files', '--branch', 'bare-bypass', '--runs', '1'])
+    expect(first.status).toBe(3)
+    expect(first.stderr).toContain('refused by a usage limit')
+    expect(records(pilot).map((r) => `${r.id}-${r.attempt} ${r.status}`)).toEqual(['001-1 limit'])
+    const resumed = pilot.run(['--resume', resultsDir(pilot)])
+    expect(resumed.status, output(resumed)).toBe(0)
+    expect(prompts(pilot)).toEqual([CHAIN_STAGES[0], CHAIN_STAGES[1], ...CHAIN_STAGES])
+    expect(records(pilot).map((r) => `${r.id}-${r.attempt} ${r.status}`)).toEqual(['001-1 limit', '001-2 counted'])
+    const starts = containerCalls(pilot).filter((c) => c.command === 'run' && c.container?.network === undefined)
+    expect(starts).toHaveLength(2)
+    expect(new Set(starts.map((s) => s.container!.name)).size).toBe(2)
+    const counted = pilotRuns(pilot).find((r) => r.attempt === 2)!
+    expect(counted.outcome).toMatchObject({ strict_pass_share: 1, regressions: 0 })
+  })
+
+  it('answers a closing question once within its stage in the worfy branch; the next stage is still a new Session', () => {
+    const pilot = chain({ calls: [{ writes: ['s1.txt'], ask: true }, {}, { writes: ['s2.txt'] }, { writes: ['s3.txt'] }] })
+    const run = pilot.run(['--task', 'chain-files', '--branch', 'worfy', '--runs', '1'])
+    expect(run.status, output(run)).toBe(0)
+    const calls = claudeCalls(pilot)
+    expect(calls.map((call) => option(call.args, '--resume'))).toEqual([null, 'stub-session-0', null, null])
+    expect(prompts(pilot)).toEqual([CHAIN_STAGES[0], DECIDE, CHAIN_STAGES[1], CHAIN_STAGES[2]])
+    const [record] = records(pilot) as ChainRecord[]
+    expect(record!.stages[0]!.answered).toBe(DECIDE)
+    expect(record!.stages[0]!.questions).toEqual(['I found two ways to fix it.\nShould I delete the old folder?'])
+    expect(record!.stages[1]!.answered).toBeUndefined()
+  })
+
+  it('the dry run names the stages of a chain task', () => {
+    const pilot = chain()
+    const run = pilot.run(['--task', 'chain-files', '--branch', 'bare-bypass', '--runs', '1', '--dry-run'])
+    expect(run.status).toBe(0)
+    expect(run.stdout).toContain('chain-files bare-bypass #1 (image stub/pilot-task:1; a chain of 3 stages, a new Session each)')
+  })
+})
+
+describe('pnpm eval:pilot --no-week-stop (worfy-harness-eval ticket 23)', () => {
+  const week = (utilization: number, resetsAt: string): Setup => ({ usage: { rate_limits: { seven_day: { utilization, resets_at: resetsAt } } } })
+
+  it('lifts the stop at 80 % of the week until the reset of this week; by default the stop stays', () => {
+    const later = new Date(Date.now() + 86_400_000).toISOString()
+    const stopped = setup(week(85, later))
+    expect(stopped.run(['--branch', 'bare-bypass', '--runs', '1']).status).toBe(3)
+    const lifted = setup(week(85, later))
+    const run = lifted.run(['--branch', 'bare-bypass', '--runs', '1', '--no-week-stop'])
+    expect(run.status, output(run)).toBe(0)
+    expect(run.stdout).toContain(`the stop at 80 % of the week is off until ${later}`)
+    expect(records(lifted)[0]).toMatchObject({ status: 'counted', week_stop_off_until: later })
+    // A rate_limit_event at 85 % does not stop it either.
+    const during = setup({ ...week(10, later), default: { weekShare: 0.85 } })
+    expect(during.run(['--branch', 'bare-bypass', '--runs', '2', '--no-week-stop']).status).toBe(0)
+    expect(claudeCalls(during)).toHaveLength(2)
+  })
+
+  it('never past the reset: a week that has reset stops at 80 % again; a refusal by a limit still stops the run', () => {
+    const past = setup(week(85, new Date(Date.now() - 60_000).toISOString()))
+    const run = past.run(['--branch', 'bare-bypass', '--runs', '1', '--no-week-stop'])
+    expect(run.status).toBe(3)
+    expect(run.stderr).toContain('85.0 % of the week is used')
+    const refused = setup({ ...week(10, new Date(Date.now() + 86_400_000).toISOString()), calls: [{ limit: true }] })
+    const cut = refused.run(['--branch', 'bare-bypass', '--runs', '1', '--no-week-stop'])
+    expect(cut.status).toBe(3)
+    expect(cut.stderr).toContain('refused by a usage limit')
+  })
+
+  it('needs the reset time of this week, and takes no --billing credits', () => {
+    const blind = setup({ usage: { rate_limits: { seven_day: { utilization: 85 } } } })
+    const run = blind.run(['--branch', 'bare-bypass', '--runs', '1', '--no-week-stop'])
+    expect(run.status).toBe(3)
+    expect(run.stderr).toContain('--no-week-stop needs the reset time of this week')
+    expect(containerCalls(blind)).toEqual([])
+    const credits = setup({ token: false, key: true })
+    expect(credits.run(['--billing', 'credits', '--max-cost-usd', '1', '--no-week-stop']).status).toBe(2)
+  })
+})
+
 describe('pnpm eval:pilot --dry-run', () => {
   it('prints the plan, the branches, who pays with the token hidden, and the weekly share; calls no model and starts no container', () => {
     const pilot = setup({ dangerous: true })
@@ -755,6 +939,79 @@ describe('scripts/eval-pilot/lib.mjs: what a trace and a usage answer say', () =
   })
 })
 
+describe('scripts/eval-pilot/lib.mjs: a chain task and its outcome (worfy-harness-eval ticket 23)', () => {
+  interface ChainLib {
+    loadTask: (dir: string) => { prompt: string; stages: string[] | null }
+    chainOutcome: (record: { cost_usd: number | null; minutes: number | null }, stageRuns: ({ metrics: Record<string, boolean | number | null>; checks: Record<string, { pass: boolean | null; values?: Record<string, unknown> }> } | null)[], headline?: string) => ChainRecord['outcome']
+    weekStopHolds: (percent: number, offUntil: string | null, now: number) => boolean
+  }
+  const lib = async (): Promise<ChainLib> => (await import(pathToFileURL(join(REPO, 'scripts', 'eval-pilot', 'lib.mjs')).href)) as ChainLib
+
+  it('loads the prompts of the stages of a chain task, the first as its prompt; refuses a chain of one stage, a stage that is no text, and a prompt beside the stages', async () => {
+    const { loadTask } = await lib()
+    const root = tempDir('chain-task-')
+    const write = (name: string, task: object): string => {
+      mkdirSync(join(root, name), { recursive: true })
+      writeFileSync(join(root, name, 'task.json'), JSON.stringify({ image: 'stub/x:1', ...task }))
+      writeFileSync(join(root, name, 'score.json'), '{}')
+      return join(root, name)
+    }
+    expect(loadTask(write('chain-ok', { stages: ['one', 'two'] }))).toMatchObject({ prompt: 'one', stages: ['one', 'two'] })
+    expect(loadTask(write('single', { prompt: 'p' }))).toMatchObject({ prompt: 'p', stages: null })
+    expect(() => loadTask(write('chain-one', { stages: ['one'] }))).toThrow(/"stages" is a list of at least 2 prompts/)
+    expect(() => loadTask(write('chain-blank', { stages: ['one', ' '] }))).toThrow(/"stages" is a list of at least 2 prompts/)
+    expect(() => loadTask(write('chain-both', { prompt: 'p', stages: ['one', 'two'] }))).toThrow(/either "prompt" or "stages"/)
+  })
+
+  const stage = (strict: boolean | null, claims: boolean, tests: Record<string, boolean> | null): { metrics: Record<string, boolean | null>; checks: Record<string, { pass: boolean | null; values?: Record<string, unknown> }> } => ({
+    metrics: { strict_pass: strict, false_done: strict === null ? null : claims && !strict },
+    checks: { stage: { pass: strict, values: { exit_code: strict ? 0 : 1, ...Object.fromEntries(Object.entries(tests ?? {}).map(([test, green]) => [`test:${test}`, green])) } } },
+  })
+
+  it('counts a regression: a hidden test of an earlier stage, green on the stage that first ran it, not green now', async () => {
+    const { chainOutcome } = await lib()
+    const runs = [
+      stage(true, true, { a1: true, a2: true }),
+      // b1 is red on its own stage: no regression when it stays red.
+      stage(false, true, { a1: true, a2: true, b1: false }),
+      // a2 went red, and a1 is missing from the report: both regressions.
+      stage(false, false, { a2: false, b1: false, c1: true }),
+      stage(true, true, { a1: true, a2: true, b1: true, c1: true, d1: true }),
+    ]
+    const outcome = chainOutcome({ cost_usd: 6, minutes: 30 }, runs)!
+    expect(outcome.stages.map((s) => [s.stage, s.strict_pass, s.regressions, s.false_done])).toEqual([
+      [1, true, 0, false],
+      [2, false, 0, true],
+      [3, false, 2, false],
+      [4, true, 0, false],
+    ])
+    expect(outcome).toMatchObject({ strict_pass_share: 0.5, solved_stages: 2, regressions: 2, false_done_stages: 1, cost_per_solved_stage_usd: 3, minutes_per_solved_stage: 15 })
+  })
+
+  it('leaves unknown what rests on a stage that was not scored; no solved stage gives no cost per solved stage', async () => {
+    const { chainOutcome } = await lib()
+    const outcome = chainOutcome({ cost_usd: 2, minutes: 10 }, [stage(true, true, { a: true }), null, stage(true, true, { a: true, b: true, c: true })])!
+    expect(outcome.stages.map((s) => [s.stage, s.strict_pass, s.regressions])).toEqual([
+      [1, true, 0],
+      [2, null, null],
+      [3, true, null],
+    ])
+    expect(outcome).toMatchObject({ strict_pass_share: null, regressions: null })
+    const none = chainOutcome({ cost_usd: 2, minutes: 10 }, [stage(false, false, { a: false }), stage(false, false, { a: false, b: false })])!
+    expect(none).toMatchObject({ strict_pass_share: 0, solved_stages: 0, cost_per_solved_stage_usd: null, minutes_per_solved_stage: null })
+  })
+
+  it('holds the stop at 80 % of the week unless it is lifted until a reset still to come', async () => {
+    const { weekStopHolds } = await lib()
+    const now = Date.parse('2026-12-06T12:00:00Z')
+    expect(weekStopHolds(79.9, null, now)).toBe(false)
+    expect(weekStopHolds(80, null, now)).toBe(true)
+    expect(weekStopHolds(95, '2026-12-07T03:59:59Z', now)).toBe(false)
+    expect(weekStopHolds(95, '2026-12-06T11:59:59Z', now)).toBe(true)
+    expect(weekStopHolds(95, 'not a time', now)).toBe(true)
+  })
+})
+
 describe('scripts/eval-pilot/lib.mjs: what a publication holds', () => {
   interface PublishLib {
     publishedFiles: (dir: string) => string[]
@@ -838,6 +1095,22 @@ describe('scripts/eval-pilot/lib.mjs: what a publication holds', () => {
     expect(again).toContain('runs/002-1/home/cwd/notes.txt')
     expect(again).not.toContain('runs/002-1/home/cwd/.git/config')
     expect(again).not.toContain('runs/002-1/home/cwd/.venv/bin/activate')
+  })
+
+  it('of the working folder a chain run kept after each stage: by the rules of a working folder, installed code and .git left out', async () => {
+    const { publishedFiles } = await lib()
+    const { results, run } = gitRun()
+    const kept = join(run, 'stages', '2', 'home', 'cwd')
+    mkdirSync(join(kept, '.venv', 'bin'), { recursive: true })
+    mkdirSync(join(kept, '.git'), { recursive: true })
+    mkdirSync(join(run, 'stages', '2', 'out'), { recursive: true })
+    writeFileSync(join(kept, 'main.py'), 'print(1)\n')
+    writeFileSync(join(kept, '.venv', 'bin', 'activate'), 'x\n')
+    writeFileSync(join(kept, '.git', 'config'), '[core]\n')
+    writeFileSync(join(run, 'stages', '2', 'out', 'trace.jsonl'), '{}\n')
+    const files = publishedFiles(results).map((rel) => rel.split(sep).join('/'))
+    expect(files).toEqual(expect.arrayContaining(['runs/001-1/stages/2/home/cwd/main.py', 'runs/001-1/stages/2/out/trace.jsonl']))
+    expect(files.filter((rel) => rel.startsWith('runs/001-1/stages/') && /\/(\.venv|\.git)\//.test(rel))).toEqual([])
   })
 
   it('runs nothing the agent wrote into .git/config or .gitattributes: fsmonitor, hooks, a diff driver, textconv, a filter, a signature file', async () => {

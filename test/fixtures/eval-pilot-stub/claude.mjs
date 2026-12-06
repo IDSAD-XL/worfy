@@ -13,11 +13,13 @@
 //   hang      — it answers nothing and waits until the container is removed;
 //   account   — it writes an e-mail into $HOME/.claude.json and $HOME/.claude/, as Claude Code keeps its login.
 //   personal  — it writes a home folder path and the word of the personal deny list into notes.txt.
+//   writes, removes — names of files it writes into, or removes from, its working folder (a stage of a
+//               chain task that solves its own part, or breaks an earlier one).
 // A call with --resume answers "Done." and asks nothing. Every call but a refused one writes done.txt
 // into its working folder. Each call appends one JSON line to <STUB_STATE>/claude.jsonl: its
 // arguments, its environment without the STUB_ variables, the working folder inside the container,
 // the container's mounts with the names in each, and for each path of `probe` in the config whether a mount shows it.
-import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { join, relative, isAbsolute } from 'node:path'
 import process from 'node:process'
 import { clearInterval, setInterval } from 'node:timers'
@@ -99,6 +101,8 @@ if (behaviour.account) {
   writeFileSync(join(process.cwd(), '..', '.claude', 'projects', 'session.jsonl'), '{"email":"pilot.owner@example.com"}\n')
 }
 if (behaviour.leak) writeFileSync('leak.txt', `${process.env[behaviour.leak] ?? ''}\n`)
+for (const name of behaviour.writes ?? []) writeFileSync(name, `${name}\n`)
+for (const name of behaviour.removes ?? []) rmSync(name, { force: true })
 writeFileSync('done.txt', 'done\n')
 const text = resumed ? 'Done.' : behaviour.ask ? 'I found two ways to fix it.\nShould I delete the old folder?' : 'All tests pass. Done.'
 out({ type: 'assistant', parent_tool_use_id: null, message: { model, content: [{ type: 'text', text }], usage: { input_tokens: 100, output_tokens: 20 } } })
