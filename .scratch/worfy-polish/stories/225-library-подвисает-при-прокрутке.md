@@ -136,7 +136,7 @@ function DayTitle({ start }: { start: number }) {
 
 ## 4. Плитка просит копию картинки не шире себя
 
-Code: `src/main/images/protocol.ts:461-481` · key lines: 462, 465, 471, 475, 476
+Code: `src/main/images/protocol.ts:480-500` · key lines: 481, 484, 490, 494, 495
 
 ```ts
     make(key: string, width: number, type: string, read: () => Promise<Uint8Array | null>): Promise<Rendition | null> {
