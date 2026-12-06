@@ -5,21 +5,25 @@
 // store's size limit. On Windows a link to a
 // share is refused before realpath is asked about it (the file system is replaced, the path rules
 // are path.win32: the cases run on any machine). The schemes get their privileges in one call.
-import { mkdirSync, mkdtempSync, realpathSync, symlinkSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, statSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join, win32 } from 'node:path'
+import { dirname, join, win32 } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { IMAGE_FILE_NAME_PATTERN } from '../../src/shared/agent/attachments'
 import {
   ATTACHMENT_IMAGE_LIMIT_BYTES,
   attachmentImageStore,
   createImageHandler,
+  encodeRendition,
   IMAGE_CONTENT_TYPES,
   IMAGE_HEADERS,
   IMAGE_PROTOCOL_LABEL,
   installImageProtocol,
   parseImageUrl,
+  pngSize,
+  RENDITION_JPEG_QUALITY,
   resolveImageFile,
+  thumbnailResizer,
   type ImageStore,
   type ImageStoreLocator,
 } from '../../src/main/images/protocol'
@@ -352,6 +356,100 @@ describe('the schemes of the app', () => {
     expect(csp).not.toMatch(/img-src[^;]*(data:|https?:)/)
     // A clip of the Evidence matrix (worfy-evidence ticket 12): without media-src a <video> loads nothing.
     expect(csp.split('; ')).toContain('media-src worfy-image:')
+  })
+})
+
+describe('the copy of a picture a tile asks for (worfy-polish ticket 227)', () => {
+  /** The first bytes of a PNG of `width` × `height`: the signature and the IHDR chunk, the rest of it zeros. */
+  const pngOf = (width: number, height: number): Uint8Array => {
+    const bytes = Buffer.alloc(64)
+    bytes.set([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])
+    bytes.writeUInt32BE(13, 8)
+    bytes.write('IHDR', 12, 'latin1')
+    bytes.writeUInt32BE(width, 16)
+    bytes.writeUInt32BE(height, 20)
+    return new Uint8Array(bytes)
+  }
+  /** A scaled picture of `pixels` (4 bytes each, alpha last) that answers its encodings by name. */
+  const scaled = (pixels: number[], empty = false) => ({
+    toBitmap: () => Buffer.from(pixels),
+    toJPEG: (quality: number) => Buffer.from(`jpeg:${quality}`),
+    toPNG: () => Buffer.from('png'),
+    isEmpty: () => empty,
+  })
+  const OPAQUE = [10, 20, 30, 255, 40, 50, 60, 255]
+
+  it('reads the width and height of a PNG from its header, and nothing from other bytes', () => {
+    expect(pngSize(pngOf(1600, 1000))).toEqual({ width: 1600, height: 1000 })
+    expect(pngSize(new Uint8Array(Buffer.from([0xff, 0xd8, 0xff, 0xe0, ...Buffer.alloc(40)])))).toBeNull()
+    expect(pngSize(pngOf(1600, 1000).subarray(0, 20))).toBeNull()
+    expect(pngSize(pngOf(0, 1000))).toBeNull()
+  })
+
+  it('encodes a copy as a JPEG of RENDITION_JPEG_QUALITY, and as a PNG when a pixel is not opaque', () => {
+    expect(RENDITION_JPEG_QUALITY).toBe(80)
+    const jpeg = encodeRendition(scaled(OPAQUE))
+    expect([Buffer.from(jpeg.bytes).toString(), jpeg.type]).toEqual(['jpeg:80', 'image/jpeg'])
+    const png = encodeRendition(scaled([...OPAQUE, 0, 0, 0, 254]))
+    expect([Buffer.from(png.bytes).toString(), png.type]).toEqual(['png', 'image/png'])
+  })
+
+  describe('on macOS, QuickLook outside main (thumbnailResizer)', () => {
+    let temp: string
+    beforeEach(() => {
+      temp = join(scratch, 'temp')
+      mkdirSync(temp)
+    })
+
+    const system = (thumbnail: Parameters<typeof thumbnailResizer>[0]['thumbnail']) => {
+      const fallback = vi.fn((_bytes: Uint8Array, width: number) => ({ bytes: new Uint8Array(Buffer.from(`main:${width}`)), type: 'image/png' }))
+      return { fallback, resize: thumbnailResizer({ thumbnail, temp: () => temp, fallback }) }
+    }
+
+    it('gives QuickLook a private copy of the bytes read, never the store’s path, in the picture’s proportions, and removes it', async () => {
+      const picture = pngOf(1600, 1000)
+      const asked: { path: string; size: unknown; bytes: Buffer; mode: number }[] = []
+      const { fallback, resize } = system(async (path, size) => {
+        asked.push({ path, size, bytes: readFileSync(path), mode: statSync(path).mode & 0o777 })
+        return scaled(OPAQUE)
+      })
+      const copy = await resize(picture, 480)
+      expect(copy).toEqual({ bytes: Buffer.from('jpeg:80'), type: 'image/jpeg' })
+      expect(asked).toHaveLength(1)
+      expect(asked[0]!.size).toEqual({ width: 480, height: 300 })
+      expect(asked[0]!.bytes).toEqual(Buffer.from(picture))
+      expect(dirname(dirname(asked[0]!.path))).toBe(temp)
+      if (process.platform !== 'win32') expect(asked[0]!.mode).toBe(0o600)
+      expect(readdirSync(temp)).toEqual([])
+      expect(fallback).not.toHaveBeenCalled()
+    })
+
+    it('makes no copy of a PNG no wider than the width, and leaves any other picture to the resizer in main', async () => {
+      const thumbnail = vi.fn(async () => scaled(OPAQUE))
+      const { fallback, resize } = system(thumbnail)
+      expect(await resize(pngOf(480, 2000), 480)).toBeNull()
+      const jpeg = new Uint8Array(Buffer.from([0xff, 0xd8, 0xff, 0xe0, ...Buffer.alloc(40)]))
+      expect(Buffer.from((await resize(jpeg, 480))!.bytes).toString()).toBe('main:480')
+      expect(thumbnail).not.toHaveBeenCalled()
+      expect(fallback).toHaveBeenCalledTimes(1)
+    })
+
+    it('falls back to the resizer in main when QuickLook fails or gives an empty picture, and leaves no file behind', async () => {
+      for (const thumbnail of [() => Promise.reject(new Error('unable to retrieve thumbnail')), async () => scaled(OPAQUE, true)]) {
+        const { fallback, resize } = system(thumbnail)
+        expect(Buffer.from((await resize(pngOf(1600, 1000), 480))!.bytes).toString()).toBe('main:480')
+        expect(fallback).toHaveBeenCalledTimes(1)
+        expect(readdirSync(temp)).toEqual([])
+      }
+    })
+
+    it('serves the copy an asynchronous resizer makes, with the type it gives', async () => {
+      const { resize } = system(async () => scaled(OPAQUE))
+      writeFileSync(join(images, NAME), Buffer.concat([Buffer.from(pngOf(1600, 1000)), Buffer.alloc(100)]))
+      const tiles = createImageHandler(locate, { resize })
+      const response = await tiles({ url: `${url(NAME)}?width=480`, method: 'GET' })
+      expect([response.status, response.headers.get('Content-Type'), Buffer.from(await response.arrayBuffer()).toString()]).toEqual([200, 'image/jpeg', 'jpeg:80'])
+    })
   })
 })
 
