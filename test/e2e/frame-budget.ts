@@ -296,17 +296,153 @@ function cpuIn(frame: SlowFrame, samples: readonly CpuSample[]): string {
   return `cpu over the ${fixed(spanMs)} ms around it: ${shares.map((share) => `${share.name} ${share.percent} %`).join(', ')}`
 }
 
+// ── what the renderer's JavaScript thread ran in a slow frame ───────────────
+//
+// Run 47569579016 (main, 87116e42a) put the frames over 200 ms at the end of a Session's turn, with the renderer process
+// at 146–211 % of a core, long animation frames with no task over 50 ms and no script, and no event in the longest
+// frame. Chromium names a script of a long animation frame only from 5 ms on and only for the entry points it knows
+// (an event listener, a callback, a promise): the listeners of Electron's IPC, which most of worfy's work starts from,
+// are not among them. So the test records a CPU profile of the window (Chrome DevTools Protocol, Profiler domain) while
+// it streams, and each slow frame tells what the samples in it ran: the functions with the most time of their own —
+// `(idle)`, `(garbage collector)` and `(program)`, Chromium's own work outside JavaScript, among them — and the entry of
+// worfy's code each sample's stack began in (the IPC listener, the rAF callback, the timer that started the work).
+
+/** How often the profile samples the renderer's JavaScript thread, in microseconds: a frame of 200 ms has about 200 samples. */
+export const PROFILE_SAMPLE_US = 1000
+
+/**
+ * Whether this attempt of the test records the profile: only a retry (Playwright's `testInfo.retry` from 1 on). The
+ * sampling pauses the renderer's thread every PROFILE_SAMPLE_US to walk its stack, a cost nobody has measured, and the
+ * empty Canvas the run is compared with is measured without it. So the first attempt measures clean, and the retry of
+ * a red attempt — the only one CI runs — tells what the slow frames ran (review of PR #2716, round 1).
+ */
+export const profilesAttempt = (retry: number): boolean => retry > 0
+
+/** A V8 CPU profile as the Profiler domain's `Profiler.stop` answers it: the fields read here. */
+export interface CpuProfile {
+  nodes: readonly { id: number; callFrame: { functionName: string; url: string; lineNumber: number; columnNumber: number }; children?: readonly number[] }[]
+  /** Microseconds on the profiler's own clock. */
+  startTime: number
+  endTime: number
+  /** The node each sample was in, and the microseconds since the sample before (the first: since `startTime`). */
+  samples?: readonly number[]
+  timeDeltas?: readonly number[]
+}
+
+/** The window's profile and where it is on the epoch: `startAt` is the epoch time of its `startTime`, in milliseconds. */
+export interface ProfileSeen {
+  profile: CpuProfile
+  startAt: number
+  /** Whether a script is worfy's own code (an entry is the outermost frame of a stack that is). */
+  ownCode: (url: string) => boolean
+  /** The text of the code a function starts at, to tell the functions of a minified bundle apart; null when unknown. */
+  source?: (url: string, line: number, column: number) => string | null
+}
+
+/**
+ * The renderer's bundle: where the Canvas, the stores and the IPC listeners of the window are. React is bundled there
+ * too, so work React schedules on its own (its scheduler's `performWorkUntilDeadline`, a MessageChannel task) has a
+ * React function as its entry, not the worfy code that asked for the update.
+ */
+export const rendererCode = (url: string): boolean => url.includes('/renderer/')
+
+/** How much of the code at a function's start a line shows: the bundle is minified, its property names and strings are not. */
+export const SOURCE_CHARS = 80
+
+/**
+ * The code at a place of the files `readText` reads by URL (the built app's bundle, which the window loads from disk),
+ * SOURCE_CHARS of it with its runs of white space made one; null when the file cannot be read or has no such place.
+ * Each file is read once.
+ */
+export function sourceReader(readText: (url: string) => string | null): (url: string, line: number, column: number) => string | null {
+  const files = new Map<string, string[] | null>()
+  return (url, line, column) => {
+    let lines = files.get(url)
+    if (lines === undefined) {
+      const text = readText(url)
+      lines = text === null ? null : text.split(/\r?\n/)
+      files.set(url, lines)
+    }
+    const code = lines?.[line]?.slice(column, column + SOURCE_CHARS).replace(/\s+/g, ' ')
+    return code === undefined || code === '' ? null : code
+  }
+}
+
+type ProfileFrame = CpuProfile['nodes'][number]['callFrame']
+
+/** A function of the profile as a line names it: V8's own names in brackets as they are, else name, file, line and column. */
+function functionLabel(frame: ProfileFrame, source: ProfileSeen['source']): string {
+  if (frame.url === '' && frame.functionName.startsWith('(')) return frame.functionName
+  const name = frame.functionName === '' ? '(anonymous)' : frame.functionName
+  const file = frame.url.split('/').at(-1) ?? frame.url
+  const where = file === '' ? '' : ` ${file}:${frame.lineNumber + 1}:${frame.columnNumber + 1}`
+  const text = frame.url === '' ? null : (source?.(frame.url, frame.lineNumber, frame.columnNumber) ?? null)
+  return `${name}${where}${text === null ? '' : ` «${text}»`}`
+}
+
+/** The time of each sample in the frame, by what it is counted under, most first; at most `top` of them, the rest summed. */
+function topOf(times: ReadonlyMap<string, number>, top: number): string {
+  const sorted = [...times].sort(([a, one], [b, other]) => other - one || a.localeCompare(b))
+  const shown = sorted.slice(0, top).map(([name, ms]) => `${name} ${fixed(ms)} ms`)
+  const rest = sorted.slice(top).reduce((sum, [, ms]) => sum + ms, 0)
+  return rest > 0 ? [...shown, `other ${fixed(rest)} ms`].join(', ') : shown.join(', ')
+}
+
+/**
+ * What the samples of the renderer's JavaScript thread in `frame` ran: how many milliseconds were sampled, the
+ * functions with the most time of their own, and the entries of worfy's code the work began in. A sample counts for
+ * the time until the next one, at its epoch time; the profile's clock is put on the epoch by `startAt`.
+ */
+function jsIn(frame: SlowFrame, seen: ProfileSeen): string {
+  const { profile } = seen
+  const samples = profile.samples ?? []
+  const deltas = profile.timeDeltas ?? []
+  if (samples.length === 0) return 'js: no sample'
+  const byId = new Map(profile.nodes.map((node) => [node.id, node]))
+  const parentOf = new Map<number, number>()
+  for (const node of profile.nodes) for (const child of node.children ?? []) parentOf.set(child, node.id)
+  const self = new Map<string, number>()
+  const entries = new Map<string, number>()
+  let sampled = 0
+  let at = profile.startTime
+  for (let index = 0; index < samples.length; index++) {
+    at += deltas[index] ?? 0
+    const atMs = seen.startAt + (at - profile.startTime) / 1000
+    if (atMs <= frame.startAt || atMs > frame.endAt) continue
+    // The sample stands for the time until the next one; the last one for one interval.
+    const ms = (deltas[index + 1] ?? PROFILE_SAMPLE_US) / 1000
+    const node = byId.get(samples[index]!)
+    if (node === undefined) continue
+    sampled += ms
+    const name = functionLabel(node.callFrame, seen.source)
+    self.set(name, (self.get(name) ?? 0) + ms)
+    // The outermost frame of worfy's code on the sample's stack: what started this work.
+    let entry: ProfileFrame | undefined
+    for (let id: number | undefined = node.id; id !== undefined; id = parentOf.get(id)) {
+      const frameOf = byId.get(id)?.callFrame
+      if (frameOf !== undefined && seen.ownCode(frameOf.url)) entry = frameOf
+    }
+    if (entry !== undefined) {
+      const entryName = functionLabel(entry, seen.source)
+      entries.set(entryName, (entries.get(entryName) ?? 0) + ms)
+    }
+  }
+  if (sampled === 0) return 'js: no sample'
+  return `js over ${fixed(sampled)} ms sampled: ${topOf(self, 5)}; entries of worfy's code: ${entries.size === 0 ? 'none' : topOf(entries, 3)}`
+}
+
 /** One line per slow frame, in the order of time: its part, length and time, and what came in it. */
 export function slowFrameLines(
   frames: readonly SlowFrame[],
-  seen: { events: readonly StreamEventAt[]; longFrames: readonly LongAnimationFrame[] | null; mainBlocks: readonly MainBlock[]; cpu?: readonly CpuSample[] },
+  seen: { events: readonly StreamEventAt[]; longFrames: readonly LongAnimationFrame[] | null; mainBlocks: readonly MainBlock[]; cpu?: readonly CpuSample[]; js?: ProfileSeen },
 ): string[] {
   const cpu = seen.cpu === undefined ? null : [...seen.cpu].sort((a, b) => a.at - b.at)
+  const { js } = seen
   return [...frames]
     .sort((a, b) => a.startAt - b.startAt)
     .map(
       (frame) =>
-        `[frames] slow frame of ${round(frame.ms)} ms in part ${frame.part} at ${new Date(frame.startAt).toISOString()}: ${eventsIn(frame, seen.events)}; ${rendererIn(frame, seen.longFrames)}; ${mainIn(frame, seen.mainBlocks)}${cpu === null ? '' : `; ${cpuIn(frame, cpu)}`}`,
+        `[frames] slow frame of ${round(frame.ms)} ms in part ${frame.part} at ${new Date(frame.startAt).toISOString()}: ${eventsIn(frame, seen.events)}; ${rendererIn(frame, seen.longFrames)}; ${mainIn(frame, seen.mainBlocks)}${cpu === null ? '' : `; ${cpuIn(frame, cpu)}`}${js === undefined ? '' : `; ${jsIn(frame, js)}`}`,
     )
 }
 

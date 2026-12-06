@@ -1,11 +1,9 @@
 # 214 — Красный `main`: e2e бюджета кадров при стриминге Session ловит одиночный кадр 200–700 ms
 
 Type: bug
-Status: blocked 2026-12-05T23:14Z
-Blocked reason: after #2702 (no redraw on version-only views) frame-budget is still red: frames over 200 ms at the end of a Session turn (tool_result/subagent/result, renderer 146–211 % CPU), e.g. main run 47569579016 on 87116e42a; main-side follow-up is polish 217
-Waits: agent
-PR: #2702
-Branch: worfy-polish/214
+Status: claimed 2026-12-05T23:42Z
+PR: #2716
+Branch: worfy-polish/214-turn-end
 Blocked by: —
 Source: Orchestrator 2026-12-05, красный `main` дважды. Push run 47511646109 на 1b2b736dc и push run 47531026889 на
 469635698, job `macos-e2e (1/3)`: test упал и в попытке, и в retry. Между ними push run 47527123176 на 2741d95b6
@@ -66,6 +64,7 @@ contract test, 469635698 — панель Needs you). Сценарий расш�
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/session-node-views.test.tsx` exit 0 (3 tests; 2 red before the fix in src/renderer/session/node-sessions.ts) · mac - · 13aa5113e5a6aac283196694ab13e863ec40e317
   - evidence: test-run fail · frame-budget stays red: end-of-turn frames untouched by this PR · mac - · d42697124cc9887dd52d0c1416094cc7b82d70dd
   - evidence: review pass · PR #2702 · - - · 7875d2417bf0ca49467580d1d3944dbc7bd3a743
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/ticket-agent-line-layout.test.tsx` exit 0 (5 tests; 4 red before the fix in src/renderer/canvas/sources/epics.ts; the end of a turn lays out one Epic, not the frame budget) · mac - · 84397dcf21180a730fbf53dfde1ed241c817de63
 - [ ] Бюджет 200 ms и timeout-ы test-а не изменены.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/frame-budget.test.ts` exit 0 (33 tests; judgeFrames still red past 200 ms, the diff leaves FRAME_BUDGET and test.setTimeout alone) · mac - · 2e01b6524
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/frame-budget.test.ts` exit 0 (36 tests; judgeFrames still red past 200 ms, the diff leaves FRAME_BUDGET and test.setTimeout alone) · mac - · 58237c7af
@@ -74,10 +73,13 @@ contract test, 469635698 — панель Needs you). Сценарий расш�
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/frame-budget.test.ts` exit 0 (41 tests; FRAME_BUDGET, judgeFrames and test.setTimeout unchanged by the diff) · mac - · 13aa5113e5a6aac283196694ab13e863ec40e317
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/session-node-views.test.tsx test/unit/frame-budget.test.ts` exit 0 (45 tests; FRAME_BUDGET, judgeFrames and test.setTimeout unchanged by the diff) · mac - · 548185d2912d64222b0c189e67fafa462b510c60
   - evidence: review pass · PR #2702 · - - · 7875d2417bf0ca49467580d1d3944dbc7bd3a743
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/frame-budget.test.ts test/unit/ticket-agent-line-layout.test.tsx` exit 0 (52 tests; FRAME_BUDGET, judgeFrames and test.setTimeout unchanged by the diff) · mac - · 84397dcf21180a730fbf53dfde1ed241c817de63
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/frame-budget.test.ts test/unit/ticket-agent-line-layout.test.tsx` exit 0 (53 tests; the profile only on a retry; FRAME_BUDGET, judgeFrames and test.setTimeout unchanged by the diff) · mac - · c311e35ca89690fa6c30d36ade7c0bcd99f8da68
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0; `ci-ok` зелёный на head PR.
   - evidence: ci-check pass · https://github.com/IDSAD-XL/worfy/actions/runs/47537989955/job/145732627560 · ci - · 862aef219cb313976e15d40c884175489d71a564
   - evidence: gate pass · `gate fast` exit 0 · mac - · e8741465c872cfcd6d5c0615dbcca20330b01f55
   - evidence: ci-check pass · https://github.com/IDSAD-XL/worfy/actions/runs/47579246802/job/145863558513 · ci - · 7875d2417bf0ca49467580d1d3944dbc7bd3a743
+  - evidence: test-run pass · `pnpm lint` exit 0, `pnpm typecheck` exit 0, 26 test files of the touched modules exit 0 (673 tests) · mac - · 84397dcf21180a730fbf53dfde1ed241c817de63
 
 ## Итог
 
@@ -205,3 +207,68 @@ PR не закрывается: пункт 2 открыт, следующий ш
 шлёт view на каждое событие Session Node-а (`src/main/agent/node-sessions.ts`, `apply` → `setView` → `publish`), даже когда
 изменилась одна `version`; main должен такой view не слать. Блок main 236 ms `ledger.read` тоже не тронут. Бюджет 200 ms,
 судья кадров и timeout-ы не менялись. Записи в `test/perf/known/frames/` нет.
+
+### Третий раунд (2026-12-06): конец turn-а Session
+
+**Что показал красный run 47569579016 на `main` (87116e42a).** Job `macos-e2e (2/3)`, обе попытки: max 248.9 и 386.8 ms,
+p99 100.8 и 99.1 ms. Кадры дольше 200 ms — только в части `ticket`, в самом её конце, когда обе Session заканчивают turn. В
+попытке 1 подряд идут кадры 116.2, 133.5, 117, 117.6, 248.9 и 132.6 ms (с 22:42:24.298 до 22:42:25.16, около 860 ms). В первых
+четырёх приходят события конца turn-а: `tool_result` ×3–4, `subagent` ×1–2, `background_tasks`, `result`, `state`, `text`; от
+main — `orchestrator.changed`, `assistant.changed`, `layout.changed`. В самом длинном кадре (248.9 ms) и в следующем
+событий нет совсем. В попытке 2 так же: кадр 299.4 ms с событиями конца turn-а, затем кадр 386.8 ms без событий. Long
+animation frame-ы этих кадров — 246–375 ms, blocking 0 ms (один раз 59 ms), render 17–77 ms, script-а нет. Итак, работа
+идёт уже после того, как события пришли: её запускает конец turn-а (ответы на `invoke`, effect-ы, таймеры, ответ ELK), и
+никакая одна задача потока не длится 50 ms. «No script» здесь, скорее всего, ничего не доказывает. Chromium называет
+script long animation frame-а только от 5 ms и только для точек входа, которые знает сам (listener события, callback,
+promise). Listener-ы IPC Electron-а, с которых начинается почти вся работа worfy, могут в этот список не попадать. Это
+вывод, не проверка.
+
+**Что найдено в коде и измерено.** Строка агента на Ticket card появляется, когда turn её Session начинается, и пропадает,
+когда он кончается (`turnView` в `src/renderer/canvas/ticket-agent-line.ts`). Карточка становится ниже, и Epic этой
+карточки надо разложить заново. Но источник Epic-ов (`buildEpicNodes` в `src/renderer/canvas/sources/epics.ts`) клал записи
+по Ticket-ам из контекста карточек (`agentLines`, `reviewChips`, `sideEffects`, `limits`, `returns`) во входы каждого Epic-а
+целиком, одной строкой `cardsKey`. Поэтому конец одного turn-а заново считал высоты карточек, ключ ELK и раскладку рамки
+у всех Epic-ов Project-а; на fixture heavy-user это около 500 Ticket-ов. Замер в Node на Mac (диагностика вне PR, test
+`buildEpicNodes` на 10 Epic-ах по 50 Ticket-ов, медиана 20 повторов): 5.3 ms на один конец turn-а до правки, 0.59 ms после.
+Даже при CI в 3–5 раз медленнее это 15–25 ms, а не 250 ms. Значит, это часть работы конца turn-а, а не доказанная причина
+кадра дольше 200 ms.
+
+**Что меняет PR.**
+- Ключ входов Epic-а (`cardsKey(cards, epic)`) берёт из записей по Ticket-ам только Ticket-ы этого Epic-а, в порядке ключей.
+  То, что читают все карточки (имена Stage-ей, репозитории), по-прежнему у всех. Конец turn-а теперь раскладывает только
+  Epic своего Ticket-а. Экономия — работа JavaScript (`cardHeights`, `elkKey`, `frameLayout` остальных Epic-ов), а не
+  перерисовка: Ticket Node-ы остальных Epic-ов оставались теми же объектами и до правки (путь polish 152), test проверяет
+  это `toBe` по каждому Node-у.
+  Test — `test/unit/ticket-agent-line-layout.test.tsx`, до правки красный (4 из 5). Мутанты убиты: фильтр по Epic-у снят;
+  фильтр по началу имени (`ab/1` попадал в Epic `a`); ключи без сортировки; имена Stage-ей выпали из ключа.
+- Запись для следующего красного run-а. Только на retry (`profilesAttempt(test.info().retry)`, review PR #2716, раунд 1)
+  test, пока идёт streaming run, пишет CPU profile потока JavaScript окна (Chrome DevTools Protocol, домен `Profiler`,
+  сэмпл раз в 1 ms, `PROFILE_SAMPLE_US`). Первая попытка меряет кадры без profile-а, как и пустой Canvas: цену сэмплов
+  никто не мерил, и она не должна попадать в бюджет 200 ms. CI делает retry только после красной попытки, так что profile
+  пишется именно тогда, когда он нужен. Строка медленного кадра retry получает часть
+  `js over <N> ms sampled: …; entries of worfy's code: …`. Первая половина — функции с наибольшим собственным временем в
+  сэмплах этого кадра, вместе с `(idle)`, `(garbage collector)` и `(program)` (работа Chromium вне JavaScript). Вторая —
+  внешняя функция кода renderer-а на стеке каждого сэмпла, то есть что запустило работу (listener IPC, callback rAF,
+  таймер). React собран в тот же bundle, поэтому у работы, которую React планирует сам (`performWorkUntilDeadline` его
+  scheduler-а, задача MessageChannel), входом окажется функция React, а не код worfy, который попросил обновление.
+  Bundle минифицирован, поэтому у функции печатается начало её кода из собранного файла (`SOURCE_CHARS`, 80
+  символов): имена свойств и строки минификация не трогает. Часы profile-а кладутся на время эпохи по замерам окна до и после
+  `Profiler.start`; строка `[frames] js profile: …` печатает эту погрешность. Если сессии DevTools нет, test печатает
+  `[frames] js profile: not recorded (…)` и идёт дальше без этой части; profile, который успел начаться, при этом
+  останавливается. На первой попытке строка `[frames] js profile: not on the first attempt; a retry records it`. Код — `test/e2e/frame-budget.ts` (`jsIn`,
+  `sourceReader`, `rendererCode`), вызов — `profileWindow` в `test/e2e/frame-budget.spec.ts`, unit test-ы —
+  `test/unit/frame-budget.test.ts`. Мутанты убиты: вход — самая внутренняя функция вместо внешней; вес сэмпла — время до него,
+  а не после; сэмплы вне кадра считаются; profile на первой попытке.
+
+**Что ещё не проверено и куда смотреть.** Цена profile-а на runner-е не мерена: сэмпл раз в 1 ms добавляет потоку renderer-а
+немного работы, поэтому кадры retry с profile-ом могут быть чуть длиннее кадров первой попытки. Кандидаты конца turn-а, которые этот PR не трогает (найдены чтением кода, не измерены):
+- `claudeHome.watchSubagents`: когда у Session перестают идти Subagent-ы, renderer заново просит полный ответ
+  (`noteRunning` → `pushed.refresh` в `src/renderer/claude-home/subagents.ts`).
+- `ledger.read`: при смене `costUsd` в `orchestrator.changed` его вызывает `refreshLimits` в
+  `src/renderer/canvas/badges/limits-share.ts`; в main этот вызов уже давал блок 236 ms.
+- Проход Canvas-а по всем Node-ам и Edge-ам на любой новый массив любого источника (`toFlowNodes`, `edgesOf` в
+  `src/renderer/canvas/Canvas.tsx`) — вне следа тикета.
+Следующий красный run строкой `js over …` назовёт, какой из них (или что-то иное) занимает кадр. Пункт 1 этим PR не закрыт:
+причина кадра дольше 200 ms с доказательством не названа. Пункт 2 — часть работы конца turn-а убрана; что `frame-budget`
+станет зелёным, этот PR не утверждает: это покажет только CI. Бюджет 200 ms, судья кадров и timeout-ы не менялись. Записи в
+`test/perf/known/frames/` нет.
