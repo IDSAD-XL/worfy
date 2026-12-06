@@ -1,7 +1,9 @@
 # 214 — Красный `main`: e2e бюджета кадров при стриминге Session ловит одиночный кадр 200–700 ms
 
 Type: bug
-Status: done 2026-12-06T13:26Z
+Status: blocked 2026-12-06T14:07Z
+Blocked reason: item 2 open: the 254.2/248.3 ms frames of part ticket (render outside JS) and a 216.3 ms frame with turn-end events are not explained; the next red frame-budget run names them (PR #2740 made the trace snapshots leave the measured window)
+Waits: agent
 PR: #2740
 Branch: worfy-polish/214-profile
 Blocked by: —
