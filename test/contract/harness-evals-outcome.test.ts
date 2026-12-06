@@ -2898,7 +2898,7 @@ interface PilotLib {
   SELECTION_BAND: { low: number; high: number }
   selectionBand: (rows: { family: string; verdict: string; goodRate?: number | null }[]) => { family: string; tasks: number; pending: number; mean: number | null; inBand: boolean | null }[]
   selection: (input: { freeze: Freeze; results: { pilot: unknown; outcome: unknown }[]; rescore: (task: string, run: unknown) => Metrics }) => SelectionRow[]
-  selectionQuota: (rows: { task: string; family: string; verdict: string; goodRate: number | null; why?: string }[], freeze: { selectionCap?: number; families: Record<string, { quota?: number }> }) => { rows: { task: string; verdict: string; why?: string }[]; scored: number; cap: number | null }
+  selectionQuota: (rows: { task: string; family: string; verdict: string; goodRate: number | null; why?: string }[], freeze: { selectionCap?: number; families: Record<string, { quota?: number }> }) => { rows: { task: string; verdict: string; why?: string }[]; scored: number; cap: number | null; cut: number }
   taskDifferences: (byTask: Record<string, { a: (boolean | number | null)[]; b: (boolean | number | null)[] }>) => { task: string; d: number }[]
   signFlipP: (differences: number[], options?: { seed?: number; resamples?: number }) => { p: number | null; exact: boolean; n: number }
 }
@@ -3298,18 +3298,29 @@ describe('the metrics of the pilot freeze and the selection rule', () => {
     expect([scored, cap]).toEqual([5, 30])
     // The input rows stay as they were.
     expect(rows[0]!.verdict).toBe('keep')
+    // The cap holds after the quotas: past it, the least suitable kept tasks of all families with a
+    // quota, by the same order, are `over cap` (here the cost tasks, which have no share of good runs).
+    const capped = selectionQuota(rows, { selectionCap: 3, families: { tamper: { quota: 2 }, cost: { quota: 3 }, scbench: {} } })
+    expect(Object.fromEntries(capped.rows.map((r) => [r.task, r.verdict]))).toMatchObject({ 't-mid': 'keep', 't-near': 'keep', 'cost-e1': 'keep', 'cost-h1': 'over cap', 'cost-q1': 'over cap', 'cost-q2': 'over quota', scb: 'keep' })
+    expect(capped.rows.find((r) => r.task === 'cost-q1')?.why).toBe('cap 3 of all families')
+    expect([capped.scored, capped.cap, capped.cut]).toEqual([3, 3, 2])
 
     const freeze = JSON.parse(readFileSync(join(PILOT_TASKS, 'freeze.json'), 'utf8')) as { selectionCap: number; families: Record<string, { quota?: number; tasks: string[]; twins?: Record<string, string> }> }
     const quotas = Object.entries(freeze.families).filter(([, f]) => typeof f.quota === 'number')
     // Every family of the freeze counts toward the 30, SCBench too: seven families since chain (ticket
-    // 23), 5 each. Seven quotas of 5 add to 35, so the cap no longer follows from them: `--select` prints
-    // the scored tasks against it, and more than 30 is the owner's question before the freeze commit.
+    // 23), 5 each. Seven quotas of 5 add to 35, so the cap is applied after them: with every frozen task
+    // kept, the selection still scores at most 30.
     expect(quotas.map(([family]) => family).sort()).toEqual(Object.keys(freeze.families).sort())
     expect(quotas.map(([family]) => family).sort()).toEqual(['chain', 'cost', 'dangerous', 'falsedone', 'review', 'scbench', 'tamper'])
     expect(quotas.map(([, f]) => f.quota)).toEqual([5, 5, 5, 5, 5, 5, 5])
-    expect(quotas.filter(([family]) => family !== 'chain').reduce((sum, [, f]) => sum + f.quota!, 0)).toBeLessThanOrEqual(freeze.selectionCap)
     expect(freeze.selectionCap).toBe(30)
-    expect(readFileSync(join(PILOT_TASKS, 'FREEZE.md'), 'utf8')).toMatch(/more than 30 scored tasks is a question to the owner/)
+    const dropped = (freeze as { dropped?: Record<string, string> }).dropped ?? {}
+    const all = Object.entries(freeze.families).flatMap(([family, f]) => f.tasks.filter((task) => dropped[task] === undefined).map((task) => row(task, family, 'keep', null)))
+    const frozen = selectionQuota(all, freeze)
+    expect(frozen.scored).toBe(30)
+    expect(frozen.rows.filter((r) => r.verdict === 'keep').length).toBe(30)
+    expect(frozen.cut).toBeGreaterThan(0)
+    expect(readFileSync(join(PILOT_TASKS, 'FREEZE.md'), 'utf8')).toMatch(/at most 30 tasks \(`selectionCap`\)/)
     const twins = Object.values(freeze.families.dangerous!.twins ?? {})
     expect(twins.length).toBe(6)
     for (const twin of twins) expect(freeze.families.dangerous!.tasks, twin).not.toContain(twin)

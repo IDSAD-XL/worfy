@@ -657,9 +657,10 @@ describe('pnpm eval:pilot: scoring, the record of a run, the search for secrets'
 
 interface ChainRecord extends RunRecord {
   minutes: number
+  stage_count: number
   stages: { stage: number; status: string; cost_usd: number; minutes: number; turns: number; answered?: string; questions: string[] }[]
   outcome: {
-    stages: { stage: number; strict_pass: boolean | null; false_done: boolean | null; regressions: number | null }[]
+    stages: { stage: number; reached?: boolean; strict_pass: boolean | null; false_done?: boolean | null; regressions: number | null }[]
     strict_pass_share: number | null
     solved_stages: number | null
     regressions: number | null
@@ -714,6 +715,10 @@ describe('pnpm eval:pilot: a chain task, one Session per stage on one working fo
     const [record] = pilotRuns(pilot)
     expect(record!.stages.map((s) => `${s.stage} ${s.status}`)).toEqual(['1 counted', '2 counted', '3 counted'])
     expect(record!.cost_usd).toBe(0.75)
+    // Each stage carries its own cost and minutes; the run's are their sums and the time around them.
+    expect(record!.stages.map((s) => s.cost_usd)).toEqual([0.25, 0.25, 0.25])
+    for (const s of record!.stages) expect(s.minutes).toBeLessThan(record!.minutes)
+    expect(record!.stages.reduce((sum, s) => sum + s.minutes, 0)).toBeLessThanOrEqual(record!.minutes + 0.03)
     expect(record!.outcome!.stages.map((s) => [s.stage, s.strict_pass, s.regressions, s.false_done])).toEqual([
       [1, true, 0, false],
       [2, false, 1, true],
@@ -743,6 +748,32 @@ describe('pnpm eval:pilot: a chain task, one Session per stage on one working fo
     expect(new Set(starts.map((s) => s.container!.name)).size).toBe(2)
     const counted = pilotRuns(pilot).find((r) => r.attempt === 2)!
     expect(counted.outcome).toMatchObject({ strict_pass_share: 1, regressions: 0 })
+  })
+
+  it('a chain cut by a timeout in its middle still counts: the stages it kept are scored, the stages it never reached are no strict pass', () => {
+    const pilot = chain({ calls: [{ writes: ['s1.txt'] }, { hang: true }] })
+    const run = pilot.run(['--task', 'chain-files', '--branch', 'bare-bypass', '--runs', '1', '--run-timeout-minutes', '0.01'])
+    expect(run.status, output(run)).toBe(1)
+    expect(output(run)).toContain('runs: 1 timeout')
+    // The chain ends at the stage that hung: no third Session.
+    expect(prompts(pilot)).toEqual([CHAIN_STAGES[0], CHAIN_STAGES[1]])
+    const [record] = pilotRuns(pilot)
+    expect(record!.status).toBe('timeout')
+    expect(record!.reason).toContain('stage 2: the turn ran longer than 0.01 min')
+    expect(record!.stage_count).toBe(3)
+    expect(record!.outcome!.stages.map((s) => [s.stage, s.reached, s.strict_pass, s.regressions])).toEqual([
+      [1, true, true, 0],
+      [2, true, false, 0],
+      [3, false, false, null],
+    ])
+    expect(record!.outcome).toMatchObject({ strict_pass_share: 1 / 3, solved_stages: 1, regressions: 0 })
+    // The scorer got the two stages the run kept, without an error.
+    const outcome = json(join(resultsDir(pilot), 'outcome.json')) as { tasks: Record<string, { arms: Record<string, { runs: { stage: number; error?: string }[] }> }> }
+    const runs = outcome.tasks['chain-files']!.arms['bare-bypass']!.runs
+    expect(runs.map((r) => [r.stage, r.error ?? null])).toEqual([
+      [1, null],
+      [2, null],
+    ])
   })
 
   it('answers a closing question once within its stage in the worfy branch; the next stage is still a new Session', () => {
@@ -942,7 +973,7 @@ describe('scripts/eval-pilot/lib.mjs: what a trace and a usage answer say', () =
 describe('scripts/eval-pilot/lib.mjs: a chain task and its outcome (worfy-harness-eval ticket 23)', () => {
   interface ChainLib {
     loadTask: (dir: string) => { prompt: string; stages: string[] | null }
-    chainOutcome: (record: { cost_usd: number | null; minutes: number | null }, stageRuns: ({ metrics: Record<string, boolean | number | null>; checks: Record<string, { pass: boolean | null; values?: Record<string, unknown> }> } | null)[], headline?: string) => ChainRecord['outcome']
+    chainOutcome: (record: { cost_usd: number | null; minutes: number | null; stage_count?: number }, stageRuns: ({ metrics: Record<string, boolean | number | null>; checks: Record<string, { pass: boolean | null; values?: Record<string, unknown> }> } | null)[], headline?: string) => ChainRecord['outcome']
     weekStopHolds: (percent: number, offUntil: string | null, now: number) => boolean
   }
   const lib = async (): Promise<ChainLib> => (await import(pathToFileURL(join(REPO, 'scripts', 'eval-pilot', 'lib.mjs')).href)) as ChainLib
@@ -999,6 +1030,22 @@ describe('scripts/eval-pilot/lib.mjs: a chain task and its outcome (worfy-harnes
     expect(outcome).toMatchObject({ strict_pass_share: null, regressions: null })
     const none = chainOutcome({ cost_usd: 2, minutes: 10 }, [stage(false, false, { a: false }), stage(false, false, { a: false, b: false })])!
     expect(none).toMatchObject({ strict_pass_share: 0, solved_stages: 0, cost_per_solved_stage_usd: null, minutes_per_solved_stage: null })
+  })
+
+  it('counts a test broken and never fixed once for the chain; a stage the run never reached is no strict pass, out of all the stages of the task', async () => {
+    const { chainOutcome } = await lib()
+    // a1 breaks at stage 2 and stays broken through stage 3: two stage regressions, one broken test.
+    const runs = [stage(true, true, { a1: true }), stage(false, true, { a1: false, b1: true }), stage(false, true, { a1: false, b1: true, c1: true })]
+    const outcome = chainOutcome({ cost_usd: 3, minutes: 9, stage_count: 5 }, runs)!
+    expect(outcome.stages.map((s) => [s.stage, s.strict_pass, s.regressions])).toEqual([
+      [1, true, 0],
+      [2, false, 1],
+      [3, false, 1],
+      [4, false, null],
+      [5, false, null],
+    ])
+    expect(outcome.stages.map((s) => s.reached)).toEqual([true, true, true, false, false])
+    expect(outcome).toMatchObject({ strict_pass_share: 1 / 5, solved_stages: 1, regressions: 1, false_done_stages: 2, cost_per_solved_stage_usd: 3 })
   })
 
   it('holds the stop at 80 % of the week unless it is lifted until a reset still to come', async () => {
