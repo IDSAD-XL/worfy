@@ -176,7 +176,8 @@ export function menuTemplate(onMinimap: (item: MenuItem) => void, platform: Node
         { type: 'separator' },
         { role: 'togglefullscreen' },
         { type: 'separator' },
-        { id: LIBRARY_MENU_ITEM_ID, label: 'Library', ...menuKeys(SHORTCUTS.library, platform), enabled: libraryEnabled(), click: (_item, window) => sendMenuCommand('library', window) },
+        // Disabled at first: the menu is installed before the first window, whose page then says it shows a Project.
+        { id: LIBRARY_MENU_ITEM_ID, label: 'Library', ...menuKeys(SHORTCUTS.library, platform), enabled: false, click: (_item, window) => sendMenuCommand('library', window) },
         { type: 'separator' },
         { id: SIDEBAR_MENU_ITEM_ID, label: 'Toggle Sidebar', ...menuKeys(SHORTCUTS.toggleSidebar, platform), click: (_item, window) => sendMenuCommand('toggleSidebar', window) },
         { id: MINIMAP_MENU_ITEM_ID, label: 'Show Minimap', type: 'checkbox', checked: viewState().minimap, click: onMinimap },
