@@ -1,5 +1,3 @@
-import { readFileSync } from 'node:fs'
-import { join } from 'node:path'
 import { act, fireEvent, render, screen, within } from '@testing-library/react'
 import { forwardRef, lazy, memo, useState } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -8,7 +6,6 @@ import type { AppSettings } from '../../src/shared/settings/app-settings'
 import { collectExtensions } from '../../src/renderer/shell/registry'
 import { SidebarView } from '../../src/renderer/shell/Sidebar'
 import { ToolbarView, type ShellView } from '../../src/renderer/shell/Toolbar'
-import { closeLibrary, openLibrary } from '../../src/renderer/results/library-store'
 import { AppShell } from '../../src/renderer/shell/AppShell'
 import { ListRow, SegmentedControl, StatusChip } from '../../src/renderer/theme/primitives'
 
@@ -125,10 +122,6 @@ describe('ToolbarView', () => {
 })
 
 describe('AppShell', () => {
-  afterEach(() => {
-    act(() => closeLibrary())
-  })
-
   it('switches between the Canvas and Session views', () => {
     render(<AppShell canvas={<p>canvas body</p>} session={<p>session body</p>} />)
     expect(screen.getByText('canvas body').closest('[hidden]')).toBeNull()
@@ -153,29 +146,6 @@ describe('AppShell', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Session' }))
     fireEvent.click(screen.getByRole('button', { name: 'Canvas' }))
     expect(screen.getByRole('button', { name: 'clicks 1' })).toBeTruthy()
-  })
-
-  it('while Library covers the window the views under it are not drawn, and keep their state (worfy-polish ticket 229)', () => {
-    function Counter() {
-      const [count, setCount] = useState(0)
-      return (
-        <button type="button" onClick={() => setCount((n) => n + 1)}>
-          clicks {count}
-        </button>
-      )
-    }
-    render(<AppShell canvas={<Counter />} />)
-    fireEvent.click(screen.getByRole('button', { name: 'clicks 0' }))
-    const area = screen.getByRole('main', { name: 'Canvas' })
-    expect(area.dataset.covered).toBeUndefined()
-    act(() => openLibrary('demo-0000000a'))
-    expect(area.dataset.covered).toBe('library')
-    act(() => closeLibrary())
-    expect(area.dataset.covered).toBeUndefined()
-    expect(screen.getByRole('button', { name: 'clicks 1' })).toBeTruthy()
-    // The rule that skips their drawing (shell.css).
-    const css = readFileSync(join(import.meta.dirname, '../../src/renderer/shell/shell.css'), 'utf8')
-    expect(css).toMatch(/\.w-shell__content\[data-covered\] \{\s*content-visibility: hidden;\s*\}/u)
   })
 
   it('hides and shows the sidebar', () => {

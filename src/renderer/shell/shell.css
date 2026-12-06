@@ -690,12 +690,6 @@ html[data-platform='linux'] .w-sidebar__titlebar {
   position: relative;
   overflow: hidden;
 }
-/* Library over the window (worfy-polish ticket 229; AppShell.tsx, `covered`): the views under it are not drawn — no
-   paint, raster or layout of a large Canvas while the list scrolls — and keep their DOM and state. The area keeps its
-   own size: it is a flex item, so `contain: size` takes nothing from it. */
-.w-shell__content[data-covered] {
-  content-visibility: hidden;
-}
 .w-shell__content--canvas {
   background-color: var(--canvas);
   background-image: radial-gradient(circle, var(--canvas-dot) 1px, transparent 1.4px);
