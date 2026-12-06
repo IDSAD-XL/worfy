@@ -74,6 +74,7 @@ contract test, 469635698 — панель Needs you). Сценарий расш�
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/session-node-views.test.tsx test/unit/frame-budget.test.ts` exit 0 (45 tests; FRAME_BUDGET, judgeFrames and test.setTimeout unchanged by the diff) · mac - · 548185d2912d64222b0c189e67fafa462b510c60
   - evidence: review pass · PR #2702 · - - · 7875d2417bf0ca49467580d1d3944dbc7bd3a743
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/frame-budget.test.ts test/unit/ticket-agent-line-layout.test.tsx` exit 0 (52 tests; FRAME_BUDGET, judgeFrames and test.setTimeout unchanged by the diff) · mac - · 84397dcf21180a730fbf53dfde1ed241c817de63
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/frame-budget.test.ts test/unit/ticket-agent-line-layout.test.tsx` exit 0 (53 tests; the profile only on a retry; FRAME_BUDGET, judgeFrames and test.setTimeout unchanged by the diff) · mac - · c311e35ca89690fa6c30d36ade7c0bcd99f8da68
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0; `ci-ok` зелёный на head PR.
   - evidence: ci-check pass · https://github.com/IDSAD-XL/worfy/actions/runs/47537989955/job/145732627560 · ci - · 862aef219cb313976e15d40c884175489d71a564
   - evidence: gate pass · `gate fast` exit 0 · mac - · e8741465c872cfcd6d5c0615dbcca20330b01f55

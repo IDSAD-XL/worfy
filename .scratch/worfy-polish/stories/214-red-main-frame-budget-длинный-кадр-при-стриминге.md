@@ -61,7 +61,7 @@ const cardsKey = (cards: CardContext | undefined, epic: string): string =>
 
 ## 3. Что JavaScript окна делал в медленном кадре
 
-Code: `test/e2e/frame-budget.ts:396-412` · key lines: 399,401,411
+Code: `test/e2e/frame-budget.ts:408-424` · key lines: 411,413,423
 
 ```ts
   for (let index = 0; index < samples.length; index++) {
@@ -94,31 +94,30 @@ Code: `test/e2e/frame-budget.ts:396-412` · key lines: 399,401,411
 - Риски и пробелы test-ов: unit test-ы держат подсчёт на собранном вручную profile-е; мутанты (самая внутренняя функция
   вместо внешней, вес сэмпла по времени до него, сэмплы вне кадра) красные. Что Playwright даёт сессию DevTools окну
   Electron на runner-е и сколько стоит сэмпл раз в 1 ms, локально не проверено: e2e идёт только в CI. Без сессии test печатает
-  `[frames] js profile: not recorded (…)` и судит кадры как раньше.
+  `[frames] js profile: not recorded (…)` и судит кадры как раньше. React собран в тот же bundle: у работы, которую
+  планирует его scheduler (`performWorkUntilDeadline`), входом будет функция React, а не код worfy.
 
-## 4. Profile — на время streaming run-а
+## 4. Profile — только на retry, на время streaming run-а
 
-Code: `test/e2e/frame-budget.spec.ts:184-190` · key lines: 184,186,188,190
+Code: `test/e2e/frame-budget.spec.ts:389-392` · key lines: 391,392
 
 ```ts
-    const cdp = await window.context().newCDPSession(window)
-    await cdp.send('Profiler.enable')
-    await cdp.send('Profiler.setSamplingInterval', { interval: PROFILE_SAMPLE_US })
-    const before = await epochIn(window)
-    await cdp.send('Profiler.start')
-    const after = await epochIn(window)
-    console.info(`[frames] js profile: sampled every ${PROFILE_SAMPLE_US / 1000} ms, its start known within ±${Math.ceil((after - before) / 2)} ms`)
+    await app.evaluate(watchCpuInMain, CPU_SAMPLE_MS)
+    // Only a retry samples the renderer (profilesAttempt): the first attempt is measured as the empty Canvas was, clean.
+    if (profilesAttempt(test.info().retry)) stopProfile = await profileWindow(window)
+    else console.info('[frames] js profile: not on the first attempt; a retry records it')
 ```
 
-- Что делает: перед streaming run-ом test открывает сессию DevTools окна и запускает profile с сэмплом раз в 1 ms. Часы
-  profile-а — не время эпохи, поэтому его начало кладётся посередине между временем окна до и после `Profiler.start`, а
-  погрешность печатается. Остановка — после трёх частей run-а, и ещё раз в `finally`, если test упал раньше.
-- Почему здесь: тикет называет `test/e2e/frame-budget.spec.ts` сценарием судьи кадров; там же запускаются остальные записи
-  медленных кадров.
-- Без него: части `js …` в строках медленных кадров нет.
+- Что делает: profile запускается только на retry (`profilesAttempt` в `test/e2e/frame-budget.ts`: `retry > 0`). Первая
+  попытка меряет кадры без него. `profileWindow` открывает сессию DevTools окна и запускает profile с сэмплом раз в 1 ms;
+  его начало кладётся посередине между временем окна до и после `Profiler.start`, погрешность печатается. Остановка — после
+  трёх частей run-а, ещё раз в `finally`, и сразу, если после старта что-то упало.
+- Почему здесь: review PR #2716, раунд 1: сэмпл раз в 1 ms шёл внутри измеряемой части каждой попытки, а пустой Canvas
+  меряется без него, и цену сэмплов никто не мерил. CI делает retry только после красной попытки.
+- Без него: profile на первой попытке сам может добавить кадрам время внутри бюджета 200 ms.
 - Требование: [Что строить, пункт 1](../issues/214-red-main-frame-budget-длинный-кадр-при-стриминге.md#что-строить)
-- Риски и пробелы test-ов: на кадре 100 ms погрешность в несколько ms сдвигает границу на пару сэмплов; на кадрах дольше
-  200 ms это не меняет вывод. Бюджет 200 ms, судья кадров и timeout-ы test-а не менялись.
+- Риски и пробелы test-ов: решение держит unit test `profilesAttempt`, мутант `retry >= 0` красный. Кадры retry с
+  profile-ом могут быть чуть длиннее, чем без него. Бюджет 200 ms, судья кадров и timeout-ы test-а не менялись.
 
 ## 5. Что сознательно не меняли
 
@@ -131,7 +130,7 @@ Code: `test/e2e/frame-budget.spec.ts:184-190` · key lines: 184,186,188,190
 - `node scripts/vitest-electron.mjs test/unit/ticket-agent-line-layout.test.tsx` — exit 1 до правки (4 из 5), exit 0 после.
 - `node scripts/vitest-electron.mjs test/unit/frame-budget.test.ts test/unit/ticket-agent-line-layout.test.tsx` — exit 0.
 - 26 test-файлов модулей `sources/epics.ts` и `test/e2e/frame-budget.ts` — exit 0; `pnpm typecheck` и `pnpm lint` — exit 0.
-- Мутанты (7) красные. Test `frame-budget` локально не запускался: e2e идёт только в CI.
+- Мутанты (8) красные. Test `frame-budget` локально не запускался: e2e идёт только в CI.
 
 ## Проверить себя
 
@@ -142,8 +141,8 @@ Code: `test/e2e/frame-budget.spec.ts:184-190` · key lines: 184,186,188,190
 2. Почему вход работы — самая внешняя функция кода renderer-а на стеке, а не та, в которой стоял сэмпл?
    Answer: функция сэмпла — чаще всего внутренности React или сборки; внешняя функция renderer-а — это listener IPC, callback
    rAF или таймер, который эту работу начал, и по нему видно, какое событие конца turn-а её запустило.
-   Lines: `test/e2e/frame-budget.ts:409-411`
+   Lines: `test/e2e/frame-budget.ts:421-423`
 3. Почему каждый сэмпл весит время до следующего, а не до предыдущего?
    Answer: сэмпл говорит, что поток был в этой функции с этого момента; время до следующего сэмпла он и представляет, а
    время до предыдущего принадлежит прошлому сэмплу.
-   Lines: `test/e2e/frame-budget.ts:400-401`
+   Lines: `test/e2e/frame-budget.ts:412-413`
