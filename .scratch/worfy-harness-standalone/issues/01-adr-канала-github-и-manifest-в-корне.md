@@ -2,7 +2,7 @@
 
 Type: task
 Status: claimed 2026-12-06T13:08Z
-PR: #2671
+PR: #2742
 Branch: worfy-harness-standalone/01
 Blocked by: —
 Source: [spec.md](../spec.md), «Ticket-ы», строка 01; «Решения по реализации» («Канал установки», «Версии в источнике
