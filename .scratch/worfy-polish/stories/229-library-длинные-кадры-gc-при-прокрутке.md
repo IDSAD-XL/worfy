@@ -82,9 +82,38 @@ Code: `src/renderer/project-panel/ResultPicture.tsx:74-79` · key lines: 74, 77,
 - Без него: в e2e Project без git, Evidence читается из папки, и без `?v=` копия не кэшировалась бы вовсе.
 - Требование: [Что строить, пункт 1](../issues/229-library-длинные-кадры-gc-при-прокрутке.md#что-строить)
 - Риски и пробелы test-ов: файл, переписанный со старым временем изменения (`cp -p`), получит тот же адрес. Время
-  Result-а меняется, только когда список Result-ов прочитан заново (по watch-у Tickets).
+  Result-а меняется, только когда список Result-ов прочитан заново; для перезаписи снимка это делает шаг 5.
 
-## 5. Метка протокола в watchdog-е main
+## 5. Перезаписанный файл из папки — событие списка Result-ов
+
+Code: `src/main/results/sources.ts:391-401` · key lines: 394, 397, 398
+
+```ts
+  private async filesMoved(projectId: string): Promise<boolean> {
+    const kept = this.folderFiles.get(projectId)
+    if (kept === undefined || kept.size === 0) return false
+    const now = await Promise.all([...kept.keys()].map(async (real) => [real, (await lstat(real).catch(() => null))?.mtimeMs ?? -1] as const))
+    let moved = false
+    for (const [real, mtimeMs] of now) {
+      if (kept.get(real) === mtimeMs) continue
+      kept.set(real, mtimeMs)
+      moved = true
+    }
+    return moved
+```
+
+- Что делает: чтение из папки запоминает реальный путь и время каждого файла, от которого взяло время. Опрос папок
+  тем (раз в 2 s, пока список кто-то смотрит) делает `lstat` этих путей; другое время или пропавший файл — событие, и
+  список читается заново. Новое время запоминается сразу: одна перемена — одно событие.
+- Почему здесь: review раунда 1 показал, что watch Tickets не видит `evidence/` (`src/main/workflow/watch.ts`,
+  `ticketsIgnored`), а прототипы этот модуль уже опрашивает тем же таймером.
+- Без него: снимок, переснятый под тем же именем без правки Ticket-а, оставлял плитке старый адрес `?v=`, и окно до
+  часа показывало старую копию из кэша.
+- Требование: [Что строить, пункт 1](../issues/229-library-длинные-кадры-gc-при-прокрутке.md#что-строить)
+- Риски и пробелы test-ов: новый файл, которого не было при чтении, этот опрос не замечает (как и до PR: плитки у него
+  нет). Цена — `lstat` каждого файла Evidence из папки раз в 2 s в main; в e2e это около 300 файлов, не замерено.
+
+## 6. Метка протокола в watchdog-е main
 
 Code: `src/main/images/protocol.ts:631-634` · key lines: 633
 
@@ -102,19 +131,21 @@ export function installImageProtocol(locate: ImageStoreLocator): void {
 - Требование: [Что строить, пункт 3](../issues/229-library-длинные-кадры-gc-при-прокрутке.md#что-строить)
 - Риски и пробелы test-ов: само уменьшение по-прежнему синхронное в main; перенос его из main — ticket 227.
 
-## 6. Что сознательно не меняли
+## 7. Что сознательно не меняли
 
 - Логика `KEEP_MARGIN` в `src/renderer/results/Library.tsx`: e2e проверяет, что картинка остаётся при короткой прокрутке
   назад (`data-frames-kept`). Кэш окна решает повторную установку без изменения этой логики.
 - `test/e2e/`, бюджет кадров и timeout-ы.
 
-## 7. Как проверено
+## 8. Как проверено
 
-- До правки: 8 новых и изменённых test-ов красные в трёх файлах — exit 1.
-- `node scripts/vitest-electron.mjs` по 13 test-файлам затронутых модулей — exit 0, 389 test-ов.
+- До правки: 8 новых и изменённых test-ов красные в трёх файлах — exit 1. Раунд 2: test перезаписи снимка в
+  `test/contract/results-list.test.ts` красный до правки `sources.ts` — exit 1.
+- `node scripts/vitest-electron.mjs` по 15 test-файлам затронутых модулей — exit 0, 446 test-ов.
 - `pnpm typecheck` — exit 0, `pnpm lint` — exit 0, gate fast — exit 0, `[gate] green (fast)`.
-- Mutant-ы, все красные: копия с диска закреплена всегда; копия из commit-а не закреплена; обработчик без метки;
-  плитка без версии.
+- Mutant-ы, все красные: копия с диска закреплена всегда; копия из commit-а не закреплена; повторный ответ копии
+  из commit-а без кэша; обработчик без метки; плитка без версии; опрос без `filesMoved`; чтение из папки не запоминает
+  файлы.
 
 ## Проверить себя
 
