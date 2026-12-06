@@ -201,3 +201,11 @@ Source: [spec.md](../spec.md), «Ticket-ы», 07 и строка под спис
 странице `prefers-color-scheme` темы картинки через собственный debugger main (`Emulation.setEmulatedMedia`): при
 создании гостя и ещё раз на `dom-ready`, чтобы чужая эмуляция при старте страницы не пережила её. Contract test
 сначала красный (debugger не подключён). Применяет ли Chromium схему, видно только в e2e — в CI.
+
+Круг CI-fix 4 (CI run 47636063515 на `2a172c270`: тёмная картинка синяя; axe — `label-content-name-mismatch`
+[serious] у плитки Results). Имя плитки было «Card, Themed, just now», а плитка показывает «Themed» и «Card · just
+now»; рисованная плитка и «+N» добавляли текст, которого в имени нет. Теперь имя — заголовок, вид, время (в Library —
+затем откуда, затем остальные снимки экрана); рамка картинки и «·» скрыты от screen reader-а (`aria-hidden`). Так же —
+плитки и строки Code story в Library. Component test-ы (`test/unit/project-panel-results.test.tsx`,
+`test/unit/library-view.test.tsx`) сверяют имя с видимым текстом — с картинкой, рисованной, с «+N», с другой Machine;
+до правки оба красные. Правка в файлах Ticket-ов `worfy-project-panel` и `worfy-results` (плитки и Library) — по брифу.
