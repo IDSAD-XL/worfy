@@ -29,11 +29,17 @@
 //                                       the line `Release: <repo> tag <tag>` or `Release: <repo> package
 //                                       <name>@<version>`; <repo> is a Repo: line of the ticket. Another kind — exit 2
 //   ticket open  <epic> <NN>            Status: open <time>
-//   ticket block <epic> <NN> <reason> [--waits W]
+//   ticket block <epic> <NN> <reason> [--waits W] [--question "…?" [--option "…"]... | --action "…"]
 //                                       Status: blocked <time>, `Blocked reason: <reason>`, with --waits
 //                                       also `Waits: W`. Without a reason on a ticket that is already
 //                                       blocked, `--waits W` only sets Waits (the migration's last step).
-//   claim, open and done remove `Blocked reason:` and `Waits:`.
+//                                       --waits owner needs what the owner answers or does: --question (one
+//                                       line ending with "?") with its --option lines — `Question:`, then
+//                                       `Options:` and one `- <option>` line per option, the recommended one
+//                                       marked "(recommended)" in its text — or one --action, `Action: <step>`.
+//                                       Without either, with both, or a question without "?": exit 2, nothing
+//                                       written. They go only with --waits owner.
+//   claim, open and done remove `Blocked reason:`, `Waits:`, `Question:`, `Options:` and `Action:`.
 //   ticket show  <epic> <NN>            show the current lines, do not touch the file
 //   ticket migrate [--epic E] [-n]      move every ticket of the tickets root from the old spellings
 //                                       into the header above, once (see "migrate" below)
@@ -99,7 +105,7 @@ const die = (msg) => {
     process.exit(1)
 }
 
-const USAGE = `usage: ticket <done|claim|open|block|show> <epic> <NN> [--pr N]... [--branch B] [--repo R]... [--waits W] [--force] [-n] [--root <dir>]
+const USAGE = `usage: ticket <done|claim|open|block|show> <epic> <NN> [--pr N]... [--branch B] [--repo R]... [--waits W] [--question "…?" [--option "…"]... | --action "…"] [--force] [-n] [--root <dir>]
        ticket pr <epic> <NN> <repo>#N|#N [-n] [--root <dir>]
        ticket release <epic> <NN> <repo> tag <tag>|package <name>@<version> [-n] [--root <dir>]
        ticket migrate [--epic E] [-n] [--root <dir>]
@@ -114,7 +120,8 @@ const USAGE = `usage: ticket <done|claim|open|block|show> <epic> <NN> [--pr N]..
        ticket release checkout-flow 06 lib tag lib-v1.4.0
        ticket done disputes/03 --pr 42
        ticket done checkout-flow 06 --pr lib#41 --pr app#118
-       ticket block disputes 04 "waits for the API keys" --waits owner`
+       ticket block disputes 04 "the API keys are missing" --waits owner --action "Put the test API keys into the vault"
+       ticket block disputes 05 "two stores fit" --waits owner --question "Which store keeps the disputes?" --option "Postgres (recommended)" --option "SQLite"`
 
 const git = (args) => {
     try {
@@ -138,6 +145,10 @@ let rootArg = null
 let branchArg = null
 const repoArgs = []
 let waitsArg = null
+// What a block on the owner asks of them: a question with its options, or one action.
+let questionArg = null
+const optionArgs = []
+let actionArg = null
 let epicArg = null
 let shaArg = null
 let contextsArg = false
@@ -171,6 +182,12 @@ for (let i = 0; i < argv.length; i++) {
     else if (a.startsWith("--repo=")) repoArgs.push(valueOf("--repo", a.slice(7)))
     else if (a === "--waits") waitsArg = valueOf("--waits", argv[++i])
     else if (a.startsWith("--waits=")) waitsArg = valueOf("--waits", a.slice(8))
+    else if (a === "--question") questionArg = valueOf("--question", argv[++i])
+    else if (a.startsWith("--question=")) questionArg = valueOf("--question", a.slice(11))
+    else if (a === "--option") optionArgs.push(valueOf("--option", argv[++i]))
+    else if (a.startsWith("--option=")) optionArgs.push(valueOf("--option", a.slice(9)))
+    else if (a === "--action") actionArg = valueOf("--action", argv[++i])
+    else if (a.startsWith("--action=")) actionArg = valueOf("--action", a.slice(9))
     else if (a === "--epic") epicArg = valueOf("--epic", argv[++i])
     else if (a.startsWith("--epic=")) epicArg = valueOf("--epic", a.slice(7))
     // --sha is checked by mark itself: a missing or short one is a usage error, exit 2.
@@ -202,6 +219,8 @@ if (waitsArg !== null) {
     const lower = waitsArg.toLowerCase()
     if (["owner", "team", "agent"].includes(lower)) waitsArg = lower
 }
+if ((questionArg !== null || optionArgs.length || actionArg !== null) && cmd !== "block")
+    die(`--question, --option and --action go only with block, not with ${cmd}`)
 if (epicArg !== null && cmd !== "migrate") die(`--epic goes only with migrate, not with ${cmd}`)
 if ((contextsArg && cmd !== "mark") || (shaArg !== null && cmd !== "mark" && cmd !== "evidence"))
     die(`--sha and --contexts go only with mark (--sha also with evidence), not with ${cmd}`)
@@ -391,9 +410,17 @@ const STATUS_NEW = new RegExp(`^Status: (open|claimed|blocked|done)(?: (${TIME_R
 const STATUS_ANY = /^\*{0,2}status[ \t]*\*{0,2}[ \t]*:/i
 // The lines that follow Status in the header, in this order; each holds one fact. PR and Release may repeat: a
 // ticket of several repositories has a `PR: <repo>#N` line per repository and a `Release:` line per release its
-// consumers wait for.
-const GROUP = ["Blocked reason", "Waits", "PR", "Release"]
+// consumers wait for. Question, Options and Action say what a ticket that waits for the owner asks of them; `Options:`
+// holds no value on its own line, its options follow it one per line as `- <option>` (OPTION_LINE).
+const GROUP = ["Blocked reason", "Waits", "Question", "Options", "Action", "PR", "Release"]
 const MULTI = ["PR", "Release"]
+const OPTION_LINE = /^[ \t]*- /
+// The `- <option>` lines right after the `Options:` line at `at`, up to the first other line or `end`: their count.
+function optionsAfter(lines, code, at, end) {
+    let n = 0
+    while (at + 1 + n < end && !code[at + 1 + n] && OPTION_LINE.test(lines[at + 1 + n])) n++
+    return n
+}
 // `PR: <repo>#N` of a ticket of several repositories; a ticket of one repository writes `PR: #N`.
 const REPO_PR = /^([^\s#]+)#(\d+)$/
 // `Repo:` in any spelling the ticket claim and markRepo read (`Repo:`, `**Repo:**`).
@@ -455,7 +482,11 @@ function shape(lines) {
             if (code[i]) continue
             for (const k of GROUP)
                 if (lines[i].startsWith(`${k}:`)) {
-                    const v = lines[i].slice(k.length + 1).trim()
+                    // Options: the `- ` lines under it, each without its dash.
+                    const v =
+                        k === "Options"
+                            ? lines.slice(i + 1, i + 1 + optionsAfter(lines, code, i, end)).map((l) => l.replace(OPTION_LINE, "").trim())
+                            : lines[i].slice(k.length + 1).trim()
                     if (group[k] === undefined) group[k] = v
                     if (all[k]) all[k].push(v)
                 }
@@ -469,9 +500,20 @@ function shape(lines) {
 // null), right after Status. Returns the index of the last line of the group (Status itself when the group is empty).
 function writeGroup(lines, values) {
     let sh = shape(lines)
-    for (let i = sh.end - 1; i >= 0; i--) if (!sh.code[i] && GROUP.some((k) => lines[i].startsWith(`${k}:`))) lines.splice(i, 1)
+    // The lines to go, counted before any goes: an `Options:` line takes its `- ` lines with it.
+    const gone = []
+    for (let i = 0; i < sh.end; i++)
+        if (!sh.code[i] && GROUP.some((k) => lines[i].startsWith(`${k}:`)))
+            gone.push([i, 1 + (lines[i].startsWith("Options:") ? optionsAfter(lines, sh.code, i, sh.end) : 0)])
+    for (const [i, n] of gone.reverse()) lines.splice(i, n)
     sh = shape(lines)
-    const add = GROUP.flatMap((k) => valuesOf(values[k]).map((v) => `${k}: ${v}`))
+    const add = GROUP.flatMap((k) =>
+        k === "Options"
+            ? valuesOf(values[k]).length
+                ? ["Options:", ...valuesOf(values[k]).map((v) => `- ${v}`)]
+                : []
+            : valuesOf(values[k]).map((v) => `${k}: ${v}`),
+    )
     lines.splice(sh.first + 1, 0, ...add)
     return sh.first + add.length
 }
@@ -577,6 +619,7 @@ if (cmd === "show") {
     else
         for (const k of GROUP) {
             if (sh.all[k]) for (const v of sh.all[k]) console.log(`  ${k}: ${v}`)
+            else if (k === "Options" && sh.group[k] !== undefined) console.log(["  Options:", ...sh.group[k].map((v) => `    - ${v}`)].join("\n"))
             else if (sh.group[k] !== undefined) console.log(`  ${k}: ${sh.group[k]}`)
         }
     process.exit(0)
@@ -651,6 +694,28 @@ const wasBlocked = sh.kind === "new" && STATUS_NEW.exec(lines[sh.first])[1] === 
 const onlyWaits = cmd === "block" && !reason && waitsArg !== null && wasBlocked
 if (cmd === "block" && !reason && !onlyWaits)
     die(`block needs a reason${waitsArg !== null ? " (without one, --waits only sets Waits of a ticket that is already blocked)" : ""}:\n${USAGE}`)
+// A block on the owner says what the owner answers or does: a reason alone ("acceptance after the update") left the owner
+// guessing what to write. A refusal is exit 2 with nothing written, like a PR that does not fit.
+if (cmd === "block") {
+    const oneLine = (flag, v) => {
+        const t = v.trim()
+        if (!t || /[\r\n]/.test(t)) refuse(`${flag} needs one line of text; nothing written`)
+        return t
+    }
+    if (questionArg !== null) questionArg = oneLine("--question", questionArg)
+    if (actionArg !== null) actionArg = oneLine("--action", actionArg)
+    for (const [i, o] of optionArgs.entries()) optionArgs[i] = oneLine("--option", o)
+    const asks = questionArg !== null || actionArg !== null || optionArgs.length > 0
+    if (asks && waitsArg !== "owner") refuse(`--question, --option and --action go only with --waits owner; nothing written`)
+    if (questionArg !== null && actionArg !== null) refuse(`either --question or --action, not both: a block on the owner asks one thing; nothing written`)
+    if (optionArgs.length && questionArg === null) refuse(`--option goes with --question; nothing written`)
+    if (waitsArg === "owner" && !asks)
+        refuse(
+            `--waits owner needs --question "…?" (with --option lines, the recommended one marked "(recommended)") or --action "…": ` +
+                `what the owner answers or does; nothing written`,
+        )
+    if (questionArg !== null && !questionArg.endsWith("?")) refuse(`--question is a question: it ends with ?, got "${questionArg}"; nothing written`)
+}
 // A branch name git would refuse would end up in the ticket and lead nowhere.
 if (branchArg !== null) {
     try {
@@ -709,6 +774,9 @@ const after = { PR: severalRepos ? prList : grownPrs ?? (prNum !== null ? `#${pr
 if (cmd === "block") {
     after["Blocked reason"] = onlyWaits ? before["Blocked reason"] ?? null : reason
     after.Waits = waitsArg
+    after.Question = questionArg
+    after.Options = optionArgs
+    after.Action = actionArg
 }
 
 // --- edit -------------------------------------------------------------------
@@ -1159,7 +1227,7 @@ function migrateLines(lines) {
     if (refusals.length) return { refusals }
 
     // Group lines the old header already had (written by hand) are kept, unless they contradict the Status line.
-    const values = { "Blocked reason": reason, PR: prNum === null ? null : `#${prNum}`, Waits: null }
+    const values = { "Blocked reason": reason, PR: prNum === null ? null : `#${prNum}`, Waits: null, Question: null, Options: null, Action: null }
     for (const k of GROUP) {
         const had = sh.group[k]
         if (had === undefined) continue

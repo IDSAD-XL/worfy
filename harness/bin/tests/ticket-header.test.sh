@@ -140,9 +140,9 @@ if [ "$(field "$got" 6 blockedReason)" = 'приёмка вместе с вла�
 else bad "epic-status fields: ${got:0:600}"; fi
 
 # ── 7. the writers: one fact per line ─────────────────────────────────────────────────────────────
-out="$(tk block ep 04 --waits owner 2>&1)"; rc=$?
+out="$(tk block ep 04 --waits owner --action "Send the Stripe test keys to the team" 2>&1)"; rc=$?
 if [ "$rc" -eq 0 ] && grep -qx 'Status: blocked' "$E/04-russian.md" && grep -qx 'Blocked reason: ждёт тестовые ключи Stripe' "$E/04-russian.md" \
-   && grep -qx 'Waits: owner' "$E/04-russian.md"; then
+   && grep -qx 'Waits: owner' "$E/04-russian.md" && grep -qx 'Action: Send the Stripe test keys to the team' "$E/04-russian.md"; then
     ok "block --waits without a reason on a blocked ticket: only Waits is set"
 else bad "block --waits: exit $rc, $out"; cat "$E/04-russian.md"; fi
 [ "$(field "$(json)" 4 waits)" = owner ] && ok "epic-status: waits" || bad "epic-status waits"
@@ -166,15 +166,16 @@ grep -qx 'Blocked reason: another reason' "$E/09-new.md" && ok "block replaces t
 # owner, team and agent are written in lower case, whatever case they come in; a machine name stays as given.
 W="$R/wt/issues"; mkdir -p "$W"
 printf '%s\n' '# 01 — waits' '' 'Type: task' 'Status: blocked 2026-12-01T10:00Z' 'Blocked reason: waits for someone' 'Blocked by: —' >"$W/01-waits.md"
-waits_is() { # <--waits value> <expected Waits line>
-    out="$(tk block wt 01 --waits "$1" 2>&1)"; rc=$?
-    if [ "$rc" -eq 0 ] && [ "$(grep -c '^Waits:' "$W/01-waits.md")" -eq 1 ] && grep -qx "$2" "$W/01-waits.md"; then
-        ok "block --waits '$1' writes '$2'"
-    else bad "block --waits '$1': exit $rc, $out, $(grep '^Waits:' "$W/01-waits.md")"; fi
+waits_is() { # <--waits value> <expected Waits line> [more ticket arguments...]
+    local value="$1" want="$2"; shift 2
+    out="$(tk block wt 01 --waits "$value" "$@" 2>&1)"; rc=$?
+    if [ "$rc" -eq 0 ] && [ "$(grep -c '^Waits:' "$W/01-waits.md")" -eq 1 ] && grep -qx "$want" "$W/01-waits.md"; then
+        ok "block --waits '$value' writes '$want'"
+    else bad "block --waits '$value': exit $rc, $out, $(grep '^Waits:' "$W/01-waits.md")"; fi
 }
 waits_is Team 'Waits: team'
 waits_is AGENT 'Waits: agent'
-waits_is Owner 'Waits: owner'
+waits_is Owner 'Waits: owner' --action "Open the Acceptance view and pass item 2"
 waits_is ' tEaM ' 'Waits: team'
 waits_is 'Mac mini' 'Waits: Mac mini'
 waits_is 'Agents' 'Waits: Agents'
@@ -196,9 +197,56 @@ x"
 refused "--waits Team with claim" "--waits goes only with block, not with claim" claim wt 01 --waits Team
 refused "--waits Owner with open" "--waits goes only with block, not with open" open wt 01 --waits Owner
 
+# A block on the owner says what the owner answers or does: --question "…?" with --option lines, or
+# one --action. Without either, a --question without "?", both at once, or an --option without a question: exit 2,
+# the file untouched.
+Q="$R/qa/issues"; mkdir -p "$Q"
+printf '%s\n' '# 01 — asks' '' 'Type: task' 'Status: open' 'Blocked by: —' '' '## What happens' '' 'text' >"$Q/01-asks.md"
+cp "$Q/01-asks.md" "$T/q01"
+owner_refused() { # <description> <expected text> <ticket arguments...>
+    local what="$1" want="$2"; shift 2
+    out="$(tk "$@" 2>&1)"; rc=$?
+    [ "$rc" -eq 2 ] && [[ "$out" == *"$want"* ]] && cmp -s "$T/q01" "$Q/01-asks.md" && ok "$what -> exit 2, file unchanged" || bad "$what: exit $rc, $out"
+}
+owner_refused "block --waits owner without --question or --action" "--waits owner needs --question" block qa 01 "needs the owner" --waits owner
+owner_refused "block --waits Owner without --question or --action" "--waits owner needs --question" block qa 01 "needs the owner" --waits Owner
+owner_refused "a --question without a question mark" "ends with ?" block qa 01 "needs the owner" --waits owner --question "Which folder holds the index"
+owner_refused "--question and --action together" "either --question or --action" block qa 01 "r" --waits owner --question "Which folder?" --action "Open it"
+owner_refused "--option without --question" "--option goes with --question" block qa 01 "r" --waits owner --action "Open it" --option "A"
+owner_refused "--question on a block that does not wait for the owner" "only with --waits owner" block qa 01 "r" --waits team --question "Which folder?"
+owner_refused "--action on a block without --waits" "only with --waits owner" block qa 01 "r" --action "Open it"
+out="$(tk claim qa 01 --question "Which folder?" 2>&1)"; rc=$?
+[ "$rc" -eq 1 ] && [[ "$out" == *"go only with block"* ]] && cmp -s "$T/q01" "$Q/01-asks.md" && ok "--question with claim -> exit 1" || bad "claim --question: exit $rc, $out"
+
+out="$(tk block qa 01 "the index needs a home" --waits owner --question "Which folder holds the index?" --option "The data folder (recommended)" --option "The Project" 2>&1)"; rc=$?
+head -n 12 "$Q/01-asks.md" | tail -n 8 >"$T/q01h"
+printf '%s\n' 'Blocked reason: the index needs a home' 'Waits: owner' 'Question: Which folder holds the index?' 'Options:' '- The data folder (recommended)' '- The Project' 'Blocked by: —' '' >"$T/q01w"
+if [ "$rc" -eq 0 ] && grep -Eqx "Status: blocked $NOW" "$Q/01-asks.md" && cmp -s "$T/q01h" "$T/q01w"; then
+    ok "block --waits owner --question --option: Question:, then Options: with one '- ' line per option, after Waits"
+else bad "block --question: exit $rc, $out"; cat "$Q/01-asks.md"; fi
+got="$(json | jq -c '.tickets[] | select(.epic == "qa" and .num == 1) | [.question, .options, .action]')"
+[ "$got" = '["Which folder holds the index?",["The data folder (recommended)","The Project"],null]' ] \
+    && ok "epic-status --json: question, options (one string per line), action null" || bad "epic-status question: $got"
+out="$(tk show qa 01 2>&1)"
+[[ "$out" == *"Question: Which folder holds the index?"* ]] && [[ "$out" == *"- The Project"* ]] && ok "show prints the question and its options" || bad "show: $out"
+
+out="$(tk block qa 01 --waits owner --action "Open the Acceptance view and pass item 2" 2>&1)"; rc=$?
+if [ "$rc" -eq 0 ] && grep -qx 'Blocked reason: the index needs a home' "$Q/01-asks.md" && grep -qx 'Action: Open the Acceptance view and pass item 2' "$Q/01-asks.md" \
+   && ! grep -Eq '^(Question|Options):|^- ' "$Q/01-asks.md" && [ "$(grep -c '^Waits:' "$Q/01-asks.md")" = 1 ]; then
+    ok "block --waits owner --action on a blocked ticket: the reason stays, Action replaces Question and Options"
+else bad "block --action: exit $rc, $out"; cat "$Q/01-asks.md"; fi
+got="$(json | jq -c '.tickets[] | select(.epic == "qa" and .num == 1) | [.question, .options, .action]')"
+[ "$got" = '[null,[],"Open the Acceptance view and pass item 2"]' ] && ok "epic-status --json: action" || bad "epic-status action: $got"
+tk open qa 01 >/dev/null 2>&1
+if grep -Eqx "Status: open $NOW" "$Q/01-asks.md" && ! grep -Eq '^(Blocked reason|Waits|Question|Options|Action):' "$Q/01-asks.md"; then
+    ok "open removes Question, Options and Action with Waits"
+else bad "open qa 01:"; cat "$Q/01-asks.md"; fi
+got="$(json | jq -c '.tickets[] | select(.epic == "qa" and .num == 1) | [has("question"), has("options"), has("action")]')"
+[ "$got" = '[false,false,false]' ] && ok "epic-status --json: a ticket with none of them keeps the old object" || bad "epic-status keys: $got"
+
 tk claim ep 04 --branch ep/04 >/dev/null 2>&1
-if grep -Eqx "Status: claimed $NOW" "$E/04-russian.md" && ! grep -Eq '^(Blocked reason|Waits):' "$E/04-russian.md" && grep -qx 'Branch: ep/04' "$E/04-russian.md"; then
-    ok "claim: Status claimed with time; Blocked reason and Waits removed; Branch written"
+if grep -Eqx "Status: claimed $NOW" "$E/04-russian.md" && ! grep -Eq '^(Blocked reason|Waits|Question|Options|Action):' "$E/04-russian.md" && grep -qx 'Branch: ep/04' "$E/04-russian.md"; then
+    ok "claim: Status claimed with time; Blocked reason, Waits and Action removed; Branch written"
 else bad "claim 04:"; cat "$E/04-russian.md"; fi
 tk done ep 04 --pr 12 >/dev/null 2>&1
 if grep -Eqx "Status: done $NOW" "$E/04-russian.md" && grep -qx 'PR: #12' "$E/04-russian.md" && [ "$(grep -c '^Status:' "$E/04-russian.md")" = 1 ]; then

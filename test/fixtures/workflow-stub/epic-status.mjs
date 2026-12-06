@@ -73,6 +73,13 @@ for (const [path, read] of files) {
   // Branch: and Repo: as the Harness of Silent mode gives them; only when the Ticket has the line.
   const lines = {}
   for (const [key, name] of [['branch', 'Branch'], ['repo', 'Repo']]) { const v = last(name); if (v !== null) lines[key] = v }
+  // What a Ticket that waits for the owner asks (worfy-polish ticket 220): Question:, the `- ` lines under Options:, and
+  // Action:, only on a Ticket that has one of them, as the real script gives them.
+  const optionsAt = fmt ? text.split('\n').findIndex((l) => l.startsWith('Options:')) : -1
+  const options = []
+  if (optionsAt !== -1) for (const l of text.split('\n').slice(optionsAt + 1)) { if (!/^[ \t]*- /.test(l)) break; options.push(l.replace(/^[ \t]*- /, '').trim()) }
+  const asked = { question: fmt ? first('Question') : null, options, action: fmt ? first('Action') : null }
+  if (asked.question !== null || asked.action !== null || optionsAt !== -1) Object.assign(lines, asked)
   // A Ticket over several repositories (worfy-multi-repo-ticket 02), as the real parse() reads it: every Repo line outside
   // code blocks, each once, and the PR and Release lines of the header (up to the first "## " after a Status line), in
   // file order; only for such a Ticket.

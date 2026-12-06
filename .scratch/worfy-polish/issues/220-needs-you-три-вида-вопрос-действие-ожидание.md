@@ -1,7 +1,8 @@
 # 220 — Needs you: три вида вместо одного «Answer» — Question, Action и Waiting
 
 Type: task
-Status: open
+Status: claimed 2026-12-06T11:52Z
+Branch: worfy-polish/220
 Blocked by: —
 Source: владелец 2026-12-06, Work panel screenshots
 

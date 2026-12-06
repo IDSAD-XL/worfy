@@ -81,14 +81,14 @@ const COMMIT =
   'A Ticket with no worktree gets the block on the main branch the way the documents PR carries statuses, never by a direct commit to main.'
 
 /** The set-aside message worfy sends for Ticket 01 after two continuations of `wave-unfinished`. */
-const SET_ASIDE_01 = `Ticket 01 stayed claimed after 2 continuations. Run: ticket block demo 01 "stuck: claimed after 2 continuations" --waits owner. Run it in the Ticket's own worktree and ${COMMIT} Then end the turn.`
+const SET_ASIDE_01 = `Ticket 01 stayed claimed after 2 continuations. Run: ticket block demo 01 "stuck: claimed after 2 continuations" --waits owner --action "Read why the Ticket got stuck and tell the Orchestrator to reopen or rewrite it". Run it in the Ticket's own worktree and ${COMMIT} Then end the turn.`
 
 /** The same message for Ticket 01 claimed in its worktree branch `demo/01`: it names the branch. */
-const SET_ASIDE_01_BRANCH = `Ticket 01 stayed claimed after 2 continuations. Run: ticket block demo 01 "stuck: claimed after 2 continuations" --waits owner. Run it in the Ticket's own worktree (branch demo/01) and ${COMMIT} Then end the turn.`
+const SET_ASIDE_01_BRANCH = `Ticket 01 stayed claimed after 2 continuations. Run: ticket block demo 01 "stuck: claimed after 2 continuations" --waits owner --action "Read why the Ticket got stuck and tell the Orchestrator to reopen or rewrite it". Run it in the Ticket's own worktree (branch demo/01) and ${COMMIT} Then end the turn.`
 
 /** The same message in Silent mode: no worktree, no commit; the status goes into the Workflow folder. */
 const SET_ASIDE_01_SILENT =
-  'Ticket 01 stayed claimed after 2 continuations. Run: ticket block demo 01 "stuck: claimed after 2 continuations" --waits owner. ' +
+  'Ticket 01 stayed claimed after 2 continuations. Run: ticket block demo 01 "stuck: claimed after 2 continuations" --waits owner --action "Read why the Ticket got stuck and tell the Orchestrator to reopen or rewrite it". ' +
   'Run it from any directory, with no commit: in Silent mode the status goes straight into the Workflow folder. Then end the turn.'
 
 const ofKind = <K extends JournalEvent['kind']>(events: readonly JournalEvent[], kind: K): Extract<JournalEvent, { kind: K }>[] =>
@@ -256,7 +256,7 @@ describe('the continuation ladder of a Run (worfy-stuck-agents ticket 05)', () =
       { ticket: '02', cause: 'no-progress', attempts: 2 },
     ])
     expect(h.messages()).toContain(
-      'Tickets 01, 02 came back as the same wave after 2 continuations. Run: ticket block demo 01 "stuck: same wave after 2 continuations" --waits owner; ticket block demo 02 "stuck: same wave after 2 continuations" --waits owner. ' +
+      'Tickets 01, 02 came back as the same wave after 2 continuations. Run: ticket block demo 01 "stuck: same wave after 2 continuations" --waits owner --action "Read why the Ticket got stuck and tell the Orchestrator to reopen or rewrite it"; ticket block demo 02 "stuck: same wave after 2 continuations" --waits owner --action "Read why the Ticket got stuck and tell the Orchestrator to reopen or rewrite it". ' +
         `Run each in its Ticket's own worktree and ${COMMIT} Then end the turn.`,
     )
     expect(h.messages().find((text) => text.includes('Continuation 1 of 2'))).toContain('Continuation 1 of 2 for tickets 01, 02: came back as the same wave.')
