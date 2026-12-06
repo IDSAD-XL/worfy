@@ -133,7 +133,7 @@ export function installImageProtocol(locate: ImageStoreLocator): void {
 
 ## 7. Диагностика части library: что выделяет окно и сколько памяти у процессов
 
-Code: `test/e2e/frame-budget.spec.ts:521-534` · key lines: 522, 530, 531, 534
+Code: `test/e2e/frame-budget.spec.ts:523-536` · key lines: 524, 532, 533, 536
 
 ```ts
     if (sampling) {
@@ -149,12 +149,13 @@ Code: `test/e2e/frame-budget.spec.ts:521-534` · key lines: 522, 530, 531, 534
         console.info(heapLine('library', heap))
       }
     }
-    console.info(memoryLine('after library', await app.evaluate(memoryInMain)))
+    console.info(memoryLine('after library', await app.evaluate(memoryInMain), pressureOnMac()))
 ```
 
 - Что делает: на retry выборка аллокаций heap окна идёт всю часть `library`; после неё профиль пишется в вывод test-а,
-  а крупнейшие места аллокаций печатаются строкой. До и после части test печатает свободную память машины и working
-  set каждого вида процесса. Ничего из этого не проверка.
+  а крупнейшие места аллокаций печатаются строкой. До и после части test печатает свободную память машины, working
+  set каждого вида процесса, JS heap main, а на macOS — swap в работе и уровень давления памяти ядра (раунд 4). Ничего
+  из этого не проверка.
 - Почему здесь: раунд 3 — CPU-профиль красного retry показал паузы GC и простои без кода worfy, но не назвал, что
   наполняет heap; бриф разрешил диагностику в помощниках `test/e2e/frame-budget.ts` без смены бюджетов, ожиданий и
   timeout-ов.
@@ -164,22 +165,79 @@ Code: `test/e2e/frame-budget.spec.ts:521-534` · key lines: 522, 530, 531, 534
   Выборка идёт только на retry и может сама немного нагрузить окно. Разбор строк проверен unit test-ами, запуск в
   e2e — нет.
 
-## 8. Что сознательно не меняли
+## 8. Давление памяти машины: swap и уровень ядра
+
+Code: `test/e2e/frame-budget.ts:698-710` · key lines: 699, 708, 709
+
+```ts
+export function pressureOnMac(platform: string = process.platform, sysctl: (name: string) => string = (name) => execFileSync('sysctl', ['-n', name], { encoding: 'utf8', timeout: 5_000 })): MemoryPressure | null {
+  if (platform !== 'darwin') return null
+  const read = (name: string): string | null => {
+    try {
+      return sysctl(name)
+    } catch {
+      return null
+    }
+  }
+  const swap = read('vm.swapusage')
+  const level = read('kern.memorystatus_vm_pressure_level')
+  return { swap: swap === null ? null : parseSwapUsage(swap), level: level === null ? null : pressureLevel(level) }
+}
+```
+
+- Что делает: на macOS читает swap в работе и уровень давления памяти ядра (1 normal, 2 warning, 4 critical);
+  на другой системе — null, а значение, которого `sysctl` не дал, — «unknown» в строке.
+- Почему здесь: раунд 4 — у машины runner-а 64.6 MB «свободно», но на macOS это считает только ничьи страницы и ещё не
+  доказывает нехватку. Читает процесс test-а: он на той же машине, а функции `app.evaluate` в main нечем запустить
+  `sysctl`.
+- Без него: следующий красный run снова не отличит нехватку памяти от обычного состояния macOS.
+- Требование: [Итог](../issues/229-library-длинные-кадры-gc-при-прокрутке.md#итог)
+- Риски и пробелы test-ов: разбор и выбор платформы проверены unit test-ами с подставным `sysctl`; настоящий `sysctl`
+  runner-а запустит только e2e. Каждый вызов ждёт не дольше 5 s, и он вне измерения.
+
+## 9. Вид под открытым Library не рисуется
+
+Code: `src/renderer/shell/AppShell.tsx:119-122` · key lines: 122
+
+```tsx
+  // While Library covers the window, the views under it are not drawn (worfy-polish ticket 229; shell.css): the
+  // Canvas of a large Project keeps no paint, raster or layout work going under the layer. They stay mounted, so
+  // the React Flow instance and the terminals keep their state; Library closed, they are drawn again as they were.
+  const covered = useLibrary((state) => state.open !== null)
+```
+
+- Что делает: пока Library открыт, область вида получает `data-covered="library"`, а `shell.css` даёт ей
+  `content-visibility: hidden`: Blink не делает layout, paint и растр Canvas под слоем. Компоненты остаются
+  смонтированными и сохраняют состояние.
+- Почему здесь: бриф раунда 4 — Canvas большого Project-а (React Flow с Node-ами fixture) работает под слоем Library всю
+  часть `library`. `AppShell` — общий предок всех видов, и только он знает, что Library открыт над ними.
+- Без него: окно рисует Canvas под затемнённым фоном Library, пока список прокручивается.
+- Требование: [Итог](../issues/229-library-длинные-кадры-gc-при-прокрутке.md#итог)
+- Риски и пробелы test-ов: за затемнённым фоном Library теперь пустое окно, а не Canvas. Unit test проверяет атрибут,
+  правило CSS и сохранённое состояние; что Blink действительно перестаёт рисовать и сколько памяти это снимает, jsdom
+  не покажет — только CI run e2e. React по-прежнему перерисовывает Canvas от потока Session: это 10.2 MB JS за часть.
+
+## 10. Что сознательно не меняли
 
 - Логика `KEEP_MARGIN` в `src/renderer/results/Library.tsx`: e2e проверяет, что картинка остаётся при короткой прокрутке
   назад (`data-frames-kept`). Кэш окна решает повторную установку без изменения этой логики.
 - Бюджет кадров, ожидания и timeout-ы `test/e2e/frame-budget.spec.ts`.
 - Код приложения в раунде 3: профиль не доказал причину пауз (см. «Итог» ticket-а).
+- Раунд 4: перерисовку React Canvas под Library (остановить можно только размонтированием, а оно теряет состояние),
+  `width`/`height` у картинки плитки (копия — PNG, Chromium уменьшает при декоде только JPEG), кэш копий в main
+  (48 MB, 6 декодов).
 
-## 9. Как проверено
+## 11. Как проверено
 
 - До правки: 8 новых и изменённых test-ов красные в трёх файлах — exit 1. Раунд 2: test перезаписи снимка в
   `test/contract/results-list.test.ts` красный до правки `sources.ts` — exit 1.
-- `node scripts/vitest-electron.mjs` по 15 test-файлам затронутых модулей — exit 0, 449 test-ов.
+- `node scripts/vitest-electron.mjs` по 16 test-файлам затронутых модулей (раунд 4 добавил `test/unit/shell.test.tsx`)
+  — exit 0, 499 test-ов.
 - `pnpm typecheck` — exit 0, `pnpm lint` — exit 0; gate fast — exit 0, `[gate] green (fast)` на раунде 2.
 - Mutant-ы, все красные: копия с диска закреплена всегда; копия из commit-а не закреплена; повторный ответ копии
   из commit-а без кэша; обработчик без метки; плитка без версии; опрос без `filesMoved`; чтение из папки не запоминает
-  файлы; места аллокаций без суммы; память процессов без суммы по виду.
+  файлы; места аллокаций без суммы; память процессов без суммы по виду; раунд 4 — swap в G без перевода в MB, давление
+  читается и не на macOS, атрибут `data-covered` не ставится, другое правило CSS вместо `content-visibility: hidden`.
 
 ## Проверить себя
 

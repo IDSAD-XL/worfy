@@ -46,6 +46,9 @@ push run-ах `main` после #2734 (824549269, worfy-polish 225) отдель
 - `test/e2e/frame-budget.ts`, `test/e2e/frame-budget.spec.ts` — диагностика части `library` (раунд 3): выборка
   аллокаций heap окна и память процессов; бюджеты, ожидания и timeout-ы spec-а не менять
 - `test/unit/frame-budget.test.ts` — строки диагностики
+- `src/renderer/shell/AppShell.tsx`, `src/renderer/shell/shell.css` — вид под открытым Library не рисуется (раунд 4)
+- `test/unit/shell.test.tsx` — Library открыт: вид под ним помечен и сохраняет состояние
+- `docs/features/sessions.md` — что видно под Library
 - `test/e2e/frame-budget.spec.ts` — только чтение: бюджет и timeout-ы не менять
 
 ## Готово, когда
@@ -65,6 +68,7 @@ push run-ах `main` после #2734 (824549269, worfy-polish 225) отдель
   - evidence: gate pass · `gate fast` exit 0 · mac - · 6944023f7de3bcb65b2eb5d454b23331d596d6de
   - evidence: gate pass · `gate fast` exit 0 · mac - · cb6528108c87bd3023b553c55d25de0bdbd53220
   - evidence: test-run pass · `node scripts/vitest-electron.mjs` 15 test files of the touched modules, `pnpm typecheck`, `pnpm lint` exit 0 · mac - · bef45bca4984ce975e207dc88903f9a857461c17
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs` 16 test files of the touched modules (with test/unit/shell.test.tsx), `pnpm typecheck`, `pnpm lint` exit 0 · mac - · 4d2136524bcc57a48ccde36bd1c830211a54730c
 
 ## Итог
 
@@ -125,3 +129,33 @@ push run-ах `main` после #2734 (824549269, worfy-polish 225) отдель
   (`HeapProfiler.startSampling`); профиль пишется в `renderer-library.heapprofile` в вывод test-а, а крупнейшие места
   аллокаций — строкой `[frames] library heap:` (`heapLine`). Ничего из этого не проверка, внутри измерения нет действий
   Playwright со страницей. Следующий красный CI run назовёт места аллокаций JS и покажет, не кончается ли память.
+- Раунд 4. CI run 47698056648 на 50b28be62: часть `library` — 583.3 ms, на retry 369 ms. Что измерено:
+  - Перед частью: у машины свободно 64.6 MB из 7168 MB; Browser (main) 531.6 MB, GPU 126.9 MB, Tab (окно) 1019.9 MB.
+    Перед retry: Browser 680.2 MB, Tab 1087.4 MB. После части Tab 934 MB, после retry 833 MB.
+  - Выборка heap окна за всю часть retry — 10.2 MB аллокаций JS (анонимная функция 1.9 MB, `jsxProd` 1.7 MB,
+    `ChipIcon` 0.6 MB, `titlesOf` 0.4 MB, `LibraryTile` 0.3 MB). Доказано: паузы GC — не от мусора JS, который
+    создаёт worfy во время прокрутки.
+  - Не доказано: что машина под давлением памяти. На macOS «свободно» считает только ничьи страницы, система держит их
+    мало и сама; 64.6 MB ещё не нехватка. Поэтому строка памяти теперь печатает и то, что давление доказывает: swap в
+    работе (`sysctl -n vm.swapusage`) и уровень давления ядра (`kern.memorystatus_vm_pressure_level`: normal, warning,
+    critical) — `pressureOnMac`, `parseSwapUsage`, `pressureLevel` в `test/e2e/frame-budget.ts`. Их читает процесс
+    test-а, а не main: он на той же машине, а в функции, которую передаёт `app.evaluate`, у main нет `require`. Ещё
+    строка печатает JS heap самого main и память его объектов вне heap (`process.memoryUsage`, внутри `memoryInMain`):
+    это покажет, держит ли main байты копий картинок.
+  - Что изменено в приложении: пока Library открыт, вид под ним не рисуется. `AppShell` ставит на область вида
+    `data-covered="library"`, `shell.css` даёт ей `content-visibility: hidden`. Под этим слоем Blink не делает layout,
+    paint и растр Canvas большого Project-а (React Flow с Node-ами fixture). Компоненты остаются смонтированными:
+    у React Flow и Terminal-ов сохраняется состояние, после закрытия вид рисуется как был (test в
+    `test/unit/shell.test.tsx`; mutant-ы — атрибут не ставится, правило CSS другое — красные). Видимая цена: за
+    затемнённым фоном Library окно пустое, а не Canvas; так же сказано в `docs/features/sessions.md`. Другие слои на всё
+    окно (Settings, Guide, Keyboard shortcuts) вид под собой не скрывают, их не трогал.
+  - Не сделано, с доводами. Перерисовку React Canvas от потока Session не остановил: выборка показала 10.2 MB JS за
+    всю часть, а `Flow` и `useSubagentTrees` так же работают в части `ticket`, где пауз нет. Остановить её можно только
+    размонтированием (`<Activity>` лишь откладывает рендер), а это теряет состояние Canvas. Плитка вдали от вида уже
+    снимает `<img>` целиком (test «a picture far out of view is unloaded» в `test/unit/library-view.test.tsx`).
+    `width`/`height` у `<img>` не добавлял: Chromium декодирует сразу в меньший размер только JPEG, копия — PNG 480 px,
+    атрибуты размер декода не меняют (довод, не замер). В main: кэш копий ограничен 48 MB, декодов всего 6 (у 300
+    снимков 6 разных файлов), полные `nativeImage` живут только внутри `resizeWithNativeImage`. Что держит 530–680 MB
+    main, не известно; это покажет новая строка памяти main.
+  - Гипотеза, не доказана: длинные кадры — от нехватки памяти runner-а (около 1 GB у окна, 0.5–0.7 GB у main при 7 GB
+    машины), а не от работы worfy. Проверит следующий CI run: уровень давления и swap до и после части.

@@ -224,7 +224,7 @@ async function listedIn(top: string, commit: string, path: string, git: RefGitRu
 
 ## 6. Замер: часть d — Library
 
-Code: `test/e2e/frame-budget.spec.ts:473-520` · key lines: 475, 488, 489, 496, 518, 519
+Code: `test/e2e/frame-budget.spec.ts:474-522` · key lines: 476, 489, 490, 497, 520, 521
 
 ```ts
     // d. Library (worfy-polish ticket 225): over 300 Results with large screenshots and clips, every page shown, scrolled
@@ -257,9 +257,10 @@ Code: `test/e2e/frame-budget.spec.ts:473-520` · key lines: 475, 488, 489, 496, 
     // of the whole list would land in the measured frames (frame-budget.ts, wheelToEnds).
     let wheeled = { down: 0, up: 0 }
     // What the part allocates (worfy-polish ticket 229; frame-budget.ts, heapLine): the memory of each process before and
-    // after it, read in main, and on a retry the window's heap allocations sampled over its DevTools session. Neither is
-    // a check, and neither is a Playwright page action inside the measure.
-    console.info(memoryLine('before library', await app.evaluate(memoryInMain)))
+    // after it, read in main, with the swap and the memory pressure of the machine (pressureOnMac), and on a retry the
+    // window's heap allocations sampled over its DevTools session. None is a check, nor a Playwright page action inside
+    // the measure.
+    console.info(memoryLine('before library', await app.evaluate(memoryInMain), pressureOnMac()))
     const sampling = profilesAttempt(test.info().retry)
       ? await cdp.session
           .send('HeapProfiler.enable')
