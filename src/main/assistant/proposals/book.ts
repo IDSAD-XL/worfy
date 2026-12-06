@@ -11,6 +11,7 @@
 // next change after those days drops it from the file.
 import { randomUUID } from 'node:crypto'
 import { PROPOSAL_CLOSED_KEEP_DAYS, type AssistantProposal, type PreparedSession } from '../../../shared/assistant/proposals'
+import type { ScheduleProposal } from '../../../shared/assistant/schedule-proposal'
 import type { SettingsChange } from '../../../shared/assistant/settings-change'
 import { appNow } from '../../clock'
 import { dataRoot } from '../../storage/paths'
@@ -37,6 +38,8 @@ export interface ProposalDraft {
   prepare: PreparedSession | null
   /** A change of the Assistant's settings for the card «before → after» (ticket 15); absent: none. */
   change?: SettingsChange | null
+  /** A Schedule, or a change of one, for its card (worfy-schedules ticket 09); absent: none. */
+  schedule?: ScheduleProposal | null
 }
 
 /** What may change of a proposal; `applied` only by the user's Apply and Undo (AssistantWindow), never by `worfy-app`. */
