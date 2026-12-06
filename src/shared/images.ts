@@ -159,3 +159,28 @@ export function cardPictureUrl(projectId: string, name: string): string | null {
   const store = cardPicturesStore(projectId)
   return store === null ? null : `${IMAGE_SCHEME}://${imageHost({ store, machineLabel: null })}/${encodeURIComponent(name)}`
 }
+
+// A tile of a Result shows its picture about 200 px wide (worfy-polish ticket 225): it asks for a copy no wider than
+// TILE_PICTURE_WIDTH pixels, `?width=<px>`, which main makes once per file and keeps (src/main/images/protocol.ts),
+// instead of a screenshot of up to 8 MB that the window would decode whole for every tile it shows.
+
+/** The query parameter of an address that asks for a copy of the picture no wider than that many pixels. */
+export const IMAGE_WIDTH_PARAM = 'width'
+
+/** The width a tile asks its picture at: a tile four to a row of Library, about 220 px, at twice the pixels. */
+export const TILE_PICTURE_WIDTH = 480
+
+/** The widest copy an address may ask for. */
+export const MAX_PICTURE_WIDTH = 4096
+
+/**
+ * The query parameter of a copy's address that names the version of a file read from the folder (worfy-polish ticket
+ * 229): the time of the file, so a file written again at the same name is another address. main reads it only as a
+ * whole number; an address that pins its bytes — by this version or by its commit — gets a copy the window may keep
+ * (PICTURE_COPY_CACHE of src/main/images/protocol.ts), any other answer is never stored.
+ */
+export const IMAGE_VERSION_PARAM = 'v'
+
+/** The address of a copy of the picture at `url`, no wider than `width` pixels; `version`, that of a file of the folder. */
+export const pictureAtWidth = (url: string, width: number, version: number | null = null): string =>
+  `${url}${url.includes('?') ? '&' : '?'}${IMAGE_WIDTH_PARAM}=${width}${version === null ? '' : `&${IMAGE_VERSION_PARAM}=${version}`}`

@@ -215,3 +215,8 @@ now»; рисованная плитка и «+N» добавляли текст
 just now» — в имени «Themed, Card, just now» её нет. Теперь между частями подписи стоит пробел (плитка Results, плитка
 и строка Code story в Library); flex-контейнер его не рисует. Помощник test-ов (`test/unit/accessible-name.tsx`) читает
 текст так же, как axe; оба component test-а имени до правки красные, mutant (без пробела в плитке Results) — красный.
+
+Слияние с main после возврата worfy-polish 225 вместе с 227 и 229 (адреса копий с `?v=`, кэш копий): Library — снова
+устройство 225 (memo, скрытое имя через `aria-labelledby`) с порядком имени этого Ticket-а и пробелами в подписи.
+Картинка Card-а остаётся целым файлом без `?width=` и без `?v=`: её снимают в размере Node-а, версия Card-а уже в имени
+файла, ответ — `no-store` (contract test `test/contract/card-pictures.test.ts` это проверяет).

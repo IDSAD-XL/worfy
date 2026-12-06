@@ -535,6 +535,8 @@ describe('the rights of the snapshot page (Q58)', () => {
     expect(served.status).toBe(200)
     expect(served.headers.get('content-type')).toBe('image/png')
     expect(Buffer.from(await served.arrayBuffer())).toEqual(PNG)
+    // The whole file, not a copy at a pinned address (`?width=` with `?v=` or a commit): the window keeps none of it.
+    expect(served.headers.get('cache-control')).toBe('no-store')
     // Only the names of the store: not the Card's data, not a path out of the folder.
     expect((await serve({ url: `worfy-image://card-pictures-0000000a/${encodeURIComponent('../card-data/c1.json')}`, method: 'GET' })).status).toBe(404)
     expect(cardPictureImageStore('card-pictures-0000000b', projects)).toBeNull()

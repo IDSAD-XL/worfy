@@ -15,11 +15,13 @@ import { tmpdir } from 'node:os'
 import { join, relative } from 'node:path'
 import type { IpcMainInvokeEvent } from 'electron'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { pictureAtWidth, TILE_PICTURE_WIDTH } from '../../src/shared/images'
 import { IPC_CHANNEL_PREFIX, type IpcResult } from '../../src/shared/ipc/channels'
 import type { ResultsState } from '../../src/shared/ipc/results'
 import type { LayoutNode } from '../../src/shared/layout/types'
 import type { PrStoryAnswer, Story } from '../../src/shared/stories/schema'
 import type { ProjectLayout } from '../../src/main/workflow/folder'
+import { evidenceFileAt } from '../../src/shared/workflow/evidence'
 import type { WorkflowModel } from '../../src/shared/workflow/types'
 import { APP_URL, INDEX_HTML } from '../app-url'
 import { removeTestTree } from '../remove'
@@ -377,6 +379,35 @@ describe('results.changed: the events of the sources', () => {
     const state = await list(makeWindow(1))
     expect(state.results.filter((result) => result.kind === 'screenshot').map((result) => result.id)).toEqual(['screenshot:e/evidence/03-on-disk.png'])
     expect(byId(state, 'screenshot:e/evidence/03-on-disk.png')).toMatchObject({ at: '2026-11-20T00:00:00.000Z', image: { status: 'evidence', commit: null } })
+  })
+
+  it('Silent mode: an Evidence picture written again under its name, its Ticket untouched, comes with its new time, so its tile asks a new address (worfy-polish ticket 229)', async () => {
+    const workflow = join(scratch, 'workflow')
+    const tickets = join(workflow, 'tickets')
+    const shot = join(tickets, 'e', 'evidence', '03-on-disk.png')
+    write(shot, PNG)
+    utimesSync(shot, new Date('2026-11-20T00:00:00Z'), new Date('2026-11-20T00:00:00Z'))
+    const full = layoutOf(root)
+    layoutOf = () => ({ ...full, mode: 'silent', workflowFolder: workflow, ticketsRoot: tickets })
+    model = { ...modelOf(firstSha), tickets: [ticket(['03-on-disk.png'])], source: null }
+    const id = 'screenshot:e/evidence/03-on-disk.png'
+    const tileOf = (state: ResultsState | undefined) => {
+      const result = byId(state, id)!
+      return pictureAtWidth(evidenceFileAt(PROJECT, 'e/evidence/03-on-disk.png', null)!, TILE_PICTURE_WIDTH, Date.parse(result.at))
+    }
+
+    const window = makeWindow(1)
+    const first = await list(window)
+    expect(byId(first, id)).toMatchObject({ at: '2026-11-20T00:00:00.000Z', image: { commit: null } })
+    // The screenshot taken again: the workflow model does not change, only the file's bytes and time.
+    write(shot, Buffer.concat([PNG, Buffer.alloc(8)]))
+    utimesSync(shot, new Date('2026-11-21T00:00:00Z'), new Date('2026-11-21T00:00:00Z'))
+    await vi.waitFor(() => expect(byId(lastOf(window), id)?.at).toBe('2026-11-21T00:00:00.000Z'), { timeout: ms(3000), interval: 20 })
+    expect(tileOf(lastOf(window))).not.toBe(tileOf(first))
+    // A file unchanged since is no event: the list is not sent again.
+    const sent = window.sent.length
+    await settle(200)
+    expect(window.sent.length).toBe(sent)
   })
 
   it('a topic folder changed: a prototype not in main comes with its time on disk; an edit of one in main takes the disk time too', async () => {

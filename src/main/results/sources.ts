@@ -12,7 +12,10 @@
 //   blob id main's versions are matched against.
 // - Screenshots, clips and Code story files: the workflow model the app's workflow hub keeps (src/main/workflow/watch.ts)
 //   from the Project's main branch (ADR-0107). The list subscribes to it while it is followed; a change of the model
-//   is an event, and so is a move of the main branch (onMainRefMoved).
+//   is an event, and so is a move of the main branch (onMainRefMoved). Read from the folder (Silent mode, a Tickets root
+//   outside git), a file's time on disk is its time; the Tickets watch does not see `evidence/`, so the poll of the
+//   topic folders also looks at the times of those files, and another time is an event (worfy-polish ticket 229): a
+//   screenshot taken again under its name comes with its new time, and its tile asks a new address.
 // - The times from the main branch's history: two `git log` processes (times.ts), run again only when the main branch
 //   is at another commit than the last read's.
 // - Stories made by the button: stories.json of the Project's data folder (src/main/stories/store.ts), read again only
@@ -180,6 +183,8 @@ export class ResultSources implements ResultsSources {
   /** The listing of each followed Project's topic folders, as last seen. */
   private readonly listings = new Map<string, string>()
   private readonly polling = new Set<string>()
+  /** The Evidence and story files of each Project read from the folder, by real path, with the time the last read took. */
+  private readonly folderFiles = new Map<string, Map<string, number>>()
 
   constructor(private readonly parts: ResultsParts) {
     this.paths = parts.paths ?? nativePath
@@ -193,7 +198,7 @@ export class ResultSources implements ResultsSources {
     const ref = source?.kind === 'ref' ? source : null
     const productRel = ref === null || layout.mode !== 'full' ? null : [ref.rootRel, ...PRODUCT_FULL_DIR].filter((part) => part !== '').join('/')
     const times = ref === null ? null : await this.commitTimes(projectId, ref, productRel)
-    const [cards, prototypes, workflow] = await Promise.all([this.cards(projectId), this.prototypeFacts(projectId, layout, ref === null || productRel === null || times === null ? null : { top: ref.top, productRel, times }), this.workflow(project.root, layout, ref, times)])
+    const [cards, prototypes, workflow] = await Promise.all([this.cards(projectId), this.prototypeFacts(projectId, layout, ref === null || productRel === null || times === null ? null : { top: ref.top, productRel, times }), this.workflow(projectId, project.root, layout, ref, times)])
     return assembleResults({ cards, prototypes, workflow, saved: this.savedOf(project.dataDir) })
   }
 
@@ -247,6 +252,7 @@ export class ResultSources implements ResultsSources {
     return () => {
       for (const stop of stops) stop()
       this.listings.delete(projectId)
+      this.folderFiles.delete(projectId)
       this.times.delete(projectId)
       this.saved.delete(project.dataDir)
     }
@@ -369,14 +375,18 @@ export class ResultSources implements ResultsSources {
   }
 
   /** The workflow model of the Project and the times of its files; null while the workflow hub has no model of it. */
-  private async workflow(root: string, layout: ProjectLayout, ref: MainRef | null, times: CommitTimes | null): Promise<WorkflowFacts | null> {
+  private async workflow(projectId: string, root: string, layout: ProjectLayout, ref: MainRef | null, times: CommitTimes | null): Promise<WorkflowFacts | null> {
     const model = await this.parts.workflow.model(root)
     if (model === null || model.error !== null) return null
     const commit = model.source?.ref != null ? model.source.sha : null
-    if (commit !== null && ref !== null && times !== null) return { epics: model.epics, tickets: model.tickets, commit, added: times.added, fallback: ref.committedAt }
+    if (commit !== null && ref !== null && times !== null) {
+      this.folderFiles.delete(projectId)
+      return { epics: model.epics, tickets: model.tickets, commit, added: times.added, fallback: ref.committedAt }
+    }
     // Read from the folder: the time of each file on disk; a file the folder does not hold, or holds only through a
-    // link to another place, is no Result.
+    // link to another place, is no Result. The real paths and times are kept for the poll (filesMoved).
     const added = new Map<string, number>()
+    const seen = new Map<string, number>()
     const links = cachedLinks(this.parts.links)
     const allowed = [layout.root, layout.ticketsRoot]
     const top = await realpath(layout.ticketsRoot).catch(() => null)
@@ -388,11 +398,32 @@ export class ResultSources implements ResultsSources {
           const real = await realpath(path).catch(() => null)
           if (real === null || !isInside(top, real, this.paths)) return
           const stats = await lstat(real).catch(() => null)
-          if (stats?.isFile()) added.set(file, stats.mtimeMs)
+          if (!stats?.isFile()) return
+          added.set(file, stats.mtimeMs)
+          seen.set(real, stats.mtimeMs)
         }),
       )
     }
+    this.folderFiles.set(projectId, seen)
     return { epics: model.epics, tickets: model.tickets, commit: null, added, fallback: null }
+  }
+
+  /**
+   * Whether a file of the folder the last read took a time from has another time now, or is gone (worfy-polish ticket
+   * 229): a screenshot taken again under its name changes no Ticket, so the workflow model sends no event for it. The
+   * new times are kept at once, so one change is one event.
+   */
+  private async filesMoved(projectId: string): Promise<boolean> {
+    const kept = this.folderFiles.get(projectId)
+    if (kept === undefined || kept.size === 0) return false
+    const now = await Promise.all([...kept.keys()].map(async (real) => [real, (await lstat(real).catch(() => null))?.mtimeMs ?? -1] as const))
+    let moved = false
+    for (const [real, mtimeMs] of now) {
+      if (kept.get(real) === mtimeMs) continue
+      kept.set(real, mtimeMs)
+      moved = true
+    }
+    return moved
   }
 
   private savedOf(dataDir: string): SavedStoryFact[] {
@@ -404,7 +435,10 @@ export class ResultSources implements ResultsSources {
     return facts
   }
 
-  /** Lists the topic folders of a followed Project; a listing other than the last one is an event. */
+  /**
+   * Lists the topic folders of a followed Project, and looks at the times of the files read from the folder; a listing
+   * other than the last one, or a file with another time (filesMoved), is an event.
+   */
   private async pollTopics(projectId: string, changed: () => void): Promise<void> {
     if (this.polling.has(projectId)) return
     this.polling.add(projectId)
@@ -413,7 +447,8 @@ export class ResultSources implements ResultsSources {
       const listing = JSON.stringify(await this.listPrototypes(await this.parts.layout(project.root)))
       const last = this.listings.get(projectId)
       this.listings.set(projectId, listing)
-      if (last !== undefined && last !== listing) changed()
+      const moved = await this.filesMoved(projectId)
+      if ((last !== undefined && last !== listing) || moved) changed()
     } catch (error) {
       console.warn(`[results] the topics of ${projectId} could not be listed`, error)
     } finally {

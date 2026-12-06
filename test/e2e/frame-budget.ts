@@ -13,8 +13,11 @@
 // The ratchet and the noise margin are ticket 01's (test/contract/perf/budget.ts: allowance, speedScale,
 // readKnown). The known violation of the frames lies in test/perf/known/frames/, not in test/perf/known/:
 // readKnown there feeds test/contract/main-thread-budget.test.ts, which has no frame scenario.
+import { execFileSync } from 'node:child_process'
 import { join } from 'node:path'
+import { crc32, deflateSync } from 'node:zlib'
 import { allowance, speedScale, type KnownViolation, type Verdict } from '../contract/perf/budget'
+import { ms } from '../time-scale'
 
 /** The budget (owner's answer Q2): a frame of 16 ms or less; the CI noise rule's coarse part: no frame over 200 ms. */
 export const FRAME_BUDGET = { frameMs: 16, maxMs: 200 } as const
@@ -169,6 +172,18 @@ export function judgeFrames(scenario: string, stats: Pick<FrameStats, 'p99Ms' | 
 /** The line a run of frames prints. */
 export function frameLine(name: string, stats: FrameStats, durationMs: number): string {
   return `[frames] ${name}: p95 ${stats.p95Ms} ms, p99 ${stats.p99Ms} ms, max ${stats.maxMs} ms, median ${stats.medianMs} ms (${stats.frames} frames over ${Math.round(durationMs)} ms)`
+}
+
+/**
+ * The parts of the streaming run whose frames are printed but not judged. `library` is report-only by the owner's
+ * decision of 2026-12-06 until worfy-polish ticket 230: on the CI Mac runner its first second and a half has frames of
+ * 400–700 ms with no script running and low CPU. Its lines, slow frames and memory still print.
+ */
+export const REPORT_ONLY_PARTS: ReadonlySet<string> = new Set(['library'])
+
+/** The parts the frame budget judges: every part but the report-only ones, in their order. */
+export function checkedParts<Part extends { name: string }>(parts: readonly Part[], reportOnly: ReadonlySet<string> = REPORT_ONLY_PARTS): Part[] {
+  return parts.filter((part) => !reportOnly.has(part.name))
 }
 
 // ── what came in a slow frame (worfy-polish ticket 214) ─────────────────────
@@ -593,6 +608,135 @@ export function gpuStatusLine(status: Readonly<Record<string, string>>): string 
   return `[frames] gpu feature status: ${entries.length === 0 ? 'not known' : entries.map(([name, value]) => `${name} ${value}`).join(', ')}`
 }
 
+// What the `library` part allocates (worfy-polish ticket 229). The CPU profile of a red retry showed the long frames of
+// the part as garbage-collector pauses and stalls with no worfy code in them, and could not tell what fills the heap.
+// So a retry also samples the window's heap allocations (HeapProfiler.startSampling over the window's DevTools session)
+// while the part runs, and the test prints the memory of each process before and after it. Both only describe the run;
+// neither is a check.
+
+/** A node of a sampled heap profile, as HeapProfiler.stopSampling answers it: the fields read here. */
+export interface HeapNode {
+  callFrame: { functionName: string; url: string; lineNumber: number }
+  /** Bytes sampled as allocated in this frame itself. */
+  selfSize: number
+  children?: readonly HeapNode[]
+}
+
+/** The allocation sites of a sampled heap profile, the largest first: `<function> <file>:<line>` and the bytes sampled there. */
+export function heapSites(head: HeapNode, count: number): { site: string; bytes: number }[] {
+  const bytes = new Map<string, number>()
+  const walk = (node: HeapNode): void => {
+    if (node.selfSize > 0) {
+      const { functionName, url, lineNumber } = node.callFrame
+      const file = url === '' ? '' : (url.split(/[\\/]/).at(-1) ?? '').split('?')[0]
+      const site = `${functionName || '(anonymous)'}${file === '' ? '' : ` ${file}:${lineNumber + 1}`}`
+      bytes.set(site, (bytes.get(site) ?? 0) + node.selfSize)
+    }
+    for (const child of node.children ?? []) walk(child)
+  }
+  walk(head)
+  return [...bytes]
+    .map(([site, total]) => ({ site, bytes: total }))
+    .sort((a, b) => b.bytes - a.bytes || (a.site < b.site ? -1 : 1))
+    .slice(0, count)
+}
+
+const mb = (bytes: number): string => `${(bytes / 1024 / 1024).toFixed(1)} MB`
+
+/** The line of the sampled heap of a part: all the bytes sampled, then the largest sites. */
+export function heapLine(part: string, head: HeapNode, count = 12): string {
+  let total = 0
+  const sum = (node: HeapNode): void => {
+    total += node.selfSize
+    for (const child of node.children ?? []) sum(child)
+  }
+  sum(head)
+  const sites = heapSites(head, count)
+  return `[frames] ${part} heap: ${mb(total)} sampled as allocated in the window; ${sites.length === 0 ? 'no site' : sites.map(({ site, bytes }) => `${site} ${mb(bytes)}`).join(', ')}`
+}
+
+/** The memory of the app's processes and of the machine, as main reads it (memoryInMain). Sizes in KB, as Electron gives them. */
+export interface MemorySeen {
+  processes: { type: string; workingSetKb: number }[]
+  system: { totalKb: number; freeKb: number }
+  /** Main's own JS heap and the memory its JS objects hold outside it (Buffers, ArrayBuffers), in bytes. */
+  mainJs?: { heapUsed: number; external: number }
+}
+
+/** Reads the memory in main: Playwright's app.evaluate runs it there and hands it the electron module. */
+export const memoryInMain = ({ app }: { app: { getAppMetrics(): readonly { type: string; memory: { workingSetSize: number } }[] } }): MemorySeen => {
+  const system = (process as unknown as { getSystemMemoryInfo(): { total: number; free: number } }).getSystemMemoryInfo()
+  const { heapUsed, external } = process.memoryUsage()
+  return {
+    processes: app.getAppMetrics().map((metric) => ({ type: metric.type, workingSetKb: metric.memory.workingSetSize })),
+    system: { totalKb: system.total, freeKb: system.free },
+    mainJs: { heapUsed, external },
+  }
+}
+
+/**
+ * What says the machine is short of memory: on macOS the free memory alone does not (os.freemem and main's free count
+ * only pages no one holds, and the system keeps that low on purpose). The swap in use, and the memory pressure level
+ * the kernel reports — the one its own memory_pressure tool shows.
+ */
+export interface MemoryPressure {
+  swap: { usedMb: number; totalMb: number } | null
+  level: string | null
+}
+
+/** The kernel's memory pressure levels (kern.memorystatus_vm_pressure_level): 1 normal, 2 warning, 4 critical. */
+export function pressureLevel(value: string): string | null {
+  const level = Number(value.trim())
+  if (value.trim() === '' || !Number.isInteger(level)) return null
+  return ({ 1: 'normal', 2: 'warning', 4: 'critical' } as Record<number, string>)[level] ?? `level ${level}`
+}
+
+/** `sysctl -n vm.swapusage`: «total = 2048.00M  used = 1234.50M  free = 813.50M  (encrypted)», sizes in K, M or G. */
+export function parseSwapUsage(text: string): MemoryPressure['swap'] {
+  const size = (name: string): number | null => {
+    const found = new RegExp(`${name} = ([\\d.]+)([KMG])`, 'u').exec(text)
+    if (found === null) return null
+    return Number(found[1]) * { K: 1 / 1024, M: 1, G: 1024 }[found[2] as 'K' | 'M' | 'G']
+  }
+  const usedMb = size('used')
+  const totalMb = size('total')
+  return usedMb === null || totalMb === null ? null : { usedMb, totalMb }
+}
+
+/**
+ * Reads the memory pressure of this machine on macOS; null elsewhere. The test runs on the machine of the app, so it
+ * reads it in its own process: main has no require in the function app.evaluate hands it. A value the system does not
+ * give is null.
+ */
+export function pressureOnMac(platform: string = process.platform, sysctl: (name: string) => string = (name) => execFileSync('sysctl', ['-n', name], { encoding: 'utf8', timeout: ms(5_000) })): MemoryPressure | null {
+  if (platform !== 'darwin') return null
+  const read = (name: string): string | null => {
+    try {
+      return sysctl(name)
+    } catch {
+      return null
+    }
+  }
+  const swap = read('vm.swapusage')
+  const level = read('kern.memorystatus_vm_pressure_level')
+  return { swap: swap === null ? null : parseSwapUsage(swap), level: level === null ? null : pressureLevel(level) }
+}
+
+/**
+ * The line of the memory at a moment of the run: the machine's free memory, the working set of each kind of process,
+ * then, when known, main's own JS memory, the swap in use and the memory pressure level (pressureOnMac).
+ */
+export function memoryLine(when: string, seen: MemorySeen, pressure: MemoryPressure | null = null): string {
+  const byType = new Map<string, number>()
+  for (const { type, workingSetKb } of seen.processes) byType.set(type, (byType.get(type) ?? 0) + workingSetKb)
+  const kb = (value: number): string => mb(value * 1024)
+  const processes = [...byType].sort(([a], [b]) => (a < b ? -1 : 1)).map(([type, total]) => `${type} ${kb(total)}`)
+  const main = seen.mainJs === undefined ? '' : `; main JS heap ${mb(seen.mainJs.heapUsed)}, outside the heap ${mb(seen.mainJs.external)}`
+  const swap = pressure === null ? '' : pressure.swap === null ? '; swap unknown' : `; swap ${pressure.swap.usedMb.toFixed(1)} MB used of ${pressure.swap.totalMb.toFixed(1)} MB`
+  const level = pressure === null ? '' : `; pressure ${pressure.level ?? 'unknown'}`
+  return `[frames] memory ${when}: machine ${kb(seen.system.freeKb)} free of ${kb(seen.system.totalKb)}; ${processes.join(', ')}${main}${swap}${level}`
+}
+
 /** The part of main's electron module the CPU watch reads (Playwright's app.evaluate hands it the module first). */
 export interface MetricsElectron {
   app: {
@@ -831,4 +975,146 @@ export function streamingScript(deltas: number, release: string): string {
   lines.push({ type: 'assistant', message: { id: 'msg_fake_frames', model: 'claude-haiku-4-5-20251001', type: 'message', role: 'assistant', content: [{ type: 'text', text }], stop_reason: null }, parent_tool_use_id: null, session_id: '{{session}}', uuid: id() })
   lines.push({ type: 'result', subtype: 'success', is_error: false, result: text, total_cost_usd: 0.0021, duration_ms: 1200, duration_api_ms: 900, num_turns: 1, usage: { input_tokens: 10, output_tokens: deltas, cache_creation_input_tokens: 0, cache_read_input_tokens: 4000 }, modelUsage: {}, permission_denials: [], terminal_reason: 'completed', stop_reason: 'end_turn', session_id: '{{session}}', uuid: id() })
   return lines.map((line) => `${JSON.stringify(line)}\n`).join('')
+}
+
+// ── The `library` part (worfy-polish ticket 225) ───────────────────────────────────────────────────────────────────
+
+const MB = 1024 * 1024
+
+/**
+ * The Results Library scrolls through in the `library` part: Evidence of the heavy user's Tickets, one screenshot or one
+ * clip per Ticket, so each is a tile of its own. The screenshots are `pictures` PNG files of noise from `minBytes` to
+ * `maxBytes` — screenshots that do not compress, under the 8 MB the Evidence store serves — each under many names (hard
+ * links, so the fixture costs the disk the pictures once); a picture's files share its day, a day each. The clips are
+ * copies of test/fixtures/evidence-clip/.
+ */
+export const LIBRARY_RESULTS = { screenshots: 300, clips: 24, pictures: 6, minBytes: 4.2 * MB, maxBytes: 7.5 * MB, width: 1600 } as const
+
+/** The scroll of the `library` part: WHEEL_STEP_PX by the wheel every WHEEL_EVERY_MS, down to the end and back. */
+export const WHEEL_STEP_PX = 150
+export const WHEEL_EVERY_MS = 50
+
+// The wheel goes over the window's DevTools session (round 3 of PR #2734): a Playwright page action — mouse.wheel,
+// locator.evaluate — takes a DOM snapshot for the trace, and a snapshot of a list of 360 tiles inside the measured window
+// measured the trace, not Library (red run of the PR: max 1699.5 ms). `Input.dispatchMouseEvent` of type `mouseWheel`
+// is a real wheel event, as a person's: Chromium scrolls the list under the pointer the way it scrolls for a mouse, with
+// its own wheel handling, rather than a script setting `scrollTop`; Playwright's mouse.wheel sends the same command.
+
+/** The middle of the element `selector` in the window and how far it is scrolled, as expressions of Runtime.evaluate. */
+const middleOf = (selector: string): string =>
+  `(() => { const box = document.querySelector(${JSON.stringify(selector)}).getBoundingClientRect(); return { x: Math.round(box.x + box.width / 2), y: Math.round(box.y + box.height / 2) } })()`
+const scrollOf = (selector: string): string =>
+  `(() => { const list = document.querySelector(${JSON.stringify(selector)}); return { top: list.scrollTop, end: list.scrollHeight - list.clientHeight } })()`
+
+const pause = (ms: number): Promise<void> => new Promise((done) => setTimeout(done, ms))
+
+/** One wheel event of `deltaY` px at the point `at` of the window, over its DevTools session. */
+const wheelAt = (send: CdpSend, at: { x: number; y: number }, deltaY: number): Promise<unknown> => send('Input.dispatchMouseEvent', { type: 'mouseWheel', x: at.x, y: at.y, deltaX: 0, deltaY })
+
+/**
+ * Wheels the list `selector` of the window to its end and back to its top, `stepPx` every `everyMs`, the pointer at the
+ * list's middle; only commands of the window's DevTools session. A list that has not reached an end after `maxSteps`
+ * fails: it does not move under the wheel. Answers how many steps each way took.
+ */
+export async function wheelToEnds(
+  send: CdpSend,
+  selector: string,
+  { stepPx, everyMs, maxSteps }: { stepPx: number; everyMs: number; maxSteps: number },
+  wait: (ms: number) => Promise<void> = pause,
+): Promise<{ down: number; up: number }> {
+  const inWindow = cdpEvaluate(send)
+  const at = await inWindow<{ x: number; y: number }>(middleOf(selector))
+  const steps = { down: 0, up: 0 }
+  for (const direction of ['down', 'up'] as const) {
+    for (;;) {
+      const { top, end } = await inWindow<{ top: number; end: number }>(scrollOf(selector))
+      if (direction === 'down' ? top >= end - 1 : top <= 0) break
+      if (steps[direction] >= maxSteps) throw new Error(`the list stopped at ${top} of ${end} px after ${maxSteps} steps ${direction}`)
+      steps[direction] += 1
+      await wheelAt(send, at, direction === 'down' ? stepPx : -stepPx)
+      await wait(everyMs)
+    }
+  }
+  return steps
+}
+
+/** Wheels the list `selector` of the window `steps` times by `deltaY` px, one every `everyMs`, over its DevTools session. */
+export async function wheelBy(send: CdpSend, selector: string, { steps, deltaY, everyMs }: { steps: number; deltaY: number; everyMs: number }, wait: (ms: number) => Promise<void> = pause): Promise<void> {
+  const at = await cdpEvaluate(send)<{ x: number; y: number }>(middleOf(selector))
+  for (let step = 0; step < steps; step++) {
+    await wheelAt(send, at, deltaY)
+    await wait(everyMs)
+  }
+}
+
+function pngChunk(type: string, data: Buffer): Buffer {
+  const length = Buffer.alloc(4)
+  length.writeUInt32BE(data.length)
+  const body = Buffer.concat([Buffer.from(type, 'latin1'), data])
+  const sum = Buffer.alloc(4)
+  sum.writeUInt32BE(crc32(body))
+  return Buffer.concat([length, body, sum])
+}
+
+/**
+ * A PNG of `width` × `height` RGB pixels of noise from `seed`, stored without compression: about three bytes a pixel, as
+ * large as a screenshot file of that many pixels gets.
+ */
+export function noisePng(width: number, height: number, seed: number): Buffer {
+  const rows = Buffer.alloc((width * 3 + 1) * height)
+  // xorshift32: the same seed, the same picture.
+  let state = seed >>> 0 || 1
+  for (let at = 0; at < rows.length; at += 4) {
+    state ^= state << 13
+    state ^= state >>> 17
+    state ^= state << 5
+    rows.writeUInt32LE(state >>> 0, Math.min(at, rows.length - 4))
+  }
+  // Each row starts with its filter byte: 0, none.
+  for (let row = 0; row < height; row++) rows[row * (width * 3 + 1)] = 0
+  const header = Buffer.alloc(13)
+  header.writeUInt32BE(width, 0)
+  header.writeUInt32BE(height, 4)
+  header[8] = 8 // bits per channel
+  header[9] = 2 // RGB
+  return Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), pngChunk('IHDR', header), pngChunk('IDAT', deflateSync(rows, { level: 0 })), pngChunk('IEND', Buffer.alloc(0))])
+}
+
+/** The height of picture `index` of LIBRARY_RESULTS: its file grows from `minBytes` to `maxBytes` over the pictures. */
+export function libraryPictureHeight(index: number): number {
+  const { pictures, minBytes, maxBytes, width } = LIBRARY_RESULTS
+  const bytes = minBytes + ((maxBytes - minBytes) * index) / Math.max(1, pictures - 1)
+  return Math.floor(bytes / (width * 3 + 1))
+}
+
+/** One Evidence file of the `library` part: the Ticket whose line names it, the file below `<epic>/evidence/`, and its picture. */
+export interface LibraryEvidence {
+  epic: string
+  num: number
+  slug: string
+  kind: 'screenshot' | 'clip'
+  file: string
+  /** The picture of LIBRARY_RESULTS a screenshot is a name of; the day of a clip. */
+  picture: number
+}
+
+/**
+ * The Evidence files of the `library` part on the first Tickets of `tickets` but `except`: a screenshot each on the first
+ * LIBRARY_RESULTS.screenshots, a clip each on the next LIBRARY_RESULTS.clips; the pictures and days taken in turn.
+ */
+export function libraryEvidence(tickets: readonly { epic: string; num: number; slug: string }[], except: { epic: string; num: number }): LibraryEvidence[] {
+  const { screenshots, clips, pictures } = LIBRARY_RESULTS
+  const chosen = tickets.filter((ticket) => !(ticket.epic === except.epic && ticket.num === except.num)).slice(0, screenshots + clips)
+  if (chosen.length < screenshots + clips) throw new Error(`the fixture has ${chosen.length} Tickets for ${screenshots + clips} Evidence files`)
+  return chosen.map((ticket, n) => {
+    const nn = String(ticket.num).padStart(2, '0')
+    const clip = n >= screenshots
+    return { ...ticket, kind: clip ? 'clip' : 'screenshot', file: clip ? `${nn}-library-${n}.webm` : `${nn}-library-${n}.png`, picture: n % pictures }
+  })
+}
+
+/** The section a Ticket of the `library` part gets at its end: one checked item with the Evidence line of its file. */
+export function librarySection(evidence: LibraryEvidence): string {
+  const kind = evidence.kind === 'clip' ? 'video' : 'screenshot'
+  return ['', '## Done when', '', '- [x] (manual) The screen', `  - evidence: ${kind} pass · \`../evidence/${evidence.file}\` · mac dev · abcdef1 · scrub: 2026-12-05`, ''].join('\n')
 }
