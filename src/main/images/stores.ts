@@ -1,9 +1,10 @@
 // The stores of the worfy-image:// protocol in the app (src/shared/images.ts): the copies of sent
 // images (worfy-ui ticket 28), the images on each Project's Canvas (worfy-canvas ticket 23,
 // src/main/layout/images.ts) and the Evidence files of each Project's Tickets (worfy-evidence ticket
-// 12). This Machine's window gets all three (appImageStore, for installImageProtocol and images.status);
-// a Linked machine that asks for an image over the link (`images.file`, src/main/ipc/images.ts) gets
-// the first two only (appSharedImageStore): the Evidence of a Linked machine is not shown.
+// 12), and the pictures of each Project's Cards (worfy-results ticket 07). This Machine's window gets all four
+// (appImageStore, for installImageProtocol and images.status); a Linked machine that asks for an image over the link
+// (`images.file`, src/main/ipc/images.ts) gets the first two only (appSharedImageStore): the Evidence and the Card
+// pictures of a Linked machine are not shown.
 //
 // An Evidence file whose address names a commit (worfy-results ticket 04; ADR-0120, point 5) is read from git objects of
 // that commit when the Project's workflow is read from its main branch (resolveSource, ADR-0107): `git ls-tree` finds the
@@ -13,12 +14,23 @@
 // Where the workflow is read from the folder — Silent mode, a Tickets root outside git, a main branch that does not
 // resolve — the file comes from the Tickets root on the disk, as before.
 import { execFile } from 'node:child_process'
-import { EVIDENCE_FILE_LIMIT_BYTES, EVIDENCE_FILE_PATTERN, EVIDENCE_IMAGES_STORE, evidenceImagesStore, ATTACHMENT_IMAGES_STORE } from '../../shared/images'
+import { join } from 'node:path'
+import {
+  ATTACHMENT_IMAGES_STORE,
+  CARD_PICTURE_FILE_PATTERN,
+  CARD_PICTURES_STORE,
+  cardPicturesStore,
+  EVIDENCE_FILE_LIMIT_BYTES,
+  EVIDENCE_FILE_PATTERN,
+  EVIDENCE_IMAGES_STORE,
+  evidenceImagesStore,
+} from '../../shared/images'
 import { COMMIT_SHA } from '../../shared/workflow/evidence'
 import { attachmentImagesDir } from '../agent/attachments'
 import { workflowPlaces, type PlaceOptions } from '../ipc/shell'
 import { canvasImageStore } from '../layout/images'
 import { projectStore } from '../projects/store'
+import { CARD_PICTURES_DIR } from '../results/card-pictures'
 import { dataRoot } from '../storage/paths'
 import { projectLayouts, type ProjectLayout } from '../workflow/folder'
 import { gitEnv, resolveSource, type RefGitRunner } from '../workflow/main-ref'
@@ -166,5 +178,25 @@ const appProjects: EvidenceProjects = {
   layoutOf: (root) => projectLayouts().get(root),
 }
 
-/** The store a store name names on this Machine, for its own window: the shared stores and the Evidence of each Project. */
-export const appImageStore: ImageStoreLocator = (store) => (store.startsWith(`${EVIDENCE_IMAGES_STORE}-`) ? evidenceImageStore(store, appProjects) : appSharedImageStore(store))
+/** The largest Card picture served: a Node's page at twice its size is far below it. */
+export const CARD_PICTURE_LIMIT_BYTES = 8 * 1024 * 1024
+
+/**
+ * The store a store name names when it is `card-pictures-<project label>` of exactly one Project in the list: that
+ * Project's Card pictures, `<Project data folder>/card-pictures/` (worfy-results ticket 07), names of
+ * CARD_PICTURE_FILE_PATTERN only. Null for any other name. Never a Linked machine's: the pictures stay on their own
+ * Machine (ADR-0120, point 6).
+ */
+export function cardPictureImageStore(store: string, projects: { ids: () => readonly string[]; dataDirOf: (projectId: string) => string }): ImageStore | null {
+  const matches = projects.ids().filter((id) => cardPicturesStore(id) === store)
+  if (matches.length !== 1) return null
+  return { dir: join(projects.dataDirOf(matches[0]!), CARD_PICTURES_DIR), names: CARD_PICTURE_FILE_PATTERN, limit: CARD_PICTURE_LIMIT_BYTES }
+}
+
+/** The store a store name names on this Machine, for its own window: the shared stores, the Evidence and the Card pictures of each Project. */
+export const appImageStore: ImageStoreLocator = (store) =>
+  store.startsWith(`${EVIDENCE_IMAGES_STORE}-`)
+    ? evidenceImageStore(store, appProjects)
+    : store.startsWith(`${CARD_PICTURES_STORE}-`)
+      ? cardPictureImageStore(store, { ids: () => projectStore().list().map(({ id }) => id), dataDirOf: (id) => projectStore().dataDir(id) })
+      : appSharedImageStore(store)

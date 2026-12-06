@@ -153,8 +153,7 @@ function Age({ at }: { at: string }) {
 
 /** What a screen reader hears of a tile, redrawn by the minute's clock alone. */
 function TileName({ tile, origin }: { tile: ResultTile; origin: string }) {
-  const label = tileLabel(tile, useMinute())
-  return origin === '' ? label : `${label}, ${origin}`
+  return tileLabel(tile, useMinute(), origin)
 }
 
 /** A day's name — Today, Yesterday, a date — redrawn by the minute's clock alone. */
@@ -186,14 +185,15 @@ const LibraryTile = memo(function LibraryTile({ projectId, tile, onOpen }: { pro
       <span id={nameId} hidden>
         <TileName tile={tile} origin={origin} />
       </span>
-      <span className="w-results__frame">
+      {/* As on the Project panel's tile (Results.tsx): the name starts with the caption; the rest is hidden. */}
+      <span className="w-results__frame" aria-hidden="true">
         {near ? <ResultPicture key={pictureKey(result)} projectId={projectId} result={result} /> : null}
         {more === 0 ? null : <span className="w-results__more">+{more}</span>}
       </span>
       <span className="w-results__caption">
         <span className="w-results__title">{result.title}</span>
         <span className="w-results__meta">
-          {KIND_LABELS[result.kind]} ·{' '}
+          {KIND_LABELS[result.kind]} <span aria-hidden="true">·</span>{' '}
           <time dateTime={result.at}>
             <Age at={result.at} />
           </time>
@@ -206,7 +206,7 @@ const LibraryTile = memo(function LibraryTile({ projectId, tile, onOpen }: { pro
 
 /** What a screen reader hears of a Code story row, redrawn by the minute's clock alone. */
 function StoryName({ result, origin }: { result: Result; origin: string }) {
-  return `${KIND_LABELS.story}, ${result.title}, ${resultAge(result.at, useMinute())}${origin === '' ? '' : `, ${origin}`}`
+  return `${result.title}${origin === '' ? '' : `, ${origin}`}, ${resultAge(result.at, useMinute())}, ${KIND_LABELS.story}`
 }
 
 const StoryRow = memo(function StoryRow({ result, onOpen }: { result: Result; onOpen: OpenOne }) {

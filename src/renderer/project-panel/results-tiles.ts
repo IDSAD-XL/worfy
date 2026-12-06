@@ -37,18 +37,21 @@ export function shownTiles(results: readonly Result[], now: number, layout: Resu
 
 /**
  * The picture of Ticket `num` of Epic `epic` for its row in In work: its newest Result with an Evidence picture (a
- * screenshot or a clip); null when it has none — a Card's and a prototype's pictures are not taken yet, and a Linked
- * machine's window gets none.
+ * screenshot or a clip); null when it has none, and a Linked machine's window gets none. A Card's picture is not a
+ * row's: it is taken only while its own tile is on screen (worfy-results ticket 07).
  */
 export function ticketPicture(results: readonly Result[], epic: string, num: number): Result | null {
   return results.find((result) => result.image.status === 'evidence' && result.origin.epic === epic && result.origin.ticket === num) ?? null
 }
 
 /**
- * The React key of a Result's picture: its id and the commit of its file. Another Result, or the same one from a new
- * commit, is a new picture, and one that failed to load before is tried again (ResultPicture.tsx).
+ * The React key of a Result's picture: its id and the commit of its file — for a Card, the files of its pictures, not
+ * its version: a Card whose data changes keeps the page of a picture under way (CardSnapshot.tsx). Another Result, or the
+ * same one from a new commit or a new picture, is a new picture, and one that failed to load before is tried again
+ * (ResultPicture.tsx).
  */
-export const pictureKey = (result: Result): string => `${result.id}@${result.image.status === 'evidence' ? (result.image.commit ?? '') : result.image.reason}`
+export const pictureKey = (result: Result): string =>
+  `${result.id}@${result.image.status === 'evidence' ? (result.image.commit ?? '') : result.image.status === 'picture' ? `${result.image.light ?? ''}:${result.image.dark ?? ''}` : result.image.reason}`
 
 /** The kind of a Result in words, as a tile and a screen reader say it. */
 export const KIND_LABELS: Readonly<Record<ResultKind, string>> = { card: 'Card', prototype: 'Prototype', screenshot: 'Screenshot', clip: 'Clip', story: 'Code story' }
@@ -63,9 +66,14 @@ export function resultAge(at: string, now: number): string {
   return `${Math.floor(hours / 24)} d ago`
 }
 
-/** What a screen reader hears of a tile: its kind, its title and its time, and the other screenshots it stands for. */
-export function tileLabel(tile: ResultTile, now: number): string {
+/**
+ * What a screen reader hears of a tile: its title, its kind and its time, where it came from (`from`, the Library), then
+ * the other screenshots it stands for. It starts with the text the tile shows, in that order, so the name a voice user
+ * reads off the screen works (axe: label-content-name-mismatch); the picture and «+N» are hidden from it.
+ */
+export function tileLabel(tile: ResultTile, now: number, from = ''): string {
   const { result, more } = tile
+  const origin = from === '' ? '' : `, ${from}`
   const others = more === 0 ? '' : `, ${more} more ${more === 1 ? 'screenshot' : 'screenshots'}`
-  return `${KIND_LABELS[result.kind]}, ${result.title}, ${resultAge(result.at, now)}${others}`
+  return `${result.title}, ${KIND_LABELS[result.kind]}, ${resultAge(result.at, now)}${origin}${others}`
 }

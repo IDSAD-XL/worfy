@@ -5,6 +5,10 @@
 // stays on, and no insecure content, Blink or experimental features, plugins or nested <webview>s. main runs it in `will-attach-webview` (installWebPolicy,
 // src/main/window.ts) and destroys the guest when it refuses.
 //
+// The one other <webview> is the page a Card's picture is taken from (ADR-0121; ADR-0078, Amendment of 2026-12-06):
+// the same walls, on the in-memory snapshot partition, and only with the address main awaits for the picture under way
+// (snapshotAttachRefusal).
+//
 // A pure function of what Electron hands to the event, so it is tested without Electron.
 
 /** The preferences of `will-attach-webview` the check reads: Electron's WebPreferences, as far as they matter here. */
@@ -26,10 +30,14 @@ export interface WebviewPreferences {
 /** The preferences that weaken the guest page unless they are absent or false. */
 const OFF_ONLY = ['allowRunningInsecureContent', 'experimentalFeatures', 'plugins', 'webviewTag'] as const
 
-/** What `will-attach-webview` gives the check: the guest's preferences and the <webview> element's parameters. */
+/**
+ * What `will-attach-webview` gives the check: the guest's preferences and the <webview> element's parameters. Electron
+ * types the parameters as strings, but its WebViewImpl.buildParams puts every attribute of the element there: a
+ * boolean one (`allowpopups`, `nodeintegration`, …) as hasAttribute() — false when the element has none.
+ */
 export interface WebviewAttach {
   webPreferences: WebviewPreferences
-  params: Record<string, string>
+  params: Record<string, string | boolean>
 }
 
 /**
@@ -44,7 +52,38 @@ export interface WebviewAttach {
  * them any string, and Electron reads a string as a truthy or falsy boolean, so `webSecurity=` would
  * turn web security off and `plugins=maybe` would turn plugins on.
  */
-export function webviewAttachRefusal({ webPreferences, params }: WebviewAttach, partitions: readonly string[]): string | null {
+export function webviewAttachRefusal(attach: WebviewAttach, partitions: readonly string[]): string | null {
+  const refusal = wallRefusal(attach)
+  if (refusal !== null) return refusal
+  const partition = attach.webPreferences.partition ?? ''
+  if (!partitions.includes(partition)) return `a <webview> may attach only on a Browser partition, not ${JSON.stringify(partition)}`
+  return null
+}
+
+/**
+ * The partition of the snapshot page of a Card (worfy-results ticket 07; ADR-0121, ADR-0078 item 3 as amended): in
+ * memory — no `persist:` — so its localStorage and IndexedDB are its own and never the Canvas's; never a Browser's.
+ */
+export const SNAPSHOT_PARTITION = 'worfy-card-snapshot'
+
+/**
+ * Why the <webview> of a Card's snapshot page may not attach, or null when it may: the walls of a Browser's page
+ * (wallRefusal), on SNAPSHOT_PARTITION, at `expectedSrc` — the address of the snapshot main is waiting for; null when it
+ * waits for none, and then nothing attaches there. No `allowpopups` either. main sets `disableDialogs` on the
+ * preferences of one it lets attach (installWebPolicy, src/main/window.ts).
+ */
+export function snapshotAttachRefusal(attach: WebviewAttach, expectedSrc: string | null): string | null {
+  const refusal = wallRefusal(attach)
+  if (refusal !== null) return refusal
+  if ((attach.webPreferences.partition ?? '') !== SNAPSHOT_PARTITION) return `a snapshot page attaches only on ${SNAPSHOT_PARTITION}`
+  // Absent from the element, it comes as false (WebviewAttach); any other value lets the page open windows.
+  if (attach.params.allowpopups !== undefined && attach.params.allowpopups !== false) return 'a snapshot page may not have allowpopups'
+  if (expectedSrc === null || attach.params.src !== expectedSrc) return 'no snapshot of this page is under way'
+  return null
+}
+
+/** The walls every <webview> keeps, whatever its partition (webviewAttachRefusal). */
+function wallRefusal({ webPreferences, params }: WebviewAttach): string | null {
   if ((webPreferences.preload ?? '') !== '' || (params.preload ?? '') !== '') return 'a <webview> may not have a preload'
   if (webPreferences.nodeIntegration === true) return 'a <webview> may not have nodeIntegration'
   if (webPreferences.nodeIntegrationInSubFrames === true) return 'a <webview> may not have nodeIntegrationInSubFrames'
@@ -55,7 +94,5 @@ export function webviewAttachRefusal({ webPreferences, params }: WebviewAttach, 
     if (webPreferences[key] !== undefined && webPreferences[key] !== false) return `a <webview> may not have ${key}`
   }
   if ((webPreferences.enableBlinkFeatures ?? '') !== '') return 'a <webview> may not have enableBlinkFeatures'
-  const partition = webPreferences.partition ?? ''
-  if (!partitions.includes(partition)) return `a <webview> may attach only on a Browser partition, not ${JSON.stringify(partition)}`
   return null
 }

@@ -2,9 +2,11 @@
 // page may open, which permissions it is granted and where its frames may navigate. These are
 // main's own decisions, checked here without the Card iframe's sandbox in front of them: a Card's
 // popup reaches main with an empty referrer, so the decision must not depend on who opened it.
-import type { HandlerDetails, WebContents } from 'electron'
+import { session, type HandlerDetails, type WebContents } from 'electron'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { SNAPSHOT_PARTITION } from '../../src/main/browser/attach-policy'
 import { appUrlMatcher } from '../../src/main/ipc/index'
+import { installCardPictures, type CardPictures } from '../../src/main/results/card-pictures'
 import { allowSignInNavigation, grantsPermission, installWebPolicy, windowOpenResponse } from '../../src/main/window'
 import { APP_URL as INDEX_URL, INDEX_HTML } from '../app-url'
 
@@ -16,6 +18,8 @@ type Listener = (...args: unknown[]) => void
 const electron = vi.hoisted(() => ({
   appListeners: new Map<string, ((...args: unknown[]) => void)[]>(),
   permissionHandler: undefined as undefined | ((...args: unknown[]) => void),
+  /** One session per partition, as Electron keeps them. */
+  partitions: new Map<string, object>(),
 }))
 
 vi.mock('electron', () => ({
@@ -33,7 +37,14 @@ vi.mock('electron', () => ({
       },
     },
     // The session of a Browser partition; its own handlers are pinned in test/unit/window-options.test.ts.
-    fromPartition: () => ({ setPermissionRequestHandler: () => undefined, setPermissionCheckHandler: () => undefined }),
+    fromPartition: (partition: string) => {
+      let kept = electron.partitions.get(partition)
+      if (kept === undefined) {
+        kept = { setPermissionRequestHandler: () => undefined, setPermissionCheckHandler: () => undefined }
+        electron.partitions.set(partition, kept)
+      }
+      return kept
+    },
   },
 }))
 
@@ -149,3 +160,59 @@ describe('installWebPolicy puts the decisions on every web contents and the sess
     expect(answer('')).toBe(false)
   })
 })
+
+// The page a Card's picture is taken from (worfy-results ticket 07; ADR-0121; ADR-0078 item 3 as amended).
+describe('installWebPolicy: the snapshot page of a Card', () => {
+  const SRC = 'worfy-card://c1.0a1b2c3d/index.html'
+  let expected: string | null
+  let guests: unknown[]
+
+  beforeEach(() => {
+    electron.appListeners.clear()
+    expected = SRC
+    guests = []
+    installCardPictures({ expectedSrc: () => expected, guestCreated: (guest: unknown) => (guests.push(guest), true) } as unknown as CardPictures)
+    installWebPolicy(isAppUrl)
+  })
+
+  /** The window, as installWebPolicy sees it: asks a <webview> on `partition` to attach; answers whether it may, and its preferences. */
+  function attach(partition: string, src = SRC) {
+    const listeners = new Map<string, Listener>()
+    const window = { getType: () => 'window', on: (event: string, listener: Listener) => listeners.set(event, listener), setWindowOpenHandler: () => undefined }
+    for (const listener of electron.appListeners.get('web-contents-created') ?? []) listener({}, window)
+    const preventDefault = vi.fn()
+    const webPreferences: Record<string, unknown> = { contextIsolation: true, sandbox: true, partition }
+    listeners.get('will-attach-webview')?.({ preventDefault }, webPreferences, { src, partition })
+    return { attached: preventDefault.mock.calls.length === 0, webPreferences }
+  }
+
+  it('attaches only the page main waits for, and with no dialogs', () => {
+    const attached = attach(SNAPSHOT_PARTITION)
+    expect(attached.attached).toBe(true)
+    expect(attached.webPreferences.disableDialogs).toBe(true)
+    expect(attach(SNAPSHOT_PARTITION, 'worfy-card://c2.0a1b2c3d/index.html').attached).toBe(false)
+    expected = null
+    expect(attach(SNAPSHOT_PARTITION).attached).toBe(false)
+  })
+
+  it('its guest is no Browser: main’s pictures guard it, and the Browser’s window rules are not put on it', () => {
+    const setWindowOpenHandler = vi.fn()
+    const guest = { getType: () => 'webview', session: sessionOf(SNAPSHOT_PARTITION), on: vi.fn(), setWindowOpenHandler, forcefullyCrashRenderer: vi.fn() }
+    for (const listener of electron.appListeners.get('web-contents-created') ?? []) listener({}, guest)
+    expect(guests).toEqual([guest])
+    expect(setWindowOpenHandler).not.toHaveBeenCalled()
+    expect(guest.forcefullyCrashRenderer).not.toHaveBeenCalled()
+  })
+
+  it('a guest on the snapshot session main does not know is stopped', () => {
+    installCardPictures({ expectedSrc: () => null, guestCreated: () => false } as unknown as CardPictures)
+    const guest = { getType: () => 'webview', session: sessionOf(SNAPSHOT_PARTITION), on: vi.fn(), setWindowOpenHandler: vi.fn(), forcefullyCrashRenderer: vi.fn() }
+    for (const listener of electron.appListeners.get('web-contents-created') ?? []) listener({}, guest)
+    expect(guest.forcefullyCrashRenderer).toHaveBeenCalledTimes(1)
+  })
+})
+
+/** The session the mocked electron keeps for a partition. */
+function sessionOf(partition: string): unknown {
+  return (vi.mocked(session).fromPartition as unknown as (name: string) => unknown)(partition)
+}

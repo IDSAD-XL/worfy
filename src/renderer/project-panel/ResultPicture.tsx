@@ -1,14 +1,31 @@
 // The picture of a Result and the details of a Card (worfy-results ticket 05; ADR-0120, points 2 and 6): what a tile of
 // Results, a row of In work and a Card's details in the panel show. An Evidence screenshot shows in the theme of worfy
-// (its dark shot when the system is dark), a clip its first frame with ▶. A Card's and a prototype's picture is not taken
-// yet (Tickets 07 and 08): a drawn tile, the icon of its kind and its title. A window of a Linked machine gets no
-// pictures: «Preview on the other Machine».
-import { useState } from 'react'
-import { pictureAtWidth, TILE_PICTURE_WIDTH } from '../../shared/images'
+// (its dark shot when the system is dark), a clip its first frame with ▶. A Card shows its picture of worfy's theme
+// (ticket 07): while there is none, a drawn tile — the icon of its kind and its title — under the page the picture is
+// taken from (CardSnapshot.tsx); after a change of its data alone, its last picture of the same files under that page;
+// after two failures, the drawn tile alone. A prototype's picture is not taken yet
+// (ticket 08): a drawn tile. A window of a Linked machine gets no pictures: «Preview on the other Machine».
+import { useSyncExternalStore, useState } from 'react'
+import { CARD_PICTURE_FILE_PATTERN, cardPictureUrl, pictureAtWidth, TILE_PICTURE_WIDTH, type PictureTheme } from '../../shared/images'
 import type { Result } from '../../shared/results/result'
 import { evidenceFileAt } from '../../shared/workflow/evidence'
+import { CardSnapshot } from './CardSnapshot'
 import { DARK_THEME, resultAge } from './results-tiles'
 import type { ResultsActions } from './results-actions'
+
+/** worfy's theme now, and again when it changes: the theme of the picture a Card's tile shows. */
+function usePictureTheme(): PictureTheme {
+  const dark = useSyncExternalStore(
+    (changed) => {
+      if (typeof window.matchMedia !== 'function') return () => undefined
+      const query = window.matchMedia(DARK_THEME)
+      query.addEventListener('change', changed)
+      return () => query.removeEventListener('change', changed)
+    },
+    () => typeof window.matchMedia === 'function' && window.matchMedia(DARK_THEME).matches,
+  )
+  return dark ? 'dark' : 'light'
+}
 
 /** The icon of a kind on a drawn tile. */
 function KindIcon({ kind }: { kind: Result['kind'] }) {
@@ -45,7 +62,32 @@ function Drawn({ result }: { result: Result }) {
  */
 export function ResultPicture({ projectId, result }: { projectId: string; result: Result }) {
   const [broken, setBroken] = useState(false)
+  const theme = usePictureTheme()
   const { image } = result
+  if (image.status === 'picture') {
+    const name = theme === 'dark' ? image.dark : image.light
+    const src = name === null || broken ? null : cardPictureUrl(projectId, name)
+    // The picture kept may be of older data of the same files (main shows it until the new one is taken).
+    const current = name !== null && CARD_PICTURE_FILE_PATTERN.exec(name)?.[2] === image.stamp
+    // No picture of this version in this theme yet: the page it is taken from, over the drawn tile or the older picture.
+    const snapshot = image.gaveUp || current || result.open.kind !== 'card' ? null : <CardSnapshot projectId={projectId} cardId={result.open.cardId} stamp={image.stamp} theme={theme} />
+    if (src !== null) {
+      return (
+        <>
+          <picture className="w-results__picture" data-testid="result-picture">
+            <img className="w-results__image" src={src} alt="" onError={() => setBroken(true)} />
+          </picture>
+          {snapshot}
+        </>
+      )
+    }
+    return (
+      <>
+        <Drawn result={result} />
+        {snapshot}
+      </>
+    )
+  }
   if (image.status === 'none' && image.reason === 'other-machine') {
     return (
       <span className="w-results__elsewhere" data-testid="result-elsewhere">

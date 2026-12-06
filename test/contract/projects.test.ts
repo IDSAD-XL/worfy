@@ -409,6 +409,18 @@ describe('projects.select and projects.remove', () => {
     expect((await value<State>('projects.remove', { id: first.id })).activeId).toBeNull()
   })
 
+  it('the Card pictures go with the Project (ADR-0120, item 7); the rest of its data folder stays', async () => {
+    const project = (await addOk(makeRepo('auberge'))).project
+    const pictures = join(dataDir, project.id, 'card-pictures')
+    mkdirSync(pictures, { recursive: true })
+    writeFileSync(join(pictures, `c1.${'0'.repeat(16)}.light.png`), 'png')
+    writeFileSync(join(dataDir, project.id, 'layout.json'), '{}')
+    await value<State>('projects.remove', { id: project.id })
+    expect(existsSync(pictures)).toBe(false)
+    expect(existsSync(join(dataDir, project.id, 'layout.json'))).toBe(true)
+    expect(existsSync(join(dataDir, project.id, 'settings.json'))).toBe(true)
+  })
+
   it('answers an unknown id with an error and changes nothing', async () => {
     await addOk(makeRepo('auberge'))
     const before = await value<State>('projects.list')

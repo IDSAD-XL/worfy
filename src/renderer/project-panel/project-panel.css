@@ -753,6 +753,14 @@
   border-radius: var(--radius-button);
 }
 
+/* The page a Card's picture is taken from (CardSnapshot.tsx): over the drawn tile, scaled into it; no pointer reaches it. */
+.w-results__snapshot {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+
 .w-results__picture,
 .w-results__clip {
   display: block;
@@ -841,6 +849,7 @@
 }
 
 .w-results__detail-picture {
+  position: relative;
   aspect-ratio: 16 / 10;
   overflow: hidden;
   border: 1px solid var(--border);
