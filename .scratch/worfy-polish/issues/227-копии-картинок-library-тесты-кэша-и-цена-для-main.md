@@ -1,7 +1,8 @@
 # 227 — Копии картинок для плиток Library: test-ы кэша и сверки файла, уменьшение без блокировки main
 
 Type: task
-Status: claimed 2026-12-06T16:28Z
+Status: done 2026-12-06T22:31Z
+PR: #2749
 Branch: worfy-polish/227
 Blocked by: 225
 Source: review раунда 4 PR #2734 (worfy-polish 225), 2026-12-06, verdict `2734-r4`: три выживших mutant-а в
@@ -54,12 +55,17 @@ Source: review раунда 4 PR #2734 (worfy-polish 225), 2026-12-06, verdict `
 
 - [ ] Три contract test-а из пункта 1 красные на mutant-ах и зелёные на коде.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/evidence-image-protocol.test.ts test/contract/image-protocol.test.ts` exit 0; mutants A (no eviction), B (key without size and mtime), C (no dev/ino check in readChecked) each red · mac - · 5dda961604f86a10a56242ef6e80193ee0b731b9
+  - evidence: review pass · PR #2749 · - - · c5eff68ed3894b26d1700d3318068a0d66430a85
 - [ ] Уменьшение снимка с диска не блокирует main на macOS и Windows; время до и после — в «Итог».
+  - evidence: review pass · PR #2749 · - - · c5eff68ed3894b26d1700d3318068a0d66430a85
 - [ ] Evidence `.jpeg` отдаётся плитке копией; test.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/evidence-image-protocol.test.ts` exit 0 (makes a copy of an Evidence .jpeg and .jpg) · mac - · 5dda961604f86a10a56242ef6e80193ee0b731b9
+  - evidence: review pass · PR #2749 · - - · c5eff68ed3894b26d1700d3318068a0d66430a85
 - [ ] Бюджет кадров и timeout-ы не подняты (diff).
   - evidence: commit pass · worfy-polish/227: tile picture copies: cache and file-check tests, JPEG, QuickLook off main on macOS · - - · 5dda961604f86a10a56242ef6e80193ee0b731b9
+  - evidence: review pass · PR #2749 · - - · c5eff68ed3894b26d1700d3318068a0d66430a85
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0; `ci-ok` зелёный на head PR.
+  - evidence: ci-check pass · https://github.com/IDSAD-XL/worfy/actions/runs/47708317379/job/146274392017 · ci - · c5eff68ed3894b26d1700d3318068a0d66430a85
 
 ## Итог
 
