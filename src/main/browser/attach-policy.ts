@@ -30,10 +30,14 @@ export interface WebviewPreferences {
 /** The preferences that weaken the guest page unless they are absent or false. */
 const OFF_ONLY = ['allowRunningInsecureContent', 'experimentalFeatures', 'plugins', 'webviewTag'] as const
 
-/** What `will-attach-webview` gives the check: the guest's preferences and the <webview> element's parameters. */
+/**
+ * What `will-attach-webview` gives the check: the guest's preferences and the <webview> element's parameters. Electron
+ * types the parameters as strings, but its WebViewImpl.buildParams puts every attribute of the element there: a
+ * boolean one (`allowpopups`, `nodeintegration`, …) as hasAttribute() — false when the element has none.
+ */
 export interface WebviewAttach {
   webPreferences: WebviewPreferences
-  params: Record<string, string>
+  params: Record<string, string | boolean>
 }
 
 /**
@@ -72,7 +76,8 @@ export function snapshotAttachRefusal(attach: WebviewAttach, expectedSrc: string
   const refusal = wallRefusal(attach)
   if (refusal !== null) return refusal
   if ((attach.webPreferences.partition ?? '') !== SNAPSHOT_PARTITION) return `a snapshot page attaches only on ${SNAPSHOT_PARTITION}`
-  if (attach.params.allowpopups !== undefined) return 'a snapshot page may not have allowpopups'
+  // Absent from the element, it comes as false (WebviewAttach); any other value lets the page open windows.
+  if (attach.params.allowpopups !== undefined && attach.params.allowpopups !== false) return 'a snapshot page may not have allowpopups'
   if (expectedSrc === null || attach.params.src !== expectedSrc) return 'no snapshot of this page is under way'
   return null
 }

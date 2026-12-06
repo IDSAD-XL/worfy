@@ -112,8 +112,12 @@ within(fetch('https://example.com/after', { mode: 'no-cors', cache: 'no-store' }
 `,
 )
 
-/** A Card that hangs in an endless loop before its page has loaded: only the 6 s limit ends its picture. */
-const HANG = page('Hang', 'body{background:rgb(40,40,40)}', `for (;;) {}`)
+/**
+ * A Card that hangs in an endless loop before its page has loaded: only the 6 s limit ends its picture. It hangs only
+ * where it is its own top — the snapshot page; on the Canvas it is a frame of the window's document, and a loop there
+ * stops the whole window (CI run 47582237509: no click reached the window), which is no part of this Ticket.
+ */
+const HANG = page('Hang', 'body{background:rgb(40,40,40)}', `if (window.top === window) for (;;) {}`)
 
 /** A Card that takes the focus every 100 ms, wherever it is shown. */
 const FOCUS = page('Focus', 'body{background:rgb(0,120,120)}input{margin:8px}', `const grab = document.getElementById('grab'); setInterval(() => grab.focus(), 100); document.body.dataset.ready = 'yes'`, '<input id="grab" aria-label="grab">')

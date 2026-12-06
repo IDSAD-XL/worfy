@@ -5,7 +5,7 @@
 // into it: the list, the settings and the data folder of a Project all live under worfy's data root.
 import { createHash } from 'node:crypto'
 import { execFile } from 'node:child_process'
-import { mkdirSync, rmSync, statSync } from 'node:fs'
+import { mkdirSync, statSync } from 'node:fs'
 import { basename, dirname, join, resolve as resolvePath } from 'node:path'
 import { z } from 'zod'
 import { CARD_PICTURES_DIR } from '../../shared/images'
@@ -13,6 +13,7 @@ import type { ProjectsState, ProjectView } from '../../shared/ipc/projects'
 import { harnessScriptEnv, type HarnessScriptEnvSource } from '../harness/script-env'
 import { readJsonFile, writeJsonFile } from '../storage/json-file'
 import { claudeHome, dataRoot } from '../storage/paths'
+import { removeTree } from '../storage/remove'
 import { readResolvedProfile } from '../workflow/profile'
 import { clearPause, readPaused, writePause } from './pause'
 import { realpathOrSelf } from './real-path'
@@ -340,7 +341,7 @@ export class ProjectStore {
     const rest = projects.filter((project) => project.id !== id)
     this.commit({ projects: rest, activeId: activeId === id ? (rest[0]?.id ?? null) : activeId })
     try {
-      rmSync(join(this.dataDir(id), CARD_PICTURES_DIR), { recursive: true, force: true, maxRetries: 3 })
+      removeTree(join(this.dataDir(id), CARD_PICTURES_DIR))
     } catch (error) {
       // The Project is out of the list all the same; a picture a window still holds open (Windows) stays.
       console.warn(`[projects] the Card pictures of ${id} could not be deleted`, error)

@@ -222,13 +222,37 @@ describe('the snapshot page of a Card', () => {
 
   it('opens no popup: allowpopups is refused', () => {
     const attach = snapshot()
-    attach.params.allowpopups = 'true'
+    attach.params.allowpopups = true
     expect(snapshotAttachRefusal(attach, SRC)).toMatch(/allowpopups/)
+  })
+
+  it('attaches with the parameters Electron really sends: every attribute of the element, a missing boolean one as false', () => {
+    // Electron's WebViewImpl.buildParams puts each attribute of the <webview> into the parameters: a BooleanAttribute
+    // gives hasAttribute() — false when the element has none — and a string one '' (CI run 47582237509: every snapshot
+    // page was refused, so no picture was ever taken).
+    const attach = snapshot()
+    attach.params = {
+      instanceId: '1',
+      partition: SNAPSHOT_PARTITION,
+      src: SRC,
+      httpreferrer: '',
+      useragent: '',
+      nodeintegration: false,
+      nodeintegrationinsubframes: false,
+      plugins: false,
+      disablewebsecurity: false,
+      allowpopups: false,
+      preload: '',
+      blinkfeatures: '',
+      disableblinkfeatures: '',
+      webpreferences: '',
+    }
+    expect(snapshotAttachRefusal(attach, SRC)).toBeNull()
   })
 
   it('a Browser partition is not the snapshot’s, and the snapshot partition is no Browser’s', () => {
     const browser = good()
-    expect(snapshotAttachRefusal(browser, browser.params.src!)).toMatch(/only on worfy-card-snapshot/)
+    expect(snapshotAttachRefusal(browser, 'http://127.0.0.1:8080/page.html')).toMatch(/only on worfy-card-snapshot/)
     expect(webviewAttachRefusal(snapshot(), PARTITIONS)).toMatch(/only on a Browser partition/)
   })
 })
