@@ -47,6 +47,7 @@ Source: review PR #2749 (worfy-polish 227), 2026-12-06, verdict `2749-r1`: пу�
 - [ ] Contract test: на Windows и Linux и для `.jpeg` копию делает путь вне main; запасной путь — при ошибке, пустой
       картинке и по истечении времени; mutant без времени ожидания красный.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/image-protocol.test.ts test/contract/copy-renderer.test.ts test/contract/evidence-image-protocol.test.ts` exit 0; mutant without the time limit red · mac - · b597dc0ce27f384454fbc68acb413de3c083b285
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/copy-renderer.test.ts test/contract/image-protocol.test.ts test/contract/evidence-image-protocol.test.ts` exit 0; round 2 · mac - · 3d90845c461d93d57dbdebdb4f31d0056a8a9316
 - [ ] Worker получает только проверенные байты, не путь (test с подменой файла symlink-ом).
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/image-protocol.test.ts test/contract/copy-renderer.test.ts` exit 0 · mac - · b597dc0ce27f384454fbc68acb413de3c083b285
 - [ ] Время уменьшения в main до и после, на macOS и на Windows, — в «Итог».
@@ -104,3 +105,22 @@ Gate fast на этом Mac: lint и typecheck зелёные, test красны
 отдельно виснет и с `protocol.ts` базового commit-а, то есть не из-за этого изменения; остальные 1146 файлов зелёные.
 
 Русская страница `docs/features/ru/sessions.md` абзаца о копиях картинок не содержит — правлена только английская.
+
+Раунд 2 (укрепление перед land):
+
+- Страница говорит «готова» (`picture-copies.ready`), когда её мост слушает задания. До этого копия сразу уходит в
+  main (`CopyNotReady`), без ожидания 2 s. Страница, не готовая за `COPY_RENDERER_READY_LIMIT_MS` (10 s) или не
+  загрузившаяся, заданий больше не получает. Новый renderer создаётся только после `render-process-gone` или `destroyed`.
+- Каждый запасной путь пишет в лог main одну строку `console.warn` с причиной: `not-ready`, `timeout`, `error` или
+  `empty` — не чаще одной строки на причину в минуту (`copyOutcomes`, `COPY_FALLBACK_LOG_INTERVAL_MS`).
+- В `open` хранится сам `WebContentsView`, а не только его `webContents`.
+- Ответ больше исходных байтов отклоняется и уходит в запасной путь. Session получает `setPermissionCheckHandler(() => false)`
+  тем же способом, что `guardBrowserSession`. Саму функцию из `src/main/window.ts` не импортировал: `window.ts`
+  импортирует `ipc/index` со всеми обработчиками, а значит и `images/protocol.ts` — получился бы цикл импорта.
+- `pending()` считает задания, которые ждут ответа. Test проверяет, что после abort задание удалено; mutant без
+  `jobs.delete(id)` — красный.
+- Настоящий путь проверяет e2e `test/e2e/picture-copies.spec.ts`. `windows-e2e` CI запускает его на этом PR:
+  `scripts/e2e-specs.table.json` не сужает `src/main/images/protocol.ts`, поэтому идут все spec-файлы. На Linux e2e в CI
+  нет. Test просит две копии PNG через `net.fetch`: первую делает main (`not-ready`), следующую новую — скрытый
+  renderer (счётчик `globalThis.worfyPictureCopies`, только при `WORFY_AGENT=fake`); копия — JPEG шириной 480 px.
+  На macOS test пропускается: PNG там делает Quick Look. Локально e2e не запускался (бриф).

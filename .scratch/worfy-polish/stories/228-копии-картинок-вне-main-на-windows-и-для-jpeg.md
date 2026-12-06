@@ -12,11 +12,11 @@ Kind: pr · Epic: worfy-polish · Ticket: 228 · PR: - · Language: ru
 
 ## 2. Какой путь получает какая картинка
 
-Code: `src/main/images/protocol.ts:339-342` · key lines: 340, 341
+Code: `src/main/images/protocol.ts:387-390` · key lines: 388, 389
 
 ```ts
 export function pictureResizerFor(platform: NodeJS.Platform, parts: PictureResizers): PictureResizer {
-  const offMain = offMainResizer({ offMain: parts.offMain, fallback: parts.inMain })
+  const offMain = offMainResizer({ offMain: parts.offMain, fallback: parts.inMain, ...(parts.report === undefined ? {} : { report: parts.report }) })
   return platform === 'darwin' ? thumbnailResizer({ thumbnail: parts.thumbnail, temp: parts.temp, fallback: offMain }) : offMain
 }
 ```
@@ -31,73 +31,68 @@ export function pictureResizerFor(platform: NodeJS.Platform, parts: PictureResiz
 - Риски и пробелы test-ов: части подменены (`offMain`, `inMain`, `thumbnail`); что настоящий `nativeImage` и
   Quick Look вызываются, как раньше, проверяет только приложение.
 
-## 3. Предел времени и запасной путь
+## 3. Запасной путь и его причина
 
-Code: `src/main/images/protocol.ts:296-325` · key lines: 299, 301, 303, 320, 322, 324
+Code: `src/main/images/protocol.ts:354-371` · key lines: 359, 361, 362, 364, 365
 
 ```ts
-export function withinTimeLimit<T>(work: (signal: AbortSignal) => Promise<T>): Promise<T> {
-  const controller = new AbortController()
-  return new Promise<T>((resolve, reject) => {
-    const timer = setTimeout(() => {
-      const late = new Error(`no copy of the picture within ${PICTURE_COPY_TIME_LIMIT_MS} ms`)
-      controller.abort(late)
-      reject(late)
-    }, PICTURE_COPY_TIME_LIMIT_MS)
-    Promise.resolve()
-      .then(() => work(controller.signal))
-      .then(resolve, reject)
-      .finally(() => clearTimeout(timer))
-  })
-}
-
-/**
- * The copy made outside main (worfy-polish ticket 228), and `fallback` — nativeImage in main — when it is not: the
- * hidden renderer failed, gave a copy of no bytes, or did not answer within PICTURE_COPY_TIME_LIMIT_MS.
- */
-export function offMainResizer(system: { offMain: OffMainResize; fallback: PictureResizer }): PictureResizer {
+export function offMainResizer(system: { offMain: OffMainResize; fallback: PictureResizer; report?: (outcome: CopyOutcome, detail?: string) => void }): PictureResizer {
+  const report = system.report ?? (() => undefined)
   return async (bytes, width) => {
     let copy: Rendition | null
     try {
       copy = await withinTimeLimit((signal) => system.offMain(bytes, width, signal))
-    } catch {
+    } catch (error) {
+      report(error instanceof CopyNotReady ? 'not-ready' : error instanceof CopyTimeout ? 'timeout' : 'error', error instanceof Error ? error.message : String(error))
       return system.fallback(bytes, width)
     }
-    return copy !== null && copy.bytes.byteLength === 0 ? system.fallback(bytes, width) : copy
+    if (copy !== null && copy.bytes.byteLength === 0) {
+      report('empty')
+      return system.fallback(bytes, width)
+    }
+    report('off-main')
+    return copy
   }
 }
 ```
 
-- Что делает: ждёт копию не дольше `PICTURE_COPY_TIME_LIMIT_MS` (2000 ms), затем отдаёт работу `nativeImage` в main и
-  через `AbortSignal` говорит renderer-у забыть задание. Ошибка и пустая копия — тоже запасной путь; `null` («картинка
-  не шире») — нет: её отдаёт сама картинка. Тот же `withinTimeLimit` обёрнут вокруг вызова Quick Look в `thumbnailResizer`.
+- Что делает: ждёт копию не дольше `PICTURE_COPY_TIME_LIMIT_MS` (2000 ms, `withinTimeLimit`), затем отдаёт работу
+  `nativeImage` в main и через `AbortSignal` говорит renderer-у забыть задание. Renderer, который ещё не готов, отказывает
+  сразу (`CopyNotReady`), и main делает копию без ожидания. Ошибка и пустая копия — тоже запасной путь. Каждый исход
+  получает `copyOutcomes`: он считает их и пишет одну строку `console.warn` на причину в минуту. `null` («картинка не
+  шире») запасным путём не считается. Тот же `withinTimeLimit` обёрнут вокруг вызова Quick Look в `thumbnailResizer`.
 - Почему здесь: пункт 2 «Что строить» — синхронный путь остаётся запасным при таймауте, ошибке и пустой картинке, и тот
-  же предел получает Quick Look; бриф требует именованную константу в `src`.
+  же предел получает Quick Look. Причины в логе и отказ без ожидания попросил orchestrator во втором раунде: иначе
+  неработающая страница незаметно добавляла бы 2 s к каждой плитке.
 - Без него: зависший renderer или Quick Look держал бы плитку без картинки навсегда. Mutant без таймера — красные оба
-  test-а времени ожидания (renderer и Quick Look); mutant без проверки пустой копии — красный test запасного пути.
+  test-а времени ожидания. Mutant без проверки пустой копии — красный test запасного пути. Mutant, где `not-ready`
+  считается ошибкой, — красный test исходов. Mutant без предела частоты лога — красный test лога.
 - Требование: [Что строить](../issues/228-копии-картинок-вне-main-на-windows-и-для-jpeg.md#что-строить)
 - Риски и пробелы test-ов: время идёт по подменённым часам (`vi.useFakeTimers`), сам предел в test-ах не задан. Почему
-  выбрано именно 2000 ms — not recorded; первая копия запуска включает старт renderer-а, и на медленной машине она может
-  уйти в запасной путь.
+  выбрано именно 2000 ms — not recorded.
 
 ## 4. Скрытый renderer: без окна, без сети, без Node
 
-Code: `src/main/images/copy-renderer.ts:120-126` · key lines: 122, 123, 124, 125
+Code: `src/main/images/copy-renderer.ts:150-159` · key lines: 152, 154, 155, 156, 157
 
 ```ts
-  const start = (): { contents: WebContents; ready: Promise<void> } => {
+  const start = (): OpenRenderer => {
     const copies = session.fromPartition(COPY_RENDERER_PARTITION)
     copies.webRequest.onBeforeRequest((details, callback) => callback({ cancel: !details.url.startsWith('data:') }))
+    // As guardBrowserSession (window.ts) does for a Browser's session; that module is not imported here, it imports the IPC of the app.
     copies.setPermissionRequestHandler((_contents, _permission, callback) => callback(false))
+    copies.setPermissionCheckHandler(() => false)
     const view = new WebContentsView({
       webPreferences: { preload, sandbox: true, contextIsolation: true, nodeIntegration: false, session: copies, backgroundThrottling: false, spellcheck: false },
     })
+    const contents = view.webContents
 ```
 
-- Что делает: при первой копии создаёт `WebContentsView` (не кладётся ни в одно окно) на своей in-memory session:
-  каждый запрос, кроме самой `data:` страницы, отменяется, разрешения отклоняются; `sandbox`, `contextIsolation`, без
-  `nodeIntegration`. Страница уменьшает картинку `createImageBitmap` и `OffscreenCanvas.convertToBlob` — JPEG качества
-  `RENDITION_JPEG_QUALITY` или PNG, если у какого-то пикселя альфа меньше 255, как `encodeRendition` в main.
+- Что делает: при первой копии создаёт `WebContentsView` (не кладётся ни в одно окно; сам view хранится в `open`) на
+  своей in-memory session: каждый запрос, кроме самой `data:` страницы, отменяется, разрешения не выдаются ни на запрос,
+  ни на проверку; `sandbox`, `contextIsolation`, без `nodeIntegration`. Страница уменьшает картинку `createImageBitmap`
+  и `OffscreenCanvas.convertToBlob` — JPEG качества `RENDITION_JPEG_QUALITY` или PNG, если у какого-то пикселя альфа
+  меньше 255, как `encodeRendition` в main.
 - Почему здесь: тикет требует скрытый renderer «без сети, без `nodeIntegration`, с `sandbox`; один на приложение,
   создаётся при первой копии». Не `BrowserWindow` с `show: false`, как предлагал бриф: скрытое окно считалось бы окном
   приложения — на Windows и Linux не пришёл бы `window-all-closed` (`src/main/index.ts`), и закрытие последнего окна
@@ -105,58 +100,66 @@ Code: `src/main/images/copy-renderer.ts:120-126` · key lines: 122, 123, 124, 12
 - Без него: копию вне main на Windows и Linux делать негде — `nativeImage` недоступен в `utilityProcess`, а
   `createThumbnailFromPath` на Windows работает в main (раздел «Что происходит» тикета).
 - Требование: [Что строить](../issues/228-копии-картинок-вне-main-на-windows-и-для-jpeg.md#что-строить)
-- Риски и пробелы test-ов: Electron подменён; что Chromium на `data:` странице с preload приложения действительно
-  получает задание и отвечает, проверяет только настоящее приложение. Mutant `webRequest`, пропускающий сеть, — красный.
+- Риски и пробелы test-ов: в contract test-ах Electron подменён; настоящий путь — Chromium, preload приложения на
+  `data:` странице, IPC в обе стороны — проверяет e2e `test/e2e/picture-copies.spec.ts` в Windows-job-е CI. На Linux
+  e2e в CI нет, на macOS этот test пропускается. Mutant `webRequest`, пропускающий сеть, — красный.
 
-## 5. Renderer получает байты, не путь
+## 5. Задание уходит только готовой странице, и только байты
 
-Code: `src/main/images/copy-renderer.ts:150-161` · key lines: 152, 153, 157, 158, 159, 160
+Code: `src/main/images/copy-renderer.ts:192-204` · key lines: 195, 196, 200, 201, 202
 
 ```ts
     async resize(bytes, width, signal) {
       signal.throwIfAborted()
       const current = (open ??= start())
-      await current.ready
-      signal.throwIfAborted()
-      if (current.contents.isDestroyed()) throw new Error('the renderer of the copies is gone')
+      if (current.state !== 'ready' || current.contents.isDestroyed()) {
+        throw new CopyNotReady(current.state === 'failed' ? 'the renderer of the copies did not get ready' : 'the renderer of the copies is not ready yet')
+      }
       const id = next++
       return new Promise<Rendition | null>((resolve, reject) => {
-        pending.set(id, { resolve, reject })
-        signal.addEventListener('abort', () => pending.delete(id) && reject(signal.reason instanceof Error ? signal.reason : new Error(String(signal.reason))), { once: true })
+        jobs.set(id, { resolve, reject, limit: bytes.byteLength })
+        signal.addEventListener('abort', () => jobs.delete(id) && reject(signal.reason instanceof Error ? signal.reason : new Error(String(signal.reason))), { once: true })
         current.contents.send(IPC_CHANNEL_PREFIX + COPY_JOB_CHANNEL, { id, width, bytes: own(bytes) } satisfies CopyJob)
       })
+    },
 ```
 
-- Что делает: в сообщении только номер задания, ширина и байты, которые обработчик прочитал `readChecked` из
-  дескриптора со сверенными device и inode; `own` отрезает байты от большего буфера, чтобы сообщение не несло его
-  целиком. Задание, чьё время вышло, удаляется, и поздний ответ ничего не меняет.
+- Что делает: задание уходит только странице, сказавшей «готова» (`picture-copies.ready`). Страница, не готовая за
+  `COPY_RENDERER_READY_LIMIT_MS` или не загрузившаяся, остаётся `failed` до `render-process-gone` или `destroyed`. В
+  сообщении только номер задания, ширина и байты, которые обработчик прочитал `readChecked` из дескриптора со сверенными
+  device и inode; `own` отрезает байты от большего буфера. Размер исходных байтов (`limit`) запоминается: ответ больше
+  него отклоняется. Задание, чьё время вышло, удаляется из `jobs`.
 - Почему здесь: тикет — «байты берутся только из `readChecked`… путь к файлу Worker не получает»; бриф — ArrayBuffer
-  через IPC.
+  через IPC. Готовность, предел ответа и удаление по abort попросил orchestrator во втором раунде.
 - Без него: renderer, открывающий файл по пути, прочитал бы и подменённый после проверки файл. Contract test с подменой
-  файла symlink-ом перед `open` даёт 404 и ни одного вызова renderer-а; mutant с целым буфером — красный.
+  файла symlink-ом перед `open` даёт 404 и ни одного вызова renderer-а. Mutant-ы — целый буфер, без проверки готовности,
+  без `jobs.delete(id)`, без предела ответа — каждый красный.
 - Требование: [Готово, когда](../issues/228-копии-картинок-вне-main-на-windows-и-для-jpeg.md#готово-когда)
-- Риски и пробелы test-ов: сообщение копируется в main V8-сериализатором — 0,6 ms на 7,5 MB на этом Mac; на Windows
-  строку печатает CI, здесь число не записано.
+- Риски и пробелы test-ов: первая копия каждого запуска всегда делается в main (страница ещё не готова). Сообщение
+  копируется в main V8-сериализатором — 0,6 ms на 7,5 MB на этом Mac.
 
 ## 6. Как проверено
 
 - Unit- и contract-тесты модулей (`image-protocol`, `copy-renderer`, `evidence-image-protocol`, `canvas-image-protocol`,
-  `linked-image-protocol`, `results-list`, `library-view`, `project-panel-results`, `test-timeout-scale`) — 221 test, exit 0.
+  `linked-image-protocol`, `results-list`, `library-view`, `project-panel-results`, `test-timeout-scale`,
+  `ci-scope-e2e`, `e2e-shard`) — 305 test-ов, exit 0.
 - `pnpm typecheck` — exit 0, `pnpm lint` (с `evidence-check --changed`) — exit 0.
-- gate fast — exit 2: lint и typecheck зелёные; test остановлен на `test/contract/getting-started-state.test.ts`, чей
-  worker 27 минут стоял в `open` внутри `fs.watch`. Этот файл отдельно виснет и с базовым `protocol.ts`.
+- gate fast первого раунда — exit 2: lint и typecheck зелёные; test остановлен на
+  `test/contract/getting-started-state.test.ts`, чей worker 27 минут стоял в `open` внутри `fs.watch`. Этот файл
+  отдельно виснет и с базовым `protocol.ts`.
+- e2e `test/e2e/picture-copies.spec.ts` локально не запускался: его запускает только Windows-job CI.
 
 ## Проверить себя
 
 1. Почему скрытый renderer — `WebContentsView` без окна, а не скрытый `BrowserWindow`?
-   - Строки: `src/main/images/copy-renderer.ts:120-126`
+   - Строки: `src/main/images/copy-renderer.ts:150-159`
    - Ответ: скрытое окно считалось бы окном приложения: на Windows и Linux закрытие последнего окна worfy больше не
      вызвало бы `window-all-closed` и не завершало бы приложение.
-2. Что увидит плитка, если скрытый renderer завис, и сколько она будет ждать?
-   - Строки: `src/main/images/protocol.ts:296-325`
-   - Ответ: через `PICTURE_COPY_TIME_LIMIT_MS` (2 s) копию сделает `nativeImage` в main, как до тикета; renderer по
-     `AbortSignal` забудет задание.
+2. Что увидит плитка, если страница скрытого renderer-а так и не стала готовой, и сколько она будет ждать?
+   - Строки: `src/main/images/copy-renderer.ts:192-204`
+   - Ответ: нисколько: `resize` сразу бросает `CopyNotReady`, и копию делает `nativeImage` в main; лог main пишет
+     причину `not-ready`, не чаще раза в минуту.
 3. Почему подмена файла symlink-ом не доходит до renderer-а?
-   - Строки: `src/main/images/copy-renderer.ts:150-161`
+   - Строки: `src/main/images/copy-renderer.ts:192-204`
    - Ответ: renderer получает только байты, прочитанные из дескриптора, чьи device и inode сверены с путём; пути он не
      получает, а подменённый файл даёт 404 ещё до него.
