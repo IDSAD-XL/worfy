@@ -67,10 +67,17 @@ Source: владелец 2026-12-06, Work panel screenshots
 
 - [ ] Общий стиль блока и класс ссылки заведены; плитки Results, вкладки, «Preview on the other Machine», «View all»,
       «N Code stories since yesterday →», «Open Ticket», «Open in the Orchestrator», «← Work» на них.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/hover-shape.test.ts test/unit/project-panel-results.test.tsx test/unit/project-panel-in-work.test.tsx test/unit/project-panel-needs-you.test.tsx` exit 0 · mac - · c89816c6c12ec6f3a3a2768ded9b08c5f5236e95
 - [ ] Список исправленных мест с `file:line` — в «Итог».
+  - evidence: commit pass · worfy-polish/221: hover of a block is a rounded box with room, a text link underlines · - - · c89816c6c12ec6f3a3a2768ded9b08c5f5236e95
 - [ ] Test правил hover (пункт 4) или в «Итог» — почему он не дешёв; e2e `controls.spec.ts` проверяет ссылку и блок.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/hover-shape.test.ts` exit 0 · mac - · c89816c6c12ec6f3a3a2768ded9b08c5f5236e95
 - [ ] Снимки до и после в тёмной теме — снимки агента из test-а (Playwright, `colorScheme: 'dark'`), не живого
       приложения: панель Work с hover на плитке, вкладке и ссылке; в `.scratch/worfy-polish/evidence/221-*.png`.
+  - evidence: screenshot pass · `../evidence/221-before-dark.png` · mac dev · c89816c6c12ec6f3a3a2768ded9b08c5f5236e95 · scrub: 2026-12-06
+  - evidence: screenshot pass · `../evidence/221-after-dark.png` · mac dev · c89816c6c12ec6f3a3a2768ded9b08c5f5236e95 · scrub: 2026-12-06
+  - evidence: screenshot pass · `../evidence/221-before-light.png` · mac dev · c89816c6c12ec6f3a3a2768ded9b08c5f5236e95 · scrub: 2026-12-06
+  - evidence: screenshot pass · `../evidence/221-after-light.png` · mac dev · c89816c6c12ec6f3a3a2768ded9b08c5f5236e95 · scrub: 2026-12-06
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0; `ci-ok` зелёный на head PR.
 - [ ] (вручную) Сделай: на Mac Stable после обновления до main наведи указатель на плитку Results, вкладку панели,
       «View all» и «Open Ticket» в тёмной теме → Должно быть: у плитки и вкладки hover со скруглёнными углами и
