@@ -429,9 +429,30 @@ function frameLayout(
   return { layout: answer.key === key ? chosen : keepPlaces(chosen, tickets, cards), reserve: answer.open.height }
 }
 
-/** The card context as one string, to tell a new one from the same. */
-const cardsKey = (cards: CardContext | undefined): string =>
-  JSON.stringify([cards?.stages ?? null, cards?.severalRepos ?? null, cards?.repoNames ?? null, cards?.reviewChips ?? null, cards?.sideEffects ?? null, cards?.limits ?? null, cards?.agentLines ?? null, cards?.returns ?? null])
+/** The entries of a record keyed by `<epic>/<num>` that are Tickets of `epic`, in key order; none without the record. */
+function ofEpic<T>(record: Readonly<Record<string, T>> | undefined, epic: string): [string, T][] {
+  return Object.entries(record ?? {})
+    .filter(([key]) => key.slice(0, key.lastIndexOf('/')) === epic)
+    .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
+}
+
+/**
+ * The card context as `epic`'s cards read it, as one string, to tell a new one from the same: what every card reads
+ * (the Stage names, the repositories) and the Epic's own Tickets' part of the per-Ticket records. A Ticket's agent line
+ * comes and goes with each turn of its Session (ticket-agent-line.ts): with every Ticket's part in every Epic's key, the
+ * end of one turn laid out every Epic of the Project again (worfy-polish ticket 214).
+ */
+const cardsKey = (cards: CardContext | undefined, epic: string): string =>
+  JSON.stringify([
+    cards?.stages ?? null,
+    cards?.severalRepos ?? null,
+    cards?.repoNames ?? null,
+    ofEpic(cards?.reviewChips, epic),
+    ofEpic(cards?.sideEffects, epic),
+    ofEpic(cards?.limits, epic),
+    ofEpic(cards?.agentLines, epic),
+    ofEpic(cards?.returns, epic),
+  ])
 
 /** Per Project and Epic, the last computed frame, so an Epic that did not change keeps its objects. */
 const cache = new Map<string, EpicEntry>()
@@ -566,7 +587,7 @@ export function buildEpicNodes(
       collapsed: saved.collapsed ?? defaultCollapsed(tickets),
       doneExpanded: doneExpanded[key] === true,
       answer: answers[epic.epic],
-      cards: cardsKey(cards),
+      cards: cardsKey(cards, epic.epic),
     }
     let entry = cache.get(key)
     const sameTickets = entry !== undefined && entry.inputs.epic === inputs.epic && sameArray(entry.inputs.tickets, inputs.tickets)

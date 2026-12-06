@@ -1,6 +1,6 @@
 # Assistant
 
-> Перевод [английской версии](../assistant.md), commit `same-pr`.
+> Перевод [английской версии](../assistant.md), commit `b36f2b58`.
 
 **Assistant** — собственный агент worfy: по одному на Machine, над всеми Project-ами этой Machine. Он замечает, что
 работа стоит или ждёт пользователя, объясняет почему и готовит следующий шаг. Сам он делает только короткий закрытый
@@ -145,6 +145,24 @@ Assistant-а, поменять число, после которого Duty вс
 Изменение, которое никогда не применится, например режим, которого у действия быть не может, отказывается, когда
 Assistant его предлагает, и ещё раз при Apply.
 
+**Карточки Schedule-ов.** Assistant никогда сам не создаёт, не меняет, не ставит на паузу, не возобновляет и не удаляет
+Schedule: он предлагает карточку, и что-то меняет только щелчок пользователя по ней. У карточки нового Schedule — поля
+редактора Schedule: Name, Project, Vendor, Model, Prompt (точный текст, целиком), When, Time zone, Limits, — их заполнил
+Assistant и проверил main; «Next runs:» с тремя датами, которые посчитал main (никогда не даты, которые написал
+Assistant), «Runs only on this machine while worfy is open and the machine is awake.» и «Nothing is scheduled until you
+press Accept.». Пользователь может поменять на карточке любое поле; Accept создаёт Schedule таким, каким его показывает
+карточка, Edit… открывает редактор вида Schedules с полями карточки, а Dismiss убирает карточку. Карточка «было → станет»
+предлагает правку Schedule: по строке на каждое меняющееся поле (Name, Project, Vendor, Model, Prompt, When, Limits) или
+состояние для Pause или Resume, с «Not now» и «Accept». Правка правила добавляет «Next runs:» с тремя датами нового
+правила, которые посчитал main. Правка prompt-а, Project-а, Vendor-а или модели добавляет строку «Changing the model needs
+a new Accept» (с названиями меняющихся полей); до Accept Schedule идёт по-старому. Карточка Schedule в Needs Accept
+говорит «This schedule needs Review and Accept in the Schedules view: Accept here only saves this change.»: её Accept
+сохраняет изменённые поля, а Schedule остаётся в Needs Accept до Review and Accept там. У карточки удаления вместо Accept —
+Delete, который задаёт тот же вопрос, что и вид Schedules («Delete schedule "<name>"? Its history goes too; worktrees and
+branches stay.»). После щелчка карточка уходит; Accept записывается как пришедший из чата, с предложением. Карточки
+стоят в Chat после разговора и среди Proposal-ов Waits. Сам Schedule, его вид и его run-ы — на странице
+[Schedules](schedules.md).
+
 **Summary** считает последние 16 часов по Project-ам этой Machine — сам worfy, без модели: сколько пунктов пришло,
 сколько сделано само, сколько Run-ов остановилось, сколько пунктов ждёт. Ниже: утренняя сводка — текст, который
 Assistant написал при утреннем пробуждении; «By Project», строка на Project; «What to take first» — первые три пункта, у
@@ -183,7 +201,8 @@ Read only так же, как с Full access, а с Off — нет ([Link](link.
 
 **Пункты.** Ядро внимания в main превращает события в Attention item-ы: Session-ы (вопрос, разрешение, ошибка,
 молчание), Ticket-ы, которые ждут человека или заблокированы, PR, которые ждут пользователя, журнал Run-ов Autopilot-а,
-строки Health check, Limits, CI основной ветки, правила Project-ов и проверки Slack и Jira. Повтор события пункт не
+строки Health check, Limits, CI основной ветки, правила Project-ов, проверки Slack и Jira и scheduled run-ы Schedule-ов
+(источник `schedule`; ни одна встроенная Duty его не показывает, см. [Schedules](schedules.md)). Повтор события пункт не
 добавляет, а события одного предмета за один день склеиваются в один пункт. «Ничего не произошло» — тоже пункт: Session
 закончила ход и молчит 15 минут. Пункт закрывается, когда причина ушла (пользователь ответил в Session, Ticket больше не
 ждёт, PR ушёл из групп, которые ждут пользователя). worfy перепроверяет это на чтениях, которые и так делает, без своего
@@ -221,6 +240,7 @@ Linked machine ([ADR-0066](../../adr/0066-read-only-access-for-a-linked-machine.
 | Вид и каждый щелчок | `src/main/assistant/window/view.ts`, `src/main/assistant/window/app.ts`, файл раздела — `src/main/assistant/window/store.ts` |
 | Proposal-ы | `src/main/assistant/proposals/book.ts`, `src/shared/assistant/proposals.ts` |
 | Изменение «было → станет», его строки, Apply и Undo | `src/shared/assistant/settings-change.ts`, `src/main/assistant/settings/panel.ts` |
+| Карточки Schedule-ов, их строки и щелчки | `src/shared/assistant/schedule-proposal.ts`, `src/renderer/assistant/ScheduleProposalCard.tsx`, поля `src/renderer/schedules/ScheduleEditor.tsx` |
 | Что ждёт на Linked machine | `src/main/assistant/window/linked.ts`, `src/shared/assistant/linked.ts` |
 | Каналы | `src/shared/ipc/assistant.ts`, `src/main/ipc/assistant.ts` |
 | Раздел в окне | `src/renderer/shell/sidebar/AssistantSection.tsx`, `src/renderer/assistant/` |
@@ -229,7 +249,8 @@ Linked machine ([ADR-0066](../../adr/0066-read-only-access-for-a-linked-machine.
 Основные test-ы: `test/unit/assistant-attention-core.test.ts`, `test/unit/assistant-attention-sources.test.ts`,
 `test/unit/assistant-window.test.ts`, `test/unit/assistant-window-app.test.ts`, `test/unit/assistant-panel.test.tsx`,
 `test/unit/assistant-linked-waits.test.ts`, `test/contract/assistant-two-machines.test.ts`,
-`test/contract/feature-pages-in-build.test.ts`.
+`test/contract/feature-pages-in-build.test.ts`, `test/unit/assistant-schedule-tools.test.ts`,
+`test/unit/assistant-schedule-card.test.tsx`, `test/e2e/schedules-assistant.spec.ts`.
 
 ## Duty и Action mode
 
@@ -431,8 +452,10 @@ automatic wakes», от 1 до 200), срочные тоже в счёт; соо
 пробуждение во время Session ждёт её конца. Она идёт на модели `opus`, не больше 40 ходов и 15 минут, в папке вне всех
 Project-ов, без `CLAUDE.md` и без настроек Project-а или пользователя, и не хранит transcript. Её единственные tools —
 tools MCP-сервера `worfy-app`: чтение того, что ждёт (Project-ы, пункты, workflow, нити PR, хвост Session, Run-ы
-Autopilot-а, Limits), поиск и чтение страниц описаний, Proposal-ы, `action_run` для закрытого списка и Start Autopilot,
-и заметки в памяти. Её первое сообщение пишет main: причина, пункты по id, память и сообщение пользователя. Память — это
+Autopilot-а, Limits, Schedule-ы этой Machine), поиск и чтение страниц описаний, Proposal-ы (среди них карточки
+Schedule-ов: `schedule_propose` и `schedule_change_propose`, в ответах которых правило словами и даты, посчитанные main,
+по стенным часам правила с его поясом), `action_run` для закрытого списка и Start Autopilot, и заметки в памяти. Ни один
+tool не пишет Schedule. Её первое сообщение пишет main: причина, пункты по id, память и сообщение пользователя. Память — это
 Duty, как их настроил пользователь, правила из dislike-ов, открытые Proposal-ы, обязательства Assistant-а и ответы
 пользователя. Из каждого ответа `worfy-app` убраны секреты. Harness даёт этой Session её собственные правила
 (`harness/hooks/rules/assistant.md`; [Skills, agents and hooks](skills-agents-and-hooks.md)). Assistant работает только

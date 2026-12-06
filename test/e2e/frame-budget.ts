@@ -181,6 +181,13 @@ export function frameLine(name: string, stats: FrameStats, durationMs: number): 
 // busy, in what render and in which scripts), and the main thread's blocks over 200 ms (the watchdog's log, worfy-perf
 // ticket 03). A slow frame with no long animation frame in it is time the renderer's thread did not spend: the frame
 // waited for another process. Every time is milliseconds since the epoch, so the renderer's and main's line up.
+//
+// Run 47560449178 showed the other case too: long animation frames of 130–330 ms with a blocking time of 0 ms, a render
+// of at most 25 ms and no script. A blocking time of 0 means only that no single task of the renderer's thread ran
+// 50 ms or more: many shorter tasks, scripts under 5 ms and garbage collection steps give it too. To tell those from a
+// wait for another process, main also samples the CPU of every process (watchCpuInMain) and each slow frame tells the
+// share of main, the renderer and the GPU process around it. Run 47567562966 answered: in slow frames the renderer
+// process used 21–211 % of a core and the GPU process 1–14 %, so the renderer was busy, not waiting for the GPU.
 
 /** A frame from this long on is told of one by one: the budget is 200 ms, and the frames between show what grows into one. */
 export const SLOW_FRAME_MS = 100
@@ -247,14 +254,382 @@ function mainIn(frame: SlowFrame, blocks: readonly MainBlock[]): string {
   return `main: ${inFrame.map((block) => `a block of ${block.ms} ms, ${block.label}`).join('; ')}`
 }
 
+/**
+ * The CPU of the app's processes at one moment (watchCpuInMain): each process by pid, its Electron process type
+ * (`Browser` is main, `Tab` a renderer, `GPU` the GPU process) and the seconds of CPU it used since it started.
+ */
+export interface CpuSample {
+  at: number
+  processes: readonly { pid: number; type: string; seconds: number }[]
+}
+
+/**
+ * How often main samples the CPU of the processes while the streaming run is measured; the two samples around a slow
+ * frame are at most two intervals longer than the frame. Most slow frames are 100–200 ms long, so a longer interval
+ * would blur the share of each process two or three times; at 100 ms (run 47567562966) three of four attempts stayed
+ * within the spread of main's runs without the sampling.
+ */
+export const CPU_SAMPLE_MS = 100
+
+const PROCESS_NAMES: Readonly<Record<string, string>> = { Browser: 'main', Tab: 'renderer', GPU: 'gpu' }
+
+/**
+ * The CPU each kind of process used between the last sample at or before the frame's start and the first at or
+ * after its end, as a share of that time: 100 % is one core. Only a process that lived through both samples counts.
+ * A slow frame with no long task of the renderer's thread (a long animation frame with no blocking and no script)
+ * reads by it: a busy GPU process; a busy renderer, that is short tasks of its thread or its compositor and raster
+ * threads; or nothing busy at all, a frame that was not asked for.
+ */
+function cpuIn(frame: SlowFrame, samples: readonly CpuSample[]): string {
+  const before = samples.filter((each) => each.at <= frame.startAt).at(-1)
+  const after = samples.find((each) => each.at >= frame.endAt)
+  if (before === undefined || after === undefined) return 'cpu: not sampled'
+  const spanMs = after.at - before.at
+  const used = new Map<string, number>()
+  for (const end of after.processes) {
+    const start = before.processes.find((each) => each.pid === end.pid && each.type === end.type)
+    if (start === undefined) continue
+    const name = PROCESS_NAMES[end.type] ?? end.type.toLowerCase()
+    used.set(name, (used.get(name) ?? 0) + end.seconds - start.seconds)
+  }
+  const shares = [...used].map(([name, seconds]) => ({ name, percent: Math.round(((seconds * 1000) / spanMs) * 100) })).sort((a, b) => b.percent - a.percent || a.name.localeCompare(b.name))
+  return `cpu over the ${fixed(spanMs)} ms around it: ${shares.map((share) => `${share.name} ${share.percent} %`).join(', ')}`
+}
+
+// ── what the renderer's JavaScript thread ran in a slow frame ───────────────
+//
+// Run 47569579016 (main, 87116e42a) put the frames over 200 ms at the end of a Session's turn, with the renderer process
+// at 146–211 % of a core, long animation frames with no task over 50 ms and no script, and no event in the longest
+// frame. Chromium names a script of a long animation frame only from 5 ms on and only for the entry points it knows
+// (an event listener, a callback, a promise): the listeners of Electron's IPC, which most of worfy's work starts from,
+// are not among them. So the test records a CPU profile of the window (Chrome DevTools Protocol, Profiler domain) while
+// it streams, and each slow frame tells what the samples in it ran: the functions with the most time of their own —
+// `(idle)`, `(garbage collector)` and `(program)`, Chromium's own work outside JavaScript, among them — and the entry of
+// worfy's code each sample's stack began in (the IPC listener, the rAF callback, the timer that started the work).
+
+/** How often the profile samples the renderer's JavaScript thread, in microseconds: a frame of 200 ms has about 200 samples. */
+export const PROFILE_SAMPLE_US = 1000
+
+/**
+ * Whether this attempt of the test records the profile: only a retry (Playwright's `testInfo.retry` from 1 on). The
+ * sampling pauses the renderer's thread every PROFILE_SAMPLE_US to walk its stack, a cost nobody has measured, and the
+ * empty Canvas the run is compared with is measured without it. So the first attempt measures clean, and the retry of
+ * a red attempt — the only one CI runs — tells what the slow frames ran (review of PR #2716, round 1).
+ */
+export const profilesAttempt = (retry: number): boolean => retry > 0
+
+// The measure itself must not make frames. Playwright's trace of the app (test/e2e/helpers.ts, `snapshots: true`) takes
+// a snapshot of the whole DOM before and after each `window.evaluate`, `waitForFunction` and `screenshot`: 100–140 ms of
+// the window's thread on the heavy-user fixture. In the retry of push run 47646074824 the snapshot after
+// `waitForFunction(done)` was the 233.7 ms frame that failed the test, and the one before the recorder's stop the next
+// slow frame (review of PR #2740, round 1). A command of the window's own DevTools session gets no snapshot. So the
+// recorder starts, waits and stops only through `cdpEvaluate`, and the profile's start is read the same way.
+
+/** A command of the window's DevTools session (Playwright's `CDPSession.send`, whose trace takes no DOM snapshot). */
+export type CdpSend = (method: string, params?: Record<string, unknown>) => Promise<unknown>
+
+/** An expression run in the window, answering its value. */
+export type InWindow = <T>(expression: string) => Promise<T>
+
+/** Runs an expression in the window over its DevTools session (`Runtime.evaluate`); an exception in it rejects. */
+export function cdpEvaluate(send: CdpSend): InWindow {
+  return async <T>(expression: string): Promise<T> => {
+    const answer = (await send('Runtime.evaluate', { expression, returnByValue: true, awaitPromise: true })) as {
+      result?: { value?: unknown }
+      exceptionDetails?: { text?: string; exception?: { description?: string } }
+    }
+    if (answer.exceptionDetails !== undefined) throw new Error(`in the window: ${answer.exceptionDetails.exception?.description ?? answer.exceptionDetails.text ?? 'an exception'}`)
+    return answer.result?.value as T
+  }
+}
+
+/** `fn` called with `arg` in the window, as an expression: its code goes over as `window.evaluate` sends it, by its text. */
+export const callIn = (fn: (arg: never) => unknown, arg?: unknown): string => `(${fn.toString()})(${arg === undefined ? '' : JSON.stringify(arg)})`
+
+/** The window's epoch time in milliseconds, as an expression. */
+export const EPOCH_NOW = 'performance.timeOrigin + performance.now()'
+
+/** Waits until `expression` is true in the window, asking every `pollMs`; rejects after `timeoutMs`. */
+export async function waitInWindow(
+  inWindow: InWindow,
+  expression: string,
+  { pollMs, timeoutMs }: { pollMs: number; timeoutMs: number },
+  sleep: (ms: number) => Promise<void> = (ms) => new Promise((done) => setTimeout(done, ms)),
+): Promise<void> {
+  const deadline = Date.now() + timeoutMs
+  for (;;) {
+    if ((await inWindow<boolean>(expression)) === true) return
+    if (Date.now() >= deadline) throw new Error(`the window did not reach \`${expression}\` in ${timeoutMs} ms`)
+    await sleep(pollMs)
+  }
+}
+
+/** The frames a recorder took: the intervals between the window's animation frames, and those from `slowMs` on. */
+export interface FramesTaken {
+  intervals: number[]
+  slow: Omit<SlowFrame, 'part'>[]
+}
+
+type FramesPage = {
+  requestAnimationFrame(callback: (now: number) => void): number
+  performance: { timeOrigin: number; now(): number }
+  __worfyFrames?: FramesTaken & { on: boolean }
+}
+
+/** In the window: starts taking the interval between each two animation frames, and the frames from `slowMs` on with their epoch times. */
+export function startFramesInWindow(slowMs: number): void {
+  const page = globalThis as unknown as FramesPage
+  const state = { intervals: [] as number[], slow: [] as Omit<SlowFrame, 'part'>[], on: true }
+  page.__worfyFrames = state
+  let last: number | undefined
+  const tick = (now: number): void => {
+    if (!state.on) return
+    if (last !== undefined) {
+      state.intervals.push(now - last)
+      const origin = page.performance.timeOrigin
+      if (now - last >= slowMs) state.slow.push({ startAt: origin + last, endAt: origin + now, ms: now - last })
+    }
+    last = now
+    page.requestAnimationFrame(tick)
+  }
+  page.requestAnimationFrame(tick)
+}
+
+/** In the window: stops the frames startFramesInWindow takes and answers them. */
+export function stopFramesInWindow(): FramesTaken {
+  const state = (globalThis as unknown as FramesPage).__worfyFrames
+  if (state === undefined) return { intervals: [], slow: [] }
+  state.on = false
+  return { intervals: state.intervals, slow: state.slow }
+}
+
+/**
+ * The window's frames while `during` runs, and how long it ran. Started and stopped through `inWindow` (cdpEvaluate),
+ * so no trace snapshot of a call of the measure falls inside it; stopped also when `during` fails, so no rAF loop
+ * outlives the measure.
+ */
+export async function recordFramesIn(inWindow: InWindow, slowMs: number, during: () => Promise<void>, now: () => number = Date.now): Promise<FramesTaken & { durationMs: number }> {
+  await inWindow<void>(callIn(startFramesInWindow, slowMs))
+  const started = now()
+  const stop = (): Promise<FramesTaken> => inWindow<FramesTaken>(callIn(stopFramesInWindow))
+  try {
+    await during()
+  } catch (error) {
+    await stop().catch(() => undefined)
+    throw error
+  }
+  const { intervals, slow } = await stop()
+  return { intervals, slow, durationMs: now() - started }
+}
+
+/**
+ * Starts the window's CPU profile and puts its start on the epoch: the window's time read over the same DevTools
+ * session right before and right after `Profiler.start`, with no other call between them. `startAt` is the middle,
+ * known within `withinMs` either side.
+ */
+export async function startProfileAt(send: CdpSend): Promise<{ startAt: number; withinMs: number }> {
+  const inWindow = cdpEvaluate(send)
+  const before = await inWindow<number>(EPOCH_NOW)
+  await send('Profiler.start')
+  const after = await inWindow<number>(EPOCH_NOW)
+  return { startAt: (before + after) / 2, withinMs: (after - before) / 2 }
+}
+
+/** A V8 CPU profile as the Profiler domain's `Profiler.stop` answers it: the fields read here. */
+export interface CpuProfile {
+  nodes: readonly { id: number; callFrame: { functionName: string; url: string; lineNumber: number; columnNumber: number }; children?: readonly number[] }[]
+  /** Microseconds on the profiler's own clock. */
+  startTime: number
+  endTime: number
+  /** The node each sample was in, and the microseconds since the sample before (the first: since `startTime`). */
+  samples?: readonly number[]
+  timeDeltas?: readonly number[]
+}
+
+/** The window's profile and where it is on the epoch: `startAt` is the epoch time of its `startTime`, in milliseconds. */
+export interface ProfileSeen {
+  profile: CpuProfile
+  startAt: number
+  /** Whether a script is worfy's own code (an entry is the outermost frame of a stack that is). */
+  ownCode: (url: string) => boolean
+  /** The text of the code a function starts at, to tell the functions of a minified bundle apart; null when unknown. */
+  source?: (url: string, line: number, column: number) => string | null
+}
+
+/**
+ * The renderer's bundle: where the Canvas, the stores and the IPC listeners of the window are. React is bundled there
+ * too, so work React schedules on its own (its scheduler's `performWorkUntilDeadline`, a MessageChannel task) has a
+ * React function as its entry, not the worfy code that asked for the update.
+ */
+export const rendererCode = (url: string): boolean => url.includes('/renderer/')
+
+/** How much of the code at a function's start a line shows: the bundle is minified, its property names and strings are not. */
+export const SOURCE_CHARS = 80
+
+/**
+ * The code at a place of the files `readText` reads by URL (the built app's bundle, which the window loads from disk),
+ * SOURCE_CHARS of it with its runs of white space made one; null when the file cannot be read or has no such place.
+ * Each file is read once.
+ */
+export function sourceReader(readText: (url: string) => string | null): (url: string, line: number, column: number) => string | null {
+  const files = new Map<string, string[] | null>()
+  return (url, line, column) => {
+    let lines = files.get(url)
+    if (lines === undefined) {
+      const text = readText(url)
+      lines = text === null ? null : text.split(/\r?\n/)
+      files.set(url, lines)
+    }
+    const code = lines?.[line]?.slice(column, column + SOURCE_CHARS).replace(/\s+/g, ' ')
+    return code === undefined || code === '' ? null : code
+  }
+}
+
+type ProfileFrame = CpuProfile['nodes'][number]['callFrame']
+
+/** A function of the profile as a line names it: V8's own names in brackets as they are, else name, file, line and column. */
+function functionLabel(frame: ProfileFrame, source: ProfileSeen['source']): string {
+  if (frame.url === '' && frame.functionName.startsWith('(')) return frame.functionName
+  const name = frame.functionName === '' ? '(anonymous)' : frame.functionName
+  const file = frame.url.split('/').at(-1) ?? frame.url
+  const where = file === '' ? '' : ` ${file}:${frame.lineNumber + 1}:${frame.columnNumber + 1}`
+  const text = frame.url === '' ? null : (source?.(frame.url, frame.lineNumber, frame.columnNumber) ?? null)
+  return `${name}${where}${text === null ? '' : ` «${text}»`}`
+}
+
+/** The time of each sample in the frame, by what it is counted under, most first; at most `top` of them, the rest summed. */
+function topOf(times: ReadonlyMap<string, number>, top: number): string {
+  const sorted = [...times].sort(([a, one], [b, other]) => other - one || a.localeCompare(b))
+  const shown = sorted.slice(0, top).map(([name, ms]) => `${name} ${fixed(ms)} ms`)
+  const rest = sorted.slice(top).reduce((sum, [, ms]) => sum + ms, 0)
+  return rest > 0 ? [...shown, `other ${fixed(rest)} ms`].join(', ') : shown.join(', ')
+}
+
+/**
+ * React's functions that call a component's render and an effect's callback. The bundle keeps React's names, and
+ * React's fiber loop calls each component from one of them, never from its parent component: the frame right above
+ * one of them on a sample's stack is the component (or effect) the sample was in, with all it calls. Its time is the
+ * component's own render, children apart; so a whole-list re-render or a heavy effect is named by the component.
+ */
+export const REACT_RENDERS: ReadonlySet<string> = new Set(['renderWithHooks', 'renderWithHooksAgain'])
+export const REACT_EFFECTS: ReadonlySet<string> = new Set(['commitHookEffectListMount', 'commitHookEffectListUnmount'])
+
+/**
+ * What the samples of the renderer's JavaScript thread in `frame` ran: how many milliseconds were sampled, the
+ * functions with the most time of their own, the entries of worfy's code the work began in, and the React
+ * components whose render or effect it was (REACT_RENDERS, REACT_EFFECTS). A sample counts for the time until the next
+ * one, at its epoch time; the profile's clock is put on the epoch by `startAt`.
+ */
+function jsIn(frame: SlowFrame, seen: ProfileSeen): string {
+  const { profile } = seen
+  const samples = profile.samples ?? []
+  const deltas = profile.timeDeltas ?? []
+  if (samples.length === 0) return 'js: no sample'
+  const byId = new Map(profile.nodes.map((node) => [node.id, node]))
+  const parentOf = new Map<number, number>()
+  for (const node of profile.nodes) for (const child of node.children ?? []) parentOf.set(child, node.id)
+  const self = new Map<string, number>()
+  const entries = new Map<string, number>()
+  const renders = new Map<string, number>()
+  const effects = new Map<string, number>()
+  let sampled = 0
+  let at = profile.startTime
+  for (let index = 0; index < samples.length; index++) {
+    at += deltas[index] ?? 0
+    const atMs = seen.startAt + (at - profile.startTime) / 1000
+    if (atMs <= frame.startAt || atMs > frame.endAt) continue
+    // The sample stands for the time until the next one; the last one for one interval.
+    const ms = (deltas[index + 1] ?? PROFILE_SAMPLE_US) / 1000
+    const node = byId.get(samples[index]!)
+    if (node === undefined) continue
+    sampled += ms
+    const name = functionLabel(node.callFrame, seen.source)
+    self.set(name, (self.get(name) ?? 0) + ms)
+    // The outermost frame of worfy's code on the sample's stack: what started this work.
+    let entry: ProfileFrame | undefined
+    // The innermost component (or effect) on the stack: the frame right above React's call of it.
+    let component: { frame: ProfileFrame; into: Map<string, number> } | undefined
+    for (let id: number | undefined = node.id; id !== undefined; id = parentOf.get(id)) {
+      const frameOf = byId.get(id)?.callFrame
+      if (frameOf !== undefined && seen.ownCode(frameOf.url)) entry = frameOf
+      const caller = byId.get(parentOf.get(id) ?? -1)?.callFrame.functionName
+      if (component === undefined && frameOf !== undefined && caller !== undefined) {
+        if (REACT_RENDERS.has(caller)) component = { frame: frameOf, into: renders }
+        else if (REACT_EFFECTS.has(caller)) component = { frame: frameOf, into: effects }
+      }
+    }
+    if (entry !== undefined) {
+      const entryName = functionLabel(entry, seen.source)
+      entries.set(entryName, (entries.get(entryName) ?? 0) + ms)
+    }
+    if (component !== undefined) {
+      const componentName = functionLabel(component.frame, seen.source)
+      component.into.set(componentName, (component.into.get(componentName) ?? 0) + ms)
+    }
+  }
+  if (sampled === 0) return 'js: no sample'
+  const listOf = (times: ReadonlyMap<string, number>): string => (times.size === 0 ? 'none' : topOf(times, 3))
+  return `js over ${fixed(sampled)} ms sampled: ${topOf(self, 5)}; entries of worfy's code: ${listOf(entries)}; React renders: ${listOf(renders)}; React effects: ${listOf(effects)}`
+}
+
 /** One line per slow frame, in the order of time: its part, length and time, and what came in it. */
 export function slowFrameLines(
   frames: readonly SlowFrame[],
-  seen: { events: readonly StreamEventAt[]; longFrames: readonly LongAnimationFrame[] | null; mainBlocks: readonly MainBlock[] },
+  seen: { events: readonly StreamEventAt[]; longFrames: readonly LongAnimationFrame[] | null; mainBlocks: readonly MainBlock[]; cpu?: readonly CpuSample[]; js?: ProfileSeen },
 ): string[] {
+  const cpu = seen.cpu === undefined ? null : [...seen.cpu].sort((a, b) => a.at - b.at)
+  const { js } = seen
   return [...frames]
     .sort((a, b) => a.startAt - b.startAt)
-    .map((frame) => `[frames] slow frame of ${round(frame.ms)} ms in part ${frame.part} at ${new Date(frame.startAt).toISOString()}: ${eventsIn(frame, seen.events)}; ${rendererIn(frame, seen.longFrames)}; ${mainIn(frame, seen.mainBlocks)}`)
+    .map(
+      (frame) =>
+        `[frames] slow frame of ${round(frame.ms)} ms in part ${frame.part} at ${new Date(frame.startAt).toISOString()}: ${eventsIn(frame, seen.events)}; ${rendererIn(frame, seen.longFrames)}; ${mainIn(frame, seen.mainBlocks)}${cpu === null ? '' : `; ${cpuIn(frame, cpu)}`}${js === undefined ? '' : `; ${jsIn(frame, js)}`}`,
+    )
+}
+
+/** Chromium's feature status of the app (app.getGPUFeatureStatus): whether the runner composites and rasterizes on a GPU. */
+export function gpuStatusLine(status: Readonly<Record<string, string>>): string {
+  const entries = Object.entries(status).sort(([a], [b]) => a.localeCompare(b))
+  return `[frames] gpu feature status: ${entries.length === 0 ? 'not known' : entries.map(([name, value]) => `${name} ${value}`).join(', ')}`
+}
+
+/** The part of main's electron module the CPU watch reads (Playwright's app.evaluate hands it the module first). */
+export interface MetricsElectron {
+  app: {
+    getAppMetrics(): readonly { pid: number; type: string; cpu: { cumulativeCPUUsage?: number } }[]
+    getGPUFeatureStatus(): object
+  }
+}
+
+/**
+ * Runs in main (Playwright's evaluate sends its source text, so it uses nothing outside itself): samples the CPU of
+ * every process of the app now and every `everyMs` until cpuInMain reads it. It reads the cumulative CPU time, not
+ * `percentCPUUsage`, which every other caller of app.getAppMetrics (the memory indicator) restarts.
+ */
+export function watchCpuInMain(electron: MetricsElectron, everyMs: number): void {
+  const main = globalThis as unknown as { performance: { timeOrigin: number; now(): number }; __worfyCpu?: { samples: CpuSample[]; timer: ReturnType<typeof setInterval> } }
+  const samples: CpuSample[] = []
+  const sample = (): void => {
+    const processes: CpuSample['processes'][number][] = []
+    for (const metric of electron.app.getAppMetrics()) {
+      const seconds = metric.cpu.cumulativeCPUUsage
+      if (seconds !== undefined) processes.push({ pid: metric.pid, type: metric.type, seconds })
+    }
+    samples.push({ at: main.performance.timeOrigin + main.performance.now(), processes })
+  }
+  sample()
+  main.__worfyCpu = { samples, timer: setInterval(sample, everyMs) }
+}
+
+/** Runs in main: the CPU samples since watchCpuInMain, the sampling stopped, and the GPU feature status; no samples for a main never watched. */
+export function cpuInMain(electron: MetricsElectron): { samples: CpuSample[]; gpu: Record<string, string> } {
+  const main = globalThis as unknown as { __worfyCpu?: { samples: CpuSample[]; timer: ReturnType<typeof setInterval> } }
+  const gpu = Object.fromEntries(Object.entries(electron.app.getGPUFeatureStatus()).map(([name, value]) => [name, String(value)]))
+  const watch = main.__worfyCpu
+  if (watch === undefined) return { samples: [], gpu }
+  clearInterval(watch.timer)
+  delete main.__worfyCpu
+  return { samples: watch.samples, gpu }
 }
 
 /** What the window watches while it streams (watchInWindow); read and stopped by seenInWindow. */

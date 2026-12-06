@@ -243,6 +243,37 @@ describe('a file dropped on the Node of a Session worfy runs', () => {
     expect((called('agent.send')[0] as { attachments: Attachment[] }).attachments.map((each) => each.name)).toEqual(['notes.txt'])
   })
 
+  it('shows an image as a square thumbnail from its bytes, as the Session view does; × revokes its URL (worfy-polish ticket 223)', async () => {
+    const URLs = URL as unknown as { createObjectURL?: (blob: Blob) => string; revokeObjectURL?: (url: string) => void }
+    const made: Blob[] = []
+    const revoked: string[] = []
+    URLs.createObjectURL = (blob) => {
+      made.push(blob)
+      return `blob:node/${made.length}`
+    }
+    URLs.revokeObjectURL = (url) => {
+      revoked.push(url)
+    }
+    try {
+      const node = await mountRunning()
+      await drop(node, [png(), text()])
+      await vi.waitFor(() => expect(chips()).toHaveLength(2))
+      const [image, file] = chips()
+      expect(image?.classList.contains('w-attachment-thumb')).toBe(true)
+      expect(image?.querySelector('img')?.getAttribute('src')).toBe('blob:node/1')
+      // main's image block carried 'AAAA': three zero bytes.
+      expect([...new Uint8Array(await made[0]!.arrayBuffer())]).toEqual([0, 0, 0])
+      expect(file?.classList.contains('w-attachment')).toBe(true)
+      expect(file?.querySelector('img')).toBeNull()
+      fireEvent.click(screen.getByRole('button', { name: 'Remove shot.png' }))
+      expect(revoked).toEqual(['blob:node/1'])
+    } finally {
+      cleanup()
+      delete URLs.createObjectURL
+      delete URLs.revokeObjectURL
+    }
+  })
+
   it('refuses a file over the limit in the problem line: no chip, and main never sees it', async () => {
     const node = await mountRunning()
     await drop(node, [sized(text('big.bin'), FILE_COPY_LIMIT_BYTES + 1)])

@@ -8,7 +8,7 @@
 
 Окно — это sidebar слева, main area справа с toolbar над ней и footer внизу на всю ширину. В toolbar стоят заголовок
 Project-а, View button-ы его зоны, Limits (см. [Transcripts and usage](transcripts-and-usage.md)) и поле «Search or run…»
-Command palette. Шесть View button-ов выбирают, что показывает main area, и каждый стоит в одной из трёх зон: toolbar,
+Command palette. Семь View button-ов выбирают, что показывает main area, и каждый стоит в одной из трёх зон: toolbar,
 rail sidebar или footer (см. [View buttons](#view-buttons)). Каждый вид остаётся смонтированным, пока показан другой,
 поэтому при возврате он такой же, каким был.
 
@@ -193,9 +193,10 @@ Project, который хранится только на этой Machine. Pul
 
 ### Behaviour
 
-View button переключает main area на один из шести видов: **Canvas**, **Session**, **Pipeline** (см.
+View button переключает main area на один из семи видов: **Canvas**, **Session**, **Pipeline** (см.
 [Workflow](workflow.md)), **Runs** (см. [Flight Recorder](flight-recorder.md) и [Work track](work-track.md)), **Pull
-requests** (см. [Pull requests](pr-inbox.md)) и **Acceptance** (см. [Acceptance](acceptance.md)). У Code story и у
+requests** (см. [Pull requests](pr-inbox.md)), **Acceptance** (см. [Acceptance](acceptance.md)) и **Schedules** —
+Schedule-ы всех Project-ов Machine, каждый со своей историей (см. [Schedules](schedules.md)). У Code story и у
 Changes Ticket-а кнопки нет: они открываются из своего Ticket-а.
 
 Каждая кнопка стоит в одной из трёх зон, в своём порядке:
@@ -204,17 +205,18 @@ Changes Ticket-а кнопки нет: они открываются из сво
 |---|---|---|---|
 | Header | Группа toolbar-а после заголовка Project-а | Canvas, Session | Иконка, подпись и badge |
 | Sidebar | Блок rail под тонкой линией, после секций верхней группы и перед Health check | Pull requests, Acceptance | Квадрат 34 пикселя с иконкой 18 пикселей и маленькой отметкой окна в углу; tooltip справа |
-| Footer | Левая часть footer-а | Pipeline, Runs | Высота 22 пикселя: иконка, подпись и badge |
+| Footer | Левая часть footer-а | Pipeline, Runs, Schedules | Высота 22 пикселя: иконка, подпись и badge |
 
 Эти страницы называют верхнюю полосу toolbar; «Header» — имя её зоны в меню кнопки. То, где стоят кнопки, — это layout.
 Он один на Machine и хранится в настройках приложения этого компьютера; каждое окно этого компьютера показывает его и
-сразу следует каждому изменению. Ни одну кнопку нельзя скрыть: каждая из шести всегда стоит ровно в одной зоне. Зона
+сразу следует каждому изменению. Ни одну кнопку нельзя скрыть: каждая из семи всегда стоит ровно в одной зоне. Зона
 может быть пустой и тогда ничего не рисует, кроме как во время drag.
 
 **Нажатие, badge-и, tooltip-ы.** Кнопка вида, который сейчас на экране, нажата, в какой бы зоне она ни стояла, и нажатие
 на неё снова открывает её вид. Runs открывает Run history на самом новом Run-е и сохраняет выбор Project-а между Run
 history и Work track. Tooltip-ы: «Canvas», «Session view», «Pipeline board», «Run history», «Pull requests of the open
-Project» и «Checks that wait for you». Pull requests, Acceptance и Schedules считают Ask-и Project-ов — список, который
+Project», «Checks that wait for you» и «Schedules — sessions that start by time on this machine». Pull requests,
+Acceptance и Schedules считают Ask-и Project-ов — список, который
 стоит за Needs you Project panel и за «N need you» на карточках Project-ов: Pull requests — pull request-ы открытого
 Project-а, которым нужны вы, Acceptance — проверки Ready to check всех Project-ов, Schedules — Schedule-ы всех Project-ов,
 которые ждут вашего Accept или стоят на паузе после неудачных запусков. У Pipeline есть точка, пока Ticket открытого
@@ -275,7 +277,7 @@ Alt+← и Alt+→, а на rail Alt+↑ и Alt+↓ двигают кнопку.
 
 ### How it works
 
-Один registry хранит восемь видов main area, среди них шесть с кнопкой. Имя каждого вида, tooltip, иконка, badge, нужен
+Один registry хранит девять видов main area, среди них семь с кнопкой. Имя каждого вида, tooltip, иконка, badge, нужен
 ли ему Project и что открывает нажатие записаны там один раз, и из него же строятся строки View в Command palette. Badge
 читает тот источник, который уже читает его вид: каждый вид остаётся смонтированным, поэтому badge ничего нового не
 запрашивает ни у main, ни у GitHub.
@@ -400,7 +402,7 @@ Command palette. Settings, открытые поверх неё по ⌘,, ле�
 | Группа | Строки |
 |---|---|
 | Action | New session; New Product Session; «New …» на каждый пункт меню Canvas; Tidy up; Arrange by Epic; Re-pack; Archive finished sessions now; Process gate queue; Run wave `<epic>`; Ship ticket `<epic>/<NN>`; Open changes `<epic>/<NN>`; Resolve conflicts, Fix checks и Address comments `<owner>/<repo>#<N>`; Reconnect machine…; Remove machine…; Update worfy |
-| View | Switch to Canvas; Switch to Session; Pipeline board; Open Run history, при открытом Project-е; Pull requests, при открытом Project-е; Acceptance; First-run checks; Health check; Getting started; Settings…; Keyboard shortcuts; worfy Guide; Guide: `<Topic>` на каждый Topic; Show only tag `<tag>`; Show all Nodes |
+| View | Switch to Canvas; Switch to Session; Pipeline board; Open Run history, при открытом Project-е; Pull requests, при открытом Project-е; Acceptance; Schedules; First-run checks; Health check; Getting started; Settings…; Keyboard shortcuts; worfy Guide; Guide: `<Topic>` на каждый Topic; Show only tag `<tag>`; Show all Nodes |
 | Project | Switch to project `<name>` на каждый другой Project |
 | Go to | Orchestrator; каждый Epic, Ticket и ADR; каждый Node из Layout, кроме тех, что worfy рисует из workflow, и binding anchor-ов |
 | Manual check | Каждая неотмеченная ручная проверка Ticket-а. Эти строки появляются только после ввода |
@@ -518,6 +520,7 @@ wave, Ship ticket, Fix checks, Resolve conflicts и Address comments, а так�
 | Window | Keyboard shortcuts | ⌘/ | Ctrl+/ |
 | Window | Keyboard shortcuts, вне текстового поля | ? | ? |
 | Window | Bigger, Smaller, Actual size интерфейса | ⌥⌘=, ⌥⌘-, ⌥⌘0 | Ctrl+Alt+=, Ctrl+Alt+-, Ctrl+Alt+0 |
+| Window | Library | ⇧⌘L | Ctrl+Shift+L |
 | Canvas | Zoom in, Zoom out | ⌘=, ⌘- | Ctrl+=, Ctrl+- |
 | Canvas | Undo, Redo | ⌘Z, ⇧⌘Z | Ctrl+Z, Ctrl+Shift+Z |
 | Canvas | Move the selection to the trash | ⌫ или Delete | Backspace или Delete |
@@ -597,7 +600,7 @@ Windows на Windows.
 | Меню приложения, названо по приложению (macOS) | About; Settings…; Services; Hide, Hide Others, Show All; Quit |
 | File | macOS: по умолчанию Electron. Windows: Settings…; Quit |
 | Edit | По умолчанию Electron |
-| View | Reload; Force Reload; Toggle Developer Tools; Actual size; Bigger; Smaller; Toggle Full Screen; Toggle Sidebar; Show Minimap |
+| View | Reload; Force Reload; Toggle Developer Tools; Actual size; Bigger; Smaller; Toggle Full Screen; Library; Toggle Sidebar; Show Minimap |
 | Window | По умолчанию Electron |
 | Help | worfy Guide; Keyboard Shortcuts; на macOS ещё системное поле поиска |
 
@@ -609,6 +612,8 @@ Windows на Windows.
   см. ниже. У обычного вида и focus mode отдельные ответы, и переключатель меняет ответ того, что сейчас показывает окно, для которого
   выбран пункт. Оба ответа — настройки Machine: все окна в этом режиме следуют за ними, и ответы переживают перезапуск. Кнопка в toolbar
   и в панели focus mode делает то же.
+- **Library** (⇧⌘L) открывает Library Project-а, который показывает окно, где бы ни был фокус: на Canvas, в Session view,
+  внутри Terminal. Без Project-а пункт неактивен. Library только читает, поэтому открывается и на экране Read only.
 - **worfy Guide** открывает [worfy Guide](#worfy-guide). Клавиши у него нет.
 - **Show Minimap** — это флажок, сначала включён. Он действует на все окна и живёт, пока worfy не выйдет.
 - Команда, выбранная сразу после появления окна, выполняется, а не теряется. Она ждёт страницу до 10 секунд, и ждать могут до 8 команд
@@ -663,7 +668,7 @@ Settings — это настройки самого worfy на этой Machine.
 
 | Группа | Раздел | Что в нём |
 |---|---|---|
-| App | General | Interface scale; Open worfy on (Orchestrator или Canvas, вид, на котором открывается новое окно); Memory in the version popover; Fold Epics without work after (группа «Older» секции Epics, см. [Workflow](workflow.md)); View buttons (Reset layout); Version; Updates там, где Update включён: см. [Updates](updates.md) |
+| App | General | Interface scale; Open worfy on (Orchestrator или Canvas, вид, на котором открывается новое окно); Memory in the version popover; Fold Epics without work after (группа «Older» секции Epics, см. [Workflow](workflow.md)); View buttons (Reset layout); только на Windows — «Keep worfy running in the background while schedules are active» (тогда закрытие последнего окна оставляет worfy в tray с Open worfy и Quit, пока есть Active Schedule или ещё идёт scheduled run) и «Start worfy when I sign in» (при включённом первом и Active Schedule такой старт не открывает окна, только значок в tray), оба выключены, пока их не включат; Version; Updates там, где Update включён: см. [Updates](updates.md) |
 | App | Health | Проверки First run с их действиями и «Check again». Открытие раздела запускает проверку. Нажатая кнопка показывает свою работу спиннером и своими словами («Checking…», «Installing…», «Downloading…»), а её строка пишет «Running…» (пока идёт «Check again», каждая строка пишет «Checking…»); остальные кнопки выключены, и их tooltip говорит, что идёт другая проверка. Долгое действие (npm, модели qmd, коллекции qmd, Harness) называет свой шаг и прошедшее время под своей строкой |
 | App | Shortcuts | Список окна Keyboard shortcuts |
 | App | Machines | Переключатели связи и уровень доступа каждой Linked machine: см. [Link](link.md) |
@@ -675,6 +680,7 @@ Settings — это настройки самого worfy на этой Machine.
 | Workflow | Plan | План, под которым вошёл Claude Code, и для Pro готовый набор с кнопкой Apply |
 | Workflow | Pipeline | Pipeline активного Project-а: см. [Workflow](workflow.md) |
 | Workflow | Pull requests | Уведомления и утренний дайджест PR inbox, оба по умолчанию включены: см. [Notifications](notifications.md#утренний-дайджест) |
+| Workflow | Schedules | Пороги Limits, под которыми стартует scheduled run, для каждого Schedule без своих: см. [Schedules](schedules.md#limits) |
 | Workspace | Canvas | Автоматический архив завершённых Session-ов |
 | Workspace | Browser | Когда Live Browser засыпает |
 | Workspace | Integrations | Все Integration-ы Machine, их состояние и Project-ы, которые их используют, с Sign in, Sign out, Remove и Clean up: см. [Integrations](integrations.md#settings--integrations) |
@@ -709,8 +715,8 @@ Settings — это настройки самого worfy на этой Machine.
 - **Memory in the version popover** показывает, сколько памяти занимают собственные процессы worfy, в последней строке
   popover-а version chip-а в footer-е. Сессии Terminal не считаются. Main замеряет память, только пока настройка включена и
   какой-то version popover открыт.
-- **View buttons** — это Reset layout: Canvas и Session обратно в toolbar, Pull requests и Acceptance на rail, Pipeline и
-  Runs в footer, как делает пункт меню View button (см. [View buttons](#view-buttons)). Кнопка неактивна, пока layout по
+- **View buttons** — это Reset layout: Canvas и Session обратно в toolbar, Pull requests и Acceptance на rail, Pipeline,
+  Runs и Schedules в footer, как делает пункт меню View button (см. [View buttons](#view-buttons)). Кнопка неактивна, пока layout по
   умолчанию.
 - **Version** — номер сборки, `<major>.<minor>.<N>`, как его показывает version chip в footer-е: N считает commit-ы от начала истории до commit-а, из
   которого собран worfy (`git rev-list --count HEAD`), поэтому у более новой сборки `main` номер больше, а один commit даёт один номер
@@ -727,7 +733,11 @@ Settings — это настройки самого worfy на этой Machine.
   времени и может переходить через полночь. Два его часа отключены, если run mode по умолчанию не Start window, а час, равный другой
   границе, не сохраняется. Резерв отключён, пока выключен бюджет, если только run mode по умолчанию не Budget-aware.
 - **Plan.** Max и планы, которых worfy не знает, предложения не получают. Без клика по Apply ничего не пишется.
-- Значение, заданное вручную вне предложенного списка, но в пределах, показывается как есть. Это касается значений Browser и резерва.
+- **Schedules.** Scheduled run не стартует, пока окно занято на его пороге или выше. Окно, которое Vendor отказывает,
+  держит run при любых порогах, а неизвестные Limits не держат ничего. Недельный порог — для 7-дневного окна Claude и для
+  окон Codex от суток и длиннее; у Schedule вместо обоих могут быть свои пороги (см. [Schedules](schedules.md#limits)).
+- Значение, заданное вручную вне предложенного списка, но в пределах, показывается как есть. Это касается значений Browser,
+  резерва и порогов Schedules.
 
 У sidebar есть ещё три настройки того же рода и нет строки в этом окне: свёрнуты ли Epic-и «Older» у Project-а, показан ли
 sidebar (отдельно для обычного вида и focus mode) и его ширина (тянется за правый край, см. [Sidebar](#sidebar)).

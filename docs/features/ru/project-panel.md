@@ -85,7 +85,7 @@ Project panel, и ни у какой другой Session её нет; она п
 Project panel открывается на Work; после окна Subagent-а она показывает вкладку, на которой её оставили, пока окно не
 перезагружено. Вкладка Work и полоса несут число Ask-ов.
 
-**Work** держит три раздела, Needs you, Results и In work, в этом порядке. Строка открывает свои подробности на месте
+**Work** держит четыре раздела, Needs you, Results, In work и Waiting, в этом порядке. Строка открывает свои подробности на месте
 разделов, с «← Work» назад. Results — то, что сделала работа, плитками, — описан на странице [Sessions](sessions.md).
 
 #### Needs you
@@ -103,7 +103,7 @@ Project panel открывается на Work; после окна Subagent-а 
 | Resume | Session, оборванная перезапуском | Почему worfy не продолжил её сам, Continue | В эту Session |
 | Resume | Ticket, который run оставил вам из-за неизвестных побочных эффектов | Вызовы без результата, «Checked, include» | Autopilot, который берёт Ticket обратно |
 | Resume | Schedule на паузе после трёх неудачных запусков | Его последняя ошибка, Resume | Вид Schedules |
-| Answer | Ticket группы Waits for you | Его `Blocked reason:`, поле, Open Ticket | Orchestrator-у, вашими словами |
+| Question, Action или Answer | Ticket группы Waits for you | Его вопрос целиком с вариантами, или его один шаг, или — у старого Ticket-а — его `Blocked reason:`; Details, Open Ticket | Orchestrator-у, вашими словами |
 | Answer | Product Session кончила turn и ждёт | Её тема и первые строки её последнего сообщения | В эту Session, которую строка открывает |
 | Review | Pull request-ы групп Needs my review, Needs my answer и Needs a fix | Один Ask на все, «N PRs need you» | Вид Pull requests |
 | Review | Schedule ждёт Accept | Его имя, «Not accepted yet» или «Changed since the last Accept» | Вид Schedules |
@@ -118,9 +118,23 @@ Project panel открывается на Work; после окна Subagent-а 
 и щелчок прокручивает разговор к его карточке, поэтому один вопрос никогда не рисуется на экране дважды; его Ask без
 карточки (его Session в ошибке) открывает Orchestrator, а тот запускается снова, если он не работает.
 
-**Ответ на Ticket.** Ticket, который ждёт вашего ответа, показывает свой `Blocked reason:`, поле и Open Ticket. Send
-пишет Orchestrator-у: сначала слова worfy — Ticket, его `Blocked reason:` и указание записать ответ в Ticket и вернуть его
-в open, — затем ваши слова без изменений.
+**Ответ на Ticket.** Ticket, заблокированный с `Waits: owner`, говорит в заголовке, что он просит у вас, и его Ask бывает
+одного из трёх видов; строка начинается со слова вида.
+
+- **Question** — `Question:` и `Options:` Ticket-а. Ask показывает вопрос целиком, с переносом строк и без обрезки,
+  варианты — кнопками (рекомендуемый помечен «(recommended)» и обведён) и поле для своего ответа. Вариант или Send
+  пишут Orchestrator-у: сначала слова worfy — Ticket, его вопрос и указание записать ответ в Ticket и вернуть его в
+  open, — затем выбранный вариант или ваши слова без изменений.
+- **Action** — `Action:` Ticket-а, один шаг. Ask показывает шаг, **Done** и, когда шаг называет ссылку или вид
+  Acceptance, Pull requests или Schedules, **Open**, который ведёт туда; поля нет. Done сообщает Orchestrator-у, что шаг
+  сделан, и просит записать это и вернуть Ticket в open; статус worfy не пишет.
+- **Answer** — старый Ticket с `Waits: owner` без этих строк. Ask показывает «No question recorded», его
+  `Blocked reason:` и поле; Send пишет Ticket, его `Blocked reason:` и ваши слова, как раньше.
+
+У Question и Action есть **Details**: раскрывает в панели раздел файла Ticket-а «What happens» — у Ticket-а на другом
+языке его первый раздел — со ссылкой из строки `Source:`, если она есть. Open Ticket показывает его карточку на Canvas.
+Эти строки пишет Harness: `ticket block <epic> <NN> <reason> --waits owner` отказывает без `--question "…?"` (с
+`--option` на каждый вариант) или `--action "…"`.
 
 - Во время run-а Autopilot-а сообщение ещё говорит не начинать Ticket в этой Wave, а под полем стоит строка «Autopilot
   runs: your answer waits in its queue and changes the run». Ответ ждёт в очереди Orchestrator-а, а journal run-а получает
@@ -183,6 +197,12 @@ Ticket-а над тремя шагами: **Working** (Implementing), **PR** (CI
   Ticket-а из Wave, над которым работает Subagent Orchestrator-а, — «Open in the Orchestrator»: вкладка Session с
   отмеченной строкой этого Subagent-а.
 
+#### Waiting
+
+Ticket-ы, заблокированные без строки `Waits:`: ждут релиза, даты или вашего слова позже и сейчас ничего не просят. Они
+не Ask — их нет в Needs you и в числе на вкладке, полосе и карточке Project-а. Раздел свёрнут, заголовок «Waiting N»;
+раскрытый, он показывает по строке на Ticket: название и `Blocked reason:`. Нет таких Ticket-ов — раздел не рисуется.
+
 #### Context и Session
 
 **Context** держит два блока. **Instructions** перечисляет файлы, которые читают агенты Project-а, из тех, что есть:
@@ -241,6 +261,7 @@ CLAUDE.md каждого репозитория, личный CLAUDE.md в Claud
 | Project panel, её вкладки, её место, полоса | `src/renderer/project-panel/ProjectPanel.tsx`, `src/renderer/project-panel/place.ts`, `src/renderer/project-panel/tab.ts`, `src/renderer/project-panel/project-panel.css` |
 | Needs you, ответ на Ticket, Ask-и Resume | `src/renderer/project-panel/NeedsYou.tsx`, `src/renderer/project-panel/needs-you.ts`, `src/renderer/project-panel/needs-you-actions.ts`, `src/renderer/project-panel/ResumeAsk.tsx` |
 | Toast, который придерживается, пока открыта Work | `src/renderer/project-panel/work-shown.ts`, `src/renderer/session/question-toast.ts` |
+| Waiting | `src/renderer/project-panel/Waiting.tsx` |
 | In work | `src/renderer/project-panel/InWork.tsx`, `src/renderer/project-panel/in-work.ts`, `src/renderer/project-panel/in-work-sources.ts`, `src/renderer/project-panel/in-work-actions.ts` |
 | Context: Instructions и Claude memory | `src/renderer/project-panel/ContextTab.tsx`, `src/main/projects/instructions.ts`, `src/main/ipc/project-instructions.ts`, `src/renderer/claude-memory/ClaudeMemoryPanel.tsx` |
 | «N need you» на карточке, badge-и View button-ов | `src/renderer/shell/sidebar/ProjectsSection.tsx`, `src/renderer/shell/views.tsx` |

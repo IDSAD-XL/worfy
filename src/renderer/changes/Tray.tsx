@@ -80,7 +80,7 @@ export function Tray({ comments, changed, targets, target, onTarget, autopilot, 
         </ul>
         <span className="w-qtray__spacer" />
         {comments.length > 0 ? (
-          <button type="button" className="w-changes__link" data-testid="changes-tray-clear" disabled={sending} onClick={() => onRemove(comments.map((each) => each.id))}>
+          <button type="button" className="w-link w-changes__link" data-testid="changes-tray-clear" disabled={sending} onClick={() => onRemove(comments.map((each) => each.id))}>
             Clear
           </button>
         ) : null}

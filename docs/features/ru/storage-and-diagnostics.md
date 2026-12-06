@@ -4,8 +4,9 @@
 
 Два Feature. **Папка данных** — место, где worfy хранит своё состояние на Machine. **Диагностика** — то, что worfy
 записывает и показывает о себе, когда что-то идёт не так: окно ошибки неудачного старта, запись о завершившемся процессе,
-stack необработанного исключения, stack-и зависшего приложения, цифра памяти в popover-е версии и log блоков main thread
-с числом по дням в Settings → Diagnostics. Термины объяснены в [Concepts](concepts.md).
+stack необработанного исключения, stack-и зависшего приложения, цифра памяти в popover-е версии, log-и блоков main thread
+и долгих кадров окна с числом по дням в Settings → Diagnostics и CPU profile-и, записанные оттуда. Термины объяснены в
+[Concepts](concepts.md).
 
 ## Папка данных
 
@@ -178,6 +179,7 @@ Windows дерево удаляется собственным обходом wo
 | `assistant` (папка) | `usage.json`, учёт расхода Assistant-а: его автоматические пробуждения, token-ы и стоимость каждого его вызова и проверки источника, стоимость ходов других Session-ов суммой по часам; старше 8 суток ничего нет | `src/main/assistant/budget/ledger.ts` |
 | `link` (папка) | `machine.json`, `linked.json`, `settings.json`, `secrets.json` и `link.log` | `src/main/link/` ([Link](link.md)) |
 | `logs` (папка) | `process-gone.jsonl` и `hang-<time>-<pid>.txt` | См. [Диагностика](#диагностика) |
+| `diagnostics` (папка) | `main-thread.log` и `renderer-frames.log` с их ротированными файлами, и `cpu-<time>-main.cpuprofile` и `cpu-<time>-renderer.cpuprofile` каждого записанного CPU profile-я | См. [Диагностика](#диагностика) |
 
 У `secrets.json` своё чтение и своя запись, тоже атомарная и с тем же откладыванием, потому что его сообщения об ошибках не
 должны цитировать файл: в нём закрытый ключ и исходящие токены. Его режим — 0600, в папке с режимом 0700.
@@ -227,7 +229,9 @@ Windows дерево удаляется собственным обходом wo
 | Необработанное исключение в main | Stack в stderr, затем окно ошибки Electron |
 | worfy перестал отвечать (macOS) | Stack-и потоков в файлах, из скрипта, запущенного вручную |
 | Сколько памяти использует worfy | Цифра в popover-е chip-а версии в footer-е |
-| Main process был занят дольше 200 ms | Одна строка в log-файле в папке данных; число по дням в Settings → Diagnostics |
+| Main process был занят дольше 200 ms | Одна строка в log-файле в папке данных; число по дням и самые новые строки в Settings → Diagnostics |
+| Окно потратило на один кадр 100 ms и больше | Одна строка во втором log-файле в той же папке; число по дням и самые новые строки в Settings → Diagnostics |
+| У фриза нужно найти причину | Два CPU profile-я, main и окна, записанные из Settings → Diagnostics |
 
 Общего log-файла у worfy нет. Вывод консоли идёт в stdout и stderr процесса. Свои файлы ведут два Feature: journal
 [Autopilot](autopilot.md) и строки `[link]` из [Link](link.md), которые ротируются на 1 MiB и занимают не больше 4 MiB. Log
@@ -344,10 +348,35 @@ Main 180 MB · Windows 200 MB · GPU 20 MB · Other 12 MB
 файлы сдвигаются до `.3`, самый старый удаляется: не больше 4 MiB. Пока блоков нет, ничего не пишется, и ничего никуда не
 отправляется.
 
-**Settings → Diagnostics** (группа App) читает log при каждом открытии. Он показывает дни из последних 14, в которых были
-блоки, новые сверху. У каждого дня — число блоков и три самые частые метки, например `claudeHome.subagents × 3`. Без блоков
-он пишет «No blocks over 200 ms». «Open log folder» открывает папку log-а в Finder и сначала создаёт её, если ещё ничего не
+Разбор и проверка ответа скрипта Harness-а `epic-status`, который идёт после каждой пачки изменений, замеченных
+наблюдателем файлов, помечены `epic-status.parse`. На сгенерированном Project-е из 100 Epic-ов и 2 000 Ticket-ов (1,1 MB
+JSON) он занимает около 2 ms, в первый раз — 7 ms.
+
+#### Долгие кадры окна
+
+Каждый кадр окна длиной 100 ms и больше — одна строка `diagnostics/renderer-frames.log`, в том же формате, с той же
+ротацией и тем же пределом размера, что `main-thread.log`. Окно следит за своими кадрами через `PerformanceObserver`
+браузера: записи `long-animation-frame`, а где их нет — `longtask`. Метка — скрипт, который занял большую часть кадра, как
+его называет браузер: что его вызвало и имя его функции, например `TimerHandler:setInterval>tick` или
+`BUTTON#send.onclick>onSend`. Кадр без скрипта, достаточно долгого для атрибуции, — `render` (стили, layout и отрисовка);
+у long task атрибуции нет, он `unknown`. URL и путей в метке не бывает. Окно отправляет кадры в main одним вызовом через
+секунду после первого долгого; пока долгих кадров нет, таймер не идёт.
+
+#### Settings → Diagnostics
+
+**Settings → Diagnostics** (группа App) читает оба log-а при каждом открытии. Он показывает дни из последних 14, в которых
+были блоки или долгие кадры, новые сверху. У каждого дня — число блоков и долгих кадров и по три самые частые метки
+каждого, например `Main: claudeHome.subagents × 3 · Window: render × 2`. Под днями — 10 самых новых строк обоих log-ов:
+время, `Main` или `Window`, метка и длина. По ним сразу после фриза видно, держал ли его main или окно. Показаны только
+метки и длины — ни путей, ни имён файлов, ни текста Project-а. Когда оба log-а пусты, он пишет «No blocks over 200 ms and
+no frames of 100 ms or more». «Open log folder» открывает папку log-ов в Finder и сначала создаёт её, если ещё ничего не
 записано.
+
+«Record CPU profile» записывает 30 секунд того, что выполняют main и это окно. В ту же папку ложатся два файла,
+`cpu-<time>-main.cpuprofile` и `cpu-<time>-renderer.cpuprofile`; их открывает Chrome DevTools (панель Performance, Load
+profile). Пока идёт запись, кнопка называется «Stop and save» и останавливает запись раньше. В конце секция пишет, сколько
+profile-ей сохранено. Неудачная запись говорит причину, например когда к окну уже подключён другой debugger. worfy эти
+файлы не удаляет.
 
 #### Windows
 
@@ -358,7 +387,8 @@ Main 180 MB · Windows 200 MB · GPU 20 MB · Other 12 MB
 
 Цифра памяти всегда относится к Machine самого экрана: её каналы — `local`, и Linked machine до них не дотягивается. Каждая Machine
 пишет свои `process-gone.jsonl` и `link.log`, и никакой канал IPC их не читает. Каналы `diagnostics` тоже `local`: Settings →
-Diagnostics показывает блоки Machine самого экрана.
+Diagnostics показывает блоки и долгие кадры Machine самого экрана, окно, которое показывает Linked machine, пишет свои
+долгие кадры в log своей Machine, а Linked machine не может ни записать строку, ни снять profile.
 
 ### How it works
 
@@ -391,6 +421,14 @@ Diagnostics показывает блоки Machine самого экрана.
 - **Своя цена.** На пустом цикле событий p99 задержки одинаков с watchdog-ом и без него. Hook добавляет к каждому `await`, потому
   что меряется и каждое продолжение promise-а: 0,22–0,25 µs вместо 0,015 µs на Mac под нагрузкой и до 0,75 µs на более
   загруженном.
+- **Окно не пропускает путь в метку.** Вызвавший целый скрипт, как его называет браузер, — URL скрипта, а в собранном
+  приложении это путь внутри домашней папки пользователя. Такой скрипт называется своим видом (`classic-script`,
+  `module-script`), а любое слово со слешем из метки выбрасывается. Main проверяет каждую строку, которую шлёт окно (длина
+  от 100 ms, метка не длиннее 200 символов), и пишет её в файл, который выбирает сам.
+- **CPU profile с обеих сторон идёт по протоколу DevTools.** Main записывает себя через Session `node:inspector`, окно —
+  через свой `webContents.debugger`. Каждая открытая цель закрывается в `finally`: при успехе, при ошибке и когда второй
+  клик останавливает запись раньше (второй вызов останавливает первый и отвечает его результатом). Поэтому ни Session
+  inspector-а не остаётся подключённой, ни debugger не остаётся подключённым к окну.
 
 ### Implementation
 
@@ -408,7 +446,10 @@ Diagnostics показывает блоки Machine самого экрана.
 | `scripts/hang-sample.mjs` | Stack-и: `node scripts/hang-sample.mjs <pid> [seconds]`. |
 | `src/main/perf/watchdog.ts` | Метки (`runLabelled`, `labelled`), watchdog, log с ротацией и счёт по дням. |
 | `src/main/ipc/index.ts` | Запускает каждый вызов IPC с меткой его канала. |
-| `src/shared/ipc/diagnostics.ts`, `src/main/ipc/diagnostics.ts` | Каналы `diagnostics.blocks` и `diagnostics.openFolder`. |
+| `src/shared/ipc/diagnostics.ts`, `src/main/ipc/diagnostics.ts` | Каналы `diagnostics.blocks`, `diagnostics.openFolder`, `diagnostics.rendererLog` и `diagnostics.cpuProfile`. |
+| `src/renderer/perf/long-frames.ts` | Наблюдатель долгих кадров окна, их метки и отправка в main; ставится один раз в `src/renderer/main.tsx`. |
+| `src/main/perf/cpu-profile.ts` | CPU profile main и окна и закрытие обеих целей. |
+| `src/main/workflow/reader.ts` | Помечает разбор `epic-status` как `epic-status.parse`. |
 | `src/renderer/settings/DiagnosticsSection.tsx` | Settings → Diagnostics. |
 
 Виды в разбивке памяти идут от типов процессов Electron: `Browser` — это Main, `Tab` — Windows, `GPU` — GPU, а любой другой тип — Other.
@@ -430,6 +471,15 @@ Diagnostics показывает блоки Machine самого экрана.
 - `test/unit/main-watchdog.test.ts`: на test-часах блок 250 ms пишется с меткой, а 150 ms — нет; 200 ms против 201 ms на обоих
   путях; метка вызова IPC, таймера и блока в callback-е `fs.stat` после `await`; `unknown`; задержка без CPU или длиннее 10 s;
   ротация ровно на 1 MiB; чтение ротированных файлов; и что log — единственный записанный файл.
-- `test/unit/diagnostics-section.test.tsx`: дни с метками, пустой log и «Open log folder».
+- `test/unit/diagnostics-section.test.tsx`: дни обоих log-ов с метками, самые новые строки, пустые log-и, «Open log
+  folder» и «Record CPU profile» с остановкой и отказом.
+- `test/unit/renderer-long-frames.test.tsx`: кадр 150 ms отправляется, а 80 ms — нет, 100 ms против 99,4 ms, запасной
+  `longtask` и метки без URL и путей.
+- `test/contract/diagnostics-ipc.test.ts`: log долгих кадров, число и самые новые строки обоих log-ов и CPU profile через
+  поддельный debugger и настоящую Session `node:inspector`, закрытые при успехе, ошибке и втором вызове.
+- `test/contract/epic-status-parse.test.ts`: разбор помечен `epic-status.parse` для одного ref-а и для нескольких, его
+  время на 100 Epic-ах и 2 000 Ticket-ах печатается.
+- `test/contract/link-access.test.ts`: Linked machine с полным доступом не может записать долгий кадр, прочитать log-и или
+  снять profile.
 - `test/contract/memory.test.ts`, `test/contract/memory-app.test.ts`: sampler, каналы и настройка.
 - `test/e2e/memory.spec.ts`: цифра и переключатель в Settings, в настоящих окнах.

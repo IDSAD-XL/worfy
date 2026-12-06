@@ -476,7 +476,7 @@ export function useReviewComments(options: ReviewCommentsOptions): ReviewComment
         {moving !== null ? (
           <p className="w-pr-review-moving" role="status" data-testid="pr-review-moving">
             Click a changed line&apos;s «+», or pick lines and press c: the comment <span className="w-mono">{whereOf(moving.comment)}</span> moves there.{' '}
-            <button type="button" className="w-changes__link" data-testid="pr-review-moving-cancel" onClick={() => setMoving(null)}>
+            <button type="button" className="w-link w-changes__link" data-testid="pr-review-moving-cancel" onClick={() => setMoving(null)}>
               Cancel
             </button>
           </p>

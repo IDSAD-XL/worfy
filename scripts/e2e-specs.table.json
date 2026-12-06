@@ -281,17 +281,20 @@
     },
     {
       "paths": [
+        "src/renderer/assistant/ScheduleProposalCard.tsx",
         "src/renderer/schedules/ScheduleCard.tsx",
         "src/renderer/schedules/ScheduleEditor.tsx",
         "src/renderer/schedules/ScheduleHistory.tsx",
-        "src/renderer/schedules/SchedulesView.tsx"
+        "src/renderer/schedules/SchedulesView.tsx",
+        "src/renderer/schedules/schedule-form.ts"
       ],
       "specs": [
+        "test/e2e/schedules-assistant.spec.ts",
         "test/e2e/schedules-linked.spec.ts",
         "test/e2e/schedules.spec.ts",
         "test/e2e/view-buttons.spec.ts"
       ],
-      "why": "The Schedules view and its editor (worfy-schedules tickets 07, 08, 10): every window mounts it in the hidden view schedules, where without a Schedule it draws one line, and only these specs keep Schedules and open it — view-buttons.spec.ts on this Machine, schedules.spec.ts with a Schedule made in the editor and its Run now, schedules-linked.spec.ts in a window on a Linked machine; its mount, its cards and the editor are covered by test/unit/schedules-view.test.tsx and test/unit/schedule-editor.test.tsx. Left out: useSchedules.ts, which every window runs for the badge of the View button, words.ts and schedules.css beside it, the schedules IPC of main, whose handlers every app loads, and AppShell.tsx."
+      "why": "The Schedules view, its editor and the Assistant's cards of Schedules (worfy-schedules tickets 07, 08, 09, 10): every window mounts it in the hidden view schedules, where without a Schedule it draws one line, and only these specs keep Schedules and open it — view-buttons.spec.ts on this Machine, schedules.spec.ts with a Schedule made in the editor and its Run now, schedules-linked.spec.ts in a window on a Linked machine, schedules-assistant.spec.ts with a card of a new Schedule and a card of a model change in the Assistant's chat, which draw the editor's fields (schedule-form.ts) and its delete question; its mount, its cards, the editor and the chat cards are covered by test/unit/schedules-view.test.tsx, test/unit/schedule-editor.test.tsx and test/unit/assistant-schedule-card.test.tsx. Left out: useSchedules.ts, which every window runs for the badge of the View button, words.ts and schedules.css beside it, the schedules IPC of main, whose handlers every app loads, and AppShell.tsx."
     },
     {
       "paths": [

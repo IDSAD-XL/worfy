@@ -3,8 +3,8 @@
 Two Features. The **data folder** is where worfy keeps its own state on a Machine. **Diagnostics** are what worfy
 records and shows about itself when something goes wrong: the error window of a failed start, the record of a process
 that ended, the stack of an uncaught exception, the stacks of a hung app, the memory figure in the version popover, and
-the log of main-thread blocks with its count in Settings → Diagnostics. Terms
-are explained in [Concepts](concepts.md).
+the logs of main-thread blocks and of a window's long frames with their counts in Settings → Diagnostics, and the CPU
+profiles recorded from there. Terms are explained in [Concepts](concepts.md).
 
 ## Data folder
 
@@ -187,6 +187,7 @@ folder:
 | `assistant-sources` (folder) | The empty folder each check of a source through a claude.ai connector runs in, outside every Project | `src/main/vendors/claude/connector-check.ts` |
 | `link` (folder) | `machine.json`, `linked.json`, `settings.json`, `secrets.json` and `link.log` | `src/main/link/` ([Link](link.md)) |
 | `logs` (folder) | `process-gone.jsonl` and `hang-<time>-<pid>.txt` | See [Diagnostics](#diagnostics) |
+| `diagnostics` (folder) | `main-thread.log` and `renderer-frames.log` with their rotated files, and the `cpu-<time>-main.cpuprofile` and `cpu-<time>-renderer.cpuprofile` of each CPU profile recorded | See [Diagnostics](#diagnostics) |
 
 `secrets.json` has its own read and write, also atomic and with the same set-aside, because its error messages must not
 quote the file: it holds the private key and the outgoing tokens. Its mode is 0600, in a folder of mode 0700.
@@ -238,11 +239,13 @@ The subfolder of a Project:
 | An uncaught exception in main | The stack on stderr, then Electron's error box |
 | worfy stopped answering (macOS) | Thread stacks in files, from a script run by hand |
 | How much memory worfy uses | A figure in the popover of the version chip in the footer |
-| The main process was busy for more than 200 ms | One line in a log file in the data folder; a count by day in Settings → Diagnostics |
+| The main process was busy for more than 200 ms | One line in a log file in the data folder; a count by day and the newest lines in Settings → Diagnostics |
+| A window took 100 ms or more for one frame | One line in a second log file in the same folder; a count by day and the newest lines in Settings → Diagnostics |
+| A freeze needs its cause | Two CPU profiles, of main and of the window, recorded from Settings → Diagnostics |
 
 worfy has no general log file. Console output goes to the stdout and stderr of the process. Two Features keep files of
 their own: the [Autopilot](autopilot.md) journal, and the `[link]` lines of [Link](link.md), which rotate at 1 MiB and
-take 4 MiB at most. The log of main-thread blocks rotates the same way.
+take 4 MiB at most. The log of main-thread blocks and the log of long frames rotate the same way.
 
 #### A failed start
 
@@ -359,10 +362,36 @@ the task's label. A block that no labelled task held is `unknown`. When the file
 `main-thread.log.1`, the older files move up to `.3`, and the oldest goes: 4 MiB at most. Nothing is written while there
 are no blocks, and nothing is ever sent anywhere.
 
-**Settings → Diagnostics** (group App) reads the log each time it opens. It shows the days of the last 14 that had
-blocks, the newest first. Each day shows its number of blocks and its three most frequent labels, for example
-`claudeHome.subagents × 3`. With no blocks it says "No blocks over 200 ms". "Open log folder" opens the folder of the log
-in Finder, and makes it first when nothing was written yet.
+The parse and check of the answer of the Harness script `epic-status`, which runs after each batch of changes the file
+watcher sees, is labelled `epic-status.parse`. On a generated Project of 100 Epics and 2,000 Tickets (1.1 MB of JSON)
+it takes about 2 ms, and 7 ms the first time.
+
+#### Long frames of a window
+
+Each frame of a window that takes 100 ms or more becomes one line of `diagnostics/renderer-frames.log`, in the same
+format, rotation and size limit as `main-thread.log`. The window watches its frames with the browser's
+`PerformanceObserver`: `long-animation-frame` entries, or `longtask` entries where those are not supported. The label
+is the script that took most of the frame, as the browser attributes it: what called it and the name of its function,
+for example `TimerHandler:setInterval>tick` or `BUTTON#send.onclick>onSend`. A frame with no script long enough to be
+attributed is `render` (style, layout and paint); a long task has no attribution and is `unknown`. A label never holds a
+URL or a path. The window sends its frames to main one second after the first long one, in one call; while no frame is
+long, no timer runs.
+
+#### Settings → Diagnostics
+
+**Settings → Diagnostics** (group App) reads both logs each time it opens. It shows the days of the last 14 that had
+blocks or long frames, the newest first. Each day shows its number of blocks and of long frames, with the three most
+frequent labels of each, for example `Main: claudeHome.subagents × 3 · Window: render × 2`. Below the days it lists
+the 10 newest lines of both logs: the time, `Main` or `Window`, the label and the length. That is enough to tell, right
+after a freeze, whether main or the window held it. Only labels and lengths are shown, never a path, a file name or the
+text of a Project. With nothing in either log it says "No blocks over 200 ms and no frames of 100 ms or more". "Open log
+folder" opens the folder of the logs in Finder, and makes it first when nothing was written yet.
+
+"Record CPU profile" records what main and this window run for 30 seconds. It writes two files into the same folder,
+`cpu-<time>-main.cpuprofile` and `cpu-<time>-renderer.cpuprofile`, which Chrome DevTools opens (Performance panel, Load
+profile). While it records, the button reads "Stop and save" and stops the recording early. When it is done, the
+section says how many profiles it saved. A recording that fails says why, for example when another debugger is already
+attached to the window. The files are never deleted by worfy.
 
 #### Windows
 
@@ -373,7 +402,9 @@ diagnostics on this page has no branch by system, and their files go to the data
 
 The memory figure is always that of the screen's own Machine: its channels are `local`, and a Linked machine never
 reaches them. Each Machine writes its own `process-gone.jsonl` and `link.log`, and no IPC channel reads them. The
-`diagnostics` channels are `local` too: Settings → Diagnostics shows the blocks of the screen's own Machine.
+`diagnostics` channels are `local` too: Settings → Diagnostics shows the blocks and long frames of the screen's own
+Machine, a window showing a Linked machine writes its long frames to its own Machine's log, and a Linked machine can
+neither write a line nor record a profile.
 
 ### How it works
 
@@ -409,6 +440,14 @@ reaches them. Each Machine writes its own `process-gone.jsonl` and `link.log`, a
 - **Its own cost.** On an idle event loop the p99 delay is the same with the watchdog and without it. The hook does add
   to each `await`, since every promise continuation is timed too: 0.22–0.25 µs instead of 0.015 µs, measured on a Mac
   under load, and up to 0.75 µs on a busier one.
+- **The window keeps no path out of a label by trust.** The invoker of a whole script, as the browser reports it, is the
+  script's URL, which in a packaged app is a path under the user's home folder. Such a script is named by its kind
+  (`classic-script`, `module-script`), and any word with a slash in it is dropped from a label. Main checks each line the
+  window sends (a length of 100 ms or more, a label of at most 200 characters) and writes it to a file main chooses.
+- **A CPU profile speaks the DevTools protocol on both sides.** Main profiles itself through a `node:inspector`
+  Session; the window is profiled through its `webContents.debugger`. Every target opened is closed in `finally`: on
+  success, on an error, and when a second click stops the recording early (the second call stops the first and answers
+  its result). So no inspector Session stays connected and no debugger stays attached to the window.
 
 ### Implementation
 
@@ -426,7 +465,10 @@ reaches them. Each Machine writes its own `process-gone.jsonl` and `link.log`, a
 | `scripts/hang-sample.mjs` | The stacks: `node scripts/hang-sample.mjs <pid> [seconds]`. |
 | `src/main/perf/watchdog.ts` | The labels (`runLabelled`, `labelled`), the watchdog, the log with its rotation, and the count by day. |
 | `src/main/ipc/index.ts` | Runs each IPC call labelled with its channel. |
-| `src/shared/ipc/diagnostics.ts`, `src/main/ipc/diagnostics.ts` | The channels `diagnostics.blocks` and `diagnostics.openFolder`. |
+| `src/shared/ipc/diagnostics.ts`, `src/main/ipc/diagnostics.ts` | The channels `diagnostics.blocks`, `diagnostics.openFolder`, `diagnostics.rendererLog` and `diagnostics.cpuProfile`. |
+| `src/renderer/perf/long-frames.ts` | The window's observer of long frames, their labels and the send to main; installed once in `src/renderer/main.tsx`. |
+| `src/main/perf/cpu-profile.ts` | The CPU profile of main and the window, and the closing of both targets. |
+| `src/main/workflow/reader.ts` | Labels the parse of `epic-status` as `epic-status.parse`. |
 | `src/renderer/settings/DiagnosticsSection.tsx` | Settings → Diagnostics. |
 
 The kinds in the memory split come from Electron's process types: `Browser` is Main, `Tab` is Windows, `GPU` is GPU, and
@@ -452,6 +494,16 @@ the test. Each step that asks the app gets at most 3 seconds. The pure parts are
   200 ms against 201 ms on both paths; the label of an IPC call, of a timer, and of a block in an `fs.stat` callback
   after an `await`; `unknown`; a delay with no CPU behind it or over 10 s; the rotation at exactly 1 MiB; the rotated
   files read back; and that the log is the only file written.
-- `test/unit/diagnostics-section.test.tsx`: the days with their labels, the empty log and "Open log folder".
+- `test/unit/diagnostics-section.test.tsx`: the days of both logs with their labels, the newest lines, the empty logs,
+  "Open log folder", and "Record CPU profile" with its stop and its failure.
+- `test/unit/renderer-long-frames.test.tsx`: a 150 ms frame is sent and an 80 ms one is not, 100 ms against 99.4 ms, the
+  `longtask` fallback, and labels without a URL or a path.
+- `test/contract/diagnostics-ipc.test.ts`: the long frames' log, the count and newest lines of both logs, and the CPU
+  profile over a fake debugger and the real `node:inspector` Session, closed on success, on an error and on a second
+  call.
+- `test/contract/epic-status-parse.test.ts`: the parse is labelled `epic-status.parse` for one ref and for several, and
+  its time on 100 Epics and 2,000 Tickets is printed.
+- `test/contract/link-access.test.ts`: a Linked machine with full access cannot write a long frame, read the logs or
+  record a profile.
 - `test/contract/memory.test.ts`, `test/contract/memory-app.test.ts`: the sampler, the channels and the setting.
 - `test/e2e/memory.spec.ts`: the figure and the switch in Settings, in real windows.

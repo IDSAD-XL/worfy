@@ -14,6 +14,7 @@ import {
   codexModelSource,
   codexPermissionPreset,
   codexPresetFor,
+  codexRunnableModels,
   codexSandboxPolicy,
   codexSettings,
 } from '../../src/main/vendors/codex/capabilities'
@@ -73,6 +74,16 @@ describe('the capabilities of Codex', () => {
   it('knows no models or effort levels until the running version tells them', () => {
     expect(CODEX_CAPABILITIES.models).toEqual([])
     expect(CODEX_CAPABILITIES.effortLevels).toEqual([])
+  })
+
+  it('the models a Codex Session runs: every one of model/list, a hidden one too, each once; none without a Codex Session (worfy-polish 218)', async () => {
+    const model = (id: string, hidden: boolean): Model => ({ id, model: id, hidden, displayName: id, isDefault: false }) as unknown as Model
+    const handle = { codexModels: () => Promise.resolve([model('gpt-5.5-codex', false), model('gpt-5.4-internal', true), model('gpt-5.5-codex', false)]) } as unknown as SessionHandle
+    expect(await codexRunnableModels(handle)).toEqual(['gpt-5.5-codex', 'gpt-5.4-internal'])
+    // The picker still leaves the hidden one out.
+    expect((await codexCapabilities(handle)).models.map((each) => each.id)).toEqual(['gpt-5.5-codex'])
+    expect(await codexRunnableModels({} as SessionHandle)).toEqual([])
+    expect(codexDriver().runnableModels).toBe(codexRunnableModels)
   })
 })
 

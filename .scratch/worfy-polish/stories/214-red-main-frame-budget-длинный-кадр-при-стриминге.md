@@ -4,277 +4,179 @@ Kind: pr · Epic: worfy-polish · Ticket: 214 · PR: - · Language: ru
 
 ## 1. Что было не так
 
-`test/e2e/frame-budget.spec.ts` падал на `main` с кадром 200–700 ms при p95 около 34 ms. По логам CI длинный кадр бывает
-во всех трёх частях streaming run-а (Canvas, Session view, Ticket card). В красных run-ах кадров длиннее 100 ms около
-1 %, а в двух run-ах больше (p99 115.7 и 134.9 ms). Test печатал только p95, p99 и максимум каждой части, поэтому лог не говорил, чем занят такой кадр. Разовый
-замер в Node самой большой работы renderer-а на этой fixture (ответ `claudeHome.subagentsPushed` о 1700 Subagent-ах,
-около 2.4 MB) дал около 12 ms на ответ: этого мало для 200–700 ms. Причина по коду не доказана, и PR добавляет запись
-из пункта 1 ticket-а.
+Push run 47646074824 на `main` (b0c98678f) красный в попытке (254.2 ms) и в retry (233.7 ms). Review первого раунда PR #2740
+показал по trace-у retry: кадр 233.7 ms — снимок DOM, который trace Playwright делает после `waitForFunction(done)` (136 ms),
+а следующий медленный кадр — снимок перед остановкой записи кадров (117 ms). Trace приложения идёт со `snapshots: true`
+(`test/e2e/helpers.ts:356`), и запись кадров начиналась и останавливалась `window.evaluate`: снимки вокруг этих вызовов
+попадали в измеряемое окно. Сам test добавлял кадры 100–140 ms в начале и в конце каждой части. Начало CPU profile-а
+читалось теми же снимающими вызовами, поэтому profile был сдвинут на +250…+280 ms и приписывал работу React не тому кадру.
 
-- Требование: [Что происходит](../issues/214-red-main-frame-budget-длинный-кадр-при-стриминге.md#что-происходит)
+- Требование: [Итог, четвёртый раунд](../issues/214-red-main-frame-budget-длинный-кадр-при-стриминге.md#четвёртый-раунд-2026-12-06-первый-cpu-profile-красного-retry)
 
-## 2. Медленные кадры запоминаются со временем по эпохе
+## 2. Запись кадров — только через DevTools-сессию окна
 
-Code: `test/e2e/frame-budget.spec.ts:117-125` · key lines: 121,122
+Code: `test/e2e/frame-budget.ts:411-423` · key lines: 412,414,418
 
 ```ts
-    const tick = (now: number): void => {
-      if (!state.on) return
-      if (last !== undefined) {
-        state.intervals.push(now - last)
-        const origin = page.performance.timeOrigin
-        if (now - last >= slowMs) state.slow.push({ startAt: origin + last, endAt: origin + now, ms: now - last })
+export async function recordFramesIn(inWindow: InWindow, slowMs: number, during: () => Promise<void>, now: () => number = Date.now): Promise<FramesTaken & { durationMs: number }> {
+  await inWindow<void>(callIn(startFramesInWindow, slowMs))
+  const started = now()
+  const stop = (): Promise<FramesTaken> => inWindow<FramesTaken>(callIn(stopFramesInWindow))
+  try {
+    await during()
+  } catch (error) {
+    await stop().catch(() => undefined)
+    throw error
+  }
+  const { intervals, slow } = await stop()
+  return { intervals, slow, durationMs: now() - started }
+}
+```
+
+- Что делает: начинает и останавливает запись кадров в окне через `inWindow` — в spec-е это `cdpEvaluate`, команда
+  `Runtime.evaluate` DevTools-сессии окна, вокруг которой trace Playwright DOM не снимает. Остановка идёт и тогда, когда
+  ожидание упало.
+- Почему здесь: тикет называет `test/e2e/frame-budget.spec.ts` и `test/e2e/frame-budget.ts`; что снимки trace-а попадали в
+  окно, записано в review PR #2740, раунд 1. `playwright*.config.ts` — путь проверки, а `test/e2e/helpers.ts` вне следа,
+  поэтому trace со снимками остаётся, а измерение уходит от него.
+- Без него: снимок DOM после вызова старта и перед вызовом остановки (100–140 ms на fixture heavy-user) лежит внутри
+  измеряемого окна, и test краснеет от собственной работы.
+- Требование: [Что строить, пункт 1](../issues/214-red-main-frame-budget-длинный-кадр-при-стриминге.md#что-строить)
+- Риски и пробелы test-ов: unit test в `test/unit/frame-budget.test.ts` проверяет, что от старта до остановки идут только
+  `Runtime.evaluate`, что кадры между ними взяты, и остановку при упавшем ожидании. Что e2e не зовёт `window.evaluate`
+  внутри части, unit test не видит — это видно по spec-у (следующий шаг).
+
+## 3. Ожидание конца turn-а — тоже через сессию
+
+Code: `test/e2e/frame-budget.spec.ts:404-409` · key lines: 408
+
+```ts
+    const card = window.locator(`[data-testid="ticket-node"][data-epic="${shipped.epic}"][data-ticket="${shipped.num}"]`)
+    await expect(card.getByTestId('ticket-agent-line')).toBeVisible({ timeout: ms(30_000) })
+    console.info(`[frames] on screen at the shipped Ticket: ${await window.getByTestId('ticket-node').count()} Ticket cards, ${await window.getByTestId('session-node-line').count()} Session Node lines`)
+    await measurePart('ticket', async () => {
+      await waitInWindow(cdp.inWindow, 'globalThis.__worfyStream?.done === true', { pollMs: 100, timeoutMs: ms(120_000) })
+    })
+```
+
+- Что делает: часть `ticket` ждёт конца turn-а опросом раз в 100 ms через ту же сессию, а не `waitForFunction` с тем же
+  интервалом и тем же пределом 120 s.
+- Почему здесь: снимок после `waitForFunction(done)` и был кадром 233.7 ms, на котором упал retry (review PR #2740, раунд 1).
+- Без него: снимок DOM на 136 ms приходится ровно на конец turn-а, внутри измеряемого окна.
+- Требование: [Что строить, пункт 1](../issues/214-red-main-frame-budget-длинный-кадр-при-стриминге.md#что-строить)
+- Риски и пробелы test-ов: e2e локально не запускался (запрет брифа); что новый run не даёт снимков в окне, покажет CI.
+
+## 4. Начало profile-а — между двумя чтениями той же сессии
+
+Code: `test/e2e/frame-budget.ts:430-436` · key lines: 432,433,434
+
+```ts
+export async function startProfileAt(send: CdpSend): Promise<{ startAt: number; withinMs: number }> {
+  const inWindow = cdpEvaluate(send)
+  const before = await inWindow<number>(EPOCH_NOW)
+  await send('Profiler.start')
+  const after = await inWindow<number>(EPOCH_NOW)
+  return { startAt: (before + after) / 2, withinMs: (after - before) / 2 }
+}
+```
+
+- Что делает: читает время окна прямо до и прямо после `Profiler.start`, без других вызовов между ними, и кладёт начало
+  profile-а на середину.
+- Почему здесь: review PR #2740 (раунд 1, пункт 2) нашёл сдвиг +250…+280 ms при чтении через `window.evaluate`.
+- Без него: строки `js over …` и `React renders …` говорят о работе соседнего кадра.
+- Требование: [Итог, четвёртый раунд](../issues/214-red-main-frame-budget-длинный-кадр-при-стриминге.md#четвёртый-раунд-2026-12-06-первый-cpu-profile-красного-retry)
+- Риски и пробелы test-ов: unit test проверяет порядок `Runtime.evaluate`, `Profiler.start`, `Runtime.evaluate` и середину.
+  Время самого старта profile-а внутри этого промежутка не известно точнее, чем половина промежутка.
+
+## 5. Компонент сэмпла — кадр стека прямо над вызовом React-а
+
+Code: `test/e2e/frame-budget.ts:549-568` · key lines: 551,555,556,557,558,567
+
+```ts
+    let entry: ProfileFrame | undefined
+    // The innermost component (or effect) on the stack: the frame right above React's call of it.
+    let component: { frame: ProfileFrame; into: Map<string, number> } | undefined
+    for (let id: number | undefined = node.id; id !== undefined; id = parentOf.get(id)) {
+      const frameOf = byId.get(id)?.callFrame
+      if (frameOf !== undefined && seen.ownCode(frameOf.url)) entry = frameOf
+      const caller = byId.get(parentOf.get(id) ?? -1)?.callFrame.functionName
+      if (component === undefined && frameOf !== undefined && caller !== undefined) {
+        if (REACT_RENDERS.has(caller)) component = { frame: frameOf, into: renders }
+        else if (REACT_EFFECTS.has(caller)) component = { frame: frameOf, into: effects }
       }
-      last = now
-      page.requestAnimationFrame(tick)
-```
-
-- Что делает: тот же цикл `requestAnimationFrame`, что считал интервалы. Каждый интервал от `SLOW_FRAME_MS` (100 ms)
-  он кладёт отдельно, с началом и концом в миллисекундах от эпохи (`performance.timeOrigin` плюс время кадра).
-- Почему здесь: Ticket называет этот файл. Время от эпохи нужно, чтобы кадр renderer-а и блок из лога watchdog-а main
-  сравнивались в одной шкале.
-- Без него: нельзя сказать, что пришло в длинном кадре: известна только его длина.
-- Требование: [Что строить, пункт 1](../issues/214-red-main-frame-budget-длинный-кадр-при-стриминге.md#что-строить)
-- Риски и пробелы test-ов: цикл работает только в окне Electron. Unit test его не запускает, а e2e локально не запускался
-  (запрет brief-а).
-
-## 3. Окно записывает long animation frame-ы
-
-Code: `test/e2e/frame-budget.ts:300-324` · key lines: 313,314,320
-
-```ts
-  const take = (entries: unknown[]): void => {
-    for (const entry of entries as Entry[]) {
-      const end = entry.startTime + entry.duration
-      longFrames?.push({
-        startAt: origin + entry.startTime,
-        ms: entry.duration,
-        blockingMs: entry.blockingDuration ?? 0,
-        renderMs: entry.renderStart ? end - entry.renderStart : 0,
-        styleAndLayoutMs: entry.styleAndLayoutStart ? end - entry.styleAndLayoutStart : 0,
-        scripts: (entry.scripts ?? []).map((script) => ({ invoker: script.invoker ?? '', type: script.invokerType ?? '', source: where(script), ms: script.duration })),
-      })
     }
-  }
-  const observer = Observer === undefined || longFrames === null ? null : new Observer((list) => take(list.getEntries()))
-  observer?.observe({ type: 'long-animation-frame' })
-  page.__worfyWatch = {
-    events,
-    longFrames,
-    stop: () => {
-      // The entries the browser has not delivered yet: the last long frame of the run may be one of them.
-      if (observer !== null) take(observer.takeRecords())
-      observer?.disconnect()
-      page.worfy.off(id)
-    },
-  }
+    if (entry !== undefined) {
+      const entryName = functionLabel(entry, seen.source)
+      entries.set(entryName, (entries.get(entryName) ?? 0) + ms)
+    }
+    if (component !== undefined) {
+      const componentName = functionLabel(component.frame, seen.source)
+      component.into.set(componentName, (component.into.get(componentName) ?? 0) + ms)
+    }
 ```
 
-- Что делает: часть `watchInWindow`, которая выполняется в окне. Она наблюдает записи Chromium `long-animation-frame`:
-  сколько поток renderer-а был занят, сколько ушло на render, style и layout и какие script-ы шли. При остановке она
-  забирает записи, которые браузер ещё не отдал (`takeRecords`). Без поддержки этого типа записи `longFrames` равен
-  `null`, `observe` не вызывается, и строка скажет «not measured». Из событий окно слушает только `agent.event` (строки
-  выше фрагмента).
-- Почему здесь: Ticket просит в пункте 1 записать события стрима в длинном кадре. Long animation frame-ы отличают кадр,
-  в котором занят renderer, от кадра, который ждал другой процесс. Это решение этого PR, в ticket-е его нет.
-- Без него: даже со временем кадра неизвестно, чей это был кадр, renderer-а или main. Без `observe` записей нет вовсе, и
-  каждый медленный кадр ложно читался бы как «renderer: no long animation frame».
+- Что делает: кладёт время сэмпла на компонент, который вызвал `renderWithHooks` или `renderWithHooksAgain`, либо на effect
+  под `commitHookEffectListMount` или `commitHookEffectListUnmount`; строка кадра получает `React renders: …; React effects: …`.
+- Почему здесь: тикет называет `test/e2e/frame-budget.ts`; `jsIn` уже обходит стек каждого сэмпла ради входа.
+- Без него: строка называет функции React и не говорит, какой компонент рисуется.
 - Требование: [Что строить, пункт 1](../issues/214-red-main-frame-budget-длинный-кадр-при-стриминге.md#что-строить)
-- Риски и пробелы test-ов: Playwright отправляет функцию в окно её текстом. Unit test пересоздаёт её из текста и гоняет на
-  поддельном окне. Его PerformanceObserver отдаёт записи только после `observe` типа `long-animation-frame` и держит
-  неотданные для `takeRecords`. Настоящий Chromium функцию не исполнял: поддерживает ли Electron 44 этот тип, покажет
-  первый CI run.
+- Риски и пробелы test-ов: unit test строит profile со стеками render, effect, effect очистки и вложенного render-а. Если
+  React переименует эти функции, строка скажет `none`.
 
-## 4. Main записывает остальные события окна, не трогая payload
+## 6. Что сознательно не меняли
 
-Code: `test/e2e/frame-budget.ts:346-366` · key lines: 352,354,355,364
+Бюджет 200 ms, судья кадров, ожидания и timeout-ы test-а. `playwright*.config.ts` (путь проверки) и `test/e2e/helpers.ts`
+(вне следа): trace со снимками остаётся для отладки, измерение просто уходит от его вызовов. Код приложения: кадры
+отрисовки вне JavaScript (248.3 и 254.2 ms в попытке 1) PR не трогает, их причина не названа.
 
-```ts
-export function watchSentInMain(window: SendingWindow): void {
-  const main = globalThis as unknown as { performance: { timeOrigin: number; now(): number }; __worfySent?: { events: StreamEventAt[]; own: SendingWindow['webContents']['send'] } }
-  const contents = window.webContents
-  const own = contents.send
-  const events: StreamEventAt[] = []
-  main.__worfySent = { events, own }
-  contents.send = function (this: unknown, channel: string, ...args: unknown[]): void {
-    const name = channel.startsWith('worfy:') ? channel.slice('worfy:'.length) : channel
-    if (name !== 'agent.event') events.push({ at: main.performance.timeOrigin + main.performance.now(), name: `${name} (sent)` })
-    own.call(this, channel, ...args)
-  }
-}
+## 7. Как проверено
 
-/** Runs in main: the events sent since watchSentInMain, the window's own `send` given back; none for one never watched. */
-export function sentInMain(window: SendingWindow): StreamEventAt[] {
-  const main = globalThis as unknown as { __worfySent?: { events: StreamEventAt[]; own: SendingWindow['webContents']['send'] } }
-  const watch = main.__worfySent
-  if (watch === undefined) return []
-  window.webContents.send = watch.own
-  delete main.__worfySent
-  return watch.events
-```
-
-- Что делает: в main, на измеряемом окне, оборачивает `webContents.send`. Каждое событие, кроме `agent.event`,
-  записывается по имени channel-а со временем отправки, и событие уходит дальше без изменений. `sentInMain` возвращает
-  окну его `send`.
-- Почему здесь: review раунда 1 нашёл, что listener на каждом channel-е в окне сам нагружает измерение: bridge копирует
-  payload каждому listener-у в потоке renderer-а, а ответ о Subagent-ах — около 2.4 MB в секунду. Все события main
-  отправляет через `send` окна (`src/main/ipc/index.ts`, `emit`).
-- Без него: в строке медленного кадра не было бы событий других channel-ов, или их запись сама удлиняла бы кадры.
-- Требование: [Что строить, пункт 1](../issues/214-red-main-frame-budget-длинный-кадр-при-стриминге.md#что-строить)
-- Риски и пробелы test-ов: время — момент отправки в main, не приход в окно. Событие, отправленное в конце кадра, может
-  прийти в окно в следующем. Обёртку проверяет unit test на поддельном окне; в настоящем Electron она не запускалась.
-
-## 5. Одна строка на медленный кадр
-
-Code: `test/e2e/frame-budget.ts:221-258` · key lines: 221,226,234,237,245
-
-```ts
-const overlaps = (frame: SlowFrame, at: number, ms: number): boolean => at < frame.endAt && at + ms > frame.startAt
-const fixed = (value: number): number => Math.round(value)
-
-function eventsIn(frame: SlowFrame, events: readonly StreamEventAt[]): string {
-  const counts = new Map<string, number>()
-  for (const event of events) if (event.at > frame.startAt && event.at <= frame.endAt) counts.set(event.name, (counts.get(event.name) ?? 0) + 1)
-  if (counts.size === 0) return 'events: none'
-  const sorted = [...counts].sort(([a, one], [b, other]) => other - one || a.localeCompare(b))
-  return `events: ${sorted.map(([name, count]) => `${name} ×${count}`).join(', ')}`
-}
-
-function rendererIn(frame: SlowFrame, longFrames: readonly LongAnimationFrame[] | null): string {
-  if (longFrames === null) return 'renderer: long animation frames not measured'
-  const inFrame = longFrames.filter((each) => overlaps(frame, each.startAt, each.ms)).sort((a, b) => a.startAt - b.startAt)
-  if (inFrame.length === 0) return 'renderer: no long animation frame'
-  const one = (each: LongAnimationFrame): string => {
-    const scripts = [...each.scripts].sort((a, b) => b.ms - a.ms).slice(0, 3)
-    const named = scripts.length === 0 ? 'no script' : `scripts ${scripts.map((script) => `${script.invoker} ${fixed(script.ms)} ms at ${script.source || script.type}`).join(', ')}`
-    return `a long animation frame of ${fixed(each.ms)} ms (blocking ${fixed(each.blockingMs)} ms, render ${fixed(each.renderMs)} ms, style and layout ${fixed(each.styleAndLayoutMs)} ms), ${named}`
-  }
-  return `renderer: ${inFrame.map(one).join('; ')}`
-}
-
-function mainIn(frame: SlowFrame, blocks: readonly MainBlock[]): string {
-  const inFrame = blocks.filter((block) => overlaps(frame, block.at, block.ms)).sort((a, b) => a.at - b.at)
-  if (inFrame.length === 0) return 'main: no block over 200 ms'
-  return `main: ${inFrame.map((block) => `a block of ${block.ms} ms, ${block.label}`).join('; ')}`
-}
-
-/** One line per slow frame, in the order of time: its part, length and time, and what came in it. */
-export function slowFrameLines(
-  frames: readonly SlowFrame[],
-  seen: { events: readonly StreamEventAt[]; longFrames: readonly LongAnimationFrame[] | null; mainBlocks: readonly MainBlock[] },
-): string[] {
-  return [...frames]
-    .sort((a, b) => a.startAt - b.startAt)
-    .map((frame) => `[frames] slow frame of ${round(frame.ms)} ms in part ${frame.part} at ${new Date(frame.startAt).toISOString()}: ${eventsIn(frame, seen.events)}; ${rendererIn(frame, seen.longFrames)}; ${mainIn(frame, seen.mainBlocks)}`)
-}
-```
-
-- Что делает: для каждого медленного кадра считает события в нём по имени и называет long animation frame-ы renderer-а и
-  блоки main, которые с ним пересекаются, в порядке времени. Пустой случай назван словами: «no long animation frame»
-  значит, что поток renderer-а был свободен.
-- Почему здесь: Ticket называет `test/e2e/frame-budget.ts` для судьи кадров. Чистая функция здесь проверяется unit
-  test-ом без Playwright, как остальной код файла.
-- Без него: записанные данные пришлось бы разбирать по сырым массивам в логе.
-- Требование: [Что строить, пункт 1](../issues/214-red-main-frame-budget-длинный-кадр-при-стриминге.md#что-строить)
-- Риски и пробелы test-ов: границы пересечения проверены mutant-ами (событие на конце кадра, запись, начатая до кадра).
-  Блоки main короче 200 ms watchdog не пишет, и строка их не покажет.
-
-## 6. Печать после streaming run-а и до вердикта
-
-Code: `test/e2e/frame-budget.spec.ts:378-386` · key lines: 381,382,384,386
-
-```ts
-    const stats = frameStats(intervals)
-    console.info(frameLine(FRAMES_SCENARIO, stats, durationMs))
-    // What came in each slow frame. The watchdog writes a block at its next tick: one tick more, and its log has them all.
-    const { events, longFrames } = await window.evaluate(seenInWindow)
-    const sent = await measured.evaluate(sentInMain)
-    const seen = { events: [...events, ...sent], longFrames }
-    await delay(WATCHDOG_TICK_MS + 100)
-    const slow = parts.flatMap((part) => part.slow.map((frame) => ({ part: part.name, ...frame })))
-    for (const line of slowFrameLines(slow, { ...seen, mainBlocks: await mainBlocks(user.dataDir) })) console.info(line)
-```
-
-- Что делает: останавливает запись в окне и в main, складывает события обеих сторон, ждёт один tick watchdog-а (1 s),
-  читает его лог из data folder fixture и печатает строки до `expect`, так что красный run их тоже покажет.
-- Почему здесь: watchdog пишет блок на следующем tick-е (`src/main/perf/watchdog.ts`), поэтому без паузы последний блок мог
-  не попасть в лог.
-- Без него: строки печатались бы только у зелёного run-а или без блоков main.
-- Требование: [Что строить, пункт 3](../issues/214-red-main-frame-budget-длинный-кадр-при-стриминге.md#что-строить)
-- Риски и пробелы test-ов: пауза добавляет около 1.1 s к test-у. Timeout test-а (300 s) и бюджет 200 ms не менялись.
-
-## 7. Что сознательно не меняли
-
-Бюджет 200 ms, судья кадров, timeout-ы test-а и `test/perf/known/frames/`. Код renderer-а тоже не менялся: по чтению кода и
-замеру в Node причина не доказана, и исправление вслепую могло бы скрыть её от следующего CI run.
-
-## 8. Как проверено
-
-- `node scripts/vitest-electron.mjs test/unit/frame-budget.test.ts` — exit 0, 36 test-ов. Новые test-ы были красными до
-  кода: 10 в первом раунде, 7 в раунде review.
-- `pnpm typecheck` — exit 0; `pnpm lint` — exit 0.
-- Шесть mutant-ов `test/e2e/frame-budget.ts` первого раунда, каждый красный (exit 1): событие на конце кадра не
-  считается; пересечение без длины записи; четыре script-а вместо трёх; `agent.event` без типа; render считается от
-  начала кадра; watch не отписывается.
-- Шесть mutant-ов раунда review, каждый красный (exit 1): нет вызова `observe`; нет `takeRecords`; main записывает и
-  `agent.event`; `sentInMain` не возвращает `send`; обёртка не передаёт событие дальше; `observe` без поддержки типа.
-- e2e и приложение локально не запускались (запрет brief-а).
+- `node scripts/vitest-electron.mjs test/unit/frame-budget.test.ts` — exit 0, 53 test-а; с каждым из пяти мутантов — exit 1.
+- `pnpm typecheck`, `pnpm lint`, `gate fast` — exit 0.
 
 ## Проверить себя
 
-1. Медленный кадр напечатан с «renderer: no long animation frame». Что это говорит о причине?
-   - Ответ: поток renderer-а в этом кадре не был занят долгой задачей, кадр ждал другой процесс (main или GPU), и смотреть надо
-   на часть строки «main».
-   - Строки: `test/e2e/frame-budget.ts:234-235`
-2. Почему перед чтением лога watchdog-а test ждёт `WATCHDOG_TICK_MS + 100`?
-   - Ответ: watchdog записывает блок не сразу, а на следующем своём tick-е; без паузы блок в конце run-а мог не попасть в лог.
-   - Строки: `test/e2e/frame-budget.spec.ts:380-384`
-3. Почему `watchInWindow` не может вызвать `overlaps` или другую функцию модуля?
-   - Ответ: Playwright отправляет функцию в окно её текстом; имена вне её тела там не определены, и вызов упадёт.
-   - Строки: `test/e2e/frame-budget.ts:300-314`
+1. Почему запись кадров идёт через `Runtime.evaluate` сессии DevTools, а не через `window.evaluate`?
+   Answer: trace приложения снимает весь DOM вокруг `window.evaluate` и `waitForFunction`; снимок после старта и перед
+   остановкой ложился внутрь измеряемого окна, а вокруг команды DevTools-сессии trace ничего не снимает.
+   Lines: `test/e2e/frame-budget.ts:412-414`
+2. Почему ожидание конца turn-а тоже пришлось заменить?
+   Answer: снимок после `waitForFunction(done)` приходился ровно на конец turn-а, внутрь последней части, и был кадром
+   233.7 ms, на котором упал retry.
+   Lines: `test/e2e/frame-budget.spec.ts:407-408`
+3. Почему между двумя чтениями времени вокруг `Profiler.start` не должно быть других вызовов?
+   Answer: начало profile-а кладётся на середину промежутка; любой вызов между чтениями (тем более со снимком DOM) раздувает
+   промежуток и сдвигает profile относительно кадров.
+   Lines: `test/e2e/frame-budget.ts:432-435`
 
-## 9. Что нашёл review и что осталось
+## 8. Что нашёл review и что осталось
 
-> VERIFIED
+> VERIFIED: NARROW round 2 — the frame recorder and the turn-end wait go through the window's own DevTools session, so Playwright's trace takes no DOM snapshot inside a measured window; the profile is aligned on Profiler.start
 >
-> Round 2 (delta 5b4b3162c..862aef219). The med finding of round 1 is fixed: the fake observer (`test/unit/frame-budget.test.ts:347`) delivers entries only after `observe({ type: 'long-animation-frame' })`; mutant "no observe" → 3 of 36 red. `takeRecords()` before `disconnect()` has its own test. The main-side wrapper passes `this` and every argument on (`test/e2e/frame-budget.ts:355`), wraps only the measured window (`test/e2e/frame-budget.spec.ts:315`), sees every event (all go through `emit`, `src/main/ipc/index.ts:221`), adds only `startsWith` + `push` per send, and `sentInMain` restores the original `send`; mutant "send not restored" is red. The window listens only to `agent.event`, so no payload is copied per channel in the renderer.
+> Head f5cbff2a6, narrow re-review of round 1 (REJECTED: the failing 233.7 ms frame was the trace's DOM snapshot inside the measured window; the profile was aligned ~+260 ms off). This PR is the fix forward of the red main.
 >
-> Not blocking (low):
-> - `test/unit/frame-budget.test.ts:470` — the fake `webContents.send` keeps only the channel name: mutants "payload dropped" and "`this` dropped" survive the unit tests (the macOS e2e would catch both).
+> Fixed:
+> 1. Inside the measured windows only DevTools-session commands and the main-process app.evaluate remain; in playwright-core 1.63.0 CDPSession.send and ElectronApplication.evaluateExpression take no snapshot (coreBundle.js:4324, :4120), and _captureSnapshot returns at once for a call with no page (:25875). screenshot, dblclick and expect are outside the windows. returnByValue and awaitPromise are passed right; exceptionDetails becomes a thrown error; the wait keeps 100 ms polls and ms(120_000) and throws on failure. Only fixed strings and JSON.stringify(SLOW_FRAME_MS) are evaluated.
+> 2. startAt is the middle of the reads right before and after Profiler.start, error half their difference — correct.
+> Budget, expectations and timeouts are unchanged. The «Итог» numbers match both red logs (254.2, 248.3, 233.6, 147.8, 235.2, 229.6, 216.3, 214.8 ms); the snapshot match on the rerun is stated as a hypothesis; the 254.2/248.3 ms frames of attempt 1 (render outside JS) and the 216.3 ms frame with turn-end events stay open.
 >
-> Lens spec (round 1): VERIFIED — item 1 measurement present; budget 200 ms, timeouts and the judge unchanged.
+> Low (not blocking):
+> - test/e2e/frame-budget.spec.ts:131 — the DevTools session (cdpOf) is no longer detached; launched.close() ends it with the app. Fix: detach in finally.
+> - test/e2e/frame-budget.ts:357 — dropping `await sleep(pollMs)` survives (unit tests pass pollMs: 0); and Runtime.evaluate has no timeout of its own — a hung renderer now meets the 300 s test timeout with another message instead of waitForFunction's 120 s.
 >
-> Commands: `node scripts/vitest-electron.mjs test/unit/frame-budget.test.ts` — exit 0, 36/36; `pnpm typecheck` — exit 0; eslint on 3 files — exit 0.
+> Commands: vitest frame-budget.test.ts 53 passed EXIT=0; pnpm typecheck EXIT=0; pnpm lint EXIT=0; mutants: no throw on exceptionDetails — killed; no stop on a failed wait — killed; no sleep(pollMs) — survives. Not verified: the e2e itself (CI on the head proves it).
 >
-> Review depth: medium — the ticket
-> Review tokens: 111997
+> Review depth: medium — ticket header (narrow round 2)
+> Review tokens: 100 902
 
-Code: `test/unit/frame-budget.test.ts:347-347` · key lines: 347
+Code: `test/e2e/frame-budget.spec.ts:131-131` · key lines: 131
 
 ```ts
-          return {
+async function cdpOf(window: Page): Promise<WindowCdp> {
 ```
 
-Code: `test/e2e/frame-budget.ts:355-355` · key lines: 355
+Code: `test/e2e/frame-budget.ts:357-357` · key lines: 357
 
 ```ts
-    own.call(this, channel, ...args)
-```
-
-Code: `test/e2e/frame-budget.spec.ts:315-315` · key lines: 315
-
-```ts
-    const measured = await app.browserWindow(window)
-```
-
-Code: `src/main/ipc/index.ts:221-221` · key lines: 221
-
-```ts
-  target.send(IPC_CHANNEL_PREFIX + definition.name, parsed.data)
-```
-
-Code: `test/unit/frame-budget.test.ts:470-470` · key lines: 470
-
-```ts
-    function fakeBrowserWindow() {
+  sleep: (ms: number) => Promise<void> = (ms) => new Promise((done) => setTimeout(done, ms)),
 ```

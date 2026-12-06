@@ -11,6 +11,7 @@ import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import type { IpcMainInvokeEvent } from 'electron'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import type { RestartMark } from '../../src/main/agent/continuity'
 import { fakeQueryFactory } from '../../src/main/agent/fake-query'
 import { NodeSessions, type NodeSessionsDeps } from '../../src/main/agent/node-sessions'
 import { Orchestrators } from '../../src/main/agent/orchestrator'
@@ -79,6 +80,8 @@ function harness(options: { script?: string | ((request: QueryRequest) => string
   const claude: Claude = options.claude ?? { live: [], history: [] }
   const broadcast: AgentEventEnvelope[] = []
   const published: SessionNodeView[] = []
+  /** Events and views in the order main sent them: `event:<type>` (`event:state:<state>`), `view:<state>`. */
+  const order: string[] = []
   const settings = new SessionSettingsStore((projectId) => join(scratch, 'data', projectId))
   const sessions = new NodeSessions({
     layout,
@@ -87,8 +90,14 @@ function harness(options: { script?: string | ((request: QueryRequest) => string
     settings,
     claude: () => Promise.resolve(claude),
     isDirectory: async (path) => (await stat(path).catch(() => null))?.isDirectory() === true,
-    broadcast: (sessionId, event) => broadcast.push({ sessionId, event }),
-    publish: (view) => published.push(view),
+    broadcast: (sessionId, event) => {
+      broadcast.push({ sessionId, event })
+      order.push(event.type === 'state' ? `event:state:${event.state}` : `event:${event.type}`)
+    },
+    publish: (view) => {
+      published.push(view)
+      order.push(`view:${view.state}`)
+    },
     ...(options.narrator === undefined ? {} : { narrator: options.narrator }),
   })
   const nodes = (): LayoutNode[] => layout.get(PROJECT).layout.nodes
@@ -103,7 +112,7 @@ function harness(options: { script?: string | ((request: QueryRequest) => string
     return found
   }
   const until = (nodeId: string, state: SessionNodeView['state']) => vi.waitFor(() => expect(view(nodeId).state).toBe(state), { timeout: ms(2000) })
-  return { layout, registry, requests, claude, broadcast, published, settings, sessions, nodes, node, view, until }
+  return { layout, registry, requests, claude, broadcast, published, order, settings, sessions, nodes, node, view, until }
 }
 
 /** A read-only Node of ticket 14 for a Session started in a terminal. */
@@ -382,6 +391,60 @@ describe('Starts that overlap, and a start that fails', () => {
     expect(view).toMatchObject({ state: 'closed', error: 'Claude Code is not installed' })
     expect(published.at(-1)).toStrictEqual(view)
     expect(() => sessions.close(view?.nodeId ?? '')).toThrow(/No live Session/)
+  })
+})
+
+describe('the views main sends (worfy-polish ticket 217)', () => {
+  /** How many events `event` of `order` main sent a view for: the view goes out just before its event. */
+  const viewsAt = (order: readonly string[], event: string): number => order.filter((entry, index) => entry === event && order[index - 1]?.startsWith('view:') === true).length
+  /** A mark of a restart that cut the Node's Session off, at `at`. */
+  const mark = (at: number): RestartMark => ({
+    at,
+    reason: 'The Session was in a turn',
+    sessionId: FINISHED,
+    delivery: { text: null, queue: { items: [], paused: false, lostImages: 0 }, before: [], after: [] },
+  })
+
+  it('a turn of text deltas sends no view for its deltas, text or result, and one for each change of state', async () => {
+    const h = harness()
+    const created = h.sessions.create(PROJECT)
+    await h.until(created.nodeId, 'idle')
+    const from = h.order.length
+    const sent = h.published.length
+    h.registry.get(h.view(created.nodeId).sessionId).send('hello')
+    await vi.waitFor(() => expect(h.order.slice(from)).toContain('event:state:idle'), { timeout: ms(2000) })
+    const turn = h.order.slice(from)
+    expect(turn.filter((entry) => entry === 'event:delta')).toHaveLength(2)
+    for (const quiet of ['event:prompt', 'event:delta', 'event:text', 'event:hook', 'event:result']) expect(viewsAt(turn, quiet), quiet).toBe(0)
+    expect(viewsAt(turn, 'event:state:busy')).toBe(1)
+    expect(viewsAt(turn, 'event:state:idle')).toBe(1)
+    // busy, then the SDK session and model of system/init, then idle.
+    const views = h.published.slice(sent)
+    expect(views.map((view) => view.state)).toStrictEqual(['busy', 'busy', 'idle'])
+    expect(views[1]).toMatchObject({ sdkSessionId: expect.any(String), model: 'claude-haiku-4-5-20251001' })
+    // The version grows with each view sent, and `sessions.views` answers the last one sent.
+    const versions = h.published.map((view) => view.version)
+    expect(versions).toStrictEqual([...versions].sort((a, b) => a - b))
+    expect(new Set(versions).size).toBe(versions.length)
+    expect(h.view(created.nodeId)).toStrictEqual(h.published.at(-1))
+  })
+
+  it('a restart mark goes out at once; the same mark again sends nothing, another one sends its view', async () => {
+    const h = harness()
+    const created = h.sessions.create(PROJECT)
+    await h.until(created.nodeId, 'idle')
+    h.sessions.close(created.nodeId)
+    await h.until(created.nodeId, 'closed')
+    const sent = h.published.length
+    h.sessions.interrupted(PROJECT, created.nodeId, mark(1000))
+    expect(h.published.slice(sent).map((view) => view.restart)).toStrictEqual([{ at: 1000, reason: 'The Session was in a turn' }])
+    h.sessions.interrupted(PROJECT, created.nodeId, mark(1000))
+    expect(h.published).toHaveLength(sent + 1)
+    // `sessions.views` answers the view the windows have, with its version.
+    expect(h.view(created.nodeId)).toStrictEqual(h.published.at(-1))
+    h.sessions.interrupted(PROJECT, created.nodeId, mark(2000))
+    expect(h.published.slice(sent).map((view) => view.restart?.at)).toStrictEqual([1000, 2000])
+    expect(h.view(created.nodeId)).toStrictEqual(h.published.at(-1))
   })
 })
 

@@ -70,7 +70,7 @@ function Action({ label, title, run, testId, primary = false, write = true, disa
   const readOnly = useReadOnly()
   const props = write ? writeAction(readOnly, run, title) : { onClick: run, title }
   return (
-    <button type="button" className={`w-needs-you__action${primary ? ' w-needs-you__action--primary' : ''}`} data-testid={testId} disabled={disabled && readOnly === null} {...props}>
+    <button type="button" className={`w-link w-needs-you__action${primary ? ' w-needs-you__action--primary' : ''}`} data-testid={testId} disabled={disabled && readOnly === null} {...props}>
       {label}
     </button>
   )

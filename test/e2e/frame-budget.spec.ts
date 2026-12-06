@@ -1,15 +1,19 @@
 import { spawn, type ChildProcess } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { chmodSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { readFile, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { basename, join } from 'node:path'
-import { expect, test, type ElectronApplication, type Page } from '@playwright/test'
+import { fileURLToPath } from 'node:url'
+import { expect, test, type CDPSession, type ElectronApplication, type Page } from '@playwright/test'
 import { blockLogFiles, parseBlockLine, WATCHDOG_TICK_MS } from '../../src/main/perf/watchdog'
 import { machineSpeedMs, medianOf, readKnown } from '../contract/perf/budget'
 import { startStreaming, writeHeavyUser, type HeavyUser, type Streaming } from '../contract/perf/heavy-user'
 import { catScript } from '../harness-node'
 import {
+  cdpEvaluate,
+  CPU_SAMPLE_MS,
+  cpuInMain,
   FRAMES_KNOWN_DIR,
   FRAMES_SCENARIO,
   FRAMES_SUBAGENTS,
@@ -17,19 +21,31 @@ import {
   frameLine,
   frameNoiseDecision,
   frameStats,
+  gpuStatusLine,
   judgeFrames,
   NOISE_WINDOWS,
   onTimeMs,
+  PROFILE_SAMPLE_US,
+  profilesAttempt,
   RECORDED_FRAME_NOISE,
+  recordFramesIn,
+  rendererCode,
   sentInMain,
   seenInWindow,
   SLOW_FRAME_MS,
   slowFrameLines,
+  sourceReader,
+  startProfileAt,
   streamingScript,
+  waitInWindow,
+  watchCpuInMain,
   watchInWindow,
   watchSentInMain,
+  type CdpSend,
   type FrameStats,
+  type InWindow,
   type MainBlock,
+  type ProfileSeen,
   type SlowFrame,
 } from './frame-budget'
 import { canvasReady, launchApp } from './helpers'
@@ -64,7 +80,13 @@ import { ms } from '../time-scale'
 // to its saved numbers plus the noise margin.
 //
 // Each frame of the streaming run from SLOW_FRAME_MS on is printed with what came in it (worfy-polish ticket 214): the
-// window's events, the renderer's long animation frames and main's blocks over 200 ms (frame-budget.ts, slowFrameLines).
+// window's events, the renderer's long animation frames, main's blocks over 200 ms and the CPU each kind of process
+// (main, renderer, GPU) used around it, with one line of Chromium's GPU feature status (frame-budget.ts, slowFrameLines,
+// gpuStatusLine). The red run 47560449178 showed slow frames whose renderer thread ran no task over 50 ms and no script:
+// the CPU around them says which process the frame waited for. Run 47569579016 showed the renderer busy at the end of a
+// Session's turn with no script named, so on a retry a CPU profile of the window's JavaScript thread runs while it
+// streams, and each slow frame also tells the functions its samples ran and the entries of worfy's code they began in
+// (jsIn). The first attempt runs without it (profilesAttempt): its sampling cost is not measured.
 //
 // It runs on macOS, where CI measured the budget: on the macos-e2e runner and under `pnpm test:frames`
 // (frameBudgetMode), which checks the 16 ms part on any machine.
@@ -86,11 +108,6 @@ const FULL = frameBudgetMode(process.env) === 'full'
 test.skip(process.platform !== 'darwin' && !FULL, 'the frame budget is measured on macOS (the macos-e2e runner); pnpm test:frames measures it anywhere')
 
 type Bridge = { invoke(channel: string, input?: unknown): Promise<{ ok: boolean; value?: unknown; error?: string }>; on(channel: string, listener: (payload: unknown) => void): void }
-type FramesPage = {
-  requestAnimationFrame(callback: (now: number) => void): number
-  performance: { timeOrigin: number; now(): number }
-  __worfyFrames?: { intervals: number[]; slow: Omit<SlowFrame, 'part'>[]; on: boolean }
-}
 type StreamPage = { worfy: Bridge; __worfyStream?: { sessionId: string; deltas: number; done: boolean } }
 type ReleaseMain = { worfyFakeRelease?: (name: string) => void; __worfyFramesRelease?: ReturnType<typeof setInterval> }
 
@@ -104,46 +121,21 @@ test.afterEach(async () => {
 
 const delay = (msecs: number): Promise<void> => new Promise((done) => setTimeout(done, msecs))
 
-/**
- * The intervals between the window's animation frames while `during` runs, how long it ran, and the frames from
- * SLOW_FRAME_MS on with their epoch times.
- */
-async function recordFrames(window: Page, during: () => Promise<void>): Promise<{ intervals: number[]; slow: Omit<SlowFrame, 'part'>[]; durationMs: number }> {
-  await window.evaluate((slowMs) => {
-    const page = globalThis as unknown as FramesPage
-    const state = { intervals: [] as number[], slow: [] as Omit<SlowFrame, 'part'>[], on: true }
-    page.__worfyFrames = state
-    let last: number | undefined
-    const tick = (now: number): void => {
-      if (!state.on) return
-      if (last !== undefined) {
-        state.intervals.push(now - last)
-        const origin = page.performance.timeOrigin
-        if (now - last >= slowMs) state.slow.push({ startAt: origin + last, endAt: origin + now, ms: now - last })
-      }
-      last = now
-      page.requestAnimationFrame(tick)
-    }
-    page.requestAnimationFrame(tick)
-  }, SLOW_FRAME_MS)
-  const started = Date.now()
-  const stop = (): Promise<{ intervals: number[]; slow: Omit<SlowFrame, 'part'>[] }> =>
-    window.evaluate(() => {
-      const state = (globalThis as unknown as FramesPage).__worfyFrames
-      if (state === undefined) return { intervals: [], slow: [] }
-      state.on = false
-      return { intervals: state.intervals, slow: state.slow }
-    })
-  try {
-    await during()
-  } catch (error) {
-    // Stopped also when `during` failed, so no rAF loop outlives the measure.
-    await stop().catch(() => undefined)
-    throw error
-  }
-  const { intervals, slow } = await stop()
-  return { intervals, slow, durationMs: Date.now() - started }
+/** The window's DevTools session: the measure starts, waits and stops over it, out of reach of the trace's DOM snapshots. */
+interface WindowCdp {
+  session: CDPSession
+  send: CdpSend
+  inWindow: InWindow
 }
+
+async function cdpOf(window: Page): Promise<WindowCdp> {
+  const session = await window.context().newCDPSession(window)
+  const send: CdpSend = (method, params) => session.send(method as never, params as never)
+  return { session, send, inWindow: cdpEvaluate(send) }
+}
+
+/** The window's frames while `during` runs, how long it ran, and the frames from SLOW_FRAME_MS on (frame-budget.ts, recordFramesIn). */
+const recordFrames = (cdp: WindowCdp, during: () => Promise<void>): ReturnType<typeof recordFramesIn> => recordFramesIn(cdp.inWindow, SLOW_FRAME_MS, during)
 
 
 /** main's blocks over 200 ms in the data folder's watchdog log (worfy-perf ticket 03); none when there is no log. */
@@ -154,6 +146,49 @@ async function mainBlocks(dataDir: string): Promise<MainBlock[]> {
     .split('\n')
     .map(parseBlockLine)
     .filter((block) => block !== null)
+}
+
+/**
+ * Starts a CPU profile of the window's JavaScript thread (Chrome DevTools Protocol, Profiler domain; frame-budget.ts,
+ * jsIn) and returns its stop, which answers the profile with the epoch time of its start; null where the profile
+ * failed: the slow frames are told without it. The profile's own clock is not the epoch: its start is put between the
+ * window's times read over the same session right before and right after `Profiler.start` (startProfileAt). Read by
+ * `window.evaluate`, each of those two reads took a trace snapshot too, and the start was known only within ±509 ms.
+ */
+async function profileWindow(cdp: WindowCdp): Promise<() => Promise<Omit<ProfileSeen, 'ownCode' | 'source'> | null>> {
+  try {
+    await cdp.session.send('Profiler.enable')
+    await cdp.session.send('Profiler.setSamplingInterval', { interval: PROFILE_SAMPLE_US })
+    const { startAt, withinMs } = await startProfileAt(cdp.send)
+    console.info(`[frames] js profile: sampled every ${PROFILE_SAMPLE_US / 1000} ms, its start known within ±${Math.ceil(withinMs)} ms`)
+    let stopped = false
+    return async () => {
+      if (stopped) return null
+      stopped = true
+      try {
+        const { profile } = await cdp.session.send('Profiler.stop')
+        return { profile, startAt }
+      } catch (error) {
+        console.info(`[frames] js profile: not recorded (${error instanceof Error ? error.message : String(error)})`)
+        return null
+      }
+    }
+  } catch (error) {
+    console.info(`[frames] js profile: not recorded (${error instanceof Error ? error.message : String(error)})`)
+    // A profile that started runs on until stopped: it would sample the rest of the test. Stopping one that did not start only fails.
+    await cdp.session.send('Profiler.stop').catch(() => undefined)
+    return () => Promise.resolve(null)
+  }
+}
+
+/** The text of a file the window loaded from disk (the built bundle), by its URL; null for any other URL or an unreadable file. */
+function readLoaded(url: string): string | null {
+  if (!url.startsWith('file:')) return null
+  try {
+    return readFileSync(fileURLToPath(url), 'utf8')
+  } catch {
+    return null
+  }
 }
 
 /** The Project id worfy gives a folder (src/main/projects/store.ts, projectId). */
@@ -246,8 +281,9 @@ test('renderer frames while a Session streams on the heavy-user fixture: p95, p9
     const launched = await launchApp({ env: { WORFY_DATA_DIR: dataDir } })
     try {
       await canvasReady(launched, { size: WINDOW_SIZE, timeout: ms(30_000) })
+      const cdp = await cdpOf(launched.window)
       for (let run = 1; run <= NOISE_WINDOWS; run++) {
-        const { intervals, durationMs } = await recordFrames(launched.window, () => delay(EMPTY_WINDOW_MS))
+        const { intervals, durationMs } = await recordFrames(cdp, () => delay(EMPTY_WINDOW_MS))
         const stats = frameStats(intervals)
         empty.push(stats)
         emptyIntervals.push(...intervals)
@@ -288,9 +324,11 @@ test('renderer frames while a Session streams on the heavy-user fixture: p95, p9
   const launched = await launchApp({ env: { WORFY_DATA_DIR: user.dataDir, WORFY_CLAUDE_HOME: user.claudeHome, WORFY_AGENT_SCRIPTS: scripts, WORFY_AGENT_SCRIPT: SCRIPT } })
   let writer: Streaming | undefined
   let stopReleases: (() => Promise<void>) | undefined
+  let stopProfile: Awaited<ReturnType<typeof profileWindow>> | undefined
   try {
     const { app, window } = launched
     await canvasReady(launched, { size: WINDOW_SIZE, visible: [window.getByTestId('orchestrator-node')], timeout: ms(60_000) })
+    const cdp = await cdpOf(window)
     await window.locator(`[data-testid="session-node"][data-session-id="${user.session.id}"]`).waitFor({ state: 'visible', timeout: ms(120_000) })
     await window.locator('[data-testid="subagent-node"][data-status="running"]').first().waitFor({ state: 'visible', timeout: ms(120_000) })
     const orchestrator = await orchestratorOf(window)
@@ -314,12 +352,16 @@ test('renderer frames while a Session streams on the heavy-user fixture: p95, p9
     await window.evaluate(watchInWindow)
     const measured = await app.browserWindow(window)
     await measured.evaluate(watchSentInMain)
+    await app.evaluate(watchCpuInMain, CPU_SAMPLE_MS)
+    // Only a retry samples the renderer (profilesAttempt): the first attempt is measured as the empty Canvas was, clean.
+    if (profilesAttempt(test.info().retry)) stopProfile = await profileWindow(cdp)
+    else console.info('[frames] js profile: not on the first attempt; a retry records it')
 
     writer = startStreaming(user)
     const parts: { name: string; intervals: number[]; slow: Omit<SlowFrame, 'part'>[]; durationMs: number }[] = []
     /** One part of the streaming run: the releases go on while `during` runs and stop after it, out of the measure. */
     const measurePart = async (name: string, during: () => Promise<void>): Promise<void> => {
-      const part = await recordFrames(window, async () => {
+      const part = await recordFrames(cdp, async () => {
         stopReleases = await releaseDeltas(app)
         await during()
       })
@@ -363,7 +405,7 @@ test('renderer frames while a Session streams on the heavy-user fixture: p95, p9
     await expect(card.getByTestId('ticket-agent-line')).toBeVisible({ timeout: ms(30_000) })
     console.info(`[frames] on screen at the shipped Ticket: ${await window.getByTestId('ticket-node').count()} Ticket cards, ${await window.getByTestId('session-node-line').count()} Session Node lines`)
     await measurePart('ticket', async () => {
-      await window.waitForFunction(() => (globalThis as unknown as StreamPage).__worfyStream?.done === true, undefined, { polling: 100, timeout: ms(120_000) })
+      await waitInWindow(cdp.inWindow, 'globalThis.__worfyStream?.done === true', { pollMs: 100, timeoutMs: ms(120_000) })
     })
     const intervals = parts.flatMap((part) => part.intervals)
     const durationMs = parts.reduce((sum, part) => sum + part.durationMs, 0)
@@ -380,7 +422,16 @@ test('renderer frames while a Session streams on the heavy-user fixture: p95, p9
     // What came in each slow frame. The watchdog writes a block at its next tick: one tick more, and its log has them all.
     const { events, longFrames } = await window.evaluate(seenInWindow)
     const sent = await measured.evaluate(sentInMain)
-    const seen = { events: [...events, ...sent], longFrames }
+    const { samples: cpu, gpu } = await app.evaluate(cpuInMain)
+    const profiled = stopProfile === undefined ? null : await stopProfile()
+    // The whole profile goes with the test's output (CI keeps it with a failed run): the lines name five functions of
+    // a slow frame, DevTools (Performance, Load profile) opens all of it. Epoch of its start: the line below.
+    if (profiled !== null) {
+      writeFileSync(test.info().outputPath('renderer.cpuprofile'), JSON.stringify(profiled.profile))
+      console.info(`[frames] js profile: renderer.cpuprofile in the test's output, started at ${new Date(profiled.startAt).toISOString()}`)
+    }
+    console.info(gpuStatusLine(gpu))
+    const seen = { events: [...events, ...sent], longFrames, cpu, ...(profiled === null ? {} : { js: { ...profiled, ownCode: rendererCode, source: sourceReader(readLoaded) } }) }
     await delay(WATCHDOG_TICK_MS + 100)
     const slow = parts.flatMap((part) => part.slow.map((frame) => ({ part: part.name, ...frame })))
     for (const line of slowFrameLines(slow, { ...seen, mainBlocks: await mainBlocks(user.dataDir) })) console.info(line)
@@ -393,6 +444,7 @@ test('renderer frames while a Session streams on the heavy-user fixture: p95, p9
     expect(verdict.failures, 'the frame budget while a Session streams').toEqual([])
   } finally {
     await stopReleases?.().catch(() => undefined)
+    await stopProfile?.().catch(() => undefined)
     await writer?.stop()
     await launched.close()
   }

@@ -60,7 +60,11 @@ import type { PrInboxComment, PrInboxSnapshot } from '../../shared/ipc/pr-inbox'
 import { redactSecrets } from '../../shared/terminal-ai/redact'
 import type { WorkflowModel } from '../../shared/workflow/types'
 import type { AssistantProposal } from '../../shared/assistant/proposals'
+import { changedFields, consentChanges, needsAcceptLine, scheduleChangeRows, type ScheduleChangeFields } from '../../shared/assistant/schedule-proposal'
 import { dutyChangeProblems } from '../../shared/assistant/settings-change'
+import { NEXT_RUNS } from '../../shared/ipc/schedules'
+import { describeRule, nextOccurrences, parseRule, type RecurrenceRule } from '../../shared/schedules/recurrence'
+import { pauseReasonText, scheduleFieldsSchema, type Schedule, type ScheduledRun, type ScheduleState } from '../../shared/schedules/schedule'
 import type { ActionJournal } from '../assistant/actions/journal'
 import type { ProposalBook } from '../assistant/proposals/book'
 import { FeaturePageMissing, readFeaturePage, searchFeaturePages, type FeaturePageFile } from '../assistant/help/feature-pages'
@@ -213,6 +217,19 @@ export interface WorfyAppDeps {
   buildVersion(): string | null
   /** The Assistant's part of its memory file (ticket 10): commitments and the user's answers. */
   memory: Pick<SessionMemory, 'note' | 'forget'>
+  /** The Schedules of this Machine, to read (worfy-schedules ticket 09); absent: the Schedules tools refuse. */
+  schedules?: AppSchedules
+}
+
+/**
+ * The Schedules as the tools read them: only reading functions of the store (src/main/schedules/store.ts). No tool makes,
+ * changes or deletes a Schedule: the person's click on a card does, through the window's own channels.
+ */
+export interface AppSchedules {
+  list(): readonly Schedule[]
+  stateOf(schedule: Schedule): ScheduleState
+  /** The runs of a Schedule, newest first. */
+  history(id: string): readonly ScheduledRun[]
 }
 
 /** A refusal the agent reads; anything else thrown is answered the same way. */
@@ -227,6 +244,14 @@ const RUN_EVENTS_MAX = 40
 const RUN_KEYS: ReadonlySet<string> = new Set(['at', 'kind', 'run', 'project', 'epic'])
 
 const iso = (ms: number): string => new Date(ms).toISOString()
+
+/** `ms` on the wall clock of `timeZone`, `YYYY-MM-DDTHH:MM <timeZone>`: a Schedule's date as its rule names it, so the Assistant repeats it and never converts it. */
+function wallDate(ms: number, timeZone: string): string {
+  const part: Record<string, string> = {}
+  const format = new Intl.DateTimeFormat('en-CA', { timeZone, hourCycle: 'h23', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' })
+  for (const { type, value } of format.formatToParts(ms)) part[type] = value
+  return `${part.year}-${part.month}-${part.day}T${part.hour}:${part.minute} ${timeZone}`
+}
 
 /** Every string of `value` with its secrets hidden; keys and shape as they were. */
 function redacted(value: unknown): unknown {
@@ -427,6 +452,22 @@ function handlers(deps: WorfyAppDeps): Handlers {
   })
   const checkPrepare = (prepare: { projectId: string } | null | undefined): void => {
     if (prepare !== undefined && prepare !== null) ownProject(prepare.projectId, 'A Session is prepared only in a Project of this Machine')
+  }
+
+  const schedulesHere = (): AppSchedules => {
+    if (deps.schedules === undefined) throw new ToolError('The Schedules cannot be read here. Nothing was proposed.')
+    return deps.schedules
+  }
+  /** The rule as main checks it whole (worfy-schedules ticket 02), or the refusal the Assistant reads. */
+  const checkedRule = (rule: unknown): RecurrenceRule => {
+    const parsed = parseRule(rule)
+    if (!parsed.ok) throw new ToolError(`The rule is refused: ${parsed.error}. Nothing was proposed.`)
+    return parsed.rule
+  }
+  /** The next dates of a rule after `after`, counted by main: the Assistant never counts them (the spec, its section on the recurrence rule). */
+  const nextDates = (rule: RecurrenceRule, after: number): string[] => nextOccurrences(rule, after, NEXT_RUNS).map((ms) => wallDate(ms, rule.timeZone))
+  const refuseNoDates = (rule: RecurrenceRule): void => {
+    if (nextOccurrences(rule, deps.now(), 1).length === 0) throw new ToolError('This rule has no dates after now. Nothing was proposed.')
   }
 
   /**
@@ -725,6 +766,96 @@ function handlers(deps: WorfyAppDeps): Handlers {
       }
       return { forgotten: id }
     },
+
+    // worfy-schedules ticket 09: reading; the prompt is text a person or the Assistant wrote, so it comes as data.
+    schedules_list: ({ projectId }) => {
+      const store = schedulesHere()
+      return {
+        schedules: store
+          .list()
+          .filter((schedule) => projectId === undefined || schedule.projectId === projectId)
+          .map((schedule) => {
+            const state = store.stateOf(schedule)
+            return {
+              id: schedule.id,
+              name: schedule.name,
+              projectId: schedule.projectId,
+              vendor: schedule.vendor,
+              model: schedule.model,
+              prompt: outsideText(schedule.prompt, 'schedule'),
+              rule: schedule.rule,
+              when: describeRule(schedule.rule),
+              limits: schedule.limits,
+              state,
+              paused: schedule.paused === null ? null : pauseReasonText(schedule.paused),
+              // As the store counts the next date: one that passed unhandled is not the next one.
+              next: state === 'Active' ? nextDates(schedule.rule, Math.max(schedule.handledUntil, deps.now())) : [],
+              lastRuns: lastRunsOf(store, schedule.id),
+            }
+          }),
+      }
+    },
+
+    // A card of a new Schedule: main checks the fields and counts the dates; only the person's Accept on the card makes it.
+    schedule_propose: ({ title, why, schedule }) => {
+      schedulesHere()
+      ownProject(schedule.projectId, 'A Schedule is proposed only in a Project of this Machine')
+      const rule = checkedRule(schedule.rule)
+      refuseNoDates(rule)
+      const fields = scheduleFieldsSchema.parse({ ...schedule, prompt: redactSecrets(schedule.prompt), rule, limits: schedule.limits ?? 'global', modelAlias: null })
+      const draft = clean({ title, why })
+      const proposal = deps.proposals.create({ title: draft.title, why: draft.why, item: null, prepare: null, schedule: { kind: 'new', fields } })
+      return { proposal: proposalView(proposal), when: describeRule(rule), next: nextDates(rule, deps.now()), accept: 'Nothing is scheduled until the user presses Accept on its card.' }
+    },
+
+    // A card «before → after»: the Schedule stays as it is until the person's click on the card.
+    schedule_change_propose: ({ title, why, id, action, fields }) => {
+      const store = schedulesHere()
+      const schedule = store.list().find((each) => each.id === id)
+      if (schedule === undefined) throw new ToolError(`No schedule ${id}: schedules_list lists them. Nothing was proposed.`)
+      let change: ScheduleChangeFields | undefined
+      if (action === 'edit') {
+        const named: ScheduleChangeFields = {
+          ...fields,
+          ...(fields?.prompt === undefined ? {} : { prompt: redactSecrets(fields.prompt) }),
+          ...(fields?.rule === undefined ? {} : { rule: checkedRule(fields.rule) }),
+        }
+        if (named.projectId !== undefined) ownProject(named.projectId, 'A Schedule moves only to a Project of this Machine')
+        change = changedFields(schedule, named)
+        if (Object.keys(change).length === 0) throw new ToolError('This edit changes nothing: name the fields that change, with their new values. Nothing was proposed.')
+        if (change.rule !== undefined) refuseNoDates(change.rule)
+      } else {
+        if (fields !== undefined) throw new ToolError(`${action} takes no fields. Nothing was proposed.`)
+        if (action === 'pause' && schedule.paused !== null) throw new ToolError(`The schedule ${schedule.name} is already paused. Nothing was proposed.`)
+        if (action === 'resume' && schedule.paused === null) throw new ToolError(`The schedule ${schedule.name} is not paused. Nothing was proposed.`)
+      }
+      const draft = clean({ title, why })
+      const proposal = deps.proposals.create({ title: draft.title, why: draft.why, item: null, prepare: null, schedule: { kind: 'change', scheduleId: id, action, ...(change === undefined ? {} : { fields: change }) } })
+      const names = new Map(deps.projects().map((project) => [project.id, project.name]))
+      const rows = scheduleChangeRows({ ...schedule, state: store.stateOf(schedule) }, { action, ...(change === undefined ? {} : { fields: change }) }, (projectId) => names.get(projectId) ?? projectId)
+      return {
+        proposal: proposalView(proposal),
+        // A prompt is text a person or the Assistant wrote: data, before and after.
+        rows: rows.map((row) => (row.label === 'Prompt' ? { ...row, before: outsideText(row.before, 'schedule'), after: outsideText(row.after, 'schedule') } : row)),
+        needsAccept: change === undefined ? null : needsAcceptLine(consentChanges(schedule, change)),
+        ...(change?.rule === undefined ? {} : { when: describeRule(change.rule), next: nextDates(change.rule, deps.now()) }),
+      }
+    },
+  }
+}
+
+/** The runs of a Schedule the list answers: the newest. */
+const LAST_RUNS = 5
+
+/** The newest runs of a Schedule; a history that cannot be read does not keep the list from the Assistant. */
+function lastRunsOf(store: AppSchedules, id: string): { plannedAt: string; kind: ScheduledRun['kind']; outcome: ScheduledRun['outcome'] }[] {
+  try {
+    return store
+      .history(id)
+      .slice(0, LAST_RUNS)
+      .map((run) => ({ plannedAt: iso(run.plannedAt), kind: run.kind, outcome: run.outcome }))
+  } catch {
+    return []
   }
 }
 
@@ -806,6 +937,7 @@ async function appWorfyAppDeps(): Promise<WorfyAppDeps> {
     { actionJournalFile, actionJournalPath },
     { appSessionMemory },
     { appLinkedWaits },
+    { scheduleStore },
   ] = await Promise.all([
       import('../clock'),
       import('../projects/store'),
@@ -826,6 +958,7 @@ async function appWorfyAppDeps(): Promise<WorfyAppDeps> {
       import('../assistant/actions/journal'),
       import('../assistant/session/app'),
       import('../assistant/window/app'),
+      import('../schedules/store'),
     ])
   const projects = (): { id: string; name: string }[] => projectStore().list().map((project) => ({ id: project.id, name: project.name }))
   return {
@@ -877,6 +1010,8 @@ async function appWorfyAppDeps(): Promise<WorfyAppDeps> {
     // The Assistant's journal of ticket 08: the same file the closed list writes its lines to.
     journal: journalTo(actionJournalFile(actionJournalPath(dataRoot()), appNow)),
     memory: appSessionMemory(),
+    // Only the store's reading functions are handed over: no tool can reach one that writes.
+    schedules: { list: () => scheduleStore().list(), stateOf: (schedule) => scheduleStore().stateOf(schedule), history: (id) => scheduleStore().history(id) },
     ...(await appHelpDeps()),
   }
 }

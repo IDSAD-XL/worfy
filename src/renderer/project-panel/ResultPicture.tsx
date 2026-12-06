@@ -153,7 +153,7 @@ export function CardDetail({ projectId, result, now, actions }: CardDetailProps)
         )}
       </dl>
       <div className="w-in-work__actions">
-        <button type="button" className="w-in-work__action" onClick={() => setMissing(!actions.openCardOnCanvas(open.cardId))}>
+        <button type="button" className="w-link w-in-work__action" onClick={() => setMissing(!actions.openCardOnCanvas(open.cardId))}>
           Open on Canvas
         </button>
       </div>

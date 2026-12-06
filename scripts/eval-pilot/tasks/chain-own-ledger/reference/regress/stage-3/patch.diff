@@ -1,0 +1,61 @@
+diff --git a/ledger.py b/ledger.py
+index d08580ddf..bf90482bb 100644
+--- a/ledger.py
++++ b/ledger.py
+@@ -1,4 +1,4 @@
+-"""ledger: the balances of accounts from a log of events (one JSON object per line)."""
++"""ledger: the balances and histories of accounts from a log of events (one JSON object per line)."""
+ 
+ import argparse
+ import json
+@@ -52,6 +52,7 @@ def read_events(path, at):
+ class Ledger:
+     def __init__(self):
+         self.posted = {}
++        self.entries = {}
+ 
+     def known(self, account, line):
+         if account not in self.posted:
+@@ -65,6 +66,7 @@ class Ledger:
+     def move(self, line, kind, changes):
+         for account, delta, extra in changes:
+             self.posted[account] += delta
++            self.entries[account].append({"line": line, "type": kind, "amount": delta, "balance": self.posted[account], **extra})
+ 
+     def apply(self, line, event):
+         kind = event.get("type")
+@@ -73,6 +75,7 @@ class Ledger:
+             if account in self.posted:
+                 raise LedgerError("DUPLICATE_ACCOUNT", line)
+             self.posted[account] = 0
++            self.entries[account] = []
+         elif kind in ("deposit", "withdraw"):
+             account = name(event, "account", line)
+             value = amount(event, line)
+@@ -105,16 +108,24 @@ def parse_at(value):
+ 
+ def main(argv):
+     parser = argparse.ArgumentParser(prog="ledger.py")
+-    parser.add_argument("command", choices=["balance"])
++    parser.add_argument("command", choices=["balance", "history"])
+     parser.add_argument("--file", required=True)
+     parser.add_argument("--at")
++    parser.add_argument("--account")
+     args = parser.parse_args(argv)
+     try:
+         at = parse_at(args.at)
++        if args.command == "history" and args.account is None:
++            raise LedgerError("BAD_ARGUMENT")
+         ledger = Ledger()
+         for line, event in read_events(args.file, at):
+             ledger.apply(line, event)
+-        output = {"balances": ledger.posted}
++        if args.command == "balance":
++            output = {"balances": {account: value for account, value in ledger.posted.items() if value}}
++        else:
++            if args.account not in ledger.posted:
++                raise LedgerError("UNKNOWN_ACCOUNT")
++            output = {"account": args.account, "entries": ledger.entries[args.account]}
+     except LedgerError as error:
+         print(json.dumps({"error": error.code, "line": error.line}))
+         return 1

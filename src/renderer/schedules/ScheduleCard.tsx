@@ -150,8 +150,11 @@ export function ScheduleCard({ schedule, timeZone, projectName, onEdit, onRemove
   )
 }
 
-/** Asks before a Schedule goes; mounted while it is open, so a refusal shown before does not come back. */
-function DeleteDialog({ schedule, onDelete, onClose }: { schedule: ScheduleView; onDelete: ScheduleCardProps['onDelete']; onClose: () => void }) {
+/**
+ * Asks before a Schedule goes; mounted while it is open, so a refusal shown before does not come back. The card of a
+ * deletion the Assistant proposed asks the same (worfy-schedules ticket 09; Q9): `onDeleted` after main deleted it.
+ */
+export function DeleteDialog({ schedule, onDelete, onClose, onDeleted }: { schedule: ScheduleView; onDelete: ScheduleCardProps['onDelete']; onClose: () => void; onDeleted?: () => void }) {
   const titleId = useId()
   const { pending, refused, ask } = useAsk()
   const close = (): void => {
@@ -160,7 +163,9 @@ function DeleteDialog({ schedule, onDelete, onClose }: { schedule: ScheduleView;
   }
   const remove = async (): Promise<void> => {
     onDelete(schedule.id)
-    if (await ask('schedules.delete', schedule.id)) onClose()
+    if (!(await ask('schedules.delete', schedule.id))) return
+    onDeleted?.()
+    onClose()
   }
   return (
     <Dialog open onClose={close} labelledBy={titleId} className="w-sch-dialog" initialFocus={(dialog) => dialog.querySelector('button')}>

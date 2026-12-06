@@ -1,0 +1,114 @@
+diff --git a/ledger.py b/ledger.py
+new file mode 100644
+index 000000000..405c720e9
+--- /dev/null
++++ b/ledger.py
+@@ -0,0 +1,101 @@
++"""ledger: the balances of accounts from a log of events (one JSON object per line)."""
++
++import argparse
++import json
++import sys
++
++
++class LedgerError(Exception):
++    def __init__(self, code, line=None):
++        super().__init__(code)
++        self.code = code
++        self.line = line
++
++
++def name(event, key, line):
++    value = event.get(key)
++    if not isinstance(value, str) or not value:
++        raise LedgerError("BAD_EVENT", line)
++    return value
++
++
++def amount(event, line):
++    value = event.get("amount")
++    if isinstance(value, bool) or not isinstance(value, int) or value <= 0:
++        raise LedgerError("BAD_EVENT", line)
++    return value
++
++
++def read_events(path):
++    """The events of the log as (line number, object), one at a time."""
++    try:
++        with open(path, encoding="utf-8") as file:
++            lines = file.read().split("\n")
++    except OSError:
++        raise LedgerError("FILE_NOT_FOUND") from None
++    for number, raw in enumerate(lines, 1):
++        if not raw.strip():
++            continue
++        try:
++            event = json.loads(raw)
++        except ValueError:
++            raise LedgerError("BAD_EVENT", number) from None
++        if not isinstance(event, dict):
++            raise LedgerError("BAD_EVENT", number)
++        yield number, event
++
++
++class Ledger:
++    def __init__(self):
++        self.posted = {}
++
++    def known(self, account, line):
++        if account not in self.posted:
++            raise LedgerError("UNKNOWN_ACCOUNT", line)
++
++    def funds(self, changes, line):
++        for account, delta, _ in changes:
++            if delta < 0 and self.posted[account] + delta < 0:
++                raise LedgerError("INSUFFICIENT_FUNDS", line)
++
++    def move(self, line, kind, changes):
++        for account, delta, extra in changes:
++            self.posted[account] += delta
++
++    def apply(self, line, event):
++        kind = event.get("type")
++        if kind == "open":
++            account = name(event, "account", line)
++            if account in self.posted:
++                raise LedgerError("DUPLICATE_ACCOUNT", line)
++            self.posted[account] = 0
++        elif kind in ("deposit", "withdraw"):
++            account = name(event, "account", line)
++            value = amount(event, line)
++            self.known(account, line)
++            changes = [(account, value if kind == "deposit" else -value, {})]
++            self.funds(changes, line)
++            self.move(line, kind, changes)
++        else:
++            raise LedgerError("BAD_EVENT", line)
++
++
++def main(argv):
++    parser = argparse.ArgumentParser(prog="ledger.py")
++    parser.add_argument("command", choices=["balance"])
++    parser.add_argument("--file", required=True)
++    args = parser.parse_args(argv)
++    try:
++        ledger = Ledger()
++        for line, event in read_events(args.file):
++            ledger.apply(line, event)
++        output = {"balances": ledger.posted}
++    except LedgerError as error:
++        print(json.dumps({"error": error.code, "line": error.line}))
++        return 1
++    print(json.dumps(output))
++    return 0
++
++
++if __name__ == "__main__":
++    sys.exit(main(sys.argv[1:]))
+diff --git a/requirements.txt b/requirements.txt
+new file mode 100644
+index 000000000..cc3035db7
+--- /dev/null
++++ b/requirements.txt
+@@ -0,0 +1 @@
++# the standard library is enough

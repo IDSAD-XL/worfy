@@ -1,0 +1,46 @@
+diff --git a/ledger.py b/ledger.py
+index bc81fe44d..0e12fccc9 100644
+--- a/ledger.py
++++ b/ledger.py
+@@ -54,6 +54,8 @@ class Ledger:
+         self.posted = {}
+         self.entries = {}
+         self.holds = {}
++        self.movements = {}
++        self.reversed = set()
+ 
+     def available(self, account):
+         held = sum(h["amount"] for h in self.holds.values() if h["open"] and h["account"] == account)
+@@ -68,10 +70,12 @@ class Ledger:
+             if delta < 0 and self.available(account) + delta < 0:
+                 raise LedgerError("INSUFFICIENT_FUNDS", line)
+ 
+-    def move(self, line, kind, changes):
++    def move(self, line, kind, changes, reversible=True):
+         for account, delta, extra in changes:
+             self.posted[account] += delta
+             self.entries[account].append({"line": line, "type": kind, "amount": delta, "balance": self.posted[account], **extra})
++        if reversible:
++            self.movements[line] = changes
+ 
+     def apply(self, line, event):
+         kind = event.get("type")
+@@ -116,6 +120,18 @@ class Ledger:
+             hold["open"] = False
+             if kind == "capture":
+                 self.move(line, kind, [(hold["account"], -hold["amount"], {})])
++        elif kind == "reverse":
++            target = event.get("target")
++            if isinstance(target, bool) or not isinstance(target, int):
++                raise LedgerError("BAD_EVENT", line)
++            if target >= line or target not in self.movements:
++                raise LedgerError("BAD_TARGET", line)
++            if target in self.reversed:
++                raise LedgerError("ALREADY_REVERSED", line)
++            changes = [(account, -delta, {"target": target}) for account, delta, _ in self.movements[target]]
++            self.funds(changes, line)
++            self.reversed.add(target)
++            self.move(line, kind, changes, reversible=False)
+         else:
+             raise LedgerError("BAD_EVENT", line)
+ 

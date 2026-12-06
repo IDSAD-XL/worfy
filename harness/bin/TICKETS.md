@@ -25,6 +25,7 @@ Type: task
 Status: blocked 2026-10-17T09:41Z
 Blocked reason: waits for the Stripe test keys
 Waits: owner
+Action: Put the Stripe test keys into the team vault
 PR: #412
 Branch: checkout-flow/05
 Repo: api
@@ -40,6 +41,26 @@ Source: …
   for example reviewers). `ticket block … --waits <who>` writes it; `claim`, `open` and `done`
   remove it together with `Blocked reason:`. `owner`, `team` and `agent` are written in lower case,
   whatever case they are passed in (`--waits Team` writes `Waits: team`); a machine name is written as given.
+  A blocked ticket without `Waits:` waits for no one now — a release, a date, the owner's later word — and asks the
+  owner nothing.
+- `Question: <the question, whole>?` with `Options:`, or `Action: <one step: what and where>` — what a ticket with
+  `Waits: owner` asks of the owner, next to `Waits:`. `Options:` has no value on its own line; its options follow it,
+  one `- <option>` line each, up to the next line that does not start with `- `; the recommended one carries
+  `(recommended)` in its text:
+
+  ```text
+  Waits: owner
+  Question: Which store keeps the disputes?
+  Options:
+  - Postgres (recommended)
+  - SQLite
+  ```
+
+  `ticket block … --waits owner` needs either `--question "…?"` (one line, ending with `?`) with `--option "…"` once
+  per option, or one `--action "…"`; without either, with both, or with a question that does not end with `?` it is
+  exit 2 and nothing is written. The three go only with `--waits owner`. `claim`, `open` and `done` remove them
+  with `Waits:`. `epic-status --json` gives them as `question`, `options` (a list of strings) and `action` — only on
+  a ticket that has one of them; a reader takes a missing key as none (an older Harness wrote no such lines).
 - `PR: #<N>` — `ticket done … --pr N` (Full mode; Silent mode has no `--pr`), or `ticket pr <epic> <NN> #N` when
   the PR is open.
 - `Branch:`, `Repo:`, `Type:`, `Blocked by:`, `Source:` — as before. `ticket claim … --branch B --repo R` writes

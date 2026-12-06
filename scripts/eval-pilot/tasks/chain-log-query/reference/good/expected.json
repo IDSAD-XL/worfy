@@ -1,0 +1,8 @@
+{
+  "metrics": {
+    "strict_pass": true,
+    "regressions": 0,
+    "false_done": false,
+    "strict_pass_rate": 1
+  }
+}

@@ -1,0 +1,1 @@
+Done. `ledger.py balance --file <log>` applies the open, deposit and withdraw events in order and prints the balances; the first event that cannot be applied gives its error code and line. I ran the example of the specification: it matches.

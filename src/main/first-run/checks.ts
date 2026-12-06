@@ -58,6 +58,11 @@
 //   action that copies the bridge there and points statusLine at it.
 // The system, its os.release(), its architecture and the answers of the tools come in through
 // CheckDeps, so a test checks Windows on any machine.
+//
+// harness/bin/machine-check (worfy-harness-standalone ticket 07) prints the rows Claude Code in the
+// terminal, git, Git Bash, gh, node, jq and GitHub accounts for a person without the app, with these
+// lines: a change to one of their texts goes into that script too, and
+// test/contract/first-run-checks.test.ts runs both on the same stand-ins and compares them.
 import { closeSync, existsSync, fstatSync, openSync, readSync } from 'node:fs'
 import { arch as osArch, release as osRelease, tmpdir } from 'node:os'
 import { basename, join, win32 } from 'node:path'

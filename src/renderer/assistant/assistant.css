@@ -383,13 +383,9 @@
   color: var(--text-secondary);
   padding: 0 5px;
 }
+/* A text link (.w-link) in the Assistant's colour. */
 .w-asst-link {
-  border: 0;
-  padding: 0;
-  background: transparent;
-  font: inherit;
   color: var(--assistant-text);
-  cursor: pointer;
 }
 
 .w-asst-rate {
@@ -1268,6 +1264,30 @@
 }
 .w-asst-change--applied .w-asst-change__foot > span {
   flex: 1;
+}
+
+/* The cards of Schedules (worfy-schedules ticket 09; ScheduleProposalCard.tsx): the editor's fields in the card, and a
+   prompt before and after kept as it is written. */
+.w-asst-schedule__fields {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 8px 10px;
+  border-top: 1px solid var(--border);
+}
+.w-asst-schedule__fields .w-sch-editor__row {
+  flex-wrap: wrap;
+}
+.w-asst-schedule__row .w-asst-change__before,
+.w-asst-schedule__row .w-asst-change__after {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.w-asst-schedule__accept-line,
+.w-asst-schedule__refused {
+  margin: 0;
+  padding: 6px 10px;
+  border-top: 1px solid var(--border);
 }
 
 /* The one offer to turn the Assistant on (worfy-assistant ticket 16; Offer.tsx), after «Meet Assistant» of the prototype

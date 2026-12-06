@@ -1,0 +1,349 @@
+# Schedules
+
+A **Schedule** is a rule of which Session to start and when: a Project, a Vendor and a model, the exact text of the
+prompt, and a repetition or a single date. One start of it is a **scheduled run**: a new Session without a person
+(unattended) on the Project's Canvas, in a git worktree of its own. A Schedule exists only after the user's Accept, and
+it runs only on its own Machine, while worfy is open and the Machine is awake. It starts a Session and nothing else: no
+worfy command, no Card, no Autopilot run. New to the terms: start with [Concepts](concepts.md). The reasons are in
+[ADR-0118](../adr/0118-schedules.md).
+
+## Schedule
+
+### Behaviour
+
+#### Where it shows
+
+| Where | What |
+|---|---|
+| The **Schedules** View button | The Schedules view: every Schedule of the Machine. By default the button stands in the footer, after Runs, and moves like the other View buttons ([App shell](app-shell.md#view-buttons)). Its tooltip is "Schedules — sessions that start by time on this machine" |
+| Its badge | The Schedules of every Project that wait for an Accept or are paused after failed runs |
+| Command palette | The row "Schedules" in the group View; it is found by "scheduled sessions", "scheduled runs", "cron" and "timer" too |
+| The Project panel | Needs you lists a Schedule that needs Accept (Review) and one paused after three failed runs (Resume); both open the Schedules view ([Project panel](project-panel.md)). The "+" of the panel has "Scheduled tasks", which opens the view too |
+| The Assistant's chat | A card of a new Schedule, and a card «before → after» of a change ([Assistant](assistant.md)) |
+| Settings → Schedules | The thresholds of the Limits for every Schedule that has none of its own ([App shell](app-shell.md#settings)) |
+
+#### The Schedules view
+
+The view lists the Schedules of the Machine by Project, the open Project first. Above the list stand the line
+"Schedules run only on this machine while worfy is open and the machine is awake." and the button **New schedule**. A
+Schedule whose Project worfy no longer has is listed under "Project not found".
+
+A card shows the name, the Project, the Vendor and the model, the rule in words ("Weekdays at 07:40 (Europe/Berlin)"),
+the next date or why there is none, the state as a chip, and the last run. A date is shown in the time zone of the rule;
+when the Machine's zone gives another time, the Machine's time follows in brackets: `Mon 30 Nov, 07:40 (01:40
+America/New_York)`.
+
+| State | When | The line under the rule |
+|---|---|---|
+| Active | Accepted, not paused, with dates left | "Next: Mon 30 Nov, 07:40" |
+| Paused | Paused by the user, from a Linked machine, after 3 failed runs, or because its Project is gone | "Paused by you", "Paused from <Machine>", "Paused after 3 failed runs", "Paused: Project not found" |
+| Needs Accept | No consent: none on record, its prompt, Project, Vendor or model changed after the Accept, or its file changed by hand | "Does not run until you accept it" |
+| Finished | A Once, or a rule with `COUNT` or `UNTIL`, whose last date is dealt with | "No dates left" |
+
+The buttons of a card:
+
+- **Run now** starts a run at once. It is inactive while a run of this Schedule goes on and for a Schedule that is not
+  Active. A Run now goes even while the Project is paused.
+- **Pause** on an Active Schedule; **Resume** on a paused one. Resume and Accept refuse a 21st Active Schedule on the
+  Machine: "20 active schedules is the limit on this machine. Pause one first."
+- **Edit** opens the editor; on a Schedule in Needs Accept the button is **Review and Accept**.
+- **History** opens the history under the card.
+- **Delete** asks "Delete schedule "<name>"? Its history goes too; worktrees and branches stay." with Delete and Cancel.
+  Delete is the only way to delete a Schedule: no tool of the Assistant does it.
+
+#### The editor
+
+New schedule and Edit open the same editor. It works with the Assistant turned off. Its fields:
+
+- **Name**: one line, up to 60 characters, not taken by another Schedule of the same Project. The branch of a run takes
+  its slug from it.
+- **Project**: a Project of this Machine. A Project without a git repository gets "Schedules need a git repository: each
+  run works in its own worktree.", and Accept is inactive.
+- **Vendor**: Claude Code or Codex.
+- **Model**: the exact model id, typed. Accept consents to this id.
+- **Prompt**: the exact text each run's Session gets as its first message, in a monospace field, up to 20 000
+  characters. Nothing trims or changes it.
+- **When**: a preset (Once, Hourly, Daily, Weekdays, Weekly, Monthly, Custom) with its date, time, days, day of month and
+  **Time zone**, the Machine's zone by default. Custom shows an **RRULE** field, filled with the rule the other fields made.
+- **Next runs:** the next three dates, counted by main. A rule main refuses shows why under the field, for example
+  "More often than once an hour is not allowed".
+- **Limits**: "Use global threshold (80 %)", with the global value of Settings, or a 5-hour window threshold and an
+  optional weekly threshold of its own, from 1 to 100 %.
+
+New schedule and a Schedule in Needs Accept always end with **Accept**. On a Schedule that holds its consent, a change of
+the Prompt, the Project, the Vendor or the Model shows "This change needs a new Accept", and the button is **Accept**.
+Any other change, the name, the rule or the Limits, is a **Save** and keeps the consent. A refusal of main stays in the
+editor.
+
+#### In the Assistant's chat
+
+The Assistant proposes a Schedule as a card with the fields of the editor and the three dates main counted. The user may
+change any field on the card and press Accept; Edit… opens the editor with the card's fields. A change of a Schedule,
+and a Pause, a Resume or a Delete, comes as a card «before → after»; until the user's click the Schedule runs as it was.
+The Assistant only proposes: it never makes, changes, pauses, resumes or deletes a Schedule itself. The cards are
+described on [Assistant](assistant.md).
+
+#### The rule and the time zone
+
+A rule is one of the presets or a subset of RRULE (RFC 5545): `FREQ` (HOURLY, DAILY, WEEKLY, MONTHLY), `INTERVAL`,
+`BYDAY`, `BYMONTHDAY`, `BYHOUR`, `BYMINUTE` with exactly one value, and `COUNT` or `UNTIL`. Any other part is refused
+with a text. A Schedule never runs more often than once an hour. A rule without dates is refused: "This rule has no
+dates".
+
+The rule lives in the wall time of its own IANA time zone. A change of the Machine's zone moves no date. A wall time the
+clocks skip moves forward by the size of the change (02:30 on the night of the change to summer time is 03:30); of a
+wall time that comes twice, the first one counts. A start the rule does not hold is not a date: "Weekdays" from a
+Saturday begins on Monday.
+
+#### Consent and Needs Accept
+
+Accept is the user's consent to every future run of the Schedule while its prompt, Project, Vendor and model stay as
+they were. A change of any of the four, by the editor, by a card of the chat or by a hand edit of the file, takes the
+consent away: the Schedule is Needs Accept and starts nothing until Review and Accept. A Session of a run gets exactly
+the accepted text, read from the Schedule at its start.
+
+#### Limits
+
+Right before a run starts, worfy compares the Limits with the threshold: the Schedule's own, else the one of Settings →
+Schedules (the 5-hour window at 80 %, the weekly threshold off until the user picks one). A window used at its
+threshold or above holds the run: its history line is "Skipped: Limits (5-hour window 84 % ≥ 80 %)", with no
+notification and no later start. A window the Vendor refuses holds the run whatever the threshold; unknown Limits hold
+none. A run is never stopped because the Limits went over the threshold while it ran. A window shorter than a day is
+under the 5-hour threshold, one of a day or longer under the weekly one: for Claude the 5-hour and the 7-day windows,
+for Codex its primary and secondary windows by their length. The weekly window of one Claude model is under neither.
+There is no cap on the runs of different Schedules at once.
+
+#### History
+
+The History of a card holds the last 50 runs of the Schedule, newest first. A line has the planned time, how it came
+("Scheduled", "Catch-up for 07:40", "Run now"), the duration, the outcome with its reason, **Open Session** ("Session not
+found" when the line has no Session id or the Project is gone), the branch, the PR of the branch ("PR #41", which opens
+it), "offline" when `git fetch` failed and the run started from the local default branch, and "worktree kept" with
+**Remove worktree** when the run left its worktree. The PR comes onto the line once the Project's
+[PR inbox](pr-inbox.md) sees an open PR of that branch, and stays there after the PR is merged or closed. Outcomes:
+
+| Outcome | Meaning |
+|---|---|
+| Running | The run goes on |
+| Done | The turn ended without a request and without an error |
+| Needs you: <reason> | A request waits in park, the Vendor is signed out, or the Limits ran out during the run |
+| Error: <reason> | The worktree, the Session or the turn failed |
+| Timed out after 2 hours | The run went past its 2 hours |
+| Interrupted: worfy restarted during the run and did not continue it | See [A restart of worfy](#a-restart-of-worfy) |
+| Skipped: <reason> | No run started: Limits, previous run still in progress, Project not found, model not available, consent lost, Project is paused |
+| Missed (N): Mac asleep / worfy closed | N dates passed without a run |
+
+### How it works
+
+The Schedules and their history are worfy's own state in the data folder of the Machine, never in the repository of a
+Project and never in its Profile ([ADR-0005](../adr/0005-worfy-own-state-inventory.md)). The state of a Schedule is
+counted, not stored: from its pause, its consent and the dates left after the last one dealt with.
+
+**Consent is a fingerprint.** Accept writes the SHA-256 of the prompt, the Project id, the Vendor and the model id, the
+time of the Accept and where it came from (the form, or the chat with the id of the proposal). Before every run main
+counts the fingerprint again from what the file holds; a record without one, or one that does not match, is Needs
+Accept. This is how boundary 3 of [ADR-0114](../adr/0114-assistant-app-session.md) holds for a repetition: the user's
+click covers every run of that exact text.
+
+**Dates are worfy's, never a model's.** One shared module parses the rule and counts its dates in the rule's zone with
+`Intl.DateTimeFormat`. The editor, the card of the chat and the scheduler all show or use what main counted. "Not more
+often than once an hour" holds by the subset itself (one `BYMINUTE`, an `INTERVAL` of at least 1) and is checked again
+over the first 500 dates.
+
+### Implementation
+
+| What | Where |
+|---|---|
+| A Schedule, a scheduled run, the limits of 60, 20 000, 20 and 50 | `src/shared/schedules/schedule.ts` |
+| The rule: presets, the RRULE subset, dates, words | `src/shared/schedules/recurrence.ts` |
+| The store, the fingerprint, the state, the 20 Active | `src/main/schedules/store.ts` |
+| The Limits threshold before a run | `src/main/schedules/limits.ts` over `src/main/agent/limits-gate.ts`; the field `scheduleLimits` of `src/shared/settings/app-settings.ts` |
+| Channels: list, history, pause, create, update, accept, resume, delete, run now, remove worktree, next runs | `src/shared/ipc/schedules.ts`, `src/main/ipc/schedules.ts` |
+| The view, the card, the history and its Remove worktree dialog, the words | `src/renderer/schedules/SchedulesView.tsx`, `src/renderer/schedules/ScheduleCard.tsx`, `src/renderer/schedules/ScheduleHistory.tsx`, `src/renderer/schedules/words.ts` |
+| The editor and its form | `src/renderer/schedules/ScheduleEditor.tsx`, `src/renderer/schedules/schedule-form.ts` |
+| The View button and its badge | `src/renderer/shell/views.tsx`, `src/shared/layout/view-buttons.ts`, the Asks in `src/shared/asks/asks.ts` |
+| Settings → Schedules | `src/renderer/settings/SchedulesSection.tsx` |
+
+Two files in the data folder: `<WORFY_DATA_DIR>/schedules/schedules.json` with every Schedule, and
+`<WORFY_DATA_DIR>/schedules/runs/<id>.json` with the last 50 runs of one. Both go through
+`src/main/storage/json-file.ts`: a temporary file and a rename, and a file that does not read is set aside. A single
+record that does not read, from a newer build or a hand edit, is left out and kept in the file as it is.
+
+Main tests: `test/unit/schedule-recurrence.test.ts`, `test/unit/schedule-store.test.ts`,
+`test/unit/schedule-limits.test.ts`, `test/unit/schedules-view.test.tsx`, `test/unit/schedule-editor.test.tsx`,
+`test/unit/settings-schedules.test.tsx`, `test/e2e/schedules.spec.ts`.
+
+## Scheduled run
+
+### Behaviour
+
+#### What a run does
+
+At its date a run checks the Project (in worfy's list, its folder there, a git repository), the model, the consent and
+the Limits. The model of a Codex Schedule must be one that a live Codex Session of worfy lists (`model/list`, the models its picker hides included), else the
+run is "Skipped: model not available"; while no Codex Session runs there is no list, and the id is taken as recorded.
+The model of a Claude Code Schedule is taken as recorded: Claude Code lists its aliases (opus, sonnet), not every id it
+runs.
+Then it fetches the default branch and makes a worktree on a new branch:
+
+- the branch `schedule/<slug>/<YYYY-MM-DD-HHmm>`, the date in the rule's time zone;
+- the folder `<Project>/.claude/worktrees/schedule-<slug>-<YYYYMMDD-HHmm>`, with `-2`, `-3` for a name already taken;
+- the base `origin/<default branch>`; without the network, the local default branch.
+
+The branch has no upstream, so a plain `git push` leads nowhere by itself. No git command of the run starts a hook of
+the repository. A new Session Node appears on the Project's Canvas: a Session of the Schedule's Vendor and model, with its
+folder in the worktree, without a person, whose first message is the Schedule's prompt.
+
+The Session runs with the Project's Auto-approval as it is: Off, Shadow or On ([Auto-approval](auto-approval.md)). Its
+roots are the run's worktree, its folder of temporary files and the Session's scratchpad; the Project's working copy and
+its `.scratch` are not. A Session without a person does not change its permission mode. It does not start Autopilot:
+`autopilot_start` is refused in an unattended Session ([Starting Autopilot from a chat](autopilot-chat.md)).
+
+**A push waits for the owner.** On Claude Code, `git push` and `gh pr create` of a run wait for the owner's Allow or Deny
+in park, in every Auto-approval mode, with an Attention item and a notification; no answer within 60 minutes refuses
+them. On Codex the Harness guard refuses them at once ([Skills, agents and hooks](skills-agents-and-hooks.md)). A PR
+comes only when the prompt asks for one and the owner allows the push.
+
+**After the run.** Needs you hands the Session to a person as it is, in its worktree: from then on it is an ordinary
+Session, not a scheduled run. Any other end closes the Session's process; its Node stays. A worktree with no change, no
+new or ignored file and no commit past its base goes with its branch. Any other worktree stays, and the history line says
+"worktree kept". A branch with commits is never deleted, not even when its line leaves the 50.
+
+**Remove worktree** on such a line asks first: "Remove the worktree <folder>? Its uncommitted changes are lost; the
+branch <branch> stays if it has commits." with Cancel and Remove. Remove deletes the folder with its uncommitted changes
+(`git worktree remove --force`, which also forgets this one worktree when its folder is gone already) and deletes the
+branch only while it still points at the run's base; a branch with commits stays, and so does its name on the line.
+Remove is refused, and the refusal stays in the dialog, for a run under way, a worktree a live Session still works in
+(Needs you handed it to a person), a folder outside `<Project>/.claude/worktrees/schedule-…` or a branch outside
+`schedule/`, and a worktree whose HEAD no branch holds (a detached HEAD with commits, or a rebase stopped midway): put
+those commits on a branch first. Only a window of this Machine has the button: the channel is `local`.
+
+#### Timing
+
+- A date is run at its minute, with no random delay. Schedules of the same minute start one after the other.
+- Runs of one Schedule never overlap: a date that comes while the previous run goes on gets "Skipped: previous run still
+  in progress", and no catch-up.
+- A run goes at most 2 hours from its first start. Then worfy interrupts its turn and, a minute later, stops the Session
+  if the turn has not ended: Timed out.
+- Three runs in a row that end Error or Timed out pause the Schedule "after 3 failed runs". Done, Needs you and
+  Interrupted end the row; Skipped and Missed lines neither count nor end it.
+- A Project that is paused ([Projects](projects.md)) starts no run of its Schedules at their dates, a catch-up included:
+  "Skipped: Project is paused". Run now goes.
+- While a run goes, worfy keeps the Machine from sleeping; between runs it does not.
+
+#### Sleep and a closed worfy
+
+At the start of worfy and when the Machine wakes, the dates that passed since the last one dealt with are dealt with
+once each. When the latest of them is at most 6 hours old, it gets one catch-up run ("Catch-up for 07:40") and the
+others one line "Missed (N)". When it is older, the dates get one line "Missed (N)" and an Attention item, and no run
+starts. The reason is "worfy closed" after a start and "Mac asleep" after a wake.
+
+#### A restart of worfy
+
+A run that worfy's restart cut off goes on by itself after the start, under the rules of
+[ADR-0108](../adr/0108-work-continues-after-a-restart-of-worfy.md): cut off less than an hour before, at most twice
+within the hour, its 2 hours not over, its Project not paused. Otherwise it ends Interrupted, with a notification. Its
+date was dealt with before it started, so it never gets a second run.
+
+#### Failures and what you see
+
+The table of the epic's spec, as the code holds it. "Attention item" is an item of the source `schedule` in the
+attention core of the Assistant, in the Schedule's Project, or in the Machine's scope when the Project is gone.
+
+| Case | What worfy does | History | Attention item | Notification |
+|---|---|---|---|---|
+| The Machine slept or worfy was closed, the latest date at most 6 h ago | One catch-up run for the latest date | Catch-up for HH:MM; Missed (N−1) when there were more dates | — | — |
+| The latest missed date more than 6 h ago | No run | Missed (N) | Yes | — |
+| worfy closed during a run, back within an hour | The Session goes on (ADR-0108) | The outcome at its end | — | — |
+| worfy closed during a run for more than an hour | — | Interrupted | — | Yes |
+| Windows, the window closed, the background off | worfy quits: as "worfy closed" | Missed or Catch-up | Past 6 h | — |
+| The Limits at the threshold or above | No run | Skipped: Limits (the window and its share) | — | — |
+| The Limits ran out during a run | The turn stands | Needs you | Yes | Yes |
+| The previous run still goes | No run | Skipped: previous run still in progress | — | — |
+| The Project is paused | No run; a Run now goes | Skipped: Project is paused | — | — |
+| A run past 2 hours | Interrupt, then stop | Timed out | — | Yes |
+| A request in park | Waits up to 60 minutes | Needs you when nobody answered | Yes | Yes |
+| The Project removed from worfy, or its folder gone or not a git repository | The Schedule pauses: "Project not found" | Skipped: Project not found | Yes, in the Machine's scope when the Project is gone | Yes |
+| The model not available | No run | Skipped: model not available | Yes | Yes |
+| Prompt, Project, Vendor or model changed without Accept | Needs Accept | Skipped: consent lost, once until the next Accept | Yes | Yes |
+| The worktree or the Session failed to start | — | Error (the reason) | — | Yes |
+| Three failures in a row | The Schedule pauses | — | Yes | Yes |
+| No network for `git fetch` | The worktree starts from the local default branch | The line says "offline" | — | — |
+
+Notes on the table:
+
+- **Model not available.** Only for Codex, and only while a Codex Session runs in worfy: its `model/list` is the list the
+  id is checked against. Otherwise the id is taken as the Schedule holds it, and a model the Vendor refuses fails in the
+  Session. The Model field is the exact id, typed, so a Schedule has no alias for worfy to resolve again before a run.
+- **No network.** The history line says "offline".
+- **Attention items.** The Assistant's built-in duty Waits for you shows the items of the source `schedule`, each kind,
+  with Open; Open goes to the Schedule's Project.
+- A notification names the Schedule (its title) and the Project, never the text of the prompt. It goes out with the
+  Assistant turned off too.
+
+#### On a Linked machine
+
+A window on a Linked machine shows that Machine's Schedules of the Projects it sees, under "Schedules run only on <name>
+while worfy is open there and that machine is awake." It has no New schedule, Edit, Run now, Resume or Delete. With
+Full access a card has Pause, and the pause reads "Paused from <this Machine>"; Resume is only on the Machine of the
+Schedule. With Read only there is no Pause. History opens with either level. A Schedule of a Project kept on its
+Machine only is not shown. A notification of a run that has a Session goes to the Linked machines as a note of that
+Session ([Link](link.md)).
+
+#### Windows
+
+On Windows closing the last window quits worfy, and the dates then pass as "worfy closed". Settings → General has two
+switches, shown only on Windows and off until turned on:
+
+- **Keep worfy running in the background while schedules are active.** While it is on and a Schedule is Active or a run
+  still goes, the last window closed leaves worfy running, with a tray icon whose menu has "Open worfy" and "Quit". With
+  a window open there is no icon. When the last Active Schedule goes while no window is open, worfy quits.
+- **Start worfy when I sign in.** The login item. With the first switch on and a Schedule Active, such a start opens no
+  window, only the tray icon.
+
+On macOS worfy lives without windows until Quit, and neither switch is shown. worfy cannot wake a sleeping Machine on
+either system.
+
+### How it works
+
+**One scheduler in main, no scheduler of the OS** ([ADR-0118](../adr/0118-schedules.md), item 5). One timer waits for
+the nearest date of every Schedule that may run and the nearest end of a run's 2 hours, at most an hour, then plans
+again, so a change of the system clock is caught within the hour. Time is main's clock, which an e2e test sets with
+`WORFY_NOW`. A date is "on time" when the timer comes at most 5 minutes after it; a later one counts as slept through.
+Each date is marked dealt with before its run starts, so no date ever gets two runs. On `suspend` the timer stands until
+`resume`.
+
+**A worktree per run** (the exception of ADR-0005 for Schedules): the run never touches the user's working copy or
+branch. worfy makes and removes only its own worktrees and branches `schedule/*`, and removes them only when they hold
+nothing.
+
+**The run's own approval policy** ([ADR-0098](../adr/0098-approval-policy.md), its Amendment for scheduled runs): the
+roots are the run's own folders, the rest of worfy's data folder is a hard deny, and `git push` and `gh pr create` have
+no allow rule. The Session starts through the seam of the Vendors ([ADR-0094](../adr/0094-vendor-seam.md)), so Claude
+Code and Codex take one path, and carries the mark `WORFY_SCHEDULED_RUN`.
+
+**Who tells the user.** While a run drives its Session, the Session's own notes and items are silent; the run raises
+its own by the table above. The log names the ids of the Schedule and the run, never the prompt.
+
+### Implementation
+
+| What | Where |
+|---|---|
+| The scheduler: the timer, catch-up, Missed, sleep, 2 hours, three failures, keep-awake | `src/main/schedules/scheduler.ts` |
+| A run: the checks, the worktree, the Session, the outcome, the table of notices; the model, Remove worktree, the PR of a line | `src/main/schedules/run.ts`, `src/main/schedules/run-sessions.ts` |
+| The models a live Session of a Vendor lists | `modelsOf` in `src/main/agent/session/registry.ts` |
+| The wiring in the app, the PR inbox it follows | `src/main/schedules/app.ts`, started by `src/main/index.ts`; `appPrInboxSource` in `src/main/ipc/pr-inbox.ts` |
+| Waits for you, which shows the items | `BUILTIN_DUTIES` in `src/shared/assistant/duties.ts` |
+| The run's approval policy and its push | `src/main/schedules/approval.ts`, `src/main/vendors/claude/push-guard.ts` |
+| Attention items and notifications | `scheduleAttention` in `src/main/assistant/core/sources.ts`, `notifySchedule` in `src/main/notify.ts` |
+| The Session on the Canvas | `src/main/agent/node-sessions.ts` |
+| A restart in the middle of a run | `src/main/agent/continuity.ts` |
+| Windows: the background, the login item, the tray | `src/main/schedules/tray.ts`, `src/renderer/settings/GeneralSection.tsx` |
+| A Linked machine | the channel marks in `src/shared/ipc/schedules.ts`, the filter in `src/main/ipc/schedules.ts` |
+
+Main tests: `test/unit/schedule-scheduler.test.ts`, `test/unit/schedule-run-outcome.test.ts`,
+`test/unit/schedule-run-model.test.ts`, `test/unit/schedule-run-lines.test.ts`,
+`test/unit/schedule-approval-roots.test.ts`, `test/unit/schedule-windows-background.test.ts`,
+`test/contract/schedule-worktree.test.ts`, `test/contract/schedule-claude-push.test.ts`,
+`test/contract/schedule-codex-start.test.ts`, `test/contract/schedule-tray-wiring.test.ts`,
+`test/contract/schedules-linked.test.ts`, `test/e2e/schedules-missed.spec.ts`, `test/e2e/schedules-linked.spec.ts`.

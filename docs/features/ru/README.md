@@ -49,6 +49,7 @@ Epic-ам и Ticket-ам.
 | [Assistant](assistant.md) | Assistant: собственный агент worfy над всеми Project-ами Machine; включение и знакомство, его раздел (Waits, Summary, Journal, Chat), Duty и Action mode, Check Slack, Jira и CI основной ветки, пробуждения, дневной предел и расход, его уведомления, Linked machine |
 | [Acceptance](acceptance.md) | Acceptance: ручные пункты всех Project-ов, которые ждут владельца, их Evidence и строка Stable copy, Pass и Fail, входы, Linked machine |
 | [Browser](browser.md) | Browser, Browser profile |
+| [Schedules](schedules.md) | Schedule и scheduled run: вид Schedules, редактор и карточки чата, согласие и Needs Accept, правило и его пояс, порог Limits, worktree и ветка run-а, сон и catch-up, сбои и что видит пользователь, Linked machine, Windows |
 | [Link](link.md) | Machine, Linked machine |
 | [App shell](app-shell.md) | Sidebar, Command palette, shortcuts, menu, Settings, theme |
 | [Notifications](notifications.md) | уведомления |

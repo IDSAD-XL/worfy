@@ -2,7 +2,7 @@
 
 Type: task
 Status: open
-Blocked by: 04, 06, 07, 08, 09
+Blocked by: 04, 06, 07, 08, 09, 12, 13
 Source: [spec.md](../spec.md), «Ticket-ы», 10; «Решение»; «Решено советником»; «Волны», Wave 6
 
 Кто: агент. Глубина ревью — `medium`.

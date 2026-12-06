@@ -266,14 +266,9 @@
   color: var(--text-secondary);
   font-size: var(--text-11);
 }
+/* A text link (.w-link), underlined at rest too. */
 .w-wt-limits__link {
-  padding: 0;
-  font: inherit;
-  color: var(--accent);
-  background: none;
-  border: 0;
   text-decoration: underline;
-  cursor: pointer;
 }
 .w-wt-summary__epics {
   min-width: 0;
@@ -438,6 +433,8 @@
   width: 14px;
   padding: 0;
   border: 0;
+  /* Rounded: the hover veil of a control fills the box. */
+  border-radius: var(--radius-chip);
   background: none;
   color: var(--text-muted);
   font-size: 10px;

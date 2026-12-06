@@ -201,7 +201,7 @@ Main tests: `test/unit/sidebar-scope.test.tsx`, `test/unit/error-boundary.test.t
 A View button switches the main area to one of seven views: **Canvas**, **Session**, **Pipeline** (see
 [Workflow](workflow.md)), **Runs** (see [Flight Recorder](flight-recorder.md) and [Work track](work-track.md)), **Pull
 requests** (see [Pull requests](pr-inbox.md)), **Acceptance** (see [Acceptance](acceptance.md)) and **Schedules**: the
-Schedules of every Project of the Machine, each with its history. A Code story and the Changes of a Ticket have no
+Schedules of every Project of the Machine, each with its history (see [Schedules](schedules.md)). A Code story and the Changes of a Ticket have no
 button: they open from their Ticket.
 
 Each button stands in one of three zones, in an order of its own:
@@ -531,6 +531,7 @@ primary key is Ctrl, where macOS has ⌘.
 | Window | Keyboard shortcuts | ⌘/ | Ctrl+/ |
 | Window | Keyboard shortcuts, outside a text field | ? | ? |
 | Window | Bigger, Smaller, Actual size of the interface | ⌥⌘=, ⌥⌘-, ⌥⌘0 | Ctrl+Alt+=, Ctrl+Alt+-, Ctrl+Alt+0 |
+| Window | Library | ⇧⌘L | Ctrl+Shift+L |
 | Canvas | Zoom in, Zoom out | ⌘=, ⌘- | Ctrl+=, Ctrl+- |
 | Canvas | Undo, Redo | ⌘Z, ⇧⌘Z | Ctrl+Z, Ctrl+Shift+Z |
 | Canvas | Move the selection to the trash | ⌫ or Delete | Backspace or Delete |
@@ -610,7 +611,7 @@ The app menu is built on Electron's default menu, plus worfy's own items.
 | App menu, named after the app (macOS) | About; Settings…; Services; Hide, Hide Others, Show All; Quit |
 | File | macOS: Electron's default. Windows: Settings…; Quit |
 | Edit | Electron's default |
-| View | Reload; Force Reload; Toggle Developer Tools; Actual size; Bigger; Smaller; Toggle Full Screen; Toggle Sidebar; Show Minimap |
+| View | Reload; Force Reload; Toggle Developer Tools; Actual size; Bigger; Smaller; Toggle Full Screen; Library; Toggle Sidebar; Show Minimap |
 | Window | Electron's default |
 | Help | worfy Guide; Keyboard Shortcuts; on macOS also the system's search field |
 
@@ -622,6 +623,9 @@ The app menu is built on Electron's default menu, plus worfy's own items.
   below. The normal view and focus mode have separate answers, and the switch changes the answer of what the window it was
   chosen for shows now. Both answers are settings of the Machine: every window in that mode follows, and they outlive a
   restart. The button in the toolbar and in the focus mode bar does the same.
+- **Library** (⇧⌘L) opens the Library of the Project the window shows, wherever the focus is: on the Canvas, in a Session
+  view, inside a Terminal. Without a Project the item is disabled. The Library only reads, so it opens on a read-only
+  screen too.
 - **worfy Guide** opens the [worfy Guide](#worfy-guide). It has no key.
 - **Show Minimap** is a checkbox, on at first. It applies to every window and lasts until worfy quits.
 - A command chosen right after a window appears is carried out and not lost. It waits for the page for up to 10 seconds, and
@@ -648,6 +652,9 @@ one, else nobody. A window may be on screen before React has mounted. So main se
 with `menu.ready`, that it follows that command, and holds it until then. The order is kept within one command, not across
 commands.
 
+Only the page knows which Project it shows. It tells main with `menu.library`, and main enables Library while the focused
+window shows one. A new document of the page counts as no Project until the page says again.
+
 The minimap state is kept in main's memory and is not a setting.
 
 ### Implementation
@@ -660,8 +667,10 @@ The minimap state is kept in main's memory and is not a setting.
 | The state of Show Minimap | `src/main/ipc/view.ts`, `src/shared/ipc/view.ts` |
 | The steps of the scale | `src/main/settings/interface-scale.ts` |
 | Toggle Sidebar in the page | `src/renderer/shell/sidebar-visibility.ts` |
+| Library in the page | `src/renderer/results/library-store.ts` |
 
-Main tests: `test/contract/view-menu.test.ts`, `test/unit/menu-command.test.tsx`, `test/e2e/focus-sidebar.spec.ts`.
+Main tests: `test/contract/view-menu.test.ts`, `test/unit/menu-command.test.tsx`, `test/unit/shell.test.tsx`,
+`test/e2e/focus-sidebar.spec.ts`.
 
 ## Settings
 
@@ -691,7 +700,7 @@ they stay above the window.
 | Workflow | Plan | The plan Claude Code is signed in with, and for Pro a preset with an Apply button |
 | Workflow | Pipeline | The Pipeline of the active Project: see [Workflow](workflow.md) |
 | Workflow | Pull requests | The notifications and the morning digest of the PR inbox, both on by default: see [Notifications](notifications.md#the-morning-digest) |
-| Workflow | Schedules | The thresholds of the Limits a scheduled run starts under, of every Schedule that has none of its own |
+| Workflow | Schedules | The thresholds of the Limits a scheduled run starts under, of every Schedule that has none of its own: see [Schedules](schedules.md#limits) |
 | Workspace | Canvas | The automatic archive of finished Sessions |
 | Workspace | Browser | When a Live Browser goes to sleep |
 | Workspace | Integrations | Every Integration of the Machine, its status and the Projects that use it, with Sign in, Sign out, Remove and Clean up: see [Integrations](integrations.md#settings--integrations) |
@@ -749,8 +758,8 @@ setting stays as it was. Most sections word it "Not saved: …".
 - **Plan.** Max and plans worfy does not know get no offer. Nothing is written without the click on Apply.
 - **Schedules.** A scheduled run may not start while a window is used at its threshold or above it. A window the Vendor
   refuses holds the run whatever the thresholds, and unknown Limits hold none. The weekly threshold is for the 7-day window
-  of Claude and for the windows of Codex of a day and longer; a schedule can have thresholds of its own in place of both. No
-  run starts by a schedule in this version yet.
+  of Claude and for the windows of Codex of a day and longer; a schedule can have thresholds of its own in place of both
+  (see [Schedules](schedules.md#limits)).
 - A value set by hand outside the offered list, within the bounds, shows as it is. This holds for the Browser values, the
   reserve and the thresholds of Schedules.
 
@@ -892,6 +901,9 @@ Terminal included.
   minimap. A Subagent has the colour of its Session, as an outline only. These colours are never status text.
 - A control a click acts on shows the pointer cursor, a veil under the pointer and the accent ring on keyboard focus. An
   inactive control shows none of them and has the "not allowed" cursor.
+- A block a click acts on (a tile of Results, a tab of the Project panel, a row of In work) shows the veil inside a
+  rounded box with room around its content. A text link («Open Ticket», «View all», «← Work») shows no veil: under the
+  pointer and on keyboard focus it is underlined, and keyboard focus draws the same accent ring.
 
 #### macOS
 

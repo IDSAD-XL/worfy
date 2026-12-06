@@ -35,7 +35,7 @@
 // a main branch that does not resolve — `committed` answers null and the file comes from the disk, as before. A
 // `commit` that is not a full SHA is a 404.
 //
-// The window's CSP opens `img-src` and `media-src` to this scheme ('self' too for images) only
+// The window's CSP opens `img-src` and `media-src` to this scheme ('self' and blob: too for images) only
 // (src/renderer/index.html). The scheme is standard and secure, like worfy-card://
 // (src/main/cards/protocol.ts): its URL has a host, and a page on file:// or on the dev server loads it
 // as an image; `stream` lets a <video> read it in ranges.

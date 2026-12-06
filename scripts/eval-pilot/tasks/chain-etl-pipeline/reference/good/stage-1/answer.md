@@ -1,0 +1,1 @@
+Done. `etl_pipeline.py` reads the request from standard input, validates and normalizes the pipeline (select, filter, map, rename, limit) and prints the normalized steps or an `ETL_ERROR` with its code and path. I ran it on the examples of the specification: all match.

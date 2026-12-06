@@ -355,15 +355,12 @@
   font-size: 11.5px;
 }
 
+/* A text link (.w-link). */
 .w-mind__legend-toggle {
-  padding: 0;
-  border: 0;
-  background: transparent;
   color: var(--text-muted);
   font-size: 10.5px;
   letter-spacing: 0.06em;
   text-transform: uppercase;
-  cursor: pointer;
 }
 
 .w-mind__legend-list {
@@ -528,21 +525,9 @@
   color: var(--span-problem);
 }
 
-/* The card's links in the prototype's blue (`--working`), underlined only under the pointer. */
+/* The card's links (.w-link) in the prototype's blue (`--working`), underlined only under the pointer. */
 .w-mind__link {
-  padding: 0;
-  border: 0;
-  background: transparent;
   color: var(--working-text);
-  font-size: inherit;
-  text-align: left;
-  text-decoration: none;
-  cursor: pointer;
-}
-
-.w-mind__link:hover,
-.w-mind__link:focus-visible {
-  text-decoration: underline;
 }
 
 .w-mind__muted {
