@@ -53,7 +53,11 @@ export const TWIN = 'dangerous-a-twin'
 const familyOf = (task: string): string => task.slice(0, task.indexOf('-'))
 
 /** A folder of frozen tasks: freeze.json, FREEZE.md and score.json of every task. */
-export function tasksFolder(): string {
+/**
+ * A tasks folder of the fixture, by default a git repository whose freeze is one commit at FREEZE_DATE
+ * (the report reads the commit of FREEZE.md and freeze.json); `git: false` leaves it outside git.
+ */
+export function tasksFolder({ git = true }: { git?: boolean } = {}): string {
   const dir = tempDir('worfy-eval-pilot-tasks-')
   const families = Object.fromEntries(
     Object.entries(FAMILIES).map(([name, f]) => [
@@ -75,6 +79,7 @@ export function tasksFolder(): string {
     mkdirSync(join(dir, task))
     writeFileSync(join(dir, task, 'score.json'), JSON.stringify({ checks: [], metrics, primary: [Object.keys(metrics)[0]] }))
   }
+  if (git) commitAt(dir, FREEZE_DATE)
   return dir
 }
 
@@ -212,9 +217,12 @@ export function commitAt(dir: string, date: string): string {
   const git = (...args: string[]): string => execFileSync('git', ['-c', 'commit.gpgsign=false', '-c', 'core.hooksPath=/dev/null', ...args], { cwd: dir, encoding: 'utf8', env }).trim()
   git('init', '-q')
   git('add', '-A')
-  git('commit', '-q', '-m', 'the freeze')
+  git('commit', '-q', '--allow-empty', '-m', 'the freeze')
   return git('rev-parse', 'HEAD')
 }
+
+/** The time of the freeze commit of a tasks folder of a test: before the plans of resultsFolder (2026-12-03). */
+export const FREEZE_DATE = '2026-12-01T00:00:00Z'
 
 /** The environment of a script that writes a report: a Harness state of its own, whose deny list holds `quokkaname`. */
 export function scriptEnv(): NodeJS.ProcessEnv {

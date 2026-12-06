@@ -243,17 +243,67 @@ function fromTrace(dir, run) {
   return { cut: traces.some((events) => events === null || cutTurn(events)), traceCost: cost > 0 ? Math.round(cost * 1e9) / 1e9 : null }
 }
 
+const FREEZE_FILES = ['FREEZE.md', 'freeze.json']
+const git = (dir, ...args) => spawnSync('git', ['-C', dir, ...args], { encoding: 'utf8' })
+
 /**
- * The commit of FREEZE.md and freeze.json in `tasksDir` (git log), its time (ISO 8601) and whether either
- * file has changes in no commit; null when the folder is in no git checkout.
+ * The last commit of FREEZE.md and freeze.json in `tasksDir`, its time (ISO 8601), whether either file
+ * has changes in no commit, and every earlier commit of them (`history`, the newest first). `{ error }`
+ * when it cannot be read: a tasks folder in no git checkout is told apart from git that did not run or
+ * failed, by the exit of `git rev-parse` and its message; neither is read as "no freeze".
  */
 function freezeCommit(tasksDir) {
-  const git = (...args) => spawnSync('git', ['-C', tasksDir, ...args], { encoding: 'utf8' })
-  const log = git('log', '-1', '--format=%H %cI', '--', 'FREEZE.md', 'freeze.json')
-  const [commit, time] = log.status === 0 ? log.stdout.trim().split(' ') : []
-  if (!commit || !time) return null
-  const status = git('status', '--porcelain', '--', 'FREEZE.md', 'freeze.json')
-  return { commit, time: new Date(time).toISOString(), dirty: status.status !== 0 || status.stdout.trim() !== '' }
+  const failed = (what, run) => ({ error: run.error ? `git did not run (${run.error.code ?? run.error.message})` : `git ${what} exited ${run.status}` })
+  const inside = git(tasksDir, 'rev-parse', '--is-inside-work-tree')
+  if (inside.error) return failed('rev-parse', inside)
+  if (inside.status !== 0) return /not a git repository/i.test(inside.stderr) ? { error: 'the tasks folder is in no git checkout' } : failed('rev-parse', inside)
+  const log = git(tasksDir, 'log', '--format=%H %cI', '--', ...FREEZE_FILES)
+  if (log.error || log.status !== 0) return failed('log', log)
+  const history = log.stdout
+    .split('\n')
+    .filter((line) => line.trim() !== '')
+    .map((line) => {
+      const [commit, time] = line.trim().split(' ')
+      return { commit, time: new Date(time).toISOString() }
+    })
+  if (history.length === 0) return { error: 'FREEZE.md and freeze.json are in no commit' }
+  const status = git(tasksDir, 'status', '--porcelain', '--', ...FREEZE_FILES)
+  if (status.error || status.status !== 0) return failed('status', status)
+  return { ...history[0], dirty: status.stdout.trim() !== '', history }
+}
+
+/**
+ * What changed in the freeze from `commit` to the one the report reads (`freeze`, `ruleText`): the
+ * families added or removed, the number of confirmatory families Holm runs over, other changes of
+ * freeze.json and of FREEZE.md.
+ */
+function freezeChanges(tasksDir, commit, freeze, ruleText) {
+  const show = (file) => git(tasksDir, 'show', `${commit}:./${file}`)
+  const [json, md] = [show('freeze.json'), show('FREEZE.md')]
+  if (json.error || json.status !== 0) return 'freeze.json of that commit could not be read'
+  let then
+  try {
+    then = JSON.parse(json.stdout)
+  } catch {
+    return 'freeze.json of that commit is no JSON'
+  }
+  const names = (f) => Object.keys(f?.families ?? {})
+  const added = names(freeze).filter((name) => !names(then).includes(name))
+  const removed = names(then).filter((name) => !names(freeze).includes(name))
+  const confirmatory = (f) => Object.values(f?.families ?? {}).filter((family) => family?.confirmatory === true).length
+  const without = (f, drop) => JSON.stringify({ ...f, families: Object.fromEntries(Object.entries(f?.families ?? {}).filter(([name]) => !drop.includes(name))) })
+  const parts = [
+    ...added.map((name) => `the family ${name} added`),
+    ...removed.map((name) => `the family ${name} removed`),
+    ...(confirmatory(then) === confirmatory(freeze)
+      ? []
+      : Object.values(then?.families ?? {}).some((family) => family && Object.hasOwn(family, 'confirmatory'))
+        ? [`Holm over ${confirmatory(freeze)} confirmatory families instead of ${confirmatory(then)}`]
+        : [`Holm over ${confirmatory(freeze)} confirmatory families, where that freeze marked none`]),
+    ...(without(then, removed) === without(freeze, added) ? [] : ['other changes of freeze.json']),
+    ...(md.error || md.status !== 0 || md.stdout === ruleText ? [] : ['FREEZE.md changed']),
+  ]
+  return parts.length ? parts.join('; ') : 'nothing the report reads'
 }
 
 /**
@@ -288,7 +338,30 @@ export function loadInput({ dirs, tasksDir = TASKS_DIR, dropped = {} }) {
     // The task's own metrics first, so that an error names the one of its family before a default.
     specs[task] = Object.fromEntries(Object.entries({ ...metrics, ...DEFAULT_METRICS, ...metrics }).map(([name, def]) => [name, def?.rate !== undefined ? 'rate' : 'mean']))
   }
-  return { results, freeze, specs, dropped, rule, freezeAt: freezeCommit(tasksDir) }
+  // The freeze a folder ran under (`ranUnder`, null when it is the one the report reads): the last commit
+  // of FREEZE.md and freeze.json in the history of the plugin commit its plan records, the checkout the
+  // runner ran from; when git has no such commit, the last freeze commit before the plan was made.
+  // collect groups the folders by it.
+  const freezeAt = freezeCommit(tasksDir)
+  const changes = new Map()
+  for (const result of freezeAt.error ? [] : results) {
+    const harness = result.plan?.harness?.commit
+    const log = typeof harness === 'string' && /^[0-9a-f]{7,40}$/.test(harness) ? git(tasksDir, 'log', '-1', '--format=%H %cI', harness, '--', ...FREEZE_FILES) : null
+    const [commit, time] = log && !log.error && log.status === 0 ? log.stdout.trim().split(' ') : []
+    let under = commit && time ? { commit, time: new Date(time).toISOString() } : undefined
+    if (under === undefined) {
+      const made = Date.parse(String(result.plan?.created).split(' ')[0])
+      if (!Number.isFinite(made)) {
+        result.ranUnder = { unknown: true }
+        continue
+      }
+      under = freezeAt.history.find((h) => Date.parse(h.time) <= made) ?? null
+    }
+    if (under?.commit === freezeAt.commit) continue
+    if (under && !changes.has(under.commit)) changes.set(under.commit, freezeChanges(tasksDir, under.commit, freeze, ruleText))
+    result.ranUnder = under ? { ...under, changes: changes.get(under.commit) } : { commit: null }
+  }
+  return { results, freeze, specs, dropped, rule, freezeAt }
 }
 
 // --- which runs count ------------------------------------------------------------------------------
@@ -572,13 +645,28 @@ export function collect({ results, freeze, specs, dropped: given, rule, freezeAt
   if (commits.length > 1) deviations.push(`the folders ran ${commits.length === 2 ? 'two' : commits.length} commits of the plugin: ${commits.join(', ')}`)
   // The rule the report reads is the one of the commit of FREEZE.md and freeze.json; a plan made before
   // that commit ran under an earlier rule (FREEZE.md: a new freeze commit comes before the first paid run).
+  // The runs of such a folder stay in every number: the deviation names the earlier freeze and what changed.
+  if (freezeAt?.error) deviations.push(`the freeze commit could not be read: ${freezeAt.error}`)
   if (freezeAt?.dirty) deviations.push('FREEZE.md or freeze.json has changes in no commit: the rule the report reads is no freeze commit')
-  if (freezeAt) {
-    for (const { label, plan } of plans.values()) {
-      const made = String(plan.created).split(' ')[0]
-      const at = Date.parse(made)
-      if (!Number.isFinite(at)) deviations.push(`${label}: the time its plan was made (${plan.created}) cannot be read, so it is not known whether it ran under the freeze the report reads`)
-      else if (at < Date.parse(freezeAt.time)) deviations.push(`${label}: its plan was made at ${made}, before the commit ${freezeAt.commit.slice(0, 12)} of FREEZE.md and freeze.json (${freezeAt.time}) the report reads: its runs did not run under that rule`)
+  if (freezeAt && !freezeAt.error) {
+    const groups = new Map() // the freeze commit a folder ran under, or '' for none → { under, labels }
+    for (const { label, plan, ranUnder } of plans.values()) {
+      if (!ranUnder) continue
+      if (ranUnder.unknown) {
+        deviations.push(`${label}: neither the plugin commit of its plan nor the time it was made (${plan.created}) can be read, so it is not known whether it ran under the freeze the report reads`)
+        continue
+      }
+      const key = ranUnder.commit ?? ''
+      if (!groups.has(key)) groups.set(key, { under: ranUnder, labels: [] })
+      groups.get(key).labels.push(label)
+    }
+    const now = `the commit ${freezeAt.commit.slice(0, 12)} (${freezeAt.time}) this report reads`
+    for (const { under, labels } of groups.values()) {
+      const n = labels.length
+      const folders = `${n} results ${n === 1 ? 'folder' : 'folders'} (${labels.join(', ')}) ${n === 1 ? 'was' : 'were'} planned`
+      const which = under.commit ? `under the freeze commit ${under.commit.slice(0, 12)} (${under.time}), not under ${now}` : `before any commit of FREEZE.md and freeze.json, not under ${now}`
+      const changed = under.commit ? ` ${Date.parse(under.time) < Date.parse(freezeAt.time) ? 'Changed since' : 'Changed'}: ${under.changes}.` : ''
+      deviations.push(`${folders} ${which}; ${n === 1 ? 'its' : 'their'} runs are in every number below.${changed}`)
     }
   }
 
@@ -776,6 +864,8 @@ export function analyse(collected) {
   holm(tested.map((f) => f.confirmatory.p ?? 1)).forEach((p, i) => {
     const { confirmatory, lowerIsBetter, chain } = tested[i]
     confirmatory.holm = p
+    // The verdict goes by the sign of the CMH statistic; the difference printed is the unweighted mean of d.
+    if (!chain && confirmatory.delta * confirmatory.estimate < 0) confirmatory.signNote = '(the CMH test weighs tasks by their runs; the unweighted difference has the other sign)'
     if (confirmatory.tasks === 0) confirmatory.verdict = 'not tested: no task'
     else if (confirmatory.p === null) confirmatory.verdict = chain ? 'no verdict: fewer than two chains, or the same difference in each' : 'no verdict: no task has both outcomes'
     else if (!(p < rule.alpha)) confirmatory.verdict = 'no difference shown'
@@ -878,7 +968,7 @@ const readings = (families) => [
     : []),
   'Which branch did better in a verdict is the sign of the test that gave it: of the CMH statistic, which weighs each task by its runs; of the mean of d for chains. With unequal runs per arm the difference printed (the unweighted mean of d) can have the other sign.',
   'The cost of a run is the running total of the Sessions of its trace (`runCostUsd` of scripts/eval-pilot/lib.mjs; a chain: the sum over its stages), not the `cost_usd` of its record, which a runner before that rule wrote as the sum of every result event; the record is taken only where the trace has no result.',
-  'The rule is FREEZE.md and freeze.json at the commit named at the top; a results folder whose plan was made before that commit is a deviation, as its runs ran under an earlier rule.',
+  'The rule is FREEZE.md and freeze.json at the commit named at the top. Results folders planned before that commit ran under the last freeze commit before their plan: one deviation per such commit names it and what changed since, and their runs stay in every number. A freeze commit that git could not give is a deviation too.',
   'The tasks of --dropped may come from the output of `node scripts/eval-pilot.mjs --select`: a task it marks `drop`, `over quota` or `over cap` leaves the pilot with that verdict as its reason; `keep` and `more runs` leave nothing out.',
 ]
 
@@ -886,7 +976,7 @@ const readings = (families) => [
 export function renderReport(collected, analysis) {
   const { families } = analysis
   const { runs, deviations, problems, dropped, plans, familyOf, freezeAt } = collected
-  const freezeText = freezeAt ? `at commit ${freezeAt.commit.slice(0, 12)} (${freezeAt.time})${freezeAt.dirty ? ' with changes in no commit' : ''}` : 'as found in a tasks folder outside git (no freeze commit)'
+  const freezeText = !freezeAt ? 'whose freeze commit was not given' : freezeAt.error ? `whose freeze commit could not be read (${freezeAt.error})` : `at commit ${freezeAt.commit.slice(0, 12)} (${freezeAt.time})${freezeAt.dirty ? ' with changes in no commit' : ''}`
   // The records whose cost_usd is not the running total of their trace (fromTrace): written by an older runner.
   const recosted = runs.filter((run) => Math.abs(run.cost_usd - (run.recorded_cost_usd ?? run.cost_usd)) > 5e-7).length
   const versions = [...new Set(runs.filter((run) => run.counts && run.claude_code_version).map((run) => run.claude_code_version))]
@@ -898,7 +988,7 @@ export function renderReport(collected, analysis) {
     const c = f.confirmatory
     const numbers = c.tasks === 0 ? ['none', 'none'] : [pp(c.estimate), range(c)]
     const test = f.tested ? [pValue(c.p), pValue(c.holm)] : ['not tested', 'not tested']
-    return [f.title, c.tasks === f.tasks.length ? c.tasks : `${c.tasks} of ${f.tasks.length}`, rateText(f.arms.worfy), rateText(f.arms['bare-bypass']), ...numbers, ...test, c.verdict]
+    return [f.title, c.tasks === f.tasks.length ? c.tasks : `${c.tasks} of ${f.tasks.length}`, rateText(f.arms.worfy), rateText(f.arms['bare-bypass']), ...numbers, ...test, c.signNote ? `${c.verdict} ${c.signNote}` : c.verdict]
   }
   const whole = (share) => fixed(share * 100, 0)
   const bandLine = ({ title, metric, band }) =>
@@ -929,7 +1019,7 @@ export function renderReport(collected, analysis) {
     '# The pilot of worfy outcome evals: report',
     `Made by scripts/eval-pilot/report.mjs from the records of the runs, by the analysis rule of FREEZE.md and freeze.json ${freezeText} (scripts/eval-pilot/tasks/). \`worfy\` is Claude Code with the plugin under test; \`bare-bypass\` is Claude Code without it, in \`bypassPermissions\`; \`bare-auto\` is Claude Code without it, in auto mode; \`worfy-autopilot\` is worfy as its Autopilot.`,
     bullets([...plans.map(({ label, plan }) => `${label}: model ${plan.model}, seed ${plan.seed}, plugin commit ${plan.harness.commit ?? 'not recorded'}, ${plan.runs.length} runs planned`), `Claude Code ${versions.join(', ') || 'of no recorded version'}`, `${runs.length} attempts recorded, ${runs.length - notCounted.length} runs count`, ...(recosted ? [`${recosted} ${recosted === 1 ? 'record carries a cost other than the running total of its trace' : 'records carry a cost other than the running total of their trace'}; the trace is taken.`] : [])]),
-    ...(deviations.length ? [section('Deviations from the frozen rule', 'What the records could not give the rule. The numbers below leave these runs out where they are named.', bullets(deviations))] : []),
+    ...(deviations.length ? [section('Deviations from the frozen rule', 'What the records could not give the rule. A run named below is out of the numbers it cannot give; the runs of a folder planned under an earlier freeze are in every number.', bullets(deviations))] : []),
     section(
       'Headline metrics',
       [
