@@ -1,5 +1,5 @@
 // What the qmd scripts of the Harness share (bin/qmd-mcp, bin/qmd-refresh, bin/qmd-sync-main,
-// bin/qmd-collections): where qmd keeps its files on this system, which qmd to start and how, the
+// bin/qmd-collections, bin/qmd-install): where qmd keeps its files on this system, the pinned qmd and its models, which qmd to start and how, the
 // lock of an index update, and the update itself.
 //
 // `node qmd-common.cjs --update-job <qmd> <label> <stamp|no-stamp>` is that update as a process of its own:
@@ -36,6 +36,18 @@ const indexedFile = () => path.join(cacheDir(), "last-index")
 const EMBED_MODEL = "hf:Qwen/Qwen3-Embedding-0.6B-GGUF/Qwen3-Embedding-0.6B-Q8_0.gguf"
 const RU_GENERATE_MODEL = "hf:AGmind/qmd-query-expansion-ru/qmd-query-expansion-ru-q4_k_m.gguf"
 const DEFAULT_GENERATE_MODEL = "hf:tobil/qmd-query-expansion-1.7B-gguf/qmd-query-expansion-1.7B-q4_k_m.gguf"
+const RERANK_MODEL = "hf:ggml-org/Qwen3-Reranker-0.6B-Q8_0-GGUF/qwen3-reranker-0.6b-q8_0.gguf"
+// The size of each model file in bytes, for the question bin/qmd-install asks before it downloads them.
+const MODEL_BYTES = Object.freeze({
+    [EMBED_MODEL]: 639_150_592,
+    [RERANK_MODEL]: 639_153_184,
+    [RU_GENERATE_MODEL]: 1_107_409_152,
+    [DEFAULT_GENERATE_MODEL]: 1_282_438_912,
+})
+// The qmd the scripts are checked with: bin/qmd-install installs this one, as the worfy app does
+// (QMD_PACKAGE and QMD_VERSION of src/main/harness/qmd.ts; the same contract test checks they agree).
+const QMD_PACKAGE = "@tobilu/qmd"
+const QMD_VERSION = "2.8.3"
 
 // The answer about the models, its lines; [] when there is no file.
 function answerLines() {
@@ -372,6 +384,10 @@ module.exports = {
     DEFAULT_GENERATE_MODEL,
     EMBED_MODEL,
     GREP_FALLBACK,
+    MODEL_BYTES,
+    QMD_PACKAGE,
+    QMD_VERSION,
+    RERANK_MODEL,
     RU_GENERATE_MODEL,
     WINDOWS,
     abandoned,

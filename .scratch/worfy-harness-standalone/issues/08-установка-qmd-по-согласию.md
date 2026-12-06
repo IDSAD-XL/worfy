@@ -1,7 +1,8 @@
 # 08 — Установка qmd по согласию без приложения; её шаг в CI job
 
 Type: task
-Status: open
+Status: claimed 2026-12-06T05:28Z
+Branch: worfy-harness-standalone/08
 Blocked by: 02, 07
 Source: [spec.md](../spec.md), «Ticket-ы», строка 08; «Проблема» (qmd только в приложении); «Решения по реализации»
 («qmd»); «Решения по test-ам» (contract test-ы, шаги в CI job); истории 5, 6; «Волны», Wave 2

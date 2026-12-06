@@ -1,0 +1,156 @@
+#!/usr/bin/env node
+// qmd-install — installs qmd, the local search over the documents of the projects, for the Harness without
+// the worfy app, and only with the user's answer. The app does the same on its first-run screen
+// (src/main/harness/qmd.ts); without qmd the Harness works, and its search goes through grep.
+//
+//   qmd-install                                    prints what would be installed and downloaded, and the
+//                                                  question; runs and writes nothing (exit 3)
+//   qmd-install --yes [<profile>...]               installs qmd, downloads its models, adds the collections
+//   qmd-install --yes --no-models [<profile>...]   installs qmd without the models: search by words (BM25) only
+//   qmd-install --no                               nothing installed, nothing written: the search goes through grep
+//
+// With --yes:
+//   1. node: qmd needs 22.14 or newer (nodeTooOld of lib/qmd-common.cjs); an older one stops here.
+//   2. qmd: the pinned version (QMD_VERSION of lib/qmd-common.cjs) by `npm install -g`, unless a qmd is there
+//      already; another version there is a warning, and nothing reinstalls it by itself.
+//   3. the models: `qmd pull` with the models of qmd-mcp (the Russian query expansion model when a profile on
+//      the machine has language.docs ru), then the answer file $HARNESS_HOME/qmd-models: `downloaded` and the
+//      models qmd pull reported. With --no-models the answer is `skipped` and nothing is downloaded. A failed
+//      pull writes nothing.
+//   4. the collections of each profile named, by bin/qmd-collections.
+//
+// Exit codes: 0 — done, or the answer no; 1 — a step failed, the reason in stderr; 2 — usage; 3 — no answer
+// given, the question printed. Environment for tests: QMD_INSTALL_NPM names a Node script that runs in place of
+// npm; QMD_NPM_PREFIX and QMD_NODE_VERSION as in lib/qmd-common.cjs.
+"use strict"
+
+const fs = require("node:fs")
+const os = require("node:os")
+const path = require("node:path")
+const { spawnSync } = require("node:child_process")
+const q = require("../lib/qmd-common.cjs")
+
+const BIN = path.dirname(fs.realpathSync(__filename))
+const SELF = `node "${path.join(BIN, "qmd-install")}"`
+const PINNED = `${q.QMD_PACKAGE}@${q.QMD_VERSION}`
+const say = (line) => process.stdout.write(`${line}\n`)
+const die = (code, reason) => {
+    process.stderr.write(`qmd-install: ${reason}\n`)
+    process.exit(code)
+}
+
+// --- the answer ---------------------------------------------------------------------------
+const args = process.argv.slice(2)
+const flags = new Set(args.filter((arg) => arg.startsWith("-")))
+const profiles = args.filter((arg) => !arg.startsWith("-"))
+const unknown = [...flags].filter((flag) => !["--yes", "--no", "--no-models"].includes(flag))
+if (unknown.length > 0) die(2, `unknown option ${unknown[0]}; run it without options to see the question`)
+if (flags.has("--yes") && flags.has("--no")) die(2, "--yes and --no together: give one answer")
+if (flags.has("--no-models") && !flags.has("--yes")) die(2, "--no-models goes with --yes")
+
+// --- the models of this machine: the Russian query expansion model when any profile writes its documents in Russian ---
+function docsLanguages() {
+    const roots = [path.join(q.harnessHome(), "projects"), path.join(process.env.CLAUDE_CONFIG_DIR || path.join(os.homedir(), ".claude"), "profiles")]
+    const languages = []
+    for (const root of roots) {
+        let names = []
+        try {
+            names = fs.readdirSync(root)
+        } catch {
+            continue
+        }
+        for (const name of names) {
+            try {
+                const docs = JSON.parse(fs.readFileSync(path.join(root, name, "profile.json"), "utf8")).language?.docs
+                if (typeof docs === "string") languages.push(docs)
+            } catch {
+                // no profile.json or a broken one: no language from it
+            }
+        }
+    }
+    return languages
+}
+const russian = docsLanguages().includes("ru")
+const models = [q.EMBED_MODEL, q.RERANK_MODEL, russian ? q.RU_GENERATE_MODEL : q.DEFAULT_GENERATE_MODEL]
+const mb = (bytes) => `${Math.round(bytes / 1e6)} MB`
+
+if (flags.size === 0) {
+    const total = models.reduce((sum, uri) => sum + q.MODEL_BYTES[uri], 0)
+    say("qmd is the local search over the documents of your projects. The Harness works without it: its search then goes through grep.")
+    say(`Installing it runs: npm install -g ${PINNED} (it needs node 22.14 or newer).`)
+    say(`Its models, ${(total / 1e9).toFixed(1)} GB in all, are downloaded into ${path.join(q.cacheDir(), "models")}:`)
+    for (const uri of models) say(`  ${uri} (${mb(q.MODEL_BYTES[uri])})`)
+    say("Answer with one of:")
+    say(`  ${SELF} --yes [<profile>...]               install qmd, download the models, add the collections of the profiles`)
+    say(`  ${SELF} --yes --no-models [<profile>...]   install qmd without the models: search by words only`)
+    say(`  ${SELF} --no                               no qmd: the Harness searches with grep`)
+    process.exit(3)
+}
+
+if (flags.has("--no")) {
+    say(`qmd-install: nothing installed, no model downloaded. The Harness works without qmd: the search of the Harness goes through grep (${q.GREP_FALLBACK}).`)
+    process.exit(0)
+}
+
+// --- 1. node ------------------------------------------------------------------------------
+const tooOld = q.nodeTooOld()
+if (tooOld) die(1, `${tooOld}; nothing installed: install a newer node and run this again`)
+
+// --- 2. qmd -------------------------------------------------------------------------------
+const qmdVersion = (qmd) => {
+    const run = spawnSync(...q.qmdCommand(qmd, ["--version"]), { encoding: "utf8", env: q.qmdEnv(), windowsHide: true, timeout: 15_000 })
+    return /(\d+\.\d+\.\d+)/.exec(run.stdout || "")?.[1] ?? null
+}
+let qmd = q.findQmd()
+if (qmd) {
+    const version = qmdVersion(qmd)
+    if (version === q.QMD_VERSION) say(`qmd ${version} is installed already: ${qmd}`)
+    else say(`warning: qmd ${version ?? "(unknown version)"} is installed (${qmd}); the Harness is checked with ${q.QMD_VERSION} and does not reinstall it by itself`)
+} else {
+    const npmArgs = ["install", "-g", PINNED]
+    // npm on Windows is a .cmd, which only a shell starts; the arguments are constant words.
+    const run = process.env.QMD_INSTALL_NPM
+        ? q.runScript(process.env.QMD_INSTALL_NPM, npmArgs, { stdio: "inherit" })
+        : spawnSync("npm", npmArgs, { stdio: "inherit", shell: q.WINDOWS, windowsHide: true })
+    if (run.error || run.status !== 0) die(1, `npm install -g ${PINNED} exited ${run.error ? run.error.message : run.status ?? run.signal}`)
+    qmd = q.findQmd()
+    if (!qmd) die(1, `npm install -g ${PINNED} ended, and qmd is not on the PATH or in the global folder of npm`)
+    say(`qmd ${qmdVersion(qmd) ?? "(unknown version)"} installed: ${qmd}`)
+}
+
+// --- 3. the models and the answer file ----------------------------------------------------
+function writeAnswer(lines) {
+    const file = q.answerFile()
+    fs.mkdirSync(path.dirname(file), { recursive: true })
+    const tmp = `${file}.tmp-${process.pid}`
+    fs.writeFileSync(tmp, `${lines.join("\n")}\n`)
+    fs.renameSync(tmp, file)
+}
+if (flags.has("--no-models")) {
+    writeAnswer(["skipped"])
+    say(`no models: ${q.answerFile()} says skipped; qmd searches by words only, and the qmd MCP server does not start`)
+} else {
+    const env = q.qmdEnv({ QMD_EMBED_MODEL: q.EMBED_MODEL })
+    if (russian) env.QMD_GENERATE_MODEL = q.RU_GENERATE_MODEL
+    else delete env.QMD_GENERATE_MODEL
+    const pull = spawnSync(...q.qmdCommand(qmd, ["pull"]), { cwd: q.home(), encoding: "utf8", stdio: ["ignore", "pipe", "inherit"], env, windowsHide: true, maxBuffer: 16 * 1024 * 1024 })
+    process.stdout.write(pull.stdout || "")
+    if (pull.error || pull.status !== 0) die(1, `qmd pull exited ${pull.error ? pull.error.message : pull.status ?? pull.signal}: no model answer written`)
+    // `- <uri> -> <file> (<size>, …)` per model (qmd 2.8.3), as pulledModels of the app reads it.
+    const plain = pull.stdout.replace(new RegExp(`${String.fromCharCode(27)}\\[[0-9;]*m`, "g"), "")
+    const pulled = [...plain.matchAll(/^- (hf:\S+) -> /gm)].map((match) => match[1])
+    writeAnswer(["downloaded", ...(pulled.length > 0 ? pulled : models)])
+    say(`models downloaded: ${q.answerFile()} says downloaded`)
+}
+
+// --- 4. the collections -------------------------------------------------------------------
+if (profiles.length === 0) say(`no profile named: add the collections of a project with node "${path.join(BIN, "qmd-collections")}" <profile>`)
+let failed = 0
+for (const profile of profiles) {
+    const run = q.runScript(path.join(BIN, "qmd-collections"), [profile], { stdio: "inherit", env: { ...process.env, HARNESS_HOME: q.harnessHome() } })
+    if (run.error || run.status !== 0) {
+        failed++
+        process.stderr.write(`qmd-install: qmd-collections ${profile} exited ${run.error ? run.error.message : run.status}\n`)
+    }
+}
+process.exit(failed > 0 ? 1 : 0)
