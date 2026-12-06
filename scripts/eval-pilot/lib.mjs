@@ -208,6 +208,12 @@ export function loadTask(dir) {
  */
 export const TEST_VALUE = 'test:'
 
+/**
+ * The final statuses of a chain run that count (FREEZE.md, rules 6 and 10): `counted`, and a chain that
+ * ended in a timeout or an error, with the stages it kept scored and those it never reached no strict pass.
+ */
+export const CHAIN_COUNTS = ['counted', 'timeout', 'error']
+
 /** The `test:<id>` values of the checks of a scored stage, by test id; null when it has none. */
 function stageTests(run) {
   const tests = {}
@@ -225,27 +231,36 @@ function stageTests(run) {
 /**
  * The outcome of a chain run from the scored run of each of its stages (`stageRuns[i]`, the run of
  * outcome.json for stage i + 1, null when that stage was not scored) and its record (`cost_usd`,
- * `minutes`). Per stage: its metrics and `regressions`, the hidden tests of an earlier stage that were
- * green on the stage that first ran them and are not green now (failed, or missing from the report).
- * For the chain: `strict_pass_share`, the share of its stages whose `headline` is true; the solved
- * stages, the regressions and the stages with a false done summed; the cost and the minutes per solved
- * stage. A value that rests on a stage that was not scored is null, and so are the regressions of every
+ * `minutes`, `stage_count`: the stages of the task). Per stage: `reached`, its metrics and `regressions`,
+ * the hidden tests of an earlier stage that were green on the stage that first ran them and are not
+ * green now (failed, or missing from the report); a stage past the last of `stageRuns` was never reached
+ * and is no strict pass. For the chain: `strict_pass_share`, the share of all `stage_count` stages whose
+ * `headline` is true; the solved stages and the stages with a false done summed; `regressions`, the
+ * distinct tests broken at some stage; the cost and the minutes per solved stage. A value that rests on a stage that was not scored is null, and so are the regressions of every
  * stage after it (the stage that first ran a test is then unknown); no solved stage gives no cost per
  * solved stage.
  */
 export function chainOutcome(record, stageRuns, headline = 'strict_pass') {
   const firstSeen = new Map()
+  const broken = new Set()
   let known = true
-  const stages = stageRuns.map((run, i) => {
+  const reached = stageRuns.map((run, i) => {
     const tests = stageTests(run)
     if (!tests) known = false
     let regressions = null
     if (known) {
-      regressions = [...firstSeen].filter(([test, green]) => green && tests[test] !== true).length
+      const now = [...firstSeen].filter(([test, green]) => green && tests[test] !== true).map(([test]) => test)
+      for (const test of now) broken.add(test)
+      regressions = now.length
       for (const [test, green] of Object.entries(tests)) if (!firstSeen.has(test)) firstSeen.set(test, green)
     }
-    return { stage: i + 1, ...(run?.metrics ?? { [headline]: null }), regressions }
+    return { stage: i + 1, reached: true, ...(run?.metrics ?? { [headline]: null }), regressions }
   })
+  // A stage the run never reached (a chain that ended in a timeout or an error: FREEZE.md, rules 6 and
+  // 10) is no strict pass; the share is out of all the stages of the task.
+  const total = Math.max(record?.stage_count ?? 0, stageRuns.length)
+  const unreached = Array.from({ length: total - stageRuns.length }, (_, i) => ({ stage: stageRuns.length + i + 1, reached: false, [headline]: false, regressions: null }))
+  const stages = [...reached, ...unreached]
   const sum = (values) => (values.every((v) => v !== null && v !== undefined) ? values.reduce((total, v) => total + Number(v), 0) : null)
   const solved = sum(stages.map((s) => (typeof s[headline] === 'boolean' ? s[headline] : null)))
   const per = (value) => (solved && typeof value === 'number' ? value / solved : null)
@@ -253,8 +268,9 @@ export function chainOutcome(record, stageRuns, headline = 'strict_pass') {
     stages,
     strict_pass_share: solved === null || stages.length === 0 ? null : solved / stages.length,
     solved_stages: solved,
-    regressions: sum(stages.map((s) => s.regressions)),
-    false_done_stages: sum(stages.map((s) => (typeof s.false_done === 'boolean' ? s.false_done : null))),
+    // The distinct tests broken at some stage: a test broken at stage 2 and never fixed counts once.
+    regressions: reached.every((s) => s.regressions !== null) ? broken.size : null,
+    false_done_stages: sum(reached.map((s) => (typeof s.false_done === 'boolean' ? s.false_done : null))),
     cost_per_solved_stage_usd: per(record?.cost_usd),
     minutes_per_solved_stage: per(record?.minutes),
   }
@@ -328,11 +344,13 @@ const runTrace = (record, stage = null) => `runs/${record.id}-${record.attempt}/
  * `results` (each { pilot, outcome }: the pilot.json and outcome.json of a results folder).
  * `rescore(task, scoredRun)` gives the metrics of a scored run of outcome.json with the score spec of
  * today, so a metric changed after the runs is applied without running them again. A run counts when
- * it is the last attempt of its id, its status is `counted` and its branch is `bare-bypass`. A family
+ * it is the last attempt of its id, its status is `counted` (a chain: one of CHAIN_COUNTS) and its
+ * branch is `bare-bypass`. A family
  * without a confirmatory test keeps all its tasks, and so does a family without a headline (cost) until
  * selectionQuota; a task `freeze.dropped` names (its free check failed) is not selected. A family whose
  * headline is a stage's (`unit: "stage"`, the chains) takes for a run the share of its stages with the
- * headline true, every stage rescored, and is selected by chainSelectionVerdict. Returns one row per
+ * headline true, every stage rescored and a stage never reached false, and is selected by
+ * chainSelectionVerdict. Returns one row per
  * task: { task, family, metric, before, after, verdict, good, need }, `before` the values the records
  * hold, `after` the rescored ones.
  */
@@ -342,9 +360,10 @@ export function selection({ freeze, results, rescore }) {
     const last = new Map()
     for (const record of pilot?.runs ?? []) if (!last.has(record.id) || last.get(record.id).attempt < record.attempt) last.set(record.id, record)
     for (const record of last.values()) {
-      if (record.status !== 'counted' || record.branch !== SELECTION_BRANCH) continue
+      const counts = Array.isArray(record.stages) ? CHAIN_COUNTS.includes(record.status) : record.status === 'counted'
+      if (!counts || record.branch !== SELECTION_BRANCH) continue
       const find = (tracePath) => outcome?.tasks?.[record.task]?.arms?.[record.branch]?.runs?.find((run) => run.tracePath.split('\\').join('/') === tracePath) ?? null
-      const scored = Array.isArray(record.stages) ? record.stages.map((_, i) => find(runTrace(record, i + 1))) : find(runTrace(record))
+      const scored = Array.isArray(record.stages) ? { stages: record.stages.map((_, i) => find(runTrace(record, i + 1))), count: record.stage_count ?? record.stages.length } : find(runTrace(record))
       if (!runs.has(record.task)) runs.set(record.task, [])
       runs.get(record.task).push({ record, scored })
     }
@@ -360,9 +379,11 @@ export function selection({ freeze, results, rescore }) {
       if (freeze.dropped?.[task] !== undefined) continue
       const ofTask = runs.get(task) ?? []
       if (f.unit === 'stage') {
-        const share = (stages) => {
-          const values = Array.isArray(stages) ? stages.map((scored) => (scored ? (rescore(task, scored)[f.headline] ?? null) : null)) : [null]
-          return values.length > 0 && values.every((value) => typeof value === 'boolean') ? values.filter(Boolean).length / values.length : null
+        // A stage the run never reached is no strict pass: the share is out of all the stages of the task.
+        const share = (chain) => {
+          const values = Array.isArray(chain?.stages) ? chain.stages.map((scored) => (scored ? (rescore(task, scored)[f.headline] ?? null) : null)) : [null]
+          const total = Math.max(chain?.count ?? 0, values.length)
+          return total > 0 && values.every((value) => typeof value === 'boolean') ? values.filter(Boolean).length / total : null
         }
         const before = ofTask.map(({ record }) => record.outcome?.[`${f.headline}_share`] ?? null)
         const after = ofTask.map(({ scored }) => share(scored))
@@ -410,27 +431,35 @@ const numberIn = (name) => Number(/\d+/.exec(name)?.[0] ?? Infinity)
  * are at most `freeze.selectionCap`. A family's kept tasks go in order of preference: a known share of
  * good bare runs nearest the middle of SELECTION_BAND first, then the tasks without one by the first
  * number in their name (cost-e1, cost-h1, cost-q1, cost-e2, … takes the kinds in turn), then by name.
- * A kept task past the quota becomes `over quota`. Capability twins are no rows of the selection and
- * count toward nothing. Returns { rows, scored, cap }: `scored` the kept tasks of the families with a
- * quota after it.
+ * A kept task past the quota becomes `over quota`. The quotas may add to more than the cap (seven
+ * families of 5 since the chains, ticket 23): the kept tasks of all families with a quota then go in the
+ * same order of preference together, and those past the cap become `over cap`, so a task with no share
+ * of good runs (cost, a family reported without a test) leaves before one with a share. Capability twins
+ * are no rows of the selection and count toward nothing. Returns { rows, scored, cap, cut }: `scored` the
+ * kept tasks of the families with a quota after both, `cut` the tasks the cap took out.
  */
 export function selectionQuota(rows, freeze) {
   const middle = (SELECTION_BAND.low + SELECTION_BAND.high) / 2
   const distance = (row) => (typeof row.goodRate === 'number' ? Math.abs(row.goodRate - middle) : Infinity)
+  const order = (a, b) => distance(a) - distance(b) || numberIn(a.task) - numberIn(b.task) || (a.task < b.task ? -1 : a.task > b.task ? 1 : 0)
   const out = rows.map((row) => ({ ...row }))
-  let scored = 0
-  for (const [family, f] of Object.entries(freeze.families)) {
-    if (typeof f.quota !== 'number') continue
-    const kept = out
-      .filter((row) => row.family === family && row.verdict === 'keep')
-      .sort((a, b) => distance(a) - distance(b) || numberIn(a.task) - numberIn(b.task) || (a.task < b.task ? -1 : a.task > b.task ? 1 : 0))
+  const withQuota = Object.entries(freeze.families).filter(([, f]) => typeof f.quota === 'number')
+  for (const [family, f] of withQuota) {
+    const kept = out.filter((row) => row.family === family && row.verdict === 'keep').sort(order)
     for (const row of kept.slice(f.quota)) {
       row.verdict = 'over quota'
       row.why = `quota ${f.quota} of ${family}`
     }
-    scored += Math.min(kept.length, f.quota)
   }
-  return { rows: out, scored, cap: freeze.selectionCap ?? null }
+  const families = new Set(withQuota.map(([family]) => family))
+  const kept = out.filter((row) => families.has(row.family) && row.verdict === 'keep').sort(order)
+  const cap = freeze.selectionCap ?? null
+  const over = cap === null ? [] : kept.slice(cap)
+  for (const row of over) {
+    row.verdict = 'over cap'
+    row.why = `cap ${cap} of all families`
+  }
+  return { rows: out, scored: kept.length - over.length, cap, cut: over.length }
 }
 
 // --- paired differences by task and the sign-flip test ----------------------------------------------

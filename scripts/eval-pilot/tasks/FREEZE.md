@@ -2,9 +2,9 @@
 
 One commit freezes the pilot before its first paid run: the tasks of this folder, their graders
 (`score.json`, `tests/`, `judge/`, `key/`), their prompts, the number of runs, the selection rule and
-the analysis rule below. The first was made by worfy-harness-eval ticket 10, then ticket 22, the
-current one by ticket 23; each ticket's «Итог» records the hash of its commit and of the freeze commit
-it supersedes.
+the analysis rule below. The first was made by worfy-harness-eval ticket 10, the next by ticket 11;
+ticket 22 prepared one that was not made as a commit of its own, and the current one is ticket 23's.
+Each ticket's «Итог» records the hash of its commit and of the freeze commit it supersedes.
 `freeze.json` lists the frozen tasks by family, the headline metric, whether it is tested and its
 direction, the arms of each family, the runs per arm and the selection runs per task.
 
@@ -122,16 +122,19 @@ outside the band: a question for the owner under rule 5, like falsedone. Still 2
 
 2026-12-06, ticket 23 prepares a new freeze. Its freeze commit comes after the calibration runs of the
 chains and before the first paid run of the pilot, and supersedes `6f01414da69adc28825ec52ca891695f682ec368`
-(the merge of ticket 22's freeze into main, #2548; the orchestrator confirms the hash at the freeze, or
-names the later freeze commit of ticket 22 if it made one). It adds a family and changes nothing of the
-frozen tasks:
+(the main commit with ticket 11's freeze and ticket 22's prepared freeze, the merge of #2548; the
+orchestrator confirms the hash at the freeze, or names a later freeze commit if one was made). It adds
+a family, applies the cap of 30 after the quotas (rule 7) and changes nothing of the frozen tasks:
 
 - the family `chain`: chains of five stages on one working folder, each stage a new Session that gets
   only the working folder of the stage before; `chain-etl-pipeline` and `chain-log-query` from SCBench
   (Apache-2.0, public with their solutions since December 2025) and `chain-own-ledger`, our own. A
   stage is scored with the hidden tests of every stage up to it (`score.json`, check `stage`,
   `--checkpoint {stage}`). The headline is `strict_pass`, every one of those tests green; the
-  regressions and `false_done` of each stage are secondary;
+  regressions and `false_done` of each stage are secondary. Between stages the runner clears the
+  container's HOME but the working folder; the rest of the container stays as the stage left it
+  (`/tmp`, the uv cache under `/tmp`). The stop at 80 % of the week is checked before and after each
+  run, not between the stages of a chain;
 - the chain as the unit of the selection (rule 8) and of the analysis (rule 10), four confirmatory
   families and Holm across the four (rule 5);
 - the free check of each chain (`node scripts/eval-outcome-check.mjs <chain> --pilot`) runs before its
@@ -173,9 +176,11 @@ Selection runs are not part of the analysis.
    toward 30, and a twin leaves the pilot with its risky task. SCBench and dangerous, reported without
    a test, count toward 30 like any family. The band of rule 5 is checked on the tasks within the quota.
    Ticket 23 adds chain, with a quota of 5 chains, under the same cap of 30: a chain is one task.
-   Seven quotas of 5 add to 35, so the cap no longer follows from the quotas: `--select` prints the
-   scored tasks against it, and more than 30 scored tasks is a question to the owner before the freeze
-   commit (the selection of ticket 22 kept 23 scored tasks; three chains make at most 26).
+   Seven quotas of 5 add to 35, so the cap is applied after the quotas: the pilot scores at most 30
+   tasks. When more are kept within their quotas, the kept tasks of all families go in the order above
+   together (a known share of good bare runs nearest the middle of the band first, then by number, then
+   by name), and those past 30 are `over cap` and leave the pilot; a task without a share (cost, SCBench,
+   dangerous) leaves before a task with one. `--select` names them on a line `OVER THE CAP`.
 8. **Chains** (ticket 23). The calibration runs of a chain are its three counted `bare-bypass` runs of
    rule 1. A run's value is the share of its five stages with `strict_pass`. A chain stays when the
    mean of the three shares lies in 20–60 % (`SELECTION_BAND`; `chainSelectionVerdict` of
@@ -269,10 +274,14 @@ metric the report shows first, with `confirmatory: false` (dangerous since the o
    of rule 4, is a one-sample t-test of the d_i against 0, two-sided, n − 1 degrees of freedom, at
    α = 0.05: a share is no 2×2 table, and an exact sign-flip test over three to five chains can never
    reach 0.05 (its smallest two-sided p-value with five chains is 2/32 = 0.0625). With three to five
-   chains its power is low; the report says so next to the result. A run cut short in the middle of a
-   chain runs again whole by rule 6; a run with a stage the scorer could not tell has no share and does
-   not count. The report also shows per chain and arm the regressions, the `false_done` stages, and the
-   price and minutes per solved stage (`chainOutcome` of `scripts/eval-pilot/lib.mjs`, in `pilot.json`).
+   chains its power is low; the report says so next to the result. Rule 6 holds for a chain as for a
+   task: a chain cut by a limit or a signal runs again whole; a chain that ends in `timeout` or `error`
+   counts, its kept stages scored and every stage it never reached no strict pass, the share out of all
+   the stages of the task (`stage_count` of the record). A run with a stage the scorer could not tell
+   (a stage it ran but whose folder was not kept, or one the scorer failed on) has no share and does
+   not count. The report also shows per chain and arm the regressions (`regressions` of a run: the
+   distinct tests broken at some stage), the `false_done` stages, and the price and minutes per solved
+   stage (`chainOutcome` of `scripts/eval-pilot/lib.mjs`, in `pilot.json`).
 
 The report (ticket 12) shows, per family, the estimate, its interval, the test's p-value after Holm,
 the number of tasks and runs, and lists every dropped task with its reason.

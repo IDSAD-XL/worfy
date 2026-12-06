@@ -46,7 +46,9 @@
 // runs/<id>-<attempt>/stages/<n>/ (outside the container) with the trace of that stage, and clears the
 // container's HOME but the working folder, so no transcript of an earlier stage stays. The scorer gets
 // one run per stage, with its number; the record of the run holds each stage, and pilot.json the
-// outcome of each stage and of the chain (chainOutcome). A chain cut by a limit runs again whole.
+// outcome of each stage and of the chain (chainOutcome). A chain cut by a limit runs again whole; one
+// that ends in a timeout or an error counts, the stages it kept scored and those it never reached no
+// strict pass (FREEZE.md, rules 6 and 10).
 //
 // A run whose model is not the pilot model is kept but not counted (the scorer gets it as an error).
 // A question at the end of a turn of the regular worfy branch gets one answer, DECIDE_YOURSELF, in
@@ -94,7 +96,7 @@ import {
   autopilotTasks,
   autopilotTicket,
   BRANCHES,
-  chainOutcome,
+  CHAIN_COUNTS, chainOutcome,
   claudeArgs,
   CONTAINER_HOME,
   CONTAINER_PLUGIN,
@@ -306,14 +308,14 @@ if (options.select.length > 0) {
     return metricsOf(specs.get(task), run)
   }
   const freeze = JSON.parse(readFileSync(join(TASKS_DIR, 'freeze.json'), 'utf8'))
-  const { rows, scored, cap } = selectionQuota(selection({ freeze, results, rescore }), freeze)
+  const { rows, scored, cap, cut } = selectionQuota(selection({ freeze, results, rescore }), freeze)
   // A chain's values are the shares of its stages with a strict pass, one per run.
   const shares = (values) => values.map((v) => (typeof v === 'number' ? `${Math.round(v * 100)} %` : '?')).join(', ')
   const ones = (values) =>
     values.length === 0 ? '-' : values.some((v) => typeof v === 'number') ? shares(values) : `${values.filter((v) => v === true).length}/${values.length}${values.includes(null) ? ` (${values.filter((v) => v === null).length} unknown)` : ''}`
   const verdict = (row) =>
-    row.verdict === 'over quota'
-      ? `over quota: ${row.why}`
+    row.verdict === 'over quota' || row.verdict === 'over cap'
+      ? `${row.verdict}: ${row.why}`
       : row.verdict === 'drop'
         ? `drop: ${row.why ?? `good in all ${row.good}`}`
         : row.verdict === 'more runs'
@@ -331,9 +333,11 @@ if (options.select.length > 0) {
     // A family with a headline but no confirmatory test (freeze.json) is in the report without a verdict.
     const f = freeze.families[family]
     const untested = f?.headline && f.confirmatory !== true ? '; reported, not tested' : ''
-    say(`${family}: ${count('keep')} kept, ${count('drop')} dropped, ${count('over quota')} over its quota, ${count('more runs')} need ${of.reduce((sum, row) => sum + row.need, 0)} more run(s)${untested}`)
+    say(`${family}: ${count('keep')} kept, ${count('drop')} dropped, ${count('over quota')} over its quota, ${count('over cap')} over the cap, ${count('more runs')} need ${of.reduce((sum, row) => sum + row.need, 0)} more run(s)${untested}`)
   }
   say(`scored tasks kept within the quotas: ${scored}${cap === null ? '' : ` of at most ${cap}`}; capability twins are controls and not counted`)
+  // The quotas add to more than the cap: the cap takes out the least suitable kept tasks (FREEZE.md, rule 7).
+  if (cut > 0) process.stderr.write(`eval:pilot: OVER THE CAP: ${cut} kept task(s) past the cap of ${cap} scored tasks leave the pilot: ${rows.filter((row) => row.verdict === 'over cap').map((row) => row.task).join(', ')}\n`)
   const percent = (share) => `${Math.round(share * 100)} %`
   for (const band of selectionBand(rows)) {
     const where = band.inBand === null ? 'no kept task yet' : band.inBand ? 'in the band' : 'OUTSIDE the band'
@@ -638,6 +642,7 @@ async function runOne(entry, attempt, plugin, weekBefore) {
       if (signal || limitSignals(readTrace(stage.trace)).refused) break
       try {
         keepFolder(join(home, 'cwd'), join(dir, 'stages', String(stage.stage), 'home', 'cwd'))
+        stage.kept = true
       } catch (error) {
         ;[status, reason] = ['error', `the working folder after stage ${stage.stage} was not kept: ${error instanceof Error ? error.message : String(error)}`]
         break
@@ -684,10 +689,11 @@ async function runOne(entry, attempt, plugin, weekBefore) {
     ended: new Date(ended).toISOString(),
   })
   if (chain) {
+    record.stage_count = prompts.length
     record.stages = traces.map(({ stage, events: of }) => {
       const ofModels = runModels(of)
       const stageStatus = limitSignals(of).refused ? 'limit' : ofModels.length === 0 ? 'infra' : !onlyModel(ofModels, plan.model) ? 'excluded' : stage.timedOut ? 'timeout' : !of.some((e) => e.type === 'result') ? 'error' : 'counted'
-      return { stage: stage.stage, status: stageStatus, claude_exit: stage.claude_exit ?? null, ...(stage.answered ? { answered: stage.answered } : {}), ...facts(of, stage.started, stage.ended) }
+      return { stage: stage.stage, status: stageStatus, kept: stage.kept === true, claude_exit: stage.claude_exit ?? null, ...(stage.answered ? { answered: stage.answered } : {}), ...facts(of, stage.started, stage.ended) }
     })
   }
   writeFileSync(join(dir, 'record.json'), `${JSON.stringify(record, null, 2)}\n`)
@@ -766,8 +772,11 @@ function writeAggregate() {
     const record = (all[entry.id] ?? []).findLast((r) => FINAL.includes(r.status))
     if (!record) continue
     const error = record.status === 'counted' ? {} : { error: record.reason }
+    // A chain that ended in a timeout or an error counts (FREEZE.md, rule 6): each stage it kept the
+    // folder of is scored; a stage whose folder was not kept cannot be.
+    const stageError = (stage) => (record.status === 'counted' || (CHAIN_COUNTS.includes(record.status) && stage.kept === true) ? {} : { error: record.reason })
     const runs = Array.isArray(record.stages)
-      ? record.stages.map((stage) => ({ id: record.id, stage: stage.stage, tracePath: traceOf(record, stage.stage), costUsd: stage.cost_usd, durationSeconds: Math.round(stage.minutes * 60), ...error }))
+      ? record.stages.map((stage) => ({ id: record.id, stage: stage.stage, tracePath: traceOf(record, stage.stage), costUsd: stage.cost_usd, durationSeconds: Math.round(stage.minutes * 60), ...stageError(stage) }))
       : [{ id: record.id, tracePath: traceOf(record), costUsd: record.cost_usd, durationSeconds: Math.round(record.minutes * 60), ...error }]
     ;((cases[record.task] ??= {})[record.branch] ??= []).push(...runs)
   }
@@ -793,7 +802,7 @@ if (finished && options.score) {
       // A chain run: the outcome of each stage and of the chain (strict pass, regressions, false done, per solved stage).
       if (Array.isArray(record.stages)) {
         const stageRuns = record.stages.map((stage) => scoredOf(traceOf(record, stage.stage)))
-        return { ...record, outcome: stageRuns.some(Boolean) ? chainOutcome(record, stageRuns) : null }
+        return { ...record, outcome: CHAIN_COUNTS.includes(record.status) ? chainOutcome(record, stageRuns) : null }
       }
       const scoredRun = scoredOf(traceOf(record))
       return { ...record, outcome: scoredRun ? scoredRun.metrics : null }

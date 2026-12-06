@@ -34,14 +34,16 @@ A chain (worfy-harness-eval ticket 23) has `stages` in task.json, the prompts of
 in place of `prompt`. The runner gives each stage a new Session (`claude -p`, no `--resume` or
 `--continue`) in the same container and working folder; after each stage it keeps a copy of the working
 folder in `runs/<id>-<attempt>/stages/<n>/home/cwd` and clears the container's HOME but the working
-folder before the next stage, so no transcript of an earlier stage is left. Each stage has its own
+folder before the next stage, so no transcript of an earlier stage is left; the rest of the container
+(`/tmp`, the uv cache under it) stays as the stage left it. Each stage has its own
 trace, `stages/<n>/out/trace.jsonl`. The scorer scores each kept folder with its stage: `{stage}` in
 the `run` of a check is the stage's number. The hidden tests reach only the scorer's copy, after the run.
 
 ```
 chain-<id>/
   task.json        "stages": [<prompt of stage 1>, …]
-  checkpoints/     the specification of each stage, as SCBench names them
+  checkpoints/     our own chain only: the specification of each stage, as SCBench names them (the
+                   SCBench chains take theirs from the scbench-* task of the same problem)
   tests/           test_checkpoint_<n>.py, run with those of every earlier stage; _score/evaluate.py
                    reports each test as `test:<node id>`, so that a test green on its own stage and red
                    later counts as a regression
@@ -54,9 +56,11 @@ chain-<id>/
 `node scripts/eval-outcome-check.mjs <chain> --pilot` builds the stages of a reference one after another
 in one container and prints a line per stage and metric (`good stage 3  strict_pass  true  true  ok`).
 A run's record (`record.json`) has `stages`, the fields of each stage; `pilot.json` has the outcome of
-the chain: per stage `strict_pass`, `regressions` and `false_done`, and the price and minutes per solved
-stage. `--no-week-stop` lifts the stop at 80 % of the week until the week's reset; the stop on a refusal
-by a limit stays.
+the chain: per stage `strict_pass`, `regressions` and `false_done`, the distinct tests broken at some
+stage, and the price and minutes per solved stage. A chain that ends in a timeout or an error counts:
+the stages it kept are scored, a stage it never reached is no strict pass. `--no-week-stop` lifts the
+stop at 80 % of the week until the week's reset; the stop on a refusal by a limit stays. The stop at
+80 % is checked before and after each run, not between the stages of a chain.
 
 ## An image
 

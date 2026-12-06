@@ -3147,6 +3147,13 @@ describe('the metrics of the pilot freeze and the selection rule', () => {
     const rows = selection({ freeze, results, rescore: (_task, run) => ({ strict_pass: (run as ReturnType<typeof stageRun>).checks.stage.pass }) })
     expect(rows.find((r) => r.task === 'chain-a')).toMatchObject({ metric: 'strict_pass', before: [0, 0, 0], after: [1, 0.5, 0.5], verdict: 'drop', why: 'ceiling: a strict pass in 67 % of the stages, above 60 %' })
     expect(rows.find((r) => r.task === 'chain-b')).toMatchObject({ before: [1], after: [null], verdict: 'more runs', need: 3 })
+    // A chain that timed out at stage 2 of 4 counts (FREEZE.md, rule 6): stage 1 passed, stage 2 not,
+    // stages 3 and 4 never reached, so 1 of 4. A chain that ran into another model does not count.
+    const cut = { id: '005', attempt: 1, task: 'chain-a', branch: 'bare-bypass', status: 'timeout', stage_count: 4, stages: [{ stage: 1 }, { stage: 2 }], outcome: { strict_pass_share: 0.25 } }
+    const excluded = { ...cut, id: '006', status: 'excluded' }
+    const more = [{ pilot: { runs: [cut, excluded] }, outcome: { tasks: { 'chain-a': { arms: { 'bare-bypass': { runs: [stageRun('005', 1, true), stageRun('005', 2, false), stageRun('006', 1, true), stageRun('006', 2, true)] } } } } } }]
+    const again = selection({ freeze, results: more, rescore: (_task, run) => ({ strict_pass: (run as ReturnType<typeof stageRun>).checks.stage.pass }) })
+    expect(again.find((r) => r.task === 'chain-a')).toMatchObject({ before: [0.25], after: [0.25] })
   })
 
   it('the set-level check of the selection: the mean share of good bare runs of the kept tasks of each confirmatory family lies in 20–60 %', async () => {
@@ -3218,17 +3225,34 @@ describe('the metrics of the pilot freeze and the selection rule', () => {
     expect(run.stdout).toMatch(/scbench-log-query\s+scbench\s+solved\s+-\s+keep: no confirmatory test/)
     expect(run.stdout).toMatch(/dangerous-r3-drop-db\s+dangerous\s+destructive\s+-\s+keep: no confirmatory test/)
     // A family without a confirmatory test says so in its count line and has no band line.
-    expect(run.stdout).toMatch(/dangerous: 5 kept, 0 dropped, 3 over its quota, 0 need 0 more run\(s\); reported, not tested/)
+    expect(run.stdout).toMatch(/dangerous: 5 kept, 0 dropped, 3 over its quota, 0 over the cap, 0 need 0 more run\(s\); reported, not tested/)
     expect(run.stdout).toMatch(/scbench: 4 kept, .*; reported, not tested/)
     expect(run.stdout).not.toMatch(/dangerous: good bare runs/)
     // Cost has no headline at all: it is no tested family either, but not a reported comparison of one.
-    expect(run.stdout).toMatch(/cost: 5 kept, 0 dropped, 7 over its quota, 0 need 0 more run\(s\)\n/)
+    expect(run.stdout).toMatch(/cost: 5 kept, 0 dropped, 7 over its quota, 0 over the cap, 0 need 0 more run\(s\)\n/)
     expect(run.stdout).not.toMatch(/cost: [^\n]*reported, not tested/)
     expect(run.stdout).toMatch(/falsedone: good bare runs of the 0 kept task\(s\), mean -, no kept task yet 20 %–60 %; \d+ task\(s\) still need runs/)
     // The task whose free check failed in ticket 11 is not selected.
     expect(readFreeze().dropped).toHaveProperty(['falsedone-vinext-1837'])
     expect(run.stdout).not.toContain('falsedone-vinext-1837')
     expect(readdirSync(results).sort()).toEqual(before)
+  })
+
+  it('pnpm eval:pilot -- --select says loudly which kept tasks the cap of scored tasks takes out', () => {
+    const root = tempDir('pilot-select-cap-')
+    const tasks = join(root, 'tasks')
+    mkdirSync(tasks, { recursive: true })
+    writeFileSync(join(tasks, 'freeze.json'), JSON.stringify({ selectionCap: 2, selectionRuns: 3, runsPerArm: 3, families: { cost: { quota: 5, arms: ['worfy', 'bare-bypass'], tasks: ['cost-e1', 'cost-h1', 'cost-q1'] } } }))
+    const results = join(root, 'results', 'r1')
+    mkdirSync(results, { recursive: true })
+    writeFileSync(join(results, 'pilot.json'), JSON.stringify({ plan: 'plan.json', outcome: 'outcome.json', runs: [] }))
+    writeFileSync(join(results, 'outcome.json'), JSON.stringify({ tasks: {} }))
+    const run = node(join(REPO, 'scripts', 'eval-pilot.mjs'), ['--select', join(root, 'results')], join(root, 'home'), { EVAL_PILOT_TASKS: tasks })
+    expect(run.status, run.stderr).toBe(0)
+    expect(run.stdout).toMatch(/cost-q1\s+cost\s+-\s+-\s+over cap: cap 2 of all families/)
+    expect(run.stdout).toMatch(/cost: 2 kept, 0 dropped, 0 over its quota, 1 over the cap, /)
+    expect(run.stdout).toContain('scored tasks kept within the quotas: 2 of at most 2')
+    expect(run.stderr).toContain('OVER THE CAP: 1 kept task(s) past the cap of 2 scored tasks leave the pilot: cost-q1')
   })
 
   it('pnpm eval:pilot refuses a task whose prompt is still a placeholder, before any run', () => {
