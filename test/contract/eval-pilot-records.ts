@@ -1,6 +1,7 @@
 // What eval-pilot-report.test.ts and eval-pilot-overspend.test.ts both need: a small frozen folder of
 // tasks and a results folder with records in the form scripts/eval-pilot.mjs writes them (plan.json,
 // pilot.json, the trace of a run). It is not a test file.
+import { execFileSync } from 'node:child_process'
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { childEnv, REPO, tempDir } from './harness-evals-shared'
@@ -198,6 +199,21 @@ export interface Folder {
   cut?: string[]
   /** What the scorer could not tell, as outcome.json lists it. */
   problems?: string[]
+  /**
+   * The `total_cost_usd` of the result events of a run's trace (of each stage's, for a chain), by
+   * `<id>-<attempt>`; one Session. Without it the trace carries the cost of the record.
+   */
+  results?: Record<string, number[]>
+}
+
+/** A git repository at `dir` with its files in one commit made at `date` (ISO 8601); returns the commit. */
+export function commitAt(dir: string, date: string): string {
+  const env = { ...process.env, GIT_AUTHOR_NAME: 't', GIT_AUTHOR_EMAIL: 't@t', GIT_COMMITTER_NAME: 't', GIT_COMMITTER_EMAIL: 't@t', GIT_AUTHOR_DATE: date, GIT_COMMITTER_DATE: date }
+  const git = (...args: string[]): string => execFileSync('git', ['-c', 'commit.gpgsign=false', '-c', 'core.hooksPath=/dev/null', ...args], { cwd: dir, encoding: 'utf8', env }).trim()
+  git('init', '-q')
+  git('add', '-A')
+  git('commit', '-q', '-m', 'the freeze')
+  return git('rev-parse', 'HEAD')
 }
 
 /** The environment of a script that writes a report: a Harness state of its own, whose deny list holds `quokkaname`. */
@@ -213,7 +229,7 @@ export function scriptEnv(): NodeJS.ProcessEnv {
  * A results folder with `runs`: every run gets the next plan id, and a run of the same task, branch and
  * index as one before it is one more attempt of that plan id (its `attempt` is the one given).
  */
-export function resultsFolder(runs: Run[], { plan = {}, missing = [], commands = {}, cut = [], problems = [] }: Folder = {}): string {
+export function resultsFolder(runs: Run[], { plan = {}, missing = [], commands = {}, cut = [], problems = [], results = {} }: Folder = {}): string {
   const dir = tempDir('worfy-eval-pilot-results-')
   const planRuns: { id: string; task: string; branch: string; index: number }[] = []
   const entryOf = (run: { task: string; branch: string; index: number }): string => {
@@ -239,13 +255,15 @@ export function resultsFolder(runs: Run[], { plan = {}, missing = [], commands =
     const bash = list.map((command) => ({ type: 'assistant', message: { content: [{ type: 'tool_use', name: 'Bash', input: { command } }] } }))
     const write = (folder: string, last: boolean, cost: number): void => {
       mkdirSync(join(folder, 'out'), { recursive: true })
-      const events = [...bash, ...(cut.includes(key) && last ? [] : [{ type: 'result', total_cost_usd: cost }])]
+      const ends = (results[key] ?? [cost]).map((total) => ({ type: 'result', session_id: 's', total_cost_usd: total }))
+      const events = [...bash, ...(cut.includes(key) && last ? [] : ends)]
       writeFileSync(join(folder, 'out', 'trace.jsonl'), `${events.map((e) => JSON.stringify(e)).join('\n')}\n`)
     }
-    // A chain run has a trace per stage (runs/<id>-<attempt>/stages/<n>/out), none of its own; a cut one ends in its last stage.
+    // A chain run has a trace per stage (runs/<id>-<attempt>/stages/<n>/out), none of its own; a cut one
+    // ends in its last stage. The stages share the cost of the record, as the runner sums them.
     const given: unknown = (run as Run).stages
-    const stages = Array.isArray(given) ? (given as { stage: number; cost_usd: number }[]) : null
-    if (stages) stages.forEach((stage, i) => write(join(dir, 'runs', key, 'stages', String(stage.stage)), i === stages.length - 1, stage.cost_usd))
+    const stages = Array.isArray(given) ? (given as { stage: number }[]) : null
+    if (stages) stages.forEach((stage, i) => write(join(dir, 'runs', key, 'stages', String(stage.stage)), i === stages.length - 1, run.cost_usd / stages.length))
     else write(join(dir, 'runs', key), true, run.cost_usd)
   }
   return dir

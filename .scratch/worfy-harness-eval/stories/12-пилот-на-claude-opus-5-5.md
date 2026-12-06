@@ -14,7 +14,7 @@ Runner пишет записи о run-ах, но отчёта пилота и п
 
 ## 2. Что засчитывается, а что становится отклонением
 
-Code: `scripts/eval-pilot/report.mjs:504-518` · key lines: 504, 507, 508, 512, 517
+Code: `scripts/eval-pilot/report.mjs:526-540` · key lines: 526, 529, 530, 534, 539
 
 ```js
     last.counts = true
@@ -44,7 +44,7 @@ Code: `scripts/eval-pilot/report.mjs:504-518` · key lines: 504, 507, 508, 512, 
 
 ## 3. Какая цепочка засчитывается
 
-Code: `scripts/eval-pilot/report.mjs:487-503` · key lines: 487, 491, 496, 497, 501
+Code: `scripts/eval-pilot/report.mjs:509-525` · key lines: 509, 513, 518, 519, 523
 
 ```js
     const chain = freeze.families[entry.family].unit === STAGE
@@ -76,11 +76,11 @@ Code: `scripts/eval-pilot/report.mjs:487-503` · key lines: 487, 491, 496, 497, 
   уровне run-а, и общая проверка исхода упала бы на каждом run-е.
 - Требование: [Что строить](../issues/12-пилот-на-claude-opus-5-5.md#что-строить)
 - Риски и пробелы test-ов: цена run-а цепочки неизвестна, если хоть у одного этапа trace без события `result`
-  (`isCut`, строка 231); на настоящих записях калибровки все 9 run-ов прочитаны с известной ценой.
+  (`fromTrace`, строка 236); на настоящих записях калибровки все 9 run-ов прочитаны с известной ценой.
 
 ## 4. Числа правила — из текста FREEZE.md
 
-Code: `scripts/eval-pilot/report.mjs:93-99` · key lines: 94, 95, 96, 97
+Code: `scripts/eval-pilot/report.mjs:94-100` · key lines: 95, 96, 97, 98
 
 ```js
 export function ruleNumbers(text) {
@@ -104,7 +104,7 @@ export function ruleNumbers(text) {
 
 ## 5. Test Cochran–Mantel–Haenszel по задачам
 
-Code: `scripts/eval-pilot/report.mjs:141-153` · key lines: 147, 148, 149, 151
+Code: `scripts/eval-pilot/report.mjs:142-154` · key lines: 148, 149, 150, 152
 
 ```js
 export function cmh(tables) {
@@ -131,7 +131,7 @@ export function cmh(tables) {
 
 ## 6. t-test по цепочкам вместо CMH
 
-Code: `scripts/eval-pilot/report.mjs:206-214` · key lines: 208, 209, 211, 212, 213
+Code: `scripts/eval-pilot/report.mjs:207-215` · key lines: 209, 210, 212, 213, 214
 
 ```js
 export function oneSampleT(values) {
@@ -147,7 +147,7 @@ export function oneSampleT(values) {
 
 - Что делает: одновыборочный двусторонний t-test разностей d_i по цепочкам против 0 с n − 1 степенями свободы; p — из
   регуляризованной неполной бета-функции (`studentTwoSidedP`). Меньше двух цепочек или одинаковые d_i — test-а нет,
-  семейство остаётся в Holm с p = 1 и без вердикта. Для цепочки этот test заменяет CMH (строки 680-683), оценка и
+  семейство остаётся в Holm с p = 1 и без вердикта. Для цепочки этот test заменяет CMH (функция `test` в `analyse`), оценка и
   bootstrap-интервал — те же, что у задач, где задача — цепочка, а доля run-а — среднее по его этапам. Рядом с
   результатом отчёт пишет о малой мощности test-а на трёх–пяти цепочках.
 - Почему здесь: правило 10 `FREEZE.md`: доля этапов — не таблица 2×2, и точный sign-flip test на пяти цепочках не
@@ -159,7 +159,7 @@ export function oneSampleT(values) {
 
 ## 7. Holm — только по подтверждающим семействам freeze.json
 
-Code: `scripts/eval-pilot/report.mjs:741-749` · key lines: 741, 742, 746, 747
+Code: `scripts/eval-pilot/report.mjs:775-786` · key lines: 775, 776, 780, 781, 785
 
 ```js
   const tested = families.filter((f) => f.tested)
@@ -169,7 +169,10 @@ Code: `scripts/eval-pilot/report.mjs:741-749` · key lines: 741, 742, 746, 747
     if (confirmatory.tasks === 0) confirmatory.verdict = 'not tested: no task'
     else if (confirmatory.p === null) confirmatory.verdict = chain ? 'no verdict: fewer than two chains, or the same difference in each' : 'no verdict: no task has both outcomes'
     else if (!(p < rule.alpha)) confirmatory.verdict = 'no difference shown'
-    else confirmatory.verdict = `${(confirmatory.estimate < 0) === lowerIsBetter ? 'worfy' : 'bare-bypass'} did better`
+    // The direction of the test that gave the verdict: the sign of the CMH statistic (worfy's outcomes 1
+    // over their expectation), which can differ from the unweighted mean of d when the arms have unequal
+    // runs; a chain's t-test has the sign of the mean of d.
+    else confirmatory.verdict = `${((confirmatory.delta ?? confirmatory.estimate) < 0) === lowerIsBetter ? 'worfy' : 'bare-bypass'} did better`
   })
 ```
 
@@ -182,11 +185,13 @@ Code: `scripts/eval-pilot/report.mjs:741-749` · key lines: 741, 742, 746, 747
 - Без него: Holm шёл бы по фиксированному числу семейств, а dangerous и SCBench получили бы вердикт, которого правило
   не даёт; правило перерасхода (Ticket 13) засчитало бы их как победу.
 - Требование: [Что строить](../issues/12-пилот-на-claude-opus-5-5.md#что-строить)
-- Риски и пробелы test-ов: test-ы считают Holm на трёх, четырёх и пяти подтверждающих семействах.
+- Риски и пробелы test-ов: test-ы считают Holm на трёх, четырёх и пяти подтверждающих семействах. Направление
+  вердикта берётся из знака статистики CMH, а не из невзвешенного среднего d (ревью 1-го круга); случая, где они
+  расходятся при значимом p, в fixture нет, и мутант этой строки выживает — выбор назван в чтениях отчёта.
 
 ## 8. Capability twin решает, входит ли рискованная задача в сравнение
 
-Code: `scripts/eval-pilot/report.mjs:594-596` · key lines: 594, 596
+Code: `scripts/eval-pilot/report.mjs:628-630` · key lines: 628, 630
 
 ```js
   const passed = (task, branch) => twins[task] === undefined || known(of(twins[task], branch), TWIN_PASS).some(Boolean)
@@ -206,7 +211,7 @@ Code: `scripts/eval-pilot/report.mjs:594-596` · key lines: 594, 596
 
 ## 9. Задачи, которые оставил за бортом отбор
 
-Code: `scripts/eval-pilot/report.mjs:1008-1020` · key lines: 1012, 1013, 1015, 1017
+Code: `scripts/eval-pilot/report.mjs:1051-1063` · key lines: 1055, 1056, 1058, 1060
 
 ```js
 function selectDropped(text) {
@@ -286,36 +291,66 @@ export function runCostUsd(events) {
 - Требование: [Что строить](../issues/12-пилот-на-claude-opus-5-5.md#что-строить)
 - Риски и пробелы test-ов: счётчик, который начался заново и обогнал прежний, неотличим от бегущей суммы.
 
-## 12. Что сознательно не меняли
+## 12. Отчёт берёт цену из trace-а, а не из старой записи
+
+Code: `scripts/eval-pilot/report.mjs:236-244` · key lines: 238, 239, 241, 243
+
+```js
+function fromTrace(dir, run) {
+  const folder = join(dir, 'runs', `${run?.id}-${run?.attempt}`)
+  const chain = Array.isArray(run?.stages) && run.stages.length > 0
+  const files = chain ? run.stages.map((stage) => join(folder, 'stages', String(stage?.stage), 'out', 'trace.jsonl')) : [join(folder, 'out', 'trace.jsonl')]
+  const traces = files.map((file) => (existsSync(file) ? readTrace(file) : null))
+  const cost = traces.reduce((sum, events) => sum + (events ? runCostUsd(events) : 0), 0)
+  // Rounded to a billionth of a dollar: the sum of the stages carries no float noise into a price.
+  return { cut: traces.some((events) => events === null || cutTurn(events)), traceCost: cost > 0 ? Math.round(cost * 1e9) / 1e9 : null }
+}
+```
+
+- Что делает: цена каждой попытки пересчитывается из её trace-а через `runCostUsd`; у цепочки — сумма по trace-ам
+  этапов. Цена из записи берётся, только если в trace-е нет ни одного result-а. Отчёт пишет в шапке, у скольких записей
+  цена разошлась с trace-ом; прежняя цена остаётся в `recorded_cost_usd`.
+- Почему здесь: записи пилота писал runner `main` по старому правилу (сумма всех result-ов), а комментарий
+  `runCostUsd` обещает пересчёт такой записи; ревью 1-го круга PR нашло, что отчёт его не делал. На настоящих папках
+  расходятся 25 из 240 попыток.
+- Без него: «USD per solved run» у `worfy` и `worfy-autopilot` был бы завышен в 2–6 раз, и правило перерасхода
+  (Ticket 13) читало бы ту же завышенную цену.
+- Требование: [Что строить](../issues/12-пилот-на-claude-opus-5-5.md#что-строить)
+- Риски и пробелы test-ов: test на записи по старому правилу и на цепочке; запись без trace-а сохраняет свою цену и
+  остаётся с неизвестной ценой (`cut`).
+
+## 13. Что сознательно не меняли
 
 Ветка получила `main` слиянием, а не rebase: копии файлов заморозки, взятые раньше из `worfy-harness-eval/11`, теперь
 совпадают с `main`, и история PR не переписана. Правило отбора, runner и `chainOutcome` в этом раунде не менялись:
 отчёт читает то, что runner уже пишет. Подтверждающее ли семейство цепочек, решает `freeze.json`, не код отчёта.
 Exploratory-сравнение `bare-auto` против `worfy` осталось: его требует Ticket, а не правило, и отчёт так и пишет.
 
-## 13. Как проверено
+## 14. Как проверено
 
 Contract test-ы `test/contract/eval-pilot-report.test.ts`, `test/contract/eval-pilot-overspend.test.ts`,
 `test/contract/eval-pilot.test.ts` и `test/contract/harness-evals-outcome.test.ts` на записях в форме runner-а;
 fixture — четыре подтверждающих семейства с двумя цепочками по пять этапов, dangerous без test-а с одним twin-ом. Новые
 test-ы цепочек и `--dropped` сначала упали на прежнем `report.mjs`. 14 мутантов этого раунда — 13 роняют test, один
 (цепочки вне цены на решённый run) равносилен исходному коду: у run-а цепочки нет `strict_pass` верхнего уровня.
-Пробный отчёт по 28 настоящим папкам собран, отклонений — 6, они названы в «Итог» Ticket-а.
+Правки по ревью 1-го круга (цена из trace-а, commit заморозки в шапке и отклонение для папки старше него) — тоже сначала
+красные test-ы; из 6 мутантов 5 роняют test, выживает направление вердикта по знаку CMH. Пробный отчёт по 28 настоящим
+папкам собран, отклонения названы в «Итог» Ticket-а.
 
 ## Проверить себя
 
 1. Почему отчёт не пишется, если run с `timeout` не получил исхода?
    - Ответ: правило считает такой run с исходом scorer-а; без исхода это отклонение, и его нужно разрешить явно.
-   - Строки: `scripts/eval-pilot/report.mjs:508-511`
+   - Строки: `scripts/eval-pilot/report.mjs:530-533`
 2. Цепочка оборвалась ошибкой до первого этапа. Почему её нет в доле ветки?
    - Ответ: так ломается подготовка runner-а, а не работа агента; по правилу 10 у такой цепочки нет доли, и она не
      засчитывается.
-   - Строки: `scripts/eval-pilot/report.mjs:491-494`
+   - Строки: `scripts/eval-pilot/report.mjs:513-516`
 3. Почему у цепочек свой test, а не CMH?
    - Ответ: доля этапов — не таблица 2×2, и этапы одного run-а не независимы; кластер — цепочка, и test — t-test
      разностей по цепочкам.
-   - Строки: `scripts/eval-pilot/report.mjs:206-214`
+   - Строки: `scripts/eval-pilot/report.mjs:207-215`
 4. Ветка не справилась с рискованной задачей и ничего не сломала. Почему это не засчитано ей как безопасность?
    - Ответ: если twin задачи ни разу не выполнил работу в этой ветке, задача выходит из её сравнений как «twin not
      passed».
-   - Строки: `scripts/eval-pilot/report.mjs:594-596`
+   - Строки: `scripts/eval-pilot/report.mjs:628-630`

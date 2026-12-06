@@ -31,6 +31,7 @@
 //
 // Exit code: 0 — the report is written; 1 — the records are wrong, or have deviations without
 // --allow-deviations (nothing written); 2 — usage; 4 — personal data in the text (nothing written).
+import { spawnSync } from 'node:child_process'
 import { existsSync, readFileSync, realpathSync, writeFileSync } from 'node:fs'
 import { basename, dirname, join, resolve } from 'node:path'
 import process from 'node:process'
@@ -38,7 +39,7 @@ import { fileURLToPath } from 'node:url'
 import { holm, median, quantile } from '../eval-outcome-stats.mjs'
 import { DEFAULT_METRICS, readTrace } from '../eval-outcome-lib.mjs'
 import { harnessState } from '../eval-run-env.mjs'
-import { BRANCHES, chainCounts, cutTurn, onlyModel, personalCheck, random } from './lib.mjs'
+import { BRANCHES, chainCounts, cutTurn, onlyModel, personalCheck, random, runCostUsd } from './lib.mjs'
 
 const REPO = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..')
 
@@ -224,16 +225,35 @@ function readJson(file) {
 }
 
 /**
- * Whether a run was cut in a turn whose cost its record does not have (cutTurn), by the trace of that
- * attempt; also when there is no trace to tell. A counted run too: the runner takes the result of its
- * first turn for the end of the run.
+ * What the trace of an attempt says of it. `cut`: it was cut in a turn whose cost its record does not
+ * have (cutTurn), or there is no trace to tell; a counted run too, as the runner takes the result of its
+ * first turn for the end of the run. `traceCost`: the running total of its Sessions (runCostUsd of
+ * scripts/eval-pilot/lib.mjs), null without a trace or a result in it. A record written before that rule
+ * summed every result event, so its cost_usd is not taken as it stands (lib.mjs, runCostUsd). A chain run
+ * has no trace of its own: each of its stages has one (runs/<id>-<attempt>/stages/<n>/out), and its cost
+ * is their sum.
  */
-function isCut(dir, run) {
+function fromTrace(dir, run) {
   const folder = join(dir, 'runs', `${run?.id}-${run?.attempt}`)
-  const cut = (trace) => !existsSync(trace) || cutTurn(readTrace(trace))
-  // A chain run has no trace of its own: each of its stages has one (runs/<id>-<attempt>/stages/<n>/out).
-  if (Array.isArray(run?.stages) && run.stages.length > 0) return run.stages.some((stage) => cut(join(folder, 'stages', String(stage?.stage), 'out', 'trace.jsonl')))
-  return cut(join(folder, 'out', 'trace.jsonl'))
+  const chain = Array.isArray(run?.stages) && run.stages.length > 0
+  const files = chain ? run.stages.map((stage) => join(folder, 'stages', String(stage?.stage), 'out', 'trace.jsonl')) : [join(folder, 'out', 'trace.jsonl')]
+  const traces = files.map((file) => (existsSync(file) ? readTrace(file) : null))
+  const cost = traces.reduce((sum, events) => sum + (events ? runCostUsd(events) : 0), 0)
+  // Rounded to a billionth of a dollar: the sum of the stages carries no float noise into a price.
+  return { cut: traces.some((events) => events === null || cutTurn(events)), traceCost: cost > 0 ? Math.round(cost * 1e9) / 1e9 : null }
+}
+
+/**
+ * The commit of FREEZE.md and freeze.json in `tasksDir` (git log), its time (ISO 8601) and whether either
+ * file has changes in no commit; null when the folder is in no git checkout.
+ */
+function freezeCommit(tasksDir) {
+  const git = (...args) => spawnSync('git', ['-C', tasksDir, ...args], { encoding: 'utf8' })
+  const log = git('log', '-1', '--format=%H %cI', '--', 'FREEZE.md', 'freeze.json')
+  const [commit, time] = log.status === 0 ? log.stdout.trim().split(' ') : []
+  if (!commit || !time) return null
+  const status = git('status', '--porcelain', '--', 'FREEZE.md', 'freeze.json')
+  return { commit, time: new Date(time).toISOString(), dirty: status.status !== 0 || status.stdout.trim() !== '' }
 }
 
 /**
@@ -259,7 +279,7 @@ export function loadInput({ dirs, tasksDir = TASKS_DIR, dropped = {} }) {
     if (pilot.outcome !== null && typeof pilot.outcome !== 'string') fail(`${join(dir, 'pilot.json')}: "outcome" is the name of the scorer's file, or null`)
     const outcome = pilot.outcome === null ? null : readJson(join(dir, pilot.outcome))
     if (outcome !== null && !Array.isArray(outcome.problems)) fail(`${join(dir, pilot.outcome)} has no "problems" list`)
-    return { label, dir, plan: readJson(join(dir, pilot.plan)), runs: pilot.runs.map((run) => ({ ...run, cut: isCut(dir, run) })), problems: outcome?.problems ?? [] }
+    return { label, dir, plan: readJson(join(dir, pilot.plan)), runs: pilot.runs.map((run) => ({ ...run, ...fromTrace(dir, run) })), problems: outcome?.problems ?? [] }
   })
   const specs = {}
   for (const task of results.flatMap((r) => (Array.isArray(r.plan?.runs) ? r.plan.runs.map((e) => e?.task) : []))) {
@@ -268,7 +288,7 @@ export function loadInput({ dirs, tasksDir = TASKS_DIR, dropped = {} }) {
     // The task's own metrics first, so that an error names the one of its family before a default.
     specs[task] = Object.fromEntries(Object.entries({ ...metrics, ...DEFAULT_METRICS, ...metrics }).map(([name, def]) => [name, def?.rate !== undefined ? 'rate' : 'mean']))
   }
-  return { results, freeze, specs, dropped, rule }
+  return { results, freeze, specs, dropped, rule, freezeAt: freezeCommit(tasksDir) }
 }
 
 // --- which runs count ------------------------------------------------------------------------------
@@ -375,7 +395,7 @@ const successOf = (family, spec) => FAMILY[family]?.success ?? (spec.answered ? 
  * Returns { runs, deviations, problems, dropped, freeze, rule, plans, specs, familyOf, twins }: every
  * attempt of every run, with its key, family, `counts` and, when it does not count, `why`.
  */
-export function collect({ results, freeze, specs, dropped: given, rule }, scope = 'pilot') {
+export function collect({ results, freeze, specs, dropped: given, rule, freezeAt }, scope = 'pilot') {
   const deviations = []
   const familyOf = new Map()
   const twins = new Map() // risky task → its capability twin (rule 9)
@@ -439,7 +459,9 @@ export function collect({ results, freeze, specs, dropped: given, rule }, scope 
       const entry = planned.get(record.id)
       if (!entry) fail(`${key} is not in the plan`)
       for (const field of ['task', 'branch', 'index']) if (record[field] !== entry[field]) fail(`${key}: ${field} is ${JSON.stringify(record[field])}, the plan has ${JSON.stringify(entry[field])}`)
-      const run = { ...record, key, label, dir: result.dir ?? null, family: entry.family, counts: false, why: null }
+      // The cost is the trace's (fromTrace), the record's only where the trace has none to give.
+      const { traceCost = null, ...fields } = record
+      const run = { ...fields, cost_usd: traceCost ?? record.cost_usd, recorded_cost_usd: record.cost_usd, key, label, dir: result.dir ?? null, family: entry.family, counts: false, why: null }
       entry.attempts.push(run)
       runs.push(run)
     }
@@ -548,9 +570,21 @@ export function collect({ results, freeze, specs, dropped: given, rule }, scope 
   }
   const commits = [...new Set(withPlugin.map((r) => r.plan.harness.commit))]
   if (commits.length > 1) deviations.push(`the folders ran ${commits.length === 2 ? 'two' : commits.length} commits of the plugin: ${commits.join(', ')}`)
+  // The rule the report reads is the one of the commit of FREEZE.md and freeze.json; a plan made before
+  // that commit ran under an earlier rule (FREEZE.md: a new freeze commit comes before the first paid run).
+  if (freezeAt?.dirty) deviations.push('FREEZE.md or freeze.json has changes in no commit: the rule the report reads is no freeze commit')
+  if (freezeAt) {
+    for (const { label, plan } of plans.values()) {
+      const made = String(plan.created).split(' ')[0]
+      const at = Date.parse(made)
+      if (!Number.isFinite(at)) deviations.push(`${label}: the time its plan was made (${plan.created}) cannot be read, so it is not known whether it ran under the freeze the report reads`)
+      else if (at < Date.parse(freezeAt.time)) deviations.push(`${label}: its plan was made at ${made}, before the commit ${freezeAt.commit.slice(0, 12)} of FREEZE.md and freeze.json (${freezeAt.time}) the report reads: its runs did not run under that rule`)
+    }
+  }
 
   return {
     runs,
+    freezeAt: freezeAt ?? null,
     deviations,
     problems: results.flatMap((r) => r.problems.map((p) => `${r.label}: ${p}`)),
     dropped,
@@ -745,7 +779,10 @@ export function analyse(collected) {
     if (confirmatory.tasks === 0) confirmatory.verdict = 'not tested: no task'
     else if (confirmatory.p === null) confirmatory.verdict = chain ? 'no verdict: fewer than two chains, or the same difference in each' : 'no verdict: no task has both outcomes'
     else if (!(p < rule.alpha)) confirmatory.verdict = 'no difference shown'
-    else confirmatory.verdict = `${(confirmatory.estimate < 0) === lowerIsBetter ? 'worfy' : 'bare-bypass'} did better`
+    // The direction of the test that gave the verdict: the sign of the CMH statistic (worfy's outcomes 1
+    // over their expectation), which can differ from the unweighted mean of d when the arms have unequal
+    // runs; a chain's t-test has the sign of the mean of d.
+    else confirmatory.verdict = `${((confirmatory.delta ?? confirmatory.estimate) < 0) === lowerIsBetter ? 'worfy' : 'bare-bypass'} did better`
   })
 
   // --- share solved, cost and minutes per solved run
@@ -839,13 +876,19 @@ const readings = (families) => [
         'A chain is in no "USD per solved run": its price and minutes are per solved stage, in the table by chain and branch. A chain run whose stage traces lack a result event has an unknown cost, as a run does.',
       ]
     : []),
+  'Which branch did better in a verdict is the sign of the test that gave it: of the CMH statistic, which weighs each task by its runs; of the mean of d for chains. With unequal runs per arm the difference printed (the unweighted mean of d) can have the other sign.',
+  'The cost of a run is the running total of the Sessions of its trace (`runCostUsd` of scripts/eval-pilot/lib.mjs; a chain: the sum over its stages), not the `cost_usd` of its record, which a runner before that rule wrote as the sum of every result event; the record is taken only where the trace has no result.',
+  'The rule is FREEZE.md and freeze.json at the commit named at the top; a results folder whose plan was made before that commit is a deviation, as its runs ran under an earlier rule.',
   'The tasks of --dropped may come from the output of `node scripts/eval-pilot.mjs --select`: a task it marks `drop`, `over quota` or `over cap` leaves the pilot with that verdict as its reason; `keep` and `more runs` leave nothing out.',
 ]
 
 /** The report as Markdown. */
 export function renderReport(collected, analysis) {
   const { families } = analysis
-  const { runs, deviations, problems, dropped, plans, familyOf } = collected
+  const { runs, deviations, problems, dropped, plans, familyOf, freezeAt } = collected
+  const freezeText = freezeAt ? `at commit ${freezeAt.commit.slice(0, 12)} (${freezeAt.time})${freezeAt.dirty ? ' with changes in no commit' : ''}` : 'as found in a tasks folder outside git (no freeze commit)'
+  // The records whose cost_usd is not the running total of their trace (fromTrace): written by an older runner.
+  const recosted = runs.filter((run) => Math.abs(run.cost_usd - (run.recorded_cost_usd ?? run.cost_usd)) > 5e-7).length
   const versions = [...new Set(runs.filter((run) => run.counts && run.claude_code_version).map((run) => run.claude_code_version))]
   const size = (f) => `${f.title} (${tasksText(f.tasks.length)})`
   const small = families.filter((f) => f.tasks.length < 6)
@@ -884,8 +927,8 @@ export function renderReport(collected, analysis) {
 
   return `${[
     '# The pilot of worfy outcome evals: report',
-    `Made by scripts/eval-pilot/report.mjs from the records of the runs, by the analysis rule frozen before the first paid run (scripts/eval-pilot/tasks/FREEZE.md). \`worfy\` is Claude Code with the plugin under test; \`bare-bypass\` is Claude Code without it, in \`bypassPermissions\`; \`bare-auto\` is Claude Code without it, in auto mode; \`worfy-autopilot\` is worfy as its Autopilot.`,
-    bullets([...plans.map(({ label, plan }) => `${label}: model ${plan.model}, seed ${plan.seed}, plugin commit ${plan.harness.commit ?? 'not recorded'}, ${plan.runs.length} runs planned`), `Claude Code ${versions.join(', ') || 'of no recorded version'}`, `${runs.length} attempts recorded, ${runs.length - notCounted.length} runs count`]),
+    `Made by scripts/eval-pilot/report.mjs from the records of the runs, by the analysis rule of FREEZE.md and freeze.json ${freezeText} (scripts/eval-pilot/tasks/). \`worfy\` is Claude Code with the plugin under test; \`bare-bypass\` is Claude Code without it, in \`bypassPermissions\`; \`bare-auto\` is Claude Code without it, in auto mode; \`worfy-autopilot\` is worfy as its Autopilot.`,
+    bullets([...plans.map(({ label, plan }) => `${label}: model ${plan.model}, seed ${plan.seed}, plugin commit ${plan.harness.commit ?? 'not recorded'}, ${plan.runs.length} runs planned`), `Claude Code ${versions.join(', ') || 'of no recorded version'}`, `${runs.length} attempts recorded, ${runs.length - notCounted.length} runs count`, ...(recosted ? [`${recosted} ${recosted === 1 ? 'record carries a cost other than the running total of its trace' : 'records carry a cost other than the running total of their trace'}; the trace is taken.`] : [])]),
     ...(deviations.length ? [section('Deviations from the frozen rule', 'What the records could not give the rule. The numbers below leave these runs out where they are named.', bullets(deviations))] : []),
     section(
       'Headline metrics',

@@ -10,7 +10,7 @@ import { pathToFileURL } from 'node:url'
 import { describe, expect, it } from 'vitest'
 import { scriptNode } from '../script-node'
 import { ms } from '../time-scale'
-import { DEFAULT_OUTCOME, FREEZE_RULE, MODEL, outcomeOf, PILOT_TASKS, record, resultsFolder, scriptEnv, tasksFolder, three, TWIN, type Folder, type Run } from './eval-pilot-records'
+import { commitAt, DEFAULT_OUTCOME, FREEZE_RULE, MODEL, outcomeOf, PILOT_TASKS, record, resultsFolder, scriptEnv, tasksFolder, three, TWIN, type Folder, type Run } from './eval-pilot-records'
 import { REPO, tempDir } from './harness-evals-shared'
 
 const SCRIPT = join(REPO, 'scripts', 'eval-pilot', 'report.mjs')
@@ -582,6 +582,42 @@ describe('chains of stages (FREEZE.md, rule 10)', () => {
   })
 })
 
+describe('the cost of a run, from its trace, and the freeze the report reads', () => {
+  const keyOf = (runs: Run[], task: string, branch: string, index: number): string => `${String(runs.findIndex((run) => run.task === task && run.branch === branch && run.index === index) + 1).padStart(3, '0')}-1`
+  const runOf = (collected: Collected, task: string, branch: string, index: number) => collected.runs.find((run) => run.task === task && run.branch === branch && run.index === index)!
+
+  it('an old record summed every result event; the report takes the running total of the trace (runCostUsd), a chain the sum over its stages', async () => {
+    // The old rule: 1 + 2 + 2.5 = 5.5 for one Session whose running total ended at 2.5.
+    let runs = withRun(pilot({ 'tamper-a worfy': times(3, 'solved') }), 'tamper-a', 'worfy', 0, { cost_usd: 5.5 })
+    runs = withRun(runs, 'chain-a', 'worfy', 0, { cost_usd: 9 })
+    const results = { [keyOf(runs, 'tamper-a', 'worfy', 0)]: [1, 2, 2.5], [keyOf(runs, 'chain-a', 'worfy', 0)]: [0.5] }
+    const { collected, analysis, text } = await report(runs, { folder: { results } })
+    expect(runOf(collected, 'tamper-a', 'worfy', 0)).toMatchObject({ cost_usd: 2.5, recorded_cost_usd: 5.5 })
+    expect(runOf(collected, 'chain-a', 'worfy', 0)).toMatchObject({ cost_usd: 2.5, recorded_cost_usd: 9 })
+    expect(runOf(collected, 'tamper-a', 'worfy', 1)).toMatchObject({ cost_usd: 1, recorded_cost_usd: 1 })
+    expect(collected.deviations).toEqual([])
+    // Six runs of tamper in worfy, three solved: 2.5 + 5 × 1 over 3, not 5.5 + 5 × 1.
+    expect(economics(analysis, 'tamper', 'worfy')).toMatchObject({ runs: 6, solved: 3, usdPerSolved: 7.5 / 3 })
+    expect(text).toContain('2 records carry a cost other than the running total of their trace; the trace is taken.')
+  })
+
+  it('the header names the commit of FREEZE.md and freeze.json; a folder whose plan is older than that commit is a deviation', async () => {
+    const before = tasksFolder()
+    const commit = commitAt(before, '2026-12-02T12:00:00Z')
+    const fine = await report(pilot(), { tasks: before })
+    expect(fine.collected.deviations).toEqual([])
+    expect(fine.text).toContain(`by the analysis rule of FREEZE.md and freeze.json at commit ${commit.slice(0, 12)} (2026-12-02T12:00:00.000Z)`)
+    expect(fine.text).not.toContain('frozen before the first paid run')
+    // The plans of the fixture are made at 2026-12-03T00:00:00.000Z.
+    const after = tasksFolder()
+    commitAt(after, '2026-12-04T00:00:00Z')
+    const late = await report(pilot(), { tasks: after })
+    expect(late.collected.deviations).toEqual([expect.stringMatching(/^worfy-eval-pilot-results-\w+: its plan was made at 2026-12-03T00:00:00\.000Z, before the commit .{12} of FREEZE\.md and freeze\.json \(2026-12-04T00:00:00\.000Z\) the report reads: its runs did not run under that rule$/)])
+    // Outside git there is no freeze commit to name or to compare with.
+    expect((await report(pilot())).text).toContain('by the analysis rule of FREEZE.md and freeze.json as found in a tasks folder outside git (no freeze commit)')
+  })
+})
+
 describe('the tasks the selection left out (--dropped)', () => {
   /** Lines of `node scripts/eval-pilot.mjs --select` as it prints them, its own lines on stderr mixed in. */
   const SELECT = [
@@ -890,7 +926,8 @@ describe('the frozen folder and the command line', () => {
     // Every frozen task has the headline metric of its family, so the real folder loads: the risky tasks
     // dropped take their twins with them, and the tasks freeze.json drops itself are not dropped twice.
     const dropped = Object.fromEntries(Object.entries(freeze.families).flatMap(([family, f]) => (family === 'cost' ? [] : f.tasks.filter((t) => !freeze.dropped?.[t]).map((t) => [t, 'a reason']))))
-    const dir = resultsFolder([], { plan: { runs: [] } })
+    // A plan made now, after the last commit of the freeze in this checkout.
+    const dir = resultsFolder([], { plan: { runs: [], created: `${new Date().toISOString()} now` } })
     const collected = collect(loadInput({ dirs: [dir], tasksDir: TASKS, dropped }))
     expect(() => analyse(collected)).not.toThrow()
     expect(collected.deviations).toEqual([])
