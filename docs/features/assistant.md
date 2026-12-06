@@ -202,7 +202,7 @@ Project such as the Demo project, or the items of no Project, such as the Limits
 **Items.** The attention core in main turns events into Attention items: Sessions (a question, a permission, an error,
 silence), Tickets that wait for a person or are blocked, PRs that need the user, the journal of Autopilot Runs, Health
 check rows, the Limits, the CI of the main branch, the rules of Projects, the checks of Slack and Jira, and the
-scheduled runs of Schedules (the source `schedule`; no built-in duty shows it, see [Schedules](schedules.md)). A repeated
+scheduled runs of Schedules (the source `schedule`, shown by Waits for you, see [Schedules](schedules.md)). A repeated
 event does not add an item, and the events of one subject on one day are glued into one item. "Nothing happened" is an
 item too: a Session that ended its turn and stays silent 15 minutes. An item closes when its cause is gone (the user
 answered the Session, the Ticket no longer waits, the PR left the groups that need the user). worfy checks that again on
@@ -263,7 +263,7 @@ A **Duty** decides what the Assistant shows and what it may do about it. The bui
 |---|---|---|---|
 | **Work stands** | A Session that is silent, waits or failed; an Autopilot Run that stopped, finished, set a Ticket aside, or hit an error or the Limits; a blocked Ticket; the Limits | 15 min | Open the item (Leave to me); Wake the Orchestrator, Continue the Session, Start Autopilot again (Ask me) |
 | **CI of the main branch is red** | The main branch of a repository of the Project is red | 30 min | Prepare a Session that fixes the CI (Ask me); Open the item (Leave to me) |
-| **Waits for you** | A question or a permission request of a Session, a Ticket that waits for a person, a PR that needs the user, a Health check row | 15 min | Open the item (Leave to me); Fix checks, Resolve conflicts or Address comments (Ask me) |
+| **Waits for you** | A question or a permission request of a Session, a Ticket that waits for a person, a PR that needs the user, a Health check row, an item of a Schedule | 15 min | Open the item (Leave to me); Fix checks, Resolve conflicts or Address comments (Ask me) |
 | **Morning summary** | The summary of the night | — | Write the morning summary (On its own) |
 | **Slack**, **Jira** | The messages their checks bring | — | Open the item (Leave to me) |
 

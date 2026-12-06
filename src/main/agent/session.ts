@@ -167,7 +167,7 @@ export { SessionRegistry } from './session/registry'
  * the capabilities — the pickers' presets and effort levels, which a settings change must keep to — and
  * the rows of the slash menu; and the MCP servers of the Session (worfy-mcp-live ticket 02), when given.
  */
-export type SessionVendorParts = Pick<VendorDriver, 'capabilities' | 'commands'> & Partial<Pick<VendorDriver, 'mcp'>>
+export type SessionVendorParts = Pick<VendorDriver, 'capabilities' | 'commands'> & Partial<Pick<VendorDriver, 'mcp' | 'runnableModels'>>
 
 /** Claude Code's capabilities as such, the rows the handle itself lists and its MCP servers: a Session started without its driver's parts. */
 export const STATIC_CLAUDE_PARTS: SessionVendorParts = {
@@ -781,6 +781,15 @@ export class Session {
    */
   capabilities(): Promise<Capabilities> {
     return this.parts.capabilities(this.run?.handle ?? undefined)
+  }
+
+  /**
+   * Every model id the live process can run, those its picker hides too (VendorDriver.runnableModels; worfy-polish
+   * 218). None without a live process, or when the Vendor gives no such list.
+   */
+  runnableModels(): Promise<string[]> {
+    const handle = this.run?.handle
+    return handle === undefined || handle === null || this.parts.runnableModels === undefined ? Promise.resolve([]) : this.parts.runnableModels(handle)
   }
 
   /** The slash menu's rows, from the commands part of the Vendor's driver: those of the live process, or what the latest one said of them. */
