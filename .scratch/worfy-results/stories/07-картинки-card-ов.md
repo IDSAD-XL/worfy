@@ -12,7 +12,7 @@ Kind: pr · Epic: worfy-results · Ticket: 07 · PR: - · Language: ru
 
 ## 2. Стены session-а снимка: ни разрешений, ни запросов мимо Card, ни загрузок
 
-Code: `src/main/results/card-pictures.ts:502-515` · key lines: 505, 507, 508, 511, 512
+Code: `src/main/results/card-pictures.ts:526-539` · key lines: 529, 531, 532, 535, 536
 
 ```ts
   private guardSession(): SnapshotSession {
@@ -146,7 +146,7 @@ Code: `src/main/window.ts:380-386` · key lines: 383, 385
 
 ## 7. Гость снимка: без окон и переходов наружу
 
-Code: `src/main/results/card-pictures.ts:369-390` · key lines: 371, 374, 378, 384
+Code: `src/main/results/card-pictures.ts:389-414` · key lines: 391, 394, 398, 404, 408
 
 ```ts
   guestCreated(guest: SnapshotGuest): boolean {
@@ -168,23 +168,29 @@ Code: `src/main/results/card-pictures.ts:369-390` · key lines: 371, 374, 378, 3
       return true
     }
     job.guest = guest
+    drawIn(guest, job.theme)
+    // Again once the document is there: an emulation another DevTools client applies when the page starts (Playwright
+    // pins the light scheme in the e2e) would otherwise outlast this one.
+    guest.on('dom-ready', () => drawIn(guest, job.theme))
     this.watch(job, guest)
     return true
   }
 ```
 
 - Что делает: любой гость session-а снимка не открывает окон, не уходит с адреса своей Card и молчит; гость, которого
-  main не ждёт, сразу останавливается.
+  main не ждёт, сразу останавливается. Странице, которую main ждёт, `drawIn` ставит `prefers-color-scheme` темы
+  картинки через собственный debugger main — при создании гостя и ещё раз на `dom-ready`.
 - Почему здесь: правила гостя Browser-а (CDP, полоса Open) к нему не относятся — гость снимка не Browser (поправка
   ADR-0078).
 - Без него: переход внутри Card-а на другой origin вывел бы страницу из-под обработчика снимка.
 - Требование: [Что строить](../issues/07-картинки-card-ов.md#что-строить), пункт 2 («в том числе после перехода
   внутри самой Card»)
-- Риски и пробелы test-ов: нет.
+- Риски и пробелы test-ов: что Chromium применяет схему, contract test не видит (debugger — fake); это проверяет e2e
+  тёмной картинки только в CI. Страница, которую держит чужой debugger, остаётся в схеме системы.
 
 ## 8. Тишина 1,5 с и предел 6 с
 
-Code: `src/main/results/card-pictures.ts:405-427` · key lines: 406, 413, 418, 423
+Code: `src/main/results/card-pictures.ts:429-451` · key lines: 430, 437, 442, 447
 
 ```ts
     // A load that starts — a navigation inside the Card — ends the quiet; the wait starts again when it stops.
@@ -268,7 +274,7 @@ export const snapshotSlot = (projectId: string, cardId: string, stamp: string, t
 
 ## 11. Не чаще раза в 30 с, если изменились только данные
 
-Code: `src/main/results/card-pictures.ts:307-315` · key lines: 309, 311, 314
+Code: `src/main/results/card-pictures.ts:327-335` · key lines: 329, 331, 334
 
 ```ts
       // Only the data changed since the kept picture: taken again no sooner than PICTURE_RETAKE_MS after it.
@@ -351,10 +357,10 @@ Code: `src/main/projects/store.ts:342-348` · key lines: 344
    происходит со временем снимка?
    - Ответ: запрос отменяет фильтр session-а (и CSP второй страницы), а `did-start-loading` сбрасывает ожидание тишины —
      снимок берётся через 1,5 с после конца второй загрузки, но не позже предела.
-   - Строки: `src/main/results/card-pictures.ts:507`, `src/main/results/card-pictures.ts:406`
+   - Строки: `src/main/results/card-pictures.ts:531`, `src/main/results/card-pictures.ts:430`
 2. Renderer создаёт `<webview>` на partition снимка с адресом другой Card, пока main снимает первую. Что будет?
    - Ответ: `will-attach-webview` его не пустит: адрес не тот, которого main ждёт.
    - Строки: `src/main/browser/attach-policy.ts:81`
 3. Плитка ушла с экрана, пока страница грузилась. Считается ли это неудачей Card-а?
    - Ответ: нет — `destroyed` до снимка кончает снимок без неудачи.
-   - Строки: `src/main/results/card-pictures.ts:418`
+   - Строки: `src/main/results/card-pictures.ts:442`

@@ -60,6 +60,7 @@ Source: [spec.md](../spec.md), «Ticket-ы», 07 и строка под спис
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/card-pictures.test.ts test/contract/results-list.test.ts test/unit/card-snapshot.test.tsx test/unit/results.test.ts` exit 0 (round 1) · mac - · d74aee94f36520c849bead69313e02453ab3a9e9
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/card-pictures.test.ts test/contract/results-list.test.ts test/unit/card-snapshot.test.tsx` exit 0 (round 2) · mac - · eb3508cd705e894a32f04daa58e5974ca68083fb
   - evidence: test-run pass · node scripts/vitest-electron.mjs test/contract/card-pictures.test.ts test/contract/results-list.test.ts test/unit/card-snapshot.test.tsx test/unit/webview-attach-policy.test.ts exit 0 (CI-fix round) · mac - · aeb9fb30a777be4eee11369e97580fa2ca04b30f
+  - evidence: test-run pass · node scripts/vitest-electron.mjs test/contract/card-pictures.test.ts test/contract/results-list.test.ts test/unit/card-snapshot.test.tsx test/unit/webview-attach-policy.test.ts exit 0 (CI-fix round 3) · mac - · ea0bdb1f56f6a754c8d20caf9d8503bd6d5f5a14
 - [ ] Картинки лежат в папке данных Project-а; в репозиторий ничего не записано (test).
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/card-pictures.test.ts test/contract/results-list.test.ts test/unit/card-snapshot.test.tsx test/unit/results.test.ts` exit 0 · mac - · 2ef38a3653951347a212f1324861bcced2b4ba06
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/card-pictures.test.ts test/contract/results-list.test.ts test/unit/card-snapshot.test.tsx test/unit/results.test.ts` exit 0 (round 1) · mac - · d74aee94f36520c849bead69313e02453ab3a9e9
@@ -193,3 +194,10 @@ Source: [spec.md](../spec.md), «Ticket-ы», 07 и строка под спис
   перевёл main в тёмную тему, а окно осталось светлым (снимок экрана при падении — светлый), и окно не просило тёмную
   картинку. Теперь test сначала снимает закрепление (`emulateMedia({ colorScheme: null })`), как `theme.spec.ts`.
 - e2e проверяет только CI.
+
+Круг CI-fix 3 (CI run 47625534658 на `428c97892`: зависшая Card зелёная; тёмная картинка есть, но нарисована светлой).
+Причина в продукте: страница снимка брала схему у системы и у любого DevTools-клиента над ней, а не у темы картинки, —
+закрепление светлой схемы Playwright-а дошло и до неё. Теперь `drawIn` (`src/main/results/card-pictures.ts`) ставит
+странице `prefers-color-scheme` темы картинки через собственный debugger main (`Emulation.setEmulatedMedia`): при
+создании гостя и ещё раз на `dom-ready`, чтобы чужая эмуляция при старте страницы не пережила её. Contract test
+сначала красный (debugger не подключён). Применяет ли Chromium схему, видно только в e2e — в CI.
