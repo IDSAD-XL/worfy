@@ -47,10 +47,40 @@ push run-ах `main` после #2734 (824549269, worfy-polish 225) отдель
 
 - [ ] Contract test: копия `?width=` с закреплённым адресом несёт `private, max-age=3600`; без `?width=` и без
   закрепления — `no-store`; mutant-ы красные.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/evidence-image-protocol.test.ts test/contract/image-protocol.test.ts` exit 0 · mac - · 6944023f7de3bcb65b2eb5d454b23331d596d6de
 - [ ] Адрес плитки меняется, когда меняется файл (test).
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/project-panel-results.test.tsx` exit 0 · mac - · 6944023f7de3bcb65b2eb5d454b23331d596d6de
 - [ ] Блокировка в обработчике протокола картинок пишется с меткой `protocol:images` (test).
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/image-protocol.test.ts` exit 0 · mac - · 6944023f7de3bcb65b2eb5d454b23331d596d6de
 - [ ] Бюджет кадров и timeout-ы не подняты (diff).
+  - evidence: commit pass · worfy-polish/229: cacheable picture copies at a pinned address; label the images protocol in the watchdog · - - · 6944023f7de3bcb65b2eb5d454b23331d596d6de
 - [ ] `pnpm lint`, `pnpm typecheck`, test-ы затронутых модулей — exit 0; `ci-ok` зелёный на head PR (часть `library`
   в `frame-budget.spec.ts`).
+  - evidence: gate pass · `gate fast` exit 0 · mac - · 6944023f7de3bcb65b2eb5d454b23331d596d6de
 
 ## Итог
+
+- Копия `?width=` получает `Cache-Control: private, max-age=3600` (`PICTURE_COPY_CACHE`,
+  `src/main/images/protocol.ts`), только когда адрес закрепляет байты: копия из commit-а, или копия файла из папки с
+  `?v=<n>`. Без закрепления, без `?width=`, для HEAD и 404 — `no-store`, как было. `?v=` — одно целое число, иначе 404.
+- Почему устаревшая копия не показывается. Ключ кэша окна — адрес. Адрес файла из папки сам по себе не меняется при
+  перезаписи файла. Поэтому `ResultPicture` добавляет `?v=<время Result-а в ms>` к копии Result-а из папки (`commit` —
+  null). Для Evidence из папки это время изменения файла на диске (`src/main/results/sources.ts`), у снимка в двух
+  темах — более позднее из двух (`src/shared/results/rules.ts`). Перезапись любого из двух файлов даёт новый адрес, как
+  только список Result-ов прочитан заново по watch-у Tickets. У Result-а из commit-а адрес уже несёт commit. Если store
+  читает папку при любом commit-е, копия без `?v=` остаётся `no-store`. Остаётся дыра: файл, переписанный со старым
+  временем изменения (`cp -p`), получит прежний адрес до часа.
+- Держать декодированную картинку плитки в самом Library (пункт 2) не стал. Кэш окна по закреплённому адресу снимает
+  повторный запрос и декодирование без изменения логики `KEEP_MARGIN`. e2e проверяет эту логику (`data-frames-kept`),
+  и правка в ней — лишний риск для починки красного `main`. Если CI покажет, что паузы сборщика остались, следующий шаг —
+  держать в DOM последние N картинок.
+- Метка: `installImageProtocol` оборачивает обработчик в `labelled('protocol:images', …)`. Блок в обработчике, и после
+  `await` тоже, пишется в журнал watchdog-а main как `protocol:images` (test в `test/contract/image-protocol.test.ts`).
+  Само уменьшение картинки осталось синхронным в main: перенос — ticket 227.
+- Test-ы сначала красные: 8 test-ов в трёх файлах, exit 1. После правки 13 test-файлов затронутых модулей — exit 0,
+  389 test-ов. Mutant-ы, все красные: копия с диска закреплена всегда (2 test-а); копия из commit-а не закреплена;
+  обработчик без метки; плитка без версии.
+- e2e локально не запускался. Доказательство — CI run на head PR: `src/main/images/protocol.ts` нет в
+  `scripts/e2e-specs.table.json`, поэтому `e2eSpecs` (`scripts/ci-scope.mjs`) запускает на PR все e2e spec-файлы, и
+  `frame-budget.spec.ts` тоже. Возьмёт ли Chromium копию из кэша и уйдут ли паузы сборщика, покажет только этот run.
+- Бюджет кадров, timeout-ы и `test/e2e/` не менялись.
