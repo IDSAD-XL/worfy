@@ -172,3 +172,7 @@ push run-ах `main` после #2734 (824549269, worfy-polish 225) отдель
   - Правка раунда 4 (`content-visibility: hidden` вида под Library, её test и строка в `docs/features/sessions.md`)
     снята: CI она не позеленила, а за Library оставляла пустое окно. Диагностика swap и давления осталась.
   - `origin/main` (ae09697c0, только документы) влит в ветку.
+  - Head 14911da96 был красным на linux-tests и windows full-suite: contract test
+    `test/contract/test-timeout-scale.test.ts:91` нашёл голое число лимита — `timeout: 5_000` у вызова `sysctl` в
+    `pressureOnMac`. Лимит теперь идёт через общий множитель лимитов test-ов: `ms(5_000)` из `test/time-scale.ts`;
+    само число не поднято.

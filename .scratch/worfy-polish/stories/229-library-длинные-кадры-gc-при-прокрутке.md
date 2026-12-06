@@ -167,10 +167,10 @@ Code: `test/e2e/frame-budget.spec.ts:524-537` · key lines: 525, 533, 534, 537
 
 ## 8. Давление памяти машины: swap и уровень ядра
 
-Code: `test/e2e/frame-budget.ts:710-722` · key lines: 711, 720, 721
+Code: `test/e2e/frame-budget.ts:711-723` · key lines: 712, 721, 722
 
 ```ts
-export function pressureOnMac(platform: string = process.platform, sysctl: (name: string) => string = (name) => execFileSync('sysctl', ['-n', name], { encoding: 'utf8', timeout: 5_000 })): MemoryPressure | null {
+export function pressureOnMac(platform: string = process.platform, sysctl: (name: string) => string = (name) => execFileSync('sysctl', ['-n', name], { encoding: 'utf8', timeout: ms(5_000) })): MemoryPressure | null {
   if (platform !== 'darwin') return null
   const read = (name: string): string | null => {
     try {
@@ -193,7 +193,8 @@ export function pressureOnMac(platform: string = process.platform, sysctl: (name
 - Без него: следующий красный run снова не отличит нехватку памяти от обычного состояния macOS.
 - Требование: [Итог](../issues/229-library-длинные-кадры-gc-при-прокрутке.md#итог)
 - Риски и пробелы test-ов: разбор и выбор платформы проверены unit test-ами с подставным `sysctl`; настоящий `sysctl`
-  runner-а запустит только e2e. Каждый вызов ждёт не дольше 5 s, и он вне измерения.
+  runner-а запустит только e2e. Каждый вызов ждёт не дольше 5 s, умноженных на общий множитель лимитов test-ов
+  (`ms`, `test/time-scale.ts`), и он вне измерения.
 
 ## 9. Часть library — только отчёт, до ticket-а 230
 

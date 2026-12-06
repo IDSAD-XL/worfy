@@ -17,6 +17,7 @@ import { execFileSync } from 'node:child_process'
 import { join } from 'node:path'
 import { crc32, deflateSync } from 'node:zlib'
 import { allowance, speedScale, type KnownViolation, type Verdict } from '../contract/perf/budget'
+import { ms } from '../time-scale'
 
 /** The budget (owner's answer Q2): a frame of 16 ms or less; the CI noise rule's coarse part: no frame over 200 ms. */
 export const FRAME_BUDGET = { frameMs: 16, maxMs: 200 } as const
@@ -707,7 +708,7 @@ export function parseSwapUsage(text: string): MemoryPressure['swap'] {
  * reads it in its own process: main has no require in the function app.evaluate hands it. A value the system does not
  * give is null.
  */
-export function pressureOnMac(platform: string = process.platform, sysctl: (name: string) => string = (name) => execFileSync('sysctl', ['-n', name], { encoding: 'utf8', timeout: 5_000 })): MemoryPressure | null {
+export function pressureOnMac(platform: string = process.platform, sysctl: (name: string) => string = (name) => execFileSync('sysctl', ['-n', name], { encoding: 'utf8', timeout: ms(5_000) })): MemoryPressure | null {
   if (platform !== 'darwin') return null
   const read = (name: string): string | null => {
     try {
