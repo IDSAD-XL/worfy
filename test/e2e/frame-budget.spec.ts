@@ -12,6 +12,7 @@ import { startStreaming, writeHeavyUser, type HeavyUser, type Streaming } from '
 import { catScript } from '../harness-node'
 import {
   cdpEvaluate,
+  checkedParts,
   CPU_SAMPLE_MS,
   cpuInMain,
   FRAMES_KNOWN_DIR,
@@ -551,8 +552,12 @@ test('renderer frames while a Session streams on the heavy-user fixture: p95, p9
     expect(await library.locator('[data-frames-kept]').count(), 'the first tile keeps its picture over a short scroll back').toBe(1)
     expect(after, 'pictures mounted after a short scroll back').toBeGreaterThanOrEqual(before)
     expect(after, 'the tiles far from the view hold no picture').toBeLessThan(await tiles.count())
-    const intervals = parts.flatMap((part) => part.intervals)
-    const durationMs = parts.reduce((sum, part) => sum + part.durationMs, 0)
+    // The budget judges every part but the report-only ones (REPORT_ONLY_PARTS: `library`, by the owner's decision of
+    // 2026-12-06 until worfy-polish ticket 230); their lines above still print.
+    const judged = checkedParts(parts)
+    for (const part of parts.filter((each) => !judged.includes(each))) console.info(`[frames] ${part.name}: report-only, not judged (worfy-polish ticket 230)`)
+    const intervals = judged.flatMap((part) => part.intervals)
+    const durationMs = judged.reduce((sum, part) => sum + part.durationMs, 0)
     const written = await writer.stop()
     writer = undefined
 

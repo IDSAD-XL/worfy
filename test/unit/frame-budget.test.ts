@@ -11,6 +11,8 @@ import { readKnown, type KnownViolation } from '../contract/perf/budget'
 import {
   callIn,
   cdpEvaluate,
+  checkedParts,
+  REPORT_ONLY_PARTS,
   heapLine,
   heapSites,
   memoryLine,
@@ -191,6 +193,14 @@ describe('the verdict on the streaming frames', () => {
     expect(fell.notes).toEqual(['s: the longest frame fell to 150 ms from the known 400 ms — ticket 06 may lower the saved number'])
     const within = judgeFrames('s', { p99Ms: 16.7, maxMs: 150 }, known, options)
     expect(within.notes).toContain('s: within the budget — the file of ticket 06 in test/perf/known/frames/ can be deleted')
+  })
+
+  it('judges every part but library, which is report-only until worfy-polish ticket 230', () => {
+    const parts = ['canvas', 'session-view', 'ticket', 'library'].map((name, index) => ({ name, intervals: [16.7, 100 * (index + 1)] }))
+    expect([...REPORT_ONLY_PARTS]).toEqual(['library'])
+    expect(checkedParts(parts).map((part) => part.name)).toEqual(['canvas', 'session-view', 'ticket'])
+    expect(frameStats(checkedParts(parts).flatMap((part) => part.intervals)).maxMs).toBe(300)
+    expect(checkedParts(parts, new Set()).map((part) => part.name)).toEqual(['canvas', 'session-view', 'ticket', 'library'])
   })
 })
 

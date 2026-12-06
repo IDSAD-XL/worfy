@@ -173,6 +173,18 @@ export function frameLine(name: string, stats: FrameStats, durationMs: number): 
   return `[frames] ${name}: p95 ${stats.p95Ms} ms, p99 ${stats.p99Ms} ms, max ${stats.maxMs} ms, median ${stats.medianMs} ms (${stats.frames} frames over ${Math.round(durationMs)} ms)`
 }
 
+/**
+ * The parts of the streaming run whose frames are printed but not judged. `library` is report-only by the owner's
+ * decision of 2026-12-06 until worfy-polish ticket 230: on the CI Mac runner its first second and a half has frames of
+ * 400–700 ms with no script running and low CPU. Its lines, slow frames and memory still print.
+ */
+export const REPORT_ONLY_PARTS: ReadonlySet<string> = new Set(['library'])
+
+/** The parts the frame budget judges: every part but the report-only ones, in their order. */
+export function checkedParts<Part extends { name: string }>(parts: readonly Part[], reportOnly: ReadonlySet<string> = REPORT_ONLY_PARTS): Part[] {
+  return parts.filter((part) => !reportOnly.has(part.name))
+}
+
 // ── what came in a slow frame (worfy-polish ticket 214) ─────────────────────
 //
 // CI saw one frame of 200–700 ms in a streaming run whose p95 stayed at one or two refreshes: a rare long task, not a
