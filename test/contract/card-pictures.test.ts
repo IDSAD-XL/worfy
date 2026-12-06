@@ -61,6 +61,8 @@ interface FakeGuest extends SnapshotGuest {
   destroy(): void
   crashed: number
   webrtc: string | null
+  /** The commands sent over the guest's debugger, in order. */
+  commands: { method: string; params?: object }[]
   open: (() => { action: 'deny' }) | null
   navigate(url: string): boolean
 }
@@ -68,6 +70,7 @@ interface FakeGuest extends SnapshotGuest {
 function fakeGuest(session: unknown, capture: () => Promise<CapturedPicture>): FakeGuest {
   const listeners = new Map<string, Listener[]>()
   let destroyed = false
+  let attached = false
   const guest: FakeGuest = {
     session,
     crashed: 0,
@@ -78,6 +81,17 @@ function fakeGuest(session: unknown, capture: () => Promise<CapturedPicture>): F
     setAudioMuted: () => undefined,
     webrtc: null,
     setWebRTCIPHandlingPolicy: (policy: string) => (guest.webrtc = policy),
+    commands: [],
+    debugger: {
+      isAttached: () => attached,
+      attach: () => {
+        attached = true
+      },
+      sendCommand: (method: string, params?: object) => {
+        guest.commands.push({ method, params })
+        return Promise.resolve({})
+      },
+    },
     forcefullyCrashRenderer: () => (guest.crashed += 1),
     on: (event: string, listener: Listener) => listeners.set(event, [...(listeners.get(event) ?? []), listener]),
     emit: (event, ...args) => {
@@ -459,6 +473,18 @@ describe('the rights of the snapshot page (Q58)', () => {
     const item = { cancel: vi.fn() }
     session.download!({}, item)
     expect(item.cancel).toHaveBeenCalledTimes(1)
+  })
+
+  it('the page is drawn in the theme of its picture, not in whatever scheme the system or a debugger left on it', async () => {
+    const scheme = (theme: string) => ({ method: 'Emulation.setEmulatedMedia', params: { features: [{ name: 'prefers-color-scheme', value: theme }] } })
+    theme = 'dark'
+    const { guest } = await takeWith('c1', () => new Promise<CapturedPicture>(() => undefined))
+    // Set as the guest is made, and again when its document is ready: another client's emulation applied in between
+    // (CI run 47625534658: the dark picture was drawn light) does not last to the picture.
+    expect(guest.debugger.isAttached()).toBe(true)
+    expect(guest.commands).toEqual([scheme('dark')])
+    guest.emit('dom-ready')
+    expect(guest.commands).toEqual([scheme('dark'), scheme('dark')])
   })
 
   it('no WebRTC past the CSP and the request filter, which do not see it: UDP only through a proxy, and there is none', async () => {

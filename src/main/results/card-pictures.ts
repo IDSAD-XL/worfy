@@ -91,6 +91,20 @@ function keptOfFiles(names: readonly string[], cardId: string, stamp: string, th
   )
 }
 
+/**
+ * Sets `prefers-color-scheme` of the snapshot page to the theme of its picture. The page would follow the system
+ * theme otherwise — and a DevTools client's emulation over it — and a dark picture could be drawn light. A page
+ * another debugger holds keeps the system's scheme; capture checks worfy's theme again all the same.
+ */
+function drawIn(guest: SnapshotGuest, theme: PictureTheme): void {
+  try {
+    if (!guest.debugger.isAttached()) guest.debugger.attach('1.3')
+    guest.debugger.sendCommand('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: theme }] }).catch(() => undefined)
+  } catch {
+    // Attached elsewhere, or gone meanwhile.
+  }
+}
+
 /** The part of Electron's Session the snapshot partition needs. */
 export interface SnapshotSession {
   setPermissionRequestHandler(handler: (contents: unknown, permission: string, callback: (granted: boolean) => void) => void): void
@@ -116,9 +130,15 @@ export interface SnapshotGuest {
   setWindowOpenHandler(handler: () => { action: 'deny' }): void
   setAudioMuted(muted: boolean): void
   setWebRTCIPHandlingPolicy(policy: 'disable_non_proxied_udp'): void
+  /** Main's own DevTools client of the page: it sets the page's colour scheme (drawIn). */
+  readonly debugger: {
+    isAttached(): boolean
+    attach(protocolVersion?: string): void
+    sendCommand(method: string, params?: object): Promise<unknown>
+  }
   forcefullyCrashRenderer(): void
   on(event: 'will-frame-navigate' | 'will-navigate', listener: (details: { url: string; preventDefault(): void }) => void): void
-  on(event: 'did-start-loading' | 'did-stop-loading' | 'destroyed', listener: () => void): void
+  on(event: 'did-start-loading' | 'did-stop-loading' | 'dom-ready' | 'destroyed', listener: () => void): void
 }
 
 /** What a picture needs of the app; tests give their own. */
@@ -385,6 +405,10 @@ export class CardPictures {
       return true
     }
     job.guest = guest
+    drawIn(guest, job.theme)
+    // Again once the document is there: an emulation another DevTools client applies when the page starts (Playwright
+    // pins the light scheme in the e2e) would otherwise outlast this one.
+    guest.on('dom-ready', () => drawIn(guest, job.theme))
     this.watch(job, guest)
     return true
   }
