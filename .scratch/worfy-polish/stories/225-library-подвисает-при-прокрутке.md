@@ -134,19 +134,51 @@ function DayTitle({ start }: { start: number }) {
   длится дольше секунды, часть подписей может прочитать время на секунду позже. Перерисовку плитки тест считает по
   отрисовкам её картинки (`ResultPicture` подменён счётчиком), а не по самой `LibraryTile`.
 
-## 4. Картинка декодируется не на main thread
+## 4. Плитка просит копию картинки не шире себя
 
-Code: `src/renderer/project-panel/ResultPicture.tsx:72-72` · key lines: 72
+Code: `src/main/images/protocol.ts:461-481` · key lines: 462, 465, 471, 475, 476
 
-```tsx
-      <img className="w-results__image" src={src} alt="" decoding="async" loading="lazy" onError={() => setBroken(true)} />
+```ts
+    make(key: string, width: number, type: string, read: () => Promise<Uint8Array | null>): Promise<Rendition | null> {
+      const found = this.kept(key)
+      if (found !== null) return Promise.resolve(found)
+      const pending = making.get(key)
+      if (pending !== undefined) return pending
+      const made = (async () => {
+        const bytes = await read()
+        if (bytes === null) return null
+        let copy: Uint8Array | null
+        try {
+          copy = resize(bytes, width)
+        } catch {
+          copy = null
+        }
+        const rendition = copy === null ? { bytes, type } : { bytes: copy, type: 'image/png' }
+        keep(key, rendition)
+        return rendition
+      })().finally(() => making.delete(key))
+      making.set(key, made)
+      return made
+    },
 ```
 
-- Что делает: Chromium декодирует большой PNG вне main thread renderer-а и не ждёт его, рисуя кадр прокрутки.
-- Почему здесь: тикет называет `ResultPicture.tsx:71` и пункт «`<img decoding="async" loading="lazy">`».
-- Без него: декодирование 2-мегапиксельного скриншота может задержать кадр.
+- Что делает: плитка (Library, Results, строка In work) просит адрес с `?width=480`
+  (`src/renderer/project-panel/ResultPicture.tsx:75`, `pictureAtWidth`). Main читает файл один раз,
+  `nativeImage` делает PNG не шире 480 px, копия хранится в памяти по ключу, который меняется вместе с файлом
+  (device, inode, размер и время изменения; у файла commit-а — commit и имя), до 48 MB. Плитки, которые просят одну
+  картинку одновременно, ждут одной копии. Картинку не шире 480 px или ту, что `nativeImage` не прочёл, main отдаёт
+  как есть. `decoding="async"` и `loading="lazy"` остались. Открытый скриншот — по-прежнему целый файл.
+- Почему здесь: круг 4. На CI run-е круга 3 у части `library` p95 34,6 ms, но самый длинный кадр 332,8 ms (на retry
+  336,9 ms). У медленных кадров нет script-а, render и layout — 0–9 ms, а CPU у main до 161 %, у renderer-а до 188 %,
+  сборка мусора в renderer-е 216 ms из 336 ms кадра. Плитка показывала PNG 1600 × 875–1560 px по 4–7,5 MB: main
+  читал и отдавал его целиком при каждом появлении плитки, renderer декодировал около 10 MB пикселей на плитку. Тикет
+  предлагает «уменьшенная копия для больших картинок (размер плитки × devicePixelRatio)».
+- Без него: каждая плитка у экрана стоит чтения до 8 MB в main и декодирования целого скриншота в renderer-е.
 - Требование: [Что строить](../issues/225-library-подвисает-при-прокрутке.md#что-строить)
-- Риски и пробелы test-ов: jsdom проверяет только атрибуты. Уменьшенная копия картинки не сделана (выбор в «Итог»).
+- Риски и пробелы test-ов: contract test подменяет resizer: настоящий `nativeImage` в test-ах не работает (vitest идёт
+  в Node режиме Electron), его проверяет только e2e. `nativeImage` декодирует в main синхронно — один раз на файл, но
+  первый показ сотни новых больших скриншотов будет стоить main-у столько же декодирований. Копии живут в памяти до
+  перезапуска; кэша на диске в папке данных (ADR-0005) нет.
 
 ## 5. Где файл в commit-е — спрашивается у git один раз
 
@@ -192,7 +224,7 @@ async function listedIn(top: string, commit: string, path: string, git: RefGitRu
 
 ## 6. Замер: часть d — Library
 
-Code: `test/e2e/frame-budget.spec.ts:469-496` · key lines: 471, 484, 485, 494, 495
+Code: `test/e2e/frame-budget.spec.ts:469-500` · key lines: 471, 484, 485, 492, 498, 499
 
 ```ts
     // d. Library (worfy-polish ticket 225): over 300 Results with large screenshots and clips, every page shown, scrolled
@@ -216,6 +248,10 @@ Code: `test/e2e/frame-budget.spec.ts:469-496` · key lines: 471, 484, 485, 494, 
         { timeout: ms(60_000), message: `Library shows the ${libraryFiles} Results written, every page` },
       )
       .toBe(true)
+    // A click on «Show older» scrolled the list to it, near the end: the measure starts at the top, so the wheel goes
+    // over the whole list both ways (a CI run of round 3 went 21 steps down and 117 up).
+    await cdp.inWindow(`document.querySelector(${JSON.stringify(LIBRARY_LIST)}).scrollTop = 0`)
+    await waitInWindow(cdp.inWindow, `document.querySelector(${JSON.stringify(LIBRARY_LIST)}).scrollTop === 0`, { pollMs: 100, timeoutMs: ms(10_000) })
     console.info(`[frames] library: ${await tiles.count()} tiles, ${await library.locator('img').count()} pictures and ${await library.locator('video').count()} clips in the DOM at the top`)
     // Inside the measure only commands of the window's DevTools session: no Playwright page action, whose trace snapshot
     // of the whole list would land in the measured frames (frame-budget.ts, wheelToEnds).
@@ -250,6 +286,9 @@ Code: `test/e2e/frame-budget.spec.ts:469-496` · key lines: 471, 484, 485, 494, 
 - Круг 3: три test-а колеса через DevTools session (`wheelToEnds`, `wheelBy` в `test/unit/frame-budget.test.ts`) —
   красные до правки (`wheelToEnds is not a function`), exit 0 после. Сама часть d локально не запускалась (без
   локального e2e); её числа даст macos-e2e на head PR.
+- Круг 4: семь contract test-ов копии для плитки (`test/contract/evidence-image-protocol.test.ts`) и четыре адреса
+  плиток в `test/unit/project-panel-results.test.tsx` — красные до правки (9 test-ов), exit 0 после. Мутант «копия не
+  хранится» — красный (2 test-а).
 - Все unit- и contract-тесты затронутых модулей (9 файлов, 208 test-ов) — exit 0; `pnpm typecheck` и `pnpm lint` —
   exit 0.
 - Мутанты: без `memo` у плитки, без выгрузки (`setNear(true)` вместо `false`), время прямо в плитке, без

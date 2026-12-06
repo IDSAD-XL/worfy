@@ -487,6 +487,10 @@ test('renderer frames while a Session streams on the heavy-user fixture: p95, p9
         { timeout: ms(60_000), message: `Library shows the ${libraryFiles} Results written, every page` },
       )
       .toBe(true)
+    // A click on «Show older» scrolled the list to it, near the end: the measure starts at the top, so the wheel goes
+    // over the whole list both ways (a CI run of round 3 went 21 steps down and 117 up).
+    await cdp.inWindow(`document.querySelector(${JSON.stringify(LIBRARY_LIST)}).scrollTop = 0`)
+    await waitInWindow(cdp.inWindow, `document.querySelector(${JSON.stringify(LIBRARY_LIST)}).scrollTop === 0`, { pollMs: 100, timeoutMs: ms(10_000) })
     console.info(`[frames] library: ${await tiles.count()} tiles, ${await library.locator('img').count()} pictures and ${await library.locator('video').count()} clips in the DOM at the top`)
     // Inside the measure only commands of the window's DevTools session: no Playwright page action, whose trace snapshot
     // of the whole list would land in the measured frames (frame-budget.ts, wheelToEnds).
