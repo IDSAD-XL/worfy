@@ -97,12 +97,16 @@ Source: владелец 2026-12-06, Work panel screenshots
 - [ ] Unit- и contract-test-ы: Ticket с `Question:` и `Options:` даёт Ask вида Question с вариантами; с `Action:` — вида
       Action без поля; `blocked` без `Waits:` — не Ask, не в счёте и стоит в «Waiting»; старый `Waits: owner` без
       вопроса — Ask «Answer» с пометкой «No question recorded». Каждый — красный до правки.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/asks.test.ts test/unit/acceptance-queue.test.ts test/contract/asks-hub.test.ts test/contract/workflow-reader.test.ts` exit 0 · mac - · 05aa7dfcde3ee820e3b5e21b8351d592b356d08a
 - [ ] Test Harness: `ticket block … --waits owner` без `--question` и без `--action` — exit 2, файл не изменён;
       `--question` без «?» — отказ; с ними строки записаны, `claim` их убирает, `epic-status --json` отдаёт
       `question`, `options`, `action`.
+  - evidence: test-run pass · `bash harness/bin/tests/ticket-header.test.sh` exit 0 · mac - · 05aa7dfcde3ee820e3b5e21b8351d592b356d08a
 - [ ] Component test (jsdom): вопрос длиннее 300 символов виден в Ask-е целиком, без обрезки; кнопка варианта отправляет
       Orchestrator-у вопрос и вариант; «Details» раскрывает «Что происходит».
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/project-panel-needs-you.test.tsx` exit 0 · mac - · 05aa7dfcde3ee820e3b5e21b8351d592b356d08a
 - [ ] `docs/features/project-panel.md` и перевод описывают три вида и раздел «Waiting».
+  - evidence: commit pass · worfy-polish/220: Needs you shows a Ticket's question, action or waiting · - - · 05aa7dfcde3ee820e3b5e21b8351d592b356d08a
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0; `ci-ok` зелёный на head PR.
 - [ ] (вручную) Сделай: на Mac Stable после обновления до main открой панель Project-а worfy → вкладка Work → Needs you
       → Должно быть: Ticket-ы с вопросом показывают вопрос целиком и варианты кнопками, Ticket-ы с действием — шаг и
@@ -120,3 +124,28 @@ Source: владелец 2026-12-06, Work panel screenshots
   (строка `Waits:` убрана), у семи `Blocked reason:` начинается с действия владельца.
 
 ## Итог
+
+Сделано на ветке `worfy-polish/220`.
+
+- Harness: `ticket block … --waits owner` требует `--question "…?"` (с `--option` на вариант) или одно `--action "…"`;
+  без них, с обоими, с вопросом без «?» или с `--option` без вопроса — exit 2, файл не тронут. Флаги идут только с
+  `--waits owner` (иначе exit 2) и только с `block` (иначе exit 1, как у `--waits`). Строки `Question:`, `Options:` (под
+  ней строки `- вариант`) и `Action:` стоят после `Waits:` и уходят на `claim`, `open`, `done`. `epic-status --json`
+  отдаёт `question`, `options`, `action` только у Ticket-а, у которого они есть: объект остальных не изменился ни на
+  байт (тесты `epic-status.test.sh` сравнивают его целиком).
+- worfy: поля в схеме `Ticket` и в `statusFacts`; Ask Ticket-а несёт `form` (`question`, `action`, `legacy`), строка
+  начинается со слова Question, Action или Answer. Раздел Waiting — `src/renderer/project-panel/Waiting.tsx`, после In work.
+
+Выбор там, где Ticket молчит:
+- `--waits owner` без вопроса и действия отказывает и в форме «только Waits» (уже заблокированный Ticket без новой
+  причины) — правило одно для любого блока на владельце.
+- Сообщение Autopilot-а «set aside» (`src/shared/autopilot/continuation.ts`) теперь несёт `--action "Read why the Ticket got
+  stuck and tell the Orchestrator to reopen or rewrite it"`: иначе Harness отказал бы его команде. Файл и три его test-а
+  вне списка «Где в коде»; страница `docs/features/autopilot-faults.md` (и перевод) поправлена вместе с ним.
+- «Details» ищет раздел `## What happens`; без него берёт первый раздел `## ` файла — у Ticket-ов worfy это «Что
+  происходит». Так код остаётся без кириллицы (правило `worfy/no-cyrillic`) и читает Ticket на любом языке.
+- «Open» у Action: первая ссылка http(s) в шаге, иначе вид Acceptance, Pull requests или Schedules по имени.
+- Вариант с `(recommended)` обведён рамкой цвета accent; «Details» есть только у Question и Action, как сказано.
+- Ответ вариантом идёт с подписью «The owner's choice:», свой текст — «The owner's words:».
+- Waiting — Ticket `blocked` без `Waits:` (или с пустой строкой); `Waits: team`, `agent` или имя машины — не Waiting.
+- Ticket-ы на main с `Waits: owner` этот PR не переписывает: это docs-PR Orchestrator-а (решение владельца выше).
