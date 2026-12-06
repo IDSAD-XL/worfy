@@ -148,3 +148,35 @@ Code: `test/e2e/frame-budget.ts:549-568` · key lines: 551,555,556,557,558,567
    Answer: начало profile-а кладётся на середину промежутка; любой вызов между чтениями (тем более со снимком DOM) раздувает
    промежуток и сдвигает profile относительно кадров.
    Lines: `test/e2e/frame-budget.ts:432-435`
+
+## 8. Что нашёл review и что осталось
+
+> VERIFIED: NARROW round 2 — the frame recorder and the turn-end wait go through the window's own DevTools session, so Playwright's trace takes no DOM snapshot inside a measured window; the profile is aligned on Profiler.start
+>
+> Head f5cbff2a6, narrow re-review of round 1 (REJECTED: the failing 233.7 ms frame was the trace's DOM snapshot inside the measured window; the profile was aligned ~+260 ms off). This PR is the fix forward of the red main.
+>
+> Fixed:
+> 1. Inside the measured windows only DevTools-session commands and the main-process app.evaluate remain; in playwright-core 1.63.0 CDPSession.send and ElectronApplication.evaluateExpression take no snapshot (coreBundle.js:4324, :4120), and _captureSnapshot returns at once for a call with no page (:25875). screenshot, dblclick and expect are outside the windows. returnByValue and awaitPromise are passed right; exceptionDetails becomes a thrown error; the wait keeps 100 ms polls and ms(120_000) and throws on failure. Only fixed strings and JSON.stringify(SLOW_FRAME_MS) are evaluated.
+> 2. startAt is the middle of the reads right before and after Profiler.start, error half their difference — correct.
+> Budget, expectations and timeouts are unchanged. The «Итог» numbers match both red logs (254.2, 248.3, 233.6, 147.8, 235.2, 229.6, 216.3, 214.8 ms); the snapshot match on the rerun is stated as a hypothesis; the 254.2/248.3 ms frames of attempt 1 (render outside JS) and the 216.3 ms frame with turn-end events stay open.
+>
+> Low (not blocking):
+> - test/e2e/frame-budget.spec.ts:131 — the DevTools session (cdpOf) is no longer detached; launched.close() ends it with the app. Fix: detach in finally.
+> - test/e2e/frame-budget.ts:357 — dropping `await sleep(pollMs)` survives (unit tests pass pollMs: 0); and Runtime.evaluate has no timeout of its own — a hung renderer now meets the 300 s test timeout with another message instead of waitForFunction's 120 s.
+>
+> Commands: vitest frame-budget.test.ts 53 passed EXIT=0; pnpm typecheck EXIT=0; pnpm lint EXIT=0; mutants: no throw on exceptionDetails — killed; no stop on a failed wait — killed; no sleep(pollMs) — survives. Not verified: the e2e itself (CI on the head proves it).
+>
+> Review depth: medium — ticket header (narrow round 2)
+> Review tokens: 100 902
+
+Code: `test/e2e/frame-budget.spec.ts:131-131` · key lines: 131
+
+```ts
+async function cdpOf(window: Page): Promise<WindowCdp> {
+```
+
+Code: `test/e2e/frame-budget.ts:357-357` · key lines: 357
+
+```ts
+  sleep: (ms: number) => Promise<void> = (ms) => new Promise((done) => setTimeout(done, ms)),
+```

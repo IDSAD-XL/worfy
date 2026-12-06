@@ -96,3 +96,42 @@ Code: `test/contract/vitest-electron.test.ts:147-156` · key lines: 148, 150, 15
    - Ответ: предел 32 767 символов Windows ставит командной строке нового процесса; список в переменной дошёл до скрипта
      (CI run 47618127555 упал только на spawn), а скрипт больше не переносит длинный список в аргументы.
    - Строки: `scripts/vitest-electron.mjs:51-59`
+
+## 6. Что нашёл review и что осталось
+
+> VERIFIED: two lenses (correctness, ci), head 0efcb6b54.
+>
+> - correctness: the length is what the list takes on the command line (scripts/vitest-electron.mjs:53), the boundary `>` at :54 matches the test (16 000 passes, 16 001 dropped). The margin is safe: libuv quotes only args with spaces/quotes, which affected-tests turns into ALL; args from `pnpm test` are capped by cmd.exe at 8 191; worst case ≈ 24 300 < 32 767. A dropped list keeps WORFY_TEST_EXCLUDE (vitest.config.ts:18) and --shard; without the list there is no --passWithNoTests, so a failing test still makes the run red; the summary check is unchanged. The CI log confirms the 33 075-char env passed and spawn at :78 failed. 3 mutants killed (in a copy outside the repo).
+> - ci: the 16 000 threshold is about 430 files; only PRs touching a module imported by more than a third of the tests get the whole suite (they ran 430–1146 files before), so the PR median does not move (owner rule ≤ 15 min); one behaviour on every OS lets Mac/Linux tests pin the drop. Lists and excludes travel by env in ci.yml:310-314 and windows-tests.yml:285-291; WORFY_TEST_FILES is removed from the child env. The stderr line names count, length and limit. pnpm lint 0; vitest-electron 34/34.
+>
+> Low (does not block): test/contract/vitest-electron.test.ts:56 CMDLEN ignores libuv quoting (margin is almost 2x).
+> Outside the diff, noted: .github/workflows/ci.yml:651 passes the e2e spec list as argv on Windows — 193 specs take 6 054 chars today, the cmd.exe limit 8 191 is reached at about 260 specs.
+>
+> Not verified: the Windows run itself (ticket item 2) — the next PR that touches nearly the whole suite, e.g. the re-land of #2729.
+>
+> Review depth: medium (two reviewers, ticket header)
+> Review tokens: 167193
+
+Code: `scripts/vitest-electron.mjs:53-53` · key lines: 53
+
+```mjs
+const listLength = listed.join(' ').length
+```
+
+Code: `vitest.config.ts:18-18` · key lines: 18
+
+```ts
+const ciExclude = (process.env.WORFY_TEST_EXCLUDE ?? '').split(/\s+/).filter(Boolean)
+```
+
+Code: `test/contract/vitest-electron.test.ts:56-56` · key lines: 56
+
+```ts
+if (mode === 'summary') { summary('\\x1b[32m1 passed\\x1b[39m (1)', '\\x1b[32m2 passed\\x1b[39m (2)'); process.exit(0) }
+```
+
+Code: `.github/workflows/ci.yml:651-651` · key lines: 651
+
+```yml
+        run: $files = @(-split $env:FILES | Where-Object { $_ }); pnpm test:e2e @files
+```
