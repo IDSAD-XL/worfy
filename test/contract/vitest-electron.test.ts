@@ -2,9 +2,9 @@
 // Node with ELECTRON_RUN_AS_NODE set for the child. Gate and CI read only its exit code, so the code
 // of vitest must come through: a red run that exits 0 would turn every check green.
 import { spawnSync } from 'node:child_process'
-import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from 'node:fs'
+import { copyFileSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { join, sep } from 'node:path'
 import { stripVTControlCharacters } from 'node:util'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { removeTestTree } from '../remove'
@@ -49,6 +49,8 @@ const summary = (files, tests) =>
   out('\\n \\x1b[2mTest Files\\x1b[22m  ' + files + '\\n      \\x1b[2mTests\\x1b[22m  ' + tests + '\\n   Start at  02:00:00\\n')
 out('ARGS ' + JSON.stringify(process.argv.slice(2)) + '\\n RUN  v5.0.3 /stand-in\\n')
 out('LIST ' + JSON.stringify(process.env.WORFY_TEST_FILES ?? null) + '\\n')
+// The length of this process's command line as Windows sees it: the program and its arguments, one space apart.
+out('CMDLEN ' + [process.execPath, ...process.argv.slice(1)].join(' ').length + '\\n')
 if (mode === 'no-summary') process.exit(0)
 if (mode === 'no-summary-code-3') process.exit(3)
 if (mode === 'summary') { summary('\\x1b[32m1 passed\\x1b[39m (1)', '\\x1b[32m2 passed\\x1b[39m (2)'); process.exit(0) }
@@ -119,6 +121,63 @@ describe('scripts/vitest-electron.mjs with a stand-in vitest', () => {
       expect(result.status, `${result.stdout}\n${result.stderr}`).toBe(0)
       expect(result.stdout).toContain('ARGS ["run","--shard=1/4"]')
     }
+  })
+
+  // Windows refuses to start a process whose command line is longer than 32 767 characters (spawn
+  // ENAMETOOLONG, CI run 47618127555: a list of 879 files, 33 075 characters). A list longer than
+  // LIST_LIMIT is dropped for the whole suite, a superset of it.
+  const WINDOWS_COMMAND_LINE = 32_767
+  const LIST_LIMIT = 16_000
+  const commandLine = (stdout: string) => Number(/^CMDLEN (\d+)$/m.exec(stdout)?.[1])
+  /** Test file names of `count` files, each `length` characters, so the list is count × (length + 1) - 1 long. */
+  const synthetic = (count: number, length: number) =>
+    Array.from({ length: count }, (_, i) => {
+      const head = `test/unit/f${i}-`
+      return `${head}${'x'.repeat(length - head.length - '.test.ts'.length)}.test.ts`
+    })
+  /** One more test file name of `length` characters, unlike any name of synthetic(). */
+  const lastFile = (length: number) => `test/unit/${'z'.repeat(length - 'test/unit/.test.ts'.length)}.test.ts`
+  const wholeSuite = () =>
+    ['unit', 'contract'].flatMap((dir) =>
+      readdirSync(join(REPO, 'test', dir), { recursive: true, encoding: 'utf8' })
+        .filter((file) => /\.test\.tsx?$/.test(file))
+        .map((file) => `test/${dir}/${file.split(sep).join('/')}`),
+    )
+
+  it('a list of the whole suite does not reach the command line: the whole suite runs, and stderr says why', () => {
+    const files = wholeSuite()
+    expect(files.join(' ').length).toBeGreaterThan(LIST_LIMIT)
+    const result = runStandInWith({ WORFY_TEST_FILES: files.join(' ') }, 'summary', '--shard=1/3')
+    expect(result.status, `${result.stdout}\n${result.stderr}`).toBe(0)
+    expect(result.stdout).toContain('ARGS ["run","--shard=1/3"]')
+    expect(commandLine(result.stdout)).toBeLessThan(WINDOWS_COMMAND_LINE)
+    expect(result.stderr).toContain(`WORFY_TEST_FILES names ${files.length} files in ${files.join(' ').length} characters`)
+    expect(result.stdout).toContain('LIST null')
+  })
+
+  it('a synthetic list of 40 000 characters does not reach the command line either', () => {
+    const files = synthetic(401, 99)
+    expect(files.join(' ')).toHaveLength(40_099)
+    const result = runStandInWith({ WORFY_TEST_FILES: ` ${files.join('  ')}\n` }, 'summary', '--shard=2/3', '--sequence.shuffle.files')
+    expect(result.status, `${result.stdout}\n${result.stderr}`).toBe(0)
+    expect(result.stdout).toContain('ARGS ["run","--shard=2/3","--sequence.shuffle.files"]')
+    expect(commandLine(result.stdout)).toBeLessThan(WINDOWS_COMMAND_LINE)
+  })
+
+  it(`a list of exactly ${LIST_LIMIT} characters still goes to vitest as it is; one character more runs the whole suite`, () => {
+    const atLimit = [...synthetic(159, 99), lastFile(100)]
+    expect(atLimit.join(' ')).toHaveLength(LIST_LIMIT)
+    const kept = runStandInWith({ WORFY_TEST_FILES: atLimit.join(' ') }, 'summary', '--shard=1/3')
+    expect(kept.status, `${kept.stdout}\n${kept.stderr}`).toBe(0)
+    expect(kept.stdout).toContain(`ARGS ${JSON.stringify(['run', '--shard=1/3', '--passWithNoTests', ...atLimit])}`)
+    expect(kept.stderr).not.toContain('WORFY_TEST_FILES names')
+    expect(commandLine(kept.stdout)).toBeLessThan(WINDOWS_COMMAND_LINE)
+
+    const over = [...atLimit.slice(0, -1), lastFile(101)]
+    expect(over.join(' ')).toHaveLength(LIST_LIMIT + 1)
+    const dropped = runStandInWith({ WORFY_TEST_FILES: over.join(' ') }, 'summary', '--shard=1/3')
+    expect(dropped.status, `${dropped.stdout}\n${dropped.stderr}`).toBe(0)
+    expect(dropped.stdout).toContain('ARGS ["run","--shard=1/3"]')
   })
 
   it('a -- that is not the first argument is passed on as it is', () => {
