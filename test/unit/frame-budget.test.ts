@@ -5,11 +5,21 @@
 import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { inflateSync } from 'node:zlib'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { readKnown, type KnownViolation } from '../contract/perf/budget'
 import {
   callIn,
   cdpEvaluate,
+  checkedParts,
+  REPORT_ONLY_PARTS,
+  heapLine,
+  heapSites,
+  memoryLine,
+  parseSwapUsage,
+  pressureLevel,
+  pressureOnMac,
+  type HeapNode,
   CPU_SAMPLE_MS,
   cpuInMain,
   EPOCH_NOW,
@@ -48,7 +58,17 @@ import {
   type CpuSample,
   type LongAnimationFrame,
   type SlowFrame,
+  LIBRARY_RESULTS,
+  libraryEvidence,
+  libraryPictureHeight,
+  librarySection,
+  noisePng,
+  wheelBy,
+  wheelToEnds,
 } from '../e2e/frame-budget'
+import { EVIDENCE_FILE_LIMIT_BYTES } from '../../src/shared/images'
+import { evidenceResultOf } from '../../src/shared/results/rules'
+import { evidenceItems } from '../../src/shared/workflow/evidence'
 import { removeTestTree } from '../remove'
 
 describe('the numbers of a run of frames', () => {
@@ -173,6 +193,14 @@ describe('the verdict on the streaming frames', () => {
     expect(fell.notes).toEqual(['s: the longest frame fell to 150 ms from the known 400 ms — ticket 06 may lower the saved number'])
     const within = judgeFrames('s', { p99Ms: 16.7, maxMs: 150 }, known, options)
     expect(within.notes).toContain('s: within the budget — the file of ticket 06 in test/perf/known/frames/ can be deleted')
+  })
+
+  it('judges every part but library, which is report-only until worfy-polish ticket 230', () => {
+    const parts = ['canvas', 'session-view', 'ticket', 'library'].map((name, index) => ({ name, intervals: [16.7, 100 * (index + 1)] }))
+    expect([...REPORT_ONLY_PARTS]).toEqual(['library'])
+    expect(checkedParts(parts).map((part) => part.name)).toEqual(['canvas', 'session-view', 'ticket'])
+    expect(frameStats(checkedParts(parts).flatMap((part) => part.intervals)).maxMs).toBe(300)
+    expect(checkedParts(parts, new Set()).map((part) => part.name)).toEqual(['canvas', 'session-view', 'ticket', 'library'])
   })
 })
 
@@ -709,6 +737,103 @@ describe('what came in a slow frame (worfy-polish ticket 214)', () => {
   })
 })
 
+describe('the wheel of the library part goes over the window’s DevTools session (worfy-polish ticket 225, round 3)', () => {
+  type Sent = { method: string; params?: Record<string, unknown> }
+
+  /** A list that scrolls `end` px, behind a fake DevTools session: a wheel event moves it by its delta, within its ends. */
+  function fakeList(end: number, moves = true) {
+    const sent: Sent[] = []
+    let top = 0
+    const send = (method: string, params?: Record<string, unknown>): Promise<unknown> => {
+      sent.push({ method, ...(params === undefined ? {} : { params }) })
+      if (method === 'Input.dispatchMouseEvent' && moves) top = Math.min(end, Math.max(0, top + Number(params?.deltaY)))
+      if (method === 'Runtime.evaluate') {
+        const expression = String(params?.expression)
+        if (expression.includes('getBoundingClientRect')) return Promise.resolve({ result: { value: { x: 500, y: 400 } } })
+        if (expression.includes('scrollTop')) return Promise.resolve({ result: { value: { top, end } } })
+      }
+      return Promise.resolve({})
+    }
+    return { send, sent, top: () => top }
+  }
+  const waited: number[] = []
+  const wait = (ms: number): Promise<void> => {
+    waited.push(ms)
+    return Promise.resolve()
+  }
+
+  it('wheels the list to its end and back at a steady pace, with mouseWheel events at its middle and nothing but the DevTools session', async () => {
+    const list = fakeList(1000)
+    waited.length = 0
+    const steps = await wheelToEnds(list.send, '.w-library__body', { stepPx: 150, everyMs: 50, maxSteps: 100 }, wait)
+    expect(steps).toEqual({ down: 7, up: 7 })
+    expect(list.top()).toBe(0)
+    expect(new Set(list.sent.map(({ method }) => method))).toEqual(new Set(['Runtime.evaluate', 'Input.dispatchMouseEvent']))
+    const wheels = list.sent.filter(({ method }) => method === 'Input.dispatchMouseEvent').map(({ params }) => params)
+    expect(wheels).toHaveLength(14)
+    expect(wheels.every((params) => params?.type === 'mouseWheel' && params.x === 500 && params.y === 400 && params.deltaX === 0)).toBe(true)
+    expect(wheels.map((params) => params?.deltaY)).toEqual([...Array.from({ length: 7 }, () => 150), ...Array.from({ length: 7 }, () => -150)])
+    expect(waited).toEqual(Array.from({ length: 14 }, () => 50))
+    // The list is found by its selector in the window.
+    expect(list.sent.filter(({ method }) => method === 'Runtime.evaluate').every(({ params }) => String(params?.expression).includes('".w-library__body"'))).toBe(true)
+  })
+
+  it('a list that does not move under the wheel fails after maxSteps, not forever', async () => {
+    const list = fakeList(1000, false)
+    await expect(wheelToEnds(list.send, '.w-library__body', { stepPx: 150, everyMs: 50, maxSteps: 5 }, wait)).rejects.toThrow(/stopped at 0 of 1000 px/u)
+  })
+
+  it('wheels a given number of steps, down for a positive delta', async () => {
+    const list = fakeList(5000)
+    waited.length = 0
+    await wheelBy(list.send, '.w-library__body', { steps: 6, deltaY: 150, everyMs: 50 }, wait)
+    expect(list.top()).toBe(900)
+    await wheelBy(list.send, '.w-library__body', { steps: 6, deltaY: -150, everyMs: 50 }, wait)
+    expect(list.top()).toBe(0)
+    expect(new Set(list.sent.map(({ method }) => method))).toEqual(new Set(['Runtime.evaluate', 'Input.dispatchMouseEvent']))
+    expect(waited).toHaveLength(12)
+  })
+})
+
+describe('the Results of the library part (worfy-polish ticket 225)', () => {
+  it('a noise PNG is a PNG of that size whose rows are stored, not compressed', () => {
+    const png = noisePng(40, 30, 7)
+    expect(png.subarray(0, 8)).toEqual(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]))
+    expect(png.subarray(12, 16).toString('latin1')).toBe('IHDR')
+    expect([png.readUInt32BE(16), png.readUInt32BE(20), png[24], png[25]]).toEqual([40, 30, 8, 2])
+    const dataAt = 8 + 25
+    expect(png.subarray(dataAt + 4, dataAt + 8).toString('latin1')).toBe('IDAT')
+    const rows = inflateSync(png.subarray(dataAt + 8, dataAt + 8 + png.readUInt32BE(dataAt)))
+    expect(rows.length).toBe((40 * 3 + 1) * 30)
+    expect(Array.from({ length: 30 }, (_, row) => rows[row * (40 * 3 + 1)])).toEqual(Array.from({ length: 30 }, () => 0))
+    expect(png.length).toBeGreaterThan(rows.length)
+    expect(noisePng(40, 30, 7)).toEqual(png)
+    expect(noisePng(40, 30, 8)).not.toEqual(png)
+  })
+
+  it('the pictures are 4 to 8 MB, under the limit of the Evidence store', () => {
+    const sizes = Array.from({ length: LIBRARY_RESULTS.pictures }, (_, index) => noisePng(LIBRARY_RESULTS.width, libraryPictureHeight(index), index + 1).length)
+    expect(Math.min(...sizes)).toBeGreaterThanOrEqual(4 * 1024 * 1024)
+    expect(Math.max(...sizes)).toBeLessThan(EVIDENCE_FILE_LIMIT_BYTES)
+    expect(new Set(sizes).size).toBe(LIBRARY_RESULTS.pictures)
+  })
+
+  it('a screenshot or a clip on each Ticket but the one left out, each line read back as a Result of its file', () => {
+    const tickets = Array.from({ length: 400 }, (_, n) => ({ epic: `epic-${String((n % 10) + 1).padStart(2, '0')}`, num: Math.floor(n / 10) + 1, slug: `generated-ticket-${Math.floor(n / 10) + 1}` }))
+    const evidence = libraryEvidence(tickets, { epic: 'epic-01', num: 1 })
+    expect(evidence.filter((each) => each.kind === 'screenshot')).toHaveLength(LIBRARY_RESULTS.screenshots)
+    expect(evidence.filter((each) => each.kind === 'clip')).toHaveLength(LIBRARY_RESULTS.clips)
+    expect(evidence.some((each) => each.epic === 'epic-01' && each.num === 1)).toBe(false)
+    expect(new Set(evidence.map((each) => `${each.epic}/${each.num}`)).size).toBe(evidence.length)
+    expect(new Set(evidence.map((each) => each.picture))).toEqual(new Set(Array.from({ length: LIBRARY_RESULTS.pictures }, (_, index) => index)))
+    for (const each of [evidence[0]!, evidence.at(-1)!]) {
+      const lines = evidenceItems(`# ${each.num}\n\nStatus: done\n${librarySection(each)}`).flatMap((item) => item.evidence)
+      expect(lines.map((line) => evidenceResultOf(each.epic, line))).toEqual([{ kind: each.kind, path: `${each.epic}/evidence/${each.file}` }])
+    }
+    expect(() => libraryEvidence(tickets.slice(0, 100), { epic: 'epic-01', num: 1 })).toThrow(/100 Tickets|99 Tickets/u)
+  })
+})
+
 describe('the measure goes over the window’s DevTools session, out of reach of the trace’s DOM snapshots (review of PR #2740)', () => {
   // Playwright's trace takes a DOM snapshot around window.evaluate and waitForFunction, not around a CDP command. The
   // retry of push run 47646074824 failed on the snapshot after waitForFunction(done), inside the measured window.
@@ -791,5 +916,77 @@ describe('the measure goes over the window’s DevTools session, out of reach of
     }
     await expect(startProfileAt(send)).resolves.toEqual({ startAt: 5003, withinMs: 3 })
     expect(sent).toEqual([`Runtime.evaluate ${EPOCH_NOW}`, 'Profiler.start', `Runtime.evaluate ${EPOCH_NOW}`])
+  })
+})
+
+describe('what the library part allocates (worfy-polish ticket 229)', () => {
+  const node = (functionName: string, url: string, lineNumber: number, selfSize: number, children: HeapNode[] = []): HeapNode => ({ callFrame: { functionName, url, lineNumber }, selfSize, children })
+  const MB = 1024 * 1024
+  const head = node('(root)', '', -1, 0, [
+    node('render', 'file:///app/out/renderer/assets/index-abc.js?x=1', 99, 3 * MB, [node('useNear', 'file:///app/out/renderer/assets/index-abc.js', 9, 1 * MB)]),
+    node('render', 'file:///app/out/renderer/assets/index-abc.js', 99, 2 * MB),
+    node('', '', -1, 0.5 * MB),
+  ])
+
+  it('sums the bytes of one site over the tree and names it by function, file and line, the largest first', () => {
+    expect(heapSites(head, 5)).toEqual([
+      { site: 'render index-abc.js:100', bytes: 5 * MB },
+      { site: 'useNear index-abc.js:10', bytes: 1 * MB },
+      { site: '(anonymous)', bytes: 0.5 * MB },
+    ])
+    expect(heapSites(head, 1)).toEqual([{ site: 'render index-abc.js:100', bytes: 5 * MB }])
+  })
+
+  it('says all the bytes sampled, then the sites', () => {
+    expect(heapLine('library', head, 2)).toBe('[frames] library heap: 6.5 MB sampled as allocated in the window; render index-abc.js:100 5.0 MB, useNear index-abc.js:10 1.0 MB')
+    expect(heapLine('library', node('(root)', '', -1, 0))).toBe('[frames] library heap: 0.0 MB sampled as allocated in the window; no site')
+  })
+
+  it('says the free memory of the machine and the working set of each kind of process, summed', () => {
+    const seen = { processes: [{ type: 'Tab', workingSetKb: 300 * 1024 }, { type: 'Browser', workingSetKb: 200 * 1024 }, { type: 'Tab', workingSetKb: 100 * 1024 }], system: { totalKb: 7 * 1024 * 1024, freeKb: 512 * 1024 } }
+    expect(memoryLine('before library', seen)).toBe('[frames] memory before library: machine 512.0 MB free of 7168.0 MB; Browser 200.0 MB, Tab 400.0 MB')
+  })
+
+  it('adds main’s own JS memory, the swap in use and the memory pressure level, or says one is unknown', () => {
+    const seen = { processes: [{ type: 'Browser', workingSetKb: 200 * 1024 }], system: { totalKb: 7 * 1024 * 1024, freeKb: 64 * 1024 }, mainJs: { heapUsed: 40 * MB, external: 120 * MB } }
+    expect(memoryLine('after library', seen, { swap: { usedMb: 1234.5, totalMb: 2048 }, level: 'warning' })).toBe(
+      '[frames] memory after library: machine 64.0 MB free of 7168.0 MB; Browser 200.0 MB; main JS heap 40.0 MB, outside the heap 120.0 MB; swap 1234.5 MB used of 2048.0 MB; pressure warning',
+    )
+    expect(memoryLine('after library', { ...seen, mainJs: undefined }, { swap: null, level: null })).toBe(
+      '[frames] memory after library: machine 64.0 MB free of 7168.0 MB; Browser 200.0 MB; swap unknown; pressure unknown',
+    )
+  })
+
+  it('reads the swap of vm.swapusage in K, M or G', () => {
+    expect(parseSwapUsage('total = 2048.00M  used = 1234.50M  free = 813.50M  (encrypted)')).toEqual({ usedMb: 1234.5, totalMb: 2048 })
+    expect(parseSwapUsage('total = 3.00G  used = 512.00K  free = 3.00G  (encrypted)')).toEqual({ usedMb: 0.5, totalMb: 3072 })
+    expect(parseSwapUsage('total = 0.00M  used = 0.00M  free = 0.00M')).toEqual({ usedMb: 0, totalMb: 0 })
+    expect(parseSwapUsage('no swap here')).toBeNull()
+  })
+
+  it('names the kernel’s memory pressure levels', () => {
+    expect(pressureLevel('1\n')).toBe('normal')
+    expect(pressureLevel('2')).toBe('warning')
+    expect(pressureLevel('4')).toBe('critical')
+    expect(pressureLevel('3')).toBe('level 3')
+    expect(pressureLevel('')).toBeNull()
+    expect(pressureLevel('busy')).toBeNull()
+  })
+
+  it('reads the pressure with sysctl on macOS only, and a value sysctl does not give is unknown', () => {
+    const asked: string[] = []
+    const sysctl = (name: string): string => {
+      asked.push(name)
+      if (name === 'vm.swapusage') return 'total = 1024.00M  used = 100.00M  free = 924.00M  (encrypted)\n'
+      return '4\n'
+    }
+    expect(pressureOnMac('darwin', sysctl)).toEqual({ swap: { usedMb: 100, totalMb: 1024 }, level: 'critical' })
+    expect(asked).toEqual(['vm.swapusage', 'kern.memorystatus_vm_pressure_level'])
+    expect(pressureOnMac('linux', sysctl)).toBeNull()
+    expect(
+      pressureOnMac('darwin', () => {
+        throw new Error('sysctl: unknown oid')
+      }),
+    ).toEqual({ swap: null, level: null })
   })
 })

@@ -136,7 +136,7 @@ function DayTitle({ start }: { start: number }) {
 
 ## 4. Плитка просит копию картинки не шире себя
 
-Code: `src/main/images/protocol.ts:461-481` · key lines: 462, 465, 471, 475, 476
+Code: `src/main/images/protocol.ts:480-500` · key lines: 481, 484, 490, 494, 495
 
 ```ts
     make(key: string, width: number, type: string, read: () => Promise<Uint8Array | null>): Promise<Rendition | null> {
@@ -224,7 +224,7 @@ async function listedIn(top: string, commit: string, path: string, git: RefGitRu
 
 ## 6. Замер: часть d — Library
 
-Code: `test/e2e/frame-budget.spec.ts:469-500` · key lines: 471, 484, 485, 492, 498, 499
+Code: `test/e2e/frame-budget.spec.ts:475-523` · key lines: 477, 490, 491, 498, 521, 522
 
 ```ts
     // d. Library (worfy-polish ticket 225): over 300 Results with large screenshots and clips, every page shown, scrolled
@@ -256,6 +256,23 @@ Code: `test/e2e/frame-budget.spec.ts:469-500` · key lines: 471, 484, 485, 492, 
     // Inside the measure only commands of the window's DevTools session: no Playwright page action, whose trace snapshot
     // of the whole list would land in the measured frames (frame-budget.ts, wheelToEnds).
     let wheeled = { down: 0, up: 0 }
+    // What the part allocates (worfy-polish ticket 229; frame-budget.ts, heapLine): the memory of each process before and
+    // after it, read in main, with the swap and the memory pressure of the machine (pressureOnMac), and on a retry the
+    // window's heap allocations sampled over its DevTools session. None is a check, nor a Playwright page action inside
+    // the measure.
+    console.info(memoryLine('before library', await app.evaluate(memoryInMain), pressureOnMac()))
+    const sampling = profilesAttempt(test.info().retry)
+      ? await cdp.session
+          .send('HeapProfiler.enable')
+          .then(() => cdp.session.send('HeapProfiler.startSampling'))
+          .then(
+            () => true,
+            (error: unknown) => {
+              console.info(`[frames] library heap: not sampled (${error instanceof Error ? error.message : String(error)})`)
+              return false
+            },
+          )
+      : false
     await measurePart('library', async () => {
       wheeled = await wheelToEnds(cdp.send, LIBRARY_LIST, { stepPx: WHEEL_STEP_PX, everyMs: WHEEL_EVERY_MS, maxSteps: LIBRARY_MAX_STEPS })
     })
