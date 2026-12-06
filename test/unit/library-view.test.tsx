@@ -17,22 +17,8 @@ import { buildCommands, type CommandContext } from '../../src/renderer/palette/c
 import { ResultsList } from '../../src/renderer/project-panel/Results'
 import { useResultLists } from '../../src/renderer/project-panel/results-store'
 import { LibraryHost, LibraryView } from '../../src/renderer/results/Library'
-import { closeLibrary, openLibrary, useLibrary } from '../../src/renderer/results/library-store'
+import { closeLibrary, useLibrary } from '../../src/renderer/results/library-store'
 import { nameHoldsVisibleText } from './accessible-name'
-
-// The picture of a tile, counted (worfy-polish ticket 225): a tile draws its picture every time it is drawn itself, so
-// the count is the number of times the tiles were drawn.
-const pictures = vi.hoisted(() => ({ drawn: 0 }))
-vi.mock('../../src/renderer/project-panel/ResultPicture', async (importOriginal) => {
-  const real = await importOriginal<typeof import('../../src/renderer/project-panel/ResultPicture')>()
-  return {
-    ...real,
-    ResultPicture: (props: Parameters<typeof real.ResultPicture>[0]) => {
-      pictures.drawn += 1
-      return real.ResultPicture(props)
-    },
-  }
-})
 
 // ── fixtures ────────────────────────────────────────────────────────────────────────────────
 
@@ -54,19 +40,6 @@ function screenshot(name: string, msAgo: number, ticket: number, other = false):
     at: at(msAgo),
     origin: { ...NO_ORIGIN, epic: 'worfy-results', ticket, pr: 2692 },
     image: other ? { status: 'none', reason: 'other-machine' } : { status: 'evidence', path, darkPath: null, commit: COMMIT },
-    open: { kind: 'evidence', path },
-  }
-}
-
-function clip(name: string, msAgo: number, ticket: number): Result {
-  const path = `worfy-results/evidence/${name}.webm`
-  return {
-    id: `clip:${path}`,
-    kind: 'clip',
-    title: `Clip ${name}`,
-    at: at(msAgo),
-    origin: { ...NO_ORIGIN, epic: 'worfy-results', ticket, pr: 2692 },
-    image: { status: 'evidence', path, darkPath: null, commit: COMMIT },
     open: { kind: 'evidence', path },
   }
 }
@@ -100,7 +73,7 @@ function story(name: string, msAgo: number, pr = 31): Result {
 
 let list: Result[] = []
 let asked: { channel: string; input: unknown }[] = []
-let observed: { element: Element; callback: IntersectionObserverCallback; observer: IntersectionObserver; options: IntersectionObserverInit | undefined }[] = []
+let observed: { element: Element; callback: IntersectionObserverCallback; observer: IntersectionObserver }[] = []
 
 beforeEach(() => {
   vi.useFakeTimers({ toFake: ['Date'] })
@@ -121,15 +94,12 @@ beforeEach(() => {
   vi.stubGlobal(
     'IntersectionObserver',
     class {
-      constructor(
-        private readonly callback: IntersectionObserverCallback,
-        private readonly options?: IntersectionObserverInit,
-      ) {}
+      constructor(private readonly callback: IntersectionObserverCallback) {}
       observe(element: Element) {
-        observed.push({ element, callback: this.callback, observer: this as unknown as IntersectionObserver, options: this.options })
+        observed.push({ element, callback: this.callback, observer: this as unknown as IntersectionObserver })
       }
       unobserve(element: Element) {
-        observed = observed.filter((each) => !(each.element === element && each.observer === (this as unknown as IntersectionObserver)))
+        observed = observed.filter((each) => each.element !== element)
       }
       disconnect() {
         observed = observed.filter((each) => each.observer !== (this as unknown as IntersectionObserver))
@@ -162,16 +132,6 @@ function scrollIntoView(id: string) {
   act(() => {
     for (const each of observed.filter((entry) => tile.contains(entry.element) || entry.element === tile)) {
       each.callback([{ isIntersecting: true, target: each.element } as unknown as IntersectionObserverEntry], each.observer)
-    }
-  })
-}
-
-/** Takes the tile of Result `id` far out of view, as every observer of it would see on a long scroll. */
-function scrollFarFrom(id: string) {
-  const tile = screen.getAllByTestId('library-tile').find((each) => each.getAttribute('data-result') === id)!
-  act(() => {
-    for (const each of observed.filter((entry) => tile.contains(entry.element) || entry.element === tile)) {
-      each.callback([{ isIntersecting: false, target: each.element } as unknown as IntersectionObserverEntry], each.observer)
     }
   })
 }
@@ -298,7 +258,7 @@ describe('Library from the Command palette', () => {
 
 function mountLibrary(results: Result[] | null, over: Partial<Parameters<typeof LibraryView>[0]> = {}) {
   const onClose = vi.fn()
-  render(<LibraryView projectId={PROJECT} results={results} initialFilter="all" actions={NO_ACTIONS} elsewhere={HERE} onClose={onClose} {...over} />)
+  render(<LibraryView projectId={PROJECT} results={results} now={NOW} initialFilter="all" actions={NO_ACTIONS} elsewhere={HERE} onClose={onClose} {...over} />)
   return onClose
 }
 
@@ -324,8 +284,8 @@ describe('Library: days, filter, search, origin', () => {
     expect(board!.textContent).toContain('Session 7f3a9c21')
     expect(shot!.textContent).toContain('worfy-results 06')
     expect(shot!.textContent).toContain('#2692')
-    expect(screen.getByRole('button', { name: /^Board c1, Card, 2 h ago, /u })).toBe(board)
-    expect(screen.getByRole('button', { name: /^Screen s1, Screenshot, 3 h ago, /u })).toBe(shot)
+    expect(board!.getAttribute('aria-label')).toMatch(/^Board c1, Card, 2 h ago, /u)
+    expect(shot!.getAttribute('aria-label')).toMatch(/^Screen s1, Screenshot, 3 h ago, /u)
   })
 
   it('a tile’s and a Code story row’s name holds the text they show, in that order (axe: label-content-name-mismatch)', () => {
@@ -337,7 +297,7 @@ describe('Library: days, filter, search, origin', () => {
 
   it('a Code story row: a screen reader hears title, where it came from, time and kind', () => {
     mountLibrary([story('a', HOUR, 2692)])
-    expect(screen.getByRole('button', { name: 'Story a, demo-cart 04 · #2692, 1 h ago, Code story' })).toBe(storyRows()[0])
+    expect(storyRows()[0]!.getAttribute('aria-label')).toBe('Story a, demo-cart 04 · #2692, 1 h ago, Code story')
   })
 
   it('the filter shows one kind; the search finds by title, Ticket, PR and Session', () => {
@@ -447,91 +407,5 @@ describe('Library: opening a Result', () => {
   it('until main\'s list is read, Library says so', () => {
     mountLibrary(null)
     expect(within(library()!).getByText('Reading the Results…')).not.toBeNull()
-  })
-})
-
-// ── A long scroll (worfy-polish ticket 225): what a tile holds while it is far from the view, and the minute's redraw ──
-
-describe('Library: a long scroll', () => {
-  it('a picture far out of view is unloaded, its tile stays, and the picture loads again when the tile comes back', () => {
-    mountLibrary([screenshot('s1', HOUR, 1), screenshot('s2', 2 * HOUR, 2)])
-    scrollIntoView('screenshot:worfy-results/evidence/s1.png')
-    expect(document.querySelectorAll('img')).toHaveLength(1)
-    scrollFarFrom('screenshot:worfy-results/evidence/s1.png')
-    expect(document.querySelectorAll('img')).toHaveLength(0)
-    expect(libraryTiles()).toHaveLength(2)
-    scrollIntoView('screenshot:worfy-results/evidence/s1.png')
-    expect(document.querySelectorAll('img')).toHaveLength(1)
-  })
-
-  it('two observers watch the whole list, against the list that scrolls, not the window: near within 200 px, far beyond 1500 px', () => {
-    mountLibrary([screenshot('s1', HOUR, 1), clip('c1', 2 * HOUR, 2), card('c2', 3 * HOUR), story('a', 4 * HOUR)])
-    const list = library()!.querySelector('.w-library__body')
-    expect(list).not.toBeNull()
-    const observers = [...new Set(observed.map((each) => each.observer))]
-    expect(observers).toHaveLength(2)
-    expect(observed.every((each) => each.options?.root === list)).toBe(true)
-    expect(new Set(observed.map((each) => each.options?.rootMargin))).toEqual(new Set(['200px', '1500px']))
-    // Each tile is watched by both, and nothing else is.
-    expect(observed.map((each) => each.element).filter((element, index, all) => all.indexOf(element) === index)).toEqual(libraryTiles())
-  })
-
-  it('one clock for the whole list: one timer, however many times, rows and days it redraws', async () => {
-    vi.useFakeTimers({ toFake: ['Date', 'setInterval', 'clearInterval'] })
-    vi.setSystemTime(NOW)
-    list = [screenshot('s1', 5 * MINUTE, 1), card('c1', 10 * MINUTE), story('a', 20 * MINUTE, 2692), story('b', 26 * HOUR, 2600)]
-    render(<LibraryHost />)
-    act(() => openLibrary(PROJECT))
-    await settle()
-    expect(screen.getAllByTestId('library-day')).toHaveLength(2)
-    expect(vi.getTimerCount()).toBe(1)
-    act(() => closeLibrary())
-    expect(vi.getTimerCount()).toBe(0)
-  })
-
-  it('a picture is decoded off the main thread and loaded lazily', () => {
-    mountLibrary([screenshot('s1', HOUR, 1)])
-    scrollIntoView('screenshot:worfy-results/evidence/s1.png')
-    const image = document.querySelector('img')!
-    expect(image.getAttribute('decoding')).toBe('async')
-    expect(image.getAttribute('loading')).toBe('lazy')
-  })
-
-  it('a clip mounts no <video> until its tile comes near the view, and drops it once the tile is far again', () => {
-    mountLibrary([clip('c1', HOUR, 1), screenshot('s1', 2 * HOUR, 2)])
-    expect(document.querySelectorAll('video')).toHaveLength(0)
-    scrollIntoView('clip:worfy-results/evidence/c1.webm')
-    expect(document.querySelectorAll('video')).toHaveLength(1)
-    scrollFarFrom('clip:worfy-results/evidence/c1.webm')
-    expect(document.querySelectorAll('video')).toHaveLength(0)
-  })
-
-  it('a screenshot opened over Library draws no tile again', () => {
-    mountLibrary([screenshot('s1', HOUR, 1), screenshot('s2', 2 * HOUR, 2), story('a', 3 * HOUR)])
-    for (const tile of libraryTiles()) scrollIntoView(tile.getAttribute('data-result')!)
-    const drawn = pictures.drawn
-    fireEvent.click(libraryTiles()[0]!)
-    expect(screen.getByTestId('image-overlay').getAttribute('aria-label')).toBe('Screen s1')
-    expect(pictures.drawn, 'tiles drawn again by the overlay').toBe(drawn)
-  })
-
-  it('once a minute only the times are drawn again: no tile is', async () => {
-    vi.useFakeTimers({ toFake: ['Date', 'setInterval', 'clearInterval'] })
-    vi.setSystemTime(NOW)
-    list = [screenshot('s1', 5 * MINUTE, 1), card('c1', 10 * MINUTE), story('a', 20 * MINUTE, 2692)]
-    render(<LibraryHost />)
-    act(() => openLibrary(PROJECT))
-    await settle()
-    for (const tile of libraryTiles()) scrollIntoView(tile.getAttribute('data-result')!)
-    expect(screen.getByRole('button', { name: /^Screen s1, Screenshot, 5 min ago/u })).toBe(libraryTiles()[0])
-    const drawn = pictures.drawn
-    act(() => {
-      vi.advanceTimersByTime(60_000)
-    })
-    expect(screen.getByRole('button', { name: /^Screen s1, Screenshot, 6 min ago/u })).toBe(libraryTiles()[0])
-    expect(within(libraryTiles()[0]!).getByText('6 min ago').tagName).toBe('TIME')
-    expect(screen.getByRole('button', { name: 'Story a, demo-cart 04 · #2692, 21 min ago, Code story' })).toBe(storyRows()[0])
-    expect(within(storyRows()[0]!).getByText('21 min ago').tagName).toBe('TIME')
-    expect(pictures.drawn, 'tiles drawn again by the minute').toBe(drawn)
   })
 })

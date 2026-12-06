@@ -14,3 +14,39 @@
   box-shadow: var(--shadow-node);
   outline: none;
 }
+
+/*
+ * An item that brings no class of its own (worfy-polish ticket 222): the row of `.w-row` (primitives.css) — 28 px,
+ * room on the sides, the button radius. Its hover, focus ring and cursors are the ones of every control in tokens.css:
+ * the veil there is an inset shadow, so this radius rounds it (the block hover of ticket 221). An item with a class of
+ * its own (`w-row`, `w-modes__item`, `w-qmenu__item`) takes none of this, and a caller's class on the menu still wins:
+ * the whole selector is under :where(). An inactive item is muted. A note under its name (`w-kit-menu__note`: why it
+ * is inactive) is small text on a line of its own, wrapped to the width the other items give the menu: with
+ * `contain: inline-size` its length does not widen the menu.
+ */
+:where(.w-kit-menu :is([role='menuitem'], [role='menuitemcheckbox'], [role='menuitemradio']):not([class])) {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px 6px;
+  box-sizing: border-box;
+  min-height: var(--row-height);
+  padding-block: var(--space-1);
+  padding-inline: var(--space-2);
+  border-radius: var(--radius-button);
+  color: var(--text);
+  font-size: var(--text-13);
+  text-align: left;
+}
+:where(.w-kit-menu :is([role='menuitem'], [role='menuitemcheckbox'], [role='menuitemradio']):not([class])[aria-disabled='true']) {
+  color: var(--text-muted);
+  cursor: not-allowed;
+}
+:where(.w-kit-menu__note) {
+  flex-basis: 100%;
+  contain: inline-size;
+  font-size: var(--text-11);
+  line-height: 14px;
+  color: var(--text-muted);
+  white-space: normal;
+}

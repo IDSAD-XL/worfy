@@ -857,15 +857,6 @@
   background: var(--surface);
 }
 
-/* «+» → Pin a Card in a window of a Linked machine: why the item does nothing, under its name (PanelPlus.tsx). */
-.w-project-panel__plus-reason {
-  display: block;
-  max-width: 240px;
-  font-size: var(--text-11);
-  color: var(--text-muted);
-  white-space: normal;
-}
-
 .w-pin-chooser {
   display: flex;
   flex-direction: column;

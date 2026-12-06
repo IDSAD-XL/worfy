@@ -36,7 +36,11 @@ type Env = Readonly<Record<string, string | undefined>>
 
 /** The npm package of qmd. */
 export const QMD_PACKAGE = '@tobilu/qmd'
-/** The qmd version the Harness scripts are checked with (ticket 17 pins it; ADR-0043 left the choice to it). */
+/**
+ * The qmd version the Harness scripts are checked with (ticket 17 pins it; ADR-0043 left the choice to it).
+ * harness/lib/qmd-common.cjs keeps the same package, version and model sizes for bin/qmd-install, the install
+ * without the app; test/contract/harness-qmd.test.ts checks they agree.
+ */
 export const QMD_VERSION = '2.8.3'
 /** The node the Harness scripts need; qmd 2.8.3 declares the same `engines.node >= 22`, but see qmdRunsOnNode. */
 export const MIN_NODE_MAJOR = 22
