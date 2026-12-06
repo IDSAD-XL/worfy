@@ -59,10 +59,12 @@ Source: [spec.md](../spec.md), «Ticket-ы», 07 и строка под спис
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/card-pictures.test.ts test/contract/results-list.test.ts test/unit/card-snapshot.test.tsx test/unit/results.test.ts` exit 0 · mac - · 2ef38a3653951347a212f1324861bcced2b4ba06
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/card-pictures.test.ts test/contract/results-list.test.ts test/unit/card-snapshot.test.tsx test/unit/results.test.ts` exit 0 (round 1) · mac - · d74aee94f36520c849bead69313e02453ab3a9e9
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/card-pictures.test.ts test/contract/results-list.test.ts test/unit/card-snapshot.test.tsx` exit 0 (round 2) · mac - · eb3508cd705e894a32f04daa58e5974ca68083fb
+  - evidence: test-run pass · node scripts/vitest-electron.mjs test/contract/card-pictures.test.ts test/contract/results-list.test.ts test/unit/card-snapshot.test.tsx test/unit/webview-attach-policy.test.ts exit 0 (CI-fix round) · mac - · aeb9fb30a777be4eee11369e97580fa2ca04b30f
 - [ ] Картинки лежат в папке данных Project-а; в репозиторий ничего не записано (test).
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/card-pictures.test.ts test/contract/results-list.test.ts test/unit/card-snapshot.test.tsx test/unit/results.test.ts` exit 0 · mac - · 2ef38a3653951347a212f1324861bcced2b4ba06
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/card-pictures.test.ts test/contract/results-list.test.ts test/unit/card-snapshot.test.tsx test/unit/results.test.ts` exit 0 (round 1) · mac - · d74aee94f36520c849bead69313e02453ab3a9e9
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/card-pictures.test.ts test/contract/projects.test.ts test/contract/results-list.test.ts test/unit/card-snapshot.test.tsx` exit 0 (round 2) · mac - · eb3508cd705e894a32f04daa58e5974ca68083fb
+  - evidence: test-run pass · node scripts/vitest-electron.mjs test/contract/card-pictures.test.ts test/contract/projects.test.ts test/unit/no-rmsync.test.ts exit 0 (CI-fix round) · mac - · aeb9fb30a777be4eee11369e97580fa2ca04b30f
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0; `ci-ok` зелёный на head PR.
 
 ## Итог
@@ -156,3 +158,22 @@ Source: [spec.md](../spec.md), «Ticket-ы», 07 и строка под спис
   и неудачей не считается. dns-prefetch оставлен — его записывает orchestrator в ADR-0121.
 - Mutant-ы круга (4), все красные: без `rmSync` в `ProjectStore.remove`; сравнение всей версии в `start`; без проверки
   темы при снимке; `proxyBypassRules: '<local>'`.
+
+Круг CI-fix (CI run 47582237509 на `d92c34d7a` красный; run круга 1 на `c073ecf16` упал так же — значит, причина не в
+правках круга 2 и не в main):
+
+- **`test/unit/no-rmsync.test.ts`.** `ProjectStore.remove` стирал `card-pictures` через `rmSync`; в `src/main` удаление
+  идёт только через `src/main/storage/remove.ts`. Теперь — `removeTree`.
+- **Ни одна картинка не снималась (e2e focus и themed).** `snapshotAttachRefusal`
+  (`src/main/browser/attach-policy.ts`) отказывал каждой странице снимка: Electron (`WebViewImpl.buildParams`) кладёт в
+  параметры `will-attach-webview` все атрибуты `<webview>`, и отсутствующий `allowpopups` приходит как `false`, а
+  проверка требовала `undefined`. Без гостя снимок кончался по пределу 6 с без неудачи, и окно после трёх попыток
+  больше не спрашивало. Trace CI это подтверждает: `<webview>` жил дольше 2,8 с, а снимок должен был прийти через
+  1,5 с после загрузки. Теперь отказ — только при `allowpopups`, отличном от `false`. Test
+  `test/unit/webview-attach-policy.test.ts` подаёт параметры в виде Electron-а; до правки он красный («a snapshot page
+  may not have allowpopups»). Unit-test-ы этого не ловили: в них параметры были без булевых атрибутов.
+- **e2e сети и зависшей Card: окно не отвечало.** Fixture `HANG` крутил цикл и на Canvas, а там Card — фрейм документа
+  окна, и цикл останавливал всё окно: в trace после загрузки `hang` на Canvas ни один вызов Playwright-а не закончился.
+  Теперь цикл — только там, где страница сама себе top, то есть в странице снимка; до загрузки, как и раньше. То, что
+  Card с бесконечным циклом на Canvas останавливает окно, — вне этого Ticket-а.
+- e2e проверяет только CI: локально e2e и Electron не запускались (правило владельца).

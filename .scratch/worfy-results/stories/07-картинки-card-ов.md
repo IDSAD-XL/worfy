@@ -97,14 +97,15 @@ export function snapshotCardRuntime(data: unknown, workflow: unknown): string {
 
 ## 5. Какой `<webview>` пускают: только тот, которого main ждёт
 
-Code: `src/main/browser/attach-policy.ts:71-78` · key lines: 72, 74, 75, 76
+Code: `src/main/browser/attach-policy.ts:75-83` · key lines: 76, 78, 80, 81
 
 ```ts
 export function snapshotAttachRefusal(attach: WebviewAttach, expectedSrc: string | null): string | null {
   const refusal = wallRefusal(attach)
   if (refusal !== null) return refusal
   if ((attach.webPreferences.partition ?? '') !== SNAPSHOT_PARTITION) return `a snapshot page attaches only on ${SNAPSHOT_PARTITION}`
-  if (attach.params.allowpopups !== undefined) return 'a snapshot page may not have allowpopups'
+  // Absent from the element, it comes as false (WebviewAttach); any other value lets the page open windows.
+  if (attach.params.allowpopups !== undefined && attach.params.allowpopups !== false) return 'a snapshot page may not have allowpopups'
   if (expectedSrc === null || attach.params.src !== expectedSrc) return 'no snapshot of this page is under way'
   return null
 }
@@ -117,7 +118,10 @@ export function snapshotAttachRefusal(attach: WebviewAttach, expectedSrc: string
 - Без него: renderer мог бы открыть на session-е снимка любую страницу `worfy-card://` в любой момент, с её своим
   хранилищем и без контроля main.
 - Требование: [Что строить](../issues/07-картинки-card-ов.md#что-строить), пункты 1 и 2
-- Риски и пробелы test-ов: нет.
+- Риски и пробелы test-ов: до круга CI-fix строка 80 отказывала каждой странице снимка: Electron кладёт в параметры
+  все атрибуты элемента, и отсутствующий `allowpopups` приходит как `false`, а не `undefined` (CI run 47582237509 —
+  ни одной картинки). Test теперь подаёт параметры в том виде, в каком их шлёт Electron; сам `will-attach-webview`
+  проверяет только e2e в CI.
 
 ## 6. Страница снимка без диалогов
 
@@ -289,12 +293,12 @@ Code: `src/main/results/card-pictures.ts:307-315` · key lines: 309, 311, 314
 
 ## 12. Картинки уходят с Project-ом (круг 2 ревью)
 
-Code: `src/main/projects/store.ts:341-347` · key lines: 343
+Code: `src/main/projects/store.ts:342-348` · key lines: 344
 
 ```ts
     this.commit({ projects: rest, activeId: activeId === id ? (rest[0]?.id ?? null) : activeId })
     try {
-      rmSync(join(this.dataDir(id), CARD_PICTURES_DIR), { recursive: true, force: true, maxRetries: 3 })
+      removeTree(join(this.dataDir(id), CARD_PICTURES_DIR))
     } catch (error) {
       // The Project is out of the list all the same; a picture a window still holds open (Windows) stays.
       console.warn(`[projects] the Card pictures of ${id} could not be deleted`, error)
@@ -337,6 +341,9 @@ Code: `src/main/projects/store.ts:341-347` · key lines: 343
 - Круг 2: 4 новых test-а сначала красные (картинки с Project-ом, старые данные тех же файлов, смена темы, мёртвый
   прокси); после правки 15 файлов, 443 test-а — exit 0. Mutant-ы (4), все красные: без `rmSync`, сравнение всей версии,
   без проверки темы, `proxyBypassRules: '<local>'`.
+- Круг CI-fix (CI run 47582237509): новый test параметров `will-attach-webview` в виде Electron-а сначала красный
+  («a snapshot page may not have allowpopups»); после правки 16 файлов test-ов затронутых модулей — exit 0;
+  `pnpm typecheck`, `pnpm lint` — exit 0. e2e проверяет только CI.
 
 ## Проверить себя
 
@@ -347,7 +354,7 @@ Code: `src/main/projects/store.ts:341-347` · key lines: 343
    - Строки: `src/main/results/card-pictures.ts:507`, `src/main/results/card-pictures.ts:406`
 2. Renderer создаёт `<webview>` на partition снимка с адресом другой Card, пока main снимает первую. Что будет?
    - Ответ: `will-attach-webview` его не пустит: адрес не тот, которого main ждёт.
-   - Строки: `src/main/browser/attach-policy.ts:76`
+   - Строки: `src/main/browser/attach-policy.ts:81`
 3. Плитка ушла с экрана, пока страница грузилась. Считается ли это неудачей Card-а?
    - Ответ: нет — `destroyed` до снимка кончает снимок без неудачи.
    - Строки: `src/main/results/card-pictures.ts:418`
