@@ -1,7 +1,8 @@
 # 218 — Schedule: пять мест, где код расходится со spec-ом worfy-schedules
 
 Type: bug
-Status: open
+Status: claimed 2026-12-06T05:52Z
+Branch: worfy-polish/218
 Blocked by: —
 Source: worfy-schedules 12 (PR #2724, страницы `docs/features/schedules.md`), «Итог» implementer-а и review PR #2724
 (линза docs accuracy, 2026-12-06): все пять расхождений подтверждены по коду с file:line.
@@ -47,7 +48,48 @@ Spec `.scratch/worfy-schedules/spec.md` обещает, а код на main (п�
 ## Готово, когда
 
 - [ ] Пункты 1–5: каждый сделан по spec-у с test-ом, красным до правки, или назван отложенным с решением и строкой spec-а.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/schedule-run-model.test.ts test/unit/schedule-run-lines.test.ts test/unit/assistant-duties.test.ts test/unit/schedules-view.test.tsx test/unit/schedule-editor.test.tsx test/unit/schedule-store.test.ts test/unit/link-access.test.ts test/contract/schedule-worktree.test.ts` exit 0 (16 tests red before the fix) · mac - · 35083ceb9feb96836afbddef8875b97efd90ed72
 - [ ] Страницы en и ru описывают новое поведение и говорят одно и то же.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/check-feature-docs.test.ts test/unit/feature-docs-lag.test.ts test/unit/feature-pages-line-ends.test.ts test/contract/feature-pages-in-build.test.ts test/unit/guide-lag.test.ts` exit 0 · mac - · 35083ceb9feb96836afbddef8875b97efd90ed72
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0; `ci-ok` зелёный на head PR.
 
 ## Итог
+
+Все пять пунктов построены; две части пункта 1 оставлены как есть по записанным решениям, и строка spec-а это говорит.
+
+1. **Модель перед run-ом.** `SessionRegistry.modelsOf(vendor)` (`src/main/agent/session/registry.ts`) отдаёт id моделей,
+   которые перечисляет живая Session этого Vendor-а — capabilities драйвера для её процесса, как их получают pickers
+   composer-а. `vendorModel` (`src/main/schedules/run.ts`) сверяет точный id Schedule-а на Codex с `model/list` живой
+   Session Codex: id нет в списке — `null`, и run пишет «Skipped: model not available» (Attention item и уведомление —
+   прежний код `run.ts`). `app.ts` подключает это вместо прежнего `Promise.resolve(schedule.model)`.
+   Не построено, по решениям: (а) Claude Code — id берётся как записан: `supportedModels()` перечисляет псевдонимы, а не
+   каждый id, который он запускает («Итог» Ticket-а 06 worfy-schedules, «Модель»); (б) без живой Session Vendor-а списка
+   нет, id берётся как записан («Итог» Ticket-а 05, «Модель run-а»; `shortcut:` в `vendorModel`); (в) псевдоним заново не
+   разрешается: в приложении его нет — Model редактора точный id текстом, `modelAlias` всегда null («Итог» Ticket-а 08).
+   Spec, раздел «Согласие», пункт «Модель» — одна фраза об этом.
+2. **Waits.** Встроенная Duty «Waits for you» (`src/shared/assistant/duties.ts`) берёт источник `schedule`, все шесть
+   видов, с Open (ведёт в Project Schedule-а — `openTargetOf`, как у прочих subject-ов без своего вида).
+3. **Remove worktree.** `SchedulesWithEditor` передаёт `onRemoveWorktree`; `RemoveWorktreeDialog`
+   (`ScheduleHistory.tsx`) сначала спрашивает: папка, «Its uncommitted changes are lost», ветка остаётся, если в ней
+   есть коммиты; Cancel и Remove. Новый канал `schedules.removeWorktree` (`local`) → `removeScheduleWorktree` (`app.ts`) →
+   `removeKeptWorktree` (`run.ts`): отказ run-у, который идёт, строке без worktree, несуществующей строке и Project-у,
+   которого нет; потом `git worktree remove --force` (папки уже нет — `git worktree prune`) и `update-ref -d` ветки только
+   на базе. Строка — без worktree; ветка уходит из строки, только если удалена.
+4. **PR.** `startSchedules` слушает изменения PR inbox (`appPrInboxSource`); `notePullRequests` пишет URL открытого PR,
+   чей `headRefName` — ветка строки, в строку без PR. PR остаётся в строке и после merge.
+5. **offline.** Строка истории показывает «offline» с title о `git fetch`.
+
+Решено по ходу, где Ticket молчит:
+
+- Remove worktree удаляет и незакоммиченные правки (`--force`): иначе кнопка не убирает ни один оставленный worktree с
+  правками; подтверждение говорит об этом. Session, которую Needs you отдал человеку, кнопка не проверяет — диалог
+  называет папку.
+- PR пишется в строку при изменении inbox, а не при чтении истории: inbox показывает только открытые PR, и ссылка на
+  смерженный PR иначе пропала бы.
+- Вне «Где в коде»: `src/main/agent/session/registry.ts` (`modelsOf` — Session не знает своего Vendor-а снаружи),
+  `src/shared/ipc/schedules.ts` и `src/main/ipc/schedules.ts` (канал Remove worktree), `docs/features/assistant.md`
+  (строки о Waits for you), test-ы `test/unit/link-access.test.ts`, `test/unit/schedule-store.test.ts`.
+
+Проверено: test-ы модулей по имени — unit 33 файла exit 0, contract 63 файла exit 0; `pnpm typecheck` exit 0; `pnpm lint`
+exit 0 (с `evidence-check --changed`); семь mutant-ов своего кода — все красные. Полный `pnpm test`, gate fast и e2e не
+запускались (по брифу); `ci-ok` — на PR.
