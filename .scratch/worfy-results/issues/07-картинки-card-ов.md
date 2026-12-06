@@ -209,3 +209,9 @@ now»; рисованная плитка и «+N» добавляли текст
 плитки и строки Code story в Library. Component test-ы (`test/unit/project-panel-results.test.tsx`,
 `test/unit/library-view.test.tsx`) сверяют имя с видимым текстом — с картинкой, рисованной, с «+N», с другой Machine;
 до правки оба красные. Правка в файлах Ticket-ов `worfy-project-panel` и `worfy-results` (плитки и Library) — по брифу.
+
+Круг CI-fix 5 (CI run 47673604952 на `9169af4c8`: axe — снова `label-content-name-mismatch` у плитки Results). axe
+читает текст по разметке, а не по CSS: текст соседних `span` идёт подряд без пробела, и подпись читалась как «ThemedCard
+just now» — в имени «Themed, Card, just now» её нет. Теперь между частями подписи стоит пробел (плитка Results, плитка
+и строка Code story в Library); flex-контейнер его не рисует. Помощник test-ов (`test/unit/accessible-name.tsx`) читает
+текст так же, как axe; оба component test-а имени до правки красные, mutant (без пробела в плитке Results) — красный.
