@@ -18,6 +18,7 @@ import { ResultsList } from '../../src/renderer/project-panel/Results'
 import { useResultLists } from '../../src/renderer/project-panel/results-store'
 import { LibraryHost, LibraryView } from '../../src/renderer/results/Library'
 import { closeLibrary, useLibrary } from '../../src/renderer/results/library-store'
+import { nameHoldsVisibleText } from './accessible-name'
 
 // ── fixtures ────────────────────────────────────────────────────────────────────────────────
 
@@ -276,20 +277,27 @@ describe('Library: days, filter, search, origin', () => {
     expect(tilesList.compareDocumentPosition(rowsList) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
   })
 
-  it('each Result says the Ticket, PR and Session it came from; a screen reader hears kind, title and time', () => {
+  it('each Result says the Ticket, PR and Session it came from; a screen reader hears title, kind and time', () => {
     mountLibrary([card('c1', 2 * HOUR), screenshot('s1', 3 * HOUR, 6)])
     const [board, shot] = libraryTiles()
     expect(board!.textContent).toContain('worfy-memory 02')
     expect(board!.textContent).toContain('Session 7f3a9c21')
     expect(shot!.textContent).toContain('worfy-results 06')
     expect(shot!.textContent).toContain('#2692')
-    expect(board!.getAttribute('aria-label')).toMatch(/^Card, Board c1, 2 h ago/u)
-    expect(shot!.getAttribute('aria-label')).toMatch(/^Screenshot, Screen s1, 3 h ago/u)
+    expect(board!.getAttribute('aria-label')).toMatch(/^Board c1, Card, 2 h ago, /u)
+    expect(shot!.getAttribute('aria-label')).toMatch(/^Screen s1, Screenshot, 3 h ago, /u)
   })
 
-  it('a Code story row: a screen reader hears kind, title and time, then where it came from', () => {
+  it('a tile’s and a Code story row’s name holds the text they show, in that order (axe: label-content-name-mismatch)', () => {
+    mountLibrary([card('c1', 2 * HOUR), screenshot('s1', 3 * HOUR, 6), story('a', HOUR, 2692)])
+    const rows = [...libraryTiles(), ...storyRows()]
+    expect(rows).toHaveLength(3)
+    for (const row of rows) expect(nameHoldsVisibleText(row), row.getAttribute('data-result')!).toMatchObject({ holds: true })
+  })
+
+  it('a Code story row: a screen reader hears title, where it came from, time and kind', () => {
     mountLibrary([story('a', HOUR, 2692)])
-    expect(storyRows()[0]!.getAttribute('aria-label')).toBe('Code story, Story a, 1 h ago, demo-cart 04 · #2692')
+    expect(storyRows()[0]!.getAttribute('aria-label')).toBe('Story a, demo-cart 04 · #2692, 1 h ago, Code story')
   })
 
   it('the filter shows one kind; the search finds by title, Ticket, PR and Session', () => {

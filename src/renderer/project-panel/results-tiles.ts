@@ -66,9 +66,14 @@ export function resultAge(at: string, now: number): string {
   return `${Math.floor(hours / 24)} d ago`
 }
 
-/** What a screen reader hears of a tile: its kind, its title and its time, and the other screenshots it stands for. */
-export function tileLabel(tile: ResultTile, now: number): string {
+/**
+ * What a screen reader hears of a tile: its title, its kind and its time, where it came from (`from`, the Library), then
+ * the other screenshots it stands for. It starts with the text the tile shows, in that order, so the name a voice user
+ * reads off the screen works (axe: label-content-name-mismatch); the picture and «+N» are hidden from it.
+ */
+export function tileLabel(tile: ResultTile, now: number, from = ''): string {
   const { result, more } = tile
+  const origin = from === '' ? '' : `, ${from}`
   const others = more === 0 ? '' : `, ${more} more ${more === 1 ? 'screenshot' : 'screenshots'}`
-  return `${KIND_LABELS[result.kind]}, ${result.title}, ${resultAge(result.at, now)}${others}`
+  return `${result.title}, ${KIND_LABELS[result.kind]}, ${resultAge(result.at, now)}${origin}${others}`
 }

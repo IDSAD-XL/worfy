@@ -75,21 +75,22 @@ function LibraryTile({ projectId, tile, now, onOpen }: { projectId: string; tile
       ref={ref}
       type="button"
       className="w-results__tile"
-      aria-label={origin === '' ? tileLabel(tile, now) : `${tileLabel(tile, now)}, ${origin}`}
+      aria-label={tileLabel(tile, now, origin)}
       title={result.title}
       data-testid="library-tile"
       data-result={result.id}
       data-kind={result.kind}
       onClick={onOpen}
     >
-      <span className="w-results__frame">
+      {/* As on the Project panel's tile (Results.tsx): the name starts with the caption; the rest is hidden. */}
+      <span className="w-results__frame" aria-hidden="true">
         {seen ? <ResultPicture key={pictureKey(result)} projectId={projectId} result={result} /> : null}
         {more === 0 ? null : <span className="w-results__more">+{more}</span>}
       </span>
       <span className="w-results__caption">
         <span className="w-results__title">{result.title}</span>
         <span className="w-results__meta">
-          {KIND_LABELS[result.kind]} · <time dateTime={result.at}>{resultAge(result.at, now)}</time>
+          {KIND_LABELS[result.kind]} <span aria-hidden="true">·</span> <time dateTime={result.at}>{resultAge(result.at, now)}</time>
         </span>
         {origin === '' ? null : <span className="w-results__meta w-library__origin">{origin}</span>}
       </span>
@@ -104,7 +105,7 @@ function StoryRow({ result, now, onOpen }: { result: Result; now: number; onOpen
     <button
       type="button"
       className="w-library__story"
-      aria-label={`${KIND_LABELS.story}, ${result.title}, ${age}${origin === '' ? '' : `, ${origin}`}`}
+      aria-label={`${result.title}${origin === '' ? '' : `, ${origin}`}, ${age}, ${KIND_LABELS.story}`}
       data-testid="library-story"
       data-result={result.id}
       onClick={onOpen}
