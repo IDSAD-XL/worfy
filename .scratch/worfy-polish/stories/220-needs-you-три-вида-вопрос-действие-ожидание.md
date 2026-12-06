@@ -145,8 +145,9 @@ test это закрепляет. Глагол `ASK_VERBS` не расширен
 
 ## 9. Как проверено
 
-`bash harness/bin/tests/ticket-header.test.sh` — exit 0 (139). `node scripts/vitest-electron.mjs` по 149 файлам test-ов
-затронутых модулей — exit 0. `pnpm typecheck` и `pnpm lint` — exit 0. Восемь мутантов (правило Waiting, отказ блока,
+`bash harness/bin/tests/ticket-header.test.sh` — exit 0 (141). `node scripts/vitest-electron.mjs` по 149 файлам test-ов
+затронутых модулей — exit 0; во втором раунде — по 46 файлам модулей очереди Autopilot-а и Needs you (1259 test-ов) —
+exit 0. `pnpm typecheck` и `pnpm lint` — exit 0. Восемь мутантов (правило Waiting, отказ блока,
 строки `- ` в epic-status, конец списка `Options:`, `Question:` вне заголовка, `statusFacts`, вопрос из `Ask.text`,
 метка recommended) — каждый красный; `test/unit/epic-queue.test.ts` — exit 0.
 

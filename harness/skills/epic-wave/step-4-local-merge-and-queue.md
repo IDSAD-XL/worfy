@@ -8,7 +8,8 @@ where section 3 writes the gate's verdicts, with the prefix: with a PR — a com
 `local-green` — an empty commit `gate: MAX-REVIEW: …` on the ticket's branch; in Silent mode — a line
 `gate: MAX-REVIEW: …` at the end of the ticket file. The counts of rework rounds in section 3 do not
 see these verdicts, and they do not see the rounds. `MAX-REVIEW: VERIFIED` — the merge goes on as
-usual. `MAX-REVIEW: REJECTED` → `ticket block`, without a rework round: the ticket has had its rounds
+usual. `MAX-REVIEW: REJECTED` → `ticket block`, without a rework round (with `--waits owner` and
+the question of skill `/worfy:max-review`, section 8): the ticket has had its rounds
 in section 3. It is not merged, it leaves the wave as a `blocked` row with the reason "max-review
 REJECTED" and the PR number, and its Act on group goes into the report and the ticket's result
 section; whether to rework or merge it is the owner's decision. Without a human — the same, without a
