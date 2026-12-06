@@ -64,7 +64,7 @@ interface ContainerCall {
   command: string
   args: string[]
   cliEnv: string[]
-  container?: { name: string; image: string; cpus: string; memory: string; env: Record<string, string>; mounts: { source: string; target: string; readonly: boolean }[] }
+  container?: { name: string; image: string; cpus: string; memory: string; env: Record<string, string>; mounts: { source: string; target: string; readonly: boolean }[]; network?: string }
   program?: string
 }
 interface ClaudeCall {

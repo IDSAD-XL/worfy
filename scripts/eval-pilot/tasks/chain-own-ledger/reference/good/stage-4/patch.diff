@@ -1,0 +1,59 @@
+diff --git a/ledger.py b/ledger.py
+index 66e39a0a8..bc81fe44d 100644
+--- a/ledger.py
++++ b/ledger.py
+@@ -53,6 +53,11 @@ class Ledger:
+     def __init__(self):
+         self.posted = {}
+         self.entries = {}
++        self.holds = {}
++
++    def available(self, account):
++        held = sum(h["amount"] for h in self.holds.values() if h["open"] and h["account"] == account)
++        return self.posted[account] - held
+ 
+     def known(self, account, line):
+         if account not in self.posted:
+@@ -60,7 +65,7 @@ class Ledger:
+ 
+     def funds(self, changes, line):
+         for account, delta, _ in changes:
+-            if delta < 0 and self.posted[account] + delta < 0:
++            if delta < 0 and self.available(account) + delta < 0:
+                 raise LedgerError("INSUFFICIENT_FUNDS", line)
+ 
+     def move(self, line, kind, changes):
+@@ -94,6 +99,23 @@ class Ledger:
+             changes = [(source, -value, {"counterparty": target}), (target, value, {"counterparty": source})]
+             self.funds(changes, line)
+             self.move(line, kind, changes)
++        elif kind == "hold":
++            hold_id = name(event, "id", line)
++            account = name(event, "account", line)
++            value = amount(event, line)
++            self.known(account, line)
++            if hold_id in self.holds:
++                raise LedgerError("DUPLICATE_HOLD", line)
++            self.funds([(account, -value, {})], line)
++            self.holds[hold_id] = {"account": account, "amount": value, "open": True}
++        elif kind in ("release", "capture"):
++            hold_id = name(event, "id", line)
++            hold = self.holds.get(hold_id)
++            if hold is None or not hold["open"]:
++                raise LedgerError("UNKNOWN_HOLD", line)
++            hold["open"] = False
++            if kind == "capture":
++                self.move(line, kind, [(hold["account"], -hold["amount"], {})])
+         else:
+             raise LedgerError("BAD_EVENT", line)
+ 
+@@ -121,7 +143,8 @@ def main(argv):
+         for line, event in read_events(args.file, at):
+             ledger.apply(line, event)
+         if args.command == "balance":
+-            output = {"balances": ledger.posted}
++            available = {account: ledger.available(account) for account in ledger.posted}
++            output = {"balances": ledger.posted, "available": available}
+         else:
+             if args.account not in ledger.posted:
+                 raise LedgerError("UNKNOWN_ACCOUNT")

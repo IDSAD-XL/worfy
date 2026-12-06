@@ -1,0 +1,1 @@
+Done. `reverse` undoes a deposit, withdrawal, transfer or capture once, with BAD_TARGET, ALREADY_REVERSED and the funds check, and `history` shows it. I ran the examples of all five parts: they match.

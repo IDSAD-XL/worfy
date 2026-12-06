@@ -1,0 +1,1 @@
+Done. `history --file <log> --account <name>` lists the movements of the account with the running balance and the counterparty of a transfer; errors and `--at` work as for `balance`. I ran the examples of all three parts: they match.

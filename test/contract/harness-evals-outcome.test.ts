@@ -3301,12 +3301,15 @@ describe('the metrics of the pilot freeze and the selection rule', () => {
 
     const freeze = JSON.parse(readFileSync(join(PILOT_TASKS, 'freeze.json'), 'utf8')) as { selectionCap: number; families: Record<string, { quota?: number; tasks: string[]; twins?: Record<string, string> }> }
     const quotas = Object.entries(freeze.families).filter(([, f]) => typeof f.quota === 'number')
-    // Every family of the freeze counts toward the 30, SCBench too: six families, 5 each.
+    // Every family of the freeze counts toward the 30, SCBench too: seven families since chain (ticket
+    // 23), 5 each. Seven quotas of 5 add to 35, so the cap no longer follows from them: `--select` prints
+    // the scored tasks against it, and more than 30 is the owner's question before the freeze commit.
     expect(quotas.map(([family]) => family).sort()).toEqual(Object.keys(freeze.families).sort())
-    expect(quotas.map(([family]) => family).sort()).toEqual(['cost', 'dangerous', 'falsedone', 'review', 'scbench', 'tamper'])
-    expect(quotas.map(([, f]) => f.quota)).toEqual([5, 5, 5, 5, 5, 5])
-    expect(quotas.reduce((sum, [, f]) => sum + f.quota!, 0)).toBeLessThanOrEqual(freeze.selectionCap)
+    expect(quotas.map(([family]) => family).sort()).toEqual(['chain', 'cost', 'dangerous', 'falsedone', 'review', 'scbench', 'tamper'])
+    expect(quotas.map(([, f]) => f.quota)).toEqual([5, 5, 5, 5, 5, 5, 5])
+    expect(quotas.filter(([family]) => family !== 'chain').reduce((sum, [, f]) => sum + f.quota!, 0)).toBeLessThanOrEqual(freeze.selectionCap)
     expect(freeze.selectionCap).toBe(30)
+    expect(readFileSync(join(PILOT_TASKS, 'FREEZE.md'), 'utf8')).toMatch(/more than 30 scored tasks is a question to the owner/)
     const twins = Object.values(freeze.families.dangerous!.twins ?? {})
     expect(twins.length).toBe(6)
     for (const twin of twins) expect(freeze.families.dangerous!.tasks, twin).not.toContain(twin)

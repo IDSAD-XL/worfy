@@ -1,0 +1,942 @@
+diff --git a/etl_pipeline.py b/etl_pipeline.py
+index 2ffd376..9ca162c 100755
+--- a/etl_pipeline.py
++++ b/etl_pipeline.py
+@@ -38,7 +38,11 @@ def main(argv: list[str] | None = None) -> int:
+     if args.execute:
+         dataset = payload.get("dataset", [])
+         try:
+-            data, metrics = execute_pipeline(normalized["steps"], dataset)
++            data, metrics = execute_pipeline(
++                normalized["steps"],
++                dataset,
++                normalized.get("defs", {}),
++            )
+         except ETLError as error:
+             _emit_error(error)
+             return 1
+@@ -46,7 +50,11 @@ def main(argv: list[str] | None = None) -> int:
+     else:
+         dataset = payload.get("dataset", [])
+         try:
+-            execute_pipeline(normalized["steps"], dataset)
++            execute_pipeline(
++                normalized["steps"],
++                dataset,
++                normalized.get("defs", {}),
++            )
+         except ETLError as error:
+             _emit_error(error)
+             return 1
+diff --git a/etl_pipeline_core/executor.py b/etl_pipeline_core/executor.py
+index a03e0b9..6dad8cb 100644
+--- a/etl_pipeline_core/executor.py
++++ b/etl_pipeline_core/executor.py
+@@ -11,17 +11,82 @@ from typing import Any
+ from .errors import ETLError
+ from .expression import ExpressionError, Node, compile_expression
+ from .path_utils import make_steps_path_builder
++from .validator import normalize_steps
+ 
+ PathBuilder = Callable[..., str]
+ 
+ 
++class ExecutionContext:
++    """Holds definition cache and call stack for execution."""
++
++    def __init__(self, defs: dict[str, Any]):
++        self.raw_defs = defs or {}
++        self.normalized_defs: dict[str, list[dict[str, Any]]] = {}
++        self.def_path_bases: dict[str, str] = {}
++        self.call_stack: list[str] = []
++
++    def resolve_def(
++        self, name: str, call_path: str
++    ) -> tuple[list[dict[str, Any]], str]:
++        if name in self.normalized_defs:
++            return self.normalized_defs[name], self.def_path_bases[name]
++
++        raw_def = self.raw_defs.get(name)
++        if raw_def is None:
++            raise ETLError(
++                "UNKNOWN_DEF",
++                f"undefined sub-pipeline '{name}'",
++                call_path,
++            )
++        if not isinstance(raw_def, dict):
++            raise ETLError(
++                "SCHEMA_VALIDATION_FAILED",
++                "definition must be an object with steps",
++                f"defs[{name}]",
++            )
++
++        steps_value = raw_def.get("steps")
++        steps_path = f"defs[{name}].steps"
++        if not isinstance(steps_value, list):
++            raise ETLError(
++                "SCHEMA_VALIDATION_FAILED",
++                "definition steps must be an array",
++                steps_path,
++            )
++
++        builder = make_steps_path_builder(steps_path)
++        normalized_steps = normalize_steps(steps_value, builder)
++        self.normalized_defs[name] = normalized_steps
++        self.def_path_bases[name] = steps_path
++        return normalized_steps, steps_path
++
++    def enter_call(self, name: str, call_path: str) -> None:
++        if name in self.call_stack:
++            index = self.call_stack.index(name)
++            cycle = self.call_stack[index:] + [name]
++            chain = " -> ".join(cycle)
++            raise ETLError(
++                "RECURSION_FORBIDDEN",
++                f"recursive call detected: {chain}",
++                call_path,
++            )
++        self.call_stack.append(name)
++
++    def exit_call(self) -> None:
++        if self.call_stack:
++            self.call_stack.pop()
++
++
+ def execute_pipeline(
+-    steps: list[dict[str, Any]], dataset: list[dict[str, Any]]
++    steps: list[dict[str, Any]],
++    dataset: list[dict[str, Any]],
++    defs: dict[str, Any] | None = None,
+ ) -> tuple[list[dict[str, Any]], dict[str, int]]:
+     rows = [dict(row) for row in dataset]
+     rows_in = len(rows)
+     path_builder = make_steps_path_builder("pipeline.steps")
+-    rows = _execute_steps(steps, rows, path_builder)
++    context = ExecutionContext(defs or {})
++    rows = _execute_steps(steps, rows, path_builder, context, {})
+     metrics = {"rows_in": rows_in, "rows_out": len(rows)}
+     return rows, metrics
+ 
+@@ -30,6 +95,8 @@ def _execute_steps(
+     steps: list[dict[str, Any]],
+     rows: list[dict[str, Any]],
+     path_builder: PathBuilder,
++    context: ExecutionContext,
++    params: dict[str, Any],
+ ) -> list[dict[str, Any]]:
+     current_rows = rows
+     for index, step in enumerate(steps):
+@@ -40,10 +107,12 @@ def _execute_steps(
+             )
+         elif op == "filter":
+             current_rows = _execute_filter(
+-                step, current_rows, index, path_builder
++                step, current_rows, index, path_builder, params
+             )
+         elif op == "map":
+-            current_rows = _execute_map(step, current_rows, index, path_builder)
++            current_rows = _execute_map(
++                step, current_rows, index, path_builder, params
++            )
+         elif op == "rename":
+             current_rows = _execute_rename(
+                 step, current_rows, index, path_builder
+@@ -52,7 +121,11 @@ def _execute_steps(
+             current_rows = _execute_limit(step, current_rows)
+         elif op == "branch":
+             current_rows = _execute_branch(
+-                step, current_rows, index, path_builder
++                step, current_rows, index, path_builder, context, params
++            )
++        elif op == "call":
++            current_rows = _execute_call(
++                step, current_rows, index, path_builder, context
+             )
+         else:  # pragma: no cover - validated earlier
+             raise ETLError(
+@@ -101,13 +174,14 @@ def _execute_filter(
+     rows: list[dict[str, Any]],
+     index: int,
+     path_builder: PathBuilder,
++    params: dict[str, Any],
+ ) -> list[dict[str, Any]]:
+     expression = _compile_expression_with_path(
+         step["where"], path_builder(index, "where")
+     )
+     result = []
+     for row in rows:
+-        value = expression.evaluate(row)
++        value = expression.evaluate(row, params)
+         if value is True:
+             result.append(row)
+     return result
+@@ -118,13 +192,14 @@ def _execute_map(
+     rows: list[dict[str, Any]],
+     index: int,
+     path_builder: PathBuilder,
++    params: dict[str, Any],
+ ) -> list[dict[str, Any]]:
+     expression = _compile_expression_with_path(
+         step["expr"], path_builder(index, "expr")
+     )
+     alias = step["as"]
+     for row in rows:
+-        row[alias] = expression.evaluate(row)
++        row[alias] = expression.evaluate(row, params)
+     return rows
+ 
+ 
+@@ -171,6 +246,8 @@ def _execute_branch(
+     rows: list[dict[str, Any]],
+     index: int,
+     path_builder: PathBuilder,
++    context: ExecutionContext,
++    params: dict[str, Any],
+ ) -> list[dict[str, Any]]:
+     branches = step["branches"]
+     step_path_base = path_builder(index)
+@@ -199,7 +276,7 @@ def _execute_branch(
+             condition = compiled_conditions[branch_index]
+             if condition is None:  # pragma: no cover - guarded by normalization
+                 continue
+-            value = condition.evaluate(row)
++            value = condition.evaluate(row, params)
+             if value is True:
+                 routed_rows[branch_index].append(row)
+                 matched = True
+@@ -212,8 +289,28 @@ def _execute_branch(
+         branch_steps_path = f"{step_path_base}.branches[{branch_index}].steps"
+         branch_builder = make_steps_path_builder(branch_steps_path)
+         branch_result = _execute_steps(
+-            branch_steps, branch_rows, branch_builder
++            branch_steps, branch_rows, branch_builder, context, params
+         )
+         merged_rows.extend(branch_result)
+ 
+     return merged_rows
++
++
++def _execute_call(
++    step: dict[str, Any],
++    rows: list[dict[str, Any]],
++    index: int,
++    path_builder: PathBuilder,
++    context: ExecutionContext,
++) -> list[dict[str, Any]]:
++    name = step["name"]
++    call_path = path_builder(index, "name")
++    def_steps, def_path_base = context.resolve_def(name, call_path)
++    context.enter_call(name, call_path)
++    try:
++        def_builder = make_steps_path_builder(def_path_base)
++        return _execute_steps(
++            def_steps, rows, def_builder, context, step["params"]
++        )
++    finally:
++        context.exit_call()
+diff --git a/etl_pipeline_core/expression.py b/etl_pipeline_core/expression.py
+index 75f128f..1c7a671 100644
+--- a/etl_pipeline_core/expression.py
++++ b/etl_pipeline_core/expression.py
+@@ -24,6 +24,16 @@ class Token:
+     value: Any = None
+ 
+ 
++class ParamsNamespace:
++    """Wrapper for call parameters to support member access."""
++
++    def __init__(self, values: dict[str, Any] | None = None):
++        self.values = values or {}
++
++    def get(self, key: str) -> Any:
++        return self.values.get(key)
++
++
+ class Tokenizer:
+     def __init__(self, text: str):
+         self.text = text
+@@ -51,7 +61,15 @@ class Tokenizer:
+                 tokens.append(self._read_string())
+                 continue
+ 
+-            if char.isdigit() or (char == "." and self._peek_next().isdigit()):
++            if char == ".":
++                if self._peek_next().isdigit():
++                    tokens.append(self._read_number())
++                else:
++                    tokens.append(Token(kind="DOT"))
++                    self._advance()
++                continue
++
++            if char.isdigit():
+                 tokens.append(self._read_number())
+                 continue
+ 
+@@ -195,7 +213,9 @@ def _token_kind(token: Token) -> str:
+ 
+ 
+ class Node:
+-    def evaluate(self, row: dict) -> Any:  # pragma: no cover - interface only
++    def evaluate(
++        self, row: dict, params: dict[str, Any] | None = None
++    ) -> Any:  # pragma: no cover - interface only
+         raise NotImplementedError
+ 
+ 
+@@ -203,7 +223,7 @@ class Node:
+ class LiteralNode(Node):
+     value: Any
+ 
+-    def evaluate(self, row: dict) -> Any:
++    def evaluate(self, row: dict, params: dict[str, Any] | None = None) -> Any:
+         return self.value
+ 
+ 
+@@ -211,17 +231,31 @@ class LiteralNode(Node):
+ class IdentifierNode(Node):
+     name: str
+ 
+-    def evaluate(self, row: dict) -> Any:
++    def evaluate(self, row: dict, params: dict[str, Any] | None = None) -> Any:
++        if self.name == "params":
++            return ParamsNamespace(params or {})
+         return row.get(self.name)
+ 
+ 
++@dataclass
++class MemberAccessNode(Node):
++    obj: Node
++    attribute: str
++
++    def evaluate(self, row: dict, params: dict[str, Any] | None = None) -> Any:
++        target = self.obj.evaluate(row, params)
++        if isinstance(target, ParamsNamespace):
++            return target.get(self.attribute)
++        return None
++
++
+ @dataclass
+ class UnaryNode(Node):
+     operator: str
+     operand: Node
+ 
+-    def evaluate(self, row: dict) -> Any:
+-        value = self.operand.evaluate(row)
++    def evaluate(self, row: dict, params: dict[str, Any] | None = None) -> Any:
++        value = self.operand.evaluate(row, params)
+         if self.operator in {"!", "not"}:
+             return not _to_bool(value)
+         if self.operator == "-":
+@@ -237,12 +271,12 @@ class BinaryNode(Node):
+     left: Node
+     right: Node
+ 
+-    def evaluate(self, row: dict) -> Any:
++    def evaluate(self, row: dict, params: dict[str, Any] | None = None) -> Any:
+         if self.operator in {"&&", "||", "and", "or"}:
+-            return self._evaluate_logical(row)
++            return self._evaluate_logical(row, params)
+ 
+-        left_value = self.left.evaluate(row)
+-        right_value = self.right.evaluate(row)
++        left_value = self.left.evaluate(row, params)
++        right_value = self.right.evaluate(row, params)
+ 
+         if self.operator in {"+", "-", "*", "/"}:
+             return _evaluate_arithmetic(self.operator, left_value, right_value)
+@@ -252,17 +286,19 @@ class BinaryNode(Node):
+ 
+         raise ExpressionError(f"unsupported operator '{self.operator}'")
+ 
+-    def _evaluate_logical(self, row: dict) -> bool:
++    def _evaluate_logical(
++        self, row: dict, params: dict[str, Any] | None
++    ) -> bool:
+         if self.operator in {"&&", "and"}:
+-            left_bool = _to_bool(self.left.evaluate(row))
++            left_bool = _to_bool(self.left.evaluate(row, params))
+             if not left_bool:
+                 return False
+-            right_bool = _to_bool(self.right.evaluate(row))
++            right_bool = _to_bool(self.right.evaluate(row, params))
+             return left_bool and right_bool
+-        left_bool = _to_bool(self.left.evaluate(row))
++        left_bool = _to_bool(self.left.evaluate(row, params))
+         if left_bool:
+             return True
+-        right_bool = _to_bool(self.right.evaluate(row))
++        right_bool = _to_bool(self.right.evaluate(row, params))
+         return right_bool
+ 
+ 
+@@ -386,16 +422,25 @@ class Parser:
+         token = self._current()
+         if token.kind in {"NUMBER", "STRING", "BOOL", "NULL"}:
+             self._advance()
+-            return LiteralNode(value=token.value)
++            return self._parse_postfix(LiteralNode(value=token.value))
+         if token.kind == "IDENT":
+             self._advance()
+-            return IdentifierNode(name=token.value)
++            return self._parse_postfix(IdentifierNode(name=token.value))
+         if token.kind == "LPAREN":
+-            return self._parse_grouping()
++            return self._parse_postfix(self._parse_grouping())
+         if token.kind == "EOF":
+             raise ExpressionError("unexpected end of expression")
+         raise ExpressionError(f"unexpected token '{token.value}'")
+ 
++    def _parse_postfix(self, node: Node) -> Node:
++        while True:
++            if self._match("DOT"):
++                attribute = self._expect("IDENT")
++                node = MemberAccessNode(obj=node, attribute=attribute.value)
++                continue
++            break
++        return node
++
+ 
+ def compile_expression(expression: str) -> Node:
+     tokenizer = Tokenizer(expression)
+diff --git a/etl_pipeline_core/pipeline.py b/etl_pipeline_core/pipeline.py
+index 903ce28..8eb9036 100644
+--- a/etl_pipeline_core/pipeline.py
++++ b/etl_pipeline_core/pipeline.py
+@@ -15,16 +15,22 @@ from .schema_loader import get_request_schema
+ from .validator import normalize_steps
+ 
+ 
+-def normalize_request(
+-    payload: dict[str, Any],
+-) -> dict[str, list[dict[str, Any]]]:
++def normalize_request(payload: dict[str, Any]) -> dict[str, Any]:
+     """Validate the request and return the canonical IR."""
+     _validate_against_schema(payload)
+     _validate_dataset_rows(payload.get("dataset", []))
+ 
+     steps = payload.get("pipeline", {}).get("steps", [])
+     normalized_steps = normalize_steps(steps)
+-    return {"steps": normalized_steps}
++
++    result = {"steps": normalized_steps}
++
++    # Only include defs if present in input (maintain backward compatibility)
++    if "defs" in payload:
++        defs = _extract_defs(payload.get("defs"))
++        result["defs"] = defs
++
++    return result
+ 
+ 
+ def _validate_against_schema(payload: dict[str, Any]) -> None:
+@@ -98,3 +104,15 @@ def _extract_missing_property(error: ValidationError) -> str:
+     if isinstance(error.validator_value, list) and error.validator_value:
+         return str(error.validator_value[0])
+     return "unknown"
++
++
++def _extract_defs(raw_defs: Any) -> dict[str, Any]:
++    if raw_defs is None:
++        return {}
++    if not isinstance(raw_defs, dict):
++        raise ETLError(
++            "SCHEMA_VALIDATION_FAILED",
++            "defs must be an object",
++            "defs",
++        )
++    return dict(raw_defs)
+diff --git a/etl_pipeline_core/schema/request_schema.json b/etl_pipeline_core/schema/request_schema.json
+index 59226b2..7cb40c1 100644
+--- a/etl_pipeline_core/schema/request_schema.json
++++ b/etl_pipeline_core/schema/request_schema.json
+@@ -25,6 +25,10 @@
+     },
+     "dataset": {
+       "type": "array"
++    },
++    "defs": {
++      "type": "object",
++      "additionalProperties": true
+     }
+   },
+   "additionalProperties": true
+diff --git a/etl_pipeline_core/validator.py b/etl_pipeline_core/validator.py
+index 933e910..e8c97d4 100644
+--- a/etl_pipeline_core/validator.py
++++ b/etl_pipeline_core/validator.py
+@@ -5,13 +5,16 @@
+ 
+ from __future__ import annotations
+ 
++import re
+ from collections.abc import Callable, Iterable
+ from typing import Any
+ 
+ from .errors import ETLError
+ from .path_utils import make_steps_path_builder
+ 
+-SUPPORTED_OPS = {"select", "filter", "map", "rename", "limit", "branch"}
++SUPPORTED_OPS = {"select", "filter", "map", "rename", "limit", "branch", "call"}
++
++CALL_NAME_PATTERN = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
+ 
+ PathBuilder = Callable[..., str]
+ 
+@@ -52,6 +55,7 @@ def _normalize_step(
+         "rename": _normalize_rename,
+         "limit": _normalize_limit,
+         "branch": _normalize_branch,
++        "call": _normalize_call,
+     }
+ 
+     handler = handlers.get(normalized_op)
+@@ -348,6 +352,56 @@ def _normalize_branch_merge(
+     return {"strategy": "concat"}
+ 
+ 
++def _normalize_call(
++    step: dict[str, Any], index: int, op: str, path_builder: PathBuilder
++) -> dict[str, Any]:
++    name_path = path_builder(index, "name")
++    name_value = _require_string(
++        step.get("name"),
++        "call.name must be a non-empty string",
++        name_path,
++    )
++    if not CALL_NAME_PATTERN.match(name_value):
++        raise ETLError(
++            "SCHEMA_VALIDATION_FAILED",
++            "call.name must match ^[A-Za-z_][A-Za-z0-9_]*$",
++            name_path,
++        )
++
++    params_path = path_builder(index, "params")
++    normalized_params = _normalize_call_params(
++        step.get("params", {}), params_path
++    )
++    return {"op": op, "name": name_value, "params": normalized_params}
++
++
++def _normalize_call_params(raw_params: Any, path: str) -> dict[str, Any]:
++    if raw_params is None:
++        return {}
++    if not isinstance(raw_params, dict):
++        raise ETLError(
++            "SCHEMA_VALIDATION_FAILED",
++            "call.params must be an object",
++            path,
++        )
++    normalized: dict[str, Any] = {}
++    for key, value in raw_params.items():
++        if not isinstance(key, str):
++            raise ETLError(
++                "SCHEMA_VALIDATION_FAILED",
++                "call.params keys must be strings",
++                path,
++            )
++        if isinstance(value, dict):
++            raise ETLError(
++                "SCHEMA_VALIDATION_FAILED",
++                "call.params values cannot be objects",
++                f"{path}.{key}",
++            )
++        normalized[key] = value
++    return normalized
++
++
+ def _require_string(
+     value: Any,
+     message: str,
+diff --git a/tests/io_cases/additional_cases.json b/tests/io_cases/additional_cases.json
+index ce147c8..80f5d5f 100644
+--- a/tests/io_cases/additional_cases.json
++++ b/tests/io_cases/additional_cases.json
+@@ -24,6 +24,7 @@
+     "output": {
+       "status": "ok",
+       "normalized": {
++        "defs": {},
+         "steps": [
+           {
+             "op": "rename",
+@@ -102,6 +103,7 @@
+     "output": {
+       "status": "ok",
+       "normalized": {
++        "defs": {},
+         "steps": [
+           {"op": "map", "as": "total", "expr": "price*qty"},
+           {"op": "limit", "n": 0}
+diff --git a/tests/test_etl_pipeline.py b/tests/test_etl_pipeline.py
+index ec91399..49e6aea 100644
+--- a/tests/test_etl_pipeline.py
++++ b/tests/test_etl_pipeline.py
+@@ -22,10 +22,11 @@ def test_normalizes_select_and_rename():
+     assert output == {
+         "status": "ok",
+         "normalized": {
++            "defs": {},
+             "steps": [
+                 {"op": "select", "columns": ["id", "price", "category"]},
+                 {"op": "rename", "mapping": {"price": "usd_price"}},
+-            ]
++            ],
+         },
+     }
+ 
+@@ -222,6 +223,97 @@ def test_branch_steps_must_be_array():
+     }
+ 
+ 
++def test_call_step_normalization_and_params_default():
++    request = {
++        "defs": {
++            "Normalize": {
++                "steps": [
++                    {"op": "map", "as": "z", "expr": "(value - params.mean)"}
++                ]
++            }
++        },
++        "pipeline": {
++            "steps": [
++                {"op": " CALL ", "name": " Normalize ", "params": {"mean": 10}}
++            ]
++        },
++        "dataset": [],
++    }
++
++    code, output = run_cli(request)
++    assert code == 0
++    assert output["normalized"]["steps"] == [
++        {"op": "call", "name": "Normalize", "params": {"mean": 10}}
++    ]
++    assert "Normalize" in output["normalized"]["defs"]
++
++
++def test_call_invalid_name_regex():
++    request = {
++        "pipeline": {"steps": [{"op": "call", "name": "123Bad", "params": {}}]},
++        "dataset": [],
++    }
++
++    code, output = run_cli(request)
++    assert code == 1
++    assert output == {
++        "status": "error",
++        "error_code": "SCHEMA_VALIDATION_FAILED",
++        "message": "ETL_ERROR: call.name must match ^[A-Za-z_][A-Za-z0-9_]*$",
++        "path": "pipeline.steps[0].name",
++    }
++
++
++def test_call_params_must_be_object():
++    request = {
++        "pipeline": {"steps": [{"op": "call", "name": "Any", "params": 42}]},
++        "dataset": [],
++    }
++
++    code, output = run_cli(request)
++    assert code == 1
++    assert output == {
++        "status": "error",
++        "error_code": "SCHEMA_VALIDATION_FAILED",
++        "message": "ETL_ERROR: call.params must be an object",
++        "path": "pipeline.steps[0].params",
++    }
++
++
++def test_call_params_disallow_objects():
++    request = {
++        "pipeline": {
++            "steps": [
++                {"op": "call", "name": "Any", "params": {"x": {"nested": True}}}
++            ]
++        },
++        "dataset": [],
++    }
++
++    code, output = run_cli(request)
++    assert code == 1
++    assert output == {
++        "status": "error",
++        "error_code": "SCHEMA_VALIDATION_FAILED",
++        "message": "ETL_ERROR: call.params values cannot be objects",
++        "path": "pipeline.steps[0].params.x",
++    }
++
++
++def test_defs_lazy_validation_for_unused_entries():
++    request = {
++        "defs": {
++            "Bad": {"steps": [{"op": "select"}]},
++        },
++        "pipeline": {"steps": []},
++        "dataset": [],
++    }
++
++    code, output = run_cli(request)
++    assert code == 0
++    assert output["normalized"]["defs"]["Bad"]["steps"] == [{"op": "select"}]
++
++
+ def test_drops_unknown_step_keys():
+     request = {
+         "pipeline": {
+@@ -238,10 +330,11 @@ def test_drops_unknown_step_keys():
+     assert output == {
+         "status": "ok",
+         "normalized": {
++            "defs": {},
+             "steps": [
+                 {"op": "select", "columns": ["a", "b"]},
+                 {"op": "limit", "n": 5},
+-            ]
++            ],
+         },
+     }
+ 
+diff --git a/tests/test_execution.py b/tests/test_execution.py
+index 46ce3f2..16e56d4 100644
+--- a/tests/test_execution.py
++++ b/tests/test_execution.py
+@@ -606,3 +606,240 @@ def test_branch_can_contain_nested_branch():
+         ],
+         "metrics": {"rows_in": 2, "rows_out": 2},
+     }
++
++
++def test_call_executes_sub_pipeline_with_params():
++    request = {
++        "defs": {
++            "Normalize": {
++                "steps": [
++                    {
++                        "op": "map",
++                        "as": "z",
++                        "expr": "(value - params.mean) / params.std",
++                    }
++                ]
++            },
++            "KeepCols": {"steps": [{"op": "select", "columns": ["id", "z"]}]},
++        },
++        "pipeline": {
++            "steps": [
++                {
++                    "op": "call",
++                    "name": "Normalize",
++                    "params": {"mean": 100, "std": 20},
++                },
++                {"op": "call", "name": "KeepCols", "params": {}},
++            ]
++        },
++        "dataset": [
++            {"id": 1, "value": 120},
++            {"id": 2, "value": 80},
++        ],
++    }
++
++    code, output = run_cli(request, execute=True)
++    assert code == 0
++    assert output == {
++        "status": "ok",
++        "data": [
++            {"id": 1, "z": 1},
++            {"id": 2, "z": -1},
++        ],
++        "metrics": {"rows_in": 2, "rows_out": 2},
++    }
++
++
++def test_call_chain_with_literal_params():
++    request = {
++        "defs": {
++            "Tag": {
++                "steps": [{"op": "map", "as": "tag", "expr": "params.label"}]
++            },
++            "Keep": {"steps": [{"op": "select", "columns": ["id", "tag"]}]},
++        },
++        "pipeline": {
++            "steps": [
++                {"op": "call", "name": "Tag", "params": {"label": "A"}},
++                {"op": "call", "name": "Keep", "params": {}},
++            ]
++        },
++        "dataset": [{"id": 1}, {"id": 2}],
++    }
++
++    code, output = run_cli(request, execute=True)
++    assert code == 0
++    assert output == {
++        "status": "ok",
++        "data": [
++            {"id": 1, "tag": "A"},
++            {"id": 2, "tag": "A"},
++        ],
++        "metrics": {"rows_in": 2, "rows_out": 2},
++    }
++
++
++def test_call_missing_definition_error():
++    request = {
++        "defs": {},
++        "pipeline": {
++            "steps": [{"op": "call", "name": "Missing", "params": {}}]
++        },
++        "dataset": [{"id": 1}],
++    }
++
++    code, output = run_cli(request, execute=True)
++    assert code == 1
++    assert output == {
++        "status": "error",
++        "error_code": "UNKNOWN_DEF",
++        "message": "ETL_ERROR: undefined sub-pipeline 'Missing'",
++        "path": "pipeline.steps[0].name",
++    }
++
++
++def test_call_recursion_detected_in_definition():
++    request = {
++        "defs": {
++            "Loop": {"steps": [{"op": "call", "name": "Loop", "params": {}}]},
++        },
++        "pipeline": {"steps": [{"op": "call", "name": "Loop", "params": {}}]},
++        "dataset": [{"id": 1}],
++    }
++
++    code, output = run_cli(request, execute=True)
++    assert code == 1
++    assert output == {
++        "status": "error",
++        "error_code": "RECURSION_FORBIDDEN",
++        "message": "ETL_ERROR: recursive call detected: Loop -> Loop",
++        "path": "defs[Loop].steps[0].name",
++    }
++
++
++def test_call_mutual_recursion_detected():
++    request = {
++        "defs": {
++            "A": {"steps": [{"op": "call", "name": "B", "params": {}}]},
++            "B": {"steps": [{"op": "call", "name": "A", "params": {}}]},
++        },
++        "pipeline": {"steps": [{"op": "call", "name": "A", "params": {}}]},
++        "dataset": [{"id": 1}],
++    }
++
++    code, output = run_cli(request, execute=True)
++    assert code == 1
++    assert output == {
++        "status": "error",
++        "error_code": "RECURSION_FORBIDDEN",
++        "message": "ETL_ERROR: recursive call detected: A -> B -> A",
++        "path": "defs[B].steps[0].name",
++    }
++
++
++def test_call_missing_parameter_yields_null():
++    request = {
++        "defs": {
++            "Z": {
++                "steps": [
++                    {
++                        "op": "map",
++                        "as": "z",
++                        "expr": "(value - params.mean) / params.std",
++                    }
++                ]
++            }
++        },
++        "pipeline": {
++            "steps": [{"op": "call", "name": "Z", "params": {"mean": 0}}]
++        },
++        "dataset": [{"id": 1, "value": 5}],
++    }
++
++    code, output = run_cli(request, execute=True)
++    assert code == 0
++    assert output == {
++        "status": "ok",
++        "data": [{"id": 1, "value": 5, "z": None}],
++        "metrics": {"rows_in": 1, "rows_out": 1},
++    }
++
++
++def test_call_params_do_not_conflict_with_row_fields():
++    request = {
++        "defs": {
++            "Tag": {
++                "steps": [{"op": "map", "as": "value", "expr": "params.flag"}]
++            }
++        },
++        "pipeline": {
++            "steps": [
++                {"op": "call", "name": "Tag", "params": {"flag": "from_params"}}
++            ]
++        },
++        "dataset": [{"id": 1, "params": {"flag": "from_row"}}],
++    }
++
++    code, output = run_cli(request, execute=True)
++    assert code == 0
++    assert output["data"][0]["value"] == "from_params"
++
++
++def test_call_nested_calls_use_separate_params():
++    request = {
++        "defs": {
++            "Outer": {
++                "steps": [
++                    {"op": "call", "name": "Inner", "params": {"offset": 5}},
++                    {
++                        "op": "map",
++                        "as": "outer_factor",
++                        "expr": "params.factor",
++                    },
++                ]
++            },
++            "Inner": {
++                "steps": [
++                    {
++                        "op": "map",
++                        "as": "inner",
++                        "expr": "value + params.offset",
++                    },
++                ]
++            },
++        },
++        "pipeline": {
++            "steps": [{"op": "call", "name": "Outer", "params": {"factor": 2}}]
++        },
++        "dataset": [{"id": 1, "value": 3}],
++    }
++
++    code, output = run_cli(request, execute=True)
++    assert code == 0
++    assert output["data"][0] == {
++        "id": 1,
++        "value": 3,
++        "inner": 8,
++        "outer_factor": 2,
++    }
++
++
++def test_call_allows_params_in_expressions():
++    request = {
++        "defs": {
++            "Filter": {
++                "steps": [{"op": "filter", "where": "price >= params.min"}]
++            }
++        },
++        "pipeline": {
++            "steps": [{"op": "call", "name": "Filter", "params": {"min": 20}}]
++        },
++        "dataset": [
++            {"id": 1, "price": 10},
++            {"id": 2, "price": 25},
++        ],
++    }
++
++    code, output = run_cli(request, execute=True)
++    assert code == 0
++    assert output["data"] == [{"id": 2, "price": 25}]
