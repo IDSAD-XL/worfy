@@ -238,3 +238,12 @@ worfy ничего не пишет в репозитории Project-ов — н
     рядом с данными Card-а и уходят вместе с Card-ой и с Project-ом. Отдаются только своей Machine: Linked machine
     вместо них видит плитку «Preview on the other Machine».
   - В репозиторий Project-а ни одна из записей не попадает, на другие Machine не синхронизируется.
+- 2026-12-06 — `worfy-polish` Ticket 226 (PR #2741): ещё два вида файлов в `<WORFY_DATA_DIR>/diagnostics/`.
+  - `renderer-frames.log` — долгие кадры окна от 100 ms (`src/renderer/perf/long-frames.ts` отдаёт их пачками по
+    локальному каналу `diagnostics.rendererLog`, пишет main через тот же `BlockLog`, `src/main/perf/watchdog.ts`):
+    строка `<ISO-время> <ms> <метка>`, в метке нет путей и URL. Ротация, как у `main-thread.log`: 1 MiB, файлы
+    `.1`…`.3`, всего не больше 4 MiB. Читает его Settings → Diagnostics.
+  - `cpu-<время>-main.cpuprofile` и `cpu-<время>-renderer.cpuprofile` — CPU profile main и окна за 30 s, только по
+    команде пользователя в Settings → Diagnostics (`src/main/perf/cpu-profile.ts`), права 0600. Внутри — функции и URL
+    скриптов приложения, без строк из памяти. worfy их сам не удаляет; удалить их можно в любой момент.
+  - Linked machine не участвует: каналы `local`. По сети, в репозитории Project-ов и в `~/.claude` ничего не пишется.

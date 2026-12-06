@@ -1,7 +1,9 @@
 # 219 — CI Windows: `spawn ENAMETOOLONG`, когда список затронутых test-ов почти весь набор
 
 Type: bug
-Status: done 2026-12-06T13:26Z
+Status: blocked 2026-12-06T14:55Z
+Blocked reason: item 2 waits for a pull request that touches nearly the whole suite: its windows full-suite job must run the tests instead of failing on spawn
+Waits: agent
 PR: #2731
 Branch: worfy-polish/219
 Blocked by: —
