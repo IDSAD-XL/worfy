@@ -786,7 +786,7 @@ for s in qmd-mcp qmd-refresh qmd-sync-main; do
 done
 
 # --- 9. qmd-install: qmd and its models only with the user's answer ---------------------------
-# The Harness without the app (worfy-harness-standalone ticket 08). npm is a Node stand-in named by QMD_INSTALL_NPM: it writes
+# The Harness without the app. npm is a Node stand-in named by QMD_INSTALL_NPM: it writes
 # its arguments and, on `install`, puts a stand-in qmd into the global folder of npm (QMD_NPM_PREFIX; on Windows the
 # folder itself, elsewhere its bin). That qmd answers --version with QMD_STUB_VERSION (2.8.3 by default) and `pull`
 # with the lines of qmd 2.8.3 for the models it was given, or exit QMD_PULL_EXIT. No real npm, qmd or model.

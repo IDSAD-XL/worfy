@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // qmd-install — installs qmd, the local search over the documents of the projects, for the Harness without
-// the worfy app, and only with the user's answer. The app does the same on its first-run screen
-// (src/main/harness/qmd.ts); without qmd the Harness works, and its search goes through grep.
+// the worfy app, and only with the user's answer. The app does the same on its first-run screen;
+// without qmd the Harness works, and its search goes through grep.
 //
 //   qmd-install                                    prints what would be installed and downloaded, and the
 //                                                  question; runs and writes nothing (exit 3)

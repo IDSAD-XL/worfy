@@ -45,7 +45,7 @@ const MODEL_BYTES = Object.freeze({
     [DEFAULT_GENERATE_MODEL]: 1_282_438_912,
 })
 // The qmd the scripts are checked with: bin/qmd-install installs this one, as the worfy app does
-// (QMD_PACKAGE and QMD_VERSION of src/main/harness/qmd.ts; the same contract test checks they agree).
+// (the same package and version; a contract test checks they agree).
 const QMD_PACKAGE = "@tobilu/qmd"
 const QMD_VERSION = "2.8.3"
 
