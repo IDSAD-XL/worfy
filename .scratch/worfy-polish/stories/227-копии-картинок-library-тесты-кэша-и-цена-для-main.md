@@ -163,3 +163,55 @@ Code: `src/main/images/protocol.ts:646-650` · key lines: 649, 650
 3. Почему копия с прозрачным пикселем остаётся PNG?
    - Строки: `src/main/images/protocol.ts:211-215`
    - Ответ: у JPEG нет альфы — прозрачный пиксель стал бы на плитке чёрным.
+
+## 7. Что нашёл review и что осталось
+
+> VERIFIED: narrow re-review of PR #2749 (worfy-polish/227) after the merge of main (225 back with 229, #2751), head c5eff68ed.
+>
+> - The merge changed no line of 227's own code. The protocol.ts diff of 227 over its base is the same before and after the merge, except the import of IMAGE_VERSION_PARAM. Every other src file equals main 601f79902.
+> - Every `?width=` path goes through renditionResponse (src/main/images/protocol.ts:587-593):
+>   - a commit address is always pinned (:657, :666);
+>   - a folder file is pinned only with `?v=` (:686);
+>   - the async resizer, JPEG and QuickLook paths meet in `make` (:567-581) and set no headers;
+>   - errors answer notFound() with no-store, and HEAD gets no width (:650).
+> - The main-side rendition cache key is dev+inode+size+mtimeNs (:684), so a stale copy is never served from main.
+> - The watchdog label rides AsyncLocalStorage (src/main/perf/watchdog.ts:63-77) over the whole handler (:716), the resize await included.
+> - Mutant: forcing pinned=true at :686 turns two 229 tests red (evidence-image-protocol.test.ts:609, :621), so the changed fake resizer still catches a regression.
+> - Commands: 5 contract files by name EXIT=0 (140/140); pnpm typecheck EXIT=0.
+>
+> Noted (low, not blocking): no test reads the Content-Type of a copy served from the main-side cache. A mutant that sets type image/png there survives. The code itself keeps the type in Rendition.
+>
+> Review depth: medium — narrow, merge delta only
+> Review tokens: 81019
+
+Code: `src/main/images/protocol.ts:587-593` · key lines: 587
+
+```ts
+const renditionResponse = (rendition: Rendition | null, pinned: boolean): Response =>
+  rendition === null
+    ? notFound()
+    : new Response(new Uint8Array(rendition.bytes), {
+        status: 200,
+        headers: { ...IMAGE_HEADERS, ...(pinned ? { 'Cache-Control': PICTURE_COPY_CACHE } : {}), 'Content-Type': rendition.type },
+      })
+```
+
+Code: `src/main/perf/watchdog.ts:63-77` · key lines: 63
+
+```ts
+const tasks = new AsyncLocalStorage<string>()
+
+/** Runs `task` under `label`: a block in it, or in anything it awaits or schedules, is written with that label. */
+export function runLabelled<R>(label: string, task: () => R): R {
+  const frames = running
+  if (frames === undefined) return tasks.run(label, task)
+  // The synchronous part is a frame of its own: the callback it runs in began without the label (a timer whose
+  // function is labelled(), an IPC call Electron makes from native code outside any callback).
+  const id = frames.enter(label)
+  try {
+    return tasks.run(label, task)
+  } finally {
+    frames.leave(id)
+  }
+}
+```
