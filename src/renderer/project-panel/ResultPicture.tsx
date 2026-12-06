@@ -68,7 +68,8 @@ export function ResultPicture({ projectId, result }: { projectId: string; result
   return (
     <picture className="w-results__picture" data-testid="result-picture">
       {dark === null ? null : <source media={DARK_THEME} srcSet={dark} />}
-      <img className="w-results__image" src={src} alt="" onError={() => setBroken(true)} />
+      {/* Decoded off the main thread, so a scroll past large screenshots does not wait for them (worfy-polish ticket 225). */}
+      <img className="w-results__image" src={src} alt="" decoding="async" loading="lazy" onError={() => setBroken(true)} />
     </picture>
   )
 }

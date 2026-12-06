@@ -1,7 +1,8 @@
 # 225 — Library подвисает при прокрутке
 
 Type: bug
-Status: open
+Status: claimed 2026-12-06T11:52Z
+Branch: worfy-polish/225
 Blocked by: —
 Source: владелец 2026-12-06, скриншот Results в Work panel: прокрутка Library подвисает.
 

@@ -14,6 +14,7 @@
 // readKnown). The known violation of the frames lies in test/perf/known/frames/, not in test/perf/known/:
 // readKnown there feeds test/contract/main-thread-budget.test.ts, which has no frame scenario.
 import { join } from 'node:path'
+import { crc32, deflateSync } from 'node:zlib'
 import { allowance, speedScale, type KnownViolation, type Verdict } from '../contract/perf/budget'
 
 /** The budget (owner's answer Q2): a frame of 16 ms or less; the CI noise rule's coarse part: no frame over 200 ms. */
@@ -690,4 +691,93 @@ export function streamingScript(deltas: number, release: string): string {
   lines.push({ type: 'assistant', message: { id: 'msg_fake_frames', model: 'claude-haiku-4-5-20251001', type: 'message', role: 'assistant', content: [{ type: 'text', text }], stop_reason: null }, parent_tool_use_id: null, session_id: '{{session}}', uuid: id() })
   lines.push({ type: 'result', subtype: 'success', is_error: false, result: text, total_cost_usd: 0.0021, duration_ms: 1200, duration_api_ms: 900, num_turns: 1, usage: { input_tokens: 10, output_tokens: deltas, cache_creation_input_tokens: 0, cache_read_input_tokens: 4000 }, modelUsage: {}, permission_denials: [], terminal_reason: 'completed', stop_reason: 'end_turn', session_id: '{{session}}', uuid: id() })
   return lines.map((line) => `${JSON.stringify(line)}\n`).join('')
+}
+
+// ── The `library` part (worfy-polish ticket 225) ───────────────────────────────────────────────────────────────────
+
+const MB = 1024 * 1024
+
+/**
+ * The Results Library scrolls through in the `library` part: Evidence of the heavy user's Tickets, one screenshot or one
+ * clip per Ticket, so each is a tile of its own. The screenshots are `pictures` PNG files of noise from `minBytes` to
+ * `maxBytes` — screenshots that do not compress, under the 8 MB the Evidence store serves — each under many names (hard
+ * links, so the fixture costs the disk the pictures once); a picture's files share its day, a day each. The clips are
+ * copies of test/fixtures/evidence-clip/.
+ */
+export const LIBRARY_RESULTS = { screenshots: 300, clips: 24, pictures: 6, minBytes: 4.2 * MB, maxBytes: 7.5 * MB, width: 1600 } as const
+
+/** The scroll of the `library` part: WHEEL_STEP_PX by the wheel every WHEEL_EVERY_MS, down to the end and back. */
+export const WHEEL_STEP_PX = 150
+export const WHEEL_EVERY_MS = 50
+
+function pngChunk(type: string, data: Buffer): Buffer {
+  const length = Buffer.alloc(4)
+  length.writeUInt32BE(data.length)
+  const body = Buffer.concat([Buffer.from(type, 'latin1'), data])
+  const sum = Buffer.alloc(4)
+  sum.writeUInt32BE(crc32(body))
+  return Buffer.concat([length, body, sum])
+}
+
+/**
+ * A PNG of `width` × `height` RGB pixels of noise from `seed`, stored without compression: about three bytes a pixel, as
+ * large as a screenshot file of that many pixels gets.
+ */
+export function noisePng(width: number, height: number, seed: number): Buffer {
+  const rows = Buffer.alloc((width * 3 + 1) * height)
+  // xorshift32: the same seed, the same picture.
+  let state = seed >>> 0 || 1
+  for (let at = 0; at < rows.length; at += 4) {
+    state ^= state << 13
+    state ^= state >>> 17
+    state ^= state << 5
+    rows.writeUInt32LE(state >>> 0, Math.min(at, rows.length - 4))
+  }
+  // Each row starts with its filter byte: 0, none.
+  for (let row = 0; row < height; row++) rows[row * (width * 3 + 1)] = 0
+  const header = Buffer.alloc(13)
+  header.writeUInt32BE(width, 0)
+  header.writeUInt32BE(height, 4)
+  header[8] = 8 // bits per channel
+  header[9] = 2 // RGB
+  return Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), pngChunk('IHDR', header), pngChunk('IDAT', deflateSync(rows, { level: 0 })), pngChunk('IEND', Buffer.alloc(0))])
+}
+
+/** The height of picture `index` of LIBRARY_RESULTS: its file grows from `minBytes` to `maxBytes` over the pictures. */
+export function libraryPictureHeight(index: number): number {
+  const { pictures, minBytes, maxBytes, width } = LIBRARY_RESULTS
+  const bytes = minBytes + ((maxBytes - minBytes) * index) / Math.max(1, pictures - 1)
+  return Math.floor(bytes / (width * 3 + 1))
+}
+
+/** One Evidence file of the `library` part: the Ticket whose line names it, the file below `<epic>/evidence/`, and its picture. */
+export interface LibraryEvidence {
+  epic: string
+  num: number
+  slug: string
+  kind: 'screenshot' | 'clip'
+  file: string
+  /** The picture of LIBRARY_RESULTS a screenshot is a name of; the day of a clip. */
+  picture: number
+}
+
+/**
+ * The Evidence files of the `library` part on the first Tickets of `tickets` but `except`: a screenshot each on the first
+ * LIBRARY_RESULTS.screenshots, a clip each on the next LIBRARY_RESULTS.clips; the pictures and days taken in turn.
+ */
+export function libraryEvidence(tickets: readonly { epic: string; num: number; slug: string }[], except: { epic: string; num: number }): LibraryEvidence[] {
+  const { screenshots, clips, pictures } = LIBRARY_RESULTS
+  const chosen = tickets.filter((ticket) => !(ticket.epic === except.epic && ticket.num === except.num)).slice(0, screenshots + clips)
+  if (chosen.length < screenshots + clips) throw new Error(`the fixture has ${chosen.length} Tickets for ${screenshots + clips} Evidence files`)
+  return chosen.map((ticket, n) => {
+    const nn = String(ticket.num).padStart(2, '0')
+    const clip = n >= screenshots
+    return { ...ticket, kind: clip ? 'clip' : 'screenshot', file: clip ? `${nn}-library-${n}.webm` : `${nn}-library-${n}.png`, picture: n % pictures }
+  })
+}
+
+/** The section a Ticket of the `library` part gets at its end: one checked item with the Evidence line of its file. */
+export function librarySection(evidence: LibraryEvidence): string {
+  const kind = evidence.kind === 'clip' ? 'video' : 'screenshot'
+  return ['', '## Done when', '', '- [x] (manual) The screen', `  - evidence: ${kind} pass · \`../evidence/${evidence.file}\` · mac dev · abcdef1 · scrub: 2026-12-05`, ''].join('\n')
 }

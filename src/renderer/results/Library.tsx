@@ -8,14 +8,20 @@
 // with «+N» — its Code stories as rows under them: title, PR, Ticket. A filter by kind — All, Cards, Prototypes,
 // Screenshots, Code stories — and a search by title, Ticket, PR, Session and topic (src/shared/results/library.ts). Each Result
 // says the Ticket, PR and Session it came from; a screen reader hears its kind, title and time first. The 300 newest
-// first, «Show older» adds the next 300. A tile loads its picture only once it comes into view, and keeps it; the
-// picture is the one of Results (project-panel/ResultPicture.tsx), so a Linked machine's window sees «Preview on the
-// other Machine» in place of each.
+// first, «Show older» adds the next 300. The picture is the one of Results (project-panel/ResultPicture.tsx), so a
+// Linked machine's window sees «Preview on the other Machine» in place of each.
+//
+// A long scroll stays smooth (worfy-polish ticket 225): a tile mounts its picture — an <img>, a clip's <video> — only
+// while it is near the view (useNear) and drops it once it is far again, so the pictures in the DOM are the ones around
+// the view, not every one scrolled past; a tile and a row are drawn again only when their Result changes (memo, one
+// `open` for all of them), and the minute's clock redraws only the times and the day titles (Age, DayTitle, the names a
+// screen reader hears), not the list. The tiles far from the view are not laid out or painted (library.css,
+// content-visibility).
 //
 // A Result opens as from Results (project-panel/open-result.tsx): a screenshot or a clip over Library, a prototype in
 // the default program; a Card's details inside Library, «← Library» back; a Code story in its Story view and a Card's
 // Open on Canvas leave Library, so they close it. Read-only: nothing here writes.
-import { useEffect, useId, useMemo, useRef, useState, type RefObject } from 'react'
+import { memo, useCallback, useEffect, useId, useMemo, useRef, useState, type RefObject } from 'react'
 import { dayLabel, LIBRARY_FILTER_LABELS, LIBRARY_FILTERS, LIBRARY_PAGE, libraryView, sessionLabel, ticketLabel, type LibraryFilter } from '../../shared/results/library'
 import type { Result } from '../../shared/results/result'
 import type { ResultTile } from '../../shared/results/rules'
@@ -44,30 +50,62 @@ function originOf(result: Result): string {
     .join(' · ')
 }
 
-/** Whether the element came into view once; true at once where the engine has no IntersectionObserver. */
-function useSeen(ref: RefObject<HTMLElement | null>): boolean {
-  const [seen, setSeen] = useState(() => typeof IntersectionObserver !== 'function')
+/** How near the view a tile mounts its picture: a tile just below the fold starts loading before it is scrolled to. */
+const LOAD_MARGIN = '200px'
+/**
+ * How far from the view a tile keeps its picture before it drops it: a few screens, so a short scroll back finds the
+ * pictures still there, and a long one leaves only those around the view in the DOM.
+ */
+const KEEP_MARGIN = '1500px'
+
+/**
+ * Whether the element is near the view: true once it comes within LOAD_MARGIN of it, false again once it is more than
+ * KEEP_MARGIN away. Always true where the engine has no IntersectionObserver.
+ */
+function useNear(ref: RefObject<HTMLElement | null>): boolean {
+  const [near, setNear] = useState(() => typeof IntersectionObserver !== 'function')
   useEffect(() => {
     const element = ref.current
-    if (seen || element === null) return
-    const observer = new IntersectionObserver(
-      (entries) => {
-        if (!entries.some((entry) => entry.isIntersecting)) return
-        observer.disconnect()
-        setSeen(true)
-      },
-      // A tile just below the fold starts loading before it is scrolled to.
-      { rootMargin: '200px' },
-    )
-    observer.observe(element)
-    return () => observer.disconnect()
-  }, [ref, seen])
-  return seen
+    if (element === null || typeof IntersectionObserver !== 'function') return
+    const load = new IntersectionObserver((entries) => {
+      if (entries.some((entry) => entry.isIntersecting)) setNear(true)
+    }, { rootMargin: LOAD_MARGIN })
+    const keep = new IntersectionObserver((entries) => {
+      if (entries.at(-1)?.isIntersecting === false) setNear(false)
+    }, { rootMargin: KEEP_MARGIN })
+    load.observe(element)
+    keep.observe(element)
+    return () => {
+      load.disconnect()
+      keep.disconnect()
+    }
+  }, [ref])
+  return near
 }
 
-function LibraryTile({ projectId, tile, now, onOpen }: { projectId: string; tile: ResultTile; now: number; onOpen: () => void }) {
+/** How long ago `at` was, redrawn by the minute's clock alone. */
+function Age({ at }: { at: string }) {
+  return resultAge(at, useNow())
+}
+
+/** What a screen reader hears of a tile, redrawn by the minute's clock alone. */
+function TileName({ tile, origin }: { tile: ResultTile; origin: string }) {
+  const label = tileLabel(tile, useNow())
+  return origin === '' ? label : `${label}, ${origin}`
+}
+
+/** A day's name — Today, Yesterday, a date — redrawn by the minute's clock alone. */
+function DayTitle({ start }: { start: number }) {
+  return dayLabel(start, useNow())
+}
+
+/** Opens a Result: one function for every tile and row of the list, so a drawn tile is not drawn again for a new one. */
+type OpenOne = (result: Result) => void
+
+const LibraryTile = memo(function LibraryTile({ projectId, tile, onOpen }: { projectId: string; tile: ResultTile; onOpen: OpenOne }) {
   const ref = useRef<HTMLButtonElement>(null)
-  const seen = useSeen(ref)
+  const near = useNear(ref)
+  const nameId = useId()
   const { result, more } = tile
   const origin = originOf(result)
   return (
@@ -75,54 +113,60 @@ function LibraryTile({ projectId, tile, now, onOpen }: { projectId: string; tile
       ref={ref}
       type="button"
       className="w-results__tile"
-      aria-label={origin === '' ? tileLabel(tile, now) : `${tileLabel(tile, now)}, ${origin}`}
+      aria-labelledby={nameId}
       title={result.title}
       data-testid="library-tile"
       data-result={result.id}
       data-kind={result.kind}
-      onClick={onOpen}
+      onClick={() => onOpen(result)}
     >
+      <span id={nameId} hidden>
+        <TileName tile={tile} origin={origin} />
+      </span>
       <span className="w-results__frame">
-        {seen ? <ResultPicture key={pictureKey(result)} projectId={projectId} result={result} /> : null}
+        {near ? <ResultPicture key={pictureKey(result)} projectId={projectId} result={result} /> : null}
         {more === 0 ? null : <span className="w-results__more">+{more}</span>}
       </span>
       <span className="w-results__caption">
         <span className="w-results__title">{result.title}</span>
         <span className="w-results__meta">
-          {KIND_LABELS[result.kind]} · <time dateTime={result.at}>{resultAge(result.at, now)}</time>
+          {KIND_LABELS[result.kind]} ·{' '}
+          <time dateTime={result.at}>
+            <Age at={result.at} />
+          </time>
         </span>
         {origin === '' ? null : <span className="w-results__meta w-library__origin">{origin}</span>}
       </span>
     </button>
   )
+})
+
+/** What a screen reader hears of a Code story row, redrawn by the minute's clock alone. */
+function StoryName({ result, origin }: { result: Result; origin: string }) {
+  return `${KIND_LABELS.story}, ${result.title}, ${resultAge(result.at, useNow())}${origin === '' ? '' : `, ${origin}`}`
 }
 
-function StoryRow({ result, now, onOpen }: { result: Result; now: number; onOpen: () => void }) {
+const StoryRow = memo(function StoryRow({ result, onOpen }: { result: Result; onOpen: OpenOne }) {
+  const nameId = useId()
   const origin = originOf(result)
-  const age = resultAge(result.at, now)
   return (
-    <button
-      type="button"
-      className="w-library__story"
-      aria-label={`${KIND_LABELS.story}, ${result.title}, ${age}${origin === '' ? '' : `, ${origin}`}`}
-      data-testid="library-story"
-      data-result={result.id}
-      onClick={onOpen}
-    >
+    <button type="button" className="w-library__story" aria-labelledby={nameId} data-testid="library-story" data-result={result.id} onClick={() => onOpen(result)}>
+      <span id={nameId} hidden>
+        <StoryName result={result} origin={origin} />
+      </span>
       <span className="w-library__story-title">{result.title}</span>
       <span className="w-library__origin">{origin}</span>
       <time className="w-library__story-time" dateTime={result.at}>
-        {age}
+        <Age at={result.at} />
       </time>
     </button>
   )
-}
+})
 
 export interface LibraryViewProps {
   projectId: string
   /** The Project's Results, newest first; null until main's list is read. */
   results: readonly Result[] | null
-  now: number
   /** The filter pressed on opening. */
   initialFilter: LibraryFilter
   actions: ResultsActions
@@ -131,8 +175,9 @@ export interface LibraryViewProps {
 }
 
 /** The layer for a list; exported for tests, which pass their own. */
-export function LibraryView({ projectId, results, now, initialFilter, actions, elsewhere, onClose }: LibraryViewProps) {
+export function LibraryView({ projectId, results, initialFilter, actions, elsewhere, onClose }: LibraryViewProps) {
   const titleId = useId()
+  const dayIds = useId()
   const search = useRef<HTMLInputElement>(null)
   const [filter, setFilter] = useState<LibraryFilter>(initialFilter)
   const [query, setQuery] = useState('')
@@ -161,7 +206,10 @@ export function LibraryView({ projectId, results, now, initialFilter, actions, e
     }),
     [actions, onClose],
   )
-  const open = (result: Result) => openResult(result, { projectId, now, actions: leaving, elsewhere, openDetail: setDetail, showOverlay: setOverlay })
+  const open = useCallback(
+    (result: Result) => openResult(result, { projectId, now: Date.now(), actions: leaving, elsewhere, openDetail: setDetail, showOverlay: setOverlay }),
+    [projectId, leaving, elsewhere],
+  )
   const choose = (next: LibraryFilter | null) => {
     if (next === null) return
     setFilter(next)
@@ -216,13 +264,15 @@ export function LibraryView({ projectId, results, now, initialFilter, actions, e
               <p className="w-library__empty">{results?.length === 0 ? 'No Results yet.' : 'Nothing matches.'}</p>
             ) : (
               view.days.map((day) => (
-                <section key={day.start} className="w-library__day" aria-label={dayLabel(day.start, now)} data-testid="library-day">
-                  <h3 className="w-library__day-title">{dayLabel(day.start, now)}</h3>
+                <section key={day.start} className="w-library__day" aria-labelledby={`${dayIds}-${day.start}`} data-testid="library-day">
+                  <h3 id={`${dayIds}-${day.start}`} className="w-library__day-title">
+                    <DayTitle start={day.start} />
+                  </h3>
                   {day.tiles.length === 0 ? null : (
                     <ul className="w-library__tiles" data-testid="library-tiles">
                       {day.tiles.map((tile) => (
                         <li key={tile.result.id}>
-                          <LibraryTile projectId={projectId} tile={tile} now={now} onOpen={() => open(tile.result)} />
+                          <LibraryTile projectId={projectId} tile={tile} onOpen={open} />
                         </li>
                       ))}
                     </ul>
@@ -231,7 +281,7 @@ export function LibraryView({ projectId, results, now, initialFilter, actions, e
                     <ul className="w-library__stories" data-testid="library-stories">
                       {day.stories.map((result) => (
                         <li key={result.id}>
-                          <StoryRow result={result} now={now} onOpen={() => open(result)} />
+                          <StoryRow result={result} onOpen={open} />
                         </li>
                       ))}
                     </ul>
@@ -259,10 +309,9 @@ export function LibraryView({ projectId, results, now, initialFilter, actions, e
 /** Library of the Project it was opened on, with main's list of that Project. */
 function LibraryOfProject({ projectId, filter }: { projectId: string; filter: LibraryFilter }) {
   const results = useResults(projectId)
-  const now = useNow()
   const elsewhere = useFileElsewhere()
   const actions = useMemo(() => resultsActions(projectId), [projectId])
-  return <LibraryView projectId={projectId} results={results} now={now} initialFilter={filter} actions={actions} elsewhere={elsewhere} onClose={closeLibrary} />
+  return <LibraryView projectId={projectId} results={results} initialFilter={filter} actions={actions} elsewhere={elsewhere} onClose={closeLibrary} />
 }
 
 /** The layer of the app: mounted once by the shell (AppShell.tsx), on screen while Library is open. */

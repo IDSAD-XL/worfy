@@ -1,6 +1,6 @@
 import { spawn, type ChildProcess } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { chmodSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
+import { appendFileSync, chmodSync, copyFileSync, linkSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, utimesSync, writeFileSync } from 'node:fs'
 import { readFile, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { basename, join } from 'node:path'
@@ -22,7 +22,12 @@ import {
   frameStats,
   gpuStatusLine,
   judgeFrames,
+  LIBRARY_RESULTS,
+  libraryEvidence,
+  libraryPictureHeight,
+  librarySection,
   NOISE_WINDOWS,
+  noisePng,
   onTimeMs,
   PROFILE_SAMPLE_US,
   profilesAttempt,
@@ -37,12 +42,14 @@ import {
   watchCpuInMain,
   watchInWindow,
   watchSentInMain,
+  WHEEL_EVERY_MS,
+  WHEEL_STEP_PX,
   type FrameStats,
   type MainBlock,
   type ProfileSeen,
   type SlowFrame,
 } from './frame-budget'
-import { canvasReady, launchApp } from './helpers'
+import { canvasReady, launchApp, repoRoot } from './helpers'
 import { ms } from '../time-scale'
 
 // The renderer's frame budget while a Session streams (worfy-perf ticket 02; spec, Seam 2), against the
@@ -65,8 +72,12 @@ import { ms } from '../time-scale'
 //   a. the Canvas as it opens, the Subagent tree of the heavy Session on screen;
 //   b. the Orchestrator's Session view, its status line and the lines of its two Subagents, the foreground one's row
 //      open on its live steps;
-//   c. the Canvas at the shipped Ticket's card with its line, until the Orchestrator's answer ends.
-// The three parts are judged together, as one streaming run.
+//   c. the Canvas at the shipped Ticket's card with its line, until the Orchestrator's answer ends;
+//   d. Library (worfy-polish ticket 225): over 300 Results of the Workflow Project — screenshots of 4 to 8 MB and clips,
+//      the Evidence of its Tickets (frame-budget.ts, LIBRARY_RESULTS), written after part c so the parts before it
+//      measure what they always measured — every page shown («Show older»), scrolled by the wheel at a steady pace to
+//      the end and back. The answer has ended by then: the part measures Library alone.
+// The parts are judged together, as one run, by the same budget.
 // A frame is the interval between two requestAnimationFrame callbacks of the window while it streams.
 // The test prints p95, p99 and the longest frame of each run, and judges the streaming run by
 // test/e2e/frame-budget.ts: no frame over 200 ms and, when the noise decision checks it, p99 within one
@@ -298,6 +309,66 @@ function shippedTicket(user: HeavyUser): { epic: string; num: number } {
   return { epic: ticket.epic, num: ticket.num }
 }
 
+const CLIP_FIXTURE = join(repoRoot, 'test', 'fixtures', 'evidence-clip', 'clip.webm')
+const DAY_MS = 86_400_000
+
+/**
+ * The Results of part d (worfy-polish ticket 225; frame-budget.ts, LIBRARY_RESULTS): a screenshot or a clip on each of
+ * the heavy user's first Tickets but the shipped one — its file in the Epic's `evidence/` folder, its Evidence line at the
+ * end of the Ticket file. A screenshot is a hard link to one of the noise pictures, whose time on disk puts it on a day
+ * of its own before today; the clips take those days in turn. The Workflow Project is no git repository, so worfy reads
+ * the Tickets and the files from the folder, each file with its time on disk. Answers how many files it wrote.
+ */
+function writeLibraryResults(user: HeavyUser, root: string, shipped: { epic: string; num: number }): number {
+  const evidence = libraryEvidence(user.workflow.epicStatus.tickets, shipped)
+  const pictures = join(root, 'library-pictures')
+  mkdirSync(pictures)
+  const now = Date.now()
+  const dayOf = (picture: number): Date => new Date(now - (picture + 1) * DAY_MS)
+  const sources = Array.from({ length: LIBRARY_RESULTS.pictures }, (_, index) => {
+    const file = join(pictures, `picture-${index}.png`)
+    writeFileSync(file, noisePng(LIBRARY_RESULTS.width, libraryPictureHeight(index), index + 1))
+    utimesSync(file, dayOf(index), dayOf(index))
+    return file
+  })
+  const scratch = join(user.workflow.root, '.scratch')
+  for (const each of evidence) {
+    const dir = join(scratch, each.epic, 'evidence')
+    mkdirSync(dir, { recursive: true })
+    const file = join(dir, each.file)
+    if (each.kind === 'screenshot') linkSync(sources[each.picture]!, file)
+    else {
+      copyFileSync(CLIP_FIXTURE, file)
+      utimesSync(file, dayOf(each.picture), dayOf(each.picture))
+    }
+    appendFileSync(join(scratch, each.epic, 'issues', `${String(each.num).padStart(2, '0')}-${each.slug}.md`), librarySection(each))
+  }
+  return evidence.length
+}
+
+/**
+ * Scrolls Library's list by the wheel at a steady pace, WHEEL_STEP_PX every WHEEL_EVERY_MS, to its end and back to its
+ * top. The pointer stands over the list, as a person's would.
+ */
+async function scrollLibrary(window: Page): Promise<void> {
+  const list = window.getByTestId('library').locator('.w-library__body')
+  const box = await list.boundingBox()
+  if (box === null) throw new Error('Library shows no list to scroll')
+  await window.mouse.move(box.x + box.width / 2, box.y + box.height / 2)
+  for (const direction of [1, -1]) {
+    let steps = 0
+    for (;;) {
+      const { top, end } = await list.evaluate((element) => ({ top: element.scrollTop, end: element.scrollHeight - element.clientHeight }))
+      if (direction > 0 ? top >= end - 1 : top <= 0) break
+      // A list that does not move under the wheel would scroll forever.
+      if (++steps > 2000) throw new Error(`Library's list stopped at ${top} of ${end} px`)
+      await window.mouse.wheel(0, direction * WHEEL_STEP_PX)
+      await delay(WHEEL_EVERY_MS)
+    }
+    console.info(`[frames] library: scrolled ${direction > 0 ? 'down' : 'up'} in ${steps} steps of ${WHEEL_STEP_PX} px`)
+  }
+}
+
 /** Shows `view` of the window by its button in the View group of the toolbar. */
 const showView = (window: Page, view: 'Canvas' | 'Session'): Promise<void> => window.getByRole('group', { name: 'View', exact: true }).getByRole('button', { name: view }).click()
 
@@ -441,6 +512,31 @@ test('renderer frames while a Session streams on the heavy-user fixture: p95, p9
     await measurePart('ticket', async () => {
       await window.waitForFunction(() => (globalThis as unknown as StreamPage).__worfyStream?.done === true, undefined, { polling: 100, timeout: ms(120_000) })
     })
+
+    // d. Library (worfy-polish ticket 225): over 300 Results with large screenshots and clips, every page shown, scrolled
+    // to the end and back.
+    const libraryFiles = writeLibraryResults(user, root, shipped)
+    await window.keyboard.press('ControlOrMeta+k')
+    await window.getByTestId('palette-input').fill('Library')
+    await window.locator('[data-testid="palette-option"][data-command="library"]').click()
+    const library = window.getByTestId('library')
+    await expect(library).toBeVisible()
+    // The Evidence written is read by the watch of the Tickets: Library gets it as a change of the list. Every page is
+    // shown, so the list holds every Result.
+    const tiles = library.getByTestId('library-tile')
+    await expect
+      .poll(
+        async () => {
+          const older = library.getByRole('button', { name: 'Show older' })
+          if ((await older.count()) > 0) await older.click()
+          return (await tiles.count()) >= libraryFiles && (await older.count()) === 0
+        },
+        { timeout: ms(60_000), message: `Library shows the ${libraryFiles} Results written, every page` },
+      )
+      .toBe(true)
+    console.info(`[frames] library: ${await tiles.count()} tiles, ${await library.locator('img').count()} pictures and ${await library.locator('video').count()} clips in the DOM at the top`)
+    await measurePart('library', () => scrollLibrary(window))
+    console.info(`[frames] library: ${await library.locator('img').count()} pictures and ${await library.locator('video').count()} clips in the DOM after the scroll`)
     const intervals = parts.flatMap((part) => part.intervals)
     const durationMs = parts.reduce((sum, part) => sum + part.durationMs, 0)
     const written = await writer.stop()

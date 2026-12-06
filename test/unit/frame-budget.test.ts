@@ -5,6 +5,7 @@
 import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { inflateSync } from 'node:zlib'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { readKnown, type KnownViolation } from '../contract/perf/budget'
 import {
@@ -40,7 +41,15 @@ import {
   type CpuSample,
   type LongAnimationFrame,
   type SlowFrame,
+  LIBRARY_RESULTS,
+  libraryEvidence,
+  libraryPictureHeight,
+  librarySection,
+  noisePng,
 } from '../e2e/frame-budget'
+import { EVIDENCE_FILE_LIMIT_BYTES } from '../../src/shared/images'
+import { evidenceResultOf } from '../../src/shared/results/rules'
+import { evidenceItems } from '../../src/shared/workflow/evidence'
 import { removeTestTree } from '../remove'
 
 describe('the numbers of a run of frames', () => {
@@ -663,5 +672,44 @@ describe('what came in a slow frame (worfy-polish ticket 214)', () => {
       window.webContents.send('worfy:checks.pushed', {})
       expect(delivered).toEqual(['worfy:checks.pushed'])
     })
+  })
+})
+
+describe('the Results of the library part (worfy-polish ticket 225)', () => {
+  it('a noise PNG is a PNG of that size whose rows are stored, not compressed', () => {
+    const png = noisePng(40, 30, 7)
+    expect(png.subarray(0, 8)).toEqual(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]))
+    expect(png.subarray(12, 16).toString('latin1')).toBe('IHDR')
+    expect([png.readUInt32BE(16), png.readUInt32BE(20), png[24], png[25]]).toEqual([40, 30, 8, 2])
+    const dataAt = 8 + 25
+    expect(png.subarray(dataAt + 4, dataAt + 8).toString('latin1')).toBe('IDAT')
+    const rows = inflateSync(png.subarray(dataAt + 8, dataAt + 8 + png.readUInt32BE(dataAt)))
+    expect(rows.length).toBe((40 * 3 + 1) * 30)
+    expect(Array.from({ length: 30 }, (_, row) => rows[row * (40 * 3 + 1)])).toEqual(Array.from({ length: 30 }, () => 0))
+    expect(png.length).toBeGreaterThan(rows.length)
+    expect(noisePng(40, 30, 7)).toEqual(png)
+    expect(noisePng(40, 30, 8)).not.toEqual(png)
+  })
+
+  it('the pictures are 4 to 8 MB, under the limit of the Evidence store', () => {
+    const sizes = Array.from({ length: LIBRARY_RESULTS.pictures }, (_, index) => noisePng(LIBRARY_RESULTS.width, libraryPictureHeight(index), index + 1).length)
+    expect(Math.min(...sizes)).toBeGreaterThanOrEqual(4 * 1024 * 1024)
+    expect(Math.max(...sizes)).toBeLessThan(EVIDENCE_FILE_LIMIT_BYTES)
+    expect(new Set(sizes).size).toBe(LIBRARY_RESULTS.pictures)
+  })
+
+  it('a screenshot or a clip on each Ticket but the one left out, each line read back as a Result of its file', () => {
+    const tickets = Array.from({ length: 400 }, (_, n) => ({ epic: `epic-${String((n % 10) + 1).padStart(2, '0')}`, num: Math.floor(n / 10) + 1, slug: `generated-ticket-${Math.floor(n / 10) + 1}` }))
+    const evidence = libraryEvidence(tickets, { epic: 'epic-01', num: 1 })
+    expect(evidence.filter((each) => each.kind === 'screenshot')).toHaveLength(LIBRARY_RESULTS.screenshots)
+    expect(evidence.filter((each) => each.kind === 'clip')).toHaveLength(LIBRARY_RESULTS.clips)
+    expect(evidence.some((each) => each.epic === 'epic-01' && each.num === 1)).toBe(false)
+    expect(new Set(evidence.map((each) => `${each.epic}/${each.num}`)).size).toBe(evidence.length)
+    expect(new Set(evidence.map((each) => each.picture))).toEqual(new Set(Array.from({ length: LIBRARY_RESULTS.pictures }, (_, index) => index)))
+    for (const each of [evidence[0]!, evidence.at(-1)!]) {
+      const lines = evidenceItems(`# ${each.num}\n\nStatus: done\n${librarySection(each)}`).flatMap((item) => item.evidence)
+      expect(lines.map((line) => evidenceResultOf(each.epic, line))).toEqual([{ kind: each.kind, path: `${each.epic}/evidence/${each.file}` }])
+    }
+    expect(() => libraryEvidence(tickets.slice(0, 100), { epic: 'epic-01', num: 1 })).toThrow(/100 Tickets|99 Tickets/u)
   })
 })

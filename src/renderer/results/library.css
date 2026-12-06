@@ -128,6 +128,19 @@
   list-style: none;
 }
 
+/* A tile or a row far from the view is not laid out or painted (worfy-polish ticket 225): it keeps the size it last had,
+   about that of a tile four to a row before it is first drawn. The containment is on the button itself, so its focus
+   ring, drawn outside it, is not clipped. */
+.w-library__tiles .w-results__tile {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 200px auto 185px;
+}
+
+.w-library__story {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 600px auto 24px;
+}
+
 .w-library__stories {
   display: flex;
   flex-direction: column;
