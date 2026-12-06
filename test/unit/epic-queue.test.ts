@@ -67,7 +67,18 @@ describe('epicOutcome', () => {
     },
     { name: 'the owner is matched without case and spaces', reason: 'blocked-tickets', tickets: [t(1, 'blocked', [], { waits: ' Owner ' })], expected: waitsOwner([1]) },
     { name: 'a blocked Ticket that waits for an agent stops the Run', reason: 'blocked-tickets', tickets: [t(1, 'done'), t(2, 'blocked', [1], { waits: 'agent' })], expected: STOP },
-    { name: 'a blocked Ticket that waits for nobody named stops the Run', reason: 'blocked-tickets', tickets: [t(1, 'blocked')], expected: STOP },
+    // A Waiting Ticket (worfy-polish ticket 220): blocked with no Waits: line — a release, a date, the owner's later word.
+    // It needs nothing from anyone now, so it ends its Epic like an owner Ticket and the Run goes on.
+    { name: 'a Waiting Ticket (blocked, no Waits: line) ends the Epic', reason: 'blocked-tickets', tickets: [t(1, 'done'), t(2, 'blocked', [1])], expected: waitsOwner([2]) },
+    { name: 'a blank Waits: line reads as none', reason: 'blocked-tickets', tickets: [t(1, 'blocked', [], { waits: '  ' })], expected: waitsOwner([1]) },
+    {
+      name: 'a chain behind a Waiting Ticket, beside an owner Ticket, ends the Epic too',
+      reason: 'no-ready-wave',
+      tickets: [t(1, 'blocked'), t(2, 'open', [1]), t(3, 'blocked', [], owner), t(4, 'done')],
+      expected: waitsOwner([1, 2, 3]),
+    },
+    { name: 'a blocked Ticket that waits for the team stops the Run', reason: 'blocked-tickets', tickets: [t(1, 'blocked', [], { waits: 'team' })], expected: STOP },
+    { name: 'a blocked Ticket that waits for a Machine stops the Run', reason: 'blocked-tickets', tickets: [t(1, 'done'), t(2, 'blocked', [1], { waits: 'Mac mini' })], expected: STOP },
     {
       name: 'one owner Ticket beside one that waits for an agent stops the Run',
       reason: 'blocked-tickets',

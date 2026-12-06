@@ -20,6 +20,11 @@ export interface VendorDriver {
    * where the running version or the Session may tell more (its models).
    */
   capabilities(session?: SessionHandle): Promise<Capabilities>
+  /**
+   * Every model id the live Session `session` can run, those its picker hides too (worfy-polish 218: a scheduled run
+   * checks its model). Absent: the Vendor gives no such list (Claude Code lists aliases, not every id it runs).
+   */
+  runnableModels?(session: SessionHandle): Promise<string[]>
   readonly session: SessionPart
   readonly account: AccountPart
   readonly limits: LimitsPart

@@ -461,7 +461,24 @@ describe('ci.yml: every pull request and every push to main, one check for the m
       // (worfy-harness-standalone ticket 01, item 3). harness/ as a source, the app's local
       // marketplace of ADR-0040, stays checked by test/contract/harness-install.test.ts.
       'bash harness/bin/tests/fixtures/standalone-project/check.sh . "$WORK"',
+      '|',
     ])
+    // qmd without the app (worfy-harness-standalone ticket 08), the last step: every folder it writes under
+    // runner.temp; without qmd, qmd-install --no and qmd-mcp name grep; the pinned qmd with no model; then
+    // qmd-mcp names grep again, for want of the consent to the models.
+    const qmd = under(standalone, '      - name: Install qmd with qmd-install and no models; without qmd the Harness answers with grep')
+    expect(standalone.filter((line) => line.startsWith('      - name: ')).at(-1)).toBe('      - name: Install qmd with qmd-install and no models; without qmd the Harness answers with grep')
+    expect(qmd).toContain('          QMD_WORK: ${{ runner.temp }}/qmd')
+    expect(qmd).toContain('          export HOME="$QMD_WORK/home" USERPROFILE="$QMD_WORK/home" HARNESS_HOME="$QMD_WORK/harness-home" npm_config_prefix="$QMD_WORK/npm-global"')
+    expect(qmd).toContain('          node harness/bin/qmd-install --no >"$QMD_WORK/no.txt"')
+    expect(qmd).toContain(`          grep -qF 'the search of the Harness goes through grep' "$QMD_WORK/no.txt" || { echo "qmd-install --no does not say grep"; exit 1; }`)
+    expect(qmd).toContain(`          [ "$code" = 127 ] && grep -qF 'qmd.fallback_grep' "$QMD_WORK/mcp.err" || { echo "qmd-mcp without qmd: exit $code, not 127 with the grep fallback"; exit 1; }`)
+    expect(qmd).toContain('          node harness/bin/qmd-install --yes --no-models >"$QMD_WORK/install.txt"')
+    expect(qmd).toContain(`          pinned="$(node -p 'require("./harness/lib/qmd-common.cjs").QMD_VERSION')"`)
+    expect(qmd).toContain('          [ "$(cat "$HARNESS_HOME/qmd-models")" = skipped ] || { echo "the answer is not skipped"; exit 1; }')
+    expect(qmd).toContain(`          [ "$code" = 3 ] && grep -qF 'qmd.fallback_grep' "$QMD_WORK/mcp.err" || { echo "qmd-mcp without the models: exit $code, not 3 with the grep fallback"; exit 1; }`)
+    // Never the models: no `--yes` without `--no-models` and no `qmd pull` in the step.
+    expect(qmd.join('\n')).not.toMatch(/--yes(?! --no-models)|qmd pull/)
     // machine-check (worfy-harness-standalone ticket 07) with the runner's tools and that Claude Code on
     // the PATH, before the plugin is installed. A runner has no gh sign-in, so the step wants exit 1
     // with the gh sign-in as the one failed row and no row that could not be checked.

@@ -1,7 +1,8 @@
 // «+» of the Project panel (worfy-results ticket 09; ADR-0120, point 1; Q26): two items — Scheduled tasks opens the
 // Schedules view (schedules/SchedulesView.tsx, which lists the open Project first), Pin a Card lists the Project's Cards
 // in place of the panel's tab, and the one chosen becomes the tab Pinned Card. A window of a Linked machine pins nothing:
-// Pin a Card stays in the menu inactive, with the reason under its name.
+// Pin a Card stays in the menu inactive, with the reason under its name. The items bring no class: they take the kit's
+// look (theme/kit/menu.css), the reason its note (worfy-polish ticket 222).
 import { useState } from 'react'
 import { setView } from '../session/navigation'
 import { Menu, MenuItem } from '../theme/kit/Menu'
@@ -30,7 +31,7 @@ export function PanelPlus({ onPinACard }: { onPinACard: () => void }) {
       <MenuItem disabled={refusal !== null} onClick={onPinACard} {...(refusal === null ? {} : { 'aria-description': refusal })}>
         Pin a Card
         {refusal === null ? null : (
-          <span className="w-project-panel__plus-reason" data-testid="pin-a-card-refused">
+          <span className="w-kit-menu__note" data-testid="pin-a-card-refused">
             {refusal}
           </span>
         )}
@@ -53,7 +54,7 @@ export function PinChooser({ projectId, onDone }: { projectId: string; onDone: (
   }
   return (
     <div className="w-project-panel__detail" data-testid="pin-chooser">
-      <button type="button" className="w-project-panel__back" aria-label="Back without pinning" onClick={onDone}>
+      <button type="button" className="w-link w-project-panel__back" aria-label="Back without pinning" onClick={onDone}>
         <span aria-hidden="true">←</span> Back
       </button>
       <h2 className="w-project-panel__detail-title">Pin a Card</h2>
@@ -63,7 +64,7 @@ export function PinChooser({ projectId, onDone }: { projectId: string; onDone: (
         <ul className="w-pin-chooser">
           {cards.map((card) => (
             <li key={card.id}>
-              <button type="button" className="w-in-work__action" data-card={card.cardId} onClick={() => pin(card.cardId)}>
+              <button type="button" className="w-link w-in-work__action" data-card={card.cardId} onClick={() => pin(card.cardId)}>
                 {card.title}
               </button>
             </li>

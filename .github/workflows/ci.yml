@@ -666,7 +666,8 @@ jobs:
   # `claude plugin marketplace add` and `claude plugin install`, connects the practice project next to
   # it with project-connect and no question, and runs gate fast (green) and epic-status (the line of
   # the practice epic) from the installed copy. Before that, harness/bin/machine-check checks the
-  # runner's tools (ticket 07). Node and npm only: no pnpm install, no Electron.
+  # runner's tools (ticket 07); after it, harness/bin/qmd-install installs qmd with no model, and the
+  # Harness without qmd answers with grep (ticket 08). Node and npm only: no pnpm install, no Electron.
   # Claude Code is the one the Agent SDK of package.json carries (its claudeCodeVersion), installed
   # from npm into runner.temp. The plugin commands need no sign-in and no network (checked offline on
   # a Mac, ticket 02): no key, token or secret reaches the job, and check.sh unsets their variables.
@@ -732,6 +733,33 @@ jobs:
           CLAUDE: ${{ runner.temp }}/claude-code/node_modules/.bin/claude
           WORK: ${{ runner.temp }}/harness-standalone
         run: bash harness/bin/tests/fixtures/standalone-project/check.sh . "$WORK"
+      # qmd without the app (worfy-harness-standalone ticket 08). HOME, USERPROFILE, the Harness home and
+      # the global folder of npm (npm_config_prefix) lie under runner.temp, and a runner has no qmd. Before
+      # the install, qmd-install --no says the search goes through grep, and qmd-mcp, even with the answer
+      # downloaded, finds no qmd (exit 127) and names the grep fallback. Then qmd-install --yes --no-models
+      # installs the pinned qmd from npm into that folder and downloads no model (the answer skipped), and
+      # qmd-mcp still names the grep fallback (exit 3: no consent to the models).
+      - name: Install qmd with qmd-install and no models; without qmd the Harness answers with grep
+        env:
+          QMD_WORK: ${{ runner.temp }}/qmd
+        run: |
+          export HOME="$QMD_WORK/home" USERPROFILE="$QMD_WORK/home" HARNESS_HOME="$QMD_WORK/harness-home" npm_config_prefix="$QMD_WORK/npm-global"
+          mkdir -p "$HOME" "$HARNESS_HOME" "$npm_config_prefix"
+          node harness/bin/qmd-install --no >"$QMD_WORK/no.txt"
+          cat "$QMD_WORK/no.txt"
+          grep -qF 'the search of the Harness goes through grep' "$QMD_WORK/no.txt" || { echo "qmd-install --no does not say grep"; exit 1; }
+          printf 'downloaded\n' >"$HARNESS_HOME/qmd-models"
+          code=0; node harness/bin/qmd-mcp </dev/null 2>"$QMD_WORK/mcp.err" || code=$?
+          cat "$QMD_WORK/mcp.err"
+          [ "$code" = 127 ] && grep -qF 'qmd.fallback_grep' "$QMD_WORK/mcp.err" || { echo "qmd-mcp without qmd: exit $code, not 127 with the grep fallback"; exit 1; }
+          node harness/bin/qmd-install --yes --no-models >"$QMD_WORK/install.txt"
+          cat "$QMD_WORK/install.txt"
+          pinned="$(node -p 'require("./harness/lib/qmd-common.cjs").QMD_VERSION')"
+          grep -qF "qmd $pinned installed" "$QMD_WORK/install.txt" || { echo "qmd $pinned is not installed"; exit 1; }
+          [ "$(cat "$HARNESS_HOME/qmd-models")" = skipped ] || { echo "the answer is not skipped"; exit 1; }
+          code=0; node harness/bin/qmd-mcp </dev/null 2>"$QMD_WORK/mcp.err" || code=$?
+          cat "$QMD_WORK/mcp.err"
+          [ "$code" = 3 ] && grep -qF 'qmd.fallback_grep' "$QMD_WORK/mcp.err" || { echo "qmd-mcp without the models: exit $code, not 3 with the grep fallback"; exit 1; }
 
   # Runs whatever happened before it (always()), so the check reports on every run; a cancelled run
   # reads as red, never as a skipped check.

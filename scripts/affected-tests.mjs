@@ -44,7 +44,10 @@
 // With --github-output the answer also goes to the file $GITHUB_OUTPUT, for the test jobs of CI
 // (.github/workflows/ci.yml and windows-tests.yml): `run` is `all`, `none` or `some`, and `files` the
 // selected files separated by spaces (empty unless `run` is `some`). A selected name with white space
-// in it could not be split back into one file, so such an answer is `all`.
+// in it could not be split back into one file, so such an answer is `all`. A list of any length is
+// written as it is: scripts/vitest-electron.mjs, which gets it as WORFY_TEST_FILES, runs the whole suite
+// instead of a list longer than 16 000 characters, which the command line of Windows could not take
+// (worfy-polish ticket 219; the whole suite's names took 42 493 characters on 2026-12-06).
 //
 // The graph comes from vitest's own API, run on the vitest configuration of the working tree, so it
 // resolves imports as the test run does. Loading that configuration runs what it runs before each

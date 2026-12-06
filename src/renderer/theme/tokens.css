@@ -419,6 +419,35 @@ button {
   cursor: not-allowed;
 }
 
+/*
+ * The two shapes of hover. A block a click acts on (a tile, a tab, the head of an entry) shows the veil of the rules
+ * above inside a rounded box with room around its content, as the rows of In work do; `--flush` takes that room back
+ * from the margin where the layout must not move. A text link shows an underline under the pointer and on keyboard
+ * focus, and no veil; its focus ring stays the one of every control. A component keeps its own colour and size.
+ * test/unit/hover-shape.test.ts lists the rules that would draw a bare rectangle instead.
+ */
+.w-hover-block {
+  padding: 6px 8px;
+  border-radius: var(--radius-button);
+}
+.w-hover-block--flush {
+  margin: -6px -8px;
+}
+.w-link {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--accent);
+  font: inherit;
+  text-align: left;
+  text-underline-offset: 2px;
+}
+.w-link:hover:where(:not(:disabled, [aria-disabled='true'])),
+.w-link:focus-visible {
+  box-shadow: none;
+  text-decoration-line: underline;
+}
+
 /* Every id, path, number, branch, model and cost is set in monospace with tabular figures. */
 .w-mono {
   font-family: var(--font-mono);

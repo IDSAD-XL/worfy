@@ -45,7 +45,8 @@ const { NeedsYou } = await import('../../src/renderer/project-panel/NeedsYou')
 const { WORK_SECTIONS } = await import('../../src/renderer/project-panel/work-sections')
 const { useAskLists } = await import('../../src/renderer/project-panel/asks-store')
 const { shownTabs } = await import('../../src/renderer/project-panel/tab')
-const { openAsk, ticketAnswerMessage, RUN_GOES_ON } = await import('../../src/renderer/project-panel/needs-you')
+const { actionTarget, openAsk, ticketActionDoneMessage, ticketAnswerMessage, ticketDetails, RUN_GOES_ON } = await import('../../src/renderer/project-panel/needs-you')
+const { Waiting } = await import('../../src/renderer/project-panel/Waiting')
 const { useNavigation } = await import('../../src/renderer/session/navigation')
 const { useSessionLogs } = await import('../../src/renderer/session/store')
 const { acceptSessionNodeView } = await import('../../src/renderer/session/node-sessions')
@@ -241,7 +242,7 @@ describe('which Ask stands open, and the message an answer to a Ticket sends', (
 
 describe('Needs you in the Project panel', () => {
   it('stands above Results and In work on the tab Work', () => {
-    expect(WORK_SECTIONS.map((each) => each.id)).toEqual(['needs-you', 'results', 'in-work'])
+    expect(WORK_SECTIONS.map((each) => each.id)).toEqual(['needs-you', 'results', 'in-work', 'waiting'])
   })
 
   it('no Asks: no section, no number on the tab', async () => {
@@ -368,6 +369,8 @@ describe('Answer to a Ticket of Waits for you', () => {
     const mark = screen.getByTestId('ticket-answer-sent')
     expect(mark.getAttribute('data-state')).toBe('not-recorded')
     expect(mark.textContent).toContain('Not recorded yet')
+    // The actions of Needs you are text links (worfy-polish ticket 221).
+    expect(within(mark).getByRole('button', { name: 'Send again' }).classList.contains('w-link')).toBe(true)
     await click(within(mark).getByRole('button', { name: 'Send again' }))
     await answer('Again: the data folder.')
     expect(sent('agent.send')).toHaveLength(2)
@@ -518,5 +521,182 @@ describe('a read-only screen of a Linked machine', () => {
     await click(send)
     expect(sent('agent.send')).toEqual([])
     expect(sent('asks.answerSent')).toEqual([])
+  })
+})
+
+// ── Question, Action and Waiting (worfy-polish ticket 220) ─────────────────────────────────
+
+describe('a Ticket that waits: Question, Action, the old Answer, and Waiting', () => {
+  /** A question of 400 characters: the hub's Ask carries 300 of them, the panel shows it whole. */
+  const LONG = `Which folder keeps the memory index ${'and the journal of its changes '.repeat(12)}`.slice(0, 399) + '?'
+  const TICKET_FILE =
+    '# 04: Keep the memory index\n\nType: task\nStatus: blocked 2026-12-05T10:00Z\nSource: owner, https://example.com/decisions/7\n\n' +
+    '## Что происходит\n\nThe index has no home yet.\nTwo folders fit.\n\n## Что строить\n\nThe index.\n'
+  const base = (MODEL.tickets[0] as unknown as Record<string, unknown>)
+  const modelWith = (tickets: Record<string, unknown>[]): WorkflowModel => ({ ...MODEL, tickets: tickets.map((each) => ({ ...base, ...each })) }) as unknown as WorkflowModel
+  const formAsk = (num: number, form: 'question' | 'action', text: string): Ask =>
+    ask({ id: `ticket:worfy-memory/0${num}:answer`, kind: 'ticket', verb: 'Answer', title: `0${num}: ticket`, text: text.slice(0, 300), target: { kind: 'ticket', epic: 'worfy-memory', num }, form })
+  const QUESTION = { num: 4, title: '04: Keep the memory index', question: LONG, options: ['The data folder (recommended)', 'The Project'], waits: 'owner' }
+  const ACTION = { num: 5, slug: 'acceptance', title: '05: Pass the check', action: 'Open the Acceptance view and pass item 2', waits: 'owner' }
+
+  it('the message of a question names the question and the choice; the message of Done names the step', () => {
+    const ticket = { epic: 'worfy-memory', num: 4, title: '04: Keep the memory index', blockedReason: 'two folders fit', question: 'Which folder?' }
+    expect(ticketAnswerMessage(ticket, 'The Project', false, 'choice')).toBe(
+      'The owner answers Ticket worfy-memory 04 «04: Keep the memory index», which waits for them.\n' +
+        'Its question: Which folder?\n' +
+        'Write this answer into the Ticket and set the Ticket back to open.\n\n' +
+        "The owner's choice:\nThe Project",
+    )
+    expect(ticketAnswerMessage(ticket, 'Neither.', false)).toContain("Its question: Which folder?\nWrite this answer into the Ticket and set the Ticket back to open.\n\nThe owner's words:\nNeither.")
+    const step = { epic: 'worfy-memory', num: 5, title: '05: Pass the check', blockedReason: null, action: 'Open the Acceptance view and pass item 2' }
+    expect(ticketActionDoneMessage(step, false)).toBe(
+      'The owner did the step Ticket worfy-memory 05 «05: Pass the check» waits for:\n' +
+        'Open the Acceptance view and pass item 2\n' +
+        'Record it in the Ticket and set the Ticket back to open.',
+    )
+    expect(ticketActionDoneMessage(step, true)).toContain('\nAn Autopilot run goes on: do not start this Ticket in this Wave.')
+  })
+
+  it('Details reads «What happens» by its English heading, else the first section; the link of Source:', () => {
+    const english = 'Status: blocked\nSource: the owner, [decision](https://example.com/d/1).\n\n## Done when\n\n- [ ] x\n\n## What happens\n\nIt breaks.\n\n## What to build\n\ny'
+    expect(ticketDetails(english)).toEqual({ happens: 'It breaks.', source: 'https://example.com/d/1' })
+    expect(ticketDetails(TICKET_FILE)).toEqual({ happens: 'The index has no home yet.\nTwo folders fit.', source: 'https://example.com/decisions/7' })
+    expect(ticketDetails('Status: blocked\nSource: the owner\n\nno sections')).toEqual({ happens: null, source: null })
+  })
+
+  it('a step names a view of worfy or a link: Open goes there; any other step has no Open', () => {
+    expect(actionTarget('Open the Acceptance view and pass item 2')).toEqual({ kind: 'view', view: 'acceptance' })
+    expect(actionTarget('Answer the review in Pull requests')).toEqual({ kind: 'view', view: 'pull-requests' })
+    expect(actionTarget('Accept the weekly run in the Schedules view')).toEqual({ kind: 'view', view: 'schedules' })
+    expect(actionTarget('Approve the app at https://github.com/settings/apps/worfy-ci.')).toEqual({ kind: 'url', url: 'https://github.com/settings/apps/worfy-ci' })
+    expect(actionTarget('Put the test keys into the vault')).toBeNull()
+  })
+
+  it('Question: the whole question of 400 characters, its options as buttons, a field; an option goes to the Orchestrator with the question and the choice', async () => {
+    screenState.model = modelWith([QUESTION])
+    await mount([formAsk(4, 'question', LONG)])
+    const line = lineOf('ticket:worfy-memory/04:answer')
+    expect(within(line).getAllByRole('button')[0]!.querySelector('.w-needs-you__verb')?.textContent).toBe('Question')
+    const shown = within(line).getByTestId('ticket-question')
+    expect(LONG).toHaveLength(400)
+    expect(shown.textContent).toBe(LONG)
+    expect(screen.queryByTestId('ticket-no-question')).toBeNull()
+    const options = within(line).getAllByTestId('ticket-option')
+    expect(options.map((each) => each.textContent)).toEqual(['The data folder (recommended)', 'The Project'])
+    expect(options[0]!.getAttribute('data-recommended')).toBe('true')
+    expect(screen.getByTestId('ticket-answer-field')).toBeTruthy()
+    await click(options[1]!)
+    const text = ticketAnswerMessage({ epic: 'worfy-memory', num: 4, title: '04: Keep the memory index', blockedReason: 'Which folder holds the index: the data folder or the Project?', question: LONG }, 'The Project', false, 'choice')
+    expect(sent('agent.send')).toEqual([{ sessionId: ORCHESTRATOR, attachments: [], text }])
+    expect(text).toContain(LONG)
+    expect(sent('asks.answerSent')).toEqual([{ projectId: 'alpha', epic: 'worfy-memory', num: 4 }])
+    expect(screen.getByTestId('ticket-answer-sent').getAttribute('data-state')).toBe('sent')
+  })
+
+  it('Details opens «What happens» of the Ticket file in the panel, with the link of its Source:; Open Ticket stays', async () => {
+    answers['tickets.read'] = () => ({ path: '/repos/alpha/.scratch/worfy-memory/issues/04-index.md', relative: '.scratch/worfy-memory/issues/04-index.md', text: TICKET_FILE })
+    screenState.model = modelWith([QUESTION])
+    await mount([formAsk(4, 'question', LONG)])
+    expect(screen.queryByTestId('ticket-details')).toBeNull()
+    const toggle = screen.getByRole('button', { name: 'Details' })
+    expect(toggle.getAttribute('aria-expanded')).toBe('false')
+    await click(toggle)
+    expect(toggle.getAttribute('aria-expanded')).toBe('true')
+    expect(sent('tickets.read')).toEqual([{ projectId: 'alpha', epic: 'worfy-memory', num: 4, slug: 'index' }])
+    const details = screen.getByTestId('ticket-details')
+    expect(details.textContent).toContain('The index has no home yet.\nTwo folders fit.')
+    expect(details.textContent).not.toContain('The index.')
+    expect(within(details).getByRole('link', { name: 'https://example.com/decisions/7' }).getAttribute('href')).toBe('https://example.com/decisions/7')
+    expect(screen.getByRole('button', { name: 'Open Ticket' })).toBeTruthy()
+    await click(toggle)
+    expect(screen.queryByTestId('ticket-details')).toBeNull()
+  })
+
+  it('Action: the step, Done and Open, no field; Done tells the Orchestrator the step is done', async () => {
+    screenState.model = modelWith([ACTION])
+    await mount([formAsk(5, 'action', ACTION.action)])
+    const line = lineOf('ticket:worfy-memory/05:answer')
+    expect(within(line).getAllByRole('button')[0]!.querySelector('.w-needs-you__verb')?.textContent).toBe('Action')
+    expect(within(line).getByTestId('ticket-action').textContent).toBe('Open the Acceptance view and pass item 2')
+    expect(screen.queryByTestId('ticket-answer-field')).toBeNull()
+    expect(screen.getByRole('button', { name: 'Details' })).toBeTruthy()
+    await click(within(line).getByRole('button', { name: 'Open' }))
+    expect(useNavigation.getState().view).toBe('acceptance')
+    await click(within(line).getByRole('button', { name: 'Done' }))
+    expect(sent('agent.send')).toEqual([
+      { sessionId: ORCHESTRATOR, attachments: [], text: ticketActionDoneMessage({ epic: 'worfy-memory', num: 5, title: '05: Pass the check', blockedReason: 'Which folder holds the index: the data folder or the Project?', action: ACTION.action }, false) },
+    ])
+    expect(sent('asks.answerSent')).toEqual([{ projectId: 'alpha', epic: 'worfy-memory', num: 5 }])
+  })
+
+  it('the old Answer: Waits: owner with neither shows its Blocked reason and the field, marked «No question recorded»', async () => {
+    await mount([ticketAsk()])
+    const body = within(lineOf('ticket:worfy-memory/04:answer')).getByTestId('ticket-answer')
+    expect(within(body).getByTestId('ticket-no-question').textContent).toBe('No question recorded')
+    expect(body.textContent).toContain('Blocked reason: Which folder holds the index: the data folder or the Project?')
+    expect(screen.getByTestId('ticket-answer-field')).toBeTruthy()
+    expect(within(lineOf('ticket:worfy-memory/04:answer')).getAllByRole('button')[0]!.querySelector('.w-needs-you__verb')?.textContent).toBe('Answer')
+  })
+
+  it('Waiting: a folded section of the Tickets blocked without Waits:, one line each — its title and Blocked reason; not counted on the tab', async () => {
+    screenState.model = modelWith([
+      { num: 7, slug: 'release', title: '07: Ship the update notes', waits: null, blockedReason: 'Waits for the 0.5 release' },
+      { num: 8, slug: 'later', title: '08: Sort the Library', waits: null, blockedReason: 'Postponed by the owner until January' },
+      QUESTION,
+    ])
+    list = listOf([])
+    render(<ProjectPanel blocks={[]} projectId="alpha" nodeId="orch" sessionId={ORCHESTRATOR} claudeSessionId="orch-claude" workSections={[{ id: 'needs-you', Component: NeedsYou }, { id: 'waiting', Component: Waiting }]} />)
+    await settle()
+    expect(screen.getByRole('tab', { name: 'Work' })).toBeTruthy()
+    const waiting = screen.getByTestId('waiting')
+    const toggle = within(waiting).getByRole('button', { name: /Waiting/ })
+    expect(toggle.getAttribute('aria-expanded')).toBe('false')
+    expect(toggle.textContent).toBe('Waiting 2')
+    expect(within(waiting).queryAllByTestId('waiting-ticket')).toHaveLength(0)
+    await click(toggle)
+    expect(within(waiting).getAllByTestId('waiting-ticket').map((each) => each.textContent)).toEqual([
+      '07: Ship the update notesWaits for the 0.5 release',
+      '08: Sort the LibraryPostponed by the owner until January',
+    ])
+  })
+
+  it('the recommended mark follows the option that carries it, not the first; on a read-only screen an option and Done send nothing and say why', async () => {
+    screenState.readOnly = READ_ONLY
+    screenState.model = modelWith([{ ...QUESTION, options: ['The Project', 'The data folder (recommended)', 'Neither'] }, ACTION])
+    await mount([formAsk(4, 'question', LONG), formAsk(5, 'action', ACTION.action)])
+    const options = within(lineOf('ticket:worfy-memory/04:answer')).getAllByTestId('ticket-option')
+    expect(options.map((each) => each.getAttribute('data-recommended'))).toEqual(['false', 'true', 'false'])
+    await click(options[1]!)
+    expect(options[1]!.getAttribute('aria-disabled')).toBe('true')
+    expect(options[1]!.getAttribute('aria-description')).toBe(READ_ONLY)
+    await click(within(lineOf('ticket:worfy-memory/05:answer')).getAllByRole('button')[0]!)
+    const done = screen.getByTestId('ticket-action-done')
+    expect(done.getAttribute('aria-disabled')).toBe('true')
+    expect(done.getAttribute('aria-description')).toBe(READ_ONLY)
+    await click(done)
+    expect(sent('agent.send')).toEqual([])
+    expect(sent('asks.answerSent')).toEqual([])
+  })
+
+  it('Details opens in the panel and leaves the Canvas alone; Open Ticket is what leads to the Canvas', async () => {
+    answers['tickets.read'] = () => ({ path: '/repos/alpha/.scratch/worfy-memory/issues/04-index.md', relative: '.scratch/worfy-memory/issues/04-index.md', text: TICKET_FILE })
+    screenState.model = modelWith([QUESTION])
+    const opened: unknown[] = []
+    const actions = { openTicket: (ticket: unknown) => void opened.push(ticket), openSession: () => undefined, openPullRequests: () => undefined, openAcceptance: () => undefined, openSchedules: () => undefined, openOrchestrator: () => undefined, showOrchestratorCard: () => undefined, startAgain: () => undefined }
+    const { NeedsYouList } = await import('../../src/renderer/project-panel/NeedsYou')
+    render(<NeedsYouList projectId="alpha" asks={[formAsk(4, 'question', LONG)]} revision={1} orchestrator={ORCHESTRATOR} orchestratorIds={new Set([ORCHESTRATOR])} actions={actions} />)
+    await settle()
+    await click(screen.getByRole('button', { name: 'Details' }))
+    expect(screen.getByTestId('ticket-details')).toBeTruthy()
+    expect(opened).toEqual([])
+    await click(screen.getByRole('button', { name: 'Open Ticket' }))
+    expect(opened).toEqual([{ kind: 'ticket', epic: 'worfy-memory', num: 4 }])
+  })
+
+  it('no Waiting Ticket: no section', async () => {
+    screenState.model = modelWith([QUESTION])
+    render(<Waiting projectId="alpha" nodeId="orch" sessionId={ORCHESTRATOR} openDetail={() => undefined} />)
+    await settle()
+    expect(screen.queryByTestId('waiting')).toBeNull()
   })
 })

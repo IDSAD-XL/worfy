@@ -35,15 +35,23 @@
 // a main branch that does not resolve — `committed` answers null and the file comes from the disk, as before. A
 // `commit` that is not a full SHA is a 404.
 //
-// The window's CSP opens `img-src` and `media-src` to this scheme ('self' too for images) only
+// An address may ask for a copy of a picture no wider than `?width=<px>` (worfy-polish ticket 225; pictureAtWidth of
+// src/shared/images.ts): what a tile of Results and Library asks, about 200 px of a screenshot of up to 8 MB. The copy is
+// a png the resizer makes (nativeImage, here in main) once per file — by its device, inode, size and time of change, or
+// for a file of a commit by the commit and the name — and keeps, up to RENDITIONS_KEPT_BYTES, so a tile shown again reads
+// no file and decodes nothing large; the window decodes some 500 × 300 pixels instead of the whole screenshot. A picture
+// no wider than the width, or one the resizer cannot read, is served itself. A clip, a HEAD and an image of a Linked
+// machine are served as without a width; a width that is not one whole number from 1 to MAX_PICTURE_WIDTH is a 404.
+//
+// The window's CSP opens `img-src` and `media-src` to this scheme ('self' and blob: too for images) only
 // (src/renderer/index.html). The scheme is standard and secure, like worfy-card://
 // (src/main/cards/protocol.ts): its URL has a host, and a page on file:// or on the dev server loads it
 // as an image; `stream` lets a <video> read it in ranges.
 import { lstat, open, readFile, realpath, stat } from 'node:fs/promises'
 import * as nativePath from 'node:path'
-import { protocol, type CustomScheme } from 'electron'
+import { nativeImage, protocol, type CustomScheme } from 'electron'
 import { FILE_COPY_LIMIT_BYTES, IMAGE_EXTENSIONS, IMAGE_FILE_NAME_PATTERN } from '../../shared/agent/attachments'
-import { IMAGE_SCHEME, parseImageHost } from '../../shared/images'
+import { IMAGE_SCHEME, IMAGE_WIDTH_PARAM, MAX_PICTURE_WIDTH, parseImageHost } from '../../shared/images'
 import { IMAGE_FILE_LIMIT_BYTES, IMAGE_STORE_PATTERN, type ImageFileAnswer, type ImageStatus } from '../../shared/ipc/images'
 import { COMMIT_SHA, EVIDENCE_COMMIT_PARAM } from '../../shared/workflow/evidence'
 import { readFileChunk, type LinkedFile } from '../link/file-chunks'
@@ -103,11 +111,15 @@ export interface ImageAddress {
   name: string
   /** `?commit=<sha>` of an Evidence file's address (evidenceFileAt); null without one. */
   commit: string | null
+  /** `?width=<px>`: a copy no wider than that (pictureAtWidth); null for the picture itself. */
+  width: number | null
 }
 
+const WIDTH = /^[1-9]\d*$/
+
 /**
- * Splits a worfy-image:// URL; null for any other URL, for a path that is not exactly one file name, and for a
- * `commit` parameter that is not one full SHA.
+ * Splits a worfy-image:// URL; null for any other URL, for a path that is not exactly one file name, for a `commit`
+ * parameter that is not one full SHA, and for a `width` that is not one whole number from 1 to MAX_PICTURE_WIDTH.
  */
 export function parseImageUrl(url: string): ImageAddress | null {
   if (!URL.canParse(url)) return null
@@ -123,7 +135,9 @@ export function parseImageUrl(url: string): ImageAddress | null {
   }
   const commits = parsed.searchParams.getAll(EVIDENCE_COMMIT_PARAM)
   if (commits.length > 1 || (commits.length === 1 && !COMMIT_SHA.test(commits[0]!))) return null
-  return { host: parsed.hostname, name, commit: commits[0] ?? null }
+  const widths = parsed.searchParams.getAll(IMAGE_WIDTH_PARAM)
+  if (widths.length > 1 || (widths.length === 1 && (!WIDTH.test(widths[0]!) || Number(widths[0]) > MAX_PICTURE_WIDTH))) return null
+  return { host: parsed.hostname, name, commit: commits[0] ?? null, width: widths.length === 1 ? Number(widths[0]) : null }
 }
 
 /** What resolveImageFile asks of the system; replaced in tests. */
@@ -140,9 +154,30 @@ export interface ImageFileOptions {
   read?: (path: string) => Promise<Uint8Array>
   /** Opens a file of a `media` store for reading (fs.open); rejects when it cannot. */
   open?: (path: string) => Promise<MediaFile>
-  /** lstat of a path (fs.lstat with `bigint`): the file the name leads to now, by device and inode. */
-  lstat?: (path: string, options: { bigint: true }) => Promise<FileIdentity>
+  /** lstat of a path (fs.lstat with `bigint`): the file the name leads to now, by device and inode, and its size and time of change. */
+  lstat?: (path: string, options: { bigint: true }) => Promise<FileIdentity & { size?: bigint; mtimeNs?: bigint }>
+  /** Makes the copy of a picture an address with a width asks for (resizeWithNativeImage). */
+  resize?: PictureResizer
 }
+
+/**
+ * The png of a copy of `bytes` no wider than `width` pixels; null when the picture is no wider, so it is served itself.
+ * Throws, or answers null, for bytes it cannot read as a picture: they are served as they are.
+ */
+export type PictureResizer = (bytes: Uint8Array, width: number) => Uint8Array | null
+
+/** The app's resizer: nativeImage decodes and scales the picture in main, synchronously (one file a picture, kept). */
+export const resizeWithNativeImage: PictureResizer = (bytes, width) => {
+  const image = nativeImage.createFromBuffer(Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength))
+  if (image.isEmpty() || image.getSize().width <= width) return null
+  return image.resize({ width, quality: 'good' }).toPNG()
+}
+
+/** The bytes of the copies kept by one handler, the oldest asked for dropped first. */
+export const RENDITIONS_KEPT_BYTES = 48 * 1024 * 1024
+
+/** A copy larger than this is served and not kept: a picture the resizer did not make smaller. */
+const RENDITION_KEPT_MAX_BYTES = 2 * 1024 * 1024
 
 const fileSizeOf = async (path: string): Promise<number | null> => {
   const info = await stat(path)
@@ -388,12 +423,103 @@ async function linkedResponse(method: string, request: Omit<LinkedImageRequest, 
   }
 }
 
+/** A copy of a picture served for an address with a width: its bytes and their type. */
+interface Rendition {
+  bytes: Uint8Array
+  type: string
+}
+
+/**
+ * The copies one handler makes and keeps, by a key that changes with the picture: `kept` answers one made, the oldest
+ * asked for dropped past RENDITIONS_KEPT_BYTES; `make` reads and resizes a picture once for all the tiles that ask for it
+ * at the same time. A picture the resizer makes no copy of, or cannot read, is its own copy.
+ */
+function renditions(resize: PictureResizer) {
+  const kept = new Map<string, Rendition>()
+  const making = new Map<string, Promise<Rendition | null>>()
+  let keptBytes = 0
+  const keep = (key: string, rendition: Rendition): void => {
+    if (rendition.bytes.byteLength > RENDITION_KEPT_MAX_BYTES) return
+    kept.set(key, rendition)
+    keptBytes += rendition.bytes.byteLength
+    for (const [oldKey, old] of kept) {
+      if (keptBytes <= RENDITIONS_KEPT_BYTES) break
+      kept.delete(oldKey)
+      keptBytes -= old.bytes.byteLength
+    }
+  }
+  return {
+    kept(key: string): Rendition | null {
+      const found = kept.get(key)
+      if (found === undefined) return null
+      // The last asked for goes last, so the first in the map is the oldest asked for.
+      kept.delete(key)
+      kept.set(key, found)
+      return found
+    },
+    /** The copy of the picture `read` gives (null — none to serve), at most `width` wide; `type`, its own type. */
+    make(key: string, width: number, type: string, read: () => Promise<Uint8Array | null>): Promise<Rendition | null> {
+      const found = this.kept(key)
+      if (found !== null) return Promise.resolve(found)
+      const pending = making.get(key)
+      if (pending !== undefined) return pending
+      const made = (async () => {
+        const bytes = await read()
+        if (bytes === null) return null
+        let copy: Uint8Array | null
+        try {
+          copy = resize(bytes, width)
+        } catch {
+          copy = null
+        }
+        const rendition = copy === null ? { bytes, type } : { bytes: copy, type: 'image/png' }
+        keep(key, rendition)
+        return rendition
+      })().finally(() => making.delete(key))
+      making.set(key, made)
+      return made
+    },
+  }
+}
+
+const renditionResponse = (rendition: Rendition | null): Response =>
+  rendition === null ? notFound() : new Response(new Uint8Array(rendition.bytes), { status: 200, headers: { ...IMAGE_HEADERS, 'Content-Type': rendition.type } })
+
+/**
+ * The bytes of a file findImageFile checked, read from one descriptor whose device and inode are those `named` gave for
+ * the path (as mediaResponse reads); null when another file is at the path since, it is over `limit`, or it ends early.
+ */
+async function readChecked(file: string, named: FileIdentity, limit: number, options: ImageFileOptions): Promise<Uint8Array | null> {
+  let handle: MediaFile
+  try {
+    handle = await (options.open ?? ((path: string) => open(path, 'r')))(file)
+  } catch {
+    return null
+  }
+  try {
+    const opened = await handle.stat({ bigint: true })
+    if (opened.dev !== named.dev || opened.ino !== named.ino || Number(opened.size) > limit) return null
+    const body = new Uint8Array(Number(opened.size))
+    for (let done = 0; done < body.length; ) {
+      const { bytesRead } = await handle.read(body, done, body.length - done, done)
+      if (bytesRead === 0) return null
+      done += bytesRead
+    }
+    return body
+  } catch {
+    return null
+  } finally {
+    await handle.close().catch(() => undefined)
+  }
+}
+
 /**
  * The protocol's request handler; Electron gives it to protocol.handle, tests call it directly.
  * `locate` finds the stores of this Machine; `linked`, the second source, the images of Linked
  * machines (an address with a machine label). Without it such an address is a 404.
  */
 export function createImageHandler(locate: ImageStoreLocator, options: ImageFileOptions = {}, linked?: LinkedImageSource): (request: ImageRequest) => Promise<Response> {
+  const copies = renditions(options.resize ?? resizeWithNativeImage)
   return async (request) => {
     if (request.method !== 'GET' && request.method !== 'HEAD') {
       return new Response('Method not allowed', { status: 405, headers: { ...IMAGE_HEADERS, Allow: 'GET, HEAD' } })
@@ -410,22 +536,46 @@ export function createImageHandler(locate: ImageStoreLocator, options: ImageFile
       return notFound()
     }
     if (store === null) return notFound()
+    // A copy no wider than the width: of a picture, for a GET (the head of the file).
+    const asked = nativePath.extname(address.name).toLowerCase()
+    const width = address.width !== null && request.method === 'GET' && IMAGE_CONTENT_TYPES[asked] !== undefined ? address.width : null
+    const type = EVIDENCE_CONTENT_TYPES[asked] ?? 'application/octet-stream'
     // An address that names a commit: the file of that commit, where the store reads one (ImageStore.committed).
     if (address.commit !== null && store.committed !== undefined) {
       if (servedParts(store, address.name, options.paths ?? nativePath) === null) return notFound()
+      // A file of a commit never changes: its copy is known by the commit and the name.
+      const key = `${host.store}\0${address.commit}\0${address.name}\0${width}`
+      const kept = width === null ? null : copies.kept(key)
+      if (kept !== null) return renditionResponse(kept)
       let file: CommittedFile | null
       try {
         file = await store.committed(address.commit, address.name)
       } catch {
         return notFound()
       }
-      if (file !== null) return committedResponse(request.method, nativePath.extname(address.name).toLowerCase(), store, file, request.headers?.get('range'))
+      if (file !== null && width !== null && typeof file !== 'string' && file.bytes.byteLength <= store.limit) {
+        const { bytes } = file
+        return renditionResponse(await copies.make(key, width, type, async () => bytes))
+      }
+      if (file !== null) return committedResponse(request.method, asked, store, file, request.headers?.get('range'))
     }
     const found = await findImageFile(store, address.name, options)
     // Only a `media` store tells a file over its limit; for the others it is not there, as before.
     if (found === 'too-large' && store.media) return tooLargeMedia(store.limit)
     if (typeof found === 'string') return notFound()
     const file = found.path
+    if (width !== null) {
+      // A file on the disk is known by its device, inode, size and time of change: another file at the path, or this
+      // one written again, is another copy. Its bytes are read only for a copy not made yet.
+      let named: Awaited<ReturnType<NonNullable<ImageFileOptions['lstat']>>>
+      try {
+        named = await (options.lstat ?? lstat)(file, { bigint: true })
+      } catch {
+        return notFound()
+      }
+      const key = `${named.dev}\0${named.ino}\0${named.size ?? ''}\0${named.mtimeNs ?? ''}\0${width}`
+      return renditionResponse(await copies.make(key, width, type, () => readChecked(file, named, store.limit, options)))
+    }
     const extension = nativePath.extname(file).toLowerCase()
     if (store.media) return mediaResponse(request.method, extension, file, store.limit, request.headers?.get('range'), options)
     if (request.method === 'HEAD') return imageResponse('HEAD', extension, new Uint8Array())

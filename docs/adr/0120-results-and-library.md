@@ -160,3 +160,23 @@ Epic `worfy-results`, Ticket 01; spec — [`.scratch/worfy-results/spec.md`](../
   папку к main после сохранения Product Session приводит `worfy-polish` 198 (PR #2534), но не в любой момент.
 - **На Linked machine — картинки с Machine Project-а.** Не выбрано (Q28): картинки Card-ов и прототипов только на своей
   Machine, на другой — placeholder.
+
+## Amendments
+
+- **Amendment 2026-12-06: решение владельца** (скриншот Results в Work panel). Отменяет две вещи этого ADR; старый
+  текст выше остаётся как был.
+  - **Пункт 6 и последний вариант «Considered Options»** («На Linked machine — картинки с Machine Project-а», не
+    выбрано). Теперь выбрано: Results с картинками доступны из окна Linked machine — список, картинки Card-ов,
+    прототипов и Evidence, открыть прототип и Card. Картинки и файл прототипа идут с Machine Project-а по Link,
+    кусками, каналом чтения (`project` / `read`, [ADR-0066](0066-read-only-access-for-a-linked-machine.md) не
+    меняется): видны и при Read only. Плитка «Preview on the other Machine» остаётся только для worfy на той
+    стороне, который этого канала ещё не знает. Pin из окна Linked machine по-прежнему нельзя при любом доступе
+    (третий абзац пункта 6 не меняется). `worfy-results` 13.
+  - **Пункт 4, строка «прототип» таблицы** («программа по умолчанию, с тем же вопросом»). Теперь прототип
+    открывается внутри worfy, в просмотрщике: `<webview>` на своём partition в памяти, с правилами страницы снимка
+    ([ADR-0121](0121-card-and-prototype-picture.md), «Права страницы снимка»): без Node и preload, без
+    `allowpopups`, без перехода прочь, загрузки и запросы прав — отказ, CSP `sandbox allow-scripts` без
+    `allow-same-origin`; отличие от снимка — `connect-src https:`, как у Card-а на Canvas. «Open in the default
+    program» с тем же вопросом остаётся второй кнопкой. `worfy-results` 12.
+  - spec.md: строки Q28, «Решено советником» → «Linked machine» и «Не в этом Epic-е» (показ прототипа внутри worfy)
+    отсылают сюда.

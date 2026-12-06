@@ -185,6 +185,8 @@ describe('the initial marks', () => {
       'schedules.resume': ['local', null],
       'schedules.delete': ['local', null],
       'schedules.runNow': ['local', null],
+      // worfy-polish 218: Remove worktree deletes a folder of the Project, so only a window of this Machine.
+      'schedules.removeWorktree': ['local', null],
       // worfy-schedules ticket 08: the dates of the editor, which a Linked machine does not open.
       'schedules.nextRuns': ['local', null],
     })

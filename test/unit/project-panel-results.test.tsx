@@ -18,6 +18,7 @@ import type { PipelineSnapshot } from '../../src/shared/ipc/pipeline'
 import type { Result } from '../../src/shared/results/result'
 import { defaultAppSettings } from '../../src/shared/settings/app-settings'
 import type { StoryFile } from '../../src/shared/stories/schema'
+import { pictureAtWidth, TILE_PICTURE_WIDTH } from '../../src/shared/images'
 import { evidenceFileAt } from '../../src/shared/workflow/evidence'
 import type { WorkflowModel } from '../../src/shared/workflow/types'
 import type { InWorkInput } from '../../src/renderer/project-panel/in-work'
@@ -119,6 +120,8 @@ function story(path: string, msAgo: number): Result {
 const savedStory = (key: string, msAgo: number): Result => ({ ...story('x', msAgo), id: `saved-story:${key}`, open: { kind: 'saved-story', key } })
 
 const src = (path: string): string => evidenceFileAt(PROJECT, path, COMMIT)!
+/** The address a tile asks its picture at: no wider than the tile shows it (worfy-polish ticket 225). */
+const tile = (path: string): string => pictureAtWidth(src(path), TILE_PICTURE_WIDTH)
 
 function ask(id: string): Ask {
   return { id, kind: 'question', projectId: PROJECT, title: `Question ${id}`, at: at(HOUR), sent: null } as unknown as Ask
@@ -239,7 +242,7 @@ describe('Results: which tiles', () => {
 
 describe('Results in the Project panel', () => {
   it('stands between Needs you and In work on the tab Work', () => {
-    expect(WORK_SECTIONS.map((each) => each.id)).toEqual(['needs-you', 'results', 'in-work'])
+    expect(WORK_SECTIONS.map((each) => each.id)).toEqual(['needs-you', 'results', 'in-work', 'waiting'])
   })
 
   it('a tile with a picture: the Evidence file of its commit, the dark shot for a dark worfy; a Card is a drawn tile', async () => {
@@ -247,9 +250,9 @@ describe('Results in the Project panel', () => {
     expect(asked.filter((each) => each.channel === 'results.get').map((each) => each.input)).toEqual([{ projectId: PROJECT }])
     const [shot, board] = tiles()
     const img = shot!.querySelector('img')!
-    expect(img.getAttribute('src')).toBe(src('worfy-memory/evidence/04-hub-light.png'))
+    expect(img.getAttribute('src')).toBe(tile('worfy-memory/evidence/04-hub-light.png'))
     expect(shot!.querySelector('source')!.getAttribute('media')).toBe('(prefers-color-scheme: dark)')
-    expect(shot!.querySelector('source')!.getAttribute('srcset')).toBe(src('worfy-memory/evidence/04-hub-dark.png'))
+    expect(shot!.querySelector('source')!.getAttribute('srcset')).toBe(tile('worfy-memory/evidence/04-hub-dark.png'))
     expect(within(board!).getByTestId('result-drawn').textContent).toBe('Board c1')
     expect(within(board!).getByTestId('result-drawn').querySelector('svg')).not.toBeNull()
     expect(board!.querySelector('img')).toBeNull()
@@ -310,7 +313,7 @@ describe('Results in the Project panel', () => {
     expect(within(tiles()[0]!).getByTestId('result-drawn')).toBeTruthy()
     const moved = { ...old, image: { ...old.image, commit: 'b'.repeat(40) } } as Result
     act(() => acceptResults({ projectId: PROJECT, results: [moved] }))
-    expect(tiles()[0]!.querySelector('img')!.getAttribute('src')).toBe(evidenceFileAt(PROJECT, 'm/evidence/a.png', 'b'.repeat(40)))
+    expect(tiles()[0]!.querySelector('img')!.getAttribute('src')).toBe(pictureAtWidth(evidenceFileAt(PROJECT, 'm/evidence/a.png', 'b'.repeat(40))!, TILE_PICTURE_WIDTH))
   })
 
   it('7 days to the millisecond still keep the tiles; a millisecond more does not', () => {
@@ -339,6 +342,20 @@ describe('Results in the Project panel', () => {
     expect(buttons.map((button) => button.getAttribute('aria-label'))).toEqual(['Card, Board c1, 3 h ago', 'Screenshot, The hub of Asks, 5 h ago'])
     for (const button of buttons) expect(button.tabIndex).toBe(0)
     expect(buttons[0]!.querySelector('time')!.getAttribute('dateTime')).toBe(at(3 * HOUR))
+  })
+
+  // worfy-polish ticket 221: the shapes of hover in theme/tokens.css. A tile, a tab — a block with room and a radius; View
+  // all, the line of Code stories, Open on Canvas and «← Work» — text links that underline.
+  it('tiles and tabs hover as rounded blocks; View all, Code stories, Open on Canvas and «← Work» are text links', async () => {
+    await mount([card('c1', HOUR), story('stories/s.json', 2 * HOUR)])
+    for (const tile of tiles()) expect([...tile.classList], tile.getAttribute('aria-label') ?? '').toEqual(expect.arrayContaining(['w-hover-block', 'w-hover-block--flush']))
+    for (const tab of screen.getAllByRole('tab')) expect(tab.classList.contains('w-hover-block'), tab.textContent ?? '').toBe(true)
+    expect(screen.getByRole('button', { name: 'View all' }).classList.contains('w-link')).toBe(true)
+    expect(screen.getByTestId('results-stories').classList.contains('w-link')).toBe(true)
+    fireEvent.click(tiles()[0]!)
+    const detail = screen.getByTestId('project-panel-detail')
+    expect(within(detail).getByRole('button', { name: 'Open on Canvas' }).classList.contains('w-link')).toBe(true)
+    expect(within(detail).getByRole('button', { name: 'Back to Work' }).classList.contains('w-link')).toBe(true)
   })
 
   it('leaves the list with results.close when it goes', async () => {
@@ -448,7 +465,7 @@ describe('Results: a row of In work and a Linked machine', () => {
     await settle()
     const rows = screen.getAllByTestId('in-work-row')
     const byTicket = new Map(rows.map((row) => [row.getAttribute('data-ticket'), row]))
-    expect(within(byTicket.get('worfy-memory/4')!).getByTestId('in-work-picture').querySelector('img')!.getAttribute('src')).toBe(src('worfy-memory/evidence/04-a.png'))
+    expect(within(byTicket.get('worfy-memory/4')!).getByTestId('in-work-picture').querySelector('img')!.getAttribute('src')).toBe(tile('worfy-memory/evidence/04-a.png'))
     expect(within(byTicket.get('worfy-memory/6')!).queryByTestId('in-work-picture')).toBeNull()
   })
 
@@ -461,7 +478,7 @@ describe('Results: a row of In work and a Linked machine', () => {
     fireEvent.error(picture().querySelector('img')!)
     expect(within(picture()).getByTestId('result-drawn')).toBeTruthy()
     act(() => acceptResults({ projectId: PROJECT, results: [screenshot('worfy-memory/evidence/04-b.png', HOUR), screenshot('worfy-memory/evidence/04-a.png', 2 * HOUR)] }))
-    expect(picture().querySelector('img')!.getAttribute('src')).toBe(src('worfy-memory/evidence/04-b.png'))
+    expect(picture().querySelector('img')!.getAttribute('src')).toBe(tile('worfy-memory/evidence/04-b.png'))
   })
 
   it('a Linked machine’s window: «Preview on the other Machine» in place of every picture; a file says where it is', async () => {

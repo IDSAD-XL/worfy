@@ -32,6 +32,7 @@ import { repoPageUrl } from '../github/remote'
 import { versionOf } from '../docs/watch'
 import { branchNamesTicket, parseTicketBranch } from '../../shared/workflow/ticket-ref'
 import { harnessHomes, locateHarness, notFoundPaths, scriptEnv, type HarnessLocation } from '../harness/locate'
+import { runLabelled } from '../perf/watchdog'
 import type { HarnessScriptEnv, HarnessScriptEnvSource } from '../harness/script-env'
 import { cachedLinks, leadsToRemote, type LinkFs, type PathRules } from '../remote-links'
 import { layoutFailure, readProjectLayout, type ProjectLayout } from './folder'
@@ -99,7 +100,7 @@ export interface TicketWorktree {
 }
 
 /** The Status line and the header facts beside it: a branch's status of its Ticket carries all of them. */
-type StatusFacts = Pick<Ticket, 'state' | 'statusRaw' | 'statusAt' | 'statusError' | 'blockedReason' | 'waits' | 'pr' | 'donePending'>
+type StatusFacts = Pick<Ticket, 'state' | 'statusRaw' | 'statusAt' | 'statusError' | 'blockedReason' | 'waits' | 'question' | 'options' | 'action' | 'pr' | 'donePending'>
 const statusFacts = (t: StatusFacts): StatusFacts => ({
   state: t.state,
   statusRaw: t.statusRaw,
@@ -107,6 +108,10 @@ const statusFacts = (t: StatusFacts): StatusFacts => ({
   statusError: t.statusError ?? null,
   blockedReason: t.blockedReason ?? null,
   waits: t.waits ?? null,
+  // A branch that blocks its Ticket on the owner carries what it asks too; none from an older Harness.
+  question: t.question ?? null,
+  options: t.options ?? [],
+  action: t.action ?? null,
   pr: t.pr ?? null,
   donePending: t.donePending ?? null,
 })
@@ -187,10 +192,20 @@ export function epicStatusRunner(claudeHome: string, env: HarnessScriptEnvSource
 }
 
 /**
+ * The label of a block of the main thread in the parse and check of epic-status's answer (worfy-polish ticket 226): up to
+ * 64 MiB of JSON and a zod check of every Ticket after each batch of the watcher, on the main thread.
+ */
+export const PARSE_LABEL = 'epic-status.parse'
+
+/**
  * The answers of a run with several refs: `{"refs":[…]}`, per ref the object one `--ref` prints or `{"ref","error"}`
  * (harness/bin/epic-status). Null for anything without that list: an older script that read one of the refs.
  */
 function refAnswers(refs: readonly string[], stdout: string): RefAnswer[] | null {
+  return runLabelled(PARSE_LABEL, () => refAnswersOf(refs, stdout))
+}
+
+function refAnswersOf(refs: readonly string[], stdout: string): RefAnswer[] | null {
   let json: unknown
   try {
     json = JSON.parse(stdout)
@@ -248,13 +263,15 @@ async function runEpicStatus(harness: HarnessLocation, base: HarnessScriptEnv, c
 
 /** Parses the script's stdout with the schema; anything else is an `invalid-output` error. */
 export function parseEpicStatus(stdout: string): EpicStatusSnapshot {
-  let json: unknown
-  try {
-    json = JSON.parse(stdout)
-  } catch {
-    throw new EpicStatusError({ code: 'invalid-output', message: 'epic-status --json printed something that is not JSON' })
-  }
-  return snapshotOf(json)
+  return runLabelled(PARSE_LABEL, () => {
+    let json: unknown
+    try {
+      json = JSON.parse(stdout)
+    } catch {
+      throw new EpicStatusError({ code: 'invalid-output', message: 'epic-status --json printed something that is not JSON' })
+    }
+    return snapshotOf(json)
+  })
 }
 
 /** Checks one ref's object with the schema; anything else is an `invalid-output` error. */

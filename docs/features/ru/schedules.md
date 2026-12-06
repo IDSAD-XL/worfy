@@ -115,8 +115,10 @@ Vendor отказывает, держит run при любом пороге; н
 
 History карточки хранит 50 последних run-ов Schedule, новые сверху. В строке — плановое время, откуда run взялся
 («Scheduled», «Catch-up for 07:40», «Run now»), длительность, исход с причиной, **Open Session** («Session not found», если у
-строки нет id Session или Project-а больше нет), ветка и «worktree kept», если run оставил свой worktree. У строки есть место для PR её ветки, но в
-приложении его ничто не заполняет, поэтому History PR не показывает. Исходы:
+строки нет id Session или Project-а больше нет), ветка, PR этой ветки («PR #41», открывает его), «offline», если
+`git fetch` не удался и run начат от локальной основной ветки, и «worktree kept» с **Remove worktree**, если run оставил
+свой worktree. PR попадает в строку, как только [PR inbox](pr-inbox.md) Project-а видит открытый PR этой ветки, и
+остаётся в ней после merge или закрытия PR. Исходы:
 
 | Исход | Что значит |
 |---|---|
@@ -152,8 +154,8 @@ Schedule-ы и их история — собственное состояние
 | Правило: пресеты, подмножество RRULE, даты, слова | `src/shared/schedules/recurrence.ts` |
 | Хранилище, отпечаток, состояние, 20 Active | `src/main/schedules/store.ts` |
 | Порог Limits перед run-ом | `src/main/schedules/limits.ts` поверх `src/main/agent/limits-gate.ts`; поле `scheduleLimits` в `src/shared/settings/app-settings.ts` |
-| Каналы: list, history, pause, create, update, accept, resume, delete, run now, next runs | `src/shared/ipc/schedules.ts`, `src/main/ipc/schedules.ts` |
-| Вид, карточка, история, слова | `src/renderer/schedules/SchedulesView.tsx`, `src/renderer/schedules/ScheduleCard.tsx`, `src/renderer/schedules/ScheduleHistory.tsx`, `src/renderer/schedules/words.ts` |
+| Каналы: list, history, pause, create, update, accept, resume, delete, run now, remove worktree, next runs | `src/shared/ipc/schedules.ts`, `src/main/ipc/schedules.ts` |
+| Вид, карточка, история и её диалог Remove worktree, слова | `src/renderer/schedules/SchedulesView.tsx`, `src/renderer/schedules/ScheduleCard.tsx`, `src/renderer/schedules/ScheduleHistory.tsx`, `src/renderer/schedules/words.ts` |
 | Редактор и его форма | `src/renderer/schedules/ScheduleEditor.tsx`, `src/renderer/schedules/schedule-form.ts` |
 | View button и её badge | `src/renderer/shell/views.tsx`, `src/shared/layout/view-buttons.ts`, Ask-и в `src/shared/asks/asks.ts` |
 | Settings → Schedules | `src/renderer/settings/SchedulesSection.tsx` |
@@ -173,7 +175,11 @@ Schedule-ы и их история — собственное состояние
 
 #### Что делает run
 
-В свою дату run проверяет Project (есть в списке worfy, его папка на месте, это git-репозиторий), согласие и Limits.
+В свою дату run проверяет Project (есть в списке worfy, его папка на месте, это git-репозиторий), модель, согласие и
+Limits. Модель Schedule-а на Codex должна быть в списке, который отдаёт живая Session Codex в worfy (`model/list`, вместе с моделями, которые её picker прячет), иначе
+run — «Skipped: model not available»; пока ни одна Session Codex не идёт, списка нет, и id берётся как записан. Модель
+Schedule-а на Claude Code берётся как записана: Claude Code перечисляет свои псевдонимы (opus, sonnet), а не каждый id,
+который он запускает.
 Потом он делает fetch основной ветки и worktree на новой ветке:
 
 - ветка `schedule/<slug>/<YYYY-MM-DD-HHmm>`, дата в поясе правила;
@@ -198,6 +204,15 @@ Session без человека не меняет свой режим разре
 run. Любой другой конец закрывает процесс Session; её Node остаётся. Worktree без правок, без новых или игнорируемых
 файлов и без коммитов сверх базы удаляется вместе с веткой. Любой другой worktree остаётся, и строка истории говорит
 «worktree kept». Ветку с коммитами worfy не удаляет никогда, даже когда её строка уходит за 50.
+
+**Remove worktree** в такой строке сначала спрашивает: «Remove the worktree <папка>? Its uncommitted changes are lost; the
+branch <ветка> stays if it has commits.» с кнопками Cancel и Remove. Remove удаляет папку вместе с незакоммиченными
+правками (`git worktree remove --force`, который забывает этот один worktree и тогда, когда папки уже нет) и удаляет
+ветку, только пока она указывает на базу run-а; ветка с коммитами остаётся, и её имя остаётся в строке. Remove получает
+отказ, и отказ остаётся в диалоге, для run-а, который ещё идёт, для worktree, в котором ещё работает живая Session
+(Needs you отдал её человеку), для папки вне `<Project>/.claude/worktrees/schedule-…` или ветки вне `schedule/`, и для
+worktree, чей HEAD не держит ни одна ветка (detached HEAD с коммитами или rebase, остановленный на полпути): сначала
+положите эти коммиты на ветку. Кнопка есть только в окне этой Machine: канал `local`.
 
 #### Время
 
@@ -249,19 +264,16 @@ Run, который оборвал перезапуск worfy, после ста
 | Prompt, Project, Vendor или модель поменялись без Accept | Needs Accept | Skipped: consent lost, один раз до следующего Accept | Да | Да |
 | Сбой worktree или старта Session | — | Error (причина) | — | Да |
 | Три сбоя подряд | Schedule встаёт на паузу | — | Да | Да |
-| Нет сети для `git fetch` | Worktree от локальной основной ветки | Строка это записывает | — | — |
+| Нет сети для `git fetch` | Worktree от локальной основной ветки | Строка говорит «offline» | — | — |
 
 Пояснения к таблице:
 
-- **Модель недоступна.** В приложении id модели берётся таким, как его хранит Schedule: перед run-ом worfy не
-  спрашивает у Vendor-а список его моделей, поэтому эта строка в приложении не появляется. Модель, которую Vendor не
-  принимает, даёт сбой в Session.
-- **Нет сети.** Файл истории записывает, что worktree начат от локальной ветки; панель History этой пометки не
-  показывает.
-- **Attention item-ы.** Ни одна встроенная Duty Assistant-а не показывает источник `schedule`, поэтому пункты лежат в
-  ядре внимания, но не в его списке Waits. До пользователя доходят уведомление, badge View button Schedules и Needs you
-  Project panel.
-- **Remove worktree.** Оставленный worktree показан строкой «worktree kept»; кнопки, которая его удаляет, в виде нет.
+- **Модель недоступна.** Только для Codex и только пока в worfy идёт Session Codex: id сверяется с её `model/list`.
+  Иначе id берётся таким, как его хранит Schedule, и модель, которую Vendor не принимает, даёт сбой в Session. Поле Model —
+  точный id, набранный текстом, поэтому псевдонима, который worfy разрешал бы заново перед run-ом, у Schedule нет.
+- **Нет сети.** Строка истории говорит «offline».
+- **Attention item-ы.** Встроенная Duty Assistant-а Waits for you показывает пункты источника `schedule`, все виды, с
+  Open; Open ведёт в Project Schedule-а.
 - Уведомление называет Schedule (в заголовке) и Project, но никогда не текст prompt-а. Оно приходит и при выключенном
   Assistant-е.
 
@@ -314,8 +326,10 @@ Session стартует через seam Vendor-ов ([ADR-0094](../../adr/0094-
 | Что | Где |
 |---|---|
 | Планировщик: таймер, catch-up, Missed, сон, 2 часа, три сбоя, keep-awake | `src/main/schedules/scheduler.ts` |
-| Run: проверки, worktree, Session, исход, таблица уведомлений | `src/main/schedules/run.ts`, `src/main/schedules/run-sessions.ts` |
-| Сборка в приложении | `src/main/schedules/app.ts`, его запускает `src/main/index.ts` |
+| Run: проверки, worktree, Session, исход, таблица уведомлений; модель, Remove worktree, PR строки | `src/main/schedules/run.ts`, `src/main/schedules/run-sessions.ts` |
+| Модели, которые перечисляет живая Session Vendor-а | `modelsOf` в `src/main/agent/session/registry.ts` |
+| Сборка в приложении, PR inbox, за которым она следит | `src/main/schedules/app.ts`, его запускает `src/main/index.ts`; `appPrInboxSource` в `src/main/ipc/pr-inbox.ts` |
+| Waits for you, которая показывает пункты | `BUILTIN_DUTIES` в `src/shared/assistant/duties.ts` |
 | Approval policy run-а и его push | `src/main/schedules/approval.ts`, `src/main/vendors/claude/push-guard.ts` |
 | Attention item-ы и уведомления | `scheduleAttention` в `src/main/assistant/core/sources.ts`, `notifySchedule` в `src/main/notify.ts` |
 | Session на Canvas | `src/main/agent/node-sessions.ts` |
@@ -324,6 +338,7 @@ Session стартует через seam Vendor-ов ([ADR-0094](../../adr/0094-
 | Linked machine | Метки каналов в `src/shared/ipc/schedules.ts`, фильтр в `src/main/ipc/schedules.ts` |
 
 Основные test-ы: `test/unit/schedule-scheduler.test.ts`, `test/unit/schedule-run-outcome.test.ts`,
+`test/unit/schedule-run-model.test.ts`, `test/unit/schedule-run-lines.test.ts`,
 `test/unit/schedule-approval-roots.test.ts`, `test/unit/schedule-windows-background.test.ts`,
 `test/contract/schedule-worktree.test.ts`, `test/contract/schedule-claude-push.test.ts`,
 `test/contract/schedule-codex-start.test.ts`, `test/contract/schedule-tray-wiring.test.ts`,

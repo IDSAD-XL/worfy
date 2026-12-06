@@ -2,7 +2,7 @@
 
 Type: task
 Status: blocked 2026-11-10T04:34Z
-Blocked reason: fixture tests merged in #1767 (100acec94); item 2 waits: the owner runs a real Ticket of two repositories in Mac Stable
+Blocked reason: Действие: в рабочем Project-е на Mac Stable выбрать настоящую правку через библиотеку и её потребителя и сказать Orchestrator-у записать её одним Ticket-ом с двумя строками `Repo:`, библиотека первой; дальше — ручные пункты «Готово, когда» по мере ревью и merge (test-ы fixture-проекта влиты в #1767, 100acec94)
 Waits: owner
 Branch: worfy-multi-repo-ticket/08
 Blocked by: 02, 06, 07

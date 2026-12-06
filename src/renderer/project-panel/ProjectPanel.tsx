@@ -212,6 +212,7 @@ export function ProjectPanel({ blocks, workSections = WORK_SECTIONS, ...rail }: 
                 }}
                 type="button"
                 role="tab"
+                className="w-hover-block"
                 id={tabId(each.tab)}
                 aria-selected={selected}
                 aria-controls={selected ? `${id}-panel` : undefined}
@@ -324,7 +325,7 @@ function WorkTab({ rail, sections }: { rail: RailBlockProps; sections: readonly 
   if (detail !== null) {
     return (
       <div className="w-project-panel__detail" data-testid="project-panel-detail">
-        <button ref={back} type="button" className="w-project-panel__back" aria-label="Back to Work" onClick={() => setDetail(null)}>
+        <button ref={back} type="button" className="w-link w-project-panel__back" aria-label="Back to Work" onClick={() => setDetail(null)}>
           <span aria-hidden="true">←</span> Work
         </button>
         <h2 className="w-project-panel__detail-title">{detail.title}</h2>

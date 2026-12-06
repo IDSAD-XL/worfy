@@ -37,11 +37,26 @@ const args = process.argv.slice(2)
 if (args[0] === '--') args.shift()
 // WORFY_TEST_FILES: the test files a CI job of a pull request runs (scripts/affected-tests.mjs), paths
 // separated by spaces. They go to vitest as file filters after the other arguments: from the environment,
-// not the command line, because cmd.exe, which runs `pnpm test` on Windows, stops at 8191 characters,
-// and the whole suite's names take about 17 000. With --passWithNoTests: a shard of a short list may get
-// no file, and a shard that leaves out the only listed file (WORFY_TEST_EXCLUDE) has none. Unset elsewhere.
+// not the command line of `pnpm test`, because cmd.exe, which runs it on Windows, stops at 8191
+// characters. With --passWithNoTests: a shard of a short list may get no file, and a shard that leaves
+// out the only listed file (WORFY_TEST_EXCLUDE) has none. Unset elsewhere.
+// The files still end up on the command line of the vitest process started below, and Windows refuses
+// to start a process whose command line is longer than 32 767 characters (spawn ENAMETOOLONG: CI run
+// 47618127555, a list of 879 files in 33 075 characters). The whole suite's names took 42 493
+// characters on 2026-12-06 (1147 files). So a list longer than LIST_LIMIT is dropped and the whole suite
+// runs instead, on every system: a superset of the list, split by --shard and narrowed by
+// WORFY_TEST_EXCLUDE as any whole run. The limit leaves the paths of electron and vitest and the other
+// arguments half the command line. CI passes only options beside the list; a file filter given beside
+// a long list would narrow the whole suite to that filter.
+const LIST_LIMIT = 16_000
 const listed = (process.env.WORFY_TEST_FILES ?? '').split(/\s+/).filter(Boolean)
-if (listed.length > 0) args.push('--passWithNoTests', ...listed)
+const listLength = listed.join(' ').length
+if (listLength > LIST_LIMIT) {
+  process.stderr.write(
+    `vitest-electron: WORFY_TEST_FILES names ${listed.length} files in ${listLength} characters, more than the ${LIST_LIMIT} ` +
+      'the command line of Windows safely takes: the whole suite runs instead\n',
+  )
+} else if (listed.length > 0) args.push('--passWithNoTests', ...listed)
 
 // The built-in reporters that end a run with the summary; any other (json, junit, a custom file)
 // may print none, so a run that names only such reporters is not checked.

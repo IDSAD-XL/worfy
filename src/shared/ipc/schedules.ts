@@ -63,6 +63,12 @@ export const schedulesDelete = invokeChannel('schedules.delete', byId, done, 'lo
  */
 export const schedulesRunNow = invokeChannel('schedules.runNow', byId, done, 'local')
 
+/**
+ * Remove worktree of a history line (worfy-polish 218), after the person confirmed it: the worktree the run left goes
+ * with its uncommitted changes, its branch only while it has no commit. Refused while the run goes on.
+ */
+export const schedulesRemoveWorktree = invokeChannel('schedules.removeWorktree', byId.extend({ run: z.string().min(1).max(100) }), done, 'local')
+
 /** How many dates «Next runs:» of the editor shows. */
 export const NEXT_RUNS = 3
 
@@ -89,6 +95,7 @@ declare module './channels' {
     'schedules.resume': typeof schedulesResume
     'schedules.delete': typeof schedulesDelete
     'schedules.runNow': typeof schedulesRunNow
+    'schedules.removeWorktree': typeof schedulesRemoveWorktree
     'schedules.nextRuns': typeof schedulesNextRuns
   }
 }

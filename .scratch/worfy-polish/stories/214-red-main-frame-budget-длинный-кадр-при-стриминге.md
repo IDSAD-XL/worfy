@@ -4,187 +4,179 @@ Kind: pr · Epic: worfy-polish · Ticket: 214 · PR: - · Language: ru
 
 ## 1. Что было не так
 
-После PR #2702 test `frame-budget` на `main` всё ещё красный: run 47569579016 (87116e42a) поймал кадры 248.9, 299.4 и
-386.8 ms. Все они — в конце части `ticket`, когда обе Session заканчивают turn: сначала кадры с событиями конца turn-а
-(`tool_result`, `subagent`, `background_tasks`, `result`, `state`, `text`), потом самый длинный кадр, в котором событий нет
-совсем. Long animation frame-ы этих кадров — без задачи дольше 50 ms и без script-а. Работу запускает конец turn-а, а идёт
-она уже после событий. По коду нашлась одна такая работа: строка агента на Ticket card пропадает в конце turn-а, и
-источник Epic-ов раскладывал заново все Epic-и Project-а, а не только Epic этой карточки. Замер в Node на Mac: 5.3 ms на
-10 Epic-ах по 50 Ticket-ов до правки, 0.59 ms после. Для кадра 250 ms этого мало, поэтому PR ещё и пишет CPU profile окна:
-следующий красный run назовёт функции, которые занимают кадр.
+Push run 47646074824 на `main` (b0c98678f) красный в попытке (254.2 ms) и в retry (233.7 ms). Review первого раунда PR #2740
+показал по trace-у retry: кадр 233.7 ms — снимок DOM, который trace Playwright делает после `waitForFunction(done)` (136 ms),
+а следующий медленный кадр — снимок перед остановкой записи кадров (117 ms). Trace приложения идёт со `snapshots: true`
+(`test/e2e/helpers.ts:356`), и запись кадров начиналась и останавливалась `window.evaluate`: снимки вокруг этих вызовов
+попадали в измеряемое окно. Сам test добавлял кадры 100–140 ms в начале и в конце каждой части. Начало CPU profile-а
+читалось теми же снимающими вызовами, поэтому profile был сдвинут на +250…+280 ms и приписывал работу React не тому кадру.
 
-- Требование: [Итог, третий раунд](../issues/214-red-main-frame-budget-длинный-кадр-при-стриминге.md#третий-раунд-2026-12-06-конец-turn-а-session)
+- Требование: [Итог, четвёртый раунд](../issues/214-red-main-frame-budget-длинный-кадр-при-стриминге.md#четвёртый-раунд-2026-12-06-первый-cpu-profile-красного-retry)
 
-## 2. Ключ Epic-а — только его Ticket-ы
+## 2. Запись кадров — только через DevTools-сессию окна
 
-Code: `src/renderer/canvas/sources/epics.ts:433-455` · key lines: 435,436,445,453
+Code: `test/e2e/frame-budget.ts:411-423` · key lines: 412,414,418
 
 ```ts
-function ofEpic<T>(record: Readonly<Record<string, T>> | undefined, epic: string): [string, T][] {
-  return Object.entries(record ?? {})
-    .filter(([key]) => key.slice(0, key.lastIndexOf('/')) === epic)
-    .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
+export async function recordFramesIn(inWindow: InWindow, slowMs: number, during: () => Promise<void>, now: () => number = Date.now): Promise<FramesTaken & { durationMs: number }> {
+  await inWindow<void>(callIn(startFramesInWindow, slowMs))
+  const started = now()
+  const stop = (): Promise<FramesTaken> => inWindow<FramesTaken>(callIn(stopFramesInWindow))
+  try {
+    await during()
+  } catch (error) {
+    await stop().catch(() => undefined)
+    throw error
+  }
+  const { intervals, slow } = await stop()
+  return { intervals, slow, durationMs: now() - started }
 }
-
-/**
- * The card context as `epic`'s cards read it, as one string, to tell a new one from the same: what every card reads
- * (the Stage names, the repositories) and the Epic's own Tickets' part of the per-Ticket records. A Ticket's agent line
- * comes and goes with each turn of its Session (ticket-agent-line.ts): with every Ticket's part in every Epic's key, the
- * end of one turn laid out every Epic of the Project again (worfy-polish ticket 214).
- */
-const cardsKey = (cards: CardContext | undefined, epic: string): string =>
-  JSON.stringify([
-    cards?.stages ?? null,
-    cards?.severalRepos ?? null,
-    cards?.repoNames ?? null,
-    ofEpic(cards?.reviewChips, epic),
-    ofEpic(cards?.sideEffects, epic),
-    ofEpic(cards?.limits, epic),
-    ofEpic(cards?.agentLines, epic),
-    ofEpic(cards?.returns, epic),
-  ])
 ```
 
-- Что делает: строка `inputs.cards` каждого Epic-а теперь собирается из того, что читают все карточки (имена Stage-ей,
-  репозитории), и из записей по Ticket-ам (строки агента, review chip-ы, side effects, limits, returns), но только для
-  Ticket-ов этого Epic-а. Ключ записи — `<epic>/<num>`, Epic — всё до последнего `/`. Записи сортируются по ключу, так что
-  та же строка в другом порядке ключей — тот же ключ. Epic, чья строка не изменилась, `buildEpicNodes` берёт из кэша и не
-  считает заново высоты карточек, ключ ELK и раскладку рамки.
-- Почему здесь: тикет называет Ticket card-ы со строкой агента на пути стриминга. Строку `cardsKey` читает только
-  `buildEpicNodes`, когда решает, изменились ли входы Epic-а.
-- Без него: конец turn-а любой Session с привязанным Ticket-ом раскладывает заново все Epic-и Project-а (около 500 Ticket-ов
-  на fixture heavy-user), хотя изменилась одна карточка.
-- Требование: [Что строить, пункт 2](../issues/214-red-main-frame-budget-длинный-кадр-при-стриминге.md#что-строить)
-- Риски и пробелы test-ов: test `test/unit/ticket-agent-line-layout.test.tsx` считает, для каких Epic-ов вызван `elkKey`; до
-  правки он красный (4 из 5). Сколько времени это даёт на runner-е, test не меряет: замер на Mac — 5.3 ms → 0.59 ms. Рамки
-  других Epic-ов всё равно сдвигаются, если рамка выше в колонке стала ниже: это раскладка колонки, PR её не трогает.
+- Что делает: начинает и останавливает запись кадров в окне через `inWindow` — в spec-е это `cdpEvaluate`, команда
+  `Runtime.evaluate` DevTools-сессии окна, вокруг которой trace Playwright DOM не снимает. Остановка идёт и тогда, когда
+  ожидание упало.
+- Почему здесь: тикет называет `test/e2e/frame-budget.spec.ts` и `test/e2e/frame-budget.ts`; что снимки trace-а попадали в
+  окно, записано в review PR #2740, раунд 1. `playwright*.config.ts` — путь проверки, а `test/e2e/helpers.ts` вне следа,
+  поэтому trace со снимками остаётся, а измерение уходит от него.
+- Без него: снимок DOM после вызова старта и перед вызовом остановки (100–140 ms на fixture heavy-user) лежит внутри
+  измеряемого окна, и test краснеет от собственной работы.
+- Требование: [Что строить, пункт 1](../issues/214-red-main-frame-budget-длинный-кадр-при-стриминге.md#что-строить)
+- Риски и пробелы test-ов: unit test в `test/unit/frame-budget.test.ts` проверяет, что от старта до остановки идут только
+  `Runtime.evaluate`, что кадры между ними взяты, и остановку при упавшем ожидании. Что e2e не зовёт `window.evaluate`
+  внутри части, unit test не видит — это видно по spec-у (следующий шаг).
 
-## 3. Что JavaScript окна делал в медленном кадре
+## 3. Ожидание конца turn-а — тоже через сессию
 
-Code: `test/e2e/frame-budget.ts:408-424` · key lines: 411,413,423
+Code: `test/e2e/frame-budget.spec.ts:404-409` · key lines: 408
 
 ```ts
-  for (let index = 0; index < samples.length; index++) {
-    at += deltas[index] ?? 0
-    const atMs = seen.startAt + (at - profile.startTime) / 1000
-    if (atMs <= frame.startAt || atMs > frame.endAt) continue
-    // The sample stands for the time until the next one; the last one for one interval.
-    const ms = (deltas[index + 1] ?? PROFILE_SAMPLE_US) / 1000
-    const node = byId.get(samples[index]!)
-    if (node === undefined) continue
-    sampled += ms
-    const name = functionLabel(node.callFrame, seen.source)
-    self.set(name, (self.get(name) ?? 0) + ms)
-    // The outermost frame of worfy's code on the sample's stack: what started this work.
+    const card = window.locator(`[data-testid="ticket-node"][data-epic="${shipped.epic}"][data-ticket="${shipped.num}"]`)
+    await expect(card.getByTestId('ticket-agent-line')).toBeVisible({ timeout: ms(30_000) })
+    console.info(`[frames] on screen at the shipped Ticket: ${await window.getByTestId('ticket-node').count()} Ticket cards, ${await window.getByTestId('session-node-line').count()} Session Node lines`)
+    await measurePart('ticket', async () => {
+      await waitInWindow(cdp.inWindow, 'globalThis.__worfyStream?.done === true', { pollMs: 100, timeoutMs: ms(120_000) })
+    })
+```
+
+- Что делает: часть `ticket` ждёт конца turn-а опросом раз в 100 ms через ту же сессию, а не `waitForFunction` с тем же
+  интервалом и тем же пределом 120 s.
+- Почему здесь: снимок после `waitForFunction(done)` и был кадром 233.7 ms, на котором упал retry (review PR #2740, раунд 1).
+- Без него: снимок DOM на 136 ms приходится ровно на конец turn-а, внутри измеряемого окна.
+- Требование: [Что строить, пункт 1](../issues/214-red-main-frame-budget-длинный-кадр-при-стриминге.md#что-строить)
+- Риски и пробелы test-ов: e2e локально не запускался (запрет брифа); что новый run не даёт снимков в окне, покажет CI.
+
+## 4. Начало profile-а — между двумя чтениями той же сессии
+
+Code: `test/e2e/frame-budget.ts:430-436` · key lines: 432,433,434
+
+```ts
+export async function startProfileAt(send: CdpSend): Promise<{ startAt: number; withinMs: number }> {
+  const inWindow = cdpEvaluate(send)
+  const before = await inWindow<number>(EPOCH_NOW)
+  await send('Profiler.start')
+  const after = await inWindow<number>(EPOCH_NOW)
+  return { startAt: (before + after) / 2, withinMs: (after - before) / 2 }
+}
+```
+
+- Что делает: читает время окна прямо до и прямо после `Profiler.start`, без других вызовов между ними, и кладёт начало
+  profile-а на середину.
+- Почему здесь: review PR #2740 (раунд 1, пункт 2) нашёл сдвиг +250…+280 ms при чтении через `window.evaluate`.
+- Без него: строки `js over …` и `React renders …` говорят о работе соседнего кадра.
+- Требование: [Итог, четвёртый раунд](../issues/214-red-main-frame-budget-длинный-кадр-при-стриминге.md#четвёртый-раунд-2026-12-06-первый-cpu-profile-красного-retry)
+- Риски и пробелы test-ов: unit test проверяет порядок `Runtime.evaluate`, `Profiler.start`, `Runtime.evaluate` и середину.
+  Время самого старта profile-а внутри этого промежутка не известно точнее, чем половина промежутка.
+
+## 5. Компонент сэмпла — кадр стека прямо над вызовом React-а
+
+Code: `test/e2e/frame-budget.ts:549-568` · key lines: 551,555,556,557,558,567
+
+```ts
     let entry: ProfileFrame | undefined
+    // The innermost component (or effect) on the stack: the frame right above React's call of it.
+    let component: { frame: ProfileFrame; into: Map<string, number> } | undefined
     for (let id: number | undefined = node.id; id !== undefined; id = parentOf.get(id)) {
       const frameOf = byId.get(id)?.callFrame
       if (frameOf !== undefined && seen.ownCode(frameOf.url)) entry = frameOf
+      const caller = byId.get(parentOf.get(id) ?? -1)?.callFrame.functionName
+      if (component === undefined && frameOf !== undefined && caller !== undefined) {
+        if (REACT_RENDERS.has(caller)) component = { frame: frameOf, into: renders }
+        else if (REACT_EFFECTS.has(caller)) component = { frame: frameOf, into: effects }
+      }
+    }
+    if (entry !== undefined) {
+      const entryName = functionLabel(entry, seen.source)
+      entries.set(entryName, (entries.get(entryName) ?? 0) + ms)
+    }
+    if (component !== undefined) {
+      const componentName = functionLabel(component.frame, seen.source)
+      component.into.set(componentName, (component.into.get(componentName) ?? 0) + ms)
     }
 ```
 
-- Что делает: каждый сэмпл CPU profile-а окна переводится на время эпохи и, если он внутри медленного кадра, считается
-  за время до следующего сэмпла. Время копится по функции, в которой сэмпл стоял (сюда же попадают `(idle)`,
-  `(garbage collector)` и `(program)`), и по внешней функции кода renderer-а на его стеке — тому, что запустило работу.
-  Строка медленного кадра получает часть `js over <N> ms sampled: …; entries of worfy's code: …`.
-- Почему здесь: тикет (пункт 1) велит добавить в test запись, если причину не видно из того, что он уже пишет. Long
-  animation frame-ы не называют script в кадрах конца turn-а, а CPU процессов говорит только, что renderer занят.
-- Без него: следующий красный run опять покажет «renderer занят, script-а нет», и причину снова придётся угадывать.
+- Что делает: кладёт время сэмпла на компонент, который вызвал `renderWithHooks` или `renderWithHooksAgain`, либо на effect
+  под `commitHookEffectListMount` или `commitHookEffectListUnmount`; строка кадра получает `React renders: …; React effects: …`.
+- Почему здесь: тикет называет `test/e2e/frame-budget.ts`; `jsIn` уже обходит стек каждого сэмпла ради входа.
+- Без него: строка называет функции React и не говорит, какой компонент рисуется.
 - Требование: [Что строить, пункт 1](../issues/214-red-main-frame-budget-длинный-кадр-при-стриминге.md#что-строить)
-- Риски и пробелы test-ов: unit test-ы держат подсчёт на собранном вручную profile-е; мутанты (самая внутренняя функция
-  вместо внешней, вес сэмпла по времени до него, сэмплы вне кадра) красные. Что Playwright даёт сессию DevTools окну
-  Electron на runner-е и сколько стоит сэмпл раз в 1 ms, локально не проверено: e2e идёт только в CI. Без сессии test печатает
-  `[frames] js profile: not recorded (…)` и судит кадры как раньше. React собран в тот же bundle: у работы, которую
-  планирует его scheduler (`performWorkUntilDeadline`), входом будет функция React, а не код worfy.
+- Риски и пробелы test-ов: unit test строит profile со стеками render, effect, effect очистки и вложенного render-а. Если
+  React переименует эти функции, строка скажет `none`.
 
-## 4. Profile — только на retry, на время streaming run-а
+## 6. Что сознательно не меняли
 
-Code: `test/e2e/frame-budget.spec.ts:389-392` · key lines: 391,392
+Бюджет 200 ms, судья кадров, ожидания и timeout-ы test-а. `playwright*.config.ts` (путь проверки) и `test/e2e/helpers.ts`
+(вне следа): trace со снимками остаётся для отладки, измерение просто уходит от его вызовов. Код приложения: кадры
+отрисовки вне JavaScript (248.3 и 254.2 ms в попытке 1) PR не трогает, их причина не названа.
 
-```ts
-    await app.evaluate(watchCpuInMain, CPU_SAMPLE_MS)
-    // Only a retry samples the renderer (profilesAttempt): the first attempt is measured as the empty Canvas was, clean.
-    if (profilesAttempt(test.info().retry)) stopProfile = await profileWindow(window)
-    else console.info('[frames] js profile: not on the first attempt; a retry records it')
-```
+## 7. Как проверено
 
-- Что делает: profile запускается только на retry (`profilesAttempt` в `test/e2e/frame-budget.ts`: `retry > 0`). Первая
-  попытка меряет кадры без него. `profileWindow` открывает сессию DevTools окна и запускает profile с сэмплом раз в 1 ms;
-  его начало кладётся посередине между временем окна до и после `Profiler.start`, погрешность печатается. Остановка — после
-  трёх частей run-а, ещё раз в `finally`, и сразу, если после старта что-то упало.
-- Почему здесь: review PR #2716, раунд 1: сэмпл раз в 1 ms шёл внутри измеряемой части каждой попытки, а пустой Canvas
-  меряется без него, и цену сэмплов никто не мерил. CI делает retry только после красной попытки.
-- Без него: profile на первой попытке сам может добавить кадрам время внутри бюджета 200 ms.
-- Требование: [Что строить, пункт 1](../issues/214-red-main-frame-budget-длинный-кадр-при-стриминге.md#что-строить)
-- Риски и пробелы test-ов: решение держит unit test `profilesAttempt`, мутант `retry >= 0` красный. Кадры retry с
-  profile-ом могут быть чуть длиннее, чем без него. Бюджет 200 ms, судья кадров и timeout-ы test-а не менялись.
-
-## 5. Что сознательно не меняли
-
-Бюджет 200 ms, `judgeFrames` и `test.setTimeout`; записи в `test/perf/known/frames/` нет. Другие кандидаты конца turn-а —
-полный ответ `claudeHome.watchSubagents`, `ledger.read` по смене `costUsd`, проход Canvas-а по всем Node-ам на новый массив
-любого источника — в «Итог» тикета названы, но не тронуты: их цену покажет строка `js …` следующего красного run-а.
-
-## 6. Как проверено
-
-- `node scripts/vitest-electron.mjs test/unit/ticket-agent-line-layout.test.tsx` — exit 1 до правки (4 из 5), exit 0 после.
-- `node scripts/vitest-electron.mjs test/unit/frame-budget.test.ts test/unit/ticket-agent-line-layout.test.tsx` — exit 0.
-- 26 test-файлов модулей `sources/epics.ts` и `test/e2e/frame-budget.ts` — exit 0; `pnpm typecheck` и `pnpm lint` — exit 0.
-- Мутанты (8) красные. Test `frame-budget` локально не запускался: e2e идёт только в CI.
+- `node scripts/vitest-electron.mjs test/unit/frame-budget.test.ts` — exit 0, 53 test-а; с каждым из пяти мутантов — exit 1.
+- `pnpm typecheck`, `pnpm lint`, `gate fast` — exit 0.
 
 ## Проверить себя
 
-1. Почему конец turn-а одной Session раскладывал заново все Epic-и, хотя изменилась одна карточка?
-   Answer: строка входов каждого Epic-а включала записи по Ticket-ам всего Project-а, так что пропавшая строка агента меняла
-   ключ у всех Epic-ов; теперь `ofEpic` оставляет в ключе только Ticket-ы этого Epic-а.
-   Lines: `src/renderer/canvas/sources/epics.ts:435-453`
-2. Почему вход работы — самая внешняя функция кода renderer-а на стеке, а не та, в которой стоял сэмпл?
-   Answer: функция сэмпла — чаще всего внутренности React или сборки; внешняя функция renderer-а — это listener IPC, callback
-   rAF или таймер, который эту работу начал, и по нему видно, какое событие конца turn-а её запустило.
-   Lines: `test/e2e/frame-budget.ts:421-423`
-3. Почему каждый сэмпл весит время до следующего, а не до предыдущего?
-   Answer: сэмпл говорит, что поток был в этой функции с этого момента; время до следующего сэмпла он и представляет, а
-   время до предыдущего принадлежит прошлому сэмплу.
-   Lines: `test/e2e/frame-budget.ts:412-413`
+1. Почему запись кадров идёт через `Runtime.evaluate` сессии DevTools, а не через `window.evaluate`?
+   Answer: trace приложения снимает весь DOM вокруг `window.evaluate` и `waitForFunction`; снимок после старта и перед
+   остановкой ложился внутрь измеряемого окна, а вокруг команды DevTools-сессии trace ничего не снимает.
+   Lines: `test/e2e/frame-budget.ts:412-414`
+2. Почему ожидание конца turn-а тоже пришлось заменить?
+   Answer: снимок после `waitForFunction(done)` приходился ровно на конец turn-а, внутрь последней части, и был кадром
+   233.7 ms, на котором упал retry.
+   Lines: `test/e2e/frame-budget.spec.ts:407-408`
+3. Почему между двумя чтениями времени вокруг `Profiler.start` не должно быть других вызовов?
+   Answer: начало profile-а кладётся на середину промежутка; любой вызов между чтениями (тем более со снимком DOM) раздувает
+   промежуток и сдвигает profile относительно кадров.
+   Lines: `test/e2e/frame-budget.ts:432-435`
 
-## 7. Что нашёл review и что осталось
+## 8. Что нашёл review и что осталось
 
-> VERIFIED
+> VERIFIED: NARROW round 2 — the frame recorder and the turn-end wait go through the window's own DevTools session, so Playwright's trace takes no DOM snapshot inside a measured window; the profile is aligned on Profiler.start
 >
-> Narrow round 2 of worfy-polish/214 (branch worfy-polish/214-turn-end) on head 0c56685c5530882c48b54efa46c2d9b6858e1887. Lens: perf. In round 1 the correctness lens gave VERIFIED.
-> - Round 1 finding closed. The CPU profile starts only on a retry: `test/e2e/frame-budget.spec.ts:391` calls `profilesAttempt(test.info().retry)` (`test/e2e/frame-budget.ts:319`, `retry > 0`). The first attempt opens no CDP session; the only `newCDPSession` is in `profileWindow` (`:188`). The mutant `retry >= 0` is red.
-> - If the profile start fails, the catch now stops the profile and detaches (`frame-budget.spec.ts:214-215`).
-> - «Итог» now says the fix saves JS work, not React redraws, and that React scheduler entries show as React functions. `test/unit/ticket-agent-line-layout.test.tsx:86-93` checks identity with `toBe`.
-> - Noted (low): with `retries: CI_RETRIES` the retry that records the profile is the deciding attempt. «Итог» says so.
+> Head f5cbff2a6, narrow re-review of round 1 (REJECTED: the failing 233.7 ms frame was the trace's DOM snapshot inside the measured window; the profile was aligned ~+260 ms off). This PR is the fix forward of the red main.
 >
-> This PR does not fix the frames over 200 ms, and ticket 214 stays open: its cause is not yet proven. After the land, 214 is re-blocked until a red run with a `js …` profile line names the functions.
+> Fixed:
+> 1. Inside the measured windows only DevTools-session commands and the main-process app.evaluate remain; in playwright-core 1.63.0 CDPSession.send and ElectronApplication.evaluateExpression take no snapshot (coreBundle.js:4324, :4120), and _captureSnapshot returns at once for a call with no page (:25875). screenshot, dblclick and expect are outside the windows. returnByValue and awaitPromise are passed right; exceptionDetails becomes a thrown error; the wait keeps 100 ms polls and ms(120_000) and throws on failure. Only fixed strings and JSON.stringify(SLOW_FRAME_MS) are evaluated.
+> 2. startAt is the middle of the reads right before and after Profiler.start, error half their difference — correct.
+> Budget, expectations and timeouts are unchanged. The «Итог» numbers match both red logs (254.2, 248.3, 233.6, 147.8, 235.2, 229.6, 216.3, 214.8 ms); the snapshot match on the rerun is stated as a hypothesis; the 254.2/248.3 ms frames of attempt 1 (render outside JS) and the 216.3 ms frame with turn-end events stay open.
 >
-> Commands: `node scripts/vitest-electron.mjs test/unit/frame-budget.test.ts test/unit/ticket-agent-line-layout.test.tsx` exit 0 (53 tests); the mutant: exit 1.
+> Low (not blocking):
+> - test/e2e/frame-budget.spec.ts:131 — the DevTools session (cdpOf) is no longer detached; launched.close() ends it with the app. Fix: detach in finally.
+> - test/e2e/frame-budget.ts:357 — dropping `await sleep(pollMs)` survives (unit tests pass pollMs: 0); and Runtime.evaluate has no timeout of its own — a hung renderer now meets the 300 s test timeout with another message instead of waitForFunction's 120 s.
 >
-> Review depth: medium — ticket header
-> Review tokens: 108431
+> Commands: vitest frame-budget.test.ts 53 passed EXIT=0; pnpm typecheck EXIT=0; pnpm lint EXIT=0; mutants: no throw on exceptionDetails — killed; no stop on a failed wait — killed; no sleep(pollMs) — survives. Not verified: the e2e itself (CI on the head proves it).
+>
+> Review depth: medium — ticket header (narrow round 2)
+> Review tokens: 100 902
 
-Code: `test/e2e/frame-budget.spec.ts:391-391` · key lines: 391
+Code: `test/e2e/frame-budget.spec.ts:131-131` · key lines: 131
 
 ```ts
-    if (profilesAttempt(test.info().retry)) stopProfile = await profileWindow(window)
+async function cdpOf(window: Page): Promise<WindowCdp> {
 ```
 
-Code: `test/e2e/frame-budget.ts:319-319` · key lines: 319
+Code: `test/e2e/frame-budget.ts:357-357` · key lines: 357
 
 ```ts
-export const profilesAttempt = (retry: number): boolean => retry > 0
-```
-
-Code: `test/unit/ticket-agent-line-layout.test.tsx:86-93` · key lines: 86
-
-```tsx
-    // The same objects, as before this ticket too (polish 152 kept the Nodes of a frame laid out alike): what the change
-    // saves is the work of laying b and c out, not a redraw of their cards.
-    for (const epic of ['b', 'c']) {
-      const before = ids(during, epic)
-      const after = ids(ended, epic)
-      expect(after).toHaveLength(before.length)
-      after.forEach((node, index) => expect(node).toBe(before[index]))
-    }
+  sleep: (ms: number) => Promise<void> = (ms) => new Promise((done) => setTimeout(done, ms)),
 ```

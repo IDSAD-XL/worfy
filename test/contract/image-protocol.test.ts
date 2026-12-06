@@ -234,15 +234,17 @@ describe('worfy-image:// serves nothing else', () => {
   })
 
   it('parses only an address of one file name', () => {
-    expect(parseImageUrl(url(NAME))).toEqual({ host: ATTACHMENT_IMAGES_STORE, name: NAME, commit: null })
-    expect(parseImageUrl(url('a%20b.png'))).toEqual({ host: ATTACHMENT_IMAGES_STORE, name: 'a b.png', commit: null })
+    expect(parseImageUrl(url(NAME))).toEqual({ host: ATTACHMENT_IMAGES_STORE, name: NAME, commit: null, width: null })
+    expect(parseImageUrl(url('a%20b.png'))).toEqual({ host: ATTACHMENT_IMAGES_STORE, name: 'a b.png', commit: null, width: null })
+    // A tile's copy no wider than the width (worfy-polish ticket 225).
+    expect(parseImageUrl(`${url(NAME)}?width=480`)).toEqual({ host: ATTACHMENT_IMAGES_STORE, name: NAME, commit: null, width: 480 })
     expect(parseImageUrl('not a url')).toBeNull()
     expect(parseImageUrl(url(`a/${NAME}`))).toBeNull()
   })
 
   it('reads the commit of an address (worfy-results ticket 04): one full SHA, nothing else', async () => {
     const commit = 'c'.repeat(40)
-    expect(parseImageUrl(`${url(NAME)}?commit=${commit}`)).toEqual({ host: ATTACHMENT_IMAGES_STORE, name: NAME, commit })
+    expect(parseImageUrl(`${url(NAME)}?commit=${commit}`)).toEqual({ host: ATTACHMENT_IMAGES_STORE, name: NAME, commit, width: null })
     expect(parseImageUrl(`${url(NAME)}?commit=${'d'.repeat(64)}`)?.commit).toBe('d'.repeat(64))
     // 41 to 63 hex digits are no full SHA: git would read them as a ref name.
     for (const bad of ['HEAD', 'c'.repeat(39), 'c'.repeat(41), 'c'.repeat(63), 'c'.repeat(65), 'C'.repeat(40), `${commit}^`, '']) expect(parseImageUrl(`${url(NAME)}?commit=${encodeURIComponent(bad)}`)).toBeNull()
@@ -335,12 +337,13 @@ describe('the schemes of the app', () => {
     ])
   })
 
-  it('the window loads images from worfy-image: and itself only, media from worfy-image: only', async () => {
+  it('the window loads images from worfy-image:, itself and object URLs (blob:) only, media from worfy-image: only', async () => {
     const { readFileSync } = await import('node:fs')
     const html = readFileSync(join(import.meta.dirname, '..', '..', 'src', 'renderer', 'index.html'), 'utf8')
     const csp = /http-equiv="Content-Security-Policy" content="([^"]*)"/.exec(html)?.[1] ?? ''
-    expect(csp.split('; ')).toContain("img-src 'self' worfy-image:")
-    expect(csp).not.toMatch(/img-src[^;]*(data:|blob:|https?:)/)
+    // blob:: the thumbnails of images attached in the input field, object URLs of their bytes (worfy-polish ticket 223).
+    expect(csp.split('; ')).toContain("img-src 'self' worfy-image: blob:")
+    expect(csp).not.toMatch(/img-src[^;]*(data:|https?:)/)
     // A clip of the Evidence matrix (worfy-evidence ticket 12): without media-src a <video> loads nothing.
     expect(csp.split('; ')).toContain('media-src worfy-image:')
   })
