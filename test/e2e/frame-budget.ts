@@ -318,6 +318,123 @@ export const PROFILE_SAMPLE_US = 1000
  */
 export const profilesAttempt = (retry: number): boolean => retry > 0
 
+// The measure itself must not make frames. Playwright's trace of the app (test/e2e/helpers.ts, `snapshots: true`) takes
+// a snapshot of the whole DOM before and after each `window.evaluate`, `waitForFunction` and `screenshot`: 100–140 ms of
+// the window's thread on the heavy-user fixture. In the retry of push run 47646074824 the snapshot after
+// `waitForFunction(done)` was the 233.7 ms frame that failed the test, and the one before the recorder's stop the next
+// slow frame (review of PR #2740, round 1). A command of the window's own DevTools session gets no snapshot. So the
+// recorder starts, waits and stops only through `cdpEvaluate`, and the profile's start is read the same way.
+
+/** A command of the window's DevTools session (Playwright's `CDPSession.send`, whose trace takes no DOM snapshot). */
+export type CdpSend = (method: string, params?: Record<string, unknown>) => Promise<unknown>
+
+/** An expression run in the window, answering its value. */
+export type InWindow = <T>(expression: string) => Promise<T>
+
+/** Runs an expression in the window over its DevTools session (`Runtime.evaluate`); an exception in it rejects. */
+export function cdpEvaluate(send: CdpSend): InWindow {
+  return async <T>(expression: string): Promise<T> => {
+    const answer = (await send('Runtime.evaluate', { expression, returnByValue: true, awaitPromise: true })) as {
+      result?: { value?: unknown }
+      exceptionDetails?: { text?: string; exception?: { description?: string } }
+    }
+    if (answer.exceptionDetails !== undefined) throw new Error(`in the window: ${answer.exceptionDetails.exception?.description ?? answer.exceptionDetails.text ?? 'an exception'}`)
+    return answer.result?.value as T
+  }
+}
+
+/** `fn` called with `arg` in the window, as an expression: its code goes over as `window.evaluate` sends it, by its text. */
+export const callIn = (fn: (arg: never) => unknown, arg?: unknown): string => `(${fn.toString()})(${arg === undefined ? '' : JSON.stringify(arg)})`
+
+/** The window's epoch time in milliseconds, as an expression. */
+export const EPOCH_NOW = 'performance.timeOrigin + performance.now()'
+
+/** Waits until `expression` is true in the window, asking every `pollMs`; rejects after `timeoutMs`. */
+export async function waitInWindow(
+  inWindow: InWindow,
+  expression: string,
+  { pollMs, timeoutMs }: { pollMs: number; timeoutMs: number },
+  sleep: (ms: number) => Promise<void> = (ms) => new Promise((done) => setTimeout(done, ms)),
+): Promise<void> {
+  const deadline = Date.now() + timeoutMs
+  for (;;) {
+    if ((await inWindow<boolean>(expression)) === true) return
+    if (Date.now() >= deadline) throw new Error(`the window did not reach \`${expression}\` in ${timeoutMs} ms`)
+    await sleep(pollMs)
+  }
+}
+
+/** The frames a recorder took: the intervals between the window's animation frames, and those from `slowMs` on. */
+export interface FramesTaken {
+  intervals: number[]
+  slow: Omit<SlowFrame, 'part'>[]
+}
+
+type FramesPage = {
+  requestAnimationFrame(callback: (now: number) => void): number
+  performance: { timeOrigin: number; now(): number }
+  __worfyFrames?: FramesTaken & { on: boolean }
+}
+
+/** In the window: starts taking the interval between each two animation frames, and the frames from `slowMs` on with their epoch times. */
+export function startFramesInWindow(slowMs: number): void {
+  const page = globalThis as unknown as FramesPage
+  const state = { intervals: [] as number[], slow: [] as Omit<SlowFrame, 'part'>[], on: true }
+  page.__worfyFrames = state
+  let last: number | undefined
+  const tick = (now: number): void => {
+    if (!state.on) return
+    if (last !== undefined) {
+      state.intervals.push(now - last)
+      const origin = page.performance.timeOrigin
+      if (now - last >= slowMs) state.slow.push({ startAt: origin + last, endAt: origin + now, ms: now - last })
+    }
+    last = now
+    page.requestAnimationFrame(tick)
+  }
+  page.requestAnimationFrame(tick)
+}
+
+/** In the window: stops the frames startFramesInWindow takes and answers them. */
+export function stopFramesInWindow(): FramesTaken {
+  const state = (globalThis as unknown as FramesPage).__worfyFrames
+  if (state === undefined) return { intervals: [], slow: [] }
+  state.on = false
+  return { intervals: state.intervals, slow: state.slow }
+}
+
+/**
+ * The window's frames while `during` runs, and how long it ran. Started and stopped through `inWindow` (cdpEvaluate),
+ * so no trace snapshot of a call of the measure falls inside it; stopped also when `during` fails, so no rAF loop
+ * outlives the measure.
+ */
+export async function recordFramesIn(inWindow: InWindow, slowMs: number, during: () => Promise<void>, now: () => number = Date.now): Promise<FramesTaken & { durationMs: number }> {
+  await inWindow<void>(callIn(startFramesInWindow, slowMs))
+  const started = now()
+  const stop = (): Promise<FramesTaken> => inWindow<FramesTaken>(callIn(stopFramesInWindow))
+  try {
+    await during()
+  } catch (error) {
+    await stop().catch(() => undefined)
+    throw error
+  }
+  const { intervals, slow } = await stop()
+  return { intervals, slow, durationMs: now() - started }
+}
+
+/**
+ * Starts the window's CPU profile and puts its start on the epoch: the window's time read over the same DevTools
+ * session right before and right after `Profiler.start`, with no other call between them. `startAt` is the middle,
+ * known within `withinMs` either side.
+ */
+export async function startProfileAt(send: CdpSend): Promise<{ startAt: number; withinMs: number }> {
+  const inWindow = cdpEvaluate(send)
+  const before = await inWindow<number>(EPOCH_NOW)
+  await send('Profiler.start')
+  const after = await inWindow<number>(EPOCH_NOW)
+  return { startAt: (before + after) / 2, withinMs: (after - before) / 2 }
+}
+
 /** A V8 CPU profile as the Profiler domain's `Profiler.stop` answers it: the fields read here. */
 export interface CpuProfile {
   nodes: readonly { id: number; callFrame: { functionName: string; url: string; lineNumber: number; columnNumber: number }; children?: readonly number[] }[]
