@@ -1,7 +1,8 @@
 # 228 — Копии картинок для плиток вне main: Windows, Linux и `.jpeg`
 
 Type: task
-Status: open
+Status: claimed 2026-12-06T22:32Z
+Branch: worfy-polish/228
 Blocked by: 227
 Source: review PR #2749 (worfy-polish 227), 2026-12-06, verdict `2749-r1`: пункт 2 «Готово, когда» Ticket-а 227 выполнен
 только для PNG на macOS.

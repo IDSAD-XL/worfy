@@ -504,8 +504,10 @@ title, Ticket, PR, Session and a prototype's topic; each Result says its Ticket,
 older" adds the next 300; a tile loads its picture only once it is near the view of the list, and drops it again once
 it is more than 1500 px of the list away, so a long scroll keeps only the pictures around the view. A tile shows a copy
 of its screenshot no wider than 480 pixels — a `.png`, `.jpg`, `.jpeg`, `.gif` or `.webp` alike — which worfy makes once
-per file, as a JPEG (a PNG when the picture has transparent pixels); on macOS the system's Quick Look scales a PNG
-outside the app's main process, so a new tile does not hold the app while it decodes a large screenshot. Opened, the
+per file, as a JPEG (a PNG when the picture has transparent pixels). The copy is made outside the app's main process,
+so a new tile does not hold the app while it decodes a large screenshot: on macOS the system's Quick Look scales a PNG,
+and a hidden page of worfy's own — no window, no network, given only the picture's bytes — scales every other picture,
+and on Windows and Linux every one. A copy neither of them makes within 2 seconds the main process makes itself. Opened, the
 screenshot is the whole one. A Result opens there as from a tile; a
 Card's details open inside the Library, with "← Library" back. A tile opens a Card's
 details in place of the sections (its picture, when it changed, Open on Canvas), a screenshot over the window, a clip
