@@ -104,3 +104,30 @@ SHA commit-а (12 знаков). Решение и команды обновле
   (`Status: open`, ветки нет). По тексту Ticket-а шаг добавляется после merge Ticket-а 02, rebase на `main`;
   `.github/workflows/ci.yml` в этом PR не меняется. Пункт 3 «Готово, когда» открыт до того.
 - Пункт 2 «Готово, когда» («ADR влит») станет верным с merge этого PR.
+
+### Второй PR: установка через manifest в корне в CI job-е (пункт 3), 2026-12-06
+
+Job `harness-standalone` из Ticket-а 02 влит, но ставил plugin через `harness/.claude-plugin`: шаг вызывает
+`check.sh harness "$WORK"`, и `claude plugin marketplace add` получает папку `harness/`, а не корень.
+
+- **Выбор — передать скрипту корень, а не второй шаг.** `check.sh` принимает «папку marketplace»: корень репозитория
+  (manifest `.claude-plugin/marketplace.json`, plugin `worfy` → `./harness`) или сам `harness/`. Папку без
+  `.claude-plugin/marketplace.json` скрипт отвергает с понятной строкой. Второй шаг значил бы вторую установку,
+  второй проект и второй gate fast в том же job-е (минуты на трёх ОС) ради проверки, которую даёт замена одного
+  аргумента; путь через `harness/` остаётся в обычном `pnpm test` — случай `harness/` в
+  `test/contract/harness-standalone.test.ts` (со stand-in `claude`).
+- **Test.** В `test/contract/harness-standalone.test.ts` stand-in `claude` теперь идёт по полю `source` записи
+  `worfy` (как Claude Code), зелёный случай идёт и через корень, и через `harness/`; два новых красных случая —
+  папка без manifest-а и manifest с `"source": "./"`. Новый случай с бинарём Claude Code из пакета SDK, без сети
+  (proxy на закрытый порт), гоняет `check.sh` с корнем репозитория, как job: exit 0, `[gate] green (fast)`, строка
+  `demo 0/1`; в `known_marketplaces.json` marketplace — корень репозитория, установленная копия — `harness/`
+  (есть `hooks/gate.mjs`, нет `harness/` и `src/`).
+- **Строку в `.github/workflows/ci.yml` этот PR не меняет: guard hook её не дал.** Ветка
+  `worfy-harness-standalone/01-ci-root` не по шаблону `<epic>/<NN>`, а ветка `worfy-harness-standalone/01` занята
+  worktree-ем прошлого PR. Нужная правка — шаг «Install the plugin, connect the practice project, run gate fast and
+  epic-status»: `check.sh harness "$WORK"` → `check.sh . "$WORK"`, и та же строка в ожидании
+  `test/contract/ci-workflow.test.ts` (`runs('harness-standalone')`). Пункт 3 «Готово, когда» открыт до этой правки
+  и зелёного job-а на Linux, macOS и Windows.
+- Mutant-ы, оба красные: проверка manifest-а в `check.sh` снята (`|| true`) — красный случай «папка без
+  manifest-а»; `marketplace add "$SOURCE/harness"` вместо корня — красный случай с бинарём SDK (marketplace не
+  корень).
