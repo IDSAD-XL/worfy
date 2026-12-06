@@ -1,7 +1,9 @@
 # 225 — Library подвисает при прокрутке
 
 Type: bug
-Status: done 2026-12-06T19:17Z
+Status: blocked 2026-12-06T19:54Z
+Blocked reason: the code of #2734 was reverted by #2752 (main red: frame-budget part library had 215-833 ms GC frames); it comes back together with the fix of ticket 229 in PR #2751
+Waits: agent
 PR: #2734
 Branch: worfy-polish/225
 Blocked by: —
