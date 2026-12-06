@@ -496,7 +496,8 @@ first frame with ▶. A Card and a prototype show a drawn tile, the icon of thei
 pictures are taken. When nothing with a picture came in the last 7 days, no tiles show: the heading with "View all"
 stays, and so does the line of Code stories. Under the tiles, "N Code stories since yesterday →" counts the Code stories
 from the start of yesterday, and is gone when there are none. "View all" opens the Library with every kind; the line
-opens it on Code stories only; the Command palette's "Library" opens it from any view, the Canvas too. The Library is a
+opens it on Code stories only; the Command palette's "Library" and View ▸ Library of the app menu (⇧⌘L, Ctrl+Shift+L on
+Windows) open it from any view, the Canvas too. The Library is a
 layer over the window, Esc closes it: the Results by day, the tiles of a day on top and its Code stories as rows under
 them (title, PR, Ticket); a filter (All, Cards, Prototypes, Screenshots — clips too —, Code stories) and a search by
 title, Ticket, PR, Session and a prototype's topic; each Result says its Ticket, PR and Session. It shows the 300 newest first, and "Show

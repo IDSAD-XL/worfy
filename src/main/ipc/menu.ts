@@ -23,7 +23,7 @@
 // when the page becomes ready for their kind, so a held `toggleSidebar` may arrive after a
 // `settings` chosen later, when the page said it follows `settings` first.
 import { clientOf, onNewDocument, type NavigatingClient } from '../clients'
-import { menuCommand, menuReady, type MenuCommand } from '../../shared/ipc/menu'
+import { menuCommand, menuLibrary, menuReady, type MenuCommand } from '../../shared/ipc/menu'
 import { defineHandler, emit, type HandlerModule } from './index'
 
 /** How long a command chosen before the page was ready may wait for it. */
@@ -42,7 +42,12 @@ interface TargetState {
   readonly ready: Set<MenuCommand>
   /** The commands chosen before the page followed them, oldest first, with the time they were chosen. */
   held: { command: MenuCommand; at: number }[]
+  /** Whether the page of the current document said it shows a Project (`menu.library`): View ▸ Library has one to open. */
+  showsProject: boolean
 }
+
+/** Called when a page tells main whether it shows a Project, and when a new document of a page drops what it said. */
+const projectListeners = new Set<() => void>()
 
 const states = new WeakMap<NavigatingClient, TargetState>()
 
@@ -50,12 +55,14 @@ const states = new WeakMap<NavigatingClient, TargetState>()
 function stateOf(target: NavigatingClient): TargetState {
   let state = states.get(target)
   if (state === undefined) {
-    const fresh: TargetState = { ready: new Set(), held: [] }
+    const fresh: TargetState = { ready: new Set(), held: [], showsProject: false }
     state = fresh
     states.set(target, fresh)
     onNewDocument(target, () => {
       fresh.ready.clear()
       fresh.held = []
+      fresh.showsProject = false
+      for (const listener of projectListeners) listener()
     })
   }
   return state
@@ -87,9 +94,26 @@ export function menuCommandReady(target: NavigatingClient, command: MenuCommand)
   }
 }
 
+/** Whether the page of `target` said it shows a Project; a destroyed window and a page that said nothing do not. */
+export function showsProject(target: NavigatingClient): boolean {
+  return !target.isDestroyed() && states.get(target)?.showsProject === true
+}
+
+/** Calls `listener` each time what a page says about its Project may have changed; returns the unsubscribe. */
+export function followShownProjects(listener: () => void): () => void {
+  projectListeners.add(listener)
+  return () => projectListeners.delete(listener)
+}
+
 export default [
   defineHandler(menuReady, (command, { event }) => {
     const target = clientOf(event)
     if (target !== undefined) menuCommandReady(target, command)
+  }),
+  defineHandler(menuLibrary, (shows, { event }) => {
+    const target = clientOf(event)
+    if (target === undefined || target.isDestroyed()) return
+    stateOf(target).showsProject = shows
+    for (const listener of projectListeners) listener()
   }),
 ] satisfies HandlerModule

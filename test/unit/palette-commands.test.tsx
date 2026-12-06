@@ -26,6 +26,7 @@ import { useGuide } from '../../src/renderer/guide/store'
 import { GUIDE_TOPICS, shownTopics } from '../../src/renderer/guide/registry'
 import { useShortcutsWindow } from '../../src/renderer/shortcuts/shortcuts-window'
 import { resetWorkTrack, runsTabOf, setRunsTab, useWorkTrack } from '../../src/renderer/work-track/store'
+import { closeLibrary, useLibrary } from '../../src/renderer/results/library-store'
 
 // The Run history screen is ticket 18's (flight-recorder/open.ts): the palette only asks it (worfy-flight-recorder/20).
 const openRunHistory = vi.hoisted(() => vi.fn<(projectId: string, run?: string, epic?: string) => Promise<void>>(() => Promise.resolve()))
@@ -473,6 +474,24 @@ describe('palette commands', () => {
       expect(useGuide.getState().open).toBe(false)
       useShortcutsWindow.setState({ open: false })
     })
+  })
+
+  it('has Library in the View group with a Project, also read-only, with its key as the detail: ⇧⌘L, Ctrl+Shift+L on Windows (worfy-polish/224)', async () => {
+    onTestFinished(() => {
+      closeLibrary()
+      delete document.documentElement.dataset.platform
+    })
+    for (const [platform, keys] of [['mac', '⇧⌘L'], ['windows', 'Ctrl+Shift+L']] as const) {
+      document.documentElement.dataset.platform = platform
+      const command = buildCommands(context({ readOnly: 'Mini gives this Machine read-only access' })).find((each) => each.id === 'library')
+      expect(command).toMatchObject({ group: 'View', title: 'Library', detail: keys })
+      expect(command?.readOnly).toBeUndefined()
+      expect(await command!.run()).toBeUndefined()
+      expect(useLibrary.getState().open).toEqual({ projectId: 'p1', filter: 'all' })
+      closeLibrary()
+    }
+    for (const query of ['library', 'code stories', 'screenshots']) expect(rankItems(buildCommands(context()), query).map((item) => item.id)).toContain('library')
+    expect(ids(context({ project: undefined }))).not.toContain('library')
   })
 
   it('has Settings… in the View group, with or without a Project, and running it opens the Settings window (worfy-ui/02)', async () => {
