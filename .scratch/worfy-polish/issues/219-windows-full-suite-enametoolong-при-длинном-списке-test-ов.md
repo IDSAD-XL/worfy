@@ -1,7 +1,8 @@
 # 219 — CI Windows: `spawn ENAMETOOLONG`, когда список затронутых test-ов почти весь набор
 
 Type: bug
-Status: open
+Status: claimed 2026-12-06T06:54Z
+Branch: worfy-polish/219
 Blocked by: —
 Source: CI run 47618127555 PR #2729 (worfy-polish 218), 2026-12-06: все три шарда `windows (n/3) / full-suite` упали
 до первого test-а с `Error: spawn ENAMETOOLONG`; land #2729 остановлен («not infra: no rerun»).
