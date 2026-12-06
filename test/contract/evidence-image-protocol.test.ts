@@ -552,7 +552,11 @@ describe('a tile shown again takes its picture from the window’s cache (worfy-
     const committed = vi.fn(async () => ({ bytes: new Uint8Array(PNG) }))
     const store = { dir: tickets, names: EVIDENCE_FILE_PATTERN, limit: EVIDENCE_FILE_LIMIT_BYTES, nested: true as const, media: true as const, committed }
     const url = pictureAtWidth(`${address('demo/evidence/12-shot.png')}?commit=${'a'.repeat(40)}`, TILE_PICTURE_WIDTH)
-    expect(await cacheOf(createImageHandler(() => store, { resize }), url)).toEqual([200, PICTURE_COPY_CACHE])
+    const handler = createImageHandler(() => store, { resize })
+    expect(await cacheOf(handler, url)).toEqual([200, PICTURE_COPY_CACHE])
+    // The second request is answered from main's kept copy, with the same header.
+    expect(await cacheOf(handler, url)).toEqual([200, PICTURE_COPY_CACHE])
+    expect(committed).toHaveBeenCalledTimes(1)
     // The store reads its folder whatever the commit: the bytes are the disk's, and only a version pins them.
     expect(await cacheOf(tiles(), url)).toEqual([200, 'no-store'])
   })
