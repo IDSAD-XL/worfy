@@ -78,12 +78,14 @@ contract test, 469635698 — панель Needs you). Сценарий расш�
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/frame-budget.test.ts test/unit/ticket-agent-line-layout.test.tsx` exit 0 (52 tests; FRAME_BUDGET, judgeFrames and test.setTimeout unchanged by the diff) · mac - · 84397dcf21180a730fbf53dfde1ed241c817de63
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/frame-budget.test.ts test/unit/ticket-agent-line-layout.test.tsx` exit 0 (53 tests; the profile only on a retry; FRAME_BUDGET, judgeFrames and test.setTimeout unchanged by the diff) · mac - · c311e35ca89690fa6c30d36ade7c0bcd99f8da68
   - evidence: review pass · PR #2716 · - - · 0c56685c5530882c48b54efa46c2d9b6858e1887
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/frame-budget.test.ts` exit 0 (49 tests; React renders and effects named in the slow frame line; FRAME_BUDGET, judgeFrames and test.setTimeout unchanged by the diff) · mac - · 73509bffb26f19ac8e46376edf227dd50ec02172
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0; `ci-ok` зелёный на head PR.
   - evidence: ci-check pass · https://github.com/IDSAD-XL/worfy/actions/runs/47537989955/job/145732627560 · ci - · 862aef219cb313976e15d40c884175489d71a564
   - evidence: gate pass · `gate fast` exit 0 · mac - · e8741465c872cfcd6d5c0615dbcca20330b01f55
   - evidence: ci-check pass · https://github.com/IDSAD-XL/worfy/actions/runs/47579246802/job/145863558513 · ci - · 7875d2417bf0ca49467580d1d3944dbc7bd3a743
   - evidence: test-run pass · `pnpm lint` exit 0, `pnpm typecheck` exit 0, 26 test files of the touched modules exit 0 (673 tests) · mac - · 84397dcf21180a730fbf53dfde1ed241c817de63
   - evidence: ci-check pass · https://github.com/IDSAD-XL/worfy/actions/runs/47586232406/job/145884958744 · ci - · 0c56685c5530882c48b54efa46c2d9b6858e1887
+  - evidence: gate pass · `gate fast` exit 0 · mac - · 73509bffb26f19ac8e46376edf227dd50ec02172
 
 ## Итог
 
@@ -290,8 +292,8 @@ promise). Listener-ы IPC Electron-а, с которых начинается п
 1. **Конец turn-а: работа React, поток JavaScript занят весь кадр.** Кадр retry 233.7 ms (12:04:38.595, сразу после двух
    событий `result`): `js over 235 ms sampled: (program) 60 ms, commitHostUpdate 18 ms, (anonymous) «(item) => item.height(…»
    10 ms, removeEventListener 10 ms, keepOutKey 10 ms, other 128 ms`; `(idle)` в первой пятёрке нет, то есть поток почти не
-   отдыхал. Вход 164 ms из 235 — `index-YpvLiJoi.js:10622:31`, это microtask React-а `processRootScheduleInMicrotask`
-   (react-dom): синхронная отрисовка. Так React рисует обновления из `useSyncExternalStore`, на котором стоят store-ы
+   отдыхал. Вход 164 ms из 235 — `index-YpvLiJoi.js:10622:31`, это microtask, который ставит `scheduleImmediateRootScheduleTask`
+   react-dom и который вызывает `processRootScheduleInMicrotask`: синхронная отрисовка. Так React рисует обновления из `useSyncExternalStore`, на котором стоят store-ы
    zustand и React Flow: без уступок потоку, одной задачей на каждое обновление. Long animation frame — blocking 11 ms, то
    есть задач много и каждая короче 50 ms. Следующий кадр 133.1 ms — то же (вход React 102 ms; `drag2.on` из d3-drag 11 ms,
    id маркеров рёбер React Flow 10 ms, `setState` zustand 9 ms, `buildSubagentTree` 8 ms). В попытке 1 в тот же момент
