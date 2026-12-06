@@ -335,8 +335,8 @@ sees, with their histories, under "Schedules run only on <name> while worfy is o
 ([Schedules](schedules.md)). A Schedule is made, edited, accepted, run now, resumed and deleted only on its own Machine:
 the window has no New schedule, Edit, Run now, Resume or Delete, and those channels are local. With Read only it only
 looks. With Full access a card has Pause, and the Schedule then reads "Paused from <name>", the name its own Machine
-knows the pausing one by; it is resumed only on its own Machine. A scheduled run's notification that has a Session goes to the Linked machines as that
-Session's note.
+knows the pausing one by; it is resumed only on its own Machine. A scheduled run's notification that has a Session
+goes to the Linked machines as that Session's note.
 
 #### Windows
 
