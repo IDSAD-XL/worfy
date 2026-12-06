@@ -22,6 +22,7 @@ import {
   NOISE_WINDOWS,
   onTimeMs,
   PROFILE_SAMPLE_US,
+  profilesAttempt,
   RECORDED_FRAME_NOISE,
   rendererCode,
   sentInMain,
@@ -445,6 +446,12 @@ describe('what came in a slow frame (worfy-polish ticket 214)', () => {
 
     it('samples the renderer every millisecond: a frame over the budget has about 200 samples', () => {
       expect(PROFILE_SAMPLE_US).toBe(1000)
+    })
+
+    it('only a retry records the profile: the first attempt is measured clean, as the empty Canvas is', () => {
+      expect(profilesAttempt(0)).toBe(false)
+      expect(profilesAttempt(1)).toBe(true)
+      expect(profilesAttempt(2)).toBe(true)
     })
 
     it('counts each sample in the frame for the time until the next one, by the function it was in, and by the entry of worfy’s code its stack began in', () => {

@@ -235,24 +235,32 @@ promise). Listener-ы IPC Electron-а, с которых начинается п
 **Что меняет PR.**
 - Ключ входов Epic-а (`cardsKey(cards, epic)`) берёт из записей по Ticket-ам только Ticket-ы этого Epic-а, в порядке ключей.
   То, что читают все карточки (имена Stage-ей, репозитории), по-прежнему у всех. Конец turn-а теперь раскладывает только
-  Epic своего Ticket-а; Ticket Node-ы остальных Epic-ов остаются теми же объектами.
+  Epic своего Ticket-а. Экономия — работа JavaScript (`cardHeights`, `elkKey`, `frameLayout` остальных Epic-ов), а не
+  перерисовка: Ticket Node-ы остальных Epic-ов оставались теми же объектами и до правки (путь polish 152), test проверяет
+  это `toBe` по каждому Node-у.
   Test — `test/unit/ticket-agent-line-layout.test.tsx`, до правки красный (4 из 5). Мутанты убиты: фильтр по Epic-у снят;
   фильтр по началу имени (`ab/1` попадал в Epic `a`); ключи без сортировки; имена Stage-ей выпали из ключа.
-- Запись для следующего красного run-а. Пока идёт streaming run, test пишет CPU profile потока JavaScript окна (Chrome
-  DevTools Protocol, домен `Profiler`, сэмпл раз в 1 ms, `PROFILE_SAMPLE_US`). Строка медленного кадра получает часть
+- Запись для следующего красного run-а. Только на retry (`profilesAttempt(test.info().retry)`, review PR #2716, раунд 1)
+  test, пока идёт streaming run, пишет CPU profile потока JavaScript окна (Chrome DevTools Protocol, домен `Profiler`,
+  сэмпл раз в 1 ms, `PROFILE_SAMPLE_US`). Первая попытка меряет кадры без profile-а, как и пустой Canvas: цену сэмплов
+  никто не мерил, и она не должна попадать в бюджет 200 ms. CI делает retry только после красной попытки, так что profile
+  пишется именно тогда, когда он нужен. Строка медленного кадра retry получает часть
   `js over <N> ms sampled: …; entries of worfy's code: …`. Первая половина — функции с наибольшим собственным временем в
   сэмплах этого кадра, вместе с `(idle)`, `(garbage collector)` и `(program)` (работа Chromium вне JavaScript). Вторая —
   внешняя функция кода renderer-а на стеке каждого сэмпла, то есть что запустило работу (listener IPC, callback rAF,
-  таймер). Bundle минифицирован, поэтому у функции печатается начало её кода из собранного файла (`SOURCE_CHARS`, 80
+  таймер). React собран в тот же bundle, поэтому у работы, которую React планирует сам (`performWorkUntilDeadline` его
+  scheduler-а, задача MessageChannel), входом окажется функция React, а не код worfy, который попросил обновление.
+  Bundle минифицирован, поэтому у функции печатается начало её кода из собранного файла (`SOURCE_CHARS`, 80
   символов): имена свойств и строки минификация не трогает. Часы profile-а кладутся на время эпохи по замерам окна до и после
   `Profiler.start`; строка `[frames] js profile: …` печатает эту погрешность. Если сессии DevTools нет, test печатает
-  `[frames] js profile: not recorded (…)` и идёт дальше без этой части. Код — `test/e2e/frame-budget.ts` (`jsIn`,
+  `[frames] js profile: not recorded (…)` и идёт дальше без этой части; profile, который успел начаться, при этом
+  останавливается. На первой попытке строка `[frames] js profile: not on the first attempt; a retry records it`. Код — `test/e2e/frame-budget.ts` (`jsIn`,
   `sourceReader`, `rendererCode`), вызов — `profileWindow` в `test/e2e/frame-budget.spec.ts`, unit test-ы —
   `test/unit/frame-budget.test.ts`. Мутанты убиты: вход — самая внутренняя функция вместо внешней; вес сэмпла — время до него,
-  а не после; сэмплы вне кадра считаются.
+  а не после; сэмплы вне кадра считаются; profile на первой попытке.
 
 **Что ещё не проверено и куда смотреть.** Цена profile-а на runner-е не мерена: сэмпл раз в 1 ms добавляет потоку renderer-а
-немного работы. Кандидаты конца turn-а, которые этот PR не трогает (найдены чтением кода, не измерены):
+немного работы, поэтому кадры retry с profile-ом могут быть чуть длиннее кадров первой попытки. Кандидаты конца turn-а, которые этот PR не трогает (найдены чтением кода, не измерены):
 - `claudeHome.watchSubagents`: когда у Session перестают идти Subagent-ы, renderer заново просит полный ответ
   (`noteRunning` → `pushed.refresh` в `src/renderer/claude-home/subagents.ts`).
 - `ledger.read`: при смене `costUsd` в `orchestrator.changed` его вызывает `refreshLimits` в

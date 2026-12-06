@@ -310,6 +310,14 @@ function cpuIn(frame: SlowFrame, samples: readonly CpuSample[]): string {
 /** How often the profile samples the renderer's JavaScript thread, in microseconds: a frame of 200 ms has about 200 samples. */
 export const PROFILE_SAMPLE_US = 1000
 
+/**
+ * Whether this attempt of the test records the profile: only a retry (Playwright's `testInfo.retry` from 1 on). The
+ * sampling pauses the renderer's thread every PROFILE_SAMPLE_US to walk its stack, a cost nobody has measured, and the
+ * empty Canvas the run is compared with is measured without it. So the first attempt measures clean, and the retry of
+ * a red attempt — the only one CI runs — tells what the slow frames ran (review of PR #2716, round 1).
+ */
+export const profilesAttempt = (retry: number): boolean => retry > 0
+
 /** A V8 CPU profile as the Profiler domain's `Profiler.stop` answers it: the fields read here. */
 export interface CpuProfile {
   nodes: readonly { id: number; callFrame: { functionName: string; url: string; lineNumber: number; columnNumber: number }; children?: readonly number[] }[]
@@ -331,7 +339,11 @@ export interface ProfileSeen {
   source?: (url: string, line: number, column: number) => string | null
 }
 
-/** The renderer's bundle: where the Canvas, the stores and the IPC listeners of the window are. */
+/**
+ * The renderer's bundle: where the Canvas, the stores and the IPC listeners of the window are. React is bundled there
+ * too, so work React schedules on its own (its scheduler's `performWorkUntilDeadline`, a MessageChannel task) has a
+ * React function as its entry, not the worfy code that asked for the update.
+ */
 export const rendererCode = (url: string): boolean => url.includes('/renderer/')
 
 /** How much of the code at a function's start a line shows: the bundle is minified, its property names and strings are not. */

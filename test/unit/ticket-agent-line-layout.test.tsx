@@ -83,7 +83,14 @@ describe('a Ticket card whose content changes lays out its own Epic only', () =>
     const during = at({ agentLines: { 'a/2': true } })
     let ended: ReturnType<typeof buildEpicNodes> = []
     expect(laidOutBy(() => (ended = at({ agentLines: {} })))).toEqual(['a'])
-    for (const epic of ['b', 'c']) expect(ids(ended, epic)).toEqual(ids(during, epic))
+    // The same objects, as before this ticket too (polish 152 kept the Nodes of a frame laid out alike): what the change
+    // saves is the work of laying b and c out, not a redraw of their cards.
+    for (const epic of ['b', 'c']) {
+      const before = ids(during, epic)
+      const after = ids(ended, epic)
+      expect(after).toHaveLength(before.length)
+      after.forEach((node, index) => expect(node).toBe(before[index]))
+    }
     // The card of a/2 lost the line's room: Epic a's Nodes are new.
     expect(ids(ended, 'a')).not.toEqual(ids(during, 'a'))
   })

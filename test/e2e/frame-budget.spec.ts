@@ -5,7 +5,7 @@ import { readFile, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { basename, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { expect, test, type ElectronApplication, type Page } from '@playwright/test'
+import { expect, test, type CDPSession, type ElectronApplication, type Page } from '@playwright/test'
 import { blockLogFiles, parseBlockLine, WATCHDOG_TICK_MS } from '../../src/main/perf/watchdog'
 import { machineSpeedMs, medianOf, readKnown } from '../contract/perf/budget'
 import { startStreaming, writeHeavyUser, type HeavyUser, type Streaming } from '../contract/perf/heavy-user'
@@ -25,6 +25,7 @@ import {
   NOISE_WINDOWS,
   onTimeMs,
   PROFILE_SAMPLE_US,
+  profilesAttempt,
   RECORDED_FRAME_NOISE,
   rendererCode,
   sentInMain,
@@ -77,8 +78,9 @@ import { ms } from '../time-scale'
 // (main, renderer, GPU) used around it, with one line of Chromium's GPU feature status (frame-budget.ts, slowFrameLines,
 // gpuStatusLine). The red run 47560449178 showed slow frames whose renderer thread ran no task over 50 ms and no script:
 // the CPU around them says which process the frame waited for. Run 47569579016 showed the renderer busy at the end of a
-// Session's turn with no script named, so a CPU profile of the window's JavaScript thread runs while it streams, and
-// each slow frame also tells the functions its samples ran and the entries of worfy's code they began in (jsIn).
+// Session's turn with no script named, so on a retry a CPU profile of the window's JavaScript thread runs while it
+// streams, and each slow frame also tells the functions its samples ran and the entries of worfy's code they began in
+// (jsIn). The first attempt runs without it (profilesAttempt): its sampling cost is not measured.
 //
 // It runs on macOS, where CI measured the budget: on the macos-e2e runner and under `pnpm test:frames`
 // (frameBudgetMode), which checks the 16 ms part on any machine.
@@ -180,30 +182,37 @@ const epochIn = (window: Page): Promise<number> => window.evaluate(() => perform
  * epoch: its start is put between the window's time just before and just after `Profiler.start`.
  */
 async function profileWindow(window: Page): Promise<() => Promise<Omit<ProfileSeen, 'ownCode' | 'source'> | null>> {
+  let cdp: CDPSession | undefined
+  let started = false
   try {
-    const cdp = await window.context().newCDPSession(window)
+    cdp = await window.context().newCDPSession(window)
     await cdp.send('Profiler.enable')
     await cdp.send('Profiler.setSamplingInterval', { interval: PROFILE_SAMPLE_US })
     const before = await epochIn(window)
     await cdp.send('Profiler.start')
+    started = true
     const after = await epochIn(window)
+    const session = cdp
     console.info(`[frames] js profile: sampled every ${PROFILE_SAMPLE_US / 1000} ms, its start known within ±${Math.ceil((after - before) / 2)} ms`)
     let stopped = false
     return async () => {
       if (stopped) return null
       stopped = true
       try {
-        const { profile } = await cdp.send('Profiler.stop')
+        const { profile } = await session.send('Profiler.stop')
         return { profile, startAt: (before + after) / 2 }
       } catch (error) {
         console.info(`[frames] js profile: not recorded (${error instanceof Error ? error.message : String(error)})`)
         return null
       } finally {
-        await cdp.detach().catch(() => undefined)
+        await session.detach().catch(() => undefined)
       }
     }
   } catch (error) {
     console.info(`[frames] js profile: not recorded (${error instanceof Error ? error.message : String(error)})`)
+    // A profile that started runs on until stopped: it would sample the rest of the test.
+    if (started) await cdp?.send('Profiler.stop').catch(() => undefined)
+    await cdp?.detach().catch(() => undefined)
     return () => Promise.resolve(null)
   }
 }
@@ -378,7 +387,9 @@ test('renderer frames while a Session streams on the heavy-user fixture: p95, p9
     const measured = await app.browserWindow(window)
     await measured.evaluate(watchSentInMain)
     await app.evaluate(watchCpuInMain, CPU_SAMPLE_MS)
-    stopProfile = await profileWindow(window)
+    // Only a retry samples the renderer (profilesAttempt): the first attempt is measured as the empty Canvas was, clean.
+    if (profilesAttempt(test.info().retry)) stopProfile = await profileWindow(window)
+    else console.info('[frames] js profile: not on the first attempt; a retry records it')
 
     writer = startStreaming(user)
     const parts: { name: string; intervals: number[]; slow: Omit<SlowFrame, 'part'>[]; durationMs: number }[] = []
@@ -446,7 +457,7 @@ test('renderer frames while a Session streams on the heavy-user fixture: p95, p9
     const { events, longFrames } = await window.evaluate(seenInWindow)
     const sent = await measured.evaluate(sentInMain)
     const { samples: cpu, gpu } = await app.evaluate(cpuInMain)
-    const profiled = await stopProfile()
+    const profiled = stopProfile === undefined ? null : await stopProfile()
     console.info(gpuStatusLine(gpu))
     const seen = { events: [...events, ...sent], longFrames, cpu, ...(profiled === null ? {} : { js: { ...profiled, ownCode: rendererCode, source: sourceReader(readLoaded) } }) }
     await delay(WATCHDOG_TICK_MS + 100)
