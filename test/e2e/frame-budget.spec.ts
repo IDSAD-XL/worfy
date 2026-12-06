@@ -22,11 +22,14 @@ import {
   frameNoiseDecision,
   frameStats,
   gpuStatusLine,
+  heapLine,
   judgeFrames,
   LIBRARY_RESULTS,
   libraryEvidence,
   libraryPictureHeight,
   librarySection,
+  memoryInMain,
+  memoryLine,
   NOISE_WINDOWS,
   noisePng,
   onTimeMs,
@@ -52,6 +55,7 @@ import {
   wheelToEnds,
   type CdpSend,
   type FrameStats,
+  type HeapNode,
   type InWindow,
   type MainBlock,
   type ProfileSeen,
@@ -495,9 +499,39 @@ test('renderer frames while a Session streams on the heavy-user fixture: p95, p9
     // Inside the measure only commands of the window's DevTools session: no Playwright page action, whose trace snapshot
     // of the whole list would land in the measured frames (frame-budget.ts, wheelToEnds).
     let wheeled = { down: 0, up: 0 }
+    // What the part allocates (worfy-polish ticket 229; frame-budget.ts, heapLine): the memory of each process before and
+    // after it, read in main, and on a retry the window's heap allocations sampled over its DevTools session. Neither is
+    // a check, and neither is a Playwright page action inside the measure.
+    console.info(memoryLine('before library', await app.evaluate(memoryInMain)))
+    const sampling = profilesAttempt(test.info().retry)
+      ? await cdp.session
+          .send('HeapProfiler.enable')
+          .then(() => cdp.session.send('HeapProfiler.startSampling'))
+          .then(
+            () => true,
+            (error: unknown) => {
+              console.info(`[frames] library heap: not sampled (${error instanceof Error ? error.message : String(error)})`)
+              return false
+            },
+          )
+      : false
     await measurePart('library', async () => {
       wheeled = await wheelToEnds(cdp.send, LIBRARY_LIST, { stepPx: WHEEL_STEP_PX, everyMs: WHEEL_EVERY_MS, maxSteps: LIBRARY_MAX_STEPS })
     })
+    if (sampling) {
+      const heap = await cdp.session.send('HeapProfiler.stopSampling').then(
+        ({ profile }) => profile.head as unknown as HeapNode,
+        (error: unknown) => {
+          console.info(`[frames] library heap: not read (${error instanceof Error ? error.message : String(error)})`)
+          return null
+        },
+      )
+      if (heap !== null) {
+        writeFileSync(test.info().outputPath('renderer-library.heapprofile'), JSON.stringify({ head: heap }))
+        console.info(heapLine('library', heap))
+      }
+    }
+    console.info(memoryLine('after library', await app.evaluate(memoryInMain)))
     console.info(`[frames] library: wheeled ${wheeled.down} steps down and ${wheeled.up} up, ${WHEEL_STEP_PX} px every ${WHEEL_EVERY_MS} ms`)
     console.info(`[frames] library: ${await library.locator('img').count()} pictures and ${await library.locator('video').count()} clips in the DOM after the scroll`)
     // A short scroll back keeps the pictures near the view (KEEP_MARGIN of Library.tsx, against the list that scrolls):

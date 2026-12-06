@@ -594,6 +594,74 @@ export function gpuStatusLine(status: Readonly<Record<string, string>>): string 
   return `[frames] gpu feature status: ${entries.length === 0 ? 'not known' : entries.map(([name, value]) => `${name} ${value}`).join(', ')}`
 }
 
+// What the `library` part allocates (worfy-polish ticket 229). The CPU profile of a red retry showed the long frames of
+// the part as garbage-collector pauses and stalls with no worfy code in them, and could not tell what fills the heap.
+// So a retry also samples the window's heap allocations (HeapProfiler.startSampling over the window's DevTools session)
+// while the part runs, and the test prints the memory of each process before and after it. Both only describe the run;
+// neither is a check.
+
+/** A node of a sampled heap profile, as HeapProfiler.stopSampling answers it: the fields read here. */
+export interface HeapNode {
+  callFrame: { functionName: string; url: string; lineNumber: number }
+  /** Bytes sampled as allocated in this frame itself. */
+  selfSize: number
+  children?: readonly HeapNode[]
+}
+
+/** The allocation sites of a sampled heap profile, the largest first: `<function> <file>:<line>` and the bytes sampled there. */
+export function heapSites(head: HeapNode, count: number): { site: string; bytes: number }[] {
+  const bytes = new Map<string, number>()
+  const walk = (node: HeapNode): void => {
+    if (node.selfSize > 0) {
+      const { functionName, url, lineNumber } = node.callFrame
+      const file = url === '' ? '' : (url.split(/[\\/]/).at(-1) ?? '').split('?')[0]
+      const site = `${functionName || '(anonymous)'}${file === '' ? '' : ` ${file}:${lineNumber + 1}`}`
+      bytes.set(site, (bytes.get(site) ?? 0) + node.selfSize)
+    }
+    for (const child of node.children ?? []) walk(child)
+  }
+  walk(head)
+  return [...bytes]
+    .map(([site, total]) => ({ site, bytes: total }))
+    .sort((a, b) => b.bytes - a.bytes || (a.site < b.site ? -1 : 1))
+    .slice(0, count)
+}
+
+const mb = (bytes: number): string => `${(bytes / 1024 / 1024).toFixed(1)} MB`
+
+/** The line of the sampled heap of a part: all the bytes sampled, then the largest sites. */
+export function heapLine(part: string, head: HeapNode, count = 12): string {
+  let total = 0
+  const sum = (node: HeapNode): void => {
+    total += node.selfSize
+    for (const child of node.children ?? []) sum(child)
+  }
+  sum(head)
+  const sites = heapSites(head, count)
+  return `[frames] ${part} heap: ${mb(total)} sampled as allocated in the window; ${sites.length === 0 ? 'no site' : sites.map(({ site, bytes }) => `${site} ${mb(bytes)}`).join(', ')}`
+}
+
+/** The memory of the app's processes and of the machine, as main reads it (memoryInMain). Sizes in KB, as Electron gives them. */
+export interface MemorySeen {
+  processes: { type: string; workingSetKb: number }[]
+  system: { totalKb: number; freeKb: number }
+}
+
+/** Reads the memory in main: Playwright's app.evaluate runs it there and hands it the electron module. */
+export const memoryInMain = ({ app }: { app: { getAppMetrics(): readonly { type: string; memory: { workingSetSize: number } }[] } }): MemorySeen => {
+  const system = (process as unknown as { getSystemMemoryInfo(): { total: number; free: number } }).getSystemMemoryInfo()
+  return { processes: app.getAppMetrics().map((metric) => ({ type: metric.type, workingSetKb: metric.memory.workingSetSize })), system: { totalKb: system.total, freeKb: system.free } }
+}
+
+/** The line of the memory at a moment of the run: the machine's free memory, then the working set of each kind of process. */
+export function memoryLine(when: string, seen: MemorySeen): string {
+  const byType = new Map<string, number>()
+  for (const { type, workingSetKb } of seen.processes) byType.set(type, (byType.get(type) ?? 0) + workingSetKb)
+  const kb = (value: number): string => mb(value * 1024)
+  const processes = [...byType].sort(([a], [b]) => (a < b ? -1 : 1)).map(([type, total]) => `${type} ${kb(total)}`)
+  return `[frames] memory ${when}: machine ${kb(seen.system.freeKb)} free of ${kb(seen.system.totalKb)}; ${processes.join(', ')}`
+}
+
 /** The part of main's electron module the CPU watch reads (Playwright's app.evaluate hands it the module first). */
 export interface MetricsElectron {
   app: {
