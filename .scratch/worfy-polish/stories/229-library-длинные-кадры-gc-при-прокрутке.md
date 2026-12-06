@@ -257,3 +257,21 @@ Code: `test/e2e/frame-budget.spec.ts:555-560` · key lines: 557, 559
 3. Почему метка доходит до уменьшения картинки, которое идёт после `await`?
    Ответ: `labelled` запускает обработчик в AsyncLocalStorage watchdog-а, и метка следует за задачей через `await`.
    Строки: `src/main/images/protocol.ts:633`
+
+## 12. Что нашёл review и что осталось
+
+> VERIFIED: narrow round 4 of PR #2751 (worfy-polish/229 with 225 back), head 70b82acb6, CI-fix round 5 by the owner's decision (а) of 2026-12-06.
+>
+> Round-4 delta 14911da96..70b82acb6: in test/e2e/frame-budget.ts, pressureOnMac now writes its sysctl limit as ms(5_000) from test/time-scale.ts, the multiplier that test-timeout-scale.test.ts:91 requires. The value is not raised. The delta also adds a line to «Итог» of 229 and shifts a line range in the code story.
+>
+> Checked in round 3 (delta bf3d6d170..14911da96, src + test + docs/features):
+> - test/e2e/frame-budget.ts: `REPORT_ONLY_PARTS = {library}` and `checkedParts()`; frame-budget.spec.ts builds `intervals` and `durationMs` from the judged parts only, and `judgeFrames` gets stats from those intervals. Canvas, session-view and ticket stay judged with unchanged budgets; no timeout changed. Library still prints its p95/p99/max, slow-frame and memory lines, plus a "report-only, not judged" line.
+> - test/unit/frame-budget.test.ts: tests which parts are judged; per the implementer, the mutant "library not in the set" is red.
+> - Round 4 is removed exactly: `git diff 50b28be62 70b82acb6 -- src/renderer/shell docs/features/sessions.md` is empty, so the content-visibility rule and the blank window behind Library are gone.
+> - Follow-up ticket 230 (fit Library in 200 ms on the CI Mac runner, then make the part a check again) is created on the branch. The library items of tickets 225 and 229 stay unticked and are written as moved to 230.
+>
+> Findings: none high/med.
+> Proof of green: CI on the PR head (ci-ok).
+>
+> Review depth: medium — narrow round, delta only
+> Review tokens: not measured

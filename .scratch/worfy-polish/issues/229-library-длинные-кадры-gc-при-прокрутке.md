@@ -1,7 +1,8 @@
 # 229 — Library: длинные кадры при прокрутке — пауза сборщика мусора, а не отрисовка
 
 Type: task
-Status: claimed 2026-12-06T18:58Z
+Status: done 2026-12-06T22:05Z
+PR: #2751
 Branch: worfy-polish/229
 Blocked by: None
 Source: red main 2026-12-06, frame-budget part library: `test/e2e/frame-budget.spec.ts:326`, часть `library`, на
@@ -56,13 +57,17 @@ push run-ах `main` после #2734 (824549269, worfy-polish 225) отдель
 - [ ] Contract test: копия `?width=` с закреплённым адресом несёт `private, max-age=3600`; без `?width=` и без
   закрепления — `no-store`; mutant-ы красные.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/evidence-image-protocol.test.ts test/contract/image-protocol.test.ts` exit 0 · mac - · 6944023f7de3bcb65b2eb5d454b23331d596d6de
+  - evidence: review pass · PR #2751 · - - · 70b82acb6db38472ab5f59d64add8d1c30393c17
 - [ ] Адрес плитки меняется, когда меняется файл (test).
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/project-panel-results.test.tsx` exit 0 · mac - · 6944023f7de3bcb65b2eb5d454b23331d596d6de
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/results-list.test.ts test/unit/project-panel-results.test.tsx` exit 0 · mac - · cb6528108c87bd3023b553c55d25de0bdbd53220
+  - evidence: review pass · PR #2751 · - - · 70b82acb6db38472ab5f59d64add8d1c30393c17
 - [ ] Блокировка в обработчике протокола картинок пишется с меткой `protocol:images` (test).
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/image-protocol.test.ts` exit 0 · mac - · 6944023f7de3bcb65b2eb5d454b23331d596d6de
+  - evidence: review pass · PR #2751 · - - · 70b82acb6db38472ab5f59d64add8d1c30393c17
 - [ ] Бюджет кадров и timeout-ы не подняты (diff).
   - evidence: commit pass · worfy-polish/229: cacheable picture copies at a pinned address; label the images protocol in the watchdog · - - · 6944023f7de3bcb65b2eb5d454b23331d596d6de
+  - evidence: review pass · PR #2751 · - - · 70b82acb6db38472ab5f59d64add8d1c30393c17
 - [ ] `pnpm lint`, `pnpm typecheck`, test-ы затронутых модулей — exit 0; `ci-ok` зелёный на head PR. Часть `library`
   в `frame-budget.spec.ts` как проверка бюджета перенесена в ticket 230: по решению владельца 2026-12-06 (а) она
   только печатает свои кадры и не роняет test.
@@ -71,6 +76,7 @@ push run-ах `main` после #2734 (824549269, worfy-polish 225) отдель
   - evidence: test-run pass · `node scripts/vitest-electron.mjs` 15 test files of the touched modules, `pnpm typecheck`, `pnpm lint` exit 0 · mac - · bef45bca4984ce975e207dc88903f9a857461c17
   - evidence: test-run pass · `node scripts/vitest-electron.mjs` 16 test files of the touched modules (with test/unit/shell.test.tsx), `pnpm typecheck`, `pnpm lint` exit 0 · mac - · 4d2136524bcc57a48ccde36bd1c830211a54730c
   - evidence: test-run pass · `node scripts/vitest-electron.mjs` frame-budget, shell, library-view and 4 image-protocol test files (251 tests), `pnpm typecheck` exit 0 · mac - · e4a58af6ad85da2088ba05ecec6d3ebdfd63df40
+  - evidence: ci-check pass · https://github.com/IDSAD-XL/worfy/actions/runs/47705594685/job/146265130881 · ci - · 70b82acb6db38472ab5f59d64add8d1c30393c17
 
 ## Итог
 
