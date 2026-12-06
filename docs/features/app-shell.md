@@ -201,7 +201,7 @@ Main tests: `test/unit/sidebar-scope.test.tsx`, `test/unit/error-boundary.test.t
 A View button switches the main area to one of seven views: **Canvas**, **Session**, **Pipeline** (see
 [Workflow](workflow.md)), **Runs** (see [Flight Recorder](flight-recorder.md) and [Work track](work-track.md)), **Pull
 requests** (see [Pull requests](pr-inbox.md)), **Acceptance** (see [Acceptance](acceptance.md)) and **Schedules**: the
-Schedules of every Project of the Machine, each with its history. A Code story and the Changes of a Ticket have no
+Schedules of every Project of the Machine, each with its history (see [Schedules](schedules.md)). A Code story and the Changes of a Ticket have no
 button: they open from their Ticket.
 
 Each button stands in one of three zones, in an order of its own:
@@ -691,7 +691,7 @@ they stay above the window.
 | Workflow | Plan | The plan Claude Code is signed in with, and for Pro a preset with an Apply button |
 | Workflow | Pipeline | The Pipeline of the active Project: see [Workflow](workflow.md) |
 | Workflow | Pull requests | The notifications and the morning digest of the PR inbox, both on by default: see [Notifications](notifications.md#the-morning-digest) |
-| Workflow | Schedules | The thresholds of the Limits a scheduled run starts under, of every Schedule that has none of its own |
+| Workflow | Schedules | The thresholds of the Limits a scheduled run starts under, of every Schedule that has none of its own: see [Schedules](schedules.md#limits) |
 | Workspace | Canvas | The automatic archive of finished Sessions |
 | Workspace | Browser | When a Live Browser goes to sleep |
 | Workspace | Integrations | Every Integration of the Machine, its status and the Projects that use it, with Sign in, Sign out, Remove and Clean up: see [Integrations](integrations.md#settings--integrations) |
@@ -749,8 +749,8 @@ setting stays as it was. Most sections word it "Not saved: …".
 - **Plan.** Max and plans worfy does not know get no offer. Nothing is written without the click on Apply.
 - **Schedules.** A scheduled run may not start while a window is used at its threshold or above it. A window the Vendor
   refuses holds the run whatever the thresholds, and unknown Limits hold none. The weekly threshold is for the 7-day window
-  of Claude and for the windows of Codex of a day and longer; a schedule can have thresholds of its own in place of both. No
-  run starts by a schedule in this version yet.
+  of Claude and for the windows of Codex of a day and longer; a schedule can have thresholds of its own in place of both
+  (see [Schedules](schedules.md#limits)).
 - A value set by hand outside the offered list, within the bounds, shows as it is. This holds for the Browser values, the
   reserve and the thresholds of Schedules.
 

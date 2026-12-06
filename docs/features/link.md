@@ -330,6 +330,14 @@ Linked machine without a platform may as well be a Mac, and is not counted. An u
 dropped and the rest of it kept.
 Screenshots and clips are not sent over the link, as on [Evidence](evidence.md).
 
+**Schedules.** The Schedules view of a window on a Linked machine shows that Machine's Schedules of the Projects it
+sees, with their histories, under "Schedules run only on <name> while worfy is open there and that machine is awake."
+([Schedules](schedules.md)). A Schedule is made, edited, accepted, run now, resumed and deleted only on its own Machine:
+the window has no New schedule, Edit, Run now, Resume or Delete, and those channels are local. With Read only it only
+looks. With Full access a card has Pause, and the Schedule then reads "Paused from <name>", the name its own Machine
+knows the pausing one by; it is resumed only on its own Machine. A scheduled run's notification that has a Session goes to the Linked machines as that
+Session's note.
+
 #### Windows
 
 The row of a Machine without a connection gets a hint while Bonjour searches and the Machine has not answered the
@@ -453,6 +461,7 @@ per retry.
 | Handlers and contract of the link state | `src/main/ipc/link.ts`, `src/shared/ipc/link.ts` |
 | Handlers and contract for a window on a Linked machine | `src/main/ipc/linked.ts`, `src/shared/ipc/linked.ts` |
 | The build of a Linked machine for an Acceptance item; "Update worfy on" | `src/shared/acceptance/linked-build.ts`, `src/renderer/acceptance/AcceptanceView.tsx` |
+| Schedules over the link: which Schedules it sees, the pause with the Machine's name, the card without its local buttons | `src/main/ipc/schedules.ts`, `src/shared/ipc/schedules.ts`, `src/renderer/schedules/ScheduleCard.tsx` |
 | Access marks; routing a channel from a window | `src/shared/ipc/channels.ts`, `src/renderer/ipc.ts` |
 | Groups in the sidebar, reload on a new epoch, read-only level | `src/renderer/projects/useProjects.ts`, `src/renderer/projects/read-only.ts` |
 | The link state in the renderer; access lines | `src/renderer/machines/useMachines.ts` |
@@ -478,10 +487,11 @@ for all of them: the close goes to M only when the last window lets go.
   `test/contract/link-connections.test.ts` (keeping the connection, the switches, Bonjour, retry timing, quit),
   `test/contract/link-access.test.ts` (levels and refusals), `test/contract/link-reconnect.test.ts` (dials, names, the
   Windows firewall hint), `test/contract/linked-ipc.test.ts`, `test/contract/acceptance-linked.test.ts` (the queue and
-  the decision over the link, the build from `hello`).
+  the decision over the link, the build from `hello`), `test/contract/schedules-linked.test.ts` (what a Linked machine
+  sees of the Schedules, the pause at each level).
 - Unit: `test/unit/link-checks.test.ts` (address ranges, `Host`), `test/unit/link-discovery.test.ts`,
   `test/unit/link-caller.test.ts`, `test/unit/link-tailscale.test.ts`, `test/unit/linked-read-only.test.tsx`,
   `test/unit/acceptance-linked-build.test.ts`.
 - e2e: `test/e2e/linked-machines.spec.ts` (linking, revoke, Settings, opening a Project),
   `test/e2e/linked-reconnect.spec.ts`, `test/e2e/linked-read-only.spec.ts`, `test/e2e/linked-sleep.spec.ts`,
-  `test/e2e/linked-system-actions.spec.ts`, `test/e2e/linked-acceptance.spec.ts`.
+  `test/e2e/linked-system-actions.spec.ts`, `test/e2e/linked-acceptance.spec.ts`, `test/e2e/schedules-linked.spec.ts`.
