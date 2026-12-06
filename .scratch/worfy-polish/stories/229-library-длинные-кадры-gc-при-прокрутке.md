@@ -133,7 +133,7 @@ export function installImageProtocol(locate: ImageStoreLocator): void {
 
 ## 7. Диагностика части library: что выделяет окно и сколько памяти у процессов
 
-Code: `test/e2e/frame-budget.spec.ts:523-536` · key lines: 524, 532, 533, 536
+Code: `test/e2e/frame-budget.spec.ts:524-537` · key lines: 525, 533, 534, 537
 
 ```ts
     if (sampling) {
@@ -167,7 +167,7 @@ Code: `test/e2e/frame-budget.spec.ts:523-536` · key lines: 524, 532, 533, 536
 
 ## 8. Давление памяти машины: swap и уровень ядра
 
-Code: `test/e2e/frame-budget.ts:698-710` · key lines: 699, 708, 709
+Code: `test/e2e/frame-budget.ts:710-722` · key lines: 711, 720, 721
 
 ```ts
 export function pressureOnMac(platform: string = process.platform, sysctl: (name: string) => string = (name) => execFileSync('sysctl', ['-n', name], { encoding: 'utf8', timeout: 5_000 })): MemoryPressure | null {
@@ -195,27 +195,29 @@ export function pressureOnMac(platform: string = process.platform, sysctl: (name
 - Риски и пробелы test-ов: разбор и выбор платформы проверены unit test-ами с подставным `sysctl`; настоящий `sysctl`
   runner-а запустит только e2e. Каждый вызов ждёт не дольше 5 s, и он вне измерения.
 
-## 9. Вид под открытым Library не рисуется
+## 9. Часть library — только отчёт, до ticket-а 230
 
-Code: `src/renderer/shell/AppShell.tsx:119-122` · key lines: 122
+Code: `test/e2e/frame-budget.spec.ts:555-560` · key lines: 557, 559
 
-```tsx
-  // While Library covers the window, the views under it are not drawn (worfy-polish ticket 229; shell.css): the
-  // Canvas of a large Project keeps no paint, raster or layout work going under the layer. They stay mounted, so
-  // the React Flow instance and the terminals keep their state; Library closed, they are drawn again as they were.
-  const covered = useLibrary((state) => state.open !== null)
+```ts
+    // The budget judges every part but the report-only ones (REPORT_ONLY_PARTS: `library`, by the owner's decision of
+    // 2026-12-06 until worfy-polish ticket 230); their lines above still print.
+    const judged = checkedParts(parts)
+    for (const part of parts.filter((each) => !judged.includes(each))) console.info(`[frames] ${part.name}: report-only, not judged (worfy-polish ticket 230)`)
+    const intervals = judged.flatMap((part) => part.intervals)
+    const durationMs = judged.reduce((sum, part) => sum + part.durationMs, 0)
 ```
 
-- Что делает: пока Library открыт, область вида получает `data-covered="library"`, а `shell.css` даёт ей
-  `content-visibility: hidden`: Blink не делает layout, paint и растр Canvas под слоем. Компоненты остаются
-  смонтированными и сохраняют состояние.
-- Почему здесь: бриф раунда 4 — Canvas большого Project-а (React Flow с Node-ами fixture) работает под слоем Library всю
-  часть `library`. `AppShell` — общий предок всех видов, и только он знает, что Library открыт над ними.
-- Без него: окно рисует Canvas под затемнённым фоном Library, пока список прокручивается.
+- Что делает: бюджет кадров судит все части, кроме `library` (`REPORT_ONLY_PARTS` в `test/e2e/frame-budget.ts`).
+  Строка p95/p99/max части, строки медленных кадров и строки памяти `library` печатаются как раньше. Бюджеты, ожидания и
+  timeout-ы не менялись; проверки самой Library (картинка остаётся при короткой прокрутке назад) остались.
+- Почему здесь: решение владельца 2026-12-06, вариант (а). Раунд 4 (bf3d6d170) красный: max 401.9 ms, на retry
+  706.9 ms; длинные кадры — в первые ~1.5 s части, без скрипта в окне и при низком CPU. Довести Library до бюджета на CI
+  Mac — ticket 230.
+- Без него: красный `frame-budget.spec.ts` на macos-e2e держит PR 229 и возврат 225.
 - Требование: [Итог](../issues/229-library-длинные-кадры-gc-при-прокрутке.md#итог)
-- Риски и пробелы test-ов: за затемнённым фоном Library теперь пустое окно, а не Canvas. Unit test проверяет атрибут,
-  правило CSS и сохранённое состояние; что Blink действительно перестаёт рисовать и сколько памяти это снимает, jsdom
-  не покажет — только CI run e2e. React по-прежнему перерисовывает Canvas от потока Session: это 10.2 MB JS за часть.
+- Риски и пробелы test-ов: пока ticket 230 не сделан, регресс кадров Library на CI ничего не остановит; виден только
+  в строках вывода. Unit test проверяет список частей и выбор судимых; что CI станет зелёным, покажет только run PR.
 
 ## 10. Что сознательно не меняли
 
@@ -226,18 +228,20 @@ Code: `src/renderer/shell/AppShell.tsx:119-122` · key lines: 122
 - Раунд 4: перерисовку React Canvas под Library (остановить можно только размонтированием, а оно теряет состояние),
   `width`/`height` у картинки плитки (копия — PNG, Chromium уменьшает при декоде только JPEG), кэш копий в main
   (48 MB, 6 декодов).
+- Раунд 5: `content-visibility: hidden` вида под Library из раунда 4 снят по решению владельца (а) — CI он не позеленил,
+  а за Library оставлял пустое окно.
 
 ## 11. Как проверено
 
 - До правки: 8 новых и изменённых test-ов красные в трёх файлах — exit 1. Раунд 2: test перезаписи снимка в
   `test/contract/results-list.test.ts` красный до правки `sources.ts` — exit 1.
-- `node scripts/vitest-electron.mjs` по 16 test-файлам затронутых модулей (раунд 4 добавил `test/unit/shell.test.tsx`)
-  — exit 0, 499 test-ов.
+- `node scripts/vitest-electron.mjs` по test-файлам затронутых модулей — exit 0 (раунд 4: 16 файлов, 499 test-ов;
+  раунд 5 — по именам из брифа, ниже).
 - `pnpm typecheck` — exit 0, `pnpm lint` — exit 0; gate fast — exit 0, `[gate] green (fast)` на раунде 2.
 - Mutant-ы, все красные: копия с диска закреплена всегда; копия из commit-а не закреплена; повторный ответ копии
   из commit-а без кэша; обработчик без метки; плитка без версии; опрос без `filesMoved`; чтение из папки не запоминает
   файлы; места аллокаций без суммы; память процессов без суммы по виду; раунд 4 — swap в G без перевода в MB, давление
-  читается и не на macOS, атрибут `data-covered` не ставится, другое правило CSS вместо `content-visibility: hidden`.
+  читается и не на macOS; раунд 5 — `library` не в `REPORT_ONLY_PARTS`.
 
 ## Проверить себя
 

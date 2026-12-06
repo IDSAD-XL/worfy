@@ -224,7 +224,7 @@ async function listedIn(top: string, commit: string, path: string, git: RefGitRu
 
 ## 6. Замер: часть d — Library
 
-Code: `test/e2e/frame-budget.spec.ts:474-522` · key lines: 476, 489, 490, 497, 520, 521
+Code: `test/e2e/frame-budget.spec.ts:475-523` · key lines: 477, 490, 491, 498, 521, 522
 
 ```ts
     // d. Library (worfy-polish ticket 225): over 300 Results with large screenshots and clips, every page shown, scrolled

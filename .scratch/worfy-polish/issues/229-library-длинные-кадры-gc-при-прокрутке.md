@@ -46,10 +46,10 @@ push run-ах `main` после #2734 (824549269, worfy-polish 225) отдель
 - `test/e2e/frame-budget.ts`, `test/e2e/frame-budget.spec.ts` — диагностика части `library` (раунд 3): выборка
   аллокаций heap окна и память процессов; бюджеты, ожидания и timeout-ы spec-а не менять
 - `test/unit/frame-budget.test.ts` — строки диагностики
-- `src/renderer/shell/AppShell.tsx`, `src/renderer/shell/shell.css` — вид под открытым Library не рисуется (раунд 4)
-- `test/unit/shell.test.tsx` — Library открыт: вид под ним помечен и сохраняет состояние
-- `docs/features/sessions.md` — что видно под Library
-- `test/e2e/frame-budget.spec.ts` — только чтение: бюджет и timeout-ы не менять
+- `test/e2e/frame-budget.ts`, `test/e2e/frame-budget.spec.ts` — часть `library` только отчёт (`REPORT_ONLY_PARTS`,
+  раунд 5, решение владельца 2026-12-06 (а)); бюджеты, ожидания и timeout-ы не менять
+- `src/renderer/shell/AppShell.tsx`, `src/renderer/shell/shell.css`, `test/unit/shell.test.tsx`,
+  `docs/features/sessions.md` — правка раунда 4 (`content-visibility` вида под Library) снята в раунде 5; в diff PR их нет
 
 ## Готово, когда
 
@@ -63,12 +63,14 @@ push run-ах `main` после #2734 (824549269, worfy-polish 225) отдель
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/image-protocol.test.ts` exit 0 · mac - · 6944023f7de3bcb65b2eb5d454b23331d596d6de
 - [ ] Бюджет кадров и timeout-ы не подняты (diff).
   - evidence: commit pass · worfy-polish/229: cacheable picture copies at a pinned address; label the images protocol in the watchdog · - - · 6944023f7de3bcb65b2eb5d454b23331d596d6de
-- [ ] `pnpm lint`, `pnpm typecheck`, test-ы затронутых модулей — exit 0; `ci-ok` зелёный на head PR (часть `library`
-  в `frame-budget.spec.ts`).
+- [ ] `pnpm lint`, `pnpm typecheck`, test-ы затронутых модулей — exit 0; `ci-ok` зелёный на head PR. Часть `library`
+  в `frame-budget.spec.ts` как проверка бюджета перенесена в ticket 230: по решению владельца 2026-12-06 (а) она
+  только печатает свои кадры и не роняет test.
   - evidence: gate pass · `gate fast` exit 0 · mac - · 6944023f7de3bcb65b2eb5d454b23331d596d6de
   - evidence: gate pass · `gate fast` exit 0 · mac - · cb6528108c87bd3023b553c55d25de0bdbd53220
   - evidence: test-run pass · `node scripts/vitest-electron.mjs` 15 test files of the touched modules, `pnpm typecheck`, `pnpm lint` exit 0 · mac - · bef45bca4984ce975e207dc88903f9a857461c17
   - evidence: test-run pass · `node scripts/vitest-electron.mjs` 16 test files of the touched modules (with test/unit/shell.test.tsx), `pnpm typecheck`, `pnpm lint` exit 0 · mac - · 4d2136524bcc57a48ccde36bd1c830211a54730c
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs` frame-budget, shell, library-view and 4 image-protocol test files (251 tests), `pnpm typecheck` exit 0 · mac - · e4a58af6ad85da2088ba05ecec6d3ebdfd63df40
 
 ## Итог
 
@@ -159,3 +161,14 @@ push run-ах `main` после #2734 (824549269, worfy-polish 225) отдель
     main, не известно; это покажет новая строка памяти main.
   - Гипотеза, не доказана: длинные кадры — от нехватки памяти runner-а (около 1 GB у окна, 0.5–0.7 GB у main при 7 GB
     машины), а не от работы worfy. Проверит следующий CI run: уровень давления и swap до и после части.
+- Раунд 5. Раунд 4 (bf3d6d170) тоже красный на macos-e2e: часть `library` — max 401.9 ms, на retry 706.9 ms; p95
+  36–38 ms, p99 99–112 ms. Длинные кадры — в первые ~1.5 s части, окно не выполняет скрипт, CPU низкий. У машины
+  свободно 57–92 MB, swap 0, давление normal, у окна около 1 GB. Значит, гипотеза о нехватке памяти не подтвердилась:
+  swap не используется, ядро давления не видит.
+  - Решение владельца 2026-12-06, вариант (а): часть `library` — только отчёт. Её строки p95/p99/max, медленных кадров и
+    памяти печатаются, но бюджет её кадры не судит (`REPORT_ONLY_PARTS`, `checkedParts` в `test/e2e/frame-budget.ts`;
+    unit test, mutant красный). Остальные части (canvas, session-view, ticket) судятся как раньше; бюджеты и timeout-ы
+    не менялись. Довести Library до 200 ms на CI Mac и вернуть проверку — ticket 230.
+  - Правка раунда 4 (`content-visibility: hidden` вида под Library, её test и строка в `docs/features/sessions.md`)
+    снята: CI она не позеленила, а за Library оставляла пустое окно. Диагностика swap и давления осталась.
+  - `origin/main` (ae09697c0, только документы) влит в ветку.
