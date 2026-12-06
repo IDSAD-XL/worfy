@@ -155,7 +155,8 @@ A change of the prompt, the Project, the Vendor or the model adds the line "Chan
 changed fields, and the Schedule stays in Needs Accept until Review and Accept there. A card of deletion
 has Delete in place of Accept, which asks the same question as the Schedules view ("Delete schedule "<name>"? Its
 history goes too; worktrees and branches stay."). After the click the card goes; the Accept is recorded as coming from
-the chat, with the proposal. The cards stand in Chat, after the conversation, and among the Proposals of Waits.
+the chat, with the proposal. The cards stand in Chat, after the conversation, and among the Proposals of Waits. The
+Schedule itself, its view and its runs are on [Schedules](schedules.md).
 
 **Summary** counts the last 16 hours over the Projects of this Machine, by worfy itself, without the model: how many
 items came, how many things were done on their own, how many Runs stopped, how many items wait. Below: the morning
@@ -200,7 +201,8 @@ Project such as the Demo project, or the items of no Project, such as the Limits
 
 **Items.** The attention core in main turns events into Attention items: Sessions (a question, a permission, an error,
 silence), Tickets that wait for a person or are blocked, PRs that need the user, the journal of Autopilot Runs, Health
-check rows, the Limits, the CI of the main branch, the rules of Projects, and the checks of Slack and Jira. A repeated
+check rows, the Limits, the CI of the main branch, the rules of Projects, the checks of Slack and Jira, and the
+scheduled runs of Schedules (the source `schedule`; no built-in duty shows it, see [Schedules](schedules.md)). A repeated
 event does not add an item, and the events of one subject on one day are glued into one item. "Nothing happened" is an
 item too: a Session that ended its turn and stays silent 15 minutes. An item closes when its cause is gone (the user
 answered the Session, the Ticket no longer waits, the PR left the groups that need the user). worfy checks that again on

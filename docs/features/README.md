@@ -49,6 +49,7 @@ the [ADRs](../adr/) and in Tickets, and a page links to them.
 | [Pull requests](pr-inbox.md) | PR inbox: the user's open PRs and review requests of a Project, review threads, the sidebar section |
 | [Assistant](assistant.md) | Assistant: worfy's own agent over every Project of the Machine; turning it on and its introduction, its section (Waits, Summary, Journal, Chat), Duty and Action mode, Check of Slack, Jira and the CI of the main branch, wakes, the daily limit and usage, its notifications, a Linked machine |
 | [Acceptance](acceptance.md) | Acceptance: the manual items of every Project that wait for the owner, their Evidence and Stable copy line, Pass and Fail, the ways in, a Linked machine |
+| [Schedules](schedules.md) | Schedule and scheduled run: the Schedules view, the editor and the cards of the chat, consent and Needs Accept, the rule and its time zone, the Limits threshold, the worktree and the branch of a run, sleep and catch-up, the failures and what the user sees, a Linked machine, Windows |
 | [Browser](browser.md) | Browser, Browser profile |
 | [Link](link.md) | Machine, Linked machine |
 | [App shell](app-shell.md) | Sidebar, Command palette, shortcuts, menu, Settings, theme |

@@ -326,6 +326,14 @@ read-only access`. Действия записи остаются на экра�
 Другая Linked machine без платформы может оказаться и Mac-ом и не считается. Неизвестное значение платформы в `hello`
 отбрасывается, а остальное в нём сохраняется. Снимки и клипы по связи не передаются, как на странице [Evidence](evidence.md).
 
+**Schedules.** Вид Schedules окна на Linked machine показывает Schedule-ы той Machine из видимых ему Project-ов, с их
+историей, под строкой «Schedules run only on <name> while worfy is open there and that machine is awake.»
+([Schedules](schedules.md)). Schedule создают, правят, принимают, запускают через Run now, возобновляют и удаляют только
+на его Machine: в окне нет New schedule, Edit, Run now, Resume и Delete, и эти каналы локальные. При Read only окно только
+смотрит. При Full access у карточки есть Pause, и Schedule тогда читается «Paused from <name>» — под тем именем, под
+которым его Machine знает ту, что поставила паузу; возобновляют его только на его Machine. Уведомление scheduled run-а, у
+которого есть Session, уходит на Linked machine-ы как заметка этой Session.
+
 #### Windows
 
 Строка Machine без соединения получает подсказку, пока Bonjour ищет и Machine не отвечала на поиск последние 30 секунд.
@@ -441,6 +449,7 @@ Tailscale CLI ищется в Path, затем в папке Tailscale внут�
 | Обработчики и контракт состояния link | `src/main/ipc/link.ts`, `src/shared/ipc/link.ts` |
 | Обработчики и контракт для окна на Linked machine | `src/main/ipc/linked.ts`, `src/shared/ipc/linked.ts` |
 | Сборка Linked machine для пункта Acceptance; «Update worfy on» | `src/shared/acceptance/linked-build.ts`, `src/renderer/acceptance/AcceptanceView.tsx` |
+| Schedules по связи: какие Schedule-ы видны, пауза с именем Machine, карточка без локальных кнопок | `src/main/ipc/schedules.ts`, `src/shared/ipc/schedules.ts`, `src/renderer/schedules/ScheduleCard.tsx` |
 | Отметки доступа; маршрут канала из окна | `src/shared/ipc/channels.ts`, `src/renderer/ipc.ts` |
 | Группы в sidebar, перезагрузка при новой epoch, уровень read-only | `src/renderer/projects/useProjects.ts`, `src/renderer/projects/read-only.ts` |
 | Состояние link в renderer; строки доступа | `src/renderer/machines/useMachines.ts` |
@@ -464,10 +473,11 @@ Tailscale CLI ищется в Path, затем в папке Tailscale внут�
   проверки до рукопожатия, отзыв, heartbeat, лимиты размера), `test/contract/link-connections.test.ts` (удержание соединения,
   переключатели, Bonjour, тайминг повторов, выход), `test/contract/link-access.test.ts` (уровни и отказы),
   `test/contract/link-reconnect.test.ts` (dial, имена, подсказка про Windows firewall), `test/contract/linked-ipc.test.ts`,
-  `test/contract/acceptance-linked.test.ts` (очередь и решение по связи, сборка из `hello`).
+  `test/contract/acceptance-linked.test.ts` (очередь и решение по связи, сборка из `hello`),
+  `test/contract/schedules-linked.test.ts` (что Linked machine видит из Schedule-ов, пауза при каждом уровне).
 - Unit: `test/unit/link-checks.test.ts` (диапазоны адресов, `Host`), `test/unit/link-discovery.test.ts`,
   `test/unit/link-caller.test.ts`, `test/unit/link-tailscale.test.ts`, `test/unit/linked-read-only.test.tsx`,
   `test/unit/acceptance-linked-build.test.ts`.
 - e2e: `test/e2e/linked-machines.spec.ts` (соединение, отзыв, Settings, открытие Project-а),
   `test/e2e/linked-reconnect.spec.ts`, `test/e2e/linked-read-only.spec.ts`, `test/e2e/linked-sleep.spec.ts`,
-  `test/e2e/linked-system-actions.spec.ts`, `test/e2e/linked-acceptance.spec.ts`.
+  `test/e2e/linked-system-actions.spec.ts`, `test/e2e/linked-acceptance.spec.ts`, `test/e2e/schedules-linked.spec.ts`.
