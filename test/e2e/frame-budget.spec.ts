@@ -458,6 +458,12 @@ test('renderer frames while a Session streams on the heavy-user fixture: p95, p9
     const sent = await measured.evaluate(sentInMain)
     const { samples: cpu, gpu } = await app.evaluate(cpuInMain)
     const profiled = stopProfile === undefined ? null : await stopProfile()
+    // The whole profile goes with the test's output (CI keeps it with a failed run): the lines name five functions of
+    // a slow frame, DevTools (Performance, Load profile) opens all of it. Epoch of its start: the line below.
+    if (profiled !== null) {
+      writeFileSync(test.info().outputPath('renderer.cpuprofile'), JSON.stringify(profiled.profile))
+      console.info(`[frames] js profile: renderer.cpuprofile in the test's output, started at ${new Date(profiled.startAt).toISOString()}`)
+    }
     console.info(gpuStatusLine(gpu))
     const seen = { events: [...events, ...sent], longFrames, cpu, ...(profiled === null ? {} : { js: { ...profiled, ownCode: rendererCode, source: sourceReader(readLoaded) } }) }
     await delay(WATCHDOG_TICK_MS + 100)

@@ -389,9 +389,19 @@ function topOf(times: ReadonlyMap<string, number>, top: number): string {
 }
 
 /**
+ * React's functions that call a component's render and an effect's callback. The bundle keeps React's names, and
+ * React's fiber loop calls each component from one of them, never from its parent component: the frame right above
+ * one of them on a sample's stack is the component (or effect) the sample was in, with all it calls. Its time is the
+ * component's own render, children apart; so a whole-list re-render or a heavy effect is named by the component.
+ */
+export const REACT_RENDERS: ReadonlySet<string> = new Set(['renderWithHooks', 'renderWithHooksAgain'])
+export const REACT_EFFECTS: ReadonlySet<string> = new Set(['commitHookEffectListMount', 'commitHookEffectListUnmount'])
+
+/**
  * What the samples of the renderer's JavaScript thread in `frame` ran: how many milliseconds were sampled, the
- * functions with the most time of their own, and the entries of worfy's code the work began in. A sample counts for
- * the time until the next one, at its epoch time; the profile's clock is put on the epoch by `startAt`.
+ * functions with the most time of their own, the entries of worfy's code the work began in, and the React
+ * components whose render or effect it was (REACT_RENDERS, REACT_EFFECTS). A sample counts for the time until the next
+ * one, at its epoch time; the profile's clock is put on the epoch by `startAt`.
  */
 function jsIn(frame: SlowFrame, seen: ProfileSeen): string {
   const { profile } = seen
@@ -403,6 +413,8 @@ function jsIn(frame: SlowFrame, seen: ProfileSeen): string {
   for (const node of profile.nodes) for (const child of node.children ?? []) parentOf.set(child, node.id)
   const self = new Map<string, number>()
   const entries = new Map<string, number>()
+  const renders = new Map<string, number>()
+  const effects = new Map<string, number>()
   let sampled = 0
   let at = profile.startTime
   for (let index = 0; index < samples.length; index++) {
@@ -418,17 +430,29 @@ function jsIn(frame: SlowFrame, seen: ProfileSeen): string {
     self.set(name, (self.get(name) ?? 0) + ms)
     // The outermost frame of worfy's code on the sample's stack: what started this work.
     let entry: ProfileFrame | undefined
+    // The innermost component (or effect) on the stack: the frame right above React's call of it.
+    let component: { frame: ProfileFrame; into: Map<string, number> } | undefined
     for (let id: number | undefined = node.id; id !== undefined; id = parentOf.get(id)) {
       const frameOf = byId.get(id)?.callFrame
       if (frameOf !== undefined && seen.ownCode(frameOf.url)) entry = frameOf
+      const caller = byId.get(parentOf.get(id) ?? -1)?.callFrame.functionName
+      if (component === undefined && frameOf !== undefined && caller !== undefined) {
+        if (REACT_RENDERS.has(caller)) component = { frame: frameOf, into: renders }
+        else if (REACT_EFFECTS.has(caller)) component = { frame: frameOf, into: effects }
+      }
     }
     if (entry !== undefined) {
       const entryName = functionLabel(entry, seen.source)
       entries.set(entryName, (entries.get(entryName) ?? 0) + ms)
     }
+    if (component !== undefined) {
+      const componentName = functionLabel(component.frame, seen.source)
+      component.into.set(componentName, (component.into.get(componentName) ?? 0) + ms)
+    }
   }
   if (sampled === 0) return 'js: no sample'
-  return `js over ${fixed(sampled)} ms sampled: ${topOf(self, 5)}; entries of worfy's code: ${entries.size === 0 ? 'none' : topOf(entries, 3)}`
+  const listOf = (times: ReadonlyMap<string, number>): string => (times.size === 0 ? 'none' : topOf(times, 3))
+  return `js over ${fixed(sampled)} ms sampled: ${topOf(self, 5)}; entries of worfy's code: ${listOf(entries)}; React renders: ${listOf(renders)}; React effects: ${listOf(effects)}`
 }
 
 /** One line per slow frame, in the order of time: its part, length and time, and what came in it. */

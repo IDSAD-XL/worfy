@@ -456,7 +456,40 @@ describe('what came in a slow frame (worfy-polish ticket 214)', () => {
 
     it('counts each sample in the frame for the time until the next one, by the function it was in, and by the entry of worfy’s code its stack began in', () => {
       expect(jsOf(js)).toMatch(
-        /; js over 450 ms sampled: \(anonymous\) index-abc\.js:1:151 100 ms, \(idle\) 100 ms, buildEpicNodes index-abc\.js:1:101 100 ms, \(garbage collector\) 50 ms, \(program\) 50 ms, other 50 ms; entries of worfy's code: acceptAgentEvent index-abc\.js:1:1 150 ms, \(anonymous\) index-abc\.js:1:151 100 ms$/,
+        /; js over 450 ms sampled: \(anonymous\) index-abc\.js:1:151 100 ms, \(idle\) 100 ms, buildEpicNodes index-abc\.js:1:101 100 ms, \(garbage collector\) 50 ms, \(program\) 50 ms, other 50 ms; entries of worfy's code: acceptAgentEvent index-abc\.js:1:1 150 ms, \(anonymous\) index-abc\.js:1:151 100 ms; React renders: none; React effects: none$/,
+      )
+    })
+
+    it('names the React component whose render or effect a sample was in: the frame right above React’s call of it, with what it calls', () => {
+      // root → React's microtask → renderWithHooks → TicketNode → cardHeight; → renderWithHooks → EpicFrame;
+      // → commitHookEffectListMount → (anonymous effect) → bind; root → acceptAgentEvent → renderWithHooks → Inner
+      const react: CpuProfile = {
+        nodes: [
+          { id: 1, callFrame: frameAt('(root)', '', -1), children: [2, 20] },
+          { id: 2, callFrame: frameAt('', BUNDLE, 10), children: [3, 6, 8] },
+          { id: 3, callFrame: frameAt('renderWithHooks', BUNDLE, 20), children: [4] },
+          { id: 4, callFrame: frameAt('TicketNode', BUNDLE, 30), children: [5] },
+          { id: 5, callFrame: frameAt('cardHeight', BUNDLE, 40) },
+          { id: 6, callFrame: frameAt('renderWithHooksAgain', BUNDLE, 20), children: [7] },
+          { id: 7, callFrame: frameAt('EpicFrame', BUNDLE, 50) },
+          { id: 8, callFrame: frameAt('commitHookEffectListMount', BUNDLE, 60), children: [9] },
+          { id: 9, callFrame: frameAt('', BUNDLE, 70), children: [10] },
+          { id: 10, callFrame: frameAt('bind', BUNDLE, 80) },
+          // A component rendered inside another's render (a nested root): the innermost one is named.
+          { id: 20, callFrame: frameAt('acceptAgentEvent', BUNDLE, 0), children: [21] },
+          { id: 21, callFrame: frameAt('renderWithHooks', BUNDLE, 20), children: [22] },
+          { id: 22, callFrame: frameAt('Outer', BUNDLE, 90), children: [23] },
+          { id: 23, callFrame: frameAt('renderWithHooks', BUNDLE, 20), children: [24] },
+          { id: 24, callFrame: frameAt('Inner', BUNDLE, 100) },
+        ],
+        startTime: 1_000_000,
+        endTime: 1_560_000,
+        // Samples at 10, 60, 110, 160, 210, 260, 310 and 360 ms of the frame, 50 ms each.
+        samples: [5, 4, 7, 10, 9, 24, 3, 2],
+        timeDeltas: [110_000, 50_000, 50_000, 50_000, 50_000, 50_000, 50_000, 50_000],
+      }
+      expect(jsOf({ ...js, profile: react })).toMatch(
+        /; React renders: TicketNode index-abc\.js:1:31 100 ms, EpicFrame index-abc\.js:1:51 50 ms, Inner index-abc\.js:1:101 50 ms; React effects: \(anonymous\) index-abc\.js:1:71 100 ms$/,
       )
     })
 
@@ -467,8 +500,8 @@ describe('what came in a slow frame (worfy-polish ticket 214)', () => {
     })
 
     it('an entry is the outermost frame of worfy’s code, so a frame of other code above it does not hide it', () => {
-      expect(jsOf({ ...js, ownCode: (url) => url.startsWith('node:') })).toMatch(/entries of worfy's code: \(anonymous\) renderer_init:1:11 150 ms$/)
-      expect(jsOf({ ...js, ownCode: () => false })).toMatch(/entries of worfy's code: none$/)
+      expect(jsOf({ ...js, ownCode: (url) => url.startsWith('node:') })).toMatch(/entries of worfy's code: \(anonymous\) renderer_init:1:11 150 ms; React renders/)
+      expect(jsOf({ ...js, ownCode: () => false })).toMatch(/entries of worfy's code: none; React renders/)
     })
 
     it('tells a function of the minified bundle by the code it starts with', () => {

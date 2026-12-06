@@ -1,11 +1,9 @@
 # 214 — Красный `main`: e2e бюджета кадров при стриминге Session ловит одиночный кадр 200–700 ms
 
 Type: bug
-Status: blocked 2026-12-06T00:49Z
-Blocked reason: after #2716 (cardsKey fix, CPU profile on retry) the cause of the frames over 200 ms at the end of a Session turn is still not proven; waits a red frame-budget run whose retry prints the js profile lines naming the functions; candidates: claude-home subagents noteRunning refresh, refreshLimits -> ledger.read, Canvas.tsx full pass
-Waits: agent
+Status: claimed 2026-12-06T12:29Z
 PR: #2716
-Branch: worfy-polish/214-turn-end
+Branch: worfy-polish/214-profile
 Blocked by: —
 Source: Orchestrator 2026-12-05, красный `main` дважды. Push run 47511646109 на 1b2b736dc и push run 47531026889 на
 469635698, job `macos-e2e (1/3)`: test упал и в попытке, и в retry. Между ними push run 47527123176 на 2741d95b6
@@ -278,3 +276,68 @@ promise). Listener-ы IPC Electron-а, с которых начинается п
 причина кадра дольше 200 ms с доказательством не названа. Пункт 2 — часть работы конца turn-а убрана; что `frame-budget`
 станет зелёным, этот PR не утверждает: это покажет только CI. Бюджет 200 ms, судья кадров и timeout-ы не менялись. Записи в
 `test/perf/known/frames/` нет.
+
+### Четвёртый раунд (2026-12-06): первый CPU profile красного retry
+
+**Run.** Push run 47646074824 на `main` (b0c98678f, merge #2731 — он правит только `scripts/affected-tests.mjs`,
+`scripts/vitest-electron.mjs` и их contract test, ни renderer, ни e2e: revert #2731 `main` не позеленит). Job
+`macos-e2e (2/3)`, `test/e2e/frame-budget.spec.ts:304` красный в попытке (max 254.2 ms) и в retry (max 233.7 ms). Retry впервые
+записал CPU profile окна (сэмпл раз в 1 ms). Места в bundle сверены по сборке того же commit-а: `pnpm build` даёт тот же
+файл `index-YpvLiJoi.js`.
+
+**Медленные кадры бывают трёх видов.**
+
+1. **Конец turn-а: работа React, поток JavaScript занят весь кадр.** Кадр retry 233.7 ms (12:04:38.595, сразу после двух
+   событий `result`): `js over 235 ms sampled: (program) 60 ms, commitHostUpdate 18 ms, (anonymous) «(item) => item.height(…»
+   10 ms, removeEventListener 10 ms, keepOutKey 10 ms, other 128 ms`; `(idle)` в первой пятёрке нет, то есть поток почти не
+   отдыхал. Вход 164 ms из 235 — `index-YpvLiJoi.js:10622:31`, это microtask React-а `processRootScheduleInMicrotask`
+   (react-dom): синхронная отрисовка. Так React рисует обновления из `useSyncExternalStore`, на котором стоят store-ы
+   zustand и React Flow: без уступок потоку, одной задачей на каждое обновление. Long animation frame — blocking 11 ms, то
+   есть задач много и каждая короче 50 ms. Следующий кадр 133.1 ms — то же (вход React 102 ms; `drag2.on` из d3-drag 11 ms,
+   id маркеров рёбер React Flow 10 ms, `setState` zustand 9 ms, `buildSubagentTree` 8 ms). В попытке 1 в тот же момент
+   кадр 233.6 ms: long animation frame 229 ms, blocking 0, render 1 ms, renderer 84 % ядра. Самые дорогие места по
+   собственному времени — React (`commitHostUpdate` — правки DOM-свойств множества элементов), селекторы store-а React Flow
+   на каждое его изменение (`keepOutKey` в `src/renderer/canvas/overlays/SelectionToolbar.tsx` обходит все Node-ы; id
+   маркеров обходят все Edge-и), перепривязка d3-drag (Node-ы React Flow заново ставят свой drag), высоты Ticket card
+   (`wrapHeight` в `src/renderer/canvas/ticket-card.ts`). Остальные 128 ms размазаны по функциям короче 10 ms каждая: это
+   широкая перерисовка, а не одна тяжёлая функция. **Это код worfy.** Какие именно компоненты React рисует, строка не
+   называет: вход у всей работы — microtask React-а, а пятёрка по собственному времени — функции React.
+2. **Отрисовка кадра без JavaScript.** Retry 147.8 ms (12:04:33.997): long animation frame 163 ms, blocking 100 ms, render
+   150 ms, style и layout 18 ms; в profile-е `(idle) 131 ms` из 161 — поток JavaScript ждал; процесс renderer занят на 254 %
+   ядра, GPU 3 %. Попытка 1: 248.3 ms (render 254 ms, style и layout 23 ms, renderer 197 %). Время уходит в фазу отрисовки
+   вне JavaScript и вне style и layout: paint, commit слоёв в compositor и растеризация на других потоках renderer-а.
+   Отдельно — кадр попытки 1 254.2 ms (12:03:20.140, `claudeHome.subagentsPushed (sent)`): render 56 ms, renderer 39 % за
+   356 ms, то есть большую часть кадра никто не работал. Этот вид profile причиной в коде не называет.
+3. **Снимок DOM trace-а Playwright — работа самого test-а.** Retry 149.7 ms (начало части `session-view`): `visitNode 93 ms,
+   (garbage collector) 15 ms, query 11 ms`, `entries of worfy's code: none`; 100.4 ms (начало части `ticket`): `visitNode 34 ms,
+   visitChild 17 ms, query 15 ms, getAttribute 8 ms`. `visitNode` и `visitChild` — `captureSnapshot` из snapshotter-а trace-а
+   Playwright (`playwright-core` 1.63.0, `lib/coreBundle.js`, строки 14923 и 15006): `test/e2e/helpers.ts:356` включает
+   trace приложения со `snapshots: true`, а `window.evaluate`, `waitForFunction` и `screenshot` снимают весь DOM
+   (`snapshot: true` в метаданных протокола). Такой кадр — первый в части, сразу после смены вида: `recordFrames` начинает
+   запись своим `window.evaluate`. В этом run-е такие кадры до 152 ms, бюджет они не нарушили, но это шум измерения, а не
+   приложение.
+
+**Что меняет PR.** Только запись, исправления в коде приложения нет: profile не называет компонент, а чинить вслепую
+(`keepOutKey`, 10 ms из 233.7) кадр под 200 ms не опустит.
+- Строка медленного кадра получает `React renders: …; React effects: …` — компоненты, в render-е или effect-е которых был
+  сэмпл, с тем, что они вызвали (`REACT_RENDERS`, `REACT_EFFECTS`, `jsIn` в `test/e2e/frame-budget.ts`). React вызывает
+  компонент из `renderWithHooks`, а effect — из `commitHookEffectListMount`, и никогда из родительского компонента; bundle
+  имена React-а и компонентов сохраняет. Так следующий красный retry назовёт, кто рисуется в конце turn-а.
+- Весь profile пишется в вывод test-а, `renderer.cpuprofile` (CI кладёт его в artifact упавшего test-а); DevTools открывает
+  его целиком. Строка `[frames] js profile: renderer.cpuprofile …` печатает время его начала.
+- Unit test — `test/unit/frame-budget.test.ts` («names the React component…»). Мутанты убиты: внешний компонент вместо
+  внутреннего; effect считается render-ом.
+
+**Как поступить с красным `main`.** Revert #2731 test не исправит (выше), поэтому подходит исключение из правил merge
+(решение владельца 2026-11-17, поправка ADR-0083): через 1 час test уходит в карантин с deadline, revert не делается.
+Карантин — запись в `test/e2e/quarantine.ts` с владельцем `worfy-polish 214` и сроком не дальше 14 дней; это путь
+проверки, след тикета его не называет, правку делает Orchestrator. Бюджет 200 ms, судья кадров и timeout-ы не менялись.
+Записи в `test/perf/known/frames/` нет.
+
+**Те же ли это подвисания, что видит владелец (ticket 226).** Вид 1 может давать короткие подвисания окна и на
+настоящей машине: синхронная перерисовка React из store-ов zustand и React Flow не уступает поток, пока не закончит, и на
+каждое событие конца turn-а идёт заново. На runner-е это около 165 ms работы на кадр; на Mac владельца, по замеру
+machine speed (57–74 ms на runner-е), вероятно, в 2–4 раза меньше, но с большим числом Session и Ticket-ов работа растёт.
+Подвисает при этом окно (поток renderer-а), а не main: блоков main больше 200 ms в этом run-е нет. Вид 2 (отрисовка вне
+JavaScript) на машине с более сильным GPU и без runner-а, скорее всего, короче. Это вывод по профилю CI, на машине
+владельца не проверено.
