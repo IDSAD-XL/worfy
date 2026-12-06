@@ -6,7 +6,7 @@
 // a Session the quit closes leaves its run cut off (the registry's isDeparting). worfy-polish 218: the model of a Codex
 // run is checked against the models a live Codex Session lists, Remove worktree of the history comes here, and each
 // change of a Project's PR inbox puts the PR of a run's branch on its line.
-import { join } from 'node:path'
+import { join, resolve } from 'node:path'
 import type { Schedule, ScheduledRun } from '../../shared/schedules/schedule'
 import { restartCheckParts } from '../agent/app-orchestrators'
 import { sharedRegistry } from '../agent/app-registry'
@@ -128,7 +128,9 @@ export function runScheduleNow(scheduleId: string): Promise<void> {
  * goes on (removeKeptWorktree).
  */
 export async function removeScheduleWorktree(scheduleId: string, runId: string): Promise<void> {
-  await removeKeptWorktree({ store: scheduleStore(), project: appProject, worktrees: appWorktrees() }, scheduleId, runId)
+  const same = (path: string): string => (process.platform === 'win32' ? resolve(path).toLowerCase() : resolve(path))
+  const sessionLiveIn = (path: string): boolean => sharedRegistry().list().some((session) => same(session.cwd) === same(path))
+  await removeKeptWorktree({ store: scheduleStore(), project: appProject, worktrees: appWorktrees(), sessionLiveIn }, scheduleId, runId)
 }
 
 /** The PRs of a Project's inbox by their branch: each change of the inbox puts the PR of a run's branch on its line. */

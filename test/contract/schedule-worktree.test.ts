@@ -260,6 +260,42 @@ describe('Remove worktree of a kept one (worfy-polish 218: after the person conf
     expect(git(project, 'rev-parse', '--verify', `refs/heads/${made.branch}`)).not.toBe(made.base)
   })
 
+  it('a commit on a detached HEAD that no branch holds: Remove refuses, the worktree and the commit stay (round 2)', async () => {
+    const made = await make()
+    git(made.path, 'checkout', '-q', '--detach')
+    writeFileSync(join(made.path, 'c.txt'), 'c\n')
+    git(made.path, 'add', 'c.txt')
+    git(made.path, 'commit', '-q', '-m', 'found on a detached HEAD')
+    const tip = git(made.path, 'rev-parse', 'HEAD')
+    await expect(worktrees.removeKept(project, made)).rejects.toThrow('no branch holds')
+    expect(existsSync(join(made.path, 'c.txt'))).toBe(true)
+    expect(git(made.path, 'rev-parse', 'HEAD')).toBe(tip)
+    expect(git(project, 'rev-parse', '--verify', `refs/heads/${made.branch}`)).toBe(made.base)
+  })
+
+  it('a detached HEAD a branch holds goes: the branch keeps the commit', async () => {
+    const made = await make()
+    writeFileSync(join(made.path, 'c.txt'), 'c\n')
+    git(made.path, 'add', 'c.txt')
+    git(made.path, 'commit', '-q', '-m', 'found')
+    const tip = git(made.path, 'rev-parse', 'HEAD')
+    git(made.path, 'checkout', '-q', '--detach')
+    expect(await worktrees.removeKept(project, made)).toEqual({ branchRemoved: false })
+    expect(existsSync(made.path)).toBe(false)
+    expect(git(project, 'rev-parse', '--verify', `refs/heads/${made.branch}`)).toBe(tip)
+  })
+
+  it('forgets only its own worktree when the folders are gone: another gone worktree stays listed (round 2)', async () => {
+    const first = await make()
+    const second = await worktrees.make(project, 'other-audit', PLANNED, ZONE)
+    removeTestTree(first.path)
+    removeTestTree(second.path)
+    expect(await worktrees.removeKept(project, first)).toEqual({ branchRemoved: true })
+    const list = git(project, 'worktree', 'list', '--porcelain')
+    expect(list).not.toContain('schedule-nightly-audit')
+    expect(list).toContain('schedule-other-audit')
+  })
+
   it('a line without a base keeps its branch, whatever it holds', async () => {
     const made = await make()
     expect(await worktrees.removeKept(project, { ...made, base: null })).toEqual({ branchRemoved: false })

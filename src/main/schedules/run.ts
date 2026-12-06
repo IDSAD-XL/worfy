@@ -25,9 +25,11 @@
 //   worktree (no change, no new or ignored file, no commit past its base) goes with its branch; any other stays,
 //   «worktree kept». A branch with commits is never deleted.
 // - The model (vendorModel, worfy-polish 218): a Codex id is checked against the models a live Codex Session lists
-//   (`model/list`); Claude Code's supportedModels() lists aliases, not every id it runs, so its id is taken as recorded.
+//   (`model/list` with the hidden ones); Claude Code's supportedModels() lists aliases, not every id it runs, so its id
+//   is taken as recorded.
 // - A kept worktree goes only by Remove worktree in the history, after the person confirmed it (removeKeptWorktree;
 //   the Amendment of ADR-0005): its folder with its changes; its branch only while it has no commit past its base.
+//   Refused for a folder or branch a run does not make, a worktree a live Session works in, and a HEAD no branch holds.
 // - The PR of a run's branch comes onto its line once the PR inbox sees one (notePullRequests).
 // - Attention items (source `schedule`, src/main/assistant/core/sources.ts) and notifications (src/main/notify.ts) go by
 //   the table of failures (noticeOf): name of the Schedule and of the Project, never the text of the prompt.
@@ -42,7 +44,7 @@
 import { execFile } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
 import { stat } from 'node:fs/promises'
-import { join, resolve as resolvePath } from 'node:path'
+import { basename, dirname, join, resolve as resolvePath } from 'node:path'
 import type { AgentEvent } from '../../shared/agent/events'
 import type { LiveSession } from '../../shared/agent/live-sessions'
 import { scheduledRunSchema, type Schedule, type ScheduledRun } from '../../shared/schedules/schedule'
@@ -117,7 +119,9 @@ export interface KeptWorktree {
 export interface KeptWorktrees {
   /**
    * Removes the worktree, its uncommitted changes with it, and its branch while that still points at its base; answers
-   * whether the branch went. Rejects with git's reason when the worktree stays.
+   * whether the branch went. Rejects with DETACHED_COMMITS when no branch holds the worktree's HEAD, and with git's
+   * reason when the worktree stays. Only this worktree: a gone folder is forgotten by `worktree remove --force`, never
+   * by `worktree prune`.
    */
   removeKept(root: string, kept: KeptWorktree): Promise<{ branchRemoved: boolean }>
 }
@@ -153,6 +157,9 @@ const exists = async (path: string): Promise<boolean> => (await stat(path).catch
 /** How many names a run tries in one minute: `-2` … `-20`. */
 const NAME_TRIES = 20
 
+/** Remove worktree's refusal of a worktree whose HEAD no branch holds (worfy-polish 218, round 2). */
+export const DETACHED_COMMITS = 'The worktree has commits no branch holds (a detached HEAD, or a rebase stopped midway): it stays. Put them on a branch in the worktree first.'
+
 /** The ssh of a fetch where neither the Project nor the Machine names one: it never asks for a password or a host key. */
 const BATCH_SSH = 'ssh -o BatchMode=yes'
 
@@ -181,6 +188,24 @@ export function gitWorktrees({ git: plain, noHooks, log = (message, error) => co
     const wanted = same(path)
     return list.split(/\r?\n/).some((line) => line.startsWith('worktree ') && same(line.slice('worktree '.length)) === wanted)
   }
+
+  /** The HEAD git lists for the worktree at `path`, its folder there or not: '' when it names none; null when git lists no worktree there. */
+  const headOf = async (root: string, path: string): Promise<string | null> => {
+    const list = await git(root, ['worktree', 'list', '--porcelain'])
+    const same = (each: string): string => (process.platform === 'win32' ? resolvePath(each).toLowerCase() : resolvePath(each))
+    const wanted = same(path)
+    for (const block of list.split(/\r?\n\r?\n/)) {
+      const lines = block.split(/\r?\n/)
+      const at = lines.find((line) => line.startsWith('worktree '))
+      if (at === undefined || same(at.slice('worktree '.length)) !== wanted) continue
+      return lines.find((line) => line.startsWith('HEAD '))?.slice('HEAD '.length) ?? ''
+    }
+    return null
+  }
+
+  /** Whether a branch of this clone or of a remote holds the commit `sha`. */
+  const held = async (root: string, sha: string): Promise<boolean> =>
+    (await git(root, ['for-each-ref', '--contains', sha, '--count=1', '--format=%(refname)', 'refs/heads', 'refs/remotes'])).trim() !== ''
 
   /** The branch origin's HEAD names; else main or master, as origin or this clone has it; else the branch checked out. */
   const defaultBranch = async (root: string): Promise<string> => {
@@ -261,9 +286,15 @@ export function gitWorktrees({ git: plain, noHooks, log = (message, error) => co
     },
 
     removeKept: async (root, kept) => {
-      // The folder may be gone already (removed by hand): git then only forgets the worktree.
-      if (await exists(kept.path)) await git(root, ['worktree', 'remove', '--force', kept.path])
-      else await git(root, ['worktree', 'prune'])
+      const head = await headOf(root, kept.path)
+      // A worktree git does not list (forgotten already) has nothing to remove: a folder there is no worktree of the run.
+      if (head !== null) {
+        // A commit no branch holds — a detached HEAD, a rebase stopped midway — would go with the worktree (ADR-0005).
+        if (head !== '' && !(await held(root, head))) throw new Error(DETACHED_COMMITS)
+        // One worktree only, its folder there or gone already (removed by hand): never `worktree prune`, which forgets
+        // every gone worktree of the Project.
+        await git(root, ['worktree', 'remove', '--force', kept.path])
+      }
       if (kept.branch === null || kept.base === null) return { branchRemoved: false }
       // Deleted only while it still points at the base: a branch with commits stays.
       return git(root, ['update-ref', '-d', `refs/heads/${kept.branch}`, kept.base]).then(
@@ -934,7 +965,8 @@ function runSessionOf(start: (events: ScheduledStart['events']) => ReturnType<No
 
 /**
  * The model of a run (ScheduledRunDeps.model) over `listed`, the ids a live Session of a Vendor lists
- * (SessionRegistry.modelsOf): a Codex id `model/list` does not name is null, «model not available». Claude Code's
+ * (SessionRegistry.modelsOf): a Codex id `model/list` does not name, its hidden models counted, is null, «model not
+ * available». Claude Code's
  * supportedModels() lists its aliases (opus, sonnet), not every id it runs, so a Claude Code id is taken as recorded
  * (worfy-schedules ticket 06), and so is an alias: no Vendor list names the id it leads to.
  */
@@ -953,12 +985,23 @@ export interface KeptRunDeps {
   store: Pick<ScheduleStore, 'get' | 'history' | 'putRun'>
   project(projectId: string): RunProject | null
   worktrees: KeptWorktrees
+  /** Whether a live Session works in the folder: a Needs you run a person goes on with. */
+  sessionLiveIn(path: string): boolean
+}
+
+/** Whether `path` is a folder a run makes: `<root>/.claude/worktrees/schedule-…`, directly in it. */
+function isRunWorktree(root: string, path: string): boolean {
+  const same = (each: string): string => (process.platform === 'win32' ? each.toLowerCase() : each)
+  const folder = resolvePath(path)
+  return same(dirname(folder)) === same(resolvePath(root, '.claude', 'worktrees')) && basename(folder).startsWith('schedule-')
 }
 
 /**
  * Remove worktree of a history line, after the person confirmed it (the spec's history line «worktree kept»; the
  * Amendment of ADR-0005): the worktree goes with its uncommitted changes, the branch only while it has no commit past
- * its base. Refused for a run under way and a line with no worktree kept. Answers the line as written: without the
+ * its base. Refused for a run under way, a line with no worktree kept, a folder outside `<root>/.claude/worktrees/
+ * schedule-…` or a branch outside `schedule/`, and a worktree a live Session still works in; a HEAD no branch holds is
+ * refused by KeptWorktrees.removeKept. Answers the line as written: without the
  * worktree, and without the branch when it went too.
  */
 export async function removeKeptWorktree(deps: KeptRunDeps, scheduleId: string, runId: string): Promise<ScheduledRun> {
@@ -969,6 +1012,10 @@ export async function removeKeptWorktree(deps: KeptRunDeps, scheduleId: string, 
   if (line.worktree === null) throw new Error('The run left no worktree')
   const project = deps.project(schedule.projectId)
   if (project === null) throw new Error('Project not found: worfy does not know the repository of this worktree')
+  // Only what a run makes (runWorktreePath, runBranch): ADR-0005 lets worfy touch no other worktree or branch.
+  if (!isRunWorktree(project.root, line.worktree)) throw new Error(`${line.worktree} is not a worktree of a scheduled run: it stays`)
+  if (line.branch !== null && !line.branch.startsWith('schedule/')) throw new Error(`${line.branch} is not a branch of a scheduled run: it stays`)
+  if (deps.sessionLiveIn(line.worktree)) throw new Error('A Session still works in this worktree: close it first')
   const { branchRemoved } = await deps.worktrees.removeKept(project.root, { path: line.worktree, branch: line.branch, base: line.base ?? null })
   const after: ScheduledRun = { ...line, worktree: null, branch: branchRemoved ? null : line.branch }
   deps.store.putRun(schedule.id, after)

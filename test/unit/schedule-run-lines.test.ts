@@ -62,11 +62,34 @@ function worktrees(branchRemoved: boolean): KeptWorktrees & { removed: unknown[]
 }
 
 describe('removeKeptWorktree', () => {
-  const deps = (lines: ScheduledRun[], branchRemoved = false, project: KeptRunDeps['project'] = () => ({ name: 'shop', root: ROOT })) => {
+  const deps = (lines: ScheduledRun[], branchRemoved = false, project: KeptRunDeps['project'] = () => ({ name: 'shop', root: ROOT }), live: readonly string[] = []) => {
     const each = store([schedule(1)], { [uuid(1)]: lines })
     const git = worktrees(branchRemoved)
-    return { each, git, deps: { store: each, project, worktrees: git } satisfies KeptRunDeps }
+    return { each, git, deps: { store: each, project, worktrees: git, sessionLiveIn: (path: string) => live.includes(path) } satisfies KeptRunDeps }
   }
+
+  it('refuses a folder outside <Project>/.claude/worktrees/schedule-* and a branch outside schedule/ (round 2)', async () => {
+    const elsewhere = [
+      line(1, { worktree: `${ROOT}/.claude/worktrees/feature-login` }),
+      line(2, { worktree: `${ROOT}/.claude/worktrees/schedule-audit/../../../src` }),
+      line(3, { worktree: '/projects/docs/.claude/worktrees/schedule-audit-20261204-0740' }),
+      line(4, { worktree: `${ROOT}/.claude/worktrees/schedule-audit/nested` }),
+      line(5, { branch: 'main' }),
+    ]
+    const { each, git, deps: d } = deps(elsewhere)
+    for (const n of [0, 1, 2, 3]) await expect(removeKeptWorktree(d, uuid(1), elsewhere[n]!.id)).rejects.toThrow('not a worktree of a scheduled run')
+    await expect(removeKeptWorktree(d, uuid(1), elsewhere[4]!.id)).rejects.toThrow('not a branch of a scheduled run')
+    expect(git.removed).toEqual([])
+    expect(each.written).toEqual([])
+  })
+
+  it('refuses while a live Session works in the worktree: a Needs you run a person goes on with (round 2)', async () => {
+    const kept = line(1, { outcome: { kind: 'needs-you', reason: 'a request waits' } })
+    const { each, git, deps: d } = deps([kept], false, undefined, [kept.worktree!])
+    await expect(removeKeptWorktree(d, uuid(1), kept.id)).rejects.toThrow('A Session still works in this worktree')
+    expect(git.removed).toEqual([])
+    expect(each.written).toEqual([])
+  })
 
   it('removes the kept worktree of a finished run; a branch with commits stays on the line', async () => {
     const kept = line(1)

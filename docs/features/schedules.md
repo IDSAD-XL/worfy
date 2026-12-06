@@ -180,7 +180,7 @@ Main tests: `test/unit/schedule-recurrence.test.ts`, `test/unit/schedule-store.t
 #### What a run does
 
 At its date a run checks the Project (in worfy's list, its folder there, a git repository), the model, the consent and
-the Limits. The model of a Codex Schedule must be one that a live Codex Session of worfy lists (`model/list`), else the
+the Limits. The model of a Codex Schedule must be one that a live Codex Session of worfy lists (`model/list`, the models its picker hides included), else the
 run is "Skipped: model not available"; while no Codex Session runs there is no list, and the id is taken as recorded.
 The model of a Claude Code Schedule is taken as recorded: Claude Code lists its aliases (opus, sonnet), not every id it
 runs.
@@ -211,9 +211,12 @@ new or ignored file and no commit past its base goes with its branch. Any other 
 
 **Remove worktree** on such a line asks first: "Remove the worktree <folder>? Its uncommitted changes are lost; the
 branch <branch> stays if it has commits." with Cancel and Remove. Remove deletes the folder with its uncommitted changes
-(`git worktree remove --force`, or only `git worktree prune` when the folder is gone already) and deletes the branch only
-while it still points at the run's base; a branch with commits stays, and so does its name on the line. A run under way
-is refused, and a refusal stays in the dialog. Only a window of this Machine has the button: the channel is `local`.
+(`git worktree remove --force`, which also forgets this one worktree when its folder is gone already) and deletes the
+branch only while it still points at the run's base; a branch with commits stays, and so does its name on the line.
+Remove is refused, and the refusal stays in the dialog, for a run under way, a worktree a live Session still works in
+(Needs you handed it to a person), a folder outside `<Project>/.claude/worktrees/schedule-…` or a branch outside
+`schedule/`, and a worktree whose HEAD no branch holds (a detached HEAD with commits, or a rebase stopped midway): put
+those commits on a branch first. Only a window of this Machine has the button: the channel is `local`.
 
 #### Timing
 

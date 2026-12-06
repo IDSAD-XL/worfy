@@ -431,6 +431,17 @@ describe('history', () => {
     expect(store.history(id).map(({ outcome }) => outcome?.kind)).toEqual(['done', 'error'])
   })
 
+  it('a PR on a line stays when the run writes its copy without one again (worfy-polish 218, round 2)', () => {
+    const { id } = store.create(fields(), FORM)
+    const pr = 'https://github.com/example/app/pull/41'
+    const going = run({ endedAt: null, outcome: null, branch: 'schedule/daily-audit/2026-11-28-0740' })
+    store.putRun(id, going)
+    // The PR inbox saw the PR of the branch while the run went on.
+    store.putRun(id, { ...going, pr })
+    store.putRun(id, { ...going, endedAt: NOW + HOUR, outcome: { kind: 'done' } })
+    expect(store.history(id).map((line) => [line.outcome?.kind, line.pr])).toEqual([['done', pr]])
+  })
+
   it('holds every outcome and kind of the spec, and refuses any other', () => {
     const { id } = store.create(fields(), FORM)
     const outcomes: ScheduledRun['outcome'][] = [

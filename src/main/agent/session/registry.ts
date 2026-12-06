@@ -170,21 +170,18 @@ export class SessionRegistry {
   }
 
   /**
-   * The ids of the models a live Session of `vendor` lists now: its driver's capabilities for its running process, as
-   * the composer's pickers get them (worfy-polish 218: a scheduled run checks its model). Empty while no Session of
-   * that Vendor lists any — a Vendor lists its models only to a running process of it.
+   * The ids of every model a live Session of `vendor` can run now, those its picker hides too (Session.runnableModels;
+   * worfy-polish 218: a scheduled run checks its model). Empty while no Session of that Vendor lists any — a Vendor
+   * lists its models only to a running process of it — and for a Vendor that gives no such list.
    */
   async modelsOf(vendor: VendorId): Promise<string[]> {
     for (const session of this.live()) {
       if (this.vendors.get(session) !== vendor) continue
-      const models = await session.capabilities().then(
-        (capabilities) => capabilities.models,
-        (error: unknown) => {
-          console.warn(`[agent] the models of ${vendor} could not be read from ${session.id}`, error)
-          return []
-        },
-      )
-      if (models.length > 0) return models.map((model) => model.id)
+      const models = await session.runnableModels().catch((error: unknown) => {
+        console.warn(`[agent] the models of ${vendor} could not be read from ${session.id}`, error)
+        return []
+      })
+      if (models.length > 0) return models
     }
     return []
   }
