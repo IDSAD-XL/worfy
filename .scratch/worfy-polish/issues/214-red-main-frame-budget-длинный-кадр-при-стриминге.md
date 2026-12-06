@@ -1,7 +1,9 @@
 # 214 — Красный `main`: e2e бюджета кадров при стриминге Session ловит одиночный кадр 200–700 ms
 
 Type: bug
-Status: done 2026-12-06T00:44Z
+Status: blocked 2026-12-06T00:49Z
+Blocked reason: after #2716 (cardsKey fix, CPU profile on retry) the cause of the frames over 200 ms at the end of a Session turn is still not proven; waits a red frame-budget run whose retry prints the js profile lines naming the functions; candidates: claude-home subagents noteRunning refresh, refreshLimits -> ledger.read, Canvas.tsx full pass
+Waits: agent
 PR: #2716
 Branch: worfy-polish/214-turn-end
 Blocked by: —
