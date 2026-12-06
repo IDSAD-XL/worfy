@@ -167,3 +167,28 @@ Toggle Sidebar. `test/unit/menu-command.test.tsx` из следа не трон�
    - Ответ: Ctrl+L xterm.js отменяет и шлёт shell-у как очистку экрана, поэтому меню его в терминале не получило бы;
      Ctrl+Shift+L xterm.js пропускает.
    - Строки: `test/unit/shortcuts.test.tsx:350-353`
+
+## 9. Что нашёл review и что осталось
+
+> VERIFIED: NARROW round 2 — the View ▸ Library item is built disabled, without asking for the focused window at menu build
+>
+> Head eefcbf0f1, checked by the orchestrator. CI on 315b1b652 was red: six contract/unit tests mock electron without BrowserWindow.getFocusedWindow, and the menu template called it while the menu was built at startup (src/main/index.ts:204), so main's start failed in those tests.
+>
+> The delta is one line in src/main/menu.ts:180: the item starts with `enabled: false`. That is right for the real app too: installAppMenu runs once, before the first window (its only caller is src/main/index.ts:204), so no window has focus then; syncLibraryItem (menu.ts:150-151) enables it on the page's menu.library answer and on focus changes, as before. libraryEnabled stays for those syncs.
+>
+> Commands (implementer): the six failing files plus the module and IPC tests, 20 files, 467 passed, EXIT=0; pnpm typecheck EXIT=0; pnpm lint EXIT=0 (with evidence-check); story-check EXIT=0. CI on the new head proves the rest.
+>
+> Review depth: low — ticket header (narrow round 2, by the orchestrator)
+> Review tokens: not measured
+
+Code: `src/main/index.ts:204-204` · key lines: 204
+
+```ts
+      inStep('installAppMenu', () => installAppMenu())
+```
+
+Code: `src/main/menu.ts:180-180` · key lines: 180
+
+```ts
+        { id: LIBRARY_MENU_ITEM_ID, label: 'Library', ...menuKeys(SHORTCUTS.library, platform), enabled: false, click: (_item, window) => sendMenuCommand('library', window) },
+```

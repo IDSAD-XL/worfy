@@ -1,7 +1,8 @@
 # 218 — Schedule: пять мест, где код расходится со spec-ом worfy-schedules
 
 Type: bug
-Status: claimed 2026-12-06T05:52Z
+Status: done 2026-12-06T15:47Z
+PR: #2729
 Branch: worfy-polish/218
 Blocked by: —
 Source: worfy-schedules 12 (PR #2724, страницы `docs/features/schedules.md`), «Итог» implementer-а и review PR #2724
@@ -50,10 +51,13 @@ Spec `.scratch/worfy-schedules/spec.md` обещает, а код на main (п�
 - [ ] Пункты 1–5: каждый сделан по spec-у с test-ом, красным до правки, или назван отложенным с решением и строкой spec-а.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/schedule-run-model.test.ts test/unit/schedule-run-lines.test.ts test/unit/assistant-duties.test.ts test/unit/schedules-view.test.tsx test/unit/schedule-editor.test.tsx test/unit/schedule-store.test.ts test/unit/link-access.test.ts test/contract/schedule-worktree.test.ts` exit 0 (16 tests red before the fix) · mac - · 35083ceb9feb96836afbddef8875b97efd90ed72
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/schedule-run-model.test.ts test/unit/schedule-run-lines.test.ts test/unit/codex-capabilities.test.ts test/unit/schedule-store.test.ts test/contract/codex-session.test.ts test/contract/schedule-worktree.test.ts` exit 0, 168 tests (review round 2: 10 tests red before the fix) · mac - · 7e4a67f43b6b05b89220e1fcf25a20103d1a8462
+  - evidence: review pass · PR #2729 · - - · 8b49fa54f775a370937afd6d4d28e7bdd465700a
 - [ ] Страницы en и ru описывают новое поведение и говорят одно и то же.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/check-feature-docs.test.ts test/unit/feature-docs-lag.test.ts test/unit/feature-pages-line-ends.test.ts test/contract/feature-pages-in-build.test.ts test/unit/guide-lag.test.ts` exit 0 · mac - · 35083ceb9feb96836afbddef8875b97efd90ed72
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/check-feature-docs.test.ts test/unit/feature-docs-lag.test.ts test/unit/feature-pages-line-ends.test.ts test/unit/guide-lag.test.ts test/contract/feature-pages-in-build.test.ts` and the unit tests of the touched modules, 51 files, exit 0 (review round 2) · mac - · 7e4a67f43b6b05b89220e1fcf25a20103d1a8462
+  - evidence: review pass · PR #2729 · - - · 8b49fa54f775a370937afd6d4d28e7bdd465700a
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0; `ci-ok` зелёный на head PR.
+  - evidence: ci-check pass · https://github.com/IDSAD-XL/worfy/actions/runs/47646345194/job/146081228900 · ci - · 8b49fa54f775a370937afd6d4d28e7bdd465700a
 
 ## Итог
 

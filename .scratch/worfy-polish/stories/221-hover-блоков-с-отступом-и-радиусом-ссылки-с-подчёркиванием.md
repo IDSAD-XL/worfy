@@ -157,3 +157,25 @@ Code: `test/unit/hover-shape.test.ts:156-170` · key lines: 158, 159, 161, 166, 
    - Ответ: у вкладки теперь радиус блока; нижняя рамка с радиусом загибается на концах, а `::after` с
      `position: absolute` рисует прямую линию во всю ширину.
    - Строки: `src/renderer/project-panel/project-panel.css:89-97`
+
+## 7. Что нашёл review и что осталось
+
+> VERIFIED: NARROW round 2 — main merged without losing its behaviour; the three round-1 lows are fixed; new links and badges follow the hover rule
+>
+> Head 8909bcad3 (one merge commit over main db7226f13 plus the fixes), narrow re-review.
+>
+> Checked: against main, NeedsYou.tsx and Waiting.tsx differ only by the w-link class (Send again, Done, Open, Send, Details, Open Ticket, an Ask's Open, the Decision link, the Waiting toggle); main's code, including the Details button, is unchanged; every button that lost its reset has .w-link or .w-hover-block. Lows fixed: tiles use --flush with a 12px 16px grid gap and width calc(100% + 16px) (project-panel.css:716-734, library.css:123-130) — the regenerated PNGs show frames aligned with the Results heading and «View all»; hover-shape.test.ts:87-91 counts a radius only from rules without :hover/:focus and library-view.test.tsx:324-328 checks the Library tile class — both round-1 mutants are red; the tab keeps 2 px bottom padding where the border was, the selected line is ::after (project-panel.css:71-97), the label stays in place. Focus: tokens.css loads first (main.tsx:4); .w-link:focus-visible adds only the underline and box-shadow none, the shared outline stays; elements remain <button>. Screenshots carry no paths, names or tokens.
+>
+> Low (not blocking):
+> - test/unit/project-panel-needs-you.test.tsx:373 — w-link is asserted only on Send again; removing it from the Waiting toggle (Waiting.tsx:22) keeps all 39 tests green; same for Done, Open, Details.
+>
+> Commands: pnpm install --frozen-lockfile EXIT=0; vitest hover-shape, library-view, project-panel-needs-you, project-panel-results, project-panel-in-work — 124 tests EXIT=0; pnpm typecheck EXIT=0; pnpm lint EXIT=0; mutants: padding 0 on the Results tile — killed; no w-hover-block on the Library tile — killed; no w-link on the Waiting toggle — survives (low). Not verified: the real app in both themes.
+>
+> Review depth: low — ticket header (narrow round 2)
+> Review tokens: 72 360
+
+Code: `test/unit/project-panel-needs-you.test.tsx:373-373` · key lines: 373
+
+```tsx
+    expect(within(mark).getByRole('button', { name: 'Send again' }).classList.contains('w-link')).toBe(true)
+```

@@ -163,3 +163,23 @@ exit 0. `pnpm typecheck` и `pnpm lint` — exit 0. Восемь мутанто�
 3. Почему пришлось менять код Autopilot-а, которого нет в списке файлов Ticket-а?
    - Ответ: он сам составляет `ticket block … --waits owner`, а Harness теперь отказывает такому блоку без `--action`.
    - Строки: `src/shared/autopilot/continuation.ts:86-87`
+
+## 10. Что нашёл review и что осталось
+
+> VERIFIED: NARROW round 3 — skills that block on the owner's decision now pass --waits owner with the question and options
+>
+> Head a59f8ace2, checked by the orchestrator against the round-2 low (blocks needing the owner's decision went without --waits and would land in Waiting).
+>
+> The delta (6 files, +15/−8) changes only skill text and the story: max-review/SKILL.md section 8, epic-wave/step-3-findings-and-rework.md (gate rejection, leaf ticket in Autopilot), step-4-order-deploy-and-documents.md, step-4-local-merge-and-queue.md now block with `--waits owner --question "Rework or merge PR #<N> as is?" --option "Rework: …" --option "Merge as is"`; the CLI takes repeated --option (harness/bin/ticket:187-188, :707). ship-ticket/step-9-merge.md blocks a PR waiting for the serving machine with `--waits machine`, which keeps it a stop (not Waiting) — the behaviour it had before the Waiting rule. No code changed.
+>
+> Commands (implementer, exit 0): ticket-header.test.sh 141/0, epic-wave-ship-ticket.test.sh 755/0, plugin-neutral.test.sh 38/0, agents-text.test.sh 661/0, max-review.test.sh 80/0, review-depth.test.sh 105/0, harness-migrate contract test 54 passed, evidence-check --changed, story-check --head HEAD.
+>
+> Review depth: medium — ticket header (narrow round 3, by the orchestrator)
+> Review tokens: not measured
+
+Code: `harness/bin/ticket:187-188` · key lines: 187
+
+```
+    else if (a === "--option") optionArgs.push(valueOf("--option", argv[++i]))
+    else if (a.startsWith("--option=")) optionArgs.push(valueOf("--option", a.slice(9)))
+```
