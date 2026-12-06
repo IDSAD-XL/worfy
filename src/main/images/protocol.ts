@@ -48,8 +48,8 @@
 // what QuickLook opens. Any other picture, and on Windows and Linux every one, is scaled by Chromium in a hidden renderer
 // (copy-renderer.ts, worfy-polish ticket 228), which gets those bytes and never a path: on Windows Electron's
 // createThumbnailFromPath runs in main, and nativeImage is not there in a utilityProcess. Neither is waited for longer
-// than PICTURE_COPY_TIME_LIMIT_MS; a copy they fail to make, or make empty, nativeImage makes in main, synchronously
-// (resizeWithNativeImage). A picture no wider than the width, or one no resizer can read, is served itself. A clip, a HEAD and an image of a Linked machine are served as without a width; a width that is not one whole
+// than PICTURE_COPY_TIME_LIMIT_MS, and a hidden renderer not ready yet is not waited for at all; a copy they fail to make,
+// or make empty, nativeImage makes in main, synchronously (resizeWithNativeImage), and main's log says why (copyOutcomes). A picture no wider than the width, or one no resizer can read, is served itself. A clip, a HEAD and an image of a Linked machine are served as without a width; a width that is not one whole
 // number from 1 to MAX_PICTURE_WIDTH is a 404.
 //
 // The window's CSP opens `img-src` and `media-src` to this scheme ('self' and blob: too for images) only
@@ -67,7 +67,7 @@ import { COMMIT_SHA, EVIDENCE_COMMIT_PARAM } from '../../shared/workflow/evidenc
 import { readFileChunk, type LinkedFile } from '../link/file-chunks'
 import { labelled } from '../perf/watchdog'
 import { leadsToRemote, type LinkFs, type PathRules } from '../remote-links'
-import { createCopyRenderer } from './copy-renderer'
+import { CopyNotReady, createCopyRenderer } from './copy-renderer'
 import { appLinkedImageSource } from './remote'
 
 /** The extensions served, and their content types: those of the stored images. Any other name is a 404. */
@@ -292,12 +292,15 @@ export const PICTURE_COPY_TIME_LIMIT_MS = 2000
  */
 export type OffMainResize = (bytes: Uint8Array, width: number, signal: AbortSignal) => Promise<Rendition | null>
 
-/** What `work` gives, or a rejection once PICTURE_COPY_TIME_LIMIT_MS have passed; `work`'s signal then aborts. */
+/** The rejection of withinTimeLimit: no answer within PICTURE_COPY_TIME_LIMIT_MS. */
+export class CopyTimeout extends Error {}
+
+/** What `work` gives, or a rejection (CopyTimeout) once PICTURE_COPY_TIME_LIMIT_MS have passed; `work`'s signal then aborts. */
 export function withinTimeLimit<T>(work: (signal: AbortSignal) => Promise<T>): Promise<T> {
   const controller = new AbortController()
   return new Promise<T>((resolve, reject) => {
     const timer = setTimeout(() => {
-      const late = new Error(`no copy of the picture within ${PICTURE_COPY_TIME_LIMIT_MS} ms`)
+      const late = new CopyTimeout(`no copy of the picture within ${PICTURE_COPY_TIME_LIMIT_MS} ms`)
       controller.abort(late)
       reject(late)
     }, PICTURE_COPY_TIME_LIMIT_MS)
@@ -309,18 +312,61 @@ export function withinTimeLimit<T>(work: (signal: AbortSignal) => Promise<T>): P
 }
 
 /**
- * The copy made outside main (worfy-polish ticket 228), and `fallback` — nativeImage in main — when it is not: the
- * hidden renderer failed, gave a copy of no bytes, or did not answer within PICTURE_COPY_TIME_LIMIT_MS.
+ * Why main made a copy itself: the hidden renderer was not ready (no wait), did not answer in time, failed, or gave a
+ * copy of no bytes.
  */
-export function offMainResizer(system: { offMain: OffMainResize; fallback: PictureResizer }): PictureResizer {
+export type CopyFallbackReason = 'not-ready' | 'timeout' | 'error' | 'empty'
+
+/** Who made a copy: the hidden renderer (`off-main`, a picture no wider included), or main, and why. */
+export type CopyOutcome = 'off-main' | CopyFallbackReason
+
+/** A reason main made a copy itself is written to the log at most once in this time. */
+export const COPY_FALLBACK_LOG_INTERVAL_MS = 60_000
+
+/**
+ * The record of who made the copies: a count of each outcome, and one console.warn line in main for a reason main made a
+ * copy itself, at most one per reason each COPY_FALLBACK_LOG_INTERVAL_MS, so a hidden renderer that never works is seen
+ * in the log without filling it.
+ */
+export function copyOutcomes(options: { now?: () => number; warn?: (line: string) => void } = {}) {
+  const now = options.now ?? Date.now
+  const warn = options.warn ?? ((line: string) => console.warn(line))
+  const counts: Record<CopyOutcome, number> = { 'off-main': 0, 'not-ready': 0, timeout: 0, error: 0, empty: 0 }
+  const written = new Map<CopyFallbackReason, number>()
+  return {
+    report(outcome: CopyOutcome, detail?: string): void {
+      counts[outcome] += 1
+      if (outcome === 'off-main') return
+      const last = written.get(outcome)
+      if (last !== undefined && now() - last < COPY_FALLBACK_LOG_INTERVAL_MS) return
+      written.set(outcome, now())
+      warn(`[picture-copies] a copy made in main: ${outcome}${detail === undefined ? '' : ` (${detail})`}; ${counts[outcome]} so far`)
+    },
+    counts: (): Record<CopyOutcome, number> => ({ ...counts }),
+  }
+}
+
+/**
+ * The copy made outside main (worfy-polish ticket 228), and `fallback` — nativeImage in main — when it is not: the
+ * hidden renderer is not ready (CopyNotReady: at once, without a wait), did not answer within PICTURE_COPY_TIME_LIMIT_MS,
+ * failed, or gave a copy of no bytes. `report` is told who made each copy (copyOutcomes).
+ */
+export function offMainResizer(system: { offMain: OffMainResize; fallback: PictureResizer; report?: (outcome: CopyOutcome, detail?: string) => void }): PictureResizer {
+  const report = system.report ?? (() => undefined)
   return async (bytes, width) => {
     let copy: Rendition | null
     try {
       copy = await withinTimeLimit((signal) => system.offMain(bytes, width, signal))
-    } catch {
+    } catch (error) {
+      report(error instanceof CopyNotReady ? 'not-ready' : error instanceof CopyTimeout ? 'timeout' : 'error', error instanceof Error ? error.message : String(error))
       return system.fallback(bytes, width)
     }
-    return copy !== null && copy.bytes.byteLength === 0 ? system.fallback(bytes, width) : copy
+    if (copy !== null && copy.bytes.byteLength === 0) {
+      report('empty')
+      return system.fallback(bytes, width)
+    }
+    report('off-main')
+    return copy
   }
 }
 
@@ -330,6 +376,8 @@ export interface PictureResizers {
   temp: () => string
   offMain: OffMainResize
   inMain: PictureResizer
+  /** Told who made each copy the hidden renderer was asked for (copyOutcomes). */
+  report?: (outcome: CopyOutcome, detail?: string) => void
 }
 
 /**
@@ -337,12 +385,15 @@ export interface PictureResizers {
  * elsewhere the hidden renderer scales every picture. nativeImage in main only makes what those do not.
  */
 export function pictureResizerFor(platform: NodeJS.Platform, parts: PictureResizers): PictureResizer {
-  const offMain = offMainResizer({ offMain: parts.offMain, fallback: parts.inMain })
+  const offMain = offMainResizer({ offMain: parts.offMain, fallback: parts.inMain, ...(parts.report === undefined ? {} : { report: parts.report }) })
   return platform === 'darwin' ? thumbnailResizer({ thumbnail: parts.thumbnail, temp: parts.temp, fallback: offMain }) : offMain
 }
 
 /** The hidden renderer of the app: made on the first copy (copy-renderer.ts). */
 const appCopyRenderer = createCopyRenderer(RENDITION_JPEG_QUALITY)
+
+/** Who made the app's copies; the log of main says when main made one itself. */
+const appCopyOutcomes = copyOutcomes()
 
 /** The resizer of the app (pictureResizerFor): every picture's copy is made outside main, main's nativeImage the fallback. */
 export const appPictureResizer: PictureResizer = pictureResizerFor(process.platform, {
@@ -350,6 +401,7 @@ export const appPictureResizer: PictureResizer = pictureResizerFor(process.platf
   temp: tmpdir,
   offMain: (bytes, width, signal) => appCopyRenderer.resize(bytes, width, signal),
   inMain: resizeWithNativeImage,
+  report: (outcome, detail) => appCopyOutcomes.report(outcome, detail),
 })
 
 /** The bytes of the copies kept by one handler, the oldest asked for dropped first. */
@@ -784,6 +836,8 @@ export async function imageStatus(handler: (request: ImageRequest) => Promise<Re
  * the app's link (src/main/images/remote.ts). Runs once, after the app is ready, before the first window.
  */
 export function installImageProtocol(locate: ImageStoreLocator): void {
+  // e2e runs only (the fake agent, test/e2e/launch-env.ts): who made the copies, so a test sees the hidden renderer make one.
+  if (process.env.WORFY_AGENT === 'fake') (globalThis as { worfyPictureCopies?: () => Record<CopyOutcome, number> }).worfyPictureCopies = () => appCopyOutcomes.counts()
   // Labelled for the watchdog of the main thread: a cold resize of a large picture is a block of `protocol:images`.
   protocol.handle(IMAGE_SCHEME, labelled(IMAGE_PROTOCOL_LABEL, createImageHandler(locate, {}, appLinkedImageSource)))
 }

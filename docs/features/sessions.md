@@ -507,7 +507,8 @@ of its screenshot no wider than 480 pixels — a `.png`, `.jpg`, `.jpeg`, `.gif`
 per file, as a JPEG (a PNG when the picture has transparent pixels). The copy is made outside the app's main process,
 so a new tile does not hold the app while it decodes a large screenshot: on macOS the system's Quick Look scales a PNG,
 and a hidden page of worfy's own — no window, no network, given only the picture's bytes — scales every other picture,
-and on Windows and Linux every one. A copy neither of them makes within 2 seconds the main process makes itself. Opened, the
+and on Windows and Linux every one. A copy neither of them makes within 2 seconds, and one asked for before the hidden
+page is ready, the main process makes itself, and its log says why. Opened, the
 screenshot is the whole one. A Result opens there as from a tile; a
 Card's details open inside the Library, with "← Library" back. A tile opens a Card's
 details in place of the sections (its picture, when it changed, Open on Canvas), a screenshot over the window, a clip

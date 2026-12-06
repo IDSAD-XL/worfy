@@ -8,10 +8,14 @@
 // and macOS would no longer open a window on a click of the Dock icon. One per app, made on the first copy; sandboxed,
 // without Node, on an in-memory session of its own whose every request is cancelled and every permission refused. Its
 // page is a data: URL with one script and a CSP that allows nothing else; it has the app's preload, whose calls the
-// app's IPC handlers refuse (registerIpc's isTrustedSender takes the app's own page only), and it answers on a channel
+// app's IPC handlers refuse (registerIpc's isTrustedSender takes the app's own page only), and it answers on channels
 // only this view's IPC handles. It is given the bytes main read from the descriptor it checked (readChecked) and the
-// width — never a path. A renderer whose process is gone fails its jobs and is made again on the next copy; it is
-// closed when the app quits.
+// width — never a path.
+//
+// The page says it is ready once its bridge exists (COPY_READY_CHANNEL). Until then a copy is not sent to it: it is
+// refused at once (CopyNotReady), and main makes it without waiting. A page that is not ready within
+// COPY_RENDERER_READY_LIMIT_MS, or does not load, gets no job again; only a renderer whose process is gone, or that was
+// closed, is made again, on the next copy. It is closed when the app quits.
 import { join } from 'node:path'
 import { app, session, WebContentsView, type WebContents } from 'electron'
 import { IPC_CHANNEL_PREFIX } from '../../shared/ipc/channels'
@@ -26,6 +30,12 @@ export const COPY_JOB_CHANNEL = 'picture-copies.job'
 /** The channel of an answer, the page to main: a CopyAnswer. */
 export const COPY_ANSWER_CHANNEL = 'picture-copies.answer'
 
+/** The channel the page says it is ready on, once it listens for jobs. */
+export const COPY_READY_CHANNEL = 'picture-copies.ready'
+
+/** How long a new hidden renderer may take to say it is ready; past it, it gets no job. */
+export const COPY_RENDERER_READY_LIMIT_MS = 10_000
+
 /** A picture to copy: its bytes, and the width the copy is no wider than. */
 export interface CopyJob {
   id: number
@@ -36,6 +46,9 @@ export interface CopyJob {
 /** The page's answer: the copy, null for a picture no wider than the width, or why there is none. */
 export type CopyAnswer = { id: number; copy: Rendition | null } | { id: number; error: string }
 
+/** A copy the hidden renderer was not asked for: it is not ready, or never got ready. Main makes it at once. */
+export class CopyNotReady extends Error {}
+
 /** The types a copy may have: those encodeRendition gives in main. */
 const COPY_TYPES = new Set(['image/jpeg', 'image/png'])
 
@@ -43,6 +56,7 @@ const COPY_TYPES = new Set(['image/jpeg', 'image/png'])
  * The script of the page, for `quality` (RENDITION_JPEG_QUALITY): what encodeRendition does in main, done by Chromium.
  * A picture no wider than the width has no copy; a wider one is drawn at the width in its proportions and encoded as a
  * JPEG, or as a PNG when a pixel of the copy is not opaque. A picture Chromium cannot decode, or an empty one, is an error.
+ * Once it listens for jobs, it says it is ready.
  */
 export function copyRendererScript(quality: number): string {
   return `'use strict'
@@ -76,6 +90,7 @@ worfy.on(${JSON.stringify(COPY_JOB_CHANNEL)}, async (job) => {
     answer({ id: job.id, error: String(error instanceof Error ? error.message : error) })
   }
 })
+void worfy.invoke(${JSON.stringify(COPY_READY_CHANNEL)})
 `
 }
 
@@ -85,54 +100,82 @@ function copyRendererPage(quality: number): string {
   return `data:text/html;charset=utf-8,${encodeURIComponent(html)}`
 }
 
-/** The hidden renderer of one app: `resize` sends it a job, `close` closes it. */
+/** The hidden renderer of one app: `resize` sends it a job, `close` closes it, `pending` counts the jobs it waits for. */
 export interface CopyRenderer {
   resize: OffMainResize
   close(): void
+  pending(): number
 }
 
 /** The bytes of `bytes` alone: a view into a larger buffer would carry that whole buffer into the message. */
 const own = (bytes: Uint8Array): Uint8Array => (bytes.byteOffset === 0 && bytes.byteLength === bytes.buffer.byteLength ? bytes : bytes.slice())
 
 /**
+ * The hidden renderer: its view, kept here so it is not collected while it lives, and whether its page said it is
+ * ready (`ready`), has not yet (`starting`), or never will (`failed`: it did not load, or not in time).
+ */
+interface OpenRenderer {
+  view: WebContentsView
+  contents: WebContents
+  state: 'starting' | 'ready' | 'failed'
+}
+
+/**
  * The hidden renderer of the copies, for JPEGs of `quality`; nothing is made before the first copy. `preload` is the
  * app's preload: the one bridge a sandboxed page gets to main (window.ts loads the same file).
  */
 export function createCopyRenderer(quality: number, preload = join(import.meta.dirname, '../preload/index.cjs')): CopyRenderer {
-  let open: { contents: WebContents; ready: Promise<void> } | null = null
+  let open: OpenRenderer | null = null
   let closeOnQuit = false
-  const pending = new Map<number, { resolve: (copy: Rendition | null) => void; reject: (error: Error) => void }>()
+  const jobs = new Map<number, { resolve: (copy: Rendition | null) => void; reject: (error: Error) => void; limit: number }>()
   let next = 1
 
   const settle = (answer: unknown): void => {
     if (typeof answer !== 'object' || answer === null || typeof (answer as { id?: unknown }).id !== 'number') return
     const { id } = answer as { id: number }
-    const job = pending.get(id)
+    const job = jobs.get(id)
     if (job === undefined) return
-    pending.delete(id)
+    jobs.delete(id)
     if ('error' in answer) return job.reject(new Error(String(answer.error)))
     const copy = 'copy' in answer ? (answer.copy as Partial<Rendition> | null) : undefined
     if (copy === null) return job.resolve(null)
-    if (typeof copy === 'object' && copy.bytes instanceof Uint8Array && typeof copy.type === 'string' && COPY_TYPES.has(copy.type)) return job.resolve({ bytes: copy.bytes, type: copy.type })
-    job.reject(new Error('the renderer of the copies answered something other than a JPEG or a PNG'))
+    if (typeof copy !== 'object' || !(copy.bytes instanceof Uint8Array) || typeof copy.type !== 'string' || !COPY_TYPES.has(copy.type)) {
+      return job.reject(new Error('the renderer of the copies answered something other than a JPEG or a PNG'))
+    }
+    // A copy is smaller than its picture: a larger answer is no copy main asked for.
+    if (copy.bytes.byteLength > job.limit) return job.reject(new Error(`the renderer of the copies answered ${copy.bytes.byteLength} bytes for a picture of ${job.limit}`))
+    job.resolve({ bytes: copy.bytes, type: copy.type })
   }
 
-  const start = (): { contents: WebContents; ready: Promise<void> } => {
+  const start = (): OpenRenderer => {
     const copies = session.fromPartition(COPY_RENDERER_PARTITION)
     copies.webRequest.onBeforeRequest((details, callback) => callback({ cancel: !details.url.startsWith('data:') }))
+    // As guardBrowserSession (window.ts) does for a Browser's session; that module is not imported here, it imports the IPC of the app.
     copies.setPermissionRequestHandler((_contents, _permission, callback) => callback(false))
+    copies.setPermissionCheckHandler(() => false)
     const view = new WebContentsView({
       webPreferences: { preload, sandbox: true, contextIsolation: true, nodeIntegration: false, session: copies, backgroundThrottling: false, spellcheck: false },
     })
     const contents = view.webContents
+    const made: OpenRenderer = { view, contents, state: 'starting' }
+    const fail = (): void => {
+      if (made.state === 'starting') made.state = 'failed'
+    }
+    const late = setTimeout(fail, COPY_RENDERER_READY_LIMIT_MS)
+    late.unref?.()
     contents.setWindowOpenHandler(() => ({ action: 'deny' }))
     contents.on('will-navigate', (event) => event.preventDefault())
     contents.ipc.handle(IPC_CHANNEL_PREFIX + COPY_ANSWER_CHANNEL, (_event, answer: unknown) => settle(answer))
+    contents.ipc.handle(IPC_CHANNEL_PREFIX + COPY_READY_CHANNEL, () => {
+      clearTimeout(late)
+      if (made.state === 'starting') made.state = 'ready'
+    })
     contents.on('render-process-gone', () => contents.close())
     contents.once('destroyed', () => {
-      if (open?.contents === contents) open = null
-      for (const [id, job] of pending) {
-        pending.delete(id)
+      clearTimeout(late)
+      if (open === made) open = null
+      for (const [id, job] of jobs) {
+        jobs.delete(id)
         job.reject(new Error('the renderer of the copies is gone'))
       }
     })
@@ -140,23 +183,22 @@ export function createCopyRenderer(quality: number, preload = join(import.meta.d
       closeOnQuit = true
       app.once('will-quit', () => renderer.close())
     }
-    const ready = contents.loadURL(copyRendererPage(quality))
-    // A page that does not load: its renderer is closed, the next copy makes another.
-    ready.catch(() => contents.close())
-    return { contents, ready }
+    // A page that does not load never gets ready: it gets no job, and is not made again for every copy.
+    contents.loadURL(copyRendererPage(quality)).catch(fail)
+    return made
   }
 
   const renderer: CopyRenderer = {
     async resize(bytes, width, signal) {
       signal.throwIfAborted()
       const current = (open ??= start())
-      await current.ready
-      signal.throwIfAborted()
-      if (current.contents.isDestroyed()) throw new Error('the renderer of the copies is gone')
+      if (current.state !== 'ready' || current.contents.isDestroyed()) {
+        throw new CopyNotReady(current.state === 'failed' ? 'the renderer of the copies did not get ready' : 'the renderer of the copies is not ready yet')
+      }
       const id = next++
       return new Promise<Rendition | null>((resolve, reject) => {
-        pending.set(id, { resolve, reject })
-        signal.addEventListener('abort', () => pending.delete(id) && reject(signal.reason instanceof Error ? signal.reason : new Error(String(signal.reason))), { once: true })
+        jobs.set(id, { resolve, reject, limit: bytes.byteLength })
+        signal.addEventListener('abort', () => jobs.delete(id) && reject(signal.reason instanceof Error ? signal.reason : new Error(String(signal.reason))), { once: true })
         current.contents.send(IPC_CHANNEL_PREFIX + COPY_JOB_CHANNEL, { id, width, bytes: own(bytes) } satisfies CopyJob)
       })
     },
@@ -165,6 +207,7 @@ export function createCopyRenderer(quality: number, preload = join(import.meta.d
       open = null
       if (current !== null && !current.contents.isDestroyed()) current.contents.close()
     },
+    pending: () => jobs.size,
   }
   return renderer
 }
