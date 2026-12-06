@@ -277,7 +277,9 @@ metric the report shows first, with `confirmatory: false` (dangerous since the o
    chains its power is low; the report says so next to the result. Rule 6 holds for a chain as for a
    task: a chain cut by a limit or a signal runs again whole; a chain that ends in `timeout` or `error`
    counts, its kept stages scored and every stage it never reached no strict pass, the share out of all
-   the stages of the task (`stage_count` of the record). A run with a stage the scorer could not tell
+   the stages of the task (`stage_count` of the record). A chain that ends in `error` before its first
+   stage (the seed command failed, the image has no node for the plugin: the runner's setup, not the
+   agent's work) has no share and does not count (`chainCounts`). A run with a stage the scorer could not tell
    (a stage it ran but whose folder was not kept, or one the scorer failed on) has no share and does
    not count. The report also shows per chain and arm the regressions (`regressions` of a run: the
    distinct tests broken at some stage), the `false_done` stages, and the price and minutes per solved

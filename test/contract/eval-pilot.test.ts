@@ -795,7 +795,7 @@ describe('pnpm eval:pilot: a chain task, one Session per stage on one working fo
     expect(run.status, output(run)).toBe(0)
     // Known costs and minutes in the record, then the aggregate again from the records (--resume, nothing to go).
     const file = join(resultsDir(pilot), 'runs', '001-1', 'record.json')
-    const record = json(file) as ChainRecord & { minutes: number }
+    const record = json(file) as unknown as ChainRecord
     record.cost_usd = 6
     record.minutes = 10
     record.stages.forEach((s, i) => Object.assign(s, { cost_usd: i + 1, minutes: i + 1 }))

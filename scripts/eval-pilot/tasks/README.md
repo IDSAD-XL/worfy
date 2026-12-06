@@ -58,7 +58,8 @@ in one container and prints a line per stage and metric (`good stage 3  strict_p
 A run's record (`record.json`) has `stages`, the fields of each stage; `pilot.json` has the outcome of
 the chain: per stage `strict_pass`, `regressions` and `false_done`, the distinct tests broken at some
 stage, and the price and minutes per solved stage. A chain that ends in a timeout or an error counts:
-the stages it kept are scored, a stage it never reached is no strict pass. `--no-week-stop` lifts the
+the stages it kept are scored, a stage it never reached is no strict pass. A chain that ends in an
+error before its first stage (a failed seed command) has no share. `--no-week-stop` lifts the
 stop at 80 % of the week until the week's reset; the stop on a refusal by a limit stays. The stop at
 80 % is checked before and after each run, not between the stages of a chain.
 

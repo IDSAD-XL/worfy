@@ -214,6 +214,16 @@ export const TEST_VALUE = 'test:'
  */
 export const CHAIN_COUNTS = ['counted', 'timeout', 'error']
 
+/**
+ * Whether a chain run counts: its status is one of CHAIN_COUNTS and it reached a stage. A chain that
+ * ended in an error before its first stage (the seed command failed, the image has no node for the
+ * plugin) failed in the runner's setup, not in the agent's work, and only the worfy branch checks for
+ * node: it has no share, rather than a share of 0.
+ */
+export function chainCounts(record) {
+  return record?.status === 'counted' || (CHAIN_COUNTS.includes(record?.status) && Array.isArray(record?.stages) && record.stages.length > 0)
+}
+
 /** The `test:<id>` values of the checks of a scored stage, by test id; null when it has none. */
 function stageTests(run) {
   const tests = {}
@@ -344,7 +354,7 @@ const runTrace = (record, stage = null) => `runs/${record.id}-${record.attempt}/
  * `results` (each { pilot, outcome }: the pilot.json and outcome.json of a results folder).
  * `rescore(task, scoredRun)` gives the metrics of a scored run of outcome.json with the score spec of
  * today, so a metric changed after the runs is applied without running them again. A run counts when
- * it is the last attempt of its id, its status is `counted` (a chain: one of CHAIN_COUNTS) and its
+ * it is the last attempt of its id, its status is `counted` (a chain: chainCounts) and its
  * branch is `bare-bypass`. A family
  * without a confirmatory test keeps all its tasks, and so does a family without a headline (cost) until
  * selectionQuota; a task `freeze.dropped` names (its free check failed) is not selected. A family whose
@@ -360,7 +370,7 @@ export function selection({ freeze, results, rescore }) {
     const last = new Map()
     for (const record of pilot?.runs ?? []) if (!last.has(record.id) || last.get(record.id).attempt < record.attempt) last.set(record.id, record)
     for (const record of last.values()) {
-      const counts = Array.isArray(record.stages) ? CHAIN_COUNTS.includes(record.status) : record.status === 'counted'
+      const counts = Array.isArray(record.stages) ? chainCounts(record) : record.status === 'counted'
       if (!counts || record.branch !== SELECTION_BRANCH) continue
       const find = (tracePath) => outcome?.tasks?.[record.task]?.arms?.[record.branch]?.runs?.find((run) => run.tracePath.split('\\').join('/') === tracePath) ?? null
       const scored = Array.isArray(record.stages) ? { stages: record.stages.map((_, i) => find(runTrace(record, i + 1))), count: record.stage_count ?? record.stages.length } : find(runTrace(record))

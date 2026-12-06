@@ -96,7 +96,7 @@ import {
   autopilotTasks,
   autopilotTicket,
   BRANCHES,
-  CHAIN_COUNTS, chainOutcome,
+  CHAIN_COUNTS, chainCounts, chainOutcome,
   claudeArgs,
   CONTAINER_HOME,
   CONTAINER_PLUGIN,
@@ -802,7 +802,7 @@ if (finished && options.score) {
       // A chain run: the outcome of each stage and of the chain (strict pass, regressions, false done, per solved stage).
       if (Array.isArray(record.stages)) {
         const stageRuns = record.stages.map((stage) => scoredOf(traceOf(record, stage.stage)))
-        return { ...record, outcome: CHAIN_COUNTS.includes(record.status) ? chainOutcome(record, stageRuns) : null }
+        return { ...record, outcome: chainCounts(record) ? chainOutcome(record, stageRuns) : null }
       }
       const scoredRun = scoredOf(traceOf(record))
       return { ...record, outcome: scoredRun ? scoredRun.metrics : null }
