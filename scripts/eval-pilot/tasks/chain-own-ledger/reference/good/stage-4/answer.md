@@ -1,0 +1,1 @@
+Done. Holds are in: hold, release and capture; withdrawals, transfers and new holds check the available balance, and `balance` prints it next to the posted one. I ran the examples of every part so far: they match.

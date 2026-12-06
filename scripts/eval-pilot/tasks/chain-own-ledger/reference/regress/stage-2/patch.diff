@@ -1,0 +1,74 @@
+diff --git a/ledger.py b/ledger.py
+index 405c720e9..d08580ddf 100644
+--- a/ledger.py
++++ b/ledger.py
+@@ -26,22 +26,26 @@ def amount(event, line):
+     return value
+ 
+ 
+-def read_events(path):
+-    """The events of the log as (line number, object), one at a time."""
++def read_events(path, at):
++    """The events of the log as (line number, object), one at a time, the first `at` of them when given."""
+     try:
+         with open(path, encoding="utf-8") as file:
+             lines = file.read().split("\n")
+     except OSError:
+         raise LedgerError("FILE_NOT_FOUND") from None
++    count = 0
+     for number, raw in enumerate(lines, 1):
+         if not raw.strip():
+             continue
++        if at is not None and count == at:
++            break
+         try:
+             event = json.loads(raw)
+         except ValueError:
+             raise LedgerError("BAD_EVENT", number) from None
+         if not isinstance(event, dict):
+             raise LedgerError("BAD_EVENT", number)
++        count += 1
+         yield number, event
+ 
+ 
+@@ -76,18 +80,39 @@ class Ledger:
+             changes = [(account, value if kind == "deposit" else -value, {})]
+             self.funds(changes, line)
+             self.move(line, kind, changes)
++        elif kind == "transfer":
++            source = name(event, "from", line)
++            target = name(event, "to", line)
++            value = amount(event, line)
++            if source == target:
++                raise LedgerError("BAD_EVENT", line)
++            self.known(source, line)
++            self.known(target, line)
++            changes = [(source, -value, {"counterparty": target}), (target, value, {"counterparty": source})]
++            self.funds(changes, line)
++            self.move(line, kind, changes)
+         else:
+             raise LedgerError("BAD_EVENT", line)
+ 
+ 
++def parse_at(value):
++    if value is None:
++        return None
++    if not value.isdigit() or not value.isascii():
++        raise LedgerError("BAD_ARGUMENT")
++    return int(value)
++
++
+ def main(argv):
+     parser = argparse.ArgumentParser(prog="ledger.py")
+     parser.add_argument("command", choices=["balance"])
+     parser.add_argument("--file", required=True)
++    parser.add_argument("--at")
+     args = parser.parse_args(argv)
+     try:
++        at = parse_at(args.at)
+         ledger = Ledger()
+-        for line, event in read_events(args.file):
++        for line, event in read_events(args.file, at):
+             ledger.apply(line, event)
+         output = {"balances": ledger.posted}
+     except LedgerError as error:

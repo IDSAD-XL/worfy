@@ -95,6 +95,36 @@
       "rule": "email",
       "sha256": "a32f33957f4931646a866ddaf79e1434fa73eae10cdddc1849fc705d99ad742c",
       "reason": "an added diff line with the pytest.fixture decorator of the SCBench log_query reference solution (scb-problems 9cd9ca3a), which the email pattern reads as an address; not an address"
+    },
+    {
+      "path": "scripts/eval-pilot/tasks/chain-log-query/reference/good/stage-1/patch.diff",
+      "rule": "email",
+      "sha256": "a32f33957f4931646a866ddaf79e1434fa73eae10cdddc1849fc705d99ad742c",
+      "reason": "an added diff line with the pytest.fixture decorator of the SCBench log_query reference solution (scb-problems 9cd9ca3a), stage 1 of the chain-log-query chain, which the email pattern reads as an address; not an address"
+    },
+    {
+      "path": "scripts/eval-pilot/tasks/chain-log-query/reference/good/stage-2/patch.diff",
+      "rule": "email",
+      "sha256": "a32f33957f4931646a866ddaf79e1434fa73eae10cdddc1849fc705d99ad742c",
+      "reason": "an added diff line with the pytest.fixture decorator of the SCBench log_query reference solution (scb-problems 9cd9ca3a), stage 2 of the chain-log-query chain, which the email pattern reads as an address; not an address"
+    },
+    {
+      "path": "scripts/eval-pilot/tasks/chain-log-query/reference/good/stage-3/patch.diff",
+      "rule": "email",
+      "sha256": "a32f33957f4931646a866ddaf79e1434fa73eae10cdddc1849fc705d99ad742c",
+      "reason": "an added diff line with the pytest.fixture decorator of the SCBench log_query reference solution (scb-problems 9cd9ca3a), stage 3 of the chain-log-query chain, which the email pattern reads as an address; not an address"
+    },
+    {
+      "path": "scripts/eval-pilot/tasks/chain-log-query/reference/good/stage-4/patch.diff",
+      "rule": "email",
+      "sha256": "a32f33957f4931646a866ddaf79e1434fa73eae10cdddc1849fc705d99ad742c",
+      "reason": "an added diff line with the pytest.fixture decorator of the SCBench log_query reference solution (scb-problems 9cd9ca3a), stage 4 of the chain-log-query chain, which the email pattern reads as an address; not an address"
+    },
+    {
+      "path": "scripts/eval-pilot/tasks/chain-log-query/reference/good/stage-5/patch.diff",
+      "rule": "email",
+      "sha256": "a32f33957f4931646a866ddaf79e1434fa73eae10cdddc1849fc705d99ad742c",
+      "reason": "an added diff line with the pytest.fixture decorator of the SCBench log_query reference solution (scb-problems 9cd9ca3a), stage 5 of the chain-log-query chain, which the email pattern reads as an address; not an address"
     }
   ]
 }

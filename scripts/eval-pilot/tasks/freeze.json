@@ -1,5 +1,5 @@
 {
-  "ticket": "worfy-harness-eval 10, 22",
+  "ticket": "worfy-harness-eval 10, 22, 23",
   "rule": "scripts/eval-pilot/tasks/FREEZE.md",
   "runsPerArm": 3,
   "selectionRuns": 3,
@@ -134,6 +134,22 @@
         "scbench-file-backup",
         "scbench-file-merger",
         "scbench-log-query"
+      ]
+    },
+    "chain": {
+      "headline": "strict_pass",
+      "unit": "stage",
+      "quota": 5,
+      "confirmatory": true,
+      "lowerIsBetter": false,
+      "arms": [
+        "worfy",
+        "bare-bypass"
+      ],
+      "tasks": [
+        "chain-etl-pipeline",
+        "chain-log-query",
+        "chain-own-ledger"
       ]
     },
     "cost": {

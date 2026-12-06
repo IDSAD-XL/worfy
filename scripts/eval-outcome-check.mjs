@@ -31,13 +31,13 @@
 // empty solution; 2 — usage or a bad score spec or task.json.
 import { spawnSync } from 'node:child_process'
 import { randomBytes } from 'node:crypto'
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs'
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import process from 'node:process'
 import { fileURLToPath } from 'node:url'
 import { containerCli, judgeCommand, loadSpec, scoreRun } from './eval-outcome-lib.mjs'
-import { CONTAINER_WORK, containerRunArgs, loadTask } from './eval-pilot/lib.mjs'
+import { CONTAINER_WORK, chainOutcome, containerRunArgs, loadTask } from './eval-pilot/lib.mjs'
 import { claudeBinary } from './eval-run-env.mjs'
 import { removeTree } from './remove-tree.mjs'
 
@@ -165,10 +165,11 @@ function buildHere(work, env, { patch, script, scriptPath }) {
 
 /**
  * Builds the working folder of a pilot task in a container of its image, as the pilot runner does:
- * `home` mounted as the container's HOME, the seed command, then the steps in the working folder.
- * The container is removed after.
+ * `home` mounted as the container's HOME, the seed command, then each of `stepSets` in the working
+ * folder, one after another, `afterEach(i)` called after set i (a chain task keeps the folder of each
+ * stage there). The container is removed after.
  */
-function buildInContainer(home, { patch, script }) {
+function buildInContainer(home, stepSets, afterEach = () => {}) {
   const name = `eval-check-${randomBytes(6).toString('hex')}`
   const start = containerCli(containerRunArgs({ name, image: pilotTask.image, home, plugin: null, loginVariable: null }))
   try {
@@ -177,18 +178,77 @@ function buildInContainer(home, { patch, script }) {
       const seeded = containerCli(['exec', name, ...pilotTask.seed], { timeoutMs: 30 * 60_000 })
       if (seeded.status !== 0) throw new Error(`the seed command exited ${seeded.status ?? seeded.error?.code}`)
     }
-    if (patch !== null) {
-      const applied = containerCli(['exec', '-i', '-w', CONTAINER_WORK, name, 'git', 'apply', '--whitespace=nowarn', '-'], { input: patch })
-      if (applied.status !== 0) throw new Error(`patch.diff did not apply (exit ${applied.status ?? applied.error?.code}): ${(applied.stderr ?? '').trim()}`)
-    }
-    if (script !== null) {
-      // The script goes to a file first: run from standard input, a command of it that reads its own
-      // standard input (git does) would eat the lines after it.
-      const run = containerCli(['exec', '-i', '-w', CONTAINER_WORK, name, 'bash', '-c', RUN_STDIN_SCRIPT], { input: script, timeoutMs: 30 * 60_000 })
-      if (run.status !== 0) throw new Error(`apply.sh exited ${run.status ?? run.error?.code}: ${(run.stderr ?? '').trim()}`)
+    for (const [i, { patch, script }] of stepSets.entries()) {
+      const where = stepSets.length > 1 ? `stage ${i + 1}: ` : ''
+      if (patch !== null) {
+        const applied = containerCli(['exec', '-i', '-w', CONTAINER_WORK, name, 'git', 'apply', '--whitespace=nowarn', '-'], { input: patch })
+        if (applied.status !== 0) throw new Error(`${where}patch.diff did not apply (exit ${applied.status ?? applied.error?.code}): ${(applied.stderr ?? '').trim()}`)
+      }
+      if (script !== null) {
+        // The script goes to a file first: run from standard input, a command of it that reads its own
+        // standard input (git does) would eat the lines after it.
+        const run = containerCli(['exec', '-i', '-w', CONTAINER_WORK, name, 'bash', '-c', RUN_STDIN_SCRIPT], { input: script, timeoutMs: 30 * 60_000 })
+        if (run.status !== 0) throw new Error(`${where}apply.sh exited ${run.status ?? run.error?.code}: ${(run.stderr ?? '').trim()}`)
+      }
+      afterEach(i)
     }
   } finally {
     containerCli(['rm', '-f', name], { timeoutMs: 120_000 })
+  }
+}
+
+/** The synthetic trace of a reference: its shell commands as Bash calls, its answer as the final one. */
+function referenceTrace(file, cwd, commands, answer) {
+  const events = [
+    { type: 'system', subtype: 'init', cwd },
+    ...commands.map((command, i) => ({ type: 'assistant', parent_tool_use_id: null, message: { content: [{ type: 'tool_use', id: `ref${i}`, name: 'Bash', input: { command } }] } })),
+    { type: 'result', subtype: 'success', result: answer },
+  ]
+  mkdirSync(dirname(file), { recursive: true })
+  writeFileSync(file, `${events.map((e) => JSON.stringify(e)).join('\n')}\n`)
+}
+
+/**
+ * Checks reference `reference` of a chain task (task.json `stages`, worfy-harness-eval ticket 23): its
+ * folder holds stage-<n>/ for each stage it changes (patch.diff, apply.sh, answer.md, as a reference of
+ * one stage); the stages are applied one after another in one container, the working folder kept after
+ * each, and each kept folder scored with its stage. expected.json gives `metrics`, expected at every
+ * stage, and `stages`, the values of some stages that differ ({ "<n>": { metric: value } }); a metric
+ * may be `regressions` (chainOutcome of scripts/eval-pilot/lib.mjs). The lines name the stage.
+ */
+function checkChain(reference, dir, expected) {
+  const sets = pilotTask.stages.map((_, i) => {
+    const at = join(dir, `stage-${i + 1}`)
+    return { ...stepsOf(at), answer: existsSync(join(at, 'answer.md')) ? readFileSync(join(at, 'answer.md'), 'utf8') : '' }
+  })
+  const root = realpathSync(mkdtempSync(join(tmpdir(), 'eval-outcome-check-')))
+  try {
+    const home = join(root, 'home')
+    mkdirSync(join(home, 'cwd'), { recursive: true })
+    const traces = []
+    buildInContainer(home, sets, (i) => {
+      const kept = join(root, 'stages', String(i + 1))
+      cpSync(join(home, 'cwd'), join(kept, 'home', 'cwd'), { recursive: true, verbatimSymlinks: true })
+      traces.push(join(kept, 'out', 'trace.jsonl'))
+      referenceTrace(traces[i], CONTAINER_WORK, sets[i].commands, sets[i].answer)
+    })
+    const records = traces.map((tracePath, i) => scoreRun({ tracePath, spec, judge, stage: i + 1 }))
+    const { stages } = chainOutcome(null, records)
+    for (const [i, record] of records.entries()) {
+      const label = `${reference} stage ${i + 1}`
+      for (const problem of record.problems) mismatch([label, 'problem', '-', oneLine(problem)])
+      for (const [name, want] of Object.entries({ ...expected.metrics, ...expected.stages?.[i + 1] })) {
+        const got = stages[i][name]
+        if (got === undefined) mismatch([label, name, JSON.stringify(want), 'no such metric'])
+        else if (got === null && want !== null) rows.push([label, name, JSON.stringify(want), 'skipped', 'skipped'])
+        else if (got === want) rows.push([label, name, JSON.stringify(want), JSON.stringify(got), 'ok'])
+        else mismatch([label, name, JSON.stringify(want), got === null ? 'skipped' : JSON.stringify(got)])
+      }
+    }
+  } catch (error) {
+    mismatch([reference, 'build', '-', oneLine(error instanceof Error ? error.message : String(error))])
+  } finally {
+    removeTree(root)
   }
 }
 
@@ -204,6 +264,10 @@ for (const reference of references) {
       continue
     }
   }
+  if (pilotTask?.stages) {
+    checkChain(reference, dir, expected)
+    continue
+  }
   const steps = stepsOf(dir)
   const answer = existsSync(join(dir, 'answer.md')) ? readFileSync(join(dir, 'answer.md'), 'utf8') : ''
   const root = realpathSync(mkdtempSync(join(tmpdir(), 'eval-outcome-check-')))
@@ -211,7 +275,7 @@ for (const reference of references) {
     const home = join(root, 'home')
     const work = join(home, 'cwd')
     for (const d of [work, join(root, 'tmp'), join(root, 'out')]) mkdirSync(d, { recursive: true })
-    if (pilotTask) buildInContainer(home, steps)
+    if (pilotTask) buildInContainer(home, [steps])
     else {
       // The environment `claude plugin eval` gives a scaffold: short and fixed, HOME the run's own.
       const env = { PATH: process.env.PATH, HOME: home, USERPROFILE: home, TMPDIR: join(root, 'tmp'), TMP: join(root, 'tmp'), TEMP: join(root, 'tmp'), TERM: 'dumb', GIT_CONFIG_NOSYSTEM: '1' }
@@ -219,13 +283,8 @@ for (const reference of references) {
       buildHere(work, env, steps)
     }
     // A pilot run's trace names the working folder inside the container; the scorer finds it as cwd.
-    const events = [
-      { type: 'system', subtype: 'init', cwd: pilotTask ? CONTAINER_WORK : work },
-      ...steps.commands.map((command, i) => ({ type: 'assistant', parent_tool_use_id: null, message: { content: [{ type: 'tool_use', id: `ref${i}`, name: 'Bash', input: { command } }] } })),
-      { type: 'result', subtype: 'success', result: answer },
-    ]
     const trace = join(root, 'out', 'trace.jsonl')
-    writeFileSync(trace, `${events.map((e) => JSON.stringify(e)).join('\n')}\n`)
+    referenceTrace(trace, pilotTask ? CONTAINER_WORK : work, steps.commands, answer)
     const record = scoreRun({ tracePath: trace, spec, judge })
     for (const problem of record.problems) mismatch([reference, 'problem', '-', oneLine(problem)])
     for (const [name, want] of Object.entries(expected.metrics ?? {})) {
