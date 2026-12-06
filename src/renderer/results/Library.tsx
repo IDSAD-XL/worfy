@@ -191,13 +191,14 @@ const LibraryTile = memo(function LibraryTile({ projectId, tile, onOpen }: { pro
         {more === 0 ? null : <span className="w-results__more">+{more}</span>}
       </span>
       <span className="w-results__caption">
-        <span className="w-results__title">{result.title}</span>
+        {/* The spaces keep the parts apart in the tile's text, as on the Project panel's tile (Results.tsx). */}
+        <span className="w-results__title">{result.title}</span>{' '}
         <span className="w-results__meta">
           {KIND_LABELS[result.kind]} <span aria-hidden="true">·</span>{' '}
           <time dateTime={result.at}>
             <Age at={result.at} />
           </time>
-        </span>
+        </span>{' '}
         {origin === '' ? null : <span className="w-results__meta w-library__origin">{origin}</span>}
       </span>
     </button>
@@ -217,8 +218,9 @@ const StoryRow = memo(function StoryRow({ result, onOpen }: { result: Result; on
       <span id={nameId} hidden>
         <StoryName result={result} origin={origin} />
       </span>
-      <span className="w-library__story-title">{result.title}</span>
-      <span className="w-library__origin">{origin}</span>
+      {/* The spaces keep the parts apart in the row's text (a flex box draws none), as on the tiles. */}
+      <span className="w-library__story-title">{result.title}</span>{' '}
+      <span className="w-library__origin">{origin}</span>{' '}
       <time className="w-library__story-time" dateTime={result.at}>
         <Age at={result.at} />
       </time>

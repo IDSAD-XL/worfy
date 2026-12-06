@@ -49,7 +49,9 @@ function ResultTileButton({ projectId, tile, now, onOpen }: { projectId: string;
         )}
       </span>
       <span className="w-results__caption">
-        <span className="w-results__title">{result.title}</span>
+        {/* The space is for the tile's text, not its look (a flex box draws none): without it the title and the kind
+            run on in the text a screen reader is told the tile shows — «ThemedCard» — and the name does not hold it. */}
+        <span className="w-results__title">{result.title}</span>{' '}
         <span className="w-results__meta">
           {KIND_LABELS[result.kind]} <span aria-hidden="true">·</span> <time dateTime={result.at}>{resultAge(result.at, now)}</time>
         </span>
