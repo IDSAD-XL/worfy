@@ -139,5 +139,14 @@ export const TILE_PICTURE_WIDTH = 480
 /** The widest copy an address may ask for. */
 export const MAX_PICTURE_WIDTH = 4096
 
-/** The address of a copy of the picture at `url`, no wider than `width` pixels. */
-export const pictureAtWidth = (url: string, width: number): string => `${url}${url.includes('?') ? '&' : '?'}${IMAGE_WIDTH_PARAM}=${width}`
+/**
+ * The query parameter of a copy's address that names the version of a file read from the folder (worfy-polish ticket
+ * 229): the time of the file, so a file written again at the same name is another address. main reads it only as a
+ * whole number; an address that pins its bytes — by this version or by its commit — gets a copy the window may keep
+ * (PICTURE_COPY_CACHE of src/main/images/protocol.ts), any other answer is never stored.
+ */
+export const IMAGE_VERSION_PARAM = 'v'
+
+/** The address of a copy of the picture at `url`, no wider than `width` pixels; `version`, that of a file of the folder. */
+export const pictureAtWidth = (url: string, width: number, version: number | null = null): string =>
+  `${url}${url.includes('?') ? '&' : '?'}${IMAGE_WIDTH_PARAM}=${width}${version === null ? '' : `&${IMAGE_VERSION_PARAM}=${version}`}`

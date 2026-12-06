@@ -19,7 +19,9 @@
 // store's folder itself, never through a symlink — neither the folder, nor the file — and never a
 // folder; GET and HEAD only; png, jpeg, gif and webp only, by the name's extension; up to the
 // store's limit. Everything else is a 404. The answers carry nosniff, no-store and a CSP that allows nothing, so an
-// answer opened as a page runs nothing.
+// answer opened as a page runs nothing. One exception to no-store: a copy (`?width=`) whose address pins its bytes —
+// by its commit, or by the version of its file, `?v=` (worfy-polish ticket 229) — is PICTURE_COPY_CACHE, so the window
+// keeps it decoded and a Library tile mounted again asks and decodes nothing.
 //
 // The Evidence store (worfy-evidence ticket 12, src/main/images/stores.ts) is the one that differs, by
 // two marks of its own: `nested` — its names are paths of several parts below its folder, `/` between
@@ -51,10 +53,11 @@ import { lstat, open, readFile, realpath, stat } from 'node:fs/promises'
 import * as nativePath from 'node:path'
 import { nativeImage, protocol, type CustomScheme } from 'electron'
 import { FILE_COPY_LIMIT_BYTES, IMAGE_EXTENSIONS, IMAGE_FILE_NAME_PATTERN } from '../../shared/agent/attachments'
-import { IMAGE_SCHEME, IMAGE_WIDTH_PARAM, MAX_PICTURE_WIDTH, parseImageHost } from '../../shared/images'
+import { IMAGE_SCHEME, IMAGE_VERSION_PARAM, IMAGE_WIDTH_PARAM, MAX_PICTURE_WIDTH, parseImageHost } from '../../shared/images'
 import { IMAGE_FILE_LIMIT_BYTES, IMAGE_STORE_PATTERN, type ImageFileAnswer, type ImageStatus } from '../../shared/ipc/images'
 import { COMMIT_SHA, EVIDENCE_COMMIT_PARAM } from '../../shared/workflow/evidence'
 import { readFileChunk, type LinkedFile } from '../link/file-chunks'
+import { labelled } from '../perf/watchdog'
 import { leadsToRemote, type LinkFs, type PathRules } from '../remote-links'
 import { appLinkedImageSource } from './remote'
 
@@ -73,6 +76,16 @@ export const IMAGE_HEADERS: Readonly<Record<string, string>> = {
   'X-Content-Type-Options': 'nosniff',
   'Cache-Control': 'no-store',
 }
+
+/**
+ * The Cache-Control of a copy whose address pins its bytes (worfy-polish ticket 229): by its commit, or by the version
+ * of its file (`?v=`). The window keeps the copy, decoded, and a tile mounted again takes it from there instead of
+ * asking and decoding a new one; private to this window, and never older than an hour. Any other answer is no-store.
+ */
+export const PICTURE_COPY_CACHE = 'private, max-age=3600'
+
+/** The label of the protocol's requests in the watchdog of the main thread (src/main/perf/watchdog.ts). */
+export const IMAGE_PROTOCOL_LABEL = 'protocol:images'
 
 /** The privileges the scheme gets before the app is ready (src/main/schemes.ts). */
 export const IMAGE_SCHEME_PRIVILEGES: CustomScheme = { scheme: IMAGE_SCHEME, privileges: { standard: true, secure: true, stream: true } }
@@ -113,13 +126,17 @@ export interface ImageAddress {
   commit: string | null
   /** `?width=<px>`: a copy no wider than that (pictureAtWidth); null for the picture itself. */
   width: number | null
+  /** `?v=<n>`: the version of a file of the folder the address pins (pictureAtWidth); null without one. */
+  version: string | null
 }
 
 const WIDTH = /^[1-9]\d*$/
+const VERSION = /^\d{1,20}$/
 
 /**
  * Splits a worfy-image:// URL; null for any other URL, for a path that is not exactly one file name, for a `commit`
- * parameter that is not one full SHA, and for a `width` that is not one whole number from 1 to MAX_PICTURE_WIDTH.
+ * parameter that is not one full SHA, for a `width` that is not one whole number from 1 to MAX_PICTURE_WIDTH, and for a
+ * `v` that is not one whole number.
  */
 export function parseImageUrl(url: string): ImageAddress | null {
   if (!URL.canParse(url)) return null
@@ -137,7 +154,9 @@ export function parseImageUrl(url: string): ImageAddress | null {
   if (commits.length > 1 || (commits.length === 1 && !COMMIT_SHA.test(commits[0]!))) return null
   const widths = parsed.searchParams.getAll(IMAGE_WIDTH_PARAM)
   if (widths.length > 1 || (widths.length === 1 && (!WIDTH.test(widths[0]!) || Number(widths[0]) > MAX_PICTURE_WIDTH))) return null
-  return { host: parsed.hostname, name, commit: commits[0] ?? null, width: widths.length === 1 ? Number(widths[0]) : null }
+  const versions = parsed.searchParams.getAll(IMAGE_VERSION_PARAM)
+  if (versions.length > 1 || (versions.length === 1 && !VERSION.test(versions[0]!))) return null
+  return { host: parsed.hostname, name, commit: commits[0] ?? null, width: widths.length === 1 ? Number(widths[0]) : null, version: versions[0] ?? null }
 }
 
 /** What resolveImageFile asks of the system; replaced in tests. */
@@ -482,8 +501,14 @@ function renditions(resize: PictureResizer) {
   }
 }
 
-const renditionResponse = (rendition: Rendition | null): Response =>
-  rendition === null ? notFound() : new Response(new Uint8Array(rendition.bytes), { status: 200, headers: { ...IMAGE_HEADERS, 'Content-Type': rendition.type } })
+/** A copy, or a 404; `pinned` — its address names its bytes (PICTURE_COPY_CACHE), so the window may keep it. */
+const renditionResponse = (rendition: Rendition | null, pinned: boolean): Response =>
+  rendition === null
+    ? notFound()
+    : new Response(new Uint8Array(rendition.bytes), {
+        status: 200,
+        headers: { ...IMAGE_HEADERS, ...(pinned ? { 'Cache-Control': PICTURE_COPY_CACHE } : {}), 'Content-Type': rendition.type },
+      })
 
 /**
  * The bytes of a file findImageFile checked, read from one descriptor whose device and inode are those `named` gave for
@@ -546,7 +571,7 @@ export function createImageHandler(locate: ImageStoreLocator, options: ImageFile
       // A file of a commit never changes: its copy is known by the commit and the name.
       const key = `${host.store}\0${address.commit}\0${address.name}\0${width}`
       const kept = width === null ? null : copies.kept(key)
-      if (kept !== null) return renditionResponse(kept)
+      if (kept !== null) return renditionResponse(kept, true)
       let file: CommittedFile | null
       try {
         file = await store.committed(address.commit, address.name)
@@ -555,7 +580,7 @@ export function createImageHandler(locate: ImageStoreLocator, options: ImageFile
       }
       if (file !== null && width !== null && typeof file !== 'string' && file.bytes.byteLength <= store.limit) {
         const { bytes } = file
-        return renditionResponse(await copies.make(key, width, type, async () => bytes))
+        return renditionResponse(await copies.make(key, width, type, async () => bytes), true)
       }
       if (file !== null) return committedResponse(request.method, asked, store, file, request.headers?.get('range'))
     }
@@ -574,7 +599,8 @@ export function createImageHandler(locate: ImageStoreLocator, options: ImageFile
         return notFound()
       }
       const key = `${named.dev}\0${named.ino}\0${named.size ?? ''}\0${named.mtimeNs ?? ''}\0${width}`
-      return renditionResponse(await copies.make(key, width, type, () => readChecked(file, named, store.limit, options)))
+      // Kept by the window only at the version of the file (`?v=`): the name alone does not pin its bytes.
+      return renditionResponse(await copies.make(key, width, type, () => readChecked(file, named, store.limit, options)), address.version !== null)
     }
     const extension = nativePath.extname(file).toLowerCase()
     if (store.media) return mediaResponse(request.method, extension, file, store.limit, request.headers?.get('range'), options)
@@ -603,5 +629,6 @@ export async function imageStatus(handler: (request: ImageRequest) => Promise<Re
  * the app's link (src/main/images/remote.ts). Runs once, after the app is ready, before the first window.
  */
 export function installImageProtocol(locate: ImageStoreLocator): void {
-  protocol.handle(IMAGE_SCHEME, createImageHandler(locate, {}, appLinkedImageSource))
+  // Labelled for the watchdog of the main thread: a cold resize of a large picture is a block of `protocol:images`.
+  protocol.handle(IMAGE_SCHEME, labelled(IMAGE_PROTOCOL_LABEL, createImageHandler(locate, {}, appLinkedImageSource)))
 }

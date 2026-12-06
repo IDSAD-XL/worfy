@@ -316,6 +316,21 @@ describe('Results in the Project panel', () => {
     expect(tiles()[0]!.querySelector('img')!.getAttribute('src')).toBe(pictureAtWidth(evidenceFileAt(PROJECT, 'm/evidence/a.png', 'b'.repeat(40))!, TILE_PICTURE_WIDTH))
   })
 
+  it('a picture of the folder asks at the time of its file, so a file written again is another address; one of a commit asks without it (worfy-polish ticket 229)', async () => {
+    const old = screenshot('m/evidence/a.png', HOUR)
+    const fromFolder = { ...old, image: { ...old.image, commit: null } } as Result
+    await mount([fromFolder])
+    const folderTile = (result: Result) => pictureAtWidth(evidenceFileAt(PROJECT, 'm/evidence/a.png', null)!, TILE_PICTURE_WIDTH, Date.parse(result.at))
+    expect(tiles()[0]!.querySelector('img')!.getAttribute('src')).toBe(folderTile(fromFolder))
+    const written = { ...fromFolder, at: at(0) } as Result
+    act(() => acceptResults({ projectId: PROJECT, results: [written] }))
+    const again = tiles()[0]!.querySelector('img')!.getAttribute('src')
+    expect(again).toBe(folderTile(written))
+    expect(again).not.toBe(folderTile(fromFolder))
+    act(() => acceptResults({ projectId: PROJECT, results: [old] }))
+    expect(tiles()[0]!.querySelector('img')!.getAttribute('src')).toBe(tile('m/evidence/a.png'))
+  })
+
   it('7 days to the millisecond still keep the tiles; a millisecond more does not', () => {
     expect(shownTiles([card('c1', RESULTS_QUIET_MS)], NOW, 'grid')).toHaveLength(1)
     expect(shownTiles([card('c1', RESULTS_QUIET_MS + 1)], NOW, 'grid')).toEqual([])

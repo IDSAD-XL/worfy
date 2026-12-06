@@ -18,6 +18,7 @@ import {
   evidenceFileUrl,
   evidenceImagesStore,
   IMAGE_SCHEME,
+  IMAGE_VERSION_PARAM,
   IMAGE_WIDTH_PARAM,
   MAX_PICTURE_WIDTH,
   parseImageHost,
@@ -53,7 +54,7 @@ vi.mock('electron', () => ({
   session: {},
 }))
 
-const { byteRange, createImageHandler, EVIDENCE_CONTENT_TYPES, findImageFile, imageStatus, resolveImageFile } = await import('../../src/main/images/protocol')
+const { byteRange, createImageHandler, EVIDENCE_CONTENT_TYPES, findImageFile, imageStatus, PICTURE_COPY_CACHE, resolveImageFile } = await import('../../src/main/images/protocol')
 const { appImageStore, appSharedImageStore, evidenceImageStore } = await import('../../src/main/images/stores')
 const { fullLayout } = await import('../../src/main/workflow/folder')
 type ProjectLayout = ReturnType<typeof fullLayout>
@@ -521,5 +522,45 @@ describe('a tile asks its picture no wider than it shows it (worfy-polish ticket
   it('builds the address of a tile’s picture after a commit or alone', () => {
     expect(pictureAtWidth('worfy-image://evidence-0a1b2c3d/demo%2Fevidence%2F12-shot.png', 480)).toBe('worfy-image://evidence-0a1b2c3d/demo%2Fevidence%2F12-shot.png?width=480')
     expect(pictureAtWidth(`worfy-image://evidence-0a1b2c3d/a.png?commit=${'b'.repeat(40)}`, 480)).toBe(`worfy-image://evidence-0a1b2c3d/a.png?commit=${'b'.repeat(40)}&width=480`)
+    // A file of the folder: its version, so another file at the name is another address (worfy-polish ticket 229).
+    expect(pictureAtWidth('worfy-image://evidence-0a1b2c3d/a.png', 480, 1765000000123)).toBe(`worfy-image://evidence-0a1b2c3d/a.png?width=480&${IMAGE_VERSION_PARAM}=1765000000123`)
+    expect(pictureAtWidth('worfy-image://evidence-0a1b2c3d/a.png', 480, null)).toBe('worfy-image://evidence-0a1b2c3d/a.png?width=480')
+  })
+})
+
+describe('a tile shown again takes its picture from the window’s cache (worfy-polish ticket 229)', () => {
+  const resize = (_bytes: Uint8Array, width: number) => new Uint8Array(Buffer.from(`small:${width}`))
+  const tiles = () => createImageHandler((store) => evidenceImageStore(store, projects()), { resize })
+  const cacheOf = async (handler: ReturnType<typeof createImageHandler>, url: string, method = 'GET') => {
+    const response = await handler({ url, method })
+    return [response.status, response.headers.get('Cache-Control')]
+  }
+
+  it('a copy of a file of the folder at its version may be kept; the same copy without a version, the file itself, a HEAD and a 404 never', async () => {
+    const shot = address('demo/evidence/12-shot.png')
+    const handler = tiles()
+    expect(await cacheOf(handler, pictureAtWidth(shot, TILE_PICTURE_WIDTH, 1765000000123))).toEqual([200, PICTURE_COPY_CACHE])
+    expect(await cacheOf(handler, pictureAtWidth(shot, TILE_PICTURE_WIDTH))).toEqual([200, 'no-store'])
+    expect(await cacheOf(handler, shot)).toEqual([200, 'no-store'])
+    expect(await cacheOf(handler, pictureAtWidth(shot, TILE_PICTURE_WIDTH, 1), 'HEAD')).toEqual([200, 'no-store'])
+    expect(await cacheOf(handler, pictureAtWidth(address('demo/evidence/12-gone.png'), TILE_PICTURE_WIDTH, 1))).toEqual([404, 'no-store'])
+    // The cache is private to this window and expires: nothing in it outlives an hour.
+    expect(PICTURE_COPY_CACHE).toBe('private, max-age=3600')
+  })
+
+  it('a copy of a file of a commit may be kept: the commit pins its bytes; a commit the store reads from the folder does not', async () => {
+    const committed = vi.fn(async () => ({ bytes: new Uint8Array(PNG) }))
+    const store = { dir: tickets, names: EVIDENCE_FILE_PATTERN, limit: EVIDENCE_FILE_LIMIT_BYTES, nested: true as const, media: true as const, committed }
+    const url = pictureAtWidth(`${address('demo/evidence/12-shot.png')}?commit=${'a'.repeat(40)}`, TILE_PICTURE_WIDTH)
+    expect(await cacheOf(createImageHandler(() => store, { resize }), url)).toEqual([200, PICTURE_COPY_CACHE])
+    // The store reads its folder whatever the commit: the bytes are the disk's, and only a version pins them.
+    expect(await cacheOf(tiles(), url)).toEqual([200, 'no-store'])
+  })
+
+  it('refuses a version that is not one whole number', async () => {
+    const shot = pictureAtWidth(address('demo/evidence/12-shot.png'), TILE_PICTURE_WIDTH)
+    for (const query of [`${IMAGE_VERSION_PARAM}=`, `${IMAGE_VERSION_PARAM}=abc`, `${IMAGE_VERSION_PARAM}=1.5`, `${IMAGE_VERSION_PARAM}=-1`, `${IMAGE_VERSION_PARAM}=1&${IMAGE_VERSION_PARAM}=2`]) {
+      expect((await tiles()({ url: `${shot}&${query}`, method: 'GET' })).status, query).toBe(404)
+    }
   })
 })
