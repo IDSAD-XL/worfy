@@ -72,8 +72,58 @@ Source: владелец 2026-12-06, скриншот Results в Work panel: п�
 - [ ] Числа «до» и «после» (p95, p99, самый длинный кадр части `library`) — в «Итог».
 - [ ] Test: картинка далеко за экраном выгружена; `<video>` не смонтирован до подхода плитки к экрану; раз в минуту
       перерисовываются только подписи времени (счётчик отрисовок `LibraryTile`).
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/library-view.test.tsx test/contract/evidence-from-commit.test.ts` exit 0 · mac - · 664c80c4b77efef85b5555cfc3acee423ec9a774
 - [ ] Ни один timeout и ни один бюджет кадров не поднят (diff).
+  - evidence: test-run pass · `git diff origin/main..HEAD -U0 | grep -E "^-.*(timeout|FRAME_BUDGET|maxMs|frameMs|setTimeout)"` exit 1, no line · mac - · 664c80c4b77efef85b5555cfc3acee423ec9a774
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0; `ci-ok` зелёный на head PR.
 - [ ] (вручную) Сделай: в Stable worfy открой Library Project-а worfy, прокрути до конца и обратно, нажми «Show older»
       и прокрути снова → Должно быть: прокрутка не подвисает.
   - needs: mac stable
+
+## Итог
+
+Сделано (ветка `worfy-polish/225`):
+
+- **Замер.** В `test/e2e/frame-budget.spec.ts` — часть d `library`: после части c тест пишет в Workflow Project
+  heavy-user fixture 300 скриншотов и 24 клипа (Evidence-строки в конце 324 файлов Ticket-ов, файлы — в
+  `<epic>/evidence/`), открывает Library через Command palette, нажимает «Show older», пока она есть, и крутит список
+  колесом по 150 px каждые 50 ms до конца и обратно (`measurePart('library', …)`). Бюджет тот же: части судятся вместе
+  (`judgeFrames`, сценарий `frames-streaming`). Скриншоты — 6 PNG из шума от 4,2 до 7,5 MB (`noisePng`, без сжатия),
+  каждый под 50 именами жёсткими ссылками: на диске 35 MB вместо 1,7 GB; у каждой картинки свой день. Клипы — копии
+  `test/fixtures/evidence-clip/clip.webm`. Помощники и их unit-тесты — `test/e2e/frame-budget.ts`,
+  `test/unit/frame-budget.test.ts`.
+- **Картинки у экрана, не все прокрученные.** `useSeen` заменён на `useNear` (`src/renderer/results/Library.tsx`):
+  плитка ставит `<img>` или `<video>`, когда подходит к экрану на 200 px, и снимает, когда уходит дальше 1500 px.
+  `<img decoding="async" loading="lazy">` (`ResultPicture.tsx`).
+- **Минутные часы перерисовывают только подписи.** `now` ушёл из вида: время плитки и строки (`Age`), название дня
+  (`DayTitle`) и то, что слышит screen reader (`TileName`, `StoryName`), — маленькие компоненты с `useNow`.
+  `LibraryTile` и `StoryRow` — `memo`, `onOpen` — одна функция на весь список (`useCallback`).
+- **Плитки вдали не раскладываются и не рисуются**: `content-visibility: auto` с `contain-intrinsic-size` у кнопки
+  плитки и строки (`library.css`).
+- **git для Evidence из commit-а**: место файла в commit-е (`git ls-tree`) запоминается по (repository, commit, путь),
+  до 4096 записей (`listedIn`, `src/main/images/stores.ts`); картинка, прочитанная снова, — один процесс git, а не два.
+  Не найденный файл не запоминается: в partial clone blob может прийти со следующим fetch.
+
+Числа. Локально e2e не запускался (бриф: без локального e2e и без запуска Electron), поэтому p95, p99 и самый длинный
+кадр части `library` «до» и «после» здесь не записаны: «после» даст CI на head PR (строка
+`[frames] frames-streaming library: …` в логе job-а macos-e2e). «До» CI не даст: тестовый commit без правки не
+прогонялся отдельно, а новый push на PR отменяет прежний run. Замер на уровне renderer-а (jsdom, unit-тесты
+`test/unit/library-view.test.tsx`, счётчик отрисовок картинки плитки): раз в минуту до правки перерисовывалась каждая
+плитка (2 из 2 в тесте), после — ни одна; открытие скриншота поверх Library до правки перерисовывало все плитки, после —
+ни одной; картинок в DOM после прокрутки до правки — все прокрученные, после — только в 1500 px от экрана.
+
+Выбрано, где тикет молчит:
+
+- `content-visibility`, а не оконная отрисовка: меньше кода, клавиатура, поиск по странице и screen reader видят все
+  плитки. Свойство — на кнопке, а не на `li` и не на дне: paint containment не срезает focus ring кнопки, а у дня с
+  300 плитками угаданная высота была бы далека от настоящей.
+- Уменьшенные копии картинок не сделаны: `decoding="async"` выносит декодирование с main thread renderer-а, а в DOM
+  остаются только картинки у экрана. Копия в кэше папки данных требует уменьшения вне main process (`nativeImage`
+  синхронный и держал бы main thread). Если часть `library` в CI останется красной на декодировании — это следующий шаг.
+- Кэш места файла в commit-е вместо одного `git cat-file --batch`: долгоживущий процесс на repository с его жизненным
+  циклом — больше кода и новая точка отказа; кэш убирает половину процессов при повторном чтении.
+- Имя плитки для screen reader-а — `aria-labelledby` на скрытый `span` внутри кнопки вместо `aria-label`: так время в
+  имени обновляется без перерисовки плитки. Тесты читают accessible name, а не атрибут.
+- Клип до подхода к экрану — пустая рамка плитки, как было (не первый кадр и не рисованная плитка): такая плитка
+  дальше 200 px от экрана и не видна.
+- Evidence для части d пишется после части c, а не в fixture до запуска: части a–c меряют то же, что и раньше.
