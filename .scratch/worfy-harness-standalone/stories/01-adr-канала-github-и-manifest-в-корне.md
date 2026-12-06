@@ -124,7 +124,7 @@ Code: `docs/adr/0040-harness-delivery-local-marketplace.md:149-153` · key lines
 
 ## 6. Job «Harness без приложения» ставит через manifest в корне (второй PR Ticket-а, после Ticket-а 02)
 
-Code: `.github/workflows/ci.yml:710-714` · key lines: 714
+Code: `.github/workflows/ci.yml:730-734` · key lines: 734
 
 ```yaml
       - name: Install the plugin, connect the practice project, run gate fast and epic-status
@@ -191,7 +191,7 @@ Code: `.github/workflows/ci.yml:710-714` · key lines: 714
 поломка именно там иначе не видна в CI; путь приложения (`harness/`) держат contract test-ы установки, поэтому
 второй установки в job-е нет.
 
-Строки: `.github/workflows/ci.yml:714-714`
+Строки: `.github/workflows/ci.yml:734-734`
 
 ## 9. Что нашёл review и что осталось
 
