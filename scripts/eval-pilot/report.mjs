@@ -340,8 +340,8 @@ export function loadInput({ dirs, tasksDir = TASKS_DIR, dropped = {} }) {
   }
   // The freeze a folder ran under (`ranUnder`, null when it is the one the report reads): the last commit
   // of FREEZE.md and freeze.json in the history of the plugin commit its plan records, the checkout the
-  // runner ran from; when git has no such commit, the last freeze commit before the plan was made.
-  // collect groups the folders by it.
+  // runner ran from; when git has no such commit, the last freeze commit before the plan was made, marked
+  // as inferred (`inferred`: the plugin commit git does not have). collect groups the folders by it.
   const freezeAt = freezeCommit(tasksDir)
   const changes = new Map()
   for (const result of freezeAt.error ? [] : results) {
@@ -355,11 +355,12 @@ export function loadInput({ dirs, tasksDir = TASKS_DIR, dropped = {} }) {
         result.ranUnder = { unknown: true }
         continue
       }
-      under = freezeAt.history.find((h) => Date.parse(h.time) <= made) ?? null
+      const guess = freezeAt.history.find((h) => Date.parse(h.time) <= made)
+      under = { ...(guess ?? { commit: null }), inferred: typeof harness === 'string' && harness.trim() !== '' ? harness : 'not recorded' }
     }
-    if (under?.commit === freezeAt.commit) continue
-    if (under && !changes.has(under.commit)) changes.set(under.commit, freezeChanges(tasksDir, under.commit, freeze, ruleText))
-    result.ranUnder = under ? { ...under, changes: changes.get(under.commit) } : { commit: null }
+    if (under.commit === freezeAt.commit) continue
+    if (under.commit && !changes.has(under.commit)) changes.set(under.commit, freezeChanges(tasksDir, under.commit, freeze, ruleText))
+    result.ranUnder = { ...under, ...(under.commit ? { changes: changes.get(under.commit) } : {}) }
   }
   return { results, freeze, specs, dropped, rule, freezeAt }
 }
@@ -656,7 +657,7 @@ export function collect({ results, freeze, specs, dropped: given, rule, freezeAt
         deviations.push(`${label}: neither the plugin commit of its plan nor the time it was made (${plan.created}) can be read, so it is not known whether it ran under the freeze the report reads`)
         continue
       }
-      const key = ranUnder.commit ?? ''
+      const key = `${ranUnder.commit ?? ''} ${ranUnder.inferred ? 'inferred' : ''}`
       if (!groups.has(key)) groups.set(key, { under: ranUnder, labels: [] })
       groups.get(key).labels.push(label)
     }
@@ -665,8 +666,11 @@ export function collect({ results, freeze, specs, dropped: given, rule, freezeAt
       const n = labels.length
       const folders = `${n} results ${n === 1 ? 'folder' : 'folders'} (${labels.join(', ')}) ${n === 1 ? 'was' : 'were'} planned`
       const which = under.commit ? `under the freeze commit ${under.commit.slice(0, 12)} (${under.time}), not under ${now}` : `before any commit of FREEZE.md and freeze.json, not under ${now}`
+      // A guess from the time of the plan says it is one: git does not have the plugin commit it ran from.
+      const plugins = [...new Set(labels.map((label) => [...plans.values()].find((r) => r.label === label)?.ranUnder?.inferred))].map((c) => (/^[0-9a-f]{40}$/.test(c) ? c.slice(0, 12) : c))
+      const inferred = under.inferred ? `, inferred from the time of the plan: git does not have the plugin commit ${plugins.join(', ')} of the plan` : ''
       const changed = under.commit ? ` ${Date.parse(under.time) < Date.parse(freezeAt.time) ? 'Changed since' : 'Changed'}: ${under.changes}.` : ''
-      deviations.push(`${folders} ${which}; ${n === 1 ? 'its' : 'their'} runs are in every number below.${changed}`)
+      deviations.push(`${folders} ${which}${inferred}; ${n === 1 ? 'its' : 'their'} runs are in every number below.${changed}`)
     }
   }
 
@@ -865,7 +869,7 @@ export function analyse(collected) {
     const { confirmatory, lowerIsBetter, chain } = tested[i]
     confirmatory.holm = p
     // The verdict goes by the sign of the CMH statistic; the difference printed is the unweighted mean of d.
-    if (!chain && confirmatory.delta * confirmatory.estimate < 0) confirmatory.signNote = '(the CMH test weighs tasks by their runs; the unweighted difference has the other sign)'
+    if (!chain && p < rule.alpha && confirmatory.delta * confirmatory.estimate < 0) confirmatory.signNote = '(the CMH test weighs tasks by their runs; the unweighted difference has the other sign)'
     if (confirmatory.tasks === 0) confirmatory.verdict = 'not tested: no task'
     else if (confirmatory.p === null) confirmatory.verdict = chain ? 'no verdict: fewer than two chains, or the same difference in each' : 'no verdict: no task has both outcomes'
     else if (!(p < rule.alpha)) confirmatory.verdict = 'no difference shown'
@@ -968,7 +972,7 @@ const readings = (families) => [
     : []),
   'Which branch did better in a verdict is the sign of the test that gave it: of the CMH statistic, which weighs each task by its runs; of the mean of d for chains. With unequal runs per arm the difference printed (the unweighted mean of d) can have the other sign.',
   'The cost of a run is the running total of the Sessions of its trace (`runCostUsd` of scripts/eval-pilot/lib.mjs; a chain: the sum over its stages), not the `cost_usd` of its record, which a runner before that rule wrote as the sum of every result event; the record is taken only where the trace has no result.',
-  'The rule is FREEZE.md and freeze.json at the commit named at the top. Results folders planned before that commit ran under the last freeze commit before their plan: one deviation per such commit names it and what changed since, and their runs stay in every number. A freeze commit that git could not give is a deviation too.',
+  'The rule is FREEZE.md and freeze.json at the commit named at the top. A results folder ran under the last commit of those files in the history of the plugin commit its plan records (the checkout the runner ran from); when git does not have that commit, under the last freeze commit before the plan was made, and the line says it is inferred. One deviation per freeze commit other than the one at the top names it and what changed since; their runs stay in every number. A freeze commit that git could not give is a deviation too.',
   'The tasks of --dropped may come from the output of `node scripts/eval-pilot.mjs --select`: a task it marks `drop`, `over quota` or `over cap` leaves the pilot with that verdict as its reason; `keep` and `more runs` leave nothing out.',
 ]
 

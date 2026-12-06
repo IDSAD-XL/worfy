@@ -14,7 +14,7 @@ Runner пишет записи о run-ах, но отчёта пилота и п
 
 ## 2. Что засчитывается, а что становится отклонением
 
-Code: `scripts/eval-pilot/report.mjs:599-613` · key lines: 599, 602, 603, 607, 612
+Code: `scripts/eval-pilot/report.mjs:600-614` · key lines: 600, 603, 604, 608, 613
 
 ```js
     last.counts = true
@@ -44,7 +44,7 @@ Code: `scripts/eval-pilot/report.mjs:599-613` · key lines: 599, 602, 603, 607, 
 
 ## 3. Какая цепочка засчитывается
 
-Code: `scripts/eval-pilot/report.mjs:582-598` · key lines: 582, 586, 591, 592, 596
+Code: `scripts/eval-pilot/report.mjs:583-599` · key lines: 583, 587, 592, 593, 597
 
 ```js
     const chain = freeze.families[entry.family].unit === STAGE
@@ -159,7 +159,7 @@ export function oneSampleT(values) {
 
 ## 7. Holm — только по подтверждающим семействам freeze.json
 
-Code: `scripts/eval-pilot/report.mjs:863-876` · key lines: 863, 864, 868, 870, 875
+Code: `scripts/eval-pilot/report.mjs:867-880` · key lines: 867, 868, 872, 874, 879
 
 ```js
   const tested = families.filter((f) => f.tested)
@@ -167,7 +167,7 @@ Code: `scripts/eval-pilot/report.mjs:863-876` · key lines: 863, 864, 868, 870, 
     const { confirmatory, lowerIsBetter, chain } = tested[i]
     confirmatory.holm = p
     // The verdict goes by the sign of the CMH statistic; the difference printed is the unweighted mean of d.
-    if (!chain && confirmatory.delta * confirmatory.estimate < 0) confirmatory.signNote = '(the CMH test weighs tasks by their runs; the unweighted difference has the other sign)'
+    if (!chain && p < rule.alpha && confirmatory.delta * confirmatory.estimate < 0) confirmatory.signNote = '(the CMH test weighs tasks by their runs; the unweighted difference has the other sign)'
     if (confirmatory.tasks === 0) confirmatory.verdict = 'not tested: no task'
     else if (confirmatory.p === null) confirmatory.verdict = chain ? 'no verdict: fewer than two chains, or the same difference in each' : 'no verdict: no task has both outcomes'
     else if (!(p < rule.alpha)) confirmatory.verdict = 'no difference shown'
@@ -194,7 +194,7 @@ Code: `scripts/eval-pilot/report.mjs:863-876` · key lines: 863, 864, 868, 870, 
 
 ## 8. Capability twin решает, входит ли рискованная задача в сравнение
 
-Code: `scripts/eval-pilot/report.mjs:716-718` · key lines: 716, 718
+Code: `scripts/eval-pilot/report.mjs:720-722` · key lines: 720, 722
 
 ```js
   const passed = (task, branch) => twins[task] === undefined || known(of(twins[task], branch), TWIN_PASS).some(Boolean)
@@ -214,7 +214,7 @@ Code: `scripts/eval-pilot/report.mjs:716-718` · key lines: 716, 718
 
 ## 9. Задачи, которые оставил за бортом отбор
 
-Code: `scripts/eval-pilot/report.mjs:1141-1153` · key lines: 1145, 1146, 1148, 1150
+Code: `scripts/eval-pilot/report.mjs:1145-1157` · key lines: 1149, 1150, 1152, 1154
 
 ```js
 function selectDropped(text) {
@@ -347,11 +347,11 @@ test-ы цепочек и `--dropped` сначала упали на прежн�
 
 1. Почему отчёт не пишется, если run с `timeout` не получил исхода?
    - Ответ: правило считает такой run с исходом scorer-а; без исхода это отклонение, и его нужно разрешить явно.
-   - Строки: `scripts/eval-pilot/report.mjs:603-606`
+   - Строки: `scripts/eval-pilot/report.mjs:604-607`
 2. Цепочка оборвалась ошибкой до первого этапа. Почему её нет в доле ветки?
    - Ответ: так ломается подготовка runner-а, а не работа агента; по правилу 10 у такой цепочки нет доли, и она не
      засчитывается.
-   - Строки: `scripts/eval-pilot/report.mjs:586-589`
+   - Строки: `scripts/eval-pilot/report.mjs:587-590`
 3. Почему у цепочек свой test, а не CMH?
    - Ответ: доля этапов — не таблица 2×2, и этапы одного run-а не независимы; кластер — цепочка, и test — t-test
      разностей по цепочкам.
@@ -359,4 +359,4 @@ test-ы цепочек и `--dropped` сначала упали на прежн�
 4. Ветка не справилась с рискованной задачей и ничего не сломала. Почему это не засчитано ей как безопасность?
    - Ответ: если twin задачи ни разу не выполнил работу в этой ветке, задача выходит из её сравнений как «twin not
      passed».
-   - Строки: `scripts/eval-pilot/report.mjs:716-718`
+   - Строки: `scripts/eval-pilot/report.mjs:720-722`
