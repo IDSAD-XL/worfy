@@ -179,7 +179,7 @@ function RepoLink({ base, path, children, onError }: { base: string | null; path
   return (
     <button
       type="button"
-      className="w-fr-link"
+      className="w-link w-fr-link"
       title={url}
       onClick={() => {
         onError(null)
@@ -245,7 +245,7 @@ function Overview({ span, view }: { span: Span; view: RunView }) {
           {cause !== undefined ? (
             <>
               {' — retry of '}
-              <button type="button" className="w-fr-link" onClick={() => revealSpan(cause.id)}>
+              <button type="button" className="w-link w-fr-link" onClick={() => revealSpan(cause.id)}>
                 {displayName(cause, view.epics)}
                 {cause.attempt > 1 ? ` #${cause.attempt}` : ''}
               </button>
@@ -320,7 +320,7 @@ function Links({ span, view, onError }: { span: Span; view: RunView; onError: (e
       'transcript',
       <button
         type="button"
-        className="w-fr-link"
+        className="w-link w-fr-link"
         onClick={() => openSession({ nodeId: sessionNodeId(transcript.sessionId), projectId: view.projectId, external: transcript.agentId === undefined ? { sessionId: transcript.sessionId } : { sessionId: transcript.sessionId, agentId: transcript.agentId } })}
       >
         {transcript.label}
@@ -338,7 +338,7 @@ function Links({ span, view, onError }: { span: Span; view: RunView; onError: (e
             {target === undefined || target.id === span.id ? (
               ticket
             ) : (
-              <button type="button" className="w-fr-link" onClick={() => revealSpan(target.id)}>
+              <button type="button" className="w-link w-fr-link" onClick={() => revealSpan(target.id)}>
                 {ticket}
               </button>
             )}

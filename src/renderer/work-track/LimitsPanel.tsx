@@ -169,7 +169,7 @@ export function LimitsPanel({ view, onClose }: { view: LedgerView; onClose: () =
             {each.id === 'roles' ? (
               <p className="w-wt-limits__hint" data-testid="work-track-limits-eco">
                 {ECO_HINT}{' '}
-                <button type="button" className="w-wt-limits__link" title="The Modes menu of the Orchestrator" onClick={() => openOrchestratorModes(view.projectId)}>
+                <button type="button" className="w-link w-wt-limits__link" title="The Modes menu of the Orchestrator" onClick={() => openOrchestratorModes(view.projectId)}>
                   Modes
                 </button>
                 .

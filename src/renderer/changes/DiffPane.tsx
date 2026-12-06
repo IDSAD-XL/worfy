@@ -396,7 +396,7 @@ function NoteView({ note, onShow }: { note: Note; onShow: () => void }) {
       return (
         <p className="w-changes__note-text" data-testid="changes-folded">
           {FOLD_WORDS[note.reason]} · {count(note.lines)} lines ·{' '}
-          <button type="button" className="w-changes__link nodrag" data-testid="changes-show" onClick={onShow}>
+          <button type="button" className="w-link w-changes__link nodrag" data-testid="changes-show" onClick={onShow}>
             Show
           </button>
         </p>
@@ -420,7 +420,7 @@ function NoteView({ note, onShow }: { note: Note; onShow: () => void }) {
           {note.url === null ? (
             'GitHub sent no patch'
           ) : (
-            <button type="button" className="w-changes__link nodrag" data-testid="changes-open-github" onClick={() => openOnGithub(note.url!)}>
+            <button type="button" className="w-link w-changes__link nodrag" data-testid="changes-open-github" onClick={() => openOnGithub(note.url!)}>
               Open on GitHub
             </button>
           )}
@@ -465,7 +465,7 @@ function ThreadView({ thread, onReply, where }: { thread: ChangesThread; onReply
       {onReply !== undefined && thread.viewerCanReply ? (
         <div className="w-cl__bar">
           <span className="w-qtray__spacer" />
-          <button type="button" className="w-changes__link" data-testid="changes-thread-reply" onClick={() => onReply(thread)}>
+          <button type="button" className="w-link w-changes__link" data-testid="changes-thread-reply" onClick={() => onReply(thread)}>
             Reply
           </button>
         </div>
@@ -762,7 +762,7 @@ export function DiffPane({ projectId, subject, scope, hideWhitespace, layout, wr
                 {entry.file.workflow ? <span className="w-changes__chip">Workflow</span> : null}
                 {entry.file.untracked ? <span className="w-changes__chip">Untracked</span> : null}
                 {entry.file.url !== undefined ? (
-                  <button type="button" className="w-changes__link nodrag" data-testid="changes-view-on-github" onClick={() => openOnGithub(entry.file.url!)}>
+                  <button type="button" className="w-link w-changes__link nodrag" data-testid="changes-view-on-github" onClick={() => openOnGithub(entry.file.url!)}>
                     View file on GitHub
                   </button>
                 ) : null}

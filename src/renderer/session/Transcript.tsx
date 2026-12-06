@@ -624,12 +624,12 @@ function NoticeBlock({ title, text, action, details, find }: { title: string; te
       <div data-find={find}>{text}</div>
       <div className="w-tr__notice-actions">
         {action !== undefined ? (
-          <button type="button" className="w-tr__notice-link" data-testid="notice-open-health" onClick={openHealthCheck}>
+          <button type="button" className="w-link w-tr__notice-link" data-testid="notice-open-health" onClick={openHealthCheck}>
             Open Health
           </button>
         ) : null}
         {details !== undefined ? (
-          <button type="button" className="w-tr__notice-link" data-testid="notice-copy-details" onClick={copy}>
+          <button type="button" className="w-link w-tr__notice-link" data-testid="notice-copy-details" onClick={copy}>
             Copy details
           </button>
         ) : null}
@@ -851,7 +851,7 @@ function Item({ item, props, product, number }: { item: TranscriptItem; props: T
               {item.action === 'open-health-check' ? (
                 <>
                   {' '}
-                  <button type="button" className="w-tr__notice-link" data-testid="notice-open-health-check" onClick={openHealthCheck}>
+                  <button type="button" className="w-link w-tr__notice-link" data-testid="notice-open-health-check" onClick={openHealthCheck}>
                     Open Health check
                   </button>
                 </>

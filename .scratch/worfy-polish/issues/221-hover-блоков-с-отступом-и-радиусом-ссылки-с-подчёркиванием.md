@@ -1,7 +1,8 @@
 # 221 — Hover: у блоков отступ и радиус, у текстовых ссылок подчёркивание
 
 Type: task
-Status: open
+Status: claimed 2026-12-06T11:58Z
+Branch: worfy-polish/221
 Blocked by: —
 Source: владелец 2026-12-06, Work panel screenshots
 
@@ -66,10 +67,17 @@ Source: владелец 2026-12-06, Work panel screenshots
 
 - [ ] Общий стиль блока и класс ссылки заведены; плитки Results, вкладки, «Preview on the other Machine», «View all»,
       «N Code stories since yesterday →», «Open Ticket», «Open in the Orchestrator», «← Work» на них.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/hover-shape.test.ts test/unit/project-panel-results.test.tsx test/unit/project-panel-in-work.test.tsx test/unit/project-panel-needs-you.test.tsx` exit 0 · mac - · c89816c6c12ec6f3a3a2768ded9b08c5f5236e95
 - [ ] Список исправленных мест с `file:line` — в «Итог».
+  - evidence: commit pass · worfy-polish/221: hover of a block is a rounded box with room, a text link underlines · - - · c89816c6c12ec6f3a3a2768ded9b08c5f5236e95
 - [ ] Test правил hover (пункт 4) или в «Итог» — почему он не дешёв; e2e `controls.spec.ts` проверяет ссылку и блок.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/hover-shape.test.ts` exit 0 · mac - · c89816c6c12ec6f3a3a2768ded9b08c5f5236e95
 - [ ] Снимки до и после в тёмной теме — снимки агента из test-а (Playwright, `colorScheme: 'dark'`), не живого
       приложения: панель Work с hover на плитке, вкладке и ссылке; в `.scratch/worfy-polish/evidence/221-*.png`.
+  - evidence: screenshot pass · `../evidence/221-before-dark.png` · mac dev · c89816c6c12ec6f3a3a2768ded9b08c5f5236e95 · scrub: 2026-12-06
+  - evidence: screenshot pass · `../evidence/221-after-dark.png` · mac dev · c89816c6c12ec6f3a3a2768ded9b08c5f5236e95 · scrub: 2026-12-06
+  - evidence: screenshot pass · `../evidence/221-before-light.png` · mac dev · c89816c6c12ec6f3a3a2768ded9b08c5f5236e95 · scrub: 2026-12-06
+  - evidence: screenshot pass · `../evidence/221-after-light.png` · mac dev · c89816c6c12ec6f3a3a2768ded9b08c5f5236e95 · scrub: 2026-12-06
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0; `ci-ok` зелёный на head PR.
 - [ ] (вручную) Сделай: на Mac Stable после обновления до main наведи указатель на плитку Results, вкладку панели,
       «View all» и «Open Ticket» в тёмной теме → Должно быть: у плитки и вкладки hover со скруглёнными углами и
@@ -82,3 +90,74 @@ Source: владелец 2026-12-06, Work panel screenshots
 подчёркивание, без прямоугольника фона.
 
 ## Итог
+
+Два общих стиля hover заведены в `src/renderer/theme/tokens.css` рядом с правилами controls:
+
+- `.w-hover-block` (`tokens.css:429`) — `padding: 6px 8px` и `border-radius: var(--radius-button)`, как у строк In work;
+  модификатор `.w-hover-block--flush` (`tokens.css:433`) возвращает отступ отрицательным `margin`, где раскладка не
+  должна сдвинуться. Вуаль даёт прежнее общее правило controls.
+- `.w-link` (`tokens.css:436`, hover и фокус — `:445`) — сброс кнопки в текст (padding 0, без рамки и фона, цвет
+  `--accent`), на hover и на фокусе клавиатуры — подчёркивание и `box-shadow: none`; кольцо фокуса — общее, своё не
+  задано. Цвет и размер компонент задаёт сам.
+
+Выбор там, где тикет молчит:
+
+- Вкладки панели — `.w-hover-block` для радиуса, но свой отступ (`0 7px`, высота 30 px) оставлен: правило вкладки
+  специфичнее класса. Линия под выбранной вкладкой перенесена из `border-bottom` в `::after`
+  (`project-panel.css:88`): с радиусом граница загибалась бы на концах.
+- Плитки Results и Library — блоки с `--flush` и `width: calc(100% + 16px)`, а `gap` сетки — `12px 16px`
+  (`project-panel.css:713`, `library.css:123`): рамки стоят на прежнем месте, вровень с заголовком «Results» и с «View
+  all», а hover соседних плиток смыкаются в промежутке, как строки In work (раунд 2, по замечанию ревью). Вкладка
+  держит снизу 2 px отступа вместо снятой рамки, чтобы подпись не сдвинулась.
+- Мелкие кнопки фиксированной ширины (стрелки раскрытия, ручка перетаскивания, полоса глав Code story, края Story view)
+  — только радиус, без отступа: отступ сломал бы их ширину.
+- Заголовок записи памяти Claude и кнопка черновика Product Session — блоки с `--flush` и `width: calc(100% + 16px)`:
+  текст стоит на прежнем месте.
+- Строки списков с полосой выбора слева (Acceptance, PR inbox) и дорожки таймлайнов (Flight Recorder, Work track)
+  оставлены прямоугольными — исключения в test-е с причиной.
+
+Исправленные места (было → стало):
+
+| Место | Было | Стало |
+| --- | --- | --- |
+| `project-panel/project-panel.css:73` вкладки панели | вуаль прямоугольником, линия выбора — `border-bottom` | `.w-hover-block` (радиус), линия — `::after` (`:89`), снизу 2 px отступа |
+| `project-panel/project-panel.css:216` «← Work», «← Back» | padding 0, вуаль | `.w-link` |
+| `project-panel/project-panel.css:333` «Open Session», «Open in the Orchestrator», «Open Ticket», «Open on Canvas», «Pin», «Unpin», Card в выборе «+», «Plan your first epic →», «N more in Pipeline» | padding 0, вуаль | `.w-link` |
+| `project-panel/project-panel.css:549` действия Needs you и Resume (`NeedsYou.tsx`, `ResumeAsk.tsx`), с вошедшими из main (Ticket 220) «Done», «Open» и «Details» | padding 0, вуаль | `.w-link` |
+| `project-panel/project-panel.css:610` ссылка «Decision» в Needs you (из main, Ticket 220; `<a href>`) | вуаль на ссылке | `.w-link` (подчёркнута и в покое) |
+| `project-panel/project-panel.css:629` «Waiting (N)» (из main, Ticket 220; `Waiting.tsx`) | padding 0, вуаль | `.w-link` |
+| `project-panel/project-panel.css:700` «View all», «N Code stories since yesterday →» | padding 0, вуаль | `.w-link` |
+| `project-panel/project-panel.css:723` плитки Results (с «Preview on the other Machine») | padding 0, вуаль на рамке и подписи без радиуса | `.w-hover-block .w-hover-block--flush`, `gap` сетки `12px 16px` (`:713`) |
+| `results/library.css:123`, `Library.tsx` плитки Library | то же | `.w-hover-block .w-hover-block--flush`, `gap` `12px 16px` |
+| `canvas/badges/needs-permission.css:2` значки-кнопки на Node (Needs permission, Waits for answer, review threads, GitHub sign-in) | радиус только на фокусе, hover — прямоугольник | `border-radius: var(--radius-button)` и в покое |
+| `results/library.css:191` «← Library» | padding 0, вуаль | `.w-link` |
+| `assistant/assistant.css:387` «Show» / «Hide» скрытых советов | padding 0, вуаль | `.w-link` |
+| `autopilot/autopilot-modal.css:129` «change in Modes» | padding 0, вуаль | `.w-link` |
+| `autopilot/autopilot-modal.css:211` ручка очереди | вуаль без радиуса | `border-radius: var(--radius-chip)` |
+| `canvas/overlays/first-epic.css:3` подпись первого Epic-а | padding 0, вуаль | `.w-link` |
+| `changes/changes.css:226` строки дерева файлов | hover-фон без радиуса | `border-radius: var(--radius-button)` |
+| `changes/changes.css:359` стрелка раскрытия файла | вуаль без радиуса | `border-radius: var(--radius-chip)` |
+| `changes/changes.css:388` ссылки Changes и PR review (`DiffPane.tsx`, `Tray.tsx`, `LineComment.tsx`, `DraftComment.tsx`, `review-comments.tsx`) | padding 0, вуаль | `.w-link` |
+| `claude-memory/claude-memory.css:115` заголовок записи | padding 0, вуаль впритык | `.w-hover-block .w-hover-block--flush` |
+| `claude-memory/claude-memory.css:141` ссылка на Session | padding 0, вуаль | `.w-link` |
+| `flight-recorder/flight-recorder.css:222`, `:689` ссылки | padding 0, вуаль | `.w-link` |
+| `flight-recorder/flight-recorder.css:342` стрелка раскрытия | вуаль без радиуса | `border-radius: var(--radius-chip)` |
+| `product/mind-map.css:359` «Legend», `:529` ссылки карточки | padding 0, вуаль | `.w-link` |
+| `session/session.css:727` черновик Product Session | padding 0, вуаль впритык | `.w-hover-block .w-hover-block--flush` |
+| `session/session.css:1664` ссылки notice («Open Health check», «Copy details») | padding 0, вуаль | `.w-link` |
+| `stories/stories.css:47` глава в полосе, `:190` края Story view | вуаль без радиуса | `border-radius: var(--radius-button)` |
+| `work-track/work-track.css:270` ссылка Limits | padding 0, вуаль | `.w-link` |
+| `work-track/work-track.css:431` стрелка дорожки | вуаль без радиуса | `border-radius: var(--radius-chip)` |
+
+Пункт 4 дёшев: `test/unit/hover-shape.test.ts` читает CSS renderer-а и перечисляет правила `:hover` с фоном или
+`box-shadow` у элемента без радиуса и кнопки, сброшенные в голый текст (`padding: 0` и фон `none`) без радиуса; радиус
+считается только из правил без `:hover` и `:focus` (раунд 2: иначе радиус фокуса плитки прятал её `padding: 0`);
+исключения — два списка в test-е с причиной у каждого, и test требует, чтобы каждое исключение ещё совпадало с
+правилом. `test/e2e/controls.spec.ts` получил пробы блока (вуаль, радиус 6 px, отступ 6/8 px) и ссылки (подчёркивание
+на hover и на фокусе клавиатуры, нет вуали, кольцо 2 px) в обеих темах; локально e2e не запускался — его гоняет CI.
+
+Снимки до и после — `../evidence/221-before-dark.png`, `../evidence/221-after-dark.png` (и светлая тема:
+`../evidence/221-before-light.png`, `../evidence/221-after-light.png`). Это не живое приложение: разметка панели Work
+с классами компонентов и настоящими `tokens.css`, `primitives.css`, `project-panel.css` (до — из `origin/main`) в
+headless Chromium Playwright, `colorScheme: 'dark'`; hover на плитке, вкладке «Context» и «Open Ticket» поставлен через
+CDP `CSS.forcePseudoState` — по одной панели на каждый.

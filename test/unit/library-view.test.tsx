@@ -320,6 +320,12 @@ describe('Library: days, filter, search, origin', () => {
       expect(control.tabIndex).toBe(0)
     }
   })
+
+  // worfy-polish ticket 221: a tile hovers as a rounded block that keeps its frame in line (theme/tokens.css).
+  it('a tile is a flush hover block, as the tiles of Results', () => {
+    mountLibrary([card('c1', HOUR), card('c2', 2 * HOUR)])
+    for (const tile of libraryTiles()) expect([...tile.classList]).toEqual(expect.arrayContaining(['w-hover-block', 'w-hover-block--flush']))
+  })
 })
 
 describe('Library: the 300 newest first, «Show older»; only the pictures in view load', () => {

@@ -53,7 +53,7 @@ export function PinChooser({ projectId, onDone }: { projectId: string; onDone: (
   }
   return (
     <div className="w-project-panel__detail" data-testid="pin-chooser">
-      <button type="button" className="w-project-panel__back" aria-label="Back without pinning" onClick={onDone}>
+      <button type="button" className="w-link w-project-panel__back" aria-label="Back without pinning" onClick={onDone}>
         <span aria-hidden="true">←</span> Back
       </button>
       <h2 className="w-project-panel__detail-title">Pin a Card</h2>
@@ -63,7 +63,7 @@ export function PinChooser({ projectId, onDone }: { projectId: string; onDone: (
         <ul className="w-pin-chooser">
           {cards.map((card) => (
             <li key={card.id}>
-              <button type="button" className="w-in-work__action" data-card={card.cardId} onClick={() => pin(card.cardId)}>
+              <button type="button" className="w-link w-in-work__action" data-card={card.cardId} onClick={() => pin(card.cardId)}>
                 {card.title}
               </button>
             </li>

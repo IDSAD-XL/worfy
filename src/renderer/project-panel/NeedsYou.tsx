@@ -116,7 +116,7 @@ function TicketDetails({ projectId, ticket }: { projectId: string; ticket: Ticke
           Decision:{' '}
           <a
             href={details.source}
-            className="w-needs-you__link"
+            className="w-link w-needs-you__link"
             onClick={(event) => {
               event.preventDefault()
               void invoke('shell.openExternal', { url: details.source! }).then((result) => {
@@ -236,7 +236,7 @@ export function TicketAnswer({ projectId, ask, orchestrator, actions, revision }
           ) : (
             <>
               <span>Not recorded yet: the Ticket did not change in 24 hours.</span>
-              <button type="button" className="w-needs-you__action" onClick={() => setAgain(true)}>
+              <button type="button" className="w-link w-needs-you__action" onClick={() => setAgain(true)}>
                 Send again
               </button>
             </>
@@ -250,11 +250,11 @@ export function TicketAnswer({ projectId, ask, orchestrator, actions, revision }
             </p>
           ) : null}
           <div className="w-needs-you__actions">
-            <button type="button" className="w-needs-you__action w-needs-you__action--primary" data-testid="ticket-action-done" disabled={readOnly === null && sending} {...writeAction(readOnly, done)}>
+            <button type="button" className="w-link w-needs-you__action w-needs-you__action--primary" data-testid="ticket-action-done" disabled={readOnly === null && sending} {...writeAction(readOnly, done)}>
               Done
             </button>
             {place !== null ? (
-              <button type="button" className="w-needs-you__action" onClick={open}>
+              <button type="button" className="w-link w-needs-you__action" onClick={open}>
                 Open
               </button>
             ) : null}
@@ -299,7 +299,7 @@ export function TicketAnswer({ projectId, ask, orchestrator, actions, revision }
             </p>
           ) : null}
           <div className="w-needs-you__actions">
-            <button type="button" className="w-needs-you__action w-needs-you__action--primary" data-testid="ticket-answer-send" disabled={readOnly === null && (sending || words.trim() === '')} {...writeAction(readOnly, send)}>
+            <button type="button" className="w-link w-needs-you__action w-needs-you__action--primary" data-testid="ticket-answer-send" disabled={readOnly === null && (sending || words.trim() === '')} {...writeAction(readOnly, send)}>
               Send
             </button>
           </div>
@@ -307,11 +307,11 @@ export function TicketAnswer({ projectId, ask, orchestrator, actions, revision }
       )}
       <div className="w-needs-you__actions">
         {form !== 'legacy' && ticket !== undefined ? (
-          <button type="button" className="w-needs-you__action" aria-expanded={details} aria-controls={details ? detailsId : undefined} onClick={() => setDetails((shown) => !shown)}>
+          <button type="button" className="w-link w-needs-you__action" aria-expanded={details} aria-controls={details ? detailsId : undefined} onClick={() => setDetails((shown) => !shown)}>
             Details
           </button>
         ) : null}
-        <button type="button" className="w-needs-you__action" onClick={() => actions.openTicket(target)}>
+        <button type="button" className="w-link w-needs-you__action" onClick={() => actions.openTicket(target)}>
           Open Ticket
         </button>
       </div>
@@ -342,7 +342,7 @@ function AskBody({ projectId, ask, orchestrator, actions, go, revision }: { proj
       <p className="w-needs-you__text">{ask.text}</p>
       {go !== null ? (
         <div className="w-needs-you__actions">
-          <button type="button" className="w-needs-you__action" onClick={go}>
+          <button type="button" className="w-link w-needs-you__action" onClick={go}>
             Open
           </button>
         </div>

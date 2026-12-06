@@ -19,7 +19,7 @@ export function Waiting({ projectId }: WorkSectionProps) {
   return (
     <section className="w-waiting" data-testid="waiting" aria-labelledby={`${id}-heading`}>
       <h2 id={`${id}-heading`} className="w-waiting__heading">
-        <button type="button" className="w-waiting__toggle" aria-expanded={open} aria-controls={open ? `${id}-list` : undefined} onClick={() => setOpen((shown) => !shown)}>
+        <button type="button" className="w-link w-waiting__toggle" aria-expanded={open} aria-controls={open ? `${id}-list` : undefined} onClick={() => setOpen((shown) => !shown)}>
           Waiting <span className="w-waiting__count">{tickets.length}</span>
         </button>
       </h2>

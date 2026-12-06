@@ -25,7 +25,7 @@ export function PinAction({ projectId, cardId }: PinnedCardTabProps) {
   return (
     <>
       <div className="w-in-work__actions">
-        <button type="button" className="w-in-work__action" disabled={refusal !== null} onClick={pin}>
+        <button type="button" className="w-link w-in-work__action" disabled={refusal !== null} onClick={pin}>
           Pin
         </button>
       </div>
@@ -88,7 +88,7 @@ export function PinnedCardTab({ projectId, cardId }: PinnedCardTabProps) {
         <h2 className="w-pinned-card__title" title={title}>
           {title}
         </h2>
-        <button type="button" className="w-in-work__action" disabled={refusal !== null} onClick={unpin}>
+        <button type="button" className="w-link w-in-work__action" disabled={refusal !== null} onClick={unpin}>
           Unpin
         </button>
       </div>

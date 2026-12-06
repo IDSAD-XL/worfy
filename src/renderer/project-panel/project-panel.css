@@ -68,11 +68,14 @@
   overflow-x: auto;
   scrollbar-width: none;
 }
+/* A tab is a block (.w-hover-block: the radius of its hover) that keeps its own height and side room. The line under
+   the selected tab is drawn below the rounded box, not as its border, so the radius does not bend the line. */
 .w-project-panel__tabs [role='tab'] {
+  position: relative;
   height: 30px;
-  padding: 0 7px;
+  /* 2 px at the bottom: the room the line's old border took, so the label stays where it was. */
+  padding: 0 7px 2px;
   border: 0;
-  border-bottom: 2px solid transparent;
   background: transparent;
   color: var(--text-secondary);
   font: inherit;
@@ -82,7 +85,15 @@
 .w-project-panel__tabs [role='tab'][aria-selected='true'] {
   color: var(--text);
   font-weight: 600;
-  border-bottom-color: var(--accent);
+}
+.w-project-panel__tabs [role='tab'][aria-selected='true']::after {
+  content: '';
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  height: 2px;
+  background: var(--accent);
 }
 
 .w-project-panel__collapse,
@@ -201,13 +212,9 @@
   font-variant-numeric: tabular-nums;
 }
 
+/* «← Work» is a text link (.w-link). */
 .w-project-panel__back {
   align-self: flex-start;
-  padding: 0;
-  border: 0;
-  background: none;
-  color: var(--accent);
-  font: inherit;
   font-size: var(--text-12);
 }
 
@@ -322,15 +329,11 @@
   font-weight: 600;
 }
 
+/* Text links (.w-link). */
 .w-in-work__more,
 .w-in-work__first-epic,
 .w-in-work__action {
   align-self: flex-start;
-  padding: 0;
-  border: 0;
-  background: none;
-  color: var(--accent);
-  font: inherit;
   font-size: var(--text-12);
 }
 
@@ -542,13 +545,7 @@
   gap: var(--space-3);
 }
 
-.w-needs-you__action {
-  padding: 0;
-  border: 0;
-  background: none;
-  color: var(--accent);
-  font: inherit;
-}
+/* The actions are text links (.w-link). */
 .w-needs-you__action:disabled,
 .w-needs-you__action[aria-disabled='true'] {
   color: var(--text-muted);
@@ -609,8 +606,8 @@
   border-left: 2px solid var(--border);
   color: var(--text-secondary);
 }
+/* A text link (.w-link), underlined at rest too. */
 .w-needs-you__link {
-  color: var(--accent);
   text-decoration: underline;
   overflow-wrap: anywhere;
 }
@@ -628,12 +625,9 @@
   line-height: 14px;
   font-weight: 600;
 }
+/* A text link (.w-link) in the colour of the heading. */
 .w-waiting__toggle {
-  padding: 0;
-  border: 0;
-  background: none;
   color: var(--text-muted);
-  font: inherit;
 }
 .w-waiting__count {
   margin-left: 4px;
@@ -702,15 +696,11 @@
   gap: var(--space-2);
 }
 
+/* Text links (.w-link) in the colour of the heading's side. */
 .w-results__all,
 .w-results__stories {
-  padding: 0;
-  border: 0;
-  background: none;
   color: var(--text-secondary);
-  font: inherit;
   font-size: var(--text-11);
-  text-align: left;
 }
 
 .w-results__all:hover,
@@ -718,27 +708,24 @@
   color: var(--text);
 }
 
-.w-results__all:focus-visible,
-.w-results__stories:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: 2px;
-}
-
+/* The frames line up with the heading: each tile takes its room back from the margin (.w-hover-block--flush), and the
+   gap is that room on both sides, so two hovers meet edge to edge, as the rows of In work do. */
 .w-results__tiles {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: var(--space-2);
+  gap: 12px 16px;
   margin: 0;
   padding: 0;
   list-style: none;
 }
 
+/* A block (.w-hover-block, flush): the veil covers the frame and the caption inside a rounded box. */
 .w-results__tile {
-  width: 100%;
+  width: calc(100% + 16px);
   display: flex;
   flex-direction: column;
   gap: 4px;
-  padding: 0;
+  box-sizing: border-box;
   border: 0;
   background: none;
   color: var(--text);

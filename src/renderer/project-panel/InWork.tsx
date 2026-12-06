@@ -83,15 +83,15 @@ export function InWorkDetail({ row, now, actions }: InWorkDetailProps) {
       </dl>
       <div className="w-in-work__actions">
         {own !== null ? (
-          <button type="button" className="w-in-work__action" onClick={() => actions.openSession(own.sessionId)}>
+          <button type="button" className="w-link w-in-work__action" onClick={() => actions.openSession(own.sessionId)}>
             Open Session
           </button>
         ) : (
-          <button type="button" className="w-in-work__action" onClick={() => actions.openInOrchestrator(row.worker?.kind === 'subagent' ? row.worker.agentId : null)}>
+          <button type="button" className="w-link w-in-work__action" onClick={() => actions.openInOrchestrator(row.worker?.kind === 'subagent' ? row.worker.agentId : null)}>
             Open in the Orchestrator
           </button>
         )}
-        <button type="button" className="w-in-work__action" onClick={() => actions.openTicket(row)}>
+        <button type="button" className="w-link w-in-work__action" onClick={() => actions.openTicket(row)}>
           Open Ticket
         </button>
       </div>
@@ -116,7 +116,7 @@ export function InWorkList({ view, actions, onOpenRow, pictureOf }: InWorkListPr
         In work
       </h2>
       {view.firstEpic ? (
-        <button type="button" className="w-in-work__first-epic" onClick={actions.planFirstEpic}>
+        <button type="button" className="w-link w-in-work__first-epic" onClick={actions.planFirstEpic}>
           {FIRST_EPIC_LABEL}
         </button>
       ) : null}
@@ -159,7 +159,7 @@ export function InWorkList({ view, actions, onOpenRow, pictureOf }: InWorkListPr
         </div>
       ))}
       {view.more > 0 ? (
-        <button type="button" className="w-in-work__more" onClick={actions.openPipeline}>
+        <button type="button" className="w-link w-in-work__more" onClick={actions.openPipeline}>
           {view.more} more in Pipeline
         </button>
       ) : null}
