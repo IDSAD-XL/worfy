@@ -7,7 +7,7 @@
 // Never run here: a real Claude Code or Agent SDK (agent.start is a counting stand-in), a native
 // dialog or the OS shell (both mocked), the network beyond 127.0.0.1, Bonjour.
 import { execFileSync } from 'node:child_process'
-import { mkdirSync, readFileSync, realpathSync, symlinkSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, realpathSync, symlinkSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import type { IpcMainInvokeEvent } from 'electron'
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -19,6 +19,7 @@ import { agentHandlers } from '../../src/main/ipc/agent'
 import { checksHandlers, type ChecksService } from '../../src/main/ipc/checks'
 import { ClaudeHomeSubscriptions, claudeHomeHandlers } from '../../src/main/ipc/claude-home'
 import { bindingsHandlers } from '../../src/main/ipc/bindings'
+import { diagnosticsHandlers } from '../../src/main/ipc/diagnostics'
 import { docsHub } from '../../src/main/ipc/docs'
 import { pipelineHandlers } from '../../src/main/ipc/pipeline'
 import { defineHandler, emit, registerIpc, type HandlerModule, type ModuleLoader } from '../../src/main/ipc/index'
@@ -183,7 +184,9 @@ const claudeHomeSubscriptions = new ClaudeHomeSubscriptions(claudeHome, new Set(
 const bindings = new BindingStore((projectId) => join(dataDir, projectId))
 
 /** Stand-ins that count their calls: a Session that would start Claude, a dialog of a Card. */
-const calls = { agentStart: 0, trashList: 0, autopilotStart: 0 }
+const calls = { agentStart: 0, trashList: 0, autopilotStart: 0, profilers: 0 }
+/** B's diagnostics folder: the logs and CPU profiles of B's own app. */
+const diagnosticsFolder = join(env.scratch, 'diagnostics')
 /** The folders the stand-in Session registry was asked to start Claude Code in. */
 const startedIn: string[] = []
 /** A Session registry that starts nothing: the real agent handlers run over it. */
@@ -269,6 +272,21 @@ const modules: Record<string, ModuleLoader> = {
     ),
   './checks.ts': async () => checksHandlers(fakeChecks),
   './pipeline.ts': async () => pipelineHandlers({ hub: pipelineHubStandIn, profileSet: profileSetStandIn }),
+  // B's diagnostics over a folder of the test; its profilers only count (worfy-polish ticket 226).
+  './diagnostics.ts': async () =>
+    diagnosticsHandlers({
+      dir: () => diagnosticsFolder,
+      now: Date.now,
+      openFolder: async () => '',
+      openMain: () => {
+        calls.profilers += 1
+        throw new Error('the stand-in of main\'s profiler ran')
+      },
+      openRenderer: () => {
+        calls.profilers += 1
+        throw new Error('the stand-in of the renderer\'s profiler ran')
+      },
+    }),
   './stand-ins.ts': async () =>
     [
       // As src/main/ipc/card-api.ts does: a native dialog on the screen of the Machine called.
@@ -496,6 +514,16 @@ describe('access on', () => {
     }
     expect(b.service.isLinked(a.service.machine.id)).toBe(true)
     expect(b.service.settings.get().projectsAccess).toBe(true)
+  })
+
+  it('refuses B\'s diagnostics: no log line written, no log read, no profiler started (worfy-polish ticket 226)', async () => {
+    setAccess('all')
+    const frames = [{ at: Date.now(), ms: 150, label: 'render' }]
+    expect(await callB('diagnostics.rendererLog', { frames })).toEqual(notOpen('diagnostics.rendererLog'))
+    expect(await callB('diagnostics.cpuProfile')).toEqual(notOpen('diagnostics.cpuProfile'))
+    expect(await callB('diagnostics.blocks')).toEqual(notOpen('diagnostics.blocks'))
+    expect(calls.profilers).toBe(0)
+    expect(existsSync(diagnosticsFolder)).toBe(false)
   })
 
   it('B\'s `local` events stay on B: view.changed reaches B\'s other clients, not the connection', async () => {
