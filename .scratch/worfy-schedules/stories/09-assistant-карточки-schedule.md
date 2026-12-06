@@ -242,3 +242,51 @@ Code: `src/renderer/assistant/ScheduleProposalCard.tsx:125-153` · key lines: 12
    - Ответ: даты ответа tool-а считает main (`nextDates` по `deps.now()`), а карточка спрашивает `schedules.nextRuns`; свои
      даты Assistant-а схема аргументов отбрасывает.
    - Строки: `src/main/mcp/app-server.ts:799-809`
+
+## 9. Что нашёл review и что осталось
+
+> VERIFIED
+>
+> Round 2 of the medium review on 8271e2f66 (rebased on main; `git range-diff`: the four earlier commits unchanged, one new commit for the table).
+>
+> Closed from round 1:
+> 1. A change card of a Needs Accept Schedule sends only `schedules.update` of the changed fields and shows «This schedule needs Review and Accept in the Schedules view…» (`src/renderer/assistant/ScheduleProposalCard.tsx:127,143,186`); the round-1 surviving mutant (`|| schedule.state === 'Needs Accept'`) is red in both cases of `test/unit/assistant-schedule-card.test.tsx:197`.
+> 2. `scripts/e2e-specs.table.json`: the Schedules view rule now lists `test/e2e/schedules-assistant.spec.ts` and the paths `src/renderer/assistant/ScheduleProposalCard.tsx` and `src/renderer/schedules/schedule-form.ts`; `e2eSpecs` for a change of `ScheduleEditor.tsx` alone gives the four specs including the new one (the trail names the file since docs PR #2706). The table is a verification path: this PR waits for the owner's «Allow verification change».
+> The optional lows are done too: the «Project of this Machine» refusal of `schedule_change_propose` has a test (`test/unit/assistant-schedule-tools.test.ts:184`); tool dates are on the rule's clock with its zone (`src/main/mcp/app-server.ts:249,468`; midnight 00:00, Berlin DST 03:30 / 02:30, a rule zone other than the machine's); a rule change shows the next three dates from `schedules.nextRuns`.
+>
+> Noted (low): `ScheduleProposalCard.tsx:143` a Needs Accept Schedule accepted with a model alias keeps its old `modelAlias` after a card changes the model; main reads the model from the record (`src/main/schedules/app.ts:38`), so nothing depends on it now.
+>
+> Checked: assistant-schedule-tools, assistant-schedule-card, schedule-editor, schedules-view, assistant-panel, worfy-app-tools, ci-scope-e2e 265 tests exit 0; `ci-scope-e2e` 58 exit 0 on the new head; `pnpm lint`, `story-check`, `evidence-check --changed` exit 0; 3 round-2 mutants red.
+>
+> Review depth: medium — ticket header
+> Review tokens: 485283
+
+Code: `src/renderer/assistant/ScheduleProposalCard.tsx:127-127` · key lines: 127
+
+```tsx
+  const waiting = schedule?.state === 'Needs Accept' && change.action === 'edit'
+```
+
+Code: `test/unit/assistant-schedule-card.test.tsx:197-197` · key lines: 197
+
+```tsx
+  ])('a Schedule in Needs Accept: a change of %s only saves what the card shows, and the Schedule stays Needs Accept', async (_what, fields) => {
+```
+
+Code: `test/unit/assistant-schedule-tools.test.ts:184-184` · key lines: 184
+
+```ts
+    expect(refusal(await call('schedule_change_propose', { title: 'x', why: 'y', id: ID, action: 'edit', fields: { projectId: OTHER } }))).toMatch(/not a Project of this Machine/)
+```
+
+Code: `src/main/mcp/app-server.ts:249-249` · key lines: 249
+
+```ts
+function wallDate(ms: number, timeZone: string): string {
+```
+
+Code: `src/main/schedules/app.ts:38-38` · key lines: 38
+
+```ts
+    model: (schedule) => Promise.resolve(schedule.model),
+```

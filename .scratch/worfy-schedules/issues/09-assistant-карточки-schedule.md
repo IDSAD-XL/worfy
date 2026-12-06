@@ -1,7 +1,8 @@
 # 09: Assistant — карточка Schedule и карточка «было → станет» в чате
 
 Type: task
-Status: claimed 2026-12-05T20:38Z
+Status: done 2026-12-06T05:17Z
+PR: #2705
 Branch: worfy-schedules/09
 Blocked by: 05, 08
 Source: [spec.md](../spec.md), «Ticket-ы», 09; «Решения по реализации» («Assistant»); «Набросок функции», шаги 1, 2, 7;
@@ -46,8 +47,11 @@ Source: [spec.md](../spec.md), «Ticket-ы», 09; «Решения по реал
 - [ ] Assistant предлагает новый Schedule и правку карточками; применяет их только щелчок пользователя.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/assistant-schedule-tools.test.ts test/unit/assistant-schedule-card.test.tsx test/unit/schedule-editor.test.tsx test/contract/worfy-app-tools.test.ts` exit 0 · mac - · 04c6eeb476bdf72605d62e8b67ec06443050634f
   - evidence: test-run pass · node scripts/vitest-electron.mjs test/unit/assistant-schedule-tools.test.ts test/unit/assistant-schedule-card.test.tsx test/unit/schedule-editor.test.tsx test/contract/worfy-app-tools.test.ts exit 0, 105 tests · mac - · f1bd925e04bae6add338c5cbc86c5148a4334ed6
+  - evidence: review pass · PR #2705 · - - · 8271e2f66fa545df5a21a482af29153a19b744c5
 - [ ] `assistant-schedule-tools.test.ts` и `schedules-assistant.spec.ts` зелёные.
+  - evidence: review pass · PR #2705 · - - · 8271e2f66fa545df5a21a482af29153a19b744c5
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0; `ci-ok` зелёный на head PR.
+  - evidence: ci-check pass · https://github.com/IDSAD-XL/worfy/actions/runs/47572660220/job/145844025103 · ci - · 8271e2f66fa545df5a21a482af29153a19b744c5
 
 ## Итог
 
