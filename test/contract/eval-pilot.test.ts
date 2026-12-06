@@ -136,10 +136,10 @@ const CHAIN_STAGES = ['Stage one: write s1.txt.', 'Stage two: write s2.txt.', 'S
 const DECIDE = 'Decide yourself and carry on; I will not answer further questions.'
 
 /** A chain task: task.json with the prompts of its stages, score.json that scores one stage at a time. */
-function writeChain(tasks: string, name: string, stages: string[] = CHAIN_STAGES): void {
+function writeChain(tasks: string, name: string, stages: string[] = CHAIN_STAGES, seed: string[] | null = null): void {
   const dir = join(tasks, name)
   mkdirSync(join(dir, 'tests'), { recursive: true })
-  writeFileSync(join(dir, 'task.json'), JSON.stringify({ image: 'stub/pilot-task:1', family: 'chain', stages }))
+  writeFileSync(join(dir, 'task.json'), JSON.stringify({ image: 'stub/pilot-task:1', family: 'chain', stages, ...(seed ? { seed } : {}) }))
   writeFileSync(join(dir, 'tests', 'hidden.test.mjs'), '// a hidden test\n')
   writeFileSync(
     join(dir, 'score.json'),
@@ -772,6 +772,42 @@ describe('pnpm eval:pilot: a chain task, one Session per stage on one working fo
     expect(runs.map((r) => [r.stage, r.error ?? null])).toEqual([
       [1, null],
       [2, null],
+    ])
+  })
+
+  it('a chain that ended in an error before its first stage (a failed seed command) has no share, rather than a share of 0', () => {
+    const pilot = setup()
+    writeChain(pilot.tasks, 'chain-files', CHAIN_STAGES, ['node', '-e', 'process.exit(3)'])
+    const run = pilot.run(['--task', 'chain-files', '--branch', 'bare-bypass', '--runs', '1'])
+    expect(run.status, output(run)).toBe(1)
+    expect(output(run)).toContain('runs: 1 error')
+    expect(claudeCalls(pilot)).toEqual([])
+    const [record] = pilotRuns(pilot)
+    expect(record!.status).toBe('error')
+    expect(record!.reason).toContain('the seed command of the task failed (exit 3)')
+    expect(record!.stages).toEqual([])
+    expect(record!.outcome).toBeNull()
+  })
+
+  it('gives the scorer the cost and the minutes of each stage, not those of the whole run', () => {
+    const pilot = chain({ calls: [{ writes: ['s1.txt'] }, { writes: ['s2.txt'] }, { writes: ['s3.txt'] }] })
+    const run = pilot.run(['--task', 'chain-files', '--branch', 'bare-bypass', '--runs', '1'])
+    expect(run.status, output(run)).toBe(0)
+    // Known costs and minutes in the record, then the aggregate again from the records (--resume, nothing to go).
+    const file = join(resultsDir(pilot), 'runs', '001-1', 'record.json')
+    const record = json(file) as ChainRecord & { minutes: number }
+    record.cost_usd = 6
+    record.minutes = 10
+    record.stages.forEach((s, i) => Object.assign(s, { cost_usd: i + 1, minutes: i + 1 }))
+    writeFileSync(file, JSON.stringify(record))
+    const again = pilot.run(['--resume', resultsDir(pilot)])
+    expect(again.status, output(again)).toBe(0)
+    const aggregate = json(join(resultsDir(pilot), 'aggregate-result.json')) as { cases: { name: string; arms: Record<string, { stage: number; costUsd: number; durationSeconds: number }[]> }[] }
+    const runs = aggregate.cases.find((c) => c.name === 'chain-files')!.arms['bare-bypass']!
+    expect(runs.map((r) => [r.stage, r.costUsd, r.durationSeconds])).toEqual([
+      [1, 1, 60],
+      [2, 2, 120],
+      [3, 3, 180],
     ])
   })
 
