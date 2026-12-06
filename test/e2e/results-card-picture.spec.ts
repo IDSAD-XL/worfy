@@ -180,9 +180,39 @@ async function start(): Promise<LaunchedApp> {
       counts.downloads += 1
     })
   })
+  // Each snapshot page the window draws, with the moments it came and went: a poll of the locator misses the moment
+  // between two pages (CI run 47612240943 saw the two pages of the hung Card as one).
+  await launched.window.evaluate(`(() => {
+    const pages = []
+    const seen = new Map()
+    const each = (node, act) => {
+      if (!(node instanceof Element)) return
+      const selector = 'webview[data-testid="card-snapshot-page"]'
+      for (const view of node.matches(selector) ? [node] : node.querySelectorAll(selector)) act(view)
+    }
+    new MutationObserver((records) => {
+      for (const record of records) {
+        for (const node of record.addedNodes) each(node, (view) => {
+          if (seen.has(view)) return
+          const page = { src: view.getAttribute('src') ?? '', came: Date.now(), gone: null }
+          seen.set(view, page)
+          pages.push(page)
+        })
+        for (const node of record.removedNodes) each(node, (view) => {
+          const page = seen.get(view)
+          if (page !== undefined && page.gone === null) page.gone = Date.now()
+        })
+      }
+    }).observe(document, { childList: true, subtree: true })
+    window.__snapshotPages = pages
+  })()`)
   await expect(panel(launched.window)).toBeVisible({ timeout: ms(20_000) })
   return launched
 }
+
+/** The snapshot pages of Card `id` the window drew so far, in order, with the moments they came and went. */
+const pagesOf = (window: Page, id: string): Promise<{ came: number; gone: number | null }[]> =>
+  window.evaluate(`window.__snapshotPages.filter((page) => page.src.startsWith('worfy-card://${id}.${LABEL}/'))`)
 
 const counts = (app: LaunchedApp): Promise<{ windows: number; downloads: number }> =>
   app.app.evaluate(() => (globalThis as unknown as { __cardPicture: { windows: number; downloads: number } }).__cardPicture)
@@ -242,19 +272,23 @@ test.describe('the picture of a Card on its tile', () => {
     )
     expect(canvasMarks).toEqual(['canvas', 'canvas'])
 
-    // The hung Card never loads, so only the limit ends its picture: its page goes within 6 s of coming (it comes a
-    // moment after main starts the clock; the 500 ms are the poll of the locator and the answer to the window), twice —
-    // two failures — and then its tile stays drawn, and the window still answers.
+    // The hung Card never loads, so only the limit ends its picture: each of its pages goes within 6 s of coming (it
+    // comes a moment after main starts the clock; the 500 ms are the answer to the window). The next try follows the
+    // last at once, so the pages are counted as the window drew them, not by a poll of the locator. After two failures
+    // main gives up: the tile is drawn with no page over it, and no further page comes. A page the window took back
+    // when this test went to the Canvas is no failure, so there may be more than two.
     const hang = snapshotPage(window, 'hang')
-    for (let attempt = 1; attempt <= 2; attempt += 1) {
-      await expect(hang, `page ${attempt} of the hung Card`).toHaveCount(1, { timeout: ms(20_000) })
-      const appeared = Date.now()
-      await expect(hang).toHaveCount(0, { timeout: ms(LIMIT_MS + 500) })
-      expect(Date.now() - appeared, `page ${attempt} of the hung Card went by the limit`).toBeLessThanOrEqual(ms(LIMIT_MS + 500))
+    await expect(tile(window, 'hang').getByTestId('card-snapshot'), 'main gave up on the hung Card').toHaveCount(0, { timeout: ms(40_000) })
+    await expect(tile(window, 'hang').getByTestId('result-drawn')).toBeVisible()
+    const hangPages = await pagesOf(window, 'hang')
+    expect(hangPages.length, 'two failures: two pages at least').toBeGreaterThanOrEqual(2)
+    for (const [index, page] of hangPages.entries()) {
+      expect(page.gone, `page ${index + 1} of the hung Card went`).not.toBeNull()
+      expect(page.gone! - page.came, `page ${index + 1} of the hung Card went by the limit`).toBeLessThanOrEqual(ms(LIMIT_MS + 500))
     }
     await window.waitForTimeout(ms(2000))
-    await expect(hang, 'no third page after two failures').toHaveCount(0)
-    await expect(tile(window, 'hang').getByTestId('result-drawn')).toBeVisible()
+    expect(await pagesOf(window, 'hang'), 'no further page after two failures').toHaveLength(hangPages.length)
+    await expect(hang).toHaveCount(0)
     expect(pictures().filter((name) => name.startsWith('hang.'))).toEqual([])
     await field(window).fill('still here')
     await expect(field(window)).toHaveValue('still here')
@@ -301,7 +335,9 @@ test.describe('the picture of a Card on its tile', () => {
     expect(share(light, TOAST), 'the toast is not on the picture').toBe(0)
     expect(share(light, YELLOW)).toBeGreaterThan(0.5)
 
-    // worfy turns dark: the dark picture is taken, and the light one stays.
+    // worfy turns dark: the dark picture is taken, and the light one stays. Playwright pins the window's page to the
+    // light scheme; without the pin the page follows the system theme nativeTheme drives, as main does (theme.spec.ts).
+    await window.emulateMedia({ colorScheme: null })
     await app.app.evaluate(({ nativeTheme }) => {
       nativeTheme.themeSource = 'dark'
     })
