@@ -1905,7 +1905,8 @@
 }
 
 .w-composer__attach:focus-visible,
-.w-attachment__remove:focus-visible {
+.w-attachment__remove:focus-visible,
+.w-attachment-thumb__open:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 1px;
 }
@@ -1913,6 +1914,7 @@
 .w-attachments {
   display: flex;
   flex-wrap: wrap;
+  align-items: center;
   gap: 6px;
   margin: 0;
   padding: 8px 12px 0;
@@ -1966,6 +1968,70 @@
 .w-attachment__remove:hover:where(:not(:disabled, [aria-disabled='true'])) {
   background: var(--border);
   color: var(--text);
+}
+
+/* An image attached in the field (worfy-polish ticket 223): a 48 px square thumbnail, the picture cropped
+   to fill it, "×" over its top right corner. 48 px keeps one row within the Session Node's 64 px strip
+   of attachments (8 px above, 4 px below). */
+.w-attachment-thumb {
+  position: relative;
+  flex: none;
+  width: 48px;
+  height: 48px;
+}
+
+.w-attachment-thumb__open {
+  width: 100%;
+  height: 100%;
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-button);
+  overflow: hidden;
+  background: var(--surface-raised);
+  color: var(--text-muted);
+  cursor: zoom-in;
+}
+
+.w-attachment-thumb__open:disabled {
+  cursor: default;
+}
+
+.w-attachment-thumb__open img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+/* The name and the size, for a screen reader only: the eye has the title on hover. */
+.w-attachment-thumb__label {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.w-attachment-thumb .w-attachment__remove {
+  position: absolute;
+  top: 2px;
+  right: 2px;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: rgba(0, 0, 0, 0.6);
+  color: #ffffff;
+  font-size: 12px;
+}
+
+.w-attachment-thumb .w-attachment__remove:hover:where(:not(:disabled, [aria-disabled='true'])) {
+  background: rgba(0, 0, 0, 0.8);
+  color: #ffffff;
 }
 
 .w-composer__error {
@@ -2565,7 +2631,8 @@
 }
 
 .w-msg-image:focus-visible,
-.w-image-overlay__close:focus-visible {
+.w-image-overlay__close:focus-visible,
+.w-image-overlay__step:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 1px;
 }
@@ -2654,6 +2721,31 @@
   font-size: 18px;
   line-height: 28px;
   cursor: pointer;
+}
+
+/* Previous and Next of a message's images (ImageGallery, worfy-polish ticket 223), at the sides, halfway down. */
+.w-image-overlay__step {
+  position: absolute;
+  top: 50%;
+  width: 36px;
+  height: 36px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-button);
+  background: rgba(255, 255, 255, 0.16);
+  color: #ffffff;
+  font-size: 24px;
+  line-height: 36px;
+  cursor: pointer;
+  transform: translateY(-50%);
+}
+
+.w-image-overlay__step--previous {
+  left: 12px;
+}
+
+.w-image-overlay__step--next {
+  right: 12px;
 }
 
 /* Input field: the Modes button of the Orchestrator (composer/Modes.tsx, worfy-retry tickets 12 and 02). The

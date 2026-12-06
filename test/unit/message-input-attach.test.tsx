@@ -3,7 +3,7 @@
 // opens a hidden <input type="file">, and the chosen files go to M as bytes (`agent.attach`,
 // source `dropped`), the way a dropped file does. M's own dialog (`agent.attachPick`) is never
 // called. In a window on this Machine "+" calls `agent.attachPick`, as before.
-import { act, fireEvent, render, screen } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { createRef } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { FILE_COPY_LIMIT_BYTES, fileTooLarge, imageTooLarge, tooManyAttachments, type Attachment, type AttachmentSource } from '../../src/shared/agent/attachments'
@@ -17,12 +17,15 @@ const asked: { channel: string; input: unknown }[] = []
 /** The channels called on M through `linked.invoke`, with their input. */
 const onM: { channel: string; input: unknown }[] = []
 
-/** M's answer to `agent.attach`: every source taken as a copy in M's data folder. */
+/** M's answer to `agent.attach`: a `.png` taken as an image with the bytes it came with, any other source as a copy in M's data folder. */
 function attachOnM(input: { sources: AttachmentSource[] }) {
   return {
     results: input.sources.map((source) => {
       const name = source.kind === 'path' ? source.path : source.name
-      const attachment: Attachment = { kind: 'file', name, path: `/data/m/attachments/${name}`, size: 5, copied: true }
+      const attachment: Attachment =
+        name.endsWith('.png') && source.kind === 'dropped'
+          ? { kind: 'image', name, mediaType: 'image/png', size: 4, data: source.data }
+          : { kind: 'file', name, path: `/data/m/attachments/${name}`, size: 5, copied: true }
       return { ok: true, attachment }
     }),
   }
@@ -197,5 +200,130 @@ describe('files dropped on the chat', () => {
     await vi.waitFor(() => expect(screen.getByTestId('input-error').textContent).toBe(imageTooLarge('shot.png')))
     expect(screen.queryAllByTestId('attachment-chip')).toHaveLength(0)
     expect(asked.filter((each) => each.channel === 'agent.attach')).toEqual([])
+  })
+})
+
+// An image in the field is a square thumbnail, not a chip with its name (worfy-polish ticket 223): the
+// picture comes from the bytes main gave back with the attachment, through an object URL the field
+// revokes when the image leaves it — removed with ×, sent, or the field gone. A document stays a chip.
+describe('an image attached in the field', () => {
+  /** The object URLs made, in order, with the Blob each was made of; and those revoked. */
+  let made: { url: string; blob: Blob }[]
+  let revoked: string[]
+  const URLs = URL as unknown as { createObjectURL?: (blob: Blob) => string; revokeObjectURL?: (url: string) => void }
+
+  beforeEach(() => {
+    made = []
+    revoked = []
+    URLs.createObjectURL = (blob: Blob) => {
+      const url = `blob:worfy/${made.length + 1}`
+      made.push({ url, blob })
+      return url
+    }
+    URLs.revokeObjectURL = (url: string) => {
+      revoked.push(url)
+    }
+  })
+  afterEach(() => {
+    // Unmounted while the stubs are still there: the field revokes its URLs on the way out.
+    cleanup()
+    delete URLs.createObjectURL
+    delete URLs.revokeObjectURL
+  })
+
+  const PNG_BYTES = [137, 80, 78, 71]
+  const png = (name: string) => new File([new Uint8Array(PNG_BYTES)], name, { type: 'image/png' })
+  const chips = () => screen.queryAllByTestId('attachment-chip')
+  const thumbnails = () => screen.queryAllByTestId('attachment-thumbnail')
+
+  async function attach(files: File[]) {
+    await act(async () => {
+      input.current?.drop(files)
+    })
+    await vi.waitFor(() => expect(chips()).toHaveLength(files.length))
+  }
+
+  it('is an <img> from a blob: URL of its own bytes, in a square thumbnail; a document is a chip', async () => {
+    await mount(null)
+    await attach([png('shot.png'), named('notes.txt')])
+    const [image, file] = chips()
+    expect(image?.dataset.kind).toBe('image')
+    expect(image?.classList.contains('w-attachment-thumb')).toBe(true)
+    // Name and size on hover; the same words for a screen reader, and × in the corner.
+    expect(image?.getAttribute('title')).toBe('shot.png · 4 B')
+    expect(image?.textContent).toBe('shot.png4 B×')
+    const img = image?.querySelector('img')
+    expect(img?.getAttribute('src')).toBe('blob:worfy/1')
+    expect(made).toHaveLength(1)
+    expect(made[0]?.blob.type).toBe('image/png')
+    expect([...new Uint8Array(await made[0]!.blob.arrayBuffer())]).toEqual(PNG_BYTES)
+    expect(within(image!).getByRole('button', { name: 'Remove shot.png' })).toBeTruthy()
+    // The document is the chip it was: icon, name, size, ×; no picture.
+    expect(file?.dataset.kind).toBe('file')
+    expect(file?.classList.contains('w-attachment')).toBe(true)
+    expect(file?.querySelector('img')).toBeNull()
+    expect(file?.textContent).toBe('notes.txt5 B×')
+  })
+
+  it('× removes the image and revokes its URL; the others keep theirs', async () => {
+    await mount(null)
+    await attach([png('a.png'), png('b.png')])
+    expect(made.map((each) => each.url)).toEqual(['blob:worfy/1', 'blob:worfy/2'])
+    fireEvent.click(screen.getByRole('button', { name: 'Remove a.png' }))
+    expect(chips()).toHaveLength(1)
+    expect(revoked).toEqual(['blob:worfy/1'])
+    expect(thumbnails()[0]?.querySelector('img')?.getAttribute('src')).toBe('blob:worfy/2')
+    expect(made).toHaveLength(2)
+  })
+
+  it('a sent message revokes the URLs of its images', async () => {
+    await mount(null)
+    await attach([png('a.png'), png('b.png')])
+    const field = screen.getByRole('textbox', { name: 'Message Orchestrator' })
+    fireEvent.change(field, { target: { value: 'look' } })
+    await act(async () => {
+      fireEvent.keyDown(field, { key: 'Enter' })
+    })
+    await vi.waitFor(() => expect(chips()).toHaveLength(0))
+    expect([...revoked].sort()).toEqual(['blob:worfy/1', 'blob:worfy/2'])
+  })
+
+  it('the field taken off the screen revokes the URLs it made', async () => {
+    await mount(null)
+    await attach([png('a.png'), named('notes.txt'), png('b.png')])
+    expect(revoked).toEqual([])
+    cleanup()
+    expect([...revoked].sort()).toEqual(['blob:worfy/1', 'blob:worfy/2'])
+  })
+
+  it('a click opens the image at full size; → and ← go to the next and the previous image, Escape closes and gives the focus back', async () => {
+    await mount(null)
+    await attach([png('a.png'), named('notes.txt'), png('b.png'), png('c.png')])
+    const second = screen.getByRole('button', { name: 'Open b.png' })
+    second.focus()
+    fireEvent.click(second)
+    const overlay = screen.getByTestId('image-overlay')
+    const shown = () => screen.getByTestId('image-overlay-image')
+    expect(shown().getAttribute('src')).toBe('blob:worfy/2')
+    expect(shown().getAttribute('alt')).toBe('b.png')
+    // The document is not a picture: → skips it, and ← from the first image goes round to the last.
+    fireEvent.keyDown(overlay, { key: 'ArrowRight' })
+    expect(shown().getAttribute('alt')).toBe('c.png')
+    fireEvent.keyDown(overlay, { key: 'ArrowLeft' })
+    fireEvent.keyDown(overlay, { key: 'ArrowLeft' })
+    expect(shown().getAttribute('alt')).toBe('a.png')
+    expect(shown().getAttribute('src')).toBe('blob:worfy/1')
+    fireEvent.keyDown(overlay, { key: 'ArrowLeft' })
+    expect(shown().getAttribute('alt')).toBe('c.png')
+    // The buttons do the same and leave the picture open.
+    fireEvent.click(screen.getByRole('button', { name: 'Next image' }))
+    expect(shown().getAttribute('alt')).toBe('a.png')
+    fireEvent.click(screen.getByRole('button', { name: 'Previous image' }))
+    expect(shown().getAttribute('alt')).toBe('c.png')
+    fireEvent.keyDown(overlay, { key: 'Escape' })
+    expect(screen.queryByTestId('image-overlay')).toBeNull()
+    expect(document.activeElement).toBe(second)
+    // No URL was made for the picture: it shows the thumbnail's.
+    expect(made).toHaveLength(3)
   })
 })

@@ -152,6 +152,41 @@ describe('a sent message with attachments', () => {
     expect(screen.queryByTestId('image-overlay')).toBeNull()
   })
 
+  it('a message with several images: → and ← in the full-size image go to the next and the previous one, documents and pictures with no copy skipped (worfy-polish ticket 223)', () => {
+    const second: MessageAttachment = { kind: 'image', name: 'second.png', mediaType: 'image/png', ref: 'cd'.repeat(32) }
+    const lost: MessageAttachment = { kind: 'image', name: 'lost.png', mediaType: 'image/png', ref: null }
+    const third: MessageAttachment = { kind: 'image', name: 'third.jpg', mediaType: 'image/jpeg', ref: 'ef'.repeat(32) }
+    render(<Transcript events={[sent('x', [shot, spec, second, lost, third])]} />)
+    const [, middle] = screen.getAllByTestId('message-image')
+    middle!.focus()
+    fireEvent.click(middle!)
+    const overlay = screen.getByTestId('image-overlay')
+    const shown = () => screen.getByTestId('image-overlay-image').getAttribute('alt')
+    expect(shown()).toBe('second.png')
+    fireEvent.keyDown(overlay, { key: 'ArrowRight' })
+    expect(shown()).toBe('third.jpg')
+    expect(screen.getByTestId('image-overlay-image').getAttribute('src')).toBe(`worfy-image://attachments/${'ef'.repeat(32)}.jpg`)
+    // Round from the last to the first, and back.
+    fireEvent.keyDown(overlay, { key: 'ArrowRight' })
+    expect(shown()).toBe('shot.png')
+    fireEvent.keyDown(overlay, { key: 'ArrowLeft' })
+    expect(shown()).toBe('third.jpg')
+    fireEvent.click(screen.getByRole('button', { name: 'Previous image' }))
+    expect(shown()).toBe('second.png')
+    fireEvent.keyDown(overlay, { key: 'Escape' })
+    expect(screen.queryByTestId('image-overlay')).toBeNull()
+    expect(document.activeElement).toBe(middle)
+  })
+
+  it('a message with one image has no Previous and Next, and an arrow keeps it', () => {
+    render(<Transcript events={[sent('x', [shot, spec])]} />)
+    fireEvent.click(screen.getByTestId('message-image'))
+    expect(screen.queryByRole('button', { name: 'Next image' })).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Previous image' })).toBeNull()
+    fireEvent.keyDown(screen.getByTestId('image-overlay'), { key: 'ArrowRight' })
+    expect(screen.getByTestId('image-overlay-image').getAttribute('alt')).toBe('shot.png')
+  })
+
   it('the full-size image is a window of the kit: Tab stays on its Close, and the focus goes back to the thumbnail (worfy-ui-kit ticket 07)', async () => {
     render(<Transcript events={[sent('x', [shot])]} />)
     const thumbnail = screen.getByTestId('message-image')
