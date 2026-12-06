@@ -13,102 +13,126 @@ Kind: pr · Epic: worfy-polish · Ticket: 225 · PR: - · Language: ru
 
 ## 2. Картинка — только у экрана
 
-Code: `src/renderer/results/Library.tsx:65-84` · key lines: 70, 71, 73, 74
+Code: `src/renderer/results/Library.tsx:69-100` · key lines: 73, 75, 79, 81, 84
 
 ```tsx
-function useNear(ref: RefObject<HTMLElement | null>): boolean {
-  const [near, setNear] = useState(() => typeof IntersectionObserver !== 'function')
-  useEffect(() => {
-    const element = ref.current
-    if (element === null || typeof IntersectionObserver !== 'function') return
-    const load = new IntersectionObserver((entries) => {
-      if (entries.some((entry) => entry.isIntersecting)) setNear(true)
-    }, { rootMargin: LOAD_MARGIN })
-    const keep = new IntersectionObserver((entries) => {
-      if (entries.at(-1)?.isIntersecting === false) setNear(false)
-    }, { rootMargin: KEEP_MARGIN })
+function watchNearIn(root: Element): { watch: WatchNear; stop: () => void } {
+  const listeners = new Map<Element, (near: boolean) => void>()
+  const load = new IntersectionObserver(
+    (entries) => {
+      for (const entry of entries) if (entry.isIntersecting) listeners.get(entry.target)?.(true)
+    },
+    { root, rootMargin: LOAD_MARGIN },
+  )
+  const keep = new IntersectionObserver(
+    (entries) => {
+      for (const entry of entries) if (!entry.isIntersecting) listeners.get(entry.target)?.(false)
+    },
+    { root, rootMargin: KEEP_MARGIN },
+  )
+  const watch: WatchNear = (element, onNear) => {
+    listeners.set(element, onNear)
     load.observe(element)
     keep.observe(element)
     return () => {
+      listeners.delete(element)
+      load.unobserve(element)
+      keep.unobserve(element)
+    }
+  }
+  return {
+    watch,
+    stop: () => {
       load.disconnect()
       keep.disconnect()
-    }
-  }, [ref])
-  return near
+    },
+  }
 }
 ```
 
-- Что делает: два наблюдателя на плитку. Первый (200 px) включает картинку, когда плитка подходит к экрану, второй
-  (1500 px) выключает, когда плитка уходит далеко. Между порогами состояние не меняется, так что короткая прокрутка
-  назад не перезагружает картинку. `ResultPicture` — и `<img>`, и `<video>` клипа — ставится только при `near`.
+- Что делает: два наблюдателя на весь список, `root` — элемент, который прокручивается (`.w-library__body`). Первый
+  (200 px) включает картинку плитки, когда она подходит к видимой части списка, второй (1500 px) выключает, когда
+  плитка уходит дальше. Между порогами ничего не меняется, так что короткая прокрутка назад не перезагружает картинку.
+  `LibraryView` создаёт их callback ref-ом на список и раздаёт плиткам через `NearContext`; плитка (`useNear`)
+  подписывается своим элементом. `ResultPicture` — и `<img>`, и `<video>` клипа — ставится только при `near`.
 - Почему здесь: тикет называет `useSeen` (`Library.tsx:48-66`) и просит «картинка далеко за экраном выгружается (`seen`
-  снова false)» и «`<video>` не монтируется, пока плитка не у экрана». Числа 200 и 1500 px не записаны в тикете:
-  200 px — прежний порог `useSeen`, 1500 px — выбор этого PR (около двух высот Library).
-- Без него: после прокрутки до конца в DOM живут все картинки и все декодеры клипов.
+  снова false)» и «`<video>` не монтируется, пока плитка не у экрана». `root` = список и одна пара на список — из review
+  первого круга: без `root` поля считаются от окна, а плитку за краем списка обрезает сам список, так что она снималась
+  сразу за краем; и было по два наблюдателя на плитку. Числа 200 и 1500 px в тикете не записаны: 200 px — прежний порог
+  `useSeen`, 1500 px — выбор этого PR.
+- Без него: после прокрутки до конца в DOM живут все картинки и все декодеры клипов; без `root` — картинка снимается и
+  читается заново на каждом шаге прокрутки туда-обратно.
 - Требование: [Что строить](../issues/225-library-подвисает-при-прокрутке.md#что-строить)
-- Риски и пробелы test-ов: unit-тест подменяет IntersectionObserver и не различает два порога; что настоящий Chromium
-  снимает картинку на 1500 px, проверит только e2e (часть d) по строке «pictures … in the DOM after the scroll».
+- Риски и пробелы test-ов: unit-тест подменяет IntersectionObserver: он проверяет `root`, оба поля и что наблюдателей два,
+  но не геометрию. Что настоящий Chromium держит картинку при короткой прокрутке назад, проверяет e2e (часть d:
+  картинка первой плитки — тот же элемент после 900 px вниз и обратно).
 
 ## 3. Минутные часы — только в подписях, плитка — `memo`
 
-Code: `src/renderer/results/Library.tsx:86-125` · key lines: 88, 93, 103, 105, 121, 124
+Code: `src/renderer/results/Library.tsx:120-163` · key lines: 128, 135, 142, 147, 151, 156, 162
 
 ```tsx
+/**
+ * One clock for every time of Library: one timer while anything shows a time, so the times change together and once
+ * (useMinute). While nothing listens it does not tick, and the first reader takes the time now.
+ */
+const minuteClock = { now: 0, timer: undefined as ReturnType<typeof setInterval> | undefined, listeners: new Set<() => void>() }
+
+function subscribeMinute(listener: () => void): () => void {
+  minuteClock.listeners.add(listener)
+  minuteClock.timer ??= setInterval(() => {
+    minuteClock.now = Date.now()
+    for (const each of minuteClock.listeners) each()
+  }, MINUTE_MS)
+  return () => {
+    minuteClock.listeners.delete(listener)
+    if (minuteClock.listeners.size > 0) return
+    clearInterval(minuteClock.timer)
+    minuteClock.timer = undefined
+  }
+}
+
+function minuteNow(): number {
+  // A clock that does not tick is read anew, but the same for a second, so one drawing of the list reads one time.
+  if (minuteClock.timer === undefined && Math.abs(Date.now() - minuteClock.now) >= 1000) minuteClock.now = Date.now()
+  return minuteClock.now
+}
+
+/** The time now, redrawn once a minute by the one clock of Library. */
+const useMinute = (): number => useSyncExternalStore(subscribeMinute, minuteNow)
+
 /** How long ago `at` was, redrawn by the minute's clock alone. */
 function Age({ at }: { at: string }) {
-  return resultAge(at, useNow())
+  return resultAge(at, useMinute())
 }
 
 /** What a screen reader hears of a tile, redrawn by the minute's clock alone. */
 function TileName({ tile, origin }: { tile: ResultTile; origin: string }) {
-  const label = tileLabel(tile, useNow())
+  const label = tileLabel(tile, useMinute())
   return origin === '' ? label : `${label}, ${origin}`
 }
 
 /** A day's name — Today, Yesterday, a date — redrawn by the minute's clock alone. */
 function DayTitle({ start }: { start: number }) {
-  return dayLabel(start, useNow())
+  return dayLabel(start, useMinute())
 }
-
-/** Opens a Result: one function for every tile and row of the list, so a drawn tile is not drawn again for a new one. */
-type OpenOne = (result: Result) => void
-
-const LibraryTile = memo(function LibraryTile({ projectId, tile, onOpen }: { projectId: string; tile: ResultTile; onOpen: OpenOne }) {
-  const ref = useRef<HTMLButtonElement>(null)
-  const near = useNear(ref)
-  const nameId = useId()
-  const { result, more } = tile
-  const origin = originOf(result)
-  return (
-    <button
-      ref={ref}
-      type="button"
-      className="w-results__tile"
-      aria-labelledby={nameId}
-      title={result.title}
-      data-testid="library-tile"
-      data-result={result.id}
-      data-kind={result.kind}
-      onClick={() => onOpen(result)}
-    >
-      <span id={nameId} hidden>
-        <TileName tile={tile} origin={origin} />
-      </span>
 ```
 
-- Что делает: `now` больше не идёт через весь вид. Время, название дня и имя плитки для screen reader-а — маленькие
-  компоненты, каждый со своим `useNow`; раз в минуту перерисовываются только они. Плитка — `memo` и получает одну
-  функцию `onOpen` на весь список (`useCallback` в `LibraryView`), поэтому и открытие скриншота поверх Library не
-  перерисовывает плитки. Имя кнопки — `aria-labelledby` на скрытый `span` внутри неё: так время в имени меняется без
-  перерисовки самой плитки.
+- Что делает: `now` больше не идёт через весь вид. Время, название дня и имя плитки и строки для screen reader-а —
+  маленькие компоненты, которые читают одни часы через `useSyncExternalStore`: один таймер на всю Library, пока
+  что-то показывает время; тик перерисовывает только их, все разом. Плитка и строка — `memo` с одной функцией `onOpen`
+  на весь список (`useCallback` в `LibraryView`), поэтому и открытие скриншота поверх Library не перерисовывает плитки.
+  Имя кнопки — `aria-labelledby` на скрытый `span` внутри неё: время в имени меняется без перерисовки самой плитки.
 - Почему здесь: тикет просит «`now` — только в подписи времени (свой маленький компонент с `useNow`)», «`LibraryTile` и
-  `StoryRow` в `memo`, `onOpen` — устойчивая функция». `aria-labelledby` вместо `aria-label` — выбор этого PR, записан
-  в «Итог».
+  `StoryRow` в `memo`, `onOpen` — устойчивая функция». Общие часы вместо `useNow` на каждую подпись — из review
+  первого круга: `useNow` заводит свой `setInterval` на каждый вызов (около 1200 таймеров и столько же отдельных
+  commit-ов React в минуту на 600 Results, подписи вразнобой до 59 s). `aria-labelledby` вместо `aria-label` — выбор
+  этого PR, записан в «Итог».
 - Без него: раз в минуту перерисовывались все плитки и строки, при открытии скриншота — тоже все.
 - Требование: [Что строить](../issues/225-library-подвисает-при-прокрутке.md#что-строить)
-- Риски и пробелы test-ов: на каждую плитку теперь два таймера `useNow` (время и имя); их стоимость не мерялась.
-  Перерисовку плитки тест считает по отрисовкам её картинки (`ResultPicture` подменён счётчиком), а не по самой
-  `LibraryTile`.
+- Риски и пробелы test-ов: часы, которые не тикают, отдают одно время в пределах секунды; если первая отрисовка списка
+  длится дольше секунды, часть подписей может прочитать время на секунду позже. Перерисовку плитки тест считает по
+  отрисовкам её картинки (`ResultPicture` подменён счётчиком), а не по самой `LibraryTile`.
 
 ## 4. Картинка декодируется не на main thread
 
@@ -168,7 +192,7 @@ async function listedIn(top: string, commit: string, path: string, git: RefGitRu
 
 ## 6. Замер: часть d — Library
 
-Code: `test/e2e/frame-budget.spec.ts:516-538` · key lines: 518, 531, 532, 538
+Code: `test/e2e/frame-budget.spec.ts:518-540` · key lines: 520, 533, 534, 540
 
 ```ts
     // d. Library (worfy-polish ticket 225): over 300 Results with large screenshots and clips, every page shown, scrolled
@@ -211,21 +235,25 @@ Code: `test/e2e/frame-budget.spec.ts:516-538` · key lines: 518, 531, 532, 538
 
 - `node scripts/vitest-electron.mjs test/unit/library-view.test.tsx` — красный до правки (4 test-а), exit 0 после.
 - `node scripts/vitest-electron.mjs test/contract/evidence-from-commit.test.ts` — красный до правки, exit 0 после.
-- Все unit- и contract-тесты затронутых модулей (9 файлов, 206 test-ов) — exit 0; `pnpm typecheck` и `pnpm lint` —
+- Круг 2: test-ы «два наблюдателя на весь список, root — список» и «один таймер на всю Library» — красные до правки,
+  exit 0 после.
+- Все unit- и contract-тесты затронутых модулей (9 файлов, 208 test-ов) — exit 0; `pnpm typecheck` и `pnpm lint` —
   exit 0.
 - Мутанты: без `memo` у плитки, без выгрузки (`setNear(true)` вместо `false`), время прямо в плитке, без
-  `decoding="async"`, без `listings.set`, с запоминанием не найденного файла — каждый красный.
+  `decoding="async"`, без `listings.set`, с запоминанием не найденного файла, `KEEP_MARGIN = '0px'`, наблюдатель без
+  `root` — каждый красный.
 
 ## Проверить себя
 
-1. Почему у плитки два IntersectionObserver-а, а не один?
-   - Строки: `src/renderer/results/Library.tsx:70-75`
-   - Ответ: первый включает картинку у экрана (200 px), второй выключает её только далеко (1500 px); между порогами
-     ничего не меняется, и короткая прокрутка назад не перезагружает картинку.
+1. Почему у списка два IntersectionObserver-а, а не один, и почему их root — список, а не окно?
+   - Строки: `src/renderer/results/Library.tsx:71-82`
+   - Ответ: первый включает картинку у видимой части списка (200 px), второй выключает её только далеко (1500 px);
+     между порогами ничего не меняется. Root — список: плитку за его краем обрезает сам список, и поля окна до неё не
+     дотянутся.
 2. Почему не найденный в commit-е файл не запоминается?
    - Строки: `src/main/images/stores.ts:111-112`
    - Ответ: в partial clone blob может прийти со следующим fetch; запомненный «нет» прятал бы картинку до перезапуска.
 3. Почему имя плитки для screen reader-а теперь в скрытом `span`, а не в `aria-label`?
-   - Строки: `src/renderer/results/Library.tsx:116-124`
+   - Строки: `src/renderer/results/Library.tsx:179-188`
    - Ответ: время в имени меняется раз в минуту; в `span` его обновляет маленький компонент с `useNow`, а сама плитка
      (`memo`) не перерисовывается.

@@ -99,7 +99,7 @@ function story(name: string, msAgo: number, pr = 31): Result {
 
 let list: Result[] = []
 let asked: { channel: string; input: unknown }[] = []
-let observed: { element: Element; callback: IntersectionObserverCallback; observer: IntersectionObserver }[] = []
+let observed: { element: Element; callback: IntersectionObserverCallback; observer: IntersectionObserver; options: IntersectionObserverInit | undefined }[] = []
 
 beforeEach(() => {
   vi.useFakeTimers({ toFake: ['Date'] })
@@ -120,12 +120,15 @@ beforeEach(() => {
   vi.stubGlobal(
     'IntersectionObserver',
     class {
-      constructor(private readonly callback: IntersectionObserverCallback) {}
+      constructor(
+        private readonly callback: IntersectionObserverCallback,
+        private readonly options?: IntersectionObserverInit,
+      ) {}
       observe(element: Element) {
-        observed.push({ element, callback: this.callback, observer: this as unknown as IntersectionObserver })
+        observed.push({ element, callback: this.callback, observer: this as unknown as IntersectionObserver, options: this.options })
       }
       unobserve(element: Element) {
-        observed = observed.filter((each) => each.element !== element)
+        observed = observed.filter((each) => !(each.element === element && each.observer === (this as unknown as IntersectionObserver)))
       }
       disconnect() {
         observed = observed.filter((each) => each.observer !== (this as unknown as IntersectionObserver))
@@ -445,6 +448,31 @@ describe('Library: a long scroll', () => {
     expect(libraryTiles()).toHaveLength(2)
     scrollIntoView('screenshot:worfy-results/evidence/s1.png')
     expect(document.querySelectorAll('img')).toHaveLength(1)
+  })
+
+  it('two observers watch the whole list, against the list that scrolls, not the window: near within 200 px, far beyond 1500 px', () => {
+    mountLibrary([screenshot('s1', HOUR, 1), clip('c1', 2 * HOUR, 2), card('c2', 3 * HOUR), story('a', 4 * HOUR)])
+    const list = library()!.querySelector('.w-library__body')
+    expect(list).not.toBeNull()
+    const observers = [...new Set(observed.map((each) => each.observer))]
+    expect(observers).toHaveLength(2)
+    expect(observed.every((each) => each.options?.root === list)).toBe(true)
+    expect(new Set(observed.map((each) => each.options?.rootMargin))).toEqual(new Set(['200px', '1500px']))
+    // Each tile is watched by both, and nothing else is.
+    expect(observed.map((each) => each.element).filter((element, index, all) => all.indexOf(element) === index)).toEqual(libraryTiles())
+  })
+
+  it('one clock for the whole list: one timer, however many times, rows and days it redraws', async () => {
+    vi.useFakeTimers({ toFake: ['Date', 'setInterval', 'clearInterval'] })
+    vi.setSystemTime(NOW)
+    list = [screenshot('s1', 5 * MINUTE, 1), card('c1', 10 * MINUTE), story('a', 20 * MINUTE, 2692), story('b', 26 * HOUR, 2600)]
+    render(<LibraryHost />)
+    act(() => openLibrary(PROJECT))
+    await settle()
+    expect(screen.getAllByTestId('library-day')).toHaveLength(2)
+    expect(vi.getTimerCount()).toBe(1)
+    act(() => closeLibrary())
+    expect(vi.getTimerCount()).toBe(0)
   })
 
   it('a picture is decoded off the main thread and loaded lazily', () => {

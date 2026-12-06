@@ -311,6 +311,8 @@ function shippedTicket(user: HeavyUser): { epic: string; num: number } {
 
 const CLIP_FIXTURE = join(repoRoot, 'test', 'fixtures', 'evidence-clip', 'clip.webm')
 const DAY_MS = 86_400_000
+/** The short scroll after part d: 6 wheel steps down and back, 900 px, within the 1500 px a tile keeps its picture. */
+const SHORT_SCROLL_STEPS = 6
 
 /**
  * The Results of part d (worfy-polish ticket 225; frame-budget.ts, LIBRARY_RESULTS): a screenshot or a clip on each of
@@ -537,6 +539,27 @@ test('renderer frames while a Session streams on the heavy-user fixture: p95, p9
     console.info(`[frames] library: ${await tiles.count()} tiles, ${await library.locator('img').count()} pictures and ${await library.locator('video').count()} clips in the DOM at the top`)
     await measurePart('library', () => scrollLibrary(window))
     console.info(`[frames] library: ${await library.locator('img').count()} pictures and ${await library.locator('video').count()} clips in the DOM after the scroll`)
+    // A short scroll back keeps the pictures near the view (KEEP_MARGIN of Library.tsx, against the list that scrolls):
+    // the first tile's picture is the same element after the list went a few steps down and back; the tiles far from
+    // the view hold none.
+    const mounted = library.locator('[data-testid="result-picture"], [data-testid="result-clip"], [data-testid="result-drawn"], [data-testid="result-elsewhere"]')
+    const first = tiles.first().locator('[data-testid^="result-"]').first()
+    await expect(first).toBeVisible({ timeout: ms(10_000) })
+    await first.evaluate((element) => element.setAttribute('data-frames-kept', ''))
+    const before = await mounted.count()
+    const list = library.locator('.w-library__body')
+    for (const direction of [1, -1]) {
+      for (let step = 0; step < SHORT_SCROLL_STEPS; step++) {
+        await window.mouse.wheel(0, direction * WHEEL_STEP_PX)
+        await delay(WHEEL_EVERY_MS)
+      }
+    }
+    await expect.poll(() => list.evaluate((element) => element.scrollTop), { timeout: ms(10_000), message: 'the list is back at its top' }).toBe(0)
+    const after = await mounted.count()
+    console.info(`[frames] library: ${before} pictures mounted before a short scroll of ${SHORT_SCROLL_STEPS * WHEEL_STEP_PX} px and back, ${after} after, ${await library.locator('img').count()} <img>; ${await tiles.count()} tiles`)
+    expect(await library.locator('[data-frames-kept]').count(), 'the first tile keeps its picture over a short scroll back').toBe(1)
+    expect(after, 'pictures mounted after a short scroll back').toBeGreaterThanOrEqual(before)
+    expect(after, 'the tiles far from the view hold no picture').toBeLessThan(await tiles.count())
     const intervals = parts.flatMap((part) => part.intervals)
     const durationMs = parts.reduce((sum, part) => sum + part.durationMs, 0)
     const written = await writer.stop()

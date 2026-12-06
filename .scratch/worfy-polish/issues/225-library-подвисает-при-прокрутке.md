@@ -93,10 +93,13 @@ Source: владелец 2026-12-06, скриншот Results в Work panel: п�
   `test/fixtures/evidence-clip/clip.webm`. Помощники и их unit-тесты — `test/e2e/frame-budget.ts`,
   `test/unit/frame-budget.test.ts`.
 - **Картинки у экрана, не все прокрученные.** `useSeen` заменён на `useNear` (`src/renderer/results/Library.tsx`):
-  плитка ставит `<img>` или `<video>`, когда подходит к экрану на 200 px, и снимает, когда уходит дальше 1500 px.
+  плитка ставит `<img>` или `<video>`, когда подходит к видимой части списка на 200 px, и снимает, когда уходит дальше
+  1500 px. Наблюдателей два на весь список (`watchNearIn`), их `root` — сам прокручиваемый список (круг 2: в первом
+  круге было по два на плитку, 648 на 324 Results, и без `root` поля считались от окна).
   `<img decoding="async" loading="lazy">` (`ResultPicture.tsx`).
 - **Минутные часы перерисовывают только подписи.** `now` ушёл из вида: время плитки и строки (`Age`), название дня
-  (`DayTitle`) и то, что слышит screen reader (`TileName`, `StoryName`), — маленькие компоненты с `useNow`.
+  (`DayTitle`) и то, что слышит screen reader (`TileName`, `StoryName`), — маленькие компоненты, которые читают одни
+  часы на всю Library (`useMinute`, `useSyncExternalStore`, один таймер; круг 2 — вместо `useNow` на каждую подпись).
   `LibraryTile` и `StoryRow` — `memo`, `onOpen` — одна функция на весь список (`useCallback`).
 - **Плитки вдали не раскладываются и не рисуются**: `content-visibility: auto` с `contain-intrinsic-size` у кнопки
   плитки и строки (`library.css`).
