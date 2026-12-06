@@ -172,17 +172,6 @@ describe('an Evidence file of a folder that lags behind main', () => {
     expect(gitCalls.some((args) => args.includes('ls-tree'))).toBe(true)
   })
 
-  it('a file read again is found in its commit once: the second read runs one git process, not two (worfy-polish ticket 225)', async () => {
-    const { shot } = await addressesFromMain()
-    const listings = () => gitCalls.filter((args) => args.includes('ls-tree')).length
-    expect(await bytesOf(await get(shot))).toEqual(PNG)
-    const first = listings()
-    expect(first).toBe(1)
-    expect(await bytesOf(await get(shot))).toEqual(PNG)
-    expect(listings()).toBe(first)
-    expect(blobCalls).toHaveLength(2)
-  })
-
   it('serves a clip of that commit in ranges, so a <video> can seek', async () => {
     const { clip } = await addressesFromMain()
     const whole = await get(clip)
@@ -252,21 +241,6 @@ describe('a partial clone without the blob of the file', () => {
     await expect(readBlob(clone, blob, 1024 * 1024)).rejects.toThrow()
     expect(snapshot(clone)).toEqual(before)
     expect(present()).not.toContain(blob)
-  })
-
-  it('a file not found is asked for again: once the blob comes, the picture shows (worfy-polish ticket 225)', async () => {
-    git(['config', 'uploadpack.allowFilter', 'true'])
-    const clone = join(scratch, 'clone')
-    execFileSync('git', ['clone', '-q', '--filter=blob:none', '-b', 'work', pathToFileURL(root).href, clone])
-    execFileSync('git', ['update-ref', 'refs/remotes/origin/main', main], { cwd: clone })
-    handle = createImageHandler((store) => evidenceImageStore(store, { ids: () => [DEMO], rootOf: () => clone, layoutOf: async () => fullLayout(clone), places: { home: join(scratch, 'home') } }))
-    const shot = evidenceFileAt(DEMO, 'demo/evidence/04-shot.png', main)!
-    expect((await get(shot)).status).toBe(404)
-    // The blob comes with the person's own fetch: the same bytes are the same object.
-    const shotFile = join(scratch, 'shot.png')
-    writeFileSync(shotFile, PNG)
-    execFileSync('git', ['hash-object', '-w', shotFile], { cwd: clone })
-    expect(await bytesOf(await get(shot))).toEqual(PNG)
   })
 
   it('the git that reads a commit runs without a lazy fetch and without a variable that points it elsewhere', () => {

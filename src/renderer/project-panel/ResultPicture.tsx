@@ -4,7 +4,6 @@
 // yet (Tickets 07 and 08): a drawn tile, the icon of its kind and its title. A window of a Linked machine gets no
 // pictures: «Preview on the other Machine».
 import { useState } from 'react'
-import { pictureAtWidth, TILE_PICTURE_WIDTH } from '../../shared/images'
 import type { Result } from '../../shared/results/result'
 import { evidenceFileAt } from '../../shared/workflow/evidence'
 import { DARK_THEME, resultAge } from './results-tiles'
@@ -66,13 +65,10 @@ export function ResultPicture({ projectId, result }: { projectId: string; result
     )
   }
   const dark = image.darkPath === null ? null : evidenceFileAt(projectId, image.darkPath, image.commit)
-  // A tile asks for a copy no wider than it shows (pictureAtWidth, worfy-polish ticket 225): main makes it once per
-  // file, and the window decodes some 500 × 300 pixels, not a whole screenshot of up to 8 MB.
   return (
     <picture className="w-results__picture" data-testid="result-picture">
-      {dark === null ? null : <source media={DARK_THEME} srcSet={pictureAtWidth(dark, TILE_PICTURE_WIDTH)} />}
-      {/* Decoded off the main thread, so a scroll past large screenshots does not wait for them (worfy-polish ticket 225). */}
-      <img className="w-results__image" src={pictureAtWidth(src, TILE_PICTURE_WIDTH)} alt="" decoding="async" loading="lazy" onError={() => setBroken(true)} />
+      {dark === null ? null : <source media={DARK_THEME} srcSet={dark} />}
+      <img className="w-results__image" src={src} alt="" onError={() => setBroken(true)} />
     </picture>
   )
 }
