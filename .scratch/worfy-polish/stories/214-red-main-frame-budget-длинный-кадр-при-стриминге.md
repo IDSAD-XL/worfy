@@ -146,3 +146,45 @@ Code: `test/e2e/frame-budget.spec.ts:389-392` · key lines: 391,392
    Answer: сэмпл говорит, что поток был в этой функции с этого момента; время до следующего сэмпла он и представляет, а
    время до предыдущего принадлежит прошлому сэмплу.
    Lines: `test/e2e/frame-budget.ts:412-413`
+
+## 7. Что нашёл review и что осталось
+
+> VERIFIED
+>
+> Narrow round 2 of worfy-polish/214 (branch worfy-polish/214-turn-end) on head 0c56685c5530882c48b54efa46c2d9b6858e1887. Lens: perf. In round 1 the correctness lens gave VERIFIED.
+> - Round 1 finding closed. The CPU profile starts only on a retry: `test/e2e/frame-budget.spec.ts:391` calls `profilesAttempt(test.info().retry)` (`test/e2e/frame-budget.ts:319`, `retry > 0`). The first attempt opens no CDP session; the only `newCDPSession` is in `profileWindow` (`:188`). The mutant `retry >= 0` is red.
+> - If the profile start fails, the catch now stops the profile and detaches (`frame-budget.spec.ts:214-215`).
+> - «Итог» now says the fix saves JS work, not React redraws, and that React scheduler entries show as React functions. `test/unit/ticket-agent-line-layout.test.tsx:86-93` checks identity with `toBe`.
+> - Noted (low): with `retries: CI_RETRIES` the retry that records the profile is the deciding attempt. «Итог» says so.
+>
+> This PR does not fix the frames over 200 ms, and ticket 214 stays open: its cause is not yet proven. After the land, 214 is re-blocked until a red run with a `js …` profile line names the functions.
+>
+> Commands: `node scripts/vitest-electron.mjs test/unit/frame-budget.test.ts test/unit/ticket-agent-line-layout.test.tsx` exit 0 (53 tests); the mutant: exit 1.
+>
+> Review depth: medium — ticket header
+> Review tokens: 108431
+
+Code: `test/e2e/frame-budget.spec.ts:391-391` · key lines: 391
+
+```ts
+    if (profilesAttempt(test.info().retry)) stopProfile = await profileWindow(window)
+```
+
+Code: `test/e2e/frame-budget.ts:319-319` · key lines: 319
+
+```ts
+export const profilesAttempt = (retry: number): boolean => retry > 0
+```
+
+Code: `test/unit/ticket-agent-line-layout.test.tsx:86-93` · key lines: 86
+
+```tsx
+    // The same objects, as before this ticket too (polish 152 kept the Nodes of a frame laid out alike): what the change
+    // saves is the work of laying b and c out, not a redraw of their cards.
+    for (const epic of ['b', 'c']) {
+      const before = ids(during, epic)
+      const after = ids(ended, epic)
+      expect(after).toHaveLength(before.length)
+      after.forEach((node, index) => expect(node).toBe(before[index]))
+    }
+```
