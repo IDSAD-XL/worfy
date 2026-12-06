@@ -1,7 +1,8 @@
 # 08 — Установка qmd по согласию без приложения; её шаг в CI job
 
 Type: task
-Status: claimed 2026-12-06T05:28Z
+Status: done 2026-12-06T19:17Z
+PR: #2726
 Branch: worfy-harness-standalone/08
 Blocked by: 02, 07
 Source: [spec.md](../spec.md), «Ticket-ы», строка 08; «Проблема» (qmd только в приложении); «Решения по реализации»
@@ -47,10 +48,14 @@ Source: [spec.md](../spec.md), «Ticket-ы», строка 08; «Проблем�
       версия, пишется файл согласия, collections добавлены. Test не запускает настоящий qmd
       (`harness/bin/tests/no-real-qmd.sh`).
   - evidence: test-run pass · `bash harness/bin/tests/qmd.test.sh` exit 0 (123 passed), `bash harness/bin/tests/qmd-collections.test.sh` exit 0 (52 passed) · mac - · b62a0334d53aecc2722647d52e76fd3541d882a1
+  - evidence: review pass · PR #2726 · - - · e58414b3be9e8f2462748a64d1ffbfc566435262
 - [ ] Shell test: без qmd поиск Harness идёт grep-ом и говорит об этом.
   - evidence: test-run pass · `bash harness/bin/tests/qmd.test.sh` exit 0 (section 9: qmd-install --no, qmd-mcp exit 3 and 127 name the grep fallback) · mac - · b62a0334d53aecc2722647d52e76fd3541d882a1
+  - evidence: review pass · PR #2726 · - - · e58414b3be9e8f2462748a64d1ffbfc566435262
 - [ ] Шаг qmd в CI job «Harness без приложения» зелёный на Linux, macOS и Windows.
+  - evidence: review pass · PR #2726 · - - · e58414b3be9e8f2462748a64d1ffbfc566435262
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0; `ci-ok` зелёный на head PR.
+  - evidence: ci-check pass · https://github.com/IDSAD-XL/worfy/actions/runs/47646141789/job/146082989660 · ci - · e58414b3be9e8f2462748a64d1ffbfc566435262
 
 ## Итог
 

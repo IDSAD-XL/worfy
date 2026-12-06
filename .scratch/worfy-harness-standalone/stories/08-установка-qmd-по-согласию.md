@@ -230,3 +230,24 @@ Code: `.github/workflows/ci.yml:746-760` · key lines: 746, 752, 753, 760
 3. Что сломается, если в приложении поднять `QMD_VERSION`, а `qmd-common.cjs` не тронуть?
    - Ответ: contract test сравнивает пакет и версию двух мест и падает.
    - Строки: `test/contract/harness-qmd.test.ts:308-308`
+
+## 11. Что нашёл review и что осталось
+
+> VERIFIED (narrow, round 3): Code story fragment follows the reworded comment, e58414b3b
+>
+> land on 44e4111f4 stopped on story-check: the fragment harness/lib/qmd-common.cjs:46-50 in .scratch/worfy-harness-standalone/stories/08-установка-qmd-по-согласию.md still quoted the old comment line 48 changed in round 2. The delta 44e4111f4..e58414b3b changes that one story line only; no code moves.
+>
+> Check on e58414b3b: story-check on the story → ok, 7 fragments.
+>
+> Review depth: medium — ticket header (round 3 narrow, by the orchestrator)
+> Review tokens: not measured
+
+Code: `harness/lib/qmd-common.cjs:46-50` · key lines: 46
+
+```cjs
+})
+// The qmd the scripts are checked with: bin/qmd-install installs this one, as the worfy app does
+// (the same package and version; a contract test checks they agree).
+const QMD_PACKAGE = "@tobilu/qmd"
+const QMD_VERSION = "2.8.3"
+```
