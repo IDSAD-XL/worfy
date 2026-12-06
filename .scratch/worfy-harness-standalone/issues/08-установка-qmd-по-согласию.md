@@ -37,6 +37,8 @@ Source: [spec.md](../spec.md), «Ticket-ы», строка 08; «Проблем�
 - `harness/skills/qmd/SKILL.md` — кто ставит qmd
 - `src/main/harness/qmd.ts` — закреплённая версия и файл согласия приложения
 - `harness/bin/tests/qmd.test.sh`, `harness/bin/tests/qmd-collections.test.sh` — новые случаи
+- `.github/workflows/ci.yml` — шаг qmd в CI job «Harness без приложения» Ticket-а 02 (путь проверок: PR ждёт
+  отметку `owner`, кнопка «Allow verification change»)
 
 ## Готово, когда
 
