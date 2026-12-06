@@ -6,9 +6,13 @@
 //
 // The record format is internal to Claude Code (src/shared/transcript/parse.ts): what this module
 // does not recognise is skipped, and nothing here throws on input.
+//
+// A claim's command and a skill's arguments are the agent's text and stay whole: main cuts them to COMMAND_MAX and
+// ARGS_MAX (resolve.ts) after it masked them for a Linked machine (src/main/ipc/bindings.ts, worfy-prompt-privacy
+// ticket 10), so a value a cut would split is masked whole first.
 import { harnessName } from '../agent/subagent-type'
 import { parseTranscriptRecord } from '../transcript/parse'
-import { ARGS_MAX, BRANCH_MAX, COMMAND_MAX, EMPTY_AGENT_SIGNALS, PATH_MAX, SKILL_NAMES, type AgentSignals, type TicketRef } from './resolve'
+import { BRANCH_MAX, EMPTY_AGENT_SIGNALS, PATH_MAX, SKILL_NAMES, type AgentSignals, type TicketRef } from './resolve'
 
 export interface SignalState {
   signals: AgentSignals
@@ -43,7 +47,7 @@ const TICKET_PATH = /(?:^|[^A-Za-z0-9._-])\.scratch[\\/]([A-Za-z0-9][A-Za-z0-9._
 
 /** Every claim in a Bash command, in order. */
 export function claimsIn(command: string): (TicketRef & { command: string })[] {
-  return [...command.matchAll(CLAIM)].map((match) => ({ epic: match[1]!, num: Number(match[2]), command: cap(command.trim(), COMMAND_MAX) }))
+  return [...command.matchAll(CLAIM)].map((match) => ({ epic: match[1]!, num: Number(match[2]), command: command.trim() }))
 }
 
 /** The last claim in a Bash command; null when it has none. */
@@ -128,7 +132,7 @@ function extendOne(state: SignalState, record: Json, options: SignalOptions): Si
         }
       } else if (event.name === 'Skill' && typeof input.skill === 'string') {
         const name = skillName(input.skill)
-        if (name) set({ skill: { name, args: cap(typeof input.args === 'string' ? input.args.trim() : '', ARGS_MAX) } })
+        if (name) set({ skill: { name, args: typeof input.args === 'string' ? input.args.trim() : '' } })
       }
     } else if (event.type === 'tool_result' && pendingClaim !== null && event.toolUseId === pendingClaim.id) {
       // The last claim of the call its result does not refuse; none — the claim before the call. Not the error flag of
@@ -140,7 +144,7 @@ function extendOne(state: SignalState, record: Json, options: SignalOptions): Si
       pendingClaim = null
     } else if (event.type === 'command') {
       const name = skillName(event.name)
-      if (name) set({ skill: { name, args: cap(event.args.trim(), ARGS_MAX) } })
+      if (name) set({ skill: { name, args: event.args.trim() } })
     }
   }
   return { signals, promptSeen, pendingClaim }

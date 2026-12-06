@@ -1,0 +1,11 @@
+{
+  "source": "own chain in the form of SCBench (SlopCodeBench): five checkpoint specifications of one Python command-line program, hidden pytest tests per checkpoint run with the tests of every earlier checkpoint, the same evaluate.py as the SCBench chains",
+  "url": "https://arxiv.org/abs/2603.24755",
+  "id": "ledger",
+  "stages": 5,
+  "entry_file": "ledger.py",
+  "licence": "the licence of this repository (own code and text)",
+  "contamination": "own, written 2026-12-06, after the knowledge cutoff of the models under test: no public copy of the specifications, tests or solutions; the domain (an account ledger with holds and reversals) is common, so a model may know the idea, not this task or its tests",
+  "changes": "checkpoints/checkpoint_1..5.md are the specifications; task.json stages are them under the head of configs/prompts/just-solve.jinja of SCBench (is_continuation from stage 2); tests/_score/evaluate.py is the one of chain-etl-pipeline",
+  "created": "2026-12-06"
+}

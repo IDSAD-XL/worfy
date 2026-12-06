@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, useSyncExternalStore, type KeyboardEvent } from 'react'
+import { needYouCount } from '../../shared/asks/asks'
 import { PROJECT_PANEL_WIDTH_DEFAULT, PROJECT_PANEL_WIDTH_MIN, projectPanelOf, type AppSettingsPatch } from '../../shared/settings/app-settings'
 import { useFocusState } from '../focus/focus-state'
 import { useNavigation } from '../session/navigation'
@@ -7,17 +8,24 @@ import { SessionRail } from '../session/SessionRail'
 import { setAppSettings, useAppSettings } from '../settings/useAppSettings'
 import { Divider } from '../theme/kit/Divider'
 import { fittingInset, rightInset } from '../toast/placement'
+import { useAsks } from './asks-store'
 import { ContextTab } from './ContextTab'
+import { PanelPlus, PinChooser } from './PanelPlus'
+import { PinnedCardTab } from './PinnedCardTab'
+import { usePinnedCard } from './pinned-card'
 import { PROJECT_PANEL_KEY_STEP, PROJECT_PANEL_STRIP, panelPlace, panelWidthMax, type PanelPlace } from './place'
 import './project-panel.css'
 import { chooseTab, shownTabs, type ProjectPanelTab } from './tab'
 import { WORK_SECTIONS, type WorkDetail, type WorkSection } from './work-sections'
+import { useShowWork } from './work-shown'
 
 // The Project panel (worfy-project-panel ticket 03, ADR-0119 point 2): beside the conversation of the Orchestrator,
 // in place of the rail, and nowhere else (SessionView.tsx puts it there by the Layout). Three tabs: Work — the
 // sections Needs you and In work, which tickets 07 and 05 build, with the details of a row in place of the
 // sections and «← Work» back — Context, the Instructions of the Project and its Claude memory (ContextTab.tsx,
-// ticket 06) — and Session, the blocks of the rail as they were (SessionRail.tsx). A hidden tab is not drawn.
+// ticket 06) — and Session, the blocks of the rail as they were (SessionRail.tsx). A hidden tab is not drawn. While
+// the Project pins a Card, a fourth tab, Pinned Card, shows it live (PinnedCardTab.tsx, worfy-results ticket 09); «+»
+// in the head opens the Schedules view or lists the Project's Cards to pin one (PanelPlus.tsx).
 //
 // Its place (place.ts): 320 px wide (PROJECT_PANEL_WIDTH_DEFAULT), its left edge dragged from 320 to 640 px, the width kept in the app settings
 // of the Machine (`projectPanel.width`) once a gesture ends, as the sidebar's (shell/sidebar-width.ts). The
@@ -33,6 +41,8 @@ const TABS: readonly { tab: Tab; label: string }[] = [
   { tab: 'context', label: 'Context' },
   { tab: 'session', label: 'Session' },
 ]
+/** The tab of the Pinned Card (worfy-results ticket 09): last, and only while the Project pins a Card. */
+const PINNED_TAB: { tab: Tab; label: string } = { tab: 'pinned', label: 'Pinned Card' }
 
 export interface ProjectPanelProps extends RailBlockProps {
   /** The blocks of the tab Session: the rail's (rail/index.ts). */
@@ -107,7 +117,13 @@ export function ProjectPanel({ blocks, workSections = WORK_SECTIONS, ...rail }: 
   const place: PanelPlace = room === null ? (kept.collapsed ? { kind: 'strip' } : { kind: 'panel', width: kept.width }) : panelPlace(room, kept.width, kept.collapsed)
   const [over, setOver] = useState(false)
   // The tab left last in this Project's panel (tab.ts): back from a Subagent's window the panel is where it was.
-  const tab = shownTabs((state) => state.byProject[rail.projectId] ?? 'work')
+  const chosen = shownTabs((state) => state.byProject[rail.projectId] ?? 'work')
+  // The Pinned Card's tab stands while the Project pins a Card; unpinned, the panel shows Work (worfy-results ticket 09).
+  const pinned = usePinnedCard(rail.projectId)
+  const shownTabList = pinned === null ? TABS : [...TABS, PINNED_TAB]
+  const tab: Tab = chosen === 'pinned' && pinned === null ? 'work' : chosen
+  // «+» → Pin a Card: the Project's Cards to choose from, in place of the open tab until one is chosen or Back.
+  const [choosing, setChoosing] = useState(false)
   const id = useId()
   const tabs = useRef(new Map<Tab, HTMLButtonElement>())
   const strip = useRef<HTMLButtonElement>(null)
@@ -130,6 +146,11 @@ export function ProjectPanel({ blocks, workSections = WORK_SECTIONS, ...rail }: 
   const shown = sessionShown && !focusMode
   const windowWidth = useSyncExternalStore(followResize, windowWidthNow)
   const inset = !shown ? 0 : fittingInset(place.kind === 'panel' ? place.width : PROJECT_PANEL_STRIP + (shownOver ? overWidth : 0), windowWidth)
+  // The number of Asks the owner owes (ticket 07): on the tab Work and on the strip. While the panel stands open on
+  // Work its Project's questions show in Needs you, so their toast does not (session/question-toast.ts, work-shown.ts).
+  const asks = useAsks(rail.projectId)
+  const needYou = asks === null ? 0 : needYouCount(asks.asks)
+  useShowWork(shown && tab === 'work' && (place.kind === 'panel' || shownOver) ? rail.projectId : null)
   useLayoutEffect(() => {
     rightInset.setState({ inset })
   }, [inset])
@@ -146,13 +167,14 @@ export function ProjectPanel({ blocks, workSections = WORK_SECTIONS, ...rail }: 
   }, [shownOver])
 
   const choose = (next: Tab, focus: boolean) => {
+    setChoosing(false)
     chooseTab(rail.projectId, next)
     if (focus) tabs.current.get(next)?.focus()
   }
   const onTabKey = (event: KeyboardEvent<HTMLDivElement>) => {
-    const at = TABS.findIndex((each) => each.tab === tab)
+    const at = shownTabList.findIndex((each) => each.tab === tab)
     const step = event.key === 'ArrowRight' ? 1 : event.key === 'ArrowLeft' ? -1 : 0
-    const next = event.key === 'Home' ? TABS[0] : event.key === 'End' ? TABS[TABS.length - 1] : step === 0 ? undefined : TABS[(at + step + TABS.length) % TABS.length]
+    const next = event.key === 'Home' ? shownTabList[0] : event.key === 'End' ? shownTabList[shownTabList.length - 1] : step === 0 ? undefined : shownTabList[(at + step + shownTabList.length) % shownTabList.length]
     if (next === undefined) return
     event.preventDefault()
     choose(next.tab, true)
@@ -178,8 +200,9 @@ export function ProjectPanel({ blocks, workSections = WORK_SECTIONS, ...rail }: 
       <div className="w-project-panel__head">
         {/* eslint-disable-next-line jsx-a11y/interactive-supports-focus -- the tabs inside take the focus; the arrows move between them (WAI-ARIA tabs). */}
         <div className="w-project-panel__tabs" role="tablist" aria-label="Project panel" onKeyDown={onTabKey}>
-          {TABS.map((each) => {
+          {shownTabList.map((each) => {
             const selected = each.tab === tab
+            const counted = each.tab === 'work' && needYou > 0
             return (
               <button
                 key={each.tab}
@@ -194,13 +217,20 @@ export function ProjectPanel({ blocks, workSections = WORK_SECTIONS, ...rail }: 
                 aria-controls={selected ? `${id}-panel` : undefined}
                 tabIndex={selected ? 0 : -1}
                 data-tab={each.tab}
+                aria-label={counted ? `${each.label}, ${needYou} need you` : undefined}
                 onClick={() => choose(each.tab, false)}
               >
                 {each.label}
+                {counted ? (
+                  <span className="w-project-panel__count" data-testid="project-panel-need-you" aria-hidden="true">
+                    {needYou}
+                  </span>
+                ) : null}
               </button>
             )
           })}
         </div>
+        <PanelPlus onPinACard={() => setChoosing(true)} />
         {shownOver ? null : (
           <button type="button" className="w-project-panel__collapse" aria-label="Collapse the Project panel" title="Collapse the Project panel" onClick={() => kept.fold(true)}>
             <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
@@ -210,7 +240,17 @@ export function ProjectPanel({ blocks, workSections = WORK_SECTIONS, ...rail }: 
         )}
       </div>
       <div className="w-project-panel__body" role="tabpanel" id={`${id}-panel`} aria-labelledby={tabId(tab)}>
-        {tab === 'work' ? <WorkTab rail={rail} sections={workSections} /> : tab === 'context' ? <ContextTab projectId={rail.projectId} /> : <SessionRail blocks={blocks} {...rail} />}
+        {choosing ? (
+          <PinChooser projectId={rail.projectId} onDone={() => setChoosing(false)} />
+        ) : tab === 'work' ? (
+          <WorkTab rail={rail} sections={workSections} />
+        ) : tab === 'context' ? (
+          <ContextTab projectId={rail.projectId} />
+        ) : tab === 'pinned' && pinned !== null ? (
+          <PinnedCardTab projectId={rail.projectId} cardId={pinned} />
+        ) : (
+          <SessionRail blocks={blocks} {...rail} />
+        )}
       </div>
     </>
   )
@@ -250,6 +290,7 @@ export function ProjectPanel({ blocks, workSections = WORK_SECTIONS, ...rail }: 
           title="Show the Project panel"
           aria-expanded={shownOver}
           aria-controls={shownOver ? `${id}-over` : undefined}
+          aria-description={needYou > 0 ? `${needYou} need you` : undefined}
           onClick={onStrip}
         >
           <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinejoin="round" aria-hidden="true">
@@ -257,6 +298,11 @@ export function ProjectPanel({ blocks, workSections = WORK_SECTIONS, ...rail }: 
             <path d="M10 2.5v11" />
           </svg>
         </button>
+        {needYou > 0 ? (
+          <span className="w-project-panel__count" data-testid="project-panel-strip-need-you" aria-hidden="true">
+            {needYou}
+          </span>
+        ) : null}
       </div>
       {shownOver ? (
         // eslint-disable-next-line jsx-a11y/no-noninteractive-element-interactions -- Esc closes the panel: the keys come up from its tabs and controls; it is not a control itself.

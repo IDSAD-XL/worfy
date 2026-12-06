@@ -324,7 +324,11 @@ toolbar повторяет его как `<name> · <branch>`. Ветка чит
 
 **Переключение.** Переключает клик по строке, а также `Switch to project <name>` в Command palette, где перечислен каждый другой
 Project Machine этого окна. Строка секции Pipeline или notification о Ticket-е, который ждёт владельца, открывает свой Project
-тем же способом и показывает его Pipeline board. Переключение действует на Canvas, Session view и Pipeline board.
+тем же способом и показывает его Pipeline board. Переключение действует на Canvas, Session view и Pipeline board. Клик по
+строке и команда палитры оставляют на экране тот же вид: разговор показывает Orchestrator Project-а, открытого теперь,
+Canvas — его Canvas. Окно, которое загружается заново, как окно, перешедшее к Project-у другой Machine, открывается на
+виде, который называет «Open worfy on» ([Project panel](project-panel.md#старт-окна)). «N need you» на карточке Project-а
+открывает Project, затем разговор его Orchestrator-а с Project panel на Work.
 
 - Активный Project один на Machine, и все окна этой Machine следуют за ним.
 - Список и активный Project переживают перезапуск.

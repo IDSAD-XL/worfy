@@ -60,9 +60,38 @@ HB_LOOP='while sleep 300;'
 # everywhere.
 WIN_IF='if [ -e /proc/$HB/winpid ]; then'
 TRAP_WIN="${BE#*"$WIN_IF"}"; TRAP_WIN="${TRAP_WIN%%; else *}"
-[ "$TRAP_WIN" != "$BE" ] && [[ "$TRAP_WIN" == *'kill -KILL $HB'* ]] && [[ "$TRAP_WIN" == *'/usr/bin/kill -f -9 $HB'* ]] && [[ "$TRAP_WIN" != *STOP* ]] \
-    && ok "skill blocks: the Git Bash branch of the one-PR block's trap kills the heartbeat without kill -STOP" \
-    || bad "skill blocks: the one-PR block's trap has no Git Bash branch ('$WIN_IF') without kill -STOP: [${TRAP_WIN:0:300}]"
+[ "$TRAP_WIN" != "$BE" ] && [[ "$TRAP_WIN" == *'kill -KILL $HB'* ]] && [[ "$TRAP_WIN" == *'kill -KILL $c'* ]] && [[ "$TRAP_WIN" != *STOP* ]] \
+    && ok "skill blocks: the Git Bash branch of the one-PR block's trap kills the heartbeat and its children with kill -KILL, without kill -STOP" \
+    || bad "skill blocks: the one-PR block's trap has no Git Bash branch ('$WIN_IF') with kill -KILL of the heartbeat and its children, without kill -STOP: [${TRAP_WIN:0:300}]"
+# KILL_F: a kill with -f or --force among its options, up to the end of its command (KILL_F of
+# test/contract/e3-sandbox.test.ts, as an ERE). In Git for Windows, when its target outlives the signal by 200 ms,
+# kill -f walks the Windows processes by the parent pid each one recorded at its start and sends SIGKILL to every
+# MSYS process-group leader it meets; Windows gives the pid of an ended process to the next one, so the walk also
+# reaches process groups of other tests (the most likely cause of their leaders ending with code 2304 in CI). A Mac cannot
+# show that by behaviour, so the text is read: no command of the bash blocks of skill epic-wave and of the
+# wave-gate test files uses kill -f. Comment lines do not count.
+KILL_F='(^|[^[:alnum:]_])kill([[:space:]][^;|&]*)?[[:space:]](-[A-Za-z]*f[A-Za-z]*|--force)([[:space:]]|$)'
+# commands_of <file>…: the lines that are not comments, as <file>:<line>: <text>; of a .md file only those in its
+# ```bash blocks.
+commands_of() {
+    awk '/^[[:space:]]*#/ && !(FILENAME ~ /\.md$/ && !inb) { next }
+         FILENAME ~ /\.md$/ { if ($0 ~ /^```bash/) { inb = 1; next } if ($0 ~ /^```/) { inb = 0; next } if (!inb) next }
+         { print FILENAME ":" FNR ": " $0 }' "$@"
+}
+# The spellings KILL_F must find, and commands it must leave alone; @K@ stands for kill, so the scan of this file
+# below does not find these lines.
+KF_FOUND=('/usr/bin/@K@ -f -9 $c' '@K@ -s KILL -f "$p"' '/usr/bin/@K@ --force -9 "$p"' '@K@ -9 -fW 12'
+    '/usr/bin/@K@ -f -W -"$(cat "$GATE_DIR/kill$n")" 4242' "[ -n \"\$c\" ] && /usr/bin/@K@ -f -9 \$HB; sleep 0.1")
+KF_OTHER=('@K@ -KILL $c' '@K@ -0 "$p" 2>/dev/null' '@K@ -s KILL "$p"' 'p@K@ -P "$HB"' '@K@ -KILL "$p"; [ -f "$lock" ] || true'
+    '@K@ -9 "$p" && rm -f "$f"' '@K@_f -f' 'wave-gate-lock-@K@ed.test.sh:12: echo KILL >"$GATE_DIR/kill1"')
+kf_missed=; for s in "${KF_FOUND[@]}"; do [[ "${s//@K@/kill}" =~ $KILL_F ]] || kf_missed="$kf_missed [${s//@K@/kill}]"; done
+kf_wrong=; for s in "${KF_OTHER[@]}"; do [[ "${s//@K@/kill}" =~ $KILL_F ]] && kf_wrong="$kf_wrong [${s//@K@/kill}]"; done
+# The words of the checks below name no forced kill the way a command would: the scan reads this file too.
+[ -z "$kf_missed$kf_wrong" ] && ok "KILL_F finds the forced kill in each of its spellings, and no other kill" \
+    || bad "KILL_F missed:$kf_missed; found where it should not:$kf_wrong"
+kf_left="$(commands_of "$HARNESS"/skills/epic-wave/*.md "$HERE"/wave-gate*.sh | grep -E "$KILL_F")"
+[ -z "$kf_left" ] && ok "no forced kill in the bash blocks of skill epic-wave or in the wave-gate test files" \
+    || bad "a forced kill (KILL_F) in skill epic-wave or the wave-gate test files: [$kf_left]"
 # The other branch of the trap stops the heartbeat and, while it is stopped, ends its children again until passes in
 # a row find none: `ps` shows the heartbeat stopped while a fork it began before the stop is still under way, and the
 # child shows up later (measured on macOS under load). With a single pkill, under load, 1 of the 40 runs below left
@@ -101,11 +130,11 @@ sleeps_of() { wc -l <"$HB_PIDS" 2>/dev/null | tr -d ' '; }
 step_done() { [ "$(sleeps_of)" -gt "$1" ] || gone_pid "$2"; }
 mtime_of() { stat -c %Y "$1" 2>/dev/null || stat -f %m "$1"; }   # GNU stat (Git Bash, Linux), else BSD stat (macOS)
 # stop_tree <pid>: ends the heartbeat <pid>, as the block's trap does. In Git Bash (the pid has /proc/<pid>/winpid) no
-# kill -STOP: there a kill -KILL after it can leave the process alive and deaf to every signal; a heartbeat still
-# alive 1 s after kill -KILL is ended through Windows (kill -f).
+# kill -STOP: there a kill -KILL after it can leave the process alive and deaf to every signal. There it waits up to
+# 2 s for the heartbeat to go, as the trap does, and never ends it through Windows (kill -f: KILL_F above).
 stop_tree() {
     if [ -e "/proc/$1/winpid" ]; then
-        kill -KILL "$1" 2>/dev/null; until_ok 1 gone_pid "$1" || /usr/bin/kill -f -9 "$1" 2>/dev/null
+        kill -KILL "$1" 2>/dev/null; until_ok 2 gone_pid "$1"
     else
         kill -STOP "$1" 2>/dev/null; pkill -P "$1" 2>/dev/null; kill -KILL "$1" 2>/dev/null; kill -CONT "$1" 2>/dev/null
     fi
@@ -178,7 +207,7 @@ for sh in "${SHELLS[@]}"; do
     : >"$W/go"; until_ok 5 test -e "$W/go.done" || bad "$sh: the one-PR block under kill -9: the stub gate did not end"
     rm -f "$L/holder.json" "$W/hb.pid" "$W/go" "$W/go.started" "$W/go.done"; rmdir "$L" 2>/dev/null
     # The same kill -9, but then another agent holds the lock (its own holder.json, an old mtime): the heartbeat that
-    # outlived its shell (as one that kill -f also failed to end would) does not touch that lock and ends within 3 s,
+    # outlived its shell (as one the trap failed to end would) does not touch that lock and ends within 3 s,
     # so the other agent's lock can still go stale. The other holder.json is written first and the old mtime once the
     # heartbeat has begun its next sleep (step_done): a step already past its holder.json check has touched by then.
     # The count of sleeps is read after that write, never before: a sleep begun between the count and the write would

@@ -407,6 +407,39 @@ describe('clients', () => {
     expect(b.sent).toEqual([])
   })
 
+  // worfy-polish ticket 216: a channel may send only what changed since the update the client has (src/main/push/handlers.ts).
+  it('tells each send the update the client was given last, by its call or a send; none after a send that threw or a new subscription', async () => {
+    const source = sourceOf(0)
+    const given: (number | null)[] = []
+    let throws = false
+    const client = new FakeClient(1)
+    const send = (_update: PushUpdate<unknown>, _out: () => void, last: PushUpdate<unknown> | null): void => {
+      given.push(last === null ? null : (last.result as { value: number }).value)
+      if (throws) throw new Error('cannot send')
+    }
+    const change = async (value: number): Promise<void> => {
+      source.value = value
+      push.touch('topic')
+      await vi.advanceTimersByTimeAsync(2_000)
+    }
+    await push.open(client, 'k', source, send)
+    await change(1)
+    await change(2)
+    expect(given).toEqual([0, 1])
+    throws = true
+    await change(3)
+    throws = false
+    await change(4)
+    await change(5)
+    expect(given).toEqual([0, 1, 2, null, 4])
+    // Closed and opened anew: the answer of the call, read anew.
+    push.close(client.id, 'k')
+    source.value = 6
+    expect((await push.open(client, 'k', source, send)).result).toEqual({ ok: true, value: 6 })
+    await change(7)
+    expect(given).toEqual([0, 1, 2, null, 4, 6])
+  })
+
   it('ends the key with its last client: no read, no timer', async () => {
     const source = sourceOf(0)
     const a = subscriber()

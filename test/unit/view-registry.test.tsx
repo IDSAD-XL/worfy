@@ -6,9 +6,20 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 
 const { openRunHistory, readyCount } = vi.hoisted(() => ({ openRunHistory: vi.fn(() => Promise.resolve()), readyCount: { value: 0 } }))
 vi.mock('../../src/renderer/flight-recorder/open', () => ({ openRunHistory }))
-vi.mock('../../src/renderer/acceptance/useAcceptance', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('../../src/renderer/acceptance/useAcceptance')>()),
-  useReadyCount: () => readyCount.value,
+// The Acceptance count is the Ask «N checks are ready» of main's hub of Asks (worfy-project-panel ticket 09); which
+// Projects are counted is test/unit/view-zones.test.tsx's.
+vi.mock('../../src/renderer/project-panel/asks-store', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../src/renderer/project-panel/asks-store')>()),
+  useAsksOf: () => [
+    {
+      projectId: 'auberge-00000001',
+      revision: 1,
+      asks:
+        readyCount.value === 0
+          ? []
+          : [{ id: 'acceptance', kind: 'checks', verb: 'Accept', title: 'Acceptance', text: `${readyCount.value} checks are ready`, since: null, target: { kind: 'view', view: 'acceptance' }, answerHere: false, sent: null }],
+    },
+  ],
 }))
 
 import { buildCommands, type CommandContext } from '../../src/renderer/palette/commands'

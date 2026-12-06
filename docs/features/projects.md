@@ -345,7 +345,10 @@ canvas."
 **Switching.** A click on a row switches, and so does `Switch to project <name>` in the Command palette, which lists every
 other Project of the window's Machine. A row of the Pipeline section, or the notification of a Ticket that waits for the owner,
 opens its Project the same way and shows its Pipeline board. The switch applies to the Canvas, the Session view and the
-Pipeline board.
+Pipeline board. A click on a row and the palette's command keep the view on screen: the conversation shows the
+Orchestrator of the Project now open, the Canvas its Canvas. A window that loads again, as one that moves to a Project
+of another Machine, starts on the view "Open worfy on" names ([Project panel](project-panel.md#the-start-of-a-window)).
+"N need you" on a Project's card opens the Project, then its Orchestrator's conversation with the Project panel on Work.
 
 - The active Project is one per Machine, and every window of the Machine follows it.
 - The list and the active Project survive a restart.
@@ -367,7 +370,8 @@ In a paused Project worfy starts nothing new by itself:
 - the Assistant and worfy wake no Orchestrator and continue no Session ([Assistant](assistant.md));
 - an Autopilot run that a restart cut off does not go on ([Autopilot faults and recovery](autopilot-faults.md));
 - a Schedule of the Project starts no run at its date, a catch-up included: its history gets the line "Skipped:
-  Project is paused", with no notification.
+  Project is paused", with no notification;
+- a scheduled run that a restart cut off does not go on: it ends Interrupted, with a notification.
 
 The pause is read at the moment something would start, not when its timer was set. A start already under way when the
 button is pressed goes on, as a running turn does: the pause stops no turn and no Autopilot run. A run under way sends

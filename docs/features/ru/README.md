@@ -37,6 +37,7 @@ Epic-ам и Ticket-ам.
 | [Evidence](evidence.md) | Evidence, privacy check, снимки и клипы |
 | [Code stories](code-stories.md) | Code story: story PR, story Epic-а, story по кнопке, `story-check` и guard на merge; вид Story, вопрос к строке, Check yourself, отметки «прочитано» |
 | [Sessions](sessions.md) | Session, Subagent |
+| [Project panel](project-panel.md) | Старт окна на разговоре Orchestrator-а и «Open worfy on»; Project panel: её вкладки, Needs you и все виды Ask-ов, «Sent» и «Not recorded yet», In work, Context, место и полоса, «N need you» в sidebar, Linked machine |
 | [Masking](masking.md) | Masking: категории и уровни, «Secrets» по умолчанию, где маскируется, поле ввода, чат и Linked machine, подсказки о границах, чего Masking не закрывает |
 | [MCP servers of a Session](mcp-servers.md) | Chip «MCP n/m» и его popover, Reconnect, Sign in, Turn off for this Session, Allow, подхват нового сервера, query инвентаря, статус в Project settings |
 | [Product Session](product-session.md) | Product Session, Mind map, критик перед приёмкой spec-а, продуктовые идеи, доля принятых советов |
@@ -48,6 +49,7 @@ Epic-ам и Ticket-ам.
 | [Assistant](assistant.md) | Assistant: собственный агент worfy над всеми Project-ами Machine; включение и знакомство, его раздел (Waits, Summary, Journal, Chat), Duty и Action mode, Check Slack, Jira и CI основной ветки, пробуждения, дневной предел и расход, его уведомления, Linked machine |
 | [Acceptance](acceptance.md) | Acceptance: ручные пункты всех Project-ов, которые ждут владельца, их Evidence и строка Stable copy, Pass и Fail, входы, Linked machine |
 | [Browser](browser.md) | Browser, Browser profile |
+| [Schedules](schedules.md) | Schedule и scheduled run: вид Schedules, редактор и карточки чата, согласие и Needs Accept, правило и его пояс, порог Limits, worktree и ветка run-а, сон и catch-up, сбои и что видит пользователь, Linked machine, Windows |
 | [Link](link.md) | Machine, Linked machine |
 | [App shell](app-shell.md) | Sidebar, Command palette, shortcuts, menu, Settings, theme |
 | [Notifications](notifications.md) | уведомления |

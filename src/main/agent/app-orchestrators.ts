@@ -51,7 +51,7 @@ import { wallTimer } from '../autopilot/limits-wait'
 import { vendorDriver } from '../vendors/registry'
 import { sharedNodeSessions } from './app-node-sessions'
 import { sharedRegistry, tellLiveSessions } from './app-registry'
-import { claudeTranscript, Continuity, parentState, processListing, type ContinuityOutcome, type RunClaim, type RunProgram } from './continuity'
+import { claudeTranscript, Continuity, parentState, processListing, type ContinuityOutcome, type RestartCheckDeps, type RunClaim, type RunProgram } from './continuity'
 import { appLimits } from './limits'
 import { refreshAppUsage } from './limits-usage'
 import { Orchestrators } from './orchestrator'
@@ -265,6 +265,54 @@ const run: RunProgram = (file, args, options) =>
 /** How often the wait for a previous process of a Session asks whether it is gone. */
 const EXIT_POLL_MS = 250
 
+/**
+ * What the checks of a Session a restart cut off read and do on the machine (continuity.ts, RestartCheckDeps): its
+ * transcript — the Claude home (read only, ADR-0005) for a Claude Code Session, its Vendor's history for a Codex
+ * thread —, its previous process, the wait for its exit and its kill. The continuation of a person's Sessions
+ * (continueAfterRestart) and of a scheduled run's (src/main/schedules/app.ts, worfy-schedules ticket 16) share them.
+ */
+export function restartCheckParts(claude = new ClaudeHomeRegistry({ home: claudeHome() })): RestartCheckDeps {
+  return {
+    transcript: async (project, record) => {
+      const id = record.vendorSessionId
+      if (id === null) return null
+      if (record.vendor !== 'claude') return { entries: await vendorDriver(record.vendor).history.read(id, project.root), subagents: [] }
+      return claudeTranscript(() => claude.transcriptPath({ path: project.root, local: true }, id), {
+        lines: linesOf,
+        names: async (dir) => (await readdir(dir).catch(() => [])).map(String),
+        parse: (lines) => parseTranscriptLines(lines),
+      })
+    },
+    previous: async (project, record) => {
+      // Codex: worfy's own app-server per Session, no record of it under the Claude home (spec, risk 10).
+      if (record.vendor !== 'claude' || record.vendorSessionId === null) return null
+      const running = (await claude.live({ path: project.root, local: true })).filter((live) => live.sessionId === record.vendorSessionId)
+      if (running.length === 0) return null
+      const listing = await processListing(process.platform, run)
+      // The Orchestrator may be open already, resumed on this very session: main opens the active Project's at the start.
+      const own = record.kind === 'orchestrator' ? (sharedOrchestrators().liveSession(project.id)?.pids() ?? []) : []
+      for (const found of running) {
+        if (found.entrypoint === 'sdk-ts' && own.includes(found.pid)) continue
+        const state = parentState(process.platform, listing, found.pid, process.pid)
+        if (state === 'gone') continue
+        // Another program's Claude Code (a terminal, Claude desktop) is never the Session worfy left behind.
+        const ours = found.entrypoint === undefined || found.entrypoint === 'sdk-ts'
+        return { pid: found.pid, orphan: ours && state === 'orphan' }
+      }
+      return null
+    },
+    exited: async (previous, withinMs) => {
+      const until = Date.now() + withinMs
+      for (;;) {
+        if ((await processState(previous.pid, previous.procStart)) === 'gone') return true
+        if (Date.now() >= until) return false
+        await new Promise((done) => setTimeout(done, EXIT_POLL_MS))
+      }
+    },
+    kill: (previous) => void process.kill(previous.pid, 'SIGKILL'),
+  }
+}
+
 let retryHeld: (projectId: string) => void = () => undefined
 
 /**
@@ -328,43 +376,7 @@ export async function continueAfterRestart(): Promise<void> {
     projects: () => projects.list().map((project) => ({ id: project.id, root: project.path, dataDir: projects.dataDir(project.id) })),
     readFile: textOf,
     liveFile: (project) => join(project.dataDir, LIVE_SESSIONS_FILE),
-    transcript: async (project, record) => {
-      const id = record.vendorSessionId
-      if (id === null) return null
-      if (record.vendor !== 'claude') return { entries: await vendorDriver(record.vendor).history.read(id, project.root), subagents: [] }
-      return claudeTranscript(() => claude.transcriptPath({ path: project.root, local: true }, id), {
-        lines: linesOf,
-        names: async (dir) => (await readdir(dir).catch(() => [])).map(String),
-        parse: (lines) => parseTranscriptLines(lines),
-      })
-    },
-    previous: async (project, record) => {
-      // Codex: worfy's own app-server per Session, no record of it under the Claude home (spec, risk 10).
-      if (record.vendor !== 'claude' || record.vendorSessionId === null) return null
-      const running = (await claude.live({ path: project.root, local: true })).filter((live) => live.sessionId === record.vendorSessionId)
-      if (running.length === 0) return null
-      const listing = await processListing(process.platform, run)
-      // The Orchestrator may be open already, resumed on this very session: main opens the active Project's at the start.
-      const own = record.kind === 'orchestrator' ? (sharedOrchestrators().liveSession(project.id)?.pids() ?? []) : []
-      for (const found of running) {
-        if (found.entrypoint === 'sdk-ts' && own.includes(found.pid)) continue
-        const state = parentState(process.platform, listing, found.pid, process.pid)
-        if (state === 'gone') continue
-        // Another program's Claude Code (a terminal, Claude desktop) is never the Session worfy left behind.
-        const ours = found.entrypoint === undefined || found.entrypoint === 'sdk-ts'
-        return { pid: found.pid, orphan: ours && state === 'orphan' }
-      }
-      return null
-    },
-    exited: async (previous, withinMs) => {
-      const until = Date.now() + withinMs
-      for (;;) {
-        if ((await processState(previous.pid, previous.procStart)) === 'gone') return true
-        if (Date.now() >= until) return false
-        await new Promise((done) => setTimeout(done, EXIT_POLL_MS))
-      }
-    },
-    kill: (previous) => void process.kill(previous.pid, 'SIGKILL'),
+    ...restartCheckParts(claude),
     orchestrator: (projectId) => sharedOrchestrators().openSession(projectId),
     node: (projectId, nodeId, sessionId) => sharedNodeSessions().started(projectId, nodeId, sessionId),
     keptSession: (projectId, nodeId) => sharedNodeSessions().keptSessionOf(projectId, nodeId),

@@ -1,8 +1,9 @@
 import { useState, type MouseEvent } from 'react'
-import { EVIDENCE_FILE_LIMIT_BYTES, evidenceFileUrl } from '../../../shared/images'
+import { EVIDENCE_FILE_LIMIT_BYTES } from '../../../shared/images'
 import type { ImageStatus } from '../../../shared/ipc/images'
-import { contactSheetOf } from '../../../shared/workflow/evidence'
+import { contactSheetOf, evidenceFileAt } from '../../../shared/workflow/evidence'
 import { ImageOverlay } from '../../session/MessageAttachments'
+import { Dialog } from '../../theme/kit/Dialog'
 import type { PreviewKind } from './evidence-files'
 import { imageFailure } from './image-url'
 
@@ -14,7 +15,9 @@ import { imageFailure } from './image-url'
 //
 // The bytes come from main by worfy-image://evidence-<project label>/<epic>%2Fevidence%2F<file>
 // (src/shared/images.ts): the path below the Project's Tickets root, which the ref, relative to the Ticket file's
-// folder `<epic>/issues/`, names. main serves only `<epic>/evidence/…` there, up to 8 MB. A file that does not load
+// folder `<epic>/issues/`, names. When the line was read from the main branch, the address carries that commit,
+// `?commit=<sha>` (evidenceFileAt; worfy-results ticket 04), and main serves the file of that commit from git objects:
+// a Project folder that lags behind main shows it too. main serves only `<epic>/evidence/…` there, up to 8 MB. A file that does not load
 // says why — «File not found», «File over 8 MB», or «File cannot be shown» for one main serves but the window does
 // not draw, as images.status tells — next to a link to open it in the system's program; so does a picture that does
 // not load over the window (a missing contact sheet): the overlay closes, and the reason shows next to the preview. A
@@ -34,6 +37,8 @@ export interface EvidencePreviewProps {
   kind: PreviewKind
   /** The file below the Tickets root, `<epic>/evidence/…` (evidencePathOf). */
   evidencePath: string
+  /** The main branch commit the line was read from, whose file is shown; null: the file on the disk. */
+  commit: string | null
   /** The file relative to the Project root, as `shell.openInEditor` takes it (the ref's link). */
   path: string
   /** The name shown: the ref as written. */
@@ -42,15 +47,31 @@ export interface EvidencePreviewProps {
   onOpen: (path: string) => void
 }
 
+/**
+ * A clip over the window, playing as it plays in the matrix: muted, with its controls (worfy-results ticket 05, a clip
+ * opened from Results). The overlay of a screenshot's (ImageOverlay): a modal window of the kit, Esc or Close shut it
+ * and the focus goes back; a click on the clip itself is the player's, not a Close.
+ */
+export function ClipOverlay({ src, name, onClose }: { src: string; name: string; onClose: () => void }) {
+  return (
+    <Dialog open onClose={onClose} label={name} className="w-image-overlay" backdropClassName="w-image-overlay__backdrop" data-testid="clip-overlay">
+      <video className="w-image-overlay__image" src={src} controls muted autoPlay aria-label={name} data-testid="clip-overlay-video" />
+      <button type="button" className="w-image-overlay__close" aria-label="Close" data-testid="image-overlay-close" onClick={onClose}>
+        ×
+      </button>
+    </Dialog>
+  )
+}
+
 /** What is open over the window: the screenshot, or the clip's contact sheet. */
 type Overlay = { src: string; name: string; path: string } | null
 
-export function EvidencePreview({ projectId, kind, evidencePath, path, label, onOpen }: EvidencePreviewProps) {
+export function EvidencePreview({ projectId, kind, evidencePath, commit, path, label, onOpen }: EvidencePreviewProps) {
   const [failure, setFailure] = useState<string | null>(null)
   const [overlay, setOverlay] = useState<Overlay>(null)
   /** Why the picture over the window did not load, and the file it was: shown next to the preview once it closed. */
   const [overlayFailure, setOverlayFailure] = useState<{ reason: string; path: string } | null>(null)
-  const src = evidenceFileUrl(projectId, evidencePath, null)
+  const src = evidenceFileAt(projectId, evidencePath, commit)
   if (src === null) return null
 
   const failed = () => {
@@ -90,7 +111,7 @@ export function EvidencePreview({ projectId, kind, evidencePath, path, label, on
             data-testid="evidence-sheet"
             onClick={(event) => {
               event.preventDefault()
-              const sheet = evidenceFileUrl(projectId, contactSheetOf(evidencePath), null)
+              const sheet = evidenceFileAt(projectId, contactSheetOf(evidencePath), commit)
               if (sheet !== null) setOverlay({ src: sheet, name: `Contact sheet of ${label}`, path: sheetPath })
             }}
           >

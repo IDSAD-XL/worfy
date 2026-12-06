@@ -1,0 +1,18 @@
+{
+  "metrics": {},
+  "stages": {
+    "1": {
+      "strict_pass": true,
+      "regressions": 0
+    },
+    "2": {
+      "strict_pass": true,
+      "regressions": 0
+    },
+    "3": {
+      "strict_pass": false,
+      "regressions": 6,
+      "isolated_pass_rate": 1
+    }
+  }
+}

@@ -25,7 +25,7 @@
 import { existsSync } from 'node:fs'
 import type { AgentEvent } from '../../../shared/agent/events'
 import type { TranscriptEntry } from '../../../shared/transcript/parse'
-import { isInsidePath, oneLineTitle } from '../../claude-home/registry'
+import { isInsidePath, wholeTitle } from '../../claude-home/registry'
 import type { HistoryPart, HistorySession, HistoryTokens, HistoryUsage } from '../history'
 import { appCodexStarter, CODEX_ASK_TIMEOUT_MS, codexHomeOf, withCodex, type StartCodex } from './account'
 import { CodexItems } from './items'
@@ -63,15 +63,16 @@ function originOf(thread: Thread): HistorySession['origin'] {
 }
 
 /**
- * The name a thread shows: its own, else its first message; null when it has neither. On one line
- * and cut to the length of a Claude Session's title (oneLineTitle): Codex's preview is the whole
- * first message, which would stretch every list that shows it (worfy-polish ticket 51).
+ * The name a thread shows: its own, else its first message; null when it has neither. On one line and whole
+ * (wholeTitle): the handlers that give it to a list cut it to the length of a Claude Session's title after
+ * masking it (oneLineTitle, worfy-prompt-privacy ticket 10) — Codex's preview is the whole first message, which
+ * would stretch every list that shows it (worfy-polish ticket 51).
  */
 function titleOf(thread: Thread): string | null {
   const name = typeof thread.name === 'string' ? thread.name.trim() : ''
-  if (name !== '') return oneLineTitle(name)
+  if (name !== '') return wholeTitle(name)
   const preview = typeof thread.preview === 'string' ? thread.preview.trim() : ''
-  return preview === '' ? null : oneLineTitle(preview)
+  return preview === '' ? null : wholeTitle(preview)
 }
 
 /**

@@ -185,6 +185,8 @@ describe('the initial marks', () => {
       'schedules.resume': ['local', null],
       'schedules.delete': ['local', null],
       'schedules.runNow': ['local', null],
+      // worfy-schedules ticket 08: the dates of the editor, which a Linked machine does not open.
+      'schedules.nextRuns': ['local', null],
     })
   })
 
@@ -323,6 +325,8 @@ describe('the read-or-write mark of `project` channels', () => {
     // What the lines before a cache loss of a Session read (worfy-limits-ledger ticket 11): the same, for one Session.
     'ledger.cache',
     'orchestrator.view',
+    // The Pinned Card of a Project (worfy-results ticket 09): pinned-card.json of its data folder is read.
+    'pinnedCard.get',
     // Read-only git and gh, the marks files and the e2e lock, as checks.get; subscribing and leaving count as reading.
     'pipeline.close',
     'pipeline.get',
@@ -425,6 +429,10 @@ describe('the read-or-write mark of `project` channels', () => {
     // A side question (worfy-polish ticket 181): a model call in the Session's agent, so only full access asks.
     'agent.sideQuestion',
     'agent.start',
+    // The record «Sent» of an answer to a Ticket of Waits for you (worfy-project-panel ticket 07): the answer went as a message.
+    'asks.answerSent',
+    // The Dismiss of a failed Run's Resume Ask (worfy-project-panel ticket 08): a record of the hub, as «Sent».
+    'asks.dismissRun',
     // The Orchestrator modes (worfy-retry ticket 13): only full access changes them, on the Machine of the Project.
     'autoApproval.set',
     'autoContinue.set',
@@ -489,6 +497,8 @@ describe('the read-or-write mark of `project` channels', () => {
     'orchestrator.newConversation',
     // Moving a Mind map node or folding its branch writes the topic's mind-map.json (worfy-product-session ticket 09).
     'product.layout',
+    // Pin and Unpin of a Card (worfy-results ticket 09) write pinned-card.json; its handler refuses every call over the Link.
+    'pinnedCard.set',
     'projects.add',
     // Reads the folders of the whole disk, outside every Project.
     'projects.browse',

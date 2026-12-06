@@ -14,7 +14,7 @@
 //   moves past it before its run starts. On `suspend` the timer stands until `resume`.
 // - Before a run, read at its turn: a Schedule paused or deleted while its run waited, or a scheduler stopped meanwhile
 //   (worfy quits), starts nothing. A Project that is paused (src/main/projects/pause.ts, worfy-polish 183) gets the line «Skipped:
-//   Project is paused» and no notification; Run now, which a person clicks, is not the scheduler's and goes. The rest is
+//   Project is paused» and no notification; a Run now (runNow, ticket 08), which a person clicks, goes. The rest is
 //   the run's own (ScheduledRuns.start): a run of the Schedule still under way («Skipped: previous run still in
 //   progress»), the Limits threshold (limits.ts, ticket 04), the consent (store.ts, ticket 03).
 // - A run goes at most RUN_LIMIT_MS from its start by the clock: then its turn is interrupted, and a minute later
@@ -26,11 +26,13 @@
 //   start to its end, never between runs.
 // - A Schedule whose rule has no date left (Once, COUNT, UNTIL) is Finished once its last date is dealt with: the store
 //   counts the state from handledUntil.
-// - A line a restart of worfy cut off (no outcome) ends Interrupted, with a notification (ScheduledRuns.afterRestart).
-//   shortcut: the run's Session is never continued after a restart, not even within the hour of ADR-0108: no record
-//   says when the Session's last event came (live-sessions.ts keeps none for a run's Session), and continuity.ts's checks
-//   of a previous process still running and of the unknown side effects are not applied to it. Redo with a record of
-//   the run's last event and those checks.
+// - A line a restart of worfy cut off (no outcome; worfy-schedules ticket 16, ADR-0108): at the start of main, in the
+//   queue before any date, its Session goes on (ScheduledRuns.afterRestart with a resume) when the run's 2 hours from
+//   its first start are not over, its Project is not paused and the checks of ADR-0108 let it (`restart`: in the app,
+//   continuity.ts's — cut off less than an hour before, at most twice within the hour, no previous process still
+//   running, no unknown side effects). Then it is a run under way as any other: keep-awake, the rest of its 2 hours,
+//   the failures in a row. Otherwise it ends Interrupted, with a notification. Its date was dealt with before it
+//   started, so no second run of it starts; a date that comes while it goes on is «previous run still in progress».
 //
 // The log names the ids of the Schedule and the run; never the text of the prompt.
 import { randomUUID } from 'node:crypto'
@@ -61,14 +63,18 @@ export const FAILURES_TO_PAUSE = 3
 /** How long the scheduler waits before it tries again a date it could not deal with (a write that failed). */
 export const RETRY_MS = 60_000
 
+/** Why a Run now did not start while worfy quits. */
+const QUITTING = 'worfy is quitting: the run did not start'
+
 /** How many dates are counted at once: the rule's own check counts 500. */
 const BATCH = 500
 
 /** What the scheduler asks of the scheduled runs (ScheduledRuns, run.ts). */
 export interface SchedulerRuns {
+  running(scheduleId: string): boolean
   start(scheduleId: string, kind: ScheduledRun['kind'], plannedAt: number): Promise<RunStarted>
   timeOut(scheduleId: string, graceMs?: number): Promise<void>
-  afterRestart(scheduleId: string, line: ScheduledRun, resume: RunResume | null): Promise<ScheduledRun>
+  afterRestart(scheduleId: string, line: ScheduledRun, resume: RunResume | null): Promise<RunStarted>
   tell(scheduleId: string, notice: Extract<RunNotice, { kind: 'missed-long' | 'paused-after-failures' }>, revision: string): void
 }
 
@@ -87,6 +93,11 @@ export interface ScheduleSchedulerDeps {
   keepAwake(): RunKeepAwake
   /** main's clock, ms. */
   now(): number
+  /**
+   * The checks of ADR-0108 for the Session of a run a restart cut off, at `startedAt` (the start of main): the
+   * continuation of its Session when they let it go on, null when not. Without it, no run goes on after a restart.
+   */
+  restart?(schedule: Schedule, line: ScheduledRun, startedAt: number): Promise<RunResume | null>
   /** Subscribes to the changes of the store; answers the unsubscribe. */
   onChange?(listener: () => void): () => void
   setTimer?: (callback: () => void, ms: number) => unknown
@@ -99,6 +110,12 @@ type MissedReason = 'Mac asleep' | 'worfy closed'
 
 /** What made the scheduler look at the dates. */
 type TickSource = 'start' | 'resume' | 'timer'
+
+/**
+ * What a launch came to: a run under way, or none — with the reason when nothing was started and no line written, null
+ * when the launch wrote its line (skipped, or a run that ended before it could start).
+ */
+type Launch = { underWay: true } | { underWay: false; notStarted: string | null }
 
 /** The dates of a rule found due: how many, the first and the latest. */
 export interface DueDates {
@@ -180,17 +197,23 @@ export class ScheduleScheduler {
   private readonly deadlines = new Map<string, Deadline>()
   /** The starts one after the other: Schedules of one minute start in a row. */
   private queue: Promise<void> = Promise.resolve()
+  /** How many launches of each Schedule wait their turn in the queue or are starting: Run now is refused meanwhile. */
+  private readonly waiting = new Map<string, number>()
   /** When a date could not be dealt with: it is tried again after RETRY_MS, not at once. */
   private failedAt: number | null = null
   private unsubscribe: (() => void) | null = null
 
   constructor(private readonly deps: ScheduleSchedulerDeps) {}
 
-  /** At the start of main: the lines a restart cut off end, the dates missed while worfy was closed are dealt with. */
+  /**
+   * At the start of main: the lines a restart cut off go on or end, first in the queue; then the dates missed while
+   * worfy was closed are dealt with.
+   */
   start(): void {
     if (this.started) return
     this.started = true
     this.unsubscribe = this.deps.onChange?.(() => this.plan()) ?? null
+    const startedAt = this.deps.now()
     for (const schedule of this.list()) {
       let history: ScheduledRun[]
       try {
@@ -201,10 +224,47 @@ export class ScheduleScheduler {
       }
       for (const line of history) {
         if (line.outcome !== null) continue
-        void this.deps.runs.afterRestart(schedule.id, line, null).catch((error: unknown) => this.log(`[schedules] ${schedule.id}: run ${line.id} cut off by the restart was not ended`, error))
+        // In flight until it ends, as a date's run (ticket 11); inTurn gives the count back.
+        flight(1)
+        this.queue = this.inTurn(schedule, () => this.carryOn(schedule, line, startedAt)).then(
+          () => undefined,
+          (error: unknown) => this.log(`[schedules] ${schedule.id}: run ${line.id} cut off by the restart was not ended`, error),
+        )
       }
     }
     this.tick('start')
+  }
+
+  /**
+   * A line a restart cut off: its Session goes on, a run under way from then on, or the line ends Interrupted. The 2
+   * hours count from the run's first start: once they are over, it does not go on.
+   */
+  private async carryOn(schedule: Schedule, line: ScheduledRun, startedAt: number): Promise<Launch> {
+    const resume = await this.resumeOf(schedule, line, startedAt)
+    if (resume === null) {
+      await this.deps.runs.afterRestart(schedule.id, line, null)
+      return { underWay: false, notStarted: null }
+    }
+    return this.underWay(schedule, () => this.deps.runs.afterRestart(schedule.id, line, resume))
+  }
+
+  /** The continuation of a line a restart cut off, when its 2 hours, its Project and the checks of ADR-0108 let it go on. */
+  private async resumeOf(schedule: Schedule, line: ScheduledRun, startedAt: number): Promise<RunResume | null> {
+    if (this.deps.restart === undefined) return null
+    if (line.startedAt === null || startedAt - line.startedAt >= RUN_LIMIT_MS) {
+      this.log(`[schedules] ${schedule.id}: run ${line.id} is not continued: its 2 hours are over`)
+      return null
+    }
+    if (this.deps.projectPaused(schedule.projectId)) {
+      this.log(`[schedules] ${schedule.id}: run ${line.id} is not continued: the Project is paused`)
+      return null
+    }
+    try {
+      return await this.deps.restart(schedule, line, startedAt)
+    } catch (error) {
+      this.log(`[schedules] ${schedule.id}: run ${line.id} is not continued: its checks failed`, error)
+      return null
+    }
   }
 
   /** On will-quit: no timer any more; the runs under way go to their end. */
@@ -225,6 +285,57 @@ export class ScheduleScheduler {
   resume(): void {
     this.asleep = false
     if (this.started) this.tick('resume')
+  }
+
+  /**
+   * Run now (worfy-schedules ticket 08): a run of kind «run now» for the moment of the click, through the same start as
+   * a date's — its turn in the queue, keep-awake, the 2 hours, the failures in a row — but past the pause of the Project:
+   * the person clicked (owner's decision 2026-12-03). The run's own checks stay (ScheduledRuns.start: consent, Limits).
+   * Refused, with no line written, for a Schedule that is not Active, one whose run is under way or waits its turn (a
+   * date's or a Run now's), and once worfy quits. Moves no date of the rule. Resolves once the Session started, or the
+   * run ended before it could; rejects with the reason when nothing started at its turn (paused, deleted, worfy quits).
+   */
+  runNow(scheduleId: string): Promise<void> {
+    if (!this.started) return Promise.reject(new Error(QUITTING))
+    const schedule = this.list().find(({ id }) => id === scheduleId)
+    if (schedule === undefined) return Promise.reject(new Error(`No schedule with id ${scheduleId}`))
+    if (this.deps.store.stateOf(schedule) !== 'Active') return Promise.reject(new Error('Only an Active schedule runs now'))
+    if (this.waiting.has(scheduleId) || this.deps.runs.running(scheduleId)) return Promise.reject(new Error('A run of this schedule is under way'))
+    // In flight like a date's run (ticket 11): the Windows background stays until it ends; inTurn gives the count back.
+    flight(1)
+    const clicked = this.deps.now()
+    const launched = this.inTurn(schedule, () => this.launch(schedule, 'run now', clicked)).then((notStarted) => {
+      if (notStarted !== null) throw new Error(notStarted)
+    })
+    this.queue = launched.catch((error: unknown) => this.log(`[schedules] ${scheduleId}: the run now could not start`, error))
+    return launched
+  }
+
+  /**
+   * A launch after the one before it; the Schedule counts as waiting until its launch is over. It holds the count of
+   * flight() its caller took, and gives it back once no run of it is under way (a run under way gives it back at its
+   * end). Answers why nothing was started at its turn, with no line written; null when the run went or wrote its line.
+   */
+  private inTurn(schedule: Schedule, begin: () => Promise<Launch>): Promise<string | null> {
+    this.waiting.set(schedule.id, (this.waiting.get(schedule.id) ?? 0) + 1)
+    return this.queue
+      .then(begin)
+      .then(
+        (launch) => {
+          if (launch.underWay) return null
+          flight(-1)
+          return launch.notStarted
+        },
+        (error: unknown) => {
+          flight(-1)
+          throw error
+        },
+      )
+      .finally(() => {
+        const left = (this.waiting.get(schedule.id) ?? 1) - 1
+        if (left > 0) this.waiting.set(schedule.id, left)
+        else this.waiting.delete(schedule.id)
+      })
   }
 
   /** Plans the timer anew: a Schedule changed, a run ended. */
@@ -344,42 +455,44 @@ export class ScheduleScheduler {
 
   /** Queues the run; it holds the count of flight() due() took, and gives it back once no run of it is under way. */
   private enqueue(schedule: Schedule, kind: ScheduledRun['kind'], plannedAt: number): void {
-    this.queue = this.queue
-      .then(() => this.launch(schedule, kind, plannedAt))
-      .then(
-        (underWay) => {
-          if (!underWay) flight(-1)
-        },
-        (error: unknown) => {
-          flight(-1)
-          this.log(`[schedules] ${schedule.id}: the run could not start`, error)
-        },
-      )
+    this.queue = this.inTurn(schedule, () => this.launch(schedule, kind, plannedAt)).then(
+      () => undefined,
+      (error: unknown) => this.log(`[schedules] ${schedule.id}: the run could not start`, error),
+    )
   }
 
   /**
-   * One run: the pause of the Project, keep-awake, the run, its 2 hours, the failures in a row at its end. Answers
-   * whether the run is under way: then its end gives back the count of flight().
+   * One run: the pause of the Project (not for a Run now), keep-awake, the run, its 2 hours, the failures in a row at its
+   * end. Answers whether the run is under way (then its end gives back the count of flight()); when it is not, why
+   * nothing was started at its turn, with no line written, or null when it wrote its line.
    */
-  private async launch(due: Schedule, kind: ScheduledRun['kind'], plannedAt: number): Promise<boolean> {
+  private async launch(due: Schedule, kind: ScheduledRun['kind'], plannedAt: number): Promise<Launch> {
     // Read again at its turn: the run before it may have taken a while (a slow fetch), and meanwhile worfy may quit, or
     // the person pause or delete the Schedule. Then the date stays dealt with, and nothing starts.
-    if (!this.started) return false
+    if (!this.started) return { underWay: false, notStarted: QUITTING }
     const schedule = this.list().find((each) => each.id === due.id)
     if (schedule === undefined || schedule.paused !== null) {
       this.log(`[schedules] ${due.id}: paused or deleted before its run started`)
-      return false
+      return { underWay: false, notStarted: 'The schedule was paused or deleted before its run started' }
     }
-    if (this.deps.projectPaused(schedule.projectId)) {
+    if (kind !== 'run now' && this.deps.projectPaused(schedule.projectId)) {
       this.deps.store.putRun(schedule.id, { ...emptyLine(plannedAt, kind), endedAt: this.deps.now(), outcome: { kind: 'skipped', reason: 'Project is paused' } })
       this.log(`[schedules] ${schedule.id}: skipped, the Project is paused`)
-      return false
+      return { underWay: false, notStarted: null }
     }
+    return this.underWay(schedule, () => this.deps.runs.start(schedule.id, kind, plannedAt))
+  }
+
+  /**
+   * A run that `begin` starts or continues, from then on: keep-awake, its 2 hours from its first start, the failures in a
+   * row at its end. Answers whether it is under way (then its end gives back the count of flight()).
+   */
+  private async underWay(schedule: Schedule, begin: () => Promise<RunStarted>): Promise<Launch> {
     const awake = this.deps.keepAwake()
     awake.start()
     let started: RunStarted
     try {
-      started = await this.deps.runs.start(schedule.id, kind, plannedAt)
+      started = await begin()
     } catch (error) {
       awake.stop()
       throw error
@@ -387,7 +500,7 @@ export class ScheduleScheduler {
     if (started.line.outcome !== null) {
       awake.stop()
       this.ended(schedule.id, started.line)
-      return false
+      return { underWay: false, notStarted: null }
     }
     // A run under way is the only one of its Schedule (ScheduledRuns.start refuses a second): one deadline each.
     this.deadlines.set(schedule.id, { at: (started.line.startedAt ?? this.deps.now()) + RUN_LIMIT_MS, timingOut: false })
@@ -401,7 +514,7 @@ export class ScheduleScheduler {
         this.plan()
       })
       .finally(() => flight(-1))
-    return true
+    return { underWay: true }
   }
 
   /** A run ended: the third failure in a row pauses the Schedule. */

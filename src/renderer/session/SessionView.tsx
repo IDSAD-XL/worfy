@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
 import type { AgentEvent } from '../../shared/agent/events'
 import { sideQuestionIn } from '../../shared/agent/side-question'
 import { chatCommandToast } from '../../shared/autopilot/chat-command'
@@ -8,12 +8,14 @@ import { limitsWords, refreshLimits, useSessionLimits } from '../canvas/badges/l
 import { useOrchestratorView } from '../canvas/nodes/orchestrator-view'
 import { useLayout } from '../canvas/useLayout'
 import { earlierControl, loadEarlierTranscript, loadEarlierUntil, sessionTranscriptNow, useSessionTranscript } from '../claude-home/useClaudeHome'
-import { invoke } from '../ipc'
+import { invoke, readableReason } from '../ipc'
+import { WithMachineNotice } from '../machines/WithMachineNotice'
 import { ProjectPanel } from '../project-panel/ProjectPanel'
 import type { WorkSection } from '../project-panel/work-sections'
 import { ToOrchestrator } from '../project-panel/ToOrchestrator'
 import { writeAction } from '../projects/read-only'
 import { useProjects, useReadOnly } from '../projects/useProjects'
+import { Button } from '../theme/Button'
 import { showToast } from '../toast/toasts'
 import { apiDollars, permissionLabel, shareHeading } from './format'
 import { codexDefaultEffort, headerEffort, headerModel, useCodexModels } from './header-facts'
@@ -56,7 +58,9 @@ import './session.css'
 // rail/ (rail/index.ts). It shows the Session a double click on its Node opened (navigation.ts),
 // or else the active Project's Orchestrator. The Orchestrator has the Project panel in place of the rail, whose
 // tab Session holds the rail's blocks (project-panel/ProjectPanel.tsx, worfy-project-panel ticket 03); every other
-// Session has «← Orchestrator» in its header.
+// Session has «← Orchestrator» in its header. When main refuses to start the Orchestrator, «Starting the
+// Orchestrator…» gives way to the reason and Retry; in a window on a Linked machine its Projects' unreachability is
+// said over the view, as over the Canvas (worfy-project-panel ticket 11).
 //
 // A Session that already has a transcript file — resumed on its Node, or the Orchestrator's saved
 // Session after a restart of worfy — shows the turns the file holds first, read as the read-only
@@ -75,26 +79,60 @@ export interface SessionViewProps {
   projectName: string | undefined
 }
 
+/** What `orchestrator.open` answered for a Project: the Orchestrator's Node, or why main refused to start it. */
+type OrchestratorStart = { projectId: string; nodeId: string } | { projectId: string; refused: string }
+
 /**
- * The Node of the active Project's Orchestrator, from `orchestrator.open` (main opens it anyway).
+ * The Node of the active Project's Orchestrator, from `orchestrator.open` (main opens it anyway), or
+ * the reason main refused, with `retry` to ask again (worfy-project-panel ticket 11).
  * Not on a read-only screen (worfy-link ticket 25): opening it there is a write; ReadOnlyOrchestrator
  * finds its Node in the Layout instead.
  */
-function useOrchestratorNode(projectId: string | undefined, readOnly: boolean): string | null {
-  const [found, setFound] = useState<{ projectId: string; nodeId: string } | null>(null)
+function useOrchestratorNode(projectId: string | undefined, readOnly: boolean): { nodeId: string | null; refused: string | null; retry: () => void } {
+  const [answer, setAnswer] = useState<OrchestratorStart | null>(null)
+  // Each Retry asks again; the effect's own run is the first ask.
+  const [attempt, setAttempt] = useState(0)
   useEffect(() => {
     if (projectId === undefined || readOnly) return
     let current = true
     void invoke('orchestrator.open', { projectId }).then((result) => {
       if (!current) return
-      if (result.ok) setFound({ projectId, nodeId: result.value.nodeId })
-      else console.error(`orchestrator.open ${projectId} failed:`, result.error)
+      if (result.ok) setAnswer({ projectId, nodeId: result.value.nodeId })
+      else {
+        console.error(`orchestrator.open ${projectId} failed:`, result.error)
+        setAnswer({ projectId, refused: result.error })
+      }
     })
     return () => {
       current = false
     }
-  }, [projectId, readOnly])
-  return found !== null && found.projectId === projectId ? found.nodeId : null
+  }, [projectId, readOnly, attempt])
+  const own = answer !== null && answer.projectId === projectId ? answer : null
+  return {
+    nodeId: own !== null && 'nodeId' in own ? own.nodeId : null,
+    refused: own !== null && 'refused' in own ? own.refused : null,
+    retry: () => setAttempt((count) => count + 1),
+  }
+}
+
+/** The refusal under each other in the middle of the view, as «Starting the Orchestrator…» is. */
+const REFUSED_STYLE: CSSProperties = { flexDirection: 'column', gap: 'var(--space-3)', padding: 'var(--space-4)', textAlign: 'center', color: 'var(--text-secondary)' }
+
+/**
+ * «Starting the Orchestrator…» once main refused to start it: the reason, which before was only in the console, and
+ * Retry, which asks main again (worfy-project-panel ticket 11, story 6 of the spec).
+ */
+function OrchestratorRefused({ reason, onRetry }: { reason: string; onRetry: () => void }) {
+  return (
+    <div className="w-session__empty" role="alert" data-testid="orchestrator-start-failed" style={REFUSED_STYLE}>
+      <p style={{ margin: 0, maxWidth: 560 }}>
+        The Orchestrator did not start: <span data-testid="orchestrator-start-reason">{readableReason(reason)}</span>
+      </p>
+      <Button variant="primary" onClick={onRetry} data-testid="orchestrator-start-retry">
+        Retry
+      </Button>
+    </div>
+  )
 }
 
 /**
@@ -502,14 +540,19 @@ export function SessionPanel({ projectId, projectName, nodeId, blocks, workSecti
 
 export function SessionView({ projectId, projectName }: SessionViewProps) {
   useEffect(ensureAgentEvents, [])
-  if (projectId === undefined) {
-    return (
-      <div className="w-session__empty" data-testid="session-view-empty">
-        No project
-      </div>
-    )
-  }
-  return <ProjectSessionView projectId={projectId} projectName={projectName} />
+  // In a window on a Linked machine, over the view, why its Projects cannot be reached now (worfy-project-panel
+  // ticket 11): the window may start on the conversation and never show the Canvas, which says it too.
+  return (
+    <WithMachineNotice testId="session-linked-machine-notice">
+      {projectId === undefined ? (
+        <div className="w-session__empty" data-testid="session-view-empty">
+          No project
+        </div>
+      ) : (
+        <ProjectSessionView projectId={projectId} projectName={projectName} />
+      )}
+    </WithMachineNotice>
+  )
 }
 
 /** The Session view of a Project: its last opened Session while that Session's Node is on the Canvas, else its Orchestrator (navigation.ts). */
@@ -517,13 +560,14 @@ function ProjectSessionView({ projectId, projectName }: { projectId: string; pro
   const opened = useOpenedSession(projectId)
   const readOnly = useReadOnly()
   const orchestrator = useOrchestratorNode(projectId, readOnly !== null)
-  const nodeId = opened !== null ? opened.nodeId : orchestrator
+  const nodeId = opened !== null ? opened.nodeId : orchestrator.nodeId
 
   if (opened?.external) {
     const { sessionId, agentId } = opened.external
     return <ExternalSessionPanel key={`${opened.nodeId}/${agentId ?? ''}`} projectId={projectId} nodeId={opened.nodeId} sessionId={sessionId} agentId={agentId} blocks={railBlocks} />
   }
   if (nodeId === null && readOnly !== null) return <ReadOnlyOrchestrator projectId={projectId} projectName={projectName} hint={readOnly} />
+  if (nodeId === null && orchestrator.refused !== null) return <OrchestratorRefused reason={orchestrator.refused} onRetry={orchestrator.retry} />
   if (nodeId === null) {
     return (
       <div className="w-session__empty" data-testid="session-view-empty">

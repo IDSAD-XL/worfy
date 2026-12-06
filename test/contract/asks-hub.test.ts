@@ -435,6 +435,50 @@ describe('the records of the hub: «Sent» and Dismiss', () => {
     expect(readdirSync(dataDir(ALPHA))).toEqual(['asks.json'])
   })
 
+  it('asks.answerSent from a window keeps «Sent» (worfy-project-panel ticket 07); a Project kept on this Machine does not exist for a Linked machine', async () => {
+    localOnly = new Set([BETA])
+    state.set(ALPHA, { ...empty(), tickets: [ticket(4)] })
+    state.set(BETA, { ...empty(), tickets: [ticket(4)] })
+    const window = makeWindow(1)
+    expect((await asks(window, ALPHA)).asks.map((ask) => [ask.kind, ask.sent])).toEqual([['ticket', null]])
+
+    expect(await call('asks.answerSent', window, { projectId: ALPHA, epic: 'worfy-memory', num: 4 })).toEqual({ ok: true, value: undefined })
+    await pass(SECOND)
+    expect(window.sent.at(-1)?.asks.map((ask) => [ask.kind, ask.sent])).toEqual([['ticket', { at: T0, state: 'sent' }]])
+
+    const linked = makeWindow('link:machine-b/1')
+    const refused = await call('asks.answerSent', linked, { projectId: BETA, epic: 'worfy-memory', num: 4 })
+    expect(refused.ok).toBe(false)
+    if (!refused.ok) expect(refused.error).toContain(`No Project with id ${BETA}`)
+    const notWaiting = await call('asks.answerSent', window, { projectId: ALPHA, epic: 'worfy-memory', num: 9 })
+    expect(notWaiting.ok).toBe(false)
+    expect(JSON.parse(readFileSync(join(dataDir(ALPHA), 'asks.json'), 'utf8')).ticketAnswers).toHaveLength(1)
+  })
+
+  it("asks.dismissRun from a window keeps the Dismiss (worfy-project-panel ticket 08): the failed Run's Ask goes, and does not come back after a restart of the hub", async () => {
+    localOnly = new Set([BETA])
+    const failed = { ...empty(), autopilot: { last: { id: 'run-7', epic: 'worfy-memory', stop: { reason: 'main-red' as const, at: T0 - HOUR, detail: null } }, cutOff: null, unknownSideEffects: [] } }
+    state.set(ALPHA, failed)
+    state.set(BETA, failed)
+    const window = makeWindow(1)
+    expect((await asks(window, ALPHA)).asks.map((ask) => [ask.kind, ask.id])).toEqual([['run-failed', 'run:run-7:failed']])
+
+    expect(await call('asks.dismissRun', window, { projectId: ALPHA, runId: 'run-7' })).toEqual({ ok: true, value: undefined })
+    await pass(SECOND)
+    expect(window.sent.at(-1)?.asks).toEqual([])
+    expect(JSON.parse(readFileSync(join(dataDir(ALPHA), 'asks.json'), 'utf8')).dismissedRuns).toEqual(['run-7'])
+
+    window.destroy()
+    hub.close()
+    hub = new Hub(sources())
+    expect((await asks(makeWindow(2), ALPHA)).asks).toEqual([])
+
+    const linked = makeWindow('link:machine-b/1')
+    const refused = await call('asks.dismissRun', linked, { projectId: BETA, runId: 'run-7' })
+    expect(refused.ok).toBe(false)
+    if (!refused.ok) expect(refused.error).toContain(`No Project with id ${BETA}`)
+  })
+
   it('refuses an answer to a Ticket that does not wait for the owner', async () => {
     state.set(ALPHA, { ...empty(), tickets: [ticket(5, { waits: 'team' })] })
     await expect(hub.markSent(ALPHA, { epic: 'worfy-memory', num: 5 })).rejects.toThrow('worfy-memory 05 does not wait for your answer')
@@ -453,6 +497,7 @@ describe("the hub's sources (src/main/asks/sources.ts) over stand-in parts of th
     const journalLines = new Set<(event: JournalEvent) => void>()
     const prListeners = new Set<(projectId: string) => void>()
     const autopilotListeners = new Set<(projectId: string) => void>()
+    const nodeListeners = new Set<(projectId: string) => void>()
     const workflow = new Map<string, WorkflowSubscriber>()
     const tickets = new Map<string, Ticket[]>()
     const store = Object.assign(new EventEmitter<{ changed: [projectId: string] }>(), {
@@ -478,6 +523,14 @@ describe("the hub's sources (src/main/asks/sources.ts) over stand-in parts of th
       historyReads: 0,
       acceptance: null as ((state: AcceptanceState) => void) | null,
       acceptanceLeft: 0,
+      /** The views of the Session Nodes (src/main/agent/node-sessions.ts), and the Nodes archived. */
+      views: [] as Record<string, unknown>[],
+      archived: new Set<string>(),
+      /** The live background tasks of the Product Session p1. */
+      tasks: [] as { taskId: string; taskType: string | null; description: string | null }[],
+      nodesChanged: (projectId: string) => {
+        for (const listener of nodeListeners) listener(projectId)
+      },
       session: (sessionId: string, event: object) => {
         for (const sink of sessionEvents) sink(sessionId, event as never)
       },
@@ -496,7 +549,7 @@ describe("the hub's sources (src/main/asks/sources.ts) over stand-in parts of th
         workflow.get(root)?.send({} as never)
       },
       scheduleChanged: (projectId: string) => store.emit('changed', projectId),
-      listeners: () => sessionEvents.size + journalLines.size + prListeners.size + autopilotListeners.size + workflow.size + store.listenerCount('changed'),
+      listeners: () => sessionEvents.size + journalLines.size + prListeners.size + autopilotListeners.size + nodeListeners.size + workflow.size + store.listenerCount('changed'),
       parts: undefined as unknown as Parts,
     }
     const listen =
@@ -511,7 +564,7 @@ describe("the hub's sources (src/main/asks/sources.ts) over stand-in parts of th
       onProjectsChange: () => () => undefined,
       sessions: {
         list: () => h.sessions,
-        find: (id: string) => (id === 's1' ? ({ openRequests: () => h.open } as never) : undefined),
+        find: (id: string) => (id === 's1' ? ({ openRequests: () => h.open } as never) : id === 'p1' ? ({ openRequests: () => [], backgroundTasks: () => h.tasks } as never) : undefined),
         observe: listen(sessionEvents as Set<never>),
       },
       workflow: {
@@ -538,6 +591,11 @@ describe("the hub's sources (src/main/asks/sources.ts) over stand-in parts of th
       onAutopilotChange: listen(autopilotListeners),
       journal: { onLine: listen(journalLines), newest: () => Promise.resolve(null) },
       schedules: store as unknown as Parts['schedules'],
+      nodes: {
+        list: (projectId) => h.views.filter((view) => view.projectId === projectId) as never,
+        archived: (_projectId, nodeId) => h.archived.has(nodeId),
+        onChange: listen(nodeListeners),
+      },
       now: () => Date.now(),
     }
     return h
@@ -701,6 +759,149 @@ describe("the hub's sources (src/main/asks/sources.ts) over stand-in parts of th
     await pass(0)
     expect([h.scheduleReads, h.historyReads]).toEqual([reads + 1, histories + 1])
     expect(window.sent.at(-1)?.asks.map((ask) => ask.title)).toEqual(['Weekly report'])
+  })
+
+  it('a Session Node a restart cut off gives its Resume Ask (Continue) from its view, until its Session starts again (worfy-project-panel ticket 08)', async () => {
+    const h = standIns()
+    const { window } = await start(h)
+    const view = { projectId: ALPHA, nodeId: 'node-r', vendor: 'claude', sessionId: 'r1', sdkSessionId: 'r1', state: 'closed', error: null, cwd: projects[0]!.path, model: null, version: 3 }
+    h.views = [{ ...view, restart: { at: T0 - HOUR, reason: 'Cut off more than an hour before the start' } }]
+    h.nodesChanged(ALPHA)
+    await pass(0)
+    expect(window.sent.at(-1)?.asks.map((ask) => [ask.verb, ask.kind, ask.text, ask.since, ask.target, ask.answerHere])).toEqual([
+      ['Resume', 'session-cut-off', 'Cut off more than an hour before the start', T0 - HOUR, { kind: 'session', sessionId: 'r1' }, true],
+    ])
+
+    // Continue: the Session runs again, its view has no `restart`.
+    await pass(SECOND)
+    h.views = [{ ...view, state: 'busy', version: 4 }]
+    h.sessions.push({ sessionId: 'r1', sdkSessionId: 'r1', cwd: projects[0]!.path, state: 'busy' })
+    h.nodesChanged(ALPHA)
+    await pass(0)
+    expect(window.sent.at(-1)?.asks).toEqual([])
+  })
+
+  it('a Product Session that ended its turn asks for an answer with its topic and its last message; not while its Subagent works, after the owner wrote, or once archived (ticket 08)', async () => {
+    const { mindMapToolUseName } = await import('../../src/shared/product/tools')
+    const h = standIns()
+    h.views = [{ projectId: ALPHA, nodeId: 'node-p', vendor: 'claude', kind: 'product', sessionId: 'p1', sdkSessionId: 'p1', state: 'busy', error: null, cwd: projects[0]!.path, model: null, version: 1 }]
+    h.sessions.push({ sessionId: 'p1', sdkSessionId: 'p1', cwd: projects[0]!.path, state: 'busy' })
+    const { window } = await start(h)
+    // The hub sends no list that did not change: no list yet is no Ask.
+    const answer = () => (window.sent.at(-1)?.asks ?? []).filter((ask) => ask.kind === 'product-session').map((ask) => [ask.verb, ask.text, ask.since, ask.target, ask.answerHere])
+
+    h.session('p1', { type: 'prompt', text: 'Plan the onboarding', at: T0 })
+    h.session('p1', { type: 'tool_use', id: 'tu-1', name: mindMapToolUseName('mind_map_add'), input: { topic: 'onboarding', kind: 'question', text: 'Who signs in first?' }, parentToolUseId: null })
+    h.session('p1', { type: 'tool_result', toolUseId: 'tu-1', content: '{}', isError: false, parentToolUseId: null })
+    // A failed call names no topic; a Subagent's text is not its message.
+    h.session('p1', { type: 'tool_use', id: 'tu-2', name: mindMapToolUseName('mind_map_read'), input: { topic: 'pricing' }, parentToolUseId: null })
+    h.session('p1', { type: 'tool_result', toolUseId: 'tu-2', content: 'no such topic', isError: true, parentToolUseId: null })
+    h.session('p1', { type: 'text', text: 'A Subagent reads the old flow', messageId: 'm-0', parentToolUseId: 'tu-9', synthetic: false })
+    h.session('p1', { type: 'text', text: 'Three questions before the map:\n\n1. Who signs in first?\n2. Which plan is the default?\n3. Is a team account a must?\n4. Anything else?', messageId: 'm-1', parentToolUseId: null, synthetic: false })
+    // Its Subagent in the background still works when the turn ends: no Ask.
+    h.tasks = [{ taskId: 'task-1', taskType: 'local_agent', description: 'Read the old flow' }]
+    h.session('p1', { type: 'result', subtype: 'success', isError: false, error: null, text: null, at: T0 + 5 * SECOND })
+    await pass(SECOND)
+    expect(answer()).toEqual([])
+
+    // Its Subagent done, a background command of its own still runs: no Ask either.
+    h.tasks = [{ taskId: 'task-2', taskType: 'local_bash', description: 'pnpm build' }]
+    h.session('p1', { type: 'background_tasks_changed', tasks: [] })
+    await pass(SECOND)
+    expect(answer()).toEqual([])
+
+    // Done: the Answer comes.
+    h.tasks = []
+    h.session('p1', { type: 'background_tasks_changed', tasks: [] })
+    await pass(SECOND)
+    const asking = ['Answer', 'onboarding: Three questions before the map: 1. Who signs in first? 2. Which plan is the default?', T0 + 5 * SECOND, { kind: 'session', sessionId: 'p1' }, false]
+    expect(answer()).toEqual([asking])
+
+    // The owner writes: it goes.
+    h.session('p1', { type: 'prompt', text: 'The free plan', at: T0 + 60 * SECOND })
+    await pass(SECOND)
+    expect(answer()).toEqual([])
+
+    // The next turn ends with its own answer; then the Node is archived.
+    h.session('p1', { type: 'result', subtype: 'success', isError: false, error: null, text: 'Noted: the free plan.', at: T0 + 90 * SECOND })
+    await pass(SECOND)
+    expect(answer()).toEqual([['Answer', 'onboarding: Noted: the free plan.', T0 + 90 * SECOND, { kind: 'session', sessionId: 'p1' }, false]])
+    h.archived.add('node-p')
+    h.nodesChanged(ALPHA)
+    await pass(SECOND)
+    expect(answer()).toEqual([])
+  })
+
+  it('the text and the end of a turn of a Session that is no Product Session build nothing (ticket 08)', async () => {
+    const h = standIns()
+    const { window } = await start(h)
+    const builds = hub.builds.get(ALPHA)
+    h.session('s1', { type: 'text', text: 'Working on it', messageId: 'm-1', parentToolUseId: null, synthetic: false })
+    h.session('s1', { type: 'result', subtype: 'success', isError: false, error: null, text: 'Done', at: T0 })
+    await pass(2 * SECOND)
+    expect(hub.builds.get(ALPHA)).toBe(builds)
+    expect(window.sent).toEqual([])
+  })
+
+  it("the app's Session Nodes tell the hub only a change of what it reads of a view: a Session's stream of text builds nothing, its state one build; a removed Node tells again (ticket 08)", async () => {
+    const { appAskNodes } = await import('../../src/main/asks/app')
+    const h = standIns()
+    // NodeSessions publishes a view at each event of a Node's Session (src/main/agent/node-sessions.ts setView).
+    const viewListeners = new Set<(view: never) => void>()
+    const layoutListeners = new Set<(change: never) => void>()
+    const listen =
+      <T>(set: Set<T>) =>
+      (listener: T) => {
+        set.add(listener)
+        return () => void set.delete(listener)
+      }
+    h.parts.nodes = appAskNodes({
+      list: (projectId) => h.views.filter((view) => view.projectId === projectId) as never,
+      onView: listen(viewListeners) as never,
+      layout: () => ({ get: () => ({ layout: { nodes: [] } }), onChange: listen(layoutListeners) }) as never,
+    })
+    const publish = (view: object) => {
+      for (const listener of viewListeners) listener(view as never)
+    }
+    const layoutOp = (op: object) => {
+      for (const listener of layoutListeners) listener({ projectId: ALPHA, op } as never)
+    }
+    const { window } = await start(h)
+    expect([viewListeners.size, layoutListeners.size]).toEqual([1, 1])
+    const view = { projectId: ALPHA, nodeId: 'node-s', vendor: 'claude', sessionId: 's2', sdkSessionId: 's2', state: 'busy', error: null, cwd: projects[0]!.path, model: null, version: 1 }
+    publish(view)
+    await pass(2 * SECOND)
+    const builds = hub.builds.get(ALPHA)!
+    const sent = window.sent.length
+
+    // Its text, calls and their results: a view each, only its version grows.
+    for (let version = 2; version <= 30; version += 1) publish({ ...view, version })
+    await pass(2 * SECOND)
+    expect(hub.builds.get(ALPHA)).toBe(builds)
+    expect(window.sent.length).toBe(sent)
+
+    // The turn ends: one build, and the views of the next events build nothing again.
+    publish({ ...view, state: 'idle', version: 31 })
+    publish({ ...view, state: 'idle', version: 32 })
+    await pass(2 * SECOND)
+    expect(hub.builds.get(ALPHA)).toBe(builds + 1)
+
+    // The Node is removed: a Node of its id later tells with its first view.
+    layoutOp({ op: 'remove', id: 'node-s', keep: false })
+    publish({ ...view, state: 'idle', version: 1 })
+    await pass(2 * SECOND)
+    expect(hub.builds.get(ALPHA)).toBe(builds + 2)
+
+    // An archive or a restore tells; the other ops of the layout do not.
+    layoutOp({ op: 'move', id: 'node-s', x: 10, y: 10 })
+    await pass(2 * SECOND)
+    expect(hub.builds.get(ALPHA)).toBe(builds + 2)
+    layoutOp({ op: 'archive', nodes: ['node-s'] })
+    await pass(2 * SECOND)
+    expect(hub.builds.get(ALPHA)).toBe(builds + 3)
+
+    hub.close()
+    expect([viewListeners.size, layoutListeners.size]).toEqual([0, 0])
   })
 
   it('a read with no listener keeps nothing: the next one reads the Schedules again and dates a Session error anew', async () => {

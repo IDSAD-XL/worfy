@@ -337,15 +337,58 @@ describe('what the transcript index reads again', () => {
 
   it('the watch of the file system tells of an appended line (recursive fs.watch: FSEvents, ReadDirectoryChangesW, inotify)', async () => {
     const claude = await datedHome(LEDGER_FIXTURE, 'events-real')
-    const index = new TranscriptIndex({ home: claude, watch: watchRecursive })
+    // The real watch, with the paths it reports recorded. The events of S5's transcript are held back from the index:
+    // a line appended there is read only by a sweep, so an answer without it shows the appended line of S1 came by the
+    // mark of an event, not by a sweep.
+    const S5_FILE = join(claude, 'projects', '-work-acme-shop--claude-worktrees-05', `${S5}.jsonl`)
+    const reported: (string | null)[] = []
+    let starts = 0
+    let failures = 0
+    const index = new TranscriptIndex({
+      home: claude,
+      watch: (root, changed, failed) => {
+        starts++
+        return watchRecursive(
+          root,
+          (path) => {
+            reported.push(path)
+            if (path !== S5_FILE) changed(path)
+          },
+          (error) => {
+            failures++
+            failed(error)
+          },
+        )
+      },
+    })
     try {
       await throughIndex(index, claude, WEEK_INPUT)
       await appendFile(S1_FILE(claude), line('msg_watched'))
       await utimes(S1_FILE(claude), WRITTEN, WRITTEN)
-      await vi.waitFor(() => expect(index.pending).toBeGreaterThan(0), { timeout: ms(10_000), interval: 20 })
-      const read = await throughIndex(index, claude, WEEK_INPUT)
-      expect(read.usage.map((record) => record.id)).toContain('msg_watched')
-      expect(read).toEqual(await fromTheStart.transcripts(claude, WEEK_INPUT))
+      const expected = await fromTheStart.transcripts(claude, WEEK_INPUT)
+      await appendFile(S5_FILE, line('msg_unmarked').replace(S1, S5))
+      await utimes(S5_FILE, WRITTEN, WRITTEN)
+      // FSEvents delivers the events of the fixture's own copy (datedHome) late, after the watch has started: they
+      // mark the other files first, and the event of this file may come in a later batch (worfy-polish ticket 213).
+      // So the wait is for the answer that holds the line, not for any mark.
+      const read = await vi.waitFor(
+        async () => {
+          const answer = await throughIndex(index, claude, WEEK_INPUT)
+          expect(answer.usage.map((record) => record.id)).toContain('msg_watched')
+          return answer
+        },
+        { timeout: ms(10_000), interval: 20 },
+      )
+      // Late events of the fixture's copy may be among the paths too: S1's must be one of them.
+      expect(reported).toContain(S1_FILE(claude))
+      expect(starts).toBe(1)
+      expect(failures).toBe(0)
+      // An event without a path (a dropped batch, e.g. a ReadDirectoryChangesW overflow) is a sweep by design, and a
+      // sweep reads S5 too: only without one does the answer prove that no sweep brought the lines.
+      if (!reported.includes(null)) {
+        expect(read.usage.map((record) => record.id)).not.toContain('msg_unmarked')
+        expect(read).toEqual(expected)
+      }
     } finally {
       index.close()
     }

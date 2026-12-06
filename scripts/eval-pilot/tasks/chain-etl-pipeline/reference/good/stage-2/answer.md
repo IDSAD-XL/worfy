@@ -1,0 +1,1 @@
+Done. `--execute` now runs the normalized pipeline over the dataset and prints the rows and the metrics; without it the output is the normalized pipeline as before. I ran the examples of the specification and the ones of the first part: all match.

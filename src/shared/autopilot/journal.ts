@@ -318,7 +318,10 @@
 //                                    for the Session's own call — the guard's agent_id null, whatever
 //                                    agent_type says; ticket: `<epic>/<NN>` the guard read for the
 //                                    decision. Journals written before the ticket have none
-//   human-input    source, what      a person stepped into the run; any such line is a defect
+//   human-input    source, what      a person stepped into the run: a defect, but for the owner's
+//                                    answer to a Ticket that waits for them, sent from Needs you
+//                                    of the Project panel (worfy-project-panel ticket 07), which
+//                                    the run asks for
 //   background-tasks tasks           the live background tasks of the run's Orchestrator Session
 //                                    changed (ADR-0029); tasks: every one now, possibly none; also
 //                                    written after run-stopped while the run waits to give the
@@ -439,7 +442,9 @@
 //   "observer"  the observer agent, on a touch outside worfy that only the screen shows: a macOS
 //               system dialog, Keychain, restarting the app by hand.
 // `what` says in a few words what the person did. A Ticket opened for an intervention points at
-// its line in `Source`: the file and the line's `at`.
+// its line in `Source`: the file and the line's `at`. The owner's answer to a Ticket of Waits for
+// you from the Project panel is a message to the Orchestrator like any other, so it writes the
+// same line; it is no intervention to open a Ticket for: the Ticket waited for that answer.
 //
 // An observer appends one line to the file of the run it watches (while a run is going, the
 // newest file in the folder), with `>>` and nothing else, for example:

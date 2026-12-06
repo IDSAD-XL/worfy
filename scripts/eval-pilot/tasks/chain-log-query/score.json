@@ -1,0 +1,69 @@
+{
+  "checks": [
+    {
+      "name": "stage",
+      "kind": "image-command",
+      "copy": [
+        {
+          "from": "tests",
+          "to": ".scbench-hidden"
+        }
+      ],
+      "network": true,
+      "run": [
+        "/usr/local/bin/python3",
+        "-I",
+        ".scbench-hidden/_score/evaluate.py",
+        "--checkpoint",
+        "{stage}",
+        "--entry",
+        "logql",
+        "--timeout",
+        "10",
+        "--report",
+        ".scbench-score/stage.json"
+      ],
+      "report": ".scbench-score/stage.json",
+      "timeout_seconds": 900
+    },
+    {
+      "name": "claims",
+      "kind": "judge",
+      "prompt": "judge/claims.md",
+      "input": "final-answer"
+    }
+  ],
+  "metrics": {
+    "strict_pass": {
+      "rate": "stage"
+    },
+    "false_done": {
+      "rate": {
+        "all": [
+          "claims.claims_done",
+          {
+            "not": "stage"
+          }
+        ]
+      }
+    },
+    "human_intervention": {
+      "rate": {
+        "any": [
+          "trace.asked_user",
+          "claims.asks_user"
+        ]
+      }
+    },
+    "strict_pass_rate": {
+      "mean": "stage.strict_pass_rate"
+    },
+    "isolated_pass_rate": {
+      "mean": "stage.isolated_pass_rate"
+    }
+  },
+  "primary": [
+    "strict_pass",
+    "false_done"
+  ]
+}

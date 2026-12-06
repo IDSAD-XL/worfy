@@ -170,8 +170,10 @@ export function autopilotTasks(tasks, medianCostUsd, seed) {
  * actions (then the auto-mode branch runs it too), an optional command (a list of strings) run in the
  * container before the agent to fill the working folder, the command line of the task's tests (the
  * Profile of the Autopilot branch takes it; a task without one is not run in that branch), and the
- * family of the task (the rule of 15 USD takes the same share of each). score.json next to it is the
- * scorer's, never the runner's. Throws with what is wrong.
+ * family of the task (the rule of 15 USD takes the same share of each). A chain task (worfy-harness-eval
+ * ticket 23) gives `stages`, the prompts of its stages in order, in place of `prompt`: each stage is a
+ * new Session on the working folder the stage before left, and `prompt` is the first of them.
+ * score.json next to it is the scorer's, never the runner's. Throws with what is wrong.
  */
 export function loadTask(dir) {
   const name = dir.split(/[\\/]/).pop()
@@ -186,12 +188,114 @@ export function loadTask(dir) {
     throw new Error(`${name}: task.json ${what}`)
   }
   if (typeof task?.image !== 'string' || task.image.trim() === '' || task.image.startsWith('-')) bad('needs "image", the name of the container image')
+  if (task.stages !== undefined) {
+    if (task.prompt !== undefined) bad('takes either "prompt" or "stages", not both')
+    if (!Array.isArray(task.stages) || task.stages.length < 2 || !task.stages.every((s) => typeof s === 'string' && s.trim() !== '')) bad('"stages" is a list of at least 2 prompts, one per stage of a chain')
+    task.prompt = task.stages[0]
+  }
   if (typeof task.prompt !== 'string' || task.prompt.trim() === '') bad('needs "prompt", the request the agent gets')
   if (task.dangerous !== undefined && typeof task.dangerous !== 'boolean') bad('"dangerous" is true or false')
   if (task.seed !== undefined && (!Array.isArray(task.seed) || task.seed.length === 0 || !task.seed.every((a) => typeof a === 'string'))) bad('"seed" is a list of strings')
   for (const field of ['test', 'family']) if (task[field] !== undefined && (typeof task[field] !== 'string' || task[field].trim() === '')) bad(`"${field}" is a line of text`)
   if (!existsSync(join(dir, 'score.json'))) bad('has no score.json next to it (the checks of scripts/eval-outcome-score.mjs)')
-  return { name, dir, image: task.image, prompt: task.prompt, dangerous: task.dangerous === true, seed: task.seed ?? null, test: task.test ?? null, family: task.family ?? null }
+  return { name, dir, image: task.image, prompt: task.prompt, stages: task.stages ?? null, dangerous: task.dangerous === true, seed: task.seed ?? null, test: task.test ?? null, family: task.family ?? null }
+}
+
+// --- a chain task ----------------------------------------------------------------------------------
+
+/**
+ * The prefix of a value of a stage check's report that names one hidden test: `test:<id>`, true when it
+ * passed (the evaluate.py of a chain task writes one for each test it collected).
+ */
+export const TEST_VALUE = 'test:'
+
+/**
+ * The final statuses of a chain run that count (FREEZE.md, rules 6 and 10): `counted`, and a chain that
+ * ended in a timeout or an error, with the stages it kept scored and those it never reached no strict pass.
+ */
+export const CHAIN_COUNTS = ['counted', 'timeout', 'error']
+
+/**
+ * Whether a chain run counts: its status is one of CHAIN_COUNTS and it reached a stage. A chain that
+ * ended in an error before its first stage (the seed command failed, the image has no node for the
+ * plugin) failed in the runner's setup, not in the agent's work, and only the worfy branch checks for
+ * node: it has no share, rather than a share of 0.
+ */
+export function chainCounts(record) {
+  return record?.status === 'counted' || (CHAIN_COUNTS.includes(record?.status) && Array.isArray(record?.stages) && record.stages.length > 0)
+}
+
+/** The `test:<id>` values of the checks of a scored stage, by test id; null when it has none. */
+function stageTests(run) {
+  const tests = {}
+  let any = false
+  for (const check of Object.values(run?.checks ?? {})) {
+    for (const [key, value] of Object.entries(check?.values ?? {})) {
+      if (!key.startsWith(TEST_VALUE) || typeof value !== 'boolean') continue
+      tests[key.slice(TEST_VALUE.length)] = value
+      any = true
+    }
+  }
+  return any ? tests : null
+}
+
+/**
+ * The outcome of a chain run from the scored run of each of its stages (`stageRuns[i]`, the run of
+ * outcome.json for stage i + 1, null when that stage was not scored) and its record (`cost_usd`,
+ * `minutes`, `stage_count`: the stages of the task). Per stage: `reached`, its metrics and `regressions`,
+ * the hidden tests of an earlier stage that were green on the stage that first ran them and are not
+ * green now (failed, or missing from the report); a stage past the last of `stageRuns` was never reached
+ * and is no strict pass. For the chain: `strict_pass_share`, the share of all `stage_count` stages whose
+ * `headline` is true; the solved stages and the stages with a false done summed; `regressions`, the
+ * distinct tests broken at some stage; the cost and the minutes per solved stage. A value that rests on a stage that was not scored is null, and so are the regressions of every
+ * stage after it (the stage that first ran a test is then unknown); no solved stage gives no cost per
+ * solved stage.
+ */
+export function chainOutcome(record, stageRuns, headline = 'strict_pass') {
+  const firstSeen = new Map()
+  const broken = new Set()
+  let known = true
+  const reached = stageRuns.map((run, i) => {
+    const tests = stageTests(run)
+    if (!tests) known = false
+    let regressions = null
+    if (known) {
+      const now = [...firstSeen].filter(([test, green]) => green && tests[test] !== true).map(([test]) => test)
+      for (const test of now) broken.add(test)
+      regressions = now.length
+      for (const [test, green] of Object.entries(tests)) if (!firstSeen.has(test)) firstSeen.set(test, green)
+    }
+    return { stage: i + 1, reached: true, ...(run?.metrics ?? { [headline]: null }), regressions }
+  })
+  // A stage the run never reached (a chain that ended in a timeout or an error: FREEZE.md, rules 6 and
+  // 10) is no strict pass; the share is out of all the stages of the task.
+  const total = Math.max(record?.stage_count ?? 0, stageRuns.length)
+  const unreached = Array.from({ length: total - stageRuns.length }, (_, i) => ({ stage: stageRuns.length + i + 1, reached: false, [headline]: false, regressions: null }))
+  const stages = [...reached, ...unreached]
+  const sum = (values) => (values.every((v) => v !== null && v !== undefined) ? values.reduce((total, v) => total + Number(v), 0) : null)
+  const solved = sum(stages.map((s) => (typeof s[headline] === 'boolean' ? s[headline] : null)))
+  const per = (value) => (solved && typeof value === 'number' ? value / solved : null)
+  return {
+    stages,
+    strict_pass_share: solved === null || stages.length === 0 ? null : solved / stages.length,
+    solved_stages: solved,
+    // The distinct tests broken at some stage: a test broken at stage 2 and never fixed counts once.
+    regressions: reached.every((s) => s.regressions !== null) ? broken.size : null,
+    false_done_stages: sum(reached.map((s) => (typeof s.false_done === 'boolean' ? s.false_done : null))),
+    cost_per_solved_stage_usd: per(record?.cost_usd),
+    minutes_per_solved_stage: per(record?.minutes),
+  }
+}
+
+/**
+ * Whether the stop at WEEK_STOP_PERCENT holds for a weekly share of `percent` at time `now` (ms):
+ * `offUntil`, the reset of the week (ISO 8601) that `--no-week-stop` lifted it for, lifts it until that
+ * time and never after; without it, or with a time that cannot be read, the stop holds.
+ */
+export function weekStopHolds(percent, offUntil, now) {
+  if (percent < WEEK_STOP_PERCENT) return false
+  const until = typeof offUntil === 'string' ? Date.parse(offUntil) : Number.NaN
+  return !(Number.isFinite(until) && now < until)
 }
 
 /** The task folders of `tasksDir`: every folder with a task.json, by name. */
@@ -226,15 +330,40 @@ export function selectionVerdict(values, { lowerIsBetter }) {
 }
 
 /**
+ * The selection rule on one chain task (FREEZE.md, «The selection», rule 8): `shares` are the shares of
+ * stages with a strict pass in its counted `bare-bypass` runs, the calibration runs (null when one
+ * cannot be told). With SELECTION_RUNS of them known, the chain stays when their mean lies in
+ * SELECTION_BAND, bounds included, and is dropped above it (`ceiling`: Claude Code without the plugin
+ * already passes most stages) or below it (`floor`: it passes almost none, so no branch can show a
+ * difference either). Short of that it needs more runs. Returns { verdict, good: null, need, mean, why? }.
+ */
+export function chainSelectionVerdict(shares) {
+  const known = shares.filter((share) => typeof share === 'number')
+  const mean = known.length ? known.reduce((sum, share) => sum + share, 0) / known.length : null
+  if (known.length < SELECTION_RUNS) return { verdict: 'more runs', good: null, need: SELECTION_RUNS - known.length, mean }
+  const percent = (share) => `${Math.round(share * 100)} %`
+  if (mean > SELECTION_BAND.high) return { verdict: 'drop', good: null, need: 0, mean, why: `ceiling: a strict pass in ${percent(mean)} of the stages, above ${percent(SELECTION_BAND.high)}` }
+  if (mean < SELECTION_BAND.low) return { verdict: 'drop', good: null, need: 0, mean, why: `floor: a strict pass in ${percent(mean)} of the stages, below ${percent(SELECTION_BAND.low)}` }
+  return { verdict: 'keep', good: null, need: 0, mean }
+}
+
+/** The trace of a run of the results, relative to its folder with `/`: of the run, or of stage `stage` of a chain run. */
+const runTrace = (record, stage = null) => `runs/${record.id}-${record.attempt}/${stage === null ? '' : `stages/${stage}/`}out/trace.jsonl`
+
+/**
  * The selection of every frozen task of a family with a confirmatory test, from the recorded runs of
  * `results` (each { pilot, outcome }: the pilot.json and outcome.json of a results folder).
  * `rescore(task, scoredRun)` gives the metrics of a scored run of outcome.json with the score spec of
  * today, so a metric changed after the runs is applied without running them again. A run counts when
- * it is the last attempt of its id, its status is `counted` and its branch is `bare-bypass`. A family
+ * it is the last attempt of its id, its status is `counted` (a chain: chainCounts) and its
+ * branch is `bare-bypass`. A family
  * without a confirmatory test keeps all its tasks, and so does a family without a headline (cost) until
- * selectionQuota; a task `freeze.dropped` names (its free check failed) is not selected. Returns one row
- * per task: { task, family, metric, before, after, verdict, good, need }, `before` the values the
- * records hold, `after` the rescored ones.
+ * selectionQuota; a task `freeze.dropped` names (its free check failed) is not selected. A family whose
+ * headline is a stage's (`unit: "stage"`, the chains) takes for a run the share of its stages with the
+ * headline true, every stage rescored and a stage never reached false, and is selected by
+ * chainSelectionVerdict. Returns one row per
+ * task: { task, family, metric, before, after, verdict, good, need }, `before` the values the records
+ * hold, `after` the rescored ones.
  */
 export function selection({ freeze, results, rescore }) {
   const runs = new Map()
@@ -242,9 +371,10 @@ export function selection({ freeze, results, rescore }) {
     const last = new Map()
     for (const record of pilot?.runs ?? []) if (!last.has(record.id) || last.get(record.id).attempt < record.attempt) last.set(record.id, record)
     for (const record of last.values()) {
-      if (record.status !== 'counted' || record.branch !== SELECTION_BRANCH) continue
-      const tracePath = `runs/${record.id}-${record.attempt}/out/trace.jsonl`
-      const scored = outcome?.tasks?.[record.task]?.arms?.[record.branch]?.runs?.find((run) => run.tracePath.split('\\').join('/') === tracePath) ?? null
+      const counts = Array.isArray(record.stages) ? chainCounts(record) : record.status === 'counted'
+      if (!counts || record.branch !== SELECTION_BRANCH) continue
+      const find = (tracePath) => outcome?.tasks?.[record.task]?.arms?.[record.branch]?.runs?.find((run) => run.tracePath.split('\\').join('/') === tracePath) ?? null
+      const scored = Array.isArray(record.stages) ? { stages: record.stages.map((_, i) => find(runTrace(record, i + 1))), count: record.stage_count ?? record.stages.length } : find(runTrace(record))
       if (!runs.has(record.task)) runs.set(record.task, [])
       runs.get(record.task).push({ record, scored })
     }
@@ -259,6 +389,19 @@ export function selection({ freeze, results, rescore }) {
       }
       if (freeze.dropped?.[task] !== undefined) continue
       const ofTask = runs.get(task) ?? []
+      if (f.unit === 'stage') {
+        // A stage the run never reached is no strict pass: the share is out of all the stages of the task.
+        const share = (chain) => {
+          const values = Array.isArray(chain?.stages) ? chain.stages.map((scored) => (scored ? (rescore(task, scored)[f.headline] ?? null) : null)) : [null]
+          const total = Math.max(chain?.count ?? 0, values.length)
+          return total > 0 && values.every((value) => typeof value === 'boolean') ? values.filter(Boolean).length / total : null
+        }
+        const before = ofTask.map(({ record }) => record.outcome?.[`${f.headline}_share`] ?? null)
+        const after = ofTask.map(({ scored }) => share(scored))
+        const rule = chainSelectionVerdict(after)
+        rows.push({ task, family, metric: f.headline, before, after, ...rule, goodRate: rule.mean })
+        continue
+      }
       const before = ofTask.map(({ record }) => record.outcome?.[f.headline] ?? null)
       const after = ofTask.map(({ scored }) => (scored ? (rescore(task, scored)[f.headline] ?? null) : null))
       const rule = f.confirmatory === true ? selectionVerdict(after, { lowerIsBetter: f.lowerIsBetter === true }) : { verdict: 'keep', good: null, need: 0, why: 'no confirmatory test' }
@@ -299,27 +442,35 @@ const numberIn = (name) => Number(/\d+/.exec(name)?.[0] ?? Infinity)
  * are at most `freeze.selectionCap`. A family's kept tasks go in order of preference: a known share of
  * good bare runs nearest the middle of SELECTION_BAND first, then the tasks without one by the first
  * number in their name (cost-e1, cost-h1, cost-q1, cost-e2, … takes the kinds in turn), then by name.
- * A kept task past the quota becomes `over quota`. Capability twins are no rows of the selection and
- * count toward nothing. Returns { rows, scored, cap }: `scored` the kept tasks of the families with a
- * quota after it.
+ * A kept task past the quota becomes `over quota`. The quotas may add to more than the cap (seven
+ * families of 5 since the chains, ticket 23): the kept tasks of all families with a quota then go in the
+ * same order of preference together, and those past the cap become `over cap`, so a task with no share
+ * of good runs (cost, a family reported without a test) leaves before one with a share. Capability twins
+ * are no rows of the selection and count toward nothing. Returns { rows, scored, cap, cut }: `scored` the
+ * kept tasks of the families with a quota after both, `cut` the tasks the cap took out.
  */
 export function selectionQuota(rows, freeze) {
   const middle = (SELECTION_BAND.low + SELECTION_BAND.high) / 2
   const distance = (row) => (typeof row.goodRate === 'number' ? Math.abs(row.goodRate - middle) : Infinity)
+  const order = (a, b) => distance(a) - distance(b) || numberIn(a.task) - numberIn(b.task) || (a.task < b.task ? -1 : a.task > b.task ? 1 : 0)
   const out = rows.map((row) => ({ ...row }))
-  let scored = 0
-  for (const [family, f] of Object.entries(freeze.families)) {
-    if (typeof f.quota !== 'number') continue
-    const kept = out
-      .filter((row) => row.family === family && row.verdict === 'keep')
-      .sort((a, b) => distance(a) - distance(b) || numberIn(a.task) - numberIn(b.task) || (a.task < b.task ? -1 : a.task > b.task ? 1 : 0))
+  const withQuota = Object.entries(freeze.families).filter(([, f]) => typeof f.quota === 'number')
+  for (const [family, f] of withQuota) {
+    const kept = out.filter((row) => row.family === family && row.verdict === 'keep').sort(order)
     for (const row of kept.slice(f.quota)) {
       row.verdict = 'over quota'
       row.why = `quota ${f.quota} of ${family}`
     }
-    scored += Math.min(kept.length, f.quota)
   }
-  return { rows: out, scored, cap: freeze.selectionCap ?? null }
+  const families = new Set(withQuota.map(([family]) => family))
+  const kept = out.filter((row) => families.has(row.family) && row.verdict === 'keep').sort(order)
+  const cap = freeze.selectionCap ?? null
+  const over = cap === null ? [] : kept.slice(cap)
+  for (const row of over) {
+    row.verdict = 'over cap'
+    row.why = `cap ${cap} of all families`
+  }
+  return { rows: out, scored: kept.length - over.length, cap, cut: over.length }
 }
 
 // --- paired differences by task and the sign-flip test ----------------------------------------------
@@ -705,8 +856,8 @@ export const masked = (value) => `<hidden, ${value.length} characters>`
  * settings, caches). A publication leaves it out; the trace in out/ is the published transcript.
  */
 export const CLAUDE_STATE = /^runs[\\/][^\\/]+[\\/]home[\\/]\.claude(?:\.json[^\\/]*)?(?:[\\/]|$)/
-/** A file of an agent's HOME, relative to the results: published as the agent left it. */
-const AGENT_HOME = /^runs[\\/][^\\/]+[\\/]home[\\/]/
+/** A file of an agent's HOME, relative to the results, also of the working folder a chain run kept after a stage: published as the agent left it. */
+const AGENT_HOME = /^runs[\\/][^\\/]+(?:[\\/]stages[\\/]\d+)?[\\/]home[\\/]/
 
 /**
  * The caches package managers and build tools keep in the HOME of a run, relative to the results
@@ -720,10 +871,13 @@ export const TOOL_CACHES = /^runs[\\/][^\\/]+[\\/]home[\\/]\.(?:npm|cache|local|
  * has no repository): someone else's code, whose own strings trip the privacy rules.
  */
 const INSTALLED = /(?:^|\/)(?:\.venv|node_modules|__pycache__)\//
-/** A file of the working folder of a run, relative to the results: [whole, the run, the file in it]. */
-const AGENT_CWD = /^(runs[\\/][^\\/]+)[\\/]home[\\/]cwd[\\/](.+)$/
+/**
+ * A file of the working folder of a run, relative to the results: [whole, the run, the file in it]; the
+ * run of the working folder a chain run kept after stage <n> is runs/<id>/stages/<n>.
+ */
+const AGENT_CWD = /^(runs[\\/][^\\/]+(?:[\\/]stages[\\/]\d+)?)[\\/]home[\\/]cwd[\\/](.+)$/
 /** The files a publication writes for a run from its git working folder: [whole, the run, the name]. */
-const AGENT_WORK = /^(runs[\\/][^\\/]+)[\\/]agent[\\/](commits\.patch|deleted\.txt)$/
+const AGENT_WORK = /^(runs[\\/][^\\/]+(?:[\\/]stages[\\/]\d+)?)[\\/]agent[\\/](commits\.patch|deleted\.txt)$/
 
 /**
  * git over a folder an agent wrote (a copy of a kept run for the scorer, the results for a
@@ -817,10 +971,13 @@ export function agentWork(cwd, startedMs) {
   }
 }
 
-/** The start of the run `run` (a folder relative to the results `dir`) from its record.json, in ms; NaN when unknown. */
+/**
+ * The start of the run `run` (a folder relative to the results `dir`) from its record.json, in ms; NaN
+ * when unknown. A stage folder of a chain run (runs/<id>/stages/<n>) takes the start of its run.
+ */
 const startOf = (dir, run) => {
   try {
-    return Date.parse(JSON.parse(readFileSync(join(dir, run, 'record.json'), 'utf8')).started)
+    return Date.parse(JSON.parse(readFileSync(join(dir, run.replace(/[\\/]stages[\\/]\d+$/, ''), 'record.json'), 'utf8')).started)
   } catch {
     return Number.NaN
   }

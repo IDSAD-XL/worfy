@@ -14,6 +14,11 @@
 //   (localAgentIndex: tests, a reader made without the app's worker) every question lists and states anew.
 // - An answer has a version: it changes when a record the answer is made of changed (gen) or a folder's names did. A
 //   question that names the version it has gets no answer back, so nothing is copied or sent.
+// - A Subagent tree is made of the same objects while their files did not change: a Subagent's file is made again only
+//   when one of its records changed, and a tree whose signals and files are all the ones before keeps its version. A
+//   question that names the version before the current one gets a patch: what changed, and the place in its own copy
+//   of everything else (worfy-polish ticket 216). A Session of thousands of Subagents with one of them writing sends
+//   that one, and the main side copies, cuts and compares nothing else (KnownTrees; src/main/ipc/claude-home.ts).
 // - A long read gives the event loop back every SLICE_MS (setImmediate): the read in this thread, where no worker
 //   runs, never holds the main thread for long.
 //
@@ -24,6 +29,7 @@ import { dirname, join } from 'node:path'
 import type { AgentSignals } from '../../../shared/binding/resolve'
 import { emptySignalState, extendSignals, type SignalState } from '../../../shared/binding/signals'
 import { lastPathSegment } from '../../../shared/paths'
+import { patched, patchOf, type ArrayPatch } from '../../../shared/push'
 import {
   emptySubagentFile,
   extendSubagentFile,
@@ -80,9 +86,27 @@ export interface Versioned<T> {
   answer: T | null
 }
 
+// The same patch of an array serves the worker's answers to main and main's pushes to a window (src/shared/push.ts).
+export { patched, patchOf, type ArrayPatch }
+
+/** What changed in a Subagent tree since the version `since`, the one the question named. */
+export interface SubagentTreePatch {
+  since: string
+  signals: ArrayPatch<SubagentSignal>
+  files: ArrayPatch<SubagentFile>
+}
+
+/**
+ * A Subagent tree and its version: the whole tree (`answer`); or, for a question that named the version before the
+ * current one, no tree and its `patch`; or neither, when the question named the current version.
+ */
+export interface VersionedTree extends Versioned<SubagentTree> {
+  patch?: SubagentTreePatch
+}
+
 /** What the main process asks of Subagents and Bindings: the transcript index's port, or localAgentIndex. */
 export interface AgentIndexPort {
-  subagents(path: string, known: string | null): Promise<Versioned<SubagentTree>>
+  subagents(path: string, known: string | null): Promise<VersionedTree>
   bindingSignals(path: string, known: string | null): Promise<Versioned<SessionSignals>>
   /** The Binding signals of one transcript; the empty signals while it does not exist. */
   bindingFile(path: string, subagent: boolean): Promise<AgentSignals>
@@ -179,6 +203,12 @@ export class AgentFiles {
   private readonly metas = new Map<string, MetaRecord>()
   private readonly listings = new Map<string, Listing>()
   private readonly answers = new Map<string, { fingerprint: string; version: string; answer: unknown }>()
+  /** The Subagent trees, by Session: the current one, and the one before it that a patch is made against. */
+  private readonly trees = new Map<string, KeptTree>()
+  /** What was made of records, by what it is (`once`): kept while the key — the gens of its records — holds. */
+  private readonly made = new Map<string, { key: string; value: unknown }>()
+  /** A Subagent's file as an agent of a workflow run, by its file: kept while the run's journal holds. */
+  private readonly inRuns = new WeakMap<SubagentFile, { gen: number; runId: string; file: SubagentFile }>()
   /** Tells the versions of this instance from those of another (a worker started again). */
   private readonly epoch = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`
   private gen = 0
@@ -197,7 +227,7 @@ export class AgentFiles {
   }
 
   /** The Subagent tree's part of the Session whose transcript is at `path`; no answer when `known` is current. */
-  async subagents(path: string, known: string | null): Promise<Versioned<SubagentTree>> {
+  async subagents(path: string, known: string | null): Promise<VersionedTree> {
     this.fs.begin?.()
     const slice = slicer()
     const folder = subagentsFolder(path)
@@ -209,7 +239,7 @@ export class AgentFiles {
     const runIds = runs.names.filter((name) => WORKFLOW_RUN_ID.test(name)).sort().slice(0, MAX_WORKFLOW_RUNS)
     const ofRuns: (() => SubagentFile[])[] = []
     for (const runId of runIds) ofRuns.push(await this.runFiles(join(folder, WORKFLOWS, runId), runId, used, slice))
-    return this.versioned(`tree\0${path}`, used, known, () => ({ signals: thread.signals.slice(), files: [...own.map((file) => file()).flat(), ...ofRuns.flatMap((run) => run())] }))
+    return this.versionedTree(path, used, known, () => ({ signals: thread.signals.slice(), files: [...own.map((file) => file()).flat(), ...ofRuns.flatMap((run) => run())] }))
   }
 
   /** The Binding signals of the Session whose transcript is at `path` and of its Subagents; no answer when `known` is current. */
@@ -248,16 +278,44 @@ export class AgentFiles {
 
   /** The answer of `key` made of `used`: the one kept while none of them changed, a new version otherwise. */
   private versioned<T>(key: string, used: readonly Kept[], known: string | null, make: () => T): Versioned<T> {
-    let newest = 0
-    for (const record of used) newest = Math.max(newest, record.gen)
-    // The records are listed in the order of the folders' names: their number and the newest of them change with any change.
-    const fingerprint = `${used.length}:${newest}`
+    const fingerprint = fingerprintOf(used)
     let kept = this.answers.get(key)
     if (kept === undefined || kept.fingerprint !== fingerprint) {
       kept = { fingerprint, version: `${this.epoch}.${++this.versions}`, answer: make() }
       this.answers.set(key, kept)
     }
     return { version: kept.version, answer: kept.version === known ? null : (kept.answer as T) }
+  }
+
+  /**
+   * The Subagent tree of the Session at `path` made of `used`: the one kept while none of them changed, and while every
+   * signal and file of a new one is the same object as before; a new version otherwise. A question that names the
+   * version before gets the patch against it.
+   */
+  private versionedTree(path: string, used: readonly Kept[], known: string | null, make: () => SubagentTree): VersionedTree {
+    const fingerprint = fingerprintOf(used)
+    let kept = this.trees.get(path)
+    if (kept === undefined || kept.fingerprint !== fingerprint) {
+      const tree = make()
+      if (kept !== undefined && sameItems(kept.tree.signals, tree.signals) && sameItems(kept.tree.files, tree.files)) kept = { ...kept, fingerprint }
+      else kept = { fingerprint, version: `${this.epoch}.${++this.versions}`, tree, before: kept === undefined ? null : { version: kept.version, tree: kept.tree } }
+      this.trees.set(path, kept)
+    }
+    const { version, tree, before } = kept
+    if (version === known) return { version, answer: null }
+    if (before !== null && before.version === known) {
+      return { version, answer: null, patch: { since: known, signals: patchOf(before.tree.signals, tree.signals), files: patchOf(before.tree.files, tree.files) } }
+    }
+    return { version, answer: tree }
+  }
+
+  /** What `make` makes, kept by `id` while `key` holds: the same object, not a new one, for records that did not change. */
+  private once<T>(id: string, key: string, make: () => T): T {
+    const kept = this.made.get(id)
+    if (kept !== undefined && kept.key === key) return kept.value as T
+    const value = make()
+    this.made.set(id, { key, value })
+    return value
   }
 
   /** The names of `dir`, kept; a change of them is a change of the listing. */
@@ -302,14 +360,17 @@ export class AgentFiles {
       if (meta !== null) used.push(meta)
       if (transcript !== null) used.push(transcript)
     }
-    return read.map(({ agentId, meta, transcript }) => () => {
-      const hasMeta = meta !== null && isFile(meta)
-      if (transcript === null || !isFile(transcript)) return hasMeta ? [emptySubagentFile(agentId, meta.meta)] : []
-      const file: SubagentFile = { ...transcript.file, meta: emptySubagentFile(agentId, hasMeta ? meta.meta : null).meta }
-      // When it last changed — the later of its mtime and its last record's time — tells a quiet Subagent (worfy-stuck-agents ticket 04).
-      const changedAt = Math.max(Math.floor(transcript.stamp!.mtimeMs), file.lastAt ?? Number.NEGATIVE_INFINITY)
-      return [Number.isFinite(changedAt) ? { ...file, changedAt } : file]
-    })
+    // Made again only when its meta or its transcript changed: the gens of both records are the key.
+    return read.map(({ agentId, meta, transcript }) => () =>
+      this.once(`${folder}\0${agentId}`, `${meta?.gen ?? '-'}:${transcript?.gen ?? '-'}`, () => {
+        const hasMeta = meta !== null && isFile(meta)
+        if (transcript === null || !isFile(transcript)) return hasMeta ? [emptySubagentFile(agentId, meta.meta)] : []
+        const file: SubagentFile = { ...transcript.file, meta: emptySubagentFile(agentId, hasMeta ? meta.meta : null).meta }
+        // When it last changed — the later of its mtime and its last record's time — tells a quiet Subagent (worfy-stuck-agents ticket 04).
+        const changedAt = Math.max(Math.floor(transcript.stamp!.mtimeMs), file.lastAt ?? Number.NEGATIVE_INFINITY)
+        return [Number.isFinite(changedAt) ? { ...file, changedAt } : file]
+      }),
+    )
   }
 
   /** The agents of one workflow run: their files, and the run's journal (an agent it names may have no file yet). */
@@ -320,8 +381,17 @@ export class AgentFiles {
     return () => {
       const made = files.flatMap((file) => file())
       const seen = new Set(made.map((file) => file.agentId))
-      for (const agentId of journal.agents.keys()) if (!seen.has(agentId) && AGENT_ID.test(agentId)) made.push(emptySubagentFile(agentId, null))
-      return made.map((file) => workflowAgentFile(file, runId, journal.agents.get(file.agentId)))
+      for (const agentId of journal.agents.keys()) {
+        if (!seen.has(agentId) && AGENT_ID.test(agentId)) made.push(this.once(`${dir}\0${agentId}\0journal`, String(journal.gen), () => emptySubagentFile(agentId, null)))
+      }
+      return made.map((file) => {
+        // The same file in the same run with the journal as it was: the agent it made before.
+        const kept = this.inRuns.get(file)
+        if (kept !== undefined && kept.gen === journal.gen && kept.runId === runId) return kept.file
+        const inRun = workflowAgentFile(file, runId, journal.agents.get(file.agentId))
+        this.inRuns.set(file, { gen: journal.gen, runId, file: inRun })
+        return inRun
+      })
     }
   }
 
@@ -458,6 +528,23 @@ export class AgentFiles {
   }
 }
 
+/** A Subagent tree kept by AgentFiles, with the one before it. */
+interface KeptTree {
+  fingerprint: string
+  version: string
+  tree: SubagentTree
+  before: { version: string; tree: SubagentTree } | null
+}
+
+/** What changes with any change of the records `used`: they are listed in the order of the folders' names, so their number and the newest gen. */
+function fingerprintOf(used: readonly Kept[]): string {
+  let newest = 0
+  for (const record of used) newest = Math.max(newest, record.gen)
+  return `${used.length}:${newest}`
+}
+
+const sameItems = <T>(a: readonly T[], b: readonly T[]): boolean => a.length === b.length && a.every((item, n) => item === b[n])
+
 /** The folder of the Subagents of the Session whose transcript is at `path`. */
 const subagentsFolder = (path: string): string => join(dirname(path), transcriptSessionId(path), 'subagents')
 
@@ -483,6 +570,40 @@ export function lazyAgentIndex(load: () => Promise<AgentIndexPort>): AgentIndexP
     bindingSignals: async (path, known) => (await get()).bindingSignals(path, known),
     bindingFile: async (path, subagent) => (await get()).bindingFile(path, subagent),
   }
+}
+
+/**
+ * The Subagent trees as the asker keeps them (worfy-polish ticket 216): the one it has while the version holds, and one
+ * made of a patch — its own signals and files where the patch names them, so a Subagent that did not change is the
+ * same object, not a copy. A patch against another version, or one that names no item of it, is not taken: the whole
+ * tree is asked for.
+ */
+export class KnownTrees {
+  private readonly known = new Map<string, { version: string; tree: SubagentTree }>()
+
+  async get(key: string, ask: (known: string | null) => Promise<VersionedTree>): Promise<SubagentTree> {
+    const known = this.known.get(key)
+    let reply = await ask(known?.version ?? null)
+    let tree = treeOf(reply, known)
+    if (tree === null) {
+      reply = await ask(null)
+      tree = reply.answer
+      if (tree === null) throw new Error('the transcript index gave no Subagent tree to a question that named no version')
+    }
+    if (tree !== known?.tree) this.known.set(key, { version: reply.version, tree })
+    return tree
+  }
+}
+
+/** The tree a reply gives the asker that has `known`; null when it gives none it can make. */
+function treeOf(reply: VersionedTree, known: { version: string; tree: SubagentTree } | undefined): SubagentTree | null {
+  if (reply.answer !== null) return reply.answer
+  if (known === undefined) return null
+  if (reply.patch === undefined) return reply.version === known.version ? known.tree : null
+  if (reply.patch.since !== known.version) return null
+  const signals = patched(known.tree.signals, reply.patch.signals)
+  const files = patched(known.tree.files, reply.patch.files)
+  return signals === null || files === null ? null : { signals, files }
 }
 
 /**

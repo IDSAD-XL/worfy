@@ -1,0 +1,1045 @@
+diff --git a/etl_pipeline.py b/etl_pipeline.py
+index 9ca162c..dbd6a80 100755
+--- a/etl_pipeline.py
++++ b/etl_pipeline.py
+@@ -6,6 +6,7 @@
+ from __future__ import annotations
+ 
+ import argparse
++import copy
+ import json
+ import sys
+ from typing import Any
+@@ -35,11 +36,13 @@ def main(argv: list[str] | None = None) -> int:
+         _emit_error(error)
+         return 1
+ 
++    plan_steps = normalized.get("steps", [])
++
+     if args.execute:
+         dataset = payload.get("dataset", [])
+         try:
+             data, metrics = execute_pipeline(
+-                normalized["steps"],
++                plan_steps,
+                 dataset,
+                 normalized.get("defs", {}),
+             )
+@@ -50,15 +53,14 @@ def main(argv: list[str] | None = None) -> int:
+     else:
+         dataset = payload.get("dataset", [])
+         try:
+-            execute_pipeline(
+-                normalized["steps"],
+-                dataset,
+-                normalized.get("defs", {}),
+-            )
++            execute_pipeline(plan_steps, dataset, normalized.get("defs", {}))
+         except ETLError as error:
+             _emit_error(error)
+             return 1
+-        response = {"status": "ok", "normalized": normalized}
++        response = {
++            "status": "ok",
++            "normalized": _public_normalized(normalized),
++        }
+ 
+     sys.stdout.write(json.dumps(response, separators=(",", ":")))
+     sys.stdout.flush()
+@@ -78,6 +80,21 @@ def _parse_args(argv: list[str] | None) -> argparse.Namespace:
+     return parser.parse_args(argv)
+ 
+ 
++def _public_normalized(normalized: dict) -> dict:
++    return {
++        "steps": [_public_step(step) for step in normalized.get("steps", [])]
++    }
++
++
++def _public_step(step: dict) -> dict:
++    clean: dict = {}
++    for key, value in step.items():
++        if key.startswith("_"):
++            continue
++        clean[key] = copy.deepcopy(value)
++    return clean
++
++
+ def _emit_error(error: ETLError) -> None:
+     sys.stdout.write(json.dumps(error.to_dict(), separators=(",", ":")))
+     sys.stdout.flush()
+diff --git a/etl_pipeline_core/executor.py b/etl_pipeline_core/executor.py
+index 6dad8cb..0c54e7b 100644
+--- a/etl_pipeline_core/executor.py
++++ b/etl_pipeline_core/executor.py
+@@ -10,7 +10,7 @@ from typing import Any
+ 
+ from .errors import ETLError
+ from .expression import ExpressionError, Node, compile_expression
+-from .path_utils import make_steps_path_builder
++from .path_utils import extend_path, make_steps_path_builder
+ from .validator import normalize_steps
+ 
+ PathBuilder = Callable[..., str]
+@@ -100,47 +100,40 @@ def _execute_steps(
+ ) -> list[dict[str, Any]]:
+     current_rows = rows
+     for index, step in enumerate(steps):
++        base_path = step.get("_path") or path_builder(index)
++        step_params = step.get("_params", params)
+         op = step["op"]
+         if op == "select":
+-            current_rows = _execute_select(
+-                step, current_rows, index, path_builder
+-            )
++            current_rows = _execute_select(step, current_rows, base_path)
+         elif op == "filter":
+             current_rows = _execute_filter(
+-                step, current_rows, index, path_builder, params
++                step, current_rows, base_path, step_params
+             )
+         elif op == "map":
+             current_rows = _execute_map(
+-                step, current_rows, index, path_builder, params
++                step, current_rows, base_path, step_params
+             )
+         elif op == "rename":
+-            current_rows = _execute_rename(
+-                step, current_rows, index, path_builder
+-            )
++            current_rows = _execute_rename(step, current_rows, base_path)
+         elif op == "limit":
+             current_rows = _execute_limit(step, current_rows)
+         elif op == "branch":
+             current_rows = _execute_branch(
+-                step, current_rows, index, path_builder, context, params
++                step, current_rows, base_path, context, step_params
+             )
+         elif op == "call":
+-            current_rows = _execute_call(
+-                step, current_rows, index, path_builder, context
+-            )
++            current_rows = _execute_call(step, current_rows, base_path, context)
+         else:  # pragma: no cover - validated earlier
+             raise ETLError(
+                 "EXECUTION_FAILED",
+                 f"unsupported op '{op}'",
+-                path_builder(index, "op"),
++                extend_path(base_path, "op"),
+             )
+     return current_rows
+ 
+ 
+ def _execute_select(
+-    step: dict[str, Any],
+-    rows: list[dict[str, Any]],
+-    index: int,
+-    path_builder: PathBuilder,
++    step: dict[str, Any], rows: list[dict[str, Any]], base_path: str
+ ) -> list[dict[str, Any]]:
+     columns = step["columns"]
+     projected: list[dict[str, Any]] = []
+@@ -151,7 +144,7 @@ def _execute_select(
+                 raise ETLError(
+                     "MISSING_COLUMN",
+                     f"column '{column}' not found in row",
+-                    path_builder(index, "columns", col_index),
++                    extend_path(base_path, "columns", col_index),
+                 )
+             new_row[column] = row[column]
+         projected.append(new_row)
+@@ -172,12 +165,11 @@ def _compile_expression_with_path(expression: str, path: str) -> Node:
+ def _execute_filter(
+     step: dict[str, Any],
+     rows: list[dict[str, Any]],
+-    index: int,
+-    path_builder: PathBuilder,
++    base_path: str,
+     params: dict[str, Any],
+ ) -> list[dict[str, Any]]:
+     expression = _compile_expression_with_path(
+-        step["where"], path_builder(index, "where")
++        step["where"], extend_path(base_path, "where")
+     )
+     result = []
+     for row in rows:
+@@ -190,12 +182,11 @@ def _execute_filter(
+ def _execute_map(
+     step: dict[str, Any],
+     rows: list[dict[str, Any]],
+-    index: int,
+-    path_builder: PathBuilder,
++    base_path: str,
+     params: dict[str, Any],
+ ) -> list[dict[str, Any]]:
+     expression = _compile_expression_with_path(
+-        step["expr"], path_builder(index, "expr")
++        step["expr"], extend_path(base_path, "expr")
+     )
+     alias = step["as"]
+     for row in rows:
+@@ -204,10 +195,7 @@ def _execute_map(
+ 
+ 
+ def _execute_rename(
+-    step: dict[str, Any],
+-    rows: list[dict[str, Any]],
+-    index: int,
+-    path_builder: PathBuilder,
++    step: dict[str, Any], rows: list[dict[str, Any]], base_path: str
+ ) -> list[dict[str, Any]]:
+     mapping = step["mapping"]
+     targets = {target for target in mapping.values()}
+@@ -218,7 +206,7 @@ def _execute_rename(
+                 raise ETLError(
+                     "MISSING_COLUMN",
+                     f"rename source '{source}' not found in row",
+-                    f"{path_builder(index, 'mapping')}.{source}",
++                    f"{extend_path(base_path, 'mapping')}.{source}",
+                 )
+             value = original[source]
+             row[target] = value
+@@ -244,13 +232,11 @@ def _execute_limit(
+ def _execute_branch(
+     step: dict[str, Any],
+     rows: list[dict[str, Any]],
+-    index: int,
+-    path_builder: PathBuilder,
++    base_path: str,
+     context: ExecutionContext,
+     params: dict[str, Any],
+ ) -> list[dict[str, Any]]:
+     branches = step["branches"]
+-    step_path_base = path_builder(index)
+ 
+     compiled_conditions: list[Node | None] = []
+     for branch_index, branch in enumerate(branches):
+@@ -258,7 +244,9 @@ def _execute_branch(
+         if when_value == "otherwise":
+             compiled_conditions.append(None)
+             continue
+-        condition_path = f"{step_path_base}.branches[{branch_index}].when"
++        condition_path = extend_path(
++            base_path, "branches", branch_index, "when"
++        )
+         compiled_conditions.append(
+             _compile_expression_with_path(when_value, condition_path)
+         )
+@@ -286,7 +274,9 @@ def _execute_branch(
+     for branch_index, branch in enumerate(branches):
+         branch_rows = routed_rows[branch_index]
+         branch_steps = branch["steps"]
+-        branch_steps_path = f"{step_path_base}.branches[{branch_index}].steps"
++        branch_steps_path = extend_path(
++            base_path, "branches", branch_index, "steps"
++        )
+         branch_builder = make_steps_path_builder(branch_steps_path)
+         branch_result = _execute_steps(
+             branch_steps, branch_rows, branch_builder, context, params
+@@ -299,12 +289,11 @@ def _execute_branch(
+ def _execute_call(
+     step: dict[str, Any],
+     rows: list[dict[str, Any]],
+-    index: int,
+-    path_builder: PathBuilder,
++    base_path: str,
+     context: ExecutionContext,
+ ) -> list[dict[str, Any]]:
+     name = step["name"]
+-    call_path = path_builder(index, "name")
++    call_path = extend_path(base_path, "name")
+     def_steps, def_path_base = context.resolve_def(name, call_path)
+     context.enter_call(name, call_path)
+     try:
+diff --git a/etl_pipeline_core/path_utils.py b/etl_pipeline_core/path_utils.py
+index 3dee299..c5c48de 100644
+--- a/etl_pipeline_core/path_utils.py
++++ b/etl_pipeline_core/path_utils.py
+@@ -24,19 +24,19 @@ def format_path(path: Iterable[PathToken]) -> str:
+ 
+ def step_path(index: int, *segments: PathToken) -> str:
+     """Generate a path rooted at pipeline.steps[index]."""
+-    return _build_path(f"pipeline.steps[{index}]", segments)
++    return extend_path(f"pipeline.steps[{index}]", *segments)
+ 
+ 
+ def make_steps_path_builder(base: str) -> Callable[..., str]:
+     """Create a path builder rooted at a custom steps array."""
+ 
+     def _builder(index: int, *segments: PathToken) -> str:
+-        return _build_path(f"{base}[{index}]", segments)
++        return extend_path(f"{base}[{index}]", *segments)
+ 
+     return _builder
+ 
+ 
+-def _build_path(base: str, segments: Iterable[PathToken]) -> str:
++def extend_path(base: str, *segments: PathToken) -> str:
+     path = base
+     for segment in segments:
+         if isinstance(segment, int):
+diff --git a/etl_pipeline_core/pipeline.py b/etl_pipeline_core/pipeline.py
+index 8eb9036..2eb6834 100644
+--- a/etl_pipeline_core/pipeline.py
++++ b/etl_pipeline_core/pipeline.py
+@@ -5,32 +5,41 @@
+ 
+ from __future__ import annotations
+ 
++import copy
+ from typing import Any
+ 
+ from jsonschema import Draft202012Validator, ValidationError
+ 
+ from .errors import ETLError
+-from .path_utils import format_path
++from .path_utils import extend_path, format_path, make_steps_path_builder
+ from .schema_loader import get_request_schema
+ from .validator import normalize_steps
+ 
++ALLOWED_LIBRARY_OPS = {"select", "filter", "map", "rename", "limit"}
++
+ 
+ def normalize_request(payload: dict[str, Any]) -> dict[str, Any]:
+     """Validate the request and return the canonical IR."""
+     _validate_against_schema(payload)
+     _validate_dataset_rows(payload.get("dataset", []))
+ 
+-    steps = payload.get("pipeline", {}).get("steps", [])
+-    normalized_steps = normalize_steps(steps)
+-
+-    result = {"steps": normalized_steps}
++    library = _extract_library(payload.get("library"))
++    compose = payload.get("compose")
++    pipeline_steps = payload.get("pipeline", {}).get("steps", [])
+ 
+-    # Only include defs if present in input (maintain backward compatibility)
+-    if "defs" in payload:
+-        defs = _extract_defs(payload.get("defs"))
+-        result["defs"] = defs
++    if compose is not None:
++        if pipeline_steps:
++            raise ETLError(
++                "SCHEMA_VALIDATION_FAILED",
++                "'compose' and non-empty 'pipeline.steps' cannot both be set",
++                "pipeline.steps",
++            )
++        plan_steps = _normalize_compose(compose, library)
++    else:
++        plan_steps = normalize_steps(pipeline_steps)
+ 
+-    return result
++    defs = _extract_defs(payload.get("defs"))
++    return {"steps": plan_steps, "defs": defs}
+ 
+ 
+ def _validate_against_schema(payload: dict[str, Any]) -> None:
+@@ -116,3 +125,195 @@ def _extract_defs(raw_defs: Any) -> dict[str, Any]:
+             "defs",
+         )
+     return dict(raw_defs)
++
++
++def _extract_library(raw_library: Any) -> dict[str, dict[str, Any]]:
++    if raw_library is None:
++        return {}
++    if not isinstance(raw_library, dict):
++        raise ETLError(
++            "SCHEMA_VALIDATION_FAILED",
++            "library must be an object",
++            "library",
++        )
++    library: dict[str, dict[str, Any]] = {}
++    for namespace, payload in raw_library.items():
++        if not isinstance(namespace, str) or not namespace:
++            raise ETLError(
++                "SCHEMA_VALIDATION_FAILED",
++                "library namespaces must be non-empty strings",
++                "library",
++            )
++        if not isinstance(payload, dict):
++            raise ETLError(
++                "SCHEMA_VALIDATION_FAILED",
++                f"library namespace '{namespace}' must be an object",
++                f"library.{namespace}",
++            )
++        defs_value = payload.get("defs", {})
++        if not isinstance(defs_value, dict):
++            raise ETLError(
++                "SCHEMA_VALIDATION_FAILED",
++                f"library namespace '{namespace}' defs must be an object",
++                f"library.{namespace}.defs",
++            )
++        library[namespace] = {"defs": dict(defs_value)}
++    return library
++
++
++def _normalize_compose(
++    compose_value: Any, library: dict[str, dict[str, Any]]
++) -> list[dict[str, Any]]:
++    if compose_value is None:
++        return []
++    if not isinstance(compose_value, list):
++        raise ETLError(
++            "SCHEMA_VALIDATION_FAILED",
++            "compose must be an array",
++            "compose",
++        )
++    plan_steps: list[dict[str, Any]] = []
++    for index, entry in enumerate(compose_value):
++        fragment = _normalize_compose_entry(entry, index, library)
++        plan_steps.extend(fragment)
++    return plan_steps
++
++
++def _normalize_compose_entry(
++    entry: Any, index: int, library: dict[str, dict[str, Any]]
++) -> list[dict[str, Any]]:
++    entry_path = f"compose[{index}]"
++    if not isinstance(entry, dict):
++        raise ETLError(
++            "SCHEMA_VALIDATION_FAILED",
++            "compose entries must be objects",
++            entry_path,
++        )
++
++    has_ref = "ref" in entry
++    has_steps = "steps" in entry
++
++    if has_ref == has_steps:
++        raise ETLError(
++            "SCHEMA_VALIDATION_FAILED",
++            "compose entry must provide either 'ref' or 'steps'",
++            entry_path,
++        )
++
++    if has_ref:
++        return _normalize_library_fragment(entry, index, library)
++    return _normalize_inline_fragment(entry["steps"], index)
++
++
++def _normalize_inline_fragment(
++    raw_steps: Any, compose_index: int
++) -> list[dict[str, Any]]:
++    steps_path = f"compose[{compose_index}].steps"
++    if not isinstance(raw_steps, list):
++        raise ETLError(
++            "SCHEMA_VALIDATION_FAILED",
++            "compose steps must be an array",
++            steps_path,
++        )
++    builder = make_steps_path_builder(steps_path)
++    normalized_steps = normalize_steps(raw_steps, builder)
++    return _attach_fragment_metadata(normalized_steps, compose_index, None)
++
++
++def _normalize_library_fragment(
++    entry: dict[str, Any],
++    compose_index: int,
++    library: dict[str, dict[str, Any]],
++) -> list[dict[str, Any]]:
++    ref_value = entry.get("ref")
++    ref_path = f"compose[{compose_index}].ref"
++    namespace, name = _parse_library_ref(ref_value, ref_path)
++
++    namespace_payload = library.get(namespace)
++    if namespace_payload is None:
++        raise ETLError(
++            "UNKNOWN_NAMESPACE",
++            f"unknown namespace '{namespace}'",
++            ref_path,
++        )
++    defs = namespace_payload.get("defs", {})
++    definition = defs.get(name)
++    if definition is None:
++        raise ETLError(
++            "UNKNOWN_LIB_REF",
++            f"undefined '{namespace}:{name}'",
++            ref_path,
++        )
++
++    steps_value = definition.get("steps")
++    if not isinstance(steps_value, list):
++        raise ETLError(
++            "SCHEMA_VALIDATION_FAILED",
++            "library definition steps must be an array",
++            ref_path,
++        )
++
++    builder = make_steps_path_builder(f"compose[{compose_index}].steps")
++    normalized_steps = normalize_steps(steps_value, builder)
++    _ensure_library_ops(normalized_steps, compose_index)
++
++    params_value = entry.get("params", {})
++    if params_value is None:
++        params_value = {}
++    if not isinstance(params_value, dict):
++        raise ETLError(
++            "SCHEMA_VALIDATION_FAILED",
++            "params must be an object",
++            f"compose[{compose_index}].params",
++        )
++
++    params_copy = copy.deepcopy(params_value)
++    return _attach_fragment_metadata(
++        normalized_steps, compose_index, params_copy if params_copy else None
++    )
++
++
++def _parse_library_ref(value: Any, path: str) -> tuple[str, str]:
++    if not isinstance(value, str) or ":" not in value:
++        raise ETLError(
++            "SCHEMA_VALIDATION_FAILED",
++            "ref must be a string in the format 'namespace:name'",
++            path,
++        )
++    parts = value.split(":")
++    if len(parts) != 2 or not parts[0] or not parts[1]:
++        raise ETLError(
++            "SCHEMA_VALIDATION_FAILED",
++            "ref must be a string in the format 'namespace:name'",
++            path,
++        )
++    return parts[0], parts[1]
++
++
++def _attach_fragment_metadata(
++    steps: list[dict[str, Any]],
++    compose_index: int,
++    params: dict[str, Any] | None,
++) -> list[dict[str, Any]]:
++    fragment: list[dict[str, Any]] = []
++    for step_index, step in enumerate(steps):
++        enriched = dict(step)
++        enriched["_path"] = f"compose[{compose_index}].steps[{step_index}]"
++        if params:
++            enriched["_params"] = params
++        fragment.append(enriched)
++    return fragment
++
++
++def _ensure_library_ops(
++    steps: list[dict[str, Any]], compose_index: int
++) -> None:
++    for step_index, step in enumerate(steps):
++        if step["op"] not in ALLOWED_LIBRARY_OPS:
++            raise ETLError(
++                "SCHEMA_VALIDATION_FAILED",
++                "library steps support only select, filter, map, rename, and limit",
++                extend_path(
++                    f"compose[{compose_index}].steps[{step_index}]", "op"
++                ),
++            )
+diff --git a/etl_pipeline_core/schema/request_schema.json b/etl_pipeline_core/schema/request_schema.json
+index 7cb40c1..3a8913a 100644
+--- a/etl_pipeline_core/schema/request_schema.json
++++ b/etl_pipeline_core/schema/request_schema.json
+@@ -3,7 +3,7 @@
+   "$id": "https://example.com/etl-pipeline-request.schema.json",
+   "title": "ETL Pipeline Request",
+   "type": "object",
+-  "required": ["pipeline", "dataset"],
++  "required": ["dataset"],
+   "properties": {
+     "pipeline": {
+       "type": "object",
+@@ -29,6 +29,9 @@
+     "defs": {
+       "type": "object",
+       "additionalProperties": true
++    },
++    "compose": {
++      "type": "array"
+     }
+   },
+   "additionalProperties": true
+diff --git a/tests/io_cases/additional_cases.json b/tests/io_cases/additional_cases.json
+index 80f5d5f..ce147c8 100644
+--- a/tests/io_cases/additional_cases.json
++++ b/tests/io_cases/additional_cases.json
+@@ -24,7 +24,6 @@
+     "output": {
+       "status": "ok",
+       "normalized": {
+-        "defs": {},
+         "steps": [
+           {
+             "op": "rename",
+@@ -103,7 +102,6 @@
+     "output": {
+       "status": "ok",
+       "normalized": {
+-        "defs": {},
+         "steps": [
+           {"op": "map", "as": "total", "expr": "price*qty"},
+           {"op": "limit", "n": 0}
+diff --git a/tests/test_etl_pipeline.py b/tests/test_etl_pipeline.py
+index 49e6aea..af656b4 100644
+--- a/tests/test_etl_pipeline.py
++++ b/tests/test_etl_pipeline.py
+@@ -22,11 +22,10 @@ def test_normalizes_select_and_rename():
+     assert output == {
+         "status": "ok",
+         "normalized": {
+-            "defs": {},
+             "steps": [
+                 {"op": "select", "columns": ["id", "price", "category"]},
+                 {"op": "rename", "mapping": {"price": "usd_price"}},
+-            ],
++            ]
+         },
+     }
+ 
+@@ -223,6 +222,113 @@ def test_branch_steps_must_be_array():
+     }
+ 
+ 
++def test_compose_with_library_refs_and_inline():
++    request = {
++        "library": {
++            "ops": {
++                "defs": {
++                    "AddX": {"steps": [{"op": "map", "as": "x", "expr": "1"}]}
++                }
++            }
++        },
++        "compose": [
++            {"ref": "ops:AddX"},
++            {"steps": [{"op": "Select", "columns": ["x"]}]},
++        ],
++        "dataset": [],
++    }
++
++    code, output = run_cli(request)
++    assert code == 0
++    assert output["normalized"] == {
++        "steps": [
++            {"op": "map", "as": "x", "expr": "1"},
++            {"op": "select", "columns": ["x"]},
++        ],
++    }
++
++
++def test_compose_and_pipeline_conflict_error():
++    request = {
++        "library": {
++            "ops": {"defs": {"K": {"steps": [{"op": "limit", "n": 1}]}}}
++        },
++        "compose": [{"ref": "ops:K"}],
++        "pipeline": {"steps": [{"op": "limit", "n": 2}]},
++        "dataset": [{"id": 1}, {"id": 2}],
++    }
++
++    code, output = run_cli(request)
++    assert code == 1
++    assert output == {
++        "status": "error",
++        "error_code": "SCHEMA_VALIDATION_FAILED",
++        "message": "ETL_ERROR: 'compose' and non-empty 'pipeline.steps' cannot both be set",
++        "path": "pipeline.steps",
++    }
++
++
++def test_compose_params_must_be_object():
++    request = {
++        "library": {
++            "ops": {
++                "defs": {
++                    "Center": {
++                        "steps": [
++                            {"op": "map", "as": "y", "expr": "x - params.mu"}
++                        ]
++                    }
++                }
++            }
++        },
++        "compose": [{"ref": "ops:Center", "params": 42}],
++        "dataset": [{"x": 10}],
++    }
++
++    code, output = run_cli(request)
++    assert code == 1
++    assert output == {
++        "status": "error",
++        "error_code": "SCHEMA_VALIDATION_FAILED",
++        "message": "ETL_ERROR: params must be an object",
++        "path": "compose[0].params",
++    }
++
++
++def test_compose_unknown_namespace_error():
++    request = {
++        "library": {"stats": {"defs": {}}},
++        "compose": [{"ref": "metrics:Normalize"}],
++        "dataset": [{"id": 1}],
++    }
++
++    code, output = run_cli(request)
++    assert code == 1
++    assert output == {
++        "status": "error",
++        "error_code": "UNKNOWN_NAMESPACE",
++        "message": "ETL_ERROR: unknown namespace 'metrics'",
++        "path": "compose[0].ref",
++    }
++
++
++def test_compose_unknown_definition_error():
++    request = {
++        "library": {"stats": {"defs": {}}},
++        "compose": [{"ref": "stats:Missing"}],
++        "dataset": [{"id": 1}],
++    }
++
++    code, output = run_cli(request)
++    assert code == 1
++    assert output == {
++        "status": "error",
++        "error_code": "UNKNOWN_LIB_REF",
++        "message": "ETL_ERROR: undefined 'stats:Missing'",
++        "path": "compose[0].ref",
++    }
++
++
+ def test_call_step_normalization_and_params_default():
+     request = {
+         "defs": {
+@@ -245,7 +351,6 @@ def test_call_step_normalization_and_params_default():
+     assert output["normalized"]["steps"] == [
+         {"op": "call", "name": "Normalize", "params": {"mean": 10}}
+     ]
+-    assert "Normalize" in output["normalized"]["defs"]
+ 
+ 
+ def test_call_invalid_name_regex():
+@@ -311,7 +416,7 @@ def test_defs_lazy_validation_for_unused_entries():
+ 
+     code, output = run_cli(request)
+     assert code == 0
+-    assert output["normalized"]["defs"]["Bad"]["steps"] == [{"op": "select"}]
++    assert output["normalized"]["steps"] == []
+ 
+ 
+ def test_drops_unknown_step_keys():
+@@ -330,11 +435,10 @@ def test_drops_unknown_step_keys():
+     assert output == {
+         "status": "ok",
+         "normalized": {
+-            "defs": {},
+             "steps": [
+                 {"op": "select", "columns": ["a", "b"]},
+                 {"op": "limit", "n": 5},
+-            ],
++            ]
+         },
+     }
+ 
+diff --git a/tests/test_execution.py b/tests/test_execution.py
+index 16e56d4..de7eb37 100644
+--- a/tests/test_execution.py
++++ b/tests/test_execution.py
+@@ -843,3 +843,304 @@ def test_call_allows_params_in_expressions():
+     code, output = run_cli(request, execute=True)
+     assert code == 0
+     assert output["data"] == [{"id": 2, "price": 25}]
++
++
++def test_library_reference_with_params_executes():
++    request = {
++        "library": {
++            "stats": {
++                "defs": {
++                    "Normalize": {
++                        "steps": [
++                            {
++                                "op": "map",
++                                "as": "z",
++                                "expr": "(x - params.mu) / params.s",
++                            }
++                        ]
++                    },
++                    "KeepZ": {
++                        "steps": [{"op": "select", "columns": ["id", "z"]}]
++                    },
++                }
++            }
++        },
++        "compose": [
++            {"ref": "stats:Normalize", "params": {"mu": 10, "s": 5}},
++            {"ref": "stats:KeepZ"},
++        ],
++        "dataset": [
++            {"id": 1, "x": 15},
++            {"id": 2, "x": 5},
++        ],
++    }
++
++    code, output = run_cli(request, execute=True)
++    assert code == 0
++    assert output == {
++        "status": "ok",
++        "data": [
++            {"id": 1, "z": 1},
++            {"id": 2, "z": -1},
++        ],
++        "metrics": {"rows_in": 2, "rows_out": 2},
++    }
++
++
++def test_compose_mix_inline_and_library():
++    request = {
++        "library": {
++            "tags": {
++                "defs": {
++                    "Label": {
++                        "steps": [
++                            {"op": "map", "as": "tag", "expr": "params.label"}
++                        ]
++                    }
++                }
++            }
++        },
++        "compose": [
++            {"steps": [{"op": "map", "as": "y", "expr": "x * 2"}]},
++            {"ref": "tags:Label", "params": {"label": "A"}},
++        ],
++        "dataset": [{"id": 1, "x": 3}],
++    }
++
++    code, output = run_cli(request, execute=True)
++    assert code == 0
++    assert output["data"] == [{"id": 1, "x": 3, "y": 6, "tag": "A"}]
++
++
++def test_compose_unknown_namespace_error():
++    request = {
++        "library": {"stats": {"defs": {}}},
++        "compose": [{"ref": "metrics:Normalize"}],
++        "dataset": [{"id": 1}],
++    }
++
++    code, output = run_cli(request, execute=True)
++    assert code == 1
++    assert output["error_code"] == "UNKNOWN_NAMESPACE"
++    assert output["path"] == "compose[0].ref"
++
++
++def test_compose_unknown_definition_error():
++    request = {
++        "library": {"stats": {"defs": {}}},
++        "compose": [{"ref": "stats:Missing"}],
++        "dataset": [{"id": 1}],
++    }
++
++    code, output = run_cli(request, execute=True)
++    assert code == 1
++    assert output["error_code"] == "UNKNOWN_LIB_REF"
++    assert output["path"] == "compose[0].ref"
++
++
++def test_compose_params_non_object_error():
++    request = {
++        "library": {
++            "stats": {
++                "defs": {
++                    "Center": {
++                        "steps": [
++                            {"op": "map", "as": "y", "expr": "x - params.mu"}
++                        ]
++                    }
++                }
++            }
++        },
++        "compose": [{"ref": "stats:Center", "params": 42}],
++        "dataset": [{"x": 10}],
++    }
++
++    code, output = run_cli(request, execute=True)
++    assert code == 1
++    assert output["error_code"] == "SCHEMA_VALIDATION_FAILED"
++    assert output["path"] == "compose[0].params"
++
++
++def test_compose_missing_param_yields_null():
++    request = {
++        "library": {
++            "stats": {
++                "defs": {
++                    "Center": {
++                        "steps": [
++                            {"op": "map", "as": "y", "expr": "x - params.mu"}
++                        ]
++                    }
++                }
++            }
++        },
++        "compose": [{"ref": "stats:Center", "params": {}}],
++        "dataset": [{"id": 1, "x": 10}],
++    }
++
++    code, output = run_cli(request, execute=True)
++    assert code == 0
++    assert output["data"] == [{"id": 1, "x": 10, "y": None}]
++
++
++def test_unused_library_defs_not_validated():
++    request = {
++        "library": {
++            "stats": {
++                "defs": {
++                    "Bad": {"steps": [{"op": "INVALID_OP"}]},
++                    "Good": {"steps": [{"op": "select", "columns": ["id"]}]},
++                }
++            }
++        },
++        "compose": [{"ref": "stats:Good"}],
++        "dataset": [{"id": 1}],
++    }
++
++    code, output = run_cli(request, execute=True)
++    assert code == 0
++    assert output["data"] == [{"id": 1}]
++
++
++def test_compose_multiple_namespaces():
++    request = {
++        "library": {
++            "math": {
++                "defs": {
++                    "Double": {
++                        "steps": [{"op": "map", "as": "y", "expr": "x * 2"}]
++                    }
++                }
++            },
++            "filters": {
++                "defs": {
++                    "KeepPositive": {
++                        "steps": [{"op": "filter", "where": "y > 0"}]
++                    }
++                }
++            },
++        },
++        "compose": [
++            {"ref": "math:Double"},
++            {"ref": "filters:KeepPositive"},
++        ],
++        "dataset": [
++            {"id": 1, "x": 5},
++            {"id": 2, "x": -3},
++            {"id": 3, "x": 0},
++        ],
++    }
++
++    code, output = run_cli(request, execute=True)
++    assert code == 0
++    assert output["data"] == [{"id": 1, "x": 5, "y": 10}]
++
++
++def test_compose_order_matters():
++    request = {
++        "library": {
++            "ops": {
++                "defs": {
++                    "AddField": {
++                        "steps": [{"op": "map", "as": "z", "expr": "10"}]
++                    },
++                    "SelectZ": {"steps": [{"op": "select", "columns": ["z"]}]},
++                }
++            }
++        },
++        "compose": [
++            {"ref": "ops:AddField"},
++            {"ref": "ops:SelectZ"},
++        ],
++        "dataset": [{"id": 1}],
++    }
++
++    code, output = run_cli(request, execute=True)
++    assert code == 0
++    assert output["data"] == [{"z": 10}]
++
++
++def test_namespace_is_case_sensitive():
++    request = {
++        "library": {
++            "Stats": {
++                "defs": {
++                    "Normalize": {
++                        "steps": [{"op": "select", "columns": ["id"]}]
++                    }
++                }
++            }
++        },
++        "compose": [{"ref": "stats:Normalize"}],
++        "dataset": [{"id": 1}],
++    }
++
++    code, output = run_cli(request, execute=True)
++    assert code == 1
++    assert output["error_code"] == "UNKNOWN_NAMESPACE"
++
++
++def test_library_definition_error_reports_compose_path():
++    request = {
++        "library": {
++            "ops": {
++                "defs": {
++                    "Broken": {
++                        "steps": [{"op": "select", "columns": ["missing"]}]
++                    }
++                }
++            }
++        },
++        "compose": [{"ref": "ops:Broken"}],
++        "dataset": [{"id": 1}],
++    }
++
++    code, output = run_cli(request, execute=True)
++    assert code == 1
++    assert output == {
++        "status": "error",
++        "error_code": "MISSING_COLUMN",
++        "message": "ETL_ERROR: column 'missing' not found in row",
++        "path": "compose[0].steps[0].columns[0]",
++    }
++
++
++def test_multiple_library_refs_with_different_params():
++    request = {
++        "library": {
++            "math": {
++                "defs": {
++                    "Scale": {
++                        "steps": [
++                            {
++                                "op": "map",
++                                "as": "result",
++                                "expr": "value * params.factor",
++                            }
++                        ]
++                    }
++                }
++            }
++        },
++        "compose": [
++            {"ref": "math:Scale", "params": {"factor": 2}},
++            {"ref": "math:Scale", "params": {"factor": 3}},
++        ],
++        "dataset": [{"id": 1, "value": 5}],
++    }
++
++    code, output = run_cli(request, execute=True)
++    assert code == 0
++    assert output["data"] == [{"id": 1, "value": 5, "result": 15}]
++
++
++def test_empty_compose_leaves_dataset_unchanged():
++    request = {
++        "library": {},
++        "compose": [],
++        "dataset": [{"id": 1}],
++    }
++
++    code, output = run_cli(request, execute=True)
++    assert code == 0
++    assert output["data"] == [{"id": 1}]

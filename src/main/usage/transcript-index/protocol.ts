@@ -16,7 +16,7 @@ import { listDir, statOf, type ClaudePart, type ProjectTranscriptsInput } from '
 import { ledgerCacheView, ledgerSessions, ledgerView, type LedgerCacheQuestion, type LedgerQuestion, type LedgerSession, type LedgerTranscripts, type RunSource } from '../ledger-view'
 import type { OtherProjectsInput } from '../other-projects'
 import { RunReads, type RunFs } from '../run-reads'
-import { AgentFiles, plainAgentFs, type SessionSignals, type SubagentTree, type Versioned } from './agents'
+import { AgentFiles, plainAgentFs, type SessionSignals, type Versioned, type VersionedTree } from './agents'
 import { TranscriptIndex, type OtherProjectsAnswer } from './index'
 import { SavedIndex } from './store'
 
@@ -37,8 +37,8 @@ export interface IndexQuestions {
   ledgerSessions: { args: [question: LedgerQuestion]; answer: LedgerSession[] }
   ledgerView: { args: [question: LedgerQuestion]; answer: LedgerView }
   ledgerCache: { args: [question: LedgerCacheQuestion]; answer: LedgerCacheView }
-  /** The Subagent tree's part of the Session whose transcript is at `path`; none when `known` is its version. */
-  subagents: { args: [path: string, known: string | null]; answer: Versioned<SubagentTree> }
+  /** The Subagent tree's part of the Session whose transcript is at `path`; none when `known` is its version, a patch when it is the one before. */
+  subagents: { args: [path: string, known: string | null]; answer: VersionedTree }
   /** The Binding signals of that Session and its Subagents; none when `known` is their version. */
   bindingSignals: { args: [path: string, known: string | null]; answer: Versioned<SessionSignals> }
   /** The Binding signals of one transcript. */

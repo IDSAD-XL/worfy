@@ -221,7 +221,7 @@ describe('Sessions, Epics and ADR with no Project open, and the badge of Session
   const NONE = { projects: [], activeId: null, revision: 1 }
   const LIVE = [1, 2].map((pid) => ({ pid, sessionId: `live-${pid}`, cwd: '/projects/demo', status: 'idle' }))
   // One of the two is busy in the live state of the Projects (projectPulse.get).
-  const PULSE = { projects: [{ projectId: PROJECT_ID, live: [LIVE[0], { ...LIVE[1], status: 'busy' }], busy: 1, prNeedYou: null, waits: null }] }
+  const PULSE = { projects: [{ projectId: PROJECT_ID, live: [LIVE[0], { ...LIVE[1], status: 'busy' }], busy: 1 }] }
 
   function preload(list: unknown): void {
     ;(globalThis as { worfy?: WorfyBridge }).worfy = {

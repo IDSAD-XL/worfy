@@ -1,0 +1,242 @@
+// The cards of Schedules in the Assistant's chat (worfy-schedules ticket 09; src/renderer/assistant/ScheduleProposalCard.tsx),
+// main a fake preload bridge:
+// - a new Schedule: the fields of the editor as the Assistant filled them, the dates main answers (`schedules.nextRuns`)
+//   and no other, a change on the card, Accept making the Schedule with the proposal named (`from: chat`), then the
+//   proposal goes; Edit… opens the editor of the Schedules view with the card's fields; Dismiss sends nothing else;
+// - a change «before → after»: a change of the model says it needs a new Accept and Accepts every field; a change of the
+//   name alone Saves it; Pause goes to `schedules.pause`; Delete asks the question of the Schedules view first.
+// Every Project, Schedule and text is invented.
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
+import type { ScheduleProposal } from '../../src/shared/assistant/schedule-proposal'
+import type { WindowProposal } from '../../src/shared/assistant/window'
+import type { IpcResult, WorfyBridge } from '../../src/shared/ipc/channels'
+import type { ProjectsState } from '../../src/shared/ipc/projects'
+import type { ScheduleView } from '../../src/shared/ipc/schedules'
+import type { ScheduleFields } from '../../src/shared/schedules/schedule'
+import { ms } from '../time-scale'
+
+const SHOP = 'shop-0000000a'
+const ID = '00000000-0000-4000-8000-000000000001'
+/** Saturday 28 November 2026, 11:00 in Berlin. */
+const NOW = Date.parse('2026-11-28T10:00:00Z')
+/**
+ * What main answers for the dates: not the dates of the card's rule (07:30), so the card can only show them by asking
+ * main, never by counting them itself.
+ */
+/** The line of a change card for a Schedule in Needs Accept (worfy-schedules ticket 09, review round 1). */
+const REVIEW_IN_SCHEDULES = 'This schedule needs Review and Accept in the Schedules view: Accept here only saves this change.'
+const MAIN_DATES = ['2026-11-30T06:41:00Z', '2026-12-01T06:41:00Z', '2026-12-02T06:41:00Z'].map(Date.parse)
+const RULE = { freq: 'WEEKLY', interval: 1, byDay: ['MO', 'TU', 'WE', 'TH', 'FR'], byHour: [7], byMinute: 30, start: '2026-11-30T07:30', timeZone: 'Europe/Berlin' } as const
+
+const projects = (): ProjectsState => ({ projects: [{ id: SHOP, name: 'shop', path: '/projects/shop', branch: 'main' }], activeId: SHOP, revision: 1 })
+
+const FIELDS: ScheduleFields = {
+  name: 'daily-audit',
+  projectId: SHOP,
+  vendor: 'claude',
+  model: 'claude-opus-5-5',
+  modelAlias: null,
+  prompt: 'Audit the modules by the profile.',
+  rule: { ...RULE, byDay: [...RULE.byDay], byHour: [...RULE.byHour] },
+  limits: 'global',
+}
+
+const schedule = (over: Partial<ScheduleView> = {}): ScheduleView => ({ ...FIELDS, id: ID, slug: 'daily-audit', state: 'Active', paused: null, acceptedAt: NOW, next: MAIN_DATES[0]!, lastRun: null, ...over })
+
+const proposal = (schedule: ScheduleProposal, title = 'Daily audit'): WindowProposal => ({ id: 'prop-1', title, why: 'You asked for it.', prepare: null, change: null, schedule, createdAt: NOW, rating: null })
+
+type Answer = (input: unknown) => IpcResult<unknown> | Promise<IpcResult<unknown>>
+let calls: { channel: string; input: unknown }[]
+
+function preload(answers: Record<string, Answer> = {}): void {
+  calls = []
+  const answer = (channel: string, input: unknown): IpcResult<unknown> | Promise<IpcResult<unknown>> => {
+    const own = answers[channel]
+    if (own !== undefined) return own(input)
+    if (channel === 'schedules.list') return { ok: true, value: { schedules: [schedule()], timeZone: 'Europe/Berlin' } }
+    if (channel === 'schedules.nextRuns') return { ok: true, value: { ok: true, dates: MAIN_DATES } }
+    if (channel === 'schedules.create') return { ok: true, value: { id: ID } }
+    if (channel === 'projects.list') return { ok: true, value: projects() }
+    if (channel === 'link.state') return { ok: true, value: { revision: 1, linked: [] } }
+    if (channel === 'linked.state') return { ok: true, value: { revision: 1, machines: [] } }
+    return { ok: true, value: {} }
+  }
+  const bridge: WorfyBridge = {
+    invoke: (channel, input) => {
+      calls.push({ channel, input })
+      return Promise.resolve(answer(channel, input)) as never
+    },
+    on: () => 1,
+    off: () => undefined,
+  }
+  ;(globalThis as { worfy?: WorfyBridge }).worfy = bridge
+}
+
+beforeAll(async () => {
+  await import('../../src/renderer/assistant/ScheduleProposalCard')
+}, ms(120_000))
+
+beforeEach(() => {
+  vi.resetModules()
+  vi.useFakeTimers({ toFake: ['Date'], now: NOW })
+})
+
+afterEach(() => {
+  cleanup()
+  vi.useRealTimers()
+  delete (globalThis as { worfy?: WorfyBridge }).worfy
+})
+
+const sent = (channel: string): unknown[] => calls.filter((call) => call.channel === channel).map((call) => call.input)
+
+async function card(of: ScheduleProposal, answers: Record<string, Answer> = {}): Promise<HTMLElement> {
+  preload(answers)
+  const { ScheduleProposalCard } = await import('../../src/renderer/assistant/ScheduleProposalCard')
+  const shown = proposal(of)
+  render(<ScheduleProposalCard proposal={shown} schedule={of} />)
+  return screen.getByRole('article', { name: 'Daily audit' })
+}
+
+const button = (within_: HTMLElement, name: string): HTMLElement => within(within_).getByRole('button', { name })
+const nextRuns = (within_: HTMLElement): string[] => within(within_).queryAllByTestId('schedule-next-run').map((each) => each.textContent ?? '')
+
+describe('the card of a new Schedule', () => {
+  it('shows the fields the Assistant filled and the dates main answers, not dates of its own', async () => {
+    const shown = await card({ kind: 'new', fields: FIELDS })
+    expect((within(shown).getByLabelText('Name') as HTMLInputElement).value).toBe('daily-audit')
+    expect((within(shown).getByLabelText('Model') as HTMLInputElement).value).toBe('claude-opus-5-5')
+    expect((within(shown).getByLabelText('Prompt') as HTMLTextAreaElement).value).toBe('Audit the modules by the profile.')
+    await waitFor(() => expect(nextRuns(shown)).toEqual(['Mon 30 Nov, 07:41', 'Tue 1 Dec, 07:41', 'Wed 2 Dec, 07:41']))
+    // The rule asked about is the Assistant's as main checked it.
+    expect(sent('schedules.nextRuns')).toEqual([{ rule: FIELDS.rule }])
+    expect(within(shown).getByText('Runs only on this machine while worfy is open and the machine is awake.')).toBeTruthy()
+  })
+
+  it('a change on the card, then Accept: the Schedule as the person sees it, from the chat with the proposal, and the proposal goes', async () => {
+    const shown = await card({ kind: 'new', fields: FIELDS })
+    fireEvent.change(within(shown).getByLabelText('Time'), { target: { value: '07:40' } })
+    const rule = { ...FIELDS.rule, byMinute: 40, start: '2026-11-30T07:40' }
+    await waitFor(() => expect(sent('schedules.nextRuns').at(-1)).toEqual({ rule }))
+    await waitFor(() => expect(nextRuns(shown)).toHaveLength(3))
+    fireEvent.click(button(shown, 'Accept'))
+    await waitFor(() => expect(sent('assistant.dismissProposal')).toEqual([{ proposalId: 'prop-1' }]))
+    expect(sent('schedules.create')).toEqual([{ fields: { ...FIELDS, rule }, from: { kind: 'chat', proposalId: 'prop-1' } }])
+  })
+
+  it('Accept waits for main\'s dates; a refusal of main stays on the card and the proposal stays', async () => {
+    const shown = await card({ kind: 'new', fields: FIELDS }, { 'schedules.create': () => ({ ok: false, error: 'A schedule named "daily-audit" already exists in this project' }) })
+    await waitFor(() => expect(nextRuns(shown)).toHaveLength(3))
+    fireEvent.click(button(shown, 'Accept'))
+    await waitFor(() => expect(within(shown).getByRole('alert').textContent).toContain('already exists in this project'))
+    expect(sent('assistant.dismissProposal')).toEqual([])
+  })
+
+  it('Dismiss drops the proposal and makes nothing', async () => {
+    const shown = await card({ kind: 'new', fields: FIELDS })
+    fireEvent.click(button(shown, 'Dismiss'))
+    await waitFor(() => expect(sent('assistant.dismissProposal')).toEqual([{ proposalId: 'prop-1' }]))
+    expect(sent('schedules.create')).toEqual([])
+  })
+
+  it('Edit… opens the editor of the Schedules view with the card\'s fields; its Accept names the proposal and ends it', async () => {
+    preload()
+    const [{ ScheduleProposalCard }, { SchedulesWithEditor }, { useNavigation }] = await Promise.all([
+      import('../../src/renderer/assistant/ScheduleProposalCard'),
+      import('../../src/renderer/schedules/ScheduleEditor'),
+      import('../../src/renderer/session/navigation'),
+    ])
+    const of: ScheduleProposal = { kind: 'new', fields: FIELDS }
+    render(
+      <>
+        <ScheduleProposalCard proposal={proposal(of)} schedule={of} />
+        <SchedulesWithEditor />
+      </>,
+    )
+    const shown = screen.getByRole('article', { name: 'Daily audit' })
+    fireEvent.change(within(shown).getByLabelText('Name'), { target: { value: 'daily-audit-2' } })
+    await waitFor(() => expect(nextRuns(shown)).toHaveLength(3))
+    fireEvent.click(button(shown, 'Edit…'))
+    expect(useNavigation.getState().view).toBe('schedules')
+    const editor = screen.getByRole('dialog', { name: 'New schedule' })
+    expect((within(editor).getByLabelText('Name') as HTMLInputElement).value).toBe('daily-audit-2')
+    await waitFor(() => expect(nextRuns(editor)).toHaveLength(3))
+    fireEvent.click(button(editor, 'Accept'))
+    await waitFor(() => expect(sent('assistant.dismissProposal')).toEqual([{ proposalId: 'prop-1' }]))
+    expect(sent('schedules.create')).toEqual([{ fields: { ...FIELDS, name: 'daily-audit-2' }, from: { kind: 'chat', proposalId: 'prop-1' } }])
+    expect(screen.queryByRole('dialog')).toBeNull()
+  })
+})
+
+describe('the card «before → after» of a Schedule', () => {
+  it('a change of the model: the row, «Changing the model needs a new Accept», and Accept sends every field from the chat', async () => {
+    const shown = await card({ kind: 'change', scheduleId: ID, action: 'edit', fields: { model: 'claude-sonnet-5' } })
+    await waitFor(() => expect(within(shown).getByTestId('schedule-needs-accept').textContent).toBe('Changing the model needs a new Accept'))
+    expect(within(shown).getByText('claude-opus-5-5')).toBeTruthy()
+    expect(within(shown).getByText('claude-sonnet-5')).toBeTruthy()
+    // Shown, not applied.
+    expect(sent('schedules.accept')).toEqual([])
+    fireEvent.click(button(shown, 'Accept'))
+    await waitFor(() => expect(sent('assistant.dismissProposal')).toEqual([{ proposalId: 'prop-1' }]))
+    expect(sent('schedules.accept')).toEqual([{ id: ID, fields: { ...FIELDS, model: 'claude-sonnet-5' }, from: { kind: 'chat', proposalId: 'prop-1' } }])
+    expect(sent('schedules.update')).toEqual([])
+  })
+
+  it('a change of the name alone keeps the consent: no line, and Accept saves the name', async () => {
+    const shown = await card({ kind: 'change', scheduleId: ID, action: 'edit', fields: { name: 'morning-audit' } })
+    await waitFor(() => expect(within(shown).getByText('morning-audit')).toBeTruthy())
+    expect(within(shown).queryByTestId('schedule-needs-accept')).toBeNull()
+    fireEvent.click(button(shown, 'Accept'))
+    await waitFor(() => expect(sent('schedules.update')).toEqual([{ id: ID, fields: { name: 'morning-audit' } }]))
+    expect(sent('schedules.accept')).toEqual([])
+  })
+
+  it.each([
+    ['the name', { name: 'morning-audit' }],
+    ['the model', { model: 'claude-sonnet-5' }],
+  ])('a Schedule in Needs Accept: a change of %s only saves what the card shows, and the Schedule stays Needs Accept', async (_what, fields) => {
+    // The prompt in the file is not the one consented to (edited by hand): the card shows no row of it.
+    const waiting = schedule({ state: 'Needs Accept', next: null, prompt: 'Audit the modules, then push.' })
+    const shown = await card({ kind: 'change', scheduleId: ID, action: 'edit', fields }, { 'schedules.list': () => ({ ok: true, value: { schedules: [waiting], timeZone: 'Europe/Berlin' } }) })
+    await waitFor(() => expect(within(shown).getByTestId('schedule-review-and-accept').textContent).toBe(REVIEW_IN_SCHEDULES))
+    expect(within(shown).queryByTestId('schedule-needs-accept')).toBeNull()
+    fireEvent.click(button(shown, 'Accept'))
+    await waitFor(() => expect(sent('schedules.update')).toEqual([{ id: ID, fields }]))
+    expect(sent('schedules.accept')).toEqual([])
+  })
+
+  it('a change of the rule shows the next three dates main answers for the new rule', async () => {
+    const rule = { ...FIELDS.rule, byMinute: 40, start: '2026-11-30T07:40' }
+    const shown = await card({ kind: 'change', scheduleId: ID, action: 'edit', fields: { rule } })
+    await waitFor(() => expect(nextRuns(shown)).toEqual(['Mon 30 Nov, 07:41', 'Tue 1 Dec, 07:41', 'Wed 2 Dec, 07:41']))
+    expect(sent('schedules.nextRuns')).toEqual([{ rule }])
+  })
+
+  it('Pause goes to schedules.pause on Accept', async () => {
+    const shown = await card({ kind: 'change', scheduleId: ID, action: 'pause' })
+    await waitFor(() => expect(within(shown).getByText('Paused by you')).toBeTruthy())
+    fireEvent.click(button(shown, 'Accept'))
+    await waitFor(() => expect(sent('schedules.pause')).toEqual([{ id: ID }]))
+  })
+
+  it('Delete asks the question of the Schedules view first; Cancel deletes nothing, Delete deletes and ends the proposal', async () => {
+    const shown = await card({ kind: 'change', scheduleId: ID, action: 'delete' })
+    await waitFor(() => expect(within(shown).getByRole('button', { name: 'Delete' })).toBeTruthy())
+    expect(within(shown).queryByRole('button', { name: 'Accept' })).toBeNull()
+    fireEvent.click(button(shown, 'Delete'))
+    const question = screen.getByRole('dialog', { name: 'Delete schedule "daily-audit"? Its history goes too; worktrees and branches stay.' })
+    fireEvent.click(within(question).getByRole('button', { name: 'Cancel' }))
+    await act(async () => undefined)
+    expect(sent('schedules.delete')).toEqual([])
+    fireEvent.click(button(shown, 'Delete'))
+    fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Delete' }))
+    await waitFor(() => expect(sent('assistant.dismissProposal')).toEqual([{ proposalId: 'prop-1' }]))
+    expect(sent('schedules.delete')).toEqual([{ id: ID }])
+  })
+
+  it('a Schedule that is gone: the card says so and offers only Not now', async () => {
+    const shown = await card({ kind: 'change', scheduleId: '00000000-0000-4000-8000-000000000009', action: 'pause' })
+    await waitFor(() => expect(within(shown).getByText('This schedule is no longer there.')).toBeTruthy())
+    expect(within(shown).queryByRole('button', { name: 'Accept' })).toBeNull()
+  })
+})

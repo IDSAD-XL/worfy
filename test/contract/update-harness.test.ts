@@ -11,7 +11,7 @@ import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync,
 import { tmpdir } from 'node:os'
 import { join, relative, sep } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { HARNESS_PLUGIN_ID, HarnessInstaller, type InstallerOptions } from '../../src/main/harness/install'
+import { HARNESS_PLUGIN_ID, HarnessInstaller, type InstallerOptions, type InstallPlan } from '../../src/main/harness/install'
 import { harnessHome } from '../../src/main/storage/paths'
 import { readJsonFile, writeJsonFile } from '../../src/main/storage/json-file'
 import { installHarnessAfterUpdate, isRestartCopy } from '../../src/main/update/harness-after-update'
@@ -257,6 +257,19 @@ describe('the Harness after an Update', () => {
     expect(readUpdateState(stateFile()).harnessAfterUpdate).toBe('failed')
   })
 
+  it('Claude Code cannot list its plugins at the start: failed with the toast, no install, restart.json taken', async () => {
+    await installedBefore(VA)
+    const record = restartRecord()
+    vi.spyOn(console, 'warn').mockImplementation(() => undefined)
+    sb.env.STUB_CLAUDE_FAIL = LIST
+    const { install, outcome, onChange } = await startWith(makeBundle(VB), VB)
+    expect(outcome).toBe('failed')
+    expect(install).not.toHaveBeenCalled()
+    expect(readUpdateState(stateFile()).harnessAfterUpdate).toBe('failed')
+    expect(onChange).toHaveBeenCalled()
+    expectTaken(record)
+  })
+
   it('an install that refuses to run (a dev run without a sandbox) counts as failed', async () => {
     await installedBefore(VA)
     const record = restartRecord()
@@ -403,6 +416,35 @@ describe('an install of the toolbar during the start', () => {
     expect(fake.install).toHaveBeenCalledTimes(1)
     expect(readUpdateState(stateFile()).harnessAfterUpdate).toBeNull()
     expectTaken(record)
+  })
+
+  // worfy-harness-standalone ticket 06: the press of the restart is no consent to replace a marketplace added by hand.
+  it('a marketplace worfy-harness added by hand (not installed, with its source): nothing is installed, the outcome is `kept`, and the log says why', async () => {
+    const record = restartRecord()
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined)
+    const status = { state: { kind: 'not-installed' as const, source: 'GitHub IDSAD-XL/worfy' }, bundledVersion: VB, canInstall: true, pluginDir: join(sb.root, 'plugin'), dependencies: [] }
+    const fake = { status: () => Promise.resolve(status), install: vi.fn(() => Promise.resolve({ outcome: 'done' as const, status })) }
+    expect(await installHarnessAfterUpdate({ dir: updateDir(), stateFile: stateFile(), bundled: VB, installer: fake })).toBe('kept')
+    expect(fake.install).not.toHaveBeenCalled()
+    expect(warn.mock.calls.map((call: unknown[]) => String(call[0])).join('\n')).toContain('the marketplace worfy-harness comes from GitHub IDSAD-XL/worfy, added by hand')
+    expectTaken(record)
+  })
+
+  it('a plan that would replace a marketplace added by hand meanwhile is answered no; a plan without one yes', async () => {
+    restartRecord()
+    vi.spyOn(console, 'warn').mockImplementation(() => undefined)
+    const status = { state: { kind: 'not-installed' as const }, bundledVersion: VB, canInstall: true, pluginDir: join(sb.root, 'plugin'), dependencies: [] }
+    const plan: InstallPlan = { pluginDir: status.pluginDir, from: null, folder: null, to: VB, copy: true, dependencies: [], dependencyCommands: [], commands: [], legacyHarness: null }
+    const answers: boolean[] = []
+    const fake = {
+      status: () => Promise.resolve(status),
+      install: vi.fn(async (confirm: (shown: InstallPlan) => Promise<boolean>) => {
+        answers.push(await confirm({ ...plan, foreign: 'GitHub IDSAD-XL/worfy' }), await confirm(plan))
+        return { outcome: 'declined' as const, status }
+      }),
+    }
+    expect(await installHarnessAfterUpdate({ dir: updateDir(), stateFile: stateFile(), bundled: VB, installer: fake })).toBe('declined')
+    expect(answers).toEqual([false, true])
   })
 })
 

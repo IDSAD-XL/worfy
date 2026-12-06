@@ -1,4 +1,4 @@
-import { Component, useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from 'react'
+import { Component, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode, type RefObject } from 'react'
 import { DEFAULT_VIEW_BUTTONS } from '../../shared/layout/view-buttons'
 import { AcceptanceView } from '../acceptance/AcceptanceView'
 import { AssistantSpeech } from '../assistant/AssistantSpeech'
@@ -10,7 +10,8 @@ import { GettingStartedPanel } from '../getting-started/GettingStartedPanel'
 import { GuideHost } from '../guide/GuideHost'
 import { MachineDialogs } from '../machines/MachineDialogs'
 import { PullRequestsView } from '../pr-inbox/PrInboxView'
-import { SchedulesView } from '../schedules/SchedulesView'
+import { LibraryHost } from '../results/Library'
+import { SchedulesWithEditor } from '../schedules/ScheduleEditor'
 import { useInterfaceScale } from '../settings/interface-scale'
 import { useAppSettings } from '../settings/useAppSettings'
 import { SettingsDialog } from '../settings/SettingsDialog'
@@ -43,7 +44,17 @@ export interface AppShellProps {
    */
   view?: ShellView
   onViewChange?: (view: ShellView) => void
+  /**
+   * Whether the Canvas has been laid out once (worfy-project-panel ticket 11, session/navigation.ts); true when left out.
+   * While it has not and another view is on screen, the Canvas view is not display:none but laid out unseen — opacity
+   * 0, inert, hidden from assistive technology — so React Flow, a Terminal and a Browser page take their first measure
+   * of a real box, as in a window that starts on the Canvas. Once laid out it is hidden as any other view.
+   */
+  canvasLaidOut?: boolean
 }
+
+/** The Canvas view while it is laid out unseen: drawn into the layout, never seen and never hit. */
+const UNSHOWN: CSSProperties = { opacity: 0, pointerEvents: 'none' }
 
 /**
  * Keeps the keyboard focus when the sidebar comes or goes with the focus on a button that goes away
@@ -86,7 +97,7 @@ class SidebarFocusKeeper extends Component<{ visible: boolean; shell: RefObject<
 }
 
 /** The window of design F: sidebar, unified toolbar and the main area under it, and the footer across the bottom. */
-export function AppShell({ project, canvas, session, pipeline, history, view: controlledView, onViewChange }: AppShellProps) {
+export function AppShell({ project, canvas, session, pipeline, history, view: controlledView, onViewChange, canvasLaidOut = true }: AppShellProps) {
   const [ownView, setOwnView] = useState<ShellView>('canvas')
   const view = controlledView ?? ownView
   const setView = (next: ShellView) => {
@@ -111,6 +122,7 @@ export function AppShell({ project, canvas, session, pipeline, history, view: co
   // the one the person made, else the default — viewButtonsOf of the app settings, without a fresh copy per render.
   const layout = useAppSettings((settings) => settings.viewButtons) ?? DEFAULT_VIEW_BUTTONS
   const views: ViewSwitch = { layout, view, project, onViewChange: setView }
+  const canvasUnshown = view !== 'canvas' && !canvasLaidOut
 
   return (
     <div ref={shell} className="w-shell" data-testid="app-shell" data-sidebar={sidebarVisible ? 'visible' : 'hidden'}>
@@ -126,7 +138,16 @@ export function AppShell({ project, canvas, session, pipeline, history, view: co
             {/* Both views stay mounted and the inactive one is only hidden: switching must not
                 destroy what a view keeps in memory (the React Flow instance, xterm terminals). A throw
                 inside one view stays in it: the sidebar and the toolbar keep working (worfy-polish 163). */}
-            <div className="w-shell__view" data-view="canvas" hidden={view !== 'canvas'}>
+            {/* Before its first layout an inactive Canvas stays in the layout, unseen and out of reach (canvasLaidOut). */}
+            <div
+              className="w-shell__view"
+              data-view="canvas"
+              hidden={view !== 'canvas' && !canvasUnshown}
+              data-unshown={canvasUnshown ? 'true' : undefined}
+              inert={canvasUnshown}
+              aria-hidden={canvasUnshown ? true : undefined}
+              style={canvasUnshown ? UNSHOWN : undefined}
+            >
               <ErrorBoundary scope="view" name="canvas">
                 {canvas}
               </ErrorBoundary>
@@ -158,10 +179,10 @@ export function AppShell({ project, canvas, session, pipeline, history, view: co
                 <AcceptanceView />
               </ErrorBoundary>
             </div>
-            {/* The Schedules of every Project (worfy-schedules ticket 07): no Project needed. */}
+            {/* The Schedules of every Project (worfy-schedules ticket 07) and their editor (ticket 08): no Project needed. */}
             <div className="w-shell__view" data-view="schedules" hidden={view !== 'schedules'}>
               <ErrorBoundary scope="view" name="schedules">
-                <SchedulesView />
+                <SchedulesWithEditor />
               </ErrorBoundary>
             </div>
             {/* A Code story (worfy-code-stories ticket 09): openStory (stories/open.ts) opens it, Esc leaves it. */}
@@ -195,6 +216,8 @@ export function AppShell({ project, canvas, session, pipeline, history, view: co
       <ShortcutsOverlay />
       {/* The worfy Guide (worfy-guide ticket 03): Help ▸ worfy Guide and the palette open it; its window is a chunk loaded on the first opening. */}
       <GuideHost />
+      {/* Library (worfy-results ticket 06): every Result of a Project over any view; «View all» and the line of Code stories of Results and the palette open it. */}
+      <LibraryHost />
       <MachineDialogs />
       {/* The Start Autopilot window (worfy-autopilot-queue ticket 09): the Autopilot button of an Epic frame opens it; over everything, Settings included. */}
       <StartAutopilotModal />

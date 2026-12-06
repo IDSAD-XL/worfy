@@ -388,7 +388,7 @@ _Avoid_: Memory (без «Claude»), память (без «Claude»), auto memo
 ## App
 
 **View button**:
-Кнопка, которая переключает main area на один из шести видов (Canvas, Session, Pipeline, Runs, Pull requests, Acceptance). Стоит в одной из трёх зон: Header, Sidebar (rail), Footer. Расстановка — в app settings этой Machine. Header в коде и документах остаётся toolbar (`Toolbar.tsx`, `w-toolbar`); «Header» — имя зоны в меню «Move to».
+Кнопка, которая переключает main area на один из семи видов (Canvas, Session, Pipeline, Runs, Pull requests, Acceptance, Schedules). Стоит в одной из трёх зон: Header, Sidebar (rail), Footer. Расстановка — в app settings этой Machine. Header в коде и документах остаётся toolbar (`Toolbar.tsx`, `w-toolbar`); «Header» — имя зоны в меню «Move to».
 _Avoid_: вкладка, tab, View switch (как имя всего набора)
 
 **Footer**:

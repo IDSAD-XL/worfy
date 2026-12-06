@@ -3,7 +3,8 @@
 // - the list by Project, the open one first, with the line about this machine; nothing, an error, `schedules.changed`;
 // - a card in each state: the chip, the rule in words, «Next: …» or why there is no date, the last run;
 // - Pause and Resume, a refusal of main, Delete with its dialog: Cancel and Esc delete nothing;
-// - Edit, Review and Accept, New schedule and Remove worktree only with their callbacks; no Run now;
+// - Edit, Review and Accept, New schedule and Remove worktree only with their callbacks; Run now on this Machine only
+//   (ticket 08; what it does — test/unit/schedule-editor.test.tsx);
 // - the history: 50 lines, newest first, each outcome with its reason, Open Session, a missing Session, the branch, the PR;
 // - the count on the View button; a window on a Linked machine has no button of a `local` channel.
 // Every Project, Schedule and text is invented.
@@ -289,7 +290,7 @@ describe('a card', () => {
     expect(text('schedule 2', 'last')).toBe('Last run: Running · Fri 27 Nov, 07:40')
   })
 
-  it('Pause is there only for an Active one, Resume for a paused one that has dates; there is no Run now', async () => {
+  it('Pause is there only for an Active one, Resume for a paused one that has dates; Run now on each, inactive unless it is Active', async () => {
     list = [
       schedule(1),
       schedule(2, { state: 'Paused', paused: { kind: 'user' }, next: null }),
@@ -300,13 +301,15 @@ describe('a card', () => {
     ]
     await view()
     expect([1, 2, 3, 4, 5, 6].map((n) => buttons(`schedule ${n}`))).toEqual([
-      ['Pause', 'History', 'Delete'],
-      ['Resume', 'History', 'Delete'],
-      ['History', 'Delete'],
-      ['Resume', 'History', 'Delete'],
-      ['History', 'Delete'],
-      ['History', 'Delete'],
+      ['Run now', 'Pause', 'History', 'Delete'],
+      ['Run now', 'Resume', 'History', 'Delete'],
+      ['Run now', 'History', 'Delete'],
+      ['Run now', 'Resume', 'History', 'Delete'],
+      ['Run now', 'History', 'Delete'],
+      ['Run now', 'History', 'Delete'],
     ])
+    // worfy-schedules ticket 08: Run now goes only for an Active one.
+    expect([1, 2, 3, 4, 5, 6].map((n) => within(card(`schedule ${n}`)).getByRole('button', { name: 'Run now' }).getAttribute('aria-disabled'))).toEqual(['false', 'true', 'true', 'true', 'true', 'true'])
     expect(screen.queryByRole('button', { name: 'New schedule' })).toBeNull()
   })
 
@@ -394,8 +397,8 @@ describe('a card', () => {
     const onNew = vi.fn()
     list = [schedule(1), schedule(2, { state: 'Needs Accept', next: null })]
     await view({ onEdit, onNew })
-    expect(buttons('schedule 1')).toEqual(['Pause', 'Edit', 'History', 'Delete'])
-    expect(buttons('schedule 2')).toEqual(['Review and Accept', 'History', 'Delete'])
+    expect(buttons('schedule 1')).toEqual(['Run now', 'Pause', 'Edit', 'History', 'Delete'])
+    expect(buttons('schedule 2')).toEqual(['Run now', 'Review and Accept', 'History', 'Delete'])
     press('schedule 1', 'Edit')
     press('schedule 2', 'Review and Accept')
     fireEvent.click(screen.getByRole('button', { name: 'New schedule' }))
@@ -541,7 +544,7 @@ describe('the history', () => {
     [{ kind: 'needs-you', reason: 'sign in to Codex' }, 'Needs you: sign in to Codex'],
     [{ kind: 'error', reason: 'the API answered 500' }, 'Error: the API answered 500'],
     [{ kind: 'timed-out' }, 'Timed out after 2 hours'],
-    [{ kind: 'interrupted' }, 'Interrupted: worfy was closed for more than an hour'],
+    [{ kind: 'interrupted' }, 'Interrupted: worfy restarted during the run and did not continue it'],
     [{ kind: 'skipped', reason: 'Limits', detail: '5-hour window 84 % ≥ 80 %' }, 'Skipped: Limits (5-hour window 84 % ≥ 80 %)'],
     [{ kind: 'skipped', reason: 'previous run still in progress' }, 'Skipped: previous run still in progress'],
     [{ kind: 'missed', reason: 'worfy closed', count: 3 }, 'Missed (3): worfy closed'],
@@ -767,7 +770,16 @@ describe('a window on a Linked machine', () => {
 })
 
 describe('the count on the View button', () => {
-  it('is the Schedules that need the person: Needs Accept, and Paused after failures', async () => {
+  // Since worfy-project-panel ticket 09 the count is the Asks of main's hub of Asks (`asks.get`, `asks.changed`) of every
+  // Project: here the hub is asksOf over the Schedules of each Project.
+  it('is the Schedules that need the person in every Project: Needs Accept, and Paused after failures', async () => {
+    const { asksOf } = await import('../../src/shared/asks/asks')
+    let revision = 1
+    const asksFor = (projectId: string) => ({
+      projectId,
+      revision: (revision += 1),
+      asks: asksOf({ now: NOW, sessions: [], autopilot: null, dismissedRuns: [], tickets: [], ticketAnswers: [], pullRequests: null, readyToCheck: [], schedules: list.filter((each) => each.projectId === projectId) }),
+    })
     list = [
       schedule(1),
       schedule(2, { state: 'Needs Accept' }),
@@ -776,8 +788,10 @@ describe('the count on the View button', () => {
       // Counted once; and one whose dates are over waits for nobody.
       schedule(5, { state: 'Needs Accept', paused: { kind: 'failures' } }),
       schedule(6, { state: 'Finished', paused: { kind: 'failures' } }),
+      // Another Project's, not the open one: counted too.
+      schedule(7, { state: 'Needs Accept', projectId: DOCS }),
     ]
-    preload()
+    preload({ 'asks.get': (input) => ({ ok: true, value: asksFor((input as { projectId: string }).projectId) }) })
     const { VIEW_BUTTONS } = await import('../../src/renderer/shell/views')
     const entry = VIEW_BUTTONS.find(({ id }) => id === 'schedules')!
     function Badge() {
@@ -786,12 +800,15 @@ describe('the count on the View button', () => {
     }
     render(<Badge />)
     expect(screen.getByText('none')).toBeTruthy()
-    expect(await screen.findByText('3 blocked 3 Schedules need you')).toBeTruthy()
+    expect(await screen.findByText('4 blocked 4 Schedules need you')).toBeTruthy()
     list = [schedule(2, { state: 'Needs Accept' })]
-    await act(async () => emit('schedules.changed', { projectId: SHOP }))
+    await act(async () => {
+      emit('asks.changed', asksFor(SHOP))
+      emit('asks.changed', asksFor(DOCS))
+    })
     expect(await screen.findByText('1 blocked 1 Schedule needs you')).toBeTruthy()
     list = [schedule(1)]
-    await act(async () => emit('schedules.changed', { projectId: SHOP }))
+    await act(async () => emit('asks.changed', asksFor(SHOP)))
     expect(await screen.findByText('none')).toBeTruthy()
   })
 })

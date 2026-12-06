@@ -1,0 +1,195 @@
+/* Library (Library.tsx): a layer over the window, placed and drawn like the Keyboard shortcuts window
+   (shortcuts/shortcuts.css). Its tiles are the tiles of Results (project-panel/project-panel.css), four to a row. Every
+   text is --text, --text-secondary or --text-muted on --surface, as Results draws it. */
+.w-library__backdrop {
+  position: fixed;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(0, 0, 0, 0.25);
+}
+
+.w-library {
+  width: 880px;
+  max-width: calc(100vw - 32px);
+  height: min(720px, calc(100vh - 48px));
+  display: flex;
+  flex-direction: column;
+  box-sizing: border-box;
+  border-radius: var(--radius-popover);
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--text);
+  box-shadow: var(--shadow-node);
+  font-size: var(--text-13);
+  outline: none;
+  overflow: hidden;
+}
+
+.w-library__head {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  padding: var(--space-4) var(--space-4) var(--space-2);
+}
+
+.w-library__title {
+  margin: 0;
+  font-size: var(--text-20);
+  font-weight: 600;
+}
+
+.w-library__tools {
+  flex: none;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  padding: 0 var(--space-4) var(--space-3);
+  border-bottom: 1px solid var(--border);
+}
+
+.w-library__search {
+  flex: 1 1 220px;
+  min-width: 0;
+  padding: 4px 8px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-button);
+  background: var(--surface-raised);
+  color: var(--text);
+  font: inherit;
+}
+
+.w-library__search:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+.w-library__filters {
+  display: flex;
+  gap: 2px;
+}
+
+.w-library__filter {
+  padding: 3px 8px;
+  border: 1px solid transparent;
+  border-radius: var(--radius-button);
+  background: none;
+  color: var(--text-secondary);
+  font: inherit;
+  font-size: var(--text-12);
+}
+
+.w-library__filter[aria-pressed='true'] {
+  border-color: var(--border);
+  background: var(--surface-raised);
+  color: var(--text);
+}
+
+.w-library__filter:focus-visible,
+.w-library__story:focus-visible,
+.w-library__back:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+.w-library__body {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  padding: var(--space-3) var(--space-4) var(--space-4);
+}
+
+.w-library__day {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.w-library__day-title {
+  margin: 0;
+  font-size: var(--text-12);
+  font-weight: 600;
+  color: var(--text-secondary);
+}
+
+.w-library__tiles {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: var(--space-3);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.w-library__stories {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.w-library__story {
+  width: 100%;
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-3);
+  padding: 4px 6px;
+  border: 0;
+  border-radius: var(--radius-button);
+  background: none;
+  color: var(--text);
+  font: inherit;
+  text-align: left;
+}
+
+.w-library__story:hover {
+  background: var(--surface-raised);
+}
+
+.w-library__story-title {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.w-library__origin {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--text-muted);
+  font-size: var(--text-11);
+}
+
+.w-library__story-time {
+  flex: none;
+  color: var(--text-muted);
+  font-size: var(--text-11);
+}
+
+.w-library__empty {
+  margin: 0;
+  color: var(--text-secondary);
+}
+
+.w-library__older,
+.w-library__back {
+  align-self: flex-start;
+}
+
+.w-library__back {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--text-secondary);
+  font: inherit;
+}

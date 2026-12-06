@@ -22,7 +22,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { create } from 'zustand'
 import { useShallow } from 'zustand/react/shallow'
 import type { AgentEvent, AgentEventEnvelope } from '../../shared/agent/events'
-import type { HiddenSubagents } from '../../shared/ipc/claude-home'
+import { patchedSubagents, type HiddenSubagents } from '../../shared/ipc/claude-home'
 import { buildSubagentTree, flattenSubagents, subagentSignals, type SubagentFile, type SubagentInfo, type SubagentSignal } from '../../shared/transcript/subagents'
 import { invoke, subscribe } from '../ipc'
 import { pushedChannel } from '../push'
@@ -118,7 +118,8 @@ const pushed = pushedChannel(
   ({ projectRoot, sessionId }, result, changed) => {
     if (result.ok && changed) setFiles(keyOf(projectRoot, sessionId), result.value)
   },
-  { polled: ({ projectRoot, sessionId }) => runs(projectRoot, sessionId) },
+  // Main sends a window only the Subagents that changed, the others by their index in the answer before (worfy-polish ticket 216).
+  { polled: ({ projectRoot, sessionId }) => runs(projectRoot, sessionId), patched: patchedSubagents },
 )
 
 const anyRunning = (tree: readonly SubagentInfo[]): boolean => tree.some((info) => info.status === 'running' || anyRunning(info.children))

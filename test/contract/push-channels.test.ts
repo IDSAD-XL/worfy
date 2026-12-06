@@ -15,7 +15,7 @@ import { GateReader } from '../../src/main/gate/state'
 import { gateStateWatch } from '../../src/main/gate/state-watch'
 import { bindingsHandlers } from '../../src/main/ipc/bindings'
 import { checksHandlers } from '../../src/main/ipc/checks'
-import { claudeHomeHandlers, ClaudeHomeSubscriptions, LiveProcesses, PROCESS_CHECK_MS } from '../../src/main/ipc/claude-home'
+import { claudeHomeHandlers, ClaudeHomeSubscriptions, LiveProcesses, PROCESS_CHECK_MS, type SubagentsAnswer } from '../../src/main/ipc/claude-home'
 import type { HandlerModule } from '../../src/main/ipc/index'
 import { GAP_MS, PushScheduler, RETRY_MS, SAFETY_MS } from '../../src/main/push/scheduler'
 import { CHECKS_OF_TRANSCRIPTS_MS, CHECKS_TOPIC, followTranscripts, LIVE_TOPIC, REST_SAFETY_MS, touchSession } from '../../src/main/push/transcripts'
@@ -26,6 +26,7 @@ import { refresh } from '../../src/main/usage/transcript-index/protocol'
 import { EMPTY_AGENT_SIGNALS } from '../../src/shared/binding/resolve'
 import { LINK_MAX_PAYLOAD } from '../../src/main/link/messages'
 import { IPC_CHANNEL_PREFIX } from '../../src/shared/ipc/channels'
+import { patchedSubagents, type SubagentsPatch } from '../../src/shared/ipc/claude-home'
 import { removeTestTree } from '../remove'
 import { ms } from '../time-scale'
 import { copyClaudeHome, projectDir } from './claude-home-fixture'
@@ -86,11 +87,30 @@ async function until(done: () => boolean, what: string): Promise<void> {
 class Client extends EventEmitter {
   gone = false
   readonly sent: { channel: string; payload: Record<string, unknown> }[] = []
+  /** The Subagents answer of each Session it has, as the renderer keeps it (src/renderer/push.ts); and the patches it was sent. */
+  readonly subagents = new Map<string, { version: number; result: { ok: boolean; value?: unknown } }>()
+  readonly patches: Record<string, unknown>[] = []
   constructor(readonly id: number | string) {
     super()
   }
   send(channel: string, payload: Record<string, unknown>): void {
-    this.sent.push({ channel: channel.slice(IPC_CHANNEL_PREFIX.length), payload })
+    const name = channel.slice(IPC_CHANNEL_PREFIX.length)
+    this.sent.push({ channel: name, payload: name === 'claudeHome.subagentsPushed' ? this.whole(payload) : payload })
+  }
+  /** Takes an answer of a Subagents subscription; a patch (worfy-polish ticket 216) as the answer it makes of the one before. */
+  whole(payload: Record<string, unknown>): Record<string, unknown> {
+    const { projectRoot, sessionId, version, since, patch } = payload as { projectRoot: string; sessionId: string; version: number; since?: number; patch?: SubagentsPatch }
+    const key = `${projectRoot}\0${sessionId}`
+    if (since === undefined) {
+      this.subagents.set(key, payload as never)
+      return payload
+    }
+    this.patches.push(payload)
+    const before = this.subagents.get(key)
+    const value = before?.version === since && before.result.ok ? patchedSubagents(before.result.value as SubagentsAnswer, patch!) : null
+    const update = { version, result: value === null ? { ok: false, error: `a patch of version ${since}; the window has ${String(before?.version)}` } : { ok: true, value } }
+    this.subagents.set(key, update)
+    return { projectRoot, sessionId, ...update }
   }
   isDestroyed(): boolean {
     return this.gone
@@ -107,7 +127,9 @@ class Client extends EventEmitter {
 async function call<T>(handlers: HandlerModule, channel: string, client: Client, input: unknown): Promise<T> {
   const handler = handlers.find((each) => each.channel.name === channel)
   if (handler === undefined) throw new Error(`no handler of ${channel}`)
-  return (await handler.handle(input, { event: { sender: client } as never })) as T
+  const answer = (await handler.handle(input, { event: { sender: client } as never })) as T
+  if (channel === 'claudeHome.watchSubagents') client.whole({ ...(input as object), ...(answer as object) })
+  return answer
 }
 
 interface Opened {
@@ -210,6 +232,8 @@ describe('the Subagents and Binding signals of a Session', () => {
       expect(pushed[0]).toMatchObject({ projectRoot: WORKFLOW, sessionId: S12 })
       expect(answerOf(pushed[0] as never)).toBe('Synthetic late answer.')
       expect(pushed[0]!.version).toBeGreaterThan(first.version)
+      // A window that has the answer before is sent what changed since (worfy-polish ticket 216).
+      expect(client.patches).toEqual([expect.objectContaining({ since: first.version, version: pushed[0]!.version })])
     }
     // Its line binds nothing: the signals are the same, and are not sent.
     expect(window.heard('bindings.signalsPushed')).toEqual([])
@@ -439,6 +463,9 @@ describe('a Linked machine', () => {
     const sizes = [linked, window].map((client) => Buffer.byteLength(JSON.stringify(client.heard('claudeHome.subagentsPushed').at(-1))))
     expect(sizes[0]).toBeLessThan(LINK_MAX_PAYLOAD)
     expect(linked.heard('claudeHome.subagentsPushed').at(-1)?.result).toMatchObject({ value: { truncated: true } })
+    // A Linked machine is sent each answer whole, as its connection checks it; a window, what changed (worfy-polish ticket 216).
+    expect(linked.patches).toEqual([])
+    expect(window.patches).toHaveLength(1)
     expect(sizes[1]).toBeGreaterThan(LINK_MAX_PAYLOAD)
   })
 })

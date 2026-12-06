@@ -3,7 +3,9 @@
 // record of ticket 03, src/shared/agent/live-sessions.ts) and, for each Session that was in a turn or had a queue:
 //
 // 1. A Session a Run owns (`runId`) is left alone: the Run continues it (ticket 06), as Auto-continue stays silent
-//    while a Run owns a Session (orchestrator-continue.ts).
+//    while a Run owns a Session (orchestrator-continue.ts). A scheduled run's Session has no record here at all
+//    (live-sessions.ts): its run continues it, unattended, after steps 2–4 of this list (runRestartChecks,
+//    worfy-schedules ticket 16).
 // 2. The unknown side effects (ticket 16, unknownSideEffects) come first: a call of the cut-off turn, or of an
 //    Interrupted Subagent of the Session, that may have reached outside and has no result keeps the Session from
 //    being continued by itself. Only the cut-off turn is given to that function (cutOffTurn): it counts every call
@@ -727,34 +729,17 @@ export class Continuity {
       return done('interrupted', reason)
     }
 
-    const turn = inTurn(record)
     let reason: string | null = null
     let text: string | null = null
     // 2. The unknown side effects, over the cut-off turn alone, read before the resume.
-    if (turn) {
-      const transcript = await this.deps.transcript(project, record)
-      if (transcript === null) reason = 'its transcript could not be read, so its last commands are not known'
-      else {
-        const cut = cutOffTurn(transcript.entries)
-        const subagents = interruptedSubagents(transcript.subagents, cut.since)
-        const found = unknownSideEffects({ session: record, events: cut.events, subagents, workflow: undefined })
-        if (hasCalls(found)) reason = `${callsText(found)} may or may not have run`
-        text = restartText({ at, cause, subagents: restartSubagents(subagents) })
-      }
-      text ??= restartText({ at, cause, subagents: [] })
-    }
+    if (inTurn(record)) ({ reason, text } = await cutOffTurnCheck(this.deps, project, record, at, cause))
     // 3. The hour and the cap.
-    if (reason === null) {
-      const rule = continuityRule(record, startedAt)
-      // A record a start before this one held for the pause was within the hour then: the pause is not its age.
-      if (rule === 'too-old' && record.paused !== true) reason = 'it was cut off more than an hour before worfy started again'
-      else if (rule === 'cap') reason = `worfy continued it ${CONTINUE_CAP} times within the hour already`
-    }
+    reason ??= hourAndCap(record, startedAt)
     // 4. The pause of the Project, before the previous process is waited for or stopped, and once more after the wait,
     // right before the Session starts; between the two, the previous process of the Session.
     let held = reason === null && this.paused(project.id)
     if (reason === null && !held) {
-      reason = await this.previousGone(project, record)
+      reason = await previousGone(this.deps, record, project)
       held = reason === null && this.paused(project.id)
     }
     if (held) reason = PAUSED_REASON
@@ -813,28 +798,74 @@ export class Continuity {
     return done('continued', null)
   }
 
-  /** Null once no previous process of the Session runs (an orphan waited for, then killed); else why it is not continued. */
-  private async previousGone(project: ContinuityProject, record: LiveSession): Promise<string | null> {
-    const previous = await this.deps.previous(project, record)
-    if (previous === null) return null
-    if (!previous.orphan) return `it runs in another program (pid ${previous.pid})`
-    this.log(`worfy: waiting for the previous process of the Session of ${record.nodeId} (pid ${previous.pid}) to exit`)
-    if (await this.deps.exited(previous, this.deps.exitWaitMs ?? EXIT_WAIT_MS)) return null
-    try {
-      this.deps.kill(previous)
-    } catch (error) {
-      this.log(`worfy: could not stop the previous process (pid ${previous.pid}): ${messageOf(error)}`)
-    }
-    if (await this.deps.exited(previous, this.deps.killExitMs ?? KILL_EXIT_MS)) return null
-    return `its previous Claude Code process (pid ${previous.pid}) did not exit`
-  }
-
   private log(line: string): void {
-    ;(this.deps.log ?? ((text) => console.warn(`[continuity] ${text}`)))(line)
+    logTo(this.deps, line)
   }
 }
 
 const messageOf = (error: unknown): string => (error instanceof Error ? error.message : String(error))
+
+const logTo = (deps: Pick<ContinuityDeps, 'log'>, line: string): void => (deps.log ?? ((text) => console.warn(`[continuity] ${text}`)))(line)
+
+/** What the checks of a Session cut off in a turn read and do on the machine: its transcript, its previous process. */
+export type RestartCheckDeps = Pick<ContinuityDeps, 'transcript' | 'previous' | 'exited' | 'kill' | 'exitWaitMs' | 'killExitMs' | 'log'>
+
+/**
+ * Step 2: the unknown side effects of the turn the restart cut off, read before the resume, and the message the Session
+ * goes on with (restartText). `reason` says why it does not go on by itself; null when its calls hold nothing.
+ */
+async function cutOffTurnCheck(deps: Pick<ContinuityDeps, 'transcript'>, project: ContinuityProject, record: LiveSession, at: string, cause: RestartCause): Promise<{ reason: string | null; text: string }> {
+  const transcript = await deps.transcript(project, record)
+  if (transcript === null) return { reason: 'its transcript could not be read, so its last commands are not known', text: restartText({ at, cause, subagents: [] }) }
+  const cut = cutOffTurn(transcript.entries)
+  const subagents = interruptedSubagents(transcript.subagents, cut.since)
+  const found = unknownSideEffects({ session: record, events: cut.events, subagents, workflow: undefined })
+  return { reason: hasCalls(found) ? `${callsText(found)} may or may not have run` : null, text: restartText({ at, cause, subagents: restartSubagents(subagents) }) }
+}
+
+/** Step 3: why the hour or the cap (continuityRule) keeps the Session from going on by itself; null when neither does. */
+function hourAndCap(record: LiveSession, startedAt: number): string | null {
+  const rule = continuityRule(record, startedAt)
+  // A record a start before this one held for the pause was within the hour then: the pause is not its age.
+  if (rule === 'too-old' && record.paused !== true) return 'it was cut off more than an hour before worfy started again'
+  if (rule === 'cap') return `worfy continued it ${CONTINUE_CAP} times within the hour already`
+  return null
+}
+
+/** Step 4: null once no previous process of the Session runs (an orphan waited for, then killed); else why it is not continued. */
+async function previousGone(deps: RestartCheckDeps, record: LiveSession, project: ContinuityProject): Promise<string | null> {
+  const previous = await deps.previous(project, record)
+  if (previous === null) return null
+  if (!previous.orphan) return `it runs in another program (pid ${previous.pid})`
+  logTo(deps, `worfy: waiting for the previous process of the Session of ${record.nodeId} (pid ${previous.pid}) to exit`)
+  if (await deps.exited(previous, deps.exitWaitMs ?? EXIT_WAIT_MS)) return null
+  try {
+    deps.kill(previous)
+  } catch (error) {
+    logTo(deps, `worfy: could not stop the previous process (pid ${previous.pid}): ${messageOf(error)}`)
+  }
+  if (await deps.exited(previous, deps.killExitMs ?? KILL_EXIT_MS)) return null
+  return `its previous Claude Code process (pid ${previous.pid}) did not exit`
+}
+
+/**
+ * The checks of ADR-0108 for the Session of a scheduled run a restart cut off (worfy-schedules ticket 16): steps 2–4 of
+ * a person's Session in Continuity.one, in its order — the unknown side effects of the cut-off turn, the hour and the
+ * cap, the previous process gone. The run, not Continuity, continues it (ScheduledRuns.afterRestart), never attended;
+ * the scheduler holds a paused Project and the run's 2 hours itself. `record`: the run's line as a record of a Session
+ * Node in a turn (runRecord of src/main/schedules/run.ts). Answers the message it goes on with, or why it does not.
+ */
+export async function runRestartChecks(
+  deps: RestartCheckDeps,
+  project: ContinuityProject,
+  record: LiveSession,
+  startedAt: number,
+  at: string,
+): Promise<{ go: true; text: string } | { go: false; reason: string }> {
+  const { reason: calls, text } = await cutOffTurnCheck(deps, project, record, at, null)
+  const reason = calls ?? hourAndCap(record, startedAt) ?? (await previousGone(deps, record, project))
+  return reason === null ? { go: true, text } : { go: false, reason }
+}
 
 /** The Windows PowerShell script of processListing: every process with its parent and its start, as JSON. */
 export const PROCESS_PARENTS_SCRIPT =

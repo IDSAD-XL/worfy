@@ -18,9 +18,9 @@ import { nodeScript } from '../harness-node'
 // and the switcher's menu cut with an ellipsis and which leaves its name in place (worfy-polish ticket 111).
 // Under «All Projects» the Sessions and the ADRs of every Project show too, each under its name, and the Projects are
 // cards with their live state (worfy-polish ticket 99): live Sessions of «orchard» and «harbor» in the registry of the
-// Claude home, ADRs in both. A Ticket of «harbor» is blocked, so its card reads «1 busy · 1 waits»: in a narrow sidebar
-// the second part moves whole to the next line, without the « · » before it, and each part has a tooltip that says
-// what it counts (worfy-polish ticket 113).
+// Claude home, ADRs in both. A Ticket of «harbor» is blocked and waits for the owner, an Ask of its Needs you, so its
+// card reads «1 busy · 1 need you» (worfy-project-panel ticket 09): in a narrow sidebar the second part moves whole to
+// the next line, without the « · » before it, and each part has a tooltip that says what it counts (worfy-polish ticket 113).
 // The Acceptance section (worfy-acceptance ticket 06): Tickets done an hour ago with an unchecked manual item are Ready
 // to check; the rail button counts them, the section counts them by Project, and a click opens the Acceptance view on
 // the item; its screenshots at 1280 px in both themes go to test-results/worfy-acceptance-06-screens.
@@ -308,10 +308,10 @@ test('«All Projects» lists the Sessions and the ADRs of both Projects, each un
   writeAdr('orchard', '0001-billing-in-cents.md', 'Billing in cents')
   writeAdr('harbor', '0001-one-queue-per-dock.md', 'One queue per dock')
   writeAdr('harbor', '0002-tides-from-a-file.md', 'Tides from a file')
-  // A Ticket of harbor in work and blocked: it waits for a person, so harbor's card counts it in «waits» (113).
+  // A Ticket of harbor in work, blocked and waiting for the owner: an Ask, so harbor's card counts it in «need you» (09).
   const harborModel = join(claudeHome, 'harbor.json')
   const model = JSON.parse(readFileSync(harborModel, 'utf8')) as { tickets: object[] }
-  model.tickets.push({ epic: 'harbor-docks', num: 2, slug: 't2', title: '02 — Ticket 2', statusRaw: 'blocked', state: 'blocked', statusAt: stamp(HOUR), blockedRaw: '—', blockedNums: [], blockedParsed: true })
+  model.tickets.push({ epic: 'harbor-docks', num: 2, slug: 't2', title: '02 — Ticket 2', statusRaw: 'blocked', state: 'blocked', statusAt: stamp(HOUR), blockedRaw: '—', blockedNums: [], blockedParsed: true, waits: 'owner' })
   writeFileSync(harborModel, JSON.stringify(model))
   const launched = await launch()
   try {
@@ -321,7 +321,7 @@ test('«All Projects» lists the Sessions and the ADRs of both Projects, each un
 
     // The Projects: a card of two lines each, the live state under the name and the branch.
     await expect(card(ORCHARD)).toHaveText('1 busy')
-    await expect(card(HARBOR)).toHaveText('1 busy·1 waits')
+    await expect(card(HARBOR)).toHaveText('1 busy·1 need you')
     await expect(card(MEADOW)).toHaveText('quiet')
     // The long branch of meadow: one line, cut inside the card, at most half of it; the name keeps the rest (worfy-polish ticket 111).
     const meadow = window.locator(`[data-testid="project-row"][data-project-id="${MEADOW}"] button`)
@@ -354,8 +354,8 @@ test('«All Projects» lists the Sessions and the ADRs of both Projects, each un
     // The live line wraps a part that does not fit to the next line, whole and without the « · » before it (113).
     const harborParts = card(HARBOR).locator('[data-pulse]')
     await expect(harborParts.nth(0)).toHaveAttribute('aria-description', '1 Session is in a turn')
-    await expect(harborParts.nth(1)).toHaveAttribute('aria-description', '1 Ticket waits: blocked, or waiting for a person, not an agent')
-    // The sidebar narrowed by just enough that «1 busy · 1 waits» no longer fits on one line, each part still does.
+    await expect(harborParts.nth(1)).toHaveAttribute('aria-description', '1 Ask waits for you in Needs you of the Project panel')
+    // The sidebar narrowed by just enough that «1 busy · 1 need you» no longer fits on one line, each part still does.
     await card(HARBOR).evaluate((line) => {
       const items = [...line.querySelectorAll('[data-pulse]')].map((part) => part.parentElement)
       const width = (element: { getBoundingClientRect(): { width: number } } | null | undefined) => element?.getBoundingClientRect().width ?? 0
@@ -385,7 +385,7 @@ test('«All Projects» lists the Sessions and the ADRs of both Projects, each un
     })
     const [busyPart, waitsPart] = wrapped.parts
     if (busyPart === undefined || waitsPart === undefined) throw new Error('two parts expected')
-    expect([busyPart.text, waitsPart.text]).toEqual(['1 busy', '1 waits'])
+    expect([busyPart.text, waitsPart.text]).toEqual(['1 busy', '1 need you'])
     // Two lines: the second part below the first, both whole and inside the card.
     expect(waitsPart.top).toBeGreaterThanOrEqual(busyPart.bottom)
     for (const part of wrapped.parts) {
@@ -394,14 +394,14 @@ test('«All Projects» lists the Sessions and the ADRs of both Projects, each un
       expect(part.right).toBeLessThanOrEqual(wrapped.clip.right + 0.5)
       expect(part.bottom).toBeLessThanOrEqual(wrapped.card.bottom)
     }
-    // The « · » before «1 waits» lies left of the clipping box: no line starts with it.
+    // The « · » before «1 need you» lies left of the clipping box: no line starts with it.
     expect(wrapped.separator.right).toBeLessThanOrEqual(wrapped.clip.left + 0.5)
     // The card grew by one line of the live line and the gap between the lines: 14 + 2 px.
     expect(Math.round(wrapped.card.height)).toBe(44 + 16)
     await ticketShots(window, 'projects-wrapped', '113')
     // The pointer resting on a part shows what it counts.
     await harborParts.nth(1).hover()
-    await expect(window.getByRole('tooltip')).toHaveText('1 Ticket waits: blocked, or waiting for a person, not an agent')
+    await expect(window.getByRole('tooltip')).toHaveText('1 Ask waits for you in Needs you of the Project panel')
     await parkPointer(window)
     await expect(window.getByRole('tooltip')).toHaveCount(0)
     await card(HARBOR).evaluate((line) => line.ownerDocument.documentElement.style.removeProperty('--sidebar-width'))

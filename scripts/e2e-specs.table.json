@@ -139,10 +139,12 @@
         "test/e2e/browser-viewport.spec.ts",
         "test/e2e/browser-webview-guard.spec.ts",
         "test/e2e/browser.spec.ts",
+        "test/e2e/card-snapshot-spike.spec.ts",
         "test/e2e/controls.spec.ts",
         "test/e2e/layers-menu.spec.ts",
         "test/e2e/layers-popover.spec.ts",
-        "test/e2e/linked-browser.spec.ts"
+        "test/e2e/linked-browser.spec.ts",
+        "test/e2e/orchestrator-start.spec.ts"
       ],
       "why": "The Browser node and its layer: web pages in the app, seen by the browser* specs, linked-browser.spec.ts, controls.spec.ts (a Browser node among the controls), layers-menu.spec.ts (the «Choose a profile» menu of a Browser node) and layers-popover.spec.ts (a press inside a Browser page closes a popover). Left out: read-only.ts (ipc/layout.ts), cdp.ts and origins.ts (the MCP server of every agent session), shared/browser/* and renderer browser-frame.ts and profiles.ts (the menu that creates nodes, create-items.ts)."
     },
@@ -278,15 +280,20 @@
     },
     {
       "paths": [
+        "src/renderer/assistant/ScheduleProposalCard.tsx",
         "src/renderer/schedules/ScheduleCard.tsx",
+        "src/renderer/schedules/ScheduleEditor.tsx",
         "src/renderer/schedules/ScheduleHistory.tsx",
-        "src/renderer/schedules/SchedulesView.tsx"
+        "src/renderer/schedules/SchedulesView.tsx",
+        "src/renderer/schedules/schedule-form.ts"
       ],
       "specs": [
+        "test/e2e/schedules-assistant.spec.ts",
         "test/e2e/schedules-linked.spec.ts",
+        "test/e2e/schedules.spec.ts",
         "test/e2e/view-buttons.spec.ts"
       ],
-      "why": "The Schedules view (worfy-schedules tickets 07, 10): every window mounts it in the hidden view schedules, where without a Schedule it draws one line, and only these two specs keep Schedules and open it — view-buttons.spec.ts on this Machine, schedules-linked.spec.ts in a window on a Linked machine; its mount and its cards are covered by test/unit/schedules-view.test.tsx. Left out: useSchedules.ts, which every window runs for the badge of the View button, words.ts and schedules.css beside it, the schedules IPC of main, whose handlers every app loads, and AppShell.tsx."
+      "why": "The Schedules view, its editor and the Assistant's cards of Schedules (worfy-schedules tickets 07, 08, 09, 10): every window mounts it in the hidden view schedules, where without a Schedule it draws one line, and only these specs keep Schedules and open it — view-buttons.spec.ts on this Machine, schedules.spec.ts with a Schedule made in the editor and its Run now, schedules-linked.spec.ts in a window on a Linked machine, schedules-assistant.spec.ts with a card of a new Schedule and a card of a model change in the Assistant's chat, which draw the editor's fields (schedule-form.ts) and its delete question; its mount, its cards, the editor and the chat cards are covered by test/unit/schedules-view.test.tsx, test/unit/schedule-editor.test.tsx and test/unit/assistant-schedule-card.test.tsx. Left out: useSchedules.ts, which every window runs for the badge of the View button, words.ts and schedules.css beside it, the schedules IPC of main, whose handlers every app loads, and AppShell.tsx."
     },
     {
       "paths": [
@@ -297,9 +304,10 @@
       "specs": [
         "test/e2e/schedules-linked.spec.ts",
         "test/e2e/schedules-missed.spec.ts",
+        "test/e2e/schedules.spec.ts",
         "test/e2e/view-buttons.spec.ts"
       ],
-      "why": "The scheduler of the Schedules and the scheduled run (worfy-schedules tickets 05, 06): every app starts the scheduler (src/main/index.ts), which without a Schedule reads an empty list and sets no timer, and a run goes only at a date a Schedule has due. schedules-missed.spec.ts keeps Schedules whose dates passed while worfy was closed — a catch-up run through run.ts to Done, and a Missed line with an Attention item; schedules-linked.spec.ts and view-buttons.spec.ts keep Schedules with no date due, which the scheduler reads at the start. The timer, sleep, overlaps, 2 hours and three failures are covered by test/unit/schedule-scheduler.test.ts, the run by test/unit/schedule-run-outcome.test.ts and test/contract/schedule-worktree.test.ts. Left out: store.ts, limits.ts and approval.ts, which the schedules IPC and Settings of every app load."
+      "why": "The scheduler of the Schedules and the scheduled run (worfy-schedules tickets 05, 06, 08): every app starts the scheduler (src/main/index.ts), which without a Schedule reads an empty list and sets no timer, and a run goes only at a date a Schedule has due or on Run now. schedules-missed.spec.ts keeps Schedules whose dates passed while worfy was closed — a catch-up run through run.ts to Done, and a Missed line with an Attention item; schedules.spec.ts makes a Schedule whose date comes while the app runs — a run on time to Done — and starts a Run now; schedules-linked.spec.ts and view-buttons.spec.ts keep Schedules with no date due, which the scheduler reads at the start. The timer, sleep, overlaps, 2 hours and three failures are covered by test/unit/schedule-scheduler.test.ts, the run by test/unit/schedule-run-outcome.test.ts and test/contract/schedule-worktree.test.ts. Left out: store.ts, limits.ts and approval.ts, which the schedules IPC and Settings of every app load."
     }
   ]
 }

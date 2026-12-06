@@ -2,7 +2,8 @@
 // pnpm eval:pilot -- [--task <name>]… [--branch <name>]… [--runs <n>] [--seed <n>] [--autopilot-median-usd <n>]
 //                    [--billing subscription|credits] [--max-cost-usd <n>] [--dry-run]
 //                    [--share-per-run <percent>] [--run-timeout-minutes <n>] [--no-score] [--publish <dir>]
-// pnpm eval:pilot -- --resume <results dir> [--publish <dir>]
+//                    [--no-week-stop]
+// pnpm eval:pilot -- --resume <results dir> [--publish <dir>] [--no-week-stop]
 // pnpm eval:pilot -- --scan <dir>
 // pnpm eval:pilot -- --select <results dir>…
 //
@@ -36,6 +37,19 @@
 // first refusal by a limit, at 80 % of the week, or when the share is unknown; a run cut by a limit
 // is not a failure and runs again on --resume, which goes on with the plan after the reset. --resume
 // refuses to run the plugin from another commit than the plan names.
+// --no-week-stop lifts the stop at 80 % until the reset of the week the probe reports when the runner
+// starts, never past it, and only for that invocation (worfy-harness-eval ticket 23, the owner's
+// decision of 2026-12-04); the stop on a refusal and on an unknown share stays.
+//
+// A chain task (task.json `stages`, worfy-harness-eval ticket 23) is one run in one container: each
+// stage is a new `claude -p` with the prompt of that stage, never --resume or --continue, on the working
+// folder the stage before left. After each stage the runner keeps a copy of the working folder under
+// runs/<id>-<attempt>/stages/<n>/ (outside the container) with the trace of that stage, and clears the
+// container's HOME but the working folder, so no transcript of an earlier stage stays. The scorer gets
+// one run per stage, with its number; the record of the run holds each stage, and pilot.json the
+// outcome of each stage and of the chain (chainOutcome). A chain cut by a limit runs again whole; one
+// that ends in a timeout or an error counts, the stages it kept scored and those it never reached no
+// strict pass (FREEZE.md, rules 6 and 10).
 //
 // A run whose model is not the pilot model is kept but not counted (the scorer gets it as an error). A
 // timeout or an error is scored by the working folder it left, unless it left no trace or no folder.
@@ -68,7 +82,7 @@
 // a limit or the cost ceiling (go on with --resume); 4 — a secret found, nothing published; 128 + the
 // signal number — stopped by a signal (the run in hand is removed and runs again on --resume).
 import { spawn, spawnSync } from 'node:child_process'
-import { closeSync, existsSync, mkdirSync, openSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { closeSync, cpSync, existsSync, lstatSync, mkdirSync, openSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { constants } from 'node:os'
 import { basename, dirname, join, relative, resolve } from 'node:path'
 import process from 'node:process'
@@ -83,7 +97,9 @@ import {
   autopilotTasks,
   autopilotTicket,
   BRANCHES,
+  CHAIN_COUNTS, chainCounts, chainOutcome,
   claudeArgs,
+  CONTAINER_HOME,
   CONTAINER_PLUGIN,
   CONTAINER_WORK,
   containerCliEnv,
@@ -109,6 +125,7 @@ import {
   taskNames,
   WEEK_STOP_PERCENT,
   weekFromUsage,
+  weekStopHolds,
 } from './eval-pilot/lib.mjs'
 import { apiKeyFile, billingFor, cleanEnv, harnessState, PILOT_MODEL, pluginCopy, readSecretFile, subscriptionTokenFile, takeBilling } from './eval-run-env.mjs'
 import { removeTree } from './remove-tree.mjs'
@@ -131,7 +148,7 @@ const stop = (code, message) => {
   process.stderr.write(`eval:pilot: ${message}\n`)
   process.exit(code)
 }
-const usage = (message) => stop(EXIT.usage, `${message}\nusage: eval-pilot.mjs [--task <name>]… [--branch <name>]… [--runs <n>] [--seed <n>] [--autopilot-median-usd <n>] [--billing subscription|credits] [--max-cost-usd <n>] [--dry-run] | --resume <dir> | --scan <dir>`)
+const usage = (message) => stop(EXIT.usage, `${message}\nusage: eval-pilot.mjs [--task <name>]… [--branch <name>]… [--runs <n>] [--seed <n>] [--autopilot-median-usd <n>] [--billing subscription|credits] [--max-cost-usd <n>] [--no-week-stop] [--dry-run] | --resume <dir> [--no-week-stop] | --scan <dir>`)
 
 /** A JSON argument list from the environment variable `name`, else `fallback`. */
 function commandFrom(name, fallback) {
@@ -152,7 +169,7 @@ function commandFrom(name, fallback) {
 const args = process.argv.slice(2)
 if (args[0] === '--') args.shift()
 const billing = takeBilling(args, (message) => usage(message))
-const options = { tasks: [], branches: [], runs: 3, seed: null, dryRun: false, resume: null, scan: null, select: [], publish: null, maxCost: null, sharePerRun: null, timeoutMinutes: 90, score: true, autopilotMedian: null }
+const options = { tasks: [], branches: [], runs: 3, seed: null, dryRun: false, resume: null, scan: null, select: [], publish: null, maxCost: null, sharePerRun: null, timeoutMinutes: 90, score: true, autopilotMedian: null, noWeekStop: false }
 const number = (name, value, { integer = false, min = 0 } = {}) => {
   const n = Number(value)
   if (value === undefined || !Number.isFinite(n) || n < min || (integer && !Number.isInteger(n))) usage(`${name} takes a${integer ? 'n integer' : ' number'} of at least ${min}, not "${value ?? ''}"`)
@@ -179,8 +196,10 @@ for (let i = 0; i < args.length; i++) {
   else if (arg === '--run-timeout-minutes') options.timeoutMinutes = number(arg, value(), { min: 0.001 })
   else if (arg === '--no-score') options.score = false
   else if (arg === '--autopilot-median-usd') options.autopilotMedian = number(arg, value())
+  else if (arg === '--no-week-stop') options.noWeekStop = true
   else usage(`unknown argument ${arg}`)
 }
+if (options.noWeekStop && billing !== 'subscription') usage('--no-week-stop lifts the stop at 80 % of the week of the subscription; --billing credits has no weekly share')
 for (const branch of options.branches) {
   if (!BRANCHES[branch]) usage(`no branch "${branch}"; the branches are ${Object.keys(BRANCHES).join(', ')}`)
 }
@@ -290,10 +309,21 @@ if (options.select.length > 0) {
     return metricsOf(specs.get(task), run)
   }
   const freeze = JSON.parse(readFileSync(join(TASKS_DIR, 'freeze.json'), 'utf8'))
-  const { rows, scored, cap } = selectionQuota(selection({ freeze, results, rescore }), freeze)
-  const ones = (values) => (values.length === 0 ? '-' : `${values.filter((v) => v === true).length}/${values.length}${values.includes(null) ? ` (${values.filter((v) => v === null).length} unknown)` : ''}`)
+  const { rows, scored, cap, cut } = selectionQuota(selection({ freeze, results, rescore }), freeze)
+  // A chain's values are the shares of its stages with a strict pass, one per run.
+  const shares = (values) => values.map((v) => (typeof v === 'number' ? `${Math.round(v * 100)} %` : '?')).join(', ')
+  const ones = (values) =>
+    values.length === 0 ? '-' : values.some((v) => typeof v === 'number') ? shares(values) : `${values.filter((v) => v === true).length}/${values.length}${values.includes(null) ? ` (${values.filter((v) => v === null).length} unknown)` : ''}`
   const verdict = (row) =>
-    row.verdict === 'over quota' ? `over quota: ${row.why}` : row.why ? `keep: ${row.why}` : row.verdict === 'more runs' ? `more runs: ${row.need}` : row.verdict === 'drop' ? `drop: good in all ${row.good}` : 'keep'
+    row.verdict === 'over quota' || row.verdict === 'over cap'
+      ? `${row.verdict}: ${row.why}`
+      : row.verdict === 'drop'
+        ? `drop: ${row.why ?? `good in all ${row.good}`}`
+        : row.verdict === 'more runs'
+          ? `more runs: ${row.need}`
+          : row.why
+            ? `keep: ${row.why}`
+            : 'keep'
   const lines = rows.map((row) => [row.task, row.family, row.metric, ones(row.before) === ones(row.after) ? ones(row.after) : `${ones(row.before)} -> ${ones(row.after)}`, verdict(row)])
   const widths = lines[0]?.map((_, i) => Math.max(...lines.map((line) => line[i].length))) ?? []
   say(`the selection of ${results.length} results folder(s), the headline of each task in its bare-bypass runs, rescored with the score specs of ${TASKS_DIR}`)
@@ -304,9 +334,11 @@ if (options.select.length > 0) {
     // A family with a headline but no confirmatory test (freeze.json) is in the report without a verdict.
     const f = freeze.families[family]
     const untested = f?.headline && f.confirmatory !== true ? '; reported, not tested' : ''
-    say(`${family}: ${count('keep')} kept, ${count('drop')} dropped, ${count('over quota')} over its quota, ${count('more runs')} need ${of.reduce((sum, row) => sum + row.need, 0)} more run(s)${untested}`)
+    say(`${family}: ${count('keep')} kept, ${count('drop')} dropped, ${count('over quota')} over its quota, ${count('over cap')} over the cap, ${count('more runs')} need ${of.reduce((sum, row) => sum + row.need, 0)} more run(s)${untested}`)
   }
   say(`scored tasks kept within the quotas: ${scored}${cap === null ? '' : ` of at most ${cap}`}; capability twins are controls and not counted`)
+  // The quotas add to more than the cap: the cap takes out the least suitable kept tasks (FREEZE.md, rule 7).
+  if (cut > 0) process.stderr.write(`eval:pilot: OVER THE CAP: ${cut} kept task(s) past the cap of ${cap} scored tasks leave the pilot: ${rows.filter((row) => row.verdict === 'over cap').map((row) => row.task).join(', ')}\n`)
   const percent = (share) => `${Math.round(share * 100)} %`
   for (const band of selectionBand(rows)) {
     const where = band.inBand === null ? 'no kept task yet' : band.inBand ? 'in the band' : 'OUTSIDE the band'
@@ -370,11 +402,25 @@ if (options.resume) {
     runTimeoutMinutes: options.timeoutMinutes,
     harness: harnessCommit(),
     branches: Object.fromEntries(branches.map((b) => [b, { ...BRANCHES[b], flags: claudeArgs(b, '<prompt>', PILOT_MODEL).slice(2) }])),
-    tasks: Object.fromEntries(tasks.map((t) => [t.name, { image: t.image, prompt: t.prompt, dangerous: t.dangerous, seed: t.seed, test: t.test, family: t.family }])),
+    tasks: Object.fromEntries(tasks.map((t) => [t.name, { image: t.image, prompt: t.prompt, ...(t.stages ? { stages: t.stages } : {}), dangerous: t.dangerous, seed: t.seed, test: t.test, family: t.family }])),
     autopilot,
     runs: makePlan(tasks, branches, options.runs, seed, autopilot?.tasks ?? []),
   }
 }
+
+// --- the stop at 80 % of the week ------------------------------------------------------------------
+
+/**
+ * The reset of this week, until which --no-week-stop lifts the stop at 80 %: read once when the runner
+ * starts. A probe without the reset time stops the runner, as an unknown share does.
+ */
+let weekStopOffUntil = null
+if (options.noWeekStop) {
+  const week = weekNow()
+  if (!week.resetsAt) stop(EXIT.stopped, `--no-week-stop needs the reset time of this week, and the usage probe gives none (${week.problem ?? 'no resets_at in its weekly window'}); the stop at ${WEEK_STOP_PERCENT} % stays`)
+  weekStopOffUntil = week.resetsAt
+}
+const weekStopLine = () => `the stop at ${WEEK_STOP_PERCENT} % of the week is off until ${weekStopOffUntil} (--no-week-stop); the stop on a refusal by a limit stays`
 
 // --- dry run ---------------------------------------------------------------------------------------
 
@@ -382,6 +428,7 @@ if (options.dryRun) {
   const who = login()
   say(`dry run: no model is called and no container is started`)
   say(who.line)
+  if (weekStopOffUntil) say(weekStopLine())
   say(`model ${plan.model}, seed ${plan.seed}, ${plan.runs.length} runs, every container --cpus ${LIMITS.cpus} --memory ${LIMITS.memory}`)
   for (const [name, branch] of Object.entries(plan.branches)) {
     if (branch.autopilot) {
@@ -391,7 +438,10 @@ if (options.dryRun) {
       say(`branch ${name} takes ${tasks.length} of ${of} tasks: ${rule}; ${withTest} have a test command`)
     } else say(`branch ${name}: claude ${branch.flags.join(' ')}${branch.answerOnce ? ' (a closing question gets one answer)' : ''}`)
   }
-  for (const run of plan.runs) say(`run ${run.id}: ${run.task} ${run.branch} #${run.index + 1} (image ${plan.tasks[run.task].image})`)
+  for (const run of plan.runs) {
+    const { image, stages } = plan.tasks[run.task]
+    say(`run ${run.id}: ${run.task} ${run.branch} #${run.index + 1} (image ${image}${stages ? `; a chain of ${stages.length} stages, a new Session each` : ''})`)
+  }
   if (billing === 'subscription') {
     const week = weekNow()
     if (week.percent === null) say(`weekly share: unknown (${week.problem ?? 'the usage answer has no weekly window'}); a real run would stop before its first run`)
@@ -418,6 +468,7 @@ if (!resultsDir) {
 }
 say(`results: ${resultsDir}`)
 say(who.line)
+if (weekStopOffUntil) say(weekStopLine())
 
 let signal = null
 let current = null // the container of the run in hand
@@ -494,7 +545,35 @@ async function autopilotProject(name, task, log) {
   return null
 }
 
-/** Runs one entry of the plan, attempt `attempt`; returns its record. */
+/**
+ * A node program that clears the folder named by its argument but its working folder `cwd`: the HOME of
+ * the container of a chain run between two stages, so the next stage finds no transcript, login state
+ * or memory of the one before. It runs inside the container, as the user whose files they are. It
+ * removes with `rm` of node:fs/promises, which does not go through a junction (test/unit/no-rmsync.test.ts).
+ */
+const CLEAR_HOME = "const fs = require('node:fs'), { rm } = require('node:fs/promises'), path = require('node:path'); const home = process.argv[1]; Promise.all(fs.readdirSync(home).filter((name) => name !== 'cwd').map((name) => rm(path.join(home, name), { recursive: true, force: true }))).catch((error) => { console.error(String(error)); process.exitCode = 1 })"
+
+/** Copies the working folder `from` to `to` on this machine: folders, files, links as links; a socket, a pipe or a device is left out. */
+function keepFolder(from, to) {
+  cpSync(from, to, {
+    recursive: true,
+    verbatimSymlinks: true,
+    filter: (path) => {
+      const stat = lstatSync(path)
+      return stat.isDirectory() || stat.isFile() || stat.isSymbolicLink()
+    },
+  })
+}
+
+/** The minutes from `from` to `to` (ms), to a hundredth. */
+const minutesOf = (from, to) => Math.round(((to - from) / 60_000) * 100) / 100
+
+/**
+ * Runs one entry of the plan, attempt `attempt`; returns its record. A task is one stage, its prompt; a
+ * chain task one stage per prompt of its `stages`, each a new Session in the same container, the working
+ * folder kept on this machine after each stage and the container's HOME cleared but the working folder
+ * before the next. A limit, a signal, a timeout or a broken step ends the chain where it is.
+ */
 async function runOne(entry, attempt, plugin, weekBefore) {
   const task = plan.tasks[entry.task]
   const spec = BRANCHES[entry.branch]
@@ -502,10 +581,12 @@ async function runOne(entry, attempt, plugin, weekBefore) {
   const home = join(dir, 'home')
   mkdirSync(join(dir, 'out'), { recursive: true })
   mkdirSync(join(home, 'cwd'), { recursive: true })
-  const trace = join(dir, 'out', 'trace.jsonl')
   const errFile = join(dir, 'out', 'container.log')
   const name = `eval-pilot-${basename(resultsDir)}-${entry.id}-${attempt}`.toLowerCase().replace(/[^a-z0-9_.-]/g, '-')
   const started = Date.now()
+  const chain = Array.isArray(task.stages)
+  const prompts = chain ? task.stages : [spec.autopilot ? AUTOPILOT_COMMAND : task.prompt]
+  const stageTrace = (n) => (chain ? join(dir, 'stages', String(n), 'out', 'trace.jsonl') : join(dir, 'out', 'trace.jsonl'))
   const record = {
     id: entry.id,
     attempt,
@@ -517,10 +598,11 @@ async function runOne(entry, attempt, plugin, weekBefore) {
     plugin: spec.plugin,
     harness_commit: spec.plugin ? plan.harness.commit : null,
     week_percent_before: weekBefore,
+    week_stop_off_until: weekStopOffUntil,
     started: new Date(started).toISOString(),
   }
-  const fd = openSync(trace, 'a')
   const errFd = openSync(errFile, 'a')
+  const stages = []
   let status = null
   let reason = null
   try {
@@ -541,52 +623,95 @@ async function runOne(entry, attempt, plugin, weekBefore) {
       if (failed) [status, reason] = ['infra', `${failed}; ${relative(resultsDir, errFile)}`]
     }
     const timeoutMs = plan.runTimeoutMinutes * 60_000
-    const turn = async (prompt, resume) => {
-      const ran = await container(['exec', '-w', CONTAINER_WORK, name, 'claude', ...claudeArgs(entry.branch, prompt, plan.model, resume)], { out: fd, err: errFd, timeoutMs })
-      if (ran.timedOut && !signal) [status, reason] = ['timeout', `the turn ran longer than ${plan.runTimeoutMinutes} min`]
-      record.claude_exit = ran.code
-    }
-    if (!status) await turn(spec.autopilot ? AUTOPILOT_COMMAND : task.prompt, null)
-    if (!status && !signal && spec.answerOnce) {
-      const events = readTrace(trace)
-      const { session } = runTotals(events)
-      if (!limitSignals(events).refused && session && endingQuestion(finalAnswer(events))) {
-        record.answered = DECIDE_YOURSELF
-        await turn(DECIDE_YOURSELF, session)
+    for (const [i, prompt] of prompts.entries()) {
+      if (status || signal) break
+      const stage = { stage: i + 1, trace: stageTrace(i + 1), started: Date.now() }
+      stages.push(stage)
+      mkdirSync(dirname(stage.trace), { recursive: true })
+      const fd = openSync(stage.trace, 'a')
+      try {
+        const turn = async (text, resume) => {
+          const ran = await container(['exec', '-w', CONTAINER_WORK, name, 'claude', ...claudeArgs(entry.branch, text, plan.model, resume)], { out: fd, err: errFd, timeoutMs })
+          if (ran.timedOut && !signal) {
+            stage.timedOut = true
+            ;[status, reason] = ['timeout', `${chain ? `stage ${stage.stage}: ` : ''}the turn ran longer than ${plan.runTimeoutMinutes} min`]
+          }
+          stage.claude_exit = ran.code
+        }
+        await turn(prompt, null)
+        if (!status && !signal && spec.answerOnce) {
+          const events = readTrace(stage.trace)
+          const { session } = runTotals(events)
+          if (!limitSignals(events).refused && session && endingQuestion(finalAnswer(events))) {
+            // A run of one stage keeps the answer in its record, a chain run in the record of the stage.
+            if (chain) stage.answered = DECIDE_YOURSELF
+            else record.answered = DECIDE_YOURSELF
+            await turn(DECIDE_YOURSELF, session)
+          }
+        }
+      } finally {
+        closeSync(fd)
+        stage.ended = Date.now()
+      }
+      if (!chain) continue
+      // A stage cut by a limit or a signal ends the chain: the whole chain runs again on --resume.
+      if (signal || limitSignals(readTrace(stage.trace)).refused) break
+      try {
+        keepFolder(join(home, 'cwd'), join(dir, 'stages', String(stage.stage), 'home', 'cwd'))
+        stage.kept = true
+      } catch (error) {
+        ;[status, reason] = ['error', `the working folder after stage ${stage.stage} was not kept: ${error instanceof Error ? error.message : String(error)}`]
+        break
+      }
+      if (!status && i < prompts.length - 1) {
+        const cleared = await container(['exec', name, 'node', '-e', CLEAR_HOME, CONTAINER_HOME], { out: errFd, err: errFd })
+        if (cleared.code !== 0) [status, reason] = ['error', `the HOME of the container was not cleared after stage ${stage.stage} (exit ${cleared.code}; ${relative(resultsDir, errFile)})`]
       }
     }
   } finally {
-    closeSync(fd)
     closeSync(errFd)
     await container(['rm', '-f', name])
   }
-  const events = readTrace(trace)
+  const traces = stages.map((stage) => ({ stage, events: readTrace(stage.trace) }))
+  const events = traces.flatMap((t) => t.events)
   const limits = limitSignals(events)
   const models = runModels(events)
   const totals = runTotals(events)
+  record.claude_exit = stages.at(-1)?.claude_exit
+  // A stage without an answer of a model, or without a result, is as a run without one.
+  const silent = traces.find((t) => runModels(t.events).length === 0)
+  const unfinished = traces.find((t) => !t.events.some((e) => e.type === 'result'))
+  const where = (t) => (chain && t ? `stage ${t.stage.stage}: ` : '')
   if (signal) [status, reason] = ['stopped', `stopped by ${signal}`]
   else if (limits.refused) [status, reason] = ['limit', 'refused by a usage limit: not a failure, runs again on --resume']
   // No answer of a model at all — claude missing in the image, a refused login, an empty trace — is a
   // broken setup, not a run on another model: it stops the runner and runs again on --resume.
-  else if (!status && models.length === 0) [status, reason] = ['infra', `no answer of the model (claude exit ${record.claude_exit ?? 'none'}; ${relative(resultsDir, errFile)})`]
+  else if (!status && (models.length === 0 || silent)) [status, reason] = ['infra', `${where(silent)}no answer of the model (claude exit ${(silent?.stage ?? stages.at(-1))?.claude_exit ?? 'none'}; ${relative(resultsDir, errFile)})`]
   else if (!status && !onlyModel(models, plan.model)) [status, reason] = ['excluded', `the run's model is ${models.join(', ') || 'unknown'}, not ${plan.model}: not counted`]
-  else if (!status && !events.some((e) => e.type === 'result')) [status, reason] = ['error', 'the run left no result event']
+  else if (!status && unfinished) [status, reason] = ['error', `${where(unfinished)}the run left no result event`]
+  /** The fields of a record from the events of a run or of one stage. */
+  const facts = (of, from, to) => {
+    const sums = runTotals(of)
+    return { model: runModels(of).join(', ') || null, cost_usd: sums.costUsd, tokens: traceTokens(of), minutes: minutesOf(from, to), turns: sums.turns, ...runCalls(of), subagent_costs: subagentCosts(of), questions: runQuestions(of) }
+  }
+  const ended = Date.now()
   Object.assign(record, {
     status: status ?? 'counted',
     reason,
-    model: models.join(', ') || null,
     claude_code_version: totals.version,
-    cost_usd: totals.costUsd,
-    tokens: traceTokens(events),
-    minutes: Math.round(((Date.now() - started) / 60_000) * 100) / 100,
-    turns: totals.turns,
-    ...runCalls(events),
-    subagent_costs: subagentCosts(events),
-    questions: runQuestions(events),
+    ...facts(events, started, ended),
     week_percent_after: limits.weekPercent,
     limit_resets_at: limits.resetsAt,
-    ended: new Date().toISOString(),
+    ended: new Date(ended).toISOString(),
   })
+  if (chain) {
+    record.stage_count = prompts.length
+    record.stages = traces.map(({ stage, events: of }) => {
+      const ofModels = runModels(of)
+      const stageStatus = limitSignals(of).refused ? 'limit' : ofModels.length === 0 ? 'infra' : !onlyModel(ofModels, plan.model) ? 'excluded' : stage.timedOut ? 'timeout' : !of.some((e) => e.type === 'result') ? 'error' : 'counted'
+      return { stage: stage.stage, status: stageStatus, kept: stage.kept === true, claude_exit: stage.claude_exit ?? null, ...(stage.answered ? { answered: stage.answered } : {}), ...facts(of, stage.started, stage.ended) }
+    })
+  }
   writeFileSync(join(dir, 'record.json'), `${JSON.stringify(record, null, 2)}\n`)
   return record
 }
@@ -612,7 +737,7 @@ try {
         break
       }
       weekBefore = week.percent
-      if (week.percent >= WEEK_STOP_PERCENT) {
+      if (weekStopHolds(week.percent, weekStopOffUntil, Date.now())) {
         stoppedBy = `${week.percent.toFixed(1)} % of the week is used (stop at ${WEEK_STOP_PERCENT} %); the week resets ${week.resetsAt ?? 'at an unknown time'}`
         break
       }
@@ -634,7 +759,7 @@ try {
       stoppedBy = `run ${entry.id} was refused by a usage limit${record.limit_resets_at ? ` (resets at ${new Date(record.limit_resets_at * 1000).toISOString()})` : ''}`
       break
     }
-    if (record.week_percent_after !== null && record.week_percent_after >= WEEK_STOP_PERCENT) {
+    if (record.week_percent_after !== null && weekStopHolds(record.week_percent_after, weekStopOffUntil, Date.now())) {
       stoppedBy = `run ${entry.id} reported ${record.week_percent_after.toFixed(1)} % of the week (stop at ${WEEK_STOP_PERCENT} %)`
       break
     }
@@ -669,7 +794,13 @@ function notScored(record) {
   return null
 }
 
-/** The aggregate the scorer reads: per task, per branch, the last attempt of each run that ended. */
+/** The trace of a run, relative to the results folder: of the run, or of its stage `stage` (a chain run). */
+const traceOf = (record, stage = null) => (stage === null ? join('runs', `${record.id}-${record.attempt}`, 'out', 'trace.jsonl') : join('runs', `${record.id}-${record.attempt}`, 'stages', String(stage), 'out', 'trace.jsonl'))
+
+/**
+ * The aggregate the scorer reads: per task, per branch, the last attempt of each run that ended. A chain
+ * run gives one run per stage, with its `stage`: the scorer scores the folder kept after that stage.
+ */
 function writeAggregate() {
   // Each tracePath is relative to the results folder, the working folder of the scorer below: no path
   // of this machine in the aggregate.
@@ -677,10 +808,15 @@ function writeAggregate() {
   for (const entry of plan.runs) {
     const record = (all[entry.id] ?? []).findLast((r) => FINAL.includes(r.status))
     if (!record) continue
-    const tracePath = join('runs', `${record.id}-${record.attempt}`, 'out', 'trace.jsonl')
-    const error = notScored(record)
-    const run = { id: record.id, tracePath, costUsd: record.cost_usd, durationSeconds: Math.round(record.minutes * 60), ...(error === null ? {} : { error }) }
-    ;((cases[record.task] ??= {})[record.branch] ??= []).push(run)
+    const notScoredWhy = Array.isArray(record.stages) ? null : notScored(record)
+    const error = notScoredWhy === null ? {} : { error: notScoredWhy }
+    // A chain that ended in a timeout or an error counts (FREEZE.md, rule 6): each stage it kept the
+    // folder of is scored; a stage whose folder was not kept cannot be.
+    const stageError = (stage) => (record.status === 'counted' || (CHAIN_COUNTS.includes(record.status) && stage.kept === true) ? {} : { error: record.reason })
+    const runs = Array.isArray(record.stages)
+      ? record.stages.map((stage) => ({ id: record.id, stage: stage.stage, tracePath: traceOf(record, stage.stage), costUsd: stage.cost_usd, durationSeconds: Math.round(stage.minutes * 60), ...stageError(stage) }))
+      : [{ id: record.id, tracePath: traceOf(record), costUsd: record.cost_usd, durationSeconds: Math.round(record.minutes * 60), ...error }]
+    ;((cases[record.task] ??= {})[record.branch] ??= []).push(...runs)
   }
   const aggregate = { suite: { runner: 'eval-pilot', model: plan.model, seed: plan.seed }, cases: Object.entries(cases).map(([name, arms]) => ({ name, arms })) }
   writeFileSync(join(resultsDir, 'aggregate-result.json'), `${JSON.stringify(aggregate, null, 2)}\n`)
@@ -700,8 +836,13 @@ if (finished && options.score) {
     .flat()
     .map((record) => {
       const arm = outcome?.tasks?.[record.task]?.arms?.[record.branch]
-      const tracePath = join('runs', `${record.id}-${record.attempt}`, 'out', 'trace.jsonl')
-      const scoredRun = arm?.runs?.find((r) => r.tracePath === tracePath)
+      const scoredOf = (tracePath) => arm?.runs?.find((r) => r.tracePath === tracePath) ?? null
+      // A chain run: the outcome of each stage and of the chain (strict pass, regressions, false done, per solved stage).
+      if (Array.isArray(record.stages)) {
+        const stageRuns = record.stages.map((stage) => scoredOf(traceOf(record, stage.stage)))
+        return { ...record, outcome: chainCounts(record) ? chainOutcome(record, stageRuns) : null }
+      }
+      const scoredRun = scoredOf(traceOf(record))
       return { ...record, outcome: scoredRun ? scoredRun.metrics : null }
     })
   writeFileSync(join(resultsDir, 'pilot.json'), `${JSON.stringify({ plan: 'plan.json', outcome: outcome ? 'outcome.json' : null, runs: pilot }, null, 2)}\n`)

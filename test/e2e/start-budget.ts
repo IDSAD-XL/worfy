@@ -36,6 +36,17 @@ export function startBudget(referenceMs: number, env: Readonly<Record<string, st
   return Math.min(RUNNER_START_CAP_MS, Math.max(START_MS, START_RATIO * referenceMs))
 }
 
+/**
+ * The budget of a start on the Orchestrator's conversation (worfy-project-panel ticket 11, test/e2e/orchestrator-start.spec.ts):
+ * from the start of the page load to the Orchestrator's input field taking text. START_MS everywhere but on GitHub
+ * Actions; there RUNNER_START_CAP_MS, the ceiling of the runner's Auberge-sized start, which a one-Project start on the
+ * conversation — no Canvas drawn — stays far below. No reference start is measured for it: the conversation start of
+ * the runner has no history yet, and the ceiling holds any start the runner measured.
+ */
+export function conversationStartBudget(env: Readonly<Record<string, string | undefined>>): number {
+  return env.GITHUB_ACTIONS === 'true' ? RUNNER_START_CAP_MS : START_MS
+}
+
 /** Whether the start test measures the one-Ticket reference: only where the budget depends on it. */
 export function measuresReference(env: Readonly<Record<string, string | undefined>>): boolean {
   return env.GITHUB_ACTIONS === 'true'

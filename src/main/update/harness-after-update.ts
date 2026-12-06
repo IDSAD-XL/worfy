@@ -24,9 +24,11 @@ import { changeUpdateState } from './state'
  * What the start did: no restart.json or one taken already (`none`), one for another copy
  * (`other-copy`), the Harness of this copy there already or in a state an install does not mend
  * (`current`), installed, failed, or `declined`: the install joined one the user started from the
- * version popover meanwhile, and Cancel in its dialog answered for both.
+ * version popover meanwhile, and Cancel in its dialog answered for both (or its plan would replace a
+ * marketplace added by hand meanwhile); `kept`: the marketplace `worfy-harness` was added by hand, so
+ * nothing is installed without a dialog (worfy-harness-standalone ticket 06).
  */
-export type AfterUpdateOutcome = 'none' | 'other-copy' | 'current' | 'installed' | 'failed' | 'declined'
+export type AfterUpdateOutcome = 'none' | 'other-copy' | 'current' | 'installed' | 'failed' | 'declined' | 'kept'
 
 export interface AfterUpdateOptions {
   /** `<dataRoot>/update`, where restart.json lies. */
@@ -95,20 +97,34 @@ export async function installHarnessAfterUpdate({ dir, stateFile, bundled, insta
   let outcome: AfterUpdateOutcome
   try {
     const before = await installer.status()
-    if (before.state.kind !== 'outdated' && before.state.kind !== 'not-installed') return 'current'
-    // No dialog: the press of the restart was the consent (spec R5). An install the version popover or the
-    // first-run screen started meanwhile is joined: its answer, its dialog's included, is this one's.
-    const result = await installer.install(() => Promise.resolve(true))
-    if (result.outcome === 'declined') {
-      // The user said Cancel in that dialog: no failure to tell, and no install over the answer.
-      console.warn(`[update] the Harness of ${record.version} was not installed after the ${record.action}: the install it joined was cancelled`)
-      return 'declined'
-    }
-    if (result.status.state.kind === 'error') {
+    if (before.state.kind === 'error' && before.state.step === 'plugin list') {
+      // Claude Code could not list its plugins: the Harness of this copy is not known to be there, and an
+      // install would read the same list first. A failure, with its toast, as the install's own would be.
       outcome = 'failed'
-      console.warn(`[update] the Harness of ${record.version} was not installed after the ${record.action}`, result.status.state)
+      console.warn(`[update] the Harness of ${record.version} was not installed after the ${record.action}`, before.state)
     } else {
-      outcome = result.outcome === 'nothing-to-do' ? 'current' : 'installed'
+      if (before.state.kind !== 'outdated' && before.state.kind !== 'not-installed') return 'current'
+      // A marketplace `worfy-harness` added by hand (worfy-harness-standalone ticket 06) is replaced only
+      // through the dialog of an install the user starts: the press of the restart was no consent to that.
+      if (before.state.kind === 'not-installed' && before.state.source !== undefined) {
+        console.warn(`[update] the Harness of ${record.version} was not installed after the ${record.action}: the marketplace worfy-harness comes from ${before.state.source}, added by hand`)
+        return 'kept'
+      }
+      // No dialog: the press of the restart was the consent (spec R5), except for a plan that would replace a
+      // marketplace added by hand meanwhile (`foreign`). An install the version popover or the first-run screen
+      // started meanwhile is joined: its answer, its dialog's included, is this one's.
+      const result = await installer.install((plan) => Promise.resolve(plan.foreign === undefined))
+      if (result.outcome === 'declined') {
+        // The user said Cancel in that dialog: no failure to tell, and no install over the answer.
+        console.warn(`[update] the Harness of ${record.version} was not installed after the ${record.action}: the install it joined was cancelled`)
+        return 'declined'
+      }
+      if (result.status.state.kind === 'error') {
+        outcome = 'failed'
+        console.warn(`[update] the Harness of ${record.version} was not installed after the ${record.action}`, result.status.state)
+      } else {
+        outcome = result.outcome === 'nothing-to-do' ? 'current' : 'installed'
+      }
     }
   } catch (error) {
     console.warn(`[update] the Harness of ${record.version} was not installed after the ${record.action}`, error)

@@ -10,10 +10,10 @@ import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { addClient } from '../../src/main/broadcast'
 import { registerIpc, type ModuleLoader } from '../../src/main/ipc/index'
 import { createLinkIpc, LinkPeer, LinkSender } from '../../src/main/link/ipc-adapter'
-import { APP_SETTINGS_FILE, AppSettingsStore } from '../../src/main/settings/store'
+import { APP_SETTINGS_FILE, AppSettingsStore, openOnFromEnv } from '../../src/main/settings/store'
 import { appSettingsChanged, appSettingsGet, appSettingsSet } from '../../src/shared/ipc/app-settings'
 import { IPC_CHANNEL_PREFIX, type IpcResult } from '../../src/shared/ipc/channels'
-import { AUTOPILOT_BUDGET_DEFAULTS, autopilotBudgetOf, autopilotRunOf, autoCompactWindowChosen, autoUpdateOf, BROWSER_SLEEP_DEFAULTS, installAtWaveBoundaryOf, browserSleepOf, clampScale, clampSidebarWidth, DEFAULT_APP_SETTINGS, epicsOlderAfterOf, liveSummaryOf, prInboxDigestOf, prInboxNotifyOf, productSessionSplitOf, PROJECT_PANEL_WIDTH_DEFAULT, PROJECT_PANEL_WIDTH_MAX, PROJECT_PANEL_WIDTH_MIN, projectPanelOf, SCHEDULE_THRESHOLD_DEFAULTS, scheduleThresholdsOf, SESSION_ARCHIVE_DEFAULTS, sessionArchiveOf, SIDEBAR_WIDTH_DEFAULT, SIDEBAR_WIDTH_MAX, SIDEBAR_WIDTH_MIN, sidebarWidthOf, type AppSettings, viewButtonsOf } from '../../src/shared/settings/app-settings'
+import { AUTOPILOT_BUDGET_DEFAULTS, autopilotBudgetOf, autopilotRunOf, autoCompactWindowChosen, autoUpdateOf, BROWSER_SLEEP_DEFAULTS, installAtWaveBoundaryOf, browserSleepOf, clampScale, clampSidebarWidth, DEFAULT_APP_SETTINGS, epicsOlderAfterOf, liveSummaryOf, openOnOf, prInboxDigestOf, prInboxNotifyOf, productSessionSplitOf, PROJECT_PANEL_WIDTH_DEFAULT, PROJECT_PANEL_WIDTH_MAX, PROJECT_PANEL_WIDTH_MIN, projectPanelOf, SCHEDULE_THRESHOLD_DEFAULTS, scheduleThresholdsOf, SESSION_ARCHIVE_DEFAULTS, sessionArchiveOf, SIDEBAR_WIDTH_DEFAULT, SIDEBAR_WIDTH_MAX, SIDEBAR_WIDTH_MIN, sidebarWidthOf, type AppSettings, viewButtonsOf } from '../../src/shared/settings/app-settings'
 import { DEFAULT_VIEW_BUTTONS } from '../../src/shared/layout/view-buttons'
 import { removeTestTree } from '../remove'
 
@@ -302,6 +302,61 @@ describe('AppSettingsStore', () => {
     const reset = store.set({ projectPanel: { width: null, collapsed: false } })
     expect(reset.projectPanel).toStrictEqual({ collapsed: false })
     expect(JSON.parse(readFileSync(file, 'utf8')).projectPanel).toStrictEqual({ collapsed: false })
+  })
+
+  it('«Open worfy on» (worfy-project-panel ticket 11): absent until chosen, the Orchestrator then; Canvas is kept and read back by a fresh store', () => {
+    const file = freshFile()
+    const store = new AppSettingsStore(file)
+    expect(store.get().openOn).toBeUndefined()
+    expect(openOnOf(store.get())).toBe('orchestrator')
+    const chosen = store.set({ openOn: 'canvas' })
+    expect(chosen.openOn).toBe('canvas')
+    expect(chosen.revision).toBe(1)
+    // The same choice again writes nothing.
+    expect(store.set({ openOn: 'canvas' }).revision).toBe(1)
+    // A change of another setting keeps it.
+    expect(store.set({ memoryIndicator: false }).openOn).toBe('canvas')
+    expect(JSON.parse(readFileSync(file, 'utf8')).openOn).toBe('canvas')
+    expect(openOnOf(new AppSettingsStore(file).get())).toBe('canvas')
+    // The Orchestrator chosen is a choice too, kept as such.
+    expect(store.set({ openOn: 'orchestrator' }).openOn).toBe('orchestrator')
+    expect(JSON.parse(readFileSync(file, 'utf8')).openOn).toBe('orchestrator')
+  })
+
+  it.each([
+    ['a view this version does not know', 'pipeline'],
+    ['a value of the wrong type', 7],
+  ])('«Open worfy on» in the file that is %s reads as not chosen, and the rest of the file is read', (_name, openOn) => {
+    const file = freshFile()
+    mkdirSync(join(file, '..'), { recursive: true })
+    writeFileSync(file, JSON.stringify({ interfaceScale: 1.2, openOn, revision: 3 }))
+    const settings = new AppSettingsStore(file).get()
+    expect(settings.interfaceScale).toBe(1.2)
+    expect(settings.openOn).toBeUndefined()
+    expect(openOnOf(settings)).toBe('orchestrator')
+  })
+
+  it('a store with a start view of its Machine (WORFY_OPEN_ON, the e2e launches) answers it while nothing is chosen, never writes it, and gives way to a choice', () => {
+    const file = freshFile()
+    const store = new AppSettingsStore(file, { openOnDefault: 'canvas' })
+    expect(store.get().openOn).toBe('canvas')
+    // Another change writes the file without the default in it.
+    expect(store.set({ memoryIndicator: false }).openOn).toBe('canvas')
+    expect(JSON.parse(readFileSync(file, 'utf8'))).not.toHaveProperty('openOn')
+    // A choice wins over it, and is written.
+    expect(store.set({ openOn: 'orchestrator' }).openOn).toBe('orchestrator')
+    expect(JSON.parse(readFileSync(file, 'utf8')).openOn).toBe('orchestrator')
+    expect(new AppSettingsStore(file, { openOnDefault: 'canvas' }).get().openOn).toBe('orchestrator')
+  })
+
+  it.each([
+    [{ WORFY_OPEN_ON: 'canvas' }, 'canvas'],
+    [{ WORFY_OPEN_ON: 'orchestrator' }, 'orchestrator'],
+    [{ WORFY_OPEN_ON: '' }, undefined],
+    [{ WORFY_OPEN_ON: 'pipeline' }, undefined],
+    [{}, undefined],
+  ])('the start view of the Machine from the environment %j is %s', (env, openOn) => {
+    expect(openOnFromEnv(env)).toBe(openOn)
   })
 
   it.each([

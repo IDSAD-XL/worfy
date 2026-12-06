@@ -29,6 +29,10 @@
 //   place of the Project's — never written to them —, and placeholders to send as is, whose real values the agent
 //   gets. The preview is what the driver would get, on a copy of the table. «Always mask» puts a value on the
 //   Project's own word list (addOwnWord).
+// - The history a chat reads from the agent's own transcript holds what the model got: a value opened by Send as is,
+//   a key in a tool's result. Read by a Linked machine (ticket 10), it goes through a HistoryMasker: each value of the
+//   Session's table becomes its placeholder, and the Project's detectors mask the rest into the same table; in a record
+//   (an event, a Subagent's signal) only the fields that name its kind or link it stay as they are (HistoryShape).
 import { randomUUID } from 'node:crypto'
 import { closeSync, mkdirSync, openSync, readFileSync, readSync, statSync, writeFileSync } from 'node:fs'
 import { basename, dirname, join } from 'node:path'
@@ -38,7 +42,7 @@ import { CATEGORIES, enabledCategories, exactlyCategories, type MaskingCategory 
 import { maskText, type MaskedValue, type MaskingSettings } from '../../../shared/masking/engine'
 import { PLACEHOLDER, PlaceholderTable } from '../../../shared/masking/placeholders'
 import type { VendorId } from '../../../shared/vendors/vendor'
-import type { MaskingStore } from '../../masking/store'
+import type { MaskedSession, MaskingStore } from '../../masking/store'
 
 /** The line the model gets with the first masked message of a Session. */
 export const MODEL_LINE = 'Values written as ‹TYPE_N› were hidden by the person on purpose: keep each one exactly as it is, never guess or fill in the real value.'
@@ -231,6 +235,176 @@ export function workflowIdentifiers(
     if (ticket.fromBranch) names.add(ticket.fromBranch)
   }
   return [...names]
+}
+
+/** What the history of a Session is masked with for a Linked machine (HistoryMasker); the app's is appSessionMasking. */
+export type HistoryMasking = Pick<SessionMasking, 'settings' | 'store'>
+
+/**
+ * What HistoryMasker.masked leaves as it is in a record worfy made of a transcript (an event, a Subagent's signal):
+ * `keep` — the record's own fields that name its kind or link it to another (`type`, `toolUseId`, …), so a value of the
+ * table that is a common word (a piece masked by hand) never turns `kind: 'user'` into a placeholder; `nested` — the
+ * shape of a field that holds more such records (an attachment, a hook run, a Subagent's children). The keys of the
+ * record and of its nested records are worfy's own. Every other field is the agent's text, whatever it is named: its
+ * strings and the keys of its objects are masked at any depth (a tool's `input: { id: … }` included).
+ */
+export interface HistoryShape {
+  readonly keep: ReadonlySet<string>
+  readonly nested?: Readonly<Record<string, HistoryShape>>
+  /**
+   * The most characters a text field of the record may hold in the answer's schema, or the function that makes the text
+   * shown of it (a cut, the first line; null: none): the readers keep the agent's text whole, and a placeholder can be
+   * longer than the value it stands for (`Vq9` → `‹SECRET_1›`), so a text is cut or reshaped after it is masked
+   * (cutMasked), never before — a value a cut or a reshaping would change is masked whole first.
+   */
+  readonly limits?: Readonly<Record<string, number | ((text: string) => string | null)>>
+}
+
+/**
+ * `value` — a record of `shape`, or an array of them — with every field but the kept ones and the nested records passed
+ * through `text`, at any depth, its keys included, then cut to its limit (HistoryShape). Arrays and objects are copied.
+ */
+function shaped<T>(value: T, shape: HistoryShape, text: (text: string) => string): T {
+  const free = (each: unknown): unknown => {
+    if (typeof each === 'string') return text(each)
+    if (Array.isArray(each)) return each.map(free)
+    if (typeof each === 'object' && each !== null) return Object.fromEntries(Object.entries(each).map(([key, item]) => [text(key), free(item)]))
+    return each
+  }
+  const record = (each: unknown, of: HistoryShape): unknown => {
+    if (Array.isArray(each)) return each.map((item) => record(item, of))
+    if (typeof each !== 'object' || each === null) return free(each)
+    return Object.fromEntries(
+      Object.entries(each).map(([key, item]) => {
+        const inner = of.nested?.[key]
+        if (inner !== undefined) return [key, record(item, inner)]
+        if (of.keep.has(key) && typeof item === 'string') return [key, item]
+        const masked = free(item)
+        const limit = of.limits?.[key]
+        if (limit === undefined || typeof masked !== 'string') return [key, masked]
+        return [key, typeof limit === 'number' ? cutMasked(masked, limit) : limit(masked)]
+      }),
+    )
+  }
+  return record(value, shape) as T
+}
+
+/** `value`, a record of `shape` or an array of them, with its text fields cut to their limits and nothing masked: for a window of this Machine. */
+export function cutToLimits<T>(value: T, shape: HistoryShape): T {
+  return shaped(value, shape, (text) => text)
+}
+
+/**
+ * `text` cut to at most `max` characters, never inside a placeholder nor between the halves of a surrogate pair: the
+ * cut moves back to before such a piece. A text within `max` stays as it is.
+ */
+export function cutMasked(text: string, max: number): string {
+  if (text.length <= max) return text
+  let cut = text.slice(0, max)
+  const open = cut.lastIndexOf('‹')
+  if (open !== -1 && !cut.includes('›', open)) cut = cut.slice(0, open)
+  const last = cut.charCodeAt(cut.length - 1)
+  return last >= 0xd800 && last <= 0xdbff ? cut.slice(0, -1) : cut
+}
+
+/**
+ * The shape of an AgentEvent (src/shared/agent/events.ts). `status` is not kept: a task-notification's status is the
+ * agent's own text.
+ */
+export const EVENT_SHAPE: HistoryShape = {
+  keep: new Set(['type', 'kind', 'phase', 'source', 'subtype', 'action', 'state', 'id', 'messageId', 'toolUseId', 'parentToolUseId', 'recordUuid', 'taskId', 'taskType', 'requestId', 'sdkType', 'vendor', 'permissionMode']),
+  nested: {
+    attachments: { keep: new Set(['kind', 'mediaType', 'ref', 'ext']) },
+    hook: { keep: new Set(['id', 'phase']) },
+    tasks: { keep: new Set(['taskId', 'taskType']) },
+  },
+}
+
+const collapsed = (text: string): string => text.replace(/\s+/g, ' ').trim()
+
+/**
+ * The history of one Session as a Linked machine reads it (ticket 10): the agent's transcript holds what the model got —
+ * a value opened by Send as is, a key in a tool's result, a message of Detect only or from before Masking was on. Each
+ * value of the Session's table becomes its placeholder, as the events show it; then the detectors of the Project mask
+ * what is left, into the same table, so the window's chat shows the real value behind the new placeholder.
+ *
+ * - The detectors are the Project's level and categories, always in Mask: Detect only chooses what the model gets, and a
+ *   Linked machine gets placeholders whatever the model got. A Project with Masking off masks by the table alone.
+ *   Settings that cannot be read mask at level `secrets`: a broken settings file gives a Linked machine no more.
+ * - The Project's path is kept, as Session.send keeps the Session's cwd.
+ * - The table is read once, when the masker is made, and saved by save(): make it, mask and save with no await between,
+ *   so a value the Session's own masker writes meanwhile is not lost.
+ *
+ * Made by historyMaskers, which reads the Project's settings once for all the Sessions of one answer.
+ */
+export class HistoryMasker {
+  private readonly table: PlaceholderTable
+  /** The table's values and their placeholders, a longer value first: a value inside another keeps the longer one whole. */
+  private readonly known: [string, string][]
+  private readonly keep: ReadonlySet<string>
+  private readonly before: string
+
+  constructor(
+    private readonly store: HistoryMasking['store'],
+    private readonly session: MaskedSession,
+    cwd: string,
+    /** The detectors' settings, in Mask; null: the table alone. */
+    private readonly settings: MaskingSettings | null,
+  ) {
+    this.table = store.table(session)
+    this.before = JSON.stringify(this.table.snapshot())
+    const known = new Map<string, string>()
+    for (const [placeholder, value] of Object.entries(this.table.snapshot().values)) {
+      // The search keeps a message with its whitespace collapsed: a value over two lines is found that way there.
+      for (const spelling of [value, collapsed(value)]) if (spelling !== '' && !known.has(spelling)) known.set(spelling, placeholder)
+    }
+    this.known = [...known].sort(([a], [b]) => b.length - a.length)
+    this.keep = new Set([cwd])
+  }
+
+  /** `text` with each value of the table as its placeholder, and what the detectors find masked. */
+  text(text: string): string {
+    const known = (piece: string): string => {
+      let masked = piece
+      for (const [value, placeholder] of this.known) if (masked.includes(value)) masked = masked.replaceAll(value, placeholder)
+      return masked
+    }
+    // Between the placeholders already in the text: a value never lands inside one (`‹API_KEY_1›` and a piece `KEY`).
+    let masked = ''
+    let from = 0
+    for (const match of text.matchAll(PLACEHOLDER)) {
+      masked += known(text.slice(from, match.index)) + match[0]
+      from = match.index + match[0].length
+    }
+    masked += known(text.slice(from))
+    return this.settings === null ? masked : maskAround(masked, this.keep, this.settings, this.table, false)
+  }
+
+  /**
+   * `value` — a record of `shape`, or an array of them — with the agent's text masked by text(): every field but the
+   * kept ones and the nested records, at any depth, its keys included (HistoryShape). Arrays and objects are copied.
+   */
+  masked<T>(value: T, shape: HistoryShape): T {
+    return shaped(value, shape, (text) => this.text(text))
+  }
+
+  /** Saves the table when the detectors added to it. */
+  save(): void {
+    if (JSON.stringify(this.table.snapshot()) !== this.before) this.store.saveTable(this.session, this.table)
+  }
+}
+
+/** The HistoryMasker of each Session of the Project at `cwd`, by its settings read once now (see HistoryMasker). */
+export function historyMaskers(deps: HistoryMasking, cwd: string): (session: MaskedSession) => HistoryMasker {
+  let settings: MaskingSettings | null
+  try {
+    settings = deps.settings(cwd)
+  } catch (error) {
+    console.warn('[masking] could not read the Masking settings; the history is masked at level secrets', error)
+    settings = { level: 'secrets' }
+  }
+  const detect = settings === null || enabledCategories(settings.level, settings.categories).size === 0 ? null : { ...settings, mode: 'mask' as const }
+  return (session) => new HistoryMasker(deps.store, session, cwd, detect)
 }
 
 /** The Masking of one Session: its table, the identifiers it keeps, and whether the model has had MODEL_LINE. */

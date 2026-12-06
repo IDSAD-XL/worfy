@@ -205,14 +205,35 @@ describe('codexSubagentTree', () => {
     } as ThreadItem
     const tree = codexSubagentTree(withTurn(root, [activity(1, 'started', ADA, T0 + 1), activity(2, 'started', BO, T0 + 2), wait]), [spawned(ADA, SESSION, 'Ada'), spawned(BO, SESSION, 'Bo')], new Map())
     expect(tree.map(({ name, status, summary, verdict }) => [name, status, summary, verdict])).toEqual([
-      ['Ada', 'done', 'VERIFIED the tests pass', 'VERIFIED'],
+      ['Ada', 'done', '**VERIFIED** the tests pass\nmore', 'VERIFIED'],
       ['Bo', 'error', 'The command failed.', null],
     ])
   })
 
+  // A value a cut would split is masked whole first: claudeHome.subagents cuts these lines after masking them
+  // (worfy-prompt-privacy ticket 10).
+  it('keeps a Subagent\'s task and answer whole, for main to make their lines after masking', () => {
+    const wait = {
+      type: 'collabAgentToolCall',
+      id: 'call_wait',
+      tool: 'wait',
+      status: 'completed',
+      senderThreadId: SESSION,
+      receiverThreadIds: [ADA],
+      prompt: null,
+      model: null,
+      reasoningEffort: null,
+      agentsStates: { [ADA]: { status: 'completed', message: `${'a'.repeat(300)}\nmore` } },
+      startedAtMs: (T0 + 3) * 1000,
+      completedAtMs: (T0 + 9) * 1000,
+    } as ThreadItem
+    const tree = codexSubagentTree(withTurn(root, [activity(1, 'started', ADA, T0 + 1), wait]), [spawned(ADA, SESSION, 'Ada', { preview: 'p'.repeat(300) })], new Map())
+    expect(tree.map(({ description, summary }) => [description, summary])).toEqual([['p'.repeat(300), `${'a'.repeat(300)}\nmore`]])
+  })
+
   // A reviewer's verdict is its first line that starts with VERIFIED or REJECTED (src/shared/workflow/verdict.mjs,
   // worfy-polish 91): a lead-in before it is dropped from the summary too; a word inside a sentence is no verdict.
-  it('reads the verdict of an answer after a lead-in, and none from a word inside a sentence', () => {
+  it('reads the verdict of an answer after a lead-in, and none from a word inside a sentence; the answer stays whole', () => {
     const answers = (ada: string, bo: string): unknown[][] => {
       const wait = {
         type: 'collabAgentToolCall',
@@ -232,7 +253,7 @@ describe('codexSubagentTree', () => {
       return tree.map(({ name, summary, verdict }) => [name, summary, verdict])
     }
     expect(answers('This confirms a clear discrepancy.\n\nREJECTED: node --test exits 1', 'Every claim was VERIFIED by re-running it.')).toEqual([
-      ['Ada', 'REJECTED: node --test exits 1', 'REJECTED'],
+      ['Ada', 'This confirms a clear discrepancy.\n\nREJECTED: node --test exits 1', 'REJECTED'],
       ['Bo', 'Every claim was VERIFIED by re-running it.', null],
     ])
   })
@@ -294,6 +315,31 @@ describe('claudeHome.subagents for a Codex Session', () => {
     expect(shown(answer.tree).map(({ name, status }) => [name, status])).toEqual([
       ['Ada', 'done'],
       ['Bo', 'error'],
+    ])
+  })
+
+  // The reader keeps the texts whole; the handler makes the lines the tree shows (worfy-polish 91, worfy-prompt-privacy 10).
+  it('shows the first line of a Subagent\'s task, and of its answer after a lead-in before the verdict, without marks, cut to 160', async () => {
+    const wait = {
+      type: 'collabAgentToolCall',
+      id: 'call_wait',
+      tool: 'wait',
+      status: 'completed',
+      senderThreadId: SESSION,
+      receiverThreadIds: [ADA, BO],
+      prompt: null,
+      model: null,
+      reasoningEffort: null,
+      agentsStates: { [ADA]: { status: 'completed', message: 'This confirms a clear discrepancy.\n\n**REJECTED**: node --test exits 1' }, [BO]: { status: 'completed', message: `${'b'.repeat(300)}\nmore` } },
+      startedAtMs: (T0 + 3) * 1000,
+      completedAtMs: (T0 + 9) * 1000,
+    } as ThreadItem
+    const tree = codexSubagentTree(withTurn(thread({ id: SESSION }), [activity(1, 'started', ADA, T0 + 1), activity(2, 'started', BO, T0 + 2), wait]), [spawned(ADA, SESSION, 'Ada', { preview: '# Check the deploy\nin detail' }), spawned(BO, SESSION, 'Bo')], new Map())
+    const call = await ipcWith({ cached: () => [{ id: SESSION, cwd: PROJECT, title: null, updatedAt: null, origin: 'worfy' }] }, { tree: async () => tree })
+    const answer = ((await call(SESSION)) as { value: { tree: SubagentInfo[] } }).value
+    expect(answer.tree.map(({ name, description, summary, verdict }) => [name, description, summary, verdict])).toEqual([
+      ['Ada', 'Check the deploy', 'REJECTED: node --test exits 1', 'REJECTED'],
+      ['Bo', null, `${'b'.repeat(159)}…`, null],
     ])
   })
 

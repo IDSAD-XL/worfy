@@ -5,9 +5,11 @@
 import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { readKnown, type KnownViolation } from '../contract/perf/budget'
 import {
+  CPU_SAMPLE_MS,
+  cpuInMain,
   FRAME_BUDGET,
   frameBudgetMode,
   frameNoiseDecision,
@@ -15,12 +17,29 @@ import {
   FRAMES_SCENARIO,
   FRAMES_SUBAGENTS,
   frameStats,
+  gpuStatusLine,
   judgeFrames,
   NOISE_WINDOWS,
   onTimeMs,
+  PROFILE_SAMPLE_US,
+  profilesAttempt,
   RECORDED_FRAME_NOISE,
+  rendererCode,
+  sentInMain,
+  seenInWindow,
+  SLOW_FRAME_MS,
+  slowFrameLines,
+  SOURCE_CHARS,
+  sourceReader,
   STEP_EVERY,
   streamingScript,
+  watchCpuInMain,
+  watchInWindow,
+  watchSentInMain,
+  type CpuProfile,
+  type CpuSample,
+  type LongAnimationFrame,
+  type SlowFrame,
 } from '../e2e/frame-budget'
 import { removeTestTree } from '../remove'
 
@@ -250,5 +269,399 @@ describe('the known violation of the frames', () => {
     } finally {
       removeTestTree(dir)
     }
+  })
+})
+
+describe('what came in a slow frame (worfy-polish ticket 214)', () => {
+  const AT = Date.parse('2026-12-05T13:36:59.000Z')
+  const frame: SlowFrame = { part: 'ticket', startAt: AT, endAt: AT + 401.4, ms: 401.4 }
+  const loaf = (over: Partial<LongAnimationFrame>): LongAnimationFrame => ({ startAt: AT + 10, ms: 380, blockingMs: 330, renderMs: 120, styleAndLayoutMs: 90, scripts: [], ...over })
+
+  it('a frame is slow from 100 ms on: the budget is 200 ms, and the frames between show what grows into one', () => {
+    expect(SLOW_FRAME_MS).toBe(100)
+  })
+
+  it('names the frame by its part, length and time, and counts the stream events that came in it by name', () => {
+    const events = [
+      { at: AT - 5, name: 'agent.event:delta' },
+      { at: AT + 1, name: 'agent.event:delta' },
+      { at: AT + 200, name: 'claudeHome.subagentsPushed' },
+      { at: AT + 300, name: 'agent.event:delta' },
+      { at: AT + 401.4, name: 'agent.event:tool_use' },
+      { at: AT + 402, name: 'agent.event:result' },
+    ]
+    const [line] = slowFrameLines([frame], { events, longFrames: [], mainBlocks: [] })
+    expect(line).toContain('[frames] slow frame of 401.4 ms in part ticket at 2026-12-05T13:36:59.000Z')
+    // In the frame: after its start, up to and with its end; sorted by count, then by name.
+    expect(line).toContain('events: agent.event:delta ×2, agent.event:tool_use ×1, claudeHome.subagentsPushed ×1')
+    expect(line).not.toContain('agent.event:result')
+  })
+
+  it('names the long animation frame of the renderer that overlaps it, with its three longest scripts', () => {
+    const scripts = [
+      { invoker: 'IPCRenderer.on', type: 'event-listener', source: 'index.js:120', ms: 40 },
+      { invoker: 'FrameRequestCallback', type: 'user-callback', source: 'index.js:900', ms: 210 },
+      { invoker: 'Promise.then', type: 'resolve-promise', source: 'index.js:77', ms: 60 },
+      { invoker: 'setTimeout', type: 'user-callback', source: '', ms: 5 },
+    ]
+    const before = loaf({ startAt: AT - 300, ms: 350 })
+    const line = slowFrameLines([frame], { events: [], longFrames: [before, loaf({ scripts })], mainBlocks: [] }).join('\n')
+    expect(line).toContain('events: none')
+    expect(line).toContain('; a long animation frame of 380 ms (blocking 330 ms, render 120 ms, style and layout 90 ms), scripts')
+    expect(line).toContain('scripts FrameRequestCallback 210 ms at index.js:900, Promise.then 60 ms at index.js:77, IPCRenderer.on 40 ms at index.js:120')
+    expect(line).not.toContain('setTimeout')
+    // The earlier one overlaps the frame by 50 ms: it is named too, first.
+    expect(line).toContain('a long animation frame of 350 ms')
+    expect(line.indexOf('of 350 ms')).toBeLessThan(line.indexOf('of 380 ms'))
+  })
+
+  it('says when the renderer had no long animation frame in it, and when they were not measured', () => {
+    const far = loaf({ startAt: AT + 500 })
+    expect(slowFrameLines([frame], { events: [], longFrames: [far], mainBlocks: [] })[0]).toContain('renderer: no long animation frame')
+    expect(slowFrameLines([frame], { events: [], longFrames: null, mainBlocks: [] })[0]).toContain('renderer: long animation frames not measured')
+  })
+
+  it("names the main thread's blocks over 200 ms that overlap it, by their label", () => {
+    const blocks = [
+      { at: AT - 1_000, ms: 300, label: 'timer:stages.refresh' },
+      { at: AT + 50, ms: 450, label: 'ipc:claudeHome.subagents' },
+    ]
+    const [line] = slowFrameLines([frame], { events: [], longFrames: [], mainBlocks: blocks })
+    expect(line).toContain('main: a block of 450 ms, ipc:claudeHome.subagents')
+    expect(line).not.toContain('timer:stages.refresh')
+    expect(slowFrameLines([frame], { events: [], longFrames: [], mainBlocks: [] })[0]).toContain('main: no block over 200 ms')
+  })
+
+  it('one line per slow frame, in the order of time', () => {
+    const later: SlowFrame = { part: 'canvas', startAt: AT + 5_000, endAt: AT + 5_150, ms: 150 }
+    const lines = slowFrameLines([later, frame], { events: [], longFrames: [], mainBlocks: [] })
+    expect(lines.map((line) => /of ([\d.]+) ms in part (\w+)/.exec(line)?.slice(1))).toEqual([
+      ['401.4', 'ticket'],
+      ['150', 'canvas'],
+    ])
+  })
+
+  describe('the CPU of the processes around it', () => {
+    /** A sample of the app's processes `at` ms after the frame's start: pid, type and CPU seconds since it started. */
+    const sample = (at: number, processes: [number, string, number][]): CpuSample => ({ at: AT + at, processes: processes.map(([pid, type, seconds]) => ({ pid, type, seconds })) })
+    const samples = [
+      sample(-200, [[1, 'Browser', 10], [2, 'Tab', 20], [3, 'GPU', 30]]),
+      // The last sample at or before the frame's start, and the first at or after its end: 500 ms apart.
+      sample(-50, [[1, 'Browser', 10], [2, 'Tab', 20], [6, 'Tab', 3], [3, 'GPU', 30], [4, 'Utility', 1], [9, 'Utility', 5]]),
+      sample(200, [[1, 'Browser', 10.01], [2, 'Tab', 20.05], [6, 'Tab', 3.02], [3, 'GPU', 30.2], [4, 'Utility', 1], [9, 'Utility', 5]]),
+      sample(450, [[1, 'Browser', 10.025], [2, 'Tab', 20.1], [6, 'Tab', 3.05], [3, 'GPU', 30.45], [4, 'Utility', 1.005], [5, 'Utility', 7]]),
+      sample(600, [[1, 'Browser', 99], [2, 'Tab', 99], [3, 'GPU', 99]]),
+    ]
+
+    it('names the CPU each kind of process used over the samples around the frame, the busiest first; 100 % is one core', () => {
+      const [line] = slowFrameLines([frame], { events: [], longFrames: [], mainBlocks: [], cpu: samples })
+      // gpu 0.45 s of 0.5 s, renderer 0.1 s and 0.05 s of two processes, main 0.025 s; utility: only pid 4 lived through both samples.
+      expect(line).toMatch(/; main: no block over 200 ms; cpu over the 500 ms around it: gpu 90 %, renderer 30 %, main 5 %, utility 1 %$/)
+    })
+
+    it('says so when the samples do not reach around the frame, and says nothing of the CPU when it was not watched', () => {
+      expect(slowFrameLines([frame], { events: [], longFrames: [], mainBlocks: [], cpu: samples.slice(2) })[0]).toMatch(/; cpu: not sampled$/)
+      expect(slowFrameLines([frame], { events: [], longFrames: [], mainBlocks: [], cpu: samples.slice(0, 3) })[0]).toMatch(/; cpu: not sampled$/)
+      expect(slowFrameLines([frame], { events: [], longFrames: [], mainBlocks: [] })[0]).not.toContain('cpu')
+    })
+
+    it("one line names how the window's processes draw: GPU or software, by Chromium's feature status", () => {
+      expect(gpuStatusLine({ rasterization: 'enabled', gpu_compositing: 'disabled_software', '2d_canvas': 'unavailable_software' })).toBe(
+        '[frames] gpu feature status: 2d_canvas unavailable_software, gpu_compositing disabled_software, rasterization enabled',
+      )
+      expect(gpuStatusLine({})).toBe('[frames] gpu feature status: not known')
+    })
+
+    describe('the watch in main', () => {
+      // Playwright sends the function to main as its source text, with main's electron module first.
+      const asSent = <F extends (...args: never[]) => unknown>(fn: F): F => new Function(`return (${fn.toString()})`)() as F
+
+      afterEach(() => {
+        vi.useRealTimers()
+        delete (globalThis as { __worfyCpu?: unknown }).__worfyCpu
+      })
+
+      /** main's electron module as the watch sees it: app.getAppMetrics, each process a little busier every call. */
+      function fakeElectron() {
+        let calls = 0
+        const app = {
+          getAppMetrics: () => {
+            calls += 1
+            return [
+              { pid: 1, type: 'Browser', cpu: { percentCPUUsage: 0, idleWakeupsPerSecond: 0, cumulativeCPUUsage: calls } },
+              { pid: 3, type: 'GPU', cpu: { percentCPUUsage: 0, idleWakeupsPerSecond: 0, cumulativeCPUUsage: calls * 2 } },
+              { pid: 7, type: 'Utility', cpu: { percentCPUUsage: 0, idleWakeupsPerSecond: 0 } },
+            ]
+          },
+          getGPUFeatureStatus: () => ({ gpu_compositing: 'enabled', rasterization: 'enabled' }),
+        }
+        return { electron: { app }, calls: () => calls }
+      }
+
+      it(`samples the CPU of every process at once and every ${CPU_SAMPLE_MS} ms until it is read; then stops and adds the GPU feature status`, () => {
+        vi.useFakeTimers()
+        const { electron, calls } = fakeElectron()
+        const before = performance.timeOrigin + performance.now()
+        asSent(watchCpuInMain)(electron, CPU_SAMPLE_MS)
+        vi.advanceTimersByTime(CPU_SAMPLE_MS * 2 + 50)
+        const { samples, gpu } = asSent(cpuInMain)(electron)
+        expect(samples.map((each) => each.processes)).toEqual([1, 2, 3].map((n) => [{ pid: 1, type: 'Browser', seconds: n }, { pid: 3, type: 'GPU', seconds: n * 2 }]))
+        for (const each of samples) expect(each.at).toBeGreaterThanOrEqual(before)
+        expect(gpu).toEqual({ gpu_compositing: 'enabled', rasterization: 'enabled' })
+        vi.advanceTimersByTime(CPU_SAMPLE_MS * 5)
+        expect(calls()).toBe(3)
+      })
+
+      it('a main never watched has no samples', () => {
+        const { electron } = fakeElectron()
+        expect(asSent(cpuInMain)(electron).samples).toEqual([])
+      })
+    })
+  })
+
+  describe("what the renderer's JavaScript thread ran in it (the window's CPU profile)", () => {
+    const BUNDLE = 'file:///app/out/renderer/assets/index-abc.js'
+    const frameAt = (functionName: string, url: string, columnNumber: number) => ({ functionName, url, lineNumber: 0, columnNumber, scriptId: '1' })
+    // root → (idle), (garbage collector), (program), Electron's IPC dispatch → acceptAgentEvent → commitRoot → buildEpicNodes; root → tick
+    const profile: CpuProfile = {
+      nodes: [
+        { id: 1, callFrame: frameAt('(root)', '', -1), children: [2, 3, 4, 5, 9] },
+        { id: 2, callFrame: frameAt('(idle)', '', -1) },
+        { id: 3, callFrame: frameAt('(garbage collector)', '', -1) },
+        { id: 4, callFrame: frameAt('(program)', '', -1) },
+        { id: 5, callFrame: frameAt('', 'node:electron/js2c/renderer_init', 10), children: [6] },
+        { id: 6, callFrame: frameAt('acceptAgentEvent', BUNDLE, 0), children: [7] },
+        { id: 7, callFrame: frameAt('commitRoot', BUNDLE, 50), children: [8] },
+        { id: 8, callFrame: frameAt('buildEpicNodes', BUNDLE, 100) },
+        { id: 9, callFrame: frameAt('', BUNDLE, 150) },
+      ],
+      startTime: 1_000_000,
+      endTime: 1_560_000,
+      // Epoch: the profile starts 100 ms before the frame; the samples are at -50 (out), 10, 60, 110, 160, 210, 260, 360 and 460 (out).
+      samples: [2, 8, 8, 7, 3, 4, 9, 2, 8],
+      timeDeltas: [50_000, 60_000, 50_000, 50_000, 50_000, 50_000, 50_000, 100_000, 100_000],
+    }
+    const js = { profile, startAt: AT - 100, ownCode: rendererCode }
+    const jsOf = (seen: Parameters<typeof slowFrameLines>[1]['js']): string => slowFrameLines([frame], { events: [], longFrames: [], mainBlocks: [], ...(seen === undefined ? {} : { js: seen }) })[0]!
+
+    it('samples the renderer every millisecond: a frame over the budget has about 200 samples', () => {
+      expect(PROFILE_SAMPLE_US).toBe(1000)
+    })
+
+    it('only a retry records the profile: the first attempt is measured clean, as the empty Canvas is', () => {
+      expect(profilesAttempt(0)).toBe(false)
+      expect(profilesAttempt(1)).toBe(true)
+      expect(profilesAttempt(2)).toBe(true)
+    })
+
+    it('counts each sample in the frame for the time until the next one, by the function it was in, and by the entry of worfy’s code its stack began in', () => {
+      expect(jsOf(js)).toMatch(
+        /; js over 450 ms sampled: \(anonymous\) index-abc\.js:1:151 100 ms, \(idle\) 100 ms, buildEpicNodes index-abc\.js:1:101 100 ms, \(garbage collector\) 50 ms, \(program\) 50 ms, other 50 ms; entries of worfy's code: acceptAgentEvent index-abc\.js:1:1 150 ms, \(anonymous\) index-abc\.js:1:151 100 ms$/,
+      )
+    })
+
+    it('reads the profile’s clock on the epoch by its start: the same samples a frame later are out of it', () => {
+      expect(jsOf({ ...js, startAt: AT - 600 })).toMatch(/; js: no sample$/)
+      expect(jsOf({ ...js, profile: { ...profile, samples: [], timeDeltas: [] } })).toMatch(/; js: no sample$/)
+      expect(jsOf(undefined)).not.toContain('js')
+    })
+
+    it('an entry is the outermost frame of worfy’s code, so a frame of other code above it does not hide it', () => {
+      expect(jsOf({ ...js, ownCode: (url) => url.startsWith('node:') })).toMatch(/entries of worfy's code: \(anonymous\) renderer_init:1:11 150 ms$/)
+      expect(jsOf({ ...js, ownCode: () => false })).toMatch(/entries of worfy's code: none$/)
+    })
+
+    it('tells a function of the minified bundle by the code it starts with', () => {
+      const line = ['function acceptAgentEvent(e){update(e)}', 'function commitRoot(r){flush(r)}', 'function buildEpicNodes(p){return   lay(p)}', 'function(t){draw(t)}'].map((code) => code.padEnd(50)).join('')
+      const read = vi.fn((url: string) => (url === BUNDLE ? `${line}\r\nsecond line` : null))
+      const line0 = jsOf({ ...js, source: sourceReader(read) })
+      expect(line0).toContain('buildEpicNodes index-abc.js:1:101 «function buildEpicNodes(p){return lay(p)} function(t){draw(t)} »')
+      // The bundle is read once for all its functions.
+      expect(read.mock.calls.map(([url]) => url)).toEqual([BUNDLE])
+    })
+
+    it('the code of a place: SOURCE_CHARS of it, white space made one, none past the line or for a file not read', () => {
+      const source = sourceReader((url) => (url === 'a' ? `x\r\n  function  f(){${'y'.repeat(200)}}` : null))
+      // 80 characters from column 2: `function  f(){` (14) and 66 of the y's; the two spaces then read as one.
+      expect(source('a', 1, 2)).toBe(`function f(){${'y'.repeat(SOURCE_CHARS - 14)}`)
+      expect(source('a', 0, 1)).toBeNull()
+      expect(source('a', 5, 0)).toBeNull()
+      expect(source('b', 0, 0)).toBeNull()
+      expect(rendererCode(BUNDLE)).toBe(true)
+      expect(rendererCode('file:///app/out/preload/index.js')).toBe(false)
+    })
+  })
+
+  describe('the watch in the window', () => {
+    type Listener = (payload: unknown) => void
+    /** A window as the watch sees it: the bridge, and a PerformanceObserver that knows long animation frames or not. */
+    function fakeWindow(longFrames: boolean) {
+      const listeners = new Map<number, { channel: string; listener: Listener }>()
+      let callback: ((list: { getEntries(): unknown[] }) => void) | undefined
+      /** The types `observe` was called with: Chromium delivers an entry only of a type observed, and only after. */
+      const observed: unknown[] = []
+      /** Entries the browser holds and has not delivered yet: takeRecords() hands them over. */
+      const held: unknown[] = []
+      let disconnected = false
+      const Observer = Object.assign(
+        function (this: unknown, take: (list: { getEntries(): unknown[] }) => void) {
+          callback = take
+          return {
+            observe: (options: unknown) => observed.push(options),
+            takeRecords: () => (disconnected ? [] : held.splice(0)),
+            disconnect: () => (disconnected = true),
+          }
+        } as unknown as new (callback: unknown) => unknown,
+        { supportedEntryTypes: longFrames ? ['longtask', 'long-animation-frame'] : ['longtask'] },
+      )
+      const watching = (): boolean => !disconnected && observed.some((options) => (options as { type?: unknown }).type === 'long-animation-frame')
+      let next = 1
+      vi.stubGlobal('worfy', {
+        on: (channel: string, listener: Listener) => (listeners.set(next, { channel, listener }), next++),
+        off: (id: number) => listeners.delete(id),
+      })
+      vi.stubGlobal('PerformanceObserver', Observer)
+      return {
+        emit: (channel: string, payload: unknown) => [...listeners.values()].filter((each) => each.channel === channel).forEach((each) => each.listener(payload)),
+        /** Delivers `entries` to the observer, as Chromium does: only while it observes long animation frames. */
+        entries: (entries: unknown[]) => {
+          if (watching()) callback?.({ getEntries: () => entries })
+        },
+        /** Entries made but not delivered yet, as the last ones are when the watch stops. */
+        hold: (entries: unknown[]) => {
+          if (watching()) held.push(...entries)
+        },
+        observed: () => observed,
+        listening: () => listeners.size,
+        disconnected: () => disconnected,
+      }
+    }
+    // Playwright sends a function to the window as its source text: one that leans on anything outside itself breaks there.
+    const asSent = <F extends (...args: never[]) => unknown>(fn: F): F => new Function(`return (${fn.toString()})`)() as F
+
+    afterEach(() => {
+      vi.unstubAllGlobals()
+      delete (globalThis as { __worfyWatch?: unknown }).__worfyWatch
+    })
+
+    it('notes each agent event with its time and type, and takes no other channel in the window, until it is stopped', () => {
+      const window = fakeWindow(true)
+      asSent(watchInWindow)()
+      // One listener: each listener of a channel gets its own copy of the payload on the renderer's thread.
+      expect(window.listening()).toBe(1)
+      const before = performance.timeOrigin + performance.now()
+      window.emit('agent.event', { sessionId: 's', event: { type: 'delta', text: 'a' } })
+      window.emit('claudeHome.subagentsPushed', { version: 2 })
+      window.emit('agent.event', null)
+      const seen = asSent(seenInWindow)()
+      expect(seen.events.map((event) => event.name)).toEqual(['agent.event:delta', 'agent.event'])
+      for (const event of seen.events) expect(event.at).toBeGreaterThanOrEqual(before)
+      expect(window.listening()).toBe(0)
+      expect(window.disconnected()).toBe(true)
+    })
+
+    it('observes the long animation frames, and nothing where the window has no such entries', () => {
+      const window = fakeWindow(true)
+      asSent(watchInWindow)()
+      expect(window.observed()).toEqual([{ type: 'long-animation-frame' }])
+      const without = fakeWindow(false)
+      asSent(watchInWindow)()
+      expect(without.observed()).toEqual([])
+    })
+
+    it('takes the entries not delivered yet when it stops: the last long frame of the run is among them', () => {
+      const window = fakeWindow(true)
+      asSent(watchInWindow)()
+      window.entries([{ startTime: 1_000, duration: 120 }])
+      window.hold([{ startTime: 5_000, duration: 300 }])
+      const { longFrames } = asSent(seenInWindow)()
+      expect(longFrames?.map((frame) => frame.ms)).toEqual([120, 300])
+    })
+
+    it('notes the long animation frames with epoch times, their render and their scripts', () => {
+      const window = fakeWindow(true)
+      asSent(watchInWindow)()
+      window.entries([
+        {
+          startTime: 1_000,
+          duration: 400,
+          blockingDuration: 350,
+          renderStart: 1_300,
+          styleAndLayoutStart: 1_350,
+          scripts: [
+            { invoker: 'IPCRenderer.on', invokerType: 'event-listener', sourceURL: 'file:///app/out/renderer/assets/index-abc.js', sourceFunctionName: 'take', sourceCharPosition: 1234, duration: 250 },
+            { invokerType: 'resolve-promise', sourceURL: '', duration: 20 },
+          ],
+        },
+        { startTime: 2_000, duration: 60 },
+      ])
+      const { longFrames } = asSent(seenInWindow)()
+      expect(longFrames).toEqual([
+        {
+          startAt: performance.timeOrigin + 1_000,
+          ms: 400,
+          blockingMs: 350,
+          renderMs: 100,
+          styleAndLayoutMs: 50,
+          scripts: [
+            { invoker: 'IPCRenderer.on', type: 'event-listener', source: 'index-abc.js:1234 take', ms: 250 },
+            { invoker: '', type: 'resolve-promise', source: '', ms: 20 },
+          ],
+        },
+        { startAt: performance.timeOrigin + 2_000, ms: 60, blockingMs: 0, renderMs: 0, styleAndLayoutMs: 0, scripts: [] },
+      ])
+    })
+
+    it('a window without long animation frames says they were not measured; one never watched saw nothing', () => {
+      expect(asSent(seenInWindow)()).toEqual({ events: [], longFrames: null })
+      fakeWindow(false)
+      asSent(watchInWindow)()
+      expect(asSent(seenInWindow)().longFrames).toBeNull()
+    })
+  })
+
+  describe('the watch in main', () => {
+    // Playwright sends the function to main as its source text, as to the window.
+    const asSent = <F extends (...args: never[]) => unknown>(fn: F): F => new Function(`return (${fn.toString()})`)() as F
+
+    afterEach(() => {
+      delete (globalThis as { __worfySent?: unknown }).__worfySent
+    })
+
+    /** A window of main as the watch sees it: its webContents, whose send the app calls for every event. */
+    function fakeBrowserWindow() {
+      const delivered: string[] = []
+      const webContents = {
+        send(channel: string, ...args: unknown[]): void {
+          void args
+          delivered.push(channel)
+        },
+      }
+      return { window: { webContents }, delivered }
+    }
+
+    it('notes each event main sends the window, by its channel and time, except agent.event, which the window notes; the events still go', () => {
+      const { window, delivered } = fakeBrowserWindow()
+      asSent(watchSentInMain)(window)
+      const before = performance.timeOrigin + performance.now()
+      window.webContents.send('worfy:claudeHome.subagentsPushed', { version: 3 })
+      window.webContents.send('worfy:agent.event', { event: { type: 'delta' } })
+      window.webContents.send('worfy:checks.pushed', {})
+      expect(delivered).toEqual(['worfy:claudeHome.subagentsPushed', 'worfy:agent.event', 'worfy:checks.pushed'])
+      const sent = asSent(sentInMain)(window)
+      expect(sent.map((event) => event.name)).toEqual(['claudeHome.subagentsPushed (sent)', 'checks.pushed (sent)'])
+      for (const event of sent) expect(event.at).toBeGreaterThanOrEqual(before)
+    })
+
+    it('gives the window its own send back when it stops; a window never watched sent nothing', () => {
+      const { window, delivered } = fakeBrowserWindow()
+      const own = window.webContents.send
+      expect(asSent(sentInMain)(window)).toEqual([])
+      asSent(watchSentInMain)(window)
+      asSent(sentInMain)(window)
+      expect(window.webContents.send).toBe(own)
+      window.webContents.send('worfy:checks.pushed', {})
+      expect(delivered).toEqual(['worfy:checks.pushed'])
+    })
   })
 })

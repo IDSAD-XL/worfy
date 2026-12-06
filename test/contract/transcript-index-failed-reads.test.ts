@@ -7,7 +7,7 @@ import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { readNewLines } from '../../src/main/claude-home/tail'
-import { AgentFiles, KnownAnswers, plainAgentFs, type AgentFs, type Versioned } from '../../src/main/usage/transcript-index/agents'
+import { AgentFiles, KnownAnswers, patched, plainAgentFs, type AgentFs, type SubagentTree, type Versioned, type VersionedTree } from '../../src/main/usage/transcript-index/agents'
 import { TranscriptIndex } from '../../src/main/usage/transcript-index/index'
 import { indexedAgentFs } from '../../src/main/usage/transcript-index/protocol'
 import { listDir, statOf, type Tail } from '../../src/main/work-track/transcripts'
@@ -75,7 +75,20 @@ function tailFailingAt(failing: number): { tail: Tail; files: string[] } {
 }
 const QUESTIONS = ['bindingSignals', 'subagents'] as const
 type Question = (typeof QUESTIONS)[number]
-const ask = async (files: AgentFiles, question: Question, known: string | null = null): Promise<Versioned<unknown>> => files[question](transcript, known)
+/** The trees each version answered, as an asker keeps them. */
+const seen = new Map<string, SubagentTree>()
+/**
+ * The answer to a question that names the version `known`: a Subagent tree that comes as a patch against the asker's
+ * copy (worfy-polish ticket 216) is made whole here, as the asker makes it (KnownTrees).
+ */
+const ask = async (files: AgentFiles, question: Question, known: string | null = null): Promise<Versioned<unknown>> => {
+  const reply: VersionedTree | Versioned<unknown> = await files[question](transcript, known)
+  if (question !== 'subagents') return reply
+  const { version, answer, patch } = reply as VersionedTree
+  const tree = patch === undefined ? answer : { signals: patched(seen.get(patch.since)!.signals, patch.signals)!, files: patched(seen.get(patch.since)!.files, patch.files)! }
+  if (tree !== null) seen.set(version, tree)
+  return { version, answer: tree }
+}
 /** The answer of a reader that has read nothing yet. */
 const fresh = async (question: Question): Promise<unknown> => (await ask(new AgentFiles(), question)).answer
 

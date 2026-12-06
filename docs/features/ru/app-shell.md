@@ -1,6 +1,6 @@
 # App shell
 
-> Перевод [английской версии](../app-shell.md), commit `same-pr`.
+> Перевод [английской версии](../app-shell.md), commit `d9067e4b`.
 
 То, что окружает Canvas в каждом окне и на каждом Project-е. Девять Feature: **Sidebar**, **View buttons**, **Footer**,
 **Command palette**, **Shortcuts**, **Menu**, **Settings**, **worfy Guide** и **Theme**. У десятой,
@@ -8,9 +8,16 @@
 
 Окно — это sidebar слева, main area справа с toolbar над ней и footer внизу на всю ширину. В toolbar стоят заголовок
 Project-а, View button-ы его зоны, Limits (см. [Transcripts and usage](transcripts-and-usage.md)) и поле «Search or run…»
-Command palette. Шесть View button-ов выбирают, что показывает main area, и каждый стоит в одной из трёх зон: toolbar,
+Command palette. Семь View button-ов выбирают, что показывает main area, и каждый стоит в одной из трёх зон: toolbar,
 rail sidebar или footer (см. [View buttons](#view-buttons)). Каждый вид остаётся смонтированным, пока показан другой,
 поэтому при возврате он такой же, каким был.
+
+**Вид, на котором открывается окно.** Окно открывается на разговоре Orchestrator-а активного Project-а, с Project
+panel рядом, или на Canvas: «Open worfy on» в Settings → General, Orchestrator, пока не изменено, хранится на Machine.
+Смена Project-а оставляет на экране тот же вид. Пока окно показывает другой вид, Canvas один раз раскладывается невидимо,
+а потом скрывается, поэтому его первый показ застаёт React Flow, его Terminal-ы и его Browser-ы в настоящем размере. Когда
+worfy не может запустить Orchestrator, «Starting the Orchestrator…» сменяется на «The Orchestrator did not start:» с
+причиной и **Retry**, который спрашивает снова. У старта и Project panel своя страница, [Project panel](project-panel.md).
 
 Часть, которая не смогла отрисоваться, остаётся частью: секция sidebar, tab Assistant-а или вид показывают «This section
 failed to render» (или «This tab…», «This view…») с сообщением ошибки и **Reload**, а остальное окно продолжает работать.
@@ -104,17 +111,21 @@ Machine, если их не выбрали, и проверка каждого �
 - Projects и Machines не фильтруются: в Projects Project-ы открывают, добавляют и удаляют.
 
 **Секция Projects** показывает каждый Project Machine окна карточкой в две строки: имя и ветка, затем его живое состояние,
-«N busy · N PR need you · N waits», или «quiet». Длинная ветка остаётся на одной строке, занимает не больше её половины и
+«N busy · N need you», или «quiet». Длинная ветка остаётся на одной строке, занимает не больше её половины и
 обрезается многоточием, так что имени остаётся остальное; в её tooltip вся ветка. Меню switcher-а так же даёт ветке не больше
-половины пункта. Busy — цветом работы, две другие части — цветом блокировки. Часть, равная нулю или неизвестная, не
-показывается. «PR need you» считает pull request-ы, которым нужны ваш review, ответ или исправление; эта часть неизвестна,
-пока PR inbox Project-а выключен. «Waits» считает Ticket-ы в работе, которые заблокированы или ждут человека, а не агента.
-Она известна, только пока какое-то окно показывает Pipeline Project-а, а «All Projects» его показывает. Ни одна часть живой
-строки не обрезается: часть, которая не помещается, целиком переходит на следующую строку, без « · » перед ней, и карточка
-растёт вместе с ней. У каждой части есть tooltip, который говорит, что она считает: busy — Session-ы, у которых идёт turn;
-PR need you — pull request-ы, которым нужны ваш review, ответ или исправление; waits — Ticket-ы, которые заблокированы или
-ждут человека, а не агента. Те же слова — описание самой карточки, поэтому их дают и фокус клавиатуры на карточке, и
-screen reader. Project Linked machine сохраняет одну строку.
+половины пункта. Busy — цветом работы, need you — цветом блокировки. Часть, равная нулю или неизвестная, не
+показывается. «Need you» — число Ask-ов в Needs you Project panel этого Project-а, то же число, что показывает её вкладка
+Work, из того же списка: вопрос или запрос разрешения Session; Run, Session или Ticket, которые нужно продолжить; Ticket или
+Product Session, которые ждут вашего ответа; pull request-ы, которым нужны вы (один Ask на все); Schedule-ы, которые ждут
+вас; и Ready to check из Acceptance (один Ask на всю группу). Ответ на Ticket с отметкой «Sent» не считается. Раньше карточка
+считала «N PR need you» и «N waits»; Ticket, который ждёт team или другую Machine, больше не входит в число карточки, и его
+по-прежнему показывает точка кнопки Pipeline ([Project panel](project-panel.md#needs-you)). Щелчок по «N need you»
+открывает Project, затем разговор его Orchestrator-а с Project panel на Work; щелчок в любом другом месте карточки открывает
+только Project. Ни одна часть живой строки не обрезается: часть, которая не помещается, целиком переходит на следующую
+строку, без « · » перед ней, и карточка растёт вместе с ней. У каждой части есть tooltip, который говорит, что она
+считает: busy — Session-ы, у которых идёт turn; need you — Ask-и, которые ждут вас в Needs you Project panel. Те же
+слова — описание самой карточки, поэтому их дают и фокус клавиатуры на карточке, и screen reader. Project Linked machine
+сохраняет одну строку.
 
 **Секция Acceptance** показывает очередь [Acceptance](acceptance.md) по Project-ам: имя каждого Project-а, затем по строке на
 каждую группу, в которой есть проверка этого Project-а, — Ready to check, Update first, Waits for you, Failed — с её счётом.
@@ -143,8 +154,9 @@ worfy («No Project open», если Project не открыт), и «worfy — 
 остаётся актуальным; остальные только скрыты. Ответ switcher-а и открытая секция хранятся в local storage окна, в папке данных
 worfy. Никакая настройка приложения их не хранит.
 
-Другие Project-ы не стоят ни одного watcher-а на Project в каждом окне. Их Session-ы, число занятых, pull request-ы, которым
-нужны вы, и ожидания приходят одним ответом от main, `projectPulse.get`, и одним событием, `projectPulse.changed`. Main держит
+Другие Project-ы не стоят ни одного watcher-а на Project в каждом окне. Их Session-ы и число занятых приходят одним ответом
+от main, `projectPulse.get`, и одним событием, `projectPulse.changed`; их Ask-и — из одного hub-а Ask-ов в main, который
+читает и Project panel (`asks.get`, `asks.changed`). Main держит
 одно чтение на все окна. Оно перечисляет папку живых Session-ов в Claude home каждую секунду, пока какое-то окно подписано, и
 читает её снова, когда она изменилась. Процесс, который умер, не удалив свой файл, не меняет ни одного файла, поэтому, пока
 Session жива, каждый опрос ещё спрашивает систему, работает ли её процесс, и при этом не запускает другого процесса. Вся
@@ -168,6 +180,7 @@ Project, который хранится только на этой Machine. Pul
 | Project switcher | `src/renderer/shell/ProjectSwitcher.tsx` |
 | Ответ, открытая секция, badge-и | `src/renderer/shell/sidebar-scope.ts` |
 | Живое состояние каждого Project-а | `src/shared/ipc/project-pulse.ts`, `src/main/claude-home/pulse.ts`, `src/main/ipc/project-pulse.ts`, `src/renderer/projects/useProjectPulse.ts` |
+| «N need you» на карточке, Ask-и, которые считают badge-и | `src/renderer/project-panel/asks-store.ts`, hub `src/main/asks/hub.ts`, счёт `needYouCount` в `src/shared/asks/asks.ts` |
 | Session другого Project-а, открытая после её Project-а | `src/renderer/shell/session-request.ts` |
 | Секции | `src/renderer/shell/sidebar/` |
 | Что показывает часть, которая не смогла отрисоваться | `src/renderer/shell/ErrorBoundary.tsx`, `src/renderer/shell/error-boundary.css`; стоит в `Sidebar.tsx`, `AppShell.tsx`, `src/renderer/assistant/AssistantPanel.tsx` и `src/renderer/main.tsx` |
@@ -180,9 +193,10 @@ Project, который хранится только на этой Machine. Pul
 
 ### Behaviour
 
-View button переключает main area на один из шести видов: **Canvas**, **Session**, **Pipeline** (см.
+View button переключает main area на один из семи видов: **Canvas**, **Session**, **Pipeline** (см.
 [Workflow](workflow.md)), **Runs** (см. [Flight Recorder](flight-recorder.md) и [Work track](work-track.md)), **Pull
-requests** (см. [Pull requests](pr-inbox.md)) и **Acceptance** (см. [Acceptance](acceptance.md)). У Code story и у
+requests** (см. [Pull requests](pr-inbox.md)), **Acceptance** (см. [Acceptance](acceptance.md)) и **Schedules** —
+Schedule-ы всех Project-ов Machine, каждый со своей историей (см. [Schedules](schedules.md)). У Code story и у
 Changes Ticket-а кнопки нет: они открываются из своего Ticket-а.
 
 Каждая кнопка стоит в одной из трёх зон, в своём порядке:
@@ -191,19 +205,23 @@ Changes Ticket-а кнопки нет: они открываются из сво
 |---|---|---|---|
 | Header | Группа toolbar-а после заголовка Project-а | Canvas, Session | Иконка, подпись и badge |
 | Sidebar | Блок rail под тонкой линией, после секций верхней группы и перед Health check | Pull requests, Acceptance | Квадрат 34 пикселя с иконкой 18 пикселей и маленькой отметкой окна в углу; tooltip справа |
-| Footer | Левая часть footer-а | Pipeline, Runs | Высота 22 пикселя: иконка, подпись и badge |
+| Footer | Левая часть footer-а | Pipeline, Runs, Schedules | Высота 22 пикселя: иконка, подпись и badge |
 
 Эти страницы называют верхнюю полосу toolbar; «Header» — имя её зоны в меню кнопки. То, где стоят кнопки, — это layout.
 Он один на Machine и хранится в настройках приложения этого компьютера; каждое окно этого компьютера показывает его и
-сразу следует каждому изменению. Ни одну кнопку нельзя скрыть: каждая из шести всегда стоит ровно в одной зоне. Зона
+сразу следует каждому изменению. Ни одну кнопку нельзя скрыть: каждая из семи всегда стоит ровно в одной зоне. Зона
 может быть пустой и тогда ничего не рисует, кроме как во время drag.
 
 **Нажатие, badge-и, tooltip-ы.** Кнопка вида, который сейчас на экране, нажата, в какой бы зоне она ни стояла, и нажатие
 на неё снова открывает её вид. Runs открывает Run history на самом новом Run-е и сохраняет выбор Project-а между Run
 history и Work track. Tooltip-ы: «Canvas», «Session view», «Pipeline board», «Run history», «Pull requests of the open
-Project» и «Checks that wait for you». Badge считает то, что показывает его вид: у Pull requests — pull request-ы
-открытого Project-а, которым нужны вы, у Acceptance — проверки Ready to check всех Project-ов, а у Pipeline есть точка,
-пока Ticket открытого Project-а заблокирован или ждёт человека. У Canvas, Session и Runs badge-а нет. Screen reader
+Project», «Checks that wait for you» и «Schedules — sessions that start by time on this machine». Pull requests,
+Acceptance и Schedules считают Ask-и Project-ов — список, который
+стоит за Needs you Project panel и за «N need you» на карточках Project-ов: Pull requests — pull request-ы открытого
+Project-а, которым нужны вы, Acceptance — проверки Ready to check всех Project-ов, Schedules — Schedule-ы всех Project-ов,
+которые ждут вашего Accept или стоят на паузе после неудачных запусков. У Pipeline есть точка, пока Ticket открытого
+Project-а заблокирован или ждёт человека, team в том числе, по своему правилу над доской. У Canvas, Session и Runs
+badge-а нет. Screen reader
 читает badge как описание кнопки. На rail кнопка не показывает badge, пока там стоит секция с тем же именем со своим
 badge-ем, а отметка окна на её иконке говорит, что кнопка открывает вид main area, а не панель sidebar.
 
@@ -259,7 +277,7 @@ Alt+← и Alt+→, а на rail Alt+↑ и Alt+↓ двигают кнопку.
 
 ### How it works
 
-Один registry хранит восемь видов main area, среди них шесть с кнопкой. Имя каждого вида, tooltip, иконка, badge, нужен
+Один registry хранит девять видов main area, среди них семь с кнопкой. Имя каждого вида, tooltip, иконка, badge, нужен
 ли ему Project и что открывает нажатие записаны там один раз, и из него же строятся строки View в Command palette. Badge
 читает тот источник, который уже читает его вид: каждый вид остаётся смонтированным, поэтому badge ничего нового не
 запрашивает ни у main, ни у GitHub.
@@ -384,7 +402,7 @@ Command palette. Settings, открытые поверх неё по ⌘,, ле�
 | Группа | Строки |
 |---|---|
 | Action | New session; New Product Session; «New …» на каждый пункт меню Canvas; Tidy up; Arrange by Epic; Re-pack; Archive finished sessions now; Process gate queue; Run wave `<epic>`; Ship ticket `<epic>/<NN>`; Open changes `<epic>/<NN>`; Resolve conflicts, Fix checks и Address comments `<owner>/<repo>#<N>`; Reconnect machine…; Remove machine…; Update worfy |
-| View | Switch to Canvas; Switch to Session; Pipeline board; Open Run history, при открытом Project-е; Pull requests, при открытом Project-е; Acceptance; First-run checks; Health check; Getting started; Settings…; Keyboard shortcuts; worfy Guide; Guide: `<Topic>` на каждый Topic; Show only tag `<tag>`; Show all Nodes |
+| View | Switch to Canvas; Switch to Session; Pipeline board; Open Run history, при открытом Project-е; Pull requests, при открытом Project-е; Acceptance; Schedules; First-run checks; Health check; Getting started; Settings…; Keyboard shortcuts; worfy Guide; Guide: `<Topic>` на каждый Topic; Show only tag `<tag>`; Show all Nodes |
 | Project | Switch to project `<name>` на каждый другой Project |
 | Go to | Orchestrator; каждый Epic, Ticket и ADR; каждый Node из Layout, кроме тех, что worfy рисует из workflow, и binding anchor-ов |
 | Manual check | Каждая неотмеченная ручная проверка Ticket-а. Эти строки появляются только после ввода |
@@ -647,7 +665,7 @@ Settings — это настройки самого worfy на этой Machine.
 
 | Группа | Раздел | Что в нём |
 |---|---|---|
-| App | General | Interface scale; Memory in the version popover; Fold Epics without work after (группа «Older» секции Epics, см. [Workflow](workflow.md)); View buttons (Reset layout); Version; Updates там, где Update включён: см. [Updates](updates.md) |
+| App | General | Interface scale; Open worfy on (Orchestrator или Canvas, вид, на котором открывается новое окно); Memory in the version popover; Fold Epics without work after (группа «Older» секции Epics, см. [Workflow](workflow.md)); View buttons (Reset layout); только на Windows — «Keep worfy running in the background while schedules are active» (тогда закрытие последнего окна оставляет worfy в tray с Open worfy и Quit, пока есть Active Schedule или ещё идёт scheduled run) и «Start worfy when I sign in» (при включённом первом и Active Schedule такой старт не открывает окна, только значок в tray), оба выключены, пока их не включат; Version; Updates там, где Update включён: см. [Updates](updates.md) |
 | App | Health | Проверки First run с их действиями и «Check again». Открытие раздела запускает проверку. Нажатая кнопка показывает свою работу спиннером и своими словами («Checking…», «Installing…», «Downloading…»), а её строка пишет «Running…» (пока идёт «Check again», каждая строка пишет «Checking…»); остальные кнопки выключены, и их tooltip говорит, что идёт другая проверка. Долгое действие (npm, модели qmd, коллекции qmd, Harness) называет свой шаг и прошедшее время под своей строкой |
 | App | Shortcuts | Список окна Keyboard shortcuts |
 | App | Machines | Переключатели связи и уровень доступа каждой Linked machine: см. [Link](link.md) |
@@ -659,6 +677,7 @@ Settings — это настройки самого worfy на этой Machine.
 | Workflow | Plan | План, под которым вошёл Claude Code, и для Pro готовый набор с кнопкой Apply |
 | Workflow | Pipeline | Pipeline активного Project-а: см. [Workflow](workflow.md) |
 | Workflow | Pull requests | Уведомления и утренний дайджест PR inbox, оба по умолчанию включены: см. [Notifications](notifications.md#утренний-дайджест) |
+| Workflow | Schedules | Пороги Limits, под которыми стартует scheduled run, для каждого Schedule без своих: см. [Schedules](schedules.md#limits) |
 | Workspace | Canvas | Автоматический архив завершённых Session-ов |
 | Workspace | Browser | Когда Live Browser засыпает |
 | Workspace | Integrations | Все Integration-ы Machine, их состояние и Project-ы, которые их используют, с Sign in, Sign out, Remove и Clean up: см. [Integrations](integrations.md#settings--integrations) |
@@ -693,8 +712,8 @@ Settings — это настройки самого worfy на этой Machine.
 - **Memory in the version popover** показывает, сколько памяти занимают собственные процессы worfy, в последней строке
   popover-а version chip-а в footer-е. Сессии Terminal не считаются. Main замеряет память, только пока настройка включена и
   какой-то version popover открыт.
-- **View buttons** — это Reset layout: Canvas и Session обратно в toolbar, Pull requests и Acceptance на rail, Pipeline и
-  Runs в footer, как делает пункт меню View button (см. [View buttons](#view-buttons)). Кнопка неактивна, пока layout по
+- **View buttons** — это Reset layout: Canvas и Session обратно в toolbar, Pull requests и Acceptance на rail, Pipeline,
+  Runs и Schedules в footer, как делает пункт меню View button (см. [View buttons](#view-buttons)). Кнопка неактивна, пока layout по
   умолчанию.
 - **Version** — номер сборки, `<major>.<minor>.<N>`, как его показывает version chip в footer-е: N считает commit-ы от начала истории до commit-а, из
   которого собран worfy (`git rev-list --count HEAD`), поэтому у более новой сборки `main` номер больше, а один commit даёт один номер
@@ -711,7 +730,11 @@ Settings — это настройки самого worfy на этой Machine.
   времени и может переходить через полночь. Два его часа отключены, если run mode по умолчанию не Start window, а час, равный другой
   границе, не сохраняется. Резерв отключён, пока выключен бюджет, если только run mode по умолчанию не Budget-aware.
 - **Plan.** Max и планы, которых worfy не знает, предложения не получают. Без клика по Apply ничего не пишется.
-- Значение, заданное вручную вне предложенного списка, но в пределах, показывается как есть. Это касается значений Browser и резерва.
+- **Schedules.** Scheduled run не стартует, пока окно занято на его пороге или выше. Окно, которое Vendor отказывает,
+  держит run при любых порогах, а неизвестные Limits не держат ничего. Недельный порог — для 7-дневного окна Claude и для
+  окон Codex от суток и длиннее; у Schedule вместо обоих могут быть свои пороги (см. [Schedules](schedules.md#limits)).
+- Значение, заданное вручную вне предложенного списка, но в пределах, показывается как есть. Это касается значений Browser,
+  резерва и порогов Schedules.
 
 У sidebar есть ещё три настройки того же рода и нет строки в этом окне: свёрнуты ли Epic-и «Older» у Project-а, показан ли
 sidebar (отдельно для обычного вида и focus mode) и его ширина (тянется за правый край, см. [Sidebar](#sidebar)).

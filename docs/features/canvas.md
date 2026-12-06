@@ -5,6 +5,10 @@ what is on the Canvas. **Inserting images** puts a picture on it. Epic frames an
 [Epic frames](epic-frames.md). Terms are explained in [Concepts](concepts.md). The contents of the Nodes have their own
 pages: [Cards](cards.md), [Terminal](terminal.md), [Browser](browser.md), [Sessions](sessions.md).
 
+The Canvas is one of the views of a window. A window opens on it only when "Open worfy on" in Settings → General says
+Canvas; by default it opens on the Orchestrator's conversation, and the Canvas is laid out once unseen so that its first
+show finds everything at its real size ([Project panel](project-panel.md#the-start-of-a-window)).
+
 ## Node and Layout
 
 ### Behaviour

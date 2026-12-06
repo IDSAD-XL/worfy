@@ -11,7 +11,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { evidenceItems } from '../../src/shared/workflow/evidence'
 import type { EvidenceItem, Ticket, WorkflowModel } from '../../src/shared/workflow/types'
 import Evidence from '../../src/renderer/canvas/badges/Evidence'
-import { EvidenceMatrix } from '../../src/renderer/canvas/nodes/EvidenceMatrix'
+import { EvidenceMatrix, TicketEvidence } from '../../src/renderer/canvas/nodes/EvidenceMatrix'
 import { evidencePathOf, previewKindOf } from '../../src/renderer/canvas/nodes/evidence-files'
 import type { CanvasFlowNode, CanvasNodeProps } from '../../src/renderer/canvas/nodes/index'
 import TicketNode from '../../src/renderer/canvas/nodes/TicketNode'
@@ -23,9 +23,11 @@ import { applyWorkflowDelta } from '../../src/renderer/workflow/useWorkflow'
 
 type Result = { ok: true; value: unknown } | { ok: false; error: string }
 
-const ipc = vi.hoisted(() => ({ machine: null as string | null, text: '', status: 'missing' }))
+const ipc = vi.hoisted(() => ({ machine: null as string | null, text: '', status: 'missing', model: null as unknown }))
 const invoke = vi.hoisted(() =>
   vi.fn<(channel: string, input?: unknown) => Promise<Result>>((channel) => {
+    // The workflow model of a focused Ticket (TicketEvidence), when a test gives one.
+    if (channel === 'workflow.open' && ipc.model !== null) return Promise.resolve({ ok: true, value: ipc.model })
     if (channel === 'shell.openExternal') return Promise.resolve({ ok: true, value: { url: 'opened' } })
     if (channel === 'shell.openInEditor') return Promise.resolve({ ok: true, value: { path: 'opened', outcome: 'opened' } })
     if (channel === 'images.status') return Promise.resolve({ ok: true, value: ipc.status })
@@ -74,6 +76,7 @@ const items = () => evidenceItems(DONE)
 const calls = (channel: string) => invoke.mock.calls.filter(([name]) => name === channel).map(([, input]) => input)
 
 beforeEach(() => {
+  ipc.model = null
   ipc.machine = null
   ipc.status = 'missing'
   ipc.text = DONE
@@ -258,6 +261,25 @@ describe('the screenshot and the clip in the matrix', () => {
     fireEvent.click(within(clipRow()).getByRole('link', { name: '../evidence/12-clip.webm' }))
     await waitFor(() => expect(calls('shell.openInEditor')).toHaveLength(2))
     expect(calls('shell.openInEditor')[1]).toEqual({ projectId: PROJECT, path: '.scratch/demo/evidence/12-clip.webm' })
+  })
+
+  it('lines read from a main branch commit show the files of that commit: the screenshot, the clip and its sheet (worfy-results ticket 04)', () => {
+    const commit = 'c0ffee'.repeat(6) + 'c0ff'
+    render(<EvidenceMatrix projectId={PROJECT} epic="demo" items={media()} repoUrl={REPO} baseDir={FOLDER} commit={commit} />)
+    expect(within(shotRow()).getByTestId('evidence-thumb').querySelector('img')?.getAttribute('src')).toBe(`${STORE}/demo%2Fevidence%2F12-shot.png?commit=${commit}`)
+    expect(within(clipRow()).getByTestId('evidence-video').getAttribute('src')).toBe(`${STORE}/demo%2Fevidence%2F12-clip.webm?commit=${commit}`)
+    fireEvent.click(within(clipRow()).getByRole('link', { name: 'Contact sheet' }))
+    expect(within(screen.getByTestId('image-overlay')).getByTestId('image-overlay-image').getAttribute('src')).toBe(`${STORE}/demo%2Fevidence%2F12-clip.sheet.png?commit=${commit}`)
+  })
+
+  it('the matrix of a focused Ticket shows the files of the main branch commit its workflow model was read from (worfy-results ticket 04)', async () => {
+    const root = '/w/ticket-evidence-commit'
+    const sha = 'a1'.repeat(20)
+    ipc.model = { root, epics: [], tickets: [], error: null, branchErrors: [], repoUrl: REPO, source: { ref: 'refs/remotes/origin/main', sha, updatedAt: null, notice: null } }
+    const ticket = { epic: 'demo', num: 12, slug: 'media', evidence: media() } as unknown as Ticket
+    render(<TicketEvidence projectId={PROJECT} root={root} ticket={ticket} read={{ path: `/w/${FOLDER}/12-media.md`, relative: `${FOLDER}/12-media.md`, text: MEDIA, error: undefined }} />)
+    await waitFor(() => expect(within(shotRow()).getByTestId('evidence-thumb').querySelector('img')?.getAttribute('src')).toBe(`${STORE}/demo%2Fevidence%2F12-shot.png?commit=${sha}`))
+    expect(within(clipRow()).getByTestId('evidence-video').getAttribute('src')).toBe(`${STORE}/demo%2Fevidence%2F12-clip.webm?commit=${sha}`)
   })
 
   it('a contact sheet that does not load closes the overlay and says why next to the clip, with a link to open it', async () => {

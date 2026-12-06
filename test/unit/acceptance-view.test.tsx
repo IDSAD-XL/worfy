@@ -17,6 +17,7 @@
 // Every Project, Epic and text is invented.
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
+import { asksOf } from '../../src/shared/asks/asks'
 import type { AcceptanceGroupName, AcceptanceItemRow, AcceptanceRow, AcceptanceStable, AcceptanceState } from '../../src/shared/ipc/acceptance'
 import type { IpcResult, WorfyBridge } from '../../src/shared/ipc/channels'
 import type { ProjectsState } from '../../src/shared/ipc/projects'
@@ -137,6 +138,14 @@ function preload(state: AcceptanceState, answers: Answers = {}): void {
       // The badge of the Schedules View button reads the list (worfy-schedules ticket 07).
       case 'schedules.list':
         return { ok: true, value: { schedules: [] } }
+      // The count on the Acceptance View button is the Ask «N checks are ready» of main's hub of Asks
+      // (worfy-project-panel ticket 09): here the hub is asksOf over the Project's rows of Ready to check.
+      case 'asks.get': {
+        const projectId = (input as { projectId: string }).projectId
+        const ready = (state.groups.find((group) => group.group === 'ready')?.rows ?? []).filter((row) => row.ticket.projectId === projectId)
+        const asks = asksOf({ now: 0, sessions: [], autopilot: null, dismissedRuns: [], tickets: [], ticketAnswers: [], pullRequests: null, readyToCheck: ready, schedules: [] })
+        return { ok: true, value: { projectId, revision: 1, asks } }
+      }
       case 'actions.ownerCheck':
         return { ok: true, value: { sessionId: 's-1', text: '/worfy:owner-check', delivery: 'sent' } }
       // A window on a Linked machine: `linked.invoke` is answered by the bridge itself, with the Machine it calls.
@@ -266,6 +275,19 @@ describe('the pane of an item', () => {
     await waitFor(() => expect(textOf(screen.getByTestId('acceptance-open-pr'))).toContain('Open PR #40'))
     // A Full mode Project: the comment field says where the words go.
     await waitFor(() => expect(textOf(pane())).toContain('Your words go into the repository with the owner-check line'))
+  })
+
+  it('shows the screenshot of the main branch commit the model was read from, not of the folder (worfy-results ticket 04)', async () => {
+    const sha = 'b'.repeat(40)
+    const line = { kind: 'screenshot', verdict: 'pass', ref: '`../evidence/03-cart.png`', platform: 'mac', copy: 'stable', sha: 'abcdef1', scrub: '2026-12-05', line: 13 } as const
+    const row = item(3, 2, 'Add an item to the cart', { item: evidenceItem(2, 'Add an item to the cart', { evidence: [line] }) })
+    await view(queue({ ready: [row] }), {
+      'workflow.open': (input) => ({
+        ok: true,
+        value: { root: (input as { root: string }).root, epics: [], tickets: MODEL_TICKETS, error: null, branchErrors: [], repoUrl: null, source: { ref: 'refs/remotes/origin/main', sha, updatedAt: null, notice: null } },
+      }),
+    })
+    await waitFor(() => expect(attrOf(within(pane()).getByTestId('evidence-thumb').querySelector('img'), 'src')).toBe(`worfy-image://evidence-0000000d/shop%2Fevidence%2F03-cart.png?commit=${sha}`))
   })
 
   it.each([

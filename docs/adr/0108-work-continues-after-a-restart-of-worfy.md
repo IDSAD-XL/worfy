@@ -125,3 +125,13 @@
   ходе или с очередью. Правило часа (от `at` перезапуска) и cap 2 в час — те же; счёт таких продолжений лежит в
   `update/state.json` (`waveContinued`), потому что у простаивавшего Orchestrator-а нет записи в `live-sessions.json`.
   Autopilot Run на границе Wave не меняется. Код: `src/main/update/wave-boundary.ts`, `src/main/agent/continuity.ts`.
+- **2026-12-05 — scheduled run после перезапуска** (`worfy-schedules` 16, PR #2704). Session, которую ведёт scheduled run
+  (ADR-0118), записи в `live-sessions.json` не получает: ни помеченная run-ом, ни unattended Session на Session Node до
+  пометки. Её запись — строка истории run-а в папке данных (`schedules/runs/<id>.json`): `lastEventAt` — время
+  последнего события Session (не чаще раза в 30 секунд), `continuedAt` — её продолжения за последний час для cap 2,
+  `sessionId` — id от Vendor-а. Обычный выход, Restart now у Update и падение оставляют строку без исхода до следующего
+  старта: закрытие или сбой Session, пока worfy уходит, run не заканчивает. На старте планировщик продолжает такой run
+  unattended, с заново открытой политикой run-а, если его 2 часа от первого старта не кончились, Project не на паузе и
+  прошли проверки пунктов 4, 5 и 7 этого ADR (правило часа и cap 2, прежний процесс, unknown side effects) — те же
+  функции, что у Session человека; иначе исход Interrupted с уведомлением. Код: `src/main/schedules/scheduler.ts`,
+  `src/main/schedules/run.ts`, `src/main/agent/continuity.ts` (`runRestartChecks`), `src/main/agent/live-sessions.ts`.

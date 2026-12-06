@@ -151,3 +151,28 @@ Code: `src/renderer/guide/topics/workflow/en.json:103-103` · key lines: 103
    - Ответ: `Retries` считает повторы работы агентов, CI, gate и скриптов, а дуги — переходы Ticket-а назад на более
      раннюю Stage.
    - Строки: `docs/features/flight-recorder.md:67`, `docs/features/flight-recorder.md:68`
+
+## 8. Что нашёл review и что осталось
+
+> VERIFIED
+>
+> Round 2 of worfy-ticket-path 07 (feature pages and the Guide describe the path of a Ticket), the r1 delta 5218d7d30..f3d693548, head f3d693548, narrow, lens EN/RU parity. Fixed: r1 item 1 — docs/features/ru/workflow.md:676 now says the old Linked machine is asked («…её спрашивают…»), as English «is asked» and src/renderer/push.ts:8-10 say. The low is fixed in both languages: «at most 29 `gh` calls when every Ticket has a PR» (epic-frames.md:52, ru/epic-frames.md:51). The Code story fragment matches epic-frames.md:49-53 word for word; «Итог» names both changes; the headers stay `same-pr`.
+>
+> Commands (reviewer, head f3d693548): check-feature-docs exit 0; feature-docs-lag exit 0 (workflow, flight-recorder, epic-frames not behind).
+>
+> Review depth: medium — ticket «Кто:» line (round 2: narrow, the r1 delta)
+> Review tokens: 127274
+
+Code: `docs/features/ru/workflow.md:676-676` · key lines: 676
+
+```md
+  её спрашивают, когда transcript меняется, и каждые 5 с для живой Session.
+```
+
+Code: `src/renderer/push.ts:8-10` · key lines: 8
+
+```ts
+// - A key main does not push — an older Linked machine has no such channel, the machine cannot be reached, the call
+//   failed — is asked for by the channel's plain call, as before the push: at once, when its user says something changed
+//   (changed), and, where it was polled then (polled), every UNPUSHED_MS or so (pollEvery) by one timer for every such key of the window. One
+```

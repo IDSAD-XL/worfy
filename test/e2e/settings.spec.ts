@@ -66,7 +66,8 @@ test('Settings… in the menu opens Settings with General and the version; Esc c
 
     // The keyboard stays in the window: Tab goes through the rows of the section list, however many
     // sections there are, then the controls of the section shown — the interface scale slider of
-    // General, the switch of worfy's memory in the version popover (worfy-ui ticket 20) and the choice of when an
+    // General, the choice of the view a new window starts on («Open worfy on», worfy-project-panel ticket 11), the
+    // switch of worfy's memory in the version popover (worfy-ui ticket 20) and the choice of when an
     // Epic without work folds into «Older» in the sidebar (worfy-polish ticket 98), on Windows the two switches of the
     // background (worfy-schedules ticket 11) — then Close, and round to the first row again.
     const rows = await sections.count()
@@ -76,6 +77,8 @@ test('Settings… in the menu opens Settings with General and the version; Esc c
       await window.keyboard.press('Tab')
     }
     await expect(dialog.getByRole('slider', { name: 'Interface scale' })).toBeFocused()
+    await window.keyboard.press('Tab')
+    await expect(dialog.getByRole('combobox', { name: 'Open worfy on' })).toBeFocused()
     await window.keyboard.press('Tab')
     await expect(dialog.getByRole('switch', { name: "Show worfy's memory in the version popover" })).toBeFocused()
     await window.keyboard.press('Tab')

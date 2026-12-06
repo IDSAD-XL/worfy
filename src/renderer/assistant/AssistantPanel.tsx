@@ -14,6 +14,7 @@ import { Icon, Spark } from './icons'
 import { OfferCard } from './Offer'
 import { openItem } from './open'
 import { AssistantWords, GoneCard, ItemCard, LinkedMachine, RateButtons } from './parts'
+import { ScheduleProposalCard } from './ScheduleProposalCard'
 import { applyChange, dismissProposal, forgetRule, prepareItem, sendMessage, undoChange, useAssistant, type AssistantTab } from './useAssistant'
 
 const TABS: readonly { tab: AssistantTab; label: string }[] = [
@@ -83,6 +84,7 @@ function ChangeCard({ proposal, change }: { proposal: WindowProposal; change: No
 
 function ProposalCard({ proposal }: { proposal: WindowProposal }): ReactElement {
   if (proposal.change !== null) return <ChangeCard proposal={proposal} change={proposal.change} />
+  if (proposal.schedule != null) return <ScheduleProposalCard proposal={proposal} schedule={proposal.schedule} />
   return (
     <article className="w-asst-item" data-testid="assistant-proposal">
       <div className="w-asst-item__top">
@@ -401,6 +403,8 @@ function Chat({ view }: { view: AssistantView }): ReactElement {
           </Fragment>
         )
       })}
+      {/* The cards of Schedules (worfy-schedules ticket 09) follow the conversation while they wait for the person's click. */}
+      {view.proposals.flatMap((proposal) => (proposal.schedule == null ? [] : [<ScheduleProposalCard key={proposal.id} proposal={proposal} schedule={proposal.schedule} />]))}
       <div ref={end} />
     </div>
   )

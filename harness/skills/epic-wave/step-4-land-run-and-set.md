@@ -81,9 +81,15 @@ taken over, so the trap never signals a pid that is already free. In Git Bash
 on Windows (the heartbeat has a `/proc/<pid>/winpid`) the EXIT trap does not stop the heartbeat
 with `kill -STOP`: there a `kill -KILL` after a `kill -STOP` can leave the process alive and deaf
 to every signal, and a `wait` for it never returns (one run in seven hung for 2 hours). The trap
-kills the heartbeat, ends its `sleep` through Windows (`/usr/bin/kill -f`), waits for the
-heartbeat at most 2 s, ends it through Windows too after 1 s, and waits for it only once it is
-gone. A `sleep` that is still starting when the trap runs may not be visible yet and run out its
+kills the heartbeat and its `sleep` with `kill -KILL`, waits for the heartbeat at most 2 s, and
+waits for it only once it is gone. Not `/usr/bin/kill -f`: when its target outlives the signal by
+200 ms, Git for Windows' `kill -f` walks the Windows processes by the parent pid each recorded at
+its start and sends SIGKILL to every MSYS process-group leader it meets; Windows gives the pid of
+an ended process to the next one, so the walk also reaches processes of other sessions and tests
+(the most likely cause of process-group leaders of another test ending together with code 2304 in
+CI). `kill -KILL` goes by MSYS pid, which
+the runtime does not give out again for millions of processes, and reaches only its target: the
+heartbeat and its `sleep` and `touch` start no native program to wait for. A `sleep` that is still starting when the trap runs may not be visible yet and run out its
 5 min, its output on `/dev/null`; before this trap every heartbeat `sleep` there did, because Git
 Bash has no `pkill`. Elsewhere the trap stops the heartbeat, and `ps` shows it stopped while a
 `fork` it began before the stop may still be under way: the child shows up later, under load
@@ -107,7 +113,7 @@ if [ -n "$L" ]; then
   done
   printf '{"prs":[%s],"what":"gate-full","pid":%s,"since":"%s"}\n' <N> "$$" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" >"$L/holder.json"
   ( while sleep 300; do kill -0 $$ 2>/dev/null || exit 0; grep -q "\"pid\":$$," "$L/holder.json" 2>/dev/null && touch -c "$L" 2>/dev/null; done ) >/dev/null 2>&1 & HB=$!   # its sleep holds no output open; ends with its shell, so the trap never signals a freed pid; touches only our lock
-  trap 'if [ -e /proc/$HB/winpid ]; then { c=; for f in /proc/[0-9]*/ppid; do read -r p 2>/dev/null <"$f" && [ "$p" = "$HB" ] && { f=${f%/ppid}; c="$c ${f#/proc/}"; }; done; kill -KILL $HB 2>/dev/null; [ -n "$c" ] && /usr/bin/kill -f -9 $c 2>/dev/null; w=0; while [ $w -lt 20 ] && kill -0 $HB 2>/dev/null; do w=$((w + 1)); [ $w = 10 ] && /usr/bin/kill -f -9 $HB; sleep 0.1; done; kill -0 $HB || wait $HB; } 2>/dev/null; else kill -STOP $HB 2>/dev/null; w=0; while [ $w -lt 200 ] && ps -o stat= -p $HB 2>/dev/null | grep -qv T; do w=$((w + 1)); sleep 0.01; done; pkill -P $HB 2>/dev/null; e=0; w=0; while [ $e -lt 3 ] && [ $w -lt 40 ]; do sleep 0.05; w=$((w + 1)); k=; for p in $(ps -A -o pid=,ppid=,stat= | awk -v h=$HB "BEGIN { while ((getline l) > 0) if (split(l, f) == 3 && f[2] == h && f[3] ~ /^[^Z]/) print f[1] }"); do kill $p 2>/dev/null; k=1; done; if [ -n "$k" ]; then e=0; else e=$((e + 1)); fi; done; kill -KILL $HB 2>/dev/null; kill -CONT $HB 2>/dev/null; wait $HB 2>/dev/null; fi; grep -q "\"pid\":$$," "$L/holder.json" 2>/dev/null && rm -f "$L/holder.json"; rmdir "$L" 2>/dev/null' EXIT   # Git Bash: no STOP, the wait is bounded; elsewhere pkill once ps shows it stopped, then kill its children until 3 passes find none but zombies; only our holder.json
+  trap 'if [ -e /proc/$HB/winpid ]; then { c=; for f in /proc/[0-9]*/ppid; do read -r p 2>/dev/null <"$f" && [ "$p" = "$HB" ] && { f=${f%/ppid}; c="$c ${f#/proc/}"; }; done; kill -KILL $HB 2>/dev/null; [ -n "$c" ] && kill -KILL $c 2>/dev/null; w=0; while [ $w -lt 20 ] && kill -0 $HB 2>/dev/null; do w=$((w + 1)); sleep 0.1; done; kill -0 $HB || wait $HB; } 2>/dev/null; else kill -STOP $HB 2>/dev/null; w=0; while [ $w -lt 200 ] && ps -o stat= -p $HB 2>/dev/null | grep -qv T; do w=$((w + 1)); sleep 0.01; done; pkill -P $HB 2>/dev/null; e=0; w=0; while [ $e -lt 3 ] && [ $w -lt 40 ]; do sleep 0.05; w=$((w + 1)); k=; for p in $(ps -A -o pid=,ppid=,stat= | awk -v h=$HB "BEGIN { while ((getline l) > 0) if (split(l, f) == 3 && f[2] == h && f[3] ~ /^[^Z]/) print f[1] }"); do kill $p 2>/dev/null; k=1; done; if [ -n "$k" ]; then e=0; else e=$((e + 1)); fi; done; kill -KILL $HB 2>/dev/null; kill -CONT $HB 2>/dev/null; wait $HB 2>/dev/null; fi; grep -q "\"pid\":$$," "$L/holder.json" 2>/dev/null && rm -f "$L/holder.json"; rmdir "$L" 2>/dev/null' EXIT   # Git Bash: no STOP, the wait is bounded; elsewhere pkill once ps shows it stopped, then kill its children until 3 passes find none but zombies; only our holder.json
 fi
 (cd <PR worktree> && GATE_SCOPE=all node "${CLAUDE_PLUGIN_ROOT}/hooks/gate.mjs" full </dev/null); echo "EXIT=$?"
 ```

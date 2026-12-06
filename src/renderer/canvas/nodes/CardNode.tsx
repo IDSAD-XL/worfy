@@ -1,14 +1,12 @@
-import { useEffect, useState } from 'react'
 import { useStore } from '@xyflow/react'
-import { linkedCardUrl, machineLabel } from '../../../shared/cards/bridge'
-import { CARD_ID_PATTERN, type CardInfo } from '../../../shared/ipc/cards'
 import type { LayoutNode } from '../../../shared/layout/types'
-import { invoke, subscribe, windowMachine } from '../../ipc'
+import { windowMachine } from '../../ipc'
 import { useInFocusTile } from '../../focus/focus-tile'
 import { activeProject, useProjects } from '../../projects/useProjects'
 import { NodeResizeClamp } from '../NodeResizeClamp'
 import { NODE_HEADER } from '../node-header'
 import { useLayoutOps } from '../useLayout'
+import { CARD_SANDBOX, frameUrl, useCard } from './card-frame'
 import { useFramesStepAsideWhilePressed } from './frames-step-aside'
 import type { CanvasNodeProps } from './index'
 
@@ -22,7 +20,11 @@ import type { CanvasNodeProps } from './index'
 //
 // In a window on Linked machine M (worfy-link ticket 10) the Card's address from M gets M's machine
 // label (frameUrl): the frame then has an origin of its own, and this Machine's main fetches the
-// files from M. M's own address never goes into the frame.
+// files from M. M's own address never goes into the frame. The sandbox of the frame is CARD_SANDBOX.
+//
+// The tab Pinned Card of the Project panel (project-panel/PinnedCardTab.tsx, worfy-results ticket 09)
+// shows a Card with the same useCard, frameUrl and CARD_SANDBOX (card-frame.ts), so it runs with the
+// same bridge and the same rights as here; its Node is not touched.
 export const kind = 'card'
 export const defaultWidth = 360
 export const defaultHeight = 280
@@ -30,65 +32,10 @@ export const defaultHeight = 280
 /** Below this zoom a Card that is not pinned nor in a focus tile is not running: a frame with its title is drawn instead. */
 export const LIVE_ZOOM_MIN = 0.4
 
-/**
- * Scripts run, and the Card keeps its own origin (its storage, its own files). That origin is
- * worfy-card://<card id>.<project label>, never the window's, so allow-same-origin gives no access
- * to the window. No popups, no top navigation, no forms.
- */
-export const CARD_SANDBOX = 'allow-scripts allow-same-origin'
-
-/**
- * The address the frame loads: the Card's own on this Machine; in a window on a Linked machine,
- * that Machine's address with its machine label, or null when it is not a Card address of its own.
- */
-function frameUrl(url: string, machine: string | null): string | null {
-  return machine === null ? url : linkedCardUrl(url, machineLabel(machine))
-}
-
 /** The Card a Node shows: `data.cardId` when it is set, otherwise the Node's own id. */
 function cardIdOf(node: LayoutNode): string {
   const fromData = node.data.cardId
   return typeof fromData === 'string' ? fromData : node.id
-}
-
-interface CardState {
-  key: string
-  info?: CardInfo
-  error?: string
-}
-
-/** The Card as main describes it, kept current by `cards.changed`. */
-function useCard(projectId: string | undefined, cardId: string): CardState {
-  const key = `${projectId ?? ''}\n${cardId}`
-  const [state, setState] = useState<CardState>({ key })
-
-  useEffect(() => {
-    if (projectId === undefined || !CARD_ID_PATTERN.test(cardId)) return
-    let active = true
-    // A later revision always wins: the answer to cards.get and a change event can cross.
-    const accept = (info: CardInfo) =>
-      setState((current) => (current.key === key && current.info && current.info.revision > info.revision ? current : { key, info }))
-    let unsubscribe = (): void => undefined
-    try {
-      unsubscribe = subscribe('cards.changed', (info) => {
-        if (active && info.projectId === projectId && info.cardId === cardId) accept(info)
-      })
-    } catch (error) {
-      console.error('cards.changed: cannot subscribe', error)
-    }
-    void invoke('cards.get', { projectId, cardId }).then((result) => {
-      if (!active) return
-      if (result.ok) accept(result.value)
-      else setState({ key, error: result.error })
-    })
-    return () => {
-      active = false
-      unsubscribe()
-    }
-  }, [key, projectId, cardId])
-
-  if (!CARD_ID_PATTERN.test(cardId)) return { key, error: `"${cardId}" is not a valid Card id` }
-  return state.key === key ? state : { key }
 }
 
 const bodyStyle = { flex: 1, minHeight: 0, position: 'relative', display: 'flex' } as const

@@ -1,6 +1,6 @@
 // The budget of the Auberge-sized start in test/e2e/epic-frame.spec.ts: test/e2e/start-budget.ts.
 import { describe, expect, it } from 'vitest'
-import { measuresReference, RUNNER_START_CAP_MS, START_MS, START_RATIO, startBudget } from '../e2e/start-budget'
+import { conversationStartBudget, measuresReference, RUNNER_START_CAP_MS, START_MS, START_RATIO, startBudget } from '../e2e/start-budget'
 
 const CI = { GITHUB_ACTIONS: 'true' }
 
@@ -66,5 +66,12 @@ describe('whether the start test measures the one-Ticket reference (measuresRefe
   it('only on GitHub Actions, where the budget depends on it', () => {
     expect(measuresReference(CI)).toBe(true)
     for (const env of [{}, { GITHUB_ACTIONS: 'false' }, { CI: 'true' }]) expect(measuresReference(env), JSON.stringify(env)).toBe(false)
+  })
+})
+
+describe('the budget of a start on the Orchestrator conversation (conversationStartBudget, worfy-project-panel ticket 11)', () => {
+  it('is 3 s off GitHub Actions and the ceiling of the runner on it', () => {
+    for (const env of [{}, { GITHUB_ACTIONS: 'false' }, { CI: 'true' }]) expect(conversationStartBudget(env), JSON.stringify(env)).toBe(START_MS)
+    expect(conversationStartBudget(CI)).toBe(RUNNER_START_CAP_MS)
   })
 })

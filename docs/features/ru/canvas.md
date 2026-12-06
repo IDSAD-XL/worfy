@@ -7,6 +7,10 @@ Canvas. **Вставка изображений** кладёт на него к�
 [Epic frames](epic-frames.md). Термины объяснены в [Concepts](concepts.md). У содержимого Node-ов свои страницы:
 [Cards](cards.md), [Terminal](terminal.md), [Browser](browser.md), [Sessions](sessions.md).
 
+Canvas — один из видов окна. Окно открывается на нём, только когда «Open worfy on» в Settings → General говорит Canvas;
+по умолчанию оно открывается на разговоре Orchestrator-а, а Canvas один раз раскладывается невидимо, чтобы его первый
+показ застал всё в настоящем размере ([Project panel](project-panel.md#старт-окна)).
+
 ## Node и Layout
 
 ### Behaviour

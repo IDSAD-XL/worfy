@@ -3,8 +3,9 @@
 // one on the PATH of the "login shell" environment handed to the checks: a tool left out is not
 // installed. HOME, the Claude home, the Harness home and the Project folder are temporary too, and
 // the tools log their calls outside them, so a test can tell that the checks wrote nothing.
+import { spawnSync } from 'node:child_process'
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, statSync, symlinkSync, writeFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
+import { arch as osArch, release as osRelease, tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { FirstRunActions, type Confirmation } from '../../src/main/first-run/actions'
@@ -22,6 +23,7 @@ import type { UpdateSnapshot } from '../../src/shared/ipc/update'
 import { NODE, NODE_DIR, nodeScript, OUT_OF_MEMORY, scriptsEnv } from '../harness-node'
 import { removeTestTree } from '../remove'
 import { shellStub } from '../shell-stub'
+import { ms } from '../time-scale'
 
 // The real runner of the Harness scripts, with the time limit each call asked for recorded: the
 // limit of the Harness scripts row is otherwise seen only after a 15 s wait.
@@ -1522,5 +1524,157 @@ describe('askAccount: the Claude Code query of the sign-in check', () => {
     started(q)
     await tick(10)
     expect(q.closes).toBe(1)
+  })
+})
+
+// worfy-harness-standalone ticket 07: harness/bin/machine-check, the check of the machine without the
+// app, prints the rows of this screen for the tools it checks. Both run on the same stand-ins and the
+// same environment, on this machine's system, and every line of the script must be the screen's: the
+// title, the detail, the hint and the command. Two differences are the script's by design. Its tools
+// are those of the shell it runs in, so its "not found on the PATH" has no "of the login shell". And
+// Claude Code in the terminal: the app runs its own copy, so an old or missing one only warns there and
+// its hint says worfy is not blocked; the Harness without the app runs on that terminal one, so the
+// script fails the row with its own hint — the detail and the command stay the screen's.
+describe('harness/bin/machine-check prints the lines of these checks', () => {
+  const MACHINE_CHECK = join(REPO, 'harness', 'bin', 'machine-check')
+  /** The oldest Claude Code machine-check takes: the one the GitHub channel of the Harness was checked on. */
+  const OLDEST_CLAUDE = '2.1.332'
+  const IDS: readonly CheckId[] = ['claude-version', 'git', 'git-bash', 'gh', 'node', 'jq', 'gh-auth']
+  interface Line {
+    status: string
+    title: string
+    detail: string
+    hint: string
+    command: string | null
+  }
+
+  /** The rows of machine-check's output: `<status> <title>: <detail>`, then an indented hint and `run: <command>`, up to the blank line. */
+  function scriptRows(stdout: string): Line[] {
+    const rows: Line[] = []
+    for (const line of stdout.split(/\r?\n/u)) {
+      if (line === '') break
+      const head = /^(ok|warn|fail|unknown) +([^:]+): (.*)$/u.exec(line)
+      if (head !== null) {
+        rows.push({ status: head[1] ?? '', title: head[2] ?? '', detail: head[3] ?? '', hint: '', command: null })
+        continue
+      }
+      const last = rows.at(-1)
+      if (last === undefined) throw new Error(`a line before the first row: ${line}`)
+      const text = line.trim()
+      if (text.startsWith('run: ')) last.command = text.slice('run: '.length)
+      else last.hint = text
+    }
+    return rows
+  }
+
+  /** What a scripted stand-in answers to one call. */
+  interface Answer {
+    stdout?: string
+    stderr?: string
+    code: number
+  }
+  type Answers = Record<string, Answer>
+
+  /**
+   * Puts the stand-in `name` on the PATH that answers each call from `answers`, keyed by its arguments
+   * (`--version`, `auth status`); another call exits 2. A Node script, started by a `/bin/sh` file
+   * (a `.cmd` one on Windows) with the tests' node, so it runs with the PATH left to the checks.
+   */
+  function scriptedTool(name: string, answers: Answers): void {
+    const script = join(root, `${name}-scripted.mjs`)
+    writeFileSync(
+      script,
+      [
+        `const answer = ${JSON.stringify(answers)}[process.argv.slice(2).join(' ')]`,
+        "if (answer === undefined) { process.stderr.write('scripted stand-in: unsupported\\n'); process.exitCode = 2 }",
+        "else { process.stdout.write(answer.stdout ?? ''); process.stderr.write(answer.stderr ?? ''); process.exitCode = answer.code }",
+        '',
+      ].join('\n'),
+    )
+    if (WINDOWS) {
+      writeFileSync(join(bin, `${name}.cmd`), `@"${NODE}" "${script}" %*\r\n`)
+    } else {
+      writeFileSync(join(bin, name), `#!/bin/sh\nexec "${NODE}" "${script}" "$@"\n`)
+      chmodSync(join(bin, name), 0o755)
+    }
+  }
+
+  const GH_VERSION: Answer = { stdout: 'gh version 2.62.0 (2024-11-14)\n', code: 0 }
+  /** gh whose `auth status` prints `text` and exits `code`. */
+  const ghStatus = (text: string, code: number): Answers => ({ '--version': GH_VERSION, 'auth status': { stdout: text, code } })
+
+  const cases: { name: string; tools: string[]; env?: Record<string, string>; scripted?: Record<string, Answers> }[] = [
+    { name: 'every tool, gh signed in', tools: ALL_TOOLS },
+    { name: 'without jq', tools: ['claude', 'gh', 'node', 'git'] },
+    { name: 'without gh', tools: ['claude', 'node', 'jq', 'git'] },
+    { name: 'without git', tools: ['claude', 'gh', 'node', 'jq'] },
+    { name: 'without node', tools: ['claude', 'gh', 'jq', 'git'] },
+    { name: 'node 20', tools: ALL_TOOLS, env: { FAKE_NODE_VERSION: '20.11.0' } },
+    { name: 'gh not signed in', tools: ALL_TOOLS, env: { FAKE_GH_ACCOUNT: '' } },
+    { name: 'an older Claude Code', tools: ALL_TOOLS, env: { FAKE_CLAUDE_VERSION: '2.1.300' } },
+    { name: 'without Claude Code', tools: ['gh', 'node', 'jq', 'git'] },
+    {
+      name: 'a working GH_TOKEN over a stored account',
+      tools: ALL_TOOLS,
+      scripted: {
+        gh: ghStatus(
+          'github.com\n  ✓ Logged in to github.com account alice (GH_TOKEN)\n  - Active account: true\n  ✓ Logged in to github.com account bob (keyring)\n  - Active account: false\n',
+          0,
+        ),
+      },
+    },
+    {
+      name: 'a GH_TOKEN that does not work, over a stored account',
+      tools: ALL_TOOLS,
+      scripted: {
+        gh: ghStatus(
+          'github.com\n  X Failed to log in to github.com using token (GH_TOKEN)\n  - Active account: true\n  - The token in GH_TOKEN is invalid.\n  ✓ Logged in to github.com account bob (keyring)\n  - Active account: false\n',
+          1,
+        ),
+      },
+    },
+    { name: 'GitHub did not answer in time for GH_TOKEN', tools: ALL_TOOLS, scripted: { gh: ghStatus('github.com\n  X Timeout trying to log in to github.com using token (GH_TOKEN)\n  - Active account: true\n', 1) } },
+    {
+      name: "the token of gh's active account does not work",
+      tools: ALL_TOOLS,
+      scripted: { gh: ghStatus('github.com\n  X Failed to log in to github.com account alice (keyring)\n  - Active account: true\n  - The token in keyring is invalid.\n', 1) },
+    },
+    { name: "GitHub did not answer in time for gh's active account", tools: ALL_TOOLS, scripted: { gh: ghStatus('github.com\n  X Timeout trying to log in to github.com account alice (keyring)\n  - Active account: true\n', 1) } },
+    { name: 'jq --version exits 3', tools: ALL_TOOLS, scripted: { jq: { '--version': { stderr: 'jq: error: cannot load its library\n', code: 3 } } } },
+    { name: 'node --version exits 3', tools: ALL_TOOLS, scripted: { node: { '--version': { stderr: 'node: bad option\n', code: 3 } } } },
+    { name: 'claude --version prints no version', tools: ALL_TOOLS, scripted: { claude: { '--version': { stdout: 'Claude Code\n', code: 0 } } } },
+    { name: 'claude --version exits 1', tools: ALL_TOOLS, scripted: { claude: { '--version': { stderr: 'claude: cannot start\n', code: 1 } } } },
+  ]
+
+  it.each(cases)('$name: the same lines as the screen', async ({ name, tools: names, env: extra, scripted = {} }) => {
+    tools(...names.filter((each) => !(each in scripted)))
+    for (const [each, answers] of Object.entries(scripted)) scriptedTool(each, answers)
+    const env = loginEnv({ FAKE_CLAUDE_VERSION: OLDEST_CLAUDE, ...extra })
+    const system = { platform: process.platform, release: osRelease(), arch: osArch() }
+    const report = await runChecks(deps(env, { system, bundledClaudeCodeVersion: OLDEST_CLAUDE }))
+    const screen = IDS.flatMap((id) => report.checks.filter((check) => check.id === id)).map(({ status, title, detail, hint, command }) => ({
+      status,
+      title,
+      detail: detail.replace('not found on the PATH of the login shell', 'not found on the PATH'),
+      hint,
+      command,
+    }))
+    const run = spawnSync(NODE, [MACHINE_CHECK], { cwd: root, env, encoding: 'utf8', timeout: ms(60_000) })
+    expect(run.stderr).toBe('')
+    const script = scriptRows(run.stdout)
+    expect(script.map((row) => row.title)).toEqual(screen.map((row) => row.title))
+    for (const [index, row] of script.entries()) {
+      const want = screen[index]
+      if (want === undefined) throw new Error(`no row ${row.title} on the screen`)
+      if (want.title === 'Claude Code in the terminal') {
+        expect({ detail: row.detail, command: row.command }).toEqual({ detail: want.detail, command: want.command })
+        expect(row.status).toBe(want.status === 'ok' ? 'ok' : 'fail')
+      } else {
+        expect(row).toEqual(want)
+      }
+    }
+    expect(run.status).toBe(script.some((row) => row.status === 'fail' || row.status === 'unknown') ? 1 : 0)
+    // A row that could not be checked makes the machine not ready, as a failed one does.
+    if (name.includes('did not answer in time')) expect([script.find((row) => row.title === 'GitHub accounts')?.status, run.status]).toEqual(['unknown', 1])
   })
 })

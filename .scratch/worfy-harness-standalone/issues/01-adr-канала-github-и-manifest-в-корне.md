@@ -1,7 +1,11 @@
 # 01 — ADR о канале GitHub; manifest marketplace в корне репозитория, без версии в источнике
 
 Type: task
-Status: open
+Status: blocked 2026-12-05T14:49Z
+Blocked reason: item 3 (install step in the job) waits the job of ticket 02 (PR #2673)
+Waits: agent
+PR: #2671
+Branch: worfy-harness-standalone/01
 Blocked by: —
 Source: [spec.md](../spec.md), «Ticket-ы», строка 01; «Решения по реализации» («Канал установки», «Версии в источнике
 нет», «Обновление руками»); «Решения по test-ам» (шаг Ticket-а 01 в CI job); «Риски» (manifest в корне, установка из
@@ -43,12 +47,62 @@ Source: [spec.md](../spec.md), «Ticket-ы», строка 01; «Решения 
 - `harness/.claude-plugin/marketplace.json` — локальный marketplace приложения (не меняется)
 - `harness/.claude-plugin/plugin.json` — без `version` (не меняется)
 - `docs/adr/0040-harness-delivery-local-marketplace.md` — ссылка на новый ADR
+- `.github/workflows/ci.yml` — шаг установки plugin-а через manifest в корне в job-е «Harness без приложения»
 - `docs/adr/` — новый ADR о канале GitHub
 
 ## Готово, когда
 
 - [ ] В чистой временной папке Claude Code plugin ставится из папки репозитория через manifest в корне, обновляется и
       удаляется командами `claude plugin`; после удаления в настройках Claude Code нет записей `worfy-harness`.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/harness-github-marketplace.test.ts` exit 0 · mac - · 0f9a72e4c1e3981db9c69b1daac48063dfe63efc
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/harness-github-marketplace.test.ts` exit 0 · mac - · d6277210c5ed48bf3f2ae5027c01cecc51be8f9d
+  - evidence: review pass · PR #2671 · - - · 87cf3b23508a59cfe70d0c286fbb60354bd76808
 - [ ] Новый ADR влит; ADR-0040 ссылается на него.
+  - evidence: review pass · PR #2671 · - - · 87cf3b23508a59cfe70d0c286fbb60354bd76808
 - [ ] Шаг установки через manifest в корне есть в CI job «Harness без приложения» и зелёный на Linux, macOS и Windows.
+  - evidence: review pass · PR #2671 · - - · 87cf3b23508a59cfe70d0c286fbb60354bd76808
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0; `ci-ok` зелёный на head PR.
+  - evidence: ci-check pass · https://github.com/IDSAD-XL/worfy/actions/runs/47509399629/job/145644969688 · ci - · 87cf3b23508a59cfe70d0c286fbb60354bd76808
+
+## Итог
+
+Корень репозитория — marketplace Claude Code `worfy-harness`: `.claude-plugin/marketplace.json`, один plugin `worfy`,
+`"source": "./harness"`, без `version`. Без приложения Harness ставится командами
+`claude plugin marketplace add IDSAD-XL/worfy` и `claude plugin install worfy@worfy-harness --scope user`; версия —
+SHA commit-а (12 знаков). Решение и команды обновления, auto-update и удаления — в
+[ADR-0122](../../../docs/adr/0122-harness-github-marketplace-channel.md); ADR-0040 ссылается на него датированной
+поправкой.
+
+- `.claude-plugin/marketplace.json` — новый manifest. Локальный marketplace приложения
+  (`harness/.claude-plugin/marketplace.json`, `source "./"`) и `harness/.claude-plugin/plugin.json` не менялись.
+- `docs/adr/0122-harness-github-marketplace-channel.md` — новый ADR; `docs/adr/0040-…` — раздел `## Amendments`,
+  запись 2026-12-05.
+- `test/contract/harness-github-marketplace.test.ts` (новый). Первая часть читает manifest-ы: имя, источник, нет
+  `version` ни в корне, ни в `plugin.json`, локальный marketplace приложения прежний. Вторая запускает бинарь Claude
+  Code из пакета SDK в песочнице (`HOME`, `CLAUDE_CONFIG_DIR`, на Windows `USERPROFILE`/`APPDATA`/`TEMP` — во временной
+  папке; сеть закрыта proxy на закрытый порт): установка из этого checkout-а — exit 0, plugin включён, версия — начало
+  SHA `HEAD`; удаление и `marketplace remove` — exit 0, в `settings.json`, `plugins/known_marketplaces.json`,
+  `plugins/installed_plugins.json` нет `worfy-harness`; повторная установка проходит. Отдельный случай — маленький
+  git-репозиторий с тем же manifest-ом: после второго commit-а `marketplace update` и `plugin update` дают версию —
+  SHA второго commit-а. Test идёт на всех трёх ОС в обычном `pnpm test` (Linux, macOS, Windows в CI).
+- Красный до manifest-а: без `.claude-plugin/` в корне 3 из 5 test-ов падают (ENOENT и exit 1 у `marketplace add`); раунд 1 ревью — test локального marketplace приложения теперь требует и отсутствия `version` в записи plugin-а (mutant с `"version": "9.9.9"` был зелёным, стал красным).
+- Mutation testing, 4 mutant-а, все красные: `source "./"` вместо `"./harness"` (2 test-а), `"version": "1.0.0"` в
+  записи plugin-а (3), имя marketplace `worfy-gh` (3), `"version": "0.4.0"` в `harness/.claude-plugin/plugin.json`
+  (3). После возврата — 5 из 5 зелёные.
+
+Решено по ходу, где Ticket молчит:
+
+- **Проверка пункта 1 — test, а не разовый опыт руками.** Test запускает бинарь Claude Code из пакета SDK (как
+  существующий `test/contract/harness-install.test.ts`), а не `claude` из PATH: он есть на каждом runner-е CI без входа
+  и без сети. Установка с GitHub по сети не проверялась — её проверяет приёмка владельца, Ticket 10.
+- **«Нет записей в настройках»** — это `settings.json` и записи `plugins/known_marketplaces.json`,
+  `plugins/installed_plugins.json`. Вне них после удаления остаются: копия в `plugins/cache/` (Claude Code удаляет её
+  сам через 14 дней), `"declinedPlugins": ["worfy@worfy-harness"]` в `.claude.json` (запись об отказе) и неотправленная
+  telemetry. Test держит именно этот список: появится новый след — test покраснеет. Повторной установке запись об
+  отказе не мешает.
+- **Бинарю не нужен `git` в PATH**: test прошёл и с пустым `PATH` (временная правка, снята) — значит, на Windows, где
+  test даёт только `System32`, версия-SHA тоже считается.
+- **Шаг CI job-а (пункт 4 «Что строить») не сделан**: job «Harness без приложения» заводит Ticket 02, он не влит
+  (`Status: open`, ветки нет). По тексту Ticket-а шаг добавляется после merge Ticket-а 02, rebase на `main`;
+  `.github/workflows/ci.yml` в этом PR не меняется. Пункт 3 «Готово, когда» открыт до того.
+- Пункт 2 «Готово, когда» («ADR влит») станет верным с merge этого PR.

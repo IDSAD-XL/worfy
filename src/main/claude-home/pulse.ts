@@ -1,6 +1,7 @@
 // The live state of every Project of this Machine in one answer (worfy-polish ticket 99,
-// src/shared/ipc/project-pulse.ts): its live and busy Sessions, the pull requests that need the user and
-// the Tickets that wait for a person. One hub for the app, whatever the number of windows and Projects:
+// src/shared/ipc/project-pulse.ts): its live and busy Sessions. The pull requests that need the user and the
+// Tickets that wait for a person were here too until worfy-project-panel ticket 09: the card's «N need you» counts
+// the Project's Asks now (src/main/asks/hub.ts). One hub for the app, whatever the number of windows and Projects:
 //
 // - The Sessions come from the registry of live Sessions (~/.claude/sessions/<pid>.json), one folder for
 //   every Project. The hub lists it every `pollMs` while anyone is subscribed — names, sizes and times only
@@ -12,11 +13,6 @@
 //   anyway, as macOS drops some events of it. Each Session goes to the Project whose root or worktree holds
 //   its cwd, the deepest one when several do; the worktrees of each Project are listed again after
 //   `rootsMs` at most.
-// - The pull requests come from the app's PR inbox reader (src/main/github/inbox.ts) as it last read them:
-//   no call to GitHub is made here.
-// - The waits come from the Stages main computes for the windows that show a Pipeline
-//   (src/main/workflow/stages.ts): none is started here, so a Project no window shows the Pipeline of has
-//   `waits: null`.
 //
 // Nothing is written anywhere (ADR-0002, ADR-0005).
 import { resolve } from 'node:path'
@@ -40,14 +36,6 @@ export interface PulseSources {
   stamp: () => Promise<string>
   /** The Project's root and its worktrees (ClaudeHomeRegistry.roots). */
   roots: (path: string) => Promise<string[]>
-  /** The pull requests that need the user in the Project's PR inbox as last read; null while it is off. */
-  prNeedYou: (projectId: string) => number | null
-  /** Calls the listener whenever a Project's PR inbox changed; returns the unsubscribe. */
-  onPrChange: (listener: () => void) => () => void
-  /** The Tickets that wait for a person, of the Stages main computes for the Project now; null when it computes none. */
-  waits: (path: string) => number | null
-  /** Calls the listener whenever waits() may answer otherwise; returns the unsubscribe. */
-  onWaitsChange: (listener: () => void) => () => void
   /** Calls the listener whenever the Project list changed; returns the unsubscribe. */
   onProjectsChange: (listener: () => void) => () => void
 }
@@ -138,7 +126,7 @@ export class ProjectPulseHub {
 
   private start(): void {
     const changed = () => void this.refresh()
-    this.stops = [this.sources.onPrChange(changed), this.sources.onWaitsChange(changed), this.sources.onProjectsChange(changed)]
+    this.stops = [this.sources.onProjectsChange(changed)]
     this.timer = setInterval(() => void this.tick(), this.timing.pollMs)
     this.timer.unref?.()
   }
@@ -231,14 +219,14 @@ export class ProjectPulseHub {
     if (generation !== this.generation) return
     const projects = this.sources.projects()
     for (const path of [...this.roots.keys()]) if (!projects.some((project) => project.path === path)) this.roots.delete(path)
-    const withRoots = await Promise.all(projects.map(async (project) => ({ id: project.id, path: project.path, roots: await this.rootsOf(project.path) })))
+    const withRoots = await Promise.all(projects.map(async (project) => ({ id: project.id, roots: await this.rootsOf(project.path) })))
     // The last subscriber left meanwhile: what was read is not watched from here on, so the next one reads afresh.
     if (generation !== this.generation) return
     const sessions = assignSessions(withRoots, live)
     const next: ProjectPulseState = {
-      projects: withRoots.map(({ id, path }): ProjectPulse => {
+      projects: withRoots.map(({ id }): ProjectPulse => {
         const own = sessions.get(id) ?? []
-        return { projectId: id, live: own, busy: own.filter((session) => session.status === 'busy').length, prNeedYou: this.sources.prNeedYou(id), waits: this.sources.waits(path) }
+        return { projectId: id, live: own, busy: own.filter((session) => session.status === 'busy').length }
       }),
     }
     this.stamp = at

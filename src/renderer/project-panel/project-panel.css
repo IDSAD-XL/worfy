@@ -64,6 +64,9 @@
   min-width: 0;
   display: flex;
   gap: var(--space-2);
+  /* Four tabs with Pinned Card (worfy-results ticket 09) may not fit a panel of 320 px: they scroll, without a bar. */
+  overflow-x: auto;
+  scrollbar-width: none;
 }
 .w-project-panel__tabs [role='tab'] {
   height: 30px;
@@ -375,4 +378,452 @@
   display: flex;
   flex-wrap: wrap;
   gap: var(--space-3);
+}
+
+/* The number of Asks the owner owes (ticket 07): beside «Work» on its tab, and under the strip's button. */
+.w-project-panel__count {
+  display: inline-block;
+  min-width: 16px;
+  margin-left: 5px;
+  padding: 0 4px;
+  border-radius: 8px;
+  background: var(--blocked-bg);
+  color: var(--blocked-text);
+  font-size: var(--text-11);
+  font-weight: 600;
+  line-height: 16px;
+  text-align: center;
+}
+.w-project-panel-strip .w-project-panel__count {
+  margin: 4px 0 0;
+}
+
+/* Needs you (NeedsYou.tsx): one Ask open, the others one line each; a Session's own card for its question or request. */
+.w-needs-you {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  font-size: var(--text-12);
+}
+
+.w-needs-you__heading {
+  margin: 0;
+  font-size: var(--text-11);
+  line-height: 14px;
+  font-weight: 600;
+  color: var(--text-muted);
+}
+
+.w-needs-you__count {
+  margin-left: 4px;
+  color: var(--blocked-text);
+}
+
+.w-needs-you__asks {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.w-needs-you__ask[data-open='true'] {
+  border: 1px solid var(--border);
+  border-radius: var(--radius-button);
+  background: var(--surface);
+}
+
+.w-needs-you__line {
+  width: 100%;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 6px;
+  padding: 6px 8px;
+  border: 0;
+  border-radius: var(--radius-button);
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  text-align: left;
+}
+.w-needs-you__line:hover {
+  box-shadow: var(--hover-shadow);
+}
+
+.w-needs-you__verb {
+  font-weight: 600;
+  color: var(--blocked-text);
+}
+
+.w-needs-you__name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.w-needs-you__chip {
+  padding: 0 4px;
+  border-radius: var(--radius-chip);
+  background: var(--done-bg);
+  color: var(--done-text);
+  font-size: var(--text-11);
+}
+
+.w-needs-you__summary {
+  flex-basis: 100%;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--text-secondary);
+}
+
+.w-needs-you__body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding: 0 8px 8px;
+}
+
+/* A Session's card in the panel: no «ask» column of the transcript, the card as wide as the panel. */
+.w-needs-you__body .w-tr__row {
+  display: block;
+}
+.w-needs-you__body .w-tr__who {
+  display: none;
+}
+
+.w-needs-you__text,
+.w-needs-you__reason,
+.w-needs-you__note,
+.w-needs-you__problem {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.w-needs-you__note,
+.w-needs-you__label {
+  color: var(--text-muted);
+  font-size: var(--text-11);
+}
+
+.w-needs-you__answer {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.w-needs-you__field {
+  box-sizing: border-box;
+  width: 100%;
+  padding: 6px 8px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-button);
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+  resize: vertical;
+}
+
+.w-needs-you__sent {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 6px;
+  color: var(--text-secondary);
+}
+
+.w-needs-you__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+}
+
+.w-needs-you__action {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--accent);
+  font: inherit;
+}
+.w-needs-you__action:disabled,
+.w-needs-you__action[aria-disabled='true'] {
+  color: var(--text-muted);
+}
+.w-needs-you__action--primary {
+  font-weight: 600;
+}
+
+.w-needs-you__problem {
+  color: var(--blocked-text);
+}
+
+/* A row of In work with the picture of its Ticket's Result (worfy-results ticket 05): the picture left of the text. */
+.w-in-work__row--picture {
+  flex-direction: row;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.w-in-work__text {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.w-in-work__picture {
+  flex: none;
+  width: 48px;
+  height: 32px;
+  overflow: hidden;
+  border-radius: var(--radius-chip);
+  border: 1px solid var(--border);
+  background: var(--surface);
+}
+
+/* Results (Results.tsx): tiles of what the work made, a 2×2 grid or one row of two. */
+.w-results {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+/* The heading with «View all» (Library, ticket 06), and the line of Code stories under the tiles. */
+.w-results__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+}
+
+.w-results__all,
+.w-results__stories {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--text-secondary);
+  font: inherit;
+  font-size: var(--text-11);
+  text-align: left;
+}
+
+.w-results__all:hover,
+.w-results__stories:hover {
+  color: var(--text);
+}
+
+.w-results__all:focus-visible,
+.w-results__stories:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.w-results__tiles {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.w-results__tile {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--text);
+  font: inherit;
+  text-align: left;
+}
+
+.w-results__frame {
+  position: relative;
+  display: block;
+  aspect-ratio: 16 / 10;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-button);
+  background: var(--surface);
+}
+
+.w-results__tile:hover .w-results__frame {
+  box-shadow: var(--hover-shadow);
+}
+
+.w-results__tile:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+  border-radius: var(--radius-button);
+}
+
+.w-results__picture,
+.w-results__clip {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.w-results__image,
+.w-in-work__picture img,
+.w-in-work__picture video {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: top left;
+}
+
+.w-results__play {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--text);
+  font-size: var(--text-13);
+  text-shadow: 0 0 4px var(--surface);
+}
+
+.w-results__drawn,
+.w-results__elsewhere {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  width: 100%;
+  height: 100%;
+  box-sizing: border-box;
+  padding: var(--space-2);
+  color: var(--text-muted);
+  font-size: var(--text-11);
+  text-align: center;
+}
+
+.w-results__drawn-title {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--text-secondary);
+}
+
+.w-results__more {
+  position: absolute;
+  right: 4px;
+  bottom: 4px;
+  padding: 0 4px;
+  border-radius: var(--radius-chip);
+  background: var(--surface-raised);
+  color: var(--text-secondary);
+  font-size: var(--text-11);
+}
+
+.w-results__caption {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.w-results__title {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--text-12);
+}
+
+.w-results__meta {
+  font-size: var(--text-11);
+  color: var(--text-muted);
+}
+
+.w-results__detail {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+.w-results__detail-picture {
+  aspect-ratio: 16 / 10;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-button);
+  background: var(--surface);
+}
+
+/* «+» → Pin a Card in a window of a Linked machine: why the item does nothing, under its name (PanelPlus.tsx). */
+.w-project-panel__plus-reason {
+  display: block;
+  max-width: 240px;
+  font-size: var(--text-11);
+  color: var(--text-muted);
+  white-space: normal;
+}
+
+.w-pin-chooser {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+/* The tab Pinned Card (PinnedCardTab.tsx, worfy-results ticket 09): the title and Unpin, then the live Card filling the panel. */
+.w-pinned-card {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.w-pinned-card__head {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: 10px var(--space-4);
+}
+
+.w-pinned-card__title {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  overflow: hidden;
+  font-size: var(--text-13);
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.w-pinned-card__body {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+}
+
+.w-pinned-card__frame {
+  flex: 1;
+  width: 100%;
+  height: 100%;
+  border: 0;
+  background: white;
+}
+
+.w-pinned-card__message {
+  flex: 1;
+  margin: 0;
+  padding: var(--space-3);
+  font-size: var(--text-13);
+  color: var(--text-muted);
+  text-align: center;
 }

@@ -5,16 +5,14 @@
 // `story` (a Code story) and `changes` (the Changes of a Ticket) have no button: they open from their Ticket.
 import type { ComponentType, ReactNode } from 'react'
 import { openAcceptance } from '../acceptance/open'
-import { PR_NEED_YOU } from '../../shared/ipc/pr-inbox'
+import type { Ask, AskKind, AskList } from '../../shared/asks/asks'
 import { waitsForPerson } from '../../shared/ipc/project-pulse'
-import { useReadyCount } from '../acceptance/useAcceptance'
 import { openRunHistory } from '../flight-recorder/open'
 import { inWork } from '../pipeline/board'
 import { usePipeline } from '../pipeline/usePipeline'
 import { openPrInboxOf } from '../pr-inbox/open'
-import { groupCounts, usePrInbox } from '../pr-inbox/usePrInbox'
+import { useAsksOf } from '../project-panel/asks-store'
 import { activeProject, useProjects } from '../projects/useProjects'
-import { useSchedulesNeedYou } from '../schedules/useSchedules'
 import { setView } from '../session/navigation'
 import { setRunsTab } from '../work-track/store'
 import type { RailBadge } from './sidebar-scope'
@@ -69,20 +67,49 @@ export interface ViewEntry {
 
 const noBadge = (): RailBadge | undefined => undefined
 
-// The badges count what the view itself shows (spec, the section on badges), from the source the view reads: every view stays mounted
-// (AppShell.tsx), so a badge asks main nothing new. The sections' rail badges (useRailBadge) cannot serve: the sections
-// are unmounted while the sidebar is hidden.
+// The badges of Acceptance, Schedules and Pull requests count the Asks of main's hub of Asks (worfy-project-panel ticket
+// 09; src/main/asks/hub.ts), the list the Project panel's Needs you and the Project cards of the sidebar read
+// (project-panel/asks-store.ts): one count of what waits for the owner, not one per view. The scope is what it was:
+// Acceptance and Schedules every Project of the window's Machine, Pull requests the open one. The Pipeline's dot keeps
+// its own rule over the board (a Ticket blocked or waiting for anyone but an agent): the Asks hold only the Tickets
+// that wait for the owner, and the dot is where a Ticket that waits for the team still shows (the spec's risks). The
+// sections' rail badges (useRailBadge) cannot serve: the sections are unmounted while the sidebar is hidden.
 
-/** Acceptance: the checks Ready to check in every Project, as its view lists them. */
+/**
+ * The number an Ask stands for: the one Ask of the pull requests and the one of Ready to check carry theirs at the
+ * start of their text, as asksOf words them («3 PRs need you», «2 checks are ready»); every other Ask is one.
+ */
+export function askCount(ask: Pick<Ask, 'kind' | 'text'>): number {
+  if (ask.kind !== 'pull-requests' && ask.kind !== 'checks') return 1
+  const count = Number.parseInt(ask.text, 10)
+  return Number.isNaN(count) ? 1 : count
+}
+
+/** What the Asks of `lists` of the kinds `kinds` stand for, added up. */
+function countOf(lists: readonly AskList[], kinds: readonly AskKind[]): number {
+  return lists.reduce((sum, list) => sum + list.asks.reduce((own, ask) => own + (kinds.includes(ask.kind) ? askCount(ask) : 0), 0), 0)
+}
+
+/** The lists of Asks of every Project of the window's Machine. */
+function useEveryProjectAsks(): AskList[] {
+  return useAsksOf(useProjects()?.projects.map((project) => project.id) ?? [])
+}
+
+/** The list of Asks of the open Project, alone. */
+function useOpenProjectAsks(): AskList[] {
+  const open = activeProject(useProjects())?.id
+  return useAsksOf(open === undefined ? [] : [open])
+}
+
+/** Acceptance: the checks Ready to check in every Project — the Ask «N checks are ready» of each. */
 function useReadyBadge(): RailBadge | undefined {
-  const ready = useReadyCount()
+  const ready = countOf(useEveryProjectAsks(), ['checks'])
   return ready > 0 ? { tone: 'working', count: ready, label: ready === 1 ? '1 check ready to check' : `${ready} checks ready to check` } : undefined
 }
 
-/** Pull requests: the pull requests of the open Project that need you — the groups the section counts (PR_NEED_YOU). */
+/** Pull requests: the pull requests of the open Project that need you — its Ask «N PRs need you». */
 function useNeedYouBadge(): RailBadge | undefined {
-  const { snapshot } = usePrInbox(activeProject(useProjects())?.id)
-  const needYou = groupCounts(snapshot).reduce((sum, { group, count }) => sum + (PR_NEED_YOU.has(group) ? count : 0), 0)
+  const needYou = countOf(useOpenProjectAsks(), ['pull-requests'])
   return needYou > 0 ? { tone: 'blocked', count: needYou, label: needYou === 1 ? '1 pull request needs you' : `${needYou} pull requests need you` } : undefined
 }
 
@@ -93,9 +120,9 @@ function useWaitingBadge(): RailBadge | undefined {
   return waits > 0 ? { tone: 'blocked', label: waits === 1 ? '1 Ticket waits' : `${waits} Tickets wait` } : undefined
 }
 
-/** Schedules: those that wait for an Accept, and those paused after failed runs, in every Project. */
+/** Schedules: those that wait for an Accept, and those paused after failed runs, in every Project — one Ask each. */
 function useSchedulesBadge(): RailBadge | undefined {
-  const needYou = useSchedulesNeedYou()
+  const needYou = countOf(useEveryProjectAsks(), ['schedule-accept', 'schedule-paused'])
   return needYou > 0 ? { tone: 'blocked', count: needYou, label: needYou === 1 ? '1 Schedule needs you' : `${needYou} Schedules need you` } : undefined
 }
 

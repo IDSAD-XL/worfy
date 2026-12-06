@@ -7,6 +7,7 @@
 // settings-change.ts): the card «before → after»; nothing applies it but the user's Apply, which notes when (`applied`),
 // and the user's Undo takes it back (ticket 25).
 import { z } from 'zod'
+import { scheduleProposalSchema } from './schedule-proposal'
 import { changeRowSchema, settingsChangeSchema, settingsRestoreSchema } from './settings-change'
 
 /** The longest title of a proposal. */
@@ -42,6 +43,11 @@ export const assistantProposalSchema = z.object({
   prepare: preparedSessionSchema.nullable(),
   /** A change of the Assistant's settings the user may apply (ticket 15); absent or null: none. */
   change: settingsChangeSchema.nullable().optional(),
+  /**
+   * A Schedule the Assistant proposes, or a change of one (worfy-schedules ticket 09, schedule-proposal.ts): only the
+   * person's click on its card makes or changes the Schedule. Absent or null: none.
+   */
+  schedule: scheduleProposalSchema.nullable().optional(),
   /**
    * When the user applied the change, and its rows as they were then; absent or null: not applied (or undone). `before`:
    * each setting it named as it was before the Apply, for Undo (ticket 25); absent for one applied before Undo existed.

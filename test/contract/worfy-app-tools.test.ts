@@ -1104,6 +1104,10 @@ describe('worfy-app: nothing goes out', () => {
         'proposal_remove',
         'proposal_update',
         'proposals_list',
+        // worfy-schedules ticket 09: one reads, two keep a proposal; none writes a Schedule.
+        'schedule_change_propose',
+        'schedule_propose',
+        'schedules_list',
         'session_tail_read',
         'workflow_read',
       ].sort(),

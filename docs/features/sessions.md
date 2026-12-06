@@ -38,7 +38,11 @@ goes on by itself: the Orchestrator and Session Nodes alike, on Claude Code or C
 restarted and cut off its turn, which Subagents became Interrupted and their Tickets, and a request to check what each
 command already did before repeating it. The original message is not sent again. The queue comes back as it was, and a
 held queue stays held. The Session view shows the line `worfy: restarted at 14:05 (update), sent "continue"`; "(update)"
-appears only after Restart now of an Update. A Session that an Autopilot run owns is left to the run.
+appears only after Restart now of an Update. A Session that an Autopilot run owns is left to the run. A Session that a
+scheduled run drives is left to that run: it goes on under the first four rules below (calls without a result, the
+hour, the cap, a previous process), unattended and under the run's own
+approval policy, never as an attended Session, and only while the run's 2 hours, counted from its first start, are not
+over; otherwise the run ends Interrupted, with a notification.
 
 A Session does not go on by itself in these cases:
 
@@ -434,9 +438,10 @@ the Session opened last in this Project while its Node is on the Canvas, and oth
 choice lives as long as the window. The Session picker lists the Orchestrator first, then the running Sessions, then the
 rest. Subagents are not in it.
 
-**Project panel.** Right of a Session's transcript stands the rail: Binding and Subagents. The Orchestrator has the
+**Project panel.** The whole Feature, with a table of every kind of Ask, is on its own page,
+[Project panel](project-panel.md). Right of a Session's transcript stands the rail: Binding and Subagents. The Orchestrator has the
 Project panel in its place, and no other Session has it; it shows once the Layout names the Node the Orchestrator. Its tabs
-are Work, Context and Session, walked with ← and → once a tab has the focus; only the open tab is drawn. It opens on Work; back
+are Work, Context and Session, and Pinned Card while the Project pins a Card, walked with ← and → once a tab has the focus; only the open tab is drawn. It opens on Work; back
 from a Subagent's window it shows the tab it was left on, until the window is reloaded. Session holds the rail's
 blocks as they were. Context holds two blocks. Instructions lists the files the agents of the Project read, those that
 are there: the CLAUDE.md of each repository, the personal CLAUDE.md of the Claude home, the AGENTS.md of each repository,
@@ -447,14 +452,61 @@ assigns to Markdown, and a file that turns out not to be Markdown, or is gone, i
 list. Claude memory is the panel of [Settings → Claude memory](claude-memory.md) for this Project. Both are the files of
 the Machine worfy runs on: a window on a Project of a Linked machine shows neither, says why in each block, and asks
 nothing. Work holds the sections of the Project's work, and a section opens the details of a row in place of
-the sections, with "← Work" back. Its section is **In work**: the Tickets on a Stage of the Pipeline other than Queued and
+the sections, with "← Work" back. Its first section is **Needs you**: what waits for you in the Project, one Ask per
+line with its verb, and no section at all when nothing waits. The tab Work and the folded strip carry the number of Asks.
+Of the Asks answered in the panel one stands open, and a line of another opens it in place of the one open; the other
+lines lead to their view or Session. A Session's
+question and its permission request open as the Session's own card (Answer: the options and "Other", one question at a
+time; Allow: the command whole, Allow, Deny and the other options) and are answered the same way as in that Session.
+A Ticket that waits for your answer shows its `Blocked reason:`, a field and Open Ticket. Send writes to the Orchestrator:
+worfy's words first (the Ticket, its `Blocked reason:`, write the answer into the Ticket and set it back to open; during
+an Autopilot run also not to start it in this Wave), then your words unchanged. During a run the line "Autopilot runs:
+your answer waits in its queue and changes the run" stands under the field. The Ask then reads "Sent" and leaves the
+number until the Ticket's `Status:` or `Blocked reason:` changes; a day without a change and it reads "Not recorded yet"
+with Send again. When the "Sent" mark cannot be kept, the reason stands under the field and the Ask does not read
+"Sent". The Resume Asks open in place too. An Autopilot run a restart cut off says what cut it off and when, with
+Resume and Discard, as its line on the Canvas. A run that ended in a failure gives the reason from its journal, with
+"Start again…" (the Start Autopilot window over its Epic) and Dismiss, which stays dismissed after a restart of worfy; a
+run you stopped yourself gives no Ask. A Session in error shows the error and a field: your message continues the
+conversation. A Session a restart cut off says why worfy did not continue it, with Continue. A Ticket a run left to you
+over unknown side effects names the calls without a result, with "Checked, include", which gives it back to the run. A
+Schedule paused after three failed runs shows its last error, and Resume opens the Schedules view. A Schedule that
+needs Accept is a Review line that opens the Schedules view. A Product Session that ended its turn and waits for you
+(none of its Subagents or background tasks at work, no message of yours since) is an Answer line with its topic and
+the first lines of its last message that opens it; the Ask goes with your message or when its Node is archived. A turn
+that ended while no window listened for the Project's Asks gives no Answer until its next turn ends.
+"N PRs need you" opens Pull requests, "N checks are ready" opens Acceptance. An Ask of the Orchestrator
+itself is one line, and a click scrolls the conversation to its card; its Ask without a card (its Session in error)
+opens the Orchestrator, which is started again if it is down. An Ask goes once it is answered anywhere; the
+Assistant's Dismiss does not hide it. While the panel stands open on Work, whole or over the conversation, a question of a Session of
+its Project gets no toast; folded into the strip it hides none, and a question of another Project keeps its toast; the system notifications do not change. A window on a Project of a Linked machine with read-only access shows
+the Asks, and every answer in them is inactive with the reason as its tooltip. The next section is **Results**: what
+the work of the Project made, as tiles, the newest first — four in a 2×2 grid, or one row of two while more than one Ask
+waits. A tile is a Card, a prototype of a Product Session topic, or a screenshot or a clip of a Ticket's Evidence; a
+Code story is never a tile. The screenshots of one Ticket are one tile with "+N", in the theme of worfy; a clip shows its
+first frame with ▶. A Card and a prototype show a drawn tile, the icon of their kind and the title, until their
+pictures are taken. When nothing with a picture came in the last 7 days, no tiles show: the heading with "View all"
+stays, and so does the line of Code stories. Under the tiles, "N Code stories since yesterday →" counts the Code stories
+from the start of yesterday, and is gone when there are none. "View all" opens the Library with every kind; the line
+opens it on Code stories only; the Command palette's "Library" opens it from any view, the Canvas too. The Library is a
+layer over the window, Esc closes it: the Results by day, the tiles of a day on top and its Code stories as rows under
+them (title, PR, Ticket); a filter (All, Cards, Prototypes, Screenshots — clips too —, Code stories) and a search by
+title, Ticket, PR, Session and a prototype's topic; each Result says its Ticket, PR and Session. It shows the 300 newest first, and "Show
+older" adds the next 300; a tile loads its picture only once it is in view. A Result opens there as from a tile; a
+Card's details open inside the Library, with "← Library" back. A tile opens a Card's
+details in place of the sections (its picture, when it changed, Open on Canvas), a screenshot over the window, a clip
+playing over the window, and a prototype in the default program after the question worfy asks for any HTML file. A
+window on a Project of a Linked machine shows "Preview on the other Machine" in place of the picture of every tile and
+of a Card's details; its rows of In work show no picture. The tiles are
+buttons; a screen reader hears the kind, the title and how long ago. The last section is **In work**: the Tickets on a Stage of the Pipeline other than Queued and
 Done that are neither blocked nor waiting for the owner, each a row with the Ticket's title over the three steps Working
 (Implementing), PR (CI to Release) and Landing (Gate and merge to Closing), the step it is on marked. Rows stand under
 their Epic, "worfy-memory · 5 of 7 done", with the chip Autopilot on the Epic a Run of Autopilot drives; no Wave number.
 At most five rows, the most recently claimed first; the rest are "N more in Pipeline", which opens the Pipeline. A live
 Session of the Project that is bound to no Ticket shows under "Without a Ticket" only while its turn goes; a click opens
 it. A Project without Epics shows "Plan your first epic →", which opens the Orchestrator and sends it nothing; with
-Epics and nothing in work the section is not drawn. A row's details hold its step, its PR, who works on it, the Stage and
+Epics and nothing in work the section is not drawn. A row whose Ticket has a screenshot or a clip in its Evidence shows
+the newest one left of its title. A row's details hold its step, its PR, who works on it, the Stage and
 for how long, and Open Ticket (its card on the Canvas). A Ticket a live Session of its own is bound to has "Open
 Session". Any other — a Ticket of a Wave, worked on by a Subagent of the Orchestrator bound to it — has "Open in the
 Orchestrator": the tab
@@ -464,7 +516,15 @@ the app settings of the Machine, as the sidebar's. The conversation keeps at lea
 narrows to 320 pixels, then folds into a strip of 40 pixels at the window's right edge. A click on the strip opens the
 panel over the conversation, and Esc closes it again. With the sidebar at its default width, a window 1280 pixels wide
 shows the whole panel and one 800 pixels wide the strip. The chevron right of the tabs, "Collapse the Project panel",
-folds it into the strip by choice, kept on the Machine too; a click on the strip in a window with room unfolds it. Toasts
+folds it into the strip by choice, kept on the Machine too; a click on the strip in a window with room unfolds it.
+"+" left of the chevron, "Add to the Project panel", has two items: Scheduled tasks opens the Schedules view, and Pin a
+Card lists the Project's Cards in place of the tab, with "← Back". Pin a Card, or Pin in a Card's details, makes that
+Card a fourth tab, **Pinned Card**: the Card itself, live, in the same frame with the same Card API and the same rights as
+on the Canvas; its Nodes on the Canvas do not change. A Project pins one Card: a second Pin replaces the first, and Unpin
+on the tab takes the tab away. The pinned Card is kept in the Project's data folder (`pinned-card.json`), never in its
+repository, and is there again after a restart. A window on a Project of a Linked machine shows the tab but pins and
+unpins nothing: Pin, Pin a Card and Unpin are inactive, with the reason beside them, and the Machine of the Project
+refuses such a call too. Toasts
 and Getting started stand at the right edge of the conversation, left of the panel, of the strip and of the panel opened
 over it, as far as a whole toast still fits in the window; on any other view and in focus mode, at the window's edge.
 Every other Session but a Product Session, a read-only
@@ -681,6 +741,10 @@ for a process also asks the system.
 | Handlers | `src/main/ipc/agent.ts`, `src/main/ipc/sessions.ts`, `src/main/ipc/orchestrator.ts`, `src/main/ipc/session-autocompact.ts` |
 | Session view | `src/renderer/session/SessionView.tsx`, `src/renderer/session/MessageInput.tsx`, `src/renderer/session/navigation.ts` |
 | Project panel and «← Orchestrator» | `src/renderer/project-panel/ProjectPanel.tsx`, `src/renderer/project-panel/place.ts`, `src/renderer/project-panel/ToOrchestrator.tsx`, `src/renderer/project-panel/tab.ts`, `test/unit/project-panel.test.tsx` |
+| Needs you of the Project panel: the Asks, the answers, «Sent», the toast it holds back | `src/renderer/project-panel/NeedsYou.tsx`, `src/renderer/project-panel/ResumeAsk.tsx`, `src/renderer/project-panel/needs-you.ts`, `src/renderer/project-panel/needs-you-actions.ts`, `src/renderer/project-panel/asks-store.ts`, `src/renderer/project-panel/work-shown.ts`, `src/renderer/session/question-toast.ts`, `src/shared/ipc/asks.ts`, `src/main/ipc/asks.ts`, `src/main/asks/sources.ts`, `test/unit/project-panel-needs-you.test.tsx`, `test/unit/project-panel-resume.test.tsx`, `test/contract/asks-hub.test.ts` |
+| Results of the Project panel: the tiles, the drawn tile, a Card's details, the picture of an In work row | `src/renderer/project-panel/Results.tsx`, `src/renderer/project-panel/ResultPicture.tsx`, `src/renderer/project-panel/open-result.tsx`, `src/renderer/project-panel/results-tiles.ts`, `src/renderer/project-panel/results-store.ts`, `src/renderer/project-panel/results-actions.ts`, `src/renderer/canvas/nodes/EvidencePreview.tsx`, `src/shared/results/rules.ts`, `test/unit/project-panel-results.test.tsx` |
+| Pinned Card and "+" of the Project panel: the tab, Pin and Unpin, the record in the data folder | `src/renderer/project-panel/PinnedCardTab.tsx`, `src/renderer/project-panel/PanelPlus.tsx`, `src/renderer/project-panel/pinned-card.ts`, `src/renderer/canvas/nodes/card-frame.ts`, `src/shared/ipc/pinned-card.ts`, `src/main/ipc/pinned-card.ts`, `src/main/projects/pinned-card.ts`, `test/unit/project-panel-pinned.test.tsx`, `test/contract/pinned-card-ipc.test.ts` |
+| The Library, "View all" and the line of Code stories of Results | `src/renderer/results/Library.tsx`, `src/renderer/results/library-store.ts`, `src/shared/results/library.ts`, `src/renderer/palette/commands.ts`, `test/unit/library.test.ts`, `test/unit/library-view.test.tsx` |
 | In work of the Project panel | `src/renderer/project-panel/InWork.tsx`, `src/renderer/project-panel/in-work.ts`, `src/renderer/project-panel/in-work-sources.ts`, `src/renderer/project-panel/in-work-actions.ts`, `src/renderer/session/rail/marked-subagent.ts`, `test/unit/project-panel-in-work.test.tsx`, `test/unit/project-panel-in-work-sources.test.tsx` |
 | The tab Context: the Instructions main lists and opens, the Claude memory | `src/renderer/project-panel/ContextTab.tsx`, `src/main/projects/instructions.ts`, `src/shared/ipc/project-instructions.ts`, `src/main/ipc/project-instructions.ts`, `test/unit/project-instructions.test.ts`, `test/unit/project-instructions-app.test.ts`, `test/unit/project-panel-context.test.tsx` |
 | Drafts of the input fields | `src/renderer/session/drafts.ts` |
