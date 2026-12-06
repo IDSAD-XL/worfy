@@ -1,7 +1,8 @@
 # 224 — Сочетание клавиш для Library: ⇧⌘L, Ctrl+Shift+L на Windows
 
 Type: task
-Status: open
+Status: claimed 2026-12-06T12:17Z
+Branch: worfy-polish/224
 Blocked by: —
 Source: владелец 2026-12-06, скриншот Results в Work panel: Library открывается только из «View all», строки Code stories
 и Command palette.

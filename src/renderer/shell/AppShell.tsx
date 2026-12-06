@@ -11,6 +11,7 @@ import { GuideHost } from '../guide/GuideHost'
 import { MachineDialogs } from '../machines/MachineDialogs'
 import { PullRequestsView } from '../pr-inbox/PrInboxView'
 import { LibraryHost } from '../results/Library'
+import { useLibraryMenu } from '../results/library-store'
 import { SchedulesWithEditor } from '../schedules/ScheduleEditor'
 import { useInterfaceScale } from '../settings/interface-scale'
 import { useAppSettings } from '../settings/useAppSettings'
@@ -113,6 +114,8 @@ export function AppShell({ project, canvas, session, pipeline, history, view: co
     latestToggle.current = toggleSidebar
   })
   useEffect(() => { return followSidebarCommand(() => latestToggle.current()) }, [])
+  // View ▸ Library (⇧⌘L, Ctrl+Shift+L): Library of the Project this window shows.
+  useLibraryMenu(project?.id)
   // The strips under the window buttons keep their size in pixels of the window at any interface scale.
   useInterfaceScale()
   // The width the person dragged the sidebar's edge to, kept while the sidebar is hidden too (sidebar-width.ts).

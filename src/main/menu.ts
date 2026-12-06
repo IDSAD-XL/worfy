@@ -27,6 +27,11 @@
 // 11). Ctrl+B needs no such care: xterm.js cancels it in a terminal, and Electron hands the menu only
 // the presses the page did not cancel.
 //
+// View ▸ Library (Cmd/Ctrl+Shift+L, worfy-polish ticket 224) asks the window to open Library of the Project it shows
+// (src/renderer/results/library-store.ts). Like Toggle Sidebar it works wherever the focus is, a Terminal Node included:
+// xterm.js lets Ctrl+Shift+L through. Only the page knows its Project, so it tells main (`menu.library`), and the item is
+// enabled while the focused window shows one.
+//
 // Help ▸ worfy Guide asks the window to open the worfy Guide, the short visual help
 // (src/renderer/guide/, worfy-guide ticket 03, ADR-0090). It has no key of its own.
 //
@@ -35,7 +40,7 @@
 import { app, BrowserWindow, Menu, type BaseWindow, type MenuItem, type MenuItemConstructorOptions } from 'electron'
 import type { MenuCommand } from '../shared/ipc/menu'
 import { menuKeys, SHORTCUTS } from '../shared/shortcuts'
-import { deliverMenuCommand } from './ipc/menu'
+import { deliverMenuCommand, followShownProjects, showsProject } from './ipc/menu'
 import { setViewState, viewState } from './ipc/view'
 import { canGrow, canShrink, interfaceScale, resetInterfaceScale, stepInterfaceScale } from './settings/interface-scale'
 import { isSignInContents } from './sign-in-windows'
@@ -51,6 +56,8 @@ export const SCALE_SMALLER_MENU_ITEM_ID = 'view.scale.smaller'
 export const SCALE_ACTUAL_MENU_ITEM_ID = 'view.scale.actual'
 /** The id of View ▸ Toggle Sidebar (Cmd/Ctrl+B), for tests that click it. */
 export const SIDEBAR_MENU_ITEM_ID = 'view.sidebar'
+/** The id of View ▸ Library (Cmd/Ctrl+Shift+L), for tests that click it. */
+export const LIBRARY_MENU_ITEM_ID = 'view.library'
 /** The id of Help ▸ Keyboard Shortcuts (Cmd/Ctrl+/), for tests that click it. */
 export const SHORTCUTS_MENU_ITEM_ID = 'help.shortcuts'
 /** The id of Help ▸ worfy Guide, for tests that click it. */
@@ -128,6 +135,22 @@ function scaleItems(scale: number, platform: NodeJS.Platform): MenuItemConstruct
   ]
 }
 
+/** Whether View ▸ Library has a Library to open: the focused window shows a Project. */
+function libraryEnabled(): boolean {
+  const focused = BrowserWindow.getFocusedWindow()
+  return focused !== null && !focused.isDestroyed() && showsProject(focused.webContents)
+}
+
+/**
+ * Enables or disables View ▸ Library of the installed menu for the focused window.
+ * shortcut: the item keeps its state after the last window closes on macOS (a click then sends nobody anything), redo
+ * when the item must look disabled with no window.
+ */
+function syncLibraryItem(): void {
+  const item = Menu.getApplicationMenu()?.getMenuItemById(LIBRARY_MENU_ITEM_ID)
+  if (item !== null && item !== undefined) item.enabled = libraryEnabled()
+}
+
 /** Enables and disables Bigger and Smaller of the installed menu for `scale`. */
 function syncScaleItems(scale: number): void {
   const menu = Menu.getApplicationMenu()
@@ -153,6 +176,8 @@ export function menuTemplate(onMinimap: (item: MenuItem) => void, platform: Node
         { type: 'separator' },
         { role: 'togglefullscreen' },
         { type: 'separator' },
+        { id: LIBRARY_MENU_ITEM_ID, label: 'Library', ...menuKeys(SHORTCUTS.library, platform), enabled: libraryEnabled(), click: (_item, window) => sendMenuCommand('library', window) },
+        { type: 'separator' },
         { id: SIDEBAR_MENU_ITEM_ID, label: 'Toggle Sidebar', ...menuKeys(SHORTCUTS.toggleSidebar, platform), click: (_item, window) => sendMenuCommand('toggleSidebar', window) },
         { id: MINIMAP_MENU_ITEM_ID, label: 'Show Minimap', type: 'checkbox', checked: viewState().minimap, click: onMinimap },
       ],
@@ -167,4 +192,7 @@ export function installAppMenu(): void {
   Menu.setApplicationMenu(Menu.buildFromTemplate(menuTemplate((item) => setViewState({ minimap: item.checked }))))
   // The scale changes from the menu and from Settings → General alike.
   appSettingsStore().on('changed', (settings) => syncScaleItems(settings.interfaceScale))
+  // View ▸ Library follows the focused window and what its page says about its Project.
+  app.on('browser-window-focus', syncLibraryItem)
+  followShownProjects(syncLibraryItem)
 }
