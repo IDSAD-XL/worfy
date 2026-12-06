@@ -80,9 +80,14 @@ function lastCompound(selector: string): string {
 /** The classes of the element the selector styles, its own state (`:hover`, `[aria-…]`) left out. */
 const classesOf = (selector: string): string[] => [...lastCompound(selector).replace(/:(?:where|not|has)\([^)]*\)/g, '').matchAll(/\.([\w-]+)/g)].map((found) => found[1] ?? '')
 
-/** The classes some rule gives a rounded corner. */
+/**
+ * The classes some rule gives a rounded corner at rest: a radius set only under `:hover` or `:focus…` does not shape
+ * the veil of the pointer before it arrives, nor the box of an element that is not focused.
+ */
 const rounded = new Set(
-  rules.filter((rule) => !/^0(px)?$/.test(rule.declarations.get('border-radius') ?? '0')).flatMap((rule) => rule.selectors.flatMap(classesOf)),
+  rules
+    .filter((rule) => !/^0(px)?$/.test(rule.declarations.get('border-radius') ?? '0'))
+    .flatMap((rule) => rule.selectors.filter((selector) => !/:(hover|focus)/.test(selector)).flatMap(classesOf)),
 )
 
 const isRounded = (selector: string): boolean => classesOf(selector).some((name) => rounded.has(name))

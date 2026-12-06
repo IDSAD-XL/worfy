@@ -119,11 +119,11 @@
   color: var(--text-secondary);
 }
 
-/* No gap: the room of each tile (.w-hover-block) keeps the frames 16 px apart. */
+/* The tiles take their room back from the margin (.w-hover-block--flush); the gap is that room on both sides. */
 .w-library__tiles {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 0;
+  gap: 12px 16px;
   margin: 0;
   padding: 0;
   list-style: none;

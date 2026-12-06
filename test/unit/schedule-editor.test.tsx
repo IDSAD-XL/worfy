@@ -377,6 +377,47 @@ describe('the Schedules view with its editor', () => {
     await waitFor(() => expect(within(card).getByRole('button', { name: 'Run now' }).getAttribute('aria-disabled')).toBe('false'))
   })
 
+  describe('Remove worktree (worfy-polish 218)', () => {
+    const KEPT = '/projects/shop/.claude/worktrees/schedule-schedule-1-20261127-0740'
+    const kept: ScheduledRun = { ...running(), kind: 'scheduled', endedAt: NOW, outcome: { kind: 'needs-you', reason: 'a request waits' }, worktree: KEPT, branch: 'schedule/schedule-1/2026-11-27-0740' }
+
+    async function history(answers: Record<string, Answer> = {}): Promise<HTMLElement> {
+      list = [schedule(1)]
+      preload({ 'schedules.history': () => ({ ok: true, value: { runs: [kept] } }), ...answers })
+      const { SchedulesWithEditor } = await import('../../src/renderer/schedules/ScheduleEditor')
+      render(<SchedulesWithEditor />)
+      const card = await screen.findByRole('article', { name: 'schedule 1' })
+      fireEvent.click(within(card).getByRole('button', { name: 'History' }))
+      fireEvent.click(await within(card).findByRole('button', { name: 'Remove worktree' }))
+      return dialog()
+    }
+
+    it('asks first, by the folder and the branch; Cancel removes nothing', async () => {
+      const asked = await history()
+      expect(asked.textContent).toContain(`Remove the worktree ${KEPT}?`)
+      expect(asked.textContent).toContain('Its uncommitted changes are lost')
+      expect(asked.textContent).toContain('schedule/schedule-1/2026-11-27-0740 stays if it has commits')
+      fireEvent.click(within(asked).getByRole('button', { name: 'Cancel' }))
+      expect(screen.queryByRole('dialog')).toBeNull()
+      expect(sent('schedules.removeWorktree')).toEqual([])
+    })
+
+    it('Remove asks main once, with the Schedule and the run, and the dialog goes with its answer', async () => {
+      const asked = await history()
+      fireEvent.click(within(asked).getByRole('button', { name: 'Remove' }))
+      fireEvent.click(within(asked).getByRole('button', { name: 'Remove' }))
+      await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+      expect(sent('schedules.removeWorktree')).toEqual([{ id: uuid(1), run: kept.id }])
+    })
+
+    it('a refusal stays in the dialog', async () => {
+      const asked = await history({ 'schedules.removeWorktree': () => ({ ok: false, error: 'The run is still going' }) })
+      fireEvent.click(within(asked).getByRole('button', { name: 'Remove' }))
+      await waitFor(() => expect(within(asked).getByRole('alert').textContent).toContain('The run is still going'))
+      expect(screen.getByRole('dialog')).toBe(asked)
+    })
+  })
+
   it('a refusal of Run now is said on its card', async () => {
     list = [schedule(1)]
     preload({ 'schedules.runNow': () => ({ ok: false, error: 'A run of this schedule is under way' }) })

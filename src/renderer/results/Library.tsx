@@ -74,7 +74,7 @@ function LibraryTile({ projectId, tile, now, onOpen }: { projectId: string; tile
     <button
       ref={ref}
       type="button"
-      className="w-hover-block w-results__tile"
+      className="w-hover-block w-hover-block--flush w-results__tile"
       aria-label={origin === '' ? tileLabel(tile, now) : `${tileLabel(tile, now)}, ${origin}`}
       title={result.title}
       data-testid="library-tile"

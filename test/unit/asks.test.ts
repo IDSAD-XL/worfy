@@ -4,7 +4,7 @@
 // Session that waits, «Sent» and «Not recorded yet» of an answer to a Ticket; the step of each Stage of the Pipeline.
 import { describe, expect, it } from 'vitest'
 import { acceptanceQueue, type QueueProject } from '../../src/shared/acceptance/queue'
-import { ANSWER_RECORD_MS, answerSent, ASK_KINDS, ASK_TEXT_MAX, askListSchema, asksOf, needYouCount, STOP_REASON_WORDS, type AskSources, type AskSourceSession, type ProductTurn } from '../../src/shared/asks/asks'
+import { ANSWER_RECORD_MS, answerSent, ASK_KINDS, ASK_TEXT_MAX, askListSchema, asksOf, needYouCount, STOP_REASON_WORDS, ticketForm, waitingTickets, type AskSources, type AskSourceSession, type ProductTurn } from '../../src/shared/asks/asks'
 import { stepOf } from '../../src/shared/asks/stage-step'
 import { whoWaits } from '../../src/shared/asks/who-waits'
 import { ownersOwn } from '../../src/shared/autopilot/epic-queue'
@@ -433,6 +433,52 @@ describe('«Sent» and «Not recorded yet» of an answer to a Ticket', () => {
   it('a change of the Status word alone takes «Sent» off', () => {
     expect(answerSent(sent(NOW), { state: 'open', statusAt: waiting.statusAt, blockedReason: waiting.blockedReason }, NOW)).toBeNull()
     expect(answerSent(sent(NOW), { state: 'blocked', statusAt: waiting.statusAt, blockedReason: waiting.blockedReason }, NOW)).toEqual({ at: NOW, state: 'sent' })
+  })
+})
+
+// ── the three forms of a Ticket that waits (worfy-polish ticket 220) ─────────
+
+describe('a Ticket that waits: Question, Action or Waiting', () => {
+  const LONG = `Which of the two folders keeps the memory index ${'and its journal '.repeat(25)}?`
+
+  it('Question: with Options: gives an Ask of form question, its text the question', () => {
+    const asks = asksOf(sources({ tickets: [blockedOnOwner(4, { question: 'Which key goes to staging?', options: ['The test key (recommended)', 'The live key'] })] }))
+    expect(asks).toHaveLength(1)
+    expect(asks[0]).toMatchObject({ verb: 'Answer', kind: 'ticket', form: 'question', text: 'Which key goes to staging?', answerHere: true })
+    expect(askListSchema.parse({ projectId: 'p', revision: 1, asks }).asks).toEqual(asks)
+    expect(ticketForm(blockedOnOwner(4, { question: 'Which key goes to staging?', options: [] }))).toBe('question')
+  })
+
+  it('Action: gives an Ask of form action, its text the step', () => {
+    const asks = asksOf(sources({ tickets: [blockedOnOwner(5, { action: 'Open the Acceptance view and pass item 2' })] }))
+    expect(asks[0]).toMatchObject({ kind: 'ticket', form: 'action', text: 'Open the Acceptance view and pass item 2' })
+    expect(askListSchema.parse({ projectId: 'p', revision: 1, asks }).asks).toEqual(asks)
+  })
+
+  it('`Waits: owner` with neither is the old Answer: form legacy, its text the Blocked reason', () => {
+    const asks = asksOf(sources({ tickets: [blockedOnOwner(6)] }))
+    expect(asks[0]).toMatchObject({ kind: 'ticket', form: 'legacy', text: 'Which API key goes to staging?' })
+    expect(ticketForm({ question: null, action: null })).toBe('legacy')
+    expect(ticketForm({})).toBe('legacy')
+  })
+
+  it('a question longer than 300 characters is cut in the Ask, whole in the Ticket', () => {
+    const [ask] = asksOf(sources({ tickets: [blockedOnOwner(4, { question: LONG, options: [] })] }))
+    expect(ask?.text).toHaveLength(ASK_TEXT_MAX)
+    expect(LONG.length).toBeGreaterThan(ASK_TEXT_MAX)
+  })
+
+  it('`blocked` without `Waits:` is no Ask and not counted: it is Waiting; blocked on someone else or not blocked is neither', () => {
+    const release = ticket(7, 'blocked', { waits: null, blockedReason: 'Waits for the 0.5 release' })
+    const blank = ticket(8, 'blocked', { waits: '  ', blockedReason: 'Postponed by the owner' })
+    const team = ticket(9, 'blocked', { waits: 'team', blockedReason: 'Review' })
+    const owner = blockedOnOwner(10, { action: 'Pass item 2' })
+    const tickets = [release, blank, team, owner, ticket(11, 'open'), ticket(12, 'work')]
+    const asks = asksOf(sources({ tickets }))
+    expect(asks.map((ask) => ask.target)).toEqual([{ kind: 'ticket', epic: 'worfy-memory', num: 10 }])
+    expect(needYouCount(asks)).toBe(1)
+    expect(waitingTickets(tickets).map((each) => each.num)).toEqual([7, 8])
+    expect(acceptanceQueue([{ projectId: 'p', name: 'p', model: { tickets: [release] } }], { now: NOW }).find((group) => group.group === 'waits')?.rows).toEqual([])
   })
 })
 

@@ -168,7 +168,8 @@ matches neither. worfy shows a PR's verdict from the last comment that starts wi
   section. Whether to rework it or to merge it anyway is the owner's decision.
 
 ```bash
-"${CLAUDE_PLUGIN_ROOT}/bin/ticket" block <epic> <NN> "max-review REJECTED, PR #<N>: <Act on>"   # local-green: without the PR
+"${CLAUDE_PLUGIN_ROOT}/bin/ticket" block <epic> <NN> "max-review REJECTED, PR #<N>: <Act on>" --waits owner \
+  --question "Rework or merge PR #<N> as is?" --option "Rework: <Act on>" --option "Merge as is"   # local-green: without the PR
 ```
 
 - **Without a human** (worfy Autopilot: a question to the owner is declined automatically) — the same,

@@ -131,7 +131,8 @@ carries the chip Autopilot in In work of the same panel.
 **A run over a queue of Epics** goes through it in order, one Epic at a time, in one Run mode; named Tickets go only with
 a queue of one Epic. When an Epic has no Wave left (`no-ready-wave`, `blocked-tickets`, `tickets-done`), a fresh read
 decides. Every Ticket done in the checkout: the next Epic begins. Only Tickets for the owner left (`blocked` with
-`Waits: owner`, no status, or blocked only by such Tickets): the Epic is passed with `waits-owner`, and the next one
+`Waits: owner`, `blocked` with no `Waits:` line — waiting for a release, a date or the owner's later word — no status,
+or blocked only by such Tickets): the Epic is passed with `waits-owner`, and the next one
 begins. A Ticket the run had the Orchestrator set aside after its continuations is such a Ticket: it is `blocked` with
 `Waits: owner`, so the queue goes on past it ([a Ticket that stays in work](autopilot-faults.md#a-ticket-that-stays-in-work)).
 Any other stop, or other Tickets left, stops the whole run. When the run reaches the next Epic it asks the

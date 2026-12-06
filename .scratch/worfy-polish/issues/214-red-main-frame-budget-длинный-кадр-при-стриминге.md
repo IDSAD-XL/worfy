@@ -1,11 +1,11 @@
 # 214 — Красный `main`: e2e бюджета кадров при стриминге Session ловит одиночный кадр 200–700 ms
 
 Type: bug
-Status: blocked 2026-12-06T00:49Z
-Blocked reason: after #2716 (cardsKey fix, CPU profile on retry) the cause of the frames over 200 ms at the end of a Session turn is still not proven; waits a red frame-budget run whose retry prints the js profile lines naming the functions; candidates: claude-home subagents noteRunning refresh, refreshLimits -> ledger.read, Canvas.tsx full pass
+Status: blocked 2026-12-06T14:07Z
+Blocked reason: item 2 open: the 254.2/248.3 ms frames of part ticket (render outside JS) and a 216.3 ms frame with turn-end events are not explained; the next red frame-budget run names them (PR #2740 made the trace snapshots leave the measured window)
 Waits: agent
-PR: #2716
-Branch: worfy-polish/214-turn-end
+PR: #2740
+Branch: worfy-polish/214-profile
 Blocked by: —
 Source: Orchestrator 2026-12-05, красный `main` дважды. Push run 47511646109 на 1b2b736dc и push run 47531026889 на
 469635698, job `macos-e2e (1/3)`: test упал и в попытке, и в retry. Между ними push run 47527123176 на 2741d95b6
@@ -62,6 +62,7 @@ contract test, 469635698 — панель Needs you). Сценарий расш�
   - evidence: review pass · PR #2680 · - - · 862aef219cb313976e15d40c884175489d71a564
   - evidence: review pass · PR #2702 · - - · 7875d2417bf0ca49467580d1d3944dbc7bd3a743
   - evidence: review pass · PR #2716 · - - · 0c56685c5530882c48b54efa46c2d9b6858e1887
+  - evidence: review pass · PR #2740 · - - · f5cbff2a667df7bc49431e652190dc7a6e576f33
 - [ ] Исправление в коде; unit или component test на исправленное место, красный до правки.
   - evidence: review pass · PR #2680 · - - · 862aef219cb313976e15d40c884175489d71a564
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/session-node-views.test.tsx` exit 0 (3 tests; 2 red before the fix in src/renderer/session/node-sessions.ts) · mac - · 13aa5113e5a6aac283196694ab13e863ec40e317
@@ -69,6 +70,7 @@ contract test, 469635698 — панель Needs you). Сценарий расш�
   - evidence: review pass · PR #2702 · - - · 7875d2417bf0ca49467580d1d3944dbc7bd3a743
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/ticket-agent-line-layout.test.tsx` exit 0 (5 tests; 4 red before the fix in src/renderer/canvas/sources/epics.ts; the end of a turn lays out one Epic, not the frame budget) · mac - · 84397dcf21180a730fbf53dfde1ed241c817de63
   - evidence: review pass · PR #2716 · - - · 0c56685c5530882c48b54efa46c2d9b6858e1887
+  - evidence: review pass · PR #2740 · - - · f5cbff2a667df7bc49431e652190dc7a6e576f33
 - [ ] Бюджет 200 ms и timeout-ы test-а не изменены.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/frame-budget.test.ts` exit 0 (33 tests; judgeFrames still red past 200 ms, the diff leaves FRAME_BUDGET and test.setTimeout alone) · mac - · 2e01b6524
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/frame-budget.test.ts` exit 0 (36 tests; judgeFrames still red past 200 ms, the diff leaves FRAME_BUDGET and test.setTimeout alone) · mac - · 58237c7af
@@ -80,12 +82,18 @@ contract test, 469635698 — панель Needs you). Сценарий расш�
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/frame-budget.test.ts test/unit/ticket-agent-line-layout.test.tsx` exit 0 (52 tests; FRAME_BUDGET, judgeFrames and test.setTimeout unchanged by the diff) · mac - · 84397dcf21180a730fbf53dfde1ed241c817de63
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/frame-budget.test.ts test/unit/ticket-agent-line-layout.test.tsx` exit 0 (53 tests; the profile only on a retry; FRAME_BUDGET, judgeFrames and test.setTimeout unchanged by the diff) · mac - · c311e35ca89690fa6c30d36ade7c0bcd99f8da68
   - evidence: review pass · PR #2716 · - - · 0c56685c5530882c48b54efa46c2d9b6858e1887
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/frame-budget.test.ts` exit 0 (49 tests; React renders and effects named in the slow frame line; FRAME_BUDGET, judgeFrames and test.setTimeout unchanged by the diff) · mac - · 73509bffb26f19ac8e46376edf227dd50ec02172
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/frame-budget.test.ts` exit 0 (53 tests; the measure starts, waits and stops only with Runtime.evaluate; FRAME_BUDGET, judgeFrames, expectations and test.setTimeout unchanged by the diff) · mac - · 77cf2eb005616b9906a68bfa8f05bc05256f2487
+  - evidence: review pass · PR #2740 · - - · f5cbff2a667df7bc49431e652190dc7a6e576f33
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0; `ci-ok` зелёный на head PR.
   - evidence: ci-check pass · https://github.com/IDSAD-XL/worfy/actions/runs/47537989955/job/145732627560 · ci - · 862aef219cb313976e15d40c884175489d71a564
   - evidence: gate pass · `gate fast` exit 0 · mac - · e8741465c872cfcd6d5c0615dbcca20330b01f55
   - evidence: ci-check pass · https://github.com/IDSAD-XL/worfy/actions/runs/47579246802/job/145863558513 · ci - · 7875d2417bf0ca49467580d1d3944dbc7bd3a743
   - evidence: test-run pass · `pnpm lint` exit 0, `pnpm typecheck` exit 0, 26 test files of the touched modules exit 0 (673 tests) · mac - · 84397dcf21180a730fbf53dfde1ed241c817de63
   - evidence: ci-check pass · https://github.com/IDSAD-XL/worfy/actions/runs/47586232406/job/145884958744 · ci - · 0c56685c5530882c48b54efa46c2d9b6858e1887
+  - evidence: gate pass · `gate fast` exit 0 · mac - · 73509bffb26f19ac8e46376edf227dd50ec02172
+  - evidence: gate pass · `gate fast` exit 0 · mac - · 77cf2eb005616b9906a68bfa8f05bc05256f2487
+  - evidence: ci-check pass · https://github.com/IDSAD-XL/worfy/actions/runs/47653538082/job/146098161804 · ci - · f5cbff2a667df7bc49431e652190dc7a6e576f33
 
 ## Итог
 
@@ -278,3 +286,88 @@ promise). Listener-ы IPC Electron-а, с которых начинается п
 причина кадра дольше 200 ms с доказательством не названа. Пункт 2 — часть работы конца turn-а убрана; что `frame-budget`
 станет зелёным, этот PR не утверждает: это покажет только CI. Бюджет 200 ms, судья кадров и timeout-ы не менялись. Записи в
 `test/perf/known/frames/` нет.
+
+### Четвёртый раунд (2026-12-06): первый CPU profile красного retry
+
+**Run.** Push run 47646074824 на `main` (b0c98678f, merge #2731 — он правит только `scripts/affected-tests.mjs`,
+`scripts/vitest-electron.mjs` и их contract test, ни renderer, ни e2e: revert #2731 `main` не позеленит). Job
+`macos-e2e (2/3)`, `test/e2e/frame-budget.spec.ts:304` красный в попытке (max 254.2 ms) и в retry (max 233.7 ms). Retry впервые
+записал CPU profile окна (сэмпл раз в 1 ms). Места в bundle сверены по сборке того же commit-а: `pnpm build` даёт тот же
+файл `index-YpvLiJoi.js`.
+
+**Красный retry сделал сам test (review PR #2740, раунд 1).** Кадр 233.7 ms, на котором упал retry, — снимок DOM trace-а
+Playwright, а не работа приложения. `test/e2e/helpers.ts:356` включает trace приложения со `snapshots: true`, и Playwright
+снимает весь DOM до и после каждого `window.evaluate`, `waitForFunction` и `screenshot` (`snapshot: true` в метаданных
+протокола, `playwright-core` 1.63.0). В trace-е retry снимок `call@162 after` (после `waitForFunction(done)`) идёт 136 ms, по
+часам окна 38.696–38.832; с поправкой на расхождение часов около 20 ms он внутри кадра 233.7 ms (38.595–38.829). Без снимка
+этот кадр — около 98 ms. Снимок `call@164 before` (перед `stop()` записи кадров) идёт 117 ms и кончается вместе со
+следующим кадром 133.1 ms (38.962). Оба попадали в измеряемое окно, потому что запись кадров останавливалась после них.
+Так же в начале каждой части: кадры retry 149.7 ms (`session-view`, `visitNode 93 ms`) и 100.4 ms (`ticket`, `visitNode
+34 ms, visitChild 17 ms`) — снимок после `window.evaluate`, которым запись начиналась (`visitNode`, `visitChild` —
+`captureSnapshot` snapshotter-а trace-а, `lib/coreBundle.js`, строки 14923 и 15006). Сам test добавлял кадры 100–140 ms в
+начале и в конце каждой части.
+
+**Повтор того же run-а (rerun 47646074824, 12:45–12:46) — та же картина по времени.** Trace этого повтора не распакован;
+совпадение установлено только по времени кадров и границ частей, по логу.
+- Попытка 1: часть `ticket` — 10274 ms, строка части в 12:45:07.704. Кадр 235.2 ms (12:45:07.187–07.422) — последний
+  медленный кадр части, сразу после кадра 101.1 ms с событиями конца turn-а; в нём событий нет, long animation frame-ы 63 ms
+  (render 1 ms) и 252 ms (blocking 40 ms, render 38 ms). Это окно между `waitForFunction(done)` и остановкой записи, где лежит
+  снимок после `waitForFunction`. С ним он совпадает по времени; что это именно снимок, без trace-а не доказано.
+- Retry: часть `ticket` — 10425 ms, строка в 12:46:16.779, то есть начало около 12:46:06.354. Кадр 229.6 ms в 12:46:06.358 —
+  первый кадр части, снимок после `window.evaluate` старта записи (long animation frame 255 ms, blocking 0, render 1 ms,
+  script-а нет — как у кадров с `visitNode` в первом run-е). Кадр 214.8 ms (12:46:16.170) — без событий, сразу после кадра с
+  последним `result`, то есть снова в окне снимка после `waitForFunction`. Кадр 216.3 ms (12:46:15.487) сам несёт события
+  конца turn-а одной из Session (`result`, `subagent`, `background_tasks`, `text`), за 1.3 s до конца части; какой Session
+  это `result` и не он ли закончил ожидание, лог не говорит — этот кадр снимком не объяснён.
+Кадры 235.2, 229.6 и 214.8 ms лежат на границах части `ticket`, там, где Playwright снимает DOM; кадр 216.3 ms остаётся
+открытым вместе с кадрами отрисовки вне JavaScript (ниже).
+
+**Profile был сдвинут на +250…+280 ms.** Начало profile-а клалось на середину между двумя `window.evaluate`, а каждый из
+них тоже снимал DOM; погрешность ±509 ms. По трём кадрам с `visitNode` сдвиг +250…+280 ms. Поэтому «React 164 ms» строки
+кадра 233.7 ms на самом деле относится к кадрам 184.2 и 115.7 ms (оба меньше бюджета). Вывод прошлой версии этого раздела
+(«кадр 233.7 ms — синхронная перерисовка React») неверен. Работа React в конце turn-а есть, но кадр дольше 200 ms она в этом
+run-е не дала.
+
+**Что осталось красным — попытка 1.** Её кадры 254.2 ms (12:03:20.140) и 248.3 ms (12:03:23.377) — отрисовка вне JavaScript,
+в середине части `ticket`, не на границе части:
+- 248.3 ms: long animation frame 265 ms, blocking 204 ms, render 254 ms, style и layout 23 ms, процесс renderer 197 % ядра,
+  GPU 2 %. Время уходит в фазу отрисовки вне style и layout: paint, commit слоёв в compositor, растеризация. Похожий кадр
+  retry 147.8 ms: render 150 ms, в profile-е `(idle) 131 ms` из 161 — поток JavaScript ждал; renderer 254 %.
+- 254.2 ms: `claudeHome.subagentsPushed (sent)`, render 56 ms, style и layout 50 ms, renderer 39 % ядра за 356 ms — большую
+  часть кадра никто из процессов не работал.
+Чем занят renderer вне JavaScript в этих кадрах, ни profile (он только JavaScript), ни long animation frame не говорят.
+Profile-а попытки 1 нет: он пишется только на retry. Кадр попытки 1 233.6 ms (12:03:28.092, конец turn-а: long animation
+frame 229 ms, blocking 0, render 1 ms, style и layout 0) по форме похож на снимок trace-а; его trace не распакован, это
+гипотеза.
+
+**Что меняет PR.**
+- Запись кадров начинается, ждёт конца turn-а и останавливается только командами DevTools-сессии окна
+  (`Runtime.evaluate`): у них trace снимков не делает. Код — `cdpEvaluate`, `recordFramesIn`, `startFramesInWindow`,
+  `stopFramesInWindow`, `waitInWindow` в `test/e2e/frame-budget.ts`; в `test/e2e/frame-budget.spec.ts` `waitForFunction`
+  заменён на `waitInWindow`, а `window.evaluate` старта и остановки — на ту же сессию, для пустого Canvas-а тоже. Снимки
+  `screenshot` после части и прочих вызовов теперь вне измеряемого окна. `playwright*.config.ts` и `test/e2e/helpers.ts` не
+  тронуты.
+- Начало profile-а читается той же сессией прямо до и прямо после `Profiler.start`, без других вызовов между ними
+  (`startProfileAt`); строка `js profile: … known within ±N ms` печатает новую погрешность.
+- Строка медленного кадра называет React-компоненты, в render-е или effect-е которых был сэмпл (`React renders: …; React
+  effects: …`; `REACT_RENDERS`, `REACT_EFFECTS`). Весь profile пишется в вывод test-а, `renderer.cpuprofile`.
+- Unit test-ы — `test/unit/frame-budget.test.ts`: запись кадров — только `Runtime.evaluate` от старта до остановки, с
+  кадрами между ними; остановка и при упавшем ожидании; `cdpEvaluate`; порядок чтений вокруг `Profiler.start`; effect
+  очистки. Мутанты убиты: оба чтения времени до `Profiler.start`; нет остановки при упавшем ожидании;
+  `commitHookEffectListUnmount` убран из `REACT_EFFECTS`; внешний компонент вместо внутреннего; effect считается render-ом.
+  Test-ы написаны вместе с кодом; то, что e2e больше не вызывает `window.evaluate` внутри части, unit test не проверяет — это
+  видно по diff-у spec-а.
+
+Бюджет 200 ms, судья кадров, все ожидания test-а и timeout-ы не менялись. Записи в `test/perf/known/frames/` нет.
+
+**Что ещё неизвестно.** Станет ли `frame-budget` зелёным, покажет только CI: кадры вида «отрисовка вне JavaScript» (248.3 и
+254.2 ms в попытке 1) этот PR не трогает, их причина не названа. Пункт 2 открыт.
+
+**Красный `main`.** Revert #2731 не поможет (выше). Подходит исключение из правил merge (решение владельца 2026-11-17,
+поправка ADR-0083): если test останется красным, он уходит в карантин с deadline не дальше 14 дней, владелец
+`worfy-polish 214`. Файл `test/e2e/quarantine.ts` — путь проверки, след тикета его не называет: запись делает Orchestrator.
+
+**Те же ли это подвисания, что видит владелец (ticket 226).** Снимки trace-а — только в test-е, у владельца их нет. Кадры
+отрисовки вне JavaScript (render 150–254 ms при renderer 197–254 % ядра) на настоящей машине могут давать короткие
+подвисания окна (не main: блоков main больше 200 ms в run-е нет), особенно на большом Canvas-е. На Mac с GPU мощнее
+runner-а они, скорее всего, короче. Это вывод по CI, на машине владельца не проверено.

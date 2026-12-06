@@ -6,7 +6,10 @@
 // - Answer to a Session's question and Allow: the Session's own card (session/QuestionCard.tsx, PermissionCard.tsx) —
 //   the question, its options and «Other», one question at a time; the command or action whole, Allow, Deny and the
 //   other options — answering by the channels the card always used (`agent.answerQuestion`, `agent.permission`).
-// - Answer to a Ticket of Waits for you: its `Blocked reason:`, a field and Open Ticket. The answer goes to the
+// - Answer to a Ticket of Waits for you, in three forms (worfy-polish ticket 220): a Question — the question whole, its
+//   options as buttons and a field; an Action — the step, Done, and Open where it names a view or a link; an old
+//   Ticket with neither — its `Blocked reason:` and a field, marked «No question recorded». Details opens «What
+//   happens» of the Ticket file and the link of its `Source:`; Open Ticket leads to the Canvas. The answer goes to the
 //   Orchestrator as a message (`agent.send`, as from the conversation's field, so a Run journals it as `human-input`):
 //   worfy's words, then the owner's unchanged (needs-you.ts, ticketAnswerMessage). Then the hub keeps «Sent»
 //   (`asks.answerSent`), and after 24 hours without a change of the Ticket the Ask reads «Not recorded yet», Send again.
@@ -26,7 +29,9 @@
 // not hide it (Q42): nothing here reads the Assistant. On a read-only screen of a Linked machine (worfy-link ticket 25)
 // the Asks show and every answer is inactive, its tooltip saying why (projects/read-only.ts).
 import { useEffect, useId, useMemo, useState } from 'react'
-import { needYouCount, type Ask } from '../../shared/asks/asks'
+import { needYouCount, ticketForm, type Ask } from '../../shared/asks/asks'
+import type { Ticket } from '../../shared/workflow/types'
+import { useTicketText } from '../canvas/nodes/ticket-text'
 import { useLayout } from '../canvas/useLayout'
 import { invoke } from '../ipc'
 import { writeAction } from '../projects/read-only'
@@ -37,7 +42,7 @@ import { ensureAgentEvents, loadOpenRequests, useSessionLog } from '../session/s
 import { useWorkflow } from '../workflow/useWorkflow'
 import { useAsks } from './asks-store'
 import { sessionNodeOf, useAutopilotEpic } from './in-work-sources'
-import { isOrchestratorAsk, openAsk, opensInPlace, RESUME_KINDS, RUN_GOES_ON, ticketAnswerMessage } from './needs-you'
+import { actionTarget, isOrchestratorAsk, openAsk, opensInPlace, RESUME_KINDS, RUN_GOES_ON, ticketActionDoneMessage, ticketAnswerMessage, ticketDetails, type AnsweredTicket } from './needs-you'
 import { needsYouActions, type NeedsYouActions } from './needs-you-actions'
 import { ResumeAsk } from './ResumeAsk'
 import type { WorkSectionProps } from './work-sections'
@@ -95,7 +100,49 @@ export interface TicketAnswerProps {
   revision: number
 }
 
-/** The answer to a Ticket of Waits for you: its `Blocked reason:`, the field, «Sent» and «Not recorded yet». */
+/** «Details» of a Ticket's Ask: the section «What happens» of its file (needs-you.ts, ticketDetails) and the link of its `Source:` (worfy-polish ticket 220). */
+function TicketDetails({ projectId, ticket }: { projectId: string; ticket: Ticket }) {
+  const read = useTicketText({ projectId, ticket })
+  const details = read.text === undefined ? null : ticketDetails(read.text)
+  return (
+    <div className="w-needs-you__details" data-testid="ticket-details">
+      {read.text === undefined ? (
+        <p className="w-needs-you__note">{read.error === undefined ? 'Reading the Ticket…' : `The Ticket could not be read: ${read.error}`}</p>
+      ) : (
+        <p className="w-needs-you__happens">{details?.happens ?? 'The Ticket says nothing under «What happens».'}</p>
+      )}
+      {details?.source != null ? (
+        <p className="w-needs-you__note">
+          Decision:{' '}
+          <a
+            href={details.source}
+            className="w-link w-needs-you__link"
+            onClick={(event) => {
+              event.preventDefault()
+              void invoke('shell.openExternal', { url: details.source! }).then((result) => {
+                if (!result.ok) console.error('shell.openExternal failed:', result.error)
+              })
+            }}
+          >
+            {details.source}
+          </a>
+        </p>
+      ) : null}
+    </div>
+  )
+}
+
+/** The word a Ticket's line starts with: what it asks (worfy-polish ticket 220); any other Ask, its verb. */
+function lineWord(ask: Ask): string {
+  if (ask.kind !== 'ticket') return ask.verb
+  return ask.form === 'question' ? 'Question' : ask.form === 'action' ? 'Action' : ask.verb
+}
+
+/**
+ * The answer to a Ticket of Waits for you (worfy-polish ticket 220): a Question — the question whole, its options as
+ * buttons and a field; an Action — the step, Done and Open where it names a place; an old Ticket with neither — its
+ * `Blocked reason:` and the field, marked «No question recorded». Then «Sent» and «Not recorded yet».
+ */
 export function TicketAnswer({ projectId, ask, orchestrator, actions, revision }: TicketAnswerProps) {
   const target = ask.target.kind === 'ticket' ? ask.target : null
   const root = useProjects()?.projects.find((project) => project.id === projectId)?.path
@@ -105,20 +152,29 @@ export function TicketAnswer({ projectId, ask, orchestrator, actions, revision }
   const [words, setWords] = useState('')
   const [again, setAgain] = useState(false)
   const [sending, setSending] = useState(false)
+  const [details, setDetails] = useState(false)
   // The revision of the list that stood when «Sent» was kept from here; null: none.
   const [sentIn, setSentIn] = useState<number | null>(null)
   const [problem, setProblem] = useState<string | null>(null)
   const field = useId()
+  const detailsId = useId()
   if (target === null) return null
   // The Ticket as the workflow model reads it: the hub's text is cut to 300 characters, and is the title when no reason is given.
   const ticket = model?.tickets.find((each) => each.epic === target.epic && each.num === target.num)
   const blockedReason = ticket === undefined ? ask.text : (ticket.blockedReason ?? null)
+  // What the Ticket asks: the model says it whole; without the Ticket in the model, the hub's form and its cut text.
+  const form = ticket === undefined ? (ask.form ?? 'legacy') : ticketForm(ticket)
+  const question = form === 'question' ? (ticket?.question ?? ask.text) : null
+  const options = form === 'question' ? (ticket?.options ?? []) : []
+  const action = form === 'action' ? (ticket?.action ?? ask.text) : null
+  const place = action === null ? null : actionTarget(action)
+  const answered: AnsweredTicket = { epic: target.epic, num: target.num, title: ticket?.title ?? ask.title, blockedReason, question, action }
   // Sent from here: «Sent» at once, but only until the hub's next list, which says itself whether the answer is kept: a
   // Ticket that waits for the owner again has the same Ask id, and must offer the field again.
   const sent = ask.sent?.state ?? (sentIn === revision ? 'sent' : null)
 
-  const send = async (): Promise<void> => {
-    if (sending || words.trim() === '') return
+  const deliver = async (text: string): Promise<void> => {
+    if (sending) return
     if (orchestrator === null) {
       setProblem('The Orchestrator is not running: open it and send again')
       return
@@ -126,7 +182,6 @@ export function TicketAnswer({ projectId, ask, orchestrator, actions, revision }
     const shown = revision
     setSending(true)
     setProblem(null)
-    const text = ticketAnswerMessage({ epic: target.epic, num: target.num, title: ticket?.title ?? ask.title, blockedReason }, words, running)
     const result = await invoke('agent.send', { sessionId: orchestrator, text, attachments: [] })
     if (!result.ok) {
       setSending(false)
@@ -140,12 +195,40 @@ export function TicketAnswer({ projectId, ask, orchestrator, actions, revision }
     if (marked.ok) setSentIn(shown)
     else setProblem(`The answer went to the Orchestrator, but «Sent» was not kept: ${marked.error}`)
   }
+  const send = (): void => {
+    if (words.trim() !== '') void deliver(ticketAnswerMessage(answered, words, running))
+  }
+  const choose = (option: string): void => void deliver(ticketAnswerMessage(answered, option, running, 'choice'))
+  const done = (): void => void deliver(ticketActionDoneMessage(answered, running))
+  const open = (): void => {
+    if (place === null) return
+    if (place.kind === 'view') (place.view === 'acceptance' ? actions.openAcceptance : place.view === 'pull-requests' ? actions.openPullRequests : actions.openSchedules)()
+    else
+      void invoke('shell.openExternal', { url: place.url }).then((result) => {
+        if (!result.ok) setProblem(`The link did not open: ${result.error}`)
+      })
+  }
 
   return (
-    <div className="w-needs-you__answer" data-testid="ticket-answer">
-      <p className="w-needs-you__reason">
-        <span className="w-needs-you__label w-mono">Blocked reason:</span> {blockedReason ?? 'none given'}
-      </p>
+    <div className="w-needs-you__answer" data-testid="ticket-answer" data-form={form}>
+      {form === 'question' ? (
+        <p className="w-needs-you__question" data-testid="ticket-question">
+          {question}
+        </p>
+      ) : form === 'action' ? (
+        <p className="w-needs-you__question" data-testid="ticket-action">
+          {action}
+        </p>
+      ) : (
+        <>
+          <p className="w-needs-you__note" data-testid="ticket-no-question">
+            No question recorded
+          </p>
+          <p className="w-needs-you__reason">
+            <span className="w-needs-you__label w-mono">Blocked reason:</span> {blockedReason ?? 'none given'}
+          </p>
+        </>
+      )}
       {sent !== null && !again ? (
         <div className="w-needs-you__sent" data-testid="ticket-answer-sent" data-state={sent}>
           {sent === 'sent' ? (
@@ -159,10 +242,45 @@ export function TicketAnswer({ projectId, ask, orchestrator, actions, revision }
             </>
           )}
         </div>
+      ) : form === 'action' ? (
+        <>
+          {running ? (
+            <p className="w-needs-you__note" data-testid="ticket-answer-run">
+              {RUN_GOES_ON}
+            </p>
+          ) : null}
+          <div className="w-needs-you__actions">
+            <button type="button" className="w-link w-needs-you__action w-needs-you__action--primary" data-testid="ticket-action-done" disabled={readOnly === null && sending} {...writeAction(readOnly, done)}>
+              Done
+            </button>
+            {place !== null ? (
+              <button type="button" className="w-link w-needs-you__action" onClick={open}>
+                Open
+              </button>
+            ) : null}
+          </div>
+        </>
       ) : (
         <>
+          {options.length > 0 ? (
+            <div className="w-needs-you__options" role="group" aria-label="Options">
+              {options.map((option) => (
+                <button
+                  key={option}
+                  type="button"
+                  className="w-needs-you__option"
+                  data-testid="ticket-option"
+                  data-recommended={/\(recommended\)/i.test(option)}
+                  disabled={readOnly === null && sending}
+                  {...writeAction(readOnly, () => choose(option))}
+                >
+                  {option}
+                </button>
+              ))}
+            </div>
+          ) : null}
           <label className="w-needs-you__label" htmlFor={field}>
-            Your answer
+            {options.length > 0 ? 'Or your own answer' : 'Your answer'}
           </label>
           <textarea
             id={field}
@@ -181,17 +299,27 @@ export function TicketAnswer({ projectId, ask, orchestrator, actions, revision }
             </p>
           ) : null}
           <div className="w-needs-you__actions">
-            <button type="button" className="w-link w-needs-you__action w-needs-you__action--primary" data-testid="ticket-answer-send" disabled={readOnly === null && (sending || words.trim() === '')} {...writeAction(readOnly, () => void send())}>
+            <button type="button" className="w-link w-needs-you__action w-needs-you__action--primary" data-testid="ticket-answer-send" disabled={readOnly === null && (sending || words.trim() === '')} {...writeAction(readOnly, send)}>
               Send
             </button>
           </div>
         </>
       )}
       <div className="w-needs-you__actions">
+        {form !== 'legacy' && ticket !== undefined ? (
+          <button type="button" className="w-link w-needs-you__action" aria-expanded={details} aria-controls={details ? detailsId : undefined} onClick={() => setDetails((shown) => !shown)}>
+            Details
+          </button>
+        ) : null}
         <button type="button" className="w-link w-needs-you__action" onClick={() => actions.openTicket(target)}>
           Open Ticket
         </button>
       </div>
+      {details && ticket !== undefined ? (
+        <div id={detailsId}>
+          <TicketDetails projectId={projectId} ticket={ticket} />
+        </div>
+      ) : null}
       {problem !== null ? (
         <p className="w-needs-you__problem" role="alert">
           {problem}
@@ -255,23 +383,24 @@ export function NeedsYouList({ projectId, asks, revision, orchestrator, orchestr
           const body = `${id}-${ask.id}`
           const sentWord = ask.sent === null ? null : ask.sent.state === 'sent' ? 'Sent' : 'Not recorded yet'
           const name = nameOf(ask)
+          const word = lineWord(ask)
           return (
             <li key={ask.id} className="w-needs-you__ask" data-testid="needs-you-ask" data-ask={ask.id} data-kind={ask.kind} data-open={isOpen}>
               <button
                 type="button"
                 className="w-needs-you__line"
-                aria-label={`${ask.verb}: ${name}. ${ask.text}${sentWord === null ? '' : `. ${sentWord}`}`}
+                aria-label={`${word}: ${name}. ${ask.text}${sentWord === null ? '' : `. ${sentWord}`}`}
                 aria-expanded={inPlace ? isOpen : undefined}
                 aria-controls={inPlace && isOpen ? body : undefined}
                 onClick={inPlace ? () => setChosen(ask.id) : (go ?? undefined)}
               >
-                <span className="w-needs-you__verb">{ask.verb}</span>
+                <span className="w-needs-you__verb">{word}</span>
                 <span className="w-needs-you__name">{name}</span>
                 {sentWord !== null ? <span className="w-needs-you__chip w-mono">{sentWord}</span> : null}
                 {isOpen ? null : <span className="w-needs-you__summary">{ask.text}</span>}
               </button>
               {isOpen ? (
-                <div id={body} className="w-needs-you__body" role="region" aria-label={`${ask.verb}: ${name}`}>
+                <div id={body} className="w-needs-you__body" role="region" aria-label={`${word}: ${name}`}>
                   <AskBody projectId={projectId} ask={ask} orchestrator={orchestrator} actions={actions} go={go} revision={revision} />
                 </div>
               ) : null}

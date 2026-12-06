@@ -256,7 +256,7 @@ after the turn (`wave-unfinished`), and the next ready Wave being the same set o
    While it runs, the status line says `Wave 4 · continuing 05 (1 of 2)`. A Ticket gets at most 2 continuations in one run; a
    new run counts from 0.
 2. **Set aside.** After its 2 continuations, the run asks the Orchestrator to set the Ticket aside:
-   `Ticket 05 stayed claimed after 2 continuations. Run: ticket block epic-a 05 "stuck: claimed after 2 continuations" --waits owner. Run it in the Ticket's own worktree (branch epic-a/05) and commit only the Ticket file on its branch: git -C <worktree> commit -m "<message>" -- <ticket file>. A Ticket with no worktree gets the block on the main branch the way the documents PR carries statuses, never by a direct commit to main. Then end the turn.`
+   `Ticket 05 stayed claimed after 2 continuations. Run: ticket block epic-a 05 "stuck: claimed after 2 continuations" --waits owner --action "Read why the Ticket got stuck and tell the Orchestrator to reopen or rewrite it". Run it in the Ticket's own worktree (branch epic-a/05) and commit only the Ticket file on its branch: git -C <worktree> commit -m "<message>" -- <ticket file>. A Ticket with no worktree gets the block on the main branch the way the documents PR carries statuses, never by a direct commit to main. Then end the turn.`
    The command names the Harness's `ticket` by its path. The message also says where to run it, as the `epic-wave` skill
    does: worfy reads the main branch with each Ticket branch laid over it, so a block written in the Orchestrator's own tree
    stays hidden under the branch's claim. When worfy read the Ticket's claim from a worktree branch, the message names that
@@ -264,7 +264,8 @@ after the turn (`wave-unfinished`), and the next ready Wave being the same set o
    message says instead: `Run it from any directory, with no commit: in Silent mode the status goes straight into the
    Workflow folder.` worfy writes no `Status:` itself: only the Orchestrator runs the
    command. A Ticket with `Waits: owner` waits for the owner, so the other Tickets of the Epic go on in the next Waves, and once
-   nothing is ready the Epic ends with `waits-owner` and a run over a queue goes on to the next Epic.
+   nothing is ready the Epic ends with `waits-owner` and a run over a queue goes on to the next Epic. A Ticket blocked with no
+   `Waits:` line (it waits for a release, a date or the owner's later word) ends its Epic the same way.
 3. **Stop.** If the Ticket is still in work after that turn, the run stops with the old reason, `wave-unfinished` or
    `no-progress`.
 
@@ -288,7 +289,7 @@ and the blocked Ticket as a red `!` with its `Blocked reason` and `Waits`.
 | `no-ready-wave` | Nothing is ready, and no `blocked` or status-less Ticket has all its blockers done. A run that finished the Epic ends this way. |
 | `tickets-done` | A run over named Tickets ended: every one of them is done in the checkout. Such a run takes only the ready Tickets of its list into each Wave. The button always runs the whole Epic, so a run it starts never ends this way. |
 | `blocked-tickets` | Nothing open is ready, and some `blocked` or status-less Tickets have all their blockers done. In a run over named Tickets, only Tickets of the list count. |
-| `waits-owner` | A run over a queue of Epics reached its last Epic, and only Tickets for the owner are left in it (`blocked` with `Waits: owner`, no status, or blocked only by such Tickets). The line says `stopped: waits for owner`; `tickets` names them. A run of one Epic stops with `blocked-tickets` then. |
+| `waits-owner` | A run over a queue of Epics reached its last Epic, and only Tickets for the owner are left in it (`blocked` with `Waits: owner`, `blocked` with no `Waits:` line — a Ticket that waits for a release, a date or the owner's later word — no status, or blocked only by such Tickets). The line says `stopped: waits for owner`; `tickets` names them. A run of one Epic stops with `blocked-tickets` then. |
 | `no-progress` | The next ready Wave is the same set of Tickets as the one just finished, after its Tickets had 2 continuations each and the Orchestrator was asked to set them aside ([a Ticket that stays in work](#a-ticket-that-stays-in-work)). |
 | `wave-unfinished` | A Ticket of the Wave stayed in work past the 10 minutes after the turn, after its 2 continuations and the set-aside turn. |
 | `main-red` | Main was red (the `land` marker) when a stuck Ticket was due for a continuation or a set-aside. The whole run stops, also in a queue of Epics. |

@@ -431,6 +431,17 @@ describe('history', () => {
     expect(store.history(id).map(({ outcome }) => outcome?.kind)).toEqual(['done', 'error'])
   })
 
+  it('a PR on a line stays when the run writes its copy without one again (worfy-polish 218, round 2)', () => {
+    const { id } = store.create(fields(), FORM)
+    const pr = 'https://github.com/example/app/pull/41'
+    const going = run({ endedAt: null, outcome: null, branch: 'schedule/daily-audit/2026-11-28-0740' })
+    store.putRun(id, going)
+    // The PR inbox saw the PR of the branch while the run went on.
+    store.putRun(id, { ...going, pr })
+    store.putRun(id, { ...going, endedAt: NOW + HOUR, outcome: { kind: 'done' } })
+    expect(store.history(id).map((line) => [line.outcome?.kind, line.pr])).toEqual([['done', pr]])
+  })
+
   it('holds every outcome and kind of the spec, and refuses any other', () => {
     const { id } = store.create(fields(), FORM)
     const outcomes: ScheduledRun['outcome'][] = [
@@ -591,9 +602,20 @@ describe('the channels', () => {
     ranNow.push(id)
     return runNowAnswer()
   }
+  /** The kept worktrees Remove worktree was asked for (worfy-polish 218), in order; `removeAnswer` is what it answers. */
+  let removed: { id: string; run: string }[] = []
+  let removeAnswer: () => Promise<void> = () => Promise.resolve()
+  beforeEach(() => {
+    removed = []
+    removeAnswer = () => Promise.resolve()
+  })
+  const removeWorktree = (id: string, run: string): Promise<void> => {
+    removed.push({ id, run })
+    return removeAnswer()
+  }
 
   const handlers = (): HandlerModule =>
-    schedulesHandlers({ store: () => store, projects: () => PROJECTS, machineName: (id) => (id === LINKED ? 'Studio' : undefined), runNow, now: () => clock })
+    schedulesHandlers({ store: () => store, projects: () => PROJECTS, machineName: (id) => (id === LINKED ? 'Studio' : undefined), runNow, removeWorktree, now: () => clock })
 
   /** A call from a window of this Machine, with the channel's schemas on both sides. */
   async function call(name: string, input: unknown): Promise<unknown> {
@@ -659,6 +681,20 @@ describe('the channels', () => {
     // A Schedule this Machine does not have never reaches it.
     await expect(call('schedules.runNow', { id: randomUUID() })).rejects.toThrow('No schedule with id')
     expect(ranNow).toEqual([id, id])
+  })
+
+  it('Remove worktree goes to the runs of the app with the run, its refusal comes back as it is; a Linked machine has none (worfy-polish 218)', async () => {
+    const { id } = store.create(fields(), FORM)
+    const runId = randomUUID()
+    expect(await call('schedules.removeWorktree', { id, run: runId })).toEqual({})
+    removeAnswer = () => Promise.reject(new Error('The run is still going'))
+    await expect(call('schedules.removeWorktree', { id, run: runId })).rejects.toThrow('The run is still going')
+    await expect(call('schedules.removeWorktree', { id: randomUUID(), run: runId })).rejects.toThrow('No schedule with id')
+    expect((await linked('all', 'schedules.removeWorktree', { id, run: runId })).ok).toBe(false)
+    expect(removed).toEqual([
+      { id, run: runId },
+      { id, run: runId },
+    ])
   })
 
   it('the next three dates of a rule, after now by main’s clock; a rule main refuses gets the text for the person (worfy-schedules ticket 08)', async () => {
@@ -735,7 +771,7 @@ describe('the channels', () => {
     for (const [name, expected] of [['x'.repeat(5_000), 'x'.repeat(100)], ['two\nlines', 'two lines'], ['\u0000 ', 'a linked machine'], [undefined, 'a linked machine']] as const) {
       const id = store.create(fields({ name: randomUUID() }), FORM).id
       const ipc = await createLinkIpc({
-        modules: { schedules: () => Promise.resolve(schedulesHandlers({ store: () => store, projects: () => PROJECTS, machineName: () => name, runNow, now: () => clock })) },
+        modules: { schedules: () => Promise.resolve(schedulesHandlers({ store: () => store, projects: () => PROJECTS, machineName: () => name, runNow, removeWorktree, now: () => clock })) },
         isLinked: () => true,
       })
       const peer = new LinkPeer({ machineId: LINKED, describe: () => 'linked', push: () => undefined, local: () => ({ ...MACHINE, protocol: 1, build: '1' }), warn: () => undefined })

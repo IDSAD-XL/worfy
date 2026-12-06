@@ -54,13 +54,14 @@ Code: `src/renderer/theme/tokens.css:429-449` · key lines: 430, 431, 434, 437, 
 
 ## 3. Линия выбранной вкладки — под скруглённым блоком
 
-Code: `src/renderer/project-panel/project-panel.css:73-96` · key lines: 74, 85, 88, 94, 95
+Code: `src/renderer/project-panel/project-panel.css:73-97` · key lines: 74, 77, 89, 95, 96
 
 ```css
 .w-project-panel__tabs [role='tab'] {
   position: relative;
   height: 30px;
-  padding: 0 7px;
+  /* 2 px at the bottom: the room the line's old border took, so the label stays where it was. */
+  padding: 0 7px 2px;
   border: 0;
   background: transparent;
   color: var(--text-secondary);
@@ -89,12 +90,12 @@ Code: `src/renderer/project-panel/project-panel.css:73-96` · key lines: 74, 85,
   нижняя граница загибалась бы на концах. Сам этот довод в тикете не записан — это выбор, названный в «Итог».
 - Без него: у выбранной вкладки линия подчёркивания закруглялась бы вверх на концах.
 - Требование: [Что строить](../issues/221-hover-блоков-с-отступом-и-радиусом-ссылки-с-подчёркиванием.md#что-строить)
-- Риски и пробелы test-ов: без рамки вкладка на 2 px выше по содержимому, текст сдвинулся на 1 px вниз. Вид линии
-  проверяет только ручной пункт тикета и снимки, не test.
+- Риски и пробелы test-ов: 2 px отступа снизу возвращают место снятой рамки, и подпись стоит, где стояла (раунд 2:
+  без них она сдвигалась на 1 px вниз). Вид линии проверяет только ручной пункт тикета и снимки, не test.
 
 ## 4. Test перечисляет правила с прямоугольным hover
 
-Code: `test/unit/hover-shape.test.ts:151-165` · key lines: 153, 154, 156, 161, 162, 164
+Code: `test/unit/hover-shape.test.ts:156-170` · key lines: 158, 159, 161, 166, 167, 169
 
 ```ts
   it('paints a background or a veil only on a rounded box', () => {
@@ -121,7 +122,8 @@ Code: `test/unit/hover-shape.test.ts:151-165` · key lines: 153, 154, 156, 161, 
 - Почему здесь: пункт 4 «Что строить» просит такой test и список исключений в нём.
 - Без него: новая кнопка-ссылка с `padding: 0` снова получила бы прямоугольную вуаль, и ничто бы этого не заметило.
 - Требование: [Что строить](../issues/221-hover-блоков-с-отступом-и-радиусом-ссылки-с-подчёркиванием.md#что-строить)
-- Риски и пробелы test-ов: радиус ищется по классам самого селектора; элемент, который получает радиус от другого
+- Риски и пробелы test-ов: радиус ищется по классам самого селектора и только в правилах без `:hover` и `:focus`
+  (раунд 2: радиус фокуса плитки прятал её `padding: 0`, а такой mutant выживал); элемент, который получает радиус от другого
   класса на той же кнопке (`.w-button--icon` от `.w-button`), стоит в исключениях. Класс из разметки (`w-hover-block`
   в TSX) test не видит — это проверяют component test-ы панели (`project-panel-results`, `-in-work`, `-needs-you`) и
   e2e `controls.spec.ts`.
@@ -139,7 +141,9 @@ Code: `test/unit/hover-shape.test.ts:151-165` · key lines: 153, 154, 156, 161, 
   exit 1 (4 красных), после — exit 0.
 - Все unit- и contract-test-ы затронутых модулей (145 файлов) — exit 0; `pnpm typecheck` — exit 0.
 - Mutant-ы, все красные: без `box-shadow: none` у `.w-link`, без радиуса у `.w-changes__twist`, без `w-hover-block` у
-  плитки Results, без `w-link` у действия Needs you.
+  плитки Results, без `w-link` у действия Needs you; в раунде 2 — `padding: 0` обратно у `.w-results__tile` и без
+  `w-hover-block` у плитки Library.
+- Раунд 2: плитки Results и Library стали `--flush` с `gap: 12px 16px` — рамки снова вровень с заголовком.
 - e2e `controls.spec.ts` локально не запускался — его гоняет CI.
 
 ## Проверить себя
@@ -152,4 +156,4 @@ Code: `test/unit/hover-shape.test.ts:151-165` · key lines: 153, 154, 156, 161, 
 2. Почему линия выбранной вкладки стала псевдоэлементом, а не осталась нижней рамкой?
    - Ответ: у вкладки теперь радиус блока; нижняя рамка с радиусом загибается на концах, а `::after` с
      `position: absolute` рисует прямую линию во всю ширину.
-   - Строки: `src/renderer/project-panel/project-panel.css:88-96`
+   - Строки: `src/renderer/project-panel/project-panel.css:89-97`

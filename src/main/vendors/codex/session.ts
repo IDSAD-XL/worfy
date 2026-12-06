@@ -510,7 +510,8 @@ class CodexSession implements SessionHandle, CodexModelSource, CodexSkillSource,
     const models: Model[] = []
     let cursor: string | null = null
     for (let page = 0; page < MODEL_PAGES; page++) {
-      const answer: ModelListResponse = await this.request<ModelListResponse>('model/list', cursor === null ? {} : { cursor })
+      // Hidden models too: the picker leaves them out (shownModels), a scheduled run may name one (worfy-polish 218).
+      const answer: ModelListResponse = await this.request<ModelListResponse>('model/list', cursor === null ? { includeHidden: true } : { cursor, includeHidden: true })
       models.push(...answer.data)
       cursor = answer.nextCursor ?? null
       if (cursor === null) break

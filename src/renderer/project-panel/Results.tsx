@@ -37,7 +37,7 @@ export interface ResultsListProps extends Omit<OpenResultContext, 'showOverlay'>
 function ResultTileButton({ projectId, tile, now, onOpen }: { projectId: string; tile: ResultTile; now: number; onOpen: () => void }) {
   const { result, more } = tile
   return (
-    <button type="button" className="w-hover-block w-results__tile" aria-label={tileLabel(tile, now)} title={result.title} data-testid="result-tile" data-result={result.id} data-kind={result.kind} onClick={onOpen}>
+    <button type="button" className="w-hover-block w-hover-block--flush w-results__tile" aria-label={tileLabel(tile, now)} title={result.title} data-testid="result-tile" data-result={result.id} data-kind={result.kind} onClick={onOpen}>
       <span className="w-results__frame">
         <ResultPicture key={pictureKey(result)} projectId={projectId} result={result} />
         {more === 0 ? null : (
