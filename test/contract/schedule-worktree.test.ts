@@ -13,7 +13,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFi
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
-import { gitRun, gitWorktrees, runBranch, runWorktreePath, type MadeWorktree, type RunWorktrees } from '../../src/main/schedules/run'
+import { gitRun, gitWorktrees, runBranch, runWorktreePath, type KeptWorktrees, type MadeWorktree, type RunWorktrees } from '../../src/main/schedules/run'
 import { removeTestTree } from '../remove'
 
 /** 07:40 in Berlin on 4 December 2026: 06:40 UTC. */
@@ -23,7 +23,7 @@ const ZONE = 'Europe/Berlin'
 let scratch: string
 let origin: string
 let project: string
-let worktrees: RunWorktrees
+let worktrees: RunWorktrees & KeptWorktrees
 
 const gitEnv = (): NodeJS.ProcessEnv => ({ ...process.env, GIT_CONFIG_GLOBAL: join(scratch, 'global-config'), GIT_CONFIG_NOSYSTEM: '1', GIT_CONFIG_PARAMETERS: '', XDG_CONFIG_HOME: undefined })
 const git = (cwd: string, ...args: string[]): string =>
@@ -224,5 +224,46 @@ describe('after the run', () => {
     git(made.path, 'commit', '-q', '-m', 'found')
     expect(await worktrees.removeIfClean(project, made)).toBe(false)
     expect(git(project, 'rev-parse', '--verify', 'refs/heads/fix/found')).not.toBe(made.base)
+  })
+})
+
+describe('Remove worktree of a kept one (worfy-polish 218: after the person confirmed it)', () => {
+  it('removes the folder with its changes; a branch with commits stays, with them', async () => {
+    const made = await make()
+    writeFileSync(join(made.path, 'c.txt'), 'c\n')
+    git(made.path, 'add', 'c.txt')
+    git(made.path, 'commit', '-q', '-m', 'found')
+    const tip = git(made.path, 'rev-parse', 'HEAD')
+    writeFileSync(join(made.path, 'a.txt'), 'changed, not committed\n')
+    expect(await worktrees.removeKept(project, made)).toEqual({ branchRemoved: false })
+    expect(existsSync(made.path)).toBe(false)
+    expect(git(project, 'worktree', 'list', '--porcelain')).not.toContain('schedule-nightly-audit')
+    expect(git(project, 'rev-parse', '--verify', `refs/heads/${made.branch}`)).toBe(tip)
+  })
+
+  it('a branch still at its base goes with the folder: changes only, no commit', async () => {
+    const made = await make()
+    writeFileSync(join(made.path, 'new.txt'), 'new\n')
+    expect(await worktrees.removeKept(project, made)).toEqual({ branchRemoved: true })
+    expect(existsSync(made.path)).toBe(false)
+    expect(() => git(project, 'rev-parse', '--verify', `refs/heads/${made.branch}`)).toThrow()
+  })
+
+  it('a folder already gone: git forgets the worktree, and the branch with commits stays', async () => {
+    const made = await make()
+    writeFileSync(join(made.path, 'c.txt'), 'c\n')
+    git(made.path, 'add', 'c.txt')
+    git(made.path, 'commit', '-q', '-m', 'found')
+    removeTestTree(made.path)
+    expect(await worktrees.removeKept(project, made)).toEqual({ branchRemoved: false })
+    expect(git(project, 'worktree', 'list', '--porcelain')).not.toContain('schedule-nightly-audit')
+    expect(git(project, 'rev-parse', '--verify', `refs/heads/${made.branch}`)).not.toBe(made.base)
+  })
+
+  it('a line without a base keeps its branch, whatever it holds', async () => {
+    const made = await make()
+    expect(await worktrees.removeKept(project, { ...made, base: null })).toEqual({ branchRemoved: false })
+    expect(existsSync(made.path)).toBe(false)
+    expect(git(project, 'rev-parse', '--verify', `refs/heads/${made.branch}`)).toBe(made.base)
   })
 })

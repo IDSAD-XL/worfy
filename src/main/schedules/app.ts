@@ -3,7 +3,9 @@
 // scheduler (scheduler.ts) over main's clock and the system's sleep. src/main/index.ts starts it after the attention
 // core, whose items it raises, and stops it on will-quit. A run a restart cut off goes on after the checks of
 // continuity.ts, over the same parts of the machine as a person's Session (restartCheckParts; ticket 16, ADR-0108), and
-// a Session the quit closes leaves its run cut off (the registry's isDeparting).
+// a Session the quit closes leaves its run cut off (the registry's isDeparting). worfy-polish 218: the model of a Codex
+// run is checked against the models a live Codex Session lists, Remove worktree of the history comes here, and each
+// change of a Project's PR inbox puts the PR of a run's branch on its line.
 import { join } from 'node:path'
 import type { Schedule, ScheduledRun } from '../../shared/schedules/schedule'
 import { restartCheckParts } from '../agent/app-orchestrators'
@@ -16,6 +18,7 @@ import { appAttentionCore } from '../assistant/core/app'
 import { scheduleAttention, scheduleAttentionResolved } from '../assistant/core/sources'
 import { KeepAwake, electronPowerDeps } from '../autopilot/power'
 import { appNow } from '../clock'
+import { appPrInboxSource } from '../ipc/pr-inbox'
 import { notifySchedule } from '../notify'
 import { readPaused } from '../projects/pause'
 import { projectStore } from '../projects/store'
@@ -23,7 +26,20 @@ import { autoApprovalMode } from '../settings/store'
 import { dataRoot, harnessHome } from '../storage/paths'
 import { openScheduleApproval, scheduleTempsDir } from './approval'
 import { mayStart } from './limits'
-import { canvasRunResume, canvasRunSessions, gitRun, gitWorktrees, runRecord, ScheduledRuns, type GitRun, type RunResume } from './run'
+import {
+  canvasRunResume,
+  canvasRunSessions,
+  gitRun,
+  gitWorktrees,
+  notePullRequests,
+  removeKeptWorktree,
+  runRecord,
+  ScheduledRuns,
+  vendorModel,
+  type GitRun,
+  type RunProject,
+  type RunResume,
+} from './run'
 import { followPower, ScheduleScheduler, type PowerEvents } from './scheduler'
 import { consentHolds, scheduleStore } from './store'
 
@@ -32,20 +48,25 @@ const shellGit: GitRun = async (cwd, args) => gitRun((await agentEnv()).env)(cwd
 
 let runs: ScheduledRuns | null = null
 
+/** A Project of this Machine as a run needs it; null when it is not in worfy's list. */
+function appProject(projectId: string): RunProject | null {
+  const project = projectStore().find(projectId)
+  return project === undefined ? null : { name: project.name, root: project.path }
+}
+
+/** git of the runs: a folder that is never made holds the hooks, so no hook of the repository runs from a git command of a run. */
+const appWorktrees = (): ReturnType<typeof gitWorktrees> => gitWorktrees({ git: shellGit, noHooks: join(scheduleTempsDir(dataRoot()), 'no-hooks') })
+
 /** The scheduled runs of the app; made on first use. Run now (ticket 08) reaches them through the scheduler (runScheduleNow). */
 export function appScheduledRuns(): ScheduledRuns {
   runs ??= new ScheduledRuns({
     store: scheduleStore(),
-    project: (projectId) => {
-      const project = projectStore().find(projectId)
-      return project === undefined ? null : { name: project.name, root: project.path }
-    },
-    // The exact id the Schedule was accepted with: no Vendor lists its models before a Session of it starts.
-    model: (schedule) => Promise.resolve(schedule.model),
+    project: appProject,
+    // Codex's id against the models its live Session lists; Claude Code's as recorded (vendorModel).
+    model: vendorModel((vendor) => sharedRegistry().modelsOf(vendor)),
     consentHolds: (schedule, model) => consentHolds(schedule, model),
     mayStart: (schedule) => mayStart(schedule),
-    // A folder that is never made: no hook of the repository runs from a git command of a run.
-    worktrees: gitWorktrees({ git: shellGit, noHooks: join(scheduleTempsDir(dataRoot()), 'no-hooks') }),
+    worktrees: appWorktrees(),
     approval: async ({ projectId, root, worktree, run }) =>
       openScheduleApproval({ root, worktree, run, dataDir: dataRoot(), harnessHome: harnessHome(), shellEnv: (await agentEnv()).env, sessions: sharedRegistry(), mode: () => autoApprovalMode(projectId) }),
     startSession: canvasRunSessions(sharedNodeSessions()),
@@ -102,6 +123,27 @@ export function runScheduleNow(scheduleId: string): Promise<void> {
   return appScheduler.runNow(scheduleId)
 }
 
+/**
+ * Remove worktree of a history line (worfy-polish 218), which the person confirmed in the window: refused while the run
+ * goes on (removeKeptWorktree).
+ */
+export async function removeScheduleWorktree(scheduleId: string, runId: string): Promise<void> {
+  await removeKeptWorktree({ store: scheduleStore(), project: appProject, worktrees: appWorktrees() }, scheduleId, runId)
+}
+
+/** The PRs of a Project's inbox by their branch: each change of the inbox puts the PR of a run's branch on its line. */
+function followPullRequests(): () => void {
+  const inbox = appPrInboxSource()
+  return inbox.onChange((projectId) => {
+    try {
+      const pulls = inbox.snapshot(projectId).groups.flatMap((group) => group.rows)
+      notePullRequests(scheduleStore(), projectId, pulls)
+    } catch (error) {
+      console.warn(`[schedules] the PRs of ${projectId} could not be put on the history`, error)
+    }
+  })
+}
+
 /** Starts the scheduler of the app and follows `power`; answers the function that stops both. */
 export function startSchedules(power: PowerEvents): () => void {
   const store = scheduleStore()
@@ -118,10 +160,12 @@ export function startSchedules(power: PowerEvents): () => void {
     },
   })
   const stopPower = followPower(scheduler, power)
+  const stopPrs = followPullRequests()
   scheduler.start()
   appScheduler = scheduler
   return () => {
     scheduler.stop()
     stopPower()
+    stopPrs()
   }
 }

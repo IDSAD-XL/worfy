@@ -1,0 +1,125 @@
+// The lines of a Schedule's history after its run (worfy-polish 218, points 3 and 4; the spec of worfy-schedules, the
+// history line «worktree kept» with Remove worktree, and the PR of the branch, if there is one):
+// - removeKeptWorktree: removes the worktree a finished run left (git: test/contract/schedule-worktree.test.ts) and
+//   writes the line without it; the branch leaves the line only when it went too. A run under way, a line without a
+//   kept worktree, a run that is not there and a Project worfy no longer has are refused, and git is not asked;
+// - notePullRequests: a PR the PR inbox sees for the branch of a line goes on that line, once; a line of another
+//   Project, another branch or with a PR already is left as it is; a URL that is not https is not written.
+// No git and no GitHub: the store, the Project and the worktrees are stand-ins.
+import { describe, expect, it } from 'vitest'
+import { notePullRequests, removeKeptWorktree, type KeptRunDeps, type KeptWorktrees } from '../../src/main/schedules/run'
+import type { Schedule, ScheduledRun } from '../../src/shared/schedules/schedule'
+
+const SHOP = 'shop-0000000a'
+const DOCS = 'docs-0000000b'
+const uuid = (n: number): string => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`
+const ROOT = '/projects/shop'
+const BASE = 'a1b2c3d4e5f60718293a4b5c6d7e8f9012345678'
+
+const schedule = (n: number, projectId = SHOP): Schedule => ({ id: uuid(n), projectId, name: `schedule ${n}` }) as Schedule
+
+const line = (n: number, over: Partial<ScheduledRun> = {}): ScheduledRun => ({
+  id: uuid(1000 + n),
+  plannedAt: Date.UTC(2026, 11, 4, 6, 40),
+  kind: 'scheduled',
+  startedAt: Date.UTC(2026, 11, 4, 6, 40),
+  endedAt: Date.UTC(2026, 11, 4, 7, 21),
+  outcome: { kind: 'done' },
+  sessionId: `session-${n}`,
+  nodeId: null,
+  worktree: `${ROOT}/.claude/worktrees/schedule-audit-20261204-0740-${n}`,
+  branch: `schedule/audit/2026-12-04-0740-${n}`,
+  base: BASE,
+  pr: null,
+  ...over,
+})
+
+/** A store of `schedules` and their lines, which records each line written. */
+function store(schedules: Schedule[], lines: Record<string, ScheduledRun[]>) {
+  const written: { id: string; run: ScheduledRun }[] = []
+  return {
+    written,
+    list: () => schedules,
+    get: (id: string) => {
+      const found = schedules.find((each) => each.id === id)
+      if (found === undefined) throw new Error(`No schedule with id ${id}`)
+      return found
+    },
+    history: (id: string) => lines[id] ?? [],
+    putRun: (id: string, run: ScheduledRun) => void written.push({ id, run }),
+  }
+}
+
+function worktrees(branchRemoved: boolean): KeptWorktrees & { removed: unknown[] } {
+  const removed: unknown[] = []
+  return {
+    removed,
+    removeKept: (root, kept) => {
+      removed.push({ root, ...kept })
+      return Promise.resolve({ branchRemoved })
+    },
+  }
+}
+
+describe('removeKeptWorktree', () => {
+  const deps = (lines: ScheduledRun[], branchRemoved = false, project: KeptRunDeps['project'] = () => ({ name: 'shop', root: ROOT })) => {
+    const each = store([schedule(1)], { [uuid(1)]: lines })
+    const git = worktrees(branchRemoved)
+    return { each, git, deps: { store: each, project, worktrees: git } satisfies KeptRunDeps }
+  }
+
+  it('removes the kept worktree of a finished run; a branch with commits stays on the line', async () => {
+    const kept = line(1)
+    const { each, git, deps: d } = deps([kept])
+    const after = await removeKeptWorktree(d, uuid(1), kept.id)
+    expect(git.removed).toEqual([{ root: ROOT, path: kept.worktree, branch: kept.branch, base: BASE }])
+    expect(after).toEqual({ ...kept, worktree: null })
+    expect(each.written).toEqual([{ id: uuid(1), run: { ...kept, worktree: null } }])
+  })
+
+  it('a branch that went with it leaves the line too', async () => {
+    const kept = line(1)
+    const { each, deps: d } = deps([kept], true)
+    await removeKeptWorktree(d, uuid(1), kept.id)
+    expect(each.written).toEqual([{ id: uuid(1), run: { ...kept, worktree: null, branch: null } }])
+  })
+
+  it('refuses a run under way, a line without a kept worktree, a run that is not there and a Project that is gone', async () => {
+    const going = line(1, { outcome: null, endedAt: null })
+    const clean = line(2, { worktree: null, branch: null })
+    const { each, git, deps: d } = deps([going, clean])
+    await expect(removeKeptWorktree(d, uuid(1), going.id)).rejects.toThrow('The run is still going')
+    await expect(removeKeptWorktree(d, uuid(1), clean.id)).rejects.toThrow('The run left no worktree')
+    await expect(removeKeptWorktree(d, uuid(1), uuid(9999))).rejects.toThrow('No run')
+    const gone = deps([line(3)], false, () => null)
+    await expect(removeKeptWorktree(gone.deps, uuid(1), line(3).id)).rejects.toThrow('Project not found')
+    expect([...git.removed, ...gone.git.removed]).toEqual([])
+    expect([...each.written, ...gone.each.written]).toEqual([])
+  })
+})
+
+describe('notePullRequests', () => {
+  const PR = 'https://github.com/example/shop/pull/41'
+
+  it('puts the PR of a branch on its line, once', () => {
+    const mine = line(1)
+    const each = store([schedule(1)], { [uuid(1)]: [mine, line(2)] })
+    notePullRequests(each, SHOP, [{ headRefName: mine.branch!, url: PR }])
+    expect(each.written).toEqual([{ id: uuid(1), run: { ...mine, pr: PR } }])
+  })
+
+  it('leaves a line with a PR, without a branch, of another branch or of another Project; writes no URL but https', () => {
+    const withPr = line(1, { pr: 'https://github.com/example/shop/pull/7' })
+    const noBranch = line(2, { worktree: null, branch: null })
+    const other = line(3)
+    const docs = line(4)
+    const each = store([schedule(1), schedule(2, DOCS)], { [uuid(1)]: [withPr, noBranch, other], [uuid(2)]: [docs] })
+    notePullRequests(each, SHOP, [
+      { headRefName: withPr.branch!, url: PR },
+      { headRefName: 'schedule/audit/another', url: PR },
+      { headRefName: docs.branch!, url: PR },
+      { headRefName: other.branch!, url: 'http://github.com/example/shop/pull/42' },
+    ])
+    expect(each.written).toEqual([])
+  })
+})

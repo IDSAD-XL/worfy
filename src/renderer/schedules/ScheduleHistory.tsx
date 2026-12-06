@@ -1,6 +1,7 @@
 // The history under a Schedule's card (worfy-schedules ticket 07): the lines main keeps, newest first — the planned date,
-// the kind, the outcome with its reason, how long it took, its Session, branch and PR, and that its worktree is kept.
-import { useEffect, useState } from 'react'
+// the kind, the outcome with its reason, how long it took, its Session, branch and PR, that it started offline, and that
+// its worktree is kept. Remove worktree asks first (RemoveWorktreeDialog, worfy-polish 218).
+import { useEffect, useId, useState } from 'react'
 import type { ScheduleView } from '../../shared/ipc/schedules'
 import type { ScheduledRun } from '../../shared/schedules/schedule'
 import { sessionNodeId } from '../claude-home/session-nodes'
@@ -10,8 +11,9 @@ import type { OpenedSession } from '../session/navigation'
 import { sessionNodeViewOf } from '../session/node-sessions'
 import { openSessionInProject } from '../session/open-in-project'
 import { Button } from '../theme/Button'
+import { Dialog } from '../theme/kit/Dialog'
 import { showToast } from '../toast/toasts'
-import { reasonOf } from './useSchedules'
+import { readSchedules, reasonOf } from './useSchedules'
 import { dateWords, kindWords, outcomeWords, prWords } from './words'
 
 export interface ScheduleHistoryProps {
@@ -128,6 +130,11 @@ function RunLine({ run, schedule, timeZone, projectKnown, onRemoveWorktree }: Ru
             {prWords(pr)}
           </Button>
         ) : null}
+        {run.offline === true ? (
+          <span className="w-sch-muted" data-testid="run-offline" title="git fetch failed: the run started from the local default branch, not from origin">
+            offline
+          </span>
+        ) : null}
         {kept ? (
           <span className="w-sch-muted" data-testid="run-worktree">
             worktree kept
@@ -140,5 +147,50 @@ function RunLine({ run, schedule, timeZone, projectKnown, onRemoveWorktree }: Ru
         ) : null}
       </div>
     </li>
+  )
+}
+
+/**
+ * Asks before the worktree a run left goes (the spec: Remove worktree with a confirmation; the Amendment of ADR-0005): its
+ * uncommitted changes go with it, a branch with commits stays. Mounted while it is open, so a refusal shown before does
+ * not come back; the history reads again on `schedules.changed`.
+ */
+export function RemoveWorktreeDialog({ schedule, run, onClose }: { schedule: ScheduleView; run: ScheduledRun; onClose: () => void }) {
+  const titleId = useId()
+  const [pending, setPending] = useState(false)
+  const [refused, setRefused] = useState<string | null>(null)
+  const close = (): void => {
+    // Under way: closing would look like a Cancel.
+    if (!pending) onClose()
+  }
+  const remove = async (): Promise<void> => {
+    if (pending) return
+    setPending(true)
+    setRefused(null)
+    const result = await invoke('schedules.removeWorktree', { id: schedule.id, run: run.id })
+    setPending(false)
+    if (!result.ok) return setRefused(reasonOf('schedules.removeWorktree', result.error))
+    await readSchedules()
+    onClose()
+  }
+  return (
+    <Dialog open onClose={close} labelledBy={titleId} className="w-sch-dialog" initialFocus={(dialog) => dialog.querySelector('button')}>
+      <p id={titleId} className="w-sch-dialog__text">
+        Remove the worktree {run.worktree}? Its uncommitted changes are lost{run.branch === null ? '.' : `; the branch ${run.branch} stays if it has commits.`}
+      </p>
+      {refused !== null ? (
+        <p className="w-sch-error" role="alert">
+          {refused}
+        </p>
+      ) : null}
+      <div className="w-sch-dialog__buttons">
+        <Button aria-disabled={pending} onClick={close}>
+          Cancel
+        </Button>
+        <Button variant="danger" aria-disabled={pending} onClick={() => void remove()}>
+          Remove
+        </Button>
+      </div>
+    </Dialog>
   )
 }

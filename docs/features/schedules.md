@@ -117,8 +117,10 @@ There is no cap on the runs of different Schedules at once.
 
 The History of a card holds the last 50 runs of the Schedule, newest first. A line has the planned time, how it came
 ("Scheduled", "Catch-up for 07:40", "Run now"), the duration, the outcome with its reason, **Open Session** ("Session not
-found" when the line has no Session id or the Project is gone), the branch, and "worktree kept" when the run left its worktree. A line has a place for
-the PR of its branch, but nothing in the app fills it, so the History shows no PR. Outcomes:
+found" when the line has no Session id or the Project is gone), the branch, the PR of the branch ("PR #41", which opens
+it), "offline" when `git fetch` failed and the run started from the local default branch, and "worktree kept" with
+**Remove worktree** when the run left its worktree. The PR comes onto the line once the Project's
+[PR inbox](pr-inbox.md) sees an open PR of that branch, and stays there after the PR is merged or closed. Outcomes:
 
 | Outcome | Meaning |
 |---|---|
@@ -156,8 +158,8 @@ over the first 500 dates.
 | The rule: presets, the RRULE subset, dates, words | `src/shared/schedules/recurrence.ts` |
 | The store, the fingerprint, the state, the 20 Active | `src/main/schedules/store.ts` |
 | The Limits threshold before a run | `src/main/schedules/limits.ts` over `src/main/agent/limits-gate.ts`; the field `scheduleLimits` of `src/shared/settings/app-settings.ts` |
-| Channels: list, history, pause, create, update, accept, resume, delete, run now, next runs | `src/shared/ipc/schedules.ts`, `src/main/ipc/schedules.ts` |
-| The view, the card, the history, the words | `src/renderer/schedules/SchedulesView.tsx`, `src/renderer/schedules/ScheduleCard.tsx`, `src/renderer/schedules/ScheduleHistory.tsx`, `src/renderer/schedules/words.ts` |
+| Channels: list, history, pause, create, update, accept, resume, delete, run now, remove worktree, next runs | `src/shared/ipc/schedules.ts`, `src/main/ipc/schedules.ts` |
+| The view, the card, the history and its Remove worktree dialog, the words | `src/renderer/schedules/SchedulesView.tsx`, `src/renderer/schedules/ScheduleCard.tsx`, `src/renderer/schedules/ScheduleHistory.tsx`, `src/renderer/schedules/words.ts` |
 | The editor and its form | `src/renderer/schedules/ScheduleEditor.tsx`, `src/renderer/schedules/schedule-form.ts` |
 | The View button and its badge | `src/renderer/shell/views.tsx`, `src/shared/layout/view-buttons.ts`, the Asks in `src/shared/asks/asks.ts` |
 | Settings → Schedules | `src/renderer/settings/SchedulesSection.tsx` |
@@ -177,7 +179,11 @@ Main tests: `test/unit/schedule-recurrence.test.ts`, `test/unit/schedule-store.t
 
 #### What a run does
 
-At its date a run checks the Project (in worfy's list, its folder there, a git repository), the consent and the Limits.
+At its date a run checks the Project (in worfy's list, its folder there, a git repository), the model, the consent and
+the Limits. The model of a Codex Schedule must be one that a live Codex Session of worfy lists (`model/list`), else the
+run is "Skipped: model not available"; while no Codex Session runs there is no list, and the id is taken as recorded.
+The model of a Claude Code Schedule is taken as recorded: Claude Code lists its aliases (opus, sonnet), not every id it
+runs.
 Then it fetches the default branch and makes a worktree on a new branch:
 
 - the branch `schedule/<slug>/<YYYY-MM-DD-HHmm>`, the date in the rule's time zone;
@@ -202,6 +208,12 @@ comes only when the prompt asks for one and the owner allows the push.
 Session, not a scheduled run. Any other end closes the Session's process; its Node stays. A worktree with no change, no
 new or ignored file and no commit past its base goes with its branch. Any other worktree stays, and the history line says
 "worktree kept". A branch with commits is never deleted, not even when its line leaves the 50.
+
+**Remove worktree** on such a line asks first: "Remove the worktree <folder>? Its uncommitted changes are lost; the
+branch <branch> stays if it has commits." with Cancel and Remove. Remove deletes the folder with its uncommitted changes
+(`git worktree remove --force`, or only `git worktree prune` when the folder is gone already) and deletes the branch only
+while it still points at the run's base; a branch with commits stays, and so does its name on the line. A run under way
+is refused, and a refusal stays in the dialog. Only a window of this Machine has the button: the channel is `local`.
 
 #### Timing
 
@@ -253,18 +265,16 @@ attention core of the Assistant, in the Schedule's Project, or in the Machine's 
 | Prompt, Project, Vendor or model changed without Accept | Needs Accept | Skipped: consent lost, once until the next Accept | Yes | Yes |
 | The worktree or the Session failed to start | — | Error (the reason) | — | Yes |
 | Three failures in a row | The Schedule pauses | — | Yes | Yes |
-| No network for `git fetch` | The worktree starts from the local default branch | The line records it | — | — |
+| No network for `git fetch` | The worktree starts from the local default branch | The line says "offline" | — | — |
 
 Notes on the table:
 
-- **Model not available.** In the app the model id is taken as the Schedule holds it: worfy does not ask the Vendor for
-  its models before a run, so this line does not come from the app. A model the Vendor refuses fails in the Session.
-- **No network.** The history file records that the worktree started from the local branch; the History panel does not
-  show this mark.
-- **Attention items.** None of the Assistant's built-in duties shows the source `schedule`, so the items are in the
-  attention core but not in its Waits list. What reaches the user is the notification, the badge of the Schedules View
-  button and the Project panel's Needs you.
-- **Remove worktree.** A kept worktree is shown as "worktree kept"; the view has no button that removes it.
+- **Model not available.** Only for Codex, and only while a Codex Session runs in worfy: its `model/list` is the list the
+  id is checked against. Otherwise the id is taken as the Schedule holds it, and a model the Vendor refuses fails in the
+  Session. The Model field is the exact id, typed, so a Schedule has no alias for worfy to resolve again before a run.
+- **No network.** The history line says "offline".
+- **Attention items.** The Assistant's built-in duty Waits for you shows the items of the source `schedule`, each kind,
+  with Open; Open goes to the Schedule's Project.
 - A notification names the Schedule (its title) and the Project, never the text of the prompt. It goes out with the
   Assistant turned off too.
 
@@ -317,8 +327,10 @@ its own by the table above. The log names the ids of the Schedule and the run, n
 | What | Where |
 |---|---|
 | The scheduler: the timer, catch-up, Missed, sleep, 2 hours, three failures, keep-awake | `src/main/schedules/scheduler.ts` |
-| A run: the checks, the worktree, the Session, the outcome, the table of notices | `src/main/schedules/run.ts`, `src/main/schedules/run-sessions.ts` |
-| The wiring in the app | `src/main/schedules/app.ts`, started by `src/main/index.ts` |
+| A run: the checks, the worktree, the Session, the outcome, the table of notices; the model, Remove worktree, the PR of a line | `src/main/schedules/run.ts`, `src/main/schedules/run-sessions.ts` |
+| The models a live Session of a Vendor lists | `modelsOf` in `src/main/agent/session/registry.ts` |
+| The wiring in the app, the PR inbox it follows | `src/main/schedules/app.ts`, started by `src/main/index.ts`; `appPrInboxSource` in `src/main/ipc/pr-inbox.ts` |
+| Waits for you, which shows the items | `BUILTIN_DUTIES` in `src/shared/assistant/duties.ts` |
 | The run's approval policy and its push | `src/main/schedules/approval.ts`, `src/main/vendors/claude/push-guard.ts` |
 | Attention items and notifications | `scheduleAttention` in `src/main/assistant/core/sources.ts`, `notifySchedule` in `src/main/notify.ts` |
 | The Session on the Canvas | `src/main/agent/node-sessions.ts` |
@@ -327,6 +339,7 @@ its own by the table above. The log names the ids of the Schedule and the run, n
 | A Linked machine | the channel marks in `src/shared/ipc/schedules.ts`, the filter in `src/main/ipc/schedules.ts` |
 
 Main tests: `test/unit/schedule-scheduler.test.ts`, `test/unit/schedule-run-outcome.test.ts`,
+`test/unit/schedule-run-model.test.ts`, `test/unit/schedule-run-lines.test.ts`,
 `test/unit/schedule-approval-roots.test.ts`, `test/unit/schedule-windows-background.test.ts`,
 `test/contract/schedule-worktree.test.ts`, `test/contract/schedule-claude-push.test.ts`,
 `test/contract/schedule-codex-start.test.ts`, `test/contract/schedule-tray-wiring.test.ts`,
