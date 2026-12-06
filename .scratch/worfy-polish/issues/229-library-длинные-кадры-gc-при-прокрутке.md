@@ -43,6 +43,9 @@ push run-ах `main` после #2734 (824549269, worfy-polish 225) отдель
 - `test/unit/project-panel-results.test.tsx` — версия в адресе плитки
 - `src/main/results/sources.ts` — перезапись файла Evidence из папки как событие списка Result-ов (review раунда 1)
 - `test/contract/results-list.test.ts` — перезаписанный снимок получает новое время и новый адрес
+- `test/e2e/frame-budget.ts`, `test/e2e/frame-budget.spec.ts` — диагностика части `library` (раунд 3): выборка
+  аллокаций heap окна и память процессов; бюджеты, ожидания и timeout-ы spec-а не менять
+- `test/unit/frame-budget.test.ts` — строки диагностики
 - `test/e2e/frame-budget.spec.ts` — только чтение: бюджет и timeout-ы не менять
 
 ## Готово, когда
@@ -61,6 +64,7 @@ push run-ах `main` после #2734 (824549269, worfy-polish 225) отдель
   в `frame-budget.spec.ts`).
   - evidence: gate pass · `gate fast` exit 0 · mac - · 6944023f7de3bcb65b2eb5d454b23331d596d6de
   - evidence: gate pass · `gate fast` exit 0 · mac - · cb6528108c87bd3023b553c55d25de0bdbd53220
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs` 15 test files of the touched modules, `pnpm typecheck`, `pnpm lint` exit 0 · mac - · bef45bca4984ce975e207dc88903f9a857461c17
 
 ## Итог
 
@@ -98,4 +102,26 @@ push run-ах `main` после #2734 (824549269, worfy-polish 225) отдель
   возвращает 225 обратно (merge `origin/main`, затем revert commit-а revert-а 5bb675c32) вместе с 229. PR правит
   `test/e2e/frame-budget.spec.ts`, и CI запускает этот spec-файл. Доказательство — часть `library` зелёная на head PR.
   Возьмёт ли Chromium копию из кэша и уйдут ли паузы сборщика, покажет только этот run.
-- Бюджет кадров, timeout-ы и `test/e2e/` не менялись.
+- Бюджет кадров и timeout-ы не менялись. В `test/e2e/` в раунде 3 добавлена только диагностика (ниже).
+- Раунд 3. Кэш копий кадры не убрал: CI run 47694571072 на 27aa167e7, часть `library` — max 529.2 ms (первая попытка)
+  и 325.3 ms (retry). Что измерено по CPU-профилю retry (`renderer.cpuprofile` из artifact-а, 71 s, выборка 1 ms):
+  - Окно части `library` (около 31 s прокрутки) — idle 20.1 s, `(program)` (работа Blink вне JS) 8.4 s, GC 0.9 s,
+    JS около 1.6 s. Самые долгие паузы GC — 263, 191 и 113 ms. В 300 ms перед ними почти нет JS: idle и `(program)`.
+  - Кадр 325 ms: один отсчёт 222 ms внутри `useNear` (рендер плитки Library). В то же время у main блок 235 ms
+    (`unknown`), а CPU в окне кадра низкий: main 14 %, renderer 6 %. Это простой процесса или машины, а не работа JS.
+    Подобная картина у кадров 189.7, 143.3 и 146.5 ms (idle или `(program)`, CPU ниже 50 %).
+  - Кадры 251 и 181 ms — это GC 195 и 135 ms без кода worfy в кадре («entries of worfy's code: none», React renders:
+    none).
+  - Подозреваемые по брифу: (a) Canvas под Library перерисовывается от потока Session (`Flow` 260 ms, `useSubagentTrees`
+    165 ms за окно), но так же он работает в части `ticket`, где GC-пауз нет, — не отличает `library`; (b) плитки:
+    `LibraryTile` 241 ms всего за окно; (c) `resultAge` 16 ms — мало; (d) картинки — их декод и DOM Blink в JS-профиле
+    не видны.
+  - Гипотезы, не доказаны: паузы GC и простои — давление памяти на runner-е (Chromium на macOS запускает полный GC по
+    сигналу нехватки памяти; простой с низким CPU похож на подкачку), источник — картинки 480 px (до ~0.9 MB в
+    декодированном виде каждая, 300 разных адресов), которые кэш 229 может держать дольше, чем `no-store`.
+- Причину, которую можно доказать, профиль не назвал, поэтому код приложения в раунде 3 не менялся. Добавлена
+  диагностика: перед частью `library` и после неё test печатает свободную память машины и working set каждого вида
+  процесса (`memoryLine`, читается в main). На retry во время части окно ещё делает выборку аллокаций heap
+  (`HeapProfiler.startSampling`); профиль пишется в `renderer-library.heapprofile` в вывод test-а, а крупнейшие места
+  аллокаций — строкой `[frames] library heap:` (`heapLine`). Ничего из этого не проверка, внутри измерения нет действий
+  Playwright со страницей. Следующий красный CI run назовёт места аллокаций JS и покажет, не кончается ли память.

@@ -224,7 +224,7 @@ async function listedIn(top: string, commit: string, path: string, git: RefGitRu
 
 ## 6. Замер: часть d — Library
 
-Code: `test/e2e/frame-budget.spec.ts:469-500` · key lines: 471, 484, 485, 492, 498, 499
+Code: `test/e2e/frame-budget.spec.ts:473-520` · key lines: 475, 488, 489, 496, 518, 519
 
 ```ts
     // d. Library (worfy-polish ticket 225): over 300 Results with large screenshots and clips, every page shown, scrolled
@@ -256,6 +256,22 @@ Code: `test/e2e/frame-budget.spec.ts:469-500` · key lines: 471, 484, 485, 492, 
     // Inside the measure only commands of the window's DevTools session: no Playwright page action, whose trace snapshot
     // of the whole list would land in the measured frames (frame-budget.ts, wheelToEnds).
     let wheeled = { down: 0, up: 0 }
+    // What the part allocates (worfy-polish ticket 229; frame-budget.ts, heapLine): the memory of each process before and
+    // after it, read in main, and on a retry the window's heap allocations sampled over its DevTools session. Neither is
+    // a check, and neither is a Playwright page action inside the measure.
+    console.info(memoryLine('before library', await app.evaluate(memoryInMain)))
+    const sampling = profilesAttempt(test.info().retry)
+      ? await cdp.session
+          .send('HeapProfiler.enable')
+          .then(() => cdp.session.send('HeapProfiler.startSampling'))
+          .then(
+            () => true,
+            (error: unknown) => {
+              console.info(`[frames] library heap: not sampled (${error instanceof Error ? error.message : String(error)})`)
+              return false
+            },
+          )
+      : false
     await measurePart('library', async () => {
       wheeled = await wheelToEnds(cdp.send, LIBRARY_LIST, { stepPx: WHEEL_STEP_PX, everyMs: WHEEL_EVERY_MS, maxSteps: LIBRARY_MAX_STEPS })
     })

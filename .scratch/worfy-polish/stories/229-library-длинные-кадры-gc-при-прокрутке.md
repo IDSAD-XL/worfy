@@ -131,21 +131,55 @@ export function installImageProtocol(locate: ImageStoreLocator): void {
 - Требование: [Что строить, пункт 3](../issues/229-library-длинные-кадры-gc-при-прокрутке.md#что-строить)
 - Риски и пробелы test-ов: само уменьшение по-прежнему синхронное в main; перенос его из main — ticket 227.
 
-## 7. Что сознательно не меняли
+## 7. Диагностика части library: что выделяет окно и сколько памяти у процессов
+
+Code: `test/e2e/frame-budget.spec.ts:521-534` · key lines: 522, 530, 531, 534
+
+```ts
+    if (sampling) {
+      const heap = await cdp.session.send('HeapProfiler.stopSampling').then(
+        ({ profile }) => profile.head as unknown as HeapNode,
+        (error: unknown) => {
+          console.info(`[frames] library heap: not read (${error instanceof Error ? error.message : String(error)})`)
+          return null
+        },
+      )
+      if (heap !== null) {
+        writeFileSync(test.info().outputPath('renderer-library.heapprofile'), JSON.stringify({ head: heap }))
+        console.info(heapLine('library', heap))
+      }
+    }
+    console.info(memoryLine('after library', await app.evaluate(memoryInMain)))
+```
+
+- Что делает: на retry выборка аллокаций heap окна идёт всю часть `library`; после неё профиль пишется в вывод test-а,
+  а крупнейшие места аллокаций печатаются строкой. До и после части test печатает свободную память машины и working
+  set каждого вида процесса. Ничего из этого не проверка.
+- Почему здесь: раунд 3 — CPU-профиль красного retry показал паузы GC и простои без кода worfy, но не назвал, что
+  наполняет heap; бриф разрешил диагностику в помощниках `test/e2e/frame-budget.ts` без смены бюджетов, ожиданий и
+  timeout-ов.
+- Без него: следующий красный run снова покажет только паузы, без мест аллокаций и без памяти машины.
+- Требование: [Итог](../issues/229-library-длинные-кадры-gc-при-прокрутке.md#итог)
+- Риски и пробелы test-ов: выборка heap видит только аллокации JS; объекты Blink (DOM, картинки) в неё не попадают.
+  Выборка идёт только на retry и может сама немного нагрузить окно. Разбор строк проверен unit test-ами, запуск в
+  e2e — нет.
+
+## 8. Что сознательно не меняли
 
 - Логика `KEEP_MARGIN` в `src/renderer/results/Library.tsx`: e2e проверяет, что картинка остаётся при короткой прокрутке
   назад (`data-frames-kept`). Кэш окна решает повторную установку без изменения этой логики.
-- `test/e2e/`, бюджет кадров и timeout-ы.
+- Бюджет кадров, ожидания и timeout-ы `test/e2e/frame-budget.spec.ts`.
+- Код приложения в раунде 3: профиль не доказал причину пауз (см. «Итог» ticket-а).
 
-## 8. Как проверено
+## 9. Как проверено
 
 - До правки: 8 новых и изменённых test-ов красные в трёх файлах — exit 1. Раунд 2: test перезаписи снимка в
   `test/contract/results-list.test.ts` красный до правки `sources.ts` — exit 1.
-- `node scripts/vitest-electron.mjs` по 15 test-файлам затронутых модулей — exit 0, 446 test-ов.
-- `pnpm typecheck` — exit 0, `pnpm lint` — exit 0, gate fast — exit 0, `[gate] green (fast)`.
+- `node scripts/vitest-electron.mjs` по 15 test-файлам затронутых модулей — exit 0, 449 test-ов.
+- `pnpm typecheck` — exit 0, `pnpm lint` — exit 0; gate fast — exit 0, `[gate] green (fast)` на раунде 2.
 - Mutant-ы, все красные: копия с диска закреплена всегда; копия из commit-а не закреплена; повторный ответ копии
   из commit-а без кэша; обработчик без метки; плитка без версии; опрос без `filesMoved`; чтение из папки не запоминает
-  файлы.
+  файлы; места аллокаций без суммы; память процессов без суммы по виду.
 
 ## Проверить себя
 
