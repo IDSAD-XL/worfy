@@ -31,6 +31,15 @@ const BUTTON_PROBES = [
   '<button type="button" class="w-button w-button--primary" aria-disabled="true" title="Read-only: a Linked machine" data-testid="probe-button-inactive">Save</button>',
 ].join('')
 
+/**
+ * The two shapes of hover of tokens.css (worfy-polish ticket 221): a block — the tiles of Results, the tabs of the
+ * Project panel — and a text link — «Open Ticket», «View all», «← Work».
+ */
+const SHAPE_PROBES = [
+  '<button type="button" class="w-hover-block" data-testid="probe-block">A tile</button>',
+  '<button type="button" class="w-link" data-testid="probe-link">Open Ticket</button>',
+].join('')
+
 /** What a click can act on; the same list as the control rules of tokens.css. */
 const CONTROLS = [
   'button',
@@ -260,7 +269,7 @@ for (const scheme of ['light', 'dark'] as const) {
       holder.style.cssText = 'position: fixed; left: 360px; top: 120px; z-index: 100000; display: flex; gap: 8px; padding: 8px; background: var(--surface)'
       holder.innerHTML = '<button type="button" class="w-action" disabled data-testid="probe-action">Up</button><label data-testid="probe-label"><input type="checkbox" disabled> Available to Autopilot</label>' + buttons
       probe.body.append(holder)
-    }, BUTTON_PROBES)
+    }, BUTTON_PROBES + SHAPE_PROBES)
     await expectInactive(window, window.getByTestId('probe-action'), 'a disabled .w-action button')
     await expectInactive(window, window.getByTestId('probe-label'), 'the label of a disabled checkbox')
     // The variants of Button (theme/Button.tsx, worfy-ui-kit ticket 15): each one a control with the
@@ -281,6 +290,30 @@ for (const scheme of ['light', 'dark'] as const) {
       return `${style.outlineStyle} ${style.outlineWidth}`
     })
     expect(buttonRing, 'the keyboard focus ring of the primary Button').toBe('solid 2px')
+    // A block: the veil inside a rounded box with room around the text, like the rows of In work.
+    const block = window.getByTestId('probe-block')
+    await expectControl(window, block, 'a block')
+    expect(await block.evaluate((element) => {
+      const style = (globalThis as unknown as PageGlobals).getComputedStyle(element as PageElement)
+      return `${style.borderTopLeftRadius} ${style.paddingTop} ${style.paddingLeft}`
+    }), 'the radius and the room of a block').toBe('6px 6px 8px')
+    // A text link: the pointer, an underline under it and no veil; keyboard focus underlines it and draws the ring.
+    const link = window.getByTestId('probe-link')
+    expect(await cursorOf(link), 'a link: cursor').toBe('pointer')
+    const linkHover = await hovered(window, link)
+    expect(linkHover.away.split(' | ')[5], 'a link at rest').toBe('none')
+    expect(linkHover.over.split(' | ')[5], 'a link under the pointer: underlined').toBe('underline')
+    expect(veilOf(linkHover.over), `a link under the pointer: no veil (${linkHover.over})`).toBeNull()
+    await block.focus()
+    await window.keyboard.press('Tab')
+    await expect(link).toBeFocused()
+    const linkFocus = await link.evaluate((element) => {
+      const focused = element as PageElement
+      if (!focused.matches(':focus-visible')) return 'no keyboard focus'
+      const style = (globalThis as unknown as PageGlobals).getComputedStyle(focused)
+      return `${style.outlineStyle} ${style.outlineWidth} ${style.textDecorationLine}`
+    })
+    expect(linkFocus, 'the keyboard focus of a link: the ring and the underline').toBe('solid 2px underline')
     await window.evaluate(() => (globalThis as unknown as { document: { querySelector: (selector: string) => { parentElement: { remove: () => void } } | null } }).document.querySelector('[data-testid="probe-action"]')?.parentElement.remove())
 
     // The selection toolbar of a selected Note: its buttons, and its own ground that is not one.

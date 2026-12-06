@@ -368,6 +368,8 @@ describe('Answer to a Ticket of Waits for you', () => {
     const mark = screen.getByTestId('ticket-answer-sent')
     expect(mark.getAttribute('data-state')).toBe('not-recorded')
     expect(mark.textContent).toContain('Not recorded yet')
+    // The actions of Needs you are text links (worfy-polish ticket 221).
+    expect(within(mark).getByRole('button', { name: 'Send again' }).classList.contains('w-link')).toBe(true)
     await click(within(mark).getByRole('button', { name: 'Send again' }))
     await answer('Again: the data folder.')
     expect(sent('agent.send')).toHaveLength(2)

@@ -341,6 +341,20 @@ describe('Results in the Project panel', () => {
     expect(buttons[0]!.querySelector('time')!.getAttribute('dateTime')).toBe(at(3 * HOUR))
   })
 
+  // worfy-polish ticket 221: the shapes of hover in theme/tokens.css. A tile, a tab — a block with room and a radius; View
+  // all, the line of Code stories, Open on Canvas and «← Work» — text links that underline.
+  it('tiles and tabs hover as rounded blocks; View all, Code stories, Open on Canvas and «← Work» are text links', async () => {
+    await mount([card('c1', HOUR), story('stories/s.json', 2 * HOUR)])
+    for (const tile of tiles()) expect(tile.classList.contains('w-hover-block'), tile.getAttribute('aria-label') ?? '').toBe(true)
+    for (const tab of screen.getAllByRole('tab')) expect(tab.classList.contains('w-hover-block'), tab.textContent ?? '').toBe(true)
+    expect(screen.getByRole('button', { name: 'View all' }).classList.contains('w-link')).toBe(true)
+    expect(screen.getByTestId('results-stories').classList.contains('w-link')).toBe(true)
+    fireEvent.click(tiles()[0]!)
+    const detail = screen.getByTestId('project-panel-detail')
+    expect(within(detail).getByRole('button', { name: 'Open on Canvas' }).classList.contains('w-link')).toBe(true)
+    expect(within(detail).getByRole('button', { name: 'Back to Work' }).classList.contains('w-link')).toBe(true)
+  })
+
   it('leaves the list with results.close when it goes', async () => {
     await mount([card('c1', HOUR)])
     cleanup()

@@ -119,10 +119,11 @@
   color: var(--text-secondary);
 }
 
+/* No gap: the room of each tile (.w-hover-block) keeps the frames 16 px apart. */
 .w-library__tiles {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: var(--space-3);
+  gap: 0;
   margin: 0;
   padding: 0;
   list-style: none;
@@ -186,10 +187,7 @@
   align-self: flex-start;
 }
 
+/* «← Library» is a text link (.w-link). */
 .w-library__back {
-  padding: 0;
-  border: 0;
-  background: none;
   color: var(--text-secondary);
-  font: inherit;
 }

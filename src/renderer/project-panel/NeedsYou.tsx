@@ -153,7 +153,7 @@ export function TicketAnswer({ projectId, ask, orchestrator, actions, revision }
           ) : (
             <>
               <span>Not recorded yet: the Ticket did not change in 24 hours.</span>
-              <button type="button" className="w-needs-you__action" onClick={() => setAgain(true)}>
+              <button type="button" className="w-link w-needs-you__action" onClick={() => setAgain(true)}>
                 Send again
               </button>
             </>
@@ -181,14 +181,14 @@ export function TicketAnswer({ projectId, ask, orchestrator, actions, revision }
             </p>
           ) : null}
           <div className="w-needs-you__actions">
-            <button type="button" className="w-needs-you__action w-needs-you__action--primary" data-testid="ticket-answer-send" disabled={readOnly === null && (sending || words.trim() === '')} {...writeAction(readOnly, () => void send())}>
+            <button type="button" className="w-link w-needs-you__action w-needs-you__action--primary" data-testid="ticket-answer-send" disabled={readOnly === null && (sending || words.trim() === '')} {...writeAction(readOnly, () => void send())}>
               Send
             </button>
           </div>
         </>
       )}
       <div className="w-needs-you__actions">
-        <button type="button" className="w-needs-you__action" onClick={() => actions.openTicket(target)}>
+        <button type="button" className="w-link w-needs-you__action" onClick={() => actions.openTicket(target)}>
           Open Ticket
         </button>
       </div>
@@ -214,7 +214,7 @@ function AskBody({ projectId, ask, orchestrator, actions, go, revision }: { proj
       <p className="w-needs-you__text">{ask.text}</p>
       {go !== null ? (
         <div className="w-needs-you__actions">
-          <button type="button" className="w-needs-you__action" onClick={go}>
+          <button type="button" className="w-link w-needs-you__action" onClick={go}>
             Open
           </button>
         </div>

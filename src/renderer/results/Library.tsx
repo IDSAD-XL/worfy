@@ -74,7 +74,7 @@ function LibraryTile({ projectId, tile, now, onOpen }: { projectId: string; tile
     <button
       ref={ref}
       type="button"
-      className="w-results__tile"
+      className="w-hover-block w-results__tile"
       aria-label={origin === '' ? tileLabel(tile, now) : `${tileLabel(tile, now)}, ${origin}`}
       title={result.title}
       data-testid="library-tile"
@@ -180,7 +180,7 @@ export function LibraryView({ projectId, results, now, initialFilter, actions, e
       </div>
       {detail !== null ? (
         <div className="w-library__body">
-          <button type="button" className="w-library__back" onClick={() => setDetail(null)}>
+          <button type="button" className="w-link w-library__back" onClick={() => setDetail(null)}>
             ← Library
           </button>
           <h3 className="w-library__day-title">{detail.title}</h3>

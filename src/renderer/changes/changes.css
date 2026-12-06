@@ -232,6 +232,7 @@
   box-sizing: border-box;
   padding: 0 var(--space-2) 0 var(--space-3);
   border: 0;
+  border-radius: var(--radius-button);
   background: transparent;
   color: var(--text);
   font: inherit;
@@ -360,6 +361,8 @@
   width: 16px;
   padding: 0;
   border: 0;
+  /* Rounded: the hover veil of a control fills the box. */
+  border-radius: var(--radius-chip);
   background: none;
   color: var(--text-muted);
   font: inherit;
@@ -382,17 +385,7 @@
   box-sizing: border-box;
   color: var(--text-secondary);
 }
-.w-changes__link {
-  padding: 0;
-  border: 0;
-  background: none;
-  color: var(--accent);
-  font: inherit;
-  cursor: pointer;
-}
-.w-changes__link:hover {
-  text-decoration: underline;
-}
+/* The links of the Changes view and of PR review are text links (.w-link); the class names them for tests. */
 .w-changes__hunk-head {
   height: 22px;
   box-sizing: border-box;

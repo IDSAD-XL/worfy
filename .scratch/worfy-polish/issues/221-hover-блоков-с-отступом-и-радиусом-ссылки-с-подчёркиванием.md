@@ -1,7 +1,8 @@
 # 221 — Hover: у блоков отступ и радиус, у текстовых ссылок подчёркивание
 
 Type: task
-Status: open
+Status: claimed 2026-12-06T11:58Z
+Branch: worfy-polish/221
 Blocked by: —
 Source: владелец 2026-12-06, Work panel screenshots
 
@@ -82,3 +83,70 @@ Source: владелец 2026-12-06, Work panel screenshots
 подчёркивание, без прямоугольника фона.
 
 ## Итог
+
+Два общих стиля hover заведены в `src/renderer/theme/tokens.css` рядом с правилами controls:
+
+- `.w-hover-block` (`tokens.css:429`) — `padding: 6px 8px` и `border-radius: var(--radius-button)`, как у строк In work;
+  модификатор `.w-hover-block--flush` (`tokens.css:433`) возвращает отступ отрицательным `margin`, где раскладка не
+  должна сдвинуться. Вуаль даёт прежнее общее правило controls.
+- `.w-link` (`tokens.css:436`, hover и фокус — `:445`) — сброс кнопки в текст (padding 0, без рамки и фона, цвет
+  `--accent`), на hover и на фокусе клавиатуры — подчёркивание и `box-shadow: none`; кольцо фокуса — общее, своё не
+  задано. Цвет и размер компонент задаёт сам.
+
+Выбор там, где тикет молчит:
+
+- Вкладки панели — `.w-hover-block` для радиуса, но свой отступ (`0 7px`, высота 30 px) оставлен: правило вкладки
+  специфичнее класса. Линия под выбранной вкладкой перенесена из `border-bottom` в `::after`
+  (`project-panel.css:88`): с радиусом граница загибалась бы на концах.
+- Плитки Results и Library — с отступом блока (без `--flush`), а `gap` сетки снят до 0 (`project-panel.css:614`,
+  `library.css:123`): рамки стоят в 16 px друг от друга, hover соседних плиток смыкаются, как строки In work. С
+  `--flush` отрицательные поля плиток налезали бы друг на друга в 8-пиксельном зазоре. Картинка плитки стала уже на
+  16 px.
+- Мелкие кнопки фиксированной ширины (стрелки раскрытия, ручка перетаскивания, полоса глав Code story, края Story view)
+  — только радиус, без отступа: отступ сломал бы их ширину.
+- Заголовок записи памяти Claude и кнопка черновика Product Session — блоки с `--flush` и `width: calc(100% + 16px)`:
+  текст стоит на прежнем месте.
+- Строки списков с полосой выбора слева (Acceptance, PR inbox) и дорожки таймлайнов (Flight Recorder, Work track)
+  оставлены прямоугольными — исключения в test-е с причиной.
+
+Исправленные места (было → стало):
+
+| Место | Было | Стало |
+| --- | --- | --- |
+| `project-panel/project-panel.css:73` вкладки панели | вуаль прямоугольником, линия выбора — `border-bottom` | `.w-hover-block` (радиус), линия — `::after` (`:88`) |
+| `project-panel/project-panel.css:215` «← Work», «← Back» | padding 0, вуаль | `.w-link` |
+| `project-panel/project-panel.css:332` «Open Session», «Open in the Orchestrator», «Open Ticket», «Open on Canvas», «Pin», «Unpin», Card в выборе «+», «Plan your first epic →», «N more in Pipeline» | padding 0, вуаль | `.w-link` |
+| `project-panel/project-panel.css:548` действия Needs you и Resume (`NeedsYou.tsx`, `ResumeAsk.tsx`) | padding 0, вуаль | `.w-link` |
+| `project-panel/project-panel.css:601` «View all», «N Code stories since yesterday →» | padding 0, вуаль | `.w-link` |
+| `project-panel/project-panel.css:624` плитки Results (с «Preview on the other Machine») | padding 0, вуаль на рамке и подписи без радиуса | `.w-hover-block`, `gap` сетки 0 (`:614`) |
+| `results/library.css:123`, `Library.tsx` плитки Library | то же | `.w-hover-block`, `gap` 0 |
+| `results/library.css:191` «← Library» | padding 0, вуаль | `.w-link` |
+| `assistant/assistant.css:387` «Show» / «Hide» скрытых советов | padding 0, вуаль | `.w-link` |
+| `autopilot/autopilot-modal.css:129` «change in Modes» | padding 0, вуаль | `.w-link` |
+| `autopilot/autopilot-modal.css:211` ручка очереди | вуаль без радиуса | `border-radius: var(--radius-chip)` |
+| `canvas/overlays/first-epic.css:3` подпись первого Epic-а | padding 0, вуаль | `.w-link` |
+| `changes/changes.css:226` строки дерева файлов | hover-фон без радиуса | `border-radius: var(--radius-button)` |
+| `changes/changes.css:359` стрелка раскрытия файла | вуаль без радиуса | `border-radius: var(--radius-chip)` |
+| `changes/changes.css:388` ссылки Changes и PR review (`DiffPane.tsx`, `Tray.tsx`, `LineComment.tsx`, `DraftComment.tsx`, `review-comments.tsx`) | padding 0, вуаль | `.w-link` |
+| `claude-memory/claude-memory.css:115` заголовок записи | padding 0, вуаль впритык | `.w-hover-block .w-hover-block--flush` |
+| `claude-memory/claude-memory.css:141` ссылка на Session | padding 0, вуаль | `.w-link` |
+| `flight-recorder/flight-recorder.css:222`, `:689` ссылки | padding 0, вуаль | `.w-link` |
+| `flight-recorder/flight-recorder.css:342` стрелка раскрытия | вуаль без радиуса | `border-radius: var(--radius-chip)` |
+| `product/mind-map.css:359` «Legend», `:529` ссылки карточки | padding 0, вуаль | `.w-link` |
+| `session/session.css:727` черновик Product Session | padding 0, вуаль впритык | `.w-hover-block .w-hover-block--flush` |
+| `session/session.css:1664` ссылки notice («Open Health check», «Copy details») | padding 0, вуаль | `.w-link` |
+| `stories/stories.css:47` глава в полосе, `:190` края Story view | вуаль без радиуса | `border-radius: var(--radius-button)` |
+| `work-track/work-track.css:270` ссылка Limits | padding 0, вуаль | `.w-link` |
+| `work-track/work-track.css:431` стрелка дорожки | вуаль без радиуса | `border-radius: var(--radius-chip)` |
+
+Пункт 4 дёшев: `test/unit/hover-shape.test.ts` читает CSS renderer-а и перечисляет правила `:hover` с фоном или
+`box-shadow` у элемента без радиуса и кнопки, сброшенные в голый текст (`padding: 0` и фон `none`) без радиуса;
+исключения — два списка в test-е с причиной у каждого, и test требует, чтобы каждое исключение ещё совпадало с
+правилом. `test/e2e/controls.spec.ts` получил пробы блока (вуаль, радиус 6 px, отступ 6/8 px) и ссылки (подчёркивание
+на hover и на фокусе клавиатуры, нет вуали, кольцо 2 px) в обеих темах; локально e2e не запускался — его гоняет CI.
+
+Снимки до и после — `../evidence/221-before-dark.png`, `../evidence/221-after-dark.png` (и светлая тема:
+`../evidence/221-before-light.png`, `../evidence/221-after-light.png`). Это не живое приложение: разметка панели Work
+с классами компонентов и настоящими `tokens.css`, `primitives.css`, `project-panel.css` (до — из `origin/main`) в
+headless Chromium Playwright, `colorScheme: 'dark'`; hover на плитке, вкладке «Context» и «Open Ticket» поставлен через
+CDP `CSS.forcePseudoState` — по одной панели на каждый.

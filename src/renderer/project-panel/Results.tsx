@@ -37,7 +37,7 @@ export interface ResultsListProps extends Omit<OpenResultContext, 'showOverlay'>
 function ResultTileButton({ projectId, tile, now, onOpen }: { projectId: string; tile: ResultTile; now: number; onOpen: () => void }) {
   const { result, more } = tile
   return (
-    <button type="button" className="w-results__tile" aria-label={tileLabel(tile, now)} title={result.title} data-testid="result-tile" data-result={result.id} data-kind={result.kind} onClick={onOpen}>
+    <button type="button" className="w-hover-block w-results__tile" aria-label={tileLabel(tile, now)} title={result.title} data-testid="result-tile" data-result={result.id} data-kind={result.kind} onClick={onOpen}>
       <span className="w-results__frame">
         <ResultPicture key={pictureKey(result)} projectId={projectId} result={result} />
         {more === 0 ? null : (
@@ -70,7 +70,7 @@ export function ResultsList({ results, needYou, ...context }: ResultsListProps) 
         <h2 id="results-heading" className="w-in-work__heading">
           Results
         </h2>
-        <button type="button" className="w-results__all" onClick={() => openLibrary(projectId)}>
+        <button type="button" className="w-link w-results__all" onClick={() => openLibrary(projectId)}>
           View all
         </button>
       </div>
@@ -84,7 +84,7 @@ export function ResultsList({ results, needYou, ...context }: ResultsListProps) 
         </ul>
       )}
       {stories === 0 ? null : (
-        <button type="button" className="w-results__stories" data-testid="results-stories" onClick={() => openLibrary(projectId, 'stories')}>
+        <button type="button" className="w-link w-results__stories" data-testid="results-stories" onClick={() => openLibrary(projectId, 'stories')}>
           {stories} {stories === 1 ? 'Code story' : 'Code stories'} since yesterday →
         </button>
       )}

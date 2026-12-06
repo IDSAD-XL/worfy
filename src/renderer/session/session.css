@@ -723,12 +723,13 @@
   font-size: var(--text-12);
 }
 
+/* A block (.w-hover-block, flush: the text stays where it was). */
 .w-product__draft-button {
   display: flex;
   flex-direction: column;
   align-items: flex-start;
-  width: 100%;
-  padding: 0;
+  width: calc(100% + 16px);
+  box-sizing: border-box;
   border: 0;
   background: transparent;
   color: inherit;
@@ -1659,20 +1660,7 @@
   overflow-wrap: anywhere;
 }
 
-/* The link under a notice of worfy's own: "Open Health check" (worfy-auth-check ticket 08). */
-.w-tr__notice-link {
-  padding: 0;
-  border: 0;
-  background: none;
-  color: var(--accent);
-  font: inherit;
-  cursor: pointer;
-}
-
-.w-tr__notice-link:hover {
-  text-decoration: underline;
-}
-
+/* The link under a notice of worfy's own: "Open Health check" (worfy-auth-check ticket 08), a text link (.w-link). */
 .w-tr__notice-link:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 1px;

@@ -152,7 +152,7 @@ function EcoHint({ projectId }: { projectId: string }) {
   return (
     <p className="w-fr-limits__hint" data-testid="run-history-limits-eco">
       {ECO_HINT}{' '}
-      <button type="button" className="w-fr-limits__link" onClick={() => openOrchestratorModes(projectId)}>
+      <button type="button" className="w-link w-fr-limits__link" onClick={() => openOrchestratorModes(projectId)}>
         Modes
       </button>
       .
@@ -185,7 +185,7 @@ function Rework({ ledger, view }: { ledger: LedgerView; view: RunView }) {
             <b>{ticket}</b>
             {share !== null ? ` ${approxShare(share)}` : ''}
             {attempts.map((span) => (
-              <button key={span.id} type="button" className="w-fr-limits__link" title={span.name} onClick={() => revealSpan(span.id)}>
+              <button key={span.id} type="button" className="w-link w-fr-limits__link" title={span.name} onClick={() => revealSpan(span.id)}>
                 #{span.attempt}
               </button>
             ))}

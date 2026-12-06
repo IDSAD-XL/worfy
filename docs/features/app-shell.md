@@ -892,6 +892,9 @@ Terminal included.
   minimap. A Subagent has the colour of its Session, as an outline only. These colours are never status text.
 - A control a click acts on shows the pointer cursor, a veil under the pointer and the accent ring on keyboard focus. An
   inactive control shows none of them and has the "not allowed" cursor.
+- A block a click acts on (a tile of Results, a tab of the Project panel, a row of In work) shows the veil inside a
+  rounded box with room around its content. A text link («Open Ticket», «View all», «← Work») shows no veil: under the
+  pointer and on keyboard focus it is underlined, and keyboard focus draws the same accent ring.
 
 #### macOS
 
