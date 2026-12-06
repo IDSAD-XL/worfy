@@ -2,10 +2,13 @@
 # The Harness without the app: what the CI job harness-standalone of the repository runs on Linux,
 # macOS and Windows (Git Bash).
 #
-#   bash check.sh <harness folder> <work folder>
+#   bash check.sh <marketplace folder> <work folder>
 #
+# <marketplace folder> holds .claude-plugin/marketplace.json of the marketplace worfy-harness: the root
+# of the repository, whose manifest points the plugin worfy at harness/ (the GitHub channel; what the
+# CI job passes), or harness/ itself, the app's local marketplace.
 # In a fresh Claude Code folder (HOME and CLAUDE_CONFIG_DIR inside <work folder>, which must not hold
-# home/ yet) it installs the plugin from <harness folder> with `claude plugin marketplace add` and
+# home/ yet) it installs the plugin through that manifest with `claude plugin marketplace add` and
 # `claude plugin install worfy@worfy-harness`, then works only with the installed copy: it connects the
 # practice project next to this file (project/, copied to <work folder>/project and committed) with
 # `project-connect --no-qmd` and the draft draft.json, no question asked; runs `gate.mjs fast` in it,
@@ -23,9 +26,10 @@ step() { printf '\n== %s\n' "$*"; }
 # The spelling node and git print: C:/… in Git Bash on Windows (pwd -W), the real path elsewhere.
 node_dir() { (cd "$1" && { pwd -W 2>/dev/null || pwd -P; }); }
 
-[ "$#" -eq 2 ] || fail "usage: bash check.sh <harness folder> <work folder>"
+[ "$#" -eq 2 ] || fail "usage: bash check.sh <marketplace folder> <work folder>"
 HERE="$(node_dir "$(dirname "$0")")" || fail "cannot read the folder of check.sh"
-SOURCE="$(node_dir "$1")" || fail "no harness folder $1"
+SOURCE="$(node_dir "$1")" || fail "no marketplace folder $1"
+[ -f "$SOURCE/.claude-plugin/marketplace.json" ] || fail "$1 holds no .claude-plugin/marketplace.json: not a marketplace folder"
 mkdir -p "$2" || fail "cannot create the work folder $2"
 WORK="$(node_dir "$2")" || fail "cannot read the work folder $2"
 CLAUDE="${CLAUDE:-claude}"
@@ -44,7 +48,7 @@ export DISABLE_AUTOUPDATER=1 CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1
 export GIT_AUTHOR_NAME="${GIT_AUTHOR_NAME:-Harness Standalone}" GIT_AUTHOR_EMAIL="${GIT_AUTHOR_EMAIL:-harness-standalone@example.invalid}"
 export GIT_COMMITTER_NAME="${GIT_COMMITTER_NAME:-Harness Standalone}" GIT_COMMITTER_EMAIL="${GIT_COMMITTER_EMAIL:-harness-standalone@example.invalid}"
 
-step "install the plugin from $SOURCE into $CLAUDE_CONFIG_DIR"
+step "install the plugin through the marketplace of $SOURCE into $CLAUDE_CONFIG_DIR"
 "$CLAUDE" plugin marketplace add "$SOURCE" || fail "claude plugin marketplace add failed"
 "$CLAUDE" plugin install worfy@worfy-harness || fail "claude plugin install worfy@worfy-harness failed"
 # The installed copy must lie inside the fresh Claude Code folder: an entry pointing back at the
