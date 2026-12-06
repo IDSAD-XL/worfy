@@ -33,6 +33,7 @@ import {
   NOISE_WINDOWS,
   noisePng,
   onTimeMs,
+  pressureOnMac,
   PROFILE_SAMPLE_US,
   profilesAttempt,
   RECORDED_FRAME_NOISE,
@@ -500,9 +501,10 @@ test('renderer frames while a Session streams on the heavy-user fixture: p95, p9
     // of the whole list would land in the measured frames (frame-budget.ts, wheelToEnds).
     let wheeled = { down: 0, up: 0 }
     // What the part allocates (worfy-polish ticket 229; frame-budget.ts, heapLine): the memory of each process before and
-    // after it, read in main, and on a retry the window's heap allocations sampled over its DevTools session. Neither is
-    // a check, and neither is a Playwright page action inside the measure.
-    console.info(memoryLine('before library', await app.evaluate(memoryInMain)))
+    // after it, read in main, with the swap and the memory pressure of the machine (pressureOnMac), and on a retry the
+    // window's heap allocations sampled over its DevTools session. None is a check, nor a Playwright page action inside
+    // the measure.
+    console.info(memoryLine('before library', await app.evaluate(memoryInMain), pressureOnMac()))
     const sampling = profilesAttempt(test.info().retry)
       ? await cdp.session
           .send('HeapProfiler.enable')
@@ -531,7 +533,7 @@ test('renderer frames while a Session streams on the heavy-user fixture: p95, p9
         console.info(heapLine('library', heap))
       }
     }
-    console.info(memoryLine('after library', await app.evaluate(memoryInMain)))
+    console.info(memoryLine('after library', await app.evaluate(memoryInMain), pressureOnMac()))
     console.info(`[frames] library: wheeled ${wheeled.down} steps down and ${wheeled.up} up, ${WHEEL_STEP_PX} px every ${WHEEL_EVERY_MS} ms`)
     console.info(`[frames] library: ${await library.locator('img').count()} pictures and ${await library.locator('video').count()} clips in the DOM after the scroll`)
     // A short scroll back keeps the pictures near the view (KEEP_MARGIN of Library.tsx, against the list that scrolls):

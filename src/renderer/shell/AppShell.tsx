@@ -11,7 +11,7 @@ import { GuideHost } from '../guide/GuideHost'
 import { MachineDialogs } from '../machines/MachineDialogs'
 import { PullRequestsView } from '../pr-inbox/PrInboxView'
 import { LibraryHost } from '../results/Library'
-import { useLibraryMenu } from '../results/library-store'
+import { useLibrary, useLibraryMenu } from '../results/library-store'
 import { SchedulesWithEditor } from '../schedules/ScheduleEditor'
 import { useInterfaceScale } from '../settings/interface-scale'
 import { useAppSettings } from '../settings/useAppSettings'
@@ -116,6 +116,10 @@ export function AppShell({ project, canvas, session, pipeline, history, view: co
   useEffect(() => { return followSidebarCommand(() => latestToggle.current()) }, [])
   // View ▸ Library (⇧⌘L, Ctrl+Shift+L): Library of the Project this window shows.
   useLibraryMenu(project?.id)
+  // While Library covers the window, the views under it are not drawn (worfy-polish ticket 229; shell.css): the
+  // Canvas of a large Project keeps no paint, raster or layout work going under the layer. They stay mounted, so
+  // the React Flow instance and the terminals keep their state; Library closed, they are drawn again as they were.
+  const covered = useLibrary((state) => state.open !== null)
   // The strips under the window buttons keep their size in pixels of the window at any interface scale.
   useInterfaceScale()
   // The width the person dragged the sidebar's edge to, kept while the sidebar is hidden too (sidebar-width.ts).
@@ -137,7 +141,7 @@ export function AppShell({ project, canvas, session, pipeline, history, view: co
             view, next to the sidebar. */}
         <div ref={setFocusSlot} className="w-shell__main">
           <Toolbar project={project} view={view} onViewChange={setView} sidebarVisible={sidebarVisible} onToggleSidebar={toggleSidebar} layout={views.layout} />
-          <main className={`w-shell__content w-shell__content--${view}`} aria-label={areaOf(view)}>
+          <main className={`w-shell__content w-shell__content--${view}`} aria-label={areaOf(view)} data-covered={covered ? 'library' : undefined}>
             {/* Both views stay mounted and the inactive one is only hidden: switching must not
                 destroy what a view keeps in memory (the React Flow instance, xterm terminals). A throw
                 inside one view stays in it: the sidebar and the toolbar keep working (worfy-polish 163). */}

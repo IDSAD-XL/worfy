@@ -498,7 +498,8 @@ stays, and so does the line of Code stories. Under the tiles, "N Code stories si
 from the start of yesterday, and is gone when there are none. "View all" opens the Library with every kind; the line
 opens it on Code stories only; the Command palette's "Library" and View ▸ Library of the app menu (⇧⌘L, Ctrl+Shift+L on
 Windows) open it from any view, the Canvas too. The Library is a
-layer over the window, Esc closes it: the Results by day, the tiles of a day on top and its Code stories as rows under
+layer over the window, Esc closes it; while it is open the view under it is not drawn, so its dimmed backdrop shows an
+empty window, and the view comes back as it was when the Library closes. It holds the Results by day, the tiles of a day on top and its Code stories as rows under
 them (title, PR, Ticket); a filter (All, Cards, Prototypes, Screenshots — clips too —, Code stories) and a search by
 title, Ticket, PR, Session and a prototype's topic; each Result says its Ticket, PR and Session. It shows the 300 newest first, and "Show
 older" adds the next 300; a tile loads its picture only once it is near the view of the list, and drops it again once
