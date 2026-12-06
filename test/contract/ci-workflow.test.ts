@@ -455,8 +455,22 @@ describe('ci.yml: every pull request and every push to main, one check for the m
     expect(runs('harness-standalone')).toEqual([
       `node -e "require('fs').appendFileSync(process.env.GITHUB_OUTPUT, 'version=' + require('./package.json').dependencies['@anthropic-ai/claude-agent-sdk'] + '\\n')"`,
       '|',
+      '|',
       'bash harness/bin/tests/fixtures/standalone-project/check.sh harness "$WORK"',
     ])
+    // machine-check (worfy-harness-standalone ticket 07) with the runner's tools and that Claude Code on
+    // the PATH, before the plugin is installed. A runner has no gh sign-in, so the step wants exit 1
+    // with the gh sign-in as the one failed row and no row that could not be checked.
+    const names = standalone.filter((line) => line.startsWith('      - name: ')).map((line) => line.replace('      - name: ', ''))
+    expect(names.indexOf('Check the machine with machine-check')).toBe(names.indexOf('Install the Claude Code of that Agent SDK') + 1)
+    const machine = under(standalone, '      - name: Check the machine with machine-check')
+    expect(machine).toContain('          CLAUDE_BIN: ${{ runner.temp }}/claude-code/node_modules/.bin')
+    expect(machine).toContain('          OUT: ${{ runner.temp }}/machine-check.txt')
+    expect(machine).toContain('          PATH="$bin:$PATH" node harness/bin/machine-check >"$OUT" || code=$?')
+    expect(machine).toContain('          [ "$code" = 1 ] || { echo "machine-check exited $code, not 1"; exit 1; }')
+    expect(machine).toContain(`          [ "$(grep -c '^fail ' "$OUT")" = 1 ] || { echo "a row other than the gh sign-in failed"; exit 1; }`)
+    expect(machine).toContain(`          grep -qxF 'fail    GitHub accounts: not signed in to any GitHub host' "$OUT" || { echo "the failed row is not the gh sign-in"; exit 1; }`)
+    expect(machine).toContain(`          if grep -q '^unknown ' "$OUT"; then echo "a row could not be checked"; exit 1; fi`)
     // The Claude Code that the Agent SDK of package.json carries (its claudeCodeVersion), so the job
     // installs the plugin with the Claude Code the app runs; the pin must be one exact version.
     const sdk = (JSON.parse(readFileSync(join(REPO, 'package.json'), 'utf8')) as { dependencies: Record<string, string> }).dependencies['@anthropic-ai/claude-agent-sdk']
