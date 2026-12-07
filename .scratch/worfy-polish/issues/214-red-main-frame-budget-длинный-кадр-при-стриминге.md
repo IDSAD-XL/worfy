@@ -1,7 +1,9 @@
 # 214 — Красный `main`: e2e бюджета кадров при стриминге Session ловит одиночный кадр 200–700 ms
 
 Type: bug
-Status: done 2026-12-07T01:35Z
+Status: blocked 2026-12-07T01:41Z
+Blocked reason: item 2 open: #2763 adds a retry-only Chromium trace; the next red frame-budget retry prints pipeline stage / off-CPU / BeginFrame gap numbers that name the wait
+Waits: agent
 PR: #2763
 Branch: worfy-polish/214
 Blocked by: —
