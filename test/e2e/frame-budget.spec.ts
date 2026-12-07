@@ -1,7 +1,7 @@
 import { spawn, type ChildProcess } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { appendFileSync, chmodSync, copyFileSync, linkSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, utimesSync, writeFileSync } from 'node:fs'
-import { readFile, rm } from 'node:fs/promises'
+import { readFile, rm, stat } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { basename, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -52,9 +52,10 @@ import {
   startProfileAt,
   stopMountsInWindow,
   streamingScript,
-  TRACE_CATEGORIES,
   TRACE_MARK,
+  traceConfig,
   traceEventsOf,
+  traceReadRefusal,
   waitInWindow,
   watchCpuInMain,
   watchInWindow,
@@ -230,7 +231,7 @@ interface TraceTaken {
  */
 async function traceApp(app: ElectronApplication, cdp: WindowCdp, part: string, file: string): Promise<(() => Promise<TraceTaken | null>) | null> {
   try {
-    await app.evaluate(({ contentTracing }, categories) => contentTracing.startRecording({ included_categories: categories, recording_mode: 'record-until-full' }), [...TRACE_CATEGORIES])
+    await app.evaluate(({ contentTracing }, config) => contentTracing.startRecording(config), traceConfig())
   } catch (error) {
     console.info(`[frames] trace of part ${part}: not recorded (${error instanceof Error ? error.message : String(error)})`)
     return null
@@ -247,10 +248,19 @@ async function traceApp(app: ElectronApplication, cdp: WindowCdp, part: string, 
   }
 }
 
-/** The trace of each part, read from its file; a file that cannot be read or parsed has no events, so its frames read n/a. */
+/**
+ * The trace of each part, read from its file; a file that cannot be read or parsed, or one over TRACE_READ_MAX_BYTES
+ * (traceReadRefusal), has no events, so its frames read n/a.
+ */
 async function tracesOf(taken: readonly TraceTaken[]): Promise<TraceSeen[]> {
   const seen: TraceSeen[] = []
   for (const { part, file, markAt } of taken) {
+    const refusal = traceReadRefusal(await stat(file).then(({ size }) => size, () => 0))
+    if (refusal !== null) {
+      console.info(`[frames] trace of part ${part}: ${basename(file)} in the test's output, ${refusal}`)
+      seen.push({ part, events: [], markAt })
+      continue
+    }
     const events = traceEventsOf(await readFile(file, 'utf8').catch(() => ''))
     console.info(`[frames] trace of part ${part}: ${basename(file)} in the test's output, ${events.length} events read`)
     seen.push({ part, events, markAt })

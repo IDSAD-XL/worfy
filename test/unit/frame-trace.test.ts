@@ -3,7 +3,7 @@
 // main were off the CPU inside their tasks, and the longest gap between BeginFrames; and the longest gap between the
 // samples of the renderer's CPU profile. The traces here are small hand-made ones in Chromium's JSON trace event format.
 import { describe, expect, it, vi } from 'vitest'
-import { markTraceInWindow, slowFrameLines, TRACE_CATEGORIES, TRACE_MARK, traceEventsOf, traceIn, type CpuProfile, type SlowFrame, type TraceEvent, type TraceSeen } from '../e2e/frame-budget'
+import { markTraceInWindow, slowFrameLines, TRACE_BUFFER_KB, TRACE_CATEGORIES, TRACE_MARK, TRACE_READ_MAX_BYTES, traceConfig, traceEventsOf, traceIn, traceReadRefusal, type CpuProfile, type SlowFrame, type TraceEvent, type TraceSeen } from '../e2e/frame-budget'
 
 const AT = Date.parse('2026-12-07T00:07:49.000Z')
 const frame: SlowFrame = { part: 'canvas', startAt: AT, endAt: AT + 300, ms: 300 }
@@ -21,7 +21,7 @@ const PIPELINE = 'cc,benchmark,disabled-by-default-devtools.timeline.frame'
 
 const thread = (pid: number, tid: number, name: string): TraceEvent => ({ name: 'thread_name', ph: 'M', ts: 0, pid, tid, args: { name } })
 const mark: TraceEvent = { name: TRACE_MARK, cat: 'blink.user_timing', ph: 'R', ts: MARK_TS, pid: RENDERER, tid: 1 }
-const slice = (ph: 'b' | 'e', name: string, at: number, id: string): TraceEvent => ({ name, cat: PIPELINE, ph, ts: ts(at), pid: GPU, tid: 7, id2: { local: id } })
+const slice = (ph: 'b' | 'e', name: string, at: number, id: string, pid = RENDERER): TraceEvent => ({ name, cat: PIPELINE, ph, ts: ts(at), pid, tid: 2, id2: { local: id } })
 const task = (pid: number, at: number, durMs: number, cpuMs?: number): TraceEvent => ({
   name: 'ThreadControllerImpl::RunTask',
   cat: 'toplevel',
@@ -52,6 +52,11 @@ const pipeline = [
   slice('e', 'SwapStartToSwapEnd', 250, '0x2'),
   slice('e', 'SubmitCompositorFrameToPresentationCompositorFrame', 260, '0x2'),
   slice('e', 'PipelineReporter', 260, '0x2'),
+  // A reporter of another process (main's own compositor) with a longer stage in the frame: not the window's frames.
+  slice('b', 'PipelineReporter', 0, '0x2', BROWSER),
+  slice('b', 'SubmitCompositorFrameToPresentationCompositorFrame', 0, '0x2', BROWSER),
+  slice('e', 'SubmitCompositorFrameToPresentationCompositorFrame', 290, '0x2', BROWSER),
+  slice('e', 'PipelineReporter', 290, '0x2', BROWSER),
 ]
 const tasks = [
   // The window's renderer: 10 ms off the CPU, a task inside it (already in its time), and half of a task of 100 ms off
@@ -75,7 +80,7 @@ describe('what the Chromium trace of a retry saw in a slow frame (traceIn)', () 
     expect(TRACE_CATEGORIES).toEqual(expect.arrayContaining(['toplevel', 'cc', 'gpu', 'viz', 'benchmark', 'graphics.pipeline', 'disabled-by-default-devtools.timeline.frame', 'blink.user_timing']))
   })
 
-  it('(a) names the longest stage of a PipelineReporter in the frame and the longest stage inside it; a stage outside the frame does not count', () => {
+  it('(a) names the longest stage of a PipelineReporter of the window’s renderer in the frame and the longest stage inside it; a stage outside the frame or of another process does not count', () => {
     expect(traceIn(frame, trace)).toMatch(/^trace: pipeline: longest stage SubmitCompositorFrameToPresentationCompositorFrame 240 ms \(inside it SwapStartToSwapEnd 200 ms\); /)
   })
 
@@ -87,8 +92,13 @@ describe('what the Chromium trace of a retry saw in a slow frame (traceIn)', () 
     expect(traceIn(frame, trace)).toMatch(/; longest gap between BeginFrames 164 ms$/)
   })
 
-  it('puts the trace on the epoch by the mark: the same trace a second later has nothing in the frame', () => {
-    expect(traceIn(frame, { ...trace, markAt: MARK_AT - 1000 })).toMatch(/^trace: pipeline: n\/a; off cpu in tasks of main threads: renderer 0 ms, gpu 0 ms, browser n\/a; longest gap between BeginFrames n\/a$/)
+  it('puts the trace on the epoch by the mark: a frame after the trace’s end (its buffer full) reads n/a, not 0 ms', () => {
+    expect(traceIn(frame, { ...trace, markAt: MARK_AT - 1000 })).toMatch(/^trace: pipeline: n\/a; off cpu in tasks of main threads: renderer n\/a, gpu n\/a, browser n\/a; longest gap between BeginFrames n\/a$/)
+  })
+
+  it('a frame between two tasks of a thread, inside the trace, reads 0 ms for it', () => {
+    // The renderer's tasks end at 100 and start again at 250; the GPU task runs to 200, 80 ms of it in the frame.
+    expect(traceIn({ ...frame, startAt: AT + 120, endAt: AT + 240, ms: 120 }, trace)).toContain('; off cpu in tasks of main threads: renderer 0 ms, gpu 80 ms, browser n/a; ')
   })
 
   it('reads n/a for each number its events are missing for, and never throws', () => {
@@ -140,6 +150,19 @@ describe('the events read from a trace file (traceEventsOf)', () => {
     for (const text of ['', 'not json', 'null', '5', '{"traceEvents": 5}', '{"traceEvents": [null, 1, {"name": "BeginFrame"}]}', '[{"name": "BeginFrame", "ph": "I", "ts": "1", "pid": 1, "tid": 1}]']) {
       expect(traceEventsOf(text), text).toEqual([])
     }
+  })
+
+  it('the trace records into a buffer of 32 MB, a third of Electron’s default, until it is full', () => {
+    expect(TRACE_BUFFER_KB).toBe(32_768)
+    expect(traceConfig()).toEqual({ included_categories: [...TRACE_CATEGORIES], recording_mode: 'record-until-full', trace_buffer_size_in_kb: TRACE_BUFFER_KB })
+  })
+
+  it('a trace file over 64 MB is not read, and the line says why', () => {
+    expect(TRACE_READ_MAX_BYTES).toBe(64 * 1024 * 1024)
+    expect(traceReadRefusal(0)).toBeNull()
+    expect(traceReadRefusal(TRACE_READ_MAX_BYTES)).toBeNull()
+    expect(traceReadRefusal(TRACE_READ_MAX_BYTES + 1)).toBe('not read: 64.0 MB, over the 64 MB the test reads')
+    expect(traceReadRefusal(100 * 1024 * 1024)).toBe('not read: 100.0 MB, over the 64 MB the test reads')
   })
 
   it('the window’s mark answers its epoch time: the time origin plus its start', () => {

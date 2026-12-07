@@ -330,6 +330,27 @@ export const TRACE_CATEGORIES: readonly string[] = ['toplevel', 'cc', 'gpu', 'vi
 /** The window's performance mark set as a part's trace starts: its trace time and its epoch time put the trace's clock on the epoch. */
 export const TRACE_MARK = 'worfy-frames-trace'
 
+/**
+ * The trace's buffer in KB, a third of Electron's default of 100 MB: the CI Mac runner has 57–92 MB of its 7 GB free
+ * (review of PR #2763, round 2). The trace records until the buffer is full; a frame after that reads n/a.
+ */
+export const TRACE_BUFFER_KB = 32_768
+
+/** The largest trace file the test reads and parses; a larger one is left unread in the test's output, so the test's own process does not run out of memory. */
+export const TRACE_READ_MAX_BYTES = 64 * 1024 * 1024
+
+/** The options of contentTracing.startRecording: TRACE_CATEGORIES into a buffer of TRACE_BUFFER_KB, until it is full. */
+export const traceConfig = (): { included_categories: string[]; recording_mode: 'record-until-full'; trace_buffer_size_in_kb: number } => ({
+  included_categories: [...TRACE_CATEGORIES],
+  recording_mode: 'record-until-full',
+  trace_buffer_size_in_kb: TRACE_BUFFER_KB,
+})
+
+/** Why a trace file of `bytes` is not read (over TRACE_READ_MAX_BYTES), or null when it is read. */
+export function traceReadRefusal(bytes: number): string | null {
+  return bytes > TRACE_READ_MAX_BYTES ? `not read: ${(bytes / 1024 / 1024).toFixed(1)} MB, over the ${TRACE_READ_MAX_BYTES / 1024 / 1024} MB the test reads` : null
+}
+
 /** An event of a Chromium trace file (the JSON trace event format): the fields read here. */
 export interface TraceEvent {
   name: string
@@ -397,6 +418,7 @@ interface TraceSlice {
   name: string
   startAt: number
   endAt: number
+  pid: number
   key: string
   depth: number
   root: string
@@ -420,16 +442,19 @@ function slicesOf(events: readonly TraceEvent[], toEpoch: (ts: number) => number
     if (event.name !== '') while (depth >= 0 && stack[depth]!.name !== event.name) depth--
     if (depth < 0) continue
     const begin = stack[depth]!
-    slices.push({ name: begin.name, startAt: toEpoch(begin.ts), endAt: toEpoch(event.ts), key, depth, root: stack[0]!.name })
+    slices.push({ name: begin.name, startAt: toEpoch(begin.ts), endAt: toEpoch(event.ts), pid: event.pid, key, depth, root: stack[0]!.name })
     stack.length = depth
   }
   return slices
 }
 
-/** (a) The longest stage of a PipelineReporter in the frame, and the longest stage inside it. */
-function pipelineIn(frame: SlowFrame, slices: readonly TraceSlice[]): string {
+/**
+ * (a) The longest stage of a PipelineReporter of the window's renderer (the process of TRACE_MARK) in the frame, and the
+ * longest stage inside it. The reporters of other processes (main's own compositor) report other frames.
+ */
+function pipelineIn(frame: SlowFrame, slices: readonly TraceSlice[], rendererPid: number): string {
   const longest = (of: readonly TraceSlice[]): TraceSlice | undefined => [...of].sort((a, b) => b.endAt - b.startAt - (a.endAt - a.startAt) || a.name.localeCompare(b.name))[0]
-  const stage = longest(slices.filter((slice) => slice.root === PIPELINE_REPORTER && slice.depth > 0 && overlaps(frame, slice.startAt, slice.endAt - slice.startAt)))
+  const stage = longest(slices.filter((slice) => slice.pid === rendererPid && slice.root === PIPELINE_REPORTER && slice.depth > 0 && overlaps(frame, slice.startAt, slice.endAt - slice.startAt)))
   if (stage === undefined) return 'pipeline: n/a'
   const inner = longest(slices.filter((slice) => slice.key === stage.key && slice.depth === stage.depth + 1 && slice.startAt >= stage.startAt && slice.endAt <= stage.endAt))
   const inside = inner === undefined ? '' : ` (inside it ${inner.name} ${fixed(inner.endAt - inner.startAt)} ms)`
@@ -439,7 +464,8 @@ function pipelineIn(frame: SlowFrame, slices: readonly TraceSlice[]): string {
 /**
  * (b) The time each main thread (renderer, GPU, browser) was off the CPU inside its tasks over the frame: `dur - tdur`
  * of each outermost `toplevel` task, the share of it that overlaps the frame. The renderer is the window's: the process
- * of TRACE_MARK. A thread with no task that has its CPU time reads n/a.
+ * of TRACE_MARK. A thread with no task that has its CPU time reads n/a, and so does a frame that starts after the
+ * thread's last task: the trace ended before it (its buffer of TRACE_BUFFER_KB full).
  */
 function offCpuIn(frame: SlowFrame, events: readonly TraceEvent[], rendererPid: number, toEpoch: (ts: number) => number): string {
   const threads = new Map<string, string>()
@@ -450,6 +476,8 @@ function offCpuIn(frame: SlowFrame, events: readonly TraceEvent[], rendererPid: 
   const off = new Map<string, number>()
   const tasks = events.filter((event) => event.ph === 'X' && typeof event.dur === 'number' && typeof event.tdur === 'number' && threads.has(`${event.pid}:${event.tid}`)).sort((a, b) => a.ts - b.ts)
   const lastEnd = new Map<string, number>()
+  // The end of each kind's last task, on the epoch: a frame after it is past the trace's end (its buffer full), not idle.
+  const lastEndAt = new Map<string, number>()
   for (const task of tasks) {
     const thread = `${task.pid}:${task.tid}`
     const kind = threads.get(thread)!
@@ -459,11 +487,12 @@ function offCpuIn(frame: SlowFrame, events: readonly TraceEvent[], rendererPid: 
     const dur = task.dur!
     lastEnd.set(thread, task.ts + dur)
     const startAt = toEpoch(task.ts)
+    lastEndAt.set(kind, Math.max(lastEndAt.get(kind) ?? -Infinity, startAt + dur / 1000))
     const overlap = Math.min(frame.endAt, startAt + dur / 1000) - Math.max(frame.startAt, startAt)
     if (overlap <= 0 || dur <= 0) continue
     off.set(kind, off.get(kind)! + (Math.max(0, dur - task.tdur!) / 1000) * (overlap / (dur / 1000)))
   }
-  const named = ['renderer', 'gpu', 'browser'].map((kind) => (off.has(kind) ? `${kind} ${fixed(off.get(kind)!)} ms` : `${kind} n/a`))
+  const named = ['renderer', 'gpu', 'browser'].map((kind) => (off.has(kind) && frame.startAt < lastEndAt.get(kind)! ? `${kind} ${fixed(off.get(kind)!)} ms` : `${kind} n/a`))
   return `off cpu in tasks of main threads: ${named.join(', ')}`
 }
 
@@ -490,7 +519,7 @@ export function traceIn(frame: SlowFrame, trace: TraceSeen | undefined): string 
   const mark = trace.events.find((event) => event.name === TRACE_MARK)
   if (mark === undefined) return 'trace: n/a, no mark to put it on the epoch'
   const toEpoch = (ts: number): number => trace.markAt + (ts - mark.ts) / 1000
-  return `trace: ${pipelineIn(frame, slicesOf(trace.events, toEpoch))}; ${offCpuIn(frame, trace.events, mark.pid, toEpoch)}; ${beginFrameGapIn(frame, trace.events, mark.pid, toEpoch)}`
+  return `trace: ${pipelineIn(frame, slicesOf(trace.events, toEpoch), mark.pid)}; ${offCpuIn(frame, trace.events, mark.pid, toEpoch)}; ${beginFrameGapIn(frame, trace.events, mark.pid, toEpoch)}`
 }
 
 // ── what the renderer's JavaScript thread ran in a slow frame ───────────────
