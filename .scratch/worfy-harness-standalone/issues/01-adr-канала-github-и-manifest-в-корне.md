@@ -64,6 +64,9 @@ Source: [spec.md](../spec.md), «Ticket-ы», строка 01; «Решения 
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/ci-workflow.test.ts test/contract/harness-standalone.test.ts test/contract/harness-github-marketplace.test.ts test/contract/harness-install.test.ts` exit 0 · mac - · 71a5f3ecb75a60dd89ef256b9970b6d68ee074bb
   - evidence: test-run pass · `CLAUDE=<SDK claude binary> HTTPS_PROXY=http://127.0.0.1:9 bash harness/bin/tests/fixtures/standalone-project/check.sh . <work folder>` exit 0 · mac - · 71a5f3ecb75a60dd89ef256b9970b6d68ee074bb
   - evidence: review pass · PR #2701 · - - · 52e2af2c2f74ef98c33dcb74ea0e928be6429d27
+  - evidence: ci-check pass · https://github.com/IDSAD-XL/worfy/actions/runs/47682214066/job/146185727798 · ci - · 52e2af2c2f74ef98c33dcb74ea0e928be6429d27
+  - evidence: ci-check pass · https://github.com/IDSAD-XL/worfy/actions/runs/47682214066/job/146185727764 · ci - · 52e2af2c2f74ef98c33dcb74ea0e928be6429d27
+  - evidence: ci-check pass · https://github.com/IDSAD-XL/worfy/actions/runs/47682214066/job/146185727757 · ci - · 52e2af2c2f74ef98c33dcb74ea0e928be6429d27
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0; `ci-ok` зелёный на head PR.
   - evidence: ci-check pass · https://github.com/IDSAD-XL/worfy/actions/runs/47509399629/job/145644969688 · ci - · 87cf3b23508a59cfe70d0c286fbb60354bd76808
   - evidence: ci-check pass · https://github.com/IDSAD-XL/worfy/actions/runs/47682214066/job/146193147548 · ci - · 52e2af2c2f74ef98c33dcb74ea0e928be6429d27
