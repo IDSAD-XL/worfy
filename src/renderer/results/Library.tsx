@@ -87,7 +87,8 @@ function distanceFromView(root: Element, element: Element): number {
  *
  * A tile that comes near does not mount its picture at once (worfy-polish ticket 230): it waits its turn. Each animation
  * frame lets MOUNT_PER_FRAME pictures in, those in the list's view first, then the nearest. A clip's <video> starts a
- * media pipeline, so a clip is let in only in idle time, one per frame, once no picture waits. A tile that goes out of
+ * media pipeline, so a clip is let in only in idle time (or after CLIP_IDLE_DEADLINE_MS), one per frame, once no
+ * picture waits; pictures that come near meanwhile still get their frames. A tile that goes out of
  * LOAD_MARGIN before its turn stops waiting, and waits again when it comes back.
  */
 function watchNearIn(root: Element): { watch: WatchNear; stop: () => void } {
@@ -108,21 +109,24 @@ function watchNearIn(root: Element): { watch: WatchNear; stop: () => void } {
     shown.add(element)
     listeners.get(element)?.onNear(true)
   }
+  const waitingFor = (mount: Mount): boolean => [...waiting].some((element) => listeners.get(element)?.mount === mount)
+  // A frame whenever a picture waits, even while a clip waits for idle time; a frame for a clip only while it has no
+  // idle callback asked for yet (onFrame asks for it).
   const nextFrame = (): void => {
-    if (frame !== undefined || idle !== undefined || waiting.size === 0) return
-    frame = requestAnimationFrame(onFrame)
+    if (frame !== undefined) return
+    if (waitingFor('picture') || (idle === undefined && waitingFor('clip'))) frame = requestAnimationFrame(onFrame)
   }
   function onFrame(): void {
     frame = undefined
     const pictures = nearest('picture')
     for (const element of pictures.slice(0, MOUNT_PER_FRAME)) letIn(element)
     if (pictures.length > MOUNT_PER_FRAME) nextFrame()
-    else if (waiting.size > 0) idle = whenIdle(onIdle)
+    else if (idle === undefined && waitingFor('clip')) idle = whenIdle(onIdle)
   }
   function onIdle(): void {
     idle = undefined
     // A picture that came near meanwhile goes first; a clip waits for the frame after it.
-    if (nearest('picture').length === 0) {
+    if (!waitingFor('picture')) {
       const clip = nearest('clip')[0]
       if (clip !== undefined) letIn(clip)
     }
@@ -175,9 +179,18 @@ function watchNearIn(root: Element): { watch: WatchNear; stop: () => void } {
   }
 }
 
-/** Calls `callback` once the window is idle; where there is no requestIdleCallback, on the next animation frame. */
+/**
+ * How long a clip waits for idle time at most: a window busy in every frame (the CI Mac runner) may never be idle, and
+ * its clips would never show their first frame.
+ */
+export const CLIP_IDLE_DEADLINE_MS = 500
+
+/**
+ * Calls `callback` once the window is idle, or after CLIP_IDLE_DEADLINE_MS at the latest; where there is no
+ * requestIdleCallback, on the next animation frame.
+ */
 function whenIdle(callback: () => void): number {
-  return typeof requestIdleCallback === 'function' ? requestIdleCallback(callback) : requestAnimationFrame(callback)
+  return typeof requestIdleCallback === 'function' ? requestIdleCallback(callback, { timeout: CLIP_IDLE_DEADLINE_MS }) : requestAnimationFrame(callback)
 }
 
 function cancelWhenIdle(handle: number): void {

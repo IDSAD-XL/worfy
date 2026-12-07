@@ -16,7 +16,7 @@ import type { WorkflowModel } from '../../src/shared/workflow/types'
 import { buildCommands, type CommandContext } from '../../src/renderer/palette/commands'
 import { ResultsList } from '../../src/renderer/project-panel/Results'
 import { useResultLists } from '../../src/renderer/project-panel/results-store'
-import { LibraryHost, LibraryView, MOUNT_PER_FRAME } from '../../src/renderer/results/Library'
+import { CLIP_IDLE_DEADLINE_MS, LibraryHost, LibraryView, MOUNT_PER_FRAME } from '../../src/renderer/results/Library'
 import { closeLibrary, openLibrary, useLibrary } from '../../src/renderer/results/library-store'
 
 // The picture of a tile, counted (worfy-polish ticket 225): a tile draws its picture every time it is drawn itself, so
@@ -102,7 +102,12 @@ let asked: { channel: string; input: unknown }[] = []
 let observed: { element: Element; callback: IntersectionObserverCallback; observer: IntersectionObserver; options: IntersectionObserverInit | undefined }[] = []
 // The window's animation frames and idle time, run by hand (worfy-polish ticket 230: the tiles near the view take turns
 // to mount their pictures, a few per frame, and the clips in idle time).
-let turns = { next: 0, frames: new Map<number, () => void>(), idles: new Map<number, () => void>() }
+let turns = {
+  next: 0,
+  frames: new Map<number, () => void>(),
+  idles: new Map<number, () => void>(),
+  deadlines: new Map<number, ReturnType<typeof setTimeout> | undefined>(),
+}
 
 beforeEach(() => {
   vi.useFakeTimers({ toFake: ['Date'] })
@@ -110,19 +115,32 @@ beforeEach(() => {
   list = []
   asked = []
   observed = []
-  turns = { next: 0, frames: new Map(), idles: new Map() }
+  turns = { next: 0, frames: new Map(), idles: new Map(), deadlines: new Map() }
   vi.stubGlobal('requestAnimationFrame', (callback: FrameRequestCallback) => {
     turns.next += 1
     turns.frames.set(turns.next, () => callback(0))
     return turns.next
   })
   vi.stubGlobal('cancelAnimationFrame', (handle: number) => turns.frames.delete(handle))
-  vi.stubGlobal('requestIdleCallback', (callback: IdleRequestCallback) => {
+  // Idle time comes when a test runs it (runIdle), or, as the window does, once the callback's timeout has passed.
+  vi.stubGlobal('requestIdleCallback', (callback: IdleRequestCallback, options?: IdleRequestOptions) => {
     turns.next += 1
-    turns.idles.set(turns.next, () => callback({ didTimeout: false, timeRemaining: () => 50 }))
-    return turns.next
+    const handle = turns.next
+    const deadline = options?.timeout === undefined ? undefined : setTimeout(() => {
+      if (!turns.idles.delete(handle)) return
+      act(() => callback({ didTimeout: true, timeRemaining: () => 0 }))
+    }, options.timeout)
+    turns.idles.set(handle, () => {
+      clearTimeout(deadline)
+      callback({ didTimeout: false, timeRemaining: () => 50 })
+    })
+    turns.deadlines.set(handle, deadline)
+    return handle
   })
-  vi.stubGlobal('cancelIdleCallback', (handle: number) => turns.idles.delete(handle))
+  vi.stubGlobal('cancelIdleCallback', (handle: number) => {
+    clearTimeout(turns.deadlines.get(handle))
+    turns.idles.delete(handle)
+  })
   ;(globalThis as { worfy?: WorfyBridge }).worfy = {
     invoke: (channel: string, input: unknown) => {
       asked.push({ channel, input })
@@ -639,16 +657,44 @@ describe('Library: the tiles near the view take turns to mount', () => {
     expect(document.querySelector('video')!.getAttribute('preload')).toBe('metadata')
   })
 
-  it('a picture that comes near while a clip waits goes first', () => {
+  it('a picture that comes near while a clip waits for idle time mounts on the next frame, without waiting for idle', () => {
+    mountLibrary([clip('c1', MINUTE, 1), screenshot('s1', 2 * MINUTE, 2)])
+    scrollIntoView('clip:worfy-results/evidence/c1.webm', { turns: false })
+    runFrame()
+    expect(turns.idles.size, 'the clip waits for idle time').toBe(1)
+    scrollIntoView('screenshot:worfy-results/evidence/s1.png', { turns: false })
+    expect(runFrame(), 'frames asked for the picture').toBe(1)
+    expect(document.querySelectorAll('img')).toHaveLength(1)
+    expect(document.querySelectorAll('video')).toHaveLength(0)
+    runTurns()
+    expect(document.querySelectorAll('video')).toHaveLength(1)
+  })
+
+  it('a picture that comes near while the idle callback is due goes first; the clip waits for the frame after it', () => {
     mountLibrary([clip('c1', MINUTE, 1), screenshot('s1', 2 * MINUTE, 2)])
     scrollIntoView('clip:worfy-results/evidence/c1.webm', { turns: false })
     runFrame()
     scrollIntoView('screenshot:worfy-results/evidence/s1.png', { turns: false })
     runIdle()
     expect(document.querySelectorAll('video'), 'the clip let in before the picture').toHaveLength(0)
-    runFrame()
-    expect(document.querySelectorAll('img')).toHaveLength(1)
     runTurns()
+    expect(document.querySelectorAll('img')).toHaveLength(1)
+    expect(document.querySelectorAll('video')).toHaveLength(1)
+  })
+
+  it(`a window that is never idle still mounts the clip, ${CLIP_IDLE_DEADLINE_MS} ms after it asked for idle time`, () => {
+    vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'] })
+    vi.setSystemTime(NOW)
+    mountLibrary([clip('c1', MINUTE, 1)])
+    scrollIntoView('clip:worfy-results/evidence/c1.webm', { turns: false })
+    runFrame()
+    act(() => {
+      vi.advanceTimersByTime(CLIP_IDLE_DEADLINE_MS - 1)
+    })
+    expect(document.querySelectorAll('video')).toHaveLength(0)
+    act(() => {
+      vi.advanceTimersByTime(1)
+    })
     expect(document.querySelectorAll('video')).toHaveLength(1)
   })
 
@@ -678,9 +724,11 @@ describe('Library: the tiles near the view take turns to mount', () => {
 
   it('Library closed while tiles wait leaves no frame or idle callback behind', () => {
     mountLibrary([screenshot('s1', MINUTE, 1), clip('c1', 2 * MINUTE, 2)])
-    openNearAll()
-    expect(turns.frames.size).toBe(1)
+    scrollIntoView('clip:worfy-results/evidence/c1.webm', { turns: false })
+    runFrame()
+    scrollIntoView('screenshot:worfy-results/evidence/s1.png', { turns: false })
+    expect([turns.frames.size, turns.idles.size], 'a frame and an idle callback asked for').toEqual([1, 1])
     cleanup()
-    expect(turns.frames.size + turns.idles.size).toBe(0)
+    expect([turns.frames.size, turns.idles.size], 'left behind').toEqual([0, 0])
   })
 })
