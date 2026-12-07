@@ -9,10 +9,10 @@
 import { BrowserWindow, nativeTheme, session, type WebContents } from 'electron'
 import { CARD_KIND } from '../../shared/canvas/tools'
 import { failedSnapshot, workflowSnapshot } from '../../shared/cards/bridge'
-import { resultsChanged, resultsClose, resultsGet, resultsPictureStart, resultsPictureWait } from '../../shared/ipc/results'
+import { resultsChanged, resultsClose, resultsGet, resultsPictureStart, resultsPictureWait, resultsPrototypeClose, resultsPrototypeEscape, resultsPrototypeOpen } from '../../shared/ipc/results'
 import type { Result } from '../../shared/results/result'
 import { withoutImages } from '../../shared/results/rules'
-import { SNAPSHOT_PARTITION } from '../browser/attach-policy'
+import { SNAPSHOT_PARTITION, VIEWER_PARTITION } from '../browser/attach-policy'
 import { cardDataStore, onCardDataSet } from '../cards/data'
 import { cardStore } from '../cards/store'
 import { ClientHolders, clientOf } from '../clients'
@@ -22,6 +22,7 @@ import { prototypeTopicFolder } from '../product/topic'
 import { projectStore } from '../projects/store'
 import { CardPictures, installCardPictures } from '../results/card-pictures'
 import { ResultsHub } from '../results/hub'
+import { installPrototypeViewers, PrototypeViewers } from '../results/prototype-viewer'
 import { newestChange, ResultSources } from '../results/sources'
 import { projectLayouts } from '../workflow/folder'
 import { workflowHub } from './workflow'
@@ -35,12 +36,14 @@ function windowShown(sender: WebContents): boolean {
 
 /**
  * The handlers over a hub and the Card pictures; tests pass their own. The pictures are asked only by a window of this
- * Machine (the channels are `local`), and only while it is on screen (`shown`).
+ * Machine (the channels are `local`), and only while it is on screen (`shown`). So is the prototype viewer (ticket 12):
+ * a window opens and closes the one viewer it holds.
  */
 export function resultsHandlers(
   hub: () => Pick<ResultsHub, 'subscribe' | 'unsubscribe' | 'drop'>,
   pictures: () => Pick<CardPictures, 'start' | 'wait'> = appCardPictures,
   shown: (sender: WebContents) => boolean = windowShown,
+  viewers: () => Pick<PrototypeViewers, 'show' | 'close'> = appPrototypeViewers,
 ): HandlerModule {
   /** The client holding each id leaves every list when it is destroyed or another client takes its id. */
   const holders = new ClientHolders((id) => hub().drop(id))
@@ -61,7 +64,26 @@ export function resultsHandlers(
     }),
     defineHandler(resultsPictureStart, (request, { event }) => pictures().start(request, shown(event.sender))),
     defineHandler(resultsPictureWait, async ({ token }) => ({ taken: await pictures().wait(token) })),
+    defineHandler(resultsPrototypeOpen, (request, { event }) => viewers().show(event.sender, request)),
+    defineHandler(resultsPrototypeClose, ({ token }, { event }) => ({ closed: viewers().close(event.sender, token) })),
   ]
+}
+
+let viewers: PrototypeViewers | undefined
+
+/** The app's prototype viewers, made at the first call (prototype-viewer.ts). */
+export function appPrototypeViewers(): PrototypeViewers {
+  if (viewers === undefined) {
+    viewers = new PrototypeViewers({
+      session: () => session.fromPartition(VIEWER_PARTITION),
+      topicFolder: async (projectId, topic) => prototypeTopicFolder(await projectLayouts().get(projectStore().get(projectId).path), topic),
+      theme: () => (nativeTheme.shouldUseDarkColors ? 'dark' : 'light'),
+      onThemeChange: (listener) => nativeTheme.on('updated', listener),
+      escape: (host, token) => emit(host, resultsPrototypeEscape, { token }),
+    })
+    installPrototypeViewers(viewers)
+  }
+  return viewers
 }
 
 let pictures: CardPictures | undefined

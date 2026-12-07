@@ -5,7 +5,7 @@
 // `will-attach-webview`: what the <webview> element's attributes ask for, after the embedder's
 // security options were inherited.
 import { describe, expect, it } from 'vitest'
-import { SNAPSHOT_PARTITION, snapshotAttachRefusal, webviewAttachRefusal, type WebviewAttach } from '../../src/main/browser/attach-policy'
+import { SNAPSHOT_PARTITION, snapshotAttachRefusal, VIEWER_PARTITION, viewerAttachRefusal, webviewAttachRefusal, type WebviewAttach } from '../../src/main/browser/attach-policy'
 import { browserPartition, browserPartitions } from '../../src/shared/browser/partition'
 
 const PARTITIONS = ['worfy-browser-test']
@@ -254,5 +254,87 @@ describe('the snapshot page of a Card', () => {
     const browser = good()
     expect(snapshotAttachRefusal(browser, 'http://127.0.0.1:8080/page.html')).toMatch(/only on worfy-card-snapshot/)
     expect(webviewAttachRefusal(snapshot(), PARTITIONS)).toMatch(/only on a Browser partition/)
+  })
+})
+
+// The prototype viewer (worfy-results ticket 12; ADR-0120, Amendment of 2026-12-06): the live page of a prototype
+// opened inside worfy.
+describe('the page of the prototype viewer', () => {
+  const SRC = 'worfy-prototype://prototypes-0000000a/look/board.html'
+  /** The <webview> of PrototypeViewer.tsx, with the parameters Electron really sends: every attribute, a missing boolean one as false. */
+  function viewer(): WebviewAttach {
+    const attach = good()
+    return {
+      webPreferences: { ...attach.webPreferences, partition: VIEWER_PARTITION },
+      params: {
+        instanceId: '1',
+        partition: VIEWER_PARTITION,
+        src: SRC,
+        httpreferrer: '',
+        useragent: '',
+        nodeintegration: false,
+        nodeintegrationinsubframes: false,
+        plugins: false,
+        disablewebsecurity: false,
+        allowpopups: false,
+        preload: '',
+        blinkfeatures: '',
+        disableblinkfeatures: '',
+        webpreferences: '',
+      },
+    }
+  }
+
+  it('attaches on a partition of its own in memory, at the address of the prototype its window opens', () => {
+    expect(VIEWER_PARTITION.startsWith('persist:')).toBe(false)
+    expect(VIEWER_PARTITION).not.toBe(SNAPSHOT_PARTITION)
+    expect(viewerAttachRefusal(viewer(), SRC)).toBeNull()
+  })
+
+  it('attaches only the prototype its window opens: none while it opens none, nor another address', () => {
+    expect(viewerAttachRefusal(viewer(), null)).toMatch(/opening no such prototype/)
+    for (const src of ['worfy-prototype://prototypes-0000000a/look/other.html', 'worfy-prototype://prototypes-0000000a/other/board.html', 'https://example.com/', 'worfy-card://c1.0000000a/index.html']) {
+      const other = viewer()
+      other.params.src = src
+      expect(viewerAttachRefusal(other, SRC), src).toMatch(/opening no such prototype/)
+    }
+  })
+
+  it('keeps the walls of a Browser’s page: no preload, no Node, isolated and sandboxed', () => {
+    for (const [name, weaken] of [
+      ['a preload attribute', (attach: WebviewAttach) => (attach.params.preload = 'file:///x.js')],
+      ['a preload preference', (attach: WebviewAttach) => (attach.webPreferences.preload = '/x.js')],
+      ['nodeintegration', (attach: WebviewAttach) => (attach.webPreferences.nodeIntegration = true)],
+      ['nodeintegrationinsubframes', (attach: WebviewAttach) => (attach.webPreferences.nodeIntegrationInSubFrames = true)],
+      ['no context isolation', (attach: WebviewAttach) => (attach.webPreferences.contextIsolation = false)],
+      ['no sandbox', (attach: WebviewAttach) => (attach.webPreferences.sandbox = false)],
+      ['no web security', (attach: WebviewAttach) => (attach.webPreferences.webSecurity = false)],
+    ] as const) {
+      const attach = viewer()
+      weaken(attach)
+      expect(viewerAttachRefusal(attach, SRC), name).not.toBeNull()
+    }
+  })
+
+  it('opens no popup: allowpopups is refused, whatever its value', () => {
+    for (const value of [true, '', 'true']) {
+      const attach = viewer()
+      attach.params.allowpopups = value
+      expect(viewerAttachRefusal(attach, SRC), JSON.stringify(value)).toMatch(/allowpopups/)
+    }
+  })
+
+  it('attaches on no other partition: a Browser’s, the snapshot’s, the default', () => {
+    for (const partition of [PARTITIONS[0]!, SNAPSHOT_PARTITION, '', `persist:${VIEWER_PARTITION}`]) {
+      const attach = viewer()
+      attach.webPreferences.partition = partition
+      expect(viewerAttachRefusal(attach, SRC), partition).toMatch(/only on worfy-prototype-viewer/)
+    }
+  })
+
+  it('a Browser and the snapshot page of a Card cannot take the viewer’s partition', () => {
+    expect(webviewAttachRefusal(viewer(), PARTITIONS)).toMatch(/only on a Browser partition/)
+    expect(webviewAttachRefusal(viewer(), browserPartitions(['alpha-0a1b2c3d'], () => ['default']))).toMatch(/only on a Browser partition/)
+    expect(snapshotAttachRefusal(viewer(), SRC)).toMatch(/only on worfy-card-snapshot/)
   })
 })

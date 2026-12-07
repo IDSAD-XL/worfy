@@ -83,6 +83,18 @@ function card(cardId: string, msAgo: number): Result {
   }
 }
 
+function prototype(file: string, msAgo: number): Result {
+  return {
+    id: `prototype:look/${file}`,
+    kind: 'prototype',
+    title: file.replace(/\.html$/u, ''),
+    at: at(msAgo),
+    origin: { ...NO_ORIGIN, topic: 'look' },
+    image: { status: 'none', reason: 'not-taken' },
+    open: { kind: 'file', path: `docs/product/look/${file}` },
+  }
+}
+
 function story(name: string, msAgo: number, pr = 31): Result {
   const path = `demo-cart/stories/${name}.md`
   return {
@@ -147,6 +159,8 @@ beforeEach(() => {
       asked.push({ channel, input })
       if (channel === 'results.get') return Promise.resolve({ ok: true, value: { projectId: PROJECT, results: list } })
       if (channel === 'results.close') return Promise.resolve({ ok: true, value: { closed: true } })
+      if (channel === 'results.prototype.open') return Promise.resolve({ ok: true, value: { token: 'viewer-1', partition: 'worfy-prototype-viewer', src: 'worfy-prototype://prototypes-0000000a/look/board.html' } })
+      if (channel === 'results.prototype.close') return Promise.resolve({ ok: true, value: { closed: true } })
       return Promise.resolve({ ok: false, error: `no ${channel}` })
     },
     on: () => 1,
@@ -517,6 +531,25 @@ describe('Library: opening a Result', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Open on Canvas' }))
     expect(openCardOnCanvas).toHaveBeenCalledWith('c1')
     expect(onClose).toHaveBeenCalled()
+  })
+
+  it('a prototype opens in its viewer over Library; «Open in the default program» opens it outside; Esc closes the viewer and Library stays', async () => {
+    const openPrototype = vi.fn()
+    const onClose = mountLibrary([prototype('board.html', HOUR)], { actions: { ...NO_ACTIONS, openPrototype } })
+    fireEvent.click(libraryTiles()[0]!)
+    await settle()
+    expect(asked.filter((each) => each.channel === 'results.prototype.open').map((each) => each.input)).toEqual([{ projectId: PROJECT, topic: 'look', file: 'board.html' }])
+    const viewer = screen.getByRole('dialog', { name: 'board look' })
+    expect(within(viewer).getByTestId('prototype-viewer-page').getAttribute('src')).toBe('worfy-prototype://prototypes-0000000a/look/board.html')
+    expect(openPrototype).not.toHaveBeenCalled()
+    fireEvent.click(within(viewer).getByRole('button', { name: 'Open in the default program' }))
+    expect(openPrototype).toHaveBeenCalledWith('docs/product/look/board.html')
+    fireEvent.keyDown(viewer, { key: 'Escape' })
+    await settle()
+    expect(screen.queryByTestId('prototype-viewer')).toBeNull()
+    expect(library()).not.toBeNull()
+    expect(onClose).not.toHaveBeenCalled()
+    expect(asked.filter((each) => each.channel === 'results.prototype.close').map((each) => each.input)).toEqual([{ token: 'viewer-1' }])
   })
 
   it('until main\'s list is read, Library says so', () => {

@@ -4,9 +4,10 @@
 // popup reaches main with an empty referrer, so the decision must not depend on who opened it.
 import { session, type HandlerDetails, type WebContents } from 'electron'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { SNAPSHOT_PARTITION } from '../../src/main/browser/attach-policy'
+import { SNAPSHOT_PARTITION, VIEWER_PARTITION } from '../../src/main/browser/attach-policy'
 import { appUrlMatcher } from '../../src/main/ipc/index'
 import { installCardPictures, type CardPictures } from '../../src/main/results/card-pictures'
+import { installPrototypeViewers, type PrototypeViewers } from '../../src/main/results/prototype-viewer'
 import { allowSignInNavigation, grantsPermission, installWebPolicy, windowOpenResponse } from '../../src/main/window'
 import { APP_URL as INDEX_URL, INDEX_HTML } from '../app-url'
 
@@ -207,6 +208,76 @@ describe('installWebPolicy: the snapshot page of a Card', () => {
   it('a guest on the snapshot session main does not know is stopped', () => {
     installCardPictures({ expectedSrc: () => null, guestCreated: () => false } as unknown as CardPictures)
     const guest = { getType: () => 'webview', session: sessionOf(SNAPSHOT_PARTITION), on: vi.fn(), setWindowOpenHandler: vi.fn(), forcefullyCrashRenderer: vi.fn() }
+    for (const listener of electron.appListeners.get('web-contents-created') ?? []) listener({}, guest)
+    expect(guest.forcefullyCrashRenderer).toHaveBeenCalledTimes(1)
+  })
+})
+
+// The prototype viewer (worfy-results ticket 12; ADR-0120, Amendment of 2026-12-06).
+describe('installWebPolicy: the page of the prototype viewer', () => {
+  const SRC = 'worfy-prototype://prototypes-0a1b2c3d/look/board.html'
+  const WINDOW_ID = 7
+  const SNAPSHOT_SRC = 'worfy-card://c1.0a1b2c3d/index.html'
+  let expected: Map<number, string>
+  let guests: unknown[]
+  /** The <webview>s main told the viewers it let attach: window id and address. */
+  let attaching: [number, string][]
+
+  beforeEach(() => {
+    electron.appListeners.clear()
+    expected = new Map([[WINDOW_ID, SRC]])
+    guests = []
+    attaching = []
+    installCardPictures({ expectedSrc: () => SNAPSHOT_SRC, guestCreated: () => false } as unknown as CardPictures)
+    installPrototypeViewers({
+      expectedSrc: (id: number, src: string) => (expected.get(id) === src ? src : null),
+      attaching: (id: number, src: string) => attaching.push([id, src]),
+      guestCreated: (guest: unknown) => (guests.push(guest), true),
+    } as unknown as PrototypeViewers)
+    installWebPolicy(isAppUrl, () => ['worfy-browser-test'])
+  })
+
+  /** Window `id` asks a <webview> on `partition` at `src` to attach; answers whether it may, and its preferences. */
+  function attach(partition: string, src = SRC, id = WINDOW_ID) {
+    const listeners = new Map<string, Listener>()
+    const window = { id, getType: () => 'window', on: (event: string, listener: Listener) => listeners.set(event, listener), setWindowOpenHandler: () => undefined }
+    for (const listener of electron.appListeners.get('web-contents-created') ?? []) listener({}, window)
+    const preventDefault = vi.fn()
+    const webPreferences: Record<string, unknown> = { contextIsolation: true, sandbox: true, partition }
+    listeners.get('will-attach-webview')?.({ preventDefault }, webPreferences, { src, partition, allowpopups: false })
+    return { attached: preventDefault.mock.calls.length === 0, webPreferences }
+  }
+
+  it('attaches only the prototype the asking window opens, with no dialogs', () => {
+    const attached = attach(VIEWER_PARTITION)
+    expect(attached.attached).toBe(true)
+    expect(attached.webPreferences.disableDialogs).toBe(true)
+    expect(attach(VIEWER_PARTITION, 'worfy-prototype://prototypes-0a1b2c3d/look/other.html').attached).toBe(false)
+    expect(attach(VIEWER_PARTITION, SRC, WINDOW_ID + 1).attached, 'another window opens no prototype').toBe(false)
+    expected.clear()
+    expect(attach(VIEWER_PARTITION).attached).toBe(false)
+    // Only the one let attach is named to the viewers: its guest, made next, is that viewer's page.
+    expect(attaching).toEqual([[WINDOW_ID, SRC]])
+  })
+
+  it('the viewer’s page does not attach on the snapshot partition, nor a snapshot or a Browser page on the viewer’s', () => {
+    expect(attach(SNAPSHOT_PARTITION).attached, 'the viewer’s address is not the snapshot main waits for').toBe(false)
+    expect(attach(VIEWER_PARTITION, SNAPSHOT_SRC).attached, 'the snapshot page on the viewer’s partition').toBe(false)
+    expect(attach(VIEWER_PARTITION, 'https://example.com/').attached, 'a Browser page on the viewer’s partition').toBe(false)
+  })
+
+  it('its guest is no Browser: the viewers guard it, and the Browser’s window rules are not put on it', () => {
+    const setWindowOpenHandler = vi.fn()
+    const guest = { getType: () => 'webview', session: sessionOf(VIEWER_PARTITION), on: vi.fn(), setWindowOpenHandler, forcefullyCrashRenderer: vi.fn() }
+    for (const listener of electron.appListeners.get('web-contents-created') ?? []) listener({}, guest)
+    expect(guests).toEqual([guest])
+    expect(setWindowOpenHandler).not.toHaveBeenCalled()
+    expect(guest.forcefullyCrashRenderer).not.toHaveBeenCalled()
+  })
+
+  it('a guest on the viewer’s session the viewers do not take is stopped', () => {
+    installPrototypeViewers({ expectedSrc: () => null, guestCreated: () => false } as unknown as PrototypeViewers)
+    const guest = { getType: () => 'webview', session: sessionOf(VIEWER_PARTITION), on: vi.fn(), setWindowOpenHandler: vi.fn(), forcefullyCrashRenderer: vi.fn() }
     for (const listener of electron.appListeners.get('web-contents-created') ?? []) listener({}, guest)
     expect(guest.forcefullyCrashRenderer).toHaveBeenCalledTimes(1)
   })

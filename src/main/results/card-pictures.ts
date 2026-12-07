@@ -111,9 +111,10 @@ function keptOfFiles(names: readonly string[], cardId: string, stamp: string, th
 /**
  * Sets `prefers-color-scheme` of the snapshot page to the theme of its picture. The page would follow the system
  * theme otherwise — and a DevTools client's emulation over it — and a dark picture could be drawn light. A page
- * another debugger holds keeps the system's scheme; capture checks worfy's theme again all the same.
+ * another debugger holds keeps the system's scheme; capture checks worfy's theme again all the same. The prototype
+ * viewer (prototype-viewer.ts) sets its page's scheme the same way, to worfy's theme.
  */
-function drawIn(guest: SnapshotGuest, theme: PictureTheme): void {
+export function drawIn(guest: Pick<SnapshotGuest, 'debugger'>, theme: PictureTheme): void {
   try {
     if (!guest.debugger.isAttached()) guest.debugger.attach('1.3')
     guest.debugger.sendCommand('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: theme }] }).catch(() => undefined)

@@ -505,8 +505,7 @@ picture under way: the tile keeps showing the last picture of the same files and
 30 s. A prototype's picture is taken the same way, one at a time with the Cards', from a page laid out at 1280×800 that
 has even less: it is served only the `.html` files of its own topic folder — no other file, no path out of the folder,
 no link to a file elsewhere — and has no network, no Card API and no storage at all. A change of the prototype's file,
-or of worfy's theme, takes it again; two failures in a row leave its tile drawn until the file changes. Opening a
-prototype still opens its file in the default program. The pictures are kept in the Project's data folder
+or of worfy's theme, takes it again; two failures in a row leave its tile drawn until the file changes. The pictures are kept in the Project's data folder
 (`card-pictures`), never in the repository, and go with their Card or prototype; only this Machine shows them. Removing
 a Project from worfy deletes its pictures; the rest of its data folder stays. When nothing with a picture came in the last 7 days, no tiles show: the heading with "View all"
 stays, and so does the line of Code stories. Under the tiles, "N Code stories since yesterday →" counts the Code stories
@@ -530,7 +529,12 @@ page is ready, the main process makes itself, and its log says why. Opened, the
 screenshot is the whole one. A Result opens there as from a tile; a
 Card's details open inside the Library, with "← Library" back. A tile opens a Card's
 details in place of the sections (its picture, when it changed, Open on Canvas), a screenshot over the window, a clip
-playing over the window, and a prototype in the default program after the question worfy asks for any HTML file. A
+playing over the window, and a prototype inside worfy, in its viewer over the window. The viewer's header names the
+prototype and its topic; Close and Esc close it, Esc also with the focus inside the page. Its second button, "Open in the
+default program", opens the file there after the question worfy asks for any HTML file. The page in the viewer has the
+rights of the prototype's picture page, with one difference: it may call the network over https, as a Card on the Canvas
+may. It gets no storage and no API of worfy, opens no window, dialog or download, gets no permission and never leaves
+the prototype's address (an anchor inside it stays); it follows worfy's theme, a change of it included. A
 window on a Project of a Linked machine shows "Preview on the other Machine" in place of the picture of every tile and
 of a Card's details; its rows of In work show no picture. The tiles are
 buttons; a screen reader hears the kind, the title and how long ago. The last section is **In work**: the Tickets on a Stage of the Pipeline other than Queued and
@@ -780,6 +784,7 @@ for a process also asks the system.
 | Results of the Project panel: the tiles, the drawn tile, a Card's details, the picture of an In work row | `src/renderer/project-panel/Results.tsx`, `src/renderer/project-panel/ResultPicture.tsx`, `src/renderer/project-panel/open-result.tsx`, `src/renderer/project-panel/results-tiles.ts`, `src/renderer/project-panel/results-store.ts`, `src/renderer/project-panel/results-actions.ts`, `src/renderer/canvas/nodes/EvidencePreview.tsx`, `src/shared/results/rules.ts`, `test/unit/project-panel-results.test.tsx` |
 | The picture of a Card on its tile: the page it is taken from, its rights, the files | `src/renderer/project-panel/CardSnapshot.tsx`, `src/renderer/project-panel/card-snapshots.ts`, `src/main/results/card-pictures.ts`, `src/main/cards/protocol.ts`, `src/main/browser/attach-policy.ts`, `src/main/images/stores.ts`, `src/main/projects/store.ts`, `test/contract/card-pictures.test.ts`, `test/contract/card-snapshot-protocol.test.ts`, `test/unit/card-snapshot.test.tsx`, `test/e2e/results-card-picture.spec.ts`, `docs/adr/0121-card-and-prototype-picture.md` |
 | The picture of a prototype on its tile: the worfy-prototype scheme of its page, its rights, its topic folder | `src/main/results/prototype-pages.ts`, `src/main/results/card-pictures.ts`, `src/main/schemes.ts`, `src/main/product/topic.ts`, `src/renderer/project-panel/CardSnapshot.tsx`, `test/contract/prototype-scheme.test.ts`, `test/contract/results-list.test.ts`, `test/e2e/results-card-picture.spec.ts` |
+| The prototype viewer: the Dialog, its page and the page's rights, "Open in the default program" | `src/renderer/results/PrototypeViewer.tsx`, `src/renderer/project-panel/ResultOverlay.tsx`, `src/renderer/project-panel/open-result.tsx`, `src/main/results/prototype-viewer.ts`, `src/main/results/prototype-pages.ts`, `src/main/browser/attach-policy.ts`, `src/main/window.ts`, `src/shared/ipc/results.ts`, `src/main/ipc/results.ts`, `test/contract/prototype-viewer.test.ts`, `test/contract/prototype-scheme.test.ts`, `test/contract/web-policy.test.ts`, `test/unit/webview-attach-policy.test.ts`, `test/e2e/results-prototype-viewer.spec.ts` |
 | Pinned Card and "+" of the Project panel: the tab, Pin and Unpin, the record in the data folder | `src/renderer/project-panel/PinnedCardTab.tsx`, `src/renderer/project-panel/PanelPlus.tsx`, `src/renderer/project-panel/pinned-card.ts`, `src/renderer/canvas/nodes/card-frame.ts`, `src/shared/ipc/pinned-card.ts`, `src/main/ipc/pinned-card.ts`, `src/main/projects/pinned-card.ts`, `test/unit/project-panel-pinned.test.tsx`, `test/contract/pinned-card-ipc.test.ts` |
 | The Library, "View all" and the line of Code stories of Results | `src/renderer/results/Library.tsx`, `src/renderer/results/library-store.ts`, `src/shared/results/library.ts`, `src/renderer/palette/commands.ts`, `test/unit/library.test.ts`, `test/unit/library-view.test.tsx` |
 | In work of the Project panel | `src/renderer/project-panel/InWork.tsx`, `src/renderer/project-panel/in-work.ts`, `src/renderer/project-panel/in-work-sources.ts`, `src/renderer/project-panel/in-work-actions.ts`, `src/renderer/session/rail/marked-subagent.ts`, `test/unit/project-panel-in-work.test.tsx`, `test/unit/project-panel-in-work-sources.test.tsx` |

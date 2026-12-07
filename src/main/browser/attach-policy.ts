@@ -7,7 +7,8 @@
 //
 // The one other <webview> is the page a Card's picture is taken from (ADR-0121; ADR-0078, Amendment of 2026-12-06):
 // the same walls, on the in-memory snapshot partition, and only with the address main awaits for the picture under way
-// (snapshotAttachRefusal).
+// (snapshotAttachRefusal). The third is the prototype viewer (worfy-results ticket 12): the same walls, on its own
+// in-memory partition, and only with the address of the prototype the window opens (viewerAttachRefusal).
 //
 // A pure function of what Electron hands to the event, so it is tested without Electron.
 
@@ -79,6 +80,28 @@ export function snapshotAttachRefusal(attach: WebviewAttach, expectedSrc: string
   // Absent from the element, it comes as false (WebviewAttach); any other value lets the page open windows.
   if (attach.params.allowpopups !== undefined && attach.params.allowpopups !== false) return 'a snapshot page may not have allowpopups'
   if (expectedSrc === null || attach.params.src !== expectedSrc) return 'no snapshot of this page is under way'
+  return null
+}
+
+/**
+ * The partition of the prototype viewer (worfy-results ticket 12; ADR-0120, Amendment of 2026-12-06): the live page of a
+ * prototype opened inside worfy. In memory — no `persist:` — and never a Browser's or the snapshot's.
+ */
+export const VIEWER_PARTITION = 'worfy-prototype-viewer'
+
+/**
+ * Why the <webview> of the prototype viewer may not attach, or null when it may: the walls of a Browser's page
+ * (wallRefusal), on VIEWER_PARTITION, with no `allowpopups`, at `expectedSrc` — the address of the prototype the window
+ * that asks is opening now; null when it opens none, and then nothing attaches there. main sets `disableDialogs` on the
+ * preferences of one it lets attach (installWebPolicy, src/main/window.ts).
+ */
+export function viewerAttachRefusal(attach: WebviewAttach, expectedSrc: string | null): string | null {
+  const refusal = wallRefusal(attach)
+  if (refusal !== null) return refusal
+  if ((attach.webPreferences.partition ?? '') !== VIEWER_PARTITION) return `a prototype viewer attaches only on ${VIEWER_PARTITION}`
+  // Absent from the element, it comes as false (WebviewAttach); any other value lets the page open windows.
+  if (attach.params.allowpopups !== undefined && attach.params.allowpopups !== false) return 'a prototype viewer may not have allowpopups'
+  if (expectedSrc === null || attach.params.src !== expectedSrc) return 'this window is opening no such prototype'
   return null
 }
 

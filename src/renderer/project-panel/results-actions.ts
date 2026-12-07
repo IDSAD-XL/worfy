@@ -1,7 +1,8 @@
 // Where a tile of Results leads (worfy-results ticket 05; ADR-0120, point 4; the spec's adviser decision on opening),
 // the ways that leave the panel: a Card's Node on the Canvas (Open on Canvas of its details), a prototype in the
-// default program — main asks first, as for any `.html` (src/main/ipc/shell.ts) — and a Code story in its Story view.
-// A Card's details, a screenshot over the window and a clip playing over it are the panel's own (open-result.tsx).
+// default program — «Open in the default program» of its viewer; main asks first, as for any `.html`
+// (src/main/ipc/shell.ts) — and a Code story in its Story view. A Card's details, a screenshot over the window, a clip
+// playing over it and a prototype's viewer (ticket 12) are the panel's own (open-result.tsx).
 // Nothing here writes to the workflow (ADR-0002): only views open.
 import type { LayoutNode } from '../../shared/layout/types'
 import { shownOnCanvas } from '../../shared/layout/derived'
