@@ -359,7 +359,8 @@ commands below write that folder as `<plugin>`.
 **Check the machine.** `node "<plugin>/bin/machine-check"` checks what the Harness needs, in the order of the [First
 run](onboarding.md) screen: Claude Code in the terminal (2.1.332 or newer), git, Git Bash (on Windows only), gh, node (22
 or newer), jq and the GitHub accounts gh is signed in to. Each row is `<status> <title>: <detail>`, with the status `ok`,
-`warn`, `fail` or `unknown`; under a row that is not `ok` come a hint and `run: <command>`. The last line is
+`warn`, `fail` or `unknown`; under a row that is not `ok` come a hint and, when there is one,
+`run: <command>`. The last line is
 `Ready: nothing is missing.` or `Not ready: …`. The script only reads: each tool runs with `--version`, gh also with
 `auth status`, and nothing is installed or signed in. Exit 0 is ready, 1 not ready (a row failed or could not be
 checked), 2 a wrong argument. The rows and their texts are those of First run, with two differences: a missing tool is
@@ -415,7 +416,7 @@ claude plugin marketplace remove worfy-harness
 
 After them `settings.json`, `plugins/known_marketplaces.json` and `plugins/installed_plugins.json` of the Claude Code
 folder no longer name `worfy-harness`. Outside the settings stay the copy in `plugins/cache/`, which Claude Code removes
-itself after 14 days, and `"declinedPlugins": ["worfy@worfy-harness"]` in `.claude.json`, which does not stop a new
+itself after 14 days while at least one plugin is installed, and `"declinedPlugins": ["worfy@worfy-harness"]` in `.claude.json`, which does not stop a new
 install. The Harness home, with the Profiles and the Gate registry, stays as it is: the commands of Claude Code do not
 touch it.
 

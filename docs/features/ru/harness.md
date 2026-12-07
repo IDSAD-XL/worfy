@@ -365,7 +365,8 @@ Code копирует в свой кеш plugin-ов только папку `ha
 **Проверка машины.** `node "<plugin>/bin/machine-check"` проверяет, что нужно Harness, в порядке экрана [First
 run](onboarding.md): Claude Code в терминале (2.1.332 или новее), git, Git Bash (только на Windows), gh, node (22 или
 новее), jq и аккаунты GitHub, в которые вошёл gh. Каждая строка — `<status> <title>: <detail>`, статус `ok`, `warn`,
-`fail` или `unknown`; под строкой не `ok` идут подсказка и `run: <command>`. Последняя строка — `Ready: nothing is
+`fail` или `unknown`; под строкой не `ok` идут подсказка и, если она есть,
+`run: <command>`. Последняя строка — `Ready: nothing is
 missing.` или `Not ready: …`. Скрипт только читает: каждый инструмент запускается с `--version`, gh ещё с `auth status`,
 ничего не ставится и вход не выполняется. Exit 0 — готово, 1 — не готово (строка упала или её не удалось проверить), 2 —
 неверный аргумент. Строки и их тексты — те же, что у First run, с двумя отличиями: недостающий инструмент — `not found on
@@ -421,7 +422,7 @@ claude plugin marketplace remove worfy-harness
 
 После них `settings.json`, `plugins/known_marketplaces.json` и `plugins/installed_plugins.json` папки Claude Code больше
 не называют `worfy-harness`. Вне настроек остаются копия в `plugins/cache/`, которую Claude Code удаляет сам через 14
-дней, и `"declinedPlugins": ["worfy@worfy-harness"]` в `.claude.json`, которая не мешает новой установке. Harness home с
+дней, пока стоит хоть один plugin, и `"declinedPlugins": ["worfy@worfy-harness"]` в `.claude.json`, которая не мешает новой установке. Harness home с
 Profile-ами и реестром Gate остаётся как есть: команды Claude Code её не трогают.
 
 **Что остаётся только в приложении.** Autopilot и Auto-continue, notifications, Product Session с её Mind map, Cards,
