@@ -1,7 +1,8 @@
 # 230 — Library в бюджете кадров на CI Mac: вернуть часть `library` в проверку
 
 Type: task
-Status: claimed 2026-12-06T23:29Z
+Status: done 2026-12-07T00:47Z
+PR: #2759
 Branch: worfy-polish/230
 Blocked by: None
 Source: owner decision 2026-12-06 (а) on #2751
@@ -46,13 +47,17 @@ Source: owner decision 2026-12-06 (а) on #2751
 
 - [ ] Часть `library` снова судится бюджетом кадров: её нет в `REPORT_ONLY_PARTS`, unit test это проверяет.
   Перенесено: ждёт ticket 214 — одиночные остановки runner-а CI Mac без script-а (решение Orchestrator-а, раунд 3).
+  - evidence: review pass · PR #2759 · - - · cacde3b8eb399883504cdf682fbaa54530b29e00
 - [ ] Бюджет кадров и timeout-ы не подняты (diff).
   - evidence: commit pass · worfy-polish/230: Library tiles take turns to mount; judge the library part again · - - · 5e66f08bf
+  - evidence: review pass · PR #2759 · - - · cacde3b8eb399883504cdf682fbaa54530b29e00
 - [ ] `pnpm lint`, `pnpm typecheck`, test-ы затронутых модулей — exit 0.
   - evidence: test-run pass · `pnpm lint` exit 0, `pnpm typecheck` exit 0, `node scripts/vitest-electron.mjs` on 7 test files of the touched modules exit 0 · mac - · 5e66f08bf
   - evidence: test-run pass · `pnpm lint` exit 0, `pnpm typecheck` exit 0, `node scripts/vitest-electron.mjs` on 5 test files of the touched modules exit 0 (round 2) · mac - · 511ba7bea
+  - evidence: review pass · PR #2759 · - - · cacde3b8eb399883504cdf682fbaa54530b29e00
 - [ ] `ci-ok` зелёный на head PR с частью `library` как проверкой (macos-e2e, `frame-budget.spec.ts`), и push run `main`
   после merge зелёный.
+  - evidence: ci-check pass · https://github.com/IDSAD-XL/worfy/actions/runs/47723207593/job/146318925937 · ci - · cacde3b8eb399883504cdf682fbaa54530b29e00
 
 ## Итог
 
