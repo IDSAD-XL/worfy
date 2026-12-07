@@ -1,7 +1,8 @@
 # 232 — Убрать «Allow verification change» и поле Verification paths из приложения
 
 Type: task
-Status: claimed 2026-12-07T10:47Z
+Status: done 2026-12-07T12:13Z
+PR: #2772
 Branch: worfy-polish/232
 Blocked by: None — can start immediately
 Source: owner decision 2026-12-07
@@ -75,7 +76,9 @@ Source: owner decision 2026-12-07
 - [ ] Старая запись journal-а с отказом `verification-path` показывается без ошибки (unit test).
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/guard-deny.test.ts test/unit/flight-recorder-detail.test.tsx` exit 0 · mac - · fedb4170949fb9ea86f3784e2f8bcf0413ce46d0
 - [ ] `pnpm lint`, `pnpm typecheck`, test-ы затронутых модулей — exit 0.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs` on pr-inbox-view, guard-deny, flight-recorder-detail, profile-edit, profile-move exit 0 (166 tests); `pnpm typecheck` exit 0; `pnpm lint` exit 0 on the merged head (review 2772-r1) · mac - · b3ff9824536e0055f64d5e76564f586c85494f29
 - [ ] `ci-ok` зелёный на head PR, и push run `main` после merge зелёный.
+  - evidence: ci-check pass · https://github.com/IDSAD-XL/worfy/actions/runs/47812043427/job/146614435201 · ci - · b3ff9824536e0055f64d5e76564f586c85494f29
 
 ## Итог
 
