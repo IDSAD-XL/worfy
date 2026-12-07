@@ -3,8 +3,9 @@
 // its Canvas, its workflow hub and git. A window subscribes to a Project's list with `results.get` and stays subscribed
 // until `results.close` or until it is gone; a Linked machine's client the same way. A call through a Link gets the
 // list with a placeholder for every picture, in the answer and in every event after it (ADR-0120, point 6); the
-// pictures stay on their own Machine. The pictures of the Cards (ticket 07, src/main/results/card-pictures.ts) are taken
-// for a window of this Machine only, while it is on screen: `results.picture.start` and `results.picture.wait`.
+// pictures stay on their own Machine. The pictures of the Cards and of the prototypes (tickets 07 and 08,
+// src/main/results/card-pictures.ts) are taken for a window of this Machine only, while it is on screen:
+// `results.picture.start` and `results.picture.wait`.
 import { BrowserWindow, nativeTheme, session, type WebContents } from 'electron'
 import { CARD_KIND } from '../../shared/canvas/tools'
 import { failedSnapshot, workflowSnapshot } from '../../shared/cards/bridge'
@@ -17,6 +18,7 @@ import { cardStore } from '../cards/store'
 import { ClientHolders, clientOf } from '../clients'
 import { layoutStore } from '../layout/store'
 import { isRemoteCall } from '../link/caller'
+import { prototypeTopicFolder } from '../product/topic'
 import { projectStore } from '../projects/store'
 import { CardPictures, installCardPictures } from '../results/card-pictures'
 import { ResultsHub } from '../results/hub'
@@ -83,6 +85,7 @@ export function appCardPictures(): CardPictures {
       changedAt: (projectId, cardId) => newestChange(cardStore().cardDir(projectId, cardId)),
       theme: () => (nativeTheme.shouldUseDarkColors ? 'dark' : 'light'),
       session: () => session.fromPartition(SNAPSHOT_PARTITION),
+      prototypeTopic: async (projectId, topic) => prototypeTopicFolder(await projectLayouts().get(projectStore().get(projectId).path), topic),
     })
     installCardPictures(pictures)
   }

@@ -84,6 +84,8 @@ export interface PrototypeFact {
   blob: string | null
   /** Each blob the file had on the main branch with the time of the commit that made it so; null without a main branch. */
   versions: ReadonlyMap<string, number> | null
+  /** Its picture (worfy-results ticket 08): the version of its file to show and the files kept of it; absent — not taken here. */
+  picture?: Extract<ResultImage, { status: 'picture' }>
 }
 
 /** A Code story made by the button (src/main/stories/store.ts), by its key. */
@@ -207,7 +209,7 @@ export function assembleResults(facts: ResultFacts): Result[] {
       title: prototype.title?.trim() || prototype.file.replace(/\.html?$/iu, ''),
       at: iso(prototypeTime(prototype).at),
       origin: { ...NO_ORIGIN, topic: prototype.topic },
-      image: noImage('not-taken'),
+      image: prototype.picture ?? noImage('not-taken'),
       open: { kind: 'file', path: prototype.open },
     })
   }
@@ -224,6 +226,17 @@ export function assembleResults(facts: ResultFacts): Result[] {
     })
   }
   return orderResults(results)
+}
+
+/**
+ * The topic and the file of a prototype Result, read off its id `prototype:<topic>/<file>` (a topic name holds no `/`):
+ * what the window asks the prototype's picture by (worfy-results ticket 08). Null for any other Result.
+ */
+export function prototypeOf(result: Pick<Result, 'id' | 'kind' | 'origin'>): { topic: string; file: string } | null {
+  const topic = result.origin.topic
+  const prefix = `prototype:${topic ?? ''}/`
+  if (result.kind !== 'prototype' || topic === null || !result.id.startsWith(prefix) || result.id.length === prefix.length) return null
+  return { topic, file: result.id.slice(prefix.length) }
 }
 
 /** The list as a window of a Linked machine gets it: every picture a placeholder (ADR-0120, point 6). */

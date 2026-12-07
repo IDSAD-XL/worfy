@@ -268,14 +268,20 @@ describe('app.version in src/main/index.ts', () => {
 })
 
 describe('Card and image protocol wiring in src/main/index.ts', () => {
-  it('registers worfy-card:// and worfy-image:// in one call as standard, secure schemes (worfy-image streamed) and serves both before the first window', () => {
+  it('registers worfy-card://, worfy-image:// and worfy-prototype:// in one call as standard, secure schemes (worfy-image streamed) and serves the first two before the first window', () => {
     expect(startup.schemes).toEqual([
       [
         { scheme: 'worfy-card', privileges: { standard: true, secure: true } },
         { scheme: 'worfy-image', privileges: { standard: true, secure: true, stream: true } },
+        // The page a prototype's picture is taken from (worfy-results ticket 08): standard and secure, nothing more —
+        // no stream, corsEnabled, bypassCSP or supportFetchAPI.
+        { scheme: 'worfy-prototype', privileges: { standard: true, secure: true } },
       ],
     ])
+    // The default session serves Cards and images only: worfy-prototype is served on the snapshot session alone
+    // (src/main/results/card-pictures.ts, guardSession; test/contract/prototype-scheme.test.ts).
     expect(startup.served).toEqual(['worfy-card', 'worfy-image'])
+    expect(startup.served).not.toContain('worfy-prototype')
     expect(startup.servedBeforeWindow).toBe(true)
   })
 })

@@ -9,7 +9,10 @@
 //   no download; the page of a Card that hangs in an endless loop is removed by the 6 s limit;
 // - focus: a Card that calls focus() every 100 ms, before and after a click in it on the Canvas, takes no key from
 //   the conversation field while its picture is taken;
-// - a toast over the tile does not get onto the picture; the pictures of both themes; axe on Results.
+// - a toast over the tile does not get onto the picture; the pictures of both themes; axe on Results;
+// - a prototype of a Product Session topic (ticket 08): its page, on the worfy-prototype scheme, is taken at 1280×800
+//   with no storage, no Card API and no network (it paints red if any got through); a change of its file takes it
+//   again; a picture of each theme.
 //
 // The window is in quiet mode (playwright.config.ts) and starts on the Orchestrator's conversation, where the Project
 // panel shows Results. No request leaves the machine: the snapshot CSP refuses https before it is sent.
@@ -125,6 +128,27 @@ const FOCUS = page('Focus', 'body{background:rgb(0,120,120)}input{margin:8px}', 
 /** A Card of one colour per theme: yellow in the light, blue in the dark. */
 const THEMED = page('Themed', `body{background:rgb(${YELLOW.join(',')})}@media (prefers-color-scheme: dark){body{background:rgb(${BLUE.join(',')})}}`, `document.body.dataset.ready = 'yes'`)
 
+/**
+ * A prototype of one colour per theme — `light` in the light, blue in the dark — which tries what its page may not
+ * have: storage (localStorage, IndexedDB, a cookie), the Card API and the network. Anything that got through paints
+ * it red, so its picture shows the verdict.
+ */
+const prototype = (light: Rgb): string =>
+  page(
+    'Board',
+    `body{background:rgb(${light.join(',')})}@media (prefers-color-scheme: dark){body{background:rgb(${BLUE.join(',')})}}`,
+    `
+const bad = []
+try { localStorage.setItem('mark', 'prototype'); bad.push('localStorage') } catch {}
+try { indexedDB.open('probe', 1); bad.push('indexedDB') } catch {}
+try { document.cookie = 'mark=prototype'; if (document.cookie.includes('mark')) bad.push('cookie') } catch {}
+if (typeof window.worfy !== 'undefined') bad.push('api')
+const paint = () => { if (bad.length > 0) { document.body.style.background = 'rgb(${RED.join(',')})'; document.body.textContent = bad.join(' ') } }
+paint()
+Promise.race([fetch('https://example.com/', { mode: 'no-cors', cache: 'no-store' }).then(() => 'reached', () => 'blocked'), new Promise((done) => setTimeout(() => done('no answer'), 1000))]).then((value) => { if (value !== 'blocked') bad.push('fetch'); paint() })
+`,
+  )
+
 let scratch: string
 let dataDir: string
 let launched: LaunchedApp | undefined
@@ -134,12 +158,20 @@ const dataFile = (id: string): string => join(projectData(), 'card-data', `${id}
 const picturesDir = (): string => join(projectData(), 'card-pictures')
 const pictures = (): string[] => (existsSync(picturesDir()) ? readdirSync(picturesDir()).filter((name) => name.endsWith('.png')).sort() : [])
 
-/** The Project, its Cards — files by name — and the Canvas showing each in a Node; the newest Card first in `cards`. */
-function setUp(cards: Record<string, Record<string, string>>): void {
+/**
+ * The Project, its Cards — files by name — and the Canvas showing each in a Node; the newest Card first in `cards`.
+ * `prototypes` are files of the Project's Product Session folder, by their path below it (`<topic>/<file>.html`).
+ */
+function setUp(cards: Record<string, Record<string, string>>, prototypes: Record<string, string> = {}): void {
   scratch = realpathSync.native(mkdtempSync(join(tmpdir(), 'worfy-e2e-card-picture-')))
   dataDir = join(scratch, 'data')
   const repo = join(scratch, 'alpha')
   mkdirSync(repo, { recursive: true })
+  for (const [path, text] of Object.entries(prototypes)) {
+    const file = join(repo, 'docs', 'product', ...path.split('/'))
+    mkdirSync(join(file, '..'), { recursive: true })
+    writeFileSync(file, text)
+  }
   mkdirSync(join(projectData(), 'card-data'), { recursive: true })
   execFileSync('git', ['init', '-q', '-b', 'main'], { cwd: repo })
   writeFileSync(join(dataDir, 'projects.json'), JSON.stringify({ projects: [{ id: PROJECT, name: 'alpha', path: repo }], activeId: PROJECT }))
@@ -351,5 +383,63 @@ test.describe('the picture of a Card on its tile', () => {
 
     await expectAccessible(window, 'results with a card picture', { include: '[data-testid="results"]' })
     await snapshotThemes(window, 'results-card-picture')
+  })
+})
+
+test.describe('the picture of a prototype on its tile (worfy-results ticket 08)', () => {
+  const ID = 'prototype:look/board.html'
+  const FILE = (): string => join(scratch, 'alpha', 'docs', 'product', 'look', 'board.html')
+  const prototypeTile = (window: Page): Locator => panel(window).locator(`[data-testid="result-tile"][data-result="${ID}"]`)
+  const prototypePage = (window: Page): Locator => window.locator(`webview[data-testid="card-snapshot-page"][src^="worfy-prototype://prototypes-${LABEL}/look/"]`)
+  /** The prototype's pictures kept in `theme`: their names, under the key of its topic and file. */
+  const kept = (theme: 'light' | 'dark'): string[] => pictures().filter((name) => /^prototype_[0-9a-f]{16}\./u.test(name) && name.endsWith(`.${theme}.png`))
+
+  /** The one picture of the prototype in `theme` other than `not`, decoded, with its name; waits for it. */
+  async function prototypePicture(theme: 'light' | 'dark', not: string | null = null): Promise<{ name: string; image: Image }> {
+    await expect.poll(() => kept(theme).filter((name) => name !== not).length, { timeout: ms(20_000), message: `the ${theme} picture of the prototype` }).toBe(1)
+    const name = kept(theme).find((each) => each !== not)!
+    return { name, image: decodePng(readFileSync(join(picturesDir(), name))) }
+  }
+
+  test('taken at 1280×800 with no storage, API or network; a change of its file takes it again; a picture of each theme', async () => {
+    setUp({}, { 'look/board.html': prototype(YELLOW) })
+    const app = await start()
+    const { window } = app
+    // The page comes on the prototype scheme; it is laid out at 1280×800 and scaled into the tile.
+    await expect(prototypePage(window)).toHaveCount(1, { timeout: ms(20_000) })
+    const scale = Number(await window.evaluate('window.devicePixelRatio'))
+
+    const first = await prototypePicture('light')
+    expect({ width: first.image.width, height: first.image.height }, 'a picture of 1280×800 at the window’s scale').toEqual({ width: 1280 * scale, height: 800 * scale })
+    expect(share(first.image, RED), 'no storage, no API, no network: no red on the picture').toBe(0)
+    expect(share(first.image, YELLOW)).toBeGreaterThan(0.5)
+    await expect(prototypeTile(window).locator('[data-testid="result-picture"] img')).toHaveAttribute('src', /^worfy-image:\/\/card-pictures-0000000a\/prototype_[0-9a-f]{16}\.[0-9a-f]{16}\.light\.png$/u, { timeout: ms(10_000) })
+    expect(await counts(app), 'no window, no download').toEqual({ windows: 0, downloads: 0 })
+
+    // The file changes — green now in the light — and its picture is taken again, in place of the old one.
+    writeFileSync(FILE(), prototype(GREEN))
+    const later = new Date(Date.now() + 60_000)
+    utimesSync(FILE(), later, later)
+    const second = await prototypePicture('light', first.name)
+    expect(share(second.image, GREEN), 'the picture of the new file').toBeGreaterThan(0.5)
+    expect(share(second.image, RED)).toBe(0)
+    await expect.poll(() => kept('light'), { timeout: ms(10_000) }).toEqual([second.name])
+
+    // worfy turns dark: the dark picture is taken too, and the light one stays (as for a Card, theme.spec.ts).
+    await window.emulateMedia({ colorScheme: null })
+    await app.app.evaluate(({ nativeTheme }) => {
+      nativeTheme.themeSource = 'dark'
+    })
+    const dark = await prototypePicture('dark')
+    expect(share(dark.image, BLUE)).toBeGreaterThan(0.5)
+    expect(share(dark.image, RED)).toBe(0)
+    expect(kept('light')).toEqual([second.name])
+    await expect(prototypeTile(window).locator('[data-testid="result-picture"] img')).toHaveAttribute('src', /\.dark\.png$/u, { timeout: ms(10_000) })
+    await app.app.evaluate(({ nativeTheme }) => {
+      nativeTheme.themeSource = 'system'
+    })
+
+    await expectAccessible(window, 'results with a prototype picture', { include: '[data-testid="results"]' })
+    await snapshotThemes(window, 'results-prototype-picture')
   })
 })

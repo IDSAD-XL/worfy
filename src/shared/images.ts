@@ -30,7 +30,8 @@
 //   (Chromium) reads a host whose last part is all digits as an IPv4 address and refuses the URL, and a
 //   project label of 8 hex digits is all digits now and then (`evidence.00000006`).
 // - `card-pictures-<project label>` — the pictures of a Project's Cards (worfy-results ticket 07; ADR-0121),
-//   `<Project data folder>/card-pictures/`, named `<card id>.<stamp>.<light|dark>.png` (cardPictureName). Only this
+//   `<Project data folder>/card-pictures/`, named `<card id>.<stamp>.<light|dark>.png` (cardPictureName); the pictures
+//   of its prototypes lie there too, under the key of each (PROTOTYPE_PICTURE_KEY_PATTERN; ticket 08). Only this
 //   Machine's window gets them (src/main/images/stores.ts): a Linked machine's window shows a placeholder.
 // A new store is a new store name and a new entry of the store locator in src/main/index.ts.
 import { imageFileName, type ImageMediaType } from './agent/attachments'
@@ -142,10 +143,19 @@ export type PictureTheme = (typeof PICTURE_THEMES)[number]
 /** The version of a Card a picture shows: 8 hex digits of its files' last change, then 8 of its data's (cardPictureStamp). */
 export const PICTURE_STAMP_PATTERN = /^[0-9a-f]{16}$/
 
-/** The names of the Card pictures store: `<card id>.<stamp>.<theme>.png`; a Card id is CARD_ID_PATTERN (src/shared/ipc/cards.ts). */
-export const CARD_PICTURE_FILE_PATTERN = /^([a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)\.([0-9a-f]{16})\.(light|dark)\.png$/
+/**
+ * The key a prototype's picture is kept under in the Card pictures store (worfy-results ticket 08): `prototype_` and 16
+ * hex digits of its topic and file. The `_` is in no Card id (CARD_ID_PATTERN), so a prototype never takes a Card's name.
+ */
+export const PROTOTYPE_PICTURE_KEY_PATTERN = /^prototype_[0-9a-f]{16}$/
 
-/** The file of the picture of Card `cardId` at version `stamp` in `theme`. */
+/**
+ * The names of the Card pictures store: `<key>.<stamp>.<theme>.png`, the key a Card id (CARD_ID_PATTERN,
+ * src/shared/ipc/cards.ts) or the key of a prototype (PROTOTYPE_PICTURE_KEY_PATTERN).
+ */
+export const CARD_PICTURE_FILE_PATTERN = /^([a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?|prototype_[0-9a-f]{16})\.([0-9a-f]{16})\.(light|dark)\.png$/
+
+/** The file of the picture of Card `cardId` — or of the prototype of that key — at version `stamp` in `theme`. */
 export const cardPictureName = (cardId: string, stamp: string, theme: PictureTheme): string => `${cardId}.${stamp}.${theme}.png`
 
 /** The store name of a Project's Card pictures; null for a Project id without a project label. */

@@ -342,13 +342,15 @@ describe('resolveImageFile and a link that leads to a share (Windows rules)', ()
 })
 
 describe('the schemes of the app', () => {
-  it('get their privileges in one call: worfy-card and worfy-image, standard and secure, worfy-image streamed for a <video>', async () => {
+  it('get their privileges in one call: worfy-card, worfy-image and worfy-prototype, standard and secure, worfy-image streamed for a <video>', async () => {
     const { registerAppSchemes } = await import('../../src/main/schemes')
     registerAppSchemes()
     expect(electron.registered).toEqual([
       [
         { scheme: 'worfy-card', privileges: { standard: true, secure: true } },
         { scheme: 'worfy-image', privileges: { standard: true, secure: true, stream: true } },
+        // The page a prototype's picture is taken from (worfy-results ticket 08): nothing more than a Card's.
+        { scheme: 'worfy-prototype', privileges: { standard: true, secure: true } },
       ],
     ])
   })

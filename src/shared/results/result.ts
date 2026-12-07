@@ -30,7 +30,7 @@ export type ResultOrigin = z.output<typeof resultOriginSchema>
 export const NO_IMAGE_REASONS = [
   /** a Code story is never a tile (ADR-0120, point 1); */
   'story',
-  /** the picture of a prototype is not taken yet (Ticket 08 of worfy-results), nor that of a Card the list does not know how to take: a drawn tile; */
+  /** the list does not know how to take the picture of this Card or prototype (no picture engine was given it): a drawn tile; */
   'not-taken',
   /** the window is a Linked machine's: pictures stay on their own Machine (ADR-0120, point 6). */
   'other-machine',
@@ -55,7 +55,7 @@ export const resultImageSchema = z.discriminatedUnion('status', [
    * files and its data as they are now; `light` and `dark` the files of that version in the Card pictures store
    * (cardPictureName, src/shared/images.ts), null for a theme not taken yet. The window shows the one of its theme, and
    * asks main to take it while it is missing, unless `gaveUp`: two takes of these files failed in a row, so the tile
-   * stays drawn until the files change.
+   * stays drawn until the files change. A prototype's picture (ticket 08) is the same, its `stamp` the version of its file.
    */
   z.object({
     status: z.literal('picture'),

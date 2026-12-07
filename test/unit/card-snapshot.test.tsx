@@ -260,3 +260,44 @@ describe('only while the tile is on screen and the window is shown', () => {
     expect(startsAsked()).toEqual([])
   })
 })
+
+describe('the tile of a prototype (ticket 08): the same way, by its topic and file', () => {
+  function prototype(image: Partial<Extract<Result['image'], { status: 'picture' }>> = {}): Result {
+    return {
+      id: 'prototype:look/board v2.html',
+      kind: 'prototype',
+      title: 'Board',
+      at: '2026-12-05T10:00:00.000Z',
+      origin: { session: null, epic: null, ticket: null, pr: null, topic: 'look' },
+      image: { status: 'picture', stamp: STAMP, light: null, dark: null, gaveUp: false, ...image },
+      open: { kind: 'file', path: 'docs/product/look/board v2.html' },
+    }
+  }
+
+  it('asks for the picture of its topic and file, and draws the page main answers, at its size, out of reach', async () => {
+    const src = 'worfy-prototype://prototypes-0000000a/look/board%20v2.html'
+    starts.push(() => ({ status: 'page', token: 't-p', partition: 'worfy-card-snapshot', src, width: 1280, height: 800 }))
+    render(<ResultPicture projectId={PROJECT} result={prototype()} />)
+    expect(screen.getByTestId('result-drawn').getAttribute('data-kind')).toBe('prototype')
+    await settle()
+    expect(startsAsked().map((call) => call.input)).toEqual([{ projectId: PROJECT, prototype: { topic: 'look', file: 'board v2.html' }, stamp: STAMP, theme: 'light' }])
+    const page = pages()[0] as HTMLElement
+    expect(page.getAttribute('src')).toBe(src)
+    expect(page.style.width).toBe('1280px')
+    expect(page.style.height).toBe('800px')
+    expect(page.getAttribute('tabindex')).toBe('-1')
+    expect(screen.getByTestId('card-snapshot').hasAttribute('inert')).toBe(true)
+  })
+
+  it('its picture of this version: shown, nothing asked; gave up: drawn, nothing asked', async () => {
+    const name = `prototype_0123456789abcdef.${STAMP}.light.png`
+    const { unmount } = render(<ResultPicture projectId={PROJECT} result={prototype({ light: name })} />)
+    expect(document.querySelector('img')!.getAttribute('src')).toBe(cardPictureUrl(PROJECT, name))
+    await settle()
+    unmount()
+    render(<ResultPicture projectId={PROJECT} result={prototype({ gaveUp: true })} />)
+    await settle()
+    expect(screen.getByTestId('result-drawn')).toBeTruthy()
+    expect(startsAsked()).toEqual([])
+  })
+})

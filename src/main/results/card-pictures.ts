@@ -21,6 +21,11 @@
 // Taken again when the Card's files or its data change (a new stamp, cardPictureStamp) or worfy's theme changes (each
 // theme has its own picture). Two failures in a row for the same files: the tile stays drawn until the files change.
 // The failures are counted in memory: a restart tries twice more.
+//
+// The picture of an HTML prototype of a Product Session topic (worfy-results ticket 08) is taken the same way, one at a
+// time with the Cards', from a page of 1280×800 that gets even less: its own scheme, which serves only the `.html` files
+// of its topic folder, no API and no storage (src/main/results/prototype-pages.ts). Its version is when its file last
+// changed; it is kept in the same folder, under the key of its topic and file (prototypePictureKey).
 import { createHash, randomUUID } from 'node:crypto'
 import { lstat, mkdir, readdir, rename, unlink, writeFile } from 'node:fs/promises'
 import * as nativePath from 'node:path'
@@ -29,6 +34,7 @@ import type { ResultImage } from '../../shared/results/result'
 import { SNAPSHOT_PARTITION } from '../browser/attach-policy'
 import { CARD_DATA_DIR } from '../cards/data'
 import { cardUrl, createSnapshotCardHandler, CARD_SCHEME, parseCardUrl, projectLabel, snapshotCardRuntime, type SnapshotCardPage } from '../cards/protocol'
+import { createPrototypeHandler, PROTOTYPE_PAGE_SIZE, PROTOTYPE_SCHEME, prototypeNavigationAllowed, prototypeUrl, resolvePrototypeFile, type SnapshotPrototypePage } from './prototype-pages'
 
 export type PictureImage = Extract<ResultImage, { status: 'picture' }>
 
@@ -52,10 +58,21 @@ export const SNAPSHOT_FAILURES = 2
 /** The size of a Card's page when no Node of the Canvas shows the Card: that of a new Card Node (CARD_SIZE). */
 export const CARD_PAGE_SIZE = { width: 360, height: 280 } as const
 
-/** A request of the snapshot page that may go: the Card's own files, data: and about:blank; nothing on the network. */
-export function snapshotRequestAllowed(url: string): boolean {
-  return url.startsWith(`${CARD_SCHEME}:`) || url.startsWith('data:') || url.startsWith('about:')
+/**
+ * A request of the snapshot page that may go: the files of the scheme of the picture under way — a Card's, or a
+ * prototype's — data: and about:blank; nothing on the network.
+ */
+export function snapshotRequestAllowed(url: string, scheme: typeof CARD_SCHEME | typeof PROTOTYPE_SCHEME = CARD_SCHEME): boolean {
+  return url.startsWith(`${scheme}:`) || url.startsWith('data:') || url.startsWith('about:')
 }
+
+/** The key the pictures of prototype `file` of `topic` are kept under (PROTOTYPE_PICTURE_KEY_PATTERN, src/shared/images.ts). */
+export function prototypePictureKey(topic: string, file: string): string {
+  return `prototype_${createHash('sha256').update(`${topic}/${file}`).digest('hex').slice(0, 16)}`
+}
+
+/** The Result id of a prototype (assembleResults, src/shared/results/rules.ts): the key `images` answers its picture by. */
+export const prototypeResultId = (topic: string, file: string): string => `prototype:${topic}/${file}`
 
 /** Whether the snapshot page of the Card at `host` may go to `url`: only to its own files (the same worfy-card host). */
 export function snapshotNavigationAllowed(host: string, url: string): boolean {
@@ -157,6 +174,11 @@ export interface CardPicturesDeps {
   theme(): PictureTheme
   /** The session of SNAPSHOT_PARTITION. */
   session(): SnapshotSession
+  /**
+   * The folder of a Product Session topic of the Project, where its prototypes lie (prototypeTopicFolder,
+   * src/main/product/topic.ts); null when there is none to read. Without it no prototype's picture is taken.
+   */
+  prototypeTopic?(projectId: string, topic: string): Promise<string | null>
   timing?: Partial<SnapshotTiming>
 }
 
@@ -179,13 +201,11 @@ export const SNAPSHOT_TIMING: Readonly<SnapshotTiming> = {
   now: () => Date.now(),
 }
 
-/** What the window asks: the picture of Card `cardId` at version `stamp` in `theme`. */
-export interface PictureRequest {
-  projectId: string
-  cardId: string
-  stamp: string
-  theme: PictureTheme
-}
+/** What a picture is of: Card `cardId`, or the prototype `file` of a Product Session `topic` (ticket 08). */
+export type PictureSubject = { cardId: string } | { prototype: { topic: string; file: string } }
+
+/** What the window asks: the picture of a Card or a prototype at version `stamp` in `theme`. */
+export type PictureRequest = { projectId: string; stamp: string; theme: PictureTheme } & PictureSubject
 
 export type StartAnswer =
   | { status: 'page'; token: string; partition: string; src: string; width: number; height: number }
@@ -194,10 +214,20 @@ export type StartAnswer =
   | { status: 'later'; afterMs: number }
 
 /** One picture under way. */
-interface Job extends PictureRequest {
+interface Job {
+  projectId: string
+  /** What its pictures are kept under: the Card id, or the prototype's key (prototypePictureKey). */
+  key: string
+  stamp: string
+  theme: PictureTheme
+  /** The scheme of its page: the only one the snapshot session lets through while it is under way. */
+  scheme: typeof CARD_SCHEME | typeof PROTOTYPE_SCHEME
   token: string
   src: string
-  page: SnapshotCardPage
+  /** The Card page the worfy-card handler serves; null for a prototype. */
+  card: SnapshotCardPage | null
+  /** The topic the worfy-prototype handler serves; null for a Card. */
+  prototype: SnapshotPrototypePage | null
   startedAt: number
   guest: SnapshotGuest | null
   ended: boolean
@@ -211,6 +241,16 @@ export interface CardVersion {
   changedAt: number
   dataChangedAt: number | null
 }
+
+/** The prototypes of a Project the list asks about: their topic, their file and when it last changed. */
+export interface PrototypeVersion {
+  topic: string
+  file: string
+  mtimeMs: number
+}
+
+/** The version of a prototype its picture shows: when its file last changed; it has no data. */
+export const prototypePictureStamp = (mtimeMs: number): string => cardPictureStamp(mtimeMs, null)
 
 export class CardPictures {
   private readonly timing: SnapshotTiming
@@ -251,20 +291,27 @@ export class CardPictures {
   /**
    * The picture of each Card of the list: the version it must show and the files kept of that Card's files — of this
    * version, or of older data while the picture of the new data is not taken yet. Pictures of a Card not in the list —
-   * gone, or in the trash — are deleted: they go with their Card.
+   * gone, or in the trash — are deleted: they go with their Card. The same for each prototype of the list, by its
+   * Result id (prototypeResultId): the version of its file, and the picture kept of it; the pictures of a prototype not
+   * in the list go too.
    */
-  async images(projectId: string, cards: readonly CardVersion[]): Promise<Map<string, PictureImage>> {
+  async images(projectId: string, cards: readonly CardVersion[], prototypes: readonly PrototypeVersion[] = []): Promise<Map<string, PictureImage>> {
     const dir = this.dir(projectId)
     const names = await readdir(dir).catch(() => [] as string[])
     const images = new Map<string, PictureImage>()
-    for (const card of cards) {
-      const stamp = cardPictureStamp(card.changedAt, card.dataChangedAt)
-      const kept = (theme: PictureTheme): string | null => keptOfFiles(names, card.cardId, stamp, theme)
-      images.set(card.cardId, { status: 'picture', stamp, light: kept('light'), dark: kept('dark'), gaveUp: this.gaveUp(projectId, card.cardId, stamp) })
+    const keys = new Set<string>()
+    const imageOf = (key: string, stamp: string): PictureImage => {
+      keys.add(key)
+      const kept = (theme: PictureTheme): string | null => keptOfFiles(names, key, stamp, theme)
+      return { status: 'picture', stamp, light: kept('light'), dark: kept('dark'), gaveUp: this.gaveUp(projectId, key, stamp) }
+    }
+    for (const card of cards) images.set(card.cardId, imageOf(card.cardId, cardPictureStamp(card.changedAt, card.dataChangedAt)))
+    for (const prototype of prototypes) {
+      images.set(prototypeResultId(prototype.topic, prototype.file), imageOf(prototypePictureKey(prototype.topic, prototype.file), prototypePictureStamp(prototype.mtimeMs)))
     }
     const stale = [...names].filter((name) => {
       const match = CARD_PICTURE_FILE_PATTERN.exec(name)
-      return match !== null && !images.has(match[1]!)
+      return match !== null && !keys.has(match[1]!)
     })
     // A Card that is gone takes its pictures along; a Card the list does not hold right now is taken again if it comes back.
     await Promise.all(stale.map((name) => unlink(this.paths.join(dir, name)).catch(() => undefined)))
@@ -283,34 +330,42 @@ export class CardPictures {
 
   /**
    * Starts the picture the window asks for: `skip` when there is none to take — the window is not on screen, the theme
-   * or the version is not the one main sees now, the Card gave up or its picture is kept — `busy` while another is under
-   * way, `later` while the picture of the same files with older data is younger than PICTURE_RETAKE_MS (ask again after
-   * `afterMs`), `page` with the address of the page otherwise.
+   * or the version is not the one main sees now, the Card or the prototype gave up or its picture is kept, the prototype
+   * is no file of its topic folder to serve — `busy` while another is under way, `later` while the picture of the same
+   * files with older data is younger than PICTURE_RETAKE_MS (ask again after `afterMs`), `page` with the address of the
+   * page otherwise: a Card's at the size of its Node, a prototype's at 1280×800.
    */
   async start(request: PictureRequest, shown: boolean): Promise<StartAnswer> {
     if (!shown || !PICTURE_STAMP_PATTERN.test(request.stamp) || !PICTURE_THEMES.includes(request.theme) || request.theme !== this.deps.theme()) return { status: 'skip' }
     if (this.job !== null) return { status: 'busy' }
     const label = projectLabel(request.projectId)
     if (label === null) return { status: 'skip' }
+    const prototype = 'prototype' in request ? request.prototype : null
+    const cardId = 'cardId' in request ? request.cardId : ''
+    const src = prototype === null ? cardUrl(request.projectId, cardId) : prototypeUrl(request.projectId, prototype.topic, prototype.file)
+    if (src === null) return { status: 'skip' }
     let resolveTaken: (taken: boolean) => void = () => undefined
     const job: Job = {
-      ...request,
+      projectId: request.projectId,
+      key: prototype === null ? cardId : prototypePictureKey(prototype.topic, prototype.file),
+      stamp: request.stamp,
+      theme: request.theme,
+      scheme: prototype === null ? CARD_SCHEME : PROTOTYPE_SCHEME,
       token: randomUUID(),
-      src: cardUrl(request.projectId, request.cardId),
-      page: { cardId: request.cardId, projectLabel: label, cardsDir: '', runtime: '' },
+      src,
+      card: prototype === null ? { cardId, projectLabel: label, cardsDir: '', runtime: '' } : null,
+      prototype: prototype === null ? null : { projectLabel: label, topic: prototype.topic, topicDir: '' },
       startedAt: this.timing.now(),
       guest: null,
       ended: false,
       taken: new Promise<boolean>((resolve) => (resolveTaken = resolve)),
       end: () => undefined,
     }
+    const what = prototype === null ? `Card ${cardId}` : `prototype ${prototype.topic}/${prototype.file}`
     // Taken now: a second call that comes while this one reads is `busy`.
     this.job = job
     try {
-      const { cardsDir } = this.deps.folders(request.projectId)
-      const changedAt = await this.deps.changedAt(request.projectId, request.cardId)
-      const dataChangedAt = await this.dataChangedAt(request.projectId, request.cardId)
-      const stamp = changedAt === null ? null : cardPictureStamp(changedAt, dataChangedAt)
+      const stamp = prototype === null ? await this.cardStamp(request.projectId, cardId) : await this.prototypeStamp(job, prototype.file)
       const dir = this.dir(request.projectId)
       // Only the files part must be the one main sees: a window a list behind on the data alone (a Card that writes its
       // data often) gets the page all the same, and the picture is of the version main sees now.
@@ -319,8 +374,8 @@ export class CardPictures {
         return { status: 'skip' }
       }
       job.stamp = stamp
-      const kept = keptOfFiles(await readdir(dir).catch(() => [] as string[]), request.cardId, stamp, request.theme)
-      if (kept === cardPictureName(request.cardId, stamp, request.theme) || this.gaveUp(request.projectId, request.cardId, stamp)) {
+      const kept = keptOfFiles(await readdir(dir).catch(() => [] as string[]), job.key, stamp, request.theme)
+      if (kept === cardPictureName(job.key, stamp, request.theme) || this.gaveUp(request.projectId, job.key, stamp)) {
         this.job = null
         return { status: 'skip' }
       }
@@ -336,19 +391,23 @@ export class CardPictures {
       }
       const session = this.guardSession()
       await session.clearStorageData()
-      job.page = { ...job.page, cardsDir, runtime: snapshotCardRuntime(this.deps.cardData(request.projectId, request.cardId), await this.deps.workflow(request.projectId)) }
+      // A Card's page answers its API by itself; a prototype's has none.
+      if (job.card !== null) {
+        const { cardsDir } = this.deps.folders(request.projectId)
+        job.card = { ...job.card, cardsDir, runtime: snapshotCardRuntime(this.deps.cardData(request.projectId, cardId), await this.deps.workflow(request.projectId)) }
+      }
     } catch (error) {
-      console.warn(`[results] the picture of Card ${request.cardId} could not start`, error)
+      console.warn(`[results] the picture of ${what} could not start`, error)
       this.job = null
       return { status: 'skip' }
     }
-    const size = this.deps.nodeSize(request.projectId, request.cardId) ?? CARD_PAGE_SIZE
+    const size = prototype === null ? (this.deps.nodeSize(request.projectId, cardId) ?? CARD_PAGE_SIZE) : PROTOTYPE_PAGE_SIZE
     const timers: ReturnType<typeof setTimeout>[] = []
     job.end = (taken, failed) => {
       if (job.ended) return
       job.ended = true
       for (const timer of timers) clearTimeout(timer)
-      const key = `${job.projectId}/${job.cardId}@${filesPart(job.stamp)}`
+      const key = `${job.projectId}/${job.key}@${filesPart(job.stamp)}`
       if (taken) this.failures.delete(key)
       else if (failed) this.failures.set(key, (this.failures.get(key) ?? 0) + 1)
       resolveTaken(taken)
@@ -369,16 +428,45 @@ export class CardPictures {
     return { status: 'page', token: job.token, partition: SNAPSHOT_PARTITION, src: job.src, width: Math.round(size.width), height: Math.round(size.height) }
   }
 
+  /** The version of the Card main sees now: its files and its data; null for a Card that is gone. */
+  private async cardStamp(projectId: string, cardId: string): Promise<string | null> {
+    // Throws for a Project not in the list, before anything of it is read: the picture is then skipped.
+    this.deps.folders(projectId)
+    const changedAt = await this.deps.changedAt(projectId, cardId)
+    return changedAt === null ? null : cardPictureStamp(changedAt, await this.dataChangedAt(projectId, cardId))
+  }
+
+  /**
+   * The version of the prototype of `job` main sees now: when its file last changed, read without following a link, as
+   * the list reads it (sources.ts). Null — no picture — when the topic has no folder to read, or the file is no prototype
+   * the page could be served (resolvePrototypeFile). Puts the topic's folder on the job.
+   */
+  private async prototypeStamp(job: Job, file: string): Promise<string | null> {
+    const page = job.prototype
+    const topicDir = page === null ? null : ((await this.deps.prototypeTopic?.(job.projectId, page.topic)) ?? null)
+    if (page === null || topicDir === null || (await resolvePrototypeFile(topicDir, file)) === null) return null
+    const stats = await lstat(this.paths.join(topicDir, file)).catch(() => null)
+    if (stats === null || !stats.isFile()) return null
+    job.prototype = { ...page, topicDir }
+    return prototypePictureStamp(stats.mtimeMs)
+  }
+
   /** Answers once the picture of `token` is taken and kept, or not; false at once for a token of no picture under way. */
   wait(token: string): Promise<boolean> {
     const job = this.job
     return job !== null && job.token === token ? job.taken : Promise.resolve(false)
   }
 
-  /** The page the snapshot session serves now: the Card of the picture under way, null between pictures. */
+  /** The page the snapshot session serves now: the Card of the picture under way, null between pictures and for a prototype. */
   page(): SnapshotCardPage | null {
     const job = this.job
-    return job === null || job.ended ? null : job.page
+    return job === null || job.ended ? null : job.card
+  }
+
+  /** The topic whose prototypes the snapshot session serves now: that of the prototype under way, null otherwise. */
+  prototypePage(): SnapshotPrototypePage | null {
+    const job = this.job
+    return job === null || job.ended ? null : job.prototype
   }
 
   /**
@@ -393,9 +481,14 @@ export class CardPictures {
     // WebRTC is seen neither by the CSP nor by the request filter: no UDP but through a proxy, and the page has none.
     guest.setWebRTCIPHandlingPolicy('disable_non_proxied_udp')
     const job = this.job
-    const host = job === null ? null : `${job.cardId}.${job.page.projectLabel}`
+    // A Card's page stays on its own host; a prototype's on its own topic.
+    const allowed = (url: string): boolean => {
+      if (job?.card) return snapshotNavigationAllowed(`${job.card.cardId}.${job.card.projectLabel}`, url)
+      if (job?.prototype) return prototypeNavigationAllowed(job.prototype, url)
+      return false
+    }
     const stay = (details: { url: string; preventDefault(): void }): void => {
-      if (host === null || !snapshotNavigationAllowed(host, details.url)) details.preventDefault()
+      if (!allowed(details.url)) details.preventDefault()
     }
     guest.on('will-frame-navigate', stay)
     guest.on('will-navigate', stay)
@@ -476,7 +569,7 @@ export class CardPictures {
     try {
       await this.keep(job, picture.toPNG())
     } catch (error) {
-      console.warn(`[results] the picture of Card ${job.cardId} could not be kept`, error)
+      console.warn(`[results] the picture of ${job.key} could not be kept`, error)
       job.end(false, true)
       return
     }
@@ -487,13 +580,13 @@ export class CardPictures {
   private async keep(job: Job, png: Uint8Array): Promise<void> {
     const dir = this.dir(job.projectId)
     await mkdir(dir, { recursive: true })
-    const name = cardPictureName(job.cardId, job.stamp, job.theme)
+    const name = cardPictureName(job.key, job.stamp, job.theme)
     const partial = this.paths.join(dir, `.${name}.${job.token}.partial`)
     await writeFile(partial, png)
     await rename(partial, this.paths.join(dir, name))
     const older = (await readdir(dir).catch(() => [] as string[])).filter((each) => {
       const match = CARD_PICTURE_FILE_PATTERN.exec(each)
-      return each !== name && match !== null && match[1] === job.cardId && match[3] === job.theme
+      return each !== name && match !== null && match[1] === job.key && match[3] === job.theme
     })
     await Promise.all(older.map((each) => unlink(this.paths.join(dir, each)).catch(() => undefined)))
   }
@@ -522,17 +615,22 @@ export class CardPictures {
     timer.unref?.()
   }
 
-  /** The walls of the snapshot session, put up once: no permission, no request off the Card, no download, its own worfy-card. */
+  /**
+   * The walls of the snapshot session, put up once: no permission, no request off the page's own scheme — that of the
+   * picture under way — no download, its own worfy-prototype and worfy-card handlers.
+   */
   private guardSession(): SnapshotSession {
     const session = this.deps.session()
     if (this.guarded) return session
     session.setPermissionRequestHandler((_contents, _permission, callback) => callback(false))
     session.setPermissionCheckHandler(() => false)
-    session.webRequest.onBeforeRequest((details, callback) => callback({ cancel: !snapshotRequestAllowed(details.url) }))
+    // Between pictures nothing is served; the Card scheme then, as before a prototype was ever taken.
+    session.webRequest.onBeforeRequest((details, callback) => callback({ cancel: !snapshotRequestAllowed(details.url, this.job?.scheme ?? CARD_SCHEME) }))
     session.on('will-download', (_event, item) => item.cancel())
     // A proxy that answers nothing, for loopback too: WebRTC, which may only go through a proxy (guestCreated), and a
     // preconnect reach no host the Card chooses. The Card's own files are served by the handler, never through it.
     void session.setProxy({ proxyRules: DEAD_PROXY, proxyBypassRules: '<-loopback>' }).catch(() => undefined)
+    session.protocol.handle(PROTOTYPE_SCHEME, createPrototypeHandler(() => this.prototypePage(), { paths: this.paths }))
     session.protocol.handle(CARD_SCHEME, createSnapshotCardHandler(() => this.page()))
     this.guarded = true
     return session
