@@ -364,3 +364,28 @@ Code: `src/main/projects/store.ts:342-348` · key lines: 344
 3. Плитка ушла с экрана, пока страница грузилась. Считается ли это неудачей Card-а?
    - Ответ: нет — `destroyed` до снимка кончает снимок без неудачи.
    - Строки: `src/main/results/card-pictures.ts:442`
+
+## 15. Что нашёл review и что осталось
+
+> VERIFIED: narrow re-review of PR #2710 (worfy-results/07) after the merge of main (225/229 via #2751, 227 via #2749), head 0066e3d3e.
+>
+> - Main's behaviour is kept. The PR's diff against main 02fccf1d9 differs from its pre-merge diff only where conflicts were resolved.
+>   - ResultPicture.tsx: screenshot tiles keep pictureAtWidth(…, TILE_PICTURE_WIDTH, version) with ?v=, decoding="async" and loading="lazy"; the Card branch comes before it.
+>   - Library.tsx:185-191: the memo'd LibraryTile, the aria-labelledby hidden name and the KEEP_MARGIN remount keyed by pictureKey are all there.
+>   - protocol.ts:83, 587-592: PICTURE_COPY_CACHE goes only on pinned ?width= copies.
+> - The PR's own behaviour is kept. cardPictureUrl / CARD_PICTURE_FILE_PATTERN (src/shared/images.ts), the Card picture store (src/main/images/stores.ts, with no Linked machine) and the rights of the temporary webview equal the pre-merge version.
+> - Card picture cache: the address carries no ?width=, so the answer is no-store. The file name <card id>.<stamp>.<theme>.png holds a hash of the Card's file and data times (card-pictures.ts:69), and an existing name is never re-captured (:323). The bytes under one address never change.
+> - Library tile accessible name: the caption parts are separated by spaces (Library.tsx:194-201), the frame and «·» are aria-hidden, and the name starts with the title. test/unit/library-view.test.tsx:331 (nameHoldsVisibleText) checks this for tiles and for Code story rows.
+> - Mutants, 2 of 2 red: dropping the space after the title turns library-view.test.tsx:331 red; changing no-store to private, max-age=3600 at protocol.ts:83 turns card-pictures.test.ts:525 red.
+> - Commands: 6 test files by name, EXIT=0 (197 tests); pnpm typecheck, EXIT=0; pnpm lint, EXIT=0.
+>
+> Not verified locally: e2e results-card-picture.spec.ts. CI on the head is the proof.
+>
+> Review depth: medium — narrow, merge delta only
+> Review tokens: 64942
+
+Code: `test/unit/library-view.test.tsx:331-331` · key lines: 331
+
+```tsx
+  it('a tile’s and a Code story row’s name holds the text they show, in that order (axe: label-content-name-mismatch)', () => {
+```
