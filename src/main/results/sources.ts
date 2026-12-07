@@ -22,7 +22,9 @@
 //   after a story was kept there (onStorySaved).
 //
 // - The pictures of the Cards (worfy-results ticket 07, card-pictures.ts): the version each must show — its files and
-//   its data — and the files kept of it. A Card's data written and a picture kept or given up are events.
+//   its data — and the files kept of it. A Card's data written and a picture kept or given up are events. The pictures
+//   of the prototypes (ticket 08) the same way: the version is when the file last changed, and a change of it is already
+//   an event of the poll of the topic folders.
 //
 // Nothing here writes: files are listed and read, git only reads. The one exception is card-pictures.ts, asked for the
 // pictures: those of a Card no longer in the list go with it, from worfy's own data folder (ADR-0005).
@@ -42,7 +44,7 @@ import { onStorySaved as appOnStorySaved, readSavedStories } from '../stories/st
 import type { ProjectLayout } from '../workflow/folder'
 import { onMainRefMoved, resolveSource, runGit, type MainRef, type RefGitRunner } from '../workflow/main-ref'
 import type { WorkflowSubscriber } from '../workflow/watch'
-import type { CardPictures } from './card-pictures'
+import { prototypeResultId, type CardPictures } from './card-pictures'
 import type { ResultsSources } from './hub'
 import { readCommitTimes, type CommitTimes } from './times'
 
@@ -89,7 +91,7 @@ export interface ResultsParts {
   topicsPollMs?: number
   onMainMoved?: (listener: (root: string) => void) => () => void
   onStorySaved?: (listener: (projectDataDir: string) => void) => () => void
-  /** The pictures of the Cards (card-pictures.ts); without it a Card's tile stays drawn. */
+  /** The pictures of the Cards and the prototypes (card-pictures.ts); without it their tiles stay drawn. */
   pictures?: Pick<CardPictures, 'images' | 'dataChangedAt' | 'onChange'>
   /** Each Card's data written (onCardDataSet of src/main/cards/data.ts): its picture is taken again. */
   onCardDataSet?: (listener: (projectId: string, cardId: string) => void) => () => void
@@ -199,7 +201,31 @@ export class ResultSources implements ResultsSources {
     const productRel = ref === null || layout.mode !== 'full' ? null : [ref.rootRel, ...PRODUCT_FULL_DIR].filter((part) => part !== '').join('/')
     const times = ref === null ? null : await this.commitTimes(projectId, ref, productRel)
     const [cards, prototypes, workflow] = await Promise.all([this.cards(projectId), this.prototypeFacts(projectId, layout, ref === null || productRel === null || times === null ? null : { top: ref.top, productRel, times }), this.workflow(projectId, project.root, layout, ref, times)])
-    return assembleResults({ cards, prototypes, workflow, saved: this.savedOf(project.dataDir) })
+    const pictured = await this.withPictures(projectId, cards, prototypes)
+    return assembleResults({ ...pictured, workflow, saved: this.savedOf(project.dataDir) })
+  }
+
+  /**
+   * The Cards and the prototypes with their pictures (card-pictures.ts): the version each must show — a Card's files and
+   * data, a prototype's file — and the files kept of it. One call for both: it deletes the pictures of what is in neither.
+   */
+  private async withPictures(projectId: string, cards: CardFact[], prototypes: PrototypeFact[]): Promise<{ cards: CardFact[]; prototypes: PrototypeFact[] }> {
+    const pictures = this.parts.pictures
+    if (pictures === undefined) return { cards, prototypes }
+    const versions = await Promise.all(cards.map(async (fact) => ({ cardId: fact.cardId, changedAt: fact.changedAt, dataChangedAt: await pictures.dataChangedAt(projectId, fact.cardId) })))
+    const images = await pictures.images(
+      projectId,
+      versions,
+      prototypes.map((fact) => ({ topic: fact.topic, file: fact.file, mtimeMs: fact.mtimeMs })),
+    )
+    const withPicture = <T>(fact: T, id: string): T => {
+      const picture = images.get(id)
+      return picture === undefined ? fact : { ...fact, picture }
+    }
+    return {
+      cards: cards.map((fact) => withPicture(fact, fact.cardId)),
+      prototypes: prototypes.map((fact) => withPicture(fact, prototypeResultId(fact.topic, fact.file))),
+    }
   }
 
   follow(projectId: string, changed: () => void): () => void {
@@ -278,15 +304,7 @@ export class ResultSources implements ResultsSources {
         }),
       )
     ).filter((fact) => fact !== null)
-    const pictures = this.parts.pictures
-    if (pictures === undefined) return facts
-    // The version of each Card a picture must show: its files and its data (card-pictures.ts).
-    const versions = await Promise.all(facts.map(async (fact) => ({ cardId: fact.cardId, changedAt: fact.changedAt, dataChangedAt: await pictures.dataChangedAt(projectId, fact.cardId) })))
-    const images = await pictures.images(projectId, versions)
-    return facts.map((fact) => {
-      const picture = images.get(fact.cardId)
-      return picture === undefined ? fact : { ...fact, picture }
-    })
+    return facts
   }
 
   /** The Product Session folder of the layout and the folders a walk to it may start from; null when there is none to read. */

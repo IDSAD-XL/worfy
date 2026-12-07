@@ -508,6 +508,45 @@ describe('the picture of a Card in the list (ticket 07)', () => {
   })
 })
 
+describe('the picture of a prototype in the list (ticket 08)', () => {
+  const ID = 'prototype:parity/prototype-panel.html'
+
+  it('a prototype comes with the version of its file and none taken yet; a Linked machine’s window sees a placeholder', async () => {
+    expect(byId(await list(makeWindow(1)), ID)!.image).toMatchObject({ status: 'picture', light: null, dark: null, gaveUp: false })
+    expect(byId(await list(makeWindow('link:machine-b/1')), ID)!.image).toEqual({ status: 'none', reason: 'other-machine' })
+  })
+
+  it('its file changed: it comes with a new version, to take its picture again', async () => {
+    const window = makeWindow(1)
+    const before = byId(await list(window), ID)!.image
+    const later = new Date(Date.now() + 60_000)
+    write(join(root, 'docs', 'product', 'parity', 'prototype-panel.html'), '<!doctype html><title>The panel, again</title>\n')
+    utimesSync(join(root, 'docs', 'product', 'parity', 'prototype-panel.html'), later, later)
+    await vi.waitFor(
+      () => {
+        const image = byId(lastOf(window), ID)?.image
+        expect(image?.status === 'picture' && before.status === 'picture' ? image.stamp !== before.stamp : false).toBe(true)
+      },
+      { timeout: ms(3000), interval: 20 },
+    )
+  })
+
+  it('a picture kept: the list says so, and it stays beside the Card’s pictures in the Project data folder', async () => {
+    const { prototypePictureKey } = await import('../../src/main/results/card-pictures')
+    const window = makeWindow(1)
+    const state = await list(window)
+    const before = byId(state, ID)!.image
+    const card = byId(state, 'card:c1')!.image
+    if (before.status !== 'picture' || card.status !== 'picture') throw new Error('no picture')
+    const name = `${prototypePictureKey('parity', 'prototype-panel.html')}.${before.stamp}.dark.png`
+    write(join(dataDir, 'card-pictures', name), PNG)
+    write(join(dataDir, 'card-pictures', `c1.${card.stamp}.dark.png`), PNG)
+    ;(pictures as unknown as { listeners: Set<(projectId: string) => void> }).listeners.forEach((listener) => listener(PROJECT))
+    await vi.waitFor(() => expect(byId(lastOf(window), ID)?.image).toEqual({ ...before, dark: name }), { timeout: ms(3000), interval: 20 })
+    expect(readdirSync(join(dataDir, 'card-pictures')).sort()).toEqual([`c1.${card.stamp}.dark.png`, name].sort())
+  })
+})
+
 describe('one hub for the app', () => {
   it('follows a Project while a window is subscribed: results.close and a window gone stop following it', async () => {
     const first = makeWindow(1)

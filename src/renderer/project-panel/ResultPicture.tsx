@@ -3,11 +3,12 @@
 // (its dark shot when the system is dark), a clip its first frame with ▶. A Card shows its picture of worfy's theme
 // (ticket 07): while there is none, a drawn tile — the icon of its kind and its title — under the page the picture is
 // taken from (CardSnapshot.tsx); after a change of its data alone, its last picture of the same files under that page;
-// after two failures, the drawn tile alone. A prototype's picture is not taken yet
-// (ticket 08): a drawn tile. A window of a Linked machine gets no pictures: «Preview on the other Machine».
+// after two failures, the drawn tile alone. A prototype's tile does the same (ticket 08), from a page of 1280×800 laid
+// out in the tile. A window of a Linked machine gets no pictures: «Preview on the other Machine».
 import { useSyncExternalStore, useState } from 'react'
 import { CARD_PICTURE_FILE_PATTERN, cardPictureUrl, pictureAtWidth, TILE_PICTURE_WIDTH, type PictureTheme } from '../../shared/images'
 import type { Result } from '../../shared/results/result'
+import { prototypeOf } from '../../shared/results/rules'
 import { evidenceFileAt } from '../../shared/workflow/evidence'
 import { CardSnapshot } from './CardSnapshot'
 import { DARK_THEME, resultAge } from './results-tiles'
@@ -72,7 +73,9 @@ export function ResultPicture({ projectId, result }: { projectId: string; result
     // The picture kept may be of older data of the same files (main shows it until the new one is taken).
     const current = name !== null && CARD_PICTURE_FILE_PATTERN.exec(name)?.[2] === image.stamp
     // No picture of this version in this theme yet: the page it is taken from, over the drawn tile or the older picture.
-    const snapshot = image.gaveUp || current || result.open.kind !== 'card' ? null : <CardSnapshot projectId={projectId} cardId={result.open.cardId} stamp={image.stamp} theme={theme} />
+    const prototype = prototypeOf(result)
+    const subject = result.open.kind === 'card' ? { cardId: result.open.cardId } : prototype === null ? null : { prototype }
+    const snapshot = image.gaveUp || current || subject === null ? null : <CardSnapshot projectId={projectId} subject={subject} stamp={image.stamp} theme={theme} />
     if (src !== null) {
       return (
         <>

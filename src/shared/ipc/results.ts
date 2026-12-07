@@ -38,10 +38,14 @@ export const resultsChanged = eventChannel('results.changed', resultsStateSchema
  * is not main's, the window is not on screen, the Card gave up, or is gone); `later` — only the Card's data changed since
  * its last picture, which is too recent: ask again after `afterMs`. Only a window of this Machine: the
  * pictures stay on their own Machine (ADR-0120, point 6).
+ *
+ * The picture of a prototype (worfy-results ticket 08) is asked the same way, with `prototype` — its topic and its file,
+ * as its Result names them — in place of `cardId`; its page is 1280×800, on a scheme of its own.
  */
+const pictureVersion = { projectId, stamp: z.string().regex(/^[0-9a-f]{16}$/u), theme: z.enum(PICTURE_THEMES) }
 export const resultsPictureStart = invokeChannel(
   'results.picture.start',
-  z.object({ projectId, cardId: z.string().min(1), stamp: z.string().regex(/^[0-9a-f]{16}$/u), theme: z.enum(PICTURE_THEMES) }),
+  z.union([z.object({ ...pictureVersion, cardId: z.string().min(1) }), z.object({ ...pictureVersion, prototype: z.object({ topic: z.string().min(1), file: z.string().min(1) }) })]),
   z.discriminatedUnion('status', [
     z.object({ status: z.literal('page'), token: z.string().min(1), partition: z.string().min(1), src: z.string().min(1), width: z.number().int().positive(), height: z.number().int().positive() }),
     z.object({ status: z.literal('busy') }),

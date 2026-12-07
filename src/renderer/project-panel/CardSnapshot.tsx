@@ -2,7 +2,8 @@
 // screen, the window is shown and the picture of the Card's version in worfy's theme is missing, the tile wants one
 // (card-snapshots.ts). On its turn it asks main for the page (`results.picture.start`), draws a temporary <webview> of
 // it over the drawn tile — laid out at the size of the Card's Node and scaled into the tile — and waits for main to take
-// the picture (`results.picture.wait`); then the page goes, and the list main sends next has the picture.
+// the picture (`results.picture.wait`); then the page goes, and the list main sends next has the picture. A prototype's
+// tile does the same (worfy-results ticket 08): its page is 1280×800, on the prototype scheme, scaled into the tile.
 //
 // The page gets neither the mouse nor the keyboard: its holder is inert and lets no pointer through, the <webview> is
 // out of the Tab order, and the page is a web contents of its own, so its focus() never leaves it (ADR-0121, the first
@@ -47,18 +48,29 @@ interface SnapshotPage {
   height: number
 }
 
+/** What the picture is of: a Card, or a prototype of a Product Session topic (worfy-results ticket 08). */
+export type SnapshotSubject = { cardId: string } | { prototype: { topic: string; file: string } }
+
 export interface CardSnapshotProps {
   projectId: string
-  cardId: string
-  /** The version of the Card the picture must show (the Result's image). */
+  subject: SnapshotSubject
+  /** The version of the Card or prototype the picture must show (the Result's image). */
   stamp: string
   theme: PictureTheme
 }
 
-/** Wants the picture of a Card while it is on screen, and on its turn draws the page it is taken from. */
-export function CardSnapshot({ projectId, cardId, stamp, theme }: CardSnapshotProps) {
+/**
+ * Wants the picture of a Card — or of a prototype, whose page main lays out at 1280×800 — while it is on screen, and on
+ * its turn draws the page it is taken from.
+ */
+export function CardSnapshot({ projectId, subject, stamp, theme }: CardSnapshotProps) {
+  // The subject as plain values: the turn's effect runs again only when one of them changes, not on a new object.
+  const cardId = 'cardId' in subject ? subject.cardId : null
+  const topic = 'prototype' in subject ? subject.prototype.topic : null
+  const file = 'prototype' in subject ? subject.prototype.file : null
+  const named = cardId ?? `prototype:${topic ?? ''}/${file ?? ''}`
   // The slot holds the Card's files and the theme: a change of its data alone keeps the page of a picture under way.
-  const slot = snapshotSlot(projectId, cardId, stamp, theme)
+  const slot = snapshotSlot(projectId, named, stamp, theme)
   const holder = useRef<HTMLSpanElement>(null)
   const onScreen = useOnScreen(holder)
   const round = useSnapshotQueue((state) => (state.turn === slot ? state.round : null))
@@ -83,8 +95,9 @@ export function CardSnapshot({ projectId, cardId, stamp, theme }: CardSnapshotPr
     if (version === null) return
     let live = true
     let retry: ReturnType<typeof setTimeout> | undefined
+    const asked = cardId !== null ? { cardId } : { prototype: { topic: topic ?? '', file: file ?? '' } }
     const run = async (): Promise<void> => {
-      const started = await invoke('results.picture.start', { projectId, cardId, stamp: version, theme })
+      const started = await invoke('results.picture.start', { projectId, ...asked, stamp: version, theme })
       if (!live) return
       if (!started.ok) {
         turnOver(slot, version, { outcome: 'not-taken' })
@@ -116,7 +129,7 @@ export function CardSnapshot({ projectId, cardId, stamp, theme }: CardSnapshotPr
       // The page goes with the turn: main sees it go and ends the picture.
       setPage(null)
     }
-  }, [round, slot, projectId, cardId, theme])
+  }, [round, slot, projectId, cardId, topic, file, theme])
 
   useLayoutEffect(() => {
     const box = holder.current

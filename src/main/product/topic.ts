@@ -12,10 +12,10 @@
 // is open, with no click. So each file and folder of the topic is checked for such a link
 // (walkLinks of src/main/remote-links.ts) before it is read; one that leads there is not read, and the
 // topic names it among its errors (worfy-polish ticket 146).
-import { readdir, readFile, realpath, stat } from 'node:fs/promises'
+import { lstat, readdir, readFile, realpath, stat } from 'node:fs/promises'
 import * as nativePath from 'node:path'
 import { checkMindMap, type MindMapNode } from '../../shared/product/mind-map'
-import { MAP_FILE, MAP_ISSUES_DIR, MIND_MAP_FILE } from '../../shared/product/paths'
+import { isProductTopicName, MAP_FILE, MAP_ISSUES_DIR, MIND_MAP_FILE, productFolder, productTopicFolder, type ProductLayout } from '../../shared/product/paths'
 import { cachedLinks, UNCHECKED, walkLinks, type LinkFs, type PathRules } from '../remote-links'
 import { firstHeading, issueKey } from '../workflow/reader'
 
@@ -80,6 +80,27 @@ export const LEADS_TO_ANOTHER_HOST = 'leads to another host through a link: not 
 export async function linkRefusal(path: string, allowed: readonly string[], options: { paths: PathRules; links?: LinkFs | undefined }): Promise<string | null> {
   const verdict = await walkLinks(path, allowed, options)
   return verdict === 'remote' ? LEADS_TO_ANOTHER_HOST : verdict === 'unchecked' ? UNCHECKED : null
+}
+
+/**
+ * The folder of `topic` in the Product Session folder of a Project, where its prototypes lie (worfy-results ticket 08: the
+ * page a prototype's picture is taken from); null when the layout failed, `topic` is no topic name, the folder is not a
+ * folder of its own — missing, or a link — or a link on the way to the Product Session folder leads to another host (as
+ * the list of Results reads it, src/main/results/sources.ts).
+ */
+export async function prototypeTopicFolder(
+  layout: ProductLayout & { failed: boolean },
+  topic: string,
+  options: { paths?: PathRules; links?: LinkFs | undefined; lstat?: (path: string) => Promise<{ isDirectory(): boolean }> } = {},
+): Promise<string | null> {
+  if (layout.failed || !isProductTopicName(topic)) return null
+  const paths = options.paths ?? nativePath
+  const folder = productFolder(layout)
+  const allowed = await projectFolders(layout.mode === 'full' ? layout.root : layout.workflowFolder, { paths, fs: { realpath: (path) => realpath(path) } })
+  if (allowed === null || (await linkRefusal(folder, allowed, { paths, links: options.links })) !== null) return null
+  const dir = productTopicFolder(folder, topic)
+  const stats = await (options.lstat ?? lstat)(dir).catch(() => null)
+  return stats?.isDirectory() === true ? dir : null
 }
 
 /** The word of a Ticket's `Status:` line (harness/bin/TICKETS.md, "Header"); `none` without a line or with an unknown word. */
