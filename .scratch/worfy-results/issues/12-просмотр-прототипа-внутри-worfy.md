@@ -82,14 +82,71 @@ Amendment 2026-12-06 (решение владельца) — прототип о
 - [ ] Contract test правила attach: просмотрщик пускается только на своём partition и только с адресом открытого
       прототипа; с preload, `nodeintegration`, `allowpopups`, чужим partition-ом или другим адресом — отказ; Browser и
       снимок Card-а не могут взять partition просмотрщика.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/webview-attach-policy.test.ts test/contract/web-policy.test.ts test/contract/prototype-viewer.test.ts` exit 0 · mac - · fd24f07909e313d33f7eaa4c502057c0ae8ea4bd
 - [ ] Contract test схемы: страница просмотрщика получает CSP из пункта 3; путь вне папки темы, не `.html` — отказ.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/prototype-scheme.test.ts test/contract/prototype-viewer.test.ts` exit 0 · mac - · fd24f07909e313d33f7eaa4c502057c0ae8ea4bd
 - [ ] e2e: прототип fixture-а открывается из Results и из Library в просмотрщике; ни нового окна, ни нового процесса
       кроме guest-а `<webview>`; сеть — только запросы fixture-а; переход прочь, `window.open`, загрузка, запрос права —
       отказ; Esc с фокусом внутри страницы закрывает; «Open in the default program» даёт тот же вопрос main.
 - [ ] e2e: снимки двух тем; axe без нарушений.
 - [ ] `docs/features/sessions.md` говорит, что прототип открывается внутри worfy и вторая кнопка — в программе по
       умолчанию.
+  - evidence: commit pass · worfy-results/12: open a prototype inside worfy, in a viewer with its own in-memory webview partition · - - · fd24f07909e313d33f7eaa4c502057c0ae8ea4bd
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0; `ci-ok` зелёный на head PR.
 - [ ] (вручную) Сделай: в Stable worfy открой прототип из Results и из Library, переключи тему, нажми Esc → Должно
       быть: прототип внутри worfy, тема меняется, Esc закрывает; «Open in the default program» спрашивает, как раньше.
   - needs: mac stable
+
+## Итог
+
+Прототип из Results и Library открывается внутри worfy, в просмотрщике поверх окна; «Open in the default program» —
+вторая кнопка его шапки, прежним путём (`openPrototype` → `shell.openInEditor`, тот же вопрос main). Путь Ticket-ов 07 и
+08 переиспользован: та же схема `worfy-prototype` и её обработчик, тот же `drawIn` для темы, те же стены `wallRefusal`;
+второго пути снимка нет.
+
+- **Правило attach** — `viewerAttachRefusal` в `src/main/browser/attach-policy.ts`, рядом с `snapshotAttachRefusal`:
+  стены страницы Browser-а, только partition `worfy-prototype-viewer` (в памяти, без `persist:`), без `allowpopups`,
+  только адрес прототипа, который открывает именно это окно (`expectedSrc(id окна)`). Ветка в `installWebPolicy`
+  (`src/main/window.ts`): `disableDialogs`; guest на session-е просмотрщика — не Browser, его берёт
+  `PrototypeViewers.guestCreated`, чужой guest останавливается.
+- **Main** — `src/main/results/prototype-viewer.ts` (`PrototypeViewers`): `show` проверяет, что файл — прототип папки
+  темы (`resolvePrototypeFile`), и даёт окну token, partition и адрес; у окна один просмотрщик. Session: права — отказ,
+  `webRequest` пускает только схему прототипа, `data:`, `about:`, `https:`; загрузки отменяются; обработчик отдаёт только
+  открытый в каком-то окне файл с `PROTOTYPE_VIEWER_CSP`. Guest: `window.open` — `deny`, переход только на свой адрес
+  (якорь можно), WebRTC только через прокси, Esc без модификаторов — `before-input-event`, событие окну
+  `results.prototype.escape`; тема — `drawIn` при создании, на `dom-ready` и на `nativeTheme` `updated`.
+- **CSP** — `PROTOTYPE_VIEWER_CSP` в `src/main/results/prototype-pages.ts`; `createPrototypeHandler` получил параметр
+  `csp` и поиск страницы по адресу (снимок по-прежнему отвечает по теме снимка, который идёт).
+- **IPC** — `results.prototype.open`, `results.prototype.close`, событие `results.prototype.escape`, все `local`
+  (`src/shared/ipc/results.ts`, `src/main/ipc/results.ts`).
+- **Окно** — `src/renderer/results/PrototypeViewer.tsx` (Dialog kit-а: заголовок — имя прототипа и тема, «Open in the
+  default program», Close; Esc; ошибка main — текстом в Dialog-е), `prototype-viewer.css`;
+  `src/renderer/project-panel/ResultOverlay.tsx` рисует слой поверх окна для Results и Library; `open-result.tsx`,
+  `case 'file'` — прототип открывает просмотрщик, окно Linked machine — как раньше, toast.
+- **Документы** — абзац о Results в `docs/features/sessions.md` и строка таблицы файлов (русский перевод — по ADR-0088,
+  не правился); строка e2e-таблицы `scripts/e2e-specs.table.json` и spec в правиле Browser node.
+- **Tests** — `test/contract/prototype-viewer.test.ts` (11, новый), `test/contract/prototype-scheme.test.ts` (+2),
+  `test/contract/web-policy.test.ts` (+4), `test/unit/webview-attach-policy.test.ts` (+6),
+  `test/unit/project-panel-results.test.tsx` (прежний «в программе по умолчанию» заменён, +3),
+  `test/unit/library-view.test.tsx` (+1); e2e `test/e2e/results-prototype-viewer.spec.ts` (2) — только в CI, локально не
+  запускался. `test/e2e/axe.ts` получил `exclude`: `<webview>` — чужой WebContents, axe его не видит.
+- Код написан раньше test-ов; что test-ы ловят, показывают mutant-ы (8), все красные: фильтр пропускает `http:`; CSP
+  просмотрщика с `http:`; attach без сверки адреса; переход на другой прототип темы; тема не перекрашивается при смене;
+  `disableDialogs = false`; Esc от main не закрывает окно; плитка прототипа открывает программу по умолчанию.
+
+Выборы, где Ticket молчит:
+
+- Один просмотрщик на окно; открытие другого прототипа в том же окне отменяет первый. Обработчик отдаёт только файл,
+  открытый в каком-то окне, а не любой `.html` темы: переход на другой прототип и так запрещён.
+- Guest привязывается к окну по `hostWebContents`; что Electron задаёт его до `web-contents-created`, проверит e2e.
+- Тема страницы — тема worfy (`nativeTheme.shouldUseDarkColors`) через собственный debugger main, как у снимка, а не
+  системная: закрепление схемы Playwright-а дошло бы до guest-а (урок Ticket-а 07).
+- e2e проверяет Esc через `sendInputEvent` guest-а из main после клика в страницу: клавиши Playwright-а до guest-а
+  `<webview>` не доходят (`orchestrator-start.spec.ts`). Процессы сравниваются по `getAppMetrics` типа `Tab`.
+- Вне списка файлов Ticket-а: `src/renderer/project-panel/ResultOverlay.tsx` (новый — lint `react-refresh` не даёт
+  держать компонент рядом с `openResult`), `src/renderer/results/prototype-viewer.css`, `src/shared/ipc/results.ts`,
+  `src/main/ipc/results.ts`, `src/main/results/card-pictures.ts` (экспорт `drawIn`), `src/renderer/results/Library.tsx` и
+  `results-actions.ts` (комментарии), test-ы `project-panel-results.test.tsx` и `library-view.test.tsx` (прежний test
+  закреплял открытие в программе по умолчанию), новый `test/contract/prototype-viewer.test.ts`.
+- ADR-0078, пункт 3, знает два вида `<webview>` (Browser и снимок); третий — просмотрщик — нужно дописать поправкой
+  (это делает orchestrator).
