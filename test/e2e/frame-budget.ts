@@ -175,10 +175,12 @@ export function frameLine(name: string, stats: FrameStats, durationMs: number): 
 }
 
 /**
- * The parts of the streaming run whose frames are printed but not judged: none. `library` was report-only from
- * 2026-12-06 until worfy-polish ticket 230 brought it back (its tiles near the view now take turns to mount).
+ * The parts of the streaming run whose frames are printed but not judged. `library` is report-only still, by the
+ * owner's decision of 2026-12-06 (variant a). After worfy-polish ticket 230 its p99 fell from ~110 to ~36 ms; the leftover
+ * single no-script stalls of the CI Mac runner (the same kind hit part `canvas`) wait for worfy-polish ticket 214. Its
+ * lines, slow frames, memory and mount counts still print.
  */
-export const REPORT_ONLY_PARTS: ReadonlySet<string> = new Set<string>()
+export const REPORT_ONLY_PARTS: ReadonlySet<string> = new Set(['library'])
 
 /** The parts the frame budget judges: every part but the report-only ones, in their order. */
 export function checkedParts<Part extends { name: string }>(parts: readonly Part[], reportOnly: ReadonlySet<string> = REPORT_ONLY_PARTS): Part[] {

@@ -45,7 +45,7 @@ Source: owner decision 2026-12-06 (а) on #2751
 ## Готово, когда
 
 - [ ] Часть `library` снова судится бюджетом кадров: её нет в `REPORT_ONLY_PARTS`, unit test это проверяет.
-  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/frame-budget.test.ts` exit 0 · mac - · 5e66f08bf
+  Перенесено: ждёт ticket 214 — одиночные остановки runner-а CI Mac без script-а (решение Orchestrator-а, раунд 3).
 - [ ] Бюджет кадров и timeout-ы не подняты (diff).
   - evidence: commit pass · worfy-polish/230: Library tiles take turns to mount; judge the library part again · - - · 5e66f08bf
 - [ ] `pnpm lint`, `pnpm typecheck`, test-ы затронутых модулей — exit 0.
@@ -77,9 +77,8 @@ Source: owner decision 2026-12-06 (а) on #2751
     worfy-results и `docs/features/sessions.md` говорят: «у клипа — первый кадр со знаком ▶». Без `<video>` первого
     кадра нет, а постера клипа main не делает. Поэтому клип показывает первый кадр, как раньше, только позже картинок.
 - `decoding="async"` у картинки плитки уже стоял (225), не менял.
-- **Часть `library` снова судится**: `REPORT_ONLY_PARTS` пуст (`test/e2e/frame-budget.ts`), комментарий о решении
-  владельца из `test/e2e/frame-budget.spec.ts` убран, сам механизм `checkedParts` остался. Бюджет кадров, ожидания и
-  timeout-ы не менялись.
+- **Часть `library`** в раундах 1–2 судилась снова (`REPORT_ONLY_PARTS` пуст); в раунде 3 она снова только отчёт
+  (см. ниже). Бюджет кадров, ожидания и timeout-ы не менялись.
 - **Диагностика**: все прежние строки остались. Новая строка `[frames] library: N pictures and M clips mounted in the
   first 1.5 s of the part, … over the whole part` — счёт `<img>` и `<video>`, добавленных в список Library, через
   `MutationObserver` в окне (`startMountsInWindow`, `stopMountsInWindow`, `mountLine`). Запускается и читается через
@@ -111,5 +110,13 @@ Source: owner decision 2026-12-06 (а) on #2751
   закрытия Library проверяет и отменённый idle callback; mutant без `cancelWhenIdle` красный. Абзац Library в
   `docs/features/sessions.md` говорит о полусекунде и о картинках, которые клип не задерживает. Gate не запускался
   (зависает на этом Mac); test-файлы по именам — exit 0, 159 test-ов; `pnpm typecheck`, `pnpm lint` — exit 0.
+- Раунд 3. CI run 47720724299 на 9e0c2a55b, macos-e2e: часть `library` — p99 35,5 ms, max 332,9 ms (первая попытка),
+  p99 37,5 ms, max 207,4 ms (retry); до ticket-а p99 ~84–112 ms, max 400–707 ms. В первые 1,5 s ставилось 8–16 картинок
+  и 1 клип (было около 44). Оставшиеся длинные кадры 233–333 ms — без script-а, render 1–14 ms, CPU 19–27 %; в той же
+  попытке часть `canvas`, которая судится на `main` неделями, дала кадр 466 ms того же вида. Это одиночные остановки
+  runner-а CI Mac (ticket 214), код Library их не уберёт. Решение Orchestrator-а: правку Library оставить, часть
+  `library` — снова только отчёт по решению владельца 2026-12-06 (а): `REPORT_ONLY_PARTS` = {`library`} с комментарием,
+  unit test набора восстановлен, вся диагностика и строка счёта картинок остались. Пункт 1 «Готово, когда» не отмечен и
+  перенесён: ждёт ticket 214.
 - e2e локально не запускался (бриф). Уйдут ли длинные кадры первых 1,5 s, покажет только macos-e2e на head PR: строка
   `[frames] frames-streaming library: …` и новая строка счёта картинок и клипов.

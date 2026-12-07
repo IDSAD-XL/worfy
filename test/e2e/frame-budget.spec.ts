@@ -561,9 +561,11 @@ test('renderer frames while a Session streams on the heavy-user fixture: p95, p9
     expect(await library.locator('[data-frames-kept]').count(), 'the first tile keeps its picture over a short scroll back').toBe(1)
     expect(after, 'pictures mounted after a short scroll back').toBeGreaterThanOrEqual(before)
     expect(after, 'the tiles far from the view hold no picture').toBeLessThan(await tiles.count())
-    // The budget judges every part but the report-only ones (REPORT_ONLY_PARTS, none now); their lines above still print.
+    // The budget judges every part but the report-only ones (REPORT_ONLY_PARTS: `library`, by the owner's decision of
+    // 2026-12-06, variant a; its leftover single stalls of the CI Mac runner wait for worfy-polish ticket 214); their lines above
+    // still print.
     const judged = checkedParts(parts)
-    for (const part of parts.filter((each) => !judged.includes(each))) console.info(`[frames] ${part.name}: report-only, not judged`)
+    for (const part of parts.filter((each) => !judged.includes(each))) console.info(`[frames] ${part.name}: report-only, not judged (worfy-polish ticket 214)`)
     const intervals = judged.flatMap((part) => part.intervals)
     const durationMs = judged.reduce((sum, part) => sum + part.durationMs, 0)
     const written = await writer.stop()

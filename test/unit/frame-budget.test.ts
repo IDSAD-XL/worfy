@@ -196,12 +196,12 @@ describe('the verdict on the streaming frames', () => {
     expect(within.notes).toContain('s: within the budget — the file of ticket 06 in test/perf/known/frames/ can be deleted')
   })
 
-  it('judges every part, library too (worfy-polish ticket 230); a report-only part would be left out', () => {
+  it('judges every part but library, which is report-only until worfy-polish ticket 214', () => {
     const parts = ['canvas', 'session-view', 'ticket', 'library'].map((name, index) => ({ name, intervals: [16.7, 100 * (index + 1)] }))
-    expect([...REPORT_ONLY_PARTS]).toEqual([])
-    expect(checkedParts(parts).map((part) => part.name)).toEqual(['canvas', 'session-view', 'ticket', 'library'])
-    expect(frameStats(checkedParts(parts).flatMap((part) => part.intervals)).maxMs).toBe(400)
-    expect(checkedParts(parts, new Set(['library'])).map((part) => part.name)).toEqual(['canvas', 'session-view', 'ticket'])
+    expect([...REPORT_ONLY_PARTS]).toEqual(['library'])
+    expect(checkedParts(parts).map((part) => part.name)).toEqual(['canvas', 'session-view', 'ticket'])
+    expect(frameStats(checkedParts(parts).flatMap((part) => part.intervals)).maxMs).toBe(300)
+    expect(checkedParts(parts, new Set()).map((part) => part.name)).toEqual(['canvas', 'session-view', 'ticket', 'library'])
   })
 
   it('the line of what mounted as Library opened counts the first 1.5 s and the whole part', () => {
