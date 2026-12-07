@@ -2,7 +2,8 @@
 
 > Перевод [английской версии](../harness.md), commit `same-pr`.
 
-Два Feature. **Installing from the app** ставит Harness на Machine. **Plugin** это то, что ставится: скрипты, Profile для
+Три Feature. **Installing from the app** ставит Harness на Machine. **Harness without the app** ставит тот же plugin
+командами самого Claude Code, из публичного репозитория. **Plugin** это то, что ставится: скрипты, Profile для
 каждого Project-а и поиск по документам. Части plugin-а, которые действуют, описаны на отдельной странице,
 [Skills, agents and hooks](skills-agents-and-hooks.md). Термины объяснены в [Concepts](concepts.md). У Gate есть
 [своя страница](gate-and-github.md).
@@ -36,7 +37,7 @@ diagnostics](storage-and-diagnostics.md)). Строка, слишком длин
 | Состояние | Текст | Кнопка-иконка | Когда |
 |---|---|---|---|
 | Не установлен | `Harness not installed` | Install | Папки plugin нет, или Claude Code не показывает plugin в списке |
-| Установлен | `Harness <version>` | Нет | Копия и plugin в списке Claude Code имеют версию этой сборки |
+| Установлен | `Harness <version>` | Нет | Копия и plugin в списке Claude Code имеют версию этой сборки, или Harness [поставлен руками](#a-harness-installed-by-hand) |
 | Выключен | `Harness <version> · disabled` | Enable, с акцентом и точкой | То же, и plugin выключен в Claude Code. См. ниже |
 | Другая версия | `Harness <from>` | Update Harness, с акцентом и точкой | Установлена другая версия. Tooltip говорит `<from> → <to>` |
 | Та же версия | `Harness <from>` | Replace Harness | Тот же semver из другого commit-а, см. ниже. Когда GitHub говорит, что он отстаёт, строка — «Другая версия» |
@@ -117,14 +118,44 @@ tooltip-ы строки и Enable кончаются на `Enable failed:` и в
 | Та же строка | Для plugin-а делать нечего |
 | Меньший semver | Update, через диалог |
 | Тот же semver из другого commit-а, или одна из двух `.dirty` | Replace, через диалог, который говорит, что worfy не может определить, какая новее |
-| Больший semver, или не версия сборки | Отказ: ошибка шага `copy`, без диалога, копирования и команд. Причина называет выход: открыть сборку, которая это установила, или удалить папку вручную и нажать Install |
+| Больший semver, или не версия сборки | Отказ: ошибка шага `copy`, без диалога, копирования и команд. Причина называет выход: открыть сборку, которая это установила, или удалить папку вручную и нажать Install. Plugin, поставленный руками из другого источника, не сравнивается, см. ниже |
 
 Когда папка удалена вручную, диалог говорит, что ставит более старый Harness. Копия, которую отложила прерванная
 установка, для этого сравнения считается установленной.
 
+#### A Harness installed by hand
+
+Marketplace `worfy-harness` может прийти и с GitHub (`claude plugin marketplace add IDSAD-XL/worfy`,
+[ADR-0122](../../adr/0122-harness-github-marketplace-channel.md)), и из клона репозитория. Тогда Claude Code показывает
+`worfy@worfy-harness` с SHA commit-а вместо версии сборки. Когда версия в его списке — не версия сборки, worfy читает
+`claude plugin marketplace list --json`. Источник, отличный от папки plugin, — установка самого пользователя:
+
+- Состояние — установлен. Строка Harness plugin на [экране First run](onboarding.md) проходит, как
+  `<SHA> from GitHub IDSAD-XL/worfy` или `<SHA> from the folder <path>`, с подсказкой, которая предлагает оба выбора:
+  оставить её или Replace. Version chip показывает `Harness <SHA>`. Plugin, который Claude Code называет сломанным, —
+  по-прежнему ошибка.
+- worfy не заменяет её сам. Replace в этой строке сначала спрашивает: диалог называет источник и говорит, что Cancel
+  оставляет установку как есть. Version chip кнопки для этого не предлагает. Replace запускает
+  `claude plugin marketplace add <plugin folder>`, что Claude Code понимает как новый источник для того же имени, потом
+  `claude plugin update worfy@worfy-harness --scope user`, после копирования, если в папке нет версии этой сборки.
+  Cancel ничего не пишет.
+- В log есть строка с источником, когда состояние впервые его находит, и строка с выбором: `replacing … the user chose
+  Replace` или `kept … not replaced without the user's consent`.
+
+Когда руками добавлен только marketplace, а plugin из него не установлен, состояние — не установлен с этим источником:
+строка падает как `not installed, the marketplace from <source>`, называет команду, которая ставит plugin из него, и
+предлагает Replace. Replace так же сначала спрашивает, потом запускает `claude plugin marketplace add <plugin folder>` и
+`claude plugin install worfy@worfy-harness --scope user`. Установка после Update или отката Stable copy такой
+marketplace никогда не заменяет: она ничего не ставит, и log говорит почему.
+
+Без папки plugin состояние запускает `claude`, только если запись Claude Code о его marketplace-ах
+(`plugins/known_marketplaces.json` в Claude home) называет `worfy-harness`. Когда папка на месте, Claude Code, который не
+может показать свои marketplace-ы, оставляет в силе отказ, описанный выше.
+
 **После Update или отката Stable copy второго диалога нет.** Нажатие «Restart now» или «Roll back» и было согласием на
 Harness этой копии. При первом старте новой копии worfy ставит её Harness, если установленный устарел или его нет, тем
-же installer-ом и теми же командами, что выше. Делает это один раз: запись о перезапуске сначала помечается как
+же installer-ом и теми же командами, что выше, но никогда поверх marketplace `worfy-harness`,
+[добавленного руками](#a-harness-installed-by-hand). Делает это один раз: запись о перезапуске сначала помечается как
 использованная, так что упавшая установка не повторяется, пока пользователь не нажмёт кнопку. Сбой — обычное состояние
 ошибки с Retry, и состояние Update отмечает его для уведомления. Установка, начатая в этот момент из version popover-а, общая, и
 Cancel в её диалоге оставляет Harness как был. Если стартовала не та копия, которую назвал перезапуск, потому что замена
@@ -310,6 +341,152 @@ Machine.
 должны совпадать с `test/fixtures/codex-agents/expected/`; `test/contract/codex-harness-hooks.test.ts`,
 `test/unit/codex-hooks-step.test.tsx` и `test/e2e/codex-hooks-step.spec.ts` для одобрения.
 
+## Harness without the app
+
+### Behaviour
+
+Harness ставится и без worfy, из публичного репозитория, командами самого Claude Code. Человек, который работает в
+терминале или в другом клиенте Claude Code, получает тот же plugin `worfy`: skills, агентов, hooks, Gate и скрипты.
+Порядок такой: установка, проверка машины, ответ про qmd, подключение Project-а, потом планирование и Wave-ы.
+
+**Установка.** С Claude Code 2.1.332 или новее — две команды:
+
+```
+claude plugin marketplace add IDSAD-XL/worfy
+claude plugin install worfy@worfy-harness --scope user
+```
+
+Первая добавляет marketplace `worfy-harness` из корня репозитория, вторая ставит его plugin `worfy` для пользователя.
+Версия — SHA commit-а, первые 12 знаков; `claude plugin list --json` показывает её у записи `worfy@worfy-harness`. Claude
+Code копирует в свой кеш plugin-ов только папку `harness/`. Скрипты лежат в `bin/` этой копии: skill называет копию
+`${CLAUDE_PLUGIN_ROOT}`, а в терминале её папка — `installPath` у `worfy@worfy-harness` в `plugins/installed_plugins.json`
+папки Claude Code (по умолчанию `~/.claude`). Команды ниже пишут эту папку как `<plugin>`.
+
+**Проверка машины.** `node "<plugin>/bin/machine-check"` проверяет, что нужно Harness, в порядке экрана [First
+run](onboarding.md): Claude Code в терминале (2.1.332 или новее), git, Git Bash (только на Windows), gh, node (22 или
+новее), jq и аккаунты GitHub, в которые вошёл gh. Каждая строка — `<status> <title>: <detail>`, статус `ok`, `warn`,
+`fail` или `unknown`; под строкой не `ok` идут подсказка и `run: <command>`. Последняя строка — `Ready: nothing is
+missing.` или `Not ready: …`. Скрипт только читает: каждый инструмент запускается с `--version`, gh ещё с `auth status`,
+ничего не ставится и вход не выполняется. Exit 0 — готово, 1 — не готово (строка упала или её не удалось проверить), 2 —
+неверный аргумент. Строки и их тексты — те же, что у First run, с двумя отличиями: недостающий инструмент — `not found on
+the PATH` той оболочки, в которой идёт скрипт, а Claude Code, которого нет или который стар, роняет строку, потому что
+Harness без приложения работает на `claude` терминала.
+
+**qmd — только с ответом пользователя.** qmd — локальный поиск по документам Project-ов. Без него Harness работает, а
+его поиск идёт через grep. `node "<plugin>/bin/qmd-install"` без ключа ничего не ставит: печатает закреплённую версию
+(`npm install -g @tobilu/qmd@2.8.3`, ей нужен node 22.14 или новее), модели с размером каждой и суммой, папку, куда они
+лягут, и три ответа, и выходит с кодом 3. Ответ — ключ:
+
+| Ответ | Что делает |
+|---|---|
+| `--yes [<profile>...]` | Ставит qmd, если его нет, скачивает модели через `qmd pull`, пишет `downloaded` в файл ответа `qmd-models` в Harness home, потом добавляет коллекции каждого названного Profile-а |
+| `--yes --no-models [<profile>...]` | Ставит qmd без моделей: ответ `skipped`, поиск только по словам, и MCP server `qmd` не запускается |
+| `--no` | Ничего не ставит и не пишет и говорит, что поиск Harness идёт через grep |
+
+Exit 0 — готово или ответ «нет», 1 — шаг не прошёл, 2 — неверный ключ. qmd другой версии, который уже стоит, получает
+предупреждение, а не переустановку. Без названного Profile-а скрипт печатает команду `qmd-collections`, которая добавит
+коллекции Project-а позже. Агент спрашивает пользователя и передаёт его ответ, никогда не свой (skill `worfy:qmd`).
+
+**Подключение Project-а.** В Claude Code `/worfy:connect-project <folder> <full|silent>` сам запускает только читающий
+`project-connect --facts <folder>`, потом `gh auth status`, и предлагает аккаунты `github.com`, которые хранит gh, и
+«none». Выбранный login становится `github.account` Profile-а — аккаунтом, под которым агенты Project-а работают с pull
+request-ами и проверками; «none» оставляет `null`, и агенты работают под активным аккаунтом gh. Skill показывает
+черновик и пишет Profile только после явного «да». Ничего не нужно вставлять из другого терминала, и Silent mode
+подключается так же ([Projects](projects.md)).
+
+**Планирование и Wave-ы.** `/worfy:to-spec` пишет spec Epic-а с таблицей Wave-ов, `/worfy:to-tickets` — его Ticket-ы, а
+`/worfy:epic-wave` проводит Wave через PR, Gate, review и merge ([Skills, agents and hooks](skills-agents-and-hooks.md)).
+Autopilot есть только в приложении, поэтому Wave не запускает следующую: её отчёт несёт строку `Next wave:` с готовой
+командой, например `/worfy:epic-wave tickets 06, 07 of epic <epic>`, которую пользователь вставляет сам, или
+`no command: …` и то, чего ждёт следующая Wave.
+
+**Обновление.** Для marketplace не от Anthropic auto-update по умолчанию выключен, поэтому обновление — две команды:
+
+```
+claude plugin marketplace update worfy-harness
+claude plugin update worfy@worfy-harness --scope user
+```
+
+Каждый commit main-ветки — новая версия; выпусков нет. Auto-update включается переключателем в `/plugin` →
+**Marketplaces** или полем `"autoUpdate": true` у записи `worfy-harness` в `extraKnownMarketplaces` файла
+`~/.claude/settings.json`. `DISABLE_AUTOUPDATER`, `DISABLE_UPDATES` и `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC` выключают
+его целиком, если не задан `FORCE_AUTOUPDATE_PLUGINS=1`.
+
+**Удаление.**
+
+```
+claude plugin uninstall worfy@worfy-harness --scope user
+claude plugin marketplace remove worfy-harness
+```
+
+После них `settings.json`, `plugins/known_marketplaces.json` и `plugins/installed_plugins.json` папки Claude Code больше
+не называют `worfy-harness`. Вне настроек остаются копия в `plugins/cache/`, которую Claude Code удаляет сам через 14
+дней, и `"declinedPlugins": ["worfy@worfy-harness"]` в `.claude.json`, которая не мешает новой установке. Harness home с
+Profile-ами и реестром Gate остаётся как есть: команды Claude Code её не трогают.
+
+**Что остаётся только в приложении.** Autopilot и Auto-continue, notifications, Product Session с её Mind map, Cards,
+Browser и Linked machines. Без приложения `machine-check` заменяет проверки First run, а `qmd-install` — его действие
+для qmd.
+
+#### On Windows
+
+Git Bash обязателен: Claude Code нужен он для инструмента Bash и для hooks Harness, а `C:\Windows\System32\bash.exe`
+запускает WSL и не считается. `machine-check` ищет его так же, как Claude Code: `CLAUDE_CODE_GIT_BASH_PATH`, если задана,
+иначе `bin\bash.exe` из Git for Windows рядом с `git.exe` из PATH или в его обычных папках. Если его нет, строка падает с
+`run: winget install Git.Git`. Отсутствие jq там только предупреждение: для установки Harness он не нужен.
+
+#### From a clone, for development
+
+`claude plugin marketplace add <path to the clone>` и тот же `claude plugin install worfy@worfy-harness --scope user`
+ставят Harness текущего commit-а клона, с его SHA в роли версии. Клон даёт Harness той ветки, на которой стоит, поэтому
+это путь для проверки правок `harness/`; все остальные ставят с GitHub.
+
+#### Next to the app
+
+На Machine один marketplace `worfy-harness`. Найдя поставленный руками, приложение спрашивает, прежде чем заменить его
+([A Harness installed by hand](#a-harness-installed-by-hand)). Status line работает и после удаления приложения: мост
+Limits, который ставит приложение, лежит в Harness home и запускает прежнюю команду status line пользователя
+([First run](onboarding.md)).
+
+### How it works
+
+- **Корень репозитория — marketplace** с тем же именем, что у локального marketplace приложения, поэтому skills и
+  агенты зовутся одинаково в обоих каналах ([ADR-0122](../../adr/0122-harness-github-marketplace-channel.md),
+  [ADR-0040](../../adr/0040-harness-delivery-local-marketplace.md)). Его plugin — папка `harness/`.
+- **Версии в источнике нет.** Plugin Git-marketplace без `version` получает версией SHA commit-а, и каждый commit доходит
+  до пользователя; закреплённая версия держала бы всех на одной копии, пока её не поднимут руками. Сборка приложения
+  по-прежнему пишет свою версию в свою копию.
+- **Скрипты получают ответ аргументом.** `machine-check` только читает. `qmd-install` спрашивает печатью и ввода не
+  ждёт, поэтому агент может передать ответ пользователя, а test — проверить каждый.
+- **Строки как у First run — по test-у.** Plugin ставится без приложения, поэтому приложение не читает тексты из
+  plugin-а, а plugin не может читать код приложения; contract test запускает `machine-check` и проверки First run на
+  одних и тех же stand-in-инструментах и сравнивает каждую строку. Версия qmd и размеры моделей в
+  `harness/lib/qmd-common.cjs` сверяются с приложением так же.
+
+### Implementation
+
+| Модуль | Роль |
+|---|---|
+| `.claude-plugin/marketplace.json` | Manifest канала GitHub: marketplace `worfy-harness`, plugin `worfy` в `./harness`, без `version` |
+| `harness/bin/machine-check` | Проверка машины |
+| `harness/bin/qmd-install`, `harness/lib/qmd-common.cjs` | qmd с ответом пользователя; закреплённая версия и модели |
+| `harness/skills/connect-project/SKILL.md` | Подключение в терминале: `--facts`, `gh auth status`, вопрос об аккаунте |
+| `harness/bin/wave-brief`, `harness/skills/epic-wave/step-5-report.md` | Строка `Next wave` и отчёт, который её несёт |
+| `harness/bin/tests/fixtures/standalone-project/check.sh` | Скрипт CI job-а: установка в свежую папку Claude Code, подключение учебного Project-а, Gate fast, `epic-status` |
+
+CI job `harness-standalone` из `.github/workflows/ci.yml` идёт на Linux, macOS и Windows (в Git Bash) с Claude Code
+закреплённого Agent SDK. Он запускает `machine-check` на инструментах runner-а (падает только строка аккаунтов GitHub:
+у runner-а нет входа gh), ставит plugin через manifest в корне, подключает учебный Project, запускает Gate fast и
+`epic-status`, потом проверяет `qmd-install --no` и `qmd-install --yes --no-models`.
+
+Главные test-ы: `test/contract/harness-github-marketplace.test.ts` запускает бинарь Claude Code из SDK с закрытой сетью:
+установка из checkout-а, SHA в роли версии, обновление до нового commit-а, удаление и файлы, которые оно оставляет,
+повторная установка. Установки с GitHub по сети нет ни в одном test-е. Ещё `harness/bin/tests/machine-check.test.sh`,
+`test/contract/first-run-checks.test.ts` (строки равны строкам First run), `harness/bin/tests/qmd.test.sh`,
+`test/contract/harness-qmd.test.ts`, `harness/bin/tests/project-connect.test.sh`, `harness/bin/tests/wave-brief.test.sh`,
+`test/contract/harness-standalone.test.ts` (скрипт CI job-а на stand-in `claude`), `test/contract/ci-workflow.test.ts` и
+`test/contract/statusline-bridge.test.ts` (status line после удаления приложения).
+
 ## Plugin
 
 ### Behaviour
@@ -386,6 +563,17 @@ Guards and the gate do not hold in this Session.
   (`harness/evals/guard-after-refusal/`) и после того, как hook Stop задержал его ход на красном Gate
   (`harness/evals/stop-after-red-gate/`).
 
+**Ожидание не держит turn.** Ожидание Orchestrator-ом CI, замка или `land --watch` — фоновая команда: turn
+заканчивается, человек может писать, а конец команды приходит уведомлением, которое начинает следующий turn. Skills
+говорят это у каждого ожидания, с пределом команды (`timeout`, не больше 2 часов) и с тем, что делать, если Session за
+это время умерла: запустить ту же команду снова. Ожидание, которое печатает, пока длится (`gh run watch`, цикл с
+`echo`), может занять 2 часа; молчащее (`land --watch`, замок main-ветки) имеет предел меньше часа и после него
+запускается снова, потому что run Autopilot останавливается на фоновой команде, которая молчит час. На Claude Code guard
+отказывает главной Session в известных ему формах ожидания на переднем плане, перечисленных на
+[Hooks](skills-agents-and-hooks.md#hooks); другая форма проходит. В headless `claude -p` он не отказывает ни в чём, в
+любой версии: до Claude Code 2.1.292 такой запуск останавливал фоновую команду, когда кончался его turn, поэтому там, как
+и на Codex, у которого нет фонового вызова, команда ждёт внутри turn-а.
+
 Полные правила каждого раздела guard-а, их rule id и то, что пропускает каждое из них, — на странице
 [Hooks](skills-agents-and-hooks.md#hooks). Каждый отказ — это строка log-а отказов, которую run Autopilot копирует в
 свой journal, а Run history показывает в блоке Guard ([Run history](../flight-recorder.md#the-guard-block)).
@@ -448,11 +636,13 @@ Session и каждого Subagent-а (см. [Hooks](skills-agents-and-hooks.md#
 | `qmd-refresh` | Обновляет индекс, когда главная ветка сдвинулась или файл memory либо lessons новее последнего обновления |
 | `qmd-sync-main` | Подтягивает копию главной ветки Project-а, которую читает индекс |
 | `qmd-collections` | Добавляет три коллекции Project-а в индекс и называет их в его Profile |
+| `qmd-install` | Ставит qmd без приложения, только с ответом пользователя: без ключа печатает закреплённую версию, модели с их размером и три ответа. `--yes` ставит qmd, скачивает модели и добавляет коллекции названных Profile-ов; `--yes --no-models` ставит qmd без моделей; `--no` ничего не ставит и говорит, что поиск идёт через grep |
 
 **qmd.** MCP server запускается только после того, как пользователь согласился на модели, с установленным qmd и node
 22.14 или новее (на линии 23 — 23.6 или новее). Иначе он останавливается с одной строкой, которая говорит почему, и
 агенты ищут через grep по `qmd.fallback_grep` из Profile. Один индекс обслуживает все Project-ы и может отставать:
-агенты сверяют найденное с рабочим деревом. Установка qmd и его моделей это действие [First run](onboarding.md). Для
+агенты сверяют найденное с рабочим деревом. Установка qmd и его моделей это действие [First run](onboarding.md), а без
+приложения это делает скрипт `qmd-install` после того же вопроса. Для
 своих Session-ов worfy регистрирует server сам, под именем, которое инструменты носят в сессии в терминале
 (`mcp__plugin_worfy_qmd__…`), а `mcp.allowed` из Profile фильтрует его как любой другой server.
 
