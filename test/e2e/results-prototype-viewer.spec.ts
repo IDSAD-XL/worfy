@@ -117,7 +117,8 @@ const watched = (app: LaunchedApp): Promise<Watch> => app.app.evaluate(() => (gl
 const panel = (window: Page): Locator => window.locator('.w-shell__view[data-view="session"]').getByTestId('project-panel').first()
 const tile = (window: Page): Locator => panel(window).locator(`[data-testid="result-tile"][data-result="${RESULT_ID}"]`)
 const viewer = (window: Page): Locator => window.getByTestId('prototype-viewer')
-const viewerPage = (window: Page): Locator => viewer(window).locator(`webview[data-testid="prototype-viewer-page"][src="${SRC}"]`)
+// A prefix match: after an in-page navigation the webview's src attribute carries the new #fragment.
+const viewerPage = (window: Page): Locator => viewer(window).locator(`webview[data-testid="prototype-viewer-page"][src^="${SRC}"]`)
 
 /** Runs `code` in the viewer's page, as main can; `{ gone: true }` while there is none. */
 function inPage(app: LaunchedApp, code: string): Promise<{ value?: unknown; gone?: true }> {
