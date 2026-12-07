@@ -7,7 +7,8 @@
 //
 // The page is a <webview> main lets attach only on the viewer's partition and only at the address of this prototype,
 // with no Node, preload, popups, dialogs, downloads, permissions or navigation away; its scheme follows worfy's theme
-// (src/main/results/prototype-viewer.ts).
+// (src/main/results/prototype-viewer.ts). A Linked machine's window opens it the same way, naming that Machine: main
+// fetches the prototype from there (worfy-results ticket 13), and «Open in the default program» says where the file is.
 import { createElement, useEffect, useId, useState } from 'react'
 import { invoke, subscribe } from '../ipc'
 import { Dialog } from '../theme/kit/Dialog'
@@ -20,6 +21,11 @@ export interface PrototypeViewerProps {
   file: string
   /** The prototype's title, as its tile shows it. */
   name: string
+  /**
+   * The Linked machine whose Project's prototype it is (worfy-results ticket 13): main fetches it from there; null or
+   * absent — a prototype of this Machine.
+   */
+  machine?: string | null
   onClose: () => void
   /** Opens the prototype in the default program: main asks first, as before. */
   onOpenOutside: () => void
@@ -32,7 +38,7 @@ interface ViewerPage {
 }
 
 /** The viewer of one prototype; see the head of the file. */
-export function PrototypeViewer({ projectId, topic, file, name, onClose, onOpenOutside }: PrototypeViewerProps) {
+export function PrototypeViewer({ projectId, topic, file, name, machine = null, onClose, onOpenOutside }: PrototypeViewerProps) {
   const titleId = useId()
   const [page, setPage] = useState<ViewerPage | null>(null)
   const [failure, setFailure] = useState<string | null>(null)
@@ -40,7 +46,7 @@ export function PrototypeViewer({ projectId, topic, file, name, onClose, onOpenO
   useEffect(() => {
     let live = true
     let opened: string | null = null
-    void invoke('results.prototype.open', { projectId, topic, file }).then((result) => {
+    void invoke('results.prototype.open', { projectId, topic, file, ...(machine === null ? {} : { machine }) }).then((result) => {
       if (!result.ok) {
         if (live) setFailure(result.error)
         return
@@ -55,7 +61,7 @@ export function PrototypeViewer({ projectId, topic, file, name, onClose, onOpenO
       setPage(null)
       if (opened !== null) void invoke('results.prototype.close', { token: opened })
     }
-  }, [projectId, topic, file])
+  }, [projectId, topic, file, machine])
 
   // Esc pressed inside the page: main says so for this viewer's page only.
   const token = page?.token ?? null

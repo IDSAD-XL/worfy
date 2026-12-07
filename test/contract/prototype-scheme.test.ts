@@ -31,6 +31,8 @@ import { removeTestTree } from '../remove'
 
 const PROJECT = 'demo-0000000a'
 const LABEL = '0000000a'
+/** The label of a Linked machine (machineLabel, src/shared/cards/bridge.ts). */
+const MACHINE = 'f'.repeat(32)
 const PNG = Buffer.from('89504e470d0a1a0a0000000d49484452', 'hex')
 const BOARD = '<!doctype html><html><head><title>Board</title></head><body><script>document.title = "ran"</script></body></html>'
 
@@ -160,7 +162,26 @@ describe('the prototype scheme serves only the .html files of the topic of the p
     expect(prototypeNavigationAllowed(current, `${PROTOTYPE_SCHEME}://prototypes-0000000b/look/board.html`)).toBe(false)
     expect(prototypeNavigationAllowed(current, 'https://example.com/')).toBe(false)
     expect(prototypeNavigationAllowed(current, `${CARD_SCHEME}://c1.${LABEL}/index.html`)).toBe(false)
-    expect(parsePrototypeUrl(at('look/board.html'))).toEqual({ projectLabel: LABEL, topic: 'look', file: 'board.html' })
+    // The same topic of a Linked machine's Project at the same path (worfy-results ticket 13): another page.
+    expect(prototypeNavigationAllowed(current, `${PROTOTYPE_SCHEME}://prototypes-${LABEL}.${MACHINE}/look/second.htm`)).toBe(false)
+    expect(parsePrototypeUrl(at('look/board.html'))).toEqual({ projectLabel: LABEL, machineLabel: null, topic: 'look', file: 'board.html' })
+  })
+
+  // A prototype of a Linked machine's Project in the viewer (worfy-results ticket 13): its address names the Machine.
+  it('the address of a Linked machine’s prototype names the Machine after the Project; nothing else in the host is one', () => {
+    const linked = prototypeUrl(PROJECT, 'look', 'board.html', MACHINE)
+    expect(linked).toBe(`${PROTOTYPE_SCHEME}://prototypes-${LABEL}.${MACHINE}/look/board.html`)
+    expect(parsePrototypeUrl(linked!)).toEqual({ projectLabel: LABEL, machineLabel: MACHINE, topic: 'look', file: 'board.html' })
+    expect(prototypeUrl(PROJECT, 'look', 'board.html', 'not-a-label')).toBeNull()
+    for (const host of [`prototypes-${LABEL}.${MACHINE}.${MACHINE}`, `prototypes-${LABEL}.short`, `prototypes-${LABEL}.${MACHINE.toUpperCase()}x`]) {
+      expect(parsePrototypeUrl(`${PROTOTYPE_SCHEME}://${host}/look/board.html`)).toBeNull()
+    }
+  })
+
+  it('the snapshot page never serves a Linked machine’s prototype, though its topic is the one under way', async () => {
+    const handler = createPrototypeHandler(() => ({ projectLabel: LABEL, topic: 'look', topicDir }))
+    expect((await handler({ url: at('look/board.html'), method: 'GET' })).status).toBe(200)
+    expect((await handler({ url: prototypeUrl(PROJECT, 'look', 'board.html', MACHINE)!, method: 'GET' })).status).toBe(404)
   })
 
   // The prototype viewer (worfy-results ticket 12): the same handler with the viewer's CSP.

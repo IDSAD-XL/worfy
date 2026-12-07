@@ -5,7 +5,7 @@
 import { act, cleanup, render, screen } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { WorfyBridge } from '../../src/shared/ipc/channels'
-import { cardPictureUrl } from '../../src/shared/images'
+import { cardPictureUrl, resultFileUrl } from '../../src/shared/images'
 import type { Result } from '../../src/shared/results/result'
 import { BUSY_RETRY_MS } from '../../src/renderer/project-panel/CardSnapshot'
 import { resetSnapshotQueue } from '../../src/renderer/project-panel/card-snapshots'
@@ -253,11 +253,70 @@ describe('only while the tile is on screen and the window is shown', () => {
     visibility.mockRestore()
   })
 
-  it('a Linked machine’s window gets a placeholder and asks for nothing', async () => {
+  it('a Linked machine whose worfy sends no pictures (older than ticket 13): a placeholder, and nothing asked', async () => {
     render(<ResultPicture projectId={PROJECT} result={{ ...card('c1'), image: { status: 'none', reason: 'other-machine' } }} />)
     await settle()
     expect(screen.getByTestId('result-elsewhere')).toBeTruthy()
     expect(startsAsked()).toEqual([])
+  })
+})
+
+// worfy-results ticket 13: a Linked machine's window shows the pictures of that Machine, and takes none.
+describe('the tiles in a Linked machine’s window', () => {
+  const MACHINE = '7a2d3b4c-5e6f-4a71-8b8c-0d1e2f3a4b5c'
+  const LABEL = '7a2d3b4c5e6f4a718b8c0d1e2f3a4b5c'
+  const COMMIT = 'c'.repeat(40)
+
+  beforeEach(() => window.history.replaceState(null, '', `/?machine=${MACHINE}`))
+  afterEach(() => window.history.replaceState(null, '', '/'))
+
+  it('a Card’s picture of worfy’s theme comes from that Machine, by the Result; no page is drawn and nothing is asked to take one', async () => {
+    theme(true)
+    render(<ResultPicture projectId={PROJECT} result={card('c1', { light: `c1.${STAMP}.light.png`, dark: `c1.${STAMP}.dark.png` })} />)
+    await settle()
+    expect(document.querySelector('img')!.getAttribute('src')).toBe(resultFileUrl(PROJECT, 'card:c1', 'dark', LABEL, `c1.${STAMP}.dark.png`))
+    expect(pages()).toHaveLength(0)
+    expect(startsAsked()).toEqual([])
+  })
+
+  it('a Card whose picture is not taken there yet stays drawn, and asks this Machine for none', async () => {
+    render(<ResultPicture projectId={PROJECT} result={card('c1')} />)
+    await settle()
+    expect(screen.getByTestId('result-drawn')).toBeTruthy()
+    expect(pages()).toHaveLength(0)
+    expect(startsAsked()).toEqual([])
+  })
+
+  it('a picture that does not come — the worfy there does not know results.file — leaves the placeholder, no error', async () => {
+    render(<ResultPicture projectId={PROJECT} result={card('c1', { light: `c1.${STAMP}.light.png` })} />)
+    act(() => {
+      document.querySelector('img')!.dispatchEvent(new Event('error'))
+    })
+    expect(screen.getByTestId('result-elsewhere').textContent).toBe('Preview on the other Machine')
+  })
+
+  it('a screenshot comes whole by its Result, the dark shot of its screen for a dark worfy; a clip too', () => {
+    const shot: Result = {
+      ...card('x'),
+      id: 'screenshot:e/evidence/03-a-light.png',
+      kind: 'screenshot',
+      image: { status: 'evidence', path: 'e/evidence/03-a-light.png', darkPath: 'e/evidence/03-a-dark.png', commit: COMMIT },
+      open: { kind: 'evidence', path: 'e/evidence/03-a-light.png' },
+    }
+    render(<ResultPicture projectId={PROJECT} result={shot} />)
+    expect(document.querySelector('img')!.getAttribute('src')).toBe(resultFileUrl(PROJECT, shot.id, 'light', LABEL, COMMIT))
+    expect(document.querySelector('source')!.getAttribute('srcset')).toBe(resultFileUrl(PROJECT, shot.id, 'dark', LABEL, COMMIT))
+    cleanup()
+    const clip: Result = { ...shot, id: 'clip:e/evidence/03-run.webm', kind: 'clip', image: { status: 'evidence', path: 'e/evidence/03-run.webm', darkPath: null, commit: COMMIT } }
+    render(<ResultPicture projectId={PROJECT} result={clip} />)
+    expect(document.querySelector('video')!.getAttribute('src')).toBe(resultFileUrl(PROJECT, clip.id, 'light', LABEL, COMMIT))
+  })
+
+  it('a Linked machine whose id gives no label: the placeholder, never this Machine’s address', () => {
+    window.history.replaceState(null, '', '/?machine=studio')
+    render(<ResultPicture projectId={PROJECT} result={card('c1', { light: `c1.${STAMP}.light.png` })} />)
+    expect(screen.getByTestId('result-elsewhere')).toBeTruthy()
+    expect(document.querySelector('img')).toBeNull()
   })
 })
 

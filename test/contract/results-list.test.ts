@@ -7,8 +7,8 @@
 //
 // A window gets the list; each event of a source — a Card's file, a topic folder, a move of the main branch, a story
 // kept — changes the list the window has; a list equal to the one before is not sent; a Project is read at most once
-// per gap; a Linked machine's window sees the list with placeholders for the pictures; nothing is written into the
-// Project's repository.
+// per gap; a Linked machine's window sees the same list, its pictures too (ticket 13; their files: results-file.test.ts);
+// nothing is written into the Project's repository.
 import { execFileSync } from 'node:child_process'
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -289,19 +289,19 @@ describe('results.get', () => {
     expect(hub.followed).toEqual([])
   })
 
-  it('a window of a Linked machine sees the list, with a placeholder for every picture, in the answer and every event after it', async () => {
+  // ADR-0120, Amendment of 2026-12-06 (worfy-results ticket 13): its pictures too, whose files it asks with results.file.
+  it('a window of a Linked machine sees the list as this Machine’s window does, its pictures too, in the answer and every event after it', async () => {
     const linked = makeWindow('link:machine-b/1')
     const own = makeWindow(1)
     const remote = await list(linked)
     const local = await list(own)
-    expect(remote.results.map((result) => result.id)).toEqual(local.results.map((result) => result.id))
-    expect(remote.results.map((result) => result.image)).toEqual(remote.results.map(() => ({ status: 'none', reason: 'other-machine' })))
-    expect(JSON.stringify(remote)).not.toContain('evidence/03-panel-dark.png')
-    expect(byId(local, 'screenshot:e/evidence/03-panel-light.png')?.image.status).toBe('evidence')
+    expect(remote).toEqual(local)
+    expect(byId(remote, 'screenshot:e/evidence/03-panel-light.png')?.image).toMatchObject({ status: 'evidence', darkPath: 'e/evidence/03-panel-dark.png' })
 
     write(join(root, 'docs', 'product', 'parity', 'second.html'), '<title>Second</title>')
     await vi.waitFor(() => expect(byId(lastOf(linked), 'prototype:parity/second.html')).toBeDefined(), { timeout: ms(3000), interval: 20 })
-    for (const state of linked.sent) for (const result of state.results) expect(result.image).toEqual({ status: 'none', reason: 'other-machine' })
+    await vi.waitFor(() => expect(lastOf(own)).toEqual(lastOf(linked)), { timeout: ms(3000), interval: 20 })
+    for (const state of linked.sent) for (const result of state.results) expect(result.image).not.toEqual({ status: 'none', reason: 'other-machine' })
   })
 })
 
@@ -477,10 +477,10 @@ describe('results.changed: the events of the sources', () => {
 })
 
 describe('the picture of a Card in the list (ticket 07)', () => {
-  it('a Card comes with the version its picture must show and none taken yet; a Linked machine’s window sees a placeholder', async () => {
+  it('a Card comes with the version its picture must show and none taken yet; a Linked machine’s window gets the same (ticket 13)', async () => {
     const image = byId(await list(makeWindow(1)), 'card:c1')!.image
     expect(image).toMatchObject({ status: 'picture', light: null, dark: null, gaveUp: false })
-    expect(byId(await list(makeWindow('link:machine-b/1')), 'card:c1')!.image).toEqual({ status: 'none', reason: 'other-machine' })
+    expect(byId(await list(makeWindow('link:machine-b/1')), 'card:c1')!.image).toEqual(image)
   })
 
   it('the Card’s data written: the Card comes with a new version, to take its picture again', async () => {
@@ -511,9 +511,10 @@ describe('the picture of a Card in the list (ticket 07)', () => {
 describe('the picture of a prototype in the list (ticket 08)', () => {
   const ID = 'prototype:parity/prototype-panel.html'
 
-  it('a prototype comes with the version of its file and none taken yet; a Linked machine’s window sees a placeholder', async () => {
-    expect(byId(await list(makeWindow(1)), ID)!.image).toMatchObject({ status: 'picture', light: null, dark: null, gaveUp: false })
-    expect(byId(await list(makeWindow('link:machine-b/1')), ID)!.image).toEqual({ status: 'none', reason: 'other-machine' })
+  it('a prototype comes with the version of its file and none taken yet; a Linked machine’s window gets the same (ticket 13)', async () => {
+    const image = byId(await list(makeWindow(1)), ID)!.image
+    expect(image).toMatchObject({ status: 'picture', light: null, dark: null, gaveUp: false })
+    expect(byId(await list(makeWindow('link:machine-b/1')), ID)!.image).toEqual(image)
   })
 
   it('its file changed: it comes with a new version, to take its picture again', async () => {

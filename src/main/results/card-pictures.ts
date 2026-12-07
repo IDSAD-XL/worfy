@@ -31,6 +31,7 @@ import { lstat, mkdir, readdir, rename, unlink, writeFile } from 'node:fs/promis
 import * as nativePath from 'node:path'
 import { CARD_PICTURE_FILE_PATTERN, CARD_PICTURES_DIR, cardPictureName, PICTURE_STAMP_PATTERN, PICTURE_THEMES, type PictureTheme } from '../../shared/images'
 import type { ResultImage } from '../../shared/results/result'
+import { prototypeResultId } from '../../shared/results/rules'
 import { SNAPSHOT_PARTITION } from '../browser/attach-policy'
 import { CARD_DATA_DIR } from '../cards/data'
 import { cardUrl, createSnapshotCardHandler, CARD_SCHEME, parseCardUrl, projectLabel, snapshotCardRuntime, type SnapshotCardPage } from '../cards/protocol'
@@ -71,8 +72,8 @@ export function prototypePictureKey(topic: string, file: string): string {
   return `prototype_${createHash('sha256').update(`${topic}/${file}`).digest('hex').slice(0, 16)}`
 }
 
-/** The Result id of a prototype (assembleResults, src/shared/results/rules.ts): the key `images` answers its picture by. */
-export const prototypeResultId = (topic: string, file: string): string => `prototype:${topic}/${file}`
+/** The Result id of a prototype (src/shared/results/rules.ts, the one assembleResults gives): the key `images` answers its picture by. */
+export { prototypeResultId }
 
 /** Whether the snapshot page of the Card at `host` may go to `url`: only to its own files (the same worfy-card host). */
 export function snapshotNavigationAllowed(host: string, url: string): boolean {

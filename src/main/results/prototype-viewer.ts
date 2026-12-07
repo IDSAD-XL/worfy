@@ -14,11 +14,16 @@
 //   never reaches the window; main sees it first (`before-input-event`) and tells the window (`results.prototype.escape`);
 // - the page's `prefers-color-scheme` is worfy's theme, and follows a change of it while the viewer is open (drawIn).
 // A window may hold several viewers — one over Results and one over Library — each its own record, named by its token.
+// A Linked machine's window opens a prototype of that Machine's Project here too (worfy-results ticket 13): main fetches
+// it with `results.file` into a cache folder of this viewer (linked-prototypes.ts), and the same handler, CSP, walls
+// and theme serve it from there; the copy goes when the viewer closes or its window is gone.
 import { randomUUID } from 'node:crypto'
 import * as nativePath from 'node:path'
+import { machineLabel } from '../../shared/cards/bridge'
 import type { PictureTheme } from '../../shared/images'
 import { VIEWER_PARTITION } from '../browser/attach-policy'
 import { drawIn } from './card-pictures'
+import { dropLinkedPrototype, keepLinkedPrototype, type LinkedPrototypeRequest } from './linked-prototypes'
 import { createPrototypeHandler, parsePrototypeUrl, PROTOTYPE_SCHEME, PROTOTYPE_VIEWER_CSP, prototypeUrl, resolvePrototypeFile, type PrototypeAddress, type SnapshotPrototypePage } from './prototype-pages'
 
 /** A request of the viewer's page that may go: its prototype's scheme, data:, about: and https:; nothing else. */
@@ -98,6 +103,12 @@ export interface PrototypeViewersDeps {
   onThemeChange(listener: () => void): void
   /** Tells window `host` that Esc was pressed inside the page of its viewer `token`. */
   escape(host: ViewerHost, token: string): void
+  /**
+   * The prototypes of a Linked machine's Projects (worfy-results ticket 13, linked-prototypes.ts): `fetch` gives the
+   * bytes of one from that Machine, or throws with the reason; `cacheDir` is the cache of this Machine's data folder
+   * the copy of each open viewer is kept in. Absent — such a prototype is refused.
+   */
+  linked?: { fetch(machine: string, request: LinkedPrototypeRequest): Promise<Uint8Array>; cacheDir(): string }
   paths?: typeof nativePath
 }
 
@@ -116,6 +127,8 @@ interface OpenViewer {
   file: string
   page: SnapshotPrototypePage
   guest: ViewerGuest | null
+  /** The viewer shows a Linked machine's prototype from the cache folder of its token: removed with the viewer. */
+  cached: boolean
 }
 
 export class PrototypeViewers {
@@ -133,23 +146,38 @@ export class PrototypeViewers {
 
   /**
    * Opens prototype `file` of `topic` of Project `projectId` in window `host`: the page to draw. Throws when it is no
-   * prototype the page could serve — no topic folder, no such `.html` file right in it (resolvePrototypeFile).
+   * prototype the page could serve — no topic folder, no such `.html` file right in it (resolvePrototypeFile). With
+   * `machine`, the Project is that Linked machine's (worfy-results ticket 13): the prototype is fetched from it into the
+   * cache folder of this viewer, served from there at an address that names the Machine, and removed with the viewer.
    */
-  async show(host: ViewerHost, request: { projectId: string; topic: string; file: string }): Promise<ViewerPage> {
-    const { projectId, topic, file } = request
-    const src = prototypeUrl(projectId, topic, file)
+  async show(host: ViewerHost, request: { projectId: string; topic: string; file: string; machine?: string | undefined }): Promise<ViewerPage> {
+    const { projectId, topic, file, machine } = request
+    const label = machine === undefined ? null : machineLabel(machine)
+    const src = machine !== undefined && label === null ? null : prototypeUrl(projectId, topic, file, label)
     const address = src === null ? null : parsePrototypeUrl(src)
     if (src === null || address === null) throw new Error(`${topic}/${file} is not a prototype`)
-    const topicDir = await this.deps.topicFolder(projectId, topic)
-    if (topicDir === null || (await resolvePrototypeFile(topicDir, file, { paths: this.deps.paths })) === null) throw new Error(`${topic}/${file} is not a prototype of the Project`)
-    if (host.isDestroyed()) throw new Error('the window is gone')
-    this.guard()
     const token = randomUUID()
-    this.open.set(token, { host, token, src, file, page: { projectLabel: address.projectLabel, topic, topicDir }, guest: null })
+    let topicDir: string | null
+    if (machine === undefined) {
+      topicDir = await this.deps.topicFolder(projectId, topic)
+    } else {
+      const linked = this.deps.linked
+      if (linked === undefined) throw new Error('a prototype of a Linked machine is not shown here')
+      topicDir = await keepLinkedPrototype(linked.cacheDir(), token, file, await linked.fetch(machine, { projectId, topic, file }))
+    }
+    const cached = machine !== undefined
+    const refuse = async (reason: string): Promise<never> => {
+      if (cached) await dropLinkedPrototype(this.deps.linked!.cacheDir(), token)
+      throw new Error(reason)
+    }
+    if (topicDir === null || (await resolvePrototypeFile(topicDir, file, { paths: this.deps.paths })) === null) return refuse(`${topic}/${file} is not a prototype of the Project`)
+    if (host.isDestroyed()) return refuse('the window is gone')
+    this.guard()
+    this.open.set(token, { host, token, src, file, page: { projectLabel: address.projectLabel, machineLabel: address.machineLabel, topic, topicDir }, guest: null, cached })
     if (!this.watched.has(host)) {
       this.watched.add(host)
       host.once('destroyed', () => {
-        for (const viewer of [...this.open.values()]) if (viewer.host === host) this.open.delete(viewer.token)
+        for (const viewer of [...this.open.values()]) if (viewer.host === host) this.forget(viewer)
       })
     }
     return { token, partition: VIEWER_PARTITION, src }
@@ -159,8 +187,14 @@ export class PrototypeViewers {
   close(host: Pick<ViewerHost, 'id'>, token: string): boolean {
     const viewer = this.open.get(token)
     if (viewer === undefined || viewer.host.id !== host.id) return false
-    this.open.delete(token)
+    this.forget(viewer)
     return true
+  }
+
+  /** The viewer is closed: its page is served no more, and the copy of a Linked machine's prototype goes. */
+  private forget(viewer: OpenViewer): void {
+    this.open.delete(viewer.token)
+    if (viewer.cached && this.deps.linked !== undefined) void dropLinkedPrototype(this.deps.linked.cacheDir(), viewer.token)
   }
 
   /** An open viewer of window `hostId` at `src` whose page has not come yet; undefined when none. */
@@ -185,7 +219,8 @@ export class PrototypeViewers {
   /** The page the handler serves for `address`: a prototype some window has open, null for any other. */
   page(address: PrototypeAddress): SnapshotPrototypePage | null {
     for (const viewer of this.open.values()) {
-      if (viewer.page.projectLabel === address.projectLabel && viewer.page.topic === address.topic && viewer.file === address.file) return viewer.page
+      const { page } = viewer
+      if (page.projectLabel === address.projectLabel && (page.machineLabel ?? null) === address.machineLabel && page.topic === address.topic && viewer.file === address.file) return page
     }
     return null
   }

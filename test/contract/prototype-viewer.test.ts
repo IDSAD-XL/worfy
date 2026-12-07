@@ -5,18 +5,23 @@
 // What the page cannot do, each on its own: be another file than the prototype its window opens (another topic, a
 // path out of the folder, another kind of file), reach any scheme but its own, data:, about: and https:, get a
 // permission or a download, open a window, go away from its address. What the owner sees: Esc inside the page closes
-// the viewer, and the page is drawn in worfy's theme, a change of it included.
-import { mkdirSync, mkdtempSync, realpathSync, symlinkSync, writeFileSync } from 'node:fs'
+// the viewer, and the page is drawn in worfy's theme, a change of it included. A Linked machine's prototype (ticket 13)
+// is fetched into a cache folder of its viewer, served from there under the same walls, and removed with the viewer.
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { VIEWER_PARTITION } from '../../src/main/browser/attach-policy'
+import { FILE_CHUNK_BYTES } from '../../src/main/link/file-chunks'
 import { prototypeTopicFolder } from '../../src/main/product/topic'
+import { clearLinkedPrototypes, fetchLinkedPrototype } from '../../src/main/results/linked-prototypes'
 import { PROTOTYPE_SCHEME, PROTOTYPE_VIEWER_CSP, prototypeUrl } from '../../src/main/results/prototype-pages'
 import { closesViewer, PrototypeViewers, viewerNavigationAllowed, viewerRequestAllowed, type ViewerGuest, type ViewerHost, type ViewerSession } from '../../src/main/results/prototype-viewer'
 import { fullLayout } from '../../src/main/workflow/folder'
+import { machineLabel } from '../../src/shared/cards/bridge'
 import type { PictureTheme } from '../../src/shared/images'
 import { removeTestTree } from '../remove'
+import { ms } from '../time-scale'
 
 const PROJECT = 'demo-0000000a'
 const LABEL = '0000000a'
@@ -403,5 +408,119 @@ describe('the prototype viewer of main', () => {
     expect(handle).toHaveBeenCalledTimes(1)
     expect((await get(at('look/board.html'))).status).toBe(200)
     expect((await get(at('look/second.html'))).status).toBe(200)
+  })
+
+  // worfy-results ticket 13: a Linked machine's window opens a prototype of that Machine's Project in this viewer.
+  describe('a prototype of a Linked machine', () => {
+    const MACHINE = '7a2d3b4c-5e6f-4a71-8b8c-0d1e2f3a4b5c'
+    const LINKED = '<!doctype html><title>Linked board</title><body>from the other Machine</body>'
+    let cache: string
+    let fetched: { machine: string; projectId: string; topic: string; file: string }[]
+    let answer: () => Promise<Uint8Array>
+
+    beforeEach(() => {
+      cache = join(scratch, 'worfy-data', 'linked-prototypes')
+      fetched = []
+      answer = () => Promise.resolve(Buffer.from(LINKED))
+      viewers = new PrototypeViewers({
+        session: () => session,
+        topicFolder: (_projectId, topic) => prototypeTopicFolder(fullLayout(root), topic),
+        theme: () => theme,
+        onThemeChange: (listener) => (themeChanged = listener),
+        escape: (host, token) => escapes.push({ host: host.id, token }),
+        linked: {
+          fetch: (machine, request) => {
+            fetched.push({ machine, ...request })
+            return answer()
+          },
+          cacheDir: () => cache,
+        },
+      })
+    })
+
+    const open = (host: FakeHost) => viewers.show(host, { projectId: PROJECT, topic: 'look', file: 'board.html', machine: MACHINE })
+    const cached = (): string[] => (existsSync(cache) ? readdirSync(cache) : [])
+
+    it('fetches it from that Machine, keeps it in the cache folder of the viewer, and serves the copy at an address naming the Machine, under the viewer’s CSP', async () => {
+      const host = fakeHost(1)
+      const page = await open(host)
+      expect(fetched).toEqual([{ machine: MACHINE, projectId: PROJECT, topic: 'look', file: 'board.html' }])
+      expect(page.partition).toBe(VIEWER_PARTITION)
+      expect(page.src).toBe(prototypeUrl(PROJECT, 'look', 'board.html', machineLabel(MACHINE)))
+      expect(cached()).toEqual([page.token])
+      expect(readFileSync(join(cache, page.token, 'board.html'), 'utf8')).toBe(LINKED)
+      const served = await get(page.src)
+      expect(served.headers.get('content-security-policy')).toBe(PROTOTYPE_VIEWER_CSP)
+      expect(await served.text()).toBe(LINKED)
+      // This Machine's prototype at the same path is not what it opened: not served.
+      expect((await get(at('look/board.html'))).status).toBe(404)
+      // The same walls: it attaches only at its own address, is drawn in worfy's theme, and stays there.
+      const guest = attach(host, page.src)!
+      expect(guest.schemes).toEqual(['light'])
+      expect(guest.navigate(at('look/board.html'))).toBe(false)
+    })
+
+    it('the copy goes when the viewer closes, and when its window is gone; no file of the prototype is left', async () => {
+      const host = fakeHost(1)
+      const page = await open(host)
+      expect(viewers.close(host, page.token)).toBe(true)
+      await vi.waitFor(() => expect(cached()).toEqual([]), { timeout: ms(2000), interval: 10 })
+      expect((await get(page.src)).status).toBe(404)
+      const again = await open(host)
+      expect(cached()).toEqual([again.token])
+      host.destroy()
+      await vi.waitFor(() => expect(cached()).toEqual([]), { timeout: ms(2000), interval: 10 })
+      expect((await get(again.src)).status).toBe(404)
+    })
+
+    it('this Machine’s prototype and a Linked machine’s at the same path are two pages, each served its own bytes', async () => {
+      const host = fakeHost(1)
+      const own = await viewers.show(host, { projectId: PROJECT, topic: 'look', file: 'board.html' })
+      const linked = await open(host)
+      expect(own.src).not.toBe(linked.src)
+      expect(await (await get(own.src)).text()).toBe(BOARD)
+      expect(await (await get(linked.src)).text()).toBe(LINKED)
+    })
+
+    it('opens nothing and keeps nothing when the Machine gives no prototype, the machine id is no Machine’s, or the name is no prototype', async () => {
+      answer = () => Promise.reject(new Error('the Linked machine has no such prototype'))
+      await expect(open(fakeHost(1))).rejects.toThrow('the Linked machine has no such prototype')
+      answer = () => Promise.resolve(Buffer.from(LINKED))
+      await expect(viewers.show(fakeHost(1), { projectId: PROJECT, topic: 'look', file: 'board.html', machine: 'not-a-machine' })).rejects.toThrow('is not a prototype')
+      await expect(viewers.show(fakeHost(1), { projectId: PROJECT, topic: 'look', file: 'map.md', machine: MACHINE })).rejects.toThrow('is not a prototype')
+      await expect(viewers.show(fakeHost(1), { projectId: PROJECT, topic: '..', file: 'board.html', machine: MACHINE })).rejects.toThrow('is not a prototype')
+      const gone = fakeHost(1)
+      gone.destroy()
+      await expect(open(gone)).rejects.toThrow('the window is gone')
+      expect(cached()).toEqual([])
+      // Asked only where the address could be made: the first open and the one whose window went meanwhile.
+      expect(fetched).toHaveLength(2)
+    })
+
+    it('fetchLinkedPrototype asks results.file by the Project, the prototype’s Result id and its part — no path — and takes only an .html', async () => {
+      const calls: { channel: string; input: unknown }[] = []
+      let extension = '.html'
+      const deps = {
+        machines: () => Promise.resolve([{ id: MACHINE }]),
+        call: (_machine: string, channel: string, input: unknown) => {
+          calls.push({ channel, input })
+          return Promise.resolve({ ok: true as const, value: { status: 'file', extension, size: LINKED.length, mtimeMs: 1, base64: Buffer.from(LINKED).toString('base64') } })
+        },
+      }
+      expect(Buffer.from(await fetchLinkedPrototype(deps, MACHINE, { projectId: PROJECT, topic: 'look', file: 'board.html' })).toString()).toBe(LINKED)
+      expect(calls).toEqual([{ channel: 'results.file', input: { projectId: PROJECT, resultId: 'prototype:look/board.html', part: 'prototype', offset: 0, length: FILE_CHUNK_BYTES } }])
+      extension = '.js'
+      await expect(fetchLinkedPrototype(deps, MACHINE, { projectId: PROJECT, topic: 'look', file: 'board.html' })).rejects.toThrow('sent no prototype')
+      await expect(fetchLinkedPrototype(deps, 'not-a-machine', { projectId: PROJECT, topic: 'look', file: 'board.html' })).rejects.toThrow('no such Linked machine')
+    })
+
+    it('the cache is cleared at the start of worfy: clearLinkedPrototypes removes it whole', async () => {
+      await open(fakeHost(1))
+      expect(cached()).toHaveLength(1)
+      await clearLinkedPrototypes(cache)
+      expect(existsSync(cache)).toBe(false)
+      // A cache that is not there is no error.
+      await clearLinkedPrototypes(cache)
+    })
   })
 })

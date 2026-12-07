@@ -5,6 +5,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { ResultsHub } from '../../src/main/results/hub'
 import { parseAdded, parseVersions } from '../../src/main/results/times'
+import { resultFileUrl } from '../../src/shared/images'
 import type { Result } from '../../src/shared/results/result'
 import { resultSchema } from '../../src/shared/results/result'
 import {
@@ -13,10 +14,11 @@ import {
   fileTime,
   isPrototypeFile,
   orderResults,
+  prototypeOf,
+  prototypeResultId,
   prototypeTime,
   resultTiles,
   themeOf,
-  withoutImages,
   type ResultFacts,
   type WorkflowFacts,
 } from '../../src/shared/results/rules'
@@ -271,26 +273,33 @@ describe('where each Result comes from (ADR-0120, point 4)', () => {
   })
 })
 
-describe('the window of a Linked machine', () => {
-  it('gets every picture as a placeholder; a Code story keeps its reason', () => {
-    const results = assembleResults({
-      ...NONE,
-      cards: [{ cardId: 'c', title: null, changedAt: 1, session: null, link: null }],
-      workflow: workflow({ epics: [{ epic: 'e', title: null, stories: [{ kind: 'epic', path: 'e/story.md', ticket: null, version: 'v' }] }], tickets: [{ epic: 'e', num: 3, title: 'T', pr: null, evidence: [item(line('screenshot', '`../evidence/03-a.png`'))] }] }),
-    })
-    expect(withoutImages(results).map((result) => [result.kind, result.image])).toEqual([
-      ['screenshot', { status: 'none', reason: 'other-machine' }],
-      ['story', { status: 'none', reason: 'story' }],
-      ['card', { status: 'none', reason: 'other-machine' }],
-    ])
+describe('the files of a Result for a Linked machine (worfy-results ticket 13)', () => {
+  it('a prototype’s Result id is the one the list gives it, and prototypeOf reads its topic and file back', () => {
+    const results = assembleResults({ ...NONE, prototypes: [{ topic: 'parity', file: 'board.html', open: 'x/board.html', title: null, mtimeMs: 1, blob: null, versions: null }] })
+    expect(results[0]!.id).toBe(prototypeResultId('parity', 'board.html'))
+    expect(prototypeOf(results[0]!)).toEqual({ topic: 'parity', file: 'board.html' })
   })
 
-  it('a Card’s picture (ticket 07) is a placeholder there too, its file names not sent', () => {
-    const picture = { status: 'picture', stamp: '0123456789abcdef', light: 'c.0123456789abcdef.light.png', dark: null, gaveUp: false } as const
-    const results = assembleResults({ ...NONE, cards: [{ cardId: 'c', title: null, changedAt: 1, session: null, link: null, picture }] })
-    expect(results[0]!.image).toEqual(picture)
-    expect(withoutImages(results)[0]!.image).toEqual({ status: 'none', reason: 'other-machine' })
-    expect(JSON.stringify(withoutImages(results))).not.toContain('light.png')
+  it('the address of a Result file names the Linked machine, the Result, the Project, the theme and the version — no path of a file', () => {
+    const url = new URL(resultFileUrl('shop-0a1b2c3d', 'screenshot:e/evidence/03-a.png', 'dark', 'f'.repeat(32), SHA))
+    expect(url.protocol).toBe('worfy-image:')
+    expect(url.hostname).toBe(`results.${'f'.repeat(32)}`)
+    expect(decodeURIComponent(url.pathname.slice(1))).toBe('screenshot:e/evidence/03-a.png')
+    expect(url.pathname.split('/')).toHaveLength(2)
+    expect(Object.fromEntries(url.searchParams)).toEqual({ project: 'shop-0a1b2c3d', part: 'dark', key: SHA })
+  })
+
+  it('the hub finds a Result by id in the list it keeps for a subscribed window, without reading again; otherwise reads once', async () => {
+    const card = assembleResults({ ...NONE, cards: [{ cardId: 'c', title: null, changedAt: 1, session: null, link: null }] })[0]!
+    const hub = new ResultsHub({ read: () => Promise.resolve([card]), follow: () => () => undefined })
+    expect(await hub.find('p', 'card:c')).toEqual(card)
+    expect(await hub.find('p', 'card:other')).toBeNull()
+    expect(hub.reads).toBe(0)
+    await hub.subscribe('p', 1, () => undefined)
+    expect(hub.reads).toBe(1)
+    expect(await hub.find('p', 'card:c')).toEqual(card)
+    expect(hub.reads).toBe(1)
+    hub.close()
   })
 })
 

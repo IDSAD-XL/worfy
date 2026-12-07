@@ -13,7 +13,9 @@
 // Linked machine finds its own store and checks the name and the file as for its own window
 // (readImageFileChunk below, on that Machine). What comes back is checked again here: an extension
 // served, the one the name asked for, up to the limit. No file is a 404, a file over the limit a
-// 413, a Linked machine that did not answer a 502; images.status tells the window which one.
+// 413, a Linked machine that did not answer a 502; images.status tells the window which one. The
+// files of a Linked machine's Results (`results.<machine label>`, worfy-results ticket 13) come the
+// same way with `results.file`, by the Project's id, the Result's id and a theme (linkedResultResponse).
 //
 // What is served: a file of this Machine whose name matches the store's pattern, read from the
 // store's folder itself, never through a symlink — neither the folder, nor the file — and never a
@@ -61,8 +63,20 @@ import { tmpdir } from 'node:os'
 import * as nativePath from 'node:path'
 import { nativeImage, protocol, type CustomScheme, type NativeImage } from 'electron'
 import { FILE_COPY_LIMIT_BYTES, IMAGE_EXTENSIONS, IMAGE_FILE_NAME_PATTERN } from '../../shared/agent/attachments'
-import { IMAGE_SCHEME, IMAGE_VERSION_PARAM, IMAGE_WIDTH_PARAM, MAX_PICTURE_WIDTH, parseImageHost } from '../../shared/images'
+import {
+  IMAGE_SCHEME,
+  IMAGE_VERSION_PARAM,
+  IMAGE_WIDTH_PARAM,
+  MAX_PICTURE_WIDTH,
+  parseImageHost,
+  PICTURE_THEMES,
+  RESULT_FILES_STORE,
+  RESULT_PART_PARAM,
+  RESULT_PROJECT_PARAM,
+  type PictureTheme,
+} from '../../shared/images'
 import { IMAGE_FILE_LIMIT_BYTES, IMAGE_STORE_PATTERN, type ImageFileAnswer, type ImageStatus } from '../../shared/ipc/images'
+import { RESULT_FILE_LIMIT_BYTES } from '../../shared/ipc/results'
 import { COMMIT_SHA, EVIDENCE_COMMIT_PARAM } from '../../shared/workflow/evidence'
 import { readFileChunk, type LinkedFile } from '../link/file-chunks'
 import { labelled } from '../perf/watchdog'
@@ -494,6 +508,11 @@ export interface LinkedImageRequest {
   name: string
   /** HEAD: the size and type are enough, the bytes are not needed. */
   head: boolean
+  /**
+   * A file of a Result (the store `results`, worfy-results ticket 13): asked for with `results.file` by the Project's
+   * id, the Result's id (`name`) and the theme of its picture, not with `images.file`.
+   */
+  result?: { projectId: string; resultId: string; part: PictureTheme }
 }
 
 /** The second source of images: the stored images of Linked machines (src/main/images/remote.ts). */
@@ -655,6 +674,45 @@ async function linkedResponse(method: string, request: Omit<LinkedImageRequest, 
 }
 
 /**
+ * A file of a Result of a Linked machine (worfy-results ticket 13): the address names the Project, the Result and the
+ * theme (resultFileUrl, src/shared/images.ts), and the Linked machine finds the file in its own list (`results.file`).
+ * What comes back is checked here as an Evidence file is: a picture's or a clip's extension, up to
+ * RESULT_FILE_LIMIT_BYTES; a clip is answered in ranges, so a <video> can seek. A Linked machine whose worfy does not
+ * know `results.file` answers with an error: a 502, as one that did not answer, and the window shows its placeholder.
+ */
+async function linkedResultResponse(request: ImageRequest, resultId: string, machineLabel: string, source: LinkedImageSource | undefined): Promise<Response> {
+  const query = new URL(request.url).searchParams
+  const projectIds = query.getAll(RESULT_PROJECT_PARAM)
+  const parts = query.getAll(RESULT_PART_PARAM)
+  const part = parts[0] as PictureTheme
+  if (source === undefined || projectIds.length !== 1 || projectIds[0] === '' || parts.length !== 1 || !PICTURE_THEMES.includes(part)) return notFound()
+  const result = { projectId: projectIds[0]!, resultId, part }
+  const file = await source({ machineLabel, store: RESULT_FILES_STORE, name: resultId, head: request.method === 'HEAD', result })
+  switch (file.status) {
+    case 'unknown-machine':
+    case 'missing':
+      return notFound()
+    case 'too-large':
+      return tooLargeMedia(RESULT_FILE_LIMIT_BYTES)
+    case 'unreachable':
+      return plain(502, file.reason)
+    case 'file': {
+      const type = EVIDENCE_CONTENT_TYPES[file.extension]
+      if (type === undefined) return notFound()
+      if (file.bytes.byteLength > RESULT_FILE_LIMIT_BYTES) return tooLargeMedia(RESULT_FILE_LIMIT_BYTES)
+      if (request.method === 'HEAD') return new Response(null, { status: 200, headers: { ...IMAGE_HEADERS, 'Content-Type': type } })
+      const { bytes } = file
+      // shortcut: every range of a clip fetches the whole file over the Link again (up to 8 MB, two pieces); keep the
+      // bytes by address for a while if seeking a clip of a Linked machine is slow.
+      return rangedResponse(request.method, file.extension, bytes.byteLength, request.headers?.get('range'), async (body, start) => {
+        body.set(bytes.subarray(start, start + body.length))
+        return true
+      })
+    }
+  }
+}
+
+/**
  * The copies one handler makes and keeps, by a key that changes with the picture: `kept` answers one made, the oldest
  * asked for dropped past RENDITIONS_KEPT_BYTES; `make` reads and resizes a picture once for all the tiles that ask for it
  * at the same time. A picture the resizer makes no copy of, or cannot read, is its own copy.
@@ -758,6 +816,8 @@ export function createImageHandler(locate: ImageStoreLocator, options: ImageFile
     const address = parseImageUrl(request.url)
     if (address === null) return notFound()
     const host = parseImageHost(address.host)
+    // A file of a Result of a Linked machine (worfy-results ticket 13); there is no such store on this Machine.
+    if (host.store === RESULT_FILES_STORE) return host.machineLabel === null ? notFound() : linkedResultResponse(request, address.name, host.machineLabel, linked)
     // An image of a Linked machine is in that Machine's data folder: it comes over the link.
     if (host.machineLabel !== null) return linkedResponse(request.method, { machineLabel: host.machineLabel, store: host.store, name: address.name }, linked)
     let store: ImageStore | null

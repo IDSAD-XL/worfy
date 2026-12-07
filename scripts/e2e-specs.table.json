@@ -90,10 +90,11 @@
         "test/e2e/linked-system-actions.spec.ts",
         "test/e2e/linked-tailscale.spec.ts",
         "test/e2e/pr-review.spec.ts",
+        "test/e2e/results-linked.spec.ts",
         "test/e2e/schedules-linked.spec.ts",
         "test/e2e/sidebar-sections.spec.ts"
       ],
-      "why": "The link between machines: its remote paths run only with a linked machine, in the specs that pair two apps (linkThroughUi, launchLinkedPair) or open the Linked machines settings: the linked-* specs, family.spec.ts, controls.spec.ts, browser-family.spec.ts, pr-review.spec.ts (Review mode read only in a window on a Linked machine, worfy-pr-review ticket 09) and schedules-linked.spec.ts (the Schedules view there, worfy-schedules ticket 10); sidebar-sections and focus-sidebar show the Link machine button, autopilot.spec.ts and autopilot-faults.spec.ts reach service.ts through ipc/autopilot.ts. Left out: caller.ts and messages.ts (every ipc handler calls through them), ipc-adapter.ts (browser/read-only.ts, read by ipc/layout.ts for every canvas) and autopilot-runs.ts (ipc/autopilot.ts)."
+      "why": "The link between machines: its remote paths run only with a linked machine, in the specs that pair two apps (linkThroughUi, launchLinkedPair) or open the Linked machines settings: the linked-* specs, family.spec.ts, controls.spec.ts, browser-family.spec.ts, pr-review.spec.ts (Review mode read only in a window on a Linked machine, worfy-pr-review ticket 09), results-linked.spec.ts (Library of a Linked machine at Read only, worfy-results ticket 13) and schedules-linked.spec.ts (the Schedules view there, worfy-schedules ticket 10); sidebar-sections and focus-sidebar show the Link machine button, autopilot.spec.ts and autopilot-faults.spec.ts reach service.ts through ipc/autopilot.ts. Left out: caller.ts and messages.ts (every ipc handler calls through them), ipc-adapter.ts (browser/read-only.ts, read by ipc/layout.ts for every canvas) and autopilot-runs.ts (ipc/autopilot.ts)."
     },
     {
       "paths": [
@@ -103,9 +104,10 @@
       ],
       "specs": [
         "test/e2e/linked-cards.spec.ts",
-        "test/e2e/linked-images.spec.ts"
+        "test/e2e/linked-images.spec.ts",
+        "test/e2e/results-linked.spec.ts"
       ],
-      "why": "Files carried over the link in pieces (cards.file, images.file): file-chunks.ts on both ends for Card files and stored images, images/remote.ts and ipc/images.ts for the images of a Linked machine. Only the specs that pair two apps and show a Linked machine's Card or image reach them; images.status of ipc/images.ts runs only when an image fails to load, which linked-images.spec.ts does. Left out: images/stores.ts and images/protocol.ts, which serve this Machine's own images to every window."
+      "why": "Files carried over the link in pieces (cards.file, images.file, results.file): file-chunks.ts on both ends for Card files, stored images and the files of Results, images/remote.ts and ipc/images.ts for the images of a Linked machine. Only the specs that pair two apps and show a Linked machine's Card, image or Results (results-linked.spec.ts, worfy-results ticket 13) reach them; images.status of ipc/images.ts runs only when an image fails to load, which linked-images.spec.ts does. Left out: images/stores.ts and images/protocol.ts, which serve this Machine's own images to every window."
     },
     {
       "paths": [
@@ -146,9 +148,10 @@
         "test/e2e/linked-browser.spec.ts",
         "test/e2e/orchestrator-start.spec.ts",
         "test/e2e/results-card-picture.spec.ts",
+        "test/e2e/results-linked.spec.ts",
         "test/e2e/results-prototype-viewer.spec.ts"
       ],
-      "why": "The Browser node and its layer: web pages in the app, seen by the browser* specs, linked-browser.spec.ts, controls.spec.ts (a Browser node among the controls), layers-menu.spec.ts (the «Choose a profile» menu of a Browser node) and layers-popover.spec.ts (a press inside a Browser page closes a popover); results-card-picture.spec.ts attaches the <webview> of a Card's picture through attach-policy.ts (worfy-results ticket 07), results-prototype-viewer.spec.ts that of the prototype viewer (worfy-results ticket 12). Left out: read-only.ts (ipc/layout.ts), cdp.ts and origins.ts (the MCP server of every agent session), shared/browser/* and renderer browser-frame.ts and profiles.ts (the menu that creates nodes, create-items.ts)."
+      "why": "The Browser node and its layer: web pages in the app, seen by the browser* specs, linked-browser.spec.ts, controls.spec.ts (a Browser node among the controls), layers-menu.spec.ts (the «Choose a profile» menu of a Browser node) and layers-popover.spec.ts (a press inside a Browser page closes a popover); results-card-picture.spec.ts attaches the <webview> of a Card's picture through attach-policy.ts (worfy-results ticket 07), results-prototype-viewer.spec.ts that of the prototype viewer (worfy-results ticket 12), results-linked.spec.ts both, for the pictures of one worfy and the viewer of a Linked machine's prototype in the other (worfy-results ticket 13). Left out: read-only.ts (ipc/layout.ts), cdp.ts and origins.ts (the MCP server of every agent session), shared/browser/* and renderer browser-frame.ts and profiles.ts (the menu that creates nodes, create-items.ts)."
     },
     {
       "paths": [
@@ -327,9 +330,19 @@
         "src/renderer/results/prototype-viewer.css"
       ],
       "specs": [
+        "test/e2e/results-linked.spec.ts",
         "test/e2e/results-prototype-viewer.spec.ts"
       ],
-      "why": "The prototype viewer (worfy-results ticket 12): a Dialog drawn only when a prototype is opened from Results or Library, and results-prototype-viewer.spec.ts is the only spec file that opens one; the Dialog and its <webview> are covered by test/unit/project-panel-results.test.tsx and test/unit/library-view.test.tsx. Left out: src/main/results/prototype-viewer.ts, whose guard runs for every <webview> any window attaches (src/main/window.ts), and open-result.tsx, ResultOverlay.tsx, Results.tsx and Library.tsx, which every tile of Results and Library goes through."
+      "why": "The prototype viewer (worfy-results ticket 12): a Dialog drawn only when a prototype is opened from Results or Library, and results-prototype-viewer.spec.ts and results-linked.spec.ts (a prototype of a Linked machine, worfy-results ticket 13) are the only spec files that open one; the Dialog and its <webview> are covered by test/unit/project-panel-results.test.tsx and test/unit/library-view.test.tsx. Left out: src/main/results/prototype-viewer.ts, whose guard runs for every <webview> any window attaches (src/main/window.ts), and open-result.tsx, ResultOverlay.tsx, Results.tsx and Library.tsx, which every tile of Results and Library goes through."
+    },
+    {
+      "paths": [
+        "src/main/results/result-files.ts"
+      ],
+      "specs": [
+        "test/e2e/results-linked.spec.ts"
+      ],
+      "why": "The files of Results for a Linked machine's window (worfy-results ticket 13): the handler of results.file reads them only when another Machine asks, and results-linked.spec.ts is the only spec file whose window shows the Results of a Linked machine; the refusals are covered by test/contract/results-file.test.ts. Left out: src/main/results/linked-prototypes.ts, whose cache every app clears at its start (src/main/index.ts), and src/renderer/project-panel/result-files.ts, which every tile of Results asks."
     }
   ]
 }

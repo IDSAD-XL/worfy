@@ -3,8 +3,9 @@
 // src/main/layout/images.ts) and the Evidence files of each Project's Tickets (worfy-evidence ticket
 // 12), and the pictures of each Project's Cards (worfy-results ticket 07). This Machine's window gets all four
 // (appImageStore, for installImageProtocol and images.status); a Linked machine that asks for an image over the link
-// (`images.file`, src/main/ipc/images.ts) gets the first two only (appSharedImageStore): the Evidence and the Card
-// pictures of a Linked machine are not shown.
+// (`images.file`, src/main/ipc/images.ts) gets the first two only (appSharedImageStore). The Evidence files and the Card
+// pictures go to a Linked machine only as files of a Result (`results.file`, src/main/results/result-files.ts; worfy-results
+// ticket 13): asked for by the Result's id, never by a store and a file name.
 //
 // An Evidence file whose address names a commit (worfy-results ticket 04; ADR-0120, point 5) is read from git objects of
 // that commit when the Project's workflow is read from its main branch (resolveSource, ADR-0107): `git ls-tree` finds the
@@ -184,8 +185,8 @@ export const CARD_PICTURE_LIMIT_BYTES = 8 * 1024 * 1024
 /**
  * The store a store name names when it is `card-pictures-<project label>` of exactly one Project in the list: that
  * Project's Card pictures, `<Project data folder>/card-pictures/` (worfy-results ticket 07), names of
- * CARD_PICTURE_FILE_PATTERN only. Null for any other name. Never a Linked machine's: the pictures stay on their own
- * Machine (ADR-0120, point 6).
+ * CARD_PICTURE_FILE_PATTERN only. Null for any other name. Not in `images.file`: a Linked machine's window gets a picture
+ * as a file of its Result (`results.file`, worfy-results ticket 13), read from this store.
  */
 export function cardPictureImageStore(store: string, projects: { ids: () => readonly string[]; dataDirOf: (projectId: string) => string }): ImageStore | null {
   const matches = projects.ids().filter((id) => cardPicturesStore(id) === store)

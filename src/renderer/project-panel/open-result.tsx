@@ -3,14 +3,19 @@
 // (ticket 09); a
 // screenshot — over the window, in worfy's theme; a clip — playing over the window; a prototype — inside worfy, in the
 // prototype viewer over the window (ticket 12), whose second button opens it in the default program, main asking
-// first; a Code story — its Story view. In a Linked machine's window a file that opens only on its own Machine says
-// «File is on <Machine>» (machines/useFileElsewhere.ts). The one way a tile of Results opens, and the one Library and
-// the line of Code stories (ticket 06) take.
+// first; a Code story — its Story view. In a Linked machine's window (ticket 13) a screenshot, a clip and a prototype
+// come from that Machine and open as here — the prototype in this Machine's viewer — and a file that opens only on its
+// own Machine says «File is on <Machine>» (machines/useFileElsewhere.ts), as everything does when the worfy there is
+// older and sends no pictures. The one way a tile of Results opens, and the one Library and the line of Code stories
+// (ticket 06) take.
+import { resultFileUrl } from '../../shared/images'
 import type { Result } from '../../shared/results/result'
 import { prototypeOf } from '../../shared/results/rules'
 import { evidenceFileAt } from '../../shared/workflow/evidence'
+import { windowMachine } from '../ipc'
 import { CardDetail } from './ResultPicture'
 import { PinAction } from './PinnedCardTab'
+import { linkedMachineLabel } from './result-files'
 import type { ResultsActions } from './results-actions'
 import { DARK_THEME } from './results-tiles'
 import type { WorkDetail } from './work-sections'
@@ -21,7 +26,8 @@ import type { WorkDetail } from './work-sections'
  */
 export type ResultOverlay =
   | { kind: 'image' | 'clip'; src: string; name: string }
-  | { kind: 'prototype'; topic: string; file: string; path: string; name: string }
+  /** `machine` — the Linked machine whose Project's prototype it is (ticket 13); null — this Machine's. */
+  | { kind: 'prototype'; topic: string; file: string; path: string; name: string; machine: string | null }
 
 export interface OpenResultContext {
   projectId: string
@@ -35,6 +41,9 @@ export interface OpenResultContext {
 }
 
 const darkNow = (): boolean => typeof matchMedia === 'function' && matchMedia(DARK_THEME).matches
+
+/** A Result of a Linked machine whose worfy is older than ticket 13: its list holds no pictures (`other-machine`). */
+const olderMachine = (result: Result): boolean => result.image.status === 'none' && result.image.reason === 'other-machine'
 
 /** Opens `result` where it belongs. */
 export function openResult(result: Result, context: OpenResultContext): void {
@@ -54,22 +63,28 @@ export function openResult(result: Result, context: OpenResultContext): void {
       })
       return
     case 'file': {
-      if (elsewhere.elsewhere) {
+      const prototype = prototypeOf(result)
+      // A Linked machine's prototype opens in this Machine's viewer, fetched from that Machine (ticket 13); unless the
+      // worfy there is older and sends no pictures — then it does not know `results.file` either.
+      const machine = windowMachine()
+      if (elsewhere.elsewhere && (prototype === null || machine === null || olderMachine(result))) {
         elsewhere.show()
         return
       }
-      const prototype = prototypeOf(result)
       if (prototype === null) actions.openPrototype(result.open.path)
-      else context.showOverlay({ kind: 'prototype', ...prototype, path: result.open.path, name: result.title })
+      else context.showOverlay({ kind: 'prototype', ...prototype, path: result.open.path, name: result.title, machine })
       return
     }
     case 'evidence': {
-      if (image.status !== 'evidence') {
+      const label = linkedMachineLabel()
+      if (image.status !== 'evidence' || label === undefined) {
         elsewhere.show()
         return
       }
-      const path = result.kind === 'screenshot' && image.darkPath !== null && darkNow() ? image.darkPath : image.path
-      const src = evidenceFileAt(projectId, path, image.commit)
+      const dark = result.kind === 'screenshot' && image.darkPath !== null && darkNow()
+      const path = dark ? image.darkPath! : image.path
+      // A Linked machine's file comes from it, by the Result (ticket 13, result-files.ts).
+      const src = label === null ? evidenceFileAt(projectId, path, image.commit) : resultFileUrl(projectId, result.id, dark ? 'dark' : 'light', label, image.commit ?? result.at)
       if (src !== null) context.showOverlay({ kind: result.kind === 'clip' ? 'clip' : 'image', src, name: result.title })
       return
     }
