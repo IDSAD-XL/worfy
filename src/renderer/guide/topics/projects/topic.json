@@ -1,11 +1,17 @@
 {
-  "sources": [{ "page": "docs/features/projects.md", "sha": "59164fed" }],
+  "sources": [
+    { "page": "docs/features/projects.md", "sha": "59164fed" },
+    { "page": "docs/features/results.md", "sha": "dce0e649" }
+  ],
   "files": [
     "src/main/workflow/folder.ts",
     "src/main/projects/connect.ts",
     "harness/bin/project-connect",
     "src/main/projects/store.ts",
     "src/main/ipc/docs.ts",
-    "src/main/docs/watch.ts"
+    "src/main/docs/watch.ts",
+    "src/main/results/hub.ts",
+    "src/main/results/card-pictures.ts",
+    "src/renderer/results/Library.tsx"
   ]
 }

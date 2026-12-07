@@ -1,7 +1,8 @@
 {
   "title": "Projects",
   "summary": [
-    "Project — то, что показывает worfy: репозиторий или папка над несколькими репозиториями. Для папки, которой Harness ещё не знает, режим выбирают один раз: в Full mode файлы workflow лежат в репозитории, в Silent mode — в папке вне его. Список Projects переключает Project, который показывает окно. HANDOFF и ADR видны только для чтения."
+    "Project — то, что показывает worfy: репозиторий или папка над несколькими репозиториями. Для папки, которой Harness ещё не знает, режим выбирают один раз: в Full mode файлы workflow лежат в репозитории, в Silent mode — в папке вне его. Список Projects переключает Project, который показывает окно. HANDOFF и ADR видны только для чтения.",
+    "Results в Project panel рядом с разговором Orchestrator-а показывает, что сделала работа Project-а: самые новые Card-ы, прототипы тем Product Session, скриншоты и клипы из Evidence Ticket-ов — плитками с картинками, и строку «N Code stories since yesterday». View all открывает Library: все Result-ы Project-а по дням, с фильтром, поиском и Ticket-ом, PR и Session, из которых вышел каждый. Card можно ещё закрепить вкладкой панели, Pinned Card."
   ],
   "scene": {
     "description": "Project-ы в worfy. В окне диалог Add project добавляет Project в список Projects и по Connect поручает Harness записать его Profile. Profile называет Workflow folder; в Full mode это корень репозитория, а в Silent mode Harness не пускает в репозиторий никаких следов workflow. Щелчок в списке Projects переключает Canvas и открывает Orchestrator этого Project-а. Из Workflow folder worfy читает HANDOFF.md для Node-а HANDOFF на Canvas и docs/adr/ для раздела ADR в боковой панели.",
@@ -86,7 +87,8 @@
     },
     "text": [
       "worfy спрашивает Harness, где лежат файлы Project-а, а Add project пишет только через скрипт Harness project-connect. У Session черновика есть только Read, Glob и Grep, а режим и Workflow folder worfy ставит поверх её ответа сам.",
-      "У списка есть ревизия, поэтому опоздавший ответ не откатывает его назад. Состояние документов несёт хеш каждого файла, и вид перечитывает текст, только когда хеш изменился."
+      "У списка есть ревизия, поэтому опоздавший ответ не откатывает его назад. Состояние документов несёт хеш каждого файла, и вид перечитывает текст, только когда хеш изменился.",
+      "main собирает список Result-ов из самих источников — Card-ов, папок тем, workflow main-ветки, story, сохранённых кнопкой, — не чаще раза в секунду и нигде его не хранит. Картинку Card-а или прототипа снимают с временного <webview> на partition в памяти, без сети; прототип открывается в просмотрщике того же устройства, которому в сеть можно только по https. Окно на Linked machine получает каждый файл по его Result-у, никогда по пути."
     ],
     "files": {
       "src/main/workflow/folder.ts": "Спрашивает Harness, где лежат файлы; хранит каждый ответ 30\u00a0s",
@@ -94,11 +96,16 @@
       "harness/bin/project-connect": "Проверяет черновик и пишет Profile, с откатом",
       "src/main/projects/store.ts": "Список в projects.json, активный Project, ветка",
       "src/main/ipc/docs.ts": "Выбирает корень документов по режиму; держит Node HANDOFF в согласии с файлом",
-      "src/main/docs/watch.ts": "Читает HANDOFF.md и ADR и следит за ними"
+      "src/main/docs/watch.ts": "Читает HANDOFF.md и ADR и следит за ними",
+      "src/main/results/hub.ts": "Один список Result-ов на Project для всех окон; читается не чаще раза в секунду",
+      "src/main/results/card-pictures.ts": "Снимает картинки Card-ов и прототипов во временном <webview>",
+      "src/renderer/results/Library.tsx": "Library: все Result-ы по дням, фильтр, поиск, Show older"
     },
     "limits": [
       "Connect может идти до 30 минут: запись может индексировать Project для qmd. На факты и проверки — 120 секунд.",
-      "HANDOFF.md или ADR больше 1 MiB читается как отсутствующий."
+      "HANDOFF.md или ADR больше 1 MiB читается как отсутствующий.",
+      "Results показывает четыре плитки, или две, пока ждёт больше одного Ask, и ни одной, если за 7 дней не пришло ничего с картинкой. Library показывает 300 Result-ов, и Show older — ещё 300.",
+      "Картинку снимают после 1,5\u00a0s тишины, не дольше 6\u00a0s. После двух неудач подряд плитка остаётся нарисованной, пока не изменятся файлы."
     ]
   }
 }

@@ -76,15 +76,19 @@ Project panel in its place, and no other Session has it; it shows once the Layou
   whole panel and one 800 pixels wide the strip.
 - The chevron right of the tabs, "Collapse the Project panel", folds it into the strip by choice, kept on the Machine
   too; a click on the strip in a window with room unfolds it.
+- "+" left of the chevron, "Add to the Project panel", has two items: Scheduled tasks opens the Schedules view, and Pin a
+  Card pins a Card of the Project as the tab Pinned Card ([Results and Library](results.md), "Pinned Card").
 - Toasts and Getting started stand at the right edge of the conversation, left of the panel, of the strip and of the
   panel opened over it, as far as a whole toast still fits in the window ([Notifications](notifications.md)).
 
-**Tabs.** Work, Context and Session, walked with ← and → once a tab has the focus. Only the open tab is drawn. The panel
+**Tabs.** Work, Context and Session, and Pinned Card while the Project pins a Card, walked with ← and → once a tab has
+the focus. Only the open tab is drawn. The panel
 opens on Work; back from a Subagent's window it shows the tab it was left on, until the window is reloaded. The tab Work
 and the strip carry the number of Asks.
 
 **Work** holds four sections, Needs you, Results, In work and Waiting, in this order. A row opens its details in place of the
-sections, with "← Work" back. Results — what the work made, as tiles — is described on [Sessions](sessions.md).
+sections, with "← Work" back. Results — what the work made, as tiles, with the Library behind "View all" — is
+described on [Results and Library](results.md).
 
 #### Needs you
 
@@ -192,6 +196,7 @@ Release) and **Landing** (Gate & merge, Awaiting merge, Deploy, Closing), the st
   long, and Open Ticket (its card on the Canvas). A Ticket a live Session of its own is bound to has "Open Session". A
   Ticket of a Wave, worked on by a Subagent of the Orchestrator, has "Open in the Orchestrator": the tab Session with
   that Subagent's row marked.
+- A row whose Ticket has a screenshot or a clip in its Evidence shows the newest one left of its title.
 
 #### Waiting
 
@@ -215,7 +220,9 @@ reason under the list. **Claude memory** is the panel of [Settings → Claude me
 
 A window on a Project of a Linked machine shows the panel with the Asks of the Projects it has access to. With read-only
 access every answer in Needs you is inactive, with the reason as its tooltip. Instructions and Claude memory are the
-files of the Machine worfy runs on: such a window shows neither, says why in each block, and asks nothing.
+files of the Machine worfy runs on: such a window shows neither, says why in each block, and asks nothing. Results
+shows the pictures of that Machine, and the tab Pinned Card shows its Card, but Pin, Pin a Card and Unpin are inactive
+at any access ([Results and Library](results.md)).
 
 ### How it works
 

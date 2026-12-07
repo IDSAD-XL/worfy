@@ -1,6 +1,6 @@
 # Документация Feature-ов worfy
 
-> Перевод [английской версии](../README.md), commit `4462608d`.
+> Перевод [английской версии](../README.md), commit `same-pr`.
 
 Постоянная документация worfy в его нынешнем виде: как ведёт себя каждый Feature, по каким принципам работает и как
 реализован. Feature — это возможность продукта, которой пользуется разработчик: Canvas, Terminal, Autopilot. Feature
@@ -38,18 +38,22 @@ Epic-ам и Ticket-ам.
 | [Code stories](code-stories.md) | Code story: story PR, story Epic-а, story по кнопке, `story-check` и guard на merge; вид Story, вопрос к строке, Check yourself, отметки «прочитано» |
 | [Sessions](sessions.md) | Session, Subagent |
 | [Project panel](project-panel.md) | Старт окна на разговоре Orchestrator-а и «Open worfy on»; Project panel: её вкладки, Needs you и все виды Ask-ов, «Sent» и «Not recorded yet», In work, Context, место и полоса, «N need you» в sidebar, Linked machine |
+| [Results and Library](results.md) | Result: Results в Project panel, её плитки, строка Code stories и 7 дней тишины; Library, её фильтр, поиск, дни и «Show older»; картинки Card-ов и прототипов и права страницы, с которой их снимают; просмотрщик прототипа; файлы Results Linked machine; Pinned Card и «+» |
 | [Masking](masking.md) | Masking: категории и уровни, «Secrets» по умолчанию, где маскируется, поле ввода, чат и Linked machine, подсказки о границах, чего Masking не закрывает |
 | [MCP servers of a Session](mcp-servers.md) | Chip «MCP n/m» и его popover, Reconnect, Sign in, Turn off for this Session, Allow, подхват нового сервера, query инвентаря, статус в Project settings |
+| [Integrations](integrations.md) | Integration: учётная запись сервиса, в который worfy входит и которую держит на Machine, каталог, token или страница входа сервиса, фильтр Tools и его цена, Project settings и Settings → Integrations, Autopilot, Health check, Linked machine |
 | [Product Session](product-session.md) | Product Session, Mind map, критик перед приёмкой spec-а, продуктовые идеи, доля принятых советов |
 | [Orchestrator modes](orchestrator-modes.md) | Меню Modes: Eco mode, Auto-approval, Auto-continue; продолжение ручного хода Orchestrator-а и его обратный отсчёт |
 | [Vendors](vendors.md) | Vendor: Claude Code и Codex, driver каждого |
 | [Transcripts и usage](transcripts-and-usage.md) | Transcript, Claude home, Memory, Limits |
+| [Limits ledger](limits-ledger.md) | Куда ушли Limits: расход по Session, роли, Ticket-у, раунду, модели и Vendor, оценка доли недели, потери prompt cache |
+| [Claude memory](claude-memory.md) | Claude memory: раздел Settings с поиском, правкой и удалением, индекс против своих пределов, guard в Session без человека, правила Harness |
 | [Gate и GitHub](gate-and-github.md) | Gate, Gate full, Failure records, бейджи PR и CI |
 | [Pull requests](pr-inbox.md) | PR inbox: открытые PR пользователя и запросы ревью Project-а, нити ревью, раздел sidebar |
 | [Assistant](assistant.md) | Assistant: собственный агент worfy над всеми Project-ами Machine; включение и знакомство, его раздел (Waits, Summary, Journal, Chat), Duty и Action mode, Check Slack, Jira и CI основной ветки, пробуждения, дневной предел и расход, его уведомления, Linked machine |
 | [Acceptance](acceptance.md) | Acceptance: ручные пункты всех Project-ов, которые ждут владельца, их Evidence и строка Stable copy, Pass и Fail, входы, Linked machine |
-| [Browser](browser.md) | Browser, Browser profile |
 | [Schedules](schedules.md) | Schedule и scheduled run: вид Schedules, редактор и карточки чата, согласие и Needs Accept, правило и его пояс, порог Limits, worktree и ветка run-а, сон и catch-up, сбои и что видит пользователь, Linked machine, Windows |
+| [Browser](browser.md) | Browser, Browser profile |
 | [Link](link.md) | Machine, Linked machine |
 | [App shell](app-shell.md) | Sidebar, Command palette, shortcuts, menu, Settings, theme |
 | [Notifications](notifications.md) | уведомления |

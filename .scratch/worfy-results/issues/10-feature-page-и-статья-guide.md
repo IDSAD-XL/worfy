@@ -1,7 +1,8 @@
 # 10: Feature page EN и RU, статья Guide
 
 Type: task
-Status: open
+Status: claimed 2026-12-07T14:29Z
+Branch: worfy-results/10
 Blocked by: 04, 06, 07, 08, 09, 12, 13
 Source: [spec.md](../spec.md), «Ticket-ы», 10; «Решение»; «Решено советником»; «Волны», Wave 6
 

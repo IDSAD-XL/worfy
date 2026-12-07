@@ -61,6 +61,16 @@ Canvas, поэтому её страница принимает мышь сра�
 **Удаление.** Пользователь может удалить Node с Card. Её папка и данные переходят в корзину Project, хранятся там 3 дня, и их
 можно восстановить. Они остаются на месте, если ту же Card ещё показывает другой Node. Агенты удалить Node не могут.
 
+**Её картинка.** Card — Result своего Project: плитка Results в Project panel и плитка Library
+([Results and Library](results.md)). Плитка показывает картинку Card. Её снимают, пока плитка на экране, с временной
+страницы Card в размере её Node, и снимают снова, когда меняются файлы или данные Card или тема worfy. У этой страницы
+меньше, чем у Card на Canvas: сети нет, хранилище своё и в памяти, `data.set` ничего не пишет, а `ask` отвечает
+«отменено». Картинки лежат в папке данных Project и уходят вместе с Card.
+
+**Pinned Card.** Pin в подробностях Card или «+» → Pin a Card в Project panel закрепляет одну Card Project вкладкой Pinned
+Card этой панели: это та же Card, живая, с тем же Card API и теми же правами, что на Canvas. Её Node-ы на Canvas не
+меняются, а окно Linked machine ничего не закрепляет ([Results and Library](results.md), «Pinned Card»).
+
 #### На Linked machine
 
 Окно может показывать Card из Project на Linked machine. Её файлы находятся на Machine этого Project. Изменение файла на
@@ -117,7 +127,9 @@ Card этого Project, которую уже запрашивали. Файл�
 | Модуль | Что в нём |
 |---|---|
 | `src/main/cards/store.ts` | `CardStore`: папки Card, `<title>`, слежение и ревизии |
-| `src/main/cards/protocol.ts` | Обработчик `worfy-card://`, CSP, типы файлов, разбор адреса, вставка скрипта, правило переходов |
+| `src/main/cards/protocol.ts` | Обработчик `worfy-card://`, CSP, типы файлов, разбор адреса, вставка скрипта, правило переходов; обработчик, CSP и Card API страницы, с которой снимают картинку |
+| `src/main/results/card-pictures.ts` | Снимок картинки Card ([Results and Library](results.md)) |
+| `src/renderer/project-panel/PinnedCardTab.tsx`, `src/renderer/canvas/nodes/card-frame.ts` | Вкладка Pinned Card и рамка Card, общая с Node |
 | `src/main/cards/remote.ts` | Второй источник файлов: Card-ы Linked machine |
 | `src/main/link/file-chunks.ts` | Передача файла по link частями |
 | `src/main/ipc/cards.ts` | Обработчики IPC для Card и её файлов и событие `cards.changed` |
@@ -183,6 +195,10 @@ Card этого Project, которую уже запрашивали. Файл�
   ответили, когда исчезло окно, которое его задало, или через 10 минут.
 - **Получатель без человека.** За Session, которую ведёт Autopilot, на диалог отвечать некому. Вызов получает отказ без
   диалога, и ничего не отправляется. Та же проверка повторяется после `Send` на случай, если Session за это время стала такой.
+
+**На странице картинки.** Странице, с которой снимают картинку Card, `window.worfy` вкладывает протокол, без моста к окну:
+`data.get` и `workflow.get` отвечают, `data.set` отвечает успехом и ничего не пишет, а `ask` отвечает
+`{ sent: false, canceled: true }` без диалога ([Results and Library](results.md)).
 
 #### На Linked machine
 
@@ -295,7 +311,8 @@ Node-ы не двигаются, а в ответе стоят настоящи�
 **У заголовка Card два источника.** Заголовок из `create_card` или `update_node` хранится в Layout. Его показывают `list_nodes`,
 Command palette, Find и заголовок плитки focus mode. Шапка Node показывает `<title>` из `index.html`, поэтому агент, которому нужно изменить шапку, правит этот файл.
 
-**Связи.** `link_card` проверяет, что Epic или Ticket существует, если только связь не снимается. Повторная связь не создаёт вторую.
+**Связи.** `link_card` проверяет, что Epic или Ticket существует, если только связь не снимается. Проверяет он по
+workflow, как его читает список окна: из main-ветки Project ([Workflow](workflow.md)). Повторная связь не создаёт вторую.
 Связи хранятся в данных Node этой Card, и сейчас их читает только сам `link_card`: Canvas для них ничего не рисует.
 
 ### How it works

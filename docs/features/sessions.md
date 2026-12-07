@@ -489,61 +489,7 @@ opens the Orchestrator, which is started again if it is down. An Ask goes once i
 Assistant's Dismiss does not hide it. While the panel stands open on Work, whole or over the conversation, a question of a Session of
 its Project gets no toast; folded into the strip it hides none, and a question of another Project keeps its toast; the system notifications do not change. A window on a Project of a Linked machine with read-only access shows
 the Asks, and every answer in them is inactive with the reason as its tooltip. The next section is **Results**: what
-the work of the Project made, as tiles, the newest first — four in a 2×2 grid, or one row of two while more than one Ask
-waits. A tile is a Card, a prototype of a Product Session topic, or a screenshot or a clip of a Ticket's Evidence; a
-Code story is never a tile. The screenshots of one Ticket are one tile with "+N", in the theme of worfy; a clip shows its
-first frame with ▶. A Card and a prototype show a drawn tile, the icon of their kind and the title, until their
-pictures are taken. A Card's picture is taken while its tile is on screen and the window is shown, one at a time: worfy
-draws the Card's page over the tile in a temporary page of its own, at the size of the Card's Node, and takes the
-picture after 1.5 s of quiet, 6 s at most. That page has less than the Card on the Canvas: no network, even after the
-Card goes to another of its pages; `data.get` and `workflow.get` answer, `data.set` answers success and writes nothing,
-`ask` answers "canceled" with no dialog; its storage is its own and is wiped after the picture; it gets neither the
-mouse nor the keys, and opens no window, dialog or download. Menus, toasts and tooltips over the tile are not on the
-picture. A change of the Card's files or data, or of worfy's theme, takes it again, one picture for each theme; after
-two failures in a row the tile stays drawn until the Card's files change. A change of the data alone does not stop a
-picture under way: the tile keeps showing the last picture of the same files and takes the new one at most once every
-30 s. A prototype's picture is taken the same way, one at a time with the Cards', from a page laid out at 1280×800 that
-has even less: it is served only the `.html` files of its own topic folder — no other file, no path out of the folder,
-no link to a file elsewhere — and has no network, no Card API and no storage at all. A change of the prototype's file,
-or of worfy's theme, takes it again; two failures in a row leave its tile drawn until the file changes. The pictures are kept in the Project's data folder
-(`card-pictures`), never in the repository, and go with their Card or prototype; only this Machine shows them. Removing
-a Project from worfy deletes its pictures; the rest of its data folder stays. When nothing with a picture came in the last 7 days, no tiles show: the heading with "View all"
-stays, and so does the line of Code stories. Under the tiles, "N Code stories since yesterday →" counts the Code stories
-from the start of yesterday, and is gone when there are none. "View all" opens the Library with every kind; the line
-opens it on Code stories only; the Command palette's "Library" and View ▸ Library of the app menu (⇧⌘L, Ctrl+Shift+L on
-Windows) open it from any view, the Canvas too. The Library is a
-layer over the window, Esc closes it: the Results by day, the tiles of a day on top and its Code stories as rows under
-them (title, PR, Ticket); a filter (All, Cards, Prototypes, Screenshots — clips too —, Code stories) and a search by
-title, Ticket, PR, Session and a prototype's topic; each Result says its Ticket, PR and Session. It shows the 300 newest first, and "Show
-older" adds the next 300; a tile loads its picture only once it is near the view of the list, and drops it again once
-it is more than 1500 px of the list away, so a long scroll keeps only the pictures around the view. Tiles that come
-near together take turns: four pictures a frame, those in view first, and a clip's first frame one at a time when the
-window is idle (at most half a second later), after the pictures; pictures that come near meanwhile do not wait for
-it. A tile shows a copy
-of its screenshot no wider than 480 pixels — a `.png`, `.jpg`, `.jpeg`, `.gif` or `.webp` alike — which worfy makes once
-per file, as a JPEG (a PNG when the picture has transparent pixels). The copy is made outside the app's main process,
-so a new tile does not hold the app while it decodes a large screenshot: on macOS the system's Quick Look scales a PNG,
-and a hidden page of worfy's own — no window, no network, given only the picture's bytes — scales every other picture,
-and on Windows and Linux every one. A copy neither of them makes within 2 seconds, and one asked for before the hidden
-page is ready, the main process makes itself, and its log says why. Opened, the
-screenshot is the whole one. A Result opens there as from a tile; a
-Card's details open inside the Library, with "← Library" back. A tile opens a Card's
-details in place of the sections (its picture, when it changed, Open on Canvas), a screenshot over the window, a clip
-playing over the window, and a prototype inside worfy, in its viewer over the window. The viewer's header names the
-prototype and its topic; Close and Esc close it, Esc also with the focus inside the page. Its second button, "Open in the
-default program", opens the file there after the question worfy asks for any HTML file. The page in the viewer has the
-rights of the prototype's picture page, with one difference: it may call the network over https, as a Card on the Canvas
-may. It gets no storage and no API of worfy, opens no window, dialog or download, gets no permission and never leaves
-the prototype's address (an anchor inside it stays); it follows worfy's theme, a change of it included. A
-window on a Project of a Linked machine shows the same pictures as a window of that Machine — of the tiles, of a Card's
-details and of the rows of In work — and takes none itself: the Machine of the Project sends each file over the link
-by the Result it belongs to, never by a path, at Read only access too (Pin stays refused). A screenshot or a clip opens
-over the window there as well, and a prototype in the viewer: worfy keeps a copy of its file in its own data folder
-while the viewer is open (at most 8 MB; a larger prototype does not open there), removes it when the viewer closes and
-clears any left at its start. "Open in the default program" there shows "File is on <Machine>". A Machine whose worfy
-sends no such files yet, and a file that does not come, show "Preview on the other Machine" in place of the picture.
-The tiles are
-buttons; a screen reader hears the kind, the title and how long ago. The last section is **In work**: the Tickets on a Stage of the Pipeline other than Queued and
+the work of the Project made, as tiles, with the Library of every Result behind "View all" ([Results and Library](results.md)). The last section is **In work**: the Tickets on a Stage of the Pipeline other than Queued and
 Done that are neither blocked nor waiting for the owner, each a row with the Ticket's title over the three steps Working
 (Implementing), PR (CI to Release) and Landing (Gate and merge to Closing), the step it is on marked. Rows stand under
 their Epic, "worfy-memory · 5 of 7 done", with the chip Autopilot on the Epic a Run of Autopilot drives; no Wave number.
@@ -562,14 +508,8 @@ narrows to 320 pixels, then folds into a strip of 40 pixels at the window's righ
 panel over the conversation, and Esc closes it again. With the sidebar at its default width, a window 1280 pixels wide
 shows the whole panel and one 800 pixels wide the strip. The chevron right of the tabs, "Collapse the Project panel",
 folds it into the strip by choice, kept on the Machine too; a click on the strip in a window with room unfolds it.
-"+" left of the chevron, "Add to the Project panel", has two items: Scheduled tasks opens the Schedules view, and Pin a
-Card lists the Project's Cards in place of the tab, with "← Back". Pin a Card, or Pin in a Card's details, makes that
-Card a fourth tab, **Pinned Card**: the Card itself, live, in the same frame with the same Card API and the same rights as
-on the Canvas; its Nodes on the Canvas do not change. A Project pins one Card: a second Pin replaces the first, and Unpin
-on the tab takes the tab away. The pinned Card is kept in the Project's data folder (`pinned-card.json`), never in its
-repository, and is there again after a restart. A window on a Project of a Linked machine shows the tab but pins and
-unpins nothing: Pin, Pin a Card and Unpin are inactive, with the reason beside them, and the Machine of the Project
-refuses such a call too. Toasts
+"+" left of the chevron, "Add to the Project panel", opens the Schedules view or pins a Card as a fourth tab, **Pinned
+Card** ([Results and Library](results.md)). Toasts
 and Getting started stand at the right edge of the conversation, left of the panel, of the strip and of the panel opened
 over it, as far as a whole toast still fits in the window; on any other view and in focus mode, at the window's edge.
 Every other Session but a Product Session, a read-only
@@ -787,13 +727,6 @@ for a process also asks the system.
 | Session view | `src/renderer/session/SessionView.tsx`, `src/renderer/session/MessageInput.tsx`, `src/renderer/session/navigation.ts` |
 | Project panel and «← Orchestrator» | `src/renderer/project-panel/ProjectPanel.tsx`, `src/renderer/project-panel/place.ts`, `src/renderer/project-panel/ToOrchestrator.tsx`, `src/renderer/project-panel/tab.ts`, `test/unit/project-panel.test.tsx` |
 | Needs you of the Project panel: the Asks, the answers, «Sent», the toast it holds back | `src/renderer/project-panel/NeedsYou.tsx`, `src/renderer/project-panel/ResumeAsk.tsx`, `src/renderer/project-panel/needs-you.ts`, `src/renderer/project-panel/needs-you-actions.ts`, `src/renderer/project-panel/asks-store.ts`, `src/renderer/project-panel/work-shown.ts`, `src/renderer/session/question-toast.ts`, `src/shared/ipc/asks.ts`, `src/main/ipc/asks.ts`, `src/main/asks/sources.ts`, `test/unit/project-panel-needs-you.test.tsx`, `test/unit/project-panel-resume.test.tsx`, `test/contract/asks-hub.test.ts` |
-| Results of the Project panel: the tiles, the drawn tile, a Card's details, the picture of an In work row | `src/renderer/project-panel/Results.tsx`, `src/renderer/project-panel/ResultPicture.tsx`, `src/renderer/project-panel/open-result.tsx`, `src/renderer/project-panel/results-tiles.ts`, `src/renderer/project-panel/results-store.ts`, `src/renderer/project-panel/results-actions.ts`, `src/renderer/canvas/nodes/EvidencePreview.tsx`, `src/shared/results/rules.ts`, `test/unit/project-panel-results.test.tsx` |
-| The picture of a Card on its tile: the page it is taken from, its rights, the files | `src/renderer/project-panel/CardSnapshot.tsx`, `src/renderer/project-panel/card-snapshots.ts`, `src/main/results/card-pictures.ts`, `src/main/cards/protocol.ts`, `src/main/browser/attach-policy.ts`, `src/main/images/stores.ts`, `src/main/projects/store.ts`, `test/contract/card-pictures.test.ts`, `test/contract/card-snapshot-protocol.test.ts`, `test/unit/card-snapshot.test.tsx`, `test/e2e/results-card-picture.spec.ts`, `docs/adr/0121-card-and-prototype-picture.md` |
-| The picture of a prototype on its tile: the worfy-prototype scheme of its page, its rights, its topic folder | `src/main/results/prototype-pages.ts`, `src/main/results/card-pictures.ts`, `src/main/schemes.ts`, `src/main/product/topic.ts`, `src/renderer/project-panel/CardSnapshot.tsx`, `test/contract/prototype-scheme.test.ts`, `test/contract/results-list.test.ts`, `test/e2e/results-card-picture.spec.ts` |
-| The prototype viewer: the Dialog, its page and the page's rights, "Open in the default program" | `src/renderer/results/PrototypeViewer.tsx`, `src/renderer/project-panel/ResultOverlay.tsx`, `src/renderer/project-panel/open-result.tsx`, `src/main/results/prototype-viewer.ts`, `src/main/results/prototype-pages.ts`, `src/main/browser/attach-policy.ts`, `src/main/window.ts`, `src/shared/ipc/results.ts`, `src/main/ipc/results.ts`, `test/contract/prototype-viewer.test.ts`, `test/contract/prototype-scheme.test.ts`, `test/contract/web-policy.test.ts`, `test/unit/webview-attach-policy.test.ts`, `test/e2e/results-prototype-viewer.spec.ts` |
-| Results in a window on a Project of a Linked machine: the files over the link, the copy of a prototype | `src/main/results/result-files.ts`, `src/main/results/linked-prototypes.ts`, `src/main/results/prototype-viewer.ts`, `src/main/images/protocol.ts`, `src/main/images/remote.ts`, `src/renderer/project-panel/result-files.ts`, `src/renderer/project-panel/ResultPicture.tsx`, `src/shared/ipc/results.ts`, `test/contract/results-file.test.ts`, `test/contract/prototype-viewer.test.ts`, `test/unit/card-snapshot.test.tsx`, `test/e2e/results-linked.spec.ts` |
-| Pinned Card and "+" of the Project panel: the tab, Pin and Unpin, the record in the data folder | `src/renderer/project-panel/PinnedCardTab.tsx`, `src/renderer/project-panel/PanelPlus.tsx`, `src/renderer/project-panel/pinned-card.ts`, `src/renderer/canvas/nodes/card-frame.ts`, `src/shared/ipc/pinned-card.ts`, `src/main/ipc/pinned-card.ts`, `src/main/projects/pinned-card.ts`, `test/unit/project-panel-pinned.test.tsx`, `test/contract/pinned-card-ipc.test.ts` |
-| The Library, "View all" and the line of Code stories of Results | `src/renderer/results/Library.tsx`, `src/renderer/results/library-store.ts`, `src/shared/results/library.ts`, `src/renderer/palette/commands.ts`, `test/unit/library.test.ts`, `test/unit/library-view.test.tsx` |
 | In work of the Project panel | `src/renderer/project-panel/InWork.tsx`, `src/renderer/project-panel/in-work.ts`, `src/renderer/project-panel/in-work-sources.ts`, `src/renderer/project-panel/in-work-actions.ts`, `src/renderer/session/rail/marked-subagent.ts`, `test/unit/project-panel-in-work.test.tsx`, `test/unit/project-panel-in-work-sources.test.tsx` |
 | The tab Context: the Instructions main lists and opens, the Claude memory | `src/renderer/project-panel/ContextTab.tsx`, `src/main/projects/instructions.ts`, `src/shared/ipc/project-instructions.ts`, `src/main/ipc/project-instructions.ts`, `test/unit/project-instructions.test.ts`, `test/unit/project-instructions-app.test.ts`, `test/unit/project-panel-context.test.tsx` |
 | Drafts of the input fields | `src/renderer/session/drafts.ts` |
