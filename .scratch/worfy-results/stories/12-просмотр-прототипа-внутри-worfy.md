@@ -244,3 +244,16 @@ Code: `src/renderer/project-panel/open-result.tsx:56-65` · key lines: 61, 62, 6
    - Ответ: только `connect-src https:` в CSP и `https:` в фильтре session-а; хранилища, API, окон и диалогов нет у
      обеих.
    - Строки: `src/main/results/prototype-pages.ts:72`
+
+## 10. Что нашёл review и что осталось
+
+> VERIFIED
+>
+> Round 4 of worfy-results/12 (in-app prototype viewer), head 71709cdea, narrow delta against r3 head a6f931088 (the automatic narrow 4th round).
+>
+> - r3 CI red on macos-e2e and windows-e2e, same place: results-prototype-viewer.spec.ts:203, locator.click timed out at 30 s. The navigation check of round 3 passed. Cause: after location.hash = 'section' Electron rewrites the webview's src attribute to the address with #section, so the exact [src="…board.html"] locator matched nothing.
+> - Fix: the locator matches the src prefix ([src^=…]); it still finds only this prototype's page. One line of the test plus a round-4 paragraph in the ticket «Итог». No product code changed.
+> - eslint on the spec exit 0, evidence-check --changed exit 0. The e2e runs only in CI; the merge waits for ci-ok on this head.
+>
+> Review depth: medium — narrow round 4 delta (one test line), written and checked by the orchestrator
+> Review tokens: not measured

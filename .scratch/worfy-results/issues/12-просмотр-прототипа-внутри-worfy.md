@@ -1,7 +1,8 @@
 # 12: Просмотр прототипа внутри worfy
 
 Type: task
-Status: claimed 2026-12-07T12:03Z
+Status: done 2026-12-07T13:37Z
+PR: #2776
 Branch: worfy-results/12
 Blocked by: 08
 Source: владелец 2026-12-06, скриншот Results в Work panel; [ADR-0120](../../../docs/adr/0120-results-and-library.md),
@@ -83,16 +84,22 @@ Amendment 2026-12-06 (решение владельца) — прототип о
       прототипа; с preload, `nodeintegration`, `allowpopups`, чужим partition-ом или другим адресом — отказ; Browser и
       снимок Card-а не могут взять partition просмотрщика.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/webview-attach-policy.test.ts test/contract/web-policy.test.ts test/contract/prototype-viewer.test.ts` exit 0 · mac - · fd24f07909e313d33f7eaa4c502057c0ae8ea4bd
+  - evidence: review pass · PR #2776 · - - · 71709cdeae3e00ae861770c5000eb32190293a48
 - [ ] Contract test схемы: страница просмотрщика получает CSP из пункта 3; путь вне папки темы, не `.html` — отказ.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/prototype-scheme.test.ts test/contract/prototype-viewer.test.ts` exit 0 · mac - · fd24f07909e313d33f7eaa4c502057c0ae8ea4bd
+  - evidence: review pass · PR #2776 · - - · 71709cdeae3e00ae861770c5000eb32190293a48
 - [ ] e2e: прототип fixture-а открывается из Results и из Library в просмотрщике; ни нового окна, ни нового процесса
       кроме guest-а `<webview>`; сеть — только запросы fixture-а; переход прочь, `window.open`, загрузка, запрос права —
       отказ; Esc с фокусом внутри страницы закрывает; «Open in the default program» даёт тот же вопрос main.
+  - evidence: review pass · PR #2776 · - - · 71709cdeae3e00ae861770c5000eb32190293a48
 - [ ] e2e: снимки двух тем; axe без нарушений.
+  - evidence: review pass · PR #2776 · - - · 71709cdeae3e00ae861770c5000eb32190293a48
 - [ ] `docs/features/sessions.md` говорит, что прототип открывается внутри worfy и вторая кнопка — в программе по
       умолчанию.
   - evidence: commit pass · worfy-results/12: open a prototype inside worfy, in a viewer with its own in-memory webview partition · - - · fd24f07909e313d33f7eaa4c502057c0ae8ea4bd
+  - evidence: review pass · PR #2776 · - - · 71709cdeae3e00ae861770c5000eb32190293a48
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0; `ci-ok` зелёный на head PR.
+  - evidence: ci-check pass · https://github.com/IDSAD-XL/worfy/actions/runs/47828562287/job/146672520450 · ci - · 71709cdeae3e00ae861770c5000eb32190293a48
 - [ ] (вручную) Сделай: в Stable worfy открой прототип из Results и из Library, переключи тему, нажми Esc → Должно
       быть: прототип внутри worfy, тема меняется, Esc закрывает; «Open in the default program» спрашивает, как раньше.
   - needs: mac stable
