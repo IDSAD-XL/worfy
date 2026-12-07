@@ -11,6 +11,7 @@ import { machineSpeedMs, medianOf, readKnown } from '../contract/perf/budget'
 import { startStreaming, writeHeavyUser, type HeavyUser, type Streaming } from '../contract/perf/heavy-user'
 import { catScript } from '../harness-node'
 import {
+  callIn,
   cdpEvaluate,
   checkedParts,
   CPU_SAMPLE_MS,
@@ -31,6 +32,7 @@ import {
   librarySection,
   memoryInMain,
   memoryLine,
+  mountLine,
   NOISE_WINDOWS,
   noisePng,
   onTimeMs,
@@ -45,7 +47,9 @@ import {
   SLOW_FRAME_MS,
   slowFrameLines,
   sourceReader,
+  startMountsInWindow,
   startProfileAt,
+  stopMountsInWindow,
   streamingScript,
   waitInWindow,
   watchCpuInMain,
@@ -60,6 +64,7 @@ import {
   type HeapNode,
   type InWindow,
   type MainBlock,
+  type MountsTaken,
   type ProfileSeen,
   type SlowFrame,
 } from './frame-budget'
@@ -518,9 +523,13 @@ test('renderer frames while a Session streams on the heavy-user fixture: p95, p9
             },
           )
       : false
+    // How many pictures and clips mount as Library opens (worfy-polish ticket 230; frame-budget.ts, mountLine): counted
+    // in the window, through its DevTools session, from just before the measure. Not a check.
+    await cdp.inWindow<void>(callIn(startMountsInWindow, LIBRARY_LIST))
     await measurePart('library', async () => {
       wheeled = await wheelToEnds(cdp.send, LIBRARY_LIST, { stepPx: WHEEL_STEP_PX, everyMs: WHEEL_EVERY_MS, maxSteps: LIBRARY_MAX_STEPS })
     })
+    console.info(mountLine('library', await cdp.inWindow<MountsTaken>(callIn(stopMountsInWindow))))
     if (sampling) {
       const heap = await cdp.session.send('HeapProfiler.stopSampling').then(
         ({ profile }) => profile.head as unknown as HeapNode,
@@ -553,9 +562,10 @@ test('renderer frames while a Session streams on the heavy-user fixture: p95, p9
     expect(after, 'pictures mounted after a short scroll back').toBeGreaterThanOrEqual(before)
     expect(after, 'the tiles far from the view hold no picture').toBeLessThan(await tiles.count())
     // The budget judges every part but the report-only ones (REPORT_ONLY_PARTS: `library`, by the owner's decision of
-    // 2026-12-06 until worfy-polish ticket 230); their lines above still print.
+    // 2026-12-06, variant a; its leftover single stalls of the CI Mac runner wait for worfy-polish ticket 214); their lines above
+    // still print.
     const judged = checkedParts(parts)
-    for (const part of parts.filter((each) => !judged.includes(each))) console.info(`[frames] ${part.name}: report-only, not judged (worfy-polish ticket 230)`)
+    for (const part of parts.filter((each) => !judged.includes(each))) console.info(`[frames] ${part.name}: report-only, not judged (worfy-polish ticket 214)`)
     const intervals = judged.flatMap((part) => part.intervals)
     const durationMs = judged.reduce((sum, part) => sum + part.durationMs, 0)
     const written = await writer.stop()

@@ -1,7 +1,8 @@
 # 230 — Library в бюджете кадров на CI Mac: вернуть часть `library` в проверку
 
 Type: task
-Status: open
+Status: claimed 2026-12-06T23:29Z
+Branch: worfy-polish/230
 Blocked by: None
 Source: owner decision 2026-12-06 (а) on #2751
 
@@ -44,9 +45,78 @@ Source: owner decision 2026-12-06 (а) on #2751
 ## Готово, когда
 
 - [ ] Часть `library` снова судится бюджетом кадров: её нет в `REPORT_ONLY_PARTS`, unit test это проверяет.
+  Перенесено: ждёт ticket 214 — одиночные остановки runner-а CI Mac без script-а (решение Orchestrator-а, раунд 3).
 - [ ] Бюджет кадров и timeout-ы не подняты (diff).
+  - evidence: commit pass · worfy-polish/230: Library tiles take turns to mount; judge the library part again · - - · 5e66f08bf
 - [ ] `pnpm lint`, `pnpm typecheck`, test-ы затронутых модулей — exit 0.
+  - evidence: test-run pass · `pnpm lint` exit 0, `pnpm typecheck` exit 0, `node scripts/vitest-electron.mjs` on 7 test files of the touched modules exit 0 · mac - · 5e66f08bf
+  - evidence: test-run pass · `pnpm lint` exit 0, `pnpm typecheck` exit 0, `node scripts/vitest-electron.mjs` on 5 test files of the touched modules exit 0 (round 2) · mac - · 511ba7bea
 - [ ] `ci-ok` зелёный на head PR с частью `library` как проверкой (macos-e2e, `frame-budget.spec.ts`), и push run `main`
   после merge зелёный.
 
 ## Итог
+
+Сделано (ветка `worfy-polish/230`):
+
+- **Плитки у вида ставят картинки по очереди** (`watchNearIn`, `src/renderer/results/Library.tsx`). Раньше плитка
+  ставила `<img>` или `<video>` в тот же момент, когда наблюдатель называл её близкой. При открытии Library наблюдатель
+  называет близкими сразу все плитки вида и 200 px вокруг, и на CI Mac около 44 картинок ставились в одном кадре. Теперь
+  близкая плитка встаёт в очередь. Каждый кадр анимации (`requestAnimationFrame`) пускает `MOUNT_PER_FRAME` = 4 картинки:
+  сначала те, что в виде списка, затем ближайшие (`distanceFromView`, по `getBoundingClientRect` списка и плитки).
+  Остальные идут в следующих кадрах. Плитка, ушедшая из 200 px до своей очереди, из очереди выходит и встаёт снова, когда
+  вернётся. Плитка, чья картинка ещё стоит (не дальше 1500 px), очереди не занимает. Закрытие Library отменяет
+  запрошенные кадр и idle callback.
+  - Цель — источник (a): около 44 декодирований и загрузок на GPU в одном кадре. Попутно и (c): первые запросы копий
+    `?width=` приходят в main не все сразу, а по 4 за кадр. Сам main (`src/main/images/*`) и ширину копии не трогал:
+    их меняет PR #2758 (ticket 228).
+- **Клип ставит `<video>` только в idle time** (`requestIdleCallback`), по одному за кадр и только когда ни одна
+  картинка не ждёт. Без `requestIdleCallback` — на следующем кадре.
+  - Цель — источник (b): запуск media pipeline (`preload="metadata"`, декод первого кадра) у нескольких `<video>`
+    вместе с картинками.
+  - `preload="none"` и рисованная плитка вместо `<video>` до наведения — не сделано. ADR-0120 (пункт 2), spec
+    worfy-results и `docs/features/sessions.md` говорят: «у клипа — первый кадр со знаком ▶». Без `<video>` первого
+    кадра нет, а постера клипа main не делает. Поэтому клип показывает первый кадр, как раньше, только позже картинок.
+- `decoding="async"` у картинки плитки уже стоял (225), не менял.
+- **Часть `library`** в раундах 1–2 судилась снова (`REPORT_ONLY_PARTS` пуст); в раунде 3 она снова только отчёт
+  (см. ниже). Бюджет кадров, ожидания и timeout-ы не менялись.
+- **Диагностика**: все прежние строки остались. Новая строка `[frames] library: N pictures and M clips mounted in the
+  first 1.5 s of the part, … over the whole part` — счёт `<img>` и `<video>`, добавленных в список Library, через
+  `MutationObserver` в окне (`startMountsInWindow`, `stopMountsInWindow`, `mountLine`). Запускается и читается через
+  DevTools session окна до и после замера; не проверка.
+- Видимое поведение: картинки при открытии Library появляются за несколько кадров, клипы — после картинок. Это
+  сказано в абзаце Library `docs/features/sessions.md`. Русская страница абзаца о Library не имеет.
+
+Проверки:
+
+- Test-ы `test/unit/library-view.test.tsx` (6 новых, describe «the tiles near the view take turns to mount»): кадр
+  пускает 4 картинки, сначала те, что в виде; остальные идут в следующих кадрах, и ни одна не остаётся; клип — только в
+  idle time, после картинок, по одному, с `preload="metadata"`; картинка, пришедшая пока клип ждёт, идёт первой; плитка,
+  ушедшая до очереди, не ставит картинку и ставит при возврате; стоящая картинка не занимает очередь; закрытие не
+  оставляет кадра и idle callback. Прежние test-ы файла прокручивают очередь (`runTurns`) и не изменились по смыслу.
+- `test/unit/frame-budget.test.ts`: судятся все четыре части; `mountLine` считает первые 1,5 s и всю часть.
+- Mutant-ы, все красные: (1) прежнее поведение — плитка ставит картинку сразу, как только близка (5 test-ов);
+  (2) без сортировки по расстоянию от вида (1); (3) клип в очереди картинок (2); (4) после кадра оставшиеся не получают
+  следующий кадр (1); (5) закрытие не отменяет кадр (1); (6) стоящая картинка снова занимает очередь (1);
+  (7) `library` снова в `REPORT_ONLY_PARTS` (1).
+- gate fast не дал вердикта: lint (41 s) и typecheck прошли, а шаг test-ов завис на 8 минут — worker vitest стоял в
+  `uv_fs_event_start` → `open` (`sample` процесса), известное зависание `fs.watch` на этом Mac (так же у ticket-а 228, и на
+  базе). Gate остановлен по указанию Orchestrator-а (exit 143) и не повторялся; доказательство — запуски test-файлов
+  затронутых модулей по именам, `pnpm lint`, `pnpm typecheck`.
+- Раунд 2 (review раунда 1, два finding-а med и один low). (1) Пока клип ждал idle callback, `nextFrame` не просил
+  кадр, и картинки, пришедшие в это время, ждали idle time. Теперь кадр просится всегда, когда ждёт картинка; test
+  «a picture that comes near while a clip waits for idle time mounts on the next frame» красный на прежней строке.
+  (2) `requestIdleCallback` получил `{ timeout: CLIP_IDLE_DEADLINE_MS }` (500 ms): окно, которое не простаивает ни в
+  одном кадре, всё равно покажет клип; test с подделкой idle, которая соблюдает timeout, красный без него. (low) Test
+  закрытия Library проверяет и отменённый idle callback; mutant без `cancelWhenIdle` красный. Абзац Library в
+  `docs/features/sessions.md` говорит о полусекунде и о картинках, которые клип не задерживает. Gate не запускался
+  (зависает на этом Mac); test-файлы по именам — exit 0, 159 test-ов; `pnpm typecheck`, `pnpm lint` — exit 0.
+- Раунд 3. CI run 47720724299 на 9e0c2a55b, macos-e2e: часть `library` — p99 35,5 ms, max 332,9 ms (первая попытка),
+  p99 37,5 ms, max 207,4 ms (retry); до ticket-а p99 ~84–112 ms, max 400–707 ms. В первые 1,5 s ставилось 8–16 картинок
+  и 1 клип (было около 44). Оставшиеся длинные кадры 233–333 ms — без script-а, render 1–14 ms, CPU 19–27 %; в той же
+  попытке часть `canvas`, которая судится на `main` неделями, дала кадр 466 ms того же вида. Это одиночные остановки
+  runner-а CI Mac (ticket 214), код Library их не уберёт. Решение Orchestrator-а: правку Library оставить, часть
+  `library` — снова только отчёт по решению владельца 2026-12-06 (а): `REPORT_ONLY_PARTS` = {`library`} с комментарием,
+  unit test набора восстановлен, вся диагностика и строка счёта картинок остались. Пункт 1 «Готово, когда» не отмечен и
+  перенесён: ждёт ticket 214.
+- e2e локально не запускался (бриф). Уйдут ли длинные кадры первых 1,5 s, покажет только macos-e2e на head PR: строка
+  `[frames] frames-streaming library: …` и новая строка счёта картинок и клипов.

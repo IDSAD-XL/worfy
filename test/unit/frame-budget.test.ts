@@ -16,6 +16,7 @@ import {
   heapLine,
   heapSites,
   memoryLine,
+  mountLine,
   parseSwapUsage,
   pressureLevel,
   pressureOnMac,
@@ -195,12 +196,18 @@ describe('the verdict on the streaming frames', () => {
     expect(within.notes).toContain('s: within the budget — the file of ticket 06 in test/perf/known/frames/ can be deleted')
   })
 
-  it('judges every part but library, which is report-only until worfy-polish ticket 230', () => {
+  it('judges every part but library, which is report-only until worfy-polish ticket 214', () => {
     const parts = ['canvas', 'session-view', 'ticket', 'library'].map((name, index) => ({ name, intervals: [16.7, 100 * (index + 1)] }))
     expect([...REPORT_ONLY_PARTS]).toEqual(['library'])
     expect(checkedParts(parts).map((part) => part.name)).toEqual(['canvas', 'session-view', 'ticket'])
     expect(frameStats(checkedParts(parts).flatMap((part) => part.intervals)).maxMs).toBe(300)
     expect(checkedParts(parts, new Set()).map((part) => part.name)).toEqual(['canvas', 'session-view', 'ticket', 'library'])
+  })
+
+  it('the line of what mounted as Library opened counts the first 1.5 s and the whole part', () => {
+    const taken = { pictures: [3, 16.7, 1_500, 1_500.1, 9_000], clips: [400, 2_000] }
+    expect(mountLine('library', taken)).toBe('[frames] library: 3 pictures and 1 clips mounted in the first 1.5 s of the part, 5 and 2 over the whole part')
+    expect(mountLine('library', { pictures: [], clips: [] }, 500)).toBe('[frames] library: 0 pictures and 0 clips mounted in the first 0.5 s of the part, 0 and 0 over the whole part')
   })
 })
 
