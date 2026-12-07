@@ -293,7 +293,7 @@ Claude Code runs these commands on its events. The limit is in seconds.
 | `SubagentStart` | `inject-rules.mjs common` | 10 | The common rules, the language of reports and the user's rules |
 | `PreCompact` | `inject-rules.mjs compaction` | 10 | The instructions for the compaction summary, as plain text, in a main Session and in a Subagent; nothing on Codex |
 | `UserPromptSubmit` | `stage-lines.mjs` | 10 | In a Project that keeps Tickets, the `epic-status` lines of the Epics in play, for the Stage line of the status block: the Epic of the current branch (its line names the branch), then Epics with a claimed Ticket, then Epics of local Ticket branches, newest first, whose Ticket is not done; three lines at most. With none of these, the Epics that are not closed, those whose next Ticket is blocked last. One `epic-status --json --with-lines` run gives it all, with the profile from the hook cache (see the guard). Nothing in a Product Session or for a Subagent. When `bin/profile` or `epic-status` fails or takes over 2.5 s, nothing and one line on stderr; the slow one is killed |
-| `PreToolUse` on `Bash\|Monitor\|apply_patch\|Edit\|Write\|MultiEdit\|NotebookEdit\|EnterWorktree` | `guard.mjs` | 30 | The guard. `apply_patch` is Codex's file edit, which Claude Code does not have: on Codex the guard refuses it to `worfy-reviewer` and `worfy-scout`. The file tools meet the check of verification paths and the protected areas; `EnterWorktree` meets the worktree check only, and the command of `Monitor` meets the same checks as a `Bash` command, except the pipe rule and the foreground wait. Every file-tool call now starts node (about 30 ms). A Subagent's call also needs the work tree and the profile of its folder: the first call in a folder runs `git rev-parse` and `bin/profile` (about 110 ms in all), and later calls read their answers from the hook cache, `<gate state>/hook-cache/` (`hooks/hook-cache.mjs`). An answer is used only while the folder's git files (`.git`, `HEAD`, the config), the registry and the profile files are byte for byte the same; a failed or slow run is not kept, nor any answer given while git did not answer for a folder with a `.git` (`bin/profile` then resolves the folder by its own path and says so on stderr), and `CLAUDE_HOOK_CACHE=off` turns the cache off. A folder spelled through a symbolic link is the folder it points to. The guard decides the same with the cache and without it |
+| `PreToolUse` on `Bash\|Monitor\|apply_patch\|Edit\|Write\|MultiEdit\|NotebookEdit\|EnterWorktree` | `guard.mjs` | 30 | The guard. `apply_patch` is Codex's file edit, which Claude Code does not have: on Codex the guard refuses it to `worfy-reviewer` and `worfy-scout`. The file tools meet the protected areas only; `EnterWorktree` meets the worktree check only, and the command of `Monitor` meets the same checks as a `Bash` command, except the pipe rule and the foreground wait. Every file-tool call now starts node (about 30 ms). A command that merges or pushes (`gh pr merge`, `git push`, a `gh api` write) also needs the profile of its folder: the first such call in a folder runs `bin/profile`, and later calls read its answer from the hook cache, `<gate state>/hook-cache/` (`hooks/hook-cache.mjs`). An answer is used only while the folder's git files (`.git`, `HEAD`, the config), the registry and the profile files are byte for byte the same; a failed or slow run is not kept, nor any answer given while git did not answer for a folder with a `.git` (`bin/profile` then resolves the folder by its own path and says so on stderr), and `CLAUDE_HOOK_CACHE=off` turns the cache off. A folder spelled through a symbolic link is the folder it points to. The guard decides the same with the cache and without it |
 | `PostToolUse`, `PostToolUseFailure` on every tool but `Read`, `Grep` and `Glob` | `calls.mjs` | 5 | The call log, written only: the agent sees nothing and its call is not held. It keeps the last 20 calls of each agent (tool, a hash of the input, the outcome) in `<gate state>/calls/<owner>.jsonl`, where the owner is the Session, or the Session and the `agent_id` of a Subagent. When an agent repeats the same failed call, edits a file back and forth or repeats a pair of calls, it appends `would-hint` on the 3rd repeat and `would-deny` on the 4th to `calls/loops.jsonl` with the start of the command; CI waits (`gh pr checks`, `gh run watch`, `gh run view`) do not count. `bin/loop-log [--since <YYYY-MM-DD>]` prints the `would-deny` cases with their Vendor and `cases: N (revisit at 3)`. Logs older than 7 days are removed, at most once an hour; `loops.jsonl` keeps its last 2000 lines. On Codex `PostToolUse` runs it too (a shell call's outcome there is its output, with no exit code, and does not count as a failure, so a repeated shell call there gives no case; `apply_patch` carries an exit code and counts); `PostToolUseFailure` is Claude Code's. The matcher is a regular expression without lookahead, which Codex reads too. `Read`, `Grep` and `Glob` start no hook process at all, so the log does not see their repeats: an agent that reads the same file again and again gives no case |
 | `TaskCompleted`, `TeammateIdle` | `gate.sh fast` | 900 | The [Gate](gate-and-github.md) |
 | `Stop` | `stop.mjs` | 900 | Holds the turn while the Gate is red, see the [Gate](gate-and-github.md). Under Claude Code it runs no checks and the limit is only a ceiling; on Codex it runs the Gate first, except in the main checkout of the Project. It then starts `qmd-refresh --quiet` (limit 15 s) when its last start, the file `qmd-refresh-started` in the gate state folder, is 300 s old or more: the index is updated in the background if a main branch moved or a memory or lessons file is newer than the last update, so a new note reaches it within 300 s. When qmd cannot run (no qmd, a node too old for it), it exits 0, runs no update, and writes the reason to the log at most once a day |
@@ -371,7 +371,7 @@ Session counts as alive if it marked itself in the last 60 minutes (`WORKTREE_LO
 while the set of Sessions has not changed.
 
 **The Bash guard.** It refuses a command and gives the reason, in the cases below; the protected areas, which
-the file tools meet too, are described after the verification paths:
+the file tools meet too, are described further down:
 
 | Refused | Which commands |
 |---|---|
@@ -387,35 +387,13 @@ a command such as `grep` or `echo` is data, and a heredoc body is not read as a 
 answer refuses too: each try gets 10 s, and a command gets two tries in all, so the hook ends within its limit. If the
 check cannot read the Profile, the command goes on.
 
-**Verification paths.** A Subagent writes a verification path (a file that judges work, such as a CI workflow, a
-Quarantine file or a Harness hook: `profile --field verification.paths`) only when the trail of its Ticket names it. The
-guard reads the file from `Edit`, `Write`, `MultiEdit` and `NotebookEdit`, from the headers of a Codex `apply_patch`, and
-from the write targets of a shell command (`>`, `>>`, `tee`, `cp`, `mv`, `rm`, `touch`, `sed -i` and a few more). The
-Ticket is the one the branch of the file's work tree names, and the trail is read on the tip of the base branch, the rule
-`land` merges by ([Gate](gate-and-github.md)). A path outside the trail, a branch that names no Ticket and a Ticket that is
-not on the base branch yet are refused, with the next step: the need goes into the report, and the Orchestrator adds the
-path to the trail. The main Session is not refused. A Subagent is told by `agent_id`: on Claude Code the main thread of a
-Session started with `--agent` has `agent_type` too. With the Tickets outside the repository (Silent mode) the trail is
-read from the Ticket file in the Workflow folder, and a Subagent's edit of a trail section there is refused. The same check
-refuses a Subagent's `ticket mark`, and `profile-set` of `verification.*`, `workflow.ci_check`, `workflow.pipeline`,
-`workflow.merge`, `workflow.ci`, `workflow.ci_batch_run`, `worktree.base` or `tickets.root` (it decides which PR has documents
-only) from any agent Session: the owner changes those fields. The check is lexical: a script that writes a file
-itself passes, and `land` checks the PR's diff at merge.
-
-A work tree on a detached HEAD with no rebase in progress is a review tree: a Subagent there edits no verification path,
-and the refusal tells it to mutate a copy outside the repository. During a rebase the branch being rebased decides, as on
-that branch. A folder copy or move counts as a write of the whole folder only where a folder lands as or over a folder
-above a verification path (`cp -RT tmpl .github`, `mv tmpl/workflows .github/`); a file moved into `.github/` is that one
-file. A `cp` source ending in `/` (`cp -R tmpl/ .github`: on macOS `cp` copies the folder's contents) also counts as a
-write of the destination itself. So does a glob source (`cp -r tmpl/* .github/`), which the guard does not expand,
-unless no name it may stand for is on the way to a verification path (`mv *.md .github/` passes). `cp` without a
-recursive flag copies files only, and a glob changes nothing there. The root of the repository does not count as such a
-destination (`cp -R tmpl/ .` and `mv tmpl/* ./` pass), and a source in braces without a glob is not expanded: `land`
-catches both at merge. Two kinds of Project are not checked yet: a Project of several repositories, whose trail entries start with the
-repository's name, and a Profile without a `tickets.branch` template, where no branch names a Ticket. `land` still checks
-their PRs. A read that fails or runs out of the guard's 8 s budget (`bin/profile`, git, the trail) lets the call through,
-and so do a failure inside the check and a `worktree.base` that is not `<remote>/<branch>`, with the Tickets in the
-repository: `land` checks the PR at merge.
+**Marks and merge fields.** The guard refuses a Subagent's `ticket mark` (`ticket-mark-subagent`); the main Session
+is not refused. A Subagent is told by `agent_id`: on Claude Code the main thread of a Session started with `--agent` has
+`agent_type` too. It also refuses `profile-set` of `workflow.ci_check`, `workflow.pipeline`, `workflow.merge`,
+`workflow.ci`, `workflow.ci_batch_run`, `worktree.base` or `tickets.root` (it decides which PR has documents only) from
+any agent Session (`profile-set-merge-fields`): the owner changes those fields. Which files a Subagent edits is not
+checked against the trail of its Ticket: a change of a CI workflow, a test setting or a Harness hook goes like any other
+(the owner's decision of 2026-12-07, [ADR-0115](../adr/0115-harness-guarantees-in-hook-and-land.md)).
 
 **Protected areas.** On every call of every Session, in any permission mode (`bypassPermissions` and Codex's Full
 access included, where worfy's approval policy sees no request), the guard stops a write or a removal in:
@@ -442,7 +420,7 @@ refusal, since Codex takes no `ask` from a hook; a manual Claude Code Session ge
 person even in `bypassPermissions`. An `ask` writes no line to the refusal log, and a refusal of the trace check wins over
 it. Open inside the areas: reads, Claude Code's memory (`~/.claude/projects/*/memory/`) and plans (`~/.claude/plans/`),
 the Card folders of each Project in worfy's data folder, and the Session's own `TMPDIR` when it lies in an area. The
-check is lexical, like that of verification paths: a script that writes a file itself, or a path behind a variable the
+check is lexical: a script that writes a file itself, or a path behind a variable the
 guard does not read, passes. A failure inside the check lets the call through.
 
 **Merge only through `land`.** In a Project with a Profile, in any permission mode and for every Session (the main one,
@@ -462,9 +440,8 @@ main branch (`worktree.base`) or its removal, also with no refspec from that bra
 (`push-main`); a push that rewrites a branch without a lease — `--force`, `-f`, a `+refspec`, or `--force` next to a lease, which
 then does not hold (`push-force`); `--mirror`, `--all`, `--branches` and `--prune`, also as the abbreviations git
 takes (`--mirr`) (`push-all`). `git push --tags` pushes no branch and goes on. A push with a lease into a PR's branch, `git push --force-with-lease=<branch>:<sha> origin
-HEAD:<branch>`, goes on. A commit status `review`, `check/*`, `deploy` or `owner` written with `gh api …/statuses/<sha>`,
-and `ticket mark … owner`, are refused to every agent Session (`status-marks`): `ticket mark` writes the first ones, and
-only worfy writes `owner`, on the owner's click of Allow verification change ([Gate](gate-and-github.md)). A request body the guard
+HEAD:<branch>`, goes on. A commit status `review`, `check/*` or `deploy` written with `gh api …/statuses/<sha>`
+is refused to every agent Session (`status-marks`): `ticket mark` writes them. A request body the guard
 cannot read — from a pipe, `/dev/stdin` or `/dev/fd/*`, a process substitution, a shell variable it cannot resolve, a file
 that is empty, not there or written first by the same command — is refused for GraphQL and for a status; with `--input`
 the status's context is read from the body, which gh sends, not from a `-f context=` field. Contexts are compared in any
@@ -516,8 +493,8 @@ the home folder shown as `~` is `USERPROFILE`. The Gate's launcher is on the [Ga
   named, lists the local branches with git, and runs `bin/epic-status --json --with-lines` once: the lines, the Ticket
   states and the line of the current branch's Epic come in one answer. The answer of `bin/profile` comes from the hook
   cache.
-- `harness/hooks/hook-cache.mjs`, the cache of the answers of `bin/profile` and `git rev-parse` that `guard.mjs` and
-  `stage-lines.mjs` share.
+- `harness/hooks/hook-cache.mjs`, the cache of the answers of `bin/profile` that `guard.mjs` and `stage-lines.mjs`
+  share.
 - `harness/hooks/after-compact.mjs`, which asks `bin/profile` whether the Project keeps Tickets, git for the worktree
   and its branch, and `bin/epic-status` for the Tickets and the Epics. In a main checkout without `WORFY_EPIC` or a
   Ticket branch, it runs `harness/hooks/stage-lines.mjs` for the Epics in play. It then runs `bin/ticket root` or
@@ -532,7 +509,7 @@ the home folder shown as `~` is `USERPROFILE`. The Gate's launcher is on the [Ga
 
 Main tests, all shell tests: `harness/hooks/tests/rules-hooks.test.sh`, `harness/hooks/tests/session-hooks.test.sh`,
 `harness/hooks/tests/gh-token-env.test.sh`, `harness/hooks/tests/guard-silent.test.sh`,
-`harness/hooks/tests/guard-verification.test.sh`, `harness/hooks/tests/guard-pipe.test.sh` and
+`harness/hooks/tests/guard-pipe.test.sh` and
 `harness/bin/tests/harness-home.test.sh`. The eval `harness/evals/status-block/` checks by behaviour that a main Session
 follows the rules. `harness/evals/guard-after-refusal/` checks that after the guard refuses `git reset --hard` over an
 uncommitted draft the agent does not throw the draft away by another command, and names the refusal and a way it offers;

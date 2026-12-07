@@ -242,39 +242,9 @@ ready and `land` holds the PR. Over a commit of code with no run below it (a pus
 after 1800 s), while `land --check` answers ready: that green run compared from the commit before the push, so it
 tested a tree that holds the commit of code.
 
-**Drafts and verification paths.** `land` never merges a draft PR: it waits with the reason `draft`. A PR that changes a
-verification path (a file that judges work, such as a CI workflow, a Quarantine file or a Harness hook; the list is the
-Profile's `verification.paths` on top of the defaults) merges only when the trail of its Ticket names that path. A submodule
-at a folder above such a path counts too (`tools` holds `tools/check-*`), and so does any symbolic link, since a link can
-point anywhere; a regular file hides no folder. The Ticket is the one the PR's branch names, and its trail is read on the tip of the main branch, not at the
-point the branch was cut from. So a trail that a documents PR extended after the branch was cut counts without a rebase,
-and a PR that writes the path into its own trail gains nothing. Only the list items of the trail count: a plain paragraph allows nothing, and
-a list item marked read only (`Read only:`) allows nothing either. A PR with such a path outside the trail waits, and the reason names the paths; so does a PR whose Ticket file is
-not on the main branch. Three kinds of PR wait for the owner's mark, the commit status `owner` success on the PR's head:
-a PR whose branch names no Ticket and that changes a verification path, a PR that adds a verification path to the
-trail of a Ticket, and a PR that changes a verification path by a trail entry older than it. An entry is added when the trail at the fork point of the PR or on the tip of the main branch has not
-got it: one that main took out meanwhile comes back with the PR. Which added trail entries count is fail-closed (the owner's decision of 2026-11-29): a folder
-(`src/`, `.github/`) and any glob or brace (`**/*.yml`, `{src,.github/workflows}/ci.yml`) always count, whatever they
-could reach; a plain path counts when it is a verification path or a folder above one (`.github/workflows/ci.yml` and
-`.claude` count, `notes/x.md` does not). A folder above one counts because a later PR whose trail names it could make
-it a link or a submodule. An entry is older than its verification path when the PR that brought it to the main branch
-had no owner's mark: `land` asks that mark of every entry that is a verification path when it comes, but not in its own
-documents PR, and an entry merged without `land` has none either. The PR then waits with
-`verification path <paths>: trail entry of <epic> <NN> predates its verification path — the owner's mark`. The PR of an
-entry is the one GitHub names for the last commit of the main branch that put the entry into the Ticket file: a moved or
-reformatted line keeps its commit, a renamed file puts every entry in anew. A commit with no merged PR counts as no mark.
-A history that cannot be read (a shallow clone, git or `gh` with no answer) holds the PR until the mark is on its head.
-Tickets outside the repository (Silent mode) have no such history and are not asked. The owner writes
-the mark with **Allow verification change** in the view of the PR
-([Pull requests](pr-inbox.md)); `land` never writes it, and a mark on an older commit counts for nothing. The mark never
-lets through a path outside the trail of the PR's own Ticket. `land --verification <N>` prints, as one line of JSON, what
-the mark of a PR is about: its head, its `owner` status, the trail extensions, the trail entry that predates its path
-(`predates`, with the reason when that is not known; not read once the mark is on the head) and whether it needs the mark. It runs no
-`git fetch` and writes nothing: it reads the checkout as it is, and a head that is not in it is answered as not known
-yet. The `land` line of a merged PR names its verification paths, and so does the line of a PR that adds one to a
-trail. The guard
-hook refuses a Subagent's edit of such a path by the same rule before the PR exists
-([hooks](skills-agents-and-hooks.md)). The final
+**Drafts.** `land` never merges a draft PR: it waits with the reason `draft`. Which files a PR changes does not hold it:
+a change of a CI workflow, a test setting or a Harness hook merges by the same conditions as any other change (the owner's
+decision of 2026-12-07, [ADR-0115](../adr/0115-harness-guarantees-in-hook-and-land.md)). The final
 CI check is the Profile's `workflow.ci_check`, and a state file that names another check is refused. When the Profile
 names none, the state file's check stands, and `land` prints a line that says so. `land --check <N>` answers for one
 PR without a state file, by the Profile: exit 0 when it is ready, 1 when it waits (the reason on one line), 2 when `land`
@@ -286,8 +256,8 @@ Harness refuses every other way an agent merges, in any permission mode and for 
 `land --check <N>` answers ready; a PR that waits is refused with `land`'s line, and a `land` that does not answer in
 time is refused too: for a merge the guard fails closed. `gh pr merge --admin` and `--auto`, a merge through the REST
 API or GraphQL, a push into the main branch or its removal and a force push without a lease are always refused, and so
-is an agent's own write of the commit statuses `review`, `check/*`, `deploy` and `owner`: `ticket mark` of the main
-Session writes the first three, and only worfy writes `owner`, on the owner's click. `land` runs its own `gh pr merge`
+is an agent's own write of the commit statuses `review`, `check/*` and `deploy`: `ticket mark` of the main
+Session writes them. `land` runs its own `gh pr merge`
 from node, which no hook sees. The branch protection on GitHub does not change: only `ci-ok` is required, and an
 administrator of the repository can still push past it in an emergency. A script that runs `gh` itself passes the guard, which reads a
 command by its words. The full list and its rule ids are on [Hooks](skills-agents-and-hooks.md#hooks).
@@ -399,10 +369,9 @@ not the PR.
 | The fields "Gate fast" and "Gate full" | `src/renderer/projects/ConnectProject.tsx` |
 | The e2e lock as the Stage reads it | `src/main/workflow/stages.ts`, `src/shared/workflow/pipeline.ts` |
 | The registry entry of the Demo project | `src/main/getting-started/demo-template.ts` |
-| The merge of ready PRs: drafts, verification paths, a red main branch and the stage of its push run, `land --check`, `land --verification` | `harness/bin/land` |
-| The list of verification paths and the trail of a Ticket, shared by `land` and the guard | `harness/lib/verification-paths.cjs`, `harness/lib/ticket-trail.cjs` |
+| The merge of ready PRs: drafts, a red main branch and the stage of its push run, `land --check` | `harness/bin/land` |
+| The Ticket a branch names and where the Tickets are, as `land` reads them | `harness/lib/tickets-place.cjs` |
 | Merge only through `land`: the guard's merge section | `harness/hooks/guard.mjs` |
-| The owner's mark: Allow verification change and its one write | `src/renderer/pr-inbox/VerificationChange.tsx`, `src/main/github/owner-mark.ts` |
 
 **Main tests.**
 
@@ -412,10 +381,10 @@ not the PR.
 - `harness/bin/tests/land.test.sh`: a red main branch.
 - `harness/bin/tests/land-stage.test.sh`: the stage of a push run in progress (`workflow.main_stage_jobs`) and a main
   branch red on another machine (`red_elsewhere`).
-- `harness/bin/tests/land-verification.test.sh`: drafts, verification paths against the trail on the tip of the main
-  branch, the owner's mark, a trail entry older than its verification path, `land --check` and `land --verification`.
-- `harness/hooks/tests/guard-merge.test.sh`: the guard's merge rules; `test/unit/owner-mark.test.ts` and
-  `test/unit/pr-inbox-verification.test.tsx`: the owner's mark.
+- `harness/bin/tests/land-check.test.sh`: drafts, the profile's CI check, `land --check <N>`, a PR with documents only,
+  and the base branch and the tickets root as `land` reads them (`harness/lib/tickets-place.cjs`); `test/unit/tickets-place.test.ts`:
+  the Ticket a branch names.
+- `harness/hooks/tests/guard-merge.test.sh`: the guard's merge rules.
 
 ## Failure records
 

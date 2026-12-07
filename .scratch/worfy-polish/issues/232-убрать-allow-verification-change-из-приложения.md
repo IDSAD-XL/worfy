@@ -1,7 +1,8 @@
 # 232 — Убрать «Allow verification change» и поле Verification paths из приложения
 
 Type: task
-Status: open
+Status: claimed 2026-12-07T10:47Z
+Branch: worfy-polish/232
 Blocked by: None — can start immediately
 Source: owner decision 2026-12-07
 
@@ -67,8 +68,34 @@ Source: owner decision 2026-12-07
 ## Готово, когда
 
 - [ ] В виде PR нет «Allow verification change»; `owner-mark.ts` и оба IPC-канала удалены (grep).
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/pr-inbox-view.test.tsx` exit 0 · mac - · fedb4170949fb9ea86f3784e2f8bcf0413ce46d0
 - [ ] В редакторе Profile-а нет поля «Verification paths»; Profile со старым полем открывается и сохраняется без
   ошибки (contract test).
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/profile-edit.test.ts test/contract/profile-move.test.ts` exit 0 · mac - · fedb4170949fb9ea86f3784e2f8bcf0413ce46d0
 - [ ] Старая запись journal-а с отказом `verification-path` показывается без ошибки (unit test).
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/guard-deny.test.ts test/unit/flight-recorder-detail.test.tsx` exit 0 · mac - · fedb4170949fb9ea86f3784e2f8bcf0413ce46d0
 - [ ] `pnpm lint`, `pnpm typecheck`, test-ы затронутых модулей — exit 0.
 - [ ] `ci-ok` зелёный на head PR, и push run `main` после merge зелёный.
+
+## Итог
+
+- Кнопки «Allow verification change» в виде PR больше нет. Удалены `src/main/github/owner-mark.ts`,
+  `src/renderer/pr-inbox/VerificationChange.tsx`, каналы `prInbox.verification` и `prInbox.allowVerification` со схемами
+  (`src/shared/ipc/pr-inbox.ts`) и их обработчики (`src/main/ipc/pr-inbox.ts`). Вид PR шлёт из каналов `prInbox.*`
+  только `prInbox.get`, `prInbox.markSeen` и `prInbox.drafts` (`test/unit/pr-inbox-view.test.tsx`).
+- В «Edit profile» нет раздела «Verification paths». Main больше не запускает `bin/profile --field verification.paths`:
+  `readVerificationPaths` удалён из `src/main/workflow/profile.ts`, поля `verificationPaths` и `verificationPathsMiss`
+  ушли из ответа `profileEdit.read`. Компонент `ReadOnlyList` (`ProfileFields.tsx`) и подписи `VERIFICATION_MISSING`
+  (`profile-fields.ts`) удалены: других пользователей у них не было. Profile, где `verification.paths` ещё записано,
+  открывается и сохраняется через настоящий `bin/profile-set`, остальные поля не теряются
+  (`test/contract/profile-edit.test.ts`).
+- У правил `verification-path`, `verification-path-no-ticket`, `verification-path-detached` и `ticket-trail-edit` больше
+  нет подписей в блоке «Guard» Run history (`src/shared/autopilot/guard-deny.ts`). Старая строка journal-а с таким
+  правилом показывается его id, как любое правило, которого эта сборка не знает; разбор строки не менялся.
+- Test-ы удалённого кода удалены: `test/unit/owner-mark.test.ts`, `test/unit/pr-inbox-verification.test.tsx`,
+  `test/unit/profile-fields-verification.test.tsx`.
+- Страницы `docs/features/pr-inbox.md`, `projects.md`, `flight-recorder.md` и `ru/flight-recorder.md` больше не
+  описывают кнопку и поле.
+- Не сделано здесь: `docs/features/gate-and-github.md` (строки 405, 417–418) ещё ссылается на удалённые файлы, и
+  `pnpm lint` (шаг `check-feature-docs`) красный, пока ticket 231 не уберёт эти строки. Страница в след ticket-а 231,
+  поэтому PR вливается после 231.

@@ -311,7 +311,7 @@
 //                                    harness/hooks/guard.mjs), carried over when the run next reads the
 //                                    file — at the end of a turn, a change of the background tasks, the
 //                                    run's end. session: the Session's id; rule: the guard's id of the
-//                                    rule (`verification-path`, `uncommitted-work`…); tool: the tool it
+//                                    rule (`uncommitted-work`, `merge-flag`…); tool: the tool it
 //                                    refused; command: the command as the guard cut it, then as
 //                                    journalCommand keeps it; refusedAt: when the guard refused, which
 //                                    is before `at`; agent: the Subagent (its type, else its id), absent

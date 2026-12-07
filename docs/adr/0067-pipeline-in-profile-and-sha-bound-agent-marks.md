@@ -111,3 +111,6 @@ Harness ждёт вердикта Windows: отметкой `check/windows` на
   четырёх context-ов через `gh api …/statuses/<sha>` и `ticket mark … owner` отказаны любой Session агента, главной тоже
   (правило `status-marks`, `harness/hooks/guard.mjs`, раздел 6). Скрипт, который guard не читает, тем же токеном
   статус записать может: это описано в ADR-0115.
+- 2026-12-07 — **commit status `owner` отменён** решением владельца 2026-12-07 (`worfy-polish` 231 и 232): `land` его
+  не ждёт, worfy его не пишет, guard его больше не держит в `status-marks`; отметки `review`, `check/*` и `deploy` — как
+  выше. Подробно — [Amendment 2026-12-07 ADR-0115](0115-harness-guarantees-in-hook-and-land.md#amendments).

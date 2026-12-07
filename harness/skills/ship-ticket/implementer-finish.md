@@ -57,7 +57,7 @@ tree, resolve conflicts there and run step 5 again. The merge itself is the orch
 **The merge is not yours, in any finish.** The guard hook holds it in any permission mode: it
 refuses `gh pr merge` unless `land --check` calls the PR ready, `--admin` and `--auto`, a merge through
 the API, a push into the main branch, a force push without a lease and a commit status `review`,
-`check/*`, `deploy` or `owner` written by hand. After a rebase push your own branch with a lease:
+`check/*` or `deploy` written by hand. After a rebase push your own branch with a lease:
 `git push --force-with-lease=<branch>:<sha> origin HEAD:<branch>`.
 
 **`gh` and its account.** `GH_TOKEN` of the profile's `github.account` is set by the plugin's `SessionStart` hook for

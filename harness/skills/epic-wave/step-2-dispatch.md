@@ -219,21 +219,10 @@ A question instead of a report (a disputed spec, a conflict that cannot be resol
 CI or a local check red after two attempts) is resolved by an answer through `SendMessage` to the
 same agent.
 
-**A verification path the trail does not name.** The guard hook refuses a subagent's edit of a
-verification path (`profile --field verification.paths`) outside the trail of its ticket on the base
-branch, and the implementer names the path in its report (`not_verified`). The orchestrator does
-not make the edit for it and does not tell it to go around the refusal. If the ticket really needs
-the path, it adds the path to the ticket's trail section — in Full mode in a documents PR to the base
-branch, in Silent mode in the ticket file in the Workflow folder, where the guard and `land` read it — and,
-after that, tells the same implementer through `SendMessage` to continue. In Full mode that documents PR
-changes the verification paths: `land` merges it only with the owner's mark, the commit status `owner`
-success on its head, which the owner writes with **Allow verification change** in the view of the PR in
-worfy; until then it waits with `the owner's mark: …`, and the implementer waits with it: the guard and `land` read the trail at the
-tip of the base branch (or in the Workflow folder), so the implementer's branch needs no rebase. A
-reviewer refused in its review tree mutates a copy outside the repository instead. If it does not, the ticket goes
-without that edit, and the report of the wave says so. A refused `ticket mark` from a subagent is
-the orchestrator's own step (it marks the head itself); a refused `profile-set` of
-`verification.*`, `workflow.ci_check`, `workflow.pipeline`, `workflow.merge`, `workflow.ci`,
+**A refused mark or profile write.** The implementer names a refused command in its report
+(`not_verified`); the orchestrator does not tell it to go around the refusal. A refused `ticket mark`
+from a subagent is the orchestrator's own step (it marks the head itself); a refused `profile-set` of
+`workflow.ci_check`, `workflow.pipeline`, `workflow.merge`, `workflow.ci`,
 `workflow.ci_batch_run`, `tickets.root` or `worktree.base` (the fields the merge condition depends on, which the guard
 refuses to every agent Session) goes to the owner (the Edit profile form of worfy or a terminal).
 
