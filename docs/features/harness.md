@@ -1,6 +1,7 @@
 # Harness
 
-Two Features. **Installing from the app** puts the Harness on a Machine. The **Plugin** is what gets installed: scripts,
+Three Features. **Installing from the app** puts the Harness on a Machine. The **Harness without the app** installs the
+same plugin with Claude Code's own commands, from the public repository. The **Plugin** is what gets installed: scripts,
 a Profile for each Project and the search over documents. The parts of the plugin that act have their own page, [Skills,
 agents and hooks](skills-agents-and-hooks.md). Terms are explained in [Concepts](concepts.md). The Gate has [its own
 page](gate-and-github.md).
@@ -332,6 +333,156 @@ dependency, `test/contract/harness-dependency-cleanup.test.ts`. In Codex:
 `test/contract/harness-codex-install.test.ts`, with a stand-in `codex` and a temporary `CODEX_HOME`, whose agent files
 must equal `test/fixtures/codex-agents/expected/`; `test/contract/codex-harness-hooks.test.ts`,
 `test/unit/codex-hooks-step.test.tsx` and `test/e2e/codex-hooks-step.spec.ts` for the approval.
+
+## Harness without the app
+
+### Behaviour
+
+The Harness also installs without worfy, from the public repository, with Claude Code's own commands. A person who
+works in a terminal or another Claude Code client gets the same plugin `worfy`: skills, agents, hooks, the Gate and the
+scripts. The order is: install, check the machine, answer about qmd, connect a Project, then plan and run Waves.
+
+**Install.** With Claude Code 2.1.332 or newer, two commands:
+
+```
+claude plugin marketplace add IDSAD-XL/worfy
+claude plugin install worfy@worfy-harness --scope user
+```
+
+The first adds the marketplace `worfy-harness` from the root of the repository, the second installs its plugin `worfy`
+for the user. The version is the SHA of the commit, its first 12 characters; `claude plugin list --json` shows it on the
+entry `worfy@worfy-harness`. Claude Code copies only the folder `harness/` into its plugin cache. The scripts are in
+`bin/` of that copy: a skill names the copy `${CLAUDE_PLUGIN_ROOT}`, and in a terminal its folder is the `installPath` of
+`worfy@worfy-harness` in `plugins/installed_plugins.json` of the Claude Code folder (`~/.claude` by default). The
+commands below write that folder as `<plugin>`.
+
+**Check the machine.** `node "<plugin>/bin/machine-check"` checks what the Harness needs, in the order of the [First
+run](onboarding.md) screen: Claude Code in the terminal (2.1.332 or newer), git, Git Bash (on Windows only), gh, node (22
+or newer), jq and the GitHub accounts gh is signed in to. Each row is `<status> <title>: <detail>`, with the status `ok`,
+`warn`, `fail` or `unknown`; under a row that is not `ok` come a hint and, when there is one,
+`run: <command>`. The last line is
+`Ready: nothing is missing.` or `Not ready: …`. The script only reads: each tool runs with `--version`, gh also with
+`auth status`, and nothing is installed or signed in. Exit 0 is ready, 1 not ready (a row failed or could not be
+checked), 2 a wrong argument. The rows and their texts are those of First run, with two differences: a missing tool is
+`not found on the PATH` of the shell the script runs in, and a missing or old Claude Code fails the row, because the
+Harness without the app runs on the terminal's `claude`.
+
+**qmd, only with the user's answer.** qmd is the local search over the documents of the Projects. Without it the Harness
+works, and its search goes through grep. `node "<plugin>/bin/qmd-install"` with no option installs nothing: it prints the
+pinned version (`npm install -g @tobilu/qmd@2.8.3`, which needs node 22.14 or newer), the models with the size of each and
+in all, the folder they go to and the three answers, and exits 3. The answer is an option:
+
+| Answer | What it does |
+|---|---|
+| `--yes [<profile>...]` | Installs qmd unless one is there, downloads the models with `qmd pull`, writes `downloaded` into the answer file `qmd-models` of the Harness home, then adds the collections of each Profile named |
+| `--yes --no-models [<profile>...]` | Installs qmd without the models: the answer `skipped`, search by words only, and the MCP server `qmd` does not start |
+| `--no` | Installs and writes nothing, and says the search of the Harness goes through grep |
+
+Exit 0 is done or the answer no, 1 a step failed, 2 a wrong option. A qmd of another version that is already there gets a
+warning, not a reinstall. With no Profile named, the script prints the `qmd-collections` command that adds a Project's
+collections later. An agent asks the user and passes the user's answer, never its own (the skill `worfy:qmd`).
+
+**Connect a Project.** In Claude Code, `/worfy:connect-project <folder> <full|silent>` runs the read-only
+`project-connect --facts <folder>` itself, then `gh auth status`, and offers the `github.com` accounts gh stores, plus
+"none". The login picked becomes the Profile's `github.account`, the account the Project's agents use for pull requests
+and checks; "none" leaves it `null`, and the agents use gh's active account. The skill shows the draft and writes the
+Profile only after an explicit yes. Nothing is pasted from another terminal, and Silent mode connects the same way
+([Projects](projects.md)).
+
+**Plan and run Waves.** `/worfy:to-spec` writes an Epic's spec with its table of Waves, `/worfy:to-tickets` its Tickets,
+and `/worfy:epic-wave` runs a Wave through PR, Gate, review and merge ([Skills, agents and
+hooks](skills-agents-and-hooks.md)). Autopilot is in the app only, so a Wave does not start the next one: its report
+carries the line `Next wave:`, with the ready command, such as `/worfy:epic-wave tickets 06, 07 of epic <epic>`, for the
+user to paste, or `no command: …` and what the next Wave waits for.
+
+**Update.** Auto-update is off by default for a marketplace that is not Anthropic's, so the update is two commands:
+
+```
+claude plugin marketplace update worfy-harness
+claude plugin update worfy@worfy-harness --scope user
+```
+
+Every commit of the main branch is a new version; there are no releases. Auto-update is turned on by the switch in
+`/plugin` → **Marketplaces**, or by `"autoUpdate": true` on the entry `worfy-harness` of `extraKnownMarketplaces` in
+`~/.claude/settings.json`. `DISABLE_AUTOUPDATER`, `DISABLE_UPDATES` and `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC` turn
+it off altogether unless `FORCE_AUTOUPDATE_PLUGINS=1` is set.
+
+**Remove.**
+
+```
+claude plugin uninstall worfy@worfy-harness --scope user
+claude plugin marketplace remove worfy-harness
+```
+
+After them `settings.json`, `plugins/known_marketplaces.json` and `plugins/installed_plugins.json` of the Claude Code
+folder no longer name `worfy-harness`. Outside the settings stay the copy in `plugins/cache/`, which Claude Code removes
+itself after 14 days while at least one plugin is installed, and `"declinedPlugins": ["worfy@worfy-harness"]` in `.claude.json`, which does not stop a new
+install. The Harness home, with the Profiles and the Gate registry, stays as it is: the commands of Claude Code do not
+touch it.
+
+**What stays in the app.** Autopilot and Auto-continue, notifications, the Product Session with its Mind map, Cards,
+Browser and Linked machines. Without the app, `machine-check` stands for the checks of First run and `qmd-install` for its
+qmd action.
+
+#### On Windows
+
+Git Bash is required: Claude Code needs it for its Bash tool and for the Harness hooks, and
+`C:\Windows\System32\bash.exe` starts WSL and does not count. `machine-check` looks for it as Claude Code does:
+`CLAUDE_CODE_GIT_BASH_PATH` when it is set, otherwise `bin\bash.exe` of Git for Windows next to the `git.exe` of the
+PATH or in its usual folders. A missing one fails the row with `run: winget install Git.Git`. A missing jq only warns
+there: installing the Harness does not need it.
+
+#### From a clone, for development
+
+`claude plugin marketplace add <path to the clone>` and the same `claude plugin install worfy@worfy-harness --scope user`
+install the Harness of the clone's current commit, with its SHA as the version. A clone gives the Harness of whatever
+branch it stands on, so it is the way to try edits of `harness/`; everyone else installs from GitHub.
+
+#### Next to the app
+
+There is one marketplace `worfy-harness` on a Machine. When the app finds one installed by hand, it asks before replacing
+it ([A Harness installed by hand](#a-harness-installed-by-hand)). The status line keeps working after the app is
+removed: the Limits bridge the app sets up lies in the Harness home and runs the user's previous status line command
+([First run](onboarding.md)).
+
+### How it works
+
+- **The root of the repository is a marketplace** of the same name as the app's local one, so skills and agents are
+  named the same on both channels ([ADR-0122](../adr/0122-harness-github-marketplace-channel.md),
+  [ADR-0040](../adr/0040-harness-delivery-local-marketplace.md)). Its plugin is the folder `harness/`.
+- **No version in the source.** A plugin of a Git marketplace without `version` gets the commit's SHA as its version,
+  and every commit reaches the user; a pinned version would hold everyone on one copy until it is raised by hand. The
+  build of the app still writes its own version into its own copy.
+- **The scripts take the answer as an argument.** `machine-check` only reads. `qmd-install` asks by printing and waits
+  for no input, so an agent can pass the user's answer and a test can check each one.
+- **Rows as First run's, by a test.** The plugin installs without the app, so the app does not read texts from the
+  plugin, and the plugin cannot read the app's code; a contract test runs `machine-check` and the checks of First run on
+  the same stand-in tools and compares every row. The qmd version and the model sizes in `harness/lib/qmd-common.cjs`
+  are compared with the app's in the same way.
+
+### Implementation
+
+| Module | Role |
+|---|---|
+| `.claude-plugin/marketplace.json` | The manifest of the GitHub channel: the marketplace `worfy-harness`, the plugin `worfy` at `./harness`, no `version` |
+| `harness/bin/machine-check` | The check of the machine |
+| `harness/bin/qmd-install`, `harness/lib/qmd-common.cjs` | qmd with the user's answer; the pinned version and the models |
+| `harness/skills/connect-project/SKILL.md` | The connection in a terminal: `--facts`, `gh auth status`, the account question |
+| `harness/bin/wave-brief`, `harness/skills/epic-wave/step-5-report.md` | The `Next wave` line and the report that carries it |
+| `harness/bin/tests/fixtures/standalone-project/check.sh` | The script of the CI job: install into a fresh Claude Code folder, connect a practice Project, Gate fast, `epic-status` |
+
+The CI job `harness-standalone` of `.github/workflows/ci.yml` runs on Linux, macOS and Windows (in Git Bash) with the
+Claude Code of the pinned Agent SDK. It runs `machine-check` on the runner's tools (only the GitHub accounts row fails:
+a runner has no gh sign-in), installs the plugin through the manifest in the root, connects the practice Project, runs
+Gate fast and `epic-status`, then checks `qmd-install --no` and `qmd-install --yes --no-models`.
+
+Main tests: `test/contract/harness-github-marketplace.test.ts` runs the Claude Code binary of the SDK with the network
+closed: install from a checkout, the SHA as the version, update to a new commit, removal and the files it leaves, a
+second install. The install from GitHub over the network is not in any test. Also `harness/bin/tests/machine-check.test.sh`,
+`test/contract/first-run-checks.test.ts` (the rows equal First run's), `harness/bin/tests/qmd.test.sh`,
+`test/contract/harness-qmd.test.ts`, `harness/bin/tests/project-connect.test.sh`, `harness/bin/tests/wave-brief.test.sh`,
+`test/contract/harness-standalone.test.ts` (the CI job's script on a stand-in `claude`), `test/contract/ci-workflow.test.ts`
+and `test/contract/statusline-bridge.test.ts` (the status line after the app is removed).
 
 ## Plugin
 
