@@ -1,7 +1,8 @@
 # 13: Results с картинками в окне Linked machine
 
 Type: task
-Status: claimed 2026-12-07T13:37Z
+Status: done 2026-12-07T14:28Z
+PR: #2780
 Branch: worfy-results/13
 Blocked by: 08, 12
 Source: владелец 2026-12-06, скриншот Results в Work panel; [ADR-0120](../../../docs/adr/0120-results-and-library.md),
@@ -88,15 +89,21 @@ Machine Project-а») отменены; spec.md, Q28 и «Решено сове�
 - [ ] Contract test `results.file`: чужой Project, id не из списка, `part`, которого нет, файл больше предела — отказ;
       картинка Card-а, Evidence из commit-а и прототип приходят целыми кусками.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/results-file.test.ts` exit 0 · mac dev · 5e01cba6efb13682a233b7e5191afed9594df0aa
+  - evidence: review pass · PR #2780 · - - · e2b69401edbb9c7d9805e15dbd0ffeb1f8699bae
 - [ ] Test доступа Link: `results.file` — канал чтения; при Read only отвечает, Pin — отказ при любом доступе.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/link-access.test.ts test/contract/results-file.test.ts` exit 0 · mac dev · 5e01cba6efb13682a233b7e5191afed9594df0aa
+  - evidence: review pass · PR #2780 · - - · e2b69401edbb9c7d9805e15dbd0ffeb1f8699bae
 - [ ] e2e на двух worfy (A и B связаны): A открывает Project B — плитки Card-а, прототипа и скриншота с картинками;
       деталь Card-а с картинкой; прототип в просмотрщике 12, на диске A после закрытия нет файла прототипа.
+  - evidence: review pass · PR #2780 · - - · e2b69401edbb9c7d9805e15dbd0ffeb1f8699bae
 - [ ] Старый worfy на другой стороне (канал неизвестен) — плитка «Preview on the other Machine», без ошибки (test).
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/card-snapshot.test.tsx test/unit/project-panel-results.test.tsx test/contract/results-file.test.ts` exit 0 · mac dev · 5e01cba6efb13682a233b7e5191afed9594df0aa
+  - evidence: review pass · PR #2780 · - - · e2b69401edbb9c7d9805e15dbd0ffeb1f8699bae
 - [ ] Feature pages говорят, что с Linked machine видны картинки и прототип.
   - evidence: commit pass · worfy-results/13: show the pictures and the prototype of a Linked machine's Results · - - · 5e01cba6efb13682a233b7e5191afed9594df0aa
+  - evidence: review pass · PR #2780 · - - · e2b69401edbb9c7d9805e15dbd0ffeb1f8699bae
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0; `ci-ok` зелёный на head PR.
+  - evidence: ci-check pass · https://github.com/IDSAD-XL/worfy/actions/runs/47838182929/job/146708167924 · ci - · e2b69401edbb9c7d9805e15dbd0ffeb1f8699bae
 - [ ] (вручную) Сделай: на ПК, связанном с Mac, открой Project Mac-а, посмотри Results и Library, открой Card и
       прототип → Должно быть: картинки как на Mac, прототип внутри worfy на ПК.
   - needs: mac stable, windows stable

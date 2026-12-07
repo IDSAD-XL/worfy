@@ -208,3 +208,23 @@ Code: `src/renderer/project-panel/ResultPicture.tsx:81-98` · key lines: 85, 91,
 3. Что останется на диске A, если worfy упадёт с открытым просмотрщиком прототипа B?
    - Ответ: копия в `linked-prototypes` до следующего старта; при старте каталог очищается целиком.
    - Строки: `src/main/index.ts:276-278`
+
+## 9. Что нашёл review и что осталось
+
+> VERIFIED
+>
+> worfy-results/13 — Results with pictures and prototypes in the Linked machine window. Head e2b69401e, round 1. Two reviewers, lenses correctness and security; both VERIFIED.
+>
+> - results.file (project / read): no path on input; the Result is found by id in this Machine's own list of the Project; a foreign Project is refused, an unknown id or a missing part answers missing; chunks of at most 4 MB stop at the file size; Evidence is read from the commit of its line; a prototype over 8 MB answers missing (written in «Итог»). Link access off → refused; Read only passes read calls only; errors carry no paths.
+> - images.file still gives the other Machine only the shared stores; the new results address without a machine label answers 404; html/svg are not served as pictures (nosniff, default-src 'none').
+> - The Linked prototype cache: <data root>/linked-prototypes/<random token>/<file>, the name checked before the write (wx flag); removed on viewer close, window destroy and at start; the viewer and the page handler tell pages apart by the machine label. No new write channel; results.prototype.open is local.
+> - Tests by name: 260 (correctness) and 107 (security) tests exit 0; pnpm typecheck exit 0. Mutants red: hasProject check (result-files.ts:62), forget on window destroy (prototype-viewer.ts:180), machine label compare (prototype-pages.ts:152).
+>
+> Noted (low, do not block):
+> - result-files.ts:82 — the store-name check of an Evidence path has no test (a mutant removing it survived); the path is already normalised by evidenceFileOf, so it is a duplicate guard.
+> - linked-prototypes.ts:66 — a failed write (full disk) leaves a half file in its token folder until the next start; the viewer never serves it.
+>
+> Not verified locally: the e2e test/e2e/results-linked.spec.ts (CI only); a real older worfy on the other side. The merge waits for ci-ok on this head. The manual item (mac stable + windows stable) waits for the owner.
+>
+> Review depth: medium — ticket 13 header
+> Review tokens: 240849
