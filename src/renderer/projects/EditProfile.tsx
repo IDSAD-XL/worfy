@@ -11,8 +11,7 @@
 // changes the form, never the load of the accounts, and Save waits while they load. `mode` and the Workflow
 // folder are shown, not edited: they change by moving the workflow files, the action beside them
 // (MoveWorkflow.tsx, `profileEdit.move`, ticket 81), after which the form reads the Profile again; the name
-// holds the Profile's folder and stays. The verification paths, the files that judge work, are shown as
-// `bin/profile` resolves them and never edited: only the owner changes them (worfy-harness-guarantees ticket 02).
+// holds the Profile's folder and stays.
 //
 // Beside the MCP servers list stands the status of each name in the newest Session of the Project on this
 // Machine (session/McpChip.tsx, McpProfileStatus; worfy-mcp-live ticket 04); without one, no status.
@@ -43,8 +42,8 @@ import { McpProfileStatus } from '../session/McpChip'
 import { Dialog } from '../theme/kit/Dialog'
 import { GithubAccount } from './GithubAccount'
 import { MoveWorkflow } from './MoveWorkflow'
-import { fieldStyles, issuesAt, text, VERIFICATION_MISSING, verificationMissing } from './profile-fields'
-import { ListField, ReadOnlyList, SelectField, TextField } from './ProfileFields'
+import { fieldStyles, issuesAt, text } from './profile-fields'
+import { ListField, SelectField, TextField } from './ProfileFields'
 
 export interface EditProfileProps {
   project: { name: string; path: string }
@@ -92,8 +91,6 @@ export const CHECK_DELAY_MS = 350
 const FIXED_NOTE = 'Changed by moving the workflow files'
 /** Under the agent roles: Eco mode, the other writer of the same fields (src/main/ipc/eco-mode.ts). */
 const AGENTS_NOTE = 'Eco mode writes these fields too: turning it on sets sonnet and medium for every role, turning it off clears them all.'
-/** Under the verification paths: what they are, and that the form never writes them. */
-export const VERIFICATION_NOTE = "The files that judge work: the Harness's defaults, then the profile's verification.paths. Only the owner changes them, in profile.json."
 
 const FIELD_SET = new Set<string>(PROFILE_EDIT_FIELDS)
 /**
@@ -453,17 +450,6 @@ export function EditProfile({ project, machine, readOnly, onClose, onSaved }: Ed
             {field('worktree.implementer', 'Implementer command')}
             {field('worktree.reviewer', 'Reviewer command')}
           </>,
-        )}
-        {section(
-          'Verification paths',
-          <ReadOnlyList
-            label="Files that judge work"
-            items={read?.verificationPaths ?? null}
-            hint={VERIFICATION_NOTE}
-            missing={read === null ? VERIFICATION_MISSING.failed : verificationMissing(read)}
-            testId="edit-profile-verification"
-          />,
-          1,
         )}
       </div>
     )

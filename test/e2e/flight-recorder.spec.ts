@@ -396,7 +396,8 @@ test('openRunHistory shows a Run over the whole main area: header, zoom, rows, l
     const refusals = window.getByTestId('run-history-guard-refusal')
     await expect(refusals).toHaveCount(2)
     await expect(refusals.nth(0).locator('td').nth(1)).toHaveText('impl-01 (demo-blocks/01)')
-    await expect(refusals.nth(0).locator('td').nth(2)).toHaveText('verification path outside the trail')
+    // A rule of the removed verification paths (worfy-polish 232) in an old Journal: shown by its id.
+    await expect(refusals.nth(0).locator('td').nth(2)).toHaveText('verification-path')
     await expect(refusals.nth(0).locator('td').nth(3)).toHaveText('Write .github/workflows/ci.yml')
     await expect(refusals.nth(1).locator('td').nth(1)).toHaveText('Orchestrator')
     await expect(refusals.nth(1).locator('td').nth(3)).toHaveText('git reset --hard')

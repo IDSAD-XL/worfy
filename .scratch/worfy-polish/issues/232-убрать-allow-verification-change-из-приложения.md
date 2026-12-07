@@ -1,7 +1,8 @@
 # 232 — Убрать «Allow verification change» и поле Verification paths из приложения
 
 Type: task
-Status: open
+Status: claimed 2026-12-07T10:47Z
+Branch: worfy-polish/232
 Blocked by: None — can start immediately
 Source: owner decision 2026-12-07
 

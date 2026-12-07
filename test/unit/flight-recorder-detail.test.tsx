@@ -542,7 +542,8 @@ describe('the block «Guard» and its line in the header (worfy-harness-guarante
     expect(within(block()).getByTestId('run-history-guard-count').textContent).toBe('Guard · 2 refused')
     const rows = within(block()).getAllByTestId('run-history-guard-refusal').map((row) => [...row.querySelectorAll('td')].map((cell) => cell.textContent))
     expect(rows).toEqual([
-      [clock(Date.parse(first)), 'impl-07 (worfy-x/07)', 'verification path outside the trail', 'Write .github/workflows/ci.yml'],
+      // The rule of the removed verification paths (worfy-polish 232) in an old Journal: shown by its id.
+      [clock(Date.parse(first)), 'impl-07 (worfy-x/07)', 'verification-path', 'Write .github/workflows/ci.yml'],
       [clock(Date.parse(second)), 'Orchestrator', 'merge with --admin or --auto', 'gh pr merge 1851 --admin'],
     ])
     // It stays while a span is selected.

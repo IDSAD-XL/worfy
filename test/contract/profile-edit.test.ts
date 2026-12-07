@@ -25,7 +25,7 @@ vi.mock('electron', () => ({
 vi.mock('../../src/main/harness/script-env', () => ({ harnessScriptEnv: () => Promise.resolve(process.env) }))
 
 const { profileEditHandlers, PROFILE_SET_TOO_OLD } = await import('../../src/main/ipc/profile-edit')
-const { HarnessScriptStartError, readVerificationPaths } = await import('../../src/main/workflow/profile')
+const { HarnessScriptStartError } = await import('../../src/main/workflow/profile')
 const { ecoModeHandlers } = await import('../../src/main/ipc/eco-mode')
 type Handlers = ReturnType<typeof profileEditHandlers>
 type Run = { code: number | null; stdout: string; stderr: string }
@@ -74,21 +74,7 @@ function profileField(field: string): string {
   return spawnSync(NODE, [join(BIN, 'profile'), '-C', repo, '--field', field], { env: harnessEnv(), encoding: 'utf8', windowsHide: true }).stdout.trim()
 }
 
-/** The verification paths as the app reads them, from the real bin/profile in the temporary Harness home. */
-const verificationPaths = (root: string): ReturnType<typeof readVerificationPaths> =>
-  readVerificationPaths({
-      root,
-      claudeHome: join(scratch, 'home', '.claude'),
-      env: harnessEnv(),
-      log: () => undefined,
-      run: (_cwd, args) => {
-        const done = spawnSync(NODE, [join(BIN, 'profile'), ...args], { env: harnessEnv(), encoding: 'utf8', windowsHide: true })
-        return Promise.resolve({ code: done.status, signal: done.signal, stdout: done.stdout, stderr: done.stderr })
-      },
-    })
-
-const handlers = (run: (args: readonly string[], stdin?: string) => Promise<Run> = profileSet): Handlers =>
-  profileEditHandlers({ projects: () => [{ path: repo }], profileSet: run, verificationPaths })
+const handlers = (run: (args: readonly string[], stdin?: string) => Promise<Run> = profileSet): Handlers => profileEditHandlers({ projects: () => [{ path: repo }], profileSet: run })
 
 async function call(module: Handlers, channel: string, input: unknown): Promise<unknown> {
   const handler = module.find((entry) => entry.channel.name === channel)
@@ -149,29 +135,23 @@ describe('profileEdit over the real bin/profile-set', () => {
     expect(profileText()).toBe(before)
   })
 
-  it('reads the verification paths as bin/profile resolves them: the defaults, then the Profile\'s globs', async () => {
-    const defaults = ['.github/workflows/**', '.github/actions/**', 'CLAUDE.md', 'AGENTS.md', '.claude/**', '.codex/**', '.mcp.json']
-    expect((await read(handlers())).verificationPaths).toEqual(defaults)
-    writeFileSync(profileJson, `${JSON.stringify({ ...PROFILE, verification: { paths: ['scripts/ci-*.mjs', 'test/quarantine/**'] } }, null, 2)}\n`)
-    const before = profileText()
-    const state = await read(handlers())
-    expect(state.verificationPaths).toEqual([...defaults, 'scripts/ci-*.mjs', 'test/quarantine/**'])
-    // Shown, never a field of the form: Save sends no verification path, and the read wrote nothing.
+  it('worfy-polish 232: a Profile that still has verification.paths opens and saves, and the save keeps its other fields', async () => {
+    writeFileSync(profileJson, `${JSON.stringify({ ...PROFILE, verification: { paths: ['scripts/ci-*.mjs'] } }, null, 2)}\n`)
+    git(harnessHome, 'commit', '-q', '-am', 'an old Profile')
+    const module = handlers()
+    const state = await read(module)
+    // The form has no verification paths: neither a field nor a list beside the fields.
     expect(Object.keys(state.values).filter((field) => field.startsWith('verification'))).toEqual([])
-    expect(state.verificationPathsMiss).toBeNull()
-    expect(profileText()).toBe(before)
-  })
-
-  it('review round 1: a Profile bin/profile refuses for its verification.paths is a broken field, not an old Harness', async () => {
-    writeFileSync(profileJson, `${JSON.stringify({ ...PROFILE, verification: { paths: ['!CLAUDE.md'] } }, null, 2)}\n`)
-    // The real profile-set reads through bin/profile, so the form itself does not open, and the reason names the field.
-    await expect(read(handlers())).rejects.toThrow('verification.paths[0]')
-    // The read of the list alone tells the broken field (exit code 1) from a Harness without it (exit code 4).
-    expect((await verificationPaths(repo)).miss).toBe('profile')
-    const answer = (code: number) => (): Promise<Run & { signal: null }> => Promise.resolve({ code, signal: null, stdout: '', stderr: '' })
-    const kind = async (code: number) => (await readVerificationPaths({ root: repo, claudeHome: join(scratch, 'home', '.claude'), env: harnessEnv(), log: () => undefined, run: answer(code) })).miss
-    expect(await kind(4)).toBe('harness')
-    expect(await kind(2)).toBe('failed')
+    expect(Object.keys(state).filter((key) => key.startsWith('verification'))).toEqual([])
+    const values = { ...state.values, 'commands.verify': 'make verify' }
+    expect(await call(module, 'profileEdit.check', { root: repo, values })).toEqual([])
+    expect(await call(module, 'profileEdit.write', { root: repo, values, expected: state.fingerprint })).toMatchObject({ status: 'saved', warning: null })
+    // Every call was bin/profile-set with the fields of the form; none named a verification field.
+    expect(runs.flatMap((run) => run.args).filter((arg) => arg.startsWith('verification'))).toEqual([])
+    expect(runs.flatMap((run) => (run.stdin === undefined ? [] : Object.keys(JSON.parse(run.stdin) as object))).filter((field) => field.startsWith('verification'))).toEqual([])
+    const written = JSON.parse(profileText()) as Record<string, unknown>
+    expect(written).toMatchObject({ name: 'demo', title: 'Demo', mode: 'full', tickets: PROFILE.tickets, workflow: PROFILE.workflow, review: PROFILE.review, github: PROFILE.github })
+    expect(written.commands).toEqual({ test: 'make test', verify: 'make verify' })
   })
 
   it('a valid edit is written through profile-set: bin/profile prints it, and the Harness git has the commit', async () => {
