@@ -1,8 +1,8 @@
 # 01 — ADR о канале GitHub; manifest marketplace в корне репозитория, без версии в источнике
 
 Type: task
-Status: claimed 2026-12-05T20:13Z
-PR: #2671
+Status: done 2026-12-07T10:20Z
+PR: #2701
 Branch: worfy-harness-standalone/01
 Blocked by: —
 Source: [spec.md](../spec.md), «Ticket-ы», строка 01; «Решения по реализации» («Канал установки», «Версии в источнике
@@ -55,14 +55,18 @@ Source: [spec.md](../spec.md), «Ticket-ы», строка 01; «Решения 
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/harness-github-marketplace.test.ts` exit 0 · mac - · 0f9a72e4c1e3981db9c69b1daac48063dfe63efc
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/harness-github-marketplace.test.ts` exit 0 · mac - · d6277210c5ed48bf3f2ae5027c01cecc51be8f9d
   - evidence: review pass · PR #2671 · - - · 87cf3b23508a59cfe70d0c286fbb60354bd76808
+  - evidence: review pass · PR #2701 · - - · 52e2af2c2f74ef98c33dcb74ea0e928be6429d27
 - [ ] Новый ADR влит; ADR-0040 ссылается на него.
   - evidence: review pass · PR #2671 · - - · 87cf3b23508a59cfe70d0c286fbb60354bd76808
+  - evidence: review pass · PR #2701 · - - · 52e2af2c2f74ef98c33dcb74ea0e928be6429d27
 - [ ] Шаг установки через manifest в корне есть в CI job «Harness без приложения» и зелёный на Linux, macOS и Windows.
   - evidence: review pass · PR #2671 · - - · 87cf3b23508a59cfe70d0c286fbb60354bd76808
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/ci-workflow.test.ts test/contract/harness-standalone.test.ts test/contract/harness-github-marketplace.test.ts test/contract/harness-install.test.ts` exit 0 · mac - · 71a5f3ecb75a60dd89ef256b9970b6d68ee074bb
   - evidence: test-run pass · `CLAUDE=<SDK claude binary> HTTPS_PROXY=http://127.0.0.1:9 bash harness/bin/tests/fixtures/standalone-project/check.sh . <work folder>` exit 0 · mac - · 71a5f3ecb75a60dd89ef256b9970b6d68ee074bb
+  - evidence: review pass · PR #2701 · - - · 52e2af2c2f74ef98c33dcb74ea0e928be6429d27
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0; `ci-ok` зелёный на head PR.
   - evidence: ci-check pass · https://github.com/IDSAD-XL/worfy/actions/runs/47509399629/job/145644969688 · ci - · 87cf3b23508a59cfe70d0c286fbb60354bd76808
+  - evidence: ci-check pass · https://github.com/IDSAD-XL/worfy/actions/runs/47682214066/job/146193147548 · ci - · 52e2af2c2f74ef98c33dcb74ea0e928be6429d27
 
 ## Итог
 
