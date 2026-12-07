@@ -78,15 +78,19 @@ Project panel, и ни у какой другой Session её нет; она п
   panel целиком, а окно шириной 800 — полосу.
 - Chevron справа от вкладок, «Collapse the Project panel», складывает её в полосу по выбору, и это тоже хранится на
   Machine; щелчок по полосе в окне, где хватает места, раскрывает её.
+- «+» слева от шеврона, «Add to the Project panel», держит два пункта: Scheduled tasks открывает вид Schedules, а Pin a
+  Card закрепляет Card Project-а вкладкой Pinned Card ([Results and Library](results.md), «Pinned Card»).
 - Toast-ы и Getting started стоят у правого края разговора, слева от Project panel, от полосы и от Project panel,
   открытой поверх разговора, пока целый toast ещё помещается в окне ([Notifications](notifications.md)).
 
-**Вкладки.** Work, Context и Session; по ним ходят ← и →, когда фокус на вкладке. Рисуется только открытая вкладка.
+**Вкладки.** Work, Context и Session, и Pinned Card, пока Project закрепил Card; по ним ходят ← и →, когда фокус на
+вкладке. Рисуется только открытая вкладка.
 Project panel открывается на Work; после окна Subagent-а она показывает вкладку, на которой её оставили, пока окно не
 перезагружено. Вкладка Work и полоса несут число Ask-ов.
 
 **Work** держит четыре раздела, Needs you, Results, In work и Waiting, в этом порядке. Строка открывает свои подробности на месте
-разделов, с «← Work» назад. Results — то, что сделала работа, плитками, — описан на странице [Sessions](sessions.md).
+разделов, с «← Work» назад. Results — то, что сделала работа, плитками, с Library за «View all», — описан на странице
+[Results and Library](results.md).
 
 #### Needs you
 
@@ -196,6 +200,7 @@ Ticket-а над тремя шагами: **Working** (Implementing), **PR** (CI
   нём, и Open Ticket (его карточка на Canvas). У Ticket-а, к которому привязана своя живая Session, — «Open Session». У
   Ticket-а из Wave, над которым работает Subagent Orchestrator-а, — «Open in the Orchestrator»: вкладка Session с
   отмеченной строкой этого Subagent-а.
+- Строка, у Ticket-а которой в Evidence есть скриншот или клип, показывает самый новый из них слева от названия.
 
 #### Waiting
 
@@ -220,7 +225,8 @@ CLAUDE.md каждого репозитория, личный CLAUDE.md в Claud
 Окно на Project Linked machine показывает Project panel с Ask-ами тех Project-ов, к которым у него есть доступ. При
 доступе только для чтения каждый ответ в Needs you неактивен, а причина — в его tooltip. Instructions и Claude memory —
 файлы той Machine, на которой работает worfy: такое окно не показывает ни того, ни другого, говорит почему в каждом блоке
-и ничего не спрашивает.
+и ничего не спрашивает. Results показывает картинки той Machine, вкладка Pinned Card — её Card, но Pin, Pin a Card и
+Unpin неактивны при любом доступе ([Results and Library](results.md)).
 
 ### How it works
 

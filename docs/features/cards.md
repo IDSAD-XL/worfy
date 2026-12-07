@@ -60,6 +60,16 @@ running can answer, and it has 2 seconds.
 **Deleting.** The user can delete a Card Node. Its folder and its data move to the Project's trash, are kept for 3 days and
 can be restored. They stay in place if another Node still shows the same Card. Agents cannot delete a Node.
 
+**Its picture.** A Card is a Result of its Project: a tile of Results in the Project panel and of the Library
+([Results and Library](results.md)). The tile shows a picture of the Card, taken while the tile is on screen from a
+temporary page of the Card at the size of its Node, and taken again when the Card's files or data, or worfy's theme,
+change. That page has less than the Card on the Canvas: no network, its own storage in memory, `data.set` writes nothing
+and `ask` answers "canceled". The pictures are kept in the Project's data folder and go with the Card.
+
+**Pinned Card.** Pin in a Card's details, or "+" → Pin a Card of the Project panel, keeps one Card of the Project as the
+panel's tab Pinned Card: the same Card, live, with the same Card API and the same rights as on the Canvas. Its Nodes on the
+Canvas do not change, and a Linked machine's window pins nothing ([Results and Library](results.md), "Pinned Card").
+
 #### On a Linked machine
 
 A window can show a Card of a Project on a Linked machine. Its files are on the Machine of the Project. A file change on the
@@ -116,7 +126,9 @@ every Card asked about so far in that Project is read again. Swap and backup fil
 | Module | What it holds |
 |---|---|
 | `src/main/cards/store.ts` | `CardStore`: Card folders, the `<title>`, the watch and revisions |
-| `src/main/cards/protocol.ts` | The `worfy-card://` handler, CSP, file types, address parsing, script insertion, navigation rule |
+| `src/main/cards/protocol.ts` | The `worfy-card://` handler, CSP, file types, address parsing, script insertion, navigation rule; the handler, CSP and Card API of the page a picture is taken from |
+| `src/main/results/card-pictures.ts` | Taking a Card's picture ([Results and Library](results.md)) |
+| `src/renderer/project-panel/PinnedCardTab.tsx`, `src/renderer/canvas/nodes/card-frame.ts` | The tab Pinned Card and the Card frame it shares with the Node |
 | `src/main/cards/remote.ts` | The second source of files: Cards of Linked machines |
 | `src/main/link/file-chunks.ts` | Sending a file over the link in pieces |
 | `src/main/ipc/cards.ts` | IPC handlers for a Card and its files, and the `cards.changed` event |
@@ -184,6 +196,10 @@ dialog names the Card and the recipient and shows the exact text. Nothing is sen
   answered, when the window that asked goes away, or after 10 minutes.
 - **An unattended recipient.** A Session run by Autopilot has nobody to answer the dialog. The call is refused without a
   dialog, and nothing is sent. The same check runs again after `Send`, in case the Session became unattended meanwhile.
+
+**On the page of a picture.** The page a Card's picture is taken from gets `window.worfy` put in by the protocol, with no
+bridge to the window: `data.get` and `workflow.get` answer, `data.set` answers success and writes nothing, and `ask`
+answers `{ sent: false, canceled: true }` with no dialog ([Results and Library](results.md)).
 
 #### On a Linked machine
 

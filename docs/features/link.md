@@ -339,7 +339,7 @@ knows the pausing one by; it is resumed only on its own Machine. A scheduled run
 goes to the Linked machines as that Session's note.
 
 **Results.** Results and Library of a window on a Linked machine show the pictures of that Machine: a Card's and a
-prototype's picture, a screenshot, a clip's first frame ([Sessions](sessions.md), the Project panel). The window takes
+prototype's picture, a screenshot, a clip's first frame ([Results and Library](results.md)). The window takes
 no picture itself. Its Machine asks the Machine of the Project with `results.file`, which names a Result and the part
 it wants, never a path; the Machine of the Project sends only the file that Result names, at Read only access too, and
 refuses a Project that is not its own. A prototype opens in the viewer: its file comes the same way into a copy in the
