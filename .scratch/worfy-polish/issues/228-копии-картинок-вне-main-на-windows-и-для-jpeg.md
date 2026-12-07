@@ -1,7 +1,8 @@
 # 228 — Копии картинок для плиток вне main: Windows, Linux и `.jpeg`
 
 Type: task
-Status: claimed 2026-12-06T22:32Z
+Status: done 2026-12-07T00:05Z
+PR: #2758
 Branch: worfy-polish/228
 Blocked by: 227
 Source: review PR #2749 (worfy-polish 227), 2026-12-06, verdict `2749-r1`: пункт 2 «Готово, когда» Ticket-а 227 выполнен
@@ -48,12 +49,17 @@ Source: review PR #2749 (worfy-polish 227), 2026-12-06, verdict `2749-r1`: пу�
       картинке и по истечении времени; mutant без времени ожидания красный.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/image-protocol.test.ts test/contract/copy-renderer.test.ts test/contract/evidence-image-protocol.test.ts` exit 0; mutant without the time limit red · mac - · b597dc0ce27f384454fbc68acb413de3c083b285
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/copy-renderer.test.ts test/contract/image-protocol.test.ts test/contract/evidence-image-protocol.test.ts` exit 0; round 2 · mac - · 3d90845c461d93d57dbdebdb4f31d0056a8a9316
+  - evidence: review pass · PR #2758 · - - · d78a8a339b46b7ad4713d6f18fb470bfee2bc307
 - [ ] Worker получает только проверенные байты, не путь (test с подменой файла symlink-ом).
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/image-protocol.test.ts test/contract/copy-renderer.test.ts` exit 0 · mac - · b597dc0ce27f384454fbc68acb413de3c083b285
+  - evidence: review pass · PR #2758 · - - · d78a8a339b46b7ad4713d6f18fb470bfee2bc307
 - [ ] Время уменьшения в main до и после, на macOS и на Windows, — в «Итог».
+  - evidence: review pass · PR #2758 · - - · d78a8a339b46b7ad4713d6f18fb470bfee2bc307
 - [ ] Бюджет кадров и timeout-ы не подняты (diff).
   - evidence: commit pass · worfy-polish/228: picture copies outside main on every system, with a time limit · - - · b597dc0ce27f384454fbc68acb413de3c083b285
+  - evidence: review pass · PR #2758 · - - · d78a8a339b46b7ad4713d6f18fb470bfee2bc307
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0; `ci-ok` зелёный на head PR.
+  - evidence: ci-check pass · https://github.com/IDSAD-XL/worfy/actions/runs/47718483592/job/146304828829 · ci - · d78a8a339b46b7ad4713d6f18fb470bfee2bc307
 
 ## Итог
 

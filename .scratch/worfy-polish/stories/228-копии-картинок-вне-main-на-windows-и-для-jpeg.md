@@ -163,3 +163,37 @@ Code: `src/main/images/copy-renderer.ts:192-204` · key lines: 195, 196, 200, 20
    - Строки: `src/main/images/copy-renderer.ts:192-204`
    - Ответ: renderer получает только байты, прочитанные из дескриптора, чьи device и inode сверены с путём; пути он не
      получает, а подменённый файл даёт 404 ещё до него.
+
+## 7. Что нашёл review и что осталось
+
+> VERIFIED: PR #2758 (worfy-polish/228: picture copies made outside main in a hidden renderer page), head d78a8a339. Round 1 had two reviewers (correctness, security), both VERIFIED. Round 2 is a hardening round asked by the orchestrator, with a narrow review, VERIFIED.
+>
+> Round 1
+> - Routing per OS and type, and the fallback on error, empty copy or timeout, are right (protocol.ts:315-341). There is no double answer and no unhandled rejection. render-process-gone fails the pending jobs at once.
+> - Headers, Content-Type and the watchdog label are unchanged on every `?width=` path.
+> - Security. The hidden page runs with sandbox, contextIsolation and no nodeIntegration; CSP is default-src 'none'.
+>   - webRequest lets only data: through. Navigation, window.open and permission requests are denied.
+>   - The page gets only {id, width, bytes}, and the symlink-swap test is meaningful.
+>   - The reply channel is contents.ipc.handle, bound to that webContents only, so a Card renderer cannot post a fake reply.
+>   - Main checks only the type and size of a reply and never decodes it.
+>
+> Round 2 (delta 5e012127b..d78a8a339)
+> - Readiness handshake: a job is sent only in the ready state, and ready is never received before load. Before ready, main makes the copy at once, with no 2 s wait. A page not ready within 10 s, or one that fails to load, gets no more jobs. The timer is cleared and unref'd.
+> - Every fallback reason is warned at most once per 60 s, and the line carries no path.
+> - `open` keeps the WebContentsView.
+> - The abort test now fails without the pending delete.
+> - A reply larger than the source goes to the fallback. setPermissionCheckHandler denies every permission check.
+> - e2e test/e2e/picture-copies.spec.ts runs on Windows CI. It is bounded by ms(20_000) and passes only when the hidden page makes a 480 px copy. Its test counter exists only with WORFY_AGENT=fake. It does not touch card-runtime.spec.ts:204.
+> - Mutants: round 1 had 4 red and 1 surviving; the survivor was closed in round 2. Round 2 had 2 of 2 red; the implementer reports 6 more red.
+> - Commands: the named contract files by name, EXIT=0 (173/173); pnpm typecheck, EXIT=0; pnpm lint, EXIT=0.
+>
+> Noted (low, not blocking)
+> - A page that failed readiness is not closed until the app quits; one renderer process stays alive.
+> - The «reply ≤ source bytes» cap can refuse an honest copy of a tiny, highly compressed PNG. The copy then goes to the fallback, logged as `error`.
+> - Reply size is now capped, so the security low about unbounded replies is closed.
+> - Ticket item 3 is only partly met. The «before» timing of the synchronous path is not measured, because nativeImage needs the app. The Windows number comes from the CI line «[picture-copies] win32».
+>
+> Proof of the real path: the Windows e2e on the PR head (ci-ok).
+>
+> Review depth: medium — round 1 two lenses, round 2 narrow
+> Review tokens: 252238
