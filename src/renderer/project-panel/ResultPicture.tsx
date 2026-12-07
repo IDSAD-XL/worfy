@@ -4,13 +4,15 @@
 // (ticket 07): while there is none, a drawn tile — the icon of its kind and its title — under the page the picture is
 // taken from (CardSnapshot.tsx); after a change of its data alone, its last picture of the same files under that page;
 // after two failures, the drawn tile alone. A prototype's tile does the same (ticket 08), from a page of 1280×800 laid
-// out in the tile. A window of a Linked machine gets no pictures: «Preview on the other Machine».
+// out in the tile. A window of a Linked machine shows the pictures of that Machine (ticket 13, result-files.ts) and
+// takes none; a Linked machine whose worfy sends no pictures, or whose file does not come: «Preview on the other Machine».
 import { useSyncExternalStore, useState } from 'react'
-import { CARD_PICTURE_FILE_PATTERN, cardPictureUrl, pictureAtWidth, TILE_PICTURE_WIDTH, type PictureTheme } from '../../shared/images'
+import { CARD_PICTURE_FILE_PATTERN, cardPictureUrl, pictureAtWidth, resultFileUrl, TILE_PICTURE_WIDTH, type PictureTheme } from '../../shared/images'
 import type { Result } from '../../shared/results/result'
 import { prototypeOf } from '../../shared/results/rules'
 import { evidenceFileAt } from '../../shared/workflow/evidence'
 import { CardSnapshot } from './CardSnapshot'
+import { linkedMachineLabel } from './result-files'
 import { DARK_THEME, resultAge } from './results-tiles'
 import type { ResultsActions } from './results-actions'
 
@@ -57,25 +59,43 @@ function Drawn({ result }: { result: Result }) {
   )
 }
 
+/** The tile of a Result whose files this window cannot show: those of a Linked machine that sends none. */
+function Elsewhere() {
+  return (
+    <span className="w-results__elsewhere" data-testid="result-elsewhere">
+      Preview on the other Machine
+    </span>
+  )
+}
+
 /**
  * The picture of a Result: its Evidence file — the screenshot of worfy's theme, the first frame of a clip with ▶ — the
- * placeholder of a Linked machine's window, or the drawn tile. A file that does not load leaves the drawn tile.
+ * picture of a Card or a prototype, the placeholder of a Linked machine's window, or the drawn tile. A file that does
+ * not load leaves the drawn tile. In a Linked machine's window every file comes from that Machine (result-files.ts):
+ * there a file that does not load leaves the placeholder — the worfy of that Machine may not know `results.file` yet.
  */
 export function ResultPicture({ projectId, result }: { projectId: string; result: Result }) {
   const [broken, setBroken] = useState(false)
   const theme = usePictureTheme()
+  // The window's Machine never changes: another Machine loads the window again (useFileElsewhere.ts).
+  const [label] = useState(linkedMachineLabel)
   const { image } = result
+  // A Linked machine whose worfy sends no pictures (older than worfy-results ticket 13), one whose file did not come, and
+  // one without a machine label.
+  if ((image.status === 'none' && image.reason === 'other-machine') || label === undefined || (label !== null && broken)) return <Elsewhere />
   if (image.status === 'picture') {
     const name = theme === 'dark' ? image.dark : image.light
     // The whole picture, no `?width=` copy: it is taken at the size of the Node, and its name holds the version of the
     // Card (its stamp), so it needs no `?v=`; the answer is no-store, so a picture taken again at that name is read anew.
-    const src = name === null || broken ? null : cardPictureUrl(projectId, name)
+    // In a Linked machine's window the name is the version of the address (resultFileUrl).
+    const src = name === null || broken ? null : label === null ? cardPictureUrl(projectId, name) : resultFileUrl(projectId, result.id, theme, label, name)
     // The picture kept may be of older data of the same files (main shows it until the new one is taken).
     const current = name !== null && CARD_PICTURE_FILE_PATTERN.exec(name)?.[2] === image.stamp
     // No picture of this version in this theme yet: the page it is taken from, over the drawn tile or the older picture.
+    // Only on the Machine of the Project: a Linked machine's window shows the pictures taken there.
     const prototype = prototypeOf(result)
     const subject = result.open.kind === 'card' ? { cardId: result.open.cardId } : prototype === null ? null : { prototype }
-    const snapshot = image.gaveUp || current || subject === null ? null : <CardSnapshot projectId={projectId} subject={subject} stamp={image.stamp} theme={theme} />
+    const snapshot = label !== null || image.gaveUp || current || subject === null ? null : <CardSnapshot projectId={projectId} subject={subject} stamp={image.stamp} theme={theme} />
     if (src !== null) {
       return (
         <>
@@ -93,15 +113,13 @@ export function ResultPicture({ projectId, result }: { projectId: string; result
       </>
     )
   }
-  if (image.status === 'none' && image.reason === 'other-machine') {
-    return (
-      <span className="w-results__elsewhere" data-testid="result-elsewhere">
-        Preview on the other Machine
-      </span>
-    )
-  }
-  const src = image.status === 'evidence' && !broken ? evidenceFileAt(projectId, image.path, image.commit) : null
-  if (image.status !== 'evidence' || src === null) return <Drawn result={result} />
+  if (image.status !== 'evidence') return <Drawn result={result} />
+  // An Evidence file of this Machine from the commit of its line; of a Linked machine, by the Result, that commit (or the
+  // time of a file of the folder) its version.
+  const fileOf = (part: PictureTheme, path: string): string | null =>
+    label === null ? evidenceFileAt(projectId, path, image.commit) : resultFileUrl(projectId, result.id, part, label, image.commit ?? result.at)
+  const src = broken ? null : fileOf('light', image.path)
+  if (src === null) return <Drawn result={result} />
   if (result.kind === 'clip') {
     return (
       <span className="w-results__clip" data-testid="result-clip">
@@ -112,18 +130,21 @@ export function ResultPicture({ projectId, result }: { projectId: string; result
       </span>
     )
   }
-  const dark = image.darkPath === null ? null : evidenceFileAt(projectId, image.darkPath, image.commit)
+  const dark = image.darkPath === null ? null : fileOf('dark', image.darkPath)
   // A tile asks for a copy no wider than it shows (pictureAtWidth, worfy-polish ticket 225): main makes it once per
   // file, and the window decodes some 500 × 300 pixels, not a whole screenshot of up to 8 MB. The address pins the
   // bytes, so the window keeps the copy and a tile shown again decodes and fetches nothing (worfy-polish ticket 229): a
   // file of a commit by its commit; a file of the folder by its time (the newest of both themes' files, rules.ts), so
   // a file written again is another address and an old copy is never shown.
+  // shortcut: a Linked machine's file comes whole — main serves its files without copies — so a tile decodes the whole
+  // screenshot; ask `results.file` for a copy if Results of a Linked machine scroll slowly.
   const version = image.commit === null ? Date.parse(result.at) : null
+  const sized = (url: string): string => (label === null ? pictureAtWidth(url, TILE_PICTURE_WIDTH, version) : url)
   return (
     <picture className="w-results__picture" data-testid="result-picture">
-      {dark === null ? null : <source media={DARK_THEME} srcSet={pictureAtWidth(dark, TILE_PICTURE_WIDTH, version)} />}
+      {dark === null ? null : <source media={DARK_THEME} srcSet={sized(dark)} />}
       {/* Decoded off the main thread, so a scroll past large screenshots does not wait for them (worfy-polish ticket 225). */}
-      <img className="w-results__image" src={pictureAtWidth(src, TILE_PICTURE_WIDTH, version)} alt="" decoding="async" loading="lazy" onError={() => setBroken(true)} />
+      <img className="w-results__image" src={sized(src)} alt="" decoding="async" loading="lazy" onError={() => setBroken(true)} />
     </picture>
   )
 }

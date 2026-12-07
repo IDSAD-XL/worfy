@@ -58,6 +58,7 @@ import { startAppWatchdog } from './perf/watchdog'
 import { projectStore } from './projects/store'
 import { appSubagentCalls, followShutdown, OpenCalls, QUIT_HALT_TURN_MS, QuitGrace, quitSteps, setAppQuitGrace } from './quit-grace'
 import { quietWindows } from './quiet-windows'
+import { clearLinkedPrototypes, linkedPrototypesDir } from './results/linked-prototypes'
 import { startSchedules } from './schedules/app'
 import { startWindowsBackground } from './schedules/tray'
 import { registerAppSchemes } from './schemes'
@@ -272,6 +273,9 @@ function start(): void {
       } catch (error) {
         console.error('[archive] the automatic archive did not start', error)
       }
+      // The copies of Linked machines' prototypes the viewer showed (worfy-results ticket 13): none outlives the run of
+      // worfy that fetched it, not even after a crash. Before the first window, so no viewer is open yet; never throws.
+      void clearLinkedPrototypes(linkedPrototypesDir(dataRoot()))
       // Getting started (worfy-onboarding ticket 06): its state read before the first window, so a
       // new or an existing user is decided before the user can add a Project, and its steps marked
       // from the app's events from now on. Not a startup step: worfy runs without it.

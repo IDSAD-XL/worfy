@@ -204,7 +204,7 @@ export function assembleResults(facts: ResultFacts): Result[] {
   }
   for (const prototype of facts.prototypes) {
     results.push({
-      id: `prototype:${prototype.topic}/${prototype.file}`,
+      id: prototypeResultId(prototype.topic, prototype.file),
       kind: 'prototype',
       title: prototype.title?.trim() || prototype.file.replace(/\.html?$/iu, ''),
       at: iso(prototypeTime(prototype).at),
@@ -228,6 +228,9 @@ export function assembleResults(facts: ResultFacts): Result[] {
   return orderResults(results)
 }
 
+/** The id of the Result of prototype `file` of `topic`: what prototypeOf reads back, and `results.file` asks for. */
+export const prototypeResultId = (topic: string, file: string): string => `prototype:${topic}/${file}`
+
 /**
  * The topic and the file of a prototype Result, read off its id `prototype:<topic>/<file>` (a topic name holds no `/`):
  * what the window asks the prototype's picture by (worfy-results ticket 08). Null for any other Result.
@@ -237,11 +240,6 @@ export function prototypeOf(result: Pick<Result, 'id' | 'kind' | 'origin'>): { t
   const prefix = `prototype:${topic ?? ''}/`
   if (result.kind !== 'prototype' || topic === null || !result.id.startsWith(prefix) || result.id.length === prefix.length) return null
   return { topic, file: result.id.slice(prefix.length) }
-}
-
-/** The list as a window of a Linked machine gets it: every picture a placeholder (ADR-0120, point 6). */
-export function withoutImages(results: readonly Result[]): Result[] {
-  return results.map((result) => (result.image.status === 'none' && result.image.reason === 'story' ? result : { ...result, image: noImage('other-machine') }))
 }
 
 /** One tile of Results or Library: a Result with a picture, and how many more screenshots of its Ticket it stands for. */

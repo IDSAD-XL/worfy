@@ -15,9 +15,12 @@
 // The prototype viewer (worfy-results ticket 12, prototype-viewer.ts) serves a prototype opened inside worfy with the
 // same handler on a session of its own, under PROTOTYPE_VIEWER_CSP: the same page with `connect-src https:`. «Open in
 // the default program» does not come here: it opens the file in the default program (src/main/ipc/shell.ts).
+// A prototype of a Linked machine's Project (worfy-results ticket 13) has the machine label in its host and is served
+// by the viewer only, from the copy fetched into its cache (linked-prototypes.ts); the snapshot page never serves one.
 import { readFile, realpath, stat } from 'node:fs/promises'
 import * as nativePath from 'node:path'
 import type { CustomScheme } from 'electron'
+import { MACHINE_LABEL_PATTERN } from '../../shared/cards/bridge'
 import { isProductTopicName } from '../../shared/product/paths'
 import { isPrototypeFile } from '../../shared/results/rules'
 import { CARD_HEADERS } from '../cards/protocol'
@@ -85,32 +88,39 @@ function isPrototypeName(file: string): boolean {
   return isPrototypeFile(file) && !/[/\\\0]/u.test(file) && file !== '.' && file !== '..'
 }
 
-/** The address of the page of prototype `file` of `topic` of Project `projectId`; null when one of them cannot be in one. */
-export function prototypeUrl(projectId: string, topic: string, file: string): string | null {
+/**
+ * The address of the page of prototype `file` of `topic` of Project `projectId`; null when one of them cannot be in one.
+ * A prototype of a Linked machine's Project, which the viewer shows from its cache (worfy-results ticket 13), names that
+ * Machine by its label after the Project's — `prototypes-<project label>.<machine label>` — so it is never the page of
+ * a Project of this Machine at the same path, and never one the snapshot page serves.
+ */
+export function prototypeUrl(projectId: string, topic: string, file: string, machineLabel: string | null = null): string | null {
   const label = projectIdHash(projectId)
-  if (label === null || !isProductTopicName(topic) || !isPrototypeName(file)) return null
-  return `${PROTOTYPE_SCHEME}://${HOST_PREFIX}${label}/${encodeURIComponent(topic)}/${encodeURIComponent(file)}`
+  if (label === null || !isProductTopicName(topic) || !isPrototypeName(file) || (machineLabel !== null && !MACHINE_LABEL_PATTERN.test(machineLabel))) return null
+  const host = machineLabel === null ? `${HOST_PREFIX}${label}` : `${HOST_PREFIX}${label}.${machineLabel}`
+  return `${PROTOTYPE_SCHEME}://${host}/${encodeURIComponent(topic)}/${encodeURIComponent(file)}`
 }
 
-/** What a prototype address names: the Project by its label, the topic and the file. */
+/** What a prototype address names: the Project by its label, the Linked machine of that Project (null — this one), the topic and the file. */
 export interface PrototypeAddress {
   projectLabel: string
+  machineLabel: string | null
   topic: string
   file: string
 }
 
 /**
- * Splits a worfy-prototype:// address; null for any other address, a host that is not `prototypes-<project label>`, and
- * a path that is not exactly `/<topic>/<file>` of a topic name and a prototype file — so no `..`, no absolute path, no
- * deeper file and no other kind of file.
+ * Splits a worfy-prototype:// address; null for any other address, a host that is not `prototypes-<project label>` or
+ * `prototypes-<project label>.<machine label>`, and a path that is not exactly `/<topic>/<file>` of a topic name and a
+ * prototype file — so no `..`, no absolute path, no deeper file and no other kind of file.
  */
 export function parsePrototypeUrl(url: string): PrototypeAddress | null {
   if (!URL.canParse(url)) return null
   const parsed = new URL(url)
   if (parsed.protocol !== `${PROTOTYPE_SCHEME}:` || parsed.port !== '' || parsed.username !== '' || parsed.password !== '') return null
   if (!parsed.hostname.startsWith(HOST_PREFIX)) return null
-  const label = parsed.hostname.slice(HOST_PREFIX.length)
-  if (!isProjectIdHash(label)) return null
+  const [label = '', machineLabel = null, ...rest] = parsed.hostname.slice(HOST_PREFIX.length).split('.')
+  if (!isProjectIdHash(label) || rest.length > 0 || (machineLabel !== null && !MACHINE_LABEL_PATTERN.test(machineLabel))) return null
   const parts = parsed.pathname.split('/')
   if (parts.length !== 3 || parts[0] !== '') return null
   let topic: string
@@ -122,21 +132,30 @@ export function parsePrototypeUrl(url: string): PrototypeAddress | null {
     return null
   }
   if (!isProductTopicName(topic) || !isPrototypeName(file)) return null
-  return { projectLabel: label, topic, file }
+  return { projectLabel: label, machineLabel, topic, file }
 }
 
 /** The page the prototype handler serves now: the topic of the picture under way and its folder. */
 export interface SnapshotPrototypePage {
   projectLabel: string
+  /**
+   * The Linked machine whose prototype the page is, served from the viewer's cache (worfy-results ticket 13); absent or
+   * null — a prototype of this Machine. Only an address with the same machine label gets it.
+   */
+  machineLabel?: string | null
   topic: string
   /** The topic's folder in the Product Session folder of the Project (prototypeTopicFolder, src/main/product/topic.ts). */
   topicDir: string
 }
 
+/** Whether `address` is of the Project, the Machine and the topic of `page`. */
+const ofPage = (page: SnapshotPrototypePage, address: PrototypeAddress): boolean =>
+  address.projectLabel === page.projectLabel && address.machineLabel === (page.machineLabel ?? null) && address.topic === page.topic
+
 /** Whether the prototype page of `page` may go to `url`: only to a prototype of the same topic. */
 export function prototypeNavigationAllowed(page: SnapshotPrototypePage, url: string): boolean {
   const target = parsePrototypeUrl(url)
-  return target !== null && target.projectLabel === page.projectLabel && target.topic === page.topic
+  return target !== null && ofPage(page, target)
 }
 
 /** What resolvePrototypeFile asks of the system; replaced in tests. */
@@ -188,7 +207,7 @@ export function createPrototypeHandler(page: (address: PrototypeAddress) => Snap
     if (request.method !== 'GET' && request.method !== 'HEAD') return new Response('Method not allowed', { status: 405, headers: { ...base, Allow: 'GET, HEAD' } })
     const address = parsePrototypeUrl(request.url)
     const current = address === null ? null : page(address)
-    if (address === null || current === null || address.projectLabel !== current.projectLabel || address.topic !== current.topic) return plain(404, 'Not found')
+    if (address === null || current === null || !ofPage(current, address)) return plain(404, 'Not found')
     const file = await resolvePrototypeFile(current.topicDir, address.file, options)
     if (file === null) return plain(404, 'Not found')
     const headers = { ...base, 'Content-Type': 'text/html; charset=utf-8' }

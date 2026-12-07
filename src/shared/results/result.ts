@@ -32,7 +32,10 @@ export const NO_IMAGE_REASONS = [
   'story',
   /** the list does not know how to take the picture of this Card or prototype (no picture engine was given it): a drawn tile; */
   'not-taken',
-  /** the window is a Linked machine's: pictures stay on their own Machine (ADR-0120, point 6). */
+  /**
+   * the window is a Linked machine's, and the worfy of that Machine is older than worfy-results ticket 13: it sends no
+   * pictures to a Linked machine (ADR-0120, point 6, before its Amendment of 2026-12-06). This build never sends it.
+   */
   'other-machine',
 ] as const
 

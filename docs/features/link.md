@@ -338,6 +338,14 @@ looks. With Full access a card has Pause, and the Schedule then reads "Paused fr
 knows the pausing one by; it is resumed only on its own Machine. A scheduled run's notification that has a Session
 goes to the Linked machines as that Session's note.
 
+**Results.** Results and Library of a window on a Linked machine show the pictures of that Machine: a Card's and a
+prototype's picture, a screenshot, a clip's first frame ([Sessions](sessions.md), the Project panel). The window takes
+no picture itself. Its Machine asks the Machine of the Project with `results.file`, which names a Result and the part
+it wants, never a path; the Machine of the Project sends only the file that Result names, at Read only access too, and
+refuses a Project that is not its own. A prototype opens in the viewer: its file comes the same way into a copy in the
+data folder of the window's Machine, removed when the viewer closes and at the next start. Pin stays refused at any
+access. A Machine whose worfy does not know `results.file` yet leaves "Preview on the other Machine" on its tiles.
+
 #### Windows
 
 The row of a Machine without a connection gets a hint while Bonjour searches and the Machine has not answered the
@@ -429,7 +437,8 @@ The Tailscale CLI is looked for on the Path, then in the Tailscale folder under 
 
 **Limits on a connection.** The link protocol is version 3. One message on an established connection is at most 16
 MiB, and a call or an answer over that gets an error of its own and leaves the connection up. A pairing message is at
-most 64 KiB. A call waits 30 seconds for its answer. A Card file or a stored image goes in pieces of at most 4 MB.
+most 64 KiB. A call waits 30 seconds for its answer. A Card file, a stored image or a file of a Result goes in pieces of at most 4 MB; a file of a Result is
+at most 8 MB.
 Quitting waits at most 1.5 seconds for Bonjour's goodbye, which lets other worfy drop this one from their list at
 once.
 

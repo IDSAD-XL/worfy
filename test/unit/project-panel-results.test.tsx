@@ -18,7 +18,7 @@ import type { PipelineSnapshot } from '../../src/shared/ipc/pipeline'
 import type { Result } from '../../src/shared/results/result'
 import { defaultAppSettings } from '../../src/shared/settings/app-settings'
 import type { StoryFile } from '../../src/shared/stories/schema'
-import { pictureAtWidth, TILE_PICTURE_WIDTH } from '../../src/shared/images'
+import { pictureAtWidth, resultFileUrl, TILE_PICTURE_WIDTH } from '../../src/shared/images'
 import { evidenceFileAt } from '../../src/shared/workflow/evidence'
 import type { WorkflowModel } from '../../src/shared/workflow/types'
 import type { InWorkInput } from '../../src/renderer/project-panel/in-work'
@@ -49,6 +49,7 @@ const { useNavigation } = await import('../../src/renderer/session/navigation')
 const { acceptLayoutState } = await import('../../src/renderer/canvas/useLayout')
 const { useCanvasRequests } = await import('../../src/renderer/find/canvas-requests')
 const { useStoryView } = await import('../../src/renderer/stories/open')
+const { isToastShown } = await import('../../src/renderer/toast/toasts')
 
 // ── fixtures ────────────────────────────────────────────────────────────────────────────────
 
@@ -581,7 +582,47 @@ describe('Results: a row of In work and a Linked machine', () => {
     expect(picture().querySelector('img')!.getAttribute('src')).toBe(tile('worfy-memory/evidence/04-b.png'))
   })
 
-  it('a Linked machine’s window: «Preview on the other Machine» in place of every picture; a file says where it is', async () => {
+  // worfy-results ticket 13: the pictures, the screenshot, the clip and the prototype come from the Linked machine.
+  describe('a Linked machine whose worfy knows results.file', () => {
+    const MACHINE = '7a2d3b4c-5e6f-4a71-8b8c-0d1e2f3a4b5c'
+    const LABEL = '7a2d3b4c5e6f4a718b8c0d1e2f3a4b5c'
+    beforeEach(() => window.history.replaceState(null, '', `/?machine=${MACHINE}`))
+    afterEach(() => window.history.replaceState(null, '', '/'))
+    const actions = () => ({ openCardOnCanvas: vi.fn(() => true), openPrototype: vi.fn(), openStoryFile: vi.fn(), openSavedStory: vi.fn() })
+
+    it('its tiles show its files by their Result; a screenshot and a clip open over the window from there', () => {
+      const show = vi.fn()
+      const shot = screenshot('m/evidence/a.png', HOUR)
+      const run = clip('m/evidence/v.webm', 2 * HOUR)
+      render(<ResultsList projectId={PROJECT} results={[shot, run]} now={NOW} needYou={0} actions={actions()} elsewhere={{ elsewhere: true, show }} openDetail={vi.fn()} />)
+      expect(tiles()[0]!.querySelector('img')!.getAttribute('src')).toBe(resultFileUrl(PROJECT, shot.id, 'light', LABEL, COMMIT))
+      expect(tiles()[1]!.querySelector('video')!.getAttribute('src')).toBe(resultFileUrl(PROJECT, run.id, 'light', LABEL, COMMIT))
+      fireEvent.click(tiles()[0]!)
+      expect(screen.getByTestId('image-overlay-image').getAttribute('src')).toBe(resultFileUrl(PROJECT, shot.id, 'light', LABEL, COMMIT))
+      fireEvent.click(screen.getByTestId('image-overlay-close'))
+      fireEvent.click(tiles()[1]!)
+      expect(screen.getByTestId('clip-overlay-video').getAttribute('src')).toBe(resultFileUrl(PROJECT, run.id, 'light', LABEL, COMMIT))
+      expect(show).not.toHaveBeenCalled()
+    })
+
+    it('a prototype opens in this Machine’s viewer, fetched from that Machine; «Open in the default program» says the file is there', async () => {
+      const show = vi.fn()
+      const own = actions()
+      render(<ResultsList projectId={PROJECT} results={[prototype('board.html', HOUR)]} now={NOW} needYou={0} actions={own} elsewhere={{ elsewhere: true, show }} openDetail={vi.fn()} />)
+      fireEvent.click(tiles()[0]!)
+      await settle()
+      expect(asked.filter((each) => each.channel === 'results.prototype.open').map((each) => each.input)).toEqual([{ projectId: PROJECT, topic: 'panel', file: 'board.html', machine: MACHINE }])
+      expect(screen.getByTestId('prototype-viewer-page')).toBeTruthy()
+      fireEvent.click(screen.getByRole('button', { name: 'Open in the default program' }))
+      await settle()
+      expect(isToastShown('file-elsewhere')).toBe(true)
+      expect(own.openPrototype).not.toHaveBeenCalled()
+      expect(asked.filter((each) => each.channel === 'shell.openInEditor')).toEqual([])
+      expect(show).not.toHaveBeenCalled()
+    })
+  })
+
+  it('a Linked machine whose worfy sends no pictures: «Preview on the other Machine» in place of every picture; a file says where it is', async () => {
     const show = vi.fn()
     const actions = { openCardOnCanvas: vi.fn(() => true), openPrototype: vi.fn(), openStoryFile: vi.fn(), openSavedStory: vi.fn() }
     const results = [screenshot('m/evidence/a.png', HOUR, { machine: 'other' }), clip('m/evidence/v.webm', 2 * HOUR, 'other'), card('c1', 3 * HOUR, { machine: 'other' }), prototype('board.html', 4 * HOUR, 'other')]

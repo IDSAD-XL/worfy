@@ -32,7 +32,12 @@
 // - `card-pictures-<project label>` — the pictures of a Project's Cards (worfy-results ticket 07; ADR-0121),
 //   `<Project data folder>/card-pictures/`, named `<card id>.<stamp>.<light|dark>.png` (cardPictureName); the pictures
 //   of its prototypes lie there too, under the key of each (PROTOTYPE_PICTURE_KEY_PATTERN; ticket 08). Only this
-//   Machine's window gets them (src/main/images/stores.ts): a Linked machine's window shows a placeholder.
+//   Machine's window gets them from this store (src/main/images/stores.ts); a Linked machine's window asks for them
+//   as files of a Result, below.
+// - `results.<machine label>` — the files of the Results of a Project of a Linked machine (worfy-results ticket 13;
+//   ADR-0120, Amendment of 2026-12-06): a Card's or a prototype's picture, an Evidence screenshot or clip. Only with a
+//   machine label: main asks that Machine for the file with `results.file` (src/shared/ipc/results.ts) by the Project's
+//   id, the Result's id and the part — never a path — and that Machine finds the file in its own list (resultFileUrl).
 // A new store is a new store name and a new entry of the store locator in src/main/index.ts.
 import { imageFileName, type ImageMediaType } from './agent/attachments'
 import { MACHINE_LABEL_PATTERN } from './cards/bridge'
@@ -168,6 +173,33 @@ export function cardPicturesStore(projectId: string): string | null {
 export function cardPictureUrl(projectId: string, name: string): string | null {
   const store = cardPicturesStore(projectId)
   return store === null ? null : `${IMAGE_SCHEME}://${imageHost({ store, machineLabel: null })}/${encodeURIComponent(name)}`
+}
+
+/** The store of the files of a Linked machine's Results (worfy-results ticket 13): always with a machine label. */
+export const RESULT_FILES_STORE = 'results'
+
+/**
+ * The parts of a Result a Linked machine's window asks for (`results.file`): its picture in the light or the dark theme
+ * — a Card's or a prototype's picture of that theme, an Evidence file (`light`) and its dark shot (`dark`) — or the
+ * `.html` of a prototype (`prototype`), which the prototype viewer shows and worfy-image:// never serves.
+ */
+export const RESULT_FILE_PARTS = ['light', 'dark', 'prototype'] as const
+export type ResultFilePart = (typeof RESULT_FILE_PARTS)[number]
+
+/** The query parameters of a Result file's address: the Project's id, the part, and the version the window shows. */
+export const RESULT_PROJECT_PARAM = 'project'
+export const RESULT_PART_PARAM = 'part'
+/** Not read by main: a picture taken again, or another commit, is another address, so the window loads it anew. */
+export const RESULT_KEY_PARAM = 'key'
+
+/**
+ * The address of the picture `part` of Result `resultId` of Project `projectId` on the Linked machine `machineLabel`
+ * names: `worfy-image://results.<machine label>/<result id>?project=<id>&part=<theme>&key=<version>`. `key` names the
+ * version the window shows — a picture's file name, an Evidence file's commit or time — so a new version is a new address.
+ */
+export function resultFileUrl(projectId: string, resultId: string, part: PictureTheme, machineLabel: string, key: string): string {
+  const query = new URLSearchParams({ [RESULT_PROJECT_PARAM]: projectId, [RESULT_PART_PARAM]: part, [RESULT_KEY_PARAM]: key })
+  return `${IMAGE_SCHEME}://${imageHost({ store: RESULT_FILES_STORE, machineLabel })}/${encodeURIComponent(resultId)}?${query.toString()}`
 }
 
 // A tile of a Result shows its picture about 200 px wide (worfy-polish ticket 225): it asks for a copy no wider than

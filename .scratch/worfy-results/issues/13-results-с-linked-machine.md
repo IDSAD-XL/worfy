@@ -1,7 +1,8 @@
 # 13: Results с картинками в окне Linked machine
 
 Type: task
-Status: open
+Status: claimed 2026-12-07T13:37Z
+Branch: worfy-results/13
 Blocked by: 08, 12
 Source: владелец 2026-12-06, скриншот Results в Work panel; [ADR-0120](../../../docs/adr/0120-results-and-library.md),
 Amendment 2026-12-06 (решение владельца) — пункт 6 и раздел «Considered Options» («На Linked machine — картинки с

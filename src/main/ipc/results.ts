@@ -1,29 +1,42 @@
 // Handlers of the `results` domain (src/shared/ipc/results.ts, worfy-results ticket 03): the list of a Project's Results
 // from the app's one hub (src/main/results/hub.ts) over the app's sources (src/main/results/sources.ts) — its Card store,
 // its Canvas, its workflow hub and git. A window subscribes to a Project's list with `results.get` and stays subscribed
-// until `results.close` or until it is gone; a Linked machine's client the same way. A call through a Link gets the
-// list with a placeholder for every picture, in the answer and in every event after it (ADR-0120, point 6); the
-// pictures stay on their own Machine. The pictures of the Cards and of the prototypes (tickets 07 and 08,
-// src/main/results/card-pictures.ts) are taken for a window of this Machine only, while it is on screen:
-// `results.picture.start` and `results.picture.wait`.
+// until `results.close` or until it is gone; a Linked machine's client the same way, and it gets the same list, its
+// pictures too (ADR-0120, Amendment of 2026-12-06; worfy-results ticket 13): their files, and a prototype's page, it
+// asks for with `results.file`, by the Result's id (src/main/results/result-files.ts). The pictures of the Cards and of
+// the prototypes (tickets 07 and 08, src/main/results/card-pictures.ts) are taken for a window of this Machine only,
+// while it is on screen: `results.picture.start` and `results.picture.wait`.
 import { BrowserWindow, nativeTheme, session, type WebContents } from 'electron'
 import { CARD_KIND } from '../../shared/canvas/tools'
 import { failedSnapshot, workflowSnapshot } from '../../shared/cards/bridge'
-import { resultsChanged, resultsClose, resultsGet, resultsPictureStart, resultsPictureWait, resultsPrototypeClose, resultsPrototypeEscape, resultsPrototypeOpen } from '../../shared/ipc/results'
-import type { Result } from '../../shared/results/result'
-import { withoutImages } from '../../shared/results/rules'
+import { cardPicturesStore, evidenceImagesStore } from '../../shared/images'
+import {
+  resultsChanged,
+  resultsClose,
+  resultsFile,
+  resultsGet,
+  resultsPictureStart,
+  resultsPictureWait,
+  resultsPrototypeClose,
+  resultsPrototypeEscape,
+  resultsPrototypeOpen,
+} from '../../shared/ipc/results'
 import { SNAPSHOT_PARTITION, VIEWER_PARTITION } from '../browser/attach-policy'
 import { cardDataStore, onCardDataSet } from '../cards/data'
 import { cardStore } from '../cards/store'
 import { ClientHolders, clientOf } from '../clients'
+import { appImageStore } from '../images/stores'
 import { layoutStore } from '../layout/store'
-import { isRemoteCall } from '../link/caller'
+import { appLinkFiles } from '../link/file-chunks'
 import { prototypeTopicFolder } from '../product/topic'
 import { projectStore } from '../projects/store'
 import { CardPictures, installCardPictures } from '../results/card-pictures'
 import { ResultsHub } from '../results/hub'
+import { fetchLinkedPrototype, linkedPrototypesDir } from '../results/linked-prototypes'
 import { installPrototypeViewers, PrototypeViewers } from '../results/prototype-viewer'
+import { readResultFileChunk, type ResultFileRequest } from '../results/result-files'
 import { newestChange, ResultSources } from '../results/sources'
+import { dataRoot } from '../storage/paths'
 import { projectLayouts } from '../workflow/folder'
 import { workflowHub } from './workflow'
 import { defineHandler, emit, type HandlerModule } from './index'
@@ -37,13 +50,15 @@ function windowShown(sender: WebContents): boolean {
 /**
  * The handlers over a hub and the Card pictures; tests pass their own. The pictures are asked only by a window of this
  * Machine (the channels are `local`), and only while it is on screen (`shown`). So is the prototype viewer (ticket 12):
- * a window opens and closes the one viewer it holds.
+ * a window opens and closes the viewers it holds, a Linked machine's prototype too (ticket 13). `files` reads a file
+ * of a Result for a Linked machine's window (`results.file`, ticket 13).
  */
 export function resultsHandlers(
   hub: () => Pick<ResultsHub, 'subscribe' | 'unsubscribe' | 'drop'>,
   pictures: () => Pick<CardPictures, 'start' | 'wait'> = appCardPictures,
   shown: (sender: WebContents) => boolean = windowShown,
   viewers: () => Pick<PrototypeViewers, 'show' | 'close'> = appPrototypeViewers,
+  files: (request: ResultFileRequest) => ReturnType<typeof readResultFileChunk> = appResultFile,
 ): HandlerModule {
   /** The client holding each id leaves every list when it is destroyed or another client takes its id. */
   const holders = new ClientHolders((id) => hub().drop(id))
@@ -52,12 +67,12 @@ export function resultsHandlers(
       const client = clientOf(event)
       if (client === undefined) throw new Error('results.get: the call came from no client')
       if (!holders.hold(client)) throw new Error('results.get: the client is gone')
-      const shown = isRemoteCall(event) ? withoutImages : (results: Result[]) => results
       const results = await hub().subscribe(projectId, client.id, (next) => {
-        if (!client.isDestroyed()) emit(client, resultsChanged, { projectId, results: shown(next) })
+        if (!client.isDestroyed()) emit(client, resultsChanged, { projectId, results: next })
       })
-      return { projectId, results: shown(results) }
+      return { projectId, results }
     }),
+    defineHandler(resultsFile, (request) => files(request)),
     defineHandler(resultsClose, ({ projectId }, { event }) => {
       const client = clientOf(event)
       return { closed: client === undefined ? false : hub().unsubscribe(projectId, client.id) }
@@ -80,6 +95,7 @@ export function appPrototypeViewers(): PrototypeViewers {
       theme: () => (nativeTheme.shouldUseDarkColors ? 'dark' : 'light'),
       onThemeChange: (listener) => nativeTheme.on('updated', listener),
       escape: (host, token) => emit(host, resultsPrototypeEscape, { token }),
+      linked: { fetch: (machine, request) => fetchLinkedPrototype(appLinkFiles, machine, request), cacheDir: () => linkedPrototypesDir(dataRoot()) },
     })
     installPrototypeViewers(viewers)
   }
@@ -133,6 +149,26 @@ export function appResults(): ResultsHub {
     }),
   )
   return shared
+}
+
+/** A file of a Result of a Project of this Machine, for a Linked machine's window (`results.file`, result-files.ts). */
+export function appResultFile(request: ResultFileRequest): ReturnType<typeof readResultFileChunk> {
+  return readResultFileChunk(
+    {
+      hasProject: (projectId) => projectStore().list().some((project) => project.id === projectId),
+      result: (projectId, resultId) => appResults().find(projectId, resultId),
+      cardPictures: async (projectId) => {
+        const store = cardPicturesStore(projectId)
+        return store === null ? null : appImageStore(store)
+      },
+      evidence: async (projectId) => {
+        const store = evidenceImagesStore(projectId)
+        return store === null ? null : appImageStore(store)
+      },
+      prototypeTopic: async (projectId, topic) => prototypeTopicFolder(await projectLayouts().get(projectStore().get(projectId).path), topic),
+    },
+    request,
+  )
 }
 
 export default resultsHandlers(appResults) satisfies HandlerModule
