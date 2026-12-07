@@ -159,8 +159,18 @@ Amendment 2026-12-06 (решение владельца) — прототип о
 запись второго — второй оставался пустым. Выбран ключ по token-у: у каждого просмотрщика своя запись, `close`
 удаляет только свой token, поздний `show` создаёт свою запись и чужую не трогает. Guest теперь берёт тот просмотрщик,
 чей `<webview>` main пустил последним (`attaching(id окна, адрес)` в `installWebPolicy`). e2e вместо паузы 1,5 с ждёт
-события `will-navigate` guest-а в main с отказом. Test-ов в `prototype-viewer.test.ts` теперь 12: «два просмотрщика
+события перехода guest-а в main с отказом (раунд 3 поправил, какого). Test-ов в `prototype-viewer.test.ts` теперь 12: «два просмотрщика
 в одном окне» и «поздний `show` не заменяет более новый»; в `web-policy.test.ts` — проверка вызова `attaching`.
 Mutant-ы, все красные: `show` удаляет другие просмотрщики окна (поведение раунда 1); `close` удаляет все просмотрщики
 окна; `installWebPolicy` без `attaching`. Необязательное (e2e `window.open` и загрузка не ловят правила main, их
 раньше останавливает CSP sandbox-а) оставлено как было.
+
+Раунд 3 (CI красный: macos-e2e и windows-e2e, ожидание события `will-navigate` в e2e не дождалось 5 с). Причина —
+порядок событий Electron 44 (`shell/browser/electron_navigation_throttle.cc`, `WillStartRequest`): сначала
+`will-frame-navigate`, и только если никто его не отменил — `will-navigate`. Main отменяет переход уже на
+`will-frame-navigate`, поэтому `will-navigate` не приходит никогда — ни main, ни test-у; страница при этом остаётся на
+своём адресе (в раунде 1 это и проверялось). e2e теперь слушает `will-frame-navigate` главного frame-а guest-а после
+main и ждёт запись `{ url: 'https://example.com/', refused: true }`; затем — адрес прототипа и тот же документ. Это
+событие приходит на каждую попытку, так что без правила main запись будет `refused: false` и test упадёт. Слушатель
+`will-navigate` в `guestCreated` оставлен: он нужен, если Electron поменяет порядок, и его ловит contract test.
+Локально e2e не запускался — только в CI.

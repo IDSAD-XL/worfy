@@ -66,7 +66,7 @@ interface Watch {
   downloads: number
   requests: string[]
   asked: string[]
-  /** Each navigation the viewer's page asked for, and whether main's own listener, which runs first, refused it. */
+  /** Each navigation of its main frame the viewer's page asked for, and whether main's own listener, which runs first, refused it. */
   navigations: { url: string; refused: boolean }[]
 }
 
@@ -84,11 +84,13 @@ async function start(): Promise<LaunchedApp> {
       watch.windows += 1
     })
     const viewer = session.fromPartition(partition)
-    // Added after main's own web-contents-created listener (installWebPolicy), so main's will-navigate rule runs first.
+    // Added after main's own web-contents-created listener (installWebPolicy), so main's rule runs first. Electron
+    // emits will-frame-navigate first and will-navigate only when no listener refused it
+    // (shell/browser/electron_navigation_throttle.cc): main refuses on will-frame-navigate, so that is the event to see.
     app.on('web-contents-created', (_event, contents) => {
       if (contents.session !== viewer) return
-      contents.on('will-navigate', (details) => {
-        watch.navigations.push({ url: details.url, refused: details.defaultPrevented })
+      contents.on('will-frame-navigate', (details) => {
+        if (details.isMainFrame) watch.navigations.push({ url: details.url, refused: details.defaultPrevented })
       })
     })
     viewer.on('will-download', () => {
