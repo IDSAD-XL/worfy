@@ -38,7 +38,9 @@ function ResultTileButton({ projectId, tile, now, onOpen }: { projectId: string;
   const { result, more } = tile
   return (
     <button type="button" className="w-hover-block w-hover-block--flush w-results__tile" aria-label={tileLabel(tile, now)} title={result.title} data-testid="result-tile" data-result={result.id} data-kind={result.kind} onClick={onOpen}>
-      <span className="w-results__frame">
+      {/* The picture, the drawn tile's title and «+N» are in the name already (tileLabel): hidden, so the text a screen
+          reader is told the tile shows is the caption alone, which the name starts with. */}
+      <span className="w-results__frame" aria-hidden="true">
         <ResultPicture key={pictureKey(result)} projectId={projectId} result={result} />
         {more === 0 ? null : (
           <span className="w-results__more" data-testid="result-more">
@@ -47,9 +49,11 @@ function ResultTileButton({ projectId, tile, now, onOpen }: { projectId: string;
         )}
       </span>
       <span className="w-results__caption">
-        <span className="w-results__title">{result.title}</span>
+        {/* The space is for the tile's text, not its look (a flex box draws none): without it the title and the kind
+            run on in the text a screen reader is told the tile shows — «ThemedCard» — and the name does not hold it. */}
+        <span className="w-results__title">{result.title}</span>{' '}
         <span className="w-results__meta">
-          {KIND_LABELS[result.kind]} · <time dateTime={result.at}>{resultAge(result.at, now)}</time>
+          {KIND_LABELS[result.kind]} <span aria-hidden="true">·</span> <time dateTime={result.at}>{resultAge(result.at, now)}</time>
         </span>
       </span>
     </button>

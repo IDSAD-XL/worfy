@@ -22,6 +22,7 @@ import { pictureAtWidth, TILE_PICTURE_WIDTH } from '../../src/shared/images'
 import { evidenceFileAt } from '../../src/shared/workflow/evidence'
 import type { WorkflowModel } from '../../src/shared/workflow/types'
 import type { InWorkInput } from '../../src/renderer/project-panel/in-work'
+import { nameHoldsVisibleText } from './accessible-name'
 
 const state = vi.hoisted(() => ({ input: null as unknown as InWorkInput }))
 
@@ -224,10 +225,10 @@ describe('Results: which tiles', () => {
     expect(shownTiles(results, NOW, 'grid').map((tile) => tile.result.id)).toEqual(['card:c1', 'screenshot:m/evidence/a.png'])
   })
 
-  it('a screen reader hears the kind, the title and the time, and the screenshots a tile stands for', () => {
-    expect(tileLabel({ result: card('c1', 3 * HOUR), more: 0 }, NOW)).toBe('Card, Board c1, 3 h ago')
-    expect(tileLabel({ result: screenshot('m/evidence/a.png', 5 * 60_000), more: 5 }, NOW)).toBe('Screenshot, The hub of Asks, 5 min ago, 5 more screenshots')
-    expect(tileLabel({ result: clip('m/evidence/v.webm', 2 * DAY), more: 0 }, NOW)).toBe('Clip, Typing while the picture is taken, 2 d ago')
+  it('a screen reader hears the title, the kind and the time, and the screenshots a tile stands for', () => {
+    expect(tileLabel({ result: card('c1', 3 * HOUR), more: 0 }, NOW)).toBe('Board c1, Card, 3 h ago')
+    expect(tileLabel({ result: screenshot('m/evidence/a.png', 5 * 60_000), more: 5 }, NOW)).toBe('The hub of Asks, Screenshot, 5 min ago, 5 more screenshots')
+    expect(tileLabel({ result: clip('m/evidence/v.webm', 2 * DAY), more: 0 }, NOW)).toBe('Typing while the picture is taken, Clip, 2 d ago')
   })
 
   it('the picture of a Ticket in In work: its newest Result with an Evidence picture, none for a drawn Card or a Linked machine', () => {
@@ -351,10 +352,20 @@ describe('Results in the Project panel', () => {
     expect(tiles()).toEqual([])
   })
 
-  it('the tiles are buttons in the order of Tab, each named by its kind, title and time', async () => {
+  it('a tile’s name holds the text it shows, in that order — with a picture, drawn, with «+N», from another Machine (axe: label-content-name-mismatch)', async () => {
+    const stamp = '0123456789abcdef'
+    const pictured: Result = { ...card('c2', 30 * 60_000), image: { status: 'picture', stamp, light: `c2.${stamp}.light.png`, dark: null, gaveUp: false } }
+    const several = [screenshot('m/evidence/a.png', HOUR), screenshot('m/evidence/b.png', 2 * HOUR)]
+    await mount([pictured, card('c1', 3 * HOUR), ...several, screenshot('m/evidence/z.png', 4 * HOUR, { ticket: 9, machine: 'other' })])
+    expect(tiles()).toHaveLength(4)
+    for (const tile of tiles()) expect(nameHoldsVisibleText(tile), tile.getAttribute('data-result')!).toMatchObject({ holds: true })
+    expect(tiles()[1]!.getAttribute('aria-label')).toBe('Board c1, Card, 3 h ago')
+  })
+
+  it('the tiles are buttons in the order of Tab, each named by its title, kind and time', async () => {
     await mount([card('c1', 3 * HOUR), screenshot('m/evidence/a.png', 5 * HOUR)])
     const buttons = within(screen.getByTestId('results-tiles')).getAllByRole('button')
-    expect(buttons.map((button) => button.getAttribute('aria-label'))).toEqual(['Card, Board c1, 3 h ago', 'Screenshot, The hub of Asks, 5 h ago'])
+    expect(buttons.map((button) => button.getAttribute('aria-label'))).toEqual(['Board c1, Card, 3 h ago', 'The hub of Asks, Screenshot, 5 h ago'])
     for (const button of buttons) expect(button.tabIndex).toBe(0)
     expect(buttons[0]!.querySelector('time')!.getAttribute('dateTime')).toBe(at(3 * HOUR))
   })
@@ -410,7 +421,8 @@ describe('Results: opening each kind', () => {
   })
 
   it('a screenshot opens over the window, in worfy’s theme', async () => {
-    const dark = vi.fn(() => ({ matches: true }))
+    // A whole MediaQueryList as far as the panel reads it: a Card's tile follows the theme's changes too.
+    const dark = vi.fn(() => ({ matches: true, addEventListener: () => undefined, removeEventListener: () => undefined }))
     vi.stubGlobal('matchMedia', dark)
     await mount([screenshot('m/evidence/a-light.png', HOUR, { darkPath: 'm/evidence/a-dark.png' })])
     fireEvent.click(tiles()[0]!)

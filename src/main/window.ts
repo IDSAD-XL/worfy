@@ -3,10 +3,11 @@ import { join } from 'node:path'
 import { app, BrowserWindow, nativeTheme, screen, session, type HandlerDetails, type Session, type WebContents, type WindowOpenHandlerResponse } from 'electron'
 import { browserOpenRequest } from '../shared/ipc/browser'
 import { MIN_SIZE, boundsOffPoint, initialBounds, parseWindowState, serializeWindowState, sizeOnlyChange, type Rect } from '../shared/window/bounds'
-import { webviewAttachRefusal } from './browser/attach-policy'
+import { SNAPSHOT_PARTITION, snapshotAttachRefusal, webviewAttachRefusal } from './browser/attach-policy'
 import { allowFrameNavigation } from './cards/protocol'
 import { emit } from './ipc/index'
 import { quietWindows } from './quiet-windows'
+import { installedCardPictures } from './results/card-pictures'
 import { followInterfaceScale, interfaceScale } from './settings/interface-scale'
 import { isSignInContents, markSignInWindow } from './sign-in-windows'
 import { reportStartupFailure } from './startup-failure'
@@ -366,11 +367,28 @@ export function allowSignInNavigation(contents: WebContents): void {
  * the request is not the page's own (browserWindowOpenHandler). It gets no permission: the
  * session of its partition is guarded when the <webview> is allowed to attach, before the page
  * exists, and the session of any guest again when the guest is created.
+ *
+ * The page a Card's picture is taken from (ADR-0121) is the other <webview>: it attaches on the
+ * snapshot partition only with the address of the picture under way (snapshotAttachRefusal), with
+ * dialogs off, and its guest is guarded by the picture engine (results/card-pictures.ts) — not by
+ * the Browser rules, the CDP control or the Open bar: it is not a Browser.
  * Runs once, after the app is ready, before the first window.
  */
 export function installWebPolicy(isAppUrl: (url: string) => boolean, browserPartitions: () => readonly string[] = () => []): void {
   app.on('web-contents-created', (_event, contents) => {
     contents.on('will-attach-webview', (event, webPreferences, params) => {
+      if (webPreferences.partition === SNAPSHOT_PARTITION) {
+        // The page of a Card's picture (ADR-0121): only the one main waits for, with the walls of a Browser's page and
+        // no dialogs.
+        const refusal = snapshotAttachRefusal({ webPreferences, params }, installedCardPictures()?.expectedSrc() ?? null)
+        if (refusal === null) {
+          webPreferences.disableDialogs = true
+          return
+        }
+        console.warn(`[worfy] a snapshot <webview> was not attached: ${refusal}`)
+        event.preventDefault()
+        return
+      }
       const refusal = webviewAttachRefusal({ webPreferences, params }, browserPartitions())
       if (refusal === null) {
         // The policy has checked the partition: one of browserPartitions(), never the app's own.
@@ -381,6 +399,11 @@ export function installWebPolicy(isAppUrl: (url: string) => boolean, browserPart
       event.preventDefault()
     })
     if (contents.getType() === 'webview') {
+      // A Card's snapshot page is no Browser: its own rules (src/main/results/card-pictures.ts), no Open bar, no CDP.
+      if (contents.session === session.fromPartition(SNAPSHOT_PARTITION)) {
+        if (installedCardPictures()?.guestCreated(contents) !== true) contents.forcefullyCrashRenderer()
+        return
+      }
       guardBrowserSession(contents.session)
       contents.setWindowOpenHandler(browserWindowOpenHandler(contents, (url) => offerToHost(contents, url)))
       return

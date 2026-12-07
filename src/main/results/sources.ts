@@ -21,7 +21,11 @@
 // - Stories made by the button: stories.json of the Project's data folder (src/main/stories/store.ts), read again only
 //   after a story was kept there (onStorySaved).
 //
-// Nothing here writes: files are listed and read, git only reads.
+// - The pictures of the Cards (worfy-results ticket 07, card-pictures.ts): the version each must show — its files and
+//   its data — and the files kept of it. A Card's data written and a picture kept or given up are events.
+//
+// Nothing here writes: files are listed and read, git only reads. The one exception is card-pictures.ts, asked for the
+// pictures: those of a Card no longer in the list go with it, from worfy's own data folder (ADR-0005).
 import { lstat, readdir, readFile, realpath } from 'node:fs/promises'
 import * as nativePath from 'node:path'
 import type { CardInfo } from '../../shared/ipc/cards'
@@ -38,6 +42,7 @@ import { onStorySaved as appOnStorySaved, readSavedStories } from '../stories/st
 import type { ProjectLayout } from '../workflow/folder'
 import { onMainRefMoved, resolveSource, runGit, type MainRef, type RefGitRunner } from '../workflow/main-ref'
 import type { WorkflowSubscriber } from '../workflow/watch'
+import type { CardPictures } from './card-pictures'
 import type { ResultsSources } from './hub'
 import { readCommitTimes, type CommitTimes } from './times'
 
@@ -84,6 +89,10 @@ export interface ResultsParts {
   topicsPollMs?: number
   onMainMoved?: (listener: (root: string) => void) => () => void
   onStorySaved?: (listener: (projectDataDir: string) => void) => () => void
+  /** The pictures of the Cards (card-pictures.ts); without it a Card's tile stays drawn. */
+  pictures?: Pick<CardPictures, 'images' | 'dataChangedAt' | 'onChange'>
+  /** Each Card's data written (onCardDataSet of src/main/cards/data.ts): its picture is taken again. */
+  onCardDataSet?: (listener: (projectId: string, cardId: string) => void) => () => void
   paths?: PathRules
   links?: LinkFs
 }
@@ -231,6 +240,12 @@ export class ResultSources implements ResultsSources {
         this.saved.delete(project.dataDir)
         changed()
       }),
+      this.parts.pictures?.onChange((pictured) => {
+        if (pictured === projectId) changed()
+      }) ?? (() => undefined),
+      this.parts.onCardDataSet?.((dataOf) => {
+        if (dataOf === projectId) changed()
+      }) ?? (() => undefined),
       () => clearInterval(timer),
       () => void opened.then((open) => (open ? this.parts.workflow.close(project.root, subscriber.id) : false)).catch(() => undefined),
     ]
@@ -255,13 +270,23 @@ export class ResultSources implements ResultsSources {
   private async cards(projectId: string): Promise<CardFact[]> {
     const infos = (await this.parts.cards.list(projectId)).filter((info) => info.exists)
     const nodes = this.parts.nodes(projectId)
-    const facts = await Promise.all(
-      infos.map(async (info): Promise<CardFact | null> => {
-        const changedAt = await newestChange(this.parts.cards.cardDir(projectId, info.cardId), this.paths)
-        return changedAt === null ? null : { cardId: info.cardId, title: info.title, changedAt, ...cardNodeFacts(nodes, info.cardId) }
-      }),
-    )
-    return facts.filter((fact) => fact !== null)
+    const facts = (
+      await Promise.all(
+        infos.map(async (info): Promise<CardFact | null> => {
+          const changedAt = await newestChange(this.parts.cards.cardDir(projectId, info.cardId), this.paths)
+          return changedAt === null ? null : { cardId: info.cardId, title: info.title, changedAt, ...cardNodeFacts(nodes, info.cardId) }
+        }),
+      )
+    ).filter((fact) => fact !== null)
+    const pictures = this.parts.pictures
+    if (pictures === undefined) return facts
+    // The version of each Card a picture must show: its files and its data (card-pictures.ts).
+    const versions = await Promise.all(facts.map(async (fact) => ({ cardId: fact.cardId, changedAt: fact.changedAt, dataChangedAt: await pictures.dataChangedAt(projectId, fact.cardId) })))
+    const images = await pictures.images(projectId, versions)
+    return facts.map((fact) => {
+      const picture = images.get(fact.cardId)
+      return picture === undefined ? fact : { ...fact, picture }
+    })
   }
 
   /** The Product Session folder of the layout and the folders a walk to it may start from; null when there is none to read. */

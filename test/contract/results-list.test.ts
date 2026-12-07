@@ -76,6 +76,8 @@ let dataDir: string
 let handlers: Map<string, Listener>
 let hub: import('../../src/main/results/hub').ResultsHub
 let cards: import('../../src/main/cards/store').CardStore
+let cardData: import('../../src/main/cards/data').CardDataStore
+let pictures: import('../../src/main/results/card-pictures').CardPictures
 let model: WorkflowModel
 /** The workflow hub's subscribers of the list, by root. */
 let following: Map<string, Set<string | number>>
@@ -197,6 +199,22 @@ beforeEach(async () => {
   layoutAsked = 0
   layoutOf = (at) => ({ ...fullLayout(at), finish: 'pr-green-ci' })
   cards = new CardStore({ dataDirOf: () => dataDir, projectIds: () => [PROJECT], delayMs: 20 })
+  const { CardPictures } = await import('../../src/main/results/card-pictures')
+  const data = await import('../../src/main/cards/data')
+  cardData = new data.CardDataStore(() => dataDir)
+  const sources = await import('../../src/main/results/sources')
+  // The pictures of the Cards (ticket 07): the real module over this data folder; the snapshot session is not asked here.
+  pictures = new CardPictures({
+    folders: () => ({ dataDir, cardsDir: join(dataDir, 'cards') }),
+    nodeSize: () => null,
+    cardData: () => null,
+    workflow: () => Promise.resolve(null),
+    changedAt: (_projectId, cardId) => sources.newestChange(join(dataDir, 'cards', cardId)),
+    theme: () => 'light',
+    session: () => {
+      throw new Error('no snapshot session in this test')
+    },
+  })
   const node = { id: 'c1', kind: 'card', x: 0, y: 0, data: { lastEditor: 'session-1', links: [{ epic: 'e', num: 3 }] } } as unknown as LayoutNode
   hub = new ResultsHub(
     new ResultSources({
@@ -223,6 +241,8 @@ beforeEach(async () => {
         model: () => Promise.resolve(model),
       },
       topicsPollMs: 50,
+      pictures,
+      onCardDataSet: data.onCardDataSet,
     }),
     { gapMs: 150, now: () => Date.now() },
   )
@@ -453,6 +473,38 @@ describe('results.changed: the events of the sources', () => {
     mainRefMoved(root)
     await settle(400)
     expect(first.sent).toHaveLength(1)
+  })
+})
+
+describe('the picture of a Card in the list (ticket 07)', () => {
+  it('a Card comes with the version its picture must show and none taken yet; a Linked machine’s window sees a placeholder', async () => {
+    const image = byId(await list(makeWindow(1)), 'card:c1')!.image
+    expect(image).toMatchObject({ status: 'picture', light: null, dark: null, gaveUp: false })
+    expect(byId(await list(makeWindow('link:machine-b/1')), 'card:c1')!.image).toEqual({ status: 'none', reason: 'other-machine' })
+  })
+
+  it('the Card’s data written: the Card comes with a new version, to take its picture again', async () => {
+    const window = makeWindow(1)
+    const before = byId(await list(window), 'card:c1')!.image
+    await settle(30)
+    cardData.set(PROJECT, 'c1', { n: 2 })
+    await vi.waitFor(
+      () => {
+        const image = byId(lastOf(window), 'card:c1')?.image
+        expect(image?.status === 'picture' && before.status === 'picture' ? image.stamp !== before.stamp : false).toBe(true)
+      },
+      { timeout: ms(3000), interval: 20 },
+    )
+  })
+
+  it('a picture kept: the list says so, with its file for the theme it was taken in', async () => {
+    const window = makeWindow(1)
+    const before = byId(await list(window), 'card:c1')!.image
+    if (before.status !== 'picture') throw new Error(before.status)
+    write(join(dataDir, 'card-pictures', `c1.${before.stamp}.light.png`), PNG)
+    // What main does once it kept a picture: it tells the list.
+    ;(pictures as unknown as { listeners: Set<(projectId: string) => void> }).listeners.forEach((listener) => listener(PROJECT))
+    await vi.waitFor(() => expect(byId(lastOf(window), 'card:c1')?.image).toEqual({ ...before, light: `c1.${before.stamp}.light.png` }), { timeout: ms(3000), interval: 20 })
   })
 })
 

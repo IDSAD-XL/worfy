@@ -284,6 +284,14 @@ describe('the window of a Linked machine', () => {
       ['card', { status: 'none', reason: 'other-machine' }],
     ])
   })
+
+  it('a Card’s picture (ticket 07) is a placeholder there too, its file names not sent', () => {
+    const picture = { status: 'picture', stamp: '0123456789abcdef', light: 'c.0123456789abcdef.light.png', dark: null, gaveUp: false } as const
+    const results = assembleResults({ ...NONE, cards: [{ cardId: 'c', title: null, changedAt: 1, session: null, link: null, picture }] })
+    expect(results[0]!.image).toEqual(picture)
+    expect(withoutImages(results)[0]!.image).toEqual({ status: 'none', reason: 'other-machine' })
+    expect(JSON.stringify(withoutImages(results))).not.toContain('light.png')
+  })
 })
 
 describe('the hub reads a Project at most once a second (src/main/results/hub.ts)', () => {

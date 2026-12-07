@@ -18,6 +18,7 @@ import { ResultsList } from '../../src/renderer/project-panel/Results'
 import { useResultLists } from '../../src/renderer/project-panel/results-store'
 import { CLIP_IDLE_DEADLINE_MS, LibraryHost, LibraryView, MOUNT_PER_FRAME } from '../../src/renderer/results/Library'
 import { closeLibrary, openLibrary, useLibrary } from '../../src/renderer/results/library-store'
+import { nameHoldsVisibleText } from './accessible-name'
 
 // The picture of a tile, counted (worfy-polish ticket 225): a tile draws its picture every time it is drawn itself, so
 // the count is the number of times the tiles were drawn.
@@ -391,20 +392,27 @@ describe('Library: days, filter, search, origin', () => {
     expect(tilesList.compareDocumentPosition(rowsList) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
   })
 
-  it('each Result says the Ticket, PR and Session it came from; a screen reader hears kind, title and time', () => {
+  it('each Result says the Ticket, PR and Session it came from; a screen reader hears title, kind and time', () => {
     mountLibrary([card('c1', 2 * HOUR), screenshot('s1', 3 * HOUR, 6)])
     const [board, shot] = libraryTiles()
     expect(board!.textContent).toContain('worfy-memory 02')
     expect(board!.textContent).toContain('Session 7f3a9c21')
     expect(shot!.textContent).toContain('worfy-results 06')
     expect(shot!.textContent).toContain('#2692')
-    expect(screen.getByRole('button', { name: /^Card, Board c1, 2 h ago/u })).toBe(board)
-    expect(screen.getByRole('button', { name: /^Screenshot, Screen s1, 3 h ago/u })).toBe(shot)
+    expect(screen.getByRole('button', { name: /^Board c1, Card, 2 h ago, /u })).toBe(board)
+    expect(screen.getByRole('button', { name: /^Screen s1, Screenshot, 3 h ago, /u })).toBe(shot)
   })
 
-  it('a Code story row: a screen reader hears kind, title and time, then where it came from', () => {
+  it('a tile’s and a Code story row’s name holds the text they show, in that order (axe: label-content-name-mismatch)', () => {
+    mountLibrary([card('c1', 2 * HOUR), screenshot('s1', 3 * HOUR, 6), story('a', HOUR, 2692)])
+    const rows = [...libraryTiles(), ...storyRows()]
+    expect(rows).toHaveLength(3)
+    for (const row of rows) expect(nameHoldsVisibleText(row), row.getAttribute('data-result')!).toMatchObject({ holds: true })
+  })
+
+  it('a Code story row: a screen reader hears title, where it came from, time and kind', () => {
     mountLibrary([story('a', HOUR, 2692)])
-    expect(screen.getByRole('button', { name: 'Code story, Story a, 1 h ago, demo-cart 04 · #2692' })).toBe(storyRows()[0])
+    expect(screen.getByRole('button', { name: 'Story a, demo-cart 04 · #2692, 1 h ago, Code story' })).toBe(storyRows()[0])
   })
 
   it('the filter shows one kind; the search finds by title, Ticket, PR and Session', () => {
@@ -590,14 +598,14 @@ describe('Library: a long scroll', () => {
     act(() => openLibrary(PROJECT))
     await settle()
     for (const tile of libraryTiles()) scrollIntoView(tile.getAttribute('data-result')!)
-    expect(screen.getByRole('button', { name: /^Screenshot, Screen s1, 5 min ago/u })).toBe(libraryTiles()[0])
+    expect(screen.getByRole('button', { name: /^Screen s1, Screenshot, 5 min ago/u })).toBe(libraryTiles()[0])
     const drawn = pictures.drawn
     act(() => {
       vi.advanceTimersByTime(60_000)
     })
-    expect(screen.getByRole('button', { name: /^Screenshot, Screen s1, 6 min ago/u })).toBe(libraryTiles()[0])
+    expect(screen.getByRole('button', { name: /^Screen s1, Screenshot, 6 min ago/u })).toBe(libraryTiles()[0])
     expect(within(libraryTiles()[0]!).getByText('6 min ago').tagName).toBe('TIME')
-    expect(screen.getByRole('button', { name: 'Code story, Story a, 21 min ago, demo-cart 04 · #2692' })).toBe(storyRows()[0])
+    expect(screen.getByRole('button', { name: 'Story a, demo-cart 04 · #2692, 21 min ago, Code story' })).toBe(storyRows()[0])
     expect(within(storyRows()[0]!).getByText('21 min ago').tagName).toBe('TIME')
     expect(pictures.drawn, 'tiles drawn again by the minute').toBe(drawn)
   })
