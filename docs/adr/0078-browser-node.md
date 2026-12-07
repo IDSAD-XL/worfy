@@ -176,3 +176,11 @@ user. Проверить Ticket глазами каждой роли сейча�
   сейчас ждёт, без `allowpopups`. Стены те же: запросы разрешений, загрузки и новые окна отклонены, переходы —
   только внутри той же Card, `disableDialogs`. Гость снимка — не Browser: без CDP-управления, MCP и Browser profile, на
   нём нет правил и полосы открытия Browser-а.
+- **2026-12-07 — `<webview>` просмотрщика прототипа** (worfy-results Ticket 12, PR #2776; по
+  [ADR-0120](0120-results-and-library.md), Amendment 2026-12-06). Дополняет пункт 3: третий вид `<webview>` после
+  Browser-а и снимка Card-а. `<webview>` пускают на partition просмотрщика `worfy-prototype-viewer` (в памяти, без
+  `persist:`), и только с адресом прототипа, который окно сейчас открыло, без `allowpopups` и без preload
+  (`viewerAttachRefusal`). Стены — те же, что у снимка Card-а: запросы разрешений, загрузки и новые окна отклонены,
+  `disableDialogs`, переход с адреса прототипа отклонён (якорь внутри страницы — можно). Отличие одно: сеть по `https:`
+  (`connect-src https:`), как у Card на Canvas. Partition-ы Browser-а, снимка и просмотрщика друг другу не доступны.
+  Гость просмотрщика — не Browser: без CDP-управления, MCP и Browser profile.
