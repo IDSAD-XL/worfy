@@ -12,7 +12,7 @@ Kind: pr · Epic: worfy-results · Ticket: 10 · PR: - · Language: ru
 
 ## 2. Права страницы снимка — таблицей рядом с правами Card на Canvas
 
-Code: `docs/features/results.md:202-218` · key lines: 208, 211, 215, 217
+Code: `docs/features/results.md:207-223` · key lines: 213, 216, 220, 222
 
 ```md
 #### The rights of the page a picture is taken from
@@ -98,7 +98,7 @@ Code: `src/renderer/guide/topics/projects/en.json:107-108` · key lines: 107, 10
 
 1. Чем страница прототипа при снимке отличается от страницы Card-а при снимке?
    - Ответ: у прототипа нет ни Card API, ни хранилища, и ему отдаются только `.html` его папки темы.
-   - Строки: `docs/features/results.md:208`, `docs/features/results.md:211`, `docs/features/results.md:215`
+   - Строки: `docs/features/results.md:213`, `docs/features/results.md:216`, `docs/features/results.md:220`
 2. Почему статья Guide — раздел Topic-а Projects, а не новый Topic?
    - Ответ: новый Topic требует блок на Map of worfy и свои схемы, а Results показывает работу Project-а всех видов.
    - Строки: `src/renderer/guide/topics/projects/en.json:107-108`
