@@ -237,7 +237,9 @@ Run, в котором guard hook Harness-а отказал вызову, пок
 
 - **Time** — когда guard отказал, по местному времени;
 - **Who** — Subagent, сделавший вызов, с его Ticket-ом, если guard его знал, или `Orchestrator` для главной Session;
-- **Rule** — правило guard-а словами, например `verification path outside the trail`; id правила — в tooltip;
+- **Rule** — правило guard-а словами, например `merge outside land`; id правила — в tooltip. Правило, для которого
+  у этой сборки нет слов, показано своим id — так старый journal показывает правила убранных путей проверки
+  (`verification-path`);
 - **Command** — команда, как её хранит journal, сокращённая и с секретами в виде `***`, или tool для правки.
 
 worfy даёт каждой Session, которую запускает, на Claude Code и на Codex, переменную `WORFY_GUARD_LOG`: по файлу на

@@ -237,8 +237,9 @@ run's `guard-deny` lines of the journal in time order:
 - **Time** — when the guard refused, in local time;
 - **Who** — the Subagent that made the call, with its Ticket when the guard knew it, or `Orchestrator` for the main
   Session;
-- **Rule** — the guard's rule in words, for example `verification path outside the trail`; the rule's id is in the
-  tooltip;
+- **Rule** — the guard's rule in words, for example `merge outside land`; the rule's id is in the tooltip. A rule this
+  build has no words for shows its id, as an old Journal shows the rules of the removed verification paths
+  (`verification-path`);
 - **Command** — the command as the journal keeps it, shortened and with secrets as `***`, or the tool for an edit.
 
 worfy gives every Session it starts, on Claude Code and on Codex, the variable `WORFY_GUARD_LOG`: one file per Session
