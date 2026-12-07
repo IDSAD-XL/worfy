@@ -190,3 +190,19 @@ spec-а). Страница длиннее 400 строк и до Ticket-а; де
 в переводе нет разделов Ticket-ов 06, 08 и `worfy-polish` 204.
 
 Строки: `docs/features/ru/harness.md:3-3`
+
+## 9. Что нашёл review и что осталось
+
+> VERIFIED
+>
+> worfy-harness-standalone/09 — section «Harness without the app» in docs/features/harness.md and docs/features/ru/harness.md. Reviewed head 55a9199f7 (one reviewer, lens documentation accuracy and en/ru parity); final head 334544f62 adds the two low fixes below (75ec80e28) and the Code story fragments moved with them (story-check exit 0), written and checked by the orchestrator.
+>
+> - Every command of the section matches the code: install, update and uninstall via .claude-plugin/marketplace.json and ADR-0122 (contract test harness-github-marketplace.test.ts:161,168,212); Claude Code 2.1.332 (machine-check:31); machine-check rows, format, exit codes 0/1/2, Git Bash lookup; qmd-install keys --yes, --no-models, --no, exit 3 without a key, @tobilu/qmd@2.8.3; connect-project --facts; the «Next wave:» line of wave-brief; the CI job order (ci.yml harness-standalone job).
+> - README.md unchanged. en/ru headings identical; three earlier untranslated English changes are now in ru, so `same-pr` holds and feature-docs-lag does not list harness.md.
+> - Lows fixed in 75ec80e28, story fragments in 334544f62 (en and ru): machine-check prints `run: <command>` only when there is one (machine-check:122, :262, :313-314); Claude Code removes the plugins/cache copy after 14 days only while at least one plugin is installed (ADR-0122).
+> - check-feature-docs exit 0; feature-docs-lag exit 0; 65 feature-docs/marketplace tests exit 0; pnpm lint exit 0 on the final head. The merge waits for ci-ok on the final head.
+>
+> Not verified: auto-update settings and the 14-day cache removal are Claude Code's own behaviour (the page follows ADR-0122); the network install from GitHub — the owner's acceptance (ticket 10).
+>
+> Review depth: medium — ticket 09 header
+> Review tokens: 101330

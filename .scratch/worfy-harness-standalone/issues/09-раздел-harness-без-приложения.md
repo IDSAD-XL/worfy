@@ -1,7 +1,8 @@
 # 09 — Раздел «Harness без приложения» в описании Harness (en, ru)
 
 Type: task
-Status: claimed 2026-12-07T15:14Z
+Status: done 2026-12-07T15:41Z
+PR: #2784
 Branch: worfy-harness-standalone/09
 Blocked by: 01, 07, 08
 Source: [spec.md](../spec.md), «Ticket-ы», строка 09; «Решения по реализации» («Инструкция», «Обновление руками»);
@@ -35,9 +36,12 @@ Source: [spec.md](../spec.md), «Ticket-ы», строка 09; «Решения 
 - [ ] Раздел «Harness without the app» есть в `docs/features/harness.md` и в переводе; каждая команда раздела
       совпадает с командой из Ticket-ов 01, 07 и 08.
   - evidence: commit pass · worfy-harness-standalone/09: the section Harness without the app in the Harness page (en, ru) · - - · 78a24b1d3e69649de196165481f1e8c94891ea9f
+  - evidence: review pass · PR #2784 · - - · 334544f627c0ca4fa2a8fc9cb48a6afbf04ba89c
 - [ ] `README.md` не менялся.
   - evidence: test-run pass · `git diff --quiet origin/main -- README.md` exit 0 · mac - · 78a24b1d3e69649de196165481f1e8c94891ea9f
+  - evidence: review pass · PR #2784 · - - · 334544f627c0ca4fa2a8fc9cb48a6afbf04ba89c
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0; `ci-ok` зелёный на head PR.
+  - evidence: ci-check pass · https://github.com/IDSAD-XL/worfy/actions/runs/47855782853/job/146759457376 · ci - · 334544f627c0ca4fa2a8fc9cb48a6afbf04ba89c
 
 ## Итог
 
