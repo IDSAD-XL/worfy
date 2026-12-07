@@ -371,3 +371,14 @@ frame 229 ms, blocking 0, render 1 ms, style и layout 0) по форме пох
 отрисовки вне JavaScript (render 150–254 ms при renderer 197–254 % ядра) на настоящей машине могут давать короткие
 подвисания окна (не main: блоков main больше 200 ms в run-е нет), особенно на большом Canvas-е. На Mac с GPU мощнее
 runner-а они, скорее всего, короче. Это вывод по CI, на машине владельца не проверено.
+
+**Новый красный run (2026-12-07, Orchestrator).** CI run 47720724299, job `macos-e2e`, PR #2759 (worfy-polish 230, head
+9e0c2a55b). Попытка 1:
+- часть `canvas` — кадр 466,1 ms: долгий кадр анимации 485 ms, render 12 ms, style and layout 7 ms, скрипта нет, блоков main
+  больше 200 ms нет;
+- часть `library` — кадры 233–333 ms того же вида: no script, render 1–14 ms, CPU renderer-а 19–27 %, у машины свободно
+  60–70 MB из 7 GB.
+
+Retry: `library` — 207,4 ms (renderer 110 %, render 14 ms), `ticket` — 183,3 ms. Окно в этих кадрах не считает, а ждёт:
+compositor, GPU или систему. Такие кадры бывают в любой части, не только в `library`. Часть `library` остаётся только
+отчётом (решение владельца 2026-12-06, вариант а). Вернуть её в проверку — пункт 1 ticket-а 230, он ждёт этот ticket.
