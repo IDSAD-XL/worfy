@@ -148,3 +148,20 @@ Code: `test/e2e/frame-budget.spec.ts:526-532` · key lines: 528, 532
 3. Почему рисованная плитка вместо первого кадра клипа не сделана?
    Ответ: ADR-0120 требует первый кадр со знаком ▶, а его даёт только `<video>`; постера клипа нет.
    Строки: `src/renderer/results/Library.tsx:273-275`
+
+## 8. Что нашёл review и что осталось
+
+> VERIFIED: narrow round 3 of PR #2759 (worfy-polish/230), head cacde3b8e. The orchestrator decided to ship the Library gains and keep the frame-budget part `library` report-only.
+>
+> Why: the CI run of round 2 (run 47720724299, macos-e2e) showed the part's p99 down from ~84–112 ms to 35.5/37.5 ms. Single frames of 207–333 ms remained: no script, render 1–14 ms, CPU 19–27 %. In the same try, part `canvas` (judged on main) had a 466 ms frame of the same kind. These are single stalls of the CI Mac runner, tracked by ticket 214, and Library code cannot remove them.
+>
+> Delta 9e0c2a55b..cacde3b8e (src/test):
+> - test/e2e/frame-budget.ts: REPORT_ONLY_PARTS = {library} again; the comment cites the owner's decision of 2026-12-06 (variant a) and ticket 214.
+> - frame-budget.spec.ts: comment and the «report-only, not judged (worfy-polish ticket 214)» line only.
+> - test/unit/frame-budget.test.ts: checks that the judged set is canvas, session-view and ticket, and that an empty report-only set judges library too.
+> - Library.tsx is unchanged since round 2 (verdict 2759-r2): the mount queue with in-view pictures first, and clips in idle time with a 500 ms deadline.
+> - Ticket 230 item 1 (library judged again) stays unticked, moved to wait for ticket 214. No budget, expectation or timeout changed.
+> - Commands (implementer): frame-budget (unit), library-view and test-timeout-scale by name, EXIT=0 (109); pnpm typecheck, EXIT=0; pnpm lint, EXIT=0 (after replacing a Cyrillic «(а)» in a comment); story-check, EXIT=0; evidence-check --changed, EXIT=0.
+>
+> Review depth: medium — round 1 full, rounds 2–3 narrow (orchestrator, delta read)
+> Review tokens: not measured
