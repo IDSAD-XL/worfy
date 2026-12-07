@@ -4,7 +4,7 @@ Type: bug
 Status: blocked 2026-12-07T01:10Z
 Blocked reason: item 2 open: the next red frame-budget retry prints the trace numbers of each slow frame (pipeline stage, off-CPU time of the main threads, gap between BeginFrames, gap between profile samples); read them by Итог and fix the cause
 Waits: agent
-PR: #2740
+PR: #2763
 Branch: worfy-polish/214
 Blocked by: —
 Source: Orchestrator 2026-12-05, красный `main` дважды. Push run 47511646109 на 1b2b736dc и push run 47531026889 на
