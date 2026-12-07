@@ -210,7 +210,7 @@ That page has less than a Card on the Canvas, and a prototype's page has less st
 | `data.set` | Writes | Answers success and writes nothing | — |
 | `ask` | Asks you | Answers "canceled", with no dialog | — |
 | localStorage, IndexedDB | The Card's own | Its own, in memory, wiped before and after every picture; the Card on the Canvas never sees it | None |
-| Mouse and keys | Yes, once the Node is active | No | No |
+| Mouse and keys | Yes (the mouse once its Node is active) | No | No |
 | Windows, dialogs, downloads, permissions | No | No | No |
 | Files served | The Card's files | The Card's files | Only the `.html` files of its own topic folder: no other file, no path out of the folder, no link to a file elsewhere |
 
