@@ -167,6 +167,18 @@ describe('the prototype viewer of main', () => {
     session.filter!({ url }, (response) => (cancel = response.cancel))
     return !cancel
   }
+  /**
+   * Window `host` draws a <webview> at `src`, as installWebPolicy lets it (src/main/window.ts): refused — null — unless
+   * the window has a viewer at `src` waiting for its page; let attach, its guest is made next.
+   */
+  const attach = (host: FakeHost, src: string): FakeGuest | null => {
+    if (viewers.expectedSrc(host.id, src) === null) return null
+    viewers.attaching(host.id, src)
+    const guest = fakeGuest(host)
+    return viewers.guestCreated(guest) ? guest : null
+  }
+  const BOARD_SRC = at('look/board.html')
+  const SECOND_SRC = at('look/second.html')
 
   it('opens a prototype of the Project on the viewer’s partition at its own address', async () => {
     const page = await viewers.show(fakeHost(1), { projectId: PROJECT, topic: 'look', file: 'board.html' })
@@ -188,7 +200,7 @@ describe('the prototype viewer of main', () => {
     ]) {
       await expect(viewers.show(fakeHost(1), { projectId: PROJECT, topic: topic!, file: file! }), `${topic}/${file}`).rejects.toThrow(/not a prototype/)
     }
-    expect(viewers.expectedSrc(1)).toBeNull()
+    expect(viewers.expectedSrc(1, BOARD_SRC)).toBeNull()
   })
 
   it('serves only the prototype a window has open, under the viewer’s CSP; nothing once it is closed or its window is gone', async () => {
@@ -214,13 +226,66 @@ describe('the prototype viewer of main', () => {
     expect((await get(again.src)).status).toBe(404)
   })
 
-  it('a window holds one viewer: opening another prototype gives up the first', async () => {
+  // Round 2 of the review: a window shows a viewer over Results and another over Library (⇧⌘L while the first is open).
+  it('a window may hold two viewers at once: each is served, closes on its own Esc, follows the theme, and closes alone', async () => {
     const host = fakeHost(1)
     const first = await viewers.show(host, { projectId: PROJECT, topic: 'look', file: 'board.html' })
-    await viewers.show(host, { projectId: PROJECT, topic: 'look', file: 'second.html' })
+    const firstGuest = attach(host, first.src)
+    const second = await viewers.show(host, { projectId: PROJECT, topic: 'look', file: 'second.html' })
+    const secondGuest = attach(host, second.src)
+    expect(firstGuest, 'the first page attached').not.toBeNull()
+    expect(secondGuest, 'the second page attached').not.toBeNull()
+    expect((await get(first.src)).status).toBe(200)
+    expect((await get(second.src)).status).toBe(200)
+
+    // Esc inside the first page closes the first viewer, not the second.
+    expect(firstGuest!.press({ type: 'keyDown', key: 'Escape' })).toBe(true)
+    expect(escapes).toEqual([{ host: 1, token: first.token }])
+    theme = 'dark'
+    themeChanged!()
+    expect(firstGuest!.schemes.at(-1), 'the first page follows the theme').toBe('dark')
+    expect(secondGuest!.schemes.at(-1), 'the second page follows the theme').toBe('dark')
+
+    expect(viewers.close(host, first.token)).toBe(true)
     expect((await get(first.src)).status).toBe(404)
-    expect((await get(at('look/second.html'))).status).toBe(200)
-    expect(viewers.close(host, first.token)).toBe(false)
+    expect((await get(second.src)).status).toBe(200)
+    expect(secondGuest!.press({ type: 'keyDown', key: 'Escape' })).toBe(true)
+    expect(escapes).toEqual([
+      { host: 1, token: first.token },
+      { host: 1, token: second.token },
+    ])
+    // Another window cannot close this window's viewer.
+    expect(viewers.close(fakeHost(2), second.token)).toBe(false)
+  })
+
+  // Round 2 of the review: the first viewer is closed before main answers its `show`, and a second one opens; main
+  // answers the second first.
+  it('a show answered after a later one never replaces it: the later viewer keeps its page when the earlier one is closed', async () => {
+    const gate: { release: (() => void) | null } = { release: null }
+    const slow = new PrototypeViewers({
+      session: () => session,
+      topicFolder: async (_projectId, topic) => {
+        const folder = await prototypeTopicFolder(fullLayout(root), topic)
+        if (gate.release === null && topic === 'look') await new Promise<void>((resolve) => (gate.release = resolve))
+        return folder
+      },
+      theme: () => theme,
+      onThemeChange: () => undefined,
+      escape: () => undefined,
+    })
+    const host = fakeHost(1)
+    const showingFirst = slow.show(host, { projectId: PROJECT, topic: 'look', file: 'board.html' })
+    await vi.waitFor(() => expect(gate.release).not.toBeNull())
+    const second = await slow.show(host, { projectId: PROJECT, topic: 'look', file: 'second.html' })
+    gate.release!()
+    const first = await showingFirst
+    // The window had closed the first before it was answered: it closes it now.
+    expect(slow.close(host, first.token)).toBe(true)
+    expect(slow.expectedSrc(1, second.src), 'the second viewer still waits for its page').toBe(second.src)
+    slow.attaching(1, second.src)
+    const guest = fakeGuest(host)
+    expect(slow.guestCreated(guest), 'the second page attaches').toBe(true)
+    expect((await get(second.src)).status).toBe(200)
   })
 
   it('the session: no permission, no download, and only the prototype scheme, data:, about: and https: go', async () => {
@@ -242,19 +307,20 @@ describe('the prototype viewer of main', () => {
 
   it('a <webview> attaches only at the address of the prototype its own window opens, and only until its page has come', async () => {
     const host = fakeHost(1)
-    expect(viewers.expectedSrc(1)).toBeNull()
+    expect(viewers.expectedSrc(1, BOARD_SRC)).toBeNull()
     const page = await viewers.show(host, { projectId: PROJECT, topic: 'look', file: 'board.html' })
-    expect(viewers.expectedSrc(1)).toBe(page.src)
-    expect(viewers.expectedSrc(2), 'another window opens nothing').toBeNull()
-    expect(viewers.guestCreated(fakeGuest(host))).toBe(true)
-    expect(viewers.expectedSrc(1), 'its page has come').toBeNull()
+    expect(viewers.expectedSrc(1, page.src)).toBe(page.src)
+    expect(viewers.expectedSrc(1, SECOND_SRC), 'another prototype').toBeNull()
+    expect(viewers.expectedSrc(2, page.src), 'another window opens nothing').toBeNull()
+    expect(attach(host, page.src)).not.toBeNull()
+    expect(viewers.expectedSrc(1, page.src), 'its page has come').toBeNull()
   })
 
   it('the guest: no window, no WebRTC but through a proxy, and no navigation away from its address — an anchor in it yes', async () => {
     const host = fakeHost(1)
     const page = await viewers.show(host, { projectId: PROJECT, topic: 'look', file: 'board.html' })
-    const guest = fakeGuest(host)
-    expect(viewers.guestCreated(guest)).toBe(true)
+    const guest = attach(host, page.src)!
+    expect(guest).not.toBeNull()
     expect(guest.openHandler!()).toEqual({ action: 'deny' })
     expect(guest.webrtc).toBe('disable_non_proxied_udp')
     for (const kind of ['will-navigate', 'will-frame-navigate', 'will-redirect'] as const) {
@@ -268,17 +334,27 @@ describe('the prototype viewer of main', () => {
     expect(guest.crashed).toBe(0)
   })
 
-  it('a guest no open viewer waits for is stopped: of a window with none, a second one, one with no window', async () => {
+  it('a guest no open viewer waits for is stopped: none let attach, a second one, one of another window or of none', async () => {
     const host = fakeHost(1)
     const stray = fakeGuest(host)
     expect(viewers.guestCreated(stray)).toBe(false)
     expect(stray.crashed).toBe(1)
     expect(stray.openHandler!()).toEqual({ action: 'deny' })
-    await viewers.show(host, { projectId: PROJECT, topic: 'look', file: 'board.html' })
-    expect(viewers.guestCreated(fakeGuest(host))).toBe(true)
+    const page = await viewers.show(host, { projectId: PROJECT, topic: 'look', file: 'board.html' })
+    // Shown, but no <webview> was let attach: a guest made now is not its page.
+    const early = fakeGuest(host)
+    expect(viewers.guestCreated(early)).toBe(false)
+    expect(early.crashed).toBe(1)
+    expect(attach(host, page.src)).not.toBeNull()
     const second = fakeGuest(host)
     expect(viewers.guestCreated(second)).toBe(false)
     expect(second.crashed).toBe(1)
+    const other = await viewers.show(host, { projectId: PROJECT, topic: 'look', file: 'second.html' })
+    viewers.attaching(1, other.src)
+    const foreign = fakeGuest({ id: 2 })
+    expect(viewers.guestCreated(foreign), 'a guest of another window').toBe(false)
+    expect(foreign.crashed).toBe(1)
+    viewers.attaching(1, other.src)
     const orphan = fakeGuest(null)
     expect(viewers.guestCreated(orphan)).toBe(false)
     expect(orphan.crashed).toBe(1)
@@ -287,8 +363,7 @@ describe('the prototype viewer of main', () => {
   it('Esc pressed inside the page closes the viewer: main takes it and tells the window; other keys go to the page', async () => {
     const host = fakeHost(1)
     const page = await viewers.show(host, { projectId: PROJECT, topic: 'look', file: 'board.html' })
-    const guest = fakeGuest(host)
-    viewers.guestCreated(guest)
+    const guest = attach(host, page.src)!
     expect(guest.press({ type: 'keyUp', key: 'Escape' })).toBe(false)
     expect(guest.press({ type: 'keyDown', key: 'a' })).toBe(false)
     expect(guest.press({ type: 'keyDown', key: 'Escape', meta: true })).toBe(false)
@@ -306,9 +381,8 @@ describe('the prototype viewer of main', () => {
 
   it('the page is drawn in worfy’s theme, again when its document is there, and follows a change of the theme while open', async () => {
     const host = fakeHost(1)
-    await viewers.show(host, { projectId: PROJECT, topic: 'look', file: 'board.html' })
-    const guest = fakeGuest(host)
-    viewers.guestCreated(guest)
+    const page = await viewers.show(host, { projectId: PROJECT, topic: 'look', file: 'board.html' })
+    const guest = attach(host, page.src)!
     expect(guest.schemes).toEqual(['light'])
     guest.emit('dom-ready')
     expect(guest.schemes).toEqual(['light', 'light'])

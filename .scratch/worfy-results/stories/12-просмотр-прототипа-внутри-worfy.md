@@ -41,15 +41,19 @@ export function viewerAttachRefusal(attach: WebviewAttach, expectedSrc: string |
 
 ## 3. Ветка в `installWebPolicy`: диалоги выключены, guest — не Browser
 
-Code: `src/main/window.ts:395-406` · key lines: 398, 400, 404
+Code: `src/main/window.ts:395-410` · key lines: 400, 402, 404, 408
 
 ```ts
       if (webPreferences.partition === VIEWER_PARTITION) {
         // The prototype viewer (worfy-results ticket 12): only the prototype this window opens, with the walls of a
         // Browser's page and no dialogs.
-        const refusal = viewerAttachRefusal({ webPreferences, params }, installedPrototypeViewers()?.expectedSrc(contents.id) ?? null)
+        const viewers = installedPrototypeViewers()
+        const src = typeof params.src === 'string' ? params.src : ''
+        const refusal = viewerAttachRefusal({ webPreferences, params }, viewers?.expectedSrc(contents.id, src) ?? null)
         if (refusal === null) {
           webPreferences.disableDialogs = true
+          // Its guest, made next, is the page of that viewer.
+          viewers?.attaching(contents.id, src)
           return
         }
         console.warn(`[worfy] a prototype viewer <webview> was not attached: ${refusal}`)
@@ -59,8 +63,9 @@ Code: `src/main/window.ts:395-406` · key lines: 398, 400, 404
 ```
 
 - Что делает: `<webview>` на partition просмотрщика проверяется своим правилом, а не правилом Browser-а; пущенному —
-  `disableDialogs`. Ниже в том же обработчике guest на session-е просмотрщика уходит в `guestCreated` просмотрщика, а
-  не к Open bar и CDP Browser-а; guest, которого просмотрщик не ждёт, main останавливает.
+  `disableDialogs`, и main запоминает, какому просмотрщику окна (по id окна и адресу) достанется guest (`attaching`).
+  Ниже в том же обработчике guest на session-е просмотрщика уходит в `guestCreated` просмотрщика, а не к Open bar и CDP
+  Browser-а; guest, которого просмотрщик не ждёт, main останавливает.
 - Почему здесь: Ticket, «Где в коде» — `installWebPolicy`, ветка partition-а просмотрщика в `will-attach-webview` и в
   `web-contents-created`.
 - Без него: guest просмотрщика получил бы правила Browser-а (`browserWindowOpenHandler`), а `alert` страницы — диалог.
@@ -99,15 +104,16 @@ export const PROTOTYPE_VIEWER_CSP = [
 
 ## 5. Guest просмотрщика: ни окна, ни ухода с адреса, Esc и тема
 
-Code: `src/main/results/prototype-viewer.ts:177-206` · key lines: 178, 182, 188, 195, 196, 198, 201
+Code: `src/main/results/prototype-viewer.ts:198-228` · key lines: 199, 202, 204, 212, 218, 220
 
 ```ts
   guestCreated(guest: ViewerGuest): boolean {
     guest.setWindowOpenHandler(() => ({ action: 'deny' }))
     guest.setWebRTCIPHandlingPolicy('disable_non_proxied_udp')
-    const hostId = guest.hostWebContents?.id
-    const viewer = hostId === undefined ? undefined : this.open.get(hostId)
-    if (viewer === undefined || viewer.guest !== null) {
+    // The viewer whose <webview> was let attach just now, if it is still open, of this guest's window, and has no page.
+    const viewer = this.attachingTo
+    this.attachingTo = null
+    if (viewer === null || this.open.get(viewer.token) !== viewer || viewer.host.id !== guest.hostWebContents?.id || viewer.guest !== null) {
       guest.forcefullyCrashRenderer()
       return false
     }
@@ -121,7 +127,7 @@ Code: `src/main/results/prototype-viewer.ts:177-206` · key lines: 178, 182, 188
     guest.on('before-input-event', (event, input) => {
       if (!closesViewer(input)) return
       event.preventDefault()
-      if (this.open.get(viewer.host.id) === viewer && !viewer.host.isDestroyed()) this.deps.escape(viewer.host, viewer.token)
+      if (this.open.get(viewer.token) === viewer && !viewer.host.isDestroyed()) this.deps.escape(viewer.host, viewer.token)
     })
     drawIn(guest, this.deps.theme())
     // Again once the document is there: an emulation another DevTools client applies when the page starts would
@@ -134,7 +140,9 @@ Code: `src/main/results/prototype-viewer.ts:177-206` · key lines: 178, 182, 188
   }
 ```
 
-- Что делает: guest привязывается к окну по `hostWebContents`; `window.open` — `deny`; переход — только на свой адрес
+- Что делает: guest достаётся тому просмотрщику, чей `<webview>` main только что пустил (`attaching`), если тот ещё
+  открыт, принадлежит окну guest-а (`hostWebContents`) и страницы у него нет; в окне может быть несколько просмотрщиков
+  (над Results и над Library), у каждого своя запись по token-у; `window.open` — `deny`; переход — только на свой адрес
   (якорь внутри страницы — можно); Esc без модификаторов main ловит до страницы и шлёт окну
   `results.prototype.escape`; `prefers-color-scheme` ставится темой worfy тем же `drawIn`, что у снимка.
 - Почему здесь: Ticket, пункты 1, 2 и 4 — «guest — отдельный WebContents, клавиша до окна не доходит; main ловит её в
@@ -147,7 +155,7 @@ Code: `src/main/results/prototype-viewer.ts:177-206` · key lines: 178, 182, 188
 
 ## 6. Стены session-а и смена темы при открытом просмотрщике
 
-Code: `src/main/results/prototype-viewer.ts:209-222` · key lines: 212, 214, 215, 216, 219
+Code: `src/main/results/prototype-viewer.ts:231-244` · key lines: 234, 236, 237, 238, 241
 
 ```ts
   private guard(): void {
@@ -218,17 +226,20 @@ Code: `src/renderer/project-panel/open-result.tsx:56-65` · key lines: 61, 62, 6
 - Mutant-ы (8), все красные: фильтр пропускает `http:`; CSP просмотрщика с `http:`; attach без сверки адреса; переход на
   другой прототип темы; тема не перекрашивается при смене; `disableDialogs = false`; Esc от main не закрывает окно;
   плитка прототипа открывает программу по умолчанию.
+- Раунд 2: 8 файлов test-ов по имени — exit 0 (230 test-ов). Mutant-ы (3), все красные: `show` удаляет другие
+  просмотрщики окна (одна запись на окно, как в раунде 1); `close` удаляет все просмотрщики окна; `installWebPolicy`
+  без `attaching`.
 - `test/e2e/results-prototype-viewer.spec.ts` локально не запускался — только в CI.
 
 ## Проверить себя
 
 1. Окно A открыло прототип, окно B подняло `<webview>` с тем же адресом на partition просмотрщика. Пустит ли main?
    - Ответ: нет — ожидаемый адрес берётся по id окна, которое просит; у окна B открытого просмотрщика нет.
-   - Строки: `src/main/window.ts:398`
+   - Строки: `src/main/window.ts:400`
 2. Почему Esc ловит main, а не Dialog окна?
    - Ответ: страница — отдельный WebContents; клавиша с фокусом в ней до документа окна не доходит, main видит её в
      `before-input-event` guest-а и шлёт окну событие с token-ом.
-   - Строки: `src/main/results/prototype-viewer.ts:193-197`
+   - Строки: `src/main/results/prototype-viewer.ts:215-219`
 3. Чем страница просмотрщика отличается по правам от страницы снимка того же прототипа?
    - Ответ: только `connect-src https:` в CSP и `https:` в фильтре session-а; хранилища, API, окон и диалогов нет у
      обеих.

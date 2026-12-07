@@ -220,13 +220,20 @@ describe('installWebPolicy: the page of the prototype viewer', () => {
   const SNAPSHOT_SRC = 'worfy-card://c1.0a1b2c3d/index.html'
   let expected: Map<number, string>
   let guests: unknown[]
+  /** The <webview>s main told the viewers it let attach: window id and address. */
+  let attaching: [number, string][]
 
   beforeEach(() => {
     electron.appListeners.clear()
     expected = new Map([[WINDOW_ID, SRC]])
     guests = []
+    attaching = []
     installCardPictures({ expectedSrc: () => SNAPSHOT_SRC, guestCreated: () => false } as unknown as CardPictures)
-    installPrototypeViewers({ expectedSrc: (id: number) => expected.get(id) ?? null, guestCreated: (guest: unknown) => (guests.push(guest), true) } as unknown as PrototypeViewers)
+    installPrototypeViewers({
+      expectedSrc: (id: number, src: string) => (expected.get(id) === src ? src : null),
+      attaching: (id: number, src: string) => attaching.push([id, src]),
+      guestCreated: (guest: unknown) => (guests.push(guest), true),
+    } as unknown as PrototypeViewers)
     installWebPolicy(isAppUrl, () => ['worfy-browser-test'])
   })
 
@@ -249,6 +256,8 @@ describe('installWebPolicy: the page of the prototype viewer', () => {
     expect(attach(VIEWER_PARTITION, SRC, WINDOW_ID + 1).attached, 'another window opens no prototype').toBe(false)
     expected.clear()
     expect(attach(VIEWER_PARTITION).attached).toBe(false)
+    // Only the one let attach is named to the viewers: its guest, made next, is that viewer's page.
+    expect(attaching).toEqual([[WINDOW_ID, SRC]])
   })
 
   it('the viewer’s page does not attach on the snapshot partition, nor a snapshot or a Browser page on the viewer’s', () => {

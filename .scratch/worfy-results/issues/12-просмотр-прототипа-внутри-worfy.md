@@ -106,11 +106,12 @@ Amendment 2026-12-06 (решение владельца) — прототип о
 
 - **Правило attach** — `viewerAttachRefusal` в `src/main/browser/attach-policy.ts`, рядом с `snapshotAttachRefusal`:
   стены страницы Browser-а, только partition `worfy-prototype-viewer` (в памяти, без `persist:`), без `allowpopups`,
-  только адрес прототипа, который открывает именно это окно (`expectedSrc(id окна)`). Ветка в `installWebPolicy`
-  (`src/main/window.ts`): `disableDialogs`; guest на session-е просмотрщика — не Browser, его берёт
-  `PrototypeViewers.guestCreated`, чужой guest останавливается.
+  только адрес прототипа, который открывает именно это окно (`expectedSrc(id окна, адрес)`). Ветка в `installWebPolicy`
+  (`src/main/window.ts`): `disableDialogs`, `attaching(id окна, адрес)`; guest на session-е просмотрщика — не Browser,
+  его берёт `PrototypeViewers.guestCreated`, чужой guest останавливается.
 - **Main** — `src/main/results/prototype-viewer.ts` (`PrototypeViewers`): `show` проверяет, что файл — прототип папки
-  темы (`resolvePrototypeFile`), и даёт окну token, partition и адрес; у окна один просмотрщик. Session: права — отказ,
+  темы (`resolvePrototypeFile`), и даёт окну token, partition и адрес; просмотрщики — записи по token-у, в окне их может
+  быть несколько. Session: права — отказ,
   `webRequest` пускает только схему прототипа, `data:`, `about:`, `https:`; загрузки отменяются; обработчик отдаёт только
   открытый в каком-то окне файл с `PROTOTYPE_VIEWER_CSP`. Guest: `window.open` — `deny`, переход только на свой адрес
   (якорь можно), WebRTC только через прокси, Esc без модификаторов — `before-input-event`, событие окну
@@ -136,9 +137,10 @@ Amendment 2026-12-06 (решение владельца) — прототип о
 
 Выборы, где Ticket молчит:
 
-- Один просмотрщик на окно; открытие другого прототипа в том же окне отменяет первый. Обработчик отдаёт только файл,
-  открытый в каком-то окне, а не любой `.html` темы: переход на другой прототип и так запрещён.
-- Guest привязывается к окну по `hostWebContents`; что Electron задаёт его до `web-contents-created`, проверит e2e.
+- Просмотрщиков в окне может быть несколько (раунд 2, см. ниже). Обработчик отдаёт только файл, открытый в каком-то
+  окне, а не любой `.html` темы: переход на другой прототип и так запрещён.
+- Guest достаётся просмотрщику, чей `<webview>` main пустил последним (`attaching`), если окно guest-а
+  (`hostWebContents`) то же; что Electron задаёт `hostWebContents` до `web-contents-created`, проверит e2e.
 - Тема страницы — тема worfy (`nativeTheme.shouldUseDarkColors`) через собственный debugger main, как у снимка, а не
   системная: закрепление схемы Playwright-а дошло бы до guest-а (урок Ticket-а 07).
 - e2e проверяет Esc через `sendInputEvent` guest-а из main после клика в страницу: клавиши Playwright-а до guest-а
@@ -150,3 +152,15 @@ Amendment 2026-12-06 (решение владельца) — прототип о
   закреплял открытие в программе по умолчанию), новый `test/contract/prototype-viewer.test.ts`.
 - ADR-0078, пункт 3, знает два вида `<webview>` (Browser и снимок); третий — просмотрщик — нужно дописать поправкой
   (это делает orchestrator).
+
+Раунд 2 (ревью correctness и security, PR #2776). В раунде 1 main держал один просмотрщик на окно, а окно может
+показать два: над Results и над Library (⇧⌘L поверх открытого прототипа). Второй вытеснял первый — Esc в первом
+больше не закрывал его, смена темы до него не доходила; и ответ `show` первого, пришедший позже второго, затирал
+запись второго — второй оставался пустым. Выбран ключ по token-у: у каждого просмотрщика своя запись, `close`
+удаляет только свой token, поздний `show` создаёт свою запись и чужую не трогает. Guest теперь берёт тот просмотрщик,
+чей `<webview>` main пустил последним (`attaching(id окна, адрес)` в `installWebPolicy`). e2e вместо паузы 1,5 с ждёт
+события `will-navigate` guest-а в main с отказом. Test-ов в `prototype-viewer.test.ts` теперь 12: «два просмотрщика
+в одном окне» и «поздний `show` не заменяет более новый»; в `web-policy.test.ts` — проверка вызова `attaching`.
+Mutant-ы, все красные: `show` удаляет другие просмотрщики окна (поведение раунда 1); `close` удаляет все просмотрщики
+окна; `installWebPolicy` без `attaching`. Необязательное (e2e `window.open` и загрузка не ловят правила main, их
+раньше останавливает CSP sandbox-а) оставлено как было.

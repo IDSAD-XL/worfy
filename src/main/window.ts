@@ -395,9 +395,13 @@ export function installWebPolicy(isAppUrl: (url: string) => boolean, browserPart
       if (webPreferences.partition === VIEWER_PARTITION) {
         // The prototype viewer (worfy-results ticket 12): only the prototype this window opens, with the walls of a
         // Browser's page and no dialogs.
-        const refusal = viewerAttachRefusal({ webPreferences, params }, installedPrototypeViewers()?.expectedSrc(contents.id) ?? null)
+        const viewers = installedPrototypeViewers()
+        const src = typeof params.src === 'string' ? params.src : ''
+        const refusal = viewerAttachRefusal({ webPreferences, params }, viewers?.expectedSrc(contents.id, src) ?? null)
         if (refusal === null) {
           webPreferences.disableDialogs = true
+          // Its guest, made next, is the page of that viewer.
+          viewers?.attaching(contents.id, src)
           return
         }
         console.warn(`[worfy] a prototype viewer <webview> was not attached: ${refusal}`)

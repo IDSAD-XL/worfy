@@ -66,6 +66,8 @@ interface Watch {
   downloads: number
   requests: string[]
   asked: string[]
+  /** Each navigation the viewer's page asked for, and whether main's own listener, which runs first, refused it. */
+  navigations: { url: string; refused: boolean }[]
 }
 
 /**
@@ -76,12 +78,19 @@ async function start(): Promise<LaunchedApp> {
   const dataDir = setUp()
   launched = await launchApp({ env: { WORFY_DATA_DIR: dataDir, WORFY_CLAUDE_HOME: join(scratch, 'claude-home'), WORFY_OPEN_ON: 'orchestrator', WORFY_AGENT_SCRIPT: 'session-view' } })
   await launched.app.evaluate(({ app, dialog, session }, partition) => {
-    const watch: Watch = { windows: 0, downloads: 0, requests: [], asked: [] }
+    const watch: Watch = { windows: 0, downloads: 0, requests: [], asked: [], navigations: [] }
     ;(globalThis as unknown as { __viewer: Watch }).__viewer = watch
     app.on('browser-window-created', () => {
       watch.windows += 1
     })
     const viewer = session.fromPartition(partition)
+    // Added after main's own web-contents-created listener (installWebPolicy), so main's will-navigate rule runs first.
+    app.on('web-contents-created', (_event, contents) => {
+      if (contents.session !== viewer) return
+      contents.on('will-navigate', (details) => {
+        watch.navigations.push({ url: details.url, refused: details.defaultPrevented })
+      })
+    })
     viewer.on('will-download', () => {
       watch.downloads += 1
     })
@@ -172,7 +181,9 @@ test.describe('the prototype viewer', () => {
     await inPage(app, `location.hash = 'section'`)
     await expect.poll(() => pageUrl(app), { timeout: ms(5_000) }).toBe(`${SRC}#section`)
     await inPage(app, `location.href = 'https://example.com/'`)
-    await window.waitForTimeout(ms(1_500))
+    await expect
+      .poll(async () => (await watched(app)).navigations.filter((each) => each.url === 'https://example.com/'), { timeout: ms(5_000), message: 'main saw the navigation away' })
+      .toEqual([{ url: 'https://example.com/', refused: true }])
     expect(await pageUrl(app), 'the page stayed on the prototype').toBe(`${SRC}#section`)
     expect((await inPage(app, 'document.body.dataset.ready')).value, 'the same document').toBe('yes')
 

@@ -13,7 +13,7 @@
 // - Esc pressed with the focus inside the page closes the viewer: the guest is a web contents of its own, so the key
 //   never reaches the window; main sees it first (`before-input-event`) and tells the window (`results.prototype.escape`);
 // - the page's `prefers-color-scheme` is worfy's theme, and follows a change of it while the viewer is open (drawIn).
-// One viewer per window: a window that opens another prototype gives up the first.
+// A window may hold several viewers — one over Results and one over Library — each its own record, named by its token.
 import { randomUUID } from 'node:crypto'
 import * as nativePath from 'node:path'
 import type { PictureTheme } from '../../shared/images'
@@ -119,8 +119,14 @@ interface OpenViewer {
 }
 
 export class PrototypeViewers {
-  private readonly open = new Map<number, OpenViewer>()
+  /**
+   * The open viewers by token. A window may hold several at once — one over Results and one over Library — and each
+   * has a record of its own, so a later `show` never replaces an earlier one, whichever answers first.
+   */
+  private readonly open = new Map<string, OpenViewer>()
   private readonly watched = new WeakSet<ViewerHost>()
+  /** The viewer whose <webview> was just let attach: its guest is the next one made (installWebPolicy). */
+  private attachingTo: OpenViewer | null = null
   private guarded = false
 
   constructor(private readonly deps: PrototypeViewersDeps) {}
@@ -139,26 +145,41 @@ export class PrototypeViewers {
     if (host.isDestroyed()) throw new Error('the window is gone')
     this.guard()
     const token = randomUUID()
-    this.open.set(host.id, { host, token, src, file, page: { projectLabel: address.projectLabel, topic, topicDir }, guest: null })
+    this.open.set(token, { host, token, src, file, page: { projectLabel: address.projectLabel, topic, topicDir }, guest: null })
     if (!this.watched.has(host)) {
       this.watched.add(host)
-      host.once('destroyed', () => this.open.delete(host.id))
+      host.once('destroyed', () => {
+        for (const viewer of [...this.open.values()]) if (viewer.host === host) this.open.delete(viewer.token)
+      })
     }
     return { token, partition: VIEWER_PARTITION, src }
   }
 
-  /** Window `host` closed its viewer `token`: its page is served no more. False when that viewer is not open. */
+  /** Window `host` closed its viewer `token`: its page is served no more. False when it has no such viewer open. */
   close(host: Pick<ViewerHost, 'id'>, token: string): boolean {
-    const viewer = this.open.get(host.id)
-    if (viewer === undefined || viewer.token !== token) return false
-    this.open.delete(host.id)
+    const viewer = this.open.get(token)
+    if (viewer === undefined || viewer.host.id !== host.id) return false
+    this.open.delete(token)
     return true
   }
 
-  /** The address a <webview> of window `hostId` may attach at: that of its open viewer, until its page has come. */
-  expectedSrc(hostId: number): string | null {
-    const viewer = this.open.get(hostId)
-    return viewer === undefined || viewer.guest !== null ? null : viewer.src
+  /** An open viewer of window `hostId` at `src` whose page has not come yet; undefined when none. */
+  private waiting(hostId: number, src: string): OpenViewer | undefined {
+    for (const viewer of this.open.values()) if (viewer.host.id === hostId && viewer.src === src && viewer.guest === null) return viewer
+    return undefined
+  }
+
+  /**
+   * The address a <webview> of window `hostId` asking for `src` may attach at: `src` itself when that window has a
+   * viewer open at it whose page has not come yet; null otherwise.
+   */
+  expectedSrc(hostId: number, src: string): string | null {
+    return this.waiting(hostId, src)?.src ?? null
+  }
+
+  /** The <webview> of window `hostId` at `src` was let attach: the guest made next is that viewer's page. */
+  attaching(hostId: number, src: string): void {
+    this.attachingTo = this.waiting(hostId, src) ?? null
   }
 
   /** The page the handler serves for `address`: a prototype some window has open, null for any other. */
@@ -171,15 +192,16 @@ export class PrototypeViewers {
 
   /**
    * A guest web contents was made on the viewer's session. It is walled — no window, no WebRTC but through a proxy —
-   * and, when it is the page its window's open viewer waits for, kept on its address, given worfy's theme and watched
-   * for Esc; true then. Any other is stopped: false.
+   * and, when it is the page of the viewer whose <webview> was just let attach (attaching), kept on its address, given
+   * worfy's theme and watched for Esc; true then. Any other is stopped: false.
    */
   guestCreated(guest: ViewerGuest): boolean {
     guest.setWindowOpenHandler(() => ({ action: 'deny' }))
     guest.setWebRTCIPHandlingPolicy('disable_non_proxied_udp')
-    const hostId = guest.hostWebContents?.id
-    const viewer = hostId === undefined ? undefined : this.open.get(hostId)
-    if (viewer === undefined || viewer.guest !== null) {
+    // The viewer whose <webview> was let attach just now, if it is still open, of this guest's window, and has no page.
+    const viewer = this.attachingTo
+    this.attachingTo = null
+    if (viewer === null || this.open.get(viewer.token) !== viewer || viewer.host.id !== guest.hostWebContents?.id || viewer.guest !== null) {
       guest.forcefullyCrashRenderer()
       return false
     }
@@ -193,7 +215,7 @@ export class PrototypeViewers {
     guest.on('before-input-event', (event, input) => {
       if (!closesViewer(input)) return
       event.preventDefault()
-      if (this.open.get(viewer.host.id) === viewer && !viewer.host.isDestroyed()) this.deps.escape(viewer.host, viewer.token)
+      if (this.open.get(viewer.token) === viewer && !viewer.host.isDestroyed()) this.deps.escape(viewer.host, viewer.token)
     })
     drawIn(guest, this.deps.theme())
     // Again once the document is there: an emulation another DevTools client applies when the page starts would
