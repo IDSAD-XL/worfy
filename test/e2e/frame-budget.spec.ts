@@ -1,7 +1,7 @@
 import { spawn, type ChildProcess } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { appendFileSync, chmodSync, copyFileSync, linkSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, utimesSync, writeFileSync } from 'node:fs'
-import { readFile, rm } from 'node:fs/promises'
+import { readFile, rm, stat } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { basename, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -30,6 +30,7 @@ import {
   libraryEvidence,
   libraryPictureHeight,
   librarySection,
+  markTraceInWindow,
   memoryInMain,
   memoryLine,
   mountLine,
@@ -51,6 +52,10 @@ import {
   startProfileAt,
   stopMountsInWindow,
   streamingScript,
+  TRACE_MARK,
+  traceConfig,
+  traceEventsOf,
+  traceReadRefusal,
   waitInWindow,
   watchCpuInMain,
   watchInWindow,
@@ -67,6 +72,7 @@ import {
   type MountsTaken,
   type ProfileSeen,
   type SlowFrame,
+  type TraceSeen,
 } from './frame-budget'
 import { canvasReady, launchApp, repoRoot } from './helpers'
 import { ms } from '../time-scale'
@@ -111,7 +117,11 @@ import { ms } from '../time-scale'
 // the CPU around them says which process the frame waited for. Run 47569579016 showed the renderer busy at the end of a
 // Session's turn with no script named, so on a retry a CPU profile of the window's JavaScript thread runs while it
 // streams, and each slow frame also tells the functions its samples ran and the entries of worfy's code they began in
-// (jsIn). The first attempt runs without it (profilesAttempt): its sampling cost is not measured.
+// (jsIn). The first attempt runs without it (profilesAttempt): its sampling cost is not measured. Run 47720724299 showed
+// slow frames that wait rather than work, so a retry also records a Chromium trace of every process for each part
+// (traceApp, kept in the test's output as trace-<part>.json), and each slow frame tells its longest frame stage, the time
+// the main threads were off the CPU and the longest gap between BeginFrames (traceIn), with the longest gap between the
+// profile's samples (sampleGapIn). None is a check.
 //
 // It runs on macOS, where CI measured the budget: on the macos-e2e runner and under `pnpm test:frames`
 // (frameBudgetMode), which checks the 16 ms part on any machine.
@@ -204,6 +214,58 @@ async function profileWindow(cdp: WindowCdp): Promise<() => Promise<Omit<Profile
     await cdp.session.send('Profiler.stop').catch(() => undefined)
     return () => Promise.resolve(null)
   }
+}
+
+/** A part's trace file in the test's output and the epoch time of the window's TRACE_MARK in it. */
+interface TraceTaken {
+  part: string
+  file: string
+  markAt: number
+}
+
+/**
+ * Starts a Chromium trace of every process of the app (Electron's contentTracing, TRACE_CATEGORIES; frame-budget.ts,
+ * traceIn) and sets the window's TRACE_MARK in it, over the window's DevTools session; returns its stop, which writes the
+ * trace to `file`. Null where the trace did not start, and a stop that fails answers null: the slow frames are told
+ * without it.
+ */
+async function traceApp(app: ElectronApplication, cdp: WindowCdp, part: string, file: string): Promise<(() => Promise<TraceTaken | null>) | null> {
+  try {
+    await app.evaluate(({ contentTracing }, config) => contentTracing.startRecording(config), traceConfig())
+  } catch (error) {
+    console.info(`[frames] trace of part ${part}: not recorded (${error instanceof Error ? error.message : String(error)})`)
+    return null
+  }
+  const markAt = await cdp.inWindow<number>(callIn(markTraceInWindow, TRACE_MARK)).catch(() => Number.NaN)
+  return async () => {
+    try {
+      await app.evaluate(({ contentTracing }, path) => contentTracing.stopRecording(path), file)
+      return Number.isNaN(markAt) ? null : { part, file, markAt }
+    } catch (error) {
+      console.info(`[frames] trace of part ${part}: not written (${error instanceof Error ? error.message : String(error)})`)
+      return null
+    }
+  }
+}
+
+/**
+ * The trace of each part, read from its file; a file that cannot be read or parsed, or one over TRACE_READ_MAX_BYTES
+ * (traceReadRefusal), has no events, so its frames read n/a.
+ */
+async function tracesOf(taken: readonly TraceTaken[]): Promise<TraceSeen[]> {
+  const seen: TraceSeen[] = []
+  for (const { part, file, markAt } of taken) {
+    const refusal = traceReadRefusal(await stat(file).then(({ size }) => size, () => 0))
+    if (refusal !== null) {
+      console.info(`[frames] trace of part ${part}: ${basename(file)} in the test's output, ${refusal}`)
+      seen.push({ part, events: [], markAt })
+      continue
+    }
+    const events = traceEventsOf(await readFile(file, 'utf8').catch(() => ''))
+    console.info(`[frames] trace of part ${part}: ${basename(file)} in the test's output, ${events.length} events read`)
+    seen.push({ part, events, markAt })
+  }
+  return seen
 }
 
 /** The text of a file the window loaded from disk (the built bundle), by its URL; null for any other URL or an unreadable file. */
@@ -428,14 +490,25 @@ test('renderer frames while a Session streams on the heavy-user fixture: p95, p9
 
     writer = startStreaming(user)
     const parts: { name: string; intervals: number[]; slow: Omit<SlowFrame, 'part'>[]; durationMs: number }[] = []
+    // On a retry each part also records a Chromium trace (frame-budget.ts, traceIn), kept in the test's output.
+    const tracing = profilesAttempt(test.info().retry)
+    const traces: TraceTaken[] = []
     /** One part of the streaming run: the releases go on while `during` runs and stop after it, out of the measure. */
     const measurePart = async (name: string, during: () => Promise<void>): Promise<void> => {
-      const part = await recordFrames(cdp, async () => {
-        stopReleases = await releaseDeltas(app)
-        await during()
-      })
-      await stopReleases?.()
-      stopReleases = undefined
+      // Only a retry traces too, with the same gate as the profile: the first attempt keeps the timing it is judged by.
+      const stopTrace = tracing ? await traceApp(app, cdp, name, test.info().outputPath(`trace-${name}.json`)) : null
+      let part: Awaited<ReturnType<typeof recordFrames>>
+      try {
+        part = await recordFrames(cdp, async () => {
+          stopReleases = await releaseDeltas(app)
+          await during()
+        })
+        await stopReleases?.()
+        stopReleases = undefined
+      } finally {
+        const trace = await stopTrace?.()
+        if (trace) traces.push(trace)
+      }
       parts.push({ name, ...part })
       console.info(frameLine(`${FRAMES_SCENARIO} ${name}`, frameStats(part.intervals), part.durationMs))
       await window.screenshot({ path: test.info().outputPath(`frames-${name}.png`) })
@@ -593,7 +666,8 @@ test('renderer frames while a Session streams on the heavy-user fixture: p95, p9
     const seen = { events: [...events, ...sent], longFrames, cpu, ...(profiled === null ? {} : { js: { ...profiled, ownCode: rendererCode, source: sourceReader(readLoaded) } }) }
     await delay(WATCHDOG_TICK_MS + 100)
     const slow = parts.flatMap((part) => part.slow.map((frame) => ({ part: part.name, ...frame })))
-    for (const line of slowFrameLines(slow, { ...seen, mainBlocks: await mainBlocks(user.dataDir) })) console.info(line)
+    const traced = tracing ? { traces: await tracesOf(traces) } : {}
+    for (const line of slowFrameLines(slow, { ...seen, ...traced, mainBlocks: await mainBlocks(user.dataDir) })) console.info(line)
     const known = (await readKnown(FRAMES_KNOWN_DIR)).get(FRAMES_SCENARIO) ?? null
     const verdict = judgeFrames(FRAMES_SCENARIO, stats, known, { checkFrame: noise.checkFrame, onTimeMs: onTime, speedMs })
     for (const note of verdict.notes) console.info(`[frames] ${note}`)

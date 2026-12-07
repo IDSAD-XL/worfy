@@ -1,11 +1,11 @@
 # 214 — Красный `main`: e2e бюджета кадров при стриминге Session ловит одиночный кадр 200–700 ms
 
 Type: bug
-Status: blocked 2026-12-06T14:07Z
-Blocked reason: item 2 open: the 254.2/248.3 ms frames of part ticket (render outside JS) and a 216.3 ms frame with turn-end events are not explained; the next red frame-budget run names them (PR #2740 made the trace snapshots leave the measured window)
+Status: blocked 2026-12-07T01:10Z
+Blocked reason: item 2 open: the next red frame-budget retry prints the trace numbers of each slow frame (pipeline stage, off-CPU time of the main threads, gap between BeginFrames, gap between profile samples); read them by Итог and fix the cause
 Waits: agent
-PR: #2740
-Branch: worfy-polish/214-profile
+PR: #2763
+Branch: worfy-polish/214
 Blocked by: —
 Source: Orchestrator 2026-12-05, красный `main` дважды. Push run 47511646109 на 1b2b736dc и push run 47531026889 на
 469635698, job `macos-e2e (1/3)`: test упал и в попытке, и в retry. Между ними push run 47527123176 на 2741d95b6
@@ -85,6 +85,8 @@ contract test, 469635698 — панель Needs you). Сценарий расш�
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/frame-budget.test.ts` exit 0 (49 tests; React renders and effects named in the slow frame line; FRAME_BUDGET, judgeFrames and test.setTimeout unchanged by the diff) · mac - · 73509bffb26f19ac8e46376edf227dd50ec02172
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/frame-budget.test.ts` exit 0 (53 tests; the measure starts, waits and stops only with Runtime.evaluate; FRAME_BUDGET, judgeFrames, expectations and test.setTimeout unchanged by the diff) · mac - · 77cf2eb005616b9906a68bfa8f05bc05256f2487
   - evidence: review pass · PR #2740 · - - · f5cbff2a667df7bc49431e652190dc7a6e576f33
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/frame-budget.test.ts test/unit/frame-trace.test.ts test/contract/test-timeout-scale.test.ts test/contract/ci-scope-e2e.test.ts` exit 0 (146 tests; the trace only on a retry; FRAME_BUDGET, judgeFrames, expectations, REPORT_ONLY_PARTS and test.setTimeout unchanged by the diff) · mac - · 2120cd8a625be7f0bfc138a426be90595a9d11e4
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/frame-trace.test.ts test/unit/frame-budget.test.ts test/contract/test-timeout-scale.test.ts test/contract/ci-scope-e2e.test.ts` exit 0 (149 tests; trace buffer 32 MB and read cap 64 MB; FRAME_BUDGET, judgeFrames, expectations, REPORT_ONLY_PARTS and test.setTimeout unchanged by the diff) · mac - · 1b097f55fb225fb6937443151a0a1c4b537275a8
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0; `ci-ok` зелёный на head PR.
   - evidence: ci-check pass · https://github.com/IDSAD-XL/worfy/actions/runs/47537989955/job/145732627560 · ci - · 862aef219cb313976e15d40c884175489d71a564
   - evidence: gate pass · `gate fast` exit 0 · mac - · e8741465c872cfcd6d5c0615dbcca20330b01f55
@@ -94,6 +96,8 @@ contract test, 469635698 — панель Needs you). Сценарий расш�
   - evidence: gate pass · `gate fast` exit 0 · mac - · 73509bffb26f19ac8e46376edf227dd50ec02172
   - evidence: gate pass · `gate fast` exit 0 · mac - · 77cf2eb005616b9906a68bfa8f05bc05256f2487
   - evidence: ci-check pass · https://github.com/IDSAD-XL/worfy/actions/runs/47653538082/job/146098161804 · ci - · f5cbff2a667df7bc49431e652190dc7a6e576f33
+  - evidence: test-run pass · `pnpm lint` exit 0, `pnpm typecheck` exit 0, 4 test files of the touched modules exit 0 (146 tests); gate fast not run: it hangs on this Mac in an fs.watch test · mac - · 2120cd8a625be7f0bfc138a426be90595a9d11e4
+  - evidence: test-run pass · `pnpm lint` exit 0, `pnpm typecheck` exit 0, 4 test files of the touched modules exit 0 (149 tests); gate fast not run: it hangs on this Mac in an fs.watch test · mac - · 1b097f55fb225fb6937443151a0a1c4b537275a8
 
 ## Итог
 
@@ -382,3 +386,41 @@ runner-а они, скорее всего, короче. Это вывод по 
 Retry: `library` — 207,4 ms (renderer 110 %, render 14 ms), `ticket` — 183,3 ms. Окно в этих кадрах не считает, а ждёт:
 compositor, GPU или систему. Такие кадры бывают в любой части, не только в `library`. Часть `library` остаётся только
 отчётом (решение владельца 2026-12-06, вариант а). Вернуть её в проверку — пункт 1 ticket-а 230, он ждёт этот ticket.
+
+**Trace Chromium-а на retry (2026-12-07, ветка `worfy-polish/214`).** Логи пока не отличают два случая: (A) кадр ждёт стадию
+GPU или показа кадра на экране; (B) стоит весь процесс или вся виртуальная машина runner-а. Этот PR ничего не чинит и ничего
+не проверяет, он только добавляет запись:
+- На retry (тот же `profilesAttempt`, что у CPU profile-а) каждая часть пишет trace всех процессов приложения через
+  `contentTracing` Electron-а. Категории: `toplevel`, `cc`, `gpu`, `viz`, `benchmark`, `graphics.pipeline`,
+  `disabled-by-default-devtools.timeline.frame`, и ещё `blink.user_timing`: в ней метка окна `worfy-frames-trace`, по
+  которой время trace-а кладётся на время кадров. Файл `trace-<часть>.json` лежит в выводе test-а рядом с
+  `renderer.cpuprofile`, CI выгружает его с упавшим run-ом; DevTools (Performance, Load profile) и ui.perfetto.dev его
+  открывают. Первая попытка trace не пишет, её тайминг прежний.
+- Строка медленного кадра retry кончается сегментом `trace: …` (функция `traceIn` в `test/e2e/frame-budget.ts`), а перед
+  `js over …` стоит `profile: longest gap between samples N ms`.
+
+Как читать следующий красный retry:
+- `pipeline: longest stage <стадия> N ms (inside it <подстадия> M ms)` — самая длинная стадия PipelineReporter-а,
+  пересекающая кадр. N ≥ 150 ms в стадии показа или GPU (`SubmitCompositorFrameToPresentationCompositorFrame`, внутри
+  `StartDrawToSwapStart`, `SwapStartToSwapEnd`) — случай A. `EndCommitToActivation` ≥ 150 ms — растеризация или декодирование
+  картинок. `SendBeginMainFrameToCommit` ≥ 150 ms — работа главного потока renderer-а.
+- `off cpu in tasks of main threads: renderer X ms, gpu Y ms, browser Z ms` — сколько главные потоки renderer-а окна, GPU
+  процесса и main простояли вне CPU внутри своих задач (`dur − tdur` задач `toplevel`, доля, попавшая в кадр). ≥ 150 ms
+  сразу в двух процессах и более — случай B: процесс или машина стояли целиком. Только у gpu — тоже A.
+- `longest gap between BeginFrames N ms` — самый длинный промежуток между BeginFrame-ами compositor-а окна, задевающий кадр.
+  ≥ 150 ms при малых (a) и (b) — кадр не был запрошен: сигнал обновления экрана (display link) виртуального дисплея.
+  Следующий шаг тогда — проверить с `--disable-gpu-vsync`.
+- `profile: longest gap between samples N ms` — самый длинный промежуток между сэмплами CPU profile-а renderer-а в кадре.
+  Сэмплер работает в своём потоке каждую 1 ms; промежуток ≥ 100 ms значит, что стоял весь процесс renderer-а, а не только
+  его поток JavaScript, — довод за B.
+- `n/a` — в trace-е нет нужных событий (нет метки, нет задач с CPU time, нет PipelineReporter-а); `trace: n/a, not
+  recorded` — trace части не записался.
+
+Ни одно число не проверка: бюджет 200 ms, ожидания, timeout-ы и `REPORT_ONLY_PARTS` (`library`) не менялись. Размер файлов
+trace-а и то, сколько запись trace-а добавляет к кадрам retry, не измерены: локально e2e не запускался. Пункт 2 открыт:
+ticket ждёт красного run-а, который покажет эти числа.
+
+Review PR #2763, раунд 2: на CI Mac runner-е свободно 57–92 MB, поэтому буфер trace-а — 32 MB (`TRACE_BUFFER_KB`, у
+Electron-а по умолчанию 100 MB), а файл больше 64 MB (`TRACE_READ_MAX_BYTES`) test не разбирает и пишет строку
+`trace of part <часть>: … not read: N MB, over the 64 MB the test reads`. Кадр после конца trace-а (буфер полон) даёт в (b)
+`n/a`, а не 0 ms. Стадии (a) берутся только из PipelineReporter-а renderer-а окна.
