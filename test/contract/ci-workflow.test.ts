@@ -456,7 +456,11 @@ describe('ci.yml: every pull request and every push to main, one check for the m
       `node -e "require('fs').appendFileSync(process.env.GITHUB_OUTPUT, 'version=' + require('./package.json').dependencies['@anthropic-ai/claude-agent-sdk'] + '\\n')"`,
       '|',
       '|',
-      'bash harness/bin/tests/fixtures/standalone-project/check.sh harness "$WORK"',
+      // The repository root, not harness/: the install goes through the root manifest
+      // .claude-plugin/marketplace.json (plugin source ./harness), the channel of ADR-0122
+      // (worfy-harness-standalone ticket 01, item 3). harness/ as a source, the app's local
+      // marketplace of ADR-0040, stays checked by test/contract/harness-install.test.ts.
+      'bash harness/bin/tests/fixtures/standalone-project/check.sh . "$WORK"',
       '|',
     ])
     // qmd without the app (worfy-harness-standalone ticket 08), the last step: every folder it writes under
