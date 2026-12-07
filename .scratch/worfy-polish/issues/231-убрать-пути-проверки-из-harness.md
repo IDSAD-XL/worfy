@@ -99,11 +99,14 @@ Source: owner decision 2026-12-07
 
 - [ ] `land` больше не ждёт статуса `owner` и не проверяет пути проверки; режима `--verification` нет; остальные
   условия merge не изменились (test-ы `harness/bin/tests/land-*.test.sh`).
+  - evidence: test-run pass · `bash harness/bin/tests/land-check.test.sh` exit 0, `land.test.sh`, `land-story.test.sh` and the other land-*.test.sh exit 0 · mac - · e6e623858c5870e475d8d5dae3f95638823f4f54
 - [ ] guard не отказывает Subagent-у в записи бывших путей проверки и не держит `owner` в status-marks; правила
   `ticket-mark-subagent`, `profile-set-merge-fields` и раздел 5 работают как раньше (test-ы `harness/hooks/tests`).
+  - evidence: test-run pass · `bash harness/hooks/tests/guard-marks.test.sh` exit 0, guard-merge, guard-areas, guard-cache, guard-pipe, guard-silent exit 0 · mac - · e6e623858c5870e475d8d5dae3f95638823f4f54
 - [ ] Профиль со старым полем `verification.paths` читается без ошибки; поля нет в схеме и README профиля.
 - [ ] Ни одного упоминания `verification-paths.cjs`, `land --verification` и «Allow verification change» в
   `harness/`, `CONTEXT.md` и `docs/features` (grep); ADR-ы получили Amendment.
+  - evidence: commit pass · worfy-polish/231: remove the verification paths from the Harness · - - · e6e623858c5870e475d8d5dae3f95638823f4f54
 - [ ] `pnpm lint`, `pnpm typecheck`, test-ы затронутых модулей и все `harness/**/tests/*.test.sh` — exit 0.
 - [ ] `ci-ok` зелёный на head PR, и push run `main` после merge зелёный.
 
