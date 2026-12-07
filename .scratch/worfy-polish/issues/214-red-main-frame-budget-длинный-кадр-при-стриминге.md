@@ -1,9 +1,7 @@
 # 214 — Красный `main`: e2e бюджета кадров при стриминге Session ловит одиночный кадр 200–700 ms
 
 Type: bug
-Status: blocked 2026-12-07T01:41Z
-Blocked reason: item 2 open: #2763 adds a retry-only Chromium trace; the next red frame-budget retry prints pipeline stage / off-CPU / BeginFrame gap numbers that name the wait
-Waits: agent
+Status: open 2026-12-07T12:53Z
 PR: #2763
 Branch: worfy-polish/214
 Blocked by: —
@@ -428,3 +426,18 @@ Review PR #2763, раунд 2: на CI Mac runner-е свободно 57–92 MB
 Electron-а по умолчанию 100 MB), а файл больше 64 MB (`TRACE_READ_MAX_BYTES`) test не разбирает и пишет строку
 `trace of part <часть>: … not read: N MB, over the 64 MB the test reads`. Кадр после конца trace-а (буфер полон) даёт в (b)
 `n/a`, а не 0 ms. Стадии (a) берутся только из PipelineReporter-а renderer-а окна.
+
+**Красный run с trace-ом, 2026-12-07** (push run 47813598619 на 159bca134, job `macos-e2e (2/3)`). Часть `ticket`:
+кадр 216,9 ms в попытке, 249,5 ms в retry. Строки retry-я, (a) стадия / (b) вне CPU / (c) промежуток BeginFrame:
+
+- 249,5 ms: (a) `SendBeginMainFrameToCommit` 278 ms; (b) renderer 149 ms, gpu 29 ms, browser 49 ms; (c) 18 ms. Long
+  animation frame 277 ms (blocking 18 ms, render 57 ms, style и layout 33 ms), CPU renderer-а 136 %, в выборке JS
+  `(idle)` 101 ms из 248 ms.
+- 183 ms: (a) `SendBeginMainFrameToCommit` 278 ms; (b) renderer 30 ms, gpu 1 ms, browser 5 ms; (c) 19 ms.
+- 116,8 ms: (a) `SendBeginMainFrameToCommit` 121 ms; (b) renderer 25 ms, gpu 0 ms, browser 18 ms; (c) 18 ms.
+
+Что это называет: промежуток между BeginFrame нормальный (18–19 ms), значит, vsync и GPU кадры давали. Кадр стоит на
+пути от BeginMainFrame до commit-а в renderer-е, а поток renderer-а в самом длинном кадре был вне CPU 149 ms, — это
+ожидание (B из гипотез выше: процесс снят с CPU или ждёт), а не работа JS. Trace части `library` не разобран: файл
+127,3 MB при буфере 32 MB и пределе чтения 64 MB. Push run 47816061840 на ebea54cb0 (тот же код и #2772) зелёный.
+Пункт 2 этим получил числа; что дальше — решение агента по ним.
