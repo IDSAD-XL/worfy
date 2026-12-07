@@ -167,3 +167,24 @@ function sampleGapIn(frame: SlowFrame, seen: ProfileSeen): string {
    Answer: время вне CPU ≥ 150 ms сразу в двух процессах (или промежуток между сэмплами profile-а ≥ 100 ms) — весь процесс
    или машина; стадия показа или GPU ≥ 150 ms при малом времени вне CPU у renderer-а — ожидание GPU или показа.
    Lines: `test/e2e/frame-budget.ts:478-495`
+
+## 8. Что нашёл review и что осталось
+
+> VERIFIED: PR #2763 (worfy-polish/214: a Chromium trace on the retry of the frame-budget e2e), head db2b97369. Round 1 was reviewed at medium depth and VERIFIED with three lows. Round 2 fixes all three; the orchestrator read the delta.
+>
+> Round 1:
+> - Risk to main checked. contentTracing starts before recordFrames (spec:489) and stops in finally after stopReleases (spec:499). The trace is parsed after all parts. Only the retry is traced, the same gate as the CPU profiler.
+> - Budgets, REPORT_ONLY_PARTS = {library}, timeouts and expectations are unchanged.
+> - Commands: 4 files by name EXIT=0 (146); pnpm typecheck EXIT=0; pnpm lint EXIT=0. Mutants: 2 of 2 red.
+>
+> Round 2 (delta 476738d71..db2b97369):
+> - The trace buffer is capped at TRACE_BUFFER_KB = 32 MB (before: Electron's 100 MB default). A file over TRACE_READ_MAX_BYTES = 64 MB is not parsed; one line says so. Both caps are named constants in frame-budget.ts.
+> - A frame after the thread's last task prints n/a instead of 0 ms. The fixture test that locked the 0 is fixed, and a frame between two tasks still reads 0 ms.
+> - PipelineReporter stages are taken only from the window's renderer, the pid of the worfy-frames-trace mark.
+> - Mutants (implementer): 4 of 4 red.
+> - Commands (implementer): frame-trace, frame-budget (unit), test-timeout-scale and ci-scope-e2e by name, EXIT=0 (149); pnpm typecheck, EXIT=0; pnpm lint, EXIT=0; story-check, EXIT=0; evidence-check --changed, EXIT=0.
+>
+> Not verified locally: the real Electron 44 trace format (tdur on toplevel tasks, id2 on b/e pairs, which process writes PipelineReporter); a mismatch shows as n/a. Also not verified: the real file size and stop/parse time. The next red retry on CI shows them.
+>
+> Review depth: medium — round 1 reviewer, round 2 narrow (orchestrator, delta read)
+> Review tokens: 103235
