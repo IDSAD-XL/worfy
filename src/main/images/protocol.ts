@@ -43,11 +43,13 @@
 // name — and kept, up to RENDITIONS_KEPT_BYTES, so a tile shown again reads no file and decodes nothing large; the window
 // decodes some 500 × 300 pixels instead of the whole screenshot. Any picture a store serves gets one, an Evidence `.jpeg`
 // too (worfy-polish ticket 227). The copy is a JPEG (RENDITION_JPEG_QUALITY), or a PNG when a pixel of it is not opaque.
-// On macOS a PNG is scaled by QuickLook outside main (thumbnailResizer): the bytes read from the checked descriptor are
-// written to a private temporary folder, and that file, never the store's path, is what QuickLook opens. Elsewhere, and
-// for any other picture, nativeImage scales it in main, synchronously (resizeWithNativeImage): on Windows Electron's
-// createThumbnailFromPath runs in main too. A picture no wider than the width, or one the resizer cannot read, is served
-// itself. A clip, a HEAD and an image of a Linked machine are served as without a width; a width that is not one whole
+// The copy is made outside main (pictureResizerFor). On macOS a PNG is scaled by QuickLook (thumbnailResizer): the bytes
+// read from the checked descriptor are written to a private temporary folder, and that file, never the store's path, is
+// what QuickLook opens. Any other picture, and on Windows and Linux every one, is scaled by Chromium in a hidden renderer
+// (copy-renderer.ts, worfy-polish ticket 228), which gets those bytes and never a path: on Windows Electron's
+// createThumbnailFromPath runs in main, and nativeImage is not there in a utilityProcess. Neither is waited for longer
+// than PICTURE_COPY_TIME_LIMIT_MS, and a hidden renderer not ready yet is not waited for at all; a copy they fail to make,
+// or make empty, nativeImage makes in main, synchronously (resizeWithNativeImage), and main's log says why (copyOutcomes). A picture no wider than the width, or one no resizer can read, is served itself. A clip, a HEAD and an image of a Linked machine are served as without a width; a width that is not one whole
 // number from 1 to MAX_PICTURE_WIDTH is a 404.
 //
 // The window's CSP opens `img-src` and `media-src` to this scheme ('self' and blob: too for images) only
@@ -65,6 +67,7 @@ import { COMMIT_SHA, EVIDENCE_COMMIT_PARAM } from '../../shared/workflow/evidenc
 import { readFileChunk, type LinkedFile } from '../link/file-chunks'
 import { labelled } from '../perf/watchdog'
 import { leadsToRemote, type LinkFs, type PathRules } from '../remote-links'
+import { CopyNotReady, createCopyRenderer } from './copy-renderer'
 import { appLinkedImageSource } from './remote'
 
 /** The extensions served, and their content types: those of the stored images. Any other name is a 404. */
@@ -215,7 +218,7 @@ export function encodeRendition(picture: ScaledPicture): Rendition {
   return { bytes: picture.toJPEG(RENDITION_JPEG_QUALITY), type: 'image/jpeg' }
 }
 
-/** nativeImage decodes and scales the picture in main, synchronously: what every system but macOS does, once per file. */
+/** nativeImage decodes and scales the picture in main, synchronously: the fallback of the resizers outside main. */
 export const resizeWithNativeImage: PictureResizer = (bytes, width) => {
   const image = nativeImage.createFromBuffer(Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength))
   if (image.isEmpty() || image.getSize().width <= width) return null
@@ -266,7 +269,8 @@ export function thumbnailResizer(system: ThumbnailSystem): PictureResizer {
       folder = await mkdtemp(nativePath.join(system.temp(), 'worfy-thumbnail-'))
       const file = nativePath.join(folder, 'picture.png')
       await writeFile(file, bytes, { flag: 'wx', mode: 0o600 })
-      picture = await system.thumbnail(file, box)
+      // QuickLook that does not answer in time is left: the copy is made without it (worfy-polish ticket 228).
+      picture = await withinTimeLimit(() => system.thumbnail(file, box))
     } catch {
       return system.fallback(bytes, width)
     } finally {
@@ -276,9 +280,129 @@ export function thumbnailResizer(system: ThumbnailSystem): PictureResizer {
   }
 }
 
-/** The resizer of the app: QuickLook outside main on macOS (thumbnailResizer), nativeImage in main elsewhere. */
-export const appPictureResizer: PictureResizer =
-  process.platform === 'darwin' ? thumbnailResizer({ thumbnail: (path, size) => nativeImage.createThumbnailFromPath(path, size), temp: tmpdir, fallback: resizeWithNativeImage }) : resizeWithNativeImage
+/**
+ * How long a copy made outside main is waited for — by the hidden renderer (copy-renderer.ts) or by QuickLook — before
+ * it is made without it. The first copy of a run includes the start of the hidden renderer, a few hundred milliseconds.
+ */
+export const PICTURE_COPY_TIME_LIMIT_MS = 2000
+
+/**
+ * The copy of `bytes` made outside main (copy-renderer.ts): null when the picture is no wider than `width`; rejects when
+ * it is made by no one. `signal` aborts once the copy is no longer waited for.
+ */
+export type OffMainResize = (bytes: Uint8Array, width: number, signal: AbortSignal) => Promise<Rendition | null>
+
+/** The rejection of withinTimeLimit: no answer within PICTURE_COPY_TIME_LIMIT_MS. */
+export class CopyTimeout extends Error {}
+
+/** What `work` gives, or a rejection (CopyTimeout) once PICTURE_COPY_TIME_LIMIT_MS have passed; `work`'s signal then aborts. */
+export function withinTimeLimit<T>(work: (signal: AbortSignal) => Promise<T>): Promise<T> {
+  const controller = new AbortController()
+  return new Promise<T>((resolve, reject) => {
+    const timer = setTimeout(() => {
+      const late = new CopyTimeout(`no copy of the picture within ${PICTURE_COPY_TIME_LIMIT_MS} ms`)
+      controller.abort(late)
+      reject(late)
+    }, PICTURE_COPY_TIME_LIMIT_MS)
+    Promise.resolve()
+      .then(() => work(controller.signal))
+      .then(resolve, reject)
+      .finally(() => clearTimeout(timer))
+  })
+}
+
+/**
+ * Why main made a copy itself: the hidden renderer was not ready (no wait), did not answer in time, failed, or gave a
+ * copy of no bytes.
+ */
+export type CopyFallbackReason = 'not-ready' | 'timeout' | 'error' | 'empty'
+
+/** Who made a copy: the hidden renderer (`off-main`, a picture no wider included), or main, and why. */
+export type CopyOutcome = 'off-main' | CopyFallbackReason
+
+/** A reason main made a copy itself is written to the log at most once in this time. */
+export const COPY_FALLBACK_LOG_INTERVAL_MS = 60_000
+
+/**
+ * The record of who made the copies: a count of each outcome, and one console.warn line in main for a reason main made a
+ * copy itself, at most one per reason each COPY_FALLBACK_LOG_INTERVAL_MS, so a hidden renderer that never works is seen
+ * in the log without filling it.
+ */
+export function copyOutcomes(options: { now?: () => number; warn?: (line: string) => void } = {}) {
+  const now = options.now ?? Date.now
+  const warn = options.warn ?? ((line: string) => console.warn(line))
+  const counts: Record<CopyOutcome, number> = { 'off-main': 0, 'not-ready': 0, timeout: 0, error: 0, empty: 0 }
+  const written = new Map<CopyFallbackReason, number>()
+  return {
+    report(outcome: CopyOutcome, detail?: string): void {
+      counts[outcome] += 1
+      if (outcome === 'off-main') return
+      const last = written.get(outcome)
+      if (last !== undefined && now() - last < COPY_FALLBACK_LOG_INTERVAL_MS) return
+      written.set(outcome, now())
+      warn(`[picture-copies] a copy made in main: ${outcome}${detail === undefined ? '' : ` (${detail})`}; ${counts[outcome]} so far`)
+    },
+    counts: (): Record<CopyOutcome, number> => ({ ...counts }),
+  }
+}
+
+/**
+ * The copy made outside main (worfy-polish ticket 228), and `fallback` — nativeImage in main — when it is not: the
+ * hidden renderer is not ready (CopyNotReady: at once, without a wait), did not answer within PICTURE_COPY_TIME_LIMIT_MS,
+ * failed, or gave a copy of no bytes. `report` is told who made each copy (copyOutcomes).
+ */
+export function offMainResizer(system: { offMain: OffMainResize; fallback: PictureResizer; report?: (outcome: CopyOutcome, detail?: string) => void }): PictureResizer {
+  const report = system.report ?? (() => undefined)
+  return async (bytes, width) => {
+    let copy: Rendition | null
+    try {
+      copy = await withinTimeLimit((signal) => system.offMain(bytes, width, signal))
+    } catch (error) {
+      report(error instanceof CopyNotReady ? 'not-ready' : error instanceof CopyTimeout ? 'timeout' : 'error', error instanceof Error ? error.message : String(error))
+      return system.fallback(bytes, width)
+    }
+    if (copy !== null && copy.bytes.byteLength === 0) {
+      report('empty')
+      return system.fallback(bytes, width)
+    }
+    report('off-main')
+    return copy
+  }
+}
+
+/** What pictureResizerFor makes the resizer of: QuickLook (macOS), the hidden renderer, and nativeImage in main. */
+export interface PictureResizers {
+  thumbnail: ThumbnailSystem['thumbnail']
+  temp: () => string
+  offMain: OffMainResize
+  inMain: PictureResizer
+  /** Told who made each copy the hidden renderer was asked for (copyOutcomes). */
+  report?: (outcome: CopyOutcome, detail?: string) => void
+}
+
+/**
+ * The resizer of a system: on macOS QuickLook scales a PNG (thumbnailResizer) and the hidden renderer any other picture;
+ * elsewhere the hidden renderer scales every picture. nativeImage in main only makes what those do not.
+ */
+export function pictureResizerFor(platform: NodeJS.Platform, parts: PictureResizers): PictureResizer {
+  const offMain = offMainResizer({ offMain: parts.offMain, fallback: parts.inMain, ...(parts.report === undefined ? {} : { report: parts.report }) })
+  return platform === 'darwin' ? thumbnailResizer({ thumbnail: parts.thumbnail, temp: parts.temp, fallback: offMain }) : offMain
+}
+
+/** The hidden renderer of the app: made on the first copy (copy-renderer.ts). */
+const appCopyRenderer = createCopyRenderer(RENDITION_JPEG_QUALITY)
+
+/** Who made the app's copies; the log of main says when main made one itself. */
+const appCopyOutcomes = copyOutcomes()
+
+/** The resizer of the app (pictureResizerFor): every picture's copy is made outside main, main's nativeImage the fallback. */
+export const appPictureResizer: PictureResizer = pictureResizerFor(process.platform, {
+  thumbnail: (path, size) => nativeImage.createThumbnailFromPath(path, size),
+  temp: tmpdir,
+  offMain: (bytes, width, signal) => appCopyRenderer.resize(bytes, width, signal),
+  inMain: resizeWithNativeImage,
+  report: (outcome, detail) => appCopyOutcomes.report(outcome, detail),
+})
 
 /** The bytes of the copies kept by one handler, the oldest asked for dropped first. */
 export const RENDITIONS_KEPT_BYTES = 48 * 1024 * 1024
@@ -712,6 +836,8 @@ export async function imageStatus(handler: (request: ImageRequest) => Promise<Re
  * the app's link (src/main/images/remote.ts). Runs once, after the app is ready, before the first window.
  */
 export function installImageProtocol(locate: ImageStoreLocator): void {
+  // e2e runs only (the fake agent, test/e2e/launch-env.ts): who made the copies, so a test sees the hidden renderer make one.
+  if (process.env.WORFY_AGENT === 'fake') (globalThis as { worfyPictureCopies?: () => Record<CopyOutcome, number> }).worfyPictureCopies = () => appCopyOutcomes.counts()
   // Labelled for the watchdog of the main thread: a cold resize of a large picture is a block of `protocol:images`.
   protocol.handle(IMAGE_SCHEME, labelled(IMAGE_PROTOCOL_LABEL, createImageHandler(locate, {}, appLinkedImageSource)))
 }

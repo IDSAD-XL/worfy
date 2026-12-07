@@ -631,6 +631,23 @@ describe('a tile shown again takes its picture from the window’s cache (worfy-
     expect(await cacheOf(tiles(), url)).toEqual([200, 'no-store'])
   })
 
+  it('a .jpeg served as its own copy keeps image/jpeg and the header of its address, made and kept alike (worfy-polish 228)', async () => {
+    const resized = vi.fn(() => null)
+    const handler = createImageHandler((store) => evidenceImageStore(store, projects()), { resize: resized })
+    writeFileSync(join(tickets, 'demo', 'evidence', 'shot.jpeg'), PNG)
+    const answer = async (url: string) => {
+      const response = await handler({ url, method: 'GET' })
+      return [response.status, response.headers.get('Content-Type'), response.headers.get('Cache-Control'), Buffer.from(await response.arrayBuffer()).equals(PNG)]
+    }
+    const shot = address('demo/evidence/shot.jpeg')
+    // The first answer makes the copy (none: the resizer finds the picture no wider), the second is main's kept one.
+    for (let round = 0; round < 2; round++) {
+      expect(await answer(pictureAtWidth(shot, TILE_PICTURE_WIDTH, 1765000000123))).toEqual([200, 'image/jpeg', PICTURE_COPY_CACHE, true])
+      expect(await answer(pictureAtWidth(shot, TILE_PICTURE_WIDTH))).toEqual([200, 'image/jpeg', 'no-store', true])
+    }
+    expect(resized).toHaveBeenCalledTimes(1)
+  })
+
   it('refuses a version that is not one whole number', async () => {
     const shot = pictureAtWidth(address('demo/evidence/12-shot.png'), TILE_PICTURE_WIDTH)
     for (const query of [`${IMAGE_VERSION_PARAM}=`, `${IMAGE_VERSION_PARAM}=abc`, `${IMAGE_VERSION_PARAM}=1.5`, `${IMAGE_VERSION_PARAM}=-1`, `${IMAGE_VERSION_PARAM}=1&${IMAGE_VERSION_PARAM}=2`]) {

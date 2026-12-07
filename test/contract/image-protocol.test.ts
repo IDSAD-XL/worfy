@@ -5,7 +5,8 @@
 // store's size limit. On Windows a link to a
 // share is refused before realpath is asked about it (the file system is replaced, the path rules
 // are path.win32: the cases run on any machine). The schemes get their privileges in one call.
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, statSync, symlinkSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, statSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs'
+import { open } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { dirname, join, win32 } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -19,7 +20,11 @@ import {
   IMAGE_HEADERS,
   IMAGE_PROTOCOL_LABEL,
   installImageProtocol,
+  COPY_FALLBACK_LOG_INTERVAL_MS,
+  copyOutcomes,
   parseImageUrl,
+  PICTURE_COPY_TIME_LIMIT_MS,
+  pictureResizerFor,
   pngSize,
   RENDITION_JPEG_QUALITY,
   resolveImageFile,
@@ -27,6 +32,7 @@ import {
   type ImageStore,
   type ImageStoreLocator,
 } from '../../src/main/images/protocol'
+import { CopyNotReady } from '../../src/main/images/copy-renderer'
 import { startWatchdog, type Block } from '../../src/main/perf/watchdog'
 import { ATTACHMENT_IMAGES_STORE, attachmentImageUrl, IMAGE_SCHEME, imageHost, parseImageHost } from '../../src/shared/images'
 import { removeTestTree } from '../remove'
@@ -450,6 +456,186 @@ describe('the copy of a picture a tile asks for (worfy-polish ticket 227)', () =
       const response = await tiles({ url: `${url(NAME)}?width=480`, method: 'GET' })
       expect([response.status, response.headers.get('Content-Type'), Buffer.from(await response.arrayBuffer()).toString()]).toEqual([200, 'image/jpeg', 'jpeg:80'])
     })
+  })
+})
+
+describe('copies made outside main on every system (worfy-polish ticket 228)', () => {
+  /** The first bytes of a PNG of `width` × `height`, as above. */
+  const pngOf = (width: number, height: number): Uint8Array => {
+    const bytes = Buffer.alloc(64)
+    bytes.set([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])
+    bytes.writeUInt32BE(13, 8)
+    bytes.write('IHDR', 12, 'latin1')
+    bytes.writeUInt32BE(width, 16)
+    bytes.writeUInt32BE(height, 20)
+    return new Uint8Array(bytes)
+  }
+  const JPEG = new Uint8Array(Buffer.from([0xff, 0xd8, 0xff, 0xe0, ...Buffer.alloc(40)]))
+  const scaled = (empty = false) => ({
+    toBitmap: () => Buffer.from([1, 2, 3, 255]),
+    toJPEG: () => Buffer.from('quicklook'),
+    toPNG: () => Buffer.from('png'),
+    isEmpty: () => empty,
+  })
+  let temp: string
+  beforeEach(() => {
+    temp = join(scratch, 'temp')
+    mkdirSync(temp)
+  })
+  afterEach(() => {
+    vi.useRealTimers()
+  })
+
+  /** The parts of pictureResizerFor, each counted: the hidden renderer answers `answer`, main and QuickLook by name. */
+  const parts = (answer: Parameters<typeof pictureResizerFor>[1]['offMain'] = async (_bytes, width) => ({ bytes: new Uint8Array(Buffer.from(`renderer:${width}`)), type: 'image/jpeg' })) => {
+    const offMain = vi.fn(answer)
+    const inMain = vi.fn((_bytes: Uint8Array, width: number) => ({ bytes: new Uint8Array(Buffer.from(`main:${width}`)), type: 'image/png' }))
+    const thumbnail = vi.fn(async () => scaled())
+    return { offMain, inMain, thumbnail, temp: () => temp }
+  }
+  const text = (copy: { bytes: Uint8Array } | null) => (copy === null ? null : Buffer.from(copy.bytes).toString())
+
+  it('on Windows and Linux every picture goes to the hidden renderer, on macOS a PNG to QuickLook and any other to the hidden renderer; main resizes none', async () => {
+    for (const platform of ['win32', 'linux'] as const) {
+      const system = parts()
+      const resize = pictureResizerFor(platform, system)
+      expect([text(await resize(pngOf(1600, 1000), 480)), text(await resize(JPEG, 480))], platform).toEqual(['renderer:480', 'renderer:480'])
+      expect(system.offMain).toHaveBeenCalledTimes(2)
+      expect(system.inMain).not.toHaveBeenCalled()
+      expect(system.thumbnail).not.toHaveBeenCalled()
+    }
+    const mac = parts()
+    const resize = pictureResizerFor('darwin', mac)
+    expect([text(await resize(pngOf(1600, 1000), 480)), text(await resize(JPEG, 480))]).toEqual(['quicklook', 'renderer:480'])
+    expect(mac.thumbnail).toHaveBeenCalledTimes(1)
+    expect(mac.offMain).toHaveBeenCalledTimes(1)
+    expect(mac.inMain).not.toHaveBeenCalled()
+  })
+
+  it('serves the picture itself when the hidden renderer finds it no wider, without asking main', async () => {
+    const system = parts(async () => null)
+    expect(await pictureResizerFor('win32', system)(JPEG, 480)).toBeNull()
+    expect(system.inMain).not.toHaveBeenCalled()
+  })
+
+  it('falls back to main when the hidden renderer fails or gives an empty copy', async () => {
+    for (const answer of [() => Promise.reject(new Error('The source image could not be decoded.')), async () => ({ bytes: new Uint8Array(), type: 'image/jpeg' })]) {
+      const system = parts(answer)
+      expect(text(await pictureResizerFor('linux', system)(JPEG, 480))).toBe('main:480')
+      expect(system.inMain).toHaveBeenCalledTimes(1)
+    }
+  })
+
+  it('falls back to main when the hidden renderer does not answer within PICTURE_COPY_TIME_LIMIT_MS, and tells it to stop', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    let signal: AbortSignal | undefined
+    const system = parts((_bytes, _width, given) => {
+      signal = given
+      return new Promise(() => undefined)
+    })
+    let copy: string | null | undefined
+    const asked = pictureResizerFor('win32', system)(JPEG, 480)
+    void Promise.resolve(asked).then((made) => (copy = text(made)))
+    await vi.advanceTimersByTimeAsync(PICTURE_COPY_TIME_LIMIT_MS - 1)
+    expect(copy).toBeUndefined()
+    expect(signal?.aborted).toBe(false)
+    await vi.advanceTimersByTimeAsync(1)
+    expect(copy).toBe('main:480')
+    expect(signal?.aborted).toBe(true)
+    // A limit a tile waits for at most: a few seconds, not more.
+    expect(PICTURE_COPY_TIME_LIMIT_MS).toBeGreaterThan(0)
+    expect(PICTURE_COPY_TIME_LIMIT_MS).toBeLessThanOrEqual(5000)
+  })
+
+  it('makes the copy in main at once, without the wait, while the hidden renderer is not ready, and tells who made each copy and why', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    const told: [string, string | undefined][] = []
+    const report = (outcome: string, detail?: string) => void told.push([outcome, detail])
+    const notReady = parts(() => Promise.reject(new CopyNotReady('the renderer of the copies is not ready yet')))
+    let copy: string | null | undefined
+    void Promise.resolve(pictureResizerFor('win32', { ...notReady, report })(JPEG, 480)).then((made) => (copy = text(made)))
+    // No timer has run: the answer came without waiting for PICTURE_COPY_TIME_LIMIT_MS.
+    await vi.advanceTimersByTimeAsync(0)
+    expect(copy).toBe('main:480')
+    for (const [answer, platform] of [
+      [async () => ({ bytes: new Uint8Array(Buffer.from('renderer')), type: 'image/jpeg' }), 'linux'],
+      [async () => null, 'linux'],
+      [() => Promise.reject(new Error('The source image could not be decoded.')), 'win32'],
+      [async () => ({ bytes: new Uint8Array(), type: 'image/jpeg' }), 'linux'],
+      [() => new Promise<never>(() => undefined), 'linux'],
+    ] as const) {
+      const made = pictureResizerFor(platform, { ...parts(answer), report })(JPEG, 480)
+      await vi.advanceTimersByTimeAsync(PICTURE_COPY_TIME_LIMIT_MS)
+      await made
+    }
+    expect(told.map(([outcome]) => outcome)).toEqual(['not-ready', 'off-main', 'off-main', 'error', 'empty', 'timeout'])
+    expect(told[0]![1]).toBe('the renderer of the copies is not ready yet')
+  })
+
+  it('writes one log line per reason main made a copy, at most one each COPY_FALLBACK_LOG_INTERVAL_MS', () => {
+    let now = 1_000_000
+    const lines: string[] = []
+    const outcomes = copyOutcomes({ now: () => now, warn: (line) => void lines.push(line) })
+    outcomes.report('off-main')
+    outcomes.report('not-ready', 'not ready yet')
+    outcomes.report('not-ready')
+    outcomes.report('timeout')
+    now += COPY_FALLBACK_LOG_INTERVAL_MS - 1
+    outcomes.report('not-ready')
+    expect(lines).toEqual(['[picture-copies] a copy made in main: not-ready (not ready yet); 1 so far', '[picture-copies] a copy made in main: timeout; 1 so far'])
+    now += 1
+    outcomes.report('not-ready')
+    expect(lines.at(-1)).toBe('[picture-copies] a copy made in main: not-ready; 4 so far')
+    expect(lines).toHaveLength(3)
+    expect(outcomes.counts()).toEqual({ 'off-main': 1, 'not-ready': 4, timeout: 1, error: 0, empty: 0 })
+    expect(COPY_FALLBACK_LOG_INTERVAL_MS).toBe(60_000)
+  })
+
+  it('gives QuickLook on macOS the same time limit: past it the copy is made without it, and no file is left', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    const system = parts()
+    let asked!: () => void
+    const called = new Promise<void>((resolve) => (asked = resolve))
+    system.thumbnail.mockImplementation(() => {
+      asked()
+      return new Promise(() => undefined)
+    })
+    let copy: string | null | undefined
+    const made = Promise.resolve(pictureResizerFor('darwin', system)(pngOf(1600, 1000), 480)).then((each) => (copy = text(each)))
+    await called
+    await vi.advanceTimersByTimeAsync(PICTURE_COPY_TIME_LIMIT_MS)
+    vi.useRealTimers()
+    await made
+    expect(copy).toBe('renderer:480')
+    expect(readdirSync(temp)).toEqual([])
+  })
+
+  it('gives the hidden renderer the bytes read from the checked descriptor only: no path, and nothing of a symlink put at the path', async () => {
+    const system = parts()
+    const picture = Buffer.concat([Buffer.from(pngOf(1600, 1000)), Buffer.alloc(100, 7)])
+    writeFileSync(join(images, NAME), picture)
+    const tiles = createImageHandler(locate, { resize: pictureResizerFor('linux', system) })
+    const response = await tiles({ url: `${url(NAME)}?width=480`, method: 'GET' })
+    expect([response.status, response.headers.get('Content-Type'), Buffer.from(await response.arrayBuffer()).toString()]).toEqual([200, 'image/jpeg', 'renderer:480'])
+    const [bytes, width, signal] = system.offMain.mock.calls[0]!
+    expect([Buffer.from(bytes), width, signal]).toEqual([picture, 480, expect.any(AbortSignal)])
+    expect(system.offMain.mock.calls[0]!.some((each) => typeof each === 'string')).toBe(false)
+
+    // Just before the handler opens the file, a symlink to a file outside the store takes its place.
+    const file = join(images, NAME)
+    const swapping = createImageHandler(locate, {
+      resize: pictureResizerFor('linux', system),
+      open: async (path) => {
+        renameSync(file, `${file}.old`)
+        symlinkSync(join(outside, 'secret.png'), file)
+        return open(path, 'r')
+      },
+    })
+    const refused = await swapping({ url: `${url(NAME)}?width=480`, method: 'GET' })
+    unlinkSync(file)
+    renameSync(`${file}.old`, file)
+    expect(refused.status).toBe(404)
+    expect(system.offMain).toHaveBeenCalledTimes(1)
   })
 })
 
