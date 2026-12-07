@@ -1,7 +1,8 @@
 # 07: Картинки Card-ов — по итогу spike
 
 Type: task
-Status: claimed 2026-12-05T21:54Z
+Status: done 2026-12-07T10:34Z
+PR: #2710
 Branch: worfy-results/07
 Blocked by: 02, 05
 Source: [spec.md](../spec.md), «Ticket-ы», 07 и строка под списком («Если spike не удался…»); «Решение», 3;
@@ -52,21 +53,27 @@ Source: [spec.md](../spec.md), «Ticket-ы», 07 и строка под спис
 - [ ] e2e снимка: Card, которая пробует сеть (и после перехода внутри себя), `data.set`, `ask`, localStorage,
       IndexedDB, диалоги и бесконечный цикл — на картинке нет следов сети и записи, Card на Canvas не видит хранилища
       снимка, диалогов нет, зависшая убрана за 6 с.
+  - evidence: review pass · PR #2710 · - - · 0066e3d3e087ba7175bf80c424b8be841f07f5bd
 - [ ] e2e: Card зовёт `focus()` каждые 100 мс (и после щелчка в ней на Canvas), пока в поле разговора набирается текст —
       ни один знак не потерян.
+  - evidence: review pass · PR #2710 · - - · 0066e3d3e087ba7175bf80c424b8be841f07f5bd
 - [ ] e2e: toast над плиткой на картинку не попадает; снимки двух тем; axe без нарушений.
+  - evidence: review pass · PR #2710 · - - · 0066e3d3e087ba7175bf80c424b8be841f07f5bd
 - [ ] Test: изменение файлов или данных Card-а и смена темы переснимают; две неудачи — рисованная плитка.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/card-pictures.test.ts test/contract/results-list.test.ts test/unit/card-snapshot.test.tsx test/unit/results.test.ts` exit 0 · mac - · 2ef38a3653951347a212f1324861bcced2b4ba06
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/card-pictures.test.ts test/contract/results-list.test.ts test/unit/card-snapshot.test.tsx test/unit/results.test.ts` exit 0 (round 1) · mac - · d74aee94f36520c849bead69313e02453ab3a9e9
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/card-pictures.test.ts test/contract/results-list.test.ts test/unit/card-snapshot.test.tsx` exit 0 (round 2) · mac - · eb3508cd705e894a32f04daa58e5974ca68083fb
   - evidence: test-run pass · node scripts/vitest-electron.mjs test/contract/card-pictures.test.ts test/contract/results-list.test.ts test/unit/card-snapshot.test.tsx test/unit/webview-attach-policy.test.ts exit 0 (CI-fix round) · mac - · aeb9fb30a777be4eee11369e97580fa2ca04b30f
   - evidence: test-run pass · node scripts/vitest-electron.mjs test/contract/card-pictures.test.ts test/contract/results-list.test.ts test/unit/card-snapshot.test.tsx test/unit/webview-attach-policy.test.ts exit 0 (CI-fix round 3) · mac - · ea0bdb1f56f6a754c8d20caf9d8503bd6d5f5a14
+  - evidence: review pass · PR #2710 · - - · 0066e3d3e087ba7175bf80c424b8be841f07f5bd
 - [ ] Картинки лежат в папке данных Project-а; в репозиторий ничего не записано (test).
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/card-pictures.test.ts test/contract/results-list.test.ts test/unit/card-snapshot.test.tsx test/unit/results.test.ts` exit 0 · mac - · 2ef38a3653951347a212f1324861bcced2b4ba06
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/card-pictures.test.ts test/contract/results-list.test.ts test/unit/card-snapshot.test.tsx test/unit/results.test.ts` exit 0 (round 1) · mac - · d74aee94f36520c849bead69313e02453ab3a9e9
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/card-pictures.test.ts test/contract/projects.test.ts test/contract/results-list.test.ts test/unit/card-snapshot.test.tsx` exit 0 (round 2) · mac - · eb3508cd705e894a32f04daa58e5974ca68083fb
   - evidence: test-run pass · node scripts/vitest-electron.mjs test/contract/card-pictures.test.ts test/contract/projects.test.ts test/unit/no-rmsync.test.ts exit 0 (CI-fix round) · mac - · aeb9fb30a777be4eee11369e97580fa2ca04b30f
+  - evidence: review pass · PR #2710 · - - · 0066e3d3e087ba7175bf80c424b8be841f07f5bd
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0; `ci-ok` зелёный на head PR.
+  - evidence: ci-check pass · https://github.com/IDSAD-XL/worfy/actions/runs/47713458334/job/146290815511 · ci - · 0066e3d3e087ba7175bf80c424b8be841f07f5bd
 
 ## Итог
 
