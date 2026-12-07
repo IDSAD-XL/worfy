@@ -1,7 +1,8 @@
 # 10: Feature page EN и RU, статья Guide
 
 Type: task
-Status: claimed 2026-12-07T14:29Z
+Status: done 2026-12-07T15:13Z
+PR: #2782
 Branch: worfy-results/10
 Blocked by: 04, 06, 07, 08, 09, 12, 13
 Source: [spec.md](../spec.md), «Ticket-ы», 10; «Решение»; «Решено советником»; «Волны», Wave 6
@@ -38,11 +39,15 @@ Source: [spec.md](../spec.md), «Ticket-ы», 10; «Решение»; «Реше
 - [ ] Страницы en и ru говорят одно и то же и называют права страницы при снимке; `node scripts/check-feature-docs.mjs`
       — exit 0.
   - evidence: test-run pass · `node scripts/check-feature-docs.mjs` exit 0 · mac - · b75200852c5905caf9ea5b07331e1a768548c592
+  - evidence: review pass · PR #2782 · - - · c07f674c4ea2672cae23d3eb4b41d9a9135e6aac
 - [ ] Страницы Evidence и Cards описывают новое поведение.
   - evidence: commit pass · worfy-results/10: the feature page of Results and Library, and its Guide part in the Topic Projects · - - · b75200852c5905caf9ea5b07331e1a768548c592
+  - evidence: review pass · PR #2782 · - - · c07f674c4ea2672cae23d3eb4b41d9a9135e6aac
 - [ ] Статья Guide есть в en и ru; test текстов Guide зелёный.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/guide-content.test.tsx test/unit/guide-map.test.tsx test/unit/guide-window.test.tsx test/unit/guide.test.tsx test/unit/guide-lag.test.ts` exit 0 · mac - · b75200852c5905caf9ea5b07331e1a768548c592
+  - evidence: review pass · PR #2782 · - - · c07f674c4ea2672cae23d3eb4b41d9a9135e6aac
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0; `ci-ok` зелёный на head PR.
+  - evidence: ci-check pass · https://github.com/IDSAD-XL/worfy/actions/runs/47847240326/job/146739028335 · ci - · c07f674c4ea2672cae23d3eb4b41d9a9135e6aac
 
 ## Итог
 

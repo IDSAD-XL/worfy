@@ -102,3 +102,18 @@ Code: `src/renderer/guide/topics/projects/en.json:107-108` · key lines: 107, 10
 2. Почему статья Guide — раздел Topic-а Projects, а не новый Topic?
    - Ответ: новый Topic требует блок на Map of worfy и свои схемы, а Results показывает работу Project-а всех видов.
    - Строки: `src/renderer/guide/topics/projects/en.json:107-108`
+
+## 7. Что нашёл review и что осталось
+
+> VERIFIED
+>
+> worfy-results/10 — feature page Results + Library (en/ru), Evidence/Cards/Project panel pages, Guide section. Head c07f674c4 (rebased on main), round 2, narrow delta checked by the orchestrator against r1 head 67e75d21e.
+>
+> - r1 med 1 fixed: the screenshot-copy paragraph (Quick Look on macOS for PNG, a hidden worfy page otherwise, main makes a copy not made within 2 s and logs why) is back in «How it works» of results.md and ru/results.md.
+> - r1 med 2 fixed: ru/cards.md now has the autopilot_start row and the vendors/claude, vendors/codex, http-server.ts rows, and no longer names the non-existent src/main/agent/options.ts; ru/evidence.md has `--repo R` / `Repo:`. `same-pr` holds.
+> - Lows fixed: a prototype over 8 MB is `missing` (pictures and Evidence over 8 MB are `too-large`); «at most half a second later» and «nearby pictures do not wait for the clip» restored, en and ru.
+> - Three stale comments after ticket 13 (Results.tsx, Library.tsx, results-tiles.ts) now say what the code does; comment-only.
+> - Implementer: check-feature-docs, feature-docs-lag, guide-lag exit 0; 320 Guide/feature-pages/Results/Library tests exit 0; typecheck, lint, evidence-check --changed, story-check exit 0. The merge waits for ci-ok on this head.
+>
+> Review depth: medium — ticket 10 header; round 2 narrow delta checked by the orchestrator
+> Review tokens: not measured
