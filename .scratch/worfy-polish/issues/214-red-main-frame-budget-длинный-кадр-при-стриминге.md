@@ -86,6 +86,7 @@ contract test, 469635698 — панель Needs you). Сценарий расш�
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/frame-budget.test.ts` exit 0 (53 tests; the measure starts, waits and stops only with Runtime.evaluate; FRAME_BUDGET, judgeFrames, expectations and test.setTimeout unchanged by the diff) · mac - · 77cf2eb005616b9906a68bfa8f05bc05256f2487
   - evidence: review pass · PR #2740 · - - · f5cbff2a667df7bc49431e652190dc7a6e576f33
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/frame-budget.test.ts test/unit/frame-trace.test.ts test/contract/test-timeout-scale.test.ts test/contract/ci-scope-e2e.test.ts` exit 0 (146 tests; the trace only on a retry; FRAME_BUDGET, judgeFrames, expectations, REPORT_ONLY_PARTS and test.setTimeout unchanged by the diff) · mac - · 2120cd8a625be7f0bfc138a426be90595a9d11e4
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/frame-trace.test.ts test/unit/frame-budget.test.ts test/contract/test-timeout-scale.test.ts test/contract/ci-scope-e2e.test.ts` exit 0 (149 tests; trace buffer 32 MB and read cap 64 MB; FRAME_BUDGET, judgeFrames, expectations, REPORT_ONLY_PARTS and test.setTimeout unchanged by the diff) · mac - · 1b097f55fb225fb6937443151a0a1c4b537275a8
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0; `ci-ok` зелёный на head PR.
   - evidence: ci-check pass · https://github.com/IDSAD-XL/worfy/actions/runs/47537989955/job/145732627560 · ci - · 862aef219cb313976e15d40c884175489d71a564
   - evidence: gate pass · `gate fast` exit 0 · mac - · e8741465c872cfcd6d5c0615dbcca20330b01f55
@@ -96,6 +97,7 @@ contract test, 469635698 — панель Needs you). Сценарий расш�
   - evidence: gate pass · `gate fast` exit 0 · mac - · 77cf2eb005616b9906a68bfa8f05bc05256f2487
   - evidence: ci-check pass · https://github.com/IDSAD-XL/worfy/actions/runs/47653538082/job/146098161804 · ci - · f5cbff2a667df7bc49431e652190dc7a6e576f33
   - evidence: test-run pass · `pnpm lint` exit 0, `pnpm typecheck` exit 0, 4 test files of the touched modules exit 0 (146 tests); gate fast not run: it hangs on this Mac in an fs.watch test · mac - · 2120cd8a625be7f0bfc138a426be90595a9d11e4
+  - evidence: test-run pass · `pnpm lint` exit 0, `pnpm typecheck` exit 0, 4 test files of the touched modules exit 0 (149 tests); gate fast not run: it hangs on this Mac in an fs.watch test · mac - · 1b097f55fb225fb6937443151a0a1c4b537275a8
 
 ## Итог
 
@@ -417,3 +419,8 @@ GPU или показа кадра на экране; (B) стоит весь п
 Ни одно число не проверка: бюджет 200 ms, ожидания, timeout-ы и `REPORT_ONLY_PARTS` (`library`) не менялись. Размер файлов
 trace-а и то, сколько запись trace-а добавляет к кадрам retry, не измерены: локально e2e не запускался. Пункт 2 открыт:
 ticket ждёт красного run-а, который покажет эти числа.
+
+Review PR #2763, раунд 2: на CI Mac runner-е свободно 57–92 MB, поэтому буфер trace-а — 32 MB (`TRACE_BUFFER_KB`, у
+Electron-а по умолчанию 100 MB), а файл больше 64 MB (`TRACE_READ_MAX_BYTES`) test не разбирает и пишет строку
+`trace of part <часть>: … not read: N MB, over the 64 MB the test reads`. Кадр после конца trace-а (буфер полон) даёт в (b)
+`n/a`, а не 0 ms. Стадии (a) берутся только из PipelineReporter-а renderer-а окна.
