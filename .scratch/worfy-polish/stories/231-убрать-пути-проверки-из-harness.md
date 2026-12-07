@@ -161,3 +161,42 @@ function ticketOfBranch(branch, template) {
    - Ответ: exit 4 (поля нет): поле удаляется до того, как профиль отдаётся, а правило, которое проверяло его значение,
      удалено.
    - Строки: `harness/bin/profile:459`
+
+## 9. Что нашёл review и что осталось
+
+> VERIFIED: PR #2772 (worfy-polish/231, carrying worfy-polish/232), head b3ff9824536e0055f64d5e76564f586c85494f29 — the owner's removal of verification paths (2026-12-07). Review depth high: two lenses on the whole branch; the 232 part was reviewed VERIFIED in closed PR #2770 (head c21a11229).
+>
+> Checked — correctness:
+> - harness/bin/land: no removed name is left (verificationOf, ownerMarked, OWNER_MARK, trailAdded, predates, verificationPaths, readTrail…); ready/--check/documents-only/docs queue/merged paths decide as before; `--verification` now ends with a usage error (exit 1), no crash.
+> - guard: section 5 shellTargets matches the former `areas: true` path; callTargets for apply_patch gives the same targets; status-marks still refuse `review`, `check/*`, `deploy`.
+> - An old profile with verification.paths loads quietly; `--field verification.paths` exits 4. ticketOfBranch moved to tickets-place.cjs byte for byte, its tests strengthened.
+> - The merge commit adds no text of its own in docs/features/pr-inbox.md and projects.md (`git show --cc` empty); no page references a deleted file.
+>
+> Checked — security (only protection lost by accident; the removal itself is the owner's decision):
+> - Section 5 (protected areas) unchanged in behaviour: shellTargets is now called only from section 5 with the same unconditional branches (mkdir, curl/wget, tar, unzip, ln with linkTargets).
+> - MARK_CONTEXT still anchored; `check/owner` still refused under `check/.+`; `ticket mark … owner` refused by bin/ticket itself (MARK_KIND); `ticket mark` by a subagent still refused.
+> - profile-set: merge-condition fields still guarded; a dotted `verification.` key writes inside `verification`, not into workflow/tickets/worktree.
+> - land ready() keeps CI on head, sameChange, the review mark, Check marks, Code story, red main and elsewhereAllows; oneSetup now always requires workflow.ci "pr" and ci_check (the --verification bypass is gone).
+> - No fail-open from the removed CLAUDE_GUARD_READ_MS / cachedTree path: section 4 keeps only marksAndFields, which reads nothing.
+>
+> Commands (both reviewers): land.test.sh, land-check, land-story, land-docs-queue, land-docs-hold, land-stage, land-epic-story; guard-marks, guard-areas, guard-cache, guard-merge, guard-pipe, guard-silent; profile-set.test.sh — all exit 0. profile.test.sh 118 pass, 2 fail — both «live …» cases need a project registered in the real registry (environment, not the diff). vitest on tickets-place, harness-guarantees, harness-codex-hooks, profile-edit — exit 0; pnpm typecheck, pnpm lint exit 0.
+> Mutants: not run by the reviewers — the installed guard refuses edits of harness/hooks/guard.mjs (still a verification path in the current release) in a detached review tree. The implementer showed the new tests red against the old land, guard and profile (land-check, guard-marks 15 fail, profile 20 fail).
+>
+> Findings: none high/med.
+> Low (not blocking): harness/bin/land:2022 — with verified() gone, land no longer reads the profile for every PR, so the comment at harness/bin/land:1063 («every PR waits, never merges» when bin/profile fails) no longer holds in full: with bin/profile exiting 1, a main_fix PR without a ticket would merge on the state file's ci_check. Fix later by one profileOf(st) in ready(), or adjust the comment.
+> Proof of green: CI on the PR head (ci-ok).
+>
+> Review depth: high — ticket 231 (+232), two lenses
+> Review tokens: 235541
+
+Code: `harness/bin/land:2022-2022` · key lines: 2022
+
+```
+        if (!(e instanceof Wait)) throw e
+```
+
+Code: `harness/bin/land:1063-1063` · key lines: 1063
+
+```
+// failure — every PR waits (unread), never merges.
+```
