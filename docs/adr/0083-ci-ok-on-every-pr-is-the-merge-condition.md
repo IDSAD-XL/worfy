@@ -259,3 +259,6 @@ scope `pc` ждёт ПК, scope решает скрипт); ADR-0081, пункт
   push в `main` просит 7 macOS job-ов при пределе 5 одновременно, два ждут первого освободившегося runner-а; у каждой
   лишней части своя подготовка (checkout, install, Electron), около 2 min. Что каждая часть короче 30 min, проверяет
   только run на `main` после merge.
+- **2026-12-07, `land` больше не читает пути проверок** (решение владельца 2026-12-07, `worfy-polish` 231): из поправки
+  2026-11-29 «`land` читает пути проверок и draft» остаётся только draft; ожидания пути проверки вне trail-а и commit
+  status `owner` нет. Подробно — [Amendment 2026-12-07 ADR-0115](0115-harness-guarantees-in-hook-and-land.md#amendments).

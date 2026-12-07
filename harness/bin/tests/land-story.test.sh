@@ -67,7 +67,7 @@ echo off >"$GHD/code-stories"
 story_world sg-noticket
 edit 'delete s.prs[0].epic;delete s.prs[0].ticket'
 "$LAND" "$S" --docs now >"$W/out" 2>&1; rc=$?
-# (the profile itself is read for the verification paths, land-verification.test.sh; the story switch is not)
+# (the story switch, code_stories.pr, is not read for a PR without a ticket)
 [ "$rc" = 0 ] && [ "$(merged_of 1)" = 1 ] && ! grep -q "code_stories.pr" "$GHD/profile.log" && ! grep -qi "story" "$W/state.log" \
     && ok "story guard: a PR without a ticket -> merged, the guard does not read code_stories.pr or look for a story" || bad "story guard no ticket: exit $rc: $(cat "$W/out")"
 story_world sg-unread pr-en.md
@@ -153,7 +153,7 @@ echo '{"code_stories":{"exempt_paths":[".scratch/","evals-history/"]}}' >"$GHD/p
 "$LAND" "$S" --docs now >"$W/out" 2>&1; rc=$?
 [ "$rc" = 2 ] && [ "$(merged_of 1)" = 1 ] && [ "$(grep -c '#1: no Code story needed: the PR changes only .scratch/ and evals-history/$' "$W/state.log")" = 1 ] \
     && ok "story exempt: files added and changed in the folders only -> merged without a story, one line of the log says why" || bad "story exempt: exit $rc: $(cat "$W/out") log $(grep -i 'story' "$W/state.log" | head -n 5)"
-[ "$(grep '^pr merge' "$GHD/log" | cut -d' ' -f3 | tr '\n' ' ')" = "1 19 900 " ] && [ "$(grep -o '#[0-9]*: no Code story needed' "$W/state.log" | cut -d: -f1 | tr '\n' ' ')" = "#1 #19 #22 " ] \
+[ "$(grep '^pr merge' "$GHD/log" | cut -d' ' -f3 | tr '\n' ' ')" = "1 19 22 900 " ] && [ "$(grep -o '#[0-9]*: no Code story needed' "$W/state.log" | cut -d: -f1 | tr '\n' ' ')" = "#1 #19 #22 " ] \
     && ok "story exempt: a branch that starts below the tip of main merges too, no other PR does (900 is the documents PR)" || bad "story exempt: merged $(grep '^pr merge' "$GHD/log" | cut -d' ' -f3 | tr '\n' ' ') log $(grep 'no Code story needed' "$W/state.log")"
 exempt_waits() { grep -q "^#$1 waits: no Code story of ticket e 0$1: " "$W/out" && ok "story exempt: $2 -> waits for the story" || bad "story exempt, $2: $(grep "^#$1 " "$W/out")"; }
 exempt_waits 2 "one file of code beside them"
@@ -174,8 +174,10 @@ exempt_waits 16 "no fork point: the changed paths cannot be read"
 exempt_waits 18 "code in the first commit, a note in the second"
 exempt_waits 20 "a submodule replaced by a file"
 exempt_waits 21 "a folder in other letter case"
-grep -qx "#22 waits: the owner's mark: verification paths added to the trail of e 022" "$W/out" \
-    && ok "story exempt: a verification path added to a trail still waits for the owner's mark" || bad "story exempt, a trail: $(grep '^#22 ' "$W/out")"
+# a ticket file whose trail names a CI script merges like any other note: no owner's mark since the verification paths
+# went (2026-12-07)
+grep -qx "#22 merged [0-9a-f]*" "$W/out" \
+    && ok "story exempt: a ticket file whose trail names tools/check-x -> merged, no owner's mark" || bad "story exempt, a trail: $(grep '^#22 ' "$W/out")"
 grep -q '^#17 waits: story-check is red on .scratch/e/stories/017-x.md' "$W/out" \
     && ok "story exempt: a story the PR does have is still checked: red -> waits" || bad "story exempt, a red story: $(grep '^#17 ' "$W/out")"
 # the list itself: absent, or not a list of folders ("<folder>/") -> no exemption

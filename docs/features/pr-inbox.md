@@ -525,6 +525,5 @@ in `test/contract/pr-inbox.test.ts` and `test/unit/pr-inbox-groups.test.ts`; dra
 `test/contract/pr-inbox-send.test.ts` and `test/unit/draft-thread.test.tsx`; the search in `test/unit/pr-search-view.test.tsx`,
 `test/e2e/pr-search.spec.ts` (with its screenshots at 1280 and 1600 px in both themes), `test/contract/pr-search.test.ts`
 and `test/unit/pr-search-query.test.ts`; Review mode in `test/unit/review-mode.test.tsx`, `test/unit/review-comments.test.tsx`, `test/contract/pr-review-draft.test.ts`,
-Allow verification change in `test/unit/pr-inbox-verification.test.tsx`, `test/unit/owner-mark.test.ts` and
-`harness/bin/tests/land-verification.test.sh`; Submit review in `test/unit/finish-review-dialog.test.tsx`, `test/contract/pr-review-submit.test.ts`
+Allow verification change in `test/unit/pr-inbox-verification.test.tsx` and `test/unit/owner-mark.test.ts`; Submit review in `test/unit/finish-review-dialog.test.tsx`, `test/contract/pr-review-submit.test.ts`
 and `test/e2e/pr-review.spec.ts` (with its screenshots at 1280 and 1600 px in both themes).

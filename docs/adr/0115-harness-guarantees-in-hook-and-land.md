@@ -140,3 +140,29 @@ Bash; агент мог слить PR мимо условия merge (`gh pr merg
   Правило действует и в Project-е из нескольких репозиториев; Ticket-ы вне репозитория (Silent mode) не спрашиваются.
   «Добавленная запись» — та, которой нет в trail-е fork point-а или вершины base branch. `land --verification` называет
   такую запись в поле `predates`, строку о ней показывает вид PR.
+- **2026-12-07 — пути проверки (Verification path) и отметка `owner` отменены** (решение владельца 2026-12-07;
+  Ticket [`worfy-polish` 231](../../.scratch/worfy-polish/issues/231-убрать-пути-проверки-из-harness.md) — Harness,
+  `worfy-polish` 232 — приложение). По опыту тестеров и своему владелец решил: «Allow verification change» пользы не
+  несёт, функция по большей части раздражает; контроль над файлами проверок остаётся на совести и контроле пользователя.
+  Пункт 1 отменён целиком, вместе с его частями в пунктах 2–4 и поправкой 2026-12-03 выше.
+  Что убрано:
+  - `land` больше не ждёт commit status `owner` и не проверяет пути проверки: нет ожидания пути вне trail-а, PR без
+    Ticket-а, расширения trail-а и записи trail-а старше пути (`predates`); нет режима `land --verification` и примечания
+    `verification paths: …` в строках `land`.
+  - guard: раздел 4 в части путей проверки и правило записи trail-а (rule id `verification-path`,
+    `verification-path-no-ticket`, `verification-path-detached`, `ticket-trail-edit`); `owner` убран из правила
+    `status-marks` (запись commit status `owner` и `ticket mark … owner`). Файловый tool теперь проходит только раздел 5.
+  - `harness/lib/verification-paths.cjs` и поле Profile-а `verification.paths` (`bin/profile`, `profile-rules.cjs`,
+    `profiles/README.md`, `draft.schema.json`); Profile, в котором поле ещё записано, читается без ошибки, поле
+    пропускается. `profile-set` больше не держит поля `verification.*`.
+  - `harness/lib/ticket-trail.cjs` удалён; `ticketOfBranch`, который нужен `land --check`, перенесён в
+    `harness/lib/tickets-place.cjs`.
+  - Case contract set-а `guard-verification-trail`: в наборе восемь case-ов, отказов guard-а среди них три.
+  - В приложении (Ticket 232): кнопка Allow verification change, запись `owner` main-процессом и показ поля в Edit profile.
+
+  Что остаётся как было: раздел 5 guard-а (защищённые области) целиком; отказ Subagent-у в `ticket mark`
+  (`ticket-mark-subagent`); отказ любой Session агента в `profile-set` полей условия merge (`profile-set-merge-fields`,
+  без `verification.*`); отказ в записи commit status `review`, `check/*`, `deploy`; merge только через `land`
+  (раздел 6); остальные условия merge `land` — draft, `review`, `ci-ok`, Check-и, Code story, красный main branch,
+  documents only. Строки «Отметка `owner` тем же токеном» и «Слабее в трёх видах Project-а» в разделе «Что описано, а не
+  закрыто» и первая строка «Последствий» больше не действуют.

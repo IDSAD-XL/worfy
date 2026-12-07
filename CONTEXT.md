@@ -232,10 +232,6 @@ _Avoid_: kit, обвязка, тулинг
 Описание Project для Harness: как проверять изменения, где лежат Ticket-ы, как называются ветки и worktree, по каким линзам ревьюить, какие MCP-серверы доступны агентам Project, от какого аккаунта GitHub работать, в каком режиме — Full mode или Silent mode — идёт работа. Profile целиком лежит на Machine пользователя; в репозитории Project его нет.
 _Avoid_: профиль, конфиг проекта, settings (Settings — настройки самого worfy, «Project settings…» — окно одного Project-а в worfy; ни то, ни другое не Profile)
 
-**Verification path**:
-Файл репозитория, который судит работу, а не делает её: workflow CI, scope-скрипт, файл Quarantine, настройка test-ов и lint, агент review, hook Harness. Список — defaults Harness (`.github/workflows/**`, `CLAUDE.md`, `.claude/**` и другие) и поле Profile-а `verification.paths`, которое только добавляет; итог печатает `bin/profile --field verification.paths`. Subagent правит такой файл, только если его называет trail его Ticket-а на вершине base branch; `land` по тому же правилу не вливает PR с путём проверки вне trail-а, а PR, который дописывает путь проверки в trail или меняет его по записи trail, чей PR такой отметки не имел, ждёт отметки владельца `owner` ([ADR-0115](docs/adr/0115-harness-guarantees-in-hook-and-land.md)). В русском тексте — «путь проверки».
-_Avoid_: защищённый файл, protected path (защищённые области — другое: секреты и настройки вне репозитория, которые guard не даёт писать никому), критичный файл
-
 **Team reviewer**:
 Частный skill ревью Project-а (`/human-review`), собранный skill-ом `/worfy:human-review-setup` из истории ревью PR команды на GitHub: пишет черновик ревью голосом команды и ничего не отправляет без «да» человека. Лежит только на Machine пользователя, в папке Profile-а (`state/human-review/`), не в репозитории; Session-ы с человеком получают его как дополнительный каталог ([ADR-0102](docs/adr/0102-private-project-skills-in-profile-folder.md)). Не Stage `human-review` Pipeline-а — тот ждёт решения ревью на GitHub.
 _Avoid_: human review (как имя skill-а), ревьюер команды, личный ревьюер

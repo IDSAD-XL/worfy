@@ -120,3 +120,6 @@ never comments, merges or edits a label; the skill /worfy:gate-queue does that i
   отвечает `already` и ничего не пишет. Один щелчок за раз на PR, без автоматического повтора; каналы `local`. Чтение,
   открытый вид и `land` ничего не пишут. Тот же токен может записать статус и скриптом агента, который guard не
   читает: это описано в ADR-0115.
+- **2026-12-07 — пункт 4: четвёртой записи больше нет** (решение владельца 2026-12-07, `worfy-polish` 231 и 232): кнопка
+  Allow verification change и запись commit status `owner` убраны. Подробно —
+  [Amendment 2026-12-07 ADR-0115](0115-harness-guarantees-in-hook-and-land.md#amendments).

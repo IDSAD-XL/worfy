@@ -1,7 +1,7 @@
 # 231 — Убрать пути проверки (Verification paths) из Harness: land, guard, профиль, отметка `owner`
 
 Type: task
-Status: open
+Status: claimed 2026-12-07T10:47Z
 Blocked by: None — can start immediately
 Source: owner decision 2026-12-07
 
@@ -106,3 +106,38 @@ Source: owner decision 2026-12-07
   `harness/`, `CONTEXT.md` и `docs/features` (grep); ADR-ы получили Amendment.
 - [ ] `pnpm lint`, `pnpm typecheck`, test-ы затронутых модулей и все `harness/**/tests/*.test.sh` — exit 0.
 - [ ] `ci-ok` зелёный на head PR, и push run `main` после merge зелёный.
+
+## Итог
+
+Код — ветка `worfy-polish/231`.
+
+**Что изменилось.**
+- **`land`.** Ожидание commit status `owner`, проверка путей проверки против trail-а Ticket-а, `trailAdded`, `predates`,
+  ожидание PR без Ticket-а, режим `land --verification`, примечание `verification paths: …` в строках и
+  `prs[].result.verification` удалены. Остальные условия merge (draft, `ci-ok`, `review`, Check-и, Code story, красный
+  main, documents only) не тронуты. `ticketOfBranch` (его читает `land --check`) перенесён в
+  `harness/lib/tickets-place.cjs`; `harness/lib/ticket-trail.cjs` и `harness/lib/verification-paths.cjs` удалены.
+- **guard.** Раздел 4 держит только `ticket-mark-subagent` и `profile-set-merge-fields` (без `verification.*`); правила
+  `verification-path*` и `ticket-trail-edit` удалены, файловый tool проходит только раздел 5. `owner` убран из
+  `status-marks` (`MARK_CONTEXT`, ветка `ticket mark … owner`). Поле `ticket` строки журнала отказов осталось, всегда
+  `null`. `shellTargets` потерял ветки, нужные только путям проверки (glob-источник, `symlink`, опция `areas`).
+- **Профиль.** `bin/profile` молча выбрасывает поле `verification` с любым значением; `profile-rules.cjs`,
+  `draft.schema.json` и `profiles/README.md` поле больше не знают.
+- **Test-ы.** Из `land-verification.test.sh` случаи draft, CI check профиля, `land --check`, documents only, base branch
+  и tickets root перенесены в новый `harness/bin/tests/land-check.test.sh`; случаи путей удалены вместе с файлом.
+  `guard-verification.test.sh` заменён на `harness/hooks/tests/guard-marks.test.sh` (`ticket mark`, `profile-set`,
+  журнал отказов; запись бывших путей проверки Subagent-ом разрешена). `guard-cache.test.sh` переписан на команды
+  раздела 6 (`git push`, merge через `gh`). `test/unit/ticket-trail.test.ts` переименован в
+  `test/unit/tickets-place.test.ts` (только `ticketOfBranch`). Кейс contract set-а `guard-verification-trail` удалён.
+- **Документы.** Термин «Verification path» убран из `CONTEXT.md`; абзацы убраны из агентов, skill-ов `epic-wave`,
+  README Harness и `docs/features` (en и ru). ADR-0115 получил Amendment 2026-12-07 с перечнем, ADR-0067, 0083, 0105 и
+  0107 — по строке со ссылкой на него.
+
+**Вне trail-а и почему.** Новые файлы `land-check.test.sh` и `guard-marks.test.sh` — чтобы не потерять test-ы, не
+связанные с путями проверки. `guard-merge.test.sh` — его случаи `owner` теперь проверяют, что запись разрешена.
+`harness/skills/ship-ticket/implementer-finish.md` — одно слово `owner`. В `docs/features/pr-inbox.md` и `projects.md`
+(файлы Ticket-а 232) убраны только ссылки на удалённые файлы: иначе `check-feature-docs` красный.
+
+**Не сделано здесь.** `cachedTree` в `harness/hooks/hook-cache.mjs` больше никто не вызывает; файл — путь проверки вне
+trail-а, его правка — отдельным Ticket-ом. Два test-а `test/contract/profile-edit.test.ts` (файл Ticket-а 232) ждут от
+`bin/profile` список путей проверки и красные, пока Ticket 232 не вольётся.

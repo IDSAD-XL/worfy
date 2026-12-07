@@ -213,28 +213,9 @@ commit, PR, который сломал ветку, когда run законч�
 первом проходе, который находит новейший вердикт зелёным, и тогда вливается следующий PR. Каждое чтение обновляет метку
 `main-red-<key>.json`, описанную выше.
 
-**Draft-ы и пути проверки.** `land` никогда не вливает draft PR: такой PR ждёт с причиной `draft`. PR, который меняет путь
-проверки (файл, который судит работу, например workflow CI, файл Quarantine или hook Harness; список — `verification.paths`
-Profile-а поверх значений по умолчанию), вливается, только когда trail его Ticket-а называет этот путь. Submodule в папке
-над таким путём тоже считается (`tools` содержит `tools/check-*`), как и любая символическая ссылка, потому что ссылка может
-указывать куда угодно; обычный файл папку не прячет. Ticket — тот, который называет ветка PR, а его trail читается на
-вершине основной ветки, а не в точке, от которой ветку отвели. Поэтому trail, который documents PR расширил уже после
-этого, считается без rebase, а PR, который пишет путь в собственный trail, ничего не выигрывает. Считаются только пункты
-списка trail: обычный абзац ничего не разрешает, и пункт списка с пометкой «только чтение» (`Read only:`) тоже. PR с таким
-путём вне trail ждёт, и причина называет пути; так же ждёт PR, файла Ticket-а которого нет на основной ветке. Два вида PR
-ждут отметки владельца — commit status `owner` success на head PR: PR, ветка которого не называет Ticket и который меняет
-путь проверки, и PR, который добавляет путь проверки в trail Ticket-а. Какие добавленные записи trail считаются, решается
-fail-closed (решение владельца от 2026-11-29): папка (`src/`, `.github/`) и любой glob или фигурные скобки (`**/*.yml`,
-`{src,.github/workflows}/ci.yml`) считаются всегда, что бы они ни могли охватить; обычный путь считается, когда он путь
-проверки или папка над ним (`.github/workflows/ci.yml` и `.claude` считаются, `notes/x.md` — нет). Папка над путём
-считается, потому что более поздний PR, trail которого её называет, мог бы сделать её ссылкой или submodule. Владелец
-пишет отметку кнопкой **Allow verification change** в виде PR ([Pull requests](pr-inbox.md)); `land` её никогда не пишет, а
-отметка на более старом commit-е ничего не значит. Отметка никогда не пропускает путь вне trail собственного Ticket-а PR.
-`land --verification <N>` печатает одной строкой JSON, к чему относится отметка PR: его head, его статус `owner`,
-расширения trail и нужна ли ему отметка. Он не запускает `git fetch` и ничего не пишет: читает checkout как есть, а про
-head, которого в нём нет, отвечает, что тот ещё неизвестен. Строка `land` о влитом PR называет его пути проверки, как и
-строка о PR, который добавляет путь в trail. Guard hook отказывает Subagent-у в правке такого пути по тому же правилу ещё
-до того, как появится PR ([hooks](skills-agents-and-hooks.md)). Итоговая проверка CI — `workflow.ci_check` Profile-а, и
+**Draft-ы.** `land` никогда не вливает draft PR: такой PR ждёт с причиной `draft`. Какие файлы меняет PR, его не держит:
+правка workflow CI, настройки test-ов или hook-а Harness вливается по тем же условиям, что и любая другая (решение
+владельца от 2026-12-07, [ADR-0115](../../adr/0115-harness-guarantees-in-hook-and-land.md)). Итоговая проверка CI — `workflow.ci_check` Profile-а, и
 state file, который называет другую проверку, получает отказ. Когда Profile её не называет, действует проверка из state
 file, и `land` печатает строку, которая об этом говорит. `land --check <N>` отвечает про один PR без state file, по
 Profile-у: exit 0, когда PR готов, 1, когда он ждёт (причина одной строкой), 2, когда `land` не может сказать. Без
@@ -246,8 +227,8 @@ Profile-у: exit 0, когда PR готов, 1, когда он ждёт (пр�
 когда `land --check <N>` отвечает, что PR готов; PR, который ждёт, получает отказ со строкой `land`, и `land`, который не
 ответил вовремя, тоже даёт отказ: для merge guard при сбое отказывает (fail-closed). `gh pr merge --admin` и `--auto`,
 merge через REST API или GraphQL, push в основную ветку или её удаление и force push без lease получают отказ всегда, как
-и собственная запись агентом commit status-ов `review`, `check/*`, `deploy` и `owner`: первые три пишет `ticket mark`
-главной Session, а `owner` пишет только worfy, по клику владельца. `land` запускает свой `gh pr merge` из node, и этого не
+и собственная запись агентом commit status-ов `review`, `check/*` и `deploy`: их пишет `ticket mark`
+главной Session. `land` запускает свой `gh pr merge` из node, и этого не
 видит ни один hook. Защита ветки на GitHub не меняется: обязательна только `ci-ok`, и администратор репозитория в
 экстренном случае по-прежнему может сделать push в обход неё. Скрипт, который сам запускает `gh`, проходит guard: тот
 читает команду по её словам. Полный список и его rule id — на странице [Hooks](skills-agents-and-hooks.md#hooks).
@@ -323,20 +304,19 @@ CI на GitHub запускает те же виды проверок на Linux
 | Поля «Gate fast» и «Gate full» | `src/renderer/projects/ConnectProject.tsx` |
 | Замок e2e, как его читает Stage | `src/main/workflow/stages.ts`, `src/shared/workflow/pipeline.ts` |
 | Запись registry для Demo project | `src/main/getting-started/demo-template.ts` |
-| Merge готовых PR: draft-ы, пути проверки, `land --check`, `land --verification` | `harness/bin/land` |
-| Список путей проверки и trail Ticket-а, общие для `land` и guard-а | `harness/lib/verification-paths.cjs`, `harness/lib/ticket-trail.cjs` |
+| Merge готовых PR: draft-ы, `land --check` | `harness/bin/land` |
+| Ticket, который называет ветка, и где лежат Ticket-ы, как их читает `land` | `harness/lib/tickets-place.cjs` |
 | Merge только через `land`: раздел merge в guard-е | `harness/hooks/guard.mjs` |
-| Отметка владельца: Allow verification change и её единственная запись | `src/renderer/pr-inbox/VerificationChange.tsx`, `src/main/github/owner-mark.ts` |
 
 **Главные test-ы.**
 
 - `harness/bin/tests/wave-gate.test.sh`, `harness/bin/tests/wave-gate-screen.test.sh`, `harness/bin/tests/wave-gate-lock.test.sh`:
   run над набором, заблокированный экран и замок.
 - `test/contract/gate-queue.test.ts`: какой PR ждёт, и чтение очереди.
-- `harness/bin/tests/land-verification.test.sh`: draft-ы, пути проверки против trail на вершине основной ветки, отметка
-  владельца, `land --check` и `land --verification`.
-- `harness/hooks/tests/guard-merge.test.sh`: правила merge в guard-е; `test/unit/owner-mark.test.ts` и
-  `test/unit/pr-inbox-verification.test.tsx`: отметка владельца.
+- `harness/bin/tests/land-check.test.sh`: draft-ы, CI check профиля, `land --check <N>`, PR только с документами,
+  базовая ветка и tickets root так, как их читает `land` (`harness/lib/tickets-place.cjs`); `test/unit/tickets-place.test.ts`:
+  Ticket, который называет ветка.
+- `harness/hooks/tests/guard-merge.test.sh`: правила merge в guard-е.
 
 ## Failure records
 

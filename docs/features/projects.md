@@ -501,7 +501,7 @@ holds worfy up. Removing the Project from the list does not end its pause.
   that pick what CI runs, the Quarantine, the settings of tests and lint, the review agents, the Harness hooks): the
   Harness's defaults `.github/workflows/**`, `.github/actions/**`, `CLAUDE.md`, `AGENTS.md`, `.claude/**`, `.codex/**`,
   `.mcp.json`, then the globs of the Profile's `verification.paths`, as `harness/bin/profile --field verification.paths`
-  prints them (`harness/lib/verification-paths.cjs`). The form has no input for them and Save never sends them: only the
+  prints them. The form has no input for them and Save never sends them: only the
   owner changes them, in `profile.json`, and the Profile only adds to the defaults. Without a list the section says why:
   the Harness refused the field ("fix the profile field verification.paths"), the Harness does not know it ("update the
   Harness"), the read failed, or the worfy of a Linked machine does not read it ("update worfy on that machine").
@@ -639,7 +639,6 @@ the new Project opens. The renderer takes the answer through `acceptProjectsStat
 - `test/unit/use-projects.test.tsx`: revisions, the groups by Machine, windows on a Linked machine.
 - `test/unit/edit-profile.test.tsx`: the form's values, a refusal under its field, a refused fingerprint, the account step.
   `test/unit/profile-fields-verification.test.tsx`: the verification paths listed read-only, never sent by Save.
-  `test/unit/verification-paths.test.ts`: the defaults, the Profile's globs, `\` and letter case.
   `test/contract/profile-edit.test.ts`: the channels over the real `bin/profile-set` and over a stand-in of it.
   `test/e2e/edit-profile.spec.ts`: the form in the built app. `harness/bin/tests/profile-set.test.sh`: `--field` of any field.
   `test/contract/profile-move.test.ts`: `profileEdit.move` over the real `bin/profile-set --move` in both directions, a

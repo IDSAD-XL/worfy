@@ -5,8 +5,8 @@
 # land's reason, no answer (2, a timeout, no land) with "run land". A PR whose base is not the main branch (a night
 # branch) is not land's. Always refused: `gh pr merge --admin` and `--auto`, a merge through the REST API or GraphQL,
 # auto-merge, a push into the main branch or its removal, a force push without a lease, `--mirror`, `--all`,
-# `--branches`, `--prune`; a push with a lease into a PR's branch goes on. A commit status review, check/*, deploy or owner
-# written by `gh api …/statuses`, and `ticket mark … owner`, are refused too; so is a request body the guard cannot read.
+# `--branches`, `--prune`; a push with a lease into a PR's branch goes on. A commit status review, check/* or deploy
+# written by `gh api …/statuses` is refused too; so is a request body the guard cannot read.
 # With workflow.merge null (people merge) every merge of an agent is refused; with workflow.ci batch a Subagent's; in a
 # folder no profile covers the section is silent. A scheduled run on Codex (WORFY_SCHEDULED_RUN=1) is refused every git push
 # and `gh pr create`, in any folder; Claude Code and Autopilot (WORFY_UNATTENDED alone) push as before. Commands after the shell's keywords (if/then, do, { }, !, a function
@@ -298,27 +298,27 @@ rule "git push origin HEAD:\"\$(git branch --show-current)\" on main -> deny" pu
 rule "B=main; git push origin HEAD:\$B (a variable the command sets) -> deny" push-main "$(bash_ 'B=main; git push origin HEAD:$B' "$W")"
 
 # --- commit statuses the merge condition reads -----------------------------------------------------------------------
-for c in review check/windows deploy owner; do
+for c in review check/windows deploy; do
     rule "gh api …/statuses/<sha> -f context=$c -> deny" status-marks "$(bash_ "gh api repos/acme/shop/statuses/$SHA -f state=success -f context=$c")" "$c"
 done
-rule "gh api -X POST …/statuses/<sha> -F context=owner, the main Session in a manual mode -> deny" status-marks \
-    "$(MODE=default bash_ "gh api -X POST repos/{owner}/{repo}/statuses/$SHA -F state=success -F context=owner")"
+rule "gh api -X POST …/statuses/<sha> -F context=deploy, the main Session in a manual mode -> deny" status-marks \
+    "$(MODE=default bash_ "gh api -X POST repos/{owner}/{repo}/statuses/$SHA -F state=success -F context=deploy")"
 rule "statuses -f context=review from a Subagent -> deny" status-marks "$(bash_ "gh api repos/acme/shop/statuses/$SHA -f state=success -f context=review" "$W" "$IMPL")"
-printf '{"state":"success","context":"owner"}\n' >"$T/owner.json"
-rule "statuses --input <a payload with context owner> -> deny" status-marks "$(bash_ "gh api repos/acme/shop/statuses/$SHA --input $T/owner.json")"
+printf '{"state":"success","context":"review"}\n' >"$T/review.json"
+rule "statuses --input <a payload with context review> -> deny" status-marks "$(bash_ "gh api repos/acme/shop/statuses/$SHA --input $T/review.json")"
 rule "statuses --input - from a heredoc, context review -> deny" status-marks "$(bash_ $'gh api repos/acme/shop/statuses/'"$SHA"$' --input - <<\'EOF\'\n{"state":"success","context":"review"}\nEOF')"
 rule "statuses -f context=\$CTX (a context the guard cannot read) -> deny" status-marks "$(bash_ "gh api repos/acme/shop/statuses/$SHA -f state=success -f context=\$CTX")"
 rule "statuses --input <a file that does not exist> -> deny" status-marks "$(bash_ "gh api repos/acme/shop/statuses/$SHA --input $T/no-such.json")"
 rule "jq … | gh api …/statuses --input - (a payload from a pipe) -> deny" status-marks \
     "$(bash_ "jq -n '{state: \"success\", context: \"review\"}' | gh api repos/acme/shop/statuses/$SHA --input -")" "cannot read"
-rule "statuses --input - < <a payload with context owner> -> deny" status-marks "$(bash_ "gh api repos/acme/shop/statuses/$SHA --input - < $T/owner.json")" "owner"
+rule "statuses --input - < <a payload with context review> -> deny" status-marks "$(bash_ "gh api repos/acme/shop/statuses/$SHA --input - < $T/review.json")" "review"
 printf '{"state":"success","context":"lint/extra"}\n' >"$T/lint.json"
 expect "statuses --input - < <a payload with a project's own context> -> allow" allow "$(bash_ "gh api repos/acme/shop/statuses/$SHA --input - < $T/lint.json")"
 rule "statuses -f context=lint --input - with review from a pipe -> deny (the body is sent, the field is not)" status-marks \
     "$(bash_ "jq -n '{state: \"success\", context: \"review\"}' | gh api repos/acme/shop/statuses/$SHA -f context=lint --input -")" "cannot read"
-rule "statuses -f context=lint --input <a payload with owner> -> deny by the body's context" status-marks "$(bash_ "gh api repos/acme/shop/statuses/$SHA -f context=lint --input $T/owner.json")" "the commit status owner"
+rule "statuses -f context=lint --input <a payload with review> -> deny by the body's context" status-marks "$(bash_ "gh api repos/acme/shop/statuses/$SHA -f context=lint --input $T/review.json")" "the commit status review"
 rule "statuses --input <(jq …) -> deny" status-marks "$(bash_ "gh api repos/acme/shop/statuses/$SHA --input <(jq -n '{context: \"review\"}')")" "cannot read"
-rule "statuses --input /dev/stdin -> deny" status-marks "$(bash_ "cat $T/owner.json | gh api repos/acme/shop/statuses/$SHA --input /dev/stdin")" "cannot read"
+rule "statuses --input /dev/stdin -> deny" status-marks "$(bash_ "cat $T/review.json | gh api repos/acme/shop/statuses/$SHA --input /dev/stdin")" "cannot read"
 printf '{"state":"success","context":"lint/extra"}\n' >"$T/lint-body.json"
 rule "statuses --input <a project's own context> -f context=review -> deny (the field is checked too)" status-marks "$(bash_ "gh api repos/acme/shop/statuses/$SHA --input $T/lint-body.json -f context=review")" "review"
 rule "statuses?context=review --input <a project's own context> (the query string) -> deny" status-marks "$(bash_ "gh api 'repos/acme/shop/statuses/$SHA?context=review' --input $T/lint-body.json")" "review"
@@ -329,8 +329,9 @@ expect "statuses -f context=\$CTX, CTX=lint/extra set earlier -> allow" allow "$
 expect "statuses with another context (a project's own status) -> allow" allow "$(bash_ "gh api repos/acme/shop/statuses/$SHA -f state=success -f context=lint/extra")"
 expect "statuses with no context (GitHub's default) -> allow" allow "$(bash_ "gh api repos/acme/shop/statuses/$SHA -f state=success")"
 expect "reading the statuses of a commit -> allow" allow "$(bash_ "gh api repos/acme/shop/commits/$SHA/statuses")"
-rule "ticket mark ep 05 owner success from the main Session -> deny" status-marks "$(bash_ "\"$HARNESS/bin/ticket\" mark ep 05 owner success --sha $SHA")" "owner"
-rule "node bin/ticket mark ep/05 owner success -> deny" status-marks "$(bash_ "node \"$HARNESS/bin/ticket\" mark ep/05 owner success --sha $SHA")"
+# the commit status owner (the owner's mark) went with the verification paths (2026-12-07): no rule reads it now
+expect "statuses -f context=owner (no longer a mark of the merge condition) -> allow" allow "$(bash_ "gh api repos/acme/shop/statuses/$SHA -f state=success -f context=owner")"
+expect "ticket mark ep 05 owner success from the main Session -> allow (bin/ticket itself refuses the kind)" allow "$(bash_ "\"$HARNESS/bin/ticket\" mark ep 05 owner success --sha $SHA")"
 expect "ticket mark ep 05 review success from the main Session -> allow (section 4 refuses it to a Subagent)" allow "$(bash_ "\"$HARNESS/bin/ticket\" mark ep 05 review success --sha $SHA")"
 
 # --- in any permission mode, from any Session, past wrappers ---------------------------------------------------------

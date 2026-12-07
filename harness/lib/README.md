@@ -7,18 +7,11 @@ the plugin, where `lib/` lies next to `bin/` and `hooks/`.
 - `draft-schema.cjs` — the checker of `profiles/draft.schema.json`: `bin/project-connect` checks a whole draft
   with it, `bin/profile-set` one field of a profile, so both accept the same values.
 - `profile-rules.cjs` — the rules `bin/profile` reads `workflow.merge_gate`, `workflow.e2e_lock`, `workflow.ci`,
-  `workflow.ci_batch_run`, `workflow.ci_check`, `cross_machine_gate` and `verification` by; `bin/profile-set` checks
+  `workflow.ci_batch_run`, `workflow.ci_check` and `cross_machine_gate` by; `bin/profile-set` checks
   the profile a write leaves with them, so it never writes one `bin/profile` calls broken.
-- `verification-paths.cjs` — the verification paths, the files that judge work: the defaults of every project, the
-  globs of `verification.paths` that only add to them, and whether a path is one (`\` read as `/`, letter case
-  ignored on Windows and macOS); `bin/profile` prints the whole list; the guard hook and `bin/land` are to read it here, never from a copy.
-- `ticket-trail.cjs` — the trail of a ticket: the ticket of a branch by `tickets.branch`, its file by `tickets.path` and
-  the paths in backticks of its section `tickets.trail_section`, read at a ref of the base branch (`git show`), never from
-  the working tree; `bin/land` checks a PR's verification paths with it, and the guard hook is to read the trail the same way. It also
-  names the commit of the base branch that put an entry into a trail, by which `bin/land` finds the PR of the entry.
 - `tickets-place.cjs` — by the profile, where the tickets are (`tickets.root` inside the repository, or the folder outside
-  git: Silent mode, a root outside it) and the base branch (`worktree.base`, else origin/HEAD) the trail is read at:
-  `bin/land` and the guard hook take both from here.
+  git: Silent mode, a root outside it), the base branch (`worktree.base`, else origin/HEAD), and `ticketOfBranch`, the
+  ticket a branch names by the template `tickets.branch`: `bin/land` takes them from here.
 - `protected-areas.cjs` — the protected areas of the guard hook: the hard-deny areas of worfy's approval policy (the
   secrets and settings of the home folder, `%APPDATA%`, worfy's data folder, the Harness home) by the same ids, the places
   inside them that stay open (the memory and plans of Claude Code, the Cards folders, the Session's TMPDIR), the

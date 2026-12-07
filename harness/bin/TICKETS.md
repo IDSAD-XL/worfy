@@ -168,8 +168,7 @@ no file. A **read-only item** names files the ticket only reads: a list item who
 `Read-only` (or the same words of another language, `lib/input-words.json`, `trailReadOnly`), maybe in bold, then
 anything up to a colon, then the paths in backticks (`- Read only:`, `- **Read-only (Linked machine):**`). Its paths, and
 those of its nested items (more indented, past a blank line too), do not count. Code blocks are skipped. The section is found by its heading at its own level, the rule the done section is
-read by, and ends at the next heading of that level or above. `bin/land` reads the trail of a PR's ticket at the tip of
-the base branch (`lib/ticket-trail.cjs`), never at the PR's fork point or in a working tree.
+read by, and ends at the next heading of that level or above.
 
 **Evidence**
 What proves an item of the ticket's "done" section and where it was checked: a nested list item under the

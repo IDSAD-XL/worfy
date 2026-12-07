@@ -40,7 +40,7 @@
 //   gitFileOf(file, { platform })   whether the path is a direct write into .git/hooks/ or .git/config
 //
 // Paths are compared with "\" read as "/" and without letter case on Windows and macOS, whose file systems ignore it
-// by default, as lib/verification-paths.cjs compares them. The guard passes each path twice: as the command names it
+// by default. The guard passes each path twice: as the command names it
 // and through the symbolic links of its nearest existing folder, so a link into an area counts.
 //
 // CommonJS, like the other modules of lib/: the hooks `require` it.
