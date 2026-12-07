@@ -1,7 +1,9 @@
 # 230 — Library в бюджете кадров на CI Mac: вернуть часть `library` в проверку
 
 Type: task
-Status: done 2026-12-07T00:47Z
+Status: blocked 2026-12-07T00:52Z
+Blocked reason: item 1 (library part judged again) moved: the leftover single no-script stalls of the CI Mac runner (library 207-333 ms, canvas 466 ms in run 47720724299) wait for worfy-polish 214; the Library mount queue of #2759 cut the part's p99 from ~110 to ~36 ms
+Waits: agent
 PR: #2759
 Branch: worfy-polish/230
 Blocked by: None
