@@ -91,3 +91,11 @@ Feature page Results и Library написана по коду main, а не п�
 - **Проверки:** `node scripts/check-feature-docs.mjs` — exit 0; test-ы Guide и feature pages по имени (16 файлов, 301
   test; и `worfy-app-tools`, `ci-workflow`, `palette-commands`) — exit 0; `pnpm typecheck`, `pnpm lint` — exit 0;
   `story-check` — exit 0. `pnpm test` целиком и gate по брифу не запускались — `pnpm test` и `ci-ok` на CI PR.
+- **Раунд 2** (ревью PR #2782, r1 REJECTED): в «How it works» Results вернулся абзац о копии скриншота вне main process
+  (Quick Look на macOS для PNG, скрытая страница worfy для остального, 2 s — `PICTURE_COPY_TIME_LIMIT_MS`, затем main и
+  запись в log), en и ru; `ru/cards.md` догнан по-настоящему (два пункта о Codex по HTTP, строка `autopilot_start`, строки
+  `src/main/vendors/…` и `http-server.ts` вместо несуществующего `src/main/agent/options.ts`), в `ru/evidence.md`
+  переведён `--repo R` / `Repo:` — у обоих `same-pr` теперь верен (сверено по code span-ам и числу пунктов и строк в
+  каждом разделе); низкие: прототип больше 8 MB — `missing`, не `too-large` (`src/main/results/result-files.ts`), и
+  первый кадр клипа — не позже чем через полсекунды (`CLIP_IDLE_DEADLINE_MS`), картинки его не ждут; комментарии о
+  Linked machine в `Results.tsx`, `Library.tsx`, `results-tiles.ts` говорят, что делает код после Ticket-а 13.

@@ -61,9 +61,10 @@ Profile-а (`## Done when` без Profile-а), ручная пометка — `
 
 - `ticket evidence <epic> <NN>` печатает пункты как `<n>. <state> <reason> — <text>`, под каждым его строки, и последней —
   `evidence: N of M verified`. Exit 0.
-- `ticket evidence <epic> <NN> <item> <kind> <pass|fail> --ref "<text>" [--platform P] [--copy C] [--sha S] [--scrub
-  YYYY-MM-DD] [-n]` пишет одну строку после последней строки пункта `<item>`. Платформа по умолчанию — этой системы (`ci`
-  под GitHub Actions), SHA — `HEAD`, копия — `-`. `-n` печатает строку и ничего не пишет. Остальной файл, включая byte order
+- `ticket evidence <epic> <NN> <item> <kind> <pass|fail> --ref "<text>" [--platform P] [--copy C] [--sha S] [--repo R]
+  [--scrub YYYY-MM-DD] [-n]` пишет одну строку после последней строки пункта `<item>`. Платформа по умолчанию — этой
+  системы (`ci` под GitHub Actions), SHA — `HEAD`, копия — `-`. У Ticket-а нескольких репозиториев `--repo R` (одна из
+  его строк `Repo:`) начинает ref с `[R] ` и берёт SHA из HEAD checkout-а R. `-n` печатает строку и ничего не пишет. Остальной файл, включая byte order
   mark и концы строк, остаётся как был.
 - Отказ с exit 2, ничего не записано: строка, которую не принимает грамматика; пункт вне раздела; флаг без значения;
   `screenshot`, чей ref — путь, без `--scrub` («check the pixels by eye first»); `video` без `--scrub`; `video`, чей ref — не

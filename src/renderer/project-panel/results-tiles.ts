@@ -37,8 +37,8 @@ export function shownTiles(results: readonly Result[], now: number, layout: Resu
 
 /**
  * The picture of Ticket `num` of Epic `epic` for its row in In work: its newest Result with an Evidence picture (a
- * screenshot or a clip); null when it has none, and a Linked machine's window gets none. A Card's picture is not a
- * row's: it is taken only while its own tile is on screen (worfy-results ticket 07).
+ * screenshot or a clip); null when it has none. A Linked machine's window gets it too, its file fetched from that
+ * Machine by the Result (worfy-results ticket 13). A Card's picture is not a row's: it is taken only while its own tile is on screen (worfy-results ticket 07).
  */
 export function ticketPicture(results: readonly Result[], epic: string, num: number): Result | null {
   return results.find((result) => result.image.status === 'evidence' && result.origin.epic === epic && result.origin.ticket === num) ?? null

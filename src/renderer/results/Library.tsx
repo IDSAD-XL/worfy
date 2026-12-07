@@ -9,7 +9,8 @@
 // Screenshots, Code stories — and a search by title, Ticket, PR, Session and topic (src/shared/results/library.ts). Each Result
 // says the Ticket, PR and Session it came from; a screen reader hears its kind, title and time first. The 300 newest
 // first, «Show older» adds the next 300. The picture is the one of Results (project-panel/ResultPicture.tsx), so a
-// Linked machine's window sees «Preview on the other Machine» in place of each.
+// Linked machine's window sees the pictures of that Machine, and «Preview on the other Machine» only where its worfy
+// sends no such files or a file does not come (worfy-results ticket 13).
 //
 // A long scroll stays smooth (worfy-polish ticket 225): a tile mounts its picture — an <img>, a clip's <video> — only
 // while it is near the view of the list (useNear; two observers for the whole list, against the list that scrolls) and

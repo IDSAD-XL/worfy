@@ -272,6 +272,17 @@ Canvas, и он шире Card: он ещё создаёт заметки, а т�
 - Session получает server, только если он есть в списке Profile этого Project. В списке по умолчанию он есть.
 - Session, рабочая папка которой не входит ни в один Project, работает без этих tools. Так же работает Session, у которой не
   запустился canvas.
+- Session Claude получает server внутри процесса приложения. Session Codex получает те же tools по HTTP: worfy отдаёт их
+  только на `127.0.0.1`, на порту, выбранном при старте первой Session Codex. Каждый процесс Session Codex получает свой
+  token, который Codex читает из переменной окружения `WORFY_MCP_TOKEN` своего процесса; запрос без этого token-а
+  получает отказ, как и любой запрос, который шлёт web-страница (с заголовком `Origin`). Token никогда не лежит в файле
+  или в аргументах Codex и кончается вместе с процессом. Codex доходит до server-а напрямую, даже когда задан proxy:
+  worfy добавляет `127.0.0.1` и `localhost` в `NO_PROXY` и `no_proxy` процесса Codex, после записей самого пользователя.
+  Инструкция, которая называет папку Cards, идёт в developer instructions thread-а. Папку Cards как дополнительную папку
+  для записи Session Codex пока не получает: вне Full access Codex считает запись туда такой же, как любую запись вне
+  своей рабочей папки.
+- Файл, который Codex пишет в папку Card, делает эту Session последним редактором Card, как и запись Claude, так что
+  `session.ask` этой Card доходит до неё.
 - Черновая Session, которую worfy запускает при подключении Project, не получает ни одного MCP server.
 
 **Tools:**
@@ -286,6 +297,7 @@ Canvas, и он шире Card: он ещё создаёт заметки, а т�
 | `resize_node` | Меняет размер Node |
 | `hide_node` | Скрывает Node или, с `hidden=false`, показывает его снова |
 | `link_card` | Связывает Card с Epic (`<epic>`) или Ticket (`<epic>/<NN>`), либо снимает связь при `remove=true` |
+| `autopilot_start` | Запускает Autopilot на Epic или, с `tickets`, на названных Ticket-ах, когда пользователь подтвердит это в окне Start Autopilot; на Canvas ничего не меняет ([Starting Autopilot from a chat](autopilot-chat.md)) |
 
 **Пределы.**
 
@@ -345,8 +357,11 @@ tool не объявляет, до Layout не доходят.
 | `src/shared/canvas/tools.ts` | Имена tools, схемы, описания, пределы и размещение по умолчанию |
 | `src/main/mcp/canvas-server.ts` | Обработчики, server, Project для Session и запись последнего редактора |
 | `src/main/mcp/agent-instructions.md` | Текст, добавляемый в system prompt; в нём названа папка Cards |
-| `src/main/agent/options.ts` | Передаёт server, папку Cards и инструкцию в Claude Code |
-| `src/main/agent/app-registry.ts` | Определяет canvas при старте Session |
+| `src/main/vendors/claude/mcp.ts` | Отдаёт server Claude Code в процессе приложения |
+| `src/main/vendors/claude/options.ts` | Передаёт server, папку Cards и инструкцию в Claude Code |
+| `src/main/vendors/claude/query.ts` | Определяет canvas при старте Session |
+| `src/main/mcp/http-server.ts` | HTTP endpoint на `127.0.0.1`, который отдаёт server Codex, один token на процесс Session |
+| `src/main/vendors/codex/mcp.ts`, `src/main/vendors/codex/session.ts` | Какая Session Codex получает server, его URL и token, и последний редактор Card, которую писал Codex |
 | `src/main/workflow/profile.ts` | Список MCP server-ов в Profile и список по умолчанию |
 | `src/main/layout/store.ts` | `LayoutStore`, через который проходит каждое изменение Layout |
 | `src/shared/layout/free-place.ts` | Ближайшее свободное место и зазор 16 px |

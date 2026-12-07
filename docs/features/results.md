@@ -87,6 +87,11 @@ of the picture. The link itself is on [Link](link.md).
 - **An Evidence file comes from the commit of its line.** The address of a screenshot or a clip carries the main-branch
   commit its Evidence line was read from, and the bytes come from git objects of that commit, so a Project folder that
   lags behind main still shows the file ([Evidence](evidence.md), "Screenshots and clips").
+- **A screenshot's copy is made outside the app's main process**, so a new tile does not hold the app while it decodes a
+  large screenshot. On macOS the system's Quick Look scales a PNG; a hidden page of worfy's own — no window, no network,
+  given only the picture's bytes — scales every other picture, and on Windows and Linux every one. A copy neither of
+  them makes within 2 seconds, and one asked for before the hidden page is ready, the main process makes itself, and its
+  log says why.
 - **Nothing is written into a repository.** The list is not stored anywhere. The Card and prototype pictures and the
   Pinned Card are kept in the Project's data folder ([ADR-0005](../adr/0005-worfy-own-state-inventory.md)).
 
@@ -148,7 +153,7 @@ the Library closes behind them.
 **Pictures as you scroll.** A tile loads its picture only once it is near the view of the list, and drops it again once it
 is more than 1500 pixels of the list away, so a long scroll keeps only the pictures around the view. Tiles that come near
 together take turns: four pictures a frame, those in view first, and a clip's first frame one at a time when the window is
-idle, after the pictures.
+idle (at most half a second later), after the pictures; pictures that come near meanwhile do not wait for it.
 
 #### On a Linked machine
 
@@ -309,7 +314,8 @@ pictures, a Card's details and a prototype is reading: it works at Read only acc
   Machine finds the Result in its own list and reads only its file: a Card's or a prototype's picture from the pictures of
   its data folder, an Evidence file from the commit of its line, a prototype's `.html` from its topic folder.
 - **Refusals.** A Project that is not of that Machine is an error; an id not in the list and a part the Result does not
-  have are `missing`; a file over 8 MB is `too-large`. The file goes in pieces of at most 4 MB.
+  have are `missing`; a picture or an Evidence file over 8 MB is `too-large`, and a prototype over 8 MB is `missing`, as
+  its topic folder does not serve it. The file goes in pieces of at most 4 MB.
 - **The address in the window** is `worfy-image://results.<machine label>/<result id>`, with the Project, the part and a
   key that changes with the file, so a new file is a new address. A clip is served in ranges, as on its own Machine.
 
