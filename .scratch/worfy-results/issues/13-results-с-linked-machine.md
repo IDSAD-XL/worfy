@@ -87,12 +87,65 @@ Machine Project-а») отменены; spec.md, Q28 и «Решено сове�
 
 - [ ] Contract test `results.file`: чужой Project, id не из списка, `part`, которого нет, файл больше предела — отказ;
       картинка Card-а, Evidence из commit-а и прототип приходят целыми кусками.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/results-file.test.ts` exit 0 · mac dev · 5e01cba6efb13682a233b7e5191afed9594df0aa
 - [ ] Test доступа Link: `results.file` — канал чтения; при Read only отвечает, Pin — отказ при любом доступе.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/link-access.test.ts test/contract/results-file.test.ts` exit 0 · mac dev · 5e01cba6efb13682a233b7e5191afed9594df0aa
 - [ ] e2e на двух worfy (A и B связаны): A открывает Project B — плитки Card-а, прототипа и скриншота с картинками;
       деталь Card-а с картинкой; прототип в просмотрщике 12, на диске A после закрытия нет файла прототипа.
 - [ ] Старый worfy на другой стороне (канал неизвестен) — плитка «Preview on the other Machine», без ошибки (test).
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/card-snapshot.test.tsx test/unit/project-panel-results.test.tsx test/contract/results-file.test.ts` exit 0 · mac dev · 5e01cba6efb13682a233b7e5191afed9594df0aa
 - [ ] Feature pages говорят, что с Linked machine видны картинки и прототип.
+  - evidence: commit pass · worfy-results/13: show the pictures and the prototype of a Linked machine's Results · - - · 5e01cba6efb13682a233b7e5191afed9594df0aa
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0; `ci-ok` зелёный на head PR.
 - [ ] (вручную) Сделай: на ПК, связанном с Mac, открой Project Mac-а, посмотри Results и Library, открой Card и
       прототип → Должно быть: картинки как на Mac, прототип внутри worfy на ПК.
   - needs: mac stable, windows stable
+
+## Итог
+
+Окно на Project-е Linked machine показывает те же картинки Results, что окно её Machine: плитки Results и Library,
+деталь Card-а, строки In work; клип играет, скриншот открывается поверх окна, прототип — в просмотрщике Ticket-а 12.
+Своих снимков такое окно не делает: картинку снимает Machine Project-а для своего окна.
+
+**Выбор: новый канал `results.file`, не расширение `images.file`.** `images.file` называет файл именем в store; для
+Evidence из commit-а и для `.html` прототипа нужен был бы путь и отдельные правила. `results.file` (`project` /
+`read`, `src/shared/ipc/results.ts`) несёт `projectId`, `resultId`, `part` (`light`, `dark`, `prototype`), `offset`,
+`length` — без пути. Machine Project-а находит Result в своём списке (`ResultsHub.find`) и читает только его файл
+(`src/main/results/result-files.ts`): картинку Card-а или прототипа — из store картинок Card-ов, Evidence — из commit-а
+его строки (файл commit-а приходит с `mtimeMs` 0), `.html` — через `resolvePrototypeFile`. Отказы: Project не этой
+Machine — ошибка handler-а; id не из списка и `part`, которого у Result-а нет, — `missing`; файл больше 8 MB —
+`too-large` (`RESULT_FILE_LIMIT_BYTES` = `EVIDENCE_FILE_LIMIT_BYTES`). Предел прототипа — 8 MB
+(`PROTOTYPE_FILE_LIMIT_BYTES`): `resolvePrototypeFile` сам не отдаёт файл больше, поэтому такой прототип — `missing`,
+и в окне Linked machine он не открывается.
+
+**Адрес в окне.** `worfy-image://results.<machine label>/<resultId>?project=…&part=light|dark&key=…`
+(`resultFileUrl`, `src/shared/images.ts`); `key` — имя файла картинки, commit строки Evidence или время Result-а, так
+что новый файл — новый адрес. Протокол (`src/main/images/protocol.ts`) отдаёт файл, который main получил через
+`src/main/images/remote.ts`; клип — диапазонами (`rangedResponse`). shortcut: копий `?width=` для файлов Linked
+machine нет — плитка декодирует скриншот целиком (комментарии в `ResultPicture.tsx` и `protocol.ts`).
+
+**Прототип.** `results.prototype.open` получил необязательный `machine`. main окна берёт `.html` по `results.file` в
+кэш `<папка данных>/linked-prototypes/<token>/<file>` (`src/main/results/linked-prototypes.ts`) и отдаёт его схемой
+`worfy-prototype://prototypes-<project label>.<machine label>/…` с тем же CSP и теми же стенами, что у своего
+прототипа (`prototype-pages.ts`, `prototype-viewer.ts`). Кэш удаляется при закрытии просмотрщика и при уничтожении
+окна; весь каталог очищается при старте worfy (`src/main/index.ts`). «Open in the default program» в окне Linked
+machine — toast «File is on <Machine>».
+
+**Старый worfy.** `withoutImages` удалён; причина `other-machine` осталась в схеме для старого B: такая плитка —
+«Preview on the other Machine». Тот же placeholder — когда файл не пришёл (B не знает `results.file`, 502 у протокола)
+и когда id Machine не даёт machine label. Старый A с новым B строит локальные адреса, получает 404 и рисует плитку
+без картинки: это принятая деградация, без ошибки. Pin через Link по-прежнему отказ при любом доступе.
+
+**Файлы вне списка Ticket-а** (каждый нужен для пути файла): `src/main/images/protocol.ts`, `remote.ts`, `stores.ts`
+(комментарий), `src/main/ipc/images.ts` (комментарий), `src/main/index.ts` (очистка кэша), `card-pictures.ts`
+(`prototypeResultId` переехал в `rules.ts`), `prototype-pages.ts`, `prototype-viewer.ts`, `ResultOverlay.tsx`,
+`src/shared/results/result.ts` (комментарий), новые `result-files.ts` (main и renderer), `linked-prototypes.ts`.
+
+**Проверки.** Contract `test/contract/results-file.test.ts` (14 test-ов: отказы, целые куски, Evidence из commit-а,
+сторона A с диапазонами и 502, Read only и Full access через настоящее соединение Link); `link-access.test.ts`,
+`results-list.test.ts`, `prototype-viewer.test.ts`, `prototype-scheme.test.ts`, `card-snapshot.test.tsx`,
+`project-panel-results.test.tsx`. Mutant-ы, все красные: `result-files.ts` не читает commit; снимок в окне Linked
+machine не закрыт machine label-ом; `forget` просмотрщика не удаляет кэш; протокол пускает `part` `prototype`;
+`page()` просмотрщика не сравнивает machine label. `pnpm typecheck`, `pnpm lint` — exit 0. e2e
+`test/e2e/results-linked.spec.ts` (B снимает картинки, A при Read only открывает Library B, деталь Card-а, прототип в
+просмотрщике и пустой кэш после закрытия) локально не запускался — только в CI. Пункт «(вручную)» ждёт владельца.
