@@ -45,8 +45,11 @@ Source: owner decision 2026-12-06 (а) on #2751
 ## Готово, когда
 
 - [ ] Часть `library` снова судится бюджетом кадров: её нет в `REPORT_ONLY_PARTS`, unit test это проверяет.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/frame-budget.test.ts` exit 0 · mac - · 5e66f08bf
 - [ ] Бюджет кадров и timeout-ы не подняты (diff).
+  - evidence: commit pass · worfy-polish/230: Library tiles take turns to mount; judge the library part again · - - · 5e66f08bf
 - [ ] `pnpm lint`, `pnpm typecheck`, test-ы затронутых модулей — exit 0.
+  - evidence: test-run pass · `pnpm lint` exit 0, `pnpm typecheck` exit 0, `node scripts/vitest-electron.mjs` on 7 test files of the touched modules exit 0 · mac - · 5e66f08bf
 - [ ] `ci-ok` зелёный на head PR с частью `library` как проверкой (macos-e2e, `frame-budget.spec.ts`), и push run `main`
   после merge зелёный.
 
@@ -95,5 +98,9 @@ Source: owner decision 2026-12-06 (а) on #2751
   (2) без сортировки по расстоянию от вида (1); (3) клип в очереди картинок (2); (4) после кадра оставшиеся не получают
   следующий кадр (1); (5) закрытие не отменяет кадр (1); (6) стоящая картинка снова занимает очередь (1);
   (7) `library` снова в `REPORT_ONLY_PARTS` (1).
+- gate fast не дал вердикта: lint (41 s) и typecheck прошли, а шаг test-ов завис на 8 минут — worker vitest стоял в
+  `uv_fs_event_start` → `open` (`sample` процесса), известное зависание `fs.watch` на этом Mac (так же у ticket-а 228, и на
+  базе). Gate остановлен по указанию Orchestrator-а (exit 143) и не повторялся; доказательство — запуски test-файлов
+  затронутых модулей по именам, `pnpm lint`, `pnpm typecheck`.
 - e2e локально не запускался (бриф). Уйдут ли длинные кадры первых 1,5 s, покажет только macos-e2e на head PR: строка
   `[frames] frames-streaming library: …` и новая строка счёта картинок и клипов.
