@@ -1,7 +1,8 @@
 # 12: Просмотр прототипа внутри worfy
 
 Type: task
-Status: open
+Status: claimed 2026-12-07T12:03Z
+Branch: worfy-results/12
 Blocked by: 08
 Source: владелец 2026-12-06, скриншот Results в Work panel; [ADR-0120](../../../docs/adr/0120-results-and-library.md),
 Amendment 2026-12-06 (решение владельца) — прототип открывается внутри worfy; [ADR-0121](../../../docs/adr/0121-card-and-prototype-picture.md),

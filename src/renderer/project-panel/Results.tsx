@@ -14,13 +14,12 @@ import { needYouCount } from '../../shared/asks/asks'
 import { storiesSinceYesterday } from '../../shared/results/library'
 import type { ResultTile } from '../../shared/results/rules'
 import type { Result } from '../../shared/results/result'
-import { ClipOverlay } from '../canvas/nodes/EvidencePreview'
 import { useNow } from '../limits/useLimits'
 import { useFileElsewhere } from '../machines/useFileElsewhere'
 import { openLibrary } from '../results/library-store'
-import { ImageOverlay } from '../session/MessageAttachments'
 import { useAsks } from './asks-store'
 import { openResult, type OpenResultContext, type ResultOverlay } from './open-result'
+import { ResultOverlayView } from './ResultOverlay'
 import { ResultPicture } from './ResultPicture'
 import { resultsActions } from './results-actions'
 import { useResults } from './results-store'
@@ -92,11 +91,7 @@ export function ResultsList({ results, needYou, ...context }: ResultsListProps) 
           {stories} {stories === 1 ? 'Code story' : 'Code stories'} since yesterday →
         </button>
       )}
-      {overlay === null ? null : overlay.kind === 'clip' ? (
-        <ClipOverlay src={overlay.src} name={overlay.name} onClose={() => setOverlay(null)} />
-      ) : (
-        <ImageOverlay src={overlay.src} name={overlay.name} onClose={() => setOverlay(null)} />
-      )}
+      {overlay === null ? null : <ResultOverlayView overlay={overlay} projectId={projectId} actions={context.actions} onClose={() => setOverlay(null)} />}
     </section>
   )
 }

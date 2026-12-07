@@ -5,7 +5,7 @@
 // frame with ▶; a drawn tile — the icon of the kind and the title — for a Card and a prototype, whose pictures are not
 // taken yet. Seven days with nothing that has a picture leave only the heading. A tile opens its Result where it
 // belongs: a Card's details in the panel with Open on Canvas, a screenshot over the window, a clip playing over it, a
-// prototype in the default program, a Code story in its Story view. A row of In work shows the picture of its Ticket's
+// prototype in its viewer inside worfy (ticket 12) with «Open in the default program», a Code story in its Story view. A row of In work shows the picture of its Ticket's
 // Result. A Linked machine's window shows «Preview on the other Machine» in place of every picture.
 //
 // Seam 1 — the pure rules of results-tiles.ts; Seam 3 — the section through the panel, against a fake bridge whose
@@ -134,6 +134,13 @@ let list: Result[] = []
 let asks: Ask[] = []
 let asked: { channel: string; input: unknown }[] = []
 let answers: Record<string, (input: unknown) => unknown> = {}
+/** The listeners of main's events, by the id `on` gave; an `off` one has no channel. */
+let events: { channel: string; handler: (payload: unknown) => void }[] = []
+
+/** main sends `payload` on `channel` to the window. */
+function send(channel: string, payload: unknown): void {
+  for (const each of events.filter((event) => event.channel === channel)) each.handler(payload)
+}
 
 beforeEach(() => {
   vi.useFakeTimers({ toFake: ['Date'] })
@@ -141,11 +148,14 @@ beforeEach(() => {
   list = []
   asks = []
   asked = []
+  events = []
   answers = {
     'results.get': () => ({ projectId: PROJECT, results: list }),
     'results.close': () => ({ closed: true }),
     'asks.get': () => ({ projectId: PROJECT, revision: 1, asks }),
     'shell.openInEditor': () => ({}),
+    'results.prototype.open': () => ({ token: 'viewer-1', partition: 'worfy-prototype-viewer', src: 'worfy-prototype://prototypes-0000000a/panel/board.html' }),
+    'results.prototype.close': () => ({ closed: true }),
   }
   ;(globalThis as { worfy?: WorfyBridge }).worfy = {
     invoke: (channel: string, input: unknown) => {
@@ -153,8 +163,13 @@ beforeEach(() => {
       const answer = answers[channel]
       return Promise.resolve(answer ? { ok: true, value: answer(input) } : { ok: false, error: `no ${channel}` })
     },
-    on: () => 1,
-    off: () => undefined,
+    on: (channel: string, handler: (payload: unknown) => void) => {
+      events.push({ channel, handler })
+      return events.length
+    },
+    off: (id: number) => {
+      events[id - 1] = { channel: '', handler: () => undefined }
+    },
   } as unknown as WorfyBridge
   useResultLists.setState({ byProject: {} })
   useAskLists.setState({ byProject: {} })
@@ -440,11 +455,69 @@ describe('Results: opening each kind', () => {
     expect(video.muted).toBe(true)
   })
 
-  it('a prototype opens in the default program: shell.openInEditor, where main asks first', async () => {
+  it('a prototype opens inside worfy, in its viewer: a <webview> of the page main gives, named by the prototype and its topic', async () => {
     await mount([prototype('board.html', HOUR)])
     fireEvent.click(tiles()[0]!)
     await settle()
+    expect(asked.filter((each) => each.channel === 'results.prototype.open').map((each) => each.input)).toEqual([{ projectId: PROJECT, topic: 'panel', file: 'board.html' }])
+    expect(asked.filter((each) => each.channel === 'shell.openInEditor')).toEqual([])
+    const viewer = screen.getByRole('dialog', { name: 'board panel' })
+    expect(viewer.getAttribute('data-testid')).toBe('prototype-viewer')
+    const page = within(viewer).getByTestId('prototype-viewer-page')
+    expect(page.tagName).toBe('WEBVIEW')
+    expect(page.getAttribute('partition')).toBe('worfy-prototype-viewer')
+    expect(page.getAttribute('src')).toBe('worfy-prototype://prototypes-0000000a/panel/board.html')
+    for (const attribute of ['allowpopups', 'nodeintegration', 'preload', 'webpreferences']) expect(page.hasAttribute(attribute), attribute).toBe(false)
+  })
+
+  it('«Open in the default program» of the viewer opens it as before: shell.openInEditor, where main asks first', async () => {
+    await mount([prototype('board.html', HOUR)])
+    fireEvent.click(tiles()[0]!)
+    await settle()
+    fireEvent.click(screen.getByRole('button', { name: 'Open in the default program' }))
+    await settle()
     expect(asked.filter((each) => each.channel === 'shell.openInEditor').map((each) => each.input)).toEqual([{ projectId: PROJECT, path: 'docs/product/panel/board.html' }])
+    expect(screen.getByTestId('prototype-viewer')).toBeTruthy()
+  })
+
+  it('the viewer closes on Close, on Esc, and on Esc main saw inside its page — not on that of another viewer; main is told each time', async () => {
+    await mount([prototype('board.html', HOUR)])
+    const closes = () => asked.filter((each) => each.channel === 'results.prototype.close').map((each) => each.input)
+
+    fireEvent.click(tiles()[0]!)
+    await settle()
+    fireEvent.click(screen.getByRole('button', { name: 'Close' }))
+    await settle()
+    expect(screen.queryByTestId('prototype-viewer')).toBeNull()
+    expect(closes()).toEqual([{ token: 'viewer-1' }])
+
+    fireEvent.click(tiles()[0]!)
+    await settle()
+    fireEvent.keyDown(screen.getByTestId('prototype-viewer'), { key: 'Escape' })
+    await settle()
+    expect(screen.queryByTestId('prototype-viewer')).toBeNull()
+    expect(closes()).toHaveLength(2)
+
+    fireEvent.click(tiles()[0]!)
+    await settle()
+    act(() => send('results.prototype.escape', { token: 'another viewer' }))
+    expect(screen.getByTestId('prototype-viewer')).toBeTruthy()
+    act(() => send('results.prototype.escape', { token: 'viewer-1' }))
+    await settle()
+    expect(screen.queryByTestId('prototype-viewer')).toBeNull()
+    expect(closes()).toHaveLength(3)
+  })
+
+  it('a prototype main does not open: the viewer says why, and «Open in the default program» still works', async () => {
+    delete answers['results.prototype.open']
+    await mount([prototype('board.html', HOUR)])
+    fireEvent.click(tiles()[0]!)
+    await settle()
+    expect(screen.getByRole('alert').textContent).toMatch(/could not be shown: no results\.prototype\.open/u)
+    expect(screen.queryByTestId('prototype-viewer-page')).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: 'Open in the default program' }))
+    await settle()
+    expect(asked.filter((each) => each.channel === 'shell.openInEditor')).toHaveLength(1)
   })
 
   it('a Code story opens in its Story view: a committed one by its file, one made by the button by its key', async () => {

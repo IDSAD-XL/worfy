@@ -20,6 +20,7 @@ import {
   parsePrototypeUrl,
   PROTOTYPE_CSP,
   PROTOTYPE_SCHEME,
+  PROTOTYPE_VIEWER_CSP,
   prototypeNavigationAllowed,
   prototypeUrl,
   type SnapshotPrototypePage,
@@ -160,6 +161,34 @@ describe('the prototype scheme serves only the .html files of the topic of the p
     expect(prototypeNavigationAllowed(current, 'https://example.com/')).toBe(false)
     expect(prototypeNavigationAllowed(current, `${CARD_SCHEME}://c1.${LABEL}/index.html`)).toBe(false)
     expect(parsePrototypeUrl(at('look/board.html'))).toEqual({ projectLabel: LABEL, topic: 'look', file: 'board.html' })
+  })
+
+  // The prototype viewer (worfy-results ticket 12): the same handler with the viewer's CSP.
+  it('the viewer’s CSP is item 3 of ticket 12: the snapshot’s with connect-src https: and nothing else changed', () => {
+    expect(PROTOTYPE_VIEWER_CSP).toBe(
+      "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self' data:; connect-src https:; frame-src 'none'; form-action 'none'; object-src 'none'; base-uri 'none'; sandbox allow-scripts",
+    )
+    const viewer = directives(PROTOTYPE_VIEWER_CSP)
+    const snapshot = directives(PROTOTYPE_CSP)
+    expect([...viewer.keys()]).toEqual([...snapshot.keys()])
+    expect([...viewer.keys()].filter((name) => viewer.get(name) !== snapshot.get(name))).toEqual(['connect-src'])
+    expect(viewer.get('connect-src')).toBe('https:')
+    expect(viewer.get('sandbox')!.split(' ')).toEqual(['allow-scripts'])
+  })
+
+  it('a handler with the viewer’s CSP serves the prototype under it, and refuses a path out of the topic or another kind of file under it too', async () => {
+    const viewer = createPrototypeHandler(() => page, { csp: PROTOTYPE_VIEWER_CSP })
+    const served = await viewer({ url: at('look/board.html'), method: 'GET' })
+    expect(served.status).toBe(200)
+    expect(served.headers.get('content-security-policy')).toBe(PROTOTYPE_VIEWER_CSP)
+    expect(await served.text()).toBe(BOARD)
+    for (const path of ['other/theirs.html', 'look/..%2Fother%2Ftheirs.html', 'look/sub%2Fdeep.html', 'look/map.md', 'look/notes.txt', 'look/style.css']) {
+      const refused = await viewer({ url: at(path), method: 'GET' })
+      expect(refused.status, path).toBe(404)
+      expect(refused.headers.get('content-security-policy'), path).toBe(PROTOTYPE_VIEWER_CSP)
+    }
+    // The snapshot's handler keeps its own CSP.
+    expect((await get(at('look/board.html'))).headers.get('content-security-policy')).toBe(PROTOTYPE_CSP)
   })
 
   it('the topic folder is found only as a folder of its own in the Product Session folder', async () => {

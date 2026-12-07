@@ -12,7 +12,9 @@
 //   localStorage, IndexedDB and cookies throw;
 // - no window, dialog or download: the sandbox has no allow-popups, allow-modals or allow-downloads, and the session's
 //   other walls stay (card-pictures.ts).
-// «Open prototype» does not come here: it still opens the file in the default program (src/main/ipc/shell.ts).
+// The prototype viewer (worfy-results ticket 12, prototype-viewer.ts) serves a prototype opened inside worfy with the
+// same handler on a session of its own, under PROTOTYPE_VIEWER_CSP: the same page with `connect-src https:`. «Open in
+// the default program» does not come here: it opens the file in the default program (src/main/ipc/shell.ts).
 import { readFile, realpath, stat } from 'node:fs/promises'
 import * as nativePath from 'node:path'
 import type { CustomScheme } from 'electron'
@@ -48,6 +50,26 @@ export const PROTOTYPE_CSP = [
   "img-src 'self' data:",
   "font-src 'self' data:",
   "connect-src 'none'",
+  "frame-src 'none'",
+  "form-action 'none'",
+  "object-src 'none'",
+  "base-uri 'none'",
+  'sandbox allow-scripts',
+].join('; ')
+
+/**
+ * The Content-Security-Policy of a prototype in the viewer (worfy-results ticket 12; ADR-0120, Amendment of 2026-12-06):
+ * PROTOTYPE_CSP with `connect-src https:`, as a Card on the Canvas has it (CARD_CSP of src/main/cards/protocol.ts) — the
+ * live prototype may call an API over https, its picture may not. The same sandbox: no storage, no window, no dialog,
+ * no download.
+ */
+export const PROTOTYPE_VIEWER_CSP = [
+  "default-src 'self'",
+  "script-src 'self' 'unsafe-inline'",
+  "style-src 'self' 'unsafe-inline'",
+  "img-src 'self' data:",
+  "font-src 'self' data:",
+  'connect-src https:',
   "frame-src 'none'",
   "form-action 'none'",
   "object-src 'none'",
@@ -124,6 +146,11 @@ export interface PrototypeFileOptions {
   links?: LinkFs
 }
 
+/** What the prototype handler is given beyond the file options: the CSP of its pages, PROTOTYPE_CSP by default. */
+export interface PrototypeHandlerOptions extends PrototypeFileOptions {
+  csp?: string
+}
+
 /**
  * The real path of prototype `file` in `topicDir`, or null when it is not one to serve: the file, followed through any
  * link, is not a regular file right in the topic's real folder, its real name is not a prototype file, it is larger
@@ -147,22 +174,24 @@ export async function resolvePrototypeFile(topicDir: string, file: string, optio
   }
 }
 
-const plain = (status: number, text: string): Response => new Response(text, { status, headers: { ...PROTOTYPE_HEADERS, 'Content-Type': 'text/plain; charset=utf-8' } })
-
 /**
- * The worfy-prototype handler of the snapshot session: the prototype file an address names in the topic `page()` names
- * now, as it lies — no runtime — under PROTOTYPE_HEADERS. Another topic or Project, any other file, and any address while
- * no prototype is taken is a 404; any method but GET and HEAD a 405.
+ * The worfy-prototype handler of a session: the prototype file an address names in the topic `page(address)` names now,
+ * as it lies — no runtime — under the CSP of `options.csp` (PROTOTYPE_CSP, the snapshot's, by default). Another topic or
+ * Project, any other file, and any address `page` answers null for is a 404; any method but GET and HEAD a 405. The
+ * snapshot session's `page` names the topic of the picture under way (card-pictures.ts); the viewer's, the prototype a
+ * window has open (prototype-viewer.ts).
  */
-export function createPrototypeHandler(page: () => SnapshotPrototypePage | null, options: PrototypeFileOptions = {}): (request: { url: string; method: string }) => Promise<Response> {
+export function createPrototypeHandler(page: (address: PrototypeAddress) => SnapshotPrototypePage | null, options: PrototypeHandlerOptions = {}): (request: { url: string; method: string }) => Promise<Response> {
+  const base: Readonly<Record<string, string>> = { ...CARD_HEADERS, 'Content-Security-Policy': options.csp ?? PROTOTYPE_CSP }
+  const plain = (status: number, text: string): Response => new Response(text, { status, headers: { ...base, 'Content-Type': 'text/plain; charset=utf-8' } })
   return async (request) => {
-    if (request.method !== 'GET' && request.method !== 'HEAD') return new Response('Method not allowed', { status: 405, headers: { ...PROTOTYPE_HEADERS, Allow: 'GET, HEAD' } })
+    if (request.method !== 'GET' && request.method !== 'HEAD') return new Response('Method not allowed', { status: 405, headers: { ...base, Allow: 'GET, HEAD' } })
     const address = parsePrototypeUrl(request.url)
-    const current = page()
+    const current = address === null ? null : page(address)
     if (address === null || current === null || address.projectLabel !== current.projectLabel || address.topic !== current.topic) return plain(404, 'Not found')
     const file = await resolvePrototypeFile(current.topicDir, address.file, options)
     if (file === null) return plain(404, 'Not found')
-    const headers = { ...PROTOTYPE_HEADERS, 'Content-Type': 'text/html; charset=utf-8' }
+    const headers = { ...base, 'Content-Type': 'text/html; charset=utf-8' }
     if (request.method === 'HEAD') return new Response(null, { status: 200, headers })
     try {
       return new Response(new Uint8Array(await readFile(file)), { status: 200, headers })

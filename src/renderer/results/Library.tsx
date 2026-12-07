@@ -21,23 +21,22 @@
 // the list. The tiles far from the view are not laid out or painted (library.css,
 // content-visibility).
 //
-// A Result opens as from Results (project-panel/open-result.tsx): a screenshot or a clip over Library, a prototype in
-// the default program; a Card's details inside Library, «← Library» back; a Code story in its Story view and a Card's
+// A Result opens as from Results (project-panel/open-result.tsx): a screenshot, a clip or a prototype's viewer
+// (PrototypeViewer.tsx) over Library; a Card's details inside Library, «← Library» back; a Code story in its Story view and a Card's
 // Open on Canvas leave Library, so they close it. Read-only: nothing here writes.
 import { createContext, memo, useCallback, useContext, useEffect, useId, useMemo, useRef, useState, useSyncExternalStore, type RefObject } from 'react'
 import { dayLabel, LIBRARY_FILTER_LABELS, LIBRARY_FILTERS, LIBRARY_PAGE, libraryView, sessionLabel, ticketLabel, type LibraryFilter } from '../../shared/results/library'
 import type { Result } from '../../shared/results/result'
 import type { ResultTile } from '../../shared/results/rules'
-import { ClipOverlay } from '../canvas/nodes/EvidencePreview'
 import { useFileElsewhere } from '../machines/useFileElsewhere'
 import { openResult, type OpenResultContext, type ResultOverlay } from '../project-panel/open-result'
+import { ResultOverlayView } from '../project-panel/ResultOverlay'
 import '../project-panel/project-panel.css'
 import { ResultPicture } from '../project-panel/ResultPicture'
 import { resultsActions, type ResultsActions } from '../project-panel/results-actions'
 import { useResults } from '../project-panel/results-store'
 import { KIND_LABELS, pictureKey, resultAge, tileLabel } from '../project-panel/results-tiles'
 import type { WorkDetail } from '../project-panel/work-sections'
-import { ImageOverlay } from '../session/MessageAttachments'
 import { Dialog } from '../theme/kit/Dialog'
 import { ToggleGroup, ToggleGroupItem } from '../theme/kit/ToggleGroup'
 import { closeLibrary, useLibrary } from './library-store'
@@ -480,11 +479,7 @@ export function LibraryView({ projectId, results, initialFilter, actions, elsewh
           </div>
         </>
       )}
-      {overlay === null ? null : overlay.kind === 'clip' ? (
-        <ClipOverlay src={overlay.src} name={overlay.name} onClose={() => setOverlay(null)} />
-      ) : (
-        <ImageOverlay src={overlay.src} name={overlay.name} onClose={() => setOverlay(null)} />
-      )}
+      {overlay === null ? null : <ResultOverlayView overlay={overlay} projectId={projectId} actions={actions} onClose={() => setOverlay(null)} />}
     </Dialog>
   )
 }

@@ -58,6 +58,24 @@ export const resultsPictureStart = invokeChannel(
 /** Answers once the picture of `token` is taken and kept (`taken`), or not; the window then removes the page. */
 export const resultsPictureWait = invokeChannel('results.picture.wait', z.object({ token: z.string().min(1) }), z.object({ taken: z.boolean() }), 'local')
 
+/**
+ * The prototype viewer (worfy-results ticket 12; ADR-0120, Amendment of 2026-12-06): a prototype opens inside worfy,
+ * in a Dialog that draws a <webview> on `partition` at `src` (src/main/results/prototype-viewer.ts). Only a window of
+ * this Machine: a Linked machine's window still says the file is on the other Machine (worfy-results ticket 13).
+ */
+export const resultsPrototypeOpen = invokeChannel(
+  'results.prototype.open',
+  z.object({ projectId, topic: z.string().min(1), file: z.string().min(1) }),
+  z.object({ token: z.string().min(1), partition: z.string().min(1), src: z.string().min(1) }),
+  'local',
+)
+
+/** The window closed its viewer `token`: main serves its page no more; false when that viewer was not open. */
+export const resultsPrototypeClose = invokeChannel('results.prototype.close', z.object({ token: z.string().min(1) }), z.object({ closed: z.boolean() }), 'local')
+
+/** Esc was pressed with the focus inside the page of viewer `token`: the window closes it. */
+export const resultsPrototypeEscape = eventChannel('results.prototype.escape', z.object({ token: z.string().min(1) }), 'local')
+
 declare module './channels' {
   interface IpcContract {
     'results.get': typeof resultsGet
@@ -65,5 +83,8 @@ declare module './channels' {
     'results.changed': typeof resultsChanged
     'results.picture.start': typeof resultsPictureStart
     'results.picture.wait': typeof resultsPictureWait
+    'results.prototype.open': typeof resultsPrototypeOpen
+    'results.prototype.close': typeof resultsPrototypeClose
+    'results.prototype.escape': typeof resultsPrototypeEscape
   }
 }

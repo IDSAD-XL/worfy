@@ -3,11 +3,12 @@ import { join } from 'node:path'
 import { app, BrowserWindow, nativeTheme, screen, session, type HandlerDetails, type Session, type WebContents, type WindowOpenHandlerResponse } from 'electron'
 import { browserOpenRequest } from '../shared/ipc/browser'
 import { MIN_SIZE, boundsOffPoint, initialBounds, parseWindowState, serializeWindowState, sizeOnlyChange, type Rect } from '../shared/window/bounds'
-import { SNAPSHOT_PARTITION, snapshotAttachRefusal, webviewAttachRefusal } from './browser/attach-policy'
+import { SNAPSHOT_PARTITION, snapshotAttachRefusal, VIEWER_PARTITION, viewerAttachRefusal, webviewAttachRefusal } from './browser/attach-policy'
 import { allowFrameNavigation } from './cards/protocol'
 import { emit } from './ipc/index'
 import { quietWindows } from './quiet-windows'
 import { installedCardPictures } from './results/card-pictures'
+import { installedPrototypeViewers } from './results/prototype-viewer'
 import { followInterfaceScale, interfaceScale } from './settings/interface-scale'
 import { isSignInContents, markSignInWindow } from './sign-in-windows'
 import { reportStartupFailure } from './startup-failure'
@@ -371,7 +372,9 @@ export function allowSignInNavigation(contents: WebContents): void {
  * The page a Card's picture is taken from (ADR-0121) is the other <webview>: it attaches on the
  * snapshot partition only with the address of the picture under way (snapshotAttachRefusal), with
  * dialogs off, and its guest is guarded by the picture engine (results/card-pictures.ts) — not by
- * the Browser rules, the CDP control or the Open bar: it is not a Browser.
+ * the Browser rules, the CDP control or the Open bar: it is not a Browser. The page of the prototype
+ * viewer (worfy-results ticket 12) is the third: on its own partition, only with the address of the
+ * prototype its window opens (viewerAttachRefusal), dialogs off, guarded by results/prototype-viewer.ts.
  * Runs once, after the app is ready, before the first window.
  */
 export function installWebPolicy(isAppUrl: (url: string) => boolean, browserPartitions: () => readonly string[] = () => []): void {
@@ -389,6 +392,18 @@ export function installWebPolicy(isAppUrl: (url: string) => boolean, browserPart
         event.preventDefault()
         return
       }
+      if (webPreferences.partition === VIEWER_PARTITION) {
+        // The prototype viewer (worfy-results ticket 12): only the prototype this window opens, with the walls of a
+        // Browser's page and no dialogs.
+        const refusal = viewerAttachRefusal({ webPreferences, params }, installedPrototypeViewers()?.expectedSrc(contents.id) ?? null)
+        if (refusal === null) {
+          webPreferences.disableDialogs = true
+          return
+        }
+        console.warn(`[worfy] a prototype viewer <webview> was not attached: ${refusal}`)
+        event.preventDefault()
+        return
+      }
       const refusal = webviewAttachRefusal({ webPreferences, params }, browserPartitions())
       if (refusal === null) {
         // The policy has checked the partition: one of browserPartitions(), never the app's own.
@@ -402,6 +417,11 @@ export function installWebPolicy(isAppUrl: (url: string) => boolean, browserPart
       // A Card's snapshot page is no Browser: its own rules (src/main/results/card-pictures.ts), no Open bar, no CDP.
       if (contents.session === session.fromPartition(SNAPSHOT_PARTITION)) {
         if (installedCardPictures()?.guestCreated(contents) !== true) contents.forcefullyCrashRenderer()
+        return
+      }
+      // Nor is the prototype viewer's page: its own rules (src/main/results/prototype-viewer.ts).
+      if (contents.session === session.fromPartition(VIEWER_PARTITION)) {
+        if (installedPrototypeViewers()?.guestCreated(contents) !== true) contents.forcefullyCrashRenderer()
         return
       }
       guardBrowserSession(contents.session)
