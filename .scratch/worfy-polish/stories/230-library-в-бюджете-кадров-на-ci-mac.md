@@ -13,24 +13,24 @@ Kind: pr · Epic: worfy-polish · Ticket: 230 · PR: - · Language: ru
 
 ## 2. Очередь: четыре картинки за кадр, клип — в idle time
 
-Code: `src/renderer/results/Library.tsx:111-130` · key lines: 118, 120, 125, 127
+Code: `src/renderer/results/Library.tsx:115-134` · key lines: 117, 122, 124, 129, 131
 
 ```tsx
   const nextFrame = (): void => {
-    if (frame !== undefined || idle !== undefined || waiting.size === 0) return
-    frame = requestAnimationFrame(onFrame)
+    if (frame !== undefined) return
+    if (waitingFor('picture') || (idle === undefined && waitingFor('clip'))) frame = requestAnimationFrame(onFrame)
   }
   function onFrame(): void {
     frame = undefined
     const pictures = nearest('picture')
     for (const element of pictures.slice(0, MOUNT_PER_FRAME)) letIn(element)
     if (pictures.length > MOUNT_PER_FRAME) nextFrame()
-    else if (waiting.size > 0) idle = whenIdle(onIdle)
+    else if (idle === undefined && waitingFor('clip')) idle = whenIdle(onIdle)
   }
   function onIdle(): void {
     idle = undefined
     // A picture that came near meanwhile goes first; a clip waits for the frame after it.
-    if (nearest('picture').length === 0) {
+    if (!waitingFor('picture')) {
       const clip = nearest('clip')[0]
       if (clip !== undefined) letIn(clip)
     }
@@ -39,8 +39,9 @@ Code: `src/renderer/results/Library.tsx:111-130` · key lines: 118, 120, 125, 12
 ```
 
 - Что делает: каждый кадр анимации пускает `MOUNT_PER_FRAME` (4) ждущих картинок, ближайших к виду списка
-  (`nearest` сортирует по `distanceFromView`). Когда картинок не осталось, а ждут клипы, следующий шаг — idle callback:
-  он пускает один клип, и только если ни одна картинка не ждёт. После него снова кадр.
+  (`nearest` сортирует по `distanceFromView`). Когда картинок не осталось, а ждут клипы, следующий шаг — idle callback
+  (`whenIdle`, не позже `CLIP_IDLE_DEADLINE_MS` = 500 ms): он пускает один клип, и только если ни одна картинка не
+  ждёт. После него снова кадр. Картинка, пришедшая, пока клип ждёт idle time, получает кадр сразу (review раунда 1).
 - Почему здесь: ticket называет `Library.tsx` (`useNear`, `KEEP_MARGIN`) в разделе файлов; оба наблюдателя списка уже
   живут в `watchNearIn`. Бриф предлагает «плитки в виде первыми, остальные в следующих кадрах или в idle time».
 - Без него: все близкие плитки ставят картинки в одном кадре — около 44 декодирований и загрузок на GPU (источник (a)
@@ -51,7 +52,7 @@ Code: `src/renderer/results/Library.tsx:111-130` · key lines: 118, 120, 125, 12
 
 ## 3. Кто встаёт в очередь
 
-Code: `src/renderer/results/Library.tsx:131-141` · key lines: 134, 135, 136
+Code: `src/renderer/results/Library.tsx:135-145` · key lines: 138, 139, 140
 
 ```tsx
   const load = new IntersectionObserver(
@@ -77,7 +78,7 @@ Code: `src/renderer/results/Library.tsx:131-141` · key lines: 134, 135, 136
 
 ## 4. Клип — в своей очереди
 
-Code: `src/renderer/results/Library.tsx:259-263` · key lines: 262
+Code: `src/renderer/results/Library.tsx:272-276` · key lines: 275
 
 ```tsx
   const { result, more } = tile
@@ -138,10 +139,10 @@ Code: `test/e2e/frame-budget.spec.ts:526-532` · key lines: 528, 532
 
 1. Почему плитка клипа не ставит `<video>` в том же кадре, что и картинки, даже когда картинок меньше четырёх?
    Ответ: `onFrame` пускает только картинки; клип пускает `onIdle`, и только если ни одна картинка не ждёт.
-   Строки: `src/renderer/results/Library.tsx:115-130`
+   Строки: `src/renderer/results/Library.tsx:119-134`
 2. Что будет с плиткой, которая ушла из 200 px вида до своей очереди?
    Ответ: она выходит из очереди и картинку не ставит; вернувшись, встаёт снова.
-   Строки: `src/renderer/results/Library.tsx:134-136`
+   Строки: `src/renderer/results/Library.tsx:138-140`
 3. Почему рисованная плитка вместо первого кадра клипа не сделана?
    Ответ: ADR-0120 требует первый кадр со знаком ▶, а его даёт только `<video>`; постера клипа нет.
-   Строки: `src/renderer/results/Library.tsx:260-262`
+   Строки: `src/renderer/results/Library.tsx:273-275`

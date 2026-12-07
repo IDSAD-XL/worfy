@@ -50,6 +50,7 @@ Source: owner decision 2026-12-06 (а) on #2751
   - evidence: commit pass · worfy-polish/230: Library tiles take turns to mount; judge the library part again · - - · 5e66f08bf
 - [ ] `pnpm lint`, `pnpm typecheck`, test-ы затронутых модулей — exit 0.
   - evidence: test-run pass · `pnpm lint` exit 0, `pnpm typecheck` exit 0, `node scripts/vitest-electron.mjs` on 7 test files of the touched modules exit 0 · mac - · 5e66f08bf
+  - evidence: test-run pass · `pnpm lint` exit 0, `pnpm typecheck` exit 0, `node scripts/vitest-electron.mjs` on 5 test files of the touched modules exit 0 (round 2) · mac - · 511ba7bea
 - [ ] `ci-ok` зелёный на head PR с частью `library` как проверкой (macos-e2e, `frame-budget.spec.ts`), и push run `main`
   после merge зелёный.
 
@@ -102,5 +103,13 @@ Source: owner decision 2026-12-06 (а) on #2751
   `uv_fs_event_start` → `open` (`sample` процесса), известное зависание `fs.watch` на этом Mac (так же у ticket-а 228, и на
   базе). Gate остановлен по указанию Orchestrator-а (exit 143) и не повторялся; доказательство — запуски test-файлов
   затронутых модулей по именам, `pnpm lint`, `pnpm typecheck`.
+- Раунд 2 (review раунда 1, два finding-а med и один low). (1) Пока клип ждал idle callback, `nextFrame` не просил
+  кадр, и картинки, пришедшие в это время, ждали idle time. Теперь кадр просится всегда, когда ждёт картинка; test
+  «a picture that comes near while a clip waits for idle time mounts on the next frame» красный на прежней строке.
+  (2) `requestIdleCallback` получил `{ timeout: CLIP_IDLE_DEADLINE_MS }` (500 ms): окно, которое не простаивает ни в
+  одном кадре, всё равно покажет клип; test с подделкой idle, которая соблюдает timeout, красный без него. (low) Test
+  закрытия Library проверяет и отменённый idle callback; mutant без `cancelWhenIdle` красный. Абзац Library в
+  `docs/features/sessions.md` говорит о полусекунде и о картинках, которые клип не задерживает. Gate не запускался
+  (зависает на этом Mac); test-файлы по именам — exit 0, 159 test-ов; `pnpm typecheck`, `pnpm lint` — exit 0.
 - e2e локально не запускался (бриф). Уйдут ли длинные кадры первых 1,5 s, покажет только macos-e2e на head PR: строка
   `[frames] frames-streaming library: …` и новая строка счёта картинок и клипов.
