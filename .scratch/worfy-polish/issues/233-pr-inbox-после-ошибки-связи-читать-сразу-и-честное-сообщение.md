@@ -1,7 +1,8 @@
 # 233 — PR inbox после ошибки связи: читать снова при открытии, когда связь вернулась, и не писать «not in the inbox»
 
 Type: bug
-Status: claimed 2026-12-08T09:53Z
+Status: done 2026-12-08T11:45Z
+PR: #2787
 Branch: worfy-polish/233
 Blocked by: None — can start immediately
 Source: владелец 2026-12-08, скриншот вида Pull requests: «The last read failed: error connecting to api.github.com» и
@@ -50,12 +51,16 @@ Source: владелец 2026-12-08, скриншот вида Pull requests: «
 - [ ] Test: чтение упало с ошибкой связи → открытие вида читает сразу, до `nextAt`; при rate limit и отказе входа — не
       читает до срока; правило 30 секунд держится. Красный до правки.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/pr-inbox.test.ts test/unit/github-health.test.ts` exit 0 · mac - · 47d0611e805cd4476e1ede70787acbe5ba3d3dcf
+  - evidence: review pass · PR #2787 · - - · 27081904d85989761bd39aad6c9480d88d5e5b74
 - [ ] Test: вид открыт на PR, которого нет в снимке, последнее чтение упало → сообщение о неудачном чтении, не
       «not in the inbox»; после удачного чтения PR выбран. Красный до правки.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/pr-inbox-view.test.tsx` exit 0 · mac - · 47d0611e805cd4476e1ede70787acbe5ba3d3dcf
+  - evidence: review pass · PR #2787 · - - · 27081904d85989761bd39aad6c9480d88d5e5b74
 - [ ] Страница PR inbox в `docs/features/` и перевод говорят о новом поведении.
   - evidence: commit pass · worfy-polish/233: PR inbox reads on open after a connection error; honest message for a PR it could not read · - - · 47d0611e805cd4476e1ede70787acbe5ba3d3dcf
+  - evidence: review pass · PR #2787 · - - · 27081904d85989761bd39aad6c9480d88d5e5b74
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0; `ci-ok` зелёный на head PR.
+  - evidence: ci-check pass · https://github.com/IDSAD-XL/worfy/actions/runs/48037736124/job/147390233975 · ci - · 27081904d85989761bd39aad6c9480d88d5e5b74
 
 ## Итог
 
