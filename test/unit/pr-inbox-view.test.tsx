@@ -1452,6 +1452,36 @@ describe('openPrInboxOf with a PR', () => {
     expect(screen.queryByTestId('pr-inbox-missing')).toBeNull()
   })
 
+  // worfy-polish 233: a PR missing from a snapshot whose last read failed may well be in the inbox.
+  it('a PR missing after a failed read: the view says the inbox could not be read, and selects the PR once a read finds it', async () => {
+    const failed = snapshotOf('web-00000001', { error: 'error connecting to api.github.com' })
+    const { openPrInboxOf } = await opened({ 'web-00000001': failed, 'ops-00000002': snapshotOf('ops-00000002') })
+    await act(async () => {
+      await openPrInboxOf('web-00000001', 'web-00000001', { repo: API, number: 999 })
+    })
+    const text = screen.getByTestId('pr-inbox-missing').textContent
+    expect(text).toBe(`The inbox could not be read, so ${API}#999 may be in it: it is selected once a read finds it.`)
+    expect(text).not.toContain('not in the inbox')
+    expect(selectedRows()).toEqual([`${API}#118`])
+
+    // The next read is good and finds the PR: selected as on opening, and the message is gone.
+    const found = snapshotOf('web-00000001')
+    main.inbox['web-00000001'] = { ...found, groups: found.groups.map((each) => (each.group === 'needs-review' ? { ...each, rows: [...each.rows, row(API, 999, { title: 'Resume the import', author: ANA })] } : each)) }
+    await act(async () => main.emit('prInbox.changed', { projectId: 'web-00000001' }))
+    await waitFor(() => expect(selectedRows()).toEqual([`${API}#999`]))
+    expect(pane().dataset.number).toBe('999')
+    expect(screen.queryByTestId('pr-inbox-missing')).toBeNull()
+    await waitFor(() => expect(seenCalls()).toEqual([{ projectId: 'web-00000001', repo: API, number: 999 }]))
+  })
+
+  it('a PR missing before any read of the inbox: the view says it was not read yet', async () => {
+    const { openPrInboxOf } = await opened({ 'web-00000001': snapshotOf('web-00000001', { readAt: null, groups: [] }), 'ops-00000002': snapshotOf('ops-00000002') })
+    await act(async () => {
+      await openPrInboxOf('web-00000001', 'web-00000001', { repo: API, number: 999 })
+    })
+    expect(screen.getByTestId('pr-inbox-missing').textContent).toBe(`The inbox has not been read yet, so ${API}#999 may be in it: it is selected once a read finds it.`)
+  })
+
   it('a PR of another Project: that Project is selected first, then its view opens on the PR', async () => {
     const ops = snapshotOf('ops-00000002', { groups: [{ group: 'needs-review', rows: [row('example-org/ops', 5, { title: 'Rotate the keys', author: ANA })] }] })
     const { openPrInboxOf, useNavigation } = await opened({ 'web-00000001': snapshotOf('web-00000001'), 'ops-00000002': ops })

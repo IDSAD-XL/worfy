@@ -1070,6 +1070,68 @@ describe('the read on opening the view (worfy-polish 125)', () => {
     expect(inbox.snapshot('p1').error).toBeNull()
   })
 
+  // worfy-polish 233: gh got no answer from GitHub (the network after the Mac's sleep, Wi-Fi, VPN). The timer keeps its
+  // backoff, but an open reads at once, once per 30 seconds: the network is often back long before the doubled interval.
+  it('after a read that could not reach GitHub an open reads at once, not after the backoff; the 30 seconds still hold', async () => {
+    const gh = world([stubPull(API, 1)])
+    const inbox = reader(gh, [project('p1', [API])])
+    await inbox.tick()
+    writeFileSync(join(gh.dir, 'offline'), '')
+    const failedAt = START + INBOX_SEARCH_INTERVAL_MS
+    clock = failedAt
+    await inbox.tick()
+    expect(inbox.snapshot('p1')).toMatchObject({ error: expect.stringContaining('error connecting to api.github.com'), signInFailed: false })
+    // The timer's backoff is as before: the interval doubled to 10 minutes.
+    expect(inbox.snapshot('p1').nextSearchAt).toBe(new Date(failedAt + 2 * INBOX_SEARCH_INTERVAL_MS).toISOString())
+    let calls = gh.calls().length
+
+    // Within 30 seconds of the failed read: nothing.
+    clock = failedAt + 29 * SECOND
+    await inbox.readOnOpen('p1')
+    expect(gh.calls()).toHaveLength(calls)
+    // 30 seconds after it, still offline: the open reads, fails again, and the timer backs off further.
+    clock = failedAt + 30 * SECOND
+    await inbox.readOnOpen('p1')
+    expect(gh.calls().length).toBeGreaterThan(calls)
+    expect(inbox.snapshot('p1').error).toContain('error connecting to api.github.com')
+    calls = gh.calls().length
+
+    // The network is back a minute later: the open reads now, finds the new PR, and the interval is 5 minutes again.
+    rmSync(join(gh.dir, 'offline'))
+    gh.set([stubPull(API, 1), stubPull(API, 2)])
+    clock = failedAt + 90 * SECOND
+    await inbox.readOnOpen('p1')
+    expect(gh.calls().length).toBeGreaterThan(calls)
+    expect(inbox.snapshot('p1')).toMatchObject({ error: null, readAt: new Date(clock).toISOString(), nextSearchAt: new Date(clock + INBOX_SEARCH_INTERVAL_MS).toISOString() })
+    expect(rowsOf(inbox.snapshot('p1'))).toEqual([`${API}#1`, `${API}#2`])
+  })
+
+  it.each([
+    ['a refused sign-in', 'HTTP 401: Bad credentials (https://api.github.com/graphql)'],
+    ['a rate limit GitHub answered', 'API rate limit exceeded for user ID 1. (HTTP 403)'],
+    ['an error GitHub answered', 'HTTP 500: Internal Server Error (https://api.github.com/graphql)'],
+  ])('after %s an open still waits for the backoff', async (_, reason) => {
+    const gh = world([stubPull(API, 1)])
+    let refused: string | null = null
+    const run: PrInboxOptions['run'] = async (args, cwd, env) => {
+      if (refused !== null && args[0] === 'api') throw new Error(refused)
+      return gh.run(args, cwd, env)
+    }
+    const inbox = reader(gh, [project('p1', [API])], { run })
+    await inbox.tick()
+    refused = reason
+    clock = START + INBOX_SEARCH_INTERVAL_MS
+    await inbox.tick()
+    expect(inbox.snapshot('p1').error).toBe(reason)
+    const calls = searches(gh).length
+
+    refused = null
+    clock = START + INBOX_SEARCH_INTERVAL_MS + MINUTE
+    await inbox.readOnOpen('p1')
+    expect(searches(gh)).toHaveLength(calls)
+    expect(inbox.snapshot('p1').error).toBe(reason)
+  })
+
   it('a Project whose switch is off is not read on opening, from its first look or after a read', async () => {
     const gh = world([stubPull(API, 1)])
     const off = project('off', [API], { actionTemplates: {}, prInbox: false })
