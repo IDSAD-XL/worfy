@@ -293,6 +293,12 @@ export interface OpenRequest {
   restart?: boolean | undefined
   /** Typed into the shell with Enter once it has started; only when this call starts the shell. */
   command?: string | undefined
+  /**
+   * Variables the shell this call starts gets on top of the login shell's environment: the folder of a Vendor account
+   * for the Terminal of its sign-in (CLAUDE_CONFIG_DIR or CODEX_HOME; worfy-accounts ticket 04). Only when this call
+   * starts the shell; a running one keeps its own.
+   */
+  env?: Readonly<Env> | undefined
   /** The shell this call starts runs this text and exits (runArgs), instead of waiting for what the user types. */
   run?: string | undefined
   /** Only attach: throws when there is neither a running shell nor a kept exit. */
@@ -614,7 +620,7 @@ export class TerminalRegistry {
   }
 
   private async start(key: string, request: OpenRequest): Promise<Terminal> {
-    let env = terminalEnv(await this.options.env(), request.cwd, this.platform)
+    let env = terminalEnv({ ...(await this.options.env()), ...request.env }, request.cwd, this.platform)
     let setting: TerminalShellSetting | undefined
     if (this.platform === 'win32' && request.shell !== undefined) {
       try {

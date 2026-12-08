@@ -191,3 +191,32 @@ describe('attach and stop', () => {
     await expect(registryOf('linux').registry.stop('k')).resolves.toBeUndefined()
   })
 })
+
+// The Terminal of a Vendor account's sign-in (worfy-accounts ticket 04): main opens it with the account's folder in
+// `env`; the shell gets it on top of the login shell's environment, and a shell that already runs keeps its own.
+describe('the variables a Terminal opens with', () => {
+  const WORK = '/Users/someone/.claude-work'
+
+  it('the shell gets `env` on top of the login shell, with the terminal variables still its own', async () => {
+    const { registry, spawned } = registryOf('darwin')
+    await registry.open('sign-in', { ...OPEN, command: 'claude', env: { CLAUDE_CONFIG_DIR: WORK } }, CLIENT, SINK)
+    expect(spawned).toHaveLength(1)
+    expect(spawned[0]?.env).toMatchObject({ CLAUDE_CONFIG_DIR: WORK, SHELL: '/bin/zsh', PATH: '/bin', TERM: 'xterm-256color', PWD: OPEN.cwd })
+  })
+
+  it('a Terminal opened without `env` has no folder variable of an account', async () => {
+    const { registry, spawned } = registryOf('darwin')
+    await registry.open('plain', OPEN, CLIENT, SINK)
+    expect(spawned[0]?.env).not.toHaveProperty('CLAUDE_CONFIG_DIR')
+    expect(spawned[0]?.env).not.toHaveProperty('CODEX_HOME')
+  })
+
+  it('a shell that already runs keeps its own variables: nothing new starts', async () => {
+    const { registry, spawned } = registryOf('linux')
+    await registry.open('sign-in', { ...OPEN, env: { CODEX_HOME: '/home/someone/.codex-work' } }, CLIENT, SINK)
+    const again = await registry.open('sign-in', { ...OPEN, env: { CODEX_HOME: '/home/someone/.codex-other' } }, {}, SINK)
+    expect(again.started).toBe(false)
+    expect(spawned).toHaveLength(1)
+    expect(spawned[0]?.env).toMatchObject({ CODEX_HOME: '/home/someone/.codex-work' })
+  })
+})

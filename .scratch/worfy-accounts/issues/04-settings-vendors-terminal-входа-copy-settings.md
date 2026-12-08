@@ -1,7 +1,8 @@
 # 04: Settings → Vendors — список аккаунтов, Terminal входа, «Copy settings»; Add account скрыт
 
 Type: task
-Status: open
+Status: claimed 2026-12-08T23:35Z
+Branch: worfy-accounts/04
 Blocked by: 03
 Source: [spec.md](../spec.md), «Ticket-ы», 3b; «Решения владельца», 13, 19, 20; «Решения советника без владельца», 7, 8,
 10; «Решения по реализации» («Интерфейс»); «Решения по test-ам», Seam 4; истории 4–7, 33, 34, 38, 39; «Волны», Wave 2;

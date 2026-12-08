@@ -164,7 +164,21 @@ describe('vendors.startLogin and vendors.cancelLogin', () => {
   })
 
   it("the app's module cancels its sign-ins on will-quit", () => {
-    expect(appHandlers.map((handler) => handler.channel.name)).toEqual(['vendors.list', 'vendors.account', 'vendors.startLogin', 'vendors.cancelLogin', 'vendors.accounts'])
+    expect(appHandlers.map((handler) => handler.channel.name)).toEqual([
+      'vendors.list',
+      'vendors.account',
+      'vendors.startLogin',
+      'vendors.cancelLogin',
+      'vendors.accounts',
+      // worfy-accounts ticket 04: Add account, Rename, Remove and the sign-in of an account.
+      'vendors.newAccountFolder',
+      'vendors.addAccount',
+      'vendors.renameAccount',
+      'vendors.removeAccount',
+      'vendors.openSignInTerminal',
+      'vendors.accountSignIn',
+      'vendors.confirmSignIn',
+    ])
     expect(quitListeners).toHaveLength(1)
   })
 })

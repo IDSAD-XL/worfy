@@ -3,18 +3,43 @@
 // driver — the same part whose check the Vendor picker of "New session" reads (`sessions.vendors`,
 // signInRefusal of src/main/agent/node-sessions.ts) — and keep nothing: the next ask asks the Vendor again.
 // `vendors.accounts` reads the Machine's list of Vendor accounts (src/main/vendors/accounts-store.ts, worfy-accounts
-// ticket 03); no channel here adds to it yet.
+// ticket 03). The channels of worfy-accounts ticket 04 add an account — its New folder made and, when asked, given the
+// first account's settings (src/main/vendors/account-folders.ts), or a folder the person has, left as it is — rename
+// and remove one (never its folder), open the Terminal of its sign-in with its folder in the shell's environment, and
+// keep who it is signed in as once the person confirms. All `local`.
 //
 // A sign-in runs in main until it is over, failed, cancelled or timed out (the Vendor's account part ends
 // it); the window only waits for the answer. One sign-in per Vendor at a time: a second call while one
 // runs gets the answer of the first. Every sign-in still running when the app quits is cancelled.
+import { stat } from 'node:fs/promises'
+import { homedir } from 'node:os'
 import { app } from 'electron'
-import { vendorsAccount, vendorsAccounts, vendorsCancelLogin, vendorsList, vendorsStartLogin } from '../../shared/ipc/vendors'
+import {
+  vendorsAccount,
+  vendorsAccounts,
+  vendorsAccountSignIn,
+  vendorsAddAccount,
+  vendorsCancelLogin,
+  vendorsConfirmSignIn,
+  vendorsList,
+  vendorsNewAccountFolder,
+  vendorsOpenSignInTerminal,
+  vendorsRemoveAccount,
+  vendorsRenameAccount,
+  vendorsStartLogin,
+  type AccountSignInState,
+} from '../../shared/ipc/vendors'
+import type { VendorAccount } from '../../shared/vendors/account'
 import { UNNAMED_VENDOR, VENDOR_IDS, type VendorId } from '../../shared/vendors/vendor'
+import { agentEnv } from '../agent/env'
+import { claudeConfigDir } from '../storage/paths'
 import type { AccountConnection, AccountPart } from '../vendors/account'
+import { copyAccountSettings, createAccountFolder, newAccountFolder } from '../vendors/account-folders'
 import { vendorAccountStore, type VendorAccountStore } from '../vendors/accounts-store'
+import { codexHomeOf } from '../vendors/codex/account'
 import { vendorDriver } from '../vendors/registry'
 import { defineHandler, type HandlerModule } from './index'
+import type { TerminalNodeOpener } from './terminal'
 
 /** What `vendors.startLogin` answers. */
 interface LoginAnswer {
@@ -22,11 +47,49 @@ interface LoginAnswer {
   command: string | null
 }
 
+/** Where the folders of accounts are: the home New folder puts them in, and the first account's folder of each Vendor. */
+export interface AccountFolders {
+  home(): string
+  /** The folder the Vendor uses now, with no variable of its own: what Copy settings copies from. */
+  first(vendor: VendorId): Promise<string>
+}
+
+/** The command typed into the Terminal of a sign-in: Claude Code signs in from its own interface (/login), Codex with `codex login`. */
+export const SIGN_IN_COMMANDS: Readonly<Record<VendorId, string>> = { claude: 'claude', codex: 'codex login' }
+
+/** The variable that names the folder of an account, by Vendor. */
+export const ACCOUNT_FOLDER_VARIABLES: Readonly<Record<VendorId, string>> = { claude: 'CLAUDE_CONFIG_DIR', codex: 'CODEX_HOME' }
+
+/** The variables of the Terminal of `account`'s sign-in: its folder; none for the first account. */
+export function signInTerminalEnv(account: Pick<VendorAccount, 'vendor' | 'folder'>): Record<string, string> {
+  return account.folder === null ? {} : { [ACCOUNT_FOLDER_VARIABLES[account.vendor]]: account.folder }
+}
+
+/** The app's folders: the home folder, and CLAUDE_CONFIG_DIR of the agent's environment or ~/.claude, CODEX_HOME or ~/.codex. */
+const appAccountFolders: AccountFolders = {
+  home: () => homedir(),
+  first: async (vendor) => {
+    if (vendor === 'codex') return codexHomeOf()
+    return claudeConfigDir((await agentEnv()).env)
+  },
+}
+
 export interface VendorsHandlersOptions {
   /** The account part of each Vendor; its driver's by default. */
   account?: (vendor: VendorId) => AccountPart
   /** The Vendor accounts of the Machine (worfy-accounts ticket 03); the store in worfy's data folder by default. */
-  accountStore?: () => Pick<VendorAccountStore, 'list'>
+  accountStore?: () => Pick<VendorAccountStore, 'list' | 'get' | 'add' | 'check' | 'rename' | 'remove' | 'setSignIn'>
+  /** Where the folders of accounts are (worfy-accounts ticket 04); the home folder and the Vendors' own by default. */
+  accountFolders?: AccountFolders
+  /** Who an account's folder is signed in as now; readAccountSignIn (src/main/vendors/account-sign-in.ts) by default. */
+  readSignIn?: (account: VendorAccount) => Promise<AccountSignInState>
+  /**
+   * The names of the Projects that use account `accountId`, for Remove. The Project's account is worfy-accounts ticket
+   * 05; until it is on the Projects, none uses an account by default.
+   */
+  projectsUsing?: (accountId: string) => string[]
+  /** Opens the shell of a Terminal Node; the app's (src/main/ipc/terminal.ts, appTerminalNodeOpen) by default. */
+  openTerminal?: TerminalNodeOpener
   /** Where the handlers learn that the app quits; app.on('will-quit') by default. */
   onQuit?: (listener: () => void) => void
 }
@@ -34,6 +97,16 @@ export interface VendorsHandlersOptions {
 export function vendorsHandlers(options: VendorsHandlersOptions = {}): HandlerModule {
   const account = options.account ?? ((vendor: VendorId) => vendorDriver(vendor).account)
   const accountStore = options.accountStore ?? vendorAccountStore
+  const folders = options.accountFolders ?? appAccountFolders
+  const readSignIn = options.readSignIn ?? (async (of: VendorAccount) => (await import('../vendors/account-sign-in')).readAccountSignIn(of))
+  const projectsUsing = options.projectsUsing ?? (() => [])
+  const openTerminal: TerminalNodeOpener = options.openTerminal ?? (async (event, request) => (await import('./terminal')).appTerminalNodeOpen(event, request))
+  /** The account `id` of the Machine; throws for one that is not on it. */
+  const accountOf = (id: string): VendorAccount => {
+    const found = accountStore().get(id)
+    if (found === undefined) throw new Error(`no Vendor account ${id} on this Machine`)
+    return found
+  }
   const running = new Map<VendorId, Promise<LoginAnswer>>()
   const cancels = new Map<VendorId, () => void>()
   // Cancelled while the sign-in was still starting: it is cancelled as soon as it has started.
@@ -80,6 +153,39 @@ export function vendorsHandlers(options: VendorsHandlersOptions = {}): HandlerMo
     }),
     defineHandler(vendorsCancelLogin, ({ vendor }) => cancel(vendor)),
     defineHandler(vendorsAccounts, () => ({ accounts: accountStore().list() })),
+    defineHandler(vendorsNewAccountFolder, ({ vendor, label }) => ({ folder: newAccountFolder(vendor, label, folders.home()) })),
+    defineHandler(vendorsAddAccount, async ({ vendor, label, firstLabel, folder: choice, copySettings }) => {
+      const store = accountStore()
+      const folder = choice.kind === 'new' ? newAccountFolder(vendor, label, folders.home()) : choice.path
+      const input = { vendor, label, folder, ...(firstLabel === undefined ? {} : { firstLabel }) }
+      // Asked before any folder is made: an account that cannot be added leaves nothing behind.
+      store.check(input)
+      let copied: string[] = []
+      if (choice.kind === 'existing') {
+        // Connected as it is: nothing is written in a folder the person already has.
+        if (!(await stat(choice.path).catch(() => null))?.isDirectory()) throw new Error('there is no folder there: choose New folder, or a folder that exists')
+      } else {
+        const from = copySettings ? await folders.first(vendor) : null
+        createAccountFolder(vendor, folder)
+        if (from !== null) copied = copyAccountSettings(vendor, from, folder)
+      }
+      return { account: store.add(input), copied }
+    }),
+    defineHandler(vendorsRenameAccount, ({ accountId, label }) => ({ account: accountStore().rename(accountId, label) })),
+    defineHandler(vendorsRemoveAccount, ({ accountId, confirmed }) => {
+      const store = accountStore()
+      accountOf(accountId)
+      const projects = projectsUsing(accountId)
+      if (projects.length > 0 && !confirmed) return { removed: false, projects }
+      store.remove(accountId)
+      return { removed: true, projects }
+    }),
+    defineHandler(vendorsOpenSignInTerminal, ({ accountId, projectId, nodeId, cols, rows }, { event }) => {
+      const of = accountOf(accountId)
+      return openTerminal(event, { projectId, nodeId, cols, rows, command: SIGN_IN_COMMANDS[of.vendor], env: signInTerminalEnv(of) })
+    }),
+    defineHandler(vendorsAccountSignIn, ({ accountId }) => readSignIn(accountOf(accountId))),
+    defineHandler(vendorsConfirmSignIn, ({ accountId, signIn }) => ({ account: accountStore().setSignIn(accountId, signIn) })),
   ]
 }
 
