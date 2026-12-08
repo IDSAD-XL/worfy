@@ -1,0 +1,140 @@
+# Code story — worfy-epic-overview 04: Канал чтения Epic-а и материалы — текст spec-а и Ticket-ов, ссылки, ADR-NNNN, папка Epic-а, watch
+
+Kind: pr · Epic: worfy-epic-overview · Ticket: 04 · PR: - · Language: ru
+
+## 1. Что было не так
+
+Текст spec-а не отдавал ни один канал: reader брал из spec-а только заголовок, `docs.read` отдаёт только `HANDOFF.md`
+и ADR, `tickets.read` — только файлы Ticket-ов. Материалы Epic-а (черновик, разбор критика, ADR, заметки, прототипы)
+worfy с Epic-ом не связывал, а watch корня Ticket-ов не видел файлов папки Epic-а вне `spec.md` и `issues/`. Обзору
+Epic-а (Ticket-ы 05–09) нужен канал, который отдаёт всё это из того же источника, что reader workflow, и не читает
+ничего за границей корня Ticket-ов и Workflow folder.
+
+- Требование: [Что строить](../issues/04-канал-чтения-epic-а-и-материалы.md#что-строить)
+
+## 2. Ссылка — от папки своего файла, граница — по тексту пути, до диска
+
+Code: `src/shared/workflow/epic-materials.ts:230-239` · key lines: 232, 235, 236, 237, 238
+
+```ts
+export function locateLink(target: string, from: string, places: MaterialPlaces, paths: MaterialPathRules): { at: 'inside' | 'outside'; path: string | null } | { at: 'address' } {
+  const scheme = SCHEME.exec(target)
+  if (scheme) return scheme[1]!.toLowerCase() === 'file' ? { at: 'outside', path: null } : { at: 'address' }
+  // A drive or a UNC path counts only as an absolute path of these rules (Windows), inside the boundary: `C:x` (the
+  // drive's current folder) and a UNC path on POSIX are never resolved.
+  if ((DRIVE.test(target) || DOUBLE_SEPARATOR.test(target)) && !paths.isAbsolute(target)) return { at: 'outside', path: null }
+  if (DRIVE.test(target) && !/^[A-Za-z]:[\\/]/u.test(target)) return { at: 'outside', path: null }
+  const path = paths.isAbsolute(target) ? paths.resolve(target) : paths.resolve(paths.dirname(from), target)
+  return insideBoundary(places, path, paths) ? { at: 'inside', path } : { at: 'outside', path }
+}
+```
+
+- Что делает: веб-адрес — не материал; `file:` — «not found». Путь с диском или UNC, который правила платформы не
+  считают абсолютным (на POSIX, и `C:x` везде), — «not found» без разрешения. Остальное разрешается от папки файла со
+  ссылкой (цель уже раскодирована: `%2e%2e` — это `..`) и сверяется с корнем Ticket-ов и Workflow folder.
+- Почему здесь: Ticket называет новый чистый модуль `src/shared/workflow/epic-materials.ts`; правило «от папки самого
+  файла» и «абсолютный путь — только внутри корня Ticket-ов и Workflow folder» записано в spec-е («Решено советником»,
+  «Ссылки»).
+- Без него: ссылка `../../../outside/secret.md` или `\\host\share\x.md` дошла бы до чтения с диска.
+- Требование: [Что строить, п. 2](../issues/04-канал-чтения-epic-а-и-материалы.md#что-строить)
+- Риски и пробелы test-ов: правила Windows проверены через `path.win32` на POSIX, не на Windows; двойное кодирование
+  (`%252e`) остаётся именем файла внутри границы.
+
+## 3. Тексты — из commit-а, на котором прочитана модель
+
+Code: `src/main/ipc/epic.ts:62-69` · key lines: 66, 67, 68
+
+```ts
+async function readingOf(root: string, deps: EpicDeps, sha: string | null = null): Promise<Reading> {
+  const layout = await deps.layout(root)
+  if (layout.failed) throw new Error(layoutFailure(layout))
+  const places: MaterialPlaces = { mode: layout.mode, ticketsRoot: layout.ticketsRoot, workflowFolder: layout.workflowFolder }
+  const source = await resolveSource(layout.root, layout, { details: false, ...(deps.git === undefined ? {} : { git: deps.git }) })
+  if (source.kind === 'ref') return { layout, places, ref: sha === null ? source : { ...source, sha }, allowed: [] }
+  return { layout, places, ref: null, allowed: await workflowPlaces(layout, { home: deps.home }) }
+}
+```
+
+- Что делает: источник выбирает `resolveSource` reader-а (ADR-0107): commit main в Full mode, диск в Silent mode или
+  когда main не находится. `sha` — commit модели workflow (`readEpic` передаёт `model.source.sha`), чтобы факты
+  `epic-status` и тексты были из одного commit-а. С диска читаются только места `workflowPlaces`.
+- Почему здесь: brief и Ticket требуют «тот же источник, что reader workflow», без второго reader-а; почему именно
+  commit модели, а не самый новый main, — не записано, это решение реализации.
+- Без него: Full mode отдавал бы правку из checkout-а (mutant «Full читает диск» — 3 contract test-а красные).
+- Требование: [Что строить, п. 1](../issues/04-канал-чтения-epic-а-и-материалы.md#что-строить)
+- Риски и пробелы test-ов: случай, когда модель hub-а ещё на старом commit-е, а main уже ушёл, test-ом не покрыт.
+
+## 4. Найден ли материал — symlink наружу не файл
+
+Code: `src/main/ipc/epic.ts:179-186` · key lines: 181, 182, 184
+
+```ts
+async function found(reading: Reading, planned: readonly PlannedMaterial[], git: RefGitRunner | undefined): Promise<boolean[]> {
+  const { ref } = reading
+  if (ref === null) return Promise.all(planned.map(async (each) => each.inside && each.path !== null && (await onDisk(reading, each.path)) !== null))
+  const rels = planned.map((each) => (each.inside && each.path !== null ? repoPathOf(reading, each.path) : null))
+  const asked = [...new Set(rels.filter((rel): rel is string => rel !== null))]
+  const files = asked.length === 0 ? new Set<string>() : new Set(await refTree(ref, '', asked, git).files(''))
+  return rels.map((rel) => rel !== null && files.has(rel))
+}
+```
+
+- Что делает: с диска материал проверяет `resolveProjectFile` (как у `tickets.read` и `shell.openInEditor`): symlink
+  наружу и путь к share отказаны. Из commit-а — один `git ls-tree` по нужным путям; `files` берёт только обычные файлы,
+  symlink (`120000`) не файл.
+- Почему здесь: Ticket называет `resolveProjectFile` и `workflowPlaces` в «Где в коде»; почему граница у commit-а
+  проверяется по списку файлов, а не по диску, — не записано.
+- Без него: ссылка `link-out.md` в папке Epic-а на файл вне Project-а показывалась бы как найденная.
+- Требование: [Что строить, п. 2](../issues/04-канал-чтения-epic-а-и-материалы.md#что-строить)
+- Риски и пробелы test-ов: symlink, который ведёт внутрь границы, в commit-е тоже «not found»; test-а на это нет.
+
+## 5. Watch материалов вне папки Epic-а — новые встают до закрытия старых
+
+Code: `src/main/ipc/epic.ts:318-332` · key lines: 320, 324, 329, 330, 331
+
+```ts
+    const watchOutside = (): Promise<void> =>
+      (rebuilding = rebuilding.then(async () => {
+        const read = await readEpic(root, epic, this.deps).catch(() => null)
+        if (read === null || entry.closed) return
+        const byFolder = new Map<string, Set<string>>()
+        for (const material of read.materials) {
+          if (!material.found || material.path === null || liesIn(epicDir, material.path, paths)) continue
+          const folder = paths.dirname(material.path)
+          byFolder.set(folder, (byFolder.get(folder) ?? new Set()).add(material.path))
+        }
+        const next: (() => Promise<void>)[] = []
+        for (const [folder, files] of byFolder) next.push(await this.watchFolder(folder, reading.allowed, (path) => files.has(path), report))
+        const old = outer.splice(0, outer.length, ...next)
+        for (const stop of entry.closed ? [...old, ...outer.splice(0)] : old) await stop()
+      }).catch((error: unknown) => console.warn(`[epic] watching the materials of ${epic} failed`, error)))
+```
+
+- Что делает: папка Epic-а смотрится целиком; для материала вне неё — его папка, но только сам файл. После смены
+  `spec.md` или Ticket-а набор пересчитывается по одному за раз, и новые watch встают раньше, чем закрываются старые.
+- Почему здесь: Ticket требует watch материалов открытого обзора на время, пока обзор открыт; порядок «сначала новые»
+  — из отладки: при закрытии старых до открытия новых правка в промежутке терялась (contract test краснел через раз).
+- Без него: правка черновика Product Session в открытом обзоре не давала бы события.
+- Требование: [Что строить, п. 3](../issues/04-канал-чтения-epic-а-и-материалы.md#что-строить)
+- Риски и пробелы test-ов: в Full mode с диска не смотрится ничего — событие только смена commit-а main
+  (`onMainRefMoved`); test на Windows-путь watch-а не запускался.
+
+## 6. Как проверено
+
+- `node scripts/vitest-electron.mjs test/unit/epic-materials.test.ts test/contract/epic-read.test.ts` — exit 0, 27 test-ов.
+- Все test-ы модулей, которые импортируют тронутые файлы (22 файла, 862 test-а), — exit 0.
+- `pnpm typecheck` — exit 0; `pnpm lint` — exit 0.
+- Mutant-ы, все красные: граница всегда «внутри» — 4 unit test-а; Full mode читает диск — 3 contract test-а; watch
+  папки Epic-а молчит — 1; без раскодирования `%2e%2e` — 2; watch папки материала сообщает о соседях — 1.
+
+## Проверить себя
+
+1. Почему ссылка `C:/data/secret.md` в spec-е на Mac — «not found», а не файл с таким именем в папке Epic-а?
+   - Ответ: путь с буквой диска, который правила POSIX не считают абсолютным, отказан до разрешения.
+   - Строки: `src/shared/workflow/epic-materials.ts:235`
+2. Откуда в Full mode берётся текст spec-а, если в checkout-е он изменён и не закоммичен?
+   - Ответ: из git objects commit-а main, на котором прочитана модель workflow; диск в Full mode не читается.
+   - Строки: `src/main/ipc/epic.ts:66`, `src/main/ipc/epic.ts:67`
+3. Что сделает канал с файлом папки Epic-а, который — symlink на файл вне Project-а, в Silent mode?
+   - Ответ: покажет его материалом «not found»: `resolveProjectFile` отказывает, и файл не читается.
+   - Строки: `src/main/ipc/epic.ts:181`

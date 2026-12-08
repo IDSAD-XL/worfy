@@ -153,7 +153,7 @@ describe('the read boundary', () => {
   })
 
   it('refuses a Windows drive or UNC path on POSIX, and a drive-relative path anywhere, without resolving it', () => {
-    for (const target of ['C:/Users/x/secret.md', 'C:\\x.md', 'C:x.md', '\\\\host\\share\\x.md', '//host/share/x.md']) {
+    for (const target of ['C:/data/secret.md', 'C:\\x.md', 'C:x.md', '\\\\host\\share\\x.md', '//host/share/x.md']) {
       const where = locateLink(target, '/repo/.scratch/demo-shop/spec.md', FULL, posix)
       expect(where, target).toMatchObject({ at: 'outside' })
     }
