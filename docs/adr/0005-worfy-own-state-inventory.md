@@ -258,3 +258,17 @@ worfy ничего не пишет в репозитории Project-ов — н
   - В обоих режимах прежнюю версию файла перед записью worfy кладёт в `WORFY_DATA_DIR`, для «Undo». Имена файлов и код
     записи — за Ticket-ом 10. На другие Machine эти записи не синхронизируются; Linked machine правит только при Full
     access, на Machine Project-а (ADR-0066).
+- 2026-12-08 — Epic `worfy-agent-turn`, Ticket 02: ещё одно место состояния в `WORFY_DATA_DIR` — журнал состояний Session.
+  - `<WORFY_DATA_DIR>/session-states/<sessionId>.jsonl` — файл на Session, для Claude Code и Codex
+    (`src/main/agent/session-states.ts`). Строка JSON на факт: смена состояния Session; ожидание ответа человека —
+    начало, конец, id запроса и `toolUseId` вызова; `status` requesting и compacting; итог раздела хода из `result` —
+    длительность, число ходов, токены и цена раздела (прирост нарастающего `costUsd` с прошлого `result`) вместе с
+    самим итогом. Время — когда событие услышал main.
+  - Текста нет: ни prompt-ов, ни аргументов и результатов tools, ни ответов модели, ни текста ошибок, ни решений по
+    permission и ответов на вопросы. Решения уже записаны в transcript-е, и копировать их запрещает этот ADR.
+  - Пишет только main: один observer реестра Session-ов (`journalSessionStates`, `src/main/agent/app-registry.ts`).
+    Session, начатая под временным id, после `renamed` переносит строки в файл нового id. Читает main, функцией
+    `readSessionStates` модуля, без IPC; в окно файл как есть не уходит.
+  - Хранение 35 дней: при запуске worfy файлы, последний раз записанные раньше, удаляются (`pruneSessionStates`,
+    `src/main/index.ts`). Удалить папку можно в любой момент: пропадут только цифры журнала старых ходов. По сети, в
+    репозитории Project-ов и в `~/.claude` ничего не пишется.

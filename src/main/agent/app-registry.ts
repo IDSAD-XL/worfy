@@ -8,7 +8,8 @@
 // is made.
 //
 // The observer of the turns' cost (turn-cost.ts, worfy-assistant ticket 27) is attached as the registry is made, so the
-// cost of every turn of every Session of the app reaches the Assistant's usage ledger, the first one too.
+// cost of every turn of every Session of the app reaches the Assistant's usage ledger, the first one too. So is the
+// journal of the Sessions' states (session-states.ts, worfy-agent-turn ticket 02): it hears the first Session too.
 //
 // The registry's watcher of live-sessions.json (live-sessions.ts, worfy-continuity ticket 03) is made with it and
 // stops before it closes the Sessions at quit, so the file keeps the Sessions the quit cut off.
@@ -29,6 +30,7 @@ import { makeGuardLogFolder } from './guard-log'
 import { LiveSessions } from './live-sessions'
 import { SessionRegistry } from './session'
 import type { SessionMasking } from './session/masking'
+import { journalSessionStates } from './session-states'
 import { turnCostObserver } from './turn-cost'
 import { QUIET_LOOK_MS, type QuietWatch } from './session/quiet-signs'
 
@@ -150,6 +152,8 @@ export function sharedRegistry(): SessionRegistry {
       registry.closeAll()
     })
     registry.observe(turnCostObserver())
+    // The journal of every Session's states, in worfy's data folder (session-states.ts, worfy-agent-turn ticket 02).
+    journalSessionStates(registry)
     exposeBrowserToolsForFakeAgent(registry)
     appRegistry = registry
     appLiveSessions = live
