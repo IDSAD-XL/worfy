@@ -1,7 +1,8 @@
 # 01: Модель хода и parser — разделы, вызовы, parallel, retry, Subagent-ы
 
 Type: task
-Status: open
+Status: claimed 2026-12-08T20:53Z
+Branch: worfy-agent-turn/01
 Blocked by: нет — ждал worfy-agent-activity/05 (закрыт 2026-12-04 в PR #2624)
 Source: [spec.md](../spec.md), «Ticket-ы», 1; «Решение», 2, 3, 5; «Решено советником» («Граница хода», «Parallel»,
 «Retry»); «Решения по реализации» («Модель хода», «Parser»); «Решения по test-ам», Unit и Contract; истории 2, 3, 7;

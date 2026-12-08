@@ -35,6 +35,19 @@ export interface ParseOptions {
 /** What Claude Code writes as a user message when a turn is interrupted; not a prompt. */
 export const INTERRUPT_NOTICE = /^\[Request interrupted by user/
 
+/**
+ * The tokens of one answer of the model, as an `assistant` record's `message.usage` counts them (worfy-agent-turn
+ * ticket 01). Claude Code writes an answer one block per record, each record with the answer's usage so far: the
+ * answer's own is that of its records together (responseUsages). A count that is not a number reads as 0.
+ */
+export const responseUsageSchema = z.object({
+  inputTokens: z.number(),
+  outputTokens: z.number(),
+  cacheCreationInputTokens: z.number(),
+  cacheReadInputTokens: z.number(),
+})
+export type ResponseUsage = z.infer<typeof responseUsageSchema>
+
 /** One event of a transcript and the record it came from. */
 export const transcriptEntrySchema = z.object({
   /** `uuid` of the record the event came from, when the record has one. */
@@ -47,6 +60,8 @@ export const transcriptEntrySchema = z.object({
   agentId: z.string().optional(),
   /** Claude Code's summary of a compacted conversation (`isCompactSummary`): no one's message to fork from (forkPoint). */
   compactSummary: z.literal(true).optional(),
+  /** The usage of the answer of the model an `assistant` record is part of, when the record has one. */
+  usage: responseUsageSchema.optional(),
   event: agentEvent,
 })
 
@@ -72,7 +87,52 @@ function metaOf(record: Json): Meta {
     sidechain: record.isSidechain === true,
     agentId: str(record.agentId),
     compactSummary: record.isCompactSummary === true ? (true as const) : undefined,
+    usage: record.type === 'assistant' ? usageOf(record.message) : undefined,
   })
+}
+
+/** The usage of an assistant record's message; undefined when it has none. */
+function usageOf(message: unknown): ResponseUsage | undefined {
+  const usage = isObject(message) ? message.usage : undefined
+  if (!isObject(usage)) return undefined
+  return {
+    inputTokens: num(usage.input_tokens) ?? 0,
+    outputTokens: num(usage.output_tokens) ?? 0,
+    cacheCreationInputTokens: num(usage.cache_creation_input_tokens) ?? 0,
+    cacheReadInputTokens: num(usage.cache_read_input_tokens) ?? 0,
+  }
+}
+
+/** The id of the answer of the model an event is part of; undefined for an event of no answer. */
+function answerOf(event: AgentEvent): string | undefined {
+  const id = event.type === 'text' || event.type === 'thinking' || event.type === 'tool_use' ? event.messageId : undefined
+  return id === '' ? undefined : id
+}
+
+/**
+ * The usage of each answer of the model in `entries`, by its `message.id`, in the order the answers first come. An
+ * answer written on several records counts once: the largest of each number its records give, as the accounting of
+ * the Limits ledger counts copies of one answer (src/main/usage/transcript-responses.ts, ResponseList).
+ */
+export function responseUsages(entries: readonly TranscriptEntry[]): Map<string, ResponseUsage> {
+  const usages = new Map<string, ResponseUsage>()
+  for (const { event, usage } of entries) {
+    const id = answerOf(event)
+    if (id === undefined || usage === undefined) continue
+    const seen = usages.get(id)
+    usages.set(
+      id,
+      seen === undefined
+        ? usage
+        : {
+            inputTokens: Math.max(seen.inputTokens, usage.inputTokens),
+            outputTokens: Math.max(seen.outputTokens, usage.outputTokens),
+            cacheCreationInputTokens: Math.max(seen.cacheCreationInputTokens, usage.cacheCreationInputTokens),
+            cacheReadInputTokens: Math.max(seen.cacheReadInputTokens, usage.cacheReadInputTokens),
+          },
+    )
+  }
+  return usages
 }
 
 /**
@@ -238,7 +298,7 @@ function assistantRecord(record: Json): AgentEvent[] {
     } else if (block.type === 'thinking' && typeof block.thinking === 'string') {
       events.push({ type: 'thinking', text: block.thinking, messageId, parentToolUseId: null })
     } else if (block.type === 'tool_use' && typeof block.id === 'string' && typeof block.name === 'string') {
-      events.push({ type: 'tool_use', id: block.id, name: block.name, input: block.input, parentToolUseId: null })
+      events.push({ type: 'tool_use', id: block.id, name: block.name, input: block.input, parentToolUseId: null, ...(messageId === '' ? {} : { messageId }) })
     } else {
       events.push(unknownType('assistant', str(block.type)))
     }
