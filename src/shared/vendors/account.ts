@@ -25,8 +25,30 @@ export const vendorAccountIdSchema = z.string().regex(/^[a-z0-9][a-z0-9-]{3,63}$
 /** What the user calls the account: «Personal», «Work». Unique on the Machine, compared as sameAccountLabel does. */
 export const vendorAccountLabelSchema = z.string().trim().min(1).max(40)
 
-/** Whether two labels are one: without case and without the spaces around them. */
-export const sameAccountLabel = (a: string, b: string): boolean => a.trim().toLocaleLowerCase() === b.trim().toLocaleLowerCase()
+/** Whether two labels are one: without case and without the spaces around them, the same in every locale. */
+export const sameAccountLabel = (a: string, b: string): boolean => a.trim().toLowerCase() === b.trim().toLowerCase()
+
+/**
+ * The folder `folder` names, for comparing two folders only — an account keeps its folder as the string given. A path
+ * that starts with `/` is a POSIX one (`//x` is `/x` there); any other is a Windows one, compared without case and
+ * with `/` taken for a backslash. `.`, `..` and repeated separators are resolved the way path.posix and path.win32
+ * normalize do.
+ */
+export function accountFolderKey(folder: string): string {
+  const windows = !folder.startsWith('/')
+  const text = windows ? folder.replaceAll('/', '\\').toLowerCase() : folder
+  const separator = windows ? '\\' : '/'
+  const unc = windows && text.startsWith('\\\\')
+  const [head, ...rest] = (unc ? text.slice(2) : text).split(separator)
+  const root = windows ? (unc ? `\\\\${head}` : (head ?? '')) : ''
+  const segments: string[] = []
+  for (const segment of windows ? rest : [head ?? '', ...rest]) {
+    if (segment === '' || segment === '.') continue
+    if (segment === '..') segments.pop()
+    else segments.push(segment)
+  }
+  return `${root}${separator}${segments.join(separator)}`
+}
 
 /** Why `folder` cannot be the folder of an account; null when it can. */
 function folderProblem(folder: string): string | null {
@@ -81,17 +103,29 @@ export function firstVendorAccount(vendor: VendorId): VendorAccount {
   return { id: firstVendorAccountId(vendor), vendor, label: null, folder: null, signIn: null, addedAt: null }
 }
 
-/** A label another account of the Machine already has. */
+/**
+ * A label another account of the Machine already has. The message names only the account that has it: the label is a
+ * field, kept out of the text that reaches a log.
+ */
 export class AccountLabelTakenError extends Error {
-  constructor(readonly label: string) {
-    super(`a Vendor account named "${label}" is already on this Machine`)
+  constructor(
+    readonly label: string,
+    readonly takenBy: string,
+  ) {
+    super(`Vendor account ${takenBy} already has this label`)
   }
 }
 
-/** A folder another account of the Machine already has. */
+/**
+ * A folder another account of the Machine already has, spelt the same or another way (accountFolderKey). The message
+ * names only that account: the path, which holds the user name, is a field.
+ */
 export class AccountFolderTakenError extends Error {
-  constructor(readonly folder: string) {
-    super(`another Vendor account already uses the folder ${folder}`)
+  constructor(
+    readonly folder: string,
+    readonly takenBy: string,
+  ) {
+    super(`Vendor account ${takenBy} already uses this folder`)
   }
 }
 
@@ -127,13 +161,16 @@ export function addVendorAccount(accounts: readonly VendorAccount[], input: NewV
   if (firstLabel === null) {
     if (input.firstLabel === undefined) throw new FirstAccountLabelNeededError(input.vendor)
     const given = vendorAccountLabelSchema.parse(input.firstLabel)
-    if (sameAccountLabel(given, label)) throw new AccountLabelTakenError(label)
-    if (accounts.some((other) => other.id !== firstId && other.label !== null && sameAccountLabel(other.label, given))) throw new AccountLabelTakenError(given)
+    if (sameAccountLabel(given, label)) throw new AccountLabelTakenError(label, firstId)
+    const holder = accounts.find((other) => other.id !== firstId && other.label !== null && sameAccountLabel(other.label, given))
+    if (holder !== undefined) throw new AccountLabelTakenError(given, holder.id)
     firstLabel = given
   }
-  if (accounts.some((other) => other.label !== null && sameAccountLabel(other.label, label))) throw new AccountLabelTakenError(label)
+  const labelHolder = accounts.find((other) => other.label !== null && sameAccountLabel(other.label, label))
+  if (labelHolder !== undefined) throw new AccountLabelTakenError(label, labelHolder.id)
   if (accounts.some((other) => other.id === id)) throw new Error(`a Vendor account ${id} is already on this Machine`)
-  if (accounts.some((other) => other.folder === folder)) throw new AccountFolderTakenError(folder)
+  const folderHolder = accounts.find((other) => other.folder !== null && accountFolderKey(other.folder) === accountFolderKey(folder))
+  if (folderHolder !== undefined) throw new AccountFolderTakenError(folder, folderHolder.id)
   const added = vendorAccountSchema.parse({ id, vendor: input.vendor, label, folder, signIn: null, addedAt: made.addedAt })
   const named = { ...first, label: firstLabel }
   const hadFirst = accounts.some((account) => account.id === firstId)

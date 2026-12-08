@@ -18,7 +18,7 @@ export type SignInIdentity = VendorAccountSignIn
  * Session never does. The Codex `userId` is not part of it.
  */
 export function signInFingerprint(vendor: VendorId, identity: SignInIdentity): string {
-  const parts = ['worfy-sign-in/1', vendor, identity.email.trim().toLocaleLowerCase(), identity.organization?.trim() ?? '']
+  const parts = ['worfy-sign-in/1', vendor, identity.email.trim().toLowerCase(), identity.organization?.trim() ?? '']
   return `sha256:${createHash('sha256').update(parts.join('\0')).digest('hex')}`
 }
 

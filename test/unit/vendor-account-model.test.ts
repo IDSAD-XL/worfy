@@ -66,6 +66,19 @@ describe('the folder', () => {
     expect(() => addVendorAccount(accounts, { vendor: 'claude', label: 'Client', folder: '/Users/someone/.claude-work' }, made('bbbb2222'))).toThrow(AccountFolderTakenError)
   })
 
+  it('of another account is refused when it is the same folder spelt another way, and kept as given when it is not', () => {
+    const accounts = addVendorAccount(firstOfBoth(), { vendor: 'claude', label: 'Work', folder: '/Users/someone/.claude-work', firstLabel: 'Personal' }, made('aaaa1111'))
+    for (const folder of ['/Users/someone/./.claude-work', '//Users/someone/.claude-work', '/Users//someone/.claude-work', '/Users/someone/x/../.claude-work']) {
+      expect(() => addVendorAccount(accounts, { vendor: 'codex', label: 'Client', folder, firstLabel: 'Home' }, made('bbbb2222')), folder).toThrow(AccountFolderTakenError)
+    }
+    const windows = addVendorAccount(firstOfBoth(), { vendor: 'codex', label: 'Work', folder: 'C:\\Users\\someone\\.codex-work', firstLabel: 'Home' }, made('aaaa1111'))
+    for (const folder of ['C:/Users/someone/.codex-work', 'c:\\users\\someone\\.\\.codex-work', 'C:\\Users\\someone\\x\\..\\.codex-work']) {
+      expect(() => addVendorAccount(windows, { vendor: 'claude', label: 'Client', folder, firstLabel: 'Personal' }, made('bbbb2222')), folder).toThrow(AccountFolderTakenError)
+    }
+    const other = addVendorAccount(accounts, { vendor: 'claude', label: 'Client', folder: '/Users/someone/./.claude-client' }, made('bbbb2222'))
+    expect(other.find((account) => account.id === 'bbbb2222')?.folder).toBe('/Users/someone/./.claude-client')
+  })
+
   it('of the first account is none: it has no variable of its own', () => {
     expect(firstVendorAccount('claude')).toMatchObject({ vendor: 'claude', folder: null, label: null, signIn: null })
     expect(firstVendorAccount('codex').id).not.toBe(firstVendorAccount('claude').id)

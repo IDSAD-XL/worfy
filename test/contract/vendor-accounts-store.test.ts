@@ -9,7 +9,7 @@ import { join, relative } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { VendorAccountStore, vendorAccountsFile } from '../../src/main/vendors/accounts-store'
 import { dataRoot } from '../../src/main/storage/paths'
-import { firstVendorAccount, FirstAccountLabelNeededError } from '../../src/shared/vendors/account'
+import { AccountFolderTakenError, AccountLabelTakenError, firstVendorAccount, FirstAccountLabelNeededError } from '../../src/shared/vendors/account'
 
 const EMAIL = 'dana.rivers@example.com'
 const WORK = { email: EMAIL, organization: 'Example Org' }
@@ -114,6 +114,13 @@ describe('the Machine store of Vendor accounts', () => {
     expect(again.get(work.id)?.signIn).toEqual(WORK)
   })
 
+  it('keeps the sign-in of a first account that has no label, across stores', () => {
+    const first = firstVendorAccount('claude').id
+    new VendorAccountStore(vendorAccountsFile()).setSignIn(first, WORK)
+    const again = new VendorAccountStore(vendorAccountsFile())
+    expect(again.get(first)).toEqual({ ...firstVendorAccount('claude'), signIn: WORK })
+  })
+
   it('refuses a second account without a label for the first, and writes nothing then', () => {
     const store = new VendorAccountStore(vendorAccountsFile())
     expect(() => store.add({ vendor: 'claude', label: 'Work', folder: '/Users/someone/.claude-work' })).toThrow(FirstAccountLabelNeededError)
@@ -137,5 +144,32 @@ describe('the Machine store of Vendor accounts', () => {
     expect(errors[1]).toContain('no Vendor account ffff0000')
     for (const part of [EMAIL, 'example.com', 'Example Org']) expect([...errors, ...lines].join('\n')).not.toContain(part)
     expect(readdirSync(dataRoot())).not.toContain('vendor-accounts.json')
+  })
+
+  it('refuses a taken label or folder naming only the account that has it: the label and the path are fields of the error', () => {
+    const store = new VendorAccountStore(vendorAccountsFile())
+    const work = store.add({ vendor: 'claude', label: 'Work Example', folder: '/Users/someone/.claude-work', firstLabel: 'Personal' })
+    const caught: unknown[] = []
+    const lines = logged(() => {
+      for (const input of [
+        { vendor: 'claude' as const, label: 'work example', folder: '/Users/someone/.claude-other' },
+        { vendor: 'claude' as const, label: 'Client', folder: '/Users/someone/.claude-work' },
+      ]) {
+        try {
+          store.add(input)
+          caught.push('no error')
+        } catch (error) {
+          caught.push(error)
+        }
+      }
+    })
+    const [label, folder] = caught
+    expect(label).toBeInstanceOf(AccountLabelTakenError)
+    expect(label).toMatchObject({ label: 'work example', takenBy: work.id })
+    expect(folder).toBeInstanceOf(AccountFolderTakenError)
+    expect(folder).toMatchObject({ folder: '/Users/someone/.claude-work', takenBy: work.id })
+    const text = [...caught.map((error) => (error instanceof Error ? `${error.message} ${error.stack ?? ''}` : String(error))), ...lines].join('\n')
+    for (const part of ['someone', '.claude-work', 'Work Example', 'work example']) expect(text).not.toContain(part)
+    expect(text).toContain(work.id)
   })
 })
