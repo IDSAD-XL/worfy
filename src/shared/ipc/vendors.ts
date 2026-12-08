@@ -4,6 +4,7 @@
 // through `sessions.vendors`; worfy keeps no tokens, the Vendor keeps them in its own home (ADR-0009).
 // Every channel is `local`: a sign-in is this Machine's, and a Linked machine never starts one here.
 import { z } from 'zod'
+import { vendorAccountSchema } from '../vendors/account'
 import { vendorIdSchema } from '../vendors/vendor'
 import { invokeChannel } from './channels'
 
@@ -53,11 +54,19 @@ export const vendorsStartLogin = invokeChannel(
 /** Cancels the sign-in to `vendor` that runs; nothing when none does. */
 export const vendorsCancelLogin = invokeChannel('vendors.cancelLogin', z.object({ vendor: vendorIdSchema }), z.void(), 'local')
 
+/**
+ * The Vendor accounts of this Machine (src/main/vendors/accounts-store.ts): the first account of each Vendor, then
+ * the ones added, Vendor by Vendor, each with who it is signed in as (e-mail and organisation, for Settings → Vendors).
+ * Reads worfy's data folder only; starts no process.
+ */
+export const vendorsAccounts = invokeChannel('vendors.accounts', z.void(), z.object({ accounts: z.array(vendorAccountSchema) }), 'local')
+
 declare module './channels' {
   interface IpcContract {
     'vendors.list': typeof vendorsList
     'vendors.account': typeof vendorsAccount
     'vendors.startLogin': typeof vendorsStartLogin
     'vendors.cancelLogin': typeof vendorsCancelLogin
+    'vendors.accounts': typeof vendorsAccounts
   }
 }

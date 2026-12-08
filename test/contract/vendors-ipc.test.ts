@@ -11,8 +11,11 @@ import { join } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { hasExited } from '../../src/main/agent/session/process'
 import type { AccountConnection, AccountPart, LoginAttempt } from '../../src/main/vendors/account'
+import { VendorAccountStore } from '../../src/main/vendors/accounts-store'
 import { codexAccountPart, codexAskStarter } from '../../src/main/vendors/codex/account'
 import type { CodexRuntime } from '../../src/main/vendors/codex/binary'
+import { vendorsAccounts } from '../../src/shared/ipc/vendors'
+import { firstVendorAccount } from '../../src/shared/vendors/account'
 import type { VendorId } from '../../src/shared/vendors/vendor'
 import { removeTestTree } from '../remove'
 import { scriptNode } from '../script-node'
@@ -161,8 +164,29 @@ describe('vendors.startLogin and vendors.cancelLogin', () => {
   })
 
   it("the app's module cancels its sign-ins on will-quit", () => {
-    expect(appHandlers.map((handler) => handler.channel.name)).toEqual(['vendors.list', 'vendors.account', 'vendors.startLogin', 'vendors.cancelLogin'])
+    expect(appHandlers.map((handler) => handler.channel.name)).toEqual(['vendors.list', 'vendors.account', 'vendors.startLogin', 'vendors.cancelLogin', 'vendors.accounts'])
     expect(quitListeners).toHaveLength(1)
+  })
+})
+
+describe('vendors.accounts (worfy-accounts ticket 03)', () => {
+  it('answers the Vendor accounts of the Machine, the first of each Vendor too, with who each is signed in as; a local channel', async () => {
+    const root = mkdtempSync(join(realpathSync(tmpdir()), 'worfy-vendors-ipc-'))
+    roots.push(root)
+    const store = new VendorAccountStore(join(root, 'vendor-accounts.json'), { now: () => new Date('2026-12-08T10:00:00.000Z') })
+    const work = store.add({ vendor: 'claude', label: 'Work', folder: '/Users/someone/.claude-work', firstLabel: 'Personal' })
+    store.setSignIn(work.id, { email: 'dana.rivers@example.com', organization: 'Example Org' })
+    const module = vendorsHandlers({ account: parts({}), accountStore: () => store })
+
+    const answer = await call(module, 'vendors.accounts')
+    expect(answer).toEqual({
+      accounts: [
+        { id: firstVendorAccount('claude').id, vendor: 'claude', label: 'Personal', folder: null, signIn: null, addedAt: null },
+        { id: work.id, vendor: 'claude', label: 'Work', folder: '/Users/someone/.claude-work', signIn: { email: 'dana.rivers@example.com', organization: 'Example Org' }, addedAt: '2026-12-08T10:00:00.000Z' },
+        { id: firstVendorAccount('codex').id, vendor: 'codex', label: null, folder: null, signIn: null, addedAt: null },
+      ],
+    })
+    expect(vendorsAccounts.access).toBe('local')
   })
 })
 
