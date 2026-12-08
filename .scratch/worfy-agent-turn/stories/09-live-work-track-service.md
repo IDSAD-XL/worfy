@@ -12,7 +12,7 @@ Week, в которые входит «сейчас», должны расти �
 
 ## 2. Пересчёт не чаще раза в 5 с
 
-Code: `src/main/work-track/service.ts:334-346` · key lines: 336, 337, 341
+Code: `src/main/work-track/service.ts:360-372` · key lines: 362, 363, 367
 
 ```ts
   private schedule(entry: Followed): void {
@@ -41,10 +41,15 @@ Code: `src/main/work-track/service.ts:334-346` · key lines: 336, 337, 341
 
 ## 3. Ticket status — раз в минуту, push — только при изменении
 
-Code: `src/main/work-track/service.ts:349-373` · key lines: 353, 356, 364
+Code: `src/main/work-track/service.ts:375-406` · key lines: 377, 384, 396
 
 ```ts
   private recompute(entry: Followed): void {
+    // A Day or a Week left open past its end does not grow any more: its following ends at the first signal after it.
+    if (!this.holdsNow(entry.period)) {
+      this.forget(entry)
+      return
+    }
     const at = this.now()
     entry.dirty = false
     entry.computedAt = at
@@ -52,14 +57,15 @@ Code: `src/main/work-track/service.ts:349-373` · key lines: 353, 356, 364
     if (readStatuses) entry.ticketsChanged = false
     const kept = readStatuses ? null : entry.statuses
     entry.busy = this.compose(entry.projectId, entry.period, { wait: true, ...(kept === null ? {} : { statuses: kept }) })
-      .then(({ view, statuses }) => {
+      .then(({ view, work, statuses }) => {
         if (readStatuses) {
           entry.statuses = statuses
           entry.statusesAt = at
         }
-        const before = entry.last
+        const before = entry.work
         entry.last = view
-        if (this.followed.get(entry.key) !== entry || (before !== null && sameWork(before, view))) return
+        entry.work = work
+        if (this.followed.get(entry.key) !== entry || (before !== null && isDeepStrictEqual(before, work))) return
         for (const subscriber of [...entry.subscribers.values()]) subscriber.send(view)
       })
       .catch((error: unknown) => {
@@ -69,21 +75,46 @@ Code: `src/main/work-track/service.ts:349-373` · key lines: 353, 356, 364
         entry.busy = null
         if (entry.dirty) this.schedule(entry)
       })
+  }
 ```
 
-- Что делает: пересчёт собирает вид тем же `compose`, что и `read`, и ждёт медленные источники. Ticket status из git
-  читается заново, только если файл Ticket-а менялся и с прошлого чтения прошла минута; иначе берётся прежний.
-  Готовый вид уходит окнам, только если `sameWork` видит разницу в фактах, Session-ах, gaps или `loading`: `now` и
-  summary меняются всегда и в счёт не идут.
-- Почему здесь: правила «не чаще раза в минуту» и «только когда что-то выросло» записаны в тикете и в spec.
-- Без него: каждый пересчёт запускал бы два `git log -p` по всем Ticket-ам, а окно получало бы тот же вид каждые 5 с.
+- Что делает: Day или Week, который кончился, пока за ним следили, снимается с первого сигнала после конца (минута
+  GitHub приходит всегда). Иначе пересчёт собирает вид тем же `compose`, что и `read`, и ждёт медленные источники.
+  Ticket status из git читается заново, только если файл Ticket-а менялся и с прошлого чтения прошла минута; иначе
+  берётся прежний. Готовый вид уходит окнам, только если его `work` (шаг 4) отличается от прошлого.
+- Почему здесь: правила «не чаще раза в минуту» и «только когда что-то выросло» записаны в тикете и в spec; снятие
+  кончившегося Day попросил review первого круга PR.
+- Без него: каждый пересчёт запускал бы два `git log -p` по всем Ticket-ам, окно получало бы тот же вид каждые 5 с, а
+  Day, оставленный открытым после полуночи, пересчитывался бы и дальше.
 - Требование: [Что строить, пункты 2 и 4](../issues/09-live-work-track-service.md#что-строить)
-- Риски и пробелы test-ов: идущая Session даёт `end` = now (transcripts.ts), поэтому её факты меняются при каждом
-  пересчёте, и push уходит на каждый сигнал, даже от transcript-а другого Project-а. Test-ы этого не проверяют.
+- Риски и пробелы test-ов: окно не узнаёт, что слежение снято: это решает вид в Ticket 10. Идущая Session держит
+  `end` null, поэтому сама по себе push-а не даёт.
 
-## 4. Month и прошлый период не подписываются
+## 4. Что считается изменением
 
-Code: `src/main/work-track/service.ts:260-265` · key lines: 261, 264
+Code: `src/main/work-track/service.ts:201-204` · key lines: 202
+
+```ts
+function workOf(view: WorkTrackView, clips: readonly Iso[]): unknown {
+  const gaps = view.gaps.map((gap) => (clips.includes(gap.end) ? { ...gap, end: 'now' } : gap))
+  return [view.facts, view.sessions, gaps, view.loading]
+}
+```
+
+- Что делает: сравнивает факты, Session-ы, gaps и `loading`; `now` и summary в счёт не идут. Gap, который тянется до
+  «сейчас» (archived-потоки Codex, источник с ошибкой), кончается на `now` того чтения, которое его сделало. `compose`
+  передаёт в `clips` все такие `now`: своё, медленных источников и прочитанного Ticket status. Такой конец считается
+  «now», а не временем.
+- Почему здесь: review первого круга PR нашёл, что без этого Week Project-а с одним потоком Codex получал push каждые
+  5 с от чужих transcript-ов.
+- Без него: любой gap до «сейчас» отличался бы при каждом пересчёте, и push уходил бы на каждый сигнал.
+- Требование: [Что строить, пункт 2](../issues/09-live-work-track-service.md#что-строить)
+- Риски и пробелы test-ов: gap, который кончается в прошлом ровно в момент одного из этих `now`, тоже станет «now»;
+  на деле такие концы — граница периода или старейшая запись gate.
+
+## 5. Month и прошлый период не подписываются
+
+Code: `src/main/work-track/service.ts:285-290` · key lines: 286, 289
 
 ```ts
   private holdsNow(period: Period): boolean {
@@ -99,12 +130,12 @@ Code: `src/main/work-track/service.ts:260-265` · key lines: 261, 264
 - Почему здесь: spec, «Решено советником»: «Month не следит: там ячейки по дням».
 - Без него: Month и прошлая неделя пересчитывались бы по каждому сигналу, хотя не растут.
 - Требование: [Что строить, пункты 1 и 5](../issues/09-live-work-track-service.md#что-строить)
-- Риски и пробелы test-ов: Day, открытый через полночь, остаётся под слежением, пока окно не сменит период; test-а
-  на это нет.
+- Риски и пробелы test-ов: тот же `holdsNow` снимает слежение за кончившимся Day (шаг 3); test «stops following a
+  Day once it is over».
 
-## 5. GitHub — раз в минуту, сигналы — в один пересчёт
+## 6. GitHub — раз в минуту, сигналы — в один пересчёт
 
-Code: `src/main/work-track/service.ts:295-301` · key lines: 299, 301
+Code: `src/main/work-track/service.ts:321-327` · key lines: 325, 327
 
 ```ts
     const changed = (): void => {
@@ -125,7 +156,7 @@ Code: `src/main/work-track/service.ts:295-301` · key lines: 299, 301
 - Требование: [Что строить, пункт 3](../issues/09-live-work-track-service.md#что-строить)
 - Риски и пробелы test-ов: не записано
 
-## 6. Сигналы приложения
+## 7. Сигналы приложения
 
 Code: `src/main/ipc/work-track.ts:47-63` · key lines: 51, 52, 55
 
@@ -159,21 +190,24 @@ async function appSignals(): Promise<WorkTrackSignals> {
 - Риски и пробелы test-ов: сами сигналы приложения не проверены test-ом: в contract test-е их заменяет stand-in.
   Подписка на модель workflow запускает её watch для Project-а, если окно его ещё не открыло.
 
-## 7. Что сознательно не меняли
+## 8. Что сознательно не меняли
 
 - Renderer: вид Work track подписывается в Ticket 10 (`WorkTrackView.tsx`, `store.ts` — в его «Где в коде»). До него
   вид читает данные как раньше.
 - Русский перевод `docs/features/ru/work-track.md`: в PR с поведением правится только английская страница.
 
-## 8. Как проверено
+## 9. Как проверено
 
 - `node scripts/vitest-electron.mjs test/contract/work-track-service.test.ts` до кода — exit 1 (6 новых test-ов
   красные: нет `watch`, нет каналов), после — exit 0.
 - `node scripts/vitest-electron.mjs` на 13 файлах (`work-track-*` contract, `ledger-live-run`, `usage-ledger`,
   `work-track-panel`, `work-track-view`, `link-access`, `ipc`, `ipc-renderer`, `reader-imports`, `runs-ipc`) — exit 0,
-  177 test-ов.
+  182 test-а.
 - Mutant-ы, каждый красный: `LIVE_RECOMPUTE_MS` 5 с → 1 с; `LIVE_GITHUB_MS` минута → 2 минуты; Month подписывается;
-  Ticket status без минуты; push без сравнения `sameWork`.
+  Ticket status без минуты; push без сравнения.
+- Второй круг: test-ы gap-а до «сейчас» (Codex, источник с ошибкой) красные до `workOf`, зелёные после; test
+  кончившегося Day красный до проверки `holdsNow` в пересчёте. Mutant-ы, каждый красный: `workOf` без замены конца;
+  `clips` без `now` медленных источников; `clips` без `now` Ticket status; без снятия кончившегося Day.
 - `pnpm typecheck` — exit 0, `pnpm lint` — exit 0.
 
 ## Проверить себя
@@ -182,10 +216,10 @@ async function appSignals(): Promise<WorkTrackSignals> {
    назад?
    Ответ: Статус читается из git заново, только когда файл менялся и с прошлого чтения прошла минута; до того
    пересчёт берёт прежний `statuses`.
-   Строки: `src/main/work-track/service.ts:353-356`
+   Строки: `src/main/work-track/service.ts:384-387`
 2. Сигналы пришли на 1-й, 2-й, 3-й и 4-й секунде после пересчёта. Сколько пересчётов будет и когда?
    Ответ: Один, на 5-й секунде: первый сигнал ставит таймер на «прошлый + 5 с», остальные видят таймер и выходят.
-   Строки: `src/main/work-track/service.ts:334-346`
-3. Почему push не уходит каждый пересчёт, хотя `now` в виде каждый раз новое?
-   Ответ: `sameWork` сравнивает только факты, Session-ы, gaps и `loading`; `now` и summary в сравнение не входят.
-   Строки: `src/main/work-track/service.ts:364`
+   Строки: `src/main/work-track/service.ts:360-372`
+3. Почему Week Project-а с потоком Codex не получает push каждые 5 с, хотя gap archived-потоков кончается на `now`?
+   Ответ: `workOf` заменяет конец gap-а, равный одному из `now` чтения, на «now», и такие виды совпадают.
+   Строки: `src/main/work-track/service.ts:201-204`
