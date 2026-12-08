@@ -202,3 +202,20 @@ function retriesOf(calls: readonly TurnCall[]): string[][] {
 3. Как модель отличает синхронного Subagent-а от background в файле, где `isBackgrounded` нет?
    - Ответ: у синхронного старт и конец идут из одной записи — подряд и с одним временем.
    - Строки: `src/shared/agent-turn/model.ts:329`
+
+## 9. Что нашёл review и что осталось
+
+> VERIFIED
+>
+> Round 2 of PR #2800 (worfy-agent-turn/01), head 82e77d3cb, checked by the Orchestrator against the r1 findings.
+>
+> - model.ts:399 [r1 med]: two unit tests added — a live call still running is parallel to a call that started and returned meanwhile; an interrupted call with no result is open to the end of its section only. Mutant `call.end ?? call.start` now red: 2 of 21 fail (agent-turn-model.test.ts:165, :180).
+> - model.ts:165 [r1 med]: retry-compaction.jsonl has a `[Request interrupted by user]` record and a test asserts two turns. Mutant removing `!INTERRUPT_NOTICE.test(event.text)` now red: 3 of 21 fail.
+> - model.ts:298 [r1 low]: the Session's own background Bash (`local_bash` with its call in the section) is no Subagent on both paths, live and file; its end is a report.
+> - Mutants run by me, each undone with git checkout; tree clean.
+>
+> Commands: node scripts/vitest-electron.mjs agent-turn-model, transcript-parse, auto-approve-claude exit 0 (84 tests); implementer: pnpm typecheck, pnpm lint, story-check, evidence-check exit 0.
+> Still not verified (from r1): whether the SDK sends a Subagent's prompt as a user message.
+>
+> Review depth: medium — ticket 01 header
+> Review tokens: not measured
