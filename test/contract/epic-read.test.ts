@@ -19,6 +19,7 @@ import { epicStatusSchema, type WorkflowModel } from '../../src/shared/workflow/
 import type { ProjectLayout } from '../../src/main/workflow/folder'
 import { APP_URL, INDEX_HTML } from '../app-url'
 import { removeTestTree } from '../remove'
+import { ms } from '../time-scale'
 
 vi.mock('electron', () => ({ shell: { openPath: vi.fn(), openExternal: vi.fn() } }))
 
@@ -188,7 +189,9 @@ describe('Full mode: the commit of the main branch', () => {
   it('answers the spec, the Tickets’ results and the materials of main, not of the changed checkout', async () => {
     const before = snapshot(repo)
     const answer = await read('demo-shop')
-    expect(answer.spec).toBe(readFileSync(join(FIXTURES, 'full', 'demo-shop', 'spec.md'), 'utf8') + MATERIALS)
+    // The text as the commit stores it: on Windows the checkout of the fixture may have CRLF (core.autocrlf), the blob LF.
+    expect(answer.spec).toBe(git(['cat-file', 'blob', `${main}:.scratch/demo-shop/spec.md`]))
+    expect(answer.spec).toContain(MATERIALS.trim())
     expect(answer.overview.header).toMatchObject({ name: 'demo-shop', sourceLine: `read from main · ${main.slice(0, 7)}`, progressText: '2 of 5' })
     expect(answer.overview.missing).toStrictEqual([])
     // A result of main, dated by the commit that last changed the Ticket.
@@ -331,7 +334,7 @@ describe('Silent mode: the Workflow folder', () => {
         write(join(workflow, '.scratch', 'demo-sync', 'notes', 'meeting.md'), `# Meeting ${(edits += 1)}\n`)
         expect(sent).toContainEqual(CHANGED_SYNC)
       },
-      { timeout: 5000, interval: 100 },
+      { timeout: ms(5000), interval: 100 },
     )
     expect(await call('epic.unwatch', { projectId: PROJECT_ID, epic: 'demo-sync' })).toStrictEqual({ ok: true, value: { closed: true } })
   })
@@ -344,7 +347,7 @@ describe('Silent mode: the Workflow folder', () => {
         write(join(workflow, 'product', 'sync', 'drafts', 'demo-sync.md'), `# Draft, edit ${(edits += 1)}\n`)
         expect(sent).toContainEqual(CHANGED_SYNC)
       },
-      { timeout: 5000, interval: 100 },
+      { timeout: ms(5000), interval: 100 },
     )
     await quiet()
     sent = []
