@@ -1,0 +1,10 @@
+[
+  { "type": "notice", "kind": "user", "text": "Review the branch.", "at": 100000 },
+  { "type": "tool_use", "id": "item_c1", "name": "commandExecution", "input": { "command": "git diff main" }, "parentToolUseId": null, "at": 101000 },
+  { "type": "tool_result", "toolUseId": "item_c1", "content": "diff --git a/src/a.ts b/src/a.ts", "isError": false, "parentToolUseId": null, "at": 101500 },
+  { "type": "subagent", "phase": "started", "taskId": "thread_sub1", "toolUseId": "item_spawn1", "description": "reviewer", "subagentType": null, "status": null, "summary": null, "at": 102000 },
+  { "type": "subagent", "phase": "finished", "taskId": "thread_sub1", "toolUseId": "item_wait1", "description": null, "subagentType": null, "status": "completed", "summary": null, "result": "Looks fine.", "at": 160000 },
+  { "type": "text", "text": "The reviewer says it looks fine.", "messageId": "", "parentToolUseId": null, "synthetic": false, "at": 161000 },
+  { "type": "notice", "kind": "user", "text": "Ship it.", "at": 220000 },
+  { "type": "text", "text": "Shipped.", "messageId": "", "parentToolUseId": null, "synthetic": false, "at": 221000 }
+]

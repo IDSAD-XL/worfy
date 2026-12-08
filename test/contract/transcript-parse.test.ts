@@ -2,15 +2,19 @@ import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { agentEvent, type AgentEvent } from '../../src/shared/agent/events'
+import { agentTurns } from '../../src/shared/agent-turn/model'
+import { turnEventsOf } from '../../src/shared/agent-turn/transcript'
 import { claudeHomeTranscript } from '../../src/shared/ipc/claude-home'
 import {
   mainThreadEvents,
   parseTranscriptLine,
   parseTranscriptLines,
+  responseUsages,
   timedEvent,
   transcriptEntrySchema,
   type TranscriptEntry,
 } from '../../src/shared/transcript/parse'
+import { sdkMessageToEvents } from '../../src/shared/vendors/claude/events'
 
 // Fixtures from ticket 09: one synthetic transcript per Claude Code version, written by hand in
 // the shape of real transcripts (test/fixtures/claude-home/README.md). Since ticket 14 the parser
@@ -388,5 +392,72 @@ describe('transcript parsing of a message with attachments', () => {
   it('leaves text the harness injected alone, attachment lines and all', () => {
     const line = JSON.stringify({ type: 'user', uuid: 'u2', isSidechain: false, isMeta: true, message: { role: 'user', content: 'skill body\n\nAttached files: /p/a.ts' } })
     expect(eventsOf(line)).toStrictEqual([{ type: 'notice', kind: 'synthetic', text: 'skill body\n\nAttached files: /p/a.ts' }])
+  })
+})
+
+// worfy-agent-turn ticket 01: what the model of a turn (src/shared/agent-turn/model.ts) takes from the parser —
+// the answer of the model each call came in, the usage of each answer, and the turn boundary at a person's message.
+describe('transcript parsing for the model of a turn', () => {
+  const agentTurnFixtures = join(import.meta.dirname, '..', 'fixtures', 'agent-turn')
+  const linesOf = (path: string): string[] => readFileSync(path, 'utf8').split('\n').filter((line) => line.length > 0)
+  const REPORTS = join(agentTurnFixtures, 'report-sections.jsonl')
+  const ONE_ANSWER = join(agentTurnFixtures, 'one-answer.jsonl')
+
+  /** The times of the records Claude Code itself marks as the start of a turn, of the given origins (cross-check only). */
+  const markedStarts = (lines: readonly string[], origins: readonly string[]): number[] =>
+    lines.flatMap((line) => {
+      const record = JSON.parse(line) as { turnOrigin?: unknown; timestamp?: string }
+      return typeof record.turnOrigin === 'string' && origins.includes(record.turnOrigin) ? [Date.parse(record.timestamp ?? '')] : []
+    })
+
+  it('gives each tool_use the id of the answer of the model it came in, from a file and from a live Session', () => {
+    const calls = parseTranscriptLines(linesOf(ONE_ANSWER)).flatMap(({ event }) => (event.type === 'tool_use' ? [[event.id, event.messageId]] : []))
+    expect(calls).toEqual([
+      ['toolu_o_seq1', 'msg_o1'],
+      ['toolu_o_seq2', 'msg_o1'],
+      ['toolu_o_par1', 'msg_o2'],
+      ['toolu_o_par2', 'msg_o2'],
+    ])
+    expect(eventsOf(S5).find((event) => event.type === 'tool_use')).toMatchObject({ id: 'toolu_01S5AGENT1XXXXXXXXXXXXXX', messageId: 'msg_01s5bMMMMMMMMMMMMMMMMMMM' })
+    const live = sdkMessageToEvents({
+      type: 'assistant',
+      message: { id: 'msg_live', model: 'claude-opus-5-5', content: [{ type: 'text', text: 'Two reads.' }, { type: 'tool_use', id: 'toolu_live', name: 'Read', input: {} }] },
+      parent_tool_use_id: null,
+    })
+    expect(live.map((event) => (event.type === 'tool_use' || event.type === 'text' ? event.messageId : null))).toEqual(['msg_live', 'msg_live'])
+  })
+
+  it('keeps the usage of each line of an answer, and the usage of an answer written on several lines once, its largest numbers', () => {
+    const entries = entriesOf(S5)
+    expect(entries.find((entry) => entry.event.type === 'tool_use')?.usage).toStrictEqual({ inputTokens: 2, outputTokens: 120, cacheCreationInputTokens: 1505, cacheReadInputTokens: 40912 })
+    expect(entries.filter((entry) => entry.event.type === 'notice').every((entry) => entry.usage === undefined)).toBe(true)
+    const usages = responseUsages(parseTranscriptLines(linesOf(ONE_ANSWER)))
+    expect([...usages.keys()]).toEqual(['msg_o1', 'msg_o2', 'msg_o3'])
+    expect(usages.get('msg_o1')).toStrictEqual({ inputTokens: 4, outputTokens: 25, cacheCreationInputTokens: 500, cacheReadInputTokens: 20000 })
+    expect(usages.get('msg_o2')?.outputTokens).toBe(42)
+  })
+
+  it('reads an answer without usage, or with numbers of a wrong type, as an answer without usage', () => {
+    const [entry] = parseTranscriptLine(JSON.stringify({ type: 'assistant', message: { id: 'm', content: [{ type: 'text', text: 'ok' }], usage: { input_tokens: 'x' } } }))
+    expect(entry?.usage).toStrictEqual({ inputTokens: 0, outputTokens: 0, cacheCreationInputTokens: 0, cacheReadInputTokens: 0 })
+    const [bare] = parseTranscriptLine(JSON.stringify({ type: 'assistant', message: { id: 'm', content: [{ type: 'text', text: 'ok' }] } }))
+    expect(bare?.usage).toBeUndefined()
+  })
+
+  it('starts a turn at a person\'s message, as Claude Code\'s own marks say where it has them', () => {
+    const lines = linesOf(REPORTS)
+    const turns = agentTurns(turnEventsOf(parseTranscriptLines(lines)))
+    expect(turns.map((turn) => turn.start)).toEqual(markedStarts(lines, ['human']))
+    // Every turn of Claude Code — a person's message or a delivered report — is a section.
+    expect(turns.flatMap((turn) => turn.sections.map((section) => section.start))).toEqual(markedStarts(lines, ['human', 'task_notification']))
+    expect(lines.filter((line) => line.includes('"promptId"')).length).toBeGreaterThan(0)
+  })
+
+  it('starts a turn at a person\'s message in a file without those marks, and in the ticket 09 fixtures', () => {
+    const lines = linesOf(ONE_ANSWER)
+    expect(lines.some((line) => /"turnOrigin"|"turnPosition"|"promptId"/.test(line))).toBe(false)
+    expect(agentTurns(turnEventsOf(parseTranscriptLines(lines))).map((turn) => [turn.prompt, turn.start])).toEqual([['Check two files.', Date.parse('2026-12-01T11:00:00.000Z')]])
+    const s5 = linesOf(join(projects, S5))
+    expect(agentTurns(turnEventsOf(parseTranscriptLines(s5))).map((turn) => turn.start)).toEqual(markedStarts(s5, ['human']))
   })
 })
