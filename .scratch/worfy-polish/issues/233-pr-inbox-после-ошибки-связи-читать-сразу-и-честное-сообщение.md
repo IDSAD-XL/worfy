@@ -49,9 +49,12 @@ Source: владелец 2026-12-08, скриншот вида Pull requests: «
 
 - [ ] Test: чтение упало с ошибкой связи → открытие вида читает сразу, до `nextAt`; при rate limit и отказе входа — не
       читает до срока; правило 30 секунд держится. Красный до правки.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/pr-inbox.test.ts test/unit/github-health.test.ts` exit 0 · mac - · 47d0611e805cd4476e1ede70787acbe5ba3d3dcf
 - [ ] Test: вид открыт на PR, которого нет в снимке, последнее чтение упало → сообщение о неудачном чтении, не
       «not in the inbox»; после удачного чтения PR выбран. Красный до правки.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/pr-inbox-view.test.tsx` exit 0 · mac - · 47d0611e805cd4476e1ede70787acbe5ba3d3dcf
 - [ ] Страница PR inbox в `docs/features/` и перевод говорят о новом поведении.
+  - evidence: commit pass · worfy-polish/233: PR inbox reads on open after a connection error; honest message for a PR it could not read · - - · 47d0611e805cd4476e1ede70787acbe5ba3d3dcf
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0; `ci-ok` зелёный на head PR.
 
 ## Итог
