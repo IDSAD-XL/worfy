@@ -59,5 +59,53 @@ Source: [spec.md](../spec.md), «Ticket-ы», 1; «Решение», 2, 3, 5; «
 ## Готово, когда
 
 - [ ] Unit test-ы модели хода зелёные, среди них пара вызовов одного ответа один за другим — не parallel.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/agent-turn-model.test.ts` exit 0 · mac - · 03cdcb13303e62e59decc77862cfc160de31dc00
 - [ ] Contract test parser-а: `messageId` у `tool_use`, usage, граница хода — и на fixture без полей Claude Code.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/transcript-parse.test.ts` exit 0 · mac - · 03cdcb13303e62e59decc77862cfc160de31dc00
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0; `ci-ok` зелёный на head PR.
+
+## Итог
+
+**Parser.** `tool_use` получил необязательное поле `messageId` (`src/shared/agent/events.ts`): id ответа модели, как у
+`text` и `thinking`. Его ставят и разбор потока Claude Code (`mapAssistant`, `src/shared/vendors/claude/events.ts`), и
+parser файла (`assistantRecord`, `src/shared/transcript/parse.ts:301`). Codex поле не ставит. Parser кладёт usage
+записи ответа в `TranscriptEntry.usage` (`parse.ts:90`). `responseUsages(entries)` (`parse.ts:117`) даёт usage каждого
+ответа один раз: ответ записан строками по блоку, у каждой своя usage, берётся наибольшее число каждого поля, как у
+`ResponseList` учёта лимитов. Записи SDK-событий (`test/fixtures/sdk-events/claude.json`) и baseline Auto-approval Off
+(`test/fixtures/auto-approve/off-baseline.json`) переписаны: у их `tool_use` теперь есть `messageId`.
+
+**Модель хода** — новый модуль `src/shared/agent-turn/`. `agentTurns(events, { vendor, waits })` (`model.ts:170`) —
+чистая функция над `AgentEvent`, одна для live и для файла:
+
+- ход начинает сообщение человека — `prompt`, `notice` вида `user` (не прерывание), `command`; эхо `prompt`-а
+  отбрасывается, как в store. Поля `turnOrigin`, `turnPosition`, `promptId` модель не читает: с ними сверяется только
+  contract test;
+- раздел начинают сообщение человека и отчёт background-задачи (`subagent` `finished`). Live отчёт начинает раздел,
+  только если у прошлого раздела уже был `result`; в файле `result` нет, и отчёт — своя запись хода Claude Code. Режим
+  выбирается по наличию `init` или `result` в событиях (`model.ts:173`). У Codex отчёт раздела не начинает;
+- вызов — от `tool_use` до `tool_result`, с первой строкой результата; группа одного ответа — `responses` по
+  `messageId`; parallel — только вызовы с пересекающимися интервалами (`parallelOf`, `model.ts:396`), открытый вызов
+  открыт до конца раздела, а в последнем идущем — до «сейчас»;
+- retry — вызов с ошибкой и следующие сразу за ним вызовы того же tool с тем же главным аргументом (`mainArgument`:
+  command, file_path, pattern, url…);
+- Subagent принадлежит ходу, который его запустил; закончил после следующего сообщения или всё ещё работает —
+  `afterTurnEnd`. Синхронный вызов (старт и конец в одной записи, `model.ts:327`) — не background и не отчёт. Шагов
+  Subagent-а модель не строит: вызов с `parentToolUseId` — не вызов хода; задача `local_bash` шага Subagent-а — не
+  Subagent, и её конец — не отчёт;
+- compaction — строка `Context compacted…` (Claude Code live и Codex) от `status: compacting` перед ней; ожидания
+  журнала — вход `waits`, кладутся на вызов по `toolUseId`, иначе по времени.
+
+`turnEventsOf(entries)` (`transcript.ts`) готовит записи файла: только свой поток, время записи, а сводку compaction
+(`isCompactSummary`) читает как строку compaction, а не как сообщение человека.
+
+Test-ы: `test/unit/agent-turn-model.test.ts` (новый, 17), блок «transcript parsing for the model of a turn» в
+`test/contract/transcript-parse.test.ts` (5), fixtures `test/fixtures/agent-turn/`: `report-sections.jsonl` (с полями
+`turnOrigin` и `promptId` для сверки), `one-answer.jsonl` и `retry-compaction.jsonl` (без них), `live-claude.json`,
+`codex-history.json`. До правки оба файла красные (модуля нет). Mutant-ы — все красные: parser без `messageId` у
+`tool_use` (4 test-а), parallel при `start <= конец группы` (1), parallel по общему `messageId` вместо пересечения
+(2), retry без условия «после ошибки» (1).
+
+Прогнаны все test-файлы, которые импортируют затронутые модули (61 contract, 82 unit). Красными были только две
+записи событий — `test/unit/claude-events.test.ts` и `test/contract/auto-approve-claude.test.ts`: их `tool_use` без
+`messageId`. После правки записей оба файла зелёные. Не проверено: `pnpm test` целиком и gate (по брифу не
+запускались), `ci-ok` на head PR.
