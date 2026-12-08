@@ -318,6 +318,17 @@ describe('the journal, event by event', () => {
     for (const text of ['Which one?', '"A"', 'answered', PROMPT, ARGUMENT, ANSWER]) expect(raw).not.toContain(text)
   })
 
+  it('makes the folder at the first write, and again when it was deleted meanwhile', async () => {
+    const folder = join(scratch(), 'session-states')
+    const { journal, observe } = journalAt(folder)
+    observe('sess-d', { type: 'state', state: 'busy', error: null })
+    await journal.flush()
+    removeTestTree(folder)
+    observe('sess-d', { type: 'state', state: 'idle', error: null })
+    await journal.flush()
+    expect(await readSessionStates('sess-d', folder)).toEqual([{ at: 1_000, kind: 'state', state: 'idle' }])
+  })
+
   it('reads none for a Session without a file, refuses an id that is not a plain file name, and passes over a line it cannot read', async () => {
     const folder = join(scratch(), 'session-states')
     expect(await readSessionStates('never-written', folder)).toEqual([])

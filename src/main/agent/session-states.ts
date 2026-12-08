@@ -156,7 +156,6 @@ interface Kept {
 export class SessionStatesJournal {
   private readonly kept = new Map<string, Kept>()
   private chain: Promise<void> = Promise.resolve()
-  private madeFolder = false
 
   constructor(
     readonly folder: string,
@@ -260,11 +259,16 @@ export class SessionStatesJournal {
   }
 
   private async append(sessionId: string, line: SessionStateLine): Promise<void> {
-    if (!this.madeFolder) {
+    const file = fileOf(this.folder, sessionId)
+    const text = `${JSON.stringify(line)}\n`
+    try {
+      await appendFile(file, text, 'utf8')
+    } catch (error) {
+      // The folder is made at the first write, and again when the user deleted it meanwhile.
+      if (!isMissing(error)) throw error
       await mkdir(this.folder, { recursive: true })
-      this.madeFolder = true
+      await appendFile(file, text, 'utf8')
     }
-    await appendFile(fileOf(this.folder, sessionId), `${JSON.stringify(line)}\n`, 'utf8')
   }
 
   /** The running total of the last result in the Session's file; undefined without one. */
