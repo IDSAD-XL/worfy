@@ -1,0 +1,161 @@
+# Code story — worfy-accounts 03: Vendor account — модель, хранение, отпечаток входа, метка первого аккаунта, `CONTEXT.md`
+
+Kind: pr · Epic: worfy-accounts · Ticket: 03 · PR: - · Language: ru
+
+## 1. Что было не так
+
+worfy знает один вход на Vendor-а: Settings → Vendors показывает вход той папки, что видна в shell. Понятия «второй
+аккаунт Claude Code или Codex» нет ни в модели, ни в хранилище, а запись Keychain входа зависит от строки пути папки:
+другая строка того же пути — другая запись. Следующим Ticket-ам Epic-а (Settings, аккаунт Project-а, Session) нужна
+модель Vendor account и список на Machine.
+
+- Требование: [Что происходит](../issues/03-модель-vendor-account-хранение-context.md#что-происходит)
+
+## 2. Папка — та же строка, без `~` и `/` на конце
+
+Code: `src/shared/vendors/account.ts:30-41` · key lines: 31, 32, 33, 38
+
+```ts
+function folderProblem(folder: string): string | null {
+  if (folder.startsWith('~')) return 'the folder of a Vendor account is written without ~'
+  if (!folder.startsWith('/') && !isWindowsAbsolutePath(folder)) return 'the folder of a Vendor account is an absolute path'
+  if (folder.endsWith('/') || folder.endsWith('\\')) return 'the folder of a Vendor account has no / at its end'
+  return null
+}
+
+/** The folder of an added account: absolute, without `~` and without `/` at its end, kept as the string given. */
+export const vendorAccountFolderSchema = z.string().superRefine((folder, context) => {
+  const problem = folderProblem(folder)
+  if (problem !== null) context.addIssue({ code: 'custom', message: problem })
+})
+```
+
+- Что делает: отказывает пути с `~`, относительному пути и пути с `/` или `\` на конце; путь POSIX и путь Windows
+  (буква диска, UNC) проходят. Схема ничего не меняет в строке: `superRefine`, не `transform`.
+- Почему здесь: решение владельца 12 — «Путь — всегда одной строкой: абсолютный, без `~` и `/` на конце»; риск spec-а
+  «Keychain по строке пути»: другая строка того же пути — другая запись Keychain.
+- Без него: `~/.claude-work` и `/…/.claude-work/` попали бы в список и дали бы при запуске другую запись Keychain —
+  аккаунт выглядел бы «не вошёл».
+- Требование: [Что строить, п. 1](../issues/03-модель-vendor-account-хранение-context.md#что-строить)
+- Риски и пробелы test-ов: путь не нормализуется намеренно (`/a/../a/.claude-work` хранится как есть); существование
+  папки не проверяется — это Ticket 04 (Add account).
+
+## 3. Метка уникальна на Machine, второй аккаунт требует метку первого
+
+Code: `src/shared/vendors/account.ts:105-121` · key lines: 111, 113, 115, 116, 119, 121
+
+```ts
+export function addVendorAccount(accounts: readonly VendorAccount[], input: NewVendorAccount, made: { id: string; addedAt: string }): VendorAccount[] {
+  const label = vendorAccountLabelSchema.parse(input.label)
+  const folder = vendorAccountFolderSchema.parse(input.folder)
+  const id = vendorAccountIdSchema.parse(made.id)
+  const firstId = firstVendorAccountId(input.vendor)
+  const first = accounts.find((account) => account.id === firstId) ?? firstVendorAccount(input.vendor)
+  let firstLabel: string | null = first.label
+  if (firstLabel === null) {
+    if (input.firstLabel === undefined) throw new FirstAccountLabelNeededError(input.vendor)
+    const given = vendorAccountLabelSchema.parse(input.firstLabel)
+    if (sameAccountLabel(given, label)) throw new AccountLabelTakenError(label)
+    if (accounts.some((other) => other.id !== firstId && other.label !== null && sameAccountLabel(other.label, given))) throw new AccountLabelTakenError(given)
+    firstLabel = given
+  }
+  if (accounts.some((other) => other.label !== null && sameAccountLabel(other.label, label))) throw new AccountLabelTakenError(label)
+  if (accounts.some((other) => other.id === id)) throw new Error(`a Vendor account ${id} is already on this Machine`)
+  if (accounts.some((other) => other.folder === folder)) throw new AccountFolderTakenError(folder)
+```
+
+- Что делает: чистая функция над списком всех аккаунтов Machine. Пока у первого аккаунта Vendor-а нет метки, второй
+  без `firstLabel` — отказ `FirstAccountLabelNeededError`; метки сравниваются `sameAccountLabel` (без регистра и
+  пробелов по краям) со всеми аккаунтами Machine, обоих Vendor-ов; чужая папка той же строкой — отказ.
+- Почему здесь: Ticket называет `src/shared/vendors/` для модели; правило метки первого — решение советника 7, «по
+  умолчанию Default» — константа `DEFAULT_FIRST_ACCOUNT_LABEL`, которую подставит интерфейс. Отдельная чистая функция,
+  а не код в хранилище, — чтобы правила проверялись unit test-ом без файлов; иная причина не записана.
+- Без него: два аккаунта Vendor-а, один без метки, не различить в интерфейсе; две метки «Work» и «work» — тоже.
+- Требование: [Что строить, п. 1 и 3](../issues/03-модель-vendor-account-хранение-context.md#что-строить)
+- Риски и пробелы test-ов: уникальность метки — на всю Machine, как сказано в spec-е, поэтому «Work» нельзя дать и
+  Claude, и Codex; если владелец решит иначе, меняется одна строка. Rename и Remove — Ticket 04.
+
+## 4. Отпечаток входа — хэш, без email
+
+Code: `src/main/vendors/account.ts:21-24` · key lines: 22, 23
+
+```ts
+export function signInFingerprint(vendor: VendorId, identity: SignInIdentity): string {
+  const parts = ['worfy-sign-in/1', vendor, identity.email.trim().toLocaleLowerCase(), identity.organization?.trim() ?? '']
+  return `sha256:${createHash('sha256').update(parts.join('\0')).digest('hex')}`
+}
+```
+
+- Что делает: sha256 от Vendor-а, email без регистра и пробелов по краям и организации (у Codex — workspace). Один
+  email в двух организациях — два отпечатка. `claudeSignInOf` и `codexSignInOf` читают email и организацию из
+  `accountInfo()` и `account/read`; схема `signInFingerprintSchema` пропускает только `sha256:` и 64 hex-цифры.
+- Почему здесь: решение советника 6 — у Session «хэш email и организации, а не сам email»; бриф — «the stored
+  fingerprint is a hash, never an e-mail in any file». Ticket называет `claude/account.ts` и `codex/account.ts` для
+  отпечатка.
+- Без него: email человека лежал бы в файле данных worfy и в записях Session.
+- Требование: [Что строить, п. 1](../issues/03-модель-vendor-account-хранение-context.md#что-строить)
+- Риски и пробелы test-ов: хэш без соли — знающий email может проверить совпадение; spec большего не требует.
+  `userId` Codex (с 0.169) в отпечаток не входит: в протоколе этой сборки (0.166) его нет.
+
+## 5. Хранилище — один файл в папке данных worfy
+
+Code: `src/main/vendors/accounts-store.ts:59-76` · key lines: 61, 64, 74, 75
+
+```ts
+  list(): VendorAccount[] {
+    const stored = this.stored()
+    return VENDOR_IDS.flatMap((vendor) => {
+      const first = firstVendorAccount(vendor)
+      const ofVendor = stored.filter((account) => account.vendor === vendor)
+      return [ofVendor.find((account) => account.id === first.id) ?? first, ...ofVendor.filter((account) => account.id !== first.id)]
+    })
+  }
+
+  get(id: string): VendorAccount | undefined {
+    return this.list().find((account) => account.id === id)
+  }
+
+  /** Keeps `accounts`, leaving out a first account nothing is known of yet. */
+  private save(accounts: readonly VendorAccount[]): void {
+    const known = accounts.filter((account) => account.folder !== null || account.label !== null || account.fingerprint !== null)
+    writeJsonFile(this.file, vendorAccountsFileSchema, { version: 1, accounts: [...known] })
+  }
+```
+
+- Что делает: `list()` всегда начинает каждого Vendor-а с первого аккаунта — из файла или пустого; чтение ничего не
+  пишет. Файл — `<WORFY_DATA_DIR>/vendor-accounts.json` через `writeJsonFile` (временный файл и rename).
+- Почему здесь: решение владельца 12 — первый аккаунт есть всегда; spec — список «в папке данных worfy, рядом со
+  списком Integration-ов». Функция пути — в модуле хранилища, как `integrationsDir` у Integration-ов.
+- Без него: пустой список значил бы «у Vendor-а нет аккаунтов», и Ticket-у Project-а пришлось бы выдумывать первый.
+- Требование: [Что строить, п. 2](../issues/03-модель-vendor-account-хранение-context.md#что-строить)
+- Риски и пробелы test-ов: файл другой версии `readJsonFile` откладывает в сторону и читает как пустой — как у
+  Integration-ов; отдельного test-а на это здесь нет.
+
+## 6. Что сознательно не меняли
+
+Кнопки Add account нет (решение советника 10): канал `vendors.accounts` только читает, без отпечатка, и он `local`.
+Email и организацию аккаунта список не хранит, хотя решение советника 6 их называет: бриф запрещает email в файлах;
+Ticket 04 покажет их из живого ответа Vendor-а. `src/main/storage/paths.ts` не тронут.
+
+## 7. Как проверено
+
+- `node scripts/vitest-electron.mjs` по 20 файлам test-ов модулей Ticket-а (включая новые
+  `test/unit/vendor-account-model.test.ts` и `test/contract/vendor-accounts-store.test.ts`) — exit 0, 448 test-ов.
+- `pnpm typecheck` — exit 0; `pnpm lint` — exit 0.
+- Мутанты: без отказа второму аккаунту без метки первого — красные 2 test-а; отпечаток без организации — красный 1;
+  папка с `/` на конце пропускается — красный 1.
+
+## Проверить себя
+
+1. Почему схема папки не приводит путь к одной форме (`path.resolve`), а только отказывает?
+   - Строки: `src/shared/vendors/account.ts:38-41`
+   - Ответ: запись Keychain строится из строки пути как её передали; нормализация дала бы другую строку и другой вход,
+     поэтому строка хранится как есть, а плохие формы отклоняются.
+2. Что окажется в `vendor-accounts.json`, пока человек ничего не добавил и не входил?
+   - Строки: `src/main/vendors/accounts-store.ts:73-76`
+   - Ответ: ничего — файл не создаётся: `list()` ничего не пишет, а `save` выкидывает первый аккаунт, о котором ничего
+     не известно.
+3. Почему у одного email два отпечатка, если организации разные?
+   - Строки: `src/main/vendors/account.ts:22-23`
+   - Ответ: организация (или workspace) входит в хэш — по решению владельца 4 один email в двух организациях — два
+     Vendor account.
