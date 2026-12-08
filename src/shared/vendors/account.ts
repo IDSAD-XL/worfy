@@ -111,9 +111,10 @@ export function addVendorAccount(accounts: readonly VendorAccount[], input: NewV
   let firstLabel: string | null = first.label
   if (firstLabel === null) {
     if (input.firstLabel === undefined) throw new FirstAccountLabelNeededError(input.vendor)
-    firstLabel = vendorAccountLabelSchema.parse(input.firstLabel)
-    if (sameAccountLabel(firstLabel, label)) throw new AccountLabelTakenError(label)
-    if (accounts.some((other) => other.id !== firstId && other.label !== null && sameAccountLabel(other.label, firstLabel ?? ''))) throw new AccountLabelTakenError(firstLabel)
+    const given = vendorAccountLabelSchema.parse(input.firstLabel)
+    if (sameAccountLabel(given, label)) throw new AccountLabelTakenError(label)
+    if (accounts.some((other) => other.id !== firstId && other.label !== null && sameAccountLabel(other.label, given))) throw new AccountLabelTakenError(given)
+    firstLabel = given
   }
   if (accounts.some((other) => other.label !== null && sameAccountLabel(other.label, label))) throw new AccountLabelTakenError(label)
   if (accounts.some((other) => other.id === id)) throw new Error(`a Vendor account ${id} is already on this Machine`)
