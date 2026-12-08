@@ -1,0 +1,722 @@
+{
+  "version": 1,
+  "nodes": [
+    {
+      "id": "n753b022b",
+      "kind": "question",
+      "text": "Q1. Цель функции: только разделение аккаунтов — или ещё и запас Limits (продолжить под другим аккаунтом, когда окна кончились)?",
+      "from": "ticket:04",
+      "message": "c08d8eb2-6e66-4ce0-8780-dc0bde80efd0"
+    },
+    {
+      "id": "n9aa51410",
+      "kind": "question",
+      "text": "Q2. Единица привязки: аккаунт на Project — или у Session свой выбор аккаунта, как у Vendor-а?",
+      "from": "ticket:04",
+      "message": "4b5725cd-e905-4303-87ec-9f12741ba04d"
+    },
+    {
+      "id": "n1d5dd98c",
+      "kind": "question",
+      "text": "Q3. Codex в том же Epic-е по тому же образцу (своя папка CODEX_HOME на аккаунт) — или только Claude Code?",
+      "from": "ticket:04",
+      "message": "503c53ae-6865-4f8b-afb2-da31ffbdab71"
+    },
+    {
+      "id": "n2a73cfde",
+      "kind": "question",
+      "text": "Q4. Как назвать понятие в глоссарии: «аккаунт Project-а» в CONTEXT.md уже значит аккаунт GitHub из Profile, а у Browser profile и Integration слово «аккаунт» запрещено.",
+      "from": "ticket:04",
+      "message": "7893319f-203e-4b64-a2c0-b1927b97e990"
+    },
+    {
+      "id": "nf717db92",
+      "kind": "question",
+      "text": "Q5. Что видит пользователь с одним аккаунтом на Vendor-а?",
+      "from": "ticket:08",
+      "message": "12d66858-5556-41ff-ba65-9d54ea13fa01"
+    },
+    {
+      "id": "ne081b816",
+      "kind": "question",
+      "text": "Q6. Имя Epic-а.",
+      "from": "ticket:04",
+      "message": "5792a592-6910-402f-8530-c927793673c2"
+    },
+    {
+      "id": "n755b06df",
+      "kind": "decision",
+      "text": "Только разделение: Session-ы Project-а идут через его аккаунт; worfy никогда сам не переводит Project или Session на другой аккаунт, в том числе когда окна Limits кончились.",
+      "from": "n753b022b",
+      "status": "accepted",
+      "reason": "«все да»",
+      "advice": true,
+      "message": "655c68fe-d0d1-46b9-95ac-5dbcc63ae6cb"
+    },
+    {
+      "id": "nc28a893d",
+      "kind": "decision",
+      "text": "Аккаунт на Project: Orchestrator, Session-ы на Canvas, Autopilot, subagent-ы и Terminal Project-а идут через один аккаунт (свой на каждого Vendor-а); у Session своего выбора нет.",
+      "from": "n9aa51410",
+      "status": "accepted",
+      "reason": "«все да»",
+      "advice": true,
+      "message": "8dce07c4-1ea6-4d57-a716-bfab9b4c934d"
+    },
+    {
+      "id": "n98d16340",
+      "kind": "decision",
+      "text": "Понятие и настройки — сразу на двух Vendor-ов; Codex в этом же Epic-е, если Ticket 03 подтвердит, что CODEX_HOME разделяет входы так же; иначе Codex — отдельным Epic-ом позже.",
+      "from": "n1d5dd98c",
+      "status": "accepted",
+      "reason": "«все да»",
+      "advice": true,
+      "message": "3587c88e-7148-40cf-8326-5ec1563aef79"
+    },
+    {
+      "id": "ne2319d67",
+      "kind": "decision",
+      "text": "Термин Vendor account: один вход в Vendor-а на этой Machine — у Claude Code login вместе с организацией, выбранной при входе, у Codex вход ChatGPT вместе с workspace; своя папка у каждого. В интерфейсе «Claude account» и «Codex account» с меткой человека («Personal», «Work»).",
+      "from": "n2a73cfde",
+      "status": "accepted",
+      "reason": "«все да»",
+      "advice": true,
+      "message": "50f9b6df-1d32-4463-9100-22e651644caa"
+    },
+    {
+      "id": "n07ad2d07",
+      "kind": "decision",
+      "text": "Пока у Vendor-а один Vendor account, worfy ничего нового не показывает и не спрашивает; выбор аккаунта и метки появляются со вторым аккаунтом.",
+      "from": "nf717db92",
+      "status": "accepted",
+      "reason": "«все да»",
+      "advice": true,
+      "message": "6e57d273-89bb-4de0-b49d-1f76dff431d9"
+    },
+    {
+      "id": "ndeed1dac",
+      "kind": "decision",
+      "text": "Epic называется worfy-accounts.",
+      "from": "ne081b816",
+      "status": "accepted",
+      "reason": "«все да»",
+      "advice": true,
+      "message": "ff871c0a-00a0-4c57-9bac-e7d3243108ae"
+    },
+    {
+      "id": "n0698bf46",
+      "kind": "question",
+      "text": "Q7. Помнит ли Session, под каким аккаунтом начата? Сейчас аккаунт Session нигде не записан, а env строится заново на каждом процессе (research 02).",
+      "from": "ticket:07",
+      "message": "2a3e30d5-87cb-420d-8216-8250c0886c10"
+    },
+    {
+      "id": "n91cb976f",
+      "kind": "question",
+      "text": "Q8. Человек сменил аккаунт Project-а: что с идущими и старыми Session-ами, Orchestrator-ом и Autopilot?",
+      "from": "ticket:07",
+      "message": "a9cf0655-0f28-4412-9818-3abb4cc48408"
+    },
+    {
+      "id": "n7608b147",
+      "kind": "question",
+      "text": "Q9. В папке аккаунта оказался другой вход (кто-то заново вошёл в ней под другим login или организацией): что делает worfy?",
+      "from": "ticket:07",
+      "message": "fbcccf83-706a-4a9b-8eda-b2977e8d3f91"
+    },
+    {
+      "id": "n645f7a6a",
+      "kind": "question",
+      "text": "Q10. Limits, limits ledger, ожидания Autopilot и Schedules, Plan preset: сейчас одно состояние на Machine — считать по аккаунту?",
+      "from": "ticket:09",
+      "message": "a31b7631-9f4a-4c6a-9e9e-a5d63f6d3359"
+    },
+    {
+      "id": "n63ae9568",
+      "kind": "question",
+      "text": "Q11. Health check: как показывать вход нескольких аккаунтов?",
+      "from": "ticket:09",
+      "message": "3bba47a2-0fa1-4090-96e9-64b35aff210e"
+    },
+    {
+      "id": "n5d1f0c8d",
+      "kind": "question",
+      "text": "Q12. Баг уже сейчас (вывод по коду, запуском не проверен): CLAUDE_CONFIG_DIR в профиле shell — Session-ы пишут туда, а worfy читает ~/.claude. Отдать Orchestrator-у отдельным Ticket-ом сразу?",
+      "from": "ticket:09",
+      "message": "d018b130-e200-4b7b-8549-c80a53dc2b6f"
+    },
+    {
+      "id": "n5ad58236",
+      "kind": "decision",
+      "text": "Vendor account записывается у Session рядом с её Vendor-ом (Node, Orchestrator, live-sessions, journal Autopilot, scheduled run); перед каждым resume worfy сверяет и при несовпадении не продолжает никогда — как ADR-0095 делает для Vendor-а.",
+      "from": "n0698bf46",
+      "status": "accepted",
+      "reason": "«7-12 да»",
+      "advice": true,
+      "message": "2ef8315c-f3da-4c1a-9406-bd760db08d72"
+    },
+    {
+      "id": "n81b38934",
+      "kind": "decision",
+      "text": "Смена с подтверждением; идущие Session-ы Project-а останавливаются. Старые Session-ы читаются, вместо Continue — New session в новом аккаунте, пустая. Orchestrator и Autopilot сами начинают новую Session, как при смене Vendor-а. Разговоры в новый аккаунт не копируются, Fork from here между аккаунтами нет. Так же — Session-ы, начатые вне worfy под другим аккаунтом.",
+      "from": "n91cb976f",
+      "status": "accepted",
+      "reason": "«7-12 да»",
+      "advice": true,
+      "message": "d36293b1-21c7-42cd-9a2b-2feb188132b8"
+    },
+    {
+      "id": "nc2cdee1e",
+      "kind": "decision",
+      "text": "worfy запоминает login и организацию аккаунта при добавлении и сверяет их при старте каждого процесса (accountInfo() и так спрашивается). Не совпало — под этим аккаунтом ничего не идёт до первого сообщения: Autopilot и Schedules останавливаются с причиной, в Needs you — «Claude account «Work» signed in as another account»; дальше — только после нового входа или подтверждения человека.",
+      "from": "n7608b147",
+      "status": "accepted",
+      "reason": "«7-12 да»",
+      "advice": true,
+      "message": "33e2cd8e-29f3-4061-854b-3e93f650bb5e"
+    },
+    {
+      "id": "ne3ed5968",
+      "kind": "decision",
+      "text": "Limits, limits ledger, ожидания и бюджет Autopilot, пороги Schedules и Plan preset считаются по Vendor account; проверки Project-а смотрят окна его аккаунта; со вторым аккаунтом Limits показываются строкой на аккаунт. Eco mode остаётся настройкой Project-а.",
+      "from": "n645f7a6a",
+      "status": "accepted",
+      "reason": "«7-12 да»",
+      "advice": true,
+      "message": "e57b8dc7-9920-4938-9720-16da64b863fa"
+    },
+    {
+      "id": "na86e8633",
+      "kind": "decision",
+      "text": "Строка входа на каждый Vendor account; critical — если аккаунтом пользуется открытый Project, иначе non-critical; Fix открывает Terminal входа этого аккаунта.",
+      "from": "n63ae9568",
+      "status": "accepted",
+      "reason": "«7-12 да»",
+      "advice": true,
+      "message": "21b43bf1-4d52-46a2-acc5-69086432563b"
+    },
+    {
+      "id": "n95e0358b",
+      "kind": "decision",
+      "text": "Да: отдельный Ticket Orchestrator-у сейчас, сначала воспроизвести test-ом; это же основа Epic-а — читатели worfy знают каждую папку Claude Code раньше, чем первая Session уйдёт в папку аккаунта.",
+      "from": "n5d1f0c8d",
+      "status": "accepted",
+      "reason": "«7-12 да»",
+      "advice": true,
+      "message": "f09e6c85-47ef-4ff3-9415-474bf327fb82"
+    },
+    {
+      "id": "n33450384",
+      "kind": "idea",
+      "text": "Решение советника: читатели папки Claude Code (Canvas, поиск, Subagent-ы, правило Resume, Orchestrator, continuity, Flight Recorder, Work track, usage index, Masking) читают все папки Machine — ~/.claude, папку из env агента и папку каждого Vendor account.",
+      "from": "ticket:09",
+      "advice": true,
+      "message": "735be114-447b-4cab-97d9-bfe9068ccf78"
+    },
+    {
+      "id": "n73103397",
+      "kind": "idea",
+      "text": "Решение советника: процессы вне Session с текстом Project-а (narrator, Terminal AI, Code story, черновик Profile, MCP inventory, проверка connector-ов) идут через Vendor account Project-а; запасной процесс Terminal AI — свой на аккаунт.",
+      "from": "ticket:09",
+      "advice": true,
+      "message": "0ecc1d7b-8301-4d42-b6d8-335efba7f75f"
+    },
+    {
+      "id": "nca37122b",
+      "kind": "idea",
+      "text": "Решение советника: Harness для Session-ов Claude не меняется (приходит из worfy); для claude в Terminal-е Project-а — ставится и обновляется в папке каждого Vendor account; у Codex — в каждой CODEX_HOME, hooks одобряются в каждой папке.",
+      "from": "ticket:09",
+      "advice": true,
+      "message": "4a5de7e9-4c4a-4eda-9672-94e6e31d36fb"
+    },
+    {
+      "id": "n08354327",
+      "kind": "idea",
+      "text": "Решение советника: guard Harness закрывает папки Vendor account так же, как ~/.claude и ~/.codex, с теми же открытыми местами memory и plans.",
+      "from": "ticket:09",
+      "advice": true,
+      "message": "0541a82b-24bc-4da4-8254-7890a26c1ff2"
+    },
+    {
+      "id": "n5b76a5c2",
+      "kind": "question",
+      "text": "Q13. Где живут папки аккаунтов: в папке данных worfy или рядом с ~/.claude и ~/.codex?",
+      "from": "ticket:05",
+      "message": "ab1d8bcf-6c44-4d49-baa9-ddccae10b8a3"
+    },
+    {
+      "id": "n4be86b60",
+      "kind": "question",
+      "text": "Q14. Как человек добавляет аккаунт и входит в него; setup-token как запасной путь?",
+      "from": "ticket:05",
+      "message": "e6fc6f09-0b1c-42bf-aad8-15f341665cd7"
+    },
+    {
+      "id": "n1fcf4c0e",
+      "kind": "question",
+      "text": "Q15. Новая папка аккаунта пуста — нет личных CLAUDE.md, settings, skills, plugins, MCP: что в неё переносить?",
+      "from": "ticket:05",
+      "message": "c17a5fc4-1c4c-4d56-9628-d0f35f427fed"
+    },
+    {
+      "id": "n6bcd3229",
+      "kind": "question",
+      "text": "Q16. Какой аккаунт у нового Project-а и у Project-ов, которые уже есть, когда появился второй аккаунт?",
+      "from": "ticket:06",
+      "message": "54c949db-4380-4404-ab9c-bea93b9cf78b"
+    },
+    {
+      "id": "nd9649151",
+      "kind": "question",
+      "text": "Q17. Чьим аккаунтом ходит Assistant — он один на Machine и видит все Project-ы?",
+      "from": "ticket:06",
+      "message": "eeaf6e67-3f2e-4a16-92b7-32cc2351ef97"
+    },
+    {
+      "id": "na34d90de",
+      "kind": "question",
+      "text": "Q18. Ставить ли Session-ам worfy CLAUDE_CODE_DISABLE_ACCOUNT_DIALOG=1?",
+      "from": "ticket:07",
+      "message": "921a8cd5-b485-434a-a34a-5364d3bf8ac0"
+    },
+    {
+      "id": "n969d76ce",
+      "kind": "question",
+      "text": "Q19. Где видна метка аккаунта, когда аккаунтов два и больше?",
+      "from": "ticket:08",
+      "message": "561795ed-eba2-4c5f-b861-6a5ec5d0c8cc"
+    },
+    {
+      "id": "n24f4f89e",
+      "kind": "question",
+      "text": "Q20. Что проверяет spike, на каких версиях SDK, и что ждёт его итога?",
+      "from": "ticket:10",
+      "message": "3f2577d3-8dfd-4ea2-a3c2-ba0a8f1ce263"
+    },
+    {
+      "id": "n7a6a73ce",
+      "kind": "decision",
+      "text": "Первый аккаунт — обычные ~/.claude и ~/.codex, запускаются без CLAUDE_CONFIG_DIR и CODEX_HOME. Новые — ~/.claude-<метка> и ~/.codex-<метка> рядом, не в папке данных worfy (её у dev-сборки и Stable copy две); папку, заведённую самим человеком, можно подключить. Путь worfy передаёт всегда одной строкой — абсолютный, без ~ и / на конце.",
+      "from": "n5b76a5c2",
+      "status": "accepted",
+      "reason": "«13-14 да»",
+      "advice": true,
+      "message": "1aaf52de-1119-4767-a598-e01f178af3da"
+    },
+    {
+      "id": "nff6875f0",
+      "kind": "decision",
+      "text": "Settings → Vendors: список аккаунтов на Vendor-а (метка, email, организация, план, состояние входа); Add account → метка (уникальна на Machine) → папка → Terminal worfy с этой папкой, человек входит сам → worfy показывает email и организацию для подтверждения. Remove папку не удаляет. setup-token — нет.",
+      "from": "n4be86b60",
+      "status": "accepted",
+      "reason": "«13-14 да»",
+      "advice": true,
+      "message": "f7b7d884-e79f-454c-84c1-7f73796899e9"
+    },
+    {
+      "id": "nf35aaa41",
+      "kind": "decision",
+      "text": "Галочка «Copy settings from \"Personal\"» при Add account, включена: CLAUDE.md, settings (без status line), skills, agents, commands, plugins — один раз, без синхронизации. MCP-серверы не копируются: те, что нужны под всеми аккаунтами, становятся Integration-ами. Никогда: вход, transcript-ы, история, memory.",
+      "from": "n1fcf4c0e",
+      "status": "accepted",
+      "reason": "«все да»",
+      "advice": true,
+      "message": "5387193b-d92b-414f-a354-f5ac3268dd76"
+    },
+    {
+      "id": "n5e13a553",
+      "kind": "decision",
+      "text": "Когда у Vendor-а два аккаунта и больше, Add project просит выбрать аккаунт, ничего не выбрано заранее. Со вторым аккаунтом все Project-ы, которые уже есть, явно привязываются к первому — для них ничего не меняется.",
+      "from": "n6bcd3229",
+      "status": "accepted",
+      "reason": "«16 да»",
+      "advice": true,
+      "message": "675f74ce-e44c-428a-87b8-c36a2c1ad3e2"
+    },
+    {
+      "id": "n13b1355b",
+      "kind": "decision",
+      "text": "Assistant ходит аккаунтом из своих настроек (по умолчанию первым) и видит только Project-ы этого аккаунта; его раздел говорит, каких Project-ов он не видит. Проверки First run — на первом аккаунте.",
+      "from": "nd9649151",
+      "status": "accepted",
+      "reason": "«17 да»",
+      "advice": true,
+      "message": "8eb07edc-77b0-4ed5-8ad1-028bb621481d"
+    },
+    {
+      "id": "n2d4ada52",
+      "kind": "decision",
+      "text": "Не ставить: сверка worfy (Q7, Q9) идёт раньше, диалог Claude Code остаётся второй защитой. Если spike покажет, что в SDK диалог вешает Session, worfy ведёт себя как в Q9: останавливает и пишет в Needs you.",
+      "from": "na34d90de",
+      "status": "accepted",
+      "reason": "«18 да»",
+      "advice": true,
+      "message": "bd3123c1-7b59-479a-aad0-5a9cb501d53d"
+    },
+    {
+      "id": "n6ced4ba2",
+      "kind": "decision",
+      "text": "Метка видна в шапке Session (chip «Claude · Work» рядом с моделью), в настройках Project-а и шапке Project panel, строкой на аккаунт в Limits и Health check, в пунктах Needs you об аккаунте. Не на Node-ах Canvas и не в списке Project-ов sidebar.",
+      "from": "n969d76ce",
+      "status": "accepted",
+      "reason": "«19 да»",
+      "advice": true,
+      "message": "c447376d-81e2-4b6d-8d12-954b4445f691"
+    },
+    {
+      "id": "n89f02ee7",
+      "kind": "decision",
+      "text": "Spike вместе с владельцем на двух его аккаунтах, macOS и Windows, на SDK 0.3.337 и 0.3.339: два входа живут сразу; resume в своей папке; смена входа внутри папки (resume и идущая Session); можно ли спросить accountInfo() до первого сообщения; что делает CLAUDE_CODE_DISABLE_ACCOUNT_DIALOG в SDK; Harness во второй папке; Codex — две CODEX_HOME. До итога SDK на 0.3.332; ждут spike-а только Ticket-ы, где Session идёт в папке аккаунта.",
+      "from": "n24f4f89e",
+      "status": "accepted",
+      "reason": "«20 да»",
+      "advice": true,
+      "message": "3988d646-f413-41cb-b091-3ae756847901"
+    },
+    {
+      "id": "ndb6d2f06",
+      "kind": "idea",
+      "text": "Владелец: «стоит разработать поддержку нескольких логинов в один и тот же сервис одновременных, что бы например одна сессия под одним аккаунтом имела одновременно две условных Jira или Slack аккаунта».",
+      "from": "n1fcf4c0e",
+      "advice": false,
+      "message": "73955cf0-7c9a-4c4b-9c28-22ba119ae698"
+    },
+    {
+      "id": "nc7976ffd",
+      "kind": "idea",
+      "text": "Владелец: «нужны еще и привязки MCP к клод аккаунтам, что бы была возможность например работать над одним проектом, переключая аккаунты, при этом не релогая MCP, настройка должна быть гибкой как под проект, так и глобально».",
+      "from": "n1fcf4c0e",
+      "advice": false,
+      "message": "1a352830-dd45-4af9-bfff-4f052b80e08b"
+    },
+    {
+      "id": "n5585efba",
+      "kind": "idea",
+      "text": "Владелец: «нужна интеграция claude marketplace что бы добавлять коннекторы можно было прямо из worfy».",
+      "from": "n1fcf4c0e",
+      "advice": false,
+      "message": "aabc3862-91f0-4b30-ae04-773276600525"
+    },
+    {
+      "id": "n23073abc",
+      "kind": "decision",
+      "text": "Две Jira в одной Session worfy уже умеет: Integration — один аккаунт сервиса с меткой, вход держит worfy, два аккаунта на одном адресе — два сервера с разными именами (Epic worfy-integrations, 10 из 11 Ticket-ов сделаны, ждёт вашей приёмки). Два Slack — нет: сервер Slack пускает только зарегистрированное приложение Slack, а вы 2026-11-20 отклонили и internal app, и своё приложение worfy; Slack остался за connector-ом claude.ai — по одному на аккаунт claude.ai.",
+      "from": "ndb6d2f06",
+      "status": "accepted",
+      "reason": "«все да»",
+      "source": "docs/adr/0111-integrations-mcp-servers-worfy-runs.md, решение п. 1 и п. 6, Considered Options («Slack с internal app пользователя… Отвергнуто владельцем»); epic-status worfy-integrations: 10/11, Ticket 11 — приёмка владельцем",
+      "advice": true,
+      "message": "3d65c868-9ac8-465b-906b-a3f5205b9120"
+    },
+    {
+      "id": "n3b7e280b",
+      "kind": "idea",
+      "text": "Решение советника: первый аккаунт — папка из env login shell (CLAUDE_CONFIG_DIR, если задан), иначе ~/.claude без переменной; worfy передаёт её той же строкой. Для Codex то же с CODEX_HOME (сейчас Codex получает env самого worfy).",
+      "from": "ticket:05",
+      "advice": true,
+      "message": "35f37699-a531-4e59-a568-5410fe78ed07"
+    },
+    {
+      "id": "nafb1df2d",
+      "kind": "idea",
+      "text": "Решение советника: список Vendor account — в папке данных worfy (id, Vendor, метка, путь той же строкой, email и организация или workspace); у Session — id аккаунта и отпечаток входа (хэш email и организации), не сам email.",
+      "from": "ticket:07",
+      "advice": true,
+      "message": "4329765c-546b-4663-b7af-fc5d443c8678"
+    },
+    {
+      "id": "ne6236ac9",
+      "kind": "idea",
+      "text": "Решение советника: при добавлении второго аккаунта worfy просит назвать и первый (по умолчанию «Default»).",
+      "from": "ticket:05",
+      "advice": true,
+      "message": "edb8621e-232e-4360-9c67-b654eb4196b3"
+    },
+    {
+      "id": "n68df1d2d",
+      "kind": "idea",
+      "text": "Решение советника: Linked machine с Full access меняет аккаунт Project-а, выбирая из аккаунтов Machine Project-а; добавить, удалить аккаунт и войти — только на самой Machine (каналы local, как integrations.add).",
+      "from": "ticket:07",
+      "advice": true,
+      "message": "9d67967f-8e43-45f1-a58c-6856436b9a8a"
+    },
+    {
+      "id": "ne8622930",
+      "kind": "idea",
+      "text": "Решение советника: смена аккаунта во время Autopilot run предлагает сначала остановить run.",
+      "from": "ticket:07",
+      "advice": true,
+      "message": "8ee782e2-d56e-404e-a814-91503c8b9a91"
+    },
+    {
+      "id": "n5c43f7c0",
+      "kind": "idea",
+      "text": "Решение советника: кнопка Add account появляется в той же Wave, где Session-ы начинают идти в папке аккаунта; до этого на main и Stable нельзя завести аккаунт, который ни на что не влияет.",
+      "from": "ticket:10",
+      "advice": true,
+      "message": "77d924c9-4273-4350-a2ce-49e23bd78838"
+    },
+    {
+      "id": "na84c3626",
+      "kind": "idea",
+      "text": "Решение советника: ADR «аккаунт на Project, записан у Session, сверка перед resume», дополняющий ADR-0095; пишет Ticket записи аккаунта у Session.",
+      "from": "ticket:07",
+      "advice": true,
+      "message": "016fcc9d-7bc5-431d-880f-95eedf295eaa"
+    },
+    {
+      "id": "n38df0283",
+      "kind": "question",
+      "text": "Q21. На каких seam-ах проверять Epic test-ами?",
+      "from": null,
+      "message": "89fa6d15-6875-406d-aa25-550d69814aaf"
+    },
+    {
+      "id": "n1ad64a16",
+      "kind": "decision",
+      "text": "Четыре seam-а: 1) старт Session — contract test с fake Agent SDK и fake app-server Codex (env папки, первый аккаунт без переменной, отказ resume, несовпадение входа — ни одного сообщения); 2) список папок — contract test с двумя fixture-папками; 3) Limits по аккаунту — contract test; 4) интерфейс — e2e (Settings → Vendors, Add project, chip, смена). Плюс spike и ручная проверка владельца на macOS и Windows.",
+      "from": "n38df0283",
+      "status": "accepted",
+      "reason": "«21 да»",
+      "advice": true,
+      "message": "ffaf1f86-c023-4b4b-8163-95629a81b9b5"
+    },
+    {
+      "id": "n0c4a9fa3",
+      "kind": "question",
+      "text": "Q22. Где держать вход в MCP, чтобы он пережил смену аккаунта Project-а?",
+      "from": "ticket:13",
+      "message": "2ca023e9-8d66-41e4-a911-27fb812342ed"
+    },
+    {
+      "id": "nfa0060ec",
+      "kind": "question",
+      "text": "Q23. Как Integration привязывается к аккаунтам и включается на Project и глобально?",
+      "from": "ticket:13",
+      "message": "b9dce755-b846-4d7e-9649-3839f178a295"
+    },
+    {
+      "id": "nd32d4f0d",
+      "kind": "question",
+      "text": "Q24. Два Slack в одной Session?",
+      "from": "ticket:13",
+      "message": "36f1231d-9aee-426a-910b-b92a98f14f97"
+    },
+    {
+      "id": "n0333dbe9",
+      "kind": "question",
+      "text": "Q25. Codex: OAuth-входы MCP на macOS общие для всех папок CODEX_HOME — разделять?",
+      "from": "ticket:13",
+      "message": "7dc4854c-dbfc-4bca-82af-ccf11b09c629"
+    },
+    {
+      "id": "na9874669",
+      "kind": "question",
+      "text": "Q27. MCP-часть — в Epic-е worfy-accounts или отдельным Epic-ом?",
+      "from": "ticket:13",
+      "message": "2d01c628-016d-4dcf-9ed6-2ca10e0c8d63"
+    },
+    {
+      "id": "n355fa761",
+      "kind": "decision",
+      "text": "Вход, который должен пережить смену аккаунта, держит worfy — это Integration. Серверы Claude Code (scope user, local, plugin-ы) и connector-ы claude.ai остаются у аккаунта: при смене приходит набор нового. Когда Project меняет аккаунт и пользовался серверами старой папки, worfy называет их и предлагает «Add as integration» для каждого — один вход в worfy, дальше переживает любую смену.",
+      "from": "n0c4a9fa3",
+      "status": "accepted",
+      "reason": "«все да»",
+      "advice": true,
+      "message": "bdc17781-b028-4827-b656-0398ac90f8eb"
+    },
+    {
+      "id": "nf1d81db5",
+      "kind": "decision",
+      "text": "У Integration две новые настройки. «Accounts»: All (по умолчанию) или список Vendor account — под другими аккаунтами она выключена, даже если включена в Project-е. «On in»: выбранные Project-ы (как сейчас) или все Project-ы Machine; Project может выключить её у себя.",
+      "from": "nfa0060ec",
+      "status": "accepted",
+      "reason": "«все да»",
+      "advice": true,
+      "message": "037f9ffb-859b-4bda-bcf4-f174c0e1c5d2"
+    },
+    {
+      "id": "n3ce4b48a",
+      "kind": "decision",
+      "text": "Разделять: в папках, которые создаёт worfy, mcp_oauth_credentials_store = \"file\"; для первой и подключённых папок — non-critical строка Health check с Fix. Общий вход и есть переход между аккаунтами; вход, который нужен везде, — Integration.",
+      "from": "n0333dbe9",
+      "status": "accepted",
+      "reason": "«все да»",
+      "advice": true,
+      "message": "db745869-6c29-4468-92fc-32522520efa4"
+    },
+    {
+      "id": "n51fdf4fb",
+      "kind": "decision",
+      "text": "Отдельный Epic worfy-mcp-accounts после worfy-accounts и после приёмки worfy-integrations: «Add as integration» при смене аккаунта, настройки Accounts и On in у Integration, коннекторы из каталога. В worfy-accounts остаётся то, без чего аккаунты работают неправильно: MCP inventory и проверка connector-ов по аккаунту Project-а, имена серверов Integration по набору этого аккаунта, Codex file store.",
+      "from": "na9874669",
+      "status": "accepted",
+      "reason": "«все да»",
+      "advice": true,
+      "message": "57d71e69-42e3-4b03-bb5f-5d072924ff0e"
+    },
+    {
+      "id": "n1cc3631f",
+      "kind": "question",
+      "text": "Q28. Что значит «Claude marketplace» для worfy и что делает Add?",
+      "from": "ticket:14",
+      "message": "8b9617f7-4f7a-4884-b9df-cdaf57ead0b3"
+    },
+    {
+      "id": "nfcee2d44",
+      "kind": "question",
+      "text": "Q29. Официальный MCP Registry (60 тыс. серверов с адресом, без отбора) — показывать в worfy?",
+      "from": "ticket:14",
+      "message": "7d3fa77a-1434-444a-9d5f-b490d61283bd"
+    },
+    {
+      "id": "n99638ef0",
+      "kind": "decision",
+      "text": "В Add integration — поиск по каталогу: проверенный список worfy плюс строки официального marketplace plugin-ов Claude Code (anthropics/claude-plugins-official, около 107 серверов с постоянным https-адресом), закреплённые на commit-е и обновляемые с релизами worfy; Add создаёт Integration. Для сервисов, которые есть только connector-ом claude.ai (Slack), — действие «Add to claude.ai»: install link или claude mcp add --web под аккаунтом Project-а, человек заканчивает в браузере.",
+      "from": "n1cc3631f",
+      "status": "accepted",
+      "reason": "«все да»",
+      "advice": true,
+      "message": "8e8922d5-83ab-4a8a-af47-02fba5e7f3ba"
+    },
+    {
+      "id": "nd66193f8",
+      "kind": "decision",
+      "text": "Не в первой версии: Registry в preview, его docs говорят «not intended to be directly consumed by host applications», записи никто не проверяет, принадлежность адреса не проверяется. Любой адрес и сейчас добавляется через Custom server.",
+      "from": "nfcee2d44",
+      "status": "accepted",
+      "reason": "«все да»",
+      "advice": true,
+      "message": "8debca47-a274-4c73-8c3a-9e2d6a9c5f10"
+    },
+    {
+      "id": "na75484ba",
+      "kind": "idea",
+      "text": "Решение советника (worfy-mcp-accounts): «Accounts» задаётся по Vendor-у — строка Claude и строка Codex, в каждой All или список аккаунтов этого Vendor-а; «Accounts» сильнее «On in» и включения в Project-е, строка в Project-е говорит причину.",
+      "from": "ticket:13",
+      "advice": true,
+      "message": "4095c220-770c-45a8-96ff-613a4317b735"
+    },
+    {
+      "id": "nf1d32ca6",
+      "kind": "idea",
+      "text": "Решение советника (worfy-mcp-accounts): Autopilot не меняется — Integration только с галочкой Autopilot в этом Project-е; «On in: all» её не ставит. Диалог смены аккаунта называет и серверы старой папки с «Add as integration», и Integration-ы, которые выключатся.",
+      "from": "ticket:13",
+      "advice": true,
+      "message": "9e036fb2-93c9-470d-8303-a23b1da878ef"
+    },
+    {
+      "id": "n9404b2ca",
+      "kind": "idea",
+      "text": "Решение советника (worfy-connector-catalogue): каталог — данные в коде; строки claude-plugins-official (Apache-2.0, проверено 2026-12-08) достаёт скрипт на закреплённом commit-е, обновление — PR с ревью; шаблоны, stdio и чужой OAuth client ID пропускаются; источник «from Claude plugins» виден; атрибуция в файле сторонних лицензий.",
+      "from": "ticket:14",
+      "advice": true,
+      "message": "6a19007b-94fc-4719-8fcd-3880bb2466a7"
+    },
+    {
+      "id": "nc566534a",
+      "kind": "decision",
+      "text": "Решение советника (worfy-mcp-accounts): «Add to claude.ai» — только ссылкой (страница connector-а или install link), у строк «claude.ai only» (Slack) и ссылкой «Browse Claude Marketplace»; подсказка называет аккаунт Project-а; claude mcp add --web не используем, пока SDK на 0.3.332; в Project-ах на Codex кнопки нет.",
+      "from": "ticket:14",
+      "status": "rejected",
+      "reason": "«все да» — ответ на Q35: принято возражение 3 критика, `claude mcp add --web` — основной путь «Add to claude.ai»",
+      "advice": true,
+      "message": "f63560f5-d30b-47b9-9657-3eb53d5dc0c2"
+    },
+    {
+      "id": "na84353cd",
+      "kind": "decision",
+      "text": "Критик (worfy-mcp-accounts, 1): каталог коннекторов ничего не берёт от Vendor account, а ждёт весь Epic worfy-accounts со spike-ом. Вынести его в отдельный Epic worfy-connector-catalogue, который стартует после приёмки worfy-integrations.",
+      "from": "ticket:14",
+      "status": "accepted",
+      "reason": "«все да»",
+      "source": "docs/product/critic/worfy-mcp-accounts-2026-12-08.md, возражение 1",
+      "advice": false,
+      "message": "085f704f-3f81-480d-9426-bc5562ad8a55"
+    },
+    {
+      "id": "n7735c9b0",
+      "kind": "decision",
+      "text": "Критик (worfy-mcp-accounts, 2): диалог смены аккаунта опирается на «серверы, которыми пользовались Session-ы Project-а», а worfy такого не хранит — MCP inventory живёт в памяти и знает настроенные серверы, а не использованные; serviceOfServer узнаёт сервис по подстроке и только при одном совпадении — со 107 новыми строками чаще будет Custom server.",
+      "from": "ticket:13",
+      "status": "accepted",
+      "reason": "«все да»",
+      "source": "docs/product/critic/worfy-mcp-accounts-2026-12-08.md, возражение 2",
+      "advice": false,
+      "message": "71ce54cd-ff38-4fc4-a2dd-f451feeff2a6"
+    },
+    {
+      "id": "nb0c1ab6e",
+      "kind": "decision",
+      "text": "Критик (worfy-mcp-accounts, 3): claude mcp add --web отброшен по неверной причине — SDK 0.3.332 несёт Claude Code 2.1.332, а минимум 2.1.330 (Pro, Max) и 2.1.332 (Team, Enterprise); --web идёт в папке аккаунта Project-а и снимает риск «connector попал не в тот аккаунт claude.ai».",
+      "from": "ticket:14",
+      "status": "accepted",
+      "reason": "«все да»",
+      "source": "docs/product/critic/worfy-mcp-accounts-2026-12-08.md, возражение 3",
+      "advice": false,
+      "message": "2b7c24df-de97-447b-83af-7086861e197b"
+    },
+    {
+      "id": "nf891dfbf",
+      "kind": "decision",
+      "text": "Критик (worfy-accounts, 1): в черновой нарезке не хватает строк Blocked by — Wave-ы, которые to-tickets посчитает по ним, разойдутся с задуманными; Ticket 7 (Session-ы в папке аккаунта) может выйти раньше Ticket-а 2 (читатели всех папок) и повторить потерю данных Orchestrator-а и Masking. Нужно: 4, 6, 9 — Blocked by 3; 5 — 3, 4; 7 — 1, 2, 3, 5; 10 — 5, 7.",
+      "from": "ticket:10",
+      "status": "accepted",
+      "reason": "«все да»",
+      "source": "docs/product/critic/worfy-accounts-2026-12-08.md, возражение 1",
+      "advice": false,
+      "message": "343de390-7213-452e-aa95-1c34a7010382"
+    },
+    {
+      "id": "n357738f9",
+      "kind": "decision",
+      "text": "Критик (worfy-accounts, 2): Ticket 2 зависит от Ticket-а бага с CLAUDE_CONFIG_DIR в shell, которого ещё нет, а строку «Blocked by: Ticket бага…» инструменты не читают; claudeHome() вызывается примерно в 110 местах 60 файлов — если баг починят «одной папкой из env», Ticket 2 перепишет те же файлы второй раз. Завести Ticket бага сейчас, с объёмом «один модуль отдаёт список папок», а Ticket 2 держать blocked с его номером.",
+      "from": "ticket:09",
+      "status": "accepted",
+      "reason": "«все да»",
+      "source": "docs/product/critic/worfy-accounts-2026-12-08.md, возражение 2",
+      "advice": false,
+      "message": "34531492-3b8a-49eb-9d72-575138b84555"
+    },
+    {
+      "id": "n0b1d39b6",
+      "kind": "decision",
+      "text": "Критик (worfy-accounts, 3): Ticket 3 держит модель под всем интерфейсом Settings, и четыре Ticket-а ждут его целиком. Разрезать: 3a — модель, хранение, отпечаток входа, CONTEXT.md (блокирует 4, 5, 6, 9); 3b — Settings → Vendors, Terminal входа, Copy settings, строка Codex (blocked by 3a, блокирует 7).",
+      "from": "ticket:05",
+      "status": "accepted",
+      "reason": "«все да»",
+      "source": "docs/product/critic/worfy-accounts-2026-12-08.md, возражение 3",
+      "advice": false,
+      "message": "9947a208-3668-4a91-84eb-5fe170f3f954"
+    },
+    {
+      "id": "n53bedde6",
+      "kind": "decision",
+      "text": "Починка к возражению 2 критика (worfy-mcp-accounts): диалог смены аккаунта при открытии спрашивает свежий MCP inventory старой папки (Blocked by: Ticket 8 worfy-accounts — inventory под аккаунтом Project-а) и показывает настроенные серверы, а не «использованные»; сервис узнаётся по host-у адреса сервера, а не по подстроке имени.",
+      "from": "n7735c9b0",
+      "status": "accepted",
+      "reason": "«все да»",
+      "advice": true,
+      "message": "81a2a161-8871-4614-bced-776d70601e0f"
+    },
+    {
+      "id": "n73374418",
+      "kind": "decision",
+      "text": "Вход для строки каталога без способа входа (у строк marketplace plugin-ов есть только адрес и транспорт, а CatalogueEntry.auth обязателен): Add сначала пробует OAuth сервера (ответ 401 с metadata, регистрация клиента на лету), не вышло — просит token.",
+      "from": "na84353cd",
+      "status": "accepted",
+      "reason": "«все да»",
+      "advice": true,
+      "message": "c656fbb8-0f24-4d36-bdd0-2f3f676cfae1"
+    },
+    {
+      "id": "n320231c7",
+      "kind": "idea",
+      "text": "Решение советника (worfy-mcp-accounts): зависимость от Ticket-а другого Epic-а — Status: blocked с Blocked reason, где он назван; строку Blocked by инструменты читают только внутри своего Epic-а.",
+      "from": "ticket:13",
+      "advice": true,
+      "message": "422c65c4-525f-4e0a-a1b2-f06ed913551d"
+    }
+  ]
+}
