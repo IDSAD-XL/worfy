@@ -109,3 +109,26 @@ Code: `test/unit/frame-budget.test.ts:207-217` · key lines: 210, 211, 213, 215,
    Ответ: нет: строки частей печатаются по всем `parts`, а `checkedParts` выбирает только то, что идёт судье; для
    report-only части добавляется строка `report-only, not judged`.
    Строки: `test/e2e/frame-budget.spec.ts:640-641`
+
+## 7. Что нашёл review и что осталось
+
+> VERIFIED
+>
+> Review of PR #2790 (worfy-polish/214, part `ticket` of the frame-budget e2e report-only by the owner's decision 2026-12-08), head b4f037551, lens correctness.
+>
+> - `test/e2e/frame-budget.ts:185`: REPORT_ONLY_PARTS is {library, ticket}; `checkedParts` still excludes by exact name, so an unknown part is never report-only. The spec measures exactly canvas, session-view, ticket and library; canvas and session-view are still judged against FRAME_BUDGET 200 ms.
+> - FRAME_BUDGET, judgeFrames, expectations, `test.setTimeout` and every timeout are unchanged; test-timeout-scale is green.
+> - Mutants (each undone): `new Set(['library'])` back — red (2 of 69); `checkedParts` skipping session-view — red.
+> - Tickets 214 and 230 and the code story: no done-item deleted, the 2026-12-07 trace numbers quoted as in 214's «Итог».
+>
+> Commands: vitest frame-budget, frame-trace, test-timeout-scale, ci-scope-e2e exit 0 (150 tests); pnpm typecheck exit 0; story-check exit 0.
+> Not verified: e2e and CI (macos-e2e shows whether the part stops failing the job).
+>
+> Review depth: medium — ticket 214 header
+> Review tokens: 66388
+
+Code: `test/e2e/frame-budget.ts:185-185` · key lines: 185
+
+```ts
+export const REPORT_ONLY_PARTS: ReadonlySet<string> = new Set(['library', 'ticket'])
+```
