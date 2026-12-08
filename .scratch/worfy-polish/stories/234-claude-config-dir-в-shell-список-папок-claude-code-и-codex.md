@@ -13,14 +13,25 @@ Session-ы worfy получают env login shell, и Claude Code пишет и�
 
 ## 2. Список папок из env агента, без дубля
 
-Code: `src/main/storage/vendor-homes.ts:39-53` · key lines: 43, 51, 52
+Code: `src/main/storage/vendor-homes.ts:45-70` · key lines: 49, 54, 60, 69
 
 ```ts
+function folderKey(folder: string, platform: NodeJS.Platform): string {
+  let resolved = rulesOf(platform).resolve(folder)
+  if (platform === process.platform) {
+    try {
+      resolved = realpathSync.native(resolved)
+    } catch {
+      // No such folder yet: compared by its path.
+    }
+  }
+  return platform === 'win32' || platform === 'darwin' ? resolved.toLowerCase() : resolved
+}
+
+/** `base`, then `extra` when it is set and names another folder (folderKey). */
 function withExtra(base: string, extra: string | undefined, platform: NodeJS.Platform): string[] {
   if (extra === undefined || extra === '') return [base]
-  const path = rulesOf(platform)
-  const key = (folder: string): string => (platform === 'win32' ? path.resolve(folder).toLowerCase() : path.resolve(folder))
-  return key(extra) === key(base) ? [base] : [base, extra]
+  return folderKey(extra, platform) === folderKey(base, platform) ? [base] : [base, extra]
 }
 
 /** The folders of Claude Code on the Machine for `input`: `<home>/.claude`, and CLAUDE_CONFIG_DIR of the agent environment. */
@@ -29,13 +40,13 @@ export function claudeHomesOf(input: HomesInput): string[] {
   const platform = input.platform ?? process.platform
   const path = rulesOf(platform)
   if (env.WORFY_CLAUDE_HOME) return [path.resolve(env.WORFY_CLAUDE_HOME)]
-  return withExtra(path.join(input.home ?? homedir(), '.claude'), input.agent.CLAUDE_CONFIG_DIR, platform)
+  return withExtra(path.join(input.home ?? homedir(), '.claude'), variable(input.agent, 'CLAUDE_CONFIG_DIR', platform), platform)
 }
 ```
 
-- Что делает: список — `~/.claude` и `CLAUDE_CONFIG_DIR` из env агента (`input.agent`), строкой, как её дал env. Папка
-  из env, совпадающая с `~/.claude` после resolve (на Windows без учёта регистра), входит один раз. В test-е и e2e
-  (`WORFY_CLAUDE_HOME`) список — одна эта папка.
+- Что делает: список — `~/.claude` и `CLAUDE_CONFIG_DIR` из env агента (`input.agent`; на Windows имя без учёта
+  регистра), строкой, как её дал env. Папка из env, совпадающая с `~/.claude` после resolve и realpath (через ссылку,
+  на macOS и Windows в другом регистре), входит один раз. В test-е и e2e (`WORFY_CLAUDE_HOME`) список — одна эта папка.
 - Почему здесь: Ticket просит новый модуль рядом с `src/main/storage/paths.ts` и путь той же строкой, как его дал env:
   от написания зависит запись входа в Keychain; решение записано в ADR-0124.
 - Без него: каждый читатель снова собирает `~/.claude` сам, и Epic `worfy-accounts` правит те же 60 файлов второй раз.
@@ -96,11 +107,16 @@ function sessionSources(): { claude: ClaudeHomeRegistry; known: Record<VendorId,
 
 ## 5. Очистка Masking ищет историю во всех папках
 
-Code: `src/main/agent/app-registry.ts:99-106` · key lines: 101, 102
+Code: `src/main/agent/app-registry.ts:99-111` · key lines: 101, 103, 106, 107
 
 ```ts
 export async function pruneMaskingTables(store: Pick<MaskingStore, 'pruneWithoutHistory'>, homes?: HistoryHomes): Promise<void> {
   try {
+    if (homes === undefined && !(await homesKnown())) {
+      // A table deleted is not made again: with the folders not all known, a Session's history may lie in one left out.
+      console.warn('[masking] no table pruned: the login shell environment was not read, so the Claude Code and Codex folders are not all known')
+      return
+    }
     const folders = homes ?? { claudeHomes: await claudeHomes(), codexHomes: await codexHomes() }
     await store.pruneWithoutHistory((session) => sessionHistoryLeft(session, folders))
   } catch (error) {
@@ -110,13 +126,75 @@ export async function pruneMaskingTables(store: Pick<MaskingStore, 'pruneWithout
 ```
 
 - Что делает: таблица подстановок Session-а остаётся, если история есть хоть в одной папке Claude Code или Codex.
-  Функция стала async: список ждёт env агента; ошибка оставляет все таблицы до следующего старта.
-- Почему здесь: Ticket называет `pruneMaskingTables` (`app-registry.ts:97`) местом пункта 2 «Что происходит».
-- Без него: таблицы Session-ов второго аккаунта удаляются при каждом старте, и подстановки теряются.
+  Пока env агента запасной (login shell не ответил) и список может быть неполным (`homesKnown()`), не удаляется ни одна
+  таблица. Функция стала async: список ждёт env агента; ошибка оставляет все таблицы до следующего старта.
+- Почему здесь: Ticket называет `pruneMaskingTables` (`app-registry.ts:97`) местом пункта 2 «Что происходит»; правило
+  для запасного env — находка review r1 PR #2809, записано в ADR-0124, п. 4.
+- Без него: таблицы Session-ов второго аккаунта удаляются при старте, и подстановки теряются безвозвратно.
 - Требование: [Что происходит, п. 2](../issues/234-claude-config-dir-в-shell-список-папок-claude-code-и-codex.md#что-происходит)
 - Риски и пробелы test-ов: ветка `catch` test-ом не покрыта.
 
-## 6. Guard: читатель не обходит модуль
+## 6. Orchestrator не стирает Session, пока список неполный
+
+Code: `src/main/agent/app-orchestrators.ts:104-112` · key lines: 108, 109, 110
+
+```ts
+export function claudeTranscriptFacts(claude: ClaudeHomeRegistry): (projectRoot: string, sessionId: string) => Promise<TranscriptFacts | null> {
+  return async (projectRoot, sessionId) => {
+    // A caller of this Machine: a saved Session whose cwd is unknown is still found (RegistryRoot).
+    const path = await claude.transcriptPath({ path: projectRoot, local: true }, sessionId)
+    if (path !== null) return readTranscriptFacts(path)
+    if (!(await homesKnown())) throw new Error('the Claude Code folders of the Machine are not all known: the login shell environment was not read')
+    return null
+  }
+}
+```
+
+- Что делает: transcript сохранённой Session ищется во всех папках списка. Не нашёлся при полном списке — `null`, и
+  Orchestrator забывает Session, как раньше. Не нашёлся при неполном — отказ: Orchestrator идёт по ветке «transcript не
+  прочитан» (`src/main/agent/orchestrator.ts`), сохраняет id и пробует resume.
+- Почему здесь: Ticket называет `orchestrator.ts:738-744` и `app-orchestrators.ts` местом пункта 1 «Что происходит»;
+  правило для запасного env — находка review r1, ADR-0124, п. 4.
+- Без него: при запасном env Orchestrator стирает id своей Session, хотя её transcript лежит в папке, которой нет в
+  списке.
+- Требование: [Что происходит, п. 1](../issues/234-claude-config-dir-в-shell-список-папок-claude-code-и-codex.md#что-происходит)
+- Риски и пробелы test-ов: Claude Code получает тот же запасной env и может отказать в resume; тогда Orchestrator
+  начинает новую Session (`startOver`), как при любом отказе. Этот путь test-ом этого PR не проверен.
+
+## 7. Копия папки: Session читается один раз, из самого нового файла
+
+Code: `src/main/work-track/transcripts.ts:683-700` · key lines: 691, 694, 696, 697
+
+```ts
+export async function olderCopies(listed: readonly { dir: string; names: readonly string[] }[], files: Pick<TranscriptFiles, 'stat'>): Promise<Set<string>> {
+  const copies = new Map<string, string[]>()
+  for (const { dir, names } of listed) {
+    for (const name of names) {
+      const id = SESSION_FILE.exec(name)?.[1]
+      if (id !== undefined) copies.set(id, [...(copies.get(id) ?? []), join(dir, name)])
+    }
+  }
+  const older = new Set<string>()
+  for (const each of copies.values()) {
+    if (each.length < 2) continue
+    const stamps = await Promise.all(each.map((file) => files.stat(file).catch(() => null)))
+    let newest = 0
+    for (const [index, stamp] of stamps.entries()) if ((stamp?.mtimeMs ?? -Infinity) > (stamps[newest]?.mtimeMs ?? -Infinity)) newest = index
+    for (const [index, file] of each.entries()) if (index !== newest) older.add(file)
+  }
+  return older
+}
+```
+
+- Что делает: называет файлы Session-ов, у которых есть более новая копия в другой папке списка; Work track
+  (`readClaude`, `sessionFiles`) и проход по другим Project-ам ledger-а (`otherProjectsUsage`) их пропускают.
+- Почему здесь: правило «новейшая копия» — то же, что в registry (шаг 3); находка review r1, ADR-0124, п. 3.
+- Без него: Session из скопированной папки дважды попадает в Work track, а её ответы без id — дважды в usage.
+- Требование: [Что строить, п. 3](../issues/234-claude-config-dir-в-shell-список-папок-claude-code-и-codex.md#что-строить)
+- Риски и пробелы test-ов: Session, чьи копии лежат в двух папках одного списка под разными папками Project-а
+  (например root и worktree), тоже считается копией; такой случай test-ом не проверен.
+
+## 8. Guard: читатель не обходит модуль
 
 Code: `test/unit/vendor-homes-readers.test.ts:90-102` · key lines: 91, 96, 101
 
@@ -145,14 +223,14 @@ Code: `test/unit/vendor-homes-readers.test.ts:90-102` · key lines: 91, 96, 101
 - Риски и пробелы test-ов: обход, записанный иначе, чем шаблоны test-а (например путь через переменную), guard не
   поймает.
 
-## 7. Что сознательно не меняли
+## 9. Что сознательно не меняли
 
 Настройки аккаунта Claude Code (`user-model.ts`, `status-line-app.ts`, `query.ts`) и `config.toml` Codex
 (`vendors/codex/mcp.ts`) читают одну папку: это Epic `worfy-accounts`. История Codex по-прежнему идёт через один
 app-server env агента; список решает только, есть ли Codex. ADR-0002, 0031, 0035 и 0092 не правлены — их чтение задаёт
 ADR-0124.
 
-## 8. Как проверено
+## 10. Как проверено
 
 - `node scripts/vitest-electron.mjs test/contract/claude-config-dir.test.ts test/unit/vendor-homes.test.ts` — exit 1
   до правки (4 contract test-а красные), exit 0 после.
@@ -160,13 +238,17 @@ ADR-0124.
 - `pnpm typecheck` — exit 0; `pnpm lint` — exit 0.
 - Mutant-ы, каждый красный: `CLAUDE_CONFIG_DIR` не читается; дубль папки; env процесса worfy вместо env агента;
   registry Orchestrator-а на одной `claudeHome()`; Masking проверяет только первую папку.
+- Раунд 2: 9 новых test-ов красные до правки (`test/contract/claude-config-dir.test.ts`, `test/unit/vendor-homes.test.ts`),
+  зелёные после; 16 mutant-ов раунда красные — каждый «только первая папка» (Work track, Flight Recorder, Gate, другие
+  Project-ы, старт индекса, история Codex), старая копия в registry, `homesKnown` всегда `true`, без realpath, регистр
+  на macOS и Windows, копии не пропускаются, слежение индекса, Orchestrator и Masking при неполном списке.
 
 ## Проверить себя
 
 1. Почему список берёт `CLAUDE_CONFIG_DIR` из env агента, а не из env процесса worfy?
    - Ответ: Session-ы пишут туда, куда указывает env login shell, который они получают; процесс worfy, запущенный из
      Finder, этой переменной не видит.
-   - Строки: `src/main/storage/vendor-homes.ts:52`, `src/main/storage/vendor-homes.ts:66`
+   - Строки: `src/main/storage/vendor-homes.ts:69`, `src/main/storage/vendor-homes.ts:83`
 2. Что видит составной registry, когда transcript одной Session лежит в двух папках?
    - Ответ: одну запись истории — самую новую по времени изменения; живая отметка ставится, если Session жива в любой
      папке.

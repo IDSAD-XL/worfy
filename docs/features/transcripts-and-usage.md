@@ -124,8 +124,12 @@ three things for a Project: the live Sessions, the past Sessions and their trans
 same list serves the search, the rule of Resume, the Orchestrator's saved Session, the Masking's prune, Work track, the
 Flight Recorder and the Limits ledger.
 
-The folder is spelled as the environment gives it; one that names `~/.claude` itself is listed once. A test or e2e run sets
-`WORFY_CLAUDE_HOME`: then that folder alone is read, and the shell's folder never reaches a test.
+The folder is spelled as the environment gives it; one that names `~/.claude` itself is listed once — through a link, or
+in another letter case on macOS and Windows. A Session whose transcript lies in two folders (one copied into the other)
+is read once, from its newest file. When the login shell did not answer and the Sessions got the minimal environment,
+the list may miss a folder: then the Masking deletes no table and the Orchestrator keeps its saved Session rather than
+take a missing transcript for gone. A test or e2e run sets `WORFY_CLAUDE_HOME`: then that folder alone is read, and the
+shell's folder never reaches a test.
 
 **A live Session** is an entry in Claude Code's registry of Sessions whose process runs and whose start time matches, so a reused
 process id does not count. Its status is idle, busy or unknown. A Session started outside worfy gets a read-only Node when it starts, placed

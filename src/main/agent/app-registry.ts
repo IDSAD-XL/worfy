@@ -24,7 +24,7 @@ import { projectForCwd } from '../mcp/canvas-server'
 import { projectMaskingSettings, writeProjectWords } from '../projects/settings'
 import { projectStore } from '../projects/store'
 import { dataRoot } from '../storage/paths'
-import { claudeHomes, codexHomes } from '../storage/vendor-homes'
+import { claudeHomes, codexHomes, homesKnown } from '../storage/vendor-homes'
 import { vendorDriver } from '../vendors/registry'
 import { makeGuardLogFolder } from './guard-log'
 import { LiveSessions } from './live-sessions'
@@ -100,6 +100,11 @@ export function appSessionMasking(): SessionMasking {
  */
 export async function pruneMaskingTables(store: Pick<MaskingStore, 'pruneWithoutHistory'>, homes?: HistoryHomes): Promise<void> {
   try {
+    if (homes === undefined && !(await homesKnown())) {
+      // A table deleted is not made again: with the folders not all known, a Session's history may lie in one left out.
+      console.warn('[masking] no table pruned: the login shell environment was not read, so the Claude Code and Codex folders are not all known')
+      return
+    }
     const folders = homes ?? { claudeHomes: await claudeHomes(), codexHomes: await codexHomes() }
     await store.pruneWithoutHistory((session) => sessionHistoryLeft(session, folders))
   } catch (error) {

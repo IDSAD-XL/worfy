@@ -675,6 +675,30 @@ function ownFolders(names: readonly string[], root: string): string[] {
   return names.filter((name) => name === own || name.startsWith(`${own}-`))
 }
 
+/**
+ * The transcript files of `listed` to pass over: a Session whose transcript lies in more than one of the folders (a
+ * Claude Code folder copied into another, worfy-polish ticket 234) is read once, from its newest file, as the registry
+ * lists it (src/main/claude-home/registry.ts).
+ */
+export async function olderCopies(listed: readonly { dir: string; names: readonly string[] }[], files: Pick<TranscriptFiles, 'stat'>): Promise<Set<string>> {
+  const copies = new Map<string, string[]>()
+  for (const { dir, names } of listed) {
+    for (const name of names) {
+      const id = SESSION_FILE.exec(name)?.[1]
+      if (id !== undefined) copies.set(id, [...(copies.get(id) ?? []), join(dir, name)])
+    }
+  }
+  const older = new Set<string>()
+  for (const each of copies.values()) {
+    if (each.length < 2) continue
+    const stamps = await Promise.all(each.map((file) => files.stat(file).catch(() => null)))
+    let newest = 0
+    for (const [index, stamp] of stamps.entries()) if ((stamp?.mtimeMs ?? -Infinity) > (stamps[newest]?.mtimeMs ?? -Infinity)) newest = index
+    for (const [index, file] of each.entries()) if (index !== newest) older.add(file)
+  }
+  return older
+}
+
 /** The Claude Code Sessions of the Project. */
 async function readClaude(input: ProjectTranscriptsInput, files: TranscriptFiles, homes: readonly string[], platform: NodeJS.Platform, canvas: ReadonlyMap<string, CanvasSession>): Promise<Read> {
   const bounds = periodBounds(input.period)
@@ -691,12 +715,18 @@ async function readClaude(input: ProjectTranscriptsInput, files: TranscriptFiles
   // The oldest record of the Project the files still hold: a file last written before the period began before it.
   let oldest = Infinity
   const read: Read = { facts: [], sessions: [], gaps: [], usage: [] }
+  const listed: { dir: string; names: string[] }[] = []
   for (const dir of dirs) {
     const names = await files.list(dir)
     files.prune(dir, new Set(names))
+    listed.push({ dir, names })
+  }
+  const older = await olderCopies(listed, files)
+  for (const { dir, names } of listed) {
     const sessions = names.flatMap((name) => {
       const id = SESSION_FILE.exec(name)?.[1]
-      return id === undefined ? [] : [{ id, name, file: join(dir, name) }]
+      const file = join(dir, name)
+      return id === undefined || older.has(file) ? [] : [{ id, name, file }]
     })
     const found = await inParallel(sessions, READ_AT_ONCE, async ({ id, name, file }) => {
       const stamp = await files.stat(file)
@@ -766,11 +796,15 @@ export async function sessionFiles(root: string, sessions: readonly string[], fi
     const projects = join(home, 'projects')
     dirs.push(...ownFolders(await files.list(projects), root).sort().map((name) => join(projects, name)))
   }
-  for (const dir of dirs) {
-    for (const name of await files.list(dir)) {
+  const listed: { dir: string; names: string[] }[] = []
+  for (const dir of dirs) listed.push({ dir, names: await files.list(dir) })
+  // The file claudePart reads of a Session with copies in two folders: the newest.
+  const older = await olderCopies(listed, files)
+  for (const { dir, names } of listed) {
+    for (const name of names) {
       const id = SESSION_FILE.exec(name)?.[1]
-      if (id === undefined || !wanted.has(id)) continue
       const file = join(dir, name)
+      if (id === undefined || !wanted.has(id) || older.has(file)) continue
       const stamp = await files.stat(file)
       if (stamp === null) continue
       const { cwd }: SessionParse = await files.grow(dir, name, stamp, sessionGrowing(id, { keep: files.saves === true }))

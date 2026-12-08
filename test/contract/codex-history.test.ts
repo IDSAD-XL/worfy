@@ -60,6 +60,8 @@ interface FakeOptions {
   silent?: boolean
   /** The time limit every request of the history part actually waits; the one it asks for by default. */
   askTimeoutMs?: number
+  /** A Codex folder listed before the home folder (worfy-polish ticket 234): the Machine lists ~/.codex first. */
+  before?: string
 }
 
 /**
@@ -98,7 +100,7 @@ function fake(script: string, options: FakeOptions = {}) {
     }
   }
   const sent = (): Record<string, unknown>[] => readFileSync(log, 'utf8').trim().split('\n').map((line) => JSON.parse(line) as Record<string, unknown>)
-  return { history: codexHistoryPart({ start, codexHomes: async () => [codexHome] }), sent, started, timeouts, cwd, codexHome }
+  return { history: codexHistoryPart({ start, codexHomes: async () => (options.before === undefined ? [codexHome] : [options.before, codexHome]) }), sent, started, timeouts, cwd, codexHome }
 }
 
 const exited = (child: ChildProcess): Promise<void> => (hasExited(child) ? Promise.resolve() : new Promise((resolve) => child.once('exit', () => resolve())))
@@ -149,6 +151,13 @@ describe('the past Sessions of a Project folder (thread/list)', () => {
     expect(await at.history.list('/fake/project')).toEqual([])
     await expect(at.history.read('thr_worfy_1', '/fake/project')).rejects.toThrow(/no home folder/)
     expect(at.started).toEqual([])
+  })
+
+  it('a Codex folder that exists after one that does not is enough: the threads are listed (worfy-polish ticket 234)', async () => {
+    const at = fake('threads', { before: join(tempRoot(), 'no-codex-home') })
+    expect((await at.history.list('/fake/project')).map((session) => session.id)).toEqual(['thr_worfy_1', 'thr_cli_1', 'thr_exec_1'])
+    expect(at.started).toHaveLength(1)
+    await exited(at.started[0] as ChildProcess)
   })
 
   it('a list Codex refuses rejects, and its process is closed', async () => {

@@ -169,6 +169,27 @@ registry Orchestrator-а снова на одной `claudeHome()`; Masking пр
 список папок; опция `codexHome` стала `codexHomes`; `IndexStart.home` заменён на `homes` (старая форма оставлена для
 test-ов); `SessionChanges` следит за папкой `projects` каждой папки списка.
 
+**Раунд 2 (review r1, REJECTED).**
+- Неполный список: пока env агента запасной (login shell не ответил), `homesKnown()` (`src/main/storage/vendor-homes.ts`)
+  отвечает `false`. Очистка Masking тогда не удаляет таблиц и пишет `console.warn` без пути; чтение transcript-а
+  Orchestrator-а (`claudeTranscriptFacts`, `src/main/agent/app-orchestrators.ts`) отказывает, и Orchestrator сохраняет
+  id Session, а не стирает его.
+- Одна папка в разных написаниях: сравнение по realpath, когда папка есть, и без регистра на macOS и Windows; на Windows
+  имя переменной env читается без регистра (`getVar`).
+- Копия папки: Session из двух папок читается один раз, из самого нового файла — Work track (`readClaude`,
+  `sessionFiles`) и проход по другим Project-ам (`otherProjectsUsage`), через `olderCopies`
+  (`src/main/work-track/transcripts.ts`).
+- Индекс usage (`src/main/usage/transcript-index/index.ts`) следит за каждой папкой отдельно: папка без `projects/` не
+  останавливает слежение остальных и перечитывается на каждом вопросе.
+- Test-ы раунда: в `test/contract/claude-config-dir.test.ts` — вторая папка для Work track, Flight Recorder, других
+  Project-ов, индекса; новая копия Session в registry; копия папки; слежение индекса; запасной env. Ещё
+  `test/unit/vendor-homes.test.ts` (регистр, ссылка, имя переменной на Windows), `test/unit/gate-state.test.ts`
+  (вторая папка Gate) и `test/contract/codex-history.test.ts` (вторая папка Codex). До правки красные 9 test-ов.
+  16 mutant-ов раунда красные: каждый «только первая папка» (Work track, Flight Recorder, Gate, другие Project-ы, старт
+  индекса, история Codex), старая копия побеждает в registry, `homesKnown` всегда `true`, имя переменной с регистром,
+  без realpath, регистр на macOS, копии не пропускаются, папка без слежения не перечитывается, отказ одной папки
+  останавливает все слежения, Orchestrator стирает id при неполном списке, Masking чистит при неполном списке.
+
 **Shortcut-ы.** Registry следит за папками списка на момент старта слежения (`shortcut:` в
 `src/main/claude-home/registry.ts`). История Codex читает thread-ы через один app-server env агента; список решает только
 присутствие Codex. Первое чтение списка ждёт снятия env login shell (timeout 10 s).
