@@ -1,7 +1,8 @@
 # 01: Spike — компонент редактора и просмотр PDF
 
 Type: task
-Status: claimed 2026-12-08T21:21Z
+Status: done 2026-12-08T21:54Z
+PR: #2804
 Branch: worfy-epic-overview/01
 Blocked by: —
 Source: [spec.md](../spec.md), «Ticket-ы», 1; «Решение», 4 (PDF) и 5 (правка по разделам); «Решения по реализации»
@@ -50,11 +51,15 @@ Spike без постоянных test-ов: замеры bundle и провер
 
 - [ ] В «Итог» — таблица кандидатов редактора по критериям «Что строить», 1, с приростом bundle в КБ и выбор.
   - evidence: commit pass · worfy-epic-overview/01: spike result — CodeMirror 6 editor, PDF inside without plugins · - - · 49d35809e07cf075906dc99b2ad2cc9fb370f77d
+  - evidence: review pass · PR #2804 · - - · 7d04ba134a9ec4711ad13170f665ef7dec9ea93b
 - [ ] В «Итог» — ответ про PDF на macOS и Windows: внутри (какие права) или снаружи, с причиной.
   - evidence: commit pass · worfy-epic-overview/01: spike result — CodeMirror 6 editor, PDF inside without plugins · - - · 49d35809e07cf075906dc99b2ad2cc9fb370f77d
+  - evidence: review pass · PR #2804 · - - · 7d04ba134a9ec4711ad13170f665ef7dec9ea93b
 - [ ] Ветка spike-а не добавляет зависимость в `main`: PR несёт только «Итог».
   - evidence: commit pass · worfy-epic-overview/01: spike result — CodeMirror 6 editor, PDF inside without plugins · - - · 49d35809e07cf075906dc99b2ad2cc9fb370f77d
+  - evidence: review pass · PR #2804 · - - · 7d04ba134a9ec4711ad13170f665ef7dec9ea93b
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0; `ci-ok` зелёный на head PR.
+  - evidence: ci-check pass · https://github.com/IDSAD-XL/worfy/actions/runs/48166844742/job/147837964958 · ci - · 7d04ba134a9ec4711ad13170f665ef7dec9ea93b
 
 ## Итог
 
