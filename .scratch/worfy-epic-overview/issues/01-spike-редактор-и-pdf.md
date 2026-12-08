@@ -49,8 +49,11 @@ Spike без постоянных test-ов: замеры bundle и провер
 ## Готово, когда
 
 - [ ] В «Итог» — таблица кандидатов редактора по критериям «Что строить», 1, с приростом bundle в КБ и выбор.
+  - evidence: commit pass · worfy-epic-overview/01: spike result — CodeMirror 6 editor, PDF inside without plugins · - - · 49d35809e07cf075906dc99b2ad2cc9fb370f77d
 - [ ] В «Итог» — ответ про PDF на macOS и Windows: внутри (какие права) или снаружи, с причиной.
+  - evidence: commit pass · worfy-epic-overview/01: spike result — CodeMirror 6 editor, PDF inside without plugins · - - · 49d35809e07cf075906dc99b2ad2cc9fb370f77d
 - [ ] Ветка spike-а не добавляет зависимость в `main`: PR несёт только «Итог».
+  - evidence: commit pass · worfy-epic-overview/01: spike result — CodeMirror 6 editor, PDF inside without plugins · - - · 49d35809e07cf075906dc99b2ad2cc9fb370f77d
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0; `ci-ok` зелёный на head PR.
 
 ## Итог
