@@ -223,3 +223,16 @@ async function appSignals(): Promise<WorkTrackSignals> {
 3. Почему Week Project-а с потоком Codex не получает push каждые 5 с, хотя gap archived-потоков кончается на `now`?
    Ответ: `workOf` заменяет конец gap-а, равный одному из `now` чтения, на «now», и такие виды совпадают.
    Строки: `src/main/work-track/service.ts:201-204`
+
+## 10. Что нашёл review и что осталось
+
+> VERIFIED
+>
+> Round 2 (head 3cc9b51b4, rebased on main; main changed none of this branch's files), checked by the orchestrator with git range-diff against 959e29f14: the two reviewed commits carry over unchanged; cbb181351 is the fix, 6c867345b and 3cc9b51b4 the result, story and evidence.
+> - The med of r1 is fixed: `src/main/work-track/service.ts` compares views through `workOf`, which maps a gap whose end is one of the reads' own `now` values (Codex archived threads, a failed source, git not starting, a slow read started earlier) to the end "now"; the decision to push is `isDeepStrictEqual` on that, so a gap running up to now no longer makes every recompute a change. Four new contract tests (Codex gap, failed source, kept git status, slow read) were red first.
+> - The r1 low on the story's «Риски» line is fixed (a running Session keeps end null).
+> - The r1 optional low is taken: a followed period that has ended is let go at its next signal (`holdsNow` in recompute), with a test red first.
+> - Implementer's runs: 13 test files of the touched modules incl. work-track-github, -ticket-status, -transcripts (182 tests) exit 0 before and after the rebase; pnpm typecheck 0; pnpm lint 0; story-check 0 on the new head; evidence-check --changed 0. Mutants, 4 red: no end replacement in workOf; the slow read's now missing; the Ticket status read's now missing; an ended Day still followed.
+>
+> Review depth: medium — the ticket's review depth; round 2 checked on the delta by the orchestrator
+> Review tokens: not measured

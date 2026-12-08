@@ -1,7 +1,8 @@
 # 09: Live Work track — service шлёт обновления
 
 Type: task
-Status: claimed 2026-12-08T21:35Z
+Status: done 2026-12-08T22:32Z
+PR: #2806
 Blocked by: —
 Source: [spec.md](../spec.md), «Ticket-ы», 9; «Решение», 8; «Решено советником» («Live Work track»); «Решения по
 реализации» («Work track»); «Решения по test-ам», Contract; решение владельца «Добавляем лайв режим в work track»;
@@ -48,7 +49,9 @@ Source: [spec.md](../spec.md), «Ticket-ы», 9; «Решение», 8; «Реш
 - [ ] Contract test-ы service Work track из «Test-ы» зелёные.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/work-track-service.test.ts test/contract/work-track-github.test.ts test/contract/work-track-ticket-status.test.ts test/contract/work-track-transcripts.test.ts test/unit/link-access.test.ts` exit 0 · mac - · f19446a86ce787c712e352dcc960c4aa28a7c429
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/work-track-service.test.ts test/contract/work-track-github.test.ts test/contract/work-track-ticket-status.test.ts test/contract/work-track-transcripts.test.ts test/unit/link-access.test.ts` exit 0 · mac - · cbb181351
+  - evidence: review pass · PR #2806 · - - · 3cc9b51b42a3ff8ab6eb670efffc4d8da9e646e2
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0; `ci-ok` зелёный на head PR.
+  - evidence: ci-check pass · https://github.com/IDSAD-XL/worfy/actions/runs/48171829092/job/147866622152 · ci - · 3cc9b51b42a3ff8ab6eb670efffc4d8da9e646e2
 
 ## Итог
 
