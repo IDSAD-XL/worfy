@@ -2,7 +2,7 @@
 
 Type: bug
 Status: claimed 2026-12-08T19:22Z
-PR: #2763
+PR: #2790
 Branch: worfy-polish/214-report-only
 Blocked by: —
 Source: Orchestrator 2026-12-05, красный `main` дважды. Push run 47511646109 на 1b2b736dc и push run 47531026889 на
