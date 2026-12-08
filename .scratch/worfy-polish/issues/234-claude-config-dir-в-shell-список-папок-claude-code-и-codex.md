@@ -105,9 +105,12 @@ Source: [заметка для Orchestrator-а](../../../docs/product/project-ac
 
 - [ ] Contract test с fixture-папкой в `CLAUDE_CONFIG_DIR` env агента воспроизводит пункты 1–3 «Что происходит»: красный
       до правки, зелёный после.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/claude-config-dir.test.ts` exit 0 (exit 1 with 4 red before the fix) · mac - · 9b5b7a5f53ccf655676a3826884be02d9b776d10
 - [ ] Один модуль отдаёт список папок Claude Code и Codex; `grep -rn 'claudeHome(' src/main` оставляет только места с
       причиной в «Итог».
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/vendor-homes.test.ts test/unit/vendor-homes-readers.test.ts` exit 0 · mac - · 9b5b7a5f53ccf655676a3826884be02d9b776d10
 - [ ] Contract test: Canvas, поиск и правило Resume видят Session и живой процесс из папки `CLAUDE_CONFIG_DIR`.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/claude-config-dir.test.ts` exit 0 · mac - · 9b5b7a5f53ccf655676a3826884be02d9b776d10
 - [ ] Новый ADR «папки Claude Code и Codex на Machine — список из одного модуля» влит; ADR-0002, 0031, 0035 и 0092 не
       правлены.
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0; `ci-ok` зелёный на head PR.
