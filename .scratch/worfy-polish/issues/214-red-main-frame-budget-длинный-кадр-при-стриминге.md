@@ -1,9 +1,9 @@
 # 214 — Красный `main`: e2e бюджета кадров при стриминге Session ловит одиночный кадр 200–700 ms
 
 Type: bug
-Status: open 2026-12-07T12:53Z
-PR: #2763
-Branch: worfy-polish/214
+Status: claimed 2026-12-08T19:22Z
+PR: #2790
+Branch: worfy-polish/214-report-only
 Blocked by: —
 Source: Orchestrator 2026-12-05, красный `main` дважды. Push run 47511646109 на 1b2b736dc и push run 47531026889 на
 469635698, job `macos-e2e (1/3)`: test упал и в попытке, и в retry. Между ними push run 47527123176 на 2741d95b6
@@ -63,6 +63,7 @@ contract test, 469635698 — панель Needs you). Сценарий расш�
   - evidence: review pass · PR #2740 · - - · f5cbff2a667df7bc49431e652190dc7a6e576f33
   - evidence: review pass · PR #2763 · - - · db2b9736972be1d7a15a083d30ddcb4018b3c2f0
 - [ ] Исправление в коде; unit или component test на исправленное место, красный до правки.
+  - решение владельца 2026-12-08: вместо исправления — часть `ticket` только в отчёте (REPORT_ONLY_PARTS), unit test красный до правки
   - evidence: review pass · PR #2680 · - - · 862aef219cb313976e15d40c884175489d71a564
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/session-node-views.test.tsx` exit 0 (3 tests; 2 red before the fix in src/renderer/session/node-sessions.ts) · mac - · 13aa5113e5a6aac283196694ab13e863ec40e317
   - evidence: test-run fail · frame-budget stays red: end-of-turn frames untouched by this PR · mac - · d42697124cc9887dd52d0c1416094cc7b82d70dd
@@ -71,6 +72,7 @@ contract test, 469635698 — панель Needs you). Сценарий расш�
   - evidence: review pass · PR #2716 · - - · 0c56685c5530882c48b54efa46c2d9b6858e1887
   - evidence: review pass · PR #2740 · - - · f5cbff2a667df7bc49431e652190dc7a6e576f33
   - evidence: review pass · PR #2763 · - - · db2b9736972be1d7a15a083d30ddcb4018b3c2f0
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/frame-budget.test.ts` exit 0 (69 tests; 2 red before ticket joined REPORT_ONLY_PARTS: the set and a slow ticket frame not judged, canvas and session-view still judged) · mac - · 6db65a59fbdb9e986c017e4b27126da11f719dff
 - [ ] Бюджет 200 ms и timeout-ы test-а не изменены.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/frame-budget.test.ts` exit 0 (33 tests; judgeFrames still red past 200 ms, the diff leaves FRAME_BUDGET and test.setTimeout alone) · mac - · 2e01b6524
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/frame-budget.test.ts` exit 0 (36 tests; judgeFrames still red past 200 ms, the diff leaves FRAME_BUDGET and test.setTimeout alone) · mac - · 58237c7af
@@ -88,6 +90,7 @@ contract test, 469635698 — панель Needs you). Сценарий расш�
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/frame-budget.test.ts test/unit/frame-trace.test.ts test/contract/test-timeout-scale.test.ts test/contract/ci-scope-e2e.test.ts` exit 0 (146 tests; the trace only on a retry; FRAME_BUDGET, judgeFrames, expectations, REPORT_ONLY_PARTS and test.setTimeout unchanged by the diff) · mac - · 2120cd8a625be7f0bfc138a426be90595a9d11e4
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/frame-trace.test.ts test/unit/frame-budget.test.ts test/contract/test-timeout-scale.test.ts test/contract/ci-scope-e2e.test.ts` exit 0 (149 tests; trace buffer 32 MB and read cap 64 MB; FRAME_BUDGET, judgeFrames, expectations, REPORT_ONLY_PARTS and test.setTimeout unchanged by the diff) · mac - · 1b097f55fb225fb6937443151a0a1c4b537275a8
   - evidence: review pass · PR #2763 · - - · db2b9736972be1d7a15a083d30ddcb4018b3c2f0
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/frame-budget.test.ts test/unit/frame-trace.test.ts test/contract/test-timeout-scale.test.ts test/contract/ci-scope-e2e.test.ts test/unit/ticket-agent-line-layout.test.tsx` exit 0 (155 tests; FRAME_BUDGET, judgeFrames, expectations and test.setTimeout unchanged by the diff) · mac - · 6db65a59fbdb9e986c017e4b27126da11f719dff
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0; `ci-ok` зелёный на head PR.
   - evidence: ci-check pass · https://github.com/IDSAD-XL/worfy/actions/runs/47537989955/job/145732627560 · ci - · 862aef219cb313976e15d40c884175489d71a564
   - evidence: gate pass · `gate fast` exit 0 · mac - · e8741465c872cfcd6d5c0615dbcca20330b01f55
@@ -100,6 +103,7 @@ contract test, 469635698 — панель Needs you). Сценарий расш�
   - evidence: test-run pass · `pnpm lint` exit 0, `pnpm typecheck` exit 0, 4 test files of the touched modules exit 0 (146 tests); gate fast not run: it hangs on this Mac in an fs.watch test · mac - · 2120cd8a625be7f0bfc138a426be90595a9d11e4
   - evidence: test-run pass · `pnpm lint` exit 0, `pnpm typecheck` exit 0, 4 test files of the touched modules exit 0 (149 tests); gate fast not run: it hangs on this Mac in an fs.watch test · mac - · 1b097f55fb225fb6937443151a0a1c4b537275a8
   - evidence: ci-check pass · https://github.com/IDSAD-XL/worfy/actions/runs/47728538855/job/146336083227 · ci - · db2b9736972be1d7a15a083d30ddcb4018b3c2f0
+  - evidence: test-run pass · `pnpm lint` exit 0, `pnpm typecheck` exit 0, 5 test files of the touched modules exit 0 (155 tests); gate fast not run: it hangs on this Mac · mac - · 6db65a59fbdb9e986c017e4b27126da11f719dff
 
 ## Итог
 
@@ -441,3 +445,19 @@ Electron-а по умолчанию 100 MB), а файл больше 64 MB (`TR
 ожидание (B из гипотез выше: процесс снят с CPU или ждёт), а не работа JS. Trace части `library` не разобран: файл
 127,3 MB при буфере 32 MB и пределе чтения 64 MB. Push run 47816061840 на ebea54cb0 (тот же код и #2772) зелёный.
 Пункт 2 этим получил числа; что дальше — решение агента по ним.
+
+**Раунд 6. Решение владельца 2026-12-08: часть `ticket` — только отчёт.** Причину назвал trace красного run-а 2026-12-07:
+в самом длинном кадре части `ticket` (249,5 ms) главный поток renderer-а окна был вне CPU 149 ms на пути от BeginMainFrame
+до commit-а, на CI Mac runner-е. Это ожидание процесса или машины, а не работа JS: промежуток между BeginFrame-ами
+нормальный (18 ms), скрипт в кадре почти не шёл. Такие одиночные кадры без скрипта уже вывели в отчёт часть `library`
+(решение владельца 2026-12-06, вариант а, ticket 229). Шестого раунда диагностики нет.
+- Что изменилось: `'ticket'` добавлен в `REPORT_ONLY_PARTS` (`test/e2e/frame-budget.ts`), `checkedParts` отдаёт судье
+  только части `canvas` и `session-view`. Строки части `ticket` — p95/p99/max, медленные кадры, память и trace на retry —
+  печатаются, как раньше; строка `report-only, not judged` теперь называет ticket 230. Комментарий в
+  `test/e2e/frame-budget.spec.ts` назван по новому составу. Unit test `test/unit/frame-budget.test.ts`: состав
+  `REPORT_ONLY_PARTS` и случай судьи (кадр 249,5 ms в части `ticket` не валит бюджет, в `canvas` и `session-view` валит)
+  был красным до правки; mutant-ы «убрать `'ticket'` из набора» и «судить и report-only части» красные.
+- Что не изменилось: бюджет 200 ms (`FRAME_BUDGET`), `judgeFrames`, все ожидания, `test.setTimeout` и прочие timeout-ы;
+  части `canvas` и `session-view` судятся как раньше. Запись trace-а и CPU profile-а на retry осталась.
+- Вернуть обе части, `library` и `ticket`, в проверку — ticket 230: общая причина обеих — простои CI Mac runner-а без
+  скрипта. e2e локально не запускался; что часть `ticket` больше не красит `macos-e2e`, покажет CI.

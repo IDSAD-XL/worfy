@@ -176,11 +176,13 @@ export function frameLine(name: string, stats: FrameStats, durationMs: number): 
 
 /**
  * The parts of the streaming run whose frames are printed but not judged. `library` is report-only still, by the
- * owner's decision of 2026-12-06 (variant a). After worfy-polish ticket 230 its p99 fell from ~110 to ~36 ms; the leftover
- * single no-script stalls of the CI Mac runner (the same kind hit part `canvas`) wait for worfy-polish ticket 214. Its
- * lines, slow frames, memory and mount counts still print.
+ * owner's decision of 2026-12-06 (variant a); after worfy-polish ticket 230 its p99 fell from ~110 to ~36 ms. `ticket` is
+ * report-only by the owner's decision of 2026-12-08: the Chromium trace of its 249.5 ms frame (worfy-polish ticket 214)
+ * showed the renderer's main thread off the CPU for 149 ms between BeginMainFrame and commit on the CI Mac runner, a
+ * stall of the machine, not work of the window. Both parts come back to the judge with worfy-polish ticket 230. Their
+ * lines, slow frames, memory, mount counts and traces still print.
  */
-export const REPORT_ONLY_PARTS: ReadonlySet<string> = new Set(['library'])
+export const REPORT_ONLY_PARTS: ReadonlySet<string> = new Set(['library', 'ticket'])
 
 /** The parts the frame budget judges: every part but the report-only ones, in their order. */
 export function checkedParts<Part extends { name: string }>(parts: readonly Part[], reportOnly: ReadonlySet<string> = REPORT_ONLY_PARTS): Part[] {
