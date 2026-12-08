@@ -1,7 +1,8 @@
 # 03: Vendor account — модель, хранение, отпечаток входа, метка первого аккаунта, `CONTEXT.md`
 
 Type: task
-Status: claimed 2026-12-08T21:38Z
+Status: done 2026-12-08T23:31Z
+PR: #2807
 Branch: worfy-accounts/03
 Blocked by: —
 Source: [spec.md](../spec.md), «Ticket-ы», 3a; «Решения владельца», 4, 5, 12; «Решения советника без владельца», 6, 7,
@@ -63,13 +64,18 @@ Source: [spec.md](../spec.md), «Ticket-ы», 3a; «Решения владел�
 
 - [ ] Unit test-ы модели: метка, путь одной строкой, отпечаток-хэш, метка первого при втором аккаунте.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/vendor-account-model.test.ts` exit 0 · mac - · c72cb53d28d465af3ee0beff9eac56d9bb1e0f9e
+  - evidence: review pass · PR #2807 · - - · 9a26bba099ff983e65b6c91b3df88946655371a5
 - [ ] Contract test хранилища: пишет только в папку данных worfy.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/vendor-accounts-store.test.ts test/contract/vendors-ipc.test.ts` exit 0 · mac - · c72cb53d28d465af3ee0beff9eac56d9bb1e0f9e
+  - evidence: review pass · PR #2807 · - - · 9a26bba099ff983e65b6c91b3df88946655371a5
 - [ ] Слово Vendor account в `CONTEXT.md`; датированный Amendment ADR-0005 влит.
   - evidence: commit pass · worfy-accounts/03: the account list keeps the e-mail and organisation, the fingerprint is the Session's · - - · 2f719daeba65a0627caccb13c75c3438840b0c7a
+  - evidence: review pass · PR #2807 · - - · 9a26bba099ff983e65b6c91b3df88946655371a5
 - [ ] Кнопки Add account в интерфейсе нет.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/settings-vendors.test.tsx` exit 0 · mac - · c72cb53d28d465af3ee0beff9eac56d9bb1e0f9e
+  - evidence: review pass · PR #2807 · - - · 9a26bba099ff983e65b6c91b3df88946655371a5
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0; `ci-ok` зелёный на head PR.
+  - evidence: ci-check pass · https://github.com/IDSAD-XL/worfy/actions/runs/48180573618/job/147900594663 · ci - · 9a26bba099ff983e65b6c91b3df88946655371a5
 
 ## Итог
 
