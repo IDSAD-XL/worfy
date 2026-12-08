@@ -195,3 +195,13 @@ Session.
    - Ответ: организация (или workspace) входит в хэш — по решению владельца 4 один email в двух организациях — два
      Vendor account.
    - Строки: `src/main/vendors/account.ts:21`
+
+## 9. Что нашёл review и что осталось
+
+> VERIFIED
+>
+> Rebase only (head 9a26bba09 on main, after land 822 found the PR CONFLICTING): git range-diff against the verified head 12eeac626 shows every commit identical except the first, where only the context of the ADR-0005 Amendment changed — the three 2026-12-08 Amendments stand in date order (worfy-epic-overview 03, worfy-agent-turn 02, worfy-accounts 03). The round 2 verdict (2807-r2) stands for the code.
+> Implementer's runs on the new head: 20 test files of the touched modules (452 tests) exit 0; pnpm typecheck 0; pnpm lint 0; story-check 0; evidence-check --changed 0.
+>
+> Review depth: medium — the ticket's review depth; rebase checked by the orchestrator with git range-diff
+> Review tokens: not measured
