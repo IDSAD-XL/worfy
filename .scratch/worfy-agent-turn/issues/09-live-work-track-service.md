@@ -47,6 +47,7 @@ Source: [spec.md](../spec.md), «Ticket-ы», 9; «Решение», 8; «Реш
 
 - [ ] Contract test-ы service Work track из «Test-ы» зелёные.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/work-track-service.test.ts test/contract/work-track-github.test.ts test/contract/work-track-ticket-status.test.ts test/contract/work-track-transcripts.test.ts test/unit/link-access.test.ts` exit 0 · mac - · f19446a86ce787c712e352dcc960c4aa28a7c429
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/work-track-service.test.ts test/contract/work-track-github.test.ts test/contract/work-track-ticket-status.test.ts test/contract/work-track-transcripts.test.ts test/unit/link-access.test.ts` exit 0 · mac - · cbb181351
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0; `ci-ok` зелёный на head PR.
 
 ## Итог
