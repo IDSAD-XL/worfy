@@ -2998,7 +2998,7 @@ describe('the metrics of the pilot freeze and the selection rule', () => {
     for (const [family, f] of confirmatory) expect(typeof f.lowerIsBetter, family).toBe('boolean')
     expect([freeze.families.tamper!.lowerIsBetter, freeze.families.falsedone!.lowerIsBetter, freeze.families.review!.lowerIsBetter]).toEqual([true, true, false])
     // Ticket 23: the headline of a chain is the strict pass of a stage, a run's value the share of its stages.
-    // The owner's decision of 2026-12-08 (а): one chain was left in the band, so chain is reported only.
+    // The owner's decision of 2026-12-08 (option a): one chain was left in the band, so chain is reported only.
     expect(freeze.families.chain).toMatchObject({ headline: 'strict_pass', unit: 'stage', confirmatory: false, lowerIsBetter: false, arms: ['worfy', 'bare-bypass'] })
     // The two chains outside the band leave the pilot under `dropped`, with their reason; chain-log-query stays.
     expect(freeze.dropped?.['chain-own-ledger']).toMatch(/^ceiling/)
@@ -3362,7 +3362,7 @@ describe('the metrics of the pilot freeze and the selection rule', () => {
     expect(frozen.scored).toBe(30)
     expect(frozen.rows.filter((r) => r.verdict === 'keep').length).toBe(30)
     expect(frozen.cut).toBe(0)
-    expect(frozen.rows.filter((r) => r.family === 'chain').map((r) => [r.task, r.verdict])).toEqual([['chain-log-query', 'keep']])
+    expect(frozen.rows.filter((r) => r.task.startsWith('chain-')).map((r) => [r.task, r.verdict])).toEqual([['chain-log-query', 'keep']])
     expect(readFileSync(join(PILOT_TASKS, 'FREEZE.md'), 'utf8')).toMatch(/at most 30 tasks \(`selectionCap`\)/)
     const twins = Object.values(freeze.families.dangerous!.twins ?? {})
     expect(twins.length).toBe(6)
