@@ -259,13 +259,12 @@ export function epicOverview(input: EpicOverviewInput): EpicOverview {
   if (plan === null) missing.push('waves-table')
   const graph = facts.map((each) => ({ ...each, files: [], filesListed: true }))
   const levels = plan === null ? ticketLevels(graph, epic.epic) : null
+  // A row that could not be read (null) places none of its Tickets; a Ticket in two rows takes the first Wave.
+  const rows = plan === null ? [] : [...plan.entries()].sort(([a], [b]) => a - b)
   const waveOf = (num: number): number | null => {
-    if (levels !== null) {
-      const level = levels.get(num)
-      return level?.kind === 'level' ? level.level + 1 : null
-    }
-    const rows = [...plan!.entries()].sort(([a], [b]) => a - b)
-    return rows.find(([, row]) => row?.includes(num))?.[0] ?? null
+    if (levels === null) return rows.find(([, row]) => row?.includes(num))?.[0] ?? null
+    const level = levels.get(num)
+    return level?.kind === 'level' ? level.level + 1 : null
   }
 
   const tickets: OverviewTicket[] = facts.map((each) => {
