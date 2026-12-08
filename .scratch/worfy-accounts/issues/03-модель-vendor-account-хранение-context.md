@@ -62,13 +62,13 @@ Source: [spec.md](../spec.md), «Ticket-ы», 3a; «Решения владел�
 ## Готово, когда
 
 - [ ] Unit test-ы модели: метка, путь одной строкой, отпечаток-хэш, метка первого при втором аккаунте.
-  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/vendor-account-model.test.ts` exit 0 · mac - · cdb7483a377e1f69430dcbb57bfe17b72b3711d4
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/vendor-account-model.test.ts` exit 0 · mac - · 820602fcf
 - [ ] Contract test хранилища: пишет только в папку данных worfy.
-  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/vendor-accounts-store.test.ts test/contract/vendors-ipc.test.ts` exit 0 · mac - · cdb7483a377e1f69430dcbb57bfe17b72b3711d4
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/vendor-accounts-store.test.ts test/contract/vendors-ipc.test.ts` exit 0 · mac - · 820602fcf
 - [ ] Слово Vendor account в `CONTEXT.md`; датированный Amendment ADR-0005 влит.
-  - evidence: commit pass · worfy-accounts/03: the Vendor account model and the Machine's list of them · - - · cdb7483a377e1f69430dcbb57bfe17b72b3711d4
+  - evidence: commit pass · worfy-accounts/03: the Vendor account model and the Machine's list of them · - - · 820602fcf
 - [ ] Кнопки Add account в интерфейсе нет.
-  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/settings-vendors.test.tsx` exit 0 · mac - · cdb7483a377e1f69430dcbb57bfe17b72b3711d4
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/settings-vendors.test.tsx` exit 0 · mac - · 820602fcf
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0; `ci-ok` зелёный на head PR.
 
 ## Итог
