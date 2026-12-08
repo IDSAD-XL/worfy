@@ -1,8 +1,8 @@
-# 230 — Library в бюджете кадров на CI Mac: вернуть часть `library` в проверку
+# 230 — Бюджет кадров на CI Mac: вернуть части `library` и `ticket` в проверку
 
 Type: task
 Status: blocked 2026-12-07T00:52Z
-Blocked reason: item 1 (library part judged again) moved: the leftover single no-script stalls of the CI Mac runner (library 207-333 ms, canvas 466 ms in run 47720724299) wait for worfy-polish 214; the Library mount queue of #2759 cut the part's p99 from ~110 to ~36 ms
+Blocked reason: waits the agent; the no-script stalls of the CI Mac runner (library 207-333 ms, canvas 466 ms in run 47720724299; ticket 249.5 ms with the renderer off the CPU 149 ms in push run 47813598619) are the common cause of both report-only parts, library and ticket; the Library mount queue of #2759 cut the library part's p99 from ~110 to ~36 ms
 Waits: agent
 PR: #2759
 Branch: worfy-polish/230
@@ -16,7 +16,12 @@ Source: owner decision 2026-12-06 (а) on #2751
 - В `test/e2e/frame-budget.spec.ts` часть `library` (прокрутка Library с 300 Results: большие PNG, клипы, рисованные
   плитки) по решению владельца 2026-12-06 (а) — только отчёт: её строки p95/p99/max, медленных кадров и памяти
   печатаются, но бюджет 200 ms её кадры не судит (`REPORT_ONLY_PARTS`, `checkedParts` в `test/e2e/frame-budget.ts`).
-  Остальные части (canvas, session-view, ticket) судятся как раньше.
+  Остальные части (canvas, session-view) судятся как раньше.
+- Часть `ticket` — тоже только отчёт, по решению владельца 2026-12-08 (ticket 214, раунд 6). Push run 47813598619 на
+  159bca134, `macos-e2e (2/3)`: кадр 216,9 ms в попытке, 249,5 ms в retry. Trace retry-я: стадия
+  `SendBeginMainFrameToCommit` 278 ms, главный поток renderer-а вне CPU 149 ms (gpu 29 ms, browser 49 ms), промежуток
+  между BeginFrame-ами 18 ms. Это простой процесса или машины без скрипта, как у `library`, а не работа JS. Подробности —
+  «Итог» ticket-а 214.
 - Числа macos-e2e на PR #2751 (worfy-polish 225 и 229): head 50b28be62 (run 47698056648) — самый длинный кадр 583,3 ms,
   на retry 369 ms; head bf3d6d170 — 401,9 ms, на retry 706,9 ms; p95 36–38 ms, p99 99–112 ms.
 - Длинные кадры — в первые ~1,5 s части, сразу после открытия Library. Окно в них не выполняет скрипт, CPU низкий.
@@ -31,8 +36,8 @@ Source: owner decision 2026-12-06 (а) on #2751
 1. Найти, что занимает первые ~1,5 s части `library` на CI Mac, и довести самый длинный кадр до бюджета 200 ms.
    Варианты, не обязательство: `decoding="async"` у картинки плитки; копии `?width=` меньше 480 px; меньше картинок,
    смонтированных сразу при открытии Library (например, только те, что в виде, остальные — по мере прокрутки).
-2. Вернуть часть `library` в проверку: убрать её из `REPORT_ONLY_PARTS` (`test/e2e/frame-budget.ts`) и комментарий о
-   решении владельца в `test/e2e/frame-budget.spec.ts`.
+2. Вернуть части `library` и `ticket` в проверку: убрать их из `REPORT_ONLY_PARTS` (`test/e2e/frame-budget.ts`) и
+   комментарий о решениях владельца в `test/e2e/frame-budget.spec.ts`.
 3. Бюджеты, ожидания и timeout-ы spec-а не поднимать.
 
 ## Где в коде
@@ -47,8 +52,9 @@ Source: owner decision 2026-12-06 (а) on #2751
 
 ## Готово, когда
 
-- [ ] Часть `library` снова судится бюджетом кадров: её нет в `REPORT_ONLY_PARTS`, unit test это проверяет.
-  Перенесено: ждёт ticket 214 — одиночные остановки runner-а CI Mac без script-а (решение Orchestrator-а, раунд 3).
+- [ ] Части `library` и `ticket` снова судятся бюджетом кадров: их нет в `REPORT_ONLY_PARTS`, unit test это проверяет.
+  Перенесено: ждёт агента — одиночные остановки runner-а CI Mac без script-а, общая причина обеих частей (решение
+  Orchestrator-а, раунд 3; часть `ticket` — решение владельца 2026-12-08, ticket 214).
   - evidence: review pass · PR #2759 · - - · cacde3b8eb399883504cdf682fbaa54530b29e00
 - [ ] Бюджет кадров и timeout-ы не подняты (diff).
   - evidence: commit pass · worfy-polish/230: Library tiles take turns to mount; judge the library part again · - - · 5e66f08bf

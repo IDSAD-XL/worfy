@@ -196,12 +196,24 @@ describe('the verdict on the streaming frames', () => {
     expect(within.notes).toContain('s: within the budget — the file of ticket 06 in test/perf/known/frames/ can be deleted')
   })
 
-  it('judges every part but library, which is report-only until worfy-polish ticket 214', () => {
+  it('judges canvas and session-view; library and ticket are report-only until worfy-polish ticket 230', () => {
     const parts = ['canvas', 'session-view', 'ticket', 'library'].map((name, index) => ({ name, intervals: [16.7, 100 * (index + 1)] }))
-    expect([...REPORT_ONLY_PARTS]).toEqual(['library'])
-    expect(checkedParts(parts).map((part) => part.name)).toEqual(['canvas', 'session-view', 'ticket'])
-    expect(frameStats(checkedParts(parts).flatMap((part) => part.intervals)).maxMs).toBe(300)
+    expect([...REPORT_ONLY_PARTS]).toEqual(['library', 'ticket'])
+    expect(checkedParts(parts).map((part) => part.name)).toEqual(['canvas', 'session-view'])
+    expect(frameStats(checkedParts(parts).flatMap((part) => part.intervals)).maxMs).toBe(200)
     expect(checkedParts(parts, new Set()).map((part) => part.name)).toEqual(['canvas', 'session-view', 'ticket', 'library'])
+  })
+
+  it('a slow frame in part ticket does not fail the budget; one in canvas or session-view still does', () => {
+    const options = { checkFrame: false, onTimeMs: 25.1, speedMs: 10 }
+    const verdictWithSlow = (slowPart: string) => {
+      const parts = ['canvas', 'session-view', 'ticket', 'library'].map((name) => ({ name, intervals: [16.7, 33.4, name === slowPart ? 249.5 : 50] }))
+      return judgeFrames('s', frameStats(checkedParts(parts).flatMap((part) => part.intervals)), null, options)
+    }
+    expect(verdictWithSlow('ticket')).toEqual({ ok: true, failures: [], notes: [] })
+    expect(verdictWithSlow('library').ok).toBe(true)
+    expect(verdictWithSlow('canvas').failures).toEqual(['s: a frame of 249.5 ms, over the budget of 200 ms'])
+    expect(verdictWithSlow('session-view').failures).toEqual(['s: a frame of 249.5 ms, over the budget of 200 ms'])
   })
 
   it('the line of what mounted as Library opened counts the first 1.5 s and the whole part', () => {
