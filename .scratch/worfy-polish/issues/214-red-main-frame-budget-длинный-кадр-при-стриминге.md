@@ -1,7 +1,7 @@
 # 214 — Красный `main`: e2e бюджета кадров при стриминге Session ловит одиночный кадр 200–700 ms
 
 Type: bug
-Status: claimed 2026-12-08T19:22Z
+Status: done 2026-12-08T19:43Z
 PR: #2790
 Branch: worfy-polish/214-report-only
 Blocked by: —
@@ -62,6 +62,7 @@ contract test, 469635698 — панель Needs you). Сценарий расш�
   - evidence: review pass · PR #2716 · - - · 0c56685c5530882c48b54efa46c2d9b6858e1887
   - evidence: review pass · PR #2740 · - - · f5cbff2a667df7bc49431e652190dc7a6e576f33
   - evidence: review pass · PR #2763 · - - · db2b9736972be1d7a15a083d30ddcb4018b3c2f0
+  - evidence: review pass · PR #2790 · - - · b4f0375513a618a29a466b885095748b8fcd5919
 - [ ] Исправление в коде; unit или component test на исправленное место, красный до правки.
   - решение владельца 2026-12-08: вместо исправления — часть `ticket` только в отчёте (REPORT_ONLY_PARTS), unit test красный до правки
   - evidence: review pass · PR #2680 · - - · 862aef219cb313976e15d40c884175489d71a564
@@ -73,6 +74,7 @@ contract test, 469635698 — панель Needs you). Сценарий расш�
   - evidence: review pass · PR #2740 · - - · f5cbff2a667df7bc49431e652190dc7a6e576f33
   - evidence: review pass · PR #2763 · - - · db2b9736972be1d7a15a083d30ddcb4018b3c2f0
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/frame-budget.test.ts` exit 0 (69 tests; 2 red before ticket joined REPORT_ONLY_PARTS: the set and a slow ticket frame not judged, canvas and session-view still judged) · mac - · 6db65a59fbdb9e986c017e4b27126da11f719dff
+  - evidence: review pass · PR #2790 · - - · b4f0375513a618a29a466b885095748b8fcd5919
 - [ ] Бюджет 200 ms и timeout-ы test-а не изменены.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/frame-budget.test.ts` exit 0 (33 tests; judgeFrames still red past 200 ms, the diff leaves FRAME_BUDGET and test.setTimeout alone) · mac - · 2e01b6524
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/frame-budget.test.ts` exit 0 (36 tests; judgeFrames still red past 200 ms, the diff leaves FRAME_BUDGET and test.setTimeout alone) · mac - · 58237c7af
@@ -91,6 +93,7 @@ contract test, 469635698 — панель Needs you). Сценарий расш�
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/frame-trace.test.ts test/unit/frame-budget.test.ts test/contract/test-timeout-scale.test.ts test/contract/ci-scope-e2e.test.ts` exit 0 (149 tests; trace buffer 32 MB and read cap 64 MB; FRAME_BUDGET, judgeFrames, expectations, REPORT_ONLY_PARTS and test.setTimeout unchanged by the diff) · mac - · 1b097f55fb225fb6937443151a0a1c4b537275a8
   - evidence: review pass · PR #2763 · - - · db2b9736972be1d7a15a083d30ddcb4018b3c2f0
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/frame-budget.test.ts test/unit/frame-trace.test.ts test/contract/test-timeout-scale.test.ts test/contract/ci-scope-e2e.test.ts test/unit/ticket-agent-line-layout.test.tsx` exit 0 (155 tests; FRAME_BUDGET, judgeFrames, expectations and test.setTimeout unchanged by the diff) · mac - · 6db65a59fbdb9e986c017e4b27126da11f719dff
+  - evidence: review pass · PR #2790 · - - · b4f0375513a618a29a466b885095748b8fcd5919
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0; `ci-ok` зелёный на head PR.
   - evidence: ci-check pass · https://github.com/IDSAD-XL/worfy/actions/runs/47537989955/job/145732627560 · ci - · 862aef219cb313976e15d40c884175489d71a564
   - evidence: gate pass · `gate fast` exit 0 · mac - · e8741465c872cfcd6d5c0615dbcca20330b01f55
@@ -104,6 +107,7 @@ contract test, 469635698 — панель Needs you). Сценарий расш�
   - evidence: test-run pass · `pnpm lint` exit 0, `pnpm typecheck` exit 0, 4 test files of the touched modules exit 0 (149 tests); gate fast not run: it hangs on this Mac in an fs.watch test · mac - · 1b097f55fb225fb6937443151a0a1c4b537275a8
   - evidence: ci-check pass · https://github.com/IDSAD-XL/worfy/actions/runs/47728538855/job/146336083227 · ci - · db2b9736972be1d7a15a083d30ddcb4018b3c2f0
   - evidence: test-run pass · `pnpm lint` exit 0, `pnpm typecheck` exit 0, 5 test files of the touched modules exit 0 (155 tests); gate fast not run: it hangs on this Mac · mac - · 6db65a59fbdb9e986c017e4b27126da11f719dff
+  - evidence: ci-check pass · https://github.com/IDSAD-XL/worfy/actions/runs/48142385156/job/147755247357 · ci - · b4f0375513a618a29a466b885095748b8fcd5919
 
 ## Итог
 
