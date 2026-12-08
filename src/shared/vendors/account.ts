@@ -9,7 +9,7 @@
 // that string, so another spelling of the same path is another sign-in.
 //
 // The list keeps who each account is signed in as — the e-mail and the organisation (Codex: the workspace) — in worfy's
-// data folder only (spec, advisor's decision 6; risk «Личные данные в worfy»): personal data that stays on the Machine,
+// data folder only (spec, advisor's decision 6; the risk on personal data in worfy): personal data that stays on the Machine,
 // never in a repository, in `~/.claude` or in a log line. A Session keeps only the account id and the fingerprint of
 // the sign-in (signInFingerprint, src/main/vendors/account.ts), a hash in which no e-mail can be read.
 import { z } from 'zod'
