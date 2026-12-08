@@ -174,6 +174,7 @@ describe('Full mode: the commit of the main branch', () => {
     write(join(repo, 'docs', 'adr', '0107-workflow-read-from-main.md'), '# 0107\n')
     write(join(repo, 'docs', 'notes.md'), '# Notes\n')
     symlinkSync(join(outside, 'secret.md'), join(repo, '.scratch', 'demo-shop', 'link-out.md'))
+    writeFileSync(join(repo, 'docs', 'photo.heic'), Buffer.from([0x00, 0x00, 0x00, 0x18, 0x66, 0x74, 0x79, 0x70, 0x68, 0x65, 0x69, 0x63]))
     git(['add', '-A'])
     git(['commit', '-q', '-m', 'the Epic'])
     main = git(['rev-parse', 'HEAD']).trim()
@@ -219,6 +220,27 @@ describe('Full mode: the commit of the main branch', () => {
     }
     const link = await call('epic.material', { projectId: PROJECT_ID, epic: 'demo-shop', path: join(repo, '.scratch', 'demo-shop', 'link-out.md') })
     expect(link).toMatchObject({ ok: false })
+  })
+
+  it('refuses a binary file of main whatever its extension: a NUL byte near the start says so', async () => {
+    const result = await call('epic.material', { projectId: PROJECT_ID, epic: 'demo-shop', path: join(repo, 'docs', 'photo.heic') })
+    expect(result).toMatchObject({ ok: false })
+    if (!result.ok) expect(result.error).toMatch(/not a text file/u)
+  })
+
+  it('dates a result by the commit that brought it to main, not by the commit on the Ticket’s branch', async () => {
+    const at = (day: string) => ({ ...process.env, GIT_AUTHOR_DATE: `2026-01-${day}T10:00:00Z`, GIT_COMMITTER_DATE: `2026-01-${day}T10:00:00Z` })
+    const dated = (day: string, args: string[]) =>
+      execFileSync('git', ['-c', 'user.name=Test', '-c', 'user.email=test@example.com', '-c', 'commit.gpgsign=false', ...args], { cwd: repo, encoding: 'utf8', env: at(day) })
+    dated('10', ['checkout', '-q', '-b', 'demo-shop/03'])
+    write(join(repo, '.scratch', 'demo-shop', 'issues', '03-payment.md'), '# 03: Оплата\n\nStatus: done\n\n## Итог\n\nPaid.\n')
+    dated('10', ['commit', '-q', '-am', 'the Ticket'])
+    dated('11', ['checkout', '-q', 'work'])
+    dated('12', ['merge', '-q', '--no-ff', '-m', 'merge the Ticket', 'demo-shop/03'])
+    const head = dated('12', ['rev-parse', 'HEAD']).trim()
+    const { refTree } = await import('../../src/main/workflow/main-ref')
+    const changed = await refTree({ top: repo, sha: head, committedAt: 0 }, '.scratch', ['demo-shop']).changedAt('demo-shop/issues/*.md')
+    expect(new Date(changed.get('demo-shop/issues/03-payment.md')!).toISOString()).toBe('2026-01-12T10:00:00.000Z')
   })
 
   it('watches the main branch: a move of it is a change of the open overview', async () => {
@@ -276,6 +298,13 @@ describe('Silent mode: the Workflow folder', () => {
     expect([snapshot(repo), snapshot(workflow)]).toStrictEqual(before)
   })
 
+  it('refuses a binary file of the Workflow folder whatever its extension', async () => {
+    writeFileSync(join(workflow, 'product', 'sync', 'clip.mp4'), Buffer.concat([Buffer.from('ftypisom'), Buffer.alloc(16)]))
+    const result = await call('epic.material', { projectId: PROJECT_ID, epic: 'demo-sync', path: join(workflow, 'product', 'sync', 'clip.mp4') })
+    expect(result).toMatchObject({ ok: false })
+    if (!result.ok) expect(result.error).toMatch(/not a text file/u)
+  })
+
   it('an Epic without spec.md is an empty part, not an error', async () => {
     cpSync(join(FIXTURES, 'no-spec', 'demo-notes'), join(workflow, '.scratch', 'demo-notes'), { recursive: true })
     model = modelOf('no-spec', repo, null)
@@ -322,5 +351,76 @@ describe('Silent mode: the Workflow folder', () => {
     write(join(workflow, 'product', 'sync', 'drafts', 'unrelated.md'), '# Not a material\n')
     await quiet()
     expect(sent).toStrictEqual([])
+  })
+
+  describe('while the start of a watch still runs (review of PR #2811)', () => {
+    /** Folder watches that count their starts and closes; a start waits for `release` while `hold` is on. */
+    function countingWatches() {
+      const counts = { started: 0, closed: 0 }
+      const waiting: (() => void)[] = []
+      let hold = true
+      const make = () => ({
+        start: () => {
+          counts.started += 1
+          return hold ? new Promise<string>((done) => waiting.push(() => done('watching'))) : Promise.resolve('watching')
+        },
+        close: () => {
+          counts.closed += 1
+          return Promise.resolve()
+        },
+      })
+      const release = () => {
+        hold = false
+        for (const go of waiting.splice(0)) go()
+      }
+      return { counts, make, release }
+    }
+
+    async function watchesWith(make: () => { start(): Promise<unknown>; close(): Promise<void> }) {
+      const { EpicWatches } = await import('../../src/main/ipc/epic')
+      const deps = { layout: () => Promise.resolve(layout), model: () => Promise.resolve(model), home: join(scratch, 'home') }
+      return new EpicWatches(deps, 20, make)
+    }
+
+    const subscriber = (id: number, got: unknown[]) => ({ id, send: (change: unknown) => got.push(change) })
+
+    it('an unwatch during the start closes every folder watch the start opens', async () => {
+      const { counts, make, release } = countingWatches()
+      const watches = await watchesWith(make)
+      const watching = watches.watch(repo, PROJECT_ID, 'demo-sync', subscriber(1, []))
+      await vi.waitFor(() => expect(counts.started).toBe(1))
+      const unwatching = watches.unwatch(PROJECT_ID, 'demo-sync', 1)
+      release()
+      await Promise.all([watching, unwatching])
+      await watches.closeAll()
+      expect(counts).toStrictEqual({ started: counts.closed, closed: counts.closed })
+      expect(counts.closed).toBeGreaterThan(0)
+    })
+
+    it('a window gone during the start leaves no folder watch open', async () => {
+      const { counts, make, release } = countingWatches()
+      const watches = await watchesWith(make)
+      const watching = watches.watch(repo, PROJECT_ID, 'demo-sync', subscriber(1, []))
+      await vi.waitFor(() => expect(counts.started).toBe(1))
+      const dropping = watches.drop(1)
+      release()
+      await Promise.all([watching, dropping])
+      expect(counts.started).toBe(counts.closed)
+    })
+
+    it('two watches of one overview at once leave one open, and its unwatch closes everything', async () => {
+      const { counts, make, release } = countingWatches()
+      const watches = await watchesWith(make)
+      const first: unknown[] = []
+      const second: unknown[] = []
+      const both = Promise.all([watches.watch(repo, PROJECT_ID, 'demo-sync', subscriber(1, first)), watches.watch(repo, PROJECT_ID, 'demo-sync', subscriber(1, second))])
+      await vi.waitFor(() => expect(counts.started).toBeGreaterThan(0))
+      release()
+      await both
+      // One open overview of this Epic watches three folders: the Epic's, the draft's and the ADR's, both outside it.
+      expect(counts.started - counts.closed).toBe(3)
+      expect(await watches.unwatch(PROJECT_ID, 'demo-sync', 1)).toBe(true)
+      expect(counts.started).toBe(counts.closed)
+    })
   })
 })

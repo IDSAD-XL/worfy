@@ -21,7 +21,7 @@ import { epicOverview, type OverviewSource, type OverviewTicketFacts, type Ticke
 import { adrFolder, insideBoundary, liesIn, planMaterials, type MaterialPlaces, type MaterialSource, type PlannedMaterial } from '../../shared/workflow/epic-materials'
 import type { WorkflowModel } from '../../shared/workflow/types'
 import { ClientHolders, clientOf, type ClientId } from '../clients'
-import { LinkSafeWatch } from '../link-safe-watch'
+import { LinkSafeWatch, type LinkSafeWatchOptions } from '../link-safe-watch'
 import { projectStore } from '../projects/store'
 import type { PathRules } from '../remote-links'
 import { layoutFailure, projectLayouts, type ProjectLayout } from '../workflow/folder'
@@ -245,6 +245,7 @@ export async function readMaterial(root: string, path: string, deps: EpicDeps): 
     if (rel === null) throw outside()
     const text = (await refTree(ref, '', [rel], deps.git).texts([rel], EPIC_FILE_MAX)).get(rel)
     if (text === undefined) throw new Error(`${path} is no file of the main branch, or is larger than ${EPIC_FILE_MAX} bytes`)
+    if (looksBinary(text)) throw new Error(`${path} is not a text file`)
     return { path: paths.resolve(path), text }
   }
   if (reading.allowed.length === 0) throw outside()
@@ -252,7 +253,20 @@ export async function readMaterial(root: string, path: string, deps: EpicDeps): 
   const info = await stat(real)
   if (!info.isFile()) throw new Error(`${path} is not a file`)
   if (info.size > EPIC_FILE_MAX) throw new Error(`${path} is larger than ${EPIC_FILE_MAX} bytes`)
-  return { path: real, text: await readFile(real, 'utf8') }
+  const text = await readFile(real, 'utf8')
+  if (looksBinary(text)) throw new Error(`${path} is not a text file`)
+  return { path: real, text }
+}
+
+/** How far into a file a NUL byte is looked for, as git's own binary check does. */
+const BINARY_PROBE = 8000
+
+/**
+ * A file with a NUL byte near its start is binary whatever its extension (`.heic`, `.mp4`, `.docx`; review of PR
+ * #2811): text files hold none. UTF-8 decoding keeps a NUL as U+0000.
+ */
+function looksBinary(text: string): boolean {
+  return text.slice(0, BINARY_PROBE).includes('\0')
 }
 
 // ── the watch of an open overview ────────────────────────────────────────────
@@ -264,6 +278,17 @@ export interface EpicSubscriber {
   readonly id: ClientId
   send(change: { projectId: string; epic: string }): void
 }
+
+/** What a watch of one folder is to EpicWatches: LinkSafeWatch, a stand-in in tests. */
+export interface FolderWatch {
+  start(): Promise<unknown>
+  close(): Promise<void>
+}
+
+/** Makes the watch of one folder; LinkSafeWatch by default. */
+export type FolderWatchMaker = (options: LinkSafeWatchOptions) => FolderWatch
+
+const linkSafeWatch: FolderWatchMaker = (options) => new LinkSafeWatch(options)
 
 interface OpenWatch {
   stops: (() => void | Promise<void>)[]
@@ -280,22 +305,67 @@ interface OpenWatch {
  */
 export class EpicWatches {
   private readonly open = new Map<string, OpenWatch>()
+  /**
+   * The calls of one window, Project and Epic run one after another (review of PR #2811): a second `epic.watch`, an
+   * `epic.unwatch` or a window gone while a start still runs waits for it, so no watch of a start is left unowned.
+   */
+  private readonly queues = new Map<string, Promise<void>>()
 
   constructor(
     private readonly deps: EpicDeps,
     private readonly delayMs: number = EPIC_CHANGE_DELAY_MS,
+    private readonly makeWatch: FolderWatchMaker = linkSafeWatch,
   ) {}
 
   private static key(id: ClientId, projectId: string, epic: string): string {
     return `${String(id)}\0${projectId}\0${epic}`
   }
 
+  /** Runs `job` after the calls of `key` before it, whether they worked or not. */
+  private enqueue<T>(key: string, job: () => Promise<T>): Promise<T> {
+    const before = this.queues.get(key) ?? Promise.resolve()
+    const run = before.then(job)
+    const settled = run.then(
+      () => undefined,
+      () => undefined,
+    )
+    this.queues.set(key, settled)
+    void settled.then(() => {
+      if (this.queues.get(key) === settled) this.queues.delete(key)
+    })
+    return run
+  }
+
   /** Starts sending `subscriber` the changes of the overview of `epic`; true once it is watched (again). */
-  async watch(root: string, projectId: string, epic: string, subscriber: EpicSubscriber): Promise<boolean> {
+  watch(root: string, projectId: string, epic: string, subscriber: EpicSubscriber): Promise<boolean> {
     const key = EpicWatches.key(subscriber.id, projectId, epic)
-    await this.stop(key)
-    const entry: OpenWatch = { stops: [], timer: null, closed: false }
-    this.open.set(key, entry)
+    return this.enqueue(key, async () => {
+      await this.stop(key)
+      const entry: OpenWatch = { stops: [], timer: null, closed: false }
+      this.open.set(key, entry)
+      try {
+        return await this.start(entry, root, projectId, epic, subscriber)
+      } catch (error) {
+        if (this.open.get(key) === entry) await this.stop(key)
+        throw error
+      }
+    })
+  }
+
+  /**
+   * Keeps the close of a watch just opened with the entry; closes it at once when the entry was closed meanwhile.
+   * False then: the start goes no further.
+   */
+  private static async adopt(entry: OpenWatch, close: () => void | Promise<void>): Promise<boolean> {
+    if (!entry.closed) {
+      entry.stops.push(close)
+      return true
+    }
+    await close()
+    return false
+  }
+
+  private async start(entry: OpenWatch, root: string, projectId: string, epic: string, subscriber: EpicSubscriber): Promise<boolean> {
     const report = (): void => {
       if (entry.closed) return
       if (entry.timer !== null) clearTimeout(entry.timer)
@@ -315,6 +385,11 @@ export class EpicWatches {
     const outer: (() => Promise<void>)[] = []
     // One rebuild at a time, and the new watches start before the old ones close: a change made meanwhile is seen.
     let rebuilding: Promise<void> = Promise.resolve()
+    // Kept before any watch opens: a close of the entry waits for a rebuild that runs and closes what it opened.
+    entry.stops.push(async () => {
+      await rebuilding
+      for (const stop of outer.splice(0)) await stop()
+    })
     const watchOutside = (): Promise<void> =>
       (rebuilding = rebuilding.then(async () => {
         const read = await readEpic(root, epic, this.deps).catch(() => null)
@@ -334,22 +409,17 @@ export class EpicWatches {
       const rel = slashed(epicDir, path)
       return rel === 'spec.md' || ISSUE.test(rel)
     }
-    entry.stops.push(
-      await this.watchFolder(epicDir, reading.allowed, () => true, (path) => {
-        report()
-        if (own(path)) void watchOutside()
-      }),
-    )
-    entry.stops.push(async () => {
-      await rebuilding
-      for (const stop of outer.splice(0)) await stop()
+    const folder = await this.watchFolder(epicDir, reading.allowed, () => true, (path) => {
+      report()
+      if (own(path)) void watchOutside()
     })
+    if (!(await EpicWatches.adopt(entry, folder))) return false
     await watchOutside()
     return !entry.closed
   }
 
   private async watchFolder(folder: string, allowed: readonly string[], wanted: (path: string) => boolean, onChange: (path: string) => void): Promise<() => Promise<void>> {
-    const watch = new LinkSafeWatch({
+    const watch = this.makeWatch({
       root: folder,
       allowed,
       paths,
@@ -358,33 +428,46 @@ export class EpicWatches {
       onChange,
       onError: (error) => console.warn(`[epic] watching ${folder} failed`, error),
     })
-    await watch.start()
+    try {
+      await watch.start()
+    } catch (error) {
+      await watch.close()
+      throw error
+    }
     return () => watch.close()
   }
 
+  /** Closes the entry of `key` and every watch it holds; false when there was none. Runs in the queue of `key`. */
   private async stop(key: string): Promise<boolean> {
     const entry = this.open.get(key)
     if (entry === undefined) return false
     this.open.delete(key)
     entry.closed = true
     if (entry.timer !== null) clearTimeout(entry.timer)
-    for (const stop of entry.stops) await stop()
+    for (const stop of entry.stops.splice(0)) await stop()
     return true
   }
 
-  /** Stops the watch of `epic` for the subscriber; false when there was none. */
+  /** Stops the watch of `epic` for the subscriber, after a start of it that still runs; false when there was none. */
   unwatch(projectId: string, epic: string, id: ClientId): Promise<boolean> {
-    return this.stop(EpicWatches.key(id, projectId, epic))
+    const key = EpicWatches.key(id, projectId, epic)
+    return this.enqueue(key, () => this.stop(key))
   }
 
-  /** Stops every watch of a subscriber, e.g. when its window is gone. */
-  async drop(id: ClientId): Promise<void> {
+  /** Stops the watches whose key passes `which`, open or still starting. */
+  private async stopAll(which: (key: string) => boolean): Promise<void> {
+    const keys = new Set([...this.open.keys(), ...this.queues.keys()].filter(which))
+    await Promise.all([...keys].map((key) => this.enqueue(key, () => this.stop(key))))
+  }
+
+  /** Stops every watch of a subscriber, e.g. when its window is gone, those still starting too. */
+  drop(id: ClientId): Promise<void> {
     const prefix = `${String(id)}\0`
-    await Promise.all([...this.open.keys()].filter((key) => key.startsWith(prefix)).map((key) => this.stop(key)))
+    return this.stopAll((key) => key.startsWith(prefix))
   }
 
-  async closeAll(): Promise<void> {
-    await Promise.all([...this.open.keys()].map((key) => this.stop(key)))
+  closeAll(): Promise<void> {
+    return this.stopAll(() => true)
   }
 }
 

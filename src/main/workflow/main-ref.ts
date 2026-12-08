@@ -272,7 +272,10 @@ export interface CommitTree extends RepoTree {
    * is no file here. '' lists every file of the scope.
    */
   files(dir: string): Promise<string[]>
-  /** As addedAt, the time of the last commit that changed each file. */
+  /**
+   * As addedAt, the time of the last commit of the first-parent line of the commit (main's own commits and merges)
+   * that changed each file.
+   */
   changedAt(pattern: string): Promise<Map<string, number>>
 }
 
@@ -399,7 +402,8 @@ export function refTree(source: Pick<MainRef, 'top' | 'sha' | 'committedAt'>, ba
         .map(([path]) => path)
         .sort()
     },
-    changedAt: (pattern) => logTimes([], pattern),
+    // Along the first parents only: a merged Ticket is dated by the commit that brought it to main, not by its branch.
+    changedAt: (pattern) => logTimes(['--first-parent'], pattern),
   }
 
   /** The time of the newest commit of `git log <filter>` that names each file matching `pattern`, by path. */
