@@ -23,13 +23,26 @@
 // starts its own.
 //
 // A source that fails is a gap of the period with the reason, never an empty answer: the others still come.
+//
+// Live (worfy-agent-turn ticket 09; the spec's «Live Work track»): a window that watches a Day or a Week that holds now
+// has the service follow it, as Run history follows a live Run (src/main/flight-recorder/service.ts). One following
+// serves every window of the same period. Its first answer is `read`'s without `wait`, and the slow sources are sent as
+// soon as they are in. Then the period is recomputed on a signal (WorkTrackSignals): a change the transcript index heard
+// of, a line of a Run journal, GitHub's minute — at most once in LIVE_RECOMPUTE_MS, however many came — and sent only
+// when what the screen draws changed. A Ticket file that changed has the Ticket status read from git again, at most once
+// in LIVE_TICKET_STATUS_MS; a recompute before that keeps the status as last read. Without a signal nothing is
+// recomputed. A Month (cells by day) and a past period are answered and not followed. A window follows one period of a
+// Project: watching another, unwatching (the view closed) or its going ends its share; the last one leaving stops the
+// signals and the timers. Still nothing is stored: the following keeps only the last view and the status it was made of.
 import { readFile } from 'node:fs/promises'
+import { isDeepStrictEqual } from 'node:util'
 import { journalFacts as parseJournal, type JournalFacts } from '../../shared/flight-recorder/from-journal'
 import type { WorkTrackSlowSource, WorkTrackView } from '../../shared/ipc/work-track'
 import type { Period, SessionInfo, SourceGap, WorkFact, WorkSource, WorkTrackInput } from '../../shared/work-track/facts'
 import { periodBounds } from '../../shared/work-track/lanes'
 import { summarize } from '../../shared/work-track/summary'
 import { listRuns } from '../autopilot/journal'
+import type { ClientId } from '../clients'
 import { parseRemote } from '../github/remote'
 import type { HistoryPart } from '../vendors/history'
 import { gitRunner, type GitRunner } from '../workflow/stages'
@@ -77,12 +90,40 @@ export interface WorkTrackOptions {
   platform?: NodeJS.Platform
   /** The clock, in ms; Date.now by default. */
   now?: () => number
+  /** What tells a followed period that its sources changed (`watch`); none — no period is followed. */
+  signals?: WorkTrackSignals
 }
 
 export interface WorkTrackReadOptions {
   /** Answer once the slow sources are in, not without them. */
   wait?: boolean
 }
+
+/**
+ * What tells a followed period (`watch`) that a source of it may have changed. Each starts telling and answers the
+ * stop; the service starts them when it begins following a period and stops them when its last window leaves.
+ */
+export interface WorkTrackSignals {
+  /** A change of the transcripts, as the transcript index hears of it (onTranscriptChange). */
+  transcripts(changed: () => void): () => void
+  /** A line written to a Run journal of the Project (onJournalLine). */
+  journals(projectId: string, changed: () => void): () => void
+  /** A change of a Ticket file of the Project at `root`. */
+  tickets(projectId: string, root: string, changed: () => void): () => void
+}
+
+/** A window that follows a period: it is sent each recomputed view that changed. */
+export interface WorkTrackSubscriber {
+  readonly id: ClientId
+  send(view: WorkTrackView): void
+}
+
+/** A followed period is recomputed at most this often, however many signals come (the spec's «Live Work track»). */
+export const LIVE_RECOMPUTE_MS = 5_000
+/** A followed period reads GitHub this often with no signal; GitHub's reader keeps its answer as long (github.ts). */
+export const LIVE_GITHUB_MS = GITHUB_READ_INTERVAL_MS
+/** A followed period reads the Ticket status from git again on a change of a Ticket file, at most this often. */
+export const LIVE_TICKET_STATUS_MS = 60_000
 
 /** A part of the facts, with the gaps of what it could not read. */
 interface Part {
@@ -105,6 +146,38 @@ interface SlowRead {
   sources: Record<WorkTrackSlowSource, Pending>
 }
 
+/** A period a window follows (`watch`), with what its next recompute needs. */
+interface Followed {
+  readonly key: string
+  readonly projectId: string
+  readonly period: Period
+  readonly subscribers: Map<ClientId, WorkTrackSubscriber>
+  /** The first answer, without the slow sources; null once it is in. */
+  first: Promise<WorkTrackView> | null
+  /** The last view made: the first answer, then each recompute's. */
+  last: WorkTrackView | null
+  /** The Ticket status changes as last read, and when: a recompute keeps them until a Ticket file changed and their minute passed. */
+  statuses: Part | null
+  statusesAt: number
+  /** A Ticket file changed since the status was read. */
+  ticketsChanged: boolean
+  /** A signal came since the last recompute began. */
+  dirty: boolean
+  /** When the last computation began. */
+  computedAt: number
+  /** The computation under way; it never rejects. */
+  busy: Promise<void> | null
+  /** The next recompute, LIVE_RECOMPUTE_MS after the last one began. */
+  timer: ReturnType<typeof setTimeout> | null
+  /** The next read of the Ticket status, LIVE_TICKET_STATUS_MS after the last one. */
+  ticketTimer: ReturnType<typeof setTimeout> | null
+  /** Stops the signals and the GitHub timer. */
+  stop: (() => void)[]
+}
+
+/** Whether two views differ in what the screen draws: `now`, and the summary made with it, aside. */
+const sameWork = (a: WorkTrackView, b: WorkTrackView): boolean => isDeepStrictEqual([a.facts, a.sessions, a.gaps, a.loading], [b.facts, b.sessions, b.gaps, b.loading])
+
 const iso = (time: number): Iso => new Date(time).toISOString()
 const messageOf = (error: unknown): string => (error instanceof Error ? error.message : String(error))
 const ticketNumber = (ticket: string): string => ticket.slice(ticket.lastIndexOf('/') + 1)
@@ -121,6 +194,8 @@ export class WorkTrackService {
   private readonly github: WorkGithubReader
   /** The slow reads of each Project's last period. */
   private readonly slow = new Map<string, SlowRead>()
+  /** The periods windows follow (`watch`), by Project and period. */
+  private readonly followed = new Map<string, Followed>()
 
   constructor(private readonly options: WorkTrackOptions) {
     this.env = options.env ?? process.env
@@ -131,6 +206,175 @@ export class WorkTrackService {
 
   /** The Work track of the Project over the period, computed now. */
   async read(projectId: string, period: Period, options: WorkTrackReadOptions = {}): Promise<WorkTrackView> {
+    return (await this.compose(projectId, period, options)).view
+  }
+
+  /**
+   * The Work track of the Project over the period as `read` without `wait` gives it, and from now on each recomputed
+   * view that changed to `subscriber`, while the period is a Day or a Week that holds now and signals are given. The
+   * subscriber's following of another period of the Project ends here: a window shows one.
+   */
+  async watch(projectId: string, period: Period, subscriber: WorkTrackSubscriber): Promise<{ view: WorkTrackView; live: boolean }> {
+    const key = `${projectId}\n${period.kind}\n${period.start}`
+    this.leave(projectId, subscriber.id, key)
+    const signals = this.options.signals
+    if (signals === undefined || !this.holdsNow(period)) return { view: await this.read(projectId, period), live: false }
+    // The entry and the subscriber are in place before the first await: an `unwatch` meanwhile finds them.
+    const entry = this.followed.get(key) ?? this.follow(projectId, period, key, signals)
+    entry.subscribers.set(subscriber.id, subscriber)
+    const view = entry.first === null ? entry.last : await entry.first.catch((error: unknown) => {
+      if (this.followed.get(key) === entry) this.forget(entry)
+      throw error
+    })
+    return { view: view ?? (await this.read(projectId, period)), live: this.followed.get(key) === entry && entry.subscribers.get(subscriber.id) === subscriber }
+  }
+
+  /** Ends the following of the Project's period for one window; false when it followed none. */
+  unwatch(projectId: string, id: ClientId): boolean {
+    return this.leave(projectId, id, null)
+  }
+
+  /** A window is gone (closed, a Linked machine lost access): every period it followed. */
+  drop(id: ClientId): void {
+    for (const entry of [...this.followed.values()]) {
+      entry.subscribers.delete(id)
+      if (entry.subscribers.size === 0) this.forget(entry)
+    }
+  }
+
+  /** Resolves once no computation of a followed period is under way. */
+  async idle(): Promise<void> {
+    for (;;) {
+      const busy = [...this.followed.values()].flatMap((entry) => [entry.first, entry.busy].filter((work) => work !== null))
+      if (busy.length === 0) return
+      await Promise.all(busy.map((work) => work.catch(() => undefined)))
+    }
+  }
+
+  /** Stops following every period. */
+  dispose(): void {
+    for (const entry of [...this.followed.values()]) this.forget(entry)
+  }
+
+  /** A Day or a Week that holds now: a Month has cells by day, and a past period does not grow. */
+  private holdsNow(period: Period): boolean {
+    if (period.kind === 'month') return false
+    const bounds = periodBounds(period)
+    const now = this.now()
+    return bounds.start <= now && now < bounds.end
+  }
+
+  /** The window leaves its following of the Project's periods but `keep`; whether it followed one. */
+  private leave(projectId: string, id: ClientId, keep: string | null): boolean {
+    let left = false
+    for (const entry of [...this.followed.values()]) {
+      if (entry.projectId !== projectId || entry.key === keep || !entry.subscribers.delete(id)) continue
+      left = true
+      if (entry.subscribers.size === 0) this.forget(entry)
+    }
+    return left
+  }
+
+  /** Begins following a period: its first answer, its signals and its GitHub timer. */
+  private follow(projectId: string, period: Period, key: string, signals: WorkTrackSignals): Followed {
+    const root = this.options.projectRoot(projectId)
+    const at = this.now()
+    const entry: Followed = { key, projectId, period, subscribers: new Map(), first: null, last: null, statuses: null, statusesAt: at, ticketsChanged: false, dirty: false, computedAt: at, busy: null, timer: null, ticketTimer: null, stop: [] }
+    this.followed.set(key, entry)
+    const first = this.compose(projectId, period, {})
+    entry.first = first.then(({ view, statuses }) => {
+      entry.first = null
+      entry.last = view
+      entry.statuses = statuses
+      // The slow sources are sent as soon as they are in: the rest of the first answer, not a recompute. A signal
+      // meanwhile waits for its turn.
+      if (view.loading.length > 0 && this.followed.get(key) === entry) this.recompute(entry)
+      else if (entry.dirty) this.schedule(entry)
+      return view
+    })
+    const changed = (): void => {
+      entry.dirty = true
+      this.schedule(entry)
+    }
+    const github = setInterval(changed, LIVE_GITHUB_MS)
+    github.unref?.()
+    entry.stop = [signals.transcripts(changed), signals.journals(projectId, changed), signals.tickets(projectId, root, () => this.ticketsChanged(entry)), () => clearInterval(github)]
+    return entry
+  }
+
+  private forget(entry: Followed): void {
+    if (this.followed.get(entry.key) === entry) this.followed.delete(entry.key)
+    entry.subscribers.clear()
+    for (const stop of entry.stop.splice(0)) stop()
+    if (entry.timer !== null) clearTimeout(entry.timer)
+    if (entry.ticketTimer !== null) clearTimeout(entry.ticketTimer)
+    entry.timer = null
+    entry.ticketTimer = null
+  }
+
+  /** A Ticket file changed: its status is read again with the next recompute once its minute has passed. */
+  private ticketsChanged(entry: Followed): void {
+    entry.ticketsChanged = true
+    if (entry.ticketTimer !== null || this.followed.get(entry.key) !== entry) return
+    entry.ticketTimer = setTimeout(
+      () => {
+        entry.ticketTimer = null
+        entry.dirty = true
+        this.schedule(entry)
+      },
+      Math.max(0, entry.statusesAt + LIVE_TICKET_STATUS_MS - this.now()),
+    )
+    entry.ticketTimer.unref?.()
+  }
+
+  /**
+   * The next recompute: now when the last one began LIVE_RECOMPUTE_MS ago or more, else then. One waits for the
+   * computation under way.
+   */
+  private schedule(entry: Followed): void {
+    if (entry.timer !== null || entry.busy !== null || entry.first !== null || this.followed.get(entry.key) !== entry) return
+    const wait = entry.computedAt + LIVE_RECOMPUTE_MS - this.now()
+    if (wait <= 0) {
+      this.recompute(entry)
+      return
+    }
+    entry.timer = setTimeout(() => {
+      entry.timer = null
+      this.recompute(entry)
+    }, wait)
+    entry.timer.unref?.()
+  }
+
+  /** Computes the followed period again, with every slow source, and sends it when it changed. */
+  private recompute(entry: Followed): void {
+    const at = this.now()
+    entry.dirty = false
+    entry.computedAt = at
+    const readStatuses = entry.statuses === null || (entry.ticketsChanged && at - entry.statusesAt >= LIVE_TICKET_STATUS_MS)
+    if (readStatuses) entry.ticketsChanged = false
+    const kept = readStatuses ? null : entry.statuses
+    entry.busy = this.compose(entry.projectId, entry.period, { wait: true, ...(kept === null ? {} : { statuses: kept }) })
+      .then(({ view, statuses }) => {
+        if (readStatuses) {
+          entry.statuses = statuses
+          entry.statusesAt = at
+        }
+        const before = entry.last
+        entry.last = view
+        if (this.followed.get(entry.key) !== entry || (before !== null && sameWork(before, view))) return
+        for (const subscriber of [...entry.subscribers.values()]) subscriber.send(view)
+      })
+      .catch((error: unknown) => {
+        console.warn(`[work-track] the followed ${entry.period.kind} could not be recomputed: ${messageOf(error)}`)
+      })
+      .finally(() => {
+        entry.busy = null
+        if (entry.dirty) this.schedule(entry)
+      })
+  }
+
+  /** The view of the period, with the Ticket status changes it was made of; `statuses` — those, not read again. */
+  private async compose(projectId: string, period: Period, options: WorkTrackReadOptions & { statuses?: Part }): Promise<{ view: WorkTrackView; statuses: Part }> {
     const root = this.options.projectRoot(projectId)
     const now = iso(this.now())
     const bounds = periodBounds(period)
@@ -158,9 +402,10 @@ export class WorkTrackService {
       this.journals(projectId, period, now).catch((error: unknown) => ({ waves: [] as JournalWave[], ...failed('journal', 'The Run journals could not be read')(error) })),
       this.markers(root, period, now).catch((error: unknown) => ({ waves: [] as MarkerWave[], ...failed('wave-marker', 'The Wave markers could not be read')(error) })),
       readGateRuns({ harnessHome: this.options.harnessHome, root, period, now, ...(this.options.platform ? { platform: this.options.platform } : {}) }).catch(failed('gate-log', 'The gate logs could not be read')),
-      readTicketStatusFacts({ repo: root, since: iso(bounds.start), until: iso(bounds.end), ...(this.options.gitProgram ? { git: this.options.gitProgram } : {}) })
-        .then((facts): Part => ({ facts, gaps: [] }))
-        .catch(failed('git', 'git did not answer')),
+      options.statuses ??
+        readTicketStatusFacts({ repo: root, since: iso(bounds.start), until: iso(bounds.end), ...(this.options.gitProgram ? { git: this.options.gitProgram } : {}) })
+          .then((facts): Part => ({ facts, gaps: [] }))
+          .catch(failed('git', 'git did not answer')),
     ])
     if (options.wait) await Promise.all(Object.values(slow.sources).map((pending) => pending.promise))
     const loading = (Object.keys(slow.sources) as WorkTrackSlowSource[]).filter((source) => slow.sources[source].part === null)
@@ -180,7 +425,8 @@ export class WorkTrackService {
       sessions: transcripts.sessions ?? [],
       gaps: [...journal.gaps, ...markers.gaps, ...transcripts.gaps, ...github.gaps, ...gate.gaps, ...statuses.gaps],
     }
-    return { projectId, period, now, facts: [...input.facts], sessions: [...input.sessions], gaps: [...input.gaps], summary: summarize(input), loading }
+    const view = { projectId, period, now, facts: [...input.facts], sessions: [...input.sessions], gaps: [...input.gaps], summary: summarize(input), loading }
+    return { view, statuses }
   }
 
   /** The Runs of the Project's Journals that overlap the period, and their Waves. */

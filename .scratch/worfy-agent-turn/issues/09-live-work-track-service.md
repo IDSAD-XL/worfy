@@ -1,7 +1,7 @@
 # 09: Live Work track — service шлёт обновления
 
 Type: task
-Status: open
+Status: claimed 2026-12-08T21:35Z
 Blocked by: —
 Source: [spec.md](../spec.md), «Ticket-ы», 9; «Решение», 8; «Решено советником» («Live Work track»); «Решения по
 реализации» («Work track»); «Решения по test-ам», Contract; решение владельца «Добавляем лайв режим в work track»;

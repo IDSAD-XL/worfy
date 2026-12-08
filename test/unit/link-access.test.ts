@@ -396,8 +396,11 @@ describe('the read-or-write mark of `project` channels', () => {
     'tickets.read',
     'trash.list',
     // The Work track of a Project over a period (worfy-work-track ticket 08): the Journals, the Harness
-    // state, the transcripts and git are read; gh only reads, as checks.get.
+    // state, the transcripts and git are read; gh only reads, as checks.get. Following a Day or a Week that holds now
+    // (worfy-agent-turn ticket 09) reads the same sources again on their signals.
     'workTrack.read',
+    'workTrack.unwatch',
+    'workTrack.watch',
     'workflow.close',
     'workflow.open',
   ]
