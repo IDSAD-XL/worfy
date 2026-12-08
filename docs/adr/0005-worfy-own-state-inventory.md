@@ -247,3 +247,14 @@ worfy ничего не пишет в репозитории Project-ов — н
     команде пользователя в Settings → Diagnostics (`src/main/perf/cpu-profile.ts`), права 0600. Внутри — функции и URL
     скриптов приложения, без строк из памяти. worfy их сам не удаляет; удалить их можно в любой момент.
   - Linked machine не участвует: каналы `local`. По сети, в репозитории Project-ов и в `~/.claude` ничего не пишется.
+- 2026-12-08 — Epic `worfy-epic-overview`, Ticket 03 ([ADR-0123](0123-epic-overview-and-hand-edit.md)): исключение только
+  для Silent mode — worfy пишет в Workflow folder правку человека, сделанную в обзоре Epic-а: по «Save» и «Undo» main
+  пишет поправленный файл (spec, Ticket или материал-документ), только если файл на диске совпал с прочитанной версией, и
+  без строк шапки Ticket-а. Больше ничего: других файлов Workflow folder, кроме `mind-map.json` по исключению 2026-11-07
+  (ADR-0101), worfy не пишет, commit-ов и PR не делает.
+  - Для Full mode исключения нет: в checkout и в репозиторий Project-а worfy не пишет, ADR-0107 не меняется. Несохранённая
+    правка (путь, blob версии main, текст) — новое место состояния в `WORFY_DATA_DIR`; в репозиторий её приносит docs PR
+    Orchestrator-а по «Save».
+  - В обоих режимах прежнюю версию файла перед записью worfy кладёт в `WORFY_DATA_DIR`, для «Undo». Имена файлов и код
+    записи — за Ticket-ом 10. На другие Machine эти записи не синхронизируются; Linked machine правит только при Full
+    access, на Machine Project-а (ADR-0066).
