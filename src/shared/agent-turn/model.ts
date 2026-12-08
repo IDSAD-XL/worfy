@@ -295,8 +295,10 @@ export function agentTurns(events: readonly AgentEvent[], options: TurnOptions =
     const known = tasks.get(event.taskId)
     if (event.phase === 'started') {
       const fromStep = event.toolUseId !== null && steps.has(event.toolUseId)
-      if (event.taskType === 'local_bash' && (event.toolUseId === null || !calls.has(event.toolUseId))) {
-        bashTasks.add(event.taskId)
+      if (event.taskType === 'local_bash') {
+        // A Subagent's step: neither its start nor its end is the turn's. A background Bash of the Session's own thread is
+        // its call, not a Subagent — a file has no start for it, its tool result names no agent — and its end is a report.
+        if (event.toolUseId === null || !calls.has(event.toolUseId)) bashTasks.add(event.taskId)
         return
       }
       if (known !== undefined) {

@@ -24,6 +24,35 @@ const eventsOf = (name: string): AgentEvent[] => (JSON.parse(readFileSync(join(f
 const ids = (section: TurnSection | undefined): string[] => section?.calls.map((call) => call.id) ?? []
 const ms = (iso: string): number => Date.parse(iso)
 
+/** A live turn of Claude Code starts with `init`… */
+const init = (at: number): AgentEvent => ({
+  type: 'init',
+  sdkSessionId: 'eeeeeeee-0000-4000-8000-000000000005',
+  model: 'claude-opus-5-5',
+  permissionMode: 'default',
+  apiKeySource: 'none',
+  cwd: '/repo/example',
+  claudeCodeVersion: '2.1.332',
+  slashCommands: [],
+  at,
+})
+
+/** …and ends with `result`. */
+const resultAt = (at: number, interrupted = false): AgentEvent => ({
+  type: 'result',
+  subtype: interrupted ? 'error_during_execution' : 'success',
+  isError: interrupted,
+  error: null,
+  text: null,
+  costUsd: 0,
+  durationMs: at,
+  numTurns: 1,
+  usage: { inputTokens: 0, outputTokens: 0, cacheCreationInputTokens: 0, cacheReadInputTokens: 0 },
+  terminalReason: null,
+  interrupted,
+  at,
+})
+
 describe('the turn: from a message of the person to the next one', () => {
   it('a background Subagent report starts a section of the turn, a person\'s message starts the next turn', () => {
     const turns = turnsOfFile('report-sections.jsonl')
@@ -70,6 +99,11 @@ describe('the turn: from a message of the person to the next one', () => {
     // Its report still starts a section where it came: in the next turn.
     expect(second?.subagents).toEqual([])
     expect(second?.sections[1]?.origin).toEqual({ kind: 'report', taskId: 'a00000000000r0002', toolUseId: 'toolu_r_agent2' })
+  })
+
+  it('the mark of an interrupted turn is no message of the person: it starts no turn', () => {
+    const turns = turnsOfFile('retry-compaction.jsonl')
+    expect(turns.map((turn) => turn.prompt)).toEqual(['Make the test green.', 'Thanks.'])
   })
 
   it('a turn with no calls has its one section and no calls', () => {
@@ -126,6 +160,43 @@ describe('the calls of a section', () => {
     ])
     // a overlaps b, b overlaps c: one group of three; d starts when c ends.
     expect(turn?.sections[0]?.parallel).toEqual([['a', 'b', 'c']])
+  })
+
+  it('a live call still running is open to now: a call that started and returned meanwhile is parallel to it', () => {
+    const [turn] = agentTurns([
+      { type: 'prompt', text: 'Go.', at: 0 },
+      init(1),
+      { type: 'tool_use', id: 'A', name: 'Bash', input: { command: 'pnpm build' }, parentToolUseId: null, at: 10 },
+      { type: 'tool_use', id: 'B', name: 'Read', input: { file_path: '/repo/example/a.ts' }, parentToolUseId: null, at: 11 },
+      { type: 'tool_result', toolUseId: 'B', content: '', isError: false, parentToolUseId: null, at: 12 },
+    ])
+    expect(turn?.sections[0]?.calls.map((call) => [call.id, call.end])).toEqual([
+      ['A', null],
+      ['B', 12],
+    ])
+    expect(turn?.sections[0]?.parallel).toEqual([['A', 'B']])
+  })
+
+  it('an interrupted call with no result is open to the end of its section, not past it', () => {
+    const [turn] = agentTurns([
+      { type: 'prompt', text: 'Go.', at: 0 },
+      init(1),
+      { type: 'tool_use', id: 'A', name: 'Bash', input: { command: 'pnpm build' }, parentToolUseId: null, at: 10 },
+      { type: 'tool_use', id: 'B', name: 'Read', input: { file_path: '/repo/example/a.ts' }, parentToolUseId: null, at: 20 },
+      { type: 'tool_result', toolUseId: 'B', content: '', isError: false, parentToolUseId: null, at: 25 },
+      resultAt(30, true),
+      { type: 'tool_use', id: 'C', name: 'Read', input: { file_path: '/repo/example/b.ts' }, parentToolUseId: null, at: 40 },
+      { type: 'tool_result', toolUseId: 'C', content: '', isError: false, parentToolUseId: null, at: 45 },
+    ])
+    expect(turn?.sections.map((section) => section.calls.map((call) => [call.id, call.end, call.isError]))).toEqual([
+      [
+        ['A', null, null],
+        ['B', 25, false],
+      ],
+      [['C', 45, false]],
+    ])
+    expect(turn?.sections[0]?.result?.interrupted).toBe(true)
+    expect(turn?.sections.map((section) => section.parallel)).toEqual([[['A', 'B']], []])
   })
 
   it('the same tool with the same main argument right after an error is a retry: three runs of one test', () => {
@@ -215,6 +286,29 @@ describe('a live Session', () => {
     ])
     expect(turn?.sections).toHaveLength(1)
     expect(turn?.subagents[0]?.end).toBe(50)
+  })
+
+  it('a background Bash of the Session itself is no Subagent, live or from a file; its end is a report', () => {
+    const call: AgentEvent = { type: 'tool_use', id: 'bash', name: 'Bash', input: { command: 'pnpm build', run_in_background: true }, parentToolUseId: null, at: 10 }
+    const launched: AgentEvent = { type: 'tool_result', toolUseId: 'bash', content: 'Command running in background with ID: b1', isError: false, parentToolUseId: null, at: 11 }
+    const ended: AgentEvent = { type: 'subagent', phase: 'finished', taskId: 'b1', toolUseId: 'bash', description: null, subagentType: null, status: 'completed', summary: null, at: 50 }
+    const live = agentTurns([
+      { type: 'prompt', text: 'Build.', at: 0 },
+      init(1),
+      call,
+      { type: 'subagent', phase: 'started', taskId: 'b1', toolUseId: 'bash', description: 'pnpm build', subagentType: null, status: null, summary: null, isBackgrounded: true, taskType: 'local_bash', at: 10 },
+      launched,
+      resultAt(20),
+      ended,
+      init(51),
+      resultAt(60),
+    ])
+    // A transcript file has no `started` for it: the tool result names no agent (src/shared/transcript/parse.ts).
+    const file = agentTurns([{ type: 'notice', kind: 'user', text: 'Build.', at: 0 }, call, launched, ended])
+    for (const [turn] of [live, file]) {
+      expect(turn?.subagents).toEqual([])
+      expect(turn?.sections.map((section) => section.origin)).toEqual([{ kind: 'human' }, { kind: 'report', taskId: 'b1', toolUseId: 'bash' }])
+    }
   })
 
   it('a foreground Subagent ends with its call and starts no section', () => {
