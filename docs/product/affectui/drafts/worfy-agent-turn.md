@@ -1,5 +1,7 @@
 # worfy-agent-turn: ход агента — что было внутри и куда ушло время
 
+Moved to: [.scratch/worfy-agent-turn/spec.md](../../../../.scratch/worfy-agent-turn/spec.md) — 2026-12-08
+
 Advisor draft
 
 Status: принят владельцем 2026-12-04: «принимаю». Перенос в Epic —
