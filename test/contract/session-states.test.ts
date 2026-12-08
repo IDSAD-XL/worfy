@@ -145,7 +145,9 @@ const of = <K extends SessionStateLine['kind']>(lines: SessionStateLine[], kind:
 
 describe('the journal of a Session’s states', () => {
   it('is <WORFY_DATA_DIR>/session-states', () => {
-    expect(sessionStatesFolder({ WORFY_DATA_DIR: '/data/worfy' })).toBe(join('/data/worfy', 'session-states'))
+    // An absolute folder of the test's own: on Windows a path without a drive would resolve onto the current drive.
+    const root = scratch()
+    expect(sessionStatesFolder({ WORFY_DATA_DIR: root })).toBe(join(root, 'session-states'))
   })
 
   it('a Claude Code Session: its states, the wait for the person with the call’s toolUseId, requesting and compacting, each result with its own cost — and no text', async () => {
@@ -275,6 +277,28 @@ describe('the journal, event by event', () => {
     expect(costs[0]).toBeCloseTo(1.25, 10)
     expect(costs[1]).toBeCloseTo(0.25, 10)
     expect(costs[2]).toBeCloseTo(0.1, 10)
+  })
+
+  it('a result that reports no cost costs 0 and keeps the last total, in this run and after a restart', async () => {
+    const folder = join(scratch(), 'session-states')
+    const first = journalAt(folder)
+    first.observe('sess-z', resultEvent(1))
+    first.observe('sess-z', resultEvent(0))
+    first.observe('sess-z', resultEvent(1.5))
+    await first.journal.flush()
+    const second = journalAt(folder)
+    second.observe('sess-z', resultEvent(0))
+    second.observe('sess-z', resultEvent(1.75))
+    await second.journal.flush()
+
+    const results = of(await readSessionStates('sess-z', folder), 'result')
+    expect(results.map((each) => each.totalUsd)).toEqual([1, 1, 1.5, 1.5, 1.75])
+    const costs = results.map((each) => each.costUsd)
+    expect(costs[0]).toBeCloseTo(1, 10)
+    expect(costs[1]).toBe(0)
+    expect(costs[2]).toBeCloseTo(0.5, 10)
+    expect(costs[3]).toBe(0)
+    expect(costs[4]).toBeCloseTo(0.25, 10)
   })
 
   it('a Session renamed to its Vendor’s id keeps its lines under the new id, and its running total', async () => {

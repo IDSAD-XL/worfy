@@ -230,11 +230,15 @@ export class SessionStatesJournal {
         const usageCopy = { inputTokens: usage.inputTokens, outputTokens: usage.outputTokens, cacheCreationInputTokens: usage.cacheCreationInputTokens, cacheReadInputTokens: usage.cacheReadInputTokens }
         const kept = this.keptOf(sessionId)
         const known = kept.totalUsd
-        kept.totalUsd = totalUsd
+        // A result that reports no cost (Codex's, or a turn of Claude Code that told none) costs 0 and keeps the last
+        // total, as turnCostObserver passes it over (turn-cost.ts).
+        const priced = totalUsd > 0
+        if (priced) kept.totalUsd = totalUsd
         // The last total of this run of worfy, else of the file: the cost is worked out where the write is, in order.
         this.queue(async () => {
           const last = known ?? (await this.lastTotal(sessionId))
-          await this.append(sessionId, { at, kind: 'result', durationMs, numTurns, isError, interrupted, costUsd: costSinceLast(last, totalUsd), totalUsd, usage: usageCopy })
+          const costUsd = priced ? costSinceLast(last, totalUsd) : 0
+          await this.append(sessionId, { at, kind: 'result', durationMs, numTurns, isError, interrupted, costUsd, totalUsd: priced ? totalUsd : (last ?? 0), usage: usageCopy })
         })
         return
       }
