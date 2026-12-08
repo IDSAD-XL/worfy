@@ -65,9 +65,52 @@ Source: [spec.md](../spec.md), «Ticket-ы», 4; «Решение», 3 (Material
 ## Готово, когда
 
 - [ ] Unit test-ы разбора материалов: ссылки от папки файла, `ADR-NNNN`, граница чтения, места в Silent mode.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/epic-materials.test.ts` exit 0 · mac - · 716e0bc70cfcfcb77b453005d2d91a9fe273c822
 - [ ] Contract test: в Full mode канал отдаёт текст spec-а из commit-а main, изменённый checkout не виден.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/epic-read.test.ts` exit 0 · mac - · 716e0bc70cfcfcb77b453005d2d91a9fe273c822
 - [ ] Contract test: в Silent mode канал читает Workflow folder; Epic без `spec.md` — пустая часть, не ошибка.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/epic-read.test.ts` exit 0 · mac - · 716e0bc70cfcfcb77b453005d2d91a9fe273c822
 - [ ] Contract test: путь вне корня Ticket-ов и Workflow folder — отказ; после чтения в репозитории и Workflow folder
       ни одного нового или изменённого файла.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/epic-read.test.ts` exit 0 · mac - · 716e0bc70cfcfcb77b453005d2d91a9fe273c822
 - [ ] Contract test: watch открытого обзора сообщает о смене файла папки Epic-а вне `spec.md` и `issues/`.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/epic-read.test.ts` exit 0 · mac - · 716e0bc70cfcfcb77b453005d2d91a9fe273c822
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0; `ci-ok` зелёный на head PR.
+
+## Итог
+
+Канал — домен `epic` (`src/shared/ipc/epic.ts`, обработчик `src/main/ipc/epic.ts`), все вызовы `project` и `read`:
+на Linked machine чтение идёт на Machine Project-а, как у `tickets.read`. Регистрация — сама, через `import.meta.glob`:
+`src/main/ipc/index.ts`, `src/preload/index.ts` и `channels.ts` не тронуты.
+
+- **`epic.read`** — модель обзора Ticket-а 02 (`epicOverview`), текст `spec.md` и материалы. Факты Epic-а и Ticket-ов —
+  модель workflow, которую уже держит hub (`workflowHub.model`), второго reader-а нет. Тексты — из того же источника:
+  в Full mode — commit main, на котором прочитана модель (`model.source.sha`), через git objects (`refTree`); в
+  Silent mode — Workflow folder с диска. Время результата: commit, последний менявший файл Ticket-а (новый
+  `changedAt` у `refTree`), или mtime. Spec больше 1 МБ — отказ, как у `tickets.read`; Ticket больше 1 МБ остаётся без
+  результата. Epic без `spec.md` — `spec: null` и `missing: ['spec']`, не ошибка.
+- **Полный текст одного Ticket-а** — существующий `tickets.read`: он читает из того же источника, нового вызова нет.
+- **`epic.material`** — текст одного материала (текстовые файлы, до 1 МБ) из того же источника; путь вне границы —
+  отказ без чтения.
+- **`epic.watch` / `epic.unwatch` / событие `epic.changed`** — подписка окна на время, пока обзор открыт; уходит вместе
+  с окном (`ClientHolders`). В Full mode событие — смена commit-а main (`onMainRefMoved`). С диска — `LinkSafeWatch` на
+  всю папку Epic-а и на папку каждого найденного материала вне её, только на сам файл; при смене `spec.md` или
+  `issues/*.md` набор папок считается заново, новые watch встают до закрытия старых.
+- **Разбор материалов** — чистый модуль `src/shared/workflow/epic-materials.ts`: ссылки markdown (inline, картинки,
+  reference) вне блоков и спанов кода, от папки самого файла; `ADR-NNNN` → `<Workflow folder>/docs/adr/NNNN-*.md`
+  (корень Project-а в Full mode); черновики и разборы критика — `docs/product/` или `<Workflow folder>/product/`
+  (`productFolder`); вид — draft, critic, adr, note, prototype, image, pdf, epic-file; остальные файлы папки Epic-а.
+- **Граница чтения** — корень Ticket-ов и Workflow folder. Сначала по тексту пути: `../` мимо, `%2e%2e`, путь с
+  диском или UNC на POSIX, `C:x`, `file:` — «not found» без обращения к диску. Потом на диске — `resolveProjectFile`
+  против `workflowPlaces` (symlink наружу — «not found»); в commit-е symlink не файл. В Silent mode репозиторий вне
+  границы: ссылка в код Project-а — «not found».
+- Модель и GitHub не вызываются: PR — из строк `PR:` модели Ticket-а 02.
+
+Test-ы: `test/unit/epic-materials.test.ts` (17), `test/contract/epic-read.test.ts` (10). В `test/unit/link-access.test.ts`
+добавлены четыре новых вызова в список чтения. Mutant-ы, каждый красный: граница всегда «внутри» (4 unit test-а),
+Full mode читает диск вместо commit-а (3 contract test-а), watch папки Epic-а ничего не сообщает (1), без
+раскодирования `%2e%2e` (2 unit test-а), watch папки материала сообщает о соседних файлах (1).
+
+`src/main/workflow/main-ref.ts` получил `CommitTree` (`files`, `changedAt`) — тип возврата `refTree`; интерфейс
+`RepoTree` не менялся. Вне раздела «Где в коде» — только `test/unit/link-access.test.ts`: test требует, чтобы каждый
+вызов `project` был в списке чтения или записи.
