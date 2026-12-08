@@ -60,8 +60,10 @@ Source: [spec.md](../spec.md), «Ticket-ы», 1; «Решение», 2, 3, 5; «
 
 - [ ] Unit test-ы модели хода зелёные, среди них пара вызовов одного ответа один за другим — не parallel.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/agent-turn-model.test.ts` exit 0 · mac - · 03cdcb13303e62e59decc77862cfc160de31dc00
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/agent-turn-model.test.ts` exit 0 · mac - · 7c3057442c8ffac42314eadca7d4d08eb3d487e0
 - [ ] Contract test parser-а: `messageId` у `tool_use`, usage, граница хода — и на fixture без полей Claude Code.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/transcript-parse.test.ts` exit 0 · mac - · 03cdcb13303e62e59decc77862cfc160de31dc00
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/transcript-parse.test.ts` exit 0 · mac - · 7c3057442c8ffac42314eadca7d4d08eb3d487e0
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0; `ci-ok` зелёный на head PR.
 
 ## Итог
@@ -84,12 +86,12 @@ parser файла (`assistantRecord`, `src/shared/transcript/parse.ts:301`). Cod
   только если у прошлого раздела уже был `result`; в файле `result` нет, и отчёт — своя запись хода Claude Code. Режим
   выбирается по наличию `init` или `result` в событиях (`model.ts:173`). У Codex отчёт раздела не начинает;
 - вызов — от `tool_use` до `tool_result`, с первой строкой результата; группа одного ответа — `responses` по
-  `messageId`; parallel — только вызовы с пересекающимися интервалами (`parallelOf`, `model.ts:396`), открытый вызов
+  `messageId`; parallel — только вызовы с пересекающимися интервалами (`parallelOf`, `model.ts:398`), открытый вызов
   открыт до конца раздела, а в последнем идущем — до «сейчас»;
 - retry — вызов с ошибкой и следующие сразу за ним вызовы того же tool с тем же главным аргументом (`mainArgument`:
   command, file_path, pattern, url…);
 - Subagent принадлежит ходу, который его запустил; закончил после следующего сообщения или всё ещё работает —
-  `afterTurnEnd`. Синхронный вызов (старт и конец в одной записи, `model.ts:327`) — не background и не отчёт. Шагов
+  `afterTurnEnd`. Синхронный вызов (старт и конец в одной записи, `model.ts:329`) — не background и не отчёт. Шагов
   Subagent-а модель не строит: вызов с `parentToolUseId` — не вызов хода; задача `local_bash` шага Subagent-а — не
   Subagent, и её конец — не отчёт;
 - compaction — строка `Context compacted…` (Claude Code live и Codex) от `status: compacting` перед ней; ожидания
@@ -109,3 +111,13 @@ Test-ы: `test/unit/agent-turn-model.test.ts` (новый, 17), блок «trans
 записи событий — `test/unit/claude-events.test.ts` и `test/contract/auto-approve-claude.test.ts`: их `tool_use` без
 `messageId`. После правки записей оба файла зелёные. Не проверено: `pnpm test` целиком и gate (по брифу не
 запускались), `ci-ok` на head PR.
+
+**Раунд 2** (ревью PR #2800, REJECTED: два mutant-а выжили). Новые unit test-ы в `test/unit/agent-turn-model.test.ts`.
+Live-вызов без результата в идущем разделе открыт до «сейчас»: вызов, который начался и вернулся за это время, —
+parallel с ним. Прерванный вызов в разделе с `result` открыт до конца раздела, не дальше. Оба красные на mutant-е
+`call.end ?? call.start` в `parallelOf`. В `test/fixtures/agent-turn/retry-compaction.jsonl` добавлена запись
+`[Request interrupted by user]`. Test «the mark of an interrupted turn…» требует ровно два хода; на mutant-е без
+`!INTERRUPT_NOTICE.test(...)` красные три test-а. Свой background Bash Session (`taskType: local_bash`, вызов
+главного потока) live больше не Subagent: в файле его старта нет, результат вызова не называет agent. Теперь live
+и файл дают одно и то же: нет Subagent-а, а конец задачи — отчёт, с которого начинается раздел. Test на оба пути
+до правки был красным.

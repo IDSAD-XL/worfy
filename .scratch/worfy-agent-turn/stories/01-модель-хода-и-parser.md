@@ -69,7 +69,7 @@ function usageOf(message: unknown): ResponseUsage | undefined {
 
 ## 4. Отчёт Subagent-а начинает раздел — но не всегда
 
-Code: `src/shared/agent-turn/model.ts:327-340` · key lines: 327, 335, 339
+Code: `src/shared/agent-turn/model.ts:329-342` · key lines: 329, 337, 341
 
 ```ts
     const sameRecord = previous?.type === 'subagent' && previous.phase === 'started' && previous.taskId === event.taskId && (previous.at ?? null) === at
@@ -104,7 +104,7 @@ Code: `src/shared/agent-turn/model.ts:327-340` · key lines: 327, 335, 339
 
 ## 5. Parallel — только по пересечению интервалов
 
-Code: `src/shared/agent-turn/model.ts:396-413` · key lines: 403
+Code: `src/shared/agent-turn/model.ts:398-415` · key lines: 405
 
 ```ts
 function parallelOf(calls: readonly TurnCall[], openEnd: number): string[][] {
@@ -139,7 +139,7 @@ function parallelOf(calls: readonly TurnCall[], openEnd: number): string[][] {
 
 ## 6. Retry — сразу после ошибки
 
-Code: `src/shared/agent-turn/model.ts:416-430` · key lines: 421
+Code: `src/shared/agent-turn/model.ts:418-432` · key lines: 423
 
 ```ts
 function retriesOf(calls: readonly TurnCall[]): string[][] {
@@ -186,18 +186,19 @@ function retriesOf(calls: readonly TurnCall[]): string[][] {
   правки записей — exit 0.
 - `pnpm typecheck` exit 0, `pnpm lint` exit 0. Gate и полный `pnpm test` по брифу не запускались.
 - Mutant-ы, все красные: parser без `messageId` у `tool_use`; `<=` вместо `<` в `parallelOf`; parallel по общему
-  `messageId`; retry без условия `isError`.
+  `messageId`; retry без условия `isError`. Раунд 2: `call.end ?? call.start` в `parallelOf` (открытый live-вызов и
+  прерванный вызов) и отметка прерывания как сообщение человека — тоже красные.
 
 ## Проверить себя
 
 1. Почему два вызова с общим `messageId` не попадают в `parallel`?
    - Ответ: общий `messageId` значит один ответ модели, а не одновременность; parallel считается только по
      пересечению интервалов «вызов → результат».
-   - Строки: `src/shared/agent-turn/model.ts:403`
+   - Строки: `src/shared/agent-turn/model.ts:405`
 2. Почему live-отчёт Subagent-а, пришедший посреди хода Claude Code, не начинает раздел, а в файле начинает?
    - Ответ: live раздел кончается `result`, и отчёт до него Claude Code берёт в идущий ход; в файле `result` нет, а
      отчёт, с которого начинается ход, — своя запись.
-   - Строки: `src/shared/agent-turn/model.ts:339`
+   - Строки: `src/shared/agent-turn/model.ts:341`
 3. Как модель отличает синхронного Subagent-а от background в файле, где `isBackgrounded` нет?
    - Ответ: у синхронного старт и конец идут из одной записи — подряд и с одним временем.
-   - Строки: `src/shared/agent-turn/model.ts:327`
+   - Строки: `src/shared/agent-turn/model.ts:329`
