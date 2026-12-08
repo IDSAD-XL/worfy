@@ -111,6 +111,12 @@ Test-ы: `test/unit/epic-materials.test.ts` (17), `test/contract/epic-read.test.
 Full mode читает диск вместо commit-а (3 contract test-а), watch папки Epic-а ничего не сообщает (1), без
 раскодирования `%2e%2e` (2 unit test-а), watch папки материала сообщает о соседних файлах (1).
 
+Раунд 2 (review PR #2811): `epic.watch`, `epic.unwatch` и уход окна по одному окну, Project-у и Epic-у идут по
+очереди, а watch, открытый после закрытия записи, закрывается сразу — ни один `LinkSafeWatch` не остаётся без
+владельца (3 test-а со счётчиками start/close). `epic.material` отказывает файлу с байтом NUL в первых 8000 байтах,
+какое бы ни было расширение. `changedAt` идёт только по первым родителям: результат влитого Ticket-а датируется
+commit-ом, который принёс его в main, а не commit-ом ветки.
+
 `src/main/workflow/main-ref.ts` получил `CommitTree` (`files`, `changedAt`) — тип возврата `refTree`; интерфейс
 `RepoTree` не менялся. Вне раздела «Где в коде» — только `test/unit/link-access.test.ts`: test требует, чтобы каждый
 вызов `project` был в списке чтения или записи.

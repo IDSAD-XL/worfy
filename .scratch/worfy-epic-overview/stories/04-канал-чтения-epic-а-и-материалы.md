@@ -90,7 +90,7 @@ async function found(reading: Reading, planned: readonly PlannedMaterial[], git:
 
 ## 5. Watch материалов вне папки Epic-а — новые встают до закрытия старых
 
-Code: `src/main/ipc/epic.ts:318-332` · key lines: 320, 324, 329, 330, 331
+Code: `src/main/ipc/epic.ts:393-407` · key lines: 395, 399, 404, 405, 406
 
 ```ts
     const watchOutside = (): Promise<void> =>
@@ -119,13 +119,44 @@ Code: `src/main/ipc/epic.ts:318-332` · key lines: 320, 324, 329, 330, 331
 - Риски и пробелы test-ов: в Full mode с диска не смотрится ничего — событие только смена commit-а main
   (`onMainRefMoved`); test на Windows-путь watch-а не запускался.
 
-## 6. Как проверено
+## 6. Вызовы одного окна, Project-а и Epic-а — по очереди
 
-- `node scripts/vitest-electron.mjs test/unit/epic-materials.test.ts test/contract/epic-read.test.ts` — exit 0, 27 test-ов.
-- Все test-ы модулей, которые импортируют тронутые файлы (22 файла, 862 test-а), — exit 0.
+Code: `src/main/ipc/epic.ts:325-337` · key lines: 326, 327, 332
+
+```ts
+  private enqueue<T>(key: string, job: () => Promise<T>): Promise<T> {
+    const before = this.queues.get(key) ?? Promise.resolve()
+    const run = before.then(job)
+    const settled = run.then(
+      () => undefined,
+      () => undefined,
+    )
+    this.queues.set(key, settled)
+    void settled.then(() => {
+      if (this.queues.get(key) === settled) this.queues.delete(key)
+    })
+    return run
+  }
+```
+
+- Что делает: `epic.watch`, `epic.unwatch` и уход окна (`drop`) по одному ключу идут друг за другом: unwatch во время
+  старта ждёт его и закрывает всё, что старт открыл; второй `epic.watch` сначала закрывает первый. Плюс второй
+  страж — `adopt`: watch, открытый после закрытия записи, закрывается сразу.
+- Почему здесь: review PR #2811, раунд 1 — счётчик `LinkSafeWatch` показал `{started: 1, closed: 0}` после unwatch во
+  время старта, а два `epic.watch` по одному ключу оставляли watch без владельца.
+- Без него: каждое такое окно оставляло бы открытый watch, который шлёт `epic.changed` без подписчика.
+- Требование: [Что строить, п. 3](../issues/04-канал-чтения-epic-а-и-материалы.md#что-строить)
+- Риски и пробелы test-ов: за очередью `adopt` не достижим, и его mutant выжил; он остаётся вторым стражем.
+
+## 7. Как проверено
+
+- `node scripts/vitest-electron.mjs test/unit/epic-materials.test.ts test/contract/epic-read.test.ts` — exit 0, 33 test-а.
+- Все test-ы модулей, которые импортируют тронутые файлы (22 файла, 868 test-ов), — exit 0.
 - `pnpm typecheck` — exit 0; `pnpm lint` — exit 0.
-- Mutant-ы, все красные: граница всегда «внутри» — 4 unit test-а; Full mode читает диск — 3 contract test-а; watch
-  папки Epic-а молчит — 1; без раскодирования `%2e%2e` — 2; watch папки материала сообщает о соседях — 1.
+- Mutant-ы, красные: граница всегда «внутри» — 4 unit test-а; Full mode читает диск — 3 contract test-а; watch
+  папки Epic-а молчит — 1; без раскодирования `%2e%2e` — 2; watch папки материала сообщает о соседях — 1; без очереди
+  — 1; без очереди и без `adopt` — 3; без проверки NUL — 2; `changedAt` без `--first-parent` — 1. Выжил один: `adopt`
+  выключен при включённой очереди.
 
 ## Проверить себя
 
