@@ -1,7 +1,8 @@
 # 03: ADR «Обзор Epic-а и правка руками»; Amendment-ы ADR-0005 и ADR-0002 для Silent mode
 
 Type: task
-Status: claimed 2026-12-08T21:17Z
+Status: done 2026-12-08T21:48Z
+PR: #2802
 Blocked by: —
 Source: [spec.md](../spec.md), «Ticket-ы», 3; «Решение», 5; «Решения владельца» (возражения критика 1–3, правила Silent
 mode); «Решено советником» («Код продукта только читается», «Источник чтения», «Linked machine», «Файл при записи»);
@@ -53,9 +54,12 @@ Orchestrator-а](../../../docs/product/epic-overview/для-orchestrator-а-worf
 
 - [ ] Новый ADR по форме проекта называет все решения из «Что строить», 1, со ссылкой на spec.
   - evidence: commit pass · worfy-epic-overview/03: ADR-0123 Epic overview and hand edit; Silent mode Amendments of ADR-0005 and ADR-0002 · - - · f6c70b160a6f527335345b64ecb3d036c2d5e586
+  - evidence: review pass · PR #2802 · - - · bef07be641df11d54e47d97e7f3796cdedd4decf
 - [ ] ADR-0005 и ADR-0002 несут датированные Amendment-ы из «Что строить», 2 и 3; ADR-0107 в diff-е нет.
   - evidence: commit pass · worfy-epic-overview/03: ADR-0123 Epic overview and hand edit; Silent mode Amendments of ADR-0005 and ADR-0002 · - - · f6c70b160a6f527335345b64ecb3d036c2d5e586
+  - evidence: review pass · PR #2802 · - - · bef07be641df11d54e47d97e7f3796cdedd4decf
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0; `ci-ok` зелёный на head PR.
+  - evidence: ci-check pass · https://github.com/IDSAD-XL/worfy/actions/runs/48166490941/job/147835595446 · ci - · bef07be641df11d54e47d97e7f3796cdedd4decf
 - [ ] (вручную) Владелец принял ADR и оба Amendment-а.
   - needs: mac stable
 

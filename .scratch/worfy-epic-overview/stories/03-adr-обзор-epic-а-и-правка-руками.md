@@ -141,3 +141,15 @@ test/unit/adr-section.test.tsx` — exit 0. Форму и состав доку�
    - Ответ: в Full mode worfy в репозиторий не пишет вовсе: правка живёт в папке данных, а в main её приносит docs PR
      Orchestrator-а
    - Строки: `docs/adr/0005-worfy-own-state-inventory.md:255-257`
+
+## 8. Что нашёл review и что осталось
+
+> VERIFIED
+>
+> Round 2 (head bef07be64), checked by the orchestrator on the delta since 65891c5e6:
+> - The med finding of r1 is fixed: `docs/adr/0005-worfy-own-state-inventory.md` Amendment now reads "других файлов Workflow folder, кроме `mind-map.json` по исключению 2026-11-07 (ADR-0101), worfy не пишет", consistent with lines 41-43 of the same ADR. ADR-0002's Amendment has no such absolute wording (only the ticket header lines, in every mode) — unchanged, correct.
+> - The low of r1 is fixed: ADR-0123 now says in Silent mode worfy "пишет теперь и правку человека" (before: only `mind-map.json`, ADR-0101).
+> - The delta touches only these two lines and the code story's quote and line numbers; no other change.
+>
+> Review depth: medium — the ticket's review depth; round 2 checked on the delta by the orchestrator
+> Review tokens: not measured

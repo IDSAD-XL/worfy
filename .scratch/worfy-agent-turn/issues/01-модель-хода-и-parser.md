@@ -1,7 +1,8 @@
 # 01: Модель хода и parser — разделы, вызовы, parallel, retry, Subagent-ы
 
 Type: task
-Status: claimed 2026-12-08T20:53Z
+Status: done 2026-12-08T21:48Z
+PR: #2800
 Branch: worfy-agent-turn/01
 Blocked by: нет — ждал worfy-agent-activity/05 (закрыт 2026-12-04 в PR #2624)
 Source: [spec.md](../spec.md), «Ticket-ы», 1; «Решение», 2, 3, 5; «Решено советником» («Граница хода», «Parallel»,
@@ -61,10 +62,13 @@ Source: [spec.md](../spec.md), «Ticket-ы», 1; «Решение», 2, 3, 5; «
 - [ ] Unit test-ы модели хода зелёные, среди них пара вызовов одного ответа один за другим — не parallel.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/agent-turn-model.test.ts` exit 0 · mac - · 03cdcb13303e62e59decc77862cfc160de31dc00
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/agent-turn-model.test.ts` exit 0 · mac - · 7c3057442c8ffac42314eadca7d4d08eb3d487e0
+  - evidence: review pass · PR #2800 · - - · 82e77d3cb70a1bdb9ef5a7966f84f9e5f4422c86
 - [ ] Contract test parser-а: `messageId` у `tool_use`, usage, граница хода — и на fixture без полей Claude Code.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/transcript-parse.test.ts` exit 0 · mac - · 03cdcb13303e62e59decc77862cfc160de31dc00
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/transcript-parse.test.ts` exit 0 · mac - · 7c3057442c8ffac42314eadca7d4d08eb3d487e0
+  - evidence: review pass · PR #2800 · - - · 82e77d3cb70a1bdb9ef5a7966f84f9e5f4422c86
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0; `ci-ok` зелёный на head PR.
+  - evidence: ci-check pass · https://github.com/IDSAD-XL/worfy/actions/runs/48164115898/job/147837754192 · ci - · 82e77d3cb70a1bdb9ef5a7966f84f9e5f4422c86
 
 ## Итог
 
