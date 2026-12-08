@@ -140,3 +140,19 @@ Code: `src/renderer/pr-inbox/PrInboxView.tsx:1030-1039` · key lines: 1030, 1031
 3. Когда вид всё же пишет «not in the inbox»?
    Ответ: когда последнее чтение удачное (`error` — `null`, `readAt` есть) или inbox выключен.
    Строки: `src/renderer/pr-inbox/usePrInbox.ts:247-247`
+
+## 8. Что нашёл review и что осталось
+
+> VERIFIED
+>
+> worfy-polish/233 — PR inbox after a connection error. Head 27081904d, round 2, narrow delta against r1 head fba6f664f, checked by the orchestrator.
+>
+> - r1 med fixed: select (the user's click and the ↑/↓ keys, PrInboxView.tsx:1199) clears the late ask, so a later read that finds the asked PR no longer takes the pane off the user's PR; the late pick and its mark-seen run only while the Pull requests view is shown. Component tests «the user's choice holds» and «a hidden view marks nothing seen», red before the fix.
+> - r1 lows fixed: contract test «connection error, then HTTP 500 → the open read waits the backoff again» (kills the sticky-flag mutant); `operation timed out` added to isConnectionFailure with a unit case.
+> - docs/features/pr-inbox.md and ru «Opening on one PR» updated; «Итог» round 2; story fragments moved.
+> - Implementer: 22 test files by name (541 tests) exit 0; pnpm typecheck, pnpm lint, story-check, evidence-check --changed exit 0. The merge waits for ci-ok on this head.
+>
+> Noted: choosing a search result does not clear the late ask; while search is shown the inbox panes are hidden, so a late pick shows only after search closes (written in the Code story).
+>
+> Review depth: medium — ticket 233 header; round 2 narrow delta checked by the orchestrator
+> Review tokens: not measured
