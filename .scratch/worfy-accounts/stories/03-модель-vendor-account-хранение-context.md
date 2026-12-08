@@ -13,7 +13,7 @@ worfy знает один вход на Vendor-а: Settings → Vendors пока
 
 ## 2. Папка — та же строка, без `~` и `/` на конце
 
-Code: `src/shared/vendors/account.ts:30-41` · key lines: 31, 32, 33, 38
+Code: `src/shared/vendors/account.ts:32-43` · key lines: 33, 34, 35, 40
 
 ```ts
 function folderProblem(folder: string): string | null {
@@ -42,7 +42,7 @@ export const vendorAccountFolderSchema = z.string().superRefine((folder, context
 
 ## 3. Метка уникальна на Machine, второй аккаунт требует метку первого
 
-Code: `src/shared/vendors/account.ts:105-121` · key lines: 111, 113, 115, 116, 119, 121
+Code: `src/shared/vendors/account.ts:120-136` · key lines: 126, 128, 130, 131, 134, 136
 
 ```ts
 export function addVendorAccount(accounts: readonly VendorAccount[], input: NewVendorAccount, made: { id: string; addedAt: string }): VendorAccount[] {
@@ -75,9 +75,33 @@ export function addVendorAccount(accounts: readonly VendorAccount[], input: NewV
 - Риски и пробелы test-ов: уникальность метки — на всю Machine, как сказано в spec-е, поэтому «Work» нельзя дать и
   Claude, и Codex; если владелец решит иначе, меняется одна строка. Rename и Remove — Ticket 04.
 
-## 4. Отпечаток входа — хэш, без email
+## 4. Аккаунт хранит вход — email и организацию, без log-ов
 
-Code: `src/main/vendors/account.ts:21-24` · key lines: 22, 23
+Code: `src/main/vendors/accounts-store.ts:101-108` · key lines: 102, 103, 107, 108
+
+```ts
+  setSignIn(id: string, signIn: VendorAccountSignIn | null): VendorAccount {
+    const parsed = signIn === null ? null : vendorAccountSignInSchema.safeParse(signIn)
+    if (parsed !== null && !parsed.success) throw new Error(`the sign-in of Vendor account ${id} has no e-mail`)
+    const checked = parsed === null ? null : parsed.data
+    const accounts = this.list()
+    if (!accounts.some((account) => account.id === id)) throw new Error(`no Vendor account ${id} on this Machine`)
+    const next = accounts.map((account) => (account.id === id ? { ...account, signIn: checked } : account))
+    this.save(next)
+```
+
+- Что делает: записывает у аккаунта, кем он вошёл: email и организация (у Codex — workspace, `userId` — если Codex
+  его отдаёт). Вход без email — отказ; текст ошибки называет только id аккаунта, не email и не организацию.
+- Почему здесь: решение советника 6 — список хранит «email и организация»; риск «Личные данные в worfy» — они лежат в
+  папке данных worfy, как сейчас их показывает Settings → Vendors, и не попадают в репозиторий.
+- Без него: Settings → Vendors (Ticket 04) и сверка входа (Ticket 08) не знали бы, кем аккаунт был подтверждён.
+- Требование: [Что строить, п. 1 и 2](../issues/03-модель-vendor-account-хранение-context.md#что-строить)
+- Риски и пробелы test-ов: test ловит email в console и stderr во время записи и в текстах ошибок; log-и других
+  модулей, которые позже получат запись аккаунта, этим test-ом не покрыты.
+
+## 5. Отпечаток входа для Session — хэш, без email
+
+Code: `src/main/vendors/account.ts:20-23` · key lines: 21, 22
 
 ```ts
 export function signInFingerprint(vendor: VendorId, identity: SignInIdentity): string {
@@ -89,17 +113,17 @@ export function signInFingerprint(vendor: VendorId, identity: SignInIdentity): s
 - Что делает: sha256 от Vendor-а, email без регистра и пробелов по краям и организации (у Codex — workspace). Один
   email в двух организациях — два отпечатка. `claudeSignInOf` и `codexSignInOf` читают email и организацию из
   `accountInfo()` и `account/read`; схема `signInFingerprintSchema` пропускает только `sha256:` и 64 hex-цифры.
-- Почему здесь: решение советника 6 — у Session «хэш email и организации, а не сам email»; бриф — «the stored
-  fingerprint is a hash, never an e-mail in any file». Ticket называет `claude/account.ts` и `codex/account.ts` для
-  отпечатка.
-- Без него: email человека лежал бы в файле данных worfy и в записях Session.
+- Почему здесь: решение советника 6 — Session хранит «id аккаунта и отпечаток входа — хэш email и организации, а не
+  сам email». Ticket называет `claude/account.ts` и `codex/account.ts` для отпечатка; записывать его у Session будет
+  Ticket 06.
+- Без него: Session пришлось бы хранить email, чтобы сверить вход перед `resume`.
 - Требование: [Что строить, п. 1](../issues/03-модель-vendor-account-хранение-context.md#что-строить)
 - Риски и пробелы test-ов: хэш без соли — знающий email может проверить совпадение; spec большего не требует.
-  `userId` Codex (с 0.169) в отпечаток не входит: в протоколе этой сборки (0.166) его нет.
+  `userId` Codex в отпечаток не входит.
 
-## 5. Хранилище — один файл в папке данных worfy
+## 6. Хранилище — один файл в папке данных worfy
 
-Code: `src/main/vendors/accounts-store.ts:59-76` · key lines: 61, 64, 74, 75
+Code: `src/main/vendors/accounts-store.ts:62-79` · key lines: 64, 67, 77, 78
 
 ```ts
   list(): VendorAccount[] {
@@ -117,7 +141,7 @@ Code: `src/main/vendors/accounts-store.ts:59-76` · key lines: 61, 64, 74, 75
 
   /** Keeps `accounts`, leaving out a first account nothing is known of yet. */
   private save(accounts: readonly VendorAccount[]): void {
-    const known = accounts.filter((account) => account.folder !== null || account.label !== null || account.fingerprint !== null)
+    const known = accounts.filter((account) => account.folder !== null || account.label !== null || account.signIn !== null)
     writeJsonFile(this.file, vendorAccountsFileSchema, { version: 1, accounts: [...known] })
   }
 ```
@@ -131,31 +155,32 @@ Code: `src/main/vendors/accounts-store.ts:59-76` · key lines: 61, 64, 74, 75
 - Риски и пробелы test-ов: файл другой версии `readJsonFile` откладывает в сторону и читает как пустой — как у
   Integration-ов; отдельного test-а на это здесь нет.
 
-## 6. Что сознательно не меняли
+## 7. Что сознательно не меняли
 
-Кнопки Add account нет (решение советника 10): канал `vendors.accounts` только читает, без отпечатка, и он `local`.
-Email и организацию аккаунта список не хранит, хотя решение советника 6 их называет: бриф запрещает email в файлах;
-Ticket 04 покажет их из живого ответа Vendor-а. `src/main/storage/paths.ts` не тронут.
+Кнопки Add account нет (решение советника 10): канал `vendors.accounts` только читает и он `local`; email и
+организацию он отдаёт окну для Settings → Vendors (Ticket 04). `src/main/storage/paths.ts` не тронут. Первый вариант
+PR хранил в списке только отпечаток (ошибка брифа); по spec-у список хранит email и организацию, а отпечаток — для
+Session.
 
-## 7. Как проверено
+## 8. Как проверено
 
 - `node scripts/vitest-electron.mjs` по 20 файлам test-ов модулей Ticket-а (включая новые
-  `test/unit/vendor-account-model.test.ts` и `test/contract/vendor-accounts-store.test.ts`) — exit 0, 448 test-ов.
+  `test/unit/vendor-account-model.test.ts` и `test/contract/vendor-accounts-store.test.ts`) — exit 0.
 - `pnpm typecheck` — exit 0; `pnpm lint` — exit 0.
 - Мутанты: без отказа второму аккаунту без метки первого — красные 2 test-а; отпечаток без организации — красный 1;
-  папка с `/` на конце пропускается — красный 1.
+  папка с `/` на конце пропускается — красный 1; вход в тексте ошибки `setSignIn` — красный 1.
 
 ## Проверить себя
 
 1. Почему схема папки не приводит путь к одной форме (`path.resolve`), а только отказывает?
-   - Строки: `src/shared/vendors/account.ts:38-41`
    - Ответ: запись Keychain строится из строки пути как её передали; нормализация дала бы другую строку и другой вход,
      поэтому строка хранится как есть, а плохие формы отклоняются.
-2. Что окажется в `vendor-accounts.json`, пока человек ничего не добавил и не входил?
-   - Строки: `src/main/vendors/accounts-store.ts:73-76`
-   - Ответ: ничего — файл не создаётся: `list()` ничего не пишет, а `save` выкидывает первый аккаунт, о котором ничего
-     не известно.
+   - Строки: `src/shared/vendors/account.ts:40`
+2. Где лежит email аккаунта и где его нет?
+   - Ответ: только в `vendor-accounts.json` в папке данных worfy; Session получит лишь отпечаток-хэш, а ошибки
+     хранилища называют только id аккаунта.
+   - Строки: `src/main/vendors/accounts-store.ts:103`, `src/main/vendors/account.ts:22`
 3. Почему у одного email два отпечатка, если организации разные?
-   - Строки: `src/main/vendors/account.ts:22-23`
    - Ответ: организация (или workspace) входит в хэш — по решению владельца 4 один email в двух организациях — два
      Vendor account.
+   - Строки: `src/main/vendors/account.ts:21`

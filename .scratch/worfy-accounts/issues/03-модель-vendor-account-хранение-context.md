@@ -62,32 +62,33 @@ Source: [spec.md](../spec.md), «Ticket-ы», 3a; «Решения владел�
 ## Готово, когда
 
 - [ ] Unit test-ы модели: метка, путь одной строкой, отпечаток-хэш, метка первого при втором аккаунте.
-  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/vendor-account-model.test.ts` exit 0 · mac - · 820602fcf
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/vendor-account-model.test.ts` exit 0 · mac - · 2f719daeba65a0627caccb13c75c3438840b0c7a
 - [ ] Contract test хранилища: пишет только в папку данных worfy.
-  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/vendor-accounts-store.test.ts test/contract/vendors-ipc.test.ts` exit 0 · mac - · 820602fcf
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/vendor-accounts-store.test.ts test/contract/vendors-ipc.test.ts` exit 0 · mac - · 2f719daeba65a0627caccb13c75c3438840b0c7a
 - [ ] Слово Vendor account в `CONTEXT.md`; датированный Amendment ADR-0005 влит.
-  - evidence: commit pass · worfy-accounts/03: the Vendor account model and the Machine's list of them · - - · 820602fcf
+  - evidence: commit pass · worfy-accounts/03: the account list keeps the e-mail and organisation, the fingerprint is the Session's · - - · 2f719daeba65a0627caccb13c75c3438840b0c7a
 - [ ] Кнопки Add account в интерфейсе нет.
-  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/settings-vendors.test.tsx` exit 0 · mac - · 820602fcf
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/settings-vendors.test.tsx` exit 0 · mac - · 2f719daeba65a0627caccb13c75c3438840b0c7a
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0; `ci-ok` зелёный на head PR.
 
 ## Итог
 
-- **Модель** — `src/shared/vendors/account.ts`: запись Vendor account (id, Vendor, метка, папка, отпечаток входа,
-  время добавления), `firstVendorAccount` (первый аккаунт: id `<vendor>-first`, без папки и без метки, пока он один),
+- **Модель** — `src/shared/vendors/account.ts`: запись Vendor account (id, Vendor, метка, папка, вход — email и
+  организация или workspace, `userId` Codex, если он есть, — время добавления), `firstVendorAccount` (первый аккаунт: id `<vendor>-first`, без папки и без метки, пока он один),
   `sameAccountLabel` (без учёта регистра и пробелов по краям), `vendorAccountFolderSchema` (абсолютный путь POSIX или
   Windows, без `~`, без `/` и `\` на конце; строка не нормализуется) и чистая функция `addVendorAccount`: метка
   уникальна на Machine (на всех Vendor-ах, как сказано в spec-е), папка — не чужая, второй аккаунт без метки первого —
   `FirstAccountLabelNeededError`. `DEFAULT_FIRST_ACCOUNT_LABEL` — «Default», его подставит интерфейс Ticket-а 04.
-- **Отпечаток входа** — `signInFingerprint` в `src/main/vendors/account.ts`: `sha256:` от Vendor-а, email без учёта
+- **Отпечаток входа для Session** — `signInFingerprint` в `src/main/vendors/account.ts` (его запишет у Session Ticket 06): `sha256:` от Vendor-а, email без учёта
   регистра и пробелов и организации (у Codex — workspace). Кто вошёл, читают `claudeSignInOf` (email и организация из
-  `accountInfo()`) и `codexSignInOf` (email и `workspaceName` из `account/read`). В файле и в канале email нет.
+  `accountInfo()`) и `codexSignInOf` (email и `workspaceName` из `account/read`).
 - **Хранилище** — `src/main/vendors/accounts-store.ts`, файл `<WORFY_DATA_DIR>/vendor-accounts.json` (функция пути —
-  в самом модуле, как `integrationsDir` у Integration-ов, а не в `src/main/storage/paths.ts`). Первый аккаунт
-  попадает в файл, только когда у него есть метка или отпечаток. Методы — `list`, `get`, `add`, `setFingerprint`;
+  в самом модуле, как `integrationsDir` у Integration-ов, а не в `src/main/storage/paths.ts`). Email и организация
+  лежат только здесь; ни хранилище, ни его ошибки их не пишут в log. Первый аккаунт попадает в файл, только когда у
+  него есть метка или вход. Методы — `list`, `get`, `add`, `setSignIn`;
   Rename и Remove — за Ticket-ом 04.
-- **Канал** `vendors.accounts` (`local`) отдаёт список без отпечатка. Кнопки Add account нет.
+- **Канал** `vendors.accounts` (`local`) отдаёт список вместе с email и организацией — для Settings → Vendors
+  (Ticket 04). Кнопки Add account нет.
 - `CONTEXT.md` — слово Vendor account; ADR-0005 — Amendment 2026-12-08.
-- Отступление от spec-а (решение советника 6): email и организацию аккаунта список не хранит — только отпечаток
-  (бриф: «the stored fingerprint is a hash, never an e-mail in any file»). Ticket 04 показывает email из живого ответа
-  Vendor-а по папке аккаунта.
+- По spec-у (решение советника 6, риск «Личные данные в worfy»): список хранит email и организацию; только Session
+  хранит отпечаток. Первый вариант PR хранил один отпечаток по ошибке брифа — исправлено в той же ветке.
