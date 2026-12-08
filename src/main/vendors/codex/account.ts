@@ -13,6 +13,7 @@
 import { existsSync, mkdirSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
+import { codexHomes } from '../../storage/vendor-homes'
 import type { AccountConnection, AccountPart, LoginAttempt, SignInIdentity } from '../account'
 import type { CodexAppServerOptions } from './app-server'
 import type { AccountLoginCompletedNotification } from './protocol/ts/v2/AccountLoginCompletedNotification'
@@ -145,9 +146,9 @@ export type CodexSignIn = { kind: 'no-home' } | { kind: 'not-started'; error: un
  * Reads the Codex sign-in on an app-server `start` starts, closed after the answer. Rejects when the
  * app-server started but did not answer, or when `signal` aborts.
  */
-export async function readCodexSignIn(start: StartCodex, codexHome: string, signal?: AbortSignal): Promise<CodexSignIn> {
+export async function readCodexSignIn(start: StartCodex, homes: readonly string[], signal?: AbortSignal): Promise<CodexSignIn> {
   signal?.throwIfAborted()
-  if (!existsSync(codexHome)) return { kind: 'no-home' }
+  if (!homes.some((folder) => existsSync(folder))) return { kind: 'no-home' }
   let started: CodexAsk
   try {
     started = await start(() => undefined)
@@ -162,8 +163,8 @@ export interface CodexAccountOptions {
   start?: StartCodex
   /** Opens the sign-in page in the browser: Electron's shell.openExternal by default; tests replace it. */
   openUrl?: (url: string) => Promise<void>
-  /** The folder Codex keeps its sign-in in; codexHomeOf() by default. */
-  codexHome?: () => string
+  /** The folders Codex keeps its sign-in in (src/main/storage/vendor-homes.ts); those of the Machine by default. */
+  codexHomes?: () => Promise<readonly string[]>
   /** Where the one line about a Codex that does not start goes; console.debug by default. */
   log?: (message: string, error?: unknown) => void
   loginTimeoutMs?: number
@@ -180,7 +181,7 @@ const openWithShell = async (url: string): Promise<void> => {
 export function codexAccountPart(options: CodexAccountOptions = {}): AccountPart {
   const start = options.start ?? appCodexStarter
   const openUrl = options.openUrl ?? openWithShell
-  const codexHome = options.codexHome ?? (() => codexHomeOf())
+  const homes = options.codexHomes ?? codexHomes
   const log = options.log ?? ((message, error) => console.debug(message, ...(error === undefined ? [] : [error])))
   const loginTimeoutMs = options.loginTimeoutMs ?? LOGIN_TIMEOUT_MS
   return {
@@ -190,7 +191,7 @@ export function codexAccountPart(options: CodexAccountOptions = {}): AccountPart
      * rejects when the app-server started but did not answer.
      */
     async check(signal) {
-      const read = await readCodexSignIn(start, codexHome(), signal)
+      const read = await readCodexSignIn(start, await homes(), signal)
       if (read.kind === 'not-started') log('[codex] the app-server did not start: Codex counts as not signed in', read.error)
       return [read.kind === 'read' ? read.connection : notSignedIn()]
     },

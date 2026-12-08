@@ -93,7 +93,7 @@ function fakeHistory(script: string) {
     spawnProcess,
     log: () => undefined,
   })
-  return { history: codexHistoryPart({ start, codexHome: () => codexHome }), started, codexHome }
+  return { history: codexHistoryPart({ start, codexHomes: async () => [codexHome] }), started, codexHome }
 }
 
 /**

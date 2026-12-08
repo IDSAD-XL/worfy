@@ -34,7 +34,7 @@ import { projectStore } from '../projects/store'
 import { pushHandlers, type PushCaller } from '../push/handlers'
 import { appPush, type PushScheduler } from '../push/scheduler'
 import { pushedTranscript, transcriptTopics } from '../push/transcripts'
-import { claudeHome } from '../storage/paths'
+import { claudeHomes } from '../storage/vendor-homes'
 import { appCodexBindingSignals } from '../vendors/codex/binding'
 import { appCodexSessions } from '../vendors/codex/sessions-on-canvas'
 import { defineHandler, emit, type HandlerModule } from './index'
@@ -154,7 +154,7 @@ export function bindingsHandlers(
 
 let registry: ClaudeHomeRegistry | undefined
 
-const appRegistry = (): ClaudeHomeRegistry => (registry ??= new ClaudeHomeRegistry({ home: claudeHome() }))
+const appRegistry = (): ClaudeHomeRegistry => (registry ??= new ClaudeHomeRegistry({ homes: claudeHomes }))
 
 /** The app's Vendors other than Claude Code: Codex, over the list of Codex Sessions the windows show. */
 const appVendors = (): readonly VendorBindingSignals[] => [appCodexBindingSignals(appCodexSessions((root) => appRegistry().roots({ path: root, local: true })))]

@@ -30,17 +30,19 @@ export function sessionOfPath(projects: string, path: string): string | null {
 
 /** Collects the changed Sessions, and tells them NOTE_BATCH_MS after the first. */
 export class SessionChanges {
-  private readonly projects: string
+  /** The `projects/` folder of each Claude Code folder watched. */
+  private readonly projects: readonly string[]
   private readonly sessions = new Set<string>()
   private any = false
   private at = 0
   private timer: NodeJS.Timeout | null = null
 
+  /** `homes`: the Claude Code folder, or the folders of the Machine (src/main/storage/vendor-homes.ts), whose changes are told. */
   constructor(
-    home: string,
+    homes: string | readonly string[],
     private readonly tell: (change: TranscriptChange) => void,
   ) {
-    this.projects = join(home, 'projects')
+    this.projects = (typeof homes === 'string' ? [homes] : homes).map((home) => join(home, 'projects'))
   }
 
   /** `watch`, with what it tells of collected here; a watch that failed tells of any Session: nothing tells after it. */
@@ -62,7 +64,8 @@ export class SessionChanges {
   private changed(path: string | null): void {
     if (path === null) this.any = true
     else {
-      const session = sessionOfPath(this.projects, path)
+      const projects = this.projects.length === 1 ? this.projects[0] : this.projects.find((folder) => !relative(folder, path).startsWith('..'))
+      const session = projects === undefined ? null : sessionOfPath(projects, path)
       if (session === null) return
       this.sessions.add(session)
     }

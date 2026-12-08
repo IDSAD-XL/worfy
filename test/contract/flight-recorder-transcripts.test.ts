@@ -887,7 +887,7 @@ describe('a Run on Codex: the transcripts come through the Codex driver\'s histo
         .split('\n')
         .map((each) => JSON.parse(each) as { method?: string; params?: { threadId?: string } })
         .flatMap((message) => (message.method === 'thread/read' ? [message.params?.threadId ?? ''] : []))
-    return { part: codexHistoryPart({ start, codexHome: () => codexHome }), reads }
+    return { part: codexHistoryPart({ start, codexHomes: async () => [codexHome] }), reads }
   }
 
   it('shows two agent spans of two Subagents, the follow-up as a second span, and the Orchestrator\'s turns; nothing from the Claude home', async () => {

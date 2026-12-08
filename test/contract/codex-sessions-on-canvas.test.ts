@@ -83,7 +83,7 @@ function fake(script: string, platform: NodeJS.Platform = 'darwin') {
     spawnProcess,
     log: () => undefined,
   })
-  return { history: codexHistoryPart({ start, codexHome: () => codexHome, platform }), started }
+  return { history: codexHistoryPart({ start, codexHomes: async () => [codexHome], platform }), started }
 }
 
 const PROJECT = '/fake/project'

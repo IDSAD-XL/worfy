@@ -19,6 +19,7 @@ import { layoutStore } from '../layout/store'
 import { readProjectSettings } from '../projects/settings'
 import { projectStore } from '../projects/store'
 import { claudeHome } from '../storage/paths'
+import { claudeHomes } from '../storage/vendor-homes'
 import { readWorkflow } from '../workflow/reader'
 import { sharedGateQueue } from './gate-queue'
 import { defineHandler, emit, type HandlerModule } from './index'
@@ -66,7 +67,7 @@ const appPrFollow: PrFollowDeps = {
   nodes: (projectId) => layoutStore().get(projectId).layout.nodes,
   lastAt: async (projectId, sessionIds) => {
     const wanted = new Set(sessionIds)
-    claude ??= new ClaudeHomeRegistry({ home: claudeHome() })
+    claude ??= new ClaudeHomeRegistry({ homes: claudeHomes })
     // This Machine's own call (RegistryRoot), as the automatic archive reads the same times (src/main/index.ts).
     const { history } = await claude.sessions({ path: projectStore().get(projectId).path, local: true })
     return new Map(history.flatMap((session) => (wanted.has(session.sessionId) && session.lastAt !== undefined && !Number.isNaN(Date.parse(session.lastAt)) ? [[session.sessionId, Date.parse(session.lastAt)] as const] : [])))

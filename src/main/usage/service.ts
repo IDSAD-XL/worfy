@@ -60,7 +60,8 @@ import { LIMITS_FILE } from '../agent/limits'
 import { USAGE_FILE } from '../assistant/budget/ledger'
 import { listRuns, type RunSummary } from '../autopilot/journal'
 import { readRunTranscripts, type RunTranscripts } from '../flight-recorder/transcripts'
-import { claudeHome, dataRoot } from '../storage/paths'
+import { dataRoot } from '../storage/paths'
+import { claudeHomes } from '../storage/vendor-homes'
 import type { HistoryPart } from '../vendors/history'
 import { journalRunFacts, type JournalWave } from '../work-track/service'
 import { appTranscriptCache, claudePart, codexPart, filesOn, sessionFiles, type CanvasSession, type ClaudePart, type TranscriptCache } from '../work-track/transcripts'
@@ -92,7 +93,7 @@ export interface LedgerServiceOptions {
    */
   bindings?: (project: { id: string; root: string }, sessions: readonly LedgerSession[]) => Promise<readonly SessionBinding[]>
   /** The history part of the Codex driver: the facts of Codex threads and Runs; null or absent — none are read. */
-  codex?: () => HistoryPart | null
+  codex?: () => HistoryPart | null | Promise<HistoryPart | null>
   /** The live Codex responses; the app's by default. */
   live?: LiveUsage
   /** The parses of the Project's transcripts kept between reads; the app's own by default. */
@@ -290,7 +291,7 @@ export class LedgerService {
         if (kept === null || kept.journal.start >= bounds.end || kept.journal.end < bounds.start) continue
         runs.push(await this.runOf(projectId, root, kept, now))
       }
-      const history = this.options.codex?.() ?? null
+      const history = (await this.options.codex?.()) ?? null
       if (history !== null) codex = await codexPart({ root, period: scope.period, now: iso(now), canvas: plainCanvas(canvas) }, history, this.options.transcriptCache)
     }
     const question: LedgerQuestion = {
@@ -348,15 +349,15 @@ export class LedgerService {
     if (this.options.index !== undefined) return this.options.index
     const platform = this.options.platform ?? process.platform
     const transcripts: LedgerTranscripts = {
-      claude: (input) => claudePart(input, filesOn(this.options.transcriptCache ?? appTranscriptCache), claudeHome(this.env), platform),
+      claude: async (input) => claudePart(input, filesOn(this.options.transcriptCache ?? appTranscriptCache), await claudeHomes(this.env), platform),
       others: async (input) => {
         let unreadable = 0
         const usage = await readOtherProjectsUsage(input, { env: this.env, platform, cache: this.options.otherCache ?? otherProjectsCache(input.root), onUnreadable: () => void unreadable++ })
         return { usage, unreadable }
       },
       run: (source) => this.runReads.read(source, platform),
-      sessionFiles: (root, sessions) => sessionFiles(root, sessions, filesOn(this.options.transcriptCache ?? appTranscriptCache), claudeHome(this.env), platform),
-      runFile: (root, session) => runFile(claudeHome(this.env), root, session),
+      sessionFiles: async (root, sessions) => sessionFiles(root, sessions, filesOn(this.options.transcriptCache ?? appTranscriptCache), await claudeHomes(this.env), platform),
+      runFile: async (root, session) => runFile(await claudeHomes(this.env), root, session),
     }
     return {
       readRun: async (source) => void (await this.runReads.read(source, platform)),
@@ -413,7 +414,7 @@ export class LedgerService {
     const { journal, stoppedAt, live } = kept.journal
     const run = { epic: journal.epic, root, startedAt: journal.run.startedAt, stoppedAt, waves: journal.waves, vendor: journal.vendor }
     const claude = (journal.vendor ?? UNNAMED_VENDOR) === UNNAMED_VENDOR
-    const codex = this.options.codex?.() ?? null
+    const codex = (await this.options.codex?.()) ?? null
     let read: RunTranscripts = { work: [], turns: [], lost: [], usage: [] }
     if (claude) {
       if (live) this.asked.set(file, projectId)

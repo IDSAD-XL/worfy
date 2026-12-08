@@ -38,7 +38,7 @@ import { QUIT_GRACE_CALLS_MAX, type QuitGraceView } from '../shared/ipc/quit-gra
 import type { SessionInfo } from './agent/session/types'
 import { subagentsBeside, type HeldTicketsDeps } from './autopilot/held-tickets'
 import { ClaudeHomeRegistry } from './claude-home/registry'
-import { claudeHome } from './storage/paths'
+import { claudeHomes } from './storage/vendor-homes'
 
 /** How long the quit waits for the external calls without a result (spec Q2 (a), the 60 s of Codex's daemon). */
 export const GRACE_MS = 60_000
@@ -183,7 +183,7 @@ export function appSubagentCalls(sessions: SubagentCallsDeps['sessions']): () =>
   const since = Date.now()
   let registry: ClaudeHomeRegistry | null = null
   return () => {
-    registry ??= new ClaudeHomeRegistry({ home: claudeHome() })
+    registry ??= new ClaudeHomeRegistry({ homes: claudeHomes })
     const home = registry
     return subagentOpenCalls({ sessions, since, transcriptPath: (root, id) => home.transcriptPath({ path: root, local: true }, id) })
   }

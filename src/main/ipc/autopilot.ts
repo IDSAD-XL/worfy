@@ -72,6 +72,7 @@ import { appLinkService, onAppLinkStart, type LinkService } from '../link/servic
 import { projectStore } from '../projects/store'
 import { appSettingsStore, autoApprovalMode, autoContinueOn } from '../settings/store'
 import { claudeHome, dataRoot, harnessHome } from '../storage/paths'
+import { claudeHomes } from '../storage/vendor-homes'
 import { readProjectLayout } from '../workflow/folder'
 import { readWorkflow } from '../workflow/reader'
 import type { WorkflowHub } from '../workflow/watch'
@@ -247,7 +248,7 @@ export function sharedAutopilot(): Autopilot {
     // calls read first from the transcripts of the Claude home.
     reopenJournal: (run) => reopenRun(run),
     paused: (projectId) => projectStore().paused(projectId),
-    heldTickets: (cut) => heldTickets({ transcriptPath: (root, sessionId) => new ClaudeHomeRegistry({ home: claudeHome() }).transcriptPath({ path: root, local: true }, sessionId) }, cut),
+    heldTickets: (cut) => heldTickets({ transcriptPath: (root, sessionId) => new ClaudeHomeRegistry({ homes: claudeHomes }).transcriptPath({ path: root, local: true }, sessionId) }, cut),
     harness: () => currentHarness().kind,
     keepAwake: () => new KeepAwake(),
     // The continuation ladder (worfy-stuck-agents ticket 05): land's main-red marker in the gate folder of the

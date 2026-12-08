@@ -41,6 +41,7 @@ import { readProjectSettings } from '../projects/settings'
 import { projectStore } from '../projects/store'
 import { appSettingsStore, autoContinueOn } from '../settings/store'
 import { claudeHome } from '../storage/paths'
+import { claudeHomes } from '../storage/vendor-homes'
 import { harnessHomes, locateHarness, scriptEnv } from '../harness/locate'
 import { harnessScriptEnv } from '../harness/script-env'
 import { restartFile, restartRecordSchema } from '../update/restart'
@@ -104,7 +105,7 @@ export function sharedOrchestrators(): Orchestrators {
       },
       (error: unknown) => console.warn('[orchestrator] could not load Autopilot: no Session gets the Epic of a run', error),
     )
-    const claude = new ClaudeHomeRegistry({ home: claudeHome() })
+    const claude = new ClaudeHomeRegistry({ homes: claudeHomes })
     /** Each Vendor's reader of what a saved session's transcript tells the Node (TranscriptFacts). */
     const transcripts: Record<VendorId, (projectRoot: string, sessionId: string) => Promise<TranscriptFacts | null>> = {
       claude: async (projectRoot, sessionId) => {
@@ -271,7 +272,7 @@ const EXIT_POLL_MS = 250
  * thread —, its previous process, the wait for its exit and its kill. The continuation of a person's Sessions
  * (continueAfterRestart) and of a scheduled run's (src/main/schedules/app.ts, worfy-schedules ticket 16) share them.
  */
-export function restartCheckParts(claude = new ClaudeHomeRegistry({ home: claudeHome() })): RestartCheckDeps {
+export function restartCheckParts(claude = new ClaudeHomeRegistry({ homes: claudeHomes })): RestartCheckDeps {
   return {
     transcript: async (project, record) => {
       const id = record.vendorSessionId
@@ -330,7 +331,7 @@ export function heldMayGo(projectId: string): void {
  * the Session Nodes and the record of live Sessions for the count of continuations.
  */
 export async function continueAfterRestart(): Promise<void> {
-  const claude = new ClaudeHomeRegistry({ home: claudeHome() })
+  const claude = new ClaudeHomeRegistry({ homes: claudeHomes })
   const projects = projectStore()
   /** The Project whose Orchestrator Session `sessionId` is now; undefined for any other Session. */
   const projectOf = (sessionId: string): string | undefined => projects.list().find(({ id }) => sharedOrchestrators().liveSession(id)?.id === sessionId)?.id

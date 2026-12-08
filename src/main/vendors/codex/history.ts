@@ -22,12 +22,12 @@
 //
 // worfy writes nothing into CODEX_HOME (ADR-0005): it only looks whether the folder exists, and no
 // Codex is started when it does not: such a Codex has no threads.
-import { existsSync } from 'node:fs'
 import type { AgentEvent } from '../../../shared/agent/events'
 import type { TranscriptEntry } from '../../../shared/transcript/parse'
 import { isInsidePath, wholeTitle } from '../../claude-home/registry'
 import type { HistoryPart, HistorySession, HistoryTokens, HistoryUsage } from '../history'
-import { appCodexStarter, CODEX_ASK_TIMEOUT_MS, codexHomeOf, withCodex, type StartCodex } from './account'
+import { codexHomes, codexThere } from '../../storage/vendor-homes'
+import { appCodexStarter, CODEX_ASK_TIMEOUT_MS, withCodex, type StartCodex } from './account'
 import { CodexItems } from './items'
 import type { CollabAgentStatus } from './protocol/ts/v2/CollabAgentStatus'
 import type { CollabAgentTool } from './protocol/ts/v2/CollabAgentTool'
@@ -231,8 +231,8 @@ export function codexHistoryUsage(usage: ThreadUsage): HistoryUsage {
 export interface CodexHistoryOptions {
   /** appCodexStarter by default; tests start the fake. */
   start?: StartCodex
-  /** The folder Codex keeps its threads in; codexHomeOf() by default. */
-  codexHome?: () => string
+  /** The folders Codex keeps its threads in (src/main/storage/vendor-homes.ts); those of the Machine by default. */
+  codexHomes?: () => Promise<readonly string[]>
   /** The rules paths compare by; process.platform by default. */
   platform?: NodeJS.Platform
 }
@@ -240,11 +240,11 @@ export interface CodexHistoryOptions {
 /** The history part of the Codex driver over `options`. */
 export function codexHistoryPart(options: CodexHistoryOptions = {}): HistoryPart {
   const start = options.start ?? appCodexStarter
-  const codexHome = options.codexHome ?? (() => codexHomeOf())
+  const homes = options.codexHomes ?? codexHomes
   const platform = options.platform ?? process.platform
   return {
     async list(cwd) {
-      if (!existsSync(codexHome())) return []
+      if (!(await codexThere(homes))) return []
       const threads = await withCodex(start, undefined, async (ask) => {
         const all: Thread[] = []
         let cursor: string | null = null
@@ -263,12 +263,12 @@ export function codexHistoryPart(options: CodexHistoryOptions = {}): HistoryPart
       return codexHistorySessions(threads, cwd, platform)
     },
     async read(id) {
-      if (!existsSync(codexHome())) throw new Error(`Codex has no thread ${id}: it has no home folder`)
+      if (!(await codexThere(homes))) throw new Error(`Codex has no thread ${id}: it has no home folder`)
       const answer = await withCodex(start, undefined, (ask) => ask.request<ThreadReadResponse, 'thread/read'>('thread/read', { threadId: id, includeTurns: true }, CODEX_ASK_TIMEOUT_MS))
       return codexTranscript(answer.thread)
     },
     async usage(id) {
-      if (!existsSync(codexHome())) throw new Error(`Codex has no thread ${id}: it has no home folder`)
+      if (!(await codexThere(homes))) throw new Error(`Codex has no thread ${id}: it has no home folder`)
       const answer = await withCodex(start, undefined, (ask) => ask.request<GetAccountTokenUsageResponse, 'account/usage/read'>('account/usage/read', { threadId: id }, CODEX_ASK_TIMEOUT_MS))
       return answer.threadUsage === null || answer.threadUsage === undefined ? null : codexHistoryUsage(answer.threadUsage)
     },

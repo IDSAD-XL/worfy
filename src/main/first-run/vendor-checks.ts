@@ -68,6 +68,6 @@ export async function vendorRows(deps: VendorCheckDeps): Promise<Check[]> {
 
 /** The app's Vendor rows: the Codex of this build, read as Settings → Vendors reads it. */
 export async function appVendorRows(): Promise<Check[]> {
-  const { appCodexInBuild, appCodexStarter, codexHomeOf, readCodexSignIn } = await import('../vendors/codex/account')
-  return vendorRows({ codexInBuild: appCodexInBuild, codexSignIn: () => readCodexSignIn(appCodexStarter, codexHomeOf()) })
+  const [{ appCodexInBuild, appCodexStarter, readCodexSignIn }, { codexHomes }] = await Promise.all([import('../vendors/codex/account'), import('../storage/vendor-homes')])
+  return vendorRows({ codexInBuild: appCodexInBuild, codexSignIn: async () => readCodexSignIn(appCodexStarter, await codexHomes()) })
 }

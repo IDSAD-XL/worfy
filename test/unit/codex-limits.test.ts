@@ -310,7 +310,7 @@ describe('the poll and the read of the limits part, on a stand-in app-server', (
 
   it('signed in: the account, then the windows; the app-server is closed after', async () => {
     const ask = standIn({ 'account/read': () => SIGNED_IN, 'account/rateLimits/read': () => RATE_LIMITS })
-    const part = codexLimitsPart({ start: () => Promise.resolve(ask), codexHome: () => home, now: () => NOW })
+    const part = codexLimitsPart({ start: () => Promise.resolve(ask), codexHomes: async () => [home], now: () => NOW })
     await expect(part.poll(new AbortController().signal)).resolves.toEqual(codexLimitWindows(RATE_LIMITS.rateLimits, NOW, 'read'))
     expect(ask.requests.map(({ method }) => method)).toEqual(['account/read', 'account/rateLimits/read'])
     expect(ask.closed).toBe(1)
@@ -318,7 +318,7 @@ describe('the poll and the read of the limits part, on a stand-in app-server', (
 
   it('no Codex home folder: null, and nothing starts', async () => {
     const start = vi.fn(() => Promise.resolve(standIn({})))
-    const part = codexLimitsPart({ start, codexHome: () => join(home, 'no-such-codex-home') })
+    const part = codexLimitsPart({ start, codexHomes: async () => [join(home, 'no-such-codex-home')] })
     await expect(part.poll(new AbortController().signal)).resolves.toBeNull()
     expect(start).not.toHaveBeenCalled()
   })
@@ -327,7 +327,7 @@ describe('the poll and the read of the limits part, on a stand-in app-server', (
     const start = vi.fn(() => Promise.resolve(standIn({})))
     const quit = new AbortController()
     quit.abort(new Error('the app quits'))
-    await expect(codexLimitsPart({ start, codexHome: () => home }).poll(quit.signal)).rejects.toThrow('the app quits')
+    await expect(codexLimitsPart({ start, codexHomes: async () => [home] }).poll(quit.signal)).rejects.toThrow('the app quits')
     expect(start).not.toHaveBeenCalled()
   })
 

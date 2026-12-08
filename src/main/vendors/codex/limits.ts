@@ -7,12 +7,12 @@
 //
 // The schedule of the background ask is LimitsRefresher (src/main/agent/limits-usage.ts), which polls
 // through `poll` and keeps the windows in the LimitsTracker next to Claude's (src/main/agent/limits.ts).
-import { existsSync } from 'node:fs'
 import type { AgentEvent } from '../../../shared/agent/events'
 import type { LimitWindow } from '../../../shared/agent/limits'
 import { appNow } from '../../clock'
+import { codexHomes, codexThere } from '../../storage/vendor-homes'
 import type { LimitsPart } from '../limits'
-import { appCodexStarter, CODEX_ASK_TIMEOUT_MS, codexHomeOf, readCodexAccount, withCodex, type CodexAsk, type StartCodex } from './account'
+import { appCodexStarter, CODEX_ASK_TIMEOUT_MS, readCodexAccount, withCodex, type CodexAsk, type StartCodex } from './account'
 import type { AccountRateLimitsUpdatedNotification } from './protocol/ts/v2/AccountRateLimitsUpdatedNotification'
 import type { ErrorNotification } from './protocol/ts/v2/ErrorNotification'
 import type { GetAccountRateLimitsResponse } from './protocol/ts/v2/GetAccountRateLimitsResponse'
@@ -165,21 +165,21 @@ export interface CodexLimitsPart extends LimitsPart {
 export interface CodexLimitsOptions {
   /** appCodexStarter by default; tests start the fake. */
   start?: StartCodex
-  /** The folder Codex keeps its sign-in in; codexHomeOf() by default. */
-  codexHome?: () => string
+  /** The folders Codex keeps its sign-in in (src/main/storage/vendor-homes.ts); those of the Machine by default. */
+  codexHomes?: () => Promise<readonly string[]>
   /** Clock in milliseconds: main's (appNow, src/main/clock.ts) by default; tests pass a fixed one. */
   now?: () => number
 }
 
 export function codexLimitsPart(options: CodexLimitsOptions = {}): CodexLimitsPart {
   const start = options.start ?? appCodexStarter
-  const codexHome = options.codexHome ?? (() => codexHomeOf())
+  const homes = options.codexHomes ?? codexHomes
   const now = options.now ?? appNow
   return {
     // The windows now, on an app-server of its own; rejects when not signed in (Codex refuses the read).
     read: () => withCodex(start, undefined, async (ask) => (await readCodexRateLimits(ask, false, now)).windows),
     async poll(signal) {
-      if (!existsSync(codexHome())) return null
+      if (!(await codexThere(homes))) return null
       return withCodex(start, signal, async (ask) => ((await readCodexAccount(ask)).signedIn ? (await readCodexRateLimits(ask, true, now)).windows : null))
     },
   }
