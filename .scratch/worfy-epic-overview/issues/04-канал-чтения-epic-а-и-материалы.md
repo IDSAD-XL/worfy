@@ -1,7 +1,8 @@
 # 04: Канал чтения Epic-а и материалы — текст spec-а и Ticket-ов, ссылки, ADR-NNNN, папка Epic-а, watch
 
 Type: task
-Status: open
+Status: claimed 2026-12-08T22:03Z
+Branch: worfy-epic-overview/04
 Blocked by: 02
 Source: [spec.md](../spec.md), «Ticket-ы», 4; «Решение», 3 (Materials) и 6; «Решено советником» («Источник чтения»,
 «Где лежат материалы», «Ссылки», «Обновление», «Linked machine»); «Решения по реализации» («Канал чтения Epic-а»,
