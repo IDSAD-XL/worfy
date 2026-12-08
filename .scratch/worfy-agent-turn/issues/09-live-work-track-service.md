@@ -46,4 +46,32 @@ Source: [spec.md](../spec.md), «Ticket-ы», 9; «Решение», 8; «Реш
 ## Готово, когда
 
 - [ ] Contract test-ы service Work track из «Test-ы» зелёные.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/work-track-service.test.ts test/contract/work-track-github.test.ts test/contract/work-track-ticket-status.test.ts test/contract/work-track-transcripts.test.ts test/unit/link-access.test.ts` exit 0 · mac - · f19446a86ce787c712e352dcc960c4aa28a7c429
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0; `ci-ok` зелёный на head PR.
+
+## Итог
+
+- Канал: `workTrack.watch` отвечает как `workTrack.read` без `wait` и для Day или Week, в которые входит «сейчас»,
+  подписывает окно (`live: true`); `workTrack.unwatch` отписывает; push — событие `workTrack.changed` с тем же видом,
+  что у `read` (`src/shared/ipc/work-track.ts`). Обработчики и сигналы приложения — `src/main/ipc/work-track.ts`: этого
+  файла нет в «Где в коде», но без него у канала нет обработчика. Канал `project`/`read`, поэтому в список каналов
+  `test/unit/link-access.test.ts` (тоже вне «Где в коде») добавлены `workTrack.watch` и `workTrack.unwatch`.
+- Service (`src/main/work-track/service.ts`) следит за периодом, пока его держит хоть одно окно; одно слежение на
+  все окна одного периода. Первый ответ — без медленных источников, они уходят push-ем, как только пришли. Дальше
+  пересчёт только по сигналу: индекс transcript-ов (`onTranscriptChange`), строка journal-а Run-а этого Project-а
+  (`onJournalLine`), минута GitHub. Пересчёт не чаще раза в 5 с (`LIVE_RECOMPUTE_MS`); push — только если изменились
+  факты, Session-ы, gaps или `loading` (`now` и summary не в счёт).
+- GitHub: таймер раз в минуту (`LIVE_GITHUB_MS` = `GITHUB_READ_INTERVAL_MS`); чаще gh не зовётся и при частых
+  сигналах — reader держит ответ минуту.
+- Ticket status из git: при изменении файла Ticket-а (сигнал — модель workflow, подписчик `fieldsOnly`) читается
+  снова не раньше чем через минуту после прошлого чтения (`LIVE_TICKET_STATUS_MS`); пересчёт до этого берёт прежний.
+- Month и прошлый период отвечают `live: false` и сигналы не слушают; `watch` другого периода, `unwatch` и уход окна
+  (`ClientHolders` → `drop`) снимают слежение, последний ушедший останавливает сигналы и таймеры.
+- Renderer не правился: подписку вида делает Ticket 10 (`WorkTrackView.tsx`, `store.ts` в его «Где в коде»). Пока вид
+  читает данные как раньше; на странице `docs/features/work-track.md` так и написано, добавлен раздел «Following a
+  period». Русский перевод страницы не правился: правило репозитория — в PR с поведением правится только английская
+  страница.
+- Contract test-ы — в `test/contract/work-track-service.test.ts` (fake timers, сигналы руками, gh — stand-in): 5 с,
+  без изменений push-а нет, GitHub раз в минуту, Ticket status раз в минуту, Month и прошлый период, отписка, каналы
+  через link. Mutant-ы: 5 с → 1 с, минута GitHub → 2 минуты, Month подписывается, Ticket status без минуты, push без
+  сравнения — все красные.
