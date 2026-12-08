@@ -1,5 +1,7 @@
 # worfy-accounts: Vendor account — несколько аккаунтов Claude Code и Codex, аккаунт на Project
 
+Moved to: [.scratch/worfy-accounts/spec.md](../../../../.scratch/worfy-accounts/spec.md) — 2026-12-08
+
 Advisor draft
 
 Status: принят владельцем 2026-12-08.

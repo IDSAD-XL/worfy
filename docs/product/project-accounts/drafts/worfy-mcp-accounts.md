@@ -1,5 +1,7 @@
 # worfy-mcp-accounts: MCP при нескольких аккаунтах — Integration на аккаунты и Project-ы
 
+Moved to: [.scratch/worfy-mcp-accounts/spec.md](../../../../.scratch/worfy-mcp-accounts/spec.md) — 2026-12-08
+
 Advisor draft
 
 Status: принят владельцем 2026-12-08.

@@ -1,5 +1,7 @@
 # worfy-connector-catalogue: коннекторы из marketplace plugin-ов Claude Code в Add integration
 
+Moved to: [.scratch/worfy-connector-catalogue/spec.md](../../../../.scratch/worfy-connector-catalogue/spec.md) — 2026-12-08
+
 Advisor draft
 
 Status: принят владельцем 2026-12-08.
