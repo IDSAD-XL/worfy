@@ -13,7 +13,7 @@ worfy знает один вход на Vendor-а: Settings → Vendors пока
 
 ## 2. Папка — та же строка, без `~` и `/` на конце
 
-Code: `src/shared/vendors/account.ts:32-43` · key lines: 33, 34, 35, 40
+Code: `src/shared/vendors/account.ts:54-65` · key lines: 55, 56, 57, 62
 
 ```ts
 function folderProblem(folder: string): string | null {
@@ -42,7 +42,7 @@ export const vendorAccountFolderSchema = z.string().superRefine((folder, context
 
 ## 3. Метка уникальна на Machine, второй аккаунт требует метку первого
 
-Code: `src/shared/vendors/account.ts:120-136` · key lines: 126, 128, 130, 131, 134, 136
+Code: `src/shared/vendors/account.ts:154-173` · key lines: 162, 164, 165, 169, 170, 172, 173
 
 ```ts
 export function addVendorAccount(accounts: readonly VendorAccount[], input: NewVendorAccount, made: { id: string; addedAt: string }): VendorAccount[] {
@@ -55,22 +55,30 @@ export function addVendorAccount(accounts: readonly VendorAccount[], input: NewV
   if (firstLabel === null) {
     if (input.firstLabel === undefined) throw new FirstAccountLabelNeededError(input.vendor)
     const given = vendorAccountLabelSchema.parse(input.firstLabel)
-    if (sameAccountLabel(given, label)) throw new AccountLabelTakenError(label)
-    if (accounts.some((other) => other.id !== firstId && other.label !== null && sameAccountLabel(other.label, given))) throw new AccountLabelTakenError(given)
+    if (sameAccountLabel(given, label)) throw new AccountLabelTakenError(label, firstId)
+    const holder = accounts.find((other) => other.id !== firstId && other.label !== null && sameAccountLabel(other.label, given))
+    if (holder !== undefined) throw new AccountLabelTakenError(given, holder.id)
     firstLabel = given
   }
-  if (accounts.some((other) => other.label !== null && sameAccountLabel(other.label, label))) throw new AccountLabelTakenError(label)
+  const labelHolder = accounts.find((other) => other.label !== null && sameAccountLabel(other.label, label))
+  if (labelHolder !== undefined) throw new AccountLabelTakenError(label, labelHolder.id)
   if (accounts.some((other) => other.id === id)) throw new Error(`a Vendor account ${id} is already on this Machine`)
-  if (accounts.some((other) => other.folder === folder)) throw new AccountFolderTakenError(folder)
+  const folderHolder = accounts.find((other) => other.folder !== null && accountFolderKey(other.folder) === accountFolderKey(folder))
+  if (folderHolder !== undefined) throw new AccountFolderTakenError(folder, folderHolder.id)
 ```
 
 - Что делает: чистая функция над списком всех аккаунтов Machine. Пока у первого аккаунта Vendor-а нет метки, второй
   без `firstLabel` — отказ `FirstAccountLabelNeededError`; метки сравниваются `sameAccountLabel` (без регистра и
-  пробелов по краям) со всеми аккаунтами Machine, обоих Vendor-ов; чужая папка той же строкой — отказ.
+  пробелов по краям, `toLowerCase` без locale) со всеми аккаунтами Machine, обоих Vendor-ов. Папка сравнивается по
+  `accountFolderKey`: `.`, `..`, двойные разделители и `//x` сводятся, у пути Windows — без регистра и с `/` как `\`;
+  хранится же строка, как её дали. Ошибки `AccountLabelTakenError` и `AccountFolderTakenError` называют в тексте только
+  id аккаунта, у которого метка или папка уже есть; метка и путь — поля ошибки, путь домашней папки несёт имя
+  пользователя.
 - Почему здесь: Ticket называет `src/shared/vendors/` для модели; правило метки первого — решение советника 7, «по
   умолчанию Default» — константа `DEFAULT_FIRST_ACCOUNT_LABEL`, которую подставит интерфейс. Отдельная чистая функция,
   а не код в хранилище, — чтобы правила проверялись unit test-ом без файлов; иная причина не записана.
-- Без него: два аккаунта Vendor-а, один без метки, не различить в интерфейсе; две метки «Work» и «work» — тоже.
+- Без него: два аккаунта Vendor-а, один без метки, не различить в интерфейсе; две метки «Work» и «work» — тоже;
+  `/x/.claude-work` и `/x/./.claude-work` стали бы двумя аккаунтами на одной папке.
 - Требование: [Что строить, п. 1 и 3](../issues/03-модель-vendor-account-хранение-context.md#что-строить)
 - Риски и пробелы test-ов: уникальность метки — на всю Machine, как сказано в spec-е, поэтому «Work» нельзя дать и
   Claude, и Codex; если владелец решит иначе, меняется одна строка. Rename и Remove — Ticket 04.
@@ -96,7 +104,8 @@ Code: `src/main/vendors/accounts-store.ts:101-108` · key lines: 102, 103, 107, 
   папке данных worfy, как сейчас их показывает Settings → Vendors, и не попадают в репозиторий.
 - Без него: Settings → Vendors (Ticket 04) и сверка входа (Ticket 08) не знали бы, кем аккаунт был подтверждён.
 - Требование: [Что строить, п. 1 и 2](../issues/03-модель-vendor-account-хранение-context.md#что-строить)
-- Риски и пробелы test-ов: test ловит email в console и stderr во время записи и в текстах ошибок; log-и других
+- Риски и пробелы test-ов: первый аккаунт без метки, но со входом, тоже пишется в файл — его держит test «keeps the
+  sign-in of a first account that has no label». Test ловит email в console и stderr во время записи и в текстах ошибок; log-и других
   модулей, которые позже получат запись аккаунта, этим test-ом не покрыты.
 
 ## 5. Отпечаток входа для Session — хэш, без email
@@ -105,7 +114,7 @@ Code: `src/main/vendors/account.ts:20-23` · key lines: 21, 22
 
 ```ts
 export function signInFingerprint(vendor: VendorId, identity: SignInIdentity): string {
-  const parts = ['worfy-sign-in/1', vendor, identity.email.trim().toLocaleLowerCase(), identity.organization?.trim() ?? '']
+  const parts = ['worfy-sign-in/1', vendor, identity.email.trim().toLowerCase(), identity.organization?.trim() ?? '']
   return `sha256:${createHash('sha256').update(parts.join('\0')).digest('hex')}`
 }
 ```
@@ -168,14 +177,16 @@ Session.
   `test/unit/vendor-account-model.test.ts` и `test/contract/vendor-accounts-store.test.ts`) — exit 0.
 - `pnpm typecheck` — exit 0; `pnpm lint` — exit 0.
 - Мутанты: без отказа второму аккаунту без метки первого — красные 2 test-а; отпечаток без организации — красный 1;
-  папка с `/` на конце пропускается — красный 1; вход в тексте ошибки `setSignIn` — красный 1.
+  папка с `/` на конце пропускается — красный 1; вход в тексте ошибки `setSignIn` — красный 1; `save()` без
+  `signIn !== null` — красный 1; папки сравниваются строкой — красный 1; путь в тексте `AccountFolderTakenError` —
+  красный 1.
 
 ## Проверить себя
 
 1. Почему схема папки не приводит путь к одной форме (`path.resolve`), а только отказывает?
    - Ответ: запись Keychain строится из строки пути как её передали; нормализация дала бы другую строку и другой вход,
      поэтому строка хранится как есть, а плохие формы отклоняются.
-   - Строки: `src/shared/vendors/account.ts:40`
+   - Строки: `src/shared/vendors/account.ts:62`
 2. Где лежит email аккаунта и где его нет?
    - Ответ: только в `vendor-accounts.json` в папке данных worfy; Session получит лишь отпечаток-хэш, а ошибки
      хранилища называют только id аккаунта.
