@@ -13,11 +13,19 @@
 // background: `read` answers with what the other sources gave and names the ones still being read in
 // `loading`; `read` with `wait` answers once every source is in. The screen shows the first answer at
 // once, then asks again with `wait`.
+//
+// Live (worfy-agent-turn ticket 09): `watch` answers like `read` and, for a Day or a Week that holds now, has main
+// follow the period for the calling window and push each recomputed view that changed as `workTrack.changed` — at most
+// once in 5 s, on a signal of the transcript index or of a Run journal, GitHub once a minute, the Ticket status on a
+// change of a Ticket file at most once a minute. A Month and a past period are not followed (`live: false`). A window
+// follows one period of a Project: `watch` of another period ends the one before; `unwatch` (the view closed) and the
+// window going end it too.
 import { z } from 'zod'
 import { SPAN_OUTCOMES } from '../flight-recorder/facts'
+import { pushClosedSchema } from '../push'
 import { VENDOR_IDS } from '../vendors/vendor'
 import { PERIOD_KINDS, WORK_FACT_KINDS, WORK_SOURCES } from '../work-track/facts'
-import { invokeChannel } from './channels'
+import { eventChannel, invokeChannel } from './channels'
 
 const projectId = z.string().min(1)
 const iso = z.string().refine((text) => !Number.isNaN(Date.parse(text)), 'not a time')
@@ -97,8 +105,27 @@ export type WorkTrackView = z.infer<typeof workTrackViewSchema>
  */
 export const workTrackRead = invokeChannel('workTrack.read', z.object({ projectId, period: workPeriodSchema, wait: z.boolean().optional() }), workTrackViewSchema, 'project', 'read')
 
+/** What `watch` answers: the view as `read` without `wait` gives it, and whether main follows its period now. */
+export const workTrackWatchSchema = z.object({ view: workTrackViewSchema, live: z.boolean() })
+export type WorkTrackWatch = z.infer<typeof workTrackWatchSchema>
+
+/**
+ * The Work track of the Project over the period, and from now on its recomputed view as `workTrack.changed` while the
+ * period holds now and is a Day or a Week, until `unwatch`, a `watch` of another period or the window going.
+ */
+export const workTrackWatch = invokeChannel('workTrack.watch', z.object({ projectId, period: workPeriodSchema }), workTrackWatchSchema, 'project', 'read')
+
+/** Ends the following of the Project's period for the calling window; `closed` is false when it followed none. */
+export const workTrackUnwatch = invokeChannel('workTrack.unwatch', z.object({ projectId }), pushClosedSchema, 'project', 'read')
+
+/** A recomputed view of a followed period that differs from the one sent before; `projectId` and `period` name it. */
+export const workTrackChanged = eventChannel('workTrack.changed', workTrackViewSchema, 'project', 'read')
+
 declare module './channels' {
   interface IpcContract {
     'workTrack.read': typeof workTrackRead
+    'workTrack.watch': typeof workTrackWatch
+    'workTrack.unwatch': typeof workTrackUnwatch
+    'workTrack.changed': typeof workTrackChanged
   }
 }

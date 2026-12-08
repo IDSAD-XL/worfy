@@ -3,14 +3,63 @@
 // ADR-0005): the Journals, the Harness state, the transcripts, git and gh are only read.
 //
 // `project` and `read`: a window on a Linked machine reads the Work track of the Machine the Project is on.
-import { workTrackRead } from '../../shared/ipc/work-track'
-import type { WorkTrackService } from '../work-track/service'
+//
+// `workTrack.watch` has the service follow a Day or a Week that holds now for the calling client and push its changes
+// as `workTrack.changed` (worfy-agent-turn ticket 09). The client is held like a window's (ClientHolders): when it is
+// destroyed — a window closed, a Linked machine's access gone off — every period it followed is let go.
+import { workTrackChanged, workTrackRead, workTrackUnwatch, workTrackWatch } from '../../shared/ipc/work-track'
+import { ClientHolders, clientOf } from '../clients'
+import type { WorkTrackService, WorkTrackSignals } from '../work-track/service'
 import type { CanvasSession } from '../work-track/transcripts'
-import { defineHandler, type HandlerModule } from './index'
+import { defineHandler, emit, type HandlerModule } from './index'
 
 /** The handlers over a service; the app's (sharedWorkTrack) when the module is loaded. */
-export function workTrackHandlers(service: () => Promise<Pick<WorkTrackService, 'read'>>): HandlerModule {
-  return [defineHandler(workTrackRead, async ({ projectId, period, wait }) => (await service()).read(projectId, period, wait === undefined ? {} : { wait }))]
+export function workTrackHandlers(service: () => Promise<Pick<WorkTrackService, 'read' | 'watch' | 'unwatch' | 'drop'>>): HandlerModule {
+  /** The client holding each id lets go of every followed period when it is destroyed or another client takes its id. */
+  const holders = new ClientHolders((id) => {
+    void service().then((work) => work.drop(id))
+  })
+  return [
+    defineHandler(workTrackRead, async ({ projectId, period, wait }) => (await service()).read(projectId, period, wait === undefined ? {} : { wait })),
+    defineHandler(workTrackWatch, async ({ projectId, period }, { event }) => {
+      const client = clientOf(event)
+      if (client === undefined) throw new Error('workTrack.watch: the call came from no client')
+      if (!holders.hold(client)) throw new Error('workTrack.watch: the client is gone')
+      return (await service()).watch(projectId, period, {
+        id: client.id,
+        send: (view) => {
+          if (!client.isDestroyed()) emit(client, workTrackChanged, view)
+        },
+      })
+    }),
+    defineHandler(workTrackUnwatch, async ({ projectId }, { event }) => {
+      const client = clientOf(event)
+      return { closed: client === undefined ? false : (await service()).unwatch(projectId, client.id) }
+    }),
+  ]
+}
+
+/**
+ * The app's signals of a followed period: the transcript index's word of changed files, each line worfy writes to a
+ * Run journal of the Project, and a change of the Project's Tickets as the workflow model's watch sees it (fields
+ * only: a change of a Ticket's text alone is no status).
+ */
+async function appSignals(): Promise<WorkTrackSignals> {
+  const [{ onTranscriptChange }, { onJournalLine }, { workflowHub }] = await Promise.all([import('../usage/transcript-index/changes'), import('../autopilot/journal'), import('./workflow')])
+  let made = 0
+  return {
+    transcripts: (changed) => onTranscriptChange(() => changed()),
+    journals: (projectId, changed) => onJournalLine((event) => (event.project === projectId ? changed() : undefined)),
+    tickets: (projectId, root, changed) => {
+      const id = `work-track:${projectId}:${++made}`
+      workflowHub.open(root, { id, fieldsOnly: true, send: () => changed() }).catch((error: unknown) => {
+        console.warn(`[work-track] the Tickets of ${projectId} are not watched: ${error instanceof Error ? error.message : String(error)}`)
+      })
+      return () => {
+        void workflowHub.close(root, id).catch(() => undefined)
+      }
+    },
+  }
 }
 
 let shared: Promise<WorkTrackService> | undefined
@@ -25,12 +74,13 @@ async function harnessProject(root: string): Promise<string | null> {
 /**
  * The app's service, made on first use: the Projects of the store, the Session Nodes of their Canvas, gh
  * through the app's one PR tracker (GH_TOKEN of the Profile's account, WORFY_GH for a stand-in), Autopilot's
- * state for whether a Run goes on, and the Codex history while Codex has a home on this Machine. Imported
- * lazily, so loading this module starts none of them.
+ * state for whether a Run goes on, the Codex history while Codex has a home on this Machine, and the app's signals
+ * of a followed period (appSignals). Imported lazily, so loading this module starts none of them.
  */
 export function sharedWorkTrack(): Promise<WorkTrackService> {
   shared ??= (async () => {
-    const [{ existsSync }, { WorkTrackService }, { sharedAutopilot }, { sharedPrTracker }, { projectStore }, { layoutStore }, { harnessHomes }, { claudeHome }, { codexHistory }, { codexHomeOf }, { SESSION_NODE_KIND }, { ORCHESTRATOR_KIND }, { isArchived }, { appTranscriptIndex }] = await Promise.all([
+    const [{ app }, { existsSync }, { WorkTrackService }, { sharedAutopilot }, { sharedPrTracker }, { projectStore }, { layoutStore }, { harnessHomes }, { claudeHome }, { codexHistory }, { codexHomeOf }, { SESSION_NODE_KIND }, { ORCHESTRATOR_KIND }, { isArchived }, { appTranscriptIndex }, signals] = await Promise.all([
+      import('electron'),
       import('node:fs'),
       import('../work-track/service'),
       import('./autopilot'),
@@ -45,8 +95,9 @@ export function sharedWorkTrack(): Promise<WorkTrackService> {
       import('../../shared/ipc/orchestrator'),
       import('../../shared/layout/types'),
       import('../usage/transcript-index/app-index'),
+      appSignals(),
     ])
-    return new WorkTrackService({
+    const work = new WorkTrackService({
       harnessHome: harnessHomes(claudeHome()).harnessHome,
       // The Claude Code transcripts through the app's transcript index, in its worker thread (worfy-polish ticket 193).
       index: appTranscriptIndex(),
@@ -68,7 +119,11 @@ export function sharedWorkTrack(): Promise<WorkTrackService> {
         return state.status !== 'stopped' && state.epic === epic
       },
       codex: () => (existsSync(codexHomeOf()) ? codexHistory : null),
+      signals,
     })
+    // The followed periods, their signals and timers go with the app.
+    app.on('will-quit', () => work.dispose())
+    return work
   })()
   // A failed start is not kept: the next call tries again.
   shared.catch(() => {

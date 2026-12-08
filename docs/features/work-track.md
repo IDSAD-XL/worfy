@@ -247,6 +247,19 @@ its first answer names them in `loading`, and the view asks again, waiting for t
 of the period is a gap, and what was read before it stays. Over 1000 PRs in a week or 1000 CI runs in a day, the rest
 is not read.
 
+**Following a period.** Main can follow a Day or a Week that holds now for a window, as Run history follows a live
+run. `workTrack.watch` answers as `workTrack.read` does without waiting, and sends the slow sources as soon as they are
+in. After that main computes the period again only when a source signals: the transcript index heard of a changed file,
+worfy wrote a line to a run journal of the Project, or GitHub's minute passed. However many signals come, it computes at
+most once in 5 seconds, and it sends the result as `workTrack.changed` only when the facts, the Sessions, the gaps or
+the slow sources still being read differ from what it sent before. A gap that runs up to now, such as the Codex archived
+threads or a source that failed, does not count as changed because its end moved with the clock. A change of a Ticket
+file, as the workflow model's watch sees it, has the Ticket status read from git again at most once a minute; a
+computation before that keeps the status as last read. A Month and a past period are answered and not followed; a Day
+or a Week that ends while followed is let go at its next signal. A window follows one period of a Project:
+watching another period, `workTrack.unwatch` or the window closing ends it, and the last window to leave stops the
+signals and the timers. The view does not ask for this yet: it reads when it opens and when the period changes.
+
 **Ticket status changes.** Two `git log -p` reads over `.scratch/*/issues/*.md`: the main branch from the start of the
 period, and the remote branches not in it with 14 days more before the start. A change is the `Status:` line in the
 first 15 lines of a file going to another state. Its time comes from the value when it has one, else from the commit.
@@ -261,12 +274,12 @@ first 15 lines of a file going to another state. Its time comes from the value w
 | `src/shared/work-track/lanes.ts` | The spans of the period, the lanes `by Session` and `by Epic`, the work on no lane, the rows of CI runs and status changes with their gaps. Pure. |
 | `src/shared/work-track/summary.ts` | The summary: hours, hours by Epic, PRs merged, runs, gaps, and each day's hours and merges. Pure. |
 | `src/shared/work-track/status-value.ts` | The parse of a `Status:` value: the state and its time. Pure. |
-| `src/main/work-track/service.ts` | The service: every source of a period, the slow ones in the background, the summary. Writes nothing. |
+| `src/main/work-track/service.ts` | The service: every source of a period, the slow ones in the background, the summary; following a Day or a Week that holds now. Writes nothing. |
 | `src/main/work-track/transcripts.ts` | The transcripts of every Session of the Project, cut to names as each line is read, and the Codex threads. |
 | `src/main/work-track/github.ts` | The PRs merged and the CI runs of a period through `gh`. |
 | `src/main/work-track/harness-state.ts` | The gate runs and the Wave markers in the Harness home. |
 | `src/main/work-track/ticket-status.ts` | The Ticket status changes from git. |
-| `src/main/ipc/work-track.ts`, `src/shared/ipc/work-track.ts` | The channel `workTrack.read` and the shape of its answer. |
+| `src/main/ipc/work-track.ts`, `src/shared/ipc/work-track.ts` | The channels `workTrack.read`, `workTrack.watch`, `workTrack.unwatch` and the event `workTrack.changed`, the shape of their answers, and the app's signals of a followed period. |
 | `src/renderer/flight-recorder/RunsView.tsx` | The Runs view: the switch `Run history \| Work track` and which half each Project shows. |
 | `src/renderer/work-track/WorkTrackView.tsx` | The view: the controls, the summary, the lanes, the panel, the legend. |
 | `src/renderer/work-track/Lanes.tsx` | The axis, the rows of CI runs and status changes, the names of the lanes and their bars, the gaps. |
@@ -309,7 +322,7 @@ is a stand-in named by `WORFY_GH` (`test/fixtures/work-track/gh/gh-work-track.mj
 | `test/contract/work-track-transcripts.test.ts` | The transcripts of every Session, names only, the cleanup gap, Codex. |
 | `test/contract/work-track-github.test.ts` | The weekly and daily reads, the answer kept for a minute, the stop on the first failure. |
 | `test/contract/work-track-ticket-status.test.ts` | The status changes of a branch squashed into the main branch and of the main branch alone, their times. |
-| `test/contract/work-track-service.test.ts` | Every source together, a Wave sent by hand, the gate gap, GitHub not answering, and that nothing is written. |
+| `test/contract/work-track-service.test.ts` | Every source together, a Wave sent by hand, the gate gap, GitHub not answering, and that nothing is written. Following a period with fake timers: at most once in 5 seconds, nothing sent without a change, GitHub once a minute, the Ticket status at most once a minute, no Month and no past period, the end of following; the channels over the link. |
 | `test/unit/work-track-view.test.tsx` | The switch of the Runs view, the periods and `‹ ›`, the lanes, the marks of CI runs and status changes, the gaps, the Month, the slow sources, Retry. |
 | `test/unit/work-track-panel.test.tsx` | The summary and the Span panel with its buttons and Esc, for a CI run and a status change too; Limits by Epic, the total's disclosure sign and `aria-expanded`, the period's panel with its tabs, the Span's tokens and share, and both without an estimate. |
 | `test/unit/palette-commands.test.tsx` | **Open Run history** shows Run history after Work track was chosen. |
