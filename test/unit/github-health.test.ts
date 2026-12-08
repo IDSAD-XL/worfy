@@ -1,7 +1,7 @@
 // What the GitHub features tell Health check (worfy-auth-check ticket 07, src/main/github/github-health.ts): which of
 // gh's reasons are a refused sign-in, the Project of a folder, one report per failure and an ok only after one.
 import { describe, expect, it } from 'vitest'
-import { accessDetail, githubHealth, isSignInFailure, projectOfFolder } from '../../src/main/github/github-health'
+import { accessDetail, githubHealth, isConnectionFailure, isSignInFailure, projectOfFolder } from '../../src/main/github/github-health'
 import type { FirstRunReport } from '../../src/shared/ipc/first-run'
 
 describe('isSignInFailure', () => {
@@ -32,6 +32,47 @@ describe('isSignInFailure', () => {
   it('takes no reason as none', () => {
     expect(isSignInFailure(null)).toBe(false)
     expect(isSignInFailure(undefined)).toBe(false)
+  })
+})
+
+// worfy-polish 233: gh got no answer from GitHub, as opposed to an answer GitHub gave (HTTP 4xx/5xx, a refused sign-in,
+// a rate limit). The texts are gh's own and Go's net and net/http errors gh prints as they are.
+describe('isConnectionFailure', () => {
+  it.each([
+    'error connecting to api.github.com',
+    'Post "https://api.github.com/graphql": dial tcp: lookup api.github.com: no such host',
+    'Post "https://api.github.com/graphql": dial tcp 140.82.121.6:443: connect: connection refused',
+    'Post "https://api.github.com/graphql": dial tcp 140.82.121.6:443: i/o timeout',
+    'Post "https://api.github.com/graphql": read tcp 10.0.0.2:51234->140.82.121.6:443: read: connection reset by peer',
+    'Post "https://api.github.com/graphql": net/http: TLS handshake timeout',
+    // macOS: a read that timed out on the socket.
+    'Post "https://api.github.com/graphql": read tcp 10.0.0.2:51234->140.82.121.6:443: read: operation timed out',
+    'Post "https://api.github.com/graphql": dial tcp 140.82.121.6:443: connect: network is unreachable',
+    'Post "https://api.github.com/graphql": dial tcp 140.82.121.6:443: connect: no route to host',
+    'Post "https://api.github.com/graphql": context deadline exceeded (Client.Timeout exceeded while awaiting headers)',
+  ])('takes %s as no answer from GitHub', (reason) => {
+    expect(isConnectionFailure(reason)).toBe(true)
+  })
+
+  it.each([
+    'HTTP 401: Bad credentials (https://api.github.com/graphql)',
+    'API rate limit exceeded for user ID 1. (HTTP 403)',
+    'GitHub rate limit: 10 of 5000 left; the PR inbox waits until 2026-11-19T10:00:00Z',
+    'HTTP 500: Internal Server Error (https://api.github.com/graphql)',
+    'HTTP 502: Bad Gateway (https://api.github.com/graphql)',
+    "HTTP 504: We couldn't respond to your request in time. Sorry about that. This may be the result of a timeout",
+    // accountAuth's reason is a refused sign-in, whatever gh said after it.
+    "no gh login for dev-me, the Project's GitHub account: error connecting to api.github.com; run `gh auth login` and sign in as dev-me",
+    'gh not found (gh)',
+    'Command failed: gh pr list (timeout)',
+    '',
+  ])('does not take %s as one', (reason) => {
+    expect(isConnectionFailure(reason)).toBe(false)
+  })
+
+  it('takes no reason as none', () => {
+    expect(isConnectionFailure(null)).toBe(false)
+    expect(isConnectionFailure(undefined)).toBe(false)
   })
 })
 

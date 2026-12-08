@@ -1,7 +1,8 @@
 # 233 — PR inbox после ошибки связи: читать снова при открытии, когда связь вернулась, и не писать «not in the inbox»
 
 Type: bug
-Status: open
+Status: claimed 2026-12-08T09:53Z
+Branch: worfy-polish/233
 Blocked by: None — can start immediately
 Source: владелец 2026-12-08, скриншот вида Pull requests: «The last read failed: error connecting to api.github.com» и
 «This pull request is not in the inbox: <repo>#<N>» у открытого PR, который поиск GitHub находит
@@ -48,7 +49,62 @@ Source: владелец 2026-12-08, скриншот вида Pull requests: «
 
 - [ ] Test: чтение упало с ошибкой связи → открытие вида читает сразу, до `nextAt`; при rate limit и отказе входа — не
       читает до срока; правило 30 секунд держится. Красный до правки.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/pr-inbox.test.ts test/unit/github-health.test.ts` exit 0 · mac - · 47d0611e805cd4476e1ede70787acbe5ba3d3dcf
 - [ ] Test: вид открыт на PR, которого нет в снимке, последнее чтение упало → сообщение о неудачном чтении, не
       «not in the inbox»; после удачного чтения PR выбран. Красный до правки.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/pr-inbox-view.test.tsx` exit 0 · mac - · 47d0611e805cd4476e1ede70787acbe5ba3d3dcf
 - [ ] Страница PR inbox в `docs/features/` и перевод говорят о новом поведении.
+  - evidence: commit pass · worfy-polish/233: PR inbox reads on open after a connection error; honest message for a PR it could not read · - - · 47d0611e805cd4476e1ede70787acbe5ba3d3dcf
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0; `ci-ok` зелёный на head PR.
+
+## Итог
+
+Код — ветка `worfy-polish/233`.
+
+**Что изменилось.**
+- **Ошибка связи.** `isConnectionFailure(reason)` в `src/main/github/github-health.ts`, рядом с `isSignInFailure`:
+  `true`, когда GitHub не ответил вовсе. Не ошибка связи — всё, что `isSignInFailure` считает отказом входа, и любой
+  текст со статусом `HTTP 1xx–5xx` (ответ GitHub: 4xx, 5xx, rate limit `(HTTP 403)`). Список текстов и откуда они:
+  - `error connecting to` — собственная причина `gh` (`gh api`), когда запрос не ушёл; за ней строка «check your
+    internet connection or https://githubstatus.com».
+  - `dial tcp`, `no such host`, `connection refused`, `network is unreachable`, `no route to host` — ошибки пакета
+    `net` Go: соединение не установлено или имя не разрешилось; `gh` печатает их как есть (`Post "https://…": dial tcp:
+    lookup api.github.com: no such host`).
+  - `connection reset by peer`, `i/o timeout` — `net` Go: соединение оборвалось или молчало.
+  - `TLS handshake timeout`, `Client.Timeout exceeded` — `net/http` Go: TLS или заголовки ответа не пришли вовремя.
+  Голое слово `timeout` в список не вошло: его несёт и ответ GitHub на 504 («This may be the result of a timeout»).
+  Timeout самого runner-а worfy (`execFile`, 30 секунд) даёт текст «Command failed: gh …» без слов из списка — он
+  по-прежнему ждёт backoff.
+- **Чтение при открытии.** `ProjectState.offline` в `src/main/github/inbox.ts` = `isConnectionFailure` последней
+  ошибки (`failed`), сбрасывается удачным чтением и паузой rate limit. `openReadDue` пропускает проверку backoff, когда
+  `offline`; правило 30 секунд (`INBOX_OPEN_READ_MS`) и пауза rate limit аккаунта остаются. Backoff таймера (5 → 10 →
+  20 → 30 минут) не тронут; удачное чтение возвращает 5 минут, как раньше.
+- **Сообщение.** `missingText` в `src/renderer/pr-inbox/usePrInbox.ts`: «not in the inbox» — только когда последнее
+  чтение удачное (`error === null`, `readAt !== null`) или inbox выключен. Иначе:
+  «The inbox could not be read, so owner/repo#N may be in it: it is selected once a read finds it.» (последнее чтение
+  упало, `error` не `null`) и «The inbox has not been read yet, so owner/repo#N may be in it: it is selected once a read
+  finds it.» (удачного чтения ещё не было, `readAt === null`). Полей в снимок добавлять не пришлось: `error` и `readAt`
+  уже говорят это, `src/shared/ipc/pr-inbox.ts` не тронут.
+- **Выбор позже.** `PullRequestsView` (`src/renderer/pr-inbox/PrInboxView.tsx`) помнит просьбу входа, чей PR снимок не
+  держал (`late`); первый снимок, где PR есть, выбирает его, прокручивает к строке и помечает увиденным, как открытие.
+  Один раз на просьбу.
+- **Документы.** `docs/features/pr-inbox.md` и `docs/features/ru/pr-inbox.md` — абзацы «Reading on opening» и
+  «Opening on one PR». Строка перевода оставлена на `e035cd09`: английская страница ушла дальше этого commit-а и до
+  Ticket-а, `same-pr` спрятал бы отставание.
+
+**Вне trail-а и почему.** `src/main/github/github-health.ts` и `test/unit/github-health.test.ts` — тикет требует
+функцию «рядом с `isSignInFailure`», а она живёт там.
+
+**Test-ы (красные до правки).** `test/unit/github-health.test.ts` — `isConnectionFailure`: 9 текстов связи, 10 ответов
+GitHub и прочих. `test/contract/pr-inbox.test.ts` — «after a read that could not reach GitHub an open reads at once…»
+(stand-in `gh` с файлом `offline`) и три случая «after … an open still waits for the backoff» (401, rate limit 403,
+500; эти три — страховка прежнего поведения, зелёные и до правки). `test/unit/pr-inbox-view.test.tsx` — сообщение
+после упавшего чтения и выбор PR после удачного, сообщение до первого чтения.
+
+**Раунд 2** (review r1 REJECTED). Просьба входа, чей PR нашёлся позже, больше не забирает выбор: `select` (щелчок и
+клавиши) сбрасывает `late`, а поздний выбор и пометка увиденным идут только пока вид Pull requests показан — скрытый
+вид делает это, когда его покажут снова. В `isConnectionFailure` добавлен `operation timed out` (ETIMEDOUT на macOS:
+`read tcp …: read: operation timed out`). Новые test-ы, красные до правки: выбор пользователя держится, скрытый вид
+ничего не помечает (`test/unit/pr-inbox-view.test.tsx`); ошибка связи, потом HTTP 500 → открытие снова ждёт backoff
+(`test/contract/pr-inbox.test.ts`, убивает mutant «флаг `offline` залипает»); случай `operation timed out`
+(`test/unit/github-health.test.ts`).

@@ -375,11 +375,19 @@ the read before it) in place of the next search, and the rows of that read stay.
 rate limit, main skips that read when the Project was read less than 30 seconds ago, while its account waits for the
 rate limit, while it waits after a failed read (the interval that doubles up to 30 minutes), and for a Project whose
 switch is off. A read already running is not started twice: the view waits for it. The next search then comes 5
-minutes after that read.
+minutes after that read. One kind of failed read does not make the open wait: GitHub gave no answer at all — no
+network, a name that does not resolve, a connection that timed out or was reset, as after the Mac wakes from sleep. Then
+opening the view reads at once, still at most once per 30 seconds, and a good read brings the interval back to 5
+minutes; the timer itself keeps its doubled interval. A failure GitHub answered — an HTTP error, a refused sign-in, a
+rate limit — still waits.
 
 **Opening on one PR.** An entry can ask for one PR of a Project: the view of that Project opens with that PR selected,
 its row scrolled into sight, and marked seen. When the inbox does not hold that PR, the view opens and says "This pull
-request is not in the inbox: owner/repo#N".
+request is not in the inbox: owner/repo#N". When the last read failed, or no read has succeeded yet, the inbox may hold
+the PR all the same, and the view says so instead: "The inbox could not be read, so owner/repo#N may be in it: it is
+selected once a read finds it." ("The inbox has not been read yet, …" before the first good read). A later read that
+finds the PR selects it, scrolls to it and marks it seen, as the opening would have — unless the user has chosen a PR
+since; a view hidden at that moment does it when it is shown again.
 
 **The sidebar section.** **Pull requests**, a section of the sidebar's rail. For each Project of the window's Machine that
 holds a PR — of the active Project alone while the sidebar's Project switcher is on one Project:

@@ -25,7 +25,9 @@
 //   the first success brings back 5. An answer whose rate limit has less than 10 % left stops every call of that
 //   account until its `resetAt`. `refresh(repo, number)` reads one PR's details out of turn. Opening the Pull requests
 //   view reads its Project out of turn too (`readOnOpen`, worfy-polish 125): at most once per 30 seconds, never during
-//   a rate-limit pause or the backoff after a failed read; the next search then comes 5 minutes after it.
+//   a rate-limit pause or the backoff after a failed read; the next search then comes 5 minutes after it. A read that
+//   failed for want of any answer from GitHub (isConnectionFailure, worfy-polish 233: no network, DNS, a connection
+//   timeout) keeps the timer's backoff but not the open's: the open reads at once, still once per 30 seconds.
 // - Notifications (ticket 08, src/main/github/inbox-notifications.ts): with the `notifications` option, each tick
 //   also asks GitHub's notifications of every account whose Projects were read, and refreshes the PRs they name.
 //   Its 403 leaves a notice in the snapshot; the search goes on either way.
@@ -45,7 +47,7 @@ import { redactSecrets } from '../../shared/terminal-ai/redact'
 import { readPrInboxState, writeSeenPull } from '../projects/pr-inbox-state'
 import { gitRunner, type GitRunner } from '../workflow/stages'
 import { commentsOf, decisionOf, groupPulls, lastActivityOf, same, timeOf, type InboxComment, type InboxMember, type InboxPull } from './inbox-groups'
-import { NO_GITHUB_HEALTH, isSignInFailure, type GithubHealth } from './github-health'
+import { NO_GITHUB_HEALTH, isConnectionFailure, isSignInFailure, type GithubHealth } from './github-health'
 import { NotificationsTrigger, type NotificationsAccount } from './inbox-notifications'
 import { accountAuth, type GhEnv, type GhRunner } from './prs'
 import { parseRemote } from './remote'
@@ -416,6 +418,8 @@ interface ProjectState {
   error: string | null
   /** The last read failed because GitHub refused the sign-in (isSignInFailure). */
   signIn: boolean
+  /** The last read failed because GitHub gave no answer (isConnectionFailure): an open of the view does not wait for the backoff. */
+  offline: boolean
   running: Promise<void> | null
 }
 
@@ -483,7 +487,8 @@ export class PrInbox {
   /**
    * Reads the Project now, out of turn of the timer, as opening the Pull requests view asks (worfy-polish 125); the
    * timer's next search then comes 5 minutes after this read. Nothing within INBOX_OPEN_READ_MS of the Project's last
-   * read, during its account's rate-limit pause, before the backoff after a failed read has passed, or for a Project
+   * read, during its account's rate-limit pause, before the backoff after a failed read has passed (unless GitHub gave
+   * no answer to it: isConnectionFailure), or for a Project
    * whose switch is off. A read already under way is not started again: the open waits for it. In the queue of the
    * ticks, as ensureRead.
    */
@@ -504,8 +509,9 @@ export class PrInbox {
     if (state.running) return false
     const now = this.now()
     if (now - state.startedAt < INBOX_OPEN_READ_MS) return false
-    // The backoff after a failed read: the interval was doubled, and GitHub is not asked again before its time.
-    if (state.intervalMs > this.base && now < state.nextAt) return false
+    // The backoff after a failed read: the interval was doubled, and GitHub is not asked again before its time — unless
+    // GitHub gave no answer at all (worfy-polish 233): the network is often back long before the doubled interval.
+    if (state.intervalMs > this.base && now < state.nextAt && !state.offline) return false
     return this.accountPause(state.account) === null
   }
 
@@ -654,7 +660,7 @@ export class PrInbox {
   private stateOf(projectId: string): ProjectState {
     let state = this.states.get(projectId)
     if (state === undefined) {
-      state = { account: null, repos: [], members: new Map(), searchComplete: false, enabled: true, readAt: null, startedAt: -Infinity, nextAt: -Infinity, intervalMs: this.base, error: null, signIn: false, running: null }
+      state = { account: null, repos: [], members: new Map(), searchComplete: false, enabled: true, readAt: null, startedAt: -Infinity, nextAt: -Infinity, intervalMs: this.base, error: null, signIn: false, offline: false, running: null }
       this.states.set(projectId, state)
     }
     return state
@@ -695,6 +701,7 @@ export class PrInbox {
   private failed(project: PrInboxProject, state: ProjectState, error: unknown): void {
     state.error = messageOf(error)
     state.signIn = isSignInFailure(state.error)
+    state.offline = isConnectionFailure(state.error)
     this.health.failed(project.root, state.error)
   }
 
@@ -735,6 +742,7 @@ export class PrInbox {
       if (cache.pausedUntil > now) {
         state.error = cache.pauseReason
         state.signIn = false
+        state.offline = false
       } else {
         const env = await this.envOf(project.root, state.account)
         await this.search(project.root, state, env, cache)
@@ -760,6 +768,7 @@ export class PrInbox {
         state.intervalMs = this.base
         state.error = cache.pausedUntil > now ? cache.pauseReason : null
         state.signIn = false
+        state.offline = false
         // gh answered as the Project's account: a sign-in failure this reader reported is over.
         this.health.answered(project.root)
       }

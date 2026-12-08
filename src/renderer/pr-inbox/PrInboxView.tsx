@@ -63,6 +63,7 @@ import {
   listOrder,
   markPullSeen,
   mergeText,
+  missingText,
   newText,
   nextStep,
   reviewerText,
@@ -852,7 +853,7 @@ export function PrInboxBody({ name, snapshot, tickets, epics = EMPTY_EPICS, now,
       {searchBar}
       {missing !== null && results === null ? (
         <p role="alert" className="w-pr-inbox__missing" data-testid="pr-inbox-missing">
-          This pull request is not in the inbox: {missing.repo}#{missing.number}
+          {missingText(missing, snapshot)}
         </p>
       ) : null}
       {snapshot.enabled && empty ? (
@@ -999,6 +1000,8 @@ function ProjectPrInbox({ project }: { project: Pick<ProjectView, 'id' | 'name' 
   const [selected, setSelected] = useState<string | null>(null)
   // The last ask of an entry (open.ts) this view took: a PR to select, or a group to show.
   const [taken, setTaken] = useState<PrInboxFocus | null>(null)
+  // The ask whose PR its snapshot lacked: a later read that finds it selects it (worfy-polish 233), once.
+  const [late, setLate] = useState<{ seq: number; found: boolean } | null>(null)
   const [failure, setFailure] = useState<string | null>(null)
   const root = useRef<HTMLDivElement>(null)
   /** A key moved the selection: the list follows it, and the focus too when it was on the list. */
@@ -1009,9 +1012,10 @@ function ProjectPrInbox({ project }: { project: Pick<ProjectView, 'id' | 'name' 
     void markPullSeen(project.id, row.repo, row.number).then((refused) => setFailure(refused === undefined ? null : `Mark seen failed: ${readableReason(refused)}`))
   }
 
-  /** The user chose this PR: the pane shows it, and main hears it was seen. */
+  /** The user chose this PR: the pane shows it, and main hears it was seen. An asked PR found later no longer takes the pane. */
   const select = (row: PrInboxRow): void => {
     setSelected(rowKey(row))
+    setLate(null)
     markSeen(row)
   }
 
@@ -1023,6 +1027,15 @@ function ProjectPrInbox({ project }: { project: Pick<ProjectView, 'id' | 'name' 
     const first = focus.pr === null && focus.group !== null ? listedGroups(snapshot).find(({ group }) => group === focus.group)?.rows[0] : undefined
     if (found !== null) pick = rowKey(found.row)
     else if (first !== undefined) pick = rowKey(first)
+    setLate(focus.pr !== null && found === null ? { seq: focus.seq, found: false } : null)
+  } else if (shown && late !== null && !late.found && late.seq === taken?.seq && taken.pr !== null && snapshot !== undefined) {
+    // The asked PR the snapshot lacked, found by a later read (worfy-polish 233): selected as on opening — only while
+    // the view is shown, so a hidden view marks nothing seen, and only until the user chooses a PR (select clears it).
+    const found = findRow(snapshot, taken.pr)
+    if (found !== null) {
+      pick = rowKey(found.row)
+      setLate({ seq: late.seq, found: true })
+    }
   }
   // The view's own pick is made once — on the first snapshot with PRs, or when the selected PR leaves it — and then
   // kept: a later snapshot that reorders the groups does not move the pane off a PR whose draft is being typed.
@@ -1150,6 +1163,16 @@ function ProjectPrInbox({ project }: { project: Pick<ProjectView, 'id' | 'name' 
     // Once per ask: the row and the read-only hint are those of the render that took it.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [takenSeq])
+
+  // The asked PR a later read found (worfy-polish 233): marked seen and scrolled into sight, as on opening.
+  const foundLate = late?.found === true ? late.seq : null
+  useEffect(() => {
+    if (foundLate === null || takenRow === null) return
+    markSeen(takenRow.row)
+    root.current?.querySelector(`[data-testid="pr-inbox-row"][data-repo="${CSS.escape(takenRow.row.repo)}"][data-number="${takenRow.row.number}"]`)?.scrollIntoView?.({ block: 'nearest' })
+    // Once per find: the row is that of the render that found it.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [foundLate])
 
   // ↑ and ↓ move the selection along the list, from anywhere in the shown view but a field.
   // The handler is bound once; it moves along the order of the last render.
