@@ -282,6 +282,10 @@ _Avoid_: сессия, чат, диалог, conversation
 Производитель агента, который ведёт Session: Claude Code (Anthropic) или Codex (OpenAI). Vendor выбирается у Session, у Project есть Vendor по умолчанию; вход — только по подписке Vendor-а, API-ключей worfy не принимает. Model — понятие внутри Vendor-а (у Claude Code — Opus, Sonnet; у Codex — модели GPT).
 _Avoid_: provider, backend, LLM, «модель» в значении Vendor
 
+**Vendor account**:
+Один вход в Vendor-а на этой Machine, у каждого своя папка. У Claude Code — login вместе с организацией, у Codex — вход ChatGPT вместе с workspace. Один email в двух организациях — два Vendor account. Первый Vendor account Vendor-а есть всегда: это папка, которой Vendor пользуется сейчас, без своей переменной; следующие живут в своих папках (`~/.claude-<метка>`, `~/.codex-<метка>`), путь хранится одной строкой — абсолютный, без `~` и `/` на конце. У каждого метка человека («Personal», «Work»), уникальная на Machine; пока Vendor account у Vendor-а один, метки нет. Список — в папке данных worfy, рядом со списком Integration-ов; о входе там только отпечаток — хэш email и организации, не сам email ([ADR-0005](docs/adr/0005-worfy-own-state-inventory.md), Amendment 2026-12-08). В интерфейсе — «Claude account», «Codex account».
+_Avoid_: аккаунт без уточнения, профиль, Profile, Browser profile, login, identity
+
 **Orchestrator**:
 Главная Session Project, из которой расходится работа; закреплена на Canvas.
 _Avoid_: оркестратор, composer, главный чат, Morphy

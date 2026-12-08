@@ -6,7 +6,7 @@ import { readFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { dirname, join } from 'node:path'
 import type { AccountInfoLike } from '../../agent/session'
-import type { AccountPart } from '../account'
+import type { AccountPart, SignInIdentity } from '../account'
 
 /**
  * Whether accountInfo() says Claude Code is signed in: with a login it has subscriptionType; without
@@ -14,6 +14,15 @@ import type { AccountPart } from '../account'
  * (src/main/first-run/checks.ts).
  */
 export const claudeSignedIn = (account: AccountInfoLike): boolean => account.subscriptionType !== undefined || (account.tokenSource !== undefined && account.tokenSource !== 'none')
+
+/**
+ * Who Claude Code is signed in as, for the fingerprint of a Vendor account (worfy-accounts ticket 03): the e-mail and
+ * the organisation accountInfo() gives — it gives no id. null without a login or without an e-mail.
+ */
+export function claudeSignInOf(account: AccountInfoLike & { organization?: string | undefined }): SignInIdentity | null {
+  if (!claudeSignedIn(account) || account.email === undefined || account.email.trim() === '') return null
+  return { email: account.email, organization: account.organization ?? null }
+}
 
 /** `claudeCodeVersion` of the Agent SDK this build carries (Q20); null when its package.json cannot be read. */
 export function bundledClaudeCodeVersion(): string | null {

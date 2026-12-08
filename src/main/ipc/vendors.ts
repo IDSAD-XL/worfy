@@ -2,14 +2,17 @@
 // of each Vendor for Settings → Vendors and Getting started. They ask the account part of each Vendor's
 // driver — the same part whose check the Vendor picker of "New session" reads (`sessions.vendors`,
 // signInRefusal of src/main/agent/node-sessions.ts) — and keep nothing: the next ask asks the Vendor again.
+// `vendors.accounts` reads the Machine's list of Vendor accounts (src/main/vendors/accounts-store.ts, worfy-accounts
+// ticket 03); no channel here adds to it yet.
 //
 // A sign-in runs in main until it is over, failed, cancelled or timed out (the Vendor's account part ends
 // it); the window only waits for the answer. One sign-in per Vendor at a time: a second call while one
 // runs gets the answer of the first. Every sign-in still running when the app quits is cancelled.
 import { app } from 'electron'
-import { vendorsAccount, vendorsCancelLogin, vendorsList, vendorsStartLogin } from '../../shared/ipc/vendors'
+import { vendorAccountViewSchema, vendorsAccount, vendorsAccounts, vendorsCancelLogin, vendorsList, vendorsStartLogin } from '../../shared/ipc/vendors'
 import { UNNAMED_VENDOR, VENDOR_IDS, type VendorId } from '../../shared/vendors/vendor'
 import type { AccountConnection, AccountPart } from '../vendors/account'
+import { vendorAccountStore, type VendorAccountStore } from '../vendors/accounts-store'
 import { vendorDriver } from '../vendors/registry'
 import { defineHandler, type HandlerModule } from './index'
 
@@ -22,12 +25,15 @@ interface LoginAnswer {
 export interface VendorsHandlersOptions {
   /** The account part of each Vendor; its driver's by default. */
   account?: (vendor: VendorId) => AccountPart
+  /** The Vendor accounts of the Machine (worfy-accounts ticket 03); the store in worfy's data folder by default. */
+  accountStore?: () => Pick<VendorAccountStore, 'list'>
   /** Where the handlers learn that the app quits; app.on('will-quit') by default. */
   onQuit?: (listener: () => void) => void
 }
 
 export function vendorsHandlers(options: VendorsHandlersOptions = {}): HandlerModule {
   const account = options.account ?? ((vendor: VendorId) => vendorDriver(vendor).account)
+  const accountStore = options.accountStore ?? vendorAccountStore
   const running = new Map<VendorId, Promise<LoginAnswer>>()
   const cancels = new Map<VendorId, () => void>()
   // Cancelled while the sign-in was still starting: it is cancelled as soon as it has started.
@@ -73,6 +79,8 @@ export function vendorsHandlers(options: VendorsHandlersOptions = {}): HandlerMo
       return started
     }),
     defineHandler(vendorsCancelLogin, ({ vendor }) => cancel(vendor)),
+    // The view drops the sign-in fingerprint: it stays in main, a window has no use for it.
+    defineHandler(vendorsAccounts, () => ({ accounts: accountStore().list().map((each) => vendorAccountViewSchema.parse(each)) })),
   ]
 }
 

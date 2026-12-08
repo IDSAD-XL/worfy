@@ -1,7 +1,8 @@
 # 03: Vendor account — модель, хранение, отпечаток входа, метка первого аккаунта, `CONTEXT.md`
 
 Type: task
-Status: open
+Status: claimed 2026-12-08T21:38Z
+Branch: worfy-accounts/03
 Blocked by: —
 Source: [spec.md](../spec.md), «Ticket-ы», 3a; «Решения владельца», 4, 5, 12; «Решения советника без владельца», 6, 7,
 10; «Решения по реализации» («Модель и хранение»); «Риски» («Keychain по строке пути», «Личные данные в worfy»);

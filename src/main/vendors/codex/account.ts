@@ -13,7 +13,7 @@
 import { existsSync, mkdirSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
-import type { AccountConnection, AccountPart, LoginAttempt } from '../account'
+import type { AccountConnection, AccountPart, LoginAttempt, SignInIdentity } from '../account'
 import type { CodexAppServerOptions } from './app-server'
 import type { AccountLoginCompletedNotification } from './protocol/ts/v2/AccountLoginCompletedNotification'
 import type { GetAccountResponse } from './protocol/ts/v2/GetAccountResponse'
@@ -117,6 +117,16 @@ export function codexConnectionOf(answer: GetAccountResponse): AccountConnection
   const account = answer.account
   if (account?.type !== 'chatgpt') return notSignedIn()
   return { provider: 'openai', signedIn: true, email: account.email, plan: account.planType }
+}
+
+/**
+ * Who Codex is signed in as, for the fingerprint of a Vendor account (worfy-accounts ticket 03): the e-mail and the
+ * workspace of the ChatGPT sign-in `account/read` describes. null for any other sign-in and without an e-mail.
+ */
+export function codexSignInOf(answer: GetAccountResponse): SignInIdentity | null {
+  const account = answer.account
+  if (account?.type !== 'chatgpt' || account.email === null || account.email.trim() === '') return null
+  return { email: account.email, organization: account.workspaceName }
 }
 
 /** Asks `account/read` of a running app-server. */
