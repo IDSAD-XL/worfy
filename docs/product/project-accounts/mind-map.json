@@ -207,35 +207,43 @@
     },
     {
       "id": "n33450384",
-      "kind": "idea",
+      "kind": "decision",
       "text": "Решение советника: читатели папки Claude Code (Canvas, поиск, Subagent-ы, правило Resume, Orchestrator, continuity, Flight Recorder, Work track, usage index, Masking) читают все папки Machine — ~/.claude, папку из env агента и папку каждого Vendor account.",
       "from": "ticket:09",
+      "status": "accepted",
+      "reason": "«Да, начинай их все, автономно» (владелец — Orchestrator-у 2026-12-08, передано Orchestrator-ом в Product Session)",
       "advice": true,
-      "message": "735be114-447b-4cab-97d9-bfe9068ccf78"
+      "message": "2576036f-9c83-4962-8442-e1d684a55f6f"
     },
     {
       "id": "n73103397",
-      "kind": "idea",
+      "kind": "decision",
       "text": "Решение советника: процессы вне Session с текстом Project-а (narrator, Terminal AI, Code story, черновик Profile, MCP inventory, проверка connector-ов) идут через Vendor account Project-а; запасной процесс Terminal AI — свой на аккаунт.",
       "from": "ticket:09",
+      "status": "accepted",
+      "reason": "«Да, начинай их все, автономно» (владелец — Orchestrator-у 2026-12-08, передано Orchestrator-ом в Product Session)",
       "advice": true,
-      "message": "0ecc1d7b-8301-4d42-b6d8-335efba7f75f"
+      "message": "4da4af86-236f-4b11-8eff-70cc51911a50"
     },
     {
       "id": "nca37122b",
-      "kind": "idea",
+      "kind": "decision",
       "text": "Решение советника: Harness для Session-ов Claude не меняется (приходит из worfy); для claude в Terminal-е Project-а — ставится и обновляется в папке каждого Vendor account; у Codex — в каждой CODEX_HOME, hooks одобряются в каждой папке.",
       "from": "ticket:09",
+      "status": "accepted",
+      "reason": "«Да, начинай их все, автономно» (владелец — Orchestrator-у 2026-12-08, передано Orchestrator-ом в Product Session)",
       "advice": true,
-      "message": "4a5de7e9-4c4a-4eda-9672-94e6e31d36fb"
+      "message": "c457b825-c44f-4260-9e00-522b17cfda80"
     },
     {
       "id": "n08354327",
-      "kind": "idea",
+      "kind": "decision",
       "text": "Решение советника: guard Harness закрывает папки Vendor account так же, как ~/.claude и ~/.codex, с теми же открытыми местами memory и plans.",
       "from": "ticket:09",
+      "status": "accepted",
+      "reason": "«Да, начинай их все, автономно» (владелец — Orchestrator-у 2026-12-08, передано Orchestrator-ом в Product Session)",
       "advice": true,
-      "message": "0541a82b-24bc-4da4-8254-7890a26c1ff2"
+      "message": "b59b62ef-3b24-4967-aaea-0de3f7c50b46"
     },
     {
       "id": "n5b76a5c2",
@@ -410,59 +418,73 @@
     },
     {
       "id": "n3b7e280b",
-      "kind": "idea",
+      "kind": "decision",
       "text": "Решение советника: первый аккаунт — папка из env login shell (CLAUDE_CONFIG_DIR, если задан), иначе ~/.claude без переменной; worfy передаёт её той же строкой. Для Codex то же с CODEX_HOME (сейчас Codex получает env самого worfy).",
       "from": "ticket:05",
+      "status": "accepted",
+      "reason": "«Да, начинай их все, автономно» (владелец — Orchestrator-у 2026-12-08, передано Orchestrator-ом в Product Session)",
       "advice": true,
-      "message": "35f37699-a531-4e59-a568-5410fe78ed07"
+      "message": "3dd6b7ee-89da-423d-b1cd-a7ec0bb9a2ed"
     },
     {
       "id": "nafb1df2d",
-      "kind": "idea",
+      "kind": "decision",
       "text": "Решение советника: список Vendor account — в папке данных worfy (id, Vendor, метка, путь той же строкой, email и организация или workspace); у Session — id аккаунта и отпечаток входа (хэш email и организации), не сам email.",
       "from": "ticket:07",
+      "status": "accepted",
+      "reason": "«Да, начинай их все, автономно» (владелец — Orchestrator-у 2026-12-08, передано Orchestrator-ом в Product Session)",
       "advice": true,
-      "message": "4329765c-546b-4663-b7af-fc5d443c8678"
+      "message": "f243fe93-98dd-46bf-82a6-09b17414f580"
     },
     {
       "id": "ne6236ac9",
-      "kind": "idea",
+      "kind": "decision",
       "text": "Решение советника: при добавлении второго аккаунта worfy просит назвать и первый (по умолчанию «Default»).",
       "from": "ticket:05",
+      "status": "accepted",
+      "reason": "«Да, начинай их все, автономно» (владелец — Orchestrator-у 2026-12-08, передано Orchestrator-ом в Product Session)",
       "advice": true,
-      "message": "edb8621e-232e-4360-9c67-b654eb4196b3"
+      "message": "c152bf8d-cf35-40a0-88b7-4b932cedac45"
     },
     {
       "id": "n68df1d2d",
-      "kind": "idea",
+      "kind": "decision",
       "text": "Решение советника: Linked machine с Full access меняет аккаунт Project-а, выбирая из аккаунтов Machine Project-а; добавить, удалить аккаунт и войти — только на самой Machine (каналы local, как integrations.add).",
       "from": "ticket:07",
+      "status": "accepted",
+      "reason": "«Да, начинай их все, автономно» (владелец — Orchestrator-у 2026-12-08, передано Orchestrator-ом в Product Session)",
       "advice": true,
-      "message": "9d67967f-8e43-45f1-a58c-6856436b9a8a"
+      "message": "1ca55437-0b80-4b8a-820b-6c1bcf88e3a3"
     },
     {
       "id": "ne8622930",
-      "kind": "idea",
+      "kind": "decision",
       "text": "Решение советника: смена аккаунта во время Autopilot run предлагает сначала остановить run.",
       "from": "ticket:07",
+      "status": "accepted",
+      "reason": "«Да, начинай их все, автономно» (владелец — Orchestrator-у 2026-12-08, передано Orchestrator-ом в Product Session)",
       "advice": true,
-      "message": "8ee782e2-d56e-404e-a814-91503c8b9a91"
+      "message": "1cd2e6a9-954e-4bc3-95c9-f05af967d427"
     },
     {
       "id": "n5c43f7c0",
-      "kind": "idea",
+      "kind": "decision",
       "text": "Решение советника: кнопка Add account появляется в той же Wave, где Session-ы начинают идти в папке аккаунта; до этого на main и Stable нельзя завести аккаунт, который ни на что не влияет.",
       "from": "ticket:10",
+      "status": "accepted",
+      "reason": "«Да, начинай их все, автономно» (владелец — Orchestrator-у 2026-12-08, передано Orchestrator-ом в Product Session)",
       "advice": true,
-      "message": "77d924c9-4273-4350-a2ce-49e23bd78838"
+      "message": "694fc47f-072c-4b7d-80b1-e836166d7a3f"
     },
     {
       "id": "na84c3626",
-      "kind": "idea",
+      "kind": "decision",
       "text": "Решение советника: ADR «аккаунт на Project, записан у Session, сверка перед resume», дополняющий ADR-0095; пишет Ticket записи аккаунта у Session.",
       "from": "ticket:07",
+      "status": "accepted",
+      "reason": "«Да, начинай их все, автономно» (владелец — Orchestrator-у 2026-12-08, передано Orchestrator-ом в Product Session)",
       "advice": true,
-      "message": "016fcc9d-7bc5-431d-880f-95eedf295eaa"
+      "message": "77ef164c-a2aa-42d5-b5a3-0cba187529a6"
     },
     {
       "id": "n38df0283",
@@ -592,27 +614,33 @@
     },
     {
       "id": "na75484ba",
-      "kind": "idea",
+      "kind": "decision",
       "text": "Решение советника (worfy-mcp-accounts): «Accounts» задаётся по Vendor-у — строка Claude и строка Codex, в каждой All или список аккаунтов этого Vendor-а; «Accounts» сильнее «On in» и включения в Project-е, строка в Project-е говорит причину.",
       "from": "ticket:13",
+      "status": "accepted",
+      "reason": "«Да, начинай их все, автономно» (владелец — Orchestrator-у 2026-12-08, передано Orchestrator-ом в Product Session)",
       "advice": true,
-      "message": "4095c220-770c-45a8-96ff-613a4317b735"
+      "message": "d51080c2-8a9e-491c-89e8-979e3ff5aae4"
     },
     {
       "id": "nf1d32ca6",
-      "kind": "idea",
+      "kind": "decision",
       "text": "Решение советника (worfy-mcp-accounts): Autopilot не меняется — Integration только с галочкой Autopilot в этом Project-е; «On in: all» её не ставит. Диалог смены аккаунта называет и серверы старой папки с «Add as integration», и Integration-ы, которые выключатся.",
       "from": "ticket:13",
+      "status": "accepted",
+      "reason": "«Да, начинай их все, автономно» (владелец — Orchestrator-у 2026-12-08, передано Orchestrator-ом в Product Session)",
       "advice": true,
-      "message": "9e036fb2-93c9-470d-8303-a23b1da878ef"
+      "message": "92b869ad-2ea1-492e-ab6e-d69f578a0889"
     },
     {
       "id": "n9404b2ca",
-      "kind": "idea",
+      "kind": "decision",
       "text": "Решение советника (worfy-connector-catalogue): каталог — данные в коде; строки claude-plugins-official (Apache-2.0, проверено 2026-12-08) достаёт скрипт на закреплённом commit-е, обновление — PR с ревью; шаблоны, stdio и чужой OAuth client ID пропускаются; источник «from Claude plugins» виден; атрибуция в файле сторонних лицензий.",
       "from": "ticket:14",
+      "status": "accepted",
+      "reason": "«Да, начинай их все, автономно» (владелец — Orchestrator-у 2026-12-08, передано Orchestrator-ом в Product Session)",
       "advice": true,
-      "message": "6a19007b-94fc-4719-8fcd-3880bb2466a7"
+      "message": "70d1c85b-0271-43e6-9906-2d756e78090d"
     },
     {
       "id": "nc566534a",
@@ -712,11 +740,21 @@
     },
     {
       "id": "n320231c7",
-      "kind": "idea",
+      "kind": "decision",
       "text": "Решение советника (worfy-mcp-accounts): зависимость от Ticket-а другого Epic-а — Status: blocked с Blocked reason, где он назван; строку Blocked by инструменты читают только внутри своего Epic-а.",
       "from": "ticket:13",
+      "status": "accepted",
+      "reason": "«Да, начинай их все, автономно» (владелец — Orchestrator-у 2026-12-08, передано Orchestrator-ом в Product Session)",
       "advice": true,
-      "message": "422c65c4-525f-4e0a-a1b2-f06ed913551d"
+      "message": "f6561c7a-fc33-41ed-8f4b-ee754255062a"
+    },
+    {
+      "id": "n1cae5853",
+      "kind": "idea",
+      "text": "Совет после приёмки (ждёт владельца): смена аккаунта Project-а снимает Accept его Schedule-ов — аккаунт входит в отпечаток согласия рядом с текстом, Project-ом, Vendor-ом и моделью (ADR-0118, п. 3). Сейчас аккаунта в отпечатке нет, и scheduled run после смены уйдёт под другой аккаунт без нового Accept; это то же правило, что «Session не продолжается под другим аккаунтом». Диалог смены называет Schedule-ы, которые будут ждать Accept. Пока ответа нет, Ticket 4 worfy-accounts согласие Schedule-ов не трогает.",
+      "from": "ticket:07",
+      "advice": true,
+      "message": "da7e34c1-f2d3-4dbc-a273-117676701f24"
     }
   ]
 }
