@@ -1474,6 +1474,48 @@ describe('openPrInboxOf with a PR', () => {
     await waitFor(() => expect(seenCalls()).toEqual([{ projectId: 'web-00000001', repo: API, number: 999 }]))
   })
 
+  /** The web Project's snapshot of a good read that holds the asked example-org/api#999. */
+  const withAsked = (): PrInboxSnapshot => {
+    const found = snapshotOf('web-00000001')
+    return { ...found, groups: found.groups.map((each) => (each.group === 'needs-review' ? { ...each, rows: [...each.rows, row(API, 999, { title: 'Resume the import', author: ANA })] } : each)) }
+  }
+
+  it('a PR the user chose while the asked one was missing keeps the pane when a later read finds the asked PR', async () => {
+    const { openPrInboxOf } = await opened({ 'web-00000001': snapshotOf('web-00000001', { error: 'error connecting to api.github.com' }), 'ops-00000002': snapshotOf('ops-00000002') })
+    await act(async () => {
+      await openPrInboxOf('web-00000001', 'web-00000001', { repo: API, number: 999 })
+    })
+    select(WEB, 41)
+    expect(selectedRows()).toEqual([`${WEB}#41`])
+    await waitFor(() => expect(seenCalls()).toEqual([{ projectId: 'web-00000001', repo: WEB, number: 41 }]))
+
+    main.inbox['web-00000001'] = withAsked()
+    await act(async () => main.emit('prInbox.changed', { projectId: 'web-00000001' }))
+    await waitFor(() => expect(rowOf(API, 999)).toBeTruthy())
+    expect(selectedRows()).toEqual([`${WEB}#41`])
+    expect(pane().dataset.number).toBe('41')
+    expect(seenCalls()).toEqual([{ projectId: 'web-00000001', repo: WEB, number: 41 }])
+  })
+
+  it('a later read that finds the asked PR while the view is hidden marks nothing seen; the PR is selected when the view is shown again', async () => {
+    const { openPrInboxOf } = await opened({ 'web-00000001': snapshotOf('web-00000001', { error: 'error connecting to api.github.com' }), 'ops-00000002': snapshotOf('ops-00000002') })
+    const { setView } = await import('../../src/renderer/session/navigation')
+    await act(async () => {
+      await openPrInboxOf('web-00000001', 'web-00000001', { repo: API, number: 999 })
+    })
+    await act(async () => setView('canvas'))
+
+    main.inbox['web-00000001'] = withAsked()
+    await act(async () => main.emit('prInbox.changed', { projectId: 'web-00000001' }))
+    await waitFor(() => expect(rowOf(API, 999)).toBeTruthy())
+    await act(async () => Promise.resolve())
+    expect(seenCalls()).toEqual([])
+
+    await act(async () => setView('pull-requests'))
+    await waitFor(() => expect(selectedRows()).toEqual([`${API}#999`]))
+    await waitFor(() => expect(seenCalls()).toEqual([{ projectId: 'web-00000001', repo: API, number: 999 }]))
+  })
+
   it('a PR missing before any read of the inbox: the view says it was not read yet', async () => {
     const { openPrInboxOf } = await opened({ 'web-00000001': snapshotOf('web-00000001', { readAt: null, groups: [] }), 'ops-00000002': snapshotOf('ops-00000002') })
     await act(async () => {

@@ -100,3 +100,11 @@ GitHub и прочих. `test/contract/pr-inbox.test.ts` — «after a read that
 (stand-in `gh` с файлом `offline`) и три случая «after … an open still waits for the backoff» (401, rate limit 403,
 500; эти три — страховка прежнего поведения, зелёные и до правки). `test/unit/pr-inbox-view.test.tsx` — сообщение
 после упавшего чтения и выбор PR после удачного, сообщение до первого чтения.
+
+**Раунд 2** (review r1 REJECTED). Просьба входа, чей PR нашёлся позже, больше не забирает выбор: `select` (щелчок и
+клавиши) сбрасывает `late`, а поздний выбор и пометка увиденным идут только пока вид Pull requests показан — скрытый
+вид делает это, когда его покажут снова. В `isConnectionFailure` добавлен `operation timed out` (ETIMEDOUT на macOS:
+`read tcp …: read: operation timed out`). Новые test-ы, красные до правки: выбор пользователя держится, скрытый вид
+ничего не помечает (`test/unit/pr-inbox-view.test.tsx`); ошибка связи, потом HTTP 500 → открытие снова ждёт backoff
+(`test/contract/pr-inbox.test.ts`, убивает mutant «флаг `offline` залипает»); случай `operation timed out`
+(`test/unit/github-health.test.ts`).

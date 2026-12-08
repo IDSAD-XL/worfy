@@ -12,7 +12,7 @@ Kind: pr · Epic: worfy-polish · Ticket: 233 · PR: - · Language: ru
 
 ## 2. Ошибка связи — по тексту `gh`
 
-Code: `src/main/github/github-health.ts:64-71` · key lines: 65, 69, 70
+Code: `src/main/github/github-health.ts:66-73` · key lines: 67, 71, 72
 
 ```ts
 /** An HTTP status in gh's reason: GitHub answered, whatever words follow. */
@@ -26,8 +26,8 @@ export function isConnectionFailure(reason: string | null | undefined): boolean 
 ```
 
 - Что делает: `true`, когда причина `gh` — один из текстов `CONNECTION_FAILURE` (собственное «error connecting to» `gh`
-  и ошибки `net`/`net/http` Go: `dial tcp`, `no such host`, `i/o timeout`, `connection reset by peer`, `TLS handshake
-  timeout` …), и в ней нет ни статуса HTTP, ни признака отказа входа.
+  и ошибки `net`/`net/http` Go: `dial tcp`, `no such host`, `i/o timeout`, `operation timed out`, `connection reset by
+  peer`, `TLS handshake timeout` …), и в ней нет ни статуса HTTP, ни признака отказа входа.
 - Почему здесь: тикет просит функцию «в одной функции рядом с `isSignInFailure`»; та живёт в этом файле.
 - Без него: inbox не отличает «GitHub не ответил» от «GitHub ответил ошибкой», и открытие вида не может решить, ждать ли
   backoff.
@@ -84,12 +84,13 @@ export function missingText(missing: PullRef, snapshot: PrInboxSnapshot): string
 
 ## 5. PR, найденный позже, выбирается сам
 
-Code: `src/renderer/pr-inbox/PrInboxView.tsx:1029-1037` · key lines: 1029, 1032, 1034, 1035
+Code: `src/renderer/pr-inbox/PrInboxView.tsx:1030-1039` · key lines: 1030, 1031, 1036, 1037
 
 ```tsx
     setLate(focus.pr !== null && found === null ? { seq: focus.seq, found: false } : null)
-  } else if (late !== null && !late.found && late.seq === taken?.seq && taken.pr !== null && snapshot !== undefined) {
-    // The asked PR the snapshot lacked, found by a later read (worfy-polish 233): selected as on opening.
+  } else if (shown && late !== null && !late.found && late.seq === taken?.seq && taken.pr !== null && snapshot !== undefined) {
+    // The asked PR the snapshot lacked, found by a later read (worfy-polish 233): selected as on opening — only while
+    // the view is shown, so a hidden view marks nothing seen, and only until the user chooses a PR (select clears it).
     const found = findRow(snapshot, taken.pr)
     if (found !== null) {
       pick = rowKey(found.row)
@@ -100,12 +101,13 @@ Code: `src/renderer/pr-inbox/PrInboxView.tsx:1029-1037` · key lines: 1029, 1032
 
 - Что делает: просьба входа, чей PR снимок не держал, запоминается в `late`; первый снимок, где PR есть, выбирает его
   (`pick`), а effect по `foundLate` помечает его увиденным и прокручивает к строке — как при открытии. Один раз на
-  просьбу.
+  просьбу, только пока вид показан (`shown`), и только пока пользователь сам не выбрал PR: `select` (щелчок и клавиши)
+  сбрасывает `late` (раунд 2 review).
 - Почему здесь: здесь же вид принимает просьбу входа (`focus`) и выбирает её PR; тикет называет `PrInboxView.tsx`.
 - Без него: сообщение обещает выбрать PR, а после удачного чтения вид остаётся на своём выборе.
 - Требование: [Что строить, пункт 2](../issues/233-pr-inbox-после-ошибки-связи-читать-сразу-и-честное-сообщение.md#что-строить)
-- Риски и пробелы test-ов: если пользователь тем временем выбрал другой PR, найденный PR всё равно заберёт выбор — так
-  просит тикет («выбирает его сам»).
+- Риски и пробелы test-ов: выбор результата поиска (Search) `late` не сбрасывает; пока показан поиск, панели inbox
+  скрыты, и поздний выбор виден только после закрытия поиска.
 
 ## 6. Что сознательно не меняли
 
@@ -117,11 +119,13 @@ Code: `src/renderer/pr-inbox/PrInboxView.tsx:1029-1037` · key lines: 1029, 1032
 ## 7. Как проверено
 
 - `node scripts/vitest-electron.mjs` по 22 test-файлам затронутых модулей (все pr-inbox, github-health, pr-search,
-  review-offer, gate-queue, flight-recorder-github и другие, что импортируют изменённые файлы) — exit 0, 537 test-ов.
+  review-offer, gate-queue, flight-recorder-github и другие, что импортируют изменённые файлы) — exit 0, 541 test
+  (раунд 2).
 - Новые test-ы красные до правки: `isConnectionFailure` (20 случаев), чтение при открытии после ошибки связи,
   сообщение и выбор в виде (2 случая).
 - Mutant-ы, все красные: без `!state.offline` в `openReadDue`; без проверки `isSignInFailure` в `isConnectionFailure`;
-  без `pick` для найденного позже PR.
+  без `pick` для найденного позже PR. Раунд 2: `offline ||=` (флаг залипает); без `setLate(null)` в `select`; без
+  `shown` в условии позднего выбора.
 - `pnpm typecheck` — exit 0, `pnpm lint` — exit 0.
 
 ## Проверить себя

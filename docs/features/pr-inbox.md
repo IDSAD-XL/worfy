@@ -386,7 +386,8 @@ its row scrolled into sight, and marked seen. When the inbox does not hold that 
 request is not in the inbox: owner/repo#N". When the last read failed, or no read has succeeded yet, the inbox may hold
 the PR all the same, and the view says so instead: "The inbox could not be read, so owner/repo#N may be in it: it is
 selected once a read finds it." ("The inbox has not been read yet, …" before the first good read). A later read that
-finds the PR selects it, scrolls to it and marks it seen, as the opening would have.
+finds the PR selects it, scrolls to it and marks it seen, as the opening would have — unless the user has chosen a PR
+since; a view hidden at that moment does it when it is shown again.
 
 **The sidebar section.** **Pull requests**, a section of the sidebar's rail. For each Project of the window's Machine that
 holds a PR — of the active Project alone while the sidebar's Project switcher is on one Project:

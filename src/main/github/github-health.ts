@@ -56,6 +56,8 @@ const CONNECTION_FAILURE = [
   // Go's net: the connection broke or stayed silent.
   /\bconnection reset by peer\b/u,
   /\bi\/o timeout\b/u,
+  // The system's ETIMEDOUT as macOS words it: "read tcp …: read: operation timed out".
+  /\boperation timed out\b/u,
   // Go's net/http: the TLS handshake or the headers did not come in time.
   /\bTLS handshake timeout\b/u,
   /\bClient\.Timeout exceeded\b/u,

@@ -45,6 +45,8 @@ describe('isConnectionFailure', () => {
     'Post "https://api.github.com/graphql": dial tcp 140.82.121.6:443: i/o timeout',
     'Post "https://api.github.com/graphql": read tcp 10.0.0.2:51234->140.82.121.6:443: read: connection reset by peer',
     'Post "https://api.github.com/graphql": net/http: TLS handshake timeout',
+    // macOS: a read that timed out on the socket.
+    'Post "https://api.github.com/graphql": read tcp 10.0.0.2:51234->140.82.121.6:443: read: operation timed out',
     'Post "https://api.github.com/graphql": dial tcp 140.82.121.6:443: connect: network is unreachable',
     'Post "https://api.github.com/graphql": dial tcp 140.82.121.6:443: connect: no route to host',
     'Post "https://api.github.com/graphql": context deadline exceeded (Client.Timeout exceeded while awaiting headers)',

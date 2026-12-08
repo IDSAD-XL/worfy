@@ -1106,6 +1106,34 @@ describe('the read on opening the view (worfy-polish 125)', () => {
     expect(rowsOf(inbox.snapshot('p1'))).toEqual([`${API}#1`, `${API}#2`])
   })
 
+  it('a connection error, then an error GitHub answered: the open waits for the backoff again', async () => {
+    const gh = world([stubPull(API, 1)])
+    let refused: string | null = null
+    const run: PrInboxOptions['run'] = async (args, cwd, env) => {
+      if (refused !== null && args[0] === 'api') throw new Error(refused)
+      return gh.run(args, cwd, env)
+    }
+    const inbox = reader(gh, [project('p1', [API])], { run })
+    await inbox.tick()
+    refused = 'error connecting to api.github.com'
+    const failedAt = START + INBOX_SEARCH_INTERVAL_MS
+    clock = failedAt
+    await inbox.tick()
+    // GitHub answers now, with an error: the open 30 seconds later reads (no answer before) and fails with it.
+    refused = 'HTTP 500: Internal Server Error (https://api.github.com/graphql)'
+    clock = failedAt + 30 * SECOND
+    await inbox.readOnOpen('p1')
+    expect(inbox.snapshot('p1').error).toBe(refused)
+    const calls = searches(gh).length
+
+    // That failure was an answer: the next open waits for the backoff, though the one before it was not.
+    refused = null
+    clock = failedAt + 2 * MINUTE
+    await inbox.readOnOpen('p1')
+    expect(searches(gh)).toHaveLength(calls)
+    expect(inbox.snapshot('p1').error).toBe('HTTP 500: Internal Server Error (https://api.github.com/graphql)')
+  })
+
   it.each([
     ['a refused sign-in', 'HTTP 401: Bad credentials (https://api.github.com/graphql)'],
     ['a rate limit GitHub answered', 'API rate limit exceeded for user ID 1. (HTTP 403)'],

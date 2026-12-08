@@ -1012,9 +1012,10 @@ function ProjectPrInbox({ project }: { project: Pick<ProjectView, 'id' | 'name' 
     void markPullSeen(project.id, row.repo, row.number).then((refused) => setFailure(refused === undefined ? null : `Mark seen failed: ${readableReason(refused)}`))
   }
 
-  /** The user chose this PR: the pane shows it, and main hears it was seen. */
+  /** The user chose this PR: the pane shows it, and main hears it was seen. An asked PR found later no longer takes the pane. */
   const select = (row: PrInboxRow): void => {
     setSelected(rowKey(row))
+    setLate(null)
     markSeen(row)
   }
 
@@ -1027,8 +1028,9 @@ function ProjectPrInbox({ project }: { project: Pick<ProjectView, 'id' | 'name' 
     if (found !== null) pick = rowKey(found.row)
     else if (first !== undefined) pick = rowKey(first)
     setLate(focus.pr !== null && found === null ? { seq: focus.seq, found: false } : null)
-  } else if (late !== null && !late.found && late.seq === taken?.seq && taken.pr !== null && snapshot !== undefined) {
-    // The asked PR the snapshot lacked, found by a later read (worfy-polish 233): selected as on opening.
+  } else if (shown && late !== null && !late.found && late.seq === taken?.seq && taken.pr !== null && snapshot !== undefined) {
+    // The asked PR the snapshot lacked, found by a later read (worfy-polish 233): selected as on opening — only while
+    // the view is shown, so a hidden view marks nothing seen, and only until the user chooses a PR (select clears it).
     const found = findRow(snapshot, taken.pr)
     if (found !== null) {
       pick = rowKey(found.row)
