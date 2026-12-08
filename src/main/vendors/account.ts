@@ -1,22 +1,21 @@
 // The account part of a Vendor driver (ADR-0094 item 2): who is signed in, and how to sign in. The
 // tokens stay in the Vendor's own home folder (ADR-0009).
 import { createHash } from 'node:crypto'
+import type { VendorAccountSignIn } from '../../shared/vendors/account'
 import type { VendorId } from '../../shared/vendors/vendor'
 
 /**
  * Who a sign-in is (worfy-accounts ticket 03): the e-mail and the organisation of a Claude Code login, the e-mail and
- * the workspace of a Codex ChatGPT sign-in. One e-mail in two organisations is two Vendor accounts.
+ * the workspace of a Codex ChatGPT sign-in — what a Vendor account keeps (vendorAccountSignInSchema). One e-mail in two
+ * organisations is two Vendor accounts. Never written to a log or an error message.
  */
-export interface SignInIdentity {
-  email: string
-  /** The organisation (Claude Code) or the workspace (Codex); null when the Vendor names none. */
-  organization: string | null
-}
+export type SignInIdentity = VendorAccountSignIn
 
 /**
- * The fingerprint of a sign-in, as a Vendor account and a Session keep it (spec, advisor's decision 6): a sha256 of
+ * The fingerprint of a sign-in, as a Session keeps it beside its account id (spec, advisor's decision 6): a sha256 of
  * the Vendor, the e-mail without case and the spaces around it, and the organisation — `sha256:<hex>`, in which no
- * e-mail can be read. worfy compares fingerprints; it never stores the e-mail they were made of.
+ * e-mail can be read. The Vendor account itself keeps the e-mail and the organisation in worfy's data folder; a
+ * Session never does. The Codex `userId` is not part of it.
  */
 export function signInFingerprint(vendor: VendorId, identity: SignInIdentity): string {
   const parts = ['worfy-sign-in/1', vendor, identity.email.trim().toLocaleLowerCase(), identity.organization?.trim() ?? '']

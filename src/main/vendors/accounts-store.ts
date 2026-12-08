@@ -3,20 +3,23 @@
 // (src/main/integrations/store.ts), written through json-file.ts: a write goes to a temporary file and is renamed
 // over the list, so a write cut short leaves the old list or the new one.
 //
-// The file holds no secret and no e-mail: the sign-in of an account is kept as its fingerprint hash only
-// (signInFingerprint, ./account.ts). The Vendor keeps the sign-in itself in the account's folder, and worfy writes
-// nothing there, in `~/.claude`, in a CODEX_HOME or in a Project's repository. The first account of each Vendor is
-// in the file only once it has a label or a fingerprint; until then list() gives it as firstVendorAccount does.
+// The file holds no secret. It does hold who each account is signed in as — the e-mail and the organisation or
+// workspace (spec, advisor's decision 6): personal data that stays in worfy's data folder on this Machine. Nothing here
+// logs it or puts it in an error message. The Vendor keeps the sign-in itself (the tokens) in the account's folder,
+// and worfy writes nothing there, in `~/.claude`, in a CODEX_HOME or in a Project's repository. The first account of
+// each Vendor is in the file only once it has a label or a sign-in; until then list() gives it as firstVendorAccount
+// does.
 import { randomBytes } from 'node:crypto'
 import { join } from 'node:path'
 import { z } from 'zod'
 import {
   addVendorAccount,
   firstVendorAccount,
-  signInFingerprintSchema,
+  vendorAccountSignInSchema,
   vendorAccountSchema,
   type NewVendorAccount,
   type VendorAccount,
+  type VendorAccountSignIn,
 } from '../../shared/vendors/account'
 import { VENDOR_IDS } from '../../shared/vendors/vendor'
 import { readJsonFile, writeJsonFile } from '../storage/json-file'
@@ -71,7 +74,7 @@ export class VendorAccountStore {
 
   /** Keeps `accounts`, leaving out a first account nothing is known of yet. */
   private save(accounts: readonly VendorAccount[]): void {
-    const known = accounts.filter((account) => account.folder !== null || account.label !== null || account.fingerprint !== null)
+    const known = accounts.filter((account) => account.folder !== null || account.label !== null || account.signIn !== null)
     writeJsonFile(this.file, vendorAccountsFileSchema, { version: 1, accounts: [...known] })
   }
 
@@ -91,12 +94,17 @@ export class VendorAccountStore {
     return added
   }
 
-  /** Records the fingerprint of the sign-in account `id` was confirmed with (null — none). Only a hash is accepted. */
-  setFingerprint(id: string, fingerprint: string | null): VendorAccount {
-    const checked = fingerprint === null ? null : signInFingerprintSchema.parse(fingerprint)
+  /**
+   * Records who account `id` was confirmed signed in as (null — nobody). A sign-in without an e-mail throws; neither a
+   * throw nor anything else here names the e-mail or the organisation.
+   */
+  setSignIn(id: string, signIn: VendorAccountSignIn | null): VendorAccount {
+    const parsed = signIn === null ? null : vendorAccountSignInSchema.safeParse(signIn)
+    if (parsed !== null && !parsed.success) throw new Error(`the sign-in of Vendor account ${id} has no e-mail`)
+    const checked = parsed === null ? null : parsed.data
     const accounts = this.list()
     if (!accounts.some((account) => account.id === id)) throw new Error(`no Vendor account ${id} on this Machine`)
-    const next = accounts.map((account) => (account.id === id ? { ...account, fingerprint: checked } : account))
+    const next = accounts.map((account) => (account.id === id ? { ...account, signIn: checked } : account))
     this.save(next)
     const changed = next.find((account) => account.id === id)
     if (changed === undefined) throw new Error(`no Vendor account ${id} on this Machine`)

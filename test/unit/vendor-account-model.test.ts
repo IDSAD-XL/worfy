@@ -1,6 +1,7 @@
 // The Vendor account model (worfy-accounts ticket 03; CONTEXT.md, Vendor account): the label is unique on the
 // Machine without case and the spaces around it, the folder is kept as the very string it was given and refused
-// with `~` or a `/` at its end, the sign-in fingerprint is a hash in which no e-mail can be read, and the second
+// with `~` or a `/` at its end, the account keeps who signed in (e-mail and organisation) while the fingerprint a
+// Session keeps is a hash in which no e-mail can be read, and the second
 // account of a Vendor needs a label for the first. Fixtures are made-up accounts of example.com only.
 import { describe, expect, it } from 'vitest'
 import { signInFingerprint } from '../../src/main/vendors/account'
@@ -12,10 +13,11 @@ import {
   AccountLabelTakenError,
   DEFAULT_FIRST_ACCOUNT_LABEL,
   firstVendorAccount,
+  signInFingerprintSchema,
+  vendorAccountSchema,
   FirstAccountLabelNeededError,
   sameAccountLabel,
   vendorAccountFolderSchema,
-  vendorAccountSchema,
   type VendorAccount,
 } from '../../src/shared/vendors/account'
 
@@ -65,20 +67,30 @@ describe('the folder', () => {
   })
 
   it('of the first account is none: it has no variable of its own', () => {
-    expect(firstVendorAccount('claude')).toMatchObject({ vendor: 'claude', folder: null, label: null, fingerprint: null })
+    expect(firstVendorAccount('claude')).toMatchObject({ vendor: 'claude', folder: null, label: null, signIn: null })
     expect(firstVendorAccount('codex').id).not.toBe(firstVendorAccount('claude').id)
   })
 })
 
-describe('the sign-in fingerprint', () => {
+describe('who the account is signed in as', () => {
+  it('is kept with the account: e-mail and organisation or workspace, the Codex userId only when there is one', () => {
+    const account = { ...firstVendorAccount('codex'), signIn: { email: 'dana.rivers@example.com', organization: 'Example Workspace' } }
+    expect(vendorAccountSchema.parse(account).signIn).toEqual({ email: 'dana.rivers@example.com', organization: 'Example Workspace' })
+    const withUser = { ...account, signIn: { ...account.signIn, userId: 'user-example-1' } }
+    expect(vendorAccountSchema.parse(withUser).signIn).toEqual({ email: 'dana.rivers@example.com', organization: 'Example Workspace', userId: 'user-example-1' })
+    expect(vendorAccountSchema.safeParse({ ...account, signIn: { email: '', organization: null } }).success).toBe(false)
+  })
+})
+
+describe('the sign-in fingerprint a Session keeps', () => {
   const EMAIL = 'dana.rivers@example.com'
 
   it('is a sha256 hash in which neither the e-mail nor its parts can be read', () => {
     const fingerprint = signInFingerprint('claude', { email: EMAIL, organization: 'Example Org' })
     expect(fingerprint).toMatch(/^sha256:[0-9a-f]{64}$/u)
     for (const part of [EMAIL, 'dana', 'rivers', 'example', 'Example Org']) expect(fingerprint.toLowerCase()).not.toContain(part.toLowerCase())
-    expect(vendorAccountSchema.shape.fingerprint.safeParse(fingerprint).success).toBe(true)
-    expect(vendorAccountSchema.shape.fingerprint.safeParse(EMAIL).success).toBe(false)
+    expect(signInFingerprintSchema.safeParse(fingerprint).success).toBe(true)
+    expect(signInFingerprintSchema.safeParse(EMAIL).success).toBe(false)
   })
 
   it('is one for one e-mail whatever its case and spaces, and two for one e-mail in two organisations', () => {
@@ -113,7 +125,7 @@ describe('the second account of a Vendor', () => {
     const accounts = addVendorAccount(firstOfBoth(), { vendor: 'claude', label: 'Work', folder: '/Users/someone/.claude-work', firstLabel: DEFAULT_FIRST_ACCOUNT_LABEL }, made('aaaa1111'))
     expect(accounts.filter((account) => account.vendor === 'claude')).toEqual([
       { ...firstVendorAccount('claude'), label: 'Default' },
-      { id: 'aaaa1111', vendor: 'claude', label: 'Work', folder: '/Users/someone/.claude-work', fingerprint: null, addedAt: AT },
+      { id: 'aaaa1111', vendor: 'claude', label: 'Work', folder: '/Users/someone/.claude-work', signIn: null, addedAt: AT },
     ])
     // The other Vendor keeps its one unnamed account.
     expect(accounts.filter((account) => account.vendor === 'codex')).toEqual([firstVendorAccount('codex')])

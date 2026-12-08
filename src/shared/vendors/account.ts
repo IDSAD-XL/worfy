@@ -8,8 +8,10 @@
 // folder of every other account is kept as the very string it was given: Claude Code names its Keychain entry after
 // that string, so another spelling of the same path is another sign-in.
 //
-// Of the sign-in the list keeps only its fingerprint — a hash of the e-mail and the organisation or workspace
-// (signInFingerprint, src/main/vendors/account.ts) — never the e-mail itself.
+// The list keeps who each account is signed in as — the e-mail and the organisation (Codex: the workspace) — in worfy's
+// data folder only (spec, advisor's decision 6; risk «Личные данные в worfy»): personal data that stays on the Machine,
+// never in a repository, in `~/.claude` or in a log line. A Session keeps only the account id and the fingerprint of
+// the sign-in (signInFingerprint, src/main/vendors/account.ts), a hash in which no e-mail can be read.
 import { z } from 'zod'
 import { isWindowsAbsolutePath } from '../paths'
 import { vendorIdSchema, type VendorId } from './vendor'
@@ -40,8 +42,21 @@ export const vendorAccountFolderSchema = z.string().superRefine((folder, context
   if (problem !== null) context.addIssue({ code: 'custom', message: problem })
 })
 
-/** The fingerprint of a sign-in: `sha256:` and 64 hex digits; an e-mail never passes. */
+/** The fingerprint of a sign-in a Session keeps: `sha256:` and 64 hex digits; an e-mail never passes. */
 export const signInFingerprintSchema = z.string().regex(/^sha256:[0-9a-f]{64}$/u, 'a sign-in fingerprint is a sha256 hash')
+
+/**
+ * Who an account is signed in as (SignInIdentity of src/main/vendors/account.ts): the e-mail and the organisation of a
+ * Claude Code login, the e-mail and the workspace of a Codex ChatGPT sign-in, and the Codex `userId` where Codex gives
+ * one (0.169 and later). One e-mail in two organisations is two Vendor accounts.
+ */
+export const vendorAccountSignInSchema = z.object({
+  email: z.string().trim().min(1),
+  /** The organisation (Claude Code) or the workspace (Codex); null when the Vendor names none. */
+  organization: z.string().nullable(),
+  userId: z.string().min(1).optional(),
+})
+export type VendorAccountSignIn = z.output<typeof vendorAccountSignInSchema>
 
 export const vendorAccountSchema = z.object({
   /** `<vendor>-first` for the first account of a Vendor, a random id for the others. */
@@ -51,8 +66,8 @@ export const vendorAccountSchema = z.object({
   label: vendorAccountLabelSchema.nullable(),
   /** null for the first account: the folder the Vendor uses now, with no variable of its own. */
   folder: vendorAccountFolderSchema.nullable(),
-  /** The sign-in the account was confirmed with; null before the first sign-in. */
-  fingerprint: signInFingerprintSchema.nullable(),
+  /** Who the account was confirmed signed in as; null before the first sign-in. */
+  signIn: vendorAccountSignInSchema.nullable(),
   /** When the account was added; null for the first account, which was always there. */
   addedAt: z.iso.datetime().nullable(),
 })
@@ -63,7 +78,7 @@ export const firstVendorAccountId = (vendor: VendorId): string => `${vendor}-fir
 
 /** The first account of `vendor` as it is before anything is known of it. */
 export function firstVendorAccount(vendor: VendorId): VendorAccount {
-  return { id: firstVendorAccountId(vendor), vendor, label: null, folder: null, fingerprint: null, addedAt: null }
+  return { id: firstVendorAccountId(vendor), vendor, label: null, folder: null, signIn: null, addedAt: null }
 }
 
 /** A label another account of the Machine already has. */
@@ -119,7 +134,7 @@ export function addVendorAccount(accounts: readonly VendorAccount[], input: NewV
   if (accounts.some((other) => other.label !== null && sameAccountLabel(other.label, label))) throw new AccountLabelTakenError(label)
   if (accounts.some((other) => other.id === id)) throw new Error(`a Vendor account ${id} is already on this Machine`)
   if (accounts.some((other) => other.folder === folder)) throw new AccountFolderTakenError(folder)
-  const added = vendorAccountSchema.parse({ id, vendor: input.vendor, label, folder, fingerprint: null, addedAt: made.addedAt })
+  const added = vendorAccountSchema.parse({ id, vendor: input.vendor, label, folder, signIn: null, addedAt: made.addedAt })
   const named = { ...first, label: firstLabel }
   const hadFirst = accounts.some((account) => account.id === firstId)
   const rest = accounts.map((account) => (account.id === firstId ? named : account))

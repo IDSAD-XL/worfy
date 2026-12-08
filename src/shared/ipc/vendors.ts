@@ -54,15 +54,12 @@ export const vendorsStartLogin = invokeChannel(
 /** Cancels the sign-in to `vendor` that runs; nothing when none does. */
 export const vendorsCancelLogin = invokeChannel('vendors.cancelLogin', z.object({ vendor: vendorIdSchema }), z.void(), 'local')
 
-/** A Vendor account as a window sees it (worfy-accounts ticket 03): all of it but the sign-in fingerprint. */
-export const vendorAccountViewSchema = vendorAccountSchema.omit({ fingerprint: true })
-export type VendorAccountView = z.output<typeof vendorAccountViewSchema>
-
 /**
  * The Vendor accounts of this Machine (src/main/vendors/accounts-store.ts): the first account of each Vendor, then
- * the ones added, Vendor by Vendor. Reads worfy's data folder only; starts no process.
+ * the ones added, Vendor by Vendor, each with who it is signed in as (e-mail and organisation, for Settings → Vendors).
+ * Reads worfy's data folder only; starts no process.
  */
-export const vendorsAccounts = invokeChannel('vendors.accounts', z.void(), z.object({ accounts: z.array(vendorAccountViewSchema) }), 'local')
+export const vendorsAccounts = invokeChannel('vendors.accounts', z.void(), z.object({ accounts: z.array(vendorAccountSchema) }), 'local')
 
 declare module './channels' {
   interface IpcContract {

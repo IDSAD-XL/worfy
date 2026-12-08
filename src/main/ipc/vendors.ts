@@ -9,7 +9,7 @@
 // it); the window only waits for the answer. One sign-in per Vendor at a time: a second call while one
 // runs gets the answer of the first. Every sign-in still running when the app quits is cancelled.
 import { app } from 'electron'
-import { vendorAccountViewSchema, vendorsAccount, vendorsAccounts, vendorsCancelLogin, vendorsList, vendorsStartLogin } from '../../shared/ipc/vendors'
+import { vendorsAccount, vendorsAccounts, vendorsCancelLogin, vendorsList, vendorsStartLogin } from '../../shared/ipc/vendors'
 import { UNNAMED_VENDOR, VENDOR_IDS, type VendorId } from '../../shared/vendors/vendor'
 import type { AccountConnection, AccountPart } from '../vendors/account'
 import { vendorAccountStore, type VendorAccountStore } from '../vendors/accounts-store'
@@ -79,8 +79,7 @@ export function vendorsHandlers(options: VendorsHandlersOptions = {}): HandlerMo
       return started
     }),
     defineHandler(vendorsCancelLogin, ({ vendor }) => cancel(vendor)),
-    // The view drops the sign-in fingerprint: it stays in main, a window has no use for it.
-    defineHandler(vendorsAccounts, () => ({ accounts: accountStore().list().map((each) => vendorAccountViewSchema.parse(each)) })),
+    defineHandler(vendorsAccounts, () => ({ accounts: accountStore().list() })),
   ]
 }
 
