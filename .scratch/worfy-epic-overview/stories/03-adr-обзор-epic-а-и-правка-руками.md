@@ -90,13 +90,14 @@ Code: `docs/adr/0002-worfy-is-a-view-over-the-workflow.md:21-27` · key lines: 2
 
 ## 5. Amendment ADR-0005 — исключение только для Silent mode
 
-Code: `docs/adr/0005-worfy-own-state-inventory.md:250-259` · key lines: 250, 253, 254, 257
+Code: `docs/adr/0005-worfy-own-state-inventory.md:250-260` · key lines: 250, 253, 255, 258
 
 ```md
 - 2026-12-08 — Epic `worfy-epic-overview`, Ticket 03 ([ADR-0123](0123-epic-overview-and-hand-edit.md)): исключение только
   для Silent mode — worfy пишет в Workflow folder правку человека, сделанную в обзоре Epic-а: по «Save» и «Undo» main
   пишет поправленный файл (spec, Ticket или материал-документ), только если файл на диске совпал с прочитанной версией, и
-  без строк шапки Ticket-а. Больше ничего: других файлов Workflow folder worfy не пишет, commit-ов и PR не делает.
+  без строк шапки Ticket-а. Больше ничего: других файлов Workflow folder, кроме `mind-map.json` по исключению 2026-11-07
+  (ADR-0101), worfy не пишет, commit-ов и PR не делает.
   - Для Full mode исключения нет: в checkout и в репозиторий Project-а worfy не пишет, ADR-0107 не меняется. Несохранённая
     правка (путь, blob версии main, текст) — новое место состояния в `WORFY_DATA_DIR`; в репозиторий её приносит docs PR
     Orchestrator-а по «Save».
@@ -139,4 +140,4 @@ test/unit/adr-section.test.tsx` — exit 0. Форму и состав доку�
 3. Почему исключение ADR-0005 касается только Silent mode?
    - Ответ: в Full mode worfy в репозиторий не пишет вовсе: правка живёт в папке данных, а в main её приносит docs PR
      Orchestrator-а
-   - Строки: `docs/adr/0005-worfy-own-state-inventory.md:254-256`
+   - Строки: `docs/adr/0005-worfy-own-state-inventory.md:255-257`

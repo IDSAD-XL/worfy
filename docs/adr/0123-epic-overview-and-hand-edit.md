@@ -109,7 +109,8 @@ Silent mode ([ADR-0042](0042-profile-on-machine-full-and-silent-modes.md)). Ко
 
 **Последствия.**
 
-- В Silent mode worfy становится ещё одним писателем файлов Workflow folder рядом с `bin/ticket` и агентами. Сверка
+- В Silent mode worfy пишет в Workflow folder теперь и правку человека, рядом с `bin/ticket` и агентами (раньше — только
+  `mind-map.json`, ADR-0101). Сверка
   версии сужает гонку, но не закрывает её: между сверкой и записью остаётся короткое окно, а блокировки файла у
   `bin/ticket` нет. Страховка — прежняя версия в папке данных и шапка, которую worfy не пишет: старый `Status:` правка
   worfy не вернёт.

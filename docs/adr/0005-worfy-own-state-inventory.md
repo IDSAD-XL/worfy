@@ -250,7 +250,8 @@ worfy ничего не пишет в репозитории Project-ов — н
 - 2026-12-08 — Epic `worfy-epic-overview`, Ticket 03 ([ADR-0123](0123-epic-overview-and-hand-edit.md)): исключение только
   для Silent mode — worfy пишет в Workflow folder правку человека, сделанную в обзоре Epic-а: по «Save» и «Undo» main
   пишет поправленный файл (spec, Ticket или материал-документ), только если файл на диске совпал с прочитанной версией, и
-  без строк шапки Ticket-а. Больше ничего: других файлов Workflow folder worfy не пишет, commit-ов и PR не делает.
+  без строк шапки Ticket-а. Больше ничего: других файлов Workflow folder, кроме `mind-map.json` по исключению 2026-11-07
+  (ADR-0101), worfy не пишет, commit-ов и PR не делает.
   - Для Full mode исключения нет: в checkout и в репозиторий Project-а worfy не пишет, ADR-0107 не меняется. Несохранённая
     правка (путь, blob версии main, текст) — новое место состояния в `WORFY_DATA_DIR`; в репозиторий её приносит docs PR
     Orchestrator-а по «Save».
