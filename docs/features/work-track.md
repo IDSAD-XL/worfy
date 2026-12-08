@@ -252,9 +252,11 @@ run. `workTrack.watch` answers as `workTrack.read` does without waiting, and sen
 in. After that main computes the period again only when a source signals: the transcript index heard of a changed file,
 worfy wrote a line to a run journal of the Project, or GitHub's minute passed. However many signals come, it computes at
 most once in 5 seconds, and it sends the result as `workTrack.changed` only when the facts, the Sessions, the gaps or
-the slow sources still being read differ from what it sent before. A change of a Ticket file, as the workflow model's
-watch sees it, has the Ticket status read from git again at most once a minute; a computation before that keeps the
-status as last read. A Month and a past period are answered and not followed. A window follows one period of a Project:
+the slow sources still being read differ from what it sent before. A gap that runs up to now, such as the Codex archived
+threads or a source that failed, does not count as changed because its end moved with the clock. A change of a Ticket
+file, as the workflow model's watch sees it, has the Ticket status read from git again at most once a minute; a
+computation before that keeps the status as last read. A Month and a past period are answered and not followed; a Day
+or a Week that ends while followed is let go at its next signal. A window follows one period of a Project:
 watching another period, `workTrack.unwatch` or the window closing ends it, and the last window to leave stops the
 signals and the timers. The view does not ask for this yet: it reads when it opens and when the period changes.
 

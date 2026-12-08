@@ -27,10 +27,11 @@ import { TranscriptIndex } from '../../src/main/usage/transcript-index/index'
 import { GATE_GAP_WHY } from '../../src/main/work-track/harness-state'
 import { WorkTrackService, type WorkTrackOptions, type WorkTrackSignals, type WorkTrackSubscriber } from '../../src/main/work-track/service'
 import { TranscriptCache, type CanvasSession } from '../../src/main/work-track/transcripts'
+import type { HistoryPart } from '../../src/main/vendors/history'
 import { formatJournalLine, makeRunId, type JournalEvent } from '../../src/shared/autopilot/journal'
 import { workTrackViewSchema, type WorkTrackView } from '../../src/shared/ipc/work-track'
 import type { Period } from '../../src/shared/work-track/facts'
-import { lanesBySession } from '../../src/shared/work-track/lanes'
+import { lanesBySession, periodBounds } from '../../src/shared/work-track/lanes'
 import { removeTestTree } from '../remove'
 
 const PROJECT = 'demo-0a1b2c3d'
@@ -439,6 +440,77 @@ describe('the live Work track (worfy-agent-turn ticket 09)', () => {
     expect(canvas.mock.calls.length).toBe(reads + 2)
     expect(sent).toHaveLength(first)
     work.dispose()
+  })
+
+  // Review of #2806, round 1: a gap ends at `now` (the Codex archived threads, a source that failed), and `now` moves
+  // with every recompute; that alone is no change of the Project's work.
+  const codexListed: HistoryPart = {
+    // One thread last written before the period: none is read, but the Project has Codex threads.
+    list: async () => [{ id: 'thr-old-0001', cwd: repo, title: null, updatedAt: Date.parse('2026-02-20T08:00:00.000Z'), origin: 'external' }],
+    read: async () => {
+      throw new Error('no thread is read here')
+    },
+  }
+  const failing = async (): Promise<CanvasSession[]> => {
+    throw new Error('the layout could not be read')
+  }
+  it.each([
+    ['the Codex archived threads', 'codex', { codex: () => codexListed }],
+    ['a source that failed', 'transcript', { canvas: failing }],
+    // The status is kept between its reads, and so is the end of its gap.
+    ['git that does not start, its status kept', 'git', { gitProgram: 'worfy-test-no-such-git' }],
+  ] as const)('sends nothing on signals when only a gap that ends at now moved: %s', async (_name, source, over) => {
+    const { work, signal, sent, subscriber, after } = live(over)
+    const answer = await work.watch(PROJECT, WEEK, subscriber())
+    await work.idle()
+    const view = [answer.view, ...sent].at(-1)!
+    expect(view.gaps.filter((gap) => gap.source === source).map((gap) => gap.end)).toEqual([new Date(NOW).toISOString()])
+    const first = sent.length
+    for (let step = 0; step < 3; step++) {
+      signal.fire('transcripts')
+      await after(5_000)
+    }
+    expect(sent).toHaveLength(first)
+    work.dispose()
+  })
+
+  it('sends nothing for a gap that ends at the now of a read another call started before', async () => {
+    let held: (() => void) | null = null
+    const canvas = async (): Promise<CanvasSession[]> => {
+      if (held !== null) await new Promise<void>((resolve) => (held = resolve))
+      return CANVAS
+    }
+    const { work, signal, sent, subscriber, after } = live({ codex: () => codexListed, canvas })
+    await work.watch(PROJECT, WEEK, subscriber())
+    await work.idle()
+    const first = sent.length
+    // A window's own read at 10 s starts the slow sources, and they wait; a recompute at 12 s takes them as they are.
+    await after(10_000)
+    held = () => undefined
+    const read = work.read(PROJECT, WEEK)
+    await after(2_000)
+    signal.fire('transcripts')
+    const release = held as () => void
+    release()
+    await work.idle()
+    await read
+    expect(sent).toHaveLength(first)
+    work.dispose()
+  })
+
+  it('stops following a Day once it is over', async () => {
+    const { work, signal, sent, canvas, subscriber, after } = live()
+    const day = today()
+    expect((await work.watch(PROJECT, day, subscriber())).live).toBe(true)
+    await work.idle()
+    expect(signal.listening()).toBe(3)
+    // GitHub's minute keeps signalling through the day; the first signal after its end lets it go.
+    await after(periodBounds(day).end - NOW + 1_000)
+    expect(signal.listening()).toBe(0)
+    const count = sent.length
+    const reads = canvas.mock.calls.length
+    await after(120_000)
+    expect([sent.length, canvas.mock.calls.length]).toEqual([count, reads])
   })
 
   it('reads GitHub once a minute with no signal, and no more often for many', async () => {
