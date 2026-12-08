@@ -2,14 +2,20 @@
 
 Advisor draft
 
-Status: черновик советника 2026-12-08; все вопросы карты решены владельцем (Q1–Q35), seam-ы test-ов подтверждены
+Status: принят владельцем 2026-12-08.
+Черновик советника 2026-12-08; все вопросы карты решены владельцем (Q1–Q35), seam-ы test-ов подтверждены
 (Q21). Критик: [worfy-accounts-2026-12-08](../../critic/worfy-accounts-2026-12-08.md) — Reorder; возражения 1–3
 приняты владельцем 2026-12-08 («все да»): строки `Blocked by:` дописаны, Ticket 3 разрезан на 3a и 3b, Ticket бага с
-`CLAUDE_CONFIG_DIR` в shell заводится до Epic-а с объёмом «один модуль отдаёт список папок». Ждёт приёмки владельцем.
+`CLAUDE_CONFIG_DIR` в shell заводится до Epic-а с объёмом «один модуль отдаёт список папок». Принят
+вместе с разделом «Решения советника без владельца»: «Да, начинай их все, автономно» — слова владельца
+Orchestrator-у, переданы Orchestrator-ом в Product Session. После приёмки советник дописал в Ticket-ы 7, 8 и 9 места,
+которые черновик пропустил: проверку входа New session по аккаунту и `CODEX_HOME` из env login shell (7), личные
+настройки из папки аккаунта (8), collection qmd memory по папке аккаунта (9). Это следствие решений советника 1–4, а
+не новые решения.
 MCP при нескольких аккаунтах — отдельные Epic-и: [worfy-mcp-accounts](worfy-mcp-accounts.md) (Q27) и
 [worfy-connector-catalogue](worfy-connector-catalogue.md) (Q33); здесь — только то, без чего аккаунты работают
-неправильно. Orchestrator переносит принятый черновик в Epic `worfy-accounts` и нарезает Ticket-ы; когда Epic идёт в
-работу, решает владелец.
+неправильно. Orchestrator переносит принятый черновик в Epic `worfy-accounts` и нарезает Ticket-ы; порядок Epic-ов,
+блокеры между ними и ADR для брифов — в [заметке для Orchestrator-а](../для-orchestrator-а-три-epic-а.md).
 Source: карта [project-accounts](../map.md), Ticket-ы 01–10; [бриф Orchestrator-а](../brief.md); заметки
 [Claude Code: папка входа и resume](../research-claude-code-папка-входа-и-resume.md),
 [где worfy считает папку Claude одной](../research-где-worfy-считает-папку-claude-одной.md),
@@ -256,6 +262,12 @@ Canvas, Autopilot, subagent-ы, scheduled run-ы, Terminal и служебные
   Не совпало: процесс останавливается, ничего не отправив; Autopilot и scheduled run кончаются с причиной; в Needs you
   — пункт аккаунта с «Sign in again» (Terminal входа) и «Use this sign-in» (новый отпечаток; старые Session-ы аккаунта
   после этого — только чтение).
+- Проверка входа New session помнит ответ «Vendor вошёл» до выхода из app, и ключ у неё — Vendor (`signInRefusal`,
+  `src/main/agent/node-sessions.ts:251` на main `032f0636a`). Ключом становится пара (Vendor, аккаунт): вход одного
+  аккаунта не отвечает за другой.
+- Codex Session получает env агента (login shell), как Claude Code, и `CODEX_HOME` своего аккаунта. Сейчас её env —
+  env самого worfy (`process.env`; заметка Ticket-а 02, раздел 3), поэтому `CODEX_HOME` из профиля shell до неё не
+  доходит (решение советника 1).
 - `CLAUDE_CODE_DISABLE_ACCOUNT_DIALOG` не ставится. Если spike покажет, что диалог в SDK вешает Session, worfy ловит
   это по timeout-у старта и поступает как при несовпадении входа.
 - Служебные процессы с текстом Project-а идут через его аккаунт (решение советника 3). Assistant — через аккаунт из
@@ -267,6 +279,12 @@ Canvas, Autopilot, subagent-ы, scheduled run-ы, Terminal и служебные
 - Один модуль отвечает, какие папки Claude Code и Codex есть на Machine; все читатели transcript-ов, живых процессов и
   `settings.json` спрашивают его, а не собирают путь сами (решение советника 2).
 - Per-Project виды фильтруют по Project-у, как сейчас; Session из другой папки видна с меткой своего аккаунта.
+- Личные настройки, которые worfy читает за человека, берутся из папки аккаунта Project-а, а не из `~/.claude` и не по
+  env самого worfy. Это model, effort и autoCompactWindow из `settings.json` (`readUserModel` и соседи,
+  `src/main/claude-home/user-model.ts:40`), plugin-ы и skills для списка Profile-а (`userExtensions`,
+  `src/main/vendors/claude/options.ts:709`), раздел Claude memory и запись в memory по действию человека
+  (`src/main/claude-home/memory.ts:103`, `memory-write.ts`). MCP-серверы Project-а из `.claude.json` (`project-mcp.ts`)
+  уже читаются по переданному env и придут сами с env Project-а. Строки — на main `032f0636a`.
 
 ### Limits
 
@@ -296,6 +314,12 @@ Canvas, Autopilot, subagent-ы, scheduled run-ы, Terminal и служебные
 - Установка и обновление Harness — в папку каждого Vendor account (для `claude` в Terminal-е); Codex — в каждую
   `CODEX_HOME`, с одобрением hooks в каждой.
 - Guard Harness закрывает папки аккаунтов, как `~/.claude` и `~/.codex`.
+- Папка данных Harness (`~/.claude/worfy-harness`: Profile-ы, registry gate) остаётся одна на Machine: `harnessHome()`
+  берёт её от домашней папки, а не от `CLAUDE_CONFIG_DIR` (`harness/hooks/eval-env.cjs:36-38` на main `032f0636a`).
+- Collection qmd `<project>-memory` строит путь из `CLAUDE_CONFIG_DIR` процесса
+  (`harness/bin/qmd-collections:54`, `:272`). Если collection уже есть с другим путём, скрипт отказывает (exit 1; заметка
+  Ticket-а 02, раздел 4). После смены аккаунта Project-а Session-ы идут с другой папкой, и collection переводится на
+  путь из папки нового аккаунта, а не отказывает.
 
 ### MCP в этом Epic-е
 
@@ -366,12 +390,15 @@ Orchestrator; Ticket 2 Epic-а стоит `Status: blocked` с `Blocked reason:`
    Orchestrator и Autopilot — новая Session, Fork from here; ADR, дополняющий ADR-0095. Blocked by: 3a, 4.
 6. Limits по аккаунту: состояние, bridge status line, probe, ledger, ожидания, Plan preset, строки Limits. Blocked by:
    3a.
-7. Запуск в папке аккаунта: env Session Claude Code и Codex, сверка входа при старте, Needs you, остановка Autopilot и
-   Schedules, Add account виден. Blocked by: 1, 2, 3b, 5.
+7. Запуск в папке аккаунта: env Session Claude Code и Codex (у Codex — env login shell и `CODEX_HOME` аккаунта),
+   сверка входа при старте, проверка входа New session по аккаунту, Needs you, остановка Autopilot и Schedules, Add
+   account виден. Blocked by: 1, 2, 3b, 5.
 8. Служебные процессы и Terminal: narrator, Terminal AI, Code story, черновик Profile, MCP inventory, проверка
-   connector-ов, имена серверов Integration по набору аккаунта, Assistant, env Terminal-а. Blocked by: 7.
+   connector-ов, имена серверов Integration по набору аккаунта, Assistant, env Terminal-а; личные настройки (model,
+   effort, plugin-ы и skills Profile-а, Claude memory) — из папки аккаунта Project-а. Blocked by: 7.
 9. Health check и Harness: строка входа на аккаунт; non-critical строка «вход в MCP Codex общий с другими аккаунтами»
-   с Fix; установка Harness в папки аккаунтов и `CODEX_HOME`; guard. Blocked by: 3a.
+   с Fix; установка Harness в папки аккаунтов и `CODEX_HOME`; guard; collection qmd `<project>-memory` переводится
+   на папку нового аккаунта, а не отказывает. Blocked by: 3a.
 10. Метка в интерфейсе: chip в шапке Session, Project panel, Needs you. Blocked by: 5, 7.
 11. Документ функции `docs/features/` (en и ru) и ручная проверка владельца. Blocked by: все.
 

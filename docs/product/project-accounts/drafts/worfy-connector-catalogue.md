@@ -2,11 +2,14 @@
 
 Advisor draft
 
-Status: черновик советника 2026-12-08. Вынесен из черновика `worfy-mcp-accounts` по возражению 1 критика
+Status: принят владельцем 2026-12-08.
+Черновик советника 2026-12-08. Вынесен из черновика `worfy-mcp-accounts` по возражению 1 критика
 ([worfy-mcp-accounts-2026-12-08](../../critic/worfy-mcp-accounts-2026-12-08.md)), владелец 2026-12-08, Q33: «все да».
 Отдельным критиком не разбирался. От Vendor account не зависит: стартует после приёмки `worfy-integrations` владельцем
-(его Ticket 11 ждёт владельца), не дожидаясь `worfy-accounts`. Ждёт приёмки. Orchestrator переносит принятый черновик и
-нарезает Ticket-ы; когда Epic идёт в работу, решает владелец.
+(его Ticket 11 ждёт владельца), не дожидаясь `worfy-accounts`. Принят вместе с разделом
+«Решения советника без владельца»: «Да, начинай их все, автономно» — слова владельца Orchestrator-у, переданы
+Orchestrator-ом в Product Session. Orchestrator переносит принятый черновик и нарезает Ticket-ы; порядок Epic-ов — в
+[заметке для Orchestrator-а](../для-orchestrator-а-три-epic-а.md).
 Source: карта [project-accounts](../map.md), Ticket-ы 12 и 14; заметка
 [каталоги коннекторов](../research-каталоги-коннекторов.md); ADR-0111 (Integrations), п. 4 и 5.
 

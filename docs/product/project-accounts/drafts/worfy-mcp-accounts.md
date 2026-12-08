@@ -2,14 +2,17 @@
 
 Advisor draft
 
-Status: черновик советника 2026-12-08; решения владельца — Q22–Q29 карты (пятый раунд, «все да») и Q33–Q35 (шестой
+Status: принят владельцем 2026-12-08.
+Черновик советника 2026-12-08; решения владельца — Q22–Q29 карты (пятый раунд, «все да») и Q33–Q35 (шестой
 раунд, «все да»). Критик: [worfy-mcp-accounts-2026-12-08](../../critic/worfy-mcp-accounts-2026-12-08.md) — Split;
 возражения 1–3 приняты владельцем 2026-12-08: каталог коннекторов вынесен в Epic
 [worfy-connector-catalogue](worfy-connector-catalogue.md); диалог смены аккаунта спрашивает свежий список серверов
-старой папки и узнаёт сервис по host-у; «Add to claude.ai» идёт через `claude mcp add --web`. Ждёт приёмки владельцем.
+старой папки и узнаёт сервис по host-у; «Add to claude.ai» идёт через `claude mcp add --web`. Принят вместе с разделом «Решения
+советника без владельца»: «Да, начинай их все, автономно» — слова владельца Orchestrator-у, переданы Orchestrator-ом в
+Product Session.
 Идёт после Epic-а [worfy-accounts](worfy-accounts.md) (нужны Vendor account и аккаунт Project-а) и после приёмки
-`worfy-integrations` (его Ticket 11 ждёт владельца). Orchestrator переносит принятый черновик и нарезает Ticket-ы; когда
-Epic идёт в работу, решает владелец.
+`worfy-integrations` (его Ticket 11 ждёт владельца). Orchestrator переносит принятый черновик и нарезает Ticket-ы;
+блокеры по Ticket-ам Epic-а `worfy-accounts` — в [заметке для Orchestrator-а](../для-orchestrator-а-три-epic-а.md).
 Source: карта [project-accounts](../map.md), Ticket-ы 11–14; заметки [MCP и аккаунты](../research-mcp-и-аккаунты.md),
 [каталоги коннекторов](../research-каталоги-коннекторов.md); ADR-0111 (Integrations).
 
