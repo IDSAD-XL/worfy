@@ -15,7 +15,7 @@ import { advisorLine } from './advisor-status'
 import { AdvisorStatus } from './AdvisorStatus'
 import { agentStatusLines, statusTracker, type AgentStatus, type AgentStatusLine } from './agent-status'
 import { Narration } from './Narration'
-import { copyText, DRAW_ALL_UP_TO, FIRST_DRAWN, foldTranscript, ROW_ESTIMATE, rowFor, rowOrder, rowWindow, spanOf, stepOf, subagentSteps, toolSegments, type SubagentRun, type SubagentStep, type ToolCall, type TranscriptItem } from './fold'
+import { copyText, foldTranscript, ROW_ESTIMATE, rowFor, rowOrder, subagentSteps, toolSegments, type SubagentRun, type SubagentStep, type ToolCall, type TranscriptItem } from './fold'
 import { formatDuration } from './format'
 import { MessageAttachments } from './MessageAttachments'
 import { MoveToBackgroundContext } from './move-to-background'
@@ -26,6 +26,7 @@ import { QueuedRows } from './QueuedMessages'
 import { parseQuoted } from './quote-comments'
 import { QuotedPrompt } from './QuotedPrompt'
 import { NowContext, rowTimeOf, useRowTime, useToday } from './row-time'
+import { DRAW_ALL_UP_TO, FIRST_DRAWN, RowHeights, rowWindow, spanOf, stepOf } from './row-window'
 import { RowTime } from './RowTime'
 import { rowTypes } from './rows/index'
 import { useSubagentSteps, type NarrationLines, type SubagentSteps } from './store'
@@ -1025,7 +1026,7 @@ export function Transcript(props: TranscriptProps) {
   // Where the reader is, the height each row had when it was last drawn, and the rows of the last
   // render: what the handlers and effects choose the rows to draw from.
   const position = useRef<Position>(BOTTOM)
-  const heights = useRef(new Map<string, number>())
+  const [heights] = useState(() => new RowHeights(ROW_ESTIMATE))
   const latest = useRef({ items, index, pinned })
   const [drawn, setDrawn] = useState<Drawn | null>(null)
 
@@ -1046,23 +1047,19 @@ export function Transcript(props: TranscriptProps) {
 
   /** Notes the height of every row drawn, unless the log is hidden (no height to measure). */
   const measure = useCallback((element: HTMLElement) => {
-    if (element.clientHeight > 0) for (const row of drawnRows(element)) heights.current.set(row.dataset['item'] ?? '', row.getBoundingClientRect().height)
-  }, [])
+    if (element.clientHeight > 0) heights.measure(drawnRows(element), (row) => row.dataset['item'] ?? '')
+  }, [heights])
 
   /**
    * Measures the rows drawn, and says the height of every row: measured when it was last drawn,
-   * the mean of those measured when it never was.
+   * the mean of those measured when it never was (row-window.ts, RowHeights).
    */
   const sizing = useCallback((element: HTMLElement) => {
-    const known = heights.current
     measure(element)
-    let sum = 0
-    for (const height of known.values()) sum += height
-    const estimate = known.size > 0 ? sum / known.size : ROW_ESTIMATE
-    const sizes = latest.current.items.map((row) => known.get(row.key) ?? estimate)
+    const sizes = heights.sizes(latest.current.items.map((row) => row.key))
     const gap = Number.parseFloat(getComputedStyle(element).rowGap) || 0
     return { sizes, gap }
-  }, [measure])
+  }, [measure, heights])
 
   /** Notes whether the reader is at the bottom: rows are followed there, and the «Jump to latest» button is not shown. */
   const setAtBottom = useCallback((bottom: boolean) => {
@@ -1148,12 +1145,12 @@ export function Transcript(props: TranscriptProps) {
     if (row === undefined) return
     // A run of tool calls that earlier calls joined at its top holds the reader's row at its bottom:
     // it stands that much higher, by what it grew since the reader's row was measured.
-    const was = heights.current.get(at.key)
+    const was = heights.get(at.key)
     const grown = stand?.kind === 'tools' && rowOrder(stand.key) < rowOrder(at.key) && was !== undefined ? row.getBoundingClientRect().height - was : 0
     // Not read back here: a space above may still be the old one until the rows to draw are chosen
     // again (the last effect), and the reader's row is where it was by now anyway.
     element.scrollTop += row.getBoundingClientRect().top - element.getBoundingClientRect().top - (at.offset - grown)
-  }, [])
+  }, [heights])
 
   /** Measures the rows drawn and chooses the rows to draw around where the reader is. */
   const place = useCallback(() => {
