@@ -1,7 +1,7 @@
 # 03: ADR «Обзор Epic-а и правка руками»; Amendment-ы ADR-0005 и ADR-0002 для Silent mode
 
 Type: task
-Status: open
+Status: claimed 2026-12-08T21:17Z
 Blocked by: —
 Source: [spec.md](../spec.md), «Ticket-ы», 3; «Решение», 5; «Решения владельца» (возражения критика 1–3, правила Silent
 mode); «Решено советником» («Код продукта только читается», «Источник чтения», «Linked machine», «Файл при записи»);
