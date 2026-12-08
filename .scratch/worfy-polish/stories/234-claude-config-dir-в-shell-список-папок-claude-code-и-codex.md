@@ -107,7 +107,7 @@ function sessionSources(): { claude: ClaudeHomeRegistry; known: Record<VendorId,
 
 ## 5. Очистка Masking ищет историю во всех папках
 
-Code: `src/main/agent/app-registry.ts:99-111` · key lines: 101, 103, 106, 107
+Code: `src/main/agent/app-registry.ts:101-113` · key lines: 103, 105, 108, 109
 
 ```ts
 export async function pruneMaskingTables(store: Pick<MaskingStore, 'pruneWithoutHistory'>, homes?: HistoryHomes): Promise<void> {
