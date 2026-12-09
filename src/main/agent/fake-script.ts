@@ -88,7 +88,12 @@
 //                                    every mode, as Claude Code runs them: a `deny` refuses the call
 //                                    with its reason and an `allow` lets it run, canUseTool not asked.
 //                                    With "writes":true a call that ran writes input.content to
-//                                    input.file_path, as the Write tool would
+//                                    input.file_path, as the Write tool would.
+//                                    "messageId" names the answer of the model the call comes in
+//                                    (worfy-agent-turn ticket 06): several calls of one answer, as
+//                                    Claude Code streams one message per tool_use with the same id;
+//                                    `message` lines before it may hold the other calls, and their
+//                                    results may come after its own. Absent: an answer of its own
 //   {"fake":"question","toolUseId":"toolu_…","questions":[...]}
 //                                    the model asks the user questions with answer options (Claude
 //                                    Code's AskUserQuestion, worfy-ui ticket 17): a `permission` line
@@ -197,6 +202,8 @@ export type Step =
       scratchpad: string | null
       /** A call that ran writes `input.content` to `input.file_path`, as Write would. */
       writes: boolean
+      /** The answer of the model the call comes in; null: an answer of its own (`msg_<toolUseId>`). */
+      messageId: string | null
     }
 
 export type Line = Step | { kind: 'config'; config: FakeConfig }
@@ -226,6 +233,7 @@ const DIRECTIVES: Record<string, (value: Record<string, unknown>, path: string) 
     cwd: typeof value.cwd === 'string' ? value.cwd : null,
     scratchpad: typeof value.scratchpad === 'string' ? value.scratchpad : null,
     writes: value.writes === true,
+    messageId: typeof value.messageId === 'string' ? value.messageId : null,
   }),
   question: (value) => ({
     kind: 'permission',
@@ -241,6 +249,7 @@ const DIRECTIVES: Record<string, (value: Record<string, unknown>, path: string) 
     cwd: null,
     scratchpad: null,
     writes: false,
+    messageId: null,
   }),
   account: (value) => ({ kind: 'config', config: { account: typeof value.error === 'string' ? { error: value.error } : { info: value.info as AccountInfoLike } } }),
   models: (value) => ({ kind: 'config', config: { models: value.models as ModelInfoLike[] } }),

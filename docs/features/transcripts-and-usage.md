@@ -63,6 +63,18 @@ person at or before it, read from the earlier part of the transcript when the Tr
 section that holds the moment is scrolled to the top and lit. A button left of the picker, `← Run history` or
 `← Work track`, goes back there once; the Session stays on that turn.
 
+**A live turn.** The last turn of a Session worfy runs, when its message was sent while worfy held the Session, grows in
+the Sequence as its events come: new calls, their answers, a new section, the report of a Subagent. Steps of a background
+Subagent appear as it takes them, after the agent's answer too, and its report starts the next section. While the
+Session waits for your permission or answer, the dashed arrow to You says `waiting for you · 12 s` and counts on; once
+answered, it keeps the length of the wait. Below the diagram, while anything of the turn runs, a line says what the agent
+and each working Subagent are doing now and for how long, as the line at the end of the Transcript does; it goes when all
+of the turn has ended. While the view stays at the bottom, it follows the new rows; a section Open in Sequence scrolled
+to stays in view until you scroll yourself. A call still running and a wait still open count up to now in the strip
+Where time went and in the panel's "Waited for you". The live turn is built from the stream, not from the journal of
+states: its waits are the stream's permission and question requests, a `quiet N min` mark comes from the stream's own
+quiet signal, and its sections' headers show no tokens or cost. It does not say it has no journal.
+
 **Masked values.** A Session's events carry the placeholders Masking put in place of hidden values (`‹API_KEY_1›`), as the
 model got them. The Transcript shows the real values instead, in prompts, the agent's text (prose and code alike) and
 thinking, each with a dashed underline and its placeholder in the tooltip. Tool calls show what the agent ran, placeholders and
@@ -127,6 +139,13 @@ The find bar opens with Ctrl+F, and back is Ctrl+[.
   window builds its own turn from the events it read. Its rows are drawn as the Transcript's are, at most 250 around the
   visible part. Main hands the index the folder of the journals of states with the question; the index reads the
   Session's journal there next to its transcript, so the main thread parses neither.
+- **A live turn comes from the stream.** The running turn is built in the window from the Session's events, with the
+  waits from its permission and question requests. Its Subagents' steps are the lists the Session's store keeps per
+  Subagent apart from the window of 5000 events. While a Sequence view is open, those lists keep every step of the
+  turn — 10 000 events in all, then the oldest steps of the Subagent that stepped longest ago go first —, and the list
+  of a finished Subagent stays; the store names it as ended, so it has no status line, also when only the Codex tree
+  says it ended. Once the view closes, they go back to the latest 100 steps of each Subagent still running, 20 lists at most. Steps
+  the list no longer held when the view opened come from the Subagent's file when the transcript index read one.
 - **A tail is safe to re-read.** The cursor moves only past complete lines and carries the file's identity, so a truncated or
   replaced file gives a `reset`.
 
@@ -139,7 +158,7 @@ The find bar opens with Ctrl+F, and back is Ctrl+[.
 | Fold, rows, drawn window | `src/renderer/session/fold.ts`, `src/renderer/session/Transcript.tsx`, `src/renderer/session/rows/` |
 | Find | `src/shared/transcript/find.ts`, `src/main/claude-home/transcript-find.ts`, `src/renderer/session/transcript-find.ts`, `src/renderer/session/SessionFind.tsx` |
 | Hide tools | `src/renderer/session/transcript-view.ts`, `src/renderer/session/HideToolsButton.tsx` |
-| Sequence | `src/renderer/agent-turn/SequenceView.tsx`, `src/renderer/agent-turn/sequence.ts`, `src/renderer/agent-turn/turn-store.ts`, `src/renderer/agent-turn/ViewSwitch.tsx`, `src/renderer/agent-turn/session-mode.ts`, `src/shared/agent-turn/model.ts`, `src/shared/agent-turn/time.ts`, `src/main/usage/transcript-index/turns.ts` |
+| Sequence | `src/renderer/agent-turn/SequenceView.tsx`, `src/renderer/agent-turn/sequence.ts`, `src/renderer/agent-turn/live.ts`, `src/renderer/session/store.ts`, `src/renderer/agent-turn/turn-store.ts`, `src/renderer/agent-turn/ViewSwitch.tsx`, `src/renderer/agent-turn/session-mode.ts`, `src/shared/agent-turn/model.ts`, `src/shared/agent-turn/time.ts`, `src/main/usage/transcript-index/turns.ts` |
 | Masked values | `src/renderer/session/transcript-view.ts`, `src/shared/ipc/agent.ts`, `src/main/ipc/agent.ts`, `src/main/masking/store.ts`, `src/main/ipc/claude-home.ts`, `src/main/ipc/bindings.ts`, `src/main/agent/session/masking.ts` |
 | Project search | `src/main/claude-home/search.ts`, `src/renderer/palette/CommandPalette.tsx` |
 | A Codex thread's transcript | `src/main/vendors/codex/history.ts`, `src/main/vendors/codex/sessions-on-canvas.ts`, `src/main/ipc/claude-home.ts` |
@@ -151,7 +170,7 @@ and a cursor. Later reads continue from the cursor, and "Load earlier" reads bac
 `joinPastAndLive` joins the file's events with the live ones, and `foldTranscript` turns them into rows.
 
 **Main tests.** `test/contract/transcript-parse.test.ts`, `test/contract/transcript-find.test.ts`,
-`test/unit/transcript-find.test.ts`, `test/unit/transcript-hide-tools.test.tsx`, `test/unit/sequence-view.test.tsx`, `test/contract/agent-turn-run-history.test.ts`, `test/unit/session-find.test.tsx`, `test/unit/session-read-only-resume.test.tsx`,
+`test/unit/transcript-find.test.ts`, `test/unit/transcript-hide-tools.test.tsx`, `test/unit/sequence-view.test.tsx`, `test/contract/agent-turn-run-history.test.ts`, `test/unit/sequence-live.test.tsx`, `test/unit/sequence-live-script.test.ts`, `test/unit/session-find.test.tsx`, `test/unit/session-read-only-resume.test.tsx`,
 `test/contract/session-history-tail.test.tsx`, `test/e2e/session-history-tail.spec.ts`, `test/e2e/external-session.spec.ts`,
 `test/contract/codex-history.test.ts`, `test/e2e/codex-transcript-search.spec.ts`.
 

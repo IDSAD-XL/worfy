@@ -17,16 +17,28 @@
 //   «← Run history» or «← Work track» (`back`) goes back there.
 // - Above the diagram, the strip «Where time went» (src/shared/agent-turn/time.ts, ticket 07). A Session's turn the
 //   journal of states does not cover says so: its waits for you and its sections' numbers are not known.
+// - The live turn (ticket 06): the turn of a live Session that began while worfy holds it is drawn from the events of its
+//   stream, so it grows with each of them — a call, its answer, a section, the report of a Subagent after `result` —,
+//   with the steps of its Subagents from the Session's store, held whole while the view is open (live.ts), and the
+//   waits for the person's answer, which grow while they last. Below it, while anything of it runs, the status line of
+//   the agent and of each working Subagent (agent-status.ts). An older turn is read from the files as before. The
+//   stream has no journal of states: its waits are the stream's requests, its quiet stretches the stream's `quiet`
+//   events, and its sections have no numbers.
 import { useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import { agentTurns, sectionAt } from '../../shared/agent-turn/model'
-import { timeSpent, type TimeKind } from '../../shared/agent-turn/time'
+import { timeSpent, waitedIn, type TimeKind } from '../../shared/agent-turn/time'
 import type { AgentEvent } from '../../shared/agent/events'
 import type { AgentTurnRead } from '../../shared/ipc/claude-home'
 import type { VendorId } from '../../shared/vendors/vendor'
+import { agentStatusLines, statusTracker, type AgentStatusLine } from '../session/agent-status'
 import { DRAW_ALL_UP_TO, rowWindow, spanOf } from '../session/row-window'
-import { apiDollars, formatDuration, tokensShort } from '../session/format'
+import { apiDollars, formatDuration, stepTime, tokensShort } from '../session/format'
+import { useHeldSubagentSteps, useSessionLog, useStepsEndedWhileHeld } from '../session/store'
+import { SubagentStatusLine } from '../session/SubagentStatusLine'
 import type { EarlierControl } from '../session/Transcript'
-import { AGENT, argumentParts, ownDuration, sequenceOf, YOU, type Lane, type SequenceRow, type Step, type SubagentSteps } from './sequence'
+import { useWindowClock } from '../session/window-clock'
+import { liveSubagentSteps, liveWaits } from './live'
+import { AGENT, argumentParts, ownDuration, sequenceOf, subagentName, YOU, type Lane, type SequenceRow, type Step, type SubagentSteps } from './sequence'
 import { useAgentTurn, type TurnKey } from './turn-store'
 import './sequence.css'
 
@@ -81,8 +93,17 @@ const since = (at: number, start: number): string => {
 const plural = (count: number, word: string): string => `${count} ${word}${count === 1 ? '' : 's'}`
 
 export function SequenceView({ events, earlier, session, awaitsFile = false, vendor, onShowInTranscript, aim = null, onAimed, back }: SequenceViewProps) {
-  const turns = useMemo(() => agentTurns(events, vendor === undefined ? {} : { vendor }), [events, vendor])
+  const turnVendor = vendor ?? (session?.codex === true ? 'codex' : undefined)
+  // The waits of the stream go into the model: a turn read from a file has none of these events.
+  const turns = useMemo(() => agentTurns(events, { ...(turnVendor === undefined ? {} : { vendor: turnVendor }), waits: liveWaits(events) }), [events, turnVendor])
   const prompts = useMemo(() => turns.filter((turn) => turn.prompt !== null && turn.start !== null), [turns])
+  // The live Session's own events and its Subagents' steps, held whole while the view is open (ticket 06).
+  const liveId = session?.sessionId ?? null
+  const log = useSessionLog(liveId)
+  const lists = useHeldSubagentSteps(liveId)
+  // A Subagent its tree says ended keeps its steps while the view holds them, but no status line (a Codex one sends no end).
+  const endedHeld = useStepsEndedWhileHeld(liveId)
+  const [trackStatus] = useState(statusTracker)
   // The turn picked by its start — or, with `before`, the one before it, once «Load earlier» brought it; null: the
   // last one, which a new message moves on.
   const [picked, setPicked] = useState<{ at: number; before: boolean } | null>(null)
@@ -129,6 +150,17 @@ export function SequenceView({ events, earlier, session, awaitsFile = false, ven
         ← {back.name}
       </button>
     )
+  // The last turn is live when it began while worfy held the Session: its message is among the stream's events.
+  const liveFrom = log.events[0]?.at ?? null
+  const live = session !== null && chosen !== undefined && index === prompts.length - 1 && liveFrom !== null && at !== null && at >= liveFrom
+  const status = useMemo(() => (live ? trackStatus(log.events, log.first) : null), [live, trackStatus, log.events, log.first])
+  const fileSubagents = read.status === 'read' && read.answer.found ? read.answer.subagents : null
+  const liveSubagents = useMemo(() => (live && chosen !== undefined ? liveSubagentSteps(chosen, lists, fileSubagents ?? []) : []), [live, chosen, lists, fileSubagents])
+  const lines = useMemo(() => {
+    if (status === null) return null
+    const all = agentStatusLines(status, lists)
+    return endedHeld.size === 0 ? all : { main: all.main, subagents: new Map([...all.subagents].filter(([id]) => !endedHeld.has(id))) }
+  }, [status, lists, endedHeld])
 
   if (chosen === undefined) {
     // The person's last message may lie before the part of the transcript the Transcript read: «Load earlier» reads more.
@@ -155,9 +187,14 @@ export function SequenceView({ events, earlier, session, awaitsFile = false, ven
   let subagents: SubagentSteps[] = []
   let next: number | null = prompts[index + 1]?.start ?? null
   let state: ReactNode = null
-  // Only a Claude Code Session's turn is read with its journal: a Codex turn's and a Subagent's own say nothing of it.
+  // Only a Claude Code Session's turn is read with its journal: a Codex turn's and a Subagent's own say nothing of it. The
+  // live turn has none either — its waits come from the stream — and says nothing of it.
   let noJournal = false
-  if (awaitsFile) state = <Empty>The Session has no transcript yet: its turns are read from there</Empty>
+  if (live) {
+    turn = chosen
+    subagents = liveSubagents
+    next = null
+  } else if (awaitsFile) state = <Empty>The Session has no transcript yet: its turns are read from there</Empty>
   else if (session === null) turn = chosen
   else if (read.status === 'loading') state = <Empty>Reading the turn…</Empty>
   else if (read.status === 'failed') state = <Empty>The turn could not be read: {read.error}</Empty>
@@ -202,22 +239,28 @@ export function SequenceView({ events, earlier, session, awaitsFile = false, ven
           {chosen.prompt}
         </span>
       </div>
-      {turn === null ? null : <TimeStrip turn={turn} />}
+      {turn === null ? null : live ? <LiveTimeStrip turn={turn} /> : <TimeStrip turn={turn} />}
       {noJournal ? (
         <p className="w-seq__no-journal" data-testid="sequence-no-journal">
           This turn has no journal of states — it ran before worfy kept one, or in a Session worfy did not run: the waits for you and the numbers of its turns are not known
         </p>
       ) : null}
-      {turn === null ? state : <Diagram key={`${chosen.start}`} turn={turn} subagents={subagents} next={next} focus={focus} onFocused={onAimed} onShowInTranscript={onShowInTranscript} />}
+      {turn === null ? state : <Diagram key={`${chosen.start}`} turn={turn} subagents={subagents} next={next} live={live} focus={focus} onFocused={onAimed} onShowInTranscript={onShowInTranscript} />}
+      {lines === null || turn === null ? null : <StatusLines turn={turn} lines={lines} />}
     </div>
   )
 }
 
 const TIME_LABELS: Record<TimeKind, string> = { tools: 'Tools', model: 'Model', subagents: 'Subagents', wait: 'Waiting for you', compaction: 'Compaction' }
 
+/** The strip of the live turn: what still runs — a call, a wait for you — counts up to the window's clock. */
+function LiveTimeStrip({ turn }: { turn: AgentTurnRead }) {
+  return <TimeStrip turn={turn} now={useWindowClock()} />
+}
+
 /** The strip «Where time went»: a bar of the parts of the turn's time and each part's length and share. */
-function TimeStrip({ turn }: { turn: AgentTurnRead }) {
-  const spent = useMemo(() => timeSpent(turn), [turn])
+function TimeStrip({ turn, now }: { turn: AgentTurnRead; now?: number | undefined }) {
+  const spent = useMemo(() => timeSpent(turn, now), [turn, now])
   if (spent.totalMs === 0) return null
   const shown = spent.parts.filter((part) => part.ms > 0)
   const share = (ms: number): number => Math.round((ms / spent.totalMs) * 100)
@@ -239,6 +282,38 @@ function TimeStrip({ turn }: { turn: AgentTurnRead }) {
   )
 }
 
+/**
+ * What the agent of the live turn and each of its working Subagents do now, below the diagram (agent-status.ts, the line
+ * the Transcript shows at its end and on a Subagent's row): while the turn runs, and after its `result` while a
+ * background Subagent still works. Nothing once all of it ended.
+ */
+function StatusLines({ turn, lines }: { turn: AgentTurnRead; lines: { main: AgentStatusLine | null; subagents: ReadonlyMap<string, AgentStatusLine> } }) {
+  const rows: { key: string; who: string; line: AgentStatusLine }[] = []
+  if (lines.main !== null) rows.push({ key: AGENT, who: 'Agent', line: lines.main })
+  for (const [id, line] of lines.subagents) rows.push({ key: id, who: subagentName(turn.subagents.find((subagent) => subagent.toolUseId === id || subagent.taskId === id)), line })
+  if (rows.length === 0) return null
+  return (
+    <div className="w-seq__status" role="status" data-testid="sequence-status">
+      {rows.map((row) => (
+        <div key={row.key} className="w-seq__status-row" data-testid="sequence-status-row">
+          <span className="w-seq__status-who">{row.who}</span>
+          <SubagentStatusLine line={row.line} testId="sequence-status-line" />
+        </div>
+      ))}
+    </div>
+  )
+}
+
+/** The note of a wait for the person: how long it took, or, while it lasts, how long it has lasted so far. */
+function WaitNote({ start, end }: { start: number; end: number | null }) {
+  return <>waiting for you{end === null ? <WaitSoFar start={start} /> : ` · ${formatDuration(end - start)}`}</>
+}
+
+function WaitSoFar({ start }: { start: number }) {
+  const now = useWindowClock()
+  return <> {stepTime(now - start)}</>
+}
+
 function Empty({ children }: { children: ReactNode }) {
   return (
     <div className="w-seq__empty" data-testid="sequence-empty">
@@ -251,13 +326,18 @@ interface DiagramProps {
   turn: AgentTurnRead
   subagents: readonly SubagentSteps[]
   next: number | null
+  /**
+   * A live turn: while the reader is at the bottom, the view follows the rows it grows by — not while a moment asked
+   * for holds a section in view — and what still runs counts up to the window's clock.
+   */
+  live?: boolean
   /** A moment to bring into view: the section that holds it, unfolded and lit; `onFocused` once it is. */
   focus: SequenceAim | null
   onFocused?: (() => void) | undefined
   onShowInTranscript: (toolUseId: string) => void
 }
 
-function Diagram({ turn, subagents, next, focus, onFocused, onShowInTranscript }: DiagramProps) {
+function Diagram({ turn, subagents, next, live = false, focus, onFocused, onShowInTranscript }: DiagramProps) {
   const [folded, setFolded] = useState<ReadonlySet<number>>(new Set())
   // The section a moment asked for falls in (ticket 08): lit while the turn is shown, brought into view once per ask.
   const [lit, setLit] = useState<{ section: number; seq: number } | null>(null)
@@ -284,10 +364,25 @@ function Diagram({ turn, subagents, next, focus, onFocused, onShowInTranscript }
   // The rows to draw for where the reader is (row-window.ts).
   const scroller = useRef<HTMLDivElement>(null)
   const [view, setView] = useState({ top: 0, height: 0 })
+  // Whether the reader is at the bottom: a live turn's new rows keep them there; scrolled up, the view stays put.
+  const atBottom = useRef(true)
+  // Where the lit section put the view (ticket 08): the scroll it makes is no reader's, and leaves the view unfollowed
+  // until the reader scrolls themselves.
+  const aimedTop = useRef<number | null>(null)
   const onScroll = () => {
     const element = scroller.current
-    if (element !== null) setView({ top: element.scrollTop, height: element.clientHeight })
+    if (element === null) return
+    if (aimedTop.current === null || element.scrollTop !== aimedTop.current) {
+      aimedTop.current = null
+      atBottom.current = element.scrollHeight - element.scrollTop - element.clientHeight <= ROW_HEIGHT
+    }
+    setView({ top: element.scrollTop, height: element.clientHeight })
   }
+  useLayoutEffect(() => {
+    const element = scroller.current
+    if (!live || focus !== null || !atBottom.current || element === null || element.scrollHeight <= element.clientHeight) return
+    element.scrollTop = element.scrollHeight
+  }, [live, focus, total])
   let start = 0
   let end = rows.length
   if (rows.length > DRAW_ALL_UP_TO) {
@@ -300,7 +395,12 @@ function Diagram({ turn, subagents, next, focus, onFocused, onShowInTranscript }
   const litRow = lit === null ? -1 : rows.findIndex((row) => row.kind === 'section' && row.section === lit.section)
   const scrollToLit = useEffectEvent(() => {
     if (litRow === -1) return
-    if (scroller.current !== null) scroller.current.scrollTop = tops[litRow]!
+    const element = scroller.current
+    if (element !== null) {
+      element.scrollTop = tops[litRow]!
+      aimedTop.current = element.scrollTop
+      atBottom.current = false
+    }
     onFocused?.()
   })
   // Only a new ask scrolls: the rows growing under a live turn leave the reader where they are.
@@ -348,7 +448,7 @@ function Diagram({ turn, subagents, next, focus, onFocused, onShowInTranscript }
           <div style={{ height: end >= rows.length ? 0 : total - tops[end]! }} data-testid="sequence-space-after" />
         </div>
       </div>
-      {step === undefined ? null : <StepPanel step={step} lanes={lanes} turn={turn} onClose={() => setSelected(null)} onShowInTranscript={onShowInTranscript} />}
+      {step === undefined ? null : <StepPanel step={step} lanes={lanes} turn={turn} live={live} onClose={() => setSelected(null)} onShowInTranscript={onShowInTranscript} />}
     </div>
   )
 }
@@ -594,7 +694,7 @@ function Row({ row, x, width, turnStart, lit, selected, onSelect, onFold, onOpen
           {time}
           <Arrow from={x(AGENT)} to={x(YOU)} dashed tone="wait" />
           <span className="w-seq__note w-seq__note--wait" style={labelAt(x(YOU), x(AGENT))}>
-            waiting for you{row.end === null ? '' : ` · ${formatDuration(row.end - row.start)}`}
+            <WaitNote start={row.start} end={row.end} />
           </span>
         </div>
       )
@@ -619,8 +719,27 @@ function Row({ row, x, width, turnStart, lit, selected, onSelect, onFold, onOpen
   }
 }
 
+/** How long a call waited for the person, in the panel of its step; nothing when it did not. */
+function Waited({ ms }: { ms: number }) {
+  if (ms <= 0) return null
+  return (
+    <>
+      <dt>Waited for you</dt>
+      <dd className="w-mono" data-testid="sequence-panel-waited">
+        {formatDuration(ms)}
+      </dd>
+    </>
+  )
+}
+
+/** A running call of the live turn: a wait for you still open counts up to the window's clock. */
+function WaitedSoFar({ step, waits }: { step: Step; waits: AgentTurnRead['waits'] }) {
+  const now = useWindowClock()
+  return <Waited ms={waitedIn(step, waits, now)} />
+}
+
 /** The panel of a step: its tool, argument, start, length, the first line of its result or error, and «Show in Transcript». */
-function StepPanel({ step, lanes, turn, onClose, onShowInTranscript }: { step: Step; lanes: readonly Lane[]; turn: AgentTurnRead; onClose: () => void; onShowInTranscript: (toolUseId: string) => void }) {
+function StepPanel({ step, lanes, turn, live, onClose, onShowInTranscript }: { step: Step; lanes: readonly Lane[]; turn: AgentTurnRead; live: boolean; onClose: () => void; onShowInTranscript: (toolUseId: string) => void }) {
   const took = ownDuration(step)
   const by = lanes.find((lane) => lane.id === step.by)
   // A Subagent's step is no row of the Session's Transcript: the call that started the Subagent is.
@@ -650,14 +769,7 @@ function StepPanel({ step, lanes, turn, onClose, onShowInTranscript }: { step: S
         <dd className="w-mono" data-testid="sequence-panel-took">
           {took === null ? 'running' : formatDuration(took)}
         </dd>
-        {step.waited > 0 ? (
-          <>
-            <dt>Waited for you</dt>
-            <dd className="w-mono" data-testid="sequence-panel-waited">
-              {formatDuration(step.waited)}
-            </dd>
-          </>
-        ) : null}
+        {live && step.end === null ? <WaitedSoFar step={step} waits={turn.waits} /> : <Waited ms={step.waited} />}
         <dt>{step.isError === true ? 'Error' : 'Result'}</dt>
         <dd className={`w-mono${step.isError === true ? ' w-seq__error' : ''}`} data-testid="sequence-panel-result">
           {step.resultLine ?? '—'}

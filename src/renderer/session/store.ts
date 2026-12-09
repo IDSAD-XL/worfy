@@ -45,7 +45,9 @@
 //   however many steps Subagents take, they push no event of the main thread out of the window of KEEP_EVENTS. A
 //   Subagent's own Agent and Workflow calls and their answers go to the main list as well: the Subagent tree reads them
 //   there (src/shared/transcript/subagents.ts, subagentSignals). The list goes when its Subagent's task finished, and
-//   every list when the Session closed or stopped with an error.
+//   every list when the Session closed or stopped with an error. While a Sequence view of the Session is open
+//   (holdSubagentSteps, worfy-agent-turn ticket 06) the lists keep every step of the turn, KEEP_TURN_STEPS in all, and
+//   a finished Subagent's list stays; once the last view lets go, they are cut back as above.
 //
 // Nothing here is saved: the transcript file is the record of the Session (ADR 0002, ADR 0005).
 // A view of a Session that has a transcript — a resumed one, the Orchestrator after a restart —
@@ -78,6 +80,14 @@ export const KEEP_SUBAGENT_EVENTS = 100
  * (dropSubagentSteps).
  */
 export const KEEP_SUBAGENT_LISTS = 20
+
+/**
+ * Events of the Subagents' steps a Session keeps in all while a Sequence view holds them (holdSubagentSteps,
+ * worfy-agent-turn ticket 06): every step of the running turn, of any number of Subagents, finished ones included, up
+ * to this many — then the oldest steps of the Subagent that stepped longest ago go first. The largest turn measured had
+ * more than 11 000 events with its Subagents' steps (.scratch/worfy-agent-turn/spec.md, the risk of size).
+ */
+export const KEEP_TURN_STEPS = 10_000
 
 /**
  * How long a `delta` waits at the longest for the animation frame that brings it: a hidden window, or one another
@@ -192,39 +202,149 @@ function treeSignal(own: readonly AgentEvent[], event: AgentEvent): boolean {
   return event.type === 'tool_result' && own.some((each) => each.type === 'tool_use' && each.id === event.toolUseId && opens(each.name))
 }
 
+// ── the steps a Sequence view holds (worfy-agent-turn ticket 06) ────────────
+
+/** How many Sequence views hold the Subagents' steps of each Session (holdSubagentSteps). */
+const stepHolds = new Map<string, number>()
 /**
- * `steps` with the list of `owner` now `list`, last in the order (the Subagent that stepped latest), and no more than
- * KEEP_SUBAGENT_LISTS lists: those at the front, which stepped longest ago, go.
+ * The lists a held Session would have let go — their Subagent finished, their tree says it ended, the Session ended —,
+ * by Session: they go once it is let go. A store of its own, so a view reads it: a Codex Subagent sends no end, and its
+ * kept steps alone would keep its status line (agent-status.ts) after its tree said it ended.
  */
-function withList(steps: SubagentSteps | undefined, owner: string, list: readonly AgentEvent[]): SubagentSteps {
+const useHeldEnded = create<{ bySession: Readonly<Record<string, ReadonlySet<string>>> }>(() => ({ bySession: {} }))
+
+const NONE_ENDED: ReadonlySet<string> = new Set()
+
+const isHeld = (sessionId: string): boolean => stepHolds.has(sessionId)
+
+/** Notes that the lists `ids` of a held Session go once it is let go. */
+function endWhenLetGo(sessionId: string, ids: readonly string[]): void {
+  const before = useHeldEnded.getState().bySession[sessionId] ?? NONE_ENDED
+  if (ids.every((id) => before.has(id))) return
+  useHeldEnded.setState(({ bySession }) => ({ bySession: { ...bySession, [sessionId]: new Set([...before, ...ids]) } }))
+}
+
+/** The Subagents of a held Session whose lists stay only while it is held: their Subagent ended. */
+export function stepsEndedWhileHeld(sessionId: string): ReadonlySet<string> {
+  return useHeldEnded.getState().bySession[sessionId] ?? NONE_ENDED
+}
+
+/** stepsEndedWhileHeld, current while the calling component is mounted; none for null. */
+export function useStepsEndedWhileHeld(sessionId: string | null): ReadonlySet<string> {
+  return useHeldEnded((state) => (sessionId === null ? NONE_ENDED : (state.bySession[sessionId] ?? NONE_ENDED)))
+}
+
+/** `steps` with at most KEEP_TURN_STEPS events in all: the oldest of the lists at the front, which stepped longest ago, go first. */
+function bounded(steps: Record<string, readonly AgentEvent[]>): Record<string, readonly AgentEvent[]> {
+  let over = -KEEP_TURN_STEPS
+  for (const id in steps) over += steps[id]!.length
+  for (const id of Object.keys(steps)) {
+    if (over <= 0) break
+    const list = steps[id]!
+    if (list.length <= over) {
+      over -= list.length
+      delete steps[id]
+    } else {
+      steps[id] = list.slice(over)
+      over = 0
+    }
+  }
+  return steps
+}
+
+/** A held Session's lists cut back as a Session nobody holds keeps them: no ended one, KEEP_SUBAGENT_LISTS of the latest KEEP_SUBAGENT_EVENTS. */
+function cutBack(steps: SubagentSteps, ended: ReadonlySet<string>): SubagentSteps {
+  const ids = Object.keys(steps).filter((id) => !ended.has(id))
   const next: Record<string, readonly AgentEvent[]> = {}
-  const others = steps === undefined ? [] : Object.keys(steps).filter((id) => id !== owner)
-  for (const id of others.slice(Math.max(0, others.length - (KEEP_SUBAGENT_LISTS - 1)))) next[id] = steps![id]!
-  next[owner] = list
+  for (const id of ids.slice(Math.max(0, ids.length - KEEP_SUBAGENT_LISTS))) {
+    const list = steps[id]!
+    next[id] = list.length > KEEP_SUBAGENT_EVENTS ? list.slice(list.length - KEEP_SUBAGENT_EVENTS) : list
+  }
   return next
 }
 
-function append(log: SessionLog, event: AgentEvent): Appended {
+/**
+ * Holds the Subagents' steps of a Session while a Sequence view shows its turn: every step of each Subagent is kept,
+ * KEEP_TURN_STEPS in all, and a finished Subagent's list or the lists of a Session that ended stay. Returns the
+ * function that lets go; once the last view let go, the lists are cut back to what a Session nobody holds keeps.
+ * A Session with no log yet is held all the same: its steps are kept from the first.
+ */
+export function holdSubagentSteps(sessionId: string): () => void {
+  stepHolds.set(sessionId, (stepHolds.get(sessionId) ?? 0) + 1)
+  let holding = true
+  return () => {
+    if (!holding) return
+    holding = false
+    const left = (stepHolds.get(sessionId) ?? 1) - 1
+    if (left > 0) {
+      stepHolds.set(sessionId, left)
+      return
+    }
+    stepHolds.delete(sessionId)
+    const ended = stepsEndedWhileHeld(sessionId)
+    if (ended.size > 0) {
+      useHeldEnded.setState(({ bySession }) => {
+        const rest = { ...bySession }
+        delete rest[sessionId]
+        return { bySession: rest }
+      })
+    }
+    if (useSessionLogs.getState().logs[sessionId]?.steps === undefined) return
+    useSessionLogs.setState(({ logs }) => {
+      const log = logs[sessionId]
+      if (log?.steps === undefined) return { logs }
+      return { logs: { ...logs, [sessionId]: { ...log, steps: cutBack(log.steps, ended) } } }
+    })
+  }
+}
+
+/**
+ * `steps` with the list of `owner` now `list`, last in the order (the Subagent that stepped latest), and no more than
+ * KEEP_SUBAGENT_LISTS lists: those at the front, which stepped longest ago, go. Held, every list stays, KEEP_TURN_STEPS
+ * events in all.
+ */
+function withList(steps: SubagentSteps | undefined, owner: string, list: readonly AgentEvent[], held: boolean): SubagentSteps {
+  const next: Record<string, readonly AgentEvent[]> = {}
+  const others = steps === undefined ? [] : Object.keys(steps).filter((id) => id !== owner)
+  for (const id of held ? others : others.slice(Math.max(0, others.length - (KEEP_SUBAGENT_LISTS - 1)))) next[id] = steps![id]!
+  next[owner] = list
+  return held ? bounded(next) : next
+}
+
+/** `log` after one more event; `held`: a Sequence view holds the Session's steps (holdSubagentSteps). */
+function append(log: SessionLog, event: AgentEvent, held: boolean): Appended {
   const { events, first } = log
   const owner = stepOwner(event)
   if (owner !== null) {
     const own = log.steps?.[owner] ?? EMPTY
     const block = joined(own[own.length - 1], event)
     const kept = block === null ? [...own, event] : [...own.slice(0, -1), block]
-    const steps = withList(log.steps, owner, kept.length > KEEP_SUBAGENT_EVENTS ? kept.slice(kept.length - KEEP_SUBAGENT_EVENTS) : kept)
+    const steps = withList(log.steps, owner, held || kept.length <= KEEP_SUBAGENT_EVENTS ? kept : kept.slice(kept.length - KEEP_SUBAGENT_EVENTS), held)
     return treeSignal(own, event) ? { ...capped([...events, event], first), steps, afterStep: false } : { events, first, steps, afterStep: true }
   }
   const block = log.afterStep === true ? null : joined(events[events.length - 1], event)
   return { ...(block === null ? capped([...events, event], first) : { events: [...events.slice(0, -1), block], first }), afterStep: false }
 }
 
-/** The steps of a Session's Subagents after `event` of the main thread: a finished task's go, and all go once the Session closed or failed. */
-function stepsAfter(steps: SubagentSteps | undefined, event: AgentEvent): SubagentSteps | undefined {
+/**
+ * The steps of a Session's Subagents after `event` of the main thread: a finished task's go, and all go once the Session
+ * closed or failed — unless a Sequence view holds them: then they go when it lets go.
+ */
+function stepsAfter(sessionId: string, steps: SubagentSteps | undefined, event: AgentEvent): SubagentSteps | undefined {
   if (steps === undefined) return steps
-  if (event.type === 'state' && (event.state === 'closed' || event.state === 'error')) return {}
+  const held = isHeld(sessionId)
+  if (event.type === 'state' && (event.state === 'closed' || event.state === 'error')) {
+    if (!held) return {}
+    endWhenLetGo(sessionId, Object.keys(steps))
+    return steps
+  }
   if (event.type !== 'subagent' || event.phase !== 'finished') return steps
   const ids = [event.toolUseId, event.taskId].filter((id): id is string => id !== null && steps[id] !== undefined)
   if (ids.length === 0) return steps
+  if (held) {
+    endWhenLetGo(sessionId, ids)
+    return steps
+  }
   const left = { ...steps }
   for (const id of ids) delete left[id]
   return left
@@ -252,7 +372,8 @@ function withHeld(sessionId: string, log: SessionLog): SessionLog {
   const deltas = held.get(sessionId)
   if (deltas === undefined) return log
   held.delete(sessionId)
-  return deltas.reduce<SessionLog>((each, event) => ({ ...each, ...append(each, event) }), log)
+  const holds = isHeld(sessionId)
+  return deltas.reduce<SessionLog>((each, event) => ({ ...each, ...append(each, event, holds) }), log)
 }
 
 /** Gives up the frame and the timer once nothing is held. */
@@ -421,13 +542,13 @@ export function acceptAgentEvent({ sessionId, event: received }: AgentEventEnvel
         return {
           ...log,
           narration: NO_NARRATION,
-          ...append(log, { type: 'notice', kind: 'user', text: event.text, ...(event.attachments?.length ? { attachments: event.attachments } : {}), at: event.at }),
+          ...append(log, { type: 'notice', kind: 'user', text: event.text, ...(event.attachments?.length ? { attachments: event.attachments } : {}), at: event.at }, isHeld(sessionId)),
           echo: event.text,
         }
       default: {
         if (event.type === 'notice' && event.kind === 'user' && log.echo !== null && event.text === log.echo) return { ...log, echo: null }
-        const appended = append(log, event)
-        const steps = stepsAfter(appended.steps ?? log.steps, event)
+        const appended = append(log, event, isHeld(sessionId))
+        const steps = stepsAfter(sessionId, appended.steps ?? log.steps, event)
         return {
           ...log,
           ...appended,
@@ -521,11 +642,16 @@ export function ensureAgentEvents(): void {
 
 /**
  * Lets the kept steps of Subagents `ids` of a Session go: their tree says they ended (claude-home/subagents.ts). A live
- * Codex Session sends no event at a Subagent's end, so only its tree tells. Nothing changes while none of them is kept.
+ * Codex Session sends no event at a Subagent's end, so only its tree tells. Nothing changes while none of them is kept;
+ * while a Sequence view holds the Session's steps, they go when it lets go.
  */
 export function dropSubagentSteps(sessionId: string, ids: readonly string[]): void {
   const steps = useSessionLogs.getState().logs[sessionId]?.steps
   if (steps === undefined || !ids.some((id) => steps[id] !== undefined)) return
+  if (isHeld(sessionId)) {
+    endWhenLetGo(sessionId, ids)
+    return
+  }
   useSessionLogs.setState(({ logs }) => {
     const log = logs[sessionId]
     if (log?.steps === undefined) return { logs }
@@ -544,6 +670,18 @@ const NO_STEPS: SubagentSteps = {}
  */
 export function useSubagentSteps(sessionId: string | null): SubagentSteps {
   return useSessionLogs((state) => (sessionId === null ? NO_STEPS : (state.logs[sessionId]?.steps ?? NO_STEPS)))
+}
+
+/**
+ * The Subagents' steps of a Session, as useSubagentSteps reads them, held whole while the calling view is mounted
+ * (holdSubagentSteps): the Sequence view of a live turn (worfy-agent-turn ticket 06).
+ */
+export function useHeldSubagentSteps(sessionId: string | null): SubagentSteps {
+  useEffect(() => {
+    if (sessionId === null) return undefined
+    return holdSubagentSteps(sessionId)
+  }, [sessionId])
+  return useSubagentSteps(sessionId)
 }
 
 /** The kept events of a Session and the position of the first of them; empty for null or a Session nothing arrived from yet. */

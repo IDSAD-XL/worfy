@@ -485,11 +485,11 @@ class FakeQuery implements QueryHandle {
     for (const controller of this.requests) controller.abort()
   }
 
-  /** The assistant message that calls the tool of a `permission` line. */
+  /** The assistant message that calls the tool of a `permission` line: in the answer its `messageId` names, else one of its own. */
   private toolUse(line: Extract<Step, { kind: 'permission' }>): unknown {
     return {
       type: 'assistant',
-      message: { id: `msg_${line.toolUseId}`, type: 'message', role: 'assistant', content: [{ type: 'tool_use', id: line.toolUseId, name: line.toolName, input: line.input }], stop_reason: null },
+      message: { id: line.messageId ?? `msg_${line.toolUseId}`, type: 'message', role: 'assistant', content: [{ type: 'tool_use', id: line.toolUseId, name: line.toolName, input: line.input }], stop_reason: null },
       parent_tool_use_id: null,
       session_id: this.session,
       uuid: randomUUID(),

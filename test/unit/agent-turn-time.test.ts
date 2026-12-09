@@ -113,6 +113,13 @@ describe('the wait for the person from the journal', () => {
     expect(waitedIn(call, [{ start: 25, end: null, toolUseId: 'c1' }])).toBe(0)
   })
 
+  it('a call still running with a wait still open (the live turn, ticket 06): the wait counts up to `now`, and nothing yet without it — never Infinity', () => {
+    const running = { id: 'c1', start: 10, end: null }
+    expect(waitedIn(running, [{ start: 12, end: null, toolUseId: 'c1' }], 30)).toBe(18)
+    expect(waitedIn(running, [{ start: 12, end: null, toolUseId: 'c1' }])).toBe(0)
+    expect(waitedIn(running, [{ start: 0, end: 5, toolUseId: 'c1' }, { start: 12, end: 16, toolUseId: 'c1' }])).toBe(4)
+  })
+
   it('a wait still open goes on to the end of the turn', () => {
     const open = agentTurns(push.slice(0, 2), { journal: journal({ waits: [{ ...wait, end: null }] }) })[0]!
     const spent = timeSpent(open, min(20))

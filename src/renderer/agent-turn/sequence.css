@@ -173,6 +173,30 @@
   display: flex;
 }
 
+/* The status line of a live turn (worfy-agent-turn ticket 06): what the agent and each working Subagent do now, below
+   the diagram, quieter than its rows, as the Transcript's line at its end. */
+.w-seq__status {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 6px var(--space-4);
+  border-top: 1px solid var(--border);
+  color: var(--text-secondary);
+}
+
+.w-seq__status-row {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.w-seq__status-who {
+  flex: none;
+  font-weight: 600;
+}
+
 .w-seq__scroll {
   flex: 1;
   min-width: 0;

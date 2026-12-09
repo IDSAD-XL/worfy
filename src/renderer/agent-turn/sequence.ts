@@ -133,7 +133,7 @@ export function compactAnswer(step: Step): boolean {
 }
 
 /** The name a Subagent of the turn is shown by. */
-function subagentName(subagent: AgentTurnRead['subagents'][number] | undefined): string {
+export function subagentName(subagent: AgentTurnRead['subagents'][number] | undefined): string {
   if (subagent === undefined) return 'Subagent'
   return subagentTypeLabel(subagent.subagentType) ?? subagent.description ?? 'Subagent'
 }
@@ -197,7 +197,9 @@ export function sequenceOf(turn: AgentTurnRead, subagents: readonly SubagentStep
         for (const call of section.calls) {
           const step = stepOf(call, subagentLane(taskId))
           const at = sectionOfTime(step.start)
-          extra.set(at, [...(extra.get(at) ?? []), step])
+          const list = extra.get(at)
+          if (list === undefined) extra.set(at, [step])
+          else list.push(step)
         }
       }
     }
