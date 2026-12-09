@@ -60,7 +60,8 @@ worktree shows `claimed` at once. A branch does not change a Ticket that is `blo
 branch that says `open` or has no status changes nothing. In Silent mode no branch is read.
 
 **Focus mode.** A double click on the card opens the Ticket in Focus mode: the whole file as markdown under the same
-header. Above the text, a Ticket with checkbox items in its done section shows the Evidence matrix: `Evidence · n of m
+header. Focus mode shows one Ticket; the Tickets tab of the [Epic overview](epic-overview.md) shows every Ticket of the
+Epic with its result, opens a Ticket's text in place and edits it by section. Above the text, a Ticket with checkbox items in its done section shows the Evidence matrix: `Evidence · n of m
 verified`, then a row per item with its number, the start of its text and its state, `Verified`, `Not verified: <reason>`
 (for example `needs windows stable, got windows installed`) or `Failed`, and under it the item's Evidence lines: kind and
 verdict, platform and copy, the short SHA, the ref. The SHA opens `<repository>/commit/<sha>` and `PR #N` opens
@@ -90,8 +91,9 @@ drawn only when both Tickets have a card on the Canvas.
 sidebar's Project switcher, then those of every other Project with Epics, each under its name (see
 [App shell](app-shell.md#sidebar)) — with their progress, `N in
 work` and how long ago their last work was ("2h", "3d"); a click centres the frame, and a double click opens the
-Epic overview (one Epic over the whole main area: its header, the tabs Overview, Spec and Tickets; Esc or **Back** goes back). The
-Command palette's "Open epic overview" opens it from the keyboard, one row per Epic, closed Epics too. An Epic's last work is the newest
+[Epic overview](epic-overview.md): one Epic over the whole main area, with the tabs Overview, Spec, Tickets, Materials
+and Work; Esc or **Back** goes back. The Command palette's "Open epic overview" opens it from the keyboard, one row per
+Epic, closed Epics too. An Epic's last work is the newest
 status change among its Tickets (the time of the `Status:` line: claim, block, done). An Epic none of whose Tickets has
 changed status yet takes the time its `spec.md` was last written. Epics with a Ticket in work come first, then the rest
 by last work, newest first. An Epic with no Ticket in work and no work for longer than the threshold goes into the group

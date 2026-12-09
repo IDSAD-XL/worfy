@@ -190,7 +190,8 @@ Ticket-а над тремя шагами: **Working** (Implementing), **PR** (CI
 **Landing** (Gate & merge, Awaiting merge, Deploy, Closing); шаг, на котором он стоит, отмечен.
 
 - Строки стоят под своим Epic-ом, «worfy-memory · 5 of 7 done», с chip-ом Autopilot у Epic-а, который ведёт run. Номера
-  Wave нет: у взятого или сделанного Ticket-а его нет.
+  Wave нет: у взятого или сделанного Ticket-а его нет. Имя Epic-а открывает его [Epic overview](epic-overview.md) на
+  всю основную область окна; Esc или **Back** возвращает к панели.
 - Не больше пяти строк, последние взятые первыми; остальные — «N more in Pipeline», которая открывает Pipeline.
 - Живая Session Project-а, не привязанная ни к одному Ticket-у, видна под «Without a Ticket» только пока идёт её turn;
   щелчок её открывает.

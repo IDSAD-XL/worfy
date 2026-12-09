@@ -84,6 +84,31 @@ describe('the Topics of the Guide', () => {
   })
 })
 
+// The Epic overview has its part in the Topic Workflow (worfy-epic-overview ticket 14), not a Topic of its own: the
+// Topic is checked against the overview's page, both texts name it, and the palette finds the Topic by its name.
+describe('the Epic overview in the Guide', () => {
+  const PAGE = 'docs/features/epic-overview.md'
+
+  it('the Topic Workflow was checked against the page of the Epic overview, which has its Russian translation', () => {
+    const known = new Set([...trackedAtHead(), ...addedInTree()])
+    expect(TOPIC_FILES.meta.get('workflow')?.sources.map((source) => source.page)).toContain(PAGE)
+    expect(known.has(PAGE), PAGE).toBe(true)
+    expect(known.has('docs/features/ru/epic-overview.md'), 'docs/features/ru/epic-overview.md').toBe(true)
+  })
+
+  it('both texts of the Topic Workflow name the Epic overview, by its English name', () => {
+    for (const language of ['en', 'ru'] as const) {
+      const text = TOPIC_FILES[language].get('workflow')
+      expect(text?.summary.join('\n'), language).toContain('Epic overview')
+      expect(text?.underTheHood.text.join('\n'), language).toContain('Epic overview')
+    }
+  })
+
+  it('the palette finds the Topic Workflow by «epic overview»', () => {
+    expect(GUIDE_TOPICS.find((topic) => topic.id === 'workflow')?.keys).toContain('epic overview')
+  })
+})
+
 describe('the labels of the Guide', () => {
   it('exist in both languages', () => {
     expect(translationGaps(GUIDE_STRINGS.en, GUIDE_STRINGS.ru)).toEqual([])

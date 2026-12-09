@@ -135,7 +135,8 @@ stories; «View all» в заголовке открывает её со все�
 
 **Как открывается.** «View all» в Results открывает Library со всеми видами, а строка Code stories — на Code stories.
 «Library» в Command palette и View ▸ Library в меню приложения (⇧⌘L, на Windows Ctrl+Shift+L) открывают её из любого
-вида, с Canvas тоже, на Project-е, который показывает окно. View button для неё нет.
+вида, с Canvas тоже, на Project-е, который показывает окно. «View all in Library» во вкладке Materials в Epic overview
+открывает её на Result-ах этого Epic-а ([Epic overview](epic-overview.md)). View button для неё нет.
 
 **Что показывает.** Library — слой поверх окна; Esc закрывает её. Result-ы идут по дням, от новых к старым: «Today»,
 «Yesterday», затем дата. День показывает сверху свои плитки — те же, что в Results, скриншоты одного Ticket-а в одной
@@ -143,6 +144,8 @@ stories; «View all» в заголовке открывает её со все�
 его Ticket, PR и Session (первые 8 символов её id), а прототип — свою тему.
 
 - **Фильтр** по виду: All, Cards, Prototypes, Screenshots (клипы тоже), Code stories.
+- **Поле Epic**: All Epics или один Epic, из которого пришёл Result. Открытая из Epic overview, Library держит этот Epic,
+  даже если у него ещё нет ни одного Result-а. Поле работает вместе с фильтром и поиском.
 - **Поиск** по заголовку, Ticket-у («worfy-results 06» или «worfy-results/06»), PR («#2692»), Session и теме прототипа.
   Каждое слово запроса должно найтись в одном из них. Новый запрос или новый фильтр возвращает к первым 300.
 - **Сначала 300 самых новых**, а «Show older» добавляет следующие 300.
@@ -177,13 +180,13 @@ Library Project-а Linked machine показывает картинки этой
 
 | Что | Где |
 |---|---|
-| Дни, фильтр, поиск, 300, Code stories со вчерашнего дня | `src/shared/results/library.ts` |
+| Дни, фильтр, Epic, поиск, 300, Code stories со вчерашнего дня | `src/shared/results/library.ts` |
 | Слой, его плитки и строки, картинки рядом с видимой частью | `src/renderer/results/Library.tsx`, `src/renderer/results/library.css` |
-| Открытие, с фильтром | `src/renderer/results/library-store.ts` |
+| Открытие, с фильтром и Epic-ом | `src/renderer/results/library-store.ts` |
 | Команда палитры; View ▸ Library | `src/renderer/palette/commands.ts`, `src/main/menu.ts` |
 | Где монтируется | `src/renderer/shell/AppShell.tsx` |
 
-**Главные test-ы:** `test/unit/library.test.ts` (дни, фильтр, поиск, 300, начало вчерашнего дня при переходе на летнее
+**Главные test-ы:** `test/unit/library.test.ts` (дни, фильтр, Epic, поиск, 300, начало вчерашнего дня при переходе на летнее
 время) и `test/unit/library-view.test.tsx` (слой, «Show older», имя, которое слышит screen reader, картинки рядом с
 видимой частью, открытие Result-а).
 
@@ -264,18 +267,27 @@ Amendments).
 ### Behaviour
 
 Прототип открывается внутри worfy, в viewer поверх окна, из Results и из Library. Шапка viewer называет прототип и его
-тему. Close и Esc закрывают его, Esc — и когда фокус внутри страницы. Вторая кнопка, «Open in the default program»,
+тему. Вкладка Materials в [Epic overview](epic-overview.md) открывает прототип `.html` из материалов Epic-а в том же
+viewer, и тогда его шапка называет Epic. Close и Esc закрывают его, Esc — и когда фокус внутри страницы. Вторая кнопка, «Open in the default program»,
 открывает файл там после вопроса, который worfy задаёт для любого HTML-файла.
 
 У страницы в viewer права страницы картинки прототипа, с одним отличием: она может обращаться к сети по https, как Card
 на Canvas. Она не получает ни хранилища, ни API worfy, не открывает окон, диалогов и загрузок, не получает разрешений и
 никогда не уходит с адреса прототипа (якорь внутри него остаётся). Она следует теме worfy, в том числе её смене.
 
+Прототип из материалов Epic-а может ещё грузить файлы рядом с собой: картинки, CSS, скрипты и шрифты в своей папке и в
+папках под ней. Они читаются так же, как Epic overview читает свои материалы: в Full mode из того же commit-а main, в
+Silent mode из Workflow folder, и только внутри корня Ticket-ов и Workflow folder. Путь из папки прототипа — `..`,
+абсолютный путь, скрытый файл или папка, ссылка на файл в другом месте — не получает ничего. Прототип темы Product
+Session, открытый из Results, отдаётся один, как раньше ([ADR-0121](../../adr/0121-card-and-prototype-picture.md),
+Amendment 2026-12-09).
+
 #### On a Linked machine
 
 Прототип Project-а Linked machine открывается в viewer этой Machine. Пока viewer открыт, worfy держит копию его файла в
 своей папке данных (не больше 8 MB; прототип больше этого там не открывается), удаляет её, когда viewer закрывается, и
-убирает оставшиеся при своём запуске. «Open in the default program» там показывает «File is on <Machine>».
+убирает оставшиеся при своём запуске. «Open in the default program» там показывает «File is on <Machine>». Прототип
+из материалов Epic-а приходит так же, через `epic.material` той Machine, и отдаётся без файлов рядом с ним.
 
 ### How it works
 
@@ -283,6 +295,10 @@ Amendments).
   страницы картинки плюс `connect-src https:`. Session пропускает только эту схему, `data:`, `about:` и `https:`. Handler
   отдаёт только файл, который открыт в каком-нибудь окне
   ([ADR-0120](../../adr/0120-results-and-library.md), Amendment 2026-12-06).
+- **Прототип из материалов Epic-а** получает адрес, который называет его viewer,
+  `worfy-prototype://material-<token>/<file>`, поэтому каждый такой viewer — свой origin; путь под ним — файл папки
+  прототипа. main читает прототип и каждый файл рядом с ним внутри границы чтения каналов `epic` и отдаёт только те виды,
+  которые может отдать Card.
 - **Несколько viewer-ов сразу.** У каждого viewer свой token, поэтому viewer поверх Results и viewer поверх Library
   работают рядом, и закрытие одного оставляет другой.
 - **Esc внутри страницы** перехватывает main до того, как его получит страница, и отправляет окну, а окно закрывает
@@ -294,14 +310,16 @@ Amendments).
 |---|---|
 | Viewer-ы в main: session, guest, Esc, тема | `src/main/results/prototype-viewer.ts` |
 | CSP viewer и страница по её адресу | `src/main/results/prototype-pages.ts` |
+| Прототип из материалов Epic-а и файлы рядом с ним, внутри границы чтения | `src/main/ipc/epic.ts` (`materialPrototype`) |
 | Копия прототипа Linked machine | `src/main/results/linked-prototypes.ts` |
 | Каналы `results.prototype.open`, `results.prototype.close`, `results.prototype.escape` | `src/shared/ipc/results.ts`, `src/main/ipc/results.ts` |
 | Dialog | `src/renderer/results/PrototypeViewer.tsx`, `src/renderer/results/prototype-viewer.css` |
 
 **Главные test-ы:** `test/contract/prototype-viewer.test.ts` (два viewer-а в одном окне, поздний ответ, сеть только по
-https, Esc внутри страницы, тема, удаление копии прототипа Linked machine),
-`test/e2e/results-prototype-viewer.spec.ts` (открытие из Results и из Library, чего странице нельзя, Esc внутри неё,
-тема).
+https, Esc внутри страницы, тема, удаление копии прототипа Linked machine, прототип из материалов Epic-а в Full mode и
+Silent mode с отданными файлами рядом и отказом пути наружу), `test/contract/prototype-scheme.test.ts` (адреса
+прототипа из материалов Epic-а), `test/e2e/results-prototype-viewer.spec.ts` (открытие из Results, из Library и из
+вкладки Materials, чего странице нельзя, Esc внутри неё, тема).
 
 ## Files of a Linked machine's Results
 

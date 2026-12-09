@@ -1,7 +1,8 @@
 # 14: Документация — feature page EN и RU, термин в CONTEXT.md, статья Guide
 
 Type: task
-Status: open
+Status: claimed 2026-12-09T12:56Z
+Branch: worfy-epic-overview/14
 Blocked by: 06, 07, 08, 09, 11, 12, 13
 Source: [spec.md](../spec.md), «Ticket-ы», 14; «Решение»; «Решено советником» («Имя»); «Волны», Wave 6
 
