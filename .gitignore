@@ -16,3 +16,5 @@ harness/evals/results/
 scripts/eval-outcome/results/
 # Results of `pnpm eval:pilot`: the runs, their kept folders and the scores stay local until a clean publication.
 scripts/eval-pilot/results/
+# The two Agent SDK versions of the worfy-accounts/01 spike, installed by hand (spike/README.ru.md).
+spike/sdk-*/
