@@ -41,7 +41,8 @@ and three or more calls of one tool in a row fold into one line (`Read ×14`) th
 runs from its start to its end, its steps on it; what came after the person's next message stands after a line that says
 so, with its report marked. A compaction is a band across every lane. A click
 on a step opens its panel: the tool, the argument, its start, its length and the first line of its result or error, and
-"Show in Transcript", which goes back to the log and lights the call's row.
+"Show in Transcript", which goes back to the log and lights the call's row. The text is the text of the events the
+Transcript shows, placeholders of Masking included. A Session that Claude Code has not named yet has no Sequence.
 
 Above the diagram, the strip **Where time went** splits the turn's time into Tools, Model, Subagents, Waiting for you
 and Compaction, each with its length and share. Each moment goes to one part: a wait for you first, then a compaction,
@@ -54,8 +55,8 @@ you"; a compaction starts at its `compacting` status; and each section's header 
 has no journal and shows no waits and no section numbers. A stretch in which the agent went quiet (no sign of life for
 10 minutes) is a mark `quiet N min` on the Agent's lifeline. In a turn read from the files that is 10 minutes or more
 inside a section with no record of the turn, no wait for you, no Subagent running and no compaction, and only in a turn
-the journal covers. The text is the text of the events the
-Transcript shows, placeholders of Masking included. A Session that Claude Code has not named yet has no Sequence.
+the journal covers.
+
 **Open in Sequence** of Run history's Links (an Orchestrator turn, an agent) and of Work track's Span panel (a Session
 turn, a Subagent) opens the Session view straight in Sequence, on the turn a moment falls in: the last message of the
 person at or before it, read from the earlier part of the transcript when the Transcript has not read that far. The
