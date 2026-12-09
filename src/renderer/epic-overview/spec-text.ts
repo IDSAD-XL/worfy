@@ -52,14 +52,58 @@ function refOf(href: string): string {
   }
 }
 
+/** `/` between the parts, `.` and `..` resolved; a `..` above the start of a relative path is kept. */
+function normal(path: string): string {
+  const slashed = path.replace(/\\/gu, '/')
+  const root = /^(?:[A-Za-z]:\/|\/)/u.exec(slashed)?.[0] ?? ''
+  const out: string[] = []
+  for (const part of slashed.slice(root.length).split('/')) {
+    if (part === '' || part === '.') continue
+    if (part === '..' && out.length > 0 && out.at(-1) !== '..') out.pop()
+    else if (part !== '..' || root === '') out.push(part)
+  }
+  return root + out.join('/')
+}
+
+const isAbsolute = (path: string): boolean => /^(?:[A-Za-z]:[\\/]|[\\/])/u.test(path)
+const folderOf = (file: string): string => (file.includes('/') ? file.slice(0, file.lastIndexOf('/')) : '')
+
 /**
- * Where a file link of the Epic file `from` (`spec.md`, `issues/01-x.md`) leads: the path of the material the channel
- * found for it, or null — «not found» — for one it did not find or does not know.
+ * The absolute folder of the Epic, by the materials: a material that lies in it, named from a file of the Epic by a
+ * link that does not leave the folder (`notes.md` in spec.md, `../notes.md` in an issue) or by its own name (a file of
+ * the folder), is `<folder>/<that path>`, and the folder ends with the Epic's name. The folder most materials agree on;
+ * null when none says.
  */
-export function fileLinkOf(materials: readonly EpicMaterial[], from: string): (href: string) => string | null {
+function epicFolderOf(materials: readonly EpicMaterial[], epic: string): string | null {
+  const votes = new Map<string, number>()
+  for (const material of materials) {
+    if (!material.found || material.path === null) continue
+    const path = normal(material.path)
+    const inside = material.from.length === 0 ? material.refs : material.from.flatMap((from) => material.refs.map((ref) => (isAbsolute(ref) ? '' : normal(`${folderOf(from)}/${ref}`))))
+    for (const rel of inside) {
+      if (rel === '' || rel.startsWith('..') || !path.endsWith(`/${rel}`)) continue
+      const folder = path.slice(0, path.length - rel.length - 1)
+      if (folder.endsWith(`/${epic}`)) votes.set(folder, (votes.get(folder) ?? 0) + 1)
+    }
+  }
+  let best: string | null = null
+  for (const [folder, count] of votes) if (best === null || count > votes.get(best)!) best = folder
+  return best
+}
+
+/**
+ * Where a file link of the Epic file `from` (`spec.md`, `issues/01-x.md`) of Epic `epic` leads: the path of the
+ * material the channel found for it, or null — «not found» — for one it did not find or does not know. The link is
+ * resolved from the folder of `from` and compared with the material's path: a material's `refs` and `from` are lists
+ * of all its names and all the files that name it, so `notes.md` in an issue is not the `notes.md` of spec.md.
+ */
+export function fileLinkOf(materials: readonly EpicMaterial[], epic: string, from: string): (href: string) => string | null {
+  const folder = epicFolderOf(materials, epic)
   return (href) => {
     const ref = refOf(href)
-    const material = materials.find((each) => each.from.includes(from) && each.refs.includes(ref))
+    const target = isAbsolute(ref) ? normal(ref) : folder === null ? null : normal(`${folder}/${folderOf(from)}/${ref}`)
+    // shortcut: without a material that tells the Epic's folder, the link is matched by its names alone, as before ticket 05's review
+    const material = materials.find((each) => each.from.includes(from) && each.refs.includes(ref) && (target === null || (each.path !== null && normal(each.path) === target)))
     return material !== undefined && material.found ? material.path : null
   }
 }

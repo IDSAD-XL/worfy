@@ -194,7 +194,7 @@ function OverviewTab({ projectId, read, onTab }: { projectId: string; read: Epic
                   {' · '}
                   {ticket.prs.length === 0 ? 'no PR' : ticket.prs.map((pr) => `${pr.repo === null ? '' : pr.repo}#${pr.number}`).join(', ')}
                 </p>
-                <Markdown text={firstParagraph(ticket.result!.text)} projectId={projectId} fileLink={fileLinkOf(read.materials, `issues/${nn(ticket.num)}-${ticket.slug}.md`)} />
+                <Markdown text={firstParagraph(ticket.result!.text)} projectId={projectId} fileLink={fileLinkOf(read.materials, overview.header.name, `issues/${nn(ticket.num)}-${ticket.slug}.md`)} />
               </article>
             ))
           )}
@@ -299,7 +299,7 @@ function SpecTab({ projectId, read }: { projectId: string; read: EpicRead }) {
   const sections = spec?.sections ?? []
   const idOf = (at: number) => `${prefix}-section-${at}`
   // The same function while the materials stay: the markdown of the spec is not parsed again on each render.
-  const fileLink = useMemo(() => fileLinkOf(read.materials, 'spec.md'), [read.materials])
+  const fileLink = useMemo(() => fileLinkOf(read.materials, read.overview.header.name, 'spec.md'), [read.materials, read.overview.header.name])
 
   // The headings of the drawn text get the ids the table of contents links to, by their words, else by their order.
   useEffect(() => {

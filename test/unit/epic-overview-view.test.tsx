@@ -34,6 +34,7 @@ import EpicFrameNode from '../../src/renderer/canvas/nodes/EpicFrameNode'
 import type { CanvasFlowNode, CanvasNodeProps } from '../../src/renderer/canvas/nodes/index'
 import { EpicOverviewScreen, EpicOverviewView } from '../../src/renderer/epic-overview/EpicOverview'
 import { openEpicOverview, useEpicOverview } from '../../src/renderer/epic-overview/open'
+import { fileLinkOf } from '../../src/renderer/epic-overview/spec-text'
 import { buildCommands, type CommandContext } from '../../src/renderer/palette/commands'
 import { InWorkList } from '../../src/renderer/project-panel/InWork'
 import { forgetReturnPlaces, setView, useNavigation } from '../../src/renderer/session/navigation'
@@ -352,6 +353,69 @@ describe('the screen', () => {
     render(<EpicOverviewScreen activeProjectId={PROJECT.id} />)
     act(() => openEpicOverview(PROJECT.id, EPIC))
     expect((await screen.findByRole('alert')).textContent).toMatch(/^The overview of shop-checkout could not be read/)
+  })
+
+  it('another Project picked while the overview is open: the Canvas shows, and the watch of the old Epic ends', async () => {
+    setView('session')
+    const { rerender } = render(<EpicOverviewScreen activeProjectId={PROJECT.id} />)
+    act(() => openEpicOverview(PROJECT.id, EPIC))
+    await screen.findByRole('heading', { level: 1, name: 'pay at the till' })
+    await waitFor(() => expect(callsOf('epic.watch')).toHaveLength(1))
+    rerender(<EpicOverviewScreen activeProjectId="other-0000ffff" />)
+    expect(useNavigation.getState().view).toBe('canvas')
+    await waitFor(() => expect(callsOf('epic.unwatch')).toEqual([{ channel: 'epic.unwatch', input: { projectId: PROJECT.id, epic: EPIC } }]))
+  })
+
+  it('an older read that answers after a newer one does not replace it on screen', async () => {
+    // Each epic.read waits until the test answers it, so the two reads can answer in the reverse order.
+    const pending: ((read: EpicRead) => void)[] = []
+    const bridge = (globalThis as { worfy?: WorfyBridge }).worfy!
+    const answerOf = bridge.invoke
+    bridge.invoke = (channel, input) => {
+      if (channel !== 'epic.read') return answerOf(channel, input)
+      calls.push({ channel, input })
+      return new Promise((resolve) => pending.push((read) => resolve({ ok: true, value: read })))
+    }
+    render(<EpicOverviewScreen activeProjectId={PROJECT.id} />)
+    act(() => openEpicOverview(PROJECT.id, EPIC))
+    await waitFor(() => expect(pending).toHaveLength(1))
+    const changed = [...listeners.values()].find((each) => each.channel === 'epic.changed')!
+    act(() => changed.handler({ projectId: PROJECT.id, epic: EPIC }))
+    expect(pending).toHaveLength(2)
+    // The newer read answers first: the spec is no longer accepted.
+    await act(async () => pending[1]!(readOf({ accepted: null })))
+    expect(screen.getByTestId('epic-overview-accepted').textContent).toBe('Spec not accepted yet')
+    // The older one answers last, with what was true before: it is dropped.
+    await act(async () => pending[0]!(readOf()))
+    expect(screen.getByTestId('epic-overview-accepted').textContent).toBe('Spec not accepted yet')
+  })
+})
+
+// ── where a file link leads (spec-text.ts fileLinkOf) ────────────────────────
+
+describe('a file link of a text of the Epic', () => {
+  const at = (path: string) => `${FOLDER}/${path}`
+  // spec.md links `notes.md` and issues/01-a.md links `../notes.md`: both are <epic>/notes.md. issues/01-a.md also links
+  // `notes.md`, which is <epic>/issues/notes.md, a file the channel did not find.
+  const materials: EpicMaterial[] = [
+    material({ kind: 'note', path: at('notes.md'), shown: `.scratch/${EPIC}/notes.md`, refs: ['notes.md', '../notes.md'], from: ['spec.md', 'issues/01-a.md'] }),
+    material({ kind: 'note', path: at('issues/notes.md'), shown: `.scratch/${EPIC}/issues/notes.md`, refs: ['notes.md'], from: ['issues/01-a.md'], found: false }),
+    material({ kind: 'draft', path: '/repos/shop/docs/product/drafts/shop.md', shown: 'docs/product/drafts/shop.md', refs: ['../../docs/product/drafts/shop.md'] }),
+  ]
+
+  it('is resolved from the folder of the file it is in, not matched against every name the material has', () => {
+    expect(fileLinkOf(materials, EPIC, 'spec.md')('notes.md')).toBe(at('notes.md'))
+    expect(fileLinkOf(materials, EPIC, 'issues/01-a.md')('../notes.md')).toBe(at('notes.md'))
+    expect(fileLinkOf(materials, EPIC, 'issues/01-a.md')('notes.md')).toBeNull()
+    expect(fileLinkOf(materials, EPIC, 'spec.md')('../../docs/product/drafts/shop.md#why')).toBe('/repos/shop/docs/product/drafts/shop.md')
+    // A link the file does not have is not found, whatever other file has it.
+    expect(fileLinkOf(materials, EPIC, 'spec.md')('../notes.md')).toBeNull()
+  })
+
+  it('holds for the paths of Windows', () => {
+    const win = materials.map((each) => ({ ...each, path: each.path === null ? null : `C:${each.path.replaceAll('/', '\\')}` }))
+    expect(fileLinkOf(win, EPIC, 'issues/01-a.md')('../notes.md')).toBe(`C:${at('notes.md').replaceAll('/', '\\')}`)
+    expect(fileLinkOf(win, EPIC, 'issues/01-a.md')('notes.md')).toBeNull()
   })
 })
 

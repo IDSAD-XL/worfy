@@ -76,26 +76,34 @@ Code: `src/renderer/epic-overview/EpicOverview.tsx:429-454` · key lines: 435, 4
 
 ## 4. Ссылка spec-а открывает только материал, который канал нашёл
 
-Code: `src/renderer/epic-overview/spec-text.ts:59-65` · key lines: 62, 63
+Code: `src/renderer/epic-overview/spec-text.ts:100-109` · key lines: 101, 104, 106, 107
 
 ```ts
-export function fileLinkOf(materials: readonly EpicMaterial[], from: string): (href: string) => string | null {
+export function fileLinkOf(materials: readonly EpicMaterial[], epic: string, from: string): (href: string) => string | null {
+  const folder = epicFolderOf(materials, epic)
   return (href) => {
     const ref = refOf(href)
-    const material = materials.find((each) => each.from.includes(from) && each.refs.includes(ref))
+    const target = isAbsolute(ref) ? normal(ref) : folder === null ? null : normal(`${folder}/${folderOf(from)}/${ref}`)
+    // shortcut: without a material that tells the Epic's folder, the link is matched by its names alone, as before ticket 05's review
+    const material = materials.find((each) => each.from.includes(from) && each.refs.includes(ref) && (target === null || (each.path !== null && normal(each.path) === target)))
     return material !== undefined && material.found ? material.path : null
   }
 }
 ```
 
-- Что делает: по адресу ссылки (без `#fragment`, раскодированному — так материалы Ticket-а 04 пишут `refs`) находит
-  материал того же файла Epic-а и отдаёт его путь, только если канал его нашёл; иначе `null` — «not found».
+- Что делает: адрес ссылки (без `#fragment`, раскодированный — так материалы Ticket-а 04 пишут `refs`) разрешается от
+  папки файла, где стоит ссылка, и сравнивается с путём материала; путь отдаётся, только если канал материал нашёл,
+  иначе `null` — «not found». Папку Epic-а `epicFolderOf` выводит из самих материалов: у материала из папки Epic-а путь
+  равен «папка + ссылка от файла», и папка кончается именем Epic-а.
 - Почему здесь: бриф велит, чтобы ссылки на файлы вне Epic-а шли через «not found» канала; граница чтения решена в
-  Ticket-е 04 (`epic-materials.ts`), здесь она не повторяется.
-- Без него: ссылка `../../../elsewhere/old.md` открывалась бы как файл Project-а в редакторе.
+  Ticket-е 04 (`epic-materials.ts`), здесь она не повторяется. Сравнение с путём — находка раунда 1 review PR #2817: у
+  материала `refs` и `from` — плоские списки всех его имён и всех файлов, которые его называют.
+- Без него: ссылка `../../../elsewhere/old.md` открывалась бы как файл Project-а в редакторе, а ссылка `notes.md` из
+  `issues/01-a.md` (это `issues/notes.md`) открывала бы `<epic>/notes.md`, на который так ссылается spec.md.
 - Требование: [Что строить, п. 4](../issues/05-вид-обзора-overview-и-spec.md#что-строить)
 - Риски и пробелы test-ов: ссылка, которую разбор материалов Ticket-а 04 не увидел (например, в строке, которую он
-  считает кодом), тоже «not found» — это строже, чем нужно, но ничего не открывает.
+  считает кодом), тоже «not found» — это строже, чем нужно, но ничего не открывает. Если ни один материал не лежит в
+  папке Epic-а, папка неизвестна, и ссылка сверяется только по спискам, как до review (помечено `shortcut:`).
 
 ## 5. Renderer markdown: ссылка, которую вид не знает, ничего не открывает
 
@@ -152,11 +160,12 @@ Code: `src/renderer/canvas/nodes/EpicFrameNode.tsx:93-96` · key lines: 94, 95
 
 ## 8. Как проверено
 
-- `node scripts/vitest-electron.mjs test/unit/epic-overview-view.test.tsx` — exit 0, 19 test-ов.
-- Все test-ы модулей, которые импортируют тронутые файлы (84 файла, 2376 test-ов), — exit 0.
+- `node scripts/vitest-electron.mjs test/unit/epic-overview-view.test.tsx` — exit 0, 23 test-а.
+- Все test-ы модулей, которые импортируют тронутые файлы (84 файла в раунде 1; 9 файлов, 351 test, в раунде 2), — exit 0.
 - `pnpm typecheck` — exit 0; `pnpm lint` — exit 0.
 - Mutant-ы, красные: двойной щелчок по кнопке шапки открывает обзор — 1 test; ссылка «not found» остаётся ссылкой —
-  1; Esc всегда ведёт на Canvas — 1.
+  1; Esc всегда ведёт на Canvas — 1. Раунд 2: смена Project-а не уводит с обзора — 1; без проверки `ask !== asked`
+  старый ответ перетирает новый — 1; ссылка сверяется только по спискам `refs` и `from` — 2 (test красный до исправления).
 
 ## Проверить себя
 
@@ -166,7 +175,7 @@ Code: `src/renderer/canvas/nodes/EpicFrameNode.tsx:93-96` · key lines: 94, 95
    - Строки: `src/renderer/epic-overview/open.ts:29`
 2. Что увидит человек на месте ссылки spec-а на файл, которого нет среди найденных материалов?
    - Ответ: её текст неактивным и «(not found)»; ничего не открывается.
-   - Строки: `src/renderer/epic-overview/spec-text.ts:63`, `src/renderer/markdown/Markdown.tsx:145`
+   - Строки: `src/renderer/epic-overview/spec-text.ts:107`, `src/renderer/markdown/Markdown.tsx:145`
 3. Что произойдёт с watch main-а, когда человек уйдёт с обзора?
    - Ответ: эффект снимет подписку на `epic.changed` и вызовет `epic.unwatch`.
    - Строки: `src/renderer/epic-overview/EpicOverview.tsx:450`

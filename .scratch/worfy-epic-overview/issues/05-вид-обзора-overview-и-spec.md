@@ -103,10 +103,16 @@ Source: [spec.md](../spec.md), «Ticket-ы», 5; «Решение», 1–3; ре
   «Open epic overview», строка на каждый Epic, закрытые тоже; оттуда Esc ведёт на Canvas.
 - Esc и «Back» возвращают туда, откуда открыли; фокус после открытия — на заголовке вида.
 
-Test-ы: `test/unit/epic-overview-view.test.tsx` (19); `test/unit/view-registry.test.tsx` — десятый вид в реестре.
+Test-ы: `test/unit/epic-overview-view.test.tsx` (23); `test/unit/view-registry.test.tsx` — десятый вид в реестре.
 e2e `test/e2e/epic-overview.spec.ts` написан, локально не запускался; строка в `scripts/e2e-specs.table.json` для
 `src/renderer/epic-overview/**`. Mutant-ы, каждый красный: двойной щелчок по кнопке шапки тоже открывает обзор (1 test),
 ссылка «not found» остаётся ссылкой (1), Esc всегда ведёт на Canvas (1).
+
+Раунд 2 (review PR #2817): ссылка текста Epic-а разрешается от папки файла, где она стоит, и сверяется с путём
+материала, а не с плоскими списками его имён и файлов: `notes.md` в `issues/01-a.md` больше не открывает `notes.md`
+папки Epic-а. Новые test-ы: смена Project-а при открытом обзоре ведёт на Canvas и зовёт `epic.unwatch` старого Epic-а;
+старый ответ `epic.read`, пришедший после нового, не перетирает его. Mutant-ы, каждый красный: смена Project-а не уводит
+с обзора (1), без проверки `ask !== asked` (1); test ссылки был красным на старом сравнении по спискам (2).
 
 Вне раздела «Где в коде»: `src/renderer/shell/Toolbar.tsx` (тип `ShellView`), `test/unit/view-registry.test.tsx`
 (список видов), `src/renderer/epic-overview/spec-text.ts` (помощники вынесены: правило fast refresh), feature pages
