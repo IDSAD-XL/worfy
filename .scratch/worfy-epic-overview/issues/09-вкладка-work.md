@@ -51,7 +51,42 @@ Source: [spec.md](../spec.md), «Ticket-ы», 9; «Решение», 3 (Work) и
 ## Готово, когда
 
 - [ ] Component test: PR-ы из строк `PR:` со ссылкой; ни одного вызова канала GitHub или модели при открытии вкладки.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/epic-overview-work.test.tsx` exit 0 · mac - · ade7bb5c244f771bb8c59bb8f073d0afb573a6e1
 - [ ] Component test: Session-ы, ссылки в Run history с фильтром Epic-а и в Code story; Evidence «N of M verified».
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/epic-overview-work.test.tsx` exit 0 · mac - · ade7bb5c244f771bb8c59bb8f073d0afb573a6e1
 - [ ] Component test: сводка возвратов во вкладке Work — те же данные, что у рамки.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/epic-overview-work.test.tsx test/unit/epic-returns-action.test.tsx` exit 0 · mac - · ade7bb5c244f771bb8c59bb8f073d0afb573a6e1
 - [ ] Unit test: фильтр Run history по имени Epic-а.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/flight-recorder-filter.test.ts` exit 0 · mac - · ade7bb5c244f771bb8c59bb8f073d0afb573a6e1
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0; `ci-ok` зелёный на head PR.
+
+## Итог
+
+Вкладка Work — `src/renderer/epic-overview/WorkTab.tsx` и `work-tab.css`; в `EpicOverview.tsx` заглушка Work заменена
+панелью с `WorkTab`, остальное не тронуто. При открытии вкладка не зовёт ни один канал: нет GitHub и нет модели.
+
+- **Pull requests** — строки `PR:` из модели обзора (`epic.read`, Ticket 02), с Ticket-ом. Ссылка —
+  `<страница репозитория>/pull/<N>`, страница — `repoUrl` модели workflow (из `origin` Project-а). PR другого
+  репозитория (`PR: <repo>#N`, где `<repo>` — не последний кусок `repoUrl`) и PR Project-а без страницы на GitHub —
+  текст с подсказкой, адрес не угадывается. Открытие — `shell.openExternal`.
+- **Sessions** — `epicHistory(useArchive(projectId), epic)`, тот же список, что у «N sessions» рамки. Щелчок —
+  `openSessionInProject` с транскриптом Session-а (только чтение).
+- **Run history и Code story** — `openRunHistory(projectId, undefined, epic)` (список Run-ов Epic-а, чип «Epic filter»);
+  Code story Epic-а и каждого Ticket-а, у которого она есть (`epicStoryPath`, `ticketStoryPath`, `openStoryFile`);
+  причина отказа видна в строке `role="alert"`. Кнопки сборки story по кнопке здесь нет: она вызывает модель.
+- **Evidence** — по Ticket-у с пунктами раздела «Готово, когда»: «N of M verified», «K of L manual verified» и тексты
+  ручных пунктов; «Show the matrix» открывает `TicketEvidence`, как в focus mode. Файл Ticket-а (`tickets.read`)
+  читается только при раскрытии.
+- **Returns** — `EpicReturnsPanel` из `EpicReturns.tsx`: тот же hook чтения и тот же вывод, что у popover-а рамки
+  (hook и тело вынесены внутри файла), канал `epicReturns.read` вызывается только по «Read returns» / «Read again».
+- **Пустые части** названы: «No pull requests…», «No archived Sessions of this Epic.», «No Code story yet.», «No
+  Evidence…», у Epic-а без Ticket-ов — «No Tickets: no returns to read.»
+- **Фильтр Run history** (`filter.ts`): текст, равный имени Epic-а одного из Ticket-ов Run-а, оставляет span-ы
+  Ticket-ов именно этого Epic-а, а не Epic-а, чьё имя с него начинается (`shop` ≠ `shop-admin`). Прочие слова — как
+  раньше, по подстроке.
+- Feature page `docs/features/epic-frames.md` (вкладка Work, файл и test в таблицах) и `docs/features/flight-recorder.md`
+  (фильтр по имени Epic-а) — только английские; русский перевод — Ticket 14.
+
+Test-ы: `test/unit/epic-overview-work.test.tsx` (новый, 13 test-ов, axe), `test/unit/flight-recorder-filter.test.ts`
+(по имени Epic-а), `test/unit/epic-overview-view.test.tsx` (Work больше не пустая). Mutant-ы: отключённое чтение имени
+Epic-а в фильтре, ссылка на PR другого репозитория, чтение возвратов при открытии вкладки — все красные.
