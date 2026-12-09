@@ -15,7 +15,19 @@ import { epicOverview, type OverviewTicketFacts, type TicketFile } from '../../s
 import type { Ticket } from '../../src/shared/workflow/types'
 import { axeViolations } from './jsdom-axe'
 
-const state = vi.hoisted(() => ({ repoUrl: 'https://github.com/example/shop' as string | null }))
+const state = vi.hoisted(() => ({ repoUrl: 'https://github.com/example/shop' as string | null, rowDraws: new Map<number, number>() }))
+
+// How many times each row was drawn: a row asks for its agent's line once per draw (TicketsTab.tsx, AgentLine).
+vi.mock('../../src/renderer/canvas/ticket-agent-line', async (importOriginal) => {
+  const real = await importOriginal<typeof import('../../src/renderer/canvas/ticket-agent-line')>()
+  return {
+    ...real,
+    useTicketAgentLine: (projectId: string, epic: string, num: number) => {
+      state.rowDraws.set(num, (state.rowDraws.get(num) ?? 0) + 1)
+      return real.useTicketAgentLine(projectId, epic, num)
+    },
+  }
+})
 
 vi.mock('../../src/renderer/projects/useProjects', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../src/renderer/projects/useProjects')>()),
@@ -61,7 +73,7 @@ const facts = (num: number, ticketState: Ticket['state'], extra: Partial<Overvie
 const FILES: TicketFile[] = [
   {
     name: '01-t1.md',
-    text: '# 01\n\nStatus: done\nPR: #12\n\n## Result\n\nThe till takes cards.\n\nA second paragraph the tab does not show.\n',
+    text: '# 01\n\nStatus: done\nPR: #12\n\n## Result\n\nThe **till** takes `cards`, see [the note](notes/till.md).\n\nA second paragraph the tab does not show.\n',
     committedAt: '2026-12-05T10:00:00Z',
   },
   { name: '02-t2.md', text: '# 02\n\nStatus: claimed\n' },
@@ -148,7 +160,9 @@ describe('the Tickets by wave', () => {
     expect(first.getByTestId('epic-overview-ticket-num').textContent).toBe('01')
     expect(first.getByTestId('epic-overview-ticket-title').textContent).toBe('Ticket 1')
     expect(first.getByTestId('epic-overview-ticket-state').textContent).toBe('done')
-    expect(first.getByTestId('epic-overview-ticket-result').textContent).toBe('The till takes cards.')
+    // The result in the row is its plain words, not markdown: a list of 200+ rows draws no markdown (the opened text does).
+    expect(first.getByTestId('epic-overview-ticket-result').textContent).toBe('The till takes cards, see the note.')
+    expect(row(1).querySelector('.w-md, a, strong, code')).toBeNull()
     expect(first.getByTestId('epic-overview-ticket-result-at').textContent).toBe('2026-12-05')
     expect(within(row(2)).getByTestId('epic-overview-ticket-state').textContent).toBe('in work')
     expect(within(row(2)).getByTestId('epic-overview-ticket-result').textContent).toBe('No result yet')
@@ -309,6 +323,17 @@ describe('an Epic of 200+ Tickets', () => {
     expect(screen.getByTestId('epic-overview-tickets-count').textContent).toBe(`${2 * TICKETS_PAGE} of ${MANY} Tickets shown`)
   })
 
+  it('a part is small, and the next part draws only its own rows: the rows drawn before are not drawn again', () => {
+    // One commit draws at most 20 rows (the frame budget of ADR-0116 on the macOS runner, ticket 06 round 3).
+    expect(TICKETS_PAGE).toBeLessThanOrEqual(20)
+    ticketsTab(many())
+    state.rowDraws.clear()
+    act(() => near.at(-1)!())
+    expect(rows()).toHaveLength(2 * TICKETS_PAGE)
+    const drawn = [...state.rowDraws.keys()].sort((a, b) => a - b)
+    expect(drawn).toEqual(Array.from({ length: TICKETS_PAGE }, (_, at) => TICKETS_PAGE + at + 1))
+  })
+
   it('the keyboard reaches past the first part: the focus on its last Tickets draws the next', () => {
     ticketsTab(many())
     act(() => toggle(TICKETS_PAGE).focus())
@@ -317,17 +342,18 @@ describe('an Epic of 200+ Tickets', () => {
     expect(document.activeElement).toBe(toggle(TICKETS_PAGE + 1))
   })
 
-  it('the keyboard reaches past the first part when it ends inside the second wave: Wave 1 of 30, Wave 2 of 180', () => {
+  it('the keyboard reaches past the first part when it ends inside the second wave: Wave 1 of half a part, Wave 2 of the rest', () => {
+    const first = TICKETS_PAGE / 2
     const nums = (from: number, to: number) => Array.from({ length: to - from + 1 }, (_, at) => from + at).join(', ')
-    const plan = `# ${EPIC}: pay at the till\n\nStatus: accepted by the owner 2026-12-04\n\n## Waves\n\n| Wave | Tickets | What |\n|---|---|---|\n| 1 | ${nums(1, 30)} | the till |\n| 2 | ${nums(31, MANY)} | the receipt |\n`
+    const plan = `# ${EPIC}: pay at the till\n\nStatus: accepted by the owner 2026-12-04\n\n## Waves\n\n| Wave | Tickets | What |\n|---|---|---|\n| 1 | ${nums(1, first)} | the till |\n| 2 | ${nums(first + 1, MANY)} | the receipt |\n`
     const read = readOf(
       Array.from({ length: MANY }, (_, at) => facts(at + 1, 'open')),
       [],
       plan,
     )
-    expect(read.overview.waves.list.map((wave) => wave.tickets.length)).toEqual([30, MANY - 30])
+    expect(read.overview.waves.list.map((wave) => wave.tickets.length)).toEqual([first, MANY - first])
     ticketsTab(read)
-    // The first part: the 30 Tickets of Wave 1 and the first 10 of Wave 2, up to Ticket 40.
+    // The first part: the Tickets of Wave 1 and the first of Wave 2, up to Ticket TICKETS_PAGE.
     expect(rows().at(-1)!.getAttribute('data-num')).toBe(String(TICKETS_PAGE))
     act(() => toggle(TICKETS_PAGE).focus())
     expect(rows().length).toBeGreaterThan(TICKETS_PAGE)

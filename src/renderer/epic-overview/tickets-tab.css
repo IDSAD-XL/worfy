@@ -16,9 +16,13 @@
   list-style: none;
 }
 
+/* A row far from the view is not laid out or painted (as Library's tiles): it keeps the size it last had, about that
+   of a row with a two-line result before it is first drawn. */
 .w-eo-t {
   padding: var(--space-2) 0;
   border-bottom: 1px solid var(--border);
+  content-visibility: auto;
+  contain-intrinsic-size: auto 72px;
 }
 
 .w-eo-t__toggle {
@@ -119,10 +123,6 @@
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 3;
   line-clamp: 3;
-}
-
-.w-eo-t__result .w-md > :first-child {
-  margin-top: 0;
 }
 
 .w-eo-t__text {

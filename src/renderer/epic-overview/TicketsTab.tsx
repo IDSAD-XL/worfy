@@ -5,19 +5,21 @@
 // status line its card on the Canvas shows is here too (canvas/ticket-agent-line.ts).
 //
 // An Epic of 200+ Tickets: the model carries titles and results only, and the tab draws TICKETS_PAGE Tickets at a
-// time — the next part when the end of the list comes near the view, or when the keyboard reaches the last Tickets
-// drawn. Where the engine has no IntersectionObserver, every Ticket is drawn at once.
+// time — the next part when the end of the list comes near the view (as a transition), or when the keyboard reaches
+// the last Tickets drawn. A part draws only its own rows (TicketRow is memo'd, the parent's callbacks are stable), the
+// result in a row is plain words (resultWords; markdown only in the opened text), and the rows far from the view are
+// not laid out or painted (tickets-tab.css, content-visibility). Where the engine has no IntersectionObserver, every
+// Ticket is drawn at once.
 //
 // The keyboard: each Ticket is a button (Tab, and Enter or Space opens it); the arrow keys, Home and End walk the
 // Tickets, End to the Epic's last one, drawing the Tickets not drawn yet. A screen reader hears the number, the title
 // and the state.
-import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent } from 'react'
+import { memo, startTransition, useCallback, useEffect, useId, useMemo, useRef, useState, type KeyboardEvent } from 'react'
 import type { EpicRead } from '../../shared/ipc/epic'
 import { invoke } from '../ipc'
 import { TicketBody } from '../canvas/nodes/TicketBody'
 import { useTicketText } from '../canvas/nodes/ticket-text'
 import { useTicketAgentLine } from '../canvas/ticket-agent-line'
-import { Markdown } from '../markdown/Markdown'
 import { useProjects } from '../projects/useProjects'
 import { SubagentStatusLine } from '../session/SubagentStatusLine'
 import { ensureProject } from '../session/node-sessions'
@@ -27,8 +29,12 @@ import './tickets-tab.css'
 
 type OverviewTicket = EpicRead['overview']['tickets'][number]
 
-/** How many Tickets are drawn at first, and added each time the end of the list comes near. */
-export const TICKETS_PAGE = 40
+/**
+ * How many Tickets are drawn at first, and added each time the end of the list comes near. Small, so one commit stays
+ * within the frame budget (ADR-0116): at 40, with a markdown result per row and every row drawn again on each part, the
+ * macOS CI runner measured frames of 265 and 325 ms on an Epic of 210 Tickets.
+ */
+export const TICKETS_PAGE = 20
 
 /** How near the end of the list, in px of the scrolling panel, the next part is drawn. */
 const NEAR_PX = 600
@@ -42,6 +48,20 @@ const nn = (num: number): string => String(num).padStart(2, '0')
 
 /** A Ticket's title without the number epic-status may put before it («03 — Receipt» → «Receipt»), as on the Overview tab. */
 const titleOf = (ticket: Pick<OverviewTicket, 'num' | 'title'>): string => ticket.title.replace(/^\s*0*(\d+)\s*[—–:.-]\s*/u, (all, num: string) => (Number(num) === ticket.num ? '' : all)) || ticket.title
+
+/**
+ * The words of a result's first paragraph, as the row shows them: links, code marks and emphasis reduced to their
+ * words, the lines joined. Plain text, not markdown: a list of 200+ rows parses no markdown; the opened text does.
+ */
+const resultWords =(text: string): string =>
+  firstParagraph(text)
+    .replace(/^[ \t]*(?:#{1,6}|[-*+]|\d+[.)])[ \t]+/gmu, '')
+    .replace(/!?\[([^\]]*)\]\([^)]*\)/gu, '$1')
+    .replace(/`+/gu, '')
+    .replace(/(\*\*|__)(.+?)\1/gu, '$2')
+    .replace(/(^|[^\w*])\*(?!\s)([^*]+?)\*(?!\w)/gu, '$1$2')
+    .replace(/\s+/gu, ' ')
+    .trim()
 
 /** The Ticket's file in the Epic folder, as the materials name the files that link them. */
 const fileOf = (ticket: Pick<OverviewTicket, 'num' | 'slug'>): string => `issues/${nn(ticket.num)}-${ticket.slug}.md`
@@ -130,17 +150,23 @@ interface RowProps {
   ticket: OverviewTicket
   read: EpicRead
   repoUrl: string | null
-  onFocusRow: () => void
+  /** The Ticket's place in the whole list, in the order of the waves. */
+  index: number
+  onFocusRow: (index: number) => void
   onKeyDown: (event: KeyboardEvent<HTMLButtonElement>) => void
 }
 
-function TicketRow({ projectId, epic, ticket, read, repoUrl, onFocusRow, onKeyDown }: RowProps) {
+/**
+ * One Ticket of the list. Drawn again only when its own props change: a new part of the list draws its own rows, not
+ * the rows drawn before it (the parent's callbacks are stable).
+ */
+const TicketRow = memo(function TicketRow({ projectId, epic, ticket, read, repoUrl, index, onFocusRow, onKeyDown }: RowProps) {
   const [open, setOpen] = useState(false)
   const id = useId()
   const title = titleOf(ticket)
   const state = STATE_WORDS[ticket.state]
-  const resultLink = useMemo(() => fileLinkOf(read.materials, epic, fileOf(ticket)), [read.materials, epic, ticket])
   const { result } = ticket
+  const words = result === null ? '' : resultWords(result.text)
   return (
     <li className="w-eo-t" data-testid="epic-overview-ticket" data-num={ticket.num} data-state={ticket.state}>
       {/* Not a heading: the opened text brings its own H1 and H2, and a row heading above them would break their order. */}
@@ -155,7 +181,7 @@ function TicketRow({ projectId, epic, ticket, read, repoUrl, onFocusRow, onKeyDo
           aria-controls={open ? `${id}-text` : undefined}
           aria-label={`${nn(ticket.num)} ${title}, ${state}`}
           onClick={() => setOpen((was) => !was)}
-          onFocus={onFocusRow}
+          onFocus={() => onFocusRow(index)}
           onKeyDown={onKeyDown}
         >
           <svg className="w-eo-t__chevron" width="10" height="10" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
@@ -186,14 +212,14 @@ function TicketRow({ projectId, epic, ticket, read, repoUrl, onFocusRow, onKeyDo
           No result yet
         </p>
       ) : (
-        <div className="w-eo-t__result" data-testid="epic-overview-ticket-result">
-          <Markdown text={firstParagraph(result.text)} projectId={projectId} fileLink={resultLink} />
-        </div>
+        <p className="w-eo-t__result" data-testid="epic-overview-ticket-result" title={words}>
+          {words}
+        </p>
       )}
       {open ? <TicketText projectId={projectId} epic={epic} ticket={ticket} read={read} id={`${id}-text`} labelledBy={`${id}-toggle`} /> : null}
     </li>
   )
-}
+})
 
 /** The Tickets tab: the Tickets of the Epic by wave, drawn in parts. */
 export function TicketsTab({ projectId, read }: { projectId: string; read: EpicRead }) {
@@ -220,15 +246,20 @@ export function TicketsTab({ projectId, read }: { projectId: string; read: EpicR
   const total = waves.reduce((sum, wave) => sum + wave.list.length, 0)
   const parts = typeof IntersectionObserver === 'function'
   const shown = parts ? Math.min(limit, total) : total
+  // What the stable callbacks of the rows read: the counts of the last render.
+  const counts = useRef({ shown, total })
+  useEffect(() => {
+    counts.current = { shown, total }
+  }, [shown, total])
 
-  // The end of the list near the view: the next part. Observed again after each part, so a list still short of the
-  // view's end goes on drawing.
+  // The end of the list near the view: the next part, drawn as a transition so the scroll is not held while it is
+  // drawn. Observed again after each part, so a list still short of the view's end goes on drawing.
   useEffect(() => {
     const element = end.current
     if (!parts || element === null || shown >= total) return
     const observer = new IntersectionObserver(
       (entries) => {
-        if (entries.some((entry) => entry.isIntersecting)) setLimit((was) => was + TICKETS_PAGE)
+        if (entries.some((entry) => entry.isIntersecting)) startTransition(() => setLimit((was) => was + TICKETS_PAGE))
       },
       { root: element.closest('.w-eo__panel'), rootMargin: `${NEAR_PX}px 0px` },
     )
@@ -244,27 +275,29 @@ export function TicketsTab({ projectId, read }: { projectId: string; read: EpicR
     all?.[all.length - 1]?.focus()
   }, [shown, total])
 
-  if (overview.tickets.length === 0) return <p className="w-eo__muted w-eo__pad">This Epic has no Tickets yet.</p>
-
-  const toggles = (): HTMLElement[] => [...(list.current?.querySelectorAll<HTMLElement>('[data-ticket-toggle]') ?? [])]
-  const onKeyDown = (event: KeyboardEvent<HTMLButtonElement>) => {
+  // The keys of the list, one function for every row.
+  const onKeyDown = useCallback((event: KeyboardEvent<HTMLButtonElement>) => {
     if (!['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)) return
-    const all = toggles()
+    const all = [...(list.current?.querySelectorAll<HTMLElement>('[data-ticket-toggle]') ?? [])]
     const at = all.indexOf(event.currentTarget)
     if (at === -1) return
     event.preventDefault()
     // End is the Epic's last Ticket: the Tickets not drawn yet are drawn, and the focus goes there once they are.
-    if (event.key === 'End' && shown < total) {
+    if (event.key === 'End' && counts.current.shown < counts.current.total) {
       focusLast.current = true
-      setLimit(total)
+      setLimit(counts.current.total)
       return
     }
     const next = event.key === 'Home' ? 0 : event.key === 'End' ? all.length - 1 : Math.min(all.length - 1, Math.max(0, at + (event.key === 'ArrowDown' ? 1 : -1)))
     all[next]?.focus()
-  }
-  const onFocusAt = (index: number) => () => {
-    if (index >= shown - KEYBOARD_AHEAD && shown < total) setLimit((was) => Math.max(was, shown + TICKETS_PAGE))
-  }
+  }, [])
+  // The focus on one of the last Tickets drawn draws the next part at once: the keyboard needs the next row now.
+  const onFocusRow = useCallback((index: number) => {
+    const { shown: drawn, total: all } = counts.current
+    if (index >= drawn - KEYBOARD_AHEAD && drawn < all) setLimit((was) => Math.max(was, drawn + TICKETS_PAGE))
+  }, [])
+
+  if (overview.tickets.length === 0) return <p className="w-eo__muted w-eo__pad">This Epic has no Tickets yet.</p>
 
   return (
     <div className="w-eo-tickets" ref={list} data-testid="epic-overview-tickets">
@@ -278,7 +311,7 @@ export function TicketsTab({ projectId, read }: { projectId: string; read: EpicR
             <h2 className="w-eo__h">{`${name} · ${wave.done} of ${wave.total} done`}</h2>
             <ul className="w-eo-tickets__list">
               {drawn.map((ticket, at) => (
-                <TicketRow key={ticket.num} projectId={projectId} epic={epic} ticket={ticket} read={read} repoUrl={repoUrl} onFocusRow={onFocusAt(wave.start + at)} onKeyDown={onKeyDown} />
+                <TicketRow key={ticket.num} projectId={projectId} epic={epic} ticket={ticket} read={read} repoUrl={repoUrl} index={wave.start + at} onFocusRow={onFocusRow} onKeyDown={onKeyDown} />
               ))}
             </ul>
           </section>

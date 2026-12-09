@@ -32,12 +32,13 @@ Canvas. A frame opened from the Done shelf opens it the same way. A double click
 Note.
 
 **The Tickets tab of the Epic overview.** The Tickets by wave, each with its number, title, state, the PRs of its `PR:`
-lines (a PR of the Project's repository opens its GitHub page in the browser) and the first paragraph of its result,
-cut to three lines, with the date of the result; a Ticket without one says «No result yet». A click, Enter or Space on a
+lines (a PR of the Project's repository opens its GitHub page in the browser) and the first paragraph of its result
+as plain words (no links or formatting; the opened text has them), cut to three lines, with the date of the result; a Ticket without one says «No result yet». A click, Enter or Space on a
 Ticket opens its full text in place: only then is that one file read, and closing it drops the text. While an agent
 works on a Ticket, its row shows the same status line as its card. The arrow keys, Home and End walk the Tickets, End to the
-Epic's last one; a screen reader hears each as its number, title and state. A long Epic is drawn 40 Tickets at a time: the next 40 come
-when the end of the list nears the view or when the keyboard reaches the last Tickets drawn.
+Epic's last one; a screen reader hears each as its number, title and state. A long Epic is drawn 20 Tickets at a time: the next 20 come
+when the end of the list nears the view or when the keyboard reaches the last Tickets drawn, and the rows far from the
+view are not laid out or painted.
 
 **The Work tab of the Epic overview** shows the work of the Epic, and opening it asks neither GitHub nor a model:
 
