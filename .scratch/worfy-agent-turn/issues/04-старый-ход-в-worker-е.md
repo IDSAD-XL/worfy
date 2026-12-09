@@ -54,8 +54,10 @@ Source: [spec.md](../spec.md), «Ticket-ы», 4; «Решение», 5; «Реш
 
 - [ ] Contract test чтения хода с Subagent-ами и поиска по времени зелёный.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/agent-turn-read.test.ts` exit 0 · mac - · f0e536798a0cd04edf281113d924a2bc427ac39b
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/agent-turn-read.test.ts` exit 0 · mac - · a67d6efe8b93ae3b80ea611168771061e87a6fc4
 - [ ] Contract test Codex: ход с временами, Subagent — одна полоса без шагов.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/agent-turn-read.test.ts test/unit/codex-history.test.ts` exit 0 · mac - · f0e536798a0cd04edf281113d924a2bc427ac39b
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/agent-turn-read.test.ts test/unit/codex-history.test.ts test/contract/codex-compat.test.ts` exit 0 · mac - · a67d6efe8b93ae3b80ea611168771061e87a6fc4
 - [ ] `pnpm test:perf` — exit 0.
   - evidence: test-run pass · `pnpm test:perf` exit 0 · mac - · f0e536798a0cd04edf281113d924a2bc427ac39b
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0; `ci-ok` зелёный на head PR.
@@ -105,7 +107,7 @@ Codex Session-ов Project-а. Подписка Codex не спрашивает:
 - Codex только по запросу;
 - ход Codex с временами и прерванный ход на fake app-server (скрипт `test/fixtures/codex-scripts/turn-times.jsonl`).
 
-`test/unit/codex-history.test.ts` — второе сообщение в ходе Codex, ход `inProgress` и `failed`.
+`test/unit/codex-history.test.ts` — второе сообщение в ходе Codex, ход `inProgress` и `failed`, Subagent Codex — одна полоса без шагов. Скрипт fake app-server-а играет только формы записей закреплённой версии Codex (`test/contract/codex-compat.test.ts`), а в них нет item-а Subagent-а в `thread/read`. Поэтому Subagent Codex проверяет unit test на объекте в коде test-а.
 `test/contract/claude-home-registry.test.ts` — в списке каналов домена три новых.
 
 Mutant-ы, каждый красный:
