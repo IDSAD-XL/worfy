@@ -1,7 +1,7 @@
 # 08: Входы в Sequence — ход в OpenedSession, Run history и Work track
 
 Type: task
-Status: open
+Status: claimed 2026-12-09T08:24Z
 Blocked by: 05
 Source: [spec.md](../spec.md), «Ticket-ы», 8; «Решение», 7; «Решения по реализации» («`OpenedSession`»); «Решения по
 test-ам», e2e; история 4; «Риски» («Ручная волна без Run history»); «Волны», Wave 4

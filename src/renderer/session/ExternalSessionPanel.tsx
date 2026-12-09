@@ -15,7 +15,7 @@ import { useProjects, useReadOnly } from '../projects/useProjects'
 import { ariaKeys, label, matches } from '../shortcuts/match'
 import { StatusChip, type Status } from '../theme/primitives'
 import { useFork } from './fork'
-import { openSession, subagentParent, subagentSession, useNavigation, type OpenedSession } from './navigation'
+import { openSession, subagentParent, subagentSession, useNavigation, type OpenedSession, type OpenedTurn } from './navigation'
 import { isRunning, useSessionNodeView } from './node-sessions'
 import type { RailBlock } from './rail/index'
 import { readOnlyLine, worfyNodeOf } from './read-only-line'
@@ -25,7 +25,7 @@ import { SnippetRuns } from './SnippetTerminal'
 import { Transcript } from './Transcript'
 import { VendorBadge } from './VendorBadge'
 import { HideToolsButton } from './HideToolsButton'
-import { useSessionMode } from '../agent-turn/session-mode'
+import { turnBack, useSessionMode } from '../agent-turn/session-mode'
 import { SequenceView } from '../agent-turn/SequenceView'
 import { ViewSwitch } from '../agent-turn/ViewSwitch'
 import { SessionFind } from './SessionFind'
@@ -64,6 +64,8 @@ export interface ExternalSessionPanelProps {
   agentId?: string | undefined
   /** The rail's blocks (rail/index.ts); the Session's rail is not drawn for a Subagent. */
   blocks?: readonly RailBlock[]
+  /** Opened on a turn (worfy-agent-turn ticket 08): its Sequence view on it, with «Back» where it was opened from. */
+  turn?: OpenedTurn | undefined
 }
 
 function BackArrow({ to, name }: { to: OpenedSession; name: string }) {
@@ -105,7 +107,7 @@ const styles = {
   link: { padding: 0, border: 'none', background: 'none', font: 'inherit', color: 'var(--accent)', textDecoration: 'underline', textUnderlineOffset: 2 },
 } satisfies Record<string, CSSProperties>
 
-export function ExternalSessionPanel({ projectId, nodeId, sessionId, agentId, blocks = [] }: ExternalSessionPanelProps) {
+export function ExternalSessionPanel({ projectId, nodeId, sessionId, agentId, blocks = [], turn }: ExternalSessionPanelProps) {
   const root = useProjects()?.projects.find((project) => project.id === projectId)?.path
   const { live, history } = useClaudeHome(root)
   const transcript = useSessionTranscript(root, sessionId, agentId)
@@ -170,8 +172,8 @@ export function ExternalSessionPanel({ projectId, nodeId, sessionId, agentId, bl
   const desktop = session ? session.entrypoint === 'claude-desktop' : data?.source === 'desktop'
   const cwd = session?.cwd ?? data?.cwd ?? history.find((each) => each.sessionId === sessionId)?.cwd
   const line = readOnlyLine({ subagent: agentId !== undefined, worfy: own === undefined ? null : { running: ownRuns }, desktop })
-  // Transcript | Sequence (worfy-agent-turn ticket 05).
-  const modes = useSessionMode()
+  // Transcript | Sequence (worfy-agent-turn ticket 05); opened on a turn, Sequence at it (ticket 08).
+  const modes = useSessionMode(null, turn)
 
   /** Its live view, while this read-only one is still what the Session view shows: a user who went elsewhere stays there. */
   const openLive = (liveNodeId: string) => {
@@ -262,6 +264,9 @@ export function ExternalSessionPanel({ projectId, nodeId, sessionId, agentId, bl
               awaitsFile={agentId === undefined && root === undefined}
               {...(vendor !== undefined && isVendorId(vendor) ? { vendor } : {})}
               onShowInTranscript={modes.showInTranscript}
+              aim={modes.aim}
+              onAimed={modes.aimed}
+              back={turnBack(projectId, turn)}
             />
           ) : null}
           {empty !== null ? (

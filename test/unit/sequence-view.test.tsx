@@ -367,3 +367,138 @@ describe('the switch Transcript | Sequence in a Subagent’s window', () => {
     expect(screen.getByRole('button', { name: 'Transcript' }).getAttribute('aria-pressed')).toBe('true')
   })
 })
+
+/**
+ * A turn of two sections whose Subagent reported before the person's next message: section 0 from s(0) — the Agent
+ * call at s(1) —, section 1, the report, from s(8).
+ */
+function reported(): AgentTurnAnswer {
+  const base = answer()
+  const turn = base.turn!
+  const [first, second] = turn.sections
+  return {
+    ...base,
+    next: s(30),
+    turn: {
+      ...turn,
+      end: s(9),
+      sections: [first!, { ...second!, start: s(8), end: s(9), calls: [{ id: 'w1', name: 'Write', argument: 'notes.md', messageId: 'm-w1', start: s(8.5), end: s(8.6), isError: false, resultLine: 'ok' }] }],
+      subagents: [{ ...turn.subagents[0]!, end: s(8), afterTurnEnd: false }],
+    },
+  }
+}
+
+const SESSION_FILES = { projectRoot: '/repo/example', sessionId: 'eeeeeeee-0000-4000-8000-000000000005', codex: false }
+const THREE_PROMPTS = [prompt('older', s(-60)), prompt('map the parser', s(0)), prompt('later', s(30))]
+
+describe('the Sequence view opened on a moment of a turn (worfy-agent-turn ticket 08)', () => {
+  it('picks the turn the moment falls in, reads it, and brings the section that holds the moment into view, lit', async () => {
+    answers['claudeHome.watchAgentTurn'] = () => ({ version: 1, result: { ok: true, value: reported() } })
+    const onAimed = vi.fn()
+    const { SequenceView } = await import('../../src/renderer/agent-turn/SequenceView')
+    render(<SequenceView events={THREE_PROMPTS} session={SESSION_FILES} aim={{ at: s(8.5), seq: 1 }} onAimed={onAimed} onShowInTranscript={() => undefined} />)
+    await screen.findByTestId('sequence-row-w1')
+    // The turn of the message at s(0), not the last one.
+    expect(screen.getByTestId('sequence-picker-label').textContent).toBe('Prompt 2 of 3 · 2 turns')
+    expect(asked.filter((call) => call.channel === 'claudeHome.watchAgentTurn').map((call) => call.input)).toEqual([{ projectRoot: SESSION_FILES.projectRoot, sessionId: SESSION_FILES.sessionId, turn: { at: s(0) } }])
+    // The second section, the report, holds s(8.5): it is the one brought into view.
+    const sections = screen.getAllByTestId('sequence-section')
+    expect(sections.map((section) => section.getAttribute('data-aimed'))).toEqual([null, 'true'])
+    expect(onAimed).toHaveBeenCalledTimes(1)
+  })
+
+  it('a moment before the first message read reads the earlier part of the transcript until its turn is there', async () => {
+    const load = vi.fn()
+    const { SequenceView } = await import('../../src/renderer/agent-turn/SequenceView')
+    const events = [prompt('later', s(100)), use('r2', 'Read', { file_path: 'b.ts' }, s(101)), done('r2', 'ok', s(101.2))]
+    const view = render(<SequenceView events={events} session={null} earlier={{ load, loading: false }} aim={{ at: s(2), seq: 1 }} onAimed={() => undefined} onShowInTranscript={() => undefined} />)
+    expect(load).toHaveBeenCalledTimes(1)
+    view.rerender(<SequenceView events={events} session={null} earlier={{ load, loading: true }} aim={{ at: s(2), seq: 1 }} onAimed={() => undefined} onShowInTranscript={() => undefined} />)
+    expect(load).toHaveBeenCalledTimes(1)
+    const all = [prompt('first', s(0)), use('r1', 'Read', { file_path: 'a.ts' }, s(1)), done('r1', 'ok', s(1.2)), ...events]
+    view.rerender(<SequenceView events={all} session={null} aim={{ at: s(2), seq: 1 }} onAimed={() => undefined} onShowInTranscript={() => undefined} />)
+    expect(screen.getByTestId('sequence-picker-label').textContent).toBe('Prompt 1 of 2 · 1 turn')
+    expect(rowOf('r1')).toBeTruthy()
+    expect(load).toHaveBeenCalledTimes(1)
+  })
+
+  it('a picked turn stays: once aimed, ‹ and › move as before, and the same aim does not pull the view back', async () => {
+    const { SequenceView } = await import('../../src/renderer/agent-turn/SequenceView')
+    const events = [prompt('first', s(0)), use('a', 'Read', { file_path: 'a.ts' }, s(1)), done('a', 'ok', s(1.1)), prompt('second', s(10)), use('b', 'Read', { file_path: 'b.ts' }, s(11)), done('b', 'ok', s(11.1)), prompt('third', s(20))]
+    const view = render(<SequenceView events={events} session={null} aim={{ at: s(5), seq: 1 }} onAimed={() => undefined} onShowInTranscript={() => undefined} />)
+    expect(screen.getByTestId('sequence-picker-label').textContent).toBe('Prompt 1 of 3 · 1 turn')
+    fireEvent.click(screen.getByRole('button', { name: 'Next prompt' }))
+    view.rerender(<SequenceView events={events} session={null} aim={{ at: s(5), seq: 1 }} onAimed={() => undefined} onShowInTranscript={() => undefined} />)
+    expect(screen.getByTestId('sequence-picker-label').textContent).toBe('Prompt 2 of 3 · 1 turn')
+    // A new ask, of the same moment, opens it again.
+    view.rerender(<SequenceView events={events} session={null} aim={{ at: s(5), seq: 2 }} onAimed={() => undefined} onShowInTranscript={() => undefined} />)
+    expect(screen.getByTestId('sequence-picker-label').textContent).toBe('Prompt 1 of 3 · 1 turn')
+  })
+
+  it('«Back» leads where the view was opened from; without a place to go back to there is none', async () => {
+    const onBack = vi.fn()
+    const { SequenceView } = await import('../../src/renderer/agent-turn/SequenceView')
+    const view = render(<SequenceView events={[prompt('go', s(0))]} session={null} back={{ name: 'Run history', onBack }} onShowInTranscript={() => undefined} />)
+    fireEvent.click(screen.getByRole('button', { name: 'Back to Run history' }))
+    expect(onBack).toHaveBeenCalledTimes(1)
+    view.rerender(<SequenceView events={[prompt('go', s(0))]} session={null} onShowInTranscript={() => undefined} />)
+    expect(screen.queryByRole('button', { name: /^Back to/u })).toBeNull()
+  })
+
+  it('the mode of a panel: an opened turn switches it to Sequence and aims once; a new ask of it aims again', async () => {
+    const { renderHook } = await import('@testing-library/react')
+    const { useSessionMode } = await import('../../src/renderer/agent-turn/session-mode')
+    const hook = renderHook(({ turn }) => useSessionMode(null, turn), { initialProps: { turn: undefined as { at: number; seq: number } | undefined } })
+    expect(hook.result.current.mode).toBe('transcript')
+    expect(hook.result.current.aim).toBeNull()
+    hook.rerender({ turn: { at: s(3), seq: 1 } })
+    expect(hook.result.current.mode).toBe('sequence')
+    expect(hook.result.current.aim).toEqual({ at: s(3), seq: 1 })
+    act(() => hook.result.current.aimed())
+    expect(hook.result.current.aim).toBeNull()
+    act(() => hook.result.current.setMode('transcript'))
+    hook.rerender({ turn: { at: s(3), seq: 1 } })
+    expect(hook.result.current.mode).toBe('transcript')
+    hook.rerender({ turn: { at: s(3), seq: 2 } })
+    expect(hook.result.current.mode).toBe('sequence')
+    expect(hook.result.current.aim).toEqual({ at: s(3), seq: 2 })
+  })
+
+  it('a Session opened on a turn from Run history: its window opens in Sequence on that turn, and «Back» goes back to Run history once', async () => {
+    const PROJECT = 'alpha-0000000a'
+    const SESSION = SESSION_FILES.sessionId
+    Object.assign(answers, {
+      'projects.list': () => ({ projects: [{ id: PROJECT, name: 'alpha', path: '/repo/example', branch: 'main' }], activeId: PROJECT, revision: 1 }),
+      'linked.state': () => ({ machines: [] }),
+      'claudeHome.sessions': () => ({ live: [], history: [{ sessionId: SESSION, title: 'Wave 3', size: 10, modifiedAt: 0, live: false }] }),
+      'claudeHome.watchLive': () => ({ version: 1, result: { ok: true, value: { live: [] } } }),
+      'claudeHome.close': () => ({ closed: true }),
+      'claudeHome.transcript': () => ({ found: true, events: THREE_PROMPTS, reset: false, more: false, cursor: { offset: 0, fileId: null } }),
+      'claudeHome.watchAgentTurn': () => ({ version: 1, result: { ok: true, value: reported() } }),
+      'layout.get': () => ({ projectId: PROJECT, layout: { nodes: [], viewport: { x: 0, y: 0, zoom: 1 } }, revision: 1 }),
+      'layout.apply': () => ({ revision: 2 }),
+      'sessions.views': () => ({ views: [] }),
+      'orchestrator.view': () => ({ view: null }),
+    })
+    const { openSessionTurn, setView, useNavigation } = await import('../../src/renderer/session/navigation')
+    setView('history')
+    openSessionTurn({ nodeId: `session:${SESSION}`, projectId: PROJECT, external: { sessionId: SESSION } }, s(8.5), 'Run history')
+    expect(useNavigation.getState().view).toBe('session')
+    const turn = useNavigation.getState().opened[PROJECT]?.turn
+    expect(turn).toEqual({ at: s(8.5), seq: expect.any(Number), back: { view: 'history', name: 'Run history' } })
+    const { ExternalSessionPanel } = await import('../../src/renderer/session/ExternalSessionPanel')
+    const view = render(<ExternalSessionPanel projectId={PROJECT} nodeId={`session:${SESSION}`} sessionId={SESSION} turn={turn} />)
+    await screen.findByTestId('sequence-row-w1')
+    expect(screen.getByRole('button', { name: 'Sequence' }).getAttribute('aria-pressed')).toBe('true')
+    expect(screen.getByTestId('sequence-picker-label').textContent).toBe('Prompt 2 of 3 · 2 turns')
+    expect(screen.getAllByTestId('sequence-section')[1]?.getAttribute('data-aimed')).toBe('true')
+    fireEvent.click(screen.getByRole('button', { name: 'Back to Run history' }))
+    expect(useNavigation.getState().view).toBe('history')
+    // The place is used up: the same Session shown again has no «Back», and stays on its turn.
+    const after = useNavigation.getState().opened[PROJECT]?.turn
+    expect(after).toEqual({ at: s(8.5), seq: turn!.seq })
+    view.rerender(<ExternalSessionPanel projectId={PROJECT} nodeId={`session:${SESSION}`} sessionId={SESSION} turn={after} />)
+    expect(screen.queryByRole('button', { name: 'Back to Run history' })).toBeNull()
+    expect(screen.getByTestId('sequence-picker-label').textContent).toBe('Prompt 2 of 3 · 2 turns')
+  })
+})

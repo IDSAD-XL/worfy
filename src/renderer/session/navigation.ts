@@ -30,6 +30,22 @@ export interface OpenedSession {
    * worfy, or with `agentId` one Subagent of any Session (ticket 15).
    */
   external?: { sessionId: string; agentId?: string | undefined } | undefined
+  /** Open its Sequence view on a turn (worfy-agent-turn ticket 08): openSessionTurn. */
+  turn?: OpenedTurn | undefined
+}
+
+/**
+ * A moment of a Session's turn its Session view opens on, in the Sequence view (worfy-agent-turn ticket 08): Run
+ * history's Links of an Orchestrator turn or an agent, the Span panel of Work track. The turn shown is the one whose
+ * message of the person came last at or before `at`, brought into view at the section that holds `at`.
+ */
+export interface OpenedTurn {
+  /** The moment, ms: the start of the turn or of the Subagent the person picked. */
+  at: number
+  /** Counts the asks: the same moment asked for again opens it again, after the person went elsewhere in the view. */
+  seq: number
+  /** Where «Back» of the Sequence view leads: the view it was opened from, by its name. Gone once used. */
+  back?: { view: ShellView; name: string } | undefined
 }
 
 interface NavigationStore {
@@ -198,6 +214,28 @@ export function openSession(opened: OpenedSession): void {
   }))
   if (readOnlyNow() !== null || isSourceNodeId(opened.nodeId)) return
   void invoke('layout.apply', { projectId: opened.projectId, op: { op: 'touch', id: opened.nodeId } }).catch(() => undefined)
+}
+
+let turnAsks = 0
+
+/**
+ * Shows the Session view on `opened` in its Sequence view at the moment `at` of a turn (OpenedTurn), with «Back» to
+ * the view shown now, called `backName` — none when the Session view itself asks.
+ */
+export function openSessionTurn(opened: OpenedSession, at: number, backName: string): void {
+  const from = useNavigation.getState().view
+  turnAsks += 1
+  openSession({ ...opened, turn: from === 'session' ? { at, seq: turnAsks } : { at, seq: turnAsks, back: { view: from, name: backName } } })
+}
+
+/** «Back» of the Sequence view opened on a turn: to the view it was opened from, once; the Session keeps its turn. */
+export function backFromTurn(projectId: string): void {
+  const opened = useNavigation.getState().opened[projectId]
+  const back = opened?.turn?.back
+  if (opened?.turn === undefined || back === undefined) return
+  const turn = { at: opened.turn.at, seq: opened.turn.seq }
+  useNavigation.setState((state) => ({ opened: { ...state.opened, [projectId]: { ...opened, turn } } }))
+  setView(back.view)
 }
 
 /**

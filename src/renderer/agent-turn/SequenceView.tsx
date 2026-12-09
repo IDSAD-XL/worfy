@@ -11,7 +11,11 @@
 // - Its text is the text of those events: what the Transcript shows, Masking's placeholders included.
 // - Only the rows near the visible part are drawn, MAX_DRAWN at most (row-window.ts, shared with the Transcript); each
 //   kind of row has a fixed height, so none is measured.
-import { useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react'
+// - Opened on a moment (`aim`, ticket 08: Run history's Links, Work track's Span panel), it picks the turn of the last
+//   message of the person at or before it — reading the earlier part of the transcript until that message is there —
+//   and brings the section that holds the moment to the top, lit. Once per ask: the person's own picks after it stay.
+//   «← Run history» or «← Work track» (`back`) goes back there.
+import { useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import { agentTurns } from '../../shared/agent-turn/model'
 import type { AgentEvent } from '../../shared/agent/events'
 import type { AgentTurnRead } from '../../shared/ipc/claude-home'
@@ -19,7 +23,7 @@ import type { VendorId } from '../../shared/vendors/vendor'
 import { DRAW_ALL_UP_TO, rowWindow, spanOf } from '../session/row-window'
 import { formatDuration } from '../session/format'
 import type { EarlierControl } from '../session/Transcript'
-import { AGENT, argumentParts, sequenceOf, stepDuration, YOU, type Lane, type SequenceRow, type Step, type SubagentSteps } from './sequence'
+import { AGENT, argumentParts, sectionAt, sequenceOf, stepDuration, YOU, type Lane, type SequenceRow, type Step, type SubagentSteps } from './sequence'
 import { useAgentTurn, type TurnKey } from './turn-store'
 import './sequence.css'
 
@@ -43,7 +47,21 @@ export interface SequenceViewProps {
   vendor?: VendorId | undefined
   /** «Show in Transcript» of a step: the call to bring into view there. */
   onShowInTranscript: (toolUseId: string) => void
+  /** A moment to open on (ticket 08): its turn picked, its section brought into view; `onAimed` once it is. */
+  aim?: SequenceAim | null | undefined
+  onAimed?: (() => void) | undefined
+  /** «Back» to where the view was opened from (ticket 08), by its name; none without. */
+  back?: { name: string; onBack: () => void } | undefined
 }
+
+/** A moment of a turn the view is asked to show; `seq` tells one ask from the next. */
+export interface SequenceAim {
+  at: number
+  seq: number
+}
+
+/** The turn among `prompts` the moment `at` falls in: the last whose message came at or before it; -1 — none did. */
+const turnOfMoment = (prompts: readonly { start: number | null }[], at: number): number => prompts.findLastIndex((turn) => turn.start !== null && turn.start <= at)
 
 const rowHeight = (row: SequenceRow): number => (row.kind === 'section' ? SECTION_HEIGHT : ROW_HEIGHT)
 const laneX = (index: number): number => GUTTER + index * LANE_WIDTH + LANE_WIDTH / 2
@@ -59,29 +77,58 @@ const since = (at: number, start: number): string => {
 }
 const plural = (count: number, word: string): string => `${count} ${word}${count === 1 ? '' : 's'}`
 
-export function SequenceView({ events, earlier, session, awaitsFile = false, vendor, onShowInTranscript }: SequenceViewProps) {
+export function SequenceView({ events, earlier, session, awaitsFile = false, vendor, onShowInTranscript, aim = null, onAimed, back }: SequenceViewProps) {
   const turns = useMemo(() => agentTurns(events, vendor === undefined ? {} : { vendor }), [events, vendor])
   const prompts = useMemo(() => turns.filter((turn) => turn.prompt !== null && turn.start !== null), [turns])
   // The turn picked by its start — or, with `before`, the one before it, once «Load earlier» brought it; null: the
   // last one, which a new message moves on.
   const [picked, setPicked] = useState<{ at: number; before: boolean } | null>(null)
+  // The ask of a moment whose turn is picked, and that turn's start: its section is brought into view once drawn.
+  const [aimedAt, setAimedAt] = useState<{ seq: number; start: number } | null>(null)
+  const pending = aim !== null && aim.seq !== aimedAt?.seq
+  const aimIndex = pending ? turnOfMoment(prompts, aim.at) : -1
+  // Before the first message read: the earlier part of the transcript is read until the turn is there.
+  const readEarlier = pending && aimIndex === -1 && earlier !== undefined
+  if (pending && !readEarlier && prompts.length > 0) {
+    // With nothing earlier to read, a moment before the first message opens the first turn.
+    const target = prompts[Math.max(aimIndex, 0)]!.start!
+    setAimedAt({ seq: aim.seq, start: target })
+    setPicked({ at: target, before: false })
+  }
+  // The panels give a new `earlier` on each render: one read per time it is not loading.
+  const loadEarlier = useEffectEvent(() => earlier?.load())
+  const loading = earlier?.loading === true
+  useEffect(() => {
+    if (readEarlier && !loading) loadEarlier()
+  }, [readEarlier, loading])
   const pickedIndex = picked === null ? -1 : prompts.findIndex((turn) => turn.start === picked.at)
   const index = pickedIndex === -1 ? prompts.length - 1 : picked?.before === true && pickedIndex > 0 ? pickedIndex - 1 : pickedIndex
   const chosen = prompts[index]
   const at = chosen?.start ?? null
   const read = useAgentTurn(session === null || at === null ? null : { ...session, at })
+  // The moment to bring into view: only on the turn it was picked for, until the view says it is in view.
+  const focus = aim !== null && aimedAt?.seq === aim.seq && aimedAt.start === at ? aim : null
+  const backButton =
+    back === undefined ? null : (
+      <button type="button" className="w-seq__step w-seq__step--wide" data-testid="sequence-back" aria-label={`Back to ${back.name}`} title={`Back to ${back.name}`} onClick={back.onBack}>
+        ← {back.name}
+      </button>
+    )
 
   if (chosen === undefined) {
     // The person's last message may lie before the part of the transcript the Transcript read: «Load earlier» reads more.
     return (
       <div className="w-seq" data-testid="sequence-view">
-        {earlier === undefined ? null : (
+        {earlier === undefined && backButton === null ? null : (
           <div className="w-seq__bar">
-            <div className="w-seq__picker">
-              <button type="button" className="w-seq__step w-seq__step--wide" data-testid="sequence-load-earlier" title="Read the earlier part of the transcript" disabled={earlier.loading} onClick={() => earlier.load()}>
-                ‹ Load earlier
-              </button>
-            </div>
+            {backButton}
+            {earlier === undefined ? null : (
+              <div className="w-seq__picker">
+                <button type="button" className="w-seq__step w-seq__step--wide" data-testid="sequence-load-earlier" title="Read the earlier part of the transcript" disabled={earlier.loading} onClick={() => earlier.load()}>
+                  ‹ Load earlier
+                </button>
+              </div>
+            )}
           </div>
         )}
         <Empty>{earlier === undefined ? 'No message of yours in this Session yet' : 'No message of yours in the part of the transcript read yet'}</Empty>
@@ -121,6 +168,7 @@ export function SequenceView({ events, earlier, session, awaitsFile = false, ven
   return (
     <div className="w-seq" data-testid="sequence-view">
       <div className="w-seq__bar">
+        {backButton}
         <div className="w-seq__picker">
           <button type="button" className="w-seq__step" aria-label="Previous prompt" title={index === 0 && more ? 'Read the earlier part of the transcript' : 'Previous prompt'} disabled={index === 0 && (!more || earlier.loading)} onClick={previous}>
             ‹
@@ -136,7 +184,7 @@ export function SequenceView({ events, earlier, session, awaitsFile = false, ven
           {chosen.prompt}
         </span>
       </div>
-      {turn === null ? state : <Diagram key={`${chosen.start}`} turn={turn} subagents={subagents} next={next} onShowInTranscript={onShowInTranscript} />}
+      {turn === null ? state : <Diagram key={`${chosen.start}`} turn={turn} subagents={subagents} next={next} focus={focus} onFocused={onAimed} onShowInTranscript={onShowInTranscript} />}
     </div>
   )
 }
@@ -153,11 +201,21 @@ interface DiagramProps {
   turn: AgentTurnRead
   subagents: readonly SubagentSteps[]
   next: number | null
+  /** A moment to bring into view: the section that holds it, unfolded and lit; `onFocused` once it is. */
+  focus: SequenceAim | null
+  onFocused?: (() => void) | undefined
   onShowInTranscript: (toolUseId: string) => void
 }
 
-function Diagram({ turn, subagents, next, onShowInTranscript }: DiagramProps) {
+function Diagram({ turn, subagents, next, focus, onFocused, onShowInTranscript }: DiagramProps) {
   const [folded, setFolded] = useState<ReadonlySet<number>>(new Set())
+  // The section a moment asked for falls in (ticket 08): lit while the turn is shown, brought into view once per ask.
+  const [lit, setLit] = useState<{ section: number; seq: number } | null>(null)
+  if (focus !== null && focus.seq !== lit?.seq) {
+    const section = sectionAt(turn, focus.at)
+    setLit({ section, seq: focus.seq })
+    if (folded.has(section)) setFolded((set) => new Set([...set].filter((each) => each !== section)))
+  }
   const [opened, setOpened] = useState<ReadonlySet<string>>(new Set())
   const [selected, setSelected] = useState<string | null>(null)
   const layout = useMemo(() => sequenceOf(turn, subagents, { next, folded, opened }), [turn, subagents, next, folded, opened])
@@ -188,6 +246,19 @@ function Diagram({ turn, subagents, next, onShowInTranscript }: DiagramProps) {
     ;({ start, end } = rowWindow(sizes, 0, at, tops[at]! - view.top, view.height || window.innerHeight))
   }
 
+  // The lit section brought to the top, once per ask; the scroll that follows moves the window of rows drawn there.
+  const litRow = lit === null ? -1 : rows.findIndex((row) => row.kind === 'section' && row.section === lit.section)
+  const scrollToLit = useEffectEvent(() => {
+    if (litRow === -1) return
+    if (scroller.current !== null) scroller.current.scrollTop = tops[litRow]!
+    onFocused?.()
+  })
+  // Only a new ask scrolls: the rows growing under a live turn leave the reader where they are.
+  const litSeq = lit?.seq
+  useLayoutEffect(() => {
+    if (litSeq !== undefined) scrollToLit()
+  }, [litSeq])
+
   const step = selected === null ? undefined : layout.steps.get(selected)
   const turnStart = turn.start ?? 0
   const toggle = <T,>(set: ReadonlySet<T>, value: T): Set<T> => {
@@ -217,6 +288,7 @@ function Diagram({ turn, subagents, next, onShowInTranscript }: DiagramProps) {
               x={x}
               width={width}
               turnStart={turnStart}
+              lit={lit?.section ?? null}
               selected={selected}
               onSelect={(id) => setSelected(id)}
               onFold={(section) => setFolded((set) => toggle(set, section))}
@@ -265,6 +337,8 @@ interface RowProps {
   x: (lane: string) => number
   width: number
   turnStart: number
+  /** The section a moment asked for falls in (ticket 08), lit; null — none. */
+  lit: number | null
   selected: string | null
   onSelect: (id: string) => void
   onFold: (section: number) => void
@@ -311,7 +385,7 @@ function Chip({ step }: { step: Step }) {
   )
 }
 
-function Row({ row, x, width, turnStart, selected, onSelect, onFold, onOpen }: RowProps) {
+function Row({ row, x, width, turnStart, lit, selected, onSelect, onFold, onOpen }: RowProps) {
   const time = row.at === null || row.kind === 'section' ? null : (
     <span className="w-seq__time w-mono" title={clock(row.at)}>
       {since(row.at, turnStart)}
@@ -324,7 +398,13 @@ function Row({ row, x, width, turnStart, selected, onSelect, onFold, onOpen }: R
   switch (row.kind) {
     case 'section':
       return (
-        <div className={`${base} w-seq__row--section`} style={{ height: SECTION_HEIGHT }} data-testid="sequence-section" data-after={after}>
+        <div
+          className={`${base} w-seq__row--section${lit === row.section ? ' w-seq__row--lit' : ''}`}
+          style={{ height: SECTION_HEIGHT }}
+          data-testid="sequence-section"
+          data-after={after}
+          data-aimed={lit === row.section ? 'true' : undefined}
+        >
           <button type="button" className="w-seq__section" aria-expanded={!row.folded} onClick={() => onFold(row.section)}>
             <span className="w-seq__caret" aria-hidden="true">
               {row.folded ? '▸' : '▾'}

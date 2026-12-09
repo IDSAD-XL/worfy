@@ -595,6 +595,35 @@ describe('the Span panel', () => {
     expect(useNavigation.getState().opened[PROJECT]).toEqual({ nodeId: 'session:s-orch', projectId: PROJECT, external: { sessionId: 's-orch' } })
   })
 
+  it('«Open in Sequence» of a Session turn or a Subagent opens its Session in Sequence at the moment it started, with «Back» to Work track (worfy-agent-turn ticket 08)', async () => {
+    fakeMain()
+    await openDay()
+    setView('history')
+    let panel = await clickSpan('subagent:s-orch:a2')
+    await act(async () => {
+      fireEvent.click(within(panel).getByRole('button', { name: 'Open in Sequence' }))
+    })
+    expect(useNavigation.getState().view).toBe('session')
+    expect(useNavigation.getState().opened[PROJECT]).toEqual({
+      nodeId: 'session:s-orch',
+      projectId: PROJECT,
+      external: { sessionId: 's-orch' },
+      turn: { at: Date.parse(at(4, 9, 30)), seq: expect.any(Number), back: { view: 'history', name: 'Work track' } },
+    })
+
+    setView('history')
+    panel = await clickSpan('turn:t1')
+    await act(async () => {
+      fireEvent.click(within(panel).getByRole('button', { name: 'Open in Sequence' }))
+    })
+    expect(useNavigation.getState().opened[PROJECT]?.turn).toEqual({ at: Date.parse(at(4, 9)), seq: expect.any(Number), back: { view: 'history', name: 'Work track' } })
+
+    // A Wave is no turn: no such button.
+    setView('history')
+    panel = await clickSpan('wave-marker:worfy/worfy-beta-wave-1')
+    expect(within(panel).queryByRole('button', { name: 'Open in Sequence' })).toBeNull()
+  })
+
   it('has no Open Run for a Wave outside a Run, and no Open Session for work of no Session', async () => {
     fakeMain()
     await openDay()

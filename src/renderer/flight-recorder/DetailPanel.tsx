@@ -6,7 +6,9 @@
 // - Links: the PR and the commit open in the system's browser (`shell.openExternal`) at the page of the
 //   Project's repository main found (RunView.repoUrl; without one they stay text); the transcript opens where
 //   worfy already shows it — an agent's in the Subagent's view, the Orchestrator's in the Session view, both
-//   read-only from the file; a Ticket selects its row.
+//   read-only from the file; a Ticket selects its row. An Orchestrator turn or an agent also opens «Open in Sequence»:
+//   the Orchestrator's Session in its Sequence view, on the turn at the span's start, brought into view at the section
+//   that holds it, with «Back» to Run history (worfy-agent-turn ticket 08).
 // - Source: where the start and the end come from, and what limits the source: a lost source, its note
 //   (a gate run from the green cache), GitHub that did not answer — with «Retry».
 //
@@ -31,7 +33,7 @@ import { stageRowOfTicket } from '../../shared/flight-recorder/ticket-path'
 import type { RunView } from '../../shared/ipc/runs'
 import { sessionNodeId } from '../claude-home/session-nodes'
 import { invoke } from '../ipc'
-import { openSession } from '../session/navigation'
+import { openSession, openSessionTurn } from '../session/navigation'
 import { Tab, TabList, TabPanel, Tabs } from '../theme/kit/Tabs'
 import { firstWaveOf, formatDuration, formatLocal, revealSpan, selectSpan, useRunHistory } from './store'
 import { displayName, lostWord, reasonText, spanDuration, tokenOf } from './span-words'
@@ -326,6 +328,17 @@ function Links({ span, view, onError }: { span: Span; view: RunView; onError: (e
         {transcript.label}
       </button>,
     ])
+  // An Orchestrator turn or an agent: the Session's Sequence view on the turn at its start (worfy-agent-turn ticket 08).
+  if ((span.kind === 'orchestrator-turn' || span.kind === 'agent') && links.session !== undefined) {
+    const session = links.session
+    rows.push([
+      'Sequence',
+      'sequence',
+      <button type="button" className="w-link w-fr-link" title="The turn in the Sequence view of the Orchestrator’s Session, at this moment" onClick={() => openSessionTurn({ nodeId: sessionNodeId(session), projectId: view.projectId, external: { sessionId: session } }, span.start, 'Run history')}>
+        Open in Sequence
+      </button>,
+    ])
+  }
   if (tickets.length > 0)
     rows.push([
       tickets.length === 1 ? 'Ticket' : 'Tickets',
