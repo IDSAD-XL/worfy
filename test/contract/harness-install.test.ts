@@ -2016,4 +2016,19 @@ describe('the folders of the Vendor accounts', () => {
     expect(result.status.state).toMatchObject({ kind: 'error', step: 'install' })
     expect(result.status.state.kind === 'error' ? result.status.state.reason : '').toContain(work)
   })
+
+  it('an account folder that cannot be read keeps neither the first folder nor the other account folders from their update; its failure names it', async () => {
+    const bundle = makeBundle(join(sb.root, 'bundle-v1'), V1, [])
+    await withAccounts(bundle, [work, spare]).install(yes)
+    const bundle2 = makeBundle(join(sb.root, 'bundle-v2'), V2, [])
+    const front = frontStub('list-fails-in-work.mjs', `if (process.env.CLAUDE_CONFIG_DIR === ${JSON.stringify(work)} && args[1] === 'list') { process.stderr.write('cannot read\\n'); process.exit(1) }`)
+    const plans: InstallPlan[] = []
+    const result = await installer(bundle2, { claude: front, accountHomes: () => [work, spare] }).install((plan) => (plans.push(plan), Promise.resolve(true)))
+    // The dialog came, without the folder it could not read.
+    expect(plans.map((plan) => plan.accounts?.map((each) => each.folder))).toEqual([[spare]])
+    expect([stubState().plugins[HARNESS_PLUGIN_ID], accountState(spare).plugins[HARNESS_PLUGIN_ID], accountState(work).plugins[HARNESS_PLUGIN_ID]]).toEqual([V2, V2, V1])
+    expect(readFileSync(join(sb.pluginDir, '.claude-plugin', 'plugin.json'), 'utf8')).toContain(V2)
+    expect(result.status.state).toMatchObject({ kind: 'error' })
+    expect(result.status.state.kind === 'error' ? result.status.state.reason : '').toContain(work)
+  })
 })

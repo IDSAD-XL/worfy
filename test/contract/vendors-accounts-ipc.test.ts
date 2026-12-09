@@ -341,6 +341,19 @@ describe('the Fix of «MCP sign-ins shared with other Codex accounts» (worfy-ac
     expect(questions).toHaveLength(2)
   })
 
+  it('an added Codex account: the Fix goes into its own folder, the first folder stays as it was', async () => {
+    const { module, root, firstCodex } = setup({ confirm: () => Promise.resolve(true) })
+    const existing = join(root, 'my-codex-work')
+    mkdirSync(existing)
+    writeFileSync(join(existing, 'config.toml'), 'model = "gpt-5"\n')
+    writeFileSync(join(firstCodex, 'config.toml'), 'model = "gpt-5"\n')
+    const added = (await call(module, 'vendors.addAccount', { vendor: 'codex', label: 'Work', firstLabel: 'Personal', folder: { kind: 'existing', path: existing }, copySettings: false })) as { account: VendorAccount }
+    const before = snapshot(firstCodex)
+    expect(await call(module, 'vendors.codexMcpFileStore', { accountId: added.account.id })).toEqual({ written: true })
+    expect(readFileSync(join(existing, 'config.toml'), 'utf8')).toBe(`${CODEX_MCP_OAUTH_FILE_STORE}\nmodel = "gpt-5"\n`)
+    expect(snapshot(firstCodex)).toEqual(before)
+  })
+
   it('refuses a Claude Code account without asking', async () => {
     const confirm = vi.fn(() => Promise.resolve(true))
     const { module } = setup({ confirm })

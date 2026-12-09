@@ -95,7 +95,7 @@ Code: `src/main/harness/install.ts:705-716` · key lines: 708, 713, 714
 
 ## 5. Harness Codex — в каждой `CODEX_HOME`
 
-Code: `src/main/harness/codex-install.ts:467-477` · key lines: 468, 469, 471
+Code: `src/main/harness/codex-install.ts:477-488` · key lines: 478, 479, 481, 487
 
 ```ts
   async apply(plan: CodexPlan): Promise<void> {
@@ -108,12 +108,16 @@ Code: `src/main/harness/codex-install.ts:467-477` · key lines: 468, 469, 471
         throw error
       }
     }
+    if (plan.accountFailure !== undefined) throw plan.accountFailure
   }
 ```
 
 - Что делает: после своей `CODEX_HOME` установщик проходит папку каждого аккаунта Codex дочерним установщиком с её
-  `CODEX_HOME`: `codex plugin add` и агенты в `<папка>/agents`. Проверка одобрения hooks (`src/main/ipc/harness.ts`)
-  спрашивает каждую папку через часть driver-а Codex `harnessHooks.trustIn(home)`: Codex доверяет hooks по папке.
+  `CODEX_HOME`: `codex plugin add` и агенты в `<папка>/agents`. Папка, которую не удалось прочитать при планировании,
+  выпадает из плана; её ошибка (`accountFailure`, с именем папки) приходит только после того, как остальное встало.
+  Так же в Claude Code: `accountPlans` возвращает ошибку папки, а не прерывает `runInstall` до диалога. Проверка
+  одобрения hooks (`src/main/ipc/harness.ts`) спрашивает каждую папку через часть driver-а Codex
+  `harnessHooks.trustIn(home)`: Codex доверяет hooks по папке.
 - Почему здесь: Ticket называет `src/main/harness/codex-install.ts`; ADR-0094 до этого называл только `~/.codex/agents`.
 - Без него: Codex на втором аккаунте не видел бы ни plugin-а, ни агентов worfy.
 - Требование: [Что строить, п. 2](../issues/10-health-check-harness-guard-qmd.md#что-строить)

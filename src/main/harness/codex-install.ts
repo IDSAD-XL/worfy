@@ -107,6 +107,11 @@ export interface CodexPlan {
   firstDone?: true
   /** The CODEX_HOME of each Codex Vendor account other than the first whose Harness is not this build's, with its plan. */
   accounts?: { codexHome: string; plan: CodexPlan }[]
+  /**
+   * The failed read of an account CODEX_HOME, naming its folder: that folder is left out of the plan, and apply()
+   * answers with this failure once the rest went in (worfy-accounts ticket 10).
+   */
+  accountFailure?: CodexStepError
 }
 
 export interface CodexInstallerOptions {
@@ -394,21 +399,26 @@ export class CodexHarness {
   async plan(): Promise<CodexPlan | null> {
     const own = await this.ownPlan()
     if (!this.present()) return own
-    // The account CODEX_HOMEs (worfy-accounts ticket 10), after the first; a failed read there names its folder.
+    // The account CODEX_HOMEs (worfy-accounts ticket 10), after the first. A folder whose read fails is left out, and its
+    // failure, naming the folder, waits until the rest went in: it never keeps the first CODEX_HOME from its install.
     const accounts: { codexHome: string; plan: CodexPlan }[] = []
+    let failure: CodexStepError | null = null
     for (const folder of this.accountHomes()) {
       try {
         const plan = await this.child(folder).plan()
         if (plan !== null) accounts.push({ codexHome: folder, plan })
       } catch (error) {
-        if (error instanceof CodexStepError) throw new CodexStepError(error.step, `in ${folder}: ${error.message}`)
-        throw error
+        if (!(error instanceof CodexStepError)) throw error
+        failure ??= new CodexStepError(error.step, `in ${folder}: ${error.message}`)
       }
     }
-    if (accounts.length === 0) return own
-    if (own !== null) return { ...own, accounts }
+    // Nothing else to do: the failure is the answer, as a failed read of the first CODEX_HOME is.
+    if (own === null && accounts.length === 0 && failure !== null) throw failure
+    const failed = failure === null ? {} : { accountFailure: failure }
+    if (own !== null) return accounts.length === 0 && failure === null ? own : { ...own, ...(accounts.length === 0 ? {} : { accounts }), ...failed }
+    if (accounts.length === 0) return null
     const bundled = manifestVersion(this.options.bundledDir) ?? ''
-    return { from: bundled, to: bundled, dependencyCommands: [], commands: [], agentsDir: this.agentsDir, agents: { write: [], remove: [], skipped: [] }, firstDone: true, accounts }
+    return { from: bundled, to: bundled, dependencyCommands: [], commands: [], agentsDir: this.agentsDir, agents: { write: [], remove: [], skipped: [] }, firstDone: true, accounts, ...failed }
   }
 
   /** What install would do in the first CODEX_HOME. */
@@ -474,6 +484,7 @@ export class CodexHarness {
         throw error
       }
     }
+    if (plan.accountFailure !== undefined) throw plan.accountFailure
   }
 
   /** The first CODEX_HOME's part of apply(). */

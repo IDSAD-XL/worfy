@@ -23,7 +23,9 @@ Claude Code account that exists: the same commands with that folder as `CLAUDE_C
 holds the marketplace and the plugin too. Every folder installs from the one copy in the Harness home, which stays one
 per Machine. The consent dialog names the account folders; one where the Harness was installed by hand is left alone.
 While an account folder lacks the Harness, the Harness reads as outdated, so the install after an Update covers it. A
-failure in an account folder is the installer's error, with the folder named before the reason.
+failure in an account folder is the installer's error, with the folder named before the reason. An account folder that
+cannot be read is left out of the dialog: the first folder and the other account folders still install, and its
+failure comes after them.
 
 **The version chip.** The state of the Harness is in the version chip at the right end of the
 footer ([App shell](app-shell.md#footer)): the app version `v<major>.<minor>.<N>` with the build number ([Settings →
@@ -217,7 +219,8 @@ of Codex. The commands run the Codex binary of this build, never the user's `cod
 
 The same steps then run in the folder of each Codex [Vendor account](vendors.md) that exists, with that folder as
 `CODEX_HOME`. The Codex part is installed only when every folder has this build's Harness, and the hooks check asks
-every folder: each `CODEX_HOME` approves its hooks on its own.
+every folder: each `CODEX_HOME` approves its hooks on its own. An account `CODEX_HOME` that cannot be read keeps
+neither the first one nor the others from their install; the Codex line then shows its failure, naming the folder.
 
 The consent dialog names the Codex commands and agent files after the Claude Code part, or alone when Claude Code already
 has this build's Harness, and says that Codex keeps the hooks of a new or updated plugin off until they are approved in

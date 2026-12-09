@@ -718,23 +718,27 @@ export class HarnessInstaller {
   /**
    * The plans of the account folders where the Harness of this build is not in place: their `claude` commands only, as
    * the copy is the first account's. A Harness installed there by hand is left alone (no consent was asked for it).
+   * A folder that cannot be read is left out, and the first such failure, naming its folder, is `failure`: it does not
+   * keep the first account's folder, Codex or the other account folders from their install.
    */
-  private async accountPlans(): Promise<{ plan: AccountPlan; installer: HarnessInstaller; marketplacesUnread: string | null }[]> {
+  private async accountPlans(): Promise<{ plans: { plan: AccountPlan; installer: HarnessInstaller; marketplacesUnread: string | null }[]; failure: HarnessState | null }> {
     const plans: { plan: AccountPlan; installer: HarnessInstaller; marketplacesUnread: string | null }[] = []
+    let failure: HarnessState | null = null
     for (const { folder, installer } of this.accountInstallers()) {
       let planned: Planned
       try {
         planned = await installer.planOf(await installer.facts(true))
       } catch (error) {
-        if (error instanceof StepError) throw new StepError(error.step, `in ${folder}: ${error.message}`)
-        throw error
+        if (!(error instanceof StepError)) throw error
+        failure ??= this.errorState(new StepError(error.step, `in ${folder}: ${error.message}`))
+        continue
       }
       const { plan } = planned
       if (plan === null || plan.foreign !== undefined) continue
       const commands = [...plan.dependencyCommands, ...plan.commands]
       if (commands.length > 0) plans.push({ plan: { folder, commands }, installer, marketplacesUnread: planned.marketplacesUnread })
     }
-    return plans
+    return { plans, failure }
   }
 
   /** Runs the commands of an account folder's plan with that folder's installer; a failure names the folder. */
@@ -840,15 +844,14 @@ export class HarnessInstaller {
     // that cannot be read does not stop the Claude Code part; its status says why.
     const codex = (await this.options.codex?.tryPlan()) ?? { plan: null, failure: null }
     // The account folders after both (worfy-accounts ticket 10): their `claude` commands use the copy the first part puts in place.
-    let accounts: Awaited<ReturnType<HarnessInstaller['accountPlans']>>
-    try {
-      accounts = await this.accountPlans()
-    } catch (error) {
-      return { outcome: 'done', status: await this.withCodex(this.withState(this.errorState(error), facts.dependencies), codex.failure ?? undefined) }
-    }
+    // A folder that cannot be planned is its failure, after the parts that can go in.
+    const { plans: accounts, failure: planFailure } = await this.accountPlans()
     const plan = this.withAccountPlans(this.withCodexPlan(planned.plan, codex.plan, facts), accounts.map((each) => each.plan), facts)
     const stateNow = async (): Promise<HarnessStatus> =>
-      this.withCodex(accounts.length > 0 ? await this.withAccounts() : this.withState(this.stateOf(facts), facts.dependencies), codex.failure ?? undefined)
+      this.withCodex(
+        planFailure !== null ? this.withState(planFailure, facts.dependencies) : accounts.length > 0 ? await this.withAccounts() : this.withState(this.stateOf(facts), facts.dependencies),
+        codex.failure ?? undefined,
+      )
     if (plan === null) return { outcome: 'nothing-to-do', status: await stateNow() }
     const agreed = await confirm(plan)
     if (plan.foreign !== undefined) {
@@ -885,12 +888,12 @@ export class HarnessInstaller {
     const codexFailure = plan.codex === undefined ? null : await this.options.codex?.tryApply(plan.codex)
     if (plan.codex !== undefined && (codexFailure ?? null) === null) cleanup.push(...((await this.options.codex?.retireDependencies(plan.codex)) ?? []))
     // The account folders last: a failure in one leaves the first account's Harness and the Codex part as they went in.
-    let accountFailure: HarnessState | null = null
+    let accountFailure: HarnessState | null = planFailure
     for (const { installer, plan: ofAccount, marketplacesUnread: unread } of accounts) {
       try {
         await this.applyAccount(installer, ofAccount, unread)
       } catch (error) {
-        accountFailure = this.errorState(error)
+        accountFailure ??= this.errorState(error)
         break
       }
     }

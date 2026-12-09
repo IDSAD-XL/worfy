@@ -80,7 +80,9 @@ if ((process.env.STUB_CODEX_HANG ?? '') !== '' && args.join(' ') === 'plugin lis
   setTimeout(() => process.exit(0), 20_000)
 } else {
 appendFileSync(process.env.STUB_CODEX_HOMES, JSON.stringify(process.env.CODEX_HOME ?? null) + '\\n')
-if ((process.env.STUB_CODEX_FAIL ?? '') !== '' && args.join(' ').startsWith(process.env.STUB_CODEX_FAIL)) {
+// STUB_CODEX_FAIL_IN: the CODEX_HOME where STUB_CODEX_FAIL alone holds; elsewhere it does not.
+const failsHere = (process.env.STUB_CODEX_FAIL_IN ?? '') === '' || process.env.CODEX_HOME === process.env.STUB_CODEX_FAIL_IN
+if (failsHere && (process.env.STUB_CODEX_FAIL ?? '') !== '' && args.join(' ').startsWith(process.env.STUB_CODEX_FAIL)) {
   process.stderr.write('noise\\n' + args.join(' ') + ' failed: stub error\\n')
   process.exit(3)
 }
@@ -449,6 +451,23 @@ describe('the CODEX_HOME of each Codex account', () => {
     expect(accountPlugins(work)[HARNESS_PLUGIN_ID]).toBe(V1)
     // The first CODEX_HOME was only read.
     expect(codexCalls().filter((line) => !line.endsWith('list --json')).length).toBe(4)
+  })
+
+  it('an account CODEX_HOME that cannot be read keeps neither the first CODEX_HOME nor the other accounts from their update; its failure names it', async () => {
+    const spare = join(sb.root, 'sandbox', 'home', '.codex-spare')
+    mkdirSync(spare, { recursive: true })
+    const bundle = makeBundle('bundle', V1, join(FIXTURES, 'agents'))
+    await installer(bundle, codexHarness(bundle, { accountHomes: () => [work, spare] })).install(yes())
+    const bundle2 = makeBundle('bundle-v2', V2, join(FIXTURES, 'agents'))
+    sb.env.STUB_CODEX_FAIL = 'plugin list'
+    sb.env.STUB_CODEX_FAIL_IN = work
+    const plans: InstallPlan[] = []
+    const { status } = await installer(bundle2, codexHarness(bundle2, { accountHomes: () => [work, spare] })).install(yes(plans))
+    expect(plans[0]?.codex?.accounts?.map((each) => each.codexHome)).toEqual([spare])
+    const firstPlugins = (JSON.parse(readFileSync(sb.env.STUB_CODEX_STATE as string, 'utf8')) as { plugins: Record<string, string> }).plugins
+    expect([firstPlugins[HARNESS_PLUGIN_ID], accountPlugins(spare)[HARNESS_PLUGIN_ID], accountPlugins(work)[HARNESS_PLUGIN_ID]]).toEqual([V2, V2, V1])
+    expect(status.codex?.state).toMatchObject({ kind: 'error' })
+    expect(status.codex?.state.kind === 'error' ? status.codex.state.reason : '').toContain(work)
   })
 })
 
