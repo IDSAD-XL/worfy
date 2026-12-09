@@ -79,8 +79,8 @@ quiet signal, and its sections' headers show no tokens or cost. It does not say 
 short `codex app-server`. Codex keeps no transcript of a Subagent, so each of its Subagents is one lifeline from its
 start to its end with no steps on it. Such a turn has no journal of states and says nothing of one. A window on a
 Project of a Linked machine reads no older turn of its Sessions: the channel of a turn is `local`, so the window asks
-its own Machine, which has no transcript of that Session. The Sequence asks no model: there is no summary of a turn and no diagram of a Session's
-states.
+its own Machine, which has no transcript of that Session. The Sequence asks no model: there is no summary of a turn
+and no diagram of a Session's states.
 
 **Masked values.** A Session's events carry the placeholders Masking put in place of hidden values (`‹API_KEY_1›`), as the
 model got them. The Transcript shows the real values instead, in prompts, the agent's text (prose and code alike) and
