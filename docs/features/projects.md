@@ -618,12 +618,12 @@ it is refused.
   So are the two channels of a Project's Vendor account: `projects.accounts.choices` (`read`: the Machine's accounts by
   label, never who they are signed in as) and `projects.accounts.set` (`write`: a Linked machine with full access changes
   the account as the Machine does). Adding an account and signing in to one stay `local`, in Settings → Vendors.
+  `projects.removal.preview`, `projects.removeProject` and `projects.removal.reveal` ("Remove project…") are `local`: a
+  Linked machine never removes a Project from this Machine's Harness.
 - `src/main/projects/accounts.ts`: `ProjectAccounts`, the change of a Project's Vendor account, and
   `bindProjectsToFirstAccount` with `addMachineVendorAccount`, the binding to the first account.
   `src/main/ipc/project-accounts.ts`: its channels and the names of the running Sessions.
   `src/renderer/projects/ProjectAccount.tsx`: the account step of "Add project" and the field of Project settings.
-  `projects.removal.preview`, `projects.removeProject` and `projects.removal.reveal` ("Remove project…") are `local`: a
-  Linked machine never removes a Project from this Machine's Harness.
 - `src/main/projects/remove.ts`: "Remove project…", its preview, the checks before it and the order of its steps;
   `src/renderer/projects/RemoveProject.tsx`: its dialog.
 - `src/main/agent/app-orchestrators.ts`: follows `onChange` and the holds, and closes the Orchestrator of a removed Project.
