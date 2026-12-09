@@ -96,8 +96,25 @@ test('Add project asks the account with nothing chosen; Project settings name th
     await expect(settings).toBeVisible()
     const field = settings.getByTestId('project-account-claude')
     await expect(field).toHaveAttribute('data-value', WORK)
+    // The dialog's other sections answer one by one after the field is shown and change the dialog's height, and the
+    // list of a Select closes on a scroll of the dialog that holds it (theme/Select.tsx): the CI run of f78425009 had
+    // it close under the pointer. The list opens once the dialog has kept its height for a while, with the field in
+    // sight first, so that nothing scrolls the dialog while it is open.
+    let height = -1
+    await expect
+      .poll(
+        async () => {
+          const now = await settings.evaluate((dialog) => dialog.scrollHeight)
+          const same = now === height
+          height = now
+          return same
+        },
+        { intervals: [300] },
+      )
+      .toBe(true)
+    await field.scrollIntoViewIfNeeded()
     await field.click()
-    await window.getByRole('option', { name: 'Personal', exact: true }).click()
+    await window.getByRole('listbox', { name: 'Claude account' }).getByRole('option', { name: 'Personal', exact: true }).click()
     await settings.getByRole('button', { name: 'Change account' }).click()
     const confirm = settings.getByTestId('project-account-confirm')
     await expect(confirm).toBeVisible()

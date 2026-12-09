@@ -32,6 +32,8 @@ import {
 import type { VendorAccount } from '../../shared/vendors/account'
 import { UNNAMED_VENDOR, VENDOR_IDS, type VendorId } from '../../shared/vendors/vendor'
 import { agentEnv } from '../agent/env'
+import { bindProjectsToFirstAccount, projectsUsingAccount, type AccountProjects } from '../projects/accounts'
+import { projectStore } from '../projects/store'
 import { claudeConfigDir } from '../storage/paths'
 import type { AccountConnection, AccountPart } from '../vendors/account'
 import { copyAccountSettings, createAccountFolder, newAccountFolder } from '../vendors/account-folders'
@@ -83,9 +85,11 @@ export interface VendorsHandlersOptions {
   accountFolders?: AccountFolders
   /** Who an account's folder is signed in as now; readAccountSignIn (src/main/vendors/account-sign-in.ts) by default. */
   readSignIn?: (account: VendorAccount) => Promise<AccountSignInState>
+  /** The Projects of the Machine and their data folders (worfy-accounts ticket 05); the app's ProjectStore by default. */
+  projects?: () => AccountProjects
   /**
-   * The names of the Projects that use account `accountId`, for Remove. The Project's account is worfy-accounts ticket
-   * 05; until it is on the Projects, none uses an account by default.
+   * The names of the Projects that use account `accountId`, for Remove: those whose settings name it
+   * (projectsUsingAccount, src/main/projects/accounts.ts) by default.
    */
   projectsUsing?: (accountId: string) => string[]
   /** Opens the shell of a Terminal Node; the app's (src/main/ipc/terminal.ts, appTerminalNodeOpen) by default. */
@@ -99,7 +103,8 @@ export function vendorsHandlers(options: VendorsHandlersOptions = {}): HandlerMo
   const accountStore = options.accountStore ?? vendorAccountStore
   const folders = options.accountFolders ?? appAccountFolders
   const readSignIn = options.readSignIn ?? (async (of: VendorAccount) => (await import('../vendors/account-sign-in')).readAccountSignIn(of))
-  const projectsUsing = options.projectsUsing ?? (() => [])
+  const projects = options.projects ?? projectStore
+  const projectsUsing = options.projectsUsing ?? ((accountId: string) => projectsUsingAccount(projects(), accountId))
   const openTerminal: TerminalNodeOpener = options.openTerminal ?? (async (event, request) => (await import('./terminal')).appTerminalNodeOpen(event, request))
   /** The account `id` of the Machine; throws for one that is not on it. */
   const accountOf = (id: string): VendorAccount => {
@@ -161,16 +166,18 @@ export function vendorsHandlers(options: VendorsHandlersOptions = {}): HandlerMo
       // Asked before any folder is made: an account that cannot be added leaves nothing behind.
       store.check(input)
       let copied: string[] = []
+      let account: VendorAccount
       if (choice.kind === 'existing') {
         // Connected as it is: nothing is written in a folder the person already has.
         if (!(await stat(choice.path).catch(() => null))?.isDirectory()) throw new Error('there is no folder there: choose New folder, or a folder that exists')
+        account = store.add(input)
       } else {
         const from = copySettings ? await folders.first(vendor) : null
         // Refuses a folder that is there already: from here on the folder is the one this call made, empty before.
         createAccountFolder(vendor, folder)
         try {
           if (from !== null) copied = await copyAccountSettings(vendor, from, folder)
-          return { account: store.add(input), copied }
+          account = store.add(input)
         } catch (error) {
           // Only the folder this call made goes, so that a retry finds nothing in its way. The error says a code, never
           // a path: the handler's failure is logged as it is.
@@ -180,7 +187,11 @@ export function vendorsHandlers(options: VendorsHandlersOptions = {}): HandlerMo
           throw new Error(`Copy settings failed (${(error as NodeJS.ErrnoException).code ?? 'unknown'}): the new folder was removed and no account was added`)
         }
       }
-      return { account: store.add(input), copied }
+      // The second account of a Vendor binds every Project of the Machine to the first (worfy-accounts ticket 05, owner's
+      // decision 14) — what addMachineVendorAccount does, split around the undo of the new folder: a Project's settings
+      // that cannot be written never take away the folder of an account already on the list.
+      bindProjectsToFirstAccount(projects(), store.list(), account.vendor)
+      return { account, copied }
     }),
     defineHandler(vendorsRenameAccount, ({ accountId, label }) => ({ account: accountStore().rename(accountId, label) })),
     defineHandler(vendorsRemoveAccount, ({ accountId, confirmed }) => {

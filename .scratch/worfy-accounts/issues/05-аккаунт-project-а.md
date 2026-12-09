@@ -79,10 +79,13 @@ Source: [spec.md](../spec.md), «Ticket-ы», 4; «Решения владель
   (`src/main/projects/settings.ts`): Save настроек и старый клиент его не стирают и не переписывают — как
   `integrations`.
 - **Явная привязка** — `bindProjectsToFirstAccount` и `addMachineVendorAccount` в `src/main/projects/accounts.ts`:
-  когда у Vendor-а становится второй аккаунт, всем Project-ам Machine без записи пишется первый аккаунт. Канала Add
-  account ещё нет (Ticket 04 делает поток со скрытой кнопкой): этот канал должен вызывать `addMachineVendorAccount`, а
-  не `VendorAccountStore.add` напрямую, иначе привязка не запишется. Без привязки поведение то же — нет поля, значит
-  первый аккаунт.
+  когда у Vendor-а становится второй аккаунт, всем Project-ам Machine без записи пишется первый аккаунт. Её вызывает
+  канал Add account Ticket-а 04 (`vendors.addAccount`, `src/main/ipc/vendors.ts`) после добавления, и с New folder, и
+  с Use existing folder. Привязка стоит после отката новой папки: если настройки Project-а не записались, папка
+  аккаунта, который уже в списке, не удаляется. Без привязки поведение то же — нет поля, значит первый аккаунт.
+- **Remove аккаунта** (Settings → Vendors, Ticket 04) называет Project-ы, чьи настройки указывают на этот аккаунт
+  (`projectsUsingAccount`, через `readProjectVendorAccounts`), и удаляет только после «Remove anyway». Первый аккаунт
+  удалить нельзя, поэтому Project без поля в этот список не попадает.
 - **Add project** — шаг аккаунта (`AddProjectAccounts`, `src/renderer/projects/ProjectAccount.tsx`; какие Vendor-ы
   спрашивать — `accountsToChoose` в `add-project.ts`): только Vendor-ы с двумя аккаунтами и больше на Machine
   Project-а, заранее ничего не выбрано. Выбор уходит в `projects.add`, `projects.connect.inspect` и
@@ -104,3 +107,12 @@ Source: [spec.md](../spec.md), «Ticket-ы», 4; «Решения владель
 - e2e `test/e2e/project-accounts.spec.ts` написан, локально не запускался (бриф запрещает локальный e2e) — его
   прогонит CI. Пока кнопки Add account нет (Ticket 08), человек второй аккаунт завести не может, и ничего нового в
   интерфейсе не видит.
+- В CI на f78425009 e2e падал на выборе «Personal»: открытый список поля закрывался через ~100 мс после открытия
+  (`element is not stable`, затем `detached`). По trace это не повторное создание поля: id кнопки тот же, список закрыт
+  (`aria-expanded="false"`), а диалог Project settings — сам контейнер прокрутки (`scrollTop` 401). Список Select-а
+  закрывается при прокрутке контейнера, где стоит кнопка (`src/renderer/theme/Select.tsx`), а остальные секции
+  диалога отвечают после того, как поле уже показано, и меняют его высоту. Unit test
+  `test/unit/project-settings-account.test.tsx` закрепляет, что поле спрашивает аккаунты один раз, а открытый список
+  переживает поздние ответы и перерисовки окна. Мутант с повторным запросом при каждой перерисовке его роняет. e2e
+  теперь открывает список, когда высота диалога перестала меняться, а поле уже в видимой области. Закрытие при
+  прокрутке — общее поведение Select-а, его этот Ticket не меняет.

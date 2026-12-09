@@ -81,6 +81,17 @@ export function addMachineVendorAccount(store: Pick<VendorAccountStore, 'add' | 
   return added
 }
 
+/**
+ * The names of the Projects of the Machine whose settings name account `accountId`, for Remove of Settings → Vendors.
+ * A Project that names none uses the first account of each Vendor, which cannot be removed.
+ */
+export function projectsUsingAccount(projects: AccountProjects, accountId: string): string[] {
+  return projects
+    .list()
+    .filter((project) => Object.values(readProjectVendorAccounts(projects.dataDir(project.id))).includes(accountId))
+    .map((project) => project.name)
+}
+
 /** The accounts of each Vendor in the Machine's order, labels only. */
 export function accountChoices(accounts: readonly VendorAccount[]): ProjectAccountChoices {
   return {

@@ -621,7 +621,8 @@ it is refused.
   `projects.removal.preview`, `projects.removeProject` and `projects.removal.reveal` ("Remove project…") are `local`: a
   Linked machine never removes a Project from this Machine's Harness.
 - `src/main/projects/accounts.ts`: `ProjectAccounts`, the change of a Project's Vendor account, and
-  `bindProjectsToFirstAccount` with `addMachineVendorAccount`, the binding to the first account.
+  `bindProjectsToFirstAccount` with `addMachineVendorAccount`, the binding to the first account, which `vendors.addAccount`
+  (`src/main/ipc/vendors.ts`) runs after each add; `projectsUsingAccount`, the Projects Remove of an account names.
   `src/main/ipc/project-accounts.ts`: its channels and the names of the running Sessions.
   `src/renderer/projects/ProjectAccount.tsx`: the account step of "Add project" and the field of Project settings.
 - `src/main/projects/remove.ts`: "Remove project…", its preview, the checks before it and the order of its steps;

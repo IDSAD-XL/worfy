@@ -53,8 +53,10 @@ export function bindProjectsToFirstAccount(projects: AccountProjects, accounts: 
 - Без него: Project без записи читался бы как «первый аккаунт» — то же поведение, но без явной записи, которую видит
   человек и Linked machine.
 - Требование: [Что строить, п. 1](../issues/05-аккаунт-project-а.md#что-строить)
-- Риски и пробелы test-ов: канала Add account ещё нет; канал Ticket-а 04 или 08 должен вызывать
-  `addMachineVendorAccount`, а не `store.add` — иначе привязка не запишется. Test вызывает функцию напрямую.
+- Риски и пробелы test-ов: привязку после добавления делает канал `vendors.addAccount` Ticket-а 04
+  (`src/main/ipc/vendors.ts`), с обоими видами папки; Remove там же называет Project-ы, чьи настройки указывают на
+  аккаунт (`projectsUsingAccount`). Оба проверяет `test/contract/vendors-accounts-ipc.test.ts`. Кнопки Add account в
+  интерфейсе пока нет (Ticket 08).
 
 ## 4. Смена: сначала Autopilot, потом подтверждение, потом остановка
 
