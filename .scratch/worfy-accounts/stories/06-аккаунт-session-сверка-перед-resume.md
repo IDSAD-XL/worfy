@@ -152,3 +152,21 @@ Fork стоит в `NodeSessions.fork` до копирования. Своей �
    - Ответ: прежние `sessionId`, аккаунт и стоимость: `takeAccount` только ставит `entry.account`, данные Node-а
      меняет `init`.
    - Строки: `src/main/agent/orchestrator.ts:716`, `src/main/agent/orchestrator.ts:717`
+
+## 9. Что нашёл review и что осталось
+
+> VERIFIED: the one-line e2e fix after land red
+>
+> PR #2846 (worfy-accounts 06), head 0f1a2fa78, delta checked by the orchestrator (git diff dfe38941f..0f1a2fa78).
+> - The land run on dfe38941f was red in macos-e2e and windows-e2e: test/e2e/new-session.spec.ts:298 compared a finished worfy Session's Node data with toEqual and no `account`; the Node now carries `account: 'claude-first'` (the behaviour this ticket adds). The delta adds that field to the expectation; nothing else changes.
+> - Every other e2e check of Node data with `vendor` uses toMatchObject, so no other spec expects the old shape.
+> Checked by: git diff, grep over test/e2e. No local e2e (CI runs them).
+>
+> Review depth: high — delta of a high-depth ticket, checked by the orchestrator
+> Review tokens: not measured
+
+Code: `test/e2e/new-session.spec.ts:298-298` · key lines: 298
+
+```ts
+    expect((await nodes(window)).find((node) => node.id === `session:${FINISHED}`)?.data).toEqual({ origin: 'worfy', vendor: 'claude', account: 'claude-first', sessionId: FINISHED })
+```
