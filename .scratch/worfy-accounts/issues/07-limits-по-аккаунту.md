@@ -1,7 +1,8 @@
 # 07: Limits по аккаунту — состояние, bridge status line, probe, ledger, ожидания, Plan preset
 
 Type: task
-Status: claimed 2026-12-09T05:26Z
+Status: done 2026-12-09T09:21Z
+PR: #2833
 Branch: worfy-accounts/07
 Blocked by: 03
 Source: [spec.md](../spec.md), «Ticket-ы», 6; «Решения владельца», 1, 9; «Решения по реализации» («Limits»); «Решения по
@@ -63,11 +64,15 @@ test-ам», Seam 3; истории 22–24; «Волны», Wave 2; [замет
 
 - [ ] Contract test: Limits двух аккаунтов не смешиваются; ожидание Autopilot — по окну аккаунта Project-а.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/limits-accounts.test.ts` exit 0 · mac - · 26e0c0347978a8ae42d893450bc007dd128ebc90
+  - evidence: review pass · PR #2833 · - - · 85000af768b232219790f1aaa9ccf6697bfb0630
 - [ ] Limits показываются строкой на аккаунт со вторым аккаунтом; с одним — без изменений.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/limits-meter-accounts.test.tsx test/contract/limits-accounts.test.ts` exit 0 · mac - · 26e0c0347978a8ae42d893450bc007dd128ebc90
+  - evidence: review pass · PR #2833 · - - · 85000af768b232219790f1aaa9ccf6697bfb0630
 - [ ] Датированный Amendment ADR-0118, п. 6 влит (и ADR-0005, если появилось хранилище на аккаунт).
   - evidence: commit pass · worfy-accounts/07: the Limits of each Vendor account · - - · 26e0c0347978a8ae42d893450bc007dd128ebc90
+  - evidence: review pass · PR #2833 · - - · 85000af768b232219790f1aaa9ccf6697bfb0630
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0; `ci-ok` зелёный на head PR.
+  - evidence: ci-check pass · https://github.com/IDSAD-XL/worfy/actions/runs/48257000327/job/148160818494 · ci - · 85000af768b232219790f1aaa9ccf6697bfb0630
 
 ## Итог
 
