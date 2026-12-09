@@ -1,7 +1,8 @@
 # 04: Старый ход из файлов — чтение в worker-е индекса, Codex по запросу
 
 Type: task
-Status: claimed 2026-12-09T04:27Z
+Status: done 2026-12-09T05:48Z
+PR: #2822
 Branch: worfy-agent-turn/04
 Blocked by: 01
 Source: [spec.md](../spec.md), «Ticket-ы», 4; «Решение», 5; «Решено советником» («Объём», «Codex»); «Решения по
@@ -55,12 +56,16 @@ Source: [spec.md](../spec.md), «Ticket-ы», 4; «Решение», 5; «Реш
 - [ ] Contract test чтения хода с Subagent-ами и поиска по времени зелёный.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/agent-turn-read.test.ts` exit 0 · mac - · f0e536798a0cd04edf281113d924a2bc427ac39b
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/agent-turn-read.test.ts` exit 0 · mac - · a67d6efe8b93ae3b80ea611168771061e87a6fc4
+  - evidence: review pass · PR #2822 · - - · 2cbe8dcb173bfa678c266f5f5a2ed5cd9b04ec36
 - [ ] Contract test Codex: ход с временами, Subagent — одна полоса без шагов.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/agent-turn-read.test.ts test/unit/codex-history.test.ts` exit 0 · mac - · f0e536798a0cd04edf281113d924a2bc427ac39b
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/agent-turn-read.test.ts test/unit/codex-history.test.ts test/contract/codex-compat.test.ts` exit 0 · mac - · a67d6efe8b93ae3b80ea611168771061e87a6fc4
+  - evidence: review pass · PR #2822 · - - · 2cbe8dcb173bfa678c266f5f5a2ed5cd9b04ec36
 - [ ] `pnpm test:perf` — exit 0.
   - evidence: test-run pass · `pnpm test:perf` exit 0 · mac - · f0e536798a0cd04edf281113d924a2bc427ac39b
+  - evidence: review pass · PR #2822 · - - · 2cbe8dcb173bfa678c266f5f5a2ed5cd9b04ec36
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0; `ci-ok` зелёный на head PR.
+  - evidence: ci-check pass · https://github.com/IDSAD-XL/worfy/actions/runs/48232907292/job/148067591898 · ci - · 2cbe8dcb173bfa678c266f5f5a2ed5cd9b04ec36
 
 ## Итог
 

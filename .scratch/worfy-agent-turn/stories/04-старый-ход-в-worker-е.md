@@ -208,3 +208,15 @@ Code: `src/main/vendors/codex/history.ts:312-326` · key lines: 315, 316, 317, 3
 3. Какой ход worfy получает `durationMs` хода Codex, если в него вписано второе сообщение?
    - Ответ: последний — тот, после которого следующий ход worfy уже в другом ходе Codex или его нет.
    - Строки: `src/main/vendors/codex/history.ts:316-323`
+
+## 9. Что нашёл review и что осталось
+
+> VERIFIED
+>
+> PR #2822 (worfy-agent-turn 04), head 2cbe8dcb1, r2 = CI rework after r1 VERIFIED (570f9b9bb); delta verified by the orchestrator with git diff 570f9b9bb..2cbe8dcb1.
+> - Delta is tests and the ticket only (4 files, +53/-8): test/fixtures/codex-scripts/turn-times.jsonl now uses only shapes of the pinned Codex recordings (rootTurnId a string, the two collabAgentToolCall items removed); the contract test agent-turn-read checks the Codex turn without a Subagent; the Codex Subagent lane case moved to the unit test codex-history.test.ts with an inline thread (mutant agentId: taskId, turns: [] red).
+> - No product code changed; the r1 findings (all low) stand as written in 2822-r1.
+> Implementer commands: codex-compat before the fix 1; codex-compat + agent-turn-read + codex-history (48) 0; 11 files reading codex-scripts (239) 0; pnpm typecheck 0; pnpm lint 0; story-check 0; evidence-check --changed 0.
+>
+> Review depth: medium — ticket 04
+> Review tokens: not measured
