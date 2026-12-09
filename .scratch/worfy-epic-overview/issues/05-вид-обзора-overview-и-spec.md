@@ -63,9 +63,51 @@ Source: [spec.md](../spec.md), «Ticket-ы», 5; «Решение», 1–3; ре
 ## Готово, когда
 
 - [ ] Component test: шапка Full и Silent mode, «Spec accepted <дата>», строка источника.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/epic-overview-view.test.tsx` exit 0 · mac - · 195b9cf90c8a2087226b3c55e8637c2be54c2db1
 - [ ] Component test: вкладки Overview и Spec, оглавление, таблица шапки spec-а, «No spec.md» у Epic-а без spec-а; axe —
       0 нарушений.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/epic-overview-view.test.tsx` exit 0 · mac - · 195b9cf90c8a2087226b3c55e8637c2be54c2db1
 - [ ] Component test: вход из sidebar, из панели Project-а и из Command palette для открытого и закрытого Epic-а.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/epic-overview-view.test.tsx` exit 0 · mac - · 195b9cf90c8a2087226b3c55e8637c2be54c2db1
 - [ ] e2e `test/e2e/epic-overview.spec.ts`: двойной щелчок по рамке открывает обзор, Esc возвращает; двойной щелчок по
       пустому полю создаёт Note.
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0; `ci-ok` зелёный на head PR.
+
+## Итог
+
+Вид «Epic overview» — папка `src/renderer/epic-overview/`: `open.ts` (store и `openEpicOverview`, вход через
+`openReturnable`), `EpicOverview.tsx` (вид и экран), `spec-text.ts` (чистые помощники: текст spec-а без H1 и строк
+шапки, слова заголовка для оглавления, куда ведёт ссылка), `epic-overview.css`. Запись вида — `epic-overview` в
+`views.tsx` («Epic overview», без кнопки); `ShellView` в `Toolbar.tsx` и `ReturnableView` в `navigation.ts` получили
+новое значение; `AppShell.tsx` держит вид смонтированным, как Code story.
+
+- **Чтение** — только канал Ticket-а 04: `epic.read` при открытии, `epic.watch` на время, пока вид на экране, событие
+  `epic.changed` — читать заново, `epic.unwatch` при уходе. Второго reader-а и чтения диска нет.
+- **Шапка:** тег Epic, имя, title (без spec-а — имя Epic-а), этап, полоса и «N of M done», «Spec accepted <дата>»,
+  строка источника модели («read from main · <commit>» или «Workflow folder»). Пустые части названы: «Spec not
+  accepted yet», «No spec.md», «No Tickets yet».
+- **Вкладки** — `Tabs` kit-а: Overview, Spec, Tickets, Materials, Work; три последние говорят «Nothing here yet…» до
+  Ticket-ов 06, 07 и 09.
+- **Overview:** волны (по плану spec-а, иначе по `Blocked by` — и это сказано), следующий Ticket, последние результаты
+  (первый абзац через `Markdown.tsx`), справа сводки spec-а, материалов (по видам и «N not found») и работы (PR из
+  строк `PR:`, результаты).
+- **Spec:** оглавление — список ссылок по разделам `##`; ссылка прокручивает к заголовку и ставит на него фокус.
+  Строки шапки spec-а — таблица «Spec header», в тексте их нет. Без `spec.md` — «This Epic has no spec.md.»
+- **Ссылки:** `Markdown.tsx` получил необязательный prop `fileLink`. Ссылка на файл открывается только как материал,
+  который канал нашёл (`shell.openInEditor` по его пути); не найденный каналом — неактивный текст и «(not found)».
+  Без prop-а поведение прежнее.
+- **Входы:** двойной щелчок по рамке Epic-а (не по кнопкам шапки; Ticket-ы — отдельные Node-ы, пустое поле — по-прежнему
+  Note; рамка, развёрнутая с полки Done, — та же рамка, `DoneShelfNode.tsx` не тронут). Строка Epic-а в sidebar: щелчок —
+  как раньше, вход — **двойной щелчок** (решение implementer-а: у кнопки строки нет места для второго действия, а с
+  клавиатуры обзор открывает Command palette). Имя Epic-а в группе In work панели Project-а — кнопка. Command palette —
+  «Open epic overview», строка на каждый Epic, закрытые тоже; оттуда Esc ведёт на Canvas.
+- Esc и «Back» возвращают туда, откуда открыли; фокус после открытия — на заголовке вида.
+
+Test-ы: `test/unit/epic-overview-view.test.tsx` (19); `test/unit/view-registry.test.tsx` — десятый вид в реестре.
+e2e `test/e2e/epic-overview.spec.ts` написан, локально не запускался; строка в `scripts/e2e-specs.table.json` для
+`src/renderer/epic-overview/**`. Mutant-ы, каждый красный: двойной щелчок по кнопке шапки тоже открывает обзор (1 test),
+ссылка «not found» остаётся ссылкой (1), Esc всегда ведёт на Canvas (1).
+
+Вне раздела «Где в коде»: `src/renderer/shell/Toolbar.tsx` (тип `ShellView`), `test/unit/view-registry.test.tsx`
+(список видов), `src/renderer/epic-overview/spec-text.ts` (помощники вынесены: правило fast refresh), feature pages
+`docs/features/epic-frames.md`, `workflow.md`, `sessions.md`, `app-shell.md`.
