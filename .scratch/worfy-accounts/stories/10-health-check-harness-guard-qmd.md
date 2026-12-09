@@ -198,3 +198,32 @@ function memoryElsewhere(c) {
    - Ответ: переводится только путь вида `projects/<папка этого Project-а>/memory` в другой папке Claude — это память
      того же Project-а; любой другой путь чужой.
    - Строки: `harness/bin/qmd-collections:210`
+
+## 10. Что нашёл review и что осталось
+
+> VERIFIED
+>
+> PR #2834 (worfy-accounts 10), head 7f43a9fb4, CI-fix commit by the orchestrator on top of the r2-verified head 68ff0d256.
+> - CI on 68ff0d256 was red on harness/bin/tests/plugin-neutral.test.sh (linux-tests 4/4, windows harness-scripts 2/2): comments in harness/ named the ticket («worfy-accounts ticket 10») and an app source path (src/main/vendors/accounts-store.ts). The comments now name neither (harness/lib/protected-areas.cjs:24-25, :122, :130; harness/bin/tests/qmd-collections.test.sh:179; harness/hooks/tests/guard-areas.test.sh:106); comments only, no code change. plugin-neutral.test.sh exit 0, guard-areas.test.sh 262/0, qmd-collections.test.sh 59/0. The Code story fragment of protected-areas.cjs:122 quotes the new comment (commit 7f43a9fb4, story-check ok).
+>
+> Review depth: high — ticket header (comment-only CI fix + story quote)
+> Review tokens: not measured
+
+Code: `harness/lib/protected-areas.cjs:24-25` · key lines: 24
+
+```cjs
+//                                   the Session, and each folder <data folder>/vendor-accounts.json names, so
+//                                   their memory and plans stay open as in ~/.claude
+```
+
+Code: `harness/bin/tests/qmd-collections.test.sh:179-179` · key lines: 179
+
+```sh
+# --- another Vendor account: <project>-memory follows its folder ------------------------------
+```
+
+Code: `harness/hooks/tests/guard-areas.test.sh:106-106` · key lines: 106
+
+```sh
+# --- the folders of the Vendor accounts ---------------------------------------------------------------------------
+```
