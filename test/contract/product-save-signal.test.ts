@@ -3,7 +3,9 @@
 // with the changed files into the Orchestrator's queue; closing the Product Session's Node does the same;
 // no changes, the same changes again, and Silent mode put none; git is asked only reads. The files are compared
 // with main (worfy-polish ticket 198): those equal to it are not named, those older than it are named apart, and
-// the commands at the end of the message bring the checkout to main with every later edit in place.
+// the commands at the end of the message bring the checkout to main with every later edit in place. «Save» of the
+// Epic overview (worfy-epic-overview ticket 11) extends the message past docs/product: the edits' paths, the version
+// of main each was made on, their texts; those main changed since are named apart; no edit, no message.
 import { execFileSync, spawnSync } from 'node:child_process'
 import { mkdirSync, mkdtempSync, readFileSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { stat } from 'node:fs/promises'
@@ -18,7 +20,7 @@ import { SessionRegistry } from '../../src/main/agent/session'
 import { SessionSettingsStore } from '../../src/main/agent/session-settings'
 import { LayoutStore } from '../../src/main/layout/store'
 import { mindMapToolCaller } from '../../src/main/mcp/mind-map-server'
-import { SaveSignal, saveAnswer, type SaveSignalDeps } from '../../src/main/product/save-signal'
+import { SaveSignal, saveAnswer, type OverviewEdit, type SaveSignalDeps } from '../../src/main/product/save-signal'
 import { runGit } from '../../src/main/projects/store'
 import type { SessionNodeView } from '../../src/shared/ipc/sessions'
 import { gitBash } from '../git-bash'
@@ -911,5 +913,88 @@ describe('the checkout after the docs PR', () => {
       git('remote', 'set-url', 'origin', join(scratch, 'nowhere.git'))
       refuses(text, 'Not moved: git fetch failed')
     })
+  })
+})
+
+describe('«Save» of the Epic overview: the unsaved edits outside docs/product (worfy-epic-overview ticket 11)', () => {
+  const MAIN = { ref: 'refs/remotes/origin/main', sha: 'c'.repeat(40), fetchBranch: 'main' }
+  const spec: OverviewEdit = { path: '.scratch/demo-shop/spec.md', base: 'a'.repeat(40), text: '# Spec\n\n## Problem\n\nThe owner’s edit.\n' }
+  // A fence inside the text, CRLF and no newline at the end: the message still carries it whole.
+  const ticket: OverviewEdit = { path: '.scratch/demo-shop/issues/02-checkout.md', base: 'b'.repeat(40), text: '# 02\r\n\r\n```ts\r\nx\r\n```\r\nlast' }
+
+  /** The blob git stores for `text`, in a repository of `format`. */
+  const blobOf = (text: string, format: 'sha1' | 'sha256' = 'sha1'): string => {
+    const dir = join(scratch, `blob-${format}`)
+    gitIn(scratch, 'init', '-q', `--object-format=${format}`, dir)
+    return execFileSync('git', ['-C', dir, 'hash-object', '--stdin'], { input: text, encoding: 'utf8' }).trim()
+  }
+
+  it('one message with the paths, the version of main of each, its text and the blob of that text; git is not asked', async () => {
+    const { save, queue, gitCalls } = signal()
+    const outcome = await save.saveOverview(PROJECT, { main: MAIN, edits: [spec, ticket], conflicts: [] })
+    expect(outcome).toEqual({ kind: 'sent', files: [spec.path, ticket.path], conflicts: [] })
+    const { items } = queue.snapshot()
+    expect(items).toHaveLength(1)
+    const text = items[0]!.text
+    expect(text).toMatch(/^Epic overview save request/u)
+    expect(text).toContain(`origin/main at ${MAIN.sha}`)
+    expect(text).toContain(`- ${spec.path}: made on ${spec.base}, new blob ${blobOf(spec.text)}`)
+    expect(text).toContain(`- ${ticket.path}: made on ${ticket.base}, new blob ${blobOf(ticket.text)}, CRLF line endings, no newline at the end`)
+    expect(text).toContain(`\`\`\`\n${spec.text}\`\`\`\n`)
+    // The text's own fence does not close the block: the block's fence is longer.
+    expect(text).toContain(`\`\`\`\`\n${ticket.text}\n\`\`\`\``)
+    expect(text).toContain('docs PR')
+    expect(text).toContain('Do not touch the other changes of the working tree')
+    expect(text).not.toContain('docs/product')
+    expect(gitCalls).toEqual([])
+  })
+
+  it('the blob of the new text in a repository of SHA-256 objects', async () => {
+    const { save, queue } = signal()
+    const edit = { ...spec, base: 'a'.repeat(64) }
+    await save.saveOverview(PROJECT, { main: { ...MAIN, sha: 'c'.repeat(64) }, edits: [edit], conflicts: [] })
+    expect(queue.snapshot().items[0]!.text).toContain(`new blob ${blobOf(spec.text, 'sha256')}`)
+  })
+
+  it('an edit whose file main changed after its version is named apart, without its text, and not asked to be saved', async () => {
+    const { save, queue } = signal()
+    const moved = 'd'.repeat(40)
+    const outcome = await save.saveOverview(PROJECT, { main: MAIN, edits: [ticket], conflicts: [{ path: spec.path, base: spec.base, main: moved }, { path: 'docs/notes.md', base: spec.base, main: null }] })
+    expect(outcome).toEqual({ kind: 'sent', files: [ticket.path], conflicts: [spec.path, 'docs/notes.md'] })
+    const text = queue.snapshot().items[0]!.text
+    const apart = text.slice(text.indexOf('Changed in main after the version of the edit'))
+    expect(apart).toContain(`- ${spec.path}: made on ${spec.base}, main has ${moved}`)
+    expect(apart).toContain(`- docs/notes.md: made on ${spec.base}, main has no such file`)
+    expect(text).not.toContain('The owner’s edit.')
+    expect(text).not.toContain(`new blob ${blobOf(spec.text)}`)
+  })
+
+  it('no edit to save, or only edits main changed since: no message', async () => {
+    const { save, queue } = signal()
+    expect(await save.saveOverview(PROJECT, { main: MAIN, edits: [], conflicts: [] })).toEqual({ kind: 'nothing', files: [], conflicts: [] })
+    expect(await save.saveOverview(PROJECT, { main: MAIN, edits: [], conflicts: [{ path: spec.path, base: spec.base, main: null }] })).toEqual({ kind: 'nothing', files: [], conflicts: [spec.path] })
+    expect(queue.size).toBe(0)
+  })
+
+  it('the same edits twice make one message, a changed edit the next; under Autopilot nothing is sent', async () => {
+    let unattended = false
+    const { save, queue } = signal({ unattended: () => unattended })
+    expect((await save.saveOverview(PROJECT, { main: MAIN, edits: [spec], conflicts: [] })).kind).toBe('sent')
+    expect(await save.saveOverview(PROJECT, { main: { ...MAIN, sha: 'e'.repeat(40) }, edits: [spec], conflicts: [] })).toEqual({ kind: 'already', files: [spec.path], conflicts: [] })
+    await Promise.all([save.saveOverview(PROJECT, { main: MAIN, edits: [spec], conflicts: [] }), save.saveOverview(PROJECT, { main: MAIN, edits: [spec], conflicts: [] })])
+    expect(queue.size).toBe(1)
+    unattended = true
+    expect((await save.saveOverview(PROJECT, { main: MAIN, edits: [{ ...spec, text: `${spec.text}More.\n` }], conflicts: [] })).kind).toBe('autopilot')
+    expect(queue.size).toBe(1)
+    unattended = false
+    expect((await save.saveOverview(PROJECT, { main: MAIN, edits: [{ ...spec, text: `${spec.text}More.\n` }], conflicts: [] })).kind).toBe('sent')
+    expect(queue.size).toBe(2)
+  })
+
+  it('does not change product_save: with docs/product unchanged it still has nothing to save', async () => {
+    const { save, queue } = signal()
+    await save.saveOverview(PROJECT, { main: MAIN, edits: [spec], conflicts: [] })
+    expect(await save.signal(PROJECT)).toEqual({ kind: 'nothing' })
+    expect(queue.size).toBe(1)
   })
 })

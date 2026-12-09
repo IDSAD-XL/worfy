@@ -3,8 +3,8 @@
 // src/main/ipc/epic-edit.ts; the reading with the edit on top is the read channel's (src/shared/ipc/epic.ts).
 //
 // Full mode: the edit is kept in worfy's data folder (WORFY_DATA_DIR) with the blob of main it was made on, and is
-// shown over main as "not in main yet"; nothing is written to the repository or its checkout ("Save" — the message to
-// the Orchestrator — is ticket 11). Silent mode: the edit is the write of the file in the Workflow folder, only when
+// shown over main as "not in main yet"; nothing is written to the repository or its checkout, and `epic.save` hands the
+// edits to the Orchestrator for a docs PR (ticket 11). Silent mode: the edit is the write of the file in the Workflow folder, only when
 // the file is still the version that was read. In both modes the version before each write or edit is kept in the
 // data folder, and Undo puts it back the same way.
 //
@@ -81,9 +81,31 @@ export const epicEdit = invokeChannel(
 /** Puts back the version kept before the last edit or write of the file; refused when there is none, or (Silent mode) when the file changed on disk. */
 export const epicUndo = invokeChannel('epic.undo', z.object(target), epicFileSchema, 'project', 'write')
 
+/**
+ * What «Save» did (ticket 11). `sent` — one message to the Orchestrator with `files`; `already` — those edits were sent
+ * before; `nothing` — no edit to save; `autopilot` — Autopilot runs the Orchestrator, nothing was sent; `silent` —
+ * Silent mode, where «Done» is the save. Paths are those of the repository: `conflicts` — edits whose file main changed
+ * after their version, never sent and kept; `dropped` — edits main now carries, removed from the data folder.
+ */
+export const epicSaveAnswerSchema = z.object({
+  kind: z.enum(['sent', 'already', 'nothing', 'autopilot', 'silent']),
+  files: z.array(z.string()),
+  conflicts: z.array(z.string()),
+  dropped: z.array(z.string()),
+})
+export type EpicSaveAnswer = z.output<typeof epicSaveAnswerSchema>
+
+/**
+ * «Save» of Full mode: hands every unsaved edit of the Project to its Orchestrator, which commits them to a branch from
+ * main and opens a docs PR (ADR-0123, point 5). worfy writes nothing to the repository; only this call — the person's
+ * «Save» — sends the edits.
+ */
+export const epicSave = invokeChannel('epic.save', z.object({ projectId: z.string().min(1) }), epicSaveAnswerSchema, 'project', 'write')
+
 declare module './channels' {
   interface IpcContract {
     'epic.edit': typeof epicEdit
     'epic.undo': typeof epicUndo
+    'epic.save': typeof epicSave
   }
 }
