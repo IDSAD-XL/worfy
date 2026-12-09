@@ -1,9 +1,11 @@
 import { execFileSync } from 'node:child_process'
 import { chmodSync, mkdirSync, mkdtempSync, realpathSync, writeFileSync } from 'node:fs'
-import { rm } from 'node:fs/promises'
+import { readFile, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { expect, test } from '@playwright/test'
+import { blockLogFiles, parseBlockLine, WATCHDOG_TICK_MS } from '../../src/main/perf/watchdog'
+import { cdpEvaluate, FRAME_BUDGET, frameLine, frameStats, recordFramesIn, SLOW_FRAME_MS, wheelToEnds, type CdpSend } from './frame-budget'
 import { canvasReady, launchApp } from './helpers'
 import { catScript } from '../harness-node'
 import { ms } from '../time-scale'
@@ -13,6 +15,10 @@ import { ms } from '../time-scale'
 // back to the Canvas; the Command palette's «Open epic overview» opens it too; a double click on the empty plane still
 // creates a Note. The Project is a temporary git repository with one Epic of two Tickets; `bin/epic-status` in a
 // temporary WORFY_CLAUDE_HOME answers with them. Nothing reaches GitHub and no model is called.
+//
+// An Epic of 200+ Tickets (ticket 06, Seam 5 of the spec; ADR-0116): its overview opens and its Tickets tab scrolls to
+// the end and back with no block of main's thread over 200 ms (the watchdog's log, src/main/perf/watchdog.ts) and no
+// frame of the window longer than FRAME_BUDGET.maxMs (test/e2e/frame-budget.ts, the same measure).
 
 const PROJECT_ID = 'ovw-0000e005'
 const EPIC = 'ep'
@@ -26,27 +32,29 @@ function git(cwd: string, ...args: string[]): void {
   execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', '-c', 'init.defaultBranch=main', ...args], { cwd, env, stdio: 'ignore' })
 }
 
-/** The Project, its Layout and the stand-in of epic-status: Ticket 01 done, 02 open. */
-function makeProject(): { dataDir: string; claudeHome: string } {
+/** How many of `count` Tickets are done: 01 of two, else the first 70 %. */
+const doneOf = (count: number): number => (count === 2 ? 1 : Math.floor(count * 0.7))
+
+/** The Project, its Layout and the stand-in of epic-status: `count` Tickets, the first doneOf(count) done, each with a result. */
+function makeProject(count = 2): { dataDir: string; claudeHome: string } {
   scratch = realpathSync.native(mkdtempSync(join(tmpdir(), 'worfy-e2e-epic-overview-')))
   const dataDir = join(scratch, 'data')
   const claudeHome = join(scratch, 'claude-home')
   mkdirSync(join(claudeHome, 'bin'), { recursive: true })
-  const states = [
-    ['done', 'done 2026-12-05'],
-    ['open', 'open'],
-  ] as const
-  const tickets = states.map(([state, statusRaw], index) => ({
-    epic: EPIC,
-    num: index + 1,
-    slug: `t${index + 1}`,
-    title: `Ticket ${index + 1}`,
-    statusRaw,
-    state,
-    blockedRaw: '—',
-    blockedNums: [],
-    blockedParsed: true,
-  }))
+  const tickets = Array.from({ length: count }, (_, index) => {
+    const done = index < doneOf(count)
+    return {
+      epic: EPIC,
+      num: index + 1,
+      slug: `t${index + 1}`,
+      title: `Ticket ${index + 1}`,
+      statusRaw: done ? 'done 2026-12-05' : 'open',
+      state: done ? 'done' : 'open',
+      blockedRaw: '—',
+      blockedNums: [],
+      blockedParsed: true,
+    }
+  })
   const answer = join(claudeHome, 'epic-status.json')
   writeFileSync(answer, JSON.stringify({ ref: 'main', epics: [{ epic: EPIC, hasSpec: true, hasMap: false }], tickets }))
   const script = join(claudeHome, 'bin', 'epic-status')
@@ -56,8 +64,11 @@ function makeProject(): { dataDir: string; claudeHome: string } {
   const repo = join(scratch, 'ovw')
   mkdirSync(join(repo, '.scratch', EPIC, 'issues'), { recursive: true })
   writeFileSync(join(repo, '.scratch', EPIC, 'spec.md'), `# ${EPIC}: checkout\n\nStatus: open\n\n## Problem\n\nThe till is slow.\n\n## Decision\n\nOne till per shop.\n`)
-  writeFileSync(join(repo, '.scratch', EPIC, 'issues', '01-t1.md'), '# 01: Ticket 1\n\nStatus: done 2026-12-05\n\n## Result\n\nThe till takes cards.\n')
-  writeFileSync(join(repo, '.scratch', EPIC, 'issues', '02-t2.md'), '# 02: Ticket 2\n\nStatus: open\n')
+  for (const ticket of tickets) {
+    const nn = String(ticket.num).padStart(2, '0')
+    const result = ticket.state === 'done' ? `\n## Result\n\nThe till takes cards (${nn}).\n` : ''
+    writeFileSync(join(repo, '.scratch', EPIC, 'issues', `${nn}-${ticket.slug}.md`), `# ${nn}: ${ticket.title}\n\nStatus: ${ticket.statusRaw}\n${result}`)
+  }
   git(repo, 'init', '-q')
   git(repo, 'add', '.')
   git(repo, 'commit', '-q', '-m', 'init')
@@ -120,6 +131,56 @@ test('a double click on an Epic frame and the palette open the Epic overview, Es
     await pane.dblclick({ position: point })
     await expect(window.getByTestId('note-node')).toHaveCount(1)
     await expect(overview).toBeHidden()
+  } finally {
+    await launched.close()
+  }
+})
+
+/** The Tickets of the large Epic: over 200, as `worfy-polish` has 207. */
+const MANY = 210
+
+/** The scrolling panel of the Tickets tab. */
+const TICKETS_PANEL = '[data-testid="epic-overview-tickets-panel"]'
+
+test('an Epic of 200+ Tickets: its overview opens and its Tickets tab scrolls within the main thread budget', async () => {
+  test.setTimeout(ms(180_000))
+  const { dataDir, claudeHome } = makeProject(MANY)
+  const launched = await launchApp({ env: { WORFY_DATA_DIR: dataDir, WORFY_CLAUDE_HOME: claudeHome } })
+  try {
+    const { window } = launched
+    const frame = window.locator(`[data-testid="epic-frame"][data-epic="${EPIC}"]`)
+    const overview = window.locator(`[data-testid="epic-overview"][data-epic="${EPIC}"]`)
+    await canvasReady(launched, { size: { width: 1400, height: 900 }, visible: [frame], timeout: ms(60_000) })
+    const session = await window.context().newCDPSession(window)
+    const send: CdpSend = (method, params) => session.send(method as never, params as never)
+    const startedAt = Date.now()
+
+    // Opened from the palette, read from main; the Tickets tab draws its first part, then the rest as it scrolls.
+    const taken = await recordFramesIn(cdpEvaluate(send), SLOW_FRAME_MS, async () => {
+      await window.keyboard.press('ControlOrMeta+k')
+      await window.getByTestId('palette-input').fill(`epic overview ${EPIC}`)
+      await window.locator(`[data-testid="palette-option"][data-command="epic-overview:${EPIC}"]`).click()
+      await expect(overview.getByTestId('epic-overview-progress')).toHaveText(`${doneOf(MANY)} of ${MANY} done`, { timeout: ms(30_000) })
+      await overview.getByRole('tab', { name: 'Tickets' }).click()
+      await expect(overview.getByTestId('epic-overview-ticket').first()).toBeVisible()
+      expect(await overview.getByTestId('epic-overview-ticket').count(), 'the first part only').toBeLessThan(MANY)
+      await wheelToEnds(send, TICKETS_PANEL, { stepPx: 150, everyMs: 50, maxSteps: 400 })
+    })
+    await expect(overview.getByTestId('epic-overview-ticket')).toHaveCount(MANY)
+    await expect(overview.getByTestId('epic-overview-ticket').last()).toContainText('Ticket 210')
+
+    // The watchdog writes a block at its next tick: one tick more, and its log has every block of the run.
+    await window.waitForTimeout(WATCHDOG_TICK_MS * 2)
+    const texts = await Promise.all(blockLogFiles(join(dataDir, 'diagnostics')).map((file) => readFile(file, 'utf8').catch(() => '')))
+    const blocks = texts
+      .join('\n')
+      .split('\n')
+      .map(parseBlockLine)
+      .filter((block) => block !== null && block.at >= startedAt)
+    const stats = frameStats(taken.intervals)
+    console.info(frameLine('epic-overview-tickets', stats, taken.durationMs))
+    expect(blocks, "main's thread held over 200 ms while the overview opened and scrolled").toEqual([])
+    expect(stats.maxMs, `the longest frame of the window, of ${stats.frames}`).toBeLessThanOrEqual(FRAME_BUDGET.maxMs)
   } finally {
     await launched.close()
   }

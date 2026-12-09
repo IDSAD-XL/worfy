@@ -26,9 +26,19 @@ enough for the whole name. A collapsed frame is exactly 56 tall. A frame with no
 Level 1 has the chip "Ready wave · N" when N Tickets are ready, and a ready Ticket has a Ready chip. A Ticket is 240
 wide and at least 138 tall, as tall as its content. Columns are 24 apart and rows 12. Double click on a Ticket opens
 focus mode. Double click anywhere else on the frame — its header, its columns, its empty space, but not one of its
-buttons — opens the Epic overview over the whole main area: the Epic's header, the tabs Overview and Spec, read from
-the main branch in Full mode and from the Workflow folder in Silent mode; Esc or **Back** returns to the Canvas. A frame
-opened from the Done shelf opens it the same way. A double click on the empty plane still creates a Note.
+buttons — opens the Epic overview over the whole main area: the Epic's header, the tabs Overview, Spec, Tickets and Work,
+read from the main branch in Full mode and from the Workflow folder in Silent mode; Esc or **Back** returns to the
+Canvas. A frame opened from the Done shelf opens it the same way. A double click on the empty plane still creates a
+Note.
+
+**The Tickets tab of the Epic overview.** The Tickets by wave, each with its number, title, state, the PRs of its `PR:`
+lines (a PR of the Project's repository opens its GitHub page in the browser) and the first paragraph of its result
+as plain words (no links or formatting; the opened text has them), cut to three lines, with the date of the result; a Ticket without one says «No result yet». A click, Enter or Space on a
+Ticket opens its full text in place: only then is that one file read, and closing it drops the text. While an agent
+works on a Ticket, its row shows the same status line as its card. The arrow keys, Home and End walk the Tickets, End to the
+Epic's last one; a screen reader hears each as its number, title and state. A long Epic is drawn 20 Tickets at a time: the next 20 come
+when the end of the list nears the view or when the keyboard reaches the last Tickets drawn, and the rows far from the
+view are not laid out or painted.
 
 **The Work tab of the Epic overview** shows the work of the Epic, and opening it asks neither GitHub nor a model:
 
@@ -134,6 +144,7 @@ screens show one Project with the same places ([ADR-0075](../adr/0075-epic-frame
 | `src/renderer/canvas/actions/EpicReturns.tsx`, `src/renderer/canvas/actions/epic-returns.css` | The action Returns and its popover |
 | `src/renderer/epic-overview/open.ts`, `src/renderer/epic-overview/EpicOverview.tsx` | The Epic overview the frame's double click opens, and its read through `epic.read` |
 | `src/renderer/epic-overview/WorkTab.tsx`, `src/renderer/epic-overview/work-tab.css` | The Work tab of the overview: pull requests, Sessions, Run history and Code story, Evidence, Returns |
+| `src/renderer/epic-overview/TicketsTab.tsx`, `src/renderer/canvas/nodes/ticket-text.ts` (`useTicketText`) | The Tickets tab: the Tickets by wave, drawn in parts, and the text of an opened Ticket through `tickets.read` |
 | `src/shared/flight-recorder/epic-returns.ts` | `epicReturns`: the pairs, their reasons and Tickets, and the line of unknown reasons, from the paths. Pure |
 | `src/shared/ipc/epic-returns.ts`, `src/main/ipc/epic-returns.ts`, `src/main/flight-recorder/ticket-path-reader.ts` (`readEpic`) | The channel `epicReturns.read` and the read of every path of an Epic |
 
@@ -157,7 +168,10 @@ Nodes.
   `test/e2e/epic-returns.spec.ts`: the action in the app, with the keyboard and axe.
 - `test/unit/epic-overview-view.test.tsx`: the Epic overview, its header, tabs and entries;
   `test/unit/epic-overview-work.test.tsx`: its Work tab, with no call when it opens;
-  `test/e2e/epic-overview.spec.ts`: the frame's double click and the palette open it, Esc goes back.
+  `test/unit/epic-overview-tickets.test.tsx`: the Tickets tab, its waves, results, text in place, agent's line, keyboard
+  and axe, and an Epic of 210 Tickets drawn in parts;
+  `test/e2e/epic-overview.spec.ts`: the frame's double click and the palette open it, Esc goes back; an Epic of 210
+  Tickets opens and its Tickets tab scrolls with no block of main's thread over 200 ms and no frame over 200 ms.
 
 ## Done shelf
 
