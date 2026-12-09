@@ -154,18 +154,19 @@ Code: `src/renderer/epic-overview/TicketsTab.tsx:250-259` · key lines: 251, 252
 - Без него: Ticket за пределами первых 20 не был бы нарисован, и раскрывать было бы нечего.
 - Требование: [Что строить, п. 1](../issues/13-имя-epic-а-в-разговоре-с-orchestrator-ом.md#что-строить)
 - Риски и пробелы test-ов: прокрутку jsdom не выполняет — test проверяет раскрытие и текст Ticket-а, не положение
-  прокрутки.
+  прокрутки. Части рисуются только при IntersectionObserver; test Epic-а из 30 Ticket-ов подставляет его и проверяет, что
+  нарисованы ровно Ticket-ы 1–25 и 25-й раскрыт (review r1: без этого mutant «всегда `TICKETS_PAGE`» оставался зелёным).
 
 ## 7. Как проверено
 
 - `node scripts/vitest-electron.mjs test/unit/markdown-epic-links.test.tsx` — сначала exit 1 (7 из 11 красные), после —
-  exit 0.
+  exit 0; после review r1 — 12 test-ов, exit 0.
 - Все test-ы, которые импортируют затронутые модули (`Markdown`, `Transcript`, `SessionView`, `epic-overview/open`,
   `EpicOverview`, `TicketsTab`), и названные Ticket-ом `markdown`, `markdown-github`, `orchestrator-transcript` — 40
   файлов, 1034 test-а, exit 0.
 - `pnpm typecheck` — exit 0; `pnpm lint` — exit 0.
 - Mutant-ы, все красные: `epicLinks` всегда включён в `SessionView`, всегда выключен, строка Ticket-а не раскрыта, текст
-  ссылки не исключён из разбора.
+  ссылки не исключён из разбора; после review r1 — первая часть списка всегда `TICKETS_PAGE`.
 
 ## Проверить себя
 

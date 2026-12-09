@@ -16,6 +16,7 @@ import { epicOverview, type OverviewTicketFacts, type TicketFile } from '../../s
 import type { WorkflowModel } from '../../src/shared/workflow/types'
 import { EpicOverviewScreen } from '../../src/renderer/epic-overview/EpicOverview'
 import { useEpicOverview } from '../../src/renderer/epic-overview/open'
+import { TICKETS_PAGE } from '../../src/renderer/epic-overview/TicketsTab'
 import { Markdown } from '../../src/renderer/markdown/Markdown'
 import { forgetReturnPlaces, useNavigation } from '../../src/renderer/session/navigation'
 import { acceptSessionNodeView } from '../../src/renderer/session/node-sessions'
@@ -214,6 +215,46 @@ describe("the Orchestrator's answer", () => {
     expect(toggle(2).getAttribute('aria-expanded')).toBe('true')
     expect(toggle(1).getAttribute('aria-expanded')).toBe('false')
     await waitFor(() => expect(screen.getByText('The whole text of Ticket 2.')).toBeTruthy())
+  })
+
+  it('in an Epic drawn in parts, `<epic>/<NN>` past the first part draws the list up to Ticket NN and opens it', async () => {
+    // An Epic of 30 Tickets, the Tickets tab drawing them in parts of TICKETS_PAGE: an engine with IntersectionObserver.
+    const MANY = 30
+    expect(TICKETS_PAGE).toBeLessThan(25)
+    answers['epic.read'] = () => ({
+      ...READ,
+      spec: null,
+      overview: epicOverview({
+        source: { mode: 'full', sha: 'abc1234def5678' },
+        epic: { epic: EPIC, hasSpec: false, hasMap: false, title: null, acceptedAt: null },
+        tickets: Array.from({ length: MANY }, (_, at) => facts(at + 1, 'open')),
+        spec: null,
+        ticketFiles: Array.from({ length: MANY }, (_, at) => ({ name: `${String(at + 1).padStart(2, '0')}-t${at + 1}.md`, text: `# ${at + 1}\n\nStatus: open\n` })),
+      }),
+    })
+    vi.stubGlobal(
+      'IntersectionObserver',
+      class {
+        observe() {}
+        unobserve() {}
+        disconnect() {}
+      },
+    )
+    try {
+      render(<Transcript events={[says(`${EPIC}/25 is next.`)]} projectId={PROJECT} epicLinks />)
+      await waitFor(() => expect(linkTexts()).toEqual([`${EPIC}/25`]))
+      fireEvent.click(epicLinks()[0]!)
+      cleanup()
+      render(<EpicOverviewScreen activeProjectId={PROJECT} />)
+      await waitFor(() => expect(screen.getByRole('tab', { name: 'Tickets' }).getAttribute('aria-selected')).toBe('true'))
+      const rows = screen.getAllByTestId('epic-overview-ticket')
+      // Drawn in parts: up to Ticket 25, not the whole Epic.
+      expect(rows.map((row) => Number(row.dataset.num))).toEqual(Array.from({ length: 25 }, (_, at) => at + 1))
+      expect(within(rows.at(-1)!).getByTestId('epic-overview-ticket-toggle').getAttribute('aria-expanded')).toBe('true')
+      await waitFor(() => expect(screen.getByText('The whole text of Ticket 25.')).toBeTruthy())
+    } finally {
+      vi.unstubAllGlobals()
+    }
   })
 
   it('opened without a Ticket, the overview starts on its Overview tab with every Ticket closed', async () => {

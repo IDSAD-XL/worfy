@@ -69,7 +69,8 @@ Unit и component test-ы: имя Epic-а и `<epic>/<NN>` становятся 
   раскрывает его строку и прокручивает к ней. Этих файлов (`open.ts`, `EpicOverview.tsx`, `TicketsTab.tsx`) тоже нет в
   «Где в коде»: без них `<epic>/<NN>` не раскрыл бы Ticket.
 
-Test-ы: `test/unit/markdown-epic-links.test.tsx` — 11 (плагин через Markdown, Transcript Orchestrator-а и щелчок, обзор
-на Ticket-е 02, Transcript без prop, SessionPanel Orchestrator-а и другой Session). Mutant-ы — красные: `epicLinks` всегда
-включён в SessionView, всегда выключен, строка Ticket-а не раскрыта, текст ссылки не исключён из разбора. Страница
+Test-ы: `test/unit/markdown-epic-links.test.tsx` — 12 (плагин через Markdown, Transcript Orchestrator-а и щелчок, обзор
+на Ticket-е 02, на Ticket-е 25 Epic-а из 30, который рисуется частями, Transcript без prop, SessionPanel Orchestrator-а и
+другой Session). Mutant-ы — красные: `epicLinks` всегда включён в SessionView, всегда выключен, строка Ticket-а не
+раскрыта, текст ссылки не исключён из разбора; после review r1 — первая часть списка всегда `TICKETS_PAGE`. Страница
 `docs/features/epic-frames.md` дополнена.
