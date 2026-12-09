@@ -1,7 +1,8 @@
 # 08: Входы в Sequence — ход в OpenedSession, Run history и Work track
 
 Type: task
-Status: claimed 2026-12-09T08:24Z
+Status: done 2026-12-09T09:44Z
+PR: #2839
 Blocked by: 05
 Source: [spec.md](../spec.md), «Ticket-ы», 8; «Решение», 7; «Решения по реализации» («`OpenedSession`»); «Решения по
 test-ам», e2e; история 4; «Риски» («Ручная волна без Run history»); «Волны», Wave 4
@@ -45,8 +46,11 @@ test-ам», e2e; история 4; «Риски» («Ручная волна б
 - [ ] Component test-ы входов зелёные.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/sequence-view.test.tsx test/unit/flight-recorder-detail.test.tsx test/unit/work-track-panel.test.tsx test/unit/view-return.test.tsx test/contract/agent-turn-run-history.test.ts test/contract/agent-turn-read.test.ts` exit 0 · mac - · 0fe877ee73e0d8b64c74d3de913c7be67d6eb912
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/sequence-view.test.tsx test/unit/flight-recorder-detail.test.tsx test/unit/work-track-panel.test.tsx test/unit/view-return.test.tsx test/contract/agent-turn-run-history.test.ts test/contract/agent-turn-read.test.ts test/unit/agent-turn-model.test.ts` exit 0 · mac - · a801043c57c5db53b1bc3cc9f515798a595b6b1f
+  - evidence: review pass · PR #2839 · - - · 3d78a09f22ae14a23e773a9c077e32316f212885
 - [ ] e2e Run history → Links → Sequence зелёный в `ci-ok`.
+  - evidence: review pass · PR #2839 · - - · 3d78a09f22ae14a23e773a9c077e32316f212885
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0; `ci-ok` зелёный на head PR.
+  - evidence: ci-check pass · https://github.com/IDSAD-XL/worfy/actions/runs/48264978235/job/148185762106 · ci - · 3d78a09f22ae14a23e773a9c077e32316f212885
 - [ ] (вручную) Сделай: в Stable worfy в Run history выбери ход Orchestrator-а и открой его из Links → Должно быть:
       Sequence на этом ходе, прокручен к разделу.
   - needs: mac stable

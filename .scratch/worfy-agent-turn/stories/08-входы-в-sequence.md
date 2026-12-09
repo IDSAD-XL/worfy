@@ -245,3 +245,46 @@ Code: `src/renderer/work-track/SpanPanel.tsx:270-282` · key lines: 270, 277
 3. Почему повторное «Open in Sequence» того же хода снова прокручивает к разделу?
    Ответ: Каждая просьба получает новый `seq`; панель и вид прицеливаются по новому `seq`, а не по времени.
    Строки: `src/renderer/agent-turn/session-mode.ts:44-55`
+
+## 10. Что нашёл review и что осталось
+
+> VERIFIED
+>
+> PR #2839 (worfy-agent-turn 08), head 3d78a09f2, rework r1 checked by the orchestrator on the delta (47eb6ad7f..3d78a09f2, 7 files, +89 −33).
+> - Finding 1 (high) fixed: `sectionAt` moved to src/shared/agent-turn/model.ts; SequenceView.tsx and test/contract/agent-turn-run-history.test.ts import it from there; src/renderer/agent-turn/sequence.ts is back to main's text. Implementer's run on the new head: pnpm typecheck exit 0 (the r1 report's «exit 0» had been taken before the contract test existed — corrected in the Code story).
+> - Finding 2 (med) fixed: src/renderer/agent-turn/SequenceView.tsx:90-115 — a read of the earlier part after which the number of events did not grow (failed read, or the file moved and useClaudeHome's tries ran out) sets `stuck` for that aim; the view then opens the first turn it has and asks no more. Test «a read of the earlier part that brings nothing…» in test/unit/sequence-view.test.tsx, red before (load called twice), green after; mutant on :105 red.
+> - (low, not blocking) a read that moves the offset but brings no event stops the search early; a live event arriving during a read counts as progress (one extra read, no loop).
+>
+> Review depth: medium — ticket default (delta check by the orchestrator)
+> Review tokens: not measured
+
+Code: `src/renderer/agent-turn/SequenceView.tsx:90-115` · key lines: 90
+
+```tsx
+  // Before the first message read: the earlier part of the transcript is read until the turn is there — or until a
+  // read brings no event (it failed, or the file moved under it: useClaudeHome.ts keeps the part unread), which stops it.
+  const [stuck, setStuck] = useState<number | null>(null)
+  const readEarlier = pending && aimIndex === -1 && earlier !== undefined && stuck !== aim.seq
+  if (pending && !readEarlier && prompts.length > 0) {
+    // With nothing earlier to read, a moment before the first message opens the first turn.
+    const target = prompts[Math.max(aimIndex, 0)]!.start!
+    setAimedAt({ seq: aim.seq, start: target })
+    setPicked({ at: target, before: false })
+  }
+  // The ask and the number of events when the last read was asked: the same number after it means it brought nothing.
+  const asked = useRef<{ seq: number; count: number } | null>(null)
+  // The panels give a new `earlier` on each render: one read per time it is not loading.
+  const readOrStop = useEffectEvent(() => {
+    if (aim === null) return
+    if (asked.current?.seq === aim.seq && asked.current.count === events.length) {
+      setStuck(aim.seq)
+      return
+    }
+    asked.current = { seq: aim.seq, count: events.length }
+    earlier?.load()
+  })
+  const loading = earlier?.loading === true
+  useEffect(() => {
+    if (readEarlier && !loading) readOrStop()
+  }, [readEarlier, loading])
+```
