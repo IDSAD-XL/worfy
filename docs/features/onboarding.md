@@ -64,7 +64,9 @@ as "Fix", in the primary colour; its tooltip says what it does ("Use alice"). Th
 
 | Group | Row | What it asks | When it is not OK |
 |---|---|---|---|
-| Claude Code | Sign-in | The account of a Claude Code process, within 60 s | Failed when not signed in, with `claude` to run and then /login, and when there is no answer |
+| Claude Code | Sign-in | The account of a Claude Code process, within 60 s | Failed when not signed in, with `claude` to run and then /login, and when there is no answer. With two Claude Code accounts or more the title ends with the first account's label, and the row is critical only while a Project of the list uses that account |
+| Claude Code, Codex | Sign-in · `<label>` | One row per [Vendor account](vendors.md) added after the first: the sign-in read in its folder | Failed when not signed in, with "Sign in…", which opens the account's sign-in Terminal. A Claude Code account's row is critical only while a Project of the list uses it; a Codex account's row is never critical |
+| Codex | MCP sign-ins · `<label>` | With two Codex accounts or more, whether each Codex folder keeps its MCP sign-ins in a file (`mcp_oauth_credentials_store = "file"` in its `config.toml`) | Warning, non-critical, when it does not: the accounts then share them in the system keychain. "Fix" asks first, then writes that line into that folder's `config.toml` |
 | Claude Code | Claude Code in the terminal | `claude --version` against the version this build carries | Warning when missing, older or unreadable, with `claude update` unless it is missing. Sessions in worfy run their own copy either way |
 | Command-line tools | git, gh, jq | `--version` | Failed, with `brew install <tool>` |
 | Command-line tools | git identity | `user.name` and `user.email`, asked outside any repository | Warning, with the two `git config --global` commands |

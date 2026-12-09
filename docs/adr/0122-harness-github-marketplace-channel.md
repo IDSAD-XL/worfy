@@ -125,3 +125,13 @@ Epic `worfy-harness-standalone` («Harness полноценно без прил�
 - **Auto-update включён в manifest.** Не выбрано: документация Claude Code называет местами этой настройки только
   запись в `extraKnownMarketplaces` настроек и переключатель `/plugin` (он пишет `known_marketplaces.json`), manifest
   marketplace среди них нет; включение остаётся выбором пользователя.
+
+## Amendments
+
+- 2026-12-09 — **marketplace и plugin Harness — в каждой папке Vendor account-а** (Epic `worfy-accounts`, Ticket 10).
+  Установка и обновление Harness (`src/main/harness/install.ts`) идут в папку Claude Code процесса worfy и в каждую
+  папку аккаунта Claude Code из списка Machine: те же команды `claude plugin marketplace add` и `claude plugin install`
+  с `CLAUDE_CONFIG_DIR` этой папки, поэтому marketplace и plugin записаны в `settings.json` каждой папки. Источник
+  marketplace один — копия Harness в `~/.claude/worfy-harness/plugin`: папка данных Harness остаётся одна на Machine
+  (ADR-0040), от `CLAUDE_CONFIG_DIR` она не зависит. Пока в папке аккаунта Harness нет, статус Harness — «outdated»,
+  и установка после Update проходит и по ней. Папку аккаунта, где Harness поставлен руками, worfy не трогает.

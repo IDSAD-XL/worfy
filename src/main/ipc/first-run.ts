@@ -63,7 +63,7 @@ import {
 import { followHarnessRow } from '../first-run/harness-row'
 import { contractSetRun, copyOfRow, fakeSetRun, HARNESS_CLAUDE_CACHE, HarnessClaudeCheck, showInHealth, terminalClaude, type ClaudeFound } from '../first-run/harness-claude'
 import { healthReports } from '../first-run/health-reports'
-import { appVendorRows } from '../first-run/vendor-checks'
+import { appAccountDeps, appVendorRows, claudeFirstAccountUse } from '../first-run/vendor-checks'
 import { remoteRepos } from '../github/inbox'
 import { ghRunner } from '../github/prs'
 import { noteFirstRunReport } from '../getting-started/progress'
@@ -211,8 +211,9 @@ async function checks(): Promise<FirstRunReport> {
     limitsBridge: limitsBridgeDeps().bridge,
     limitsBridgeSource: limitsBridgeDeps().source,
     update: updateDep,
-    // The Codex sign-in (worfy-auth-check ticket 08).
+    // The Codex sign-in (worfy-auth-check ticket 08) and the rows of the Vendor accounts (worfy-accounts ticket 10).
     vendorRows: appVendorRows,
+    claudeAccountUse: async () => claudeFirstAccountUse(await appAccountDeps()),
   })
 }
 

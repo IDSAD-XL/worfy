@@ -18,6 +18,13 @@ run](onboarding.md) checks, and Settings → Pipeline when the Harness has no sc
 use one installer. A second request during an install gets the same run, and an install that may have changed something
 reaches every window.
 
+**Vendor accounts.** With [Vendor accounts](vendors.md) the install and every update also go into the folder of each
+Claude Code account that exists: the same commands with that folder as `CLAUDE_CONFIG_DIR`, so its `settings.json`
+holds the marketplace and the plugin too. Every folder installs from the one copy in the Harness home, which stays one
+per Machine. The consent dialog names the account folders; one where the Harness was installed by hand is left alone.
+While an account folder lacks the Harness, the Harness reads as outdated, so the install after an Update covers it. A
+failure in an account folder is the installer's error, with the folder named before the reason.
+
 **The version chip.** The state of the Harness is in the version chip at the right end of the
 footer ([App shell](app-shell.md#footer)): the app version `v<major>.<minor>.<N>` with the build number ([Settings →
 General → Version](app-shell.md#settings)), or `v<semver>+<short SHA>` for a build without a number, and one dot. The dot
@@ -207,6 +214,10 @@ of Codex. The commands run the Codex binary of this build, never the user's `cod
    folder>/bin/qmd-mcp` in the Session's folder. Claude Code does not read `.codex-plugin/` and keeps using `.mcp.json`. When writing
    the file fails, the step `plugin add` fails and `codex plugin add` does not run.
 3. The agents `worfy-implementer.toml`, `worfy-reviewer.toml` and `worfy-scout.toml` in `<CODEX_HOME>/agents`.
+
+The same steps then run in the folder of each Codex [Vendor account](vendors.md) that exists, with that folder as
+`CODEX_HOME`. The Codex part is installed only when every folder has this build's Harness, and the hooks check asks
+every folder: each `CODEX_HOME` approves its hooks on its own.
 
 The consent dialog names the Codex commands and agent files after the Claude Code part, or alone when Claude Code already
 has this build's Harness, and says that Codex keeps the hooks of a new or updated plugin off until they are approved in
@@ -632,7 +643,7 @@ Session and Subagent (see [Hooks](skills-agents-and-hooks.md#hooks)).
 | `qmd-mcp` | Starts the MCP server |
 | `qmd-refresh` | Updates the index when a main branch has moved or a memory or lessons file is newer than the last update |
 | `qmd-sync-main` | Pulls the copy of a Project's main branch that the index reads |
-| `qmd-collections` | Adds the three collections of a Project to the index and names them in its Profile |
+| `qmd-collections` | Adds the three collections of a Project to the index and names them in its Profile. Run with another `CLAUDE_CONFIG_DIR` (the Project moved to another Claude Code [Vendor account](vendors.md)), it moves `<project>-memory` to the Project's memory folder there, and the Profile's `qmd.covers` with it; a collection of that name reading any other folder is refused |
 | `qmd-install` | Installs qmd without the app, only with the user's answer: run with no option it prints the pinned version, the models with their size and the three answers. `--yes` installs qmd, downloads the models and adds the collections of the Profiles named; `--yes --no-models` installs qmd without the models; `--no` installs nothing and says the search goes through grep |
 
 **qmd.** The MCP server starts only after the user agreed to the models, with qmd installed and node 22.14 or newer (23.6 or newer on the 23 line). Otherwise

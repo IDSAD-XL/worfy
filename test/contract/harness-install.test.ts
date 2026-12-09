@@ -134,7 +134,11 @@ const fail = (code) => {
   process.exit(code)
 }
 if (asked('STUB_CLAUDE_FAIL')) fail(3)
-const statePath = process.env.STUB_CLAUDE_STATE
+// Each folder of a Vendor account is a Claude Code of its own (worfy-accounts ticket 10): STUB_CLAUDE_ACCOUNT_STATES names
+// a folder where the state of a CLAUDE_CONFIG_DIR other than STUB_CLAUDE_MAIN is kept, one file per folder.
+const accountStates = process.env.STUB_CLAUDE_ACCOUNT_STATES
+const ofAccount = accountStates !== undefined && process.env.CLAUDE_CONFIG_DIR !== process.env.STUB_CLAUDE_MAIN
+const statePath = ofAccount ? join(accountStates, Buffer.from(process.env.CLAUDE_CONFIG_DIR).toString('hex') + '.json') : process.env.STUB_CLAUDE_STATE
 const state = existsSync(statePath) ? JSON.parse(readFileSync(statePath, 'utf8')) : { marketplaces: {}, plugins: {} }
 const manifest = (dir, file) => JSON.parse(readFileSync(join(dir, '.claude-plugin', file), 'utf8'))
 const command = args.slice(0, args[1] === 'marketplace' ? 3 : 2).join(' ')
@@ -1934,5 +1938,82 @@ describe('a .mjs Claude Code (WORFY_CLAUDE in tests)', () => {
     const lines = readFileSync(runtime, 'utf8').split('\n').filter((line) => line !== '')
     expect(lines.length).toBeGreaterThan(0)
     expect(new Set(lines)).toEqual(new Set([JSON.stringify({ runAsNode: '1', type: null })]))
+  })
+})
+
+// worfy-accounts ticket 10: the Harness goes into the folder of each Claude Code Vendor account as into the first one,
+// for the `claude` a person starts in a Terminal there. The copy, the Harness data folder, stays one per Machine.
+describe('the folders of the Vendor accounts', () => {
+  let work: string
+  let spare: string
+  let states: string
+  beforeEach(() => {
+    work = join(sb.root, 'home', '.claude-work')
+    spare = join(sb.root, 'home', '.claude-spare')
+    states = join(sb.root, 'stub', 'accounts')
+    for (const folder of [work, spare, states]) mkdirSync(folder, { recursive: true })
+    sb.env.STUB_CLAUDE_ACCOUNT_STATES = states
+    sb.env.STUB_CLAUDE_MAIN = sb.claudeHome
+  })
+  const accountState = (folder: string): StubState => {
+    const file = join(states, `${Buffer.from(folder).toString('hex')}.json`)
+    return existsSync(file) ? (JSON.parse(readFileSync(file, 'utf8')) as StubState) : { marketplaces: {}, plugins: {} }
+  }
+  const commandsIn = (folder: string): string[] => calls().filter((call) => call.CLAUDE_CONFIG_DIR === folder).map((call) => call.args.join(' '))
+  const withAccounts = (bundle: string, folders: string[]): HarnessInstaller => installer(bundle, { accountHomes: () => folders })
+
+  it('one install puts the Harness into each account folder with its own CLAUDE_CONFIG_DIR, from the one copy; the dialog names the folders', async () => {
+    const bundle = makeBundle(join(sb.root, 'bundle-v1'), V1, [])
+    const missing = join(sb.root, 'home', '.claude-gone')
+    const plans: InstallPlan[] = []
+    const result = await withAccounts(bundle, [work, missing]).install((plan) => (plans.push(plan), Promise.resolve(true)))
+    expect(plans.map((plan) => plan.accounts)).toEqual([[{ folder: work, commands: [['plugin', 'marketplace', 'add', sb.pluginDir], ['plugin', 'install', HARNESS_PLUGIN_ID, '--scope', 'user']] }]])
+    expect(confirmationText(plans[0]!).detail).toContain(work)
+    expect(result.status.state).toEqual({ kind: 'installed', version: V1, enabled: true })
+    expect(accountState(work)).toEqual({ marketplaces: { [HARNESS_MARKETPLACE]: sb.pluginDir }, plugins: { [HARNESS_PLUGIN_ID]: V1 } })
+    expect(commandsIn(work).filter((command) => command !== LIST)).toEqual([`plugin marketplace add ${sb.pluginDir}`, INSTALL_WORFY])
+    // A folder that is not there is left alone; the Harness data folder stays one, in the first account's.
+    expect(commandsIn(missing)).toEqual([])
+    expect(existsSync(missing)).toBe(false)
+    expect(readdirSync(work)).toEqual([])
+    expect(existsSync(join(sb.claudeHome, 'worfy-harness', 'plugin'))).toBe(true)
+  })
+
+  it('the status is outdated while an account folder lacks the Harness of this build, and an install there alone asks and updates only it', async () => {
+    const bundle = makeBundle(join(sb.root, 'bundle-v1'), V1, [])
+    await installer(bundle).install(yes)
+    expect((await withAccounts(bundle, [work, spare]).status()).state).toEqual({ kind: 'outdated', from: null, to: V1, sameVersion: false })
+    clearCalls()
+    const plans: InstallPlan[] = []
+    const result = await withAccounts(bundle, [work, spare]).install((plan) => (plans.push(plan), Promise.resolve(true)))
+    expect(plans.map((plan) => [plan.copy, plan.commands, plan.accounts?.map((each) => each.folder)])).toEqual([[false, [], [work, spare]]])
+    expect(confirmationText(plans[0]!).message).toBe(`Install the worfy Harness ${V1} in the folders of your other Claude accounts?`)
+    expect(result.status.state).toEqual({ kind: 'installed', version: V1, enabled: true })
+    for (const folder of [work, spare]) expect(commandsIn(folder).filter((command) => command !== LIST)).toEqual([`plugin marketplace add ${sb.pluginDir}`, INSTALL_WORFY])
+    expect(commandsIn(sb.claudeHome).filter((command) => command !== LIST && command !== MARKETPLACES)).toEqual([])
+    expect([accountState(work).plugins, accountState(spare).plugins]).toEqual([{ [HARNESS_PLUGIN_ID]: V1 }, { [HARNESS_PLUGIN_ID]: V1 }])
+    // Updated with the next build, in every folder.
+    const bundle2 = makeBundle(join(sb.root, 'bundle-v2'), V2, [])
+    clearCalls()
+    await withAccounts(bundle2, [work, spare]).install(yes)
+    expect([stubState().plugins[HARNESS_PLUGIN_ID], accountState(work).plugins[HARNESS_PLUGIN_ID], accountState(spare).plugins[HARNESS_PLUGIN_ID]]).toEqual([V2, V2, V2])
+    expect(commandsIn(work).filter((command) => command !== LIST)).toEqual([UPDATE_WORFY])
+  })
+
+  it('a Cancel writes nothing in any account folder', async () => {
+    const bundle = makeBundle(join(sb.root, 'bundle-v1'), V1, [])
+    const result = await withAccounts(bundle, [work]).install(() => Promise.resolve(false))
+    expect(result.outcome).toBe('declined')
+    expect(accountState(work)).toEqual({ marketplaces: {}, plugins: {} })
+    expect(commandsIn(work).filter((command) => command !== LIST && command !== MARKETPLACES)).toEqual([])
+  })
+
+  it('a failed command in an account folder is the error of the install, naming the folder', async () => {
+    const bundle = makeBundle(join(sb.root, 'bundle-v1'), V1, [])
+    await installer(bundle).install(yes)
+    const front = frontStub('fails-in-work.mjs', `if (process.env.CLAUDE_CONFIG_DIR === ${JSON.stringify(work)} && args[1] === 'install') { process.stderr.write('no space left\\n'); process.exit(1) }`)
+    const result = await installer(bundle, { claude: front, accountHomes: () => [work] }).install(yes)
+    expect(result.status.state).toMatchObject({ kind: 'error', step: 'install' })
+    expect(result.status.state.kind === 'error' ? result.status.state.reason : '').toContain(work)
   })
 })

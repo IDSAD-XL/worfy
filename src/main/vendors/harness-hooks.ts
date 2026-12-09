@@ -20,6 +20,11 @@ export interface HarnessHooksPart {
   trust(cwd?: string): Promise<HarnessHooksTrust>
   /** The same check with the reason of an answer other than `approved`; absent: the driver names none (Codex). */
   check?(cwd?: string): Promise<HarnessHooksAnswer>
+  /**
+   * The same check with `home` as the Vendor's own folder: the folder of one of its Vendor accounts (worfy-accounts
+   * ticket 10), where the Vendor keeps its approval of the hooks apart. Absent: the driver has no such folder (Claude Code).
+   */
+  trustIn?(home: string): Promise<HarnessHooksTrust>
   /** What a start that needs the hooks (Autopilot's unattended Orchestrator) answers while they are not `approved`; the reason follows it. */
   readonly refusal: string
 }

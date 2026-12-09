@@ -75,3 +75,15 @@ grilling 2026-11-18, «на все да», Q1–Q11 (`.scratch/worfy-auth-check/
 - **Открывать First run на новой поломке строки Project-а или строки из сообщения фичи.** Отвергнуто владельцем (Q7):
   First run — окно первой настройки Machine, о поломке после неё говорит иконка; сетевые строки, кроме того,
   задержали бы старт.
+
+## Amendments
+
+- 2026-12-09 — **строка входа на каждый Vendor account** (Epic `worfy-accounts`, Ticket 10). У каждого добавленного
+  Vendor account-а своя строка Machine `account-login` («Sign-in · <имя аккаунта>») с Fix, который открывает Terminal
+  входа этого аккаунта; первый аккаунт Vendor-а остаётся строкой `claude-login` или `codex-login`. Уровень строки
+  аккаунта Claude Code (и `claude-login`, когда у Claude Code два аккаунта и больше) — critical, когда им пользуется
+  Project из списка Project-ов, иначе non-critical. Строки аккаунтов Codex non-critical всегда, как `codex-login`.
+  Новые non-critical строки `codex-mcp-login` («MCP sign-ins · <имя аккаунта>») — вход в MCP-серверы Codex общий для
+  всех аккаунтов: когда у Codex два аккаунта и больше, такая строка есть у каждой папки Codex без
+  `mcp_oauth_credentials_store = "file"` в `config.toml`; Fix после подтверждения дописывает эту строку в её
+  `config.toml`.

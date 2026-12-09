@@ -20,6 +20,7 @@ import { CODEX_MCP_OAUTH_FILE_STORE } from '../../src/main/vendors/account-folde
 import {
   vendorsAccountSignIn,
   vendorsAddAccount,
+  vendorsCodexMcpFileStore,
   vendorsConfirmSignIn,
   vendorsNewAccountFolder,
   vendorsOpenSignInTerminal,
@@ -54,7 +55,7 @@ function snapshot(dir: string): Record<string, string> {
 }
 
 /** The handlers over a store, a home and first folders of a temporary root, with stand-ins for the rest. */
-function setup(options: { projectsUsing?: (accountId: string) => string[]; projects?: readonly string[] } = {}) {
+function setup(options: { projectsUsing?: (accountId: string) => string[]; projects?: readonly string[]; confirm?: () => Promise<boolean> } = {}) {
   const root = mkdtempSync(join(realpathSync(tmpdir()), 'worfy-vendor-accounts-ipc-'))
   roots.push(root)
   // The Projects of the Machine (worfy-accounts ticket 05), each with a settings.json in a data folder of the root.
@@ -87,6 +88,7 @@ function setup(options: { projectsUsing?: (accountId: string) => string[]; proje
       return Promise.resolve({ signedIn: true, signIn: WORK, plan: 'Claude Max' })
     },
     ...(options.projectsUsing === undefined ? {} : { projectsUsing: options.projectsUsing }),
+    ...(options.confirm === undefined ? {} : { confirm: options.confirm }),
     projects: () => ({ list: () => projects, dataDir: projectDir }),
     openTerminal: (event, request) => {
       opened.push({ event, request })
@@ -319,8 +321,36 @@ describe('the Terminal of a sign-in and the confirmation after it', () => {
   })
 })
 
+describe('the Fix of «MCP sign-ins shared with other Codex accounts» (worfy-accounts ticket 10)', () => {
+  it('writes the file store into the config.toml of the account’s Codex folder, only once the person agrees', async () => {
+    const answers = [false, true]
+    const questions: number[] = []
+    const { module, firstCodex } = setup({
+      confirm: () => {
+        questions.push(questions.length)
+        return Promise.resolve(answers[questions.length - 1] ?? false)
+      },
+    })
+    const config = join(firstCodex, 'config.toml')
+    writeFileSync(config, 'model = "gpt-5"\n\n[mcp_servers.docs]\nurl = "https://mcp.example.com"\n')
+    const first = firstVendorAccountId('codex')
+    expect(await call(module, 'vendors.codexMcpFileStore', { accountId: first })).toEqual({ written: false })
+    expect(readFileSync(config, 'utf8')).toBe('model = "gpt-5"\n\n[mcp_servers.docs]\nurl = "https://mcp.example.com"\n')
+    expect(await call(module, 'vendors.codexMcpFileStore', { accountId: first })).toEqual({ written: true })
+    expect(readFileSync(config, 'utf8')).toBe(`${CODEX_MCP_OAUTH_FILE_STORE}\nmodel = "gpt-5"\n\n[mcp_servers.docs]\nurl = "https://mcp.example.com"\n`)
+    expect(questions).toHaveLength(2)
+  })
+
+  it('refuses a Claude Code account without asking', async () => {
+    const confirm = vi.fn(() => Promise.resolve(true))
+    const { module } = setup({ confirm })
+    await expect(call(module, 'vendors.codexMcpFileStore', { accountId: firstVendorAccountId('claude') })).rejects.toThrow('only a Codex account')
+    expect(confirm).not.toHaveBeenCalled()
+  })
+})
+
 it('every channel of adding, removing and signing in is local: a Linked machine never reaches them', () => {
-  for (const channel of [vendorsNewAccountFolder, vendorsAddAccount, vendorsRenameAccount, vendorsRemoveAccount, vendorsOpenSignInTerminal, vendorsAccountSignIn, vendorsConfirmSignIn]) {
+  for (const channel of [vendorsNewAccountFolder, vendorsAddAccount, vendorsRenameAccount, vendorsRemoveAccount, vendorsOpenSignInTerminal, vendorsAccountSignIn, vendorsConfirmSignIn, vendorsCodexMcpFileStore]) {
     expect(channel.access, channel.name).toBe('local')
   }
 })

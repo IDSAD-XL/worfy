@@ -178,6 +178,8 @@ describe('vendors.startLogin and vendors.cancelLogin', () => {
       'vendors.openSignInTerminal',
       'vendors.accountSignIn',
       'vendors.confirmSignIn',
+      // worfy-accounts ticket 10: the Fix of the shared MCP sign-ins of a Codex folder.
+      'vendors.codexMcpFileStore',
     ])
     expect(quitListeners).toHaveLength(1)
   })

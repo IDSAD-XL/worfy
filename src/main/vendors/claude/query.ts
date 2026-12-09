@@ -37,6 +37,7 @@ import type { Options } from '@anthropic-ai/claude-agent-sdk'
 import { app } from 'electron'
 import { productFolder } from '../../../shared/product/paths'
 import { autoCompactWindowFor } from '../../../shared/settings/app-settings'
+import { vendorAccountFoldersIn } from '../../agent/auto-approve/roots'
 import { agentEnv, type Env } from '../../agent/env'
 import { fakeInventoryStarter, fakeQueryFactory, type FakeQueryOptions, type FakePreToolUse } from '../../agent/fake-query'
 import { claudeMemoryFolders, commandHome } from '../../agent/memory-guard'
@@ -303,10 +304,12 @@ export const projectProductWriteList: ProductWriteListResolver = (cwd) => produc
  * folder — the one this run uses and those of both builds, `worfy` and `worfy-dev` (ADR-0023) — the
  * Claude home with the Harness in it — the one worfy reads and, when a test or an e2e run points
  * WORFY_CLAUDE_HOME elsewhere, the user's own ~/.claude too — and the Harness wherever
- * WORFY_HARNESS_HOME puts it.
+ * WORFY_HARNESS_HOME puts it — and the folder of each Vendor account of worfy's list, Claude Code's and Codex's
+ * (worfy-accounts ticket 10), as the guard of the Harness closes them.
  */
 export function productClosedFolders(env: Readonly<Record<string, string | undefined>> = process.env): string[] {
-  return [...new Set([dataRoot(env), dataRoot({}, 'packaged'), dataRoot({}, 'dev'), claudeHome(env), join(homedir(), '.claude'), harnessHome(env)])]
+  const accounts = vendorAccountFoldersIn(dataRoot(env)).map((account) => account.folder)
+  return [...new Set([dataRoot(env), dataRoot({}, 'packaged'), dataRoot({}, 'dev'), claudeHome(env), join(homedir(), '.claude'), harnessHome(env), ...accounts])]
 }
 
 /**

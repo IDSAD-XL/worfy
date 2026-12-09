@@ -13,13 +13,15 @@
 // runs gets the answer of the first. Every sign-in still running when the app quits is cancelled.
 import { rm, stat } from 'node:fs/promises'
 import { homedir } from 'node:os'
-import { app } from 'electron'
+import { join } from 'node:path'
+import { app, BrowserWindow, dialog, type IpcMainInvokeEvent } from 'electron'
 import {
   vendorsAccount,
   vendorsAccounts,
   vendorsAccountSignIn,
   vendorsAddAccount,
   vendorsCancelLogin,
+  vendorsCodexMcpFileStore,
   vendorsConfirmSignIn,
   vendorsList,
   vendorsNewAccountFolder,
@@ -36,7 +38,7 @@ import { bindProjectsToFirstAccount, projectsUsingAccount, type AccountProjects 
 import { projectStore } from '../projects/store'
 import { claudeConfigDir } from '../storage/paths'
 import type { AccountConnection, AccountPart } from '../vendors/account'
-import { copyAccountSettings, createAccountFolder, newAccountFolder } from '../vendors/account-folders'
+import { CODEX_MCP_OAUTH_FILE_STORE, copyAccountSettings, createAccountFolder, newAccountFolder, useCodexMcpFileStore } from '../vendors/account-folders'
 import { vendorAccountStore, type VendorAccountStore } from '../vendors/accounts-store'
 import { codexHomeOf } from '../vendors/codex/account'
 import { vendorDriver } from '../vendors/registry'
@@ -96,6 +98,16 @@ export interface VendorsHandlersOptions {
   openTerminal?: TerminalNodeOpener
   /** Where the handlers learn that the app quits; app.on('will-quit') by default. */
   onQuit?: (listener: () => void) => void
+  /** The dialog before a Fix writes a file of an account's folder; a native one on the window that asked by default. */
+  confirm?: (event: IpcMainInvokeEvent, question: { message: string; detail: string }) => Promise<boolean>
+}
+
+/** The native dialog of a Fix on the window that asked; only "Fix" (button 0) writes. */
+async function confirmInWindow(event: IpcMainInvokeEvent, question: { message: string; detail: string }): Promise<boolean> {
+  const owner = BrowserWindow.fromWebContents(event.sender)
+  const options = { type: 'question' as const, buttons: ['Fix', 'Cancel'], defaultId: 0, cancelId: 1, title: 'worfy Health check', ...question, noLink: true }
+  const { response } = owner ? await dialog.showMessageBox(owner, options) : await dialog.showMessageBox(options)
+  return response === 0
 }
 
 export function vendorsHandlers(options: VendorsHandlersOptions = {}): HandlerModule {
@@ -208,6 +220,18 @@ export function vendorsHandlers(options: VendorsHandlersOptions = {}): HandlerMo
     }),
     defineHandler(vendorsAccountSignIn, ({ accountId }) => readSignIn(accountOf(accountId))),
     defineHandler(vendorsConfirmSignIn, ({ accountId, signIn }) => ({ account: accountStore().setSignIn(accountId, signIn) })),
+    defineHandler(vendorsCodexMcpFileStore, async ({ accountId }, { event }) => {
+      const of = accountOf(accountId)
+      if (of.vendor !== 'codex') throw new Error('only a Codex account keeps MCP sign-ins in its config.toml')
+      const folder = of.folder ?? (await folders.first('codex'))
+      const question = {
+        message: 'Keep the MCP sign-ins of this Codex account in its own folder?',
+        detail: `worfy adds the line\n  ${CODEX_MCP_OAUTH_FILE_STORE}\nat the top of ${join(folder, 'config.toml')}; nothing else in the file changes. MCP servers you signed in to under this account ask for a sign-in once more.`,
+      }
+      if (!(await (options.confirm ?? confirmInWindow)(event, question))) return { written: false }
+      await useCodexMcpFileStore(folder)
+      return { written: true }
+    }),
   ]
 }
 

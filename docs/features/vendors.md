@@ -62,7 +62,9 @@ skills, agents, commands and plugins (Codex: AGENTS.md, prompts, skills); never 
 history or memory. When the copy fails, the new folder is removed, no account is added, and the error names a code, not
 a path. A Codex folder worfy makes
 starts with `mcp_oauth_credentials_store = "file"` in its config.toml. Nothing is written in an existing folder. These
-channels are `local`: a Linked machine never adds, removes or signs in to an account of this Machine.
+channels are `local`: a Linked machine never adds, removes or signs in to an account of this Machine. Each account
+folder gets its own sign-in row in Health check ([Onboarding](onboarding.md)), the Harness installed and updated in it
+([Harness](harness.md)), and the guard's protection of `~/.claude` and `~/.codex` ([Auto-approval](auto-approval.md)).
 
 **Vendor badge.** The Vendor shows as its name beside its logo, drawn in the text colour (Claude's starburst for Claude Code,
 the OpenAI mark for Codex): on a live Session Node before its folder, short (`Claude`, `Codex`, the whole name in the

@@ -163,6 +163,12 @@ export interface CheckDeps {
   update?: () => { snapshot: Pick<UpdateSnapshot, 'enabled' | 'available' | 'build' | 'harnessBehind'>; version: string; number?: number | undefined }
   /** The rows of the Vendors besides Claude Code (src/main/first-run/vendor-checks.ts), after the Machine's; none when unset. */
   vendorRows?: () => Promise<readonly Check[]>
+  /**
+   * The first Claude Code account once Claude Code has two (claudeFirstAccountUse of vendor-checks.ts, worfy-accounts
+   * ticket 10): its label goes into the title of `claude-login`, and the row is non-critical while no Project in the
+   * list uses it. Unset, or null: one account — the row as it always was.
+   */
+  claudeAccountUse?: () => Promise<{ label: string; inUse: boolean } | null>
 }
 
 /** The machine: process.platform, os.release() (`10.0.<build>` on Windows) and the architecture. */
@@ -232,7 +238,7 @@ const action = (id: FirstRunAction, label: string): Check['actions'][number] => 
  * (src/main/first-run/health-reports.ts). "Harness on Claude Code" (worfy-harness-guarantees ticket 09) comes
  * after these checks, from src/main/first-run/harness-claude.ts.
  */
-type MachineCheckId = Exclude<CheckId, 'github-access' | 'codex-login' | 'browser-profile' | 'linked-machine' | 'integration' | 'harness-claude' | 'harness-claude-terminal'>
+type MachineCheckId = Exclude<CheckId, 'github-access' | 'codex-login' | 'browser-profile' | 'linked-machine' | 'integration' | 'harness-claude' | 'harness-claude-terminal' | 'account-login' | 'codex-mcp-login'>
 
 /** The checks in the order the screen shows them, with their group and title; `windows` — on Windows only. */
 const CHECKS: readonly { id: MachineCheckId; group: CheckGroup; title: string; windows?: true }[] = [
@@ -1103,6 +1109,13 @@ export async function runChecks(deps: CheckDeps): Promise<FirstRunReport> {
     (list) => list.some((project) => project.github === true),
     () => true,
   )
-  const checks: Check[] = answered.map((check) => ({ ...check, severity: severityOf(check, { githubProject }) }))
+  // One account of Claude Code: no label and no answer of who uses it, the sign-in row stays critical.
+  const firstAccount = await Promise.resolve()
+    .then(() => deps.claudeAccountUse?.() ?? null)
+    .catch(() => null)
+  const checks: Check[] = answered.map((check) => {
+    if (check.id !== 'claude-login' || firstAccount === null) return { ...check, severity: severityOf(check, { githubProject }) }
+    return { ...check, title: `${check.title} · ${firstAccount.label}`, severity: severityOf(check, { githubProject, accountInUse: firstAccount.inUse }) }
+  })
   return { checks: [...checks, ...(await vendors)], checkedAt: new Date().toISOString() }
 }

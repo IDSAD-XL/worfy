@@ -176,6 +176,41 @@ collect x; rc=$?
     && ok "foreign collection: exit $rc, index.yml and the profile unchanged" || bad "foreign: rc=$rc out=[$(cat "$C/out")]"
 clean_repos && ok "foreign: the project's repository is untouched" || bad "foreign: git status dirty"
 
+# --- another Vendor account: <project>-memory follows its folder (worfy-accounts ticket 10) -----
+# After a Project moves to another Claude account its Sessions run with that account's CLAUDE_CONFIG_DIR: the memory
+# collection is moved to the memory folder there, exit 0, rather than refused as someone else's. Only its path changes.
+setup account x "$FULL"
+collect x; rc1=$?
+MEMA="$CL/projects/$(printf '%s' "$T/proj" | sed 's/[^A-Za-z0-9]/-/g')/memory"
+CLW="$C/claude-work"; mkdir -p "$CLW"
+MEMW="$CLW/projects/$(printf '%s' "$T/proj" | sed 's/[^A-Za-z0-9]/-/g')/memory"
+cp "$INDEX" "$C/index.1"; cp "$PROFILE" "$C/profile.1"
+moved() { HOME="$H" HARNESS_HOME="$HH" CLAUDE_CONFIG_DIR="$1" PATH="$(onpath "$T/fakebin"):$PATH" node "$SCRIPT" x >"$C/out" 2>&1; }
+moved "$CLW"; rc=$?
+# The replacement by node: bash 3.2 keeps quotes in a ${v//a/b} replacement, bash 5.2 reads its backslashes.
+want_index="$(node -e 'const [s, a, b] = process.argv.slice(1); process.stdout.write(s.split(a).join(b))' "$(cat "$C/index.1")" "$(yp "$MEMA")" "$(yp "$MEMW")")"
+[ "$rc1" -eq 0 ] && [ "$rc" -eq 0 ] && [ "$(cat "$INDEX")" = "$want_index" ] && [ "$want_index" != "$(cat "$C/index.1")" ] \
+    && ok "another account: x-memory reads the memory folder of the new CLAUDE_CONFIG_DIR, exit 0, nothing else in index.yml changed" \
+    || bad "another account: rc1=$rc1 rc=$rc out=[$(cat "$C/out")] index:
+$(cat "$INDEX")"
+[ "$(jq -c '.qmd.collections' "$PROFILE")" = "$(jq -c '.qmd.collections' "$C/profile.1")" ] && [[ "$(jq -r '.qmd.covers' "$PROFILE")" == *"$(printed "$MEMW")"* ]] \
+    && [ "$(jq -S 'del(.qmd.covers)' "$PROFILE")" = "$(jq -S 'del(.qmd.covers)' "$C/profile.1")" ] \
+    && ok "another account: the profile keeps its names, its covers names the new memory folder" || bad "another account: profile $(jq -c .qmd "$PROFILE")"
+[ "$(ls "$H/.config/qmd" | grep -c '^index.yml\.')" -ge 1 ] && ok "another account: a copy of the previous index.yml next to it" || bad "another account: no copy of index.yml"
+moved "$CLW"; rc=$?
+[ "$rc" -eq 0 ] && [ "$(cat "$INDEX")" = "$want_index" ] && ok "another account: a second run changes nothing" || bad "another account, second run: rc=$rc out=[$(cat "$C/out")]"
+moved "$CL"; rc=$?
+[ "$rc" -eq 0 ] && [ "$(cat "$INDEX")" = "$(cat "$C/index.1")" ] && ok "another account: back on the first account, x-memory reads its folder again" || bad "back: rc=$rc out=[$(cat "$C/out")]"
+# A memory collection that reads a folder other than this project's memory is still someone else's.
+setup foreign-memory x "$FULL"
+mkdir -p "$H/.config/qmd"
+printf 'collections:\n  x-memory:\n    path: /somewhere/else/memory\n    pattern: "**/*.md"\n' >"$INDEX"
+cp "$INDEX" "$C/index.0"
+collect x; rc=$?
+[ "$rc" -ne 0 ] && cmp -s "$INDEX" "$C/index.0" && grep -q "someone else" "$C/out" && ok "a memory collection of another folder: refused, index.yml unchanged" \
+    || bad "foreign memory: rc=$rc out=[$(cat "$C/out")]"
+clean_repos && ok "another account: the project's repository is untouched" || bad "another account: git status dirty"
+
 # --- a profile like acme's: only update: moves to the plugin -------------------------------
 setup acme x "$(printf '%s' "$FULL" | sed 's/"collections": \[\]/"collections": ["acme", "tickets", "memory"]/')"
 mkdir -p "$H/.config/qmd" "$HH/plugin/bin"

@@ -161,3 +161,10 @@ hook-ам (Ticket-ы 02–05).
   `unattendedRefusal` отказывает Autopilot-у на Claude Code с причиной, как на Codex. Отдельно handle Session читает
   `plugins` и `plugin_errors` первого `system/init` и шлёт notice «Harness did not load». Интерфейс части
   (`src/main/vendors/harness-hooks.ts`) не изменился.
+- 2026-12-09 — **Harness Codex — в каждой `CODEX_HOME`** (Epic `worfy-accounts`, Ticket 10). Решение выше называет
+  местом агентов worfy для Codex только `~/.codex/agents/`. С Vendor account-ами у Codex столько папок, сколько
+  аккаунтов: первая — `CODEX_HOME` процесса worfy (иначе `~/.codex`), остальные — папки аккаунтов из списка Machine.
+  Установка и обновление Harness Codex (`src/main/harness/codex-install.ts`) идут в каждую из них: `codex plugin add` и
+  агенты в `<CODEX_HOME>/agents/` той папки, с `CODEX_HOME` её аккаунта в окружении. Hooks выключены до одобрения в
+  каждой папке отдельно: проверка одобрения hooks (`checkCodexHooks` в `src/main/ipc/harness.ts`) спрашивает каждую
+  `CODEX_HOME`, и Harness Codex «installed», только когда он стоит во всех. Папка данных Harness остаётся одна на Machine.
