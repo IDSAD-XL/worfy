@@ -25,7 +25,7 @@ import { readEpicEdits, writeEpicEdits, type EpicEdits, type KeptVersion, type S
 import { removeFile } from '../storage/remove'
 import { projectLayouts } from '../workflow/folder'
 import { runGit, type MainRef, type RefGitRunner } from '../workflow/main-ref'
-import { BINARY, decodeText, diskVersion, EPIC_FILE_MAX, mainFiles, overMain, paths, readingOf, readOnlyReason, repoPathOf, type EpicDeps, type MainFile, type Reading } from './epic'
+import { BINARY, decodeText, diskVersion, EPIC_FILE_MAX, mainFiles, overMain, paths, readingOf, readOnlyReason, repoPathOf, sha256, silentUndo, type EpicDeps, type MainFile, type Reading } from './epic'
 import { defineHandler, type HandlerModule } from './index'
 import { resolveProjectFile } from './shell'
 
@@ -160,7 +160,7 @@ let temporaryCounter = 0
  * Writes `bytes` over `path` through a temporary file in the same folder and a rename, as bin/ticket does; checks the
  * version once more just before the rename. Nothing is left behind when it fails.
  */
-async function writeChecked(path: string, version: EditVersion, mode: number, bytes: Buffer, shown: string): Promise<void> {
+export async function writeChecked(path: string, version: EditVersion, mode: number, bytes: Buffer, shown: string): Promise<void> {
   const temporary = join(dirname(path), `.${basename(path)}.worfy-${process.pid}-${temporaryCounter++}.tmp`)
   try {
     await writeFile(temporary, bytes, { flag: 'wx' })
@@ -175,7 +175,7 @@ async function writeChecked(path: string, version: EditVersion, mode: number, by
 
 async function silentAnswer(path: string, state: EpicEdits): Promise<EpicFile> {
   const [bytes, info] = await Promise.all([readFile(path), stat(path)])
-  return { path, text: bytes.toString('utf8'), version: diskVersion(bytes, info.mtimeMs), readOnly: null, pending: null, undo: state.kept.some((each) => each.mode === 'silent' && each.path === path) }
+  return { path, text: bytes.toString('utf8'), version: diskVersion(bytes, info.mtimeMs), readOnly: null, pending: null, undo: silentUndo(state.kept, path, bytes) !== null }
 }
 
 async function editSilent(reading: Reading, dataDir: string, target: Target & { heading: string; text: string }): Promise<EpicFile> {
@@ -186,7 +186,7 @@ async function editSilent(reading: Reading, dataDir: string, target: Target & { 
   const out = Buffer.concat([decoded.bom, Buffer.from(edited(decoded.text, target.heading, target.text, ticket, target.path), 'utf8')])
   const state = readEpicEdits(dataDir)
   // The version before the write is kept first; dropped again when the write does not happen.
-  const keep: KeptVersion = { mode: 'silent', path, bytes: bytes.toString('base64'), at: new Date().toISOString() }
+  const keep: KeptVersion = { mode: 'silent', path, bytes: bytes.toString('base64'), wrote: sha256(out), at: new Date().toISOString() }
   const after: EpicEdits = { edits: state.edits, kept: [...state.kept, keep] }
   writeEpicEdits(dataDir, after)
   try {
@@ -203,7 +203,9 @@ async function undoSilent(reading: Reading, dataDir: string, target: Target): Pr
   const state = readEpicEdits(dataDir)
   const at = state.kept.findLastIndex((each) => each.mode === 'silent' && each.path === path)
   if (at === -1) throw new Error(`${target.path}: nothing to undo`)
-  const { mode } = await checked(path, target.version, target.path)
+  const { bytes, mode } = await checked(path, target.version, target.path)
+  // Only worfy's own write is undone: a file bin/ticket or an agent wrote since keeps their change (its Status too).
+  if (silentUndo(state.kept, path, bytes) === null) throw changedOnDisk(target.path)
   const previous = Buffer.from((state.kept[at] as Extract<KeptVersion, { mode: 'silent' }>).bytes, 'base64')
   await writeChecked(path, target.version, mode, previous, target.path)
   const after: EpicEdits = { edits: state.edits, kept: state.kept.filter((_, index) => index !== at) }

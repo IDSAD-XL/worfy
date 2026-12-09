@@ -306,6 +306,35 @@ describe('Silent mode: the edit is the write of the file in the Workflow folder'
     expect(back).toMatchObject({ text: original.toString('utf8'), undo: false })
   })
 
+  it('Undo refuses once the file is no longer worfy’s write: bin/ticket rewrote it after the edit, and the file is not touched', async () => {
+    const file = await material('demo-sync', ticketPath())
+    const edited = await ok<EpicFile>('epic.edit', { projectId: PROJECT_ID, epic: 'demo-sync', path: ticketPath(), version: file.version, heading: '## Итог', text: '## Итог\n\nMine.\n' })
+    expect(edited.undo).toBe(true)
+    // bin/ticket: the whole file through a temporary file and rename, with a new Status.
+    const rewritten = edited.text.replace(/^Status: [^\r\n]*/mu, 'Status: claimed 2026-12-09T06:00Z')
+    writeFileSync(`${ticketPath()}.ticket.tmp`, rewritten)
+    renameSync(`${ticketPath()}.ticket.tmp`, ticketPath())
+    const again = await material('demo-sync', ticketPath())
+    expect(again.undo).toBe(false)
+    const stat = lstatSync(ticketPath())
+    expect(await undo('demo-sync', ticketPath(), again.version!)).toMatchObject({ ok: false, error: expect.stringMatching(/changed on disk/u) as string })
+    expect(readFileSync(ticketPath(), 'utf8')).toBe(rewritten)
+    expect(lstatSync(ticketPath()).mtimeMs).toBe(stat.mtimeMs)
+  })
+
+  it('the write checks the version once more just before the rename: a file changed meanwhile is not overwritten, and no temporary file is left', async () => {
+    const { writeChecked } = await import('../../src/main/ipc/epic-edit')
+    const { diskVersion } = await import('../../src/main/ipc/epic')
+    const path = join(workflow, 'product', 'sync', 'raced.md')
+    write(path, '# Raced\n\nby bin/ticket\n')
+    const before = snapshot(join(workflow, 'product', 'sync'))
+    // The version read before the other writer's change.
+    const read = diskVersion(Buffer.from('# Raced\n\nas read\n'), lstatSync(path).mtimeMs)
+    await expect(writeChecked(path, read, 0o644, Buffer.from('# Raced\n\nmine\n'), path)).rejects.toThrow(/changed on disk/u)
+    expect(readFileSync(path, 'utf8')).toBe('# Raced\n\nby bin/ticket\n')
+    expect([...snapshot(join(workflow, 'product', 'sync')).keys()].sort()).toStrictEqual([...before.keys()].sort())
+  })
+
   it('refuses an edit of the header and a file of code; the files are not touched', async () => {
     const before = snapshot(workflow)
     const file = await material('demo-sync', ticketPath())
@@ -329,6 +358,20 @@ describe('Silent mode: the edit is the write of the file in the Workflow folder'
     const file = await material('demo-sync', path)
     await ok('epic.edit', { projectId: PROJECT_ID, epic: 'demo-sync', path, version: file.version, heading: '## A', text: '## A\n\nNew,\ntwo lines.\n\n' })
     expect(readFileSync(path).equals(Buffer.concat([bom, Buffer.from('# Notes\r\n\r\n## A\r\n\r\nNew,\r\ntwo lines.\r\n\r\n## B\r\n\r\nKept.  \r\n')]))).toBe(true)
+  })
+})
+
+describe('the kept versions in the data folder', () => {
+  it('keep the newest KEPT_PER_FILE versions of each file; other files keep theirs', async () => {
+    const { KEPT_PER_FILE, readEpicEdits, writeEpicEdits } = await import('../../src/main/storage/epic-edits')
+    const at = (n: number) => new Date(Date.UTC(2026, 11, 9, 6, n)).toISOString()
+    const kept = Array.from({ length: KEPT_PER_FILE + 2 }, (_, n) => ({ mode: 'silent' as const, path: '/w/a.md', bytes: Buffer.from(`v${n}`).toString('base64'), wrote: 'a'.repeat(64), at: at(n) }))
+    const other = { mode: 'silent' as const, path: '/w/b.md', bytes: '', wrote: 'b'.repeat(64), at: at(0) }
+    const dir = join(dataDir, PROJECT_ID)
+    writeEpicEdits(dir, { edits: [], kept: [other, ...kept] })
+    const back = readEpicEdits(dir).kept
+    expect(back.filter((each) => each.path === '/w/a.md').map((each) => each.at)).toStrictEqual(kept.slice(2).map((each) => each.at))
+    expect(back.filter((each) => each.path === '/w/b.md')).toHaveLength(1)
   })
 })
 

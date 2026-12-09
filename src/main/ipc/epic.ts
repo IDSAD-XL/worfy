@@ -24,7 +24,7 @@ import { readdir, readFile, stat } from 'node:fs/promises'
 import * as nativePath from 'node:path'
 import { epicChanged, epicMaterial, epicRead, epicUnwatch, epicWatch, type EpicMaterial, type EpicRead } from '../../shared/ipc/epic'
 import type { EditVersion, EpicFile } from '../../shared/ipc/epic-edit'
-import { readEpicEdits, type StoredEdit } from '../storage/epic-edits'
+import { readEpicEdits, type KeptVersion, type StoredEdit } from '../storage/epic-edits'
 import { epicOverview, type OverviewSource, type OverviewTicketFacts, type TicketFile } from '../../shared/workflow/epic-overview'
 import { adrFolder, insideBoundary, liesIn, planMaterials, type MaterialPlaces, type MaterialSource, type PlannedMaterial } from '../../shared/workflow/epic-materials'
 import type { WorkflowModel } from '../../shared/workflow/types'
@@ -316,7 +316,7 @@ export async function fileOf(reading: Reading, epic: string, path: string, git: 
     version: readOnly === null ? diskVersion(bytes, info.mtimeMs) : null,
     readOnly,
     pending: null,
-    undo: readOnly === null && kept.kept.some((each) => each.mode === 'silent' && each.path === real),
+    undo: readOnly === null && silentUndo(kept.kept, real, bytes) !== null,
   }
 }
 
@@ -361,9 +361,20 @@ function stateOf(file: EpicFile): Omit<EpicFile, 'text'> {
   return { path: file.path, version: file.version, readOnly: file.readOnly, pending: file.pending, undo: file.undo }
 }
 
+export const sha256 = (bytes: Buffer): string => createHash('sha256').update(bytes).digest('hex')
+
 /** The version of a file on disk: the SHA-256 of its bytes and its mtime. */
 export function diskVersion(bytes: Buffer, mtimeMs: number): EditVersion {
-  return { kind: 'disk', sha256: createHash('sha256').update(bytes).digest('hex'), mtimeMs }
+  return { kind: 'disk', sha256: sha256(bytes), mtimeMs }
+}
+
+/**
+ * The newest version kept of a file of Silent mode when Undo may put it back: only while the file's bytes are still
+ * the ones worfy wrote over it. Null otherwise — nothing kept, or bin/ticket or an agent wrote the file since.
+ */
+export function silentUndo(kept: readonly KeptVersion[], path: string, bytes: Buffer): KeptVersion | null {
+  const newest = kept.findLast((each) => each.mode === 'silent' && each.path === path)
+  return newest?.mode === 'silent' && newest.wrote === sha256(bytes) ? newest : null
 }
 
 const UTF8_BOM = Buffer.from([0xef, 0xbb, 0xbf])

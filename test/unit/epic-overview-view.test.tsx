@@ -106,7 +106,8 @@ function readOf(options: { source?: OverviewSource; spec?: string | null; accept
     spec,
     ticketFiles,
   })
-  return { overview, spec, materials: spec === null ? [] : MATERIALS }
+  // specFile and edits: what the editor of ticket 12 will need (ticket 10); this view does not read them.
+  return { overview, spec, specFile: null, materials: spec === null ? [] : MATERIALS, edits: [] }
 }
 
 // ── the fake preload: epic.read answers with `answer`, every call is kept ──

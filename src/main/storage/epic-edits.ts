@@ -6,7 +6,8 @@
 //   yet" (src/main/ipc/epic.ts); "Save" hands them to the Orchestrator (ticket 11). An edit main now has is dropped at
 //   the next edit or Undo of the Project.
 // - `kept` — the version of a file before each edit (Full mode: the unsaved edit before it, or none) or write (Silent
-//   mode: the file's bytes), newest last, at most KEPT_PER_FILE per file. Undo puts the newest back and drops it.
+//   mode: the file's bytes, and the hash of the bytes written over them), newest last, at most KEPT_PER_FILE per
+//   file. Undo puts the newest back and drops it.
 //
 // Written by src/main/ipc/epic-edit.ts only, through json-file.ts (a temporary file and rename).
 import { join } from 'node:path'
@@ -46,6 +47,11 @@ export const keptVersionSchema = z.discriminatedUnion('mode', [
     path: z.string().min(1),
     /** The file's bytes before the write, base64. */
     bytes: z.string(),
+    /**
+     * The SHA-256 of the bytes worfy wrote. Undo puts `bytes` back only while the file is still exactly that write: a
+     * file bin/ticket or an agent wrote since is never overwritten with an older version (review of PR #2823).
+     */
+    wrote: z.string().regex(/^[0-9a-f]{64}$/u),
     at: z.iso.datetime(),
   }),
 ])

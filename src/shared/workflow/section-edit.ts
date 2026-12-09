@@ -5,7 +5,7 @@
 // A section runs from its heading line to the next heading of the same or a higher level, or to the end of the file;
 // a `#` line inside a fenced code block is no heading. Only the lines of the section change: every other line keeps
 // its bytes, line ending included. The new lines take the file's line ending (CRLF when the file has one, as
-// harness/bin/ticket decides). The header of a Ticket — the lines from the top to the first `## ` heading after its
+// harness/bin/ticket decides; CR in a file of lone CRs), and a BOM at the start stays there. The header of a Ticket — the lines from the top to the first `## ` heading after its
 // `Status:` line, the range bin/ticket reads — is bin/ticket's alone: an edit that changes it, or adds or removes a
 // `Status:` line anywhere, is refused.
 
@@ -70,14 +70,23 @@ function headerOf(lines: readonly Line[]): { header: string[]; statuses: number 
   return { header: lines.slice(0, end).map((line) => line.text), statuses }
 }
 
-/** The file's line ending: CRLF when it has one, else LF. */
-export function lineEnding(file: string): '\r\n' | '\n' {
-  return file.includes('\r\n') ? '\r\n' : '\n'
+/** The file's line ending: CRLF when it has one, CR in a file of lone CRs, else LF. */
+export function lineEnding(file: string): '\r\n' | '\r' | '\n' {
+  if (file.includes('\r\n')) return '\r\n'
+  return file.includes('\r') && !file.includes('\n') ? '\r' : '\n'
+}
+
+/** The byte order mark as text, written by its code so no invisible character sits in the source. */
+const BOM = String.fromCharCode(0xfeff)
+
+/** A BOM at the start of the text (U+FEFF), kept apart so a heading on the first line is still a heading. */
+function splitBom(file: string): { bom: string; rest: string } {
+  return file.startsWith(BOM) ? { bom: BOM, rest: file.slice(1) } : { bom: '', rest: file }
 }
 
 /** Where the section of `heading` lies in `file`, by line index (end exclusive); a refusal when there is none or more than one. */
 export function findSection(file: string, heading: string): { ok: true; from: number; to: number } | { ok: false; reason: 'no-section' | 'ambiguous' } {
-  const lines = splitLines(file)
+  const lines = splitLines(splitBom(file).rest)
   const code = codeLines(lines)
   const wanted = heading.trimEnd()
   const at = lines.flatMap((line, index) => (levelOf(line, code[index]!) > 0 && line.text.trimEnd() === wanted ? [index] : []))
@@ -100,7 +109,7 @@ export function findSection(file: string, heading: string): { ok: true; from: nu
 export function sectionText(file: string, heading: string): string | null {
   const found = findSection(file, heading)
   if (!found.ok) return null
-  return splitLines(file)
+  return splitLines(splitBom(file).rest)
     .slice(found.from, found.to)
     .map((line) => line.text + line.eol)
     .join('')
@@ -113,8 +122,9 @@ export function sectionText(file: string, heading: string): string | null {
 export function editSection(file: string, heading: string, text: string, options: { ticket: boolean }): SectionEditResult {
   const found = findSection(file, heading)
   if (!found.ok) return found
-  const lines = splitLines(file)
-  const eol = lineEnding(file)
+  const { bom, rest } = splitBom(file)
+  const lines = splitLines(rest)
+  const eol = lineEnding(rest)
   const last = found.to === lines.length
   const typed = text.replace(/\r\n?/gu, '\n')
   const body = typed.endsWith('\n') ? typed.slice(0, -1) : typed
@@ -129,5 +139,5 @@ export function editSection(file: string, heading: string, text: string, options
       return { ok: false, reason: 'header' }
     }
   }
-  return { ok: true, text: next.map((line) => line.text + line.eol).join('') }
+  return { ok: true, text: bom + next.map((line) => line.text + line.eol).join('') }
 }

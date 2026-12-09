@@ -4,6 +4,8 @@
 import { describe, expect, it } from 'vitest'
 import { editSection, findSection, lineEnding, sectionText } from '../../src/shared/workflow/section-edit'
 
+const BOM = String.fromCharCode(0xfeff)
+
 const TICKET = [
   '# 03: Payment',
   '',
@@ -56,6 +58,16 @@ describe('the edit', () => {
     expect(lineEnding(file)).toBe('\r\n')
     expect(editSection(file, '## A', '## A\n\nnew\nlines\n\n', { ticket: false })).toStrictEqual({ ok: true, text: '# N\r\n\r\n## A\r\n\r\nnew\r\nlines\r\n\r\n## B\r\n\r\nkept  \n' })
     expect(lineEnding('# N\n')).toBe('\n')
+  })
+
+  it('a file of lone CR line endings keeps CR for the new lines', () => {
+    expect(lineEnding('# N\r\r## A\r')).toBe('\r')
+    expect(editSection('# N\r\r## A\r\rold\r', '## A', '## A\n\nnew\n', { ticket: false })).toStrictEqual({ ok: true, text: '# N\r\r## A\r\rnew\r' })
+  })
+
+  it('a BOM before a heading on the first line: the heading is found and the BOM kept', () => {
+    expect(sectionText(`${BOM}# T\n\ntext\n`, '# T')).toBe('# T\n\ntext\n')
+    expect(editSection(`${BOM}# T\n\ntext\n`, '# T', '# T\n\nnew\n', { ticket: false })).toStrictEqual({ ok: true, text: `${BOM}# T\n\nnew\n` })
   })
 
   it('a last section of a file without a final line ending keeps it that way', () => {
