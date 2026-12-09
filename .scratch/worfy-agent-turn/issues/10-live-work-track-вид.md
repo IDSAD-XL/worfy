@@ -44,8 +44,42 @@ Source: [spec.md](../spec.md), «Ticket-ы», 10; «Решение», 8; «Ре�
 ## Готово, когда
 
 - [ ] Unit и component test-ы live Work track зелёные.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/work-track-view.test.tsx test/unit/work-track-panel.test.tsx test/unit/work-track-lanes.test.ts test/unit/work-track-summary.test.ts test/contract/work-track-service.test.ts` exit 0 · mac - · b16547dcf930b39b605f5fbc91b716a2fed59e49
 - [ ] e2e Work track Day live зелёный в `ci-ok`.
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0; `ci-ok` зелёный на head PR.
 - [ ] (вручную) Сделай: в Stable worfy держи открытым Work track Day, пока идёт волна, запущенная вручную → Должно быть:
       дорожки растут, видно, кто ждёт твоего ответа и где ошибка; раскрытые Session-ы и прокрутка не сбиваются.
   - needs: mac stable
+
+## Итог
+
+- Вид (`src/renderer/work-track/store.ts`) читает период через `workTrack.watch`. Для Day или Week, в которые входит
+  «сейчас», main следит за периодом (`live`), медленные источники и каждое изменение приходят push-ем
+  `workTrack.changed`; второго чтения с `wait` нет. Month и прошлый период читаются как раньше. Push берётся только
+  для Project-а и периода на экране и меняет только вид: развёрнутые Session-ы, плотность, выбранный Span и прокрутка
+  остаются. Уход вида (`WorkTrackView.tsx`) зовёт `workTrack.unwatch`.
+- Между push-ами вид раз в 15 с (`LIVE_TICK_MS`) подставляет текущее время в `now` дорожек: открытые полосы и линия
+  «сейчас» растут. Прокрутки вбок у Work track нет (позиции в процентах), поэтому линия «сейчас» всегда в кадре.
+- Service (`src/main/work-track/service.ts`) читает журнал состояний каждой Session периода только через
+  `readSessionStates` (Ticket 02): Session-ы, которые называет работа периода, знают transcript-ы или держит Canvas.
+  Из журнала — факты источника `session-state`: `wait` (ожидание ответа на permission или вопрос) и новый вид `error`
+  (состояние `error` или `result` с ошибкой, не прерванный). Заголовки — постоянные слова worfy (`Waits for you ·
+  permission`, `Turn ended with an error`, `Agent stopped with an error`); id запросов, tool и текст ошибки в факты не
+  попадают. Session с Canvas без transcript-а, у которой в периоде есть ожидание или ошибка, получает дорожку с именем
+  своего Node. Журнал, который не прочитался, — пробел в сводке.
+- Сигнал пересчёта `states` (`src/main/ipc/work-track.ts`): событие реестра, которое журнал пишет и дорожки рисуют,
+  зовёт пересчёт после того, как журнал дописал файл (`sessionStatesWritten` в `src/main/agent/app-registry.ts`).
+- Дорожки (`src/shared/work-track/lanes.ts`): ожидания и ошибки — в новых полях дорожки Session `waits` и `errors`;
+  дорожка Run-ов берёт только Wait-ы journal-ов Run-ов; часы и дорожки Epic-ов их не считают. `Lanes.tsx` рисует
+  ожидание штриховкой поверх turn-ов, ошибку — тонкой чертой; текста на дорожке нет, слова и время — в tooltip-е.
+  В легенде добавлены `waits for you` и `error`.
+- Вне «Где в коде»: `src/shared/work-track/facts.ts` (вид `error`, источник `session-state`),
+  `src/renderer/work-track/SpanPanel.tsx` (слово `Error`), `src/main/ipc/work-track.ts` и
+  `src/main/agent/app-registry.ts` (сигнал), `src/shared/ipc/work-track.ts` (комментарий),
+  `test/contract/work-track-service.test.ts` и `test/unit/work-track-panel.test.tsx` (fake main отвечает на `watch`).
+- e2e `test/e2e/work-track.spec.ts`: стаб отвечает и на `workTrack.watch`; новый test — Session на fake agent
+  (`permission-interrupt`) ждёт permission, Day показывает её дорожку со штриховкой без текста, штриховка растёт после
+  сдвига часов окна. Локально не запускался.
+- Страница `docs/features/work-track.md` обновлена; русский перевод не правился (правило ADR-0088: в PR с поведением —
+  только английская страница; перевод уже отстаёт).
+- Code story: [10-live-work-track-вид.md](../stories/10-live-work-track-вид.md).
