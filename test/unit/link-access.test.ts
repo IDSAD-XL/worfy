@@ -303,7 +303,8 @@ describe('the read-or-write mark of `project` channels', () => {
     'docs.read',
     'ecoMode.read',
     // The Epic overview (worfy-epic-overview ticket 04): the spec, the Tickets and the materials are read, as tickets.read;
-    // the watch of an open overview only reports changes.
+    // the watch of an open overview only reports changes. A picture of the materials is read the same way (ticket 07).
+    'epic.image',
     'epic.material',
     'epic.read',
     'epic.unwatch',

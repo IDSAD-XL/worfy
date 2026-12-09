@@ -5,7 +5,7 @@
 // `will-attach-webview`: what the <webview> element's attributes ask for, after the embedder's
 // security options were inherited.
 import { describe, expect, it } from 'vitest'
-import { SNAPSHOT_PARTITION, snapshotAttachRefusal, VIEWER_PARTITION, viewerAttachRefusal, webviewAttachRefusal, type WebviewAttach } from '../../src/main/browser/attach-policy'
+import { PDF_PARTITION, pdfAttachRefusal, SNAPSHOT_PARTITION, snapshotAttachRefusal, VIEWER_PARTITION, viewerAttachRefusal, webviewAttachRefusal, type WebviewAttach } from '../../src/main/browser/attach-policy'
 import { browserPartition, browserPartitions } from '../../src/shared/browser/partition'
 
 const PARTITIONS = ['worfy-browser-test']
@@ -336,5 +336,64 @@ describe('the page of the prototype viewer', () => {
     expect(webviewAttachRefusal(viewer(), PARTITIONS)).toMatch(/only on a Browser partition/)
     expect(webviewAttachRefusal(viewer(), browserPartitions(['alpha-0a1b2c3d'], () => ['default']))).toMatch(/only on a Browser partition/)
     expect(snapshotAttachRefusal(viewer(), SRC)).toMatch(/only on worfy-card-snapshot/)
+  })
+})
+
+// worfy-epic-overview ticket 07: a PDF of an Epic's materials in place, as the result of ticket 01 proposes.
+describe('the page of the PDF viewer', () => {
+  const SRC = 'worfy-pdf://0f4e2a6c-1111-4222-8333-944445555666/paper.pdf'
+  /** The <webview> of the Materials tab, with the parameters Electron really sends. */
+  function pdf(): WebviewAttach {
+    const attach = good()
+    return {
+      webPreferences: { ...attach.webPreferences, partition: PDF_PARTITION },
+      params: { instanceId: '1', partition: PDF_PARTITION, src: SRC, nodeintegration: false, nodeintegrationinsubframes: false, plugins: false, disablewebsecurity: false, allowpopups: false, preload: '', blinkfeatures: '', webpreferences: '' },
+    }
+  }
+
+  it('attaches on a partition of its own in memory, at the address of the PDF its window opens', () => {
+    expect(PDF_PARTITION.startsWith('persist:')).toBe(false)
+    expect([VIEWER_PARTITION, SNAPSHOT_PARTITION]).not.toContain(PDF_PARTITION)
+    expect(pdfAttachRefusal(pdf(), SRC)).toBeNull()
+  })
+
+  it('attaches only the PDF its window opens: none while it opens none, nor another address', () => {
+    expect(pdfAttachRefusal(pdf(), null)).toMatch(/opening no such PDF/)
+    for (const src of ['worfy-pdf://0f4e2a6c-1111-4222-8333-944445555666/other.pdf', 'file:///etc/hosts', 'https://example.com/a.pdf']) {
+      const other = pdf()
+      other.params.src = src
+      expect(pdfAttachRefusal(other, SRC), src).toMatch(/opening no such PDF/)
+    }
+  })
+
+  it('keeps the walls: no preload, no Node, isolated, sandboxed, no popup, no plugins attribute', () => {
+    for (const [name, weaken] of [
+      ['a preload attribute', (attach: WebviewAttach) => (attach.params.preload = 'file:///x.js')],
+      ['a preload preference', (attach: WebviewAttach) => (attach.webPreferences.preload = '/x.js')],
+      ['nodeintegration', (attach: WebviewAttach) => (attach.webPreferences.nodeIntegration = true)],
+      ['nodeintegrationinsubframes', (attach: WebviewAttach) => (attach.webPreferences.nodeIntegrationInSubFrames = true)],
+      ['no context isolation', (attach: WebviewAttach) => (attach.webPreferences.contextIsolation = false)],
+      ['no sandbox', (attach: WebviewAttach) => (attach.webPreferences.sandbox = false)],
+      ['no web security', (attach: WebviewAttach) => (attach.webPreferences.webSecurity = false)],
+      ['allowpopups', (attach: WebviewAttach) => (attach.params.allowpopups = true)],
+      ['the plugins attribute', (attach: WebviewAttach) => (attach.params.plugins = true)],
+      ['the plugins attribute, empty', (attach: WebviewAttach) => (attach.params.plugins = '')],
+      ['the plugins preference', (attach: WebviewAttach) => (attach.webPreferences.plugins = true)],
+    ] as const) {
+      const attach = pdf()
+      weaken(attach)
+      expect(pdfAttachRefusal(attach, SRC), name).not.toBeNull()
+    }
+  })
+
+  it('attaches on no other partition, and no other <webview> takes its partition', () => {
+    for (const partition of [PARTITIONS[0]!, SNAPSHOT_PARTITION, VIEWER_PARTITION, '', `persist:${PDF_PARTITION}`]) {
+      const attach = pdf()
+      attach.webPreferences.partition = partition
+      expect(pdfAttachRefusal(attach, SRC), partition).toMatch(/only on worfy-pdf-viewer/)
+    }
+    expect(webviewAttachRefusal(pdf(), PARTITIONS)).toMatch(/only on a Browser partition/)
+    expect(viewerAttachRefusal(pdf(), SRC)).toMatch(/only on worfy-prototype-viewer/)
+    expect(snapshotAttachRefusal(pdf(), SRC)).toMatch(/only on worfy-card-snapshot/)
   })
 })

@@ -22,18 +22,21 @@
 import { createHash } from 'node:crypto'
 import { readdir, readFile, stat } from 'node:fs/promises'
 import * as nativePath from 'node:path'
-import { epicChanged, epicMaterial, epicRead, epicUnwatch, epicWatch, type EpicMaterial, type EpicRead } from '../../shared/ipc/epic'
+import { session } from 'electron'
+import { EPIC_PDF_MAX, EPIC_PICTURE_MAX, epicChanged, epicImage, epicMaterial, epicPdfClose, epicPdfOpen, epicRead, epicUnwatch, epicWatch, pictureTypeOf, type EpicMaterial, type EpicRead } from '../../shared/ipc/epic'
 import type { EditVersion, EpicFile } from '../../shared/ipc/epic-edit'
 import { readEpicEdits, type KeptVersion, type StoredEdit } from '../storage/epic-edits'
 import { epicOverview, type OverviewSource, type OverviewTicketFacts, type TicketFile } from '../../shared/workflow/epic-overview'
 import { adrFolder, insideBoundary, liesIn, planMaterials, type MaterialPlaces, type MaterialSource, type PlannedMaterial } from '../../shared/workflow/epic-materials'
 import type { WorkflowModel } from '../../shared/workflow/types'
+import { PDF_PARTITION } from '../browser/attach-policy'
 import { ClientHolders, clientOf, type ClientId } from '../clients'
+import { installPdfViewers, PdfViewers } from '../epic/pdf-viewer'
 import { LinkSafeWatch, type LinkSafeWatchOptions } from '../link-safe-watch'
 import { projectStore } from '../projects/store'
 import type { PathRules } from '../remote-links'
 import { layoutFailure, projectLayouts, type ProjectLayout } from '../workflow/folder'
-import { onMainRefMoved, refTree, resolveSource, runGit, type MainRef, type RefGitRunner } from '../workflow/main-ref'
+import { catFile, onMainRefMoved, parseCatFile, refTree, resolveSource, runGit, type CatFileRunner, type MainRef, type RefGitRunner } from '../workflow/main-ref'
 import { defineHandler, emit, type HandlerModule } from './index'
 import { resolveProjectFile, workflowPlaces } from './shell'
 import { TICKET_SIZE_MAX } from './tickets'
@@ -273,9 +276,7 @@ export const BINARY = /\.(?:png|jpe?g|gif|webp|avif|bmp|ico|pdf|zip|gz)$/iu
 
 /** The text of one material (`epic.material`): inside the boundary, from the source of the mode, at most 1 MB; with what the editor needs. */
 export async function readMaterial(root: string, path: string, deps: EpicDeps, epic: string, dataDir: string | null = null): Promise<EpicFile> {
-  const model = await deps.model(root)
-  const sha = model?.source?.ref != null && model.source.sha !== null ? model.source.sha : null
-  return fileOf(await readingOf(root, deps, sha), epic, path, deps.git, dataDir)
+  return fileOf(await readingFor(root, deps), epic, path, deps.git, dataDir)
 }
 
 /**
@@ -416,6 +417,101 @@ const BINARY_PROBE = 8000
  */
 export function looksBinary(text: string): boolean {
   return text.slice(0, BINARY_PROBE).includes('\0')
+}
+
+// ── a picture and a PDF in place (ticket 07) ─────────────────────────────────
+
+/**
+ * The bytes of one file of the boundary, at most `max`, from the source of the mode — the same boundary as fileOf:
+ * the commit of main in Full mode (its size is known before a byte is read; a link is no file), the real file on disk
+ * in Silent mode (symlinks resolved against the places). `path` is the file's own: the real one on disk.
+ */
+export async function bytesOf(reading: Reading, path: string, max: number, git: RefGitRunner | undefined, cat: CatFileRunner = catFile): Promise<{ path: string; bytes: Buffer }> {
+  const outside = (): Error => new Error(`${path} is outside the Tickets root and the Workflow folder`)
+  const tooLarge = (): Error => new Error(`${path} is larger than ${max} bytes`)
+  if (!paths.isAbsolute(path) || !insideBoundary(reading.places, paths.resolve(path), paths)) throw outside()
+  const { ref } = reading
+  if (ref !== null) {
+    const resolved = paths.resolve(path)
+    const rel = repoPathOf(reading, resolved)
+    if (rel === null) throw outside()
+    const listed = await (git ?? runGit)(ref.top, ['--literal-pathspecs', 'ls-tree', '-l', '-z', '--full-tree', ref.sha, '--', rel]).catch(() => '')
+    // `<mode> <type> <oid> <size>\t<path>`, the size padded with spaces.
+    const record = listed.split('\0').find((each) => each.slice(each.indexOf('\t') + 1) === rel && each.includes('\t'))
+    const [mode, type, oid, size] = record === undefined ? [] : record.slice(0, record.indexOf('\t')).trim().split(/\s+/u)
+    if (type !== 'blob' || mode === '120000' || oid === undefined || !/^[0-9a-f]+$/u.test(oid)) throw new Error(`${path} is no file of the main branch`)
+    if (!(Number(size) <= max)) throw tooLarge()
+    const [bytes] = parseCatFile(await cat(ref.top, `${oid}\n`), 1)
+    if (bytes == null) throw new Error(`${path} is no file of the main branch`)
+    if (bytes.length > max) throw tooLarge()
+    return { path: resolved, bytes: Buffer.from(bytes) }
+  }
+  if (reading.allowed.length === 0) throw outside()
+  const real = await resolveProjectFile(reading.allowed[0]!, path, reading.allowed)
+  const info = await stat(real)
+  if (!info.isFile()) throw new Error(`${path} is not a file`)
+  if (info.size > max) throw tooLarge()
+  const bytes = await readFile(real)
+  // The file may have grown between the two calls.
+  if (bytes.length > max) throw tooLarge()
+  return { path: real, bytes }
+}
+
+/** The reading of the commit the window's model was read from (as readMaterial). */
+async function readingFor(root: string, deps: EpicDeps): Promise<Reading> {
+  const model = await deps.model(root)
+  const sha = model?.source?.ref != null && model.source.sha !== null ? model.source.sha : null
+  return readingOf(root, deps, sha)
+}
+
+/**
+ * Whether `bytes` start as a picture of `mediaType` does (its signature: PNG, JPEG, GIF, WebP, AVIF, BMP), or, for an
+ * SVG, are text with an `<svg` element. The window shows only what its extension and its bytes agree on.
+ */
+export function bytesArePicture(mediaType: string, bytes: Buffer): boolean {
+  const ascii = (from: number, to: number): string => bytes.subarray(from, to).toString('latin1')
+  switch (mediaType) {
+    case 'image/png':
+      return bytes.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]))
+    case 'image/jpeg':
+      return bytes.subarray(0, 3).equals(Buffer.from([0xff, 0xd8, 0xff]))
+    case 'image/gif':
+      return ascii(0, 6) === 'GIF87a' || ascii(0, 6) === 'GIF89a'
+    case 'image/webp':
+      return ascii(0, 4) === 'RIFF' && ascii(8, 12) === 'WEBP'
+    case 'image/avif':
+      return ascii(4, 8) === 'ftyp' && ['avif', 'avis'].includes(ascii(8, 12))
+    case 'image/bmp':
+      return ascii(0, 2) === 'BM'
+    case 'image/svg+xml': {
+      const text = bytes.toString('utf8')
+      return !looksBinary(text) && /<svg[\s>/]/iu.test(text)
+    }
+    default:
+      return false
+  }
+}
+
+/** One picture of the Epic's materials (`epic.image`): its bytes as base64 with the media type of its extension and of the real file's. */
+export async function readPicture(root: string, path: string, deps: EpicDeps): Promise<{ path: string; mediaType: string; data: string }> {
+  const asked = pictureTypeOf(path)
+  if (asked === null) throw new Error(`${path} is not a picture worfy shows`)
+  const file = await bytesOf(await readingFor(root, deps), path, EPIC_PICTURE_MAX, deps.git)
+  // A link named `.png` to a text is no picture, nor is a file whose bytes are not those of its kind.
+  if (pictureTypeOf(file.path) !== asked || !bytesArePicture(asked, file.bytes)) throw new Error(`${path} is not a picture worfy shows`)
+  return { path: file.path, mediaType: asked, data: file.bytes.toString('base64') }
+}
+
+/** A PDF starts with `%PDF-` within its first kilobyte. */
+const PDF_HEADER_WITHIN = 1024
+
+/** One PDF of the Epic's materials (`epic.pdf.open`): its bytes, when it is a `.pdf` and they are a PDF's. */
+export async function readPdf(root: string, path: string, deps: EpicDeps): Promise<{ path: string; bytes: Buffer }> {
+  const pdf = /\.pdf$/iu
+  if (!pdf.test(path)) throw new Error(`${path} is not a PDF`)
+  const file = await bytesOf(await readingFor(root, deps), path, EPIC_PDF_MAX, deps.git)
+  if (!pdf.test(file.path) || !file.bytes.subarray(0, PDF_HEADER_WITHIN).includes('%PDF-')) throw new Error(`${path} is not a PDF`)
+  return file
 }
 
 // ── the watch of an open overview ────────────────────────────────────────────
@@ -620,13 +716,20 @@ export class EpicWatches {
   }
 }
 
-/** The handlers over the given deps and watches; the app's below. */
-export function epicHandlers(deps: EpicDeps, watches: EpicWatches = new EpicWatches(deps)): HandlerModule {
+/** The handlers over the given deps, watches and PDF viewers; the app's below. */
+export function epicHandlers(deps: EpicDeps, watches: EpicWatches = new EpicWatches(deps), pdfViewers: () => Pick<PdfViewers, 'show' | 'close'> = appPdfViewers): HandlerModule {
   const holders = new ClientHolders((id) => void watches.drop(id))
   const rootOf = (projectId: string): string => projectStore().get(projectId).path
   return [
     defineHandler(epicRead, ({ projectId, epic }) => readEpic(rootOf(projectId), epic, deps, projectStore().dataDir(projectId))),
     defineHandler(epicMaterial, ({ projectId, epic, path }) => readMaterial(rootOf(projectId), path, deps, epic, projectStore().dataDir(projectId))),
+    defineHandler(epicImage, ({ projectId, path }) => readPicture(rootOf(projectId), path, deps)),
+    defineHandler(epicPdfOpen, async ({ projectId, path }, { event }) => {
+      const pdf = await readPdf(rootOf(projectId), path, deps)
+      // The window may have gone while the file was read: show refuses then.
+      return pdfViewers().show(event.sender, { name: nativePath.basename(pdf.path), bytes: pdf.bytes })
+    }),
+    defineHandler(epicPdfClose, ({ token }, { event }) => ({ closed: pdfViewers().close(event.sender, token) })),
     defineHandler(epicWatch, async ({ projectId, epic }, { event }) => {
       const client = clientOf(event)
       if (client === undefined || !holders.hold(client)) throw new Error('epic.watch: the call came from no live client')
@@ -649,6 +752,17 @@ export function epicHandlers(deps: EpicDeps, watches: EpicWatches = new EpicWatc
 const appDeps: EpicDeps = {
   layout: (root) => projectLayouts().get(root),
   model: async (root) => (await import('./workflow')).workflowHub.model(root),
+}
+
+let pdfViewers: PdfViewers | undefined
+
+/** The app's PDF viewers, made when a window first opens a PDF: on the session of PDF_PARTITION. */
+export function appPdfViewers(): PdfViewers {
+  if (pdfViewers === undefined) {
+    pdfViewers = new PdfViewers({ session: () => session.fromPartition(PDF_PARTITION) })
+    installPdfViewers(pdfViewers)
+  }
+  return pdfViewers
 }
 
 export default epicHandlers(appDeps) satisfies HandlerModule

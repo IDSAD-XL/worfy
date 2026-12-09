@@ -1,7 +1,7 @@
 // The Epic overview (worfy-epic-overview ticket 05, ADR-0123): one Epic over the whole main area — variant B of
 // docs/product/epic-overview/prototype-epic-overview.html. A header (the tag Epic, the name, the title, the stage, the
 // progress, «Spec accepted <date>», where it was read from) and five tabs of the kit: Overview, Spec, Tickets,
-// Materials, Work. Tickets is ticket 06's (TicketsTab.tsx); Materials and Work are filled by tickets 07 and 09, until then each says it is empty.
+// Materials, Work. Tickets is ticket 06's (TicketsTab.tsx), Materials ticket 07's (MaterialsTab.tsx), Work ticket 09's (WorkTab.tsx).
 //
 // The view reads the Epic only through the channel `epic.read` (src/shared/ipc/epic.ts: the model of ticket 02, the
 // text of spec.md, the materials) and watches it with `epic.watch` while it is open; it reads no file itself. A part the
@@ -20,6 +20,7 @@ import { Markdown } from '../markdown/Markdown'
 import { leaveReturnable, setView, useNavigation } from '../session/navigation'
 import { Tab, TabList, TabPanel, Tabs } from '../theme/kit/Tabs'
 import { layerOf, openLayers } from '../theme/open-layers'
+import { MaterialsTab } from './MaterialsTab'
 import { useEpicOverview } from './open'
 import { fileLinkOf, firstParagraph, plainTitle, specBody } from './spec-text'
 import { WorkTab } from './WorkTab'
@@ -38,10 +39,6 @@ const TABS: readonly { id: TabId; label: string }[] = [
   { id: 'work', label: 'Work' },
 ]
 
-/** What the tab of a later ticket says until that ticket fills it. */
-const EMPTY_TABS: Readonly<Record<'materials', string>> = {
-  materials: 'Nothing here yet: the materials of the Epic, opened in place, come in a later version.',
-}
 
 const STATE_WORDS: Readonly<Record<OverviewTicket['state'], string>> = { done: 'done', work: 'in work', blocked: 'blocked', open: 'open', none: 'no status' }
 
@@ -406,13 +403,9 @@ export function EpicOverviewView({ projectId, read, onBack, headingRef }: EpicOv
         <TabPanel value="tickets" className="w-eo__panel" data-testid="epic-overview-tickets-panel">
           <TicketsTab projectId={projectId} read={read} />
         </TabPanel>
-        {(['materials'] as const).map((id) => (
-          <TabPanel key={id} value={id} className="w-eo__panel">
-            <p className="w-eo__muted w-eo__pad" data-testid="epic-overview-empty-tab">
-              {EMPTY_TABS[id]}
-            </p>
-          </TabPanel>
-        ))}
+        <TabPanel value="materials" className="w-eo__panel">
+          <MaterialsTab projectId={projectId} read={read} />
+        </TabPanel>
         <TabPanel value="work" className="w-eo__panel">
           <WorkTab projectId={projectId} read={read} />
         </TabPanel>

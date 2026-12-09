@@ -282,7 +282,7 @@ export interface CommitTree extends RepoTree {
 /** Runs `git cat-file --batch` in `cwd` with `input` on stdin; answers its stdout. Tests replace it. */
 export type CatFileRunner = (cwd: string, input: string) => Promise<Buffer>
 
-const catFile: CatFileRunner = (cwd, input) =>
+export const catFile: CatFileRunner = (cwd, input) =>
   new Promise((resolvePromise, reject) => {
     const child = spawn('git', ['cat-file', '--batch'], { cwd, env: gitEnv(process.env), stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true })
     const chunks: Buffer[] = []
