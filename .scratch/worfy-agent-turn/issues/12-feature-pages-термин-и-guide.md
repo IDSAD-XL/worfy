@@ -1,7 +1,8 @@
 # 12: Feature pages EN и RU, термин глоссария, статья Guide
 
 Type: task
-Status: claimed 2026-12-09T14:11Z
+Status: done 2026-12-09T15:01Z
+PR: #2860
 Branch: worfy-agent-turn/12
 Blocked by: 07, 08, 11
 Source: [spec.md](../spec.md), «Ticket-ы», 12; «Слова»; «Решение»; «Решено советником»; «Не в этом Epic-е»; «Волны»,
@@ -41,13 +42,18 @@ Wave 6
 
 - [ ] Страницы en и ru говорят одно и то же; `node scripts/check-feature-docs.mjs` — exit 0.
   - evidence: test-run pass · `node scripts/check-feature-docs.mjs` exit 0; `node scripts/feature-docs-lag.mjs` exit 0, the five ru pages no longer behind · mac - · f686eaaa3ecbf61070e64b769eacf0aad8070734
+  - evidence: review pass · PR #2860 · - - · aab7586dfa503180a01b91a343a37f08a72e61f5
 - [ ] Страница Storage and diagnostics называет папку `session-states`, срок 35 дней и что текста в журнале нет.
   - evidence: commit pass · worfy-agent-turn/12: the Sequence and live Work track on the feature pages, in CONTEXT.md and in the Guide · - - · f686eaaa3ecbf61070e64b769eacf0aad8070734
+  - evidence: review pass · PR #2860 · - - · aab7586dfa503180a01b91a343a37f08a72e61f5
 - [ ] В `CONTEXT.md` есть термины хода и Sequence.
   - evidence: commit pass · worfy-agent-turn/12: the Sequence and live Work track on the feature pages, in CONTEXT.md and in the Guide · - - · f686eaaa3ecbf61070e64b769eacf0aad8070734
+  - evidence: review pass · PR #2860 · - - · aab7586dfa503180a01b91a343a37f08a72e61f5
 - [ ] Статья Guide есть в en и ru; `test/unit/guide.test.tsx` зелёный.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/guide-content.test.tsx test/unit/guide.test.tsx` and 14 more Guide, palette and feature-docs files exit 0 · mac - · f686eaaa3ecbf61070e64b769eacf0aad8070734
+  - evidence: review pass · PR #2860 · - - · aab7586dfa503180a01b91a343a37f08a72e61f5
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0; `ci-ok` зелёный на head PR.
+  - evidence: ci-check pass · https://github.com/IDSAD-XL/worfy/actions/runs/48324542440/job/148396679854 · ci - · aab7586dfa503180a01b91a343a37f08a72e61f5
 
 ## Итог
 
