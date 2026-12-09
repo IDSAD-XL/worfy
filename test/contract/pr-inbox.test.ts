@@ -60,6 +60,8 @@ interface StubPull {
   involves?: boolean
   /** Found by the search, but GitHub cannot resolve its details. */
   missing?: boolean
+  /** GitHub fails its details query: only one that asks `requiredReviewers`, or with `always` every one (worfy-polish 235). */
+  internalError?: { message?: string; always?: boolean }
   pull?: Record<string, unknown>
 }
 
@@ -183,6 +185,24 @@ function detailsAsked(gh: GhWorld): string[][] {
 /** A PR of mine without a thread: its group follows CI, the review decision and mergeability only. */
 const quietPull = (repo: string, number: number, pull: Record<string, unknown> = {}): StubPull => stubPull(repo, number, { pull: { reviewThreads: { nodes: [] }, ...pull } })
 const rollup = (state: string) => ({ commits: { nodes: [{ commit: { statusCheckRollup: { state } } }] } })
+
+/** Each details call: `full` when it asks the required reviewers of the rulesets, `light` when not, then its PRs. */
+const detailsKinds = (gh: GhWorld): string[][] =>
+  graphqlCalls(gh)
+    .filter((args) => !isSearch(args))
+    .map((args, at) => [(varsOf(args).query ?? '').includes('requiredReviewers') ? 'full' : 'light', ...detailsAsked(gh)[at]!])
+
+/** A quiet PR of mine whose base branch has a ruleset of one approval, with one approval of Ana; GitHub asks for review. */
+const rulesetPull = (repo: string, number: number, extra: Partial<StubPull> = {}): StubPull =>
+  stubPull(repo, number, {
+    ...extra,
+    pull: {
+      reviewThreads: { nodes: [] },
+      reviewDecision: 'REVIEW_REQUIRED',
+      baseRef: { rules: { nodes: [{ type: 'PULL_REQUEST', parameters: { requiredApprovingReviewCount: 1, requiredReviewers: [] } }] }, branchProtectionRule: null },
+      latestOpinionatedReviews: { nodes: [{ author: { login: ANA }, state: 'APPROVED', submittedAt: '2026-11-10T07:45:00Z', authorCanPushToRepository: true, commit: { oid: `sha-${number}` } }] },
+    },
+  })
 
 const rowsOf = (snapshot: PrInboxSnapshot): string[] => snapshot.groups.flatMap((group) => group.rows.map((row) => `${row.repo}#${row.number}`)).sort()
 
@@ -555,6 +575,71 @@ describe('failures and the pace', () => {
     expect(tries).toEqual([5, 15, 35, 65, 95, 100, 105, 110, 115, 120, 125, 130])
     expect(INBOX_MAX_INTERVAL_MS).toBe(30 * MINUTE)
     expect(inbox.snapshot('p1').error).toBeNull()
+  })
+
+  it('GitHub fails on the required reviewers of a ruleset: the same PRs are read without them, GitHub decides their approvals, the other repository is read whole, and the next read asks the light query at once (worfy-polish 235)', async () => {
+    const gh = world([rulesetPull(API, 1, { internalError: {} }), rulesetPull(API, 2, { internalError: {} }), rulesetPull(WEB, 3)])
+    const inbox = reader(gh, [project('p1', [API, WEB])])
+    await inbox.tick()
+    const first = inbox.snapshot('p1')
+    expect(first.error).toBeNull()
+    expect(rowsOf(first)).toEqual([`${API}#1`, `${API}#2`, `${WEB}#3`])
+    // The page of both repositories fails; each repository again with the whole query; only API's without the reviewers.
+    expect(detailsKinds(gh)).toEqual([
+      ['full', `${API}#1`, `${API}#2`, `${WEB}#3`],
+      ['full', `${API}#1`, `${API}#2`],
+      ['light', `${API}#1`, `${API}#2`],
+      ['full', `${WEB}#3`],
+    ])
+    const approvalsOf = (number: number) => first.groups.flatMap((group) => group.rows).find((row) => row.number === number)?.approvals
+    // Counted by worfy the one approval meets the rule; with the reviewers unknown GitHub's REVIEW_REQUIRED decides.
+    expect(approvalsOf(1)).toMatchObject({ have: 1, need: 1, moreRules: true, decision: 'review-required', decidedBy: 'github' })
+    expect(approvalsOf(3)).toMatchObject({ have: 1, need: 1, moreRules: false })
+
+    // Six searches later the quiet PRs are read again: API's go straight to the light query, WEB's whole.
+    const before = detailsKinds(gh).length
+    clock = START + 30 * MINUTE
+    await inbox.tick()
+    expect(detailsKinds(gh).slice(before)).toEqual([
+      ['full', `${WEB}#3`],
+      ['light', `${API}#1`, `${API}#2`],
+    ])
+    expect(inbox.snapshot('p1').error).toBeNull()
+
+    // refresh of one PR of API: the light query too.
+    await inbox.refresh(API, 1)
+    expect(detailsKinds(gh).at(-1)).toEqual(['light', `${API}#1`])
+  })
+
+  it('the light query fails as well: the read fails with GitHub\'s words as before; another error of GitHub never asks the light query (worfy-polish 235)', async () => {
+    const gh = world([rulesetPull(API, 1, { internalError: { always: true } })])
+    const inbox = reader(gh, [project('p1', [API])])
+    await inbox.tick()
+    expect(detailsKinds(gh)).toEqual([
+      ['full', `${API}#1`],
+      ['light', `${API}#1`],
+    ])
+    expect(inbox.snapshot('p1').error).toContain('Something went wrong while executing your query')
+    expect(rowsOf(inbox.snapshot('p1'))).toEqual([])
+
+    const other = world([rulesetPull(API, 1, { internalError: { message: 'Resource limits for this query exceeded.' } })])
+    const second = reader(other, [project('p2', [API])])
+    await second.tick()
+    expect(detailsKinds(other)).toEqual([['full', `${API}#1`]])
+    expect(second.snapshot('p2').error).toContain('Resource limits for this query exceeded')
+  })
+
+  it("GitHub's timeout answer, which also starts with «Something went wrong»: the page is halved as a timeout and never read light (worfy-polish 235)", async () => {
+    const timeout = { message: 'Something went wrong while executing your query. This may be the result of a timeout, or it could be a GitHub bug.', always: true }
+    const gh = world([rulesetPull(API, 1, { internalError: timeout }), rulesetPull(API, 2)])
+    const inbox = reader(gh, [project('p1', [API])])
+    await inbox.tick()
+    const kinds = detailsKinds(gh)
+    // Halved: the first call asks both PRs, then PR 1 alone (and again, as a timeout of one PR is); never the light query.
+    expect(kinds[0]).toEqual(['full', `${API}#1`, `${API}#2`])
+    expect(kinds[1]).toEqual(['full', `${API}#1`])
+    expect(kinds.filter(([kind]) => kind === 'light')).toEqual([])
+    expect(inbox.snapshot('p1').error).toContain('may be the result of a timeout')
   })
 
   it("the morning digest does not count yesterday's inbox when the read after the night fails", async () => {
