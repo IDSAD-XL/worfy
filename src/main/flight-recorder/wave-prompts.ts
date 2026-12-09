@@ -71,9 +71,10 @@ function timeOf(line: string): number | null {
 
 /**
  * A line start of the file (0, its start, for a small one) such that the records before it are older than `from`, by the
- * order of their times; null when there is no file.
+ * order of their times; null when there is no file. The read of an old turn finds its place the same way
+ * (src/main/usage/transcript-index/turns.ts, worfy-agent-turn ticket 04).
  */
-async function startNear(file: string, from: number): Promise<TailCursor | null> {
+export async function startNear(file: string, from: number): Promise<TailCursor | null> {
   const handle = await open(file, 'r').catch((error: NodeJS.ErrnoException) => {
     if (error.code === 'ENOENT' || error.code === 'ENOTDIR') return null
     throw error

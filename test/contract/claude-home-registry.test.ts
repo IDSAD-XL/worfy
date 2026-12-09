@@ -714,6 +714,7 @@ describe('claudeHome IPC channels', () => {
   it('registers the request channels of the domain', async () => {
     const { handlers } = await ipcOver(new ClaudeHomeRegistry({ home: FIXTURE, listWorktrees: noWorktrees, isAlive: alive() }))
     expect([...handlers.keys()].sort()).toEqual([
+      'worfy:claudeHome.agentTurn',
       'worfy:claudeHome.cancelTranscript',
       'worfy:claudeHome.close',
       'worfy:claudeHome.hiddenSubagents',
@@ -726,8 +727,10 @@ describe('claudeHome IPC channels', () => {
       'worfy:claudeHome.subagents',
       'worfy:claudeHome.transcript',
       'worfy:claudeHome.transcriptFind',
+      'worfy:claudeHome.unwatchAgentTurn',
       'worfy:claudeHome.unwatchLive',
       'worfy:claudeHome.unwatchSubagents',
+      'worfy:claudeHome.watchAgentTurn',
       'worfy:claudeHome.watchLive',
       'worfy:claudeHome.watchSubagents',
     ])
