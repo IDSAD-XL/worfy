@@ -1,0 +1,254 @@
+// The edit channel of the Epic overview (src/shared/ipc/epic-edit.ts; worfy-epic-overview ticket 10; ADR-0123, points
+// 3–8): a person's edit of one section of a document, and its Undo.
+//
+// Full mode. The edit is kept in worfy's data folder (src/main/storage/epic-edits.ts) with the blob of main it is made
+// on; the repository and its checkout are never written (ADR-0005, ADR-0107). An edit made on a version main has
+// moved past is kept too: the read channel then shows both versions, and nothing is overwritten.
+//
+// Silent mode. The edit is the write of the file in the Workflow folder, and only while the file is the version that
+// was read (the SHA-256 of its bytes and its mtime): bin/ticket and the agents write these files too. The write goes
+// through a temporary file in the same folder and a rename, as bin/ticket's; the version is checked once more just
+// before the rename, which narrows the race with bin/ticket but cannot close it (it takes no lock; ADR-0123).
+//
+// In both modes the version before each edit or write is kept in the data folder, and Undo puts the newest back the
+// same way (in Silent mode after the same check). What may be edited, and a Ticket's header, which bin/ticket alone
+// writes: src/main/ipc/epic.ts (readOnlyReason) and src/shared/workflow/section-edit.ts.
+//
+// The reads go through the read channel's reader (src/main/ipc/epic.ts), not a second one. No model call, no GitHub.
+import { chmod, readFile, rename, stat, writeFile } from 'node:fs/promises'
+import { basename, dirname, join } from 'node:path'
+import { epicEdit, epicUndo, type EditVersion, type EpicFile } from '../../shared/ipc/epic-edit'
+import { insideBoundary, liesIn } from '../../shared/workflow/epic-materials'
+import { editSection, type SectionEditRefusal } from '../../shared/workflow/section-edit'
+import { projectStore } from '../projects/store'
+import { readEpicEdits, writeEpicEdits, type EpicEdits, type KeptVersion, type StoredEdit } from '../storage/epic-edits'
+import { removeFile } from '../storage/remove'
+import { projectLayouts } from '../workflow/folder'
+import { runGit, type MainRef, type RefGitRunner } from '../workflow/main-ref'
+import { BINARY, decodeText, diskVersion, EPIC_FILE_MAX, mainFiles, overMain, paths, readingOf, readOnlyReason, repoPathOf, sha256, silentUndo, type EpicDeps, type MainFile, type Reading } from './epic'
+import { defineHandler, type HandlerModule } from './index'
+import { resolveProjectFile } from './shell'
+
+/** What an edit or an Undo is asked. */
+interface Target {
+  epic: string
+  path: string
+  version: EditVersion
+}
+
+const REFUSALS: Record<SectionEditRefusal, string> = {
+  'no-section': 'the file has no section with that heading',
+  ambiguous: 'the file has more than one section with that heading',
+  header: 'the edit would change the header of the Ticket, which only bin/ticket writes',
+}
+
+const changedOnDisk = (path: string): Error => new Error(`${path} changed on disk since it was read: nothing was written; read it again to see both versions`)
+
+/** The edits of one Project run one after another: each reads and writes the Project's epic-edits.json. */
+const queues = new Map<string, Promise<unknown>>()
+
+function serially<T>(key: string, job: () => Promise<T>): Promise<T> {
+  const run = (queues.get(key) ?? Promise.resolve()).then(job, job)
+  const settled = run.catch(() => undefined)
+  queues.set(key, settled)
+  void settled.then(() => {
+    if (queues.get(key) === settled) queues.delete(key)
+  })
+  return run
+}
+
+/** Where the file lies and whether it may be edited; throws a refusal otherwise. */
+async function editable(reading: Reading, target: Target): Promise<{ path: string; ticket: boolean }> {
+  const { places } = reading
+  if (!paths.isAbsolute(target.path) || !insideBoundary(places, paths.resolve(target.path), paths)) throw new Error(`${target.path} is outside the Tickets root and the Workflow folder`)
+  if (BINARY.test(target.path)) throw new Error(`${target.path} is not a text file`)
+  let path = paths.resolve(target.path)
+  if (reading.ref === null) {
+    if (reading.allowed.length === 0) throw new Error(`${target.path} is outside the Tickets root and the Workflow folder`)
+    path = await resolveProjectFile(reading.allowed[0]!, path, reading.allowed)
+  }
+  const reason = readOnlyReason(reading, target.epic, path)
+  if (reason !== null) throw new Error(`${target.path} cannot be edited: ${reason}`)
+  const inTickets = liesIn(places.ticketsRoot, path, paths) ? paths.relative(places.ticketsRoot, path).split(paths.sep) : []
+  return { path, ticket: inTickets.length === 3 && inTickets[1] === 'issues' && inTickets[2]!.endsWith('.md') }
+}
+
+function edited(file: string, heading: string, text: string, ticket: boolean, path: string): string {
+  const result = editSection(file, heading, text, { ticket })
+  if (!result.ok) throw new Error(`${path}: ${REFUSALS[result.reason]}`)
+  return result.text
+}
+
+// ── Full mode: the data folder ───────────────────────────────────────────────
+
+/** The file of main the edit is over; a refusal when main has none. */
+async function mainOf(reading: Reading & { ref: MainRef }, path: string, git: RefGitRunner | undefined): Promise<{ rel: string; main: MainFile }> {
+  const rel = repoPathOf(reading, path)
+  const main = rel === null ? undefined : (await mainFiles(reading.ref, [rel], git)).get(rel)
+  if (rel === null || main === undefined) throw new Error(`${path} is no file of the main branch, or is larger than ${EPIC_FILE_MAX} bytes`)
+  return { rel, main }
+}
+
+/** The text of a blob of the repository: the version of main an edit was made on. */
+async function blobText(ref: MainRef, blob: string, git: RefGitRunner | undefined): Promise<string | null> {
+  return (git ?? runGit)(ref.top, ['cat-file', 'blob', blob]).catch(() => null)
+}
+
+function fullAnswer(path: string, main: MainFile, edit: StoredEdit | null, state: EpicEdits): EpicFile {
+  return { path, ...overMain(main, edit, null), undo: state.kept.some((each) => each.mode === 'full' && each.path === path) }
+}
+
+async function editFull(reading: Reading & { ref: MainRef }, dataDir: string, target: Target & { heading: string; text: string }, git: RefGitRunner | undefined): Promise<EpicFile> {
+  const { path, ticket } = await editable(reading, target)
+  const { rel, main } = await mainOf(reading, path, git)
+  const state = readEpicEdits(dataDir)
+  // An edit main now has is no longer unsaved.
+  const current = state.edits.find((each) => each.path === path && each.text !== main.text) ?? null
+  if (target.version.kind !== 'main') throw new Error(`${target.path}: the version given is not one of the main branch`)
+  let base: { text: string; blob: string }
+  if (current !== null) {
+    if (target.version.blob !== current.base) throw new Error(`${target.path}: the unsaved edit changed since it was read; read it again`)
+    base = { text: current.text, blob: current.base }
+  } else if (target.version.blob === main.blob) base = main
+  else {
+    // Made on a version main has moved past: kept over that version, and the read shows both.
+    const text = await blobText(reading.ref, target.version.blob, git)
+    if (text === null) throw new Error(`${target.path}: the version ${target.version.blob} is no blob of the repository`)
+    base = { text, blob: target.version.blob }
+  }
+  const text = edited(base.text, target.heading, target.text, ticket, target.path)
+  const next: StoredEdit | null = text === main.text && base.blob === main.blob ? null : { path, repoPath: rel, base: base.blob, text, at: new Date().toISOString() }
+  const after: EpicEdits = {
+    edits: [...state.edits.filter((each) => each.path !== path), ...(next === null ? [] : [next])],
+    kept: [...state.kept, { mode: 'full', path, edit: current, at: new Date().toISOString() }],
+  }
+  writeEpicEdits(dataDir, after)
+  return fullAnswer(path, main, next, after)
+}
+
+async function undoFull(reading: Reading & { ref: MainRef }, dataDir: string, target: Target, git: RefGitRunner | undefined): Promise<EpicFile> {
+  const { path } = await editable(reading, target)
+  const { main } = await mainOf(reading, path, git)
+  const state = readEpicEdits(dataDir)
+  const at = state.kept.findLastIndex((each) => each.mode === 'full' && each.path === path)
+  if (at === -1) throw new Error(`${target.path}: nothing to undo`)
+  const previous = (state.kept[at] as Extract<KeptVersion, { mode: 'full' }>).edit
+  const after: EpicEdits = {
+    edits: [...state.edits.filter((each) => each.path !== path), ...(previous === null ? [] : [previous])],
+    kept: state.kept.filter((_, index) => index !== at),
+  }
+  writeEpicEdits(dataDir, after)
+  return fullAnswer(path, main, previous, after)
+}
+
+// ── Silent mode: the file in the Workflow folder ─────────────────────────────
+
+/** The file's bytes and version now; a refusal when it is not the version given. */
+async function checked(path: string, version: EditVersion, shown: string): Promise<{ bytes: Buffer; mode: number }> {
+  const info = await stat(path)
+  if (!info.isFile()) throw new Error(`${shown} is not a file`)
+  if (info.size > EPIC_FILE_MAX) throw new Error(`${shown} is larger than ${EPIC_FILE_MAX} bytes`)
+  const bytes = await readFile(path)
+  const now = diskVersion(bytes, info.mtimeMs)
+  if (version.kind !== 'disk' || now.kind !== 'disk' || version.sha256 !== now.sha256 || version.mtimeMs !== now.mtimeMs) throw changedOnDisk(shown)
+  return { bytes, mode: info.mode & 0o777 }
+}
+
+let temporaryCounter = 0
+
+/**
+ * Writes `bytes` over `path` through a temporary file in the same folder and a rename, as bin/ticket does; checks the
+ * version once more just before the rename. Nothing is left behind when it fails.
+ */
+export async function writeChecked(path: string, version: EditVersion, mode: number, bytes: Buffer, shown: string): Promise<void> {
+  const temporary = join(dirname(path), `.${basename(path)}.worfy-${process.pid}-${temporaryCounter++}.tmp`)
+  try {
+    await writeFile(temporary, bytes, { flag: 'wx' })
+    await chmod(temporary, mode)
+    await checked(path, version, shown)
+    await rename(temporary, path)
+  } catch (error) {
+    removeFile(temporary)
+    throw error
+  }
+}
+
+async function silentAnswer(path: string, state: EpicEdits): Promise<EpicFile> {
+  const [bytes, info] = await Promise.all([readFile(path), stat(path)])
+  return { path, text: bytes.toString('utf8'), version: diskVersion(bytes, info.mtimeMs), readOnly: null, pending: null, undo: silentUndo(state.kept, path, bytes) !== null }
+}
+
+async function editSilent(reading: Reading, dataDir: string, target: Target & { heading: string; text: string }): Promise<EpicFile> {
+  const { path, ticket } = await editable(reading, target)
+  const { bytes, mode } = await checked(path, target.version, target.path)
+  const decoded = decodeText(bytes)
+  if (decoded === null) throw new Error(`${target.path} cannot be edited: not UTF-8 text`)
+  const out = Buffer.concat([decoded.bom, Buffer.from(edited(decoded.text, target.heading, target.text, ticket, target.path), 'utf8')])
+  const state = readEpicEdits(dataDir)
+  // The version before the write is kept first; dropped again when the write does not happen.
+  const keep: KeptVersion = { mode: 'silent', path, bytes: bytes.toString('base64'), wrote: sha256(out), at: new Date().toISOString() }
+  const after: EpicEdits = { edits: state.edits, kept: [...state.kept, keep] }
+  writeEpicEdits(dataDir, after)
+  try {
+    await writeChecked(path, target.version, mode, out, target.path)
+  } catch (error) {
+    writeEpicEdits(dataDir, state)
+    throw error
+  }
+  return silentAnswer(path, after)
+}
+
+async function undoSilent(reading: Reading, dataDir: string, target: Target): Promise<EpicFile> {
+  const { path } = await editable(reading, target)
+  const state = readEpicEdits(dataDir)
+  const at = state.kept.findLastIndex((each) => each.mode === 'silent' && each.path === path)
+  if (at === -1) throw new Error(`${target.path}: nothing to undo`)
+  const { bytes, mode } = await checked(path, target.version, target.path)
+  // Only worfy's own write is undone: a file bin/ticket or an agent wrote since keeps their change (its Status too).
+  if (silentUndo(state.kept, path, bytes) === null) throw changedOnDisk(target.path)
+  const previous = Buffer.from((state.kept[at] as Extract<KeptVersion, { mode: 'silent' }>).bytes, 'base64')
+  await writeChecked(path, target.version, mode, previous, target.path)
+  const after: EpicEdits = { edits: state.edits, kept: state.kept.filter((_, index) => index !== at) }
+  writeEpicEdits(dataDir, after)
+  return silentAnswer(path, after)
+}
+
+// ── the channels ─────────────────────────────────────────────────────────────
+
+/** Reads the newest main in Full mode (an edit goes over the main of now), the Workflow folder in Silent mode. */
+async function newest(root: string, deps: EpicDeps): Promise<Reading> {
+  const reading = await readingOf(root, deps)
+  if (reading.layout.mode === 'full' && reading.ref === null) throw new Error('the main branch of the Project does not resolve: an unsaved edit is kept with the commit of main it is made on')
+  return reading
+}
+
+const hasRef = (reading: Reading): reading is Reading & { ref: MainRef } => reading.ref !== null
+
+/** The edit channels over the given deps; the app's below. */
+export function epicEditHandlers(deps: EpicDeps): HandlerModule {
+  const project = (projectId: string): { root: string; dataDir: string } => ({ root: projectStore().get(projectId).path, dataDir: projectStore().dataDir(projectId) })
+  return [
+    defineHandler(epicEdit, ({ projectId, ...target }) =>
+      serially(projectId, async () => {
+        const { root, dataDir } = project(projectId)
+        const reading = await newest(root, deps)
+        return hasRef(reading) ? editFull(reading, dataDir, target, deps.git) : editSilent(reading, dataDir, target)
+      }),
+    ),
+    defineHandler(epicUndo, ({ projectId, ...target }) =>
+      serially(projectId, async () => {
+        const { root, dataDir } = project(projectId)
+        const reading = await newest(root, deps)
+        return hasRef(reading) ? undoFull(reading, dataDir, target, deps.git) : undoSilent(reading, dataDir, target)
+      }),
+    ),
+  ]
+}
+
+/** The app's: the layouts' cache and the workflow hub's model, as the read channel's. */
+const appDeps: EpicDeps = {
+  layout: (root) => projectLayouts().get(root),
+  model: async (root) => (await import('./workflow')).workflowHub.model(root),
+}
+
+export default epicEditHandlers(appDeps) satisfies HandlerModule
