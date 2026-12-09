@@ -62,7 +62,7 @@ import { periodBounds } from '../../shared/work-track/lanes'
 import type { UsageRecord } from '../../shared/usage/response.mjs'
 import { isInsidePath, projectDirName } from '../claude-home/project-dir'
 import { readNewLines, type TailChunk, type TailCursor } from '../claude-home/tail'
-import { claudeHome } from '../storage/paths'
+import { claudeHomes } from '../storage/vendor-homes'
 import { agentGrowing, sessionGrowing, type AgentParse, type Growing, type SessionParse } from '../usage/transcript-index/parsers'
 import { oneList } from '../usage/transcript-responses'
 import type { HistoryPart } from '../vendors/history'
@@ -657,10 +657,10 @@ export interface ClaudePart {
 const byStart = (a: WorkFact, b: WorkFact): number => Date.parse(a.start) - Date.parse(b.start) || a.id.localeCompare(b.id)
 const byFirst = (a: Read['sessions'][number], b: Read['sessions'][number]): number => a.first - b.first || a.info.id.localeCompare(b.info.id)
 
-/** The Claude Code part of the Project's transcripts over the period, from the files of the Claude home `home`. */
-export async function claudePart(input: ProjectTranscriptsInput, files: TranscriptFiles, home: string, platform: NodeJS.Platform): Promise<ClaudePart> {
+/** The Claude Code part of the Project's transcripts over the period, from the files of the Claude Code folders `homes`. */
+export async function claudePart(input: ProjectTranscriptsInput, files: TranscriptFiles, homes: readonly string[], platform: NodeJS.Platform): Promise<ClaudePart> {
   const bounds = periodBounds(input.period)
-  const read = await readClaude(input, files, home, platform, new Map(input.canvas.map((session) => [session.id, session])))
+  const read = await readClaude(input, files, homes, platform, new Map(input.canvas.map((session) => [session.id, session])))
   return {
     facts: read.facts.sort(byStart),
     sessions: read.sessions.sort(byFirst),
@@ -675,25 +675,58 @@ function ownFolders(names: readonly string[], root: string): string[] {
   return names.filter((name) => name === own || name.startsWith(`${own}-`))
 }
 
+/**
+ * The transcript files of `listed` to pass over: a Session whose transcript lies in more than one of the folders (a
+ * Claude Code folder copied into another, worfy-polish ticket 234) is read once, from its newest file, as the registry
+ * lists it (src/main/claude-home/registry.ts).
+ */
+export async function olderCopies(listed: readonly { dir: string; names: readonly string[] }[], files: Pick<TranscriptFiles, 'stat'>): Promise<Set<string>> {
+  const copies = new Map<string, string[]>()
+  for (const { dir, names } of listed) {
+    for (const name of names) {
+      const id = SESSION_FILE.exec(name)?.[1]
+      if (id !== undefined) copies.set(id, [...(copies.get(id) ?? []), join(dir, name)])
+    }
+  }
+  const older = new Set<string>()
+  for (const each of copies.values()) {
+    if (each.length < 2) continue
+    const stamps = await Promise.all(each.map((file) => files.stat(file).catch(() => null)))
+    let newest = 0
+    for (const [index, stamp] of stamps.entries()) if ((stamp?.mtimeMs ?? -Infinity) > (stamps[newest]?.mtimeMs ?? -Infinity)) newest = index
+    for (const [index, file] of each.entries()) if (index !== newest) older.add(file)
+  }
+  return older
+}
+
 /** The Claude Code Sessions of the Project. */
-async function readClaude(input: ProjectTranscriptsInput, files: TranscriptFiles, home: string, platform: NodeJS.Platform, canvas: ReadonlyMap<string, CanvasSession>): Promise<Read> {
+async function readClaude(input: ProjectTranscriptsInput, files: TranscriptFiles, homes: readonly string[], platform: NodeJS.Platform, canvas: ReadonlyMap<string, CanvasSession>): Promise<Read> {
   const bounds = periodBounds(input.period)
   const now = Date.parse(input.now)
   // The index on disk saves the records a parse took.
   const keep = { keep: files.saves === true }
-  const projects = join(home, 'projects')
-  const dirs = ownFolders(await files.list(projects), input.root).map((name) => join(projects, name))
+  const dirs: string[] = []
+  for (const home of homes) {
+    const projects = join(home, 'projects')
+    dirs.push(...ownFolders(await files.list(projects), input.root).map((name) => join(projects, name)))
+  }
   const root = input.root.normalize('NFC')
 
   // The oldest record of the Project the files still hold: a file last written before the period began before it.
   let oldest = Infinity
   const read: Read = { facts: [], sessions: [], gaps: [], usage: [] }
+  const listed: { dir: string; names: string[] }[] = []
   for (const dir of dirs) {
     const names = await files.list(dir)
     files.prune(dir, new Set(names))
+    listed.push({ dir, names })
+  }
+  const older = await olderCopies(listed, files)
+  for (const { dir, names } of listed) {
     const sessions = names.flatMap((name) => {
       const id = SESSION_FILE.exec(name)?.[1]
-      return id === undefined ? [] : [{ id, name, file: join(dir, name) }]
+      const file = join(dir, name)
+      return id === undefined || older.has(file) ? [] : [{ id, name, file }]
     })
     const found = await inParallel(sessions, READ_AT_ONCE, async ({ id, name, file }) => {
       const stamp = await files.stat(file)
@@ -736,7 +769,8 @@ async function readClaude(input: ProjectTranscriptsInput, files: TranscriptFiles
     }
   }
 
-  const days = await cleanupDays(home)
+  // The shortest time any of the folders keeps transcripts: a gap of no data is not hidden by another folder's longer one.
+  const days = homes.length === 0 ? DEFAULT_CLEANUP_DAYS : Math.min(...(await Promise.all(homes.map(cleanupDays))))
   const end = Math.min(oldest, now - days * DAY_MS, bounds.end)
   if (end > bounds.start) {
     read.gaps.push({
@@ -754,15 +788,23 @@ async function readClaude(input: ProjectTranscriptsInput, files: TranscriptFiles
  * Session whose file lies in none of the Project's folders, or whose cwd is outside the root, is left out. A file
  * claudePart has read is not read again (its kept parse tells the cwd).
  */
-export async function sessionFiles(root: string, sessions: readonly string[], files: TranscriptFiles, home: string, platform: NodeJS.Platform): Promise<Record<string, string>> {
+export async function sessionFiles(root: string, sessions: readonly string[], files: TranscriptFiles, homes: readonly string[], platform: NodeJS.Platform): Promise<Record<string, string>> {
   const wanted = new Set(sessions)
   const found: Record<string, string> = {}
-  const projects = join(home, 'projects')
-  for (const dir of ownFolders(await files.list(projects), root).sort().map((name) => join(projects, name))) {
-    for (const name of await files.list(dir)) {
+  const dirs: string[] = []
+  for (const home of homes) {
+    const projects = join(home, 'projects')
+    dirs.push(...ownFolders(await files.list(projects), root).sort().map((name) => join(projects, name)))
+  }
+  const listed: { dir: string; names: string[] }[] = []
+  for (const dir of dirs) listed.push({ dir, names: await files.list(dir) })
+  // The file claudePart reads of a Session with copies in two folders: the newest.
+  const older = await olderCopies(listed, files)
+  for (const { dir, names } of listed) {
+    for (const name of names) {
       const id = SESSION_FILE.exec(name)?.[1]
-      if (id === undefined || !wanted.has(id)) continue
       const file = join(dir, name)
+      if (id === undefined || !wanted.has(id) || older.has(file)) continue
       const stamp = await files.stat(file)
       if (stamp === null) continue
       const { cwd }: SessionParse = await files.grow(dir, name, stamp, sessionGrowing(id, { keep: files.saves === true }))
@@ -848,7 +890,7 @@ export async function readProjectTranscripts(input: ProjectTranscriptsInput, opt
   if (options.claude !== undefined) claude = await options.claude(input, platform)
   else {
     const tail = options.tail ?? (options.lines === undefined ? readNewLines : wholeFile(options.lines))
-    claude = await claudePart(input, filesOn(options.cache ?? appTranscriptCache, tail), claudeHome(options.env), platform)
+    claude = await claudePart(input, filesOn(options.cache ?? appTranscriptCache, tail), await claudeHomes(options.env), platform)
   }
   return withCodexPart(claude, options.codex ? await codexPart(input, options.codex, options.cache) : null)
 }

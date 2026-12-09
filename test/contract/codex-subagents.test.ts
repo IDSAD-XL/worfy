@@ -82,7 +82,7 @@ function fake(script: string) {
     log: () => undefined,
   })
   const sent = (): Record<string, unknown>[] => readFileSync(log, 'utf8').trim().split('\n').map((line) => JSON.parse(line) as Record<string, unknown>)
-  return { part: codexSubagentsPart({ start, codexHome: () => codexHome }), sent, started }
+  return { part: codexSubagentsPart({ start, codexHomes: async () => [codexHome] }), sent, started }
 }
 
 const exited = (child: ChildProcess): Promise<void> => (hasExited(child) ? Promise.resolve() : new Promise((resolve) => child.once('exit', () => resolve())))

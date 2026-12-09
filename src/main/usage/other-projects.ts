@@ -28,8 +28,8 @@ import { join } from 'node:path'
 import type { UsageRecord } from '../../shared/usage/response.mjs'
 import { isInsidePath, projectDirName } from '../claude-home/project-dir'
 import { readNewLines } from '../claude-home/tail'
-import { claudeHome } from '../storage/paths'
-import { AGENT_FILE, filesOn, inParallel, SESSION_FILE, TranscriptCache, wholeFile, type Tail, type TranscriptFiles } from '../work-track/transcripts'
+import { claudeHomes } from '../storage/vendor-homes'
+import { AGENT_FILE, filesOn, inParallel, olderCopies, SESSION_FILE, TranscriptCache, wholeFile, type Tail, type TranscriptFiles } from '../work-track/transcripts'
 import { responsesGrowing, type FileResponses } from './transcript-index/parsers'
 import { oneList, type Responder } from './transcript-responses'
 
@@ -83,13 +83,12 @@ export function otherProjectsCache(root: string): TranscriptCache {
 export async function readOtherProjectsUsage(input: OtherProjectsInput, options: OtherProjectsOptions = {}): Promise<UsageRecord[]> {
   const cache = options.cache ?? otherProjectsCache(input.root)
   const tail = options.tail ?? (options.lines === undefined ? readNewLines : wholeFile(options.lines))
-  return otherProjectsUsage(input, filesOn(cache, tail), claudeHome(options.env), options.platform ?? process.platform, () => options.onUnreadable?.())
+  return otherProjectsUsage(input, filesOn(cache, tail), await claudeHomes(options.env), options.platform ?? process.platform, () => options.onUnreadable?.())
 }
 
-/** readOtherProjectsUsage over the files of the Claude home `home` as `files` gives them: the transcript index runs it too. */
-export async function otherProjectsUsage(input: OtherProjectsInput, files: TranscriptFiles, home: string, platform: NodeJS.Platform, unreadable: () => void): Promise<UsageRecord[]> {
+/** readOtherProjectsUsage over the files of the Claude Code folders `homes` as `files` gives them: the transcript index runs it too. */
+export async function otherProjectsUsage(input: OtherProjectsInput, files: TranscriptFiles, homes: readonly string[], platform: NodeJS.Platform, unreadable: () => void): Promise<UsageRecord[]> {
   const since = Date.parse(input.since)
-  const projects = join(home, 'projects')
   const own = projectDirName(input.root)
   const root = input.root.normalize('NFC')
   const excluded = new Set((input.exclude ?? []).map(projectDirName))
@@ -115,15 +114,25 @@ export async function otherProjectsUsage(input: OtherProjectsInput, files: Trans
     })
 
   const found: (readonly UsageRecord[])[] = []
-  for (const folder of await namesIn(projects)) {
+  const folders: { projects: string; folder: string }[] = []
+  for (const home of homes) {
+    const projects = join(home, 'projects')
+    for (const folder of await namesIn(projects)) folders.push({ projects, folder })
+  }
+  const listed: { dir: string; names: string[]; mayBeOwn: boolean }[] = []
+  for (const { projects, folder } of folders) {
     if (excluded.has(folder)) continue
-    const mayBeOwn = folder === own || folder.startsWith(`${own}-`)
     const dir = join(projects, folder)
     const names = await namesIn(dir)
     files.prune(dir, new Set(names))
+    listed.push({ dir, names, mayBeOwn: folder === own || folder.startsWith(`${own}-`) })
+  }
+  // A Session with copies in two Claude Code folders (one copied into another) is counted once, from its newest file.
+  const older = await olderCopies(listed, files)
+  for (const { dir, names, mayBeOwn } of listed) {
     const sessions = names.flatMap((name) => {
       const id = SESSION_FILE.exec(name)?.[1]
-      return id === undefined ? [] : [{ id, name }]
+      return id === undefined || older.has(join(dir, name)) ? [] : [{ id, name }]
     })
     const each = await inParallel(sessions, READ_AT_ONCE, async ({ id, name }): Promise<(readonly UsageRecord[])[]> => {
       const main = await read(dir, name, { session: id, subagent: null }, mayBeOwn)

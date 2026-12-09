@@ -1,5 +1,6 @@
 // Sessions of a Project as Claude Code records them under its home directory (~/.claude, or
-// WORFY_CLAUDE_HOME in tests). Formats and rules come from ticket 09 (its result section):
+// WORFY_CLAUDE_HOME in tests) — in each Claude Code folder of the Machine (ClaudeHomeRegistry over the list of
+// src/main/storage/vendor-homes.ts, worfy-polish ticket 234). Formats and rules come from ticket 09 (its result section):
 //
 // - live Sessions: sessions/<pid>.json. A file alone does not prove the Session runs, so it is
 //   live only when the process `pid` exists and was started at `procStart` (`ps -o lstart=` in
@@ -350,9 +351,8 @@ export async function processAlive(pid: number, procStart: string | undefined): 
   return (await appProcessState(pid, procStart)) === 'alive'
 }
 
-export interface RegistryOptions {
-  /** The Claude home directory (src/main/storage/paths.ts, claudeHome()). */
-  home: string
+/** How a registry reads, whichever folders it reads. */
+interface RegistryReads {
   /** Lists the Project's worktrees; defaults to `git worktree list`, asked again when they may have changed (keptGitWorktrees). */
   listWorktrees?: (root: string) => Promise<string[]>
   /** Decides whether a registry entry's process runs; defaults to processAlive(). */
@@ -360,6 +360,15 @@ export interface RegistryOptions {
   /** A clock that only goes forward, in ms; performance.now by default. */
   now?: () => number
 }
+
+/**
+ * The folders a registry reads: one Claude home (a test's fixture), or the Claude Code folders of the Machine
+ * (src/main/storage/vendor-homes.ts, claudeHomes), asked at each read (worfy-polish ticket 234, ADR-0124).
+ */
+export type RegistryFolders = { home: string; homes?: never } | { homes: () => Promise<readonly string[]>; home?: never }
+
+/** What a registry reads and how. */
+export type RegistryOptions = RegistryReads & RegistryFolders
 
 // ---------------------------------------------------------------------------------------------
 // Live Sessions
@@ -396,7 +405,7 @@ function dropUndefined<T extends object>(value: T): T {
 }
 
 /** The live Sessions of the registry whose cwd lies in one of `roots`; with `roots` null, every one of them. */
-async function liveSessions(home: string, roots: readonly string[] | null, isAlive: NonNullable<RegistryOptions['isAlive']>): Promise<LiveSession[]> {
+async function liveSessions(home: string, roots: readonly string[] | null, isAlive: NonNullable<RegistryReads['isAlive']>): Promise<LiveSession[]> {
   const dir = join(home, 'sessions')
   // Only <pid>.json: the <pid>.<sha256>.key files next to them are never opened.
   const files = (await listDir(dir)).filter((entry) => entry.isFile && /^\d+\.json$/.test(entry.name))
@@ -874,17 +883,26 @@ const CHANGE_QUIET_MS = 50
 // shortcut: one list 1 s after the folder appears; a chokidar that takes longer than that to start its watch of the folder still misses a file written in the gap until its next write, redo if a first transcript of a new folder goes unreported again.
 const NEW_DIR_RELIST_MS = 1000
 
-export class ClaudeHomeRegistry {
+/** The Project root, its real path when one is given, and its worktrees by `listWorktrees`, absolute and normalised. */
+async function registryRoots(listWorktrees: (root: string) => Promise<string[]>, projectRoot: RegistryRoot): Promise<string[]> {
+  const root = resolve(rootPath(projectRoot))
+  const gitAt = typeof projectRoot === 'string' || projectRoot.gitAt === undefined ? root : resolve(projectRoot.gitAt)
+  const worktrees = await listWorktrees(gitAt)
+  return [...new Set([root, gitAt, ...worktrees.map((path) => resolve(path))])]
+}
+
+/** The Sessions of one Claude Code folder: what ClaudeHomeRegistry reads in each folder of its list. */
+class ClaudeFolderRegistry {
   readonly home: string
-  private readonly listWorktrees: NonNullable<RegistryOptions['listWorktrees']>
-  private readonly isAlive: NonNullable<RegistryOptions['isAlive']>
+  private readonly listWorktrees: NonNullable<RegistryReads['listWorktrees']>
+  private readonly isAlive: NonNullable<RegistryReads['isAlive']>
   private readonly now: () => number
   private readonly historyCache: HistoryCache
   /** The watches that report every change now: the roots each covers the folders of, and since when. */
   private readonly watching = new Set<{ roots: readonly string[]; since: number }>()
 
-  constructor(options: RegistryOptions) {
-    this.home = resolve(options.home)
+  constructor(home: string, options: RegistryReads) {
+    this.home = resolve(home)
     this.listWorktrees = options.listWorktrees ?? registryWorktrees
     this.isAlive = options.isAlive ?? processAlive
     this.now = options.now ?? (() => performance.now())
@@ -905,11 +923,8 @@ export class ClaudeHomeRegistry {
   }
 
   /** The Project root, its real path when one is given, and its worktrees, absolute and normalised. */
-  async roots(projectRoot: RegistryRoot): Promise<string[]> {
-    const root = resolve(rootPath(projectRoot))
-    const gitAt = typeof projectRoot === 'string' || projectRoot.gitAt === undefined ? root : resolve(projectRoot.gitAt)
-    const worktrees = await this.listWorktrees(gitAt)
-    return [...new Set([root, gitAt, ...worktrees.map((path) => resolve(path))])]
+  roots(projectRoot: RegistryRoot): Promise<string[]> {
+    return registryRoots(this.listWorktrees, projectRoot)
   }
 
   /**
@@ -1212,6 +1227,129 @@ export class ClaudeHomeRegistry {
         relooks.clear()
         await closeForGood(watcher)
       },
+    }
+  }
+}
+
+/**
+ * The Sessions of a Project in every Claude Code folder of a list (worfy-polish ticket 234, ADR-0124): one Claude home
+ * (`home`, a test's fixture) or the folders of the Machine (`homes`, src/main/storage/vendor-homes.ts), asked at each
+ * read. Each folder is read as before by a ClaudeFolderRegistry of its own, kept for the app run, so an unchanged
+ * transcript is read once; the answers are put together. With one folder the answer is that folder's, unchanged.
+ */
+export class ClaudeHomeRegistry {
+  private readonly homes: () => Promise<readonly string[]>
+  private readonly reads: RegistryReads
+  private readonly listWorktrees: NonNullable<RegistryReads['listWorktrees']>
+  private readonly folders = new Map<string, ClaudeFolderRegistry>()
+
+  constructor(options: RegistryOptions) {
+    const { home, homes, ...reads } = options
+    this.reads = reads
+    this.listWorktrees = reads.listWorktrees ?? registryWorktrees
+    const one = home === undefined ? null : [home]
+    this.homes = one === null ? (homes as () => Promise<readonly string[]>) : () => Promise.resolve(one)
+  }
+
+  /** The registry of each folder of the list now, in its order. */
+  private async each(): Promise<ClaudeFolderRegistry[]> {
+    return (await this.homes()).map((home) => {
+      const key = resolve(home)
+      let folder = this.folders.get(key)
+      if (folder === undefined) {
+        folder = new ClaudeFolderRegistry(home, { ...this.reads, listWorktrees: this.listWorktrees })
+        this.folders.set(key, folder)
+      }
+      return folder
+    })
+  }
+
+  /** The git worktrees of the Project at `root`, other than the root itself; the lister the registry was given. */
+  worktrees(root: string): Promise<string[]> {
+    return this.listWorktrees(root)
+  }
+
+  /** The Project root, its real path when one is given, and its worktrees, absolute and normalised. */
+  roots(projectRoot: RegistryRoot): Promise<string[]> {
+    return registryRoots(this.listWorktrees, projectRoot)
+  }
+
+  /** Transcript folders of the Project in every folder of the list, the list's order first (ClaudeFolderRegistry.transcriptDirs). */
+  async transcriptDirs(roots: readonly string[]): Promise<{ path: string; match: Exclude<DirMatch, 'none'> }[]> {
+    return (await Promise.all((await this.each()).map((folder) => folder.transcriptDirs(roots)))).flat()
+  }
+
+  /** The folders under projects/ of every folder of the list and the time each last changed (archive.ts, archiveStamps). */
+  async transcriptFolders(): Promise<{ name: string; mtimeMs: number }[]> {
+    return (await Promise.all((await this.each()).map((folder) => folder.transcriptFolders()))).flat()
+  }
+
+  /**
+   * Live Sessions and the history of the Project at `projectRoot` in every folder of the list. A Session whose transcript
+   * lies in two folders (a copy) is listed once, by its newest transcript.
+   */
+  async sessions(projectRoot: RegistryRoot): Promise<ProjectSessions> {
+    const all = await Promise.all((await this.each()).map((folder) => folder.sessions(projectRoot)))
+    if (all.length === 1 && all[0] !== undefined) return all[0]
+    const live = all.flatMap((one) => one.live)
+    const liveIds = new Set(live.map((session) => session.sessionId))
+    const newest = new Map<string, HistorySession>()
+    for (const entry of all.flatMap((one) => one.history)) {
+      const kept = newest.get(entry.sessionId)
+      if (kept === undefined || entry.modifiedAt > kept.modifiedAt) newest.set(entry.sessionId, entry)
+    }
+    const history = [...newest.values()]
+      .map((entry) => ({ ...entry, live: liveIds.has(entry.sessionId) }))
+      .sort((a, b) => b.modifiedAt - a.modifiedAt || a.sessionId.localeCompare(b.sessionId))
+    return { live, history }
+  }
+
+  /** Only the live Sessions of the Project at `projectRoot`, in every folder of the list; the history is not read. */
+  async live(projectRoot: RegistryRoot): Promise<LiveSession[]> {
+    return (await Promise.all((await this.each()).map((folder) => folder.live(projectRoot)))).flat()
+  }
+
+  /** Every live Session of every folder of the list, whatever Project its cwd lies in (src/main/claude-home/pulse.ts). */
+  async liveAll(): Promise<LiveSession[]> {
+    return (await Promise.all((await this.each()).map((folder) => folder.liveAll()))).flat()
+  }
+
+  /** Names, sizes and modification times of the registry files of every folder: equal while none of them changed. */
+  async registryStamp(): Promise<string> {
+    const folders = await this.each()
+    if (folders.length === 1 && folders[0] !== undefined) return folders[0].registryStamp()
+    return (await Promise.all(folders.map(async (folder) => `${folder.home}\n${await folder.registryStamp()}`))).join('\n\n')
+  }
+
+  /** Path of a Session's transcript among the Project's folders, in the first folder of the list that has it, or null. */
+  async transcriptPath(projectRoot: RegistryRoot, sessionId: string): Promise<string | null> {
+    for (const folder of await this.each()) {
+      const path = await folder.transcriptPath(projectRoot, sessionId)
+      if (path !== null) return path
+    }
+    return null
+  }
+
+  /**
+   * Watches the registry and the Project's transcript folders of every folder of the list and reports their changes.
+   */
+  // shortcut: the folders are those of the list when the watch starts; a folder the list gains later (the login shell's
+  // environment captured again with another CLAUDE_CONFIG_DIR) is watched from the next watch, redo when a list can change
+  // while worfy runs without a restart of the windows' watches (the Epic worfy-accounts' Vendor accounts).
+  async watch(projectRoot: RegistryRoot, onChange: (change: ClaudeHomeChange) => void, options: WatchOptions = {}): Promise<ClaudeHomeWatch> {
+    const folders = await this.each()
+    if (folders.length === 1 && folders[0] !== undefined) return folders[0].watch(projectRoot, onChange, options)
+    const started = await Promise.allSettled(folders.map((folder) => folder.watch(projectRoot, onChange, options)))
+    const watches = started.flatMap((one) => (one.status === 'fulfilled' ? [one.value] : []))
+    const failed = started.find((one) => one.status === 'rejected')
+    if (failed !== undefined) {
+      // A watch of one folder that could not start: those that did are closed, and the caller gets its error.
+      await Promise.all(watches.map((one) => one.close()))
+      throw failed.reason
+    }
+    return {
+      ready: Promise.all(watches.map((one) => one.ready)).then(() => undefined),
+      close: async () => void (await Promise.all(watches.map((one) => one.close()))),
     }
   }
 }

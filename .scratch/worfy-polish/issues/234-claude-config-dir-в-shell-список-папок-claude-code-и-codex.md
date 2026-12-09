@@ -1,7 +1,8 @@
 # 234 — worfy не видит Session-ы, когда `CLAUDE_CONFIG_DIR` задан в shell: один модуль отдаёт список папок Claude Code и Codex
 
 Type: bug
-Status: open
+Status: claimed 2026-12-08T21:36Z
+Branch: worfy-polish/234
 Blocked by: —
 Source: [заметка для Orchestrator-а](../../../docs/product/project-accounts/для-orchestrator-а-claude-config-dir.md)
 (тема `project-accounts`); решения владельца 2026-12-08: Q12 («7-12 да» — отдельный Ticket сейчас, не дожидаясь Epic-а
@@ -104,9 +105,91 @@ Source: [заметка для Orchestrator-а](../../../docs/product/project-ac
 
 - [ ] Contract test с fixture-папкой в `CLAUDE_CONFIG_DIR` env агента воспроизводит пункты 1–3 «Что происходит»: красный
       до правки, зелёный после.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/claude-config-dir.test.ts` exit 0 (exit 1 with 4 red before the fix) · mac - · 9b5b7a5f53ccf655676a3826884be02d9b776d10
 - [ ] Один модуль отдаёт список папок Claude Code и Codex; `grep -rn 'claudeHome(' src/main` оставляет только места с
       причиной в «Итог».
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/vendor-homes.test.ts test/unit/vendor-homes-readers.test.ts` exit 0 · mac - · 9b5b7a5f53ccf655676a3826884be02d9b776d10
 - [ ] Contract test: Canvas, поиск и правило Resume видят Session и живой процесс из папки `CLAUDE_CONFIG_DIR`.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/claude-config-dir.test.ts` exit 0 · mac - · 9b5b7a5f53ccf655676a3826884be02d9b776d10
 - [ ] Новый ADR «папки Claude Code и Codex на Machine — список из одного модуля» влит; ADR-0002, 0031, 0035 и 0092 не
       правлены.
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0; `ci-ok` зелёный на head PR.
+
+## Итог
+
+Код — ветка `worfy-polish/234`; решение — [ADR-0124](../../../docs/adr/0124-vendor-folders-one-module.md).
+
+**Модуль.** `src/main/storage/vendor-homes.ts`: `claudeHomes()` — `~/.claude` и `CLAUDE_CONFIG_DIR` env агента
+(`agentEnv()`), `codexHomes()` — `~/.codex` и `CODEX_HOME` env агента, `codexThere()` — есть ли хоть одна папка Codex.
+Путь — строкой env; папка, совпадающая с `~/.claude` (`~/.codex`) в другом написании, входит один раз (сравнение
+resolve-путей без separator-а на конце, на Windows без учёта регистра). При `WORFY_CLAUDE_HOME` список Claude Code —
+только эта папка, Codex — `CODEX_HOME` процесса worfy или `~/.codex`, login shell не спрашивается. Модуль только читает.
+
+**Читатели, переведённые на список.**
+- `ClaudeHomeRegistry` (`src/main/claude-home/registry.ts`) теперь читает каждую папку списка: опция `homes` (или
+  `home` — одна папка, для test-ов). Прежний класс стал внутренним `ClaudeFolderRegistry`; живые Session-ы всех папок
+  складываются, история — без дублей по Session, новее побеждает; `transcriptPath` — первая папка, где файл есть.
+  Registry с `homes: claudeHomes` создают Orchestrator (`app-orchestrators.ts`, три места), правило Resume
+  (`app-node-sessions.ts`), Canvas и поиск (`ipc/claude-home.ts`), Bindings, pulse, Autopilot, Changes, actions,
+  ledger, выход (`quit-grace.ts`), история Claude (`vendors/claude/history.ts`), архив (`index.ts`, `layout/archive.ts`).
+- Gate: `GateReader` ищет transcript в каждой папке (`transcriptHomes`), берёт самый поздний.
+- Flight Recorder (`flight-recorder/transcripts.ts`, `usage/run-reads.ts`), Work track (`work-track/transcripts.ts`,
+  `work-track/service.ts`), ledger и usage (`usage/service.ts`, `usage/ledger-view.ts`, `usage/other-projects.ts`),
+  индекс usage (`usage/transcript-index/*`: по watcher-у на папку, `IndexStart.homes`).
+- Очистка Masking: `pruneMaskingTables` и `HistoryHomes` (`masking/store.ts`) проверяют историю во всех папках Claude
+  Code и Codex.
+- Codex: присутствие для истории, Subagent-ов, Limits, аккаунта, Session-ов на Canvas, ledger-а, Work track и первого
+  запуска — `codexThere()` / `codexHomes()` вместо `existsSync(codexHomeOf())`.
+
+**Где осталась одна папка, и почему** (список держит `test/unit/vendor-homes-readers.test.ts`):
+- `claudeHome()` — найти Harness, его Profile, Gate registry или gh-аккаунт Project-а (ADR-0040): `agent/app-orchestrators.ts`,
+  `agent/session/quiet-signs.ts`, `autopilot/chat-confirm.ts`, `mcp/app-server.ts`, `mcp/canvas-server.ts`,
+  `projects/store.ts`, `vendors/codex/session.ts`, `vendors/codex/mcp.ts`, `workflow/folder.ts` и `ipc/` actions, agent,
+  autopilot-prepare, autopilot, changes, checks, code-stories-setting, eco-mode, first-run, gate-queue, getting-started,
+  integrations, pipeline, plan-preset, pr-inbox, pr-review, pr-search, profile-edit, project-instructions, projects, runs,
+  stories, ticket-path, update, work-track, workflow.
+- `claudeHome()` — ставить или переносить Harness в Claude home, чей `claude` его запускает: `harness/install.ts`,
+  `ipc/harness.ts`, `ipc/harness-migration.ts`.
+- `claudeHome()` — настройки аккаунта Claude Code (settings.json, skills, plugins, MCP-серверы; это Epic
+  `worfy-accounts`): `claude-home/user-model.ts`, `harness/status-line-app.ts`, `vendors/claude/query.ts`.
+- `claudeHome()` — папка индекса-подставки, который не `TranscriptIndex` (test): `usage/transcript-index/protocol.ts`.
+- `codexHomeOf()` — установка Harness для Codex (`ipc/harness.ts`) и `config.toml` аккаунта Codex
+  (`vendors/codex/mcp.ts`).
+
+**Test-ы.** `test/contract/claude-config-dir.test.ts` (fixture-папки во временной папке test-а, `CLAUDE_CONFIG_DIR` и
+`CODEX_HOME` — в env агента через mock `agentEnv`): Orchestrator после рестарта сохраняет id Session, очистка Masking
+оставляет таблицы Session-ов из этих папок, правило Resume видит живой процесс и отказывает, registry и поиск находят
+Session, папки не меняются. До правки 4 test-а красные. `test/unit/vendor-homes.test.ts` — список, написание, env
+агента, дубли, Windows-пути. `test/unit/vendor-homes-readers.test.ts` — guard читателей. Mutant-ы, каждый красный:
+`CLAUDE_CONFIG_DIR` не читается; дубль папки при env, равном `~/.claude`; env процесса worfy вместо env агента;
+registry Orchestrator-а снова на одной `claudeHome()`; Masking проверяет только первую папку.
+
+**Что убрано или заменено.** Читатели больше не берут `codexHomeOf()` и env процесса worfy для поиска истории.
+Сигнатуры `claudePart`, `sessionFiles`, `otherProjectsUsage`, `runFile`, `HistoryHomes`, `readCodexSignIn` принимают
+список папок; опция `codexHome` стала `codexHomes`; `IndexStart.home` заменён на `homes` (старая форма оставлена для
+test-ов); `SessionChanges` следит за папкой `projects` каждой папки списка.
+
+**Раунд 2 (review r1, REJECTED).**
+- Неполный список: пока env агента запасной (login shell не ответил), `homesKnown()` (`src/main/storage/vendor-homes.ts`)
+  отвечает `false`. Очистка Masking тогда не удаляет таблиц и пишет `console.warn` без пути; чтение transcript-а
+  Orchestrator-а (`claudeTranscriptFacts`, `src/main/agent/app-orchestrators.ts`) отказывает, и Orchestrator сохраняет
+  id Session, а не стирает его.
+- Одна папка в разных написаниях: сравнение по realpath, когда папка есть, и без регистра на macOS и Windows; на Windows
+  имя переменной env читается без регистра (`getVar`).
+- Копия папки: Session из двух папок читается один раз, из самого нового файла — Work track (`readClaude`,
+  `sessionFiles`) и проход по другим Project-ам (`otherProjectsUsage`), через `olderCopies`
+  (`src/main/work-track/transcripts.ts`).
+- Индекс usage (`src/main/usage/transcript-index/index.ts`) следит за каждой папкой отдельно: папка без `projects/` не
+  останавливает слежение остальных и перечитывается на каждом вопросе.
+- Test-ы раунда: в `test/contract/claude-config-dir.test.ts` — вторая папка для Work track, Flight Recorder, других
+  Project-ов, индекса; новая копия Session в registry; копия папки; слежение индекса; запасной env. Ещё
+  `test/unit/vendor-homes.test.ts` (регистр, ссылка, имя переменной на Windows), `test/unit/gate-state.test.ts`
+  (вторая папка Gate) и `test/contract/codex-history.test.ts` (вторая папка Codex). До правки красные 9 test-ов.
+  16 mutant-ов раунда красные: каждый «только первая папка» (Work track, Flight Recorder, Gate, другие Project-ы, старт
+  индекса, история Codex), старая копия побеждает в registry, `homesKnown` всегда `true`, имя переменной с регистром,
+  без realpath, регистр на macOS, копии не пропускаются, папка без слежения не перечитывается, отказ одной папки
+  останавливает все слежения, Orchestrator стирает id при неполном списке, Masking чистит при неполном списке.
+
+**Shortcut-ы.** Registry следит за папками списка на момент старта слежения (`shortcut:` в
+`src/main/claude-home/registry.ts`). История Codex читает thread-ы через один app-server env агента; список решает только
+присутствие Codex. Первое чтение списка ждёт снятия env login shell (timeout 10 s).

@@ -18,7 +18,7 @@ import { layoutStore } from '../layout/store'
 import { readProjectSettings } from '../projects/settings'
 import { appSaveSignal } from '../product/save-signal'
 import { projectStore } from '../projects/store'
-import { claudeHome } from '../storage/paths'
+import { claudeHomes } from '../storage/vendor-homes'
 import { appCodexSessions } from '../vendors/codex/sessions-on-canvas'
 import { vendorDriver } from '../vendors/registry'
 import { sharedRegistry, tellLiveSessions } from './app-registry'
@@ -43,7 +43,7 @@ let sources: { claude: ClaudeHomeRegistry; known: Record<VendorId, VendorSession
 /** One registry of the Claude home: an unchanged transcript is read once. */
 function sessionSources(): { claude: ClaudeHomeRegistry; known: Record<VendorId, VendorSessions> } {
   if (sources === null) {
-    const claude = new ClaudeHomeRegistry({ home: claudeHome() })
+    const claude = new ClaudeHomeRegistry({ homes: claudeHomes })
     sources = { claude, known: vendorSessions(claude) }
   }
   return sources

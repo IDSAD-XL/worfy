@@ -41,6 +41,7 @@ import { readProjectSettings } from '../projects/settings'
 import { projectStore } from '../projects/store'
 import { appSettingsStore, autoContinueOn } from '../settings/store'
 import { claudeHome } from '../storage/paths'
+import { claudeHomes, homesKnown } from '../storage/vendor-homes'
 import { harnessHomes, locateHarness, scriptEnv } from '../harness/locate'
 import { harnessScriptEnv } from '../harness/script-env'
 import { restartFile, restartRecordSchema } from '../update/restart'
@@ -95,6 +96,21 @@ function runningEpic(projectId: string): string | null {
 /** What a Node shows before its Session says anything, when the transcript is not read. */
 const NO_FACTS: TranscriptFacts = { model: null, statusBlock: null }
 
+/**
+ * What the transcript of a saved Claude Code session tells, read through `claude`; null when no folder of the list has
+ * it, so the Orchestrator forgets the session (orchestrator.ts). While the list is not complete (homesKnown) a missing
+ * transcript is not read as gone: this rejects, and the Orchestrator keeps the session (worfy-polish ticket 234).
+ */
+export function claudeTranscriptFacts(claude: ClaudeHomeRegistry): (projectRoot: string, sessionId: string) => Promise<TranscriptFacts | null> {
+  return async (projectRoot, sessionId) => {
+    // A caller of this Machine: a saved Session whose cwd is unknown is still found (RegistryRoot).
+    const path = await claude.transcriptPath({ path: projectRoot, local: true }, sessionId)
+    if (path !== null) return readTranscriptFacts(path)
+    if (!(await homesKnown())) throw new Error('the Claude Code folders of the Machine are not all known: the login shell environment was not read')
+    return null
+  }
+}
+
 /** The app's Orchestrators, made on first use. */
 export function sharedOrchestrators(): Orchestrators {
   if (shared === null) {
@@ -104,14 +120,10 @@ export function sharedOrchestrators(): Orchestrators {
       },
       (error: unknown) => console.warn('[orchestrator] could not load Autopilot: no Session gets the Epic of a run', error),
     )
-    const claude = new ClaudeHomeRegistry({ home: claudeHome() })
+    const claude = new ClaudeHomeRegistry({ homes: claudeHomes })
     /** Each Vendor's reader of what a saved session's transcript tells the Node (TranscriptFacts). */
     const transcripts: Record<VendorId, (projectRoot: string, sessionId: string) => Promise<TranscriptFacts | null>> = {
-      claude: async (projectRoot, sessionId) => {
-        // A caller of this Machine: a saved Session whose cwd is unknown is still found (RegistryRoot).
-        const path = await claude.transcriptPath({ path: projectRoot, local: true }, sessionId)
-        return path === null ? null : readTranscriptFacts(path)
-      },
+      claude: claudeTranscriptFacts(claude),
       // shortcut: a Codex thread's transcript is not read; its Node shows no model or status block
       // until its first answer after a start, and a thread that is gone is found by the resume itself
       // (orchestrator.ts, NO_CONVERSATION). Redo when the Node must show them at once: read the tail
@@ -271,7 +283,7 @@ const EXIT_POLL_MS = 250
  * thread —, its previous process, the wait for its exit and its kill. The continuation of a person's Sessions
  * (continueAfterRestart) and of a scheduled run's (src/main/schedules/app.ts, worfy-schedules ticket 16) share them.
  */
-export function restartCheckParts(claude = new ClaudeHomeRegistry({ home: claudeHome() })): RestartCheckDeps {
+export function restartCheckParts(claude = new ClaudeHomeRegistry({ homes: claudeHomes })): RestartCheckDeps {
   return {
     transcript: async (project, record) => {
       const id = record.vendorSessionId
@@ -330,7 +342,7 @@ export function heldMayGo(projectId: string): void {
  * the Session Nodes and the record of live Sessions for the count of continuations.
  */
 export async function continueAfterRestart(): Promise<void> {
-  const claude = new ClaudeHomeRegistry({ home: claudeHome() })
+  const claude = new ClaudeHomeRegistry({ homes: claudeHomes })
   const projects = projectStore()
   /** The Project whose Orchestrator Session `sessionId` is now; undefined for any other Session. */
   const projectOf = (sessionId: string): string | undefined => projects.list().find(({ id }) => sharedOrchestrators().liveSession(id)?.id === sessionId)?.id

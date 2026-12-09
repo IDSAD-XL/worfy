@@ -115,7 +115,7 @@ export interface LedgerTranscripts {
   /** The transcripts of these Sessions of the Project, by Session id; one that is not its is left out (sessionFiles of src/main/work-track/transcripts.ts). */
   sessionFiles(root: string, sessions: readonly string[]): Promise<Record<string, string>>
   /** The transcript of a Session of a Run, where readRunTranscripts of src/main/flight-recorder/transcripts.ts read it. */
-  runFile(root: string, session: string): string
+  runFile(root: string, session: string): string | Promise<string>
 }
 
 /** A Session of a scope's responses, with its transcript; null for one that has none in the Claude home (a Codex Session). */
@@ -250,7 +250,7 @@ export async function ledgerSessions(question: LedgerQuestion, transcripts: Ledg
     return sessions.map((session) => ({ session, transcript: files[session] ?? null }))
   }
   const ofRun = new Set(run.usage.map((record) => record.session))
-  return sessions.map((session) => ({ session, transcript: ofRun.has(session) ? transcripts.runFile(question.root, session) : null }))
+  return Promise.all(sessions.map(async (session) => ({ session, transcript: ofRun.has(session) ? await transcripts.runFile(question.root, session) : null })))
 }
 
 /** The ledger of the question's scope (LedgerService.read). */

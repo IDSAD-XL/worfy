@@ -35,17 +35,16 @@ let shared: Promise<LedgerService> | undefined
 export function sharedLedger(): Promise<LedgerService> {
   shared ??= (async () => {
     const [
-      { existsSync },
       { LedgerService, canvasBindings },
       { sharedAutopilot },
       { projectStore },
       { layoutStore },
       { codexHistory },
-      { codexHomeOf },
+      { claudeHomes, codexThere },
       { SESSION_NODE_KIND },
       { ORCHESTRATOR_KIND },
       { isArchived },
-      { dataRoot, claudeHome },
+      { dataRoot },
       { assistantSessionDir },
       { connectorCheckDir },
       { bindingStore },
@@ -57,13 +56,12 @@ export function sharedLedger(): Promise<LedgerService> {
       { appCodexSessions },
       { appTranscriptIndex },
     ] = await Promise.all([
-      import('node:fs'),
       import('../usage/service'),
       import('./autopilot'),
       import('../projects/store'),
       import('../layout/store'),
       import('../vendors/codex/history'),
-      import('../vendors/codex/account'),
+      import('../storage/vendor-homes'),
       import('../../shared/ipc/sessions'),
       import('../../shared/ipc/orchestrator'),
       import('../../shared/layout/types'),
@@ -81,7 +79,7 @@ export function sharedLedger(): Promise<LedgerService> {
     ])
     // This Machine's own call (RegistryRoot), as the archiver's Bindings (src/main/index.ts, installAutoArchive).
     const local = (path: string) => ({ path, local: true })
-    const registry = new ClaudeHomeRegistry({ home: claudeHome() })
+    const registry = new ClaudeHomeRegistry({ homes: claudeHomes })
     // The signals are read in the worker thread of the transcript index (worfy-perf ticket 04).
     const reader = new BindingSignalReader({ index: appTranscriptIndex() })
     const codexBinding = appCodexBindingSignals(appCodexSessions((root) => registry.roots(local(root))))
@@ -116,7 +114,7 @@ export function sharedLedger(): Promise<LedgerService> {
         return state.status !== 'stopped' && state.epic === epic
       },
       exclude: [assistantSessionDir(dataRoot()), connectorCheckDir(dataRoot())],
-      codex: () => (existsSync(codexHomeOf()) ? codexHistory : null),
+      codex: async () => ((await codexThere()) ? codexHistory : null),
     })
   })()
   // A failed start is not kept: the next call tries again.

@@ -79,9 +79,8 @@ async function harnessProject(root: string): Promise<string | null> {
  */
 export function sharedWorkTrack(): Promise<WorkTrackService> {
   shared ??= (async () => {
-    const [{ app }, { existsSync }, { WorkTrackService }, { sharedAutopilot }, { sharedPrTracker }, { projectStore }, { layoutStore }, { harnessHomes }, { claudeHome }, { codexHistory }, { codexHomeOf }, { SESSION_NODE_KIND }, { ORCHESTRATOR_KIND }, { isArchived }, { appTranscriptIndex }, signals] = await Promise.all([
+    const [{ app }, { WorkTrackService }, { sharedAutopilot }, { sharedPrTracker }, { projectStore }, { layoutStore }, { harnessHomes }, { claudeHome }, { codexHistory }, { codexThere }, { SESSION_NODE_KIND }, { ORCHESTRATOR_KIND }, { isArchived }, { appTranscriptIndex }, signals] = await Promise.all([
       import('electron'),
-      import('node:fs'),
       import('../work-track/service'),
       import('./autopilot'),
       import('./checks'),
@@ -90,7 +89,7 @@ export function sharedWorkTrack(): Promise<WorkTrackService> {
       import('../harness/locate'),
       import('../storage/paths'),
       import('../vendors/codex/history'),
-      import('../vendors/codex/account'),
+      import('../storage/vendor-homes'),
       import('../../shared/ipc/sessions'),
       import('../../shared/ipc/orchestrator'),
       import('../../shared/layout/types'),
@@ -118,7 +117,7 @@ export function sharedWorkTrack(): Promise<WorkTrackService> {
         const state = sharedAutopilot().state(projectId)
         return state.status !== 'stopped' && state.epic === epic
       },
-      codex: () => (existsSync(codexHomeOf()) ? codexHistory : null),
+      codex: async () => ((await codexThere()) ? codexHistory : null),
       signals,
     })
     // The followed periods, their signals and timers go with the app.

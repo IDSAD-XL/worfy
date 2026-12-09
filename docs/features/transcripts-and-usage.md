@@ -116,9 +116,20 @@ and a cursor. Later reads continue from the cursor, and "Load earlier" reads bac
 
 ### Behaviour
 
-Claude home is Claude Code's own folder, `~/.claude`. worfy reads it and writes nothing there from this Feature; the one
-transcript worfy makes is the copy of "Fork from here" ([Sessions](sessions.md)). It gives worfy three
-things for a Project: the live Sessions, the past Sessions and their transcripts.
+Claude home is Claude Code's own folder, `~/.claude`, and the folder `CLAUDE_CONFIG_DIR` names when the environment of the
+login shell sets it: the Sessions worfy starts get that environment, and a second Claude Code account kept through the
+shell writes its transcripts and live Sessions there. worfy reads each folder of that list and writes nothing there from
+this Feature; the one transcript worfy makes is the copy of "Fork from here" ([Sessions](sessions.md)). It gives worfy
+three things for a Project: the live Sessions, the past Sessions and their transcripts, from every folder at once. The
+same list serves the search, the rule of Resume, the Orchestrator's saved Session, the Masking's prune, Work track, the
+Flight Recorder and the Limits ledger.
+
+The folder is spelled as the environment gives it; one that names `~/.claude` itself is listed once — through a link, or
+in another letter case on macOS and Windows. A Session whose transcript lies in two folders (one copied into the other)
+is read once, from its newest file. When the login shell did not answer and the Sessions got the minimal environment,
+the list may miss a folder: then the Masking deletes no table and the Orchestrator keeps its saved Session rather than
+take a missing transcript for gone. A test or e2e run sets `WORFY_CLAUDE_HOME`: then that folder alone is read, and the
+shell's folder never reaches a test.
 
 **A live Session** is an entry in Claude Code's registry of Sessions whose process runs and whose start time matches, so a reused
 process id does not count. Its status is idle, busy or unknown. A Session started outside worfy gets a read-only Node when it starts, placed
@@ -178,6 +189,7 @@ of one.
 | Live and past Sessions, watching, process checks | `src/main/claude-home/registry.ts` |
 | The kept lists of worktrees; the one poll of the registry folder | `src/main/claude-home/worktree-lists.ts`, `src/main/claude-home/registry-poll.ts` |
 | The user's model and effort | `src/main/claude-home/user-model.ts` |
+| The list of Claude Code and Codex folders of the Machine (ADR-0124) | `src/main/storage/vendor-homes.ts` |
 | The folder's path, `WORFY_CLAUDE_HOME` in tests | `src/main/storage/paths.ts` |
 | Handlers and subscriptions, one watcher per client and Project | `src/main/ipc/claude-home.ts` |
 | Channels | `src/shared/ipc/claude-home.ts` |
@@ -191,7 +203,8 @@ also passes the live Sessions to `liveSessionListeners`, which is how `src/main/
 **Main tests.** `test/contract/claude-home-registry.test.ts`, `test/contract/claude-home-registry-missed-event.test.ts`,
 `test/contract/claude-home-registry-processes.test.ts`, `test/contract/claude-home-registry-watch-cost.test.ts`,
 `test/contract/claude-home-isolation.test.ts`, `test/contract/claude-home-process-starts.test.ts`,
-`test/contract/claude-home-link-root.test.ts`, `test/contract/claude-home-search.test.ts`.
+`test/contract/claude-home-link-root.test.ts`, `test/contract/claude-home-search.test.ts`, `test/contract/claude-config-dir.test.ts`,
+`test/unit/vendor-homes.test.ts`, `test/unit/vendor-homes-readers.test.ts`.
 
 ## Memory
 

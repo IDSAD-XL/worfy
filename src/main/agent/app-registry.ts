@@ -23,8 +23,8 @@ import { exposeBrowserToolsToFakeAgent } from '../mcp/browser-server'
 import { projectForCwd } from '../mcp/canvas-server'
 import { projectMaskingSettings, writeProjectWords } from '../projects/settings'
 import { projectStore } from '../projects/store'
-import { claudeHome, dataRoot } from '../storage/paths'
-import { codexHomeOf } from '../vendors/codex/account'
+import { dataRoot } from '../storage/paths'
+import { claudeHomes, codexHomes, homesKnown } from '../storage/vendor-homes'
 import { vendorDriver } from '../vendors/registry'
 import { makeGuardLogFolder } from './guard-log'
 import { LiveSessions } from './live-sessions'
@@ -94,13 +94,22 @@ export function appSessionMasking(): SessionMasking {
 
 /**
  * Drops the Masking tables of Sessions whose history is gone (worfy-prompt-privacy ticket 04, advisor's decision 2):
- * once, as the registry is made. Never throws: a prune that fails keeps every table till the next start.
+ * once, as the registry is made. The history is looked for in every Claude Code and Codex folder of the Machine
+ * (src/main/storage/vendor-homes.ts, worfy-polish ticket 234), so a Session of CLAUDE_CONFIG_DIR keeps its table.
+ * Never throws: a prune that fails keeps every table till the next start.
  */
-export function pruneMaskingTables(store: Pick<MaskingStore, 'pruneWithoutHistory'>, homes: HistoryHomes = { claudeHome: claudeHome(), codexHome: codexHomeOf() }): Promise<void> {
-  return store.pruneWithoutHistory((session) => sessionHistoryLeft(session, homes)).then(
-    () => undefined,
-    (error: unknown) => console.warn('[masking] could not prune the tables of Sessions without history', error),
-  )
+export async function pruneMaskingTables(store: Pick<MaskingStore, 'pruneWithoutHistory'>, homes?: HistoryHomes): Promise<void> {
+  try {
+    if (homes === undefined && !(await homesKnown())) {
+      // A table deleted is not made again: with the folders not all known, a Session's history may lie in one left out.
+      console.warn('[masking] no table pruned: the login shell environment was not read, so the Claude Code and Codex folders are not all known')
+      return
+    }
+    const folders = homes ?? { claudeHomes: await claudeHomes(), codexHomes: await codexHomes() }
+    await store.pruneWithoutHistory((session) => sessionHistoryLeft(session, folders))
+  } catch (error) {
+    console.warn('[masking] could not prune the tables of Sessions without history', error)
+  }
 }
 
 let appRegistry: SessionRegistry | null = null

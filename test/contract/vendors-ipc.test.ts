@@ -206,7 +206,7 @@ describe('over the Codex account part on the fake app-server', () => {
     const start = codexAskStarter({ runtime: RUNTIME, appPath: REPO, cwd: root, clientVersion: '9.9.9', env: { ...process.env, WORFY_CODEX_SCRIPT: script }, spawnProcess, log: () => undefined })
     const codex = codexAccountPart({
       start,
-      codexHome: () => codexHome,
+      codexHomes: async () => [codexHome],
       openUrl: (url) => {
         opened.push(url)
         return Promise.resolve()

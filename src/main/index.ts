@@ -65,7 +65,8 @@ import { startWindowsBackground } from './schedules/tray'
 import { registerAppSchemes } from './schemes'
 import { appSettingsStore } from './settings/store'
 import { checkDataFolder, inStep, reportStartupFailure } from './startup-failure'
-import { claudeHome, dataRoot, diagnosticsDir, setBuildKind } from './storage/paths'
+import { dataRoot, diagnosticsDir, setBuildKind } from './storage/paths'
+import { claudeHomes } from './storage/vendor-homes'
 import { updateGitHub } from './update/github'
 import { installHarnessAfterUpdate } from './update/harness-after-update'
 import { HarnessLagChecks } from './update/harness-lag'
@@ -441,7 +442,7 @@ const ARCHIVE_WORKFLOW_SUBSCRIBER = 'auto-archive'
  * stops it.
  */
 function installAutoArchive(): () => void {
-  const registry = archiveRegistry({ home: claudeHome() })
+  const registry = archiveRegistry({ homes: claudeHomes })
   // The signals are read in the worker thread of the transcript index, as bindings.signals reads them (worfy-perf ticket 04).
   const reader = new BindingSignalReader({ index: appAgentIndex })
   // This Machine's own call (RegistryRoot): it sees what a window of the Project sees.

@@ -126,7 +126,7 @@ describe('the live counts of a Codex turn (thread/tokenUsage/updated)', () => {
 describe('the token counts of a past Codex Session (account/usage/read)', () => {
   it('asks for the thread and sums its groups per model and for the thread; a null count is unknown, the credits go nowhere', async () => {
     const at = fake('usage-read')
-    const history = codexHistoryPart({ start: at.start, codexHome: () => at.codexHome })
+    const history = codexHistoryPart({ start: at.start, codexHomes: async () => [at.codexHome] })
     expect(history.usage).toBeTypeOf('function')
     const result = await history.usage?.('thr_worfy_1')
     expect(at.sent().filter((message) => message.method === 'account/usage/read').map((message) => message.params)).toEqual([{ threadId: 'thr_worfy_1' }])
@@ -146,21 +146,21 @@ describe('the token counts of a past Codex Session (account/usage/read)', () => 
 
   it('a thread Codex gives no usage for has none (null), not zero', async () => {
     const at = fake('usage-read-no-thread')
-    const history = codexHistoryPart({ start: at.start, codexHome: () => at.codexHome })
+    const history = codexHistoryPart({ start: at.start, codexHomes: async () => [at.codexHome] })
     await expect(history.usage?.('thr_worfy_1')).resolves.toBeNull()
     await exited(at.started[0] as ChildProcess)
   })
 
   it('a Codex with no home folder has no thread, and nothing is started', async () => {
     const at = fake('usage-read')
-    const history = codexHistoryPart({ start: at.start, codexHome: () => join(at.codexHome, 'missing') })
+    const history = codexHistoryPart({ start: at.start, codexHomes: async () => [join(at.codexHome, 'missing')] })
     await expect(history.usage?.('thr_worfy_1')).rejects.toThrow(/no home folder/)
     expect(at.started).toEqual([])
   })
 
   it('writes nothing into the Codex home', async () => {
     const at = fake('usage-read')
-    const history = codexHistoryPart({ start: at.start, codexHome: () => at.codexHome })
+    const history = codexHistoryPart({ start: at.start, codexHomes: async () => [at.codexHome] })
     await history.usage?.('thr_worfy_1')
     expect(readdirSync(at.codexHome)).toEqual([])
   })

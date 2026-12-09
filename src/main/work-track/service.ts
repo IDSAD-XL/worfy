@@ -76,7 +76,7 @@ export interface WorkTrackOptions {
   /** Whether Autopilot works on this Epic of the Project now (running or waiting, not stopped). */
   running: (projectId: string, epic: string) => boolean
   /** The history part of the Codex driver; null or absent — no Codex threads are read. */
-  codex?: () => HistoryPart | null
+  codex?: () => HistoryPart | null | Promise<HistoryPart | null>
   /** Runs git in a folder (`remote get-url origin`); gitRunner by default. */
   git?: GitRunner
   /** The git program of the Ticket status reader; `git` on the PATH by default. */
@@ -501,7 +501,7 @@ export class WorkTrackService {
       { root, period, now, canvas },
       {
         env: this.env,
-        codex: this.options.codex?.() ?? null,
+        codex: (await this.options.codex?.()) ?? null,
         ...(this.options.platform ? { platform: this.options.platform } : {}),
         ...(this.options.transcriptCache ? { cache: this.options.transcriptCache } : {}),
         // Work track shows no responses: the worker sends the facts without them.
