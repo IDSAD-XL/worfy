@@ -253,3 +253,14 @@ ADR-0124.
    - Ответ: одну запись истории — самую новую по времени изменения; живая отметка ставится, если Session жива в любой
      папке.
    - Строки: `src/main/claude-home/registry.ts:1298`, `src/main/claude-home/registry.ts:1302`
+
+## 11. Что нашёл review и что осталось
+
+> VERIFIED
+>
+> Rebase only. PR #2809 (worfy-polish 234) rebased onto main dfd4c25af after #2807 merged; new head 19df915be.
+> git range-diff against the r3 head 054af7369: the one change is the import line of src/main/vendors/codex/account.ts, which now takes both main's `SignInIdentity` type and this PR's `codexHomes` import. No other line differs. The verdicts of rounds 1–3 stand.
+> Implementer checks after the rebase: pnpm typecheck 0; 56 unit and contract test files 0; pnpm lint 0; story-check 0.
+>
+> Review depth: high — rebase check by the orchestrator
+> Review tokens: not measured
