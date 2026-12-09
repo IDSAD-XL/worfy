@@ -22,8 +22,12 @@ menu of an Epic, and **Open Run** of the Span panel below.
 **Esc** goes back to where the Runs view was opened, as it does from Run history, unless the Span panel, another dialog, a menu or a text
 field takes it. Choosing another Project in the sidebar goes back to the Canvas too.
 
-The view reads the Work track each time it opens and each time the period changes. It does not follow the work while
-it is open: the switch, the View button or another period reads it anew.
+The view reads the Work track each time it opens and each time the period changes. A Day or a Week that holds now is
+live while the view is on screen: main follows it and sends each change, so the lanes grow up to the "now" line and a
+new Session or Subagent gets its lane by itself. An update keeps the unfolded Sessions, the density, the open Span
+panel and the scroll of the lanes. Between updates "now" moves on every 15 seconds and the work that goes on grows to
+it. The whole period always fits the width of the lanes, so the "now" line stays in view. A Month and a past period are
+read once; the switch, the View button or another period reads them anew. Leaving the view stops the following.
 
 #### The controls
 
@@ -41,7 +45,8 @@ One row, left to right:
 
 Main answers at once with what the quick sources gave. While the transcripts and GitHub are still read, a line in
 the row says `Reading transcripts, GitHub…`, and the view fills in when they come. If the whole read fails, a notice
-says "The Work track could not be read: <reason>" with **Retry**.
+says "The Work track could not be read: <reason>" with **Retry**. If a followed Day or Week cannot be read again for
+its slow sources, the line goes and each of them is a gap "Work track could not read again: <reason>".
 
 #### The summary
 
@@ -112,7 +117,13 @@ colour it shows, the latest of those.
    not work: it counts in no hours and is on no Epic lane.
 2. A lane per Session, in the order of its first work in the period: its turns. A Session with Subagents has `▸` and
    the number of its Subagents, and draws them as a thin strip under its turns. `▸` unfolds them: a lane per Subagent
-   name, and a Subagent that started Subagents has their lanes under its own.
+   name, and a Subagent that started Subagents has their lanes under its own. The time the Session waited for your
+   answer, to a permission request or a question, is hatched over its turns; an error is a thin line in the problem
+   colour: the agent's process stopped with one, or a part of a turn ended with one (not one you interrupted). Both come
+   from worfy's journal of the Session's states, carry no text on the lane and name themselves in the tooltip with fixed
+   words, `Waits for you · permission` or `Turn ended with an error`, and their times. A wait not answered yet grows
+   up to now. They are not work: no hours and no Epic lane. A Session of the Canvas with no transcript yet, such as one
+   waiting on its first call, gets its lane by its Node's title when it has a wait or an error in the period.
 3. **Gate runs**: each gate run of the Project's worktrees.
 
 **by Epic**: a lane per Epic with its hours, longest first, `—` last, holding the Waves, turns and Subagents of that
@@ -123,7 +134,7 @@ Session with no Node on the Canvas: its Node was removed, or it never had one. A
 
 Bars of one lane that overlap go side by side, up to four lines; more share the last one. The colours tell Session
 turns, implementers, verifiers, other Subagents, runs and Waves, and gate runs apart; a bar whose outcome is `failed`
-or `rejected` is underlined in the problem colour. The legend at the bottom names them and says "All Sessions of this
+or `rejected` is underlined in the problem colour. The legend at the bottom names them, with `waits for you` and `error`, and says "All Sessions of this
 Machine, hidden and archived too · titles only · times are local". A bar's tooltip has its name, its start and end as
 the source has them (not cut to the period), its duration, its outcome when it is not `ok`, `going on` for work with no
 end yet, its Epic and Ticket, and its PR.
@@ -152,6 +163,7 @@ hatched stretch wider than 110 pixels also carries the label `no data · <source
 | Run journals, Wave markers | Autopilot Runs | The source could not be read. |
 | GitHub | the row of CI runs | "GitHub did not answer: <reason>", from the part it did not read to the end of the period. |
 | git log of the Ticket files | the row of Ticket status changes | "git did not answer: <reason>". |
+| journals of Session states | no lane: only the count of the summary | "The journals of Session states could not be read: <reason>". A Session with no journal has no waits and no errors, and no gap. |
 
 A Session whose own transcript is gone still has its lane, hatched. Every gap counts in **no-data gaps** of the summary.
 A Month has no rows of marks, so a GitHub or git gap shows there only in that count. A failed source never empties the
@@ -184,7 +196,8 @@ chosen bar is not highlighted, and the panel opens only with the pointer.
 #### What is not in it
 
 - **Only names.** A Session's name, a Subagent's name and description, the Epic, the Ticket, the PR number and title,
-  the name of a CI workflow and of a gate run. The text of prompts, answers and reports never reaches the view.
+  the name of a CI workflow and of a gate run. The text of prompts, answers and reports never reaches the view. A wait
+  or an error of a Session is named by worfy's own words; the request, its tool and the error's text stay out.
 - **Only this Machine.** The work of a Linked machine shows only as its PRs merged on GitHub.
 - **Terminal and Terminal AI.** A shell keeps no transcript, and Terminal AI asks Claude Code to keep none.
 
@@ -217,6 +230,7 @@ its kept parse takes the new lines; one replaced, cut shorter or written anew in
 | GitHub | PRs merged and CI runs. | Not cleaned. |
 | Gate logs | Each gate run: time, outcome, worktree. | The record of a run (`timings.json`) for 31 days. |
 | The git log of the Ticket files | Each change of a Ticket's `Status:`. | Not cleaned. |
+| worfy's journals of Session states (`<WORFY_DATA_DIR>/session-states/`) | The waits of a Session for a person's answer and its errors, for each Session the period's work names or the Canvas holds. | 35 days after the last write ([Storage and diagnostics](storage-and-diagnostics.md)). |
 
 **Which work is the Project's.** A transcript is the Project's when the first folder its records name lies in the
 Project's root, a worktree under it included; files last written before the period are not opened. A gate run is the
@@ -250,7 +264,8 @@ is not read.
 **Following a period.** Main can follow a Day or a Week that holds now for a window, as Run history follows a live
 run. `workTrack.watch` answers as `workTrack.read` does without waiting, and sends the slow sources as soon as they are
 in. After that main computes the period again only when a source signals: the transcript index heard of a changed file,
-worfy wrote a line to a run journal of the Project, or GitHub's minute passed. However many signals come, it computes at
+worfy wrote a line to a run journal of the Project, worfy's journal of Session states wrote a wait begun or ended, a
+change of state or a result of any Session (the signal comes once the line is in the file), or GitHub's minute passed. However many signals come, it computes at
 most once in 5 seconds, and it sends the result as `workTrack.changed` only when the facts, the Sessions, the gaps or
 the slow sources still being read differ from what it sent before. A gap that runs up to now, such as the Codex archived
 threads or a source that failed, does not count as changed because its end moved with the clock. A change of a Ticket
@@ -258,7 +273,14 @@ file, as the workflow model's watch sees it, has the Ticket status read from git
 computation before that keeps the status as last read. A Month and a past period are answered and not followed; a Day
 or a Week that ends while followed is let go at its next signal. A window follows one period of a Project:
 watching another period, `workTrack.unwatch` or the window closing ends it, and the last window to leave stops the
-signals and the timers. The view does not ask for this yet: it reads when it opens and when the period changes.
+signals and the timers. The view asks with `workTrack.watch` each time it reads, takes `workTrack.changed` for the
+Project and the period on screen only, and asks `workTrack.unwatch` when it leaves the screen.
+
+**Waits and errors of a Session.** Each computation reads the journal of states of every Session the period's work
+names, the transcripts know or the Canvas holds, through the journal's own reader. A wait runs from its start to the end
+of the same request; one with no end ends where the Session started again, went idle, closed or failed, or a part of
+its turn ended. With none of these it goes on while the app runs the Session, and ends at the journal's last line when
+it does not (worfy or the Machine went down during the wait). An error is the moment of a state `error` or of a result marked as an error and not interrupted.
 
 **Ticket status changes.** Two `git log -p` reads over `.scratch/*/issues/*.md`: the main branch from the start of the
 period, and the remote branches not in it with 14 days more before the start. A change is the `Status:` line in the
@@ -271,10 +293,10 @@ first 15 lines of a file going to another state. Its time comes from the value w
 | Path | What it holds |
 |---|---|
 | `src/shared/work-track/facts.ts` | The contract between the readers and the model: the kinds of fact, the sources and their names on screen, a Session, a gap, the period. |
-| `src/shared/work-track/lanes.ts` | The spans of the period, the lanes `by Session` and `by Epic`, the work on no lane, the rows of CI runs and status changes with their gaps. Pure. |
+| `src/shared/work-track/lanes.ts` | The spans of the period, the lanes `by Session` and `by Epic`, a Session's waits and errors, the work on no lane, the rows of CI runs and status changes with their gaps. Pure. |
 | `src/shared/work-track/summary.ts` | The summary: hours, hours by Epic, PRs merged, runs, gaps, and each day's hours and merges. Pure. |
 | `src/shared/work-track/status-value.ts` | The parse of a `Status:` value: the state and its time. Pure. |
-| `src/main/work-track/service.ts` | The service: every source of a period, the slow ones in the background, the summary; following a Day or a Week that holds now. Writes nothing. |
+| `src/main/work-track/service.ts` | The service: every source of a period, the slow ones in the background, the summary; the waits and errors from the journals of Session states; following a Day or a Week that holds now. Writes nothing. |
 | `src/main/work-track/transcripts.ts` | The transcripts of every Session of the Project, cut to names as each line is read, and the Codex threads. |
 | `src/main/work-track/github.ts` | The PRs merged and the CI runs of a period through `gh`. |
 | `src/main/work-track/harness-state.ts` | The gate runs and the Wave markers in the Harness home. |
@@ -287,15 +309,18 @@ first 15 lines of a file going to another state. Its time comes from the value w
 | `src/renderer/work-track/SummaryRow.tsx` | The summary row, with Limits by Epic and the period's total. |
 | `src/renderer/work-track/LimitsPanel.tsx` | Where the Limits went in the period: the tabs, and how shares and tokens are written. |
 | `src/renderer/work-track/SpanPanel.tsx` | The Span panel, its buttons and the Limits of its work. |
-| `src/renderer/work-track/store.ts` | The state of the view, the periods and the reads, the ledger of the period (`ledger.read`) too. |
+| `src/renderer/work-track/store.ts` | The state of the view, the periods and the reads, the following of a live period and its updates, the ledger of the period (`ledger.read`) too. |
 | `src/renderer/work-track/work-track.css` | The styles, over the tokens of `src/renderer/theme/tokens.css`. |
 
 #### Data flow
 
-1. The view asks `workTrack.read` with the Project and the period.
+1. The view asks `workTrack.watch` with the Project and the period.
 2. The service reads the journals, the Wave markers, the gate logs and git, starts the transcripts and GitHub in the
-   background, and answers with the facts, the Sessions, the gaps, the summary and `loading`.
-3. With `loading` not empty, the view asks again with `wait` and shows the answer once every source is in.
+   background, and answers with the facts, the Sessions, the gaps, the summary, `loading` and whether it follows the
+   period (`live`). With the transcripts in, it reads the journals of Session states of the period's Sessions.
+3. A followed period gets the slow sources and every later change as `workTrack.changed`; if their read fails, the
+   view without them, with a gap for each. Otherwise, with `loading`
+   not empty, the view asks `workTrack.read` again with `wait` and shows the answer once every source is in.
 4. The view builds the lanes itself from the answer with `lanesBySession` or `lanesByEpic`, and the rows of marks with
    `markRows`: which Sessions are unfolded is the view's state, so switching the lanes or unfolding a Session reads
    nothing.
@@ -317,13 +342,13 @@ is a stand-in named by `WORFY_GH` (`test/fixtures/work-track/gh/gh-work-track.mj
 
 | Test | Covers |
 |---|---|
-| `test/unit/work-track-lanes.test.ts`, `test/unit/work-track-summary.test.ts` | The lanes, the Epic up the chain, the gaps, the rows of CI runs and status changes; hours without double counting, merges, days. |
+| `test/unit/work-track-lanes.test.ts`, `test/unit/work-track-summary.test.ts` | The lanes, the Epic up the chain, the gaps, the rows of CI runs and status changes, a Session's waits and errors and the lanes as before without them; hours without double counting, merges, days. |
 | `test/unit/work-track-status-value.test.ts` | The forms of a `Status:` value. |
 | `test/contract/work-track-transcripts.test.ts` | The transcripts of every Session, names only, the cleanup gap, Codex. |
 | `test/contract/work-track-github.test.ts` | The weekly and daily reads, the answer kept for a minute, the stop on the first failure. |
 | `test/contract/work-track-ticket-status.test.ts` | The status changes of a branch squashed into the main branch and of the main branch alone, their times. |
-| `test/contract/work-track-service.test.ts` | Every source together, a Wave sent by hand, the gate gap, GitHub not answering, and that nothing is written. Following a period with fake timers: at most once in 5 seconds, nothing sent without a change, GitHub once a minute, the Ticket status at most once a minute, no Month and no past period, the end of following; the channels over the link. |
-| `test/unit/work-track-view.test.tsx` | The switch of the Runs view, the periods and `‹ ›`, the lanes, the marks of CI runs and status changes, the gaps, the Month, the slow sources, Retry. |
+| `test/contract/work-track-service.test.ts` | Every source together, a Wave sent by hand, the gate gap, GitHub not answering, and that nothing is written. Following a period with fake timers: at most once in 5 seconds, nothing sent without a change, GitHub once a minute, the Ticket status at most once a minute, no Month and no past period, the end of following, a write to a journal of Session states as a signal, slow sources that cannot be read again sent as gaps; the channels over the link. The waits and errors from the journals, with no text of the requests, a wait with no end ended by a new start of the Session or, for a Session the app runs no more, at the journal's last line, and a Session of the Canvas named by its Node. |
+| `test/unit/work-track-view.test.tsx` | The switch of the Runs view, the periods and `‹ ›`, the lanes, the marks of CI runs and status changes, the gaps, the Month, the slow sources, Retry. The live period: an update keeps the unfolded Sessions and the scroll, moves "now" and adds a new Session; no update of another period; the waits hatched and errors marked with no text; the following ended when the view goes; the open work growing between updates. |
 | `test/unit/work-track-panel.test.tsx` | The summary and the Span panel with its buttons and Esc, for a CI run and a status change too; Limits by Epic, the total's disclosure sign and `aria-expanded`, the period's panel with its tabs, the Span's tokens and share, and both without an estimate. |
 | `test/unit/palette-commands.test.tsx` | **Open Run history** shows Run history after Work track was chosen. |
-| `test/e2e/work-track.spec.ts` | The built app: the Week, a Day, the Month, the summary, Open Run into Run history, a CI run's mark into its panel, the GitHub and git gaps, the palette's Open Run history after Work track, and Limits by Epic with its panel from fixture transcripts and `limits.json`. |
+| `test/e2e/work-track.spec.ts` | The built app: the Week, a Day, the Month, the summary, Open Run into Run history, a CI run's mark into its panel, the GitHub and git gaps, the palette's Open Run history after Work track, and Limits by Epic with its panel from fixture transcripts and `limits.json`. The live Day: a Session on the fake agent waiting for permission gets its lane with the wait hatched, and the hatch grows. |

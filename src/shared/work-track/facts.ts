@@ -10,15 +10,15 @@ type Iso = string
 // ── the vocabulary ───────────────────────────────────────────────────────────
 
 /** The kinds of fact, a fixed set (the spec's Model section). */
-export const WORK_FACT_KINDS = ['run', 'wave', 'turn', 'subagent', 'pr', 'ci', 'gate', 'ticket-status', 'wait'] as const
+export const WORK_FACT_KINDS = ['run', 'wave', 'turn', 'subagent', 'pr', 'ci', 'gate', 'ticket-status', 'wait', 'error'] as const
 export type WorkFactKind = (typeof WORK_FACT_KINDS)[number]
 
 /**
  * The sources a fact or a gap comes from, in the order the summary lists the gaps: the Run journals,
  * the Wave markers (`decisions.tsv` of epic-wave), the Claude Code transcripts, the Codex history,
- * GitHub, the gate logs (`timings.json`), the git log of the Ticket files.
+ * GitHub, the gate logs (`timings.json`), the git log of the Ticket files, worfy's journals of Session states.
  */
-export const WORK_SOURCES = ['journal', 'wave-marker', 'transcript', 'codex', 'github', 'gate-log', 'git'] as const
+export const WORK_SOURCES = ['journal', 'wave-marker', 'transcript', 'codex', 'github', 'gate-log', 'git', 'session-state'] as const
 export type WorkSource = (typeof WORK_SOURCES)[number]
 
 /** The name of each source on the screen: the «Source: …» line and the «no data» hint. */
@@ -30,6 +30,7 @@ export const WORK_SOURCE_LABELS: Readonly<Record<WorkSource, string>> = {
   github: 'GitHub',
   'gate-log': 'gate logs (timings.json)',
   git: 'git log of the Ticket files',
+  'session-state': 'journals of Session states',
 }
 
 /** The lengths of a period (owner decision 8): Week by default. */
@@ -49,9 +50,12 @@ export type PeriodKind = (typeof PERIOD_KINDS)[number]
 // | `gate`          | gate logs (08)                              | a gate run                            |
 // | `ticket-status` | git log of the Ticket files (07)            | the change, `start` = `end`           |
 // | `wait`          | Run journals (worfy-continuity 09)          | a Wait `restart` of a continued Run   |
+// | `wait`          | journals of Session states (agent-turn 10)  | a Session waits for a person's answer |
+// | `error`         | journals of Session states (agent-turn 10)  | a Session's error, `start` = `end`    |
 //
 // Only names reach the facts (owner decision 7): the name of a Session, the name and description of a
-// Subagent, the Epic, the Ticket, the PR number; never the text of a turn.
+// Subagent, the Epic, the Ticket, the PR number; never the text of a turn. A fact of a journal of Session states
+// is titled by worfy's own fixed words (`Waits for you · permission`), never by the request or the error.
 
 /** One fact of a source: a stretch of work, or a moment (`start` = `end`). */
 export interface WorkFact {
