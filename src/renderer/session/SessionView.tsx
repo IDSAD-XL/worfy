@@ -4,7 +4,7 @@ import { sideQuestionIn } from '../../shared/agent/side-question'
 import { chatCommandToast } from '../../shared/autopilot/chat-command'
 import { ORCHESTRATOR_KIND, readOrchestratorData } from '../../shared/ipc/orchestrator'
 import { isVendorId, UNNAMED_VENDOR, vendorLabel } from '../../shared/vendors/vendor'
-import { useSessionMode } from '../agent-turn/session-mode'
+import { turnBack, useSessionMode } from '../agent-turn/session-mode'
 import { SequenceView } from '../agent-turn/SequenceView'
 import { ViewSwitch } from '../agent-turn/ViewSwitch'
 import { limitsWords, refreshLimits, useSessionLimits } from '../canvas/badges/limits-share'
@@ -28,7 +28,7 @@ import { dropRefusal, useChatDrop } from './chat-drop'
 import { draftKey, readDraft } from './drafts'
 import { MessageInput, type MessageInputHandle, type OutgoingMessage } from './MessageInput'
 import { MoveToBackgroundContext, useMoveToBackground } from './move-to-background'
-import { useOpenedSession } from './navigation'
+import { useOpenedSession, type OpenedTurn } from './navigation'
 import { useWaitingRequests } from './open-requests'
 import { AcceptedAdvice, ProductSessionPanel, ProductTopicName } from './ProductSessionPanel'
 import { chatQueue } from './product-session'
@@ -180,6 +180,8 @@ interface SessionPanelProps {
   blocks: readonly RailBlock[]
   /** The sections of the Project panel's tab Work; its own (ProjectPanel.tsx, work-sections.ts) by default. */
   workSections?: readonly WorkSection[] | undefined
+  /** Opened on a turn (worfy-agent-turn ticket 08): its Sequence view on it, with «Back» where it was opened from. */
+  turn?: OpenedTurn | undefined
 }
 
 function Interrupt({ onClick, disabled, testId }: { onClick: () => void; disabled: boolean; testId: string }) {
@@ -225,7 +227,7 @@ function SessionShare({ projectId, sessionId, vendor, cost }: { projectId: strin
 }
 
 /** One Session in full; exported for tests, which pass their own rail blocks. */
-export function SessionPanel({ projectId, projectName, nodeId, blocks, workSections }: SessionPanelProps) {
+export function SessionPanel({ projectId, projectName, nodeId, blocks, workSections, turn }: SessionPanelProps) {
   // The Orchestrator's view, or that of a Session worfy runs on a Session Node (ticket 18).
   const orchestrator = useOrchestratorView(nodeId)
   const nodeSession = useSessionNodeView(projectId, nodeId)
@@ -340,8 +342,9 @@ export function SessionPanel({ projectId, projectName, nodeId, blocks, workSecti
     prompts,
   })
   // Transcript | Sequence (worfy-agent-turn ticket 05): a Product Session's chat has no switch. Its «Show in
-  // Transcript» and the quote comments both bring a row of the Transcript into view.
-  const modes = useSessionMode(quotes)
+  // Transcript» and the quote comments both bring a row of the Transcript into view. Opened on a turn (Run history,
+  // Work track: ticket 08), it shows that turn in Sequence.
+  const modes = useSessionMode(quotes, product ? undefined : turn)
   const sequence = !product && modes.mode === 'sequence'
   // The files its turns are read from: none before the Vendor named the Session (a `pending-…` id).
   const turnFiles = root === undefined || claudeSessionId === null || claudeSessionId.startsWith('pending-') ? null : { projectRoot: root, sessionId: claudeSessionId, codex: vendor === 'codex' }
@@ -415,6 +418,9 @@ export function SessionPanel({ projectId, projectName, nodeId, blocks, workSecti
           session={turnFiles}
           awaitsFile={turnFiles === null}
           onShowInTranscript={modes.showInTranscript}
+          aim={modes.aim}
+          onAimed={modes.aimed}
+          back={turnBack(projectId, turn)}
         />
       ) : null}
       {/* Another Session gets a fresh log: no row stays opened from the one shown before (rows are keyed by position). */}
@@ -592,7 +598,7 @@ function ProjectSessionView({ projectId, projectName }: { projectId: string; pro
 
   if (opened?.external) {
     const { sessionId, agentId } = opened.external
-    return <ExternalSessionPanel key={`${opened.nodeId}/${agentId ?? ''}`} projectId={projectId} nodeId={opened.nodeId} sessionId={sessionId} agentId={agentId} blocks={railBlocks} />
+    return <ExternalSessionPanel key={`${opened.nodeId}/${agentId ?? ''}`} projectId={projectId} nodeId={opened.nodeId} sessionId={sessionId} agentId={agentId} blocks={railBlocks} turn={opened.turn} />
   }
   if (nodeId === null && readOnly !== null) return <ReadOnlyOrchestrator projectId={projectId} projectName={projectName} hint={readOnly} />
   if (nodeId === null && orchestrator.refused !== null) return <OrchestratorRefused reason={orchestrator.refused} onRetry={orchestrator.retry} />
@@ -603,5 +609,5 @@ function ProjectSessionView({ projectId, projectName }: { projectId: string; pro
       </div>
     )
   }
-  return <SessionPanel projectId={projectId} projectName={projectName} nodeId={nodeId} blocks={railBlocks} />
+  return <SessionPanel projectId={projectId} projectName={projectName} nodeId={nodeId} blocks={railBlocks} turn={opened?.turn} />
 }

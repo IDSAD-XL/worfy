@@ -209,7 +209,10 @@ A click on a bar or a row opens the panel at the bottom, with three tabs:
   span has. The PR and the commit open in the system's browser, on the page of the repository that remote `origin` of
   the Project names, on the host of that remote. Without such a remote they are text, and their tooltip says why. The transcript
   opens where worfy shows it already, read-only from the file: an agent's in the Subagent's view, the Orchestrator's in
-  the Session view. A Ticket selects its row.
+  the Session view. An Orchestrator turn and an agent also have **Open in Sequence**: the Orchestrator's Session in
+  its Sequence view ([Transcripts and usage](transcripts-and-usage.md)), on the turn the span's start falls in, scrolled
+  to the section that holds that start and lit; its **← Run history** goes back to this screen. A Ticket selects its
+  row.
 - **Source**: where the start and the end come from (the Autopilot journal, a transcript, GitHub, a gate log, the
   marks file of the Harness, git), and what limits the source, for example a gate run answered wholly from the green
   cache, which leaves no log.
@@ -478,4 +481,5 @@ These tests call no model and no GitHub: the journal and transcripts are fixture
 | `test/unit/guard-deny.test.ts` | The guard's log over `test/fixtures/guard-log/refusals.jsonl` and over the real hook, the `guard-deny` line and its facts, the reader, a log file per Session. `test/unit/autopilot-run.test.ts` covers the run that writes them. |
 | `test/contract/runs-ipc.test.ts` | The `runs` channels. |
 | `test/contract/flight-recorder-night-returns.test.ts` | The night run over `test/e2e/night-returns.ts`, a variant of its `gh` answers where Ticket 07 went back twice: its row has the arcs of the Gate's REJECTED and of a new commit. |
-| `test/e2e/flight-recorder.spec.ts`, `test/e2e/flight-recorder-detail.spec.ts` | The built app: the screen, labels that cross no bar, the panel, Retry, Problems only; a Ticket's row of Stages with and without returns, in the panel and under Rounds, with axe. |
+| `test/e2e/flight-recorder.spec.ts`, `test/e2e/flight-recorder-detail.spec.ts` | The built app: the screen, labels that cross no bar, the panel, Retry, Problems only; a Ticket's row of Stages with and without returns, in the panel and under Rounds, with axe; Links → Open in Sequence on the section of an Orchestrator turn, and back. |
+| `test/contract/agent-turn-run-history.test.ts` | The start of an Orchestrator turn or an agent of the night run falls in the section of the turn main reads that the Sequence view lights. |

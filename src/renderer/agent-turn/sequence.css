@@ -370,6 +370,11 @@
   background: var(--surface-raised);
 }
 
+/* The section a moment opened from Run history or Work track falls in (worfy-agent-turn ticket 08). */
+.w-seq__row--lit {
+  box-shadow: inset 3px 0 0 var(--accent);
+}
+
 .w-seq__section {
   position: sticky;
   left: 0;

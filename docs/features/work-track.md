@@ -180,6 +180,9 @@ A click on a bar, on a PR's diamond or on a mark of CI runs or status changes op
   and **Outcome** is the change, such as `claimed → done`;
 - **Open Session**: the Session on its Node of the Canvas, live while worfy runs it; without a Node, its transcript
   read-only in the Session view. A Subagent opens its Session. Off for work of no Session;
+- **Open in Sequence**, for a Session turn and a Subagent: the same Session in its Sequence view, on the turn the Span's
+  start falls in, scrolled to the section that holds that start and lit; its **← Work track** comes back here. A Wave
+  sent by hand has no Run history, so this is the way into the turns of its agents;
 - **Open Run**: Run history at the run the Span is part of. Off for work outside a run, a Wave sent by hand included;
 - **Open PR**: the PR's page in the system's browser, on the repository that remote `origin` of the Project names.
   Off, with the reason in its tooltip, when no PR is known or the remote is not a repository on a GitHub host;

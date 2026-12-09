@@ -7,6 +7,9 @@
 // - Open Session: the Session the work is of — on its Node when the Canvas holds one (live while worfy runs
 //   it), else its transcript read-only in the Session view, as the Run history's detail panel opens one
 //   (src/renderer/flight-recorder/DetailPanel.tsx). A Subagent opens its Session.
+// - Open in Sequence, for a Session turn or a Subagent (worfy-agent-turn ticket 08): the same Session in its Sequence
+//   view, on the turn at the Span's start, brought into view at the section that holds it, with «Back» to Work track.
+//   A Wave started by hand has no Run history: this is its way into the turns of its agents.
 // - Open Run: Run history on the Run the Span is part of (openRunHistory, src/renderer/flight-recorder/open.ts).
 //   The service names a Run's fact `run:<run id>` (src/main/work-track/service.ts); a Wave started by hand has
 //   only its marker and no Run.
@@ -35,7 +38,7 @@ import { openRunHistory } from '../flight-recorder/open'
 import { formatClock, formatDuration, formatLocal } from '../flight-recorder/store'
 import { invoke } from '../ipc'
 import { useProjects } from '../projects/useProjects'
-import { nodeSession, openSession, type OpenedSession } from '../session/navigation'
+import { nodeSession, openSession, openSessionTurn, type OpenedSession } from '../session/navigation'
 import { sessionNodeViewOf } from '../session/node-sessions'
 import { openLayers } from '../theme/open-layers'
 import { useWorkflow } from '../workflow/useWorkflow'
@@ -264,6 +267,19 @@ export function SpanPanel({ projectId, span, view, onClose }: SpanPanelProps) {
         >
           Open Session
         </button>
+        {span.kind === 'turn' || span.kind === 'subagent' ? (
+          <button
+            type="button"
+            className="w-wt-action"
+            disabled={session === null}
+            title={session === null ? 'This work is of no Session' : `This ${span.kind === 'turn' ? 'turn' : 'Subagent'} in the Sequence view of ${sessionName ?? 'its Session'}`}
+            onClick={() => {
+              if (session !== null) openSessionTurn(sessionTarget(projectId, session), start, 'Work track')
+            }}
+          >
+            Open in Sequence
+          </button>
+        ) : null}
         <button
           type="button"
           className="w-wt-action"

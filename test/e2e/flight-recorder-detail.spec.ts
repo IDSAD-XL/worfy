@@ -383,3 +383,50 @@ test('the row of Stages with arcs of a Ticket that went back: in the detail pane
     await launched.close()
   }
 })
+
+// worfy-agent-turn ticket 08: Run history → Links → «Open in Sequence» of an Orchestrator turn. The night Run's third
+// Orchestrator turn starts at the report of a Subagent inside the first message of the person (the first /epic-wave):
+// the Session view opens in Sequence on that message's turn, the report's section lit and in view; «Back» goes back to
+// Run history, on the same span.
+test('Run history → Links → the Sequence view on the turn, at the section of the Orchestrator turn picked, and «Back»', async () => {
+  test.setTimeout(ms(120_000))
+  const { env, heal } = prepareNight()
+  await heal()
+  const launched = await launchApp({ env })
+  try {
+    const { window, app } = launched
+    await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]?.setContentSize(1600, 1000))
+    await withHook(launched)
+    await openHistory(window)
+    await expect(window.getByTestId('run-history-epic')).toHaveText('worfy-pipeline')
+    await window.getByRole('button', { name: 'Expand all', exact: true }).click()
+    const panel = window.getByTestId('run-history-detail')
+    const turnRow = rowOf(window, `turn:${SESSION}:3`)
+    await turnRow.scrollIntoViewIfNeeded()
+    await turnRow.locator('.w-fr-row__tree').click()
+    await expect(panel).toHaveAttribute('data-span-id', `turn:${SESSION}:3`)
+    await panel.getByRole('tab', { name: 'Links' }).click()
+    await panel.getByRole('button', { name: 'Open in Sequence' }).click()
+
+    const session = window.getByTestId('session-view')
+    await expect(window.locator('.w-shell__view[data-view="session"]')).toBeVisible()
+    await expect(session).toHaveAttribute('data-session-id', SESSION)
+    await expect(session.getByRole('button', { name: 'Sequence' })).toHaveAttribute('aria-pressed', 'true')
+    const sequence = session.getByTestId('sequence-view')
+    // The turn of the first message of the person, not the last one.
+    await expect(sequence.getByTestId('sequence-picker-label')).toContainText(/^Prompt 1 of /u, { timeout: ms(30_000) })
+    // The section of the report the Orchestrator turn starts at: lit, and brought into view.
+    const lit = sequence.locator('[data-testid="sequence-section"][data-aimed="true"]')
+    await expect(lit).toHaveCount(1, { timeout: ms(30_000) })
+    await expect(lit).toContainText('report from')
+    await expect(lit).toBeInViewport()
+    await window.getByTestId('session-view').screenshot({ path: test.info().outputPath('08-sequence-from-links.png'), animations: 'disabled' })
+
+    // «Back» goes back to Run history, where the span is still selected.
+    await sequence.getByRole('button', { name: 'Back to Run history' }).click()
+    await expect(window.locator('.w-shell__view[data-view="history"]')).toBeVisible()
+    await expect(panel).toHaveAttribute('data-span-id', `turn:${SESSION}:3`)
+  } finally {
+    await launched.close()
+  }
+})
