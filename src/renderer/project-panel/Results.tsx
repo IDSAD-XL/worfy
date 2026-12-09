@@ -34,7 +34,8 @@ export interface ResultsListProps extends Omit<OpenResultContext, 'showOverlay'>
   needYou: number
 }
 
-function ResultTileButton({ projectId, tile, now, onOpen }: { projectId: string; tile: ResultTile; now: number; onOpen: () => void }) {
+/** One tile of Results; the row of an Epic's Results in its overview draws the same (epic-overview/MaterialsTab.tsx). */
+export function ResultTileButton({ projectId, tile, now, onOpen }: { projectId: string; tile: ResultTile; now: number; onOpen: () => void }) {
   const { result, more } = tile
   return (
     <button type="button" className="w-hover-block w-hover-block--flush w-results__tile" aria-label={tileLabel(tile, now)} title={result.title} data-testid="result-tile" data-result={result.id} data-kind={result.kind} onClick={onOpen}>

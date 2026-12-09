@@ -35,6 +35,18 @@ export function shownTiles(results: readonly Result[], now: number, layout: Resu
   return tiles.slice(0, TILES_OF[layout])
 }
 
+/** How many tiles the row of an Epic's Results holds in the Materials tab of its overview. */
+export const EPIC_TILES = 4
+
+/**
+ * The row of tiles of Epic `epic` in the Materials tab of its overview (worfy-epic-overview ticket 07): the same tiles as
+ * Results — only Results with a picture, the newest first, the screenshots of one Ticket in one tile with «+N» — of that
+ * Epic alone, however old; EPIC_TILES at most. The rest are in Library, opened on the Epic.
+ */
+export function epicTiles(results: readonly Result[], epic: string): ResultTile[] {
+  return resultTiles(results.filter((result) => result.origin.epic === epic)).slice(0, EPIC_TILES)
+}
+
 /**
  * The picture of Ticket `num` of Epic `epic` for its row in In work: its newest Result with an Evidence picture (a
  * screenshot or a clip); null when it has none. A Linked machine's window gets it too, its file fetched from that

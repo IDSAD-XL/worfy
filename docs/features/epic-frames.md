@@ -26,7 +26,7 @@ enough for the whole name. A collapsed frame is exactly 56 tall. A frame with no
 Level 1 has the chip "Ready wave · N" when N Tickets are ready, and a ready Ticket has a Ready chip. A Ticket is 240
 wide and at least 138 tall, as tall as its content. Columns are 24 apart and rows 12. Double click on a Ticket opens
 focus mode. Double click anywhere else on the frame — its header, its columns, its empty space, but not one of its
-buttons — opens the Epic overview over the whole main area: the Epic's header, the tabs Overview, Spec, Tickets and Work,
+buttons — opens the Epic overview over the whole main area: the Epic's header, the tabs Overview, Spec, Tickets, Materials and Work,
 read from the main branch in Full mode and from the Workflow folder in Silent mode; Esc or **Back** returns to the
 Canvas. A frame opened from the Done shelf opens it the same way. A double click on the empty plane still creates a
 Note.
@@ -39,6 +39,20 @@ works on a Ticket, its row shows the same status line as its card. The arrow key
 Epic's last one; a screen reader hears each as its number, title and state. A long Epic is drawn 20 Tickets at a time: the next 20 come
 when the end of the list nears the view or when the keyboard reaches the last Tickets drawn, and the rows far from the
 view are not laid out or painted.
+
+**Materials of the Epic overview.** The tab lists every file the spec and the Tickets link to, the ADRs they name as
+`ADR-NNNN` and the other files of the Epic folder, grouped by kind: Product Session drafts, critic reviews, ADRs, notes,
+prototypes, images, PDFs, files of the Epic folder. A file that is not there, or that lies outside the Tickets root and
+the Workflow folder, shows its path, "not found" and why, and opens nothing. A click opens a file in place, read only:
+markdown as a document, text and code in a monospace block with Copy, an SVG picture, and a picture of the Epic's
+`evidence/` folder. Any other picture and a PDF open in the default app, and a prototype `.html` opens in the browser;
+nothing a file holds runs inside worfy. Each open file has its fallbacks — **Open in editor**, **Open in browser** for a
+prototype, **Open in default app** for a picture or a PDF — and **Ask about this**, which puts the file's path into the
+input field of the conversation with the Orchestrator and shows that conversation; nothing is sent. **Beside the spec**
+and **Beside a Ticket** put the file in two columns next to the spec or a Ticket's full text. The divider between them
+changes their width, and **Close** on either column leaves one. Under the list, **Results of this Epic** shows up to four
+of its Results as the same tiles as Results of the Project panel, and **View all in Library** opens the
+[Library](results.md#library) on this Epic.
 
 **The Work tab of the Epic overview** shows the work of the Epic, and opening it asks neither GitHub nor a model:
 
@@ -145,6 +159,7 @@ screens show one Project with the same places ([ADR-0075](../adr/0075-epic-frame
 | `src/renderer/epic-overview/open.ts`, `src/renderer/epic-overview/EpicOverview.tsx` | The Epic overview the frame's double click opens, and its read through `epic.read` |
 | `src/renderer/epic-overview/WorkTab.tsx`, `src/renderer/epic-overview/work-tab.css` | The Work tab of the overview: pull requests, Sessions, Run history and Code story, Evidence, Returns |
 | `src/renderer/epic-overview/TicketsTab.tsx`, `src/renderer/canvas/nodes/ticket-text.ts` (`useTicketText`) | The Tickets tab: the Tickets by wave, drawn in parts, and the text of an opened Ticket through `tickets.read` |
+| `src/renderer/epic-overview/MaterialsTab.tsx`, `src/renderer/epic-overview/materials.ts`, `src/renderer/epic-overview/ask-about.ts` | The Materials tab: the files by kind, how each opens, two columns, Ask about this, the row of the Epic's Results |
 | `src/shared/flight-recorder/epic-returns.ts` | `epicReturns`: the pairs, their reasons and Tickets, and the line of unknown reasons, from the paths. Pure |
 | `src/shared/ipc/epic-returns.ts`, `src/main/ipc/epic-returns.ts`, `src/main/flight-recorder/ticket-path-reader.ts` (`readEpic`) | The channel `epicReturns.read` and the read of every path of an Epic |
 
@@ -170,6 +185,7 @@ Nodes.
   `test/unit/epic-overview-work.test.tsx`: its Work tab, with no call when it opens;
   `test/unit/epic-overview-tickets.test.tsx`: the Tickets tab, its waves, results, text in place, agent's line, keyboard
   and axe, and an Epic of 210 Tickets drawn in parts;
+  `test/unit/epic-overview-materials.test.tsx`: the Materials tab, the files opened in place, two columns, Ask about this, axe;
   `test/e2e/epic-overview.spec.ts`: the frame's double click and the palette open it, Esc goes back; an Epic of 210
   Tickets opens and its Tickets tab scrolls with no block of main's thread over 200 ms and no frame over 200 ms.
 

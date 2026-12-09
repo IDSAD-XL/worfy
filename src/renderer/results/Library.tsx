@@ -6,7 +6,8 @@
 //
 // By day, the newest first: a day's tiles on top — the same tiles as Results, the screenshots of one Ticket in one tile
 // with «+N» — its Code stories as rows under them: title, PR, Ticket. A filter by kind — All, Cards, Prototypes,
-// Screenshots, Code stories — and a search by title, Ticket, PR, Session and topic (src/shared/results/library.ts). Each Result
+// Screenshots, Code stories — a field Epic (all Epics, or one: «View all in Library» of an Epic overview opens it on that
+// Epic, worfy-epic-overview ticket 07) and a search by title, Ticket, PR, Session and topic (src/shared/results/library.ts). Each Result
 // says the Ticket, PR and Session it came from; a screen reader hears its kind, title and time first. The 300 newest
 // first, «Show older» adds the next 300. The picture is the one of Results (project-panel/ResultPicture.tsx), so a
 // Linked machine's window sees the pictures of that Machine, and «Preview on the other Machine» only where its worfy
@@ -26,7 +27,7 @@
 // (PrototypeViewer.tsx) over Library; a Card's details inside Library, «← Library» back; a Code story in its Story view and a Card's
 // Open on Canvas leave Library, so they close it. Read-only: nothing here writes.
 import { createContext, memo, useCallback, useContext, useEffect, useId, useMemo, useRef, useState, useSyncExternalStore, type RefObject } from 'react'
-import { dayLabel, LIBRARY_FILTER_LABELS, LIBRARY_FILTERS, LIBRARY_PAGE, libraryView, sessionLabel, ticketLabel, type LibraryFilter } from '../../shared/results/library'
+import { dayLabel, LIBRARY_FILTER_LABELS, LIBRARY_FILTERS, LIBRARY_PAGE, libraryEpics, libraryView, sessionLabel, ticketLabel, type LibraryFilter } from '../../shared/results/library'
 import type { Result } from '../../shared/results/result'
 import type { ResultTile } from '../../shared/results/rules'
 import { useFileElsewhere } from '../machines/useFileElsewhere'
@@ -338,22 +339,26 @@ export interface LibraryViewProps {
   results: readonly Result[] | null
   /** The filter pressed on opening. */
   initialFilter: LibraryFilter
+  /** The Epic chosen on opening; null or absent — every Epic. */
+  initialEpic?: string | null
   actions: ResultsActions
   elsewhere: OpenResultContext['elsewhere']
   onClose: () => void
 }
 
 /** The layer for a list; exported for tests, which pass their own. */
-export function LibraryView({ projectId, results, initialFilter, actions, elsewhere, onClose }: LibraryViewProps) {
+export function LibraryView({ projectId, results, initialFilter, initialEpic = null, actions, elsewhere, onClose }: LibraryViewProps) {
   const titleId = useId()
   const dayIds = useId()
   const search = useRef<HTMLInputElement>(null)
   const [filter, setFilter] = useState<LibraryFilter>(initialFilter)
+  const [epic, setEpic] = useState<string | null>(initialEpic)
   const [query, setQuery] = useState('')
   const [limit, setLimit] = useState(LIBRARY_PAGE)
   const [detail, setDetail] = useState<WorkDetail | null>(null)
   const [overlay, setOverlay] = useState<ResultOverlay | null>(null)
-  const view = useMemo(() => (results === null ? null : libraryView(results, { filter, query, limit })), [results, filter, query, limit])
+  const view = useMemo(() => (results === null ? null : libraryView(results, { filter, query, limit, epic })), [results, filter, query, limit, epic])
+  const epics = useMemo(() => libraryEpics(results ?? [], epic), [results, epic])
 
   // A Code story and a Card's Open on Canvas leave Library for another view: it closes behind them.
   const leaving: ResultsActions = useMemo(
@@ -437,6 +442,22 @@ export function LibraryView({ projectId, results, initialFilter, actions, elsewh
                 </ToggleGroupItem>
               ))}
             </ToggleGroup>
+            <select
+              className="w-library__epic"
+              aria-label="Epic"
+              value={epic ?? ''}
+              onChange={(event) => {
+                setEpic(event.target.value === '' ? null : event.target.value)
+                setLimit(LIBRARY_PAGE)
+              }}
+            >
+              <option value="">All Epics</option>
+              {epics.map((each) => (
+                <option key={each} value={each}>
+                  {each}
+                </option>
+              ))}
+            </select>
           </div>
           <div ref={watchList} className="w-library__body">
             <NearContext.Provider value={watch}>
@@ -486,16 +507,17 @@ export function LibraryView({ projectId, results, initialFilter, actions, elsewh
 }
 
 /** Library of the Project it was opened on, with main's list of that Project. */
-function LibraryOfProject({ projectId, filter }: { projectId: string; filter: LibraryFilter }) {
+function LibraryOfProject({ projectId, filter, epic }: { projectId: string; filter: LibraryFilter; epic: string | null }) {
   const results = useResults(projectId)
   const elsewhere = useFileElsewhere()
   const actions = useMemo(() => resultsActions(projectId), [projectId])
-  return <LibraryView projectId={projectId} results={results} initialFilter={filter} actions={actions} elsewhere={elsewhere} onClose={closeLibrary} />
+  return <LibraryView projectId={projectId} results={results} initialFilter={filter} initialEpic={epic} actions={actions} elsewhere={elsewhere} onClose={closeLibrary} />
 }
 
 /** The layer of the app: mounted once by the shell (AppShell.tsx), on screen while Library is open. */
 export function LibraryHost() {
   const open = useLibrary((state) => state.open)
   if (open === null) return null
-  return <LibraryOfProject key={`${open.projectId}:${open.filter}`} projectId={open.projectId} filter={open.filter} />
+  const epic = open.epic ?? null
+  return <LibraryOfProject key={`${open.projectId}:${open.filter}:${epic ?? ''}`} projectId={open.projectId} filter={open.filter} epic={epic} />
 }

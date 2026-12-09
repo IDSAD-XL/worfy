@@ -1,0 +1,390 @@
+// The Materials tab of the Epic overview (worfy-epic-overview ticket 07; the spec's Decision, points 3 and 4, and the
+// adviser's decisions on where the materials lie, on links, on empty parts named and on a Linked machine; the owner's
+// yes to the link with worfy-results): every material `epic.read` found, grouped by kind — a Product Session draft, a critic review,
+// an ADR, a note, a prototype, a picture, a PDF, a file of the Epic folder — one not found shown with its path and why.
+//
+// A material opens in place, read only (materials.ts says how each one is shown): markdown, text and code through
+// `epic.material`, the same reader and read boundary as the rest of the overview, never a file read here; a picture of
+// the Epic's Evidence by the address main serves Evidence at. What no channel of the overview reads — any other raster
+// picture, a PDF, a prototype `.html` until its live view (ticket 08) — opens outside through `shell.openInEditor`, with
+// its checks; so do «Open in editor», «Open in browser» and «Open in default app», the fallbacks of each material.
+// Nothing a material holds runs here.
+//
+// A material can stand beside the spec or a Ticket's full text (`tickets.read`), in two columns whose width the divider
+// changes; closing a column leaves one. «Ask about this» puts the material's path into the input field of the
+// conversation with the Orchestrator and shows it (ask-about.ts); nothing is sent.
+//
+// Under the list, the Results of the Epic (worfy-results): a row of the same tiles as the Project panel's Results, and
+// «View all in Library», which opens Library on this Epic.
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import type { EpicMaterial, EpicRead } from '../../shared/ipc/epic'
+import { evidenceFileAt } from '../../shared/workflow/evidence'
+import { invoke } from '../ipc'
+import { useNow } from '../limits/useLimits'
+import { useFileElsewhere } from '../machines/useFileElsewhere'
+import { Markdown } from '../markdown/Markdown'
+import { openResult, type ResultOverlay } from '../project-panel/open-result'
+import { ResultOverlayView } from '../project-panel/ResultOverlay'
+import { ResultTileButton } from '../project-panel/Results'
+import { resultsActions } from '../project-panel/results-actions'
+import { useResults } from '../project-panel/results-store'
+import { epicTiles } from '../project-panel/results-tiles'
+import type { WorkDetail } from '../project-panel/work-sections'
+import { openLibrary } from '../results/library-store'
+import { SplitDivider } from '../session/SplitDivider'
+import { askAboutFile } from './ask-about'
+import { evidencePathOf, fenced, materialFileLink, materialGroups, materialKey, materialView, namedIn, notFoundReason, type MaterialView } from './materials'
+import { fileLinkOf, specBody } from './spec-text'
+import './materials-tab.css'
+
+type OverviewTicket = EpicRead['overview']['tickets'][number]
+
+/** What stands beside the material: the spec, or the full text of one Ticket. */
+type Beside = { kind: 'spec' } | { kind: 'ticket'; num: number }
+
+/** The share of the width the left column takes when two columns open, and the least either one keeps. */
+const HALF = 0.5
+const LEAST = 0.25
+
+const nn = (num: number): string => String(num).padStart(2, '0')
+const commitOf = (read: EpicRead): string | null => (read.overview.header.source.mode === 'full' && read.overview.header.source.sha !== null && /^[0-9a-f]{40}$/u.test(read.overview.header.source.sha) ? read.overview.header.source.sha : null)
+
+/** Opens a file through the shell's checks; a window of a Linked machine says the file is on that Machine instead. */
+function useOpenFile(projectId: string): (path: string) => Promise<string | null> {
+  const file = useFileElsewhere()
+  return async (path) => {
+    if (file.elsewhere) {
+      file.show()
+      return null
+    }
+    const result = await invoke('shell.openInEditor', { projectId, path })
+    return result.ok ? null : result.error
+  }
+}
+
+/** The text of a material as `epic.material` answers it; read again when the Epic is read again. */
+function useMaterialText(projectId: string, read: EpicRead, path: string, wanted: boolean): { text?: string; error?: string } | null {
+  const epic = read.overview.header.name
+  const [answer, setAnswer] = useState<{ key: string; text?: string; error?: string } | null>(null)
+  const key = `${epic}\0${path}`
+  useEffect(() => {
+    if (!wanted) return
+    let live = true
+    void invoke('epic.material', { projectId, epic, path }).then((result) => {
+      if (live) setAnswer(result.ok ? { key, text: result.value.text } : { key, error: result.error })
+    })
+    return () => {
+      live = false
+    }
+  }, [projectId, epic, path, wanted, key, read])
+  return answer !== null && answer.key === key ? answer : null
+}
+
+/**
+ * An SVG picture from its text, as an <img>: an image runs no script of the file. The object URL is made and revoked by
+ * one effect and set on the element, so a second run of the effect never leaves the picture on a revoked URL.
+ */
+function SvgPicture({ text, name }: { text: string; name: string }) {
+  const image = useRef<HTMLImageElement>(null)
+  useEffect(() => {
+    const url = URL.createObjectURL(new Blob([text], { type: 'image/svg+xml' }))
+    image.current?.setAttribute('src', url)
+    return () => URL.revokeObjectURL(url)
+  }, [text])
+  return <img ref={image} className="w-eo-mat__picture" alt={name} />
+}
+
+/** A picture of the Epic's Evidence by the address main serves it at; says so when it does not load. */
+function EvidencePicture({ src, name }: { src: string; name: string }) {
+  const [failed, setFailed] = useState(false)
+  if (failed) return <p className="w-eo__muted">The picture did not load: open it in the default app.</p>
+  return <img className="w-eo-mat__picture" src={src} alt={name} onError={() => setFailed(true)} />
+}
+
+/** The body of an open material: drawn in place, or why it opens outside. */
+function MaterialBody({ projectId, read, material, view }: { projectId: string; read: EpicRead; material: EpicMaterial & { path: string }; view: MaterialView }) {
+  const epic = read.overview.header.name
+  const evidence = view.as === 'outside' && view.what === 'image' ? evidencePathOf(material.path, epic) : null
+  const src = evidence === null ? null : evidenceFileAt(projectId, evidence, commitOf(read))
+  const wanted = view.as === 'markdown' || view.as === 'code' || view.as === 'text' || view.as === 'svg'
+  const answer = useMaterialText(projectId, read, material.path, wanted)
+  const fileLink = useMemo(() => materialFileLink(read.materials, material.path), [read.materials, material.path])
+
+  if (src !== null) return <EvidencePicture src={src} name={material.shown} />
+  if (view.as === 'outside') {
+    return <p className="w-eo__muted">{view.what === 'pdf' ? 'A PDF opens in the default app: worfy does not draw it here yet.' : 'This picture opens in the default app: worfy draws only the pictures of the Epic’s Evidence here.'}</p>
+  }
+  if (view.as === 'prototype') return <p className="w-eo__muted">A prototype opens in the browser for now; it is not run inside the overview.</p>
+  if (answer === null) {
+    return (
+      <p className="w-eo__muted" role="status">
+        Reading {material.shown}…
+      </p>
+    )
+  }
+  if (answer.error !== undefined) {
+    return (
+      <p className="w-eo__error" role="alert">
+        {material.shown} could not be read: {answer.error}
+      </p>
+    )
+  }
+  const text = answer.text ?? ''
+  if (view.as === 'svg') return <SvgPicture text={text} name={material.shown} />
+  if (view.as === 'markdown') return <Markdown text={text} projectId={projectId} fileLink={fileLink} />
+  return <Markdown text={fenced(text, view.as === 'code' ? view.language : '')} projectId={projectId} fileLink={fileLink} />
+}
+
+/** The fallbacks of a material: how it opens outside worfy, by what it is. */
+function fallbacks(view: MaterialView): string[] {
+  if (view.as === 'prototype') return ['Open in browser', 'Open in editor']
+  if (view.as === 'outside') return ['Open in default app']
+  return ['Open in editor']
+}
+
+interface ViewerProps {
+  projectId: string
+  read: EpicRead
+  material: EpicMaterial & { path: string }
+  beside: Beside | null
+  onBeside: (beside: Beside | null) => void
+  onClose: () => void
+}
+
+/** One open material: its name, its actions, and its body in place. */
+function MaterialViewer({ projectId, read, material, beside, onBeside, onClose }: ViewerProps) {
+  const view = materialView(material.path)
+  const openFile = useOpenFile(projectId)
+  const [problem, setProblem] = useState<string | null>(null)
+  const hasSpec = read.spec !== null && read.overview.spec !== null
+  const tickets = read.overview.tickets
+  const say = (outcome: Promise<string | null>) => void outcome.then(setProblem)
+  return (
+    <section className="w-eo-mat__viewer" aria-labelledby="w-eo-mat-open" data-testid="material-viewer">
+      <div className="w-eo-mat__viewer-head">
+        <h2 id="w-eo-mat-open" className="w-eo-mat__name w-mono">
+          {material.shown}
+        </h2>
+        <div className="w-eo-mat__actions">
+          {hasSpec ? (
+            <button type="button" className="w-action" aria-pressed={beside?.kind === 'spec'} onClick={() => onBeside({ kind: 'spec' })}>
+              Beside the spec
+            </button>
+          ) : null}
+          {tickets.length > 0 ? (
+            <select
+              className="w-eo-mat__select"
+              aria-label="Beside a Ticket"
+              value={beside?.kind === 'ticket' ? String(beside.num) : ''}
+              onChange={(event) => onBeside(event.target.value === '' ? null : { kind: 'ticket', num: Number(event.target.value) })}
+            >
+              <option value="">Beside a Ticket…</option>
+              {tickets.map((ticket) => (
+                <option key={ticket.num} value={ticket.num}>
+                  {nn(ticket.num)} {ticket.title}
+                </option>
+              ))}
+            </select>
+          ) : null}
+          <button type="button" className="w-action" onClick={() => say(askAboutFile(projectId, material.path))} title="Put the path of this file into the input field of the conversation with the Orchestrator; nothing is sent">
+            Ask about this
+          </button>
+          {fallbacks(view).map((label) => (
+            <button key={label} type="button" className="w-action" onClick={() => say(openFile(material.path))}>
+              {label}
+            </button>
+          ))}
+          <button type="button" className="w-action" onClick={onClose}>
+            Close
+          </button>
+        </div>
+      </div>
+      {problem === null ? null : (
+        <p className="w-eo__error w-eo-mat__problem" role="alert">
+          {problem}
+        </p>
+      )}
+      <div className="w-eo-mat__body" data-testid="material-body">
+        <MaterialBody projectId={projectId} read={read} material={material} view={view} />
+      </div>
+    </section>
+  )
+}
+
+/** The full text of one Ticket of the Epic, from the same source as the overview. */
+function TicketText({ projectId, read, ticket }: { projectId: string; read: EpicRead; ticket: OverviewTicket }) {
+  const epic = read.overview.header.name
+  const [answer, setAnswer] = useState<{ num: number; text?: string; error?: string } | null>(null)
+  useEffect(() => {
+    let live = true
+    void invoke('tickets.read', { projectId, epic, num: ticket.num, slug: ticket.slug }).then((result) => {
+      if (live) setAnswer(result.ok ? { num: ticket.num, text: result.value.text } : { num: ticket.num, error: result.error })
+    })
+    return () => {
+      live = false
+    }
+  }, [projectId, epic, ticket.num, ticket.slug, read])
+  const fileLink = useMemo(() => fileLinkOf(read.materials, epic, `issues/${nn(ticket.num)}-${ticket.slug}.md`), [read.materials, epic, ticket.num, ticket.slug])
+  if (answer === null || answer.num !== ticket.num) return <p className="w-eo__muted" role="status">Reading Ticket {nn(ticket.num)}…</p>
+  if (answer.error !== undefined) return <p className="w-eo__error" role="alert">Ticket {nn(ticket.num)} could not be read: {answer.error}</p>
+  return <Markdown text={answer.text ?? ''} projectId={projectId} fileLink={fileLink} />
+}
+
+/** The column beside the material: the spec, or a Ticket's text. */
+function BesideColumn({ projectId, read, beside, share, onClose }: { projectId: string; read: EpicRead; beside: Beside; share: number; onClose: () => void }) {
+  const ticket = beside.kind === 'ticket' ? read.overview.tickets.find((each) => each.num === beside.num) : undefined
+  const name = beside.kind === 'spec' ? 'Spec' : `Ticket ${nn(beside.num)}`
+  const specLink = useMemo(() => fileLinkOf(read.materials, read.overview.header.name, 'spec.md'), [read.materials, read.overview.header.name])
+  let body: ReactNode
+  if (beside.kind === 'spec') body = read.spec === null || read.overview.spec === null ? <p className="w-eo__muted">This Epic has no spec.md.</p> : <Markdown text={specBody(read.spec, read.overview.spec)} projectId={projectId} fileLink={specLink} />
+  else body = ticket === undefined ? <p className="w-eo__muted">The Epic has no Ticket {nn(beside.num)}.</p> : <TicketText projectId={projectId} read={read} ticket={ticket} />
+  return (
+    <section className="w-eo-mat__column" aria-label={name} style={{ flexBasis: `${Math.round(share * 1000) / 10}%` }}>
+      <div className="w-eo-mat__viewer-head">
+        <h2 className="w-eo-mat__name">
+          {name}
+          {ticket === undefined ? null : <span className="w-eo__muted"> {ticket.title}</span>}
+        </h2>
+        <div className="w-eo-mat__actions">
+          <button type="button" className="w-action" aria-label={`Close the ${beside.kind === 'spec' ? 'spec' : 'Ticket'} column`} onClick={onClose}>
+            Close
+          </button>
+        </div>
+      </div>
+      <div className="w-eo-mat__body">{body}</div>
+    </section>
+  )
+}
+
+/** The materials by kind; a found one is a button that opens it in place. */
+function MaterialList({ materials, onOpen }: { materials: readonly EpicMaterial[]; onOpen: (material: EpicMaterial) => void }) {
+  const groups = materialGroups(materials)
+  if (groups.length === 0) {
+    return (
+      <p className="w-eo__muted" data-testid="materials-none">
+        No materials: no link of the spec or a Ticket names a file, and the Epic folder holds no other file.
+      </p>
+    )
+  }
+  return (
+    <>
+      {groups.map((group) => (
+        <section key={group.kind} className="w-eo-mat__group" aria-labelledby={`w-eo-mat-${group.kind}`} data-testid="material-group">
+          <h2 id={`w-eo-mat-${group.kind}`} className="w-eo__h">
+            {group.heading} <span className="w-eo-mat__count">{group.materials.length}</span>
+          </h2>
+          <ul className="w-eo-mat__list">
+            {group.materials.map((material) =>
+              material.found && material.path !== null ? (
+                <li key={materialKey(material)} className="w-eo-mat__item" data-testid="material">
+                  <button type="button" className="w-link w-mono w-eo-mat__open" onClick={() => onOpen(material)}>
+                    {material.shown}
+                  </button>
+                  {namedIn(material) === '' ? null : <span className="w-eo-mat__from w-eo__muted">{namedIn(material)}</span>}
+                </li>
+              ) : (
+                <li key={materialKey(material)} className="w-eo-mat__item" data-testid="material-missing">
+                  <span className="w-mono">{material.shown}</span> <span className="w-eo-mat__missing">not found</span>
+                  <span className="w-eo-mat__from w-eo__muted">
+                    {notFoundReason(material)}
+                    {namedIn(material) === '' ? '' : ` ${namedIn(material)}.`}
+                  </span>
+                </li>
+              ),
+            )}
+          </ul>
+        </section>
+      ))}
+    </>
+  )
+}
+
+/** The Results of the Epic as a row of tiles, and «View all in Library» on the Epic. */
+function EpicResults({ projectId, epic, onDetail }: { projectId: string; epic: string; onDetail: (detail: WorkDetail) => void }) {
+  const results = useResults(projectId)
+  const now = useNow()
+  const elsewhere = useFileElsewhere()
+  const actions = useMemo(() => resultsActions(projectId), [projectId])
+  const [overlay, setOverlay] = useState<ResultOverlay | null>(null)
+  const tiles = results === null ? [] : epicTiles(results, epic)
+  return (
+    <section className="w-eo-mat__group" aria-labelledby="w-eo-mat-results" data-testid="epic-results">
+      <div className="w-eo-mat__results-head">
+        <h2 id="w-eo-mat-results" className="w-eo__h">
+          Results of this Epic
+        </h2>
+        <button type="button" className="w-link" onClick={() => openLibrary(projectId, 'all', epic)}>
+          View all in Library
+        </button>
+      </div>
+      {results === null ? (
+        <p className="w-eo__muted">Reading the Results…</p>
+      ) : tiles.length === 0 ? (
+        <p className="w-eo__muted">No Results of this Epic yet.</p>
+      ) : (
+        <ul className="w-eo-mat__tiles">
+          {tiles.map((tile) => (
+            <li key={tile.result.id}>
+              <ResultTileButton projectId={projectId} tile={tile} now={now} onOpen={() => openResult(tile.result, { projectId, now, actions, elsewhere, openDetail: onDetail, showOverlay: setOverlay })} />
+            </li>
+          ))}
+        </ul>
+      )}
+      {overlay === null ? null : <ResultOverlayView overlay={overlay} projectId={projectId} actions={actions} onClose={() => setOverlay(null)} />}
+    </section>
+  )
+}
+
+/** The Materials tab of the overview of one Epic, as read. */
+export function MaterialsTab({ projectId, read }: { projectId: string; read: EpicRead }) {
+  const [openKey, setOpenKey] = useState<string | null>(null)
+  const [beside, setBeside] = useState<Beside | null>(null)
+  const [share, setShare] = useState(HALF)
+  const [detail, setDetail] = useState<WorkDetail | null>(null)
+  // The open material as the latest read has it: one gone since is closed.
+  const material = openKey === null ? undefined : read.materials.find((each): each is EpicMaterial & { path: string } => each.found && each.path !== null && materialKey(each) === openKey)
+  const close = () => {
+    setOpenKey(null)
+    setBeside(null)
+  }
+
+  if (detail !== null) {
+    return (
+      <div className="w-eo-mat" data-testid="epic-overview-materials">
+        <button type="button" className="w-link" onClick={() => setDetail(null)}>
+          ← Materials
+        </button>
+        <h2 className="w-eo-mat__name">{detail.title}</h2>
+        {detail.body}
+      </div>
+    )
+  }
+  if (material === undefined) {
+    return (
+      <div className="w-eo-mat" data-testid="epic-overview-materials">
+        <MaterialList
+          materials={read.materials}
+          onOpen={(each) => {
+            setOpenKey(materialKey(each))
+            setBeside(null)
+          }}
+        />
+        <EpicResults projectId={projectId} epic={read.overview.header.name} onDetail={setDetail} />
+      </div>
+    )
+  }
+  // One tree for one column and two: the material's column keeps its place, so it is not read again when a column
+  // opens or closes beside it.
+  const two = beside !== null
+  return (
+    <div className="w-eo-mat w-eo-mat--open" data-testid="epic-overview-materials">
+      <div className="w-eo-mat__columns" data-testid={two ? 'materials-columns' : undefined}>
+        {two ? <BesideColumn projectId={projectId} read={read} beside={beside} share={share} onClose={() => setBeside(null)} /> : null}
+        {two ? <SplitDivider share={share} min={LEAST} reset={HALF} onMove={setShare} onCommit={setShare} label="Width of the columns" title="Drag to change the width of the columns; double-click for half and half" /> : null}
+        <div className={two ? 'w-eo-mat__column w-eo-mat__column--material' : 'w-eo-mat__column w-eo-mat__column--material w-eo-mat__column--alone'}>
+          <MaterialViewer projectId={projectId} read={read} material={material} beside={beside} onBeside={setBeside} onClose={close} />
+        </div>
+      </div>
+    </div>
+  )
+}

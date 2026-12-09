@@ -35,7 +35,7 @@ vi.mock('../../src/renderer/settings/useAppSettings', () => ({
   setAppSettings: () => Promise.resolve(undefined),
 }))
 
-const { RESULTS_QUIET_MS, resultsLayoutOf, shownTiles, ticketPicture, tileLabel } = await import('../../src/renderer/project-panel/results-tiles')
+const { epicTiles, RESULTS_QUIET_MS, resultsLayoutOf, shownTiles, ticketPicture, tileLabel } = await import('../../src/renderer/project-panel/results-tiles')
 const { ProjectPanel } = await import('../../src/renderer/project-panel/ProjectPanel')
 const { Results, ResultsList } = await import('../../src/renderer/project-panel/Results')
 const { openResult } = await import('../../src/renderer/project-panel/open-result')
@@ -245,6 +245,25 @@ describe('Results: which tiles', () => {
     expect(tileLabel({ result: card('c1', 3 * HOUR), more: 0 }, NOW)).toBe('Board c1, Card, 3 h ago')
     expect(tileLabel({ result: screenshot('m/evidence/a.png', 5 * 60_000), more: 5 }, NOW)).toBe('The hub of Asks, Screenshot, 5 min ago, 5 more screenshots')
     expect(tileLabel({ result: clip('m/evidence/v.webm', 2 * DAY), more: 0 }, NOW)).toBe('Typing while the picture is taken, Clip, 2 d ago')
+  })
+
+  // worfy-epic-overview ticket 07: the row of tiles in the Materials tab of an Epic overview.
+  it('the tiles of one Epic: its Results with a picture, newest first, the screenshots of a Ticket in one tile, however old; four at most', () => {
+    const results = [
+      story('demo-cart/story.md', HOUR),
+      screenshot('m/evidence/a.png', 2 * HOUR),
+      screenshot('m/evidence/b.png', 3 * HOUR),
+      prototype('board.html', 4 * HOUR),
+      card('c1', 30 * DAY),
+      screenshot('s/evidence/x.png', 5 * HOUR, { epic: 'shop-search' }),
+    ]
+    expect(epicTiles(results, 'worfy-memory').map((tile) => [tile.result.id, tile.more])).toEqual([
+      ['screenshot:m/evidence/a.png', 1],
+      ['card:c1', 0],
+    ])
+    expect(epicTiles(results, 'demo-cart')).toEqual([])
+    const many = [1, 2, 3, 4, 5, 6].map((hours) => card(`c${hours}`, hours * HOUR))
+    expect(epicTiles(many, 'worfy-memory').map((tile) => tile.result.id)).toEqual(['card:c1', 'card:c2', 'card:c3', 'card:c4'])
   })
 
   it('the picture of a Ticket in In work: its newest Result with an Evidence picture, none for a drawn Card or a Linked machine', () => {

@@ -448,6 +448,39 @@ describe('Library: days, filter, search, origin', () => {
     expect(screen.getByText('Nothing matches.')).not.toBeNull()
   })
 
+  // worfy-epic-overview ticket 07: «View all in Library» of an Epic overview opens Library on that Epic.
+  it('the Epic field keeps the Results of one Epic, with the kind and the search; «All Epics» shows every one again', () => {
+    mountLibrary([story('a', HOUR, 2692), card('c1', 2 * HOUR), screenshot('s1', 3 * HOUR, 6)])
+    const dialog = library()!
+    const epic = within(dialog).getByRole('combobox', { name: 'Epic' }) as HTMLSelectElement
+    expect(epic.value).toBe('')
+    expect([...epic.options].map((option) => option.textContent)).toEqual(['All Epics', 'demo-cart', 'worfy-memory', 'worfy-results'])
+    fireEvent.change(epic, { target: { value: 'worfy-results' } })
+    expect(libraryTiles().map((tile) => tile.getAttribute('data-result'))).toEqual(['screenshot:worfy-results/evidence/s1.png'])
+    expect(storyRows()).toEqual([])
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Cards' }))
+    expect(screen.getByText('Nothing matches.')).not.toBeNull()
+    fireEvent.click(within(dialog).getByRole('button', { name: 'All' }))
+    fireEvent.change(epic, { target: { value: '' } })
+    expect(libraryTiles()).toHaveLength(2)
+    expect(storyRows()).toHaveLength(1)
+  })
+
+  it('opened on an Epic, it shows only that Epic’s Results; an Epic with none says nothing matches', async () => {
+    list = [story('a', HOUR, 2692), card('c1', 2 * HOUR), screenshot('s1', 3 * HOUR, 6)]
+    render(<LibraryHost />)
+    act(() => openLibrary(PROJECT, 'all', 'demo-cart'))
+    await settle()
+    expect(useLibrary.getState().open).toEqual({ projectId: PROJECT, filter: 'all', epic: 'demo-cart' })
+    expect((within(library()!).getByRole('combobox', { name: 'Epic' }) as HTMLSelectElement).value).toBe('demo-cart')
+    expect(storyRows().map((row) => row.getAttribute('data-result'))).toEqual(['story:demo-cart/stories/a.md'])
+    expect(libraryTiles()).toEqual([])
+    act(() => openLibrary(PROJECT, 'all', 'shop-none'))
+    await settle()
+    expect((within(library()!).getByRole('combobox', { name: 'Epic' }) as HTMLSelectElement).value).toBe('shop-none')
+    expect(screen.getByText('Nothing matches.')).not.toBeNull()
+  })
+
   it('the search field takes the focus on opening; the filter, the tiles and the rows are buttons Tab reaches', () => {
     mountLibrary([story('a', HOUR), card('c1', 2 * HOUR)])
     const dialog = library()!

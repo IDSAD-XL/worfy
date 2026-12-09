@@ -1,7 +1,8 @@
 // The rules of Library and of the line of Code stories under the tiles of Results (worfy-results ticket 06; ADR-0120,
 // point 2; the spec's adviser decisions on Results and on Library): the Code stories counted from the start of
 // yesterday; Library by day — a day's tiles on top (resultTiles of rules.ts), its Code stories as rows under them; the
-// filter by kind; the search by title, Ticket, PR, Session and a prototype's topic; the 300 newest first, the older ones after «Show older».
+// filter by kind; the filter by Epic (worfy-epic-overview ticket 07); the search by title, Ticket, PR, Session and a
+// prototype's topic; the 300 newest first, the older ones after «Show older».
 // A day is a local day of the window. Pure: no Node, no DOM.
 import type { Result, ResultKind, ResultOrigin } from './result'
 import { resultTiles, type ResultTile } from './rules'
@@ -51,6 +52,21 @@ export function storiesSinceYesterday(results: readonly Result[], now: number): 
 
 export function matchesFilter(result: Result, filter: LibraryFilter): boolean {
   return filter === 'all' || KINDS_OF[filter].includes(result.kind)
+}
+
+/**
+ * The filter by Epic (worfy-epic-overview ticket 07): only the Results that came from Epic `epic`; null keeps every one.
+ * «View all in Library» of an Epic overview's Materials opens Library with it.
+ */
+export function matchesEpic(result: Result, epic: string | null): boolean {
+  return epic === null || result.origin.epic === epic
+}
+
+/** The Epics Library's Epic field offers: each Epic a Result came from, by name, and `asked` even when none did. */
+export function libraryEpics(results: readonly Result[], asked: string | null = null): string[] {
+  const epics = new Set(results.flatMap((result) => (result.origin.epic === null ? [] : [result.origin.epic])))
+  if (asked !== null) epics.add(asked)
+  return [...epics].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0))
 }
 
 /** A Ticket as worfy writes it, «worfy-results 06»; the Epic alone when the number is not known; null without an Epic. */
@@ -114,8 +130,11 @@ export function dayLabel(start: number, now: number): string {
   return new Date(start).toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric', ...(sameYear ? {} : { year: 'numeric' }) })
 }
 
-/** What Library shows of an ordered list: the first `limit` Results the filter and the search keep, by day. */
-export function libraryView(results: readonly Result[], { filter, query, limit }: { filter: LibraryFilter; query: string; limit: number }): { days: LibraryDay[]; older: number } {
-  const kept = results.filter((result) => matchesFilter(result, filter) && matchesSearch(result, query))
+/** What Library shows of an ordered list: the first `limit` Results the filter, the Epic and the search keep, by day. */
+export function libraryView(
+  results: readonly Result[],
+  { filter, query, limit, epic = null }: { filter: LibraryFilter; query: string; limit: number; epic?: string | null },
+): { days: LibraryDay[]; older: number } {
+  const kept = results.filter((result) => matchesFilter(result, filter) && matchesEpic(result, epic) && matchesSearch(result, query))
   return { days: libraryDays(kept.slice(0, limit)), older: Math.max(0, kept.length - limit) }
 }

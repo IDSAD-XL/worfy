@@ -132,7 +132,8 @@ folders, the workflow model, the commit times, the stories kept by the button, t
 
 **How it opens.** "View all" of Results opens the Library with every kind, and the line of Code stories opens it on Code
 stories. The Command palette's "Library" and View ▸ Library of the app menu (⇧⌘L, Ctrl+Shift+L on Windows) open it from
-any view, the Canvas too, on the Project the window shows. There is no View button for it.
+any view, the Canvas too, on the Project the window shows. "View all in Library" in the Materials tab of an Epic overview
+opens it on that Epic's Results ([Epic frames](epic-frames.md)). There is no View button for it.
 
 **What it shows.** The Library is a layer over the window; Esc closes it. The Results go by day, newest first: "Today",
 "Yesterday", then the date. A day shows its tiles on top — the same tiles as Results, the screenshots of one Ticket in one
@@ -140,6 +141,8 @@ tile with "+N" — and its Code stories as rows under them: title, PR, Ticket, t
 its Ticket, PR and Session (the first 8 characters of its id), and a prototype its topic.
 
 - **A filter** by kind: All, Cards, Prototypes, Screenshots (clips too), Code stories.
+- **An Epic field**: All Epics, or one Epic a Result came from. Opened from an Epic overview, it holds that Epic, even
+  one with no Result yet. It goes with the filter and the search.
 - **A search** by title, Ticket ("worfy-results 06" or "worfy-results/06"), PR ("#2692"), Session and a prototype's topic.
   Every word of the query must be found in one of them. A new query or a new filter goes back to the first 300.
 - **The 300 newest first**, and "Show older" adds the next 300.
@@ -173,13 +176,13 @@ writes, so Read only access sees all of it.
 
 | What | Where |
 |---|---|
-| Days, filter, search, the 300, Code stories since yesterday | `src/shared/results/library.ts` |
+| Days, filter, Epic, search, the 300, Code stories since yesterday | `src/shared/results/library.ts` |
 | The layer, its tiles and rows, the pictures near the view | `src/renderer/results/Library.tsx`, `src/renderer/results/library.css` |
-| Opening it, with a filter | `src/renderer/results/library-store.ts` |
+| Opening it, with a filter and an Epic | `src/renderer/results/library-store.ts` |
 | The command of the palette; View ▸ Library | `src/renderer/palette/commands.ts`, `src/main/menu.ts` |
 | Where it is mounted | `src/renderer/shell/AppShell.tsx` |
 
-**Main tests:** `test/unit/library.test.ts` (the days, the filter, the search, the 300, the start of yesterday across a
+**Main tests:** `test/unit/library.test.ts` (the days, the filter, the Epic, the search, the 300, the start of yesterday across a
 daylight-saving change) and `test/unit/library-view.test.tsx` (the layer, "Show older", the name a screen reader hears,
 the pictures near the view, opening a Result).
 

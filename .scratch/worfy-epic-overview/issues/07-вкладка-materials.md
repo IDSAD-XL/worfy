@@ -1,7 +1,8 @@
 # 07: Вкладка Materials — список по видам, открытие на месте, две колонки, «Ask about this», плитки результатов
 
 Type: task
-Status: open
+Status: claimed 2026-12-09T05:36Z
+Branch: worfy-epic-overview/07
 Blocked by: 01, 05
 Source: [spec.md](../spec.md), «Ticket-ы», 7; «Решение», 3 (Materials) и 4; «Решено советником» («Где лежат материалы»,
 «Ссылки», «Пустые части называются», «Linked machine»); «Связи с другими Epic-ами» (`worfy-results`); решение владельца
