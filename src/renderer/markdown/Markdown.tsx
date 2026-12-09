@@ -72,6 +72,12 @@ export interface MarkdownProps {
    * Kept the same between renders by the caller, or the text is parsed again.
    */
   rehypePlugins?: Options['rehypePlugins'] | undefined
+  /**
+   * Where a link to a file leads, when the caller knows the files the text may reach (the Epic overview, worfy-epic-overview
+   * ticket 05: the materials `epic.read` found): the path to open, or null — the link is shown as «not found» and opens
+   * nothing. Without it a file link opens its path relative to `baseDir`, as before.
+   */
+  fileLink?: ((href: string) => string | null) | undefined
 }
 
 /** remark plugins: autolink-edges runs last, on the links remark-gfm made. */
@@ -85,8 +91,9 @@ const PLUGINS_WITH_BREAKS = [remarkGfm, remarkSoftBreaks, remarkAutolinkEdges]
  */
 const keepWindowsPaths = (url: string): string => (isWindowsPathLink(url) ? url : defaultUrlTransform(url))
 
-function open(href: string | undefined, projectId: string | undefined, baseDir: string | undefined, note: (text: string) => void): void {
-  const target = classifyLink(href, baseDir)
+function open(href: string | undefined, projectId: string | undefined, baseDir: string | undefined, note: (text: string) => void, path?: string): void {
+  const classified = classifyLink(href, baseDir)
+  const target = path !== undefined && classified.kind === 'file' ? { kind: 'file' as const, path } : classified
   // An http(s):// address opens on the Machine where it was clicked: `shell.openExternal` is `local`,
   // so a window on a Linked machine calls its own main (worfy-link ticket 12).
   if (target.kind === 'external') {
@@ -109,6 +116,7 @@ function Link({
   className,
   text,
   showHost,
+  fileLink,
 }: {
   href: string | undefined
   children: ReactNode
@@ -118,16 +126,30 @@ function Link({
   /** The link's visible text, for showHost. */
   text: string
   showHost: boolean
+  fileLink: ((href: string) => string | null) | undefined
 }) {
   const target = classifyLink(href, baseDir)
   const file = useFileElsewhere()
   const [note, setNote] = useState<string | null>(null)
+  const inert = className === undefined ? 'w-md__inert-link' : `w-md__inert-link ${className}`
   // A file link without a Project opens nothing, so it does not look like a link either (review of worfy-polish ticket 162).
   if (target.kind === 'none' || (target.kind === 'file' && projectId === undefined)) {
     return (
-      <span className={className === undefined ? 'w-md__inert-link' : `w-md__inert-link ${className}`} title={href}>
+      <span className={inert} title={href}>
         {children}
       </span>
+    )
+  }
+  // The caller knows the files the text may reach: one it does not know opens nothing and says so.
+  const known = target.kind === 'file' && fileLink !== undefined && href !== undefined ? fileLink(href) : undefined
+  if (known === null) {
+    return (
+      <>
+        <span className={inert} title={`Not found: ${href}`}>
+          {children}
+        </span>{' '}
+        <span className="w-md__link-note">(not found)</span>
+      </>
     )
   }
   const host = showHost && target.kind === 'external' ? linkHost(text, target.url) : null
@@ -136,11 +158,11 @@ function Link({
     event.preventDefault()
     // A Project file lies on the window's Linked machine: the toast instead of its editor.
     if (target.kind === 'file' && projectId !== undefined && file.elsewhere) file.show()
-    else open(href, projectId, baseDir, setNote)
+    else open(href, projectId, baseDir, setNote, known)
   }
   return (
     <>
-      <a href={href} className={className} title={target.kind === 'external' ? target.url : target.path} onClick={onClick}>
+      <a href={href} className={className} title={target.kind === 'external' ? target.url : (known ?? target.path)} onClick={onClick}>
         {children}
       </a>
       {host !== null && <span className="w-md__link-host">({host})</span>}
@@ -277,7 +299,7 @@ function TaskCheckbox({ node, ...rest }: InputHTMLAttributes<HTMLInputElement> &
   return <input {...rest} aria-label={rest.type === 'checkbox' && name !== undefined && name !== '' ? name : rest['aria-label']} />
 }
 
-export function Markdown({ text, projectId, baseDir, breaks = false, github, story = false, storySelected, storyAside, showLinkHost = false, runId, rehypePlugins }: MarkdownProps) {
+export function Markdown({ text, projectId, baseDir, breaks = false, github, story = false, storySelected, storyAside, showLinkHost = false, runId, rehypePlugins, fileLink }: MarkdownProps) {
   const githubRepo = github === undefined ? undefined : github.repo
   const storyLines = useMemo(() => ({ selected: storySelected, aside: storyAside }), [storySelected, storyAside])
   const plugins = useMemo<NonNullable<Options['remarkPlugins']>>(() => {
@@ -287,7 +309,7 @@ export function Markdown({ text, projectId, baseDir, breaks = false, github, sto
   const components = useMemo<Components>(
     () => ({
       a: ({ node, href, children, className }) => (
-        <Link href={href} projectId={projectId} baseDir={baseDir} className={className} text={textOf(node as HastChild | undefined)} showHost={showLinkHost}>
+        <Link href={href} projectId={projectId} baseDir={baseDir} className={className} text={textOf(node as HastChild | undefined)} showHost={showLinkHost} fileLink={fileLink}>
           {children}
         </Link>
       ),
@@ -322,7 +344,7 @@ export function Markdown({ text, projectId, baseDir, breaks = false, github, sto
             },
           }),
     }),
-    [projectId, baseDir, githubRepo, story, showLinkHost],
+    [projectId, baseDir, githubRepo, story, showLinkHost, fileLink],
   )
   return (
     <div className={githubRepo === undefined ? 'w-md' : 'w-md w-md--github'}>

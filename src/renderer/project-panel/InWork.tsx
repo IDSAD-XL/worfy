@@ -4,7 +4,7 @@
 // Session without a Ticket shows only while its turn goes, under «Without a Ticket». At most five Ticket rows, the
 // newest first; «N more in Pipeline» opens the Pipeline. A Project without Epics shows «Plan your first epic →», as
 // the Canvas does (canvas/overlays/FirstEpic.tsx). What it shows is in-work.ts; the facts, in-work-sources.ts; where
-// a row leads, in-work-actions.ts.
+// a row leads, in-work-actions.ts. The name of a group's Epic opens its Epic overview (worfy-epic-overview ticket 05).
 //
 // A Ticket row opens its details in place of the sections, «← Work» back (ProjectPanel.tsx): the step, the PR, who
 // works, the Stage and for how long, Open Ticket. A Ticket of a Wave has no Session of its own (Q37): «Open in the
@@ -16,6 +16,7 @@
 import type { ReactNode } from 'react'
 import { WORK_STEPS, type WorkStep } from '../../shared/asks/stage-step'
 import { onStageFor } from '../../shared/workflow/pipeline'
+import { openEpicOverview } from '../epic-overview/open'
 import { useNow } from '../limits/useLimits'
 import { StatusChip } from '../theme/primitives'
 import { FIRST_EPIC_LABEL, inWorkOf, inWorkRows, showsAnything, type InWorkTicketRow, type InWorkView } from './in-work'
@@ -106,10 +107,12 @@ export interface InWorkListProps {
   onOpenRow: (row: InWorkTicketRow) => void
   /** The picture of a row's Ticket's Result (worfy-results ticket 05); null or absent — the row has none. */
   pictureOf?: ((row: InWorkTicketRow) => ReactNode) | undefined
+  /** Opens the Epic overview of a group's Epic from its name (worfy-epic-overview ticket 05); absent — the name is text. */
+  onOpenEpic?: ((epic: string) => void) | undefined
 }
 
 /** The section for a view of the Project; exported for tests, which pass their own. */
-export function InWorkList({ view, actions, onOpenRow, pictureOf }: InWorkListProps) {
+export function InWorkList({ view, actions, onOpenRow, pictureOf, onOpenEpic }: InWorkListProps) {
   return (
     <section className="w-in-work" aria-labelledby="in-work-heading" data-testid="in-work">
       <h2 id="in-work-heading" className="w-in-work__heading">
@@ -123,9 +126,22 @@ export function InWorkList({ view, actions, onOpenRow, pictureOf }: InWorkListPr
       {view.groups.map((group) => (
         <div key={group.epic} className="w-in-work__epic" data-testid="in-work-epic" data-epic={group.epic}>
           <div className="w-in-work__epic-head">
-            <span className="w-in-work__epic-name w-mono" data-testid="in-work-epic-head">
-              {group.epic} · {group.done} of {group.total} done
-            </span>
+            {onOpenEpic === undefined ? (
+              <span className="w-in-work__epic-name w-mono" data-testid="in-work-epic-head">
+                {group.epic} · {group.done} of {group.total} done
+              </span>
+            ) : (
+              <button
+                type="button"
+                className="w-link w-in-work__epic-name w-mono"
+                data-testid="in-work-epic-head"
+                aria-label={`Open the overview of ${group.epic}, ${group.done} of ${group.total} done`}
+                title="Open the Epic overview"
+                onClick={() => onOpenEpic(group.epic)}
+              >
+                {group.epic} · {group.done} of {group.total} done
+              </button>
+            )}
             {group.autopilot ? <StatusChip status="working" label="Autopilot" /> : null}
           </div>
           <ul className="w-in-work__rows">
@@ -211,6 +227,7 @@ export function InWork(props: WorkSectionProps) {
       view={view}
       actions={actions}
       pictureOf={pictureOf}
+      onOpenEpic={(epic) => openEpicOverview(props.projectId, epic)}
       onOpenRow={(row) => props.openDetail({ title: row.title, body: <LiveDetail section={props} clicked={row} actions={actions} /> })}
     />
   )

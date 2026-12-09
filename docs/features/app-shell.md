@@ -285,7 +285,8 @@ show.
 
 ### How it works
 
-One registry holds the nine views of the main area, the seven with a button among them. Each view's name, tooltip, icon,
+One registry holds the ten views of the main area, the seven with a button among them; the Code story, the Changes of a
+Ticket and the Epic overview open from what they show. Each view's name, tooltip, icon,
 badge, whether it needs a Project and what a press opens are written there once, and the View rows of the Command
 palette are built from it too. A badge reads the source its view already reads: every view stays mounted, so a badge
 asks main and GitHub for nothing new.
@@ -428,6 +429,8 @@ Some rows exist only in some states:
 - Open changes `<epic>/<NN>`: for a Ticket with a worktree branch, a `Branch:` line or in work, the Ticket in the detail.
   It opens the Ticket's [Changes view](changes.md#the-changes-view) over the whole window, as the button Changes of the
   card does; **← Canvas** and Esc go back. It reads git only, so a read-only screen keeps it active.
+- Open epic overview: one row per Epic, closed Epics too, the Epic in the detail. It opens the Epic overview over the
+  whole main area; Esc and **Back** go to the Canvas. It only reads, so a read-only screen keeps it active.
 - Resolve conflicts, Fix checks and Address comments `<owner>/<repo>#<N>`: a row for each action the button of a
   Ticket and its «▾» offer, the Ticket in the detail. An inactive row gives the same reason as the button. Picked from
   the palette, a new Session Node goes where any new Node goes.

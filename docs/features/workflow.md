@@ -89,7 +89,9 @@ drawn only when both Tickets have a card on the Canvas.
 **The sidebar and the palette.** The Epics section lists the Epics of the active Project — under "All Projects" of the
 sidebar's Project switcher, then those of every other Project with Epics, each under its name (see
 [App shell](app-shell.md#sidebar)) — with their progress, `N in
-work` and how long ago their last work was ("2h", "3d"); a click centres the frame. An Epic's last work is the newest
+work` and how long ago their last work was ("2h", "3d"); a click centres the frame, and a double click opens the
+Epic overview (one Epic over the whole main area: its header, the tabs Overview and Spec; Esc or **Back** goes back). The
+Command palette's "Open epic overview" opens it from the keyboard, one row per Epic, closed Epics too. An Epic's last work is the newest
 status change among its Tickets (the time of the `Status:` line: claim, block, done). An Epic none of whose Tickets has
 changed status yet takes the time its `spec.md` was last written. Epics with a Ticket in work come first, then the rest
 by last work, newest first. An Epic with no Ticket in work and no work for longer than the threshold goes into the group

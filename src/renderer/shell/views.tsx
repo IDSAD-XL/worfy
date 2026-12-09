@@ -1,8 +1,9 @@
-// The registry of the views of the main area (worfy-layout ticket 01): one list for all nine ShellView values. The
+// The registry of the views of the main area (worfy-layout ticket 01): one list for all ten ShellView values. The
 // View buttons of the three zones — header, rail and footer — are drawn from it (ViewZone.tsx, worfy-layout ticket 04),
 // and the View rows of the Command palette are built from it (palette/commands.ts), so a view's name, icon, tooltip and
 // what opens it are written here once.
-// `story` (a Code story) and `changes` (the Changes of a Ticket) have no button: they open from their Ticket.
+// `story` (a Code story) and `changes` (the Changes of a Ticket) have no button: they open from their Ticket; nor has
+// `epic-overview`, which opens from its Epic.
 import type { ComponentType, ReactNode } from 'react'
 import { openAcceptance } from '../acceptance/open'
 import type { Ask, AskKind, AskList } from '../../shared/asks/asks'
@@ -135,7 +136,7 @@ function icon(paths: ReactNode): ComponentType {
   return Icon
 }
 
-/** The nine views, the seven with a button in the order of the toolbar. */
+/** The ten views, the seven with a button in the order of the toolbar. */
 export const VIEWS: readonly ViewEntry[] = [
   {
     id: 'canvas',
@@ -295,6 +296,8 @@ export const VIEWS: readonly ViewEntry[] = [
   },
   { id: 'story', area: 'Code story' },
   { id: 'changes', area: 'Changes' },
+  // One Epic over the whole main area (worfy-epic-overview ticket 05, epic-overview/open.ts): it opens from its Epic.
+  { id: 'epic-overview', area: 'Epic overview' },
 ]
 
 /** A view with a View button. */

@@ -57,6 +57,8 @@
 // "Open code story" (worfy-code-stories ticket 10) is a row per Epic with its `story.md` and per Ticket with the story of
 // its PR (`stories/<NN>-<slug>.md`), the Epic or the Ticket its detail: it opens that story in the Story view, as the
 // "Code story" buttons of the Epic frame and the Ticket card do (stories/open.ts). A read, so a read-only screen keeps it.
+// "Open epic overview" (worfy-epic-overview ticket 05) is a row per Epic, a closed one too, the Epic its detail: it opens
+// the Epic overview over the whole main area (epic-overview/open.ts). A read, so a read-only screen keeps it.
 // "Library" (worfy-results ticket 06) opens Library over any view, the Canvas too, on the Results of the open Project
 // (results/library-store.ts). A read, so a read-only screen keeps it.
 import type { AdrEntry } from '../../shared/ipc/docs'
@@ -82,6 +84,7 @@ import { requestRepack } from '../canvas/sources/epics'
 import { showNode } from '../canvas/show-node'
 import { createCanvasNode, focusCanvasNode, openAdr, requestArrangeByEpic, requestTidyUp, setTagFilter, type TagFilter } from '../find/canvas-requests'
 import { kindLabel, nodeTitle, normalizeQuery, type Rankable } from '../find/search-index'
+import { openEpicOverview } from '../epic-overview/open'
 import { openGettingStarted } from '../getting-started/store'
 import { shownTopics } from '../guide/registry'
 import { openGuide, useGuide } from '../guide/store'
@@ -792,6 +795,26 @@ function storyCommands({ project, model }: CommandContext): PaletteCommand[] {
   return commands
 }
 
+/**
+ * "Open epic overview" for each Epic of the Project, a closed one too (worfy-epic-overview ticket 05): the Epic overview
+ * over the main area, opened from outside the views, so Esc goes to the Canvas. A read, so a read-only screen keeps it.
+ */
+function epicOverviewCommands({ project, model }: CommandContext): PaletteCommand[] {
+  if (!project || !model || model.error !== null) return []
+  const projectId = project.id
+  return model.epics.map((epic) => ({
+    id: `epic-overview:${epic.epic}`,
+    group: 'View',
+    title: 'Open epic overview',
+    detail: `Epic ${epic.epic}`,
+    keys: [`epic overview ${epic.epic}`, `overview ${epic.epic}`, `spec ${epic.epic}`],
+    run: () => {
+      openEpicOverview(projectId, epic.epic, 'outside')
+      return undefined
+    },
+  }))
+}
+
 /** The commands the palette ranks for `query`: with an empty field, those without `queryOnly`. */
 export function forQuery(commands: readonly PaletteCommand[], query: string): readonly PaletteCommand[] {
   return normalizeQuery(query) === '' ? commands.filter((command) => command.queryOnly !== true) : commands
@@ -807,6 +830,7 @@ export function buildCommands(context: CommandContext): PaletteCommand[] {
     ...updateCommands(context),
     ...viewCommands(context),
     ...storyCommands(context),
+    ...epicOverviewCommands(context),
     ...workflowActionCommands(context),
     ...machineCommands(context),
     ...goToCommands(context),

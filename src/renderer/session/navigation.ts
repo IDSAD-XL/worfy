@@ -102,8 +102,8 @@ export function noteCanvasLaidOut(): void {
   if (!useCanvasLaidOut.getState().laidOut) useCanvasLaidOut.setState({ laidOut: true })
 }
 
-/** The views over the whole main area that Esc leaves: a Code story and the Runs view (Run history, Work track). */
-export type ReturnableView = 'story' | 'history'
+/** The views over the whole main area that Esc leaves: a Code story, the Runs view (Run history, Work track) and the Epic overview. */
+export type ReturnableView = 'story' | 'history' | 'epic-overview'
 
 /**
  * Who opened such a view: a view of worfy — the conversation of a Session, the Project panel, the Canvas, Pull
