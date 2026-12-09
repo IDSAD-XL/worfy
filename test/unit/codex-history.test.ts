@@ -6,7 +6,7 @@
 import { describe, expect, it } from 'vitest'
 import { oneLineTitle } from '../../src/main/claude-home/registry'
 import { codexCommandOf, codexSlashCommands, CODEX_BUILT_IN_COMMANDS, slashName } from '../../src/main/vendors/codex/commands'
-import { codexHistorySessions, codexTranscript } from '../../src/main/vendors/codex/history'
+import { codexHistorySessions, codexOldTurn, codexTranscript } from '../../src/main/vendors/codex/history'
 import type { Thread } from '../../src/main/vendors/codex/protocol/ts/v2/Thread'
 import type { SkillMetadata } from '../../src/main/vendors/codex/protocol/ts/v2/SkillMetadata'
 import { userInput } from '../../src/main/vendors/codex/session'
@@ -312,5 +312,46 @@ describe('the Subagents of a thread of thread/read as transcript entries', () =>
       { uuid: 'close_1', timestamp: iso(34), sidechain: false, event: event('finished', 'thr_b', 'close_1', { status: 'failed', result: 'boom' }) },
       { uuid: 'm1', timestamp: iso(41), sidechain: false, event: { type: 'text', text: 'Done.', messageId: 'm1', parentToolUseId: null, synthetic: false } },
     ])
+  })
+})
+
+describe('an old turn of a thread of thread/read (worfy-agent-turn ticket 04)', () => {
+  const ms = (seconds: number): number => (1793000000 + seconds) * 1000
+  const message = (id: string, text: string, seconds: number) => ({ type: 'userMessage', id, clientId: null, content: [{ type: 'text', text, text_elements: [] }], startedAtMs: ms(seconds), completedAtMs: ms(seconds) })
+  const answer = (id: string, text: string, seconds: number) => ({ type: 'agentMessage', id, text, startedAtMs: ms(seconds), completedAtMs: ms(seconds) })
+  const turn = (id: string, items: unknown[], status: string, startedAt: number, completedAt: number | null, durationMs: number | null) => ({
+    id,
+    rootTurnId: null,
+    itemsView: 'full',
+    error: null,
+    items,
+    status,
+    startedAt: 1793000000 + startedAt,
+    completedAt: completedAt === null ? null : 1793000000 + completedAt,
+    durationMs,
+  })
+
+  it('a message steered into a Codex turn makes a turn of its own: the first takes the start, the last the end and the result', () => {
+    const read = thread({ id: 'thr_s', cwd: '/p', turns: [turn('turn_1', [message('u1', 'Fix it.', 1), answer('m1', 'Looking.', 2), message('u2', 'Only the parser.', 3), answer('m2', 'Done.', 9)], 'completed', 0, 10, 10_000)] as unknown as Thread['turns'] })
+    const first = codexOldTurn(read, { at: ms(1) })
+    expect(first.turn).toMatchObject({ prompt: 'Fix it.', start: ms(0), end: ms(2) })
+    expect(first.turn?.sections.at(-1)?.result).toBeNull()
+    expect(first.next).toBe(ms(3))
+    const second = codexOldTurn(read, { at: ms(3) })
+    expect(second.turn).toMatchObject({ prompt: 'Only the parser.', start: ms(3), end: ms(10) })
+    expect(second.turn?.sections.at(-1)?.result).toEqual({ subtype: 'completed', isError: false, durationMs: 10_000, interrupted: false })
+  })
+
+  it('a turn that still runs has no end of Codex and no result; a failed one is an error; a time past every turn finds none', () => {
+    const read = thread({
+      id: 'thr_r',
+      cwd: '/p',
+      turns: [turn('turn_1', [message('u1', 'Build.', 1), answer('m1', 'No.', 2)], 'failed', 0, 5, null), turn('turn_2', [message('u2', 'Again.', 10)], 'inProgress', 10, null, null)] as unknown as Thread['turns'],
+    })
+    expect(codexOldTurn(read, { at: ms(1) }).turn?.sections.at(-1)?.result).toEqual({ subtype: 'failed', isError: true, durationMs: 5000, interrupted: false })
+    const running = codexOldTurn(read, { uuid: 'u2' })
+    expect(running.turn).toMatchObject({ prompt: 'Again.', start: ms(10), end: ms(10) })
+    expect(running.turn?.sections.at(-1)?.result).toBeNull()
+    expect(codexOldTurn(read, { at: ms(11) })).toEqual({ found: false, vendor: 'codex', turn: null, next: null, subagents: [] })
   })
 })

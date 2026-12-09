@@ -12,6 +12,11 @@
 // The answers of `claudeHome.live` and `claudeHome.subagents` are also pushed to the clients that subscribe to them
 // (worfy-perf ticket 05, src/main/push/scheduler.ts).
 //
+// `claudeHome.agentTurn` answers an old turn of a Session as the finished model the Sequence view draws (worfy-agent-turn
+// ticket 04): a Claude Code Session's is read in the worker thread of the transcript index
+// (src/main/usage/transcript-index/turns.ts), a Codex Session's from a short `codex app-server` at the person's ask
+// only; `claudeHome.watchAgentTurn` pushes a Claude Code Session's turn again as its files grow, at most once a second.
+//
 // The live Sessions a watcher sees also go to liveSessionListeners (ticket 21: a notification when
 // a Session from the registry finishes its turn, src/main/notify.ts): once when the watcher starts,
 // and again after each change of the registry.
@@ -42,9 +47,13 @@ import { appPush, type PushScheduler } from '../push/scheduler'
 import { followTranscripts, LIVE_TOPIC, touchSession, pushedTranscript, transcriptTopics } from '../push/transcripts'
 import type { MaskedSession } from '../masking/store'
 import { claudeHomeFolders } from '../storage/vendor-homes'
+import { localTurnIndex, NO_TURN, type AgentTurnPort } from '../usage/transcript-index/turns'
+import { appCodexTurns, NO_CODEX_TURNS, type CodexTurnReader } from '../vendors/codex/history'
 import { appCodexSessions, codexTranscriptAnswer, NO_CODEX_SESSIONS, type CodexSessions } from '../vendors/codex/sessions-on-canvas'
 import { appCodexSubagents, NO_CODEX_SUBAGENTS, type CodexSubagents } from '../vendors/codex/subagents'
 import {
+  claudeHomeAgentTurn,
+  claudeHomeAgentTurnPushed,
   claudeHomeCancelTranscript,
   claudeHomeChanged,
   claudeHomeClose,
@@ -60,12 +69,16 @@ import {
   claudeHomeSubagentTranscript,
   claudeHomeTranscript,
   claudeHomeTranscriptFind,
+  claudeHomeUnwatchAgentTurn,
   claudeHomeUnwatchLive,
   claudeHomeUnwatchSubagents,
+  claudeHomeWatchAgentTurn,
   claudeHomeWatchLive,
   claudeHomeWatchSubagents,
   subagentsPatchOf,
+  type AgentTurnAnswer,
   type SubagentsPatch,
+  type TurnQuestion,
   type HistorySession,
   type LiveSession,
 } from '../../shared/ipc/claude-home'
@@ -499,6 +512,8 @@ export function claudeHomeHandlers(
   codexSubagents: CodexSubagents = NO_CODEX_SUBAGENTS,
   push: PushScheduler = appPush,
   historyMasking: () => Promise<HistoryMasking | null> = async () => null,
+  turns: AgentTurnPort = localTurnIndex,
+  codexTurns: CodexTurnReader = NO_CODEX_TURNS,
 ): HandlerModule {
   const notFound = { found: false, events: [], cursor: { offset: 0, fileId: null }, reset: false, more: false }
   /**
@@ -590,6 +605,33 @@ export function claudeHomeHandlers(
     // A Subagent that did not change is the object the window was given before (cutEach): it goes as its index.
     patches: { of: subagentsPatchOf, send: (target, input, patch) => emit(target, claudeHomeSubagentsPushed, { ...input, ...patch }) },
   })
+  /**
+   * An old turn of a Session (worfy-agent-turn ticket 04): a Claude Code Session's read where the transcript index runs
+   * (`turns`, its worker in the app), so this thread parses no file of it; a Codex Session's — only one the last list of
+   * its Codex Sessions named — from a short `codex app-server`, only when `askCodex` (the person's own ask).
+   */
+  const turnOf = async (root: RegistryRoot, sessionId: string, question: TurnQuestion, path: string | null, askCodex: boolean): Promise<AgentTurnAnswer> => {
+    if (path !== null) return turns.agentTurn(path, question)
+    if (!askCodex || !codex.cached(rootPath(root)).some((session) => session.id === sessionId)) return NO_TURN
+    return codexTurns.turn(sessionId, question)
+  }
+  // The scheduler sends a key at most once a GAP_MS (src/main/push/scheduler.ts): a turn that runs is pushed at most once a second.
+  const turnPush = pushHandlers<{ projectRoot: string; sessionId: string; turn: TurnQuestion }, AgentTurnAnswer>(push, {
+    channel: claudeHomeWatchAgentTurn.name,
+    source: ({ projectRoot, sessionId, turn }, caller) => {
+      const transcript = pushedTranscript((root) => registry.transcriptPath(root, sessionId))
+      return {
+        topics: transcriptTopics(sessionId),
+        read: async (fresh) => {
+          const root = await rootOf(projectRoot, caller)
+          return turnOf(root, sessionId, turn, await transcript.path(root, fresh), false)
+        },
+        allowed: () => rootOf(projectRoot, caller),
+        pace: () => ({ safetyMs: transcript.safetyMs() }),
+      }
+    },
+    send: (target, input, update) => emit(target, claudeHomeAgentTurnPushed, { ...input, ...update }),
+  })
   return [
     defineHandler(claudeHomeSessions, async ({ projectRoot }, { event }) => {
       const root = await rootOf(projectRoot, event)
@@ -631,6 +673,12 @@ export function claudeHomeHandlers(
     }),
     defineHandler(claudeHomeWatchSubagents, subagentsPush.watch),
     defineHandler(claudeHomeUnwatchSubagents, subagentsPush.unwatch),
+    defineHandler(claudeHomeAgentTurn, async ({ projectRoot, sessionId, turn }, { event }) => {
+      const root = await rootOf(projectRoot, event)
+      return turnOf(root, sessionId, turn, await registry.transcriptPath(root, sessionId), true)
+    }),
+    defineHandler(claudeHomeWatchAgentTurn, turnPush.watch),
+    defineHandler(claudeHomeUnwatchAgentTurn, turnPush.unwatch),
     defineHandler(claudeHomeHiddenSubagents, ({ projectId }) => hidden.list(projectId)),
     defineHandler(claudeHomeHideSubagents, ({ projectId, sessionId, ids }) => hidden.hide(projectId, sessionId, ids)),
     defineHandler(claudeHomeShowSubagents, ({ projectId, sessionId }) => hidden.show(projectId, sessionId)),
@@ -691,7 +739,15 @@ const appCodex = appCodexSessions((root) => appRegistry.roots({ path: root, loca
 /** The Masking of the app's Sessions, for the history a Linked machine reads; imported on its first call. */
 const appHistoryMasking = (): Promise<HistoryMasking> => import('../agent/app-registry').then(({ appSessionMasking }) => appSessionMasking())
 
-// The Subagent files are read in the worker thread of the transcript index (worfy-perf ticket 04).
+/**
+ * The old turns of Claude Code Sessions, read in the worker thread of the transcript index (worfy-agent-turn ticket 04),
+ * imported at the first question so a test that loads this module starts none.
+ */
+const appTurnIndex: AgentTurnPort = {
+  agentTurn: async (path, question) => (await import('../usage/transcript-index/app-index')).appTranscriptIndex().agentTurn(path, question),
+}
+
+// The Subagent files and the old turns are read in the worker thread of the transcript index (worfy-perf ticket 04).
 export default claudeHomeHandlers(
   appRegistry,
   undefined,
@@ -703,4 +759,6 @@ export default claudeHomeHandlers(
   appCodexSubagents(appCodex),
   undefined,
   appHistoryMasking,
+  appTurnIndex,
+  appCodexTurns,
 ) satisfies HandlerModule

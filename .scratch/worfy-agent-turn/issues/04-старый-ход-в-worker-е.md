@@ -1,7 +1,8 @@
 # 04: Старый ход из файлов — чтение в worker-е индекса, Codex по запросу
 
 Type: task
-Status: open
+Status: claimed 2026-12-09T04:27Z
+Branch: worfy-agent-turn/04
 Blocked by: 01
 Source: [spec.md](../spec.md), «Ticket-ы», 4; «Решение», 5; «Решено советником» («Объём», «Codex»); «Решения по
 реализации» («Worker индекса»); «Решения по test-ам», Contract и «Бюджеты» (main thread); истории 3, 7; «Риски»

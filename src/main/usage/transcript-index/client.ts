@@ -15,10 +15,10 @@ const STOPPED = Symbol('worker stopped')
 /** Whether the question failed because the worker stopped, not on a file. */
 export const workerStopped = (error: unknown): boolean => typeof error === 'object' && error !== null && STOPPED in error
 
-/** What the Limits ledger, Work track, the Flight Recorder and the readers of Subagents and Bindings ask the transcript index. */
+/** What the Limits ledger, Work track, the Flight Recorder, the readers of Subagents and Bindings and the Sequence view (an old turn) ask the transcript index. */
 export type TranscriptIndexPort = PortAnswers
 
-const METHODS: readonly IndexMethod[] = ['projectTranscripts', 'workTrackTranscripts', 'otherProjects', 'readRun', 'runGrew', 'runTimeline', 'runClose', 'ledgerSessions', 'ledgerView', 'ledgerCache', 'subagents', 'bindingSignals', 'bindingFile']
+const METHODS: readonly IndexMethod[] = ['projectTranscripts', 'workTrackTranscripts', 'otherProjects', 'readRun', 'runGrew', 'runTimeline', 'runClose', 'ledgerSessions', 'ledgerView', 'ledgerCache', 'subagents', 'bindingSignals', 'bindingFile', 'agentTurn']
 
 /** A port whose every question goes through `go`. */
 function portOf(go: <M extends IndexMethod>(method: M, args: IndexQuestions[M]['args']) => Promise<IndexQuestions[M]['answer']>): TranscriptIndexPort {

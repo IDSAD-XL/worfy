@@ -19,14 +19,19 @@
 // - usage(id): `account/usage/read` with the thread (worfy-limits-ledger ticket 06): its groups summed per
 //   model and for the thread (codexHistoryUsage). A `Turn` has no counts, so the history of Codex has the
 //   sums of a thread only; the credit estimates (`estimatedUsageCreditsMicros`) are not taken.
+// - An old turn (codexTurnReader, worfy-agent-turn ticket 04): `thread/read` as read(id), and the model of one turn with
+//   Codex's start, end and duration of it (codexOldTurn), only when the person asks for it.
 //
 // worfy writes nothing into CODEX_HOME (ADR-0005): it only looks whether the folder exists, and no
 // Codex is started when it does not: such a Codex has no threads.
+import { agentTurns } from '../../../shared/agent-turn/model'
 import type { AgentEvent } from '../../../shared/agent/events'
-import type { TranscriptEntry } from '../../../shared/transcript/parse'
+import type { AgentTurnAnswer, TurnQuestion } from '../../../shared/ipc/claude-home'
+import { mainThreadEvents, type TranscriptEntry } from '../../../shared/transcript/parse'
 import { isInsidePath, wholeTitle } from '../../claude-home/registry'
 import type { HistoryPart, HistorySession, HistoryTokens, HistoryUsage } from '../history'
 import { codexHomes, codexThere } from '../../storage/vendor-homes'
+import { turnForWindow } from '../../usage/transcript-index/turns'
 import { appCodexStarter, CODEX_ASK_TIMEOUT_MS, withCodex, type StartCodex } from './account'
 import { CodexItems } from './items'
 import type { CollabAgentStatus } from './protocol/ts/v2/CollabAgentStatus'
@@ -277,3 +282,75 @@ export function codexHistoryPart(options: CodexHistoryOptions = {}): HistoryPart
 
 /** The history part of the app's Codex driver. */
 export const codexHistory: HistoryPart = codexHistoryPart()
+
+/** No turn of a Codex Session: not there, or not its. */
+const NO_CODEX_TURN: AgentTurnAnswer = { found: false, vendor: 'codex', turn: null, next: null, subagents: [] }
+
+/** The Codex turn that holds the item `id`. */
+const codexTurnOf = (thread: Thread, id: string | undefined): Turn | undefined => (id === undefined ? undefined : (thread.turns ?? []).find((turn) => turn.items.some((item) => item.id === id)))
+
+/**
+ * The turn `question` names of a thread read with its turns (worfy-agent-turn ticket 04): the model of the turn
+ * (src/shared/agent-turn/model.ts) over its transcript entries, with Codex's own times of the turn — its start and its
+ * end, and in its section's result how long it took and how it ended — which its items alone do not give. A turn of
+ * worfy that is part of a Codex turn (a message steered into it) takes the start only when it is the first, and the end
+ * and the result only when it is the last. A Subagent of Codex has no transcript: it is one lane with no steps.
+ */
+export function codexOldTurn(thread: Thread, question: TurnQuestion): AgentTurnAnswer {
+  const entries = codexTranscript(thread)
+  const turns = agentTurns(mainThreadEvents(entries), { vendor: 'codex' })
+  const prompt = (at: number | null): TranscriptEntry | undefined => entries.find((entry) => entry.event.type === 'notice' && entry.event.kind === 'user' && entry.timestamp !== undefined && Date.parse(entry.timestamp) === at)
+  const at = 'at' in question ? question.at : (() => {
+    const entry = entries.find((each) => each.uuid === question.uuid && each.event.type === 'notice')
+    return entry?.timestamp === undefined ? null : Date.parse(entry.timestamp)
+  })()
+  if (at === null) return NO_CODEX_TURN
+  const index = turns.findIndex((turn) => turn.prompt !== null && turn.start !== null && turn.start >= at)
+  const turn = turns[index]
+  if (turn === undefined) return NO_CODEX_TURN
+  const next = turns[index + 1]?.start ?? null
+  const own = codexTurnOf(thread, prompt(turn.start)?.uuid)
+  const timed = { ...turn, sections: [...turn.sections] }
+  if (own !== undefined) {
+    const first = own.items.find((item) => item.type === 'userMessage')?.id === prompt(turn.start)?.uuid
+    const last = next === null || codexTurnOf(thread, prompt(next)?.uuid) !== own
+    if (first && typeof own.startedAt === 'number') timed.start = own.startedAt * 1000
+    if (last && typeof own.completedAt === 'number') {
+      timed.end = own.completedAt * 1000
+      const section = timed.sections.at(-1)
+      if (section !== undefined && own.status !== 'inProgress') {
+        const durationMs = own.durationMs ?? (timed.start === null ? 0 : timed.end - timed.start)
+        timed.sections[timed.sections.length - 1] = { ...section, end: timed.end, result: { subtype: own.status, isError: own.status === 'failed', durationMs, interrupted: own.status === 'interrupted' } }
+      }
+    }
+  }
+  return { found: true, vendor: 'codex', turn: turnForWindow(timed), next, subagents: turn.subagents.map(({ taskId }) => ({ taskId, agentId: null, turns: null })) }
+}
+
+/** What reads an old turn of a Codex Session: a short `codex app-server`, at each ask. */
+export interface CodexTurnReader {
+  turn(id: string, question: TurnQuestion): Promise<AgentTurnAnswer>
+}
+
+/** No Codex to read a turn from. */
+export const NO_CODEX_TURNS: CodexTurnReader = { turn: async () => NO_CODEX_TURN }
+
+/**
+ * The reader of old turns of Codex threads over `options` (worfy-agent-turn ticket 04): `thread/read` with the turns, as
+ * read() of the history part, then the turn (codexOldTurn). It starts a process: the window asks only at the person's
+ * ask (`claudeHome.agentTurn`), never for a subscription.
+ */
+export function codexTurnReader(options: CodexHistoryOptions = {}): CodexTurnReader {
+  const start = options.start ?? appCodexStarter
+  const homes = options.codexHomes ?? codexHomes
+  return {
+    async turn(id, question) {
+      if (!(await codexThere(homes))) return NO_CODEX_TURN
+      const answer = await withCodex(start, undefined, (ask) => ask.request<ThreadReadResponse, 'thread/read'>('thread/read', { threadId: id, includeTurns: true }, CODEX_ASK_TIMEOUT_MS))
+      return codexOldTurn(answer.thread, question)
+    },
+  }
+}
+
+/** The app's reader of old Codex turns. */
+export const appCodexTurns: CodexTurnReader = codexTurnReader()

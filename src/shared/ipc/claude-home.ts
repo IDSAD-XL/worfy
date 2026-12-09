@@ -450,8 +450,115 @@ export const claudeHomeSubagentsPushed = eventChannel(
   'read',
 )
 
+/**
+ * Which turn of a Session (worfy-agent-turn ticket 04): the one that starts at `at` — the time of the person's message
+ * that starts it, ms; the first one that starts at or after it — or the one that starts with the record `uuid`.
+ */
+export const turnQuestionSchema = z.union([z.object({ at: z.number().finite() }), z.object({ uuid: z.string().min(1).max(200) })])
+export type TurnQuestion = z.infer<typeof turnQuestionSchema>
+
+const nullableTime = z.number().nullable()
+
+/**
+ * One call of a turn as a window gets it (TurnCall, src/shared/agent-turn/model.ts) — with no input: the view shows its
+ * main argument, and the input of a Write or an Edit would make the turn of a Session as large as the files it wrote.
+ * Its argument and the first line of its result are cut (turnForWindow, src/main/usage/transcript-index/turns.ts).
+ */
+const turnCallReadSchema = z.object({
+  id: z.string(),
+  name: z.string(),
+  argument: z.string(),
+  messageId: z.string().nullable(),
+  start: nullableTime,
+  end: nullableTime,
+  isError: z.boolean().nullable(),
+  resultLine: z.string().nullable(),
+})
+
+const turnWaitSchema = z.object({ start: z.number(), end: nullableTime, toolUseId: z.string().nullable() })
+
+const turnSectionReadSchema = z.object({
+  index: z.number().int().nonnegative(),
+  origin: z.union([z.object({ kind: z.literal('human') }), z.object({ kind: z.literal('report'), taskId: z.string(), toolUseId: z.string().nullable() }), z.object({ kind: z.literal('other') })]),
+  start: nullableTime,
+  end: nullableTime,
+  calls: z.array(turnCallReadSchema),
+  responses: z.array(z.object({ messageId: z.string(), calls: z.array(z.string()) })),
+  parallel: z.array(z.array(z.string())),
+  retries: z.array(z.array(z.string())),
+  result: z.object({ subtype: z.string(), isError: z.boolean(), durationMs: z.number(), interrupted: z.boolean() }).nullable(),
+  waits: z.array(turnWaitSchema),
+})
+
+/** A turn of the model (AgentTurn, src/shared/agent-turn/model.ts) as a window gets it: its calls with no input (turnCallReadSchema). */
+export const agentTurnReadSchema = z.object({
+  index: z.number().int().nonnegative(),
+  prompt: z.string().nullable(),
+  start: nullableTime,
+  end: nullableTime,
+  sections: z.array(turnSectionReadSchema),
+  subagents: z.array(
+    z.object({
+      taskId: z.string(),
+      toolUseId: z.string().nullable(),
+      description: z.string().nullable(),
+      subagentType: z.string().nullable(),
+      background: z.boolean(),
+      start: nullableTime,
+      end: nullableTime,
+      status: z.string().nullable(),
+      afterTurnEnd: z.boolean(),
+    }),
+  ),
+  compactions: z.array(z.object({ start: nullableTime, end: nullableTime })),
+  waits: z.array(turnWaitSchema),
+})
+export type AgentTurnRead = z.infer<typeof agentTurnReadSchema>
+
+/**
+ * An old turn of a Session read from its files (worfy-agent-turn ticket 04): the model of the turn, built where the
+ * transcript index runs (src/main/usage/transcript-index/turns.ts), never in the main thread; and the steps of each of
+ * its Subagents — the turns of its own transcript — or none (`turns` null): a Codex Subagent has no transcript, and is
+ * one lane with no steps. `next` is when the next turn starts, null after the last. `found` is false when the Session
+ * or the turn is not there.
+ */
+export const agentTurnAnswerSchema = z.object({
+  found: z.boolean(),
+  vendor: z.enum(['claude', 'codex']),
+  turn: agentTurnReadSchema.nullable(),
+  next: nullableTime,
+  subagents: z.array(z.object({ taskId: z.string(), agentId: z.string().nullable(), turns: z.array(agentTurnReadSchema).nullable() })),
+})
+export type AgentTurnAnswer = z.infer<typeof agentTurnAnswerSchema>
+
+/**
+ * A turn of a Session (worfy-agent-turn ticket 04) for the Sequence view: the finished model, not the events. A Codex
+ * Session's turn is read by a short `codex app-server` (src/main/vendors/codex/history.ts) only here, at the person's
+ * ask. `local`: the spec of worfy-agent-turn leaves the Sequence of a Linked machine out — the size of the answer of a
+ * long turn over a link connection is not measured.
+ */
+export const claudeHomeAgentTurn = invokeChannel(
+  'claudeHome.agentTurn',
+  z.object({ projectRoot: absolutePath, sessionId: sessionIdSchema, turn: turnQuestionSchema }),
+  agentTurnAnswerSchema,
+  'local',
+)
+
+/**
+ * Subscribes the calling window to the answers of `claudeHome.agentTurn` for a turn of a Claude Code Session, read again
+ * when its files change, at most once a second (GAP_MS, src/main/push/scheduler.ts). A Codex Session's turn is never
+ * read for it (`found` false): Codex is asked only by `claudeHome.agentTurn`.
+ */
+export const claudeHomeWatchAgentTurn = invokeChannel('claudeHome.watchAgentTurn', claudeHomeAgentTurn.input, z.object(pushFields(agentTurnAnswerSchema)), 'local')
+export const claudeHomeUnwatchAgentTurn = invokeChannel('claudeHome.unwatchAgentTurn', claudeHomeAgentTurn.input, pushClosedSchema, 'local')
+export const claudeHomeAgentTurnPushed = eventChannel('claudeHome.agentTurnPushed', claudeHomeAgentTurn.input.extend(pushFields(agentTurnAnswerSchema)), 'local')
+
 declare module './channels' {
   interface IpcContract {
+    'claudeHome.agentTurn': typeof claudeHomeAgentTurn
+    'claudeHome.watchAgentTurn': typeof claudeHomeWatchAgentTurn
+    'claudeHome.unwatchAgentTurn': typeof claudeHomeUnwatchAgentTurn
+    'claudeHome.agentTurnPushed': typeof claudeHomeAgentTurnPushed
     'claudeHome.sessions': typeof claudeHomeSessions
     'claudeHome.live': typeof claudeHomeLive
     'claudeHome.watchLive': typeof claudeHomeWatchLive
