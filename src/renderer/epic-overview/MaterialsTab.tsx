@@ -8,10 +8,11 @@
 // picture as an <img> of the bytes `epic.image` reads (on the Machine of the Project, as the texts are); a PDF in the
 // viewer of `epic.pdf.open` — a <webview> on a partition of its own that main walls and lets attach only at the address
 // of this one PDF (src/main/epic/pdf-viewer.ts), closed with the material. The viewer is this Machine's: a window of a
-// Linked machine, or a PDF main refuses, keeps «Open in default app». What no channel reads — an `.ico`, a prototype
-// `.html` until its live view (ticket 08) — opens outside through `shell.openInEditor`, with its checks; so do «Open in
-// editor», «Open in browser» and «Open in default app», the fallbacks of each material. Nothing a material holds runs in
-// the window.
+// Linked machine, or a PDF main refuses, keeps «Open in default app». A prototype `.html` runs live in the prototype
+// viewer of Results (ticket 08; src/renderer/results/PrototypeViewer.tsx), a Dialog over the window whose walled page
+// main serves with the files beside it; «Open in the default program» is the viewer's second button. What no channel
+// reads — an `.ico` — opens outside through `shell.openInEditor`, with its checks; so do «Open in editor», «Open in
+// browser» and «Open in default app», the fallbacks of each material. Nothing a material holds runs in the window.
 //
 // A material can stand beside the spec or a Ticket's full text (`tickets.read`), in two columns whose width the divider
 // changes; closing a column leaves one. «Ask about this» puts the material's path into the input field of the
@@ -19,9 +20,9 @@
 //
 // Under the list, the Results of the Epic (worfy-results): a row of the same tiles as the Project panel's Results, and
 // «View all in Library», which opens Library on this Epic.
-import { createElement, useEffect, useMemo, useState, type ReactNode } from 'react'
+import { createElement, useCallback, useEffect, useMemo, useState, type ReactNode } from 'react'
 import type { EpicMaterial, EpicRead } from '../../shared/ipc/epic'
-import { invoke } from '../ipc'
+import { invoke, windowMachine } from '../ipc'
 import { useNow } from '../limits/useLimits'
 import { useFileElsewhere } from '../machines/useFileElsewhere'
 import { Markdown } from '../markdown/Markdown'
@@ -33,6 +34,7 @@ import { useResults } from '../project-panel/results-store'
 import { epicTiles } from '../project-panel/results-tiles'
 import type { WorkDetail } from '../project-panel/work-sections'
 import { openLibrary } from '../results/library-store'
+import { PrototypeViewer } from '../results/PrototypeViewer'
 import { SplitDivider } from '../session/SplitDivider'
 import { askAboutFile } from './ask-about'
 import { fenced, materialFileLink, materialGroups, materialKey, materialView, namedIn, notFoundReason, type MaterialView } from './materials'
@@ -174,8 +176,28 @@ function PdfView({ projectId, read, material }: { projectId: string; read: EpicR
   return createElement('webview', { key: state.page.token, partition: state.page.partition, src: state.page.src, className: 'w-eo-mat__pdf', title: material.shown, 'data-testid': 'material-pdf' })
 }
 
+/**
+ * A prototype `.html` of the materials (ticket 08): it runs in the prototype viewer of Results, a Dialog over the window
+ * (src/renderer/results/PrototypeViewer.tsx), opened with the material and again by «Run the prototype». The viewer is
+ * this Machine's; a window of a Linked machine names that Machine, and main fetches the prototype from there.
+ */
+function PrototypeView({ projectId, read, material, onOpenOutside }: { projectId: string; read: EpicRead; material: EpicMaterial & { path: string }; onOpenOutside: () => void }) {
+  const [running, setRunning] = useState(true)
+  const stop = useCallback(() => setRunning(false), [])
+  const name = material.path.split(/[/\\]/u).pop() ?? material.shown
+  return (
+    <>
+      <p className="w-eo__muted">The prototype runs inside worfy, in the prototype viewer: its page has no storage and no API of worfy, and reaches the network over https only.</p>
+      <button type="button" className="w-action" onClick={() => setRunning(true)}>
+        Run the prototype
+      </button>
+      {running ? <PrototypeViewer projectId={projectId} material={{ epic: read.overview.header.name, path: material.path }} name={name} machine={windowMachine()} onClose={stop} onOpenOutside={onOpenOutside} /> : null}
+    </>
+  )
+}
+
 /** The body of an open material: drawn in place, or why it opens outside. */
-function MaterialBody({ projectId, read, material, view }: { projectId: string; read: EpicRead; material: EpicMaterial & { path: string }; view: MaterialView }) {
+function MaterialBody({ projectId, read, material, view, onOpenOutside }: { projectId: string; read: EpicRead; material: EpicMaterial & { path: string }; view: MaterialView; onOpenOutside: () => void }) {
   const wanted = view.as === 'markdown' || view.as === 'code' || view.as === 'text'
   const answer = useMaterialText(projectId, read, material.path, wanted)
   const fileLink = useMemo(() => materialFileLink(read.materials, material.path), [read.materials, material.path])
@@ -183,7 +205,7 @@ function MaterialBody({ projectId, read, material, view }: { projectId: string; 
   if (view.as === 'picture') return <Picture projectId={projectId} read={read} material={material} />
   if (view.as === 'pdf') return <PdfView projectId={projectId} read={read} material={material} />
   if (view.as === 'outside') return <p className="w-eo__muted">This picture opens in the default app: worfy does not draw its kind here.</p>
-  if (view.as === 'prototype') return <p className="w-eo__muted">A prototype opens in the browser for now; it is not run inside the overview.</p>
+  if (view.as === 'prototype') return <PrototypeView key={material.path} projectId={projectId} read={read} material={material} onOpenOutside={onOpenOutside} />
   if (answer === null) {
     return (
       <p className="w-eo__muted" role="status">
@@ -273,7 +295,7 @@ function MaterialViewer({ projectId, read, material, beside, onBeside, onClose }
         </p>
       )}
       <div className="w-eo-mat__body" data-testid="material-body">
-        <MaterialBody projectId={projectId} read={read} material={material} view={view} />
+        <MaterialBody projectId={projectId} read={read} material={material} view={view} onOpenOutside={() => say(openFile(material.path))} />
       </div>
     </section>
   )

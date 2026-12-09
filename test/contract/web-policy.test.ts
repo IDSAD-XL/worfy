@@ -8,7 +8,7 @@ import { PDF_PARTITION, SNAPSHOT_PARTITION, VIEWER_PARTITION } from '../../src/m
 import { installPdfViewers, PdfViewers } from '../../src/main/epic/pdf-viewer'
 import { appUrlMatcher } from '../../src/main/ipc/index'
 import { installCardPictures, type CardPictures } from '../../src/main/results/card-pictures'
-import { installPrototypeViewers, type PrototypeViewers } from '../../src/main/results/prototype-viewer'
+import { installPrototypeViewers, PrototypeViewers } from '../../src/main/results/prototype-viewer'
 import { allowSignInNavigation, grantsPermission, installWebPolicy, windowOpenResponse } from '../../src/main/window'
 import { APP_URL as INDEX_URL, INDEX_HTML } from '../app-url'
 
@@ -281,6 +281,101 @@ describe('installWebPolicy: the page of the prototype viewer', () => {
     const guest = { getType: () => 'webview', session: sessionOf(VIEWER_PARTITION), on: vi.fn(), setWindowOpenHandler: vi.fn(), forcefullyCrashRenderer: vi.fn() }
     for (const listener of electron.appListeners.get('web-contents-created') ?? []) listener({}, guest)
     expect(guest.forcefullyCrashRenderer).toHaveBeenCalledTimes(1)
+  })
+})
+
+// A prototype of the Epic overview's materials in the prototype viewer (worfy-epic-overview ticket 08): the app's
+// PrototypeViewers over a stand-in session, with a stand-in reader of the materials. The same walls as any prototype.
+describe('installWebPolicy: a prototype of an Epic’s materials in the prototype viewer', () => {
+  const WINDOW_ID = 7
+  let src: string
+
+  const viewerSession = {
+    setPermissionRequestHandler: () => undefined,
+    setPermissionCheckHandler: () => undefined,
+    webRequest: { onBeforeRequest: () => undefined },
+    on: () => undefined,
+    protocol: { handle: () => undefined },
+  }
+
+  beforeEach(async () => {
+    electron.appListeners.clear()
+    const viewers = new PrototypeViewers({
+      session: () => viewerSession,
+      topicFolder: () => Promise.resolve(null),
+      theme: () => 'light',
+      onThemeChange: () => undefined,
+      escape: () => undefined,
+      material: () => Promise.resolve({ name: 'board.html', read: () => Promise.resolve(new Uint8Array()) }),
+    })
+    installPrototypeViewers(viewers)
+    installWebPolicy(isAppUrl, () => ['worfy-browser-test'])
+    const host = { id: WINDOW_ID, isDestroyed: () => false, once: () => undefined, send: () => undefined }
+    src = (await viewers.show(host, { projectId: 'demo-0a1b2c3d', epic: 'demo-shop', path: '/work/shop/.scratch/demo-shop/proto/board.html' })).src
+  })
+
+  /** Window `id` asks a <webview> on `partition` at `at` to attach; answers whether it may, and its preferences. */
+  function attach(partition: string, at = src, id = WINDOW_ID, params: Record<string, unknown> = {}) {
+    const listeners = new Map<string, Listener>()
+    const window = { id, getType: () => 'window', on: (event: string, listener: Listener) => listeners.set(event, listener), setWindowOpenHandler: () => undefined }
+    for (const listener of electron.appListeners.get('web-contents-created') ?? []) listener({}, window)
+    const preventDefault = vi.fn()
+    const webPreferences: Record<string, unknown> = { contextIsolation: true, sandbox: true, partition }
+    listeners.get('will-attach-webview')?.({ preventDefault }, webPreferences, { src: at, partition, allowpopups: false, ...params })
+    return { attached: preventDefault.mock.calls.length === 0, webPreferences }
+  }
+
+  /** A guest web contents made on `partition` for window `hostId`, as Electron hands it to `web-contents-created`. */
+  function guestOn(partition: string, hostId = WINDOW_ID) {
+    const listeners = new Map<string, Listener[]>()
+    let openHandler: (() => unknown) | undefined
+    const guest = {
+      getType: () => 'webview',
+      session: sessionOf(partition),
+      hostWebContents: { id: hostId },
+      on: (event: string, listener: Listener) => listeners.set(event, [...(listeners.get(event) ?? []), listener]),
+      setWindowOpenHandler: (handler: () => unknown) => (openHandler = handler),
+      setWebRTCIPHandlingPolicy: vi.fn(),
+      debugger: { isAttached: () => true, attach: () => undefined, sendCommand: () => Promise.resolve({}) },
+      forcefullyCrashRenderer: vi.fn(),
+    }
+    for (const listener of electron.appListeners.get('web-contents-created') ?? []) listener({}, guest)
+    return {
+      guest,
+      open: () => openHandler?.(),
+      /** Whether the guest may go to `url`. */
+      goes: (url: string) => {
+        const preventDefault = vi.fn()
+        for (const listener of listeners.get('will-navigate') ?? []) listener({ url, preventDefault })
+        return preventDefault.mock.calls.length === 0
+      },
+    }
+  }
+
+  it('attaches only at the address of the prototype its window opens, on the viewer’s partition, with no dialogs and no popups', () => {
+    expect(src).toMatch(/^worfy-prototype:\/\/material-[0-9a-f-]{36}\/board\.html$/u)
+    expect(attach(VIEWER_PARTITION, src.replace('board.html', 'style.css')).attached, 'a file beside it').toBe(false)
+    expect(attach(VIEWER_PARTITION, src, WINDOW_ID + 1).attached, 'another window opens no prototype').toBe(false)
+    expect(attach(VIEWER_PARTITION, src, WINDOW_ID, { allowpopups: true }).attached, 'allowpopups').toBe(false)
+    expect(attach(PDF_PARTITION).attached, 'the PDF viewer’s partition').toBe(false)
+    expect(attach(SNAPSHOT_PARTITION).attached, 'the snapshot partition').toBe(false)
+    const attached = attach(VIEWER_PARTITION)
+    expect(attached.attached).toBe(true)
+    expect(attached.webPreferences.disableDialogs).toBe(true)
+    expect(attached.webPreferences.preload, 'no preload, so no window.worfy').toBeUndefined()
+    // The guest made next is that viewer's page: it is kept, opens no window and stays on the prototype's address.
+    const { guest, open, goes } = guestOn(VIEWER_PARTITION)
+    expect(guest.forcefullyCrashRenderer).not.toHaveBeenCalled()
+    expect(open()).toEqual({ action: 'deny' })
+    expect(goes(`${src}#section`)).toBe(true)
+    expect(goes(src.replace('board.html', 'other.html')), 'another file of its folder').toBe(false)
+    expect(goes('https://example.com/')).toBe(false)
+  })
+
+  it('a guest on the viewer’s session no <webview> was let attach for is stopped, and so is one of another window', () => {
+    expect(guestOn(VIEWER_PARTITION).guest.forcefullyCrashRenderer).toHaveBeenCalled()
+    expect(attach(VIEWER_PARTITION).attached).toBe(true)
+    expect(guestOn(VIEWER_PARTITION, WINDOW_ID + 1).guest.forcefullyCrashRenderer).toHaveBeenCalled()
   })
 })
 

@@ -17,13 +17,15 @@
 // the default program» does not come here: it opens the file in the default program (src/main/ipc/shell.ts).
 // A prototype of a Linked machine's Project (worfy-results ticket 13) has the machine label in its host and is served
 // by the viewer only, from the copy fetched into its cache (linked-prototypes.ts); the snapshot page never serves one.
+// A prototype of an Epic's materials (worfy-epic-overview ticket 08) has an address of another form, which names its
+// viewer and lets its page load the files beside it (the section at the end of this file); only the viewer serves it.
 import { readFile, realpath, stat } from 'node:fs/promises'
 import * as nativePath from 'node:path'
 import type { CustomScheme } from 'electron'
 import { MACHINE_LABEL_PATTERN } from '../../shared/cards/bridge'
 import { isProductTopicName } from '../../shared/product/paths'
 import { isPrototypeFile } from '../../shared/results/rules'
-import { CARD_HEADERS } from '../cards/protocol'
+import { CARD_CONTENT_TYPES, CARD_HEADERS } from '../cards/protocol'
 import { isProjectIdHash, projectIdHash } from '../projects/store'
 import { leadsToRemote, type LinkFs, type PathRules } from '../remote-links'
 
@@ -217,6 +219,111 @@ export function createPrototypeHandler(page: (address: PrototypeAddress) => Snap
     } catch {
       return plain(404, 'Not found')
     }
+  }
+}
+
+// ── a prototype of an Epic's materials (worfy-epic-overview ticket 08) ──────
+//
+// The Materials tab of the Epic overview opens a prototype `.html` in the viewer too (ADR-0121, Amendment of
+// 2026-12-09). Its address names the viewer that has it open, worfy-prototype://material-<viewer token>/<file>, so each
+// viewer is an origin of its own, and the path below the host is a file of the prototype's folder or of a folder under
+// it: the pictures, CSS, scripts and fonts a prototype loads beside it. Which files those are and where they are read
+// from — the commit of main in Full mode, the Workflow folder in Silent mode, inside the read boundary of the `epic`
+// channels — is the viewer's (MaterialPrototype, src/main/ipc/epic.ts); the address only keeps a path from leaving the
+// folder: no `..`, no absolute path, no hidden file or folder, no part with a slash or a backslash in it.
+
+/** The first part of the host of a prototype of an Epic's materials, before the token of its viewer. */
+const MATERIAL_HOST_PREFIX = 'material-'
+
+/** A viewer's token: a random UUID, as crypto.randomUUID writes it. */
+const VIEWER_TOKEN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/u
+
+/** How deep below the prototype's folder a file beside it may lie. */
+export const MATERIAL_DEPTH = 16
+
+/** One part of the path of a file beside a prototype: a name, not hidden, nothing a path could be made of. */
+function isMaterialPart(part: string): boolean {
+  return part !== '' && !part.startsWith('.') && !/[/\\\0]/u.test(part)
+}
+
+/** The prototype a viewer of an Epic's materials has open: its file name, and the files of its folder its page may load. */
+export interface MaterialPrototype {
+  /** The prototype's file name: the last part of its address. */
+  name: string
+  /**
+   * The bytes of the file at `parts` below the prototype's folder (`[name]` is the prototype itself), at most `max`;
+   * null when it is no file to serve — missing, larger, a link out of the folder, outside the read boundary.
+   */
+  read(parts: readonly string[], max: number): Promise<Uint8Array | null>
+}
+
+/** The address of prototype `name` in viewer `token`; null when the token is no viewer's or the name no prototype's. */
+export function materialPrototypeUrl(token: string, name: string): string | null {
+  if (!VIEWER_TOKEN.test(token) || !isPrototypeName(name)) return null
+  return `${PROTOTYPE_SCHEME}://${MATERIAL_HOST_PREFIX}${token}/${encodeURIComponent(name)}`
+}
+
+/** What an address of a prototype of an Epic's materials names: the viewer, and the file below the prototype's folder. */
+export interface MaterialAddress {
+  token: string
+  parts: string[]
+}
+
+/**
+ * Splits an address of a prototype of an Epic's materials; null for any other address, a host that is not
+ * `material-<viewer token>`, and a path any part of which is not a plain name (isMaterialPart) or that is deeper than
+ * MATERIAL_DEPTH. The URL parser works `.` and `..` out before this reads the path; one encoded so that it is kept
+ * (`%2e%2e%2f`) is a part with a slash in it.
+ */
+export function parseMaterialPrototypeUrl(url: string): MaterialAddress | null {
+  if (!URL.canParse(url)) return null
+  const parsed = new URL(url)
+  if (parsed.protocol !== `${PROTOTYPE_SCHEME}:` || parsed.port !== '' || parsed.username !== '' || parsed.password !== '') return null
+  if (!parsed.hostname.startsWith(MATERIAL_HOST_PREFIX)) return null
+  const token = parsed.hostname.slice(MATERIAL_HOST_PREFIX.length)
+  if (!VIEWER_TOKEN.test(token)) return null
+  const raw = parsed.pathname.split('/')
+  if (raw[0] !== '' || raw.length < 2 || raw.length - 1 > MATERIAL_DEPTH) return null
+  const parts: string[] = []
+  for (const each of raw.slice(1)) {
+    let part: string
+    try {
+      part = decodeURIComponent(each)
+    } catch {
+      return null
+    }
+    if (!isMaterialPart(part)) return null
+    parts.push(part)
+  }
+  return { token, parts }
+}
+
+/** The type a file beside a prototype is served as, by its extension: a Card's kinds (CARD_CONTENT_TYPES); null — not served. */
+function materialContentType(name: string): string | null {
+  const at = name.lastIndexOf('.')
+  if (at <= 0) return null
+  const extension = name.slice(at).toLowerCase()
+  return Object.hasOwn(CARD_CONTENT_TYPES, extension) ? CARD_CONTENT_TYPES[extension]! : null
+}
+
+/**
+ * The handler of the addresses of prototypes of an Epic's materials: the file `file(address)` gives, under the CSP of
+ * `options.csp` with the headers of every prototype's page (no sniffing, no cache), typed by its extension. A kind a
+ * Card does not serve either is a 404 before anything is read; so is an address that is not one, or a file `file`
+ * answers null for. Any method but GET and HEAD is a 405.
+ */
+export function createMaterialPrototypeHandler(file: (address: MaterialAddress) => Promise<Uint8Array | null>, options: { csp: string }): (request: { url: string; method: string }) => Promise<Response> {
+  const base: Readonly<Record<string, string>> = { ...CARD_HEADERS, 'Content-Security-Policy': options.csp }
+  const notFound = (): Response => new Response('Not found', { status: 404, headers: { ...base, 'Content-Type': 'text/plain; charset=utf-8' } })
+  return async (request) => {
+    if (request.method !== 'GET' && request.method !== 'HEAD') return new Response('Method not allowed', { status: 405, headers: { ...base, Allow: 'GET, HEAD' } })
+    const address = parseMaterialPrototypeUrl(request.url)
+    const type = address === null ? null : materialContentType(address.parts.at(-1)!)
+    if (address === null || type === null) return notFound()
+    const bytes = await file(address).catch(() => null)
+    if (bytes === null) return notFound()
+    const headers = { ...base, 'Content-Type': type }
+    return new Response(request.method === 'HEAD' ? null : new Uint8Array(bytes), { status: 200, headers })
   }
 }
 

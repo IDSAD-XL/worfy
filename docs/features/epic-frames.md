@@ -51,8 +51,11 @@ markdown as a document, text and code in a monospace block with Copy, and a pict
 SVG, up to 4 MB, whose bytes match its kind) as an image of its bytes, read from the same place and inside the same bounds as the text; a window of a
 Linked machine reads it on that Machine. A PDF of up to 20 MB opens in place in Chromium's PDF viewer, on a page of its
 own that can reach nothing but that one file and opens no window; a window of a Linked machine, or a PDF worfy refuses,
-keeps **Open in default app**. An `.ico` opens in the default app, and a prototype `.html` opens in the browser;
-nothing a file holds runs in worfy's window. Each open file has its fallbacks — **Open in editor**, **Open in browser** for a
+keeps **Open in default app**. An `.ico` opens in the default app. A prototype `.html` runs live in the
+[prototype viewer](results.md#prototype-viewer) of Results, a Dialog over the window, as soon as it is opened and again by
+**Run the prototype**; its page may load the pictures, CSS and scripts beside it, and nothing else of the Project, and its
+second button is **Open in the default program**. A window of a Linked machine runs it in this Machine's viewer, without
+the files beside it. Nothing a file holds runs in worfy's window itself. Each open file has its fallbacks — **Open in editor**, **Open in browser** for a
 prototype, **Open in default app** for a picture or a PDF — and **Ask about this**, which puts the file's path into the
 input field of the conversation with the Orchestrator and shows that conversation; nothing is sent. **Beside the spec**
 and **Beside a Ticket** put the file in two columns next to the spec or a Ticket's full text. The divider between them
@@ -169,6 +172,7 @@ screens show one Project with the same places ([ADR-0075](../adr/0075-epic-frame
 | `src/renderer/epic-overview/MaterialsTab.tsx`, `src/renderer/epic-overview/materials.ts`, `src/renderer/epic-overview/ask-about.ts` | The Materials tab: the files by kind, how each opens, two columns, Ask about this, the row of the Epic's Results |
 | `src/shared/ipc/epic.ts` (`epicImage`, `epicPdfOpen`, `epicPdfClose`), `src/main/ipc/epic.ts` (`bytesOf`, `readPicture`, `readPdf`) | The bytes of a picture or a PDF of the materials, inside the read bounds |
 | `src/main/epic/pdf-viewer.ts`, `src/main/browser/attach-policy.ts` (`pdfAttachRefusal`), `src/main/window.ts`, `src/main/schemes.ts` | The PDF viewer: its in-memory partition, the `worfy-pdf` scheme that serves only the open PDF, the walls of its page |
+| `src/main/ipc/epic.ts` (`materialPrototype`), `src/main/results/prototype-viewer.ts`, `src/renderer/results/PrototypeViewer.tsx` | A prototype of the materials in the prototype viewer of Results, with the files beside it, inside the read bounds |
 | `src/shared/flight-recorder/epic-returns.ts` | `epicReturns`: the pairs, their reasons and Tickets, and the line of unknown reasons, from the paths. Pure |
 | `src/shared/ipc/epic-returns.ts`, `src/main/ipc/epic-returns.ts`, `src/main/flight-recorder/ticket-path-reader.ts` (`readEpic`) | The channel `epicReturns.read` and the read of every path of an Epic |
 
@@ -200,6 +204,8 @@ Nodes.
   `test/contract/epic-read.test.ts`: a picture and a PDF read inside the bounds, and refused outside them;
   `test/contract/epic-pdf-viewer.test.ts`, `test/unit/webview-attach-policy.test.ts`: the PDF viewer serves only its PDF,
   and its page attaches only with its walls;
+  `test/contract/prototype-viewer.test.ts`, `test/e2e/results-prototype-viewer.spec.ts`: a prototype of the materials runs
+  in the prototype viewer with the files beside it, and a path out of its folder gets nothing;
   `test/e2e/epic-overview.spec.ts`: the frame's double click and the palette open it, Esc goes back; an Epic of 210
   Tickets opens and its Tickets tab scrolls with no block of main's thread over 200 ms and no frame over 200 ms.
 

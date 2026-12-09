@@ -32,7 +32,7 @@ import { prototypeTopicFolder } from '../product/topic'
 import { projectStore } from '../projects/store'
 import { CardPictures, installCardPictures } from '../results/card-pictures'
 import { ResultsHub } from '../results/hub'
-import { fetchLinkedPrototype, linkedPrototypesDir } from '../results/linked-prototypes'
+import { fetchLinkedMaterialPrototype, fetchLinkedPrototype, linkedPrototypesDir } from '../results/linked-prototypes'
 import { installPrototypeViewers, PrototypeViewers } from '../results/prototype-viewer'
 import { readResultFileChunk, type ResultFileRequest } from '../results/result-files'
 import { newestChange, ResultSources } from '../results/sources'
@@ -95,7 +95,14 @@ export function appPrototypeViewers(): PrototypeViewers {
       theme: () => (nativeTheme.shouldUseDarkColors ? 'dark' : 'light'),
       onThemeChange: (listener) => nativeTheme.on('updated', listener),
       escape: (host, token) => emit(host, resultsPrototypeEscape, { token }),
-      linked: { fetch: (machine, request) => fetchLinkedPrototype(appLinkFiles, machine, request), cacheDir: () => linkedPrototypesDir(dataRoot()) },
+      linked: {
+        fetch: (machine, request) => fetchLinkedPrototype(appLinkFiles, machine, request),
+        fetchMaterial: (machine, request) => fetchLinkedMaterialPrototype(appLinkFiles, machine, request),
+        cacheDir: () => linkedPrototypesDir(dataRoot()),
+      },
+      // A prototype of an Epic's materials (worfy-epic-overview ticket 08), read by the `epic` channels' module when
+      // first asked: it is loaded with them, not with this one.
+      material: async (projectId, _epic, path) => (await import('./epic')).appMaterialPrototype(projectId, path),
     })
     installPrototypeViewers(viewers)
   }
