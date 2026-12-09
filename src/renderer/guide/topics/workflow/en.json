@@ -2,7 +2,8 @@
   "title": "Workflow",
   "summary": [
     "The work of a Project lives in Ticket files, grouped into Epics. worfy reads them and draws each Epic as a frame on the Canvas, with a card per Ticket and arrows from blockers. It never writes a status: the agents do. The Pipeline shows the Stage each Ticket stands on, and a Binding ties each agent to its Ticket or Epic.",
-    "The path of a Ticket is its Stages in time, with every return to an earlier Stage and its reason: a Gate verdict, a failed mark, or a new commit whose reason is unknown. A card counts the returns as ↺N on its stepper, the Pipeline board as Rework ×N. A click on ↺N opens the path: the Stages in a row with their times and attempts, an arc with its count for each pair «from → to», and the attempts in time order. Returns in the header of an Epic frame counts the returns of all its Tickets, the most frequent pair first."
+    "The path of a Ticket is its Stages in time, with every return to an earlier Stage and its reason: a Gate verdict, a failed mark, or a new commit whose reason is unknown. A card counts the returns as ↺N on its stepper, the Pipeline board as Rework ×N. A click on ↺N opens the path: the Stages in a row with their times and attempts, an arc with its count for each pair «from → to», and the attempts in time order. Returns in the header of an Epic frame counts the returns of all its Tickets, the most frequent pair first.",
+    "The Epic overview shows one Epic over the whole window: its spec with a table of contents, its Tickets by wave with their results and full text in place, its materials opened in place, a prototype running live, and its work. A double click on the Epic frame opens it, and so do the Epic's row in the sidebar, its name in In work and in the Orchestrator's answers, and Open epic overview in the Command palette, closed Epics too; Esc goes back. Edit on a ## section of the spec, a Ticket or a markdown material turns it into its markdown, and Done shows it again. In Full mode the edit waits in worfy as not in main yet until Save hands it to the Orchestrator for a docs PR; in Silent mode Done writes the file in the Workflow folder, unless it changed since it was read. Undo puts back the version before the last edit. A Ticket's header lines are never edited."
   ],
   "scene": {
     "description": "Workflow in worfy. worfy reads the Ticket files and draws the Epic as a frame on the Canvas with a card per Ticket. Ticket 01 is done and blocks Ticket 02, which is open and ready now, so it is in the Ready wave chip on the frame. Run wave on the frame sends the Wave to the Orchestrator, which is bound to the Epic. Ship ticket on Ticket 02 starts a Session, which is bound to the Ticket and claims it in the Ticket files with ticket claim. The Pipeline takes the status from the Ticket files and the PR, checks and marks from GitHub, and shows the Ticket's Stage on its card as a stepper.",
@@ -86,7 +87,8 @@
     "text": [
       "worfy never writes the workflow (ADR-0002): epic-status is the only reader of the Ticket format. In Full mode a worktree branch's status goes over the checkout's, so a claim shows at once, but a branch never undoes blocked or done.",
       "Frames, cards, Stages and automatic Bindings are computed and stored nowhere. Of all this, worfy keeps only a frame's offset and collapse, and manual and launch Bindings, in its data folder.",
-      "The path of a Ticket is computed too, by the same Stage spans as the Flight Recorder, from its PRs and CI runs on GitHub, the marks file and reflog of its branch, and the git history of its Status: line. It is kept in memory and never written to disk, and no model is called."
+      "The path of a Ticket is computed too, by the same Stage spans as the Flight Recorder, from its PRs and CI runs on GitHub, the marks file and reflog of its branch, and the git history of its Status: line. It is kept in memory and never written to disk, and no model is called.",
+      "The Epic overview reads the Epic from the same source as the workflow: one commit of main in Full mode, the Workflow folder in Silent mode, and only inside the Tickets root and the Workflow folder. Opening it calls no model and asks GitHub nothing. Its unsaved edits and the versions Undo puts back are worfy's own, in its data folder: in Full mode the repository is never written, and in Silent mode the person's edit is the one file worfy writes in the Workflow folder (ADR-0123)."
     ],
     "files": {
       "src/main/workflow/reader.ts": "Runs epic-status and lays branch statuses over the checkout",
@@ -94,13 +96,17 @@
       "src/shared/workflow/waves.ts": "Levels and the ready Wave",
       "src/shared/workflow/pipeline.ts": "The Stage catalogue, stageOf, stuck",
       "src/main/workflow/stages.ts": "StageReader and StageHub: the facts",
-      "src/shared/binding/resolve.ts": "The Binding rules, strongest first"
+      "src/shared/binding/resolve.ts": "The Binding rules, strongest first",
+      "src/renderer/epic-overview/EpicOverview.tsx": "The Epic overview: its header and tabs",
+      "src/main/ipc/epic.ts": "What the overview reads: the model, the texts, the materials, the watch",
+      "src/main/ipc/epic-edit.ts": "Edit, Undo and Save of the overview"
     },
     "limits": [
       "A file event starts one epic-status after 300 ms of quiet, at the latest 1 s after the first event.",
       "Stages are recomputed on each change of a Ticket's fields and every 60 s. gh runs every 60 s, doubling up to 32 minutes while it fails.",
       "Stuck, by default: after 2 h on Implementing, CI, Agent review or Gate & merge; after 24 h on Human review or Awaiting merge, or while Waits: is owner or team.",
-      "The path of each Ticket in work is read again every 5 minutes, at most 30 gh calls in 5 minutes and 360 in an hour for all Projects together: the GitHub quota is shared with the PR inbox and CI. A Ticket in Done and the Returns of an Epic are read only when opened."
+      "The path of each Ticket in work is read again every 5 minutes, at most 30 gh calls in 5 minutes and 360 in an hour for all Projects together: the GitHub quota is shared with the PR inbox and CI. A Ticket in Done and the Returns of an Epic are read only when opened.",
+      "The Tickets tab of the Epic overview draws 20 Tickets at a time and reads a Ticket's full text only when it is opened. Undo goes back up to ten edits of a file."
     ]
   }
 }

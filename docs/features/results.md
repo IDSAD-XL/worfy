@@ -133,7 +133,7 @@ folders, the workflow model, the commit times, the stories kept by the button, t
 **How it opens.** "View all" of Results opens the Library with every kind, and the line of Code stories opens it on Code
 stories. The Command palette's "Library" and View ▸ Library of the app menu (⇧⌘L, Ctrl+Shift+L on Windows) open it from
 any view, the Canvas too, on the Project the window shows. "View all in Library" in the Materials tab of an Epic overview
-opens it on that Epic's Results ([Epic frames](epic-frames.md)). There is no View button for it.
+opens it on that Epic's Results ([Epic overview](epic-overview.md)). There is no View button for it.
 
 **What it shows.** The Library is a layer over the window; Esc closes it. The Results go by day, newest first: "Today",
 "Yesterday", then the date. A day shows its tiles on top — the same tiles as Results, the screenshots of one Ticket in one
@@ -264,7 +264,7 @@ their removal), `test/contract/card-snapshot-protocol.test.ts` (the Card API of 
 ### Behaviour
 
 A prototype opens inside worfy, in a viewer over the window, from Results and from the Library. The viewer's header names
-the prototype and its topic. The Materials tab of the [Epic overview](epic-frames.md) opens a prototype `.html` of the
+the prototype and its topic. The Materials tab of the [Epic overview](epic-overview.md) opens a prototype `.html` of the
 Epic's materials in the same viewer, whose header then names the Epic. Close and Esc close it, Esc also with the focus inside the page. Its second button, "Open in
 the default program", opens the file there after the question worfy asks for any HTML file.
 

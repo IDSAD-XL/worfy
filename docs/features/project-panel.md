@@ -186,7 +186,8 @@ row with the Ticket's title over three steps: **Working** (Implementing), **PR**
 Release) and **Landing** (Gate & merge, Awaiting merge, Deploy, Closing), the step it is on marked.
 
 - Rows stand under their Epic, "worfy-memory · 5 of 7 done", with the chip Autopilot on the Epic a run drives. No Wave
-  number: a Ticket taken or done has none.
+  number: a Ticket taken or done has none. The Epic's name opens its [Epic overview](epic-overview.md) over the whole
+  main area; Esc or **Back** comes back to the panel.
 - At most five rows, the most recently claimed first; the rest are "N more in Pipeline", which opens the Pipeline.
 - A live Session of the Project that is bound to no Ticket shows under "Without a Ticket" only while its turn goes; a
   click opens it.

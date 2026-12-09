@@ -72,6 +72,10 @@ _Avoid_: diff view, Review pane, Files changed
 Набор Ticket-ов под одну цель; живёт в папке `.scratch/<epic>/` Workflow folder Project-а.
 _Avoid_: эпик, milestone, проект
 
+**Epic overview**:
+Вид одного Epic-а на всю основную область окна, в русском тексте — обзор Epic-а: шапка и вкладки Overview, Spec, Tickets, Materials и Work — текст spec-а с оглавлением, Ticket-ы по волнам с результатами и полным текстом на месте, материалы (черновики, разборы критика, ADR, заметки, прототипы, файлы папки Epic-а) с открытием на месте и работа Epic-а. Читает Epic из того же источника, что и Workflow: один commit main в Full mode, Workflow folder в Silent mode. Текст spec-а, Ticket-а и markdown-материала правится в нём по разделам `##`, кроме строк шапки Ticket-а: в Full mode правка лежит в папке данных worfy с пометкой «not in main yet», пока «Save» не отдаст её Orchestrator-у на docs PR; в Silent mode «Done» пишет файл в Workflow folder, только если он не изменился с чтения ([ADR-0123](docs/adr/0123-epic-overview-and-hand-edit.md)). Открывается двойным щелчком по рамке Epic-а и по его строке в sidebar, именем Epic-а в In work и в разговоре с Orchestrator-ом и из Command palette, у закрытых Epic-ов тоже; Esc возвращает назад ([Epic overview](docs/features/epic-overview.md)). Это не Epic frame: рамка рисует Epic на Canvas, а обзор показывает его текст и работу вне Canvas.
+_Avoid_: обзор эпика, Epic view, Epic page, spec view
+
 **Product owner**:
 Человек, который ведёт продукт целиком — что строить, для кого и зачем — и строит его с worfy. «Разработчик» — одна из ролей, которые Product owner берёт на себя (решение владельца 2026-11-07, карта [worfy-product](.scratch/worfy-product/map.md)).
 _Avoid_: разработчик (как синоним Product owner), владелец продукта, PO
@@ -408,7 +412,7 @@ _Avoid_: просьба (как имя в интерфейсе и коде), req
 _Avoid_: артефакт, результат (как имя в интерфейсе и коде), output, deliverable, превью (это картинка плитки, а не сам Result)
 
 **Library**:
-Все Result-ы одного Project-а по дням — слой поверх окна, Esc закрывает. Сверху дня плитки, под ними Code stories строками; фильтр по виду (All, Cards, Prototypes, Screenshots, Code stories) и поиск по названию, Ticket-у, PR и Session. Открывается из «View all» раздела Results, из строки Code stories и из Command palette; своей View button нет ([ADR-0120](docs/adr/0120-results-and-library.md)). Это не Archive: там законченные Session-ы, убранные с Canvas, а в Library — то, что работа сделала, и у каждого Result-а — Ticket, PR и Session, из которых он вышел.
+Все Result-ы одного Project-а по дням — слой поверх окна, Esc закрывает. Сверху дня плитки, под ними Code stories строками; фильтр по виду (All, Cards, Prototypes, Screenshots, Code stories), поле Epic и поиск по названию, Ticket-у, PR и Session. Открывается из «View all» раздела Results, из строки Code stories, из Command palette и из «View all in Library» во вкладке Materials в Epic overview — тогда на этом Epic-е; своей View button нет ([ADR-0120](docs/adr/0120-results-and-library.md)). Это не Archive: там законченные Session-ы, убранные с Canvas, а в Library — то, что работа сделала, и у каждого Result-а — Ticket, PR и Session, из которых он вышел.
 _Avoid_: галерея, gallery, медиатека, артефакты, история (без уточнения)
 
 **Pinned Card**:

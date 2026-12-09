@@ -27,6 +27,7 @@ the [ADRs](../adr/) and in Tickets, and a page links to them.
 | [Cards](cards.md) | Card as a file, Card API, Canvas MCP |
 | [Canvas](canvas.md) | Node and Layout, Find, inserting images |
 | [Epic frames](epic-frames.md) | Epic frame, Done shelf |
+| [Epic overview](epic-overview.md) | Epic overview: one Epic over the whole window, its entries, the tabs Overview, Spec, Tickets, Materials and Work, materials opened in place and a prototype run live, editing by section in Full and Silent mode, Save and Undo, what stays read only, a large Epic, a Linked machine |
 | [Focus mode](focus-mode.md) | Focus mode |
 | [Projects](projects.md) | Full mode and Silent mode, the switch between them, viewing ADRs and HANDOFF |
 | [Team reviewer](human-review.md) | Team reviewer: a private review skill of a Project in its team's voice, its offer, build, check and monthly update |

@@ -29,6 +29,7 @@ Epic-ам и Ticket-ам.
 | [Cards](cards.md) | Card как файл, Card API, Canvas MCP |
 | [Canvas](canvas.md) | Node и Layout, Find, вставка изображений |
 | [Epic frames](epic-frames.md) | Epic frame, Done shelf |
+| [Epic overview](epic-overview.md) | Epic overview: один Epic на всё окно, входы, вкладки Overview, Spec, Tickets, Materials и Work, материалы на месте и живой прототип, правка по разделам в Full mode и Silent mode, Save и Undo, что только для чтения, большой Epic, Linked machine |
 | [Focus mode](focus-mode.md) | Focus mode |
 | [Projects](projects.md) | Full mode и Silent mode, переключатель, просмотр ADR и HANDOFF |
 | [Team reviewer](human-review.md) | Team reviewer: частный skill ревью Project-а голосом его команды, предложение, сборка, проверка и ежемесячное обновление |
