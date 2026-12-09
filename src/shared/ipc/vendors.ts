@@ -4,9 +4,10 @@
 // through `sessions.vendors`; worfy keeps no tokens, the Vendor keeps them in its own home (ADR-0009).
 // Every channel is `local`: a sign-in is this Machine's, and a Linked machine never starts one here.
 import { z } from 'zod'
-import { vendorAccountSchema } from '../vendors/account'
+import { vendorAccountFolderSchema, vendorAccountLabelSchema, vendorAccountSchema, vendorAccountSignInSchema } from '../vendors/account'
 import { vendorIdSchema } from '../vendors/vendor'
 import { invokeChannel } from './channels'
+import { terminalOpen } from './terminal'
 
 /** One sign-in of a Vendor (AccountConnection of src/main/vendors/account.ts). */
 export const vendorConnectionSchema = z.object({
@@ -61,6 +62,78 @@ export const vendorsCancelLogin = invokeChannel('vendors.cancelLogin', z.object(
  */
 export const vendorsAccounts = invokeChannel('vendors.accounts', z.void(), z.object({ accounts: z.array(vendorAccountSchema) }), 'local')
 
+// The channels of Settings → Vendors that add, rename and remove a Vendor account and sign in to it (worfy-accounts
+// ticket 04). All `local`, as `integrations.add` and `remove` are (ADR-0111 item 8): a Linked machine never adds,
+// removes or signs in to an account of this Machine (ADR-0066).
+
+const accountRef = { accountId: z.string().min(1) }
+
+/** Where New folder would put the account `label`: `~/.claude-<label>` or `~/.codex-<label>`, as one absolute string. Makes nothing. */
+export const vendorsNewAccountFolder = invokeChannel(
+  'vendors.newAccountFolder',
+  z.object({ vendor: vendorIdSchema, label: vendorAccountLabelSchema }),
+  z.object({ folder: z.string() }),
+  'local',
+)
+
+/** The folder of a new account: one worfy makes (New folder), or one the person already has, kept as given. */
+export const newAccountFolderChoiceSchema = z.discriminatedUnion('kind', [z.object({ kind: z.literal('new') }), z.object({ kind: z.literal('existing'), path: vendorAccountFolderSchema })])
+export type NewAccountFolderChoice = z.output<typeof newAccountFolderChoiceSchema>
+
+/**
+ * Add account: the label, the label of the first account while it has none, the folder and "Copy settings from …".
+ * A New folder is made — a Codex one with `mcp_oauth_credentials_store = "file"` — and gets the first account's
+ * settings when `copySettings`; nothing is written in an existing folder. Refused, with no folder made, when the
+ * account cannot be added. `copied`: the names of what was copied.
+ */
+export const vendorsAddAccount = invokeChannel(
+  'vendors.addAccount',
+  z.object({
+    vendor: vendorIdSchema,
+    label: vendorAccountLabelSchema,
+    firstLabel: vendorAccountLabelSchema.optional(),
+    folder: newAccountFolderChoiceSchema,
+    copySettings: z.boolean(),
+  }),
+  z.object({ account: vendorAccountSchema, copied: z.array(z.string()) }),
+  'local',
+)
+
+/** Rename: a new label for the account, unique on the Machine. */
+export const vendorsRenameAccount = invokeChannel('vendors.renameAccount', z.object({ ...accountRef, label: vendorAccountLabelSchema }), z.object({ account: vendorAccountSchema }), 'local')
+
+/**
+ * Remove: takes the account off the list; its folder is never deleted. `projects`: the names of the Projects that use
+ * it. While some do and `confirmed` is false, nothing is removed (`removed: false`), so the window can name them and ask.
+ */
+export const vendorsRemoveAccount = invokeChannel(
+  'vendors.removeAccount',
+  z.object({ ...accountRef, confirmed: z.boolean() }),
+  z.object({ removed: z.boolean(), projects: z.array(z.string()) }),
+  'local',
+)
+
+/**
+ * Opens the Terminal of the account's sign-in in the Terminal Node `nodeId` of the Project: main types the Vendor's
+ * command (`claude`, `codex login`) into a shell that has the account's folder in CLAUDE_CONFIG_DIR or CODEX_HOME (none
+ * for the first account). The person signs in there; worfy sees no password. Answers as `terminal.open`.
+ */
+export const vendorsOpenSignInTerminal = invokeChannel(
+  'vendors.openSignInTerminal',
+  z.object({ ...accountRef, projectId: z.string().min(1), nodeId: z.string().min(1).max(200), cols: z.number().int().positive().max(10_000), rows: z.number().int().positive().max(10_000) }),
+  terminalOpen.output,
+  'local',
+)
+
+/** Who the account's folder is signed in as now, read from the Vendor (it may start a process); nothing is kept. */
+export const accountSignInStateSchema = z.object({ signedIn: z.boolean(), signIn: vendorAccountSignInSchema.nullable(), plan: z.string().nullable() })
+export type AccountSignInState = z.output<typeof accountSignInStateSchema>
+
+export const vendorsAccountSignIn = invokeChannel('vendors.accountSignIn', z.object(accountRef), accountSignInStateSchema, 'local')
+
+/** The person confirmed «Work: e-mail · organisation»: the account keeps who it is signed in as. */
+export const vendorsConfirmSignIn = invokeChannel('vendors.confirmSignIn', z.object({ ...accountRef, signIn: vendorAccountSignInSchema }), z.object({ account: vendorAccountSchema }), 'local')
+
 declare module './channels' {
   interface IpcContract {
     'vendors.list': typeof vendorsList
@@ -68,5 +141,12 @@ declare module './channels' {
     'vendors.startLogin': typeof vendorsStartLogin
     'vendors.cancelLogin': typeof vendorsCancelLogin
     'vendors.accounts': typeof vendorsAccounts
+    'vendors.newAccountFolder': typeof vendorsNewAccountFolder
+    'vendors.addAccount': typeof vendorsAddAccount
+    'vendors.renameAccount': typeof vendorsRenameAccount
+    'vendors.removeAccount': typeof vendorsRemoveAccount
+    'vendors.openSignInTerminal': typeof vendorsOpenSignInTerminal
+    'vendors.accountSignIn': typeof vendorsAccountSignIn
+    'vendors.confirmSignIn': typeof vendorsConfirmSignIn
   }
 }

@@ -41,6 +41,27 @@ a Terminal Node, `claude`, and offers "Check again". A Vendor this build does no
 build of worfy.` and offers nothing. A check or a sign-in that fails is a line in its row; nothing pops up. worfy keeps no
 tokens: each Vendor keeps its sign-in in its own home folder.
 
+**Vendor accounts in Settings → Vendors.** A Vendor with one account keeps the row above. A Vendor with two accounts or more
+shows a list of them instead: the label, who the account was confirmed signed in as (`<email> · <organisation>`), and the
+state of its folder's sign-in now — `Signed in · <plan>`, `Not signed in`, or `Signed in as another account: …` when the
+folder holds a sign-in other than the confirmed one. Each account has "Sign in again", "Rename" and, for any but the first,
+"Remove". "Sign in again" opens a Terminal Node on the active Project's Canvas and types the command with the account's
+folder in front of it, `CLAUDE_CONFIG_DIR='<folder>' claude` (Codex: `CODEX_HOME='<folder>' codex login`; in PowerShell
+`$env:CODEX_HOME = '<folder>'; codex login`; the first account has no such variable), so a shell profile that sets the
+variable itself does not win. The user signs in there and presses "Check again"; the Node goes when its shell ends.
+"Remove" asks first and says the folder stays: worfy takes the
+account off its list and never deletes the folder. When Projects use the account, it names them and removes only on
+"Remove anyway". The flow that adds an account is built — a label (and a label for the first account, `Default` by
+default), then "New folder" (`~/.claude-<label>`, `~/.codex-<label>`) or "Use existing folder", the Terminal of the
+sign-in, and `<label>: <email> · <organisation>` to confirm — but no button opens it yet: it appears once Sessions run in
+an account's folder. "Copy settings from "<first label>"", on by default for a New folder, copies once CLAUDE.md,
+settings.json without its status line, MCP servers, sign-in keys and the tokens and folder variables of its `env`,
+skills, agents, commands and plugins (Codex: AGENTS.md, prompts, skills); never the sign-in, MCP servers, transcripts,
+history or memory. When the copy fails, the new folder is removed, no account is added, and the error names a code, not
+a path. A Codex folder worfy makes
+starts with `mcp_oauth_credentials_store = "file"` in its config.toml. Nothing is written in an existing folder. These
+channels are `local`: a Linked machine never adds, removes or signs in to an account of this Machine.
+
 **Vendor badge.** The Vendor shows as its name beside its logo, drawn in the text colour (Claude's starburst for Claude Code,
 the OpenAI mark for Codex): on a live Session Node before its folder, short (`Claude`, `Codex`, the whole name in the
 tooltip); in the Session view's header after the title; in the rail's first block, "Vendor"; in the Vendor list of "New
@@ -243,6 +264,7 @@ The binary is `codex.exe` from the package of the platform, x64 or arm64. The pr
 | The Vendor of a Session and "New session" | `src/main/agent/node-sessions.ts`, `src/main/agent/app-registry.ts` |
 | Vendor picker and badge | `src/renderer/session/NewSessionVendor.tsx`, `src/renderer/session/VendorBadge.tsx`, `src/renderer/session/rail/VendorRail.tsx` |
 | Settings → Vendors | `src/renderer/settings/VendorsSection.tsx`, `src/main/ipc/vendors.ts`, `src/shared/ipc/vendors.ts` |
+| Vendor accounts: the list, the New folder and Copy settings, the sign-in read in an account's folder, the Terminal of a sign-in | `src/main/vendors/accounts-store.ts`, `src/main/vendors/account-folders.ts`, `src/main/vendors/account-sign-in.ts`, `src/main/vendors/claude/account-folder.ts`, `src/renderer/settings/sign-in-terminal.ts` (tests: `test/contract/vendor-account-folders.test.ts`, `test/contract/vendors-accounts-ipc.test.ts`, `test/unit/settings-vendor-accounts.test.tsx`, `test/e2e/vendor-accounts.spec.ts`) |
 | Pickers, permission card and slash menu by capabilities | `src/renderer/session/useCapabilities.ts`, `src/renderer/session/composer/Pickers.tsx`, `src/renderer/session/PermissionCard.tsx`, `src/renderer/session/SlashMenu.tsx` |
 | Codex Sessions of the Project | `src/main/vendors/codex/sessions-on-canvas.ts` |
 | Subagents of a Codex Session | `src/main/vendors/codex/subagents.ts`, `src/main/ipc/claude-home.ts`, `src/renderer/claude-home/subagents.ts` |

@@ -3,7 +3,8 @@
 //
 // `terminal.open` starts a shell only for a Node of kind `terminal` that is in its Project's Layout, and
 // always in the Project's root: the renderer names the Node, never a folder or a program (a command
-// to type comes only from the fixed list of src/shared/ipc/terminal.ts, TERMINAL_COMMANDS). Its shell
+// to type comes only from the fixed list of src/shared/ipc/terminal.ts, TERMINAL_COMMANDS, or, for the Terminal of
+// a Vendor account's sign-in, from main itself: appTerminalNodeOpen, used by src/main/ipc/vendors.ts). Its shell
 // ends when its Node is closed (terminal.close), when its Node leaves the Layout by any route,
 // when its Project leaves the list, when the last client that opened it is destroyed, and when the
 // app quits; the quit waits until every shell has exited.
@@ -33,7 +34,7 @@ import { clientOf, type Client } from '../clients'
 import { layoutStore, type LayoutChange } from '../layout/store'
 import { readProjectSettings } from '../projects/settings'
 import { projectStore } from '../projects/store'
-import { TerminalRegistry, terminalShellOptions, WINDOWS_CLOSE_BOUND_MS, type ShellOption, type TerminalSink } from '../terminal/pty'
+import { TerminalRegistry, terminalShellOptions, WINDOWS_CLOSE_BOUND_MS, type OpenResult, type ShellOption, type TerminalSink } from '../terminal/pty'
 import { ShellIntegration } from '../terminal/shell-integration'
 import { SnippetTerminals } from '../terminal/snippets'
 import { ShellLink } from '../terminal-ai/shell-link'
@@ -98,8 +99,28 @@ export interface TerminalDeps {
   shells?: () => Promise<ShellOption[]>
 }
 
-/** The handlers over a registry; tests pass their own registry, Projects and Layout. */
-export function terminalHandlers(deps: TerminalDeps): HandlerModule {
+/**
+ * What opens the shell of a Terminal Node: `terminal.open`, and the Terminal of a Vendor account's sign-in, which
+ * main opens over the `local` channel vendors.openSignInTerminal (worfy-accounts ticket 04) with a command main
+ * chose and the account's folder in `env`.
+ */
+export interface TerminalNodeOpen {
+  projectId: string
+  nodeId: string
+  cols: number
+  rows: number
+  restart?: boolean | undefined
+  /** Typed into the shell once it has started; only when this call starts it. */
+  command?: string | undefined
+  /** Variables on top of the login shell's environment; only when this call starts the shell. */
+  env?: Readonly<Record<string, string>> | undefined
+}
+
+/** Opens the shell of a Terminal Node for the client of `event`; the steps of terminal.open. */
+export type TerminalNodeOpener = (event: { readonly sender?: unknown }, request: TerminalNodeOpen) => Promise<OpenResult>
+
+/** The opener of the shells of Terminal Nodes over `deps`: a client leaves every shell it opened when it is destroyed. */
+export function terminalNodeOpener(deps: TerminalDeps): TerminalNodeOpener {
   const watched = new WeakSet<Client>()
   const leave = (client: Client): void =>
     void deps
@@ -112,23 +133,27 @@ export function terminalHandlers(deps: TerminalDeps): HandlerModule {
     watched.add(client)
     client.once('destroyed', () => leave(client))
   }
+  return async (event, { projectId, nodeId, cols, rows, restart, command, env }) => {
+    const client = clientOf(event)
+    if (client === undefined) throw new Error('terminal.open needs the client that calls it')
+    // A destroyed client would never leave: its `destroyed` has already come.
+    if (client.isDestroyed()) throw new Error('the client is gone')
+    const cwd = deps.projectRoot(projectId)
+    if (!deps.isTerminalNode(projectId, nodeId)) throw new Error(`${nodeId} is not a Terminal Node of ${projectId}`)
+    watch(client)
+    // The shell comes from the settings of the Project, never from the renderer.
+    const shell = () => deps.shellSetting?.(projectId)
+    const result = await deps.registry().open(terminalKey(projectId, nodeId), { cwd, cols, rows, restart, command, env, shell }, client, clientSink(client, projectId, nodeId))
+    // Destroyed while the shell was starting: its `destroyed` may have come before it subscribed.
+    if (client.isDestroyed()) leave(client)
+    return result
+  }
+}
 
+/** The handlers over a registry; tests pass their own registry, Projects and Layout. */
+export function terminalHandlers(deps: TerminalDeps, open: TerminalNodeOpener = terminalNodeOpener(deps)): HandlerModule {
   return [
-    defineHandler(terminalOpen, async ({ projectId, nodeId, cols, rows, restart, command }, { event }) => {
-      const client = clientOf(event)
-      if (client === undefined) throw new Error('terminal.open needs the client that calls it')
-      // A destroyed client would never leave: its `destroyed` has already come.
-      if (client.isDestroyed()) throw new Error('the client is gone')
-      const cwd = deps.projectRoot(projectId)
-      if (!deps.isTerminalNode(projectId, nodeId)) throw new Error(`${nodeId} is not a Terminal Node of ${projectId}`)
-      watch(client)
-      // The shell comes from the settings of the Project, never from the renderer.
-      const shell = () => deps.shellSetting?.(projectId)
-      const result = await deps.registry().open(terminalKey(projectId, nodeId), { cwd, cols, rows, restart, command, shell }, client, clientSink(client, projectId, nodeId))
-      // Destroyed while the shell was starting: its `destroyed` may have come before it subscribed.
-      if (client.isDestroyed()) leave(client)
-      return result
-    }),
+    defineHandler(terminalOpen, ({ projectId, nodeId, cols, rows, restart, command }, { event }) => open(event, { projectId, nodeId, cols, rows, restart, command })),
     defineHandler(terminalShells, async () => (await deps.shells?.()) ?? []),
     defineHandler(terminalInput, ({ projectId, nodeId, data, reply, view }, { event }) => {
       deps.registry().write(terminalKey(projectId, nodeId), data, clientOf(event), { reply: reply === true, ...(view === undefined ? {} : { view }) })
@@ -350,7 +375,7 @@ function sharedSnippets(): SnippetTerminals {
   return snippets
 }
 
-export default [...terminalHandlers({
+const appTerminalDeps: TerminalDeps = {
   registry: sharedRegistry,
   projectRoot: (projectId) => projectStore().get(projectId).path,
   isTerminalNode: (projectId, nodeId) =>
@@ -359,4 +384,9 @@ export default [...terminalHandlers({
       .layout.nodes.some((node) => node.id === nodeId && node.kind === TERMINAL_NODE_KIND),
   shellSetting: (projectId) => readProjectSettings(projectStore().dataDir(projectId)).terminalShell,
   shells: async () => terminalShellOptions((await agentEnv()).env),
-}), ...snippetHandlers(sharedSnippets)] satisfies HandlerModule
+}
+
+/** The app's opener of Terminal Node shells: terminal.open's, and the one of the Terminal of a sign-in (src/main/ipc/vendors.ts). */
+export const appTerminalNodeOpen: TerminalNodeOpener = terminalNodeOpener(appTerminalDeps)
+
+export default [...terminalHandlers(appTerminalDeps, appTerminalNodeOpen), ...snippetHandlers(sharedSnippets)] satisfies HandlerModule

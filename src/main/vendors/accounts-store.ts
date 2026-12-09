@@ -13,8 +13,12 @@ import { randomBytes } from 'node:crypto'
 import { join } from 'node:path'
 import { z } from 'zod'
 import {
+  AccountLabelTakenError,
   addVendorAccount,
   firstVendorAccount,
+  firstVendorAccountId,
+  sameAccountLabel,
+  vendorAccountLabelSchema,
   vendorAccountSignInSchema,
   vendorAccountSchema,
   type NewVendorAccount,
@@ -92,6 +96,44 @@ export class VendorAccountStore {
     const added = next.find((account) => account.id === id)
     if (added === undefined) throw new Error(`the Vendor account ${id} was not added`)
     return added
+  }
+
+  /**
+   * Throws as add() would for `input`, and writes nothing: Add account asks before it makes the account's folder, so
+   * an account that cannot be added leaves no folder behind (worfy-accounts ticket 04).
+   */
+  check(input: NewVendorAccount): void {
+    addVendorAccount(this.list(), input, { id: 'check-only', addedAt: this.now().toISOString() })
+  }
+
+  /**
+   * Gives account `id` the label `label`, unique on the Machine as sameAccountLabel compares (worfy-accounts ticket 04).
+   * A label another account has throws, and nothing is written then; the message names only that account.
+   */
+  rename(id: string, label: string): VendorAccount {
+    const given = vendorAccountLabelSchema.parse(label)
+    const accounts = this.list()
+    if (!accounts.some((account) => account.id === id)) throw new Error(`no Vendor account ${id} on this Machine`)
+    const holder = accounts.find((other) => other.id !== id && other.label !== null && sameAccountLabel(other.label, given))
+    if (holder !== undefined) throw new AccountLabelTakenError(given, holder.id)
+    const next = accounts.map((account) => (account.id === id ? { ...account, label: given } : account))
+    this.save(next)
+    const changed = next.find((account) => account.id === id)
+    if (changed === undefined) throw new Error(`no Vendor account ${id} on this Machine`)
+    return changed
+  }
+
+  /**
+   * Takes account `id` off the Machine's list (worfy-accounts ticket 04). Its folder stays as it is: worfy never
+   * deletes it, with the transcripts and the sign-in in it. The first account of a Vendor always exists and cannot be
+   * removed.
+   */
+  remove(id: string): void {
+    const accounts = this.list()
+    const account = accounts.find((each) => each.id === id)
+    if (account === undefined) throw new Error(`no Vendor account ${id} on this Machine`)
+    if (account.id === firstVendorAccountId(account.vendor)) throw new Error('the first account of a Vendor cannot be removed')
+    this.save(accounts.filter((each) => each.id !== id))
   }
 
   /**
