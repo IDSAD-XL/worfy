@@ -12,7 +12,7 @@ track этим не пользовался: он читал период при 
 
 ## 2. Ожидания и ошибки из строк журнала
 
-Code: `src/main/work-track/service.ts:623-648` · key lines: 626, 636, 637, 640, 647
+Code: `src/main/work-track/service.ts:648-674` · key lines: 652, 661, 662, 665, 673
 
 ```ts
   for (const [index, line] of lines.entries()) {
@@ -39,28 +39,35 @@ Code: `src/main/work-track/service.ts:623-648` · key lines: 626, 636, 637, 640,
         break
     }
   }
-  for (const begun of open.values()) wait(begun, null)
+  const last = lines.at(-1)
+  for (const begun of open.values()) wait(begun, live || last === undefined ? null : last.at)
   return facts.sort((a, b) => Date.parse(a.start) - Date.parse(b.start) || a.id.localeCompare(b.id))
 ```
 
 - Что делает: строки журнала одной Session (их читает только `readSessionStates` модуля Ticket-а 02) становятся
   фактами Work track. Ожидание — от строки `wait start` до `wait end` того же запроса. Ожидание без конца кончается,
-  когда Session стала `idle`, `closed` или `error` или пришёл `result`; иначе оно идёт (`end: null`). Ошибка — момент
-  состояния `error` или `result` с ошибкой, кроме прерванного человеком. Заголовок — постоянные слова worfy
-  (`Waits for you · permission`), id запроса и `toolUseId` в факт не попадают.
+  когда Session запустилась заново (`starting`), стала `idle`, `closed` или `error` или пришёл `result`. Если ничего
+  из этого не было, оно идёт (`end: null`), пока приложение держит Session (`live`, реестр Session-ов), и кончается на
+  последней строке журнала, если не держит. Ошибка — момент состояния `error` или `result` с ошибкой, кроме
+  прерванного человеком. Заголовок — постоянные слова worfy (`Waits for you · permission`), id запроса и `toolUseId`
+  в факт не попадают.
 - Почему здесь: тикет называет `service.ts` в «Где в коде» («журнал состояний как сигнал, модуль Ticket-а 02, только
-  вызов»). Почему ожидание без конца закрывается на `idle`/`closed`/`error` — не записано; это моё решение, чтобы
-  ожидание после сбоя не тянулось до «сейчас».
+  вызов»). Почему ожидание без конца закрывается на этих состояниях — не записано; это моё решение. Ревью первого
+  раунда показало дыру: если worfy упал или Machine выключилась во время ожидания, в журнале остаётся только
+  `wait start`, и ожидание тянулось до «сейчас» на каждом следующем Day и Week. Поэтому `starting` (новый процесс
+  Session) закрывает ожидание, а Session, которую приложение не держит, закрывает его на последней строке.
 - Без него: на дорожках нет ни штриховки ожидания, ни отметок ошибок.
 - Требование: [Что строить, пункт 2](../issues/10-live-work-track-вид.md#что-строить); Privacy —
   [Решено советником](../spec.md#решено-советником)
-- Риски и пробелы test-ов: если worfy упал во время ожидания и после этого Session не писала строк, ожидание
-  считается идущим до «сейчас». Порядок `state needs_permission` → `busy` без `wait end` не закрывает ожидание
-  (`busy` нет в `ENDS_WAITS`); такого порядка в журнале test-ы не видели.
+- Риски и пробелы test-ов: «держит ли приложение Session» — `find` реестра по id worfy или Vendor-а
+  (`src/main/ipc/work-track.ts`); contract test подменяет его функцией, связка с настоящим реестром test-ом не
+  покрыта. Если Session пропала из реестра без события, пересчёта нет до следующего сигнала. Порядок
+  `state needs_permission` → `busy` без `wait end` не закрывает ожидание (`busy` нет в `ENDS_WAITS`); такого порядка в
+  журнале test-ы не видели.
 
 ## 3. Чьи журналы читаются
 
-Code: `src/main/work-track/service.ts:534-568` · key lines: 538, 539, 545, 560, 565
+Code: `src/main/work-track/service.ts:553-588` · key lines: 557, 558, 565, 569, 581, 585
 
 ```ts
   private async sessionStates(period: Period, now: Iso, work: readonly WorkFact[], transcripts: Part): Promise<Part> {
@@ -78,7 +85,8 @@ Code: `src/main/work-track/service.ts:534-568` · key lines: 538, 539, 545, 560,
         .filter((id) => JOURNAL_ID.test(id))
         .map(async (id): Promise<{ id: string; facts: WorkFact[] } | { id: string; error: unknown }> => {
           try {
-            return { id, facts: sessionStateFacts(id, await readSessionStates(id, folder)).filter((fact) => inPeriod(fact, bounds, until)) }
+            const lines = await readSessionStates(id, folder)
+            return { id, facts: sessionStateFacts(id, lines, this.options.sessionLive(id)).filter((fact) => inPeriod(fact, bounds, until)) }
           } catch (error) {
             return { id, error }
           }
@@ -201,7 +209,7 @@ async function readWork(mine: number, input: { projectId: string; period: Period
   }
   const { view, live } = first.value
   useWorkTrack.setState(pushedFor === mine ? { live } : { view, live })
-  // A followed period has its slow sources pushed as soon as they are in.
+  // A followed period has its slow sources pushed as soon as they are in; if main cannot read them, it pushes them as gaps.
   if (live || view.loading.length === 0) return
   const full = await invoke('workTrack.read', { ...input, wait: true })
   if (mine !== asked) return
@@ -210,8 +218,11 @@ async function readWork(mine: number, input: { projectId: string; period: Period
 ```
 
 - Что делает: каждое чтение — `workTrack.watch`. Если main следит (`live`), медленные источники придут push-ем, и
-  второго чтения нет. Month и прошлый период читаются как раньше: с `loading` — ещё раз с `wait`. Уход вида
-  (`WorkTrackView` снимает эффект) зовёт `leaveWorkTrack`, а тот — `workTrack.unwatch`.
+  второго чтения нет. Если пересчёт в main не удался, пока вид ждёт медленные источники, main (`recompute` в
+  `src/main/work-track/service.ts`) присылает тот же вид без `loading`, а каждый недочитанный источник — пробелом
+  «Work track could not read again: …»; иначе строка `Reading …` висела бы вечно (находка ревью первого раунда).
+  Month и прошлый период читаются как раньше: с `loading` — ещё раз с `wait`. Уход вида (`WorkTrackView` снимает
+  эффект) зовёт `leaveWorkTrack`, а тот — `workTrack.unwatch`.
 - Почему здесь: тикет называет `store.ts`; каналы `watch`/`unwatch` сделал Ticket 09.
 - Без него: main следил бы, но вид не получал бы ничего, а после ухода из вида main продолжал бы пересчитывать.
 - Требование: [Что строить, пункт 1](../issues/10-live-work-track-вид.md#что-строить)

@@ -45,6 +45,7 @@ Source: [spec.md](../spec.md), «Ticket-ы», 10; «Решение», 8; «Ре�
 
 - [ ] Unit и component test-ы live Work track зелёные.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/work-track-view.test.tsx test/unit/work-track-panel.test.tsx test/unit/work-track-lanes.test.ts test/unit/work-track-summary.test.ts test/contract/work-track-service.test.ts` exit 0 · mac - · b16547dcf930b39b605f5fbc91b716a2fed59e49
+  - evidence: test-run pass · node scripts/vitest-electron.mjs test/unit/work-track-view.test.tsx test/unit/work-track-panel.test.tsx test/unit/work-track-lanes.test.ts test/unit/work-track-summary.test.ts test/contract/work-track-service.test.ts exit 0 · mac - · 12132a662a5ed3f9d5c068e73b066941e3ba2d7e
 - [ ] e2e Work track Day live зелёный в `ci-ok`.
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0; `ci-ok` зелёный на head PR.
 - [ ] (вручную) Сделай: в Stable worfy держи открытым Work track Day, пока идёт волна, запущенная вручную → Должно быть:
@@ -67,6 +68,13 @@ Source: [spec.md](../spec.md), «Ticket-ы», 10; «Решение», 8; «Ре�
   permission`, `Turn ended with an error`, `Agent stopped with an error`); id запросов, tool и текст ошибки в факты не
   попадают. Session с Canvas без transcript-а, у которой в периоде есть ожидание или ошибка, получает дорожку с именем
   своего Node. Журнал, который не прочитался, — пробел в сводке.
+- Ожидание без конца в журнале кончается, когда Session запустилась заново (`starting`), стала `idle`, `closed` или
+  `error` или пришёл `result`. Иначе оно идёт, пока приложение держит Session в реестре (новая опция service
+  `sessionLive`, в `src/main/ipc/work-track.ts` — `find` реестра), и кончается на последней строке журнала, если не
+  держит: после падения worfy или выключения Machine ожидание не тянется до «сейчас» (ревью, раунд 1).
+- Если пересчёт followed периода в main не удался, пока вид ждёт медленные источники, main присылает тот же вид без
+  `loading`, а каждый недочитанный источник — пробелом «Work track could not read again: …»: строка `Reading …` не
+  висит вечно (ревью, раунд 1). Сбой более позднего пересчёта, когда `loading` уже пуст, только пишется в log.
 - Сигнал пересчёта `states` (`src/main/ipc/work-track.ts`): событие реестра, которое журнал пишет и дорожки рисуют,
   зовёт пересчёт после того, как журнал дописал файл (`sessionStatesWritten` в `src/main/agent/app-registry.ts`).
 - Дорожки (`src/shared/work-track/lanes.ts`): ожидания и ошибки — в новых полях дорожки Session `waits` и `errors`;
