@@ -66,7 +66,7 @@ function readOf(tickets: OverviewTicketFacts[] = TICKETS): EpicRead {
     spec: null,
     ticketFiles: tickets.map((ticket) => ({ name: `0${ticket.num}-${ticket.slug}.md`, text: `# 0${ticket.num}\n`, committedAt: null, mtime: null })),
   })
-  return { overview, spec: null, materials: [] }
+  return { overview, spec: null, specFile: null, materials: [], edits: [] }
 }
 
 const item = (index: number, over: Partial<EvidenceItem> = {}): EvidenceItem => ({
