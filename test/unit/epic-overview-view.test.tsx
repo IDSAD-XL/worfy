@@ -216,7 +216,7 @@ describe('the header', () => {
 // ── the tabs ────────────────────────────────────────────────────────────────
 
 describe('the tabs', () => {
-  it('are the five tabs of the kit, walked with the arrow keys; Tickets and Materials say they are empty for now', async () => {
+  it('are the five tabs of the kit, walked with the arrow keys; Materials says it is empty for now', async () => {
     view()
     const tabs = screen.getAllByRole('tab')
     expect(tabs.map((tab) => tab.textContent)).toEqual(['Overview', 'Spec', 'Tickets', 'Materials', 'Work'])
@@ -225,7 +225,10 @@ describe('the tabs', () => {
     await press('ArrowRight')
     expect(screen.getByRole('tab', { name: 'Spec' }).getAttribute('aria-selected')).toBe('true')
     expect(screen.getByRole('tabpanel').textContent).toContain('One till per shop.')
-    for (const name of ['Tickets', 'Materials']) {
+    // The Tickets tab is ticket 06's (test/unit/epic-overview-tickets.test.tsx).
+    await press('ArrowRight')
+    expect(screen.getByRole('tab', { name: 'Tickets' }).getAttribute('aria-selected')).toBe('true')
+    for (const name of ['Materials']) {
       await press('ArrowRight')
       expect(screen.getByRole('tab', { name }).getAttribute('aria-selected')).toBe('true')
       expect(within(screen.getByRole('tabpanel')).getByTestId('epic-overview-empty-tab').textContent).toMatch(/^Nothing here yet/)

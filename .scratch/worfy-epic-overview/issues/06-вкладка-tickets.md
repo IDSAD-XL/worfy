@@ -1,7 +1,8 @@
 # 06: Вкладка Tickets — по волнам, результаты, полный текст на месте, ленивая загрузка, строка агента
 
 Type: task
-Status: open
+Status: claimed 2026-12-09T05:13Z
+Branch: worfy-epic-overview/06
 Blocked by: 05
 Source: [spec.md](../spec.md), «Ticket-ы», 6; «Решение», 3 (Tickets); «Решено советником» («Большие Epic-и», «Пустые
 части называются»); «Связи с другими Epic-ами» (`worfy-agent-activity`); «Решения по test-ам», Seam 4 и Seam 5 (Epic
