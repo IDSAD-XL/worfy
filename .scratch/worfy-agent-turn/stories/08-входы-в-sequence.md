@@ -78,7 +78,7 @@ export function useSessionMode(other: { jump: TranscriptJump | null; onJump: (ro
 
 ## 4. Ход по моменту, ранняя часть transcript-а дочитывается
 
-Code: `src/renderer/agent-turn/SequenceView.tsx:85-103` · key lines: 91, 94, 102
+Code: `src/renderer/agent-turn/SequenceView.tsx:85-115` · key lines: 89, 93, 105, 110
 
 ```tsx
   const [picked, setPicked] = useState<{ at: number; before: boolean } | null>(null)
@@ -86,35 +86,49 @@ Code: `src/renderer/agent-turn/SequenceView.tsx:85-103` · key lines: 91, 94, 10
   const [aimedAt, setAimedAt] = useState<{ seq: number; start: number } | null>(null)
   const pending = aim !== null && aim.seq !== aimedAt?.seq
   const aimIndex = pending ? turnOfMoment(prompts, aim.at) : -1
-  // Before the first message read: the earlier part of the transcript is read until the turn is there.
-  const readEarlier = pending && aimIndex === -1 && earlier !== undefined
+  // Before the first message read: the earlier part of the transcript is read until the turn is there — or until a
+  // read brings no event (it failed, or the file moved under it: useClaudeHome.ts keeps the part unread), which stops it.
+  const [stuck, setStuck] = useState<number | null>(null)
+  const readEarlier = pending && aimIndex === -1 && earlier !== undefined && stuck !== aim.seq
   if (pending && !readEarlier && prompts.length > 0) {
     // With nothing earlier to read, a moment before the first message opens the first turn.
     const target = prompts[Math.max(aimIndex, 0)]!.start!
     setAimedAt({ seq: aim.seq, start: target })
     setPicked({ at: target, before: false })
   }
+  // The ask and the number of events when the last read was asked: the same number after it means it brought nothing.
+  const asked = useRef<{ seq: number; count: number } | null>(null)
   // The panels give a new `earlier` on each render: one read per time it is not loading.
-  const loadEarlier = useEffectEvent(() => earlier?.load())
+  const readOrStop = useEffectEvent(() => {
+    if (aim === null) return
+    if (asked.current?.seq === aim.seq && asked.current.count === events.length) {
+      setStuck(aim.seq)
+      return
+    }
+    asked.current = { seq: aim.seq, count: events.length }
+    earlier?.load()
+  })
   const loading = earlier?.loading === true
   useEffect(() => {
-    if (readEarlier && !loading) loadEarlier()
+    if (readEarlier && !loading) readOrStop()
   }, [readEarlier, loading])
 ```
 
 - Что делает: ход — последний с сообщением человека не позже момента. Если Transcript ещё не дочитал до него, вид
   читает ранний кусок, пока ход не появится; после выбора ход закреплён (`picked`), и новые сообщения его не сдвигают.
+  Чтение, после которого событий не прибавилось (ошибка или файл сдвинулся — `useClaudeHome.ts` тогда оставляет
+  `earlier` прежним), больше не повторяется: открывается первый прочитанный ход.
 - Почему здесь: список ходов вид уже строит из событий Transcript (Ticket 05); ход Orchestrator-а в Run history
   начинается и с отчёта Subagent-а, а ход модели — только с сообщения человека, поэтому «последний не позже», а не
   точное совпадение.
 - Без него: момент из Run history в начале длинного transcript-а открыл бы последний ход.
 - Требование: [Что строить, пункт 2](../issues/08-входы-в-sequence.md#что-строить)
-- Риски и пробелы test-ов: если чтение ранней части закончится ошибкой, а `earlier` останется, вид попросит ещё раз;
-  test-а на такой отказ нет.
+- Риски и пробелы test-ов: чтение, которое сдвинуло `earlier`, но не принесло событий, тоже остановит поиск, и
+  откроется первый прочитанный ход, а не нужный. Test на остановку после пустого чтения есть (`sequence-view.test.tsx`).
 
 ## 5. Раздел момента — наверх и подсвечен, один раз на просьбу
 
-Code: `src/renderer/agent-turn/SequenceView.tsx:249-260` · key lines: 250, 253, 259
+Code: `src/renderer/agent-turn/SequenceView.tsx:261-272` · key lines: 262, 265, 271
 
 ```tsx
   // The lit section brought to the top, once per ask; the scroll that follows moves the window of rows drawn there.
@@ -131,8 +145,8 @@ Code: `src/renderer/agent-turn/SequenceView.tsx:249-260` · key lines: 250, 253,
   }, [litSeq])
 ```
 
-- Что делает: раздел, где лежит момент (`sectionAt` в `sequence.ts` — тот же расчёт, что раскладывал шаги
-  Subagent-ов по разделам), разворачивается, прокручивается наверх и получает `data-aimed`. Потом вид сообщает
+- Что делает: раздел, где лежит момент (`sectionAt` в `src/shared/agent-turn/model.ts`: последний раздел, начатый не
+  позже момента), разворачивается, прокручивается наверх и получает `data-aimed`. Потом вид сообщает
   панели, что прицелился, и `aim` гаснет.
 - Почему здесь: окно строк (`rowWindow`) берёт видимую часть из события scroll, поэтому достаточно выставить
   `scrollTop`.
@@ -211,8 +225,13 @@ Code: `src/renderer/work-track/SpanPanel.tsx:270-282` · key lines: 270, 277
 - Mutant-ы: ход по первому началу не раньше момента вместо последнего не позже — 4 красных в `sequence-view.test.tsx`;
   «Back» без снятия `back` — красные `view-return.test.tsx` и `sequence-view.test.tsx`; раздел всегда первый — красные
   `sequence-view.test.tsx` и `agent-turn-run-history.test.ts`.
-- `pnpm typecheck` — exit 0, `pnpm lint` — exit 0. e2e `test/e2e/flight-recorder-detail.spec.ts` написан, локально не
-  запускался.
+- Первый раунд: отчёт называл `pnpm typecheck` exit 0, но typecheck запускался до того, как появился contract test, а
+  тот импортировал renderer-модуль, которого нет в `tsconfig.test.node.json` (TS6307, exit 2). После review `sectionAt`
+  перенесена в `src/shared/agent-turn/model.ts`, `sequence.ts` вернулся к виду `main`; `pnpm typecheck` — exit 0 на
+  новом head, `pnpm lint` — exit 0.
+- После review: чтение ранней части, не принёсшее событий, не повторяется — новый test в `sequence-view.test.tsx` был
+  красным до правки (load вызван 2 раза вместо 1). Mutant без остановки — снова красный.
+- e2e `test/e2e/flight-recorder-detail.spec.ts` написан, локально не запускался.
 
 ## Проверить себя
 

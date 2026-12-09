@@ -44,6 +44,7 @@ test-ам», e2e; история 4; «Риски» («Ручная волна б
 
 - [ ] Component test-ы входов зелёные.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/sequence-view.test.tsx test/unit/flight-recorder-detail.test.tsx test/unit/work-track-panel.test.tsx test/unit/view-return.test.tsx test/contract/agent-turn-run-history.test.ts test/contract/agent-turn-read.test.ts` exit 0 · mac - · 0fe877ee73e0d8b64c74d3de913c7be67d6eb912
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/sequence-view.test.tsx test/unit/flight-recorder-detail.test.tsx test/unit/work-track-panel.test.tsx test/unit/view-return.test.tsx test/contract/agent-turn-run-history.test.ts test/contract/agent-turn-read.test.ts test/unit/agent-turn-model.test.ts` exit 0 · mac - · a801043c57c5db53b1bc3cc9f515798a595b6b1f
 - [ ] e2e Run history → Links → Sequence зелёный в `ci-ok`.
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0; `ci-ok` зелёный на head PR.
 - [ ] (вручную) Сделай: в Stable worfy в Run history выбери ход Orchestrator-а и открой его из Links → Должно быть:
@@ -60,9 +61,9 @@ Session остаётся. Esc Run history после этого ведёт ту�
 
 **Sequence на ходе.** `session-mode.ts`: панель, открытая с новым `seq`, переключается на Sequence и держит `aim`,
 пока вид не скажет, что раздел в кадре. `SequenceView.tsx`: ход — последний с сообщением человека не позже момента;
-если Transcript ещё не дочитал до него, вид сам читает ранний кусок transcript-а, пока ход не появится. Раздел — тот,
-что начался последним не позже момента (`sectionAt` в `sequence.ts`, тот же расчёт, что уже клал шаги Subagent-ов по
-разделам). Раздел разворачивается, прокручивается наверх и подсвечивается (`data-aimed`, полоса слева). Одна просьба —
+если Transcript ещё не дочитал до него, вид сам читает ранний кусок transcript-а, пока ход не появится. Чтение, после
+которого событий не прибавилось (ошибка, файл сдвинулся), не повторяется: открывается первый прочитанный ход. Раздел —
+тот, что начался последним не позже момента (`sectionAt` в `src/shared/agent-turn/model.ts`). Раздел разворачивается, прокручивается наверх и подсвечивается (`data-aimed`, полоса слева). Одна просьба —
 одно прицеливание: дальше ‹ и › человека не сбиваются. Кнопка `← Run history` / `← Work track` слева от выбора хода.
 Обе панели — `SessionView.tsx` (живая Session) и `ExternalSessionPanel.tsx` (read-only из файла) — передают ход виду.
 
