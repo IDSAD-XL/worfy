@@ -1,7 +1,8 @@
 # 11: «Save» в Full mode — правки обзора уходят Orchestrator-у на docs PR
 
 Type: task
-Status: claimed 2026-12-09T07:05Z
+Status: done 2026-12-09T08:01Z
+PR: #2836
 Blocked by: 10
 Source: [spec.md](../spec.md), «Ticket-ы», 11; «Решение», 5 (Full mode); решения владельца по возражениям критика 1 и 3;
 «Решения по реализации» («Save» в Full mode); «Риски» («Несохранённая правка в Full mode»); история 10; «Волны», Wave 4
@@ -47,15 +48,20 @@ Contract test-ы сигнала: сообщение с правками вне `
 
 - [ ] Contract test: «Save» с правкой spec-а и Ticket-а — одно сообщение Orchestrator-у с путями, текстами и версией main.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/epic-save.test.ts test/contract/product-save-signal.test.ts` exit 0 · mac - · 3408f3e68652d21b08dbe2849ab0c24ec8053058
+  - evidence: review pass · PR #2836 · - - · 9174c1e90632f918a60300de5c0befd0ae91d955
 - [ ] Contract test: файл, изменённый в main после версии правки, назван отдельно; правка в папке данных сохранена.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/epic-save.test.ts test/contract/product-save-signal.test.ts` exit 0 · mac - · 3408f3e68652d21b08dbe2849ab0c24ec8053058
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/epic-save.test.ts test/contract/product-save-signal.test.ts` exit 0 · mac - · d4aa51f72f692e70463cbb9cbd4ac82164925765
+  - evidence: review pass · PR #2836 · - - · 9174c1e90632f918a60300de5c0befd0ae91d955
 - [ ] Contract test: когда main несёт текст правки, правка уходит из папки данных.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/epic-save.test.ts` exit 0 · mac - · 3408f3e68652d21b08dbe2849ab0c24ec8053058
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/epic-save.test.ts` exit 0 (merged only after the edit version) · mac - · d4aa51f72f692e70463cbb9cbd4ac82164925765
+  - evidence: review pass · PR #2836 · - - · 9174c1e90632f918a60300de5c0befd0ae91d955
 - [ ] Contract test: без правок сообщения нет; `test/contract/product-save-signal.test.ts` зелёный без правок ожиданий.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/epic-save.test.ts test/contract/product-save-signal.test.ts` exit 0 · mac - · 3408f3e68652d21b08dbe2849ab0c24ec8053058
+  - evidence: review pass · PR #2836 · - - · 9174c1e90632f918a60300de5c0befd0ae91d955
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0; `ci-ok` зелёный на head PR.
+  - evidence: ci-check pass · https://github.com/IDSAD-XL/worfy/actions/runs/48253126556/job/148137181741 · ci - · 9174c1e90632f918a60300de5c0befd0ae91d955
 
 ## Итог
 

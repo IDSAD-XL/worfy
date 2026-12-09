@@ -211,3 +211,43 @@ Code: `src/main/ipc/epic-edit.ts:289-298` · key lines: 291, 296, 297
    - Ответ: отправка может открыть Orchestrator-а и ждать; в очереди это задержало бы `epic.edit` и `epic.undo`. Папка
      данных читается и чистится в очереди, сообщение строится уже из собранного.
    - Строки: `src/main/ipc/epic-edit.ts:291`, `src/main/ipc/epic-edit.ts:297`
+
+## 8. Что нашёл review и что осталось
+
+> VERIFIED
+>
+> PR #2836 (worfy-epic-overview 11), head 9174c1e90, rework r1 checked by the orchestrator on the delta (range-diff: three commits unchanged after the rebase, one new commit d4aa51f72).
+> - The r1 finding is fixed: src/main/ipc/epic-edit.ts:166-175 counts an edit as carried by main only when its blob appears in main's changes after the change that produced the edit's base (`mainChanges`, oldest first, src/main/product/save-signal.ts:191); a base main never had keeps the edit as a conflict.
+> - New test test/contract/epic-save.test.ts:229 (the edit back to an older text → `conflicts:[SPEC], dropped:[]`, edit kept), red against the old code per the implementer's run; two mutants red (whole history; boundary at `before === base`).
+> - product_save unchanged: `pastHashes` is now private and built on `mainChanges`.
+> - (low, not blocking) `findIndex` takes the first change producing `base`; a file that returned to `base` later in its history uses the earlier boundary. `changes.set(path, [...old, x])` copies the list per change (quadratic on a long history).
+>
+> Review depth: medium — ticket default (delta check by the orchestrator)
+> Review tokens: not measured
+
+Code: `src/main/ipc/epic-edit.ts:166-175` · key lines: 166
+
+```ts
+  const history = moved.size === 0 ? new Map<string, MainChange[]>() : await mainChanges(run, ref.top, ref, [...new Set([...moved].map((edit) => edit.repoPath))])
+  // Only main's versions after the one the edit was made on: a text main had before it (an edit back to an older text)
+  // was never carried, and dropping it would lose the edit (review of PR #2836).
+  const hadSince = (edit: StoredEdit): boolean => {
+    const changes = history.get(edit.repoPath) ?? []
+    const since = changes.findIndex((change) => change.after === edit.base)
+    const blob = blobId(edit.text, edit.base)
+    return since !== -1 && changes.slice(since + 1).some((change) => change.after === blob)
+  }
+  const carried = (edit: StoredEdit): boolean => mains.get(edit.repoPath)?.text === edit.text || (moved.has(edit) && hadSince(edit))
+```
+
+Code: `src/main/product/save-signal.ts:191-191` · key lines: 191
+
+```ts
+/** The changes of each file on the first-parent history of main, oldest first, by path; the paths relative to `root`. */
+```
+
+Code: `test/contract/epic-save.test.ts:229-229` · key lines: 229
+
+```ts
+  it('an edit back to a text main had before the edit’s version is no merge: a conflict once main moves on, kept and not dropped', async () => {
+```
