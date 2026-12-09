@@ -68,9 +68,12 @@ Source: [spec.md](../spec.md), «Ticket-ы», 5; «Решения владель
 ## Готово, когда
 
 - [ ] Contract test: `resume` с другим аккаунтом отказан; Orchestrator — новая Session; аккаунт из записи Session.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/node-sessions-account.test.ts test/contract/app-orchestrators-account.test.ts test/unit/resume-rule.test.ts` exit 0 · mac - · 7c3d2deeb156083e63d6c2d8c983c8d24f46bd75
 - [ ] Аккаунт записан в данных Node-ов, живых Session-ах, journal Autopilot и записи scheduled run — test на каждое
       место.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/node-sessions-account.test.ts test/contract/app-orchestrators-account.test.ts test/unit/live-sessions.test.ts test/unit/autopilot-journal.test.ts test/contract/autopilot-journal.test.ts test/contract/autopilot-journal-account.test.ts test/unit/schedule-run-outcome.test.ts` exit 0 · mac - · 7c3d2deeb156083e63d6c2d8c983c8d24f46bd75
 - [ ] Новый ADR и датированные Amendment-ы ADR-0095, ADR-0108, ADR-0092 влиты.
+  - evidence: commit pass · worfy-accounts/06: a Session records its Vendor account and is checked before every resume · - - · 7c3d2deeb156083e63d6c2d8c983c8d24f46bd75
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0; `ci-ok` зелёный на head PR.
 
 ## Итог
