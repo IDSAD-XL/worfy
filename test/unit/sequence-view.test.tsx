@@ -422,6 +422,20 @@ describe('the Sequence view opened on a moment of a turn (worfy-agent-turn ticke
     expect(load).toHaveBeenCalledTimes(1)
   })
 
+  it('a read of the earlier part that brings nothing — failed, or the file moved — is not asked again: the first turn read opens', async () => {
+    const load = vi.fn()
+    const { SequenceView } = await import('../../src/renderer/agent-turn/SequenceView')
+    const events = [prompt('later', s(100)), use('r2', 'Read', { file_path: 'b.ts' }, s(101)), done('r2', 'ok', s(101.2)), prompt('last', s(200))]
+    const view = render(<SequenceView events={events} session={null} earlier={{ load, loading: false }} aim={{ at: s(2), seq: 1 }} onAimed={() => undefined} onShowInTranscript={() => undefined} />)
+    expect(load).toHaveBeenCalledTimes(1)
+    view.rerender(<SequenceView events={events} session={null} earlier={{ load, loading: true }} aim={{ at: s(2), seq: 1 }} onAimed={() => undefined} onShowInTranscript={() => undefined} />)
+    // The read ended with no new event, the earlier part still there (useClaudeHome.ts: a failure keeps its offset).
+    view.rerender(<SequenceView events={events} session={null} earlier={{ load, loading: false }} aim={{ at: s(2), seq: 1 }} onAimed={() => undefined} onShowInTranscript={() => undefined} />)
+    expect(load).toHaveBeenCalledTimes(1)
+    expect(screen.getByTestId('sequence-picker-label').textContent).toBe('Prompt 1 of the last 2 · 1 turn')
+    expect(rowOf('r2')).toBeTruthy()
+  })
+
   it('a picked turn stays: once aimed, ‹ and › move as before, and the same aim does not pull the view back', async () => {
     const { SequenceView } = await import('../../src/renderer/agent-turn/SequenceView')
     const events = [prompt('first', s(0)), use('a', 'Read', { file_path: 'a.ts' }, s(1)), done('a', 'ok', s(1.1)), prompt('second', s(10)), use('b', 'Read', { file_path: 'b.ts' }, s(11)), done('b', 'ok', s(11.1)), prompt('third', s(20))]

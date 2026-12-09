@@ -1,7 +1,7 @@
 // The way from Run history into the Sequence view (worfy-agent-turn ticket 08), on the night Run of
 // test/fixtures/flight-recorder/night-run/: the moment of an Orchestrator turn or an agent of the Run's timeline
 // (night-run-view.json) falls in a turn of the model main reads from the same transcript (readAgentTurn), and in the
-// section of that turn the Sequence view lights (sectionAt). The Flight Recorder starts an Orchestrator turn at each
+// section of that turn the Sequence view lights (sectionAt, src/shared/agent-turn/model.ts). The Flight Recorder starts an Orchestrator turn at each
 // prompt, a Subagent's report too; the model starts a turn only at a message of the person, a report starts a section
 // of it. The fixture is only read.
 import { readFileSync } from 'node:fs'
@@ -9,7 +9,7 @@ import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { readAgentTurn } from '../../src/main/usage/transcript-index/turns'
 import { runViewSchema } from '../../src/shared/ipc/runs'
-import { sectionAt } from '../../src/renderer/agent-turn/sequence'
+import { sectionAt } from '../../src/shared/agent-turn/model'
 
 const FIXTURES = join(import.meta.dirname, '..', 'fixtures', 'flight-recorder')
 const SESSION = 'f6ab7045-416c-471a-a78d-433567aefa5a'

@@ -166,6 +166,18 @@ function personMessage(event: AgentEvent): string | null {
   return null
 }
 
+/**
+ * The section of a turn a moment `at` falls in: the last one started at or before it, else the first. The Sequence
+ * view opened on a moment lights it (worfy-agent-turn ticket 08).
+ */
+export function sectionAt(turn: { sections: readonly { start: number | null }[] }, at: number): number {
+  let found = 0
+  turn.sections.forEach((section, index) => {
+    if (section.start !== null && section.start <= at) found = index
+  })
+  return found
+}
+
 /** The turns of a Session's events, in order. */
 export function agentTurns(events: readonly AgentEvent[], options: TurnOptions = {}): AgentTurn[] {
   const vendor = options.vendor ?? 'claude'

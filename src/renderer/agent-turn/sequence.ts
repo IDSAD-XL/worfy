@@ -131,15 +131,6 @@ type Entry = { at: number | null; order: number } & (
   | { kind: 'compaction'; start: number | null; end: number | null }
 )
 
-/** The section of `turn` the moment `at` falls in: the last one started at or before it, else the first. */
-export function sectionAt(turn: Pick<AgentTurnRead, 'sections'>, at: number): number {
-  let found = 0
-  turn.sections.forEach((section, index) => {
-    if (section.start !== null && section.start <= at) found = index
-  })
-  return found
-}
-
 /** The rows of `turn` and the lanes they run between. */
 export function sequenceOf(turn: AgentTurnRead, subagents: readonly SubagentSteps[], options: SequenceOptions): SequenceLayout {
   const { next, folded = new Set<number>(), opened = new Set<string>() } = options
@@ -174,7 +165,14 @@ export function sequenceOf(turn: AgentTurnRead, subagents: readonly SubagentStep
   })
 
   // The steps of the Subagents, each in the section its start falls in.
-  const sectionOfTime = (at: number | null): number => (at === null ? -1 : sectionAt(turn, at))
+  const sectionOfTime = (at: number | null): number => {
+    if (at === null) return -1
+    let found = -1
+    turn.sections.forEach((section, index) => {
+      if (section.start !== null && section.start <= at) found = index
+    })
+    return Math.max(found, 0)
+  }
   const extra = new Map<number, Step[]>()
   for (const { taskId, turns } of subagents) {
     for (const own of turns ?? []) {

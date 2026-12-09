@@ -16,14 +16,14 @@
 //   and brings the section that holds the moment to the top, lit. Once per ask: the person's own picks after it stay.
 //   «← Run history» or «← Work track» (`back`) goes back there.
 import { useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react'
-import { agentTurns } from '../../shared/agent-turn/model'
+import { agentTurns, sectionAt } from '../../shared/agent-turn/model'
 import type { AgentEvent } from '../../shared/agent/events'
 import type { AgentTurnRead } from '../../shared/ipc/claude-home'
 import type { VendorId } from '../../shared/vendors/vendor'
 import { DRAW_ALL_UP_TO, rowWindow, spanOf } from '../session/row-window'
 import { formatDuration } from '../session/format'
 import type { EarlierControl } from '../session/Transcript'
-import { AGENT, argumentParts, sectionAt, sequenceOf, stepDuration, YOU, type Lane, type SequenceRow, type Step, type SubagentSteps } from './sequence'
+import { AGENT, argumentParts, sequenceOf, stepDuration, YOU, type Lane, type SequenceRow, type Step, type SubagentSteps } from './sequence'
 import { useAgentTurn, type TurnKey } from './turn-store'
 import './sequence.css'
 
@@ -87,19 +87,31 @@ export function SequenceView({ events, earlier, session, awaitsFile = false, ven
   const [aimedAt, setAimedAt] = useState<{ seq: number; start: number } | null>(null)
   const pending = aim !== null && aim.seq !== aimedAt?.seq
   const aimIndex = pending ? turnOfMoment(prompts, aim.at) : -1
-  // Before the first message read: the earlier part of the transcript is read until the turn is there.
-  const readEarlier = pending && aimIndex === -1 && earlier !== undefined
+  // Before the first message read: the earlier part of the transcript is read until the turn is there — or until a
+  // read brings no event (it failed, or the file moved under it: useClaudeHome.ts keeps the part unread), which stops it.
+  const [stuck, setStuck] = useState<number | null>(null)
+  const readEarlier = pending && aimIndex === -1 && earlier !== undefined && stuck !== aim.seq
   if (pending && !readEarlier && prompts.length > 0) {
     // With nothing earlier to read, a moment before the first message opens the first turn.
     const target = prompts[Math.max(aimIndex, 0)]!.start!
     setAimedAt({ seq: aim.seq, start: target })
     setPicked({ at: target, before: false })
   }
+  // The ask and the number of events when the last read was asked: the same number after it means it brought nothing.
+  const asked = useRef<{ seq: number; count: number } | null>(null)
   // The panels give a new `earlier` on each render: one read per time it is not loading.
-  const loadEarlier = useEffectEvent(() => earlier?.load())
+  const readOrStop = useEffectEvent(() => {
+    if (aim === null) return
+    if (asked.current?.seq === aim.seq && asked.current.count === events.length) {
+      setStuck(aim.seq)
+      return
+    }
+    asked.current = { seq: aim.seq, count: events.length }
+    earlier?.load()
+  })
   const loading = earlier?.loading === true
   useEffect(() => {
-    if (readEarlier && !loading) loadEarlier()
+    if (readEarlier && !loading) readOrStop()
   }, [readEarlier, loading])
   const pickedIndex = picked === null ? -1 : prompts.findIndex((turn) => turn.start === picked.at)
   const index = pickedIndex === -1 ? prompts.length - 1 : picked?.before === true && pickedIndex > 0 ? pickedIndex - 1 : pickedIndex
