@@ -81,11 +81,15 @@ Source: [spec.md](../spec.md), «Ticket-ы», 3b; «Решения владел�
 - **Папка нового аккаунта** — `src/main/vendors/account-folders.ts`. «Copy settings» один раз копирует у Claude Code
   CLAUDE.md, `settings.json` без `statusLine`, ключей MCP (`mcpServers`, `enabledMcpjsonServers`,
   `disabledMcpjsonServers`, `enableAllProjectMcpServers`) и ключей входа (`forceLoginMethod`, `forceLoginOrgUUID`,
-  `apiKeyHelper`, `awsAuthRefresh`, `awsCredentialExport`), skills, agents, commands, plugins; у Codex — AGENTS.md,
-  prompts, skills (`config.toml` с MCP-серверами не копируется). Новая папка Codex сразу получает `config.toml` с одной
-  строкой `mcp_oauth_credentials_store = "file"`. Папка, которая уже есть, при New folder — отказ; в подключённую папку
-  ничего не пишется. Аккаунт, который нельзя добавить (метка занята, нет метки первого), проверяется до создания папки
-  (`VendorAccountStore.check`), поэтому папка не остаётся.
+  `apiKeyHelper`, `awsAuthRefresh`, `awsCredentialExport`), а из его `env` — без токенов входа и переменных папки
+  (`ENV_LEFT_BEHIND`: `ANTHROPIC_API_KEY`, `ANTHROPIC_AUTH_TOKEN`, `CLAUDE_CODE_OAUTH_TOKEN`, `CLAUDE_CONFIG_DIR`,
+  `CODEX_HOME` и другие; пустой `env` не пишется), skills, agents, commands, plugins; у Codex — AGENTS.md, prompts,
+  skills (`config.toml` с MCP-серверами не копируется). Копия асинхронная (`fs/promises`). Новая папка Codex сразу
+  получает `config.toml` с одной строкой `mcp_oauth_credentials_store = "file"`. Папка, которая уже есть, при New
+  folder — отказ; в подключённую папку ничего не пишется. Аккаунт, который нельзя добавить (метка занята, нет метки
+  первого), проверяется до создания папки (`VendorAccountStore.check`), поэтому папка не остаётся. Если копия упала,
+  `vendors.addAccount` удаляет только папку, созданную этим же вызовом, аккаунт не добавляет и отвечает ошибкой с кодом
+  (`Copy settings failed (EACCES): …`) без пути: повтор с той же меткой проходит.
 - **Rename и Remove** — `VendorAccountStore.rename` и `remove` (`src/main/vendors/accounts-store.ts`). Remove папку не
   удаляет; первый аккаунт удалить нельзя. Если аккаунтом пользуются Project-ы, `vendors.removeAccount` без
   `confirmed` их называет и ничего не удаляет. Поле аккаунта у Project-а заводит Ticket 05: до него зависимость
@@ -93,8 +97,11 @@ Source: [spec.md](../spec.md), «Ticket-ы», 3b; «Решения владел�
 - **Terminal входа** — канал `vendors.openSignInTerminal` открывает Terminal Node на Canvas активного Project-а
   (`src/renderer/settings/sign-in-terminal.ts`, по образцу `gh auth login` First run); main вписывает `claude` (Codex —
   `codex login`), а shell получает `CLAUDE_CONFIG_DIR` или `CODEX_HOME` папки аккаунта (`OpenRequest.env` в
-  `src/main/terminal/pty.ts`, общий открыватель `terminalNodeOpener` в `src/main/ipc/terminal.ts`). У первого аккаунта
-  переменной нет.
+  `src/main/terminal/pty.ts`, общий открыватель `terminalNodeOpener` в `src/main/ipc/terminal.ts`). Та же переменная
+  набирается перед командой (`commandWithVariables`): `CLAUDE_CONFIG_DIR='<папка>' claude` в zsh, bash, sh, fish и Git
+  Bash, `$env:CODEX_HOME = '<папка>'; codex login` в PowerShell, — поэтому `.zshrc`, который сам задаёт
+  `CLAUDE_CONFIG_DIR`, не побеждает папку аккаунта. У первого аккаунта переменной нет. Когда shell Terminal-а входа
+  закончился, его Node уходит с Canvas.
 - **Кто вошёл в папку** — `src/main/vendors/account-sign-in.ts`: `accountInfo()` процесса Claude Code с
   `CLAUDE_CONFIG_DIR` аккаунта, без сообщений (под `WORFY_AGENT=fake` отвечает fake агент), у Codex — `account/read`
   app-server-а с `CODEX_HOME`. Ничего не хранится, пока человек не нажал Confirm (`vendors.confirmSignIn`).

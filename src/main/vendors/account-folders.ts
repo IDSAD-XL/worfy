@@ -10,10 +10,12 @@
 //
 // Copy settings brings what is the person's way of working: Claude Code — CLAUDE.md, settings.json without the status
 // line, skills, agents, commands and plugins; Codex — AGENTS.md, prompts and skills. Never: MCP servers (in settings.json
-// and .claude.json; Codex's config.toml), the sign-in (.credentials.json, auth.json, the login keys of settings.json),
+// and .claude.json; Codex's config.toml), the sign-in (.credentials.json, auth.json, the login keys of settings.json and
+// the tokens and folder variables of its `env`),
 // transcripts, history and memory (projects/, sessions/, history.jsonl). The status line stays behind: it names the
 // account its Limits are for (spec, Limits). Nothing is ever written to the first account's folder.
-import { cpSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, writeFileSync } from 'node:fs'
+import { cp, readFile, writeFile } from 'node:fs/promises'
 import { join, posix, win32 } from 'node:path'
 import type { VendorId } from '../../shared/vendors/vendor'
 
@@ -71,44 +73,73 @@ export const SETTINGS_LEFT_BEHIND = [
   'awsCredentialExport',
 ] as const
 
-/** settings.json of `from` without SETTINGS_LEFT_BEHIND, as text; null when it is not a JSON object. */
-function settingsToCopy(path: string): string | null {
+/**
+ * The variables of the `env` of settings.json that stay behind: a sign-in (a key, a token, the headers that may carry
+ * one, cloud credentials) or the folder of an account. The other variables are the person's way of working and go.
+ */
+export const ENV_LEFT_BEHIND = [
+  'ANTHROPIC_API_KEY',
+  'ANTHROPIC_AUTH_TOKEN',
+  'ANTHROPIC_CUSTOM_HEADERS',
+  'ANTHROPIC_FOUNDRY_API_KEY',
+  'CLAUDE_CODE_OAUTH_TOKEN',
+  'AWS_BEARER_TOKEN_BEDROCK',
+  'AWS_ACCESS_KEY_ID',
+  'AWS_SECRET_ACCESS_KEY',
+  'AWS_SESSION_TOKEN',
+  'CLAUDE_CONFIG_DIR',
+  'CODEX_HOME',
+] as const
+
+/**
+ * settings.json of `from` without SETTINGS_LEFT_BEHIND and without ENV_LEFT_BEHIND in its `env` (an `env` left with
+ * nothing goes too), as text; null when it is not a JSON object.
+ */
+async function settingsToCopy(path: string): Promise<string | null> {
   let parsed: unknown
   try {
-    parsed = JSON.parse(readFileSync(path, 'utf8'))
+    parsed = JSON.parse(await readFile(path, 'utf8'))
   } catch {
     return null
   }
-  if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) return null
-  const kept: Record<string, unknown> = { ...(parsed as Record<string, unknown>) }
+  if (!isObject(parsed)) return null
+  const kept: Record<string, unknown> = { ...parsed }
   for (const key of SETTINGS_LEFT_BEHIND) delete kept[key]
+  if (isObject(kept.env)) {
+    const env: Record<string, unknown> = { ...kept.env }
+    for (const name of ENV_LEFT_BEHIND) delete env[name]
+    if (Object.keys(env).length === 0) delete kept.env
+    else kept.env = env
+  }
   return `${JSON.stringify(kept, null, 2)}\n`
 }
+
+const isObject = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value)
 
 /**
  * Copies the settings of the first account's folder `from` into the new folder `to`, once (COPIED_SETTINGS); what
  * `from` does not have is left out. A link stays a link. Answers the names it copied, in the order of COPIED_SETTINGS.
  * Writes only in `to`, and never over a file that is there.
  */
-export function copyAccountSettings(vendor: VendorId, from: string, to: string): string[] {
+export async function copyAccountSettings(vendor: VendorId, from: string, to: string): Promise<string[]> {
   const { files, folders } = COPIED_SETTINGS[vendor]
   const copied: string[] = []
   for (const name of files) {
     const source = join(from, name)
     if (!existsSync(source)) continue
     if (name === 'settings.json') {
-      const text = settingsToCopy(source)
+      const text = await settingsToCopy(source)
       if (text === null) continue
-      writeFileSync(join(to, name), text, { flag: 'wx' })
+      await writeFile(join(to, name), text, { flag: 'wx' })
     } else {
-      cpSync(source, join(to, name), { force: false, errorOnExist: true })
+      await cp(source, join(to, name), { force: false, errorOnExist: true })
     }
     copied.push(name)
   }
   for (const name of folders) {
     const source = join(from, name)
     if (!existsSync(source)) continue
-    cpSync(source, join(to, name), { recursive: true, force: false, errorOnExist: true, verbatimSymlinks: true })
+    await cp(source, join(to, name), { recursive: true, force: false, errorOnExist: true, verbatimSymlinks: true })
     copied.push(name)
   }
   return copied

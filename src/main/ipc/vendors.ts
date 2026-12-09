@@ -5,13 +5,13 @@
 // `vendors.accounts` reads the Machine's list of Vendor accounts (src/main/vendors/accounts-store.ts, worfy-accounts
 // ticket 03). The channels of worfy-accounts ticket 04 add an account — its New folder made and, when asked, given the
 // first account's settings (src/main/vendors/account-folders.ts), or a folder the person has, left as it is — rename
-// and remove one (never its folder), open the Terminal of its sign-in with its folder in the shell's environment, and
+// and remove one (never its folder), open the Terminal of its sign-in with its folder on the typed command line, and
 // keep who it is signed in as once the person confirms. All `local`.
 //
 // A sign-in runs in main until it is over, failed, cancelled or timed out (the Vendor's account part ends
 // it); the window only waits for the answer. One sign-in per Vendor at a time: a second call while one
 // runs gets the answer of the first. Every sign-in still running when the app quits is cancelled.
-import { stat } from 'node:fs/promises'
+import { rm, stat } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { app } from 'electron'
 import {
@@ -166,8 +166,19 @@ export function vendorsHandlers(options: VendorsHandlersOptions = {}): HandlerMo
         if (!(await stat(choice.path).catch(() => null))?.isDirectory()) throw new Error('there is no folder there: choose New folder, or a folder that exists')
       } else {
         const from = copySettings ? await folders.first(vendor) : null
+        // Refuses a folder that is there already: from here on the folder is the one this call made, empty before.
         createAccountFolder(vendor, folder)
-        if (from !== null) copied = copyAccountSettings(vendor, from, folder)
+        try {
+          if (from !== null) copied = await copyAccountSettings(vendor, from, folder)
+          return { account: store.add(input), copied }
+        } catch (error) {
+          // Only the folder this call made goes, so that a retry finds nothing in its way. The error says a code, never
+          // a path: the handler's failure is logged as it is.
+          await rm(folder, { recursive: true, force: true })
+          // No `cause`: the caught error names the paths, and the log would print it with the error.
+          // eslint-disable-next-line preserve-caught-error
+          throw new Error(`Copy settings failed (${(error as NodeJS.ErrnoException).code ?? 'unknown'}): the new folder was removed and no account was added`)
+        }
       }
       return { account: store.add(input), copied }
     }),

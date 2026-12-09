@@ -82,8 +82,8 @@ describe('where New folder puts an account', () => {
     expect(accountFolderName('codex', 'Work')).toBe('.codex-work')
     expect(accountFolderName('claude', '  Client A / Ops ')).toBe('.claude-client-a-ops')
     expect(accountFolderName('claude', '***')).toBe('.claude-account')
-    expect(newAccountFolder('claude', 'Work', '/home/example', 'linux')).toBe('/home/example/.claude-work')
-    expect(newAccountFolder('codex', 'Work', 'C:\\Users\\example', 'win32')).toBe('C:\\Users\\example\\.codex-work')
+    expect(newAccountFolder('claude', 'Work', '/home/someone', 'linux')).toBe('/home/someone/.claude-work')
+    expect(newAccountFolder('codex', 'Work', 'C:\\Users\\someone', 'win32')).toBe('C:\\Users\\someone\\.codex-work')
   })
 })
 
@@ -112,12 +112,12 @@ describe('the folder worfy makes', () => {
 })
 
 describe('Copy settings from the first account', () => {
-  it('Claude Code: CLAUDE.md, settings without the status line, skills, agents, commands, plugins — never MCP servers, the sign-in, transcripts, history or memory', () => {
+  it('Claude Code: CLAUDE.md, settings without the status line, skills, agents, commands, plugins — never MCP servers, the sign-in, transcripts, history or memory', async () => {
     const root = tempRoot()
     const first = claudeFirstFolder(root)
     const folder = join(root, '.claude-work')
     createAccountFolder('claude', folder)
-    const copied = copyAccountSettings('claude', first, folder)
+    const copied = await copyAccountSettings('claude', first, folder)
     expect(copied).toEqual(['CLAUDE.md', 'settings.json', 'skills', 'agents', 'commands', 'plugins'])
     expect(files(folder)).toEqual([
       'CLAUDE.md',
@@ -137,18 +137,18 @@ describe('Copy settings from the first account', () => {
     })
   })
 
-  it('nothing in the first folder changes', () => {
+  it('nothing in the first folder changes', async () => {
     const root = tempRoot()
     const first = claudeFirstFolder(root)
     const before = files(first).map((path) => [path, readFileSync(join(first, path), 'utf8')])
     const folder = join(root, '.claude-work')
     createAccountFolder('claude', folder)
-    copyAccountSettings('claude', first, folder)
+    await copyAccountSettings('claude', first, folder)
     expect(files(first).map((path) => [path, readFileSync(join(first, path), 'utf8')])).toEqual(before)
   })
 
   // Not on Windows: a link to a folder needs a right a test cannot count on there.
-  it.skipIf(process.platform === 'win32')('what the first folder does not have is left out; a skill that is a link stays a link', () => {
+  it.skipIf(process.platform === 'win32')('what the first folder does not have is left out; a skill that is a link stays a link', async () => {
     const root = tempRoot()
     const first = join(root, 'first-claude')
     write(join(root, 'shared-skills', 'lint', 'SKILL.md'), 'shared')
@@ -156,14 +156,14 @@ describe('Copy settings from the first account', () => {
     symlinkSync(join(root, 'shared-skills', 'lint'), join(first, 'skills', 'lint'), 'dir')
     const folder = join(root, '.claude-work')
     createAccountFolder('claude', folder)
-    expect(copyAccountSettings('claude', first, folder)).toEqual(['skills'])
+    expect(await copyAccountSettings('claude', first, folder)).toEqual(['skills'])
     expect(readdirSync(folder)).toEqual(['skills'])
     expect(lstatSync(join(folder, 'skills', 'lint')).isSymbolicLink()).toBe(true)
     expect(readlinkSync(join(folder, 'skills', 'lint'))).toBe(join(root, 'shared-skills', 'lint'))
     expect(readFileSync(join(folder, 'skills', 'lint', 'SKILL.md'), 'utf8')).toBe('shared')
   })
 
-  it('Codex: AGENTS.md, prompts and skills; its config.toml keeps only the line of the MCP sign-in, and auth, sessions and history stay behind', () => {
+  it('Codex: AGENTS.md, prompts and skills; its config.toml keeps only the line of the MCP sign-in, and auth, sessions and history stay behind', async () => {
     const root = tempRoot()
     const first = join(root, 'first-codex')
     write(join(first, 'AGENTS.md'), '# Rules\n')
@@ -175,19 +175,58 @@ describe('Copy settings from the first account', () => {
     write(join(first, 'history.jsonl'), '{}\n')
     const folder = join(root, '.codex-work')
     createAccountFolder('codex', folder)
-    expect(copyAccountSettings('codex', first, folder)).toEqual(['AGENTS.md', 'prompts', 'skills'])
+    expect(await copyAccountSettings('codex', first, folder)).toEqual(['AGENTS.md', 'prompts', 'skills'])
     expect(files(folder)).toEqual(['AGENTS.md', 'config.toml', 'prompts/ship.md', 'skills/review/SKILL.md'])
     expect(readFileSync(join(folder, 'config.toml'), 'utf8')).toBe(`${CODEX_MCP_OAUTH_FILE_STORE}\n`)
   })
 
-  it('a settings.json that is not JSON is not copied, and the rest still is', () => {
+  it('a settings.json that is not JSON is not copied, and the rest still is', async () => {
     const root = tempRoot()
     const first = join(root, 'first-claude')
     write(join(first, 'settings.json'), '{ not json')
     write(join(first, 'CLAUDE.md'), 'rules')
     const folder = join(root, '.claude-work')
     createAccountFolder('claude', folder)
-    expect(copyAccountSettings('claude', first, folder)).toEqual(['CLAUDE.md'])
+    expect(await copyAccountSettings('claude', first, folder)).toEqual(['CLAUDE.md'])
     expect(files(folder)).toEqual(['CLAUDE.md'])
+  })
+
+  // A sign-in can live in the `env` of settings.json too (review of PR #2814, round 1): a token there is a sign-in, and
+  // the folder variables would point the new account at another folder. The values are made up.
+  it('the `env` of settings.json keeps its other variables, never a token or a folder variable', async () => {
+    const root = tempRoot()
+    const first = join(root, 'first-claude')
+    write(
+      join(first, 'settings.json'),
+      JSON.stringify({
+        model: 'opus',
+        env: {
+          ANTHROPIC_API_KEY: 'fake-api-key',
+          ANTHROPIC_AUTH_TOKEN: 'fake-auth-token',
+          CLAUDE_CODE_OAUTH_TOKEN: 'fake-oauth-token',
+          AWS_BEARER_TOKEN_BEDROCK: 'fake-bedrock-token',
+          CLAUDE_CONFIG_DIR: '/somewhere/.claude',
+          CODEX_HOME: '/somewhere/.codex',
+          BASH_DEFAULT_TIMEOUT_MS: '60000',
+          DISABLE_TELEMETRY: '1',
+        },
+      }),
+    )
+    const folder = join(root, '.claude-work')
+    createAccountFolder('claude', folder)
+    await copyAccountSettings('claude', first, folder)
+    const copied = readFileSync(join(folder, 'settings.json'), 'utf8')
+    expect(JSON.parse(copied)).toEqual({ model: 'opus', env: { BASH_DEFAULT_TIMEOUT_MS: '60000', DISABLE_TELEMETRY: '1' } })
+    expect(copied).not.toMatch(/fake-|somewhere/u)
+  })
+
+  it('an `env` left with nothing is dropped', async () => {
+    const root = tempRoot()
+    const first = join(root, 'first-claude')
+    write(join(first, 'settings.json'), JSON.stringify({ model: 'opus', env: { ANTHROPIC_AUTH_TOKEN: 'fake-auth-token' } }))
+    const folder = join(root, '.claude-work')
+    createAccountFolder('claude', folder)
+    await copyAccountSettings('claude', first, folder)
+    expect(JSON.parse(readFileSync(join(folder, 'settings.json'), 'utf8'))).toEqual({ model: 'opus' })
   })
 })

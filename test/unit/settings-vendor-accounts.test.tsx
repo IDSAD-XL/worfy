@@ -21,7 +21,7 @@ vi.mock('../../src/renderer/settings/sign-in-terminal', () => ({
 const WORK_SIGN_IN = { email: 'dana.rivers@example.com', organization: 'Example Org' }
 const PERSONAL_SIGN_IN = { email: 'dana@example.com', organization: null }
 const PERSONAL: VendorAccount = { id: 'claude-first', vendor: 'claude', label: 'Personal', folder: null, signIn: PERSONAL_SIGN_IN, addedAt: null }
-const WORK: VendorAccount = { id: 'a1b2c3d4e5f60708', vendor: 'claude', label: 'Work', folder: '/home/example/.claude-work', signIn: WORK_SIGN_IN, addedAt: '2026-12-08T10:00:00.000Z' }
+const WORK: VendorAccount = { id: 'a1b2c3d4e5f60708', vendor: 'claude', label: 'Work', folder: '/home/someone/.claude-work', signIn: WORK_SIGN_IN, addedAt: '2026-12-08T10:00:00.000Z' }
 const CODEX_FIRST: VendorAccount = { id: 'codex-first', vendor: 'codex', label: null, folder: null, signIn: null, addedAt: null }
 const CLAUDE_ONLY: VendorAccount = { id: 'claude-first', vendor: 'claude', label: null, folder: null, signIn: null, addedAt: null }
 
@@ -73,7 +73,7 @@ function preload(accounts: VendorAccount[], signIn: Record<string, AccountSignIn
             return answer
           }
           case 'vendors.newAccountFolder':
-            return ok({ folder: '/home/example/.claude-work' })
+            return ok({ folder: '/home/someone/.claude-work' })
           case 'vendors.addAccount': {
             const added: VendorAccount = { ...WORK, signIn: null }
             main.accounts = [{ ...CLAUDE_ONLY, label: 'Default' }, added, CODEX_FIRST]
@@ -181,7 +181,7 @@ describe('a Vendor with two accounts', () => {
     await renderSection()
     fireEvent.click(within(await accountRow(WORK.id)).getByRole('button', { name: 'Remove' }))
     expect(within(await accountRow(WORK.id)).getByTestId('vendor-account-remove-question').textContent).toBe(
-      'Remove "Work" from worfy? Its folder stays as it is: /home/example/.claude-work',
+      'Remove "Work" from worfy? Its folder stays as it is: /home/someone/.claude-work',
     )
     expect(callsOf(main, 'vendors.removeAccount')).toEqual([])
     fireEvent.click(within(await accountRow(WORK.id)).getByRole('button', { name: 'Remove "Work"' }))
@@ -237,7 +237,7 @@ describe('Add account, opened through its hook', () => {
     const firstLabel = within(flow).getByRole('textbox', { name: 'Label of the account you have now' })
     expect((firstLabel as HTMLInputElement).value).toBe('Default')
     fireEvent.click(within(flow).getByRole('button', { name: 'Next' }))
-    await waitFor(() => expect(within(flow).getByTestId('vendor-add-account-new-folder').textContent).toBe('New folder: /home/example/.claude-work'))
+    await waitFor(() => expect(within(flow).getByTestId('vendor-add-account-new-folder').textContent).toBe('New folder: /home/someone/.claude-work'))
     expect((within(flow).getByRole('radio', { name: /New folder/u }) as HTMLInputElement).checked).toBe(true)
     const copy = within(flow).getByRole('checkbox', { name: 'Copy settings from "Default"' }) as HTMLInputElement
     expect(copy.checked).toBe(true)
@@ -261,10 +261,10 @@ describe('Add account, opened through its hook', () => {
     fireEvent.click(within(flow).getByRole('button', { name: 'Next' }))
     fireEvent.click(await within(flow).findByRole('radio', { name: 'Use existing folder' }))
     expect(within(flow).queryByRole('checkbox')).toBeNull()
-    fireEvent.change(within(flow).getByRole('textbox', { name: 'Folder' }), { target: { value: '/home/example/claude-work' } })
+    fireEvent.change(within(flow).getByRole('textbox', { name: 'Folder' }), { target: { value: '/home/someone/claude-work' } })
     fireEvent.click(within(flow).getByRole('button', { name: 'Add' }))
     await waitFor(() =>
-      expect(callsOf(main, 'vendors.addAccount')).toEqual([{ vendor: 'claude', label: 'Work', firstLabel: 'Default', folder: { kind: 'existing', path: '/home/example/claude-work' }, copySettings: false }]),
+      expect(callsOf(main, 'vendors.addAccount')).toEqual([{ vendor: 'claude', label: 'Work', firstLabel: 'Default', folder: { kind: 'existing', path: '/home/someone/claude-work' }, copySettings: false }]),
     )
   })
 

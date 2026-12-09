@@ -45,16 +45,20 @@ tokens: each Vendor keeps its sign-in in its own home folder.
 shows a list of them instead: the label, who the account was confirmed signed in as (`<email> · <organisation>`), and the
 state of its folder's sign-in now — `Signed in · <plan>`, `Not signed in`, or `Signed in as another account: …` when the
 folder holds a sign-in other than the confirmed one. Each account has "Sign in again", "Rename" and, for any but the first,
-"Remove". "Sign in again" opens a Terminal Node on the active Project's Canvas whose shell has the account's folder in
-`CLAUDE_CONFIG_DIR` (Codex: `CODEX_HOME`; the first account has no such variable) and types `claude` (Codex: `codex
-login`); the user signs in there and presses "Check again". "Remove" asks first and says the folder stays: worfy takes the
+"Remove". "Sign in again" opens a Terminal Node on the active Project's Canvas and types the command with the account's
+folder in front of it, `CLAUDE_CONFIG_DIR='<folder>' claude` (Codex: `CODEX_HOME='<folder>' codex login`; in PowerShell
+`$env:CODEX_HOME = '<folder>'; codex login`; the first account has no such variable), so a shell profile that sets the
+variable itself does not win. The user signs in there and presses "Check again"; the Node goes when its shell ends.
+"Remove" asks first and says the folder stays: worfy takes the
 account off its list and never deletes the folder. When Projects use the account, it names them and removes only on
 "Remove anyway". The flow that adds an account is built — a label (and a label for the first account, `Default` by
 default), then "New folder" (`~/.claude-<label>`, `~/.codex-<label>`) or "Use existing folder", the Terminal of the
 sign-in, and `<label>: <email> · <organisation>` to confirm — but no button opens it yet: it appears once Sessions run in
 an account's folder. "Copy settings from "<first label>"", on by default for a New folder, copies once CLAUDE.md,
-settings.json without its status line, MCP servers and sign-in keys, skills, agents, commands and plugins (Codex:
-AGENTS.md, prompts, skills); never the sign-in, MCP servers, transcripts, history or memory. A Codex folder worfy makes
+settings.json without its status line, MCP servers, sign-in keys and the tokens and folder variables of its `env`,
+skills, agents, commands and plugins (Codex: AGENTS.md, prompts, skills); never the sign-in, MCP servers, transcripts,
+history or memory. When the copy fails, the new folder is removed, no account is added, and the error names a code, not
+a path. A Codex folder worfy makes
 starts with `mcp_oauth_credentials_store = "file"` in its config.toml. Nothing is written in an existing folder. These
 channels are `local`: a Linked machine never adds, removes or signs in to an account of this Machine.
 

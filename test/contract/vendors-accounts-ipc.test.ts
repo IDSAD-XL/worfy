@@ -8,7 +8,7 @@
 // No Claude Code or Codex starts: the sign-in is read by a stand-in, and the Terminal is a stand-in opener that records
 // what main hands the pty (the shell itself: test/unit/terminal-run.test.ts). Made-up accounts of example.com only.
 import { createHash } from 'node:crypto'
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, relative } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
@@ -161,6 +161,44 @@ describe('Add account', () => {
     await expect(call(module, 'vendors.addAccount', { vendor: 'claude', label: 'Personal', firstLabel: 'personal ', folder: { kind: 'new' }, copySettings: true })).rejects.toThrow('already has this label')
     expect(existsSync(join(home, '.claude-work'))).toBe(false)
     expect(existsSync(join(home, '.claude-personal'))).toBe(false)
+  })
+
+  // Review of PR #2814, round 1: a copy that fails left the new folder behind, and a retry with the same label was
+  // refused as «already there». Not on Windows, and not as root: a folder no one may read needs POSIX permissions.
+  it.skipIf(process.platform === 'win32' || process.getuid?.() === 0)(
+    'a copy that fails removes only the folder it made, says why with a code and no path, and a retry with the same label works',
+    async () => {
+      const { module, home, firstClaude, store } = setup()
+      const locked = join(firstClaude, 'skills', 'locked')
+      mkdirSync(locked)
+      writeFileSync(join(locked, 'SKILL.md'), 'unreadable')
+      chmodSync(locked, 0o000)
+      try {
+        const failed = call(module, 'vendors.addAccount', { vendor: 'claude', label: 'Work', firstLabel: 'Personal', folder: { kind: 'new' }, copySettings: true })
+        await expect(failed).rejects.toThrow('Copy settings failed (EACCES): the new folder was removed and no account was added')
+        const message = await failed.catch((error: unknown) => (error instanceof Error ? error.message : String(error)))
+        expect(message).not.toContain(home)
+        expect(existsSync(join(home, '.claude-work'))).toBe(false)
+        expect(store.list().filter((account) => account.vendor === 'claude')).toHaveLength(1)
+        // The first account's folder is as it was.
+        expect(existsSync(join(firstClaude, 'CLAUDE.md'))).toBe(true)
+      } finally {
+        chmodSync(locked, 0o755)
+      }
+      expect(await call(module, 'vendors.addAccount', { vendor: 'claude', label: 'Work', firstLabel: 'Personal', folder: { kind: 'new' }, copySettings: true })).toMatchObject({
+        account: { label: 'Work', folder: join(home, '.claude-work') },
+      })
+    },
+  )
+
+  it('a New folder that was already there before the call is never removed', async () => {
+    const { module, home } = setup()
+    mkdirSync(join(home, '.claude-work'))
+    writeFileSync(join(home, '.claude-work', 'notes.md'), 'mine')
+    await expect(call(module, 'vendors.addAccount', { vendor: 'claude', label: 'Work', firstLabel: 'Personal', folder: { kind: 'new' }, copySettings: true })).rejects.toThrow(
+      'the folder is already there: choose Use existing folder',
+    )
+    expect(readFileSync(join(home, '.claude-work', 'notes.md'), 'utf8')).toBe('mine')
   })
 })
 
