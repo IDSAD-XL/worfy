@@ -100,8 +100,10 @@ file not in UTF-8) and a window of a Linked machine without Full access have no 
 - **Silent mode.** **Done** writes the section to the file in the Workflow folder; there is no mark and no **Save**.
   When the file changed on disk since it was read (an agent, `bin/ticket`), nothing is written: the section is shown as
   `Your text` and `On disk now`, with **Edit again over the version on disk**, which opens the editor with the typed
-  text over the new version, and **Discard your text**. Both versions stay while another section is edited.
-- **Undo** puts back the version before the last edit of the file, in both modes.
+  text over the new version, and **Discard your text**. The section has no plain **Edit** until the typed text is
+  discarded. Both versions stay while another section is edited.
+- **Undo** puts back the version before the last edit of the file, in both modes. A refused write stays: its
+  `On disk now` side shows the file as **Undo** left it.
 
 Text and code materials stay read only.
 
@@ -229,7 +231,8 @@ Nodes.
   `test/unit/epic-overview-materials.test.tsx`: the Materials tab, the files opened in place, two columns, Ask about this, axe;
   `test/unit/epic-overview-edit.test.tsx`: **Edit** and **Done**, Full and Silent mode, both versions, **Undo**, no
   **Edit** on a Ticket's header, a read-only file and a Linked machine without Full access, the keyboard and axe, the
-  typed text kept across a tab, a collapsed Ticket, a closed overview and a new read, and a Materials document edited;
+  typed text kept across a tab, a collapsed Ticket, a closed overview, a new read and an **Undo**, no plain **Edit** on
+  a section with a refused write, and a Materials document edited;
   `test/contract/epic-read.test.ts`: a picture and a PDF read inside the bounds, and refused outside them;
   `test/contract/epic-pdf-viewer.test.ts`, `test/unit/webview-attach-policy.test.ts`: the PDF viewer serves only its PDF,
   and its page attaches only with its walls;

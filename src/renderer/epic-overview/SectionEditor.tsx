@@ -180,7 +180,9 @@ export function EditableDoc({ file: given, shown, render }: EditableDocProps) {
     keep(result.value)
     forgetEdited(file.path)
     setError(null)
-    setClash(file.path, null)
+    // A refused write keeps the typed text; its other side is now the file as Undo left it.
+    const refused = useEditedSections.getState().clashes[file.path]
+    if (refused !== undefined) setClash(file.path, { ...refused, disk: result.value })
     target.onEdited()
   }
 
@@ -280,7 +282,8 @@ export function EditableDoc({ file: given, shown, render }: EditableDocProps) {
             </div>
           )
         }
-        const editable = writable && editing === null && heading !== null && findSection(file.text, heading).ok
+        // A section with a refused write is edited again only from the typed text («Edit again over the version on disk»).
+        const editable = writable && editing === null && heading !== null && clash?.heading !== heading && findSection(file.text, heading).ok
         const marked = full && file.pending != null && heading !== null && edited?.includes(heading) === true
         return (
           <div key={key} className="w-eo-ed__section" data-testid="epic-section">

@@ -468,6 +468,37 @@ describe('the draft', () => {
     fireEvent.click(within(both).getByRole('button', { name: 'Discard your text' }))
     expect(screen.queryByRole('region', { name: 'Both versions of «Problem»' })).toBeNull()
   })
+
+  /** Silent mode: «Mine.» typed in «Problem», refused because an agent rewrote the file; `undo` of the file as given. */
+  async function refused(undo: boolean): Promise<HTMLElement> {
+    setup({ mode: 'silent' })
+    openSpec()
+    fireEvent.click(editButton('Problem'))
+    type((await editorOf('Problem')).view, '## Problem\n\nMine.\n')
+    files.set(SPEC_PATH, { ...files.get(SPEC_PATH)!, text: SPEC.replace('The till is slow.', 'The agent says.'), version: { kind: 'disk', sha256: 'e'.repeat(64), mtimeMs: 3 }, undo })
+    editRefusal = `${SPEC_PATH} changed on disk since it was read: nothing was written; read it again to see both versions`
+    fireEvent.click(done())
+    return screen.findByRole('region', { name: 'Both versions of «Problem»' })
+  }
+
+  it('a section with a refused write has no plain «Edit»: only editing again over the version on disk, or discarding', async () => {
+    const both = await refused(false)
+    expect(screen.queryByRole('button', { name: 'Edit «Problem»' })).toBeNull()
+    expect(editButton('Decision')).toBeTruthy()
+    expect(within(both).getByRole('button', { name: 'Edit again over the version on disk' })).toBeTruthy()
+    fireEvent.click(within(both).getByRole('button', { name: 'Discard your text' }))
+    expect(editButton('Problem')).toBeTruthy()
+  })
+
+  it('«Undo» of the file keeps the refused text, beside the file as Undo left it', async () => {
+    await refused(true)
+    fireEvent.click(screen.getByRole('button', { name: 'Undo the last edit of spec.md' }))
+    await waitFor(() => expect(callsOf('epic.undo')).toHaveLength(1))
+    await waitFor(() => expect(within(screen.getByRole('region', { name: 'Both versions of «Problem»' })).queryByText(/The agent says\./u)).toBeNull())
+    const both = screen.getByRole('region', { name: 'Both versions of «Problem»' })
+    expect(within(both).getByText(/Mine\./u)).toBeTruthy()
+    expect(within(both).getByText(/The till is slow\./u)).toBeTruthy()
+  })
 })
 
 // ── Materials ─────────────────────────────────────────────────────────────────
