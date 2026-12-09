@@ -53,7 +53,7 @@ const titleOf = (ticket: Pick<OverviewTicket, 'num' | 'title'>): string => ticke
  * The words of a result's first paragraph, as the row shows them: links, code marks and emphasis reduced to their
  * words, the lines joined. Plain text, not markdown: a list of 200+ rows parses no markdown; the opened text does.
  */
-const resultWords =(text: string): string =>
+const resultWords = (text: string): string =>
   firstParagraph(text)
     .replace(/^[ \t]*(?:#{1,6}|[-*+]|\d+[.)])[ \t]+/gmu, '')
     .replace(/!?\[([^\]]*)\]\([^)]*\)/gu, '$1')
