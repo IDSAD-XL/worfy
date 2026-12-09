@@ -159,12 +159,6 @@ const pr = (number: number, headRefName: string, conclusion: 'SUCCESS' | 'FAILUR
   comments: [],
 })
 
-type Bridge = { invoke(channel: string, input?: unknown): Promise<{ ok: boolean; value?: unknown; error?: string }> }
-
-/** Calls an IPC channel from the window, as the renderer does. */
-const invoke = (window: Page, channel: string, input: unknown) =>
-  window.evaluate(([name, value]) => (globalThis as unknown as { worfy: Bridge }).worfy.invoke(name as string, value), [channel, input] as const)
-
 /** Every file under `dir` with its size and modification time. */
 function listing(dir: string): Record<string, string> {
   const out: Record<string, string> = {}
@@ -240,13 +234,24 @@ test('a Silent Project: the Epic frame with its title and the Tickets come from 
 
     // Without an edit nothing is written to the Workflow folder.
     expect(listing(folder)).toEqual(before.folder)
-    // The person's edit (worfy-epic-overview ticket 10, ADR-0123): «Save» of a section in Silent mode is the write of
-    // that file. There is no Edit button yet (ticket 12), so the window calls the channels as the renderer will.
-    const read = await invoke(window, 'epic.material', { projectId: 'silent-app-00000023', epic: 'demo', path: editedFile })
-    expect(read).toMatchObject({ ok: true, value: { readOnly: null, pending: null } })
-    const version = (read.value as { version: unknown }).version
-    const saved = await invoke(window, 'epic.edit', { projectId: 'silent-app-00000023', epic: 'demo', path: editedFile, version, heading: '## Где в коде', text: '## Где в коде\n\n- `src/b.ts`\n' })
-    expect(saved).toMatchObject({ ok: true })
+    // The person's edit (worfy-epic-overview tickets 10 and 12, ADR-0123): in Silent mode «Done» on a section is the
+    // write of that file. «Edit» on the section of Ticket 02 in the Epic overview, the new text, «Done».
+    await frame.locator('.w-epic__title').dblclick()
+    const overview = window.locator('[data-testid="epic-overview"][data-epic="demo"]')
+    await expect(overview).toBeVisible({ timeout: ms(30_000) })
+    await overview.getByRole('tab', { name: 'Tickets' }).click()
+    await overview.locator('[data-testid="epic-overview-ticket"][data-num="2"]').getByTestId('epic-overview-ticket-toggle').click()
+    const body = overview.locator('[data-testid="epic-overview-ticket"][data-num="2"]').getByTestId('ticket-body')
+    await body.getByRole('button', { name: 'Edit «Где в коде»' }).click({ timeout: ms(15_000) })
+    await expect(body.getByRole('textbox', { name: 'Markdown of «Где в коде»' })).toBeFocused({ timeout: ms(10_000) })
+    await window.keyboard.press('ControlOrMeta+a')
+    await window.keyboard.type('## Где в коде\n\n- `src/b.ts`')
+    await body.getByRole('button', { name: 'Done' }).click()
+    await expect(body.getByRole('button', { name: 'Edit «Где в коде»' })).toBeVisible({ timeout: ms(10_000) })
+    await expect(body).toContainText('src/b.ts')
+    // Silent mode: no mark and no «Save».
+    await expect(overview.getByText('not in main yet', { exact: true })).toHaveCount(0)
+    await expect(overview.getByRole('button', { name: /^Save/u })).toHaveCount(0)
   } finally {
     await launched.close()
   }

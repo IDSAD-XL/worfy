@@ -18,12 +18,15 @@ import { memo, startTransition, useCallback, useEffect, useId, useMemo, useRef, 
 import type { EpicRead } from '../../shared/ipc/epic'
 import { invoke } from '../ipc'
 import { TicketBody } from '../canvas/nodes/TicketBody'
-import { useTicketText } from '../canvas/nodes/ticket-text'
+import { linkFolderOf, useTicketText } from '../canvas/nodes/ticket-text'
+import { Markdown } from '../markdown/Markdown'
 import { useTicketAgentLine } from '../canvas/ticket-agent-line'
 import { useProjects } from '../projects/useProjects'
 import { SubagentStatusLine } from '../session/SubagentStatusLine'
 import { ensureProject } from '../session/node-sessions'
 import { useWorkflow } from '../workflow/useWorkflow'
+import { useEpicFile } from './edits-store'
+import { EditableDoc } from './SectionEditor'
 import { fileLinkOf, firstParagraph } from './spec-text'
 import './tickets-tab.css'
 
@@ -127,16 +130,25 @@ function AgentLine({ projectId, epic, num }: { projectId: string; epic: string; 
   )
 }
 
-/** The full text of an open Ticket: read once it opens, again for each new read of the overview, never while closed. */
+/**
+ * The full text of an open Ticket: read once it opens, again for each new read of the overview, never while closed.
+ * Its sections are edited in place (ticket 12, SectionEditor.tsx) once the edit channel's reader gave the file with its
+ * version (`epic.material`, which shows an unsaved edit over main); until then, or when it refuses, the text is read-only.
+ */
 function TicketText({ projectId, epic, ticket, read, id, labelledBy }: { projectId: string; epic: string; ticket: OverviewTicket; read: EpicRead; id: string; labelledBy: string }) {
   const text = useTicketText({ projectId, ticket: { epic, num: ticket.num, slug: ticket.slug, version: read } })
+  const file = useEpicFile(text.path, read)
   const fileLink = useMemo(() => fileLinkOf(read.materials, epic, fileOf(ticket)), [read.materials, epic, ticket])
   return (
     <div className="w-eo-t__text" role="region" id={id} aria-labelledby={labelledBy}>
-      {text.text === undefined && text.error === undefined ? (
+      {(text.text === undefined && text.error === undefined) || (text.path !== undefined && file === undefined) ? (
         <p className="w-eo__muted" role="status">
           Reading the Ticket…
         </p>
+      ) : file != null ? (
+        <div className="w-ticket__body" data-testid="ticket-body" data-path={file.path}>
+          <EditableDoc file={file} render={(part) => <Markdown text={part} projectId={projectId} baseDir={linkFolderOf(text)} fileLink={fileLink} />} />
+        </div>
       ) : (
         <TicketBody projectId={projectId} read={text} fileLink={fileLink} />
       )}

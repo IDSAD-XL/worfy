@@ -136,6 +136,47 @@ test('a double click on an Epic frame and the palette open the Epic overview, Es
   }
 })
 
+// The edit of a paragraph of the spec in Full mode (ticket 12, Seam 5): «Edit» on the section, the editor with the focus
+// in it, «Done» keeps the edit in worfy's data folder: the section shows «not in main yet», the header «Save» with one
+// unsaved edit, and the spec in the repository is not written. «Save» is not pressed: it would message an Orchestrator.
+test('a paragraph of the spec edited in Full mode shows «not in main yet» and «Save»; the repository is not written', async () => {
+  test.setTimeout(ms(120_000))
+  const { dataDir, claudeHome } = makeProject()
+  const specFile = join(scratch, 'ovw', '.scratch', EPIC, 'spec.md')
+  const before = await readFile(specFile, 'utf8')
+  const launched = await launchApp({ env: { WORFY_DATA_DIR: dataDir, WORFY_CLAUDE_HOME: claudeHome } })
+  try {
+    const { window } = launched
+    const frame = window.locator(`[data-testid="epic-frame"][data-epic="${EPIC}"]`)
+    const overview = window.locator(`[data-testid="epic-overview"][data-epic="${EPIC}"]`)
+    await canvasReady(launched, { size: { width: 1400, height: 900 }, visible: [frame], timeout: ms(30_000) })
+    await frame.locator('.w-epic__title').dblclick()
+    await expect(overview).toBeVisible({ timeout: ms(30_000) })
+    await overview.getByRole('tab', { name: 'Spec' }).click()
+
+    const text = overview.getByTestId('epic-overview-spec-text')
+    await text.getByRole('button', { name: 'Edit «Decision»' }).click()
+    const editor = text.getByRole('textbox', { name: 'Markdown of «Decision»' })
+    await expect(editor).toBeFocused({ timeout: ms(10_000) })
+    await expect(editor).toContainText('One till per shop.')
+    await window.keyboard.press('ControlOrMeta+a')
+    await window.keyboard.type('## Decision\n\nTwo tills per shop.')
+    // Esc keeps the text and the overview.
+    await window.keyboard.press('Escape')
+    await expect(overview).toBeVisible()
+    await expect(editor).toContainText('Two tills per shop.')
+    await overview.getByRole('button', { name: 'Done' }).click()
+
+    const section = text.locator('[data-testid="epic-section"]', { hasText: 'Two tills per shop.' })
+    await expect(section.getByText('not in main yet', { exact: true })).toBeVisible({ timeout: ms(10_000) })
+    await expect(overview.getByTestId('epic-overview-header').getByRole('button', { name: 'Save 1 unsaved edit' })).toBeVisible({ timeout: ms(10_000) })
+    await expect(text.getByRole('button', { name: 'Edit «Decision»' })).toBeFocused()
+    expect(await readFile(specFile, 'utf8')).toBe(before)
+  } finally {
+    await launched.close()
+  }
+})
+
 /** The Tickets of the large Epic: over 200, as `worfy-polish` has 207. */
 const MANY = 210
 
