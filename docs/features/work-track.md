@@ -45,7 +45,8 @@ One row, left to right:
 
 Main answers at once with what the quick sources gave. While the transcripts and GitHub are still read, a line in
 the row says `Reading transcripts, GitHub…`, and the view fills in when they come. If the whole read fails, a notice
-says "The Work track could not be read: <reason>" with **Retry**.
+says "The Work track could not be read: <reason>" with **Retry**. If a followed Day or Week cannot be read again for
+its slow sources, the line goes and each of them is a gap "Work track could not read again: <reason>".
 
 #### The summary
 
@@ -277,8 +278,9 @@ Project and the period on screen only, and asks `workTrack.unwatch` when it leav
 
 **Waits and errors of a Session.** Each computation reads the journal of states of every Session the period's work
 names, the transcripts know or the Canvas holds, through the journal's own reader. A wait runs from its start to the end
-of the same request; one with no end ends where the Session went idle, closed or failed, or a part of its turn ended,
-and otherwise goes on. An error is the moment of a state `error` or of a result marked as an error and not interrupted.
+of the same request; one with no end ends where the Session started again, went idle, closed or failed, or a part of
+its turn ended. With none of these it goes on while the app runs the Session, and ends at the journal's last line when
+it does not (worfy or the Machine went down during the wait). An error is the moment of a state `error` or of a result marked as an error and not interrupted.
 
 **Ticket status changes.** Two `git log -p` reads over `.scratch/*/issues/*.md`: the main branch from the start of the
 period, and the remote branches not in it with 14 days more before the start. A change is the `Status:` line in the
@@ -316,7 +318,8 @@ first 15 lines of a file going to another state. Its time comes from the value w
 2. The service reads the journals, the Wave markers, the gate logs and git, starts the transcripts and GitHub in the
    background, and answers with the facts, the Sessions, the gaps, the summary, `loading` and whether it follows the
    period (`live`). With the transcripts in, it reads the journals of Session states of the period's Sessions.
-3. A followed period gets the slow sources and every later change as `workTrack.changed`. Otherwise, with `loading`
+3. A followed period gets the slow sources and every later change as `workTrack.changed`; if their read fails, the
+   view without them, with a gap for each. Otherwise, with `loading`
    not empty, the view asks `workTrack.read` again with `wait` and shows the answer once every source is in.
 4. The view builds the lanes itself from the answer with `lanesBySession` or `lanesByEpic`, and the rows of marks with
    `markRows`: which Sessions are unfolded is the view's state, so switching the lanes or unfolding a Session reads
@@ -344,7 +347,7 @@ is a stand-in named by `WORFY_GH` (`test/fixtures/work-track/gh/gh-work-track.mj
 | `test/contract/work-track-transcripts.test.ts` | The transcripts of every Session, names only, the cleanup gap, Codex. |
 | `test/contract/work-track-github.test.ts` | The weekly and daily reads, the answer kept for a minute, the stop on the first failure. |
 | `test/contract/work-track-ticket-status.test.ts` | The status changes of a branch squashed into the main branch and of the main branch alone, their times. |
-| `test/contract/work-track-service.test.ts` | Every source together, a Wave sent by hand, the gate gap, GitHub not answering, and that nothing is written. Following a period with fake timers: at most once in 5 seconds, nothing sent without a change, GitHub once a minute, the Ticket status at most once a minute, no Month and no past period, the end of following, a write to a journal of Session states as a signal; the channels over the link. The waits and errors from the journals, with no text of the requests, and a Session of the Canvas named by its Node. |
+| `test/contract/work-track-service.test.ts` | Every source together, a Wave sent by hand, the gate gap, GitHub not answering, and that nothing is written. Following a period with fake timers: at most once in 5 seconds, nothing sent without a change, GitHub once a minute, the Ticket status at most once a minute, no Month and no past period, the end of following, a write to a journal of Session states as a signal, slow sources that cannot be read again sent as gaps; the channels over the link. The waits and errors from the journals, with no text of the requests, a wait with no end ended by a new start of the Session or, for a Session the app runs no more, at the journal's last line, and a Session of the Canvas named by its Node. |
 | `test/unit/work-track-view.test.tsx` | The switch of the Runs view, the periods and `‹ ›`, the lanes, the marks of CI runs and status changes, the gaps, the Month, the slow sources, Retry. The live period: an update keeps the unfolded Sessions and the scroll, moves "now" and adds a new Session; no update of another period; the waits hatched and errors marked with no text; the following ended when the view goes; the open work growing between updates. |
 | `test/unit/work-track-panel.test.tsx` | The summary and the Span panel with its buttons and Esc, for a CI run and a status change too; Limits by Epic, the total's disclosure sign and `aria-expanded`, the period's panel with its tabs, the Span's tokens and share, and both without an estimate. |
 | `test/unit/palette-commands.test.tsx` | **Open Run history** shows Run history after Work track was chosen. |

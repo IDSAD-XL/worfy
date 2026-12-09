@@ -165,6 +165,8 @@ function service(over: Partial<WorkTrackOptions> = {}): WorkTrackService {
     canvas: async () => CANVAS,
     gh,
     running: () => false,
+    // Every Session runs: a wait with no end goes on.
+    sessionLive: () => true,
     codex: () => null,
     transcriptCache: new TranscriptCache(),
     now: () => NOW,
@@ -412,6 +414,33 @@ describe('the waits and errors of the Sessions from their journals of states (wo
     expect(brief(empty)).toEqual(brief(without))
     expect(empty.sessions).toEqual(without.sessions)
   })
+
+  it('ends a wait with no end when the Session starts again: a wait does not outlive its process', async () => {
+    await journal(A, [
+      waitLine('2026-03-04T09:00:00.000Z', 'start', 'r-6'),
+      // worfy quit or the Machine went down meanwhile; the Session was resumed later
+      { at: T('2026-03-05T09:30:00.000Z'), kind: 'state', state: 'starting' },
+      { at: T('2026-03-05T09:31:00.000Z'), kind: 'state', state: 'busy' },
+    ])
+    const view = await service().read(PROJECT, WEEK, { wait: true })
+    expect(stateFacts(view)).toEqual([[A, 'wait', 'Waits for you · permission', iso('2026-03-04T09:00:00.000Z'), iso('2026-03-05T09:30:00.000Z'), 'ok']])
+  })
+
+  it('ends a wait with no end at the last line of the journal when the app runs the Session no more, and keeps it going while it does', async () => {
+    const lines = [waitLine('2026-03-04T13:05:00.000Z', 'start', 'r-7'), { at: T('2026-03-04T13:06:00.000Z'), kind: 'status', status: 'requesting' }]
+    await journal(B, lines)
+    const live = vi.fn((id: string) => id === B)
+    const going = await service({ sessionLive: live }).read(PROJECT, WEEK, { wait: true })
+    expect(stateFacts(going)).toEqual([[B, 'wait', 'Waits for you · permission', iso('2026-03-04T13:05:00.000Z'), null, null]])
+    expect(live).toHaveBeenCalledWith(B)
+
+    // worfy crashed or the Machine went down during the wait: its journal ends with no answer and no state.
+    const gone = await service({ sessionLive: () => false }).read(PROJECT, WEEK, { wait: true })
+    expect(stateFacts(gone)).toEqual([[B, 'wait', 'Waits for you · permission', iso('2026-03-04T13:05:00.000Z'), iso('2026-03-04T13:06:00.000Z'), 'ok']])
+    // A later Day does not show it.
+    const later = await service({ sessionLive: () => false }).read(PROJECT, { kind: 'day', start: midnight(3, 6) }, { wait: true })
+    expect(stateFacts(later)).toEqual([])
+  })
 })
 
 describe('the live Work track (worfy-agent-turn ticket 09)', () => {
@@ -570,6 +599,38 @@ describe('the live Work track (worfy-agent-turn ticket 09)', () => {
       await after(5_000)
     }
     expect(sent).toHaveLength(first)
+    work.dispose()
+  })
+
+  it('sends the view with nothing left loading and each slow source a gap when its recompute fails, so the screen waits no more', async () => {
+    let release: () => void = () => undefined
+    const held = new Promise<void>((resolve) => {
+      release = resolve
+    })
+    // The following and the first answer find the Project; the recompute that brings the slow sources does not.
+    let roots = 0
+    const { work, sent, subscriber, after } = live({
+      canvas: async () => {
+        await held
+        return CANVAS
+      },
+      projectRoot: () => {
+        roots += 1
+        if (roots > 2) throw new Error('the Project is not in the list any more')
+        return repo
+      },
+    })
+    const answer = await work.watch(PROJECT, WEEK, subscriber())
+    expect(answer.view.loading).toContain('transcripts')
+    await after(0)
+    expect(sent).toHaveLength(1)
+    const failed = sent[0]!
+    expect(() => workTrackViewSchema.parse(failed)).not.toThrow()
+    expect(failed.loading).toEqual([])
+    expect(brief(failed)).toEqual(brief(answer.view))
+    const why = failed.gaps.filter((gap) => gap.why.includes('the Project is not in the list any more'))
+    expect(why.map((gap) => gap.source).sort()).toEqual(answer.view.loading.map((source) => (source === 'transcripts' ? 'transcript' : source)).sort())
+    release()
     work.dispose()
   })
 

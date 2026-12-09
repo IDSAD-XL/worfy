@@ -172,7 +172,7 @@ async function readWork(mine: number, input: { projectId: string; period: Period
   }
   const { view, live } = first.value
   useWorkTrack.setState(pushedFor === mine ? { live } : { view, live })
-  // A followed period has its slow sources pushed as soon as they are in.
+  // A followed period has its slow sources pushed as soon as they are in; if main cannot read them, it pushes them as gaps.
   if (live || view.loading.length === 0) return
   const full = await invoke('workTrack.read', { ...input, wait: true })
   if (mine !== asked) return

@@ -84,6 +84,11 @@ export interface WorkTrackOptions {
   gh: (root: string, args: readonly string[]) => Promise<string>
   /** Whether Autopilot works on this Epic of the Project now (running or waiting, not stopped). */
   running: (projectId: string, epic: string) => boolean
+  /**
+   * Whether the app runs the Session now (its registry holds it). A wait in the journal of a Session it does not run
+   * ends at the journal's last line: worfy or the Machine went down during it.
+   */
+  sessionLive: (sessionId: string) => boolean
   /** The history part of the Codex driver; null or absent — no Codex threads are read. */
   codex?: () => HistoryPart | null | Promise<HistoryPart | null>
   /** Runs git in a folder (`remote get-url origin`); gitRunner by default. */
@@ -215,6 +220,9 @@ function workOf(view: WorkTrackView, clips: readonly Iso[]): unknown {
   const gaps = view.gaps.map((gap) => (clips.includes(gap.end) ? { ...gap, end: 'now' } : gap))
   return [view.facts, view.sessions, gaps, view.loading]
 }
+
+/** The source a gap names for a slow source that never came. */
+const SLOW_GAP_SOURCES: Readonly<Record<WorkTrackSlowSource, WorkSource>> = { transcripts: 'transcript', github: 'github' }
 
 const iso = (time: number): Iso => new Date(time).toISOString()
 const messageOf = (error: unknown): string => (error instanceof Error ? error.message : String(error))
@@ -411,6 +419,17 @@ export class WorkTrackService {
       })
       .catch((error: unknown) => {
         console.warn(`[work-track] the followed ${entry.period.kind} could not be recomputed: ${messageOf(error)}`)
+        // The screen shows the first answer and waits for its slow sources: they come as gaps instead, and the next
+        // recompute that works is sent whatever it holds.
+        const last = entry.last
+        if (last === null || last.loading.length === 0 || this.followed.get(entry.key) !== entry) return
+        const bounds = periodBounds(entry.period)
+        const end = iso(Math.max(bounds.start, Math.min(bounds.end, at)))
+        const gaps = last.loading.map((slow) => ({ source: SLOW_GAP_SOURCES[slow], start: iso(bounds.start), end, why: `Work track could not read again: ${messageOf(error)}` }))
+        const failed: WorkTrackView = { ...last, gaps: [...last.gaps, ...gaps], loading: [] }
+        entry.last = failed
+        entry.work = null
+        for (const subscriber of [...entry.subscribers.values()]) subscriber.send(failed)
       })
       .finally(() => {
         entry.busy = null
@@ -546,7 +565,8 @@ export class WorkTrackService {
         .filter((id) => JOURNAL_ID.test(id))
         .map(async (id): Promise<{ id: string; facts: WorkFact[] } | { id: string; error: unknown }> => {
           try {
-            return { id, facts: sessionStateFacts(id, await readSessionStates(id, folder)).filter((fact) => inPeriod(fact, bounds, until)) }
+            const lines = await readSessionStates(id, folder)
+            return { id, facts: sessionStateFacts(id, lines, this.options.sessionLive(id)).filter((fact) => inPeriod(fact, bounds, until)) }
           } catch (error) {
             return { id, error }
           }
@@ -588,8 +608,11 @@ export const SESSION_WAIT_TITLES: Readonly<Record<'permission' | 'question', str
 /** An error of a Session: its process stopped with one (state `error`), or a part of a turn ended with one. */
 export const SESSION_ERROR_TITLES = { stopped: 'Agent stopped with an error', result: 'Turn ended with an error' } as const
 
-/** The states after which a Session waits for no answer: a wait the journal saw no end of ends there. */
-const ENDS_WAITS: ReadonlySet<string> = new Set(['idle', 'closed', 'error'])
+/**
+ * The states after which a Session waits for no answer: a wait the journal saw no end of ends there. `starting` — a new
+ * process of the Session (resumed after worfy or the Machine went down): no wait outlives the process it was asked in.
+ */
+const ENDS_WAITS: ReadonlySet<string> = new Set(['starting', 'idle', 'closed', 'error'])
 
 /** Whether a fact lies in the period, as buildSpans of lanes.ts places it: one with no end lasts until `until`. */
 function inPeriod(fact: WorkFact, bounds: { start: number; end: number }, until: number): boolean {
@@ -601,12 +624,14 @@ function inPeriod(fact: WorkFact, bounds: { start: number; end: number }, until:
 /**
  * The waits and errors of one Session's journal of states, by their start:
  * - a Wait for a person's answer from the line that began it to the one that ended it (the same request); one with no
- *   end goes on (`end: null`) unless the Session went idle, closed or failed, or a part of its turn ended, since;
+ *   end ends where the Session started again, went idle, closed or failed, or a part of its turn ended; with none of
+ *   these it goes on (`end: null`) while the app runs the Session (`live`), and ends at the journal's last line when
+ *   it does not;
  * - an error at the moment the Session's process stopped with one or a part of its turn ended with one (not one the
  *   person interrupted).
  * The title is worfy's fixed words; nothing of the request, its tool or the error is in the facts.
  */
-export function sessionStateFacts(sessionId: string, lines: readonly SessionStateLine[]): WorkFact[] {
+export function sessionStateFacts(sessionId: string, lines: readonly SessionStateLine[], live: boolean): WorkFact[] {
   const facts: WorkFact[] = []
   const open = new Map<string, { start: number; ask: 'permission' | 'question'; index: number }>()
   const id = (index: number): string => `session-state:${sessionId}:${index}`
@@ -644,7 +669,8 @@ export function sessionStateFacts(sessionId: string, lines: readonly SessionStat
         break
     }
   }
-  for (const begun of open.values()) wait(begun, null)
+  const last = lines.at(-1)
+  for (const begun of open.values()) wait(begun, live || last === undefined ? null : last.at)
   return facts.sort((a, b) => Date.parse(a.start) - Date.parse(b.start) || a.id.localeCompare(b.id))
 }
 

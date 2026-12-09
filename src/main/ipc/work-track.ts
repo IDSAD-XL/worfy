@@ -96,7 +96,7 @@ async function harnessProject(root: string): Promise<string | null> {
  */
 export function sharedWorkTrack(): Promise<WorkTrackService> {
   shared ??= (async () => {
-    const [{ app }, { WorkTrackService }, { sharedAutopilot }, { sharedPrTracker }, { projectStore }, { layoutStore }, { harnessHomes }, { claudeHome }, { codexHistory }, { codexThere }, { SESSION_NODE_KIND }, { ORCHESTRATOR_KIND }, { isArchived }, { appTranscriptIndex }, signals] = await Promise.all([
+    const [{ app }, { WorkTrackService }, { sharedAutopilot }, { sharedPrTracker }, { projectStore }, { layoutStore }, { harnessHomes }, { claudeHome }, { codexHistory }, { codexThere }, { SESSION_NODE_KIND }, { ORCHESTRATOR_KIND }, { isArchived }, { appTranscriptIndex }, { madeRegistry }, signals] = await Promise.all([
       import('electron'),
       import('../work-track/service'),
       import('./autopilot'),
@@ -111,6 +111,7 @@ export function sharedWorkTrack(): Promise<WorkTrackService> {
       import('../../shared/ipc/orchestrator'),
       import('../../shared/layout/types'),
       import('../usage/transcript-index/app-index'),
+      import('../agent/app-registry'),
       appSignals(),
     ])
     const work = new WorkTrackService({
@@ -134,6 +135,8 @@ export function sharedWorkTrack(): Promise<WorkTrackService> {
         const state = sharedAutopilot().state(projectId)
         return state.status !== 'stopped' && state.epic === epic
       },
+      // The registry holds the Session under worfy's id or its Vendor's (a journal moves to that one); none made — none runs.
+      sessionLive: (sessionId) => madeRegistry()?.registry.find(sessionId) !== undefined,
       codex: async () => ((await codexThere()) ? codexHistory : null),
       signals,
     })
