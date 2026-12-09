@@ -1,7 +1,8 @@
 # 14: Документация — feature page EN и RU, термин в CONTEXT.md, статья Guide
 
 Type: task
-Status: claimed 2026-12-09T12:56Z
+Status: done 2026-12-09T13:42Z
+PR: #2857
 Branch: worfy-epic-overview/14
 Blocked by: 06, 07, 08, 09, 11, 12, 13
 Source: [spec.md](../spec.md), «Ticket-ы», 14; «Решение»; «Решено советником» («Имя»); «Волны», Wave 6
@@ -46,13 +47,18 @@ Source: [spec.md](../spec.md), «Ticket-ы», 14; «Решение»; «Реше
 
 - [ ] Страницы en и ru говорят одно и то же; `node scripts/check-feature-docs.mjs` — exit 0.
   - evidence: test-run pass · `node scripts/check-feature-docs.mjs` exit 0 · mac - · 93ee8484315310a8c5c1a833dacc044289bacac2
+  - evidence: review pass · PR #2857 · - - · 5c7229b877b9103b325c4ab7bef48005d47e4e09
 - [ ] Страницы Workflow, Epic frames, Results и Project panel описывают новые входы и связи.
   - evidence: commit pass · worfy-epic-overview/14: the Epic overview page in English and Russian, its term and its part of the Guide · - - · 93ee8484315310a8c5c1a833dacc044289bacac2
+  - evidence: review pass · PR #2857 · - - · 5c7229b877b9103b325c4ab7bef48005d47e4e09
 - [ ] В `CONTEXT.md` есть Epic overview.
   - evidence: commit pass · worfy-epic-overview/14: the Epic overview page in English and Russian, its term and its part of the Guide · - - · 93ee8484315310a8c5c1a833dacc044289bacac2
+  - evidence: review pass · PR #2857 · - - · 5c7229b877b9103b325c4ab7bef48005d47e4e09
 - [ ] Статья Guide есть в en и ru; test-ы Guide зелёные.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/guide-content.test.tsx test/unit/guide-lag.test.ts test/unit/check-feature-docs.test.ts` and 12 more Guide and feature-page test files exit 0 · mac - · 93ee8484315310a8c5c1a833dacc044289bacac2
+  - evidence: review pass · PR #2857 · - - · 5c7229b877b9103b325c4ab7bef48005d47e4e09
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0; `ci-ok` зелёный на head PR.
+  - evidence: ci-check pass · https://github.com/IDSAD-XL/worfy/actions/runs/48309481657/job/148342101803 · ci - · 5c7229b877b9103b325c4ab7bef48005d47e4e09
 
 ## Итог
 

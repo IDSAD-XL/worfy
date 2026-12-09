@@ -149,3 +149,28 @@ describe('the Epic overview in the Guide', () => {
 3. Какой test станет красным, если убрать абзац об обзоре только из русского текста Topic-а?
    - Ответ: «both texts of the Topic Workflow name the Epic overview»: он ищет имя в summary и в Under the hood обоих языков.
    - Строки: `test/unit/guide-content.test.tsx:103`
+
+## 7. Что нашёл review и что осталось
+
+> VERIFIED
+>
+> PR #2857 (worfy-epic-overview 14), head 5c7229b87, reviewed claim by claim by a reviewer agent at medium depth (docs-claims lens).
+> Low, not blocking: docs/features/epic-overview.md:161-162 (and ru :161) says a PDF on a Linked machine keeps «Open in default app», but in a Linked machine's window that button only shows the toast «File is on <Machine>» (MaterialsTab.tsx:62-64, useFileElsewhere.ts:24) — the sentence moved here from epic-frames.md; docs/features/app-shell.md:432 and sessions.md:511 describe the entry to the overview without a link to epic-overview.md (outside the ticket's files).
+> Checked and fine: the editor (one section per file, the draft kept until Done or Discard your text, a refused Silent write offers only «Edit again over the version on disk» and «Discard your text», Undo keeps the refused text — SectionEditor.tsx:184-210); Undo up to 10 edits (KEPT_PER_FILE); read-only cases match readOnlyReason; pictures 4 MB, PDFs 20 MB, Tickets 20 at a time, five latest results; every quoted button, UI string and IPC channel exists; nothing lost from epic-frames.md and the anchors exist; ru pages say the same as en, English terms kept in Latin; CONTEXT.md entry and the Library «Epic» field; the Guide workflow Topic (en/ru) matches the page.
+> Reviewer commands: pnpm install --frozen-lockfile 0; typecheck 0; lint 0; check-feature-docs 0; guide-lag 0; feature-docs-lag 0; story-check 0; 37 Guide and feature-docs test files (1171 + 1413 tests) 0; 2 own mutants of the Guide content red.
+>
+> Review depth: medium — ticket 14
+> Review tokens: 160396
+
+Code: `docs/features/epic-overview.md:161-162` · key lines: 161
+
+```md
+The overview reads on the Machine of the Project. With Full access the edit, **Undo** and **Save** go there too. With
+Read only access there is no **Edit** and no **Save**. A PDF keeps **Open in default app** and does not open in place. A
+```
+
+Code: `docs/features/app-shell.md:432-432` · key lines: 432
+
+```md
+- Open epic overview: one row per Epic, closed Epics too, the Epic in the detail. It opens the Epic overview over the
+```
