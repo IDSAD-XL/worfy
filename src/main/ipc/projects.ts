@@ -242,6 +242,9 @@ export async function settleReviewOffers(): Promise<void> {
 
 const listedIds = (): Set<string> => new Set(store.list().map((project) => project.id))
 
+/** The id of the Project a ProjectStore add put into the list; null for a rejected folder. */
+const addedProjectId = (result: Awaited<ReturnType<typeof store.add>>): string | null => (result.status === 'added' ? result.project.id : null)
+
 /**
  * An add of "Add project" with the Vendor accounts it chose (worfy-accounts ticket 05, owner's decision 14). Without
  * them, `add` as before. With them — each checked to be one of this Machine's accounts of its Vendor first — the
@@ -250,9 +253,6 @@ const listedIds = (): Set<string> => new Set(store.list().map((project) => proje
  * Project already in the list keeps its own account: a change goes through projects.accounts.set, with its confirmation.
  * A call of a Linked machine never makes the Project active here, as before.
  */
-/** The id of the Project a ProjectStore add put into the list; null for a rejected folder. */
-const addedProjectId = (result: Awaited<ReturnType<typeof store.add>>): string | null => (result.status === 'added' ? result.project.id : null)
-
 async function addWithAccounts<T>(
   chosen: Partial<Record<VendorId, string>> | undefined,
   remote: boolean,

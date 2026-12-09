@@ -110,9 +110,23 @@ export class ProjectAccounts {
     return chosen
   }
 
-  /** Writes the accounts "Add project" chose (checked) into the settings of Project `projectId`. */
+  /**
+   * Writes the accounts "Add project" chose (checked before the add) into the settings of Project `projectId`. One
+   * removed since that check falls back to the first account of its Vendor: the Project is in the list already, and a
+   * refusal here would leave it there inactive.
+   */
   bindNew(projectId: string, chosen: Partial<Record<VendorId, string>>): void {
-    if (Object.keys(chosen).length > 0) writeProjectVendorAccounts(this.deps.projects.dataDir(projectId), this.checked(chosen))
+    const all = this.deps.accounts()
+    const accounts: Partial<Record<VendorId, string>> = {}
+    for (const vendor of VENDOR_IDS) {
+      const id = chosen[vendor]
+      if (id === undefined) continue
+      const kept = all.some((each) => each.id === id && each.vendor === vendor)
+      const fallback = all.find((each) => each.vendor === vendor)?.id
+      if (kept) accounts[vendor] = id
+      else if (fallback !== undefined) accounts[vendor] = fallback
+    }
+    if (Object.keys(accounts).length > 0) writeProjectVendorAccounts(this.deps.projects.dataDir(projectId), accounts)
   }
 
   /**
@@ -137,6 +151,11 @@ export class ProjectAccounts {
       return { status: 'confirm', sessions: running.map(({ sessionId, name }): RunningSession => ({ sessionId, name })) }
     }
     await Promise.all(running.map((session) => sessions.close(session.sessionId)))
+    // Something may have started while they stopped: a run is offered to stop first again, and a Session is named in a
+    // new confirmation; the account never changes under it unasked.
+    if (await this.deps.autopilotRuns(project.id)) return { status: 'autopilot' }
+    const started = this.running(sessions, project, vendor)
+    if (started.length > 0) return { status: 'confirm', sessions: started.map(({ sessionId, name }): RunningSession => ({ sessionId, name })) }
     writeProjectVendorAccounts(dir, { [vendor]: accountId })
     return changed(readProjectSettings(dir))
   }

@@ -405,6 +405,21 @@ describe('projects.add with the Vendor accounts "Add project" chose (worfy-accou
     expect(saved(result.project.id).vendorAccounts).toEqual({ claude: WORK })
   })
 
+  it('the settings name the account already when the new Project becomes active: its Orchestrator starts on it', async () => {
+    const repo = makeRepo('auberge')
+    // The same module graph projects.ts loaded in start(): its store, whose change starts the Orchestrator.
+    const { projectStore } = await import('../../src/main/projects/store')
+    const seen: unknown[] = []
+    const unsubscribe = projectStore().onChange(({ activeId, previousActiveId }) => {
+      if (activeId === null || activeId === previousActiveId) return
+      const file = join(dataDir, activeId, 'settings.json')
+      seen.push(existsSync(file) ? (JSON.parse(readFileSync(file, 'utf8')) as Record<string, unknown>).vendorAccounts : undefined)
+    })
+    onTestFinished(unsubscribe)
+    await value('projects.add', { path: repo, vendorAccounts: { claude: WORK } })
+    expect(seen).toEqual([{ claude: WORK }])
+  })
+
   it('a Project already in the list keeps its own account', async () => {
     const repo = makeRepo('auberge')
     const { project } = await addOk(repo)

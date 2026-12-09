@@ -28,6 +28,8 @@ let projects: { id: string; name: string; path: string }[]
 let live: LiveProjectSession[]
 let closed: string[]
 let autopilot: Set<string>
+/** What happens while a confirmed Session stops: a Session or a run that starts meanwhile. */
+let whileClosing: (() => void) | undefined
 let peers: LinkPeer[]
 
 const dataDir = (id: string): string => join(scratch, 'data', 'projects', id)
@@ -57,6 +59,7 @@ function accounts(): ProjectAccounts {
       list: () => live.filter((session) => !closed.includes(session.sessionId)),
       close: async (sessionId) => {
         closed.push(sessionId)
+        whileClosing?.()
       },
     }),
     autopilotRuns: async (projectId) => autopilot.has(projectId),
@@ -81,6 +84,7 @@ beforeEach(() => {
   live = []
   closed = []
   autopilot = new Set()
+  whileClosing = undefined
   peers = []
 })
 
@@ -115,6 +119,28 @@ describe('the explicit binding to the first account', () => {
       ],
     })
     expect(dataFiles()).toEqual(before)
+  })
+})
+
+describe('the accounts "Add project" chose, written into a new Project', () => {
+  const GAMMA = 'gamma-0000000c'
+
+  beforeEach(() => {
+    mkdirSync(dataDir(GAMMA), { recursive: true })
+    writeFileSync(settingsPath(dataDir(GAMMA)), `${JSON.stringify(defaultProjectSettings('plugin'))}\n`)
+  })
+
+  it('writes the chosen account', () => {
+    const work = addWork()
+    accounts().bindNew(GAMMA, { claude: work })
+    expect(saved(GAMMA).vendorAccounts).toEqual({ claude: work })
+  })
+
+  it('an account removed after the check falls back to the first account of its Vendor, without a refusal', () => {
+    addWork()
+    // «Client» was checked by projects.add and removed before the Project got its settings.
+    expect(() => accounts().bindNew(GAMMA, { claude: 'feedfacecafebeef' })).not.toThrow()
+    expect(saved(GAMMA).vendorAccounts).toEqual({ claude: firstVendorAccountId('claude') })
   })
 })
 
@@ -176,6 +202,21 @@ describe('changing the account of a Project', () => {
     const answer = await accounts().change(ALPHA, 'claude', work, ['orchestrator-a', 'worktree-a'])
     expect(answer).toMatchObject({ status: 'confirm', sessions: expect.arrayContaining([{ sessionId: 'late-a', name: 'Session 0a0b0c0d' }]) })
     expect(closed).toEqual([])
+    expect(saved(ALPHA).vendorAccounts).toEqual({ claude: firstVendorAccountId('claude') })
+  })
+
+  it('a Session that starts while the confirmed ones stop is named in a new confirmation, and the account stays', async () => {
+    whileClosing = () => {
+      if (!live.some((session) => session.sessionId === 'late-a')) live.push({ sessionId: 'late-a', cwd: projectPath(ALPHA), name: 'Session 0a0b0c0d', vendor: 'claude' })
+    }
+    const answer = await accounts().change(ALPHA, 'claude', work, ['orchestrator-a', 'worktree-a'])
+    expect(answer).toEqual({ status: 'confirm', sessions: [{ sessionId: 'late-a', name: 'Session 0a0b0c0d' }] })
+    expect(saved(ALPHA).vendorAccounts).toEqual({ claude: firstVendorAccountId('claude') })
+  })
+
+  it('an Autopilot run that starts while the confirmed Sessions stop is offered to stop first, and the account stays', async () => {
+    whileClosing = () => autopilot.add(ALPHA)
+    expect(await accounts().change(ALPHA, 'claude', work, ['orchestrator-a', 'worktree-a'])).toEqual({ status: 'autopilot' })
     expect(saved(ALPHA).vendorAccounts).toEqual({ claude: firstVendorAccountId('claude') })
   })
 

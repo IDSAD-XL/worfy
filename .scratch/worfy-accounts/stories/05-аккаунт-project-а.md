@@ -58,7 +58,7 @@ export function bindProjectsToFirstAccount(projects: AccountProjects, accounts: 
 
 ## 4. Смена: сначала Autopilot, потом подтверждение, потом остановка
 
-Code: `src/main/projects/accounts.ts:133-141` · key lines: 133, 136, 137, 139, 140
+Code: `src/main/projects/accounts.ts:147-160` · key lines: 147, 150, 153, 156, 158, 159
 
 ```ts
     if (await this.deps.autopilotRuns(project.id)) return { status: 'autopilot' }
@@ -68,14 +68,20 @@ Code: `src/main/projects/accounts.ts:133-141` · key lines: 133, 136, 137, 139, 
       return { status: 'confirm', sessions: running.map(({ sessionId, name }): RunningSession => ({ sessionId, name })) }
     }
     await Promise.all(running.map((session) => sessions.close(session.sessionId)))
+    // Something may have started while they stopped: a run is offered to stop first again, and a Session is named in a
+    // new confirmation; the account never changes under it unasked.
+    if (await this.deps.autopilotRuns(project.id)) return { status: 'autopilot' }
+    const started = this.running(sessions, project, vendor)
+    if (started.length > 0) return { status: 'confirm', sessions: started.map(({ sessionId, name }): RunningSession => ({ sessionId, name })) }
     writeProjectVendorAccounts(dir, { [vendor]: accountId })
     return changed(readProjectSettings(dir))
 ```
 
 - Что делает: при идущем Autopilot run ничего не меняет и отвечает `autopilot`. Иначе собирает живые Session-ы
   Project-а (по папке, `projectForCwd`) этого Vendor-а и Session-ы неизвестного Vendor-а; пока `stop` не называет
-  каждую, отвечает `confirm` с их именами и ничего не останавливает. Только после этого закрывает их, ждёт выхода и
-  пишет аккаунт.
+  каждую, отвечает `confirm` с их именами и ничего не останавливает. Только после этого закрывает их и ждёт выхода.
+  Потом проверяет ещё раз: если за это время начался run или Session, снова отвечает `autopilot` или `confirm`, и
+  аккаунт не меняется. Иначе пишет аккаунт.
 - Почему здесь: решение владельца 7 — смена с подтверждением, идущие Session-ы останавливаются; решение советника 9 —
   при идущем run сначала предложить остановить run. Сверка со списком `stop` — чтобы Session, начатая после
   подтверждения, не остановилась без нового подтверждения; запись после остановки — чтобы ни одна Session не шла под
@@ -134,7 +140,9 @@ Code: `src/main/ipc/projects.ts:262-269` · key lines: 263, 265, 268, 269
   запись после активации гонялась бы со стартом его Session.
 - Без него: первая Session нового Project-а могла бы начаться на первом аккаунте вместо выбранного.
 - Требование: [Что строить, п. 2](../issues/05-аккаунт-project-а.md#что-строить)
-- Риски и пробелы test-ов: шаг в интерфейсе (`AddProjectAccounts`, `ProjectsSection.tsx`) — вне «Где в коде»: Ticket
+- Риски и пробелы test-ов: аккаунт, удалённый между проверкой и записью, `bindNew` заменяет первым аккаунтом Vendor-а,
+  а не отказом: иначе Project остался бы в списке неактивным. Шаг в интерфейсе (`AddProjectAccounts`,
+  `ProjectsSection.tsx`) — вне «Где в коде»: Ticket
   называл `add-project.ts`, а сам поток Add project живёт в `ProjectsSection.tsx` и `ConnectProject.tsx`.
 
 ## 7. Что сознательно не меняли
@@ -162,7 +170,7 @@ Ticket-ы 06 и 08. Кнопки Add account нет.
    - Строки: `src/main/projects/settings.ts:84`
 2. Что будет, если между подтверждением и нажатием «Stop Sessions and change» в Project-е началась новая Session?
    - Ответ: её id нет в `stop`, поэтому смена снова отвечает `confirm` с её именем и ничего не останавливает.
-   - Строки: `src/main/projects/accounts.ts:136`
+   - Строки: `src/main/projects/accounts.ts:150`
 3. Почему Add project с выбором аккаунта добавляет Project сначала без активации?
    - Ответ: Orchestrator стартует при активации; аккаунт должен лежать в настройках до этого, иначе первая Session
      пошла бы на первом аккаунте.
