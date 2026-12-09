@@ -53,6 +53,64 @@ Source: [spec.md](../spec.md), «Ticket-ы», 4; «Решение», 5; «Реш
 ## Готово, когда
 
 - [ ] Contract test чтения хода с Subagent-ами и поиска по времени зелёный.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/agent-turn-read.test.ts` exit 0 · mac - · f0e536798a0cd04edf281113d924a2bc427ac39b
 - [ ] Contract test Codex: ход с временами, Subagent — одна полоса без шагов.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/agent-turn-read.test.ts test/unit/codex-history.test.ts` exit 0 · mac - · f0e536798a0cd04edf281113d924a2bc427ac39b
 - [ ] `pnpm test:perf` — exit 0.
+  - evidence: test-run pass · `pnpm test:perf` exit 0 · mac - · f0e536798a0cd04edf281113d924a2bc427ac39b
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0; `ci-ok` зелёный на head PR.
+
+## Итог
+
+**Чтение в worker-е.** Новый модуль `src/main/usage/transcript-index/turns.ts`. `readAgentTurn(path, question)`
+(`:118`) — вопрос `agentTurn` индекса transcript-ов (`protocol.ts:51`, `:134`; `client.ts:21`), в приложении он идёт в
+worker. Ход задаётся временем сообщения человека (`at`; берётся первый ход, который начинается в это время или позже)
+или `uuid` записи сообщения (`timeOfRecord`, `:90`, — поиск по всему файлу). Место хода в файле ищет `startNear`
+делением файла пополам по времени, от `DISORDER_MS` до начала хода (`:122`); `startNear` из
+`src/main/flight-recorder/wave-prompts.ts:77` теперь экспортирован. Записи читаются кусками по 1 MB до следующего
+сообщения человека. Дальше — только task-notification-ы background Subagent-ов этого хода, пока каждый не закончил или
+не кончился файл (`subagentEnds`, `:174`). Поэтому Subagent, который закончил после следующего сообщения, получает своё
+время конца и отметку `afterTurnEnd`. Модель строит `agentTurns` Ticket-а 01. Шаги каждого Subagent-а — ходы его
+собственного transcript-а (`subagents/agent-<id>.jsonl` или папка workflow run-а; `subagentFile`, `:194`;
+`subagentTurns`, `:208`).
+
+**Что уходит в окно.** Готовая модель, не события: `turnForWindow` (`:52`) убирает `input` вызова, режет главный
+аргумент и первую строку результата до 500 символов, сообщение человека — до 2000. Схема ответа —
+`agentTurnAnswerSchema` (`src/shared/ipc/claude-home.ts:525`): `found`, `vendor`, `turn`, `next` (начало следующего
+хода), `subagents` (`taskId`, `agentId`, `turns` — шаги или `null`).
+
+**Каналы.** `claudeHome.agentTurn` (`src/shared/ipc/claude-home.ts:540`; обработчик — `src/main/ipc/claude-home.ts:676`)
+отдаёт ход. `claudeHome.watchAgentTurn` / `unwatchAgentTurn` / `agentTurnPushed` (`src/shared/ipc/claude-home.ts:552-554`) присылают его заново,
+когда растут файлы Session: планировщик push-ей шлёт ключ не чаще раза в секунду. Main передаёт worker-у путь
+transcript-а и вопрос (`turnOf`, `src/main/ipc/claude-home.ts:613`; порт приложения `appTurnIndex`, `:746`) и сам файлы
+хода не разбирает. Каналы `local`: Sequence на Linked machine вне Epic-а (spec, «Не в этом Epic-е»). Поле `account` и
+остальное, что добавил worfy-accounts 02, не тронуты.
+
+**Codex.** `codexTurnReader` (`src/main/vendors/codex/history.ts:343`) читает `thread/read` коротким `codex app-server`
+только из `claudeHome.agentTurn`, то есть по запросу человека, и только для thread-а, который назвал последний список
+Codex Session-ов Project-а. Подписка Codex не спрашивает: для Codex Session она отвечает `found: false`.
+`codexOldTurn` (`:299`) строит модель и кладёт на ход времена Codex: начало `startedAt`, конец `completedAt`, в
+`result` раздела — `durationMs` и статус (`completed`, `failed`, `interrupted`). Если в один ход Codex вписано второе
+сообщение, начало получает первый ход worfy, конец и `result` — последний. Subagent Codex — одна полоса без шагов
+(`turns: null`).
+
+**Test-ы.** `test/contract/agent-turn-read.test.ts` (новый, 10 test-ов):
+
+- ход с двумя Subagent-ами в worker-е, собранном как в приложении;
+- поиск по `uuid` и следующий ход;
+- ход в середине файла больше 10 MB: прочитано меньше четверти файла;
+- обрезка аргумента;
+- main не строит модель сам;
+- push не чаще раза в секунду: часы test-а, 40 записей раз в 100 ms;
+- Codex только по запросу;
+- ход Codex с временами и прерванный ход на fake app-server (скрипт `test/fixtures/codex-scripts/turn-times.jsonl`).
+
+`test/unit/codex-history.test.ts` — второе сообщение в ходе Codex, ход `inProgress` и `failed`.
+`test/contract/claude-home-registry.test.ts` — в списке каналов домена три новых.
+
+Mutant-ы, каждый красный:
+
+- `subagentEnds` не вызывается — красный test двух Subagent-ов;
+- `startNear(path, -Infinity)` (чтение с начала файла) — красный test большого файла: 8,4 MB из 16,5;
+- `COLLECT_MS` и `GAP_MS` планировщика по 100 ms — красный test push-а: 100 ms между push-ами;
+- времена Codex не кладутся — красные оба test-а Codex.
