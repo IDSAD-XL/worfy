@@ -1,0 +1,176 @@
+# Code story — worfy-epic-overview 06: Вкладка Tickets — по волнам, результаты, полный текст на месте, ленивая загрузка, строка агента
+
+Kind: pr · Epic: worfy-epic-overview · Ticket: 06 · PR: - · Language: ru
+
+## 1. Что было не так
+
+Обзор Epic-а (Ticket 05) показывал вкладку Tickets пустой: «Nothing here yet». Ticket по-прежнему читался только в
+focus mode, по одному, а у самого большого Epic-а 207 Ticket-ов. Модель Ticket-а 02 уже несёт для каждого Ticket-а
+title, состояние, PR и результат, но ни одна поверхность не показывала их списком.
+
+- Требование: [Что происходит](../issues/06-вкладка-tickets.md#что-происходит)
+
+## 2. Вкладка встаёт на место заглушки
+
+Code: `src/renderer/epic-overview/EpicOverview.tsx:406-408` · key lines: 407
+
+```tsx
+        <TabPanel value="tickets" className="w-eo__panel" data-testid="epic-overview-tickets-panel">
+          <TicketsTab projectId={projectId} read={read} />
+        </TabPanel>
+```
+
+- Что делает: отдаёт вкладке Tickets тот же `read`, что у вкладок Overview и Spec: модель обзора из `epic.read`.
+  Второго reader-а нет.
+- Почему здесь: Ticket называет папку `src/renderer/epic-overview/` и новый файл `TicketsTab.tsx`. Бриф велит менять
+  общий `EpicOverview.tsx` только строками, которые подключают вкладку: рядом вкладку Work делает другой Ticket.
+- Без него: вкладка осталась бы заглушкой.
+- Требование: [Что строить, п. 1](../issues/06-вкладка-tickets.md#что-строить)
+- Риски и пробелы test-ов: `data-testid` панели нужен e2e, чтобы прокручивать именно её.
+
+## 3. Полный текст читается только при раскрытии
+
+Code: `src/renderer/epic-overview/TicketsTab.tsx:110-124` · key lines: 111, 120
+
+```tsx
+function TicketText({ projectId, epic, ticket, read, id, labelledBy }: { projectId: string; epic: string; ticket: OverviewTicket; read: EpicRead; id: string; labelledBy: string }) {
+  const text = useTicketText({ projectId, ticket: { epic, num: ticket.num, slug: ticket.slug, version: read } })
+  const fileLink = useMemo(() => fileLinkOf(read.materials, epic, fileOf(ticket)), [read.materials, epic, ticket])
+  return (
+    <div className="w-eo-t__text" role="region" id={id} aria-labelledby={labelledBy}>
+      {text.text === undefined && text.error === undefined ? (
+        <p className="w-eo__muted" role="status">
+          Reading the Ticket…
+        </p>
+      ) : (
+        <TicketBody projectId={projectId} read={text} fileLink={fileLink} />
+      )}
+    </div>
+  )
+}
+```
+
+- Что делает: компонент живёт, только пока Ticket раскрыт. Он читает один файл через `tickets.read`, тем же
+  `useTicketText`, что focus mode. `version: read` перечитывает текст при каждом новом `epic.read`. Ссылки текста
+  открывают только материалы, найденные каналом, как в остальном обзоре.
+- Почему здесь: Ticket велит грузить текст отдельным вызовом канала, а свёрнутому Ticket-у текст не держать. Канал
+  `epic.read` по своему описанию (`src/shared/ipc/epic.ts`) отдаёт полный текст Ticket-а через `tickets.read`.
+- Без него: либо текст всех 200+ Ticket-ов шёл бы в модель, либо раскрытие ничего не показывало бы.
+- Требование: [Что строить, п. 2](../issues/06-вкладка-tickets.md#что-строить)
+- Риски и пробелы test-ов: перечитывание раскрытых Ticket-ов при каждом `epic.changed` — по одному вызову на каждый
+  раскрытый Ticket; сколько их раскрыто, не ограничено.
+
+## 4. Длинный Epic рисуется частями
+
+Code: `src/renderer/epic-overview/TicketsTab.tsx:219-235` · key lines: 220, 229, 231
+
+```tsx
+  const parts = typeof IntersectionObserver === 'function'
+  const shown = parts ? Math.min(limit, total) : total
+
+  // The end of the list near the view: the next part. Observed again after each part, so a list still short of the
+  // view's end goes on drawing.
+  useEffect(() => {
+    const element = end.current
+    if (!parts || element === null || shown >= total) return
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((entry) => entry.isIntersecting)) setLimit((was) => was + TICKETS_PAGE)
+      },
+      { root: element.closest('.w-eo__panel'), rootMargin: `${NEAR_PX}px 0px` },
+    )
+    observer.observe(element)
+    return () => observer.disconnect()
+  }, [parts, shown, total])
+```
+
+- Что делает: сначала рисуется `TICKETS_PAGE` = 40 Ticket-ов. Когда метка в конце списка ближе 600 px к видимой части
+  прокручиваемой панели, добавляются следующие 40. После каждой части метка наблюдается заново.
+- Почему здесь: Ticket оставляет implementer-у выбор между виртуализацией и рисованием частями; почему части и почему
+  40, не записано.
+- Без него: Epic из 207 Ticket-ов рисовал бы все строки с markdown результатов разом, при первом открытии вкладки.
+- Требование: [Что строить, п. 3](../issues/06-вкладка-tickets.md#что-строить)
+- Риски и пробелы test-ов: в jsdom нет IntersectionObserver, test подменяет его. Что панель — именно `.w-eo__panel`,
+  проверит только e2e.
+
+## 5. Клавиатура: стрелки ходят по Ticket-ам и дорисовывают список
+
+Code: `src/renderer/epic-overview/TicketsTab.tsx:240-251` · key lines: 243, 246, 250
+
+```tsx
+  const onKeyDown = (event: KeyboardEvent<HTMLButtonElement>) => {
+    if (!['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)) return
+    const all = toggles()
+    const at = all.indexOf(event.currentTarget)
+    if (at === -1) return
+    event.preventDefault()
+    const next = event.key === 'Home' ? 0 : event.key === 'End' ? all.length - 1 : Math.min(all.length - 1, Math.max(0, at + (event.key === 'ArrowDown' ? 1 : -1)))
+    all[next]?.focus()
+  }
+  const onFocusAt = (index: number) => () => {
+    if (index >= shown - KEYBOARD_AHEAD && shown < total) setLimit((was) => Math.max(was, shown + TICKETS_PAGE))
+  }
+```
+
+- Что делает: каждый Ticket — кнопка. Tab, Enter и Space работают как у любой кнопки. Стрелки, Home и End
+  переводят фокус между кнопками Ticket-ов. Фокус на одном из пяти последних нарисованных дорисовывает следующую часть.
+- Почему здесь: Ticket требует проход стрелками или Tab и раскрытие по Enter. Догрузка по фокусу нужна из-за
+  ленивой загрузки: без неё клавиатура упиралась бы в конец первой части.
+- Без него: стрелки ничего не делали бы, а Ticket 41 и дальше были бы недостижимы с клавиатуры без прокрутки мышью.
+- Требование: [Что строить, п. 5](../issues/06-вкладка-tickets.md#что-строить)
+- Риски и пробелы test-ов: End ведёт к последнему нарисованному Ticket-у, а не к последнему Ticket-у Epic-а.
+
+## 6. e2e: 210 Ticket-ов в пределах budget main thread
+
+Code: `test/e2e/epic-overview.spec.ts:159-168` · key lines: 163, 166, 167
+
+```ts
+    const taken = await recordFramesIn(cdpEvaluate(send), SLOW_FRAME_MS, async () => {
+      await window.keyboard.press('ControlOrMeta+k')
+      await window.getByTestId('palette-input').fill(`epic overview ${EPIC}`)
+      await window.locator(`[data-testid="palette-option"][data-command="epic-overview:${EPIC}"]`).click()
+      await expect(overview.getByTestId('epic-overview-progress')).toHaveText(`${doneOf(MANY)} of ${MANY} done`, { timeout: ms(30_000) })
+      await overview.getByRole('tab', { name: 'Tickets' }).click()
+      await expect(overview.getByTestId('epic-overview-ticket').first()).toBeVisible()
+      expect(await overview.getByTestId('epic-overview-ticket').count(), 'the first part only').toBeLessThan(MANY)
+      await wheelToEnds(send, TICKETS_PANEL, { stepPx: 150, everyMs: 50, maxSteps: 400 })
+    })
+```
+
+- Что делает: открывает обзор Epic-а из 210 Ticket-ов из Command palette, переходит на вкладку Tickets и прокручивает
+  её до конца и обратно, записывая кадры окна. После этого test требует: ни одного блока main thread дольше 200 ms в
+  log-е watchdog-а за время прогона, и ни одного кадра окна дольше `FRAME_BUDGET.maxMs`.
+- Почему здесь: Ticket называет `test/e2e/epic-overview.spec.ts` и велит переиспользовать замер
+  `test/e2e/frame-budget.ts`. Budget — ADR-0116.
+- Без него: регрессия ленивой загрузки или чтения 200+ файлов в main видна была бы только у пользователя.
+- Требование: [Test-ы](../issues/06-вкладка-tickets.md#test-ы)
+- Риски и пробелы test-ов: локально не запускался (решение владельца: без локального e2e). Предел кадра 200 ms — тот
+  же, что CI проверяет на macOS runner-е в `frame-budget.spec.ts`. Насколько стабилен этот предел на открытии
+  вкладки, покажет CI.
+
+## 7. Что сознательно не меняли
+
+- `src/main/ipc/epic.ts`, `src/shared/ipc/epic.ts`: канал чтения тот же. Текст Ticket-а — существующий `tickets.read`.
+- PR другого репозитория Project-а (`PR: <repo>#N`) показан номером без ссылки: обзор знает страницу только своего
+  репозитория (`shortcut:` в `TicketsTab.tsx`).
+- Вкладки Materials и Work по-прежнему говорят «Nothing here yet»: их делают Ticket-ы 07 и 09.
+
+## 8. Как проверено
+
+- `node scripts/vitest-electron.mjs test/unit/epic-overview-tickets.test.tsx` — сначала 11 красных, теперь exit 0.
+- Test-ы модулей, которые импортируют изменённые файлы (17 файлов, 434 passed, 1 skipped) — exit 0.
+- `pnpm typecheck` — exit 0; `pnpm lint` — exit 0.
+- Mutant-ы, все красные: текст грузится и у свёрнутых Ticket-ов — 3 test-а; фокус не дорисовывает список — 1;
+  раскрытый Ticket не перечитывается при новом `epic.read` — 1.
+
+## Проверить себя
+
+1. Почему раскрытый Ticket читается заново, когда обзор перечитан, хотя у модели обзора нет хэша файла Ticket-а?
+   - Ответ: в `useTicketText` уходит `version: read`, и новый объект `epic.read` — новая версия.
+   - Строки: `src/renderer/epic-overview/TicketsTab.tsx:111`
+2. Как пользователь клавиатуры попадает к Ticket-у 41, если нарисованы только первые 40?
+   - Ответ: фокус на одном из пяти последних нарисованных добавляет следующую часть, и стрелка вниз идёт дальше.
+   - Строки: `src/renderer/epic-overview/TicketsTab.tsx:250`
+3. Что станет со списком в движке без IntersectionObserver?
+   - Ответ: он рисуется целиком: `shown` равен `total`.
+   - Строки: `src/renderer/epic-overview/TicketsTab.tsx:220`
