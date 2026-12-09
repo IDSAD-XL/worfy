@@ -163,3 +163,21 @@ Code: `src/main/github/pr-search.ts:434-446` · key lines: 437, 438, 443, 444
 3. Откуда берётся решение «approved» для PR, прочитанного лёгким запросом?
    Ответ: из `reviewDecision` GitHub-а: правила получили `moreRules: true`, и свой счёт worfy не решает.
    Строки: `src/main/github/inbox.ts:309-309`
+
+## 8. Что нашёл review и что осталось
+
+> VERIFIED
+>
+> Round 2 delta d56966e32..e98ac23fb checked by the Orchestrator.
+> - src/main/github/inbox.ts:118 — `isGithubInternalError` now excludes `failureOf(reason) === 'timeout'`, so GitHub's timeout answer ("… This may be the result of a timeout …", HTTP 502/504/200) goes the old way (halving in the inbox, the `failed` notice in the PR search); the PR search uses the same function. The answer seen on the real repositories ("… on <time>. Please include `<id>` when reporting this issue.", no HTTP 50x) still triggers the light query.
+> - New tests: the timeout text in test/contract/pr-inbox.test.ts and test/contract/pr-search.test.ts; the PR search test where the light query fails too (kills the `!light` mutant at pr-search.ts:437).
+> Commands: node scripts/vitest-electron.mjs test/contract/pr-inbox.test.ts test/contract/pr-search.test.ts test/contract/pr-inbox-approvals.test.ts exit 0 (107/107).
+>
+> Review depth: medium — ticket worfy-polish 235, narrow round on the rework delta
+> Review tokens: not measured
+
+Code: `src/main/github/inbox.ts:118-118` · key lines: 118
+
+```ts
+export const isGithubInternalError = (reason: string): boolean => /\bSomething went wrong while executing your query\b/u.test(reason) && failureOf(reason) !== 'timeout'
+```

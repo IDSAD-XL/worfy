@@ -1,7 +1,8 @@
 # 235 — PR inbox и PR search: подробности PR читаются, когда GitHub падает на required reviewers ruleset-а
 
 Type: bug
-Status: claimed 2026-12-09T16:04Z
+Status: done 2026-12-09T16:44Z
+PR: #2864
 Branch: worfy-polish/235
 Blocked by: None — can start immediately
 Source: владелец 2026-12-09, скриншот вида Pull requests другого Project-а: «The last read failed: gh: Something went
@@ -61,19 +62,24 @@ wrong while executing your query on 2026-12-09T15:50:28Z. Please include `…` w
       шлёт полный запрос для A. Красный до правки.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/pr-inbox.test.ts test/contract/pr-search.test.ts` exit 0 · mac - · 30531ceb0fadbb10343f54de98bc76b8c1998d3e
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/pr-inbox.test.ts test/contract/pr-search.test.ts` exit 0 (round 2) · mac - · 4d57a380c239419f0907fc9c30a4ac280874e3d6
+  - evidence: ci-check pass · https://github.com/IDSAD-XL/worfy/actions/runs/48349361379/job/148476199784 · ci - · e98ac23fbc97b3fdf185414e38bbcc45a02404a5
 - [ ] Test (inbox): лёгкий запрос тоже падает → чтение падает с ошибкой GitHub, как сейчас; другая ошибка (не
       «Something went wrong») не вызывает лёгкий запрос. Красный до правки там, где поведение новое.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/pr-inbox.test.ts test/contract/pr-search.test.ts` exit 0 · mac - · 30531ceb0fadbb10343f54de98bc76b8c1998d3e
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/pr-inbox.test.ts test/contract/pr-search.test.ts` exit 0 (round 2) · mac - · 4d57a380c239419f0907fc9c30a4ac280874e3d6
+  - evidence: review pass · PR #2864 · - - · e98ac23fbc97b3fdf185414e38bbcc45a02404a5
 - [ ] Test (PR search): PR вне inbox из репозитория A читается лёгким запросом и показывается. Красный до правки.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/pr-inbox.test.ts test/contract/pr-search.test.ts` exit 0 · mac - · 30531ceb0fadbb10343f54de98bc76b8c1998d3e
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/pr-inbox.test.ts test/contract/pr-search.test.ts` exit 0 (round 2) · mac - · 4d57a380c239419f0907fc9c30a4ac280874e3d6
+  - evidence: review pass · PR #2864 · - - · e98ac23fbc97b3fdf185414e38bbcc45a02404a5
 - [ ] Страница PR inbox в `docs/features/` говорит о новом поведении.
   - evidence: commit pass · worfy-polish/235: finish the light details query — PR search test checks the next read, feature page, result · - - · 30531ceb0fadbb10343f54de98bc76b8c1998d3e
   - evidence: commit pass · worfy-polish/235: GitHub's timeout answer stays a timeout, never the light query · - - · 4d57a380c239419f0907fc9c30a4ac280874e3d6
+  - evidence: review pass · PR #2864 · - - · e98ac23fbc97b3fdf185414e38bbcc45a02404a5
 - [ ] Orchestrator проверил на настоящих репозиториях того Project-а после merge: лёгкий запрос отвечает exit 0, вид
       Pull requests не пишет «The last read failed» (manual)
   - needs: mac stable
+  - evidence: review pass · PR #2864 · - - · e98ac23fbc97b3fdf185414e38bbcc45a02404a5
 
 ## Итог
 
