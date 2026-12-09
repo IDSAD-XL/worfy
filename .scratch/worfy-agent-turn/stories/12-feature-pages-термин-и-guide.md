@@ -144,3 +144,39 @@ describe('the Sequence and the live Work track in the Guide', () => {
    - Ответ: «both texts of the Topic Sessions name the Sequence, a turn and the live Work track»: он ищет имя в summary и
      в Under the hood обоих языков.
    - Строки: `test/unit/guide-content.test.tsx:129`
+
+## 8. Что нашёл review и что осталось
+
+> VERIFIED
+>
+> PR #2860 (worfy-agent-turn 12), head aab7586df, reviewed claim by claim by two reviewer agents at medium depth: English pages against the code; Russian pages, CONTEXT.md and the Guide against the English pages and the code.
+> Low, not blocking: docs/features/transcripts-and-usage.md:80 «Such a turn has no journal of states» reads as if a Codex Session had no journal, while storage-and-diagnostics.md says session-states is written for Codex Sessions too («is read without the journal of states» is exact); CONTEXT.md:196, :323, :327 carry implementation details (the 5 s recompute limit, the transcript index worker, the session-states path, toolUseId) the spec's «Слова» do not have; src/renderer/guide/topics/sessions/topic.json:5 names work-track.md at 30e04050 though this PR changes it (guide-lag shows 1 commit after); sessions en.json:96 / ru.json list the live Day/Week recompute signals without a Ticket file (service.ts:127); feature-docs-lag now lists ru/transcripts-and-usage.md 1 commit behind (26 lagging, the ticket says 25).
+> Checked and fine: every changed English sentence has code behind it — live Work track over the link (workTrack.watch scope project, src/shared/ipc/work-track.ts:117,123; contract test work-track-service.test.ts:768) while the turn channels are local (claude-home.ts:552-567); Codex old turns read on request only, Subagents without steps, the no-journal notice only for Claude; budget numbers match big-turn.ts, main-thread-budget.test.ts:948,970 and frame-budget.spec.ts:114-117; Product Session has no switch; the Subagent window opens on Transcript. The five ru pages match the en pages section by section (headings, table rows, numbers, links, anchors; terms in Latin); CONTEXT.md Work track matches service.ts:307,139; Guide matches the pages.
+> Reviewer commands: check-feature-docs 0; feature-docs-lag 0; guide-lag 0; pnpm install --frozen-lockfile 0; typecheck 0; lint 0; story-check 0; Guide and feature-docs tests (655 + 478) 0; 2 implementer mutants red.
+>
+> Review depth: medium — ticket 12
+> Review tokens: 267233
+
+Code: `docs/features/transcripts-and-usage.md:80-80` · key lines: 80
+
+```md
+start to its end with no steps on it. Such a turn has no journal of states and says nothing of one. A window on a
+```
+
+Code: `CONTEXT.md:196-196` · key lines: 196
+
+```md
+Лента всей работы Project-а на этой Machine за выбранный период (Day, Week, Month): Run-ы и их Wave-ы, Wave-ы, запущенные руками, turn-ы всех Session и их Subagent-ы, run-ы gate, PR merged; сверху — часы по Epic-ам без двойного счёта параллельной работы. Считается при открытии из тех же источников, что Run history, из git и из Journal of Session states; своего хранилища нет. Day и Week, в которые входит «сейчас», — live Work track: пока вид на экране, main пересчитывает их по сигналам источников, не чаще раза в 5 с, и дорожки растут до линии «сейчас»; Month не следит; часть периода, где источник ничего не хранит, помечена «no data». Работа Linked machine видна только как её PR в GitHub.
+```
+
+Code: `src/renderer/guide/topics/sessions/topic.json:5-5` · key lines: 5
+
+```json
+    { "page": "docs/features/work-track.md", "sha": "30e04050" }
+```
+
+Code: `src/shared/ipc/work-track.ts:117-117` · key lines: 117
+
+```ts
+export const workTrackWatch = invokeChannel('workTrack.watch', z.object({ projectId, period: workPeriodSchema }), workTrackWatchSchema, 'project', 'read')
+```
