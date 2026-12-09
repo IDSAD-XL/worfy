@@ -16,6 +16,7 @@ import { join } from 'node:path'
 import { Worker } from 'node:worker_threads'
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest'
 import { hasExited } from '../../src/main/agent/session/process'
+import { sessionStatesFolder } from '../../src/main/agent/session-states'
 import { ClaudeHomeRegistry } from '../../src/main/claude-home/registry'
 import { readNewLines } from '../../src/main/claude-home/tail'
 import { claudeHomeHandlers, ClaudeHomeSubscriptions } from '../../src/main/ipc/claude-home'
@@ -192,6 +193,79 @@ describe('an old turn read in the worker thread of the transcript index', () => 
     expect(call.argument).toHaveLength(TURN_ARGUMENT_MAX)
     expect(call.resultLine).toHaveLength(TURN_ARGUMENT_MAX)
   })
+
+  it('takes the journal of states of the Session (worfy-agent-turn ticket 07): the wait on the call it held and the numbers of each section; with no journal, none', async () => {
+    const { home, transcript } = claudeHome()
+    const folder = join(base, `states-${homes}`)
+    mkdirSync(folder)
+    const usage = { inputTokens: 10, outputTokens: 900, cacheCreationInputTokens: 4000, cacheReadInputTokens: 60_000 }
+    const result = (at: string, durationMs: number, costUsd: number, totalUsd: number) => ({ at: time(at), kind: 'result', durationMs, numTurns: 2, isError: false, interrupted: false, costUsd, totalUsd, usage })
+    const wait = (phase: 'start' | 'end', at: string) => ({ at: time(at), kind: 'wait', phase, requestId: 'req-1', toolUseId: 'toolu_r_read1', ask: 'permission' })
+    const journal = [
+      { at: TURN_1 - 1000, kind: 'state', state: 'starting' },
+      result('2026-12-01T10:00:06.500Z', 6400, 0.2, 0.2),
+      wait('start', '2026-12-01T10:01:02.050Z'),
+      wait('end', '2026-12-01T10:01:02.150Z'),
+      result('2026-12-01T10:01:04.500Z', 4300, 0.05, 0.25),
+    ]
+    writeFileSync(join(folder, `${SESSION}.jsonl`), journal.map(line).join(''))
+    const port = workerOf(home).port
+
+    const turn = (await port.agentTurn(transcript, { at: TURN_1 }, folder)).turn!
+    expect(turn.journal).toBe(true)
+    expect(turn.sections[1]!.waits).toEqual([{ start: time('2026-12-01T10:01:02.050Z'), end: time('2026-12-01T10:01:02.150Z'), toolUseId: 'toolu_r_read1' }])
+    expect(turn.sections.map((section) => section.numbers)).toEqual([
+      { durationMs: 6400, numTurns: 2, tokens: { input: 10, output: 900, cacheCreation: 4000, cacheRead: 60_000 }, costUsd: 0.2 },
+      { durationMs: 4300, numTurns: 2, tokens: { input: 10, output: 900, cacheCreation: 4000, cacheRead: 60_000 }, costUsd: 0.05 },
+    ])
+
+    // A Session with no journal file — one from before the journal — has no waits and no numbers, and says so.
+    const none = (await port.agentTurn(transcript, { at: TURN_1 }, join(base, 'no-states'))).turn!
+    expect(none.journal).toBe(false)
+    expect(none.waits).toEqual([])
+    expect(none.sections.map((section) => section.numbers)).toEqual([null, null])
+    // The read writes nothing.
+    expect(readdirSync(folder)).toEqual([`${SESSION}.jsonl`])
+  })
+
+  it('marks the quiet stretches of a turn read from files: 10 minutes or more with no record of the turn, no wait for the person and no Subagent running', async () => {
+    const record = (uuid: string, at: string, role: 'user' | 'assistant', content: unknown) =>
+      line({ isSidechain: false, sessionId: SESSION, cwd: ROOT, type: role, uuid, timestamp: at, message: role === 'assistant' ? { id: `msg_${uuid}`, role, model: 'claude-opus-5-5', content } : { role, content } })
+    const bash = (id: string, command: string, at: string, done: string) =>
+      record(`${id}-c`, at, 'assistant', [{ type: 'tool_use', id, name: 'Bash', input: { command } }]) + record(`${id}-r`, done, 'user', [{ type: 'tool_result', tool_use_id: id, content: 'ok' }])
+    const tail =
+      record('quiet-q', '2026-12-01T10:10:00.000Z', 'user', 'Run the suite, then push.') +
+      // 15 minutes with no record: quiet.
+      bash('toolu_q_test', 'pnpm test', '2026-12-01T10:10:01.000Z', '2026-12-01T10:25:01.000Z') +
+      // 15 minutes waiting for the person's permission: no quiet.
+      bash('toolu_q_push', 'git push', '2026-12-01T10:25:03.000Z', '2026-12-01T10:40:03.000Z') +
+      // 2 minutes: too short to be quiet.
+      bash('toolu_q_lint', 'pnpm lint', '2026-12-01T10:40:05.000Z', '2026-12-01T10:42:05.000Z') +
+      record('quiet-a', '2026-12-01T10:42:06.000Z', 'assistant', [{ type: 'text', text: 'Pushed.' }])
+    const { home, transcript } = claudeHome('', tail)
+    const folder = join(base, `states-${homes}`)
+    mkdirSync(folder)
+    const wait = (phase: 'start' | 'end', at: string) => ({ at: time(at), kind: 'wait', phase, requestId: 'req-push', toolUseId: 'toolu_q_push', ask: 'permission' })
+    writeFileSync(join(folder, `${SESSION}.jsonl`), [{ at: TURN_1 - 1000, kind: 'state', state: 'starting' }, wait('start', '2026-12-01T10:25:04.000Z'), wait('end', '2026-12-01T10:40:00.000Z')].map(line).join(''))
+    const port = workerOf(home).port
+    const at = time('2026-12-01T10:10:00.000Z')
+
+    const turn = (await port.agentTurn(transcript, { at }, folder)).turn!
+    expect(turn.quiet).toEqual([{ start: time('2026-12-01T10:10:01.000Z'), end: time('2026-12-01T10:25:01.000Z') }])
+    // Without the journal the 15 minutes of `git push` may be a wait for the person: no stretch is called quiet.
+    expect((await port.agentTurn(transcript, { at }, join(base, 'no-states'))).turn!.quiet).toEqual([])
+  })
+
+  it('a journal that cannot be read leaves the turn readable, with no journal', async () => {
+    const { home, transcript } = claudeHome()
+    const folder = join(base, `states-${homes}`)
+    // A folder where the Session's file should be: reading it fails (EISDIR).
+    mkdirSync(join(folder, `${SESSION}.jsonl`), { recursive: true })
+    const answer = await workerOf(home).port.agentTurn(transcript, { at: TURN_1 }, folder)
+    expect(answer.found).toBe(true)
+    expect(answer.turn?.prompt).toBe('Map the parser.')
+    expect(answer.turn?.journal).toBe(false)
+  })
 })
 
 /** The scheduler's clock: the test moves it, and each due timer runs. */
@@ -265,12 +339,13 @@ function handlersOf(home: string, push: PushScheduler, turns: AgentTurnPort, cod
 describe('`claudeHome.agentTurn` and its subscription', () => {
   it('main builds no model: it gives the index the transcript and the question, and the window its answer', async () => {
     const { home, transcript } = claudeHome()
-    const asked: { path: string; question: TurnQuestion }[] = []
+    const asked: { path: string; question: TurnQuestion; journal: string | null | undefined }[] = []
     const canned: AgentTurnAnswer = { found: true, vendor: 'claude', turn: null, next: null, subagents: [] }
-    const turns: AgentTurnPort = { agentTurn: async (path, question) => (asked.push({ path, question }), canned) }
+    const turns: AgentTurnPort = { agentTurn: async (path, question, journal) => (asked.push({ path, question, journal }), canned) }
     const handlers = handlersOf(home, new PushScheduler(), turns)
     expect(await call(handlers, 'claudeHome.agentTurn', { id: 1 }, { projectRoot: ROOT, sessionId: SESSION, turn: { at: TURN_1 } })).toBe(canned)
-    expect(asked).toEqual([{ path: transcript, question: { at: TURN_1 } }])
+    // The folder of the journals of states (worfy-agent-turn ticket 07) goes with them: the index reads the Session's journal there.
+    expect(asked).toEqual([{ path: transcript, question: { at: TURN_1 }, journal: sessionStatesFolder() }])
   })
 
   it('pushes the turn again as its files grow, never twice within a second', async () => {

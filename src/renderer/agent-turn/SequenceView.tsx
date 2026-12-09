@@ -15,15 +15,18 @@
 //   message of the person at or before it — reading the earlier part of the transcript until that message is there —
 //   and brings the section that holds the moment to the top, lit. Once per ask: the person's own picks after it stay.
 //   «← Run history» or «← Work track» (`back`) goes back there.
+// - Above the diagram, the strip «Where time went» (src/shared/agent-turn/time.ts, ticket 07). A Session's turn the
+//   journal of states does not cover says so: its waits for you and its sections' numbers are not known.
 import { useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import { agentTurns, sectionAt } from '../../shared/agent-turn/model'
+import { timeSpent, type TimeKind } from '../../shared/agent-turn/time'
 import type { AgentEvent } from '../../shared/agent/events'
 import type { AgentTurnRead } from '../../shared/ipc/claude-home'
 import type { VendorId } from '../../shared/vendors/vendor'
 import { DRAW_ALL_UP_TO, rowWindow, spanOf } from '../session/row-window'
-import { formatDuration } from '../session/format'
+import { apiDollars, formatDuration, tokensShort } from '../session/format'
 import type { EarlierControl } from '../session/Transcript'
-import { AGENT, argumentParts, sequenceOf, stepDuration, YOU, type Lane, type SequenceRow, type Step, type SubagentSteps } from './sequence'
+import { AGENT, argumentParts, ownDuration, sequenceOf, YOU, type Lane, type SequenceRow, type Step, type SubagentSteps } from './sequence'
 import { useAgentTurn, type TurnKey } from './turn-store'
 import './sequence.css'
 
@@ -152,6 +155,8 @@ export function SequenceView({ events, earlier, session, awaitsFile = false, ven
   let subagents: SubagentSteps[] = []
   let next: number | null = prompts[index + 1]?.start ?? null
   let state: ReactNode = null
+  // Only a Claude Code Session's turn is read with its journal: a Codex turn's and a Subagent's own say nothing of it.
+  let noJournal = false
   if (awaitsFile) state = <Empty>The Session has no transcript yet: its turns are read from there</Empty>
   else if (session === null) turn = chosen
   else if (read.status === 'loading') state = <Empty>Reading the turn…</Empty>
@@ -161,6 +166,7 @@ export function SequenceView({ events, earlier, session, awaitsFile = false, ven
     turn = read.answer.turn
     subagents = read.answer.subagents
     next = read.answer.next
+    noJournal = read.answer.vendor === 'claude' && !turn.journal
   }
 
   const more = earlier !== undefined
@@ -196,7 +202,39 @@ export function SequenceView({ events, earlier, session, awaitsFile = false, ven
           {chosen.prompt}
         </span>
       </div>
+      {turn === null ? null : <TimeStrip turn={turn} />}
+      {noJournal ? (
+        <p className="w-seq__no-journal" data-testid="sequence-no-journal">
+          This turn has no journal of states — it ran before worfy kept one, or in a Session worfy did not run: the waits for you and the numbers of its turns are not known
+        </p>
+      ) : null}
       {turn === null ? state : <Diagram key={`${chosen.start}`} turn={turn} subagents={subagents} next={next} focus={focus} onFocused={onAimed} onShowInTranscript={onShowInTranscript} />}
+    </div>
+  )
+}
+
+const TIME_LABELS: Record<TimeKind, string> = { tools: 'Tools', model: 'Model', subagents: 'Subagents', wait: 'Waiting for you', compaction: 'Compaction' }
+
+/** The strip «Where time went»: a bar of the parts of the turn's time and each part's length and share. */
+function TimeStrip({ turn }: { turn: AgentTurnRead }) {
+  const spent = useMemo(() => timeSpent(turn), [turn])
+  if (spent.totalMs === 0) return null
+  const shown = spent.parts.filter((part) => part.ms > 0)
+  const share = (ms: number): number => Math.round((ms / spent.totalMs) * 100)
+  return (
+    <div className="w-seq__time" data-testid="sequence-time">
+      <span className="w-seq__time-title">Where time went</span>
+      <span className="w-seq__time-bar" aria-hidden="true">
+        {shown.map((part) => (
+          <span key={part.kind} className={`w-seq__time-part w-seq__time-part--${part.kind}`} style={{ flexGrow: part.ms }} />
+        ))}
+      </span>
+      {shown.map((part) => (
+        <span key={part.kind} className="w-seq__time-item" data-testid={`sequence-time-${part.kind}`}>
+          <span className={`w-seq__time-dot w-seq__time-part--${part.kind}`} aria-hidden="true" />
+          {TIME_LABELS[part.kind]} <b>{formatDuration(part.ms)}</b> <span className="w-seq__muted">{share(part.ms)}%</span>
+        </span>
+      ))}
     </div>
   )
 }
@@ -425,6 +463,20 @@ function Row({ row, x, width, turnStart, lit, selected, onSelect, onFold, onOpen
             {row.after ? <span className="w-seq__mark">after your next message</span> : null}
             <span className="w-seq__muted">{row.durationMs === null ? '' : formatDuration(row.durationMs)}</span>
             <span className="w-seq__muted">{plural(row.steps, 'step')}</span>
+            {row.numbers === null ? null : (
+              <>
+                <span
+                  className="w-seq__muted"
+                  data-testid="sequence-section-tokens"
+                  title={`${row.numbers.tokens.input} input, ${row.numbers.tokens.output} output, ${row.numbers.tokens.cacheCreation} cache write, ${row.numbers.tokens.cacheRead} cache read`}
+                >
+                  {tokensShort(row.numbers.tokens.input + row.numbers.tokens.output + row.numbers.tokens.cacheCreation + row.numbers.tokens.cacheRead)} tokens
+                </span>
+                <span className="w-seq__muted" data-testid="sequence-section-cost" title={apiDollars(row.numbers.costUsd)}>
+                  ${row.numbers.costUsd.toFixed(row.numbers.costUsd !== 0 && row.numbers.costUsd < 1 ? 4 : 2)}
+                </span>
+              </>
+            )}
           </button>
         </div>
       )
@@ -458,7 +510,7 @@ function Row({ row, x, width, turnStart, lit, selected, onSelect, onFold, onOpen
       )
     case 'call': {
       const { step } = row
-      const took = stepDuration(step)
+      const took = ownDuration(step)
       const answer = row.compact && took !== null ? `✓ ${formatDuration(took)}` : step.end === null ? 'running' : null
       return (
         <div
@@ -488,7 +540,7 @@ function Row({ row, x, width, turnStart, lit, selected, onSelect, onFold, onOpen
     case 'reply': {
       const { step } = row
       const error = step.isError === true
-      const took = stepDuration(step)
+      const took = ownDuration(step)
       return (
         <div
           className={`${base}${row.frame ? ` w-seq__row--framed w-seq__row--${row.frame.kind}${row.frame.last ? ' w-seq__row--frame-end' : ''}` : ''}`}
@@ -511,7 +563,7 @@ function Row({ row, x, width, turnStart, lit, selected, onSelect, onFold, onOpen
     }
     case 'repeat': {
       const first = row.steps[0]!
-      const took = row.steps.reduce((sum, each) => sum + (stepDuration(each) ?? 0), 0)
+      const took = row.steps.reduce((sum, each) => sum + (ownDuration(each) ?? 0), 0)
       return (
         <div className={base} style={{ height: ROW_HEIGHT }} data-testid="sequence-repeat" data-after={after}>
           {time}
@@ -555,12 +607,21 @@ function Row({ row, x, width, turnStart, lit, selected, onSelect, onFold, onOpen
           </span>
         </div>
       )
+    case 'quiet':
+      return (
+        <div className={base} style={{ height: ROW_HEIGHT }} data-after={after}>
+          {time}
+          <span className="w-seq__quiet" style={{ left: x(AGENT) }} data-testid="sequence-quiet" data-lane={AGENT}>
+            quiet {row.minutes} min
+          </span>
+        </div>
+      )
   }
 }
 
 /** The panel of a step: its tool, argument, start, length, the first line of its result or error, and «Show in Transcript». */
 function StepPanel({ step, lanes, turn, onClose, onShowInTranscript }: { step: Step; lanes: readonly Lane[]; turn: AgentTurnRead; onClose: () => void; onShowInTranscript: (toolUseId: string) => void }) {
-  const took = stepDuration(step)
+  const took = ownDuration(step)
   const by = lanes.find((lane) => lane.id === step.by)
   // A Subagent's step is no row of the Session's Transcript: the call that started the Subagent is.
   const shown = step.by === AGENT ? step.id : (turn.subagents.find((subagent) => `sub:${subagent.taskId}` === step.by)?.toolUseId ?? null)
@@ -589,6 +650,14 @@ function StepPanel({ step, lanes, turn, onClose, onShowInTranscript }: { step: S
         <dd className="w-mono" data-testid="sequence-panel-took">
           {took === null ? 'running' : formatDuration(took)}
         </dd>
+        {step.waited > 0 ? (
+          <>
+            <dt>Waited for you</dt>
+            <dd className="w-mono" data-testid="sequence-panel-waited">
+              {formatDuration(step.waited)}
+            </dd>
+          </>
+        ) : null}
         <dt>{step.isError === true ? 'Error' : 'Result'}</dt>
         <dd className={`w-mono${step.isError === true ? ' w-seq__error' : ''}`} data-testid="sequence-panel-result">
           {step.resultLine ?? '—'}

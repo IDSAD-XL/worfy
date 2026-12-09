@@ -10,16 +10,20 @@
 //   ended or the file ends: one that ended after the next message is marked so by the model (`afterTurnEnd`).
 // - Each Subagent of the turn gives its steps: the turns of its own transcript (`subagents/agent-<id>.jsonl`, or in a
 //   workflow run's folder), read whole.
+// - The journal of states of the Session (src/main/agent/session-states.ts, worfy-agent-turn ticket 02), in the folder
+//   main names, goes into the turn (turnJournalOf, ticket 07): its waits for the person apart from the calls they held,
+//   the numbers of each section, the start of a compaction. A Subagent's steps get none: the journal is the Session's.
 // - What a window gets of a call is its main argument and the first line of its result, cut (turnForWindow), not its
 //   input: the turn of a long Session is thousands of calls.
 //
 // Nothing here writes anywhere (ADR 0005). It loads no Electron module: the worker bundles it.
 import { dirname, join } from 'node:path'
-import { agentTurns, type AgentTurn } from '../../../shared/agent-turn/model'
+import { agentTurns, type AgentTurn, type TurnJournal, type TurnWait } from '../../../shared/agent-turn/model'
 import { turnEventsOf } from '../../../shared/agent-turn/transcript'
 import type { AgentEvent } from '../../../shared/agent/events'
 import type { AgentTurnAnswer, AgentTurnRead, TurnQuestion } from '../../../shared/ipc/claude-home'
 import { parseTranscriptLine, timedEvent, type TranscriptEntry } from '../../../shared/transcript/parse'
+import { readSessionStates } from '../../agent/session-states'
 import { readNewLines, type TailCursor } from '../../claude-home/tail'
 import { DISORDER_MS, startNear } from '../../flight-recorder/wave-prompts'
 import { listDir, statOf, type Tail } from '../../work-track/transcripts'
@@ -34,13 +38,52 @@ export const TURN_PROMPT_MAX = 2000
 
 /** What reads an old turn of a Claude Code Session: the transcript index's port in the app (appTurnIndex), or this thread. */
 export interface AgentTurnPort {
-  /** The turn `question` names of the Session whose transcript is at `path`. */
-  agentTurn(path: string, question: TurnQuestion): Promise<AgentTurnAnswer>
+  /**
+   * The turn `question` names of the Session whose transcript is at `path`; with `journal`, the folder of the journals
+   * of states (sessionStatesFolder), the Session's journal there goes into it.
+   */
+  agentTurn(path: string, question: TurnQuestion, journal?: string | null): Promise<AgentTurnAnswer>
 }
 
 export interface TurnReadOptions {
   /** The read of a file on from a cursor; readNewLines by default (a test counts what it reads). */
   tail?: Tail
+  /** The folder of the journals of states: the Session's journal there goes into the turn. None: the turn has no journal. */
+  journal?: string | null
+}
+
+/**
+ * What the journal of states of the Session whose transcript is at `path` tells its turns (worfy-agent-turn ticket 07):
+ * its waits for the person, each from its start to its end, the numbers of its `result`s and its `status` compacting;
+ * none when it has no lines — a Session from before the journal, or one worfy did not run. Read in this thread, as the
+ * turn is: the main thread parses none of it.
+ */
+export async function turnJournalOf(path: string, folder: string): Promise<TurnJournal | undefined> {
+  const lines = await readSessionStates(transcriptSessionId(path), folder).catch(() => [])
+  const first = lines[0]
+  if (first === undefined) return undefined
+  const waits: TurnWait[] = []
+  const open = new Map<string, TurnWait>()
+  const results: TurnJournal['results'][number][] = []
+  const compacting: number[] = []
+  for (const line of lines) {
+    if (line.kind === 'wait' && line.phase === 'start') {
+      const wait: TurnWait = { start: line.at, end: null, toolUseId: line.toolUseId }
+      waits.push(wait)
+      open.set(line.requestId, wait)
+    } else if (line.kind === 'wait') {
+      const wait = open.get(line.requestId)
+      if (wait !== undefined) wait.end = line.at
+      open.delete(line.requestId)
+    } else if (line.kind === 'result') {
+      const { usage } = line
+      const tokens = { input: usage.inputTokens, output: usage.outputTokens, cacheCreation: usage.cacheCreationInputTokens, cacheRead: usage.cacheReadInputTokens }
+      results.push({ at: line.at, durationMs: line.durationMs, numTurns: line.numTurns, tokens, costUsd: line.costUsd })
+    } else if (line.kind === 'status' && line.status === 'compacting') {
+      compacting.push(line.at)
+    }
+  }
+  return { since: first.at, waits, results, compacting }
 }
 
 /** No such turn, or no such Session. */
@@ -156,7 +199,8 @@ export async function readAgentTurn(path: string, question: TurnQuestion, option
   }
   const open = new Set(agentTurns(kept)[index]?.subagents.filter((subagent) => subagent.end === null).map((subagent) => subagent.taskId))
   const ends = next === null ? [] : await subagentEnds(path, cursor, tail, rest, open)
-  const turn = agentTurns([...kept, ...ends])[index]
+  const journal = options.journal === undefined || options.journal === null ? undefined : await turnJournalOf(path, options.journal)
+  const turn = agentTurns([...kept, ...ends], journal === undefined ? {} : { journal })[index]
   if (turn === undefined) return NO_TURN
   const subagents = await Promise.all(
     turn.subagents.map(async ({ taskId }) => {
@@ -215,4 +259,4 @@ async function subagentTurns(file: string, tail: Tail): Promise<AgentTurnRead[]>
 }
 
 /** The read in this thread: a test's. The app asks the transcript index's worker thread (src/main/ipc/claude-home.ts). */
-export const localTurnIndex: AgentTurnPort = { agentTurn: (path, question) => readAgentTurn(path, question) }
+export const localTurnIndex: AgentTurnPort = { agentTurn: (path, question, journal) => readAgentTurn(path, question, { journal }) }

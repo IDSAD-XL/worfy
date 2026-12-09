@@ -77,6 +77,96 @@
   font-size: var(--text-13);
 }
 
+/* «Where time went» above the diagram (worfy-agent-turn ticket 07): a bar of the parts of the turn's time and each
+   part's length and share. */
+.w-seq__time {
+  flex: none;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px var(--space-3);
+  padding: 6px var(--space-4);
+  border-bottom: 1px solid var(--border);
+  color: var(--text-secondary);
+}
+
+.w-seq__time-title {
+  font-weight: 600;
+  color: var(--text);
+}
+
+.w-seq__time-bar {
+  display: flex;
+  flex: 1 1 160px;
+  max-width: 320px;
+  height: 8px;
+  overflow: hidden;
+  border-radius: 4px;
+  background: var(--surface-raised);
+}
+
+.w-seq__time-part {
+  flex-basis: 0;
+  min-width: 2px;
+}
+
+.w-seq__time-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  white-space: nowrap;
+}
+
+.w-seq__time-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 2px;
+}
+
+.w-seq__time-part--tools {
+  background: var(--w-seq-tool);
+}
+
+.w-seq__time-part--model {
+  background: var(--span-agent);
+}
+
+.w-seq__time-part--subagents {
+  background: var(--w-seq-subagent);
+}
+
+.w-seq__time-part--wait {
+  background: var(--w-seq-wait);
+}
+
+.w-seq__time-part--compaction {
+  background: var(--context-messages);
+}
+
+/* A Session's turn from before the journal of states. */
+.w-seq__no-journal {
+  flex: none;
+  margin: 0;
+  padding: 4px var(--space-4);
+  border-bottom: 1px solid var(--border);
+  color: var(--text-muted);
+  font-size: var(--text-11);
+}
+
+/* The mark of a quiet stretch on the Agent's lifeline. */
+.w-seq__quiet {
+  position: absolute;
+  top: 5px;
+  transform: translateX(-50%);
+  padding: 0 6px;
+  border: 1px dashed var(--border-strong);
+  border-radius: 8px;
+  background: var(--surface);
+  color: var(--text-muted);
+  font-size: var(--text-11);
+  white-space: nowrap;
+}
+
 .w-seq__body {
   flex: 1;
   min-height: 0;
