@@ -6,6 +6,7 @@ import { useFileElsewhere } from '../machines/useFileElsewhere'
 import { revealedNote } from '../toast/revealed'
 import { remarkAutolinkEdges } from './autolink-edges'
 import { CodeBlock } from './CodeBlock'
+import { epicLinkOf, remarkEpicLinks } from './epic-links'
 import { remarkGithub, textOf, type GithubOptions } from './github'
 import { classifyLink, isWindowsPathLink, linkHost } from './links'
 import { SnippetMessageContext } from './snippet-run'
@@ -36,6 +37,9 @@ import './markdown.css'
 // With the opt-in prop `github` it reads a comment of a pull request as GitHub shows it (worfy-polish ticket 104):
 // `@login` mentions, `#123` references, a ```suggestion block as a suggested change, an image as a link to it, and
 // headings sized for a comment (github.ts, markdown.css `.w-md--github`). Without the prop nothing of that applies.
+//
+// With the opt-in prop `epicLinks`, in the Orchestrator's conversation, the name of an Epic of the Project and
+// `<epic>/<NN>` are links that open the Epic overview (worfy-epic-overview ticket 13, epic-links.ts).
 //
 // With the opt-in prop `story` a ```story block is the code of a Code story fragment, with line numbers and key
 // lines (StoryCode; the Story view, stories/StoryView.tsx, writes such blocks). The view may mark lines as selected
@@ -78,6 +82,17 @@ export interface MarkdownProps {
    * nothing. Without it a file link opens its path relative to `baseDir`, as before.
    */
   fileLink?: ((href: string) => string | null) | undefined
+  /**
+   * The names of the Project's Epics as links to their overview (epic-links.ts): `open` gets the Epic and the Ticket of
+   * `<epic>/<NN>` (null for a bare name). Off by default; the Orchestrator's conversation turns it on. Kept the same
+   * between renders by the caller, or the text is parsed again.
+   */
+  epicLinks?: EpicLinks | undefined
+}
+
+export interface EpicLinks {
+  epics: ReadonlySet<string>
+  open: (epic: string, ticket: number | null) => void
 }
 
 /** remark plugins: autolink-edges runs last, on the links remark-gfm made. */
@@ -299,20 +314,53 @@ function TaskCheckbox({ node, ...rest }: InputHTMLAttributes<HTMLInputElement> &
   return <input {...rest} aria-label={rest.type === 'checkbox' && name !== undefined && name !== '' ? name : rest['aria-label']} />
 }
 
-export function Markdown({ text, projectId, baseDir, breaks = false, github, story = false, storySelected, storyAside, showLinkHost = false, runId, rehypePlugins, fileLink }: MarkdownProps) {
+/** A link of epic-links.ts: opens the Epic overview in the window, never an address. */
+function EpicLink({ epic, ticket, className, children, open }: { epic: string; ticket: number | null; className: string | undefined; children: ReactNode; open: EpicLinks['open'] }) {
+  const title = ticket === null ? `Open the overview of ${epic}` : `Open Ticket ${String(ticket).padStart(2, '0')} in the overview of ${epic}`
+  return (
+    <a
+      href={`#${epic}`}
+      className={className}
+      title={title}
+      data-epic={epic}
+      data-epic-ticket={ticket ?? undefined}
+      onClick={(event) => {
+        event.preventDefault()
+        open(epic, ticket)
+      }}
+    >
+      {children}
+    </a>
+  )
+}
+
+export function Markdown({ text, projectId, baseDir, breaks = false, github, story = false, storySelected, storyAside, showLinkHost = false, runId, rehypePlugins, fileLink, epicLinks }: MarkdownProps) {
   const githubRepo = github === undefined ? undefined : github.repo
+  const epics = epicLinks?.epics
+  const openEpic = epicLinks?.open
   const storyLines = useMemo(() => ({ selected: storySelected, aside: storyAside }), [storySelected, storyAside])
   const plugins = useMemo<NonNullable<Options['remarkPlugins']>>(() => {
     const base = breaks ? PLUGINS_WITH_BREAKS : PLUGINS
-    return githubRepo === undefined ? base : [...base, [remarkGithub, { repo: githubRepo }]]
-  }, [breaks, githubRepo])
+    const withGithub: NonNullable<Options['remarkPlugins']> = githubRepo === undefined ? base : [...base, [remarkGithub, { repo: githubRepo }]]
+    return epics === undefined ? withGithub : [...withGithub, [remarkEpicLinks, { epics }]]
+  }, [breaks, githubRepo, epics])
   const components = useMemo<Components>(
     () => ({
-      a: ({ node, href, children, className }) => (
-        <Link href={href} projectId={projectId} baseDir={baseDir} className={className} text={textOf(node as HastChild | undefined)} showHost={showLinkHost} fileLink={fileLink}>
-          {children}
-        </Link>
-      ),
+      a: ({ node, href, children, className }) => {
+        const epic = openEpic === undefined ? null : epicLinkOf(node?.properties)
+        if (epic !== null && openEpic !== undefined) {
+          return (
+            <EpicLink epic={epic.epic} ticket={epic.ticket} className={className} open={openEpic}>
+              {children}
+            </EpicLink>
+          )
+        }
+        return (
+          <Link href={href} projectId={projectId} baseDir={baseDir} className={className} text={textOf(node as HastChild | undefined)} showHost={showLinkHost} fileLink={fileLink}>
+            {children}
+          </Link>
+        )
+      },
       li: ({ node, children, ...rest }) =>
         typeof rest.className === 'string' && rest.className.split(' ').includes('task-list-item') ? (
           <li {...rest}>
@@ -344,7 +392,7 @@ export function Markdown({ text, projectId, baseDir, breaks = false, github, sto
             },
           }),
     }),
-    [projectId, baseDir, githubRepo, story, showLinkHost, fileLink],
+    [projectId, baseDir, githubRepo, story, showLinkHost, fileLink, openEpic],
   )
   return (
     <div className={githubRepo === undefined ? 'w-md' : 'w-md w-md--github'}>

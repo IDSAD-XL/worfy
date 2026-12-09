@@ -446,6 +446,7 @@ export function SessionPanel({ projectId, projectName, nodeId, blocks, workSecti
         onFork={readOnly === null && !product && (vendor ?? UNNAMED_VENDOR) === UNNAMED_VENDOR ? fork : undefined}
         attachmentLines={(view?.vendor ?? savedVendor ?? UNNAMED_VENDOR) !== UNNAMED_VENDOR}
         masking={masking}
+        epicLinks={orchestratorNode || orchestrator !== undefined}
       />
       </div>
       </SnippetRuns>
