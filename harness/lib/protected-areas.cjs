@@ -21,8 +21,8 @@
 //                                   for the Sessions it starts when WORFY_DATA_DIR moved it, and both default folders
 //                                   of the platform, worfy and worfy-dev), the Harness home, and the folders of the
 //                                   Vendor accounts as claude-home and codex-home: CLAUDE_CONFIG_DIR and CODEX_HOME of
-//                                   the Session, and each folder <data folder>/vendor-accounts.json names (worfy-accounts
-//                                   ticket 10), so their memory and plans stay open as in ~/.claude
+//                                   the Session, and each folder <data folder>/vendor-accounts.json names, so
+//                                   their memory and plans stay open as in ~/.claude
 //   withRealPaths(areas, realOf, platform)
 //                                   the areas and, after them, each area by its real path when that differs
 //                                   (realOf: the guard's own reading of links), as roots.ts keeps realHard: a
@@ -119,7 +119,7 @@ function protectedAreas({ env = process.env, platform = process.platform, homedi
     const data = dataFolders(env, platform, hs, appData)
     for (const d of data) add("worfy-data", d)
     if (harnessHome) add("harness-home", harnessHome)
-    // The folders of the Vendor accounts (worfy-accounts ticket 10): the Session's own CLAUDE_CONFIG_DIR and CODEX_HOME,
+    // The folders of the Vendor accounts: the Session's own CLAUDE_CONFIG_DIR and CODEX_HOME,
     // and the folder of each account worfy's list in a data folder names, as ~/.claude and ~/.codex.
     if (env.CLAUDE_CONFIG_DIR) add("claude-home", env.CLAUDE_CONFIG_DIR)
     if (env.CODEX_HOME) add("codex-home", env.CODEX_HOME)
@@ -127,7 +127,7 @@ function protectedAreas({ env = process.env, platform = process.platform, homedi
     return areas
 }
 
-// The folder of each Vendor account <data>/vendor-accounts.json names (src/main/vendors/accounts-store.ts), with its
+// The folder of each Vendor account <data>/vendor-accounts.json names (written by worfy), with its
 // Vendor; none when the file is not there or does not read. The first account of a Vendor has no folder of its own.
 function accountFolders(dataFolder) {
     let parsed

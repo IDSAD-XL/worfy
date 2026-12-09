@@ -103,7 +103,7 @@ if [ -z "$WINDOWS" ]; then
     E=()
 fi
 
-# --- the folders of the Vendor accounts (worfy-accounts ticket 10) ----------------------------------------------------
+# --- the folders of the Vendor accounts ---------------------------------------------------------------------------
 # worfy's list of accounts (<data>/vendor-accounts.json) names the folder of each account added to Claude Code or Codex:
 # closed as ~/.claude and ~/.codex are, with the same memory and plans of Claude Code open. CLAUDE_CONFIG_DIR and
 # CODEX_HOME of the Session count as well. The list is in a data folder of its own, so the other checks keep theirs.

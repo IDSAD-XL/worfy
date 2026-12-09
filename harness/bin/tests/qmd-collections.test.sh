@@ -176,7 +176,7 @@ collect x; rc=$?
     && ok "foreign collection: exit $rc, index.yml and the profile unchanged" || bad "foreign: rc=$rc out=[$(cat "$C/out")]"
 clean_repos && ok "foreign: the project's repository is untouched" || bad "foreign: git status dirty"
 
-# --- another Vendor account: <project>-memory follows its folder (worfy-accounts ticket 10) -----
+# --- another Vendor account: <project>-memory follows its folder ------------------------------
 # After a Project moves to another Claude account its Sessions run with that account's CLAUDE_CONFIG_DIR: the memory
 # collection is moved to the memory folder there, exit 0, rather than refused as someone else's. Only its path changes.
 setup account x "$FULL"
