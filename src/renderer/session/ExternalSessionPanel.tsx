@@ -25,6 +25,9 @@ import { SnippetRuns } from './SnippetTerminal'
 import { Transcript } from './Transcript'
 import { VendorBadge } from './VendorBadge'
 import { HideToolsButton } from './HideToolsButton'
+import { useSessionMode } from '../agent-turn/session-mode'
+import { SequenceView } from '../agent-turn/SequenceView'
+import { ViewSwitch } from '../agent-turn/ViewSwitch'
 import { SessionFind } from './SessionFind'
 import { useTranscriptFind } from './transcript-find'
 import { hideToolsKey, useToolsHidden } from './transcript-view'
@@ -167,6 +170,8 @@ export function ExternalSessionPanel({ projectId, nodeId, sessionId, agentId, bl
   const desktop = session ? session.entrypoint === 'claude-desktop' : data?.source === 'desktop'
   const cwd = session?.cwd ?? data?.cwd ?? history.find((each) => each.sessionId === sessionId)?.cwd
   const line = readOnlyLine({ subagent: agentId !== undefined, worfy: own === undefined ? null : { running: ownRuns }, desktop })
+  // Transcript | Sequence (worfy-agent-turn ticket 05).
+  const modes = useSessionMode()
 
   /** Its live view, while this read-only one is still what the Session view shows: a user who went elsewhere stays there. */
   const openLive = (liveNodeId: string) => {
@@ -195,6 +200,7 @@ export function ExternalSessionPanel({ projectId, nodeId, sessionId, agentId, bl
   let empty: string | null = null
   if (transcript.error !== undefined) empty = `The transcript could not be read: ${transcript.error}`
   else if (transcript.loaded && !transcript.found) empty = agentId === undefined ? 'No transcript of this Session yet' : 'No transcript of this Subagent yet'
+  const sequence = empty === null && modes.mode === 'sequence'
   const backName = parentAgentId === null ? sessionTitle : `Subagent ${parent?.name ?? subagentTypeLabel(parent?.subagentType ?? null) ?? parentAgentId}`
   const source =
     agentId !== undefined
@@ -240,17 +246,31 @@ export function ExternalSessionPanel({ projectId, nodeId, sessionId, agentId, bl
           ) : null}
         </span>
         <span className="w-session__spacer" />
-        <HideToolsButton hidden={hideTools} onChange={setHideTools} />
+        {/* Transcript | Sequence; «Hide tools» only over the Transcript (worfy-agent-turn ticket 05). */}
+        {empty === null ? <ViewSwitch mode={modes.mode} onChange={modes.setMode} /> : null}
+        {sequence ? null : <HideToolsButton hidden={hideTools} onChange={setHideTools} />}
       </header>
       <div className="w-session__body">
         <section className="w-session__main" aria-label="Session">
-          {empty === null ? <SessionFind find={find} /> : null}
+          {empty === null && !sequence ? <SessionFind find={find} /> : null}
+          {/* A Subagent's turn is built from the events read here; a Session's is read from its files (SequenceView.tsx). */}
+          {empty === null && sequence ? (
+            <SequenceView
+              events={transcript.events}
+              earlier={earlierControl(transcript, root, sessionId, agentId)}
+              session={agentId !== undefined || root === undefined ? null : { projectRoot: root, sessionId, codex: vendor === 'codex' }}
+              awaitsFile={agentId === undefined && root === undefined}
+              {...(vendor !== undefined && isVendorId(vendor) ? { vendor } : {})}
+              onShowInTranscript={modes.showInTranscript}
+            />
+          ) : null}
           {empty !== null ? (
             <div className="w-session__empty" data-testid="session-transcript-missing">
               {empty}
             </div>
           ) : (
             <SnippetRuns projectId={projectId} sessionId={agentId === undefined ? sessionId : null}>
+              <div className="w-session__transcript-slot" hidden={sequence}>
               <Transcript
                 events={transcript.events}
                 firstIndex={transcript.first}
@@ -264,7 +284,10 @@ export function ExternalSessionPanel({ projectId, nodeId, sessionId, agentId, bl
                 onFork={forks ? fork : undefined}
                 attachmentLines={(ownData?.vendor ?? vendor ?? UNNAMED_VENDOR) !== UNNAMED_VENDOR}
                 masking={masking}
+                jump={modes.jump}
+                onJump={modes.onJump}
               />
+              </div>
             </SnippetRuns>
           )}
           <div className="w-composer" style={styles.composer}>

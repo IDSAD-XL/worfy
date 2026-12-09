@@ -1,0 +1,512 @@
+// The Sequence view of a turn (worfy-agent-turn ticket 05): one turn of a Session — from a message of the person to
+// their next one — as a sequence diagram (sequence.ts), with the choice of the turn above it and the panel of a step
+// beside it. The Session view and a Subagent's window show it in place of the Transcript (ViewSwitch.tsx).
+//
+// - The turns to pick from are the person's messages among the events the Transcript beside it holds, by the model's
+//   rule (src/shared/agent-turn/model.ts): `‹ Prompt 5 of 6 · 3 turns ›`, the last at first. While the Transcript has
+//   events before them it has not read, the count says «of the last 6» and ‹ on the first reads them.
+// - A Session's turn is the finished model `claudeHome.agentTurn` answers from its files (turn-store.ts): this window
+//   parses no file and builds no model of it. A Subagent's window builds the model of its own turn from the events it
+//   already read (`session` null): a Subagent's transcript is no Session the channel names.
+// - Its text is the text of those events: what the Transcript shows, Masking's placeholders included.
+// - Only the rows near the visible part are drawn, MAX_DRAWN at most (row-window.ts, shared with the Transcript); each
+//   kind of row has a fixed height, so none is measured.
+import { useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react'
+import { agentTurns } from '../../shared/agent-turn/model'
+import type { AgentEvent } from '../../shared/agent/events'
+import type { AgentTurnRead } from '../../shared/ipc/claude-home'
+import type { VendorId } from '../../shared/vendors/vendor'
+import { DRAW_ALL_UP_TO, rowWindow, spanOf } from '../session/row-window'
+import { formatDuration } from '../session/format'
+import type { EarlierControl } from '../session/Transcript'
+import { AGENT, argumentParts, sequenceOf, stepDuration, YOU, type Lane, type SequenceRow, type Step, type SubagentSteps } from './sequence'
+import { useAgentTurn, type TurnKey } from './turn-store'
+import './sequence.css'
+
+/** The width of a lane, px, and of the column of times left of them. */
+const LANE_WIDTH = 140
+const GUTTER = 52
+/** The height of a row, px, and of a section's header. */
+const ROW_HEIGHT = 26
+const SECTION_HEIGHT = 30
+
+export interface SequenceViewProps {
+  /** The events the Transcript beside it shows: the turns to pick from are their person's messages. */
+  events: readonly AgentEvent[]
+  /** The Transcript has events before these it has not read: «Load earlier» of the Transcript. */
+  earlier?: EarlierControl | undefined
+  /** Where a turn is read: the Session's files, through `claudeHome.agentTurn`; null — from `events` (a Subagent's window). */
+  session: Omit<TurnKey, 'at'> | null
+  /** A Session whose turns are read from its files has none yet (no Project folder, no id of its Vendor yet). */
+  awaitsFile?: boolean | undefined
+  /** The Session's Vendor, for the model of `events`. */
+  vendor?: VendorId | undefined
+  /** «Show in Transcript» of a step: the call to bring into view there. */
+  onShowInTranscript: (toolUseId: string) => void
+}
+
+const rowHeight = (row: SequenceRow): number => (row.kind === 'section' ? SECTION_HEIGHT : ROW_HEIGHT)
+const laneX = (index: number): number => GUTTER + index * LANE_WIDTH + LANE_WIDTH / 2
+const two = (value: number): string => String(value).padStart(2, '0')
+const clock = (at: number): string => {
+  const when = new Date(at)
+  return `${two(when.getHours())}:${two(when.getMinutes())}:${two(when.getSeconds())}`
+}
+/** Since the turn's start, as the column of times shows it: `0:42`, `12:05`. */
+const since = (at: number, start: number): string => {
+  const seconds = Math.max(0, Math.round((at - start) / 1000))
+  return `${Math.floor(seconds / 60)}:${two(seconds % 60)}`
+}
+const plural = (count: number, word: string): string => `${count} ${word}${count === 1 ? '' : 's'}`
+
+export function SequenceView({ events, earlier, session, awaitsFile = false, vendor, onShowInTranscript }: SequenceViewProps) {
+  const turns = useMemo(() => agentTurns(events, vendor === undefined ? {} : { vendor }), [events, vendor])
+  const prompts = useMemo(() => turns.filter((turn) => turn.prompt !== null && turn.start !== null), [turns])
+  // The turn picked by its start — or, with `before`, the one before it, once «Load earlier» brought it; null: the
+  // last one, which a new message moves on.
+  const [picked, setPicked] = useState<{ at: number; before: boolean } | null>(null)
+  const pickedIndex = picked === null ? -1 : prompts.findIndex((turn) => turn.start === picked.at)
+  const index = pickedIndex === -1 ? prompts.length - 1 : picked?.before === true && pickedIndex > 0 ? pickedIndex - 1 : pickedIndex
+  const chosen = prompts[index]
+  const at = chosen?.start ?? null
+  const read = useAgentTurn(session === null || at === null ? null : { ...session, at })
+
+  if (chosen === undefined) {
+    // The person's last message may lie before the part of the transcript the Transcript read: «Load earlier» reads more.
+    return (
+      <div className="w-seq" data-testid="sequence-view">
+        {earlier === undefined ? null : (
+          <div className="w-seq__bar">
+            <div className="w-seq__picker">
+              <button type="button" className="w-seq__step w-seq__step--wide" data-testid="sequence-load-earlier" title="Read the earlier part of the transcript" disabled={earlier.loading} onClick={() => earlier.load()}>
+                ‹ Load earlier
+              </button>
+            </div>
+          </div>
+        )}
+        <Empty>{earlier === undefined ? 'No message of yours in this Session yet' : 'No message of yours in the part of the transcript read yet'}</Empty>
+      </div>
+    )
+  }
+
+  let turn: AgentTurnRead | null = null
+  let subagents: SubagentSteps[] = []
+  let next: number | null = prompts[index + 1]?.start ?? null
+  let state: ReactNode = null
+  if (awaitsFile) state = <Empty>The Session has no transcript yet: its turns are read from there</Empty>
+  else if (session === null) turn = chosen
+  else if (read.status === 'loading') state = <Empty>Reading the turn…</Empty>
+  else if (read.status === 'failed') state = <Empty>The turn could not be read: {read.error}</Empty>
+  else if (!read.answer.found || read.answer.turn === null) state = <Empty>This turn is not in the Session’s transcript yet</Empty>
+  else {
+    turn = read.answer.turn
+    subagents = read.answer.subagents
+    next = read.answer.next
+  }
+
+  const more = earlier !== undefined
+  const go = (to: number) => {
+    const turnAt = prompts[to]?.start
+    if (turnAt !== null && turnAt !== undefined) setPicked(to === prompts.length - 1 ? null : { at: turnAt, before: false })
+  }
+  const previous = () => {
+    if (index > 0) return go(index - 1)
+    if (earlier === undefined || earlier.loading || chosen.start === null) return
+    setPicked({ at: chosen.start, before: true })
+    earlier.load()
+  }
+  const sections = turn?.sections.length ?? null
+  const label = `Prompt ${index + 1} of ${more ? 'the last ' : ''}${prompts.length}${sections === null ? '' : ` · ${plural(sections, 'turn')}`}`
+
+  return (
+    <div className="w-seq" data-testid="sequence-view">
+      <div className="w-seq__bar">
+        <div className="w-seq__picker">
+          <button type="button" className="w-seq__step" aria-label="Previous prompt" title={index === 0 && more ? 'Read the earlier part of the transcript' : 'Previous prompt'} disabled={index === 0 && (!more || earlier.loading)} onClick={previous}>
+            ‹
+          </button>
+          <span className="w-seq__picked" data-testid="sequence-picker-label">
+            {label}
+          </span>
+          <button type="button" className="w-seq__step" aria-label="Next prompt" title="Next prompt" disabled={index >= prompts.length - 1} onClick={() => go(index + 1)}>
+            ›
+          </button>
+        </div>
+        <span className="w-seq__prompt" title={chosen.prompt ?? undefined}>
+          {chosen.prompt}
+        </span>
+      </div>
+      {turn === null ? state : <Diagram key={`${chosen.start}`} turn={turn} subagents={subagents} next={next} onShowInTranscript={onShowInTranscript} />}
+    </div>
+  )
+}
+
+function Empty({ children }: { children: ReactNode }) {
+  return (
+    <div className="w-seq__empty" data-testid="sequence-empty">
+      {children}
+    </div>
+  )
+}
+
+interface DiagramProps {
+  turn: AgentTurnRead
+  subagents: readonly SubagentSteps[]
+  next: number | null
+  onShowInTranscript: (toolUseId: string) => void
+}
+
+function Diagram({ turn, subagents, next, onShowInTranscript }: DiagramProps) {
+  const [folded, setFolded] = useState<ReadonlySet<number>>(new Set())
+  const [opened, setOpened] = useState<ReadonlySet<string>>(new Set())
+  const [selected, setSelected] = useState<string | null>(null)
+  const layout = useMemo(() => sequenceOf(turn, subagents, { next, folded, opened }), [turn, subagents, next, folded, opened])
+  const { lanes, rows } = layout
+  const sizes = useMemo(() => rows.map(rowHeight), [rows])
+  const tops = useMemo(() => {
+    const at: number[] = [0]
+    for (const size of sizes) at.push(at[at.length - 1]! + size)
+    return at
+  }, [sizes])
+  const total = tops[tops.length - 1] ?? 0
+  const width = GUTTER + lanes.length * LANE_WIDTH
+  const laneIndex = useMemo(() => new Map(lanes.map((lane, at) => [lane.id, at])), [lanes])
+  const x = (lane: string): number => laneX(laneIndex.get(lane) ?? 0)
+
+  // The rows to draw for where the reader is (row-window.ts).
+  const scroller = useRef<HTMLDivElement>(null)
+  const [view, setView] = useState({ top: 0, height: 0 })
+  const onScroll = () => {
+    const element = scroller.current
+    if (element !== null) setView({ top: element.scrollTop, height: element.clientHeight })
+  }
+  let start = 0
+  let end = rows.length
+  if (rows.length > DRAW_ALL_UP_TO) {
+    let at = 0
+    while (at + 1 < rows.length && tops[at + 1]! <= view.top) at += 1
+    ;({ start, end } = rowWindow(sizes, 0, at, tops[at]! - view.top, view.height || window.innerHeight))
+  }
+
+  const step = selected === null ? undefined : layout.steps.get(selected)
+  const turnStart = turn.start ?? 0
+  const toggle = <T,>(set: ReadonlySet<T>, value: T): Set<T> => {
+    const changed = new Set(set)
+    if (changed.has(value)) changed.delete(value)
+    else changed.add(value)
+    return changed
+  }
+
+  return (
+    <div className="w-seq__body">
+      <div className="w-seq__scroll" ref={scroller} onScroll={onScroll} data-testid="sequence-scroll">
+        <div className="w-seq__lanes" style={{ width }}>
+          {lanes.map((lane, at) => (
+            <span key={lane.id} className={`w-seq__lane w-seq__lane--${lane.kind}`} style={{ left: laneX(at) }} title={lane.label} data-testid="sequence-lane" data-lane={lane.id}>
+              {lane.label}
+            </span>
+          ))}
+        </div>
+        <div className="w-seq__diagram" style={{ width, height: total }}>
+          <Lifelines lanes={lanes} rows={rows} tops={tops} total={total} />
+          <div style={{ height: spanOf(sizes, 0, 0, start) }} data-testid="sequence-space-before" />
+          {rows.slice(start, end).map((row) => (
+            <Row
+              key={row.key}
+              row={row}
+              x={x}
+              width={width}
+              turnStart={turnStart}
+              selected={selected}
+              onSelect={(id) => setSelected(id)}
+              onFold={(section) => setFolded((set) => toggle(set, section))}
+              onOpen={(fold) => setOpened((set) => toggle(set, fold))}
+            />
+          ))}
+          <div style={{ height: end >= rows.length ? 0 : total - tops[end]! }} data-testid="sequence-space-after" />
+        </div>
+      </div>
+      {step === undefined ? null : <StepPanel step={step} lanes={lanes} turn={turn} onClose={() => setSelected(null)} onShowInTranscript={onShowInTranscript} />}
+    </div>
+  )
+}
+
+/** The lifelines: You, the Agent and each tool through the whole turn; a Subagent's from its start to its end, dashed after the person's next message. */
+function Lifelines({ lanes, rows, tops, total }: { lanes: readonly Lane[]; rows: readonly SequenceRow[]; tops: readonly number[]; total: number }) {
+  /** The top of the first row at or after `at`; the end without one. */
+  const yOf = (at: number | null, fallback: number): number => {
+    if (at === null) return fallback
+    const row = rows.findIndex((each) => each.kind !== 'section' && each.at !== null && each.at >= at)
+    return row === -1 ? total : tops[row]!
+  }
+  const afterRow = rows.findIndex((row) => row.after)
+  const afterY = afterRow === -1 ? total : tops[afterRow]!
+  return (
+    <>
+      {lanes.map((lane, at) => {
+        const left = laneX(at)
+        if (lane.kind !== 'subagent') return <span key={lane.id} className={`w-seq__life w-seq__life--${lane.kind}`} style={{ left, top: 0, height: total }} />
+        const from = yOf(lane.start, 0)
+        const to = lane.end === null ? total : Math.min(total, yOf(lane.end, total) + ROW_HEIGHT)
+        const solidTo = Math.max(from, Math.min(to, afterY))
+        return (
+          <span key={lane.id}>
+            <span className="w-seq__life w-seq__life--subagent" style={{ left, top: from, height: solidTo - from }} data-testid="sequence-lifeline" data-lane={lane.id} />
+            {to > solidTo ? <span className="w-seq__life w-seq__life--subagent w-seq__life--after" style={{ left, top: solidTo, height: to - solidTo }} /> : null}
+          </span>
+        )
+      })}
+    </>
+  )
+}
+
+interface RowProps {
+  row: SequenceRow
+  x: (lane: string) => number
+  width: number
+  turnStart: number
+  selected: string | null
+  onSelect: (id: string) => void
+  onFold: (section: number) => void
+  onOpen: (fold: string) => void
+}
+
+/** An arrow between two lanes, its head at `to`. */
+function Arrow({ from, to, dashed, tone }: { from: number; to: number; dashed: boolean; tone: string }) {
+  const left = Math.min(from, to)
+  const style: CSSProperties = { left, width: Math.max(Math.abs(to - from), 1) }
+  return <span className={`w-seq__arrow w-seq__arrow--${tone}${dashed ? ' w-seq__arrow--dashed' : ''}${to < from ? ' w-seq__arrow--back' : ''}`} style={style} aria-hidden="true" />
+}
+
+function Argument({ step }: { step: Pick<Step, 'name' | 'argument'> }) {
+  const parts = argumentParts(step.name, step.argument)
+  return (
+    <span className="w-seq__arg w-mono" data-testid="sequence-arg" title={step.argument}>
+      {parts.kind === 'file' ? (
+        <>
+          <span className="w-seq__dir" data-testid="sequence-arg-dir">
+            {parts.dir}
+          </span>
+          <b data-testid="sequence-arg-name">{parts.name}</b>
+        </>
+      ) : parts.kind === 'command' ? (
+        <>
+          {parts.before}
+          <b data-testid="sequence-arg-program">{parts.program}</b>
+          <span className="w-seq__rest">{parts.rest}</span>
+        </>
+      ) : (
+        <span className="w-seq__rest">{parts.text}</span>
+      )}
+    </span>
+  )
+}
+
+function Chip({ step }: { step: Step }) {
+  const kind = step.to.startsWith('sub:') ? 'subagent' : step.isError === true ? 'error' : 'tool'
+  return (
+    <span className={`w-seq__chip w-seq__chip--${kind}`} data-testid="sequence-chip" data-error={step.isError === true ? 'true' : undefined}>
+      {step.name}
+    </span>
+  )
+}
+
+function Row({ row, x, width, turnStart, selected, onSelect, onFold, onOpen }: RowProps) {
+  const time = row.at === null || row.kind === 'section' ? null : (
+    <span className="w-seq__time w-mono" title={clock(row.at)}>
+      {since(row.at, turnStart)}
+    </span>
+  )
+  const base = `w-seq__row${row.after ? ' w-seq__row--after' : ''}`
+  const after = row.after ? 'true' : undefined
+  const labelAt = (from: number, to: number): CSSProperties => ({ left: Math.min(from, to) + 8, maxWidth: Math.max(160, width - Math.min(from, to) - 16) })
+
+  switch (row.kind) {
+    case 'section':
+      return (
+        <div className={`${base} w-seq__row--section`} style={{ height: SECTION_HEIGHT }} data-testid="sequence-section" data-after={after}>
+          <button type="button" className="w-seq__section" aria-expanded={!row.folded} onClick={() => onFold(row.section)}>
+            <span className="w-seq__caret" aria-hidden="true">
+              {row.folded ? '▸' : '▾'}
+            </span>
+            <b>{row.label}</b>
+            {row.after ? <span className="w-seq__mark">after your next message</span> : null}
+            <span className="w-seq__muted">{row.durationMs === null ? '' : formatDuration(row.durationMs)}</span>
+            <span className="w-seq__muted">{plural(row.steps, 'step')}</span>
+          </button>
+        </div>
+      )
+    case 'next':
+      return (
+        <div className={`${base} w-seq__row--next`} style={{ height: ROW_HEIGHT }} data-testid="sequence-next" data-after="true">
+          {time}
+          <span className="w-seq__next-line" />
+          <span className="w-seq__next-label" style={{ left: x(YOU) - 12 }}>
+            Your next message — what follows came after it
+          </span>
+        </div>
+      )
+    case 'prompt':
+      return (
+        <div className={base} style={{ height: ROW_HEIGHT }} data-testid="sequence-prompt">
+          {time}
+          <Arrow from={x(YOU)} to={x(AGENT)} dashed={false} tone="you" />
+          <span className="w-seq__note" style={labelAt(x(YOU), x(AGENT))} title={row.text}>
+            {row.text.split(/\r?\n/, 1)[0]}
+          </span>
+        </div>
+      )
+    case 'frame':
+      return (
+        <div className={`${base} w-seq__row--frame`} style={{ height: ROW_HEIGHT }} data-frame={row.frame}>
+          <span className={`w-seq__frame-tab w-seq__frame-tab--${row.frame}`} style={{ left: x(AGENT) - 24 }} data-testid="sequence-frame">
+            {row.frame} ×{row.count}
+          </span>
+        </div>
+      )
+    case 'call': {
+      const { step } = row
+      const took = stepDuration(step)
+      const answer = row.compact && took !== null ? `✓ ${formatDuration(took)}` : step.end === null ? 'running' : null
+      return (
+        <div
+          className={`${base}${row.frame ? ` w-seq__row--framed w-seq__row--${row.frame.kind}${row.frame.last ? ' w-seq__row--frame-end' : ''}` : ''}`}
+          style={{ height: ROW_HEIGHT, ...(row.frame ? ({ '--w-seq-frame-left': `${x(AGENT) - 24}px` } as CSSProperties) : {}) }}
+          data-testid={`sequence-row-${step.id}`}
+          data-step={step.id}
+          data-by={step.by}
+          data-to={step.to}
+          data-frame={row.frame?.kind}
+          data-after={after}
+        >
+          {time}
+          <Arrow from={x(step.by)} to={x(step.to)} dashed={false} tone={step.to.startsWith('sub:') ? 'subagent' : 'tool'} />
+          <button type="button" className={`w-seq__label${selected === step.id ? ' w-seq__label--selected' : ''}`} style={labelAt(x(step.by), x(step.to))} onClick={() => onSelect(step.id)}>
+            <Chip step={step} />
+            <Argument step={step} />
+            {answer === null ? null : (
+              <span className={`w-seq__answer${step.end === null ? ' w-seq__answer--running' : ''}`} data-testid="sequence-answer">
+                {answer}
+              </span>
+            )}
+          </button>
+        </div>
+      )
+    }
+    case 'reply': {
+      const { step } = row
+      const error = step.isError === true
+      const took = stepDuration(step)
+      return (
+        <div
+          className={`${base}${row.frame ? ` w-seq__row--framed w-seq__row--${row.frame.kind}${row.frame.last ? ' w-seq__row--frame-end' : ''}` : ''}`}
+          style={{ height: ROW_HEIGHT, ...(row.frame ? ({ '--w-seq-frame-left': `${x(AGENT) - 24}px` } as CSSProperties) : {}) }}
+          data-testid={`sequence-reply-${step.id}`}
+          data-reason={error ? 'error' : 'long'}
+          data-after={after}
+        >
+          {time}
+          <Arrow from={x(step.to)} to={x(step.by)} dashed tone={error ? 'error' : 'tool'} />
+          <button type="button" className={`w-seq__label w-seq__label--reply${selected === step.id ? ' w-seq__label--selected' : ''}`} style={labelAt(x(step.by), x(step.to))} onClick={() => onSelect(step.id)}>
+            {error ? (
+              <span className="w-seq__error">✗ {step.resultLine ?? 'error'}</span>
+            ) : (
+              <span className="w-seq__answer w-seq__answer--long">✓ {took === null ? '' : formatDuration(took)}</span>
+            )}
+          </button>
+        </div>
+      )
+    }
+    case 'repeat': {
+      const first = row.steps[0]!
+      const took = row.steps.reduce((sum, each) => sum + (stepDuration(each) ?? 0), 0)
+      return (
+        <div className={base} style={{ height: ROW_HEIGHT }} data-testid="sequence-repeat" data-after={after}>
+          {time}
+          <Arrow from={x(first.by)} to={x(first.to)} dashed={false} tone="tool" />
+          <button type="button" className="w-seq__label" style={labelAt(x(first.by), x(first.to))} title={`${row.steps.length} calls of ${first.name} in a row; click to show each`} onClick={() => onOpen(row.fold)}>
+            <span className="w-seq__chip w-seq__chip--tool">
+              {first.name} ×{row.steps.length}
+            </span>
+            <span className="w-seq__answer">✓ {formatDuration(took)}</span>
+          </button>
+        </div>
+      )
+    }
+    case 'report':
+      return (
+        <div className={base} style={{ height: ROW_HEIGHT }} data-testid="sequence-report" data-after={after}>
+          {time}
+          <Arrow from={x(row.from)} to={x(AGENT)} dashed tone="subagent" />
+          <span className="w-seq__note w-seq__note--report" style={labelAt(x(AGENT), x(row.from))}>
+            {row.label}
+            {row.after ? <span className="w-seq__mark">after your next message</span> : null}
+          </span>
+        </div>
+      )
+    case 'wait':
+      return (
+        <div className={base} style={{ height: ROW_HEIGHT }} data-testid="sequence-wait" data-after={after}>
+          {time}
+          <Arrow from={x(AGENT)} to={x(YOU)} dashed tone="wait" />
+          <span className="w-seq__note w-seq__note--wait" style={labelAt(x(YOU), x(AGENT))}>
+            waiting for you{row.end === null ? '' : ` · ${formatDuration(row.end - row.start)}`}
+          </span>
+        </div>
+      )
+    case 'compaction':
+      return (
+        <div className={`${base} w-seq__row--compaction`} style={{ height: ROW_HEIGHT }} data-testid="sequence-compaction" data-after={after}>
+          {time}
+          <span className="w-seq__band" style={{ left: GUTTER, width: width - GUTTER }}>
+            Context compacted{row.start !== null && row.end !== null && row.end > row.start ? ` · ${formatDuration(row.end - row.start)}` : ''}
+          </span>
+        </div>
+      )
+  }
+}
+
+/** The panel of a step: its tool, argument, start, length, the first line of its result or error, and «Show in Transcript». */
+function StepPanel({ step, lanes, turn, onClose, onShowInTranscript }: { step: Step; lanes: readonly Lane[]; turn: AgentTurnRead; onClose: () => void; onShowInTranscript: (toolUseId: string) => void }) {
+  const took = stepDuration(step)
+  const by = lanes.find((lane) => lane.id === step.by)
+  // A Subagent's step is no row of the Session's Transcript: the call that started the Subagent is.
+  const shown = step.by === AGENT ? step.id : (turn.subagents.find((subagent) => `sub:${subagent.taskId}` === step.by)?.toolUseId ?? null)
+  return (
+    <aside className="w-seq__panel" aria-label="Step" data-testid="sequence-panel">
+      <div className="w-seq__panel-head">
+        <span className={`w-seq__chip w-seq__chip--${step.isError === true ? 'error' : 'tool'}`} data-testid="sequence-panel-tool">
+          {step.name}
+        </span>
+        {by !== undefined && by.id !== AGENT ? <span className="w-seq__muted">by {by.label}</span> : null}
+        <span className="w-seq__spacer" />
+        <button type="button" className="w-seq__close" aria-label="Close" title="Close" onClick={onClose}>
+          ×
+        </button>
+      </div>
+      <dl className="w-seq__facts">
+        <dt>Argument</dt>
+        <dd className="w-mono" data-testid="sequence-panel-argument">
+          {step.argument}
+        </dd>
+        <dt>Started</dt>
+        <dd className="w-mono" data-testid="sequence-panel-start">
+          {step.start === null ? '—' : clock(step.start)}
+        </dd>
+        <dt>Took</dt>
+        <dd className="w-mono" data-testid="sequence-panel-took">
+          {took === null ? 'running' : formatDuration(took)}
+        </dd>
+        <dt>{step.isError === true ? 'Error' : 'Result'}</dt>
+        <dd className={`w-mono${step.isError === true ? ' w-seq__error' : ''}`} data-testid="sequence-panel-result">
+          {step.resultLine ?? '—'}
+        </dd>
+      </dl>
+      {shown === null ? null : (
+        <button type="button" className="w-session__button" onClick={() => onShowInTranscript(shown)}>
+          Show in Transcript
+        </button>
+      )}
+    </aside>
+  )
+}

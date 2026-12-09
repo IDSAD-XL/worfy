@@ -27,6 +27,23 @@ the file: after a restart of worfy, or when Autopilot starts the Orchestrator ag
 **Hide tools.** A button in the header folds tool calls into one "N tools" line. A failed call and a call that starts a Subagent
 stay visible. The choice is per Session, in the window's local storage, and follows the Session to its new id.
 
+**Sequence.** A switch `Transcript | Sequence` in the header of the Session view and of a read-only view, a Subagent's
+too, shows one turn as a sequence diagram in place of the log; Hide tools is hidden while it does. In the default window the
+switch shows its icons, and its names only in a wider header. A turn runs from a message of the person to their next one.
+`‹ Prompt 5 of 6 · 3 turns ›` picks it, the last one first, from the messages the Transcript holds; while the Transcript has
+an earlier part not read yet, it says "of the last 6", and ‹ on the first reads that part. Inside, a section per turn of
+Claude Code, `Turn 1 · you` or `Turn 2 · report from Explore`, folds to its header with its length and number of steps.
+Lifelines: You, Agent, each Subagent of the turn and each tool called. A call is a solid arrow with the tool's name as a
+coloured chip and its argument in monospace: a file's name bold and its folder dim, a command's program bold. A short
+answer that went well stays on the call's line (`✓ 0.4 s`); an error and a call of 10 s or more answer with a dashed
+arrow of their own. Calls whose times overlap stand in a frame `parallel ×N`, a failed call and its repeats in `retry ×N`,
+and three or more calls of one tool in a row fold into one line (`Read ×14`) that opens on a click. A Subagent's lifeline
+runs from its start to its end, its steps on it; what came after the person's next message stands after a line that says
+so, with its report marked. A compaction is a band across every lane. A click
+on a step opens its panel: the tool, the argument, its start, its length and the first line of its result or error, and
+"Show in Transcript", which goes back to the log and lights the call's row. The text is the text of the events the
+Transcript shows, placeholders of Masking included. A Session that Claude Code has not named yet has no Sequence.
+
 **Masked values.** A Session's events carry the placeholders Masking put in place of hidden values (`‹API_KEY_1›`), as the
 model got them. The Transcript shows the real values instead, in prompts, the agent's text (prose and code alike) and
 thinking, each with a dashed underline and its placeholder in the tooltip. Tool calls show what the agent ran, placeholders and
@@ -85,6 +102,11 @@ The find bar opens with Ctrl+F, and back is Ctrl+[.
   placeholders, and the `claudeHome` channels that give a Linked machine text read from a transcript — the transcripts,
   the Subagents and their push, the search, the titles, Find — mask it on the way out, as `bindings.signals` and its push
   do.
+- **The Sequence draws a finished model.** A Session's turn comes from `claudeHome.agentTurn`, read from its files where
+  the transcript index runs, not in the window ([ADR-0116](../adr/0116-main-thread-budget.md)). The window subscribes to
+  it while it shows it, and main pushes it again as the files grow; a Codex Session's turn is asked once. A Subagent's
+  window builds its own turn from the events it read. Its rows are drawn as the Transcript's are, at most 250 around the
+  visible part.
 - **A tail is safe to re-read.** The cursor moves only past complete lines and carries the file's identity, so a truncated or
   replaced file gives a `reset`.
 
@@ -97,6 +119,7 @@ The find bar opens with Ctrl+F, and back is Ctrl+[.
 | Fold, rows, drawn window | `src/renderer/session/fold.ts`, `src/renderer/session/Transcript.tsx`, `src/renderer/session/rows/` |
 | Find | `src/shared/transcript/find.ts`, `src/main/claude-home/transcript-find.ts`, `src/renderer/session/transcript-find.ts`, `src/renderer/session/SessionFind.tsx` |
 | Hide tools | `src/renderer/session/transcript-view.ts`, `src/renderer/session/HideToolsButton.tsx` |
+| Sequence | `src/renderer/agent-turn/SequenceView.tsx`, `src/renderer/agent-turn/sequence.ts`, `src/renderer/agent-turn/turn-store.ts`, `src/renderer/agent-turn/ViewSwitch.tsx`, `src/renderer/agent-turn/session-mode.ts`, `src/shared/agent-turn/model.ts`, `src/main/usage/transcript-index/turns.ts` |
 | Masked values | `src/renderer/session/transcript-view.ts`, `src/shared/ipc/agent.ts`, `src/main/ipc/agent.ts`, `src/main/masking/store.ts`, `src/main/ipc/claude-home.ts`, `src/main/ipc/bindings.ts`, `src/main/agent/session/masking.ts` |
 | Project search | `src/main/claude-home/search.ts`, `src/renderer/palette/CommandPalette.tsx` |
 | A Codex thread's transcript | `src/main/vendors/codex/history.ts`, `src/main/vendors/codex/sessions-on-canvas.ts`, `src/main/ipc/claude-home.ts` |
@@ -108,7 +131,7 @@ and a cursor. Later reads continue from the cursor, and "Load earlier" reads bac
 `joinPastAndLive` joins the file's events with the live ones, and `foldTranscript` turns them into rows.
 
 **Main tests.** `test/contract/transcript-parse.test.ts`, `test/contract/transcript-find.test.ts`,
-`test/unit/transcript-find.test.ts`, `test/unit/transcript-hide-tools.test.tsx`, `test/unit/session-find.test.tsx`, `test/unit/session-read-only-resume.test.tsx`,
+`test/unit/transcript-find.test.ts`, `test/unit/transcript-hide-tools.test.tsx`, `test/unit/sequence-view.test.tsx`, `test/unit/session-find.test.tsx`, `test/unit/session-read-only-resume.test.tsx`,
 `test/contract/session-history-tail.test.tsx`, `test/e2e/session-history-tail.spec.ts`, `test/e2e/external-session.spec.ts`,
 `test/contract/codex-history.test.ts`, `test/e2e/codex-transcript-search.spec.ts`.
 

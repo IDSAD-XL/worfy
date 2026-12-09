@@ -423,7 +423,10 @@ at most, and an image's long side is scaled down to 1568 pixels before main chec
 
 **Session view.** The second view of the window, beside the Canvas. Its header holds the title ("Orchestrator" or "Session"
 and the Project), the Vendor badge of a Session Node, the state chip, the Session picker, Model, Effort, Permissions, Week,
-Hide tools and Interrupt. Week is the share of the 7-day Limits window this Session took, for every Session: `≈1.6%`, an
+the switch `Transcript | Sequence`, Hide tools (over the Transcript only) and Interrupt; Sequence is on
+[Transcripts and usage](transcripts-and-usage.md). In a header under 1400 px wide (the default window) the switch shows
+its icons only and Week drops its trailing words «this session», so the model's name keeps some room. Week is the share
+of the 7-day Limits window this Session took, for every Session: `≈1.6%`, an
 estimate of the Limits ledger ([Transcripts and usage](transcripts-and-usage.md), "The share of the week on the Canvas").
 Without an estimate it shows the Session's tokens (`42K tokens`), and a dash before the ledger has counted a response of
 it. Its tooltip names the API dollars, `$0.0125 API-equivalent`: the Orchestrator's own cost, another Session's by the
