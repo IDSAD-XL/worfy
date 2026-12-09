@@ -1,7 +1,8 @@
 # 05: Вид обзора на всё окно — шапка, вкладки Overview и Spec, входы с Canvas, из sidebar, Command palette и панели
 
 Type: task
-Status: claimed 2026-12-09T02:03Z
+Status: done 2026-12-09T05:27Z
+PR: #2817
 Branch: worfy-epic-overview/05
 Blocked by: 04
 Source: [spec.md](../spec.md), «Ticket-ы», 5; «Решение», 1–3; решения владельца («Состав обзора», «Где открывается»,
@@ -64,14 +65,19 @@ Source: [spec.md](../spec.md), «Ticket-ы», 5; «Решение», 1–3; ре
 
 - [ ] Component test: шапка Full и Silent mode, «Spec accepted <дата>», строка источника.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/epic-overview-view.test.tsx` exit 0 · mac - · 195b9cf90c8a2087226b3c55e8637c2be54c2db1
+  - evidence: review pass · PR #2817 · - - · 6fcf2eb545a4122a56386161bb52de62791f577e
 - [ ] Component test: вкладки Overview и Spec, оглавление, таблица шапки spec-а, «No spec.md» у Epic-а без spec-а; axe —
       0 нарушений.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/epic-overview-view.test.tsx` exit 0 · mac - · 195b9cf90c8a2087226b3c55e8637c2be54c2db1
+  - evidence: review pass · PR #2817 · - - · 6fcf2eb545a4122a56386161bb52de62791f577e
 - [ ] Component test: вход из sidebar, из панели Project-а и из Command palette для открытого и закрытого Epic-а.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/epic-overview-view.test.tsx` exit 0 · mac - · 195b9cf90c8a2087226b3c55e8637c2be54c2db1
+  - evidence: review pass · PR #2817 · - - · 6fcf2eb545a4122a56386161bb52de62791f577e
 - [ ] e2e `test/e2e/epic-overview.spec.ts`: двойной щелчок по рамке открывает обзор, Esc возвращает; двойной щелчок по
       пустому полю создаёт Note.
+  - evidence: review pass · PR #2817 · - - · 6fcf2eb545a4122a56386161bb52de62791f577e
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0; `ci-ok` зелёный на head PR.
+  - evidence: ci-check pass · https://github.com/IDSAD-XL/worfy/actions/runs/48221906612/job/148037807967 · ci - · 6fcf2eb545a4122a56386161bb52de62791f577e
 
 ## Итог
 

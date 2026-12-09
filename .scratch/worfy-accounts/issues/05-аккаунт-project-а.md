@@ -1,7 +1,8 @@
 # 05: Аккаунт Project-а — поле настроек, явная привязка, выбор в Add project, смена с подтверждением
 
 Type: task
-Status: claimed 2026-12-08T23:35Z
+Status: done 2026-12-09T05:27Z
+PR: #2815
 Branch: worfy-accounts/05
 Blocked by: 03
 Source: [spec.md](../spec.md), «Ticket-ы», 4; «Решения владельца», 2, 5, 7, 14; «Решения советника без владельца», 8,
@@ -65,11 +66,15 @@ Source: [spec.md](../spec.md), «Ticket-ы», 4; «Решения владель
 
 - [ ] Contract test: явная привязка Project-ов к первому аккаунту при втором аккаунте; поле не теряется старым клиентом.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/project-accounts.test.ts test/contract/projects.test.ts` exit 0 · mac - · d1e610e4a968c887db7c17cf75d3e91eec3c0fef
+  - evidence: review pass · PR #2815 · - - · 1703c348c3618e93e73f509218a2859b62f287aa
 - [ ] Contract test: смена останавливает идущие Session-ы; Linked machine — только с Full access; согласие Schedule-ов не
       тронуто.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/project-accounts.test.ts test/contract/projects.test.ts` exit 0 · mac - · d1e610e4a968c887db7c17cf75d3e91eec3c0fef
+  - evidence: review pass · PR #2815 · - - · 1703c348c3618e93e73f509218a2859b62f287aa
 - [ ] e2e test: выбор в Add project и подтверждение смены.
+  - evidence: review pass · PR #2815 · - - · 1703c348c3618e93e73f509218a2859b62f287aa
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0; `ci-ok` зелёный на head PR.
+  - evidence: ci-check pass · https://github.com/IDSAD-XL/worfy/actions/runs/48228729700/job/148054260558 · ci - · 1703c348c3618e93e73f509218a2859b62f287aa
 
 ## Итог
 

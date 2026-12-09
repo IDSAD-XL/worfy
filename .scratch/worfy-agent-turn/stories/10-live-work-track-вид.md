@@ -318,3 +318,14 @@ function States({ lane, scale, facts }: { lane: Lane; scale: Scale; facts: Reado
 3. Push пришёл для Week, а на экране уже Day того же Project-а. Что будет с экраном?
    Ответ: Ничего: `onChanged` сверяет вид и начало периода с тем, что на экране, и выходит.
    Строки: `src/renderer/work-track/store.ts:147-153`
+
+## 12. Что нашёл review и что осталось
+
+> VERIFIED
+>
+> Rebase only. PR #2820 (worfy-agent-turn 10) rebased onto main f61974654 (holds #2819, which fixed the red main guard test); new head 4c1a1cd0f.
+> git range-diff against the r2 head aa05298b1: all 4 commits are identical. The round-2 verdict (2820-r2) stands.
+> Implementer checks after the rebase: test/unit/vendor-homes-readers.test.ts 4 passed 0; pnpm typecheck 0; story-check 0.
+>
+> Review depth: medium — rebase check by the orchestrator
+> Review tokens: not measured
