@@ -1,7 +1,8 @@
 # 09: Вкладка Work — PR-ы, Session-ы, Run history и Code story, Evidence, сводка возвратов
 
 Type: task
-Status: open
+Status: claimed 2026-12-09T05:13Z
+Branch: worfy-epic-overview/09
 Blocked by: 05
 Source: [spec.md](../spec.md), «Ticket-ы», 9; «Решение», 3 (Work) и 6; решение владельца «Сводка возвратов — да»;
 «Решено советником» («PR Ticket-а»); «Связи с другими Epic-ами» (`worfy-ticket-path`); истории 14, 21; «Волны», Wave 4

@@ -22,6 +22,7 @@ import { Tab, TabList, TabPanel, Tabs } from '../theme/kit/Tabs'
 import { layerOf, openLayers } from '../theme/open-layers'
 import { useEpicOverview } from './open'
 import { fileLinkOf, firstParagraph, plainTitle, specBody } from './spec-text'
+import { WorkTab } from './WorkTab'
 import './epic-overview.css'
 
 type Overview = EpicRead['overview']
@@ -37,10 +38,9 @@ const TABS: readonly { id: TabId; label: string }[] = [
 ]
 
 /** What the three tabs of later tickets say until those tickets fill them. */
-const EMPTY_TABS: Readonly<Record<'tickets' | 'materials' | 'work', string>> = {
+const EMPTY_TABS: Readonly<Record<'tickets' | 'materials', string>> = {
   tickets: 'Nothing here yet: the Tickets by wave, with their results and their text, come in a later version.',
   materials: 'Nothing here yet: the materials of the Epic, opened in place, come in a later version.',
-  work: 'Nothing here yet: the pull requests, Sessions, Runs and Evidence of the Epic come in a later version.',
 }
 
 const STATE_WORDS: Readonly<Record<OverviewTicket['state'], string>> = { done: 'done', work: 'in work', blocked: 'blocked', open: 'open', none: 'no status' }
@@ -403,13 +403,16 @@ export function EpicOverviewView({ projectId, read, onBack, headingRef }: EpicOv
         <TabPanel value="spec" className="w-eo__panel">
           <SpecTab projectId={projectId} read={read} />
         </TabPanel>
-        {(['tickets', 'materials', 'work'] as const).map((id) => (
+        {(['tickets', 'materials'] as const).map((id) => (
           <TabPanel key={id} value={id} className="w-eo__panel">
             <p className="w-eo__muted w-eo__pad" data-testid="epic-overview-empty-tab">
               {EMPTY_TABS[id]}
             </p>
           </TabPanel>
         ))}
+        <TabPanel value="work" className="w-eo__panel">
+          <WorkTab projectId={projectId} read={read} />
+        </TabPanel>
       </Tabs>
     </div>
   )

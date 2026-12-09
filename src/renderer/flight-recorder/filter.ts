@@ -5,7 +5,9 @@
 // - The text filter, one field: a Ticket (its number `07`, `Ticket 7`, or its name `worfy-pipeline/07`), an
 //   agent (its name `verify-05`, or its id from the start), a PR (`#460`, `PR 460`, `460`), a cause (a word
 //   of the reason, `rejected`, or of the Wait's cause, `background`). Digits alone name a Ticket or a PR, never
-//   a part of a sha, an agent id or a reason: `04` is not every reason that mentions 04.
+//   a part of a sha, an agent id or a reason: `04` is not every reason that mentions 04. The name of an Epic of
+//   the Run (`worfy-pipeline`) keeps the spans of that Epic's Tickets, not those of an Epic whose name begins
+//   with it (worfy-epic-overview ticket 09).
 // - «Problems only»: the failures (`failed`, `rejected`, `blocked`, `stopped` — a Ticket the Wave left
 //   unfinished — and `cut-off`), the retries (#2 on), the Tickets with a block mark, and every Wait.
 // - Both at once: a span is kept when it passes both. The rows above a kept span stay, as the way to it:
@@ -51,10 +53,20 @@ function ticketNumber(ticket: string): number | null {
   return match === null ? null : Number(match[1])
 }
 
-/** One query of the text field, read once. */
-type Query = { kind: 'number'; ticket: boolean; pr: boolean; value: number } | { kind: 'words'; text: string }
+/** The Epic of a Ticket `<epic>/<NN>`, lower case; the name itself when it has no `/`. */
+function epicOfTicket(ticket: string): string {
+  const at = ticket.lastIndexOf('/')
+  return (at < 0 ? ticket : ticket.slice(0, at)).toLowerCase()
+}
 
-function readQuery(text: string): Query | null {
+/** One query of the text field, read once. */
+type Query = { kind: 'number'; ticket: boolean; pr: boolean; value: number } | { kind: 'epic'; epic: string } | { kind: 'words'; text: string }
+
+/**
+ * The query of the text field. `epics` — the Epics of the Run's Tickets, lower case: a query that is one of them names
+ * that Epic, so `shop` keeps the Tickets `shop/NN` and not those of `shop-admin` (worfy-epic-overview ticket 09).
+ */
+function readQuery(text: string, epics: ReadonlySet<string>): Query | null {
   const query = text.trim().toLowerCase().replace(/\s+/gu, ' ')
   if (query === '') return null
   const pr = /^(?:pr ?)?#(\d+)$|^pr ?(\d+)$/u.exec(query)
@@ -62,12 +74,14 @@ function readQuery(text: string): Query | null {
   const ticket = /^ticket ?(\d+)$/u.exec(query)
   if (ticket !== null) return { kind: 'number', ticket: true, pr: false, value: Number(ticket[1]) }
   if (/^\d+$/u.test(query)) return { kind: 'number', ticket: true, pr: true, value: Number(query) }
+  if (epics.has(query)) return { kind: 'epic', epic: query }
   return { kind: 'words', text: query }
 }
 
 function matches(span: Span, query: Query): boolean {
   const tickets = ticketsOf(span)
   if (query.kind === 'number') return (query.ticket && tickets.some((ticket) => ticketNumber(ticket) === query.value)) || (query.pr && span.links.pr === query.value)
+  if (query.kind === 'epic') return tickets.some((ticket) => epicOfTicket(ticket) === query.epic)
   const { text } = query
   if (tickets.some((ticket) => ticket.toLowerCase().includes(text))) return true
   if (span.kind === 'agent' && (span.name.toLowerCase().includes(text) || (span.links.agent?.toLowerCase().startsWith(text) ?? false))) return true
@@ -80,7 +94,7 @@ function matches(span: Span, query: Query): boolean {
  */
 export function filterSpans(timeline: FilteredTimeline, filter: SpanFilter): readonly Span[] | null {
   if (!isFiltering(filter)) return null
-  const query = readQuery(filter.text)
+  const query = readQuery(filter.text, new Set(timeline.spans.flatMap((span) => ticketsOf(span).filter((ticket) => ticket.includes('/')).map(epicOfTicket))))
   const byId = new Map(timeline.spans.map((span) => [span.id, span]))
   const keep = new Set<string>()
   for (const span of timeline.spans) {
