@@ -144,3 +144,17 @@ export function EpicReturnsPanel({ projectId, epic, count, className }: { projec
 3. Что оставит фильтр Run history по тексту `ex-shop`, если в Run-е есть Ticket-ы `ex-shop/01` и `ex-shop-admin/01`?
    - Ответ: только span-ы `ex-shop/01`: текст равен имени Epic-а и сравнивается с Epic-ом Ticket-а целиком.
    - Строки: `src/renderer/flight-recorder/filter.ts:77`, `src/renderer/flight-recorder/filter.ts:84`
+
+## 8. Что нашёл review и что осталось
+
+> VERIFIED
+>
+> PR #2824 (worfy-epic-overview 09), head 4dd4205bf, reviewed by a reviewer agent at medium depth (correctness lens).
+> - The model the tab reads: root comes from useProjects() by the overview's projectId, and the overview shows an Epic only of the active Project (a Project switch sends the view back to the Canvas), so useWorkflow holds this Project's model; the Sessions list is empty only until the archive's first publish (the same loading state as «N sessions» on the frame).
+> - No channel on open: tickets.read only on «Show the matrix», epicReturns.read only on «Read returns»; PR numbers are positive integers from the zod schema, the page from origin through repoPageUrl, and main re-checks the URL (shell.ts webUrl); no URL is built from ticket text. filter.ts compares by Set.has (no regex), shop ≠ shop-admin. The EpicReturns refactor keeps the frame popover's behaviour (read per opening, stale answer dropped, error shown).
+> Low, not blocking: WorkTab.tsx:265 the hidden overview keeps useWorkflow(root A) after a switch to Project B (main keeps watching A's files until the overview opens again); WorkTab.tsx:136 the Run history link filters runs by Epic but does not fill the span filter with the Epic name.
+> Mutants: implementer's filter.ts red; reviewer's two (popover reads on close; matrix reads on tab open) red.
+> Reviewer commands: pnpm install --frozen-lockfile 0; vitest 12 files (192) 0; pnpm typecheck 0; story-check 0.
+>
+> Review depth: medium — ticket 09
+> Review tokens: 104103

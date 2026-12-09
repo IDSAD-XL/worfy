@@ -1,7 +1,8 @@
 # 09: Вкладка Work — PR-ы, Session-ы, Run history и Code story, Evidence, сводка возвратов
 
 Type: task
-Status: claimed 2026-12-09T05:13Z
+Status: done 2026-12-09T06:11Z
+PR: #2824
 Branch: worfy-epic-overview/09
 Blocked by: 05
 Source: [spec.md](../spec.md), «Ticket-ы», 9; «Решение», 3 (Work) и 6; решение владельца «Сводка возвратов — да»;
@@ -52,13 +53,18 @@ Source: [spec.md](../spec.md), «Ticket-ы», 9; «Решение», 3 (Work) и
 
 - [ ] Component test: PR-ы из строк `PR:` со ссылкой; ни одного вызова канала GitHub или модели при открытии вкладки.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/epic-overview-work.test.tsx` exit 0 · mac - · ade7bb5c244f771bb8c59bb8f073d0afb573a6e1
+  - evidence: review pass · PR #2824 · - - · 4dd4205bff40b41ebbc56cdaad7afb534761f2d3
 - [ ] Component test: Session-ы, ссылки в Run history с фильтром Epic-а и в Code story; Evidence «N of M verified».
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/epic-overview-work.test.tsx` exit 0 · mac - · ade7bb5c244f771bb8c59bb8f073d0afb573a6e1
+  - evidence: review pass · PR #2824 · - - · 4dd4205bff40b41ebbc56cdaad7afb534761f2d3
 - [ ] Component test: сводка возвратов во вкладке Work — те же данные, что у рамки.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/epic-overview-work.test.tsx test/unit/epic-returns-action.test.tsx` exit 0 · mac - · ade7bb5c244f771bb8c59bb8f073d0afb573a6e1
+  - evidence: review pass · PR #2824 · - - · 4dd4205bff40b41ebbc56cdaad7afb534761f2d3
 - [ ] Unit test: фильтр Run history по имени Epic-а.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/flight-recorder-filter.test.ts` exit 0 · mac - · ade7bb5c244f771bb8c59bb8f073d0afb573a6e1
+  - evidence: review pass · PR #2824 · - - · 4dd4205bff40b41ebbc56cdaad7afb534761f2d3
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0; `ci-ok` зелёный на head PR.
+  - evidence: ci-check pass · https://github.com/IDSAD-XL/worfy/actions/runs/48236122894/job/148078027955 · ci - · 4dd4205bff40b41ebbc56cdaad7afb534761f2d3
 
 ## Итог
 
