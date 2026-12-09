@@ -1,6 +1,6 @@
 # Storage и диагностика
 
-> Перевод [английской версии](../storage-and-diagnostics.md), commit `5d1efe69`.
+> Перевод [английской версии](../storage-and-diagnostics.md), commit `same-pr`.
 
 Два Feature. **Папка данных** — место, где worfy хранит своё состояние на Machine. **Диагностика** — то, что worfy
 записывает и показывает о себе, когда что-то идёт не так: окно ошибки неудачного старта, запись о завершившемся процессе,
@@ -47,11 +47,13 @@ already runs over» и папку. Работающий worfy восстанав
 приложение всё равно запускается. Когда Getting started решает, новый ли пользователь, отложенный так список Project-ов
 считается признаком существующего пользователя.
 
-Три файла так не откладываются. Положение окна или отметка First run, которые не читаются, считаются отсутствующими, и
-следующая запись их заменяет. Файл с Limits из status line worfy не вправе перемещать: он его только читает.
+Четыре файла так не откладываются. Положение окна или отметка First run, которые не читаются, считаются отсутствующими, и
+следующая запись их заменяет. Файл с Limits из status line worfy не вправе перемещать: он его только читает. У паузы
+Project-а (`pause.json`) worfy читает только то, что файл есть.
 
 Чтение, которое не удалось по другой причине, например из-за нехватки прав, бросает ошибку и не считается пустым
-состоянием.
+состоянием. Пауза Project-а ошибку не бросает: `pause.json`, на который нельзя посмотреть, считается паузой, с
+предупреждением в консоли.
 
 Файл секретов link (`link/secrets.json`) откладывается так же, и его предупреждение называет только файл. Его token-ы уходят
 вместе с ним, поэтому Health check показывает ещё и строку «Linked machine» с именем отложенного файла и шагом — связать
@@ -176,7 +178,12 @@ Windows дерево удаляется собственным обходом wo
 | `terminal-ai` (папка) | Пустая папка, где идут запросы Terminal AI, обновление Limits, черновик Project profile, запрос Code story и вопрос о её строках, чтобы ни один из них не стал Session-ом Project-а | `src/main/terminal-ai/options.ts` |
 | `attachments` (папка) | `images/<sha256>.<ext>`, копии отправленных изображений, и `<id>/<name>`, копии файлов, приложенных вне любого Project-а | `src/main/agent/attachments.ts` |
 | `autopilot` (папка) | `<run>.jsonl`, journal каждого запуска | `src/main/autopilot/journal.ts` |
-| `assistant` (папка) | `usage.json`, учёт расхода Assistant-а: его автоматические пробуждения, token-ы и стоимость каждого его вызова и проверки источника, стоимость ходов других Session-ов суммой по часам; старше 8 суток ничего нет | `src/main/assistant/budget/ledger.ts` |
+| `usage-index` (папка) | Индекс транскриптов для Limits ledger и Work track: `files/<hash>.json`, по одному на файл транскрипта в Claude home, с местом, где остановилось его чтение, и урезанными записями, которые оно дало (время, id, число token-ов, без текста); `set-aside/` — сохранённые файлы, которые не разобрались или были другой версии. Транскрипт, последний раз записанный больше 35 дней назад, выпадает, а отложенное или оставленное записью удаляется на старте, когда оно старше 3 дней; удаление папки только замедляет следующее чтение | `src/main/usage/transcript-index/store.ts` |
+| `guard-log` (папка) | `<id>.jsonl`, по файлу на Session, которую запустил worfy: строки, которые guard hook Harness-а дописывает при каждом отказе (`WORFY_GUARD_LOG`); run Autopilot копирует отказы своей Session в свой journal. worfy создаёт папку и никогда её не чистит: файлы остаются, пока их не удалит пользователь | `src/main/agent/guard-log.ts` |
+| `session-states` (папка) | `<sessionId>.jsonl`, по файлу на Session Claude Code или Codex, которую ведёт worfy: строка на каждую смену состояния Session, каждое ожидание ответа человека (начало и конец, с id вызова tool, к которому оно относится), каждый `status` requesting или compacting и каждый `result` (длительность, token-ы, стоимость этой части хода и нарастающий итог). Никакого текста: ни prompt-а, ни аргумента или результата tool, ни ответа модели, ни решения о разрешении. Session, запущенная под временным id, переносит свои строки в файл id, который даёт ей её Vendor. Его читают для прежнего хода Session Claude Code в виде Sequence ([Transcripts and usage](transcripts-and-usage.md)) и для ожиданий и ошибок Session на Work track ([Work track](work-track.md)), а в окно как есть он никогда не отправляется; прежний ход Codex его не читает. Файл, последний раз записанный больше 35 дней назад, удаляется на старте; удаление папки теряет только эти цифры прошлых ходов | `src/main/agent/session-states.ts` |
+| `assistant` (папка) | `usage.json`, учёт расхода Assistant-а: его автоматические пробуждения, token-ы и стоимость каждого его вызова и проверки источника, стоимость ходов других Session-ов суммой по часам; старше 8 суток ничего нет; `items.json`, пункты ядра внимания самой Machine, а не одного Project-а (Limits, строка Health check), с ключами уже принятых событий; пункт без события 14 суток удаляется; `wake.json`, что решение будить Assistant-а ему передало: каждый пункт с числом его событий, когда начал ждать каждый ещё не переданный пункт, пункты, которые ждут срочного пробуждения, последнее пробуждение, день последней утренней сводки и когда она впервые прошла; `memory.json`, память Assistant-а: Duty, как их настроил пользователь, их счётчики и пауза, правила из dislike-ов, открытые Proposal-ы, обязательства Assistant-а и ответы пользователя — каждая новая Session Assistant-а получает её в первом сообщении; `journal.json`, журнал действий закрытого списка: строка на каждое действие, сделанное, отклонённое или переданное выше, с пунктом, который его вызвал; старше 14 суток ничего нет; `window.json`, раздел Assistant-а: отложенные пункты, like и dislike сообщений Assistant-а и разговор, не больше 200 сообщений и 1 000 оценок; `intro.json`, знакомство: что пользователь сделал с единственным предложением включить Assistant-а, было ли показано сообщение после обновления и должно ли знакомство ещё быть или уже прошло; `session`, пустая папка вне любого Project-а, в которой идут Session-ы Assistant-а | `src/main/assistant/budget/ledger.ts`, `src/main/assistant/core/store.ts`, `src/main/assistant/wake/loop.ts`, `src/main/assistant/duties/memory.ts`, `src/main/assistant/actions/journal.ts`, `src/main/assistant/window/store.ts`, `src/main/assistant/intro/intro.ts`, `src/main/vendors/claude/assistant-session.ts` |
+| `assistant-check-marks.json` | Для каждого вида проверки источника (Slack, Jira): когда она последний раз началась, когда последний раз удалась и сколько раз подряд не удалась; файла нет, пока ни одна проверка не включена | `src/main/assistant/schedule/app.ts` |
+| `assistant-sources` (папка) | Пустая папка вне любого Project-а, в которой идёт каждая проверка источника через connector claude.ai | `src/main/vendors/claude/connector-check.ts` |
 | `link` (папка) | `machine.json`, `linked.json`, `settings.json`, `secrets.json` и `link.log` | `src/main/link/` ([Link](link.md)) |
 | `logs` (папка) | `process-gone.jsonl` и `hang-<time>-<pid>.txt` | См. [Диагностика](#диагностика) |
 | `diagnostics` (папка) | `main-thread.log` и `renderer-frames.log` с их ротированными файлами, и `cpu-<time>-main.cpuprofile` и `cpu-<time>-renderer.cpuprofile` каждого записанного CPU profile-я | См. [Диагностика](#диагностика) |
@@ -193,8 +200,10 @@ Windows дерево удаляется собственным обходом wo
 | `stories.json` | Code story, сделанные кнопкой, по PR или Epic-у; для PR коллеги — только текст агента и ссылки `path:line@commit`, но никогда текст PR, его комментарии или заголовок. Ответы на вопросы о строках любой показанной story, по тому, что story называет (её файл под Tickets root, или `owner/name#N` и `epic:<name>` для сделанной кнопкой): вопрос, текст агента, на что он опирается, строки, о которых спросили, ссылки `path:line@commit` и hash текста story, о котором спросили. Под тем же именем — прочитанные экраны story (шаг по его Ticket-у и номеру внутри него) и ответы человека на её «Check yourself» (вопрос и его слова или «I don't know») | `src/main/stories/store.ts` |
 | `layout.json` | Layout | `src/main/layout/store.ts` |
 | `bindings.json` | Ручные Binding-и | `src/main/layout/bindings.ts` |
-| `live-sessions.json` | Session-ы Project-а, у которых идёт ход или есть сообщения в очереди, по записи на Node (Orchestrator-а или Session Node): Vendor и id его session или thread, состояние, тексты в очереди с путями приложенных файлов и именами приложенных изображений, придержана ли очередь, Run Autopilot, которому принадлежит Session, время последнего события и автоматические продолжения за последний час; в файле есть `version`, и сборка, которая её не знает, не читает ничего. main атомарно переписывает его при каждом изменении; у Session без хода и с пустой очередью или закрытой записи нет. Файл пишется только после того, как у Session работающего приложения появилась запись, а выход останавливает запись до закрытия Session-ов, поэтому после выхода, Update или сбоя он всё ещё называет прерванные Session-ы. Binding-и там не хранятся: Binding-и заново читаются из транскриптов | `src/main/agent/live-sessions.ts`, формат и чтение `src/shared/agent/live-sessions.ts` |
+| `live-sessions.json` | Session-ы Project-а, у которых идёт ход или есть сообщения в очереди, по записи на Node (Orchestrator-а или Session Node): Vendor и id его session или thread, аккаунт Vendor-а и fingerprint его входа, состояние, тексты в очереди с путями приложенных файлов и именами приложенных изображений, придержана ли очередь, Run Autopilot, которому принадлежит Session, время последнего события и автоматические продолжения за последний час; в файле есть `version`, и сборка, которая её не знает, не читает ничего. main атомарно переписывает его при каждом изменении; у Session без хода и с пустой очередью или закрытой записи нет. Session, которая ждёт снятия паузы своего Project-а, сохраняет свою запись с пометкой `paused`; у Orchestrator-а, в котором пользователь тем временем работал, так остаётся его очередь. Файл пишется только после того, как у Session работающего приложения появилась запись, а выход останавливает запись до закрытия Session-ов, поэтому после выхода, Update или сбоя он всё ещё называет прерванные Session-ы. Binding-и там не хранятся: Binding-и заново читаются из транскриптов | `src/main/agent/live-sessions.ts`, формат и чтение `src/shared/agent/live-sessions.ts` |
+| `pause.json` | Когда пользователь поставил Project на паузу; Project на паузе, пока файл существует, что бы в нём ни было, поэтому он никогда не откладывается | `src/main/projects/pause.ts` |
 | `session-settings.json` | Модель, effort и permission mode по Session Node | `src/main/agent/session-settings.ts` |
+| `assistant-items.json` | Пункты ядра внимания этого Project-а для Assistant-а, с ключами уже принятых событий; пункт без события 14 суток удаляется | `src/main/assistant/core/store.ts` |
 | `hidden-subagents.json` | Записи Subagent, которые пользователь скрыл, по Session | `src/main/claude-home/hidden-subagents.ts` |
 | `browser-profiles.json` | Browser profile-ы; их входы лежат в `persist:`-partition | `src/main/browser/profiles.ts` |
 | `cards` (папка) | `<id>/`, файлы каждой Card | `src/main/cards/store.ts` |
@@ -235,7 +244,7 @@ Windows дерево удаляется собственным обходом wo
 
 Общего log-файла у worfy нет. Вывод консоли идёт в stdout и stderr процесса. Свои файлы ведут два Feature: journal
 [Autopilot](autopilot.md) и строки `[link]` из [Link](link.md), которые ротируются на 1 MiB и занимают не больше 4 MiB. Log
-блоков main thread ротируется так же.
+блоков main thread и log долгих кадров ротируются так же.
 
 #### Неудачный старт
 

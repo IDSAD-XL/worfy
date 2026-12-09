@@ -24,7 +24,7 @@ export const GUIDE_TOPICS: readonly GuideTopicEntry[] = [
   { id: 'map-of-worfy', title: 'Map of worfy', keys: ['overview', 'concepts', 'how worfy fits together'] },
   { id: 'autopilot', title: 'Autopilot', keys: ['run waves', 'unattended', 'stop autopilot', 'force stop', 'journal'] },
   { id: 'canvas', title: 'Canvas', keys: ['done shelf', 'focus mode'] },
-  { id: 'sessions', title: 'Sessions', keys: ['subagent', 'transcript', 'limits', 'claude home'] },
+  { id: 'sessions', title: 'Sessions', keys: ['subagent', 'transcript', 'limits', 'claude home', 'sequence', 'turn', 'work track'] },
   { id: 'browser', title: 'Browser', keys: ['chromium', 'sign-in', 'origins'] },
   { id: 'terminal', title: 'Terminal', keys: ['terminal ai', 'shell', 'zsh'] },
   { id: 'harness', title: 'Harness', keys: ['plugin', 'skills', 'hooks', 'profile'] },

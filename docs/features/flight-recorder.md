@@ -290,7 +290,8 @@ JSON or of an unknown kind are left out, and a footnote counts them.
 
 A window on a Linked machine opens the Run history of a Project of that Machine while "Linked machines can work with my
 Projects" is on. The runs are read on the Machine where they ran. Opening and Retry only read, so read-only access is
-enough.
+enough. Open in Sequence shows no turn there: the turn of a Session is not read over the link
+([Transcripts and usage](transcripts-and-usage.md)).
 
 ### How it works
 

@@ -436,7 +436,7 @@ at most, and an image's long side is scaled down to 1568 pixels before main chec
 **Session view.** The second view of the window, beside the Canvas. Its header holds the title ("Orchestrator" or "Session"
 and the Project), the Vendor badge of a Session Node, the state chip, the Session picker, Model, Effort, Permissions, Week,
 the switch `Transcript | Sequence`, Hide tools (over the Transcript only) and Interrupt; Sequence is on
-[Transcripts and usage](transcripts-and-usage.md). In a header under 1400 px wide (the default window) the switch shows
+[Transcripts and usage](transcripts-and-usage.md). A Product Session's header has neither the switch nor Hide tools. In a header under 1400 px wide (the default window) the switch shows
 its icons only and Week drops its trailing words «this session», so the model's name keeps some room. Week is the share
 of the 7-day Limits window this Session took, for every Session: `≈1.6%`, an
 estimate of the Limits ledger ([Transcripts and usage](transcripts-and-usage.md), "The share of the week on the Canvas").
@@ -508,7 +508,7 @@ the work of the Project made, as tiles, with the Library of every Result behind 
 Done that are neither blocked nor waiting for the owner, each a row with the Ticket's title over the three steps Working
 (Implementing), PR (CI to Release) and Landing (Gate and merge to Closing), the step it is on marked. Rows stand under
 their Epic, "worfy-memory · 5 of 7 done", with the chip Autopilot on the Epic a Run of Autopilot drives; no Wave number.
-The Epic's name opens its Epic overview over the whole main area; Esc or **Back** comes back to the panel.
+The Epic's name opens its [Epic overview](epic-overview.md) over the whole main area; Esc or **Back** comes back to the panel.
 At most five rows, the most recently claimed first; the rest are "N more in Pipeline", which opens the Pipeline. A live
 Session of the Project that is bound to no Ticket shows under "Without a Ticket" only while its turn goes; a click opens
 it. A Project without Epics shows "Plan your first epic →", which opens the Orchestrator and sends it nothing; with
@@ -835,7 +835,8 @@ Node goes back to its place.
 
 **In the Session view.** The rail (the tab Session of the Orchestrator's Project panel) lists them newest first, with a "Done (N)" group that adds " · N interrupted". The group's
 open state is kept per Session in the window's memory. With none there, the block says "No Subagents yet". A click opens the
-Subagent's transcript, read-only.
+Subagent's transcript, read-only. Its header has the switch `Transcript | Sequence` too, and the window opens on the
+Transcript; its Sequence is built from the Subagent's own records ([Transcripts and usage](transcripts-and-usage.md)).
 
 **Status line.** While a Subagent of a Session that worfy runs is working, it says what it does now and how long this step has
 taken: `Reading notes.md · 12 s`, then `· 6 min`. A tool is a verb with its main argument, a file by its name only, an

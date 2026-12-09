@@ -109,6 +109,34 @@ describe('the Epic overview in the Guide', () => {
   })
 })
 
+// The Sequence view of a turn and the live Work track have their part in the Topic Sessions (worfy-agent-turn ticket
+// 12), not a Topic of their own: the Topic is checked against the pages that describe them, both texts name them by
+// their English names, and the palette finds the Topic by them.
+describe('the Sequence and the live Work track in the Guide', () => {
+  const PAGES = ['docs/features/transcripts-and-usage.md', 'docs/features/work-track.md']
+
+  it('the Topic Sessions was checked against the pages of the Sequence and of Work track', () => {
+    const pages = TOPIC_FILES.meta.get('sessions')?.sources.map((source) => source.page)
+    for (const page of PAGES) expect(pages, page).toContain(page)
+  })
+
+  it('both texts of the Topic Sessions name the Sequence, a turn and the live Work track', () => {
+    for (const language of ['en', 'ru'] as const) {
+      const text = TOPIC_FILES[language].get('sessions')
+      for (const part of [text?.summary.join('\n'), text?.underTheHood.text.join('\n')]) {
+        expect(part, language).toContain('Sequence')
+        expect(part, language).toContain('Work track')
+        expect(part, language).toContain('Where time went')
+      }
+    }
+  })
+
+  it('the palette finds the Topic Sessions by «sequence», «turn» and «work track»', () => {
+    const keys = GUIDE_TOPICS.find((topic) => topic.id === 'sessions')?.keys
+    for (const key of ['sequence', 'turn', 'work track']) expect(keys, key).toContain(key)
+  })
+})
+
 describe('the labels of the Guide', () => {
   it('exist in both languages', () => {
     expect(translationGaps(GUIDE_STRINGS.en, GUIDE_STRINGS.ru)).toEqual([])
