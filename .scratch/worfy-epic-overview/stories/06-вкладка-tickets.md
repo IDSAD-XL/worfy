@@ -232,3 +232,17 @@ Code: `test/e2e/epic-overview.spec.ts:159-168` · key lines: 163, 166, 167
 3. Что станет со списком в движке без IntersectionObserver?
    - Ответ: он рисуется целиком: `shown` равен `total`.
    - Строки: `src/renderer/epic-overview/TicketsTab.tsx:248`
+
+## 10. Что нашёл review и что осталось
+
+> VERIFIED
+>
+> PR #2825 (worfy-epic-overview 06), head 4b16cc674, r4 = rework after macos-e2e red on r3 (01aa21a99): the e2e «an Epic of 200+ Tickets … within the main thread budget» measured a longest frame of 264.6 / 324.8 ms against FRAME_BUDGET.maxMs 200. Delta verified by the orchestrator with git diff 01aa21a99..4b16cc674 (6 files); the budget and the test are unchanged.
+> - Cause found in the code: each new part re-rendered every row drawn before it (inline callbacks per render, TicketRow not memo'd), and every row parsed its result through Markdown — up to ~200 markdown parses in one commit at the end of the scroll.
+> - Fix: TicketRow is memo'd with stable useCallback handlers reading the counts from a ref (the row passes its index); the row result is plain words (resultWords), Markdown only in the opened text; TICKETS_PAGE 40 → 20; the next part from the IntersectionObserver is appended in startTransition; content-visibility: auto on rows. Hooks now run before the early return.
+> - Tests: the row result has no markdown elements; a new part renders only its own rows (renders counted); TICKETS_PAGE ≤ 20; the two-wave keyboard test reshaped for parts of 20 (10 + 200). Mutants (no memo; index from the wave) red.
+> - Not verifiable locally: the e2e frame (owner rule: no local e2e); CI macos-e2e decides — land waits for it.
+> Implementer commands: new tests red first 1; 14 files (388 passed, 1 skipped) 0; epic-overview tickets+view+work (54) 0; pnpm typecheck 0; pnpm lint 0; story-check 0; evidence-check --changed 0; check-feature-docs 0.
+>
+> Review depth: medium — ticket 06
+> Review tokens: not measured

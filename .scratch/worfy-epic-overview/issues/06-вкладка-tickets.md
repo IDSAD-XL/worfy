@@ -1,7 +1,8 @@
 # 06: Вкладка Tickets — по волнам, результаты, полный текст на месте, ленивая загрузка, строка агента
 
 Type: task
-Status: claimed 2026-12-09T05:13Z
+Status: done 2026-12-09T07:15Z
+PR: #2825
 Branch: worfy-epic-overview/06
 Blocked by: 05
 Source: [spec.md](../spec.md), «Ticket-ы», 6; «Решение», 3 (Tickets); «Решено советником» («Большие Epic-и», «Пустые
@@ -50,16 +51,21 @@ Source: [spec.md](../spec.md), «Ticket-ы», 6; «Решение», 3 (Tickets)
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/epic-overview-tickets.test.tsx` exit 0 · mac - · b76791bc6cb8b4dd1693508cf556a2fef048af0a
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/epic-overview-tickets.test.tsx` exit 0 · mac - · 04e49f97df5c8399a27ebcdcdcfb044886c219bb
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/epic-overview-tickets.test.tsx` exit 0 · mac - · 9c455da6fe10b78543a3e1965ca65a0ab282f601
+  - evidence: review pass · PR #2825 · - - · 4b16cc6747260940fe9ea0f9492ad8286069d0c6
 - [ ] Component test: раскрытие Ticket-а — один вызов чтения его текста; свёрнутые Ticket-ы текста не грузят.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/epic-overview-tickets.test.tsx` exit 0 · mac - · b76791bc6cb8b4dd1693508cf556a2fef048af0a
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/epic-overview-tickets.test.tsx` exit 0 · mac - · 04e49f97df5c8399a27ebcdcdcfb044886c219bb
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/epic-overview-tickets.test.tsx` exit 0 · mac - · 9c455da6fe10b78543a3e1965ca65a0ab282f601
+  - evidence: review pass · PR #2825 · - - · 4b16cc6747260940fe9ea0f9492ad8286069d0c6
 - [ ] Component test: у Ticket-а в работе строка статуса агента; клавиатура и axe — 0 нарушений.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/epic-overview-tickets.test.tsx` exit 0 · mac - · b76791bc6cb8b4dd1693508cf556a2fef048af0a
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/epic-overview-tickets.test.tsx` exit 0 · mac - · 04e49f97df5c8399a27ebcdcdcfb044886c219bb
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/epic-overview-tickets.test.tsx` exit 0 · mac - · 9c455da6fe10b78543a3e1965ca65a0ab282f601
+  - evidence: review pass · PR #2825 · - - · 4b16cc6747260940fe9ea0f9492ad8286069d0c6
 - [ ] e2e: обзор Epic-а из 200+ Ticket-ов в пределах budget main thread (ADR-0116).
+  - evidence: review pass · PR #2825 · - - · 4b16cc6747260940fe9ea0f9492ad8286069d0c6
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0; `ci-ok` зелёный на head PR.
+  - evidence: ci-check pass · https://github.com/IDSAD-XL/worfy/actions/runs/48247772913/job/148117834236 · ci - · 4b16cc6747260940fe9ea0f9492ad8286069d0c6
 
 ## Итог
 
