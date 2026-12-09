@@ -182,3 +182,13 @@ Code: `src/renderer/epic-overview/TicketsTab.tsx:250-259` · key lines: 251, 252
    - Ответ: набор имён строится из строки имён, а не из массива Epic-ов модели; delta по Ticket-у меняет массив, но не
      строку, и набор остаётся тем же объектом.
    - Строки: `src/renderer/session/Transcript.tsx:141`, `src/renderer/session/Transcript.tsx:143`
+
+## 8. Что нашёл review и что осталось
+
+> VERIFIED
+>
+> PR #2842 (worfy-epic-overview 13), head cfa779f0e, rework r1 checked by the orchestrator on the delta (range-diff: two commits unchanged, one new test-only commit, test/unit/markdown-epic-links.test.tsx +41).
+> - The med finding is fixed: a test with an IntersectionObserver stub opens a 30-Ticket Epic through the link `shop-checkout/25` in the Orchestrator's Transcript and asserts Tickets 1–25 are drawn, row 25 expanded and its text read; the reviewer's mutant on TicketsTab.tsx:252 (`TICKETS_PAGE` only) is red with it (implementer's run, exit 1 with the mutant, exit 0 without). 40 test files, typecheck, lint, story-check exit 0.
+>
+> Review depth: medium — ticket default (delta check by the orchestrator)
+> Review tokens: not measured

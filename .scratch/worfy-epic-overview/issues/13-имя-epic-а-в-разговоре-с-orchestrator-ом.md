@@ -1,7 +1,8 @@
 # 13: Имя Epic-а в разговоре с Orchestrator-ом открывает обзор
 
 Type: task
-Status: claimed 2026-12-09T08:56Z
+Status: done 2026-12-09T10:20Z
+PR: #2842
 Blocked by: 05
 Source: [spec.md](../spec.md), «Ticket-ы», 13; «Решение», 2 (вход «имя Epic-а в разговоре с Orchestrator-ом»); решение
 владельца «Где открывается — Подходит»; история 15; «Волны», Wave 4
@@ -43,11 +44,15 @@ Unit и component test-ы: имя Epic-а и `<epic>/<NN>` становятся 
 
 - [ ] Component test: имя Epic-а в ответе Orchestrator-а — ссылка, щелчок открывает обзор этого Epic-а.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/markdown-epic-links.test.tsx` exit 0 · mac - · ac2a72ba846e2b2b4aeeef15d0f50306afd770d2
+  - evidence: review pass · PR #2842 · - - · cfa779f0e9dbaddc66d16bfa2027e28bfd1fe215
 - [ ] Component test: `<epic>/<NN>` открывает обзор с раскрытым Ticket-ом NN.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/markdown-epic-links.test.tsx` exit 0 · mac - · ac2a72ba846e2b2b4aeeef15d0f50306afd770d2
+  - evidence: review pass · PR #2842 · - - · cfa779f0e9dbaddc66d16bfa2027e28bfd1fe215
 - [ ] Unit test: неизвестное имя, блок кода и текст ссылки не тронуты; в другой Session плагин не включён.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/markdown-epic-links.test.tsx` exit 0 · mac - · ac2a72ba846e2b2b4aeeef15d0f50306afd770d2
+  - evidence: review pass · PR #2842 · - - · cfa779f0e9dbaddc66d16bfa2027e28bfd1fe215
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0; `ci-ok` зелёный на head PR.
+  - evidence: ci-check pass · https://github.com/IDSAD-XL/worfy/actions/runs/48269440172/job/148189679392 · ci - · cfa779f0e9dbaddc66d16bfa2027e28bfd1fe215
 
 ## Итог
 
