@@ -272,8 +272,8 @@ export interface AutopilotToolDeps {
 export interface ForecastSources {
   /** The events of the Project's recent runs, one list per journal (readRecentRuns); a rejection leaves the forecast out. */
   runs(projectId: string): Promise<JournalEvent[][]>
-  /** The app's Limits now. */
-  limits(): LimitsState
+  /** The app's Limits now, of the Project's Claude Code account (worfy-accounts ticket 07). */
+  limits(projectId?: string): LimitsState
   /** Settings → Autopilot: the default Run mode and the Start window, and the budget with its reserve. */
   settings(): { run: AutopilotRunSettings; budget: AutopilotBudget }
   now(): number
@@ -300,7 +300,7 @@ async function forecastLines(sources: ForecastSources, projectId: string, model:
   const left = queue.map((epic) => remainingWaves(model.tickets, epic, tickets))
   const waves = { waves: left.flatMap((part) => part.waves), uncounted: left.flatMap((part) => part.uncounted) }
   const forecast = epicForecast({ samples: waveSamples(runs, vendor?.vendor), waves })
-  return dialogLines({ forecast, wave: waveDurationP90(runs), limits: sources.limits(), now: sources.now(), reserve: settings.budget.reserve, window: settings.run.window, ...(vendor === undefined ? {} : { vendor }) })
+  return dialogLines({ forecast, wave: waveDurationP90(runs), limits: sources.limits(projectId), now: sources.now(), reserve: settings.budget.reserve, window: settings.run.window, ...(vendor === undefined ? {} : { vendor }) })
 }
 
 /** Answers a call of the tool: the text of a start, or throws the refusal. */
@@ -359,11 +359,11 @@ export function autopilotStarter(deps: AutopilotToolDeps): AutopilotStarter {
 export function appAutopilotStarter(): AutopilotStarter {
   let tool: Promise<AutopilotStarter> | null = null
   const load = async (): Promise<AutopilotStarter> => {
-    const [{ sharedChatStarts }, { sharedRegistry }, { sharedOrchestrators }, { appLimits }, { appSettingsStore }, { readRecentRuns }] = await Promise.all([
+    const [{ sharedChatStarts }, { sharedRegistry }, { sharedOrchestrators }, { appProjectLimits }, { appSettingsStore }, { readRecentRuns }] = await Promise.all([
       import('../ipc/autopilot'),
       import('../agent/app-registry'),
       import('../agent/app-orchestrators'),
-      import('../agent/limits'),
+      import('../agent/project-limits'),
       import('../settings/store'),
       import('./journal'),
     ])
@@ -387,7 +387,7 @@ export function appAutopilotStarter(): AutopilotStarter {
       // The same sources as the button's estimate (autopilot.estimate) and the run's start.
       forecast: {
         runs: (projectId) => readRecentRuns(projectId),
-        limits: () => appLimits().snapshot(),
+        limits: (projectId) => appProjectLimits(projectId).snapshot(),
         settings: () => {
           const settings = appSettingsStore().get()
           return { run: autopilotRunOf(settings), budget: budgetFromSettings(settings) }
@@ -396,7 +396,7 @@ export function appAutopilotStarter(): AutopilotStarter {
         // As appVendorLimits of the button's estimate (ipc/autopilot.ts): the Vendor the Project's Orchestrator runs on.
         vendor: (projectId) => {
           const vendor = sharedOrchestrators().runsOn(projectId)
-          return vendorLimitsOf(vendor, appLimits().windowsOf(vendor))
+          return vendorLimitsOf(vendor, appProjectLimits(projectId).windowsOf(vendor))
         },
       },
     })

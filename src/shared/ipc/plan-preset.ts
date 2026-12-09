@@ -30,6 +30,11 @@ export const planPresetReadSchema = z.object({
   subscriptionType: z.string().nullable(),
   /** Why the plan is not known: Claude Code did not answer. Null when it answered. */
   planError: z.string().nullable(),
+  /**
+   * The label of the Claude Code account whose plan this is — the one the Project uses (worfy-accounts ticket 07); absent
+   * while Claude Code has one account on the Machine. Never an e-mail.
+   */
+  account: z.string().optional(),
   /** The Profile's fields; null when the plan has no preset, so nothing was read. */
   profile: planPresetProfileSchema.nullable(),
 })

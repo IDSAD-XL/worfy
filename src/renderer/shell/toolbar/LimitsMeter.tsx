@@ -28,6 +28,11 @@ import { VendorBadge } from '../../session/VendorBadge'
 // src/renderer/shell/shell.css). So a section is as wide as its widest line, not as two bars side by
 // side. Two lines fill the toolbar's height: a Vendor with more windows gets a stack of two per column.
 //
+// A Vendor with two Vendor accounts or more (worfy-accounts ticket 07; owner's decision 9) gets a section per account,
+// its logo followed by the account's label — «Personal», «Work», never an e-mail — and the tooltip «Claude · Work». The
+// first section keeps the test ids it had (`limits-claude`, `limit-five_hour`); another account's carry its id
+// (`limits-claude-<id>`). With one account per Vendor nothing changes.
+//
 // In a narrow window (worfy-polish ticket 48) the toolbar hides the heading, the bars' labels and their
 // reset times (src/renderer/shell/shell.css): each bar shows its value, whose tooltip names the rest
 // (src/renderer/limits/LimitBar.tsx).
@@ -50,23 +55,30 @@ const muted = { fontSize: 'var(--text-11)', color: 'var(--text-muted)' } as cons
  * Vendor's name is its tooltip.
  */
 function SectionView({ section, first }: { section: LimitSection; first: boolean }) {
-  const prefix = first ? 'limit' : `limit-${section.vendor}`
+  const id = section.account === null || first ? section.vendor : `${section.vendor}-${section.account}`
+  const prefix = first ? 'limit' : `limit-${id}`
   return (
     <div
       role="group"
       aria-label={`${section.name} limits`}
       title={section.name}
-      data-testid={`limits-${section.vendor}`}
+      data-testid={`limits-${id}`}
+      data-account={section.account ?? undefined}
       style={{ display: 'flex', alignItems: 'center', gap: SECTION_GAP, flex: 'none' }}
     >
-      <VendorBadge vendor={section.vendor} form="icon" muted testId={`limits-${section.vendor}-logo`} />
+      <VendorBadge vendor={section.vendor} form="icon" muted testId={`limits-${id}-logo`} />
+      {section.label !== null && (
+        <span style={{ ...muted, whiteSpace: 'nowrap' }} data-testid={`limits-${id}-label`}>
+          {section.label}
+        </span>
+      )}
       {section.empty !== null ? (
-        <span style={{ ...muted, whiteSpace: 'nowrap' }} data-testid={`limits-${section.vendor}-empty`}>
+        <span style={{ ...muted, whiteSpace: 'nowrap' }} data-testid={`limits-${id}-empty`}>
           {section.empty}
         </span>
       ) : (
         stacks(section.bars).map((stack) => (
-          <div key={stack[0]?.window} className="w-limits-stack" data-testid={`limits-${section.vendor}-stack`}>
+          <div key={stack[0]?.window} className="w-limits-stack" data-testid={`limits-${id}-stack`}>
             {stack.map((bar) => (
               <LimitBarView key={bar.window} bar={bar} testId={`${prefix}-${bar.window}`} />
             ))}
@@ -106,7 +118,7 @@ export function LimitsMeterView({ state, now, timeZone }: { state: LimitsView; n
         </span>
       ) : (
         sections.map((section, index) => (
-          <Fragment key={section.vendor}>
+          <Fragment key={`${section.vendor}:${section.account ?? ''}`}>
             {index > 0 && <Divider />}
             <SectionView section={section} first={index === 0} />
           </Fragment>

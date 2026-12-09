@@ -90,7 +90,7 @@ function runAsync(file: string, args: string[], stdin: string, options: { env?: 
   })
 }
 
-const written = (dir = dataDir): unknown => JSON.parse(readFileSync(join(dir, 'statusline-limits.json'), 'utf8'))
+const written = (dir = dataDir, file = 'statusline-limits.json'): unknown => JSON.parse(readFileSync(join(dir, file), 'utf8'))
 
 /** The default data folder of a build kind under the test's home, as src/main/storage/paths.ts names it. */
 const defaultDataDir = (kind: BuildKind): string => join(home, relative(homedir(), dataRoot({}, kind)))
@@ -159,6 +159,20 @@ describe.each(ENTRIES)('statusline-bridge (%s)', (entry) => {
     expect(written()).toEqual(RATE_LIMITS)
     expect(readdirSync(packaged)).toEqual([])
     expect(readdirSync(dev)).toEqual([])
+  })
+
+  // worfy-accounts ticket 07: the folder of a Vendor account other than the first names it, and its Limits get a file of
+  // their own; the first account's name keeps the file of before accounts, and a name that is not an id writes nothing.
+  it('with --worfy-account writes the file of that account, still runs the user command, and never one of another shape', () => {
+    expect(run(entry, JSON.stringify(STATUS), ['--worfy-account', 'work0000example', 'cat >/dev/null; echo ok'])).toEqual({ status: 0, stdout: 'ok\n', stderr: '' })
+    expect(written(dataDir, 'statusline-limits-work0000example.json')).toEqual(RATE_LIMITS)
+    expect(readdirSync(dataDir)).toEqual(['statusline-limits-work0000example.json'])
+    expect(run(entry, JSON.stringify(STATUS), ['--worfy-account', 'claude-first'])).toEqual({ status: 0, stdout: '', stderr: '' })
+    expect(written()).toEqual(RATE_LIMITS)
+    for (const bad of ['../x', 'Work0000example', 'a@example.com']) {
+      expect(run(entry, JSON.stringify(STATUS), ['--worfy-account', bad, 'echo still here'])).toMatchObject({ status: 0, stdout: 'still here\n' })
+    }
+    expect(readdirSync(dataDir).sort()).toEqual(['statusline-limits-work0000example.json', 'statusline-limits.json'])
   })
 })
 

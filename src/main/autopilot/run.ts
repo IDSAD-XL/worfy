@@ -488,9 +488,10 @@ export interface AutopilotDeps {
    * Asks the usage once when a Limits window is older than `olderThanMs` (LimitsRefresher.refreshIfOlder),
    * resolving once the answer is in `limits`; without it the Wave's lines carry what `limits` has.
    * `vendor`, a Vendor other than Claude (worfy-multi-vendor ticket 38): polls that Vendor's windows
-   * instead, whatever is known when `olderThanMs` is 0.
+   * instead, whatever is known when `olderThanMs` is 0. `projectId`: the run's Project, whose account is asked
+   * (worfy-accounts ticket 07).
    */
-  usage?: { refresh(olderThanMs: number, vendor?: string): Promise<void> }
+  usage?: { refresh(olderThanMs: number, vendor?: string, projectId?: string): Promise<void> }
   /**
    * The budget of the Limits (worfy-throughput ticket 41): the settings in force, read before each
    * Wave, and the events of the Project's recent runs, the current one included (readRecentRuns).
@@ -1387,7 +1388,7 @@ export class Autopilot {
       if (named !== undefined) run.carried = run.resume.filter((num) => !named.includes(num))
       // The first read of the statuses: a status from before the run is not a change of it.
       statusChanges(run, model.tickets)
-      if (this.deps.limits !== undefined) run.limits = new LimitsWait(this.deps.limits)
+      if (this.deps.limits !== undefined) run.limits = new LimitsWait(this.deps.limits, projectId)
       if (this.deps.retry !== undefined) run.retry = new TurnRetry(this.deps.retry, projectId)
       // Opened before the Orchestrator goes unattended: its Session starts with the run's TMPDIR and git environment.
       const autoApproval = await this.openApproval(run)
@@ -2309,7 +2310,7 @@ export class Autopilot {
       // The Orchestrator's session of the cut-off Wave is gone with the app: the next Wave starts a new one, with
       // wave-brief, as every Wave after a run's first does (worfy-throughput ticket 52).
       run.wavesSent = 1
-      if (this.deps.limits !== undefined) run.limits = new LimitsWait(this.deps.limits)
+      if (this.deps.limits !== undefined) run.limits = new LimitsWait(this.deps.limits, projectId)
       if (this.deps.retry !== undefined) run.retry = new TurnRetry(this.deps.retry, projectId)
       // The policy opens anew: its folder for temporary files is named by a new id, the journal keeps the Run's.
       const autoApproval = await this.openApproval(run)
@@ -3210,12 +3211,12 @@ export class Autopilot {
     if (listsWindows(run.vendor)) return this.freshVendorLimits(run, cutShort)
     if (this.deps.usage !== undefined && !run.rushed) {
       try {
-        await Promise.race([this.deps.usage.refresh(FRESH_USAGE_MS), run.rushing, ...(cutShort === undefined ? [] : [cutShort])])
+        await Promise.race([this.deps.usage.refresh(FRESH_USAGE_MS, undefined, run.projectId), run.rushing, ...(cutShort === undefined ? [] : [cutShort])])
       } catch (error) {
         console.warn(`[autopilot] ${run.projectId}: could not ask the usage before a Wave's line`, error)
       }
     }
-    return journalLimits(this.deps.limits.state())
+    return journalLimits(this.deps.limits.state(run.projectId))
   }
 
   /**
@@ -3229,7 +3230,7 @@ export class Autopilot {
     if (wait === null) return undefined
     if (this.deps.usage !== undefined && !run.rushed) {
       try {
-        await Promise.race([this.deps.usage.refresh(FRESH_USAGE_MS, run.vendor), run.rushing, ...(cutShort === undefined ? [] : [cutShort])])
+        await Promise.race([this.deps.usage.refresh(FRESH_USAGE_MS, run.vendor, run.projectId), run.rushing, ...(cutShort === undefined ? [] : [cutShort])])
       } catch (error) {
         console.warn(`[autopilot] ${run.projectId}: could not read the Limits of ${run.vendor} before a Wave's line`, error)
       }
@@ -3240,7 +3241,7 @@ export class Autopilot {
   /** The windows of the run's Vendor when it is not Claude, for the budget and the forecast (budget-window.ts); undefined on Claude. */
   private vendorLimits(run: Run): VendorLimits | undefined {
     if (!listsWindows(run.vendor)) return undefined
-    return { vendor: run.vendor, windows: run.limits?.windowsOf(run.vendor) ?? this.deps.limits?.windows?.(run.vendor) ?? [] }
+    return { vendor: run.vendor, windows: run.limits?.windowsOf(run.vendor) ?? this.deps.limits?.windows?.(run.vendor, run.projectId) ?? [] }
   }
 
   /** The Run mode a start that names none goes in: the default of Settings → Autopilot (AutopilotDeps.runSettings). */
@@ -3304,7 +3305,7 @@ export class Autopilot {
     const estimate = waveEstimate(runs, run.vendor)
     const tickets = estimate === null ? 0 : readyWave(await this.freshTickets(run), run.epic, run.cycle.named).ready.length
     const vendor = this.vendorLimits(run)
-    return budgetDecision({ budget, now: this.now(), limits: limits.state(), runs, estimate, tickets, ...(vendor === undefined ? {} : { vendor }) })
+    return budgetDecision({ budget, now: this.now(), limits: limits.state(run.projectId), runs, estimate, tickets, ...(vendor === undefined ? {} : { vendor }) })
   }
 
   /** The budget stops the next Wave (ticket 41): `budget-stop` and `waiting-until` go to the journal, and the run waits (waitAtBoundary). */
@@ -3399,7 +3400,7 @@ export class Autopilot {
         console.warn(`[autopilot] ${run.projectId}: could not read the journals for the forecast; it goes without samples`, error)
       }
       const now = this.now()
-      const limits = this.deps.limits?.state() ?? { windows: {} }
+      const limits = this.deps.limits?.state(run.projectId) ?? { windows: {} }
       const vendor = this.vendorLimits(run)
       const forecast = epicForecast({ samples: waveSamples(runs, run.vendor), waves: queueWaves(run, tickets) })
       const duration = waveDurationP90(runs)

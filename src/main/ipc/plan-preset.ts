@@ -12,13 +12,20 @@
 // --field agents` (ADR-0073): worfy never writes it itself (ADR-0002, ADR-0005). `planPreset.read`
 // only reads; `planPreset.apply` — the click of Apply — writes the preset from the table in
 // src/shared/agent/plan-preset.ts, then turns on the Autopilot budget of this Machine.
+//
+// The plan is that of the Claude Code account the Project uses (worfy-accounts ticket 07; owner's decision 9, story 24):
+// a Pro account and a Max account each get their own preset, and the read names the account's label — never its
+// e-mail — while Claude Code has two accounts or more. The budget switch stays one on the Machine: its reserve is a share
+// of a window, and the window a run weighs it against is that of its Project's account (src/main/agent/project-limits.ts).
 import { resolve } from 'node:path'
 import { app } from 'electron'
 import type { AgentEvent } from '../../shared/agent/events'
 import { PLAN_PRESETS, planOf, presetFor } from '../../shared/agent/plan-preset'
 import { planPresetApply, planPresetRead, type PlanPresetApplyResult, type PlanPresetProfile, type PlanPresetRead } from '../../shared/ipc/plan-preset'
 import type { AppSettingsPatch } from '../../shared/settings/app-settings'
+import { DEFAULT_FIRST_ACCOUNT_LABEL, type VendorAccount } from '../../shared/vendors/account'
 import { sharedRegistry } from '../agent/app-registry'
+import { appClaudeAccountOfCwd } from '../agent/project-limits'
 import type { AccountInfoLike } from '../agent/session'
 import type { EventSink } from '../agent/session/types'
 import { realInsideProjects } from '../link/caller'
@@ -26,6 +33,7 @@ import { projectStore } from '../projects/store'
 import { appSettingsStore } from '../settings/store'
 import { claudeHome } from '../storage/paths'
 import { harnessScriptEnv } from '../harness/script-env'
+import { vendorAccountStore } from '../vendors/accounts-store'
 import { vendorDriver } from '../vendors/registry'
 import { HarnessScriptStartError, scriptFailureDetail, type ProfileRun } from '../workflow/profile'
 import { defineHandler, type HandlerModule } from './index'
@@ -112,8 +120,18 @@ function readOf(stdout: string): PlanPresetProfile {
   throw new Error(`bin/profile-set --read printed an unexpected answer: ${JSON.stringify(stdout.slice(0, 200))}`)
 }
 
-export interface PlanPresetHandlersOptions {
+/** The plan of the Claude Code account a Project uses, and that account's label while there are two or more (worfy-accounts ticket 07). */
+export interface AccountPlan {
   plan: Pick<PlanSource, 'get'>
+  /** The label of the account, never its e-mail; null while Claude Code has one account on the Machine. */
+  label: string | null
+}
+
+export interface PlanPresetHandlersOptions {
+  /** The plan of the first Claude Code account: the one a root of no Project of this Machine is read with. */
+  plan: Pick<PlanSource, 'get'>
+  /** The plan of the account of the Project at `root` (a root of a Project of this Machine); `plan` unlabelled by default. */
+  accountPlan?: (root: string) => AccountPlan
   projects?: () => readonly { readonly path: string }[]
   /** `bin/profile-set`; the app's (profileSetRunner) when absent. */
   profileSet?: ProfileSetRunner
@@ -127,27 +145,32 @@ export function planPresetHandlers(options: PlanPresetHandlersOptions): HandlerM
   const setAppSettings = options.setAppSettings ?? ((patch) => void appSettingsStore().set(patch))
   /** The root as a Project of this Machine, or null: a window that shows a Linked machine sends that Machine's roots here. */
   const projectOf = (root: string): string | null => realInsideProjects(resolve(root), projects())
+  /** The plan of the account the Project at `checked` uses (worfy-accounts ticket 07); the first account's for no Project. */
+  const accountPlan = (checked: string | null): AccountPlan => (checked === null || options.accountPlan === undefined ? { plan: options.plan, label: null } : options.accountPlan(checked))
   return [
     defineHandler(planPresetRead, async ({ root }): Promise<PlanPresetRead> => {
-      const plan = await options.plan.get()
-      if (presetFor(plan.subscriptionType) === null) return { subscriptionType: plan.subscriptionType, planError: plan.error, profile: null }
       const checked = projectOf(root)
+      const { plan: source, label } = accountPlan(checked)
+      const account = label === null ? {} : { account: label }
+      const plan = await source.get()
+      if (presetFor(plan.subscriptionType) === null) return { subscriptionType: plan.subscriptionType, planError: plan.error, profile: null, ...account }
       if (checked === null) return { subscriptionType: plan.subscriptionType, planError: null, profile: { available: false, reason: 'not a Project of this Machine' } }
       const run = await runOrTooOld(profileSet, ['-C', checked, ...FIELDS, '--read'])
-      if (run === null) return { subscriptionType: plan.subscriptionType, planError: null, profile: { available: false, reason: 'this Harness has no bin/profile-set --field' } }
+      if (run === null) return { subscriptionType: plan.subscriptionType, planError: null, profile: { available: false, reason: 'this Harness has no bin/profile-set --field' }, ...account }
       if (run.code !== 0) throw failure(run, '--read')
-      return { subscriptionType: plan.subscriptionType, planError: null, profile: readOf(run.stdout) }
+      return { subscriptionType: plan.subscriptionType, planError: null, profile: readOf(run.stdout), ...account }
     }),
     defineHandler(planPresetApply, async ({ root, plan, expected }): Promise<PlanPresetApplyResult> => {
       const preset = PLAN_PRESETS[plan]
       if (preset === undefined) throw new Error(`planPreset.apply: the plan ${plan} has no preset`)
-      // The plan is main's, not the window's: a window that read before the sign-in changed gets no preset of the old plan.
-      const now = await options.plan.get()
+      const checked = projectOf(root)
+      if (checked === null) throw new Error(`planPreset.apply: ${root} is not a Project of this Machine; a Profile is written on the Machine of its Project`)
+      // The plan is main's, not the window's, and that of the Project's account: a window that read before the sign-in
+      // changed gets no preset of the old plan.
+      const now = await accountPlan(checked).plan.get()
       if (planOf(now.subscriptionType) !== plan) {
         throw new Error(`planPreset.apply: Claude Code is signed in with ${now.subscriptionType ?? 'no known plan'} now, not ${preset.label}; read the plan again`)
       }
-      const checked = projectOf(root)
-      if (checked === null) throw new Error(`planPreset.apply: ${root} is not a Project of this Machine; a Profile is written on the Machine of its Project`)
       const run = await runOrTooOld(profileSet, ['-C', checked, ...FIELDS, '--expect', expected, '--set', '-'], JSON.stringify(preset.profile))
       if (run === null) return { status: 'too-old' }
       if (run.code === PROFILE_SET_CONFLICT) return { status: 'conflict' }
@@ -173,12 +196,81 @@ export async function askDriverPlan(signal: AbortSignal): Promise<Pick<AccountIn
   return { subscriptionType: connection?.plan ?? undefined }
 }
 
-/** The app's plan: every Session's events feed it from the time the IPC handlers are registered; an ask in flight stops when the app quits. */
-function appPlan(): PlanSource {
-  const plan = new PlanSource(askDriverPlan)
-  sharedRegistry().observe(plan.note)
-  app.on('will-quit', () => plan.stop())
-  return plan
+/** The plan of the Claude Code account kept in `folder`: accountInfo() of a Claude Code process with that CLAUDE_CONFIG_DIR. */
+export async function askFolderPlan(folder: string, signal: AbortSignal): Promise<Pick<AccountInfoLike, 'subscriptionType'>> {
+  const { askSignedInAccount } = await import('./first-run')
+  return { subscriptionType: (await askSignedInAccount(signal, folder)).subscriptionType }
 }
 
-export default planPresetHandlers({ plan: appPlan() })
+/**
+ * The plan of each Claude Code account (worfy-accounts ticket 07; spec, owner's decision 9, story 24): a PlanSource per
+ * account, made on first use. The first account's asks the Claude driver (askDriverPlan), another's asks Claude Code in
+ * its own folder; a Session's `account` event sets the plan of the account it runs under (note).
+ */
+export class AccountPlans {
+  private readonly sources = new Map<string, PlanSource>()
+  private stopped = false
+
+  /** `folderOf`: the folder of an account other than the first; null for the first, and for an account gone from the Machine. */
+  constructor(
+    private readonly folderOf: (account: string) => string | null,
+    private readonly askFirst: (signal: AbortSignal) => Promise<Pick<AccountInfoLike, 'subscriptionType'>> = askDriverPlan,
+    private readonly askFolder: (folder: string, signal: AbortSignal) => Promise<Pick<AccountInfoLike, 'subscriptionType'>> = askFolderPlan,
+  ) {}
+
+  /** The plan of `account`; of the first account for null or a first account. */
+  of(account: string | null): PlanSource {
+    const folder = account === null ? null : this.folderOf(account)
+    const key = folder === null ? '' : (account as string)
+    let source = this.sources.get(key)
+    if (source === undefined) {
+      source = new PlanSource(folder === null ? this.askFirst : (signal) => this.askFolder(folder, signal))
+      if (this.stopped) source.stop()
+      this.sources.set(key, source)
+    }
+    return source
+  }
+
+  /** A Session's event, given to the plan of the account `account` it runs under. */
+  note(account: string | null, sessionId: string, event: AgentEvent): void {
+    this.of(account).note(sessionId, event)
+  }
+
+  stop(): void {
+    this.stopped = true
+    for (const source of this.sources.values()) source.stop()
+  }
+}
+
+/**
+ * The app's plans: every Session's `account` event goes to the plan of the account of the Project it runs in, from the
+ * time the IPC handlers are registered; an ask in flight stops when the app quits. A Project names its account in its
+ * settings (appClaudeAccountOfCwd reads it); the label goes with the plan while Claude Code has two accounts or more.
+ */
+function appPlans(): Pick<PlanPresetHandlersOptions, 'plan' | 'accountPlan'> {
+  const accounts = (): readonly VendorAccount[] => vendorAccountStore().list()
+  const plans = new AccountPlans((account) => accounts().find((each) => each.id === account && each.vendor === 'claude')?.folder ?? null)
+  const registry = sharedRegistry()
+  registry.observe((sessionId, event) => {
+    if (event.type !== 'account') return
+    let account: string | null = null
+    try {
+      account = appClaudeAccountOfCwd(registry.get(sessionId).info().cwd)
+    } catch {
+      // A Session already gone: the event names the first account's plan, as before accounts.
+    }
+    plans.note(account, sessionId, event)
+  })
+  app.on('will-quit', () => plans.stop())
+  return {
+    plan: plans.of(null),
+    accountPlan: (root) => {
+      const account = appClaudeAccountOfCwd(root)
+      const claude = accounts().filter((each) => each.vendor === 'claude')
+      const label = claude.length < 2 ? null : (claude.find((each) => each.id === account)?.label ?? DEFAULT_FIRST_ACCOUNT_LABEL)
+      return { plan: plans.of(account), label }
+    },
+  }
+}
+
+export default planPresetHandlers(appPlans())

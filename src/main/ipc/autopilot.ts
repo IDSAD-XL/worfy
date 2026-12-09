@@ -51,7 +51,8 @@ import { heldMayGo, sharedOrchestrators } from '../agent/app-orchestrators'
 import { sharedRegistry, tellLiveSessions } from '../agent/app-registry'
 import { openRunApproval, sweepRunTemps } from '../agent/auto-approve/run-approval'
 import { agentEnv } from '../agent/env'
-import { appLimits, observeSessionLimits } from '../agent/limits'
+import { observeSessionLimits } from '../agent/limits'
+import { appProjectLimits } from '../agent/project-limits'
 import { refreshAppUsage } from '../agent/limits-usage'
 import { ChatStarts } from '../autopilot/chat-start'
 import { harnessDriftWatch } from '../autopilot/harness-drift'
@@ -84,7 +85,8 @@ import { workflowHub } from './workflow'
 /** What `autopilot.estimate` reads; tests pass their own. */
 export interface EstimateSources {
   runs(projectId: string): ReturnType<typeof readRecentRuns>
-  limits(): LimitsState
+  /** The Limits of the Project's Claude Code account (worfy-accounts ticket 07). */
+  limits(projectId?: string): LimitsState
   /**
    * The Vendor of the Project's Orchestrator and its windows when it is not Claude (worfy-multi-vendor
    * ticket 38, appVendorLimits); absent or undefined: Claude.
@@ -99,10 +101,10 @@ export interface EstimateSources {
  */
 export function appVendorLimits(projectId: string): VendorLimits | undefined {
   const vendor = sharedOrchestrators().runsOn(projectId)
-  return vendorLimitsOf(vendor, appLimits().windowsOf(vendor))
+  return vendorLimitsOf(vendor, appProjectLimits(projectId).windowsOf(vendor))
 }
 
-const appEstimateSources: EstimateSources = { runs: (projectId) => readRecentRuns(projectId), limits: () => appLimits().snapshot(), vendor: appVendorLimits }
+const appEstimateSources: EstimateSources = { runs: (projectId) => readRecentRuns(projectId), limits: (projectId) => appProjectLimits(projectId).snapshot(), vendor: appVendorLimits }
 
 /** The handlers over an Autopilot; tests pass their own. */
 export function autopilotHandlers(
@@ -159,7 +161,7 @@ export function autopilotHandlers(
       void current.refreshHarness?.(projectId)?.catch((error: unknown) => console.warn(`[autopilot] ${projectId}: could not compare the Harness with main`, error))
       return current.state(projectId)
     }),
-    defineHandler(autopilotEstimate, async ({ projectId }) => estimateAnswer(await sources.runs(projectId), sources.limits(), sources.vendor?.(projectId))),
+    defineHandler(autopilotEstimate, async ({ projectId }) => estimateAnswer(await sources.runs(projectId), sources.limits(projectId), sources.vendor?.(projectId))),
   ]
 }
 
@@ -283,7 +285,7 @@ export function sharedAutopilot(): Autopilot {
         openRunApproval({ root, epic, dataDir: dataRoot(), harnessHome: harnessHome(), shellEnv: (await agentEnv()).env, sessions: sharedRegistry() }),
     },
     // Before a Wave's line in the journal: one usage ask when the number is older than 5 minutes.
-    usage: { refresh: (olderThanMs, vendor) => refreshAppUsage(olderThanMs, vendor) },
+    usage: { refresh: (olderThanMs, vendor, projectId) => refreshAppUsage(olderThanMs, vendor, projectId) },
     // Read before each Wave: a change in Settings counts from the next Wave of a run that goes on.
     budget: {
       settings: () => budgetFromSettings(appSettingsStore().get()),
@@ -292,9 +294,10 @@ export function sharedAutopilot(): Autopilot {
     // The default Run mode at a start without one, and the Start window before each Wave (worfy-resource-planner ticket 05).
     runSettings: () => autopilotRunOf(appSettingsStore().get()),
     limits: {
-      state: () => appLimits().snapshot(),
+      // The Limits of the run's Project account (worfy-accounts ticket 07): a run waits for the reset of its own window.
+      state: (projectId) => appProjectLimits(projectId).snapshot(),
       // A run on another Vendor than Claude reads that Vendor's windows (worfy-multi-vendor ticket 38).
-      windows: (vendor) => appLimits().windowsOf(vendor),
+      windows: (vendor, projectId) => appProjectLimits(projectId).windowsOf(vendor),
       observeSession: (isSession, listener) => observeSessionLimits((sink) => sharedRegistry().observe(sink), isSession, listener),
       send: (sessionId, text) => {
         sharedRegistry().get(sessionId).send(text)

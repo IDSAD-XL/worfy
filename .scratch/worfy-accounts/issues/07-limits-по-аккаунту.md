@@ -1,7 +1,8 @@
 # 07: Limits по аккаунту — состояние, bridge status line, probe, ledger, ожидания, Plan preset
 
 Type: task
-Status: open
+Status: claimed 2026-12-09T05:26Z
+Branch: worfy-accounts/07
 Blocked by: 03
 Source: [spec.md](../spec.md), «Ticket-ы», 6; «Решения владельца», 1, 9; «Решения по реализации» («Limits»); «Решения по
 test-ам», Seam 3; истории 22–24; «Волны», Wave 2; [заметка для Orchestrator-а](../../../docs/product/project-accounts/для-orchestrator-а-три-epic-а.md),
@@ -64,3 +65,36 @@ test-ам», Seam 3; истории 22–24; «Волны», Wave 2; [замет
 - [ ] Limits показываются строкой на аккаунт со вторым аккаунтом; с одним — без изменений.
 - [ ] Датированный Amendment ADR-0118, п. 6 влит (и ADR-0005, если появилось хранилище на аккаунт).
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0; `ci-ok` зелёный на head PR.
+
+## Итог
+
+- **Состояние на аккаунт** — `LimitsByAccount` в `src/main/agent/limits.ts`: `LimitsTracker` на каждый Vendor account.
+  Первый аккаунт Vendor-а (`claude-first`, `codex-first`) пишет, как прежде, `limits.json` и `statusline-limits.json`.
+  Любой другой — `limits-<id>.json` и `statusline-limits-<id>.json` (`limitsFileOf`, `statuslineFileOf`; id другой формы
+  файла не получает). `appLimits()` без аргумента — по-прежнему первый аккаунт. `rate_limit_event` Session-а уходит в
+  аккаунт Project-а, в папке которого она идёт (`observe` с `appClaudeAccountOfCwd`).
+- **Аккаунт Project-а** — `src/main/agent/project-limits.ts`. Читает `vendorAccounts` настроек Project-а через
+  `readProjectVendorAccounts` и `projectVendorAccount` Ticket-а 05, своего reader-а нет. Через `appProjectLimits` читают
+  окно ожидание Autopilot (`LimitsWait` с `projectId`), его forecast и бюджет, prepare, chat-confirm, Auto-continue
+  Orchestrator-а, порог Schedule-а (`appKnownLimits(projectId)`) и проверки Assistant-а (ожидания Session-ов, закрытый
+  список). Бюджет Autopilot (вкл., резерв) остаётся настройкой Machine: это доля, а окно берётся у аккаунта Project-а.
+- **Bridge status line** — `--worfy-account <id>` сразу после пути скрипта (`.mjs` и `.sh`). Пишет файл аккаунта.
+  E-mail и token не печатает. `withBridge`, `accountOfRest` и `limitsBridgeState` (`src/main/harness/status-line.ts`)
+  считают папку подключённой, только если аккаунт в команде — её. «Set up…» строки «Limits from terminal» после того
+  же согласия пишет команду в `settings.json` каждой существующей папки Claude-аккаунта (`accountSettingsFiles`).
+- **Probe** — `AccountRefreshers` (`src/main/agent/limits-usage.ts`): `LimitsRefresher` на каждый аккаунт, кроме первого,
+  которым пользуется хоть один Project Machine (`appAccountsInUse`). Запрос usage идёт с `CLAUDE_CONFIG_DIR` папки
+  аккаунта (`claudeUsageReader(folder)`), опрос Codex — с `CODEX_HOME` (`codexAccountPoll`). `refreshAppUsage` с
+  `projectId` обновляет окно аккаунта Project-а.
+- **Limits ledger** — `UsageService` берёт окно аккаунта Project-а и папки только этого аккаунта (`homes` в
+  `other-projects.ts`). Usage Assistant-а считается только в окне первого аккаунта.
+- **Plan preset** — `AccountPlans` (`src/main/ipc/plan-preset.ts`): план аккаунта Project-а, в папке аккаунта. Apply
+  отказывает, если пресет не совпадает с планом аккаунта Project-а. Settings → Plan называет аккаунт, когда у Claude
+  Code их два и больше.
+- **Вид Limits** — `limitSections` и `LimitsMeter`: со вторым аккаунтом — секция на аккаунт с меткой (`Claude Code ·
+  Work`), e-mail не показывается; с одним аккаунтом на Vendor-а — как было.
+- **ADR** — Amendment-ы 2026-12-09: ADR-0118 п. 6 (порог — доля окна аккаунта Project-а) и ADR-0005 (файлы на аккаунт).
+- **Не переведены, до следующих Ticket-ов**: Terminal AI и Assistant (свой процесс на Machine, Ticket 09) читают окно
+  первого аккаунта; Codex Session пишет окна в первый аккаунт, пока не идёт в `CODEX_HOME` аккаунта (Ticket 08);
+  Auto-continue ручного хода (`src/main/ipc/auto-continue.ts`) смотрит окна всей Machine; строка «Limits from
+  terminal» в Health check и форма миграции Harness смотрят только папку первого аккаунта.

@@ -53,7 +53,7 @@ import { vendorDriver } from '../vendors/registry'
 import { sharedNodeSessions } from './app-node-sessions'
 import { sharedRegistry, tellLiveSessions } from './app-registry'
 import { claudeTranscript, Continuity, parentState, processListing, type ContinuityOutcome, type RestartCheckDeps, type RunClaim, type RunProgram } from './continuity'
-import { appLimits } from './limits'
+import { appProjectLimits } from './project-limits'
 import { refreshAppUsage } from './limits-usage'
 import { Orchestrators } from './orchestrator'
 import { clockText, OrchestratorContinue } from './orchestrator-continue'
@@ -191,10 +191,11 @@ export function sharedOrchestratorContinue(): OrchestratorContinue {
       },
       paused: (projectId) => projectStore().paused(projectId),
       observePause: (listener) => projectStore().onChange(() => listener()),
-      limits: () => appLimits().snapshot(),
+      // The Limits of the Project's account (worfy-accounts ticket 07), as a run reads them.
+      limits: (projectId) => appProjectLimits(projectId).snapshot(),
       // Codex: the windows read anew before a continuation after the Limits, as a run does (ipc/autopilot.ts).
-      windows: (vendor) => appLimits().windowsOf(vendor),
-      usage: { refresh: (olderThanMs, vendor) => refreshAppUsage(olderThanMs, vendor) },
+      windows: (vendor, projectId) => appProjectLimits(projectId).windowsOf(vendor),
+      usage: { refresh: (olderThanMs, vendor, projectId) => refreshAppUsage(olderThanMs, vendor, projectId) },
       ...continuePauseSeam(process.env),
     })
     app.on('will-quit', () => made.stop())

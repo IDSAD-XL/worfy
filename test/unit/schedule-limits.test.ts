@@ -57,9 +57,9 @@ function known(windows: Windows, scheduleLimits?: AppSettings['scheduleLimits'])
   return { limits: new LimitsTracker({ dataDir: dir }), settings: scheduleLimits === undefined ? {} : { scheduleLimits }, now: NOW }
 }
 
-type Asked = Pick<Schedule, 'vendor' | 'limits'>
-const claude = (limits: Schedule['limits'] = 'global'): Asked => ({ vendor: 'claude', limits })
-const codex = (limits: Schedule['limits'] = 'global'): Asked => ({ vendor: 'codex', limits })
+type Asked = Pick<Schedule, 'projectId' | 'vendor' | 'limits'>
+const claude = (limits: Schedule['limits'] = 'global'): Asked => ({ projectId: 'demo-project', vendor: 'claude', limits })
+const codex = (limits: Schedule['limits'] = 'global'): Asked => ({ projectId: 'demo-project', vendor: 'codex', limits })
 
 /** What main knows with Codex's windows as its driver reads them from `account/rateLimits/read`. */
 function knownCodex(windows: Pick<RateLimitSnapshot, 'primary' | 'secondary'>, scheduleLimits?: AppSettings['scheduleLimits']): KnownLimits {

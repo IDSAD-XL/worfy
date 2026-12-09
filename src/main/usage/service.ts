@@ -22,6 +22,10 @@
 //   (countedAt of src/shared/assistant/budget.ts), as the Assistant's own screen counts it;
 // - the 7-day window of `<WORFY_DATA_DIR>/limits.json`: U, its reset and when it was read.
 //
+// The window is that of the Project's Claude Code account (worfy-accounts ticket 07; owner's decision 9): U comes from
+// that account's Limits file (limitsFileOf), only the other folders of that account are read for W, and the Assistant's
+// calls count only for the first account, which the Assistant goes through. A Machine with one account reads as before.
+//
 // The calibration (estimateShare of share-estimate.mjs) divides U by the weight W of every Claude response of this
 // Machine from the window start to the moment U was read: the Project's, the other folders' and the Assistant's calls.
 // Codex weighs nothing in this Epic. How many files of the other folders could not be read goes with it (`unreadable`):
@@ -56,12 +60,13 @@ import { UNNAMED_VENDOR } from '../../shared/vendors/vendor'
 import { DEFAULT_PIPELINE } from '../../shared/workflow/pipeline'
 import type { WorkFact } from '../../shared/work-track/facts'
 import { periodBounds } from '../../shared/work-track/lanes'
-import { LIMITS_FILE } from '../agent/limits'
+import { isFirstAccount, limitsFileOf } from '../agent/limits'
+import { projectSettingsAccountOf, type ProjectAccountOf } from '../agent/project-limits'
 import { USAGE_FILE } from '../assistant/budget/ledger'
 import { listRuns, type RunSummary } from '../autopilot/journal'
 import { readRunTranscripts, type RunTranscripts } from '../flight-recorder/transcripts'
 import { dataRoot } from '../storage/paths'
-import { claudeHomes } from '../storage/vendor-homes'
+import { claudeHomeFolders, claudeHomes } from '../storage/vendor-homes'
 import type { HistoryPart } from '../vendors/history'
 import { journalRunFacts, type JournalWave } from '../work-track/service'
 import { appTranscriptCache, claudePart, codexPart, filesOn, sessionFiles, type CanvasSession, type ClaudePart, type TranscriptCache } from '../work-track/transcripts'
@@ -109,6 +114,11 @@ export interface LedgerServiceOptions {
   platform?: NodeJS.Platform
   /** The clock, in ms; Date.now by default. */
   now?: () => number
+  /**
+   * The Vendor account of a Project (worfy-accounts ticket 07); by default the one its settings.json in WORFY_DATA_DIR
+   * names (projectSettingsAccountOf), the first account for a Project that names none.
+   */
+  account?: ProjectAccountOf
 }
 
 /** What the Bindings of the Canvas are read from: the app's stores, or a test's. */
@@ -260,16 +270,28 @@ export class LedgerService {
     return answer
   }
 
+  /**
+   * The window the Project's share is of (worfy-accounts ticket 07): the Limits file of its Claude Code account, the
+   * Claude Code folders of that account — only their other Sessions share the window —, and the Assistant's calls only
+   * when the account is the first, the one the Assistant goes through.
+   */
+  private async accountWindow(projectId: string): Promise<{ limits: Promise<LimitsState | null>; assistant: Promise<UsageLedger | null>; homes: readonly string[] }> {
+    const data = dataRoot(this.env)
+    const account = (this.options.account ?? projectSettingsAccountOf((id) => join(data, id)))(projectId, 'claude')
+    const first = isFirstAccount(account)
+    const homes = (await claudeHomeFolders(this.env)).filter((home) => home.account === (first ? null : account)).map((home) => home.folder)
+    return {
+      limits: readData<LimitsState>(join(data, limitsFileOf(account)), (value) => limitsStateSchema.safeParse(value)),
+      assistant: first ? readData<UsageLedger>(join(data, USAGE_FILE), (value) => usageLedgerSchema.safeParse(value)) : Promise.resolve(null),
+      homes,
+    }
+  }
+
   private async computeRead(projectId: string, scope: LedgerScope): Promise<LedgerView> {
     const root = this.options.projectRoot(projectId)
     const now = this.now()
-    const data = dataRoot(this.env)
-    const [canvas, limits, assistant, summaries] = await Promise.all([
-      this.options.canvas(projectId),
-      readData<LimitsState>(join(data, LIMITS_FILE), (value) => limitsStateSchema.safeParse(value)),
-      readData<UsageLedger>(join(data, USAGE_FILE), (value) => usageLedgerSchema.safeParse(value)),
-      listRuns(projectId, { env: this.env }),
-    ])
+    const window = await this.accountWindow(projectId)
+    const [canvas, limits, assistant, summaries] = await Promise.all([this.options.canvas(projectId), window.limits, window.assistant, listRuns(projectId, { env: this.env })])
     const platform = this.options.platform ?? process.platform
     // A response noted twice (a turn's usage sent again) counts once.
     const live = mergeById(this.live.of(root, platform)).records
@@ -308,6 +330,7 @@ export class LedgerService {
       live,
       codex,
       exclude: this.options.exclude ?? [],
+      homes: window.homes,
       bindings: [],
     }
     // The Bindings of the Sessions of the scope's responses, which the transcripts name; then the ledger, in the
@@ -331,14 +354,10 @@ export class LedgerService {
    */
   private async computeCache(projectId: string, session: string): Promise<LedgerCacheView> {
     const root = this.options.projectRoot(projectId)
-    const data = dataRoot(this.env)
-    const [canvas, limits, assistant] = await Promise.all([
-      this.options.canvas(projectId),
-      readData<LimitsState>(join(data, LIMITS_FILE), (value) => limitsStateSchema.safeParse(value)),
-      readData<UsageLedger>(join(data, USAGE_FILE), (value) => usageLedgerSchema.safeParse(value)),
-    ])
+    const window = await this.accountWindow(projectId)
+    const [canvas, limits, assistant] = await Promise.all([this.options.canvas(projectId), window.limits, window.assistant])
     const platform = this.options.platform ?? process.platform
-    return this.ledger().ledgerCache({ projectId, session, now: this.now(), root, platform, canvas: ledgerCanvas(canvas), limits, assistant, exclude: this.options.exclude ?? [] })
+    return this.ledger().ledgerCache({ projectId, session, now: this.now(), root, platform, canvas: ledgerCanvas(canvas), limits, assistant, exclude: this.options.exclude ?? [], homes: window.homes })
   }
 
   /**
