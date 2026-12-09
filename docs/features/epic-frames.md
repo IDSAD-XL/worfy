@@ -30,6 +30,23 @@ buttons — opens the Epic overview over the whole main area: the Epic's header,
 the main branch in Full mode and from the Workflow folder in Silent mode; Esc or **Back** returns to the Canvas. A frame
 opened from the Done shelf opens it the same way. A double click on the empty plane still creates a Note.
 
+**The Work tab of the Epic overview** shows the work of the Epic, and opening it asks neither GitHub nor a model:
+
+- **Pull requests**: one row per `PR:` line of its Tickets, with the Ticket. The PR links to `<repository page>/pull/<N>`,
+  built from the number and the `origin` of the Project. A PR of another repository, or of a Project without a GitHub
+  page, is plain text.
+- **Sessions**: the archived Sessions of the Epic and of its Tickets, the list of the frame's «N sessions». A click opens
+  the Session read-only from its transcript.
+- **Run history and Code story**: Run history with the list of runs kept to this Epic, and the Code story of the Epic and
+  of each Ticket that has one. A story that does not open says why.
+- **Evidence**: for each Ticket with items in its done section, `N of M verified`, its manual items, and **Show the
+  matrix**, the Ticket's Evidence matrix.
+- **Returns**: the summary of the frame's **Returns**, from the same read. It is read only when **Read returns** is
+  pressed; **Read again** reads once more.
+
+A part with nothing in it says so: `No pull requests`, `No archived Sessions of this Epic.`, `No Code story yet.`,
+`No Evidence`, and an Epic without Tickets has no returns to read.
+
 **The agent's status line on a Ticket.** While an agent works on a Ticket, its card shows that agent's status line
 under the title: what it does now and how long this step has taken, `Running pnpm test · 12 s`. The agent is the
 Session or Subagent bound to the Ticket by a Binding, in any mode: an Autopilot run, a Wave run by hand, Ship ticket or a
@@ -116,6 +133,7 @@ screens show one Project with the same places ([ADR-0075](../adr/0075-epic-frame
 | `src/renderer/canvas/ticket-card.ts` (`AGENT_LINE`), `src/renderer/canvas/epic-layout.ts` (`agentLines`) | The room of that line, given only to the cards that have one now |
 | `src/renderer/canvas/actions/EpicReturns.tsx`, `src/renderer/canvas/actions/epic-returns.css` | The action Returns and its popover |
 | `src/renderer/epic-overview/open.ts`, `src/renderer/epic-overview/EpicOverview.tsx` | The Epic overview the frame's double click opens, and its read through `epic.read` |
+| `src/renderer/epic-overview/WorkTab.tsx`, `src/renderer/epic-overview/work-tab.css` | The Work tab of the overview: pull requests, Sessions, Run history and Code story, Evidence, Returns |
 | `src/shared/flight-recorder/epic-returns.ts` | `epicReturns`: the pairs, their reasons and Tickets, and the line of unknown reasons, from the paths. Pure |
 | `src/shared/ipc/epic-returns.ts`, `src/main/ipc/epic-returns.ts`, `src/main/flight-recorder/ticket-path-reader.ts` (`readEpic`) | The channel `epicReturns.read` and the read of every path of an Epic |
 
@@ -138,6 +156,7 @@ Nodes.
   `test/contract/epic-returns.test.ts`: the read of an Epic's paths on a fake `gh`, and its number of calls;
   `test/e2e/epic-returns.spec.ts`: the action in the app, with the keyboard and axe.
 - `test/unit/epic-overview-view.test.tsx`: the Epic overview, its header, tabs and entries;
+  `test/unit/epic-overview-work.test.tsx`: its Work tab, with no call when it opens;
   `test/e2e/epic-overview.spec.ts`: the frame's double click and the palette open it, Esc goes back.
 
 ## Done shelf

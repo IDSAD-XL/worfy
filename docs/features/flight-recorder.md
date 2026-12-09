@@ -174,7 +174,9 @@ Selecting a Wait or an Orchestrator turn highlights the rows of its Tickets.
 
 The filter field takes a Ticket (`07`, `Ticket 7`, or `worfy-pipeline/07`), an agent (its name, such as `verify-05`, or
 the start of its id), a PR (`#460`, `PR 460`, `460`) or a word of a reason or of a wait's cause (`rejected`,
-`background`). Digits alone match a Ticket or a PR number, never a part of a sha, an agent id or a reason.
+`background`). Digits alone match a Ticket or a PR number, never a part of a sha, an agent id or a reason. The name of
+an Epic of the run (`worfy-pipeline`) keeps the spans of that Epic's Tickets, and not those of an Epic whose name begins
+with it.
 
 **Problems only** keeps the failures (`failed`, `rejected`, `blocked`, `stopped`, `cut-off`), the retries, the Tickets
 with a block mark, and every wait. The run itself never counts. A Ticket the run left unfinished is `stopped` only once
