@@ -381,11 +381,13 @@ export interface EpicOverviewViewProps {
   onBack: () => void
   /** The heading of the view: the focus goes there when the view opens. */
   headingRef?: Ref<HTMLHeadingElement> | undefined
+  /** The Ticket to show open: the view starts on the Tickets tab with it open (ticket 13). */
+  openTicket?: number | null | undefined
 }
 
-/** The overview of one Epic as read; it starts on the Overview tab. */
-export function EpicOverviewView({ projectId, read, onBack, headingRef }: EpicOverviewViewProps) {
-  const [tab, setTab] = useState<TabId>('overview')
+/** The overview of one Epic as read; it starts on the Overview tab, or on the Tickets tab with `openTicket` open. */
+export function EpicOverviewView({ projectId, read, onBack, headingRef, openTicket = null }: EpicOverviewViewProps) {
+  const [tab, setTab] = useState<TabId>(openTicket === null ? 'overview' : 'tickets')
   return (
     <div className="w-eo" data-testid="epic-overview" data-epic={read.overview.header.name}>
       <Header overview={read.overview} onBack={onBack} headingRef={headingRef} />
@@ -404,7 +406,7 @@ export function EpicOverviewView({ projectId, read, onBack, headingRef }: EpicOv
           <SpecTab projectId={projectId} read={read} />
         </TabPanel>
         <TabPanel value="tickets" className="w-eo__panel" data-testid="epic-overview-tickets-panel">
-          <TicketsTab projectId={projectId} read={read} />
+          <TicketsTab projectId={projectId} read={read} openTicket={openTicket} />
         </TabPanel>
         {(['materials'] as const).map((id) => (
           <TabPanel key={id} value={id} className="w-eo__panel">
@@ -470,6 +472,7 @@ export function EpicOverviewScreen({ activeProjectId }: { activeProjectId?: stri
   const projectId = useEpicOverview((state) => state.projectId)
   const epic = useEpicOverview((state) => state.epic)
   const opened = useEpicOverview((state) => state.opened)
+  const ticket = useEpicOverview((state) => state.ticket ?? null)
   const read = useEpicRead(projectId, epic, active, opened)
   const heading = useRef<HTMLHeadingElement>(null)
   const focused = useRef(0)
@@ -517,7 +520,7 @@ export function EpicOverviewScreen({ activeProjectId }: { activeProjectId?: stri
   return (
     <div className="w-eo-holder">
       {read?.read !== undefined ? (
-        <EpicOverviewView key={opened} projectId={projectId} read={read.read} onBack={leave} headingRef={heading} />
+        <EpicOverviewView key={opened} projectId={projectId} read={read.read} onBack={leave} headingRef={heading} openTicket={ticket} />
       ) : (
         <div className="w-eo">
           <div className="w-eo__header">

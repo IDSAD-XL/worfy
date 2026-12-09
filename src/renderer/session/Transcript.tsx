@@ -6,11 +6,14 @@ import { clipText as clip, hookOutput, toolSummary } from '../../shared/transcri
 import { AGENT_TOOLS } from '../../shared/transcript/subagents'
 import { CopyIcons } from '../markdown/CodeBlock'
 import { copyAction, ICON } from '../markdown/copy-action'
-import { Markdown } from '../markdown/Markdown'
+import { openEpicOverview } from '../epic-overview/open'
+import { Markdown, type EpicLinks } from '../markdown/Markdown'
 import { attachChat, CHIPS_AT_END, lightNodes, messageQuote, publishQuotes, transcriptChips, useMindMapFocus, type MessageQuote, type NodeChip, type NodeRef } from '../product/node-chips'
 import { NodeChips } from '../product/NodeChips'
+import { useProjects } from '../projects/useProjects'
 import { openHealthCheck } from '../settings/settings-window'
 import { showToast } from '../toast/toasts'
+import { useWorkflow } from '../workflow/useWorkflow'
 import { advisorLine } from './advisor-status'
 import { AdvisorStatus } from './AdvisorStatus'
 import { agentStatusLines, statusTracker, type AgentStatus, type AgentStatusLine } from './agent-status'
@@ -116,6 +119,35 @@ export interface TranscriptProps {
    * a transcript of no known Session — keeps the placeholders.
    */
   masking?: MaskedSessionRef | null | undefined
+  /**
+   * The Session is the Project's Orchestrator (worfy-epic-overview ticket 13): in its answers the name of an Epic of the
+   * Project, and `<epic>/<NN>`, is a link that opens the Epic overview (markdown/epic-links.ts). Off for any other Session.
+   */
+  epicLinks?: boolean | undefined
+}
+
+/** What the answers of the Transcript link Epic names with; undefined — they do not. */
+const EpicLinksContext = createContext<EpicLinks | undefined>(undefined)
+
+/**
+ * Reads the Epics of Project `projectId` from the shared workflow model and hands the Transcript what its answers link
+ * them with; undefined while the model has no Epic. Drawn only in the Orchestrator's Transcript, so no other one reads
+ * the Project list or the workflow; it draws nothing, so the rows are not drawn anew when it comes. The names keep their
+ * Set while they stay the same: a delta of the model that changes a Ticket does not parse the answers again.
+ */
+function EpicNames({ projectId, onLinks }: { projectId: string; onLinks: (links: EpicLinks | undefined) => void }): null {
+  const root = useProjects()?.projects.find((project) => project.id === projectId)?.path
+  const { model } = useWorkflow(root)
+  const names = model?.epics.map((epic) => epic.epic).join('\n') ?? ''
+  const links = useMemo<EpicLinks | undefined>(
+    () => (names === '' ? undefined : { epics: new Set(names.split('\n')), open: (epic, ticket) => openEpicOverview(projectId, epic, 'view', ticket) }),
+    [projectId, names],
+  )
+  useEffect(() => {
+    onLinks(links)
+    return () => onLinks(undefined)
+  }, [links, onLinks])
+  return null
 }
 
 /**
@@ -699,6 +731,8 @@ function Item({ item, props, product, number }: { item: TranscriptItem; props: T
   const assistant = props.assistantLabel ?? 'claude'
   // The real values of Masking in place of the placeholders, unless «As the model saw it» is on (transcript-view.ts).
   const { shown, rehypePlugins } = useContext(MaskingContext)
+  // The Orchestrator's answers link the names of the Project's Epics (ticket 13); undefined in any other Session.
+  const epicLinks = useContext(EpicLinksContext)
   const current = props.find?.current
   // What find's current match opens in this row: its line «N tools» or the row's closed line.
   const revealing = current !== undefined && current !== null && current.row === item.key ? current : null
@@ -766,7 +800,7 @@ function Item({ item, props, product, number }: { item: TranscriptItem; props: T
         // The F mockups show no time on the answer: it stays in the label's tooltip.
         <Row label={item.synthetic ? 'claude code' : assistant} labelKind="assistant" at={item.at} time="tooltip" testId="transcript-text">
           <div className={item.synthetic ? 'w-tr__synthetic' : undefined} data-streaming={item.streaming || undefined} data-find={find('text')} {...quoteTarget(item)}>
-            <Markdown text={item.text} projectId={props.projectId} breaks runId={item.anchor} rehypePlugins={rehypePlugins} />
+            <Markdown text={item.text} projectId={props.projectId} breaks runId={item.anchor} rehypePlugins={rehypePlugins} epicLinks={epicLinks} />
           </div>
           <MessageActions item={item} lines={props.attachmentLines === true} fork={fork} />
         </Row>
@@ -982,6 +1016,9 @@ export function Transcript(props: TranscriptProps) {
   const maskedValues = useMaskedValues(props.masking ?? null, placeholders)
   const [modelView, setModelView] = useState(false)
   const masking = useMemo(() => maskingView(maskedValues, modelView), [maskedValues, modelView])
+  // The names of the Project's Epics as links in the Orchestrator's answers (worfy-epic-overview ticket 13).
+  const [epicLinks, setEpicLinks] = useState<EpicLinks | undefined>(undefined)
+  const epicsOf = props.epicLinks === true ? props.projectId : undefined
   // The chips of a Product Session's chat, from all its rows; none in any other.
   const product = inProduct && props.projectId !== undefined ? props.projectId : null
   const chips = useMemo(() => (product === null ? null : transcriptChips(folded, shownInProductChat)), [product, folded])
@@ -1484,6 +1521,7 @@ export function Transcript(props: TranscriptProps) {
 
   return (
     <>
+      {epicsOf === undefined ? null : <EpicNames projectId={epicsOf} onLinks={setEpicLinks} />}
       {maskedValues.size > 0 ? (
         <div className="w-tr-masking">
           <button
@@ -1525,7 +1563,9 @@ export function Transcript(props: TranscriptProps) {
           <Lines.Provider value={lines}>
             <SubagentLines.Provider value={subagentLines}>
               <SubagentStepsOf.Provider value={live ? steps : null}>
-                <MaskingContext.Provider value={masking}>{rows.length === 0 ? <div className="w-tr__empty">No messages yet</div> : rows}</MaskingContext.Provider>
+                <MaskingContext.Provider value={masking}>
+                  <EpicLinksContext.Provider value={epicLinks}>{rows.length === 0 ? <div className="w-tr__empty">No messages yet</div> : rows}</EpicLinksContext.Provider>
+                </MaskingContext.Provider>
               </SubagentStepsOf.Provider>
             </SubagentLines.Provider>
           </Lines.Provider>

@@ -1,7 +1,7 @@
 # 13: Имя Epic-а в разговоре с Orchestrator-ом открывает обзор
 
 Type: task
-Status: open
+Status: claimed 2026-12-09T08:56Z
 Blocked by: 05
 Source: [spec.md](../spec.md), «Ticket-ы», 13; «Решение», 2 (вход «имя Epic-а в разговоре с Orchestrator-ом»); решение
 владельца «Где открывается — Подходит»; история 15; «Волны», Wave 4

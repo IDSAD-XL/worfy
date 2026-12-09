@@ -154,14 +154,16 @@ interface RowProps {
   index: number
   onFocusRow: (index: number) => void
   onKeyDown: (event: KeyboardEvent<HTMLButtonElement>) => void
+  /** The row starts open: the overview was opened on this Ticket (ticket 13). */
+  startsOpen: boolean
 }
 
 /**
  * One Ticket of the list. Drawn again only when its own props change: a new part of the list draws its own rows, not
  * the rows drawn before it (the parent's callbacks are stable).
  */
-const TicketRow = memo(function TicketRow({ projectId, epic, ticket, read, repoUrl, index, onFocusRow, onKeyDown }: RowProps) {
-  const [open, setOpen] = useState(false)
+const TicketRow = memo(function TicketRow({ projectId, epic, ticket, read, repoUrl, index, onFocusRow, onKeyDown, startsOpen }: RowProps) {
+  const [open, setOpen] = useState(startsOpen)
   const id = useId()
   const title = titleOf(ticket)
   const state = STATE_WORDS[ticket.state]
@@ -221,12 +223,14 @@ const TicketRow = memo(function TicketRow({ projectId, epic, ticket, read, repoU
   )
 })
 
-/** The Tickets tab: the Tickets of the Epic by wave, drawn in parts. */
-export function TicketsTab({ projectId, read }: { projectId: string; read: EpicRead }) {
+/**
+ * The Tickets tab: the Tickets of the Epic by wave, drawn in parts. With `openTicket` (the overview opened on a Ticket,
+ * ticket 13) the first part reaches that Ticket, its row starts open and is scrolled into view.
+ */
+export function TicketsTab({ projectId, read, openTicket = null }: { projectId: string; read: EpicRead; openTicket?: number | null | undefined }) {
   const { overview } = read
   const epic = overview.header.name
   const repoUrl = useRepoUrl(projectId)
-  const [limit, setLimit] = useState(TICKETS_PAGE)
   const end = useRef<HTMLDivElement>(null)
   const list = useRef<HTMLDivElement>(null)
   const focusLast = useRef(false)
@@ -243,6 +247,16 @@ export function TicketsTab({ projectId, read }: { projectId: string; read: EpicR
     const lists = overview.waves.list.map((wave) => wave.tickets.map((num) => byNum.get(num)).filter((ticket): ticket is OverviewTicket => ticket !== undefined))
     return overview.waves.list.map((wave, at) => ({ ...wave, list: lists[at]!, start: lists.slice(0, at).reduce((sum, list) => sum + list.length, 0) }))
   }, [overview])
+  const [limit, setLimit] = useState(() => {
+    const at = openTicket === null ? -1 : waves.flatMap((wave) => wave.list).findIndex((ticket) => ticket.num === openTicket)
+    return Math.max(TICKETS_PAGE, at + 1)
+  })
+  // The Ticket the overview was opened on, scrolled into view once its row is drawn.
+  useEffect(() => {
+    if (openTicket === null) return
+    const row = list.current?.querySelector<HTMLElement>(`[data-testid="epic-overview-ticket"][data-num="${openTicket}"]`)
+    row?.scrollIntoView?.({ block: 'start' })
+  }, [openTicket])
   const total = waves.reduce((sum, wave) => sum + wave.list.length, 0)
   const parts = typeof IntersectionObserver === 'function'
   const shown = parts ? Math.min(limit, total) : total
@@ -311,7 +325,7 @@ export function TicketsTab({ projectId, read }: { projectId: string; read: EpicR
             <h2 className="w-eo__h">{`${name} · ${wave.done} of ${wave.total} done`}</h2>
             <ul className="w-eo-tickets__list">
               {drawn.map((ticket, at) => (
-                <TicketRow key={ticket.num} projectId={projectId} epic={epic} ticket={ticket} read={read} repoUrl={repoUrl} index={wave.start + at} onFocusRow={onFocusRow} onKeyDown={onKeyDown} />
+                <TicketRow key={ticket.num} projectId={projectId} epic={epic} ticket={ticket} read={read} repoUrl={repoUrl} index={wave.start + at} onFocusRow={onFocusRow} onKeyDown={onKeyDown} startsOpen={ticket.num === openTicket} />
               ))}
             </ul>
           </section>

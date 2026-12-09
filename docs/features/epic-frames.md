@@ -29,7 +29,10 @@ focus mode. Double click anywhere else on the frame — its header, its columns,
 buttons — opens the Epic overview over the whole main area: the Epic's header, the tabs Overview, Spec, Tickets and Work,
 read from the main branch in Full mode and from the Workflow folder in Silent mode; Esc or **Back** returns to the
 Canvas. A frame opened from the Done shelf opens it the same way. A double click on the empty plane still creates a
-Note.
+Note. In the Orchestrator's conversation, the name of an Epic of the Project in an answer, in prose or as inline code,
+is a link that opens the same overview; `<epic>/<NN>` opens it on the Tickets tab with Ticket NN open, and Esc returns
+to the conversation. Only the names of the Project's Epics become links: another word, a path, a code block and the
+text of a link stay as they are, and the answers of any other Session have no such links.
 
 **The Tickets tab of the Epic overview.** The Tickets by wave, each with its number, title, state, the PRs of its `PR:`
 lines (a PR of the Project's repository opens its GitHub page in the browser) and the first paragraph of its result
@@ -143,6 +146,7 @@ screens show one Project with the same places ([ADR-0075](../adr/0075-epic-frame
 | `src/renderer/canvas/ticket-card.ts` (`AGENT_LINE`), `src/renderer/canvas/epic-layout.ts` (`agentLines`) | The room of that line, given only to the cards that have one now |
 | `src/renderer/canvas/actions/EpicReturns.tsx`, `src/renderer/canvas/actions/epic-returns.css` | The action Returns and its popover |
 | `src/renderer/epic-overview/open.ts`, `src/renderer/epic-overview/EpicOverview.tsx` | The Epic overview the frame's double click opens, and its read through `epic.read` |
+| `src/renderer/markdown/epic-links.ts`, `src/renderer/markdown/Markdown.tsx` (`epicLinks`), `src/renderer/session/Transcript.tsx` (`epicLinks`) | The names of the Project's Epics as links in the Orchestrator's answers: the remark plugin, the link that opens the overview, and the Transcript that turns it on with the Epics of the workflow model |
 | `src/renderer/epic-overview/WorkTab.tsx`, `src/renderer/epic-overview/work-tab.css` | The Work tab of the overview: pull requests, Sessions, Run history and Code story, Evidence, Returns |
 | `src/renderer/epic-overview/TicketsTab.tsx`, `src/renderer/canvas/nodes/ticket-text.ts` (`useTicketText`) | The Tickets tab: the Tickets by wave, drawn in parts, and the text of an opened Ticket through `tickets.read` |
 | `src/shared/flight-recorder/epic-returns.ts` | `epicReturns`: the pairs, their reasons and Tickets, and the line of unknown reasons, from the paths. Pure |
@@ -167,6 +171,8 @@ Nodes.
   `test/contract/epic-returns.test.ts`: the read of an Epic's paths on a fake `gh`, and its number of calls;
   `test/e2e/epic-returns.spec.ts`: the action in the app, with the keyboard and axe.
 - `test/unit/epic-overview-view.test.tsx`: the Epic overview, its header, tabs and entries;
+  `test/unit/markdown-epic-links.test.tsx`: the Epic names in the Orchestrator's answers, what stays text, and the
+  overview opened on a Ticket;
   `test/unit/epic-overview-work.test.tsx`: its Work tab, with no call when it opens;
   `test/unit/epic-overview-tickets.test.tsx`: the Tickets tab, its waves, results, text in place, agent's line, keyboard
   and axe, and an Epic of 210 Tickets drawn in parts;
