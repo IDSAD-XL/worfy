@@ -46,7 +46,8 @@ view are not laid out or painted.
 **Materials of the Epic overview.** The tab lists every file the spec and the Tickets link to, the ADRs they name as
 `ADR-NNNN` and the other files of the Epic folder, grouped by kind: Product Session drafts, critic reviews, ADRs, notes,
 prototypes, images, PDFs, files of the Epic folder. A file that is not there, or that lies outside the Tickets root and
-the Workflow folder, shows its path, "not found" and why, and opens nothing. A click opens a file in place, read only:
+the Workflow folder, shows its path, "not found" and why, and opens nothing. A click opens a file in place, read only
+except the sections of a markdown document (see Editing in the Epic overview below):
 markdown as a document, text and code in a monospace block with Copy, and a picture (PNG, JPEG, GIF, WebP, AVIF, BMP or
 SVG, up to 4 MB, whose bytes match its kind) as an image of its bytes, read from the same place and inside the same bounds as the text; a window of a
 Linked machine reads it on that Machine. A PDF of up to 20 MB opens in place in Chromium's PDF viewer, on a page of its
@@ -79,6 +80,32 @@ of its Results as the same tiles as Results of the Project panel, and **View all
 
 A part with nothing in it says so: `No pull requests`, `No archived Sessions of this Epic.`, `No Code story yet.`,
 `No Evidence`, and an Epic without Tickets has no returns to read.
+
+**Editing in the Epic overview.** Each `##` section of the spec (Spec tab), of an opened Ticket (Tickets tab) and of
+an open markdown material (Materials tab) has **Edit**. It turns the section, in place, into its markdown in an editor
+(CodeMirror, loaded on the first **Edit**), with the focus in it; **Done** shows the section again and puts the focus
+back on its **Edit**. Esc in the editor keeps the text and the overview open and moves the focus to **Done**. A file has
+one section in the editor at a time; while it is open, the file's other sections have no **Edit**. The text typed is
+kept until **Done** or **Discard your text**: switching the tab, collapsing the Ticket or closing the overview and
+opening it again brings the section back in the editor with that text, and a section that a new read took away shows
+the text as `Your text`. It is kept in the window only, not across a restart of worfy. The header lines of a
+Ticket (`Status:`, `Blocked by:`, `PR:` and the others above its first `##`), a file worfy will not edit (product code, a
+file not in UTF-8) and a window of a Linked machine without Full access have no **Edit**.
+
+- **Full mode.** **Done** keeps the edit in worfy's data folder; the repository and its checkout are not written. The
+  section shows `not in main yet`, the file `<name> has an unsaved edit`, and the header has **Save** with the number of
+  unsaved edits of the Project. **Save** hands them to the Orchestrator, which commits them to a branch from main and
+  opens a docs PR, and says what was sent. When main changed the file after the edit, the sections that differ are shown
+  side by side, `Your edit, not in main yet` and `main now`, and nothing is overwritten.
+- **Silent mode.** **Done** writes the section to the file in the Workflow folder; there is no mark and no **Save**.
+  When the file changed on disk since it was read (an agent, `bin/ticket`), nothing is written: the section is shown as
+  `Your text` and `On disk now`, with **Edit again over the version on disk**, which opens the editor with the typed
+  text over the new version, and **Discard your text**. The section has no plain **Edit** until the typed text is
+  discarded. Both versions stay while another section is edited.
+- **Undo** puts back the version before the last edit of the file, in both modes. A refused write stays: its
+  `On disk now` side shows the file as **Undo** left it.
+
+Text and code materials stay read only.
 
 **The agent's status line on a Ticket.** While an agent works on a Ticket, its card shows that agent's status line
 under the title: what it does now and how long this step has taken, `Running pnpm test · 12 s`. The agent is the
@@ -167,6 +194,7 @@ screens show one Project with the same places ([ADR-0075](../adr/0075-epic-frame
 | `src/renderer/canvas/actions/EpicReturns.tsx`, `src/renderer/canvas/actions/epic-returns.css` | The action Returns and its popover |
 | `src/renderer/epic-overview/open.ts`, `src/renderer/epic-overview/EpicOverview.tsx` | The Epic overview the frame's double click opens, and its read through `epic.read` |
 | `src/renderer/markdown/epic-links.ts`, `src/renderer/markdown/Markdown.tsx` (`epicLinks`), `src/renderer/session/Transcript.tsx` (`epicLinks`) | The names of the Project's Epics as links in the Orchestrator's answers: the remark plugin, the link that opens the overview, and the Transcript that turns it on with the Epics of the workflow model |
+| `src/renderer/epic-overview/SectionEditor.tsx`, `src/renderer/epic-overview/MarkdownEditor.tsx`, `src/renderer/epic-overview/edits-store.ts`, `src/renderer/epic-overview/section-editor.css` | The edit in place: **Edit** and **Done** by section, the CodeMirror editor, `not in main yet`, **Save**, **Undo** and both versions, through `epic.edit`, `epic.undo` and `epic.save` |
 | `src/renderer/epic-overview/WorkTab.tsx`, `src/renderer/epic-overview/work-tab.css` | The Work tab of the overview: pull requests, Sessions, Run history and Code story, Evidence, Returns |
 | `src/renderer/epic-overview/TicketsTab.tsx`, `src/renderer/canvas/nodes/ticket-text.ts` (`useTicketText`) | The Tickets tab: the Tickets by wave, drawn in parts, and the text of an opened Ticket through `tickets.read` |
 | `src/renderer/epic-overview/MaterialsTab.tsx`, `src/renderer/epic-overview/materials.ts`, `src/renderer/epic-overview/ask-about.ts` | The Materials tab: the files by kind, how each opens, two columns, Ask about this, the row of the Epic's Results |
@@ -201,13 +229,20 @@ Nodes.
   `test/unit/epic-overview-tickets.test.tsx`: the Tickets tab, its waves, results, text in place, agent's line, keyboard
   and axe, and an Epic of 210 Tickets drawn in parts;
   `test/unit/epic-overview-materials.test.tsx`: the Materials tab, the files opened in place, two columns, Ask about this, axe;
+  `test/unit/epic-overview-edit.test.tsx`: **Edit** and **Done**, Full and Silent mode, both versions, **Undo**, no
+  **Edit** on a Ticket's header, a read-only file and a Linked machine without Full access, the keyboard and axe, the
+  typed text kept across a tab, a collapsed Ticket, a closed overview, a new read and an **Undo**, no plain **Edit** on
+  a section with a refused write, and a Materials document edited;
   `test/contract/epic-read.test.ts`: a picture and a PDF read inside the bounds, and refused outside them;
   `test/contract/epic-pdf-viewer.test.ts`, `test/unit/webview-attach-policy.test.ts`: the PDF viewer serves only its PDF,
   and its page attaches only with its walls;
   `test/contract/prototype-viewer.test.ts`, `test/e2e/results-prototype-viewer.spec.ts`: a prototype of the materials runs
   in the prototype viewer with the files beside it, and a path out of its folder gets nothing;
-  `test/e2e/epic-overview.spec.ts`: the frame's double click and the palette open it, Esc goes back; an Epic of 210
-  Tickets opens and its Tickets tab scrolls with no block of main's thread over 200 ms and no frame over 200 ms.
+  `test/e2e/epic-overview.spec.ts`: the frame's double click and the palette open it, Esc goes back; a paragraph of the
+  spec edited in Full mode shows `not in main yet` and **Save**, and the repository is not written; an Epic of 210
+  Tickets opens and its Tickets tab scrolls with no block of main's thread over 200 ms and no frame over 200 ms;
+  `test/e2e/silent-project.spec.ts`: in Silent mode a section of a Ticket edited with **Edit** and **Done** is written to
+  the Workflow folder, and nothing else is.
 
 ## Done shelf
 

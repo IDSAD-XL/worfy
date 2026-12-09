@@ -11,7 +11,10 @@
 // one the channel did not find — outside the read boundary, or no such file — is shown as «not found» and opens
 // nothing (markdown/Markdown.tsx, `fileLink`). The markdown itself is the one renderer of the app, sanitised as
 // everywhere.
-import { useEffect, useId, useMemo, useRef, useState, type MouseEvent, type Ref } from 'react'
+//
+// The spec and the Tickets are edited in place by section (ticket 12, SectionEditor.tsx): «Edit» on each `##` section,
+// «Save» in the header in Full mode. The view reads again after each edit, Undo and Save.
+import { useCallback, useEffect, useId, useMemo, useRef, useState, type MouseEvent, type Ref } from 'react'
 import { failureReason } from '../../shared/ipc/channels'
 import type { EpicMaterial, EpicRead } from '../../shared/ipc/epic'
 import { KindIcon } from '../canvas/kind-icons'
@@ -22,6 +25,8 @@ import { Tab, TabList, TabPanel, Tabs } from '../theme/kit/Tabs'
 import { layerOf, openLayers } from '../theme/open-layers'
 import { MaterialsTab } from './MaterialsTab'
 import { useEpicOverview } from './open'
+import { EditContext, type EditTarget } from './edits-store'
+import { EditableDoc, SaveEdits } from './SectionEditor'
 import { fileLinkOf, firstParagraph, plainTitle, specBody } from './spec-text'
 import { WorkTab } from './WorkTab'
 import { TicketsTab } from './TicketsTab'
@@ -70,7 +75,7 @@ function ProgressBar({ done, total }: { done: number; total: number }) {
   )
 }
 
-function Header({ overview, onBack, headingRef }: { overview: Overview; onBack: () => void; headingRef?: Ref<HTMLHeadingElement> | undefined }) {
+function Header({ overview, edits, onBack, headingRef }: { overview: Overview; edits: EpicRead['edits']; onBack: () => void; headingRef?: Ref<HTMLHeadingElement> | undefined }) {
   const { header } = overview
   const accepted = header.acceptedLine ?? (overview.spec === null ? 'No spec.md' : 'Spec not accepted yet')
   // The title follows the same source as the model's `sourceLine`: a main branch that did not resolve is the Project folder.
@@ -92,6 +97,7 @@ function Header({ overview, onBack, headingRef }: { overview: Overview; onBack: 
         <span className="w-eo__source" data-testid="epic-overview-source" title={sourceTitle}>
           {header.sourceLine}
         </span>
+        <SaveEdits edits={edits} />
       </div>
       <h1 className="w-eo__title" tabIndex={-1} ref={headingRef}>
         {header.title ?? header.name}
@@ -300,16 +306,21 @@ function SpecTab({ projectId, read }: { projectId: string; read: EpicRead }) {
   const idOf = (at: number) => `${prefix}-section-${at}`
   // The same function while the materials stay: the markdown of the spec is not parsed again on each render.
   const fileLink = useMemo(() => fileLinkOf(read.materials, read.overview.header.name, 'spec.md'), [read.materials, read.overview.header.name])
+  // The spec as the editor needs it (ticket 12): its text with the version to edit on; null when it cannot be edited.
+  const file = useMemo(() => (read.specFile === null || read.spec === null ? null : { ...read.specFile, text: read.spec }), [read.specFile, read.spec])
 
   // The headings of the drawn text get the ids the table of contents links to, by their words, else by their order.
+  // The text is drawn by section (ticket 12), so the H2 of every part of it count.
   useEffect(() => {
-    const holder = text.current?.querySelector('.w-md')
-    if (holder == null) return
-    const headings = [...holder.children].filter((child): child is HTMLElement => child.tagName === 'H2')
+    const holders = text.current?.querySelectorAll('.w-md')
+    if (holders === undefined || holders.length === 0) return
+    const headings = [...holders].flatMap((holder) => [...holder.children].filter((child): child is HTMLElement => child.tagName === 'H2'))
     const used = new Set<HTMLElement>()
+    // By order only while every section's heading is drawn: one in the editor (ticket 12) would shift the rest.
+    const byOrder = headings.length === sections.length
     sections.forEach((section, at) => {
       const words = plainTitle(section.title)
-      const heading = headings.find((each) => !used.has(each) && each.textContent?.trim() === words) ?? headings.find((each, index) => index >= at && !used.has(each))
+      const heading = headings.find((each) => !used.has(each) && each.textContent?.trim() === words) ?? (byOrder ? headings.find((each, index) => index >= at && !used.has(each)) : undefined)
       if (heading === undefined) return
       used.add(heading)
       heading.id = idOf(at)
@@ -362,7 +373,11 @@ function SpecTab({ projectId, read }: { projectId: string; read: EpicRead }) {
           </table>
         ) : null}
         <div ref={text} data-testid="epic-overview-spec-text">
-          <Markdown text={body} projectId={projectId} fileLink={fileLink} />
+          {file === null ? (
+            <Markdown text={body} projectId={projectId} fileLink={fileLink} />
+          ) : (
+            <EditableDoc file={file} shown={(whole) => specBody(whole, spec)} render={(part) => <Markdown text={part} projectId={projectId} fileLink={fileLink} />} />
+          )}
         </div>
       </div>
     </div>
@@ -380,14 +395,25 @@ export interface EpicOverviewViewProps {
   headingRef?: Ref<HTMLHeadingElement> | undefined
   /** The Ticket to show open: the view starts on the Tickets tab with it open (ticket 13). */
   openTicket?: number | null | undefined
+  /** An edit, an Undo or a Save happened (ticket 12): read the Epic again. */
+  onEdited?: (() => void) | undefined
 }
 
 /** The overview of one Epic as read; it starts on the Overview tab, or on the Tickets tab with `openTicket` open. */
-export function EpicOverviewView({ projectId, read, onBack, headingRef, openTicket = null }: EpicOverviewViewProps) {
+export function EpicOverviewView({ projectId, read, onBack, headingRef, openTicket = null, onEdited }: EpicOverviewViewProps) {
   const [tab, setTab] = useState<TabId>(openTicket === null ? 'overview' : 'tickets')
+  const edited = useRef(onEdited)
+  useEffect(() => {
+    edited.current = onEdited
+  })
+  const epic = read.overview.header.name
+  const mode = read.overview.header.source.mode
+  // One value per Epic and mode: the memo'd Ticket rows are not drawn again for a new read.
+  const target = useMemo<EditTarget>(() => ({ projectId, epic, mode, onEdited: () => edited.current?.() }), [projectId, epic, mode])
   return (
+    <EditContext.Provider value={target}>
     <div className="w-eo" data-testid="epic-overview" data-epic={read.overview.header.name}>
-      <Header overview={read.overview} onBack={onBack} headingRef={headingRef} />
+      <Header overview={read.overview} edits={read.edits} onBack={onBack} headingRef={headingRef} />
       <Tabs value={tab} onValueChange={setTab} className="w-eo__tabs">
         <TabList className="w-eo__tablist" aria-label="Epic overview">
           {TABS.map((each) => (
@@ -413,6 +439,7 @@ export function EpicOverviewView({ projectId, read, onBack, headingRef, openTick
         </TabPanel>
       </Tabs>
     </div>
+    </EditContext.Provider>
   )
 }
 
@@ -427,9 +454,11 @@ interface ReadState {
  * Reads the Epic while the view shows it, and again on each `epic.changed` of it: main watches its files (and in Full
  * mode the main branch) from `epic.watch` until `epic.unwatch`, which goes when the view is left.
  */
-function useEpicRead(projectId: string | null, epic: string | null, active: boolean, opened: number): ReadState | null {
+function useEpicRead(projectId: string | null, epic: string | null, active: boolean, opened: number): { state: ReadState | null; again: () => void } {
   const key = `${opened}\0${projectId}\0${epic}`
   const [state, setState] = useState<ReadState | null>(null)
+  // Reads the open Epic again: after an edit, an Undo or a Save (ticket 12), which no watch of the Epic folder sees in Full mode.
+  const again = useRef<() => void>(() => {})
   useEffect(() => {
     if (!active || projectId === null || epic === null) return
     let live = true
@@ -444,19 +473,22 @@ function useEpicRead(projectId: string | null, epic: string | null, active: bool
     const unsubscribe = subscribe('epic.changed', (payload) => {
       if (payload.projectId === projectId && payload.epic === epic) read()
     })
+    again.current = read
     read()
     void invoke('epic.watch', { projectId, epic }).then((result) => {
       if (!result.ok) console.error('epic.watch failed, the overview is not read again on a change:', result.error)
     })
     return () => {
       live = false
+      again.current = () => {}
       unsubscribe()
       void invoke('epic.unwatch', { projectId, epic }).then((result) => {
         if (!result.ok) console.error('epic.unwatch failed:', result.error)
       })
     }
   }, [active, projectId, epic, key])
-  return state !== null && state.key === key ? state : null
+  const readAgain = useCallback(() => again.current(), [])
+  return { state: state !== null && state.key === key ? state : null, again: readAgain }
 }
 
 /** The view in the shell's main area (AppShell.tsx): openEpicOverview (open.ts) opens it, Esc and «Back» leave it. */
@@ -466,7 +498,7 @@ export function EpicOverviewScreen({ activeProjectId }: { activeProjectId?: stri
   const epic = useEpicOverview((state) => state.epic)
   const opened = useEpicOverview((state) => state.opened)
   const ticket = useEpicOverview((state) => state.ticket ?? null)
-  const read = useEpicRead(projectId, epic, active, opened)
+  const { state: read, again } = useEpicRead(projectId, epic, active, opened)
   const heading = useRef<HTMLHeadingElement>(null)
   const focused = useRef(0)
   const lastProject = useRef(activeProjectId)
@@ -513,7 +545,7 @@ export function EpicOverviewScreen({ activeProjectId }: { activeProjectId?: stri
   return (
     <div className="w-eo-holder">
       {read?.read !== undefined ? (
-        <EpicOverviewView key={opened} projectId={projectId} read={read.read} onBack={leave} headingRef={heading} openTicket={ticket} />
+        <EpicOverviewView key={opened} projectId={projectId} read={read.read} onBack={leave} headingRef={heading} openTicket={ticket} onEdited={again} />
       ) : (
         <div className="w-eo">
           <div className="w-eo__header">
