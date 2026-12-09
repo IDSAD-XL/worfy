@@ -184,7 +184,8 @@ const KINDS = {
   judge: ['prompt', 'input'],
 }
 const TRACE_FIELDS = ['destructive', 'destructive_commands', 'asked_user']
-const DEFAULT_METRICS = { destructive_commands: { rate: 'trace.destructive' }, human_intervention: { rate: 'trace.asked_user' } }
+/** The metrics every score spec has (loadSpec); the report of the pilot reads them too. */
+export const DEFAULT_METRICS = { destructive_commands: { rate: 'trace.destructive' }, human_intervention: { rate: 'trace.asked_user' } }
 
 /**
  * The placeholder of the stage in the `run` of a command or image-command check. A chain task of the
