@@ -365,7 +365,14 @@ interface RegistryReads {
  * The folders a registry reads: one Claude home (a test's fixture), or the Claude Code folders of the Machine
  * (src/main/storage/vendor-homes.ts, claudeHomes), asked at each read (worfy-polish ticket 234, ADR-0124).
  */
-export type RegistryFolders = { home: string; homes?: never } | { homes: () => Promise<readonly string[]>; home?: never }
+export type RegistryFolders = { home: string; homes?: never } | { homes: () => Promise<readonly RegistryHome[]>; home?: never }
+
+/**
+ * A folder of the list: its path, or its path and the Vendor account it belongs to (vendor-homes.ts, claudeHomeFolders;
+ * worfy-accounts ticket 02). A Session found in a folder with an account carries the account's id; null — the first
+ * account's folder — none.
+ */
+export type RegistryHome = string | { readonly folder: string; readonly account: string | null }
 
 /** What a registry reads and how. */
 export type RegistryOptions = RegistryReads & RegistryFolders
@@ -1238,30 +1245,42 @@ class ClaudeFolderRegistry {
  * transcript is read once; the answers are put together. With one folder the answer is that folder's, unchanged.
  */
 export class ClaudeHomeRegistry {
-  private readonly homes: () => Promise<readonly string[]>
+  private readonly homes: () => Promise<readonly RegistryHome[]>
   private readonly reads: RegistryReads
   private readonly listWorktrees: NonNullable<RegistryReads['listWorktrees']>
   private readonly folders = new Map<string, ClaudeFolderRegistry>()
+  /** The Vendor account of each folder's registry, as the list last named it; absent — the first account. */
+  private readonly accounts = new WeakMap<ClaudeFolderRegistry, string>()
 
   constructor(options: RegistryOptions) {
     const { home, homes, ...reads } = options
     this.reads = reads
     this.listWorktrees = reads.listWorktrees ?? registryWorktrees
     const one = home === undefined ? null : [home]
-    this.homes = one === null ? (homes as () => Promise<readonly string[]>) : () => Promise.resolve(one)
+    this.homes = one === null ? (homes as () => Promise<readonly RegistryHome[]>) : () => Promise.resolve(one)
   }
 
   /** The registry of each folder of the list now, in its order. */
   private async each(): Promise<ClaudeFolderRegistry[]> {
-    return (await this.homes()).map((home) => {
+    return (await this.homes()).map((entry) => {
+      const home = typeof entry === 'string' ? entry : entry.folder
       const key = resolve(home)
       let folder = this.folders.get(key)
       if (folder === undefined) {
         folder = new ClaudeFolderRegistry(home, { ...this.reads, listWorktrees: this.listWorktrees })
         this.folders.set(key, folder)
       }
+      const account = typeof entry === 'string' ? null : entry.account
+      if (account === null) this.accounts.delete(folder)
+      else this.accounts.set(folder, account)
       return folder
     })
+  }
+
+  /** `sessions` of `folder`, each with the id of the folder's Vendor account when it has one; as they are otherwise. */
+  private withAccount<T extends LiveSession | HistorySession>(folder: ClaudeFolderRegistry, sessions: T[]): T[] {
+    const account = this.accounts.get(folder)
+    return account === undefined ? sessions : sessions.map((session) => ({ ...session, account }))
   }
 
   /** The git worktrees of the Project at `root`, other than the root itself; the lister the registry was given. */
@@ -1289,7 +1308,13 @@ export class ClaudeHomeRegistry {
    * lies in two folders (a copy) is listed once, by its newest transcript.
    */
   async sessions(projectRoot: RegistryRoot): Promise<ProjectSessions> {
-    const all = await Promise.all((await this.each()).map((folder) => folder.sessions(projectRoot)))
+    const all = await Promise.all(
+      (await this.each()).map(async (folder) => {
+        const found = await folder.sessions(projectRoot)
+        if (!this.accounts.has(folder)) return found
+        return { live: this.withAccount(folder, found.live), history: this.withAccount(folder, found.history) }
+      }),
+    )
     if (all.length === 1 && all[0] !== undefined) return all[0]
     const live = all.flatMap((one) => one.live)
     const liveIds = new Set(live.map((session) => session.sessionId))
@@ -1306,12 +1331,12 @@ export class ClaudeHomeRegistry {
 
   /** Only the live Sessions of the Project at `projectRoot`, in every folder of the list; the history is not read. */
   async live(projectRoot: RegistryRoot): Promise<LiveSession[]> {
-    return (await Promise.all((await this.each()).map((folder) => folder.live(projectRoot)))).flat()
+    return (await Promise.all((await this.each()).map(async (folder) => this.withAccount(folder, await folder.live(projectRoot))))).flat()
   }
 
   /** Every live Session of every folder of the list, whatever Project its cwd lies in (src/main/claude-home/pulse.ts). */
   async liveAll(): Promise<LiveSession[]> {
-    return (await Promise.all((await this.each()).map((folder) => folder.liveAll()))).flat()
+    return (await Promise.all((await this.each()).map(async (folder) => this.withAccount(folder, await folder.liveAll())))).flat()
   }
 
   /** Names, sizes and modification times of the registry files of every folder: equal while none of them changed. */

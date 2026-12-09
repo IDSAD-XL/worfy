@@ -1,8 +1,8 @@
 # 02: Папки Vendor account в списке папок Machine — все читатели видят папку каждого аккаунта
 
 Type: task
-Status: blocked 2026-12-08T21:09Z
-Blocked reason: ждёт merge worfy-polish/234 (один модуль отдаёт список папок Claude Code и Codex, все читатели через него); когда влит — снять blocked
+Status: claimed 2026-12-09T03:08Z
+Branch: worfy-accounts/02
 Blocked by: —
 Source: [spec.md](../spec.md), «Ticket-ы», 2; «Решения советника без владельца», 2; «Решения по реализации»
 («Чтение папок»); «Решения по test-ам», Seam 2; истории 15 и 36; «Волны», Wave 1; критик, возражения 1 и 2;

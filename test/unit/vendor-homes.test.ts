@@ -5,7 +5,7 @@ import { mkdirSync, mkdtempSync, realpathSync, symlinkSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
-import { claudeHomesOf, codexHomesOf } from '../../src/main/storage/vendor-homes'
+import { claudeHomeFoldersOf, claudeHomesOf, codexHomeFoldersOf, codexHomesOf } from '../../src/main/storage/vendor-homes'
 import { removeTestTree } from '../remove'
 
 const HOME = '/Users/owner'
@@ -90,5 +90,59 @@ describe('the Codex folders of the Machine', () => {
 
   it('uses the Windows path rules on win32', () => {
     expect(codexHomesOf({ agent: { CODEX_HOME: 'C:\\Users\\Owner\\.codex\\' }, env: {}, home: 'C:\\Users\\owner', platform: 'win32' })).toEqual(['C:\\Users\\owner\\.codex'])
+  })
+})
+
+/** The Vendor accounts of a Machine (worfy-accounts ticket 03): the first of each Vendor has no folder of its own. */
+const ACCOUNTS = [
+  { id: 'claude-first', vendor: 'claude' as const, folder: null },
+  { id: 'a1b2c3d4', vendor: 'claude' as const, folder: '/Users/owner/.claude-work' },
+  { id: 'e5f6a7b8', vendor: 'claude' as const, folder: '/Volumes/data/claude-client' },
+  { id: 'codex-first', vendor: 'codex' as const, folder: null },
+  { id: 'c0dec0de', vendor: 'codex' as const, folder: '/Users/owner/.codex-work' },
+]
+
+describe('the folders of the Vendor accounts of the Machine (worfy-accounts ticket 02)', () => {
+  it('are added after the folders of the environment, each Vendor its own, spelled as the account keeps them', () => {
+    const input = { agent: { CLAUDE_CONFIG_DIR: '/Users/owner/claude-shell' }, env: {}, home: HOME, platform: 'darwin' as const, accounts: ACCOUNTS }
+    expect(claudeHomesOf(input)).toEqual(['/Users/owner/.claude', '/Users/owner/claude-shell', '/Users/owner/.claude-work', '/Volumes/data/claude-client'])
+    expect(codexHomesOf(input)).toEqual(['/Users/owner/.codex', '/Users/owner/.codex-work'])
+  })
+
+  it('give each folder the id of its account; the folders of the first account have none', () => {
+    const input = { agent: { CLAUDE_CONFIG_DIR: '/Users/owner/claude-shell' }, env: {}, home: HOME, platform: 'darwin' as const, accounts: ACCOUNTS }
+    expect(claudeHomeFoldersOf(input)).toEqual([
+      { folder: '/Users/owner/.claude', account: null },
+      { folder: '/Users/owner/claude-shell', account: null },
+      { folder: '/Users/owner/.claude-work', account: 'a1b2c3d4' },
+      { folder: '/Volumes/data/claude-client', account: 'e5f6a7b8' },
+    ])
+    expect(codexHomeFoldersOf(input)).toEqual([
+      { folder: '/Users/owner/.codex', account: null },
+      { folder: '/Users/owner/.codex-work', account: 'c0dec0de' },
+    ])
+  })
+
+  it("list a folder once: the account's folder that the environment names already keeps the environment's spelling and gets the account's id", () => {
+    const input = { agent: { CLAUDE_CONFIG_DIR: '/Users/owner/.claude-work/' }, env: {}, home: HOME, platform: 'darwin' as const, accounts: ACCOUNTS }
+    expect(claudeHomeFoldersOf(input)).toEqual([
+      { folder: '/Users/owner/.claude', account: null },
+      { folder: '/Users/owner/.claude-work/', account: 'a1b2c3d4' },
+      { folder: '/Volumes/data/claude-client', account: 'e5f6a7b8' },
+    ])
+  })
+
+  it('compare by the Windows path rules on win32: an account folder the environment names in another spelling is listed once', () => {
+    const accounts = [{ id: 'a1b2c3d4', vendor: 'claude' as const, folder: 'D:\\Claude-Work' }]
+    expect(claudeHomeFoldersOf({ agent: { CLAUDE_CONFIG_DIR: 'd:\\claude-work\\' }, env: {}, home: 'C:\\Users\\owner', platform: 'win32', accounts })).toEqual([
+      { folder: 'C:\\Users\\owner\\.claude', account: null },
+      { folder: 'd:\\claude-work\\', account: 'a1b2c3d4' },
+    ])
+  })
+
+  it('are not in the list of a test run: WORFY_CLAUDE_HOME stays alone', () => {
+    const env = { WORFY_CLAUDE_HOME: '/tmp/fixture' }
+    expect(claudeHomesOf({ agent: {}, env, home: HOME, platform: 'darwin', accounts: ACCOUNTS })).toEqual(['/tmp/fixture'])
+    expect(codexHomesOf({ agent: {}, env, home: HOME, platform: 'darwin', accounts: ACCOUNTS })).toEqual(['/Users/owner/.codex'])
   })
 })

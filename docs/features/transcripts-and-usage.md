@@ -131,6 +131,14 @@ the list may miss a folder: then the Masking deletes no table and the Orchestrat
 take a missing transcript for gone. A test or e2e run sets `WORFY_CLAUDE_HOME`: then that folder alone is read, and the
 shell's folder never reaches a test.
 
+The folder of each [Vendor account](vendors.md) of the Machine (Settings → Vendors) follows them in the list, spelled as the
+account keeps it; for Codex likewise after `~/.codex` and `CODEX_HOME`. A folder already in the list is not read twice.
+Every reader above finds the transcripts and live Sessions of an account's folder as it finds those of `~/.claude`. A
+live or past Session found in an account's folder carries the id of that account, by which the interface can show the
+account's label; a Session of `~/.claude` or of the shell's folder — the first account — carries none. The Canvas and the
+rule of Resume read the list with the ids. The Codex threads of an account's folder are not on the Canvas yet: worfy asks
+Codex for its history through one app-server, which reads the folder of worfy's own environment.
+
 **A live Session** is an entry in Claude Code's registry of Sessions whose process runs and whose start time matches, so a reused
 process id does not count. Its status is idle, busy or unknown. A Session started outside worfy gets a read-only Node when it starts, placed
 next to its Ticket or Epic when its Binding is already known. The Node stays, finished, after the process is gone. A Node the user
@@ -204,7 +212,7 @@ also passes the live Sessions to `liveSessionListeners`, which is how `src/main/
 `test/contract/claude-home-registry-processes.test.ts`, `test/contract/claude-home-registry-watch-cost.test.ts`,
 `test/contract/claude-home-isolation.test.ts`, `test/contract/claude-home-process-starts.test.ts`,
 `test/contract/claude-home-link-root.test.ts`, `test/contract/claude-home-search.test.ts`, `test/contract/claude-config-dir.test.ts`,
-`test/unit/vendor-homes.test.ts`, `test/unit/vendor-homes-readers.test.ts`.
+`test/contract/vendor-account-homes.test.ts`, `test/unit/vendor-homes.test.ts`, `test/unit/vendor-homes-readers.test.ts`.
 
 ## Memory
 
