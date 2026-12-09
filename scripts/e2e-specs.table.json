@@ -343,6 +343,15 @@
         "test/e2e/results-linked.spec.ts"
       ],
       "why": "The files of Results for a Linked machine's window (worfy-results ticket 13): the handler of results.file reads them only when another Machine asks, and results-linked.spec.ts is the only spec file whose window shows the Results of a Linked machine; the refusals are covered by test/contract/results-file.test.ts. Left out: src/main/results/linked-prototypes.ts, whose cache every app clears at its start (src/main/index.ts), and src/renderer/project-panel/result-files.ts, which every tile of Results asks."
+    },
+    {
+      "paths": [
+        "src/renderer/epic-overview/**"
+      ],
+      "specs": [
+        "test/e2e/epic-overview.spec.ts"
+      ],
+      "why": "The Epic overview (worfy-epic-overview ticket 05): every window mounts it in the hidden view `epic-overview`, where it draws one line until openEpicOverview opens an Epic, and only epic-overview.spec.ts opens one (a double click on an Epic frame, the palette's «Open epic overview») and reads it through epic.read; its mount, tabs, header and entries are covered by test/unit/epic-overview-view.test.tsx. Left out: the entries that call it — EpicFrameNode.tsx, EpicsSection.tsx, InWork.tsx, palette/commands.ts — and AppShell.tsx, which every window runs through."
     }
   ]
 }

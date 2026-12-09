@@ -1,7 +1,8 @@
 # 05: Вид обзора на всё окно — шапка, вкладки Overview и Spec, входы с Canvas, из sidebar, Command palette и панели
 
 Type: task
-Status: open
+Status: claimed 2026-12-09T02:03Z
+Branch: worfy-epic-overview/05
 Blocked by: 04
 Source: [spec.md](../spec.md), «Ticket-ы», 5; «Решение», 1–3; решения владельца («Состав обзора», «Где открывается»,
 «Вид — вариант B»); «Решено советником» («Пустые части называются», «Имя»); «Связи с другими Epic-ами»

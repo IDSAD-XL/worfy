@@ -23,7 +23,7 @@ const items = collectExtensions(import.meta.glob('./toolbar/*.tsx', { eager: tru
  * `changes` — the Changes of a Ticket (changes/ChangesView.tsx) — has no button either: without a Ticket it has nothing
  * to show; openChanges (changes/open.ts) opens it, its button back and Esc leave it.
  */
-export type ShellView = 'canvas' | 'session' | 'pipeline' | 'history' | 'pull-requests' | 'acceptance' | 'schedules' | 'story' | 'changes'
+export type ShellView = 'canvas' | 'session' | 'pipeline' | 'history' | 'pull-requests' | 'acceptance' | 'schedules' | 'story' | 'changes' | 'epic-overview'
 
 /** The Project the window shows. Until Projects exist (ticket 04) the toolbar shows none. */
 export interface ToolbarProject {

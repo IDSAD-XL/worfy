@@ -4,6 +4,7 @@ import { AcceptanceView } from '../acceptance/AcceptanceView'
 import { AssistantSpeech } from '../assistant/AssistantSpeech'
 import { StartAutopilotModal } from '../autopilot/StartAutopilotModal'
 import { ChangesScreen } from '../changes/ChangesView'
+import { EpicOverviewScreen } from '../epic-overview/EpicOverview'
 import { underFocusCover } from '../focus/cover'
 import { setFocusSlot } from '../focus/focus-state'
 import { GettingStartedPanel } from '../getting-started/GettingStartedPanel'
@@ -198,6 +199,12 @@ export function AppShell({ project, canvas, session, pipeline, history, view: co
             <div className="w-shell__view" data-view="changes" hidden={view !== 'changes'}>
               <ErrorBoundary scope="view" name="changes">
                 <ChangesScreen activeProjectId={project?.id} />
+              </ErrorBoundary>
+            </div>
+            {/* One Epic (worfy-epic-overview ticket 05): openEpicOverview (epic-overview/open.ts) opens it, «Back» and Esc leave it. */}
+            <div className="w-shell__view" data-view="epic-overview" hidden={view !== 'epic-overview'}>
+              <ErrorBoundary scope="view" name="epic-overview">
+                <EpicOverviewScreen activeProjectId={project?.id} />
               </ErrorBoundary>
             </div>
           </main>

@@ -493,6 +493,7 @@ the work of the Project made, as tiles, with the Library of every Result behind 
 Done that are neither blocked nor waiting for the owner, each a row with the Ticket's title over the three steps Working
 (Implementing), PR (CI to Release) and Landing (Gate and merge to Closing), the step it is on marked. Rows stand under
 their Epic, "worfy-memory · 5 of 7 done", with the chip Autopilot on the Epic a Run of Autopilot drives; no Wave number.
+The Epic's name opens its Epic overview over the whole main area; Esc or **Back** comes back to the panel.
 At most five rows, the most recently claimed first; the rest are "N more in Pipeline", which opens the Pipeline. A live
 Session of the Project that is bound to no Ticket shows under "Without a Ticket" only while its turn goes; a click opens
 it. A Project without Epics shows "Plan your first epic →", which opens the Orchestrator and sends it nothing; with
