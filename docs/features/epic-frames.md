@@ -26,7 +26,7 @@ enough for the whole name. A collapsed frame is exactly 56 tall. A frame with no
 Level 1 has the chip "Ready wave · N" when N Tickets are ready, and a ready Ticket has a Ready chip. A Ticket is 240
 wide and at least 138 tall, as tall as its content. Columns are 24 apart and rows 12. Double click on a Ticket opens
 focus mode. Double click anywhere else on the frame — its header, its columns, its empty space, but not one of its
-buttons — opens the Epic overview over the whole main area: the Epic's header, the tabs Overview, Spec and Tickets,
+buttons — opens the Epic overview over the whole main area: the Epic's header, the tabs Overview, Spec, Tickets and Work,
 read from the main branch in Full mode and from the Workflow folder in Silent mode; Esc or **Back** returns to the
 Canvas. A frame opened from the Done shelf opens it the same way. A double click on the empty plane still creates a
 Note.
