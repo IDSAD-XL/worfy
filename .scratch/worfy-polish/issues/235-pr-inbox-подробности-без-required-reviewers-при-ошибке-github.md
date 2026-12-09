@@ -69,3 +69,34 @@ wrong while executing your query on 2026-12-09T15:50:28Z. Please include `…` w
 
 ## Итог
 
+Код — ветка `worfy-polish/235`.
+
+- **Лёгкий запрос.** `src/main/github/inbox.ts`: `PULL_FIELDS` строится из `pullFields(true)`, рядом
+  `PULL_FIELDS_LIGHT` — тот же запрос без `requiredReviewers { minimumApprovals }`. `detailsArgs(page, reviewers)`
+  выбирает один из двух. Внутреннюю ошибку GitHub узнаёт `isGithubInternalError` по тексту «Something went wrong while
+  executing your query».
+- **Как делится страница (решение агента, пункт 3).** `readPage` при такой ошибке на странице из нескольких
+  репозиториев читает её заново по репозиториям (`byRepository`), каждый полным запросом. Страница одного
+  репозитория, которая снова упала так, — один раз лёгким запросом. Ответил — репозиторий попадает в `lightRepos`
+  кеша аккаунта (до рестарта worfy). Дальше PR такого репозитория отделяются от страницы и сразу идут лёгким
+  запросом, остальные — полным. Цена первого чтения страницы со смесью: одна упавшая страница плюс по запросу на
+  репозиторий плюс лёгкий; дальше лишних вызовов нет. Лёгкий запрос тоже упал — ошибка чтения как раньше. Другая
+  ошибка GitHub лёгкий запрос не вызывает (пункт 5).
+- **«Решает GitHub» (пункт 2).** PR, прочитанный лёгким запросом, получает `moreRules: true` у каждого правила
+  PULL_REQUEST (`toPull`, `readPull(repo, raw, reviewers)`): `approvalsOf` берёт решение из `reviewDecision`.
+  `src/shared/github/approvals.ts` не менялся.
+- **PR search (пункт 4).** `src/main/github/pr-search.ts` читает с `-i`, gh выходит с кодом 1, а ошибка лежит в теле
+  ответа без `data`. Разбор: `data == null`, и текст `githubWords(answer)` плюс `answer.reason` проходит через
+  `isGithubInternalError`. Дальше то же деление по репозиториям и лёгкий запрос; свой `lightRepos` по аккаунту живёт
+  в `PrSearch` (у него нет кеша inbox), тоже до рестарта.
+- **Test-ы.** gh-stand-in (`test/fixtures/gh/gh-stub.mjs`) понимает `internalError` у PR: отвечает
+  `{"errors":[{"message":"Something went wrong…"}]}` без `data` и выходит с кодом 1 — на запрос с `requiredReviewers`,
+  а с `always` на любой. Новые случаи: два в `test/contract/pr-inbox.test.ts` (рядом с 502/504), один в
+  `test/contract/pr-search.test.ts`. Все три красные на коде `origin/main` и зелёные после правки. Mutant-ы (каждый
+  красный): без `moreRules: true` у лёгкого чтения; без записи в `lightRepos` inbox; `isGithubInternalError`, который
+  узнаёт и «Resource limits»; без записи в `lightRepos` PR search (этот выжил на первой версии test-а PR search —
+  test дописан: повторное чтение шлёт только лёгкий запрос).
+- **Документ.** `docs/features/pr-inbox.md`, раздел «How it works» — абзац о внутренней ошибке GitHub и лёгком
+  запросе (только английская страница, ADR-0088).
+- Пункт 5 «Готово, когда» (проверка на настоящих репозиториях) — ручной, за Orchestrator-ом после merge.
+

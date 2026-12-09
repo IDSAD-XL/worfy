@@ -421,7 +421,13 @@ draft: Start review is inactive there, and Review mode opens read only through *
   of each reviewer who can push to the repository, not the author's, and not one of an older commit when the rule
   dismisses stale reviews; the number the branch asks for is the largest of its rules, unknown when GitHub gives a
   review decision but the account sees no rule. GitHub's own review decision wins over that count, and the groups
-  still follow it. It computes the groups and the counts and sends the view a snapshot
+  still follow it. For some repositories GitHub fails the whole details query with its internal error ("Something
+  went wrong while executing your query") on the required reviewers of their rulesets. Main then reads each
+  repository of that page on its own, and asks a repository that still fails once more without the required
+  reviewers. Its PULL_REQUEST rules then read as `more rules apply — GitHub decides`, so GitHub's review decision
+  settles the chip. Until worfy restarts, the PRs of that repository are read so at once, by the inbox and by its
+  search alike. When the query without them fails too, the read fails as before; any other error of GitHub is never
+  asked again without them. It computes the groups and the counts and sends the view a snapshot
   ([ADR-0105](../adr/0105-pr-reply-only-on-the-users-click.md), point 1). The view only draws it.
 - The words of colleagues stay in main's memory. What the user has seen goes to the Project's data folder as ids, a
   commit and a time, never a text ([ADR-0005](../adr/0005-worfy-own-state-inventory.md), amended by ADR-0105).
