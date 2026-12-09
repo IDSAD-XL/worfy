@@ -1,7 +1,8 @@
 # 07: Вкладка Materials — список по видам, открытие на месте, две колонки, «Ask about this», плитки результатов
 
 Type: task
-Status: claimed 2026-12-09T05:36Z
+Status: done 2026-12-09T09:32Z
+PR: #2828
 Branch: worfy-epic-overview/07
 Blocked by: 01, 05
 Source: [spec.md](../spec.md), «Ticket-ы», 7; «Решение», 3 (Materials) и 4; «Решено советником» («Где лежат материалы»,
@@ -65,20 +66,27 @@ Source: [spec.md](../spec.md), «Ticket-ы», 7; «Решение», 3 (Material
 - [ ] Component test: материалы по видам; ссылка на несуществующий файл — «not found» с путём.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/epic-overview-materials.test.tsx` exit 0 · mac - · 3c5ffff9205927657155b31e97ef1c5245625a6b
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/epic-overview-materials.test.tsx` exit 0 · mac - · bc79f1190f9902f8d14e9a26194b6511e7268820
+  - evidence: review pass · PR #2828 · - - · a563aba3fdc7a9b00a1cb44e0689ce896f933238
 - [ ] Component test: markdown, картинка, текст и код открываются на месте; код только для чтения.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/epic-overview-materials.test.tsx` exit 0 · mac - · 3c5ffff9205927657155b31e97ef1c5245625a6b
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/epic-overview-materials.test.tsx test/contract/epic-read.test.ts` exit 0 · mac - · bc79f1190f9902f8d14e9a26194b6511e7268820
+  - evidence: review pass · PR #2828 · - - · a563aba3fdc7a9b00a1cb44e0689ce896f933238
 - [ ] Component test: материал рядом со spec-ом в две колонки; закрытие колонки.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/epic-overview-materials.test.tsx` exit 0 · mac - · 3c5ffff9205927657155b31e97ef1c5245625a6b
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/epic-overview-materials.test.tsx` exit 0 · mac - · bc79f1190f9902f8d14e9a26194b6511e7268820
+  - evidence: review pass · PR #2828 · - - · a563aba3fdc7a9b00a1cb44e0689ce896f933238
 - [ ] Component test: «Ask about this» — путь файла в поле ввода разговора с Orchestrator-ом, сообщение не отправлено.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/epic-overview-materials.test.tsx` exit 0 · mac - · 3c5ffff9205927657155b31e97ef1c5245625a6b
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/epic-overview-materials.test.tsx` exit 0 · mac - · bc79f1190f9902f8d14e9a26194b6511e7268820
+  - evidence: review pass · PR #2828 · - - · a563aba3fdc7a9b00a1cb44e0689ce896f933238
 - [ ] Unit test: Library с фильтром по Epic-у; ряд плиток и «View all in Library» открывает Library с этим фильтром.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/library.test.ts test/unit/library-view.test.tsx test/unit/project-panel-results.test.tsx test/unit/epic-overview-materials.test.tsx` exit 0 · mac - · 3c5ffff9205927657155b31e97ef1c5245625a6b
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/library.test.ts test/unit/library-view.test.tsx test/unit/project-panel-results.test.tsx test/unit/epic-overview-materials.test.tsx` exit 0 · mac - · bc79f1190f9902f8d14e9a26194b6511e7268820
+  - evidence: review pass · PR #2828 · - - · a563aba3fdc7a9b00a1cb44e0689ce896f933238
 - [ ] PDF ведёт себя так, как записано в «Итог» Ticket-а 01.
+  - evidence: review pass · PR #2828 · - - · a563aba3fdc7a9b00a1cb44e0689ce896f933238
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0; `ci-ok` зелёный на head PR.
+  - evidence: ci-check pass · https://github.com/IDSAD-XL/worfy/actions/runs/48257353076/job/148165232187 · ci - · a563aba3fdc7a9b00a1cb44e0689ce896f933238
 
 ## Итог
 
