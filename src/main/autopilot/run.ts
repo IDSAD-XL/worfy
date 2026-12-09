@@ -263,6 +263,7 @@ import type { OrchestratorView } from '../../shared/ipc/orchestrator'
 import type { OrchestratorBusy } from '../agent/orchestrator'
 import type { ContinueWait } from '../agent/orchestrator-continue'
 import type { AutopilotRunSettings, AutoApprovalMode } from '../../shared/settings/app-settings'
+import { sessionAccountFields, type SessionAccount } from '../../shared/vendors/account'
 import type { VendorId } from '../../shared/vendors/vendor'
 import { PARK_STOPPED_HINT } from '../agent/auto-approve/park'
 import { HINTS, type Decision } from '../agent/auto-approve/policy'
@@ -299,6 +300,8 @@ export interface RunSession {
    * carries its lines into the Journal as `guard-deny`. Absent or null: the Session has none.
    */
   readonly guardLog?: string | null
+  /** The Vendor account the Session runs under (Session.account, worfy-accounts ticket 06): each wave-started names it. Absent or null: none. */
+  readonly account?: SessionAccount | null
   queued(): QueueSnapshot
   removeQueued(id: string): boolean
   /** The Session's live background tasks, ambient ones left out (ADR-0029). */
@@ -417,6 +420,8 @@ export interface AutopilotDeps {
     takeNow?(projectId: string, approval?: LaunchApproval, haltMs?: number): Promise<{ view: OrchestratorView; killed: BackgroundTask[] }>
     /** The Vendor the Orchestrator runs on (Orchestrators.runsOn): run-started of a run that waits names it. */
     runsOn?(projectId: string): VendorId
+    /** The account the Orchestrator runs under (Orchestrators.runsUnder, worfy-accounts ticket 06): run-started of a run that waits names it. */
+    runsUnder?(projectId: string): SessionAccount | null
   }
   registry: {
     get(sessionId: string): RunSession
@@ -1456,7 +1461,7 @@ export class Autopilot {
     run.guardSince = Date.now()
     followGuardLog(run)
     run.vendor = view.vendor ?? STORED_LIMITS_VENDOR
-    if (run.journal === null && facts !== null) run.journal = await this.openJournal(run, facts, view.vendor)
+    if (run.journal === null && facts !== null) run.journal = await this.openJournal(run, facts, view.vendor, run.session.account ?? null)
     await this.journalHarness(run)
     // The forecast is the start's: a continued Run has its own in its journal (worfy-continuity ticket 06).
     if (run.continuedFrom === null) await this.journalForecast(run, model.tickets)
@@ -1482,7 +1487,7 @@ export class Autopilot {
    * past a run of another Machine, the Linked machines it could not ask, who started it and its named
    * Tickets (worfy-flight-recorder ticket 11), the Run mode, the Vendor and the Auto-approval mode.
    */
-  private openJournal(run: Run, facts: RunFacts, vendor: VendorId | undefined): Promise<RunJournalLike> {
+  private openJournal(run: Run, facts: RunFacts, vendor: VendorId | undefined, account: SessionAccount | null): Promise<RunJournalLike> {
     return this.deps.journal({
       // The run's folder for temporary files is named by the run id: the journal takes the same one.
       ...(run.approval === null ? {} : { run: run.approval.run }),
@@ -1498,6 +1503,8 @@ export class Autopilot {
       mode: run.mode,
       // Whose agent runs the Waves, as the Orchestrator's view names it (worfy-multi-vendor ticket 37).
       ...(vendor === undefined ? {} : { vendor }),
+      // And under which Vendor account (worfy-accounts ticket 06): the Orchestrator's Session's.
+      ...(account === null ? {} : { account }),
       ...facts.autoApproval,
     })
   }
@@ -1511,7 +1518,7 @@ export class Autopilot {
   private async waitForOrchestrator(run: Run, busy: OrchestratorBusy, facts: RunFacts): Promise<void> {
     try {
       // A continued Run (worfy-continuity ticket 06) has its journal open already.
-      run.journal ??= await this.openJournal(run, facts, this.deps.orchestrators.runsOn?.(run.projectId))
+      run.journal ??= await this.openJournal(run, facts, this.deps.orchestrators.runsOn?.(run.projectId), this.deps.orchestrators.runsUnder?.(run.projectId) ?? null)
     } catch (error) {
       await this.closeApproval(run)
       throw error
@@ -2839,6 +2846,8 @@ export class Autopilot {
             ...(sent === null ? {} : { text: sent.text, skipped: sent.skipped.map((each) => ({ num: ticketNumber(each.num), state: each.state })) }),
             ...(run.sentLimits === undefined ? {} : { limits: run.sentLimits }),
             ...(run.session === null ? {} : { session: run.session.sdkId ?? run.session.id }),
+            // The account of the Session the Wave goes to (worfy-accounts ticket 06).
+            ...sessionAccountFields(run.session?.account),
             ...(effect.continuation === undefined ? {} : { continuation: effect.continuation }),
           })
           for (const num of effect.tickets) run.waveTickets.add(num)

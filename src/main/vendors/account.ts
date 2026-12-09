@@ -1,7 +1,7 @@
 // The account part of a Vendor driver (ADR-0094 item 2): who is signed in, and how to sign in. The
 // tokens stay in the Vendor's own home folder (ADR-0009).
 import { createHash } from 'node:crypto'
-import type { VendorAccountSignIn } from '../../shared/vendors/account'
+import type { SessionAccount, VendorAccount, VendorAccountSignIn } from '../../shared/vendors/account'
 import type { VendorId } from '../../shared/vendors/vendor'
 
 /**
@@ -20,6 +20,16 @@ export type SignInIdentity = VendorAccountSignIn
 export function signInFingerprint(vendor: VendorId, identity: SignInIdentity): string {
   const parts = ['worfy-sign-in/1', vendor, identity.email.trim().toLowerCase(), identity.organization?.trim() ?? '']
   return `sha256:${createHash('sha256').update(parts.join('\0')).digest('hex')}`
+}
+
+/**
+ * The account a new Session runs under (worfy-accounts ticket 06): account `id` of `vendor` among `accounts`, with the
+ * fingerprint of its confirmed sign-in; no fingerprint when it has none, or when the account is no longer on the
+ * Machine.
+ */
+export function sessionAccountOf(accounts: readonly VendorAccount[], id: string, vendor: VendorId): SessionAccount {
+  const signIn = accounts.find((account) => account.id === id && account.vendor === vendor)?.signIn ?? null
+  return { account: id, signInFingerprint: signIn === null ? null : signInFingerprint(vendor, signIn) }
 }
 
 /** One sign-in of a Vendor; Claude Code and Codex have one, a Vendor like OpenCode one per provider. */

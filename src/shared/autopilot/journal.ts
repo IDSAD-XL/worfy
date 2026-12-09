@@ -61,6 +61,12 @@
 //                                    ticket 14, ADR-0100): its Epics in order, the line's `epic`
 //                                    first; absent for a run of one Epic, as in every line written
 //                                    before the ticket
+//                  account?,         the Vendor account the Orchestrator's Session runs under and the
+//                  signInFingerprint? fingerprint of its sign-in, `sha256:<hex>` (worfy-accounts ticket
+//                                    06, ADR-0092 Amendment): absent without one, the fingerprint
+//                                    also while the account has none; a line without `account` is a
+//                                    run under the first account of its Vendor. A value of another
+//                                    shape reads as none, the line stays
 //   orchestrator-busy turn, queued,  the run was accepted while the Project's Orchestrator was busy
 //                  tasks             and waits for it (worfy-autopilot-queue ticket 07): written
 //                                    right after run-started and again at every change; turn: a
@@ -130,6 +136,8 @@
 //                                    "cause": "wave-unfinished"}: the attempt of its Ticket nearest
 //                                    the ceiling `of`, cause `wave-unfinished` or `no-progress`;
 //                                    one outside that shape is dropped, the line is read without it
+//                  account?,         the Vendor account of the Session the Wave went to, as in
+//                  signInFingerprint? run-started (worfy-accounts ticket 06)
 //   ticket-status  ticket, state,    the `Status:` line of a Ticket of the run's Epic changed while
 //                  statusAt?,        the run went on (worfy-flight-recorder ticket 11, ADR-0092):
 //                  reason?, waits?   worfy reads the workflow on each change of the Tickets' files,
@@ -462,6 +470,7 @@
 import { z } from 'zod'
 import { AUTO_APPROVAL_LINE_MODES, AUTO_APPROVAL_OUTCOMES } from '../agent/auto-approval'
 import { limitStateSchema, type LimitWindow, type LimitWindowId, type LimitsState } from '../agent/limits'
+import { signInFingerprintSchema } from '../vendors/account'
 import { vendorIdSchema } from '../vendors/vendor'
 import { CONTINUATION_CAUSES } from './cycle'
 import type { EpicFinish } from './epic-queue'
@@ -575,6 +584,11 @@ export const journalFileName = (run: string): string => `${run}.jsonl`
 const isoTime = z.iso.datetime({ offset: true })
 const text = z.string().min(1)
 const wave = { wave: z.number().int().positive(), tickets: z.array(text) }
+/** The Vendor account of run-started and wave-started (worfy-accounts ticket 06); a value of another shape reads as none. */
+const accountFields = {
+  account: z.string().min(1).max(64).optional().catch(undefined),
+  signInFingerprint: signInFingerprintSchema.optional().catch(undefined),
+}
 /** How much of the Orchestrator's last answer `run-stopped` keeps. */
 export const LAST_TEXT_MAX = 1000
 /** How much of Claude Code's reason for a permission request `refused-dialog` keeps. */
@@ -637,7 +651,7 @@ const event = <K extends JournalEventKind, F extends z.ZodRawShape>(kind: K, fie
   z.object({ ...common, kind: z.literal(kind), ...fields })
 
 export const journalEventSchema = z.discriminatedUnion('kind', [
-  event('run-started', { epics: z.array(text).min(2).optional(), origin: text.optional(), override: z.literal(true).optional(), unasked: z.array(text).optional(), by: z.enum(RUN_STARTED_BY).optional().catch(undefined), tickets: z.array(text).optional(), mode: z.enum(RUN_MODES).optional().catch(undefined), vendor: vendorIdSchema.optional().catch(undefined), autoApproval: z.enum(['off', 'shadow', 'on']).optional().catch(undefined) }),
+  event('run-started', { epics: z.array(text).min(2).optional(), origin: text.optional(), override: z.literal(true).optional(), unasked: z.array(text).optional(), by: z.enum(RUN_STARTED_BY).optional().catch(undefined), tickets: z.array(text).optional(), mode: z.enum(RUN_MODES).optional().catch(undefined), vendor: vendorIdSchema.optional().catch(undefined), autoApproval: z.enum(['off', 'shadow', 'on']).optional().catch(undefined), ...accountFields }),
   event('orchestrator-busy', { turn: z.boolean(), queued: count, tasks }),
   event('orchestrator-free', {}),
   event('harness-behind', { harness: text, main: text, commits: z.number().int().positive() }),
@@ -655,7 +669,7 @@ export const journalEventSchema = z.discriminatedUnion('kind', [
     durationSamples: count,
     window: z.object({ from: hour, to: hour }).optional().catch(undefined),
   }),
-  event('wave-started', { ...wave, text: z.string().optional(), skipped: skipped.optional(), limits, session: text.optional(), continuation: continuation.optional().catch(undefined) }),
+  event('wave-started', { ...wave, text: z.string().optional(), skipped: skipped.optional(), limits, session: text.optional(), continuation: continuation.optional().catch(undefined), ...accountFields }),
   event('ticket-status', { ticket: text, state: z.enum(TICKET_STATUS_STATES), statusAt: text.optional(), reason: text.optional(), waits: text.optional() }),
   event('narrow-round', { ticket: text, outcome: z.enum(NARROW_OUTCOMES), text: text.max(LAST_TEXT_MAX) }),
   event('ticket-continued', { ticket: text, attempt: z.number().int().positive(), of: z.number().int().positive(), cause: z.enum(CONTINUATION_CAUSES) }).refine((line) => line.attempt <= line.of),

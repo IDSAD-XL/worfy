@@ -12,6 +12,7 @@
 // carries `version`, and a reader that does not know it reads nothing.
 import { z } from 'zod'
 import { runIdSchema } from '../ipc/runs'
+import { signInFingerprintSchema } from '../vendors/account'
 import { vendorIdSchema } from '../vendors/vendor'
 import { sessionState } from './events'
 
@@ -35,6 +36,12 @@ export const liveSessionSchema = z.object({
   nodeId: z.string().min(1),
   kind: z.enum(['orchestrator', 'session-node']),
   vendor: vendorIdSchema,
+  /**
+   * The Vendor account the Session runs under, and the fingerprint of its sign-in when known (worfy-accounts ticket 06,
+   * sessionAccountFields). Absent in a record of an app that records none: the first account of the Vendor.
+   */
+  account: z.string().min(1).max(64).optional(),
+  signInFingerprint: signInFingerprintSchema.optional(),
   /** The Vendor's own session: Claude Code's session id, Codex's thread id; null before the agent named it. */
   vendorSessionId: z.string().min(1).nullable(),
   /** `busy` or `needs_permission` while a turn runs; any other state while only the queue keeps the record. */

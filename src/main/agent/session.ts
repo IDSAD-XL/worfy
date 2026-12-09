@@ -126,6 +126,7 @@ import {
   type SessionSettings,
   type SettingsChange,
 } from '../../shared/agent/settings'
+import type { SessionAccount } from '../../shared/vendors/account'
 import { CLAUDE_CAPABILITIES, type Capabilities } from '../../shared/vendors/capabilities'
 import type { VendorDriver } from '../vendors/driver'
 import type { AgentProcess, RefusalDetails, SessionHandle, SessionMessage, SessionPart, SessionStart } from '../vendors/session'
@@ -364,6 +365,11 @@ export class Session {
   /** No person is at this Session (Autopilot): nothing it does may wait for the UI. */
   get unattended(): boolean {
     return this.launch.unattended
+  }
+
+  /** The Vendor account this Session runs under, as its record keeps it (worfy-accounts ticket 06); null: none recorded. */
+  get account(): SessionAccount | null {
+    return this.launch.account ?? null
   }
 
   /**
@@ -750,11 +756,12 @@ export class Session {
       const run = this.run
       // Without a live process the settings go to the next one (begin() or the process being started: catchUp).
       if (run?.handle) await pushSettings(run, run.handle, wanted)
-      // The run's approval policy goes; the role and the kind of the Session stay.
+      // The run's approval policy goes; the role, the kind and the account of the Session stay.
       this.launch = {
         unattended: false,
         ...(this.launch.orchestrator === undefined ? {} : { orchestrator: this.launch.orchestrator }),
         ...(this.launch.kind === undefined ? {} : { kind: this.launch.kind }),
+        ...(this.launch.account === undefined ? {} : { account: this.launch.account }),
       }
       this.settingsValue = wanted
       if (!sameSettings(before, wanted)) this.emit({ type: 'settings', settings: this.settings })
@@ -1180,6 +1187,8 @@ export class Session {
       ...(this.launch.kind === undefined ? {} : { kind: this.launch.kind }),
       ...(this.launch.epic === undefined ? {} : { epic: this.launch.epic }),
       ...(this.guardLog === null ? {} : { guardLog: this.guardLog }),
+      // The account of the Session's record (worfy-accounts ticket 06): every process of the Session, a Restart's too.
+      ...(this.launch.account === undefined ? {} : { account: this.launch.account }),
       permissions: this.permissions,
       refused: (subject, message, details) => this.refuseDialog('permission_request', subject, message, details),
       ...this.approvalStart(),

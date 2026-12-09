@@ -48,6 +48,7 @@ import { basename, dirname, join, resolve as resolvePath } from 'node:path'
 import type { AgentEvent } from '../../shared/agent/events'
 import type { LiveSession } from '../../shared/agent/live-sessions'
 import { scheduledRunSchema, type Schedule, type ScheduledRun } from '../../shared/schedules/schedule'
+import { sessionAccountFields, type SessionAccount } from '../../shared/vendors/account'
 import { vendorLabel, type VendorId } from '../../shared/vendors/vendor'
 import { CONTINUED_WINDOW_MS, TOUCH_MS } from '../agent/live-sessions'
 import type { NodeSessions, ScheduledStart } from '../agent/node-sessions'
@@ -478,6 +479,8 @@ export interface RunSession {
   observe(listener: (sessionId: string, event: AgentEvent) => void): () => void
   /** Gives the live Session to a person: attended from now on, in the Node's own picks. */
   giveBack(): Promise<void>
+  /** The Vendor account the Session runs under (Session.account, worfy-accounts ticket 06); absent or null: none recorded. */
+  readonly account?: SessionAccount | null
   /** Ends the Session's process and waits for it to exit; its Node stays, for Resume. */
   close(): Promise<void>
   interrupt(): Promise<void>
@@ -650,7 +653,7 @@ export class ScheduledRuns {
     }
     const now = this.deps.now()
     const continuedAt = [...(line.continuedAt ?? []).filter((at) => at > now - CONTINUED_WINDOW_MS), now]
-    const current: ScheduledRun = { ...line, sessionId: session.sessionId(), nodeId: session.nodeId, lastEventAt: now, continuedAt }
+    const current: ScheduledRun = { ...line, sessionId: session.sessionId(), nodeId: session.nodeId, lastEventAt: now, continuedAt, ...sessionAccountFields(session.account) }
     this.put(schedule, current)
     this.log(`[schedules] ${schedule.id}: run ${line.id} continued after a restart`)
     return { line: current, ended: this.watch(schedule, project, current, made, approval, session) }
@@ -712,7 +715,8 @@ export class ScheduledRuns {
       await approval.close().catch((closing: unknown) => this.log(`[schedules] ${schedule.id}: the policy of run ${line.id} did not close`, closing))
       return this.endedBeforeSession(schedule, project, await this.cleanUp(project, current, made), `The Session could not start: ${messageOf(error)}`)
     }
-    current = { ...current, sessionId: session.sessionId(), nodeId: session.nodeId, lastEventAt: this.deps.now() }
+    // The account its Session runs under (worfy-accounts ticket 06), beside the Vendor of the Schedule.
+    current = { ...current, sessionId: session.sessionId(), nodeId: session.nodeId, lastEventAt: this.deps.now(), ...sessionAccountFields(session.account) }
     this.put(schedule, current)
     this.log(`[schedules] ${schedule.id}: run ${line.id} started (${schedule.vendor})`)
     return { line: current, ended: this.watch(schedule, project, current, made, approval, session) }
@@ -945,6 +949,7 @@ function runSessionOf(start: (events: ScheduledStart['events']) => ReturnType<No
   const { session } = started
   return {
     nodeId: started.nodeId,
+    account: session.account,
     sessionId: () => session.id,
     observe: (listener) => {
       listeners.add(listener)

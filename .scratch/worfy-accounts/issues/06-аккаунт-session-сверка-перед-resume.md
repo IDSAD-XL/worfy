@@ -1,7 +1,8 @@
 # 06: Аккаунт Session — запись рядом с Vendor-ом, сверка перед `resume`, только чтение и New session
 
 Type: task
-Status: open
+Status: claimed 2026-12-09T09:30Z
+Branch: worfy-accounts/06
 Blocked by: 03, 05
 Source: [spec.md](../spec.md), «Ticket-ы», 5; «Решения владельца», 6, 7; «Решения советника без владельца», 11;
 «Решения по реализации» («Модель и хранение», «Запуск и сверка»); «Решения по test-ам», Seam 1; истории 11, 12, 14, 15;
@@ -67,7 +68,36 @@ Source: [spec.md](../spec.md), «Ticket-ы», 5; «Решения владель
 ## Готово, когда
 
 - [ ] Contract test: `resume` с другим аккаунтом отказан; Orchestrator — новая Session; аккаунт из записи Session.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/node-sessions-account.test.ts test/contract/app-orchestrators-account.test.ts test/unit/resume-rule.test.ts` exit 0 · mac - · 7c3d2deeb156083e63d6c2d8c983c8d24f46bd75
 - [ ] Аккаунт записан в данных Node-ов, живых Session-ах, journal Autopilot и записи scheduled run — test на каждое
       место.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/node-sessions-account.test.ts test/contract/app-orchestrators-account.test.ts test/unit/live-sessions.test.ts test/unit/autopilot-journal.test.ts test/contract/autopilot-journal.test.ts test/contract/autopilot-journal-account.test.ts test/unit/schedule-run-outcome.test.ts` exit 0 · mac - · 7c3d2deeb156083e63d6c2d8c983c8d24f46bd75
 - [ ] Новый ADR и датированные Amendment-ы ADR-0095, ADR-0108, ADR-0092 влиты.
+  - evidence: commit pass · worfy-accounts/06: a Session records its Vendor account and is checked before every resume · - - · 7c3d2deeb156083e63d6c2d8c983c8d24f46bd75
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0; `ci-ok` зелёный на head PR.
+
+## Итог
+
+- **Запись** — `SessionAccount` (`account`, `signInFingerprint`) в `src/shared/vendors/account.ts`, плоскими полями рядом
+  с `vendor`: `sessionAccountFields`, `sessionAccountPatch`, `readSessionAccount`. Места: `data` Session Node-а
+  (`worfySessionNodeDataSchema`, `src/shared/ipc/sessions.ts`, а не `src/shared/layout/types.ts`) и Node-а
+  Orchestrator-а (`orchestratorDataSchema`), запись `live-sessions.json`, `run-started` и `wave-started` journal
+  (`src/shared/autopilot/journal.ts`; поле, которое не читается, отбрасывается, не строка), строка scheduled run
+  (`scheduledRunSchema`, `src/shared/schedules/schedule.ts`). Запись без аккаунта — первый аккаунт Vendor-а.
+- **Аккаунт Project-а** — `appSessionAccount` (`src/main/agent/project-limits.ts`): аккаунт из `vendorAccounts` Ticket-а
+  05 и отпечаток его входа из хранилища Ticket-а 03 (`sessionAccountOf`), второго хранилища нет. Подключён в
+  `app-node-sessions.ts` и `app-orchestrators.ts`; без этой зависимости ничего не пишется и не сверяется.
+- **Процессы Session** — аккаунт в `SessionLaunch.account` → `SessionStart.account`; Restart, сбой и переход между
+  attended и unattended (`becomeAttended`) берут его из записи. Env процесса из него строит Ticket 08.
+- **Сверка** — `sameSessionAccount`: id равны, отпечатки равны, когда известны оба. Правило Resume
+  (`src/main/agent/resume.ts`) отказывает с причиной `account`, «Started under another account»; аккаунт записи — из
+  `data` Node-а, иначе из папки аккаунта, где лежит transcript (поле `account` истории Ticket-а 02). Session Node:
+  Resume, Start, Continue и `resumable` отказаны; Fork from here — `A Session of another account cannot be forked`;
+  продолжение scheduled run после перезапуска отказано и кончается Interrupted. Orchestrator: `take` = другой Vendor
+  или другой аккаунт → `leaveSession`, Node держит прежние данные до первого `init`; Autopilot ждёт Orchestrator под
+  аккаунтом Project-а (`runsUnder`).
+- **ADR** — ADR-0125; Amendment-ы 2026-12-09 в ADR-0095, ADR-0108 (п. 11), ADR-0092 (п. 2). Страницы: `sessions.md`,
+  `autopilot.md`, `schedules.md`, `storage-and-diagnostics.md` (только английские, ADR-0088).
+- **Не сделано**: на read-only Node нет своей кнопки New session — отказ виден строкой проблемы Node-а, New session —
+  в sidebar. `src/main/schedules/store.ts` и `src/main/vendors/claude/fork-copy.ts` не менялись: отказ Fork стоит в
+  `NodeSessions.fork` до копирования. Старая сборка на Linked machine причину `account` не знает.

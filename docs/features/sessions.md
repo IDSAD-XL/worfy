@@ -82,6 +82,16 @@ asked again, because the first-run check already requires its sign-in. A sign-in
 seconds refuses nothing, and the Session then shows the Vendor's own error. A Node whose Vendor this build does not know
 keeps it and refuses to start. The Orchestrator runs on the Project's default Vendor (see **Orchestrator** below). A Session that "Ship ticket" starts is always Claude Code, whatever the Project's default Vendor.
 
+**Vendor account.** A new Session runs under the Vendor account its Project uses for its Vendor
+([Projects](projects.md)); a Session has no account choice of its own. It records that account and the fingerprint of
+its sign-in next to its Vendor: in the Node's data, in `live-sessions.json`, in the journal of an Autopilot run and in the
+line of a scheduled run. A record without an account is the Vendor's first account; a Session found in an account's
+folder has that account. Every process of the Session — after a crash, a Restart, or a move between attended and
+unattended — goes on under the recorded account. Resume, Start, Continue and Fork from here check it against the
+Project's account first: a Session started under another account, or under an earlier sign-in of the same account,
+stays readable and is not continued; "New session" starts the conversation over under the Project's account
+([ADR-0125](../adr/0125-session-keeps-its-vendor-account.md)).
+
 **Picking the Vendor and signing in.** "New session" in the sidebar opens the list "New session on", Settings → Vendors holds
 each Vendor's sign-in, and a badge shows each Session's Vendor: all three are on [Vendors](vendors.md).
 
@@ -222,6 +232,7 @@ folder its transcript records, or in the Project root when none is recorded. The
 | A live process in a terminal | Still running in terminal |
 | A live process in Claude desktop | Still running in Claude desktop |
 | No transcript found | No transcript of this Session |
+| Started under another Vendor account than the Project's | Started under another account |
 | Its folder is gone | Folder no longer exists |
 
 A read-only Node turns live in place, keeping its id and position, and grows to the minimum live size. An archived Node
@@ -266,7 +277,8 @@ closed or archived. The new Session starts with the model, effort and permission
 servers turned off for it; the answers "Always allow" covers are not copied. The Orchestrator's fork is a plain Session;
 an Orchestrator under Autopilot runs in Autopilot's permission mode, and its fork starts with the picks saved for its Node
 instead. A transcript is copied outside the main process, so a long one does not hold the window; a refused fork leaves no
-Node and no file. A tool call, a Subagent's message, a Codex Session, a Product Session, a Session started in a terminal
+Node and no file. A Session of another Vendor account than the Project's is refused with `A Session of another account
+cannot be forked`. A tool call, a Subagent's message, a Codex Session, a Product Session, a Session started in a terminal
 or Claude desktop and a read-only Linked machine have no such icon. The latest message of a running Session gets it once
 Claude Code has written it to the transcript file; a prompt, once the agent has answered it.
 
@@ -595,7 +607,9 @@ cost in its tooltip as `API-equivalent`) and the last status block of its answer
   and the old one stays in the history. The permission mode moves to its equivalent on the new Vendor: Bypass
   permissions and Full access, Accept edits and Auto, Ask before tools and Read only (Plan only becomes Read only). The
   Node keeps the old Session until the new one has started: when that start fails, a change back to the old Vendor
-  resumes the old Session. A Codex Orchestrator shows its model and status block from its first answer after a start,
+  resumes the old Session. A change of the Project's Vendor account works the same way: a saved Session of another
+  account is not resumed, a new one starts under the Project's account, and the Node keeps the old one until then. A
+  Codex Orchestrator shows its model and status block from its first answer after a start,
   not from its transcript.
 - The Orchestrator modes — Eco mode, Auto-approval and Auto-continue — sit in one button under the Orchestrator's input
   field, "Modes". With Auto-continue on, worfy continues a turn of the Orchestrator that ended with a temporary API error
@@ -659,9 +673,9 @@ When that Project cannot be opened, an error toast says why.
   `system/init`, and then a `renamed` event moves everything to the real id. Channels accept both. When the real id
   already has live events — a Session started again with `resume`, such as the Orchestrator Autopilot gives back — those
   stay first, and what came under the `pending-` id follows them.
-- **The Orchestrator's Node keeps only the Session id, its Vendor and the cost.** Everything else comes from the transcript
-  and the live events ([ADR-0010](../adr/0010-orchestrator-state-session-id-and-cost-only.md)). A Node without the Vendor
-  is a Claude Code session.
+- **The Orchestrator's Node keeps only the Session id, its Vendor and Vendor account, and the cost.** Everything else
+  comes from the transcript and the live events ([ADR-0010](../adr/0010-orchestrator-state-session-id-and-cost-only.md)).
+  A Node without the Vendor is a Claude Code session; one without the account, the Vendor's first account.
 - **Tools and skills are limited by the Profile.** A Session in a Project gets only the MCP servers on its Profile's list, or
   the default list when it has none. The list goes to Claude Code as a policy tier, so a Subagent gets the same set
   ([ADR-0021](../adr/0021-mcp-servers-allowlist-in-profile.md)). `worfy-canvas` is passed only when the list names it, and

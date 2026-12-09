@@ -1,6 +1,7 @@
 // A Schedule — which Session to start and when (worfy-schedules ticket 03; the spec's data model) — and one line of its
 // history, a scheduled run. Stored by src/main/schedules/store.ts in worfy's data folder; the rule is recurrence.ts.
 import { z } from 'zod'
+import { signInFingerprintSchema } from '../vendors/account'
 import { vendorIdSchema } from '../vendors/vendor'
 import { recurrenceRuleSchema } from './recurrence'
 
@@ -161,5 +162,11 @@ export const scheduledRunSchema = z.object({
   lastEventAt: z.number().optional(),
   /** When worfy continued the run's Session by itself after a restart, within the last hour, ms: ADR-0108's cap. */
   continuedAt: z.array(z.number()).optional(),
+  /**
+   * The Vendor account the run's Session runs under, and the fingerprint of its sign-in when known (worfy-accounts
+   * ticket 06, sessionAccountFields). Absent on a line of a build before it, or of an app that records none.
+   */
+  account: z.string().min(1).max(64).optional(),
+  signInFingerprint: signInFingerprintSchema.optional(),
 })
 export type ScheduledRun = z.output<typeof scheduledRunSchema>

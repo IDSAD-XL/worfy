@@ -7,11 +7,12 @@
 // nothing here writes.
 import type { LimitWindow, LimitsState } from '../../shared/agent/limits'
 import { projectVendorAccount } from '../../shared/projects/action-templates'
-import { firstVendorAccountId, type VendorAccount } from '../../shared/vendors/account'
+import { firstVendorAccountId, type SessionAccount, type VendorAccount } from '../../shared/vendors/account'
 import { VENDOR_IDS, type VendorId } from '../../shared/vendors/vendor'
 import { projectForCwd } from '../mcp/canvas-server'
 import { readProjectVendorAccounts } from '../projects/settings'
 import { projectStore } from '../projects/store'
+import { sessionAccountOf } from '../vendors/account'
 import { vendorAccountStore } from '../vendors/accounts-store'
 import { appAccountLimits, type LimitsByAccount, type LimitsSource } from './limits'
 import type { ProbedAccount } from './limits-usage'
@@ -57,6 +58,14 @@ export function projectLimitsDeps(limits: LimitsByAccount, accountOf: ProjectAcc
 
 /** The account each Project of this Machine names, from its settings.json in worfy's data folder. */
 export const appProjectAccountOf: ProjectAccountOf = (projectId, vendor) => projectSettingsAccountOf((id) => projectStore().dataDir(id))(projectId, vendor)
+
+/**
+ * The account a new Session of Project `projectId` on `vendor` runs under, as the Session records it (worfy-accounts
+ * ticket 06): the account the Project names, with the fingerprint of its confirmed sign-in among the Machine's accounts.
+ */
+export function appSessionAccount(projectId: string, vendor: VendorId): SessionAccount {
+  return sessionAccountOf(vendorAccountStore().list(), appProjectAccountOf(projectId, vendor), vendor)
+}
 
 /** The app's Limits of the Project `projectId`; of the first accounts when none is named. */
 export function appProjectLimits(projectId?: string): LimitsSource {

@@ -23,6 +23,8 @@ import { SCHEDULED_RUN_VARIABLE } from '../../src/main/vendors/session'
 import type { AgentEvent } from '../../src/shared/agent/events'
 import type { Schedule, ScheduledRun } from '../../src/shared/schedules/schedule'
 import type { AutoApprovalMode } from '../../src/shared/settings/app-settings'
+import type { SessionAccount } from '../../src/shared/vendors/account'
+import { scheduledRunSchema } from '../../src/shared/schedules/schedule'
 
 const SCHEDULE_ID = '0b5f2d1c-7a3e-4c8b-9d6f-1e2a3b4c5d6e'
 const ROOT = '/projects/demo'
@@ -78,6 +80,7 @@ function schedule(more: Partial<Schedule> = {}): Schedule {
 /** A Session stand-in: the test sends its events. */
 class FakeSession implements RunSession {
   readonly nodeId = 'node-1'
+  account: SessionAccount | null = null
   listener: ((sessionId: string, event: AgentEvent) => void) | null = null
   closed = false
   givenBack = false
@@ -784,3 +787,36 @@ describe('ScheduledRuns: the record a restart reads (worfy-schedules ticket 16)'
 function cutOffLine(more: Partial<ScheduledRun>): ScheduledRun {
   return { id: 'c0ffee00-0000-4000-8000-000000000003', plannedAt: PLANNED, kind: 'scheduled', startedAt: PLANNED, endedAt: null, outcome: null, sessionId: 'session-1', nodeId: 'node-1', worktree: WORKTREE, branch: BRANCH, base: 'abc123', pr: null, ...more }
 }
+
+// worfy-accounts ticket 06 (ADR-0125): the line of a scheduled run records the Vendor account its Session runs under,
+// beside the Vendor; its continuation after a restart goes on under the account of the Session's record, never another
+// (NodeSessions.resumeScheduled refuses that, and the run ends Interrupted).
+describe('the Vendor account of a scheduled run', () => {
+  const WORK: SessionAccount = { account: 'work-0123456789', signInFingerprint: `sha256:${'a'.repeat(64)}` }
+
+  it('the line records the account and the fingerprint of the Session it started, and reads back as written', async () => {
+    const h = harness()
+    h.session.account = WORK
+    const { line } = await h.runs.start(SCHEDULE_ID, 'scheduled', PLANNED)
+    expect(line).toMatchObject({ account: WORK.account, signInFingerprint: WORK.signInFingerprint })
+    expect(h.lines.at(-1)).toMatchObject({ account: WORK.account, signInFingerprint: WORK.signInFingerprint })
+    expect(scheduledRunSchema.parse(JSON.parse(JSON.stringify(line)))).toEqual(line)
+  })
+
+  it('a Session that records no account leaves the line without one', async () => {
+    const h = harness()
+    const { line } = await h.runs.start(SCHEDULE_ID, 'scheduled', PLANNED)
+    expect(line).not.toHaveProperty('account')
+  })
+
+  it('a continuation after a restart records the account it goes on under; one refused for another account ends Interrupted', async () => {
+    const h = harness()
+    h.session.account = WORK
+    const cut = cutOffLine({ id: 'c0ffee00-0000-4000-8000-000000000004' })
+    const { line } = await h.runs.afterRestart(SCHEDULE_ID, cut, () => Promise.resolve(h.session))
+    expect(line).toMatchObject({ account: WORK.account, signInFingerprint: WORK.signInFingerprint })
+    const other = harness()
+    const refused = await other.runs.afterRestart(SCHEDULE_ID, cut, () => Promise.reject(new Error('Started under another account')))
+    expect(refused.line.outcome).toEqual({ kind: 'interrupted' })
+  })
+})
