@@ -3,8 +3,9 @@ import { join } from 'node:path'
 import { app, BrowserWindow, nativeTheme, screen, session, type HandlerDetails, type Session, type WebContents, type WindowOpenHandlerResponse } from 'electron'
 import { browserOpenRequest } from '../shared/ipc/browser'
 import { MIN_SIZE, boundsOffPoint, initialBounds, parseWindowState, serializeWindowState, sizeOnlyChange, type Rect } from '../shared/window/bounds'
-import { SNAPSHOT_PARTITION, snapshotAttachRefusal, VIEWER_PARTITION, viewerAttachRefusal, webviewAttachRefusal } from './browser/attach-policy'
+import { PDF_PARTITION, pdfAttachRefusal, SNAPSHOT_PARTITION, snapshotAttachRefusal, VIEWER_PARTITION, viewerAttachRefusal, webviewAttachRefusal } from './browser/attach-policy'
 import { allowFrameNavigation } from './cards/protocol'
+import { installedPdfViewers } from './epic/pdf-viewer'
 import { emit } from './ipc/index'
 import { quietWindows } from './quiet-windows'
 import { installedCardPictures } from './results/card-pictures'
@@ -375,6 +376,8 @@ export function allowSignInNavigation(contents: WebContents): void {
  * the Browser rules, the CDP control or the Open bar: it is not a Browser. The page of the prototype
  * viewer (worfy-results ticket 12) is the third: on its own partition, only with the address of the
  * prototype its window opens (viewerAttachRefusal), dialogs off, guarded by results/prototype-viewer.ts.
+ * The PDF viewer of the Epic overview (worfy-epic-overview ticket 07) is the fourth, the same way: its
+ * own partition, the PDF its window opens (pdfAttachRefusal), dialogs off, guarded by epic/pdf-viewer.ts.
  * Runs once, after the app is ready, before the first window.
  */
 export function installWebPolicy(isAppUrl: (url: string) => boolean, browserPartitions: () => readonly string[] = () => []): void {
@@ -408,6 +411,22 @@ export function installWebPolicy(isAppUrl: (url: string) => boolean, browserPart
         event.preventDefault()
         return
       }
+      if (webPreferences.partition === PDF_PARTITION) {
+        // The PDF viewer of the Epic overview (worfy-epic-overview ticket 07): only the PDF this window opens, with the
+        // walls of a Browser's page, no plugins attribute and no dialogs.
+        const viewers = installedPdfViewers()
+        const src = typeof params.src === 'string' ? params.src : ''
+        const refusal = pdfAttachRefusal({ webPreferences, params }, viewers?.expectedSrc(contents.id, src) ?? null)
+        if (refusal === null) {
+          webPreferences.disableDialogs = true
+          // Its guest, made next, is the page of that viewer.
+          viewers?.attaching(contents.id, src)
+          return
+        }
+        console.warn(`[worfy] a PDF viewer <webview> was not attached: ${refusal}`)
+        event.preventDefault()
+        return
+      }
       const refusal = webviewAttachRefusal({ webPreferences, params }, browserPartitions())
       if (refusal === null) {
         // The policy has checked the partition: one of browserPartitions(), never the app's own.
@@ -426,6 +445,11 @@ export function installWebPolicy(isAppUrl: (url: string) => boolean, browserPart
       // Nor is the prototype viewer's page: its own rules (src/main/results/prototype-viewer.ts).
       if (contents.session === session.fromPartition(VIEWER_PARTITION)) {
         if (installedPrototypeViewers()?.guestCreated(contents) !== true) contents.forcefullyCrashRenderer()
+        return
+      }
+      // Nor is the PDF viewer's page: its own rules (src/main/epic/pdf-viewer.ts).
+      if (contents.session === session.fromPartition(PDF_PARTITION)) {
+        if (installedPdfViewers()?.guestCreated(contents) !== true) contents.forcefullyCrashRenderer()
         return
       }
       guardBrowserSession(contents.session)

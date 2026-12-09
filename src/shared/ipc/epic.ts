@@ -107,6 +107,65 @@ export const epicMaterial = invokeChannel(
   'read',
 )
 
+/** The pictures `epic.image` reads, by the extension of the file, with the media type each is shown as (ticket 07). */
+export const EPIC_PICTURE_TYPES = {
+  png: 'image/png',
+  jpg: 'image/jpeg',
+  jpeg: 'image/jpeg',
+  gif: 'image/gif',
+  webp: 'image/webp',
+  avif: 'image/avif',
+  bmp: 'image/bmp',
+  svg: 'image/svg+xml',
+} as const
+
+/** The media type of a picture `epic.image` reads at `path`, by its extension; null for any other file. */
+export function pictureTypeOf(path: string): (typeof EPIC_PICTURE_TYPES)[keyof typeof EPIC_PICTURE_TYPES] | null {
+  const extension = /\.([A-Za-z0-9]+)$/u.exec(path)?.[1]?.toLowerCase() ?? ''
+  return Object.hasOwn(EPIC_PICTURE_TYPES, extension) ? EPIC_PICTURE_TYPES[extension as keyof typeof EPIC_PICTURE_TYPES] : null
+}
+
+/**
+ * The largest picture `epic.image` carries: 4 MB, about 5.3 MB as base64, in one message of a link connection as a
+ * piece of `cards.file` is (src/shared/ipc/cards.ts).
+ */
+export const EPIC_PICTURE_MAX = 4 * 1024 * 1024
+
+/**
+ * One picture of the Epic's materials in place (ticket 07): the bytes of a `.png`, `.jpg`, `.gif`, `.webp`, `.avif`,
+ * `.bmp` or `.svg` file, base64, from the same source and inside the same boundary as `epic.material` — the Tickets root
+ * or the Workflow folder (the Project root in Full mode), symlinks resolved; at most EPIC_PICTURE_MAX. The window makes
+ * an object URL of them for an <img>, which runs no script of the file. `project`, `read`: a window on a Linked machine
+ * reads it on the Machine of the Project.
+ */
+export const epicImage = invokeChannel(
+  'epic.image',
+  z.object({ ...project, epic: epicName, path: z.string().min(1).max(4096) }),
+  z.object({ path: z.string(), mediaType: z.enum(Object.values(EPIC_PICTURE_TYPES) as [string, ...string[]]), data: z.string() }),
+  'project',
+  'read',
+)
+
+/** The largest PDF the viewer shows in place: 20 MB, as large as the largest file worfy carries (IMAGE_FILE_LIMIT_BYTES). */
+export const EPIC_PDF_MAX = 20 * 1024 * 1024
+
+/**
+ * The PDF viewer of the overview (ticket 07, as the result of ticket 01 proposes): a `.pdf` of the boundary opens in
+ * place, in a <webview> on `partition` at `src` (src/main/epic/pdf-viewer.ts) — an in-memory partition of its own, with
+ * the walls of the prototype viewer, where main serves that one PDF and nothing else. The viewer is the window's own
+ * Machine's, so the channel is `local`: a Project of a Linked machine is refused, and the window keeps «Open in default
+ * app». At most EPIC_PDF_MAX.
+ */
+export const epicPdfOpen = invokeChannel(
+  'epic.pdf.open',
+  z.object({ ...project, epic: epicName, path: z.string().min(1).max(4096) }),
+  z.object({ token: z.string().min(1), partition: z.string().min(1), src: z.string().min(1) }),
+  'local',
+)
+
+/** The window closed its PDF viewer `token`: main serves its PDF no more; false when that viewer was not open. */
+export const epicPdfClose = invokeChannel('epic.pdf.close', z.object({ token: z.string().min(1) }), z.object({ closed: z.boolean() }), 'local')
+
 /** Sends `epic.changed` to the calling window while the overview of the Epic is open, until `epic.unwatch` or the window goes. */
 export const epicWatch = invokeChannel('epic.watch', z.object({ ...project, epic: epicName }), z.object({ watching: z.boolean() }), 'project', 'read')
 
@@ -120,6 +179,9 @@ declare module './channels' {
   interface IpcContract {
     'epic.read': typeof epicRead
     'epic.material': typeof epicMaterial
+    'epic.image': typeof epicImage
+    'epic.pdf.open': typeof epicPdfOpen
+    'epic.pdf.close': typeof epicPdfClose
     'epic.watch': typeof epicWatch
     'epic.unwatch': typeof epicUnwatch
     'epic.changed': typeof epicChanged

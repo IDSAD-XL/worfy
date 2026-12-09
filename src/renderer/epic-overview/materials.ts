@@ -3,15 +3,13 @@
 // materials grouped by kind, why one is «not found», how each one is shown in place, and where a link inside a material
 // leads. Pure: no DOM, no channel.
 //
-// Shown in place: markdown (the one renderer of the app), text and code (read only, in a monospace block with Copy) and
-// an SVG picture (as an <img>, which runs no script of the file). These are the files `epic.material` reads: text only
-// (src/main/ipc/epic.ts, readMaterial). A raster picture in the Epic's `evidence/` folder is shown in place too, by the
-// address main already serves Evidence pictures at (`worfy-image:`, evidenceFileAt of src/shared/workflow/evidence.ts),
-// from the commit the overview was read from. Any other raster picture and a PDF are bytes no channel of the overview
-// reads, so they open in the default app through `shell.openInEditor`, with its checks; a prototype `.html` opens in the
-// browser the same way until its live view (ticket 08). Nothing a material holds runs.
-import type { EpicMaterial } from '../../shared/ipc/epic'
-import { EVIDENCE_FILE_PATTERN } from '../../shared/images'
+// Shown in place: markdown (the one renderer of the app), text and code (read only, in a monospace block with Copy) —
+// the files `epic.material` reads, text only — a picture (`.png`, `.jpg`, `.gif`, `.webp`, `.avif`, `.bmp`, `.svg`) as
+// an <img> of the bytes `epic.image` reads, which runs no script of the file, and a PDF in the viewer main walls
+// (`epic.pdf.open`, src/main/epic/pdf-viewer.ts), all inside the same read boundary (src/main/ipc/epic.ts). Any other
+// picture (`.ico`) opens in the default app through `shell.openInEditor`, with its checks; a prototype `.html` opens in
+// the browser the same way until its live view (ticket 08). Nothing a material holds runs in the window.
+import { pictureTypeOf, type EpicMaterial } from '../../shared/ipc/epic'
 
 export type MaterialKind = EpicMaterial['kind']
 
@@ -48,9 +46,12 @@ export type MaterialView =
   | { as: 'markdown' }
   | { as: 'code'; language: string }
   | { as: 'text' }
-  | { as: 'svg' }
-  /** Bytes `epic.material` does not read: they open in the default app. */
-  | { as: 'outside'; what: 'image' | 'pdf' }
+  /** A picture `epic.image` reads: an <img> of its bytes. */
+  | { as: 'picture' }
+  /** A PDF: Chromium's viewer in a <webview> main walls (`epic.pdf.open`). */
+  | { as: 'pdf' }
+  /** A picture no channel reads (`.ico`): it opens in the default app. */
+  | { as: 'outside' }
   /** A prototype `.html`: opened in the browser until its live view (ticket 08). */
   | { as: 'prototype' }
 
@@ -89,7 +90,6 @@ const CODE: Readonly<Record<string, string>> = {
   xml: 'xml',
 }
 
-const RASTER = /\.(?:png|jpe?g|gif|webp|avif|bmp|ico)$/iu
 
 /** The extension of the last part of `path`, lower case; '' when it has none. */
 function extensionOf(path: string): string {
@@ -103,9 +103,9 @@ export function materialView(path: string): MaterialView {
   const extension = extensionOf(path)
   if (extension === 'md' || extension === 'markdown') return { as: 'markdown' }
   if (extension === 'html' || extension === 'htm') return { as: 'prototype' }
-  if (extension === 'svg') return { as: 'svg' }
-  if (extension === 'pdf') return { as: 'outside', what: 'pdf' }
-  if (RASTER.test(path)) return { as: 'outside', what: 'image' }
+  if (extension === 'pdf') return { as: 'pdf' }
+  if (pictureTypeOf(path) !== null) return { as: 'picture' }
+  if (extension === 'ico') return { as: 'outside' }
   const language = CODE[extension]
   return language === undefined ? { as: 'text' } : { as: 'code', language }
 }
@@ -159,18 +159,6 @@ export function materialFileLink(materials: readonly EpicMaterial[], path: strin
     const material = materials.find((each) => each.found && each.path !== null && normal(each.path) === wanted)
     return material?.path ?? null
   }
-}
-
-/**
- * The path of an Evidence file of Epic `epic` relative to the Tickets root (`<epic>/evidence/<file>`), the name main
- * serves it by; null for a file outside the Epic's `evidence/` folder.
- */
-export function evidencePathOf(path: string, epic: string): string | null {
-  const slashed = normal(path)
-  const at = slashed.lastIndexOf(`/${epic}/evidence/`)
-  if (at === -1) return null
-  const relative = slashed.slice(at + 1)
-  return EVIDENCE_FILE_PATTERN.test(relative) ? relative : null
 }
 
 /** The words a material's «from» line says: the files of the Epic that name it. */

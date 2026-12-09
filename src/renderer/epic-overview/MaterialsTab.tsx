@@ -3,12 +3,15 @@
 // yes to the link with worfy-results): every material `epic.read` found, grouped by kind — a Product Session draft, a critic review,
 // an ADR, a note, a prototype, a picture, a PDF, a file of the Epic folder — one not found shown with its path and why.
 //
-// A material opens in place, read only (materials.ts says how each one is shown): markdown, text and code through
-// `epic.material`, the same reader and read boundary as the rest of the overview, never a file read here; a picture of
-// the Epic's Evidence by the address main serves Evidence at. What no channel of the overview reads — any other raster
-// picture, a PDF, a prototype `.html` until its live view (ticket 08) — opens outside through `shell.openInEditor`, with
-// its checks; so do «Open in editor», «Open in browser» and «Open in default app», the fallbacks of each material.
-// Nothing a material holds runs here.
+// A material opens in place, read only (materials.ts says how each one is shown), through the same reader and read
+// boundary as the rest of the overview, never a file read here: markdown, text and code through `epic.material`; a
+// picture as an <img> of the bytes `epic.image` reads (on the Machine of the Project, as the texts are); a PDF in the
+// viewer of `epic.pdf.open` — a <webview> on a partition of its own that main walls and lets attach only at the address
+// of this one PDF (src/main/epic/pdf-viewer.ts), closed with the material. The viewer is this Machine's: a window of a
+// Linked machine, or a PDF main refuses, keeps «Open in default app». What no channel reads — an `.ico`, a prototype
+// `.html` until its live view (ticket 08) — opens outside through `shell.openInEditor`, with its checks; so do «Open in
+// editor», «Open in browser» and «Open in default app», the fallbacks of each material. Nothing a material holds runs in
+// the window.
 //
 // A material can stand beside the spec or a Ticket's full text (`tickets.read`), in two columns whose width the divider
 // changes; closing a column leaves one. «Ask about this» puts the material's path into the input field of the
@@ -16,9 +19,8 @@
 //
 // Under the list, the Results of the Epic (worfy-results): a row of the same tiles as the Project panel's Results, and
 // «View all in Library», which opens Library on this Epic.
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { createElement, useEffect, useMemo, useState, type ReactNode } from 'react'
 import type { EpicMaterial, EpicRead } from '../../shared/ipc/epic'
-import { evidenceFileAt } from '../../shared/workflow/evidence'
 import { invoke } from '../ipc'
 import { useNow } from '../limits/useLimits'
 import { useFileElsewhere } from '../machines/useFileElsewhere'
@@ -33,7 +35,7 @@ import type { WorkDetail } from '../project-panel/work-sections'
 import { openLibrary } from '../results/library-store'
 import { SplitDivider } from '../session/SplitDivider'
 import { askAboutFile } from './ask-about'
-import { evidencePathOf, fenced, materialFileLink, materialGroups, materialKey, materialView, namedIn, notFoundReason, type MaterialView } from './materials'
+import { fenced, materialFileLink, materialGroups, materialKey, materialView, namedIn, notFoundReason, type MaterialView } from './materials'
 import { fileLinkOf, specBody } from './spec-text'
 import './materials-tab.css'
 
@@ -47,7 +49,6 @@ const HALF = 0.5
 const LEAST = 0.25
 
 const nn = (num: number): string => String(num).padStart(2, '0')
-const commitOf = (read: EpicRead): string | null => (read.overview.header.source.mode === 'full' && read.overview.header.source.sha !== null && /^[0-9a-f]{40}$/u.test(read.overview.header.source.sha) ? read.overview.header.source.sha : null)
 
 /** Opens a file through the shell's checks; a window of a Linked machine says the file is on that Machine instead. */
 function useOpenFile(projectId: string): (path: string) => Promise<string | null> {
@@ -80,40 +81,108 @@ function useMaterialText(projectId: string, read: EpicRead, path: string, wanted
   return answer !== null && answer.key === key ? answer : null
 }
 
-/**
- * An SVG picture from its text, as an <img>: an image runs no script of the file. The object URL is made and revoked by
- * one effect and set on the element, so a second run of the effect never leaves the picture on a revoked URL.
- */
-function SvgPicture({ text, name }: { text: string; name: string }) {
-  const image = useRef<HTMLImageElement>(null)
-  useEffect(() => {
-    const url = URL.createObjectURL(new Blob([text], { type: 'image/svg+xml' }))
-    image.current?.setAttribute('src', url)
-    return () => URL.revokeObjectURL(url)
-  }, [text])
-  return <img ref={image} className="w-eo-mat__picture" alt={name} />
+/** The bytes `epic.image` answers, as a Blob of their media type. */
+function pictureBlob(picture: { mediaType: string; data: string }): Blob {
+  return new Blob([Uint8Array.from(atob(picture.data), (char) => char.charCodeAt(0))], { type: picture.mediaType })
 }
 
-/** A picture of the Epic's Evidence by the address main serves it at; says so when it does not load. */
-function EvidencePicture({ src, name }: { src: string; name: string }) {
-  const [failed, setFailed] = useState(false)
-  if (failed) return <p className="w-eo__muted">The picture did not load: open it in the default app.</p>
-  return <img className="w-eo-mat__picture" src={src} alt={name} onError={() => setFailed(true)} />
+/**
+ * A picture of the materials as `epic.image` answers it, as an object URL; read again when the Epic is read again. Each
+ * URL is revoked once the next answer has replaced it on the screen, or the picture is gone.
+ */
+function usePicture(projectId: string, read: EpicRead, path: string): { url?: string; error?: string } | null {
+  const epic = read.overview.header.name
+  const [answer, setAnswer] = useState<{ key: string; url?: string; error?: string } | null>(null)
+  const key = `${epic}\0${path}`
+  useEffect(() => {
+    let live = true
+    void invoke('epic.image', { projectId, epic, path }).then((result) => {
+      if (live) setAnswer(result.ok ? { key, url: URL.createObjectURL(pictureBlob(result.value)) } : { key, error: result.error })
+    })
+    return () => {
+      live = false
+    }
+  }, [projectId, epic, path, key, read])
+  useEffect(() => {
+    const url = answer?.url
+    return () => {
+      if (url !== undefined) URL.revokeObjectURL(url)
+    }
+  }, [answer])
+  return answer !== null && answer.key === key ? answer : null
+}
+
+/** A picture of the materials: an <img> of its bytes, which runs no script of the file (an SVG's included). */
+function Picture({ projectId, read, material }: { projectId: string; read: EpicRead; material: EpicMaterial & { path: string } }) {
+  const answer = usePicture(projectId, read, material.path)
+  if (answer === null) return <p className="w-eo__muted" role="status">Reading {material.shown}…</p>
+  if (answer.error !== undefined) {
+    return (
+      <p className="w-eo__error" role="alert">
+        {material.shown} could not be shown: {answer.error}
+      </p>
+    )
+  }
+  return <img className="w-eo-mat__picture" src={answer.url} alt={material.shown} />
+}
+
+/** What `epic.pdf.open` answers: the <webview> to draw. */
+interface PdfPage {
+  token: string
+  partition: string
+  src: string
+}
+
+/**
+ * A PDF of the materials in the viewer main walls: a <webview> on its partition at its address, with no `plugins`
+ * attribute (main refuses one that has it). The viewer is closed when the material closes or the PDF opens again; one
+ * main answers after that is closed at once. A window of a Linked machine asks for none: the viewer is this Machine's.
+ */
+function PdfView({ projectId, read, material }: { projectId: string; read: EpicRead; material: EpicMaterial & { path: string } }) {
+  const epic = read.overview.header.name
+  const { elsewhere } = useFileElsewhere()
+  const [state, setState] = useState<{ page?: PdfPage; error?: string } | null>(null)
+  useEffect(() => {
+    if (elsewhere) return
+    let live = true
+    let opened: string | null = null
+    void invoke('epic.pdf.open', { projectId, epic, path: material.path }).then((result) => {
+      if (!result.ok) {
+        if (live) setState({ error: result.error })
+        return
+      }
+      opened = result.value.token
+      if (live) setState({ page: result.value })
+      // Closed before main answered: main stops serving the PDF at once.
+      else void invoke('epic.pdf.close', { token: opened })
+    })
+    return () => {
+      live = false
+      setState(null)
+      if (opened !== null) void invoke('epic.pdf.close', { token: opened })
+    }
+  }, [projectId, epic, material.path, elsewhere, read])
+  if (elsewhere) return <p className="w-eo__muted">worfy draws a PDF on the Machine it lies on: this one lies on the Linked machine.</p>
+  if (state === null) return <p className="w-eo__muted" role="status">Opening {material.shown}…</p>
+  if (state.page === undefined) {
+    return (
+      <p className="w-eo__error" role="alert">
+        {material.shown} could not be shown here: {state.error}. «Open in default app» opens it outside.
+      </p>
+    )
+  }
+  return createElement('webview', { key: state.page.token, partition: state.page.partition, src: state.page.src, className: 'w-eo-mat__pdf', title: material.shown, 'data-testid': 'material-pdf' })
 }
 
 /** The body of an open material: drawn in place, or why it opens outside. */
 function MaterialBody({ projectId, read, material, view }: { projectId: string; read: EpicRead; material: EpicMaterial & { path: string }; view: MaterialView }) {
-  const epic = read.overview.header.name
-  const evidence = view.as === 'outside' && view.what === 'image' ? evidencePathOf(material.path, epic) : null
-  const src = evidence === null ? null : evidenceFileAt(projectId, evidence, commitOf(read))
-  const wanted = view.as === 'markdown' || view.as === 'code' || view.as === 'text' || view.as === 'svg'
+  const wanted = view.as === 'markdown' || view.as === 'code' || view.as === 'text'
   const answer = useMaterialText(projectId, read, material.path, wanted)
   const fileLink = useMemo(() => materialFileLink(read.materials, material.path), [read.materials, material.path])
 
-  if (src !== null) return <EvidencePicture src={src} name={material.shown} />
-  if (view.as === 'outside') {
-    return <p className="w-eo__muted">{view.what === 'pdf' ? 'A PDF opens in the default app: worfy does not draw it here yet.' : 'This picture opens in the default app: worfy draws only the pictures of the Epic’s Evidence here.'}</p>
-  }
+  if (view.as === 'picture') return <Picture projectId={projectId} read={read} material={material} />
+  if (view.as === 'pdf') return <PdfView projectId={projectId} read={read} material={material} />
+  if (view.as === 'outside') return <p className="w-eo__muted">This picture opens in the default app: worfy does not draw its kind here.</p>
   if (view.as === 'prototype') return <p className="w-eo__muted">A prototype opens in the browser for now; it is not run inside the overview.</p>
   if (answer === null) {
     return (
@@ -130,7 +199,6 @@ function MaterialBody({ projectId, read, material, view }: { projectId: string; 
     )
   }
   const text = answer.text ?? ''
-  if (view.as === 'svg') return <SvgPicture text={text} name={material.shown} />
   if (view.as === 'markdown') return <Markdown text={text} projectId={projectId} fileLink={fileLink} />
   return <Markdown text={fenced(text, view.as === 'code' ? view.language : '')} projectId={projectId} fileLink={fileLink} />
 }
@@ -138,7 +206,7 @@ function MaterialBody({ projectId, read, material, view }: { projectId: string; 
 /** The fallbacks of a material: how it opens outside worfy, by what it is. */
 function fallbacks(view: MaterialView): string[] {
   if (view.as === 'prototype') return ['Open in browser', 'Open in editor']
-  if (view.as === 'outside') return ['Open in default app']
+  if (view.as === 'outside' || view.as === 'picture' || view.as === 'pdf') return ['Open in default app']
   return ['Open in editor']
 }
 

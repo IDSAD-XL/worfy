@@ -8,7 +8,9 @@
 // The one other <webview> is the page a Card's picture is taken from (ADR-0121; ADR-0078, Amendment of 2026-12-06):
 // the same walls, on the in-memory snapshot partition, and only with the address main awaits for the picture under way
 // (snapshotAttachRefusal). The third is the prototype viewer (worfy-results ticket 12): the same walls, on its own
-// in-memory partition, and only with the address of the prototype the window opens (viewerAttachRefusal).
+// in-memory partition, and only with the address of the prototype the window opens (viewerAttachRefusal). The fourth is
+// the PDF viewer of the Epic overview (worfy-epic-overview ticket 07): the same walls, its own in-memory partition, no
+// `plugins` attribute, and only the address of the PDF the window opens (pdfAttachRefusal).
 //
 // A pure function of what Electron hands to the event, so it is tested without Electron.
 
@@ -102,6 +104,31 @@ export function viewerAttachRefusal(attach: WebviewAttach, expectedSrc: string |
   // Absent from the element, it comes as false (WebviewAttach); any other value lets the page open windows.
   if (attach.params.allowpopups !== undefined && attach.params.allowpopups !== false) return 'a prototype viewer may not have allowpopups'
   if (expectedSrc === null || attach.params.src !== expectedSrc) return 'this window is opening no such prototype'
+  return null
+}
+
+/**
+ * The partition of the PDF viewer of the Epic overview (worfy-epic-overview ticket 07, as the result of ticket 01
+ * proposes): a PDF of the Epic's materials shown in place. In memory — no `persist:` — and never a Browser's, the
+ * snapshot's or the prototype viewer's.
+ */
+export const PDF_PARTITION = 'worfy-pdf-viewer'
+
+/**
+ * Why the <webview> of the PDF viewer may not attach, or null when it may: the walls of a Browser's page (wallRefusal),
+ * on PDF_PARTITION, with no `allowpopups` and no `plugins` attribute — Chromium's PDF viewer needs none (the result of
+ * ticket 01) — at `expectedSrc`, the address of the PDF the window that asks is opening now; null when it opens none,
+ * and then nothing attaches there. main sets `disableDialogs` on the preferences of one it lets attach (installWebPolicy,
+ * src/main/window.ts).
+ */
+export function pdfAttachRefusal(attach: WebviewAttach, expectedSrc: string | null): string | null {
+  const refusal = wallRefusal(attach)
+  if (refusal !== null) return refusal
+  if ((attach.webPreferences.partition ?? '') !== PDF_PARTITION) return `a PDF viewer attaches only on ${PDF_PARTITION}`
+  // Absent from the element, each comes as false (WebviewAttach); any other value is the attribute set.
+  if (attach.params.allowpopups !== undefined && attach.params.allowpopups !== false) return 'a PDF viewer may not have allowpopups'
+  if (attach.params.plugins !== undefined && attach.params.plugins !== false) return 'a PDF viewer may not have the plugins attribute'
+  if (expectedSrc === null || attach.params.src !== expectedSrc) return 'this window is opening no such PDF'
   return null
 }
 

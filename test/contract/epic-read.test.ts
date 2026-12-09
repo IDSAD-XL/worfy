@@ -14,7 +14,8 @@ import { join, relative } from 'node:path'
 import type { IpcMainInvokeEvent } from 'electron'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { accessOf, IPC_CHANNEL_PREFIX, useOf, type IpcResult } from '../../src/shared/ipc/channels'
-import { epicChanged, epicMaterial, epicRead, epicUnwatch, epicWatch, type EpicRead } from '../../src/shared/ipc/epic'
+import { EPIC_PICTURE_MAX, epicChanged, epicImage, epicMaterial, epicPdfClose, epicPdfOpen, epicRead, epicUnwatch, epicWatch, type EpicRead } from '../../src/shared/ipc/epic'
+import { PDF_PARTITION } from '../../src/main/browser/attach-policy'
 import { epicStatusSchema, type WorkflowModel } from '../../src/shared/workflow/types'
 import type { ProjectLayout } from '../../src/main/workflow/folder'
 import { APP_URL, INDEX_HTML } from '../app-url'
@@ -36,6 +37,18 @@ let handlers: Map<string, Listener>
 let layout: ProjectLayout
 let model: WorkflowModel | null
 let sent: { channel: string; payload: unknown }[]
+/** The worfy-pdf handler the PDF viewer put on its session (a stand-in for Electron's, src/main/epic/pdf-viewer.ts). */
+let pdfHandler: ((request: Request) => Response | Promise<Response>) | null
+
+/** What the PDF viewer's session answers `url`: the bytes it serves, or the status when it serves none. */
+async function served(url: string): Promise<Buffer | number> {
+  const answer = await pdfHandler!(new Request(url))
+  return answer.status === 200 ? Buffer.from(await answer.arrayBuffer()) : answer.status
+}
+
+// A PNG's signature and the start of its header, NUL bytes included, and the start of a PDF.
+const PNG = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d, 0x49, 0x48, 0x44, 0x52])
+const PDF = Buffer.from('%PDF-1.7\n%âã\n1 0 obj\n<<>>\nendobj\n', 'latin1')
 
 const sender = {
   id: 7,
@@ -133,12 +146,22 @@ beforeEach(async () => {
   process.env.WORFY_DATA_DIR = dataDir
   const { registerIpc, appUrlMatcher } = await import('../../src/main/ipc/index')
   const { epicHandlers, EpicWatches } = await import('../../src/main/ipc/epic')
+  const { PdfViewers } = await import('../../src/main/epic/pdf-viewer')
   const deps = { layout: () => Promise.resolve(layout), model: () => Promise.resolve(model), home: join(scratch, 'home') }
+  pdfHandler = null
+  const pdfSession = {
+    setPermissionRequestHandler: () => undefined,
+    setPermissionCheckHandler: () => undefined,
+    webRequest: { onBeforeRequest: () => undefined },
+    on: () => undefined,
+    protocol: { handle: (_scheme: string, handler: (request: Request) => Response | Promise<Response>) => (pdfHandler = handler) },
+  }
+  const pdfViewers = new PdfViewers({ session: () => pdfSession })
   handlers = new Map()
   await registerIpc(
     { handle: (channel, listener) => handlers.set(channel, listener as Listener) },
     {
-      modules: { './epic.ts': () => Promise.resolve(epicHandlers(deps, new EpicWatches(deps, 20))) },
+      modules: { './epic.ts': () => Promise.resolve(epicHandlers(deps, new EpicWatches(deps, 20), () => pdfViewers)) },
       isTrustedSender: appUrlMatcher({ indexHtml: INDEX_HTML }),
     },
   )
@@ -161,6 +184,11 @@ describe('the epic channels', () => {
       expect(useOf(name), name).toBe('read')
     }
   })
+
+  it('a picture is read on the Machine of the Project too; the PDF viewer is the window’s own Machine’s (ticket 07)', () => {
+    expect([accessOf(epicImage.name), useOf(epicImage.name)]).toStrictEqual(['project', 'read'])
+    for (const name of [epicPdfOpen.name, epicPdfClose.name]) expect(accessOf(name), name).toBe('local')
+  })
 })
 
 describe('Full mode: the commit of the main branch', () => {
@@ -176,6 +204,14 @@ describe('Full mode: the commit of the main branch', () => {
     write(join(repo, 'docs', 'notes.md'), '# Notes\n')
     symlinkSync(join(outside, 'secret.md'), join(repo, '.scratch', 'demo-shop', 'link-out.md'))
     writeFileSync(join(repo, 'docs', 'photo.heic'), Buffer.from([0x00, 0x00, 0x00, 0x18, 0x66, 0x74, 0x79, 0x70, 0x68, 0x65, 0x69, 0x63]))
+    // Ticket 07: a picture and a PDF of main, one picture over the limit, and links out of the repository with their names.
+    writeFileSync(join(repo, 'docs', 'diagram.png'), PNG)
+    writeFileSync(join(repo, 'docs', 'paper.pdf'), PDF)
+    writeFileSync(join(repo, 'docs', 'huge.png'), Buffer.concat([PNG, Buffer.alloc(EPIC_PICTURE_MAX)]))
+    writeFileSync(join(outside, 'secret.png'), PNG)
+    writeFileSync(join(outside, 'secret.pdf'), PDF)
+    symlinkSync(join(outside, 'secret.png'), join(repo, 'docs', 'link-out.png'))
+    symlinkSync(join(outside, 'secret.pdf'), join(repo, 'docs', 'link-out.pdf'))
     git(['add', '-A'])
     git(['commit', '-q', '-m', 'the Epic'])
     main = git(['rev-parse', 'HEAD']).trim()
@@ -230,6 +266,48 @@ describe('Full mode: the commit of the main branch', () => {
     const result = await call('epic.material', { projectId: PROJECT_ID, epic: 'demo-shop', path: join(repo, 'docs', 'photo.heic') })
     expect(result).toMatchObject({ ok: false })
     if (!result.ok) expect(result.error).toMatch(/not a text file/u)
+  })
+
+  it('reads a picture of main in place (ticket 07), and refuses one outside the boundary, a link out, a non-picture and one over 4 MB', async () => {
+    // The checkout's picture differs: main's bytes are the ones answered.
+    writeFileSync(join(repo, 'docs', 'diagram.png'), Buffer.from('not main'))
+    const image = (path: string) => call('epic.image', { projectId: PROJECT_ID, epic: 'demo-shop', path })
+    expect(await image(join(repo, 'docs', 'diagram.png'))).toStrictEqual({ ok: true, value: { path: join(repo, 'docs', 'diagram.png'), mediaType: 'image/png', data: PNG.toString('base64') } })
+    for (const [path, reason] of [
+      [join(outside, 'secret.png'), /outside/u],
+      [join(repo, '..', 'outside', 'secret.png'), /outside/u],
+      ['docs/diagram.png', /outside/u],
+      [join(repo, 'docs', 'link-out.png'), /no file of the main branch/u],
+      [join(repo, 'docs', 'notes.md'), /not a picture/u],
+      [join(repo, 'docs', 'huge.png'), /larger than/u],
+    ] as const) {
+      const result = await image(path)
+      expect(result, path).toMatchObject({ ok: false })
+      if (!result.ok) expect(result.error, path).toMatch(reason)
+    }
+  })
+
+  it('opens a PDF of main in the viewer (ticket 07): its address serves main’s bytes until it closes; nothing outside the boundary opens', async () => {
+    writeFileSync(join(repo, 'docs', 'paper.pdf'), Buffer.from('%PDF-1.7\nthe checkout’s\n'))
+    const open = (path: string) => call('epic.pdf.open', { projectId: PROJECT_ID, epic: 'demo-shop', path })
+    const result = await open(join(repo, 'docs', 'paper.pdf'))
+    if (!result.ok) throw new Error(result.error)
+    const page = result.value as { token: string; partition: string; src: string }
+    expect(page.partition).toBe(PDF_PARTITION)
+    expect(page.src).toBe(`worfy-pdf://${page.token}/paper.pdf`)
+    expect(await served(page.src)).toStrictEqual(PDF)
+    for (const [path, reason] of [
+      [join(outside, 'secret.pdf'), /outside/u],
+      [join(repo, 'docs', 'link-out.pdf'), /no file of the main branch/u],
+      [join(repo, 'docs', 'notes.md'), /not a PDF/u],
+      [join(repo, 'docs', 'diagram.png'), /not a PDF/u],
+    ] as const) {
+      const refused = await open(path)
+      expect(refused, path).toMatchObject({ ok: false })
+      if (!refused.ok) expect(refused.error, path).toMatch(reason)
+    }
+    expect(await call('epic.pdf.close', { token: page.token })).toStrictEqual({ ok: true, value: { closed: true } })
+    expect(await served(page.src)).toBe(404)
   })
 
   it('dates a result by the commit that brought it to main, not by the commit on the Ticket’s branch', async () => {
@@ -307,6 +385,43 @@ describe('Silent mode: the Workflow folder', () => {
     const result = await call('epic.material', { projectId: PROJECT_ID, epic: 'demo-sync', path: join(workflow, 'product', 'sync', 'clip.mp4') })
     expect(result).toMatchObject({ ok: false })
     if (!result.ok) expect(result.error).toMatch(/not a text file/u)
+  })
+
+  it('reads a picture and opens a PDF of the Workflow folder (ticket 07); the repository, a link out and a link to a text are refused', async () => {
+    writeFileSync(join(workflow, 'product', 'sync', 'flow.svg'), '<svg xmlns="http://www.w3.org/2000/svg"/>')
+    writeFileSync(join(workflow, 'product', 'sync', 'paper.pdf'), PDF)
+    writeFileSync(join(workflow, 'product', 'sync', 'huge.webp'), Buffer.alloc(EPIC_PICTURE_MAX + 1))
+    writeFileSync(join(repo, 'src', 'shot.png'), PNG)
+    writeFileSync(join(outside, 'secret.png'), PNG)
+    symlinkSync(join(outside, 'secret.png'), join(workflow, 'product', 'sync', 'link-out.png'))
+    symlinkSync(join(workflow, 'product', 'sync', 'drafts', 'demo-sync.md'), join(workflow, 'product', 'sync', 'alias.png'))
+    const before = [snapshot(repo), snapshot(workflow)]
+    const image = (path: string) => call('epic.image', { projectId: PROJECT_ID, epic: 'demo-sync', path })
+    expect(await image(join(workflow, 'product', 'sync', 'flow.svg'))).toStrictEqual({
+      ok: true,
+      value: { path: join(workflow, 'product', 'sync', 'flow.svg'), mediaType: 'image/svg+xml', data: Buffer.from('<svg xmlns="http://www.w3.org/2000/svg"/>').toString('base64') },
+    })
+    for (const [path, reason] of [
+      [join(repo, 'src', 'shot.png'), /outside/u],
+      [join(workflow, 'product', 'sync', 'link-out.png'), /./u],
+      [join(workflow, 'product', 'sync', 'alias.png'), /not a picture/u],
+      [join(workflow, 'product', 'sync', 'huge.webp'), /larger than/u],
+    ] as const) {
+      const result = await image(path)
+      expect(result, path).toMatchObject({ ok: false })
+      if (!result.ok) expect(result.error, path).toMatch(reason)
+    }
+    const opened = await call('epic.pdf.open', { projectId: PROJECT_ID, epic: 'demo-sync', path: join(workflow, 'product', 'sync', 'paper.pdf') })
+    if (!opened.ok) throw new Error(opened.error)
+    expect(await served((opened.value as { src: string }).src)).toStrictEqual(PDF)
+    expect(await call('epic.pdf.open', { projectId: PROJECT_ID, epic: 'demo-sync', path: join(workflow, 'product', 'sync', 'link-out.png') })).toMatchObject({ ok: false })
+    // Nothing was written: not the repository, not the Workflow folder.
+    expect([snapshot(repo), snapshot(workflow)]).toStrictEqual(before)
+    // A `.pdf` whose bytes are no PDF is not handed to the viewer.
+    writeFileSync(join(workflow, 'product', 'sync', 'fake.pdf'), 'just text\n')
+    const fake = await call('epic.pdf.open', { projectId: PROJECT_ID, epic: 'demo-sync', path: join(workflow, 'product', 'sync', 'fake.pdf') })
+    expect(fake).toMatchObject({ ok: false })
+    if (!fake.ok) expect(fake.error).toMatch(/not a PDF/u)
   })
 
   it('an Epic without spec.md is an empty part, not an error', async () => {
