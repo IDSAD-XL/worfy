@@ -674,7 +674,11 @@ test('renderer frames while a Session streams on the heavy-user fixture: p95, p9
     )
     console.info(`[frames] big turn: ${big.calls} calls, ${big.ownCalls} of the Session, ${big.agentIds.length} Subagents, ${(big.subagentBytes / 1024 / 1024).toFixed(1)} MB of Subagent files`)
 
-    // e. The Orchestrator's next turn in its Session view's Sequence, live: five background Subagents at work.
+    // e. The Orchestrator's next turn in its Session view's Sequence, live: five background Subagents at work. Library
+    // is a modal dialog over the window (Library.tsx): while it is open the View buttons behind it are out of reach, so
+    // it is closed first, by its own Close, as a person leaves it.
+    await library.locator('.w-library__head').getByRole('button', { name: 'Close', exact: true }).click()
+    await expect(library).toHaveCount(0)
     await showView(window, 'Session')
     const liveView = window.locator('.w-shell__view[data-view="session"]').getByTestId('session-view')
     await expect(liveView).toBeVisible()

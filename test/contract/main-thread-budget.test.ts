@@ -65,6 +65,7 @@ import { allowance, bestOf, block, BUDGET, budgetMode, budgetScale, checksP99, j
 import { HEAVY_NOW, startStreaming, writeHeavyUser, type HeavyUser } from './perf/heavy-user'
 import { BIG_TURN, writeBigTurn, type BigTurn } from './perf/big-turn'
 import type { HandlerModule } from '../../src/main/ipc/index'
+import { localTurnIndex } from '../../src/main/usage/transcript-index/turns'
 import type { AgentTurnAnswer } from '../../src/shared/ipc/claude-home'
 import { removeTestTree } from '../remove'
 import { ms } from '../time-scale'
@@ -868,6 +869,9 @@ describe.skipIf(!RUNS_SCENARIOS)('the main-thread budget on the heavy-user fixtu
     let handlers: HandlerModule
     /** How many updates the window was sent, the bytes of the last one, and the turn it last got. */
     const counts = { sent: 0, bytes: 0 }
+    /** The turns asked of the worker's port, and of this thread's reader (localTurnIndex), which must stay unasked. */
+    const asked = { worker: 0, inMain: 0 }
+    let localSpy: { mockRestore(): void } | undefined
     let last: AgentTurnAnswer | null = null
     /** A window: what it is sent is serialized, as Electron's IPC serializes it in main. */
     let window: EventEmitter & { id: number; isDestroyed(): boolean; send(channel: string, payload: unknown): void }
@@ -887,7 +891,18 @@ describe.skipIf(!RUNS_SCENARIOS)('the main-thread budget on the heavy-user fixtu
       index = new WorkerIndex(() => new Worker(worker, { workerData: { home }, name: 'worfy transcript index' }))
       const registry = new ClaudeHomeRegistry({ home, listWorktrees: async (each) => [each], isAlive: async () => true })
       push = new PushScheduler()
-      handlers = claudeHomeHandlers(registry, new ClaudeHomeSubscriptions(registry, new Set(), push), undefined, () => [{ path: projectRoot }], undefined, undefined, undefined, undefined, push, undefined, index.port)
+      handlers = claudeHomeHandlers(registry, new ClaudeHomeSubscriptions(registry, new Set(), push), undefined, () => [{ path: projectRoot }], undefined, undefined, undefined, undefined, push, undefined, {
+        agentTurn: (path, question, journal) => {
+          asked.worker += 1
+          return index.port.agentTurn(path, question, journal)
+        },
+      })
+      // A read in this thread would go through localTurnIndex: counted, so the test sees it was never used.
+      const local = localTurnIndex.agentTurn
+      localSpy = vi.spyOn(localTurnIndex, 'agentTurn').mockImplementation((...args) => {
+        asked.inMain += 1
+        return local(...args)
+      })
       window = Object.assign(new EventEmitter(), {
         id: 1,
         isDestroyed: () => false,
@@ -900,6 +915,7 @@ describe.skipIf(!RUNS_SCENARIOS)('the main-thread budget on the heavy-user fixtu
     })
 
     afterAll(async () => {
+      localSpy?.mockRestore()
       push?.dispose()
       await index?.close()
     })
@@ -942,6 +958,9 @@ describe.skipIf(!RUNS_SCENARIOS)('the main-thread budget on the heavy-user fixtu
       console.info(`[perf] the ask of a big turn: main busy ${busy.map((ms) => ms.toFixed(1)).join(', ')} ms in all over the ask`)
       expect(best).toBeLessThanOrEqual(limit)
       expect(Math.min(...busy)).toBeLessThanOrEqual(limit)
+      // And by its path: each ask went to the worker's port, none to this thread's reader.
+      expect(asked.worker).toBe(busy.length)
+      expect(asked.inMain).toBe(0)
       // The window got the whole turn: every call of it, as a model, not the 72 MB of its files.
       expect(last?.found).toBe(true)
       expect(callsOf(last!)).toBe(BIG_TURN.calls)
@@ -968,6 +987,7 @@ describe.skipIf(!RUNS_SCENARIOS)('the main-thread budget on the heavy-user fixtu
       })
       expect(best).toBeLessThanOrEqual(limit)
       expect(callsOf(last!)).toBeGreaterThan(BIG_TURN.calls)
+      expect(asked.inMain).toBe(0)
       await handlerOf('claudeHome.unwatchAgentTurn').handle(input(), { event: { sender: window } as never })
     })
   })
