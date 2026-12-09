@@ -1,7 +1,8 @@
 # 235 — PR inbox и PR search: подробности PR читаются, когда GitHub падает на required reviewers ruleset-а
 
 Type: bug
-Status: open
+Status: claimed 2026-12-09T16:04Z
+Branch: worfy-polish/235
 Blocked by: None — can start immediately
 Source: владелец 2026-12-09, скриншот вида Pull requests другого Project-а: «The last read failed: gh: Something went
 wrong while executing your query on 2026-12-09T15:50:28Z. Please include `…` when reporting this issue.»

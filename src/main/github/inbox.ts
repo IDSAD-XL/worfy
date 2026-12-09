@@ -18,7 +18,11 @@
 //   too, and any other PR whose details are 30 minutes old (a conflict a merge of another PR made, a rerun of CI):
 //   all in one page per search at most, the unsettled first, then the longest unread. HTTP 502 or 504 — the same PRs again in two halves; HTTP 503 — the
 //   same call again, at most twice; as harness/bin/review-history does. A PR GitHub cannot resolve (deleted, or
-//   moved) fails the whole page in gh: the page's PRs are then read one by one, and that PR leaves the cache.
+//   moved) fails the whole page in gh: the page's PRs are then read one by one, and that PR leaves the cache. GitHub's
+//   internal error ("Something went wrong while executing your query", worfy-polish 235), which GitHub gives every
+//   time for the rulesets' required reviewers of some repositories: each repository of the page again, and one that
+//   still fails once more without the required reviewers; its rules then leave the decision to GitHub (`moreRules`).
+//   Such a repository is read so at once until worfy restarts.
 // - Approvals (worfy-pr-review ticket 02): the same details query reads the review rules of each PR's base branch
 //   (rulesets, classic protection) and the push access of each reviewer; src/shared/github/approvals.ts counts them.
 // - Pace: a search per Project every 5 minutes, focused or not. A failed read doubles the interval up to 30 minutes;
@@ -81,22 +85,35 @@ export const SEARCH_QUERY = `query($review: String!, $involves: String!) { viewe
 const COMMENT = 'id databaseId author { login } body createdAt url'
 /**
  * The review rules of the base branch (worfy-pr-review ticket 02): its rulesets' rules, the organization's too, which
- * a reader sees, and its classic protection, which GitHub gives an admin only (null to anyone else).
+ * a reader sees, and its classic protection, which GitHub gives an admin only (null to anyone else). Without
+ * `reviewers`, the rulesets' required reviewers are not asked (worfy-polish 235).
  */
-const BASE_RULES = [
-  'rules(first: 50) { nodes { type parameters { ... on PullRequestParameters { requiredApprovingReviewCount dismissStaleReviewsOnPush requireCodeOwnerReview requireLastPushApproval requireExtraApprovalForUnattributedChanges requiredReviewers { minimumApprovals } } } } }',
-  'branchProtectionRule { requiresApprovingReviews requiredApprovingReviewCount requiresCodeOwnerReviews dismissesStaleReviews requireLastPushApproval }',
-].join(' ')
-export const PULL_FIELDS = [
-  'number title url state isDraft isCrossRepository createdAt updatedAt baseRefName baseRefOid headRefName headRefOid reviewDecision mergeable mergeStateStatus additions deletions',
-  'author { login }',
-  'commits(last: 1) { nodes { commit { author { user { login } } statusCheckRollup { state } } } }',
-  `baseRef { ${BASE_RULES} }`,
-  'reviewRequests(first: 10) { nodes { asCodeOwner requestedReviewer { __typename ... on User { login } ... on Team { slug combinedSlug } } } }',
-  'latestOpinionatedReviews(first: 50) { nodes { author { login } state submittedAt authorCanPushToRepository commit { oid } } }',
-  `reviewThreads(first: 50) { nodes { id isResolved isOutdated path line diffSide viewerCanReply comments(last: 3) { nodes { ${COMMENT} } } } }`,
-  `comments(last: 5) { nodes { ${COMMENT} } }`,
-].join(' ')
+const baseRules = (reviewers: boolean): string =>
+  [
+    `rules(first: 50) { nodes { type parameters { ... on PullRequestParameters { requiredApprovingReviewCount dismissStaleReviewsOnPush requireCodeOwnerReview requireLastPushApproval requireExtraApprovalForUnattributedChanges${reviewers ? ' requiredReviewers { minimumApprovals }' : ''} } } } }`,
+    'branchProtectionRule { requiresApprovingReviews requiredApprovingReviewCount requiresCodeOwnerReviews dismissesStaleReviews requireLastPushApproval }',
+  ].join(' ')
+const pullFields = (reviewers: boolean): string =>
+  [
+    'number title url state isDraft isCrossRepository createdAt updatedAt baseRefName baseRefOid headRefName headRefOid reviewDecision mergeable mergeStateStatus additions deletions',
+    'author { login }',
+    'commits(last: 1) { nodes { commit { author { user { login } } statusCheckRollup { state } } } }',
+    `baseRef { ${baseRules(reviewers)} }`,
+    'reviewRequests(first: 10) { nodes { asCodeOwner requestedReviewer { __typename ... on User { login } ... on Team { slug combinedSlug } } } }',
+    'latestOpinionatedReviews(first: 50) { nodes { author { login } state submittedAt authorCanPushToRepository commit { oid } } }',
+    `reviewThreads(first: 50) { nodes { id isResolved isOutdated path line diffSide viewerCanReply comments(last: 3) { nodes { ${COMMENT} } } } }`,
+    `comments(last: 5) { nodes { ${COMMENT} } }`,
+  ].join(' ')
+export const PULL_FIELDS = pullFields(true)
+/** PULL_FIELDS without the rulesets' required reviewers: the light query of a repository GitHub fails on them. */
+export const PULL_FIELDS_LIGHT = pullFields(false)
+
+/**
+ * GitHub's internal error of a GraphQL query ("Something went wrong while executing your query on <time>. Please
+ * include `<id>` …"). GitHub answers so, every time, for the required reviewers of the rulesets of some repositories
+ * (worfy-polish 235): the details of their PRs are then read with PULL_FIELDS_LIGHT.
+ */
+export const isGithubInternalError = (reason: string): boolean => /\bSomething went wrong while executing your query\b/u.test(reason)
 
 /** The search strings of a Project over `repos` (`owner/name`). */
 // shortcut: one search names every repository, so a Project of very many repositories may pass GitHub's 256-character limit of a search; split `repos` into several searches when such a Project appears.
@@ -118,11 +135,27 @@ export interface PullRef {
 }
 
 const keyOf = (repo: string, number: number): string => `${repo.toLowerCase()}#${number}`
+/** The repository of a PR, `owner/name` in lower case. */
+const repoKeyOf = (ref: PullRef): string => `${ref.owner}/${ref.name}`.toLowerCase()
 
-/** The details query of up to INBOX_DETAILS_PAGE PRs: alias `pN` from the variables `oN`, `nN`, `kN`. */
-export function detailsArgs(page: readonly PullRef[]): string[] {
+/** The PRs of `page` by their repository (`repoOf`, in any case), in the order of the page. */
+export function byRepository<T>(page: readonly T[], repoOf: (pull: T) => string): T[][] {
+  const groups = new Map<string, T[]>()
+  for (const pull of page) {
+    const repo = repoOf(pull).toLowerCase()
+    groups.set(repo, [...(groups.get(repo) ?? []), pull])
+  }
+  return [...groups.values()]
+}
+
+/**
+ * The details query of up to INBOX_DETAILS_PAGE PRs: alias `pN` from the variables `oN`, `nN`, `kN`. Without
+ * `reviewers`, the light one (PULL_FIELDS_LIGHT).
+ */
+export function detailsArgs(page: readonly PullRef[], reviewers = true): string[] {
   const declared = page.map((_, n) => `$o${n}: String!, $n${n}: String!, $k${n}: Int!`).join(', ')
-  const fields = page.map((_, n) => `p${n}: repository(owner: $o${n}, name: $n${n}) { pullRequest(number: $k${n}) { ${PULL_FIELDS} } }`).join(' ')
+  const pull = reviewers ? PULL_FIELDS : PULL_FIELDS_LIGHT
+  const fields = page.map((_, n) => `p${n}: repository(owner: $o${n}, name: $n${n}) { pullRequest(number: $k${n}) { ${pull} } }`).join(' ')
   const vars = page.flatMap((ref, n) => ['-f', `o${n}=${ref.owner}`, '-f', `n${n}=${ref.name}`, '-F', `k${n}=${ref.number}`])
   return ['api', 'graphql', '-f', `query=query(${declared}) { ${RATE} ${fields} }`, ...vars]
 }
@@ -258,15 +291,20 @@ const pullSchema = z.object({
  */
 export type ReadPull = InboxPull & { isCrossRepository?: boolean; approvals?: PrApprovals; baseRefName?: string | null; baseRefOid?: string | null }
 
-function toPull(repo: string, raw: z.output<typeof pullSchema>): ReadPull {
+/**
+ * `reviewers` false — read with the light query: the required reviewers of each PULL_REQUEST rule are unknown, so the
+ * rule has more than worfy counts, and GitHub's `reviewDecision` decides (worfy-polish 235).
+ */
+function toPull(repo: string, raw: z.output<typeof pullSchema>, reviewers: boolean): ReadPull {
   const head = raw.commits.at(-1)?.commit
   const rollup = head?.statusCheckRollup?.state
+  const rules = raw.baseRef?.rules ?? []
   const approvals = approvalsOf({
     author: raw.author,
     headRefOid: raw.headRefOid ?? null,
     lastPusher: head?.author ?? null,
     reviewDecision: raw.reviewDecision ?? null,
-    rules: raw.baseRef?.rules ?? [],
+    rules: reviewers ? rules : rules.map((rule) => ({ ...rule, moreRules: true })),
     protection: raw.baseRef?.branchProtectionRule ?? null,
     reviews: raw.latestOpinionatedReviews.map((review) => ({ author: review.author, state: review.state, authorCanPush: review.authorCanPushToRepository ?? null, commit: review.commit?.oid ?? null })),
     codeOwnerRequests: raw.reviewRequests.flatMap(({ asCodeOwner, requestedReviewer: who }) => {
@@ -312,11 +350,12 @@ function toPull(repo: string, raw: z.output<typeof pullSchema>): ReadPull {
 
 /**
  * A PR of a details answer (`pN.pullRequest`) as the reader keeps it; null for a PR GitHub gave none of, or one this
- * build cannot parse. The PR search reads the PRs outside the inbox with it (worfy-pr-review ticket 04).
+ * build cannot parse. The PR search reads the PRs outside the inbox with it (worfy-pr-review ticket 04). `reviewers`
+ * false — an answer of the light query (detailsArgs).
  */
-export function readPull(repo: string, raw: unknown): ReadPull | null {
+export function readPull(repo: string, raw: unknown, reviewers = true): ReadPull | null {
   const parsed = pullSchema.safeParse(raw)
-  return parsed.success ? toPull(repo, parsed.data) : null
+  return parsed.success ? toPull(repo, parsed.data, reviewers) : null
 }
 
 const foundSchema = z.object({ number: z.number().int().positive(), updatedAt: z.string(), repository: z.object({ nameWithOwner: z.string() }) })
@@ -399,6 +438,11 @@ interface AccountCache {
   /** No call of this account before this time: set by a rate limit below RATE_LIMIT_FLOOR. */
   pausedUntil: number
   pauseReason: string | null
+  /**
+   * The repositories (repoKeyOf) whose details query with the rulesets' required reviewers failed with GitHub's
+   * internal error while the light one answered: their PRs are read with the light query at once, until worfy restarts.
+   */
+  lightRepos: Set<string>
 }
 
 interface ProjectState {
@@ -669,7 +713,7 @@ export class PrInbox {
   private cacheOf(account: string): AccountCache {
     let cache = this.accounts.get(account)
     if (cache === undefined) {
-      cache = { viewer: null, pulls: new Map(), pausedUntil: -Infinity, pauseReason: null }
+      cache = { viewer: null, pulls: new Map(), pausedUntil: -Infinity, pauseReason: null, lightRepos: new Set() }
       this.accounts.set(account, cache)
     }
     return cache
@@ -827,22 +871,43 @@ export class PrInbox {
    * The details of `page` into the cache. A timeout (HTTP 502 or 504) asks the same PRs again in two halves, down to
    * one PR, which is then asked again like a 503: at most RETRIES times. A PR GitHub cannot resolve fails the whole
    * call in gh: the page's PRs are asked one by one, and the one that cannot be resolved leaves the cache.
+   *
+   * GitHub's internal error (isGithubInternalError, worfy-polish 235) on the whole query: a page of several
+   * repositories is asked again repository by repository, and a page of one is asked once with the light query
+   * (`light`); if that answers, the repository joins the account's `lightRepos`, whose PRs go straight to the light
+   * query, apart from the rest of a page. The light query failing fails the read as any other error does.
    */
-  private async readPage(page: readonly PullRef[], root: string, env: GhEnv, cache: AccountCache, repos: ReadonlyMap<string, string>): Promise<void> {
+  private async readPage(page: readonly PullRef[], root: string, env: GhEnv, cache: AccountCache, repos: ReadonlyMap<string, string>, light = false): Promise<void> {
+    const known = light ? [] : page.filter((ref) => cache.lightRepos.has(repoKeyOf(ref)))
+    if (known.length > 0) {
+      const whole = page.filter((ref) => !known.includes(ref))
+      if (whole.length > 0) await this.readPage(whole, root, env, cache, repos)
+      await this.readPage(known, root, env, cache, repos, true)
+      return
+    }
     let stdout: string
     try {
-      stdout = await this.withRetries(() => this.options.run(detailsArgs(page), root, env), (kind) => kind === 'unavailable' || page.length === 1)
+      stdout = await this.withRetries(() => this.options.run(detailsArgs(page, !light), root, env), (kind) => kind === 'unavailable' || page.length === 1)
     } catch (error) {
       const reason = messageOf(error)
+      if (!light && isGithubInternalError(reason)) {
+        const groups = byRepository(page, repoKeyOf)
+        if (groups.length > 1) for (const group of groups) await this.readPage(group, root, env, cache, repos)
+        else {
+          await this.readPage(page, root, env, cache, repos, true)
+          cache.lightRepos.add(repoKeyOf(page[0]!))
+        }
+        return
+      }
       if (UNRESOLVED.test(reason)) {
         if (page.length === 1) cache.pulls.delete(keyOf(`${page[0]!.owner}/${page[0]!.name}`, page[0]!.number))
-        else for (const ref of page) await this.readPage([ref], root, env, cache, repos)
+        else for (const ref of page) await this.readPage([ref], root, env, cache, repos, light)
         return
       }
       if (failureOf(reason) !== 'timeout' || page.length === 1) throw error
       const half = Math.ceil(page.length / 2)
-      await this.readPage(page.slice(0, half), root, env, cache, repos)
-      await this.readPage(page.slice(half), root, env, cache, repos)
+      await this.readPage(page.slice(0, half), root, env, cache, repos, light)
+      await this.readPage(page.slice(half), root, env, cache, repos, light)
       return
     }
     const json = z.object({ data: z.record(z.string(), z.unknown()) }).parse(JSON.parse(stdout))
@@ -851,7 +916,7 @@ export class PrInbox {
       const key = keyOf(`${ref.owner}/${ref.name}`, ref.number)
       const raw = (json.data[`p${n}`] as { pullRequest?: unknown } | null | undefined)?.pullRequest
       const parsed = pullSchema.safeParse(raw)
-      if (parsed.success) cache.pulls.set(key, { pull: toPull(repos.get(key) ?? `${ref.owner}/${ref.name}`, parsed.data), readAt: this.now() })
+      if (parsed.success) cache.pulls.set(key, { pull: toPull(repos.get(key) ?? `${ref.owner}/${ref.name}`, parsed.data, !light), readAt: this.now() })
       else cache.pulls.delete(key)
     }
   }

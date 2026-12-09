@@ -14,7 +14,10 @@
 // - Rows: a PR the Project's inbox holds takes the inbox's row, a PR read before with the same `updatedAt` takes the
 //   one in memory, and only the rest is read with the inbox's details query (detailsArgs, PULL_FIELDS) and made into
 //   a row by its rowOf: one PR is never read twice. Up to PR_SEARCH_PULLS_MAX PRs stay in memory, never on disk
-//   (ADR-0105, point 6), and Mark seen is never written for them.
+//   (ADR-0105, point 6), and Mark seen is never written for them. GitHub's internal error on that query (worfy-polish
+//   235: the rulesets' required reviewers of some repositories) is met as the inbox meets it: each repository of the
+//   page again, one that still fails once more with the light query, and that repository is read so at once after
+//   (per account, until worfy restarts).
 // - Rate limit: the pause is the PR inbox's (RATE_LIMIT_FLOOR, 10 % left): a search of a paused account makes no
 //   call, and a search that finds the limit low pauses the inbox as well.
 // - Errors (spec, implementation decisions 10) become `notices`: 404, 403 with `X-GitHub-SSO`, its `partial-results`,
@@ -31,7 +34,7 @@ import { PR_SEARCH_SCOPES, buildSearch, type PrSearchScope } from '../../shared/
 import { redactSecrets } from '../../shared/terminal-ai/redact'
 import { readJsonFile, writeJsonFile } from '../storage/json-file'
 import { isSignInFailure } from './github-health'
-import { INBOX_DETAILS_PAGE, RATE_LIMIT_FLOOR, detailsArgs, readPull, rowOf, type PullRef } from './inbox'
+import { INBOX_DETAILS_PAGE, RATE_LIMIT_FLOOR, byRepository, detailsArgs, isGithubInternalError, readPull, rowOf, type PullRef } from './inbox'
 import { RATE_LIMIT_PAUSE_MS, firstJson, parseNotificationsAnswer } from './inbox-notifications'
 import { GhExitError, accountAuth, type GhEnv, type GhRunner } from './prs'
 
@@ -51,9 +54,9 @@ export function prSearchArgs(q: string, cursor: string | null): string[] {
   return ['api', 'graphql', '-i', '-f', `query=${PR_SEARCH_QUERY}`, '-f', `q=${q}`, ...(cursor === null ? [] : ['-f', `cursor=${cursor}`])]
 }
 
-/** The inbox's details query of `page`, with `-i`. */
-function pullArgs(page: readonly PullRef[]): string[] {
-  const [api = 'api', graphql = 'graphql', ...rest] = detailsArgs(page)
+/** The inbox's details query of `page`, with `-i`; without `reviewers`, its light one. */
+function pullArgs(page: readonly PullRef[], reviewers: boolean): string[] {
+  const [api = 'api', graphql = 'graphql', ...rest] = detailsArgs(page, reviewers)
   return [api, graphql, '-i', ...rest]
 }
 
@@ -256,6 +259,8 @@ export class PrSearch {
   private readonly memory = new Map<string, { result: PrSearchResult; at: number }>()
   /** The login of each account (its key) as the last search answered it, for the rows of a PR read alone. */
   private readonly viewers = new Map<string, string>()
+  /** Per account (its key): the repositories (repoKeyOf) read with the light details query (worfy-polish 235). */
+  private readonly lightRepos = new Map<string, Set<string>>()
 
   constructor(private readonly options: PrSearchOptions) {
     this.now = options.now ?? (() => Date.now())
@@ -409,15 +414,36 @@ export class PrSearch {
   /**
    * Reads `page` with the inbox's details query into memory; a PR GitHub gives none of leaves it. False, with a
    * notice, when the call brought nothing (the rest of the page is not asked then).
+   *
+   * GitHub's internal error (isGithubInternalError, worfy-polish 235) as the inbox meets it: a page of several
+   * repositories is read again repository by repository, a page of one once with the light query (`light`), and the
+   * repository whose light query answered goes to it at once after, apart from the rest of a page.
    */
-  private async read(page: readonly Omit<Found, 'updatedAt'>[], root: string, env: GhEnv, account: string | null, viewer: string | null, notices: PrSearchNotice[]): Promise<boolean> {
+  private async read(page: readonly Omit<Found, 'updatedAt'>[], root: string, env: GhEnv, account: string | null, viewer: string | null, notices: PrSearchNotice[], light = false): Promise<boolean> {
+    const lightRepos = this.lightRepos.get(account ?? '') ?? new Set<string>()
+    const known = light ? [] : page.filter((each) => lightRepos.has(each.repo.toLowerCase()))
+    if (known.length > 0) {
+      const whole = page.filter((each) => !known.includes(each))
+      if (whole.length > 0 && !(await this.read(whole, root, env, account, viewer, notices))) return false
+      return this.read(known, root, env, account, viewer, notices, true)
+    }
     const refs = page.map(({ repo, number }): PullRef => {
       const [owner = '', name = ''] = repo.split('/')
       return { owner, name, number }
     })
-    const answer = await this.call(pullArgs(refs), root, env)
+    const answer = await this.call(pullArgs(refs, !light), root, env)
     const parsed = detailsSchema.safeParse(answer.json)
     const data = parsed.success ? parsed.data.data : null
+    if (data == null && !light && isGithubInternalError(`${githubWords(answer)} ${answer.reason}`)) {
+      const groups = byRepository(page, (each) => each.repo)
+      if (groups.length > 1) {
+        for (const group of groups) if (!(await this.read(group, root, env, account, viewer, notices))) return false
+        return true
+      }
+      const read = await this.read(page, root, env, account, viewer, notices, true)
+      if (read) this.lightRepos.set(account ?? '', lightRepos.add(page[0]!.repo.toLowerCase()))
+      return read
+    }
     if (data == null) {
       const failure = failureOf(answer, this.now(), this.who(account), page.length === 1 ? page[0]!.repo : null) ?? { notice: notice('failed', githubWords(answer)), pauseUntil: null }
       if (failure.pauseUntil !== null) this.pauseFor(account, failure.pauseUntil)
@@ -428,7 +454,7 @@ export class PrSearch {
     const errors = parsed.success ? (parsed.data.errors ?? []) : []
     for (const [n, each] of page.entries()) {
       const key = pullKeyOf(account, each.repo, each.number)
-      const pull = readPull(each.repo, (data[`p${n}`] as { pullRequest?: unknown } | null | undefined)?.pullRequest)
+      const pull = readPull(each.repo, (data[`p${n}`] as { pullRequest?: unknown } | null | undefined)?.pullRequest, !light)
       if (pull === null) {
         this.pulls.delete(key)
         if (page.length === 1) notices.push(this.unreadable(answer, errors.map((error) => error.message).join(' '), each, account))
