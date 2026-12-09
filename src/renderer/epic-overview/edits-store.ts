@@ -1,11 +1,13 @@
 // What the editor of the Epic overview (SectionEditor.tsx, worfy-epic-overview ticket 12) keeps beside the files: the
 // `##` sections of a document as the view draws them, and which sections the person edited in this window — the ones
 // that carry «not in main yet» in Full mode. The edit itself lives in main's data folder (ticket 10); this store only
-// remembers where it was made, so the mark stays on its section when a tab is left and opened again. Also what every
+// remembers where it was made, so the mark stays on its section when a tab is left and opened again. The section open
+// in the editor, its typed text and a refused write live here too, so leaving the editor without «Done» loses nothing
+// (review r1 of PR #2852). Also what every
 // editable document of one overview shares (EditContext) and the read of one file with its version (useEpicFile).
 import { createContext, useContext, useEffect, useState } from 'react'
 import { create } from 'zustand'
-import type { EpicFile } from '../../shared/ipc/epic-edit'
+import type { EditVersion, EpicFile } from '../../shared/ipc/epic-edit'
 import { invoke } from '../ipc'
 
 /** What every editable document of one overview shares: where it edits, the mode, and how to read the overview again. */
@@ -87,12 +89,76 @@ export function headingWords(heading: string): string {
     .trim()
 }
 
+/** The section of a file open in the editor: its heading, its text in the file, and the version the edit is made on. */
+export interface OpenSection {
+  heading: string
+  /** The section's text in the file when «Edit» was pressed: «Done» with this text changes nothing. */
+  base: string
+  version: EditVersion
+}
+
+/** A write refused because the file changed on disk (Silent mode): the text typed and the file read again. */
+export interface Clash {
+  heading: string
+  mine: string
+  disk: EpicFile
+}
+
 interface EditedSections {
   /** The headings edited in this window, by the absolute path of their file. */
   byPath: Readonly<Record<string, readonly string[]>>
+  /** The section open in the editor, at most one per file, by path. */
+  open: Readonly<Record<string, OpenSection>>
+  /** The refused write shown in both versions, by path. */
+  clashes: Readonly<Record<string, Clash>>
 }
 
-export const useEditedSections = create<EditedSections>(() => ({ byPath: {} }))
+export const useEditedSections = create<EditedSections>(() => ({ byPath: {}, open: {}, clashes: {} }))
+
+/**
+ * The text typed in each open section, by path. Outside the store on purpose: a key typed draws nothing. With the open
+ * section in the store it outlives the editor — a tab switched, a Ticket collapsed, the overview closed and opened
+ * again, a read that moves the section — until «Done» writes it or the person discards it. Not across a restart of worfy.
+ */
+const drafts = new Map<string, string>()
+
+/** The text typed in the open section of `path`; undefined when none is open. */
+export const draftOf = (path: string): string | undefined => drafts.get(path)
+
+/** Keeps what was typed in the open section of `path`. */
+export function keepDraft(path: string, text: string): void {
+  if (useEditedSections.getState().open[path] !== undefined) drafts.set(path, text)
+}
+
+const without = <T>(record: Readonly<Record<string, T>>, path: string): Readonly<Record<string, T>> => {
+  if (record[path] === undefined) return record
+  const rest = { ...record }
+  delete rest[path]
+  return rest
+}
+
+/** Opens `section` of `path` in the editor with `text`; a refused write of the same section is put away. */
+export function openSection(path: string, section: OpenSection, text: string): void {
+  drafts.set(path, text)
+  useEditedSections.setState(({ open, clashes }) => ({ open: { ...open, [path]: section }, clashes: clashes[path]?.heading === section.heading ? without(clashes, path) : clashes }))
+}
+
+/** Closes the open section of `path`; what was typed goes with it. */
+export function closeSection(path: string): void {
+  drafts.delete(path)
+  useEditedSections.setState(({ open }) => ({ open: without(open, path) }))
+}
+
+/** Shows the refused write of `path` in both versions; null puts it away. */
+export function setClash(path: string, clash: Clash | null): void {
+  useEditedSections.setState(({ clashes }) => ({ clashes: clash === null ? without(clashes, path) : { ...clashes, [path]: clash } }))
+}
+
+/** Forgets every open section, draft, refusal and mark: for tests. */
+export function resetEdits(): void {
+  drafts.clear()
+  useEditedSections.setState({ byPath: {}, open: {}, clashes: {} })
+}
 
 /** The section `heading` of `path` was edited here: it carries the mark while the file has an unsaved edit. */
 export function markEdited(path: string, heading: string): void {
@@ -101,10 +167,5 @@ export function markEdited(path: string, heading: string): void {
 
 /** The file has no edit of this window any more: Undo, or main now carries it. */
 export function forgetEdited(path: string): void {
-  useEditedSections.setState(({ byPath }) => {
-    if (byPath[path] === undefined) return { byPath }
-    const rest = { ...byPath }
-    delete rest[path]
-    return { byPath: rest }
-  })
+  useEditedSections.setState(({ byPath }) => ({ byPath: without(byPath, path) }))
 }

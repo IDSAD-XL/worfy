@@ -17,11 +17,11 @@
 import { lazy, Suspense, useContext, useEffect, useRef, useState, type ReactNode } from 'react'
 import { failureReason } from '../../shared/ipc/channels'
 import type { EpicRead } from '../../shared/ipc/epic'
-import type { EditVersion, EpicFile, EpicSaveAnswer } from '../../shared/ipc/epic-edit'
+import type { EpicFile, EpicSaveAnswer } from '../../shared/ipc/epic-edit'
 import { findSection, sectionText } from '../../shared/workflow/section-edit'
 import { invoke } from '../ipc'
 import { useReadOnly } from '../projects/useProjects'
-import { docSegments, EditContext, forgetEdited, headingWords, markEdited, useEditedSections } from './edits-store'
+import { closeSection, docSegments, draftOf, EditContext, forgetEdited, headingWords, keepDraft, markEdited, openSection, setClash, useEditedSections } from './edits-store'
 import './section-editor.css'
 
 const MarkdownEditor = lazy(() => import('./MarkdownEditor'))
@@ -66,14 +66,18 @@ function BothVersions({ label, left, right, pairs }: { label?: string; left: str
   )
 }
 
-interface Editing {
-  heading: string
-  /** The text the editor opens with. */
-  initial: string
-  /** The section's text in the file: «Done» with this text changes nothing. */
-  base: string
-  /** The version the edit is made on: the one read when «Edit» was pressed. */
-  version: EditVersion
+/**
+ * The key of each part: its heading and how many parts with that heading came before, so a part keeps its key — and
+ * an open editor its CodeMirror — when a read adds or removes a section above it.
+ */
+function partKeys(segments: readonly { heading: string | null }[]): string[] {
+  const seen = new Map<string, number>()
+  return segments.map(({ heading }) => {
+    const name = heading ?? '\0'
+    const count = seen.get(name) ?? 0
+    seen.set(name, count + 1)
+    return `${name}\0${count}`
+  })
 }
 
 export interface EditableDocProps {
@@ -90,11 +94,12 @@ export function EditableDoc({ file: given, shown, render }: EditableDocProps) {
   const readOnly = useReadOnly()
   const [local, setLocal] = useState<{ from: EpicFile; file: EpicFile } | null>(null)
   const file = local !== null && local.from === given ? local.file : given
-  const [editing, setEditing] = useState<Editing | null>(null)
+  // The open section and a refused write live in the store with the typed text (edits-store.ts): they outlive this
+  // component — a tab switched, a Ticket collapsed, the overview closed — until «Done» writes or the person discards.
+  const editing = useEditedSections((store) => store.open[given.path]) ?? null
+  const clash = useEditedSections((store) => store.clashes[given.path]) ?? null
   const [error, setError] = useState<string | null>(null)
-  const [clash, setClash] = useState<{ heading: string; mine: string; disk: EpicFile } | null>(null)
   const edited = useEditedSections((store) => store.byPath[file.path])
-  const draft = useRef('')
   const busy = useRef(false)
   const done = useRef<HTMLButtonElement>(null)
   const root = useRef<HTMLDivElement>(null)
@@ -121,18 +126,19 @@ export function EditableDoc({ file: given, shown, render }: EditableDocProps) {
   const open = (heading: string, initial?: string, over: EpicFile = file) => {
     if (over.version === null) return
     const base = lf(sectionText(over.text, heading) ?? '')
-    draft.current = initial ?? base
     setError(null)
-    setClash(null)
-    setEditing({ heading, initial: initial ?? base, base, version: over.version })
+    openSection(file.path, { heading, base, version: over.version }, initial ?? base)
+  }
+  const close = (heading: string) => {
+    focusEdit.current = heading
+    closeSection(file.path)
   }
 
   const finish = async () => {
     if (editing === null || target === null || busy.current) return
-    const text = draft.current
+    const text = draftOf(file.path) ?? editing.base
     if (text === editing.base) {
-      focusEdit.current = editing.heading
-      setEditing(null)
+      close(editing.heading)
       return
     }
     busy.current = true
@@ -142,8 +148,7 @@ export function EditableDoc({ file: given, shown, render }: EditableDocProps) {
       const heading = headingOf(text) ?? editing.heading
       keep(result.value)
       if (target.mode === 'full') markEdited(file.path, heading)
-      focusEdit.current = heading
-      setEditing(null)
+      close(heading)
       target.onEdited()
       return
     }
@@ -153,8 +158,8 @@ export function EditableDoc({ file: given, shown, render }: EditableDocProps) {
       busy.current = false
       if (now.ok) {
         keep(now.value)
-        setClash({ heading: editing.heading, mine: text, disk: now.value })
-        setEditing(null)
+        setClash(file.path, { heading: editing.heading, mine: text, disk: now.value })
+        closeSection(file.path)
         target.onEdited()
         return
       }
@@ -175,17 +180,40 @@ export function EditableDoc({ file: given, shown, render }: EditableDocProps) {
     keep(result.value)
     forgetEdited(file.path)
     setError(null)
-    setClash(null)
+    setClash(file.path, null)
     target.onEdited()
   }
 
   const segments = docSegments(shown === undefined ? file.text : shown(file.text))
+  const keys = partKeys(segments)
   const conflict = full && file.pending?.main != null ? differing(file.text, file.pending.main.text) : []
+  const present = (heading: string) => segments.some((segment) => segment.heading === heading)
+
+  /** The refused write of `heading` in both versions, with what to do about it. */
+  const clashView = (heading: string, words: string) =>
+    clash === null ? null : (
+      <section className="w-eo-ed__clash" aria-label={`Both versions of «${words}»`}>
+        <p className="w-eo-ed__error" role="alert">
+          {name} changed on disk since it was read: nothing was written.
+        </p>
+        <BothVersions left="Your text" right="On disk now" pairs={[{ key: heading, mine: clash.mine, main: lf(sectionText(clash.disk.text, heading) ?? '') }]} />
+        <div className="w-eo-ed__actions">
+          {writable && editing === null && present(heading) ? (
+            <button type="button" className="w-eo-ed__button" onClick={() => open(heading, clash.mine, clash.disk)}>
+              Edit again over the version on disk
+            </button>
+          ) : null}
+          <button type="button" className="w-eo-ed__button" onClick={() => setClash(file.path, null)}>
+            Discard your text
+          </button>
+        </div>
+      </section>
+    )
   return (
     <div className="w-eo-ed" ref={root}>
-      {(full && file.pending !== null) || (writable && file.undo) ? (
+      {(full && file.pending != null) || (writable && file.undo) ? (
         <div className="w-eo-ed__file">
-          {full && file.pending !== null ? (
+          {full && file.pending != null ? (
             <span className="w-eo-ed__note" data-testid="epic-file-pending">
               {file.pending.main === null ? `${name} has an unsaved edit` : `main changed ${name} after your edit: nothing is overwritten`}
             </span>
@@ -203,9 +231,24 @@ export function EditableDoc({ file: given, shown, render }: EditableDocProps) {
           {error}
         </p>
       ) : null}
+      {editing !== null && !present(editing.heading) ? (
+        // The open section is gone from the file (an agent renamed or removed it): the typed text stays readable.
+        <section className="w-eo-ed__clash" aria-label={`Your text of «${headingWords(editing.heading)}»`}>
+          <p className="w-eo-ed__error" role="alert">
+            {name} has no section «{headingWords(editing.heading)}» any more: nothing was written.
+          </p>
+          <BothVersions left="Your text" right="In the file now" pairs={[{ key: editing.heading, mine: draftOf(file.path) ?? editing.base, main: '' }]} />
+          <div className="w-eo-ed__actions">
+            <button type="button" className="w-eo-ed__button" onClick={() => closeSection(file.path)}>
+              Discard your text
+            </button>
+          </div>
+        </section>
+      ) : null}
+      {clash !== null && !present(clash.heading) ? clashView(clash.heading, headingWords(clash.heading)) : null}
       {segments.map((segment, at) => {
         const { heading } = segment
-        const key = `${at}:${heading ?? ''}`
+        const key = keys[at]
         const words = heading === null ? '' : headingWords(heading)
         if (heading !== null && editing?.heading === heading) {
           return (
@@ -218,11 +261,9 @@ export function EditableDoc({ file: given, shown, render }: EditableDocProps) {
                 }
               >
                 <MarkdownEditor
-                  initial={editing.initial}
+                  initial={draftOf(file.path) ?? editing.base}
                   label={`Markdown of «${words}»`}
-                  onText={(text) => {
-                    draft.current = text
-                  }}
+                  onText={(text) => keepDraft(file.path, text)}
                   onEscape={() => done.current?.focus()}
                 />
               </Suspense>
@@ -240,7 +281,7 @@ export function EditableDoc({ file: given, shown, render }: EditableDocProps) {
           )
         }
         const editable = writable && editing === null && heading !== null && findSection(file.text, heading).ok
-        const marked = full && file.pending !== null && heading !== null && edited?.includes(heading) === true
+        const marked = full && file.pending != null && heading !== null && edited?.includes(heading) === true
         return (
           <div key={key} className="w-eo-ed__section" data-testid="epic-section">
             {editable || marked ? (
@@ -254,24 +295,7 @@ export function EditableDoc({ file: given, shown, render }: EditableDocProps) {
               </div>
             ) : null}
             {render(segment.text)}
-            {clash !== null && clash.heading === heading ? (
-              <section className="w-eo-ed__clash" aria-label={`Both versions of «${words}»`}>
-                <p className="w-eo-ed__error" role="alert">
-                  {name} changed on disk since it was read: nothing was written.
-                </p>
-                <BothVersions left="Your text" right="On disk now" pairs={[{ key: heading, mine: clash.mine, main: lf(sectionText(clash.disk.text, heading) ?? '') }]} />
-                <div className="w-eo-ed__actions">
-                  {writable ? (
-                    <button type="button" className="w-eo-ed__button" onClick={() => open(heading, clash.mine, clash.disk)}>
-                      Edit again over the version on disk
-                    </button>
-                  ) : null}
-                  <button type="button" className="w-eo-ed__button" onClick={() => setClash(null)}>
-                    Discard your text
-                  </button>
-                </div>
-              </section>
-            ) : null}
+            {clash !== null && heading !== null && clash.heading === heading ? clashView(heading, words) : null}
           </div>
         )
       })}

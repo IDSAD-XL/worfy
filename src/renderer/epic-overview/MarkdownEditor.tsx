@@ -47,9 +47,13 @@ export interface MarkdownEditorProps {
   onEscape: () => void
 }
 
-/** The editor of one section: created once per opening, with the focus in it. */
+/**
+ * The editor of one section: created once per opening, with the focus in it. `initial` is read when it is created only:
+ * the text typed since lives in the editor (and, through `onText`, in the draft of edits-store.ts).
+ */
 export default function MarkdownEditor({ initial, label, onText, onEscape }: MarkdownEditorProps) {
   const holder = useRef<HTMLDivElement>(null)
+  const start = useRef(initial)
   const latest = useRef({ onText, onEscape })
   useEffect(() => {
     latest.current = { onText, onEscape }
@@ -60,7 +64,7 @@ export default function MarkdownEditor({ initial, label, onText, onEscape }: Mar
     const view = new EditorView({
       parent,
       state: EditorState.create({
-        doc: initial,
+        doc: start.current,
         extensions: [
           history(),
           drawSelection(),
@@ -89,6 +93,6 @@ export default function MarkdownEditor({ initial, label, onText, onEscape }: Mar
     })
     view.focus()
     return () => view.destroy()
-  }, [initial, label])
+  }, [label])
   return <div ref={holder} className="w-eo-ed__editor" data-testid="epic-section-editor" />
 }

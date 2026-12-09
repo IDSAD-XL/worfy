@@ -11,7 +11,7 @@ import { EditorView } from '@codemirror/view'
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { WorfyBridge } from '../../src/shared/ipc/channels'
-import type { EpicRead } from '../../src/shared/ipc/epic'
+import type { EpicMaterial, EpicRead } from '../../src/shared/ipc/epic'
 import type { EpicFile } from '../../src/shared/ipc/epic-edit'
 import { epicOverview, type OverviewSource } from '../../src/shared/workflow/epic-overview'
 import { editSection } from '../../src/shared/workflow/section-edit'
@@ -29,7 +29,7 @@ vi.mock('../../src/renderer/workflow/useWorkflow', () => ({
 }))
 
 import { EpicOverviewView } from '../../src/renderer/epic-overview/EpicOverview'
-import { useEditedSections } from '../../src/renderer/epic-overview/edits-store'
+import { resetEdits } from '../../src/renderer/epic-overview/edits-store'
 
 const PROJECT = 'shop-0a1b2c3d'
 const EPIC = 'shop-checkout'
@@ -66,7 +66,11 @@ const fileOf = (path: string, text: string, mode: Mode, over: Partial<EpicFile> 
   ...over,
 })
 
-function readOf(options: { mode?: Mode; specFile?: Partial<EpicFile>; edits?: EpicRead['edits'] } = {}): EpicRead {
+const NOTE_PATH = `${FOLDER}/notes/till.md`
+const NOTE = '# Till notes\n\n## Notes\n\nCards only.\n'
+const NOTE_MATERIAL: EpicMaterial = { kind: 'note', path: NOTE_PATH, shown: `.scratch/${EPIC}/notes/till.md`, refs: ['notes/till.md'], from: ['spec.md'], found: true }
+
+function readOf(options: { mode?: Mode; specFile?: Partial<EpicFile>; edits?: EpicRead['edits']; materials?: EpicMaterial[] } = {}): EpicRead {
   const mode = options.mode ?? 'full'
   const source: OverviewSource = mode === 'full' ? { mode: 'full', sha: 'abc1234def5678' } : { mode: 'silent' }
   const overview = epicOverview({
@@ -77,7 +81,7 @@ function readOf(options: { mode?: Mode; specFile?: Partial<EpicFile>; edits?: Ep
     ticketFiles: [{ name: '01-t1.md', text: TICKET }],
   })
   const { text, ...specFile } = fileOf(SPEC_PATH, options.specFile?.text ?? SPEC, mode, options.specFile)
-  return { overview, spec: text, specFile, materials: [], edits: options.edits ?? [] }
+  return { overview, spec: text, specFile, materials: options.materials ?? [], edits: options.edits ?? [] }
 }
 
 // ── the fake preload: the edit channel over files kept here ──────────────────
@@ -130,6 +134,7 @@ function setup(options: Parameters<typeof readOf>[0] = {}) {
   files = new Map([
     [SPEC_PATH, { ...read.specFile!, text: read.spec! }],
     [TICKET_PATH, fileOf(TICKET_PATH, TICKET, mode)],
+    [NOTE_PATH, fileOf(NOTE_PATH, NOTE, mode)],
   ])
   const onEdited = vi.fn()
   const rendered = render(<EpicOverviewView projectId={PROJECT} read={read} onBack={() => {}} onEdited={onEdited} />)
@@ -140,7 +145,7 @@ beforeEach(() => {
   calls = []
   editRefusal = null
   state.readOnly = null
-  useEditedSections.setState({ byPath: {} })
+  resetEdits()
   install()
 })
 
@@ -364,5 +369,120 @@ describe('the keyboard and axe', () => {
     fireEvent.click(editButton('Decision'))
     await editorOf('Decision')
     expect(await axeViolations(container)).toEqual([])
+  })
+
+  it('the table of contents leads to the right heading while a section above it is in the editor', async () => {
+    const { rerender, onEdited } = setup()
+    openSpec()
+    fireEvent.click(editButton('Problem'))
+    await editorOf('Problem')
+    // The overview read again meanwhile: the tab draws anew with the Problem heading in the editor, not in the text.
+    rerender(<EpicOverviewView projectId={PROJECT} read={readOf()} onBack={() => {}} onEdited={onEdited} />)
+    fireEvent.click(within(screen.getByRole('navigation', { name: 'Sections of the spec' })).getByRole('link', { name: 'Decision' }))
+    expect(document.activeElement?.tagName).toBe('H2')
+    expect(document.activeElement?.textContent).toBe('Decision')
+  })
+})
+
+// ── the typed text is kept until «Done» or «Discard» ────────────────────────
+
+describe('the draft', () => {
+  it('survives another tab: back on Spec the section is still in the editor with the typed text', async () => {
+    setup()
+    openSpec()
+    fireEvent.click(editButton('Decision'))
+    type((await editorOf('Decision')).view, '## Decision\n\nTyped, not saved.\n')
+    fireEvent.click(screen.getByRole('tab', { name: 'Tickets' }))
+    expect(screen.queryByRole('textbox', { name: 'Markdown of «Decision»' })).toBeNull()
+    openSpec()
+    expect((await editorOf('Decision')).view.state.doc.toString()).toBe('## Decision\n\nTyped, not saved.\n')
+    expect(callsOf('epic.edit')).toEqual([])
+  })
+
+  it('survives a Ticket collapsed and opened again', async () => {
+    setup()
+    fireEvent.click(screen.getByRole('tab', { name: 'Tickets' }))
+    const toggle = screen.getByTestId('epic-overview-ticket-toggle')
+    fireEvent.click(toggle)
+    fireEvent.click(await screen.findByRole('button', { name: 'Edit «Result»' }))
+    type((await editorOf('Result')).view, '## Result\n\nHalf typed.\n')
+    fireEvent.click(toggle)
+    expect(screen.queryByRole('textbox', { name: 'Markdown of «Result»' })).toBeNull()
+    fireEvent.click(toggle)
+    expect((await editorOf('Result')).view.state.doc.toString()).toBe('## Result\n\nHalf typed.\n')
+  })
+
+  it('survives the overview closed and opened again (the view drawn anew, as after Esc on «Done»)', async () => {
+    const first = setup()
+    openSpec()
+    fireEvent.click(editButton('Problem'))
+    type((await editorOf('Problem')).view, '## Problem\n\nStill here.\n')
+    first.unmount()
+    setup()
+    openSpec()
+    expect((await editorOf('Problem')).view.state.doc.toString()).toBe('## Problem\n\nStill here.\n')
+    fireEvent.click(done())
+    await waitFor(() => expect(callsOf('epic.edit').map((call) => (call.input as { text: string }).text)).toEqual(['## Problem\n\nStill here.\n']))
+  })
+
+  it('keeps the same editor when a read adds a section above it', async () => {
+    const { rerender, onEdited } = setup()
+    openSpec()
+    fireEvent.click(editButton('Decision'))
+    const { box, view } = await editorOf('Decision')
+    type(view, '## Decision\n\nMine.\n')
+    const moved = readOf({ specFile: { text: SPEC.replace('## Problem', '## Context\n\nAdded by an agent.\n\n## Problem') } })
+    rerender(<EpicOverviewView projectId={PROJECT} read={moved} onBack={() => {}} onEdited={onEdited} />)
+    expect(within(specText()).getByText('Added by an agent.')).toBeTruthy()
+    expect(box.isConnected).toBe(true)
+    expect(view.state.doc.toString()).toBe('## Decision\n\nMine.\n')
+  })
+
+  it('stays readable when a read takes its section away, until it is discarded', async () => {
+    const { rerender, onEdited } = setup()
+    openSpec()
+    fireEvent.click(editButton('Decision'))
+    type((await editorOf('Decision')).view, '## Decision\n\nMine.\n')
+    const renamed = readOf({ specFile: { text: SPEC.replace('## Decision', '## Choice') } })
+    rerender(<EpicOverviewView projectId={PROJECT} read={renamed} onBack={() => {}} onEdited={onEdited} />)
+    const kept = screen.getByRole('region', { name: 'Your text of «Decision»' })
+    expect(within(kept).getByText(/Mine\./u)).toBeTruthy()
+    fireEvent.click(within(kept).getByRole('button', { name: 'Discard your text' }))
+    expect(screen.queryByRole('region', { name: 'Your text of «Decision»' })).toBeNull()
+    expect(editButton('Choice')).toBeTruthy()
+  })
+
+  it('a refused write in Silent mode stays in both versions when another section is opened', async () => {
+    setup({ mode: 'silent' })
+    openSpec()
+    fireEvent.click(editButton('Problem'))
+    type((await editorOf('Problem')).view, '## Problem\n\nMine.\n')
+    files.set(SPEC_PATH, { ...files.get(SPEC_PATH)!, text: SPEC.replace('The till is slow.', 'The agent says.'), version: { kind: 'disk', sha256: 'e'.repeat(64), mtimeMs: 3 } })
+    editRefusal = `${SPEC_PATH} changed on disk since it was read: nothing was written; read it again to see both versions`
+    fireEvent.click(done())
+    await screen.findByRole('region', { name: 'Both versions of «Problem»' })
+    fireEvent.click(editButton('Decision'))
+    await editorOf('Decision')
+    const both = screen.getByRole('region', { name: 'Both versions of «Problem»' })
+    expect(within(both).getByText(/Mine\./u)).toBeTruthy()
+    fireEvent.click(within(both).getByRole('button', { name: 'Discard your text' }))
+    expect(screen.queryByRole('region', { name: 'Both versions of «Problem»' })).toBeNull()
+  })
+})
+
+// ── Materials ─────────────────────────────────────────────────────────────────
+
+describe('a document of the Materials tab', () => {
+  it('has «Edit» on its sections and is edited through epic.edit by its path', async () => {
+    setup({ materials: [NOTE_MATERIAL] })
+    fireEvent.click(screen.getByRole('tab', { name: 'Materials' }))
+    fireEvent.click(screen.getByRole('button', { name: NOTE_MATERIAL.shown }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Edit «Notes»' }))
+    const { view } = await editorOf('Notes')
+    expect(view.state.doc.toString()).toBe('## Notes\n\nCards only.\n')
+    type(view, '## Notes\n\nCards and cash.\n')
+    fireEvent.click(done())
+    await waitFor(() => expect(screen.getByText('Cards and cash.')).toBeTruthy())
+    expect(callsOf('epic.edit').map((call) => call.input)).toEqual([{ projectId: PROJECT, epic: EPIC, path: NOTE_PATH, version: { kind: 'main', blob: MAIN }, heading: '## Notes', text: '## Notes\n\nCards and cash.\n' }])
   })
 })

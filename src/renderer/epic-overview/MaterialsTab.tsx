@@ -3,7 +3,8 @@
 // yes to the link with worfy-results): every material `epic.read` found, grouped by kind — a Product Session draft, a critic review,
 // an ADR, a note, a prototype, a picture, a PDF, a file of the Epic folder — one not found shown with its path and why.
 //
-// A material opens in place, read only (materials.ts says how each one is shown), through the same reader and read
+// A material opens in place (materials.ts says how each one is shown; a markdown document is edited by section, ticket
+// 12, SectionEditor.tsx; everything else is read only), through the same reader and read
 // boundary as the rest of the overview, never a file read here: markdown, text and code through `epic.material`; a
 // picture as an <img> of the bytes `epic.image` reads (on the Machine of the Project, as the texts are); a PDF in the
 // viewer of `epic.pdf.open` — a <webview> on a partition of its own that main walls and lets attach only at the address
@@ -22,6 +23,7 @@
 // «View all in Library», which opens Library on this Epic.
 import { createElement, useCallback, useEffect, useMemo, useState, type ReactNode } from 'react'
 import type { EpicMaterial, EpicRead } from '../../shared/ipc/epic'
+import type { EpicFile } from '../../shared/ipc/epic-edit'
 import { invoke, windowMachine } from '../ipc'
 import { useNow } from '../limits/useLimits'
 import { useFileElsewhere } from '../machines/useFileElsewhere'
@@ -38,6 +40,7 @@ import { PrototypeViewer } from '../results/PrototypeViewer'
 import { SplitDivider } from '../session/SplitDivider'
 import { askAboutFile } from './ask-about'
 import { fenced, materialFileLink, materialGroups, materialKey, materialView, namedIn, notFoundReason, type MaterialView } from './materials'
+import { EditableDoc } from './SectionEditor'
 import { fileLinkOf, specBody } from './spec-text'
 import './materials-tab.css'
 
@@ -65,16 +68,19 @@ function useOpenFile(projectId: string): (path: string) => Promise<string | null
   }
 }
 
-/** The text of a material as `epic.material` answers it; read again when the Epic is read again. */
-function useMaterialText(projectId: string, read: EpicRead, path: string, wanted: boolean): { text?: string; error?: string } | null {
+/**
+ * A material as `epic.material` answers it — its text, and what the editor needs (ticket 12: the version, the unsaved
+ * edit, Undo); read again when the Epic is read again.
+ */
+function useMaterialText(projectId: string, read: EpicRead, path: string, wanted: boolean): { file?: EpicFile; error?: string } | null {
   const epic = read.overview.header.name
-  const [answer, setAnswer] = useState<{ key: string; text?: string; error?: string } | null>(null)
+  const [answer, setAnswer] = useState<{ key: string; file?: EpicFile; error?: string } | null>(null)
   const key = `${epic}\0${path}`
   useEffect(() => {
     if (!wanted) return
     let live = true
     void invoke('epic.material', { projectId, epic, path }).then((result) => {
-      if (live) setAnswer(result.ok ? { key, text: result.value.text } : { key, error: result.error })
+      if (live) setAnswer(result.ok ? { key, file: result.value } : { key, error: result.error })
     })
     return () => {
       live = false
@@ -220,8 +226,9 @@ function MaterialBody({ projectId, read, material, view, onOpenOutside }: { proj
       </p>
     )
   }
-  const text = answer.text ?? ''
-  if (view.as === 'markdown') return <Markdown text={text} projectId={projectId} fileLink={fileLink} />
+  const text = answer.file?.text ?? ''
+  // A markdown document is edited in place by section (ticket 12); text and code stay read only.
+  if (view.as === 'markdown') return answer.file === undefined ? null : <EditableDoc file={answer.file} render={(part) => <Markdown text={part} projectId={projectId} fileLink={fileLink} />} />
   return <Markdown text={fenced(text, view.as === 'code' ? view.language : '')} projectId={projectId} fileLink={fileLink} />
 }
 

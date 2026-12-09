@@ -316,9 +316,11 @@ function SpecTab({ projectId, read }: { projectId: string; read: EpicRead }) {
     if (holders === undefined || holders.length === 0) return
     const headings = [...holders].flatMap((holder) => [...holder.children].filter((child): child is HTMLElement => child.tagName === 'H2'))
     const used = new Set<HTMLElement>()
+    // By order only while every section's heading is drawn: one in the editor (ticket 12) would shift the rest.
+    const byOrder = headings.length === sections.length
     sections.forEach((section, at) => {
       const words = plainTitle(section.title)
-      const heading = headings.find((each) => !used.has(each) && each.textContent?.trim() === words) ?? headings.find((each, index) => index >= at && !used.has(each))
+      const heading = headings.find((each) => !used.has(each) && each.textContent?.trim() === words) ?? (byOrder ? headings.find((each, index) => index >= at && !used.has(each)) : undefined)
       if (heading === undefined) return
       used.add(heading)
       heading.id = idOf(at)
