@@ -196,6 +196,8 @@ const APP_FILES = new Set([
   // runs (ticket 02); scratch-gen.ts writes the fixture's Workflow folder.
   'test/contract/perf/budget.ts',
   'test/contract/perf/heavy-user.ts',
+  // The big turn of the `sequence` part (worfy-agent-turn ticket 11).
+  'test/contract/perf/big-turn.ts',
   'test/contract/scratch-gen.ts',
 ])
 // The folders of test/fixtures that the e2e tests and their helpers read. The others (eval-stub,
