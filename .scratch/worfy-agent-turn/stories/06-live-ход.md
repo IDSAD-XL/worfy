@@ -314,3 +314,17 @@ Code: `src/renderer/agent-turn/SequenceView.tsx:381-385` · key lines: 383
    Ответ: Сначала уходят старые шаги Subagent-а, который шагал раньше всех. Список того, кто шагает сейчас, уходит
    последним.
    Строки: `src/renderer/session/store.ts:238-253`
+
+## 12. Что нашёл review и что осталось
+
+> VERIFIED
+>
+> PR #2841 (worfy-agent-turn 06), head b1c90c0e2, rebase onto main 8883f1629 (after #2839 and #2840) with the three semantic points of r1, checked by the orchestrator.
+> - The three branch commits were squashed before the rebase; the squash equals a14fe2ef6 (empty diff). Conflicts in SequenceView.tsx and docs/features/transcripts-and-usage.md resolved keeping 08 (aim/back/stuck, focus/onFocused, sectionAt), 07 (time bar, journal label, ownDuration) and 06 (live turn, endedHeld, memoised steps); `follow` renamed `live` on Diagram.
+> - (a) A lit section's scroll records `aimedTop` and clears atBottom (SequenceView.tsx:368-405); the live follow effect skips while `focus` is set and resumes only after the reader scrolls themselves. Test «does not pull the view to the bottom while a section…»; mutant red.
+> - (b) src/shared/agent-turn/time.ts waitedIn takes an optional `now`: an open end (running call, unanswered wait) ends at `now`, or counts nothing without it — no Infinity. The live turn passes the window clock to the time bar and «Waited for you». Tests in agent-turn-time and sequence-live; mutants red. The live test's `git push` answer now reads `✓ 0.0 s` (own time without the wait, ticket 07's rule).
+> - (c) The live turn has journal:false — no section numbers from the journal, quiet only from the stream's `quiet` events, no «no journal» label — stated in the Итог and the feature page.
+> - Implementer's run: 11 named files (210 tests), 43 unit + 65 contract files, typecheck, lint, story-check exit 0. The new tests were written after the code (shown red by mutants).
+>
+> Review depth: medium — ticket default (rebase and delta check by the orchestrator)
+> Review tokens: not measured
