@@ -2,7 +2,7 @@
 // MaterialsTab.tsx): the materials by kind, one not found shown with its path and why; markdown, text and code opened in
 // place, read only; a picture (an SVG too) as an <img> of the bytes `epic.image` reads; a PDF in the walled <webview>
 // `epic.pdf.open` answers, closed with the material, the default app kept when main refuses it or the window is a
-// Linked machine's; a prototype opened outside through the shell's checks; a material beside the spec or a Ticket in two
+// Linked machine's; a prototype run in the prototype viewer of Results (ticket 08); a material beside the spec or a Ticket in two
 // columns, the width changed with the divider, a column closed; «Ask about this» puts the path into the Orchestrator's
 // input field and sends nothing; the row of the Epic's Results with «View all in Library» on the Epic; axe.
 //
@@ -78,6 +78,7 @@ const PICTURES: Record<string, { mediaType: string; data: string }> = {
 
 /** What `epic.pdf.open` answers: a page of the viewer, or a refusal for a path in REFUSED_PDFS. */
 const PDF_PAGE = { token: 'pdf-1', partition: 'worfy-pdf-viewer', src: 'worfy-pdf://pdf-1/paper.pdf' }
+const PROTOTYPE_PAGE = { token: 'prototype-1', partition: 'worfy-prototype-viewer', src: 'worfy-prototype://material-0f1e2d3c-4b5a-4968-8776-a5b4c3d2e1f0/till.html' }
 let refusedPdfs: string[] = []
 /** The object URLs revoked, and the Blobs they were made of. */
 let revoked: string[] = []
@@ -141,6 +142,8 @@ function install(): void {
     }
     if (channel === 'epic.pdf.open') return Promise.resolve(refusedPdfs.includes(asked.path!) ? { ok: false, error: `${asked.path} is not a PDF` } : { ok: true, value: PDF_PAGE })
     if (channel === 'epic.pdf.close') return Promise.resolve({ ok: true, value: { closed: true } })
+    if (channel === 'results.prototype.open') return Promise.resolve({ ok: true, value: PROTOTYPE_PAGE })
+    if (channel === 'results.prototype.close') return Promise.resolve({ ok: true, value: { closed: true } })
     if (channel === 'shell.openInEditor') return Promise.resolve({ ok: true, value: { path: asked.path, outcome: 'opened' } })
     if (channel === 'results.get') return Promise.resolve({ ok: true, value: { projectId: PROJECT, results } })
     if (channel === 'results.close') return Promise.resolve({ ok: true, value: { closed: true } })
@@ -418,14 +421,42 @@ describe('opening a material in place', () => {
     expect(callsOf('shell.openInEditor').map((call) => call.input)).toEqual([{ projectId: PROJECT, path: ICO.path }])
   })
 
-  it('a prototype opens in the browser through the shell; nothing of it runs in the overview', async () => {
+  it('a prototype runs in the prototype viewer of Results, by its Epic and path; nothing of it runs in the overview itself (ticket 08)', async () => {
     await tab()
     await open(PROTOTYPE.shown)
     expect(callsOf('epic.material')).toEqual([])
+    expect(callsOf('results.prototype.open').map((call) => call.input)).toEqual([{ projectId: PROJECT, epic: EPIC, path: PROTOTYPE.path }])
+    // The viewer's Dialog over the window, named by the prototype and its Epic, with the page main walls.
+    const dialog = screen.getByRole('dialog', { name: `till.html ${EPIC}` })
+    expect(dialog.querySelector('webview')?.getAttribute('src')).toBe(PROTOTYPE_PAGE.src)
+    expect(dialog.querySelector('webview')?.getAttribute('partition')).toBe(PROTOTYPE_PAGE.partition)
     expect(viewer().querySelector('iframe, webview, object, embed')).toBeNull()
-    fireEvent.click(within(viewer()).getByRole('button', { name: 'Open in browser' }))
+    // «Open in the default program» is its second button: the file opens outside through the shell, as before.
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Open in the default program' }))
     await settle()
     expect(callsOf('shell.openInEditor').map((call) => call.input)).toEqual([{ projectId: PROJECT, path: PROTOTYPE.path }])
+    // Close: main serves the page no more; the material stays open, and its button runs the prototype again.
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Close' }))
+    await settle()
+    expect(screen.queryByTestId('prototype-viewer')).toBeNull()
+    expect(callsOf('results.prototype.close').map((call) => call.input)).toEqual([{ token: PROTOTYPE_PAGE.token }])
+    // The fallbacks of the material stay.
+    fireEvent.click(within(viewer()).getByRole('button', { name: 'Open in browser' }))
+    await settle()
+    expect(callsOf('shell.openInEditor')).toHaveLength(2)
+    fireEvent.click(within(viewer()).getByRole('button', { name: 'Run the prototype' }))
+    await settle()
+    expect(screen.getByTestId('prototype-viewer')).not.toBeNull()
+    expect(callsOf('results.prototype.open')).toHaveLength(2)
+  })
+
+  it('a window of a Linked machine runs a prototype in this Machine’s viewer, naming that Machine: main fetches it from there', async () => {
+    window.history.replaceState(null, '', '/?machine=m-other&project=p-00000001')
+    await tab()
+    await open(PROTOTYPE.shown)
+    expect(callsOf('results.prototype.open').map((call) => call.input)).toEqual([{ projectId: PROJECT, epic: EPIC, path: PROTOTYPE.path, machine: 'm-other' }])
+    expect(callsOf('linked.invoke').filter((call) => (call.input as { channel: string }).channel.startsWith('results.prototype.'))).toEqual([])
+    expect(screen.getByTestId('prototype-viewer').querySelector('webview')).not.toBeNull()
   })
 
   it('«Open in editor» of a document opens its file through the shell; Close goes back to the list', async () => {

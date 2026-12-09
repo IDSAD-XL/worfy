@@ -16,7 +16,10 @@ import { CARD_SCHEME } from '../../src/main/cards/protocol'
 import { prototypeTopicFolder } from '../../src/main/product/topic'
 import { CardPictures, prototypePictureKey, prototypePictureStamp, prototypeResultId, snapshotRequestAllowed, type CapturedPicture, type SnapshotGuest, type SnapshotSession } from '../../src/main/results/card-pictures'
 import {
+  createMaterialPrototypeHandler,
   createPrototypeHandler,
+  materialPrototypeUrl,
+  parseMaterialPrototypeUrl,
   parsePrototypeUrl,
   PROTOTYPE_CSP,
   PROTOTYPE_SCHEME,
@@ -421,5 +424,107 @@ describe('the picture of a prototype, taken the way a Card’s is', () => {
     await pictures.images(PROJECT, [], [])
     expect(kept()).toEqual([])
     expect(prototypePictureKey('look', 'board.html')).toMatch(/^prototype_[0-9a-f]{16}$/u)
+  })
+})
+
+// A prototype of an Epic's materials in the viewer (worfy-epic-overview ticket 08; ADR-0121, Amendment of 2026-12-09):
+// its address names the viewer, and the path below it is a file of the prototype's folder or of a folder under it.
+describe('the address of a prototype of the Epic’s materials, and the files beside it', () => {
+  const TOKEN = '0f1e2d3c-4b5a-4968-8776-a5b4c3d2e1f0'
+  const at = (path: string): string => `${PROTOTYPE_SCHEME}://material-${TOKEN}/${path}`
+
+  it('names the viewer in its host and the prototype by its file name; nothing that is no prototype gets one', () => {
+    expect(materialPrototypeUrl(TOKEN, 'board.html')).toBe(at('board.html'))
+    expect(materialPrototypeUrl(TOKEN, 'Look & feel.htm')).toBe(at('Look%20%26%20feel.htm'))
+    for (const [token, name] of [
+      [TOKEN, 'notes.md'],
+      [TOKEN, '.hidden.html'],
+      [TOKEN, 'sub/board.html'],
+      [TOKEN, '..'],
+      ['not-a-token', 'board.html'],
+      [TOKEN.toUpperCase(), 'board.html'],
+    ] as const) {
+      expect(materialPrototypeUrl(token, name), `${token} ${name}`).toBeNull()
+    }
+  })
+
+  it('a file beside the prototype or in a folder under it is a path; `..`, an absolute path, a hidden file and any other address are not', () => {
+    expect(parseMaterialPrototypeUrl(at('board.html'))).toEqual({ token: TOKEN, parts: ['board.html'] })
+    expect(parseMaterialPrototypeUrl(at('img/dot.png?v=2#top'))).toEqual({ token: TOKEN, parts: ['img', 'dot.png'] })
+    expect(parseMaterialPrototypeUrl(at('css/look%20one.css'))).toEqual({ token: TOKEN, parts: ['css', 'look one.css'] })
+    for (const url of [
+      // `..` encoded so that the URL keeps it, a slash or a backslash inside one part: a way out of the folder.
+      at('%2e%2e%2fsecret.md'),
+      at('..%2Fsecret.md'),
+      at('img%2F..%2F..%2Fsecret.md'),
+      at('%2Fetc%2Fhosts'),
+      at('C:%5CUsers%5Cx.html'),
+      at('img%5Cdot.png'),
+      at('a%00.css'),
+      // A hidden file or folder, an empty part, the folder itself.
+      at('.env'),
+      at('.git/config'),
+      at('img//dot.png'),
+      at(''),
+      // Another host, scheme, port or user.
+      `${PROTOTYPE_SCHEME}://prototypes-${LABEL}/look/board.html`,
+      `${PROTOTYPE_SCHEME}://material-${TOKEN.toUpperCase()}/board.html`,
+      `${PROTOTYPE_SCHEME}://material-x/board.html`,
+      `${PROTOTYPE_SCHEME}://material-${TOKEN}:81/board.html`,
+      `${PROTOTYPE_SCHEME}://user@material-${TOKEN}/board.html`,
+      `https://material-${TOKEN}/board.html`,
+      'not a url',
+    ]) {
+      expect(parseMaterialPrototypeUrl(url), url).toBeNull()
+    }
+    // The URL parser itself works `..` and `.` out before the address is read: what is left is a path inside the folder.
+    expect(parseMaterialPrototypeUrl(at('img/../../board.html'))).toEqual({ token: TOKEN, parts: ['board.html'] })
+    expect(parseMaterialPrototypeUrl(at('a/'.repeat(17) + 'x.css')), 'deeper than the limit').toBeNull()
+  })
+
+  it('serves the file the viewer gives, under the viewer’s CSP and the type of its kind; another kind, no file, another method or address — no', async () => {
+    const files = new Map<string, Uint8Array>([
+      ['board.html', Buffer.from(BOARD)],
+      ['img/dot.png', PNG],
+      ['style.css', Buffer.from('body{color:red}')],
+      ['notes.zip', Buffer.from('PK')],
+    ])
+    const asked: string[] = []
+    const handler = createMaterialPrototypeHandler(
+      (address) => {
+        asked.push(address.parts.join('/'))
+        return Promise.resolve(address.token === TOKEN ? (files.get(address.parts.join('/')) ?? null) : null)
+      },
+      { csp: PROTOTYPE_VIEWER_CSP },
+    )
+    const get = (url: string, method = 'GET') => handler({ url, method })
+    for (const [path, type, bytes] of [
+      ['board.html', 'text/html; charset=utf-8', Buffer.from(BOARD)],
+      ['img/dot.png', 'image/png', PNG],
+      ['style.css', 'text/css; charset=utf-8', Buffer.from('body{color:red}')],
+    ] as const) {
+      const served = await get(at(path))
+      expect(served.status, path).toBe(200)
+      expect(served.headers.get('content-type'), path).toBe(type)
+      expect(served.headers.get('content-security-policy'), path).toBe(PROTOTYPE_VIEWER_CSP)
+      expect(served.headers.get('x-content-type-options'), path).toBe('nosniff')
+      expect(Buffer.from(await served.arrayBuffer()), path).toEqual(Buffer.from(bytes))
+    }
+    asked.length = 0
+    // A kind the page has no use for is not asked for at all; a file the viewer does not give is a 404.
+    expect((await get(at('notes.zip'))).status).toBe(404)
+    expect((await get(at('Makefile'))).status).toBe(404)
+    expect(asked).toEqual([])
+    expect((await get(at('missing.css'))).status).toBe(404)
+    expect((await get(`${PROTOTYPE_SCHEME}://material-0f1e2d3c-4b5a-4968-8776-000000000000/board.html`)).status).toBe(404)
+    for (const url of [at('%2e%2e%2fsecret.md'), at('.env'), `${PROTOTYPE_SCHEME}://prototypes-${LABEL}/look/board.html`]) {
+      const refused = await get(url)
+      expect(refused.status, url).toBe(404)
+      expect(refused.headers.get('content-security-policy'), url).toBe(PROTOTYPE_VIEWER_CSP)
+    }
+    expect((await get(at('board.html'), 'POST')).status).toBe(405)
+    const head = await get(at('board.html'), 'HEAD')
+    expect(head.status).toBe(200)
+    expect(await head.text()).toBe('')
   })
 })

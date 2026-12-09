@@ -7,8 +7,8 @@
 // the files `epic.material` reads, text only — a picture (`.png`, `.jpg`, `.gif`, `.webp`, `.avif`, `.bmp`, `.svg`) as
 // an <img> of the bytes `epic.image` reads, which runs no script of the file, and a PDF in the viewer main walls
 // (`epic.pdf.open`, src/main/epic/pdf-viewer.ts), all inside the same read boundary (src/main/ipc/epic.ts). Any other
-// picture (`.ico`) opens in the default app through `shell.openInEditor`, with its checks; a prototype `.html` opens in
-// the browser the same way until its live view (ticket 08). Nothing a material holds runs in the window.
+// picture (`.ico`) opens in the default app through `shell.openInEditor`, with its checks; a prototype `.html` runs in
+// the prototype viewer of Results (ticket 08), on a walled page of its own. Nothing a material holds runs in the window.
 import { pictureTypeOf, type EpicMaterial } from '../../shared/ipc/epic'
 
 export type MaterialKind = EpicMaterial['kind']
@@ -52,7 +52,7 @@ export type MaterialView =
   | { as: 'pdf' }
   /** A picture no channel reads (`.ico`): it opens in the default app. */
   | { as: 'outside' }
-  /** A prototype `.html`: opened in the browser until its live view (ticket 08). */
+  /** A prototype `.html`: run in the prototype viewer of Results (ticket 08). */
   | { as: 'prototype' }
 
 /** The language of a code file's block, by its extension. */

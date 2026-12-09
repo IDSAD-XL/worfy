@@ -6,13 +6,16 @@
 // viewer's handler serves the copy as it serves a prototype of this Machine (prototype-pages.ts, PROTOTYPE_VIEWER_CSP),
 // at an address that names the Linked machine. Nothing else of the Linked machine is written here: the copy goes when
 // its viewer closes or its window is gone, and the whole cache when worfy starts (clearLinkedPrototypes).
-import { mkdir, writeFile } from 'node:fs/promises'
+// A prototype of an Epic's materials of a Linked machine's Project (worfy-epic-overview ticket 08) is fetched the same way
+// into the same cache, with that Machine's `epic.material`, by the path the Materials tab names.
+import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
+import { z } from 'zod'
 import { machineLabel } from '../../shared/cards/bridge'
 import { isPrototypeFile, prototypeResultId } from '../../shared/results/rules'
 import { fetchLinkedFile, type LinkedFileDeps } from '../link/file-chunks'
 import { removeTreeAsync } from '../storage/remove'
-import { PROTOTYPE_FILE_LIMIT_BYTES } from './prototype-pages'
+import { PROTOTYPE_FILE_LIMIT_BYTES, resolvePrototypeFile, type MaterialPrototype } from './prototype-pages'
 
 /** The folder of the cache in worfy's data folder. */
 export const LINKED_PROTOTYPES_DIR = 'linked-prototypes'
@@ -56,6 +59,50 @@ export async function fetchLinkedPrototype(deps: LinkedFileDeps, machine: string
       throw new Error(`the prototype is over ${PROTOTYPE_FILE_LIMIT_BYTES} bytes`)
     case 'unreachable':
       throw new Error(`the Linked machine did not give the prototype: ${file.reason}`)
+  }
+}
+
+/** What the viewer asks a Linked machine for of an Epic's materials (worfy-epic-overview ticket 08): the prototype at `path` there. */
+export interface LinkedMaterialRequest {
+  projectId: string
+  epic: string
+  path: string
+}
+
+/** The part of `epic.material`'s answer the viewer takes (src/shared/ipc/epic-edit.ts): the text of the file. */
+const materialAnswerSchema = z.object({ text: z.string() })
+
+/**
+ * The bytes of the prototype of an Epic's materials `request` names, from Linked machine `machine` (its id), with that
+ * Machine's `epic.material` — the read boundary of the `epic` channels is that Machine's, and a prototype is a text file —
+ * up to PROTOTYPE_FILE_LIMIT_BYTES. Throws with the reason when there are none: no such Linked machine, a refusal of
+ * that Machine, an answer outside the contract, a file over the limit.
+ */
+export async function fetchLinkedMaterialPrototype(deps: LinkedFileDeps, machine: string, request: LinkedMaterialRequest): Promise<Uint8Array> {
+  if (!(await deps.machines()).some((each) => each.id === machine)) throw new Error('no such Linked machine')
+  const result = await deps.call(machine, 'epic.material', { projectId: request.projectId, epic: request.epic, path: request.path })
+  if (!result.ok) throw new Error(`the Linked machine did not give the prototype: ${result.error}`)
+  const answer = materialAnswerSchema.safeParse(result.value)
+  if (!answer.success) throw new Error('epic.material: the Linked machine answered outside the contract')
+  const bytes = Buffer.from(answer.data.text, 'utf8')
+  if (bytes.byteLength > PROTOTYPE_FILE_LIMIT_BYTES) throw new Error(`the prototype is over ${PROTOTYPE_FILE_LIMIT_BYTES} bytes`)
+  return bytes
+}
+
+/**
+ * The copy of a Linked machine's prototype of an Epic's materials, kept as `name` in `folder` (keepLinkedPrototype), as
+ * the viewer serves it: the prototype itself, and no file beside it — those stay on that Machine.
+ */
+export function cachedMaterialPrototype(folder: string, name: string): MaterialPrototype {
+  return {
+    name,
+    read: async (parts, max) => {
+      if (parts.length !== 1 || parts[0] !== name) return null
+      const file = await resolvePrototypeFile(folder, name)
+      if (file === null) return null
+      const bytes = await readFile(file).catch(() => null)
+      return bytes === null || bytes.byteLength > max ? null : bytes
+    },
   }
 }
 

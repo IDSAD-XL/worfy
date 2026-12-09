@@ -8,20 +8,23 @@
 //   permission, storage, the API of worfy;
 // - Esc pressed with the focus inside the page closes the viewer: main catches the key in the guest;
 // - «Open in the default program» asks main's question about the file, as before the viewer;
-// - the page's colour scheme follows worfy's theme while the viewer is open; snapshots of both themes; axe.
+// - the page's colour scheme follows worfy's theme while the viewer is open; snapshots of both themes; axe;
+// - a prototype of an Epic's materials opens from the Materials tab of the Epic overview in the same viewer, with the
+//   files beside it (worfy-epic-overview ticket 08; the last describe of this file).
 //
 // The window is in quiet mode (playwright.config.ts) and starts on the Orchestrator's conversation, where the Project
 // panel shows Results. No request leaves the machine: the fixture asks for nothing on the network, and every way out
 // it tries is refused before a request is sent.
 import { execFileSync } from 'node:child_process'
-import { mkdirSync, mkdtempSync, realpathSync, writeFileSync } from 'node:fs'
+import { chmodSync, mkdirSync, mkdtempSync, realpathSync, writeFileSync } from 'node:fs'
 import { rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { expect, test, type Locator, type Page } from '@playwright/test'
 import { expectAccessible } from './axe'
-import { launchApp, type LaunchedApp } from './helpers'
+import { canvasReady, launchApp, type LaunchedApp } from './helpers'
 import { snapshotThemes } from './snapshots'
+import { catScript } from '../harness-node'
 import { ms } from '../time-scale'
 
 const removeDir = (dir: string): Promise<void> => rm(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 })
@@ -250,5 +253,107 @@ test.describe('the prototype viewer', () => {
     // The viewer's own Dialog; the page is another web contents, and a page of the prototype's own.
     await expectAccessible(window, 'the prototype viewer', { include: '[data-testid="prototype-viewer"]', exclude: '[data-testid="prototype-viewer-page"]' })
     await snapshotThemes(window, 'results-prototype-viewer')
+  })
+})
+
+// worfy-epic-overview ticket 08 (ADR-0121, Amendment of 2026-12-09): a prototype of an Epic's materials — here a file of
+// the Epic folder, read from a commit of main — opens from the Materials tab of the Epic overview in this same viewer, and
+// its page loads the CSS and the picture beside it. The Project is a temporary git repository with a local bare origin;
+// `bin/epic-status` in a temporary WORFY_CLAUDE_HOME answers with its one Epic. Nothing reaches GitHub or the network.
+const EPIC = 'ep'
+const EPIC_PROJECT = 'ovw-0000e008'
+/** A PNG of one pixel. */
+const DOT_PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64')
+const PROTO =
+  '<!doctype html><html><head><meta charset="utf-8"><title>Proto</title><link rel="stylesheet" href="look.css"></head>' +
+  '<body><h1>Proto</h1><img id="dot" src="img/dot.png" alt="dot"><script>addEventListener("load", () => { document.body.dataset.ready = "yes" })</script></body></html>'
+
+/** git for the fixture, without GIT_* variables of a surrounding hook. */
+function gitIn(cwd: string, ...args: string[]): void {
+  const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => !key.startsWith('GIT_')))
+  execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', '-c', 'init.defaultBranch=main', ...args], { cwd, env, stdio: 'ignore' })
+}
+
+/** The Project with Epic `ep`, whose spec links the prototype `proto/board.html` of the Epic folder, with its CSS and picture beside it. */
+function setUpEpic(): { dataDir: string; claudeHome: string } {
+  scratch = realpathSync.native(mkdtempSync(join(tmpdir(), 'worfy-e2e-prototype-epic-')))
+  const dataDir = join(scratch, 'data')
+  const claudeHome = join(scratch, 'claude-home')
+  mkdirSync(join(claudeHome, 'bin'), { recursive: true })
+  const tickets = [{ epic: EPIC, num: 1, slug: 't1', title: 'Ticket 1', statusRaw: 'open', state: 'open', blockedRaw: '—', blockedNums: [], blockedParsed: true }]
+  const answer = join(claudeHome, 'epic-status.json')
+  writeFileSync(answer, JSON.stringify({ ref: 'main', epics: [{ epic: EPIC, hasSpec: true, hasMap: false }], tickets }))
+  const script = join(claudeHome, 'bin', 'epic-status')
+  writeFileSync(script, catScript(answer))
+  chmodSync(script, 0o755)
+
+  const repo = join(scratch, 'ovw')
+  const folder = join(repo, '.scratch', EPIC)
+  mkdirSync(join(folder, 'issues'), { recursive: true })
+  mkdirSync(join(folder, 'proto', 'img'), { recursive: true })
+  writeFileSync(join(folder, 'spec.md'), `# ${EPIC}: checkout\n\nStatus: open\n\n## Problem\n\nThe till is slow: see [the prototype](proto/board.html).\n`)
+  writeFileSync(join(folder, 'issues', '01-t1.md'), '# 01: Ticket 1\n\nStatus: open\n')
+  writeFileSync(join(folder, 'proto', 'board.html'), PROTO)
+  writeFileSync(join(folder, 'proto', 'look.css'), 'body{background:rgb(10,120,30)}')
+  writeFileSync(join(folder, 'proto', 'img', 'dot.png'), DOT_PNG)
+  gitIn(repo, 'init', '-q')
+  gitIn(repo, 'add', '.')
+  gitIn(repo, 'commit', '-q', '-m', 'init')
+  // Full mode reads origin/main: a local bare origin, so the overview is read from a commit of main, not the folder.
+  const origin = join(scratch, 'origin.git')
+  gitIn(scratch, 'clone', '-q', '--bare', repo, origin)
+  gitIn(repo, 'remote', 'add', 'origin', origin)
+  gitIn(repo, 'fetch', '-q', 'origin')
+  mkdirSync(join(dataDir, EPIC_PROJECT), { recursive: true })
+  writeFileSync(join(dataDir, 'projects.json'), JSON.stringify({ projects: [{ id: EPIC_PROJECT, name: 'ovw', path: repo }], activeId: EPIC_PROJECT }))
+  writeFileSync(join(dataDir, EPIC_PROJECT, 'layout.json'), JSON.stringify({ nodes: [], viewport: { x: 40, y: 60, zoom: 1 } }))
+  return { dataDir, claudeHome }
+}
+
+test.describe('a prototype of an Epic’s materials', () => {
+  test('opens from the Materials tab inside worfy, loads the CSS and the picture beside it, and Esc inside its page closes it', async () => {
+    test.setTimeout(ms(120_000))
+    const { dataDir, claudeHome } = setUpEpic()
+    launched = await launchApp({ env: { WORFY_DATA_DIR: dataDir, WORFY_CLAUDE_HOME: claudeHome } })
+    const app = launched
+    const { window } = app
+    const frame = window.locator(`[data-testid="epic-frame"][data-epic="${EPIC}"]`)
+    const overview = window.locator(`[data-testid="epic-overview"][data-epic="${EPIC}"]`)
+    await canvasReady(app, { size: { width: 1400, height: 900 }, visible: [frame], timeout: ms(30_000) })
+    const windowsBefore = await app.app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().length)
+
+    // The overview from the palette, its Materials tab, the prototype of the Epic folder.
+    await window.keyboard.press('ControlOrMeta+k')
+    await window.getByTestId('palette-input').fill(`epic overview ${EPIC}`)
+    await window.locator(`[data-testid="palette-option"][data-command="epic-overview:${EPIC}"]`).click()
+    await expect(overview).toBeVisible({ timeout: ms(30_000) })
+    await overview.getByRole('tab', { name: 'Materials' }).click()
+    await overview.getByRole('button', { name: `.scratch/${EPIC}/proto/board.html`, exact: true }).click()
+
+    // The viewer over the window, named by the prototype and its Epic; its page at an address of its own viewer.
+    await expect(window.getByRole('dialog', { name: `board.html ${EPIC}` })).toBeVisible({ timeout: ms(10_000) })
+    const page = viewer(window).locator('webview[data-testid="prototype-viewer-page"][src^="worfy-prototype://material-"]')
+    await expect(page).toHaveCount(1, { timeout: ms(15_000) })
+    await expect.poll(async () => (await inPage(app, 'document.body?.dataset.ready ?? null').catch(() => ({ value: null }))).value ?? null, { timeout: ms(15_000) }).toBe('yes')
+
+    // The CSS and the picture beside it came from main; the page keeps the walls of any prototype.
+    expect((await inPage(app, 'getComputedStyle(document.body).backgroundColor')).value, 'the CSS beside it').toBe('rgb(10, 120, 30)')
+    expect((await inPage(app, `document.getElementById('dot').naturalWidth`)).value, 'the picture beside it').toBe(1)
+    expect((await inPage(app, 'String(typeof window.worfy)')).value, 'no API of worfy').toBe('undefined')
+    expect((await inPage(app, `(() => { try { localStorage.setItem('mark', '1'); return 'stored' } catch { return 'refused' } })()`)).value, 'no storage').toBe('refused')
+    expect((await inPage(app, `String(window.open('https://example.com/') === null)`)).value, 'window.open is refused').toBe('true')
+    expect(await app.app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().length), 'no new window').toBe(windowsBefore)
+
+    // Esc with the focus inside the page: main catches it in the guest, the viewer closes and the overview stays.
+    await page.click()
+    await app.app.evaluate(({ webContents, session }, partition) => {
+      const guest = webContents.getAllWebContents().find((each) => !each.isDestroyed() && each.session === session.fromPartition(partition))
+      guest?.focus()
+      guest?.sendInputEvent({ type: 'keyDown', keyCode: 'Escape' })
+      guest?.sendInputEvent({ type: 'keyUp', keyCode: 'Escape' })
+    }, VIEWER_PARTITION)
+    await expect(viewer(window)).toHaveCount(0, { timeout: ms(10_000) })
+    await expect.poll(() => viewerProcesses(app), { timeout: ms(10_000), message: 'the page went with the viewer' }).toEqual([])
+    await expect(overview).toBeVisible()
   })
 })

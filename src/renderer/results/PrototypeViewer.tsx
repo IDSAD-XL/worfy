@@ -9,16 +9,23 @@
 // with no Node, preload, popups, dialogs, downloads, permissions or navigation away; its scheme follows worfy's theme
 // (src/main/results/prototype-viewer.ts). A Linked machine's window opens it the same way, naming that Machine: main
 // fetches the prototype from there (worfy-results ticket 13), and «Open in the default program» says where the file is.
+//
+// The Materials tab of the Epic overview opens a prototype of the Epic's materials here too (worfy-epic-overview ticket
+// 08), named by its Epic and its path instead of a topic: main reads it inside the read boundary of the `epic` channels,
+// and its page may load the files beside it. The header names the prototype and its Epic.
 import { createElement, useEffect, useId, useState } from 'react'
 import { invoke, subscribe } from '../ipc'
 import { Dialog } from '../theme/kit/Dialog'
 import './prototype-viewer.css'
 
-export interface PrototypeViewerProps {
+/**
+ * Which prototype: one of a Product Session topic — the topic and the file in its folder — or one of an Epic's materials,
+ * by the Epic and the path the Materials tab has.
+ */
+export type PrototypeViewerSource = { topic: string; file: string; material?: undefined } | { material: { epic: string; path: string }; topic?: undefined; file?: undefined }
+
+export type PrototypeViewerProps = PrototypeViewerSource & {
   projectId: string
-  /** The Product Session topic and the prototype's file in its folder. */
-  topic: string
-  file: string
   /** The prototype's title, as its tile shows it. */
   name: string
   /**
@@ -38,15 +45,18 @@ interface ViewerPage {
 }
 
 /** The viewer of one prototype; see the head of the file. */
-export function PrototypeViewer({ projectId, topic, file, name, machine = null, onClose, onOpenOutside }: PrototypeViewerProps) {
+export function PrototypeViewer({ projectId, topic, file, material, name, machine = null, onClose, onOpenOutside }: PrototypeViewerProps) {
   const titleId = useId()
   const [page, setPage] = useState<ViewerPage | null>(null)
   const [failure, setFailure] = useState<string | null>(null)
+  const epic = material?.epic
+  const path = material?.path
 
   useEffect(() => {
     let live = true
     let opened: string | null = null
-    void invoke('results.prototype.open', { projectId, topic, file, ...(machine === null ? {} : { machine }) }).then((result) => {
+    const which = epic !== undefined && path !== undefined ? { epic, path } : { topic: topic ?? '', file: file ?? '' }
+    void invoke('results.prototype.open', { projectId, ...which, ...(machine === null ? {} : { machine }) }).then((result) => {
       if (!result.ok) {
         if (live) setFailure(result.error)
         return
@@ -61,7 +71,7 @@ export function PrototypeViewer({ projectId, topic, file, name, machine = null, 
       setPage(null)
       if (opened !== null) void invoke('results.prototype.close', { token: opened })
     }
-  }, [projectId, topic, file, machine])
+  }, [projectId, topic, file, epic, path, machine])
 
   // Esc pressed inside the page: main says so for this viewer's page only.
   const token = page?.token ?? null
@@ -76,7 +86,7 @@ export function PrototypeViewer({ projectId, topic, file, name, machine = null, 
     <Dialog open onClose={onClose} labelledBy={titleId} className="w-prototype-viewer" backdropClassName="w-prototype-viewer__backdrop" data-testid="prototype-viewer">
       <div className="w-prototype-viewer__head">
         <h2 id={titleId} className="w-prototype-viewer__title">
-          {name} <span className="w-prototype-viewer__topic">{topic}</span>
+          {name} <span className="w-prototype-viewer__topic">{topic ?? epic}</span>
         </h2>
         <button type="button" className="w-action" data-testid="prototype-viewer-outside" onClick={onOpenOutside}>
           Open in the default program

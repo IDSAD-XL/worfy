@@ -20,7 +20,7 @@
 //
 // Nothing here writes, and nothing calls a model or GitHub.
 import { createHash } from 'node:crypto'
-import { readdir, readFile, stat } from 'node:fs/promises'
+import { readdir, readFile, realpath, stat } from 'node:fs/promises'
 import * as nativePath from 'node:path'
 import { session } from 'electron'
 import { EPIC_PDF_MAX, EPIC_PICTURE_MAX, epicChanged, epicImage, epicMaterial, epicPdfClose, epicPdfOpen, epicRead, epicUnwatch, epicWatch, pictureTypeOf, type EpicMaterial, type EpicRead } from '../../shared/ipc/epic'
@@ -32,6 +32,8 @@ import type { WorkflowModel } from '../../shared/workflow/types'
 import { PDF_PARTITION } from '../browser/attach-policy'
 import { ClientHolders, clientOf, type ClientId } from '../clients'
 import { installPdfViewers, PdfViewers } from '../epic/pdf-viewer'
+import { PROTOTYPE_FILE_LIMIT_BYTES, type MaterialPrototype } from '../results/prototype-pages'
+import { isPrototypeFile } from '../../shared/results/rules'
 import { LinkSafeWatch, type LinkSafeWatchOptions } from '../link-safe-watch'
 import { projectStore } from '../projects/store'
 import type { PathRules } from '../remote-links'
@@ -512,6 +514,44 @@ export async function readPdf(root: string, path: string, deps: EpicDeps): Promi
   const file = await bytesOf(await readingFor(root, deps), path, EPIC_PDF_MAX, deps.git)
   if (!pdf.test(file.path) || !file.bytes.subarray(0, PDF_HEADER_WITHIN).includes('%PDF-')) throw new Error(`${path} is not a PDF`)
   return file
+}
+
+// ── a prototype in the viewer (ticket 08) ───────────────────────────────────
+
+/**
+ * A prototype `.html` of the Epic's materials as the prototype viewer serves it (src/main/results/prototype-viewer.ts;
+ * ADR-0121, Amendment of 2026-12-09): the prototype at `path` and the files of its folder and of the folders under it,
+ * each read by bytesOf — inside the read boundary, from the commit of main the window's model was read from in Full mode
+ * (the same commit for every file of one viewer) and from the Workflow folder on disk in Silent mode. A file whose real
+ * path is not inside the prototype's own folder — a link to elsewhere, inside the boundary or not — is none, and in
+ * Full mode a link is no file at all. Throws when `path` is no prototype of the boundary.
+ */
+export async function materialPrototype(root: string, path: string, deps: EpicDeps): Promise<MaterialPrototype> {
+  const notPrototype = (): Error => new Error(`${path} is not a prototype`)
+  if (!isPrototypeFile(nativePath.basename(path))) throw notPrototype()
+  const reading = await readingFor(root, deps)
+  const page = await bytesOf(reading, path, PROTOTYPE_FILE_LIMIT_BYTES, deps.git)
+  // Joined below the folder as named; checked against the folder as it really is (Silent mode: links resolved).
+  const folder = paths.dirname(paths.resolve(path))
+  const realFolder = reading.ref === null ? await realpath(folder) : folder
+  if (paths.dirname(page.path) !== realFolder || !isPrototypeFile(nativePath.basename(page.path))) throw notPrototype()
+  return {
+    name: nativePath.basename(page.path),
+    read: async (parts, max) => {
+      if (parts.length === 0 || parts.some((part) => part === '' || part.startsWith('.') || /[/\\\0]/u.test(part))) return null
+      try {
+        const file = await bytesOf(reading, paths.join(folder, ...parts), max, deps.git)
+        return liesIn(realFolder, file.path, paths) ? file.bytes : null
+      } catch {
+        return null
+      }
+    },
+  }
+}
+
+/** The prototype at `path` of Project `projectId`'s materials, read by the app's deps: what the viewer's `material` asks. */
+export function appMaterialPrototype(projectId: string, path: string): Promise<MaterialPrototype> {
+  return materialPrototype(projectStore().get(projectId).path, path, appDeps)
 }
 
 // ── the watch of an open overview ────────────────────────────────────────────

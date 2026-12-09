@@ -17,14 +17,37 @@
 // A Linked machine's window opens a prototype of that Machine's Project here too (worfy-results ticket 13): main fetches
 // it with `results.file` into a cache folder of this viewer (linked-prototypes.ts), and the same handler, CSP, walls
 // and theme serve it from there; the copy goes when the viewer closes or its window is gone.
+// The Materials tab of the Epic overview opens a prototype `.html` of the Epic's materials here too (worfy-epic-overview
+// ticket 08; ADR-0121, Amendment of 2026-12-09), named by its path: main reads it inside the read boundary of the `epic`
+// channels (`material`, src/main/ipc/epic.ts) and serves it at an address that names its viewer, with the files of its
+// folder and of the folders under it — the pictures, CSS and scripts it loads — and nothing else, under the same CSP,
+// session and walls. A Linked machine's such prototype is fetched with that Machine's `epic.material` into the same cache;
+// shortcut: on a Linked machine only the `.html` itself is served, not the files beside it — redo when a Linked
+// machine's prototype needs its pictures and CSS, with a channel that carries a file beside it in pieces.
 import { randomUUID } from 'node:crypto'
 import * as nativePath from 'node:path'
 import { machineLabel } from '../../shared/cards/bridge'
 import type { PictureTheme } from '../../shared/images'
+import { isPrototypeFile } from '../../shared/results/rules'
 import { VIEWER_PARTITION } from '../browser/attach-policy'
 import { drawIn } from './card-pictures'
-import { dropLinkedPrototype, keepLinkedPrototype, type LinkedPrototypeRequest } from './linked-prototypes'
-import { createPrototypeHandler, parsePrototypeUrl, PROTOTYPE_SCHEME, PROTOTYPE_VIEWER_CSP, prototypeUrl, resolvePrototypeFile, type PrototypeAddress, type SnapshotPrototypePage } from './prototype-pages'
+import { cachedMaterialPrototype, dropLinkedPrototype, keepLinkedPrototype, type LinkedMaterialRequest, type LinkedPrototypeRequest } from './linked-prototypes'
+import {
+  createMaterialPrototypeHandler,
+  createPrototypeHandler,
+  materialPrototypeUrl,
+  parseMaterialPrototypeUrl,
+  parsePrototypeUrl,
+  PROTOTYPE_FILE_LIMIT_BYTES,
+  PROTOTYPE_SCHEME,
+  PROTOTYPE_VIEWER_CSP,
+  prototypeUrl,
+  resolvePrototypeFile,
+  type MaterialAddress,
+  type MaterialPrototype,
+  type PrototypeAddress,
+  type SnapshotPrototypePage,
+} from './prototype-pages'
 
 /** A request of the viewer's page that may go: its prototype's scheme, data:, about: and https:; nothing else. */
 export function viewerRequestAllowed(url: string): boolean {
@@ -108,9 +131,42 @@ export interface PrototypeViewersDeps {
    * bytes of one from that Machine, or throws with the reason; `cacheDir` is the cache of this Machine's data folder
    * the copy of each open viewer is kept in. Absent — such a prototype is refused.
    */
-  linked?: { fetch(machine: string, request: LinkedPrototypeRequest): Promise<Uint8Array>; cacheDir(): string }
+  linked?: {
+    fetch(machine: string, request: LinkedPrototypeRequest): Promise<Uint8Array>
+    /**
+     * The bytes of a prototype of an Epic's materials on that Machine (worfy-epic-overview ticket 08), or a throw with
+     * the reason; absent — such a prototype of a Linked machine is refused.
+     */
+    fetchMaterial?(machine: string, request: LinkedMaterialRequest): Promise<Uint8Array>
+    cacheDir(): string
+  }
+  /**
+   * A prototype of an Epic's materials of a Project of this Machine (worfy-epic-overview ticket 08): the prototype at
+   * `path`, read inside the read boundary of the `epic` channels, with the files beside it; throws with the reason when
+   * it is none. Absent — such a prototype is refused.
+   */
+  material?(projectId: string, epic: string, path: string): Promise<MaterialPrototype>
   paths?: typeof nativePath
 }
+
+/** What a window asks the viewer to open: a prototype of a Product Session topic, as Results lists it. */
+export interface TopicPrototypeRequest {
+  projectId: string
+  topic: string
+  file: string
+  machine?: string | undefined
+}
+
+/** What a window asks the viewer to open: a prototype of an Epic's materials, by its path (worfy-epic-overview ticket 08). */
+export interface MaterialPrototypeRequest {
+  projectId: string
+  epic: string
+  path: string
+  machine?: string | undefined
+}
+
+/** The last part of `path`, whichever separator the Machine it lies on writes: a Linked machine may be another system. */
+const lastPart = (path: string): string => path.split(/[/\\]/u).pop() ?? ''
 
 /** What the window draws: a <webview> on `partition` at `src`; `token` names the viewer to `close` and in `escape`. */
 export interface ViewerPage {
@@ -124,8 +180,11 @@ interface OpenViewer {
   host: ViewerHost
   token: string
   src: string
-  file: string
-  page: SnapshotPrototypePage
+  /**
+   * What it serves: the prototype `file` of the topic of `page`, or a prototype of an Epic's materials and the files
+   * beside it (`material`).
+   */
+  serves: { kind: 'topic'; file: string; page: SnapshotPrototypePage } | { kind: 'material'; material: MaterialPrototype }
   guest: ViewerGuest | null
   /** The viewer shows a Linked machine's prototype from the cache folder of its token: removed with the viewer. */
   cached: boolean
@@ -150,7 +209,8 @@ export class PrototypeViewers {
    * `machine`, the Project is that Linked machine's (worfy-results ticket 13): the prototype is fetched from it into the
    * cache folder of this viewer, served from there at an address that names the Machine, and removed with the viewer.
    */
-  async show(host: ViewerHost, request: { projectId: string; topic: string; file: string; machine?: string | undefined }): Promise<ViewerPage> {
+  async show(host: ViewerHost, request: TopicPrototypeRequest | MaterialPrototypeRequest): Promise<ViewerPage> {
+    if ('epic' in request) return this.showMaterial(host, request)
     const { projectId, topic, file, machine } = request
     const label = machine === undefined ? null : machineLabel(machine)
     const src = machine !== undefined && label === null ? null : prototypeUrl(projectId, topic, file, label)
@@ -172,12 +232,47 @@ export class PrototypeViewers {
     }
     if (topicDir === null || (await resolvePrototypeFile(topicDir, file, { paths: this.deps.paths })) === null) return refuse(`${topic}/${file} is not a prototype of the Project`)
     if (host.isDestroyed()) return refuse('the window is gone')
+    return this.keep({ host, token, src, serves: { kind: 'topic', file, page: { projectLabel: address.projectLabel, machineLabel: address.machineLabel, topic, topicDir } }, guest: null, cached })
+  }
+
+  /**
+   * Opens the prototype of an Epic's materials at `path` (worfy-epic-overview ticket 08) in window `host`: read by
+   * `material` inside the read boundary of the `epic` channels, or, with `machine`, fetched from that Linked machine
+   * into the cache folder of this viewer. Throws when it is no prototype to show.
+   */
+  private async showMaterial(host: ViewerHost, request: MaterialPrototypeRequest): Promise<ViewerPage> {
+    const { projectId, epic, path, machine } = request
+    const name = lastPart(path)
+    if (!isPrototypeFile(name)) throw new Error(`${path} is not a prototype`)
+    const token = randomUUID()
+    let material: MaterialPrototype
+    if (machine === undefined) {
+      if (this.deps.material === undefined) throw new Error('a prototype of an Epic’s materials is not shown here')
+      material = await this.deps.material(projectId, epic, path)
+    } else {
+      const fetchMaterial = this.deps.linked?.fetchMaterial
+      if (fetchMaterial === undefined || machineLabel(machine) === null) throw new Error('a prototype of this Linked machine is not shown here')
+      const bytes = await fetchMaterial(machine, { projectId, epic, path })
+      material = cachedMaterialPrototype(await keepLinkedPrototype(this.deps.linked!.cacheDir(), token, name, bytes), name)
+    }
+    const cached = machine !== undefined
+    const src = materialPrototypeUrl(token, material.name)
+    if (src === null || host.isDestroyed()) {
+      if (cached) await dropLinkedPrototype(this.deps.linked!.cacheDir(), token)
+      throw new Error(src === null ? `${path} is not a prototype` : 'the window is gone')
+    }
+    return this.keep({ host, token, src, serves: { kind: 'material', material }, guest: null, cached })
+  }
+
+  /** Keeps `viewer` open, its walls up and its window watched: the page to draw. */
+  private keep(viewer: OpenViewer): ViewerPage {
+    const { host, token, src } = viewer
     this.guard()
-    this.open.set(token, { host, token, src, file, page: { projectLabel: address.projectLabel, machineLabel: address.machineLabel, topic, topicDir }, guest: null, cached })
+    this.open.set(token, viewer)
     if (!this.watched.has(host)) {
       this.watched.add(host)
       host.once('destroyed', () => {
-        for (const viewer of [...this.open.values()]) if (viewer.host === host) this.forget(viewer)
+        for (const each of [...this.open.values()]) if (each.host === host) this.forget(each)
       })
     }
     return { token, partition: VIEWER_PARTITION, src }
@@ -218,11 +313,19 @@ export class PrototypeViewers {
 
   /** The page the handler serves for `address`: a prototype some window has open, null for any other. */
   page(address: PrototypeAddress): SnapshotPrototypePage | null {
-    for (const viewer of this.open.values()) {
-      const { page } = viewer
-      if (page.projectLabel === address.projectLabel && (page.machineLabel ?? null) === address.machineLabel && page.topic === address.topic && viewer.file === address.file) return page
+    for (const { serves } of this.open.values()) {
+      if (serves.kind !== 'topic') continue
+      const { page } = serves
+      if (page.projectLabel === address.projectLabel && (page.machineLabel ?? null) === address.machineLabel && page.topic === address.topic && serves.file === address.file) return page
     }
     return null
+  }
+
+  /** The bytes of the file a prototype of an Epic's materials' address names: its viewer's, while it is open; null for any other. */
+  materialFile(address: MaterialAddress): Promise<Uint8Array | null> {
+    const viewer = this.open.get(address.token)
+    if (viewer === undefined || viewer.serves.kind !== 'material') return Promise.resolve(null)
+    return viewer.serves.material.read(address.parts, PROTOTYPE_FILE_LIMIT_BYTES)
   }
 
   /**
@@ -270,7 +373,11 @@ export class PrototypeViewers {
     session.setPermissionCheckHandler(() => false)
     session.webRequest.onBeforeRequest((details, callback) => callback({ cancel: !viewerRequestAllowed(details.url) }))
     session.on('will-download', (_event, item) => item.cancel())
-    session.protocol.handle(PROTOTYPE_SCHEME, createPrototypeHandler((address) => this.page(address), { csp: PROTOTYPE_VIEWER_CSP, paths: this.deps.paths }))
+    const topics = createPrototypeHandler((address) => this.page(address), { csp: PROTOTYPE_VIEWER_CSP, paths: this.deps.paths })
+    const materials = createMaterialPrototypeHandler((address) => this.materialFile(address), { csp: PROTOTYPE_VIEWER_CSP })
+    // An address of a prototype of an Epic's materials goes to its handler; any other to the topics' one, which serves
+    // none of those.
+    session.protocol.handle(PROTOTYPE_SCHEME, (request) => (parseMaterialPrototypeUrl(request.url) === null ? topics(request) : materials(request)))
     this.deps.onThemeChange(() => {
       const theme = this.deps.theme()
       for (const viewer of this.open.values()) if (viewer.guest !== null) drawIn(viewer.guest, theme)

@@ -10,6 +10,7 @@ import { EVIDENCE_FILE_LIMIT_BYTES, PICTURE_THEMES, RESULT_FILE_PARTS } from '..
 import { resultSchema } from '../results/result'
 import { CARD_FILE_CHUNK_BYTES, cardFileAnswerSchema } from './cards'
 import { eventChannel, invokeChannel } from './channels'
+import { EPIC_NAME } from './tickets'
 
 const projectId = z.string().min(1)
 
@@ -95,10 +96,16 @@ export const resultsPictureWait = invokeChannel('results.picture.wait', z.object
  * in a Dialog that draws a <webview> on `partition` at `src` (src/main/results/prototype-viewer.ts). The viewer is the
  * window's own Machine's, so the channel is `local`; a Linked machine's window names that Machine in `machine`, and
  * main fetches the prototype from it with `results.file` into a cache of its data folder (worfy-results ticket 13).
+ * The Materials tab of the Epic overview opens a prototype of the Epic's materials the same way, by its Epic and its
+ * path (worfy-epic-overview ticket 08): main reads it inside the read boundary of the `epic` channels, a Linked machine's
+ * with that Machine's `epic.material` (src/main/results/prototype-viewer.ts).
  */
 export const resultsPrototypeOpen = invokeChannel(
   'results.prototype.open',
-  z.object({ projectId, topic: z.string().min(1), file: z.string().min(1), machine: z.string().min(1).optional() }),
+  z.union([
+    z.object({ projectId, topic: z.string().min(1), file: z.string().min(1), machine: z.string().min(1).optional() }),
+    z.object({ projectId, epic: z.string().min(1).max(255).regex(EPIC_NAME), path: z.string().min(1).max(4096), machine: z.string().min(1).optional() }),
+  ]),
   z.object({ token: z.string().min(1), partition: z.string().min(1), src: z.string().min(1) }),
   'local',
 )

@@ -264,7 +264,8 @@ their removal), `test/contract/card-snapshot-protocol.test.ts` (the Card API of 
 ### Behaviour
 
 A prototype opens inside worfy, in a viewer over the window, from Results and from the Library. The viewer's header names
-the prototype and its topic. Close and Esc close it, Esc also with the focus inside the page. Its second button, "Open in
+the prototype and its topic. The Materials tab of the [Epic overview](epic-frames.md) opens a prototype `.html` of the
+Epic's materials in the same viewer, whose header then names the Epic. Close and Esc close it, Esc also with the focus inside the page. Its second button, "Open in
 the default program", opens the file there after the question worfy asks for any HTML file.
 
 The page in the viewer has the rights of the prototype's picture page, with one difference: it may call the network over
@@ -272,11 +273,20 @@ https, as a Card on the Canvas may. It gets no storage and no API of worfy, open
 permission and never leaves the prototype's address (an anchor inside it stays). It follows worfy's theme, a change of it
 included.
 
+A prototype of an Epic's materials may also load the files beside it: the pictures, CSS, scripts and fonts in its folder
+and in the folders under it. They are read the way the Epic overview reads its materials: in Full mode from the same
+commit of the main branch, in Silent mode from the Workflow folder, and only inside the Tickets root and the Workflow
+folder. A path out of the prototype's folder — `..`, an absolute path, a hidden file or folder, a link to a file
+elsewhere — gets nothing. A prototype of a Product Session topic opened from Results is served alone, as before
+([ADR-0121](../adr/0121-card-and-prototype-picture.md), Amendment 2026-12-09).
+
 #### On a Linked machine
 
 A prototype of a Linked machine's Project opens in the viewer of this Machine. worfy keeps a copy of its file in its own
 data folder while the viewer is open (at most 8 MB; a larger prototype does not open there), removes it when the viewer
-closes and clears any left at its start. "Open in the default program" there shows "File is on <Machine>".
+closes and clears any left at its start. "Open in the default program" there shows "File is on <Machine>". A prototype
+of an Epic's materials comes the same way, with that Machine's `epic.material`, and is served without the files beside
+it.
 
 ### How it works
 
@@ -284,6 +294,10 @@ closes and clears any left at its start. "Open in the default program" there sho
   with the CSP of the picture page plus `connect-src https:`. The session lets through only that scheme, `data:`,
   `about:` and `https:`. The handler serves only a file some window has open
   ([ADR-0120](../adr/0120-results-and-library.md), Amendment 2026-12-06).
+- **A prototype of an Epic's materials** has an address that names its viewer,
+  `worfy-prototype://material-<token>/<file>`, so each such viewer is an origin of its own; the path below it is a file
+  of the prototype's folder. main reads the prototype and each file beside it inside the read bounds of the `epic`
+  channels and serves only the kinds a Card may serve.
 - **Several viewers at once.** Each viewer has its own token, so a viewer over Results and one over the Library live side
   by side, and closing one leaves the other.
 - **Esc inside the page** is caught by main before the page gets it, and sent to the window, which closes the viewer.
@@ -294,14 +308,16 @@ closes and clears any left at its start. "Open in the default program" there sho
 |---|---|
 | The viewers in main: the session, the guest, Esc, the theme | `src/main/results/prototype-viewer.ts` |
 | The viewer's CSP and the page by its address | `src/main/results/prototype-pages.ts` |
+| A prototype of an Epic's materials and the files beside it, inside the read bounds | `src/main/ipc/epic.ts` (`materialPrototype`) |
 | The copy of a Linked machine's prototype | `src/main/results/linked-prototypes.ts` |
 | The channels `results.prototype.open`, `results.prototype.close`, `results.prototype.escape` | `src/shared/ipc/results.ts`, `src/main/ipc/results.ts` |
 | The Dialog | `src/renderer/results/PrototypeViewer.tsx`, `src/renderer/results/prototype-viewer.css` |
 
 **Main tests:** `test/contract/prototype-viewer.test.ts` (two viewers in one window, a late answer, the network over https
-only, Esc inside the page, the theme, the copy of a Linked machine's prototype removed),
-`test/e2e/results-prototype-viewer.spec.ts` (opening from Results and from the Library, what the page may not do, Esc
-inside it, the theme).
+only, Esc inside the page, the theme, the copy of a Linked machine's prototype removed, a prototype of an Epic's materials
+in Full and Silent mode with the files beside it served and a path out refused), `test/contract/prototype-scheme.test.ts`
+(the addresses of a prototype of an Epic's materials), `test/e2e/results-prototype-viewer.spec.ts` (opening from Results,
+from the Library and from the Materials tab, what the page may not do, Esc inside it, the theme).
 
 ## Files of a Linked machine's Results
 

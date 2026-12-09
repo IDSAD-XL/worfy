@@ -7,21 +7,27 @@
 // permission or a download, open a window, go away from its address. What the owner sees: Esc inside the page closes
 // the viewer, and the page is drawn in worfy's theme, a change of it included. A Linked machine's prototype (ticket 13)
 // is fetched into a cache folder of its viewer, served from there under the same walls, and removed with the viewer.
+import { execFileSync } from 'node:child_process'
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { VIEWER_PARTITION } from '../../src/main/browser/attach-policy'
+import { materialPrototype, type EpicDeps } from '../../src/main/ipc/epic'
 import { FILE_CHUNK_BYTES } from '../../src/main/link/file-chunks'
 import { prototypeTopicFolder } from '../../src/main/product/topic'
-import { clearLinkedPrototypes, fetchLinkedPrototype } from '../../src/main/results/linked-prototypes'
+import { clearLinkedPrototypes, fetchLinkedMaterialPrototype, fetchLinkedPrototype } from '../../src/main/results/linked-prototypes'
 import { PROTOTYPE_SCHEME, PROTOTYPE_VIEWER_CSP, prototypeUrl } from '../../src/main/results/prototype-pages'
 import { closesViewer, PrototypeViewers, viewerNavigationAllowed, viewerRequestAllowed, type ViewerGuest, type ViewerHost, type ViewerSession } from '../../src/main/results/prototype-viewer'
-import { fullLayout } from '../../src/main/workflow/folder'
+import { fullLayout, type ProjectLayout } from '../../src/main/workflow/folder'
 import { machineLabel } from '../../src/shared/cards/bridge'
 import type { PictureTheme } from '../../src/shared/images'
 import { removeTestTree } from '../remove'
 import { ms } from '../time-scale'
+
+// The reader of an Epic's materials (src/main/ipc/epic.ts) is a module of the app's channels: Electron's own parts
+// it names are not used here.
+vi.mock('electron', () => ({ session: {}, shell: {}, dialog: {}, BrowserWindow: {} }))
 
 const PROJECT = 'demo-0000000a'
 const LABEL = '0000000a'
@@ -521,6 +527,254 @@ describe('the prototype viewer of main', () => {
       expect(existsSync(cache)).toBe(false)
       // A cache that is not there is no error.
       await clearLinkedPrototypes(cache)
+    })
+  })
+
+  // worfy-epic-overview ticket 08 (ADR-0121, Amendment of 2026-12-09): a prototype `.html` of an Epic's materials opens
+  // in this viewer, read inside the read boundary of the `epic` channels (src/main/ipc/epic.ts) — the commit of main in
+  // Full mode, the Workflow folder in Silent mode — and the files beside it are served to its page, nothing else.
+  describe('a prototype of an Epic’s materials', () => {
+    const EPIC = 'demo-shop'
+    const DOT = Buffer.from('89504e470d0a1a0a0000000d49484452', 'hex')
+    const MAIN_BOARD = '<!doctype html><title>Proto</title><link rel="stylesheet" href="style.css"><img src="img/dot.png">'
+    let layout: ProjectLayout
+    let epicDeps: EpicDeps
+
+    const git = (...args: string[]): string =>
+      execFileSync('git', ['-c', 'user.name=Test', '-c', 'user.email=test@example.com', '-c', 'commit.gpgsign=false', ...args], { cwd: root, encoding: 'utf8' })
+    const write = (path: string, data: string | Buffer): void => {
+      mkdirSync(dirname(path), { recursive: true })
+      writeFileSync(path, data)
+    }
+    const materialViewers = (): PrototypeViewers =>
+      new PrototypeViewers({
+        session: () => session,
+        topicFolder: (_projectId, topic) => prototypeTopicFolder(fullLayout(root), topic),
+        theme: () => theme,
+        onThemeChange: (listener) => (themeChanged = listener),
+        escape: (host, token) => escapes.push({ host: host.id, token }),
+        material: (projectId, epic, path) => {
+          expect([projectId, epic]).toEqual([PROJECT, EPIC])
+          return materialPrototype(root, path, epicDeps)
+        },
+      })
+    const open = (host: FakeHost, path: string) => viewers.show(host, { projectId: PROJECT, epic: EPIC, path })
+    /** The address of the file `rel` beside the prototype of viewer `src`. */
+    const beside = (src: string, rel: string): string => `${src.slice(0, src.lastIndexOf('/'))}/${rel}`
+
+    beforeEach(() => {
+      epicDeps = { layout: () => Promise.resolve(layout), model: () => Promise.resolve(null), home: join(scratch, 'home') }
+      mkdirSync(join(scratch, 'home'), { recursive: true })
+    })
+
+    describe('Full mode: the commit of main', () => {
+      const protoDir = (): string => join(root, '.scratch', EPIC, 'proto')
+
+      beforeEach(() => {
+        layout = fullLayout(root)
+        write(join(root, '.scratch', EPIC, 'spec.md'), '# demo-shop\n\n[proto](proto/board.html)\n')
+        write(join(protoDir(), 'board.html'), MAIN_BOARD)
+        write(join(protoDir(), 'style.css'), 'body{color:rgb(1,2,3)}')
+        write(join(protoDir(), 'img', 'dot.png'), DOT)
+        write(join(protoDir(), '.hidden.css'), 'body{}')
+        write(join(protoDir(), 'notes.md'), '# not a prototype\n')
+        write(join(root, '.scratch', EPIC, 'secret.css'), 'beside the folder, not in it')
+        symlinkSync(join(scratch, 'outside.html'), join(protoDir(), 'link-out.html'))
+        git('init', '-q', '-b', 'work')
+        git('add', '-A')
+        git('commit', '-q', '-m', 'the Epic')
+        git('update-ref', 'refs/remotes/origin/main', git('rev-parse', 'HEAD').trim())
+        // The checkout moves on: main's files are what is served.
+        write(join(protoDir(), 'board.html'), '<title>the checkout’s edit</title>')
+        write(join(protoDir(), 'only-here.css'), 'not in main')
+        write(join(protoDir(), 'only-here.html'), '<title>not in main</title>')
+        viewers = materialViewers()
+      })
+
+      it('opens a prototype of the Epic folder from main on the viewer’s partition, at an address of its own viewer', async () => {
+        const page = await open(fakeHost(1), join(protoDir(), 'board.html'))
+        expect(page.partition).toBe(VIEWER_PARTITION)
+        expect(page.src).toBe(`${PROTOTYPE_SCHEME}://material-${page.token}/board.html`)
+        const served = await get(page.src)
+        expect(served.status).toBe(200)
+        expect(served.headers.get('content-type')).toBe('text/html; charset=utf-8')
+        expect(served.headers.get('content-security-policy')).toBe(PROTOTYPE_VIEWER_CSP)
+        expect(await served.text()).toBe(MAIN_BOARD)
+        // A prototype of the Product Session folder, a material too.
+        const product = await open(fakeHost(1), join(topicDir, 'board.html'))
+        expect(await (await get(product.src)).text()).toBe(BOARD)
+      })
+
+      it('the picture and the CSS beside it are served from main; `..`, an absolute path, a file outside its folder and one only the checkout has are not', async () => {
+        const page = await open(fakeHost(1), join(protoDir(), 'board.html'))
+        const dot = await get(beside(page.src, 'img/dot.png'))
+        expect(dot.status).toBe(200)
+        expect(dot.headers.get('content-type')).toBe('image/png')
+        expect(Buffer.from(await dot.arrayBuffer())).toEqual(DOT)
+        expect(await (await get(beside(page.src, 'style.css'))).text()).toBe('body{color:rgb(1,2,3)}')
+        for (const rel of ['..%2Fsecret.css', '%2e%2e%2fsecret.css', '../secret.css', '..%2F..%2Fspec.md', `${encodeURIComponent(join(root, '.scratch', EPIC, 'secret.css'))}`, '.hidden.css', 'only-here.css', 'missing.css', 'link-out.html']) {
+          const refused = await get(beside(page.src, rel))
+          expect(refused.status, rel).toBe(404)
+          expect(refused.headers.get('content-security-policy'), rel).toBe(PROTOTYPE_VIEWER_CSP)
+        }
+      })
+
+      it('opens nothing that is no prototype of main inside the boundary: another kind of file, a link, a file only the checkout has, a path outside', async () => {
+        for (const path of [join(protoDir(), 'notes.md'), join(protoDir(), 'link-out.html'), join(protoDir(), 'only-here.html'), join(scratch, 'outside.html'), 'proto/board.html']) {
+          await expect(open(fakeHost(1), path), path).rejects.toThrow()
+        }
+        expect(viewers.expectedSrc(1, `${PROTOTYPE_SCHEME}://material-x/board.html`)).toBeNull()
+      })
+
+      it('serves nothing once the viewer is closed or its window is gone, and one viewer’s address never serves another’s files', async () => {
+        const host = fakeHost(1)
+        const first = await open(host, join(protoDir(), 'board.html'))
+        const second = await open(host, join(topicDir, 'board.html'))
+        // The Product Session prototype's viewer does not serve the Epic folder's picture, nor the other way round.
+        expect((await get(beside(second.src, 'img/dot.png'))).status).toBe(404)
+        expect(viewers.close(host, first.token)).toBe(true)
+        expect((await get(first.src)).status).toBe(404)
+        expect((await get(beside(first.src, 'style.css'))).status).toBe(404)
+        expect((await get(second.src)).status).toBe(200)
+        host.destroy()
+        expect((await get(second.src)).status).toBe(404)
+      })
+
+      it('has the walls of the viewer: its session’s requests, no window, no navigation away — not even to a file beside it — and Esc', async () => {
+        const host = fakeHost(1)
+        const page = await open(host, join(protoDir(), 'board.html'))
+        for (const url of [page.src, beside(page.src, 'img/dot.png'), 'https://api.example.com/v1']) expect(allowed(url), url).toBe(true)
+        for (const url of ['http://example.com/', 'ws://example.com/', 'file:///etc/hosts']) expect(allowed(url), url).toBe(false)
+        expect(viewers.expectedSrc(2, page.src), 'another window opens nothing').toBeNull()
+        const guest = attach(host, page.src)!
+        expect(guest).not.toBeNull()
+        expect(guest.openHandler!()).toEqual({ action: 'deny' })
+        expect(guest.webrtc).toBe('disable_non_proxied_udp')
+        expect(guest.navigate(`${page.src}#section`)).toBe(true)
+        for (const url of [beside(page.src, 'style.css'), beside(page.src, 'other.html'), 'https://example.com/', at('look/board.html')]) expect(guest.navigate(url), url).toBe(false)
+        expect(guest.schemes).toEqual(['light'])
+        expect(guest.press({ type: 'keyDown', key: 'Escape' })).toBe(true)
+        expect(escapes).toEqual([{ host: 1, token: page.token }])
+      })
+
+      it('the Results viewer’s prototypes are as they were: a topic’s file still serves no file beside it', async () => {
+        writeFileSync(join(topicDir, 'style.css'), 'body{}')
+        const page = await viewers.show(fakeHost(1), { projectId: PROJECT, topic: 'look', file: 'board.html' })
+        expect((await get(page.src)).status).toBe(200)
+        expect((await get(at('look/style.css'))).status).toBe(404)
+      })
+    })
+
+    describe('Silent mode: the Workflow folder', () => {
+      const workflow = (): string => join(scratch, 'workflow')
+      const lookDir = (): string => join(workflow(), 'product', 'look')
+
+      beforeEach(() => {
+        layout = { root, mode: 'silent', workflowFolder: workflow(), ticketsRoot: join(workflow(), '.scratch'), repos: [], workspace: null, reason: null, failed: false }
+        write(join(lookDir(), 'board.html'), MAIN_BOARD)
+        write(join(lookDir(), 'style.css'), 'body{color:rgb(4,5,6)}')
+        write(join(lookDir(), 'img', 'dot.png'), DOT)
+        write(join(workflow(), 'product', 'other', 'theirs.css'), 'another topic')
+        write(join(workflow(), '.scratch', EPIC, 'flow.html'), '<title>Flow</title>')
+        write(join(root, 'src', 'page.html'), '<title>a file of the repository</title>')
+        writeFileSync(join(scratch, 'secret.png'), DOT)
+        symlinkSync(join(scratch, 'secret.png'), join(lookDir(), 'link-out.png'))
+        symlinkSync(join(workflow(), 'product', 'other', 'theirs.css'), join(lookDir(), 'alias.css'))
+        symlinkSync(join(scratch, 'outside.html'), join(lookDir(), 'link-out.html'))
+        viewers = materialViewers()
+      })
+
+      it('opens a prototype of the Workflow folder — the Product Session folder and the Epic folder — and serves the files beside it', async () => {
+        const page = await open(fakeHost(1), join(lookDir(), 'board.html'))
+        expect(await (await get(page.src)).text()).toBe(MAIN_BOARD)
+        expect(Buffer.from(await (await get(beside(page.src, 'img/dot.png'))).arrayBuffer())).toEqual(DOT)
+        expect(await (await get(beside(page.src, 'style.css'))).text()).toBe('body{color:rgb(4,5,6)}')
+        const flow = await open(fakeHost(1), join(workflow(), '.scratch', EPIC, 'flow.html'))
+        expect(await (await get(flow.src)).text()).toBe('<title>Flow</title>')
+      })
+
+      it('a link beside it that leads out of its folder is refused — out of the Workflow folder, or to another topic — and so is `..`', async () => {
+        const page = await open(fakeHost(1), join(lookDir(), 'board.html'))
+        for (const rel of ['link-out.png', 'alias.css', '..%2Fother%2Ftheirs.css', '../other/theirs.css']) {
+          expect((await get(beside(page.src, rel))).status, rel).toBe(404)
+        }
+      })
+
+      it('opens nothing outside the Workflow folder — the repository included — nor a link out', async () => {
+        for (const path of [join(root, 'src', 'page.html'), join(lookDir(), 'link-out.html'), join(scratch, 'outside.html')]) {
+          await expect(open(fakeHost(1), path), path).rejects.toThrow()
+        }
+      })
+    })
+
+    describe('on a Linked machine', () => {
+      const MACHINE = '7a2d3b4c-5e6f-4a71-8b8c-0d1e2f3a4b5c'
+      const LINKED = '<!doctype html><title>Linked proto</title>'
+      const PATH = 'C:\\work\\shop\\.scratch\\demo-shop\\proto\\board.html'
+      let cache: string
+      let fetched: unknown[]
+
+      beforeEach(() => {
+        cache = join(scratch, 'worfy-data', 'linked-prototypes')
+        fetched = []
+        viewers = new PrototypeViewers({
+          session: () => session,
+          topicFolder: () => Promise.resolve(null),
+          theme: () => theme,
+          onThemeChange: (listener) => (themeChanged = listener),
+          escape: (host, token) => escapes.push({ host: host.id, token }),
+          material: () => Promise.reject(new Error('read on this Machine')),
+          linked: {
+            fetch: () => Promise.reject(new Error('no topic prototype here')),
+            fetchMaterial: (machine, request) => {
+              fetched.push({ machine, ...request })
+              return Promise.resolve(Buffer.from(LINKED))
+            },
+            cacheDir: () => cache,
+          },
+        })
+      })
+
+      it('fetches the prototype from that Machine into the cache folder of the viewer, serves the copy alone, and removes it with the viewer', async () => {
+        const host = fakeHost(1)
+        const page = await viewers.show(host, { projectId: PROJECT, epic: EPIC, path: PATH, machine: MACHINE })
+        expect(fetched).toEqual([{ machine: MACHINE, projectId: PROJECT, epic: EPIC, path: PATH }])
+        expect(page.src).toBe(`${PROTOTYPE_SCHEME}://material-${page.token}/board.html`)
+        expect(readdirSync(cache)).toEqual([page.token])
+        expect(readFileSync(join(cache, page.token, 'board.html'), 'utf8')).toBe(LINKED)
+        expect(await (await get(page.src)).text()).toBe(LINKED)
+        // shortcut of the ticket: the files beside it stay on that Machine.
+        expect((await get(beside(page.src, 'style.css'))).status).toBe(404)
+        expect(viewers.close(host, page.token)).toBe(true)
+        await vi.waitFor(() => expect(readdirSync(cache)).toEqual([]), { timeout: ms(2000), interval: 10 })
+        expect((await get(page.src)).status).toBe(404)
+      })
+
+      it('opens nothing for a name that is no prototype, and keeps nothing', async () => {
+        await expect(viewers.show(fakeHost(1), { projectId: PROJECT, epic: EPIC, path: 'C:\\work\\notes.md', machine: MACHINE })).rejects.toThrow(/not a prototype/u)
+        expect(fetched).toEqual([])
+        expect(existsSync(cache) ? readdirSync(cache) : []).toEqual([])
+      })
+
+      it('fetchLinkedMaterialPrototype asks that Machine’s epic.material for the file, and takes only its text', async () => {
+        const calls: { machine: string; channel: string; input: unknown }[] = []
+        let value: unknown = { path: PATH, text: LINKED, version: null, readOnly: 'x', pending: null, undo: false }
+        const deps = {
+          machines: () => Promise.resolve([{ id: MACHINE }]),
+          call: (machine: string, channel: string, input: unknown) => {
+            calls.push({ machine, channel, input })
+            return Promise.resolve({ ok: true as const, value })
+          },
+        }
+        const request = { projectId: PROJECT, epic: EPIC, path: PATH }
+        expect(Buffer.from(await fetchLinkedMaterialPrototype(deps, MACHINE, request)).toString()).toBe(LINKED)
+        expect(calls).toEqual([{ machine: MACHINE, channel: 'epic.material', input: request }])
+        value = { path: PATH }
+        await expect(fetchLinkedMaterialPrototype(deps, MACHINE, request)).rejects.toThrow(/outside the contract/u)
+        await expect(fetchLinkedMaterialPrototype(deps, 'another-machine', request)).rejects.toThrow('no such Linked machine')
+        const refusing = { ...deps, call: () => Promise.resolve({ ok: false as const, error: 'outside the Tickets root' }) }
+        await expect(fetchLinkedMaterialPrototype(refusing, MACHINE, request)).rejects.toThrow('outside the Tickets root')
+      })
     })
   })
 })
