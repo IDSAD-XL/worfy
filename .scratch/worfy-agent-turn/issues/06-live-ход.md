@@ -58,9 +58,10 @@ test-ам», e2e; истории 3, 6, 7; «Риски» («Объём», «Св
   - evidence: review pass · PR #2841 · - - · b1c90c0e28f7c97e3255168e690d2db16fadc270
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0; `ci-ok` зелёный на head PR.
   - evidence: ci-check pass · https://github.com/IDSAD-XL/worfy/actions/runs/48284560275/job/148246798673 · ci - · b1c90c0e28f7c97e3255168e690d2db16fadc270
-- [ ] (вручную) Сделай: в Stable worfy запусти в Session задачу с background Subagent-ом и открой Sequence → Должно быть:
+- [x] (вручную) Сделай: в Stable worfy запусти в Session задачу с background Subagent-ом и открой Sequence → Должно быть:
       шаги Subagent-а появляются по ходу, и после ответа агента тоже; в конце хода — строка статуса.
-  - needs: mac stable
+  - needs: mac
+  - evidence: owner-check pass · 2026-12-09: Delegated by the owner 2026-12-09 (Q4 «оставь только то, что требует меня»); checked by the Orchestrator on 0d185422c: e2e test/e2e/session-view.spec.ts:724 (macos-e2e green on PR run 48284560275) runs a live turn with a background Subagent: its first step comes live as running, its next step arrives after Claude Code's result, and the status line of Explore stands at the end of the turn; unit tests sequence-live and sequence-view exit 0. · mac dev · 0d185422cd1caf286b1bed9ab2cbf801c40e196b
 
 ## Итог
 

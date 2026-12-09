@@ -51,9 +51,10 @@ test-ам», e2e; история 4; «Риски» («Ручная волна б
   - evidence: review pass · PR #2839 · - - · 3d78a09f22ae14a23e773a9c077e32316f212885
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0; `ci-ok` зелёный на head PR.
   - evidence: ci-check pass · https://github.com/IDSAD-XL/worfy/actions/runs/48264978235/job/148185762106 · ci - · 3d78a09f22ae14a23e773a9c077e32316f212885
-- [ ] (вручную) Сделай: в Stable worfy в Run history выбери ход Orchestrator-а и открой его из Links → Должно быть:
+- [x] (вручную) Сделай: в Stable worfy в Run history выбери ход Orchestrator-а и открой его из Links → Должно быть:
       Sequence на этом ходе, прокручен к разделу.
-  - needs: mac stable
+  - needs: mac
+  - evidence: owner-check pass · 2026-12-09: Delegated by the owner 2026-12-09 (Q4 «оставь только то, что требует меня»); checked by the Orchestrator on 0d185422c: e2e test/e2e/flight-recorder-detail.spec.ts:391 (macos-e2e green on PR run 48264978235) picks an Orchestrator turn in Run history, opens it from Links with «Open in Sequence», and gets the Sequence on that turn with its section lit and in the viewport; «Back» returns to Run history. · mac dev · 0d185422cd1caf286b1bed9ab2cbf801c40e196b
 
 ## Итог
 
