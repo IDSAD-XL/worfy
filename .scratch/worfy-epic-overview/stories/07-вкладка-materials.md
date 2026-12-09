@@ -202,3 +202,14 @@ export function matchesEpic(result: Result, epic: string | null): boolean {
 3. Почему открытие колонки spec-а не читает материал второй раз?
    - Ответ: колонка материала стоит на том же месте дерева в обоих режимах, React её не монтирует заново.
    - Строки: `src/renderer/epic-overview/MaterialsTab.tsx:452`
+
+## 10. Что нашёл review и что осталось
+
+> VERIFIED
+>
+> PR #2828 (worfy-epic-overview 07), head a563aba3f, rebase onto main ef05a46c1 checked by the orchestrator (range-diff: 5 commits, 2 unchanged, 3 changed only by the conflict resolutions).
+> - src/renderer/epic-overview/EpicOverview.tsx mounts all five tabs (TicketsTab from main, MaterialsTab, WorkTab); the empty-tab placeholder is gone with its last user; test/unit/epic-overview-view.test.tsx walks Spec, Tickets, Materials, Work; docs/features/epic-frames.md keeps both the Tickets and the Materials paragraphs and main's e2e line.
+> - Implementer's run on the new head: typecheck, lint, story-check exit 0; 20 test files, 567 tests, exit 0.
+>
+> Review depth: high — PDF viewer webview (delta check of a rebase by the orchestrator)
+> Review tokens: not measured
