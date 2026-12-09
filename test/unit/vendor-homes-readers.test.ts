@@ -64,6 +64,7 @@ const ONE_CLAUDE_HOME: Readonly<Record<string, string>> = {
 /** The files that still call codexHomeOf(), and why one folder is meant there. */
 const ONE_CODEX_HOME: Readonly<Record<string, string>> = {
   'src/main/ipc/harness.ts': INSTALL,
+  'src/main/ipc/vendors.ts': 'the folder of the first Codex account, whose settings Add account copies (worfy-accounts ticket 04): one folder',
   'src/main/vendors/codex/mcp.ts': SETTINGS,
 }
 

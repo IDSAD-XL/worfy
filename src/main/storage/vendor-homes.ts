@@ -13,14 +13,31 @@
 // worfy's own process (else `~/.codex`) for Codex, as before this module; the login shell is not asked, so a
 // configuration folder named in the developer's shell never reaches a test.
 //
-// Read only (ADR-0005): nothing here makes, writes or removes a folder. The Epic worfy-accounts adds the folder of each
-// Vendor account to these lists, here and nowhere else.
+// The folder of each Vendor account of the Machine (worfy-accounts ticket 02; the store of ticket 03,
+// src/main/vendors/accounts-store.ts) follows the folders of the environment, spelled as the account keeps it, and the
+// list tells with each folder whose account it is: a Session found there carries that account's id, by which the
+// interface shows its label. The folders of the first account — `~/.claude` and the one the environment names — carry
+// none. A test run's list stays WORFY_CLAUDE_HOME alone, without the accounts.
+//
+// Read only (ADR-0005): nothing here makes, writes or removes a folder, and the list of accounts is only read.
 import { existsSync, realpathSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { posix, win32 } from 'node:path'
+import type { VendorAccount } from '../../shared/vendors/account'
+import type { VendorId } from '../../shared/vendors/vendor'
 import { agentEnv, getVar } from '../agent/env'
+import { vendorAccountStore } from '../vendors/accounts-store'
 
 type Env = Readonly<Record<string, string | undefined>>
+
+/** What the list reads of a Vendor account: whose it is and its folder (null for the first account of a Vendor). */
+export type AccountFolder = Pick<VendorAccount, 'id' | 'vendor' | 'folder'>
+
+/** A folder of the list and the Vendor account it belongs to: null for the first account's folders. */
+export interface VendorHome {
+  folder: string
+  account: string | null
+}
 
 export interface HomesInput {
   /** The environment the Sessions get (agentEnv): CLAUDE_CONFIG_DIR and CODEX_HOME are read from it. */
@@ -31,6 +48,8 @@ export interface HomesInput {
   home?: string
   /** Picks the path rules, so the Windows form is computed on any host; process.platform by default. */
   platform?: NodeJS.Platform
+  /** The Vendor accounts of the Machine (VendorAccountStore.list); none by default. */
+  accounts?: readonly AccountFolder[]
 }
 
 const rulesOf = (platform: NodeJS.Platform): typeof posix => (platform === 'win32' ? win32 : posix)
@@ -54,43 +73,76 @@ function folderKey(folder: string, platform: NodeJS.Platform): string {
   return platform === 'win32' || platform === 'darwin' ? resolved.toLowerCase() : resolved
 }
 
-/** `base`, then `extra` when it is set and names another folder (folderKey). */
-function withExtra(base: string, extra: string | undefined, platform: NodeJS.Platform): string[] {
-  if (extra === undefined || extra === '') return [base]
-  return folderKey(extra, platform) === folderKey(base, platform) ? [base] : [base, extra]
+/**
+ * `base` and `extra` (when set) of the first account, then the folder of each account of `vendor`, each folder once
+ * (folderKey). A folder an account has that is listed already keeps the spelling it was listed with and takes the
+ * account's id: the store names it as that account's on purpose.
+ */
+function homesWith(base: string, extra: string | undefined, vendor: VendorId, input: HomesInput, platform: NodeJS.Platform): VendorHome[] {
+  const homes: VendorHome[] = []
+  const add = (folder: string, account: string | null): void => {
+    const key = folderKey(folder, platform)
+    const listed = homes.find((home) => folderKey(home.folder, platform) === key)
+    if (listed === undefined) homes.push({ folder, account })
+    else if (account !== null) listed.account = account
+  }
+  add(base, null)
+  if (extra !== undefined && extra !== '') add(extra, null)
+  for (const account of input.accounts ?? []) if (account.vendor === vendor && account.folder !== null) add(account.folder, account.id)
+  return homes
 }
 
-/** The folders of Claude Code on the Machine for `input`: `<home>/.claude`, and CLAUDE_CONFIG_DIR of the agent environment. */
-export function claudeHomesOf(input: HomesInput): string[] {
+/**
+ * The folders of Claude Code on the Machine for `input`, each with its account: `<home>/.claude`, CLAUDE_CONFIG_DIR of
+ * the agent environment, then the folder of each Claude Code account.
+ */
+export function claudeHomeFoldersOf(input: HomesInput): VendorHome[] {
   const env = input.env ?? process.env
   const platform = input.platform ?? process.platform
   const path = rulesOf(platform)
-  if (env.WORFY_CLAUDE_HOME) return [path.resolve(env.WORFY_CLAUDE_HOME)]
-  return withExtra(path.join(input.home ?? homedir(), '.claude'), variable(input.agent, 'CLAUDE_CONFIG_DIR', platform), platform)
+  if (env.WORFY_CLAUDE_HOME) return [{ folder: path.resolve(env.WORFY_CLAUDE_HOME), account: null }]
+  return homesWith(path.join(input.home ?? homedir(), '.claude'), variable(input.agent, 'CLAUDE_CONFIG_DIR', platform), 'claude', input, platform)
 }
 
-/** The folders of Codex on the Machine for `input`: `<home>/.codex`, and CODEX_HOME of the agent environment. */
-export function codexHomesOf(input: HomesInput): string[] {
+/** The folders of Codex on the Machine for `input`, each with its account: `<home>/.codex`, CODEX_HOME of the agent environment, then the folder of each Codex account. */
+export function codexHomeFoldersOf(input: HomesInput): VendorHome[] {
   const env = input.env ?? process.env
   const platform = input.platform ?? process.platform
   const own = rulesOf(platform).join(input.home ?? homedir(), '.codex')
-  if (env.WORFY_CLAUDE_HOME) return [env.CODEX_HOME || own]
-  return withExtra(own, variable(input.agent, 'CODEX_HOME', platform), platform)
+  if (env.WORFY_CLAUDE_HOME) return [{ folder: env.CODEX_HOME || own, account: null }]
+  return homesWith(own, variable(input.agent, 'CODEX_HOME', platform), 'codex', input, platform)
 }
 
-/** The agent environment, unless `env` is a test run's: then none is captured. */
-async function agentOf(env: Env): Promise<Env> {
-  return env.WORFY_CLAUDE_HOME ? {} : (await agentEnv()).env
+/** The folders of Claude Code on the Machine for `input` (claudeHomeFoldersOf, without the accounts). */
+export const claudeHomesOf = (input: HomesInput): string[] => claudeHomeFoldersOf(input).map((home) => home.folder)
+
+/** The folders of Codex on the Machine for `input` (codexHomeFoldersOf, without the accounts). */
+export const codexHomesOf = (input: HomesInput): string[] => codexHomeFoldersOf(input).map((home) => home.folder)
+
+/** The agent environment and the Vendor accounts of the Machine, unless `env` is a test run's: then neither is read. */
+async function inputOf(env: Env): Promise<HomesInput> {
+  if (env.WORFY_CLAUDE_HOME) return { agent: {}, env }
+  return { agent: (await agentEnv()).env, env, accounts: vendorAccountStore().list() }
 }
 
-/** The folders of Claude Code on this Machine, from the agent environment the Sessions get (claudeHomesOf). */
+/** The folders of Claude Code on this Machine, each with its account (claudeHomeFoldersOf). */
+export async function claudeHomeFolders(env: Env = process.env): Promise<VendorHome[]> {
+  return claudeHomeFoldersOf(await inputOf(env))
+}
+
+/** The folders of Codex on this Machine, each with its account (codexHomeFoldersOf). */
+export async function codexHomeFolders(env: Env = process.env): Promise<VendorHome[]> {
+  return codexHomeFoldersOf(await inputOf(env))
+}
+
+/** The folders of Claude Code on this Machine, from the agent environment the Sessions get and the Vendor accounts. */
 export async function claudeHomes(env: Env = process.env): Promise<string[]> {
-  return claudeHomesOf({ agent: await agentOf(env), env })
+  return (await claudeHomeFolders(env)).map((home) => home.folder)
 }
 
-/** The folders of Codex on this Machine, from the agent environment the Sessions get (codexHomesOf). */
+/** The folders of Codex on this Machine, from the agent environment the Sessions get and the Vendor accounts. */
 export async function codexHomes(env: Env = process.env): Promise<string[]> {
-  return codexHomesOf({ agent: await agentOf(env), env })
+  return (await codexHomeFolders(env)).map((home) => home.folder)
 }
 
 /**

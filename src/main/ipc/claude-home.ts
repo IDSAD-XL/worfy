@@ -41,7 +41,7 @@ import { pushHandlers } from '../push/handlers'
 import { appPush, type PushScheduler } from '../push/scheduler'
 import { followTranscripts, LIVE_TOPIC, touchSession, pushedTranscript, transcriptTopics } from '../push/transcripts'
 import type { MaskedSession } from '../masking/store'
-import { claudeHomes } from '../storage/vendor-homes'
+import { claudeHomeFolders } from '../storage/vendor-homes'
 import { appCodexSessions, codexTranscriptAnswer, NO_CODEX_SESSIONS, type CodexSessions } from '../vendors/codex/sessions-on-canvas'
 import { appCodexSubagents, NO_CODEX_SUBAGENTS, type CodexSubagents } from '../vendors/codex/subagents'
 import {
@@ -684,7 +684,7 @@ export function claudeHomeHandlers(
   ]
 }
 
-const appRegistry = new ClaudeHomeRegistry({ homes: claudeHomes })
+const appRegistry = new ClaudeHomeRegistry({ homes: claudeHomeFolders })
 followTranscripts(appPush)
 const appCodex = appCodexSessions((root) => appRegistry.roots({ path: root, local: true }))
 

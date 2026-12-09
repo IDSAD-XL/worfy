@@ -35,6 +35,11 @@ export const liveSessionSchema = z.object({
   /** Milliseconds since the epoch. */
   startedAt: z.number().optional(),
   updatedAt: z.number().optional(),
+  /**
+   * The Vendor account whose folder holds the Session (worfy-accounts ticket 02; src/main/storage/vendor-homes.ts): the
+   * id of an account of the Machine, by which the interface shows its label; absent for the first account's folders.
+   */
+  account: z.string().min(1).max(64).optional(),
 })
 
 /** A transcript of the Project's root or one of its worktrees (~/.claude/projects/<dir>/<id>.jsonl). */
@@ -64,6 +69,8 @@ export const historySessionSchema = z.object({
   vendor: z.string().min(1).max(64).optional(),
   /** Where a Codex thread was started: in worfy or outside it (a terminal, another app); absent when unknown. */
   origin: z.enum(['worfy', 'external']).optional(),
+  /** The Vendor account whose folder holds the transcript, as on a live Session (liveSessionSchema); absent for the first account's. */
+  account: z.string().min(1).max(64).optional(),
 })
 
 export const tailCursorSchema = z.object({
