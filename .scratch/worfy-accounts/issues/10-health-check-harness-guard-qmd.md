@@ -1,7 +1,8 @@
 # 10: Health check, Harness, guard и qmd — по папке каждого Vendor account
 
 Type: task
-Status: claimed 2026-12-09T05:32Z
+Status: done 2026-12-09T10:04Z
+PR: #2834
 Branch: worfy-accounts/10
 Blocked by: 03
 Source: [spec.md](../spec.md), «Ticket-ы», 9; «Решения владельца», 10, 20; «Решения советника без владельца», 4, 5;
@@ -75,12 +76,16 @@ Source: [spec.md](../spec.md), «Ticket-ы», 9; «Решения владель
 
 - [ ] Contract test Health check: строка на аккаунт, critical по открытому Project-у; строка MCP Codex с Fix.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/first-run-checks.test.ts test/unit/health-severity.test.ts` exit 0 · mac - · 9a0da48cdfc02c5954b4e8cb01386acbd2d167ce
+  - evidence: review pass · PR #2834 · - - · 7f43a9fb437ccd45e5945c6b3dbf59613b47e66c
 - [ ] Contract test: Harness в каждой папке аккаунта и `CODEX_HOME`; guard закрывает папки аккаунтов; qmd переводит
       collection.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/harness-install.test.ts test/contract/harness-codex-install.test.ts test/contract/codex-harness-hooks.test.ts test/contract/guard-policy-parity.test.ts`, `bash harness/hooks/tests/guard-areas.test.sh`, `bash harness/bin/tests/qmd-collections.test.sh` exit 0 · mac - · 9a0da48cdfc02c5954b4e8cb01386acbd2d167ce
+  - evidence: review pass · PR #2834 · - - · 7f43a9fb437ccd45e5945c6b3dbf59613b47e66c
 - [ ] Датированные Amendment-ы ADR-0098, ADR-0109, ADR-0094, ADR-0122 влиты.
   - evidence: commit pass · worfy-accounts/10: Health check, Harness, guard and qmd follow the folder of each Vendor account · - - · 9a0da48cdfc02c5954b4e8cb01386acbd2d167ce
+  - evidence: review pass · PR #2834 · - - · 7f43a9fb437ccd45e5945c6b3dbf59613b47e66c
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0; `ci-ok` зелёный на head PR.
+  - evidence: ci-check pass · https://github.com/IDSAD-XL/worfy/actions/runs/48273698326/job/148208691859 · ci - · 7f43a9fb437ccd45e5945c6b3dbf59613b47e66c
 
 ## Итог
 
