@@ -612,6 +612,7 @@ export function claudeHomeHandlers(
    * its Codex Sessions named — from a short `codex app-server`, only when `askCodex` (the person's own ask).
    */
   const turnOf = async (root: RegistryRoot, sessionId: string, question: TurnQuestion, path: string | null, askCodex: boolean): Promise<AgentTurnAnswer> => {
+    // The folder of the journals of states is named here: in the worker, dataRoot knows no build kind (setBuildKind runs in main).
     if (path !== null) return turns.agentTurn(path, question, sessionStatesFolder())
     if (!askCodex || !codex.cached(rootPath(root)).some((session) => session.id === sessionId)) return NO_TURN
     return codexTurns.turn(sessionId, question)
