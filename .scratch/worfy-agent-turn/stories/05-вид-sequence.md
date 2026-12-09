@@ -170,3 +170,54 @@ live-ход и ожидание человека из журнала — Ticket-
 3. Куда ведёт «Show in Transcript» у шага Subagent-а?
    Ответ: К вызову Agent, который запустил этого Subagent-а: шагов Subagent-а в Transcript Session нет.
    Строки: `src/renderer/agent-turn/SequenceView.tsx:473-474`
+
+## 9. Что нашёл review и что осталось
+
+> VERIFIED
+>
+> PR #2832 (worfy-agent-turn 05), head 22ebe8a45, CI-fix round checked by the orchestrator on the delta (eb35144c6..22ebe8a45, 7 files, +29 −4).
+> - The red unit test test/unit/node-kind-header.test.tsx:478 is fixed without touching it: src/renderer/agent-turn/sequence.css:13 takes the Subagent colour through a theme token `--sequence-subagent` (src/renderer/theme/tokens.css:113, on :root like its dark override), so no file outside the allowed three names var(--kind-…). The test was red on the old line and is green now per the implementer's run.
+> - The windows-e2e failure test/e2e/codex-session.spec.ts:199 (model chip width 0 at 1280 px): the header row is one overflow-hidden line and the new Transcript | Sequence switch took ~66 px from the model's name. Fix in layout, not in the test: the words «this session» after the week's share show only in a header ≥ 1400 px (src/renderer/session/session.css:317-327, same container-width rule as the switch labels); «Week ≈…%» and its tooltip stay. docs/features/sessions.md updated. Whether the model keeps > 12 px on Windows is a font-width estimate: windows-e2e on CI decides at land.
+>
+> Review depth: medium — ticket default (delta check by the orchestrator)
+> Review tokens: not measured
+
+Code: `test/unit/node-kind-header.test.tsx:478-478` · key lines: 478
+
+```tsx
+  it('outside the theme only kind-colours.ts, for the Epic frame’s ground epic-frame.css, and for the worfy Guide’s diagrams scene-colours.ts name a kind-* role', () => {
+```
+
+Code: `src/renderer/agent-turn/sequence.css:13-13` · key lines: 13
+
+```css
+  --w-seq-subagent: var(--sequence-subagent);
+```
+
+Code: `src/renderer/theme/tokens.css:113-113` · key lines: 113
+
+```css
+  --sequence-subagent: var(--kind-subagent);
+```
+
+Code: `test/e2e/codex-session.spec.ts:199-199` · key lines: 199
+
+```ts
+    await expect.poll(() => view.getByTestId('session-model').evaluate((element) => element.clientWidth)).toBeGreaterThan(12)
+```
+
+Code: `src/renderer/session/session.css:317-327` · key lines: 317
+
+```css
+/* The switch takes about 66 px of a header short of room (at 1280 px the model's name kept 18 px before it). The
+   words «this session» after the week's share give those back below 1400 px: «Week ≈1.6%» stays, and the field's
+   tooltip says whose share it is. */
+.w-session__fact-label--share-tail {
+  display: none;
+}
+
+@container w-session-bar (width >= 1400px) {
+  .w-session__fact-label--share-tail {
+    display: inline;
+  }
+```
