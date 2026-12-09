@@ -2,7 +2,7 @@
 // a run of rAF intervals, the frame that counts as on time on a display, the CI noise decision, the
 // ratchet of a known violation, the fake agent's streaming script and the folder of the known file.
 // The e2e test that measures the frames is test/e2e/frame-budget.spec.ts; it runs on the macOS CI runner.
-import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { inflateSync } from 'node:zlib'
@@ -66,7 +66,12 @@ import {
   noisePng,
   wheelBy,
   wheelToEnds,
+  FRAMES_LIVE_SUBAGENTS,
+  FRAMES_PARTS,
+  liveTurnScript,
 } from '../e2e/frame-budget'
+import { BIG_TURN, writeBigTurn } from '../contract/perf/big-turn'
+import { readAgentTurn } from '../../src/main/usage/transcript-index/turns'
 import { EVIDENCE_FILE_LIMIT_BYTES } from '../../src/shared/images'
 import { evidenceResultOf } from '../../src/shared/results/rules'
 import { evidenceItems } from '../../src/shared/workflow/evidence'
@@ -216,6 +221,18 @@ describe('the verdict on the streaming frames', () => {
     expect(verdictWithSlow('session-view').failures).toEqual(['s: a frame of 249.5 ms, over the budget of 200 ms'])
   })
 
+  // worfy-agent-turn ticket 11: what the Epic draws comes after the parts before it, so those measure what they always
+  // measured, and the budget judges it.
+  it('measures the parts of worfy-agent-turn — live-turn, work-track and sequence — after the others, and judges them', () => {
+    expect(FRAMES_PARTS).toEqual(['canvas', 'session-view', 'ticket', 'library', 'live-turn', 'work-track', 'sequence'])
+    expect(checkedParts(FRAMES_PARTS.map((name) => ({ name }))).map((part) => part.name)).toEqual(['canvas', 'session-view', 'live-turn', 'work-track', 'sequence'])
+    const options = { checkFrame: false, onTimeMs: 25.1, speedMs: 10 }
+    for (const slow of ['live-turn', 'work-track', 'sequence']) {
+      const parts = FRAMES_PARTS.map((name) => ({ name, intervals: [16.7, name === slow ? 249.5 : 50] }))
+      expect(judgeFrames('s', frameStats(checkedParts(parts).flatMap((part) => part.intervals)), null, options).failures, slow).toEqual(['s: a frame of 249.5 ms, over the budget of 200 ms'])
+    }
+  })
+
   it('the line of what mounted as Library opened counts the first 1.5 s and the whole part', () => {
     const taken = { pictures: [3, 16.7, 1_500, 1_500.1, 9_000], clips: [400, 2_000] }
     expect(mountLine('library', taken)).toBe('[frames] library: 3 pictures and 1 clips mounted in the first 1.5 s of the part, 5 and 2 over the whole part')
@@ -296,6 +313,151 @@ describe("the fake agent's streaming script", () => {
     const foregroundAnswer = lines.findIndex((line) => line.type === 'user' && line.parent_tool_use_id === null && contentOf(line)[0]?.tool_use_id === foreground.toolUseId)
     expect(foregroundAnswer).toBeGreaterThan(lines.indexOf(steps.at(-1)!))
     expect(foregroundAnswer).toBeLessThan(end)
+  })
+})
+
+// worfy-agent-turn ticket 11: the Orchestrator's next turn, which the parts `live-turn` and `work-track` measure.
+describe("the fake agent's script of the live turn", () => {
+  const parse = (script: string): Record<string, unknown>[] => script.trimEnd().split('\n').map((line) => JSON.parse(line) as Record<string, unknown>)
+
+  it('follows the streaming turn in the same script: the first message plays that turn, the next one this, on releases of its own name', () => {
+    const lines = parse(streamingScript(2 * STEP_EVERY, 'frames') + liveTurnScript(3 * STEP_EVERY, 'frames-live'))
+    const waits = lines.flatMap((line, at) => (line.fake === 'wait_message' ? [at] : []))
+    expect(waits).toHaveLength(2)
+    const results = lines.flatMap((line, at) => (line.type === 'result' ? [at] : []))
+    // Each message starts one turn, which ends with its result before the next message is waited for.
+    expect(results).toHaveLength(2)
+    expect(waits[0]).toBe(0)
+    expect(results[0]!).toBeLessThan(waits[1]!)
+    expect(results[1]).toBe(lines.length - 1)
+    const second = lines.slice(waits[1])
+    expect(second.filter((line) => line.fake === 'wait_release').map((line) => line.name)).toEqual(Array.from({ length: 3 * STEP_EVERY }, () => 'frames-live'))
+    expect(lines.slice(0, waits[1]).some((line) => line.name === 'frames-live')).toBe(false)
+    expect(second.filter((line) => line.type === 'stream_event')).toHaveLength(3 * STEP_EVERY)
+    expect(second.at(-1)).toMatchObject({ type: 'result', subtype: 'success' })
+    // No uuid is in both turns.
+    const uuids = lines.flatMap((line) => (typeof line.uuid === 'string' ? [line.uuid] : []))
+    expect(new Set(uuids).size).toBe(uuids.length)
+  })
+
+  it('starts five background Subagents, each with a step at work, before the first delta; one takes its next step every STEP_EVERY deltas, in turn; all five end before the turn', () => {
+    const deltas = 7 * STEP_EVERY
+    const lines = parse(liveTurnScript(deltas, 'frames-live'))
+    expect(FRAMES_LIVE_SUBAGENTS).toHaveLength(5)
+    const ids = FRAMES_LIVE_SUBAGENTS.map((agent) => agent.toolUseId)
+    const firstDelta = lines.findIndex((line) => line.type === 'stream_event')
+    const end = lines.findIndex((line) => line.type === 'result')
+    expect(lines.filter((line) => line.fake === 'wait_release')).toHaveLength(deltas)
+
+    const calls = lines.filter((line) => line.type === 'assistant' && line.parent_tool_use_id === null && contentOf(line)[0]?.name === 'Agent')
+    expect(calls.map((line) => contentOf(line)[0]!.id)).toEqual(ids)
+    for (const call of calls) {
+      expect((contentOf(call)[0]!.input as { run_in_background?: boolean }).run_in_background).toBe(true)
+      expect(lines.indexOf(call)).toBeLessThan(firstDelta)
+    }
+    const started = lines.filter((line) => line.subtype === 'task_started')
+    expect(started.map((line) => [line.tool_use_id, line.task_id, line.is_backgrounded])).toEqual(FRAMES_LIVE_SUBAGENTS.map((agent) => [agent.toolUseId, agent.taskId, true]))
+    for (const line of started) expect(lines.indexOf(line)).toBeLessThan(firstDelta)
+
+    // Each of the five has a step at work before the first delta; then one step every STEP_EVERY deltas, in turn.
+    const steps = lines.filter((line) => line.type === 'assistant' && line.parent_tool_use_id !== null)
+    expect(steps.slice(0, 5).map((line) => line.parent_tool_use_id)).toEqual(ids)
+    for (const step of steps.slice(0, 5)) expect(lines.indexOf(step)).toBeLessThan(firstDelta)
+    expect(steps.slice(5).map((line) => line.parent_tool_use_id)).toEqual([0, 1, 2, 3, 4, 0, 1].map((n) => ids[n]))
+    expect(steps.slice(5).map((step) => lines.filter((line, at) => line.type === 'stream_event' && at < lines.indexOf(step)).length)).toEqual([1, 2, 3, 4, 5, 6, 7].map((n) => n * STEP_EVERY))
+    // Every step is another call, and gets its result from its own Subagent after it and before the turn ends.
+    expect(new Set(steps.map((line) => JSON.stringify(contentOf(line)[0]!.input))).size).toBe(steps.length)
+    for (const step of steps) {
+      const callId = contentOf(step)[0]!.id
+      const answered = lines.findIndex((line) => line.type === 'user' && line.parent_tool_use_id === step.parent_tool_use_id && contentOf(line)[0]?.tool_use_id === callId)
+      expect(answered, `the result of ${String(callId)}`).toBeGreaterThan(lines.indexOf(step))
+      expect(answered).toBeLessThan(end)
+    }
+    // While the answer streams, all five work: none is notified before the last delta.
+    const lastDelta = lines.findLastIndex((line) => line.type === 'stream_event')
+    const notified = lines.filter((line) => line.subtype === 'task_notification')
+    expect(notified.map((line) => [line.tool_use_id, line.status])).toEqual(ids.map((id) => [id, 'completed']))
+    for (const line of notified) {
+      expect(lines.indexOf(line)).toBeGreaterThan(lastDelta)
+      expect(lines.indexOf(line)).toBeLessThan(end)
+    }
+  })
+})
+
+// worfy-agent-turn ticket 11: the turn of the `sequence` part, of the shape of the largest turn the Epic's measure found.
+describe('the big turn of the sequence part (test/contract/perf/big-turn.ts)', () => {
+  const roots: string[] = []
+  afterEach(async () => {
+    for (const root of roots.splice(0)) await removeTestTree(root)
+  })
+  const PROJECT = '/repo/example'
+  const SESSION = 'b16b16b1-0000-4000-8000-000000000011'
+  const END = Date.parse('2026-12-09T12:00:00.000Z')
+  const written = (subagentBytes?: number) => {
+    const root = mkdtempSync(join(tmpdir(), 'worfy-big-turn-'))
+    roots.push(root)
+    return writeBigTurn(join(root, '.claude'), { sessionId: SESSION, projectRoot: PROJECT, end: END, ...(subagentBytes === undefined ? {} : { subagentBytes }) })
+  }
+  const records = (file: string): Record<string, unknown>[] => readFileSync(file, 'utf8').trimEnd().split('\n').map((line) => JSON.parse(line) as Record<string, unknown>)
+  const toolUses = (lines: readonly Record<string, unknown>[]): Block[] => lines.flatMap((line) => (line.type === 'assistant' ? contentOf(line).filter((block) => block.type === 'tool_use') : []))
+
+  it('writes the shape of the largest turn measured: 5638 calls, 474 of them the Session’s, 60 background Subagents, each with its file', () => {
+    const turn = written(1024 * 1024)
+    expect(BIG_TURN).toMatchObject({ calls: 5638, ownCalls: 474, subagents: 60 })
+    const own = records(turn.transcript)
+    const ownCalls = toolUses(own)
+    expect(ownCalls).toHaveLength(474)
+    const agents = ownCalls.filter((block) => block.name === 'Agent')
+    expect(agents).toHaveLength(60)
+    for (const agent of agents) expect((agent.input as { run_in_background?: boolean }).run_in_background).toBe(true)
+    // Each launch names its Subagent's file, which is there with its meta file.
+    const launched = own.flatMap((line) => {
+      const result = line.toolUseResult as { agentId?: string } | undefined
+      return result?.agentId === undefined ? [] : [result.agentId]
+    })
+    expect(launched).toEqual(turn.agentIds)
+    expect(new Set(readdirSync(turn.subagents))).toEqual(new Set(turn.agentIds.flatMap((id) => [`agent-${id}.jsonl`, `agent-${id}.meta.json`])))
+    const steps = turn.agentIds.map((id) => toolUses(records(join(turn.subagents, `agent-${id}.jsonl`))).length)
+    expect(steps.reduce((sum, count) => sum + count, 0)).toBe(5638 - 474)
+    expect(Math.max(...steps) - Math.min(...steps)).toBeLessThanOrEqual(1)
+    expect(turn).toMatchObject({ calls: 5638, ownCalls: 474 })
+    // The person's message starts it; the records stand in the order of their time and end with the answer at `end`.
+    expect(own[0]).toMatchObject({ type: 'user', message: { content: expect.any(String) as unknown } })
+    const times = own.map((line) => Date.parse(line.timestamp as string))
+    expect(times).toEqual([...times].sort((a, b) => a - b))
+    expect(times[0]).toBe(turn.start)
+    expect(times.at(-1)).toBe(END)
+    // No three steps of one tool in a row: the Sequence view would fold them into one row.
+    for (const id of turn.agentIds) {
+      const names = toolUses(records(join(turn.subagents, `agent-${id}.jsonl`))).map((block) => block.name)
+      expect(names.some((name, at) => name === names[at + 1] && name === names[at + 2]), id).toBe(false)
+    }
+  })
+
+  it('its Subagents’ files hold about 72 MB by default', () => {
+    const turn = written()
+    const bytes = turn.agentIds.reduce((sum, id) => sum + statSync(join(turn.subagents, `agent-${id}.jsonl`)).size, 0)
+    expect(bytes).toBe(turn.subagentBytes)
+    expect(bytes).toBeGreaterThan(0.95 * BIG_TURN.subagentBytes)
+    expect(bytes).toBeLessThan(1.05 * BIG_TURN.subagentBytes)
+  })
+
+  it('read back by the turn reader of the transcript index: one turn of 474 calls of its own, its 60 Subagents and their 5164 steps, the last call last', async () => {
+    const turn = written(1024 * 1024)
+    const answer = await readAgentTurn(turn.transcript, { at: turn.start })
+    expect(answer.found).toBe(true)
+    expect(answer.next).toBeNull()
+    const read = answer.turn!
+    const own = read.sections.flatMap((section) => section.calls)
+    expect(own).toHaveLength(474)
+    expect(read.subagents).toHaveLength(60)
+    const steps = answer.subagents.flatMap((subagent) => (subagent.turns ?? []).flatMap((each) => each.sections.flatMap((section) => section.calls)))
+    expect(steps).toHaveLength(5164)
+    const all = [...own, ...steps]
+    expect(all.every((call) => call.end !== null)).toBe(true)
+    expect(all.filter((call) => call.isError === true).length).toBeGreaterThan(0)
+    const latest = all.reduce((last, call) => ((call.start ?? 0) > (last.start ?? 0) ? call : last))
+    expect(latest.id).toBe(turn.lastCallId)
   })
 })
 

@@ -17,6 +17,7 @@ import {
   CPU_SAMPLE_MS,
   cpuInMain,
   FRAMES_KNOWN_DIR,
+  FRAMES_LIVE_SUBAGENTS,
   FRAMES_SCENARIO,
   FRAMES_SUBAGENTS,
   frameBudgetMode,
@@ -30,6 +31,7 @@ import {
   libraryEvidence,
   libraryPictureHeight,
   librarySection,
+  liveTurnScript,
   markTraceInWindow,
   memoryInMain,
   memoryLine,
@@ -74,7 +76,8 @@ import {
   type SlowFrame,
   type TraceSeen,
 } from './frame-budget'
-import { canvasReady, launchApp, repoRoot } from './helpers'
+import { canvasReady, launchApp, repoRoot, viewButton } from './helpers'
+import { BIG_TURN, writeBigTurn } from '../contract/perf/big-turn'
 import { ms } from '../time-scale'
 
 // The renderer's frame budget while a Session streams (worfy-perf ticket 02; spec, Seam 2), against the
@@ -103,7 +106,16 @@ import { ms } from '../time-scale'
 //      measure what they always measured — every page shown («Show older»), scrolled by wheel events of the window's
 //      DevTools session at a steady pace to the end and back (frame-budget.ts, wheelToEnds: no trace snapshot in the
 //      measure). The answer has ended by then: the part measures Library alone.
-// The parts are judged together, as one run, by the same budget.
+// What worfy-agent-turn draws (ticket 11) comes after part d, so the parts before measure what they always measured.
+// Before it a second Session of the Workflow Project is written and runs (a `sleep` under its pid): one turn of 5638
+// calls with 60 Subagents, the shape of the largest turn the Epic's measure found (test/contract/perf/big-turn.ts),
+// ending a minute ago — so today's Day of Work track has it too. The Orchestrator gets its next message, which plays the
+// second turn of its script (frame-budget.ts, liveTurnScript) on releases of a name of its own (LIVE_RELEASE):
+//   e. live-turn: the Orchestrator's Session view in Sequence on that live turn, five Subagents at work, 4 s;
+//   f. work-track: the Day of Work track, live, while the Sessions run, until the Orchestrator's turn ends;
+//   g. sequence: the big Session's view — its Sequence opened inside the measure, so the worker's read of the turn and
+//      the first draw of its 5638 calls are measured — wheeled to its end and back by the window's DevTools session.
+// The parts are judged together, as one run, by the same budget, all but the report-only ones (REPORT_ONLY_PARTS).
 // A frame is the interval between two requestAnimationFrame callbacks of the window while it streams.
 // The test prints p95, p99 and the longest frame of each run, and judges the streaming run by
 // test/e2e/frame-budget.ts: no frame over 200 ms and, when the noise decision checks it, p99 within one
@@ -131,7 +143,14 @@ const SEED = 2
 const STREAM_DELTAS = 400
 const RELEASE_EVERY_MS = 20
 const RELEASE = 'frames'
+/** The releases of the Orchestrator's second turn (liveTurnScript): those of the parts before it were taken by no turn and stay kept. */
+const LIVE_RELEASE = 'frames-live'
 const SCRIPT = 'frames-stream'
+/** The big turn's Session (part g) and the scroll of its Sequence view: a wheel step of many rows, to its end and back. */
+const BIG_SESSION = 'b16b16b1-0000-4000-8000-0000000000f1'
+const SEQUENCE_SCROLL = '.w-shell__view[data-view="session"] [data-testid="sequence-scroll"]'
+const SEQUENCE_WHEEL_STEP_PX = 1500
+const SEQUENCE_MAX_STEPS = 400
 /** How long each run of the empty Canvas is measured. */
 const EMPTY_WINDOW_MS = 2_000
 /** How long the first two parts of the streaming run are measured; the third lasts until the answer ends. */
@@ -314,12 +333,12 @@ async function orchestratorOf(window: Page): Promise<string> {
   return sessionId
 }
 
-/** Releases the script's deltas from main at the pace of a streaming answer; returns the stop. */
-async function releaseDeltas(app: ElectronApplication): Promise<() => Promise<void>> {
+/** Releases the script's deltas waiting for `name` from main at the pace of a streaming answer; returns the stop. */
+async function releaseDeltas(app: ElectronApplication, name: string): Promise<() => Promise<void>> {
   await app.evaluate((_, input) => {
     const main = globalThis as unknown as ReleaseMain
     main.__worfyFramesRelease = setInterval(() => main.worfyFakeRelease?.(input.name), input.every)
-  }, { name: RELEASE, every: RELEASE_EVERY_MS })
+  }, { name, every: RELEASE_EVERY_MS })
   return () =>
     app.evaluate(() => {
       const main = globalThis as unknown as ReleaseMain
@@ -450,7 +469,8 @@ test('renderer frames while a Session streams on the heavy-user fixture: p95, p9
   const shipped = shippedTicket(user)
   const scripts = join(root, 'agent-scripts')
   mkdirSync(scripts)
-  writeFileSync(join(scripts, `${SCRIPT}.jsonl`), streamingScript(STREAM_DELTAS, RELEASE))
+  // The first message plays the streaming turn, the next one the live turn of part e.
+  writeFileSync(join(scripts, `${SCRIPT}.jsonl`), streamingScript(STREAM_DELTAS, RELEASE) + liveTurnScript(STREAM_DELTAS, LIVE_RELEASE))
 
   const launched = await launchApp({ env: { WORFY_DATA_DIR: user.dataDir, WORFY_CLAUDE_HOME: user.claudeHome, WORFY_AGENT_SCRIPTS: scripts, WORFY_AGENT_SCRIPT: SCRIPT } })
   let writer: Streaming | undefined
@@ -493,14 +513,14 @@ test('renderer frames while a Session streams on the heavy-user fixture: p95, p9
     // On a retry each part also records a Chromium trace (frame-budget.ts, traceIn), kept in the test's output.
     const tracing = profilesAttempt(test.info().retry)
     const traces: TraceTaken[] = []
-    /** One part of the streaming run: the releases go on while `during` runs and stop after it, out of the measure. */
-    const measurePart = async (name: string, during: () => Promise<void>): Promise<void> => {
+    /** One part of the streaming run: the releases of `release` go on while `during` runs and stop after it, out of the measure. */
+    const measurePart = async (name: string, during: () => Promise<void>, release = RELEASE): Promise<void> => {
       // Only a retry traces too, with the same gate as the profile: the first attempt keeps the timing it is judged by.
       const stopTrace = tracing ? await traceApp(app, cdp, name, test.info().outputPath(`trace-${name}.json`)) : null
       let part: Awaited<ReturnType<typeof recordFrames>>
       try {
         part = await recordFrames(cdp, async () => {
-          stopReleases = await releaseDeltas(app)
+          stopReleases = await releaseDeltas(app, release)
           await during()
         })
         await stopReleases?.()
@@ -634,6 +654,91 @@ test('renderer frames while a Session streams on the heavy-user fixture: p95, p9
     expect(await library.locator('[data-frames-kept]').count(), 'the first tile keeps its picture over a short scroll back').toBe(1)
     expect(after, 'pictures mounted after a short scroll back').toBeGreaterThanOrEqual(before)
     expect(after, 'the tiles far from the view hold no picture').toBeLessThan(await tiles.count())
+
+    // worfy-agent-turn ticket 11. The Orchestrator's first turn has ended: its deltas are counted now, the stream's watch
+    // starts over for its next turn.
+    const deltas = await window.evaluate(() => {
+      const stream = (globalThis as unknown as StreamPage).__worfyStream!
+      const counted = stream.deltas
+      stream.deltas = 0
+      stream.done = false
+      return counted
+    })
+    // A second Session of the Workflow Project, running: one turn of 5638 calls that ended a minute ago.
+    const big = writeBigTurn(user.claudeHome, { sessionId: BIG_SESSION, projectRoot: user.workflow.root, end: Date.now() - 60_000 })
+    const bigClaude = spawn('sleep', ['600'], { stdio: 'ignore' })
+    processes.push(bigClaude)
+    writeFileSync(
+      join(user.claudeHome, 'sessions', `${bigClaude.pid}.json`),
+      JSON.stringify({ pid: bigClaude.pid, sessionId: BIG_SESSION, cwd: user.workflow.root, kind: 'interactive', entrypoint: 'cli', status: 'busy', version: '2.1.332', name: 'big turn' }),
+    )
+    console.info(`[frames] big turn: ${big.calls} calls, ${big.ownCalls} of the Session, ${big.agentIds.length} Subagents, ${(big.subagentBytes / 1024 / 1024).toFixed(1)} MB of Subagent files`)
+
+    // e. The Orchestrator's next turn in its Session view's Sequence, live: five background Subagents at work.
+    await showView(window, 'Session')
+    const liveView = window.locator('.w-shell__view[data-view="session"]').getByTestId('session-view')
+    await expect(liveView).toBeVisible()
+    await liveView.getByTestId('session-mode').getByRole('button', { name: 'Sequence' }).click()
+    const liveSequence = liveView.getByTestId('sequence-view')
+    await expect(liveSequence).toBeVisible()
+    await invokeIn(window, 'agent.send', { sessionId: orchestrator, text: 'stream the live turn' }).then((sent) => expect(sent.ok, `the second message: ${sent.error ?? ''}`).toBe(true))
+    await expect(liveSequence.locator('[data-testid="sequence-lane"][data-lane^="sub:"]')).toHaveCount(FRAMES_LIVE_SUBAGENTS.length, { timeout: ms(30_000) })
+    await expect.poll(() => liveSequence.getByTestId('sequence-status-row').count(), { timeout: ms(30_000), message: 'a status line for each Subagent at work' }).toBeGreaterThanOrEqual(FRAMES_LIVE_SUBAGENTS.length)
+    const liveRows = liveSequence.locator('[data-testid^="sequence-row-"]')
+    const rowsBefore = await liveRows.count()
+    await measurePart('live-turn', () => delay(PART_MS), LIVE_RELEASE)
+    // The live turn grew while it was measured: its Subagents' steps came as rows.
+    expect(await liveRows.count(), 'the rows of the live turn').toBeGreaterThan(rowsBefore)
+
+    // f. The Day of Work track, live, while the Sessions run, until the Orchestrator's live turn ends.
+    await viewButton(window, 'history').click()
+    await window.getByRole('button', { name: 'Work track' }).click()
+    await window.locator('[role="group"][aria-label="Period"]').getByRole('button', { name: 'Day' }).click()
+    await expect(window.getByTestId('work-track-now')).toBeVisible({ timeout: ms(30_000) })
+    await expect(window.locator('[data-testid="work-track-lane"][data-lane-title="Orchestrator"]')).toBeVisible({ timeout: ms(30_000) })
+    console.info(`[frames] work track: ${await window.getByTestId('work-track-lane').count()} lanes, ${await window.getByTestId('work-track-span').count()} spans on today's Day`)
+    await measurePart(
+      'work-track',
+      async () => {
+        await waitInWindow(cdp.inWindow, 'globalThis.__worfyStream?.done === true', { pollMs: 100, timeoutMs: ms(120_000) })
+      },
+      LIVE_RELEASE,
+    )
+    const liveDeltas = await window.evaluate(() => (globalThis as unknown as StreamPage).__worfyStream?.deltas ?? 0)
+
+    // g. The big Session's view: its Sequence opened inside the measure — the worker reads the turn, the window draws
+    // its 5638 calls — then wheeled to the end and back.
+    await showView(window, 'Canvas')
+    await window.keyboard.press('ControlOrMeta+k')
+    await window.getByTestId('palette-input').fill(BIG_SESSION)
+    await window.locator(`[data-testid="palette-option"][data-command="node:session:${BIG_SESSION}"]`).click()
+    const bigNode = window.locator(`[data-testid="session-node"][data-session-id="${BIG_SESSION}"]`)
+    await expect(bigNode).toBeVisible({ timeout: ms(30_000) })
+    await bigNode.getByTestId('session-node-title').dblclick()
+    const bigView = window.locator('.w-shell__view[data-view="session"]').getByTestId('session-view')
+    await expect(bigView).toHaveAttribute('data-session-id', BIG_SESSION)
+    await expect(bigView.getByTestId('session-mode')).toBeVisible({ timeout: ms(30_000) })
+    let bigWheeled = { down: 0, up: 0 }
+    const openSequence = `document.querySelector('.w-shell__view[data-view="session"] [data-testid="session-mode-sequence"]').click()`
+    const firstRow = `document.querySelector(${JSON.stringify(`${SEQUENCE_SCROLL} [data-testid^="sequence-row-"]`)}) !== null`
+    await measurePart(
+      'sequence',
+      async () => {
+        await cdp.inWindow(openSequence)
+        await waitInWindow(cdp.inWindow, firstRow, { pollMs: 50, timeoutMs: ms(60_000) })
+        bigWheeled = await wheelToEnds(cdp.send, SEQUENCE_SCROLL, { stepPx: SEQUENCE_WHEEL_STEP_PX, everyMs: WHEEL_EVERY_MS, maxSteps: SEQUENCE_MAX_STEPS })
+      },
+      LIVE_RELEASE,
+    )
+    console.info(`[frames] sequence: wheeled ${bigWheeled.down} steps down and ${bigWheeled.up} up, ${SEQUENCE_WHEEL_STEP_PX} px every ${WHEEL_EVERY_MS} ms`)
+    // The whole turn is in the view: its 60 Subagents' lanes, a row for each of its calls, and its last call at the end.
+    const bigSequence = bigView.getByTestId('sequence-view')
+    await expect(bigSequence.getByTestId('sequence-picker-label')).toHaveText(/^Prompt 1 of 1 · \d+ turns$/u)
+    await expect(bigSequence.locator('[data-testid="sequence-lane"][data-lane^="sub:"]')).toHaveCount(BIG_TURN.subagents)
+    expect(await cdp.inWindow<number>(`document.querySelector(${JSON.stringify(SEQUENCE_SCROLL)}).scrollHeight`), 'the height of the turn').toBeGreaterThan(BIG_TURN.calls * 20)
+    await cdp.inWindow(`(() => { const list = document.querySelector(${JSON.stringify(SEQUENCE_SCROLL)}); list.scrollTop = list.scrollHeight })()`)
+    await expect(bigSequence.getByTestId(`sequence-row-${big.lastCallId}`)).toBeAttached({ timeout: ms(10_000) })
+
     // The budget judges every part but the report-only ones (REPORT_ONLY_PARTS: `library`, by the owner's decision of
     // 2026-12-06, variant a; `ticket`, by the owner's decision of 2026-12-08: single no-script stalls of the CI Mac runner,
     // worfy-polish ticket 214). Both come back to the judge with worfy-polish ticket 230; their lines above still print.
@@ -644,10 +749,10 @@ test('renderer frames while a Session streams on the heavy-user fixture: p95, p9
     const written = await writer.stop()
     writer = undefined
 
-    const deltas = await window.evaluate(() => (globalThis as unknown as StreamPage).__worfyStream?.deltas ?? 0)
-    console.info(`[frames] streamed ${deltas} deltas of the Orchestrator; the fixture's writer appended ${written.records} records`)
+    console.info(`[frames] streamed ${deltas} deltas of the Orchestrator's first turn and ${liveDeltas} of its live turn; the fixture's writer appended ${written.records} records`)
     // The text deltas of a turn may reach the renderer merged; at least one in ten must have come on its own.
     expect(deltas, 'text deltas the renderer received while it streamed').toBeGreaterThanOrEqual(STREAM_DELTAS / 10)
+    expect(liveDeltas, 'text deltas of the live turn the renderer received').toBeGreaterThanOrEqual(STREAM_DELTAS / 10)
 
     const stats = frameStats(intervals)
     console.info(frameLine(FRAMES_SCENARIO, stats, durationMs))
