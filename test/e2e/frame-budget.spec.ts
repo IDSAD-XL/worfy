@@ -699,7 +699,11 @@ test('renderer frames while a Session streams on the heavy-user fixture: p95, p9
     await window.getByRole('button', { name: 'Work track' }).click()
     await window.locator('[role="group"][aria-label="Period"]').getByRole('button', { name: 'Day' }).click()
     await expect(window.getByTestId('work-track-now')).toBeVisible({ timeout: ms(30_000) })
-    await expect(window.locator('[data-testid="work-track-lane"][data-lane-title="Orchestrator"]')).toBeVisible({ timeout: ms(30_000) })
+    // A Session's lane comes of its transcript's turns, or of a wait or an error in worfy's journal of its states
+    // (src/shared/work-track/lanes.ts, lanesBySession). The Orchestrator on the fake agent writes no transcript and here
+    // neither waits nor fails, so it has no lane; the heavy Session's work is of the fixture's day, not today. Today's
+    // Session lane is the big turn's, which ended a minute ago: its lane id is the Session's id, whatever it is named.
+    await expect(window.locator(`[data-testid="work-track-lane"][data-lane-id="session:${BIG_SESSION}"]`)).toBeVisible({ timeout: ms(30_000) })
     console.info(`[frames] work track: ${await window.getByTestId('work-track-lane').count()} lanes, ${await window.getByTestId('work-track-span').count()} spans on today's Day`)
     await measurePart(
       'work-track',
