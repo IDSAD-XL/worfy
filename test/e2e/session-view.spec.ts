@@ -715,6 +715,77 @@ test('a long turn with a foreground and a background Subagent: the lines change,
   }
 })
 
+// worfy-agent-turn ticket 06: the live turn in the Sequence view, on the fake agent (test/fixtures/agent-scripts/
+// sequence-live.jsonl). The turn starts a background Subagent (Explore, «Map the parser»), whose step comes live; then
+// three calls of one answer run together, the third waits for permission, and their answers come out of order; the
+// turn of Claude Code ends while Explore still works, its steps still come, and its report starts the next section.
+// The script holds at each `sequence` release, so every state of the turn is seen. The fake agent writes no transcript:
+// all of the turn comes from the stream.
+test('Session view → Sequence: a live turn grows with a background Subagent, calls that run together and a wait for permission (worfy-agent-turn ticket 06)', async () => {
+  const launched = await launchApp({ env: { WORFY_DATA_DIR: dataDir, WORFY_CLAUDE_HOME: claudeHome, WORFY_AGENT_SCRIPT: 'sequence-live' } })
+  try {
+    const { app, window } = launched
+    const release = () => app.evaluate(() => (globalThis as unknown as { worfyFakeRelease: (name: string) => void }).worfyFakeRelease('sequence'))
+    const node = window.getByTestId('orchestrator-node')
+    await expect(node.getByTestId('orchestrator-state')).toHaveText('idle')
+    await node.locator('.w-orchestrator__header').dblclick()
+    const view = window.locator('.w-shell__view[data-view="session"]').getByTestId('session-view')
+    await expect(view.getByTestId('session-state')).toHaveText('idle')
+    const mode = (name: 'Transcript' | 'Sequence') => view.getByTestId('session-mode').getByRole('button', { name }).click()
+    const field = view.getByRole('textbox', { name: 'Message Orchestrator' })
+    await field.fill('map the parser, lint and push')
+    await field.press('Enter')
+    await mode('Sequence')
+    const sequence = view.getByTestId('sequence-view')
+    const row = (id: string): Locator => sequence.getByTestId(`sequence-row-${id}`)
+    const statusRow = (who: string): Locator => sequence.getByTestId('sequence-status-row').filter({ has: window.locator('.w-seq__status-who', { hasText: who }) })
+
+    // The Agent call goes to the Subagent's lane; the Subagent's first step comes live and runs.
+    await expect(row('toolu_sl_agent')).toHaveAttribute('data-to', /^sub:/u)
+    await expect(row('toolu_sl_sub_read')).toHaveAttribute('data-by', /^sub:/u)
+    await expect(row('toolu_sl_sub_read').getByTestId('sequence-answer')).toHaveText('running')
+    await expect(statusRow('Explore').getByTestId('sequence-status-line-text')).toHaveText('Reading parse.ts')
+
+    // Three calls of one answer run together; the third waits for permission, and the wait grows.
+    await release()
+    await expect(sequence.getByTestId('sequence-frame')).toHaveText('parallel ×3')
+    await expect(view.getByTestId('session-state')).toHaveText('needs permission')
+    const wait = sequence.getByTestId('sequence-wait')
+    await expect(wait).toContainText(/waiting for you · \d+ s/u)
+    await view.getByTestId('sequence-view').screenshot({ path: test.info().outputPath('06-sequence-live-wait.png') })
+    await mode('Transcript')
+    await view.getByTestId('permission-card').getByTestId('permission-allow').click()
+    await mode('Sequence')
+    // Answered: the wait has its length, the calls their answers, out of order — on the call's row, or on a row of its
+    // own when it took 10 s or more (a slow machine).
+    const answered = (id: string): Locator => row(id).getByTestId('sequence-answer').or(sequence.getByTestId(`sequence-reply-${id}`))
+    await expect(wait).toContainText(/waiting for you · (\d+\.\d s|\d+ m \d+ s)/u)
+    for (const id of ['toolu_sl_lint', 'toolu_sl_grep', 'toolu_sl_push']) {
+      await expect(row(id)).toHaveAttribute('data-frame', 'parallel')
+      await expect(answered(id)).toContainText('✓')
+    }
+    // Claude Code's turn ended; Explore still works: its line alone stands at the end.
+    await expect(sequence.getByTestId('sequence-status-row')).toHaveCount(1)
+    await expect(statusRow('Explore').getByTestId('sequence-status-line-text')).toHaveText('Reading parse.ts')
+
+    // Its steps still come after the turn's `result`.
+    await release()
+    await expect(row('toolu_sl_sub_grep')).toHaveAttribute('data-by', /^sub:/u)
+    await expect(answered('toolu_sl_sub_read')).toContainText('✓')
+
+    // Its report starts the next section of the turn; nothing runs any more, and its steps stay in the view.
+    await release()
+    await expect(sequence.getByTestId('sequence-section')).toHaveCount(2)
+    await expect(sequence.getByTestId('sequence-section').nth(1)).toContainText('Turn 2 · report from Explore')
+    await expect(sequence.getByTestId('sequence-picker-label')).toHaveText('Prompt 1 of 1 · 2 turns')
+    await expect(sequence.getByTestId('sequence-status')).toHaveCount(0)
+    await expect(row('toolu_sl_sub_grep')).toHaveCount(1)
+    await view.getByTestId('sequence-view').screenshot({ path: test.info().outputPath('06-sequence-live-report.png') })
+  } finally {
+    await launched.close()
+  }
+})
+
 /** Screenshots of the window in both themes, in the test's output folder. */
 async function shots(window: Page, name: string): Promise<void> {
   for (const scheme of ['light', 'dark'] as const) {

@@ -428,6 +428,73 @@ describe('the steps of Subagents', () => {
     expect(logOf(A)?.steps?.toolu_outer).toEqual([step('s-1', 'toolu_outer'), nested, answer('s-1', 'toolu_outer'), answer('toolu_inner', 'toolu_outer')])
   })
 
+  // worfy-agent-turn ticket 06: while a Sequence view of the Session is open, the steps of the running turn are all kept.
+  it('held by a Sequence view, each Subagent keeps every step and a finished one keeps its list; let go, the latest KEEP_SUBAGENT_EVENTS are left and the finished one\'s list goes', async () => {
+    const { store, accept, logOf } = await open()
+    const release = store.holdSubagentSteps(A)
+    const each = 3 * store.KEEP_SUBAGENT_EVENTS
+    for (let index = 0; index < each; index += 1) accept(A, step(`a-${String(index)}`, 'toolu_a'))
+    accept(A, step('b-1', 'toolu_b'))
+    expect(logOf(A)?.steps?.toolu_a).toHaveLength(each)
+    accept(A, { type: 'subagent', phase: 'finished', taskId: 'task-b', toolUseId: 'toolu_b', description: null, subagentType: null, status: 'completed', summary: null, at: 1 })
+    expect(Object.keys(logOf(A)?.steps ?? {})).toEqual(['toolu_a', 'toolu_b'])
+    // Another Session's lists are as before: only the held one keeps more.
+    for (let index = 0; index < each; index += 1) accept(B, step(`c-${String(index)}`, 'toolu_c'))
+    expect(logOf(B)?.steps?.toolu_c).toHaveLength(store.KEEP_SUBAGENT_EVENTS)
+    act(() => release())
+    expect(Object.keys(logOf(A)?.steps ?? {})).toEqual(['toolu_a'])
+    expect(logOf(A)?.steps?.toolu_a).toHaveLength(store.KEEP_SUBAGENT_EVENTS)
+    expect(logOf(A)?.steps?.toolu_a?.[0]).toEqual(step(`a-${String(each - store.KEEP_SUBAGENT_EVENTS)}`, 'toolu_a'))
+    // Released, a finished Subagent's list goes at once again.
+    accept(A, { type: 'subagent', phase: 'finished', taskId: 'task-a', toolUseId: 'toolu_a', description: null, subagentType: null, status: 'completed', summary: null, at: 1 })
+    expect(Object.keys(logOf(A)?.steps ?? {})).toEqual([])
+  })
+
+  it('held, they are bounded all the same: past KEEP_TURN_STEPS in all, the oldest steps of the Subagent that stepped longest ago go first', async () => {
+    const { store, accept, logOf } = await open()
+    store.holdSubagentSteps(A)
+    const lists = store.KEEP_SUBAGENT_LISTS + 5
+    const each = Math.ceil(store.KEEP_TURN_STEPS / lists) + 10
+    for (let agent = 0; agent < lists; agent += 1) for (let index = 0; index < each; index += 1) accept(A, step(`s-${String(agent)}-${String(index)}`, `agent-${String(agent)}`))
+    const steps = logOf(A)?.steps ?? {}
+    // More Subagents than a released log keeps: held, none of them is dropped while there is room.
+    expect(lists * each).toBeGreaterThan(store.KEEP_TURN_STEPS)
+    expect(Object.values(steps).reduce((sum, list) => sum + list.length, 0)).toBe(store.KEEP_TURN_STEPS)
+    expect(steps[`agent-${String(lists - 1)}`]).toHaveLength(each)
+    expect(steps['agent-0']?.length ?? 0).toBeLessThan(each)
+  })
+
+  it('two holds keep them until both let go; a closed Session\'s lists wait for the last of them', async () => {
+    const { store, accept, logOf } = await open()
+    const first = store.holdSubagentSteps(A)
+    const second = store.holdSubagentSteps(A)
+    accept(A, step('s-1', 'toolu_a'))
+    accept(A, { type: 'state', state: 'closed', error: null, at: 1 })
+    expect(Object.keys(logOf(A)?.steps ?? {})).toEqual(['toolu_a'])
+    act(() => first())
+    expect(Object.keys(logOf(A)?.steps ?? {})).toEqual(['toolu_a'])
+    act(() => second())
+    expect(Object.keys(logOf(A)?.steps ?? {})).toEqual([])
+    // Letting go twice changes nothing more; a Session with no log is held and let go with no log made for it.
+    act(() => second())
+    act(() => store.holdSubagentSteps('no-such-session')())
+    expect(logOf('no-such-session')).toBeUndefined()
+  })
+
+  it('held, the lists of Subagents their tree says ended stay, are named as ended, and go once the view lets go', async () => {
+    const { store, accept, logOf } = await open()
+    const release = store.holdSubagentSteps(A)
+    accept(A, step('s-1', 'thr-done'), step('s-2', 'thr-running'))
+    // A Codex Session sends no end of its Subagents: only their tree tells.
+    act(() => store.dropSubagentSteps(A, ['thr-done']))
+    expect(Object.keys(logOf(A)?.steps ?? {})).toEqual(['thr-done', 'thr-running'])
+    expect([...store.stepsEndedWhileHeld(A)]).toEqual(['thr-done'])
+    expect([...store.stepsEndedWhileHeld(B)]).toEqual([])
+    act(() => release())
+    expect(Object.keys(logOf(A)?.steps ?? {})).toEqual(['thr-running'])
+    expect([...store.stepsEndedWhileHeld(A)]).toEqual([])
+  })
+
   it('a renamed Session keeps the steps of both its logs', async () => {
     const { store, accept, logOf } = await open()
     accept('pending-1', prompt('go'), step('s-1', 'toolu_a'))

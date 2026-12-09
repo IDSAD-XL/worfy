@@ -36,16 +36,20 @@ export interface TimedTurn extends Span {
   waits: readonly { start: number; end: number | null }[]
 }
 
-/** The ms of the call's interval spent waiting for the person, by the waits that name it. */
-export function waitedIn(call: Span & { id: string }, waits: readonly { start: number; end: number | null; toolUseId: string | null }[]): number {
+/**
+ * The ms of the call's interval spent waiting for the person, by the waits that name it. What has no end yet — the call
+ * running, a wait unanswered — ends at `now` (worfy-agent-turn ticket 06: the live turn); without it, a wait with no
+ * end in a call with none counts nothing yet.
+ */
+export function waitedIn(call: Span & { id: string }, waits: readonly { start: number; end: number | null; toolUseId: string | null }[], now?: number): number {
   if (call.start === null) return 0
-  const end = call.end ?? Infinity
+  const end = call.end ?? now ?? null
   let waited = 0
   for (const wait of waits) {
     if (wait.toolUseId !== call.id) continue
     const from = Math.max(wait.start, call.start)
-    const to = Math.min(wait.end ?? end, end)
-    if (to > from) waited += to - from
+    const to = wait.end === null ? end : end === null ? wait.end : Math.min(wait.end, end)
+    if (to !== null && to > from) waited += to - from
   }
   return waited
 }
