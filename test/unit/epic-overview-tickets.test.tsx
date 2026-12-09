@@ -76,7 +76,7 @@ function readOf(tickets: OverviewTicketFacts[] = [facts(1, 'done', { prs: [{ rep
     spec,
     ticketFiles,
   })
-  return { overview, spec, materials: [] }
+  return { overview, spec, specFile: null, materials: [], edits: [] }
 }
 
 // ── the fake preload ──────────────────────────────────────────────────────────
