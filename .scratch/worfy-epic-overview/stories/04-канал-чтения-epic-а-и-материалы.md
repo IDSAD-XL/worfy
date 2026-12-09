@@ -169,3 +169,19 @@ Code: `src/main/ipc/epic.ts:325-337` · key lines: 326, 327, 332
 3. Что сделает канал с файлом папки Epic-а, который — symlink на файл вне Project-а, в Silent mode?
    - Ответ: покажет его материалом «not found»: `resolveProjectFile` отказывает, и файл не читается.
    - Строки: `src/main/ipc/epic.ts:181`
+
+## 8. Что нашёл review и что осталось
+
+> VERIFIED
+>
+> CI fix (head fc855f751, test-only, checked by the orchestrator on the delta since df174b74c — one file, test/contract/epic-read.test.ts, 6+/3-): run 48178536682 was red on two tests of the PR's own test file, both deterministic: (1) two `waitFor` limits written as bare numbers (test/contract/test-timeout-scale.test.ts:91) now go through `ms()` of test/time-scale.ts, unchanged in value; (2) on Windows the Full-mode test compared the main commit's text with the CRLF working-tree fixture (epic-read.test.ts:188); it now expects the blob of the commit (`git cat-file blob <main>:<spec>`). No source change. The round 2 verdict (2811-r2) stands for the code.
+> Implementer's runs: test-timeout-scale, epic-read and epic-materials by name (40 tests) exit 0; pnpm typecheck 0; pnpm lint 0; story-check on the new head 0.
+>
+> Review depth: medium — the ticket's review depth; CI fix checked by the orchestrator on the delta
+> Review tokens: not measured
+
+Code: `test/contract/test-timeout-scale.test.ts:91-91` · key lines: 91
+
+```ts
+  it('no file under test/ and no configuration of the run writes a limit as a bare number', () => {
+```
