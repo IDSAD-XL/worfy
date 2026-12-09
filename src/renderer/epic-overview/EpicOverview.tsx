@@ -76,10 +76,13 @@ function ProgressBar({ done, total }: { done: number; total: number }) {
 function Header({ overview, onBack, headingRef }: { overview: Overview; onBack: () => void; headingRef?: Ref<HTMLHeadingElement> | undefined }) {
   const { header } = overview
   const accepted = header.acceptedLine ?? (overview.spec === null ? 'No spec.md' : 'Spec not accepted yet')
+  // The title follows the same source as the model's `sourceLine`: a main branch that did not resolve is the Project folder.
   const sourceTitle =
     header.source.mode === 'silent'
       ? 'Read from the Workflow folder on disk (Silent mode): no GitHub call, no model'
-      : 'Read from one commit of the main branch (ADR-0107): no GitHub call, no model'
+      : header.source.sha === null
+        ? 'Read from the Project folder on disk: the main branch did not resolve; no GitHub call, no model'
+        : 'Read from one commit of the main branch (ADR-0107): no GitHub call, no model'
   return (
     <header className="w-eo__header" data-testid="epic-overview-header">
       <div className="w-eo__top">

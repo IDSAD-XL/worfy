@@ -61,6 +61,11 @@ function makeProject(): { dataDir: string; claudeHome: string } {
   git(repo, 'init', '-q')
   git(repo, 'add', '.')
   git(repo, 'commit', '-q', '-m', 'init')
+  // Full mode reads origin/main: a local bare origin, so the overview is read from a commit of main, not the folder.
+  const origin = join(scratch, 'origin.git')
+  git(scratch, 'clone', '-q', '--bare', repo, origin)
+  git(repo, 'remote', 'add', 'origin', origin)
+  git(repo, 'fetch', '-q', 'origin')
   mkdirSync(join(dataDir, PROJECT_ID), { recursive: true })
   writeFileSync(join(dataDir, 'projects.json'), JSON.stringify({ projects: [{ id: PROJECT_ID, name: 'ovw', path: repo }], activeId: PROJECT_ID }))
   writeFileSync(join(dataDir, PROJECT_ID, 'layout.json'), JSON.stringify({ nodes: [], viewport: { x: 40, y: 60, zoom: 1 } }))

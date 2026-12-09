@@ -103,7 +103,7 @@ Source: [spec.md](../spec.md), «Ticket-ы», 5; «Решение», 1–3; ре
   «Open epic overview», строка на каждый Epic, закрытые тоже; оттуда Esc ведёт на Canvas.
 - Esc и «Back» возвращают туда, откуда открыли; фокус после открытия — на заголовке вида.
 
-Test-ы: `test/unit/epic-overview-view.test.tsx` (23); `test/unit/view-registry.test.tsx` — десятый вид в реестре.
+Test-ы: `test/unit/epic-overview-view.test.tsx` (26); `test/unit/view-registry.test.tsx` — десятый вид в реестре.
 e2e `test/e2e/epic-overview.spec.ts` написан, локально не запускался; строка в `scripts/e2e-specs.table.json` для
 `src/renderer/epic-overview/**`. Mutant-ы, каждый красный: двойной щелчок по кнопке шапки тоже открывает обзор (1 test),
 ссылка «not found» остаётся ссылкой (1), Esc всегда ведёт на Canvas (1).
@@ -113,6 +113,11 @@ e2e `test/e2e/epic-overview.spec.ts` написан, локально не за�
 папки Epic-а. Новые test-ы: смена Project-а при открытом обзоре ведёт на Canvas и зовёт `epic.unwatch` старого Epic-а;
 старый ответ `epic.read`, пришедший после нового, не перетирает его. Mutant-ы, каждый красный: смена Project-а не уводит
 с обзора (1), без проверки `ask !== asked` (1); test ссылки был красным на старом сравнении по спискам (2).
+
+CI PR #2817 (e2e на macOS и Windows): у fixture-а e2e не было `origin/main`, канал верно читал папку Project-а
+(«read from the Project folder»), а title строки источника всё равно говорил о коммите main. Исправлено с двух сторон:
+title следует тому же источнику, что и строка (коммит main, папка Project-а, Workflow folder — test на каждый, красный
+до исправления для папки Project-а); fixture получил локальный bare origin, и обзор в e2e читается с коммита main.
 
 Вне раздела «Где в коде»: `src/renderer/shell/Toolbar.tsx` (тип `ShellView`), `test/unit/view-registry.test.tsx`
 (список видов), `src/renderer/epic-overview/spec-text.ts` (помощники вынесены: правило fast refresh), feature pages

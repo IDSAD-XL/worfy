@@ -189,6 +189,17 @@ describe('the header', () => {
     expect(within(header()).getByTestId('epic-overview-source').textContent).toBe('Workflow folder')
   })
 
+  it.each([
+    ['a commit of main', { mode: 'full', sha: 'abc1234def5678' }, 'read from main · abc1234', 'Read from one commit of the main branch (ADR-0107): no GitHub call, no model'],
+    ['the Project folder', { mode: 'full', sha: null }, 'read from the Project folder', 'Read from the Project folder on disk: the main branch did not resolve; no GitHub call, no model'],
+    ['the Workflow folder', { mode: 'silent' }, 'Workflow folder', 'Read from the Workflow folder on disk (Silent mode): no GitHub call, no model'],
+  ] as const)('the source line and its title agree when the Epic is read from %s', (_, source, label, title) => {
+    view(readOf({ source }))
+    const line = within(header()).getByTestId('epic-overview-source')
+    expect(line.textContent).toBe(label)
+    expect(line.getAttribute('title')).toBe(title)
+  })
+
   it('names what is missing: a spec not accepted yet, an Epic without spec.md and without Tickets', () => {
     view(readOf({ accepted: null }))
     expect(within(header()).getByTestId('epic-overview-accepted').textContent).toBe('Spec not accepted yet')

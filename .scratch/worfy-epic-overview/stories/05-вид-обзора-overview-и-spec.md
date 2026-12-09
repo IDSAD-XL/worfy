@@ -33,7 +33,7 @@ export function openEpicOverview(projectId: string, epic: string, from: OpenedFr
 
 ## 3. Только канал Ticket-а 04: читать, следить, перестать следить
 
-Code: `src/renderer/epic-overview/EpicOverview.tsx:429-454` · key lines: 435, 440, 444, 450
+Code: `src/renderer/epic-overview/EpicOverview.tsx:432-457` · key lines: 438, 443, 447, 453
 
 ```ts
   useEffect(() => {
@@ -160,7 +160,7 @@ Code: `src/renderer/canvas/nodes/EpicFrameNode.tsx:93-96` · key lines: 94, 95
 
 ## 8. Как проверено
 
-- `node scripts/vitest-electron.mjs test/unit/epic-overview-view.test.tsx` — exit 0, 23 test-а.
+- `node scripts/vitest-electron.mjs test/unit/epic-overview-view.test.tsx` — exit 0, 26 test-ов.
 - Все test-ы модулей, которые импортируют тронутые файлы (84 файла в раунде 1; 9 файлов, 351 test, в раунде 2), — exit 0.
 - `pnpm typecheck` — exit 0; `pnpm lint` — exit 0.
 - Mutant-ы, красные: двойной щелчок по кнопке шапки открывает обзор — 1 test; ссылка «not found» остаётся ссылкой —
@@ -178,4 +178,4 @@ Code: `src/renderer/canvas/nodes/EpicFrameNode.tsx:93-96` · key lines: 94, 95
    - Строки: `src/renderer/epic-overview/spec-text.ts:107`, `src/renderer/markdown/Markdown.tsx:145`
 3. Что произойдёт с watch main-а, когда человек уйдёт с обзора?
    - Ответ: эффект снимет подписку на `epic.changed` и вызовет `epic.unwatch`.
-   - Строки: `src/renderer/epic-overview/EpicOverview.tsx:450`
+   - Строки: `src/renderer/epic-overview/EpicOverview.tsx:453`
