@@ -79,6 +79,7 @@ import type { AutopilotState } from '../../src/shared/ipc/autopilot'
 import type { OrchestratorView } from '../../src/shared/ipc/orchestrator'
 import { DEFAULT_ACTION_TEMPLATES } from '../../src/shared/projects/action-templates'
 import { CLAUDE_CAPABILITIES, type Capabilities } from '../../src/shared/vendors/capabilities'
+import type { SessionAccount } from '../../src/shared/vendors/account'
 import type { VendorId } from '../../src/shared/vendors/vendor'
 import type { MaskingSettings } from '../../src/shared/masking/engine'
 import { MaskingStore } from '../../src/main/masking/store'
@@ -190,6 +191,8 @@ export interface FaultRunOptions {
    * Project, the tables in a Masking store of the test (`maskingStore`). Absent: the Sessions mask nothing.
    */
   masking?: MaskingSettings
+  /** The Vendor account the Orchestrators give the Project's Sessions (worfy-accounts ticket 06); absent: none recorded. */
+  account?: SessionAccount
   /** The Project's "Run wave" template, given the Project's root; the default template when absent. */
   runWave?: (repo: string) => string
 }
@@ -546,6 +549,7 @@ export function faultRun(options: FaultRunOptions = {}) {
     projectPath: () => repo,
     registry,
     vendor: () => vendor,
+    ...(options.account === undefined ? {} : { account: () => options.account as SessionAccount }),
     // Claude Code: the app's store; Codex: Auto, as a person picks it there (codex-orchestrator.test.ts).
     settings:
       vendor === 'codex'

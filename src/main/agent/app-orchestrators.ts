@@ -53,7 +53,7 @@ import { vendorDriver } from '../vendors/registry'
 import { sharedNodeSessions } from './app-node-sessions'
 import { sharedRegistry, tellLiveSessions } from './app-registry'
 import { claudeTranscript, Continuity, parentState, processListing, type ContinuityOutcome, type RestartCheckDeps, type RunClaim, type RunProgram } from './continuity'
-import { appProjectLimits } from './project-limits'
+import { appProjectLimits, appSessionAccount } from './project-limits'
 import { refreshAppUsage } from './limits-usage'
 import { Orchestrators } from './orchestrator'
 import { clockText, OrchestratorContinue } from './orchestrator-continue'
@@ -138,6 +138,8 @@ export function sharedOrchestrators(): Orchestrators {
       // late write does not create its data folder again.
       settings: new SessionSettingsStore((projectId) => projectStore().dataDir(projectStore().get(projectId).id)),
       vendor: (projectId) => readProjectSettings(projectStore().dataDir(projectStore().get(projectId).id)).defaultVendor,
+      // The Project's Vendor account, recorded by its Sessions (worfy-accounts ticket 06).
+      account: appSessionAccount,
       transcript: (projectRoot, sdkSessionId, vendor) => transcripts[vendor](projectRoot, sdkSessionId),
       capabilities: (vendor) => vendorDriver(vendor).capabilities(),
       harnessHooks: (vendor) => vendorDriver(vendor).harnessHooks,

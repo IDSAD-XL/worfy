@@ -14,6 +14,7 @@ import { LIVE_SESSIONS_FILE, LIVE_SESSIONS_VERSION, parseLiveSessions, type Live
 import type { OrchestratorView } from '../../src/shared/ipc/orchestrator'
 import type { SessionNodeView } from '../../src/shared/ipc/sessions'
 import { markRunSession, unmarkRunSession } from '../../src/main/schedules/run-sessions'
+import type { SessionAccount } from '../../src/shared/vendors/account'
 import { removeTestTree } from '../remove'
 
 const RUN = '2026-11-18T01-02-03-004Z-abc123'
@@ -77,7 +78,7 @@ describe('parseLiveSessions', () => {
 class FakeRegistry {
   readonly sinks = new Set<EventSink>()
   readonly inputs = new Set<InputListener>()
-  readonly sessions = new Map<string, { sdkId: string | null; unattended: boolean }>()
+  readonly sessions = new Map<string, { sdkId: string | null; unattended: boolean; account?: SessionAccount }>()
 
   emit(sessionId: string, event: AgentEvent): void {
     for (const sink of this.sinks) sink(sessionId, event)
@@ -483,5 +484,37 @@ describe('LiveSessions', () => {
     registry.state('s1', 'closed')
     await live.settled()
     expect(recordsOf()).toEqual([])
+  })
+})
+
+// worfy-accounts ticket 06 (ADR-0125): the record names the Vendor account of the Session beside its Vendor, as the live
+// Session runs under it; a Session that records none (an app of before the ticket) gets none, and such a file still reads.
+describe('the Vendor account of a record', () => {
+  const WORK = { account: 'work-0123456789', signInFingerprint: `sha256:${'a'.repeat(64)}` }
+
+  it('a Session under account Work is recorded with its account and fingerprint; one under the first account, without a fingerprint while it has none', async () => {
+    const { registry, live } = watcher()
+    registry.sessions.set('s1', { sdkId: 'sdk-1', unattended: false, account: WORK })
+    registry.sessions.set('o1', { sdkId: 'sdk-o', unattended: false, account: { account: 'claude-first', signInFingerprint: null } })
+    live.node(nodeView('s1'))
+    live.orchestrator(orchestratorView('o1'))
+    registry.state('s1', 'busy')
+    registry.state('o1', 'busy')
+    await live.settled()
+    expect(recordsOf().map((each) => [each.nodeId, each.account, each.signInFingerprint])).toEqual([
+      ['node-1', WORK.account, WORK.signInFingerprint],
+      ['orch', 'claude-first', undefined],
+    ])
+  })
+
+  it('a Session that records no account gives a record without one, and a record with one reads back as written', async () => {
+    const { registry, live } = watcher()
+    registry.sessions.set('s1', { sdkId: 'sdk-1', unattended: false })
+    live.node(nodeView('s1'))
+    registry.state('s1', 'busy')
+    await live.settled()
+    expect(recordsOf()[0]).not.toHaveProperty('account')
+    const text = JSON.stringify({ version: LIVE_SESSIONS_VERSION, sessions: [{ ...record, account: WORK.account, signInFingerprint: WORK.signInFingerprint }] })
+    expect(parseLiveSessions(text, (line) => expect.fail(line))).toEqual([{ ...record, account: WORK.account, signInFingerprint: WORK.signInFingerprint }])
   })
 })

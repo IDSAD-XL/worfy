@@ -232,6 +232,7 @@ export function sharedAutopilot(): Autopilot {
       turnSinceLastTask: (projectId) => sharedOrchestrators().turnSinceLastTask(projectId),
       takeNow: (projectId, approval, haltMs) => sharedOrchestrators().takeNow(projectId, approval, haltMs),
       runsOn: (projectId) => sharedOrchestrators().runsOn(projectId),
+      runsUnder: (projectId) => sharedOrchestrators().runsUnder(projectId),
     },
     registry: {
       get: (sessionId) => sharedRegistry().get(sessionId),

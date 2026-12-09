@@ -135,3 +135,9 @@
   прошли проверки пунктов 4, 5 и 7 этого ADR (правило часа и cap 2, прежний процесс, unknown side effects) — те же
   функции, что у Session человека; иначе исход Interrupted с уведомлением. Код: `src/main/schedules/scheduler.ts`,
   `src/main/schedules/run.ts`, `src/main/agent/continuity.ts` (`runRestartChecks`), `src/main/agent/live-sessions.ts`.
+- **2026-12-09 — аккаунт Session в записях** (`worfy-accounts` 06,
+  [ADR-0125](0125-session-keeps-its-vendor-account.md)). Пункт 11 уточнён: `data` Node-а `orchestrator` несёт ещё
+  `account` и `signInFingerprint` — ключи Vendor account его Session, как `vendor`, не её состояние. Запись в
+  `live-sessions.json` и строка scheduled run получают те же необязательные поля. Продолжение после перезапуска идёт под
+  аккаунтом из записи Session: он в `SessionLaunch.account` и доходит до каждого процесса Session. Scheduled run, чей
+  аккаунт не совпал с аккаунтом Project-а, не продолжается (отказ Resume `account`) и получает исход Interrupted.

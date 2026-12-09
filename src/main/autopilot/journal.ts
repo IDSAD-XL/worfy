@@ -22,6 +22,7 @@ import {
 } from '../../shared/autopilot/journal'
 import type { RunMode } from '../../shared/autopilot/run-mode'
 import { runEpics } from '../../shared/flight-recorder/journal-walk.mjs'
+import { sessionAccountFields, type SessionAccount } from '../../shared/vendors/account'
 import type { VendorId } from '../../shared/vendors/vendor'
 import { dataRoot } from '../storage/paths'
 
@@ -129,6 +130,8 @@ export interface RunStart {
   mode?: RunMode
   /** The Vendor of the run's Orchestrator (worfy-multi-vendor ticket 37); absent in a start that does not say, read as Claude Code. */
   vendor?: VendorId
+  /** The Vendor account of the run's Orchestrator (worfy-accounts ticket 06); absent in a start that does not say, read as the first. */
+  account?: SessionAccount
   /** The Auto-approval mode at the start (worfy-auto-approve ticket 04); absent at Off. */
   autoApproval?: 'off' | 'shadow' | 'on'
   /**
@@ -143,8 +146,8 @@ export interface RunStart {
  * carries the run's origin key, `override` and the Linked machines not asked when given
  * (worfy-link ticket 15), who started it and its named Tickets (worfy-flight-recorder ticket 11), and
  * its Run mode (worfy-resource-planner ticket 05) and the Vendor of its Orchestrator (worfy-multi-vendor
- * ticket 37), and its Auto-approval mode (worfy-auto-approve ticket 04). With `start.run` the run has
- * that id.
+ * ticket 37), and its Auto-approval mode (worfy-auto-approve ticket 04), and the Vendor account of its Orchestrator
+ * (worfy-accounts ticket 06). With `start.run` the run has that id.
  */
 export async function openRun(start: RunStart, options: JournalOptions = {}): Promise<RunJournal> {
   const now = options.now ?? (() => new Date())
@@ -171,6 +174,7 @@ export async function openRun(start: RunStart, options: JournalOptions = {}): Pr
       ...(start.tickets === undefined ? {} : { tickets: [...start.tickets] }),
       ...(start.mode === undefined ? {} : { mode: start.mode }),
       ...(start.vendor === undefined ? {} : { vendor: start.vendor }),
+      ...sessionAccountFields(start.account),
       ...(start.autoApproval === undefined ? {} : { autoApproval: start.autoApproval }),
     })
     try {

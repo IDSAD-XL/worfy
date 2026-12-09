@@ -1,7 +1,8 @@
 # 06: Аккаунт Session — запись рядом с Vendor-ом, сверка перед `resume`, только чтение и New session
 
 Type: task
-Status: open
+Status: claimed 2026-12-09T09:30Z
+Branch: worfy-accounts/06
 Blocked by: 03, 05
 Source: [spec.md](../spec.md), «Ticket-ы», 5; «Решения владельца», 6, 7; «Решения советника без владельца», 11;
 «Решения по реализации» («Модель и хранение», «Запуск и сверка»); «Решения по test-ам», Seam 1; истории 11, 12, 14, 15;

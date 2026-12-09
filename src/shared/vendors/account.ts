@@ -104,6 +104,61 @@ export function firstVendorAccount(vendor: VendorId): VendorAccount {
 }
 
 /**
+ * The Vendor account a Session runs under (worfy-accounts ticket 06, ADR-0125): the account's id and the fingerprint of
+ * its sign-in when the Session started — null while the account had no confirmed sign-in. A Session keeps it beside its
+ * Vendor: in the data of its Node, in the record of live Sessions, in the Autopilot journal and in a scheduled run's
+ * line. Every process of the Session takes it from there, never from the Project's settings of the moment.
+ */
+export const sessionAccountSchema = z.object({
+  account: z.string().min(1).max(64),
+  signInFingerprint: signInFingerprintSchema.nullable(),
+})
+export type SessionAccount = z.output<typeof sessionAccountSchema>
+
+/**
+ * Whether a Session recorded under `recorded` may go on under `current`, the account its Project uses now (the check
+ * before every `resume`). A record with no account — one written before ticket 06 — is the first account of
+ * `vendor`. The ids must be one; the fingerprints too when both are known: a new sign-in in the account's folder
+ * ("Use this sign-in") leaves the account's older Sessions read-only.
+ */
+export function sameSessionAccount(recorded: SessionAccount | null, current: SessionAccount, vendor: VendorId): boolean {
+  if ((recorded?.account ?? firstVendorAccountId(vendor)) !== current.account) return false
+  const was = recorded?.signInFingerprint ?? null
+  return was === null || current.signInFingerprint === null || was === current.signInFingerprint
+}
+
+/** The fields a record keeps a Session's account in, flat beside its Vendor: none for none, no fingerprint while unknown. */
+export function sessionAccountFields(account: SessionAccount | null | undefined): { account?: string; signInFingerprint?: string } {
+  if (account === null || account === undefined) return {}
+  return { account: account.account, ...(account.signInFingerprint === null ? {} : { signInFingerprint: account.signInFingerprint }) }
+}
+
+/**
+ * What a record kept in `data` (a Node's) gets merged in to name `account` (patchData): null when it names it already.
+ * A fingerprint the record had and `account` has not is written as null, so no stale one stays.
+ */
+export function sessionAccountPatch(data: Readonly<Record<string, unknown>>, account: SessionAccount): Record<string, string | null> | null {
+  const kept = readSessionAccount(data)
+  if (kept !== null && kept.account === account.account && kept.signInFingerprint === account.signInFingerprint) return null
+  const stale = account.signInFingerprint === null && typeof data.signInFingerprint === 'string'
+  return { ...sessionAccountFields(account), ...(stale ? { signInFingerprint: null } : {}) }
+}
+
+/**
+ * The account a Session goes on under once the check passed (sameSessionAccount): the Project's, with the fingerprint
+ * its record knows when the Project's account has none now.
+ */
+export function continuedSessionAccount(recorded: SessionAccount | null, current: SessionAccount): SessionAccount {
+  return { account: current.account, signInFingerprint: current.signInFingerprint ?? recorded?.signInFingerprint ?? null }
+}
+
+/** The account `fields` of a record name (sessionAccountFields); null when they name none or it does not read. */
+export function readSessionAccount(fields: Readonly<Record<string, unknown>>): SessionAccount | null {
+  const parsed = sessionAccountSchema.safeParse({ account: fields.account, signInFingerprint: fields.signInFingerprint ?? null })
+  return parsed.success ? parsed.data : null
+}
+
+/**
  * A label another account of the Machine already has. The message names only the account that has it: the label is a
  * field, kept out of the text that reaches a log.
  */

@@ -333,6 +333,19 @@ describe('readRun', () => {
     expect((await listRuns(PROJECT)).map((run) => run.run)).toEqual([window.run, plain.run, journal.run])
   })
 
+  it('writes the Vendor account of the Orchestrator in run-started, with its fingerprint when known, and none for a start that names none (worfy-accounts ticket 06)', async () => {
+    const work = { account: 'work-0123456789', signInFingerprint: `sha256:${'a'.repeat(64)}` }
+    const journal = await openRun({ project: PROJECT, epic: EPIC, vendor: 'claude', account: work }, { now: () => new Date(T0), suffix: () => 'dddddd' })
+    expect(JSON.parse(rawLines(journal.file)[0]!)).toMatchObject({ kind: 'run-started', vendor: 'claude', account: work.account, signInFingerprint: work.signInFingerprint })
+    const first = await openRun({ project: PROJECT, epic: EPIC, account: { account: 'claude-first', signInFingerprint: null } }, { now: () => new Date(T0 + 60_000), suffix: () => 'eeeeee' })
+    expect(JSON.parse(rawLines(first.file)[0]!)).toMatchObject({ account: 'claude-first' })
+    expect(JSON.parse(rawLines(first.file)[0]!)).not.toHaveProperty('signInFingerprint')
+    const none = await openRun({ project: PROJECT, epic: EPIC }, { now: () => new Date(T0 + 120_000), suffix: () => 'ffffff' })
+    expect(JSON.parse(rawLines(none.file)[0]!)).not.toHaveProperty('account')
+    await journal.append({ kind: 'wave-started', wave: 1, tickets: ['01'], account: work.account, signInFingerprint: work.signInFingerprint })
+    expect((await readRun(journal.run))?.events[1]).toMatchObject({ kind: 'wave-started', account: work.account, signInFingerprint: work.signInFingerprint })
+  })
+
   it('writes wave-started and wave-finished with limits, reads old lines without them, and a wrong limits drops only that field (worfy-throughput ticket 40)', async () => {
     const limits = {
       five_hour: { utilization: 0.12, receivedAt: '2026-10-06T00:58:00.000Z', resetsAt: '2026-10-06T04:00:00.000Z' },

@@ -6,6 +6,7 @@
 import { describe, expect, it } from 'vitest'
 import { RESUME_LABELS } from '../../src/shared/ipc/sessions'
 import { resumeVerdict, type ResumeInput } from '../../src/main/agent/resume'
+import type { SessionAccount } from '../../src/shared/vendors/account'
 
 const ROOT = '/Users/test/projects/demo'
 const WORKTREE = `${ROOT}/.claude/worktrees/07`
@@ -68,5 +69,56 @@ describe('resumeVerdict', () => {
   it('a folder check that fails counts as a missing folder', async () => {
     const verdict = await resumeVerdict(input({ isDirectory: () => Promise.reject(new Error('EACCES')) }))
     expect(verdict).toMatchObject({ resumable: false, reason: 'folder-missing' })
+  })
+})
+
+// worfy-accounts ticket 06 (ADR-0125): before every resume the account the Session was recorded under is checked
+// against the account its Project uses now; another one never goes on. The fingerprints are hashes of made-up
+// sign-ins: no e-mail is in them.
+describe('resumeVerdict: the Vendor account of the Session', () => {
+  const PRINT_A = `sha256:${'a'.repeat(64)}`
+  const PRINT_B = `sha256:${'b'.repeat(64)}`
+  const WORK: SessionAccount = { account: 'work-0123456789', signInFingerprint: PRINT_A }
+  const FIRST: SessionAccount = { account: 'claude-first', signInFingerprint: null }
+  const check = (session: SessionAccount | null, project: SessionAccount): ResumeInput['account'] => ({ vendor: 'claude', session, project })
+
+  it('continues a Session recorded under the account the Project uses', async () => {
+    expect(await resumeVerdict(input({ account: check(WORK, WORK) }))).toEqual({ resumable: true, cwd: ROOT })
+  })
+
+  it('refuses a Session recorded under another account than the Project uses now', async () => {
+    const verdict = await resumeVerdict(input({ account: check(WORK, FIRST) }))
+    expect(verdict).toEqual({ resumable: false, reason: 'account', label: RESUME_LABELS.account })
+    expect(RESUME_LABELS.account).toBe('Started under another account')
+  })
+
+  it('refuses a Session of the account whose folder now holds another sign-in (its fingerprint changed)', async () => {
+    const verdict = await resumeVerdict(input({ account: check(WORK, { ...WORK, signInFingerprint: PRINT_B }) }))
+    expect(verdict).toMatchObject({ resumable: false, reason: 'account' })
+  })
+
+  it('a fingerprint not known on either side does not refuse: the ids decide', async () => {
+    expect(await resumeVerdict(input({ account: check({ ...WORK, signInFingerprint: null }, WORK) }))).toMatchObject({ resumable: true })
+    expect(await resumeVerdict(input({ account: check(WORK, { ...WORK, signInFingerprint: null }) }))).toMatchObject({ resumable: true })
+  })
+
+  it('a Session recorded with no account (before the ticket) is the first account of its Vendor', async () => {
+    expect(await resumeVerdict(input({ account: check(null, FIRST) }))).toMatchObject({ resumable: true })
+    expect(await resumeVerdict(input({ account: check(null, WORK) }))).toMatchObject({ resumable: false, reason: 'account' })
+  })
+
+  it('a Session found in the folder of an account (a terminal, Claude desktop) is that account’s', async () => {
+    const found = { cwd: ROOT, account: WORK.account }
+    expect(await resumeVerdict(input({ recorded: found, account: check(null, FIRST) }))).toMatchObject({ resumable: false, reason: 'account' })
+    expect(await resumeVerdict(input({ recorded: found, account: check(null, WORK) }))).toMatchObject({ resumable: true })
+  })
+
+  it('without the check (a caller that gives no account) nothing changes', async () => {
+    expect(await resumeVerdict(input({ recorded: { cwd: ROOT, account: WORK.account } }))).toEqual({ resumable: true, cwd: ROOT })
+  })
+
+  it('a Session that still runs in a terminal says so before the account', async () => {
+    const verdict = await resumeVerdict(input({ live: [{ sessionId: ID, entrypoint: 'cli' }], account: check(WORK, FIRST) }))
+    expect(verdict).toMatchObject({ resumable: false, reason: 'running' })
   })
 })

@@ -62,6 +62,13 @@
 // background tasks. The halted Session's queue does not go to the unattended Session: it is kept
 // aside and goes, held, to the Session that gives the Orchestrator back attended, before the queue of
 // the unattended one — a new Session, or the unattended one given back as it runs (ticket 08).
+//
+// The Orchestrator's Session also runs under the Vendor account the Project uses (worfy-accounts ticket 06, ADR-0125),
+// read with the Vendor when it starts and kept for every relaunch, as the Vendor is: Autopilot's unattended Session and
+// the give-back go on under the account of the Session's record. The Node's data names the account of the saved session
+// beside its Vendor; a saved session recorded under another account than the Project's now (or whose account's folder
+// holds another sign-in since) is not resumed: the Orchestrator starts a new session, exactly as on another Vendor, and
+// the Node keeps the old session, its account and its cost until the new session's first init.
 import type { BackgroundTask } from '../../shared/agent/background-tasks'
 import type { AgentEvent } from '../../shared/agent/events'
 import { DEFAULT_SETTINGS, sameSettings, type SessionSettings } from '../../shared/agent/settings'
@@ -75,6 +82,7 @@ import {
   type OrchestratorView,
 } from '../../shared/ipc/orchestrator'
 import type { LayoutNode, LayoutOpInput, LayoutState } from '../../shared/layout/types'
+import { continuedSessionAccount, readSessionAccount, sameSessionAccount, sessionAccountPatch, type SessionAccount } from '../../shared/vendors/account'
 import type { Capabilities } from '../../shared/vendors/capabilities'
 import { UNNAMED_VENDOR, vendorLabel, type VendorId } from '../../shared/vendors/vendor'
 import { placeNewNode } from '../layout/place'
@@ -164,6 +172,11 @@ export interface OrchestratorDeps {
    */
   vendor?(projectId: string): VendorId | undefined
   /**
+   * The Vendor account the Project uses for `vendor` now, as a Session records it (worfy-accounts tickets 05 and 06),
+   * asked with the Vendor when the Orchestrator starts. Absent: no account is recorded or checked.
+   */
+  account?(projectId: string, vendor: VendorId): SessionAccount
+  /**
    * The model and the last status block of a saved session of `vendor`, read from its transcript
    * (Claude Code's under the Claude home); null when the Project has no transcript of that session.
    */
@@ -242,6 +255,10 @@ interface Entry {
   savedVendor: VendorId
   /** Whose agent runs the Orchestrator's Sessions: the Project's Vendor as it was at the Orchestrator's start. */
   vendor: VendorId
+  /** The account the Node's data names for the saved session; null: none (a Node of before worfy-accounts ticket 06). */
+  savedAccount: SessionAccount | null
+  /** The account the Orchestrator's Sessions run under, kept like `vendor`; null when the app records none. */
+  account: SessionAccount | null
   /** The settings last saved for the Node (or the defaults); every Session of the Orchestrator starts with them. */
   settings: SessionSettings
   /** How the current Session runs: unattended while Autopilot has the Orchestrator. */
@@ -336,9 +353,9 @@ export class Orchestrators {
       old.current = false
       old.session?.close()
     }
-    // A new session is a start of the Orchestrator: it runs on the Project's Vendor as it is now. On
-    // another Vendor the Node keeps the old session until the new one's first init.
-    if (this.takeVendor(entry, this.vendorOf(projectId))) this.leaveSession(entry)
+    // A new session is a start of the Orchestrator: it runs on the Project's Vendor and account as they are now. On
+    // another Vendor or account the Node keeps the old session until the new one's first init.
+    if (this.take(entry)) this.leaveSession(entry)
     else this.forgetSession(entry)
     this.launch(entry, undefined, { model: null, statusBlock: null })
     const view = this.views.get(entry.nodeId)
@@ -660,16 +677,54 @@ export class Orchestrators {
       savedSessionId: saved.sessionId ?? null,
       savedVendor: saved.vendor ?? UNNAMED_VENDOR,
       vendor: UNNAMED_VENDOR,
+      savedAccount: readSessionAccount(node.data),
+      account: null,
       settings: this.savedSettings(projectId, node.id, firstSettings),
       launch: ATTENDED,
       wanted: null,
       grace: null,
       kept: null,
     }
-    // A session of another Vendor than the Project's is not resumed: its agent does not know it.
-    if (this.takeVendor(entry, this.vendorOf(projectId))) this.leaveSession(entry)
+    // A session of another Vendor than the Project's is not resumed: its agent does not know it. Nor is one of another
+    // account (worfy-accounts ticket 06): a conversation never goes on under another account than it was started under.
+    if (this.take(entry)) this.leaveSession(entry)
     entry.ready = this.start(entry)
     return entry
+  }
+
+  /**
+   * The Orchestrator's next Session runs on the Project's Vendor and under its account as they are now (takeVendor,
+   * takeAccount). Answers whether that is another Vendor or another account than the saved session's.
+   */
+  private take(entry: Entry): boolean {
+    const otherVendor = this.takeVendor(entry, this.vendorOf(entry.projectId))
+    const otherAccount = this.takeAccount(entry)
+    return otherVendor || otherAccount
+  }
+
+  /**
+   * The Orchestrator's next Session runs under the account the Project uses for its Vendor now. Answers whether the
+   * saved session was recorded under another one (sameSessionAccount): then it is not resumed.
+   */
+  private takeAccount(entry: Entry): boolean {
+    const project = this.deps.account?.(entry.projectId, entry.vendor) ?? null
+    if (project === null) {
+      entry.account = null
+      return false
+    }
+    const same = sameSessionAccount(entry.savedAccount, project, entry.savedVendor)
+    entry.account = same ? continuedSessionAccount(entry.savedAccount, project) : project
+    return !same
+  }
+
+  /**
+   * The account the Project's Orchestrator runs under: the open Orchestrator's, else the Project's now for the Vendor it
+   * would run on; null when the app records none. What the Autopilot journal names (worfy-accounts ticket 06).
+   */
+  runsUnder(projectId: string): SessionAccount | null {
+    const entry = this.entries.get(projectId)
+    if (entry !== undefined) return entry.account
+    return this.deps.account?.(projectId, this.vendorOf(projectId)) ?? null
   }
 
   /**
@@ -774,7 +829,8 @@ export class Orchestrators {
       // Marked as the Orchestrator for its autocompact window, and an unattended one with the Epic of its run;
       // the launch kept in the entry stays as it is.
       const epic = entry.launch.unattended ? this.waveEpic(entry.projectId) : null
-      const launch: SessionLaunch = { ...entry.launch, orchestrator: true, ...(epic === null ? {} : { epic }) }
+      // Every process under the account the Orchestrator took at its start, never the Project's of the moment.
+      const launch: SessionLaunch = { ...entry.launch, orchestrator: true, ...(epic === null ? {} : { epic }), ...(entry.account === null ? {} : { account: entry.account }) }
       run.session = this.deps.registry.start(entry.path, resume, (sessionId, event) => this.onEvent(entry, run, sessionId, event), entry.settings, launch, after, entry.vendor)
     } catch (error) {
       // E.g. the session is already live in another Session; the next open tries again.
@@ -799,23 +855,27 @@ export class Orchestrators {
     switch (event.type) {
       case 'init':
         next.model = event.model
-        if ((run.fresh && !run.initSeen) || entry.vendor !== entry.savedVendor) {
+        if ((run.fresh && !run.initSeen) || entry.vendor !== entry.savedVendor || this.otherAccount(entry)) {
           // The new session is the Node's from now on, its cost from zero: a new SDK session
-          // (newUnattendedSession), or the first session on the Project's new Vendor (leaveSession),
-          // whose Vendor the Node then names.
+          // (newUnattendedSession), or the first session on the Project's new Vendor or account (leaveSession),
+          // whose Vendor and account the Node then names.
           run.initSeen = true
           const vendor = entry.vendor === entry.savedVendor ? {} : { vendor: entry.vendor }
           entry.savedSessionId = event.sdkSessionId
           entry.savedVendor = entry.vendor
           entry.cost = new CostCounter(0)
           next.costUsd = 0
-          this.patch(entry, { sessionId: event.sdkSessionId, costUsd: 0, reportedUsd: 0, ...vendor })
+          this.patch(entry, { sessionId: event.sdkSessionId, costUsd: 0, reportedUsd: 0, ...vendor, ...this.accountRecord(entry) })
           break
         }
         run.initSeen = true
         if (event.sdkSessionId !== entry.savedSessionId) {
           entry.savedSessionId = event.sdkSessionId
-          this.patch(entry, { sessionId: event.sdkSessionId })
+          this.patch(entry, { sessionId: event.sdkSessionId, ...this.accountRecord(entry) })
+        } else {
+          // A resumed session of a Node that named no account, or no fingerprint yet, names them now.
+          const record = this.accountRecord(entry)
+          if (Object.keys(record).length > 0) this.patch(entry, record)
         }
         break
       case 'state':
@@ -979,7 +1039,29 @@ export class Orchestrators {
     entry.cost = new CostCounter(0)
     const vendor = entry.vendor === entry.savedVendor ? {} : { vendor: entry.vendor }
     entry.savedVendor = entry.vendor
-    this.patch(entry, { sessionId: null, costUsd: 0, reportedUsd: 0, ...vendor })
+    this.patch(entry, { sessionId: null, costUsd: 0, reportedUsd: 0, ...vendor, ...this.accountRecord(entry) })
+  }
+
+  /** Whether the Node's data names another account than the Orchestrator's Sessions run under: not the saved session's. */
+  private otherAccount(entry: Entry): boolean {
+    return entry.account !== null && !sameSessionAccount(entry.savedAccount, entry.account, entry.savedVendor)
+  }
+
+  /**
+   * The keys that make the Node's data name the account of the Orchestrator's Sessions (sessionAccountPatch), noted as
+   * the saved one; none when it names it already, or when the app records no account.
+   */
+  private accountRecord(entry: Entry): Record<string, string | null> {
+    if (entry.account === null) return {}
+    let data: Readonly<Record<string, unknown>> = {}
+    try {
+      data = this.deps.layout.get(entry.projectId).layout.nodes.find((node) => node.id === entry.nodeId)?.data ?? {}
+    } catch (error) {
+      // The Project left the list while its Session still reported: patch() says so too.
+      console.warn(`[orchestrator] could not read the Node of ${entry.projectId}`, error)
+    }
+    entry.savedAccount = entry.account
+    return sessionAccountPatch(data, entry.account) ?? {}
   }
 
   /** The Epic of the run that holds the Project's Orchestrator (deps.waveEpic); null without one, or when the ask fails. */
