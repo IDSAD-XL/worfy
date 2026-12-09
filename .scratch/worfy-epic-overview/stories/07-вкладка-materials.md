@@ -36,37 +36,71 @@ export function materialFileLink(materials: readonly EpicMaterial[], path: strin
 - Риски и пробелы test-ов: ссылки на файлы, которых нет среди материалов, но которые лежат внутри границы, тоже
   показаны как «(not found)». Так задумано, но человеку может быть непонятно.
 
-## 3. Как показан материал: текст каналом, картинка Evidence по готовому адресу
+## 3. Байты картинки и PDF — в той же границе чтения, что и текст
 
-Code: `src/renderer/epic-overview/MaterialsTab.tsx:105-115` · key lines: 107, 108, 109, 113
+Code: `src/main/ipc/epic.ts:429-447` · key lines: 432, 437, 442, 443
 
 ```ts
-function MaterialBody({ projectId, read, material, view }: { projectId: string; read: EpicRead; material: EpicMaterial & { path: string }; view: MaterialView }) {
-  const epic = read.overview.header.name
-  const evidence = view.as === 'outside' && view.what === 'image' ? evidencePathOf(material.path, epic) : null
-  const src = evidence === null ? null : evidenceFileAt(projectId, evidence, commitOf(read))
-  const wanted = view.as === 'markdown' || view.as === 'code' || view.as === 'text' || view.as === 'svg'
-  const answer = useMaterialText(projectId, read, material.path, wanted)
-  const fileLink = useMemo(() => materialFileLink(read.materials, material.path), [read.materials, material.path])
-
-  if (src !== null) return <EvidencePicture src={src} name={material.shown} />
-  if (view.as === 'outside') {
-    return <p className="w-eo__muted">{view.what === 'pdf' ? 'A PDF opens in the default app: worfy does not draw it here yet.' : 'This picture opens in the default app: worfy draws only the pictures of the Epic’s Evidence here.'}</p>
+export async function bytesOf(reading: Reading, path: string, max: number, git: RefGitRunner | undefined, cat: CatFileRunner = catFile): Promise<{ path: string; bytes: Buffer }> {
+  const outside = (): Error => new Error(`${path} is outside the Tickets root and the Workflow folder`)
+  const tooLarge = (): Error => new Error(`${path} is larger than ${max} bytes`)
+  if (!paths.isAbsolute(path) || !insideBoundary(reading.places, paths.resolve(path), paths)) throw outside()
+  const { ref } = reading
+  if (ref !== null) {
+    const resolved = paths.resolve(path)
+    const rel = repoPathOf(reading, resolved)
+    if (rel === null) throw outside()
+    const listed = await (git ?? runGit)(ref.top, ['--literal-pathspecs', 'ls-tree', '-l', '-z', '--full-tree', ref.sha, '--', rel]).catch(() => '')
+    // `<mode> <type> <oid> <size>\t<path>`, the size padded with spaces.
+    const record = listed.split('\0').find((each) => each.slice(each.indexOf('\t') + 1) === rel && each.includes('\t'))
+    const [mode, type, oid, size] = record === undefined ? [] : record.slice(0, record.indexOf('\t')).trim().split(/\s+/u)
+    if (type !== 'blob' || mode === '120000' || oid === undefined || !/^[0-9a-f]+$/u.test(oid)) throw new Error(`${path} is no file of the main branch`)
+    if (!(Number(size) <= max)) throw tooLarge()
+    const [bytes] = parseCatFile(await cat(ref.top, `${oid}\n`), 1)
+    if (bytes == null) throw new Error(`${path} is no file of the main branch`)
+    if (bytes.length > max) throw tooLarge()
+    return { path: resolved, bytes: Buffer.from(bytes) }
 ```
 
-- Что делает: markdown, текст, код и SVG читаются каналом `epic.material`. Картинка из папки `evidence/` Epic-а
-  берётся с адреса `worfy-image:`, который main уже отдаёт для Evidence, из commit-а, с которого прочитан обзор.
-  Остальные картинки и PDF не читаются: у них есть кнопка «Open in default app».
-- Почему здесь: `epic.material` отказывает бинарным файлам (`src/main/ipc/epic.ts`, `readMaterial`), а бриф запрещает
-  трогать этот файл. Почему PDF не показан внутри, как предлагает «Итог» Ticket-а 01, сказано в «Итог» этого Ticket-а.
-- Без него: картинки Evidence открывались бы только в чужой программе, а чтение байтов потребовало бы второго reader-а.
+- Что делает: читает байты одного файла для каналов `epic.image` (картинка, до 4 МБ) и `epic.pdf.open` (PDF, до
+  20 МБ). Путь должен лежать в корне Ticket-ов или Workflow folder. В Full mode файл берётся из commit-а main: symlink
+  (`120000`) — не файл, размер известен из `ls-tree -l` до чтения байтов. В Silent mode путь проходит
+  `resolveProjectFile`, как у текста. Вкладка делает из байтов картинки object URL для `<img>`.
+- Почему здесь: бриф rework разрешил менять `src/main/ipc/epic.ts`; граница та же, что у `fileOf`, второго reader-а
+  нет. Канал `epic.image` — `project`/`read`, поэтому окно Linked machine читает картинку на Machine Project-а.
+- Без него: на месте показывались бы только картинки `evidence/`, а в окне Linked machine и они бы не грузились.
 - Требование: [Что строить, п. 2](../issues/07-вкладка-materials.md#что-строить)
-- Риски и пробелы test-ов: в окне Linked machine адрес Evidence идёт без метки Machine, и картинка, скорее всего, не
-  загрузится. Тогда вкладка пишет «did not load». Живое окно не проверялось.
+- Риски и пробелы test-ов: base64 через IPC — 4 МБ картинки дают около 5,3 МБ строки. Живое окно не проверялось.
 
-## 4. Две колонки, а колонка материала стоит на месте
+## 4. PDF: схема отдаёт только открытый файл
 
-Code: `src/renderer/epic-overview/MaterialsTab.tsx:378-390` · key lines: 381, 382, 383, 385
+Code: `src/main/epic/pdf-viewer.ts:117-123` · key lines: 119, 120, 122
+
+```ts
+  serve(url: string): Response {
+    for (const viewer of this.open.values()) {
+      if (withoutHash(url) !== viewer.src) continue
+      return new Response(new Uint8Array(viewer.bytes), { status: 200, headers: { 'Content-Type': 'application/pdf', 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' } })
+    }
+    return notFound()
+  }
+```
+
+- Что делает: обработчик схемы `worfy-pdf` на сессии in-memory partition `worfy-pdf-viewer` отдаёт байты PDF только
+  по адресу открытого просмотрщика (`worfy-pdf://<token>/<имя>`), якорь `#page=2` — тот же адрес. Другой token, другое
+  имя, закрытый просмотрщик и ушедшее окно получают 404. `<webview>` прикрепляется только на этом partition, по адресу,
+  который ждёт его окно, без preload, Node, `allowpopups` и атрибута `plugins` (`pdfAttachRefusal`).
+- Почему здесь: так предлагает «Итог» Ticket-а 01: по образцу просмотрщика прототипов, `webPreferences` главного окна
+  не меняются.
+- Без него: страница просмотрщика могла бы получить любой файл, который назовёт её адрес.
+- Требование: [Готово, когда, п. 6](../issues/07-вкладка-materials.md#готово-когда)
+- Риски и пробелы test-ов: показ PDF просмотрщиком Chromium по своей схеме не проверен — нужен e2e на собранном
+  приложении. Сессия пропускает `chrome-extension:`, `chrome:`, `blob:`, `data:` и `about:` для самого просмотрщика:
+  этот список выведен из «Итог» Ticket-а 01, а не из живого запуска.
+
+## 5. Две колонки, а колонка материала стоит на месте
+
+Code: `src/renderer/epic-overview/MaterialsTab.tsx:446-458` · key lines: 449, 450, 451, 453
 
 ```ts
   const two = beside !== null
@@ -93,7 +127,7 @@ Code: `src/renderer/epic-overview/MaterialsTab.tsx:378-390` · key lines: 381, 3
 - Требование: [Что строить, п. 3](../issues/07-вкладка-materials.md#что-строить)
 - Риски и пробелы test-ов: ширина проверена клавишей; перетаскивание мышью покрыто только test-ами самого divider-а.
 
-## 5. «Ask about this» пишет путь в поле ввода и ничего не отправляет
+## 6. «Ask about this» пишет путь в поле ввода и ничего не отправляет
 
 Code: `src/renderer/epic-overview/ask-about.ts:35-44` · key lines: 38, 41, 42, 43
 
@@ -119,7 +153,7 @@ export async function askAboutFile(projectId: string, path: string): Promise<str
 - Риски и пробелы test-ов: на экране только для чтения кнопка возвращает подсказку и ничего не пишет; test-а на это
   нет.
 
-## 6. Library по Epic-у
+## 7. Library по Epic-у
 
 Code: `src/shared/results/library.ts:61-63` · key lines: 62
 
@@ -137,29 +171,31 @@ export function matchesEpic(result: Result, epic: string | null): boolean {
 - Требование: [Что строить, п. 6](../issues/07-вкладка-materials.md#что-строить)
 - Риски и пробелы test-ов: нет.
 
-## 7. Что сознательно не меняли
+## 8. Что сознательно не меняли
 
-- `src/main/ipc/epic.ts`, `src/shared/ipc/epic.ts`: канал чтения остался прежним, так велел бриф.
-- `src/main/window.ts`: третьего partition для PDF нет, PDF открывается снаружи.
+- `epic.material`: текст по-прежнему только текст; байты читают новые каналы `epic.image` и `epic.pdf.open`.
+- `webPreferences` главного окна в `src/main/window.ts`: в файле добавлена только ветка `will-attach-webview` для
+  partition PDF.
 - `src/shared/ipc/shell.ts`, `src/main/ipc/shell.ts`: запасные действия идут через существующий `shell.openInEditor`.
 
-## 8. Как проверено
+## 9. Как проверено
 
-- `node scripts/vitest-electron.mjs` на 9 файлах test-ов, которые импортируют тронутые модули, — exit 0, 289 test-ов.
-- До реализации новые test-ы были красными: 6 test-ов в четырёх файлах, файл вкладки не загружался.
+- `node scripts/vitest-electron.mjs` на 46 файлах test-ов, которые импортируют тронутые модули, — exit 0, 1480 test-ов.
+- До реализации новые test-ы были красными: первый раунд — 6 test-ов в четырёх файлах; переделка — attach-policy и
+  `epic-pdf-viewer` (4 test-а и ненайденный модуль), `epic-read` (3), вкладка на старом коде (7).
 - `pnpm typecheck` — exit 0; `pnpm lint` — exit 0.
 - Mutant-ы, красные: `matchesEpic` всегда `true` — 4 test-а; «Ask about this» не пишет черновик — 2; ссылка материала
-  ведёт и на ненайденный файл — 1.
+  ведёт и на ненайденный файл — 1; без проверки атрибута `plugins`; схема отдаёт PDF по любому адресу; без предела
+  размера в Full mode; без проверки расширения настоящего файла; вкладка не закрывает просмотрщик PDF.
 
 ## Проверить себя
 
-1. Почему картинка `evidence/01.png` показана на месте, а `docs/product/look.png` — нет?
-   - Ответ: первую отдаёт готовый адрес Evidence; вторую не читает ни один канал обзора, а `epic.material` отказывает
-     бинарным файлам.
-   - Строки: `src/renderer/epic-overview/MaterialsTab.tsx:107`
+1. Почему `docs/product/look.png` из commit-а main показан, а symlink `docs/link-out.png` на файл снаружи — нет?
+   - Ответ: байты читаются в той же границе, что и текст; в commit-е symlink имеет mode `120000` и файлом не считается.
+   - Строки: `src/main/ipc/epic.ts:442`
 2. Что окажется в поле ввода Orchestrator-а после «Ask about this», если там уже был текст?
    - Ответ: прежний текст, а на новой строке путь файла в обратных кавычках; ничего не отправлено.
    - Строки: `src/renderer/epic-overview/ask-about.ts:42`
 3. Почему открытие колонки spec-а не читает материал второй раз?
    - Ответ: колонка материала стоит на том же месте дерева в обоих режимах, React её не монтирует заново.
-   - Строки: `src/renderer/epic-overview/MaterialsTab.tsx:384`
+   - Строки: `src/renderer/epic-overview/MaterialsTab.tsx:452`

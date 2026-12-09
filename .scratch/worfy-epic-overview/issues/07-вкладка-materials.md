@@ -58,14 +58,19 @@ Source: [spec.md](../spec.md), «Ticket-ы», 7; «Решение», 3 (Material
 
 - [ ] Component test: материалы по видам; ссылка на несуществующий файл — «not found» с путём.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/epic-overview-materials.test.tsx` exit 0 · mac - · 3c5ffff9205927657155b31e97ef1c5245625a6b
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/epic-overview-materials.test.tsx` exit 0 · mac - · bc79f1190f9902f8d14e9a26194b6511e7268820
 - [ ] Component test: markdown, картинка, текст и код открываются на месте; код только для чтения.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/epic-overview-materials.test.tsx` exit 0 · mac - · 3c5ffff9205927657155b31e97ef1c5245625a6b
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/epic-overview-materials.test.tsx test/contract/epic-read.test.ts` exit 0 · mac - · bc79f1190f9902f8d14e9a26194b6511e7268820
 - [ ] Component test: материал рядом со spec-ом в две колонки; закрытие колонки.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/epic-overview-materials.test.tsx` exit 0 · mac - · 3c5ffff9205927657155b31e97ef1c5245625a6b
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/epic-overview-materials.test.tsx` exit 0 · mac - · bc79f1190f9902f8d14e9a26194b6511e7268820
 - [ ] Component test: «Ask about this» — путь файла в поле ввода разговора с Orchestrator-ом, сообщение не отправлено.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/epic-overview-materials.test.tsx` exit 0 · mac - · 3c5ffff9205927657155b31e97ef1c5245625a6b
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/epic-overview-materials.test.tsx` exit 0 · mac - · bc79f1190f9902f8d14e9a26194b6511e7268820
 - [ ] Unit test: Library с фильтром по Epic-у; ряд плиток и «View all in Library» открывает Library с этим фильтром.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/library.test.ts test/unit/library-view.test.tsx test/unit/project-panel-results.test.tsx test/unit/epic-overview-materials.test.tsx` exit 0 · mac - · 3c5ffff9205927657155b31e97ef1c5245625a6b
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/library.test.ts test/unit/library-view.test.tsx test/unit/project-panel-results.test.tsx test/unit/epic-overview-materials.test.tsx` exit 0 · mac - · bc79f1190f9902f8d14e9a26194b6511e7268820
 - [ ] PDF ведёт себя так, как записано в «Итог» Ticket-а 01.
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0; `ci-ok` зелёный на head PR.
 
@@ -79,18 +84,27 @@ Source: [spec.md](../spec.md), «Ticket-ы», 7; «Решение», 3 (Material
   файла ADR с этим номером», «ссылка — не путь файла» или «нет такого файла внутри корня Ticket-ов и Workflow folder».
   Такой материал ничего не открывает.
 - **Открытие на месте, только чтение.** Markdown рисует единственный renderer приложения. Текст и код показаны
-  блоком моноширинного шрифта с Copy. SVG показан как `<img>` из своего текста, а `<img>` скриптов не запускает. Всё это
-  читается каналом `epic.material` (Ticket 04), второго reader-а нет. Ссылка внутри материала ведёт только на
-  найденный материал, остальные показаны как «(not found)».
-- **Картинки.** Канал `epic.material` бинарные файлы не читает (`src/main/ipc/epic.ts`, `readMaterial`), а править его
-  бриф запретил. Поэтому на месте показаны только картинки папки `evidence/` Epic-а. Их отдаёт уже существующий адрес
-  Evidence (`worfy-image:`, `evidenceFileAt`) из commit-а, с которого прочитан обзор. Остальные картинки открываются
-  кнопкой «Open in default app» через `shell.openInEditor` с его проверками.
-- **PDF — снаружи, кнопкой «Open in default app».** «Итог» Ticket-а 01 предлагает показывать PDF внутри: `<webview>`
-  на своём partition, своя схема и третий partition в `will-attach-webview` (`src/main/window.ts`). Это код main вне
-  следа Ticket-а. Бриф велит открывать файлы только через `shell.openInEditor`, а проверить показ можно только e2e на
-  собранном приложении, который локально запускать нельзя. «Итог» Ticket-а 01 сам называет этот запасной путь
-  («Если и он не заработает — PDF снаружи»). Пункт 6 остаётся открытым: показ PDF внутри — отдельный Ticket.
+  блоком моноширинного шрифта с Copy. Всё это читается каналом `epic.material` (Ticket 04), второго reader-а нет.
+  Ссылка внутри материала ведёт только на найденный материал, остальные показаны как «(not found)».
+- **Картинки — на месте, любые в границе чтения** (переделка после брифа rework). Новый канал `epic.image`
+  (`src/shared/ipc/epic.ts`, `project`/`read`) отдаёт байты `.png`, `.jpg`, `.gif`, `.webp`, `.avif`, `.bmp` или `.svg`
+  в base64 с media type. Граница та же, что у `epic.material` (`bytesOf` в `src/main/ipc/epic.ts`): корень Ticket-ов
+  и Workflow folder, настоящий путь, symlink в commit-е — не файл, ссылка `.png` на текст отказана. Предел — 4 МБ; в
+  Full mode размер берётся из `git ls-tree -l` до чтения байтов. Вкладка делает из байтов object URL для `<img>`, а
+  `<img>` скриптов не запускает, SVG тоже. Окно Linked machine читает картинку на Machine Project-а, как и тексты:
+  канал идёт через `linked.invoke`. Прежний показ только картинок `evidence/` через `worfy-image:` убран. `.ico`
+  по-прежнему открывается кнопкой «Open in default app».
+- **PDF — внутри, как предлагает «Итог» Ticket-а 01.** `<webview>` на своём in-memory partition `worfy-pdf-viewer`
+  (`PDF_PARTITION`). Он прикрепляется только по адресу PDF, который открывает его окно, и только со стенами просмотрщика
+  прототипов: без preload и Node, `sandbox`, `contextIsolation`, без `allowpopups` и без атрибута `plugins`
+  (`pdfAttachRefusal` в `src/main/browser/attach-policy.ts`, ветка в `will-attach-webview` в `src/main/window.ts`).
+  Схема `worfy-pdf` обслуживается только на сессии этого partition (`src/main/epic/pdf-viewer.ts`). Она отдаёт байты
+  открытого просмотрщика и больше ничего: другой token, другое имя, закрытый просмотрщик и ушедшее окно получают 404.
+  Сессия пропускает только эту схему и то, что грузит сам просмотрщик Chromium; разрешения и загрузки отказаны.
+  Главный фрейм не уходит с адреса PDF, окно не открывается. Байты читает `epic.pdf.open` (`local`) в той же
+  границе, до 20 МБ, и только если файл начинается с `%PDF-`. `webPreferences` главного окна не менялись. «Open in
+  default app» остаётся запасным действием: при отказе main и в окне Linked machine (просмотрщик принадлежит своей
+  Machine).
 - **Прототип `.html`** открывается кнопкой «Open in browser» через тот же `shell.openInEditor`. Живой показ — Ticket 08.
 - **Две колонки.** «Beside the spec» и список «Beside a Ticket» ставят материал рядом со spec-ом или с полным текстом
   Ticket-а (`tickets.read`). Ширину меняет divider кита (`SplitDivider`). «Close» любой колонки оставляет одну. Колонка
@@ -110,5 +124,14 @@ Source: [spec.md](../spec.md), «Ticket-ы», 7; «Решение», 3 (Material
 Mutant-ы красные: `matchesEpic` всегда `true` — 4 test-а; «Ask about this» не пишет черновик — 2; ссылка материала
 ведёт и на ненайденный файл — 1.
 
-Не проверено: живое окно. Приложение не запускалось, e2e нет. На Linked machine картинка Evidence идёт без метки
-Machine и, скорее всего, не загрузится; тогда вкладка пишет «did not load» и оставляет «Open in default app».
+Переделка (картинки и PDF): сначала test-ы, красные до кода. `webview-attach-policy` и новый
+`test/contract/epic-pdf-viewer.test.ts` — exit 1, 4 упавших и модуль не найден; `epic-read` — exit 1, 3 упавших;
+`epic-overview-materials` на старом коде вкладки — exit 1, 7 упавших. После кода — 46 файлов test-ов тронутых
+модулей, exit 0, 1480 test-ов. `pnpm typecheck` и `pnpm lint` — exit 0. Mutant-ы красные: без проверки атрибута
+`plugins`; схема отдаёт PDF по любому адресу; без предела размера в Full mode; без проверки расширения настоящего файла;
+вкладка не закрывает просмотрщик.
+
+Не проверено: живое окно. Приложение не запускалось, e2e нет. Показ PDF просмотрщиком Chromium по своей схеме
+`worfy-pdf` на macOS и Windows не проверен: «Итог» Ticket-а 01 тоже оставил это открытым (`stream` у схемы стоит, CORS
+и fetch — нет). Это первая проверка пункта 6 — e2e на собранном приложении. Если схема не заработает, запасной путь
+из «Итог» Ticket-а 01 — `<webview>` с `file://` только этого файла.
