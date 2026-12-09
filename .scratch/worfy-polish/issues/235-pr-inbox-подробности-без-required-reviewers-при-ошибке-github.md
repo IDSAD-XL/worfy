@@ -59,10 +59,14 @@ wrong while executing your query on 2026-12-09T15:50:28Z. Please include `…` w
       `requiredReviewers` для PR репозитория A и нормально — на лёгкий запрос → чтение удачно, PR A в снимке с
       `moreRules: true`, решение из `reviewDecision`; PR репозитория B читаются полным запросом; второе чтение не
       шлёт полный запрос для A. Красный до правки.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/pr-inbox.test.ts test/contract/pr-search.test.ts` exit 0 · mac - · 30531ceb0fadbb10343f54de98bc76b8c1998d3e
 - [ ] Test (inbox): лёгкий запрос тоже падает → чтение падает с ошибкой GitHub, как сейчас; другая ошибка (не
       «Something went wrong») не вызывает лёгкий запрос. Красный до правки там, где поведение новое.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/pr-inbox.test.ts test/contract/pr-search.test.ts` exit 0 · mac - · 30531ceb0fadbb10343f54de98bc76b8c1998d3e
 - [ ] Test (PR search): PR вне inbox из репозитория A читается лёгким запросом и показывается. Красный до правки.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/pr-inbox.test.ts test/contract/pr-search.test.ts` exit 0 · mac - · 30531ceb0fadbb10343f54de98bc76b8c1998d3e
 - [ ] Страница PR inbox в `docs/features/` говорит о новом поведении.
+  - evidence: commit pass · worfy-polish/235: finish the light details query — PR search test checks the next read, feature page, result · - - · 30531ceb0fadbb10343f54de98bc76b8c1998d3e
 - [ ] Orchestrator проверил на настоящих репозиториях того Project-а после merge: лёгкий запрос отвечает exit 0, вид
       Pull requests не пишет «The last read failed» (manual)
   - needs: mac stable
