@@ -1,7 +1,7 @@
 # 11: «Save» в Full mode — правки обзора уходят Orchestrator-у на docs PR
 
 Type: task
-Status: open
+Status: claimed 2026-12-09T07:05Z
 Blocked by: 10
 Source: [spec.md](../spec.md), «Ticket-ы», 11; «Решение», 5 (Full mode); решения владельца по возражениям критика 1 и 3;
 «Решения по реализации» («Save» в Full mode); «Риски» («Несохранённая правка в Full mode»); история 10; «Волны», Wave 4
