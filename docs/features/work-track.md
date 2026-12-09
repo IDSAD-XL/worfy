@@ -208,7 +208,9 @@ chosen bar is not highlighted, and the panel opens only with the pointer.
 
 A window on a Linked machine opens the Work track of a Project of that Machine while "Linked machines can work with my
 Projects" is on. It is read on the Machine the Project is on, from that Machine's sources. Reading changes nothing, so
-read-only access is enough.
+read-only access is enough. A Day or a Week that holds now is followed there too, and its changes come over the link;
+access turned off lets the period go. Open in Sequence of the Span panel shows no turn there: the turn of a Session is
+not read over the link ([Transcripts and usage](transcripts-and-usage.md)).
 
 ### How it works
 
@@ -355,3 +357,4 @@ is a stand-in named by `WORFY_GH` (`test/fixtures/work-track/gh/gh-work-track.mj
 | `test/unit/work-track-panel.test.tsx` | The summary and the Span panel with its buttons and Esc, for a CI run and a status change too; Limits by Epic, the total's disclosure sign and `aria-expanded`, the period's panel with its tabs, the Span's tokens and share, and both without an estimate. |
 | `test/unit/palette-commands.test.tsx` | **Open Run history** shows Run history after Work track was chosen. |
 | `test/e2e/work-track.spec.ts` | The built app: the Week, a Day, the Month, the summary, Open Run into Run history, a CI run's mark into its panel, the GitHub and git gaps, the palette's Open Run history after Work track, and Limits by Epic with its panel from fixture transcripts and `limits.json`. The live Day: a Session on the fake agent waiting for permission gets its lane with the wait hatched, and the hatch grows. |
+| `test/e2e/frame-budget.spec.ts` (`pnpm test:frames`, the part `work-track`) | The frames of the live Day while a turn with five background Subagents streams on, by the same frame budget as the other parts. |

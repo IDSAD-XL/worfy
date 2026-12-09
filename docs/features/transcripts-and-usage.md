@@ -75,6 +75,13 @@ Where time went and in the panel's "Waited for you". The live turn is built from
 states: its waits are the stream's permission and question requests, a `quiet N min` mark comes from the stream's own
 quiet signal, and its sections' headers show no tokens or cost. It does not say it has no journal.
 
+**What the Sequence does not show.** An older turn of a Codex Session is read from Codex only when you open it, by a
+short `codex app-server`. Codex keeps no transcript of a Subagent, so each of its Subagents is one lifeline from its
+start to its end with no steps on it. Such a turn has no journal of states and says nothing of one. A window on a
+Project of a Linked machine reads no older turn of its Sessions: the channel of a turn is `local`, so the window asks
+its own Machine, which has no transcript of that Session. The Sequence asks no model: there is no summary of a turn and no diagram of a Session's
+states.
+
 **Masked values.** A Session's events carry the placeholders Masking put in place of hidden values (`‹API_KEY_1›`), as the
 model got them. The Transcript shows the real values instead, in prompts, the agent's text (prose and code alike) and
 thinking, each with a dashed underline and its placeholder in the tooltip. Tool calls show what the agent ran, placeholders and
@@ -146,6 +153,11 @@ The find bar opens with Ctrl+F, and back is Ctrl+[.
   of a finished Subagent stays; the store names it as ended, so it has no status line, also when only the Codex tree
   says it ended. Once the view closes, they go back to the latest 100 steps of each Subagent still running, 20 lists at most. Steps
   the list no longer held when the view opened come from the Subagent's file when the transcript index read one.
+- **Budgets.** The read of a big turn stays off the main thread: for a turn of 5638 calls with 60 background
+  Subagents, whose files hold about 72 MB, the ask and a push after one more step hold the main thread at most 50 ms
+  each ([ADR-0116](../adr/0116-main-thread-budget.md)). `pnpm test:frames` measures the frames of the Sequence on that
+  turn, scrolled to its end and back, and of a live turn with five background Subagents at work, by the same frame
+  budget as its other parts.
 - **A tail is safe to re-read.** The cursor moves only past complete lines and carries the file's identity, so a truncated or
   replaced file gives a `reset`.
 
@@ -170,7 +182,7 @@ and a cursor. Later reads continue from the cursor, and "Load earlier" reads bac
 `joinPastAndLive` joins the file's events with the live ones, and `foldTranscript` turns them into rows.
 
 **Main tests.** `test/contract/transcript-parse.test.ts`, `test/contract/transcript-find.test.ts`,
-`test/unit/transcript-find.test.ts`, `test/unit/transcript-hide-tools.test.tsx`, `test/unit/sequence-view.test.tsx`, `test/contract/agent-turn-run-history.test.ts`, `test/unit/sequence-live.test.tsx`, `test/unit/sequence-live-script.test.ts`, `test/unit/session-find.test.tsx`, `test/unit/session-read-only-resume.test.tsx`,
+`test/unit/transcript-find.test.ts`, `test/unit/transcript-hide-tools.test.tsx`, `test/unit/sequence-view.test.tsx`, `test/contract/agent-turn-run-history.test.ts`, `test/unit/sequence-live.test.tsx`, `test/unit/sequence-live-script.test.ts`, `test/contract/main-thread-budget.test.ts` (the big turn), `test/e2e/frame-budget.spec.ts` (the parts `sequence` and `live-turn`), `test/unit/session-find.test.tsx`, `test/unit/session-read-only-resume.test.tsx`,
 `test/contract/session-history-tail.test.tsx`, `test/e2e/session-history-tail.spec.ts`, `test/e2e/external-session.spec.ts`,
 `test/contract/codex-history.test.ts`, `test/e2e/codex-transcript-search.spec.ts`.
 

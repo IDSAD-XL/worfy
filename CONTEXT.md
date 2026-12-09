@@ -193,7 +193,7 @@ _Avoid_: автоприёмка, самоприёмка, auto-accept
 _Avoid_: бортовой самописец, logger
 
 **Work track**:
-Лента всей работы Project-а на этой Machine за выбранный период (Day, Week, Month): Run-ы и их Wave-ы, Wave-ы, запущенные руками, turn-ы всех Session и их Subagent-ы, run-ы gate, PR merged; сверху — часы по Epic-ам без двойного счёта параллельной работы. Считается при открытии из тех же источников, что Run history, и из git; своего хранилища нет; часть периода, где источник ничего не хранит, помечена «no data». Работа Linked machine видна только как её PR в GitHub.
+Лента всей работы Project-а на этой Machine за выбранный период (Day, Week, Month): Run-ы и их Wave-ы, Wave-ы, запущенные руками, turn-ы всех Session и их Subagent-ы, run-ы gate, PR merged; сверху — часы по Epic-ам без двойного счёта параллельной работы. Считается при открытии из тех же источников, что Run history, из git и из Journal of Session states; своего хранилища нет. Day и Week, в которые входит «сейчас», — live Work track: пока вид на экране, main пересчитывает их по сигналам источников, не чаще раза в 5 с, и дорожки растут до линии «сейчас»; Month не следит; часть периода, где источник ничего не хранит, помечена «no data». Работа Linked machine видна только как её PR в GitHub.
 _Avoid_: full work track, таймлайн работы, activity log
 
 **Stable copy**:
@@ -314,6 +314,18 @@ _Avoid_: скрытое значение, секрет (секрет — лиш�
 Вид, где показан разговор одной Session: сообщения пользователя, ход агента, итоги turn-ов и поле ввода. Тот же разговор
 в малом виде показывает Node Session-и на Canvas (решение владельца 2026-11-17).
 _Avoid_: чат, окно чата, лента, chat view
+
+**Turn**:
+Ход — всё, что Session сделала от сообщения человека до его следующего сообщения, вместе с её Subagent-ами до их конца, даже если они закончили позже. Так ход считает Continuity, и так его показывает Sequence; на экране ход назван по сообщению: `Prompt 5 of 6`. Внутри хода — разделы (section): раздел — один ход Claude Code от сообщения человека или от отчёта Subagent-а до события `result`, на экране `Turn 2 · report from Explore`; так Run history называет ход Orchestrator-а (spec [worfy-agent-turn](.scratch/worfy-agent-turn/spec.md), принят владельцем 2026-12-04).
+_Avoid_: ответ, итерация, запрос, prompt (так подписан выбор хода, а не сам ход), шаг (шаг — один вызов tool или ответ модели)
+
+**Sequence**:
+Вид одного Turn как sequence diagram — вторая половина переключателя `Transcript | Sequence` в шапке Session view и view Subagent-а: вертикальная линия (lifeline) у человека (You), агента, каждого Subagent-а и каждого tool, вызовы и ответы — стрелки между ними; над схемой — полоса «Where time went». Старый ход собирает worker индекса transcript-ов из файлов Session и её Subagent-ов, идущий растёт по событиям потока Session; модель не спрашивают. Входы, кроме переключателя, — Open in Sequence в Run history и в Work track ([Transcripts and usage](docs/features/transcripts-and-usage.md)).
+_Avoid_: sequence diagram (это форма вида, а не его имя), трасса, trace, timeline (так зовутся Run history и Work track)
+
+**Journal of Session states**:
+Журнал состояний — файл worfy на каждую Session, которую worfy ведёт, Claude Code или Codex: `<WORFY_DATA_DIR>/session-states/<sessionId>.jsonl`. В нём смены состояния и их время, ожидания ответа человека (начало, конец и `toolUseId` вызова), `status` requesting и compacting и итог каждого раздела хода из `result` — длительность, токены и цена. Текста нет. Хранится 35 дней. Его читают Sequence старого хода Claude Code и Work track ([ADR-0005](docs/adr/0005-worfy-own-state-inventory.md), Amendment 2026-12-08).
+_Avoid_: журнал без уточнения, Journal (это журнал Run-а Autopilot-а), лог состояний, state log
 
 **Snippet terminal**:
 Терминал под блоком кода в чате Session-и: его открывает Run у блока-команды. В нём shell Terminal-а выполняет текст блока

@@ -3,6 +3,7 @@
   "summary": [
     "Session — один разговор с Claude Code. Свои Session-ы worfy запускает сам, каждая — Node на Canvas, а Orchestrator — главная Session Project-а. Session-ы, которые вы начали в терминале или в Claude desktop, тоже видны, только для чтения.",
     "Пока идёт turn Session, которую ведёт worfy, строка статуса говорит, что агент делает сейчас и сколько идёт этот шаг, например «Running pnpm test · 6 min». Она стоит в конце Session view и на Session Node. У каждого работающего Subagent-а своя строка — на его Node и в rail. В Transcript-е Session на Claude Code строка работающего Subagent-а тоже показывает его строку статуса и открывается в его последние шаги. Карточка Ticket-а показывает строку агента, который над ним работает.",
+    "Переключатель Transcript | Sequence в шапке Session view и окна Subagent-а показывает один ход как sequence diagram: от вашего сообщения до следующего, с разделом на каждый turn Claude Code, например «Turn 2 · report from Explore». У вас, агента, каждого Subagent-а и каждого tool своя lifeline; вызов — стрелка с именем tool и его аргументом, вызовы, чьё время пересекается, стоят в рамке «parallel ×3», а повторы после ошибки — в «retry ×3». Над схемой полоса Where time went делит ход на tools, модель, Subagent-ов, ожидание вас и compaction. Идущий ход растёт по мере событий, шаги background Subagent-ов тоже. Open in Sequence в Run history и в Work track открывает ход того момента. Work track следит за Day или Week, в которые входит «сейчас», пока он на экране: дорожки растут до линии «now», новая Session или Subagent получает дорожку сама, ожидания вас у Session заштрихованы, а её ошибки отмечены.",
     "Кольцо context meter открывает Context Map: из чего состоит контекстное окно, часть за частью, в токенах, и сколько осталось до autocompact.",
     "Окно открывается на разговоре Orchestrator-а, если только «Open worfy on» в Settings → General не говорит Canvas. Рядом с разговором стоит Project panel. Её вкладка Work перечисляет то, что ждёт вас в Project-е, — Ask-и, каждый начинается со своего глагола: Answer — ответить на вопрос или на Ticket, Allow — разрешить команду, Resume — продолжить Run или Session, Review — посмотреть pull request-ы, Accept — принять проверки. На Ask отвечают прямо в Project panel, или его строка открывает свой вид. Дальше идут Results работы и Ticket-ы в работе, каждый на шаге Working, PR или Landing. Context перечисляет инструкции, которые читают агенты, и Claude memory; Session хранит блоки rail-а: Binding и Subagent-ов. «N need you» на карточке Project-а в sidebar считает те же Ask-и: оно заменило «N PR need you» и «N waits», и Ticket, который ждёт team, в него больше не входит."
   ],
@@ -91,7 +92,8 @@
       "Запись разговора — файл транскрипта, а renderer store ничего не сохраняет. Строки транскрипта разбираются в те же AgentEvent-ы, что и живые, поэтому оба рисует одна свёртка. Транскрипты в Claude home worfy только читает.",
       "Limits сводят три источника: rate_limit_event каждой Session, rate_limits, которые Claude Code передаёт status line, и запрос usage.",
       "Строки статуса Session-ов и Subagent-ов считаются в renderer из тех же AgentEvent-ов, по одному событию за раз, а их время двигает один таймер на окно: модель не спрашивают. Context Map показывает части окна, о которых Claude Code сообщает вместе с размером контекста после каждого ответа и каждой compaction; Codex сообщает только итог.",
-      "Ask-и каждого Project-а собирает в main process один hub из того, за чем worfy и так следит: вопросы, запросы разрешения и ошибки Session-ов, Ticket-ы, Acceptance, PR inbox, journal Autopilot-а и Schedule-ы. Он ничего не опрашивает, собирает список Project-а не чаще раза в секунду и модель не спрашивает. Project panel, карточка в sidebar и badge-и View button-ов читают один и тот же список."
+      "Ask-и каждого Project-а собирает в main process один hub из того, за чем worfy и так следит: вопросы, запросы разрешения и ошибки Session-ов, Ticket-ы, Acceptance, PR inbox, journal Autopilot-а и Schedule-ы. Он ничего не опрашивает, собирает список Project-а не чаще раза в секунду и модель не спрашивает. Project panel, карточка в sidebar и badge-и View button-ов читают один и тот же список.",
+      "Ход в Sequence — модель, которую чистая функция строит из тех же AgentEvent-ов. Старый ход читается из файлов Session и её Subagent-ов в worker-е индекса транскриптов, а не в main thread, вместе с журналом состояний Session в worfy: он отделяет ожидания вас от вызовов, которые они держали, и даёт каждому разделу длительность, токены и цену; окно только рисует ход. Идущий ход строится в окне из потока событий. Where time went отдаёт каждый момент одной части: сначала ожиданию вас, потом compaction, потом вызову, потом модели, а background Subagent-у — только когда больше ничего не идёт. Live Day или Week в Work track main пересчитывает по сигналу индекса транскриптов, журнала Run-а или журнала состояний Session, не чаще раза в 5 секунд, а GitHub — не чаще раза в минуту. Ни то, ни другое модель не спрашивает."
     ],
     "files": {
       "src/main/agent/session.ts": "Одна Session: состояния, отправка, очередь, Interrupt и падение",
@@ -101,13 +103,16 @@
       "src/main/claude-home/registry.ts": "Живые и прошлые Session-ы Project-а, прочитанные из Claude home",
       "src/main/claude-home/subagents.ts": "Читает файлы Subagent-ов, только дописанное",
       "src/renderer/session/store.ts": "Renderer store и склейка прошлых и живых событий",
-      "src/main/agent/limits.ts": "LimitsTracker: сводит Limits и хранит limits.json"
+      "src/main/agent/limits.ts": "LimitsTracker: сводит Limits и хранит limits.json",
+      "src/shared/agent-turn/model.ts": "Модель хода: разделы, вызовы, parallel и retry, Subagent-ы, ожидания; чистая функция",
+      "src/main/work-track/service.ts": "Work track: читает период и следит за live Day или Week"
     },
     "limits": [
       "К сообщению можно приложить до 20 вложений. Картинка — до 3,75 МБ, файл, который копируется в папку данных Project-а, — до 20 МБ.",
       "Transcript открывается на последних 4 МБ файла, а Load earlier читает дальше назад. Renderer хранит 5000 самых новых живых событий каждой Session, а отдельно от них — 100 самых новых событий каждого Subagent-а, не больше чем для 20 Subagent-ов.",
       "Продолжить можно только законченную Session: два процесса не должны писать один транскрипт.",
-      "Project panel шириной от 320 до 640 пикселей и оставляет разговору не меньше 360; когда места не хватает, она складывается в полосу 40 пикселей. In work показывает не больше пяти Ticket-ов, а ответ на Ticket читается «Not recorded yet», если Ticket не изменился за 24 часа."
+      "Project panel шириной от 320 до 640 пикселей и оставляет разговору не меньше 360; когда места не хватает, она складывается в полосу 40 пикселей. In work показывает не больше пяти Ticket-ов, а ответ на Ticket читается «Not recorded yet», если Ticket не изменился за 24 часа.",
+      "Sequence рисует не больше 250 строк около видимой части и сворачивает три и больше вызовов одного tool подряд в одну строку. Пока Sequence открыт, store хранит до 10 000 шагов Subagent-ов хода; после закрытия — снова 100 самых новых у каждого ещё работающего Subagent-а."
     ]
   }
 }

@@ -1,7 +1,8 @@
 # 12: Feature pages EN и RU, термин глоссария, статья Guide
 
 Type: task
-Status: open
+Status: claimed 2026-12-09T14:11Z
+Branch: worfy-agent-turn/12
 Blocked by: 07, 08, 11
 Source: [spec.md](../spec.md), «Ticket-ы», 12; «Слова»; «Решение»; «Решено советником»; «Не в этом Epic-е»; «Волны»,
 Wave 6
