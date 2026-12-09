@@ -17,7 +17,7 @@
 // «Save» of Full mode (ticket 11; ADR-0123, point 5): every unsaved edit of the Project goes to its Orchestrator in one
 // message through the save signal (src/main/product/save-signal.ts), which commits them to a branch from main with a
 // docs PR. An edit whose file main changed after its version is named apart and stays; an edit main carries — now, or
-// once before main changed the file again — leaves the data folder. Silent mode has nothing to save: «Done» wrote.
+// after its version and before main changed the file again — leaves the data folder. Silent mode has nothing to save: «Done» wrote.
 //
 // The reads go through the read channel's reader (src/main/ipc/epic.ts), not a second one. No model call, no GitHub.
 import { chmod, readFile, rename, stat, writeFile } from 'node:fs/promises'
@@ -25,7 +25,7 @@ import { basename, dirname, join } from 'node:path'
 import { epicEdit, epicSave, epicUndo, type EditVersion, type EpicFile, type EpicSaveAnswer } from '../../shared/ipc/epic-edit'
 import { insideBoundary, liesIn } from '../../shared/workflow/epic-materials'
 import { editSection, type SectionEditRefusal } from '../../shared/workflow/section-edit'
-import { appSaveSignal, blobId, pastHashes, type OverviewSave, type SaveSignal } from '../product/save-signal'
+import { appSaveSignal, blobId, mainChanges, type MainChange, type OverviewSave, type SaveSignal } from '../product/save-signal'
 import { projectStore } from '../projects/store'
 import { readEpicEdits, writeEpicEdits, type EpicEdits, type KeptVersion, type StoredEdit } from '../storage/epic-edits'
 import { removeFile } from '../storage/remove'
@@ -149,7 +149,7 @@ async function undoFull(reading: Reading & { ref: MainRef }, dataDir: string, ta
 
 /**
  * The unsaved edits as «Save» hands them over, against the newest main. An edit main carries leaves the data folder:
- * one whose text main has now, and one whose text main had once and changed since (the docs PR merged, then main moved
+ * one whose text main has now, and one whose text main had after the edit's version and changed since (the docs PR merged, then main moved
  * on) — no conflict, nothing of it left to save. Of the rest, those whose file main changed after their version are
  * conflicts.
  */
@@ -163,8 +163,16 @@ async function toSave(reading: Reading & { ref: MainRef }, dataDir: string, git:
   )
   const moved = new Set(state.edits.filter((edit) => mains.get(edit.repoPath)?.text !== edit.text && mains.get(edit.repoPath)?.blob !== edit.base))
   const run = (args: readonly string[]): Promise<string> => (git ?? runGit)(ref.top, [...args])
-  const past = moved.size === 0 ? new Map<string, Set<string>>() : await pastHashes(run, ref.top, ref, [...new Set([...moved].map((edit) => edit.repoPath))])
-  const carried = (edit: StoredEdit): boolean => mains.get(edit.repoPath)?.text === edit.text || (moved.has(edit) && past.get(edit.repoPath)?.has(blobId(edit.text, edit.base)) === true)
+  const history = moved.size === 0 ? new Map<string, MainChange[]>() : await mainChanges(run, ref.top, ref, [...new Set([...moved].map((edit) => edit.repoPath))])
+  // Only main's versions after the one the edit was made on: a text main had before it (an edit back to an older text)
+  // was never carried, and dropping it would lose the edit (review of PR #2836).
+  const hadSince = (edit: StoredEdit): boolean => {
+    const changes = history.get(edit.repoPath) ?? []
+    const since = changes.findIndex((change) => change.after === edit.base)
+    const blob = blobId(edit.text, edit.base)
+    return since !== -1 && changes.slice(since + 1).some((change) => change.after === blob)
+  }
+  const carried = (edit: StoredEdit): boolean => mains.get(edit.repoPath)?.text === edit.text || (moved.has(edit) && hadSince(edit))
   const open = state.edits.filter((edit) => !carried(edit))
   if (open.length < state.edits.length) writeEpicEdits(dataDir, { edits: open, kept: state.kept })
   return {

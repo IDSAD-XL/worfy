@@ -226,6 +226,20 @@ describe('«Save» of the Epic overview', () => {
     expect(storedEdits().map((each) => each.repoPath)).toStrictEqual([TICKET])
   })
 
+  it('an edit back to a text main had before the edit’s version is no merge: a conflict once main moves on, kept and not dropped', async () => {
+    const t0 = '## Проблема\n\nПокупатель не видит сумму корзины до оплаты.\n\n'
+    write(join(repo, SPEC), readFileSync(join(repo, SPEC), 'utf8').replace('Покупатель не видит сумму корзины до оплаты.', 'Покупатель не видит скидку.'))
+    commitMain('main changes the problem')
+    // On that version the owner puts the section back as it was: the whole file is the text main had first.
+    const reverted = await edit(await material(SPEC), '## Проблема', t0)
+    expect(git(['hash-object', '--stdin'], reverted.text).trim()).toBe(blobAt(main, SPEC))
+    write(join(repo, SPEC), readFileSync(join(repo, SPEC), 'utf8').replace('Оплата идёт одной кнопкой.', 'Оплата идёт одной кнопкой, и чек.'))
+    commitMain('main changes another section')
+
+    expect(await save()).toStrictEqual({ kind: 'nothing', files: [], conflicts: [SPEC], dropped: [] })
+    expect(storedEdits().map((each) => each.text)).toStrictEqual([reverted.text])
+  })
+
   it('no edit: no message', async () => {
     expect(await save()).toStrictEqual({ kind: 'nothing', files: [], conflicts: [], dropped: [] })
     expect(sent).toStrictEqual([])

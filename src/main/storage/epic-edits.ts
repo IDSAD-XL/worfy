@@ -4,7 +4,8 @@
 // - `edits` — the unsaved edits of Full mode: the file (absolute, and its path in the repository), the blob of main
 //   the edit was made on, and the new text of the whole file. The read channel shows each over main as "not in main
 //   yet" (src/main/ipc/epic.ts); "Save" hands them to the Orchestrator (ticket 11). An edit main now has is dropped at
-//   the next edit or Undo of its file, and at "Save" — there also one whose text main had once and changed since.
+//   the next edit or Undo of its file, and at "Save" — there also one whose text main had after the edit's version and
+//   changed since.
 // - `kept` — the version of a file before each edit (Full mode: the unsaved edit before it, or none) or write (Silent
 //   mode: the file's bytes, and the hash of the bytes written over them), newest last, at most KEPT_PER_FILE per
 //   file. Undo puts the newest back and drops it.

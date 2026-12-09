@@ -182,18 +182,33 @@ const RAW_CHANGE = /:\d{6} \d{6} ([0-9a-f]+) ([0-9a-f]+) [A-Z]\d*$/
 /** The first-parent history of main, as raw changes; no setting of the machine (log.follow, log.showSignature) changes its form. */
 const PAST_OPTIONS = ['--format=', '--raw', '--no-abbrev', '--no-renames', '--no-follow', '--no-color', '--no-show-signature', '--relative', '-z', '--first-parent', '--diff-merges=first-parent']
 
-/** Every hash each of the files ever had on main, by path; the paths relative to `root`. */
-export async function pastHashes(git: Git, root: string, main: MainBranch, paths: readonly string[]): Promise<Map<string, Set<string>>> {
-  const past = new Map<string, Set<string>>()
+/** One change of a file on main: its hash before and after; all zeros for no file. */
+export interface MainChange {
+  before: string
+  after: string
+}
+
+/** The changes of each file on the first-parent history of main, oldest first, by path; the paths relative to `root`. */
+export async function mainChanges(git: Git, root: string, main: MainBranch, paths: readonly string[]): Promise<Map<string, MainChange[]>> {
+  const changes = new Map<string, MainChange[]>()
   for (const some of chunks(paths)) {
     const parts = (await git(['-C', root, '--literal-pathspecs', 'log', ...PAST_OPTIONS, main.sha, '--', ...some])).split('\0')
     for (let at = 0; at + 1 < parts.length; at++) {
       const change = RAW_CHANGE.exec(parts[at]!)
       if (change === null) continue
       const path = parts[++at]!
-      past.set(path, (past.get(path) ?? new Set<string>()).add(change[1]!).add(change[2]!))
+      changes.set(path, [...(changes.get(path) ?? []), { before: change[1]!, after: change[2]! }])
     }
   }
+  // git log gives the newest first.
+  for (const list of changes.values()) list.reverse()
+  return changes
+}
+
+/** Every hash each of the files ever had on main, by path. */
+async function pastHashes(git: Git, root: string, main: MainBranch, paths: readonly string[]): Promise<Map<string, Set<string>>> {
+  const past = new Map<string, Set<string>>()
+  for (const [path, changes] of await mainChanges(git, root, main, paths)) past.set(path, new Set(changes.flatMap((change) => [change.before, change.after])))
   return past
 }
 
