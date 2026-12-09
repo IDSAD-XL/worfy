@@ -63,8 +63,50 @@ Source: [spec.md](../spec.md), «Ticket-ы», 5; «Решение», 1–3; «Р
 ## Готово, когда
 
 - [ ] Component test-ы Sequence из «Test-ы» зелёные.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/sequence-view.test.tsx test/unit/session-view.test.tsx test/unit/transcript-hide-tools.test.tsx` exit 0 · mac - · f1aadb1dadc138b4f033b312f75946ed0bb6bf28
 - [ ] e2e `test/e2e/session-view.spec.ts` со сценарием Sequence зелёный в `ci-ok`.
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0; `ci-ok` зелёный на head PR.
 - [ ] (вручную) Сделай: в Stable worfy открой Session Orchestrator-а, переключи на Sequence, листай ходы → Должно быть:
       chip tool и аргумент читаются, ответы на строке вызова, шапка не обрезана.
   - needs: mac stable
+
+## Итог
+
+**Вид.** Новая папка `src/renderer/agent-turn/`. `sequence.ts` — чистая раскладка хода в строки: lifeline-ы You, Agent,
+каждый Subagent и каждый tool; разделы `Turn 1 · you` / `Turn 2 · report from Explore` со сворачиванием; вызов —
+сплошная стрелка с chip-ом tool и аргументом (`argumentParts`: у файла имя жирным, папка бледно, путь Windows тоже; у
+команды программа жирным); короткий удачный ответ `✓ 0.4 s` на строке вызова (`compactAnswer`, порог `LONG_CALL_MS`
+10 с), у ошибки и длинного вызова — своя пунктирная стрелка; рамки `parallel ×N` и `retry ×N` из групп модели; три и
+больше удачных вызова одного tool подряд — строка `Read ×N`, открывается щелчком; шаги Subagent-а — в разделе по своему
+времени; всё, что после следующего сообщения человека, — после строки «Your next message», отчёт помечен; compaction
+— полоса. `SequenceView.tsx` рисует это: выбор хода `‹ Prompt N of M · K turns ›`, строки через `rowWindow`
+(`src/renderer/session/row-window.ts`, не больше 250; высоты строк фиксированы, поэтому без измерения), панель шага
+(tool, аргумент, начало, длительность, первая строка результата или ошибки, «Show in Transcript»). `sequence.css` — на
+токенах worfy.
+
+**Откуда ход.** Ход Session — готовая модель канала Ticket-а 04: `turn-store.ts` подписывается на
+`claudeHome.watchAgentTurn` через общий `pushedChannel`, пока ход на экране; ход Codex Session спрашивается один раз
+`claudeHome.agentTurn`. Канал не менялся. Список ходов для «Prompt N of M» — сообщения человека среди событий, которые
+держит Transcript, по правилу модели (`agentTurns`); пока у Transcript есть непрочитанное начало файла, подпись —
+«of the last M», а ‹ на первом ходе читает его. Поле со счётом ходов в канал не добавлено: оно потребовало бы читать
+весь transcript в worker-е при каждом push. View Subagent-а строит модель своего хода из уже прочитанных событий: канал
+по `agentId` ход не отдаёт. Текст — тот же, что в событиях Transcript, с placeholder-ами Masking.
+
+**Шапка и переключатель.** `ViewSwitch.tsx` — `SegmentedControl` `Transcript | Sequence` справа рядом с Hide tools в
+`SessionView.tsx` и `ExternalSessionPanel.tsx` (у Product Session нет). В режиме Sequence Hide tools не рисуется, find
+bar тоже; Transcript остаётся смонтированным, но скрытым (`.w-session__transcript-slot`). В окне по умолчанию сегменты —
+иконки с именем в aria-label и tooltip, имена видны при шапке от 1400 px (`session.css`), как слово «← Orchestrator».
+`session-mode.ts` держит режим и «Show in Transcript»: переключает на Transcript и передаёт ему `jump` с id вызова.
+`Transcript.tsx` (`jumpsTo`) находит строку группы вызовов (свёрнутую Hide tools тоже) или строку Subagent-а, которого
+вызов запустил; строку прокручивает в середину и на 1,6 с подсвечивает. Шаг Subagent-а ведёт к вызову, который его
+запустил.
+
+**Feature page.** `docs/features/transcripts-and-usage.md` — абзац «Sequence», пункт в «How it works», строка таблицы и
+test; `docs/features/sessions.md` — шапка Session view. Русские страницы не правились (ADR-0088).
+
+**Проверено.** `test/unit/sequence-view.test.tsx` (новый) красный до вида, зелёный после; `session-view.test.tsx` —
+переключатель и скрытый Hide tools, у Product Session переключателя нет; `transcript-hide-tools.test.tsx` — прыжок к
+вызову по id. 32 файла test-ов модулей — exit 0 (863 test-а); `pnpm typecheck`, `pnpm lint` — exit 0. Mutant-ы: без
+порога 10 с, Hide tools в режиме Sequence, прыжок без строк вызовов, пропущенная группа parallel — все красные. e2e
+`test/e2e/session-view.spec.ts` (Sequence на ходе с вызовами и Subagent-ом, шапка в 1280 px, «Show in Transcript»)
+написан и проверен typecheck-ом, локально не запускался — его гоняет CI. Ручной пункт ждёт владельца.
