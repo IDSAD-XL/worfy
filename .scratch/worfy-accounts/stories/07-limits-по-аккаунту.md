@@ -224,3 +224,25 @@ Codex Session пишет окна в первый аккаунт, пока не 
    - Ответ: по окну «Work»: `LimitsWait` передаёт `projectId` в `state`, и приложение отвечает состоянием аккаунта,
      который называют настройки Project-а.
    - Строки: `src/main/autopilot/limits-wait.ts:196`
+
+## 11. Что нашёл review и что осталось
+
+> VERIFIED
+>
+> PR #2833 (worfy-accounts 07), head 85000af76, CI-fix commit by the orchestrator on top of the r2-verified head f22a728ac.
+> - CI on f22a728ac was red on one test, test/contract/test-timeout-scale.test.ts:91 (linux-tests 2/4, windows full-suite): test/contract/limits-accounts.test.ts:21 wrote the spawn limit as a bare `20_000`. Fixed by `ms(20_000)` (test/time-scale.ts); no other change. limits-accounts and test-timeout-scale: 13 passed, exit 0.
+>
+> Review depth: medium — ticket default (one-line CI fix)
+> Review tokens: not measured
+
+Code: `test/contract/test-timeout-scale.test.ts:91-91` · key lines: 91
+
+```ts
+  it('no file under test/ and no configuration of the run writes a limit as a bare number', () => {
+```
+
+Code: `test/contract/limits-accounts.test.ts:21-21` · key lines: 21
+
+```ts
+const MJS = join(__dirname, '..', '..', 'scripts', 'statusline-bridge.mjs')
+```
