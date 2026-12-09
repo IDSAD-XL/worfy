@@ -46,7 +46,40 @@ Contract test-ы сигнала: сообщение с правками вне `
 ## Готово, когда
 
 - [ ] Contract test: «Save» с правкой spec-а и Ticket-а — одно сообщение Orchestrator-у с путями, текстами и версией main.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/epic-save.test.ts test/contract/product-save-signal.test.ts` exit 0 · mac - · 3408f3e68652d21b08dbe2849ab0c24ec8053058
 - [ ] Contract test: файл, изменённый в main после версии правки, назван отдельно; правка в папке данных сохранена.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/epic-save.test.ts test/contract/product-save-signal.test.ts` exit 0 · mac - · 3408f3e68652d21b08dbe2849ab0c24ec8053058
 - [ ] Contract test: когда main несёт текст правки, правка уходит из папки данных.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/epic-save.test.ts` exit 0 · mac - · 3408f3e68652d21b08dbe2849ab0c24ec8053058
 - [ ] Contract test: без правок сообщения нет; `test/contract/product-save-signal.test.ts` зелёный без правок ожиданий.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/epic-save.test.ts test/contract/product-save-signal.test.ts` exit 0 · mac - · 3408f3e68652d21b08dbe2849ab0c24ec8053058
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0; `ci-ok` зелёный на head PR.
+
+## Итог
+
+«Save» в Full mode — канал `epic.save` (`project`, `write`; `src/shared/ipc/epic-edit.ts`, обработчик —
+`src/main/ipc/epic-edit.ts`). Кнопку зовёт Ticket 12; без нажатия «Save» правки обзора никуда не уходят: `product_save` и
+закрытие Node Product Session их не отправляют.
+
+- **Сбор** — все несохранённые правки Project-а из папки данных (`epic-edits.json` Ticket-а 10, второго хранилища нет),
+  против самого нового main, в той же очереди Project-а, что `epic.edit` и `epic.undo`. Отправка — после очереди.
+- **Сообщение** — `overviewSaveMessage` в `src/main/product/save-signal.ts`, через тот же `send`, что у `product_save`
+  (`appSaveSignal`: Session Orchestrator-а, занятый Orchestrator получает его после своего хода). В нём для каждой правки:
+  путь в репозитории, blob main, на котором она сделана, blob нового текста и сам текст в блоке, чей забор длиннее
+  любого ряда обратных кавычек в тексте; пометки «CRLF line endings» и «no newline at the end». Просьба: docs PR из ветки
+  от main, остальные изменения checkout-а не трогать; перед записью сверить blob main с версией правки, после записи —
+  `git hash-object` с новым blob-ом (иначе файл не commit-ить и сказать владельцу). Blob считается SHA-1 или SHA-256 —
+  как у версии правки.
+- **Конфликт** — правка, чей файл main изменил после её версии (или удалил), названа отдельным списком «do not save»
+  без текста и остаётся в папке данных; чтение по-прежнему показывает обе версии.
+- **После merge** — правка, текст которой main несёт сейчас или нёс раньше (docs PR влит, потом main изменил файл
+  снова: история main по `git log --raw`, как у «older than main» `product_save`), уходит из папки данных при «Save» и
+  попадает в ответ `dropped`; это не конфликт. Пометка «not in main yet» гасла и раньше, при чтении.
+- **Без отправки** — нет правок к сохранению (или только конфликты): ответ `nothing`, сообщения нет; те же правки второй
+  раз — `already`; Autopilot ведёт Orchestrator-а — `autopilot`; Silent mode — `silent` (там «Done» и есть запись).
+
+Test-ы: `test/contract/epic-save.test.ts` (7, канал над настоящим git и fake Orchestrator-ом), в
+`test/contract/product-save-signal.test.ts` — 6 новых (сообщение, SHA-256, конфликт, нет правок, повтор и Autopilot,
+`product_save` не изменился), прежние ожидания не тронуты; `test/unit/link-access.test.ts` — `epic.save` среди вызовов
+`write`. Mutant-ы — красные: без проверки истории main, blob всегда SHA-1, конфликт среди правок к сохранению, забор
+всегда из трёх кавычек, без удаления правки из папки данных.
