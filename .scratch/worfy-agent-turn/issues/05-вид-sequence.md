@@ -117,3 +117,8 @@ test; `docs/features/sessions.md` — шапка Session view. Русские с
 сворачивается в `Read ×N`; закрытие вида снимает подписку. Комментарий `ViewSwitch.tsx` исправлен: `SessionPanel` не
 пересоздаётся по Session, поэтому режим переходит к другой Session этой панели; окно Subagent-а открывается на
 Transcript.
+
+**После красного CI.** Цвет Subagent-а в виде Sequence берётся из token-а `--sequence-subagent` (`tokens.css`): вне
+темы `kind-*` называют только три разрешённых файла. Шапка на Windows при 1280 px отдала переключателю всё место имени
+модели. Слова «this session» у поля Week теперь показываются только в шапке от 1400 px, а tooltip поля по-прежнему
+говорит, чья это доля.

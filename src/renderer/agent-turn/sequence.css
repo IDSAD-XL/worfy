@@ -10,7 +10,7 @@
   font-size: var(--text-12);
   /* The colours of the kinds of lane: the tools, the Subagents, the waits for the person. */
   --w-seq-tool: var(--accent);
-  --w-seq-subagent: var(--kind-subagent);
+  --w-seq-subagent: var(--sequence-subagent);
   --w-seq-wait: var(--span-wait);
   --w-seq-error: var(--blocked-text);
 }

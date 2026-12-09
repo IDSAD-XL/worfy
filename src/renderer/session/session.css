@@ -314,7 +314,18 @@
   display: none;
 }
 
+/* The switch takes about 66 px of a header short of room (at 1280 px the model's name kept 18 px before it). The
+   words «this session» after the week's share give those back below 1400 px: «Week ≈1.6%» stays, and the field's
+   tooltip says whose share it is. */
+.w-session__fact-label--share-tail {
+  display: none;
+}
+
 @container w-session-bar (width >= 1400px) {
+  .w-session__fact-label--share-tail {
+    display: inline;
+  }
+
   .w-session__mode-switch .w-segmented__item {
     padding: 0 8px 0 6px;
   }

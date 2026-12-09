@@ -218,7 +218,8 @@ function SessionShare({ projectId, sessionId, vendor, cost }: { projectId: strin
       <span className="w-mono w-session__cost" data-testid="session-cost" data-share={words?.share ? 'true' : undefined}>
         {words?.amount ?? '—'}
       </span>
-      <span className="w-session__fact-label">this session</span>
+      {/* Its words only in a header with room to spare (session.css): the tooltip names the share in full. */}
+      <span className="w-session__fact-label w-session__fact-label--share-tail">this session</span>
     </span>
   )
 }

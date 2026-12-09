@@ -109,6 +109,8 @@
   --kind-session-tint: #e6f2fa;
   /* A Subagent has the colour of its Session, drawn as an outline only. */
   --kind-subagent: var(--kind-session);
+  /* A Subagent's lane and steps in the Sequence view of a turn (agent-turn/sequence.css): its kind's colour. */
+  --sequence-subagent: var(--kind-subagent);
   --kind-epic: #9a7a00;
   --kind-epic-tint: #f6f0d9;
 

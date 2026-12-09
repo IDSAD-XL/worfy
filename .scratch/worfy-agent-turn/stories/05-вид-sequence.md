@@ -115,7 +115,7 @@ function jumpsTo(item: TranscriptItem, jump: TranscriptJump): boolean {
 
 ## 6. Переключатель в шапке и скрытый Hide tools
 
-Code: `src/renderer/session/SessionView.tsx:343-346` · key lines: 344, 346
+Code: `src/renderer/session/SessionView.tsx:344-347` · key lines: 345, 347
 
 ```tsx
   const modes = useSessionMode(quotes)
@@ -152,6 +152,10 @@ live-ход и ожидание человека из журнала — Ticket-
   (`session-mode.ts`); пустой вид при непрочитанном начале transcript-а даёт «‹ Load earlier»; ошибка внутри серии
   одного tool рвёт серию; закрытие вида вызывает `claudeHome.unwatchAgentTurn`. Mutant-ы каждого из четырёх —
   красный `sequence-view.test.tsx`, каждый на своём test-е.
+- После красного CI: цвет Subagent-а берётся из token-а `--sequence-subagent` в `tokens.css`, а не из `--kind-subagent`
+  (`node-kind-header.test.tsx` красный на старой строке, зелёный после). Переключатель занял около 66 px шапки, и на
+  Windows имя модели при 1280 px сжалось до 0 (e2e `codex-session.spec.ts`). Слова «this session» у поля Week теперь
+  видны только в шапке от 1400 px и возвращают это место. jsdom не считает layout, поэтому это держит только e2e.
 
 ## Проверить себя
 
