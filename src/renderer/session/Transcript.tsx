@@ -94,8 +94,9 @@ export interface TranscriptProps {
   narration?: NarrationLines | null | undefined
   /**
    * A row to bring into view (worfy-polish ticket 102, QuoteComments.tsx): the agent's text row of a quote's
-   * message, or the user's row whose text is a sent message. A row not drawn is drawn first; then
-   * `onJump` gets its element. Once per `seq`.
+   * message, or the user's row whose text is a sent message; or the row of a tool call, for «Show in Transcript» of
+   * the Sequence view (worfy-agent-turn ticket 05). A row not drawn is drawn first; then `onJump` gets its element.
+   * Once per `seq`.
    */
   jump?: TranscriptJump | null | undefined
   onJump?: ((row: HTMLElement, jump: TranscriptJump) => void) | undefined
@@ -117,8 +118,23 @@ export interface TranscriptProps {
   masking?: MaskedSessionRef | null | undefined
 }
 
-/** What `jump` brings into view: the text row of `anchor` (fold.ts), or the last user's row whose text is `prompt`. */
-export type TranscriptJump = { seq: number } & ({ anchor: string; prompt?: undefined } | { prompt: string; anchor?: undefined })
+/**
+ * What `jump` brings into view: the text row of `anchor` (fold.ts), the last user's row whose text is `prompt`, or the
+ * row of the tool call `toolUseId` — its run of calls, or the row of the Subagent it started.
+ */
+export type TranscriptJump = { seq: number } & (
+  | { anchor: string; prompt?: undefined; toolUseId?: undefined }
+  | { prompt: string; anchor?: undefined; toolUseId?: undefined }
+  | { toolUseId: string; anchor?: undefined; prompt?: undefined }
+)
+
+/** Whether `item` is the row `jump` brings into view. */
+function jumpsTo(item: TranscriptItem, jump: TranscriptJump): boolean {
+  if (jump.anchor !== undefined) return item.kind === 'text' && item.anchor === jump.anchor
+  if (jump.prompt !== undefined) return item.kind === 'prompt' && typedText(item.text) === jump.prompt
+  const { toolUseId } = jump
+  return (item.kind === 'tools' && item.calls.some((call) => call.id === toolUseId)) || (item.kind === 'subagent' && item.toolUseId === toolUseId)
+}
 
 export interface EarlierControl {
   /** Reads the events before the shown ones; the log keeps the row the reader looked at in place. */
@@ -1308,7 +1324,7 @@ export function Transcript(props: TranscriptProps) {
     let key: string | undefined
     for (let at = items.length - 1; at >= 0 && key === undefined; at -= 1) {
       const one = items[at]!
-      if (jump.anchor !== undefined ? one.kind === 'text' && one.anchor === jump.anchor : one.kind === 'prompt' && typedText(one.text) === jump.prompt) key = one.key
+      if (jumpsTo(one, jump)) key = one.key
     }
     if (key === undefined) {
       jumped.current = jump.seq

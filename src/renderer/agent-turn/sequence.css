@@ -1,0 +1,532 @@
+/* The Sequence view of a turn (SequenceView.tsx, worfy-agent-turn ticket 05): variant A of
+   docs/product/affectui/prototype-agent-turn.html, on worfy's tokens (tokens.css). */
+
+.w-seq {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  background: var(--surface);
+  font-size: var(--text-12);
+  /* The colours of the kinds of lane: the tools, the Subagents, the waits for the person. */
+  --w-seq-tool: var(--accent);
+  --w-seq-subagent: var(--kind-subagent);
+  --w-seq-wait: var(--span-wait);
+  --w-seq-error: var(--blocked-text);
+}
+
+.w-seq__bar {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  min-width: 0;
+  padding: 6px var(--space-4);
+  border-bottom: 1px solid var(--border);
+}
+
+.w-seq__picker {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 2px;
+  color: var(--text-secondary);
+}
+
+.w-seq__step {
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-button);
+  background: var(--surface);
+  color: var(--text-secondary);
+  font: inherit;
+  cursor: pointer;
+}
+
+.w-seq__step:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+.w-seq__picked {
+  padding: 0 6px;
+  font-variant-numeric: tabular-nums;
+}
+
+.w-seq__prompt {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--text-muted);
+}
+
+.w-seq__empty {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--text-muted);
+  font-size: var(--text-13);
+}
+
+.w-seq__body {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+}
+
+.w-seq__scroll {
+  flex: 1;
+  min-width: 0;
+  overflow: auto;
+  position: relative;
+}
+
+/* The lane names stay at the top while the rows scroll under them. */
+.w-seq__lanes {
+  position: sticky;
+  top: 0;
+  z-index: 3;
+  height: 32px;
+  background: var(--surface);
+  border-bottom: 1px solid var(--border);
+}
+
+.w-seq__lane {
+  position: absolute;
+  top: 6px;
+  max-width: 128px;
+  transform: translateX(-50%);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  padding: 1px 9px;
+  border: 1px solid var(--border-strong);
+  border-radius: 999px;
+  background: var(--surface);
+  font-weight: 600;
+}
+
+.w-seq__lane--tool {
+  color: var(--w-seq-tool);
+}
+
+.w-seq__lane--subagent {
+  color: var(--w-seq-subagent);
+}
+
+.w-seq__diagram {
+  position: relative;
+}
+
+.w-seq__life {
+  position: absolute;
+  width: 0;
+  border-left: 1px solid var(--border-strong);
+  pointer-events: none;
+}
+
+.w-seq__life--tool {
+  border-left-color: color-mix(in srgb, var(--w-seq-tool) 40%, transparent);
+}
+
+.w-seq__life--subagent {
+  border-left: 2px solid color-mix(in srgb, var(--w-seq-subagent) 70%, transparent);
+}
+
+.w-seq__life--after {
+  border-left-style: dashed;
+  opacity: 0.6;
+}
+
+.w-seq__row {
+  position: relative;
+}
+
+.w-seq__row--after {
+  opacity: 0.7;
+}
+
+.w-seq__time {
+  position: absolute;
+  left: 4px;
+  top: 50%;
+  width: 40px;
+  transform: translateY(-50%);
+  text-align: right;
+  font-size: var(--text-11);
+  color: var(--text-muted);
+}
+
+/* An arrow between two lanes, its head at the lane it goes to. */
+.w-seq__arrow {
+  position: absolute;
+  top: 50%;
+  height: 0;
+  border-top: 1.5px solid currentColor;
+  pointer-events: none;
+}
+
+.w-seq__arrow::after {
+  content: '';
+  position: absolute;
+  right: -1px;
+  top: -4.5px;
+  border: 3.5px solid transparent;
+  border-left: 6px solid currentColor;
+  border-right-width: 0;
+}
+
+.w-seq__arrow--back::after {
+  right: auto;
+  left: -1px;
+  border-left-width: 0;
+  border-right: 6px solid currentColor;
+}
+
+.w-seq__arrow--dashed {
+  border-top-style: dashed;
+}
+
+.w-seq__arrow--tool {
+  color: var(--w-seq-tool);
+}
+
+.w-seq__arrow--subagent {
+  color: var(--w-seq-subagent);
+}
+
+.w-seq__arrow--wait {
+  color: var(--w-seq-wait);
+}
+
+.w-seq__arrow--error {
+  color: var(--w-seq-error);
+}
+
+.w-seq__arrow--you {
+  color: var(--text-secondary);
+}
+
+/* A call: the chip of its tool, its argument monospace, its answer when short. On the line, over it. */
+.w-seq__label {
+  position: absolute;
+  top: 50%;
+  transform: translateY(-50%);
+  z-index: 1;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+  height: 20px;
+  padding: 0 4px 0 0;
+  border: 0;
+  border-radius: 5px;
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+  text-align: left;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.w-seq__label:hover {
+  box-shadow: 0 0 0 1px var(--border-strong);
+}
+
+.w-seq__label:focus-visible,
+.w-seq__label--selected {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+.w-seq__label--reply {
+  padding-left: 4px;
+}
+
+.w-seq__chip {
+  flex: none;
+  padding: 0 6px;
+  border-radius: 4px;
+  font-size: var(--text-11);
+  font-weight: 600;
+  line-height: 17px;
+  background: var(--w-seq-tool);
+  color: var(--primary-text);
+}
+
+.w-seq__chip--subagent {
+  background: var(--w-seq-subagent);
+}
+
+.w-seq__chip--error {
+  background: var(--w-seq-error);
+}
+
+.w-seq__arg {
+  display: inline-flex;
+  min-width: 0;
+  flex: 0 1 auto;
+  overflow: hidden;
+  padding: 0 5px;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  background: var(--surface-raised);
+  font-size: var(--text-11);
+  line-height: 16px;
+  color: var(--text-secondary);
+  white-space: pre;
+}
+
+.w-seq__arg b {
+  flex: none;
+  font-weight: 650;
+  color: var(--text);
+}
+
+.w-seq__dir {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: var(--text-muted);
+}
+
+.w-seq__rest {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.w-seq__answer {
+  flex: none;
+  color: var(--text-secondary);
+  font-variant-numeric: tabular-nums;
+}
+
+.w-seq__answer--long {
+  font-weight: 700;
+  color: var(--text);
+}
+
+.w-seq__answer--running {
+  color: var(--working-text);
+}
+
+.w-seq__error {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: var(--w-seq-error);
+}
+
+/* The person's message, a report, a wait: a note on the arrow, quieter than a call. */
+.w-seq__note {
+  position: absolute;
+  top: 50%;
+  transform: translateY(-50%);
+  z-index: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  padding: 0 4px;
+  background: var(--surface);
+  color: var(--text-secondary);
+  font-style: italic;
+}
+
+.w-seq__note--report {
+  color: var(--w-seq-subagent);
+  font-style: normal;
+  font-weight: 600;
+}
+
+.w-seq__note--wait {
+  color: var(--text);
+  font-style: normal;
+  border-left: 3px solid var(--w-seq-wait);
+}
+
+.w-seq__mark {
+  margin-left: 6px;
+  padding: 0 5px;
+  border: 1px dashed var(--border-strong);
+  border-radius: 4px;
+  font-size: var(--text-11);
+  font-weight: 400;
+  color: var(--text-muted);
+}
+
+/* A section: one turn of Claude Code; folds to this line. */
+.w-seq__row--section {
+  border-top: 1px solid var(--border-strong);
+  background: var(--surface-raised);
+}
+
+.w-seq__section {
+  position: sticky;
+  left: 0;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  height: 100%;
+  padding: 0 var(--space-4) 0 10px;
+  border: 0;
+  background: none;
+  color: var(--text-secondary);
+  font: inherit;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.w-seq__section b {
+  color: var(--text);
+  font-size: var(--text-13);
+}
+
+.w-seq__caret {
+  width: 12px;
+  color: var(--text-muted);
+}
+
+.w-seq__muted {
+  color: var(--text-muted);
+}
+
+/* The person's next message: a line across every lane. */
+.w-seq__next-line {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 50%;
+  border-top: 1.5px solid var(--text);
+}
+
+.w-seq__next-label {
+  position: absolute;
+  top: 50%;
+  transform: translateY(-50%);
+  padding: 0 8px;
+  border: 1.5px solid var(--text);
+  border-radius: 999px;
+  background: var(--surface);
+  color: var(--text);
+  white-space: nowrap;
+}
+
+/* The frames `parallel ×N` and `retry ×N`: a tab, then the box of their calls. */
+.w-seq__frame-tab {
+  position: absolute;
+  bottom: 0;
+  padding: 0 7px;
+  border: 1px solid var(--border-strong);
+  border-radius: 6px 6px 0 0;
+  background: var(--surface-raised);
+  color: var(--text-secondary);
+  font-size: var(--text-11);
+  line-height: 16px;
+}
+
+.w-seq__frame-tab--retry {
+  color: var(--blocked-text);
+  border-color: var(--blocked-ring);
+  background: var(--blocked-bg);
+}
+
+.w-seq__row--framed::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: var(--w-seq-frame-left, 0);
+  right: 8px;
+  border: 1px solid var(--border-strong);
+  border-top: 0;
+  border-bottom: 0;
+  background: color-mix(in srgb, var(--text) 3%, transparent);
+  pointer-events: none;
+}
+
+.w-seq__row--retry::before {
+  border-color: var(--blocked-ring);
+}
+
+.w-seq__row--frame-end::before {
+  border-bottom: 1px solid var(--border-strong);
+  border-radius: 0 0 6px 6px;
+}
+
+.w-seq__row--retry.w-seq__row--frame-end::before {
+  border-bottom-color: var(--blocked-ring);
+}
+
+/* A compaction: a band across every lane. */
+.w-seq__band {
+  position: absolute;
+  top: 3px;
+  bottom: 3px;
+  display: flex;
+  align-items: center;
+  padding-left: var(--space-3);
+  border-radius: 4px;
+  background: color-mix(in srgb, var(--context-messages) 18%, transparent);
+  color: var(--text-secondary);
+}
+
+/* The panel of a step. */
+.w-seq__panel {
+  flex: none;
+  width: 320px;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  padding: var(--space-3) var(--space-4);
+  border-left: 1px solid var(--border);
+  background: var(--surface);
+  overflow: auto;
+}
+
+.w-seq__panel-head {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.w-seq__spacer {
+  flex: 1;
+}
+
+.w-seq__close {
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-button);
+  background: none;
+  color: var(--text-secondary);
+  font-size: var(--text-15);
+  cursor: pointer;
+}
+
+.w-seq__facts {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: 4px 10px;
+  margin: 0;
+}
+
+.w-seq__facts dt {
+  color: var(--text-muted);
+}
+
+.w-seq__facts dd {
+  margin: 0;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.w-seq__panel .w-session__button {
+  align-self: flex-start;
+}

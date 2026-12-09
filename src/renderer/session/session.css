@@ -292,6 +292,54 @@
   box-shadow: var(--shadow-control);
 }
 
+/* The switch Transcript | Sequence (agent-turn/ViewSwitch.tsx, worfy-agent-turn ticket 05): in the default window
+   its segments are their icons, as narrow as Hide tools beside it; their names only in a header with room to spare,
+   as «← Orchestrator» shows its word. */
+.w-session__mode-switch {
+  display: inline-flex;
+  flex: none;
+}
+
+.w-session__mode-switch .w-segmented {
+  padding: 1px;
+}
+
+.w-session__mode-switch .w-segmented__item {
+  height: 22px;
+  padding: 0 6px;
+  font-size: var(--text-12);
+}
+
+.w-session__mode-switch .w-segmented__label {
+  display: none;
+}
+
+@container w-session-bar (width >= 1400px) {
+  .w-session__mode-switch .w-segmented__item {
+    padding: 0 8px 0 6px;
+  }
+
+  .w-session__mode-switch .w-segmented__label {
+    display: inline;
+  }
+}
+
+/* The Transcript's place in the chat: no box of its own; unseen while the Sequence view stands in its place. */
+.w-session__transcript-slot {
+  display: contents;
+}
+
+.w-session__transcript-slot[hidden] {
+  display: none;
+}
+
+/* The row of a call «Show in Transcript» of the Sequence view brought into view (agent-turn/session-mode.ts): lit for a moment. */
+[data-item][data-sequence-shown] {
+  border-radius: var(--radius-button);
+  background: var(--selected);
+  box-shadow: inset 3px 0 0 var(--accent);
+}
+
 /* A toggle in the header (Hide tools): a square icon button, pressed while on. */
 .w-session__toggle {
   width: var(--w-session-button-height);

@@ -1,7 +1,7 @@
 # 05: Вид Sequence в Session view и в view Subagent-а
 
 Type: task
-Status: open
+Status: claimed 2026-12-09T05:55Z
 Blocked by: 03, 04
 Source: [spec.md](../spec.md), «Ticket-ы», 5; «Решение», 1–3; «Решено советником» («Шапка», «Объём», «Privacy»);
 «Решения по реализации» («Вид»); «Решения по test-ам», Component и e2e; решения владельца (вариант A, читаемость);

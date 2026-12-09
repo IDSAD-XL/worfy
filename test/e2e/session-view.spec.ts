@@ -393,6 +393,133 @@ test('«Hide tools» folds the ordinary tool calls around an error, per Session:
   }
 })
 
+/**
+ * The transcript of a turn with calls and a Subagent, as Claude Code writes it (worfy-agent-turn ticket 05): the
+ * prompt; an Agent call whose Explore Subagent reads a file in its own transcript; Bash ✓ in 0.4 s, Edit ✗, a 12 s
+ * Bash; the answer.
+ */
+function sequenceTranscript(sessionId: string, cwd: string): void {
+  let n = 0
+  const at = (seconds: number): string => new Date(Date.UTC(2026, 9, 23, 10, 0, 0) + seconds * 1000).toISOString()
+  const record = (type: 'user' | 'assistant', content: unknown, seconds: number, extra: Record<string, unknown> = {}) =>
+    JSON.stringify({ type, isSidechain: false, timestamp: at(seconds), cwd, sessionId, entrypoint: 'sdk-ts', uuid: `${sessionId}-${(n += 1)}`, message: { role: type, content, ...(type === 'assistant' ? { id: `msg_${n}`, model: 'claude-haiku-4-5-20251001' } : {}) }, ...extra })
+  const call = (id: string, name: string, input: unknown, from: number, to: number, result: string, isError = false, extra: Record<string, unknown> = {}) => [
+    record('assistant', [{ type: 'tool_use', id, name, input }], from),
+    record('user', [{ type: 'tool_result', tool_use_id: id, content: result, is_error: isError }], to, extra),
+  ]
+  const agentId = 'aseq0000000000001'
+  const lines = [
+    record('user', 'map the parser and fix the lint', 0),
+    ...call('toolu_seq_agent', 'Agent', { description: 'Map the parser', subagent_type: 'Explore', prompt: 'Find the parser.' }, 1, 5, 'The parser is in src/shared/transcript/parse.ts.', false, {
+      toolUseResult: { status: 'completed', agentId, description: 'Map the parser', agentType: 'Explore' },
+    }),
+    ...call('toolu_seq_bash', 'Bash', { command: 'pnpm lint' }, 6, 6.4, '0 problems'),
+    ...call('toolu_seq_edit', 'Edit', { file_path: 'src/renderer/session/fold.ts' }, 7, 7.3, 'String to replace not found in file.', true),
+    ...call('toolu_seq_test', 'Bash', { command: 'pnpm test' }, 8, 20, 'Tests passed'),
+    record('assistant', [{ type: 'text', text: 'The parser is mapped; the edit missed.' }], 21),
+  ]
+  const dir = join(claudeHome, 'projects', cwd.normalize('NFC').replace(/[^a-zA-Z0-9]/g, '-'))
+  mkdirSync(join(dir, sessionId, 'subagents'), { recursive: true })
+  writeFileSync(join(dir, `${sessionId}.jsonl`), `${lines.join('\n')}\n`)
+  // The Subagent's own transcript: its prompt and one step.
+  let m = 0
+  const own = (type: 'user' | 'assistant', content: unknown, seconds: number) =>
+    JSON.stringify({ type, isSidechain: true, agentId, timestamp: at(seconds), cwd, sessionId, uuid: `${agentId}-${(m += 1)}`, message: { role: type, content, ...(type === 'assistant' ? { id: `msg_a${m}`, model: 'claude-haiku-4-5-20251001' } : {}) } })
+  const subagent = [
+    own('user', 'Find the parser.', 1.5),
+    own('assistant', [{ type: 'tool_use', id: 'toolu_seq_read', name: 'Read', input: { file_path: 'src/shared/transcript/parse.ts' } }], 2),
+    own('user', [{ type: 'tool_result', tool_use_id: 'toolu_seq_read', content: '1\t// the parser' }], 2.3),
+    own('assistant', [{ type: 'text', text: 'The parser is in src/shared/transcript/parse.ts.' }], 4),
+  ]
+  writeFileSync(join(dir, sessionId, 'subagents', `agent-${agentId}.jsonl`), `${subagent.join('\n')}\n`)
+}
+
+test('Session view → Sequence: a turn read from the transcript with its calls and its Subagent, «Show in Transcript», the header in one line (worfy-agent-turn ticket 05)', async () => {
+  const env = { WORFY_DATA_DIR: dataDir, WORFY_CLAUDE_HOME: claudeHome, WORFY_AGENT_SCRIPT: 'hide-tools' }
+  const open = async (window: Page): Promise<Locator> => {
+    const node = window.getByTestId('orchestrator-node')
+    await expect(node.getByTestId('orchestrator-state')).toHaveText('idle')
+    await node.locator('.w-orchestrator__header').dblclick()
+    const view = window.locator('.w-shell__view[data-view="session"]').getByTestId('session-view')
+    await expect(view.getByTestId('session-state')).toHaveText('idle')
+    return view
+  }
+  // A first start gives the Orchestrator its Session; the fake agent writes no transcript, so the test writes one.
+  const seen = { session: '' }
+  const first = await launchApp({ env })
+  try {
+    const view = await open(first.window)
+    const field = view.getByRole('textbox', { name: 'Message Orchestrator' })
+    await field.fill('lint and fix')
+    await field.press('Enter')
+    await expect(view.getByTestId('transcript-turn-done')).toHaveCount(1)
+    seen.session = (await view.getAttribute('data-session-id')) ?? ''
+    expect(seen.session).toMatch(/^[0-9a-f-]{36}$/)
+  } finally {
+    await first.close()
+  }
+  sequenceTranscript(seen.session, join(scratch, 'alpha'))
+
+  const second = await launchApp({ env })
+  try {
+    const { app, window } = second
+    // The default window, 1280 px wide (src/shared/window/bounds.ts), as in the test of «Hide tools».
+    await app.evaluate(({ BrowserWindow }) => {
+      const [win] = BrowserWindow.getAllWindows()
+      win?.setContentSize(1280, win.getContentSize()[1] ?? 800)
+    })
+    await expect.poll(() => window.evaluate(() => (globalThis as unknown as { innerWidth: number }).innerWidth)).toBe(1280)
+    const view = await open(window)
+    await expect(view.getByTestId('transcript-text').last()).toContainText('the edit missed')
+    const header = view.locator('.w-session__header')
+    await expect(view.getByRole('button', { name: 'Hide tools' })).toBeVisible()
+    await view.getByTestId('session-mode').getByRole('button', { name: 'Sequence' }).click()
+    const sequence = view.getByTestId('sequence-view')
+    await expect(sequence).toBeVisible()
+    await expect(view.getByRole('button', { name: 'Hide tools' })).toHaveCount(0)
+
+    // The turn: one turn of Claude Code, the calls on their lanes, the Subagent's step on its own.
+    await expect(sequence.getByTestId('sequence-picker-label')).toHaveText('Prompt 1 of 1 · 1 turn')
+    await expect(sequence.getByTestId('sequence-lane')).toHaveText(['You', 'Agent', 'Explore', 'Read', 'Bash', 'Edit'])
+    const lint = sequence.getByTestId('sequence-row-toolu_seq_bash')
+    await expect(lint.getByTestId('sequence-chip')).toHaveText('Bash')
+    await expect(lint.getByTestId('sequence-arg-program')).toHaveText('pnpm')
+    await expect(lint.getByTestId('sequence-answer')).toHaveText('✓ 0.4 s')
+    await expect(sequence.getByTestId('sequence-row-toolu_seq_edit').getByTestId('sequence-arg-name')).toHaveText('fold.ts')
+    await expect(sequence.getByTestId('sequence-reply-toolu_seq_edit')).toHaveAttribute('data-reason', 'error')
+    await expect(sequence.getByTestId('sequence-reply-toolu_seq_test')).toContainText('✓ 12.0 s')
+    await expect(sequence.getByTestId('sequence-row-toolu_seq_agent')).toHaveAttribute('data-to', /^sub:/u)
+    await expect(sequence.getByTestId('sequence-row-toolu_seq_read')).toHaveAttribute('data-by', /^sub:/u)
+
+    // The header stays one line of 44 px at the default width: the title whole, the switch and Interrupt inside it.
+    const title = view.locator('.w-session__title')
+    await expect(title).toHaveText('Orchestrator · alpha')
+    expect(await title.evaluate((element) => element.scrollWidth <= element.clientWidth)).toBe(true)
+    const bar = await header.boundingBox()
+    const switcher = await view.getByTestId('session-mode').boundingBox()
+    const interrupt = await view.getByTestId('session-interrupt').boundingBox()
+    if (bar === null || switcher === null || interrupt === null) throw new Error('the header, the switch or Interrupt has no box')
+    expect(bar.height).toBe(44)
+    expect(switcher.x).toBeGreaterThanOrEqual(bar.x)
+    expect(switcher.y).toBeGreaterThanOrEqual(bar.y)
+    expect(switcher.y + switcher.height).toBeLessThanOrEqual(bar.y + bar.height)
+    expect(interrupt.x + interrupt.width).toBeLessThanOrEqual(bar.x + bar.width)
+    await shots(window, 'sequence-turn')
+
+    // A step's panel, and back to its row in the Transcript.
+    await sequence.getByTestId('sequence-row-toolu_seq_edit').getByRole('button').click()
+    const panel = sequence.getByRole('complementary', { name: 'Step' })
+    await expect(panel.getByTestId('sequence-panel-result')).toHaveText('String to replace not found in file.')
+    await shots(window, 'sequence-step')
+    await panel.getByRole('button', { name: 'Show in Transcript' }).click()
+    await expect(view.getByTestId('sequence-view')).toHaveCount(0)
+    await expect(view.getByRole('button', { name: 'Hide tools' })).toBeVisible()
+    await expect(view.getByTestId('tool-call').filter({ hasText: 'fold.ts' })).toBeInViewport()
+  } finally {
+    await second.close()
+  }
+})
+
 test('a prompt sent just before local midnight shows its date once the day has turned', async () => {
   const launched = await launchApp({ env: { WORFY_DATA_DIR: dataDir, WORFY_CLAUDE_HOME: claudeHome, WORFY_AGENT_SCRIPT: 'session-view' } })
   try {

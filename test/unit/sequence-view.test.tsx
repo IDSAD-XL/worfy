@@ -1,0 +1,320 @@
+// The Sequence view of a turn (worfy-agent-turn ticket 05, src/renderer/agent-turn/): the chip of a tool and its
+// argument (a file's name bold and its folder dim, a command's program bold), a short answer on the call's row and a
+// dashed arrow for an error and a long call, the frames `parallel ×N` and `retry ×N`, folded sections and repeats, the
+// step panel with «Show in Transcript», the choice of the turn, a Session's turn read through `claudeHome.agentTurn`
+// with its Subagent's steps and the person's next message, and the switch `Transcript | Sequence` in a Subagent's
+// window. Rendered against a fake bridge: no main process, no files.
+import { act, fireEvent, render, screen, within } from '@testing-library/react'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import type { AgentEvent } from '../../src/shared/agent/events'
+import type { WorfyBridge } from '../../src/shared/ipc/channels'
+import type { AgentTurnAnswer, AgentTurnRead } from '../../src/shared/ipc/claude-home'
+import { argumentParts, sequenceOf } from '../../src/renderer/agent-turn/sequence'
+
+const T0 = Date.UTC(2026, 11, 1, 10, 0, 0)
+const s = (seconds: number): number => T0 + seconds * 1000
+
+const prompt = (text: string, at: number): AgentEvent => ({ type: 'notice', kind: 'user', text, at })
+const use = (id: string, name: string, input: unknown, at: number, messageId = `m-${id}`): AgentEvent => ({ type: 'tool_use', id, name, input, parentToolUseId: null, messageId, at })
+const done = (toolUseId: string, content: string, at: number, isError = false): AgentEvent => ({ type: 'tool_result', toolUseId, content, isError, parentToolUseId: null, at })
+const say = (text: string, at: number): AgentEvent => ({ type: 'text', text, messageId: `t-${at}`, parentToolUseId: null, synthetic: false, at })
+
+let answers: Record<string, (input: unknown) => unknown>
+const asked: { channel: string; input: unknown }[] = []
+
+beforeEach(() => {
+  vi.resetModules()
+  asked.length = 0
+  answers = {}
+  const bridge = {
+    invoke: (channel: string, input: unknown) => {
+      asked.push({ channel, input })
+      const answer = answers[channel]
+      return Promise.resolve(answer ? { ok: true, value: answer(input) } : { ok: false, error: `no ${channel}` })
+    },
+    on: () => 1,
+    off: () => undefined,
+  } as unknown as WorfyBridge
+  ;(globalThis as { worfy?: WorfyBridge }).worfy = bridge
+})
+
+afterEach(() => {
+  delete (globalThis as { worfy?: WorfyBridge }).worfy
+})
+
+/** The view over `events` alone, as a Subagent's window draws it. */
+async function mount(events: AgentEvent[], props: { earlier?: { load: () => void; loading: boolean }; onShow?: (id: string) => void } = {}) {
+  const { SequenceView } = await import('../../src/renderer/agent-turn/SequenceView')
+  return render(<SequenceView events={events} session={null} earlier={props.earlier} onShowInTranscript={props.onShow ?? (() => undefined)} />)
+}
+
+const rowOf = (id: string): HTMLElement => screen.getByTestId(`sequence-row-${id}`)
+
+describe('argumentParts', () => {
+  it('splits a file into its folder and its name, a command into its program and the rest', () => {
+    expect(argumentParts('Read', 'src/renderer/session/fold.ts')).toEqual({ kind: 'file', dir: 'src/renderer/session/', name: 'fold.ts' })
+    expect(argumentParts('Edit', 'C:\\repo\\src\\a.ts')).toEqual({ kind: 'file', dir: 'C:\\repo\\src\\', name: 'a.ts' })
+    expect(argumentParts('Bash', 'CI=1 pnpm test --run')).toEqual({ kind: 'command', before: 'CI=1 ', program: 'pnpm', rest: ' test --run' })
+    expect(argumentParts('Grep', 'hideTools')).toEqual({ kind: 'text', text: 'hideTools' })
+    // Only the first line of a long command.
+    expect(argumentParts('Bash', 'git status\ngit diff')).toMatchObject({ program: 'git', rest: ' status' })
+  })
+})
+
+describe('the Sequence view of a turn', () => {
+  it('draws a call as the chip of its tool and its argument: a file with its name bold and its folder dim, a command with its program bold', async () => {
+    await mount([prompt('fix the lint', s(0)), use('r1', 'Read', { file_path: 'src/renderer/session/fold.ts' }, s(1)), done('r1', 'line 1', s(1.4)), use('b1', 'Bash', { command: 'pnpm lint --fix' }, s(2)), done('b1', '0 problems', s(3))])
+    const read = rowOf('r1')
+    expect(within(read).getByTestId('sequence-chip').textContent).toBe('Read')
+    expect(within(read).getByTestId('sequence-arg-dir').textContent).toBe('src/renderer/session/')
+    expect(within(read).getByTestId('sequence-arg-name').tagName).toBe('B')
+    expect(within(read).getByTestId('sequence-arg-name').textContent).toBe('fold.ts')
+    const bash = rowOf('b1')
+    expect(within(bash).getByTestId('sequence-chip').textContent).toBe('Bash')
+    expect(within(bash).getByTestId('sequence-arg-program').tagName).toBe('B')
+    expect(within(bash).getByTestId('sequence-arg-program').textContent).toBe('pnpm')
+    expect(within(bash).getByTestId('sequence-arg').textContent).toBe('pnpm lint --fix')
+    // The lanes: You, Agent, then each tool in the order it is called.
+    expect(screen.getAllByTestId('sequence-lane').map((lane) => lane.textContent)).toEqual(['You', 'Agent', 'Read', 'Bash'])
+  })
+
+  it('keeps a short answer that went well on the call’s row; an error and a call of 10 s or more answer with a dashed arrow of their own', async () => {
+    await mount([
+      prompt('go', s(0)),
+      use('r1', 'Read', { file_path: 'a.ts' }, s(1)),
+      done('r1', 'ok', s(1.4)),
+      use('e1', 'Edit', { file_path: 'b.ts' }, s(2)),
+      done('e1', 'String to replace not found in file.\nmore', s(2.5), true),
+      use('b1', 'Bash', { command: 'pnpm test' }, s(3)),
+      done('b1', 'passed', s(15)),
+    ])
+    expect(within(rowOf('r1')).getByTestId('sequence-answer').textContent).toBe('✓ 0.4 s')
+    expect(screen.queryByTestId('sequence-reply-r1')).toBeNull()
+    const error = screen.getByTestId('sequence-reply-e1')
+    expect(error.getAttribute('data-reason')).toBe('error')
+    expect(error.textContent).toContain('String to replace not found in file.')
+    expect(error.textContent).not.toContain('more')
+    expect(error.querySelector('.w-seq__arrow--dashed')).not.toBeNull()
+    expect(within(rowOf('e1')).getByTestId('sequence-chip').getAttribute('data-error')).toBe('true')
+    const long = screen.getByTestId('sequence-reply-b1')
+    expect(long.getAttribute('data-reason')).toBe('long')
+    expect(long.textContent).toContain('✓ 12.0 s')
+    expect(long.querySelector('.w-seq__arrow--dashed')).not.toBeNull()
+    // The call's own arrow is solid.
+    expect(rowOf('b1').querySelector('.w-seq__arrow--dashed')).toBeNull()
+  })
+
+  it('puts overlapping calls in a frame `parallel ×N` and a retry chain in a frame `retry ×N`; calls of one answer one after another are no frame', async () => {
+    await mount([
+      prompt('go', s(0)),
+      // One answer, two calls one after another: no frame.
+      use('a1', 'Glob', { pattern: '*.ts' }, s(1), 'm1'),
+      done('a1', 'x', s(1.2)),
+      use('a2', 'Grep', { pattern: 'y' }, s(1.5), 'm1'),
+      done('a2', 'y', s(1.7)),
+      // Overlapping.
+      use('p1', 'Read', { file_path: 'a.ts' }, s(2)),
+      use('p2', 'WebFetch', { url: 'https://example.com' }, s(2.1)),
+      done('p2', 'page', s(2.5)),
+      done('p1', 'file', s(3)),
+      // Failed twice, then went well.
+      use('t1', 'Bash', { command: 'pnpm test' }, s(4)),
+      done('t1', 'failed', s(4.5), true),
+      use('t2', 'Bash', { command: 'pnpm test' }, s(5)),
+      done('t2', 'failed', s(5.5), true),
+      use('t3', 'Bash', { command: 'pnpm test' }, s(6)),
+      done('t3', 'passed', s(6.5)),
+    ])
+    const frames = screen.getAllByTestId('sequence-frame')
+    expect(frames.map((frame) => frame.textContent)).toEqual(['parallel ×2', 'retry ×3'])
+    expect(rowOf('p1').getAttribute('data-frame')).toBe('parallel')
+    expect(rowOf('p2').getAttribute('data-frame')).toBe('parallel')
+    expect(rowOf('t3').getAttribute('data-frame')).toBe('retry')
+    expect(rowOf('a1').getAttribute('data-frame')).toBeNull()
+    expect(rowOf('a2').getAttribute('data-frame')).toBeNull()
+  })
+
+  it('folds a run of the same tool into one row `Read ×N` that opens on a click, and a section into its header with its length and steps', async () => {
+    const reads = [1, 2, 3, 4].flatMap((n) => [use(`r${n}`, 'Read', { file_path: `f${n}.ts` }, s(n)), done(`r${n}`, 'ok', s(n + 0.2))])
+    await mount([prompt('read them', s(0)), ...reads, say('read', s(6))])
+    const run = screen.getByTestId('sequence-repeat')
+    expect(run.textContent).toContain('Read ×4')
+    expect(screen.queryByTestId('sequence-row-r1')).toBeNull()
+    fireEvent.click(within(run).getByRole('button'))
+    expect(screen.queryByTestId('sequence-repeat')).toBeNull()
+    expect(['r1', 'r2', 'r3', 'r4'].map((id) => rowOf(id).getAttribute('data-step'))).toEqual(['r1', 'r2', 'r3', 'r4'])
+
+    const header = screen.getByTestId('sequence-section')
+    expect(header.textContent).toContain('Turn 1 · you')
+    expect(header.textContent).toContain('4 steps')
+    expect(header.textContent).toContain('6.0 s')
+    fireEvent.click(within(header).getByRole('button'))
+    expect(within(header).getByRole('button').getAttribute('aria-expanded')).toBe('false')
+    expect(screen.queryByTestId('sequence-row-r1')).toBeNull()
+    expect(screen.getByTestId('sequence-section').textContent).toContain('4 steps')
+  })
+
+  it('opens the panel of a step: tool, argument, start, length, the first line of its result; «Show in Transcript» names the call', async () => {
+    const onShow = vi.fn()
+    await mount([prompt('go', s(0)), use('e1', 'Edit', { file_path: 'src/b.ts' }, s(2)), done('e1', 'String to replace not found in file.\nmore', s(2.5), true)], { onShow })
+    fireEvent.click(within(rowOf('e1')).getByRole('button'))
+    const panel = screen.getByRole('complementary', { name: 'Step' })
+    expect(within(panel).getByTestId('sequence-panel-tool').textContent).toBe('Edit')
+    expect(within(panel).getByTestId('sequence-panel-argument').textContent).toBe('src/b.ts')
+    expect(within(panel).getByTestId('sequence-panel-start').textContent).toMatch(/^\d{2}:\d{2}:\d{2}$/)
+    expect(within(panel).getByTestId('sequence-panel-took').textContent).toBe('0.5 s')
+    expect(within(panel).getByTestId('sequence-panel-result').textContent).toBe('String to replace not found in file.')
+    expect(within(panel).getByText('Error')).toBeTruthy()
+    fireEvent.click(within(panel).getByRole('button', { name: 'Show in Transcript' }))
+    expect(onShow).toHaveBeenCalledWith('e1')
+    fireEvent.click(within(panel).getByRole('button', { name: 'Close' }))
+    expect(screen.queryByRole('complementary', { name: 'Step' })).toBeNull()
+  })
+
+  it('picks the turn: the last at first, `‹ Prompt N of M · K turns ›`, and «of the last M» while the Transcript has earlier events to read', async () => {
+    const load = vi.fn()
+    const events = [prompt('first', s(0)), use('a', 'Read', { file_path: 'a.ts' }, s(1)), done('a', 'ok', s(1.1)), prompt('second', s(10)), use('b', 'Grep', { pattern: 'b' }, s(11)), done('b', 'ok', s(11.1))]
+    const view = await mount(events)
+    expect(screen.getByTestId('sequence-picker-label').textContent).toBe('Prompt 2 of 2 · 1 turn')
+    expect(screen.getByTestId('sequence-row-b')).toBeTruthy()
+    expect((screen.getByRole('button', { name: 'Next prompt' }) as HTMLButtonElement).disabled).toBe(true)
+    fireEvent.click(screen.getByRole('button', { name: 'Previous prompt' }))
+    expect(screen.getByTestId('sequence-picker-label').textContent).toBe('Prompt 1 of 2 · 1 turn')
+    expect(screen.getByTestId('sequence-row-a')).toBeTruthy()
+    expect((screen.getByRole('button', { name: 'Previous prompt' }) as HTMLButtonElement).disabled).toBe(true)
+    view.unmount()
+
+    const { SequenceView } = await import('../../src/renderer/agent-turn/SequenceView')
+    const loaded = render(<SequenceView events={events} session={null} earlier={{ load, loading: false }} onShowInTranscript={() => undefined} />)
+    expect(screen.getByTestId('sequence-picker-label').textContent).toBe('Prompt 2 of the last 2 · 1 turn')
+    fireEvent.click(screen.getByRole('button', { name: 'Previous prompt' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Previous prompt' }))
+    expect(load).toHaveBeenCalledTimes(1)
+    // The earlier part read: the turn before the first one shown is picked.
+    loaded.rerender(<SequenceView events={[prompt('zero', s(-10)), ...events]} session={null} onShowInTranscript={() => undefined} />)
+    expect(screen.getByTestId('sequence-picker-label').textContent).toBe('Prompt 1 of 3 · 1 turn')
+  })
+
+  it('says so when the Session has no message of the person yet', async () => {
+    await mount([say('hello', s(0))])
+    expect(screen.getByTestId('sequence-empty').textContent).toBe('No message of yours in this Session yet')
+  })
+})
+
+/** A turn of the Session as `claudeHome.agentTurn` answers it: an Agent call starts Explore in the background, which reports after the next message. */
+function answer(): AgentTurnAnswer {
+  const call = (id: string, name: string, argument: string, start: number, end: number | null, isError: boolean | null = false) => ({ id, name, argument, messageId: `m-${id}`, start, end, isError, resultLine: end === null ? null : 'ok' })
+  const section = (index: number, origin: AgentTurnRead['sections'][number]['origin'], start: number, end: number, calls: ReturnType<typeof call>[]) => ({ index, origin, start, end, calls, responses: [], parallel: [], retries: [], result: null, waits: [] })
+  const turn: AgentTurnRead = {
+    index: 0,
+    prompt: 'map the parser',
+    start: s(0),
+    end: s(40),
+    sections: [
+      section(0, { kind: 'human' }, s(0), s(5), [call('ag1', 'Agent', 'Map the parser', s(1), s(1.1)), call('g1', 'Grep', 'parse', s(2), s(2.2))]),
+      section(1, { kind: 'report', taskId: 'task-1', toolUseId: 'ag1' }, s(40), s(40), []),
+    ],
+    subagents: [{ taskId: 'task-1', toolUseId: 'ag1', description: 'Map the parser', subagentType: 'Explore', background: true, start: s(1), end: s(40), status: 'completed', afterTurnEnd: true }],
+    compactions: [],
+    waits: [],
+  }
+  const step: AgentTurnRead = { ...turn, prompt: 'Map the parser', sections: [section(0, { kind: 'human' }, s(1), s(30), [call('x1', 'Read', 'src/shared/transcript/parse.ts', s(3), s(3.2))])], subagents: [] }
+  return { found: true, vendor: 'claude', turn, next: s(20), subagents: [{ taskId: 'task-1', agentId: 'task-1', turns: [step] }] }
+}
+
+describe('a turn of a Session read through claudeHome.agentTurn', () => {
+  it('subscribes to the turn of the person’s message, draws the Subagent’s lane, its steps and its report after the next message', async () => {
+    answers['claudeHome.watchAgentTurn'] = () => ({ version: 1, result: { ok: true, value: answer() } })
+    const { SequenceView } = await import('../../src/renderer/agent-turn/SequenceView')
+    render(<SequenceView events={[prompt('map the parser', s(0))]} session={{ projectRoot: '/repo/example', sessionId: 'eeeeeeee-0000-4000-8000-000000000005', codex: false }} onShowInTranscript={() => undefined} />)
+    await screen.findByTestId('sequence-row-x1')
+    expect(asked).toContainEqual({ channel: 'claudeHome.watchAgentTurn', input: { projectRoot: '/repo/example', sessionId: 'eeeeeeee-0000-4000-8000-000000000005', turn: { at: s(0) } } })
+    expect(screen.getAllByTestId('sequence-lane').map((lane) => lane.textContent)).toEqual(['You', 'Agent', 'Explore', 'Grep', 'Read'])
+    // The Agent call goes to the Subagent's lane, its step from there to its tool.
+    expect(rowOf('ag1').getAttribute('data-to')).toBe('sub:task-1')
+    expect(rowOf('x1').getAttribute('data-by')).toBe('sub:task-1')
+    expect(screen.getByTestId('sequence-picker-label').textContent).toBe('Prompt 1 of 1 · 2 turns')
+    // The report came after the person's next message: the line of that message stands before it, the report is marked.
+    const rows = screen.getAllByTestId(/^sequence-(next|report|section)$/u).map((row) => row.getAttribute('data-testid'))
+    expect(rows).toEqual(['sequence-section', 'sequence-next', 'sequence-section', 'sequence-report'])
+    expect(screen.getByTestId('sequence-report').getAttribute('data-after')).toBe('true')
+    expect(screen.getByTestId('sequence-report').textContent).toContain('report from Explore')
+    expect(screen.getAllByTestId('sequence-section')[1]?.textContent).toContain('Turn 2 · report from Explore')
+  })
+
+  it('asks a Codex Session’s turn once, with no subscription', async () => {
+    answers['claudeHome.agentTurn'] = () => ({ ...answer(), vendor: 'codex', subagents: [{ taskId: 'task-1', agentId: null, turns: null }] })
+    const { SequenceView } = await import('../../src/renderer/agent-turn/SequenceView')
+    render(<SequenceView events={[prompt('map the parser', s(0))]} session={{ projectRoot: '/repo/example', sessionId: 'thr-1', codex: true }} onShowInTranscript={() => undefined} />)
+    await screen.findByTestId('sequence-row-g1')
+    expect(asked.map((call) => call.channel)).toEqual(['claudeHome.agentTurn'])
+    // A Codex Subagent is one lane with no steps.
+    expect(screen.getAllByTestId('sequence-lane').map((lane) => lane.textContent)).toEqual(['You', 'Agent', 'Explore', 'Grep'])
+  })
+
+  it('says so when the Session’s files have no such turn', async () => {
+    answers['claudeHome.watchAgentTurn'] = () => ({ version: 1, result: { ok: true, value: { found: false, vendor: 'claude', turn: null, next: null, subagents: [] } } })
+    const { SequenceView } = await import('../../src/renderer/agent-turn/SequenceView')
+    render(<SequenceView events={[prompt('map the parser', s(0))]} session={{ projectRoot: '/repo/example', sessionId: 'eeeeeeee-0000-4000-8000-000000000005', codex: false }} onShowInTranscript={() => undefined} />)
+    expect((await screen.findByTestId('sequence-empty')).textContent).toBe('This turn is not in the Session’s transcript yet')
+  })
+})
+
+describe('sequenceOf: the rows drawn', () => {
+  it('draws at most the window of rows of a long turn, the rest stand as space', async () => {
+    const many = Array.from({ length: 600 }, (_, n) => [use(`c${n}`, n % 2 === 0 ? 'Read' : 'Grep', { file_path: `f${n}.ts` }, s(n + 1)), done(`c${n}`, 'ok', s(n + 1.1))]).flat()
+    await mount([prompt('go', s(0)), ...many])
+    const drawn = screen.getAllByTestId(/^sequence-row-c/u).length
+    expect(drawn).toBeGreaterThan(0)
+    expect(drawn).toBeLessThanOrEqual(250)
+    expect(screen.getByTestId('sequence-space-after').style.height).not.toBe('0px')
+  })
+
+  it('a step of a Subagent before the turn’s first section lands in the first one', () => {
+    const { turn } = answer()
+    const layout = sequenceOf(turn!, [{ taskId: 'task-1', turns: null }], { next: null })
+    expect(layout.rows.filter((row) => row.kind === 'next')).toEqual([])
+    expect(layout.lanes.map((lane) => lane.id)).toEqual(['you', 'agent', 'sub:task-1', 'tool:Grep'])
+  })
+})
+
+describe('the switch Transcript | Sequence in a Subagent’s window', () => {
+  it('shows the Subagent’s turn in Sequence, hides «Hide tools» there, and «Show in Transcript» goes back to the Transcript', async () => {
+    const PROJECT = 'alpha-0000000a'
+    const SESSION = '77777777-7777-4777-8777-777777777777'
+    const events = [prompt('Map the parser', s(0)), use('x1', 'Read', { file_path: 'src/parse.ts' }, s(1)), done('x1', 'ok', s(1.2)), say('mapped', s(2))]
+    Object.assign(answers, {
+      'projects.list': () => ({ projects: [{ id: PROJECT, name: 'alpha', path: '/repo/alpha', branch: 'main' }], activeId: PROJECT, revision: 1 }),
+      'linked.state': () => ({ machines: [] }),
+      'claudeHome.sessions': () => ({ live: [], history: [{ sessionId: SESSION, title: 'Wave 3', size: 10, modifiedAt: 0, live: false }] }),
+      'claudeHome.watchLive': () => ({ version: 1, result: { ok: true, value: { live: [] } } }),
+      'claudeHome.close': () => ({ closed: true }),
+      'claudeHome.watchSubagents': () => ({ version: 1, result: { ok: true, value: { found: true, signals: [], files: [] } } }),
+      'claudeHome.subagentTranscript': () => ({ found: true, events, reset: false, more: false, cursor: { offset: 0, fileId: null } }),
+      'layout.get': () => ({ projectId: PROJECT, layout: { nodes: [], viewport: { x: 0, y: 0, zoom: 1 } }, revision: 1 }),
+      'sessions.views': () => ({ views: [] }),
+      'orchestrator.view': () => ({ view: null }),
+    })
+    const { ExternalSessionPanel } = await import('../../src/renderer/session/ExternalSessionPanel')
+    render(<ExternalSessionPanel projectId={PROJECT} nodeId="orch" sessionId={SESSION} agentId="aimpl" />)
+    await screen.findByTestId('transcript-text')
+    expect(screen.getByRole('button', { name: 'Hide tools' })).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'Sequence' }))
+    await screen.findByTestId('sequence-view')
+    expect(screen.queryByRole('button', { name: 'Hide tools' })).toBeNull()
+    // The Transcript stays where the reader left it, unseen.
+    expect(screen.getByTestId('transcript-text').closest('[hidden]')).not.toBeNull()
+    // The Subagent's own turn, from the events its window read: no second read of its file.
+    expect(asked.filter((call) => call.channel === 'claudeHome.agentTurn' || call.channel === 'claudeHome.watchAgentTurn')).toEqual([])
+    fireEvent.click(within(rowOf('x1')).getByRole('button'))
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Show in Transcript' }))
+    })
+    expect(screen.queryByTestId('sequence-view')).toBeNull()
+    expect(screen.getByTestId('transcript-text').closest('[hidden]')).toBeNull()
+    expect(screen.getByRole('button', { name: 'Hide tools' })).toBeTruthy()
+    // The row of the call is brought into view and lit.
+    expect(screen.getByTestId('tool-call').closest('[data-item]')?.hasAttribute('data-sequence-shown')).toBe(true)
+    expect(screen.getByRole('button', { name: 'Transcript' }).getAttribute('aria-pressed')).toBe('true')
+  })
+})
