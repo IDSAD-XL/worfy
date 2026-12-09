@@ -149,3 +149,49 @@ Codex-thread-ы из папки аккаунта Codex на Canvas не появ
 3. Где id аккаунта мог бы потеряться по дороге в окно?
    - Ответ: на схеме канала — zod срезает неизвестные поля, поэтому `account` добавлен в схемы живой и прошлой Session.
    - Строки: `src/shared/ipc/claude-home.ts:42`
+
+## 8. Что нашёл review и что осталось
+
+> VERIFIED
+>
+> PR #2819 (worfy-accounts 02), head 8009ac37a, reviewed by a reviewer agent at medium depth.
+> - Hot paths: claudeHomes()/codexHomes() read vendor-accounts.json (~1 KB, parse + schema) and realpath each folder on every call; the most frequent callers are the pulse registryStamp() once per 1000 ms while subscribed (src/main/claude-home/pulse.ts:53) and sessions()/live() after file changes in the 950 ms push window (src/main/push/scheduler.ts:32). No per-frame, per-line or per-watcher-event call: about 1–2 reads a second, well under the 50 ms budget. No cache needed now.
+> - Folder identity: no duplicates (resolve strips a trailing slash, realpath follows links, case-insensitive on macOS and Windows); a transcript is not shown twice; a live process gets one account. Mutants on the account id kept for a folder are red (vendor-homes.test.ts:126,:135; vendor-account-homes.test.ts:146,:165).
+> - Guard allow-list entry for src/main/ipc/vendors.ts:72 is justified (it reads the settings folder for Copy settings, not transcripts); the first Codex folder there still comes from worfy's own env, not the login shell (advisor decision 1) — ticket 08 work.
+> - registry watch() shortcut (a folder added while running is watched from the next watch) is acceptable while Add account stays hidden until ticket 08.
+> Low, not blocking: vendor-homes.ts:89-90 recomputes folderKey (realpath) for every listed folder on each add (quadratic in folders; fine for 2–4 accounts).
+> Notes for ticket 08 (become reachable when Add account is visible): vendors.ts:72 first Codex folder from the agent env; masking-table cleanup at start (src/main/agent/app-registry.ts:108) drops tables of a removed account's Sessions while transcripts stay; the account store accepts the first account's own folder (~/.claude or CLAUDE_CONFIG_DIR) as an added account's folder (src/shared/vendors/account.ts:172), which would label the first account's Sessions with the added id.
+> Reviewer commands: pnpm install --frozen-lockfile 0; unit 25 files (608) 0; contract 25 files (564, 2 skipped) 0; contract 25 files (451, 21 skipped) 0; new contract test 6/6; pnpm typecheck 0; story-check 0; 2 mutants red.
+>
+> Review depth: medium — ticket 02
+> Review tokens: 113497
+
+Code: `src/main/claude-home/pulse.ts:53-53` · key lines: 53
+
+```ts
+export const PULSE_TIMING: PulseTiming = { pollMs: 1000, recheckMs: 60_000, rootsMs: 30_000, now: () => Date.now() }
+```
+
+Code: `src/main/push/scheduler.ts:32-32` · key lines: 32
+
+```ts
+export const COLLECT_MS = 950
+```
+
+Code: `src/main/ipc/vendors.ts:72-72` · key lines: 72
+
+```ts
+    if (vendor === 'codex') return codexHomeOf()
+```
+
+Code: `src/main/agent/app-registry.ts:108-108` · key lines: 108
+
+```ts
+    const folders = homes ?? { claudeHomes: await claudeHomes(), codexHomes: await codexHomes() }
+```
+
+Code: `src/shared/vendors/account.ts:172-172` · key lines: 172
+
+```ts
+  const folderHolder = accounts.find((other) => other.folder !== null && accountFolderKey(other.folder) === accountFolderKey(folder))
+```

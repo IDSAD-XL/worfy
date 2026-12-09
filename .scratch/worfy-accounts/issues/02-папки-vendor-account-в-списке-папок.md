@@ -1,7 +1,8 @@
 # 02: Папки Vendor account в списке папок Machine — все читатели видят папку каждого аккаунта
 
 Type: task
-Status: claimed 2026-12-09T03:08Z
+Status: done 2026-12-09T04:16Z
+PR: #2819
 Branch: worfy-accounts/02
 Blocked by: —
 Source: [spec.md](../spec.md), «Ticket-ы», 2; «Решения советника без владельца», 2; «Решения по реализации»
@@ -55,9 +56,12 @@ Source: [spec.md](../spec.md), «Ticket-ы», 2; «Решения советни
 - [ ] Contract test с двумя fixture-папками: transcript и живой процесс в папке аккаунта найдены Canvas, правилом Resume,
       Orchestrator-ом, continuity и очисткой Masking.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/vendor-account-homes.test.ts test/unit/vendor-homes.test.ts` exit 0 · mac - · deb26a87245c7027b6d4037edd65be5857f65c45
+  - evidence: review pass · PR #2819 · - - · 8009ac37ac2eab53eae0455a8b22470479326d88
 - [ ] Session из папки другого аккаунта видна с меткой аккаунта.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/vendor-account-homes.test.ts` exit 0 (Canvas and Resume cases: account id on the Session) · mac - · deb26a87245c7027b6d4037edd65be5857f65c45
+  - evidence: review pass · PR #2819 · - - · 8009ac37ac2eab53eae0455a8b22470479326d88
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0; `ci-ok` зелёный на head PR.
+  - evidence: ci-check pass · https://github.com/IDSAD-XL/worfy/actions/runs/48220138399/job/148040565010 · ci - · 8009ac37ac2eab53eae0455a8b22470479326d88
 
 ## Итог
 
