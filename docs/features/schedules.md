@@ -243,7 +243,9 @@ starts. The reason is "worfy closed" after a start and "Mac asleep" after a wake
 
 A run that worfy's restart cut off goes on by itself after the start, under the rules of
 [ADR-0108](../adr/0108-work-continues-after-a-restart-of-worfy.md): cut off less than an hour before, at most twice
-within the hour, its 2 hours not over, its Project not paused. Otherwise it ends Interrupted, with a notification. Its
+within the hour, its 2 hours not over, its Project not paused. It goes on under the Vendor account its line records; a
+run whose Project uses another account by then is not continued ([ADR-0125](../adr/0125-session-keeps-its-vendor-account.md)).
+Otherwise it ends Interrupted, with a notification. Its
 date was dealt with before it started, so it never gets a second run.
 
 #### Failures and what you see
