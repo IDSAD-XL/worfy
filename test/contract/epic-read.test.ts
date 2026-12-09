@@ -215,7 +215,8 @@ describe('Full mode: the commit of the main branch', () => {
     write(join(repo, 'docs', 'notes.md'), '# The checkout’s notes\n')
     expect(await call('epic.material', { projectId: PROJECT_ID, epic: 'demo-shop', path: join(repo, 'docs', 'notes.md') })).toStrictEqual({
       ok: true,
-      value: { path: join(repo, 'docs', 'notes.md'), text: '# Notes\n' },
+      // With what the editor of ticket 10 needs: the blob of main the text is, no unsaved edit.
+      value: { path: join(repo, 'docs', 'notes.md'), text: '# Notes\n', version: { kind: 'main', blob: git(['rev-parse', `${main}:docs/notes.md`]).trim() }, readOnly: null, pending: null, undo: false },
     })
     for (const path of [join(outside, 'secret.md'), join(repo, '..', 'outside', 'secret.md'), 'docs/notes.md']) {
       const result = await call('epic.material', { projectId: PROJECT_ID, epic: 'demo-shop', path })

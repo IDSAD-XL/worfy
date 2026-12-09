@@ -492,6 +492,10 @@ describe('the read-or-write mark of `project` channels', () => {
     'claudeHome.hideSubagents',
     'claudeHome.showSubagents',
     'ecoMode.set',
+    // A person's edit of a section in the Epic overview and its Undo (worfy-epic-overview ticket 10, ADR-0123): the data
+    // folder in Full mode, the file of the Workflow folder in Silent mode.
+    'epic.edit',
+    'epic.undo',
     // Writes code_stories.pr of the Project's Profile through bin/profile-set, as ecoMode.set.
     'codeStoriesSetting.set',
     // An Integration on or off in the Project, its tools filter, «Available to Autopilot», its label (worfy-integrations ticket 03).

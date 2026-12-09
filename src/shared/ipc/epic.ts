@@ -11,6 +11,7 @@
 import { z } from 'zod'
 import { epicStatusTicketSchema, ticketPrSchema, ticketStateSchema } from '../workflow/types'
 import { eventChannel, invokeChannel } from './channels'
+import { epicFileSchema } from './epic-edit'
 import { EPIC_NAME } from './tickets'
 
 const epicName = z.string().min(1).max(255).regex(EPIC_NAME)
@@ -77,9 +78,16 @@ export type EpicMaterial = z.output<typeof epicMaterialSchema>
 
 export const epicReadSchema = z.object({
   overview: epicOverviewSchema,
-  /** The text of spec.md; null when the Epic has none (the overview names the part as missing). */
+  /**
+   * The text of spec.md; null when the Epic has none (the overview names the part as missing). In Full mode an unsaved
+   * edit of it (ticket 10) is shown in place of main's text, and so are those of the Ticket files in the overview.
+   */
   spec: z.string().nullable(),
+  /** What the editor needs of spec.md (src/shared/ipc/epic-edit.ts): its version, the unsaved edit, Undo; null with no spec. */
+  specFile: epicFileSchema.omit({ text: true }).nullable(),
   materials: z.array(epicMaterialSchema),
+  /** The unsaved edits of the Project in Full mode, "not in main yet"; `conflict` — main changed the file after the edit's version. */
+  edits: z.array(z.object({ path: z.string(), shown: z.string(), conflict: z.boolean() })),
 })
 export type EpicRead = z.output<typeof epicReadSchema>
 
@@ -88,12 +96,13 @@ export const epicRead = invokeChannel('epic.read', z.object({ ...project, epic: 
 
 /**
  * The text of one material, from the same source: a file inside the Tickets root or the Workflow folder (the Project
- * root in Full mode), symlinks resolved; anything else is refused. Text files only, at most 1 MB.
+ * root in Full mode), symlinks resolved; anything else is refused. Text files only, at most 1 MB. With what the editor
+ * needs (ticket 10): the version to edit on, why it cannot be edited, the unsaved edit shown over main, Undo.
  */
 export const epicMaterial = invokeChannel(
   'epic.material',
   z.object({ ...project, epic: epicName, path: z.string().min(1).max(4096) }),
-  z.object({ path: z.string(), text: z.string() }),
+  epicFileSchema,
   'project',
   'read',
 )

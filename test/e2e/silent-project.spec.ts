@@ -14,7 +14,8 @@ import { ms } from '../time-scale'
 // names the mode, the Workflow folder and the repositories, `bin/ticket root` the Tickets root, and
 // `bin/epic-status` answers with the Tickets, their `Branch:` and `Repo:` lines included. gh is a
 // stub that answers by the folder it runs in, so each repository has its own PRs. worfy must write
-// nothing into the Workflow folder or the repositories: no file, no ref, no fetch.
+// nothing into the repositories: no file, no ref, no fetch. Into the Workflow folder it writes only a
+// person's edit of a section (worfy-epic-overview ticket 10, ADR-0123): nothing without one.
 
 const repoRoot = join(import.meta.dirname, '..', '..')
 /** With WORFY_EVIDENCE=1 the light and dark snapshots are kept as the ticket's evidence (rules: .scratch/<epic>/evidence/NN-what.png). */
@@ -158,6 +159,12 @@ const pr = (number: number, headRefName: string, conclusion: 'SUCCESS' | 'FAILUR
   comments: [],
 })
 
+type Bridge = { invoke(channel: string, input?: unknown): Promise<{ ok: boolean; value?: unknown; error?: string }> }
+
+/** Calls an IPC channel from the window, as the renderer does. */
+const invoke = (window: Page, channel: string, input: unknown) =>
+  window.evaluate(([name, value]) => (globalThis as unknown as { worfy: Bridge }).worfy.invoke(name as string, value), [channel, input] as const)
+
 /** Every file under `dir` with its size and modification time. */
 function listing(dir: string): Record<string, string> {
   const out: Record<string, string> = {}
@@ -193,7 +200,7 @@ async function evidence(window: Page, name: string): Promise<void> {
   copyFileSync(shots.dark, join(EVIDENCE, `23-${name}-dark.png`))
 }
 
-test('a Silent Project: the Epic frame with its title and the Tickets come from the Workflow folder, the HANDOFF Node too; nothing is written', async () => {
+test('a Silent Project: the Epic frame with its title and the Tickets come from the Workflow folder, the HANDOFF Node too; only the person’s edit is written', async () => {
   const repo = makeRepo(join(scratch, 'silent-app'))
   // A worktree on a Ticket branch: in Silent mode its branch is not read for a status.
   git(repo, 'worktree', 'add', '-q', '-b', 'demo/02', join(repo, '.claude', 'worktrees', '02'))
@@ -208,6 +215,7 @@ test('a Silent Project: the Epic frame with its title and the Tickets come from 
   const harnessLog = stubHarness(claudeHome, { mode: 'silent', workflow_folder: folder, workspace: null, repos: [{ name: 'silent-app', path: repo, gate_key: 'silent-app' }] }, join(folder, '.scratch'), epicStatus)
   const gh = stubGh(join(scratch, 'gh'))
   writeProject(dataDir, 'silent-app-00000023', 'silent-app', repo)
+  const editedFile = join(folder, '.scratch', 'demo', 'issues', '02-ticket-2.md')
 
   // `git status` may refresh .git/index itself, so it runs before the listing, not after.
   const beforeGit = gitState(repo)
@@ -229,6 +237,16 @@ test('a Silent Project: the Epic frame with its title and the Tickets come from 
     await expect(window.getByTestId('handoff-node')).toBeVisible()
     await expect(window.getByTestId('handoff-body')).toContainText('State kept in the Workflow folder.')
     await evidence(window, 'silent-project')
+
+    // Without an edit nothing is written to the Workflow folder.
+    expect(listing(folder)).toEqual(before.folder)
+    // The person's edit (worfy-epic-overview ticket 10, ADR-0123): «Save» of a section in Silent mode is the write of
+    // that file. There is no Edit button yet (ticket 12), so the window calls the channels as the renderer will.
+    const read = await invoke(window, 'epic.material', { projectId: 'silent-app-00000023', epic: 'demo', path: editedFile })
+    expect(read).toMatchObject({ ok: true, value: { readOnly: null, pending: null } })
+    const version = (read.value as { version: unknown }).version
+    const saved = await invoke(window, 'epic.edit', { projectId: 'silent-app-00000023', epic: 'demo', path: editedFile, version, heading: '## Где в коде', text: '## Где в коде\n\n- `src/b.ts`\n' })
+    expect(saved).toMatchObject({ ok: true })
   } finally {
     await launched.close()
   }
@@ -236,7 +254,11 @@ test('a Silent Project: the Epic frame with its title and the Tickets come from 
   const calls = readFileSync(harnessLog, 'utf8')
   expect(calls).toContain(`ticket root in ${repo}`)
   expect(calls).not.toContain('--ref')
-  expect(listing(folder)).toEqual(before.folder)
+  // Only the file of the edit changed in the Workflow folder: no other file, no temporary one left.
+  const after = listing(folder)
+  expect(Object.keys(after).sort()).toEqual(Object.keys(before.folder).sort())
+  expect(Object.keys(after).filter((key) => after[key] !== before.folder[key])).toEqual([relative(folder, editedFile)])
+  expect(readFileSync(editedFile, 'utf8')).toBe(ticketMarkdown({ num: 2, status: 'open', state: 'open' }).replace('- `src/a.ts`', '- `src/b.ts`'))
   expect(listing(repo)).toEqual(before.repo)
   expect(gitState(repo)).toEqual(before.git)
 })

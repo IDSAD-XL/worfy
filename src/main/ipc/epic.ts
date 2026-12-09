@@ -13,10 +13,18 @@
 // that is a disk root or holds the home folder is none). From a commit, a symlink is not a file, and nothing outside
 // the repository's tree can be named. In Silent mode the repository is no place: the Workflow folder is.
 //
+// With the edit on top (ticket 10; ADR-0123, point 4). In Full mode a person's unsaved edit of a file, kept in worfy's
+// data folder by the edit channel (src/main/ipc/epic-edit.ts), is shown in place of main's text with the mark "not in
+// main yet", and both versions when main changed the file after the edit's version. Every file read carries the
+// version an edit of it is made on.
+//
 // Nothing here writes, and nothing calls a model or GitHub.
+import { createHash } from 'node:crypto'
 import { readdir, readFile, stat } from 'node:fs/promises'
 import * as nativePath from 'node:path'
 import { epicChanged, epicMaterial, epicRead, epicUnwatch, epicWatch, type EpicMaterial, type EpicRead } from '../../shared/ipc/epic'
+import type { EditVersion, EpicFile } from '../../shared/ipc/epic-edit'
+import { readEpicEdits, type StoredEdit } from '../storage/epic-edits'
 import { epicOverview, type OverviewSource, type OverviewTicketFacts, type TicketFile } from '../../shared/workflow/epic-overview'
 import { adrFolder, insideBoundary, liesIn, planMaterials, type MaterialPlaces, type MaterialSource, type PlannedMaterial } from '../../shared/workflow/epic-materials'
 import type { WorkflowModel } from '../../shared/workflow/types'
@@ -25,7 +33,7 @@ import { LinkSafeWatch, type LinkSafeWatchOptions } from '../link-safe-watch'
 import { projectStore } from '../projects/store'
 import type { PathRules } from '../remote-links'
 import { layoutFailure, projectLayouts, type ProjectLayout } from '../workflow/folder'
-import { onMainRefMoved, refTree, resolveSource, type MainRef, type RefGitRunner } from '../workflow/main-ref'
+import { onMainRefMoved, refTree, resolveSource, runGit, type MainRef, type RefGitRunner } from '../workflow/main-ref'
 import { defineHandler, emit, type HandlerModule } from './index'
 import { resolveProjectFile, workflowPlaces } from './shell'
 import { TICKET_SIZE_MAX } from './tickets'
@@ -48,7 +56,7 @@ export interface EpicDeps {
 }
 
 /** Where one read takes its files from. */
-interface Reading {
+export interface Reading {
   layout: ProjectLayout
   places: MaterialPlaces
   /** The commit read in Full mode; null: the folders on disk. */
@@ -57,9 +65,9 @@ interface Reading {
   allowed: string[]
 }
 
-const paths: PathRules = nativePath
+export const paths: PathRules = nativePath
 
-async function readingOf(root: string, deps: EpicDeps, sha: string | null = null): Promise<Reading> {
+export async function readingOf(root: string, deps: EpicDeps, sha: string | null = null): Promise<Reading> {
   const layout = await deps.layout(root)
   if (layout.failed) throw new Error(layoutFailure(layout))
   const places: MaterialPlaces = { mode: layout.mode, ticketsRoot: layout.ticketsRoot, workflowFolder: layout.workflowFolder }
@@ -72,7 +80,7 @@ async function readingOf(root: string, deps: EpicDeps, sha: string | null = null
 const slashed = (base: string, path: string): string => paths.relative(base, path).split(paths.sep).join('/')
 
 /** Where a path of the boundary lies in the repository read from the commit, `/` between the parts; null outside it. */
-function repoPathOf(reading: Reading, path: string): string | null {
+export function repoPathOf(reading: Reading, path: string): string | null {
   const { ref, layout } = reading
   if (ref === null) return null
   const join = (base: string, rel: string): string => (base === '' ? rel : rel === '' ? base : `${base}/${rel}`)
@@ -196,7 +204,7 @@ function shownOf(places: MaterialPlaces, material: PlannedMaterial): string {
 }
 
 /** The overview of the Epic, the text of its spec and its materials (src/shared/ipc/epic.ts, `epic.read`). */
-export async function readEpic(root: string, epic: string, deps: EpicDeps): Promise<EpicRead> {
+export async function readEpic(root: string, epic: string, deps: EpicDeps, dataDir: string | null = null): Promise<EpicRead> {
   const model = await deps.model(root)
   if (model === null) throw new Error('the workflow of the Project is not read yet')
   if (model.error) throw new Error(model.error.message)
@@ -208,6 +216,16 @@ export async function readEpic(root: string, epic: string, deps: EpicDeps): Prom
   const files = await epicFilesOf(reading, epic, deps.git)
 
   const epicDir = paths.join(reading.places.ticketsRoot, epic)
+  const specPath = paths.join(epicDir, 'spec.md')
+  const unsaved = dataDir === null ? [] : await unsavedEdits(reading, dataDir, deps.git)
+  for (const { edit } of unsaved) {
+    if (edit.path === specPath && files.spec !== null) files.spec = edit.text
+    const ticket = files.tickets.find((each) => paths.join(epicDir, 'issues', each.name) === edit.path)
+    if (ticket !== undefined) ticket.text = edit.text
+  }
+  const specFile = files.spec === null ? null : stateOf(await fileOf(reading, epic, specPath, deps.git, dataDir))
+  const edits = unsaved.map(({ edit, conflict }) => ({ path: edit.path, shown: slashed(reading.places.workflowFolder, edit.path), conflict }))
+
   const sources: MaterialSource[] = [
     ...(files.spec === null ? [] : [{ path: paths.join(epicDir, 'spec.md'), text: files.spec }]),
     ...files.tickets.map((each) => ({ path: paths.join(epicDir, 'issues', each.name), text: each.text })),
@@ -226,36 +244,156 @@ export async function readEpic(root: string, epic: string, deps: EpicDeps): Prom
   const source: OverviewSource = reading.layout.mode === 'silent' ? { mode: 'silent' } : { mode: 'full', sha: reading.ref?.sha ?? null }
   const tickets: OverviewTicketFacts[] = model.tickets.filter((each) => each.epic === epic)
   const overview = epicOverview({ source, epic: facts, tickets, spec: files.spec, ticketFiles: files.tickets })
-  return { overview, spec: files.spec, materials }
+  return { overview, spec: files.spec, specFile, materials, edits }
 }
 
-const BINARY = /\.(?:png|jpe?g|gif|webp|avif|bmp|ico|pdf|zip|gz)$/iu
+/**
+ * The unsaved edits of the Project that main does not have yet, Full mode only: each with `conflict` when main changed
+ * the file after the edit's version (or no longer has it).
+ */
+async function unsavedEdits(reading: Reading, dataDir: string, git: RefGitRunner | undefined): Promise<{ edit: StoredEdit; conflict: boolean }[]> {
+  const { ref } = reading
+  if (ref === null) return []
+  const edits = readEpicEdits(dataDir).edits.flatMap((edit) => {
+    const rel = repoPathOf(reading, edit.path)
+    return rel === null ? [] : [{ edit, rel }]
+  })
+  const mains = await mainFiles(
+    ref,
+    edits.map(({ rel }) => rel),
+    git,
+  )
+  return edits.flatMap(({ edit, rel }) => {
+    const main = mains.get(rel)
+    return main !== undefined && main.text === edit.text ? [] : [{ edit, conflict: main === undefined || main.blob !== edit.base }]
+  })
+}
 
-/** The text of one material (`epic.material`): inside the boundary, from the source of the mode, at most 1 MB. */
-export async function readMaterial(root: string, path: string, deps: EpicDeps): Promise<{ path: string; text: string }> {
+export const BINARY = /\.(?:png|jpe?g|gif|webp|avif|bmp|ico|pdf|zip|gz)$/iu
+
+/** The text of one material (`epic.material`): inside the boundary, from the source of the mode, at most 1 MB; with what the editor needs. */
+export async function readMaterial(root: string, path: string, deps: EpicDeps, epic: string, dataDir: string | null = null): Promise<EpicFile> {
   const model = await deps.model(root)
   const sha = model?.source?.ref != null && model.source.sha !== null ? model.source.sha : null
-  const reading = await readingOf(root, deps, sha)
+  return fileOf(await readingOf(root, deps, sha), epic, path, deps.git, dataDir)
+}
+
+/**
+ * One file of the boundary as the overview shows it and the editor edits it (ticket 10). Full mode: main's text, or
+ * the unsaved edit kept in the data folder over it ("not in main yet"; both versions when main changed the file after
+ * the edit's version); the version is the blob of main the text shown is based on. Silent mode: the file on disk, its
+ * version the SHA-256 of its bytes and its mtime.
+ */
+export async function fileOf(reading: Reading, epic: string, path: string, git: RefGitRunner | undefined, dataDir: string | null): Promise<EpicFile> {
   const outside = (): Error => new Error(`${path} is outside the Tickets root and the Workflow folder`)
   if (!paths.isAbsolute(path) || !insideBoundary(reading.places, paths.resolve(path), paths)) throw outside()
   if (BINARY.test(path)) throw new Error(`${path} is not a text file`)
   const { ref } = reading
+  const kept = dataDir === null ? { edits: [], kept: [] } : readEpicEdits(dataDir)
   if (ref !== null) {
-    const rel = repoPathOf(reading, paths.resolve(path))
+    const resolved = paths.resolve(path)
+    const rel = repoPathOf(reading, resolved)
     if (rel === null) throw outside()
-    const text = (await refTree(ref, '', [rel], deps.git).texts([rel], EPIC_FILE_MAX)).get(rel)
-    if (text === undefined) throw new Error(`${path} is no file of the main branch, or is larger than ${EPIC_FILE_MAX} bytes`)
-    if (looksBinary(text)) throw new Error(`${path} is not a text file`)
-    return { path: paths.resolve(path), text }
+    const main = (await mainFiles(ref, [rel], git)).get(rel)
+    if (main === undefined) throw new Error(`${path} is no file of the main branch, or is larger than ${EPIC_FILE_MAX} bytes`)
+    if (looksBinary(main.text)) throw new Error(`${path} is not a text file`)
+    const readOnly = readOnlyReason(reading, epic, resolved)
+    const edit = kept.edits.find((each) => each.path === resolved) ?? null
+    return { path: resolved, ...overMain(main, edit, readOnly), undo: readOnly === null && kept.kept.some((each) => each.mode === 'full' && each.path === resolved) }
   }
   if (reading.allowed.length === 0) throw outside()
   const real = await resolveProjectFile(reading.allowed[0]!, path, reading.allowed)
   const info = await stat(real)
   if (!info.isFile()) throw new Error(`${path} is not a file`)
   if (info.size > EPIC_FILE_MAX) throw new Error(`${path} is larger than ${EPIC_FILE_MAX} bytes`)
-  const text = await readFile(real, 'utf8')
+  const bytes = await readFile(real)
+  const text = bytes.toString('utf8')
   if (looksBinary(text)) throw new Error(`${path} is not a text file`)
-  return { path: real, text }
+  const readOnly = readOnlyReason(reading, epic, real) ?? (decodeText(bytes) === null ? 'not UTF-8 text: worfy keeps the encoding of a file it writes' : null)
+  return {
+    path: real,
+    text,
+    version: readOnly === null ? diskVersion(bytes, info.mtimeMs) : null,
+    readOnly,
+    pending: null,
+    undo: readOnly === null && kept.kept.some((each) => each.mode === 'silent' && each.path === real),
+  }
+}
+
+/** A file of main: its text and its blob. */
+export interface MainFile {
+  text: string
+  blob: string
+}
+
+/** The text and the blob of each of `rels` (paths in the repository) in the commit read; a path that is no file of it, or too large, is left out. */
+export async function mainFiles(ref: MainRef, rels: readonly string[], git: RefGitRunner | undefined): Promise<Map<string, MainFile>> {
+  const found = new Map<string, MainFile>()
+  if (rels.length === 0) return found
+  const texts = await refTree(ref, '', rels, git).texts(rels, EPIC_FILE_MAX)
+  const listed = await (git ?? runGit)(ref.top, ['--literal-pathspecs', 'ls-tree', '-z', '--full-tree', ref.sha, '--', ...rels]).catch(() => '')
+  for (const record of listed.split('\0')) {
+    const tab = record.indexOf('\t')
+    const oid = tab === -1 ? undefined : record.slice(0, tab).split(' ')[2]
+    const rel = record.slice(tab + 1)
+    const text = texts.get(rel)
+    if (oid !== undefined && text !== undefined) found.set(rel, { text, blob: oid })
+  }
+  return found
+}
+
+/**
+ * What the overview shows of a file of main with the unsaved edit kept for it: the edit, marked, when main does not
+ * have its text yet; main's text otherwise (an edit main now has is no longer unsaved).
+ */
+export function overMain(main: MainFile, edit: StoredEdit | null, readOnly: string | null): Pick<EpicFile, 'text' | 'version' | 'pending' | 'readOnly'> {
+  if (edit === null || edit.text === main.text) return { text: main.text, version: readOnly === null ? { kind: 'main', blob: main.blob } : null, readOnly, pending: null }
+  return {
+    text: edit.text,
+    version: readOnly === null ? { kind: 'main', blob: edit.base } : null,
+    readOnly,
+    pending: { base: edit.base, main: edit.base === main.blob ? null : main },
+  }
+}
+
+/** What the editor needs of a file, without its text. */
+function stateOf(file: EpicFile): Omit<EpicFile, 'text'> {
+  return { path: file.path, version: file.version, readOnly: file.readOnly, pending: file.pending, undo: file.undo }
+}
+
+/** The version of a file on disk: the SHA-256 of its bytes and its mtime. */
+export function diskVersion(bytes: Buffer, mtimeMs: number): EditVersion {
+  return { kind: 'disk', sha256: createHash('sha256').update(bytes).digest('hex'), mtimeMs }
+}
+
+const UTF8_BOM = Buffer.from([0xef, 0xbb, 0xbf])
+
+/** The text of UTF-8 bytes without the BOM, and the BOM; null when the bytes are not UTF-8. */
+export function decodeText(bytes: Buffer): { bom: Buffer; text: string } | null {
+  const bom = bytes.subarray(0, 3).equals(UTF8_BOM) ? UTF8_BOM : Buffer.alloc(0)
+  try {
+    return { bom, text: new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(bytes.subarray(bom.length)) }
+  } catch {
+    return null
+  }
+}
+
+/** The documents that are not product code (ADR-0123, point 3): markdown and plain text. */
+const DOCUMENT = /\.(?:md|markdown|txt)$/iu
+
+/**
+ * Why a file inside the read boundary cannot be edited; null when it can (ADR-0123, point 3): the files of the Epic
+ * folder and the documents can, product code cannot. Silent mode: a file of a repository of the Project never (ADR-0005).
+ * Full mode: only over a commit of main, which the unsaved edit names as its version.
+ */
+export function readOnlyReason(reading: Reading, epic: string, path: string): string | null {
+  const { layout } = reading
+  if (layout.mode === 'silent') {
+    const repositories = [...layout.repos.map((repo) => repo.path), ...(liesIn(layout.root, layout.workflowFolder, paths) ? [] : [layout.root])]
+    if (repositories.some((repo) => liesIn(repo, path, paths))) return 'a file of a repository of the Project: worfy writes nothing there'
+  } else if (reading.ref === null) return 'the main branch does not resolve: an unsaved edit is kept with the commit of main it is made on'
+  if (liesIn(paths.join(layout.ticketsRoot, epic), path, paths) || DOCUMENT.test(path)) return null
+  return 'a file of product code: code changes through a Ticket, with its tests and the gate'
 }
 
 /** How far into a file a NUL byte is looked for, as git's own binary check does. */
@@ -265,7 +403,7 @@ const BINARY_PROBE = 8000
  * A file with a NUL byte near its start is binary whatever its extension (`.heic`, `.mp4`, `.docx`; review of PR
  * #2811): text files hold none. UTF-8 decoding keeps a NUL as U+0000.
  */
-function looksBinary(text: string): boolean {
+export function looksBinary(text: string): boolean {
   return text.slice(0, BINARY_PROBE).includes('\0')
 }
 
@@ -476,8 +614,8 @@ export function epicHandlers(deps: EpicDeps, watches: EpicWatches = new EpicWatc
   const holders = new ClientHolders((id) => void watches.drop(id))
   const rootOf = (projectId: string): string => projectStore().get(projectId).path
   return [
-    defineHandler(epicRead, ({ projectId, epic }) => readEpic(rootOf(projectId), epic, deps)),
-    defineHandler(epicMaterial, ({ projectId, path }) => readMaterial(rootOf(projectId), path, deps)),
+    defineHandler(epicRead, ({ projectId, epic }) => readEpic(rootOf(projectId), epic, deps, projectStore().dataDir(projectId))),
+    defineHandler(epicMaterial, ({ projectId, epic, path }) => readMaterial(rootOf(projectId), path, deps, epic, projectStore().dataDir(projectId))),
     defineHandler(epicWatch, async ({ projectId, epic }, { event }) => {
       const client = clientOf(event)
       if (client === undefined || !holders.hold(client)) throw new Error('epic.watch: the call came from no live client')
