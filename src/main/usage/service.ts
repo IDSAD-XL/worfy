@@ -66,7 +66,7 @@ import { USAGE_FILE } from '../assistant/budget/ledger'
 import { listRuns, type RunSummary } from '../autopilot/journal'
 import { readRunTranscripts, type RunTranscripts } from '../flight-recorder/transcripts'
 import { dataRoot } from '../storage/paths'
-import { claudeHomeFolders, claudeHomes } from '../storage/vendor-homes'
+import { claudeHomeFolders, claudeHomes, type VendorHome } from '../storage/vendor-homes'
 import type { HistoryPart } from '../vendors/history'
 import { journalRunFacts, type JournalWave } from '../work-track/service'
 import { appTranscriptCache, claudePart, codexPart, filesOn, sessionFiles, type CanvasSession, type ClaudePart, type TranscriptCache } from '../work-track/transcripts'
@@ -119,6 +119,11 @@ export interface LedgerServiceOptions {
    * names (projectSettingsAccountOf), the first account for a Project that names none.
    */
   account?: ProjectAccountOf
+  /**
+   * The Claude Code folders of the Machine, each with its Vendor account; claudeHomeFolders(env) by default. The window
+   * of a Project's account is shared only by the other Sessions in that account's folders.
+   */
+  homes?: () => Promise<readonly VendorHome[]>
 }
 
 /** What the Bindings of the Canvas are read from: the app's stores, or a test's. */
@@ -279,12 +284,17 @@ export class LedgerService {
     const data = dataRoot(this.env)
     const account = (this.options.account ?? projectSettingsAccountOf((id) => join(data, id)))(projectId, 'claude')
     const first = isFirstAccount(account)
-    const homes = (await claudeHomeFolders(this.env)).filter((home) => home.account === (first ? null : account)).map((home) => home.folder)
+    const homes = (await this.homeFolders()).filter((home) => home.account === (first ? null : account)).map((home) => home.folder)
     return {
       limits: readData<LimitsState>(join(data, limitsFileOf(account)), (value) => limitsStateSchema.safeParse(value)),
       assistant: first ? readData<UsageLedger>(join(data, USAGE_FILE), (value) => usageLedgerSchema.safeParse(value)) : Promise.resolve(null),
       homes,
     }
+  }
+
+  /** The Claude Code folders of the Machine with their accounts (the option `homes`). */
+  private homeFolders(): Promise<readonly VendorHome[]> {
+    return this.options.homes?.() ?? claudeHomeFolders(this.env)
   }
 
   private async computeRead(projectId: string, scope: LedgerScope): Promise<LedgerView> {
@@ -371,7 +381,8 @@ export class LedgerService {
       claude: async (input) => claudePart(input, filesOn(this.options.transcriptCache ?? appTranscriptCache), await claudeHomes(this.env), platform),
       others: async (input) => {
         let unreadable = 0
-        const usage = await readOtherProjectsUsage(input, { env: this.env, platform, cache: this.options.otherCache ?? otherProjectsCache(input.root), onUnreadable: () => void unreadable++ })
+        const folders = (await this.homeFolders()).map((home) => home.folder)
+        const usage = await readOtherProjectsUsage(input, { env: this.env, folders, platform, cache: this.options.otherCache ?? otherProjectsCache(input.root), onUnreadable: () => void unreadable++ })
         return { usage, unreadable }
       },
       run: (source) => this.runReads.read(source, platform),

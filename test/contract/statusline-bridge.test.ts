@@ -319,6 +319,18 @@ describe.skipIf(WINDOWS)('statusline-bridge.sh without a working node', () => {
     if (JQ !== null) expect(written()).toEqual(RATE_LIMITS)
   })
 
+  // worfy-accounts ticket 07: the jq path names the file by the account as the Node script does, and an id of another
+  // shape writes nothing there either. Only the test's data folder is written.
+  it.skipIf(JQ === null)('with no node, writes the file of the account --worfy-account names through jq, and nothing for an id of another shape', () => {
+    const env = { PATH: binDir(null), HOME: home, WORFY_DATA_DIR: dataDir }
+    const named = spawnSync('/bin/sh', [SH, '--worfy-account', 'work0000example', userLine], { input: JSON.stringify(STATUS), encoding: 'utf8', timeout: SPAWN_TIMEOUT_MS, env })
+    expect(named).toMatchObject({ status: 3, stdout: '"display_name":"Haiku 4.5"\n', stderr: '' })
+    expect(written(dataDir, 'statusline-limits-work0000example.json')).toEqual(RATE_LIMITS)
+    const bad = spawnSync('/bin/sh', [SH, '--worfy-account', 'Work0000example', userLine], { input: JSON.stringify(STATUS), encoding: 'utf8', timeout: SPAWN_TIMEOUT_MS, env })
+    expect(bad).toMatchObject({ status: 3, stdout: '"display_name":"Haiku 4.5"\n' })
+    expect(readdirSync(dataDir)).toEqual(['statusline-limits-work0000example.json'])
+  })
+
   it('without node and jq, still runs the user command and writes nothing', () => {
     const result = spawnSync('/bin/sh', [SH, userLine], { input: JSON.stringify(STATUS), encoding: 'utf8', timeout: SPAWN_TIMEOUT_MS, env: { PATH: binDir(null, false), HOME: home, WORFY_DATA_DIR: dataDir } })
     expect(result).toMatchObject({ status: 3, stdout: '"display_name":"Haiku 4.5"\n', stderr: '' })

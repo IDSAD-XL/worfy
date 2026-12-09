@@ -245,6 +245,49 @@ describe('the ledger of a period', () => {
   })
 })
 
+// worfy-accounts ticket 07: the window is one per Vendor account. A Project on the first account and one on the account
+// "Work" (a made-up id) share the Machine's two Claude Code folders: each Project's share is of its own account's window,
+// over the other Sessions of its account's folder only, and the Assistant's calls count only in the first account's.
+describe('the window of the Project Vendor account', () => {
+  const WORK = 'work0000example'
+  const ON_WORK = 'side-0a1b2c3d'
+  const WORK_SESSION = 'abab0009-0000-4000-8000-000000000009'
+  let workFolder: string
+
+  beforeEach(async () => {
+    workFolder = join(base, 'claude-work')
+    const usage = { input_tokens: 500, output_tokens: 200, cache_read_input_tokens: 0, cache_creation_input_tokens: 0 }
+    const line = { type: 'assistant', sessionId: WORK_SESSION, cwd: '/work/fourth', timestamp: '2026-03-04T09:00:00.000Z', message: { id: 'msg-work-1', model: 'claude-opus-5-5', role: 'assistant', content: [], usage } }
+    await put(join(workFolder, 'projects', '-work-fourth', `${WORK_SESSION}.jsonl`), `${JSON.stringify(line)}\n`)
+    await put(join(data, `limits-${WORK}.json`), limitsJson(0.6))
+  })
+
+  const twoAccounts = (): Partial<LedgerServiceOptions> => ({
+    projectRoot: (projectId) => {
+      if (projectId !== PROJECT && projectId !== ON_WORK) throw new Error(`no Project ${projectId}`)
+      return LEDGER_ROOT
+    },
+    account: (projectId) => (projectId === ON_WORK ? WORK : 'claude-first'),
+    homes: () => Promise.resolve([{ folder: claude, account: null }, { folder: workFolder, account: WORK }]),
+  })
+  const readOf = async (projectId: string): Promise<LedgerView> => ledgerViewSchema.parse(await service(undefined, twoAccounts()).read(projectId, { kind: 'period', period: WEEK }))
+
+  it('a Project on the first account: limits.json, the first folder\'s other Sessions and the Assistant', async () => {
+    const view = await readOf(PROJECT)
+    expect(view.calibration).toMatchObject({ estimate: true, utilization: 0.4 })
+    expect(row(view.ledger.epics, 'other-projects')).toMatchObject({ responses: OTHER_RESPONSES.length })
+    expect(row(view.ledger.roles, 'assistant')).toMatchObject({ responses: 2 })
+  })
+
+  it('a Project on Work: its own Limits file, the Work folder\'s other Sessions only, and no Assistant', async () => {
+    const view = await readOf(ON_WORK)
+    expect(view.calibration).toMatchObject({ utilization: 0.6 })
+    expect(row(view.ledger.epics, 'other-projects')).toMatchObject({ responses: 1 })
+    expect(row(view.ledger.roles, 'assistant')).toBeUndefined()
+    expect(JSON.stringify(view)).not.toMatch(/fourth/u)
+  })
+})
+
 describe('the ledger of a Run, a Ticket and a Session', () => {
   it('a Run: its responses, the Journal\'s actual and «Not counted» — the actual less the estimate', async () => {
     const view = await read({ kind: 'run', run: RUN })

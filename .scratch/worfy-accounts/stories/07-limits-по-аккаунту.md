@@ -122,7 +122,7 @@ export function limitsFileOf(account) {
 
 ## 6. Ledger: в окне аккаунта — только папки аккаунта
 
-Code: `src/main/usage/other-projects.ts:127-130` · key lines: 128, 129
+Code: `src/main/usage/other-projects.ts:129-132` · key lines: 130, 131
 
 ```ts
   const sameFolder = (a: string, b: string): boolean => (platform === 'win32' || platform === 'darwin' ? rules.resolve(a).toLowerCase() === rules.resolve(b).toLowerCase() : rules.resolve(a) === rules.resolve(b))
@@ -141,7 +141,32 @@ Code: `src/main/usage/other-projects.ts:127-130` · key lines: 128, 129
 - Риски и пробелы test-ов: сравнение папок без учёта регистра на macOS и Windows. Случай двух папок проверяет
   `test/contract/usage-other-projects.test.ts`. Usage Assistant-а входит только в окно первого аккаунта.
 
-## 7. Вид Limits: секция на аккаунт
+## 7. Сервис ledger выбирает окно аккаунта Project-а
+
+Code: `src/main/usage/service.ts:286-291` · key lines: 287, 289, 290
+
+```ts
+    const first = isFirstAccount(account)
+    const homes = (await this.homeFolders()).filter((home) => home.account === (first ? null : account)).map((home) => home.folder)
+    return {
+      limits: readData<LimitsState>(join(data, limitsFileOf(account)), (value) => limitsStateSchema.safeParse(value)),
+      assistant: first ? readData<UsageLedger>(join(data, USAGE_FILE), (value) => usageLedgerSchema.safeParse(value)) : Promise.resolve(null),
+      homes,
+```
+
+- Что делает: для Project-а берёт файл Limits его аккаунта, папки Claude Code только этого аккаунта и usage
+  Assistant-а только для первого аккаунта. Папки Machine с их аккаунтами даёт `homeFolders()`: по умолчанию
+  `claudeHomeFolders(env)`, в test-е — опция `homes`. Тот же список уходит в проход по другим Project-ам (`folders`).
+- Почему здесь: Ticket называет `src/main/usage/service.ts`. Assistant ходит через первый аккаунт, пока Ticket 09 не даст
+  ему свой, поэтому его вызовы не тратят окно другого аккаунта.
+- Без него: доля Project-а на «Work» считалась бы по окну первого аккаунта и по чужим Session-ам.
+- Требование: [Что строить, п. 2](../issues/07-limits-по-аккаунту.md#что-строить)
+- Риски и пробелы test-ов: в test-ах `WORFY_CLAUDE_HOME` даёт одну папку без аккаунта, поэтому две папки задаёт опция
+  `homes`. Чтение `vendor-accounts.json` в `claudeHomeFolders` этот test не проходит. `test/contract/usage-service.test.ts`
+  («the window of the Project Vendor account») краснеет на трёх мутантах: `filter(() => true)`,
+  `limitsFileOf(null)` и Assistant в любом аккаунте.
+
+## 8. Вид Limits: секция на аккаунт
 
 Code: `src/shared/agent/limits.ts:550-553` · key lines: 550, 553
 
@@ -162,7 +187,7 @@ Code: `src/shared/agent/limits.ts:550-553` · key lines: 550, 553
 - Риски и пробелы test-ов: мутант `accounts.length >= 0` ловят `test/unit/limits-meter-accounts.test.tsx` и
   `test/contract/limits-accounts.test.ts` (красные). Вид в живом приложении глазами не проверен.
 
-## 8. Что сознательно не меняли
+## 9. Что сознательно не меняли
 
 Terminal AI и Assistant остаются на окне первого аккаунта: их процесс один на Machine, свой аккаунт им даст Ticket 09.
 Codex Session пишет окна в первый аккаунт, пока не идёт в `CODEX_HOME` аккаунта (Ticket 08). Auto-continue ручного хода
@@ -170,7 +195,7 @@ Codex Session пишет окна в первый аккаунт, пока не 
 миграции Harness смотрят только папку первого аккаунта. Согласие Schedule-ов не тронуто. Бюджет Autopilot (вкл., резерв)
 остаётся настройкой Machine: он — доля, а окно берётся у аккаунта Project-а.
 
-## 9. Как проверено
+## 10. Как проверено
 
 - Сначала красный: `node scripts/vitest-electron.mjs test/contract/limits-accounts.test.ts` до реализации — exit 1
   (модуля `project-limits` не было); после — exit 0, 6 test-ов.
@@ -180,7 +205,10 @@ Codex Session пишет окна в первый аккаунт, пока не 
 - Новые unit-тесты `test/unit/limits-accounts.test.ts`, `test/unit/limits-meter-accounts.test.tsx` — exit 0.
 - `pnpm typecheck` — exit 0; `pnpm lint` — exit 0.
 - Мутанты: `observe` в первый аккаунт — красный 1; `LimitsWait.plan` без `projectId` — красный 1; `limitSections` без
-  ветки аккаунтов — красные 3.
+  ветки аккаунтов — красные 3. После review: в `accountWindow` сервиса ledger `filter(() => true)` — красные 2,
+  `limitsFileOf(null)` — красный 1, Assistant в любом аккаунте — красный 1.
+- Путь `.sh` через `jq` без `node` с `--worfy-account` проверяет `test/contract/statusline-bridge.test.ts` (только папка
+  данных test-а; пропускается там, где `jq` нет).
 
 ## Проверить себя
 

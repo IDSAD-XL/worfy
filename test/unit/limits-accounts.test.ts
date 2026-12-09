@@ -114,7 +114,7 @@ describe('the accounts the probe asks', () => {
   })
 
   it('give the ask of an account its folder as CLAUDE_CONFIG_DIR, and the first account none', () => {
-    expect(accountUsageEnv({ HOME: '/Users/example' }, '/Users/someone/.claude-work')).toEqual({ HOME: '/Users/example', CLAUDE_CONFIG_DIR: '/Users/someone/.claude-work' })
-    expect(accountUsageEnv({ HOME: '/Users/example' }, undefined)).toEqual({ HOME: '/Users/example' })
+    expect(accountUsageEnv({ HOME: '/Users/someone' }, '/Users/someone/.claude-work')).toEqual({ HOME: '/Users/someone', CLAUDE_CONFIG_DIR: '/Users/someone/.claude-work' })
+    expect(accountUsageEnv({ HOME: '/Users/someone' }, undefined)).toEqual({ HOME: '/Users/someone' })
   })
 })

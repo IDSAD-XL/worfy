@@ -54,6 +54,8 @@ export interface OtherProjectsInput {
 
 export interface OtherProjectsOptions {
   env?: Env
+  /** The Claude Code folders of the Machine; claudeHomes(env) by default. */
+  folders?: readonly string[]
   platform?: NodeJS.Platform
   /** What the files gave in earlier passes for this root; the app's own for the root (otherProjectsCache) by default. */
   cache?: TranscriptCache
@@ -91,7 +93,7 @@ export function otherProjectsCache(root: string): TranscriptCache {
 export async function readOtherProjectsUsage(input: OtherProjectsInput, options: OtherProjectsOptions = {}): Promise<UsageRecord[]> {
   const cache = options.cache ?? otherProjectsCache(input.root)
   const tail = options.tail ?? (options.lines === undefined ? readNewLines : wholeFile(options.lines))
-  return otherProjectsUsage(input, filesOn(cache, tail), await claudeHomes(options.env), options.platform ?? process.platform, () => options.onUnreadable?.())
+  return otherProjectsUsage(input, filesOn(cache, tail), options.folders ?? (await claudeHomes(options.env)), options.platform ?? process.platform, () => options.onUnreadable?.())
 }
 
 /** readOtherProjectsUsage over the files of the Claude Code folders `homes` as `files` gives them: the transcript index runs it too. */
