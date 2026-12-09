@@ -382,7 +382,11 @@ describe('time on a turn: «Where time went», the wait apart from the call, the
     answers['claudeHome.watchAgentTurn'] = () => ({ version: 1, result: { ok: true, value: journaled(false) } })
     const { SequenceView } = await import('../../src/renderer/agent-turn/SequenceView')
     render(<SequenceView events={[prompt('ship it', s(0))]} session={session} onShowInTranscript={() => undefined} />)
-    expect((await screen.findByTestId('sequence-no-journal')).textContent).toContain('no journal')
+    const note = (await screen.findByTestId('sequence-no-journal')).textContent
+    expect(note).toContain('no journal')
+    // Both reasons: a turn from before the journal, and a Session worfy did not run.
+    expect(note).toContain('before worfy kept one')
+    expect(note).toContain('worfy did not run')
     expect(screen.queryByTestId('sequence-wait')).toBeNull()
     expect(screen.queryByTestId('sequence-section-tokens')).toBeNull()
     expect(screen.queryByTestId('sequence-time-wait')).toBeNull()

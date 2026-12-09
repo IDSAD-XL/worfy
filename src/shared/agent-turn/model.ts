@@ -25,8 +25,13 @@
 //   for the person go on the call they held, its `result`s give each section its numbers, its `status` compacting the
 //   start of a compaction the file has only the line of. A turn that started before the journal did has none of them,
 //   and is marked so (`journal` false).
-// - The quiet stretches of the Agent are the events `quiet` of worfy-stuck-agents: live only, a file has none.
+// - The quiet stretches of the Agent are the events `quiet` of worfy-stuck-agents, live. A file has none, and the journal
+//   writes no silence: there a quiet stretch is QUIET_MARK_MS or more inside a section with no record of the turn's own
+//   thread, that overlaps no wait for the person, no Subagent of the turn and no compaction — only in a turn the journal
+//   covers, since without it a long gap may be a wait for the person. Signs of life the file does not keep (hooks,
+//   thinking frames, the output of a background task) can make such a stretch one the live mark would not have shown.
 import type { AgentEvent } from '../agent/events'
+import { QUIET_MARK_MS } from '../agent/quiet'
 import { INTERRUPT_NOTICE } from '../transcript/parse'
 import type { VendorId } from '../vendors/vendor'
 
@@ -255,13 +260,18 @@ export function agentTurns(events: readonly AgentEvent[], options: TurnOptions =
     const section = turn.sections.at(-1) as OpenSection
     return section.closed ? startSection(turn, { kind: 'other' }, at) : section
   }
+  // The gaps of QUIET_MARK_MS or more between two records of a section, by turn: a file's quiet stretches (fileQuiet).
+  const gaps = new Map<number, TurnQuiet[]>()
+  let toldQuiet = false
   const touch = (at: number | null): void => {
     if (at === null) return
     const turn = turns.at(-1)
     if (turn === undefined) return
     turn.end = Math.max(turn.end ?? at, at)
     const section = turn.sections.at(-1)
-    if (section !== undefined && !section.closed) section.end = Math.max(section.end ?? at, at)
+    if (section === undefined || section.closed) return
+    if (section.end !== null && at - section.end >= QUIET_MARK_MS) gaps.set(turn.index, [...(gaps.get(turn.index) ?? []), { start: section.end, end: at }])
+    section.end = Math.max(section.end ?? at, at)
   }
 
   for (const event of events) {
@@ -341,6 +351,7 @@ export function agentTurns(events: readonly AgentEvent[], options: TurnOptions =
         takeTask(event, at)
         break
       case 'quiet': {
+        toldQuiet = true
         const quiet = turns.at(-1)?.quiet
         if (quiet === undefined) break
         const last = quiet.at(-1)
@@ -417,6 +428,7 @@ export function agentTurns(events: readonly AgentEvent[], options: TurnOptions =
   const { journal } = options
   placeWaits(turns, [...(options.waits ?? []), ...(journal?.waits ?? [])])
   if (journal !== undefined) placeJournal(turns, journal)
+  if (!live && !toldQuiet) for (const turn of turns) if (turn.journal) turn.quiet.push(...fileQuiet(turn, gaps.get(turn.index) ?? []))
   return turns.map((turn, index) => ({
     ...turn,
     sections: turn.sections.map(({ closed, ...section }, at) => {
@@ -483,6 +495,16 @@ function placeJournal(turns: readonly OpenTurn[], journal: TurnJournal): void {
       after = compaction.end ?? after
     }
   }
+}
+
+/** The gaps of a turn read from a file that are quiet: none overlaps a wait for the person, a Subagent of the turn or a compaction. */
+function fileQuiet(turn: OpenTurn, gaps: readonly TurnQuiet[]): TurnQuiet[] {
+  const busy = [
+    ...turn.waits.map((wait) => ({ start: wait.start, end: wait.end ?? Infinity })),
+    ...turn.subagents.map((subagent) => ({ start: subagent.start ?? -Infinity, end: subagent.end ?? Infinity })),
+    ...turn.compactions.map((compaction) => ({ start: compaction.start ?? compaction.end ?? Infinity, end: compaction.end ?? Infinity })),
+  ]
+  return gaps.filter((gap) => !busy.some((span) => span.start < (gap.end ?? Infinity) && gap.start < span.end))
 }
 
 function findCall(turns: readonly OpenTurn[], id: string): { turn: OpenTurn; section: OpenSection } | undefined {

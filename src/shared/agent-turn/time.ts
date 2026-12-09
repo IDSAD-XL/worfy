@@ -43,10 +43,11 @@ export function waitedIn(call: Span & { id: string }, waits: readonly { start: n
   let waited = 0
   for (const wait of waits) {
     if (wait.toolUseId !== call.id) continue
+    const from = Math.max(wait.start, call.start)
     const to = Math.min(wait.end ?? end, end)
-    if (to > wait.start) waited += to - Math.max(wait.start, call.start)
+    if (to > from) waited += to - from
   }
-  return Math.max(0, waited)
+  return waited
 }
 
 /** The rank of what holds a moment: the higher wins. */

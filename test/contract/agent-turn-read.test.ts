@@ -227,6 +227,45 @@ describe('an old turn read in the worker thread of the transcript index', () => 
     // The read writes nothing.
     expect(readdirSync(folder)).toEqual([`${SESSION}.jsonl`])
   })
+
+  it('marks the quiet stretches of a turn read from files: 10 minutes or more with no record of the turn, no wait for the person and no Subagent running', async () => {
+    const record = (uuid: string, at: string, role: 'user' | 'assistant', content: unknown) =>
+      line({ isSidechain: false, sessionId: SESSION, cwd: ROOT, type: role, uuid, timestamp: at, message: role === 'assistant' ? { id: `msg_${uuid}`, role, model: 'claude-opus-5-5', content } : { role, content } })
+    const bash = (id: string, command: string, at: string, done: string) =>
+      record(`${id}-c`, at, 'assistant', [{ type: 'tool_use', id, name: 'Bash', input: { command } }]) + record(`${id}-r`, done, 'user', [{ type: 'tool_result', tool_use_id: id, content: 'ok' }])
+    const tail =
+      record('quiet-q', '2026-12-01T10:10:00.000Z', 'user', 'Run the suite, then push.') +
+      // 15 minutes with no record: quiet.
+      bash('toolu_q_test', 'pnpm test', '2026-12-01T10:10:01.000Z', '2026-12-01T10:25:01.000Z') +
+      // 15 minutes waiting for the person's permission: no quiet.
+      bash('toolu_q_push', 'git push', '2026-12-01T10:25:03.000Z', '2026-12-01T10:40:03.000Z') +
+      // 2 minutes: too short to be quiet.
+      bash('toolu_q_lint', 'pnpm lint', '2026-12-01T10:40:05.000Z', '2026-12-01T10:42:05.000Z') +
+      record('quiet-a', '2026-12-01T10:42:06.000Z', 'assistant', [{ type: 'text', text: 'Pushed.' }])
+    const { home, transcript } = claudeHome('', tail)
+    const folder = join(base, `states-${homes}`)
+    mkdirSync(folder)
+    const wait = (phase: 'start' | 'end', at: string) => ({ at: time(at), kind: 'wait', phase, requestId: 'req-push', toolUseId: 'toolu_q_push', ask: 'permission' })
+    writeFileSync(join(folder, `${SESSION}.jsonl`), [{ at: TURN_1 - 1000, kind: 'state', state: 'starting' }, wait('start', '2026-12-01T10:25:04.000Z'), wait('end', '2026-12-01T10:40:00.000Z')].map(line).join(''))
+    const port = workerOf(home).port
+    const at = time('2026-12-01T10:10:00.000Z')
+
+    const turn = (await port.agentTurn(transcript, { at }, folder)).turn!
+    expect(turn.quiet).toEqual([{ start: time('2026-12-01T10:10:01.000Z'), end: time('2026-12-01T10:25:01.000Z') }])
+    // Without the journal the 15 minutes of `git push` may be a wait for the person: no stretch is called quiet.
+    expect((await port.agentTurn(transcript, { at }, join(base, 'no-states'))).turn!.quiet).toEqual([])
+  })
+
+  it('a journal that cannot be read leaves the turn readable, with no journal', async () => {
+    const { home, transcript } = claudeHome()
+    const folder = join(base, `states-${homes}`)
+    // A folder where the Session's file should be: reading it fails (EISDIR).
+    mkdirSync(join(folder, `${SESSION}.jsonl`), { recursive: true })
+    const answer = await workerOf(home).port.agentTurn(transcript, { at: TURN_1 }, folder)
+    expect(answer.found).toBe(true)
+    expect(answer.turn?.prompt).toBe('Map the parser.')
+    expect(answer.turn?.journal).toBe(false)
+  })
 })
 
 /** The scheduler's clock: the test moves it, and each due timer runs. */

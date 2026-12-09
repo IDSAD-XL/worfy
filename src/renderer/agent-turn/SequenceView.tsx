@@ -205,7 +205,7 @@ export function SequenceView({ events, earlier, session, awaitsFile = false, ven
       {turn === null ? null : <TimeStrip turn={turn} />}
       {noJournal ? (
         <p className="w-seq__no-journal" data-testid="sequence-no-journal">
-          This turn has no journal of states — it ran before worfy kept one: the waits for you and the numbers of its turns are not known
+          This turn has no journal of states — it ran before worfy kept one, or in a Session worfy did not run: the waits for you and the numbers of its turns are not known
         </p>
       ) : null}
       {turn === null ? state : <Diagram key={`${chosen.start}`} turn={turn} subagents={subagents} next={next} focus={focus} onFocused={onAimed} onShowInTranscript={onShowInTranscript} />}

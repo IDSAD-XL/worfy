@@ -107,6 +107,12 @@ describe('the wait for the person from the journal', () => {
     expect(parts(push)).toMatchObject({ tools: 25 * 60_000 + 2000, wait: 0 })
   })
 
+  it('a wait outside the call takes nothing off it: each wait counts only its overlap with the call', () => {
+    const call = { id: 'c1', start: 10, end: 20 }
+    expect(waitedIn(call, [{ start: 0, end: 5, toolUseId: 'c1' }, { start: 12, end: 18, toolUseId: 'c1' }])).toBe(6)
+    expect(waitedIn(call, [{ start: 25, end: null, toolUseId: 'c1' }])).toBe(0)
+  })
+
   it('a wait still open goes on to the end of the turn', () => {
     const open = agentTurns(push.slice(0, 2), { journal: journal({ waits: [{ ...wait, end: null }] }) })[0]!
     const spent = timeSpent(open, min(20))
@@ -149,6 +155,15 @@ describe('the numbers of a section from the journal', () => {
     ])
     expect(second!.sections[0]!.numbers).toEqual({ durationMs: 900, numTurns: 1, tokens, costUsd: 0.01 })
   })
+
+  it('several `result`s of one section add up: a report taken into the turn that ran', () => {
+    const results = [
+      { at: s(2), durationMs: 1000, numTurns: 1, tokens, costUsd: 0.1 },
+      { at: s(4), durationMs: 2000, numTurns: 2, tokens: { input: 1, output: 2, cacheCreation: 3, cacheRead: 4 }, costUsd: 0.05 },
+    ]
+    const turn = agentTurns([prompt('go', s(0)), say('a', s(1)), say('b', s(3))], { journal: journal({ results }) })[0]!
+    expect(turn.sections[0]!.numbers).toEqual({ durationMs: 3000, numTurns: 3, tokens: { input: 11, output: 2002, cacheCreation: 5003, cacheRead: 100_004 }, costUsd: 0.15000000000000002 })
+  })
 })
 
 describe('the mark `quiet` on the Agent', () => {
@@ -158,6 +173,33 @@ describe('the mark `quiet` on the Agent', () => {
       { start: s(1), end: s(900) },
       { start: s(950), end: null },
     ])
+  })
+
+  it('in a file, 10 minutes with no record is quiet — not while a Subagent of the turn runs, nor across a compaction', () => {
+    const events: AgentEvent[] = [
+      prompt('go', s(0)),
+      // 11 minutes in a Bash: quiet.
+      use('b1', 'Bash', { command: 'pnpm test' }, s(1)),
+      done('b1', s(661)),
+      // A background Subagent from 662 s; 11 minutes with no record of the Agent while it works: no quiet.
+      use('agent1', 'Agent', { description: 'Map' }, s(662)),
+      started('task-1', 'agent1', s(662)),
+      done('agent1', s(662)),
+      say('Waiting.', s(663)),
+      say('Still waiting.', s(1323)),
+      // Its report starts the next section; 20 minutes of the model with no record after it: quiet.
+      finished('task-1', 'agent1', s(1400)),
+      say('Got it.', s(2600)),
+      // A compaction line after 11 minutes with no record: the gap is the compaction's.
+      compacted(s(3260)),
+      say('Done.', s(3261)),
+    ]
+    expect(agentTurns(events, { journal: journal({ compacting: [s(2601)] }) })[0]!.quiet).toEqual([
+      { start: s(1), end: s(661) },
+      { start: s(1400), end: s(2600) },
+    ])
+    // Without the journal the gaps may be waits for the person: none is called quiet.
+    expect(agentTurns(events)[0]!.quiet).toEqual([])
   })
 })
 
