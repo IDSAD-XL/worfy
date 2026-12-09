@@ -57,9 +57,58 @@ Source: [spec.md](../spec.md), «Ticket-ы», 7; «Решение», 3 (Material
 ## Готово, когда
 
 - [ ] Component test: материалы по видам; ссылка на несуществующий файл — «not found» с путём.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/epic-overview-materials.test.tsx` exit 0 · mac - · 3c5ffff9205927657155b31e97ef1c5245625a6b
 - [ ] Component test: markdown, картинка, текст и код открываются на месте; код только для чтения.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/epic-overview-materials.test.tsx` exit 0 · mac - · 3c5ffff9205927657155b31e97ef1c5245625a6b
 - [ ] Component test: материал рядом со spec-ом в две колонки; закрытие колонки.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/epic-overview-materials.test.tsx` exit 0 · mac - · 3c5ffff9205927657155b31e97ef1c5245625a6b
 - [ ] Component test: «Ask about this» — путь файла в поле ввода разговора с Orchestrator-ом, сообщение не отправлено.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/epic-overview-materials.test.tsx` exit 0 · mac - · 3c5ffff9205927657155b31e97ef1c5245625a6b
 - [ ] Unit test: Library с фильтром по Epic-у; ряд плиток и «View all in Library» открывает Library с этим фильтром.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/library.test.ts test/unit/library-view.test.tsx test/unit/project-panel-results.test.tsx test/unit/epic-overview-materials.test.tsx` exit 0 · mac - · 3c5ffff9205927657155b31e97ef1c5245625a6b
 - [ ] PDF ведёт себя так, как записано в «Итог» Ticket-а 01.
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0; `ci-ok` зелёный на head PR.
+
+## Итог
+
+Вкладка Materials сделана в `src/renderer/epic-overview/MaterialsTab.tsx`. Правила вкладки лежат в `materials.ts`,
+«Ask about this» — в `ask-about.ts`. В общий вид `EpicOverview.tsx` вкладка встала несколькими строками.
+
+- **Список по видам.** Группы идут в таком порядке: черновики Product Session, разборы критика, ADR, заметки,
+  прототипы, картинки, PDF, файлы папки Epic-а. У материала «not found» видны путь, слово «not found» и причина: «нет
+  файла ADR с этим номером», «ссылка — не путь файла» или «нет такого файла внутри корня Ticket-ов и Workflow folder».
+  Такой материал ничего не открывает.
+- **Открытие на месте, только чтение.** Markdown рисует единственный renderer приложения. Текст и код показаны
+  блоком моноширинного шрифта с Copy. SVG показан как `<img>` из своего текста, а `<img>` скриптов не запускает. Всё это
+  читается каналом `epic.material` (Ticket 04), второго reader-а нет. Ссылка внутри материала ведёт только на
+  найденный материал, остальные показаны как «(not found)».
+- **Картинки.** Канал `epic.material` бинарные файлы не читает (`src/main/ipc/epic.ts`, `readMaterial`), а править его
+  бриф запретил. Поэтому на месте показаны только картинки папки `evidence/` Epic-а. Их отдаёт уже существующий адрес
+  Evidence (`worfy-image:`, `evidenceFileAt`) из commit-а, с которого прочитан обзор. Остальные картинки открываются
+  кнопкой «Open in default app» через `shell.openInEditor` с его проверками.
+- **PDF — снаружи, кнопкой «Open in default app».** «Итог» Ticket-а 01 предлагает показывать PDF внутри: `<webview>`
+  на своём partition, своя схема и третий partition в `will-attach-webview` (`src/main/window.ts`). Это код main вне
+  следа Ticket-а. Бриф велит открывать файлы только через `shell.openInEditor`, а проверить показ можно только e2e на
+  собранном приложении, который локально запускать нельзя. «Итог» Ticket-а 01 сам называет этот запасной путь
+  («Если и он не заработает — PDF снаружи»). Пункт 6 остаётся открытым: показ PDF внутри — отдельный Ticket.
+- **Прототип `.html`** открывается кнопкой «Open in browser» через тот же `shell.openInEditor`. Живой показ — Ticket 08.
+- **Две колонки.** «Beside the spec» и список «Beside a Ticket» ставят материал рядом со spec-ом или с полным текстом
+  Ticket-а (`tickets.read`). Ширину меняет divider кита (`SplitDivider`). «Close» любой колонки оставляет одну. Колонка
+  материала при этом стоит на месте и заново не читается.
+- **«Ask about this»** дописывает путь файла ссылкой в черновик поля ввода Orchestrator-а (`session/drafts.ts`) и
+  открывает разговор (`openOrchestrator`). Ничего не отправляется. Путь передаётся ссылкой, а не вложением: вложение в
+  `attach-files.ts` — это байты из `File`, который человек вставил сам, а у обзора есть только путь.
+- **Связь с `worfy-results`.** Ряд «Results of this Epic» показывает до четырёх плиток Epic-а теми же плитками, что
+  Results (`epicTiles` в `results-tiles.ts`, `ResultTileButton`). «View all in Library» открывает Library с фильтром
+  по Epic-у. В самой Library появилось поле «Epic»: «All Epics» или один Epic (`matchesEpic`, `libraryEpics` в
+  `src/shared/results/library.ts`).
+- Feature pages: правлены английские `docs/features/epic-frames.md` и `docs/features/results.md`, русские — нет
+  (ADR-0088).
+
+Проверено: `node scripts/vitest-electron.mjs` на 9 файлах test-ов, которые импортируют тронутые модули, — exit 0,
+289 test-ов. `pnpm typecheck` — exit 0, `pnpm lint` — exit 0. Gate и полный `pnpm test` не запускались: так велел бриф.
+Mutant-ы красные: `matchesEpic` всегда `true` — 4 test-а; «Ask about this» не пишет черновик — 2; ссылка материала
+ведёт и на ненайденный файл — 1.
+
+Не проверено: живое окно. Приложение не запускалось, e2e нет. На Linked machine картинка Evidence идёт без метки
+Machine и, скорее всего, не загрузится; тогда вкладка пишет «did not load» и оставляет «Open in default app».
