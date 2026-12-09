@@ -72,9 +72,19 @@ export function SequenceView({ events, earlier, session, awaitsFile = false, ven
   const read = useAgentTurn(session === null || at === null ? null : { ...session, at })
 
   if (chosen === undefined) {
+    // The person's last message may lie before the part of the transcript the Transcript read: «Load earlier» reads more.
     return (
       <div className="w-seq" data-testid="sequence-view">
-        <Empty>No message of yours in this Session yet</Empty>
+        {earlier === undefined ? null : (
+          <div className="w-seq__bar">
+            <div className="w-seq__picker">
+              <button type="button" className="w-seq__step w-seq__step--wide" data-testid="sequence-load-earlier" title="Read the earlier part of the transcript" disabled={earlier.loading} onClick={() => earlier.load()}>
+                ‹ Load earlier
+              </button>
+            </div>
+          </div>
+        )}
+        <Empty>{earlier === undefined ? 'No message of yours in this Session yet' : 'No message of yours in the part of the transcript read yet'}</Empty>
       </div>
     )
   }

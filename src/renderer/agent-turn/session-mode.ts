@@ -31,6 +31,13 @@ export function showCallRow(row: HTMLElement): void {
 export function useSessionMode(other: { jump: TranscriptJump | null; onJump: (row: HTMLElement, jump: TranscriptJump) => void } | null = null): SessionModeState {
   const [mode, setMode] = useState<SessionMode>('transcript')
   const otherJump = other?.jump ?? null
+  // A new jump of the panel's own (a quote's «Show it») goes to the Transcript: in Sequence it would land in the hidden
+  // log, so the panel goes back to the Transcript, as «Show in Transcript» does.
+  const [seenOther, setSeenOther] = useState(otherJump)
+  if (otherJump !== seenOther) {
+    setSeenOther(otherJump)
+    if (otherJump !== null) setMode('transcript')
+  }
   // The call's jump, and the panel's own jump when it was asked for: a newer one of those wins.
   const [call, setCall] = useState<{ jump: TranscriptJump; over: TranscriptJump | null } | null>(null)
   // Negative: never the `seq` of a quote's jump, which counts up from 1.

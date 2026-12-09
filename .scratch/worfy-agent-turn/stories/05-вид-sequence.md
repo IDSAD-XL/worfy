@@ -148,6 +148,10 @@ live-ход и ожидание человека из журнала — Ticket-
   `session-view.test.tsx`; прыжок без строк вызовов — красные `transcript-hide-tools.test.tsx` и
   `sequence-view.test.tsx`; первая группа parallel пропущена — красный `sequence-view.test.tsx`.
 - `pnpm typecheck` — exit 0, `pnpm lint` — exit 0. e2e `test/e2e/session-view.spec.ts` написан, локально не запускался.
+- После review (REJECTED, первый раунд): новый `jump` самой панели («Show it» комментария) возвращает режим Transcript
+  (`session-mode.ts`); пустой вид при непрочитанном начале transcript-а даёт «‹ Load earlier»; ошибка внутри серии
+  одного tool рвёт серию; закрытие вида вызывает `claudeHome.unwatchAgentTurn`. Mutant-ы каждого из четырёх —
+  красный `sequence-view.test.tsx`, каждый на своём test-е.
 
 ## Проверить себя
 
@@ -161,4 +165,4 @@ live-ход и ожидание человека из журнала — Ticket-
    Строки: `src/renderer/agent-turn/sequence.ts:115-118`
 3. Куда ведёт «Show in Transcript» у шага Subagent-а?
    Ответ: К вызову Agent, который запустил этого Subagent-а: шагов Subagent-а в Transcript Session нет.
-   Строки: `src/renderer/agent-turn/SequenceView.tsx:463-464`
+   Строки: `src/renderer/agent-turn/SequenceView.tsx:473-474`

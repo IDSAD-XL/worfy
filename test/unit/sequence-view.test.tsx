@@ -198,6 +198,52 @@ describe('the Sequence view of a turn', () => {
   it('says so when the Session has no message of the person yet', async () => {
     await mount([say('hello', s(0))])
     expect(screen.getByTestId('sequence-empty').textContent).toBe('No message of yours in this Session yet')
+    expect(screen.queryByTestId('sequence-load-earlier')).toBeNull()
+  })
+
+  it('offers «Load earlier» when the person’s last message lies before the part of the transcript read', async () => {
+    const load = vi.fn()
+    const { SequenceView } = await import('../../src/renderer/agent-turn/SequenceView')
+    const view = render(<SequenceView events={[say('working', s(0))]} session={null} earlier={{ load, loading: false }} onShowInTranscript={() => undefined} />)
+    expect(screen.getByTestId('sequence-empty').textContent).toBe('No message of yours in the part of the transcript read yet')
+    fireEvent.click(screen.getByTestId('sequence-load-earlier'))
+    expect(load).toHaveBeenCalledTimes(1)
+    view.rerender(<SequenceView events={[say('working', s(0))]} session={null} earlier={{ load, loading: true }} onShowInTranscript={() => undefined} />)
+    expect((screen.getByTestId('sequence-load-earlier') as HTMLButtonElement).disabled).toBe(true)
+    // The earlier part read: its last message of the person is the turn shown.
+    view.rerender(<SequenceView events={[prompt('fix it', s(-10)), use('r1', 'Read', { file_path: 'a.ts' }, s(-9)), done('r1', 'ok', s(-8.9)), say('working', s(0))]} session={null} onShowInTranscript={() => undefined} />)
+    expect(screen.getByTestId('sequence-picker-label').textContent).toBe('Prompt 1 of 1 · 1 turn')
+    expect(rowOf('r1')).toBeTruthy()
+  })
+
+  it('never folds an error into a run of the same tool: the run breaks around it', async () => {
+    // Seven reads of seven files, the fourth an error.
+    const reads = [1, 2, 3, 4, 5, 6, 7].flatMap((n) => [use(`r${n}`, 'Read', { file_path: `f${n}.ts` }, s(n)), done(`r${n}`, n === 4 ? 'no such file' : 'ok', s(n + 0.2), n === 4)])
+    await mount([prompt('read them', s(0)), ...reads, say('read', s(9))])
+    expect(screen.getAllByTestId('sequence-repeat').map((run) => run.textContent)).toEqual([expect.stringContaining('Read ×3'), expect.stringContaining('Read ×3')])
+    expect(within(rowOf('r4')).getByTestId('sequence-chip').getAttribute('data-error')).toBe('true')
+    expect(screen.getByTestId('sequence-reply-r4')).toBeTruthy()
+  })
+})
+
+describe('the mode of a panel with the switch', () => {
+  it('goes back to the Transcript when a jump of the panel’s own arrives (a quote’s «Show it»): in Sequence it would land in the hidden log', async () => {
+    const { renderHook } = await import('@testing-library/react')
+    const { useSessionMode } = await import('../../src/renderer/agent-turn/session-mode')
+    const onJump = vi.fn()
+    const hook = renderHook(({ jump }) => useSessionMode({ jump, onJump }), { initialProps: { jump: null as { seq: number; anchor: string } | null } })
+    act(() => hook.result.current.setMode('sequence'))
+    expect(hook.result.current.mode).toBe('sequence')
+    hook.rerender({ jump: null })
+    expect(hook.result.current.mode).toBe('sequence')
+    const shown = { seq: 1, anchor: 'q1' }
+    hook.rerender({ jump: shown })
+    expect(hook.result.current.mode).toBe('transcript')
+    expect(hook.result.current.jump).toBe(shown)
+    // The same jump on the panel's next render does not take it off Sequence once more.
+    act(() => hook.result.current.setMode('sequence'))
+    hook.rerender({ jump: shown })
+    expect(hook.result.current.mode).toBe('sequence')
   })
 })
 
@@ -226,7 +272,7 @@ describe('a turn of a Session read through claudeHome.agentTurn', () => {
   it('subscribes to the turn of the person’s message, draws the Subagent’s lane, its steps and its report after the next message', async () => {
     answers['claudeHome.watchAgentTurn'] = () => ({ version: 1, result: { ok: true, value: answer() } })
     const { SequenceView } = await import('../../src/renderer/agent-turn/SequenceView')
-    render(<SequenceView events={[prompt('map the parser', s(0))]} session={{ projectRoot: '/repo/example', sessionId: 'eeeeeeee-0000-4000-8000-000000000005', codex: false }} onShowInTranscript={() => undefined} />)
+    const view = render(<SequenceView events={[prompt('map the parser', s(0))]} session={{ projectRoot: '/repo/example', sessionId: 'eeeeeeee-0000-4000-8000-000000000005', codex: false }} onShowInTranscript={() => undefined} />)
     await screen.findByTestId('sequence-row-x1')
     expect(asked).toContainEqual({ channel: 'claudeHome.watchAgentTurn', input: { projectRoot: '/repo/example', sessionId: 'eeeeeeee-0000-4000-8000-000000000005', turn: { at: s(0) } } })
     expect(screen.getAllByTestId('sequence-lane').map((lane) => lane.textContent)).toEqual(['You', 'Agent', 'Explore', 'Grep', 'Read'])
@@ -240,6 +286,9 @@ describe('a turn of a Session read through claudeHome.agentTurn', () => {
     expect(screen.getByTestId('sequence-report').getAttribute('data-after')).toBe('true')
     expect(screen.getByTestId('sequence-report').textContent).toContain('report from Explore')
     expect(screen.getAllByTestId('sequence-section')[1]?.textContent).toContain('Turn 2 · report from Explore')
+    // Closed with the view: the subscription ends with the same input.
+    view.unmount()
+    expect(asked).toContainEqual({ channel: 'claudeHome.unwatchAgentTurn', input: { projectRoot: '/repo/example', sessionId: 'eeeeeeee-0000-4000-8000-000000000005', turn: { at: s(0) } } })
   })
 
   it('asks a Codex Session’s turn once, with no subscription', async () => {

@@ -45,6 +45,11 @@
   cursor: pointer;
 }
 
+.w-seq__step--wide {
+  width: auto;
+  padding: 0 8px;
+}
+
 .w-seq__step:disabled {
   opacity: 0.4;
   cursor: default;

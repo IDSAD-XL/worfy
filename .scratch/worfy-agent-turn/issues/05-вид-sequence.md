@@ -110,3 +110,10 @@ test; `docs/features/sessions.md` — шапка Session view. Русские с
 порога 10 с, Hide tools в режиме Sequence, прыжок без строк вызовов, пропущенная группа parallel — все красные. e2e
 `test/e2e/session-view.spec.ts` (Sequence на ходе с вызовами и Subagent-ом, шапка в 1280 px, «Show in Transcript»)
 написан и проверен typecheck-ом, локально не запускался — его гоняет CI. Ручной пункт ждёт владельца.
+
+**После review.** Первый раунд — REJECTED. Исправлено, каждое с test-ом, красным на mutant-е: «Show it» комментария в
+режиме Sequence переключает на Transcript (новый `jump` панели в `session-mode.ts`); пустой вид, когда последнее
+сообщение человека лежит до прочитанных 4 МБ, показывает «‹ Load earlier»; ошибка внутри серии одного tool не
+сворачивается в `Read ×N`; закрытие вида снимает подписку. Комментарий `ViewSwitch.tsx` исправлен: `SessionPanel` не
+пересоздаётся по Session, поэтому режим переходит к другой Session этой панели; окно Subagent-а открывается на
+Transcript.

@@ -1,6 +1,7 @@
 // The switch `Transcript | Sequence` in the header of the Session view and of a Subagent's window (worfy-agent-turn
 // ticket 05), right of the title, beside «Hide tools» — which the Sequence view has no use for, so the header hides it
-// there. The choice belongs to the open panel: another Session opens on its Transcript.
+// there. The choice belongs to the panel: SessionPanel is not keyed by the Session it shows, so another Session opened
+// in it keeps the mode; a Subagent's window (ExternalSessionPanel, keyed by its node and agent) opens on its Transcript.
 //
 // The header is one line of 44 px that cuts what does not fit (session.css): in the default window the segments are
 // their icons, their names in aria-label and the tooltip, as «Hide tools» is; a header with room to spare shows the
