@@ -87,6 +87,11 @@ export interface LedgerQuestion {
   codex: ClaudePart | null
   /** The folders whose Sessions usage.json counts: their transcripts are not read. */
   exclude: readonly string[]
+  /**
+   * The Claude Code folders of the Project's account (worfy-accounts ticket 07): only their other Sessions share the
+   * window. Absent: every folder of the Machine, as before accounts.
+   */
+  homes?: readonly string[]
   /** The Bindings of the Sessions of the scope's responses (ledgerSessions gives them); none when there are none. */
   bindings: readonly SessionBinding[]
 }
@@ -102,6 +107,8 @@ export interface LedgerCacheQuestion {
   limits: LimitsState | null
   assistant: UsageLedger | null
   exclude: readonly string[]
+  /** As LedgerQuestion.homes. */
+  homes?: readonly string[]
 }
 
 /** Where the Claude Code transcripts come from: the transcript index, or the readers over the app's caches. */
@@ -224,7 +231,7 @@ async function calibrate(question: LedgerQuestion | LedgerCacheQuestion, transcr
   const since = week?.resetsAt != null && windowMinutes !== null ? week.resetsAt * 1000 - windowMinutes * 60_000 : null
   const [windowRead, others] = await Promise.all([
     since === null ? Promise.resolve(null) : projectRead(question, { kind: 'month', start: iso(since) }, transcripts, null),
-    since === null ? Promise.resolve({ usage: [], unreadable: 0 }) : transcripts.others({ root, since: iso(since), exclude: question.exclude }),
+    since === null ? Promise.resolve({ usage: [], unreadable: 0 }) : transcripts.others({ root, since: iso(since), exclude: question.exclude, ...(question.homes === undefined ? {} : { homes: question.homes }) }),
   ])
   const estimate = estimateShare({
     utilization: week?.utilization ?? null,

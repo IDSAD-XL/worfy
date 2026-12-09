@@ -39,6 +39,7 @@ const CLAUDE_QUERY = '../../src/main/vendors/claude/query'
 const FIRST_RUN = '../../src/main/ipc/first-run'
 const ASSIST = '../../src/main/terminal-ai/assist'
 const LIMITS = '../../src/main/agent/limits'
+const PROJECT_LIMITS = '../../src/main/agent/project-limits'
 const VENDOR_REGISTRY = '../../src/main/vendors/registry'
 const AGENT_ENV = '../../src/main/agent/env'
 const BROWSER_SERVER = '../../src/main/mcp/browser-server'
@@ -49,7 +50,7 @@ const TURN_COST = '../../src/main/agent/turn-cost'
 const trees: string[] = []
 
 afterEach(() => {
-  for (const path of [CLAUDE_QUERY, FIRST_RUN, ASSIST, LIMITS, VENDOR_REGISTRY, AGENT_ENV, BROWSER_SERVER, TURN_COST]) vi.doUnmock(path)
+  for (const path of [CLAUDE_QUERY, FIRST_RUN, ASSIST, LIMITS, PROJECT_LIMITS, VENDOR_REGISTRY, AGENT_ENV, BROWSER_SERVER, TURN_COST]) vi.doUnmock(path)
   vi.doMock('@anthropic-ai/claude-agent-sdk', mocks.sdk)
   vi.resetModules()
   vi.unstubAllEnvs()
@@ -183,7 +184,9 @@ describe('the Claude driver over today\'s code', () => {
     const inventoryStarterFromEnv = vi.fn(() => () => Promise.reject(new Error('no inventory in this test')))
     const observe = vi.fn((given: QueryFactory) => given)
     vi.doMock(CLAUDE_QUERY, () => ({ queryFactoryFromEnv, inventoryStarterFromEnv }))
-    vi.doMock(LIMITS, () => ({ appLimits: () => ({ observe }) }))
+    const accountOfCwd = vi.fn(() => null)
+    vi.doMock(LIMITS, () => ({ appAccountLimits: () => ({ observe }) }))
+    vi.doMock(PROJECT_LIMITS, () => ({ appClaudeAccountOfCwd: accountOfCwd }))
     const { DEFAULT_SETTINGS } = await import('../../src/shared/agent/settings')
     const opts: SessionStart = {
       cwd: '/p',
@@ -201,7 +204,8 @@ describe('the Claude driver over today\'s code', () => {
     expect(queryFactoryFromEnv).toHaveBeenCalledTimes(1)
     expect(queryFactoryFromEnv).toHaveBeenCalledWith()
     expect(inventoryStarterFromEnv).toHaveBeenCalledTimes(1)
-    expect(observe).toHaveBeenCalledWith(factory)
+    // The Limits of the Vendor account of the Project the Session works in (worfy-accounts ticket 07).
+    expect(observe).toHaveBeenCalledWith(factory, accountOfCwd)
     expect(factory.mock.calls.map(([request]) => [request.cwd, request.sessionId, request.resume])).toEqual([
       ['/p', 's-1', undefined],
       ['/p', undefined, 's-0'],

@@ -39,12 +39,18 @@ vi.mock('../../src/main/agent/env', async (original) => ({
   ...(await original<object>()),
   agentEnv: () => Promise.resolve({ env: { PATH: '/usr/bin:/bin', HOME: '/home/someone' }, from: 'login-shell', error: null }),
 }))
-vi.mock('../../src/main/agent/limits', () => ({
-  appLimits: () => ({
+vi.mock('../../src/main/agent/limits', () => {
+  const store = {
     snapshot: () => ({ windows: {} }),
     record: (updates: unknown[]) => void app.recorded.push([...updates]),
     setWindows: (vendor: string, windows: unknown) => void app.codexWindows.push([vendor, windows]),
-  }),
+  }
+  // One Vendor account per Vendor here: the first account's store is the app's (worfy-accounts ticket 07).
+  return { appLimits: () => store, appAccountLimits: () => ({ of: () => store }) }
+})
+vi.mock('../../src/main/agent/project-limits', () => ({
+  appAccountsInUse: () => [],
+  appProjectAccountOf: (_projectId: string, vendor: string) => `${vendor}-first`,
 }))
 vi.mock('../../src/main/vendors/codex/limits', () => ({
   CODEX_VENDOR: 'codex',
@@ -54,6 +60,7 @@ vi.mock('../../src/main/vendors/codex/limits', () => ({
       return Promise.resolve([{ id: 'primary' }])
     },
   },
+  codexAccountPoll: () => Promise.reject(new Error('no account folder in this test')),
 }))
 
 const START = Date.UTC(2026, 9, 19, 18, 0)

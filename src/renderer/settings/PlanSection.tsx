@@ -4,6 +4,10 @@
 // button. Nothing is written without the click: main writes the Profile through the Harness's
 // `bin/profile-set --field` and then turns the budget on (`planPreset.apply`, src/main/ipc/plan-preset.ts).
 // Max and the plans worfy does not know get no offer. No prices.
+//
+// The plan is that of the Claude Code account the Project uses (worfy-accounts ticket 07): while Claude Code has two
+// accounts or more on the Machine, every «Plan» line names the account by its label — «Plan of Claude account "Work"» —
+// and never by its e-mail. With one account the lines are as before.
 import { useEffect, useState, type CSSProperties } from 'react'
 import { PLAN_LABELS, planOf, presetFor, presetInUse } from '../../shared/agent/plan-preset'
 import type { PlanPresetRead } from '../../shared/ipc/plan-preset'
@@ -76,17 +80,18 @@ export function PlanOffer({ root }: PlanOfferProps) {
     )
   }
   const preset = presetFor(read.subscriptionType)
+  const plan = read.account === undefined ? 'Plan' : `Plan of Claude account "${read.account}"`
   if (read.planError !== null) {
     return (
       <p style={styles.lead} data-testid="plan-unknown">
-        Plan: not known. Claude Code did not answer: {read.planError}
+        {plan}: not known. Claude Code did not answer: {read.planError}
       </p>
     )
   }
   if (preset === null) {
     return (
       <p style={styles.lead} data-testid="plan-no-offer">
-        Plan: {planName(read.subscriptionType)}.{' '}
+        {plan}: {planName(read.subscriptionType)}.{' '}
         {planOf(read.subscriptionType) === 'max' ? 'Your settings stay as they are.' : 'worfy has no recommended settings for this plan.'}
       </p>
     )
@@ -112,7 +117,9 @@ export function PlanOffer({ root }: PlanOfferProps) {
 
   return (
     <section style={styles.offer} aria-label={`Recommended settings for ${preset.label}`} data-testid="plan-offer">
-      <p style={styles.heading}>Plan: {preset.label}</p>
+      <p style={styles.heading}>
+        {plan}: {preset.label}
+      </p>
       <p style={{ ...styles.note, marginBottom: 'var(--space-2)' }}>Recommended settings for {preset.label}, to make a Ticket spend fewer tokens:</p>
       <ul style={styles.list}>
         {preset.summary.map((line) => (

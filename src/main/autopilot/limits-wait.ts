@@ -66,19 +66,26 @@ export function wallTimer(now: () => number = Date.now): (at: number, fire: () =
   }
 }
 
-/** Reads the Limits anew: the app's LimitsRefresher.refreshIfOlder (refreshAppUsage). */
+/**
+ * Reads the Limits anew: the app's LimitsRefresher.refreshIfOlder (refreshAppUsage), of the account of `projectId`
+ * (worfy-accounts ticket 07); of the first account when none is named.
+ */
 export interface VendorUsage {
-  refresh(olderThanMs: number, vendor?: string): Promise<void>
+  refresh(olderThanMs: number, vendor?: string, projectId?: string): Promise<void>
 }
 
 export interface LimitsWaitDeps {
-  /** The Limits state of limits.json (LimitsTracker.snapshot). */
-  state(): LimitsState
   /**
-   * The windows of a Vendor other than Claude as last read (LimitsTracker.windowsOf); null when
-   * unknown. Absent: a run on such a Vendor reads no windows, and its budget and lines have none.
+   * The Limits state of the Claude Code account of `projectId` (LimitsTracker.snapshot of that account,
+   * src/main/agent/project-limits.ts); of the first account when none is named.
    */
-  windows?(vendor: string): readonly LimitWindow[] | null
+  state(projectId?: string): LimitsState
+  /**
+   * The windows of a Vendor other than Claude as last read, of the account of `projectId` for it
+   * (LimitsTracker.windowsOf); null when unknown. Absent: a run on such a Vendor reads no windows, and
+   * its budget and lines have none.
+   */
+  windows?(vendor: string, projectId?: string): readonly LimitWindow[] | null
   /** Reports each change of the Limits status of the Session `isSession` accepts (observeSessionLimits); answers the unsubscribe. */
   observeSession(isSession: (sessionId: string) => boolean, listener: (status: SessionLimitsStatus) => void): () => void
   /** Sends a message to the Session (Session.send); throws when the Session is gone. */
@@ -113,7 +120,11 @@ export class LimitsWait {
   private readonly now: () => number
   private readonly schedule: (at: number, fire: () => void) => () => void
 
-  constructor(private readonly deps: LimitsWaitDeps) {
+  /** `projectId`: the Project of the run or the Orchestrator, whose account's Limits the wait reads (worfy-accounts ticket 07). */
+  constructor(
+    private readonly deps: LimitsWaitDeps,
+    private readonly projectId?: string,
+  ) {
     this.now = deps.now ?? Date.now
     this.schedule = deps.schedule ?? wallTimer(this.now)
   }
@@ -182,7 +193,7 @@ export class LimitsWait {
   plan(hit: LimitsHit, farReset = false): ResumePlan {
     const now = this.now()
     this.since ??= now
-    const plan = resumeAt({ hit, limits: this.deps.state(), now, since: this.since, ...(farReset ? { farReset: 'wait' as const } : {}) })
+    const plan = resumeAt({ hit, limits: this.deps.state(this.projectId), now, since: this.since, ...(farReset ? { farReset: 'wait' as const } : {}) })
     this.windowValue = plan.kind === 'at' ? plan.window : null
     this.farValue = plan.kind === 'at' && plan.far === true
     return plan
@@ -241,7 +252,7 @@ export class LimitsWait {
 
   /** The windows of `vendor` as last read; [] when unknown or without the dep (LimitsWaitDeps.windows). */
   windowsOf(vendor: string): readonly LimitWindow[] {
-    return this.deps.windows?.(vendor) ?? []
+    return this.deps.windows?.(vendor, this.projectId) ?? []
   }
 
   /** The clock of the wait, in milliseconds. */
@@ -261,7 +272,7 @@ export class LimitsWait {
     if (!listsWindows(vendor)) return null
     if (usage !== undefined) {
       try {
-        await (cutShort === undefined ? usage.refresh(0, vendor) : Promise.race([usage.refresh(0, vendor), cutShort]))
+        await (cutShort === undefined ? usage.refresh(0, vendor, this.projectId) : Promise.race([usage.refresh(0, vendor, this.projectId), cutShort]))
       } catch (error) {
         console.warn(`[limits] could not read the Limits of ${vendor} after the wait; the windows known decide`, error)
       }

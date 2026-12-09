@@ -863,7 +863,7 @@ describe('the IPC of a packaged build: the status line bridge in the Harness hom
       expect(ipcPlanOptions()).toMatchObject({ harnessHome: home, bridgeScript: bridgeFile(process.platform, home), bridgeSource: resources })
       // What src/main/ipc/first-run.ts gives the "Limits from terminal" row and its action, and the start refreshes.
       const { limitsBridgeDeps } = await import('../../src/main/harness/status-line-app')
-      expect(limitsBridgeDeps()).toEqual({ settingsFile: join(claudeHome, 'settings.json'), bridge: bridgeFile(process.platform, home), source: resources, platform: process.platform })
+      expect(limitsBridgeDeps()).toEqual({ settingsFile: join(claudeHome, 'settings.json'), bridge: bridgeFile(process.platform, home), source: resources, platform: process.platform, accounts: [] })
       electron.app.isPackaged = false
       expect(ipcPlanOptions()).toMatchObject({ bridgeScript: null, bridgeSource: null })
       expect(limitsBridgeDeps()).toMatchObject({ bridge: null, source: null })

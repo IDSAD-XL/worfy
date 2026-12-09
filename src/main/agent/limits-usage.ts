@@ -14,7 +14,13 @@
 // windows only while signed in to Codex and answers null otherwise, and the refresher then forgets the
 // Vendor's windows. Every poll is stopped by stop() through the same signal as Claude's ask, so the
 // app quits without a Codex process or a request left waiting. Claude's ask is not changed by it.
+//
+// That refresher is the first account's of each Vendor (worfy-accounts ticket 07). Every other Vendor account a Project
+// of the Machine uses has a refresher of its own (AccountRefreshers): its ask runs in the account's folder
+// (CLAUDE_CONFIG_DIR, CODEX_HOME) and records in that account's Limits, so the windows of two accounts never mix.
 import { LIMIT_WINDOWS, limitUpdatesFromUsage, type LimitUpdate, type LimitWindow, type LimitsState } from '../../shared/agent/limits'
+import { firstVendorAccountId } from '../../shared/vendors/account'
+import { VENDOR_IDS } from '../../shared/vendors/vendor'
 import { appNow } from '../clock'
 
 /** The Vendor whose Limits are the usage ask's; refreshIfOlder polls any other one. */
@@ -223,14 +229,123 @@ export class LimitsRefresher {
   }
 }
 
-/** The app's refresher once installLimitsRefresh has started it; null before, in e2e runs and under vitest. */
-let appRefresher: LimitsRefresher | null = null
+/** A Vendor account other than the first whose Limits are asked: its id, its Vendor and its folder. */
+export interface ProbedAccount {
+  id: string
+  vendor: string
+  folder: string
+}
+
+export interface AccountRefreshersOptions {
+  /** The accounts other than the first that a Project of the Machine uses now, each with its folder. */
+  inUse: () => readonly ProbedAccount[]
+  /** Where the Limits of an account are kept (LimitsByAccount.of). */
+  limits: (account: string) => LimitsStore
+  /** Claude's usage ask run in the folder of a Claude Code account (CLAUDE_CONFIG_DIR); none: Claude accounts are not asked. */
+  reader?: (folder: string) => Promise<UsageReader>
+  /** The poll of another Vendor's account in its folder (CODEX_HOME); none: those accounts are not polled. */
+  poll?: (vendor: string, folder: string) => VendorLimitsPoll | null
+  now?: () => number
+  intervalMs?: number
+  log?: (message: string, error?: unknown) => void
+}
 
 /**
- * The app's refresher's refreshIfOlder: one usage ask when a window is older than `maxAgeMs`.
- * Resolves at once while no refresher runs (the fake agent, vitest, before the start).
+ * The probe of every Vendor account other than the first that a Project of the Machine uses (worfy-accounts ticket 07;
+ * the spec's implementation decisions, Limits): a LimitsRefresher per account, asking in the account's own folder and
+ * recording in its own Limits. sync() starts the refreshers of the accounts in use and stops the others; it runs at
+ * start() and every interval, so an account a Project starts using is asked from the next interval at the latest,
+ * and one asked about by refresh() before that is started then. An account no Project uses is never asked: its
+ * Limits stay as last known.
  */
-export function refreshAppUsage(maxAgeMs: number, vendor?: string): Promise<void> {
+export class AccountRefreshers {
+  private readonly running = new Map<string, { folder: string; refresher: LimitsRefresher }>()
+  private timer: ReturnType<typeof setInterval> | null = null
+  private stopped = false
+
+  constructor(private readonly options: AccountRefreshersOptions) {}
+
+  start(): void {
+    if (this.timer !== null || this.stopped) return
+    this.sync()
+    this.timer = setInterval(() => this.sync(), this.options.intervalMs ?? USAGE_REFRESH_MS)
+    this.timer.unref?.()
+  }
+
+  /** Starts a refresher for each account in use without one, and stops those of accounts no longer in use or moved. */
+  sync(): void {
+    if (this.stopped) return
+    let inUse: readonly ProbedAccount[]
+    try {
+      inUse = this.options.inUse()
+    } catch (error) {
+      ;(this.options.log ?? console.debug)('[limits] the accounts the Projects use could not be read: their Limits are not asked now', error)
+      return
+    }
+    const wanted = new Map(inUse.map((account) => [account.id, account]))
+    for (const [id, { folder, refresher }] of this.running) {
+      if (wanted.get(id)?.folder === folder) continue
+      refresher.stop()
+      this.running.delete(id)
+    }
+    for (const account of wanted.values()) {
+      if (this.running.has(account.id)) continue
+      const refresher = this.make(account)
+      if (refresher === null) continue
+      this.running.set(account.id, { folder: account.folder, refresher })
+      refresher.start()
+    }
+  }
+
+  private make(account: ProbedAccount): LimitsRefresher | null {
+    const { reader, poll, now, intervalMs, log } = this.options
+    const timing = { ...(now === undefined ? {} : { now }), ...(intervalMs === undefined ? {} : { intervalMs }), ...(log === undefined ? {} : { log }) }
+    const limits = this.options.limits(account.id)
+    if (account.vendor === CLAUDE_VENDOR) {
+      if (reader === undefined) return null
+      // The ask is made at its first use, in the account's folder.
+      const read: UsageReader = async (signal) => (await reader(account.folder))(signal)
+      return new LimitsRefresher({ limits, read, ...timing })
+    }
+    const vendorPoll = poll?.(account.vendor, account.folder) ?? null
+    return vendorPoll === null ? null : new LimitsRefresher({ limits, vendors: [vendorPoll], ...timing })
+  }
+
+  /** The refreshIfOlder of `account`'s refresher; started first when the account is in use and has none yet. Resolves at once otherwise. */
+  refreshIfOlder(account: string, maxAgeMs: number, vendor?: string): Promise<void> {
+    if (!this.running.has(account)) this.sync()
+    return this.running.get(account)?.refresher.refreshIfOlder(maxAgeMs, vendor) ?? Promise.resolve()
+  }
+
+  /** Whether the Limits of `account` are asked now. */
+  asks(account: string): boolean {
+    return this.running.has(account)
+  }
+
+  stop(): void {
+    this.stopped = true
+    if (this.timer !== null) clearInterval(this.timer)
+    this.timer = null
+    for (const { refresher } of this.running.values()) refresher.stop()
+    this.running.clear()
+  }
+}
+
+/** The app's refresher once installLimitsRefresh has started it; null before, in e2e runs and under vitest. */
+let appRefresher: LimitsRefresher | null = null
+/** The app's refreshers of the accounts other than the first; null as appRefresher is. */
+let appAccountRefreshers: AccountRefreshers | null = null
+/** The account of a Project for a Vendor (appProjectAccountOf), set with the refreshers. */
+let appAccountOf: ((projectId: string, vendor: string) => string) | null = null
+
+/**
+ * The app's refresher's refreshIfOlder: one usage ask when a window is older than `maxAgeMs`, of the account of
+ * `projectId` for the Vendor (worfy-accounts ticket 07); of the first account when no Project is named. Resolves at
+ * once while no refresher runs (the fake agent, vitest, before the start).
+ */
+export function refreshAppUsage(maxAgeMs: number, vendor?: string, projectId?: string): Promise<void> {
+  const account = projectId === undefined || appAccountOf === null ? null : appAccountOf(projectId, vendor ?? CLAUDE_VENDOR)
+  if (account !== null && appAccountRefreshers !== null && !VENDOR_IDS.some((each) => firstVendorAccountId(each) === account)) return appAccountRefreshers.refreshIfOlder(account, maxAgeMs, vendor)
   return appRefresher === null ? Promise.resolve() : appRefresher.refreshIfOlder(maxAgeMs, vendor)
 }
 
@@ -246,13 +361,36 @@ export function refreshAppUsage(maxAgeMs: number, vendor?: string): Promise<void
 export async function installLimitsRefresh(env: NodeJS.ProcessEnv = process.env): Promise<() => void> {
   const fakeAgent = env.WORFY_AGENT === 'fake'
   if (env.VITEST || (fakeAgent && env.WORFY_CODEX !== 'fake')) return () => undefined
-  const [{ appLimits }, { claudeUsageReader }, { CODEX_VENDOR, codexLimits }] = await Promise.all([import('./limits'), import('../vendors/claude/limits'), import('../vendors/codex/limits')])
+  const [{ appAccountLimits }, { claudeUsageReader }, { CODEX_VENDOR, codexAccountPoll, codexLimits }, { appAccountsInUse, appProjectAccountOf }] = await Promise.all([
+    import('./limits'),
+    import('../vendors/claude/limits'),
+    import('../vendors/codex/limits'),
+    import('./project-limits'),
+  ])
+  const limits = appAccountLimits()
   const codex: VendorLimitsPoll = { vendor: CODEX_VENDOR, poll: (signal) => codexLimits.poll(signal) }
-  const refresher = new LimitsRefresher({ limits: appLimits(), ...(fakeAgent ? {} : { read: await claudeUsageReader() }), vendors: [codex] })
+  const refresher = new LimitsRefresher({ limits: limits.of(null), ...(fakeAgent ? {} : { read: await claudeUsageReader() }), vendors: [codex] })
   refresher.start()
-  if (!fakeAgent) appRefresher = refresher
+  // The accounts other than the first that the Projects use, each asked in its own folder (worfy-accounts ticket 07).
+  const accounts = new AccountRefreshers({
+    inUse: appAccountsInUse,
+    limits: (account) => limits.of(account),
+    ...(fakeAgent ? {} : { reader: (folder: string) => claudeUsageReader(folder) }),
+    poll: (vendor, folder) => (vendor === CODEX_VENDOR ? { vendor, poll: (signal) => codexAccountPoll(folder, signal) } : null),
+  })
+  accounts.start()
+  if (!fakeAgent) {
+    appRefresher = refresher
+    appAccountRefreshers = accounts
+    appAccountOf = appProjectAccountOf as (projectId: string, vendor: string) => string
+  }
   return () => {
     refresher.stop()
+    accounts.stop()
     if (appRefresher === refresher) appRefresher = null
+    if (appAccountRefreshers === accounts) {
+      appAccountRefreshers = null
+      appAccountOf = null
+    }
   }
 }

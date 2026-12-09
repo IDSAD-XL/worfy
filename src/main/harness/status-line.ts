@@ -24,6 +24,10 @@
 // (scripts/statusline-bridge.mjs). So both are POSIX shell words: the path with forward slashes and
 // the user's command, each in single quotes when it needs quotes, where Git Bash expands nothing —
 // in double quotes a `$`, `$(…)` or backtick in the install folder would run.
+//
+// In the folder of a Vendor account other than the first (worfy-accounts ticket 07) the command names the account
+// right after the bridge — `<bridge> --worfy-account <id> '<the user's command>'` — so the bridge writes that account's
+// Limits file and never the first account's. Only the id goes into the command: no e-mail, no token.
 import { chmodSync, mkdirSync, readFileSync, renameSync, unlinkSync, writeFileSync } from 'node:fs'
 import { join, posix, win32 } from 'node:path'
 
@@ -201,10 +205,27 @@ export function bridgeCommand(platform: NodeJS.Platform, bridge: string, rest: s
  * its argument kept; any other command becomes the bridge's argument; no command — the bridge
  * alone (it then only copies the Limits and prints nothing).
  */
-export function withBridge(platform: NodeJS.Platform, bridge: string, current: string | null): string {
-  if (current === null || current.trim() === '') return bridgeCommand(platform, bridge, '')
+export function withBridge(platform: NodeJS.Platform, bridge: string, current: string | null, account: string | null = null): string {
+  // The folder of a Vendor account other than the first names its account (worfy-accounts ticket 07), so the bridge
+  // writes the Limits to that account's file; the first account's folder names none.
+  const named = account === null ? '' : ` ${ACCOUNT_FLAG} ${shellWord(account)}`
+  if (current === null || current.trim() === '') return bridgeCommand(platform, bridge, named)
   const other = bridgeOf(current)
-  return bridgeCommand(platform, bridge, other === null ? ` ${shellWord(current)}` : other.rest)
+  return bridgeCommand(platform, bridge, named + (other === null ? ` ${shellWord(current)}` : accountOfRest(other.rest).rest))
+}
+
+/** The argument of the bridge that names the Vendor account of the status line (ACCOUNT_FLAG of scripts/statusline-bridge.mjs). */
+export const ACCOUNT_FLAG = '--worfy-account'
+
+/**
+ * The account the text after a bridge names (`--worfy-account <id> …`), and the text after it, with its leading space;
+ * null and the text as it is when it names none.
+ */
+export function accountOfRest(rest: string): { account: string | null; rest: string } {
+  const first = splitCommand(rest)
+  if (first.head !== ACCOUNT_FLAG) return { account: null, rest }
+  const second = splitCommand(first.rest)
+  return { account: second.head, rest: second.rest }
 }
 
 /** Whether two paths name one file: on Windows `\` and `/` are one separator and case does not matter. */
@@ -240,6 +261,12 @@ export interface LimitsBridgeOptions {
   source?: string | null
   /** Whether a file is there; tests and the check pass existsSync. */
   exists: (path: string) => boolean
+  /**
+   * The Vendor account whose folder `settingsFile` is in, other than the first (worfy-accounts ticket 07): the command
+   * names it, and a bridge that names another account, or none, is offered anew. Null or unset: the first account's
+   * folder, whose command names none.
+   */
+  account?: string | null
 }
 
 /** The statusLine command of a settings.json text; null when there is none. Throws on JSON that is no object. */
@@ -255,7 +282,7 @@ export function statusLineCommandOf(text: string): string | null {
  * the command that would make it do so. The command is offered when the bridge is in place or can be
  * copied from `source`. Reads only.
  */
-export function limitsBridgeState({ platform, settingsFile, bridge, source = null, exists }: LimitsBridgeOptions): LimitsBridgeState {
+export function limitsBridgeState({ platform, settingsFile, bridge, source = null, exists, account = null }: LimitsBridgeOptions): LimitsBridgeState {
   let current: string | null = null
   if (exists(settingsFile)) {
     try {
@@ -267,19 +294,21 @@ export function limitsBridgeState({ platform, settingsFile, bridge, source = nul
   const found = current === null ? null : bridgeOf(current)
   const ours = bridge !== null && found !== null && samePath(platform, found.bridge, bridge)
   const placed = bridge !== null && exists(bridge)
-  if (ours && placed) return { kind: 'bridged', command: current ?? '' }
+  if (ours && placed && accountOfRest(found.rest).account === account) return { kind: 'bridged', command: current ?? '' }
   const detail =
     current === null
       ? 'no statusLine in settings.json'
       : found === null
         ? 'statusLine does not run the worfy bridge'
-        : ours
-          ? `statusLine runs ${bridge}, which is missing`
-          : 'statusLine runs a bridge other than the one in the Harness home'
+        : ours && placed
+          ? 'statusLine names another Vendor account than the one of this folder'
+          : ours
+            ? `statusLine runs ${bridge}, which is missing`
+            : 'statusLine runs a bridge other than the one in the Harness home'
   if (bridge === null) return { kind: 'unavailable', detail, reason: 'A development build has no bridge of its own: the installed worfy offers it', current }
   if (!placed) {
     const from = source === null ? null : bridgeFile(platform, source)
     if (from === null || !exists(from)) return { kind: 'unavailable', detail, reason: `This build has no ${from ?? bridge}`, current }
   }
-  return { kind: 'offer', detail, current, command: withBridge(platform, bridge, current) }
+  return { kind: 'offer', detail, current, command: withBridge(platform, bridge, current, account) }
 }

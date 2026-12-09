@@ -295,6 +295,10 @@ by the window shown here.
   every new one under Reduce motion. A screen reader gets the final value.
 - **Several sections** make the panel compact, so it fits next to the rest of the toolbar in a 1280 px window and the Project
   title with its branch line stays whole: no "Limits" heading and a thin line between the sections.
+- **A section per Vendor account.** A Vendor with two accounts or more ([Vendors](vendors.md)) gets a section per account,
+  each with its own windows and the account's label beside the logo (the first account's is `Default` until renamed); the
+  tooltip and the accessible name say `Claude Code · Work limits`. An e-mail never shows. With one account per Vendor the panel
+  is as described above.
 
 - **Value:** the used share, `62%`. Without a share it is the status in words: allowed, near limit, limit reached.
 - **Reset:** `14:20` for the 5-hour window and `Thu 09:00` for the 7-day one, with `resets 14:20` and `resets Thu 09:00` as their
@@ -359,6 +363,22 @@ The Session view's header shows the same share in its field **Week** ([Sessions]
 - **A Codex turn refused by its Limits** gives a `limit_reached` event before the turn's result: the windows are read again on the
   Session's own app-server, and a used-up window with a reset time is the one to wait for; otherwise it is a quota with nothing to
   wait for.
+- **One window per Vendor account.** Each account keeps its own Limits: the first account of a Vendor in `limits.json` and
+  `statusline-limits.json` of the data folder, as before accounts, any other in `limits-<id>.json` and
+  `statusline-limits-<id>.json`, named by the account's id, never its e-mail
+  ([ADR-0005](../adr/0005-worfy-own-state-inventory.md), Amendment of 2026-12-09). A Session's `rate_limit_event` goes to the
+  account of the Project whose folder it runs in. The status line of an account's folder names the account to the script
+  (`--worfy-account <id>`); "Set up…" of "Limits from terminal" points the status line of every account folder that exists,
+  after the same consent. The usage request and the Codex poll of an account other than the first run in that account's
+  folder, only while a Project uses it.
+- **Waits read the Project's account.** The Limits wait of an Autopilot run, the Auto-continue of an Orchestrator, the
+  threshold of a Schedule ([ADR-0118](../adr/0118-schedules.md), Amendment of 2026-12-09), the forecast of a run, the
+  Limits wait of a Session on the Canvas and the Assistant's actions on that Session read the window of the account the Project names
+  ([Projects](projects.md)); a Project on "Work" never waits for another account's reset. The Assistant's own wake and
+  its budget check, Terminal AI and the Auto-continue of a turn started by hand still read the first account's window:
+  they run on the Machine, not on a Project's account. The Plan preset in Settings reads the plan of the account the
+  Session works in, and names it when the Vendor has two accounts. The Limits ledger counts, in an account's window, only
+  the Sessions in that account's folders, and the Assistant's calls only in the first account's.
 
 #### Windows
 
@@ -372,7 +392,8 @@ event that says the data folder is gone: Windows would send such events without 
 | What | Where |
 | ---- | ----- |
 | Reading sources, merge, bars (pure) | `src/shared/agent/limits.ts` |
-| Tracker, `limits.json` in the data folder, following the status line file | `src/main/agent/limits.ts` |
+| Tracker, `limits.json` in the data folder, following the status line file; a tracker per Vendor account (`LimitsByAccount`) | `src/main/agent/limits.ts` |
+| The Limits of a Project: the window of its Vendor account, the accounts the probe asks | `src/main/agent/project-limits.ts` |
 | The usage request, the poll of Codex | `src/main/agent/limits-usage.ts` |
 | Codex's windows and events | `src/main/vendors/codex/limits.ts`, `src/main/vendors/codex/session.ts` |
 | The script behind the status line | `scripts/statusline-bridge.sh`, `scripts/statusline-bridge.mjs` |
@@ -388,6 +409,7 @@ stale without a new value.
 
 **Main tests.** `test/unit/limits.test.ts`, `test/unit/limits-usage.test.ts`, `test/contract/limits.test.ts`,
 `test/contract/limits-watch-root.test.ts`, `test/unit/limits-meter.test.tsx`, `test/contract/codex-session-limits.test.ts`,
-`test/e2e/limits.spec.ts`, `test/e2e/limits-vendors.spec.ts`; the share of the week on the Canvas:
+`test/e2e/limits.spec.ts`, `test/e2e/limits-vendors.spec.ts`; the Vendor accounts: `test/contract/limits-accounts.test.ts`,
+`test/unit/limits-accounts.test.ts`, `test/unit/limits-meter-accounts.test.tsx`; the share of the week on the Canvas:
 `test/unit/limits-share.test.tsx`, `test/unit/ticket-card.test.tsx`, `test/unit/orchestrator-node.test.tsx`,
 `test/e2e/limits-share.spec.ts`.

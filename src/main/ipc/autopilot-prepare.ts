@@ -10,7 +10,7 @@ import { autopilotPrepare } from '../../shared/ipc/autopilot-prepare'
 import { ORCHESTRATOR_KIND, readOrchestratorData } from '../../shared/ipc/orchestrator'
 import { autopilotRunOf } from '../../shared/settings/app-settings'
 import { sharedOrchestrators } from '../agent/app-orchestrators'
-import { appLimits } from '../agent/limits'
+import { appProjectLimits } from '../agent/project-limits'
 import { readRecentRuns } from '../autopilot/journal'
 import { prepareAutopilot, type PrepareSources } from '../autopilot/prepare'
 import { harnessScriptEnv } from '../harness/script-env'
@@ -33,7 +33,7 @@ const appSources: PrepareSources = {
   projectName: (projectId) => projectStore().get(projectId).name,
   workflow: async (projectId) => (await readWorkflow({ root: projectStore().get(projectId).path, claudeHome: claudeHome(), env: harnessScriptEnv })).model,
   runs: (projectId) => readRecentRuns(projectId),
-  limits: () => appLimits().snapshot(),
+  limits: (projectId) => appProjectLimits(projectId).snapshot(),
   settings: () => {
     const settings = appSettingsStore().get()
     return { run: autopilotRunOf(settings), budget: budgetFromSettings(settings) }
@@ -43,7 +43,7 @@ const appSources: PrepareSources = {
   // As appVendorLimits of the button's estimate (ipc/autopilot.ts), not imported: that module starts the link question on load.
   vendorLimits: (projectId) => {
     const vendor = sharedOrchestrators().runsOn(projectId)
-    return vendorLimitsOf(vendor, appLimits().windowsOf(vendor))
+    return vendorLimitsOf(vendor, appProjectLimits(projectId).windowsOf(vendor))
   },
   session: savedSession,
   busy: (projectId) => sharedOrchestrators().busy(projectId),

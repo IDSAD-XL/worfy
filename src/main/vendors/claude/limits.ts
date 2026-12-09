@@ -127,10 +127,19 @@ export function usageOptions({ env, cwd, executable }: UsageOptionsInput): Optio
 }
 
 /**
- * The app's Limits probe: sdkUsageReader over the SDK of this build, with the agent environment and
- * the Claude Code binary of a packaged build, in <WORFY_DATA_DIR>/terminal-ai.
+ * The environment of the ask of the Claude Code account kept in `folder` (worfy-accounts ticket 07): `env` with
+ * CLAUDE_CONFIG_DIR set to that folder; `env` as it is for the first account (no folder), which has no variable of its own.
  */
-export async function claudeUsageReader(): Promise<(signal: AbortSignal) => Promise<unknown>> {
+export function accountUsageEnv(env: Readonly<Record<string, string | undefined>>, folder: string | undefined): Record<string, string | undefined> {
+  return folder === undefined ? { ...env } : { ...env, CLAUDE_CONFIG_DIR: folder }
+}
+
+/**
+ * The app's Limits probe: sdkUsageReader over the SDK of this build, with the agent environment and
+ * the Claude Code binary of a packaged build, in <WORFY_DATA_DIR>/terminal-ai. `folder`: the folder of a Claude Code
+ * account other than the first, whose usage is asked (accountUsageEnv); none — the first account's.
+ */
+export async function claudeUsageReader(folder?: string): Promise<(signal: AbortSignal) => Promise<unknown>> {
   const [{ app }, { agentEnv }, { dataRoot }, { assistDir }, { claudeExecutablePath }] = await Promise.all([
     import('electron'),
     import('../../agent/env'),
@@ -144,7 +153,7 @@ export async function claudeUsageReader(): Promise<(signal: AbortSignal) => Prom
     options: async () => {
       const cwd = assistDir(dataRoot())
       mkdirSync(cwd, { recursive: true })
-      return usageOptions({ env: (await agentEnv()).env, cwd, executable: claudeExecutablePath(runtime) })
+      return usageOptions({ env: accountUsageEnv((await agentEnv()).env, folder), cwd, executable: claudeExecutablePath(runtime) })
     },
   })
 }

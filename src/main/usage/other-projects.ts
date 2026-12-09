@@ -14,6 +14,8 @@
 //   time, model, Session, Subagent and counts go on (responseOf of src/shared/usage/response.mjs, over responseFields).
 //   No text, no folder name and no `cwd` leaves this module; a `<synthetic>` response is no model call and is skipped.
 // - Not the folders the caller names (`exclude`): Sessions another source counts, as usage.json counts the Assistant's.
+// - Only the folders of the Project's Vendor account when the caller names them (`homes`; worfy-accounts ticket 07): the
+//   window is one per account, so another account's responses weigh nothing in this one's.
 // - A file or a folder it may not read (no permission, gone half-way) is passed over: the other folders still count, and
 //   the error — whose message names the folder — goes nowhere; only `onUnreadable` hears of it, so a caller can say
 //   how many the calibration missed (ticket 07).
@@ -24,7 +26,7 @@
 // (TranscriptCache.grow; worfy-polish ticket 192). In the app the pass runs in the worker thread of the transcript index
 // (otherProjectsUsage over its files; src/main/usage/transcript-index/, worfy-polish ticket 193), which keeps what each
 // file gave on disk, in worfy's data folder (ADR-0005 and ADR-0092, the Amendments of 2026-12-01).
-import { join } from 'node:path'
+import { join, posix, win32 } from 'node:path'
 import type { UsageRecord } from '../../shared/usage/response.mjs'
 import { isInsidePath, projectDirName } from '../claude-home/project-dir'
 import { readNewLines } from '../claude-home/tail'
@@ -42,10 +44,18 @@ export interface OtherProjectsInput {
   since: string
   /** Folders whose Sessions are counted elsewhere (the Assistant's: its usage.json): their folders here are not read. */
   exclude?: readonly string[]
+  /**
+   * The Claude Code folders whose Sessions share the window (worfy-accounts ticket 07): those of the Project's account. A
+   * folder of the Machine's list that is not one of them is not read — another account's responses weigh nothing in
+   * this one's window. Absent: every folder of the list.
+   */
+  homes?: readonly string[]
 }
 
 export interface OtherProjectsOptions {
   env?: Env
+  /** The Claude Code folders of the Machine; claudeHomes(env) by default. */
+  folders?: readonly string[]
   platform?: NodeJS.Platform
   /** What the files gave in earlier passes for this root; the app's own for the root (otherProjectsCache) by default. */
   cache?: TranscriptCache
@@ -83,7 +93,7 @@ export function otherProjectsCache(root: string): TranscriptCache {
 export async function readOtherProjectsUsage(input: OtherProjectsInput, options: OtherProjectsOptions = {}): Promise<UsageRecord[]> {
   const cache = options.cache ?? otherProjectsCache(input.root)
   const tail = options.tail ?? (options.lines === undefined ? readNewLines : wholeFile(options.lines))
-  return otherProjectsUsage(input, filesOn(cache, tail), await claudeHomes(options.env), options.platform ?? process.platform, () => options.onUnreadable?.())
+  return otherProjectsUsage(input, filesOn(cache, tail), options.folders ?? (await claudeHomes(options.env)), options.platform ?? process.platform, () => options.onUnreadable?.())
 }
 
 /** readOtherProjectsUsage over the files of the Claude Code folders `homes` as `files` gives them: the transcript index runs it too. */
@@ -115,7 +125,10 @@ export async function otherProjectsUsage(input: OtherProjectsInput, files: Trans
 
   const found: (readonly UsageRecord[])[] = []
   const folders: { projects: string; folder: string }[] = []
-  for (const home of homes) {
+  const rules = platform === 'win32' ? win32 : posix
+  const sameFolder = (a: string, b: string): boolean => (platform === 'win32' || platform === 'darwin' ? rules.resolve(a).toLowerCase() === rules.resolve(b).toLowerCase() : rules.resolve(a) === rules.resolve(b))
+  const wanted = input.homes
+  for (const home of wanted === undefined ? homes : homes.filter((each) => wanted.some((other) => sameFolder(each, other)))) {
     const projects = join(home, 'projects')
     for (const folder of await namesIn(projects)) folders.push({ projects, folder })
   }

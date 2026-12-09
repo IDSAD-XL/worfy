@@ -187,3 +187,31 @@ export function codexLimitsPart(options: CodexLimitsOptions = {}): CodexLimitsPa
 
 /** The limits part of the app's Codex driver. */
 export const codexLimits: CodexLimitsPart = codexLimitsPart()
+
+/**
+ * A StartCodex as the app's (appCodexStarter), whose app-server keeps its sign-in in `folder`: worfy's environment with
+ * CODEX_HOME set to the folder of a Codex account other than the first (worfy-accounts ticket 07).
+ */
+export function accountCodexStarter(folder: string): StartCodex {
+  return async (onEvent) => {
+    const [{ mkdirSync }, { app }, { dataRoot }, { assistDir }, { codexAskStarter }] = await Promise.all([
+      import('node:fs'),
+      import('electron'),
+      import('../../storage/paths'),
+      import('../../terminal-ai/options'),
+      import('./account'),
+    ])
+    const cwd = assistDir(dataRoot())
+    mkdirSync(cwd, { recursive: true })
+    const runtime = { packaged: app.isPackaged, resourcesPath: process.resourcesPath, platform: process.platform, arch: process.arch }
+    return codexAskStarter({ runtime, appPath: app.getAppPath(), clientVersion: app.getVersion(), cwd, env: { ...process.env, CODEX_HOME: folder } })(onEvent)
+  }
+}
+
+/**
+ * One background poll of the Codex account kept in `folder` (CodexLimitsPart.poll on an app-server with that CODEX_HOME):
+ * its windows, null when it is not signed in or its folder does not exist yet — nothing is started then.
+ */
+export function codexAccountPoll(folder: string, signal: AbortSignal): Promise<LimitWindow[] | null> {
+  return codexLimitsPart({ start: accountCodexStarter(folder), codexHomes: async () => [folder] }).poll(signal)
+}

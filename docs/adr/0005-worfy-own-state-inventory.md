@@ -288,3 +288,16 @@ worfy ничего не пишет в репозитории Project-ов — н
     Vendors (Ticket 04); добавление из интерфейса
     появится вместе с запуском Session-ов в папке аккаунта (Ticket 08 Epic-а). На другие Machine список не
     синхронизируется.
+- 2026-12-09 — Epic `worfy-accounts`, Ticket 07: состояние Limits — своё у каждого Vendor account. Первый аккаунт Vendor-а
+  (`claude-first`, `codex-first`) хранит его, как прежде, в `<WORFY_DATA_DIR>/limits.json` и
+  `<WORFY_DATA_DIR>/statusline-limits.json`. Аккаунт, добавленный в список Machine, — в `limits-<id>.json` и
+  `statusline-limits-<id>.json` рядом (`src/main/agent/limits.ts`, `limitsFileOf`, `statuslineFileOf`).
+  - В имени файла — только id аккаунта из `vendor-accounts.json` (строчные латинские буквы, цифры и `-`), никогда email,
+    метка или token; id другой формы файла не получает. В самих файлах — только окна Limits (доля, сброс, статус), как
+    в файлах первого аккаунта.
+  - `statusline-limits-<id>.json` пишет bridge status line (`scripts/statusline-bridge.mjs` и `.sh`), когда
+    `statusLine` папки аккаунта называет его: `--worfy-account <id>`. В `settings.json` папки аккаунта эту строку
+    ставит только «Set up…» строки «Limits from terminal» после согласия, как для папки первого аккаунта (ADR-0040,
+    ADR-0047); других записей в папку аккаунта нет.
+  - Удалить файлы аккаунта можно в любой момент: окна прочтутся заново при следующем ответе Vendor-а или запросе Limits.
+    По сети и в репозитории Project-ов ничего не пишется.

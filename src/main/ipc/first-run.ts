@@ -188,7 +188,11 @@ async function projectProfiles(env: Env): Promise<ProjectProfile[]> {
 const loginEnv = async (): Promise<Env> => (await agentEnv()).env
 
 /** accountInfo() of a Claude Code process, as the sign-in check asks it, until `signal`: Settings → Plan asks the plan this way (src/main/ipc/plan-preset.ts). */
-export const askSignedInAccount = async (signal?: AbortSignal): Promise<AccountInfoLike> => accountInfo(await loginEnv(), signal)
+export const askSignedInAccount = async (signal?: AbortSignal, folder?: string): Promise<AccountInfoLike> => {
+  const env = await loginEnv()
+  // The folder of a Claude Code account other than the first (worfy-accounts ticket 07): its own sign-in is asked.
+  return accountInfo(folder === undefined ? env : { ...env, CLAUDE_CONFIG_DIR: folder }, signal)
+}
 
 /**
  * The Update of this copy as the checks read it: the build version that runs, as the Update check names it

@@ -111,7 +111,8 @@ notification and no later start. A window the Vendor refuses holds the run whate
 none. A run is never stopped because the Limits went over the threshold while it ran. A window shorter than a day is
 under the 5-hour threshold, one of a day or longer under the weekly one: for Claude the 5-hour and the 7-day windows,
 for Codex its primary and secondary windows by their length. The weekly window of one Claude model is under neither.
-There is no cap on the runs of different Schedules at once.
+The windows are those of the Vendor account the Schedule's Project names ([Projects](projects.md)): a Project on "Work"
+is held by Work's window only. There is no cap on the runs of different Schedules at once.
 
 #### History
 

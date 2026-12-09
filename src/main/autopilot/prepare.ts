@@ -36,8 +36,8 @@ export interface PrepareSources {
   workflow(projectId: string): Promise<Pick<WorkflowModel, 'epics' | 'tickets' | 'error'>>
   /** The events of the Project's recent runs, one list per journal (readRecentRuns); a rejection leaves the forecast lines out. */
   runs(projectId: string): Promise<JournalEvent[][]>
-  /** The app's Limits now (Claude's). */
-  limits(): LimitsState
+  /** The app's Limits now (Claude's), of the Project's Claude Code account (worfy-accounts ticket 07). */
+  limits(projectId?: string): LimitsState
   /** Settings → Autopilot: the default Run mode and the Start window, and the budget with its reserve. */
   settings(): { run: AutopilotRunSettings; budget: AutopilotBudget }
   now(): number
@@ -80,7 +80,7 @@ export async function prepareAutopilot(sources: PrepareSources, { projectId, epi
   }
   const settings = sources.settings()
   const now = sources.now()
-  const limits = sources.limits()
+  const limits = sources.limits(projectId)
   const vendor = sources.vendorLimits(projectId)
   const left = epics.map((epic) => remainingWaves(model.tickets, epic, tickets))
   let runs: JournalEvent[][] | null
