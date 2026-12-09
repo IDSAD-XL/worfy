@@ -21,8 +21,11 @@
 //   the turn. The Bash task of a Subagent's step (`local_bash`) is no Subagent, and its end no report.
 // - A compaction is the line Claude Code and Codex give for it (COMPACTED_PREFIX), from the `status` compacting
 //   before it when there is one.
-// - The waits for the person come from the journal of states (worfy-agent-turn ticket 02) as an input: the model
-//   reads no file.
+// - The journal of states (worfy-agent-turn ticket 02) is an input, never read here (TurnJournal; ticket 07): its waits
+//   for the person go on the call they held, its `result`s give each section its numbers, its `status` compacting the
+//   start of a compaction the file has only the line of. A turn that started before the journal did has none of them,
+//   and is marked so (`journal` false).
+// - The quiet stretches of the Agent are the events `quiet` of worfy-stuck-agents: live only, a file has none.
 import type { AgentEvent } from '../agent/events'
 import { INTERRUPT_NOTICE } from '../transcript/parse'
 import type { VendorId } from '../vendors/vendor'
@@ -66,6 +69,40 @@ export interface TurnWait {
   toolUseId: string | null
 }
 
+/** The tokens of a section, as the journal's `result` counts them. */
+export interface TurnTokens {
+  input: number
+  output: number
+  cacheCreation: number
+  cacheRead: number
+}
+
+/** The numbers of a section from the journal's `result` (worfy-agent-turn ticket 07): its length, turns of the model, tokens and cost. */
+export interface SectionNumbers {
+  durationMs: number
+  numTurns: number
+  tokens: TurnTokens
+  /** The cost of the section alone: the rise of the Vendor's running total since the `result` before. */
+  costUsd: number
+}
+
+/** What the journal of states of a Session tells a turn (worfy-agent-turn ticket 07), read by the caller. */
+export interface TurnJournal {
+  /** The time of its first line: a turn that started before it has no journal. */
+  since: number
+  waits: readonly TurnWait[]
+  /** Each `result`, at the time main heard it. */
+  results: readonly (SectionNumbers & { at: number })[]
+  /** When each `status` compacting came. */
+  compacting: readonly number[]
+}
+
+/** A stretch the Agent went quiet (an event `quiet`): from its last sign of life to the next one; null: still quiet. */
+export interface TurnQuiet {
+  start: number
+  end: number | null
+}
+
 /** One turn of Claude Code inside the turn. */
 export interface TurnSection {
   index: number
@@ -82,6 +119,8 @@ export interface TurnSection {
   retries: string[][]
   result: SectionResult | null
   waits: TurnWait[]
+  /** Its numbers from the journal; null without one. */
+  numbers: SectionNumbers | null
 }
 
 /** A Subagent the turn started. */
@@ -117,13 +156,18 @@ export interface AgentTurn {
   subagents: TurnSubagent[]
   compactions: TurnCompaction[]
   waits: TurnWait[]
+  /** The journal of states covers the turn: its waits and its sections' numbers are known. */
+  journal: boolean
+  quiet: TurnQuiet[]
 }
 
 export interface TurnOptions {
   /** The Session's Vendor: `claude` when not said. */
   vendor?: VendorId
-  /** The waits of the journal of states. */
+  /** The waits of the journal of states, alone. */
   waits?: readonly TurnWait[]
+  /** The journal of states of the Session. */
+  journal?: TurnJournal
 }
 
 /** The keys of a tool's input that name what it works on, in the order they are looked for. */
@@ -194,12 +238,12 @@ export function agentTurns(events: readonly AgentEvent[], options: TurnOptions =
   let previous: AgentEvent | undefined
 
   const startSection = (turn: OpenTurn, origin: SectionOrigin, at: number | null): OpenSection => {
-    const section: OpenSection = { index: turn.sections.length, origin, start: at, end: at, calls: [], responses: [], parallel: [], retries: [], result: null, waits: [], closed: false }
+    const section: OpenSection = { index: turn.sections.length, origin, start: at, end: at, calls: [], responses: [], parallel: [], retries: [], result: null, waits: [], numbers: null, closed: false }
     turn.sections.push(section)
     return section
   }
   const startTurn = (prompt: string | null, at: number | null, origin: SectionOrigin): OpenTurn => {
-    const turn: OpenTurn = { index: turns.length, prompt, start: at, end: at, sections: [], subagents: [], compactions: [], waits: [] }
+    const turn: OpenTurn = { index: turns.length, prompt, start: at, end: at, sections: [], subagents: [], compactions: [], waits: [], journal: false, quiet: [] }
     turns.push(turn)
     startSection(turn, origin, at)
     return turn
@@ -296,6 +340,15 @@ export function agentTurns(events: readonly AgentEvent[], options: TurnOptions =
       case 'subagent':
         takeTask(event, at)
         break
+      case 'quiet': {
+        const quiet = turns.at(-1)?.quiet
+        if (quiet === undefined) break
+        const last = quiet.at(-1)
+        const open = last !== undefined && last.end === null ? last : undefined
+        if (event.quietSince !== null && open === undefined) quiet.push({ start: event.quietSince, end: null })
+        else if (event.quietSince === null && open !== undefined) open.end = at ?? open.start
+        break
+      }
       default:
         break
     }
@@ -361,7 +414,9 @@ export function agentTurns(events: readonly AgentEvent[], options: TurnOptions =
     const endTurn = subagent.end === null ? lastTurn : turnAt(turns, subagent.end)
     subagent.afterTurnEnd = endTurn > turn
   }
-  placeWaits(turns, options.waits ?? [])
+  const { journal } = options
+  placeWaits(turns, [...(options.waits ?? []), ...(journal?.waits ?? [])])
+  if (journal !== undefined) placeJournal(turns, journal)
   return turns.map((turn, index) => ({
     ...turn,
     sections: turn.sections.map(({ closed, ...section }, at) => {
@@ -392,6 +447,41 @@ function placeWaits(turns: readonly OpenTurn[], waits: readonly TurnWait[]): voi
     if (turn === undefined) continue
     turn.waits.push(wait)
     turn.sections.find((section) => section.start !== null && section.end !== null && section.start <= wait.start && wait.start <= section.end)?.waits.push(wait)
+  }
+}
+
+/**
+ * The rest of the journal: whether it covers each turn, the numbers of each `result` on the section it ended (the last
+ * one started by then — several in one add up), and the start of a compaction the file has only the line of: the last
+ * `status` compacting before that line, after the turn's start and the compaction before it.
+ */
+function placeJournal(turns: readonly OpenTurn[], journal: TurnJournal): void {
+  for (const turn of turns) turn.journal = turn.start !== null && journal.since <= turn.start
+  for (const { at, ...numbers } of journal.results) {
+    const turn = turns.findLast((each) => each.start !== null && each.start <= at)
+    const section = turn?.sections.findLast((each) => each.start !== null && each.start <= at) ?? turn?.sections[0]
+    if (section === undefined) continue
+    const sum = section.numbers
+    section.numbers =
+      sum === null
+        ? numbers
+        : {
+            durationMs: sum.durationMs + numbers.durationMs,
+            numTurns: sum.numTurns + numbers.numTurns,
+            tokens: { input: sum.tokens.input + numbers.tokens.input, output: sum.tokens.output + numbers.tokens.output, cacheCreation: sum.tokens.cacheCreation + numbers.tokens.cacheCreation, cacheRead: sum.tokens.cacheRead + numbers.tokens.cacheRead },
+            costUsd: sum.costUsd + numbers.costUsd,
+          }
+  }
+  for (const turn of turns) {
+    let after = turn.start ?? -Infinity
+    for (const compaction of turn.compactions) {
+      if (compaction.end !== null && compaction.start === compaction.end) {
+        const end = compaction.end
+        const since = journal.compacting.findLast((at) => at >= after && at <= end)
+        if (since !== undefined) compaction.start = since
+      }
+      after = compaction.end ?? after
+    }
   }
 }
 

@@ -47,8 +47,8 @@ export interface IndexQuestions {
   bindingSignals: { args: [path: string, known: string | null]; answer: Versioned<SessionSignals> }
   /** The Binding signals of one transcript. */
   bindingFile: { args: [path: string, subagent: boolean]; answer: AgentSignals }
-  /** An old turn of the Session whose transcript is at `path`, as the window gets it (turns.ts, worfy-agent-turn ticket 04). */
-  agentTurn: { args: [path: string, question: TurnQuestion]; answer: AgentTurnAnswer }
+  /** An old turn of the Session whose transcript is at `path`, as the window gets it (turns.ts, worfy-agent-turn ticket 04), with its journal of states in the folder `journal` (ticket 07). */
+  agentTurn: { args: [path: string, question: TurnQuestion, journal?: string | null]; answer: AgentTurnAnswer }
 }
 
 export type IndexMethod = keyof IndexQuestions
@@ -131,7 +131,7 @@ export function answersOf(index: IndexAnswers): PortAnswers {
     subagents: (path, known) => agents.subagents(path, known),
     bindingSignals: (path, known) => agents.bindingSignals(path, known),
     bindingFile: (path, subagent) => agents.bindingFile(path, subagent),
-    agentTurn: (path, question) => readAgentTurn(path, question),
+    agentTurn: (path, question, journal) => readAgentTurn(path, question, { journal }),
     projectTranscripts: (input, platform) => index.projectTranscripts(input, platform),
     workTrackTranscripts: async (input, platform) => ({ ...(await index.projectTranscripts(input, platform)), usage: [] }),
     otherProjects: (input, platform) => index.otherProjects(input, platform),

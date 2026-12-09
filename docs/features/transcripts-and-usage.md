@@ -41,7 +41,18 @@ and three or more calls of one tool in a row fold into one line (`Read ×14`) th
 runs from its start to its end, its steps on it; what came after the person's next message stands after a line that says
 so, with its report marked. A compaction is a band across every lane. A click
 on a step opens its panel: the tool, the argument, its start, its length and the first line of its result or error, and
-"Show in Transcript", which goes back to the log and lights the call's row. The text is the text of the events the
+"Show in Transcript", which goes back to the log and lights the call's row.
+
+Above the diagram, the strip **Where time went** splits the turn's time into Tools, Model, Subagents, Waiting for you
+and Compaction, each with its length and share. Each moment goes to one part: a wait for you first, then a compaction,
+then a call (the call that started a Subagent counts as Subagents), then the model while a section runs; a background
+Subagent counts only while no section runs. A Claude Code Session's turn takes worfy's journal of its states (see
+[Storage and diagnostics](storage-and-diagnostics.md)): a wait for your answer is a dashed arrow from Agent to You of
+its own, so a `git push` that waited 25 minutes for a permission answers in its own 2 s, and its panel shows "Waited for
+you"; a compaction starts at its `compacting` status; and each section's header shows its duration, tokens and cost
+(the rise of the Vendor's running total). A turn from before the journal — or of a Session worfy did not run — says it
+has no journal and shows no waits and no section numbers. A stretch in which the agent went quiet (no sign of life for
+10 minutes) is a mark `quiet N min` on the Agent's lifeline. The text is the text of the events the
 Transcript shows, placeholders of Masking included. A Session that Claude Code has not named yet has no Sequence.
 **Open in Sequence** of Run history's Links (an Orchestrator turn, an agent) and of Work track's Span panel (a Session
 turn, a Subagent) opens the Session view straight in Sequence, on the turn a moment falls in: the last message of the
@@ -111,7 +122,8 @@ The find bar opens with Ctrl+F, and back is Ctrl+[.
   the transcript index runs, not in the window ([ADR-0116](../adr/0116-main-thread-budget.md)). The window subscribes to
   it while it shows it, and main pushes it again as the files grow; a Codex Session's turn is asked once. A Subagent's
   window builds its own turn from the events it read. Its rows are drawn as the Transcript's are, at most 250 around the
-  visible part.
+  visible part. Main hands the index the folder of the journals of states with the question; the index reads the
+  Session's journal there next to its transcript, so the main thread parses neither.
 - **A tail is safe to re-read.** The cursor moves only past complete lines and carries the file's identity, so a truncated or
   replaced file gives a `reset`.
 
@@ -124,7 +136,7 @@ The find bar opens with Ctrl+F, and back is Ctrl+[.
 | Fold, rows, drawn window | `src/renderer/session/fold.ts`, `src/renderer/session/Transcript.tsx`, `src/renderer/session/rows/` |
 | Find | `src/shared/transcript/find.ts`, `src/main/claude-home/transcript-find.ts`, `src/renderer/session/transcript-find.ts`, `src/renderer/session/SessionFind.tsx` |
 | Hide tools | `src/renderer/session/transcript-view.ts`, `src/renderer/session/HideToolsButton.tsx` |
-| Sequence | `src/renderer/agent-turn/SequenceView.tsx`, `src/renderer/agent-turn/sequence.ts`, `src/renderer/agent-turn/turn-store.ts`, `src/renderer/agent-turn/ViewSwitch.tsx`, `src/renderer/agent-turn/session-mode.ts`, `src/shared/agent-turn/model.ts`, `src/main/usage/transcript-index/turns.ts` |
+| Sequence | `src/renderer/agent-turn/SequenceView.tsx`, `src/renderer/agent-turn/sequence.ts`, `src/renderer/agent-turn/turn-store.ts`, `src/renderer/agent-turn/ViewSwitch.tsx`, `src/renderer/agent-turn/session-mode.ts`, `src/shared/agent-turn/model.ts`, `src/shared/agent-turn/time.ts`, `src/main/usage/transcript-index/turns.ts` |
 | Masked values | `src/renderer/session/transcript-view.ts`, `src/shared/ipc/agent.ts`, `src/main/ipc/agent.ts`, `src/main/masking/store.ts`, `src/main/ipc/claude-home.ts`, `src/main/ipc/bindings.ts`, `src/main/agent/session/masking.ts` |
 | Project search | `src/main/claude-home/search.ts`, `src/renderer/palette/CommandPalette.tsx` |
 | A Codex thread's transcript | `src/main/vendors/codex/history.ts`, `src/main/vendors/codex/sessions-on-canvas.ts`, `src/main/ipc/claude-home.ts` |

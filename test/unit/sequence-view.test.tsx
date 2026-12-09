@@ -250,7 +250,7 @@ describe('the mode of a panel with the switch', () => {
 /** A turn of the Session as `claudeHome.agentTurn` answers it: an Agent call starts Explore in the background, which reports after the next message. */
 function answer(): AgentTurnAnswer {
   const call = (id: string, name: string, argument: string, start: number, end: number | null, isError: boolean | null = false) => ({ id, name, argument, messageId: `m-${id}`, start, end, isError, resultLine: end === null ? null : 'ok' })
-  const section = (index: number, origin: AgentTurnRead['sections'][number]['origin'], start: number, end: number, calls: ReturnType<typeof call>[]) => ({ index, origin, start, end, calls, responses: [], parallel: [], retries: [], result: null, waits: [] })
+  const section = (index: number, origin: AgentTurnRead['sections'][number]['origin'], start: number, end: number, calls: ReturnType<typeof call>[]) => ({ index, origin, start, end, calls, responses: [], parallel: [], retries: [], result: null, waits: [], numbers: null })
   const turn: AgentTurnRead = {
     index: 0,
     prompt: 'map the parser',
@@ -263,6 +263,8 @@ function answer(): AgentTurnAnswer {
     subagents: [{ taskId: 'task-1', toolUseId: 'ag1', description: 'Map the parser', subagentType: 'Explore', background: true, start: s(1), end: s(40), status: 'completed', afterTurnEnd: true }],
     compactions: [],
     waits: [],
+    journal: false,
+    quiet: [],
   }
   const step: AgentTurnRead = { ...turn, prompt: 'Map the parser', sections: [section(0, { kind: 'human' }, s(1), s(30), [call('x1', 'Read', 'src/shared/transcript/parse.ts', s(3), s(3.2))])], subagents: [] }
   return { found: true, vendor: 'claude', turn, next: s(20), subagents: [{ taskId: 'task-1', agentId: 'task-1', turns: [step] }] }
@@ -306,6 +308,86 @@ describe('a turn of a Session read through claudeHome.agentTurn', () => {
     const { SequenceView } = await import('../../src/renderer/agent-turn/SequenceView')
     render(<SequenceView events={[prompt('map the parser', s(0))]} session={{ projectRoot: '/repo/example', sessionId: 'eeeeeeee-0000-4000-8000-000000000005', codex: false }} onShowInTranscript={() => undefined} />)
     expect((await screen.findByTestId('sequence-empty')).textContent).toBe('This turn is not in the Session’s transcript yet')
+  })
+})
+
+/**
+ * The turn of history 1 with its journal (worfy-agent-turn ticket 07): `git push` held 25 minutes by a wait for the
+ * person's permission, a section with its numbers, and a quiet stretch of the Agent.
+ */
+function journaled(journal: boolean): AgentTurnAnswer {
+  const minute = 60_000
+  const push = { id: 'p1', name: 'Bash', argument: 'git push origin main', messageId: 'm-p1', start: s(60), end: s(60) + 25 * minute + 2000, isError: false, resultLine: 'ok' }
+  const wait = { start: s(60) + 500, end: s(60) + 25 * minute + 500, toolUseId: 'p1' }
+  const numbers = { durationMs: 40 * minute, numTurns: 3, tokens: { input: 10, output: 2000, cacheCreation: 8000, cacheRead: 110_000 }, costUsd: 0.4231 }
+  const turn: AgentTurnRead = {
+    index: 0,
+    prompt: 'ship it',
+    start: s(0),
+    end: s(0) + 40 * minute,
+    sections: [{ index: 0, origin: { kind: 'human' }, start: s(0), end: s(0) + 40 * minute, calls: [push], responses: [], parallel: [], retries: [], result: null, waits: journal ? [wait] : [], numbers: journal ? numbers : null }],
+    subagents: [],
+    compactions: [],
+    waits: journal ? [wait] : [],
+    journal,
+    quiet: [{ start: s(0) + 26 * minute, end: s(0) + 40 * minute }],
+  }
+  return { found: true, vendor: 'claude', turn, next: null, subagents: [] }
+}
+
+describe('time on a turn: «Where time went», the wait apart from the call, the mark of quiet', () => {
+  const session = { projectRoot: '/repo/example', sessionId: 'eeeeeeee-0000-4000-8000-000000000007', codex: false }
+
+  it('draws the strip above the diagram with the share of the wait for you; `git push` answers in 2 s and the wait is an arrow of its own', async () => {
+    answers['claudeHome.watchAgentTurn'] = () => ({ version: 1, result: { ok: true, value: journaled(true) } })
+    const { SequenceView } = await import('../../src/renderer/agent-turn/SequenceView')
+    render(<SequenceView events={[prompt('ship it', s(0))]} session={session} onShowInTranscript={() => undefined} />)
+    const strip = await screen.findByTestId('sequence-time')
+    expect(strip.textContent).toContain('Where time went')
+    // Above the diagram.
+    expect(strip.compareDocumentPosition(screen.getByTestId('sequence-scroll')) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    const wait = within(strip).getByTestId('sequence-time-wait')
+    expect(wait.textContent).toContain('Waiting for you')
+    expect(wait.textContent).toContain('25 m 0 s')
+    expect(wait.textContent).toContain('63%')
+    expect(within(strip).getByTestId('sequence-time-tools').textContent).toContain('2.0 s')
+    // The call answers on its row in its own 2 s; the 25 minutes are the wait's dashed arrow to You.
+    expect(within(rowOf('p1')).getByTestId('sequence-answer').textContent).toBe('✓ 2.0 s')
+    expect(screen.queryByTestId('sequence-reply-p1')).toBeNull()
+    const arrow = screen.getByTestId('sequence-wait')
+    expect(arrow.textContent).toContain('waiting for you · 25 m 0 s')
+    expect(arrow.querySelector('.w-seq__arrow--dashed')).not.toBeNull()
+    // The section's numbers from the journal: its duration, tokens and cost.
+    const header = screen.getByTestId('sequence-section')
+    expect(header.textContent).toContain('40 m 0 s')
+    expect(within(header).getByTestId('sequence-section-tokens').textContent).toBe('120K tokens')
+    expect(within(header).getByTestId('sequence-section-cost').textContent).toBe('$0.4231')
+    // The panel of the call says how long it waited for you.
+    fireEvent.click(within(rowOf('p1')).getByRole('button'))
+    expect(screen.getByTestId('sequence-panel-took').textContent).toBe('2.0 s')
+    expect(screen.getByTestId('sequence-panel-waited').textContent).toBe('25 m 0 s')
+    expect(screen.queryByTestId('sequence-no-journal')).toBeNull()
+  })
+
+  it('marks the Agent\'s lifeline `quiet N min` where the turn went quiet', async () => {
+    answers['claudeHome.watchAgentTurn'] = () => ({ version: 1, result: { ok: true, value: journaled(true) } })
+    const { SequenceView } = await import('../../src/renderer/agent-turn/SequenceView')
+    render(<SequenceView events={[prompt('ship it', s(0))]} session={session} onShowInTranscript={() => undefined} />)
+    const mark = await screen.findByTestId('sequence-quiet')
+    expect(mark.textContent).toBe('quiet 14 min')
+    expect(mark.getAttribute('data-lane')).toBe('agent')
+  })
+
+  it('a turn with no journal says so, with no wait and no numbers', async () => {
+    answers['claudeHome.watchAgentTurn'] = () => ({ version: 1, result: { ok: true, value: journaled(false) } })
+    const { SequenceView } = await import('../../src/renderer/agent-turn/SequenceView')
+    render(<SequenceView events={[prompt('ship it', s(0))]} session={session} onShowInTranscript={() => undefined} />)
+    expect((await screen.findByTestId('sequence-no-journal')).textContent).toContain('no journal')
+    expect(screen.queryByTestId('sequence-wait')).toBeNull()
+    expect(screen.queryByTestId('sequence-section-tokens')).toBeNull()
+    expect(screen.queryByTestId('sequence-time-wait')).toBeNull()
+    // Without the journal the 25 minutes are the call's own.
+    expect(screen.getByTestId('sequence-reply-p1').textContent).toContain('25 m 2 s')
   })
 })
 

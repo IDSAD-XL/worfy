@@ -14,9 +14,14 @@
 //   into one row `Read ×14`, which opens on a click.
 // - A Subagent's steps (the turns of its own transcript) go into the section their time falls in. What came after the
 //   next message of the person (`next`) is marked so: a Subagent may end after it.
-// - A wait for the person is a dashed arrow from the Agent to You; a compaction a band across every lane.
+// - A wait for the person is a dashed arrow from the Agent to You; a compaction a band across every lane (ticket 05).
+//   The wait from the journal of states is apart from the call it held (ticket 07): the call answers in its own time,
+//   the minutes it waited for the person are the wait's arrow, not the call's.
+// - A quiet stretch of the Agent is a mark `quiet N min` on its lifeline; a section's header carries its numbers from
+//   the journal: duration, tokens and cost.
 //
 // Pure: no DOM, no IPC.
+import { waitedIn } from '../../shared/agent-turn/time'
 import type { AgentTurnRead } from '../../shared/ipc/claude-home'
 import { subagentTypeLabel } from '../../shared/agent/subagent-type'
 
@@ -58,6 +63,8 @@ export interface Step {
   end: number | null
   isError: boolean | null
   resultLine: string | null
+  /** How long of it the call waited for the person, ms (the journal of states). */
+  waited: number
   /** The lane of who called it. */
   by: string
   /** The lane it goes to: its tool's, or the Subagent's it started. */
@@ -79,7 +86,7 @@ interface RowBase {
 
 export type SequenceRow = RowBase &
   (
-    | { kind: 'section'; section: number; label: string; durationMs: number | null; steps: number; folded: boolean }
+    | { kind: 'section'; section: number; label: string; durationMs: number | null; steps: number; folded: boolean; numbers: SectionRead['numbers'] }
     | { kind: 'prompt'; text: string }
     | { kind: 'frame'; frame: 'parallel' | 'retry'; count: number }
     | { kind: 'call'; step: Step; compact: boolean; frame: FrameMark | null }
@@ -88,6 +95,8 @@ export type SequenceRow = RowBase &
     | { kind: 'report'; from: string; label: string }
     | { kind: 'wait'; start: number; end: number | null }
     | { kind: 'compaction'; start: number | null; end: number | null }
+    /** The Agent went quiet for `minutes` whole minutes from `at`. */
+    | { kind: 'quiet'; minutes: number }
     /** The person's next message: what follows came after it. */
     | { kind: 'next' }
   )
@@ -111,9 +120,15 @@ export interface SequenceOptions {
 /** How long a call took; null while it runs or without times. */
 export const stepDuration = (step: { start: number | null; end: number | null }): number | null => (step.start === null || step.end === null ? null : Math.max(0, step.end - step.start))
 
+/** How long a call took of its own: its length less what it waited for the person; null while it runs or without times. */
+export const ownDuration = (step: Step): number | null => {
+  const took = stepDuration(step)
+  return took === null ? null : Math.max(0, took - step.waited)
+}
+
 /** A short answer that went well: drawn on the call's row. */
 export function compactAnswer(step: Step): boolean {
-  const took = stepDuration(step)
+  const took = ownDuration(step)
   return step.isError === false && took !== null && took < LONG_CALL_MS
 }
 
@@ -129,6 +144,7 @@ type Entry = { at: number | null; order: number } & (
   | { kind: 'frame'; frame: 'parallel' | 'retry'; steps: Step[] }
   | { kind: 'wait'; wait: WaitRead }
   | { kind: 'compaction'; start: number | null; end: number | null }
+  | { kind: 'quiet'; minutes: number }
 )
 
 /** The rows of `turn` and the lanes they run between. */
@@ -152,7 +168,7 @@ export function sequenceOf(turn: AgentTurnRead, subagents: readonly SubagentStep
   }
   const subagentOf = new Map(turn.subagents.map((subagent) => [subagent.taskId, subagent]))
 
-  const stepOf = (call: CallRead, by: string): Step => ({
+  const stepOf = (call: CallRead, by: string, waits: readonly WaitRead[] = []): Step => ({
     id: call.id,
     name: call.name,
     argument: call.argument,
@@ -160,6 +176,7 @@ export function sequenceOf(turn: AgentTurnRead, subagents: readonly SubagentStep
     end: call.end,
     isError: call.isError,
     resultLine: call.resultLine,
+    waited: waitedIn(call, waits),
     by,
     to: byCall.get(call.id) ?? toolLane(call.name),
   })
@@ -193,7 +210,7 @@ export function sequenceOf(turn: AgentTurnRead, subagents: readonly SubagentStep
     for (const ids of section.parallel) for (const id of ids) inFrame.set(id, { kind: 'parallel', ids })
     // A call in both: the retry chain wins, as it says more.
     for (const ids of section.retries) for (const id of ids) inFrame.set(id, { kind: 'retry', ids })
-    const own = section.calls.map((call) => stepOf(call, AGENT))
+    const own = section.calls.map((call) => stepOf(call, AGENT, section.waits))
     const byId = new Map(own.map((step) => [step.id, step]))
     const entries: Entry[] = []
     const framed = new Set<string>()
@@ -221,13 +238,17 @@ export function sequenceOf(turn: AgentTurnRead, subagents: readonly SubagentStep
     for (const compaction of turn.compactions) {
       if (sectionOfTime(compaction.start ?? compaction.end) === index) entries.push({ kind: 'compaction', start: compaction.start, end: compaction.end, at: compaction.start ?? compaction.end, order: (order += 1) })
     }
+    for (const quiet of turn.quiet) {
+      const minutes = Math.max(0, Math.floor(((quiet.end ?? turn.end ?? quiet.start) - quiet.start) / 60_000))
+      if (sectionOfTime(quiet.start) === index) entries.push({ kind: 'quiet', minutes, at: quiet.start, order: (order += 1) })
+    }
     // In time; what has no time stays after what came before it.
     entries.sort((a, b) => (a.at === null || b.at === null ? a.order - b.order : a.at - b.at || a.order - b.order))
 
     const count = entries.reduce((sum, entry) => sum + (entry.kind === 'step' ? 1 : entry.kind === 'frame' ? entry.steps.length : 0), 0)
-    const took = section.result?.durationMs ?? (section.start !== null && section.end !== null ? section.end - section.start : null)
+    const took = section.numbers?.durationMs ?? section.result?.durationMs ?? (section.start !== null && section.end !== null ? section.end - section.start : null)
     const isFolded = folded.has(index)
-    rows.push({ kind: 'section', key: `s${index}`, at: section.start, after: after(section.start), section: index, label: sectionLabel(turn, section), durationMs: took, steps: count, folded: isFolded })
+    rows.push({ kind: 'section', key: `s${index}`, at: section.start, after: after(section.start), section: index, label: sectionLabel(turn, section), durationMs: took, steps: count, folded: isFolded, numbers: section.numbers })
     if (isFolded) return
     if (index === 0 && turn.prompt !== null) rows.push({ kind: 'prompt', key: `s${index}:prompt`, at: turn.start, after: false, text: turn.prompt })
     if (section.origin.kind === 'report') {
@@ -283,6 +304,10 @@ function pushEntries(rows: SequenceRow[], entries: readonly Entry[], prefix: str
     }
     if (entry.kind === 'compaction') {
       rows.push({ kind: 'compaction', key: `${prefix}:compaction:${entry.at ?? at}`, at: entry.at, after: after(entry.at), start: entry.start, end: entry.end })
+      continue
+    }
+    if (entry.kind === 'quiet') {
+      rows.push({ kind: 'quiet', key: `${prefix}:quiet:${entry.at ?? at}`, at: entry.at, after: after(entry.at), minutes: entry.minutes })
       continue
     }
     const { step } = entry

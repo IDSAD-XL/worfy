@@ -488,6 +488,15 @@ const turnSectionReadSchema = z.object({
   retries: z.array(z.array(z.string())),
   result: z.object({ subtype: z.string(), isError: z.boolean(), durationMs: z.number(), interrupted: z.boolean() }).nullable(),
   waits: z.array(turnWaitSchema),
+  /** Its numbers from the journal of states (SectionNumbers; worfy-agent-turn ticket 07); null without one. */
+  numbers: z
+    .object({
+      durationMs: z.number(),
+      numTurns: z.number(),
+      tokens: z.object({ input: z.number(), output: z.number(), cacheCreation: z.number(), cacheRead: z.number() }),
+      costUsd: z.number(),
+    })
+    .nullable(),
 })
 
 /** A turn of the model (AgentTurn, src/shared/agent-turn/model.ts) as a window gets it: its calls with no input (turnCallReadSchema). */
@@ -512,6 +521,10 @@ export const agentTurnReadSchema = z.object({
   ),
   compactions: z.array(z.object({ start: nullableTime, end: nullableTime })),
   waits: z.array(turnWaitSchema),
+  /** The journal of states covers the turn (worfy-agent-turn ticket 07): false for a Session from before the journal. */
+  journal: z.boolean(),
+  /** The stretches the Agent went quiet (events `quiet`): live only. */
+  quiet: z.array(z.object({ start: z.number(), end: nullableTime })),
 })
 export type AgentTurnRead = z.infer<typeof agentTurnReadSchema>
 

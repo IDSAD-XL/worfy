@@ -31,6 +31,7 @@
 // machine and as they are for a window.
 import { resolve } from 'node:path'
 import { imageRef } from '../agent/attachments'
+import { sessionStatesFolder } from '../agent/session-states'
 import { cutMasked, cutToLimits, EVENT_SHAPE, historyMaskers, type HistoryMasker, type HistoryMasking, type HistoryShape } from '../agent/session/masking'
 import { HiddenSubagents } from '../claude-home/hidden-subagents'
 import { ClaudeHomeRegistry, oneLineTitle, processGoneNow, rootPath, type ClaudeHomeChange, type ClaudeHomeWatch, type RegistryRoot } from '../claude-home/registry'
@@ -611,7 +612,7 @@ export function claudeHomeHandlers(
    * its Codex Sessions named — from a short `codex app-server`, only when `askCodex` (the person's own ask).
    */
   const turnOf = async (root: RegistryRoot, sessionId: string, question: TurnQuestion, path: string | null, askCodex: boolean): Promise<AgentTurnAnswer> => {
-    if (path !== null) return turns.agentTurn(path, question)
+    if (path !== null) return turns.agentTurn(path, question, sessionStatesFolder())
     if (!askCodex || !codex.cached(rootPath(root)).some((session) => session.id === sessionId)) return NO_TURN
     return codexTurns.turn(sessionId, question)
   }
@@ -744,7 +745,7 @@ const appHistoryMasking = (): Promise<HistoryMasking> => import('../agent/app-re
  * imported at the first question so a test that loads this module starts none.
  */
 const appTurnIndex: AgentTurnPort = {
-  agentTurn: async (path, question) => (await import('../usage/transcript-index/app-index')).appTranscriptIndex().agentTurn(path, question),
+  agentTurn: async (path, question, journal) => (await import('../usage/transcript-index/app-index')).appTranscriptIndex().agentTurn(path, question, journal),
 }
 
 // The Subagent files and the old turns are read in the worker thread of the transcript index (worfy-perf ticket 04).
