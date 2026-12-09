@@ -360,6 +360,8 @@ describe('the read-or-write mark of `project` channels', () => {
     'projects.reviewer.get',
     'projects.settings.defaults',
     'projects.settings.get',
+    // The Vendor accounts of the Machine a Project can use (worfy-accounts ticket 05): labels from vendor-accounts.json.
+    'projects.accounts.choices',
     // The list of a Project's Results (worfy-results ticket 03; ADR-0120, point 6): Card files, topic folders, the
     // workflow model, git history and stories.json are read. A Linked machine gets the pictures too, and their files and a
     // prototype's page with results.file (ticket 13): the Card pictures store, git objects and the topic folder are read.
@@ -539,6 +541,8 @@ describe('the read-or-write mark of `project` channels', () => {
     'projects.reviewer.later',
     'projects.reviewer.remind',
     'projects.settings.set',
+    // Moves a Project to another Vendor account (worfy-accounts ticket 05): stops its running Sessions, writes its settings.
+    'projects.accounts.set',
     // Pauses a Schedule (worfy-schedules ticket 03; Q3 of the spec): the one change of it a Linked machine makes.
     'schedules.pause',
     'sessions.close',

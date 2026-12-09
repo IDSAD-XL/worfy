@@ -94,6 +94,13 @@ The qmd collections `<name>-docs` and `<name>-tickets` keep indexing the old pla
 **"Add project".** The "+" of the Projects section opens it, and "Connect…" of Getting started asks for the same thing. The
 header names five steps: Folder, Mode, Harness, Draft and Review. The footer says that nothing is written until Connect.
 
+**The account step.** When a Vendor has two Vendor accounts or more on the Machine of the Project, "Add project" first
+asks which account the new Project uses: "Claude account", "Codex account", one choice per such Vendor, each account by
+its label, nothing chosen beforehand. Continue waits for a choice of every Vendor asked about, and Cancel ends "Add
+project". The choice is written into the settings of a Project new to the list (`vendorAccounts`) before the Project
+becomes active, so its Orchestrator starts on it. A Project already in the list keeps its own account. With one account
+of each Vendor the step is not shown, and nothing else changes.
+
 1. **Folder.** The system folder picker. What the folder is decides what comes next:
 
    | Folder | What happens |
@@ -425,6 +432,16 @@ holds worfy up. Removing the Project from the list does not end its pause.
   The Project's [Orchestrator](sessions.md) runs on it from its next start: "New Orchestrator Session", or the next start of
   worfy. "Ship ticket" runs on Claude Code whatever is chosen. A Linked machine on a build without the field saves without it, and
   the saved value stays.
+- "Claude account" and "Codex account" in General show only for a Vendor with two Vendor accounts or more on the
+  Project's Machine. Each names the account the Project uses: the one in `vendorAccounts` of its settings, else the
+  Vendor's first account. When a Vendor gets its second account, every Project of the Machine gets the first account
+  written there, so adding an account moves no Project. Another account and "Change account" go to main at once, not
+  with Save. While an Autopilot run of the Project goes on, the field says so and offers "Stop run"; the account changes
+  only once the run has stopped. While Sessions of the Project run on that Vendor, the field lists them by name
+  ("Orchestrator", "Claude Code Session 1f2e3d4c", "Session 0a0b0c0d" for one whose Vendor worfy does not know) and asks;
+  "Stop Sessions and change" stops exactly those, then writes the account. A Session that started meanwhile is named in a
+  new confirmation. Save of the dialog never sends the field, and a client that does not know it keeps it. The consent of
+  the Project's [Schedules](schedules.md) does not change with the account.
 - "Project settings…" has two tabs. General holds everything on this list and is saved with Save. Integrations lists the
   accounts of services (Jira, Linear, Notion, GitHub, a custom MCP server…) worfy has signed in to on this Machine that
   the Project turns on, with Add integration, and under them the servers of Claude Code with Allow; its changes go to
@@ -598,6 +615,13 @@ it is refused.
 - `src/main/ipc/projects.ts`, `src/shared/ipc/projects.ts`: the channels and their access. `projects.select` is `local`,
   `projects.pickFolder` is `desktop`, and `projects.list`, `projects.remove`, `projects.add` and `projects.hold` are `project`.
   So is `projects.pause`, a `write` one: a Linked machine with full access pauses and resumes, one with read-only access does not.
+  So are the two channels of a Project's Vendor account: `projects.accounts.choices` (`read`: the Machine's accounts by
+  label, never who they are signed in as) and `projects.accounts.set` (`write`: a Linked machine with full access changes
+  the account as the Machine does). Adding an account and signing in to one stay `local`, in Settings → Vendors.
+- `src/main/projects/accounts.ts`: `ProjectAccounts`, the change of a Project's Vendor account, and
+  `bindProjectsToFirstAccount` with `addMachineVendorAccount`, the binding to the first account.
+  `src/main/ipc/project-accounts.ts`: its channels and the names of the running Sessions.
+  `src/renderer/projects/ProjectAccount.tsx`: the account step of "Add project" and the field of Project settings.
   `projects.removal.preview`, `projects.removeProject` and `projects.removal.reveal` ("Remove project…") are `local`: a
   Linked machine never removes a Project from this Machine's Harness.
 - `src/main/projects/remove.ts`: "Remove project…", its preview, the checks before it and the order of its steps;

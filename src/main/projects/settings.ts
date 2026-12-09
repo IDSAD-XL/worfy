@@ -3,7 +3,7 @@
 // offer (worfy-human-review ticket 09), the date of the last reminder to update it (ticket 10),
 // the folders a Product Session may also write in (worfy-polish ticket 82), the Integrations of
 // the Machine the Project uses (worfy-integrations ticket 03) and the Assistant's rules of the Project
-// (worfy-assistant ticket 07).
+// (worfy-assistant ticket 07) and the Vendor account of each Vendor (worfy-accounts ticket 05).
 // The schema and the defaults live in src/shared/projects/action-templates.ts. The defaults are
 // those of the Harness found on the machine (src/main/harness/locate.ts, worfy-harness ticket 12),
 // looked up again on every call unless the caller names it.
@@ -26,6 +26,7 @@ import {
 import type { ProjectRule } from '../../shared/assistant/duties'
 import type { ProjectIntegration } from '../../shared/integrations/types'
 import type { MaskingSettings } from '../../shared/masking/engine'
+import type { VendorId } from '../../shared/vendors/vendor'
 import { currentHarness } from '../harness/locate'
 import { readJsonFile, writeJsonFile } from '../storage/json-file'
 
@@ -58,7 +59,8 @@ export function readProjectSettings(projectDataDir: string, harness: HarnessKind
  * a save that does not know the switch does not turn the PR inbox back on. Settings without `masking` keep the saved
  * one as well (worfy-prompt-privacy ticket 05). The Integrations the Project uses (`integrations`, worfy-integrations ticket 03) always
  * stay as saved: only writeProjectIntegrations changes them. So do the Assistant's rules (`assistantRules`, worfy-assistant
- * ticket 07): only writeProjectAssistantRules changes them.
+ * ticket 07): only writeProjectAssistantRules changes them. So does the Project's Vendor account of each Vendor
+ * (`vendorAccounts`, worfy-accounts ticket 05): only writeProjectVendorAccounts changes it.
  */
 export function writeProjectSettings(projectDataDir: string, settings: ProjectSettingsInput, harness: HarnessKind = currentHarness().kind): ProjectSettings {
   let saved: ProjectSettings | undefined
@@ -74,8 +76,12 @@ export function writeProjectSettings(projectDataDir: string, settings: ProjectSe
   const masking = others.masking ?? read().masking
   // `integrations` of the input is never written here: only writeProjectIntegrations changes the field.
   const integrations = read().integrations
+  // Nor is `vendorAccounts` (worfy-accounts ticket 05): only writeProjectVendorAccounts changes the account of a Project,
+  // so a client that does not know the field, or sends an old value of it, never moves the Project to another account.
+  // Absent from the file, it stays absent: a key left undefined is not written.
   writeJsonFile(settingsPath(projectDataDir), projectSettingsSchema, {
     ...others,
+    vendorAccounts: read().vendorAccounts,
     // `assistantRules` of the input is never written here either: only writeProjectAssistantRules changes the field.
     assistantRules: read().assistantRules,
     ...(defaultVendor === undefined ? {} : { defaultVendor }),
@@ -106,6 +112,26 @@ export function writeProjectIntegrations(projectDataDir: string, integrations: r
   const current = readProjectSettings(projectDataDir, harness)
   writeJsonFile(settingsPath(projectDataDir), projectSettingsSchema, { ...current, integrations: [...integrations] })
   return readProjectIntegrations(projectDataDir, harness)
+}
+
+/**
+ * The Vendor accounts this Project names (worfy-accounts ticket 05), one per Vendor: the field `vendorAccounts` of its
+ * settings.json; empty for a file saved before the field. A Vendor it does not name uses its first account
+ * (projectVendorAccount, src/shared/projects/action-templates.ts).
+ */
+export function readProjectVendorAccounts(projectDataDir: string, harness: HarnessKind = currentHarness().kind): Partial<Record<VendorId, string>> {
+  return readProjectSettings(projectDataDir, harness).vendorAccounts ?? {}
+}
+
+/**
+ * Names the Vendor account of each Vendor of `accounts` for this Project, keeps the other Vendors' and every other
+ * setting as saved. Only the Project's settings.json in worfy's data folder is written. Whether the account exists and
+ * whether the Project's Sessions may go on are the caller's: src/main/projects/accounts.ts. Returns the field as saved.
+ */
+export function writeProjectVendorAccounts(projectDataDir: string, accounts: Partial<Record<VendorId, string>>, harness: HarnessKind = currentHarness().kind): Partial<Record<VendorId, string>> {
+  const current = readProjectSettings(projectDataDir, harness)
+  writeJsonFile(settingsPath(projectDataDir), projectSettingsSchema, { ...current, vendorAccounts: { ...current.vendorAccounts, ...accounts } })
+  return readProjectVendorAccounts(projectDataDir, harness)
 }
 
 /**

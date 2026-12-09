@@ -378,6 +378,49 @@ describe('projects.add', () => {
   })
 })
 
+describe('projects.add with the Vendor accounts "Add project" chose (worfy-accounts ticket 05)', () => {
+  /** A second Claude account of the Machine, «Work», in WORFY_DATA_DIR/vendor-accounts.json. */
+  const WORK = 'a1b2c3d4e5f60718'
+  beforeEach(() => {
+    mkdirSync(dataDir, { recursive: true })
+    writeFileSync(
+      join(dataDir, 'vendor-accounts.json'),
+      JSON.stringify({
+        version: 1,
+        accounts: [
+          { id: 'claude-first', vendor: 'claude', label: 'Personal', folder: null, signIn: null, addedAt: null },
+          { id: WORK, vendor: 'claude', label: 'Work', folder: '/Users/someone/.claude-work', signIn: null, addedAt: '2026-12-08T10:00:00.000Z' },
+        ],
+      }),
+    )
+  })
+
+  const saved = (id: string): Record<string, unknown> => JSON.parse(readFileSync(join(dataDir, id, 'settings.json'), 'utf8')) as Record<string, unknown>
+
+  it('writes them into the settings of a new Project, which is active as before', async () => {
+    const repo = makeRepo('auberge')
+    const result = await value<Extract<Added, { status: 'added' }>>('projects.add', { path: repo, vendorAccounts: { claude: WORK } })
+    expect(result.status).toBe('added')
+    expect(result.state.activeId).toBe(result.project.id)
+    expect(saved(result.project.id).vendorAccounts).toEqual({ claude: WORK })
+  })
+
+  it('a Project already in the list keeps its own account', async () => {
+    const repo = makeRepo('auberge')
+    const { project } = await addOk(repo)
+    await value('projects.add', { path: repo, vendorAccounts: { claude: WORK } })
+    expect(saved(project.id)).not.toHaveProperty('vendorAccounts')
+  })
+
+  it('refuses an account that is not one of this Machine`s, and adds nothing', async () => {
+    const repo = makeRepo('auberge')
+    const result = await call('projects.add', { path: repo, vendorAccounts: { claude: 'feedfacecafebeef' } })
+    expect(result.ok).toBe(false)
+    expect(!result.ok && result.error).toMatch(/no claude account feedfacecafebeef/u)
+    expect(existsSync(join(dataDir, 'projects.json'))).toBe(false)
+  })
+})
+
 describe('projects.select and projects.remove', () => {
   it('switches the active Project and tells every window', async () => {
     const first = (await addOk(makeRepo('auberge'))).project

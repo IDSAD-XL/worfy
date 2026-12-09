@@ -2,6 +2,7 @@
 // Handled in src/main/ipc/projects.ts (ADR-0006).
 import { z } from 'zod'
 import { projectSettingsAnswerSchema, projectSettingsInputSchema } from '../projects/action-templates'
+import { vendorIdSchema } from '../vendors/vendor'
 import { eventChannel, invokeChannel } from './channels'
 import { replaySizeSchema, sizesInOrder } from './terminal'
 
@@ -29,6 +30,14 @@ export const projectsStateSchema = z.object({
 export type ProjectsState = z.output<typeof projectsStateSchema>
 
 const projectId = z.object({ id: z.string().min(1) })
+
+/**
+ * The Vendor accounts chosen in "Add project" (worfy-accounts ticket 05, owner's decision 14): one per Vendor that has two
+ * accounts or more on the Machine, from projects.accounts.choices. Written into the settings of a Project new to the
+ * list before it becomes active, so its first Session already runs on them; a Project already in the list keeps its
+ * own. Absent: the Project uses the first account of each Vendor, as a build from before the field adds it.
+ */
+const newProjectAccountsSchema = z.partialRecord(vendorIdSchema, z.string().min(1)).optional()
 
 /**
  * Opens the system folder picker; null when the user cancels. `purpose` words the picker: the folder
@@ -88,7 +97,7 @@ export const projectsBrowse = invokeChannel('projects.browse', z.object({ path: 
  */
 export const projectsAdd = invokeChannel(
   'projects.add',
-  z.object({ path: z.string().min(1) }),
+  z.object({ path: z.string().min(1), vendorAccounts: newProjectAccountsSchema }),
   z.discriminatedUnion('status', [
     z.object({ status: z.literal('added'), project: projectViewSchema, notice: z.string().nullable(), state: projectsStateSchema }),
     z.object({ status: z.literal('rejected'), reason: z.string().min(1) }),
@@ -179,6 +188,45 @@ export const projectsSettingsSet = invokeChannel(
  * "Reset to default" puts into the fields. Main looks for the Harness on every call.
  */
 export const projectsSettingsDefaults = invokeChannel('projects.settings.defaults', z.void(), projectSettingsAnswerSchema, 'project', 'read')
+
+/**
+ * The Vendor accounts of this Machine a Project can use (worfy-accounts ticket 05): for each Vendor, its first account,
+ * then the ones added. Labels only — who an account is signed in as stays in Settings → Vendors of this Machine
+ * (`vendors.accounts`, `local`). The label of a first account is null while it is its Vendor's only one. Handled in
+ * src/main/ipc/project-accounts.ts; `read`, so a Linked machine sees what it may choose from.
+ */
+export const projectAccountChoicesSchema = z.object({
+  vendors: z.array(z.object({ vendor: vendorIdSchema, accounts: z.array(z.object({ id: z.string().min(1), label: z.string().nullable() })) })),
+})
+export type ProjectAccountChoices = z.output<typeof projectAccountChoicesSchema>
+
+export const projectsAccountsChoices = invokeChannel('projects.accounts.choices', z.void(), projectAccountChoicesSchema, 'project', 'read')
+
+/** A running Session of a Project as the confirmation of an account change names it. */
+export const runningSessionSchema = z.object({ sessionId: z.string().min(1), name: z.string().min(1) })
+export type RunningSession = z.output<typeof runningSessionSchema>
+
+/**
+ * Moves Project `id` to Vendor account `accountId` of `vendor` (worfy-accounts ticket 05; owner's decision 7, advisor's
+ * decisions 8 and 9). While an Autopilot run of the Project goes on it changes nothing and answers `autopilot`: the
+ * run is stopped first. While Sessions of the Project run on that Vendor it changes nothing and answers `confirm`, naming
+ * them; a call whose `stop` names every one of them stops them, then writes the account (`changed`). A Session that
+ * started after the confirmation is named in a new one. An account that is not one of this Machine's for `vendor` is
+ * refused. A Linked machine changes it with Full access only (ADR-0066); adding an account and signing in to one stay
+ * on the Machine (`vendors.*`, `local`).
+ */
+export const projectsAccountsSet = invokeChannel(
+  'projects.accounts.set',
+  z.object({ id: z.string().min(1), vendor: vendorIdSchema, accountId: z.string().min(1), stop: z.array(z.string().min(1)).optional() }),
+  z.discriminatedUnion('status', [
+    z.object({ status: z.literal('changed'), settings: projectSettingsAnswerSchema }),
+    z.object({ status: z.literal('confirm'), sessions: z.array(runningSessionSchema).min(1) }),
+    z.object({ status: z.literal('autopilot') }),
+  ]),
+  'project',
+  'write',
+)
+export type AccountChange = z.output<(typeof projectsAccountsSet)['output']>
 
 /** A Project's own word list for Masking, in plain text (worfy-prompt-privacy ticket 05). */
 const ownWordsSchema = z.object({ words: z.array(z.string().max(200)).max(1000) })
@@ -338,7 +386,7 @@ const addedSchema = z.object({ status: z.literal('added'), project: projectViewS
  */
 export const projectsConnectInspect = invokeChannel(
   'projects.connect.inspect',
-  z.object({ path: z.string().min(1) }),
+  z.object({ path: z.string().min(1), vendorAccounts: newProjectAccountsSchema }),
   z.discriminatedUnion('status', [
     addedSchema,
     z.object({ status: z.literal('rejected'), reason: z.string().min(1) }),
@@ -384,7 +432,7 @@ export const projectsConnectCheck = invokeChannel('projects.connect.check', z.ob
  */
 export const projectsConnectWrite = invokeChannel(
   'projects.connect.write',
-  z.object({ root: z.string().min(1), draft: profileDraftSchema }),
+  z.object({ root: z.string().min(1), draft: profileDraftSchema, vendorAccounts: newProjectAccountsSchema }),
   z.discriminatedUnion('status', [
     addedSchema,
     z.object({ status: z.literal('refused'), issues: z.array(draftIssueSchema) }),
@@ -555,6 +603,8 @@ declare module './channels' {
     'projects.settings.get': typeof projectsSettingsGet
     'projects.settings.set': typeof projectsSettingsSet
     'projects.settings.defaults': typeof projectsSettingsDefaults
+    'projects.accounts.choices': typeof projectsAccountsChoices
+    'projects.accounts.set': typeof projectsAccountsSet
     'projects.masking.words.get': typeof projectsMaskingWordsGet
     'projects.masking.words.set': typeof projectsMaskingWordsSet
     'projects.hold': typeof projectsHold
