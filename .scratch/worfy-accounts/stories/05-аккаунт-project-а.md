@@ -60,7 +60,7 @@ export function bindProjectsToFirstAccount(projects: AccountProjects, accounts: 
 
 ## 4. Смена: сначала Autopilot, потом подтверждение, потом остановка
 
-Code: `src/main/projects/accounts.ts:147-160` · key lines: 147, 150, 153, 156, 158, 159
+Code: `src/main/projects/accounts.ts:158-171` · key lines: 158, 161, 164, 167, 169, 170
 
 ```ts
     if (await this.deps.autopilotRuns(project.id)) return { status: 'autopilot' }
@@ -172,7 +172,7 @@ Ticket-ы 06 и 08. Кнопки Add account нет.
    - Строки: `src/main/projects/settings.ts:84`
 2. Что будет, если между подтверждением и нажатием «Stop Sessions and change» в Project-е началась новая Session?
    - Ответ: её id нет в `stop`, поэтому смена снова отвечает `confirm` с её именем и ничего не останавливает.
-   - Строки: `src/main/projects/accounts.ts:150`
+   - Строки: `src/main/projects/accounts.ts:161`
 3. Почему Add project с выбором аккаунта добавляет Project сначала без активации?
    - Ответ: Orchestrator стартует при активации; аккаунт должен лежать в настройках до этого, иначе первая Session
      пошла бы на первом аккаунте.

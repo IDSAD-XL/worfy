@@ -1,5 +1,4 @@
-import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
-import { useState } from 'react'
+import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { ProjectSettings } from '../../src/renderer/shell/ProjectSettings'
 import { flush } from './kit-window'
@@ -59,16 +58,11 @@ afterEach(() => {
   cleanup()
 })
 
-/** The window of the sidebar: a new Project object and a new onClose on every change of the Projects. */
-let renderAgain: () => void = () => undefined
-function Window() {
-  const [revision, setRevision] = useState(0)
-  renderAgain = () => setRevision((count) => count + 1)
-  return <ProjectSettings project={{ id: 'alpha-0000000a', name: 'alpha', revision } as { id: string; name: string }} machine={null} onClose={() => undefined} />
-}
+/** The dialog as the sidebar renders it: a new Project object and a new onClose on every change of the Projects. */
+const dialog = () => <ProjectSettings project={{ id: 'alpha-0000000a', name: 'alpha' }} machine={null} onClose={() => undefined} />
 
 it('asks for the accounts once, and its open list stays open while the dialog loads and its window re-renders', async () => {
-  render(<Window />)
+  const { rerender } = render(dialog())
   await flush()
   const field = screen.getByTestId('project-account-claude')
   expect(field.getAttribute('data-value')).toBe(WORK)
@@ -82,7 +76,7 @@ it('asks for the accounts once, and its open list stays open while the dialog lo
     await flush()
   }
   for (let count = 0; count < 5; count += 1) {
-    act(() => renderAgain())
+    rerender(dialog())
     await flush()
   }
 
