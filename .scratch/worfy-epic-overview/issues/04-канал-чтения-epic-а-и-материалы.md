@@ -1,7 +1,8 @@
 # 04: Канал чтения Epic-а и материалы — текст spec-а и Ticket-ов, ссылки, ADR-NNNN, папка Epic-а, watch
 
 Type: task
-Status: claimed 2026-12-08T22:03Z
+Status: done 2026-12-09T01:51Z
+PR: #2811
 Branch: worfy-epic-overview/04
 Blocked by: 02
 Source: [spec.md](../spec.md), «Ticket-ы», 4; «Решение», 3 (Materials) и 6; «Решено советником» («Источник чтения»,
@@ -66,16 +67,22 @@ Source: [spec.md](../spec.md), «Ticket-ы», 4; «Решение», 3 (Material
 
 - [ ] Unit test-ы разбора материалов: ссылки от папки файла, `ADR-NNNN`, граница чтения, места в Silent mode.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/epic-materials.test.ts` exit 0 · mac - · 716e0bc70cfcfcb77b453005d2d91a9fe273c822
+  - evidence: review pass · PR #2811 · - - · fc855f75196b272ca53ba70c1be3670cc1b8c40d
 - [ ] Contract test: в Full mode канал отдаёт текст spec-а из commit-а main, изменённый checkout не виден.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/epic-read.test.ts` exit 0 · mac - · 716e0bc70cfcfcb77b453005d2d91a9fe273c822
+  - evidence: review pass · PR #2811 · - - · fc855f75196b272ca53ba70c1be3670cc1b8c40d
 - [ ] Contract test: в Silent mode канал читает Workflow folder; Epic без `spec.md` — пустая часть, не ошибка.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/epic-read.test.ts` exit 0 · mac - · 716e0bc70cfcfcb77b453005d2d91a9fe273c822
+  - evidence: review pass · PR #2811 · - - · fc855f75196b272ca53ba70c1be3670cc1b8c40d
 - [ ] Contract test: путь вне корня Ticket-ов и Workflow folder — отказ; после чтения в репозитории и Workflow folder
       ни одного нового или изменённого файла.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/epic-read.test.ts` exit 0 · mac - · 716e0bc70cfcfcb77b453005d2d91a9fe273c822
+  - evidence: review pass · PR #2811 · - - · fc855f75196b272ca53ba70c1be3670cc1b8c40d
 - [ ] Contract test: watch открытого обзора сообщает о смене файла папки Epic-а вне `spec.md` и `issues/`.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/epic-read.test.ts` exit 0 · mac - · 716e0bc70cfcfcb77b453005d2d91a9fe273c822
+  - evidence: review pass · PR #2811 · - - · fc855f75196b272ca53ba70c1be3670cc1b8c40d
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0; `ci-ok` зелёный на head PR.
+  - evidence: ci-check pass · https://github.com/IDSAD-XL/worfy/actions/runs/48188343167/job/147952207139 · ci - · fc855f75196b272ca53ba70c1be3670cc1b8c40d
 
 ## Итог
 
