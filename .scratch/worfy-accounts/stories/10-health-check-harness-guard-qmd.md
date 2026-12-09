@@ -130,7 +130,7 @@ Code: `src/main/harness/codex-install.ts:477-488` · key lines: 478, 479, 481, 4
 Code: `harness/lib/protected-areas.cjs:122-126` · key lines: 124, 125, 126
 
 ```js
-    // The folders of the Vendor accounts (worfy-accounts ticket 10): the Session's own CLAUDE_CONFIG_DIR and CODEX_HOME,
+    // The folders of the Vendor accounts: the Session's own CLAUDE_CONFIG_DIR and CODEX_HOME,
     // and the folder of each account worfy's list in a data folder names, as ~/.claude and ~/.codex.
     if (env.CLAUDE_CONFIG_DIR) add("claude-home", env.CLAUDE_CONFIG_DIR)
     if (env.CODEX_HOME) add("codex-home", env.CODEX_HOME)
