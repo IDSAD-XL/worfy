@@ -51,6 +51,7 @@ const KIND_WORDS: Readonly<Record<WorkFactKind, string>> = {
   gate: 'Gate run',
   'ticket-status': 'Ticket status change',
   wait: 'Wait',
+  error: 'Error',
 }
 
 const RUN_PREFIX = 'run:'

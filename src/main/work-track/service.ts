@@ -35,6 +35,14 @@
 // are answered and not followed; a followed period that has ended is let go at its next signal. A window follows one period of a
 // Project: watching another, unwatching (the view closed) or its going ends its share; the last one leaving stops the
 // signals and the timers. Still nothing is stored: the following keeps only the last view and the status it was made of.
+//
+// The waits and errors of the Sessions (worfy-agent-turn ticket 10): worfy's journal of each Session's states
+// (src/main/agent/session-states.ts, ticket 02; read through readSessionStates alone) gives a Wait of the Session for a
+// person's answer and its errors, as facts of the source `session-state` with worfy's own fixed titles: no text of the
+// request, the tool or the error. The journals read are those of the Sessions the period's work names and of the
+// Sessions with a Node on the Canvas; a Session of the Canvas the transcripts do not know, with a wait or an error in the
+// period, is named by its Node. A write to a journal that changes what the lanes draw is a signal of a followed period
+// (WorkTrackSignals.states).
 import { readFile } from 'node:fs/promises'
 import { isDeepStrictEqual } from 'node:util'
 import { journalFacts as parseJournal, type JournalFacts } from '../../shared/flight-recorder/from-journal'
@@ -42,6 +50,7 @@ import type { WorkTrackSlowSource, WorkTrackView } from '../../shared/ipc/work-t
 import type { Period, SessionInfo, SourceGap, WorkFact, WorkSource, WorkTrackInput } from '../../shared/work-track/facts'
 import { periodBounds } from '../../shared/work-track/lanes'
 import { summarize } from '../../shared/work-track/summary'
+import { readSessionStates, sessionStatesFolder, type SessionStateLine } from '../agent/session-states'
 import { listRuns } from '../autopilot/journal'
 import type { ClientId } from '../clients'
 import { parseRemote } from '../github/remote'
@@ -111,6 +120,8 @@ export interface WorkTrackSignals {
   journals(projectId: string, changed: () => void): () => void
   /** A change of a Ticket file of the Project at `root`. */
   tickets(projectId: string, root: string, changed: () => void): () => void
+  /** A write to a journal of Session states that changes what the lanes draw: a wait begun or ended, an error, a result. */
+  states(changed: () => void): () => void
 }
 
 /** A window that follows a period: it is sent each recomputed view that changed. */
@@ -131,6 +142,8 @@ interface Part {
   facts: WorkFact[]
   gaps: SourceGap[]
   sessions?: SessionInfo[]
+  /** The Sessions of the Canvas the transcripts were read with: their journals of states are read too. */
+  canvas?: readonly CanvasSession[]
 }
 
 /** A slow source being read: its answer once it is in. Its promise never rejects. */
@@ -324,7 +337,7 @@ export class WorkTrackService {
     }
     const github = setInterval(changed, LIVE_GITHUB_MS)
     github.unref?.()
-    entry.stop = [signals.transcripts(changed), signals.journals(projectId, changed), signals.tickets(projectId, root, () => this.ticketsChanged(entry)), () => clearInterval(github)]
+    entry.stop = [signals.transcripts(changed), signals.journals(projectId, changed), signals.tickets(projectId, root, () => this.ticketsChanged(entry)), signals.states(changed), () => clearInterval(github)]
     return entry
   }
 
@@ -451,13 +464,14 @@ export class WorkTrackService {
     // A marker of a Run's Wave is that Wave: the Journal's stays.
     const handWaves = markers.waves.filter((marker) => !journal.waves.some((wave) => sameWave(marker, { epic: wave.epic, start: wave.fact.start, end: wave.fact.end, tickets: wave.tickets }, now)))
     const work = withWaveParents(transcripts.facts, journal.waves, now)
+    const states = await this.sessionStates(period, now, work, transcripts)
 
     const input: WorkTrackInput = {
       period,
       now,
-      facts: [...journal.facts, ...handWaves.map((wave) => wave.fact), ...work, ...github.facts, ...gate.facts, ...statuses.part.facts],
-      sessions: transcripts.sessions ?? [],
-      gaps: [...journal.gaps, ...markers.gaps, ...transcripts.gaps, ...github.gaps, ...gate.gaps, ...statuses.part.gaps],
+      facts: [...journal.facts, ...handWaves.map((wave) => wave.fact), ...work, ...github.facts, ...gate.facts, ...statuses.part.facts, ...states.facts],
+      sessions: [...(transcripts.sessions ?? []), ...(states.sessions ?? [])],
+      gaps: [...journal.gaps, ...markers.gaps, ...transcripts.gaps, ...github.gaps, ...gate.gaps, ...statuses.part.gaps, ...states.gaps],
     }
     const view = { projectId, period, now, facts: [...input.facts], sessions: [...input.sessions], gaps: [...input.gaps], summary: summarize(input), loading }
     // The gaps that run up to now end at the `now` of the read that made them: this one, the slow sources', the status's.
@@ -508,7 +522,49 @@ export class WorkTrackService {
         ...(index ? { claude: (input, platform) => index.workTrackTranscripts(input, platform) } : {}),
       },
     )
-    return read
+    return { ...read, canvas }
+  }
+
+  /**
+   * The waits for a person and the errors of the period's Sessions, from their journals of states: of each Session
+   * the work names, the transcripts know or the Canvas holds. A Session of the Canvas the transcripts do not know,
+   * with any of them in the period, comes with the name of its Node. A journal that cannot be read is a gap of the
+   * period; a Session with no journal has nothing.
+   */
+  private async sessionStates(period: Period, now: Iso, work: readonly WorkFact[], transcripts: Part): Promise<Part> {
+    const known = new Set((transcripts.sessions ?? []).map((session) => session.id))
+    const canvas = new Map((transcripts.canvas ?? []).map((node) => [node.id, node]))
+    const ids = new Set<string>()
+    for (const fact of work) if (fact.session !== null) ids.add(fact.session)
+    for (const id of [...known, ...canvas.keys()]) ids.add(id)
+    const bounds = periodBounds(period)
+    const until = Date.parse(now)
+    const folder = sessionStatesFolder(this.env)
+    // In the order of the ids, whatever order the files are read in: a recompute compares the facts as they come.
+    const read = await Promise.all(
+      [...ids]
+        .filter((id) => JOURNAL_ID.test(id))
+        .map(async (id): Promise<{ id: string; facts: WorkFact[] } | { id: string; error: unknown }> => {
+          try {
+            return { id, facts: sessionStateFacts(id, await readSessionStates(id, folder)).filter((fact) => inPeriod(fact, bounds, until)) }
+          } catch (error) {
+            return { id, error }
+          }
+        }),
+    )
+    const part: Part & { sessions: SessionInfo[] } = { facts: [], gaps: [], sessions: [] }
+    for (const each of read) {
+      if ('error' in each) continue
+      part.facts.push(...each.facts)
+      const node = canvas.get(each.id)
+      // The Vendor of a Session no transcript names is not known here: Claude Code, as lanes.ts takes it too.
+      if (each.facts.length > 0 && !known.has(each.id) && node !== undefined) part.sessions.push({ id: each.id, name: node.title, vendor: 'claude', hidden: node.hidden, archived: false })
+    }
+    const failed = read.find((each) => 'error' in each)
+    if (failed !== undefined && 'error' in failed) {
+      part.gaps.push({ source: 'session-state', start: iso(bounds.start), end: iso(Math.max(bounds.start, Math.min(bounds.end, until))), why: `The journals of Session states could not be read: ${messageOf(failed.error)}` })
+    }
+    return part
   }
 
   /** The PRs and CI runs of the repository of the Project's `origin`; none for a Project without a remote repository. */
@@ -519,6 +575,77 @@ export class WorkTrackService {
     const read = await this.github.read(root, { owner: remote.owner, name: remote.repo }, period)
     return { facts: read.facts, gaps: read.gaps }
   }
+}
+
+/** A Session id the journal of states keeps a file for (a plain file name, session-states.ts): no other has one. */
+const JOURNAL_ID = /^[A-Za-z0-9][A-Za-z0-9._-]*$/u
+
+/** What the lanes call a Wait for a person's answer: worfy's own words, never the request's. */
+export const SESSION_WAIT_TITLES: Readonly<Record<'permission' | 'question', string>> = {
+  permission: 'Waits for you · permission',
+  question: 'Waits for you · question',
+}
+/** An error of a Session: its process stopped with one (state `error`), or a part of a turn ended with one. */
+export const SESSION_ERROR_TITLES = { stopped: 'Agent stopped with an error', result: 'Turn ended with an error' } as const
+
+/** The states after which a Session waits for no answer: a wait the journal saw no end of ends there. */
+const ENDS_WAITS: ReadonlySet<string> = new Set(['idle', 'closed', 'error'])
+
+/** Whether a fact lies in the period, as buildSpans of lanes.ts places it: one with no end lasts until `until`. */
+function inPeriod(fact: WorkFact, bounds: { start: number; end: number }, until: number): boolean {
+  const start = Date.parse(fact.start)
+  const end = fact.end === null ? Math.max(start, until) : Date.parse(fact.end)
+  return end === start ? start >= bounds.start && start < bounds.end : end > bounds.start && start < bounds.end
+}
+
+/**
+ * The waits and errors of one Session's journal of states, by their start:
+ * - a Wait for a person's answer from the line that began it to the one that ended it (the same request); one with no
+ *   end goes on (`end: null`) unless the Session went idle, closed or failed, or a part of its turn ended, since;
+ * - an error at the moment the Session's process stopped with one or a part of its turn ended with one (not one the
+ *   person interrupted).
+ * The title is worfy's fixed words; nothing of the request, its tool or the error is in the facts.
+ */
+export function sessionStateFacts(sessionId: string, lines: readonly SessionStateLine[]): WorkFact[] {
+  const facts: WorkFact[] = []
+  const open = new Map<string, { start: number; ask: 'permission' | 'question'; index: number }>()
+  const id = (index: number): string => `session-state:${sessionId}:${index}`
+  const wait = (begun: { start: number; ask: 'permission' | 'question'; index: number }, end: number | null): void => {
+    facts.push({ id: id(begun.index), kind: 'wait', start: iso(begun.start), end: end === null ? null : iso(Math.max(begun.start, end)), outcome: end === null ? null : 'ok', session: sessionId, source: 'session-state', title: SESSION_WAIT_TITLES[begun.ask] })
+  }
+  const error = (index: number, at: number, title: string): void => {
+    facts.push({ id: id(index), kind: 'error', start: iso(at), end: iso(at), outcome: 'failed', session: sessionId, source: 'session-state', title })
+  }
+  const endAll = (at: number): void => {
+    for (const begun of open.values()) wait(begun, at)
+    open.clear()
+  }
+  for (const [index, line] of lines.entries()) {
+    switch (line.kind) {
+      case 'wait': {
+        if (line.phase === 'start') {
+          open.set(line.requestId, { start: line.at, ask: line.ask, index })
+          break
+        }
+        const begun = open.get(line.requestId)
+        open.delete(line.requestId)
+        if (begun !== undefined) wait(begun, line.at)
+        break
+      }
+      case 'state':
+        if (line.state === 'error') error(index, line.at, SESSION_ERROR_TITLES.stopped)
+        if (ENDS_WAITS.has(line.state)) endAll(line.at)
+        break
+      case 'result':
+        if (line.isError && !line.interrupted) error(index, line.at, SESSION_ERROR_TITLES.result)
+        endAll(line.at)
+        break
+      case 'status':
+        break
+    }
+  }
+  for (const begun of open.values()) wait(begun, null)
+  return facts.sort((a, b) => Date.parse(a.start) - Date.parse(b.start) || a.id.localeCompare(b.id))
 }
 
 /**

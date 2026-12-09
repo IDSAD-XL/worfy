@@ -10,6 +10,12 @@
 // CI runs and status changes are marks on two narrow rows under it (markRows, ticket 13), each row hatched
 // where its source — GitHub, the git log — holds nothing.
 //
+// The facts of worfy's journals of Session states (source `session-state`, worfy-agent-turn ticket 10) — a Wait for a
+// person's answer and an error of a Session — are on that Session's lane, apart from its turns (`waits`, `errors`): the
+// screen hatches the one and marks the other over the turns. They are not work: no Epic lane holds them and the hours
+// leave them out, and the lane of Runs keeps to the Waits of the Run journals. A Session with only them in the period
+// still gets its lane.
+//
 // Every span is cut to the period; a fact with no end lasts until `now`. The Epic of a fact with
 // none is the Epic of its parent chain (a Subagent inside a Wave takes the Wave's); with none there
 // either it is «—», never a guess (spec, risk 3).
@@ -30,6 +36,8 @@ export const WORK_KINDS: ReadonlySet<WorkFactKind> = new Set<WorkFactKind>(['wav
 const RUNS_KINDS: ReadonlySet<WorkFactKind> = new Set<WorkFactKind>(['run', 'wave', 'wait'])
 const OFF_LANE_KINDS: ReadonlySet<WorkFactKind> = new Set<WorkFactKind>(['pr', 'ci', 'ticket-status'])
 const RUNS_SOURCES: ReadonlySet<WorkSource> = new Set<WorkSource>(['journal', 'wave-marker'])
+/** The source of the waits and errors of a Session (its journal of states): they go on its lane. */
+const STATES_SOURCE: WorkSource = 'session-state'
 
 /** A fact placed in the period: times in milliseconds since the epoch, cut to the period. */
 export interface WorkSpan extends Omit<WorkFact, 'start' | 'end' | 'epic'> {
@@ -70,6 +78,10 @@ export interface Lane {
   children: Lane[]
   /** The Subagent spans of a folded Session, drawn as a strip on its lane. */
   strip: WorkSpan[]
+  /** The Waits of a Session for a person's answer, from its journal of states; none on other lanes. */
+  waits: WorkSpan[]
+  /** The errors of a Session, from its journal of states: moments. */
+  errors: WorkSpan[]
   gaps: LaneGap[]
 }
 
@@ -255,7 +267,7 @@ export function markGroups(row: MarkRow, bounds: { start: number; end: number },
 }
 
 function lane(id: string, kind: LaneKind, title: string, spans: WorkSpan[], over: Partial<Lane> = {}): Lane {
-  return { id, kind, title, depth: 0, spans, subagents: 0, expanded: false, children: [], strip: [], gaps: [], ...over }
+  return { id, kind, title, depth: 0, spans, subagents: 0, expanded: false, children: [], strip: [], waits: [], errors: [], gaps: [], ...over }
 }
 
 /** What a Session lane is called when the Canvas and the Vendor history do not know the Session. */
@@ -298,19 +310,23 @@ export function lanesBySession(input: WorkTrackInput, options: LaneOptions = {})
   const spans = buildSpans(input)
   const infos = new Map(input.sessions.map((session) => [session.id, session]))
 
-  const bySession = new Map<string, { first: number; turns: WorkSpan[]; subagents: WorkSpan[] }>()
+  const bySession = new Map<string, { first: number; turns: WorkSpan[]; subagents: WorkSpan[]; waits: WorkSpan[]; errors: WorkSpan[] }>()
   const entry = (id: string, at: number) => {
     const found = bySession.get(id)
     if (found) {
       found.first = Math.min(found.first, at)
       return found
     }
-    const created = { first: at, turns: [] as WorkSpan[], subagents: [] as WorkSpan[] }
+    const created = { first: at, turns: [] as WorkSpan[], subagents: [] as WorkSpan[], waits: [] as WorkSpan[], errors: [] as WorkSpan[] }
     bySession.set(id, created)
     return created
   }
   for (const span of spans) {
-    if (span.kind === 'turn') entry(span.session ?? '', span.start).turns.push(span)
+    if (span.source === STATES_SOURCE) {
+      if (span.session === null) continue
+      if (span.kind === 'wait') entry(span.session, span.start).waits.push(span)
+      else if (span.kind === 'error') entry(span.session, span.start).errors.push(span)
+    } else if (span.kind === 'turn') entry(span.session ?? '', span.start).turns.push(span)
     else if (span.kind === 'subagent') entry(span.session ?? '', span.start).subagents.push(span)
   }
   // A Session whose own transcript is gone still gets its lane, hatched.
@@ -322,7 +338,7 @@ export function lanesBySession(input: WorkTrackInput, options: LaneOptions = {})
 
   const sessionLanes = [...bySession.entries()]
     .sort(([idA, a], [idB, b]) => a.first - b.first || idA.localeCompare(idB))
-    .map(([id, { turns, subagents }]) => {
+    .map(([id, { turns, subagents, waits, errors }]) => {
       const session = infos.get(id) ?? unknownSession(id)
       const source: WorkSource = session.vendor === 'codex' ? 'codex' : 'transcript'
       const expanded = options.expanded?.has(id) ?? false
@@ -333,12 +349,14 @@ export function lanesBySession(input: WorkTrackInput, options: LaneOptions = {})
         expanded,
         children: expanded ? children : [],
         strip: expanded ? [] : subagents,
+        waits,
+        errors,
         gaps: laneGaps(input.gaps, bounds, (gap) => gap.source === source && (gap.session === undefined || gap.session === id)),
       })
     })
 
   return [
-    lane('runs', 'runs', RUNS_LANE_TITLE, spans.filter((span) => RUNS_KINDS.has(span.kind)), {
+    lane('runs', 'runs', RUNS_LANE_TITLE, spans.filter((span) => RUNS_KINDS.has(span.kind) && span.source !== STATES_SOURCE), {
       gaps: laneGaps(input.gaps, bounds, (gap) => RUNS_SOURCES.has(gap.source)),
     }),
     ...sessionLanes,

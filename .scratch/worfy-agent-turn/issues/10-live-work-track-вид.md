@@ -1,7 +1,8 @@
 # 10: Live Work track — вид: дорожки до «сейчас», ожидания и ошибки из журнала
 
 Type: task
-Status: open
+Status: claimed 2026-12-09T03:11Z
+Branch: worfy-agent-turn/10
 Blocked by: 02, 09
 Source: [spec.md](../spec.md), «Ticket-ы», 10; «Решение», 8; «Решено советником» («Live Work track», «Privacy»);
 «Решения по реализации» («Work track»); «Решения по test-ам», e2e; история 5; «Волны», Wave 2

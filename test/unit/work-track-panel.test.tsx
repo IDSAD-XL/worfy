@@ -4,7 +4,7 @@
 // what it is, the table (When, Duration, Epic, Ticket, PR, Outcome), Open Session, Open Run, Open PR and the
 // source; Esc and ✕ close it.
 //
-// Main is a fake bridge: `workTrack.read` answers the facts below with the model's own summary (summary.ts),
+// Main is a fake bridge: `workTrack.watch` (not followed) and `workTrack.read` answer the facts below with the model's own summary (summary.ts),
 // as the service of ticket 08 does; `projects.list` and `workflow.open` give the Project its repository page;
 // `ledger.read` (Epic worfy-limits-ledger, ticket 09) answers a made-up ledger of the scope asked: «Limits by
 // Epic» with the period's total beside «Hours by Epic», the period's panel «Where the Limits went» with its tabs,
@@ -187,10 +187,12 @@ function fakeMain(options: FakeMainOptions = {}) {
       if (channel === 'workflow.open') return Promise.resolve({ ok: true, value: { root: ROOT, epics: [], tickets: [], error: null, branchErrors: [], repoUrl: options.repoUrl === undefined ? REPO : options.repoUrl } })
       if (channel === 'workflow.close') return Promise.resolve({ ok: true, value: {} })
       if (channel === 'shell.openExternal') return Promise.resolve({ ok: true, value: { url: (input as { url: string }).url } })
-      if (channel === 'workTrack.read') {
+      if (channel === 'workTrack.read' || channel === 'workTrack.watch') {
         const read = input as { projectId: string; period: Period }
-        return Promise.resolve({ ok: true, value: viewFor(read.projectId, read.period, options.facts ?? FACTS) })
+        const view = viewFor(read.projectId, read.period, options.facts ?? FACTS)
+        return Promise.resolve({ ok: true, value: channel === 'workTrack.watch' ? { view, live: false } : view })
       }
+      if (channel === 'workTrack.unwatch') return Promise.resolve({ ok: true, value: { closed: true } })
       if (channel === 'ledger.read') {
         const { scope } = input as { scope: LedgerScope }
         const estimate = options.estimate ?? true

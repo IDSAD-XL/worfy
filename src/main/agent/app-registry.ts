@@ -30,7 +30,7 @@ import { makeGuardLogFolder } from './guard-log'
 import { LiveSessions } from './live-sessions'
 import { SessionRegistry } from './session'
 import type { SessionMasking } from './session/masking'
-import { journalSessionStates } from './session-states'
+import { journalSessionStates, type SessionStatesJournal } from './session-states'
 import { turnCostObserver } from './turn-cost'
 import { QUIET_LOOK_MS, type QuietWatch } from './session/quiet-signs'
 
@@ -113,6 +113,7 @@ export async function pruneMaskingTables(store: Pick<MaskingStore, 'pruneWithout
 }
 
 let appRegistry: SessionRegistry | null = null
+let appSessionStates: SessionStatesJournal | null = null
 let appLiveSessions: LiveSessions | null = null
 
 /** The watcher that writes live-sessions.json of `registry`, over the Projects' data folders. */
@@ -162,7 +163,7 @@ export function sharedRegistry(): SessionRegistry {
     })
     registry.observe(turnCostObserver())
     // The journal of every Session's states, in worfy's data folder (session-states.ts, worfy-agent-turn ticket 02).
-    journalSessionStates(registry)
+    appSessionStates = journalSessionStates(registry)
     exposeBrowserToolsForFakeAgent(registry)
     appRegistry = registry
     appLiveSessions = live
@@ -176,6 +177,15 @@ export function sharedRegistry(): SessionRegistry {
  */
 export function madeRegistry(): { registry: SessionRegistry; live: LiveSessions } | null {
   return appRegistry === null || appLiveSessions === null ? null : { registry: appRegistry, live: appLiveSessions }
+}
+
+/**
+ * Settles once the app's journal of Session states has written every event its observer got so far (at once when the
+ * registry is not made yet): a reader of the journal then finds them in the files (Work track's signal, worfy-agent-turn
+ * ticket 10).
+ */
+export function sessionStatesWritten(): Promise<void> {
+  return appSessionStates?.flush() ?? Promise.resolve()
 }
 
 /**

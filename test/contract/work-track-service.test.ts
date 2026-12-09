@@ -17,6 +17,7 @@ import { mkdir, mkdtemp, readdir, readFile, realpath, stat, utimes, writeFile } 
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { sessionStatesFolder } from '../../src/main/agent/session-states'
 import { projectDirName } from '../../src/main/claude-home/registry'
 import type { ClientId } from '../../src/main/clients'
 import { TIMINGS_KEPT_MS } from '../../src/main/flight-recorder/gate-logs'
@@ -335,6 +336,84 @@ describe('the Work track of a Project', () => {
   })
 })
 
+/** The journal of Session states of `id`, as src/main/agent/session-states.ts writes it: one JSON line per fact. */
+async function journal(id: string, lines: readonly Record<string, unknown>[]): Promise<void> {
+  await put(join(sessionStatesFolder({ WORFY_DATA_DIR: data }), `${id}.jsonl`), lines.map((line) => `${JSON.stringify(line)}\n`).join(''))
+}
+
+const T = (iso: string): number => Date.parse(iso)
+const USAGE = { inputTokens: 1, outputTokens: 1, cacheCreationInputTokens: 0, cacheReadInputTokens: 0 }
+const result = (at: string, isError: boolean, interrupted = false) => ({ at: T(at), kind: 'result', durationMs: 1000, numTurns: 1, isError, interrupted, costUsd: 0, totalUsd: 0, usage: USAGE })
+const waitLine = (at: string, phase: 'start' | 'end', requestId: string, ask: 'permission' | 'question' = 'permission') => ({ at: T(at), kind: 'wait', phase, requestId, toolUseId: `toolu_${requestId}`, ask })
+
+/** The facts of the journals of Session states in a view, by their start. */
+const stateFacts = (view: WorkTrackView | undefined) =>
+  (view?.facts ?? [])
+    .filter((fact) => fact.source === 'session-state')
+    .sort((a, b) => Date.parse(a.start) - Date.parse(b.start))
+    .map((fact) => [fact.session, fact.kind, fact.title, fact.start, fact.end, fact.outcome])
+
+const iso = (text: string): string => new Date(text).toISOString()
+
+// worfy-agent-turn ticket 10: the waits for a person's answer and the errors of a Session come from its journal of
+// states (ticket 02), read only through readSessionStates; a Session's lane shows them. No text of the journal's
+// requests reaches the view.
+describe('the waits and errors of the Sessions from their journals of states (worfy-agent-turn ticket 10)', () => {
+  it('gives each Session of the period its waits for a person and its errors, an unanswered one going on, and no ids of the requests', async () => {
+    await journal(A, [
+      { at: T('2026-03-04T08:11:00.000Z'), kind: 'state', state: 'busy' },
+      waitLine('2026-03-04T08:12:00.000Z', 'start', 'r-1'),
+      waitLine('2026-03-04T08:15:00.000Z', 'end', 'r-1'),
+      result('2026-03-04T08:19:00.000Z', true),
+      // an interrupted part is no error
+      result('2026-03-04T08:19:30.000Z', true, true),
+      { at: T('2026-03-04T08:20:00.000Z'), kind: 'state', state: 'error' },
+      // a wait of the week before is not in the period
+      waitLine('2026-02-20T08:00:00.000Z', 'start', 'r-old'),
+      waitLine('2026-02-20T08:05:00.000Z', 'end', 'r-old'),
+      waitLine('2026-03-06T11:50:00.000Z', 'start', 'r-2', 'question'),
+    ])
+    // A wait with no end in the journal ends when the Session went idle.
+    await journal(B, [waitLine('2026-03-04T13:05:00.000Z', 'start', 'r-3'), { at: T('2026-03-04T13:20:00.000Z'), kind: 'state', state: 'idle' }])
+    // The journal of a Session of no Node and no transcript of this Project is not read.
+    await journal('e0e0e0e0-0000-4000-8000-00000000000e', [waitLine('2026-03-05T10:00:00.000Z', 'start', 'r-4')])
+
+    const view = await service().read(PROJECT, WEEK, { wait: true })
+    expect(() => workTrackViewSchema.parse(view)).not.toThrow()
+    expect(stateFacts(view)).toEqual([
+      [A, 'wait', 'Waits for you · permission', iso('2026-03-04T08:12:00.000Z'), iso('2026-03-04T08:15:00.000Z'), 'ok'],
+      [A, 'error', 'Turn ended with an error', iso('2026-03-04T08:19:00.000Z'), iso('2026-03-04T08:19:00.000Z'), 'failed'],
+      [A, 'error', 'Agent stopped with an error', iso('2026-03-04T08:20:00.000Z'), iso('2026-03-04T08:20:00.000Z'), 'failed'],
+      [B, 'wait', 'Waits for you · permission', iso('2026-03-04T13:05:00.000Z'), iso('2026-03-04T13:20:00.000Z'), 'ok'],
+      [A, 'wait', 'Waits for you · question', iso('2026-03-06T11:50:00.000Z'), null, null],
+    ])
+    expect(view.gaps).toEqual([])
+    const text = JSON.stringify(view.facts.filter((fact) => fact.source === 'session-state'))
+    expect(text).not.toMatch(/toolu_|r-1|r-2|r-3/u)
+
+    const lane = lanesBySession(view).find((each) => each.id === `session:${A}`)!
+    expect([lane.waits.length, lane.errors.length]).toEqual([2, 2])
+  })
+
+  it('gives a Session of the Canvas with no transcript its lane, named by its Node, when its journal has a wait', async () => {
+    const D = 'd0d0d0d0-0000-4000-8000-00000000000d'
+    await journal(D, [waitLine('2026-03-06T11:58:00.000Z', 'start', 'r-5')])
+    const view = await service({ canvas: async () => [...CANVAS, { id: D, title: 'Fresh helper', hidden: false }] }).read(PROJECT, WEEK, { wait: true })
+    expect(stateFacts(view)).toEqual([[D, 'wait', 'Waits for you · permission', iso('2026-03-06T11:58:00.000Z'), null, null]])
+    expect(view.sessions.find((session) => session.id === D)).toEqual({ id: D, name: 'Fresh helper', vendor: 'claude', hidden: false, archived: false })
+    expect(lanesBySession(view).find((each) => each.id === `session:${D}`)?.title).toBe('Fresh helper')
+  })
+
+  it('gives nothing of a Session with no journal, and the view is as without journals', async () => {
+    const without = await service().read(PROJECT, WEEK, { wait: true })
+    await journal(A, [])
+    const empty = await service().read(PROJECT, WEEK, { wait: true })
+    expect(stateFacts(without)).toEqual([])
+    expect(brief(empty)).toEqual(brief(without))
+    expect(empty.sessions).toEqual(without.sessions)
+  })
+})
+
 describe('the live Work track (worfy-agent-turn ticket 09)', () => {
   const D = 'd0d0d0d0-0000-4000-8000-000000000004'
   const E = 'e0e0e0e0-0000-4000-8000-000000000005'
@@ -354,7 +433,7 @@ describe('the live Work track (worfy-agent-turn ticket 09)', () => {
 
   /** The signals a test sends by hand, and how many listen to them now. */
   function signals() {
-    const heard = { transcripts: new Set<() => void>(), journals: new Set<() => void>(), tickets: new Set<() => void>() }
+    const heard = { transcripts: new Set<() => void>(), journals: new Set<() => void>(), tickets: new Set<() => void>(), states: new Set<() => void>() }
     const listen = (set: Set<() => void>, changed: () => void) => {
       set.add(changed)
       return () => {
@@ -365,11 +444,12 @@ describe('the live Work track (worfy-agent-turn ticket 09)', () => {
       transcripts: (changed) => listen(heard.transcripts, changed),
       journals: (projectId, changed) => listen(heard.journals, changed),
       tickets: (projectId, root, changed) => listen(heard.tickets, changed),
+      states: (changed) => listen(heard.states, changed),
     }
     return {
       port,
       fire: (kind: keyof typeof heard) => [...heard[kind]].forEach((changed) => changed()),
-      listening: () => heard.transcripts.size + heard.journals.size + heard.tickets.size,
+      listening: () => heard.transcripts.size + heard.journals.size + heard.tickets.size + heard.states.size,
     }
   }
 
@@ -420,6 +500,25 @@ describe('the live Work track (worfy-agent-turn ticket 09)', () => {
     await after(1)
     expect(sent).toHaveLength(first + 2)
     expect(sessionsOf(sent.at(-1))).toContain(E)
+    work.dispose()
+  })
+
+  // worfy-agent-turn ticket 10: a write to a journal of Session states is a signal of its own.
+  it('recomputes on a write to a journal of Session states, and sends the wait for a person that came', async () => {
+    const { work, signal, sent, subscriber, after } = live()
+    await work.watch(PROJECT, WEEK, subscriber())
+    await work.idle()
+    const first = sent.length
+    expect(stateFacts([...sent].at(-1))).toEqual([])
+
+    await journal(A, [waitLine('2026-03-06T11:59:00.000Z', 'start', 'r-live')])
+    await after(10_000)
+    // No signal, no recompute: the journal is not polled.
+    expect(sent).toHaveLength(first)
+    signal.fire('states')
+    await after(0)
+    expect(sent).toHaveLength(first + 1)
+    expect(stateFacts(sent.at(-1))).toEqual([[A, 'wait', 'Waits for you · permission', iso('2026-03-06T11:59:00.000Z'), null, null]])
     work.dispose()
   })
 
@@ -503,7 +602,7 @@ describe('the live Work track (worfy-agent-turn ticket 09)', () => {
     const day = today()
     expect((await work.watch(PROJECT, day, subscriber())).live).toBe(true)
     await work.idle()
-    expect(signal.listening()).toBe(3)
+    expect(signal.listening()).toBe(4)
     // GitHub's minute keeps signalling through the day; the first signal after its end lets it go.
     await after(periodBounds(day).end - NOW + 1_000)
     expect(signal.listening()).toBe(0)
@@ -584,16 +683,16 @@ describe('the live Work track (worfy-agent-turn ticket 09)', () => {
 
     // The Day that holds now is followed; the window going to the Day before ends it.
     expect((await work.watch(PROJECT, today(), subscriber('a'))).live).toBe(true)
-    expect(signal.listening()).toBe(3)
+    expect(signal.listening()).toBe(4)
     expect((await work.watch(PROJECT, today(1), subscriber('a'))).live).toBe(false)
     expect(signal.listening()).toBe(0)
 
     // Two windows on the Week: one following for both, until the last of them leaves.
     await work.watch(PROJECT, WEEK, subscriber('a'))
     await work.watch(PROJECT, WEEK, subscriber('b'))
-    expect(signal.listening()).toBe(3)
+    expect(signal.listening()).toBe(4)
     expect(work.unwatch(PROJECT, 'a')).toBe(true)
-    expect(signal.listening()).toBe(3)
+    expect(signal.listening()).toBe(4)
     work.drop('b')
     expect(signal.listening()).toBe(0)
     expect(work.unwatch(PROJECT, 'b')).toBe(false)

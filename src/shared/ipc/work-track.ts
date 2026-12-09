@@ -16,7 +16,8 @@
 //
 // Live (worfy-agent-turn ticket 09): `watch` answers like `read` and, for a Day or a Week that holds now, has main
 // follow the period for the calling window and push each recomputed view that changed as `workTrack.changed` — at most
-// once in 5 s, on a signal of the transcript index or of a Run journal, GitHub once a minute, the Ticket status on a
+// once in 5 s, on a signal of the transcript index, of a Run journal or of a journal of Session states (ticket 10: the
+// waits for a person and the errors on the Sessions' lanes), GitHub once a minute, the Ticket status on a
 // change of a Ticket file at most once a minute. A Month and a past period are not followed (`live: false`). A window
 // follows one period of a Project: `watch` of another period ends the one before; `unwatch` (the view closed) and the
 // window going end it too.

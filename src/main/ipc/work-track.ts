@@ -40,16 +40,33 @@ export function workTrackHandlers(service: () => Promise<Pick<WorkTrackService, 
 }
 
 /**
+ * The events of a Session the journal of states writes and the lanes draw (worfy-agent-turn ticket 10): a wait for a
+ * person begun or ended, a change of state (one ends a wait, one is an error), a result, a Session renamed to its
+ * Vendor's id (its lines move). `status` is left out: it comes with every call to the model and draws nothing.
+ */
+const DRAWN_STATE_EVENTS: ReadonlySet<string> = new Set(['state', 'permission_request', 'permission_resolved', 'question_request', 'question_resolved', 'result', 'renamed'])
+
+/**
  * The app's signals of a followed period: the transcript index's word of changed files, each line worfy writes to a
- * Run journal of the Project, and a change of the Project's Tickets as the workflow model's watch sees it (fields
- * only: a change of a Ticket's text alone is no status).
+ * Run journal of the Project, a change of the Project's Tickets as the workflow model's watch sees it (fields
+ * only: a change of a Ticket's text alone is no status), and an event of any Session that the journal of Session
+ * states writes and the lanes draw — told once the journal has written it, so the recompute reads it.
  */
 async function appSignals(): Promise<WorkTrackSignals> {
-  const [{ onTranscriptChange }, { onJournalLine }, { workflowHub }] = await Promise.all([import('../usage/transcript-index/changes'), import('../autopilot/journal'), import('./workflow')])
+  const [{ onTranscriptChange }, { onJournalLine }, { workflowHub }, { sharedRegistry, sessionStatesWritten }] = await Promise.all([
+    import('../usage/transcript-index/changes'),
+    import('../autopilot/journal'),
+    import('./workflow'),
+    import('../agent/app-registry'),
+  ])
   let made = 0
   return {
     transcripts: (changed) => onTranscriptChange(() => changed()),
     journals: (projectId, changed) => onJournalLine((event) => (event.project === projectId ? changed() : undefined)),
+    states: (changed) =>
+      sharedRegistry().observe((_sessionId, event) => {
+        if (DRAWN_STATE_EVENTS.has(event.type)) void sessionStatesWritten().then(changed)
+      }),
     tickets: (projectId, root, changed) => {
       const id = `work-track:${projectId}:${++made}`
       workflowHub.open(root, { id, fieldsOnly: true, send: () => changed() }).catch((error: unknown) => {
