@@ -187,6 +187,9 @@ export function matchesEpic(result: Result, epic: string | null): boolean {
 - Mutant-ы, красные: `matchesEpic` всегда `true` — 4 test-а; «Ask about this» не пишет черновик — 2; ссылка материала
   ведёт и на ненайденный файл — 1; без проверки атрибута `plugins`; схема отдаёт PDF по любому адресу; без предела
   размера в Full mode; без проверки расширения настоящего файла; вкладка не закрывает просмотрщик PDF.
+- После ревью high: ветки PDF в `installWebPolicy` проверены в `test/contract/web-policy.test.ts`; главный фрейм не
+  уходит на `data:`, `chrome:` и другой файл того же token; guest чужого окна остановлен; файл больше 4 МБ отказан до
+  `git cat-file`; картинка с чужой сигнатурой отказана (`bytesArePicture`). Mutant каждой из этих проверок красный.
 
 ## Проверить себя
 

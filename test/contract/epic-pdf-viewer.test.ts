@@ -155,6 +155,29 @@ describe('the PDF viewer', () => {
     expect(guest.navigate('https://example.com/', 'will-frame-navigate', false)).toBe(false)
   })
 
+  it('keeps the main frame on the PDF’s own address: not a page of data:, not another file of its token, not chrome:', () => {
+    const { viewers, host } = setup()
+    const page = viewers.show(host, { name: 'paper.pdf', bytes: PDF })
+    viewers.attaching(host.id, page.src)
+    const guest = fakeGuest(host)
+    expect(viewers.guestCreated(guest)).toBe(true)
+    for (const url of ['data:text/html,<script>alert(1)</script>', `${PDF_SCHEME}://${page.token}/other.pdf`, 'chrome://settings/', 'chrome-extension://mhjfbmdgcfjbbpaeojofohoefgiehjai/index.html', 'about:blank']) {
+      for (const kind of ['will-navigate', 'will-frame-navigate', 'will-redirect'] as const) expect(guest.navigate(url, kind, true), `${kind} ${url}`).toBe(false)
+    }
+    expect(guest.navigate(page.src, 'will-navigate')).toBe(true)
+  })
+
+  it('stops the guest of another window, even at the address its own window opens', () => {
+    const { viewers, host } = setup()
+    const page = viewers.show(host, { name: 'paper.pdf', bytes: PDF })
+    viewers.attaching(host.id, page.src)
+    const foreign = fakeGuest({ id: host.id + 1 })
+    expect(viewers.guestCreated(foreign)).toBe(false)
+    expect(foreign.crashed).toBe(1)
+    // The viewer still waits for its own page.
+    expect(viewers.expectedSrc(host.id, page.src)).toBe(page.src)
+  })
+
   it('stops a guest no viewer let attach', () => {
     const { viewers, host } = setup()
     viewers.show(host, { name: 'paper.pdf', bytes: PDF })

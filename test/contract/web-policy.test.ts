@@ -4,7 +4,8 @@
 // popup reaches main with an empty referrer, so the decision must not depend on who opened it.
 import { session, type HandlerDetails, type WebContents } from 'electron'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { SNAPSHOT_PARTITION, VIEWER_PARTITION } from '../../src/main/browser/attach-policy'
+import { PDF_PARTITION, SNAPSHOT_PARTITION, VIEWER_PARTITION } from '../../src/main/browser/attach-policy'
+import { installPdfViewers, PdfViewers } from '../../src/main/epic/pdf-viewer'
 import { appUrlMatcher } from '../../src/main/ipc/index'
 import { installCardPictures, type CardPictures } from '../../src/main/results/card-pictures'
 import { installPrototypeViewers, type PrototypeViewers } from '../../src/main/results/prototype-viewer'
@@ -280,6 +281,96 @@ describe('installWebPolicy: the page of the prototype viewer', () => {
     const guest = { getType: () => 'webview', session: sessionOf(VIEWER_PARTITION), on: vi.fn(), setWindowOpenHandler: vi.fn(), forcefullyCrashRenderer: vi.fn() }
     for (const listener of electron.appListeners.get('web-contents-created') ?? []) listener({}, guest)
     expect(guest.forcefullyCrashRenderer).toHaveBeenCalledTimes(1)
+  })
+})
+
+// The PDF viewer of the Epic overview (worfy-epic-overview ticket 07): the app's PdfViewers over a stand-in session.
+describe('installWebPolicy: the PDF viewer', () => {
+  const WINDOW_ID = 7
+  const PDF = new Uint8Array([0x25, 0x50, 0x44, 0x46, 0x2d])
+  let viewers: PdfViewers
+  let src: string
+
+  /** A stand-in of the PDF viewer's session: what its walls need, doing nothing. */
+  const pdfSession = {
+    setPermissionRequestHandler: () => undefined,
+    setPermissionCheckHandler: () => undefined,
+    webRequest: { onBeforeRequest: () => undefined },
+    on: () => undefined,
+    protocol: { handle: () => undefined },
+  }
+
+  beforeEach(() => {
+    electron.appListeners.clear()
+    viewers = new PdfViewers({ session: () => pdfSession })
+    installPdfViewers(viewers)
+    installWebPolicy(isAppUrl, () => ['worfy-browser-test'])
+    const host = { id: WINDOW_ID, isDestroyed: () => false, once: () => undefined, send: () => undefined }
+    src = viewers.show(host, { name: 'paper.pdf', bytes: PDF }).src
+  })
+
+  /** Window `id` asks a <webview> on `partition` at `at` to attach; answers whether it may, and its preferences. */
+  function attach(partition: string, at = src, id = WINDOW_ID, params: Record<string, unknown> = {}) {
+    const listeners = new Map<string, Listener>()
+    const window = { id, getType: () => 'window', on: (event: string, listener: Listener) => listeners.set(event, listener), setWindowOpenHandler: () => undefined }
+    for (const listener of electron.appListeners.get('web-contents-created') ?? []) listener({}, window)
+    const preventDefault = vi.fn()
+    const webPreferences: Record<string, unknown> = { contextIsolation: true, sandbox: true, partition }
+    listeners.get('will-attach-webview')?.({ preventDefault }, webPreferences, { src: at, partition, allowpopups: false, ...params })
+    return { attached: preventDefault.mock.calls.length === 0, webPreferences }
+  }
+
+  /** A guest web contents made on `partition` for window `hostId`, as Electron hands it to `web-contents-created`. */
+  function guestOn(partition: string, hostId = WINDOW_ID) {
+    const listeners = new Map<string, Listener[]>()
+    let openHandler: (() => unknown) | undefined
+    const guest = {
+      getType: () => 'webview',
+      session: sessionOf(partition),
+      hostWebContents: { id: hostId },
+      on: (event: string, listener: Listener) => listeners.set(event, [...(listeners.get(event) ?? []), listener]),
+      setWindowOpenHandler: (handler: () => unknown) => (openHandler = handler),
+      setWebRTCIPHandlingPolicy: vi.fn(),
+      forcefullyCrashRenderer: vi.fn(),
+    }
+    for (const listener of electron.appListeners.get('web-contents-created') ?? []) listener({}, guest)
+    return {
+      guest,
+      open: () => openHandler?.(),
+      /** Whether the main frame of the guest may go to `url`. */
+      goes: (url: string) => {
+        const preventDefault = vi.fn()
+        for (const listener of listeners.get('will-navigate') ?? []) listener({ url, isMainFrame: true, preventDefault })
+        return preventDefault.mock.calls.length === 0
+      },
+    }
+  }
+
+  it('attaches only the PDF the asking window opens, with no dialogs, and names it to the viewers', () => {
+    expect(attach(PDF_PARTITION, `${src}x`).attached, 'another address').toBe(false)
+    expect(attach(PDF_PARTITION, src, WINDOW_ID + 1).attached, 'another window opens no PDF').toBe(false)
+    expect(attach(PDF_PARTITION, src, WINDOW_ID, { plugins: true }).attached, 'the plugins attribute').toBe(false)
+    const attached = attach(PDF_PARTITION)
+    expect(attached.attached).toBe(true)
+    expect(attached.webPreferences.disableDialogs).toBe(true)
+    // The guest made next is that viewer's page: it is kept, gets no window and stays on the PDF.
+    const { guest, open, goes } = guestOn(PDF_PARTITION)
+    expect(guest.forcefullyCrashRenderer).not.toHaveBeenCalled()
+    expect(open()).toEqual({ action: 'deny' })
+    expect(goes(`${src}#page=2`)).toBe(true)
+    expect(goes('https://example.com/')).toBe(false)
+  })
+
+  it('the PDF’s page does not attach on another viewer’s partition, nor a Browser page on the PDF’s', () => {
+    expect(attach(VIEWER_PARTITION).attached).toBe(false)
+    expect(attach(SNAPSHOT_PARTITION).attached).toBe(false)
+    expect(attach(PDF_PARTITION, 'https://example.com/a.pdf').attached).toBe(false)
+  })
+
+  it('a guest on the PDF session no <webview> was let attach for is stopped, and so is one of another window', () => {
+    expect(guestOn(PDF_PARTITION).guest.forcefullyCrashRenderer).toHaveBeenCalled()
+    expect(attach(PDF_PARTITION).attached).toBe(true)
+    expect(guestOn(PDF_PARTITION, WINDOW_ID + 1).guest.forcefullyCrashRenderer).toHaveBeenCalled()
   })
 })
 

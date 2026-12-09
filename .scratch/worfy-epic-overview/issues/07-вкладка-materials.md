@@ -47,6 +47,12 @@ Source: [spec.md](../spec.md), «Ticket-ы», 7; «Решение», 3 (Material
 - `src/shared/ipc/shell.ts`, `src/main/ipc/shell.ts` — запасные действия, без изменений, если хватает
 - `test/unit/epic-overview-materials.test.tsx` — новый; `test/unit/library-view.test.tsx`, `test/unit/library.test.ts`,
   `test/unit/project-panel-results.test.tsx` — прогнать и дополнить фильтром по Epic-у
+- Переделка по брифу (картинки и PDF на месте): `src/shared/ipc/epic.ts`, `src/main/ipc/epic.ts` — каналы
+  `epic.image`, `epic.pdf.open`, `epic.pdf.close`; `src/main/epic/pdf-viewer.ts` — новый; `src/main/browser/attach-policy.ts`
+  (`pdfAttachRefusal`); `src/main/window.ts` — только ветки `will-attach-webview` и guest-а PDF; `src/main/schemes.ts`;
+  `src/main/workflow/main-ref.ts` — export `catFile`; test-ы `test/contract/epic-read.test.ts`,
+  `test/contract/epic-pdf-viewer.test.ts` (новый), `test/contract/web-policy.test.ts`, `test/unit/webview-attach-policy.test.ts`,
+  реестры `test/contract/image-protocol.test.ts`, `test/contract/main-ipc-wiring.test.ts`, `test/unit/link-access.test.ts`
 
 ## Test-ы
 
@@ -130,6 +136,23 @@ Mutant-ы красные: `matchesEpic` всегда `true` — 4 test-а; «Ask
 модулей, exit 0, 1480 test-ов. `pnpm typecheck` и `pnpm lint` — exit 0. Mutant-ы красные: без проверки атрибута
 `plugins`; схема отдаёт PDF по любому адресу; без предела размера в Full mode; без проверки расширения настоящего файла;
 вкладка не закрывает просмотрщик.
+
+Второй раунд переделки (ревью high). Картинка показывается, только если её байты совпадают с видом файла
+(`bytesArePicture`: сигнатуры PNG, JPEG, GIF, WebP, AVIF, BMP; SVG — текст с элементом `<svg`). Новые test-ы:
+- в `test/contract/web-policy.test.ts` — блок «installWebPolicy: the PDF viewer»;
+- главный фрейм PDF не уходит на `data:`, `chrome:` и другой файл того же token;
+- guest чужого окна остановлен;
+- файл больше 4 МБ отказан до чтения байтов: `git cat-file` не вызывается.
+
+Каждый test красный на своём mutant-е:
+- ветка guest-а в `window.ts` заменена на `void 0`;
+- ветка attach без `disableDialogs` и `attaching`;
+- `const allowed = pdfRequestAllowed(details.url)`;
+- без проверки окна guest-а;
+- без проверки размера из `ls-tree`;
+- без проверки сигнатуры.
+
+23 файла test-ов тронутых модулей — exit 0, 488 test-ов. `pnpm typecheck` — exit 0.
 
 Не проверено: живое окно. Приложение не запускалось, e2e нет. Показ PDF просмотрщиком Chromium по своей схеме
 `worfy-pdf` на macOS и Windows не проверен: «Итог» Ticket-а 01 тоже оставил это открытым (`stream` у схемы стоит, CORS

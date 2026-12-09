@@ -45,7 +45,7 @@ view are not laid out or painted.
 prototypes, images, PDFs, files of the Epic folder. A file that is not there, or that lies outside the Tickets root and
 the Workflow folder, shows its path, "not found" and why, and opens nothing. A click opens a file in place, read only:
 markdown as a document, text and code in a monospace block with Copy, and a picture (PNG, JPEG, GIF, WebP, AVIF, BMP or
-SVG, up to 4 MB) as an image of its bytes, read from the same place and inside the same bounds as the text; a window of a
+SVG, up to 4 MB, whose bytes match its kind) as an image of its bytes, read from the same place and inside the same bounds as the text; a window of a
 Linked machine reads it on that Machine. A PDF of up to 20 MB opens in place in Chromium's PDF viewer, on a page of its
 own that can reach nothing but that one file and opens no window; a window of a Linked machine, or a PDF worfy refuses,
 keeps **Open in default app**. An `.ico` opens in the default app, and a prototype `.html` opens in the browser;

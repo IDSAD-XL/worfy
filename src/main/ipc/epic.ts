@@ -464,13 +464,41 @@ async function readingFor(root: string, deps: EpicDeps): Promise<Reading> {
   return readingOf(root, deps, sha)
 }
 
+/**
+ * Whether `bytes` start as a picture of `mediaType` does (its signature: PNG, JPEG, GIF, WebP, AVIF, BMP), or, for an
+ * SVG, are text with an `<svg` element. The window shows only what its extension and its bytes agree on.
+ */
+export function bytesArePicture(mediaType: string, bytes: Buffer): boolean {
+  const ascii = (from: number, to: number): string => bytes.subarray(from, to).toString('latin1')
+  switch (mediaType) {
+    case 'image/png':
+      return bytes.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]))
+    case 'image/jpeg':
+      return bytes.subarray(0, 3).equals(Buffer.from([0xff, 0xd8, 0xff]))
+    case 'image/gif':
+      return ascii(0, 6) === 'GIF87a' || ascii(0, 6) === 'GIF89a'
+    case 'image/webp':
+      return ascii(0, 4) === 'RIFF' && ascii(8, 12) === 'WEBP'
+    case 'image/avif':
+      return ascii(4, 8) === 'ftyp' && ['avif', 'avis'].includes(ascii(8, 12))
+    case 'image/bmp':
+      return ascii(0, 2) === 'BM'
+    case 'image/svg+xml': {
+      const text = bytes.toString('utf8')
+      return !looksBinary(text) && /<svg[\s>/]/iu.test(text)
+    }
+    default:
+      return false
+  }
+}
+
 /** One picture of the Epic's materials (`epic.image`): its bytes as base64 with the media type of its extension and of the real file's. */
 export async function readPicture(root: string, path: string, deps: EpicDeps): Promise<{ path: string; mediaType: string; data: string }> {
   const asked = pictureTypeOf(path)
   if (asked === null) throw new Error(`${path} is not a picture worfy shows`)
   const file = await bytesOf(await readingFor(root, deps), path, EPIC_PICTURE_MAX, deps.git)
-  // A link named `.png` to a text is no picture.
-  if (pictureTypeOf(file.path) !== asked) throw new Error(`${path} is not a picture worfy shows`)
+  // A link named `.png` to a text is no picture, nor is a file whose bytes are not those of its kind.
+  if (pictureTypeOf(file.path) !== asked || !bytesArePicture(asked, file.bytes)) throw new Error(`${path} is not a picture worfy shows`)
   return { path: file.path, mediaType: asked, data: file.bytes.toString('base64') }
 }
 

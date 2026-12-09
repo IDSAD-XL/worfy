@@ -185,6 +185,36 @@ describe('the epic channels', () => {
     }
   })
 
+  it('a picture is shown only when its bytes are those of its kind (ticket 07)', async () => {
+    const { bytesArePicture } = await import('../../src/main/ipc/epic')
+    const riff = (kind: string) => Buffer.concat([Buffer.from('RIFF'), Buffer.alloc(4), Buffer.from(kind)])
+    const box = (brand: string) => Buffer.concat([Buffer.alloc(4), Buffer.from('ftyp'), Buffer.from(brand)])
+    const good: [string, Buffer][] = [
+      ['image/png', PNG],
+      ['image/jpeg', Buffer.from([0xff, 0xd8, 0xff, 0xe0])],
+      ['image/gif', Buffer.from('GIF89a')],
+      ['image/gif', Buffer.from('GIF87a')],
+      ['image/webp', riff('WEBP')],
+      ['image/avif', box('avif')],
+      ['image/bmp', Buffer.from('BM\0\0')],
+      ['image/svg+xml', Buffer.from('<?xml version="1.0"?>\n<svg xmlns="http://www.w3.org/2000/svg"/>')],
+    ]
+    for (const [type, bytes] of good) expect(bytesArePicture(type, bytes), type).toBe(true)
+    const bad: [string, Buffer][] = [
+      ['image/png', Buffer.from('a text named .png')],
+      ['image/png', Buffer.from([0xff, 0xd8, 0xff, 0xe0])],
+      ['image/jpeg', PNG],
+      ['image/gif', Buffer.from('GIF90a')],
+      ['image/webp', riff('WAVE')],
+      ['image/avif', box('heic')],
+      ['image/bmp', Buffer.from('MB')],
+      ['image/svg+xml', Buffer.from('<html><body>no picture</body></html>')],
+      ['image/svg+xml', Buffer.concat([Buffer.from('<svg>'), Buffer.from([0])])],
+      ['text/html', Buffer.from('<svg/>')],
+    ]
+    for (const [type, bytes] of bad) expect(bytesArePicture(type, bytes), `${type} ${bytes.toString('latin1')}`).toBe(false)
+  })
+
   it('a picture is read on the Machine of the Project too; the PDF viewer is the window’s own Machine’s (ticket 07)', () => {
     expect([accessOf(epicImage.name), useOf(epicImage.name)]).toStrictEqual(['project', 'read'])
     for (const name of [epicPdfOpen.name, epicPdfClose.name]) expect(accessOf(name), name).toBe('local')
@@ -208,6 +238,7 @@ describe('Full mode: the commit of the main branch', () => {
     writeFileSync(join(repo, 'docs', 'diagram.png'), PNG)
     writeFileSync(join(repo, 'docs', 'paper.pdf'), PDF)
     writeFileSync(join(repo, 'docs', 'huge.png'), Buffer.concat([PNG, Buffer.alloc(EPIC_PICTURE_MAX)]))
+    writeFileSync(join(repo, 'docs', 'fake.png'), 'a text named .png\n')
     writeFileSync(join(outside, 'secret.png'), PNG)
     writeFileSync(join(outside, 'secret.pdf'), PDF)
     symlinkSync(join(outside, 'secret.png'), join(repo, 'docs', 'link-out.png'))
@@ -280,11 +311,24 @@ describe('Full mode: the commit of the main branch', () => {
       [join(repo, 'docs', 'link-out.png'), /no file of the main branch/u],
       [join(repo, 'docs', 'notes.md'), /not a picture/u],
       [join(repo, 'docs', 'huge.png'), /larger than/u],
+      // Named `.png`, but its bytes are no PNG's.
+      [join(repo, 'docs', 'fake.png'), /not a picture/u],
     ] as const) {
       const result = await image(path)
       expect(result, path).toMatchObject({ ok: false })
       if (!result.ok) expect(result.error, path).toMatch(reason)
     }
+  })
+
+  it('refuses a picture of main over 4 MB by the size git lists, before a byte of it is read', async () => {
+    const { bytesOf, readingOf } = await import('../../src/main/ipc/epic')
+    const reading = await readingOf(repo, { layout: () => Promise.resolve(layout), model: () => Promise.resolve(model), home: join(scratch, 'home') }, main)
+    const cat = vi.fn(() => Promise.resolve(Buffer.alloc(0)))
+    await expect(bytesOf(reading, join(repo, 'docs', 'huge.png'), EPIC_PICTURE_MAX, undefined, cat)).rejects.toThrow(/larger than/u)
+    expect(cat).not.toHaveBeenCalled()
+    // Under the limit, the bytes are read: one `git cat-file --batch`.
+    await expect(bytesOf(reading, join(repo, 'docs', 'diagram.png'), EPIC_PICTURE_MAX, undefined, cat)).rejects.toThrow(/no file of the main branch/u)
+    expect(cat).toHaveBeenCalledTimes(1)
   })
 
   it('opens a PDF of main in the viewer (ticket 07): its address serves main’s bytes until it closes; nothing outside the boundary opens', async () => {
