@@ -16,9 +16,10 @@ import { RESUME_MARGIN_MS } from '../../src/shared/autopilot/resume-at'
 import type { VendorAccount } from '../../src/shared/vendors/account'
 import { removeTestTree } from '../remove'
 import { scriptNode } from '../script-node'
+import { ms } from '../time-scale'
 
 const MJS = join(__dirname, '..', '..', 'scripts', 'statusline-bridge.mjs')
-const SPAWN_TIMEOUT_MS = 20_000
+const SPAWN_TIMEOUT_MS = ms(20_000)
 const NOW = Date.UTC(2026, 9, 5, 5, 0)
 /** The resets of the 5-hour window of the first account and of the Work one: an hour apart. */
 const RESET_FIRST = 1791184200
