@@ -102,5 +102,13 @@ wrong while executing your query on 2026-12-09T15:50:28Z. Please include `…` w
   test дописан: повторное чтение шлёт только лёгкий запрос).
 - **Документ.** `docs/features/pr-inbox.md`, раздел «How it works» — абзац о внутренней ошибке GitHub и лёгком
   запросе (только английская страница, ADR-0088).
+- **Раунд 2 (review REJECTED).** Timeout GitHub-а начинается теми же словами («Something went wrong while executing
+  your query. This may be the result of a timeout, or it could be a GitHub bug.», HTTP 502, 504 или 200), и
+  `isGithubInternalError` принимал его за ошибку required reviewers: разовый timeout делал репозиторий лёгким до
+  рестарта. Теперь `isGithubInternalError` ложен, когда `failureOf` видит timeout: страница делится пополам, как
+  раньше, а в PR search остаётся уведомление `failed`. Новые test-ы: timeout в inbox и в PR search (оба красные на
+  коде раунда 1); в PR search ещё один test — лёгкий запрос тоже падает: уведомление `failed`, а следующее чтение
+  снова начинается с полного запроса. Mutant без `!light` в `pr-search.ts` теперь красный (зацикливается, test
+  упирается в timeout).
 - Пункт 5 «Готово, когда» (проверка на настоящих репозиториях) — ручной, за Orchestrator-ом после merge.
 

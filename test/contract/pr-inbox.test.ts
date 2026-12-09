@@ -629,6 +629,19 @@ describe('failures and the pace', () => {
     expect(second.snapshot('p2').error).toContain('Resource limits for this query exceeded')
   })
 
+  it("GitHub's timeout answer, which also starts with «Something went wrong»: the page is halved as a timeout and never read light (worfy-polish 235)", async () => {
+    const timeout = { message: 'Something went wrong while executing your query. This may be the result of a timeout, or it could be a GitHub bug.', always: true }
+    const gh = world([rulesetPull(API, 1, { internalError: timeout }), rulesetPull(API, 2)])
+    const inbox = reader(gh, [project('p1', [API])])
+    await inbox.tick()
+    const kinds = detailsKinds(gh)
+    // Halved: the first call asks both PRs, then PR 1 alone (and again, as a timeout of one PR is); never the light query.
+    expect(kinds[0]).toEqual(['full', `${API}#1`, `${API}#2`])
+    expect(kinds[1]).toEqual(['full', `${API}#1`])
+    expect(kinds.filter(([kind]) => kind === 'light')).toEqual([])
+    expect(inbox.snapshot('p1').error).toContain('may be the result of a timeout')
+  })
+
   it("the morning digest does not count yesterday's inbox when the read after the night fails", async () => {
     const gh = world([stubPull(API, 1), stubPull(API, 2, { author: ANA, requested: [ME] })])
     const inbox = reader(gh, [project('p1', [API])])

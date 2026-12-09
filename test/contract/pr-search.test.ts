@@ -486,6 +486,37 @@ describe('prSearch.pull: one PR of the results', () => {
     expect(kinds().slice(before)).toEqual([['light', 'api#7']])
   })
 
+  /** Each details call of `bench`: `full` or `light` (whether it asks `requiredReviewers`), then its PRs. */
+  const kindsOf = (bench: Bench): string[][] =>
+    bench.detailsCalls().map((args) => [(varOf(args, 'query') ?? '').includes('requiredReviewers') ? 'full' : 'light', ...['0', '1'].flatMap((n) => (varOf(args, `k${n}`) === undefined ? [] : [`${varOf(args, `n${n}`)}#${varOf(args, `k${n}`)}`]))])
+
+  it('GitHub fails on the light query too: the PR gives the failed notice with GitHub\'s words, and the next read asks the whole query again (worfy-polish 235)', async () => {
+    const bench = setUp([stubPull(API, 7, { internalError: { always: true } })])
+    const first = await bench.search.pull(bench.project, { repo: API, number: 7 })
+    expect(first.row).toBeNull()
+    expect(first.notices).toHaveLength(1)
+    expect(first.notices[0]).toMatchObject({ kind: 'failed' })
+    expect(first.notices[0]!.text).toContain('Something went wrong while executing your query')
+    expect(kindsOf(bench)).toEqual([
+      ['full', 'api#7'],
+      ['light', 'api#7'],
+    ])
+    await bench.search.pull(bench.project, { repo: API, number: 7, refresh: true })
+    expect(kindsOf(bench).slice(2)).toEqual([
+      ['full', 'api#7'],
+      ['light', 'api#7'],
+    ])
+  })
+
+  it("GitHub's timeout answer, which also starts with «Something went wrong», is never read light (worfy-polish 235)", async () => {
+    const timeout = { message: 'Something went wrong while executing your query. This may be the result of a timeout, or it could be a GitHub bug.', always: true }
+    const bench = setUp([stubPull(API, 7, { internalError: timeout })])
+    const first = await bench.search.pull(bench.project, { repo: API, number: 7 })
+    expect(first.row).toBeNull()
+    expect(first.notices.map((each) => each.kind)).toEqual(['failed'])
+    expect(kindsOf(bench)).toEqual([['full', 'api#7']])
+  })
+
   it('a PR GitHub cannot resolve in a repository it sees', async () => {
     const bench = setUp([stubPull(WEB, 9, { missing: true })])
     const pull = await bench.search.pull(bench.project, { repo: WEB, number: 9 })

@@ -111,9 +111,11 @@ export const PULL_FIELDS_LIGHT = pullFields(false)
 /**
  * GitHub's internal error of a GraphQL query ("Something went wrong while executing your query on <time>. Please
  * include `<id>` …"). GitHub answers so, every time, for the required reviewers of the rulesets of some repositories
- * (worfy-polish 235): the details of their PRs are then read with PULL_FIELDS_LIGHT.
+ * (worfy-polish 235): the details of their PRs are then read with PULL_FIELDS_LIGHT. GitHub's timeout starts with the
+ * same words ("… This may be the result of a timeout, or it could be a GitHub bug.", with HTTP 502, 504 or 200): it
+ * stays a timeout (failureOf), never this error.
  */
-export const isGithubInternalError = (reason: string): boolean => /\bSomething went wrong while executing your query\b/u.test(reason)
+export const isGithubInternalError = (reason: string): boolean => /\bSomething went wrong while executing your query\b/u.test(reason) && failureOf(reason) !== 'timeout'
 
 /** The search strings of a Project over `repos` (`owner/name`). */
 // shortcut: one search names every repository, so a Project of very many repositories may pass GitHub's 256-character limit of a search; split `repos` into several searches when such a Project appears.
