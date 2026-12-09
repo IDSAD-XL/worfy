@@ -342,6 +342,48 @@ describe('an old turn of a thread of thread/read (worfy-agent-turn ticket 04)', 
     expect(second.turn?.sections.at(-1)?.result).toEqual({ subtype: 'completed', isError: false, durationMs: 10_000, interrupted: false })
   })
 
+  it('a Subagent of Codex is one lane with no steps, its end from the wait that saw it end', () => {
+    const collab = (id: string, tool: string, receivers: string[], seconds: number, end: number, agentsStates: Record<string, unknown>) => ({
+      type: 'collabAgentToolCall',
+      id,
+      tool,
+      status: 'completed',
+      senderThreadId: 'thr_o',
+      receiverThreadIds: receivers,
+      prompt: null,
+      model: null,
+      reasoningEffort: null,
+      agentsStates,
+      startedAtMs: ms(seconds),
+      completedAtMs: ms(end),
+    })
+    const read = thread({
+      id: 'thr_o',
+      cwd: '/p',
+      turns: [
+        turn(
+          'turn_1',
+          [
+            message('u1', 'Review the branch.', 1),
+            collab('spawn_1', 'spawnAgent', ['thr_sub_1'], 3, 3, { thr_sub_1: { status: 'pendingInit', message: null } }),
+            collab('wait_1', 'wait', [], 4, 80, { thr_sub_1: { status: 'completed', message: 'Looks fine.' } }),
+            answer('m1', 'Fine.', 85),
+          ],
+          'completed',
+          0,
+          90,
+          90_000,
+        ),
+      ] as unknown as Thread['turns'],
+    })
+    const read1 = codexOldTurn(read, { at: ms(1) })
+    expect(read1.turn?.subagents.map(({ taskId, start, end, afterTurnEnd }) => ({ taskId, start, end, afterTurnEnd }))).toEqual([{ taskId: 'thr_sub_1', start: ms(3), end: ms(80), afterTurnEnd: false }])
+    // Codex keeps no transcript of a Subagent: no file, no steps.
+    expect(read1.subagents).toEqual([{ taskId: 'thr_sub_1', agentId: null, turns: null }])
+    // Codex's turn waits for its Subagent: the end is no report, and the turn stays one section.
+    expect(read1.turn?.sections).toHaveLength(1)
+  })
+
   it('a turn that still runs has no end of Codex and no result; a failed one is an error; a time past every turn finds none', () => {
     const read = thread({
       id: 'thr_r',

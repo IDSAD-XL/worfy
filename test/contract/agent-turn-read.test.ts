@@ -3,8 +3,10 @@
 // transcript by its time — by halving the file, as the Flight Recorder finds a Wave's prompt — and its Subagents' files
 // give their steps; the window gets the finished model, not the events, through `claudeHome.agentTurn`, and its
 // subscription is pushed at most once a second. A Codex Session's turn is read by a short `codex app-server` (the fake
-// one) only when the person asks, with Codex's start, end and duration of the turn; its Subagent is one lane with no
-// steps. Everything runs in the test's own folders; the Claude home is only read.
+// one) only when the person asks, with Codex's start, end and duration of the turn. The fake plays only the shapes of
+// the recordings of the pinned Codex (test/contract/codex-compat.test.ts), which hold no Subagent item of thread/read:
+// a Codex Subagent as one lane with no steps is a unit test (test/unit/codex-history.test.ts). Everything runs in the
+// test's own folders; the Claude home is only read.
 import { spawn, type ChildProcess, type SpawnOptions } from 'node:child_process'
 import { EventEmitter } from 'node:events'
 import { mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, statSync, writeFileSync } from 'node:fs'
@@ -354,7 +356,7 @@ function codexOn(script: string): { reader: CodexTurnReader; codexHome: string; 
 describe('an old turn of a Codex Session, on the fake app-server', () => {
   const seconds = (s: number): number => s * 1000
 
-  it("gives the turn Codex's start, end and duration; its Subagent is one lane with no steps", async () => {
+  it("gives the turn Codex's start, end and duration, read by thread/read with its turns", async () => {
     const codex = codexOn('turn-times')
     const answer = await codex.reader.turn('thr_turns', { at: 1793000000400 })
     expect(answer).toMatchObject({ found: true, vendor: 'codex', next: 1793000100200 })
@@ -364,9 +366,8 @@ describe('an old turn of a Codex Session, on the fake app-server', () => {
     expect(turn.end).toBe(seconds(1793000090))
     expect(turn.sections).toHaveLength(1)
     expect(turn.sections[0]!.result).toEqual({ subtype: 'completed', isError: false, durationMs: 90_000, interrupted: false })
-    expect(turn.sections[0]!.calls.map((call) => call.name)).toContain('commandExecution')
-    expect(turn.subagents.map(({ taskId, afterTurnEnd }) => ({ taskId, afterTurnEnd }))).toEqual([{ taskId: 'thr_sub_1', afterTurnEnd: false }])
-    expect(answer.subagents).toEqual([{ taskId: 'thr_sub_1', agentId: null, turns: null }])
+    expect(turn.sections[0]!.calls.map((call) => `${call.name} ${call.argument}`)).toEqual(['commandExecution git diff main'])
+    expect(answer.subagents).toEqual([])
     // The process is closed after the answer, and nothing is written into the Codex home.
     await Promise.all(codex.started.map((child) => (hasExited(child) ? undefined : new Promise((done) => child.once('exit', done)))))
     expect(readdirSync(codex.codexHome)).toEqual([])
