@@ -1,0 +1,505 @@
+// The `epic` channels (src/shared/ipc/epic.ts; worfy-epic-overview ticket 04): what the Epic overview reads, and a
+// watch of it while the overview is open.
+//
+// Where from. The facts of the Epic and its Tickets are the workflow model the window already has (the hub's, read by
+// epic-status); the texts come from the same source as that model (ADR-0107): the commit of the main branch the model
+// was read from in Full mode — git objects, never the folder's working tree — and the Workflow folder on disk in
+// Silent mode, or in Full mode when main does not resolve. One reader of the workflow, not a second one.
+//
+// The read boundary. A material is read only inside the Tickets root or the Workflow folder (the Project root in Full
+// mode): src/shared/workflow/epic-materials.ts decides by the text of the path, then, on disk, resolveProjectFile — the
+// guard of `shell.openInEditor` and `tickets.read` — resolves the links on the way (a symlink out is refused, and on
+// Windows a way to a share is refused before any call through it), against the places workflowPlaces keeps (a place
+// that is a disk root or holds the home folder is none). From a commit, a symlink is not a file, and nothing outside
+// the repository's tree can be named. In Silent mode the repository is no place: the Workflow folder is.
+//
+// Nothing here writes, and nothing calls a model or GitHub.
+import { readdir, readFile, stat } from 'node:fs/promises'
+import * as nativePath from 'node:path'
+import { epicChanged, epicMaterial, epicRead, epicUnwatch, epicWatch, type EpicMaterial, type EpicRead } from '../../shared/ipc/epic'
+import { epicOverview, type OverviewSource, type OverviewTicketFacts, type TicketFile } from '../../shared/workflow/epic-overview'
+import { adrFolder, insideBoundary, liesIn, planMaterials, type MaterialPlaces, type MaterialSource, type PlannedMaterial } from '../../shared/workflow/epic-materials'
+import type { WorkflowModel } from '../../shared/workflow/types'
+import { ClientHolders, clientOf, type ClientId } from '../clients'
+import { LinkSafeWatch, type LinkSafeWatchOptions } from '../link-safe-watch'
+import { projectStore } from '../projects/store'
+import type { PathRules } from '../remote-links'
+import { layoutFailure, projectLayouts, type ProjectLayout } from '../workflow/folder'
+import { onMainRefMoved, refTree, resolveSource, type MainRef, type RefGitRunner } from '../workflow/main-ref'
+import { defineHandler, emit, type HandlerModule } from './index'
+import { resolveProjectFile, workflowPlaces } from './shell'
+import { TICKET_SIZE_MAX } from './tickets'
+
+/** The largest file read: the limit of `tickets.read` and of the documents (1 MB). */
+export const EPIC_FILE_MAX = TICKET_SIZE_MAX
+
+/** How deep and how many files of the Epic folder are listed: an Epic folder with a large evidence tree stays cheap. */
+export const EPIC_FOLDER_DEPTH = 6
+export const EPIC_FOLDER_FILES = 2000
+
+/** What the channels read with; the app's by default, stand-ins in tests. */
+export interface EpicDeps {
+  layout(root: string): Promise<ProjectLayout>
+  /** The workflow model of the Project the hub keeps; null when it is not read. */
+  model(root: string): Promise<WorkflowModel | null>
+  git?: RefGitRunner
+  /** The user's home folder, never a place (workflowPlaces); os.homedir() by default. */
+  home?: string
+}
+
+/** Where one read takes its files from. */
+interface Reading {
+  layout: ProjectLayout
+  places: MaterialPlaces
+  /** The commit read in Full mode; null: the folders on disk. */
+  ref: MainRef | null
+  /** The folders a file on disk may lie in, by workflowPlaces; [] reads nothing from disk. */
+  allowed: string[]
+}
+
+const paths: PathRules = nativePath
+
+async function readingOf(root: string, deps: EpicDeps, sha: string | null = null): Promise<Reading> {
+  const layout = await deps.layout(root)
+  if (layout.failed) throw new Error(layoutFailure(layout))
+  const places: MaterialPlaces = { mode: layout.mode, ticketsRoot: layout.ticketsRoot, workflowFolder: layout.workflowFolder }
+  const source = await resolveSource(layout.root, layout, { details: false, ...(deps.git === undefined ? {} : { git: deps.git }) })
+  if (source.kind === 'ref') return { layout, places, ref: sha === null ? source : { ...source, sha }, allowed: [] }
+  return { layout, places, ref: null, allowed: await workflowPlaces(layout, { home: deps.home }) }
+}
+
+/** `path` relative to `base` with `/` between the parts. */
+const slashed = (base: string, path: string): string => paths.relative(base, path).split(paths.sep).join('/')
+
+/** Where a path of the boundary lies in the repository read from the commit, `/` between the parts; null outside it. */
+function repoPathOf(reading: Reading, path: string): string | null {
+  const { ref, layout } = reading
+  if (ref === null) return null
+  const join = (base: string, rel: string): string => (base === '' ? rel : rel === '' ? base : `${base}/${rel}`)
+  if (liesIn(layout.ticketsRoot, path, paths)) return join(ref.ticketsRel, slashed(layout.ticketsRoot, path))
+  if (liesIn(layout.workflowFolder, path, paths)) return join(ref.rootRel, slashed(layout.workflowFolder, path))
+  return null
+}
+
+/** The real file of `path` on disk when it lies in a place and is a file; null otherwise. */
+async function onDisk(reading: Reading, path: string): Promise<string | null> {
+  if (reading.allowed.length === 0) return null
+  const real = await resolveProjectFile(reading.allowed[0]!, path, reading.allowed).catch(() => null)
+  if (real === null) return null
+  return (await stat(real).then((info) => info.isFile(), () => false)) ? real : null
+}
+
+/** The names of a folder on disk inside a place; [] when it is not there or not inside. */
+async function namesOnDisk(reading: Reading, folder: string): Promise<string[]> {
+  if (reading.allowed.length === 0) return []
+  const real = await resolveProjectFile(reading.allowed[0]!, folder, reading.allowed).catch(() => null)
+  return real === null ? [] : readdir(real).catch(() => [])
+}
+
+/**
+ * The files of the Epic folder on disk, relative to it, `/` between the parts. A symlink is listed, not followed: the
+ * check of the materials resolves it against the places, so one that leads out is "not found".
+ */
+async function epicFilesOnDisk(reading: Reading, epicDir: string): Promise<string[]> {
+  if (reading.allowed.length === 0) return []
+  const real = await resolveProjectFile(reading.allowed[0]!, epicDir, reading.allowed).catch(() => null)
+  if (real === null) return []
+  const found: string[] = []
+  const walk = async (dir: string, rel: string, depth: number): Promise<void> => {
+    const entries = await readdir(dir, { withFileTypes: true }).catch(() => [])
+    for (const entry of entries.sort((a, b) => a.name.localeCompare(b.name))) {
+      if (found.length >= EPIC_FOLDER_FILES) return
+      const name = rel === '' ? entry.name : `${rel}/${entry.name}`
+      if (entry.isDirectory()) {
+        if (depth < EPIC_FOLDER_DEPTH) await walk(paths.join(dir, entry.name), name, depth + 1)
+      } else if (entry.isFile() || entry.isSymbolicLink()) found.push(name)
+    }
+  }
+  await walk(real, '', 1)
+  return found
+}
+
+const ISSUE = /^issues\/[^/]+\.md$/u
+
+/** The texts of the Epic: spec.md and the Ticket files, and the other files of its folder. */
+interface EpicFiles {
+  spec: string | null
+  tickets: TicketFile[]
+  /** All files of the Epic folder, relative to it. */
+  files: string[]
+}
+
+async function epicFilesOf(reading: Reading, epic: string, git: RefGitRunner | undefined): Promise<EpicFiles> {
+  const tooLarge = (): Error => new Error(`${epic}/spec.md is larger than ${EPIC_FILE_MAX} bytes`)
+  const { ref } = reading
+  if (ref !== null) {
+    const tree = refTree(ref, ref.ticketsRel, [epic], git)
+    const files = (await tree.files(epic)).map((file) => file.slice(epic.length + 1))
+    const wanted = files.filter((file) => file === 'spec.md' || ISSUE.test(file))
+    const [texts, changed] = await Promise.all([tree.texts(wanted.map((file) => `${epic}/${file}`), EPIC_FILE_MAX), tree.changedAt(`${epic}/issues/*.md`)])
+    if (files.includes('spec.md') && !texts.has(`${epic}/spec.md`)) throw tooLarge()
+    const tickets = wanted
+      .filter((file) => ISSUE.test(file) && texts.has(`${epic}/${file}`))
+      .map((file) => {
+        const at = changed.get(`${epic}/${file}`)
+        return { name: file.slice('issues/'.length), text: texts.get(`${epic}/${file}`)!, committedAt: at === undefined ? null : new Date(at).toISOString() }
+      })
+    return { spec: texts.get(`${epic}/spec.md`) ?? null, tickets, files }
+  }
+  const epicDir = paths.join(reading.layout.ticketsRoot, epic)
+  const files = await epicFilesOnDisk(reading, epicDir)
+  const readSmall = async (file: string): Promise<{ text: string; mtime: string } | 'large' | null> => {
+    const real = await onDisk(reading, paths.join(epicDir, ...file.split('/')))
+    if (real === null) return null
+    const info = await stat(real)
+    if (info.size > EPIC_FILE_MAX) return 'large'
+    return { text: await readFile(real, 'utf8'), mtime: info.mtime.toISOString() }
+  }
+  const spec = files.includes('spec.md') ? await readSmall('spec.md') : null
+  if (spec === 'large') throw tooLarge()
+  const tickets: TicketFile[] = []
+  for (const file of files.filter((each) => ISSUE.test(each))) {
+    const read = await readSmall(file)
+    if (read !== null && read !== 'large') tickets.push({ name: file.slice('issues/'.length), text: read.text, mtime: read.mtime })
+  }
+  return { spec: spec?.text ?? null, tickets, files }
+}
+
+/** The names of the ADR folder of the mode, from the same source. */
+async function adrNames(reading: Reading, git: RefGitRunner | undefined): Promise<string[]> {
+  const folder = adrFolder(reading.places, paths)
+  const { ref } = reading
+  if (ref === null) return namesOnDisk(reading, folder)
+  const rel = repoPathOf(reading, folder)
+  if (rel === null) return []
+  return (await refTree(ref, '', [rel], git).files(rel)).filter((file) => !file.slice(rel.length + 1).includes('/')).map((file) => file.slice(rel.length + 1))
+}
+
+/** Which of the planned materials inside the boundary are files of the source; each other one is "not found". */
+async function found(reading: Reading, planned: readonly PlannedMaterial[], git: RefGitRunner | undefined): Promise<boolean[]> {
+  const { ref } = reading
+  if (ref === null) return Promise.all(planned.map(async (each) => each.inside && each.path !== null && (await onDisk(reading, each.path)) !== null))
+  const rels = planned.map((each) => (each.inside && each.path !== null ? repoPathOf(reading, each.path) : null))
+  const asked = [...new Set(rels.filter((rel): rel is string => rel !== null))]
+  const files = asked.length === 0 ? new Set<string>() : new Set(await refTree(ref, '', asked, git).files(''))
+  return rels.map((rel) => rel !== null && files.has(rel))
+}
+
+/** The path a material is shown by: relative to the Workflow folder, or to the Tickets root; else what named it. */
+function shownOf(places: MaterialPlaces, material: PlannedMaterial): string {
+  const { path } = material
+  if (path !== null && material.inside) {
+    if (liesIn(places.workflowFolder, path, paths)) return slashed(places.workflowFolder, path)
+    if (liesIn(places.ticketsRoot, path, paths)) return slashed(places.ticketsRoot, path)
+  }
+  return material.refs[0] ?? ''
+}
+
+/** The overview of the Epic, the text of its spec and its materials (src/shared/ipc/epic.ts, `epic.read`). */
+export async function readEpic(root: string, epic: string, deps: EpicDeps): Promise<EpicRead> {
+  const model = await deps.model(root)
+  if (model === null) throw new Error('the workflow of the Project is not read yet')
+  if (model.error) throw new Error(model.error.message)
+  const facts = model.epics.find((each) => each.epic === epic)
+  if (facts === undefined) throw new Error(`${epic} is not an Epic of the Project`)
+  // The commit the model was read from, so the texts and the facts agree; the newest main when the model has none.
+  const sha = model.source?.ref != null && model.source.sha !== null ? model.source.sha : null
+  const reading = await readingOf(root, deps, sha)
+  const files = await epicFilesOf(reading, epic, deps.git)
+
+  const epicDir = paths.join(reading.places.ticketsRoot, epic)
+  const sources: MaterialSource[] = [
+    ...(files.spec === null ? [] : [{ path: paths.join(epicDir, 'spec.md'), text: files.spec }]),
+    ...files.tickets.map((each) => ({ path: paths.join(epicDir, 'issues', each.name), text: each.text })),
+  ]
+  const planned = planMaterials({ places: reading.places, epic, sources, adrFiles: await adrNames(reading, deps.git), epicFiles: files.files, paths })
+  const present = await found(reading, planned, deps.git)
+  const materials: EpicMaterial[] = planned.map((each, index) => ({
+    kind: each.kind,
+    path: each.path,
+    shown: shownOf(reading.places, each),
+    refs: each.refs,
+    from: each.from,
+    found: present[index]!,
+  }))
+
+  const source: OverviewSource = reading.layout.mode === 'silent' ? { mode: 'silent' } : { mode: 'full', sha: reading.ref?.sha ?? null }
+  const tickets: OverviewTicketFacts[] = model.tickets.filter((each) => each.epic === epic)
+  const overview = epicOverview({ source, epic: facts, tickets, spec: files.spec, ticketFiles: files.tickets })
+  return { overview, spec: files.spec, materials }
+}
+
+const BINARY = /\.(?:png|jpe?g|gif|webp|avif|bmp|ico|pdf|zip|gz)$/iu
+
+/** The text of one material (`epic.material`): inside the boundary, from the source of the mode, at most 1 MB. */
+export async function readMaterial(root: string, path: string, deps: EpicDeps): Promise<{ path: string; text: string }> {
+  const model = await deps.model(root)
+  const sha = model?.source?.ref != null && model.source.sha !== null ? model.source.sha : null
+  const reading = await readingOf(root, deps, sha)
+  const outside = (): Error => new Error(`${path} is outside the Tickets root and the Workflow folder`)
+  if (!paths.isAbsolute(path) || !insideBoundary(reading.places, paths.resolve(path), paths)) throw outside()
+  if (BINARY.test(path)) throw new Error(`${path} is not a text file`)
+  const { ref } = reading
+  if (ref !== null) {
+    const rel = repoPathOf(reading, paths.resolve(path))
+    if (rel === null) throw outside()
+    const text = (await refTree(ref, '', [rel], deps.git).texts([rel], EPIC_FILE_MAX)).get(rel)
+    if (text === undefined) throw new Error(`${path} is no file of the main branch, or is larger than ${EPIC_FILE_MAX} bytes`)
+    if (looksBinary(text)) throw new Error(`${path} is not a text file`)
+    return { path: paths.resolve(path), text }
+  }
+  if (reading.allowed.length === 0) throw outside()
+  const real = await resolveProjectFile(reading.allowed[0]!, path, reading.allowed)
+  const info = await stat(real)
+  if (!info.isFile()) throw new Error(`${path} is not a file`)
+  if (info.size > EPIC_FILE_MAX) throw new Error(`${path} is larger than ${EPIC_FILE_MAX} bytes`)
+  const text = await readFile(real, 'utf8')
+  if (looksBinary(text)) throw new Error(`${path} is not a text file`)
+  return { path: real, text }
+}
+
+/** How far into a file a NUL byte is looked for, as git's own binary check does. */
+const BINARY_PROBE = 8000
+
+/**
+ * A file with a NUL byte near its start is binary whatever its extension (`.heic`, `.mp4`, `.docx`; review of PR
+ * #2811): text files hold none. UTF-8 decoding keeps a NUL as U+0000.
+ */
+function looksBinary(text: string): boolean {
+  return text.slice(0, BINARY_PROBE).includes('\0')
+}
+
+// ── the watch of an open overview ────────────────────────────────────────────
+
+/** The quiet time before a change is reported: a save is often several events. */
+export const EPIC_CHANGE_DELAY_MS = 200
+
+export interface EpicSubscriber {
+  readonly id: ClientId
+  send(change: { projectId: string; epic: string }): void
+}
+
+/** What a watch of one folder is to EpicWatches: LinkSafeWatch, a stand-in in tests. */
+export interface FolderWatch {
+  start(): Promise<unknown>
+  close(): Promise<void>
+}
+
+/** Makes the watch of one folder; LinkSafeWatch by default. */
+export type FolderWatchMaker = (options: LinkSafeWatchOptions) => FolderWatch
+
+const linkSafeWatch: FolderWatchMaker = (options) => new LinkSafeWatch(options)
+
+interface OpenWatch {
+  stops: (() => void | Promise<void>)[]
+  timer: ReturnType<typeof setTimeout> | null
+  closed: boolean
+}
+
+/**
+ * The watches of open overviews, one per window, Project and Epic. In Full mode with the commit of main read, a move
+ * of the main branch is the change (the workflow watcher fetches and reports it, main-ref.ts); otherwise the Epic's
+ * folder on disk is watched whole, and the folder of each material found outside it for that file — the watch reads
+ * every link before anything follows it (link-safe-watch.ts). When the spec or a Ticket changes, what is watched is
+ * worked out again: a new link may name a new material.
+ */
+export class EpicWatches {
+  private readonly open = new Map<string, OpenWatch>()
+  /**
+   * The calls of one window, Project and Epic run one after another (review of PR #2811): a second `epic.watch`, an
+   * `epic.unwatch` or a window gone while a start still runs waits for it, so no watch of a start is left unowned.
+   */
+  private readonly queues = new Map<string, Promise<void>>()
+
+  constructor(
+    private readonly deps: EpicDeps,
+    private readonly delayMs: number = EPIC_CHANGE_DELAY_MS,
+    private readonly makeWatch: FolderWatchMaker = linkSafeWatch,
+  ) {}
+
+  private static key(id: ClientId, projectId: string, epic: string): string {
+    return `${String(id)}\0${projectId}\0${epic}`
+  }
+
+  /** Runs `job` after the calls of `key` before it, whether they worked or not. */
+  private enqueue<T>(key: string, job: () => Promise<T>): Promise<T> {
+    const before = this.queues.get(key) ?? Promise.resolve()
+    const run = before.then(job)
+    const settled = run.then(
+      () => undefined,
+      () => undefined,
+    )
+    this.queues.set(key, settled)
+    void settled.then(() => {
+      if (this.queues.get(key) === settled) this.queues.delete(key)
+    })
+    return run
+  }
+
+  /** Starts sending `subscriber` the changes of the overview of `epic`; true once it is watched (again). */
+  watch(root: string, projectId: string, epic: string, subscriber: EpicSubscriber): Promise<boolean> {
+    const key = EpicWatches.key(subscriber.id, projectId, epic)
+    return this.enqueue(key, async () => {
+      await this.stop(key)
+      const entry: OpenWatch = { stops: [], timer: null, closed: false }
+      this.open.set(key, entry)
+      try {
+        return await this.start(entry, root, projectId, epic, subscriber)
+      } catch (error) {
+        if (this.open.get(key) === entry) await this.stop(key)
+        throw error
+      }
+    })
+  }
+
+  /**
+   * Keeps the close of a watch just opened with the entry; closes it at once when the entry was closed meanwhile.
+   * False then: the start goes no further.
+   */
+  private static async adopt(entry: OpenWatch, close: () => void | Promise<void>): Promise<boolean> {
+    if (!entry.closed) {
+      entry.stops.push(close)
+      return true
+    }
+    await close()
+    return false
+  }
+
+  private async start(entry: OpenWatch, root: string, projectId: string, epic: string, subscriber: EpicSubscriber): Promise<boolean> {
+    const report = (): void => {
+      if (entry.closed) return
+      if (entry.timer !== null) clearTimeout(entry.timer)
+      entry.timer = setTimeout(() => {
+        entry.timer = null
+        if (!entry.closed) subscriber.send({ projectId, epic })
+      }, this.delayMs)
+    }
+    const reading = await readingOf(root, this.deps)
+    if (entry.closed) return false
+    if (reading.ref !== null) {
+      const resolved = nativePath.resolve(root)
+      entry.stops.push(onMainRefMoved((moved) => (nativePath.resolve(moved) === resolved ? report() : undefined)))
+      return true
+    }
+    const epicDir = paths.join(reading.places.ticketsRoot, epic)
+    const outer: (() => Promise<void>)[] = []
+    // One rebuild at a time, and the new watches start before the old ones close: a change made meanwhile is seen.
+    let rebuilding: Promise<void> = Promise.resolve()
+    // Kept before any watch opens: a close of the entry waits for a rebuild that runs and closes what it opened.
+    entry.stops.push(async () => {
+      await rebuilding
+      for (const stop of outer.splice(0)) await stop()
+    })
+    const watchOutside = (): Promise<void> =>
+      (rebuilding = rebuilding.then(async () => {
+        const read = await readEpic(root, epic, this.deps).catch(() => null)
+        if (read === null || entry.closed) return
+        const byFolder = new Map<string, Set<string>>()
+        for (const material of read.materials) {
+          if (!material.found || material.path === null || liesIn(epicDir, material.path, paths)) continue
+          const folder = paths.dirname(material.path)
+          byFolder.set(folder, (byFolder.get(folder) ?? new Set()).add(material.path))
+        }
+        const next: (() => Promise<void>)[] = []
+        for (const [folder, files] of byFolder) next.push(await this.watchFolder(folder, reading.allowed, (path) => files.has(path), report))
+        const old = outer.splice(0, outer.length, ...next)
+        for (const stop of entry.closed ? [...old, ...outer.splice(0)] : old) await stop()
+      }).catch((error: unknown) => console.warn(`[epic] watching the materials of ${epic} failed`, error)))
+    const own = (path: string): boolean => {
+      const rel = slashed(epicDir, path)
+      return rel === 'spec.md' || ISSUE.test(rel)
+    }
+    const folder = await this.watchFolder(epicDir, reading.allowed, () => true, (path) => {
+      report()
+      if (own(path)) void watchOutside()
+    })
+    if (!(await EpicWatches.adopt(entry, folder))) return false
+    await watchOutside()
+    return !entry.closed
+  }
+
+  private async watchFolder(folder: string, allowed: readonly string[], wanted: (path: string) => boolean, onChange: (path: string) => void): Promise<() => Promise<void>> {
+    const watch = this.makeWatch({
+      root: folder,
+      allowed,
+      paths,
+      enter: (path) => path === folder,
+      wanted,
+      onChange,
+      onError: (error) => console.warn(`[epic] watching ${folder} failed`, error),
+    })
+    try {
+      await watch.start()
+    } catch (error) {
+      await watch.close()
+      throw error
+    }
+    return () => watch.close()
+  }
+
+  /** Closes the entry of `key` and every watch it holds; false when there was none. Runs in the queue of `key`. */
+  private async stop(key: string): Promise<boolean> {
+    const entry = this.open.get(key)
+    if (entry === undefined) return false
+    this.open.delete(key)
+    entry.closed = true
+    if (entry.timer !== null) clearTimeout(entry.timer)
+    for (const stop of entry.stops.splice(0)) await stop()
+    return true
+  }
+
+  /** Stops the watch of `epic` for the subscriber, after a start of it that still runs; false when there was none. */
+  unwatch(projectId: string, epic: string, id: ClientId): Promise<boolean> {
+    const key = EpicWatches.key(id, projectId, epic)
+    return this.enqueue(key, () => this.stop(key))
+  }
+
+  /** Stops the watches whose key passes `which`, open or still starting. */
+  private async stopAll(which: (key: string) => boolean): Promise<void> {
+    const keys = new Set([...this.open.keys(), ...this.queues.keys()].filter(which))
+    await Promise.all([...keys].map((key) => this.enqueue(key, () => this.stop(key))))
+  }
+
+  /** Stops every watch of a subscriber, e.g. when its window is gone, those still starting too. */
+  drop(id: ClientId): Promise<void> {
+    const prefix = `${String(id)}\0`
+    return this.stopAll((key) => key.startsWith(prefix))
+  }
+
+  closeAll(): Promise<void> {
+    return this.stopAll(() => true)
+  }
+}
+
+/** The handlers over the given deps and watches; the app's below. */
+export function epicHandlers(deps: EpicDeps, watches: EpicWatches = new EpicWatches(deps)): HandlerModule {
+  const holders = new ClientHolders((id) => void watches.drop(id))
+  const rootOf = (projectId: string): string => projectStore().get(projectId).path
+  return [
+    defineHandler(epicRead, ({ projectId, epic }) => readEpic(rootOf(projectId), epic, deps)),
+    defineHandler(epicMaterial, ({ projectId, path }) => readMaterial(rootOf(projectId), path, deps)),
+    defineHandler(epicWatch, async ({ projectId, epic }, { event }) => {
+      const client = clientOf(event)
+      if (client === undefined || !holders.hold(client)) throw new Error('epic.watch: the call came from no live client')
+      const subscriber: EpicSubscriber = {
+        id: client.id,
+        send: (change) => {
+          if (!client.isDestroyed()) emit(client, epicChanged, change)
+        },
+      }
+      return { watching: await watches.watch(rootOf(projectId), projectId, epic, subscriber) }
+    }),
+    defineHandler(epicUnwatch, async ({ projectId, epic }, { event }) => {
+      const client = clientOf(event)
+      return { closed: client === undefined ? false : await watches.unwatch(projectId, epic, client.id) }
+    }),
+  ]
+}
+
+/** The app's: the layouts' cache and the workflow hub's model, imported when first asked. */
+const appDeps: EpicDeps = {
+  layout: (root) => projectLayouts().get(root),
+  model: async (root) => (await import('./workflow')).workflowHub.model(root),
+}
+
+export default epicHandlers(appDeps) satisfies HandlerModule

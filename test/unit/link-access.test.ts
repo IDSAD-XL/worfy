@@ -302,6 +302,12 @@ describe('the read-or-write mark of `project` channels', () => {
     'docs.open',
     'docs.read',
     'ecoMode.read',
+    // The Epic overview (worfy-epic-overview ticket 04): the spec, the Tickets and the materials are read, as tickets.read;
+    // the watch of an open overview only reports changes.
+    'epic.material',
+    'epic.read',
+    'epic.unwatch',
+    'epic.watch',
     // The summary of an Epic's returns (worfy-ticket-path ticket 06): paths read with gh and git, nothing written.
     'epicReturns.read',
     // The switch "Code stories for PRs" reads the Profile through bin/profile-set --read (worfy-code-stories ticket 03), as ecoMode.read.

@@ -265,6 +265,20 @@ export interface RepoTree {
   addedAt(pattern: string): Promise<Map<string, number>>
 }
 
+/** A RepoTree that also lists files and tells when each was last changed: what the Epic overview reads (src/main/ipc/epic.ts). */
+export interface CommitTree extends RepoTree {
+  /**
+   * The regular files under folder `dir` (any depth), paths relative to `base`, sorted; a link (120000) or a submodule
+   * is no file here. '' lists every file of the scope.
+   */
+  files(dir: string): Promise<string[]>
+  /**
+   * As addedAt, the time of the last commit of the first-parent line of the commit (main's own commits and merges)
+   * that changed each file.
+   */
+  changedAt(pattern: string): Promise<Map<string, number>>
+}
+
 /** Runs `git cat-file --batch` in `cwd` with `input` on stdin; answers its stdout. Tests replace it. */
 export type CatFileRunner = (cwd: string, input: string) => Promise<Buffer>
 
@@ -328,7 +342,7 @@ interface TreeEntry {
  * level), limited to the folders and files of `scope` (relative to `base`; '' for all of it). The listing is one
  * `git ls-tree -r -z`, taken at the first ask; each `texts` is one `git cat-file --batch`.
  */
-export function refTree(source: Pick<MainRef, 'top' | 'sha' | 'committedAt'>, base: string, scope: readonly string[] = [''], git: RefGitRunner = runGit, cat: CatFileRunner = catFile): RepoTree {
+export function refTree(source: Pick<MainRef, 'top' | 'sha' | 'committedAt'>, base: string, scope: readonly string[] = [''], git: RefGitRunner = runGit, cat: CatFileRunner = catFile): CommitTree {
   const prefix = base === '' ? '' : `${base}/`
   let listing: Promise<Map<string, TreeEntry>> | null = null
   const list = (): Promise<Map<string, TreeEntry>> => {
@@ -379,19 +393,32 @@ export function refTree(source: Pick<MainRef, 'top' | 'sha' | 'committedAt'>, ba
       })
       return result
     },
-    async addedAt(pattern) {
-      // A glob pathspec: the base itself is a name, so its glob characters are escaped.
-      const glob = `:(glob)${prefix.replace(/[*?[\]\\]/gu, '\\$&')}${pattern}`
-      const out = await git(source.top, ['-c', 'core.quotePath=false', 'log', '--diff-filter=A', '--no-renames', '--format=@%ct', '--name-only', source.sha, '--', glob]).catch(() => '')
-      const result = new Map<string, number>()
-      let at: number | null = null
-      for (const line of out.split(/\r?\n/u)) {
-        if (line.startsWith('@')) at = Number(line.slice(1)) * 1000
-        // The newest addition comes first: a file added, removed and added again keeps the last time.
-        else if (line !== '' && line.startsWith(prefix) && at !== null && Number.isFinite(at) && !result.has(line.slice(prefix.length))) result.set(line.slice(prefix.length), at)
-      }
-      return result
+    addedAt: (pattern) => logTimes(['--diff-filter=A'], pattern),
+    async files(dir) {
+      const entries = await list()
+      const from = dir === '' ? '' : `${dir.replace(/\/+$/u, '')}/`
+      return [...entries]
+        .filter(([path, entry]) => path.startsWith(from) && entry.type === 'blob' && entry.mode !== '120000')
+        .map(([path]) => path)
+        .sort()
     },
+    // Along the first parents only: a merged Ticket is dated by the commit that brought it to main, not by its branch.
+    changedAt: (pattern) => logTimes(['--first-parent'], pattern),
+  }
+
+  /** The time of the newest commit of `git log <filter>` that names each file matching `pattern`, by path. */
+  async function logTimes(filter: readonly string[], pattern: string): Promise<Map<string, number>> {
+    // A glob pathspec: the base itself is a name, so its glob characters are escaped.
+    const glob = `:(glob)${prefix.replace(/[*?[\]\\]/gu, '\\$&')}${pattern}`
+    const out = await git(source.top, ['-c', 'core.quotePath=false', 'log', ...filter, '--no-renames', '--format=@%ct', '--name-only', source.sha, '--', glob]).catch(() => '')
+    const result = new Map<string, number>()
+    let at: number | null = null
+    for (const line of out.split(/\r?\n/u)) {
+      if (line.startsWith('@')) at = Number(line.slice(1)) * 1000
+      // The newest commit comes first: a file added, removed and added again keeps the last time.
+      else if (line !== '' && line.startsWith(prefix) && at !== null && Number.isFinite(at) && !result.has(line.slice(prefix.length))) result.set(line.slice(prefix.length), at)
+    }
+    return result
   }
 }
 
