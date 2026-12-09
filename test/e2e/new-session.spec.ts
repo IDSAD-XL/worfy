@@ -295,7 +295,7 @@ test('New session, New Orchestrator Session, the history and Resume', async () =
     await expect(finishedNode.getByTestId('session-node-answer')).toHaveText('Hello from the fake agent')
     await expect(finishedNode).toHaveAttribute('data-session-id', FINISHED)
     await expect(finishedNode).toHaveAttribute('data-cwd', projectPath)
-    expect((await nodes(window)).find((node) => node.id === `session:${FINISHED}`)?.data).toEqual({ origin: 'worfy', vendor: 'claude', sessionId: FINISHED })
+    expect((await nodes(window)).find((node) => node.id === `session:${FINISHED}`)?.data).toEqual({ origin: 'worfy', vendor: 'claude', account: 'claude-first', sessionId: FINISHED })
 
     // Resume of a Session started in a worktree: it goes on in that worktree.
     await window.getByTestId('sidebar-history').click()
