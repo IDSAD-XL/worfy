@@ -1,7 +1,8 @@
 # 04: Settings → Vendors — список аккаунтов, Terminal входа, «Copy settings»; Add account скрыт
 
 Type: task
-Status: claimed 2026-12-08T23:35Z
+Status: done 2026-12-09T03:01Z
+PR: #2814
 Branch: worfy-accounts/04
 Blocked by: 03
 Source: [spec.md](../spec.md), «Ticket-ы», 3b; «Решения владельца», 13, 19, 20; «Решения советника без владельца», 7, 8,
@@ -61,10 +62,14 @@ Source: [spec.md](../spec.md), «Ticket-ы», 3b; «Решения владел�
 - [ ] Contract test «Copy settings»: копирует названное, MCP-серверы и историю не трогает; папка Codex с
       `mcp_oauth_credentials_store = "file"`.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/vendor-account-folders.test.ts test/contract/vendors-accounts-ipc.test.ts` exit 0 · mac - · 26649ed29d43f532c5fe6de77b1c4a018ab08ed3
+  - evidence: review pass · PR #2814 · - - · dff84bb91600a10bbd5b8a743bb4bbf23532e336
 - [ ] e2e test: Settings → Vendors, Terminal входа, подтверждение email и организации (fake `accountInfo()`).
+  - evidence: review pass · PR #2814 · - - · dff84bb91600a10bbd5b8a743bb4bbf23532e336
 - [ ] Кнопки Add account в интерфейсе нет до Ticket-а 08.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/settings-vendor-accounts.test.tsx test/unit/settings-vendors.test.tsx` exit 0 · mac - · 26649ed29d43f532c5fe6de77b1c4a018ab08ed3
+  - evidence: review pass · PR #2814 · - - · dff84bb91600a10bbd5b8a743bb4bbf23532e336
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0; `ci-ok` зелёный на head PR.
+  - evidence: ci-check pass · https://github.com/IDSAD-XL/worfy/actions/runs/48210106334/job/148006556342 · ci - · dff84bb91600a10bbd5b8a743bb4bbf23532e336
 
 ## Итог
 

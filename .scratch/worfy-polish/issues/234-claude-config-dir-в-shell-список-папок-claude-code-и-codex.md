@@ -1,7 +1,8 @@
 # 234 — worfy не видит Session-ы, когда `CLAUDE_CONFIG_DIR` задан в shell: один модуль отдаёт список папок Claude Code и Codex
 
 Type: bug
-Status: claimed 2026-12-08T21:36Z
+Status: done 2026-12-09T03:01Z
+PR: #2809
 Branch: worfy-polish/234
 Blocked by: —
 Source: [заметка для Orchestrator-а](../../../docs/product/project-accounts/для-orchestrator-а-claude-config-dir.md)
@@ -106,14 +107,19 @@ Source: [заметка для Orchestrator-а](../../../docs/product/project-ac
 - [ ] Contract test с fixture-папкой в `CLAUDE_CONFIG_DIR` env агента воспроизводит пункты 1–3 «Что происходит»: красный
       до правки, зелёный после.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/claude-config-dir.test.ts` exit 0 (exit 1 with 4 red before the fix) · mac - · 9b5b7a5f53ccf655676a3826884be02d9b776d10
+  - evidence: review pass · PR #2809 · - - · 19df915becc7d5827a3b956c468a24732a8faa07
 - [ ] Один модуль отдаёт список папок Claude Code и Codex; `grep -rn 'claudeHome(' src/main` оставляет только места с
       причиной в «Итог».
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/vendor-homes.test.ts test/unit/vendor-homes-readers.test.ts` exit 0 · mac - · 9b5b7a5f53ccf655676a3826884be02d9b776d10
+  - evidence: review pass · PR #2809 · - - · 19df915becc7d5827a3b956c468a24732a8faa07
 - [ ] Contract test: Canvas, поиск и правило Resume видят Session и живой процесс из папки `CLAUDE_CONFIG_DIR`.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/claude-config-dir.test.ts` exit 0 · mac - · 9b5b7a5f53ccf655676a3826884be02d9b776d10
+  - evidence: review pass · PR #2809 · - - · 19df915becc7d5827a3b956c468a24732a8faa07
 - [ ] Новый ADR «папки Claude Code и Codex на Machine — список из одного модуля» влит; ADR-0002, 0031, 0035 и 0092 не
       правлены.
+  - evidence: review pass · PR #2809 · - - · 19df915becc7d5827a3b956c468a24732a8faa07
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0; `ci-ok` зелёный на head PR.
+  - evidence: ci-check pass · https://github.com/IDSAD-XL/worfy/actions/runs/48197232922/job/147989752240 · ci - · 19df915becc7d5827a3b956c468a24732a8faa07
 
 ## Итог
 

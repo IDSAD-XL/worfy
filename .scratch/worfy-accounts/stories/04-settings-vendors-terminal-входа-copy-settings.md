@@ -342,3 +342,14 @@ Code: `src/renderer/settings/VendorsSection.tsx:642-652` · key lines: 646, 647,
    - Ответ: status line, ключи MCP, ключи входа и токены и переменные папки из `env`; `forceLoginOrgUUID` заставил бы
      новую папку входить в организацию первого аккаунта.
    - Строки: `src/main/vendors/account-folders.ts:70`, `src/main/vendors/account-folders.ts:110`
+
+## 14. Что нашёл review и что осталось
+
+> VERIFIED
+>
+> CI fix of PR #2814 (worfy-accounts 04), delta b00651717..dff84bb91, checked by the orchestrator.
+> CI on b00651717 was red on test/contract/vendor-sdk-imports.test.ts: `claudeAccountInfo` loaded the Agent SDK from src/main/vendors/account-sign-in.ts, outside the Claude driver. The fix moves `claudeAccountInfo` and `ClaudeAccountInfo` unchanged into src/main/vendors/claude/account-folder.ts; account-sign-in.ts imports them. Code is moved, not changed; the rule test is untouched. The round-2 verdict stands.
+> Implementer checks: vendor-sdk-imports, vendors-accounts-ipc, vendors-ipc, vendor-account-model, first-run-checks, settings-vendor-accounts 190/190 exit 0; pnpm typecheck 0; pnpm lint 0; story-check 0.
+>
+> Review depth: medium — ticket 04
+> Review tokens: not measured
