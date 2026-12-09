@@ -49,8 +49,10 @@ Contract test-ы сигнала: сообщение с правками вне `
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/epic-save.test.ts test/contract/product-save-signal.test.ts` exit 0 · mac - · 3408f3e68652d21b08dbe2849ab0c24ec8053058
 - [ ] Contract test: файл, изменённый в main после версии правки, назван отдельно; правка в папке данных сохранена.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/epic-save.test.ts test/contract/product-save-signal.test.ts` exit 0 · mac - · 3408f3e68652d21b08dbe2849ab0c24ec8053058
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/epic-save.test.ts test/contract/product-save-signal.test.ts` exit 0 · mac - · d4aa51f72f692e70463cbb9cbd4ac82164925765
 - [ ] Contract test: когда main несёт текст правки, правка уходит из папки данных.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/epic-save.test.ts` exit 0 · mac - · 3408f3e68652d21b08dbe2849ab0c24ec8053058
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/epic-save.test.ts` exit 0 (merged only after the edit version) · mac - · d4aa51f72f692e70463cbb9cbd4ac82164925765
 - [ ] Contract test: без правок сообщения нет; `test/contract/product-save-signal.test.ts` зелёный без правок ожиданий.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/epic-save.test.ts test/contract/product-save-signal.test.ts` exit 0 · mac - · 3408f3e68652d21b08dbe2849ab0c24ec8053058
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0; `ci-ok` зелёный на head PR.
@@ -73,13 +75,16 @@ Contract test-ы сигнала: сообщение с правками вне `
 - **Конфликт** — правка, чей файл main изменил после её версии (или удалил), названа отдельным списком «do not save»
   без текста и остаётся в папке данных; чтение по-прежнему показывает обе версии.
 - **После merge** — правка, текст которой main несёт сейчас или нёс раньше (docs PR влит, потом main изменил файл
-  снова: история main по `git log --raw`, как у «older than main» `product_save`), уходит из папки данных при «Save» и
-  попадает в ответ `dropped`; это не конфликт. Пометка «not in main yet» гасла и раньше, при чтении.
+  снова: история файла на main по `git log --raw`, от старых изменений к новым, только после изменения, которое дало
+  версию правки), уходит из папки данных при «Save» и попадает в ответ `dropped`; это не конфликт. Текст, который main
+  имел только до версии правки (правка возвращает раздел к старому тексту), влитым не считается: такая правка остаётся
+  и, если main ушёл, названа конфликтом (review PR #2836). Пометка «not in main yet» гасла и раньше, при чтении.
 - **Без отправки** — нет правок к сохранению (или только конфликты): ответ `nothing`, сообщения нет; те же правки второй
   раз — `already`; Autopilot ведёт Orchestrator-а — `autopilot`; Silent mode — `silent` (там «Done» и есть запись).
 
-Test-ы: `test/contract/epic-save.test.ts` (7, канал над настоящим git и fake Orchestrator-ом), в
+Test-ы: `test/contract/epic-save.test.ts` (8, канал над настоящим git и fake Orchestrator-ом), в
 `test/contract/product-save-signal.test.ts` — 6 новых (сообщение, SHA-256, конфликт, нет правок, повтор и Autopilot,
 `product_save` не изменился), прежние ожидания не тронуты; `test/unit/link-access.test.ts` — `epic.save` среди вызовов
 `write`. Mutant-ы — красные: без проверки истории main, blob всегда SHA-1, конфликт среди правок к сохранению, забор
-всегда из трёх кавычек, без удаления правки из папки данных.
+всегда из трёх кавычек, без удаления правки из папки данных; после review PR #2836 — поиск по всей истории main вместо
+истории после версии правки, начало после изменения, которое увело файл с версии правки.

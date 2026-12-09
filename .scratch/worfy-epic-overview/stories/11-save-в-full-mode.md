@@ -13,7 +13,7 @@ Kind: pr · Epic: worfy-epic-overview · Ticket: 11 · PR: - · Language: ru
 
 ## 2. Сбор правок против самого нового main
 
-Code: `src/main/ipc/epic-edit.ts:156-178` · key lines: 164, 167, 169, 173, 174
+Code: `src/main/ipc/epic-edit.ts:156-186` · key lines: 164, 171, 173, 175, 177, 181
 
 ```ts
 async function toSave(reading: Reading & { ref: MainRef }, dataDir: string, git: RefGitRunner | undefined): Promise<{ save: OverviewSave; dropped: string[] }> {
@@ -26,8 +26,16 @@ async function toSave(reading: Reading & { ref: MainRef }, dataDir: string, git:
   )
   const moved = new Set(state.edits.filter((edit) => mains.get(edit.repoPath)?.text !== edit.text && mains.get(edit.repoPath)?.blob !== edit.base))
   const run = (args: readonly string[]): Promise<string> => (git ?? runGit)(ref.top, [...args])
-  const past = moved.size === 0 ? new Map<string, Set<string>>() : await pastHashes(run, ref.top, ref, [...new Set([...moved].map((edit) => edit.repoPath))])
-  const carried = (edit: StoredEdit): boolean => mains.get(edit.repoPath)?.text === edit.text || (moved.has(edit) && past.get(edit.repoPath)?.has(blobId(edit.text, edit.base)) === true)
+  const history = moved.size === 0 ? new Map<string, MainChange[]>() : await mainChanges(run, ref.top, ref, [...new Set([...moved].map((edit) => edit.repoPath))])
+  // Only main's versions after the one the edit was made on: a text main had before it (an edit back to an older text)
+  // was never carried, and dropping it would lose the edit (review of PR #2836).
+  const hadSince = (edit: StoredEdit): boolean => {
+    const changes = history.get(edit.repoPath) ?? []
+    const since = changes.findIndex((change) => change.after === edit.base)
+    const blob = blobId(edit.text, edit.base)
+    return since !== -1 && changes.slice(since + 1).some((change) => change.after === blob)
+  }
+  const carried = (edit: StoredEdit): boolean => mains.get(edit.repoPath)?.text === edit.text || (moved.has(edit) && hadSince(edit))
   const open = state.edits.filter((edit) => !carried(edit))
   if (open.length < state.edits.length) writeEpicEdits(dataDir, { edits: open, kept: state.kept })
   return {
@@ -43,20 +51,23 @@ async function toSave(reading: Reading & { ref: MainRef }, dataDir: string, git:
 
 - Что делает: читает все правки Project-а из той же папки данных, что Ticket 10, и сравнивает каждую с main. Правка,
   чей текст main несёт, уходит из папки данных — и та, что main несёт сейчас, и та, что main нёс раньше и потом изменил
-  снова (её blob есть в истории main — `pastHashes`, та же проверка «older than main», что у `product_save`). Остальные
-  делятся на правки к сохранению (main ещё на их версии) и конфликты (main изменил или удалил файл после версии правки).
+  снова. Для второго случая история файла на main (`mainChanges`, первые родители, от старых к новым) просматривается
+  только после изменения, которое дало версию правки (`base`): текст, который main имел до этой версии, не считается
+  влитым (review PR #2836). Остальные правки делятся на правки к сохранению (main ещё на их версии) и конфликты (main
+  изменил или удалил файл после версии правки).
 - Почему здесь: Ticket называет `src/main/ipc/epic-edit.ts` как место списка правок папки данных; бриф велит не заводить
   второго хранилища правок. Проверка по истории main — решение реализации, в Ticket-е не записано: без неё влитая правка
-  после следующего изменения файла в main выглядела бы конфликтом.
+  после следующего изменения файла в main выглядела бы конфликтом. Граница «после `base`» — из review PR #2836.
 - Без него: «Save» нечего было бы отдавать, а влитая правка висела бы в папке данных и после нового изменения файла в
-  main снова всплыла бы как «not in main yet» с двумя версиями.
+  main снова всплыла бы как «not in main yet» с двумя версиями. Без границы правка, которая возвращает раздел к старому
+  тексту main, была бы молча удалена из папки данных и никуда не отправлена.
 - Требование: [Что строить, п. 1, 3 и 4](../issues/11-save-в-full-mode.md#что-строить)
 - Риски и пробелы test-ов: чтение (`epic.read`) правки не удаляет — до первого «Save», правки или «Undo» этого файла
   запись лежит в папке данных; файл main больше 1 MB `mainFiles` не отдаёт, и правка такого файла считается конфликтом.
 
 ## 3. Сообщение Orchestrator-у — тексты, версия main и проверка blob-а
 
-Code: `src/main/product/save-signal.ts:367-398` · key lines: 373, 377, 383, 389, 390, 391, 394
+Code: `src/main/product/save-signal.ts:382-413` · key lines: 388, 392, 398, 404, 405, 406, 409
 
 ```ts
 export function overviewSaveMessage(save: OverviewSave): string {
@@ -107,7 +118,7 @@ export function overviewSaveMessage(save: OverviewSave): string {
 
 ## 4. Одна отправка на те же правки, без Autopilot-а
 
-Code: `src/main/product/save-signal.ts:420-438` · key lines: 424, 432, 433, 434
+Code: `src/main/product/save-signal.ts:435-453` · key lines: 439, 447, 448, 449
 
 ```ts
   saveOverview(projectId: string, save: OverviewSave): Promise<OverviewSaveOutcome> {
@@ -142,7 +153,7 @@ Code: `src/main/product/save-signal.ts:420-438` · key lines: 424, 432, 433, 434
 
 ## 5. Канал `epic.save`
 
-Code: `src/main/ipc/epic-edit.ts:281-290` · key lines: 283, 288, 289
+Code: `src/main/ipc/epic-edit.ts:289-298` · key lines: 291, 296, 297
 
 ```ts
     defineHandler(epicSave, async ({ projectId }): Promise<EpicSaveAnswer> => {
@@ -180,22 +191,23 @@ Code: `src/main/ipc/epic-edit.ts:281-290` · key lines: 283, 288, 289
   exit 1 (13 новых test-ов красные), после — exit 0.
 - Все test-ы затронутых модулей (`epic-edit`, `epic-read`, `epic-returns`, `epic-save`, `product-save-signal`,
   `epic-overview-view`, `epic-overview-work`, `epic-returns-action`, `link-access` unit и contract, `ipc`,
-  `mind-map-tools`, `node-sessions`, `reader-imports`) — exit 0, 303 test-а.
+  `mind-map-tools`, `node-sessions`, `reader-imports`) — exit 0, 304 test-а (после review PR #2836).
 - `pnpm typecheck` — exit 0; `pnpm lint` — exit 0.
 - Mutant-ы, все красные: без проверки истории main, blob всегда SHA-1, конфликт среди правок к сохранению, забор всегда
-  из трёх кавычек, без удаления правки из папки данных.
+  из трёх кавычек, без удаления правки из папки данных; после review — поиск по всей истории main вместо истории после `base`, начало с изменения, которое увело файл с `base`.
 
 ## Проверить себя
 
 1. Правку влили docs PR-ом, потом другой PR снова изменил этот файл в main. Почему «Save» не называет правку конфликтом?
-   - Ответ: blob её текста есть в истории main по этому пути — main её нёс; такая правка уходит из папки данных в
-     `dropped`.
-   - Строки: `src/main/ipc/epic-edit.ts:167`
+   - Ответ: blob её текста есть в истории main по этому пути после изменения, которое дало версию правки, — main её
+     нёс; такая правка уходит из папки данных в `dropped`. Тот же текст, бывший в main только до версии правки, не
+     считается: это правка назад, и она остаётся конфликтом.
+   - Строки: `src/main/ipc/epic-edit.ts:173`, `src/main/ipc/epic-edit.ts:175`
 2. Зачем в сообщении blob нового текста, если сам текст там есть?
    - Ответ: текст идёт через сообщение модели и может измениться по дороге; Orchestrator сверяет `git hash-object` с
      этим blob-ом и не commit-ит изменённый текст — иначе main нёс бы не текст правки, и она не ушла бы из папки данных.
-   - Строки: `src/main/product/save-signal.ts:377`, `src/main/product/save-signal.ts:391`
+   - Строки: `src/main/product/save-signal.ts:392`, `src/main/product/save-signal.ts:406`
 3. Почему отправка идёт после очереди правок Project-а, а не внутри неё?
    - Ответ: отправка может открыть Orchestrator-а и ждать; в очереди это задержало бы `epic.edit` и `epic.undo`. Папка
      данных читается и чистится в очереди, сообщение строится уже из собранного.
-   - Строки: `src/main/ipc/epic-edit.ts:283`, `src/main/ipc/epic-edit.ts:289`
+   - Строки: `src/main/ipc/epic-edit.ts:291`, `src/main/ipc/epic-edit.ts:297`
