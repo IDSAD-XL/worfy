@@ -60,6 +60,47 @@ Source: [spec.md](../spec.md), «Ticket-ы», 3b; «Решения владел�
 
 - [ ] Contract test «Copy settings»: копирует названное, MCP-серверы и историю не трогает; папка Codex с
       `mcp_oauth_credentials_store = "file"`.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/vendor-account-folders.test.ts test/contract/vendors-accounts-ipc.test.ts` exit 0 · mac - · 26649ed29d43f532c5fe6de77b1c4a018ab08ed3
 - [ ] e2e test: Settings → Vendors, Terminal входа, подтверждение email и организации (fake `accountInfo()`).
 - [ ] Кнопки Add account в интерфейсе нет до Ticket-а 08.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/settings-vendor-accounts.test.tsx test/unit/settings-vendors.test.tsx` exit 0 · mac - · 26649ed29d43f532c5fe6de77b1c4a018ab08ed3
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0; `ci-ok` зелёный на head PR.
+
+## Итог
+
+- **Settings → Vendors** (`src/renderer/settings/VendorsSection.tsx`): у Vendor-а с двумя аккаунтами и больше вместо
+  прежней строки — список: метка, подтверждённый вход «email · организация», состояние входа папки сейчас
+  («Signed in · план», «Not signed in», «Signed in as another account: …»), кнопки Sign in again, Rename и — кроме
+  первого аккаунта — Remove. С одним аккаунтом вид прежний (решение владельца 5). Если в папке есть вход, а
+  подтверждённого нет, в строке — «Work: email · организация» и Confirm.
+- **Add account** (`AddAccountFlow` в том же файле): метка → метка первого аккаунта (по умолчанию «Default», пока у
+  него метки нет) → «New folder» (`~/.claude-<метка>`, `~/.codex-<метка>`, путь показывает main) с галочкой
+  «Copy settings from "<метка первого>"», включённой по умолчанию, или «Use existing folder» → «Open the Terminal» →
+  «Check» → «Work: email · организация» → Confirm. Кнопки нет (решение советника 10): поток открывает только хук
+  `__worfyAddAccount`, который задаёт test; приложение его не задаёт.
+- **Папка нового аккаунта** — `src/main/vendors/account-folders.ts`. «Copy settings» один раз копирует у Claude Code
+  CLAUDE.md, `settings.json` без `statusLine`, ключей MCP (`mcpServers`, `enabledMcpjsonServers`,
+  `disabledMcpjsonServers`, `enableAllProjectMcpServers`) и ключей входа (`forceLoginMethod`, `forceLoginOrgUUID`,
+  `apiKeyHelper`, `awsAuthRefresh`, `awsCredentialExport`), skills, agents, commands, plugins; у Codex — AGENTS.md,
+  prompts, skills (`config.toml` с MCP-серверами не копируется). Новая папка Codex сразу получает `config.toml` с одной
+  строкой `mcp_oauth_credentials_store = "file"`. Папка, которая уже есть, при New folder — отказ; в подключённую папку
+  ничего не пишется. Аккаунт, который нельзя добавить (метка занята, нет метки первого), проверяется до создания папки
+  (`VendorAccountStore.check`), поэтому папка не остаётся.
+- **Rename и Remove** — `VendorAccountStore.rename` и `remove` (`src/main/vendors/accounts-store.ts`). Remove папку не
+  удаляет; первый аккаунт удалить нельзя. Если аккаунтом пользуются Project-ы, `vendors.removeAccount` без
+  `confirmed` их называет и ничего не удаляет. Поле аккаунта у Project-а заводит Ticket 05: до него зависимость
+  `projectsUsing` по умолчанию отвечает «никто».
+- **Terminal входа** — канал `vendors.openSignInTerminal` открывает Terminal Node на Canvas активного Project-а
+  (`src/renderer/settings/sign-in-terminal.ts`, по образцу `gh auth login` First run); main вписывает `claude` (Codex —
+  `codex login`), а shell получает `CLAUDE_CONFIG_DIR` или `CODEX_HOME` папки аккаунта (`OpenRequest.env` в
+  `src/main/terminal/pty.ts`, общий открыватель `terminalNodeOpener` в `src/main/ipc/terminal.ts`). У первого аккаунта
+  переменной нет.
+- **Кто вошёл в папку** — `src/main/vendors/account-sign-in.ts`: `accountInfo()` процесса Claude Code с
+  `CLAUDE_CONFIG_DIR` аккаунта, без сообщений (под `WORFY_AGENT=fake` отвечает fake агент), у Codex — `account/read`
+  app-server-а с `CODEX_HOME`. Ничего не хранится, пока человек не нажал Confirm (`vendors.confirmSignIn`).
+- Все новые каналы — `local` (ADR-0111, п. 8; ADR-0066): Linked machine не добавляет, не удаляет аккаунт и не входит в
+  него.
+- Feature page `docs/features/vendors.md` дополнен абзацем о Vendor account; перевод `docs/features/ru/vendors.md` не
+  правился (правило `docs/features/README.md`: PR с поведением правит только английскую страницу).
+- e2e `test/e2e/vendor-accounts.spec.ts` (Seam 4) написан для CI и локально не запускался: подставной `claude` первым в
+  PATH login shell-а spec-а, fake `accountInfo()` — скрипт `test/fixtures/agent-scripts/account-work.jsonl`.
