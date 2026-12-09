@@ -38,7 +38,9 @@ The approval policy judges each request in a fixed order and gives one outcome w
   on the Orchestrator's Session for at most 60 minutes, as described under [During a run](#during-a-run).
 - **hard deny**: refused in every mode, and no answer lifts it. The secrets and settings of the home folder
   (`~/.claude`, `~/.codex`, `~/.ssh`, `~/.gnupg`, `~/.config/gh`, `~/.gitconfig`, `~/.config/git`, `~/.npmrc`, the shell
-  rc files, `~/Library`) and `%APPDATA%` and worfy's data folder (except the run's own temporary folder), to write,
+  rc files, `~/Library`), the folders of the [Vendor accounts](vendors.md) and the Claude Code and Codex folders the
+  Session runs with (`CLAUDE_CONFIG_DIR`, `CODEX_HOME`), with the same `projects/*/memory` and `plans` open as in
+  `~/.claude`, and `%APPDATA%` and worfy's data folder (except the run's own temporary folder), to write,
   delete or read; writing into the Harness home, the folders of other live Sessions and other worktrees; programs that
   change the system or app settings (`sudo`, `launchctl`, `security`, `crontab`, `defaults write` and the like);
   `chmod` and `chown` outside the roots; a force push, a push that deletes, a push to the default branch or a branch of

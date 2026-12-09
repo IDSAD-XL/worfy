@@ -131,6 +131,13 @@ export type AccountSignInState = z.output<typeof accountSignInStateSchema>
 
 export const vendorsAccountSignIn = invokeChannel('vendors.accountSignIn', z.object(accountRef), accountSignInStateSchema, 'local')
 
+/**
+ * Fix of the Health check row «MCP sign-ins shared with other accounts» (worfy-accounts ticket 10, owner's decision 20):
+ * after a dialog that names the file, main writes `mcp_oauth_credentials_store = "file"` into the config.toml of the
+ * Codex account's folder (the first account's: CODEX_HOME or ~/.codex). `written: false` — the person said Cancel.
+ */
+export const vendorsCodexMcpFileStore = invokeChannel('vendors.codexMcpFileStore', z.object(accountRef), z.object({ written: z.boolean() }), 'local')
+
 /** The person confirmed «Work: e-mail · organisation»: the account keeps who it is signed in as. */
 export const vendorsConfirmSignIn = invokeChannel('vendors.confirmSignIn', z.object({ ...accountRef, signIn: vendorAccountSignInSchema }), z.object({ account: vendorAccountSchema }), 'local')
 
@@ -148,5 +155,6 @@ declare module './channels' {
     'vendors.openSignInTerminal': typeof vendorsOpenSignInTerminal
     'vendors.accountSignIn': typeof vendorsAccountSignIn
     'vendors.confirmSignIn': typeof vendorsConfirmSignIn
+    'vendors.codexMcpFileStore': typeof vendorsCodexMcpFileStore
   }
 }

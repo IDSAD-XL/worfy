@@ -27,7 +27,10 @@
 // A profile that already names collections, all of them in index.yml (for example acme, tickets,
 // memory), gets no new ones: only the `update:` of the collections of this project that run another
 // qmd-sync-main, or the plugin's in the older form without `node`, is rewritten to the line above.
-// Names, paths and patterns stay.
+// Names, paths and patterns stay — except the path of <project>-memory: when it reads this project's
+// memory folder in another Claude folder (the project moved to another Vendor account, its Sessions run
+// with that account's CLAUDE_CONFIG_DIR), it is rewritten to the memory folder in CLAUDE_CONFIG_DIR of
+// this run, and qmd.covers with it. A memory collection that reads any other folder is someone else's.
 //
 // The `collections: {}` line qmd writes before it has any collection becomes `collections:` with the blocks under it;
 // any other value on that line is a refusal that says how to put the file into the block form.
@@ -147,14 +150,16 @@ function readIndex() {
         if (start < 0 || end >= 0) continue
         const key = /^ {2}([^ #][^:]*):\s*$/.exec(line)
         if (key) {
-            current = { name: key[1], path: null, update: null, updateLine: -1, last: i }
+            current = { name: key[1], path: null, pathLine: -1, update: null, updateLine: -1, last: i }
             collections.set(current.name, current)
             continue
         }
         const field = /^ {4}(path|update):(.*)$/.exec(line)
         if (current && field) {
-            if (field[1] === "path") current.path = unquote(field[2])
-            else {
+            if (field[1] === "path") {
+                current.path = unquote(field[2])
+                current.pathLine = i
+            } else {
                 current.update = unquote(field[2])
                 current.updateLine = i
             }
@@ -192,8 +197,35 @@ function retargetUpdates(index, lines) {
     }
     return fixed
 }
+// The project's memory folder in the Claude folder of this run: CLAUDE_CONFIG_DIR is the folder of the
+// Vendor account the project's Sessions run with.
+const memoryPath = path.join(CLAUDE_DIR, "projects", MATCH.replace(/[^A-Za-z0-9]/g, "-"), "memory")
+// <project>-memory reading this project's memory folder in another Claude folder: the project moved
+// to another Vendor account. Its path follows the account, not a refusal: the folder is the project's own.
+function memoryElsewhere(c) {
+    if (!c || !c.path) return false
+    const p = path.resolve(expandHome(c.path))
+    if (p === path.resolve(memoryPath)) return false
+    const project = path.dirname(p)
+    return path.basename(p) === "memory" && path.basename(project) === path.basename(path.dirname(memoryPath)) && path.basename(path.dirname(project)) === "projects"
+}
+// Rewrites the path: line of <project>-memory to memoryPath; the path it read before, or null.
+function retargetMemory(index, lines) {
+    const c = index.collections.get(`${NAME}-memory`)
+    if (!memoryElsewhere(c)) return null
+    lines[c.pathLine] = `    path: ${yamlScalar(memoryPath)}`
+    return c.path
+}
+const writeProfile = (raw, before) => {
+    const after = JSON.stringify(raw, null, 2) + "\n"
+    if (after === before) return false
+    const tmp = `${PROFILE_FILE}.tmp-${process.pid}`
+    fs.writeFileSync(tmp, after)
+    fs.renameSync(tmp, PROFILE_FILE)
+    return true
+}
 
-// --- the profile already names its collections: only the update: paths ------------------
+// --- the profile already names its collections: only the update: paths and the memory folder ---
 const index = readIndex()
 const named = (P.qmd && Array.isArray(P.qmd.collections) && P.qmd.collections) || []
 if (named.length > 0) {
@@ -202,9 +234,17 @@ if (named.length > 0) {
         die(1, `the profile names collections that ${INDEX_YML} does not have: ${missing.join(", ")} — nothing changed`)
     const lines = index.lines.slice()
     const fixed = retargetUpdates(index, lines)
-    if (fixed.length > 0 && writeIndex(index, lines.join("\n")))
-        say(`update: of ${fixed.join(", ")} now runs ${SYNC_FOR_UPDATE}`)
-    else say(`the profile already names ${named.join(", ")}, all in ${INDEX_YML} — nothing to change`)
+    const moved = named.includes(`${NAME}-memory`) ? retargetMemory(index, lines) : null
+    if ((fixed.length > 0 || moved !== null) && writeIndex(index, lines.join("\n"))) {
+        if (fixed.length > 0) say(`update: of ${fixed.join(", ")} now runs ${SYNC_FOR_UPDATE}`)
+        if (moved !== null) {
+            say(`${NAME}-memory now reads ${memoryPath}, not ${moved}; qmd indexes it on its next update`)
+            const raw = JSON.parse(fs.readFileSync(PROFILE_FILE, "utf8"))
+            const before = JSON.stringify(raw, null, 2) + "\n"
+            if (raw.qmd && typeof raw.qmd.covers === "string") raw.qmd.covers = raw.qmd.covers.split(moved).join(memoryPath)
+            if (writeProfile(raw, before)) say(`qmd.covers of ${PROFILE_FILE} names ${memoryPath}`)
+        }
+    } else say(`the profile already names ${named.join(", ")}, all in ${INDEX_YML} — nothing to change`)
     process.exit(0)
 }
 
@@ -269,7 +309,6 @@ const ticketsPath = path.normalize(path.isAbsolute(ticketsRoot) ? ticketsRoot.re
 // path.relative gives an absolute path across drives on Windows: that is not inside the source either.
 const ticketsRelative = path.relative(source, ticketsPath)
 const ticketsInSource = !ticketsRelative.startsWith("..") && !path.isAbsolute(ticketsRelative)
-const memoryPath = path.join(CLAUDE_DIR, "projects", MATCH.replace(/[^A-Za-z0-9]/g, "-"), "memory")
 
 const wanted = []
 if (patterns.length > 0) wanted.push({ name: `${NAME}-docs`, path: source, pattern: patterns.join(","), update })
@@ -280,7 +319,7 @@ wanted.push({ name: `${NAME}-memory`, path: memoryPath, pattern: "**/*.md", upda
 // Someone else's collection under one of the names: refuse before writing anything.
 const foreign = wanted.filter((w) => {
     const c = index.collections.get(w.name)
-    return c && path.resolve(expandHome(c.path || "")) !== path.resolve(w.path)
+    return c && path.resolve(expandHome(c.path || "")) !== path.resolve(w.path) && !(w.name === `${NAME}-memory` && memoryElsewhere(c))
 })
 if (foreign.length > 0)
     die(1, foreign.map((w) => `collection ${w.name} in ${INDEX_YML} reads ${index.collections.get(w.name).path}, not ${w.path}`).join("; ") + " — someone else's, nothing changed")
@@ -295,6 +334,7 @@ const block = (w) => [
 ]
 const fresh = wanted.filter((w) => !index.collections.has(w.name))
 const fixed = retargetUpdates(index, lines)
+const moved = retargetMemory(index, lines)
 if (fresh.length > 0) {
     const added = fresh.flatMap(block)
     if (index.start < 0) {
@@ -311,6 +351,7 @@ if (fresh.length > 0) {
 const indexChanged = writeIndex(index, lines.join("\n"))
 if (fresh.length > 0) say(`added to ${INDEX_YML}: ${fresh.map((w) => w.name).join(", ")}`)
 if (fixed.length > 0) say(`update: of ${fixed.join(", ")} now runs ${SYNC_FOR_UPDATE}`)
+if (moved !== null) say(`${NAME}-memory now reads ${memoryPath}, not ${moved}`)
 
 // --- the profile: only the qmd field -----------------------------------------------------
 const raw = JSON.parse(fs.readFileSync(PROFILE_FILE, "utf8"))
@@ -325,13 +366,7 @@ const before = JSON.stringify(raw, null, 2) + "\n"
 raw.qmd = raw.qmd && typeof raw.qmd === "object" ? raw.qmd : {}
 raw.qmd.collections = names
 raw.qmd.covers = covers
-const after = JSON.stringify(raw, null, 2) + "\n"
-if (after !== before) {
-    const tmp = `${PROFILE_FILE}.tmp-${process.pid}`
-    fs.writeFileSync(tmp, after)
-    fs.renameSync(tmp, PROFILE_FILE)
-    say(`qmd.collections of ${PROFILE_FILE}: ${names.join(", ")}`)
-}
+if (writeProfile(raw, before)) say(`qmd.collections of ${PROFILE_FILE}: ${names.join(", ")}`)
 if (!indexChanged) {
     say("index.yml already had these collections — nothing else to do")
     process.exit(0)

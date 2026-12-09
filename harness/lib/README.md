@@ -13,7 +13,8 @@ the plugin, where `lib/` lies next to `bin/` and `hooks/`.
   git: Silent mode, a root outside it), the base branch (`worktree.base`, else origin/HEAD), and `ticketOfBranch`, the
   ticket a branch names by the template `tickets.branch`: `bin/land` takes them from here.
 - `protected-areas.cjs` — the protected areas of the guard hook: the hard-deny areas of worfy's approval policy (the
-  secrets and settings of the home folder, `%APPDATA%`, worfy's data folder, the Harness home) by the same ids, the places
+  secrets and settings of the home folder, the Claude Code and Codex folders of `CLAUDE_CONFIG_DIR`, `CODEX_HOME` and the
+  Vendor accounts, `%APPDATA%`, worfy's data folder, the Harness home) by the same ids, the places
   inside them that stay open (the memory and plans of Claude Code, the Cards folders, the Session's TMPDIR), the
   `.git/hooks/` and `.git/config` check and the programs of the os-settings rule; `hooks/guard.mjs` stops a write
   there in any permission mode (a refusal in a Session no person is at and on Codex, `ask` in a manual Claude Code

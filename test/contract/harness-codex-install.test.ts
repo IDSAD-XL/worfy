@@ -80,11 +80,16 @@ if ((process.env.STUB_CODEX_HANG ?? '') !== '' && args.join(' ') === 'plugin lis
   setTimeout(() => process.exit(0), 20_000)
 } else {
 appendFileSync(process.env.STUB_CODEX_HOMES, JSON.stringify(process.env.CODEX_HOME ?? null) + '\\n')
-if ((process.env.STUB_CODEX_FAIL ?? '') !== '' && args.join(' ').startsWith(process.env.STUB_CODEX_FAIL)) {
+// STUB_CODEX_FAIL_IN: the CODEX_HOME where STUB_CODEX_FAIL alone holds; elsewhere it does not.
+const failsHere = (process.env.STUB_CODEX_FAIL_IN ?? '') === '' || process.env.CODEX_HOME === process.env.STUB_CODEX_FAIL_IN
+if (failsHere && (process.env.STUB_CODEX_FAIL ?? '') !== '' && args.join(' ').startsWith(process.env.STUB_CODEX_FAIL)) {
   process.stderr.write('noise\\n' + args.join(' ') + ' failed: stub error\\n')
   process.exit(3)
 }
-const path = process.env.STUB_CODEX_STATE
+// Each CODEX_HOME of a Vendor account is a Codex of its own (worfy-accounts ticket 10): STUB_CODEX_ACCOUNT_STATES names a
+// folder where the state of a CODEX_HOME other than STUB_CODEX_MAIN is kept, one file per folder.
+const ofAccount = process.env.STUB_CODEX_ACCOUNT_STATES !== undefined && process.env.CODEX_HOME !== process.env.STUB_CODEX_MAIN
+const path = ofAccount ? join(process.env.STUB_CODEX_ACCOUNT_STATES, Buffer.from(process.env.CODEX_HOME).toString('hex') + '.json') : process.env.STUB_CODEX_STATE
 const state = existsSync(path) ? JSON.parse(readFileSync(path, 'utf8')) : { marketplaces: {}, plugins: {} }
 // Codex 0.166.0 reads a plugin's .codex-plugin/plugin.json before its .claude-plugin/plugin.json.
 const manifest = (dir, file) => JSON.parse(readFileSync(join(dir, file === 'plugin.json' && existsSync(join(dir, '.codex-plugin', file)) ? '.codex-plugin' : '.claude-plugin', file), 'utf8'))
@@ -398,6 +403,71 @@ describe('Install Harness in Codex', () => {
     // Nor with no Codex binary in the build.
     mkdirSync(sb.codexHome)
     expect(await installer(bundle, codexHarness(bundle, { codex: undefined })).status()).not.toHaveProperty('codex')
+  })
+})
+
+// worfy-accounts ticket 10: the Harness goes into the CODEX_HOME of each Codex Vendor account as into the first one, with
+// its agents, and Codex keeps its hooks off there too until they are approved in that folder.
+describe('the CODEX_HOME of each Codex account', () => {
+  let work: string
+  let states: string
+  beforeEach(() => {
+    work = join(sb.root, 'sandbox', 'home', '.codex-work')
+    states = join(sb.stubs, 'codex-accounts')
+    for (const folder of [work, states]) mkdirSync(folder, { recursive: true })
+    sb.env.STUB_CODEX_ACCOUNT_STATES = states
+    sb.env.STUB_CODEX_MAIN = sb.codexHome
+  })
+  const accountPlugins = (folder: string): Record<string, string> => {
+    const file = join(states, `${Buffer.from(folder).toString('hex')}.json`)
+    return existsSync(file) ? (JSON.parse(readFileSync(file, 'utf8')) as { plugins: Record<string, string> }).plugins : {}
+  }
+  const homes = (): string[] => readFileSync(sb.env.STUB_CODEX_HOMES as string, 'utf8').trim().split('\n').map((line) => JSON.parse(line) as string)
+
+  it('one install puts the plugin, its dependency and the agents into each account CODEX_HOME too; the dialog names it', async () => {
+    const bundle = makeBundle('bundle', V1, join(FIXTURES, 'agents'))
+    const plans: InstallPlan[] = []
+    const { status } = await installer(bundle, codexHarness(bundle, { accountHomes: () => [work, join(sb.root, 'sandbox', 'home', '.codex-gone')] })).install(yes(plans))
+    expect(accountPlugins(work)).toEqual({ [DEP]: '1.4.0', [HARNESS_PLUGIN_ID]: V1 })
+    for (const name of AGENT_FILES) expect(readFileSync(join(work, 'agents', name), 'utf8')).toBe(expected(name, V1))
+    expect(status.codex).toMatchObject({ state: { kind: 'installed', version: V1 }, hooksToApprove: true })
+    expect(new Set(homes())).toEqual(new Set([sb.codexHome, work]))
+    expect(plans[0]?.codex?.accounts?.map((each) => each.codexHome)).toEqual([work])
+    expect(confirmationText(plans[0] as InstallPlan).detail).toContain(`CODEX_HOME=${work}`)
+    expect(existsSync(join(sb.root, 'sandbox', 'home', '.codex-gone'))).toBe(false)
+  })
+
+  it('the status is outdated while an account CODEX_HOME lacks the Harness, and an install brings it there alone', async () => {
+    const bundle = makeBundle('bundle', V1, join(FIXTURES, 'agents'))
+    await installer(bundle).install(yes())
+    const withWork = codexHarness(bundle, { accountHomes: () => [work] })
+    expect((await installer(bundle, withWork).status()).codex?.state).toEqual({ kind: 'outdated', from: null, to: V1 })
+    clearCalls()
+    const plans: InstallPlan[] = []
+    const { status } = await installer(bundle, withWork).install(yes(plans))
+    expect(plans[0]).toMatchObject({ copy: false, commands: [], codex: { commands: [], dependencyCommands: [] } })
+    expect(confirmationText(plans[0] as InstallPlan).message).toBe(`Install the worfy Harness ${V1} in the folders of your other Codex accounts?`)
+    expect(status.codex?.state).toEqual({ kind: 'installed', version: V1 })
+    expect(accountPlugins(work)[HARNESS_PLUGIN_ID]).toBe(V1)
+    // The first CODEX_HOME was only read.
+    expect(codexCalls().filter((line) => !line.endsWith('list --json')).length).toBe(4)
+  })
+
+  it('an account CODEX_HOME that cannot be read keeps neither the first CODEX_HOME nor the other accounts from their update; its failure names it', async () => {
+    const spare = join(sb.root, 'sandbox', 'home', '.codex-spare')
+    mkdirSync(spare, { recursive: true })
+    const bundle = makeBundle('bundle', V1, join(FIXTURES, 'agents'))
+    await installer(bundle, codexHarness(bundle, { accountHomes: () => [work, spare] })).install(yes())
+    const bundle2 = makeBundle('bundle-v2', V2, join(FIXTURES, 'agents'))
+    sb.env.STUB_CODEX_FAIL = 'plugin list'
+    sb.env.STUB_CODEX_FAIL_IN = work
+    const plans: InstallPlan[] = []
+    const { status } = await installer(bundle2, codexHarness(bundle2, { accountHomes: () => [work, spare] })).install(yes(plans))
+    expect(plans[0]?.codex?.accounts?.map((each) => each.codexHome)).toEqual([spare])
+    const firstPlugins = (JSON.parse(readFileSync(sb.env.STUB_CODEX_STATE as string, 'utf8')) as { plugins: Record<string, string> }).plugins
+    expect([firstPlugins[HARNESS_PLUGIN_ID], accountPlugins(spare)[HARNESS_PLUGIN_ID], accountPlugins(work)[HARNESS_PLUGIN_ID]]).toEqual([V2, V2, V1])
+    expect(status.codex?.state).toMatchObject({ kind: 'error' })
+    expect(status.codex?.state.kind === 'error' ? status.codex.state.reason : '').toContain(work)
   })
 })
 

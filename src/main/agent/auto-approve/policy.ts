@@ -354,6 +354,8 @@ function prepare(context: PolicyContext): Prepared {
     appData: win ? context.env['APPDATA'] ?? null : null,
     dataDir: context.dataDir,
     harnessHome: context.harnessHome,
+    claudeConfigDir: context.env['CLAUDE_CONFIG_DIR'] ?? null,
+    codexHome: context.env['CODEX_HOME'] ?? null,
     otherSessions: others,
     otherWorktrees,
     recorded: context.recordedRoots,

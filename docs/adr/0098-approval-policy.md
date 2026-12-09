@@ -135,3 +135,9 @@ Attended Session-ы не меняются. Новое правило allow — �
   только при On, в Off и Shadow запрос получает отказ, как у Run-а. Раздел «Чего политика не закрывает» в силе: в
   `bypassPermissions` и в Full access Codex-а push, о котором Vendor не спросил, политика не видит; чем держать его в
   scheduled run-е — ADR-0118, «Как держится Q1 spec-а». Корни Run-а Autopilot не меняются.
+- 2026-12-09 — **папки Vendor account-ов — protected areas** (Epic `worfy-accounts`, Ticket 10). К `~/.claude` и
+  `~/.codex` пункта о protected areas добавились: папка из `CLAUDE_CONFIG_DIR` и папка из `CODEX_HOME` окружения
+  Session-а и каждая папка из списка Vendor account-ов Machine (`<папка данных worfy>/vendor-accounts.json`). Открытые
+  места те же и по тем же правилам: `projects/*/memory` и `plans` в папке аккаунта Claude Code. Guard Harness
+  (`harness/lib/protected-areas.cjs`) и политика (`src/main/agent/auto-approve/roots.ts`) читают один и тот же список, их
+  ответы сверяет test паритета. Папки аккаунтов закрыты для записи и Product Session-у (`productClosedFolders`).

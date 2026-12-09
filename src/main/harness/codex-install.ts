@@ -49,6 +49,7 @@
 // The status reads Codex for CODEX_STATUS_TIMEOUT_MS at most: every read of the Harness state waits
 // for it (the version chip, the first-run screen, the Update check), the Claude Code part included, so a
 // Codex that hangs makes its own part an error rather than holding the rest.
+import { createHash } from 'node:crypto'
 import { existsSync, readFileSync } from 'node:fs'
 import { mkdir, writeFile } from 'node:fs/promises'
 import { dirname, join, posix, win32 } from 'node:path'
@@ -99,6 +100,18 @@ export interface CodexPlan {
   agentsDir: string
   /** The agent files to write (missing or different), worfy's older files to remove, and the names a file of the user's own holds. */
   agents: CodexAgentsDrift
+  /**
+   * The first CODEX_HOME has nothing to do: only `accounts` run (worfy-accounts ticket 10). The fields above are then
+   * the first folder's as they are, and nothing is written there.
+   */
+  firstDone?: true
+  /** The CODEX_HOME of each Codex Vendor account other than the first whose Harness is not this build's, with its plan. */
+  accounts?: { codexHome: string; plan: CodexPlan }[]
+  /**
+   * The failed read of an account CODEX_HOME, naming its folder: that folder is left out of the plan, and apply()
+   * answers with this failure once the rest went in (worfy-accounts ticket 10).
+   */
+  accountFailure?: CodexStepError
 }
 
 export interface CodexInstallerOptions {
@@ -124,6 +137,25 @@ export interface CodexInstallerOptions {
   statusTimeoutMs?: number
   /** worfy's record of the dependency installs it ran (dependency-cleanup.ts); without it nothing is recorded. */
   dependencyRecordFile?: string
+  /**
+   * The folders of the Codex Vendor accounts other than the first (worfy-accounts ticket 10; VendorAccountStore): each
+   * that exists is a CODEX_HOME of its own, where the Harness is installed and updated from the same copy, with its
+   * agents, after the first one. Asked at each status and plan; none when unset.
+   */
+  accountHomes?: () => readonly string[]
+}
+
+/** `env` with CODEX_HOME set to `folder`, and no other spelling of it on Windows, where a variable has any letter case. */
+export function withCodexHome(env: Env, folder: string, platform: NodeJS.Platform = process.platform): Env {
+  const out: Record<string, string | undefined> = {}
+  for (const [name, value] of Object.entries(env)) if (!(platform === 'win32' ? name.toUpperCase() === 'CODEX_HOME' : name === 'CODEX_HOME')) out[name] = value
+  return { ...out, CODEX_HOME: folder }
+}
+
+/** The record of the version installed into the CODEX_HOME `folder` of an account: beside the first one's, named by a hash of the folder. */
+export function accountRecordFile(recordFile: string, folder: string): string {
+  const base = recordFile.endsWith('.json') ? recordFile.slice(0, -'.json'.length) : recordFile
+  return `${base}-${createHash('sha256').update(folder).digest('hex').slice(0, 16)}.json`
 }
 
 interface ListedPlugin {
@@ -242,14 +274,34 @@ export class CodexHarness {
   /** The ids the list of the last plan() named: retireDependencies() asks Codex again only when a retired one is among them. */
   private listedAtPlan: ReadonlySet<string> = new Set()
 
+  /** The installer of each account CODEX_HOME, kept by folder so that its hooks to approve outlive one status read. */
+  private readonly children = new Map<string, CodexHarness>()
+
   constructor(private readonly options: CodexInstallerOptions) {}
 
   /**
    * A check found the hooks approved in Codex (src/main/vendors/codex/harness-hooks.ts, ticket 39): the
-   * status no longer asks to approve them, until the next install or update turns them off again.
+   * status no longer asks to approve them, until the next install or update turns them off again. The check asks
+   * every CODEX_HOME (worfy-accounts ticket 10), so this clears the account folders' too.
    */
   hooksApproved(): void {
     this.hooksToApprove = false
+    for (const child of this.children.values()) child.hooksApproved()
+  }
+
+  /** The CODEX_HOME of each Codex account that exists, other than the first (worfy-accounts ticket 10). */
+  accountHomes(): string[] {
+    return (this.options.accountHomes?.() ?? []).filter((folder) => existsSync(folder))
+  }
+
+  /** The installer of the account CODEX_HOME `folder`: the same copy and binary, its own folder, environment and record. */
+  private child(folder: string): CodexHarness {
+    let found = this.children.get(folder)
+    if (found === undefined) {
+      found = new CodexHarness({ ...this.options, env: withCodexHome(this.options.env, folder), codexHome: folder, recordFile: accountRecordFile(this.options.recordFile, folder), accountHomes: undefined })
+      this.children.set(folder, found)
+    }
+    return found
   }
 
   /** Whether Codex is there to install into: the binary, and CODEX_HOME (Codex ran on this machine). */
@@ -269,7 +321,17 @@ export class CodexHarness {
   async status(failure?: CodexStepError): Promise<CodexHarnessStatus | null> {
     if (!this.present()) return null
     const { state, skipped } = failure === undefined ? await this.boundedRead() : { state: stepState(failure), skipped: [] }
-    return { state, agentsDir: this.agentsDir, hooksToApprove: this.hooksToApprove && state.kind === 'installed', skippedAgents: skipped }
+    const own: CodexHarnessStatus = { state, agentsDir: this.agentsDir, hooksToApprove: this.hooksToApprove && state.kind === 'installed', skippedAgents: skipped }
+    if (state.kind !== 'installed' || failure !== undefined) return own
+    // The account CODEX_HOMEs (worfy-accounts ticket 10): one without this build's Harness makes the state that of it.
+    const accounts = await Promise.all(this.accountHomes().map(async (folder) => ({ folder, status: await this.child(folder).status() })))
+    const hooksToApprove = own.hooksToApprove || accounts.some(({ status }) => status?.hooksToApprove === true)
+    const behind = accounts.find(({ status }) => status !== null && status.state.kind !== 'installed')
+    if (behind === undefined || behind.status === null) return { ...own, hooksToApprove }
+    const theirs = behind.status.state
+    if (theirs.kind === 'not-installed') return { ...own, state: { kind: 'outdated', from: null, to: manifestVersion(this.options.bundledDir) ?? state.version }, hooksToApprove: false }
+    if (theirs.kind === 'error') return { ...own, state: { ...theirs, reason: `in ${behind.folder}: ${theirs.reason}` }, hooksToApprove: false }
+    return { ...own, state: theirs, hooksToApprove: false }
   }
 
   private async boundedRead(): Promise<StateRead> {
@@ -335,6 +397,32 @@ export class CodexHarness {
    * plugin, its dependencies and the agents are all in place with this build's version.
    */
   async plan(): Promise<CodexPlan | null> {
+    const own = await this.ownPlan()
+    if (!this.present()) return own
+    // The account CODEX_HOMEs (worfy-accounts ticket 10), after the first. A folder whose read fails is left out, and its
+    // failure, naming the folder, waits until the rest went in: it never keeps the first CODEX_HOME from its install.
+    const accounts: { codexHome: string; plan: CodexPlan }[] = []
+    let failure: CodexStepError | null = null
+    for (const folder of this.accountHomes()) {
+      try {
+        const plan = await this.child(folder).plan()
+        if (plan !== null) accounts.push({ codexHome: folder, plan })
+      } catch (error) {
+        if (!(error instanceof CodexStepError)) throw error
+        failure ??= new CodexStepError(error.step, `in ${folder}: ${error.message}`)
+      }
+    }
+    // Nothing else to do: the failure is the answer, as a failed read of the first CODEX_HOME is.
+    if (own === null && accounts.length === 0 && failure !== null) throw failure
+    const failed = failure === null ? {} : { accountFailure: failure }
+    if (own !== null) return accounts.length === 0 && failure === null ? own : { ...own, ...(accounts.length === 0 ? {} : { accounts }), ...failed }
+    if (accounts.length === 0) return null
+    const bundled = manifestVersion(this.options.bundledDir) ?? ''
+    return { from: bundled, to: bundled, dependencyCommands: [], commands: [], agentsDir: this.agentsDir, agents: { write: [], remove: [], skipped: [] }, firstDone: true, accounts, ...failed }
+  }
+
+  /** What install would do in the first CODEX_HOME. */
+  private async ownPlan(): Promise<CodexPlan | null> {
     if (!this.present()) return null
     const bundled = manifestVersion(this.options.bundledDir)
     if (bundled === null) return null
@@ -382,8 +470,25 @@ export class CodexHarness {
     }
   }
 
-  /** Runs a plan: the dependencies, the plugin, then the agents and the record. Throws a CodexStepError at the first failure. */
+  /**
+   * Runs a plan: the dependencies, the plugin, then the agents and the record; then the same in each account CODEX_HOME
+   * of the plan (worfy-accounts ticket 10). Throws a CodexStepError at the first failure, naming an account's folder.
+   */
   async apply(plan: CodexPlan): Promise<void> {
+    if (plan.firstDone !== true) await this.applyOwn(plan)
+    for (const { codexHome, plan: ofAccount } of plan.accounts ?? []) {
+      try {
+        await this.child(codexHome).apply(ofAccount)
+      } catch (error) {
+        if (error instanceof CodexStepError) throw new CodexStepError(error.step, `in ${codexHome}: ${error.message}`)
+        throw error
+      }
+    }
+    if (plan.accountFailure !== undefined) throw plan.accountFailure
+  }
+
+  /** The first CODEX_HOME's part of apply(). */
+  private async applyOwn(plan: CodexPlan): Promise<void> {
     for (const args of plan.dependencyCommands) {
       if (args[1] === 'marketplace') await this.addMarketplace(args, 'dependency marketplace add')
       else {

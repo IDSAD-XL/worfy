@@ -90,6 +90,34 @@ describe('the areas of the guard are the hard-deny areas of the policy', () => {
     })
   }
 
+  // worfy-accounts ticket 10: the folders of the Vendor accounts are claude-home and codex-home areas on both sides —
+  // each folder of worfy's list in the data folder, and CLAUDE_CONFIG_DIR and CODEX_HOME of the Session.
+  it('the folders of the Vendor accounts are areas of both, by the ids of ~/.claude and ~/.codex', () => {
+    const root = realpathSync.native(mkdtempSync(join(tmpdir(), 'guard-parity-accounts-')))
+    try {
+      const home = join(root, 'home')
+      const data = join(root, 'data')
+      const work = join(home, '.claude-work')
+      const codexWork = join(root, 'codex-work')
+      mkdirSync(data, { recursive: true })
+      const accounts = [
+        { id: 'work0001', vendor: 'claude', label: 'Work', folder: work, signIn: null, addedAt: '2026-12-09T08:00:00.000Z' },
+        { id: 'cdxwork1', vendor: 'codex', label: 'Work', folder: codexWork, signIn: null, addedAt: '2026-12-09T08:00:00.000Z' },
+      ]
+      writeFileSync(join(data, 'vendor-accounts.json'), JSON.stringify({ version: 1, accounts }))
+      const session = { claudeConfigDir: join(root, 'cfg'), codexHome: join(root, 'cdx') }
+      const platform = process.platform
+      const policy = rootsOf(rootsInput(platform, home, { dataDir: data, ...session })).hard
+      const guard = areasLib.protectedAreas({ env: { HOME: home, WORFY_GUARD_DATA_DIR: data, CLAUDE_CONFIG_DIR: session.claudeConfigDir, CODEX_HOME: session.codexHome }, platform, homedir: home, harnessHome: join(root, 'hh') })
+      const key = (id: string, path: string): string => `${id} ${areasLib.keyOf(path, platform) ?? '?'}`
+      const wanted = [key('claude-home', work), key('codex-home', codexWork), key('claude-home', session.claudeConfigDir), key('codex-home', session.codexHome)]
+      expect(wanted.filter((area) => !policy.some((each) => key(each.category, each.path) === area))).toEqual([])
+      expect(wanted.filter((area) => !guard.some((each) => key(each.id, each.path) === area))).toEqual([])
+    } finally {
+      removeTestTree(root)
+    }
+  })
+
   it('the home areas are the same names in the same order, by the same ids', () => {
     const home = '/home/someone'
     const policy = rootsOf(rootsInput('linux', home)).hard.map((area) => [area.category, area.path.slice(home.length + 1)])

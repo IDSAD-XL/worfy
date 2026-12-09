@@ -15,7 +15,7 @@
 // transcripts, history and memory (projects/, sessions/, history.jsonl). The status line stays behind: it names the
 // account its Limits are for (spec, Limits). Nothing is ever written to the first account's folder.
 import { existsSync, mkdirSync, writeFileSync } from 'node:fs'
-import { cp, readFile, writeFile } from 'node:fs/promises'
+import { cp, readFile, rename, writeFile } from 'node:fs/promises'
 import { join, posix, win32 } from 'node:path'
 import type { VendorId } from '../../shared/vendors/vendor'
 
@@ -39,6 +39,52 @@ export function newAccountFolder(vendor: VendorId, label: string, home: string, 
 
 /** The line a Codex folder worfy makes starts with: its MCP sign-ins are kept in a file of that folder. */
 export const CODEX_MCP_OAUTH_FILE_STORE = 'mcp_oauth_credentials_store = "file"'
+
+/** The top level of a config.toml: its lines before the first table (`[name]`, `[[name]]`), where a key of its own is set. */
+function topLevelEnd(lines: readonly string[]): number {
+  const table = lines.findIndex((line) => /^\s*\[/u.test(line))
+  return table === -1 ? lines.length : table
+}
+
+const MCP_STORE_KEY = /^\s*mcp_oauth_credentials_store\s*=\s*(.*)$/u
+
+/**
+ * Whether the text of a Codex config.toml keeps the MCP sign-ins in a file of its folder: its top level sets
+ * `mcp_oauth_credentials_store` to "file" (owner's decision 20). Without the key Codex keeps them in the system
+ * keychain, shared by every CODEX_HOME of the Machine.
+ */
+export function codexMcpStoreIsFile(text: string): boolean {
+  const lines = text.split(/\r?\n/u)
+  return lines.slice(0, topLevelEnd(lines)).some((line) => /^["']file["']\s*(#.*)?$/u.test(MCP_STORE_KEY.exec(line)?.[1]?.trim() ?? ''))
+}
+
+/**
+ * The text of a Codex config.toml with CODEX_MCP_OAUTH_FILE_STORE at its top level: the line that sets the key to
+ * another value is replaced, else the line goes first. Every other line stays as it was.
+ */
+export function withCodexMcpFileStore(text: string): string {
+  if (codexMcpStoreIsFile(text)) return text
+  const lines = text === '' ? [] : text.split('\n')
+  const at = lines.slice(0, topLevelEnd(lines)).findIndex((line) => MCP_STORE_KEY.test(line))
+  if (at !== -1) return lines.map((line, index) => (index === at ? CODEX_MCP_OAUTH_FILE_STORE : line)).join('\n')
+  return [CODEX_MCP_OAUTH_FILE_STORE, ...lines].join('\n') + (lines.length === 0 ? '\n' : '')
+}
+
+/**
+ * The Fix of the Health check row «MCP sign-ins shared with other accounts» (worfy-accounts ticket 10): sets
+ * CODEX_MCP_OAUTH_FILE_STORE in the config.toml of the Codex folder `folder`, which the person chose to fix. Only
+ * that file is written, through a temporary file renamed over it; the folder must exist.
+ */
+export async function useCodexMcpFileStore(folder: string): Promise<void> {
+  if (!existsSync(folder)) throw new Error('the Codex folder of the account is not there')
+  const file = join(folder, 'config.toml')
+  const text = existsSync(file) ? await readFile(file, 'utf8') : ''
+  const next = withCodexMcpFileStore(text)
+  if (next === text) return
+  const staged = `${file}.worfy-${process.pid}.tmp`
+  await writeFile(staged, next, { flag: 'w' })
+  await rename(staged, file)
+}
 
 /**
  * Makes the folder of a new account: empty for Claude Code; for Codex with a config.toml of the one line

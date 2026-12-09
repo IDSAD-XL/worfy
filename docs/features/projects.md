@@ -84,7 +84,7 @@ button waits for them to be saved or cancelled, because the form reads the Profi
 Linked machine shows no move.
 
 The qmd collections `<name>-docs` and `<name>-tickets` keep indexing the old place: the footer names them after the move.
-`harness/bin/qmd-collections` changes nothing while the Profile names collections, so they are made again by hand:
+`harness/bin/qmd-collections` does not move them while the Profile names collections, so they are made again by hand:
 1. `qmd collection remove <name>-docs` and `qmd collection remove <name>-tickets`;
 2. `harness/bin/profile-set -C <repository> --field qmd --read` prints the fingerprint of the Profile's `qmd` field;
 3. `harness/bin/profile-set -C <repository> --field qmd --expect <fingerprint> --reset` removes the field;

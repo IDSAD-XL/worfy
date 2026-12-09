@@ -40,6 +40,9 @@ describe('the level table (spec: the levels table)', () => {
     ['linked-machine', 'non-critical'],
     // An Integration whose sign-in the service refused (worfy-integrations ticket 09).
     ['integration', 'non-critical'],
+    // The sign-in of a Vendor account and the shared MCP sign-ins of a Codex folder (worfy-accounts ticket 10).
+    ['account-login', 'critical'],
+    ['codex-mcp-login', 'non-critical'],
   ]
 
   it('names every row id of the Epic', () => {
@@ -67,6 +70,13 @@ describe('the level table (spec: the levels table)', () => {
     expect(severityOf({ id: 'github-access', status: 'fail' }, { githubProject: true, environmentTokenOnly: false })).toBe('critical')
     // Only GitHub access reads the flag.
     expect(severityOf({ id: 'gh-auth', status: 'fail' }, { githubProject: true, environmentTokenOnly: true })).toBe('critical')
+  })
+
+  it('a Claude Code sign-in is non-critical when no Project of the list uses its account (worfy-accounts ticket 10)', () => {
+    for (const id of ['claude-login', 'account-login'] as const) {
+      expect(severityOf({ id, status: 'fail' }, { githubProject: false, accountInUse: false }), id).toBe('non-critical')
+      expect(severityOf({ id, status: 'fail' }, { githubProject: false, accountInUse: true }), id).toBe('critical')
+    }
   })
 
   it('unknown is never critical', () => {

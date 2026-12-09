@@ -57,6 +57,11 @@ export const checkIdSchema = z.enum([
   // An Integration of a Project whose sign-in is needed or whose service fails (worfy-integrations ticket 09): one
   // row per Integration and Project, told apart by the row's `subject`.
   'integration',
+  // The rows of the Vendor accounts (worfy-accounts ticket 10): the sign-in of each account added to a Vendor, one row
+  // per account told apart by the row's `subject`; and, while Codex has two accounts or more, «MCP sign-ins shared with
+  // other accounts» for each Codex folder whose config.toml keeps them in the system keychain.
+  'account-login',
+  'codex-mcp-login',
 ])
 export type CheckId = z.infer<typeof checkIdSchema>
 
@@ -76,6 +81,10 @@ export type CheckId = z.infer<typeof checkIdSchema>
  * runs the contract set of its row anew through `firstRun.harnessClaude`, with no dialog: it changes nothing but
  * worfy's own cache; `copy-details` ("Copy details") copies the row's `details`; `open-link` with a `url`
  * ("Changelog") opens that page in the browser.
+ * The buttons of the Vendor accounts' rows (worfy-accounts ticket 10): `account-sign-in` ("Sign in…") opens the
+ * Terminal of the account's sign-in, as Sign in again of Settings → Vendors does; `codex-mcp-file` ("Fix") has main
+ * write `mcp_oauth_credentials_store = "file"` into the config.toml of that Codex folder after its dialog
+ * (`vendors.codexMcpFileStore`). Both carry the account's id in `account`.
  */
 export const firstRunActionSchema = z.enum([
   'harness-install',
@@ -95,6 +104,8 @@ export const firstRunActionSchema = z.enum([
   'integration-sign-in',
   'harness-claude-run',
   'copy-details',
+  'account-sign-in',
+  'codex-mcp-file',
 ])
 export type FirstRunAction = z.infer<typeof firstRunActionSchema>
 
@@ -104,7 +115,7 @@ export type FirstRunAction = z.infer<typeof firstRunActionSchema>
  * goes through `vendors.startLogin`, "Open Browser" shows the Browser Node, "Link a machine…" opens
  * its dialog (ticket 08); `open-link` is not wired yet (ticket 06).
  */
-export const runnableActionSchema = firstRunActionSchema.exclude(['migration-form', 'update-log', 'open-link', 'codex-sign-in', 'open-browser', 'link-machine', 'integration-sign-in', 'harness-claude-run', 'copy-details'])
+export const runnableActionSchema = firstRunActionSchema.exclude(['migration-form', 'update-log', 'open-link', 'codex-sign-in', 'open-browser', 'link-machine', 'integration-sign-in', 'harness-claude-run', 'copy-details', 'account-sign-in', 'codex-mcp-file'])
 
 /** A GitHub login as `github.account` takes it (src/main/workflow/profile.ts): never one gh could read as an option. */
 export const githubLoginSchema = z.string().regex(/^[A-Za-z0-9](?:[A-Za-z0-9]|-(?=[A-Za-z0-9])){0,38}$/u)
@@ -157,6 +168,8 @@ export const checkSchema = z.object({
       node: z.string().min(1).max(200).optional(),
       /** `integration-sign-in` only: the id of the Integration the button signs in (worfy-integrations ticket 09). */
       integration: z.string().min(1).max(200).optional(),
+      /** `account-sign-in` and `codex-mcp-file` only: the id of the Vendor account the button is for (worfy-accounts ticket 10). */
+      account: z.string().min(1).max(200).optional(),
       /** `open-link` only: the https page the button opens (the changelog of Claude Code, worfy-harness-guarantees ticket 09). */
       url: z.string().url().max(2000).optional(),
     }),

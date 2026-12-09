@@ -17,7 +17,11 @@ import { UpdateService } from '../../src/main/ipc/update'
 import { updateGitHub } from '../../src/main/update/github'
 import { updateEnabled } from '../../src/main/update/stable-copy'
 import { emptyUpdateState } from '../../src/main/update/state'
-import type { Check, CheckId, CheckStatus, FirstRunReport } from '../../src/shared/ipc/first-run'
+import { accountRows, claudeFirstAccountUse, type AccountCheckDeps } from '../../src/main/first-run/vendor-checks'
+import { CODEX_MCP_OAUTH_FILE_STORE, codexMcpStoreIsFile, useCodexMcpFileStore, withCodexMcpFileStore } from '../../src/main/vendors/account-folders'
+import { checkSchema, checkState, type Check, type CheckId, type CheckStatus, type FirstRunReport } from '../../src/shared/ipc/first-run'
+import type { AccountSignInState } from '../../src/shared/ipc/vendors'
+import type { VendorAccount } from '../../src/shared/vendors/account'
 import type { HarnessStatus } from '../../src/shared/ipc/harness'
 import type { UpdateSnapshot } from '../../src/shared/ipc/update'
 import { NODE, NODE_DIR, nodeScript, OUT_OF_MEMORY, scriptsEnv } from '../harness-node'
@@ -1676,5 +1680,116 @@ describe('harness/bin/machine-check prints the lines of these checks', () => {
     expect(run.status).toBe(script.some((row) => row.status === 'fail' || row.status === 'unknown') ? 1 : 0)
     // A row that could not be checked makes the machine not ready, as a failed one does.
     if (name.includes('did not answer in time')) expect([script.find((row) => row.title === 'GitHub accounts')?.status, run.status]).toEqual(['unknown', 1])
+  })
+})
+
+// worfy-accounts ticket 10: a sign-in row per Vendor account, critical only while a Project in the list uses it, and
+// «MCP sign-ins shared with other accounts» for each Codex folder that keeps them in the system keychain. Invented
+// accounts of example.com in fixture folders; nothing signs in and no Vendor process starts.
+describe('the Vendor account rows of Health check', () => {
+  const account = (id: string, vendor: VendorAccount['vendor'], label: string | null, folder: string | null): VendorAccount => ({ id, vendor, label, folder, signIn: null, addedAt: folder === null ? null : '2026-12-09T08:00:00.000Z' })
+  const signedIn = (email: string, plan: string | null = 'max'): AccountSignInState => ({ signedIn: true, signIn: { email, organization: 'Example Org' }, plan })
+  const signedOut: AccountSignInState = { signedIn: false, signIn: null, plan: null }
+
+  function accountDeps(accounts: VendorAccount[], used: string[], states: Record<string, AccountSignInState | Error>, firstCodexFolder = join(root, 'codex-first')): AccountCheckDeps {
+    return {
+      accounts: () => accounts,
+      inUse: () => Promise.resolve(new Set(used)),
+      signIn: (each) => {
+        const state = states[each.id]
+        if (state === undefined) return Promise.reject(new Error(`no fixture state for ${each.id}`))
+        return state instanceof Error ? Promise.reject(state) : Promise.resolve(state)
+      },
+      firstCodexFolder: () => Promise.resolve(firstCodexFolder),
+    }
+  }
+
+  it('with one account per Vendor there is no account row and the first sign-in stays critical', async () => {
+    const rows = await accountRows(accountDeps([account('claude-first', 'claude', null, null), account('codex-first', 'codex', null, null)], [], {}))
+    expect(rows).toEqual([])
+    expect(await claudeFirstAccountUse(accountDeps([account('claude-first', 'claude', null, null)], [], {}))).toBeNull()
+  })
+
+  it('a row per added account: critical only while a Project in the list uses it; Sign in… opens its Terminal', async () => {
+    const work = join(root, 'claude-work')
+    const spare = join(root, 'claude-spare')
+    const accounts = [account('claude-first', 'claude', 'Personal', null), account('work0001', 'claude', 'Work', work), account('spare001', 'claude', 'Spare', spare)]
+    const rows = await accountRows(accountDeps(accounts, ['claude-first', 'work0001'], { work0001: signedOut, spare001: signedOut }))
+    expect(rows.map((row) => [row.id, row.group, row.title, row.subject, row.status, row.severity])).toEqual([
+      ['account-login', 'Claude Code', 'Sign-in · Work', { id: 'work0001', label: 'Work' }, 'fail', 'critical'],
+      ['account-login', 'Claude Code', 'Sign-in · Spare', { id: 'spare001', label: 'Spare' }, 'fail', 'non-critical'],
+    ])
+    for (const row of rows) {
+      expect(row.actions).toEqual([{ id: 'account-sign-in', label: 'Sign in…', account: row.subject?.id }])
+      expect(row.opensFirstRun).toBe(false)
+      expect(checkSchema.parse(row)).toEqual(row)
+    }
+  })
+
+  it('a signed-in account is ok with its e-mail and plan; one that cannot be read is unknown, never critical', async () => {
+    const accounts = [account('claude-first', 'claude', 'Personal', null), account('work0001', 'claude', 'Work', join(root, 'claude-work')), account('cdxwork1', 'codex', 'Work', join(root, 'codex-work'))]
+    const rows = await accountRows(accountDeps(accounts, ['work0001', 'cdxwork1'], { work0001: signedIn('work@example.com'), cdxwork1: new Error('the app-server did not start') }))
+    expect(rows.map((row) => [row.subject?.id, row.status, row.severity, row.detail])).toEqual([
+      ['work0001', 'ok', 'critical', 'work@example.com · Example Org · max'],
+      ['cdxwork1', 'unknown', 'non-critical', "Couldn't check: the app-server did not start"],
+    ])
+    expect(rows[1]?.group).toBe('Codex')
+  })
+
+  it('a Codex account is never critical (owner\'s decision Q11), even while a Project uses it', async () => {
+    const accounts = [account('codex-first', 'codex', 'Personal', null), account('cdxwork1', 'codex', 'Work', join(root, 'codex-work'))]
+    const rows = await accountRows(accountDeps(accounts, ['cdxwork1'], { cdxwork1: signedOut }))
+    expect(rows.find((row) => row.id === 'account-login')).toMatchObject({ status: 'fail', severity: 'non-critical' })
+  })
+
+  it('the first Claude Code account: its label in the title, non-critical while no Project in the list uses it', async () => {
+    tools(...ALL_TOOLS)
+    const accounts = [account('claude-first', 'claude', 'Personal', null), account('work0001', 'claude', 'Work', join(root, 'claude-work'))]
+    const unused = await claudeFirstAccountUse(accountDeps(accounts, ['work0001'], {}))
+    expect(unused).toEqual({ label: 'Personal', inUse: false })
+    const signedOutFirst = { accountInfo: () => Promise.resolve({ tokenSource: 'none' }) }
+    const report = await runChecks(deps(loginEnv(), { ...signedOutFirst, claudeAccountUse: () => Promise.resolve(unused) }))
+    expect(checkOf(report, 'claude-login')).toMatchObject({ title: 'Sign-in · Personal', status: 'fail', severity: 'non-critical' })
+    const used = await runChecks(deps(loginEnv(), { ...signedOutFirst, claudeAccountUse: () => claudeFirstAccountUse(accountDeps(accounts, ['claude-first'], {})) }))
+    expect(checkOf(used, 'claude-login')).toMatchObject({ title: 'Sign-in · Personal', severity: 'critical' })
+  })
+
+  it('MCP sign-ins: a row with Fix for each Codex folder without the file store, only while Codex has two accounts', async () => {
+    const first = join(root, 'codex-first')
+    const connected = join(root, 'codex-connected')
+    const made = join(root, 'codex-made')
+    for (const folder of [first, connected, made]) mkdirSync(folder, { recursive: true })
+    writeFileSync(join(first, 'config.toml'), 'model = "gpt-5"\n')
+    writeFileSync(join(made, 'config.toml'), `${CODEX_MCP_OAUTH_FILE_STORE}\n`)
+    const accounts = [account('codex-first', 'codex', 'Personal', null), account('cdxconn1', 'codex', 'Old', connected), account('cdxmade1', 'codex', 'New', made)]
+    const states = { cdxconn1: signedIn('old@example.com', 'plus'), cdxmade1: signedIn('new@example.com', 'plus') }
+    const rows = (await accountRows(accountDeps(accounts, [], states, first))).filter((row) => row.id === 'codex-mcp-login')
+    expect(rows.map((row) => [row.group, row.subject, row.status, row.severity, row.actions])).toEqual([
+      ['Codex', { id: 'codex-first', label: 'Personal' }, 'warn', 'non-critical', [{ id: 'codex-mcp-file', label: 'Fix', safe: true, account: 'codex-first' }]],
+      ['Codex', { id: 'cdxconn1', label: 'Old' }, 'warn', 'non-critical', [{ id: 'codex-mcp-file', label: 'Fix', safe: true, account: 'cdxconn1' }]],
+    ])
+    for (const row of rows) expect(checkState(row)).toBe('fixable')
+    // Exactly two Codex accounts already share the keychain.
+    const two = (await accountRows(accountDeps(accounts.slice(0, 2), [], states, first))).filter((row) => row.id === 'codex-mcp-login')
+    expect(two.map((row) => row.subject?.id)).toEqual(['codex-first', 'cdxconn1'])
+    // One Codex account: nothing is shared with another, no row.
+    expect(await accountRows(accountDeps([account('codex-first', 'codex', null, null)], [], {}, first))).toEqual([])
+  })
+
+  it('the Fix writes the line at the top level of config.toml and keeps every other line; a second run changes nothing', async () => {
+    const folder = join(root, 'codex-fix')
+    mkdirSync(folder)
+    const before = 'model = "gpt-5"\n\n[mcp_servers.docs]\nurl = "https://docs.example.com/mcp"\n'
+    writeFileSync(join(folder, 'config.toml'), before)
+    await useCodexMcpFileStore(folder)
+    const after = readFileSync(join(folder, 'config.toml'), 'utf8')
+    expect(after).toBe(`${CODEX_MCP_OAUTH_FILE_STORE}\n${before}`)
+    expect(codexMcpStoreIsFile(after)).toBe(true)
+    await useCodexMcpFileStore(folder)
+    expect(readFileSync(join(folder, 'config.toml'), 'utf8')).toBe(after)
+    // Another value of the key is replaced in its place; the key inside a table is not the top level's.
+    expect(withCodexMcpFileStore('mcp_oauth_credentials_store = "keyring"\nmodel = "x"\n')).toBe(`${CODEX_MCP_OAUTH_FILE_STORE}\nmodel = "x"\n`)
+    expect(codexMcpStoreIsFile('[profiles.work]\nmcp_oauth_credentials_store = "file"\n')).toBe(false)
+    expect(readdirSync(folder)).toEqual(['config.toml'])
   })
 })

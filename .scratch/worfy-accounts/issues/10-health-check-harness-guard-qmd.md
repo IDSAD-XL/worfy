@@ -1,7 +1,8 @@
 # 10: Health check, Harness, guard и qmd — по папке каждого Vendor account
 
 Type: task
-Status: open
+Status: claimed 2026-12-09T05:32Z
+Branch: worfy-accounts/10
 Blocked by: 03
 Source: [spec.md](../spec.md), «Ticket-ы», 9; «Решения владельца», 10, 20; «Решения советника без владельца», 4, 5;
 «Решения по реализации» («Harness и guard», «Интерфейс»); истории 25, 26, 28, 39; «Волны», Wave 2;
@@ -73,7 +74,39 @@ Source: [spec.md](../spec.md), «Ticket-ы», 9; «Решения владель
 ## Готово, когда
 
 - [ ] Contract test Health check: строка на аккаунт, critical по открытому Project-у; строка MCP Codex с Fix.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/first-run-checks.test.ts test/unit/health-severity.test.ts` exit 0 · mac - · 9a0da48cdfc02c5954b4e8cb01386acbd2d167ce
 - [ ] Contract test: Harness в каждой папке аккаунта и `CODEX_HOME`; guard закрывает папки аккаунтов; qmd переводит
       collection.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/harness-install.test.ts test/contract/harness-codex-install.test.ts test/contract/codex-harness-hooks.test.ts test/contract/guard-policy-parity.test.ts`, `bash harness/hooks/tests/guard-areas.test.sh`, `bash harness/bin/tests/qmd-collections.test.sh` exit 0 · mac - · 9a0da48cdfc02c5954b4e8cb01386acbd2d167ce
 - [ ] Датированные Amendment-ы ADR-0098, ADR-0109, ADR-0094, ADR-0122 влиты.
+  - evidence: commit pass · worfy-accounts/10: Health check, Harness, guard and qmd follow the folder of each Vendor account · - - · 9a0da48cdfc02c5954b4e8cb01386acbd2d167ce
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0; `ci-ok` зелёный на head PR.
+
+## Итог
+
+- **Health check.** Строка `account-login` («Sign-in · <имя>») на каждый аккаунт, добавленный после первого, с Fix
+  «Sign in…» (Terminal входа). Первый аккаунт остаётся строкой `claude-login`/`codex-login`; при двух аккаунтах Claude
+  Code у `claude-login` появляется имя аккаунта. Строки аккаунтов Claude Code critical, только пока ими пользуется
+  Project из списка («открытый Project» прочитан так: у ProjectStore нет состояния «закрыт»); строки Codex non-critical
+  всегда — со вторым аккаунтом Codex к нему привязан каждый Project, даже без Codex. Строка `codex-mcp-login`
+  («MCP sign-ins · <имя>») — на каждую папку Codex без `mcp_oauth_credentials_store = "file"`, когда у Codex два
+  аккаунта и больше; Fix идёт через новый `local` канал `vendors.codexMcpFileStore` с диалогом в main, потому что
+  `src/main/first-run/actions.ts` в этой Wave правит Ticket 07.
+- **Harness.** Установка и обновление Claude Code — в каждую существующую папку аккаунта (`CLAUDE_CONFIG_DIR` этой
+  папки, копия одна в папке данных Harness); Codex — в каждую `CODEX_HOME` аккаунта, одобрение hooks спрашивается у
+  каждой. Пока в папке аккаунта нет Harness, статус — `outdated`, поэтому установка после Update проходит и по ней
+  (`harness-after-update.ts` не менялся). Папку, где Harness поставлен руками, worfy не трогает.
+- **Guard.** `protected-areas.cjs` закрывает `CLAUDE_CONFIG_DIR`, `CODEX_HOME` Session-а и папки из
+  `vendor-accounts.json` как `~/.claude` и `~/.codex`, с теми же открытыми memory и plans; `roots.ts` — то же,
+  `productClosedFolders` добавляет папки аккаунтов.
+- **qmd.** `qmd-collections`, запущенный с `CLAUDE_CONFIG_DIR` нового аккаунта, переводит `<project>-memory` на
+  память Project-а там (и `qmd.covers`), exit 0. Сам после смены аккаунта он не запускается: вызов из смены аккаунта
+  (`src/main/projects/accounts.ts`) вне следа Ticket-а.
+- Правки вне «Где в коде»: `src/shared/ipc/first-run.ts`, `src/shared/health/severity.ts`, `src/shared/ipc/vendors.ts`,
+  `src/main/ipc/vendors.ts`, `src/main/vendors/account-folders.ts`, `src/main/ipc/first-run.ts`,
+  `src/renderer/shell/FirstRunChecks.tsx`, `src/main/agent/auto-approve/policy.ts`, `src/main/vendors/harness-hooks.ts`
+  (необязательный `trustIn` части driver-а: `src/main/ipc/harness.ts` не может импортировать часть Codex напрямую —
+  это держит `test/contract/codex-harness-hooks.test.ts`), `harness/lib/README.md`.
+- Не проверено: Windows (ждёт Windows verdict); сведение ответов о hooks всех папок Codex в `src/main/ipc/harness.ts` и окружение `appCodexStarterIn` — только
+  typecheck (сам `trustIn` проверен на fake app-server); диалог
+  `/hooks` по-прежнему называет одну папку Codex.

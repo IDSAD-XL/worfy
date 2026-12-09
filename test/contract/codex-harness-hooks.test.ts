@@ -248,6 +248,33 @@ describe('asking Codex (readCodexHooksTrust over the fake app-server)', () => {
   })
 })
 
+describe('asking Codex in the CODEX_HOME of a Codex account (trustIn, worfy-accounts ticket 10)', () => {
+  it('starts its app-server for that folder, and each folder keeps its own approval', async () => {
+    const first = codexHome
+    installHarness()
+    approvePluginHooks(first)
+    const account = join(scratch, 'codex-account')
+    codexHome = account
+    installHarness()
+    const homes: string[] = []
+    const part = codexHarnessHooksPart({
+      startIn: (home) => {
+        homes.push(home)
+        codexHome = home
+        return fakeStarter()
+      },
+    })
+    await expect(part.trustIn?.(account)).resolves.toBe('not-approved')
+    await expect(part.trustIn?.(first)).resolves.toBe('approved')
+    approvePluginHooks(account)
+    await expect(part.trustIn?.(account)).resolves.toBe('approved')
+    expect(homes).toEqual([account, first, account])
+    // The part of the app has the check too; Claude Code's keeps no approval in a folder of its own.
+    expect(codexHarnessHooks.trustIn).toBeTypeOf('function')
+    expect(claudeHarnessHooks.trustIn).toBeUndefined()
+  })
+})
+
 describe("the drivers' part", () => {
   it("Codex's driver checks the hooks with the refusal of the ticket; Claude Code's has a part of its own (worfy-harness-guarantees ticket 07)", () => {
     expect(codexDriver().harnessHooks).toBe(codexHarnessHooks)
