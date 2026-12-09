@@ -35,8 +35,8 @@ Note.
 lines (a PR of the Project's repository opens its GitHub page in the browser) and the first paragraph of its result,
 cut to three lines, with the date of the result; a Ticket without one says «No result yet». A click, Enter or Space on a
 Ticket opens its full text in place: only then is that one file read, and closing it drops the text. While an agent
-works on a Ticket, its row shows the same status line as its card. The arrow keys, Home and End walk the Tickets; a
-screen reader hears each as its number, title and state. A long Epic is drawn 40 Tickets at a time: the next 40 come
+works on a Ticket, its row shows the same status line as its card. The arrow keys, Home and End walk the Tickets, End to the
+Epic's last one; a screen reader hears each as its number, title and state. A long Epic is drawn 40 Tickets at a time: the next 40 come
 when the end of the list nears the view or when the keyboard reaches the last Tickets drawn.
 
 **The Work tab of the Epic overview** shows the work of the Epic, and opening it asks neither GitHub nor a model:

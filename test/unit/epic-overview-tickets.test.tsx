@@ -82,11 +82,14 @@ function readOf(tickets: OverviewTicketFacts[] = [facts(1, 'done', { prs: [{ rep
 // ── the fake preload ──────────────────────────────────────────────────────────
 
 let calls: { channel: string; input: unknown }[] = []
+/** When set, `tickets.read` refuses with this reason. */
+let ticketRefusal: string | null = null
 
 function install(): void {
   const bridge: WorfyBridge = {
     invoke: (channel, input) => {
       calls.push({ channel, input })
+      if (channel === 'tickets.read' && ticketRefusal !== null) return Promise.resolve({ ok: false, error: ticketRefusal })
       if (channel === 'tickets.read') {
         const { num, slug } = input as { num: number; slug: string }
         return Promise.resolve({ ok: true, value: { path: `/repos/shop/.scratch/${EPIC}/issues/0${num}-${slug}.md`, relative: `.scratch/${EPIC}/issues/0${num}-${slug}.md`, text: `# Ticket ${num}\n\nThe whole text of Ticket ${num}.\n` } })
@@ -105,6 +108,7 @@ const callsOf = (channel: string) => calls.filter((call) => call.channel === cha
 
 beforeEach(() => {
   calls = []
+  ticketRefusal = null
   state.repoUrl = 'https://github.com/example/shop'
   install()
 })
@@ -197,6 +201,14 @@ describe('the full text in place', () => {
     rerender(<EpicOverviewView projectId={PROJECT} read={readOf()} onBack={() => {}} />)
     await waitFor(() => expect(callsOf('tickets.read')).toHaveLength(2))
     expect(callsOf('tickets.read').map((call) => (call.input as { num: number }).num)).toEqual([2, 2])
+  })
+
+  it('a Ticket whose file cannot be read says why, not «Reading the Ticket…»', async () => {
+    ticketRefusal = 'no such file'
+    ticketsTab()
+    fireEvent.click(toggle(1))
+    await waitFor(() => expect(within(row(1)).getByTestId('ticket-body-error').textContent).toBe('The Ticket file could not be read: no such file'))
+    expect(within(row(1)).queryByText('Reading the Ticket…')).toBeNull()
   })
 })
 
@@ -303,6 +315,36 @@ describe('an Epic of 200+ Tickets', () => {
     expect(rows().length).toBeGreaterThan(TICKETS_PAGE)
     fireEvent.keyDown(toggle(TICKETS_PAGE), { key: 'ArrowDown' })
     expect(document.activeElement).toBe(toggle(TICKETS_PAGE + 1))
+  })
+
+  it('the keyboard reaches past the first part when it ends inside the second wave: Wave 1 of 30, Wave 2 of 180', () => {
+    const nums = (from: number, to: number) => Array.from({ length: to - from + 1 }, (_, at) => from + at).join(', ')
+    const plan = `# ${EPIC}: pay at the till\n\nStatus: accepted by the owner 2026-12-04\n\n## Waves\n\n| Wave | Tickets | What |\n|---|---|---|\n| 1 | ${nums(1, 30)} | the till |\n| 2 | ${nums(31, MANY)} | the receipt |\n`
+    const read = readOf(
+      Array.from({ length: MANY }, (_, at) => facts(at + 1, 'open')),
+      [],
+      plan,
+    )
+    expect(read.overview.waves.list.map((wave) => wave.tickets.length)).toEqual([30, MANY - 30])
+    ticketsTab(read)
+    // The first part: the 30 Tickets of Wave 1 and the first 10 of Wave 2, up to Ticket 40.
+    expect(rows().at(-1)!.getAttribute('data-num')).toBe(String(TICKETS_PAGE))
+    act(() => toggle(TICKETS_PAGE).focus())
+    expect(rows().length).toBeGreaterThan(TICKETS_PAGE)
+    fireEvent.keyDown(toggle(TICKETS_PAGE), { key: 'ArrowDown' })
+    expect(document.activeElement).toBe(toggle(TICKETS_PAGE + 1))
+  })
+
+  it('End goes to the last Ticket of the Epic, drawing the Tickets not drawn yet; Home back to the first', () => {
+    ticketsTab(many())
+    act(() => toggle(1).focus())
+    act(() => {
+      fireEvent.keyDown(toggle(1), { key: 'End' })
+    })
+    expect(rows()).toHaveLength(MANY)
+    expect(document.activeElement).toBe(toggle(MANY))
+    fireEvent.keyDown(toggle(MANY), { key: 'Home' })
+    expect(document.activeElement).toBe(toggle(1))
   })
 
   it('without IntersectionObserver every Ticket is drawn', () => {

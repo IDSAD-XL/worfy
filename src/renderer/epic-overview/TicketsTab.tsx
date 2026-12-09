@@ -9,7 +9,8 @@
 // drawn. Where the engine has no IntersectionObserver, every Ticket is drawn at once.
 //
 // The keyboard: each Ticket is a button (Tab, and Enter or Space opens it); the arrow keys, Home and End walk the
-// Tickets. A screen reader hears the number, the title and the state.
+// Tickets, End to the Epic's last one, drawing the Tickets not drawn yet. A screen reader hears the number, the title
+// and the state.
 import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent } from 'react'
 import type { EpicRead } from '../../shared/ipc/epic'
 import { invoke } from '../ipc'
@@ -202,6 +203,7 @@ export function TicketsTab({ projectId, read }: { projectId: string; read: EpicR
   const [limit, setLimit] = useState(TICKETS_PAGE)
   const end = useRef<HTMLDivElement>(null)
   const list = useRef<HTMLDivElement>(null)
+  const focusLast = useRef(false)
 
   // Whether a Session's turn runs is main's view of it, asked for once per Project (as the Canvas asks).
   useEffect(() => {
@@ -234,6 +236,14 @@ export function TicketsTab({ projectId, read }: { projectId: string; read: EpicR
     return () => observer.disconnect()
   }, [parts, shown, total])
 
+  // After End drew the rest: the focus on the last Ticket.
+  useEffect(() => {
+    if (!focusLast.current || shown < total) return
+    focusLast.current = false
+    const all = list.current?.querySelectorAll<HTMLElement>('[data-ticket-toggle]')
+    all?.[all.length - 1]?.focus()
+  }, [shown, total])
+
   if (overview.tickets.length === 0) return <p className="w-eo__muted w-eo__pad">This Epic has no Tickets yet.</p>
 
   const toggles = (): HTMLElement[] => [...(list.current?.querySelectorAll<HTMLElement>('[data-ticket-toggle]') ?? [])]
@@ -243,6 +253,12 @@ export function TicketsTab({ projectId, read }: { projectId: string; read: EpicR
     const at = all.indexOf(event.currentTarget)
     if (at === -1) return
     event.preventDefault()
+    // End is the Epic's last Ticket: the Tickets not drawn yet are drawn, and the focus goes there once they are.
+    if (event.key === 'End' && shown < total) {
+      focusLast.current = true
+      setLimit(total)
+      return
+    }
     const next = event.key === 'Home' ? 0 : event.key === 'End' ? all.length - 1 : Math.min(all.length - 1, Math.max(0, at + (event.key === 'ArrowDown' ? 1 : -1)))
     all[next]?.focus()
   }
