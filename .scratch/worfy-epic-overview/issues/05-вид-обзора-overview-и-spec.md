@@ -117,7 +117,10 @@ e2e `test/e2e/epic-overview.spec.ts` написан, локально не за�
 CI PR #2817 (e2e на macOS и Windows): у fixture-а e2e не было `origin/main`, канал верно читал папку Project-а
 («read from the Project folder»), а title строки источника всё равно говорил о коммите main. Исправлено с двух сторон:
 title следует тому же источнику, что и строка (коммит main, папка Project-а, Workflow folder — test на каждый, красный
-до исправления для папки Project-а); fixture получил локальный bare origin, и обзор в e2e читается с коммита main.
+до исправления для папки Project-а); fixture получил локальный bare origin, и обзор в e2e читается с коммита main. Второй красный шаг того же e2e: двойной
+щелчок по пустому полю целил правее рамки Epic-а, а рамка шире окна — точка была за правым краем окна, и Playwright
+видел, что событие перехватывает `<html>`. Canvas после выхода из обзора виден (screenshot CI); test теперь щёлкает под
+левым краем рамки и проверяет, что точка внутри поля.
 
 Вне раздела «Где в коде»: `src/renderer/shell/Toolbar.tsx` (тип `ShellView`), `test/unit/view-registry.test.tsx`
 (список видов), `src/renderer/epic-overview/spec-text.ts` (помощники вынесены: правило fast refresh), feature pages

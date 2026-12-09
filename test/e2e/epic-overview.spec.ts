@@ -110,11 +110,14 @@ test('a double click on an Epic frame and the palette open the Epic overview, Es
     await expect(overview).toBeHidden()
     await expect(frame).toBeVisible()
 
-    // The empty plane, far from the frame: a Note, as before.
+    // The empty plane under the frame: a Note, as before. The frame is wider than the window and runs past its right
+    // edge, so a point to its right is outside the window; one under its left end is on the visible plane.
     const pane = window.locator('.react-flow__pane')
     const [box, plane] = [await frame.boundingBox(), await pane.boundingBox()]
     if (box === null || plane === null) throw new Error('the frame or the plane has no box')
-    await pane.dblclick({ position: { x: Math.round(box.x + box.width + 120 - plane.x), y: Math.round(box.y + 40 - plane.y) } })
+    const point = { x: Math.round(box.x + 40 - plane.x), y: Math.round(box.y + box.height + 120 - plane.y) }
+    expect(point.x > 0 && point.x < plane.width && point.y > 0 && point.y < plane.height, `${JSON.stringify(point)} inside the plane`).toBe(true)
+    await pane.dblclick({ position: point })
     await expect(window.getByTestId('note-node')).toHaveCount(1)
     await expect(overview).toBeHidden()
   } finally {
