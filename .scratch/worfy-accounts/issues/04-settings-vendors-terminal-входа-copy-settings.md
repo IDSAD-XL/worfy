@@ -103,7 +103,7 @@ Source: [spec.md](../spec.md), «Ticket-ы», 3b; «Решения владел�
   `CLAUDE_CONFIG_DIR`, не побеждает папку аккаунта. У первого аккаунта переменной нет. Когда shell Terminal-а входа
   закончился, его Node уходит с Canvas.
 - **Кто вошёл в папку** — `src/main/vendors/account-sign-in.ts`: `accountInfo()` процесса Claude Code с
-  `CLAUDE_CONFIG_DIR` аккаунта, без сообщений (под `WORFY_AGENT=fake` отвечает fake агент), у Codex — `account/read`
+  `CLAUDE_CONFIG_DIR` аккаунта (запуск Agent SDK — в драйвере Claude, `src/main/vendors/claude/account-folder.ts`), без сообщений (под `WORFY_AGENT=fake` отвечает fake агент), у Codex — `account/read`
   app-server-а с `CODEX_HOME`. Ничего не хранится, пока человек не нажал Confirm (`vendors.confirmSignIn`).
 - Все новые каналы — `local` (ADR-0111, п. 8; ADR-0066): Linked machine не добавляет, не удаляет аккаунт и не входит в
   него.
