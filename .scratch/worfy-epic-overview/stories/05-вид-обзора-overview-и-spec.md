@@ -179,3 +179,20 @@ Code: `src/renderer/canvas/nodes/EpicFrameNode.tsx:93-96` · key lines: 94, 95
 3. Что произойдёт с watch main-а, когда человек уйдёт с обзора?
    - Ответ: эффект снимет подписку на `epic.changed` и вызовет `epic.unwatch`.
    - Строки: `src/renderer/epic-overview/EpicOverview.tsx:453`
+
+## 9. Что нашёл review и что осталось
+
+> VERIFIED
+>
+> Second CI fix of PR #2817 (worfy-epic-overview 05), delta 2639123b6..6fcf2eb54, test only, checked by the orchestrator.
+> CI on 2639123b6 passed the source-line step and failed at test/e2e/epic-overview.spec.ts:117: the double click on the empty plane timed out because the point «120 px right of the Epic frame» lay outside the 1400 px window (the frame is wider than the window), so <html> intercepted the pointer (CI screenshot and error context). After leaving the overview the Canvas is shown and the overview hidden — no product defect. The test now clicks under the frame's left end and asserts the point lies inside the plane before the click. Product code unchanged since verdict r3.
+> Implementer checks: pnpm typecheck 0 (includes test/e2e); pnpm lint 0; e2e static tests (e2e-imports-no-json, e2e-gh-stub, e2e-no-spawn-on-load, affected-tests, ci-scope-e2e; 178 tests) 0; story-check 0. The e2e itself runs only in CI.
+>
+> Review depth: medium — ticket 05
+> Review tokens: not measured
+
+Code: `test/e2e/epic-overview.spec.ts:117-117` · key lines: 117
+
+```ts
+    if (box === null || plane === null) throw new Error('the frame or the plane has no box')
+```

@@ -1,7 +1,8 @@
 # 10: Live Work track — вид: дорожки до «сейчас», ожидания и ошибки из журнала
 
 Type: task
-Status: claimed 2026-12-09T03:11Z
+Status: done 2026-12-09T05:27Z
+PR: #2820
 Branch: worfy-agent-turn/10
 Blocked by: 02, 09
 Source: [spec.md](../spec.md), «Ticket-ы», 10; «Решение», 8; «Решено советником» («Live Work track», «Privacy»);
@@ -46,8 +47,11 @@ Source: [spec.md](../spec.md), «Ticket-ы», 10; «Решение», 8; «Ре�
 - [ ] Unit и component test-ы live Work track зелёные.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/work-track-view.test.tsx test/unit/work-track-panel.test.tsx test/unit/work-track-lanes.test.ts test/unit/work-track-summary.test.ts test/contract/work-track-service.test.ts` exit 0 · mac - · b16547dcf930b39b605f5fbc91b716a2fed59e49
   - evidence: test-run pass · node scripts/vitest-electron.mjs test/unit/work-track-view.test.tsx test/unit/work-track-panel.test.tsx test/unit/work-track-lanes.test.ts test/unit/work-track-summary.test.ts test/contract/work-track-service.test.ts exit 0 · mac - · 12132a662a5ed3f9d5c068e73b066941e3ba2d7e
+  - evidence: review pass · PR #2820 · - - · 4c1a1cd0f3870a7db25dfd271569d700d2fec42e
 - [ ] e2e Work track Day live зелёный в `ci-ok`.
+  - evidence: review pass · PR #2820 · - - · 4c1a1cd0f3870a7db25dfd271569d700d2fec42e
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0; `ci-ok` зелёный на head PR.
+  - evidence: ci-check pass · https://github.com/IDSAD-XL/worfy/actions/runs/48228736414/job/148054350436 · ci - · 4c1a1cd0f3870a7db25dfd271569d700d2fec42e
 - [ ] (вручную) Сделай: в Stable worfy держи открытым Work track Day, пока идёт волна, запущенная вручную → Должно быть:
       дорожки растут, видно, кто ждёт твоего ответа и где ошибка; раскрытые Session-ы и прокрутка не сбиваются.
   - needs: mac stable

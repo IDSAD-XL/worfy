@@ -177,3 +177,14 @@ Ticket-ы 06 и 08. Кнопки Add account нет.
    - Ответ: Orchestrator стартует при активации; аккаунт должен лежать в настройках до этого, иначе первая Session
      пошла бы на первом аккаунте.
    - Строки: `src/main/ipc/projects.ts:265`, `src/main/ipc/projects.ts:269`
+
+## 9. Что нашёл review и что осталось
+
+> VERIFIED
+>
+> Rebase only. PR #2815 (worfy-accounts 05) rebased onto main f61974654 after #2819 fixed the red main guard test; new head 1703c348c.
+> git range-diff against the r2 head c64e37ffd: all 6 commits are identical (no line differs). The round-2 verdict stands. CI on c64e37ffd was red only on test/unit/vendor-homes-readers.test.ts, which was red on main itself until #2819.
+> Implementer checks after the rebase: test/unit/vendor-homes-readers.test.ts 4 passed 0; pnpm typecheck 0; story-check 0.
+>
+> Review depth: medium — rebase check by the orchestrator
+> Review tokens: not measured
