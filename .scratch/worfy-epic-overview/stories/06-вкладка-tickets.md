@@ -30,7 +30,7 @@ Code: `src/renderer/epic-overview/EpicOverview.tsx:406-408` · key lines: 407
 
 ## 3. Полный текст читается только при раскрытии
 
-Code: `src/renderer/epic-overview/TicketsTab.tsx:110-124` · key lines: 111, 120
+Code: `src/renderer/epic-overview/TicketsTab.tsx:111-125` · key lines: 112, 116, 121
 
 ```tsx
 function TicketText({ projectId, epic, ticket, read, id, labelledBy }: { projectId: string; epic: string; ticket: OverviewTicket; read: EpicRead; id: string; labelledBy: string }) {
@@ -52,7 +52,8 @@ function TicketText({ projectId, epic, ticket, read, id, labelledBy }: { project
 
 - Что делает: компонент живёт, только пока Ticket раскрыт. Он читает один файл через `tickets.read`, тем же
   `useTicketText`, что focus mode. `version: read` перечитывает текст при каждом новом `epic.read`. Ссылки текста
-  открывают только материалы, найденные каналом, как в остальном обзоре.
+  открывают только материалы, найденные каналом, как в остальном обзоре. «Reading the Ticket…» стоит, только пока нет
+  ни текста, ни ошибки: отказ канала показывает `TicketBody` словами «The Ticket file could not be read: …».
 - Почему здесь: Ticket велит грузить текст отдельным вызовом канала, а свёрнутому Ticket-у текст не держать. Канал
   `epic.read` по своему описанию (`src/shared/ipc/epic.ts`) отдаёт полный текст Ticket-а через `tickets.read`.
 - Без него: либо текст всех 200+ Ticket-ов шёл бы в модель, либо раскрытие ничего не показывало бы.
@@ -62,7 +63,7 @@ function TicketText({ projectId, epic, ticket, read, id, labelledBy }: { project
 
 ## 4. Длинный Epic рисуется частями
 
-Code: `src/renderer/epic-overview/TicketsTab.tsx:219-235` · key lines: 220, 229, 231
+Code: `src/renderer/epic-overview/TicketsTab.tsx:221-237` · key lines: 222, 231, 233
 
 ```tsx
   const parts = typeof IntersectionObserver === 'function'
@@ -95,7 +96,7 @@ Code: `src/renderer/epic-overview/TicketsTab.tsx:219-235` · key lines: 220, 229
 
 ## 5. Клавиатура: стрелки ходят по Ticket-ам и дорисовывают список
 
-Code: `src/renderer/epic-overview/TicketsTab.tsx:240-251` · key lines: 243, 246, 250
+Code: `src/renderer/epic-overview/TicketsTab.tsx:250-267` · key lines: 253, 257, 262, 266
 
 ```tsx
   const onKeyDown = (event: KeyboardEvent<HTMLButtonElement>) => {
@@ -104,6 +105,12 @@ Code: `src/renderer/epic-overview/TicketsTab.tsx:240-251` · key lines: 243, 246
     const at = all.indexOf(event.currentTarget)
     if (at === -1) return
     event.preventDefault()
+    // End is the Epic's last Ticket: the Tickets not drawn yet are drawn, and the focus goes there once they are.
+    if (event.key === 'End' && shown < total) {
+      focusLast.current = true
+      setLimit(total)
+      return
+    }
     const next = event.key === 'Home' ? 0 : event.key === 'End' ? all.length - 1 : Math.min(all.length - 1, Math.max(0, at + (event.key === 'ArrowDown' ? 1 : -1)))
     all[next]?.focus()
   }
@@ -113,12 +120,15 @@ Code: `src/renderer/epic-overview/TicketsTab.tsx:240-251` · key lines: 243, 246
 ```
 
 - Что делает: каждый Ticket — кнопка. Tab, Enter и Space работают как у любой кнопки. Стрелки, Home и End
-  переводят фокус между кнопками Ticket-ов. Фокус на одном из пяти последних нарисованных дорисовывает следующую часть.
+  переводят фокус между кнопками Ticket-ов. End ведёт к последнему Ticket-у Epic-а: сначала дорисовываются все
+  оставшиеся, фокус ставит эффект после отрисовки. Фокус на одном из пяти последних нарисованных дорисовывает
+  следующую часть; место Ticket-а считается по всему списку (`wave.start + at`), а не внутри волны.
 - Почему здесь: Ticket требует проход стрелками или Tab и раскрытие по Enter. Догрузка по фокусу нужна из-за
   ленивой загрузки: без неё клавиатура упиралась бы в конец первой части.
 - Без него: стрелки ничего не делали бы, а Ticket 41 и дальше были бы недостижимы с клавиатуры без прокрутки мышью.
 - Требование: [Что строить, п. 5](../issues/06-вкладка-tickets.md#что-строить)
-- Риски и пробелы test-ов: End ведёт к последнему нарисованному Ticket-у, а не к последнему Ticket-у Epic-а.
+- Риски и пробелы test-ов: End рисует сразу все оставшиеся Ticket-ы — у Epic-а из 207 это один длинный кадр; e2e
+  этот путь не проходит. Догрузка внутри второй волны проверена test-ом с волнами из 30 и 180 Ticket-ов.
 
 ## 6. e2e: 210 Ticket-ов в пределах budget main thread
 
@@ -157,20 +167,23 @@ Code: `test/e2e/epic-overview.spec.ts:159-168` · key lines: 163, 166, 167
 
 ## 8. Как проверено
 
-- `node scripts/vitest-electron.mjs test/unit/epic-overview-tickets.test.tsx` — сначала 11 красных, теперь exit 0.
-- Test-ы модулей, которые импортируют изменённые файлы (17 файлов, 434 passed, 1 skipped) — exit 0.
+- `node scripts/vitest-electron.mjs test/unit/epic-overview-tickets.test.tsx` — сначала 11 красных, теперь 14 passed,
+  exit 0.
+- Test-ы модулей, которые импортируют изменённые файлы (17 файлов, 437 passed, 1 skipped) — exit 0.
 - `pnpm typecheck` — exit 0; `pnpm lint` — exit 0.
 - Mutant-ы, все красные: текст грузится и у свёрнутых Ticket-ов — 3 test-а; фокус не дорисовывает список — 1;
-  раскрытый Ticket не перечитывается при новом `epic.read` — 1.
+  раскрытый Ticket не перечитывается при новом `epic.read` — 1. Раунд 2 (после ревью): `onFocusAt(at)` вместо
+  `onFocusAt(wave.start + at)` — 1 (test с волнами из 30 и 180); без `&& text.error === undefined` ошибка чтения
+  прячется за «Reading the Ticket…» — 1; End без дорисовки — 1.
 
 ## Проверить себя
 
 1. Почему раскрытый Ticket читается заново, когда обзор перечитан, хотя у модели обзора нет хэша файла Ticket-а?
    - Ответ: в `useTicketText` уходит `version: read`, и новый объект `epic.read` — новая версия.
-   - Строки: `src/renderer/epic-overview/TicketsTab.tsx:111`
+   - Строки: `src/renderer/epic-overview/TicketsTab.tsx:112`
 2. Как пользователь клавиатуры попадает к Ticket-у 41, если нарисованы только первые 40?
    - Ответ: фокус на одном из пяти последних нарисованных добавляет следующую часть, и стрелка вниз идёт дальше.
-   - Строки: `src/renderer/epic-overview/TicketsTab.tsx:250`
+   - Строки: `src/renderer/epic-overview/TicketsTab.tsx:266`
 3. Что станет со списком в движке без IntersectionObserver?
    - Ответ: он рисуется целиком: `shown` равен `total`.
-   - Строки: `src/renderer/epic-overview/TicketsTab.tsx:220`
+   - Строки: `src/renderer/epic-overview/TicketsTab.tsx:222`

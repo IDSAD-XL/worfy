@@ -48,10 +48,13 @@ Source: [spec.md](../spec.md), «Ticket-ы», 6; «Решение», 3 (Tickets)
 
 - [ ] Component test: Ticket-ы по волнам с состоянием, PR и результатом; Ticket без `## Итог` — «No result yet».
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/epic-overview-tickets.test.tsx` exit 0 · mac - · b76791bc6cb8b4dd1693508cf556a2fef048af0a
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/epic-overview-tickets.test.tsx` exit 0 · mac - · 04e49f97df5c8399a27ebcdcdcfb044886c219bb
 - [ ] Component test: раскрытие Ticket-а — один вызов чтения его текста; свёрнутые Ticket-ы текста не грузят.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/epic-overview-tickets.test.tsx` exit 0 · mac - · b76791bc6cb8b4dd1693508cf556a2fef048af0a
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/epic-overview-tickets.test.tsx` exit 0 · mac - · 04e49f97df5c8399a27ebcdcdcfb044886c219bb
 - [ ] Component test: у Ticket-а в работе строка статуса агента; клавиатура и axe — 0 нарушений.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/epic-overview-tickets.test.tsx` exit 0 · mac - · b76791bc6cb8b4dd1693508cf556a2fef048af0a
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/epic-overview-tickets.test.tsx` exit 0 · mac - · 04e49f97df5c8399a27ebcdcdcfb044886c219bb
 - [ ] e2e: обзор Epic-а из 200+ Ticket-ов в пределах budget main thread (ADR-0116).
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0; `ci-ok` зелёный на head PR.
 
@@ -72,11 +75,15 @@ Source: [spec.md](../spec.md), «Ticket-ы», 6; «Решение», 3 (Tickets)
   ближе 600 px к видимой части панели (IntersectionObserver), или когда фокус клавиатуры доходит до одного из
   последних пяти нарисованных. Без IntersectionObserver рисуется весь список.
 - **Клавиатура:** каждый Ticket — кнопка с `aria-expanded`. Screen reader слышит «NN title, state». Стрелки, Home и
-  End ходят по Ticket-ам. Раскрытый текст — region, на него указывает `aria-controls`.
+  End ходят по Ticket-ам; End ведёт к последнему Ticket-у Epic-а и сначала дорисовывает оставшиеся. Раскрытый текст —
+  region, на него указывает `aria-controls`. Если файл не прочитался, раскрытый Ticket пишет «The Ticket file could not
+  be read: …».
 - `ticket-text.ts`: `useTicketText` принимает `version` любого вида. `TicketBody.tsx`: необязательный `fileLink`.
 
-Проверки: `test/unit/epic-overview-tickets.test.tsx` (11 test-ов) и test-ы модулей, которые импортируют изменённые
-файлы (17 файлов, 434 passed) — exit 0. `pnpm typecheck` и `pnpm lint` — exit 0. Mutant-ы — все красные: текст
+Проверки: `test/unit/epic-overview-tickets.test.tsx` (14 test-ов) и test-ы модулей, которые импортируют изменённые
+файлы (17 файлов, 437 passed) — exit 0. `pnpm typecheck` и `pnpm lint` — exit 0. Mutant-ы — все красные: текст
 грузится и у свёрнутых Ticket-ов; фокус не дорисовывает список; раскрытый Ticket не перечитывается при новом
-`epic.read`. e2e (`test/e2e/epic-overview.spec.ts`, Epic из 210 Ticket-ов, блок main thread и кадр окна ≤ 200 ms)
+`epic.read`. После ревью (раунд 2) добавлены test-ы: догрузка по фокусу внутри второй волны (волны из 30 и 180
+Ticket-ов) и ошибка чтения раскрытого Ticket-а. Mutant-ы `onFocusAt(at)`, без `&& text.error === undefined` и End без
+дорисовки — красные. e2e (`test/e2e/epic-overview.spec.ts`, Epic из 210 Ticket-ов, блок main thread и кадр окна ≤ 200 ms)
 написан и проходит typecheck, но локально не запускался (решение владельца): его прогоняет CI.
