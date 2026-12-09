@@ -13,7 +13,7 @@ inbox тем же запросом и падал так же.
 
 ## 2. Лёгкий запрос и признак внутренней ошибки
 
-Code: `src/main/github/inbox.ts:107-116` · key lines: 107, 109, 116
+Code: `src/main/github/inbox.ts:107-118` · key lines: 107, 109, 118
 
 ```ts
 export const PULL_FIELDS = pullFields(true)
@@ -23,14 +23,17 @@ export const PULL_FIELDS_LIGHT = pullFields(false)
 /**
  * GitHub's internal error of a GraphQL query ("Something went wrong while executing your query on <time>. Please
  * include `<id>` …"). GitHub answers so, every time, for the required reviewers of the rulesets of some repositories
- * (worfy-polish 235): the details of their PRs are then read with PULL_FIELDS_LIGHT.
+ * (worfy-polish 235): the details of their PRs are then read with PULL_FIELDS_LIGHT. GitHub's timeout starts with the
+ * same words ("… This may be the result of a timeout, or it could be a GitHub bug.", with HTTP 502, 504 or 200): it
+ * stays a timeout (failureOf), never this error.
  */
-export const isGithubInternalError = (reason: string): boolean => /\bSomething went wrong while executing your query\b/u.test(reason)
+export const isGithubInternalError = (reason: string): boolean => /\bSomething went wrong while executing your query\b/u.test(reason) && failureOf(reason) !== 'timeout'
 ```
 
 - Что делает: полный запрос (`PULL_FIELDS`) и лёгкий (`PULL_FIELDS_LIGHT`) собираются одной функцией `pullFields` и
   отличаются только `requiredReviewers { minimumApprovals }` в правилах ruleset-а. `isGithubInternalError` узнаёт
-  внутреннюю ошибку GitHub по её тексту.
+  внутреннюю ошибку GitHub по её тексту, но не timeout GitHub-а с теми же первыми словами: его `failureOf` считает
+  timeout-ом (раунд 2 review), и страница делится пополам, как раньше.
 - Почему здесь: тикет называет `PULL_FIELDS`/`BASE_RULES` в `src/main/github/inbox.ts`; PR search берёт запрос
   отсюда же (`detailsArgs`).
 - Без него: нечем прочитать PR такого репозитория, и нечем отличить эту ошибку от любой другой.
@@ -41,7 +44,7 @@ export const isGithubInternalError = (reason: string): boolean => /\bSomething w
 
 ## 3. Деление страницы и память о репозитории
 
-Code: `src/main/github/inbox.ts:880-901` · key lines: 881, 893, 895, 897, 898
+Code: `src/main/github/inbox.ts:882-903` · key lines: 883, 895, 897, 899, 900
 
 ```ts
   private async readPage(page: readonly PullRef[], root: string, env: GhEnv, cache: AccountCache, repos: ReadonlyMap<string, string>, light = false): Promise<void> {
@@ -85,7 +88,7 @@ Code: `src/main/github/inbox.ts:880-901` · key lines: 881, 893, 895, 897, 898
 
 ## 4. Неизвестные required reviewers — решает GitHub
 
-Code: `src/main/github/inbox.ts:307-307` · key lines: 307
+Code: `src/main/github/inbox.ts:309-309` · key lines: 309
 
 ```ts
     rules: reviewers ? rules : rules.map((rule) => ({ ...rule, moreRules: true })),
@@ -140,20 +143,23 @@ Code: `src/main/github/pr-search.ts:434-446` · key lines: 437, 438, 443, 444
 ## 7. Как проверено
 
 - `node scripts/vitest-electron.mjs` по 26 test-файлам, что импортируют `inbox.ts`, `pr-search.ts` или gh-stand-in —
-  exit 0, 1160 test-ов.
-- Три новых test-а красные на коде `origin/main` (исходники `inbox.ts` и `pr-search.ts` временно возвращены).
+  exit 0, 1163 test-а (раунд 2).
+- Три новых test-а раунда 1 красные на коде `origin/main` (исходники `inbox.ts` и `pr-search.ts` временно
+  возвращены). Два test-а раунда 2 с текстом timeout-а GitHub-а (inbox и PR search) красные на коде раунда 1.
 - Mutant-ы, все красные: без `moreRules: true`; без `cache.lightRepos.add`; `isGithubInternalError`, узнающий и
-  «Resource limits»; без записи `lightRepos` в PR search (выжил на первой версии test-а, test дописан).
+  «Resource limits»; без записи `lightRepos` в PR search (выжил на первой версии test-а, test дописан). Раунд 2:
+  без `failureOf(reason) !== 'timeout'` (это код раунда 1); без `!light` в `pr-search.ts` (зацикливается, test
+  PR search «лёгкий запрос тоже падает» упирается в timeout).
 - `pnpm typecheck` — exit 0, `pnpm lint` — exit 0 (в нём `evidence-check --changed`).
 
 ## Проверить себя
 
 1. Почему после упавшего лёгкого запроса репозиторий не попадает в `lightRepos`?
    Ответ: ошибка лёгкого чтения выбрасывается из вложенного `readPage` раньше строки `cache.lightRepos.add`.
-   Строки: `src/main/github/inbox.ts:897-898`
+   Строки: `src/main/github/inbox.ts:899-900`
 2. Почему ошибка «Resource limits for this query exceeded» не вызывает лёгкий запрос?
    Ответ: `isGithubInternalError` узнаёт только текст «Something went wrong while executing your query».
-   Строки: `src/main/github/inbox.ts:116-116`
+   Строки: `src/main/github/inbox.ts:118-118`
 3. Откуда берётся решение «approved» для PR, прочитанного лёгким запросом?
    Ответ: из `reviewDecision` GitHub-а: правила получили `moreRules: true`, и свой счёт worfy не решает.
-   Строки: `src/main/github/inbox.ts:307-307`
+   Строки: `src/main/github/inbox.ts:309-309`

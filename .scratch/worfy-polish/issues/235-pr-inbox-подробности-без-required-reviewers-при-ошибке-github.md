@@ -60,13 +60,17 @@ wrong while executing your query on 2026-12-09T15:50:28Z. Please include `…` w
       `moreRules: true`, решение из `reviewDecision`; PR репозитория B читаются полным запросом; второе чтение не
       шлёт полный запрос для A. Красный до правки.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/pr-inbox.test.ts test/contract/pr-search.test.ts` exit 0 · mac - · 30531ceb0fadbb10343f54de98bc76b8c1998d3e
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/pr-inbox.test.ts test/contract/pr-search.test.ts` exit 0 (round 2) · mac - · 4d57a380c239419f0907fc9c30a4ac280874e3d6
 - [ ] Test (inbox): лёгкий запрос тоже падает → чтение падает с ошибкой GitHub, как сейчас; другая ошибка (не
       «Something went wrong») не вызывает лёгкий запрос. Красный до правки там, где поведение новое.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/pr-inbox.test.ts test/contract/pr-search.test.ts` exit 0 · mac - · 30531ceb0fadbb10343f54de98bc76b8c1998d3e
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/pr-inbox.test.ts test/contract/pr-search.test.ts` exit 0 (round 2) · mac - · 4d57a380c239419f0907fc9c30a4ac280874e3d6
 - [ ] Test (PR search): PR вне inbox из репозитория A читается лёгким запросом и показывается. Красный до правки.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/pr-inbox.test.ts test/contract/pr-search.test.ts` exit 0 · mac - · 30531ceb0fadbb10343f54de98bc76b8c1998d3e
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/pr-inbox.test.ts test/contract/pr-search.test.ts` exit 0 (round 2) · mac - · 4d57a380c239419f0907fc9c30a4ac280874e3d6
 - [ ] Страница PR inbox в `docs/features/` говорит о новом поведении.
   - evidence: commit pass · worfy-polish/235: finish the light details query — PR search test checks the next read, feature page, result · - - · 30531ceb0fadbb10343f54de98bc76b8c1998d3e
+  - evidence: commit pass · worfy-polish/235: GitHub's timeout answer stays a timeout, never the light query · - - · 4d57a380c239419f0907fc9c30a4ac280874e3d6
 - [ ] Orchestrator проверил на настоящих репозиториях того Project-а после merge: лёгкий запрос отвечает exit 0, вид
       Pull requests не пишет «The last read failed» (manual)
   - needs: mac stable
