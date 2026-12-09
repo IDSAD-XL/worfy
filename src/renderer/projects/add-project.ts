@@ -1,6 +1,23 @@
 // "Add project" asked for from outside the Projects section (worfy-onboarding ticket 07): "Connect…"
 // of Getting started opens the same thing as "+" of Projects. The Projects section owns that flow —
-// the Machine step, the folder picker, the connect dialog — and listens here; anything else asks.
+// the Machine step, the account step, the folder picker, the connect dialog — and listens here; anything else asks.
+//
+// The account step (worfy-accounts ticket 05, owner's decisions 5 and 14): which Vendors "Add project" asks an account
+// of — those with two accounts or more on the Machine of the Project (`projects.accounts.choices`); none while each
+// Vendor has one, and then nothing new is shown.
+import type { VendorId } from '../../shared/vendors/vendor'
+
+/** A Vendor with the accounts to choose from, as `projects.accounts.choices` answers it. */
+export interface AccountChoice {
+  vendor: VendorId
+  /** The first account, then the ones added; a label is null only while the first account is its Vendor's only one. */
+  accounts: readonly { id: string; label: string | null }[]
+}
+
+/** The Vendors of `choices` with two accounts or more, in their order. */
+export function accountsToChoose(choices: { vendors: readonly AccountChoice[] }): AccountChoice[] {
+  return choices.vendors.filter((each) => each.accounts.length >= 2)
+}
 
 type Listener = () => void
 

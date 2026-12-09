@@ -13,7 +13,9 @@ import { tmpdir } from 'node:os'
 import { join, relative } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { TerminalNodeOpen } from '../../src/main/ipc/terminal'
+import { settingsPath } from '../../src/main/projects/settings'
 import { VendorAccountStore } from '../../src/main/vendors/accounts-store'
+import { defaultProjectSettings } from '../../src/shared/projects/action-templates'
 import { CODEX_MCP_OAUTH_FILE_STORE } from '../../src/main/vendors/account-folders'
 import {
   vendorsAccountSignIn,
@@ -52,9 +54,17 @@ function snapshot(dir: string): Record<string, string> {
 }
 
 /** The handlers over a store, a home and first folders of a temporary root, with stand-ins for the rest. */
-function setup(options: { projectsUsing?: (accountId: string) => string[] } = {}) {
+function setup(options: { projectsUsing?: (accountId: string) => string[]; projects?: readonly string[] } = {}) {
   const root = mkdtempSync(join(realpathSync(tmpdir()), 'worfy-vendor-accounts-ipc-'))
   roots.push(root)
+  // The Projects of the Machine (worfy-accounts ticket 05), each with a settings.json in a data folder of the root.
+  const projectDir = (id: string): string => join(root, 'data', 'projects', id)
+  const projects = (options.projects ?? []).map((name) => ({ id: `${name}-0000000a`, name, path: join(root, name) }))
+  for (const project of projects) {
+    mkdirSync(projectDir(project.id), { recursive: true })
+    writeFileSync(settingsPath(projectDir(project.id)), `${JSON.stringify(defaultProjectSettings('plugin'))}\n`)
+  }
+  const savedAccounts = (id: string): unknown => (JSON.parse(readFileSync(settingsPath(projectDir(id)), 'utf8')) as { vendorAccounts?: unknown }).vendorAccounts
   const home = join(root, 'home')
   const firstClaude = join(home, '.claude')
   const firstCodex = join(home, '.codex')
@@ -76,13 +86,14 @@ function setup(options: { projectsUsing?: (accountId: string) => string[] } = {}
       read.push(account)
       return Promise.resolve({ signedIn: true, signIn: WORK, plan: 'Claude Max' })
     },
-    projectsUsing: options.projectsUsing ?? (() => []),
+    ...(options.projectsUsing === undefined ? {} : { projectsUsing: options.projectsUsing }),
+    projects: () => ({ list: () => projects, dataDir: projectDir }),
     openTerminal: (event, request) => {
       opened.push({ event, request })
       return Promise.resolve({ pid: 4242, shell: 'zsh', replay: '', end: 0, sizes: [], started: true, exited: null })
     },
   })
-  return { root, home, firstClaude, firstCodex, store, opened, read, module }
+  return { root, home, firstClaude, firstCodex, store, opened, read, module, projects, projectDir, savedAccounts }
 }
 
 const EVENT = { sender: 'the window' }
@@ -191,6 +202,21 @@ describe('Add account', () => {
     },
   )
 
+  it('the second account of a Vendor binds every Project of the Machine to the first one, by either folder (worfy-accounts ticket 05)', async () => {
+    const { module, root, projects, savedAccounts } = setup({ projects: ['alpha', 'beta'] })
+    expect(projects.map((project) => savedAccounts(project.id))).toEqual([undefined, undefined])
+    await addWork(module)
+    expect(projects.map((project) => savedAccounts(project.id))).toEqual([{ claude: firstVendorAccountId('claude') }, { claude: firstVendorAccountId('claude') }])
+    // An existing folder takes the same path: Codex's second account binds the Codex side too.
+    const existing = join(root, 'codex-client')
+    mkdirSync(existing)
+    await call(module, 'vendors.addAccount', { vendor: 'codex', label: 'Client', firstLabel: 'Personal Codex', folder: { kind: 'existing', path: existing }, copySettings: false })
+    expect(projects.map((project) => savedAccounts(project.id))).toEqual([
+      { claude: firstVendorAccountId('claude'), codex: firstVendorAccountId('codex') },
+      { claude: firstVendorAccountId('claude'), codex: firstVendorAccountId('codex') },
+    ])
+  })
+
   it('a New folder that was already there before the call is never removed', async () => {
     const { module, home } = setup()
     mkdirSync(join(home, '.claude-work'))
@@ -230,6 +256,16 @@ describe('Rename and Remove', () => {
     expect(store.get(work.id)).toBeDefined()
     expect(await call(module, 'vendors.removeAccount', { accountId: work.id, confirmed: true })).toEqual({ removed: true, projects: ['Client portal', 'Billing'] })
     expect(store.get(work.id)).toBeUndefined()
+  })
+
+  it('Remove of an account a Project names (its settings.json) asks first, naming that Project (worfy-accounts ticket 05)', async () => {
+    const { module, store, projects, projectDir } = setup({ projects: ['alpha', 'beta'] })
+    const work = await addWork(module)
+    const [alpha] = projects
+    if (alpha === undefined) throw new Error('no Project alpha')
+    writeFileSync(settingsPath(projectDir(alpha.id)), JSON.stringify({ ...defaultProjectSettings('plugin'), vendorAccounts: { claude: work.id } }))
+    expect(await call(module, 'vendors.removeAccount', { accountId: work.id, confirmed: false })).toEqual({ removed: false, projects: ['alpha'] })
+    expect(store.get(work.id)).toBeDefined()
   })
 
   it('the first account cannot be removed', async () => {

@@ -50,8 +50,10 @@ folder in front of it, `CLAUDE_CONFIG_DIR='<folder>' claude` (Codex: `CODEX_HOME
 `$env:CODEX_HOME = '<folder>'; codex login`; the first account has no such variable), so a shell profile that sets the
 variable itself does not win. The user signs in there and presses "Check again"; the Node goes when its shell ends.
 "Remove" asks first and says the folder stays: worfy takes the
-account off its list and never deletes the folder. When Projects use the account, it names them and removes only on
-"Remove anyway". The flow that adds an account is built — a label (and a label for the first account, `Default` by
+account off its list and never deletes the folder. When Projects use the account — their settings name it, see
+[Projects](projects.md) — it names them and removes only on "Remove anyway". The second account of a Vendor binds every
+Project of the Machine that names none to the Vendor's first account, so adding an account moves no Project. The flow
+that adds an account is built — a label (and a label for the first account, `Default` by
 default), then "New folder" (`~/.claude-<label>`, `~/.codex-<label>`) or "Use existing folder", the Terminal of the
 sign-in, and `<label>: <email> · <organisation>` to confirm — but no button opens it yet: it appears once Sessions run in
 an account's folder. "Copy settings from "<first label>"", on by default for a New folder, copies once CLAUDE.md,

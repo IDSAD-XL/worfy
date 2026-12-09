@@ -27,6 +27,7 @@ import { failureReason } from '../../shared/ipc/channels'
 import { PROFILE_COMMANDS } from '../../shared/ipc/profile-edit'
 import { withGithubAccount, type ConnectFolder, type ConnectMode, type DraftIssue, type GithubChoice, type ProfileDraft, type ProjectsState, type ProjectView } from '../../shared/ipc/projects'
 import { TEMP_FOLDER_LABEL, TEMP_FOLDER_WARNING } from '../../shared/temp-folder'
+import type { VendorId } from '../../shared/vendors/vendor'
 import { invoke, invokeOn, subscribe, subscribeOn } from '../ipc'
 import { Chip, type ChipVariant } from '../theme/Chip'
 import { Dialog } from '../theme/kit/Dialog'
@@ -59,6 +60,8 @@ export interface ConnectProjectProps {
   onPickAnother: () => void
   /** The Harness stops the connection: the first-run screen sets it up. */
   onFirstRun: () => void
+  /** The Vendor accounts the account step of "Add project" chose (worfy-accounts ticket 05); sent with Connect. */
+  vendorAccounts?: Partial<Record<VendorId, string>>
 }
 
 type Step =
@@ -171,7 +174,7 @@ const CONNECT_CHIP: Record<ChipTone, { variant: ChipVariant; bordered?: true; ic
 /** How long an edit waits for the next one before the Harness checks the draft. */
 export const CHECK_DELAY_MS = 350
 
-export function ConnectProject({ folder, machine, machineName, harnessHome, onClose, onConnected, onPickAnother, onFirstRun }: ConnectProjectProps) {
+export function ConnectProject({ folder, machine, machineName, harnessHome, onClose, onConnected, onPickAnother, onFirstRun, vendorAccounts }: ConnectProjectProps) {
   const multi = folder.kind === 'multi-repo'
   /** The folder is on a Linked machine. */
   const remote = typeof machine === 'string'
@@ -304,7 +307,7 @@ export function ConnectProject({ folder, machine, machineName, harnessHome, onCl
     if (draft === null || writing || checking || readingAccounts || checkError !== null || issues.length > 0) return
     setWriting(true)
     setMessage(null)
-    const result = await call('projects.connect.write', { root: folder.root, draft })
+    const result = await call('projects.connect.write', { root: folder.root, draft, ...(vendorAccounts === undefined ? {} : { vendorAccounts }) })
     setWriting(false)
     if (!result.ok) {
       setMessage({ error: true, text: failureReason('projects.connect.write', result.error) })

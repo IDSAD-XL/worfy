@@ -471,11 +471,24 @@ describe('the Getting started panel', () => {
     const { default: ProjectsSection } = await import('../../src/renderer/shell/sidebar/ProjectsSection')
     const { unmount } = render(<ProjectsSection />)
     const picks = () => main.calls.filter((call) => call.channel === 'projects.pickFolder').map((call) => call.input)
+    // One account of each Vendor (worfy-accounts ticket 05): "Add project" asks no account, the folder picker comes next.
+    const oneAccountEach = async (count: number): Promise<void> => {
+      const asked = await waitFor(() => {
+        const calls = main.calls.filter((call) => call.channel === 'projects.accounts.choices')
+        expect(calls).toHaveLength(count)
+        return calls[count - 1]!
+      })
+      await act(async () => {
+        asked.answer({ ok: true, value: { vendors: [{ vendor: 'claude', accounts: [{ id: 'claude-first', label: null }] }] } })
+      })
+    }
     fireEvent.click(screen.getByRole('button', { name: 'Add project' }))
+    await oneAccountEach(1)
     await waitFor(() => expect(picks()).toEqual([{ purpose: 'project' }]))
     act(() => {
       expect(requestAddProject()).toBe(true)
     })
+    await oneAccountEach(2)
     await waitFor(() => expect(picks()).toEqual([{ purpose: 'project' }, { purpose: 'project' }]))
     unmount()
     // Nothing listens once the section is gone.

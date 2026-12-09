@@ -72,6 +72,7 @@ import type { OneShot } from '../vendors/one-shot'
 import { vendorDriver } from '../vendors/registry'
 import { profileRunner, readGithubAccount } from '../workflow/profile'
 import { appInstaller } from './harness'
+import { appProjectAccounts } from './project-accounts'
 import { defineHandler, emit, type EventTarget, type HandlerModule } from './index'
 
 const store = projectStore()
@@ -240,6 +241,34 @@ export async function settleReviewOffers(): Promise<void> {
 }
 
 const listedIds = (): Set<string> => new Set(store.list().map((project) => project.id))
+
+/** The id of the Project a ProjectStore add put into the list; null for a rejected folder. */
+const addedProjectId = (result: Awaited<ReturnType<typeof store.add>>): string | null => (result.status === 'added' ? result.project.id : null)
+
+/**
+ * An add of "Add project" with the Vendor accounts it chose (worfy-accounts ticket 05, owner's decision 14). Without
+ * them, `add` as before. With them — each checked to be one of this Machine's accounts of its Vendor first — the
+ * Project is added without becoming active, a Project new to the list gets them written into its settings, and only
+ * then is it made active: its Orchestrator, which starts when the Project becomes active, already runs on them. A
+ * Project already in the list keeps its own account: a change goes through projects.accounts.set, with its confirmation.
+ * A call of a Linked machine never makes the Project active here, as before.
+ */
+async function addWithAccounts<T>(
+  chosen: Partial<Record<VendorId, string>> | undefined,
+  remote: boolean,
+  add: (keepActive: boolean) => Promise<T>,
+  addedId: (result: T) => string | null,
+): Promise<T> {
+  if (chosen === undefined || Object.keys(chosen).length === 0) return add(remote)
+  const accounts = appProjectAccounts().checked(chosen)
+  const before = listedIds()
+  const result = await add(true)
+  const id = addedId(result)
+  if (id === null) return result
+  if (!before.has(id)) appProjectAccounts().bindNew(id, accounts)
+  if (!remote) store.select(id)
+  return result
+}
 
 // ── "Remove project…" (worfy-polish ticket 79, src/main/projects/remove.ts) ─────────────────────
 
@@ -421,21 +450,21 @@ export default [
 
   // A Linked machine adds and removes Projects without switching the active one: that is the state
   // of this Machine's screens (projects.select is not open to it at all).
-  defineHandler(projectsAdd, async ({ path }, { event }) => {
-    const result = await store.add(path, { keepActive: isRemoteCall(event) })
+  defineHandler(projectsAdd, async ({ path, vendorAccounts }, { event }) => {
+    const result = await addWithAccounts(vendorAccounts, isRemoteCall(event), (keepActive) => store.add(path, { keepActive }), addedProjectId)
     if (result.status === 'rejected') return result
     return addedView(result.project.id, result.notice, event)
   }),
 
   // Connecting a Project: this Machine's screens, and a Linked machine while access is on
   // (worfy-link ticket 11). A folder a Linked machine adds does not become the active Project here.
-  defineHandler(projectsConnectInspect, async ({ path }, { event }) => {
+  defineHandler(projectsConnectInspect, async ({ path, vendorAccounts }, { event }) => {
     const inspected = await connector().inspect(path)
     if (inspected.status === 'rejected') return inspected
     if (inspected.status === 'new') return { status: 'new' as const, folder: inspected.folder, harnessHome: harnessHome() }
     // The Harness knows the folder: it goes into the list as projects.add puts it, with its notices.
     const before = listedIds()
-    const added = await store.add(path, { keepActive: isRemoteCall(event) })
+    const added = await addWithAccounts(vendorAccounts, isRemoteCall(event), (keepActive) => store.add(path, { keepActive }), addedProjectId)
     if (added.status === 'rejected') return added
     const view = await addedView(added.project.id, added.notice, event)
     offerAfterAdd(added.project.id, before)
@@ -450,9 +479,11 @@ export default [
 
   defineHandler(projectsConnectCheck, async ({ draft }) => ({ issues: await connector().check(draft) })),
 
-  defineHandler(projectsConnectWrite, async ({ root, draft }, { event }) => {
+  defineHandler(projectsConnectWrite, async ({ root, draft, vendorAccounts }, { event }) => {
     const before = listedIds()
-    const written = await connector().write(root, draft, { keepActive: isRemoteCall(event) })
+    const written = await addWithAccounts(vendorAccounts, isRemoteCall(event), (keepActive) => connector().write(root, draft, { keepActive }), (result) =>
+      result.status === 'added' ? result.projectId : null,
+    )
     if (written.status !== 'added') return written
     const view = await addedView(written.projectId, written.notice, event)
     offerAfterAdd(written.projectId, before)

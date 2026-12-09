@@ -201,6 +201,9 @@ function preload(options: { inbox: Record<string, PrInboxSnapshot>; models?: Rec
       // No build by the button under way (worfy-polish 122): "Code story" asks on mount.
       case 'stories.running':
         return { ok: true, value: null }
+      // One Vendor account of each Vendor (worfy-accounts ticket 05): Project settings show no account field.
+      case 'projects.accounts.choices':
+        return { ok: true, value: { vendors: [{ vendor: 'claude', accounts: [{ id: 'claude-first', label: null }] }] } }
       default:
         return { ok: true, value: { closed: true } }
     }
