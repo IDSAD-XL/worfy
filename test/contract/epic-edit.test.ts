@@ -285,7 +285,7 @@ describe('Silent mode: the edit is the write of the file in the Workflow folder'
   it('refuses when the file changed after it was read, as bin/ticket rewrites it: the file is not touched', async () => {
     const file = await material('demo-sync', ticketPath())
     // bin/ticket: the whole file through a temporary file and rename.
-    const rewritten = file.text.replace(/^Status: .*$/mu, 'Status: claimed 2026-12-09T05:00Z')
+    const rewritten = file.text.replace(/^Status: [^\r\n]*/mu, 'Status: claimed 2026-12-09T05:00Z')
     writeFileSync(`${ticketPath()}.ticket.tmp`, rewritten)
     renameSync(`${ticketPath()}.ticket.tmp`, ticketPath())
     const stat = lstatSync(ticketPath())
@@ -309,7 +309,7 @@ describe('Silent mode: the edit is the write of the file in the Workflow folder'
   it('refuses an edit of the header and a file of code; the files are not touched', async () => {
     const before = snapshot(workflow)
     const file = await material('demo-sync', ticketPath())
-    const header = await edit('demo-sync', ticketPath(), file.version!, '# 02: Sync client', file.text.replace(/^Status: .*$/mu, 'Status: claimed 2026-12-09T05:00Z'))
+    const header = await edit('demo-sync', ticketPath(), file.version!, '# 02: Sync client', file.text.replace(/^Status: [^\r\n]*/mu, 'Status: claimed 2026-12-09T05:00Z'))
     expect(header).toMatchObject({ ok: false, error: expect.stringMatching(/header/u) as string })
     // A Status line slipped into a section below the header is the header's too.
     const slipped = await edit('demo-sync', ticketPath(), file.version!, '## What to build', '## What to build\n\nStatus: open\n\n')
