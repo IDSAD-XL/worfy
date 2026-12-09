@@ -1,7 +1,8 @@
 # 06: Live-ход — Sequence растёт по событиям, шаги background Subagent-ов
 
 Type: task
-Status: claimed 2026-12-09T08:24Z
+Status: done 2026-12-09T11:13Z
+PR: #2841
 Branch: worfy-agent-turn/06
 Blocked by: 05 (ещё worfy-agent-activity/05 — закрыт 2026-12-04 в PR #2624)
 Source: [spec.md](../spec.md), «Ticket-ы», 6; «Решение», 4; «Решения по реализации» («Live-ход»); «Решения по
@@ -52,8 +53,11 @@ test-ам», e2e; истории 3, 6, 7; «Риски» («Объём», «Св
 - [ ] Unit test-ы live-хода и списка шагов зелёные; test-ы `worfy-agent-activity/05` (`subagent-steps`,
       `session-store`) зелёные.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/sequence-live.test.tsx test/unit/sequence-live-script.test.ts test/unit/session-store.test.tsx test/unit/sequence-view.test.tsx test/unit/subagent-steps.test.tsx test/unit/agent-status.test.tsx` exit 0 · mac - · bdc268cfb91ed9950772419135d7c50f0f30a21f
+  - evidence: review pass · PR #2841 · - - · b1c90c0e28f7c97e3255168e690d2db16fadc270
 - [ ] e2e live-хода с background Subagent-ом и ожиданием permission зелёный в `ci-ok`.
+  - evidence: review pass · PR #2841 · - - · b1c90c0e28f7c97e3255168e690d2db16fadc270
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0; `ci-ok` зелёный на head PR.
+  - evidence: ci-check pass · https://github.com/IDSAD-XL/worfy/actions/runs/48284560275/job/148246798673 · ci - · b1c90c0e28f7c97e3255168e690d2db16fadc270
 - [ ] (вручную) Сделай: в Stable worfy запусти в Session задачу с background Subagent-ом и открой Sequence → Должно быть:
       шаги Subagent-а появляются по ходу, и после ответа агента тоже; в конце хода — строка статуса.
   - needs: mac stable
