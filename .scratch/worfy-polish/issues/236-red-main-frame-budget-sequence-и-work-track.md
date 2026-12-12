@@ -41,6 +41,8 @@ the longest frame» — падает на `expect(verdict.failures).toEqual([])`
 Бюджет 200 ms — решение владельца (worfy-perf, 2026-12-01). Его не поднимают, timeout-ы тоже; части не делают
 report-only без решения владельца.
 
+Решение владельца 2026-12-12: части sequence, work-track и live-turn — report-only (как ticket и library).
+
 ## Что строить
 
 1. Найти, что даёт длинный кадр в Sequence большой Session при прокрутке (1500 px каждые 50 ms) и в живом Work track:
@@ -66,9 +68,9 @@ report-only без решения владельца.
 - [ ] Unit или contract test на изменённую логику (разбиение работы, кеш, виртуализация — что окажется причиной).
       Красный до правки.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/sequence-view.test.tsx` exit 0, red before the fix · mac - · 2dc56cc81d17b8a02d2a7687ca7cf98d45531fa6
-- [ ] `ci-ok` PR-а зелёный, и в нём `macos-e2e` прогнал `frame-budget.spec.ts` с частями sequence и work-track в
-      бюджете (scripts/ci-scope.mjs должен выбрать этот spec по изменённым путям); строки
-      `[frames] frames-streaming sequence` и `work-track` из лога PR-а — в «Итог» (их вписывает Orchestrator).
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/frame-budget.test.ts test/unit/frame-trace.test.ts` exit 0, report-only parts, red before the change · mac - · 6a2974246
+- [ ] `ci-ok` PR-а зелёный: `macos-e2e` прогнал `frame-budget.spec.ts`, части sequence, work-track и live-turn —
+      report-only, остальные в бюджете 200 ms.
 
 ## Итог
 
@@ -118,9 +120,25 @@ report-only без решения владельца.
 Mutant-ы, каждый красный: без `memo` у `Lifelines` — красный `:481` («expected 5 to be 1»); `>` вместо `>=` в
 двоичном поиске — красный `:470`; строки секций в нарастающем времени — красный `:470`.
 
+**Раунд 2: report-only по решению владельца 2026-12-12.** С этим исправлением `macos-e2e` PR-а (run 48957852517)
+всё равно упал: sequence 318.3 / 238.6 ms (попытка / retry), session-view 334.5 ms, live-turn 200.3 ms. У большинства
+медленных кадров «blocking 0 ms, no script», то есть это нагрузка и GPU CI Mac, а не работа окна. Владелец решил:
+части sequence, work-track и live-turn — report-only, как ticket и library.
+- `test/e2e/frame-budget.ts` — три части добавлены в `REPORT_ONLY_PARTS`, и у каждой report-only части есть причина.
+  `reportOnlyLine` печатает строку вида `[frames] sequence: report-only, not judged (worfy-polish ticket 236, owner
+  decision 2026-12-12)`, у ticket и library — прежняя `(worfy-polish ticket 230)`. Цифры частей печатаются, как
+  раньше.
+- `test/e2e/frame-budget.spec.ts` печатает эту строку для каждой report-only части. Бюджет, timeout-ы, сценарий и
+  остальные части не менялись: canvas и session-view судятся бюджетом 200 ms.
+- `test/unit/frame-budget.test.ts` — медленный кадр 318.3 ms в live-turn, work-track или sequence не валит бюджет, а
+  в canvas или session-view валит. Ещё один test проверяет строку report-only каждой части. Оба красные до правки.
+  Mutant-ы красные: без `sequence` в списке report-only; одна причина `ticket 230` для всех частей.
+- Feature pages `docs/features/work-track.md` и `docs/features/transcripts-and-usage.md` (только английские) говорят,
+  что эти части report-only.
+- Session-view (334.5 ms в run-е 48957852517) осталась под бюджетом: решение владельца её не касается.
+
 **Что не сделано.**
 - Пауза сборки мусора как таковая зависит от размера кучи и загрузки CI Mac. Исправление снимает самую большую
-  лишнюю работу главного потока в части sequence. Уложится ли часть в 200 ms на CI Mac, покажет только
-  `macos-e2e` этого PR.
+  лишнюю работу главного потока в части sequence, но в бюджет часть не уложилась (см. раунд 2).
 - Фоновые перерисовки (Markdown, Canvas, скрытый Session view) по событиям потока в части work-track не тронуты.
   Это не код Work track, и для такой правки нужен свой тикет.

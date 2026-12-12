@@ -81,17 +81,51 @@ const Lifelines = memo(function Lifelines({ lanes, rows, tops, total }: { lanes:
 - Риски и пробелы test-ов: `memo` сравнивает props по ссылке. Если `layout` или `tops` перестанут мемоизироваться,
   перерисовка на прокрутке вернётся, и это поймает test «a long turn works its lifelines out once per layout».
 
-## 4. Что сознательно не меняли
+## 4. Три части бюджета — report-only (раунд 2)
 
-- Сценарий части: скорость прокрутки, fixture и число Subagent-ов прежние. В `test/e2e/frame-budget.spec.ts`
-  добавлена только запись о находке в шапке-комментарии. Заодно spec попал в изменённые пути, и
-  `scripts/ci-scope.mjs` выбирает его для `macos-e2e` этого PR.
+Code: `test/e2e/frame-budget.ts:188-200` · key lines: 191, 192, 193, 195, 199
+
+```ts
+const REPORT_ONLY_WHY: ReadonlyMap<string, string> = new Map([
+  ['library', 'worfy-polish ticket 230'],
+  ['ticket', 'worfy-polish ticket 230'],
+  ['live-turn', 'worfy-polish ticket 236, owner decision 2026-12-12'],
+  ['work-track', 'worfy-polish ticket 236, owner decision 2026-12-12'],
+  ['sequence', 'worfy-polish ticket 236, owner decision 2026-12-12'],
+])
+export const REPORT_ONLY_PARTS: ReadonlySet<string> = new Set(REPORT_ONLY_WHY.keys())
+
+/** The line of a report-only part: its numbers print above it, and it says why they are not judged. */
+export function reportOnlyLine(name: string): string {
+  return `[frames] ${name}: report-only, not judged (${REPORT_ONLY_WHY.get(name) ?? 'not in REPORT_ONLY_PARTS'})`
+}
+```
+
+- Что делает: части live-turn, work-track и sequence встают в `REPORT_ONLY_PARTS` рядом с ticket и library.
+  `checkedParts` (без изменений) убирает их из судимых, и их медленные кадры run не валят. Цифры частей
+  печатаются, как раньше, а `reportOnlyLine` у каждой report-only части называет причину: тикет и решение.
+  `frame-budget.spec.ts` печатает эту строку вместо прежней, где у всех частей стояло `ticket 230`.
+- Почему здесь: решение владельца 2026-12-12. С исправлением из шагов 2–3 `macos-e2e` PR-а (run 48957852517)
+  дал sequence 318.3 / 238.6 ms и live-turn 200.3 ms, у большинства медленных кадров «blocking 0 ms, no script».
+  Механизм report-only — тот же, что у ticket и library (worfy-polish 214, 230), и тикет называет
+  `test/e2e/frame-budget.ts` в разделе «Где в коде».
+- Без него: `frame-budget.spec.ts` на CI Mac падал бы на этих частях от кадров, которые не работа окна.
+- Требование: [Что происходит, решение владельца](../issues/236-red-main-frame-budget-sequence-и-work-track.md#что-происходит)
+- Риски и пробелы test-ов: на этих частях больше не поймать настоящую регрессию кадров — только по цифрам в логе.
+  Session-view (334.5 ms в том же run-е) остаётся под бюджетом: решение владельца её не касается, и `ci-ok` может
+  остаться красным из-за неё.
+
+## 5. Что сознательно не меняли
+
+- Сценарий части: скорость прокрутки, fixture и число Subagent-ов прежние. Бюджет 200 ms, timeout-ы и части
+  canvas и session-view не менялись.
 - Фоновые перерисовки по событиям потока в части work-track (Markdown, карточки Canvas, скрытый Session view) —
   это не код Work track, у них нужен свой тикет. Кадр 216.6 ms первой попытки нечем разобрать: у неё нет ни
   профиля, ни trace.
 - Перерисовка строк `Row` на каждом шаге прокрутки: по профилю это малая доля рядом с `yOf`.
+- Переводы feature pages в `docs/features/ru/`: правятся только английские страницы (ADR-0088).
 
-## 5. Как проверено
+## 6. Как проверено
 
 - `node scripts/vitest-electron.mjs test/unit/sequence-view.test.tsx` до правки — exit 1, три новых test-а красные
   (`lifelinesOf is not a function`); после правки — exit 0, 30 test-ов.
@@ -101,7 +135,10 @@ const Lifelines = memo(function Lifelines({ lanes, rows, tops, total }: { lanes:
 - `pnpm typecheck` — exit 0, `pnpm lint` — exit 0 (в нём `evidence-check --changed`).
 - `EVENT=pull_request BASE=4ad39be81 node scripts/ci-scope.mjs` — exit 0, `macos-e2e-files` содержит
   `test/e2e/frame-budget.spec.ts`.
-- Кадры части на CI Mac — только в `macos-e2e` этого PR; локально e2e не запускался.
+- Раунд 2: `node scripts/vitest-electron.mjs test/unit/frame-budget.test.ts` до правки — exit 1, три test-а красные;
+  после — `test/unit/frame-budget.test.ts` и `test/unit/frame-trace.test.ts` exit 0, 92 test-а. Mutant-ы красные:
+  без `sequence` в `REPORT_ONLY_WHY`; одна причина `ticket 230` для всех частей.
+- Кадры частей на CI Mac — только в `macos-e2e` этого PR; локально e2e не запускался.
 
 ## Проверить себя
 
@@ -115,3 +152,6 @@ const Lifelines = memo(function Lifelines({ lanes, rows, tops, total }: { lanes:
 3. Что делает шаг прокрутки с `Lifelines` после правки и почему?
    Ответ: ничего: `memo` видит те же `lanes`, `rows`, `tops` и `total`, а прокрутка меняет только `view` у `Diagram`.
    Строки: `src/renderer/agent-turn/SequenceView.tsx:461-462`
+4. Медленный кадр 318 ms в части sequence и такой же в session-view: какой из них валит run и почему?
+   Ответ: только кадр session-view: sequence есть в `REPORT_ONLY_PARTS`, и `checkedParts` не отдаёт её кадры в бюджет.
+   Строки: `test/e2e/frame-budget.ts:193-195`
