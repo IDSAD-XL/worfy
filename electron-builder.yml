@@ -40,6 +40,12 @@ extraResources:
   # @openai/codex.
   - from: build/codex
     to: codex
+  # The Integration catalogue takes rows from anthropics/claude-plugins-official (Apache-2.0) at a pinned commit
+  # (src/shared/integrations/claude-plugins.json): its LICENSE and worfy's NOTICE naming the commit go to
+  # Contents/Resources/claude-plugins-official/ (worfy-connector-catalogue ticket 01). Update the NOTICE with a new
+  # commit; test/unit/import-claude-plugins.test.ts checks this entry and the commit.
+  - from: build/claude-plugins-official
+    to: claude-plugins-official
   # The feature pages of worfy, English and the Russian translation under ru/, sit in
   # Contents/Resources/features/: the Assistant's tools features_search and features_read read them
   # there (worfy-assistant ticket 17, src/main/assistant/help/feature-pages.ts, FEATURE_PAGES_RESOURCE).

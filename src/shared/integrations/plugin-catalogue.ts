@@ -1,0 +1,47 @@
+// The rows of the Integration catalogue that come from the Claude Code plugin marketplace
+// anthropics/claude-plugins-official (worfy-connector-catalogue ticket 01; spec, "decided without the owner", 1–4).
+// The data is claude-plugins.json, which scripts/import-claude-plugins.mjs writes from the marketplace at a pinned
+// commit; worfy reads only that file and never asks the network for the catalogue. A new commit is a run of the
+// script and a reviewed PR. The repository is Apache-2.0: build/claude-plugins-official carries its licence into the
+// app. Names and descriptions are the plugin authors' text, unchanged, with a link to the plugin.
+import { z } from 'zod'
+import type { CatalogueEntry } from './catalogue'
+import data from './claude-plugins.json'
+
+const sha = z.string().regex(/^[0-9a-f]{40}$/u)
+
+const dataSchema = z.object({
+  source: z.object({ repo: z.string().min(1), url: z.string().startsWith('https://'), commit: sha, license: z.string().min(1) }),
+  servers: z.array(
+    z.object({
+      key: z.string().startsWith('claude-plugins:'),
+      name: z.string().min(1),
+      description: z.string(),
+      url: z.string().startsWith('https://'),
+      transport: z.literal('http'),
+      plugin: z.string().min(1),
+      pluginUrl: z.string().startsWith('https://github.com/'),
+    }),
+  ),
+})
+
+/** The data file: the repository, its commit and licence, and one row per remote server. */
+export const CLAUDE_PLUGINS = dataSchema.parse(data)
+
+/** The rows from Claude plugins, as catalogue rows: the server tells how to sign in, OAuth first, then a token. */
+export const CLAUDE_PLUGINS_CATALOGUE: readonly CatalogueEntry[] = CLAUDE_PLUGINS.servers.map((row) => ({
+  key: row.key,
+  name: row.name,
+  defaultLabel: row.name,
+  server: { kind: 'http', url: row.url },
+  auth: ['oauth', 'bearer'],
+  scopes: [],
+  hint: row.description,
+  tokenHint: 'The token the server takes, if it has no OAuth sign-in: the plugin page tells where to get one.',
+  tokenUrl: null,
+  tokenNote: null,
+  mayRefuse: null,
+  source: 'claude-plugins',
+  authFrom: 'server',
+  pluginUrl: row.pluginUrl,
+}))

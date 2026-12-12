@@ -31,9 +31,26 @@ export interface CatalogueEntry {
   readonly tokenNote: { readonly text: string; readonly url: string } | null
   /** Why the service may refuse worfy as its client; null when nothing is known against it. */
   readonly mayRefuse: string | null
+  /**
+   * Where the row comes from: `worfy` — this checked list; `claude-plugins` — the Claude Code plugin marketplace
+   * anthropics/claude-plugins-official at a pinned commit (plugin-catalogue.ts; worfy-connector-catalogue ticket 01).
+   */
+  readonly source: CatalogueSource
+  /**
+   * How worfy learns the way to sign in: `catalogue` — the row's `auth`, as listed; `server` — the server tells at
+   * Add: OAuth when it answers 401 with its metadata, a token otherwise (worfy-connector-catalogue ticket 02).
+   */
+  readonly authFrom: 'catalogue' | 'server'
+  /** The page of the plugin the row comes from, at the pinned commit; null for a row of the checked list. */
+  readonly pluginUrl: string | null
 }
 
-export const CATALOGUE: readonly CatalogueEntry[] = [
+export type CatalogueSource = 'worfy' | 'claude-plugins'
+
+/** A row of the checked list as written below: the fields every checked row shares are added once, after it. */
+type CheckedRow = Omit<CatalogueEntry, 'source' | 'authFrom' | 'pluginUrl'>
+
+const CHECKED: readonly CheckedRow[] = [
   {
     key: 'atlassian',
     name: 'Jira and Confluence',
@@ -132,6 +149,12 @@ export const CATALOGUE: readonly CatalogueEntry[] = [
     mayRefuse: null,
   },
 ]
+
+/**
+ * worfy's checked list. The rows from Claude plugins are in plugin-catalogue.ts, not here: scripts/
+ * import-claude-plugins.mjs loads this file under plain Node for the checked hosts, so it keeps no runtime import.
+ */
+export const CATALOGUE: readonly CatalogueEntry[] = CHECKED.map((row) => ({ ...row, source: 'worfy', authFrom: 'catalogue', pluginUrl: null }))
 
 /** The catalogue row of `key`; undefined for a key the catalogue does not have. */
 export function catalogueEntry(key: string): CatalogueEntry | undefined {
