@@ -1,7 +1,9 @@
 // The rules of the Integrations screen without React (worfy-integrations ticket 08): the secrets an Integration's
 // sign-in needs and how they are kept, the names of the ways to sign in, the addresses a token may go to, and the
-// catalogue service a server of Claude Code is of; and (worfy-mcp-accounts ticket 01) the words of «Accounts».
+// catalogue service a server of Claude Code is of; and (worfy-mcp-accounts ticket 01) the words of «Accounts»; and
+// (worfy-connector-catalogue ticket 03) the rows Add integration shows for a search.
 import { CATALOGUE, type CatalogueEntry } from '../../shared/integrations/catalogue'
+import { CLAUDE_PLUGINS_CATALOGUE } from '../../shared/integrations/plugin-catalogue'
 import type { Integration, IntegrationAccounts, IntegrationAuth, IntegrationSecretPart, IntegrationStatus } from '../../shared/integrations/types'
 import { VENDOR_IDS, VENDOR_LABELS, type VendorId } from '../../shared/vendors/vendor'
 import { invoke } from '../ipc'
@@ -140,9 +142,51 @@ export const accountsHintNeeded = (accounts: readonly { vendor: VendorId }[]): b
 /** Other names of a service in a server's name. */
 const ALIASES: Readonly<Record<string, readonly string[]>> = { atlassian: ['jira', 'confluence'] }
 
-/** The catalogue service a server of Claude Code is of, by its name; null for none (or for several). */
+/**
+ * The catalogue service a server of Claude Code is of, by its name; null for none (or for several). worfy's checked
+ * list first, by the service's words in the name; then (worfy-connector-catalogue ticket 03) the row from Claude plugins
+ * of a plugin's server, which Claude Code names `plugin:<plugin>:<server>` (worfy's own registration writes `_` for `:`):
+ * the row of that plugin and server, or of that plugin when it has one server.
+ */
 export function serviceOfServer(name: string): string | null {
   const lower = name.toLocaleLowerCase()
   const found = CATALOGUE.filter((entry) => entry.server.kind === 'http' && [entry.key, ...(ALIASES[entry.key] ?? [])].some((word) => lower.includes(word)))
-  return found.length === 1 ? found[0]!.key : null
+  if (found.length > 0) return found.length === 1 ? found[0]!.key : null
+  const rows = CLAUDE_PLUGINS_CATALOGUE.filter((entry) => {
+    // A row's key is claude-plugins:<plugin>, or claude-plugins:<plugin>:<server> for a plugin of several servers.
+    const [, plugin = '', server] = entry.key.toLocaleLowerCase().split(':')
+    return [':', '_'].some((mark) => {
+      const head = `plugin${mark}${plugin}${mark}`
+      return server === undefined ? lower.startsWith(head) && lower.length > head.length : lower === `${head}${server}`
+    })
+  })
+  return rows.length === 1 ? rows[0]!.key : null
+}
+
+// ── Add integration's catalogue (worfy-connector-catalogue ticket 03) ────────────────────────────────────────────────
+
+/** The rows Add integration shows: worfy's checked list, then the rows from Claude plugins. */
+export interface CatalogueView {
+  worfy: CatalogueEntry[]
+  plugins: CatalogueEntry[]
+}
+
+const hostOf = (entry: CatalogueEntry): string | null => (entry.server.kind === 'http' ? new URL(entry.server.url).hostname.toLocaleLowerCase() : null)
+
+/**
+ * The rows of Add integration for the search `query`, found on this computer: a row is shown when every word of the
+ * search is in its name or its description, without case. Custom server is always shown, as before. A row from Claude
+ * plugins at a host of the checked list shows only as the checked row (spec, decided without the owner, 3).
+ */
+export function catalogueView(query: string, checked: readonly CatalogueEntry[] = CATALOGUE, plugins: readonly CatalogueEntry[] = CLAUDE_PLUGINS_CATALOGUE): CatalogueView {
+  const words = query.toLocaleLowerCase().split(/\s+/u).filter((word) => word !== '')
+  const matches = (entry: CatalogueEntry): boolean => {
+    const text = `${entry.name} ${entry.hint}`.toLocaleLowerCase()
+    return words.every((word) => text.includes(word))
+  }
+  const hosts = new Set(checked.map(hostOf).filter((host) => host !== null))
+  return {
+    worfy: checked.filter((entry) => entry.server.kind === 'custom' || matches(entry)),
+    plugins: plugins.filter((entry) => !hosts.has(hostOf(entry) ?? '') && matches(entry)),
+  }
 }

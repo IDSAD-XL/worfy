@@ -4,6 +4,7 @@
 // through a Project that uses it. main is replaced: what it answers is set by each test, and what it was asked recorded.
 import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { CLAUDE_PLUGINS_CATALOGUE } from '../../src/shared/integrations/plugin-catalogue'
 import type { Integration } from '../../src/shared/integrations/types'
 import { flush } from './kit-window'
 
@@ -65,6 +66,18 @@ describe('Settings → Integrations', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Sign in' }))
     await flush()
     expect(main.calls.find((call) => call.channel === 'integrations.signIn')?.input).toEqual({ projectId: 'alpha-0000000a', id: oauth.id })
+  })
+
+  it('an Integration added from a row of Claude plugins shows the server`s name, not its key (worfy-connector-catalogue ticket 03)', async () => {
+    const row = CLAUDE_PLUGINS_CATALOGUE.find((each) => each.key.split(':').length === 3)
+    if (row?.server.kind !== 'http') throw new Error('the catalogue has no row of a plugin with several servers')
+    const plugin: Integration = { ...oauth, id: 'pppp0007', service: row.key, label: 'Assets — client A', transport: { kind: 'http', url: row.server.url } }
+    main.answers['integrations.machine'] = { ok: true, value: { items: [{ integration: plugin, status: { state: 'needs-sign-in' }, projects: [] }], dangling: [], setAside: null } }
+    render(<IntegrationsSection />)
+    await flush()
+    const cell = screen.getByTestId('settings-integration')
+    expect(cell.textContent).toContain(row.name)
+    expect(cell.textContent).not.toContain(row.key)
   })
 })
 

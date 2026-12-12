@@ -28,8 +28,8 @@ const dataSchema = z.object({
 /** The data file: the repository, its commit and licence, and one row per remote server. */
 export const CLAUDE_PLUGINS = dataSchema.parse(data)
 
-/** The rows from Claude plugins, as catalogue rows: the server tells how to sign in, OAuth first, then a token. */
-export const CLAUDE_PLUGINS_CATALOGUE: readonly CatalogueEntry[] = CLAUDE_PLUGINS.servers.map((row) => ({
+/** A row of the data file as a catalogue row: the server tells how to sign in, OAuth first, then a token. */
+const pluginRow = (row: z.infer<typeof dataSchema>['servers'][number]): CatalogueEntry => ({
   key: row.key,
   name: row.name,
   defaultLabel: row.name,
@@ -44,7 +44,16 @@ export const CLAUDE_PLUGINS_CATALOGUE: readonly CatalogueEntry[] = CLAUDE_PLUGIN
   source: 'claude-plugins',
   authFrom: 'server',
   pluginUrl: row.pluginUrl,
-}))
+})
+
+/** The rows from Claude plugins, as catalogue rows. */
+export const CLAUDE_PLUGINS_CATALOGUE: readonly CatalogueEntry[] = CLAUDE_PLUGINS.servers.map(pluginRow)
+
+/**
+ * The rows of a data file of this form, as catalogue rows; throws for data not of the form. Main reads a stand-in file
+ * through it in the e2e of Add integration (src/main/integrations/service-entry.ts; worfy-connector-catalogue ticket 03).
+ */
+export const pluginRowsOf = (input: unknown): readonly CatalogueEntry[] => dataSchema.parse(input).servers.map(pluginRow)
 
 /**
  * The row of `key` in worfy's checked list or among the rows from Claude plugins; undefined for a key neither has. What

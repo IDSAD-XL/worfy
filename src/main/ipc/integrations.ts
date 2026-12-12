@@ -37,7 +37,6 @@
 // `integrations.signInWay` asks its own address before Add (signInWayOf): OAuth when the server answers 401 with
 // metadata that lets worfy register, a token otherwise. Add keeps the way told like any other; after it, an Integration
 // of such a row is like every other one — the same sign-in, proxy and Sessions, Codex's too.
-import { serviceEntry } from '../../shared/integrations/plugin-catalogue'
 import type { Integration, IntegrationSecretPart, IntegrationStatus, ProjectIntegration } from '../../shared/integrations/types'
 import { integrationAllowed, newProjectIntegration, projectEntryOf } from '../../shared/integrations/types'
 import { projectVendorAccount } from '../../shared/projects/action-templates'
@@ -81,6 +80,7 @@ import {
   type CheckedStatus,
   type SignInCheck,
 } from '../integrations/auth/tokens'
+import { mainServiceEntry } from '../integrations/service-entry'
 import { closeIntegrationConnections, integrationProxy, type IntegrationProxy, type ServiceTool } from '../integrations/proxy'
 import { integrationStore, type IntegrationStore } from '../integrations/store'
 import { readProjectIntegrations, readProjectSettings, writeProjectIntegrations } from '../projects/settings'
@@ -310,7 +310,7 @@ export function integrationsHandlers(options: IntegrationsHandlersOptions = {}):
       return { integration, project }
     }),
     defineHandler(integrationsSignInWay, async ({ service }) => {
-      const entry = serviceEntry(service)
+      const entry = mainServiceEntry(service)
       if (entry === undefined) throw new Error(`the catalogue has no service "${service}"`)
       if (entry.authFrom !== 'server' || entry.server.kind !== 'http') throw new Error(`${entry.name}: the catalogue lists its ways to sign in`)
       return signInWay(entry.server.url)

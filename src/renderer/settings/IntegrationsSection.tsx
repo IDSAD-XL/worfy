@@ -11,7 +11,7 @@
 // worfy-mcp-accounts ticket 01: each Integration has «On in» and «Accounts» here (IntegrationReach); one «On in: all» is
 // used in All Projects, and those that turned it off are named.
 import { useEffect, useState } from 'react'
-import { catalogueEntry } from '../../shared/integrations/catalogue'
+import { serviceEntry } from '../../shared/integrations/plugin-catalogue'
 import { integrationOnIn, type Integration, type IntegrationAccounts, type IntegrationOnIn } from '../../shared/integrations/types'
 import type { IpcResult } from '../../shared/ipc/channels'
 import type { IntegrationAccountChoice, MachineIntegration } from '../../shared/ipc/integrations'
@@ -122,7 +122,7 @@ export default function IntegrationsSection() {
                 <tr key={integration.id} data-testid="settings-integration" data-id={integration.id}>
                   <td>
                     <b>{integration.label}</b>
-                    <div className="w-int__note">{catalogueEntry(integration.service)?.name ?? integration.service}</div>
+                    <div className="w-int__note">{serviceEntry(integration.service)?.name ?? integration.service}</div>
                     <IntegrationReach
                       integration={integration}
                       accounts={accounts}

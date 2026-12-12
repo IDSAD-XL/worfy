@@ -1,7 +1,8 @@
 # 03: Поиск в Add integration и пометка источника «from Claude plugins»
 
 Type: task
-Status: open
+Status: claimed 2026-12-12T17:02Z
+Branch: worfy-connector-catalogue/03
 Blocked by: 01
 Source: [spec.md](../spec.md), «Ticket-ы», 3; «Решение»; «Решения советника без владельца», 3; «Решения по
 реализации»; «Решения по test-ам», Seam 3; истории 1, 2, 5, 8; «Волны», Wave 2;

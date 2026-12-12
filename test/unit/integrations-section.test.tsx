@@ -1,6 +1,7 @@
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { McpServerRow } from '../../src/shared/agent/mcp-status'
+import { CLAUDE_PLUGINS_CATALOGUE } from '../../src/shared/integrations/plugin-catalogue'
 import type { Integration, IntegrationStatus, ProjectIntegration } from '../../src/shared/integrations/types'
 import type { IntegrationToolInfo } from '../../src/shared/ipc/integrations'
 import { flush } from './kit-window'
@@ -153,6 +154,17 @@ describe('the rows of «worfy integrations»', () => {
     expect(within(row(A.id)).getByText('Off in this Project')).toBeTruthy()
     // A row off in the Project starts nothing.
     expect(asked('integrations.tools')).toEqual([])
+  })
+
+  it('an Integration added from a row of Claude plugins shows the server`s name, not its key (worfy-connector-catalogue ticket 03)', async () => {
+    const listed = CLAUDE_PLUGINS_CATALOGUE.find((each) => each.key.split(':').length === 3)
+    if (listed?.server.kind !== 'http') throw new Error('the catalogue has no row of a plugin with several servers')
+    const plugin = integration('eeee0006', 'Assets — client A', { service: listed.key, transport: { kind: 'http', url: listed.server.url } })
+    project([{ integration: plugin, project: entry(plugin.id), status: { state: 'needs-sign-in' } }])
+    await open()
+    const sub = within(row(plugin.id)).getByTestId('integration-sub').textContent ?? ''
+    expect(sub).toContain(`${listed.name} · `)
+    expect(sub).not.toContain(listed.key)
   })
 })
 
@@ -333,6 +345,30 @@ describe('«From Claude Code»', () => {
     await flush()
     expect(screen.getByTestId('add-integration-form').dataset.key).toBe('linear')
     expect(asked('profileEdit.write')).toEqual([])
+  })
+
+  it('a server of a Claude Code plugin the catalogue has a row for: «Add as integration» opens that row (worfy-connector-catalogue ticket 03)', async () => {
+    const several = CLAUDE_PLUGINS_CATALOGUE.find((each) => each.key.split(':').length === 3)
+    if (several === undefined) throw new Error('the catalogue has no row of a plugin with several servers')
+    const [, plugin, name] = several.key.split(':')
+    project([])
+    // Claude Code names a plugin's server plugin:<plugin>:<server>; worfy's own registration writes _ for :. A plugin's
+    // server shows here as a name of the Profile's list.
+    main.rows = []
+    main.answers['profileEdit.read'] = profile(['plugin:context7:context7', `plugin_${plugin}_${name}`, 'plugin:no-such-plugin:any'])
+    main.answers['integrations.signInWay'] = { ok: true, value: { auth: 'bearer', note: null } }
+    await open({ path: true })
+    const added = (serverName: string): HTMLElement | null =>
+      within(screen.getAllByTestId('claude-server').find((each) => each.dataset.name === serverName)!).queryByRole('button', { name: 'Add as integration' })
+    expect(added('plugin:no-such-plugin:any')).toBeNull()
+    fireEvent.click(added('plugin:context7:context7')!)
+    await flush()
+    expect(screen.getByTestId('add-integration-form').dataset.key).toBe('claude-plugins:context7')
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }))
+    await flush()
+    fireEvent.click(added(`plugin_${plugin}_${name}`)!)
+    await flush()
+    expect(screen.getByTestId('add-integration-form').dataset.key).toBe(several.key)
   })
 
   it('a Profile with no list shows the default one as allowed, as the Sessions get it, and Allow adds to it', async () => {

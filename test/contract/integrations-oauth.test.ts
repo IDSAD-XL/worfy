@@ -664,6 +664,21 @@ describe('a row that does not say how it signs in', () => {
     expect(stub.tokenRequests).toEqual([])
   })
 
+  it('a server that lets the request in without a token is the token way, though its OAuth metadata is there (worfy-connector-catalogue ticket 03)', async () => {
+    // The stub's /mcp answers 401 without a token: here it answers 200, as a public server does, while its discovery
+    // still finds an authorization server that registers clients. Only a 401 leads to OAuth.
+    const asked: string[] = []
+    const open: typeof globalThis.fetch = (input, init) => {
+      const url = String(input instanceof Request ? input.url : input)
+      asked.push(`${init?.method ?? 'GET'} ${new URL(url).pathname}`)
+      if (url === stub.url && init?.method === 'POST') return Promise.resolve(new Response('{"jsonrpc":"2.0","id":1,"result":{}}', { status: 200, headers: { 'content-type': 'application/json' } }))
+      return globalThis.fetch(input, init)
+    }
+    expect(await signInWayOf(stub.url, { fetch: open })).toEqual({ auth: 'bearer', note: null })
+    expect(asked).toEqual(['POST /mcp'])
+    expect(stub.registrations).toEqual([])
+  })
+
   it('a server whose OAuth lets in only the clients it knows: a token, with the reason shown before Add', async () => {
     const closed = await startOAuthStub({ registration: false })
     try {
