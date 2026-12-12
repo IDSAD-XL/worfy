@@ -195,3 +195,25 @@ Code: `test/contract/integrations-oauth.test.ts:671-679` · key lines: 674, 677,
 3. Почему поиск, который ничего не нашёл, всё равно оставляет одну строку?
    - Ответ: Custom server не отбирается поиском — любой другой адрес остаётся в один клик.
    - Строки: `src/renderer/integrations/model.ts:189`
+
+## 10. Что нашёл review и что осталось
+
+> VERIFIED
+>
+> Review of #2878 (worfy-connector-catalogue/03), head 8f6326265c7f405c53204216249baea13b23bbfa, lens correctness.
+>
+> Low findings (no rework):
+> - src/main/integrations/service-entry.ts:16 — WORFY_CLAUDE_PLUGINS_FILE is not gated by app.isPackaged; rows still pass the same zod schema (https only), and other test overrides (WORFY_GH, WORFY_UPDATE_API, WORFY_CLAUDE_HOME) are not gated either. Optional: read it only when !app.isPackaged.
+> - The host filter of plugin rows removes nothing today (no plugin host matches a checked-catalogue host); it is a guard for later imports.
+>
+> Checked: renderer and main cannot disagree on a row without the variable (both use serviceEntry; mainServiceEntry looks in the checked list first); 111 keys unique, React keys are entry.key; stored claude-plugins:<plugin> keys unchanged; serviceEntry switch keeps checked-catalogue Integrations as before; no mass reformatting (19 files, +674/-39); docs/features/integrations.md matches the code.
+> Runs: pnpm install --frozen-lockfile exit 0; vitest on 9 files exit 0 (166 tests); pnpm typecheck exit 0; 4 reviewer mutants all killed. e2e not run locally (CI runs it).
+>
+> Review depth: medium — ticket header
+> Review tokens: 80101
+
+Code: `src/main/integrations/service-entry.ts:16-16` · key lines: 16
+
+```ts
+  if (path === undefined || path === '') return serviceEntry(key)
+```

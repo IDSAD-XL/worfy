@@ -1,7 +1,8 @@
 # 03: Поиск в Add integration и пометка источника «from Claude plugins»
 
 Type: task
-Status: claimed 2026-12-12T17:02Z
+Status: done 2026-12-12T17:36Z
+PR: #2878
 Branch: worfy-connector-catalogue/03
 Blocked by: 01
 Source: [spec.md](../spec.md), «Ticket-ы», 3; «Решение»; «Решения советника без владельца», 3; «Решения по
@@ -43,8 +44,11 @@ Epic-ами» (общие экраны)
 
 - [ ] Unit test окна: поиск, группы, пометка источника, без дублей.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/add-integration-dialog.test.tsx test/unit/integrations-section.test.tsx test/unit/settings-integrations.test.tsx` exit 0 · mac - · 305f17422
+  - evidence: review pass · PR #2878 · - - · 8f6326265c7f405c53204216249baea13b23bbfa
 - [ ] e2e test: поиск находит строку «from Claude plugins», Add открывает вход.
+  - evidence: review pass · PR #2878 · - - · 8f6326265c7f405c53204216249baea13b23bbfa
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0; `ci-ok` зелёный на head PR.
+  - evidence: ci-check pass · https://github.com/IDSAD-XL/worfy/actions/runs/49003090390/job/150729136768 · ci - · 8f6326265c7f405c53204216249baea13b23bbfa
 
 ## Итог
 
