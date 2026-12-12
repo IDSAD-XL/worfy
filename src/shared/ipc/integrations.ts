@@ -8,12 +8,16 @@
 // and its answer carries no token; Add integration, a secret and Remove are `local` — never open to a Linked machine,
 // so no token crosses the link. The screen's own channels (worfy-integrations ticket 08) follow the same rule: the
 // tools of an Integration are `project` `read`; Sign out, the Machine's whole list, its clean-up and the gh account's
-// token are `local`.
+// token are `local`. «On in» and «Accounts» (worfy-mcp-accounts ticket 01) are `project` `write`: a Linked machine with
+// full access changes them; they carry no secret.
 import { z } from 'zod'
+import { vendorIdSchema } from '../vendors/vendor'
 import {
+  integrationAccountsSchema,
   integrationAuthSchema,
   integrationIdSchema,
   integrationLabelSchema,
+  integrationOnInSchema,
   integrationSchema,
   integrationSecretPartSchema,
   integrationSignInSchema,
@@ -26,17 +30,57 @@ import { invokeChannel } from './channels'
 
 const projectIdSchema = z.string().min(1)
 
-/** An Integration of the Machine and how the Project uses it; `project` is null for one the Project never enabled. */
-export const integrationListItemSchema = z.object({ integration: integrationSchema, project: projectIntegrationSchema.nullable() })
+/**
+ * A Vendor account of the Machine as «Accounts» offers it (worfy-mcp-accounts ticket 01): its id, Vendor and label —
+ * `Default` for a first account with none — never who it is signed in as.
+ */
+export const integrationAccountChoiceSchema = z.object({ id: z.string().min(1), vendor: vendorIdSchema, label: z.string().min(1) })
+export type IntegrationAccountChoice = z.infer<typeof integrationAccountChoiceSchema>
+
+/**
+ * An Integration of the Machine and how the Project uses it; `project` is null for one the Project never enabled and
+ * that is not «On in: all» — one that is reads as the entry of a Project that has not touched it (projectEntryOf).
+ * `blocked` — the Project's accounts, by Vendor and label, that «Accounts» does not allow (worfy-mcp-accounts ticket
+ * 01): the Integration is off for that Vendor's Sessions of the Project. Absent from a Machine on a build before it.
+ */
+export const integrationListItemSchema = z.object({
+  integration: integrationSchema,
+  project: projectIntegrationSchema.nullable(),
+  blocked: z.array(z.object({ vendor: vendorIdSchema, account: z.string().min(1) })).optional(),
+})
 export type IntegrationListItem = z.infer<typeof integrationListItemSchema>
 
-/** Every Integration of the Machine, with the Project's entry for each. Writes nothing. */
+/** Every Integration of the Machine, with the Project's entry for each, and the Machine's Vendor accounts. Writes nothing. */
 export const integrationsList = invokeChannel(
   'integrations.list',
   z.object({ projectId: projectIdSchema }),
-  z.object({ items: z.array(integrationListItemSchema) }),
+  z.object({ items: z.array(integrationListItemSchema), accounts: z.array(integrationAccountChoiceSchema).optional() }),
   'project',
   'read',
+)
+
+/** What «On in» and «Accounts» answer: the Integration as the Machine keeps it now. */
+const integrationOutput = z.object({ integration: integrationSchema })
+
+/**
+ * «On in» of an Integration of the Machine (worfy-mcp-accounts ticket 01): Settings → Integrations names no Project, a
+ * Project's Integrations — by a Linked machine with full access too (spec, story 16) — name theirs.
+ */
+export const integrationsSetOnIn = invokeChannel(
+  'integrations.setOnIn',
+  z.object({ projectId: projectIdSchema.optional(), id: integrationIdSchema, onIn: integrationOnInSchema }),
+  integrationOutput,
+  'project',
+  'write',
+)
+
+/** «Accounts» of an Integration for one Vendor: All, or ids of that Vendor's accounts on the Machine. As integrations.setOnIn. */
+export const integrationsSetAccounts = invokeChannel(
+  'integrations.setAccounts',
+  z.object({ projectId: projectIdSchema.optional(), id: integrationIdSchema, vendor: vendorIdSchema, accounts: integrationAccountsSchema }),
+  integrationOutput,
+  'project',
+  'write',
 )
 
 /** Where each Integration the Project uses stands. Writes nothing. */
@@ -169,6 +213,8 @@ export const integrationsMachine = invokeChannel(
     dangling: z.array(z.object({ projectId: projectIdSchema, name: z.string(), count: z.number().int().positive() })),
     /** The file of the list set aside as unreadable (`integrations.json.unreadable-…`), while it is there; Clean up waits for it (ticket 09). */
     setAside: z.string().nullable(),
+    /** The Machine's Vendor accounts, for «Accounts» (worfy-mcp-accounts ticket 01). */
+    accounts: z.array(integrationAccountChoiceSchema).optional(),
   }),
   'local',
 )
@@ -210,6 +256,8 @@ declare module './channels' {
     'integrations.setEnabled': typeof integrationsSetEnabled
     'integrations.setTools': typeof integrationsSetTools
     'integrations.setAutopilot': typeof integrationsSetAutopilot
+    'integrations.setOnIn': typeof integrationsSetOnIn
+    'integrations.setAccounts': typeof integrationsSetAccounts
     'integrations.rename': typeof integrationsRename
     'integrations.add': typeof integrationsAdd
     'integrations.setSecret': typeof integrationsSetSecret

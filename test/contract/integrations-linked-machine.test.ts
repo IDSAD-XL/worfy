@@ -1,7 +1,8 @@
 // What a Linked machine may do with the Integrations of this Machine's Projects (worfy-integrations ticket 09; spec,
 // «decided without the owner», 3; ADR-0111 item 8; ADR-0066). The `integrations` handlers run behind the link's
 // adapter (src/main/link/ipc-adapter.ts) as the app's link serves them. Read only: the list and the statuses. Full
-// access: on and off in a Project, the tools filter, «Available to Autopilot», the label, and Sign in — whose window
+// access: on and off in a Project, the tools filter, «Available to Autopilot», the label, «On in» and «Accounts»
+// (worfy-mcp-accounts ticket 01), and Sign in — whose window
 // opens here, on the Machine of the Project. Add integration, a token, Sign out, Remove and the Machine's own list are
 // never open to a Linked machine, whatever its level: no secret crosses the link. No Electron; the OAuth service is the
 // stub of test/fixtures/integrations/oauth-stub.ts, its sign-in window a stand-in that follows the stub's redirect.
@@ -16,6 +17,7 @@ import { IntegrationStore } from '../../src/main/integrations/store'
 import { createLinkIpc, LinkPeer, notOpenRefusal, readOnlyRefusal } from '../../src/main/link/ipc-adapter'
 import { settingsPath } from '../../src/main/projects/settings'
 import { defaultProjectSettings } from '../../src/shared/projects/action-templates'
+import { firstVendorAccount } from '../../src/shared/vendors/account'
 import { startOAuthStub, type OAuthStub } from '../fixtures/integrations/oauth-stub'
 
 vi.mock('electron', () => ({ app: { on: () => undefined } }))
@@ -76,6 +78,7 @@ async function linked(level: 'read' | 'all'): Promise<(channel: string, input?: 
     oauth: () => oauth,
     closeConnections: async () => undefined,
     proxy: () => ({ serviceToolsOf: async () => [], status: () => null, clearStatus: () => undefined, retell: () => undefined }),
+    accounts: () => [firstVendorAccount('claude'), firstVendorAccount('codex')],
   })
   const adapter = await createLinkIpc({ modules: { './integrations.ts': async () => module }, isLinked: () => true })
   const peer = new LinkPeer({ machineId: 'mac', describe: () => 'mac', push: () => undefined, local: () => ({ id: 'here', name: 'Studio', protocol: 1, build: 'test' }), warn: () => undefined })
@@ -90,6 +93,9 @@ const writes = (): [string, unknown][] => [
   ['integrations.setTools', { projectId: PROJECT, id: tokenId, tools: 'read-only' }],
   ['integrations.setAutopilot', { projectId: PROJECT, id: tokenId, autopilot: true }],
   ['integrations.rename', { projectId: PROJECT, id: tokenId, label: 'Linear — client A' }],
+  // «On in» and «Accounts» (worfy-mcp-accounts ticket 01; spec, story 16).
+  ['integrations.setOnIn', { projectId: PROJECT, id: tokenId, onIn: 'all' }],
+  ['integrations.setAccounts', { projectId: PROJECT, id: tokenId, vendor: 'claude', accounts: ['claude-first'] }],
   ['integrations.signIn', { projectId: PROJECT, id: oauthId }],
 ]
 
@@ -136,6 +142,8 @@ describe('a Linked machine with Full access', () => {
     const settings = JSON.parse(readFileSync(settingsPath(dataDir()), 'utf8')) as { integrations: unknown[] }
     expect(settings.integrations).toEqual([{ id: tokenId, enabled: false, tools: 'read-only', autopilot: true }])
     expect(store.get(tokenId)?.label).toBe('Linear — client A')
+    expect(store.get(tokenId)?.onIn).toBe('all')
+    expect(store.get(tokenId)?.accounts).toEqual({ claude: ['claude-first'] })
   })
 
   it('signs in on the Machine of the Project: the window opens here, and the answer carries no token', async () => {

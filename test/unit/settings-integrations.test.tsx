@@ -67,3 +67,58 @@ describe('Settings → Integrations', () => {
     expect(main.calls.find((call) => call.channel === 'integrations.signIn')?.input).toEqual({ projectId: 'alpha-0000000a', id: oauth.id })
   })
 })
+
+// worfy-mcp-accounts ticket 01: «On in» and «Accounts» of each Integration of the Machine, set here without a Project.
+describe('«On in» and «Accounts» in Settings → Integrations', () => {
+  const ACCOUNTS = [
+    { id: 'claude-first', vendor: 'claude', label: 'Personal' },
+    { id: 'work-0000a1b2', vendor: 'claude', label: 'Work' },
+    { id: 'codex-first', vendor: 'codex', label: 'Default' },
+  ]
+  const machine = (integration: Integration, projects: { id: string; name: string; enabled: boolean }[]): Answer => ({
+    ok: true,
+    value: { items: [{ integration, status: { state: 'signed-in' }, projects }], dangling: [], setAside: null, accounts: ACCOUNTS },
+  })
+
+  it('an Integration «On in: all» is used in all Projects but those that turned it off', async () => {
+    main.answers['integrations.machine'] = machine({ ...oauth, onIn: 'all' }, [
+      { id: 'alpha-0000000a', name: 'alpha', enabled: true },
+      { id: 'beta-0000000b', name: 'beta', enabled: false },
+    ])
+    render(<IntegrationsSection />)
+    await flush()
+    const used = screen.getByTestId('settings-integration-used').textContent
+    expect(used).toContain('All Projects')
+    expect(used).toContain('Off in beta')
+  })
+
+  it('«Used in» follows the Machine`s list read again after «On in» changes', async () => {
+    main.answers['integrations.machine'] = machine({ ...oauth, onIn: 'all' }, [
+      { id: 'alpha-0000000a', name: 'alpha', enabled: true },
+      { id: 'beta-0000000b', name: 'beta', enabled: true },
+    ])
+    main.answers['integrations.setOnIn'] = { ok: true, value: { integration: oauth } }
+    render(<IntegrationsSection />)
+    await flush()
+    // Back to «Projects that turn it on»: neither Project has an entry of it.
+    main.answers['integrations.machine'] = machine(oauth, [])
+    fireEvent.change(screen.getByLabelText(`On in: ${oauth.label}`), { target: { value: 'projects' } })
+    await flush()
+    expect(screen.getByTestId('settings-integration-used').textContent).toBe('Not used in any Project')
+  })
+
+  it('sets «On in» and «Accounts» of the Machine`s Integration, with no Project named', async () => {
+    main.answers['integrations.machine'] = machine(oauth, [{ id: 'alpha-0000000a', name: 'alpha', enabled: true }])
+    main.answers['integrations.setOnIn'] = { ok: true, value: { integration: { ...oauth, onIn: 'all' } } }
+    main.answers['integrations.setAccounts'] = { ok: true, value: { integration: { ...oauth, accounts: { claude: ['claude-first', 'work-0000a1b2'] } } } }
+    render(<IntegrationsSection />)
+    await flush()
+    fireEvent.change(screen.getByLabelText(`On in: ${oauth.label}`), { target: { value: 'all' } })
+    await flush()
+    fireEvent.click(screen.getByLabelText(`Claude Code, all accounts: ${oauth.label}`))
+    await flush()
+    expect(main.calls.filter((call) => call.channel === 'integrations.setOnIn').map((call) => call.input)).toEqual([{ id: oauth.id, onIn: 'all' }])
+    expect(main.calls.filter((call) => call.channel === 'integrations.setAccounts').map((call) => call.input)).toEqual([{ id: oauth.id, vendor: 'claude', accounts: ['claude-first', 'work-0000a1b2'] }])
+    expect(screen.getByTestId('integration-accounts-hint')).toBeTruthy()
+  })
+})

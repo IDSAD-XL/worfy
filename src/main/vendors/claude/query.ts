@@ -23,10 +23,11 @@
 // A window the person never chose gives way to `autoCompactWindow` of the user's settings.json,
 // read at the same moment (worfy-polish ticket 29, autoCompactWindowSource).
 //
-// The Integrations of the Project (worfy-integrations ticket 06, ADR-0111) go with the canvas too: each enabled entry
-// of the Project's `integrations` (its settings.json) the Machine's store still has — an id it lost is skipped — is the
-// SDK server of the proxy (src/main/integrations/proxy.ts) under its server name; an unattended Session gets only those
-// «Available to Autopilot». The query handed on carries their labels for the rows of the chip (labelIntegrations).
+// The Integrations of the Project (worfy-integrations ticket 06, ADR-0111) go with the canvas too: each Integration on
+// in the Project and allowed for its Claude account — src/main/integrations/session-set.ts decides it, by the Project's
+// entries, «On in» and «Accounts» (worfy-mcp-accounts ticket 01) — is the SDK server of the proxy
+// (src/main/integrations/proxy.ts) under its server name; an unattended Session gets only those «Available to Autopilot».
+// The query handed on carries their labels for the rows of the chip (labelIntegrations).
 //
 // A Session that starts without a person (Autopilot) gets the memory guard (worfy-memory ticket 02, memoryGuardFor): its
 // PreToolUse hook refuses a write to Claude memory while no one is at the Session, read at each tool call.
@@ -51,9 +52,10 @@ import { mindMapForSession, type MindMapResolver, type MindMapSession } from '..
 import type { SecretSource } from '../../integrations/auth/tokens'
 import { integrationProxy, integrationRowFacts, sessionIntegrations, type IntegrationProxy, type SessionIntegration } from '../../integrations/proxy'
 import type { IntegrationRowFacts } from '../../integrations/rows'
+import { readIntegrationsOn, type MachineIntegrations } from '../../integrations/session-set'
 import { integrationStore } from '../../integrations/store'
 import { privateFolder, reviewerSkill } from '../../projects/review-offer'
-import { addProductWriteFolder, readProjectIntegrations, readProjectSettings } from '../../projects/settings'
+import { addProductWriteFolder, readProjectSettings } from '../../projects/settings'
 import { projectStore, type ProjectStore } from '../../projects/store'
 import { harnessScriptEnv } from '../../harness/script-env'
 import { appSettingsStore } from '../../settings/store'
@@ -109,22 +111,26 @@ export type IntegrationsResolver = ((request: { cwd: string; unattended: boolean
 export interface ProjectIntegrationsDeps {
   /** The data folder of the Project holding `cwd`; null outside every Project. */
   dataDirOf: (cwd: string) => string | null
-  store: Pick<SecretSource, 'get'>
+  store: Pick<SecretSource, 'get'> & MachineIntegrations
   proxy: Pick<IntegrationProxy, 'sessionServer' | 'status'>
   /** The servers of Claude Code in the Project of `cwd` (the MCP inventory's last answer). */
   taken: (cwd: string) => readonly string[]
 }
 
-/** The Integrations of the Project's settings (readProjectIntegrations) through `deps` (sessionIntegrations). */
+/**
+ * The Integrations on in the Project for its Claude account (readIntegrationsOn, src/main/integrations/session-set.ts —
+ * «On in» and «Accounts», worfy-mcp-accounts ticket 01) through `deps` (sessionIntegrations).
+ */
 export function projectIntegrationsResolver(deps: ProjectIntegrationsDeps): IntegrationsResolver {
   const resolve = async ({ cwd, unattended }: { cwd: string; unattended: boolean }): Promise<readonly SessionIntegration[]> => {
     const dir = deps.dataDirOf(cwd)
     if (dir === null) return []
-    return sessionIntegrations({ entries: readProjectIntegrations(dir), store: deps.store, proxy: deps.proxy, unattended, taken: deps.taken(cwd) })
+    const entries = readIntegrationsOn({ dataDir: dir, machine: deps.store, vendor: 'claude' })
+    return sessionIntegrations({ entries, store: deps.store, proxy: deps.proxy, unattended, taken: deps.taken(cwd) })
   }
   const rowFacts = ({ cwd }: { cwd: string }): IntegrationRowFacts | null => {
     const dir = deps.dataDirOf(cwd)
-    return dir === null ? null : integrationRowFacts({ dataDir: dir, store: deps.store, proxy: deps.proxy, taken: () => deps.taken(cwd) })
+    return dir === null ? null : integrationRowFacts({ dataDir: dir, vendor: 'claude', store: deps.store, proxy: deps.proxy, taken: () => deps.taken(cwd) })
   }
   return Object.assign(resolve, { rowFacts })
 }

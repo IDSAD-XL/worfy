@@ -1,14 +1,16 @@
 # 01: «Accounts» и «On in» у Integration — модель, модуль «какие Integration-ы получает Session», Autopilot, экраны
 
 Type: task
-Status: blocked 2026-12-08T21:09Z
-Blocked reason: ждёт приёмки worfy-integrations владельцем (worfy-integrations/11) и merge worfy-accounts/03 (модель Vendor account); когда оба есть — снять blocked
+Status: claimed 2026-12-12T13:22Z
+Branch: worfy-mcp-accounts/01
 Blocked by: —
 Source: [spec.md](../spec.md), «Ticket-ы», 1; «Решения владельца», 2; «Решения советника без владельца», 1–3, 7;
 «Решения по реализации» («Модель», «Интерфейс»); «Решения по test-ам», Seam 1; истории 1, 3–6, 10, 13, 16; «Риски»
 («Integration во всех Project-ах приносит лишние tools», «Accounts: All по умолчанию»); «Волны», Wave 1;
 [заметка для Orchestrator-а](../../../docs/product/project-accounts/для-orchestrator-а-три-epic-а.md), «Связи с другими
 Epic-ами» и «ADR и Amendment-ы»
+
+Владелец 2026-12-12: начать без приёмки worfy-integrations 11
 
 Кто: агент. Глубина review — `medium`.
 
@@ -69,6 +71,41 @@ Epic-ами» и «ADR и Amendment-ы»
 ## Готово, когда
 
 - [ ] Contract test Seam 1 на таблице случаев: набор серверов fake SDK и fake app-server совпадает с ожиданием.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/integrations-session-set.test.ts` exit 0 · mac - · ee5eb76cdffb0f4b9b0c2b9b01a909d9781d44da
 - [ ] «On in: all» не ставит галочку Autopilot; «Accounts» сильнее «On in».
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/integrations-session-set.test.ts test/unit/integrations-section.test.tsx` exit 0 · mac - · ee5eb76cdffb0f4b9b0c2b9b01a909d9781d44da
 - [ ] Unit test экранов: «Accounts», «On in», «Off here», причина выключения.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/integrations-section.test.tsx test/unit/settings-integrations.test.tsx` exit 0 · mac - · ee5eb76cdffb0f4b9b0c2b9b01a909d9781d44da
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0; `ci-ok` зелёный на head PR.
+
+## Итог
+
+- **Модель** (`src/shared/integrations/types.ts`): у Integration два необязательных поля — `onIn` (`projects` или
+  `all`; нет поля — `projects`) и `accounts` (по Vendor-у `all` или список id Vendor account; нет Vendor-а — `all`).
+  Старый `integrations.json` читается как раньше. `projectEntryOf` даёт запись Project-а: свою, а для «On in: all» без
+  записи — запись по умолчанию (включена, tools All, Autopilot выключен). `integrationAllowed` — проверка «Accounts».
+  Хранилище — `setOnIn` и `setAccounts` в `src/main/integrations/store.ts`.
+- **Один модуль** — `src/main/integrations/session-set.ts`: `integrationsOn` (включена в Project-е и разрешена
+  аккаунту), `givenTo` (Autopilot), `readIntegrationsOn` (читает настройки Project-а и его аккаунт Vendor-а через
+  `projectVendorAccount`). Его спрашивают Session Claude (`projectIntegrationsResolver`), Session Codex
+  (`codexIntegrations`), Autopilot (те же Session-ы без человека) и строки работающей Session (`integrationRowFacts`).
+  Health check (`src/main/integrations/health.ts`) тоже считает «On in: all» включённой в Project-е без записи.
+- **Аккаунт Session** — аккаунт, который Project называет для Vendor-а сейчас. `SessionStart.account` до драйверов не
+  доходит (это Ticket 08 Epic-а `worfy-accounts`), а Session продолжается только под текущим аккаунтом Project-а
+  (`sameSessionAccount`), поэтому это один аккаунт.
+- **Каналы** (`src/shared/ipc/integrations.ts`, `src/main/ipc/integrations.ts`): `integrations.setOnIn` и
+  `integrations.setAccounts` — `project` `write`, `projectId` необязателен (Settings → Integrations его не называет);
+  аккаунт из списка должен быть аккаунтом этого Vendor-а на Machine. `integrations.list` отдаёт `blocked` (аккаунты
+  Project-а, которым Integration не разрешена) и `accounts` (аккаунты Machine с метками, без email);
+  `integrations.machine` — `accounts`. Список, статусы, «Used in» и вопрос Remove считают «On in: all».
+- **Экраны**: `IntegrationReach` в `src/renderer/integrations/IntegrationsSection.tsx` — «On in» и «Accounts» (строка на
+  Vendor: All или отмеченные аккаунты) и подсказка, когда у Vendor-а два аккаунта и больше. Вкладка Project-а: метка
+  «On in all Projects», галочка «Off here», строка «Off: not allowed for "Personal"» (или «Off in Codex: …», если
+  выключена для одного Vendor-а). Settings → Integrations: «All Projects» и те же настройки. Тексты — `notAllowedText`,
+  `nextAccounts` в `src/renderer/integrations/model.ts`.
+- **Test-ы**: `test/contract/integrations-session-set.test.ts` — таблица Seam 1 (17 случаев × Claude и Codex + порядок);
+  новые случаи в `integrations-store`, `integrations-linked-machine`, `integrations-health`, `integrations-section`,
+  `settings-integrations`. Мутанты: без проверки «Accounts» — 10 красных; Codex читает строку Claude — 2; «On in: all»
+  ставит Autopilot — 2; `integrations.list` без `projectEntryOf` — 1; Health без «On in: all» — 1.
+- **Документ функции**: `docs/features/integrations.md` и перевод — On in, Accounts, Off here, модуль и test.
+- **Не проверено**: `pnpm test` целиком и gate (бриф: gate на этой Mac зависает), e2e, ручной вид экрана, `ci-ok`.

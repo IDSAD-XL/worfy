@@ -210,6 +210,17 @@ describe('a Project turning an Integration on or off', () => {
     expect(failingIn(projects[1]!.id)).toEqual([ids.jira])
   })
 
+  it('«On in: all» gives a row to a Project with no entry of it, at once (worfy-mcp-accounts ticket 01)', async () => {
+    const call = channels()
+    const client = await session(ids.linear, 'linear')
+    stub.revoke(TOKEN_L)
+    await client.callTool({ name: 'whoami', arguments: {} }).catch(() => undefined)
+    // beta has no entry of Linear.
+    expect(failingIn(projects[1]!.id)).toEqual([])
+    await call('integrations.setOnIn', { id: ids.linear, onIn: 'all' })
+    expect(failingIn(projects[1]!.id)).toEqual([ids.linear])
+  })
+
   it('a Remove whose sign-out fails still leaves no row of the Integration', async () => {
     channels()
     const client = await session(ids.jira, 'jira-client-a')

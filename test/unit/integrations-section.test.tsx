@@ -496,3 +496,183 @@ describe('Sign in with OAuth', () => {
     expect((within(row(O.id)).getByTestId('integration-sign-in') as HTMLButtonElement).disabled).toBe(true)
   })
 })
+
+// worfy-mcp-accounts ticket 01: «On in» and «Accounts» of an Integration. An Integration «On in: all» stands in every
+// Project — main answers it with the entry of a Project that has not touched it — and its tick is «Off here»; one the
+// Project's account is not allowed for says so on its row; «On in» and «Accounts» change from the row, by a Linked
+// machine with full access too.
+describe('«On in» and «Accounts»', () => {
+  const ACCOUNTS = [
+    { id: 'claude-first', vendor: 'claude', label: 'Personal' },
+    { id: 'work-0000a1b2', vendor: 'claude', label: 'Work' },
+    { id: 'codex-first', vendor: 'codex', label: 'Default' },
+  ]
+  const G = integration('gggg0007', 'Tracker — all', { onIn: 'all' })
+  const W = integration('wwww0008', 'Tracker — work', { accounts: { claude: ['work-0000a1b2'] } })
+
+  /** The list with the Machine's Vendor accounts and, for each Integration, the Project's accounts it is not allowed for. */
+  function listed(items: { integration: Integration; project: ProjectIntegration; blocked?: { vendor: string; account: string }[] }[], accounts = ACCOUNTS): void {
+    project(items.map((item) => ({ integration: item.integration, project: item.project, status: { state: 'signed-in' } })))
+    main.answers['integrations.list'] = { ok: true, value: { items: items.map((item) => ({ integration: item.integration, project: item.project, blocked: item.blocked ?? [] })), accounts } }
+  }
+
+  it('an Integration «On in: all» has «Off here» in place of Enabled; ticking it turns it off in this Project only', async () => {
+    listed([{ integration: G, project: entry(G.id) }])
+    main.answers['integrations.setEnabled'] = { ok: true, value: { project: entry(G.id, { enabled: false }) } }
+    await open()
+    expect(within(row(G.id)).getByTestId('integration-on-in-all').textContent).toBe('On in all Projects')
+    expect(screen.queryByLabelText(`Enabled in this Project: ${G.label}`)).toBeNull()
+    const offHere = screen.getByLabelText(`Off here: ${G.label}`) as HTMLInputElement
+    expect(offHere.checked).toBe(false)
+    fireEvent.click(offHere)
+    await flush()
+    expect(asked('integrations.setEnabled')).toEqual([{ projectId: PROJECT.id, id: G.id, enabled: false }])
+    expect((screen.getByLabelText(`Off here: ${G.label}`) as HTMLInputElement).checked).toBe(true)
+    // «On in: all» leaves Autopilot off.
+    expect((screen.getByLabelText(`Available to Autopilot: ${G.label}`) as HTMLInputElement).checked).toBe(false)
+  })
+
+  it('an Integration the Project`s account is not allowed for says why it is off', async () => {
+    listed([
+      { integration: W, project: entry(W.id), blocked: [{ vendor: 'claude', account: 'Personal' }, { vendor: 'codex', account: 'Personal' }] },
+      { integration: A, project: entry(A.id), blocked: [{ vendor: 'claude', account: 'Personal' }] },
+    ])
+    await open()
+    expect(within(row(W.id)).getByTestId('integration-not-allowed').textContent).toBe('Off: not allowed for "Personal"')
+    expect(row(W.id).className).toContain('w-int__row--off')
+    expect(within(row(A.id)).getByTestId('integration-not-allowed').textContent).toBe('Off in Claude Code: not allowed for "Personal"')
+    expect(within(row(A.id)).queryByTestId('integration-not-allowed')).not.toBeNull()
+  })
+
+  it('a row allowed for the Project`s accounts has no such line', async () => {
+    listed([{ integration: A, project: entry(A.id) }])
+    await open()
+    expect(within(row(A.id)).queryByTestId('integration-not-allowed')).toBeNull()
+  })
+
+  it('«On in» changes from the row', async () => {
+    listed([{ integration: A, project: entry(A.id) }])
+    main.answers['integrations.setOnIn'] = () => {
+      // main's list, read again after the change, has it too.
+      listed([{ integration: { ...A, onIn: 'all' }, project: entry(A.id) }])
+      return { ok: true, value: { integration: { ...A, onIn: 'all' } } }
+    }
+    await open()
+    const onIn = within(row(A.id)).getByLabelText(`On in: ${A.label}`) as HTMLSelectElement
+    expect(onIn.value).toBe('projects')
+    fireEvent.change(onIn, { target: { value: 'all' } })
+    await flush()
+    expect(asked('integrations.setOnIn')).toEqual([{ projectId: PROJECT.id, id: A.id, onIn: 'all' }])
+    expect((within(row(A.id)).getByLabelText(`On in: ${A.label}`) as HTMLSelectElement).value).toBe('all')
+  })
+
+  it('after «On in» and «Accounts» change, the rows follow main`s list read again: a row on only by «On in: all» leaves, a reason appears', async () => {
+    listed([
+      { integration: G, project: entry(G.id) },
+      { integration: A, project: entry(A.id) },
+    ])
+    main.answers['integrations.setOnIn'] = () => {
+      // Back to «Projects that turn it on»: this Project never did, so main lists no entry of it.
+      main.answers['integrations.list'] = {
+        ok: true,
+        value: {
+          items: [
+            { integration: { ...G, onIn: 'projects' }, project: null, blocked: [] },
+            { integration: A, project: entry(A.id), blocked: [] },
+          ],
+          accounts: ACCOUNTS,
+        },
+      }
+      return { ok: true, value: { integration: { ...G, onIn: 'projects' } } }
+    }
+    main.answers['integrations.setAccounts'] = () => {
+      main.answers['integrations.list'] = {
+        ok: true,
+        value: { items: [{ integration: { ...A, accounts: { claude: ['work-0000a1b2'] } }, project: entry(A.id), blocked: [{ vendor: 'claude', account: 'Personal' }] }], accounts: ACCOUNTS },
+      }
+      return { ok: true, value: { integration: { ...A, accounts: { claude: ['work-0000a1b2'] } } } }
+    }
+    await open()
+    fireEvent.change(within(row(G.id)).getByLabelText(`On in: ${G.label}`), { target: { value: 'projects' } })
+    await flush()
+    expect(screen.getAllByTestId('integration-row').map((each) => each.dataset.id)).toEqual([A.id])
+    fireEvent.click(within(row(A.id)).getByLabelText(`Claude Code, all accounts: ${A.label}`))
+    await flush()
+    expect(within(row(A.id)).getByTestId('integration-not-allowed').textContent).toBe('Off in Claude Code: not allowed for "Personal"')
+  })
+
+  it('two changes in a row: the list read after the first, answering last, does not replace the one read after the second', async () => {
+    listed([{ integration: A, project: entry(A.id) }])
+    const answerOf = (onIn: 'all' | 'projects'): Answer => ({ ok: true, value: { items: [{ integration: { ...A, onIn }, project: entry(A.id), blocked: [] }], accounts: ACCOUNTS } })
+    let release: (answer: Answer) => void = () => undefined
+    let reads = 0
+    main.answers['integrations.list'] = () => {
+      reads += 1
+      if (reads === 1) return answerOf('projects')
+      // The read after the first change answers late, with what was true then.
+      if (reads === 2) return new Promise<Answer>((resolve) => (release = resolve))
+      return answerOf('projects')
+    }
+    main.answers['integrations.setOnIn'] = (input) => ({ ok: true, value: { integration: { ...A, onIn: (input as { onIn: 'all' | 'projects' }).onIn } } })
+    await open()
+    fireEvent.change(within(row(A.id)).getByLabelText(`On in: ${A.label}`), { target: { value: 'all' } })
+    await flush()
+    fireEvent.change(within(row(A.id)).getByLabelText(`On in: ${A.label}`), { target: { value: 'projects' } })
+    await flush()
+    release(answerOf('all'))
+    await flush()
+    expect(reads).toBe(3)
+    expect((within(row(A.id)).getByLabelText(`On in: ${A.label}`) as HTMLSelectElement).value).toBe('projects')
+  })
+
+  it('«Accounts» has a line per Vendor: All, or the accounts ticked', async () => {
+    listed([{ integration: A, project: entry(A.id) }])
+    main.answers['integrations.setAccounts'] = (input) => {
+      const { vendor, accounts } = input as { vendor: 'claude' | 'codex'; accounts: 'all' | string[] }
+      const changed: Integration = { ...A, accounts: { [vendor]: accounts } }
+      // main's list, read again after the change, has it too.
+      listed([{ integration: changed, project: entry(A.id) }])
+      return { ok: true, value: { integration: changed } }
+    }
+    await open()
+    const all = within(row(A.id)).getByLabelText(`Claude Code, all accounts: ${A.label}`) as HTMLInputElement
+    expect(all.checked).toBe(true)
+    expect((within(row(A.id)).getByLabelText(`Claude Code, Work: ${A.label}`) as HTMLInputElement).disabled).toBe(true)
+    expect(within(row(A.id)).getByLabelText(`Codex, all accounts: ${A.label}`)).toBeTruthy()
+    // All off keeps every account ticked; then one is unticked.
+    fireEvent.click(all)
+    await flush()
+    fireEvent.click(within(row(A.id)).getByLabelText(`Claude Code, Personal: ${A.label}`))
+    await flush()
+    expect(asked('integrations.setAccounts')).toEqual([
+      { projectId: PROJECT.id, id: A.id, vendor: 'claude', accounts: ['claude-first', 'work-0000a1b2'] },
+      { projectId: PROJECT.id, id: A.id, vendor: 'claude', accounts: ['work-0000a1b2'] },
+    ])
+    expect((within(row(A.id)).getByLabelText(`Claude Code, Personal: ${A.label}`) as HTMLInputElement).checked).toBe(false)
+    expect((within(row(A.id)).getByLabelText(`Claude Code, Work: ${A.label}`) as HTMLInputElement).checked).toBe(true)
+  })
+
+  it('the hint at «Accounts» shows once a Vendor has two accounts or more on the Machine', async () => {
+    listed([{ integration: A, project: entry(A.id) }])
+    await open()
+    expect(within(row(A.id)).getByTestId('integration-accounts-hint').textContent).toContain('every account')
+    cleanup()
+    listed([{ integration: A, project: entry(A.id) }], [ACCOUNTS[0]!, ACCOUNTS[2]!])
+    await open()
+    expect(within(row(A.id)).queryByTestId('integration-accounts-hint')).toBeNull()
+  })
+
+  it('a Linked machine with full access changes «On in» and «Accounts» on the Project`s Machine; read-only cannot', async () => {
+    listed([{ integration: A, project: entry(A.id) }])
+    main.answers['integrations.setOnIn'] = { ok: true, value: { integration: { ...A, onIn: 'all' } } }
+    await open({ machine: 'mac-b' })
+    fireEvent.change(within(row(A.id)).getByLabelText(`On in: ${A.label}`), { target: { value: 'all' } })
+    await flush()
+    expect(main.calls.filter((call) => call.channel === 'integrations.setOnIn').map((call) => call.machine)).toEqual(['mac-b'])
+    cleanup()
+    main.readOnly['mac-b'] = 'Shared read-only by mac-b.'
+    await open({ machine: 'mac-b' })
+    expect((within(row(A.id)).getByLabelText(`On in: ${A.label}`) as HTMLSelectElement).disabled).toBe(true)
+    expect((within(row(A.id)).getByLabelText(`Claude Code, all accounts: ${A.label}`) as HTMLInputElement).disabled).toBe(true)
+  })
+})

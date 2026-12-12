@@ -7,9 +7,16 @@
 // worfy-integrations ticket 09: an OAuth Integration that needs a sign-in has Sign in here too — through the first
 // Project that uses it, as integrations.signIn takes a Project — and while the Machine's list is set aside as
 // unreadable, a line names the file and says Clean up waits: nothing can tell an orphan from an Integration then.
+//
+// worfy-mcp-accounts ticket 01: each Integration has «On in» and «Accounts» here (IntegrationReach); one «On in: all» is
+// used in All Projects, and those that turned it off are named.
 import { useEffect, useState } from 'react'
 import { catalogueEntry } from '../../shared/integrations/catalogue'
-import type { MachineIntegration } from '../../shared/ipc/integrations'
+import { integrationOnIn, type Integration, type IntegrationAccounts, type IntegrationOnIn } from '../../shared/integrations/types'
+import type { IpcResult } from '../../shared/ipc/channels'
+import type { IntegrationAccountChoice, MachineIntegration } from '../../shared/ipc/integrations'
+import type { VendorId } from '../../shared/vendors/vendor'
+import { IntegrationReach } from '../integrations/IntegrationsSection'
 import { invoke } from '../ipc'
 import { Button } from '../theme/Button'
 import '../integrations/integrations.css'
@@ -24,6 +31,7 @@ const STATUS_TEXT = { 'signed-in': 'Signed in', 'needs-sign-in': 'Sign-in needed
 
 export default function IntegrationsSection() {
   const [items, setItems] = useState<MachineIntegration[]>()
+  const [accounts, setAccounts] = useState<IntegrationAccountChoice[]>([])
   const [dangling, setDangling] = useState<{ projectId: string; name: string; count: number }[]>([])
   const [setAside, setSetAside] = useState<string | null>(null)
   const [signingIn, setSigningIn] = useState<string | null>(null)
@@ -41,6 +49,7 @@ export default function IntegrationsSection() {
       if (!result.ok) return setProblem(result.error)
       setProblem(undefined)
       setItems(result.value.items)
+      setAccounts(result.value.accounts ?? [])
       setDangling(result.value.dangling)
       setSetAside(result.value.setAside)
     })
@@ -69,6 +78,18 @@ export default function IntegrationsSection() {
     setProblem(undefined)
     load()
   }
+  /**
+   * «On in» or «Accounts» changed (worfy-mcp-accounts ticket 01): the row shows main's answer, and the Machine's list is
+   * read again, since «Used in» follows «On in».
+   */
+  const changed = (result: IpcResult<{ integration: Integration }>): void => {
+    if (!result.ok) return setProblem(result.error)
+    setProblem(undefined)
+    setItems((was) => was?.map((item) => (item.integration.id === result.value.integration.id ? { ...item, integration: result.value.integration } : item)))
+    load()
+  }
+  const setOnIn = async (id: string, onIn: IntegrationOnIn): Promise<void> => changed(await invoke('integrations.setOnIn', { id, onIn }))
+  const setAllowed = async (id: string, vendor: VendorId, allowed: IntegrationAccounts): Promise<void> => changed(await invoke('integrations.setAccounts', { id, vendor, accounts: allowed }))
   const cleanUp = async (): Promise<void> => {
     const result = await invoke('integrations.cleanUp')
     if (!result.ok) return setProblem(result.error)
@@ -96,15 +117,23 @@ export default function IntegrationsSection() {
             {items.map(({ integration, status, projects }) => {
               const used = projects.filter((project) => project.enabled)
               const off = projects.filter((project) => !project.enabled)
+              const everywhere = integrationOnIn(integration) === 'all'
               return (
                 <tr key={integration.id} data-testid="settings-integration" data-id={integration.id}>
                   <td>
                     <b>{integration.label}</b>
                     <div className="w-int__note">{catalogueEntry(integration.service)?.name ?? integration.service}</div>
+                    <IntegrationReach
+                      integration={integration}
+                      accounts={accounts}
+                      disabled={false}
+                      onOnIn={(onIn) => void setOnIn(integration.id, onIn)}
+                      onAccounts={(vendor, allowed) => void setAllowed(integration.id, vendor, allowed)}
+                    />
                   </td>
                   <td data-testid="settings-integration-status">{status.state === 'error' ? `Error: ${status.message}` : STATUS_TEXT[status.state]}</td>
                   <td data-testid="settings-integration-used">
-                    {used.length === 0 ? <span className="w-int__flag w-int__flag--off">Not used in any Project</span> : used.map((project) => project.name).join(', ')}
+                    {everywhere ? 'All Projects' : used.length === 0 ? <span className="w-int__flag w-int__flag--off">Not used in any Project</span> : used.map((project) => project.name).join(', ')}
                     {off.length === 0 ? null : <div className="w-int__note">Off in {off.map((project) => project.name).join(', ')}</div>}
                   </td>
                   <td className="w-int__acts">

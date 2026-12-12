@@ -27,8 +27,9 @@
 // off for one thread only (`config/value/write` would change the user's config.toml for every
 // Session), so a Codex row offers no Turn off.
 //
-// worfy-integrations ticket 07 (ADR-0111 item 1; spec, Q8): the enabled Integrations of the Project go with the canvas
-// too, through the same endpoint, each under its server name (proxy.ts, integrationServerNames) as a key
+// worfy-integrations ticket 07 (ADR-0111 item 1; spec, Q8): the Integrations on in the Project go with the canvas
+// too — those allowed for its Codex account, as src/main/integrations/session-set.ts decides (worfy-mcp-accounts
+// ticket 01) — through the same endpoint, each under its server name (proxy.ts, integrationServerNames) as a key
 // `mcp_servers.<name>` with the endpoint's URL and MCP_TOKEN_ENV: the service's token stays in worfy main, with the
 // proxy, and Codex never gets it. The endpoint serves the proxy's server (listTools): the Project's tools filter and
 // the label in each description. An unattended Session gets only those «Available to Autopilot»; one outside every
@@ -50,6 +51,7 @@ import type { McpServerAction, McpServerRow } from '../../../shared/agent/mcp-st
 import type { SecretSource } from '../../integrations/auth/tokens'
 import type { IntegrationProxy, SessionIntegration } from '../../integrations/proxy'
 import { INTEGRATION_JOINED, joinedIntegrationRows, type IntegrationRowFacts } from '../../integrations/rows'
+import type { MachineIntegrations } from '../../integrations/session-set'
 import type { BrowserBinding } from '../../mcp/browser-server'
 import type { CanvasBinding } from '../../mcp/canvas-server'
 import type { McpHttpEndpoint } from '../../mcp/http-server'
@@ -280,22 +282,24 @@ export type CodexIntegrationsResolver = ((request: { cwd: string; unattended: bo
 export interface CodexIntegrationsDeps {
   /** The data folder of the Project holding `cwd`; null outside every Project. */
   dataDirOf: (cwd: string) => string | null
-  store: Pick<SecretSource, 'get'>
+  store: Pick<SecretSource, 'get'> & MachineIntegrations
   proxy: Pick<IntegrationProxy, 'sessionServer' | 'status'>
   /** The names no Integration takes: the servers of Claude Code, so a Project's names are the same for both Vendors. */
   taken: (cwd: string) => readonly string[]
 }
 
 /**
- * The enabled Integrations of the Project's settings (readProjectIntegrations) through `deps`, as sessionIntegrations
- * gives them a Claude Session, each with its sign-in by the proxy's status. The modules are loaded on first use.
+ * The Integrations on in the Project for its Codex account (readIntegrationsOn, src/main/integrations/session-set.ts —
+ * «On in» and «Accounts», worfy-mcp-accounts ticket 01) through `deps`, as sessionIntegrations gives them a Claude
+ * Session, each with its sign-in by the proxy's status. The modules are loaded on first use.
  */
 export function codexIntegrations(deps: CodexIntegrationsDeps): CodexIntegrationsResolver {
   const resolve = async ({ cwd, unattended }: { cwd: string; unattended: boolean }): Promise<readonly CodexIntegration[]> => {
     const dir = deps.dataDirOf(cwd)
     if (dir === null) return []
-    const [{ readProjectIntegrations }, { sessionIntegrations, signInNeeded }] = await Promise.all([import('../../projects/settings'), import('../../integrations/proxy')])
-    return sessionIntegrations({ entries: readProjectIntegrations(dir), store: deps.store, proxy: deps.proxy, unattended, taken: deps.taken(cwd) }).map((each) => ({
+    const [{ readIntegrationsOn }, { sessionIntegrations, signInNeeded }] = await Promise.all([import('../../integrations/session-set'), import('../../integrations/proxy')])
+    const entries = readIntegrationsOn({ dataDir: dir, machine: deps.store, vendor: 'codex' })
+    return sessionIntegrations({ entries, store: deps.store, proxy: deps.proxy, unattended, taken: deps.taken(cwd) }).map((each) => ({
       ...each,
       oauth: deps.store.get(each.id)?.auth === 'oauth',
       signInError: () => (deps.proxy.status(each.id)?.status.state === 'needs-sign-in' ? signInNeeded(deps.store.get(each.id)?.label ?? each.label) : null),
@@ -305,7 +309,7 @@ export function codexIntegrations(deps: CodexIntegrationsDeps): CodexIntegration
     const dir = deps.dataDirOf(cwd)
     if (dir === null) return null
     const { integrationRowFacts } = await import('../../integrations/proxy')
-    return integrationRowFacts({ dataDir: dir, store: deps.store, proxy: deps.proxy, taken: () => deps.taken(cwd) })
+    return integrationRowFacts({ dataDir: dir, vendor: 'codex', store: deps.store, proxy: deps.proxy, taken: () => deps.taken(cwd) })
   }
   return Object.assign(resolve, { rowFacts })
 }

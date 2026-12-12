@@ -7,7 +7,7 @@
 // is told where to put a new one. Signed in again, or its status forgotten after a new sign-in, every row of it goes
 // back to ok. The reason passes redactSecrets in the report (src/main/first-run/health-reports.ts); the proxy's texts
 // have passed scrubServiceText already.
-import type { IntegrationStatus } from '../../shared/integrations/types'
+import { projectEntryOf, type Integration, type IntegrationStatus } from '../../shared/integrations/types'
 import type { CheckProject } from '../../shared/ipc/first-run'
 import type { HealthReports } from '../first-run/health-reports'
 import { readProjectIntegrations } from '../projects/settings'
@@ -30,10 +30,13 @@ export interface IntegrationHealthOptions {
   projects: () => HealthProjects
 }
 
-/** Whether Project `projectId` has Integration `id` on; a settings file that does not read counts as off. */
-function enabledIn(projects: HealthProjects, projectId: string, id: string): boolean {
+/**
+ * Whether Project `projectId` has `integration` on — its own entry, or «On in: all» without one (projectEntryOf,
+ * worfy-mcp-accounts ticket 01); a settings file that does not read counts as off.
+ */
+function enabledIn(projects: HealthProjects, projectId: string, integration: Integration): boolean {
   try {
-    return readProjectIntegrations(projects.dataDir(projectId)).some((entry) => entry.id === id && entry.enabled)
+    return projectEntryOf(integration, readProjectIntegrations(projects.dataDir(projectId)))?.enabled === true
   } catch {
     return false
   }
@@ -55,7 +58,7 @@ export function integrationHealth(options: IntegrationHealthOptions): (id: strin
     const actions = oauth ? [{ id: 'integration-sign-in' as const, label: 'Sign in', integration: id }] : []
     for (const project of all) {
       const where = { id: project.id, name: project.name }
-      if (enabledIn(projects, project.id, id)) options.reports.reportFailure('integration', where, reason, oauth ? OAUTH_STEP : TOKEN_STEP, actions, subject)
+      if (enabledIn(projects, project.id, integration)) options.reports.reportFailure('integration', where, reason, oauth ? OAUTH_STEP : TOKEN_STEP, actions, subject)
       else options.reports.reportOk('integration', where, subject)
     }
   }
