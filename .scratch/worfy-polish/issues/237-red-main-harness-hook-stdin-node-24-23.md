@@ -1,7 +1,8 @@
 # 237 — Красный `main`: `harness-hook-stdin` на Node 24.23.0 — `session-start.mjs` без stdin завершается по сигналу
 
 Type: bug
-Status: claimed 2026-12-12T15:38Z
+Status: done 2026-12-12T16:15Z
+PR: #2875
 Blocked by: None — can start immediately
 Source: Orchestrator 2026-12-12. Push run-ы на `main` 48983486392 (d00e3d704), 48984574694 (6de872387) и 48985641278
 (fba887ba7), job `macos-tests (2/3)`: падают одни и те же два test-а. Последний зелёный push run с этим job-ом —
@@ -42,10 +43,13 @@ Source: Orchestrator 2026-12-12. Push run-ы на `main` 48983486392 (d00e3d704)
 
 - [ ] Причина названа в «Итог» с доказательством (запуск на Node 24.23.0 до и после правки).
   - evidence: test-run pass · `session-start.mjs </dev/null` on Node 24.23.0: exit 134 (SIGABRT, uv__close assertion) before the fix, exit 0 after · mac - · 1e74d4151c211d342ff975922bcfb44fa9278373
+  - evidence: review pass · PR #2875 · - - · 4a1eb1899f474fb4c373994ad5803f6ff53b0484
 - [ ] `test/contract/harness-hook-stdin.test.ts` зелёный на Node 24.23.0 и на Node 24.22.x локально; если правка в
       коде — test, красный до неё на 24.23.0.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/harness-hook-stdin.test.ts` with node 24.23.0 on PATH: 2 failed before the fix, exit 0 (18 passed) after; with node 24.19.0 exit 0 · mac - · 1e74d4151c211d342ff975922bcfb44fa9278373
+  - evidence: review pass · PR #2875 · - - · 4a1eb1899f474fb4c373994ad5803f6ff53b0484
 - [ ] `ci-ok` PR-а зелёный, и `macos-tests` в нём прогнал `harness-hook-stdin.test.ts`.
+  - evidence: ci-check pass · https://github.com/IDSAD-XL/worfy/actions/runs/48994713511/job/150701305298 · ci - · 4a1eb1899f474fb4c373994ad5803f6ff53b0484
 
 ## Итог
 
