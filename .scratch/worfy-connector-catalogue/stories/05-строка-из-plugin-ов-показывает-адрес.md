@@ -118,3 +118,18 @@ Code: `src/renderer/integrations/AddIntegrationDialog.tsx:380-394` · key lines:
 3. Почему у строки Jira из проверенного списка адреса нет, хотя у неё тоже есть `server.url`?
    - Ответ: `pluginAddress` даёт адрес только строкам с источником `claude-plugins`.
    - Строки: `src/renderer/integrations/model.ts:180`
+
+## 7. Что нашёл review и что осталось
+
+> VERIFIED
+>
+> Review of #2882 (worfy-connector-catalogue/05), head aa73ddfd6c15450982fb6f6e3aa4f66c691bc2bd, lens correctness.
+>
+> Low:
+> - .scratch/worfy-connector-catalogue/issues/04-документ-функции-adr-0111-и-приёмка-владельцем.md:5-7 — Blocked reason and Action of ticket 04 are in English (the Orchestrator's brief gave them so); tickets are Russian by the rules.
+>
+> Checked: the form of a plugin row shows «Server: <url> · Plugin page» once for every sign-in way (AddIntegrationDialog.tsx:381-394); every plugin row is http with a required pluginUrl (plugin-catalogue.ts:22,36,46), so no row loses the link; worfy rows: pluginAddress null (model.ts:180) and pluginUrl null (catalogue.ts:157), unchanged; the URL is shown as in the data file; search still by name and description (model.ts:190); ticket 04 status parses (epic-status 3/5, 04 blocked); en and ru pages agree with the code.
+> Runs: pnpm install --frozen-lockfile exit 0; vitest on 4 files exit 0 (81 tests); check-feature-docs exit 0; pnpm typecheck exit 0; reviewer mutant on model.ts:180 red (2 tests).
+>
+> Review depth: medium — ticket header
+> Review tokens: 64810
