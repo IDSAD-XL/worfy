@@ -1,7 +1,8 @@
 # 12: Пилот на `claude-opus-5-5` на подписке: все ветки, отчёт, публикация после поиска секретов
 
 Type: task
-Status: claimed 2026-12-12T13:22Z
+Status: done 2026-12-12T14:28Z
+PR: #2533
 Blocked by: 11, 22, 23
 Source: [spec.md](../spec.md), «Ticket-ы», 12; «Решение» (отчёт пилота для внешнего человека); «Решения владельца»,
 «Задачи пилота» (Q15 — четыре метрики заголовка) и «Подписка» (Q22); «Решено советником» (запись о run-е пилота;
@@ -52,15 +53,20 @@ Source: [spec.md](../spec.md), «Ticket-ы», 12; «Решение» (отчёт
 
 - [ ] `--dry-run` в «Итог» до первого run-а; run-ы всех веток на `claude-opus-5-5` на подписке; неделя ни разу не
       выше 80 %.
+  - evidence: review pass · PR #2533 · - - · f3e18a23ba10fdc302d545251d54c1a8a7d91e8b
 - [ ] Отчёт с четырьмя метриками заголовка и интервалами, долей решённых, ценой и минутами на решённую задачу.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/eval-pilot-report.test.ts test/contract/eval-pilot-overspend.test.ts test/contract/eval-pilot.test.ts` exit 0 · mac - · 27c4cec5a10cccc37be94eeb7e2022fad90c4a8d
   - evidence: test-run pass · node scripts/vitest-electron.mjs test/contract/eval-pilot-report.test.ts test/contract/eval-pilot-overspend.test.ts test/contract/eval-pilot.test.ts test/contract/harness-evals-outcome.test.ts exit 0 (385 tests) · mac - · 7caa7bc9b284b01dff8bb0377d4b757a97696bd7
+  - evidence: review pass · PR #2533 · - - · f3e18a23ba10fdc302d545251d54c1a8a7d91e8b
 - [ ] Поиск секретов прошёл без находок; задачи, grader-ы и сырые результаты опубликованы, ссылки в отчёте.
   - evidence: test-run pass · `node scripts/check-personal.mjs` exit 0 over the published results; secret-scan.json clean in all six folders · mac - · 27c4cec5a10cccc37be94eeb7e2022fad90c4a8d
   - evidence: test-run pass · report rebuilt from the published copy with the command of docs/harness-eval-pilot.md line 22; git diff --exit-code docs/harness-eval-pilot.md exit 0; check-personal and Harness privacy findings over evals-history exit 0 · mac - · 7caa7bc9b284b01dff8bb0377d4b757a97696bd7
+  - evidence: review pass · PR #2533 · - - · f3e18a23ba10fdc302d545251d54c1a8a7d91e8b
 - [ ] Добор на кредитах, если был, — каждый запуск ниже 100 USD, в пределах остатка месяца; цена в «Итог».
   - evidence: commit pass · worfy-harness-eval/12: the report of the pilot (billing subscription in all six plans, no credits) · - - · 27c4cec5a10cccc37be94eeb7e2022fad90c4a8d
+  - evidence: review pass · PR #2533 · - - · f3e18a23ba10fdc302d545251d54c1a8a7d91e8b
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0; `ci-ok` зелёный на head PR.
+  - evidence: ci-check pass · https://github.com/IDSAD-XL/worfy/actions/runs/48983482311/job/150666707893 · ci - · f3e18a23ba10fdc302d545251d54c1a8a7d91e8b
 
 ## Итог
 

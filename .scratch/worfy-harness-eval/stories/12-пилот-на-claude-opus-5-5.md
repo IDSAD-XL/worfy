@@ -464,3 +464,22 @@ docs/harness-eval-pilot.md` — exit 0.
    - Ответ: команда печатается только если каждый путь лежит внутри репозитория; путь вне него ничего не скажет
      читателю, а ссылки считаются от папки отчёта и работают и так.
    - Строки: `scripts/eval-pilot/report.mjs:1020-1028`
+
+## 17. Что нашёл review и что осталось
+
+> VERIFIED
+>
+> Round 2 delta fc212a9ce..f3e18a23b checked by the Orchestrator in a clean detached worktree of the head (no out/ folder in evals-history).
+> - The command of docs/harness-eval-pilot.md:22, run from the repository root on the published folders only, rewrites the report byte for byte: report.mjs exit 0, `git diff --exit-code docs/harness-eval-pilot.md` exit 0 (All families: worfy 22/54, 2.081 USD per solved run; bare-bypass 32/54, 0.884).
+> - 270 cost.json extracts (91 KB) replace the transcripts by the owner's decision of 2026-12-12; they hold only event types, model ids, token counts and costs; `session_id` is a run-local number, not the session's id. The whole published folder is 9.2 MB.
+> - The «unknown» price wording replaces «none solved» when every solved run's cost is unknown.
+> Commands: report.mjs rebuild exit 0 + git diff --exit-code exit 0; node scripts/check-personal.mjs exit 0; key census of all cost.json files (no free text).
+>
+> Review depth: high — ticket worfy-harness-eval 12, narrow round on the rework delta
+> Review tokens: not measured
+
+Code: `docs/harness-eval-pilot.md:22-22` · key lines: 22
+
+```md
+- This report again, from the root of the repository: `node scripts/eval-pilot/report.mjs --results evals-history/pilot-2026-12/results/2026-12-08T20-03-44-908Z evals-history/pilot-2026-12/results/2026-12-09T00-40-03-276Z evals-history/pilot-2026-12/results/2026-12-09T07-44-21-307Z evals-history/pilot-2026-12/results/2026-12-09T09-00-42-710Z evals-history/pilot-2026-12/results/2026-12-09T11-10-05-797Z evals-history/pilot-2026-12/results/2026-12-09T12-46-51-261Z --tasks scripts/eval-pilot/tasks --dropped evals-history/pilot-2026-12/selection.txt --allow-deviations --out docs/harness-eval-pilot.md`.
+```
