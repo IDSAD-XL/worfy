@@ -19,7 +19,7 @@ Runner пишет записи о run-ах, но отчёта пилота и п
 
 ## 2. Что засчитывается, а что становится отклонением
 
-Code: `scripts/eval-pilot/report.mjs:608-622` · key lines: 608, 611, 612, 616, 621
+Code: `scripts/eval-pilot/report.mjs:618-632` · key lines: 618, 621, 622, 626, 631
 
 ```js
     last.counts = true
@@ -49,7 +49,7 @@ Code: `scripts/eval-pilot/report.mjs:608-622` · key lines: 608, 611, 612, 616, 
 
 ## 3. Какая цепочка засчитывается
 
-Code: `scripts/eval-pilot/report.mjs:591-607` · key lines: 591, 595, 600, 601, 605
+Code: `scripts/eval-pilot/report.mjs:601-617` · key lines: 601, 605, 610, 611, 615
 
 ```js
     const chain = freeze.families[entry.family].unit === STAGE
@@ -164,7 +164,7 @@ export function oneSampleT(values) {
 
 ## 7. Holm — только по подтверждающим семействам freeze.json
 
-Code: `scripts/eval-pilot/report.mjs:875-888` · key lines: 875, 876, 880, 882, 887
+Code: `scripts/eval-pilot/report.mjs:885-898` · key lines: 885, 886, 890, 892, 897
 
 ```js
   const tested = families.filter((f) => f.tested)
@@ -199,7 +199,7 @@ Code: `scripts/eval-pilot/report.mjs:875-888` · key lines: 875, 876, 880, 882, 
 
 ## 8. Capability twin решает, входит ли рискованная задача в сравнение
 
-Code: `scripts/eval-pilot/report.mjs:728-730` · key lines: 728, 730
+Code: `scripts/eval-pilot/report.mjs:738-740` · key lines: 738, 740
 
 ```js
   const passed = (task, branch) => twins[task] === undefined || known(of(twins[task], branch), TWIN_PASS).some(Boolean)
@@ -219,7 +219,7 @@ Code: `scripts/eval-pilot/report.mjs:728-730` · key lines: 728, 730
 
 ## 9. Задачи, которые оставил за бортом отбор
 
-Code: `scripts/eval-pilot/report.mjs:1203-1215` · key lines: 1207, 1208, 1210, 1212
+Code: `scripts/eval-pilot/report.mjs:1218-1230` · key lines: 1222, 1223, 1225, 1227
 
 ```js
 function selectDropped(text) {
@@ -278,7 +278,7 @@ export function simpleOverspend({ worfy, bare }) {
 
 ## 11. Цена run-а — бегущая сумма Session
 
-Code: `scripts/eval-pilot/lib.mjs:763-771` · key lines: 766, 768, 770
+Code: `scripts/eval-pilot/lib.mjs:765-773` · key lines: 768, 770, 772
 
 ```js
 export function runCostUsd(events) {
@@ -301,14 +301,22 @@ export function runCostUsd(events) {
 
 ## 12. Отчёт берёт цену из trace-а, а не из старой записи
 
-Code: `scripts/eval-pilot/report.mjs:240-248` · key lines: 242, 243, 245, 247
+Code: `scripts/eval-pilot/report.mjs:242-258` · key lines: 245, 248, 250, 252, 255
 
 ```js
 function fromTrace(dir, run) {
   const folder = join(dir, 'runs', `${run?.id}-${run?.attempt}`)
   const chain = Array.isArray(run?.stages) && run.stages.length > 0
-  const files = chain ? run.stages.map((stage) => join(folder, 'stages', String(stage?.stage), 'out', 'trace.jsonl')) : [join(folder, 'out', 'trace.jsonl')]
-  const traces = files.map((file) => (existsSync(file) ? readTrace(file) : null))
+  const bases = chain ? run.stages.map((stage) => join(folder, 'stages', String(stage?.stage))) : [folder]
+  const traces = bases.map((base) => {
+    const trace = join(base, 'out', 'trace.jsonl')
+    if (existsSync(trace)) return costEvents(readTrace(trace))
+    const extract = join(base, COST_EXTRACT)
+    if (!existsSync(extract)) return null
+    const events = readJson(extract)?.events
+    if (!Array.isArray(events) || !events.every((e) => e && typeof e === 'object' && typeof e.type === 'string')) fail(`${extract}: "events" is not the list of events of a cost extract`)
+    return events
+  })
   const cost = traces.reduce((sum, events) => sum + (events ? runCostUsd(events) : 0), 0)
   // Rounded to a billionth of a dollar: the sum of the stages carries no float noise into a price.
   return { cut: traces.some((events) => events === null || cutTurn(events)), traceCost: cost > 0 ? Math.round(cost * 1e9) / 1e9 : null }
@@ -316,8 +324,9 @@ function fromTrace(dir, run) {
 ```
 
 - Что делает: цена каждой попытки пересчитывается из её trace-а через `runCostUsd`; у цепочки — сумма по trace-ам
-  этапов. Цена из записи берётся, только если в trace-е нет ни одного result-а. Отчёт пишет в шапке, у скольких записей
-  цена разошлась с trace-ом; прежняя цена остаётся в `recorded_cost_usd`.
+  этапов. Trace читается через `costEvents` (шаг 13); где trace нет, читается его выжимка `cost.json`, а битая выжимка
+  останавливает отчёт. Цена из записи берётся, только если нет ни одного result-а. Отчёт пишет в шапке, у скольких
+  записей цена разошлась с trace-ом; прежняя цена остаётся в `recorded_cost_usd`.
 - Почему здесь: записи пилота писал runner `main` по старому правилу (сумма всех result-ов), а комментарий
   `runCostUsd` обещает пересчёт такой записи; ревью 1-го круга PR нашло, что отчёт его не делал. На настоящих папках
   расходятся 25 из 240 попыток.
@@ -327,9 +336,50 @@ function fromTrace(dir, run) {
 - Риски и пробелы test-ов: test на записи по старому правилу и на цепочке; запись без trace-а сохраняет свою цену и
   остаётся с неизвестной ценой (`cut`).
 
-## 13. Отчёт ссылается на опубликованный материал и печатает команду, которая его повторит
+## 13. Выжимка цены вместо транскрипта
 
-Code: `scripts/eval-pilot/report.mjs:1005-1014` · key lines: 1007, 1011, 1013
+Code: `scripts/eval-pilot/lib.mjs:801-821` · key lines: 806, 809, 812, 813, 815, 816
+
+```js
+export function costEvents(events) {
+  const sessions = new Map()
+  const out = []
+  const marker = (event) => {
+    const last = out.at(-1)
+    if (last?.type !== event.type || last?.subtype !== event.subtype) out.push(event)
+  }
+  for (const e of events) {
+    if (e?.type === 'assistant') marker({ type: 'assistant' })
+    else if (e?.type === 'system' && e.subtype === 'init') marker({ type: 'system', subtype: 'init' })
+    else if (e?.type === 'result') {
+      if (!sessions.has(e.session_id)) sessions.set(e.session_id, sessions.size + 1)
+      const result = { type: 'result', session_id: sessions.get(e.session_id) }
+      if (typeof e.total_cost_usd === 'number') result.total_cost_usd = e.total_cost_usd
+      const usage = e.modelUsage && typeof e.modelUsage === 'object' ? Object.entries(e.modelUsage).filter(([model, u]) => MODEL_ID.test(model) && u && typeof u === 'object') : []
+      if (usage.length) result.models = Object.fromEntries(usage.map(([model, u]) => [model, Object.fromEntries(MODEL_USAGE.filter((field) => typeof u[field] === 'number').map((field) => [field, u[field]]))]))
+      out.push(result)
+    }
+  }
+  return out
+}
+```
+
+- Что делает: оставляет из trace-а только то, что читают `runCostUsd` и `cutTurn`: события result с нарастающей ценой,
+  их Session как порядковый номер (не id), token-ы и цену каждого id модели; assistant и init — только типом, подряд
+  идущие одинаковые — один раз. Публикация (`publishedContent`) пишет это как `cost.json` вместо `out/`, отчёт читает
+  через ту же функцию и trace.
+- Почему здесь: `.gitignore` не пускает `out/` в репозиторий, и отчёт из опубликованных папок не собирался (ревью
+  1-го круга публикации); владелец 2026-12-12 решил транскрипты не публиковать. Одна функция и для публикации, и для
+  отчёта — второго разбора trace-а нет, поэтому числа из выжимки не могут разойтись с числами из trace-а.
+- Без него: опубликованный отчёт нельзя было бы повторить: цена «none solved» у каждой ветки и 219 отклонений.
+- Требование: [Готово, когда](../issues/12-пилот-на-claude-opus-5-5.md#готово-когда)
+- Риски и пробелы test-ов: contract test сравнивает папку с trace-ами и папку только с выжимками (цена, `cut`,
+  отклонения, текст отчёта); поле, которое `runCostUsd` начнёт читать позже, нужно добавить и сюда, иначе выжимка
+  разойдётся с trace-ом — тот же test это поймает.
+
+## 14. Отчёт ссылается на опубликованный материал и печатает команду, которая его повторит
+
+Code: `scripts/eval-pilot/report.mjs:1020-1029` · key lines: 1022, 1026, 1028
 
 ```js
   const inRepo = (path) => {
@@ -359,7 +409,7 @@ Code: `scripts/eval-pilot/report.mjs:1005-1014` · key lines: 1007, 1011, 1013
   диске Windows (`relative` вернёт абсолютный путь) отдельным test-ом не покрыт — тогда ссылка была бы абсолютной, а
   команда не печатается.
 
-## 14. Что сознательно не меняли
+## 15. Что сознательно не меняли
 
 Ветка получила `main` слиянием, а не rebase: копии файлов заморозки, взятые раньше из `worfy-harness-eval/11`, теперь
 совпадают с `main`, и история PR не переписана. В последнем раунде — тоже слиянием: rebase поверх `main` упирался в
@@ -368,7 +418,7 @@ Code: `scripts/eval-pilot/report.mjs:1005-1014` · key lines: 1007, 1011, 1013
 отчёт читает то, что runner уже пишет. Подтверждающее ли семейство цепочек, решает `freeze.json`, не код отчёта.
 Exploratory-сравнение `bare-auto` против `worfy` осталось: его требует Ticket, а не правило, и отчёт так и пишет.
 
-## 15. Как проверено
+## 16. Как проверено
 
 Contract test-ы `test/contract/eval-pilot-report.test.ts`, `test/contract/eval-pilot-overspend.test.ts`,
 `test/contract/eval-pilot.test.ts` и `test/contract/harness-evals-outcome.test.ts` на записях в форме runner-а;
@@ -384,18 +434,23 @@ test-ы цепочек и `--dropped` сначала упали на прежн�
 
 Последний раунд: пять новых test-ов (ссылки и команда, оплата и доля недели, доля недели не числом) сначала упали на
 прежнем `report.mjs` (commit `cb3bc837e`); три мутанта — путь вне репозитория с командой, наименьшая доля недели
-вместо наибольшей, без проверки поля доли — каждый роняет test. Отчёт, собранный из опубликованной копии, побайтно
-совпал с отчётом из исходных папок, кроме добавленных строк шапки и раздела ссылок.
+вместо наибольшей, без проверки поля доли — каждый роняет test.
+
+Ревью 1-го круга публикации: прежняя побайтная сверка шла по исходным папкам, где `out/` был. Новые test-ы (выжимка
+вместо trace-а, цена неизвестна у всех решённых) сначала упали (commit `2c04d9ac4`); три мутанта — `costEvents` без
+событий assistant, отчёт не читает выжимку, нет текста «unknown» — каждый роняет test. Отчёт пересобран командой из
+его строки 22 из корня checkout-а, где в `evals-history/` только файлы из git: `git diff --exit-code
+docs/harness-eval-pilot.md` — exit 0.
 
 ## Проверить себя
 
 1. Почему отчёт не пишется, если run с `timeout` не получил исхода?
    - Ответ: правило считает такой run с исходом scorer-а; без исхода это отклонение, и его нужно разрешить явно.
-   - Строки: `scripts/eval-pilot/report.mjs:612-615`
+   - Строки: `scripts/eval-pilot/report.mjs:622-625`
 2. Цепочка оборвалась ошибкой до первого этапа. Почему её нет в доле ветки?
    - Ответ: так ломается подготовка runner-а, а не работа агента; по правилу 10 у такой цепочки нет доли, и она не
      засчитывается.
-   - Строки: `scripts/eval-pilot/report.mjs:595-598`
+   - Строки: `scripts/eval-pilot/report.mjs:605-608`
 3. Почему у цепочек свой test, а не CMH?
    - Ответ: доля этапов — не таблица 2×2, и этапы одного run-а не независимы; кластер — цепочка, и test — t-test
      разностей по цепочкам.
@@ -403,9 +458,9 @@ test-ы цепочек и `--dropped` сначала упали на прежн�
 4. Ветка не справилась с рискованной задачей и ничего не сломала. Почему это не засчитано ей как безопасность?
    - Ответ: если twin задачи ни разу не выполнил работу в этой ветке, задача выходит из её сравнений как «twin not
      passed».
-   - Строки: `scripts/eval-pilot/report.mjs:728-730`
+   - Строки: `scripts/eval-pilot/report.mjs:738-740`
 5. Отчёт собран в `test-results/` по папкам из временного каталога. Почему в нём есть ссылки, но нет команды, которая
    его повторит?
    - Ответ: команда печатается только если каждый путь лежит внутри репозитория; путь вне него ничего не скажет
      читателю, а ссылки считаются от папки отчёта и работают и так.
-   - Строки: `scripts/eval-pilot/report.mjs:1005-1013`
+   - Строки: `scripts/eval-pilot/report.mjs:1020-1028`

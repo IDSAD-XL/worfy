@@ -30,15 +30,23 @@ The files of a results folder:
 - `pilot.json`: the record of each run with the metrics the scorer gave it;
 - `outcome.json` and `aggregate-result.json`: what `scripts/eval-outcome-score.mjs` read and wrote;
 - `secret-scan.json`: the runner's search for the subscription token and the API key;
-- `runs/<id>-<attempt>/`: `record.json`; `out/trace.jsonl`, the stream-json output of `claude -p`;
-  `out/container.log`; for a chain, `stages/<n>/out/trace.jsonl` and the working folder kept after each
-  stage; `agent/commits.patch` and `agent/deleted.txt`, the commits the agent made and the files it
-  deleted; `home/cwd/`, the files of the working folder the agent changed or added.
+- `runs/<id>-<attempt>/`: `record.json`; `cost.json`, the cost extract of the run's trace (below); for
+  a chain, `stages/<n>/cost.json` and the working folder kept after each stage; `agent/commits.patch`
+  and `agent/deleted.txt`, the commits the agent made and the files it deleted; `home/cwd/`, the files
+  of the working folder the agent changed or added.
+
+`cost.json` is what `costEvents` in `scripts/eval-pilot/lib.mjs` keeps of the stream-json output of
+`claude -p` (`out/trace.jsonl`): each result event with its running total `total_cost_usd`, its
+Session as an ordinal number, and the input, output and cache tokens and the cost of each model id;
+each assistant and init event as its type alone. The report reads a trace through the same function,
+and this extract where the trace is absent, so it gives the same cost and the same cut from this folder
+as from the runner's.
 
 ## What was left out
 
 The publication rule of the runner (`publishedFiles` in `scripts/eval-pilot/lib.mjs`) leaves out the
-state Claude Code keeps in the HOME of a run (`.claude.json`, `.claude/`), tool caches, installed code
+transcripts of the runs, by owner decision 2026-12-12: `out/trace.jsonl` and `out/container.log` of
+every run and stage, in place of which it writes `cost.json`. It leaves out the state Claude Code keeps in the HOME of a run (`.claude.json`, `.claude/`), tool caches, installed code
 (`node_modules`, `.venv`, `__pycache__`), and, in a git working folder, every file the agent did not
 change: that is the task's own repository, which its image rebuilds. In `outcome.json` the absolute path
 of the results folder became `.` and that of the checkout the runner ran from `<repo>`.
