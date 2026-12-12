@@ -26,6 +26,10 @@
 // puts them at its top. `collect`, `analyse` and `renderReport` are plain functions of their input;
 // scripts/eval-pilot/overspend.mjs uses them for the cost requests (ticket 13).
 //
+// The report links its published material from the folder of --out: the tasks with their prompts and
+// graders, FREEZE.md and freeze.json, the --dropped files and each results folder; when all of them are
+// in this repository it also prints the command line that writes it again (`material`).
+//
 // The text goes through the check of --publish of eval-pilot.mjs before it is written: a home folder
 // path, the name of this machine or a word of the personal deny list in it, and nothing is written.
 //
@@ -33,7 +37,7 @@
 // --allow-deviations (nothing written); 2 — usage; 4 — personal data in the text (nothing written).
 import { spawnSync } from 'node:child_process'
 import { existsSync, readFileSync, realpathSync, writeFileSync } from 'node:fs'
-import { basename, dirname, join, resolve } from 'node:path'
+import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path'
 import process from 'node:process'
 import { fileURLToPath } from 'node:url'
 import { holm, median, quantile } from '../eval-outcome-stats.mjs'
@@ -372,6 +376,8 @@ const isCount = (value) => Number.isInteger(value) && value >= 0
 const isText = (value) => typeof value === 'string' && value.trim() !== ''
 const isTextList = (value) => Array.isArray(value) && value.every((v) => typeof v === 'string')
 const TOKENS = ['input', 'output', 'cache_read', 'cache_creation']
+/** The fields of a record with the share of the subscription week, in percent, before and after its run. */
+const WEEK = ['week_percent_before', 'week_percent_after']
 
 /** Throws with `where` and the field when a record is not what the runner writes; every attempt, also one that does not count. */
 function checkRecord(record, where) {
@@ -385,6 +391,8 @@ function checkRecord(record, where) {
   for (const field of ['model', 'claude_code_version']) if (record[field] !== null && !isText(record[field])) bad(field, 'a text or null')
   for (const field of ['cost_usd', 'minutes']) if (!isNumber(record[field])) bad(field, 'a number of at least 0')
   if (!isCount(record.turns)) bad('turns', 'a whole number')
+  // The share of the subscription week before and after the run (the limit probe of the runner): absent or null when unknown.
+  for (const field of WEEK) if (record[field] != null && !isNumber(record[field])) bad(field, 'a number of at least 0 or null')
   for (const field of ['skills', 'subagents', 'questions']) if (!isTextList(record[field])) bad(field, 'a list of texts')
   if (!record.tokens || typeof record.tokens !== 'object') bad('tokens', 'an object')
   for (const field of [...TOKENS, 'total']) if (!isCount(record.tokens[field])) fail(`${where}: tokens.${field} is ${JSON.stringify(record.tokens[field])}, expected a whole number`)
@@ -976,10 +984,53 @@ const readings = (families) => [
   'The tasks of --dropped may come from the output of `node scripts/eval-pilot.mjs --select`: a task it marks `drop`, `over quota` or `over cap` leaves the pilot with that verdict as its reason; `keep` and `more runs` leave nothing out.',
 ]
 
-/** The report as Markdown. */
-export function renderReport(collected, analysis) {
+/**
+ * Where the published material of a report lies, for a report written to `out`: `links`, paths relative
+ * to the folder of `out` with `/` (the tasks folder's README, which says what a task, its prompt and
+ * its graders are; FREEZE.md and freeze.json; the files of --dropped, stdin left out; each results
+ * folder with its name), and `command`, the command line that writes it again from the root of `repo`,
+ * or null when a path is not in `repo` (or is stdin): its paths would mean nothing to a reader.
+ */
+export function material({ out, results, tasksDir, dropped, repo, allowDeviations }) {
+  const from = dirname(resolve(out))
+  const link = (path) => relative(from, resolve(path)).split(sep).join('/')
+  const files = dropped.filter((file) => file !== '-')
+  const links = {
+    tasks: link(join(tasksDir, 'README.md')),
+    rule: link(join(tasksDir, 'FREEZE.md')),
+    freeze: link(join(tasksDir, 'freeze.json')),
+    dropped: files.map(link),
+    results: results.map((dir) => ({ label: basename(resolve(dir)), path: link(dir) })),
+  }
+  const inRepo = (path) => {
+    const rel = relative(resolve(repo), resolve(path))
+    return rel !== '' && !rel.startsWith('..') && !isAbsolute(rel) ? rel.split(sep).join('/') : null
+  }
+  const paths = { results: results.map(inRepo), tasks: inRepo(tasksDir), dropped: dropped.map((file) => (file === '-' ? null : inRepo(file))), out: inRepo(out) }
+  const all = [...paths.results, paths.tasks, ...paths.dropped, paths.out]
+  const command = all.includes(null)
+    ? null
+    : ['node scripts/eval-pilot/report.mjs', '--results', ...paths.results, '--tasks', paths.tasks, ...(paths.dropped.length ? ['--dropped', ...paths.dropped] : []), ...(allowDeviations ? ['--allow-deviations'] : []), '--out', paths.out].join(' ')
+  return { links, command }
+}
+
+/** The section of a report on its published material (`material` above), as Markdown lines. */
+function materialText({ links, command }) {
+  const to = (path, label = path) => `[${label}](${path})`
+  return [
+    `- The tasks: the prompt of each (\`task.json\`), its graders (\`score.json\` with the hidden \`tests/\`, \`judge/\` or \`key/\`), its source and its reference solutions, ${to(links.tasks)}.`,
+    `- The analysis rule, frozen before the runs: ${to(links.rule, 'FREEZE.md')} and ${to(links.freeze, 'freeze.json')}.`,
+    ...(links.dropped.length ? [`- The tasks the selection left out: ${links.dropped.map((path) => to(path, basename(path))).join(', ')}.`] : []),
+    `- The raw results, one folder per invocation of the runner: ${links.results.map(({ label, path }) => to(path, label)).join(', ')}.`,
+    ...(command ? [`- This report again, from the root of the repository: \`${command}\`.`] : []),
+  ].join('\n')
+}
+
+/** The report as Markdown; `published`, the material of `material` above, adds the section that links it. */
+export function renderReport(collected, analysis, published = null) {
   const { families } = analysis
   const { runs, deviations, problems, dropped, plans, familyOf, freezeAt } = collected
+  const weeks = runs.flatMap((run) => WEEK.map((field) => run[field]).filter((value) => typeof value === 'number'))
   const freezeText = !freezeAt ? 'whose freeze commit was not given' : freezeAt.error ? `whose freeze commit could not be read (${freezeAt.error})` : `at commit ${freezeAt.commit.slice(0, 12)} (${freezeAt.time})${freezeAt.dirty ? ' with changes in no commit' : ''}`
   // The records whose cost_usd is not the running total of their trace (fromTrace): written by an older runner.
   const recosted = runs.filter((run) => Math.abs(run.cost_usd - (run.recorded_cost_usd ?? run.cost_usd)) > 5e-7).length
@@ -1022,7 +1073,14 @@ export function renderReport(collected, analysis) {
   return `${[
     '# The pilot of worfy outcome evals: report',
     `Made by scripts/eval-pilot/report.mjs from the records of the runs, by the analysis rule of FREEZE.md and freeze.json ${freezeText} (scripts/eval-pilot/tasks/). \`worfy\` is Claude Code with the plugin under test; \`bare-bypass\` is Claude Code without it, in \`bypassPermissions\`; \`bare-auto\` is Claude Code without it, in auto mode; \`worfy-autopilot\` is worfy as its Autopilot.`,
-    bullets([...plans.map(({ label, plan }) => `${label}: model ${plan.model}, seed ${plan.seed}, plugin commit ${plan.harness.commit ?? 'not recorded'}, ${plan.runs.length} runs planned`), `Claude Code ${versions.join(', ') || 'of no recorded version'}`, `${runs.length} attempts recorded, ${runs.length - notCounted.length} runs count`, ...(recosted ? [`${recosted} ${recosted === 1 ? 'record carries a cost other than the running total of its trace' : 'records carry a cost other than the running total of their trace'}; the trace is taken.`] : [])]),
+    bullets([
+      ...plans.map(({ label, plan }) => `${label}: model ${plan.model}, billing ${plan.billing ?? 'not recorded'}, seed ${plan.seed}, plugin commit ${plan.harness.commit ?? 'not recorded'}, ${plan.runs.length} runs planned`),
+      `Claude Code ${versions.join(', ') || 'of no recorded version'}`,
+      `${runs.length} attempts recorded, ${runs.length - notCounted.length} runs count`,
+      weeks.length ? `The highest share of the subscription week the runs recorded: ${fixed(Math.max(...weeks), 0)} %.` : 'The runs recorded no share of the subscription week.',
+      ...(recosted ? [`${recosted} ${recosted === 1 ? 'record carries a cost other than the running total of its trace' : 'records carry a cost other than the running total of their trace'}; the trace is taken.`] : []),
+    ]),
+    ...(published ? [section('Published material', materialText(published))] : []),
     ...(deviations.length ? [section('Deviations from the frozen rule', 'What the records could not give the rule. A run named below is out of the numbers it cannot give; the runs of a folder planned under an earlier freeze are in every number.', bullets(deviations))] : []),
     section(
       'Headline metrics',
@@ -1224,8 +1282,10 @@ export function runCli(name, usage, spec, needs, make) {
 
 const main = () =>
   runCli('eval-pilot report', 'report.mjs --results <dir>… --out <md> [--dropped <file|->…] [--tasks <dir>] [--allow-deviations]', { lists: ['results', 'dropped'], values: ['out', 'tasks'], flags: ['allow-deviations'] }, ['results', 'out'], (options) => {
-    const collected = collect(loadInput({ dirs: options.results, tasksDir: resolve(options.tasks ?? TASKS_DIR), dropped: readDropped(options.dropped) }))
-    return { text: renderReport(collected, analyse(collected)), deviations: collected.deviations }
+    const tasksDir = resolve(options.tasks ?? TASKS_DIR)
+    const collected = collect(loadInput({ dirs: options.results, tasksDir, dropped: readDropped(options.dropped) }))
+    const published = material({ out: options.out, results: options.results, tasksDir, dropped: options.dropped, repo: REPO, allowDeviations: options['allow-deviations'] })
+    return { text: renderReport(collected, analyse(collected), published), deviations: collected.deviations }
   })
 
 if (process.argv[1] !== undefined && realpathSync(process.argv[1]) === realpathSync(fileURLToPath(import.meta.url))) process.exitCode = main()
