@@ -219,8 +219,8 @@ export function rowsOf(collected) {
     })
 }
 
-/** Throws when a price per solved run here differs from the one of report.mjs. */
-function checkAgainst(analysis, rows) {
+/** Throws when a price per solved run here, or the number solved, differs from the one of report.mjs (`analysis`: what `analyse` returns). */
+export function checkAgainst(analysis, rows) {
   for (const { family, arm, economics } of analysis.economics.filter((e) => BRANCHES.includes(e.arm) && (e.family === 'all' || SUCCESS[e.family]))) {
     const mine = summarize(rows.filter((r) => r.inPrice && r.branch === arm && (family === 'all' || r.family === family)))
     const theirs = economics.usdPerSolved

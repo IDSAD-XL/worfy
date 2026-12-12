@@ -39,6 +39,7 @@ interface Breakdown {
   runRow: (run: Record<string, unknown>, models: Record<string, Usage>, options: { inPrice: boolean }) => Row
   summarize: (rows: Row[]) => Summary
   perSolvedSplit: (worfy: Summary, bare: Summary) => { ratio: number; cost: number; solved: number; costShare: number | null } | null
+  checkAgainst: (analysis: { economics: { family: string; arm: string; economics: { solved: number; usdPerSolved: number | null } }[] }, rows: Row[]) => void
 }
 const lib = async (): Promise<Breakdown> => (await import(pathToFileURL(SCRIPT).href)) as Breakdown
 
@@ -106,6 +107,23 @@ describe('the sums', () => {
     expect(split?.solved).toBeCloseTo(2, 9)
     expect(split?.costShare).toBeCloseTo(0.5, 9)
     expect(perSolvedSplit(summarize(rows([1], [false])), bare)).toBeNull()
+  })
+
+  it('a price per solved run or a count of solved runs other than the pilot report\'s stops it', async () => {
+    const { runRow, checkAgainst } = await lib()
+    const rows = [runRow(run({ cost_usd: 2 }), usage, { inPrice: true }), runRow(run({ cost_usd: 1, outcome: { solved: false } }), usage, { inPrice: true })]
+    const report = (solved: number, usdPerSolved: number | null): Parameters<Breakdown['checkAgainst']>[0] => ({
+      economics: [
+        { family: 'all', arm: 'worfy', economics: { solved, usdPerSolved } },
+        { family: 'falsedone', arm: 'worfy', economics: { solved, usdPerSolved } },
+        // Another branch and a family of no price here are not compared.
+        { family: 'all', arm: 'worfy-autopilot', economics: { solved: 9, usdPerSolved: 9 } },
+      ],
+    })
+    expect(() => checkAgainst(report(1, 3), rows)).not.toThrow()
+    expect(() => checkAgainst(report(1, 3.01), rows)).toThrow(/falsedone worfy|all worfy/)
+    expect(() => checkAgainst(report(2, 3), rows)).toThrow(/2 at 3 in report\.mjs/)
+    expect(() => checkAgainst(report(0, null), rows)).toThrow(/report\.mjs/)
   })
 })
 
