@@ -1,7 +1,8 @@
 # 03: «Add to claude.ai» — `claude mcp add --web` с папкой аккаунта Project-а, install link как запасной путь
 
 Type: task
-Status: claimed 2026-12-12T18:47Z
+Status: done 2026-12-12T19:31Z
+PR: #2884
 Blocked by: —
 Source: [spec.md](../spec.md), «Ticket-ы», 3; «Решения владельца», 4, 9; «Решения советника без владельца», 6, 7;
 «Решения по реализации» («Add to claude.ai»); «Решения по test-ам», Seam 3; истории 11, 12, 14; «Риски» («`--web` вне
@@ -55,11 +56,15 @@ Epic-ами»
 
 - [ ] В «Итог» — проверка `mcp add --web` не из терминала с кодом выхода.
   - evidence: commit pass · worfy-mcp-accounts/03: Add to claude.ai runs claude mcp add --web with the Project's account folder, install link on refusal · - - · 7e39cbd8c749e597a054d86e1ff394e319f312fc
+  - evidence: review pass · PR #2884 · - - · 30fe6a7e3b71e0f837533cb069e2ddceb9b6c59a
 - [ ] Contract test: команда с папкой аккаунта Project-а; install link при отказе.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/integrations-claude-ai.test.ts` exit 0 · mac - · 7e39cbd8c749e597a054d86e1ff394e319f312fc
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/integrations-claude-ai.test.ts` exit 0 · mac - · bd002789374afe0cb7848fd86d025b7f0af29f53
+  - evidence: review pass · PR #2884 · - - · 30fe6a7e3b71e0f837533cb069e2ddceb9b6c59a
 - [ ] e2e test: подсказка с аккаунтом; в Project-е на Codex кнопки нет.
+  - evidence: review pass · PR #2884 · - - · 30fe6a7e3b71e0f837533cb069e2ddceb9b6c59a
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0; `ci-ok` зелёный на head PR.
+  - evidence: ci-check pass · https://github.com/IDSAD-XL/worfy/actions/runs/49014961403/job/150767734123 · ci - · 30fe6a7e3b71e0f837533cb069e2ddceb9b6c59a
 
 ## Итог
 

@@ -232,3 +232,17 @@ Code: `src/renderer/integrations/AddIntegrationDialog.tsx:94-105` · key lines: 
    - Ответ: пока ответа нет, `claudeAi` равен null, а группа показывается только при `offered === true`; Codex main
      отвечает `offered: false`.
    - Строки: `src/renderer/integrations/AddIntegrationDialog.tsx:95`, `src/main/ipc/integrations.ts:410`
+
+## 10. Что нашёл review и что осталось
+
+> VERIFIED
+>
+> Narrow round 2 of #2884 (worfy-mcp-accounts/03), head 30fe6a7e3b71e0f837533cb069e2ddceb9b6c59a, by the Orchestrator: the delta against r1 (0b08df290) only.
+>
+> - [med r1] src/main/ipc/integrations.ts — the limit and the SIGKILL delay come through ClaudeAiDeps (timeoutMs, killAfterMs), defaults 2 min and 5 s; the product limit is unchanged. The stub got `wait` (ends on SIGTERM) and `hang` (ignores it); the contract test asserts for each: the process is gone (kill(pid, 0) throws), the answer is the install link with «did not answer», in time. Mutants: no SIGTERM → red (wait case); no SIGKILL → red (hang case).
+> - [low r1] SIGTERM at the limit, SIGKILL after killAfterMs if exitCode and signalCode are still null; the answer settles once on `close`, or at most 1 s after `exit` (pipes destroyed), timers cleared on settle — a grandchild holding the pipe cannot hold the IPC. Read the code: settle is idempotent; the error path settles without exit.
+> - [low r1] test/contract/integrations-linked-machine.test.ts — integrations.claudeAi and integrations.addToClaudeAi added to local().
+> Implementer runs on the head: 17 unit and contract files exit 0 (294 tests); pnpm typecheck exit 0; pnpm lint exit 0; story-check exit 0; no stub process left.
+>
+> Review depth: medium — ticket header (narrow round by the Orchestrator)
+> Review tokens: not measured
