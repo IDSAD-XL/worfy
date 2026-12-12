@@ -10,6 +10,10 @@ are in [scripts/eval-pilot/tasks/](../../scripts/eval-pilot/tasks/README.md).
 - `selection.txt`: the output of `node scripts/eval-pilot.mjs --select` that chose the tasks of the
   pilot, as it printed it (2026-12-05). The report reads it with `--dropped`: a task it marks `drop`,
   `over quota` or `over cap` is out of the pilot with that reason.
+- `cost-report.md`: the report of the cost measure (worfy-harness-eval ticket 13), written by
+  `scripts/eval-pilot/overspend.mjs` from the 72 runs of `pnpm eval:pilot -- --family cost` (2026-12-12,
+  results folder `2026-12-12T20-25-49-308Z`) and the six folders below. The raw results of those 72 runs
+  are not published here.
 - `results/<folder>/`: one folder per invocation of `pnpm eval:pilot`. All six ran the plugin at commit
   `f75da4493`, on `claude-opus-5-5` under the subscription login, with seed 20261201 and 3 runs per
   branch; each started from an empty plan, none was resumed, and every run has one attempt.
