@@ -404,6 +404,23 @@ describe('a row that does not say how it signs in', () => {
     expect(asked('integrations.setSecret')).toEqual([{ id: NEW_ID, part: 'access', value: 'tok-plugin' }])
   })
 
+  // worfy-connector-catalogue ticket 06: a public server answers `initialize` without a token.
+  it('a server that needs no sign-in: «No sign-in», no token field and no sign-in window; Add asks for the tools', async () => {
+    main.answers['integrations.signInWay'] = { ok: true, value: { auth: 'none', note: null } }
+    open({ service: row.key })
+    await flush()
+    expect(within(form()).queryByLabelText('API token')).toBeNull()
+    expect((within(form()).getByRole('radio', { name: 'No sign-in' }) as HTMLInputElement).checked).toBe(true)
+    expect(within(form()).queryByRole('radio', { name: `Sign in with ${row.defaultLabel}` })).toBeNull()
+    expect(screen.getByTestId('add-integration-save').textContent).toBe('Add')
+    await save()
+    await flush()
+    expect(asked('integrations.add')).toEqual([{ projectId: PROJECT.id, service: row.key, label: row.defaultLabel, auth: 'none' }])
+    expect(asked('integrations.setSecret')).toEqual([])
+    expect(asked('integrations.signIn')).toEqual([])
+    expect(asked('integrations.tools')).toEqual([{ projectId: PROJECT.id, id: NEW_ID }])
+  })
+
   it('main could not ask the server: its answer is shown, and the token is the way left', async () => {
     main.answers['integrations.signInWay'] = { ok: false, error: `${row.server.kind === 'http' ? row.server.url : ''}: the server did not answer` }
     open({ service: row.key })

@@ -94,7 +94,7 @@ describe('the catalogue rows from Claude plugins', () => {
     for (const entry of CLAUDE_PLUGINS_CATALOGUE) {
       expect(entry.source, entry.key).toBe('claude-plugins')
       expect(entry.authFrom, entry.key).toBe('server')
-      expect(entry.auth, entry.key).toEqual(['oauth', 'bearer'])
+      expect(entry.auth, entry.key).toEqual(['oauth', 'bearer', 'none'])
       expect(entry.server.kind === 'http' && new URL(entry.server.url).protocol, entry.key).toBe('https:')
       expect(entry.pluginUrl, entry.key).toMatch(/^https:\/\/github\.com\/[^/]+\/[^/]+\/tree\/[0-9a-f]{40}/)
       expect(entry.tokenHint, entry.key).toMatch(/\S/)

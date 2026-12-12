@@ -154,7 +154,7 @@ const rpcAnswerSchema = z.object({
 })
 
 /** The first JSON-RPC message of an answer in JSON or in a server-sent event stream; null when there is none. */
-function rpcAnswer(contentType: string, body: string): z.output<typeof rpcAnswerSchema> | null {
+export function rpcAnswer(contentType: string, body: string): z.output<typeof rpcAnswerSchema> | null {
   const candidates = contentType.includes('text/event-stream')
     ? body
         .split(/\r?\n/u)

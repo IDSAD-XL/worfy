@@ -25,7 +25,8 @@
 // - Sign out: the tokens revoked at the revocation endpoint when the service has one (RFC 7009), every `<id>:*` key
 //   removed, the partition's cookies and storage cleared.
 // - the way to sign in of a catalogue row that does not say (signInWayOf; worfy-connector-catalogue ticket 02): asked of
-//   the server before Add, by the same discovery the sign-in runs, so OAuth is offered only where it can work.
+//   the server before Add, by the same discovery the sign-in runs, so OAuth is offered only where it can work; a server
+//   that answers `initialize` without a token needs no sign-in (ticket 06).
 // The proxy's transport never opens a window: a sign-in it would need ends as UnauthorizedError, which the proxy
 // answers «Sign-in needed: <label>…» (an unattended Session never opens one either, ADR-0111 item 7). No token goes
 // into a message, a log line, integrations.json or a channel's answer.
@@ -39,7 +40,7 @@ import type { Integration, IntegrationSecretPart, IntegrationSignIn } from '../.
 import type { SignInWay } from '../../../shared/ipc/integrations'
 import type { OAuthTransport } from '../proxy'
 import { integrationStore } from '../store'
-import { MissingSecretError, PROTOCOL_VERSION, scrubServiceText, type TokenStore } from './tokens'
+import { MissingSecretError, PROTOCOL_VERSION, rpcAnswer, scrubServiceText, type TokenStore } from './tokens'
 
 export type { SignInWay }
 
@@ -426,8 +427,9 @@ export const KNOWN_CLIENTS_ONLY =
  * (discoverOAuthServerInfo: the resource's metadata the WWW-Authenticate header names or its well-known address gives,
  * then its authorization server's) finds an authorization server that registers clients — OAuth, the sign-in of
  * IntegrationOAuth.signIn. One without a registration endpoint lets in only the clients it knows: a token, saying so
- * (KNOWN_CLIENTS_ONLY), as Figma's row says it may refuse worfy. Any other answer — a token. Registers no client and
- * keeps nothing; a server that does not answer throws, naming the address.
+ * (KNOWN_CLIENTS_ONLY), as Figma's row says it may refuse worfy. A JSON-RPC result of `initialize` without a token —
+ * «No sign-in», a public server (ticket 06). Any other answer, a redirect or a 200 that is not MCP included — a token.
+ * Registers no client and keeps nothing; a server that does not answer throws, naming the address.
  */
 export async function signInWayOf(serverUrl: string, options: { fetch?: typeof globalThis.fetch } = {}): Promise<SignInWay> {
   const base = options.fetch ?? globalThis.fetch
@@ -445,7 +447,17 @@ export async function signInWayOf(serverUrl: string, options: { fetch?: typeof g
     const reason = error instanceof Error ? (error.cause instanceof Error && 'code' in error.cause ? String(error.cause.code) : error.name === 'TimeoutError' ? 'no answer in time' : error.message) : String(error)
     throw new Error(`${serverUrl}: the server did not answer: ${scrubServiceText(reason, [])}`, { cause: error })
   }
-  await answer.body?.cancel()
+  // A 2xx is a public server's own answer to `initialize` (ticket 06) only when it is a JSON-RPC result naming a
+  // protocol version, in JSON or an event stream: a login page answered 200, or a JSON-RPC error, is not.
+  let initialized = false
+  if (answer.ok) {
+    try {
+      const rpc = rpcAnswer(answer.headers.get('content-type') ?? '', await answer.text())
+      initialized = rpc?.result !== undefined && rpc.error === undefined
+    } catch {
+      // A body that did not come in time is no answer.
+    }
+  } else await answer.body?.cancel()
   // A server that let the request in opened a session for it: ended, as the token check ends its own.
   const session = answer.headers.get('mcp-session-id')
   if (session !== null) {
@@ -453,6 +465,7 @@ export async function signInWayOf(serverUrl: string, options: { fetch?: typeof g
       .then((ended) => ended.body?.cancel())
       .catch(() => undefined)
   }
+  if (initialized) return { auth: 'none', note: null }
   if (answer.status !== 401) return token
   const { discoverOAuthServerInfo, extractResourceMetadataUrl } = await authSdk()
   let metadata: { registration_endpoint?: string } | undefined

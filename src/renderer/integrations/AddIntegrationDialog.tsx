@@ -15,7 +15,8 @@
 // ticket 02): the form asks main first (integrations.signInWay), and Add waits for the answer. A server that does OAuth
 // gets its sign-in, with a token as the other way; one without OAuth gets the token field, the plugin's page as where
 // to read about the token, and the reason when the server's OAuth lets in only the clients it knows. A sign-in such a
-// server refused names the other ways: a token, or a Custom server.
+// server refused names the other ways: a token, or a Custom server. One that answered without a token (ticket 06) gets
+// «No sign-in» alone: no token field, no sign-in window.
 //
 // The search (worfy-connector-catalogue ticket 03): a field over the name and the description of every row, on this
 // computer, never the network (model.ts, catalogueView). worfy's checked list on top with no mark; the rows from Claude
@@ -292,7 +293,7 @@ function ServiceForm({ entry, project, labels, onClose, onAdded, call }: Service
   const address = pluginAddress(entry)
   // The way the server told (integrations.signInWay); null while main asks it.
   const [told, setTold] = useState<SignInWay | null>(null)
-  const ways: IntegrationAuth[] = fromServer ? (told === null ? [] : told.auth === 'oauth' ? ['oauth', 'bearer'] : ['bearer']) : offered(entry)
+  const ways: IntegrationAuth[] = fromServer ? (told === null ? [] : told.auth === 'oauth' ? ['oauth', 'bearer'] : [told.auth]) : offered(entry)
   const custom = entry.server.kind === 'custom'
   const [label, setLabel] = useState(entry.defaultLabel)
   const [auth, setAuth] = useState<IntegrationAuth | 'gh'>(firstWay(ways))
