@@ -30,7 +30,8 @@ Add integration lists the services of the catalogue, each with the ways it signs
 
 Under worfy's own list, in a group «From Claude plugins», stand the remote MCP servers of the Claude Code plugin
 marketplace `anthropics/claude-plugins-official`, read from a data file pinned to one of its commits. A row shows the
-plugin's name and the description its authors wrote, unchanged. Each such row is marked «from Claude plugins» in place
+plugin's name and the description its authors wrote, unchanged; a plugin of several servers has a row per server, named
+«<plugin> (<server>)». Each such row is marked «from Claude plugins» in place
 of its ways to sign in: when its form opens, worfy asks the server how it signs in, OAuth first, then a token (see «A
 row from Claude plugins» below). A row at a host worfy's list has shows only as worfy's row. The rows do not change
 between releases of worfy: a new commit of the marketplace comes only with a new version.
