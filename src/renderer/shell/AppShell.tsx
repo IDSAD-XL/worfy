@@ -4,6 +4,7 @@ import { AcceptanceView } from '../acceptance/AcceptanceView'
 import { AssistantSpeech } from '../assistant/AssistantSpeech'
 import { StartAutopilotModal } from '../autopilot/StartAutopilotModal'
 import { ChangesScreen } from '../changes/ChangesView'
+import { EpicOverviewScreen } from '../epic-overview/EpicOverview'
 import { underFocusCover } from '../focus/cover'
 import { setFocusSlot } from '../focus/focus-state'
 import { GettingStartedPanel } from '../getting-started/GettingStartedPanel'
@@ -11,6 +12,7 @@ import { GuideHost } from '../guide/GuideHost'
 import { MachineDialogs } from '../machines/MachineDialogs'
 import { PullRequestsView } from '../pr-inbox/PrInboxView'
 import { LibraryHost } from '../results/Library'
+import { useLibraryMenu } from '../results/library-store'
 import { SchedulesWithEditor } from '../schedules/ScheduleEditor'
 import { useInterfaceScale } from '../settings/interface-scale'
 import { useAppSettings } from '../settings/useAppSettings'
@@ -113,6 +115,8 @@ export function AppShell({ project, canvas, session, pipeline, history, view: co
     latestToggle.current = toggleSidebar
   })
   useEffect(() => { return followSidebarCommand(() => latestToggle.current()) }, [])
+  // View ▸ Library (⇧⌘L, Ctrl+Shift+L): Library of the Project this window shows.
+  useLibraryMenu(project?.id)
   // The strips under the window buttons keep their size in pixels of the window at any interface scale.
   useInterfaceScale()
   // The width the person dragged the sidebar's edge to, kept while the sidebar is hidden too (sidebar-width.ts).
@@ -195,6 +199,12 @@ export function AppShell({ project, canvas, session, pipeline, history, view: co
             <div className="w-shell__view" data-view="changes" hidden={view !== 'changes'}>
               <ErrorBoundary scope="view" name="changes">
                 <ChangesScreen activeProjectId={project?.id} />
+              </ErrorBoundary>
+            </div>
+            {/* One Epic (worfy-epic-overview ticket 05): openEpicOverview (epic-overview/open.ts) opens it, «Back» and Esc leave it. */}
+            <div className="w-shell__view" data-view="epic-overview" hidden={view !== 'epic-overview'}>
+              <ErrorBoundary scope="view" name="epic-overview">
+                <EpicOverviewScreen activeProjectId={project?.id} />
               </ErrorBoundary>
             </div>
           </main>

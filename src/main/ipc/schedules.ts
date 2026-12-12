@@ -16,6 +16,7 @@ import {
   schedulesList,
   schedulesNextRuns,
   schedulesPause,
+  schedulesRemoveWorktree,
   schedulesResume,
   schedulesRunNow,
   schedulesUpdate,
@@ -40,6 +41,8 @@ export interface SchedulesDeps {
   machineName: (machineId: string) => string | undefined
   /** Run now through the scheduler of the app (runScheduleNow, src/main/schedules/app.ts; ticket 08). */
   runNow: (scheduleId: string) => Promise<void>
+  /** Remove worktree of a run's line (removeScheduleWorktree, src/main/schedules/app.ts; worfy-polish 218). */
+  removeWorktree: (scheduleId: string, runId: string) => Promise<void>
   /** main's clock (appNow), which «Next runs:» counts from. */
   now: () => number
 }
@@ -130,6 +133,12 @@ export function schedulesHandlers(deps: SchedulesDeps): HandlerModule {
       return {}
     }),
 
+    defineHandler(schedulesRemoveWorktree, async ({ id, run }) => {
+      store().get(id)
+      await deps.removeWorktree(id, run)
+      return {}
+    }),
+
     defineHandler(schedulesNextRuns, ({ rule }) => {
       const parsed = parseRule(rule)
       return parsed.ok ? { ok: true as const, dates: nextOccurrences(parsed.rule, deps.now(), NEXT_RUNS) } : parsed
@@ -152,5 +161,6 @@ export default schedulesHandlers({
   machineName: (machineId) => appLinkService()?.linkedMachines().find(({ id }) => id === machineId)?.name,
   // Loaded at the first Run now: the scheduler's module brings the Sessions and the notifications with it.
   runNow: async (scheduleId) => (await import('../schedules/app')).runScheduleNow(scheduleId),
+  removeWorktree: async (scheduleId, runId) => (await import('../schedules/app')).removeScheduleWorktree(scheduleId, runId),
   now: appNow,
 })

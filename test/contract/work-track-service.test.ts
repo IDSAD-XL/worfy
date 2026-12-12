@@ -5,23 +5,34 @@
 // Sessions of the Project, and a stand-in for gh. Every fact of every source comes in the answer, the Run's
 // Wave and its marker are one Wave, a source that fails is a gap while the rest still comes, and nothing in
 // the Claude home, the Harness home or the repository changes (ADR-0005).
+//
+// The live Work track (worfy-agent-turn ticket 09), on the same fixtures with fake timers and the signals sent by hand:
+// a Day or Week that holds now is recomputed at most once in 5 s, and sent only when it changed; GitHub once a minute;
+// the Ticket status on a change of a Ticket file, at most once a minute; a Month and a past period are not followed;
+// closing the view, moving it to a past period or its window going end the following. Over the link, `workTrack.watch`
+// pushes `workTrack.changed` until `workTrack.unwatch` or access going off.
 import { execFileSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { mkdir, mkdtemp, readdir, readFile, realpath, stat, utimes, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { sessionStatesFolder } from '../../src/main/agent/session-states'
 import { projectDirName } from '../../src/main/claude-home/registry'
+import type { ClientId } from '../../src/main/clients'
 import { TIMINGS_KEPT_MS } from '../../src/main/flight-recorder/gate-logs'
+import { workTrackHandlers } from '../../src/main/ipc/work-track'
+import { createLinkIpc, LinkPeer } from '../../src/main/link/ipc-adapter'
 import { inThread } from '../../src/main/usage/transcript-index/client'
 import { TranscriptIndex } from '../../src/main/usage/transcript-index/index'
 import { GATE_GAP_WHY } from '../../src/main/work-track/harness-state'
-import { WorkTrackService, type WorkTrackOptions } from '../../src/main/work-track/service'
+import { WorkTrackService, type WorkTrackOptions, type WorkTrackSignals, type WorkTrackSubscriber } from '../../src/main/work-track/service'
 import { TranscriptCache, type CanvasSession } from '../../src/main/work-track/transcripts'
+import type { HistoryPart } from '../../src/main/vendors/history'
 import { formatJournalLine, makeRunId, type JournalEvent } from '../../src/shared/autopilot/journal'
 import { workTrackViewSchema, type WorkTrackView } from '../../src/shared/ipc/work-track'
 import type { Period } from '../../src/shared/work-track/facts'
-import { lanesBySession } from '../../src/shared/work-track/lanes'
+import { lanesBySession, periodBounds } from '../../src/shared/work-track/lanes'
 import { removeTestTree } from '../remove'
 
 const PROJECT = 'demo-0a1b2c3d'
@@ -154,6 +165,8 @@ function service(over: Partial<WorkTrackOptions> = {}): WorkTrackService {
     canvas: async () => CANVAS,
     gh,
     running: () => false,
+    // Every Session runs: a wait with no end goes on.
+    sessionLive: () => true,
     codex: () => null,
     transcriptCache: new TranscriptCache(),
     now: () => NOW,
@@ -322,5 +335,474 @@ describe('the Work track of a Project', () => {
 
   it('refuses a Project that is not in the list', async () => {
     await expect(service().read('nope-00000000', WEEK)).rejects.toThrow(/no Project/)
+  })
+})
+
+/** The journal of Session states of `id`, as src/main/agent/session-states.ts writes it: one JSON line per fact. */
+async function journal(id: string, lines: readonly Record<string, unknown>[]): Promise<void> {
+  await put(join(sessionStatesFolder({ WORFY_DATA_DIR: data }), `${id}.jsonl`), lines.map((line) => `${JSON.stringify(line)}\n`).join(''))
+}
+
+const T = (iso: string): number => Date.parse(iso)
+const USAGE = { inputTokens: 1, outputTokens: 1, cacheCreationInputTokens: 0, cacheReadInputTokens: 0 }
+const result = (at: string, isError: boolean, interrupted = false) => ({ at: T(at), kind: 'result', durationMs: 1000, numTurns: 1, isError, interrupted, costUsd: 0, totalUsd: 0, usage: USAGE })
+const waitLine = (at: string, phase: 'start' | 'end', requestId: string, ask: 'permission' | 'question' = 'permission') => ({ at: T(at), kind: 'wait', phase, requestId, toolUseId: `toolu_${requestId}`, ask })
+
+/** The facts of the journals of Session states in a view, by their start. */
+const stateFacts = (view: WorkTrackView | undefined) =>
+  (view?.facts ?? [])
+    .filter((fact) => fact.source === 'session-state')
+    .sort((a, b) => Date.parse(a.start) - Date.parse(b.start))
+    .map((fact) => [fact.session, fact.kind, fact.title, fact.start, fact.end, fact.outcome])
+
+const iso = (text: string): string => new Date(text).toISOString()
+
+// worfy-agent-turn ticket 10: the waits for a person's answer and the errors of a Session come from its journal of
+// states (ticket 02), read only through readSessionStates; a Session's lane shows them. No text of the journal's
+// requests reaches the view.
+describe('the waits and errors of the Sessions from their journals of states (worfy-agent-turn ticket 10)', () => {
+  it('gives each Session of the period its waits for a person and its errors, an unanswered one going on, and no ids of the requests', async () => {
+    await journal(A, [
+      { at: T('2026-03-04T08:11:00.000Z'), kind: 'state', state: 'busy' },
+      waitLine('2026-03-04T08:12:00.000Z', 'start', 'r-1'),
+      waitLine('2026-03-04T08:15:00.000Z', 'end', 'r-1'),
+      result('2026-03-04T08:19:00.000Z', true),
+      // an interrupted part is no error
+      result('2026-03-04T08:19:30.000Z', true, true),
+      { at: T('2026-03-04T08:20:00.000Z'), kind: 'state', state: 'error' },
+      // a wait of the week before is not in the period
+      waitLine('2026-02-20T08:00:00.000Z', 'start', 'r-old'),
+      waitLine('2026-02-20T08:05:00.000Z', 'end', 'r-old'),
+      waitLine('2026-03-06T11:50:00.000Z', 'start', 'r-2', 'question'),
+    ])
+    // A wait with no end in the journal ends when the Session went idle.
+    await journal(B, [waitLine('2026-03-04T13:05:00.000Z', 'start', 'r-3'), { at: T('2026-03-04T13:20:00.000Z'), kind: 'state', state: 'idle' }])
+    // The journal of a Session of no Node and no transcript of this Project is not read.
+    await journal('e0e0e0e0-0000-4000-8000-00000000000e', [waitLine('2026-03-05T10:00:00.000Z', 'start', 'r-4')])
+
+    const view = await service().read(PROJECT, WEEK, { wait: true })
+    expect(() => workTrackViewSchema.parse(view)).not.toThrow()
+    expect(stateFacts(view)).toEqual([
+      [A, 'wait', 'Waits for you · permission', iso('2026-03-04T08:12:00.000Z'), iso('2026-03-04T08:15:00.000Z'), 'ok'],
+      [A, 'error', 'Turn ended with an error', iso('2026-03-04T08:19:00.000Z'), iso('2026-03-04T08:19:00.000Z'), 'failed'],
+      [A, 'error', 'Agent stopped with an error', iso('2026-03-04T08:20:00.000Z'), iso('2026-03-04T08:20:00.000Z'), 'failed'],
+      [B, 'wait', 'Waits for you · permission', iso('2026-03-04T13:05:00.000Z'), iso('2026-03-04T13:20:00.000Z'), 'ok'],
+      [A, 'wait', 'Waits for you · question', iso('2026-03-06T11:50:00.000Z'), null, null],
+    ])
+    expect(view.gaps).toEqual([])
+    const text = JSON.stringify(view.facts.filter((fact) => fact.source === 'session-state'))
+    expect(text).not.toMatch(/toolu_|r-1|r-2|r-3/u)
+
+    const lane = lanesBySession(view).find((each) => each.id === `session:${A}`)!
+    expect([lane.waits.length, lane.errors.length]).toEqual([2, 2])
+  })
+
+  it('gives a Session of the Canvas with no transcript its lane, named by its Node, when its journal has a wait', async () => {
+    const D = 'd0d0d0d0-0000-4000-8000-00000000000d'
+    await journal(D, [waitLine('2026-03-06T11:58:00.000Z', 'start', 'r-5')])
+    const view = await service({ canvas: async () => [...CANVAS, { id: D, title: 'Fresh helper', hidden: false }] }).read(PROJECT, WEEK, { wait: true })
+    expect(stateFacts(view)).toEqual([[D, 'wait', 'Waits for you · permission', iso('2026-03-06T11:58:00.000Z'), null, null]])
+    expect(view.sessions.find((session) => session.id === D)).toEqual({ id: D, name: 'Fresh helper', vendor: 'claude', hidden: false, archived: false })
+    expect(lanesBySession(view).find((each) => each.id === `session:${D}`)?.title).toBe('Fresh helper')
+  })
+
+  it('gives nothing of a Session with no journal, and the view is as without journals', async () => {
+    const without = await service().read(PROJECT, WEEK, { wait: true })
+    await journal(A, [])
+    const empty = await service().read(PROJECT, WEEK, { wait: true })
+    expect(stateFacts(without)).toEqual([])
+    expect(brief(empty)).toEqual(brief(without))
+    expect(empty.sessions).toEqual(without.sessions)
+  })
+
+  it('ends a wait with no end when the Session starts again: a wait does not outlive its process', async () => {
+    await journal(A, [
+      waitLine('2026-03-04T09:00:00.000Z', 'start', 'r-6'),
+      // worfy quit or the Machine went down meanwhile; the Session was resumed later
+      { at: T('2026-03-05T09:30:00.000Z'), kind: 'state', state: 'starting' },
+      { at: T('2026-03-05T09:31:00.000Z'), kind: 'state', state: 'busy' },
+    ])
+    const view = await service().read(PROJECT, WEEK, { wait: true })
+    expect(stateFacts(view)).toEqual([[A, 'wait', 'Waits for you · permission', iso('2026-03-04T09:00:00.000Z'), iso('2026-03-05T09:30:00.000Z'), 'ok']])
+  })
+
+  it('ends a wait with no end at the last line of the journal when the app runs the Session no more, and keeps it going while it does', async () => {
+    const lines = [waitLine('2026-03-04T13:05:00.000Z', 'start', 'r-7'), { at: T('2026-03-04T13:06:00.000Z'), kind: 'status', status: 'requesting' }]
+    await journal(B, lines)
+    const live = vi.fn((id: string) => id === B)
+    const going = await service({ sessionLive: live }).read(PROJECT, WEEK, { wait: true })
+    expect(stateFacts(going)).toEqual([[B, 'wait', 'Waits for you · permission', iso('2026-03-04T13:05:00.000Z'), null, null]])
+    expect(live).toHaveBeenCalledWith(B)
+
+    // worfy crashed or the Machine went down during the wait: its journal ends with no answer and no state.
+    const gone = await service({ sessionLive: () => false }).read(PROJECT, WEEK, { wait: true })
+    expect(stateFacts(gone)).toEqual([[B, 'wait', 'Waits for you · permission', iso('2026-03-04T13:05:00.000Z'), iso('2026-03-04T13:06:00.000Z'), 'ok']])
+    // A later Day does not show it.
+    const later = await service({ sessionLive: () => false }).read(PROJECT, { kind: 'day', start: midnight(3, 6) }, { wait: true })
+    expect(stateFacts(later)).toEqual([])
+  })
+})
+
+describe('the live Work track (worfy-agent-turn ticket 09)', () => {
+  const D = 'd0d0d0d0-0000-4000-8000-000000000004'
+  const E = 'e0e0e0e0-0000-4000-8000-000000000005'
+  /** The local Day that holds NOW, and the one before it. */
+  const today = (back = 0): Period => {
+    const at = new Date(NOW)
+    return { kind: 'day', start: new Date(at.getFullYear(), at.getMonth(), at.getDate() - back).toISOString() }
+  }
+
+  beforeEach(() => {
+    // Only the clock and the timers: the files and git are read for real meanwhile.
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'Date'], now: NOW })
+  })
+  afterEach(() => {
+    vi.useRealTimers()
+  })
+
+  /** The signals a test sends by hand, and how many listen to them now. */
+  function signals() {
+    const heard = { transcripts: new Set<() => void>(), journals: new Set<() => void>(), tickets: new Set<() => void>(), states: new Set<() => void>() }
+    const listen = (set: Set<() => void>, changed: () => void) => {
+      set.add(changed)
+      return () => {
+        set.delete(changed)
+      }
+    }
+    const port: WorkTrackSignals = {
+      transcripts: (changed) => listen(heard.transcripts, changed),
+      journals: (projectId, changed) => listen(heard.journals, changed),
+      tickets: (projectId, root, changed) => listen(heard.tickets, changed),
+      states: (changed) => listen(heard.states, changed),
+    }
+    return {
+      port,
+      fire: (kind: keyof typeof heard) => [...heard[kind]].forEach((changed) => changed()),
+      listening: () => heard.transcripts.size + heard.journals.size + heard.tickets.size + heard.states.size,
+    }
+  }
+
+  function live(over: Partial<WorkTrackOptions> = {}) {
+    const signal = signals()
+    const canvas = vi.fn(async () => CANVAS)
+    const work = service({ now: () => Date.now(), signals: signal.port, canvas, ...over })
+    const sent: WorkTrackView[] = []
+    const subscriber = (id: ClientId = 'window'): WorkTrackSubscriber => ({ id, send: (view) => sent.push(view) })
+    /** Moves the clock by `ms`, and waits for the recompute it started to end. */
+    const after = async (ms: number): Promise<void> => {
+      await vi.advanceTimersByTimeAsync(ms)
+      await work.idle()
+    }
+    return { work, signal, canvas, sent, subscriber, after }
+  }
+
+  const sessionsOf = (view: WorkTrackView | undefined): string[] => [...new Set((view?.facts ?? []).flatMap((fact) => (fact.session === null ? [] : [fact.session])))]
+  const statusesOf = (view: WorkTrackView | undefined): string[] => (view?.facts ?? []).filter((fact) => fact.kind === 'ticket-status').map((fact) => fact.title)
+
+  it('sends a followed Week at most once in 5 s however often its sources signal, with the work that came', async () => {
+    const { work, signal, sent, subscriber, after } = live()
+    const answer = await work.watch(PROJECT, WEEK, subscriber())
+    expect(answer.live).toBe(true)
+    expect(() => workTrackViewSchema.parse(answer.view)).not.toThrow()
+    // The slow sources of the first answer come as soon as they are in.
+    await work.idle()
+    const first = sent.length
+    expect([answer.view, ...sent].at(-1)!.loading).toEqual([])
+
+    await session(D, repo, '2026-03-06T11:00:00.000Z', '2026-03-06T11:30:00.000Z')
+    for (let second = 0; second < 4; second++) {
+      await after(1_000)
+      signal.fire('transcripts')
+      signal.fire('journals')
+    }
+    await after(999)
+    expect(sent).toHaveLength(first)
+    await after(1)
+    expect(sent).toHaveLength(first + 1)
+    expect(sessionsOf(sent.at(-1))).toContain(D)
+
+    // The next burst: again 5 s after the last recompute, not at its first signal.
+    await session(E, repo, '2026-03-06T11:40:00.000Z', '2026-03-06T11:45:00.000Z')
+    signal.fire('transcripts')
+    await after(4_999)
+    expect(sent).toHaveLength(first + 1)
+    await after(1)
+    expect(sent).toHaveLength(first + 2)
+    expect(sessionsOf(sent.at(-1))).toContain(E)
+    work.dispose()
+  })
+
+  // worfy-agent-turn ticket 10: a write to a journal of Session states is a signal of its own.
+  it('recomputes on a write to a journal of Session states, and sends the wait for a person that came', async () => {
+    const { work, signal, sent, subscriber, after } = live()
+    await work.watch(PROJECT, WEEK, subscriber())
+    await work.idle()
+    const first = sent.length
+    expect(stateFacts([...sent].at(-1))).toEqual([])
+
+    await journal(A, [waitLine('2026-03-06T11:59:00.000Z', 'start', 'r-live')])
+    await after(10_000)
+    // No signal, no recompute: the journal is not polled.
+    expect(sent).toHaveLength(first)
+    signal.fire('states')
+    await after(0)
+    expect(sent).toHaveLength(first + 1)
+    expect(stateFacts(sent.at(-1))).toEqual([[A, 'wait', 'Waits for you · permission', iso('2026-03-06T11:59:00.000Z'), null, null]])
+    work.dispose()
+  })
+
+  it('recomputes on a signal but sends nothing when nothing changed, and recomputes nothing without one', async () => {
+    const { work, signal, canvas, sent, subscriber, after } = live()
+    await work.watch(PROJECT, WEEK, subscriber())
+    await work.idle()
+    const first = sent.length
+    const reads = canvas.mock.calls.length
+    await after(30_000)
+    expect(canvas.mock.calls.length).toBe(reads)
+    // The first signal is recomputed at once (the last computation was long ago), the second 5 s after it.
+    signal.fire('transcripts')
+    signal.fire('journals')
+    await after(4_999)
+    expect(canvas.mock.calls.length).toBe(reads + 1)
+    await after(1)
+    expect(canvas.mock.calls.length).toBe(reads + 2)
+    expect(sent).toHaveLength(first)
+    work.dispose()
+  })
+
+  // Review of #2806, round 1: a gap ends at `now` (the Codex archived threads, a source that failed), and `now` moves
+  // with every recompute; that alone is no change of the Project's work.
+  const codexListed: HistoryPart = {
+    // One thread last written before the period: none is read, but the Project has Codex threads.
+    list: async () => [{ id: 'thr-old-0001', cwd: repo, title: null, updatedAt: Date.parse('2026-02-20T08:00:00.000Z'), origin: 'external' }],
+    read: async () => {
+      throw new Error('no thread is read here')
+    },
+  }
+  const failing = async (): Promise<CanvasSession[]> => {
+    throw new Error('the layout could not be read')
+  }
+  it.each([
+    ['the Codex archived threads', 'codex', { codex: () => codexListed }],
+    ['a source that failed', 'transcript', { canvas: failing }],
+    // The status is kept between its reads, and so is the end of its gap.
+    ['git that does not start, its status kept', 'git', { gitProgram: 'worfy-test-no-such-git' }],
+  ] as const)('sends nothing on signals when only a gap that ends at now moved: %s', async (_name, source, over) => {
+    const { work, signal, sent, subscriber, after } = live(over)
+    const answer = await work.watch(PROJECT, WEEK, subscriber())
+    await work.idle()
+    const view = [answer.view, ...sent].at(-1)!
+    expect(view.gaps.filter((gap) => gap.source === source).map((gap) => gap.end)).toEqual([new Date(NOW).toISOString()])
+    const first = sent.length
+    for (let step = 0; step < 3; step++) {
+      signal.fire('transcripts')
+      await after(5_000)
+    }
+    expect(sent).toHaveLength(first)
+    work.dispose()
+  })
+
+  it('sends the view with nothing left loading and each slow source a gap when its recompute fails, so the screen waits no more', async () => {
+    let release: () => void = () => undefined
+    const held = new Promise<void>((resolve) => {
+      release = resolve
+    })
+    // The following and the first answer find the Project; the recompute that brings the slow sources does not.
+    let roots = 0
+    const { work, sent, subscriber, after } = live({
+      canvas: async () => {
+        await held
+        return CANVAS
+      },
+      projectRoot: () => {
+        roots += 1
+        if (roots > 2) throw new Error('the Project is not in the list any more')
+        return repo
+      },
+    })
+    const answer = await work.watch(PROJECT, WEEK, subscriber())
+    expect(answer.view.loading).toContain('transcripts')
+    await after(0)
+    expect(sent).toHaveLength(1)
+    const failed = sent[0]!
+    expect(() => workTrackViewSchema.parse(failed)).not.toThrow()
+    expect(failed.loading).toEqual([])
+    expect(brief(failed)).toEqual(brief(answer.view))
+    const why = failed.gaps.filter((gap) => gap.why.includes('the Project is not in the list any more'))
+    expect(why.map((gap) => gap.source).sort()).toEqual(answer.view.loading.map((source) => (source === 'transcripts' ? 'transcript' : source)).sort())
+    release()
+    work.dispose()
+  })
+
+  it('sends nothing for a gap that ends at the now of a read another call started before', async () => {
+    let held: (() => void) | null = null
+    const canvas = async (): Promise<CanvasSession[]> => {
+      if (held !== null) await new Promise<void>((resolve) => (held = resolve))
+      return CANVAS
+    }
+    const { work, signal, sent, subscriber, after } = live({ codex: () => codexListed, canvas })
+    await work.watch(PROJECT, WEEK, subscriber())
+    await work.idle()
+    const first = sent.length
+    // A window's own read at 10 s starts the slow sources, and they wait; a recompute at 12 s takes them as they are.
+    await after(10_000)
+    held = () => undefined
+    const read = work.read(PROJECT, WEEK)
+    await after(2_000)
+    signal.fire('transcripts')
+    const release = held as () => void
+    release()
+    await work.idle()
+    await read
+    expect(sent).toHaveLength(first)
+    work.dispose()
+  })
+
+  it('stops following a Day once it is over', async () => {
+    const { work, signal, sent, canvas, subscriber, after } = live()
+    const day = today()
+    expect((await work.watch(PROJECT, day, subscriber())).live).toBe(true)
+    await work.idle()
+    expect(signal.listening()).toBe(4)
+    // GitHub's minute keeps signalling through the day; the first signal after its end lets it go.
+    await after(periodBounds(day).end - NOW + 1_000)
+    expect(signal.listening()).toBe(0)
+    const count = sent.length
+    const reads = canvas.mock.calls.length
+    await after(120_000)
+    expect([sent.length, canvas.mock.calls.length]).toEqual([count, reads])
+  })
+
+  it('reads GitHub once a minute with no signal, and no more often for many', async () => {
+    let searches = 0
+    const counted: WorkTrackOptions['gh'] = async (root, args) => {
+      const answer = await gh(root, args)
+      if (args[1] !== 'graphql') return answer
+      searches += 1
+      if (searches === 1) return answer
+      // The minute after: PR #13 merged today.
+      const read = JSON.parse(answer) as { data: { search: { nodes: Record<string, unknown>[] } } }
+      read.data.search.nodes.push({ ...read.data.search.nodes[0], number: 13, title: 'Thirteen', headRefName: 'e/06', createdAt: '2026-03-06T10:00:00Z', mergedAt: '2026-03-06T11:00:00Z' })
+      return JSON.stringify(read)
+    }
+    const { work, signal, canvas, sent, subscriber, after } = live({ gh: counted })
+    await work.watch(PROJECT, WEEK, subscriber())
+    await work.idle()
+    const first = sent.length
+    const reads = canvas.mock.calls.length
+    expect(searches).toBe(1)
+
+    await after(59_999)
+    expect([searches, canvas.mock.calls.length, sent.length]).toEqual([1, reads, first])
+    await after(1)
+    expect(searches).toBe(2)
+    expect(sent).toHaveLength(first + 1)
+    expect(sent.at(-1)!.facts.map((fact) => fact.title)).toContain('#13 Thirteen')
+
+    // Signals every 5 s recompute the rest; GitHub waits for its minute.
+    for (let step = 0; step < 11; step++) {
+      signal.fire('transcripts')
+      await after(5_000)
+    }
+    expect(searches).toBe(2)
+    await after(5_000)
+    expect(searches).toBe(3)
+    work.dispose()
+  })
+
+  it('reads the Ticket status again on a change of a Ticket file, at most once a minute', async () => {
+    const { work, signal, sent, subscriber, after } = live()
+    const answer = await work.watch(PROJECT, WEEK, subscriber())
+    await work.idle()
+    const first = sent.length
+    expect(statusesOf([answer.view, ...sent].at(-1))).toEqual(['05 open → claimed'])
+
+    await after(10_000)
+    await put(join(repo, '.scratch', 'e', 'issues', '05-five.md'), '# 05\n\nStatus: done\n')
+    git(repo, '2026-03-06T11:50:00Z', 'commit', '-q', '-am', 'docs: 05 done')
+    signal.fire('tickets')
+    signal.fire('transcripts')
+    // Recomputed for the transcripts at 15 s: the status is not read again within its minute, so nothing changed.
+    await after(5_000)
+    expect(sent).toHaveLength(first)
+    await after(44_999)
+    expect(sent).toHaveLength(first)
+    await after(1)
+    expect(sent).toHaveLength(first + 1)
+    expect(statusesOf(sent.at(-1))).toEqual(['05 open → claimed', '05 claimed → done'])
+    work.dispose()
+  })
+
+  it('follows no Month and no past period; a move to a past period, closing the view and a window going end the following', async () => {
+    const { work, signal, canvas, sent, subscriber, after } = live()
+    const month = await work.watch(PROJECT, { kind: 'month', start: midnight(3, 1) }, subscriber('a'))
+    expect(month.live).toBe(false)
+    expect(month.view.period.kind).toBe('month')
+    expect(signal.listening()).toBe(0)
+    expect((await work.watch(PROJECT, { kind: 'week', start: midnight(2, 23) }, subscriber('a'))).live).toBe(false)
+    expect(signal.listening()).toBe(0)
+
+    // The Day that holds now is followed; the window going to the Day before ends it.
+    expect((await work.watch(PROJECT, today(), subscriber('a'))).live).toBe(true)
+    expect(signal.listening()).toBe(4)
+    expect((await work.watch(PROJECT, today(1), subscriber('a'))).live).toBe(false)
+    expect(signal.listening()).toBe(0)
+
+    // Two windows on the Week: one following for both, until the last of them leaves.
+    await work.watch(PROJECT, WEEK, subscriber('a'))
+    await work.watch(PROJECT, WEEK, subscriber('b'))
+    expect(signal.listening()).toBe(4)
+    expect(work.unwatch(PROJECT, 'a')).toBe(true)
+    expect(signal.listening()).toBe(4)
+    work.drop('b')
+    expect(signal.listening()).toBe(0)
+    expect(work.unwatch(PROJECT, 'b')).toBe(false)
+
+    await work.idle()
+    const count = sent.length
+    const reads = canvas.mock.calls.length
+    await after(120_000)
+    expect([sent.length, canvas.mock.calls.length]).toEqual([count, reads])
+  })
+
+  it('over the link: workTrack.watch answers the view and pushes workTrack.changed until workTrack.unwatch, and access off drops it', async () => {
+    const view = await service().read(PROJECT, WEEK, { wait: true })
+    const held = new Map<ClientId, WorkTrackSubscriber>()
+    const calls: string[] = []
+    const stub: Pick<WorkTrackService, 'read' | 'watch' | 'unwatch' | 'drop'> = {
+      read: async () => view,
+      watch: async (projectId, period, subscriber) => {
+        calls.push(`watch ${period.kind}`)
+        held.set(subscriber.id, subscriber)
+        return { view, live: true }
+      },
+      unwatch: (projectId, id) => {
+        calls.push('unwatch')
+        return held.delete(id)
+      },
+      drop: (id) => {
+        calls.push('drop')
+        held.delete(id)
+      },
+    }
+    const adapter = await createLinkIpc({ modules: { './work-track.ts': async () => workTrackHandlers(async () => stub) }, isLinked: () => true })
+    const got: [string, unknown][] = []
+    const peer = new LinkPeer({ machineId: 'mac', describe: () => 'mac', push: (channel, payload) => got.push([channel, payload]), local: () => ({ id: 'here', name: 'Studio', protocol: 1, build: 'test' }), warn: () => undefined })
+    peer.setAccess('read')
+    try {
+      expect(adapter.channels().sort()).toEqual(['workTrack.read', 'workTrack.unwatch', 'workTrack.watch'])
+      expect(await adapter.call(peer, 'workTrack.watch', { projectId: PROJECT, period: WEEK }, 'Studio')).toMatchObject({ ok: true, value: { live: true, view: { projectId: PROJECT } } })
+      for (const subscriber of held.values()) subscriber.send({ ...view, now: '2026-03-06T12:00:05.000Z' })
+      expect(got.filter(([name]) => name === 'workTrack.changed').map(([, payload]) => (payload as WorkTrackView).now)).toEqual(['2026-03-06T12:00:05.000Z'])
+      expect(await adapter.call(peer, 'workTrack.unwatch', { projectId: PROJECT }, 'Studio')).toEqual({ ok: true, value: { closed: true } })
+      await adapter.call(peer, 'workTrack.watch', { projectId: PROJECT, period: WEEK }, 'Studio')
+      peer.setAccess('off')
+      await vi.advanceTimersByTimeAsync(0)
+      await new Promise((resolve) => setImmediate(resolve))
+      expect(calls).toEqual(['watch week', 'unwatch', 'watch week', 'drop'])
+      expect(held.size).toBe(0)
+    } finally {
+      peer.close()
+    }
   })
 })

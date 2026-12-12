@@ -176,7 +176,8 @@ ledger](limits-ledger.md).
 
 Поле фильтра принимает Ticket (`07`, `Ticket 7` или `worfy-pipeline/07`), агента (его имя, например `verify-05`, или
 начало его id), PR (`#460`, `PR 460`, `460`) или слово из причины или из причины ожидания (`rejected`, `background`).
-Одни цифры совпадают с номером Ticket-а или PR, но никогда с частью sha, id агента или причины.
+Одни цифры совпадают с номером Ticket-а или PR, но никогда с частью sha, id агента или причины. Имя Epic-а run-а
+(`worfy-pipeline`) оставляет span-ы Ticket-ов этого Epic-а, но не Epic-а, чьё имя с него начинается.
 
 **Problems only** оставляет сбои (`failed`, `rejected`, `blocked`, `stopped`, `cut-off`), повторы, Ticket-ы с отметкой
 блокировки и каждое ожидание. Сам run никогда не считается. Ticket, который run оставил незаконченным, становится
@@ -208,7 +209,10 @@ ledger](limits-ledger.md).
   commit открываются в системном браузере, на странице репозитория, которую называет remote `origin` Project-а, на
   хосте этого remote. Без такого remote они — простой текст, и их tooltip говорит почему. Transcript открывается там,
   где worfy его уже показывает, только для чтения из файла: transcript агента — в view Subagent-а, transcript
-  Orchestrator-а — в Session view. Ticket выбирает свою строку.
+  Orchestrator-а — в Session view. У turn-а Orchestrator-а и у агента есть ещё **Open in Sequence**: Session
+  Orchestrator-а в её виде Sequence ([Transcripts and usage](transcripts-and-usage.md)), на ходе, в который попадает
+  начало span-а, с прокруткой к разделу, где лежит это начало, и с его подсветкой; **← Run history** там возвращает на
+  этот экран. Ticket выбирает свою строку.
 - **Source**: откуда взяты старт и конец (journal Autopilot-а, transcript, GitHub, gate log, файл отметок Harness, git)
   и что ограничивает источник, например gate run, на который целиком ответил зелёный кэш и который поэтому не оставляет
   log-а.
@@ -237,7 +241,9 @@ Run, в котором guard hook Harness-а отказал вызову, пок
 
 - **Time** — когда guard отказал, по местному времени;
 - **Who** — Subagent, сделавший вызов, с его Ticket-ом, если guard его знал, или `Orchestrator` для главной Session;
-- **Rule** — правило guard-а словами, например `verification path outside the trail`; id правила — в tooltip;
+- **Rule** — правило guard-а словами, например `merge outside land`; id правила — в tooltip. Правило, для которого
+  у этой сборки нет слов, показано своим id — так старый journal показывает правила убранных путей проверки
+  (`verification-path`);
 - **Command** — команда, как её хранит journal, сокращённая и с секретами в виде `***`, или tool для правки.
 
 worfy даёт каждой Session, которую запускает, на Claude Code и на Codex, переменную `WORFY_GUARD_LOG`: по файлу на
@@ -282,7 +288,8 @@ Run history не хранит копий. Run живёт, пока живут е
 
 Окно на Linked machine открывает Run history Project-а этой Machine, пока включено «Linked machines can work with my
 Projects». Run-ы читаются на той Machine, где они шли. Открытие и Retry только читают, поэтому доступа только для
-чтения достаточно.
+чтения достаточно. Open in Sequence хода там не показывает: ход Session по link не читается
+([Transcripts and usage](transcripts-and-usage.md)).
 
 ### How it works
 
@@ -475,4 +482,5 @@ transcript run-а, и вычисляет заново только тогда, �
 | `test/unit/guard-deny.test.ts` | Log guard-а над `test/fixtures/guard-log/refusals.jsonl` и над настоящим hook-ом, строка `guard-deny` и её факты, reader, файл log-а на Session. Run, который их пишет, покрывает `test/unit/autopilot-run.test.ts`. |
 | `test/contract/runs-ipc.test.ts` | Каналы `runs`. |
 | `test/contract/flight-recorder-night-returns.test.ts` | Ночной run над `test/e2e/night-returns.ts` — вариантом его ответов `gh`, где Ticket 07 вернулся дважды: в его ряду дуги REJECTED Gate-а и нового commit-а. |
-| `test/e2e/flight-recorder.spec.ts`, `test/e2e/flight-recorder-detail.spec.ts` | Собранное приложение: экран, подписи, которые не пересекают ни одной полосы, панель, Retry, Problems only; ряд Stages Ticket-а с возвратами и без, в панели и под Rounds, с axe. |
+| `test/e2e/flight-recorder.spec.ts`, `test/e2e/flight-recorder-detail.spec.ts` | Собранное приложение: экран, подписи, которые не пересекают ни одной полосы, панель, Retry, Problems only; ряд Stages Ticket-а с возвратами и без, в панели и под Rounds, с axe; Links → Open in Sequence на разделе turn-а Orchestrator-а и обратно. |
+| `test/contract/agent-turn-run-history.test.ts` | Начало turn-а Orchestrator-а или агента ночного run-а попадает в тот раздел хода, прочитанного main, который подсвечивает вид Sequence. |

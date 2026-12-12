@@ -738,12 +738,13 @@ let appPart: SessionPart | null = null
 
 /**
  * The app's Claude Sessions: queryFactoryFromEnv — the SDK, or the fake agent under WORFY_AGENT=fake —
- * with every Session's rate_limit_event feeding the Limits (ticket 22), made at the first start.
+ * with every Session's rate_limit_event feeding the Limits (ticket 22) of the Claude Code account of the Project the
+ * Session runs in (worfy-accounts ticket 07), made at the first start.
  */
 async function app(): Promise<SessionPart> {
   if (appPart === null) {
-    const { appLimits } = await import('../../agent/limits')
-    appPart ??= claudeSessions(appLimits().observe(queryFactoryFromEnv()), {}, new McpInventory(inventoryStarterFromEnv()))
+    const [{ appAccountLimits }, { appClaudeAccountOfCwd }] = await Promise.all([import('../../agent/limits'), import('../../agent/project-limits')])
+    appPart ??= claudeSessions(appAccountLimits().observe(queryFactoryFromEnv(), appClaudeAccountOfCwd), {}, new McpInventory(inventoryStarterFromEnv()))
   }
   return appPart
 }

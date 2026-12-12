@@ -150,6 +150,18 @@ export interface InstallPlan {
    * hand (worfy-harness-standalone ticket 06): the plan replaces it, and the dialog says so. Absent otherwise.
    */
   foreign?: string
+  /**
+   * The folders of the Claude Code Vendor accounts other than the first where the Harness of this build is not in place
+   * (worfy-accounts ticket 10), each with the `claude` commands run there with its CLAUDE_CONFIG_DIR after the first
+   * account's part; absent when there are none.
+   */
+  accounts?: AccountPlan[]
+}
+
+/** The part of an install in the folder of one Vendor account: its folder and the `claude` commands, in order. */
+export interface AccountPlan {
+  folder: string
+  commands: string[][]
 }
 
 export interface InstallerOptions {
@@ -184,6 +196,23 @@ export interface InstallerOptions {
    * in worfy's data folder); without it nothing is recorded, and only the install times decide a removal.
    */
   dependencyRecordFile?: string
+  /**
+   * The folders of the Claude Code Vendor accounts other than the first (worfy-accounts ticket 10; VendorAccountStore):
+   * the `claude` a person starts in a Terminal of such an account reads its plugins there, so the Harness is installed
+   * and updated in each folder that exists, from the one copy in <harnessHome>/plugin, with the same commands and its
+   * own CLAUDE_CONFIG_DIR. Asked at each status and install; none when unset.
+   */
+  accountHomes?: () => readonly string[]
+}
+
+/**
+ * `env` with CLAUDE_CONFIG_DIR set to `folder`: on Windows, where a variable has any letter case, a spelling of it in
+ * another case goes first, so the process gets exactly one.
+ */
+export function withClaudeConfigDir(env: Env, folder: string, platform: NodeJS.Platform = process.platform): Env {
+  const out: Record<string, string | undefined> = {}
+  for (const [name, value] of Object.entries(env)) if (!(platform === 'win32' ? name.toUpperCase() === 'CLAUDE_CONFIG_DIR' : name === 'CLAUDE_CONFIG_DIR')) out[name] = value
+  return { ...out, CLAUDE_CONFIG_DIR: folder }
 }
 
 /** Errors of a rename on Windows that a file held open causes — an antivirus scan, an editor, a running Claude Code. */
@@ -431,6 +460,28 @@ const copyWhole = (from: string, to: string): Promise<void> => cp(from, to, { re
 
 /** The text of the consent dialog for a plan: every command worfy will run, in the order it runs them. */
 export function confirmationText(plan: InstallPlan): { button: string; message: string; detail: string } {
+  const accounts = plan.accounts ?? []
+  if (accounts.length === 0) return firstFolderText(plan)
+  const lines = [
+    'In the folder of each of your other Claude accounts, for the claude you start in a Terminal of that account, worfy runs the same commands with CLAUDE_CONFIG_DIR set to the folder:',
+    ...accounts.flatMap((account) => [`  ${account.folder}`, ...account.commands.map((args) => `    ${commandLine(args)}`)]),
+    '',
+    `The Harness copy stays one, in ${plan.pluginDir}.`,
+  ]
+  const first = plan.copy || plan.commands.length > 0 || plan.dependencyCommands.length > 0 || plan.codex !== undefined
+  if (first) {
+    const text = firstFolderText(plan)
+    return { ...text, detail: [text.detail, '', ...lines].join('\n') }
+  }
+  return {
+    button: 'Install',
+    message: `Install the worfy Harness ${plan.to} in the folders of your other Claude accounts?`,
+    detail: [`The Harness of this build (${plan.to}) is already installed from ${plan.pluginDir} in your first Claude account.`, '', ...lines].join('\n'),
+  }
+}
+
+/** The dialog of the first account's folder and Codex, without the account folders. */
+function firstFolderText(plan: InstallPlan): { button: string; message: string; detail: string } {
   const { codex } = plan
   if (codex === undefined) return claudeConfirmationText(plan)
   if (plan.copy || plan.commands.length > 0 || plan.dependencyCommands.length > 0) {
@@ -439,7 +490,9 @@ export function confirmationText(plan: InstallPlan): { button: string; message: 
   }
   // Claude Code has the Harness of this build: only Codex changes.
   const [message, button] =
-    codex.commands.length > 0
+    codex.firstDone === true
+      ? [`Install the worfy Harness ${codex.to} in the folders of your other Codex accounts?`, 'Install']
+      : codex.commands.length > 0
       ? codex.from === null
         ? [`Install the worfy Harness ${codex.to} in Codex?`, 'Install']
         : [`Update the worfy Harness in Codex ${codex.from} → ${codex.to}?`, 'Update']
@@ -451,6 +504,17 @@ export function confirmationText(plan: InstallPlan): { button: string; message: 
 
 /** The Codex part of the dialog (worfy-multi-vendor ticket 35): its commands, the agents it writes, and the hooks to approve. */
 function codexLines(codex: CodexPlan, then: boolean): string[] {
+  const lines = codex.firstDone === true ? [] : firstCodexLines(codex, then)
+  // The CODEX_HOME of each other Codex account (worfy-accounts ticket 10): the same commands and agents there.
+  for (const { codexHome, plan } of codex.accounts ?? []) {
+    if (lines.length > 0 && lines.at(-1) !== '') lines.push('')
+    lines.push(`Then the same with CODEX_HOME=${codexHome}, the folder of another Codex account:`, ...firstCodexLines(plan, false).map((line) => (line === '' ? line : `  ${line}`)))
+  }
+  return lines
+}
+
+/** The Codex part of the dialog for one CODEX_HOME. */
+function firstCodexLines(codex: CodexPlan, then: boolean): string[] {
   const lines: string[] = []
   const commands = [...codex.dependencyCommands, ...codex.commands]
   if (commands.length > 0) {
@@ -615,8 +679,83 @@ export class HarnessInstaller {
   /** The state, as the toolbar shows it. Writes nothing; runs `plugin list` only when the plugin folder is there. */
   async status(): Promise<HarnessStatus> {
     // Side by side: the Codex read is bounded (CodexHarness.status), and the Claude Code read does not wait for it to start.
-    const [claude, codex] = await Promise.all([this.claudeStatus(), this.options.codex?.status()])
+    const [claude, codex] = await Promise.all([this.withAccounts(), this.options.codex?.status()])
     return withCodexPart(claude, codex)
+  }
+
+  /**
+   * An installer of the same Harness for the folder of each Claude Code Vendor account that exists (worfy-accounts
+   * ticket 10): the same copy and binary, the account's folder as CLAUDE_CONFIG_DIR and Claude home, no Codex part.
+   */
+  private accountInstallers(): { folder: string; installer: HarnessInstaller }[] {
+    const folders = this.options.accountHomes?.() ?? []
+    return folders
+      .filter((folder) => existsSync(folder))
+      .map((folder) => ({
+        folder,
+        installer: new HarnessInstaller({ ...this.options, env: withClaudeConfigDir(this.options.env, folder), claudeHome: folder, codex: undefined, accountHomes: undefined }),
+      }))
+  }
+
+  /**
+   * The state in Claude Code with the account folders: while the first account's Harness is this build's own, an
+   * account folder without it makes the state `outdated` (an install brings it there), and one whose read failed makes
+   * it that error, naming the folder. A Harness installed there by hand counts as installed, as in the first folder.
+   */
+  private async withAccounts(): Promise<HarnessStatus> {
+    const main = await this.claudeStatus()
+    if (main.state.kind !== 'installed' || main.state.source !== undefined) return main
+    const states = await Promise.all(this.accountInstallers().map(async ({ folder, installer }) => ({ folder, state: (await installer.claudeStatus()).state })))
+    const behind = states.find(({ state }) => state.kind !== 'installed')
+    if (behind === undefined) return main
+    const { folder, state } = behind
+    const to = main.bundledVersion ?? main.state.version
+    if (state.kind === 'not-installed') return { ...main, state: { kind: 'outdated', from: null, to, sameVersion: false } }
+    if (state.kind === 'error') return { ...main, state: { ...state, reason: `in ${folder}: ${state.reason}` } }
+    return { ...main, state }
+  }
+
+  /**
+   * The plans of the account folders where the Harness of this build is not in place: their `claude` commands only, as
+   * the copy is the first account's. A Harness installed there by hand is left alone (no consent was asked for it).
+   * A folder that cannot be read is left out, and the first such failure, naming its folder, is `failure`: it does not
+   * keep the first account's folder, Codex or the other account folders from their install.
+   */
+  private async accountPlans(): Promise<{ plans: { plan: AccountPlan; installer: HarnessInstaller; marketplacesUnread: string | null }[]; failure: HarnessState | null }> {
+    const plans: { plan: AccountPlan; installer: HarnessInstaller; marketplacesUnread: string | null }[] = []
+    let failure: HarnessState | null = null
+    for (const { folder, installer } of this.accountInstallers()) {
+      let planned: Planned
+      try {
+        planned = await installer.planOf(await installer.facts(true))
+      } catch (error) {
+        if (!(error instanceof StepError)) throw error
+        failure ??= this.errorState(new StepError(error.step, `in ${folder}: ${error.message}`))
+        continue
+      }
+      const { plan } = planned
+      if (plan === null || plan.foreign !== undefined) continue
+      const commands = [...plan.dependencyCommands, ...plan.commands]
+      if (commands.length > 0) plans.push({ plan: { folder, commands }, installer, marketplacesUnread: planned.marketplacesUnread })
+    }
+    return { plans, failure }
+  }
+
+  /** Runs the commands of an account folder's plan with that folder's installer; a failure names the folder. */
+  private async applyAccount(installer: HarnessInstaller, plan: AccountPlan, marketplacesUnread: string | null): Promise<void> {
+    try {
+      for (const args of plan.commands) {
+        if (args[1] === 'marketplace' && args[3] === DEPENDENCY_MARKETPLACE_SOURCE) await installer.addDependencyMarketplace(args, marketplacesUnread)
+        else if (args[1] === 'install' && args[2] !== HARNESS_PLUGIN_ID) {
+          await installer.claude(args, 'dependency install', DOWNLOAD_TIMEOUT_MS)
+          const [, , id] = args
+          if (id !== undefined && this.options.dependencyRecordFile !== undefined) recordDependencyInstall(this.options.dependencyRecordFile, id, 'claude')
+        } else await installer.harnessCommand(args)
+      }
+    } catch (error) {
+      if (error instanceof StepError) throw new StepError(error.step, `in ${plan.folder}: ${error.message}`)
+      throw error
+    }
   }
 
   /** The state in Claude Code alone. */
@@ -704,8 +843,15 @@ export class HarnessInstaller {
     // Codex after Claude Code: it installs from the copy the Claude Code part puts in place. A Codex
     // that cannot be read does not stop the Claude Code part; its status says why.
     const codex = (await this.options.codex?.tryPlan()) ?? { plan: null, failure: null }
-    const plan = this.withCodexPlan(planned.plan, codex.plan, facts)
-    const stateNow = async (): Promise<HarnessStatus> => this.withCodex(this.withState(this.stateOf(facts), facts.dependencies), codex.failure ?? undefined)
+    // The account folders after both (worfy-accounts ticket 10): their `claude` commands use the copy the first part puts in place.
+    // A folder that cannot be planned is its failure, after the parts that can go in.
+    const { plans: accounts, failure: planFailure } = await this.accountPlans()
+    const plan = this.withAccountPlans(this.withCodexPlan(planned.plan, codex.plan, facts), accounts.map((each) => each.plan), facts)
+    const stateNow = async (): Promise<HarnessStatus> =>
+      this.withCodex(
+        planFailure !== null ? this.withState(planFailure, facts.dependencies) : accounts.length > 0 ? await this.withAccounts() : this.withState(this.stateOf(facts), facts.dependencies),
+        codex.failure ?? undefined,
+      )
     if (plan === null) return { outcome: 'nothing-to-do', status: await stateNow() }
     const agreed = await confirm(plan)
     if (plan.foreign !== undefined) {
@@ -741,8 +887,40 @@ export class HarnessInstaller {
     const cleanup = plan.commands.some((args) => args[1] === 'update') ? await this.retireClaudeDependencies(facts.listed) : []
     const codexFailure = plan.codex === undefined ? null : await this.options.codex?.tryApply(plan.codex)
     if (plan.codex !== undefined && (codexFailure ?? null) === null) cleanup.push(...((await this.options.codex?.retireDependencies(plan.codex)) ?? []))
-    const status = await this.withCodex(await this.claudeStatus(), codexFailure ?? undefined)
+    // The account folders last: a failure in one leaves the first account's Harness and the Codex part as they went in.
+    let accountFailure: HarnessState | null = planFailure
+    for (const { installer, plan: ofAccount, marketplacesUnread: unread } of accounts) {
+      try {
+        await this.applyAccount(installer, ofAccount, unread)
+      } catch (error) {
+        accountFailure ??= this.errorState(error)
+        break
+      }
+    }
+    const claudePart = accountFailure === null ? await this.withAccounts() : this.withState(accountFailure, facts.dependencies)
+    const status = await this.withCodex(claudePart, codexFailure ?? undefined)
     return { outcome: 'done', status: cleanup.length === 0 ? status : { ...status, cleanup } }
+  }
+
+  /**
+   * The plan with the account folders' part; with nothing to do in the first account's folder and in Codex, a plan of
+   * the account folders alone (no copy, no command there). Null when no part has anything.
+   */
+  private withAccountPlans(plan: InstallPlan | null, accounts: AccountPlan[], facts: Facts): InstallPlan | null {
+    if (accounts.length === 0) return plan
+    if (plan !== null) return { ...plan, accounts }
+    return {
+      pluginDir: this.pluginDir,
+      from: facts.entry?.version ?? null,
+      folder: facts.folder ?? null,
+      to: facts.bundled ?? facts.entry?.version ?? '',
+      copy: false,
+      dependencies: [],
+      dependencyCommands: [],
+      commands: [],
+      legacyHarness: null,
+      accounts,
+    }
   }
 
   /**

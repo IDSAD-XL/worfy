@@ -87,6 +87,11 @@ export interface LedgerQuestion {
   codex: ClaudePart | null
   /** The folders whose Sessions usage.json counts: their transcripts are not read. */
   exclude: readonly string[]
+  /**
+   * The Claude Code folders of the Project's account (worfy-accounts ticket 07): only their other Sessions share the
+   * window. Absent: every folder of the Machine, as before accounts.
+   */
+  homes?: readonly string[]
   /** The Bindings of the Sessions of the scope's responses (ledgerSessions gives them); none when there are none. */
   bindings: readonly SessionBinding[]
 }
@@ -102,6 +107,8 @@ export interface LedgerCacheQuestion {
   limits: LimitsState | null
   assistant: UsageLedger | null
   exclude: readonly string[]
+  /** As LedgerQuestion.homes. */
+  homes?: readonly string[]
 }
 
 /** Where the Claude Code transcripts come from: the transcript index, or the readers over the app's caches. */
@@ -115,7 +122,7 @@ export interface LedgerTranscripts {
   /** The transcripts of these Sessions of the Project, by Session id; one that is not its is left out (sessionFiles of src/main/work-track/transcripts.ts). */
   sessionFiles(root: string, sessions: readonly string[]): Promise<Record<string, string>>
   /** The transcript of a Session of a Run, where readRunTranscripts of src/main/flight-recorder/transcripts.ts read it. */
-  runFile(root: string, session: string): string
+  runFile(root: string, session: string): string | Promise<string>
 }
 
 /** A Session of a scope's responses, with its transcript; null for one that has none in the Claude home (a Codex Session). */
@@ -224,7 +231,7 @@ async function calibrate(question: LedgerQuestion | LedgerCacheQuestion, transcr
   const since = week?.resetsAt != null && windowMinutes !== null ? week.resetsAt * 1000 - windowMinutes * 60_000 : null
   const [windowRead, others] = await Promise.all([
     since === null ? Promise.resolve(null) : projectRead(question, { kind: 'month', start: iso(since) }, transcripts, null),
-    since === null ? Promise.resolve({ usage: [], unreadable: 0 }) : transcripts.others({ root, since: iso(since), exclude: question.exclude }),
+    since === null ? Promise.resolve({ usage: [], unreadable: 0 }) : transcripts.others({ root, since: iso(since), exclude: question.exclude, ...(question.homes === undefined ? {} : { homes: question.homes }) }),
   ])
   const estimate = estimateShare({
     utilization: week?.utilization ?? null,
@@ -250,7 +257,7 @@ export async function ledgerSessions(question: LedgerQuestion, transcripts: Ledg
     return sessions.map((session) => ({ session, transcript: files[session] ?? null }))
   }
   const ofRun = new Set(run.usage.map((record) => record.session))
-  return sessions.map((session) => ({ session, transcript: ofRun.has(session) ? transcripts.runFile(question.root, session) : null }))
+  return Promise.all(sessions.map(async (session) => ({ session, transcript: ofRun.has(session) ? await transcripts.runFile(question.root, session) : null })))
 }
 
 /** The ledger of the question's scope (LedgerService.read). */

@@ -30,7 +30,7 @@ after that verdict, the old way: the same section, "Gate before merge".
 With `F cross_machine_gate.role` `request` a PR with the label `F cross_machine_gate.label` is not
 merged by this machine: the machine with `serve` checks, reports and merges it (skill
 `/worfy:gate-queue`). The ticket is blocked with the reason —
-`"${CLAUDE_PLUGIN_ROOT}/bin/ticket" block <epic> <NN> "waits for the machine with serve: <label>, PR #<N>"`
+`"${CLAUDE_PLUGIN_ROOT}/bin/ticket" block <epic> <NN> "waits for the machine with serve: <label>, PR #<N>" --waits machine`
 (the reason in the docs' language) — and is closed when that PR is merged.
 
 The gate the project requires before this merge is `F workflow.merge_gate` — skill

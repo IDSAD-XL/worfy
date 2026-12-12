@@ -8,8 +8,8 @@ import type { HistoryPart, HistorySession } from '../history'
 
 /** The ClaudeHomeRegistry of the Claude home, loaded at the call: it stays out of the Session registry's imports. */
 async function registry() {
-  const [{ ClaudeHomeRegistry }, { claudeHome }] = await Promise.all([import('../../claude-home/registry'), import('../../storage/paths')])
-  return new ClaudeHomeRegistry({ home: claudeHome() })
+  const [{ ClaudeHomeRegistry }, { claudeHomes }] = await Promise.all([import('../../claude-home/registry'), import('../../storage/vendor-homes')])
+  return new ClaudeHomeRegistry({ homes: claudeHomes })
 }
 
 /**

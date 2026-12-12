@@ -95,11 +95,13 @@ function tree(root: string): string[] {
 }
 
 const codexHome = (): string => process.env.CODEX_HOME as string
+/** The folders of Codex the parts read: the test's CODEX_HOME. */
+const codexHomes = async (): Promise<string[]> => [codexHome()]
 
 describe('the account part on the fake app-server', () => {
   it('account-plus: one connection of OpenAI, signed in, with its email and plan', async () => {
     const { start, sent, started } = fake('account-plus')
-    await expect(codexAccountPart({ start, codexHome }).check()).resolves.toEqual([{ provider: 'openai', signedIn: true, email: 'user@example.com', plan: 'plus' }])
+    await expect(codexAccountPart({ start, codexHomes }).check()).resolves.toEqual([{ provider: 'openai', signedIn: true, email: 'user@example.com', plan: 'plus' }])
     expect(methods(sent())).toEqual(['account/read'])
     expect(sent().find((message) => message.method === 'account/read')).toMatchObject({ params: { refreshToken: false } })
     // The process is closed after the answer.
@@ -109,7 +111,7 @@ describe('the account part on the fake app-server', () => {
 
   it('signed-out: not signed in, without an error', async () => {
     const { start } = fake('signed-out')
-    await expect(codexAccountPart({ start, codexHome }).check()).resolves.toEqual([{ provider: 'openai', signedIn: false, email: null, plan: null }])
+    await expect(codexAccountPart({ start, codexHomes }).check()).resolves.toEqual([{ provider: 'openai', signedIn: false, email: null, plan: null }])
   })
 
   it('login: the sign-in opens the page Codex named (the opening replaced) and completes signed in, by ChatGPT, never by an API key', async () => {
@@ -119,7 +121,7 @@ describe('the account part on the fake app-server', () => {
       opened.push(url)
       return Promise.resolve()
     }
-    const attempt: LoginAttempt = await codexAccountPart({ start, codexHome, openUrl }).startLogin()
+    const attempt: LoginAttempt = await codexAccountPart({ start, codexHomes, openUrl }).startLogin()
     const url = 'https://auth.openai.com/oauth/authorize?client_id=fake&state=login_fake_1'
     expect(attempt.start).toEqual({ kind: 'url', url })
     expect(opened).toEqual([url])
@@ -138,7 +140,7 @@ describe('the account part on the fake app-server', () => {
 describe('the limits part on the fake app-server', () => {
   it('account-plus: the poll reads the account, then two windows, 5h and weekly, skipping the reset-credit details', async () => {
     const { start, sent, started } = fake('account-plus')
-    await expect(codexLimitsPart({ start, codexHome, now: () => NOW }).poll(new AbortController().signal)).resolves.toEqual([
+    await expect(codexLimitsPart({ start, codexHomes, now: () => NOW }).poll(new AbortController().signal)).resolves.toEqual([
       { vendor: 'codex', id: 'primary', label: '5h', usedPercent: 12, windowMinutes: 300, resetsAt: 1793003600, state: 'ok', receivedAt: NOW, source: 'read' },
       { vendor: 'codex', id: 'secondary', label: 'weekly', usedPercent: 40, windowMinutes: 10080, resetsAt: 1793400000, state: 'ok', receivedAt: NOW, source: 'read' },
     ])
@@ -149,20 +151,20 @@ describe('the limits part on the fake app-server', () => {
 
   it('account-pro: one weekly window', async () => {
     const { start } = fake('account-pro')
-    await expect(codexLimitsPart({ start, codexHome, now: () => NOW }).poll(new AbortController().signal)).resolves.toEqual([
+    await expect(codexLimitsPart({ start, codexHomes, now: () => NOW }).poll(new AbortController().signal)).resolves.toEqual([
       { vendor: 'codex', id: 'primary', label: 'weekly', usedPercent: 5, windowMinutes: 10080, resetsAt: 1793500000, state: 'ok', receivedAt: NOW, source: 'read' },
     ])
   })
 
   it('signed-out: the poll answers null and never asks the windows', async () => {
     const { start, sent } = fake('signed-out')
-    await expect(codexLimitsPart({ start, codexHome }).poll(new AbortController().signal)).resolves.toBeNull()
+    await expect(codexLimitsPart({ start, codexHomes }).poll(new AbortController().signal)).resolves.toBeNull()
     expect(methods(sent())).toEqual(['account/read'])
   })
 
   it('read() asks the windows with their details, without the account', async () => {
     const { start, sent } = fake('limits-two-windows')
-    const windows = await codexLimitsPart({ start, codexHome, now: () => NOW }).read()
+    const windows = await codexLimitsPart({ start, codexHomes, now: () => NOW }).read()
     expect(windows.map(({ id, label, usedPercent }) => [id, label, usedPercent])).toEqual([
       ['primary', '5h', 12],
       ['secondary', 'weekly', 40],
@@ -173,14 +175,14 @@ describe('the limits part on the fake app-server', () => {
   quarantined('codex-account-read-refused-closes')('read() rejects when Codex refuses the read, and closes the app-server', async () => {
     // The fake of a Codex signed out waits for account/read first and refuses the read before it.
     const { start, started } = fake('signed-out')
-    await expect(codexLimitsPart({ start, codexHome }).read()).rejects.toThrow(/^Codex app-server refused account\/rateLimits\/read: /)
+    await expect(codexLimitsPart({ start, codexHomes }).read()).rejects.toThrow(/^Codex app-server refused account\/rateLimits\/read: /)
     expect(hasExited(started[0]!)).toBe(true)
   })
 
   quarantined('codex-account-poll-aborted-no-process')('a poll aborted while its app-server starts closes that app-server once started and rejects: no process is left', async () => {
     const { start, started } = fake('account-plus')
     const quit = new AbortController()
-    const polling = codexLimitsPart({ start, codexHome }).poll(quit.signal)
+    const polling = codexLimitsPart({ start, codexHomes }).poll(quit.signal)
     quit.abort(new Error('the app quits'))
     await expect(polling).rejects.toThrow('the app quits')
     expect(started.every((child) => hasExited(child))).toBe(true)
@@ -192,10 +194,10 @@ describe('what worfy writes (ADR-0005)', () => {
     const before = tree(codexHome())
     const plus = fake('account-plus')
     const cwdBefore = tree(plus.cwd).filter((entry) => !entry.startsWith('codex.log '))
-    await codexAccountPart({ start: plus.start, codexHome }).check()
-    await codexLimitsPart({ start: plus.start, codexHome }).poll(new AbortController().signal)
+    await codexAccountPart({ start: plus.start, codexHomes }).check()
+    await codexLimitsPart({ start: plus.start, codexHomes }).poll(new AbortController().signal)
     const login = fake('login')
-    await (await codexAccountPart({ start: login.start, codexHome, openUrl: () => Promise.resolve() }).startLogin()).completed
+    await (await codexAccountPart({ start: login.start, codexHomes, openUrl: () => Promise.resolve() }).startLogin()).completed
     expect(tree(codexHome())).toEqual(before)
     // Only the fake's own log of the test is there.
     expect(tree(plus.cwd).filter((entry) => !entry.startsWith('codex.log '))).toEqual(cwdBefore)
@@ -430,7 +432,7 @@ describe('the sign-in on a stand-in app-server', () => {
 describe('the account check on a stand-in app-server', () => {
   it('starts nothing and answers not signed in while Codex has no home folder', async () => {
     const server = standIn({ 'account/read': () => SIGNED_IN })
-    const check = codexAccountPart({ start: server.start, codexHome: () => join(tempRoot(), 'no-codex-home') }).check()
+    const check = codexAccountPart({ start: server.start, codexHomes: async () => [join(tempRoot(), 'no-codex-home')] }).check()
     await expect(check).resolves.toEqual([{ provider: 'openai', signedIn: false, email: null, plan: null }])
     expect(server.starts()).toBe(0)
   })
@@ -438,7 +440,7 @@ describe('the account check on a stand-in app-server', () => {
   it('answers not signed in, with one log line, when the app-server does not start', async () => {
     const log = vi.fn()
     const failure = new Error('no Codex for linux-ia32')
-    const check = codexAccountPart({ start: () => Promise.reject(failure), codexHome, log }).check()
+    const check = codexAccountPart({ start: () => Promise.reject(failure), codexHomes, log }).check()
     await expect(check).resolves.toEqual([{ provider: 'openai', signedIn: false, email: null, plan: null }])
     expect(log).toHaveBeenCalledWith('[codex] the app-server did not start: Codex counts as not signed in', failure)
   })
@@ -449,14 +451,14 @@ describe('the account check on a stand-in app-server', () => {
         throw new Error('Codex app-server did not answer account/read')
       },
     })
-    await expect(codexAccountPart({ start: server.start, codexHome }).check()).rejects.toThrow('did not answer account/read')
+    await expect(codexAccountPart({ start: server.start, codexHomes }).check()).rejects.toThrow('did not answer account/read')
     expect(server.closed()).toBe(1)
   })
 
   it('an API key or another provider\'s sign-in is not a sign-in worfy uses', async () => {
     for (const account of [{ type: 'apiKey' }, { type: 'amazonBedrock', usesCodexManagedCredentials: true }, { type: 'gcp' }]) {
       const server = standIn({ 'account/read': () => ({ account, requiresOpenaiAuth: false }) })
-      await expect(codexAccountPart({ start: server.start, codexHome }).check()).resolves.toEqual([{ provider: 'openai', signedIn: false, email: null, plan: null }])
+      await expect(codexAccountPart({ start: server.start, codexHomes }).check()).resolves.toEqual([{ provider: 'openai', signedIn: false, email: null, plan: null }])
     }
   })
 
@@ -464,13 +466,13 @@ describe('the account check on a stand-in app-server', () => {
     const server = standIn({ 'account/read': () => SIGNED_IN })
     const quit = new AbortController()
     quit.abort(new Error('the app quits'))
-    await expect(codexAccountPart({ start: server.start, codexHome }).check(quit.signal)).rejects.toThrow('the app quits')
+    await expect(codexAccountPart({ start: server.start, codexHomes }).check(quit.signal)).rejects.toThrow('the app quits')
     expect(server.starts()).toBe(0)
 
     const hanging = standIn({ 'account/read': () => SIGNED_IN })
     const never: StartCodex = async (listener) => ({ ...(await hanging.start(listener)), request: () => new Promise<never>(() => undefined) })
     const later = new AbortController()
-    const check = codexAccountPart({ start: never, codexHome }).check(later.signal)
+    const check = codexAccountPart({ start: never, codexHomes }).check(later.signal)
     await new Promise((resolve) => setTimeout(resolve, 10))
     later.abort(new Error('the window closed'))
     await expect(check).rejects.toThrow('the window closed')
@@ -480,7 +482,7 @@ describe('the account check on a stand-in app-server', () => {
 
 describe('the Codex sign-in row of Health check (worfy-auth-check ticket 08)', () => {
   const inBuild = (): Promise<boolean> => Promise.resolve(true)
-  const rowOf = (start: StartCodex, home: () => string = codexHome) => codexSignInRow({ codexInBuild: inBuild, codexSignIn: () => readCodexSignIn(start, home()) })
+  const rowOf = (start: StartCodex, home: () => string = codexHome) => codexSignInRow({ codexInBuild: inBuild, codexSignIn: () => readCodexSignIn(start, [home()]) })
 
   it('signed in: `ok` with the email and the plan, non-critical, never opening First run', async () => {
     const { start } = fake('account-plus')
@@ -516,13 +518,13 @@ describe('the Codex sign-in row of Health check (worfy-auth-check ticket 08)', (
   it('no row while Codex was never run here (no home folder), nor in a build without Codex: nothing is started', async () => {
     const server = standIn({ 'account/read': () => SIGNED_IN })
     expect(await rowOf(server.start, () => join(tempRoot(), 'no-codex-home'))).toBeNull()
-    expect(await codexSignInRow({ codexInBuild: () => Promise.resolve(false), codexSignIn: () => readCodexSignIn(server.start, codexHome()) })).toBeNull()
+    expect(await codexSignInRow({ codexInBuild: () => Promise.resolve(false), codexSignIn: () => readCodexSignIn(server.start, [codexHome()]) })).toBeNull()
     expect(server.starts()).toBe(0)
   })
 
   it('readCodexSignIn tells an app-server that did not start from a Codex never run here', async () => {
     const failure = new Error('spawn ENOENT')
-    await expect(readCodexSignIn(() => Promise.reject(failure), codexHome())).resolves.toEqual({ kind: 'not-started', error: failure })
-    await expect(readCodexSignIn(standIn({}).start, join(tempRoot(), 'none'))).resolves.toEqual({ kind: 'no-home' })
+    await expect(readCodexSignIn(() => Promise.reject(failure), [codexHome()])).resolves.toEqual({ kind: 'not-started', error: failure })
+    await expect(readCodexSignIn(standIn({}).start, [join(tempRoot(), 'none')])).resolves.toEqual({ kind: 'no-home' })
   })
 })

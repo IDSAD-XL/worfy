@@ -3,8 +3,9 @@
 // Session» and «by Epic»; the Subagents unfolded under their Session; the hatched «no data» with its hint; the
 // Month cells, whose click opens the Day; the answer read without `wait` first, then with it.
 //
-// Main is a fake bridge: `workTrack.read` answers the facts below for the period asked, with the model's own
-// summary (summary.ts), as the service of ticket 08 does. «Today» is Thursday 5 November 2026, 14:00 local.
+// Main is a fake bridge: `workTrack.watch` and `workTrack.read` answer the facts below for the period asked, with the
+// model's own summary (summary.ts), as the service of ticket 08 does, and `push` sends main's `workTrack.changed`
+// (worfy-agent-turn ticket 10: the live Day or Week). «Today» is Thursday 5 November 2026, 14:00 local.
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { WorfyBridge } from '../../src/shared/ipc/channels'
@@ -14,7 +15,7 @@ import { summarize } from '../../src/shared/work-track/summary'
 import { RunsView } from '../../src/renderer/flight-recorder/RunsView'
 import { resetRunHistory } from '../../src/renderer/flight-recorder/store'
 import { setView } from '../../src/renderer/session/navigation'
-import { resetWorkTrack } from '../../src/renderer/work-track/store'
+import { LIVE_TICK_MS, resetWorkTrack } from '../../src/renderer/work-track/store'
 
 /** A local moment of 2026: November unless `month` (0-based) says otherwise. */
 const at = (day: number, hour: number, minute = 0, month = 10): string => new Date(2026, month, day, hour, minute).toISOString()
@@ -55,23 +56,46 @@ interface Read {
   wait?: boolean
 }
 
-/** Main as a fake bridge: `workTrack.read` from the facts above, slow sources still loading on a read without `wait` when asked. */
-function fakeMain(options: { loading?: WorkTrackView['loading']; fail?: string; gaps?: readonly SourceGap[] } = {}) {
+/**
+ * Main as a fake bridge: `workTrack.watch` and `workTrack.read` from the facts above (a watch is a read without `wait`,
+ * and follows the period when `live`), slow sources still loading on a read without `wait` when asked. `push` sends a
+ * view as main's `workTrack.changed`; `unwatched` lists the Projects whose following the view ended.
+ */
+function fakeMain(options: { loading?: WorkTrackView['loading']; fail?: string; gaps?: readonly SourceGap[]; live?: boolean } = {}) {
   const reads: Read[] = []
+  const unwatched: string[] = []
+  const listeners = new Map<number, { channel: string; handler: (payload: unknown) => void }>()
+  let next = 1
   const bridge: WorfyBridge = {
     invoke: (channel, input) => {
       if (channel === 'runs.list') return Promise.resolve({ ok: true, value: { runs: [] } })
-      if (channel !== 'workTrack.read') return Promise.resolve({ ok: false, error: `not in this test: ${channel}` })
+      if (channel === 'workTrack.unwatch') {
+        unwatched.push((input as { projectId: string }).projectId)
+        return Promise.resolve({ ok: true, value: { closed: true } })
+      }
+      if (channel !== 'workTrack.read' && channel !== 'workTrack.watch') return Promise.resolve({ ok: false, error: `not in this test: ${channel}` })
       const read = input as Read
       reads.push(read)
       if (options.fail !== undefined) return Promise.resolve({ ok: false, error: options.fail })
-      return Promise.resolve({ ok: true, value: viewFor(read.projectId, read.period, read.wait === true ? [] : (options.loading ?? []), options.gaps) })
+      const view = viewFor(read.projectId, read.period, read.wait === true ? [] : (options.loading ?? []), options.gaps)
+      return Promise.resolve({ ok: true, value: channel === 'workTrack.watch' ? { view, live: options.live ?? false } : view })
     },
-    on: () => 1,
-    off: () => undefined,
+    on: (channel, handler) => {
+      const id = next++
+      listeners.set(id, { channel, handler })
+      return id
+    },
+    off: (id) => {
+      listeners.delete(id)
+    },
   }
   ;(globalThis as { worfy?: WorfyBridge }).worfy = bridge
-  return { reads }
+  const push = (view: WorkTrackView) =>
+    act(async () => {
+      for (const { channel, handler } of [...listeners.values()]) if (channel === 'workTrack.changed') handler(view)
+      await Promise.resolve()
+    })
+  return { reads, unwatched, push }
 }
 
 const settle = () => act(async () => {
@@ -451,5 +475,114 @@ describe('the Work track view', () => {
     })
     await settle()
     expect(main.reads).toHaveLength(2)
+  })
+})
+
+// worfy-agent-turn ticket 10: the view of a Day or a Week that holds now follows it — main pushes each recomputed view
+// (`workTrack.changed`, ticket 09), and between pushes the open spans grow to now; the waits for a person and the errors
+// of a Session (main's facts from its journal of states) are on its lane, with no text.
+describe('the live Work track (worfy-agent-turn ticket 10)', () => {
+  /** The Week on screen: the one ending today, Thursday 5 November. */
+  const week = (): Period => ({ kind: 'week', start: new Date(2026, 9, 30).toISOString() })
+  /** A view main pushes: the facts above and `facts`, the Sessions above and `sessions`, computed at `now`. */
+  const pushed = (now: Date, facts: WorkFact[] = [], sessions: SessionInfo[] = [], period = week(), projectId = 'p-1'): WorkTrackView => {
+    const input = { period, now: now.toISOString(), facts: [...FACTS, ...facts], sessions: [...SESSIONS, ...sessions], gaps: [...GAPS] }
+    return { projectId, ...input, summary: summarize(input), loading: [] }
+  }
+  const NEW_TURN: WorkFact = { id: 'turn-new', kind: 'turn', start: at(5, 13, 30), end: null, outcome: null, session: 's-new', source: 'transcript', title: 'Session turn' }
+  const NEW_SESSION: SessionInfo = { id: 's-new', name: 'Fresh helper', vendor: 'claude', hidden: false, archived: false }
+  const nowLeft = (): number => parseFloat(screen.getByTestId('work-track-now').style.left)
+  const widthOf = (id: string): number => parseFloat(document.querySelector<HTMLElement>(`[data-span-id="${id}"]`)!.style.width)
+
+  it('takes main\'s push for the Week that holds now: a new Session gets its lane, the unfolded Sessions and the scroll stay, the «now» line moves', async () => {
+    const main = fakeMain({ live: true })
+    render(<RunsView activeProjectId="p-1" />)
+    await openWorkTrack()
+    fireEvent.click(screen.getByRole('button', { name: 'Show the Subagents of Orchestrator' }))
+    const rows = document.querySelector<HTMLElement>('.w-wt-rows')!
+    rows.scrollTop = 120
+    const before = nowLeft()
+
+    await main.push(pushed(new Date(2026, 10, 5, 15, 0), [NEW_TURN], [NEW_SESSION]))
+    expect(laneTitles()).toContain('Fresh helper')
+    expect(screen.getByRole('button', { name: 'Hide the Subagents of Orchestrator' })).toBeDefined()
+    expect(document.querySelector('[data-lane-id^="subagent:s-orch"]')).not.toBeNull()
+    expect(document.querySelector('.w-wt-rows')).toBe(rows)
+    expect(rows.scrollTop).toBe(120)
+    // An hour later, on a Week of 168 hours: 1/168 of the track further, and still inside it.
+    expect(nowLeft()).toBeCloseTo(before + 100 / 168, 5)
+    expect(nowLeft()).toBeLessThan(100)
+    // Main followed the period: the view asked it once, and nothing again.
+    expect(main.reads).toHaveLength(1)
+  })
+
+  it('takes no push of another period or of another Project', async () => {
+    const main = fakeMain({ live: true })
+    render(<RunsView activeProjectId="p-1" />)
+    await openWorkTrack()
+    const before = laneTitles()
+    await main.push(pushed(NOW, [NEW_TURN], [NEW_SESSION], { kind: 'week', start: new Date(2026, 9, 23).toISOString() }))
+    await main.push(pushed(NOW, [NEW_TURN], [NEW_SESSION], week(), 'p-2'))
+    expect(laneTitles()).toEqual(before)
+  })
+
+  it('hatches a Session that waits for you and marks its errors; the tracks carry no text, the lanes only their names', async () => {
+    const main = fakeMain({ live: true })
+    render(<RunsView activeProjectId="p-1" />)
+    await openWorkTrack()
+    const names = [...document.querySelectorAll('[data-testid="work-track-lane"]')].map((lane) => lane.textContent)
+    await main.push(
+      pushed(new Date(2026, 10, 5, 14, 1), [
+        { id: 'w-1', kind: 'wait', start: at(4, 9, 5), end: at(4, 9, 12), outcome: 'ok', session: 's-orch', source: 'session-state', title: 'Waits for you · permission' },
+        { id: 'w-2', kind: 'wait', start: at(5, 13, 55), end: null, outcome: null, session: 's-codex', source: 'session-state', title: 'Waits for you · question' },
+        { id: 'e-1', kind: 'error', start: at(4, 9, 15), end: at(4, 9, 15), outcome: 'failed', session: 's-orch', source: 'session-state', title: 'Turn ended with an error' },
+      ]),
+    )
+    const orch = document.querySelector('[data-lane-id="session:s-orch"]')!
+    expect(orch.querySelectorAll('[data-testid="work-track-wait"]')).toHaveLength(1)
+    const error = orch.querySelectorAll<HTMLElement>('[data-testid="work-track-lane-error"]')
+    expect(error).toHaveLength(1)
+    expect(error[0]!.getAttribute('title')).toMatch(/^Turn ended with an error\n/u)
+    const waiting = document.querySelector('[data-lane-id="session:s-codex"] [data-testid="work-track-wait"]')!
+    expect(waiting.getAttribute('aria-label')).toBe('Waits for you · question')
+    expect(waiting.getAttribute('title')).toMatch(/^Waits for you · question\n.+ – now · .+going on$/u)
+    // Never on the lane of Runs, nor as a bar of its own.
+    expect(document.querySelector('[data-lane-id="runs"] [data-testid="work-track-wait"]')).toBeNull()
+    expect(document.querySelector('[data-span-id="w-1"], [data-span-id="e-1"]')).toBeNull()
+    for (const track of document.querySelectorAll('[data-testid="work-track-lane"] .w-wt-track')) expect(track.textContent).toBe('')
+    expect([...document.querySelectorAll('[data-testid="work-track-lane"]')].map((lane) => lane.textContent)).toEqual(names)
+  })
+
+  it('ends main\'s following when the view goes', async () => {
+    const main = fakeMain({ live: true })
+    render(<RunsView activeProjectId="p-1" />)
+    await openWorkTrack()
+    expect(main.unwatched).toEqual([])
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Run history' }))
+    })
+    await settle()
+    expect(main.unwatched).toEqual(['p-1'])
+  })
+
+  it.each([
+    ['grows the open spans and moves «now» between pushes while main follows the period', true],
+    ['leaves a period main does not follow as it was read', false],
+  ] as const)('%s', async (_name, live) => {
+    vi.useFakeTimers({ toFake: ['Date', 'setInterval', 'clearInterval'] })
+    vi.setSystemTime(NOW)
+    extraFacts = [{ id: 'turn-open', kind: 'turn', start: at(5, 13, 0), end: null, outcome: null, session: 's-orch', source: 'transcript', title: 'Session turn' }]
+    fakeMain({ live })
+    render(<RunsView activeProjectId="p-1" />)
+    await openWorkTrack()
+    const [width, now] = [widthOf('turn-open'), nowLeft()]
+    // The next tick comes at 15:00: an hour after the answer.
+    vi.setSystemTime(new Date(2026, 10, 5, 15, 0).getTime() - LIVE_TICK_MS)
+    act(() => {
+      vi.advanceTimersByTime(LIVE_TICK_MS)
+    })
+    const grown = live ? 100 / 168 : 0
+    expect(widthOf('turn-open')).toBeCloseTo(width + grown, 5)
+    expect(nowLeft()).toBeCloseTo(now + grown, 5)
   })
 })

@@ -1,6 +1,6 @@
 # Code stories
 
-> Перевод [английской версии](../code-stories.md), commit `same-pr`.
+> Перевод [английской версии](../code-stories.md), commit `f21b3ad7`.
 
 **Code story** — короткий рассказ о готовом изменении для того, кто отвечает за код. Он состоит из **шагов** (Story
 step): ключевой фрагмент diff-а с отмеченными главными строками, что делает код, зачем он здесь, что сломается без него,
@@ -231,6 +231,7 @@ Silent mode — из Workflow folder.
 | **Code story** у pull request в [Pull requests](pr-inbox.md) | Открывает story Ticket-а этого PR, когда она есть в Tickets root; иначе собирает story PR по кнопке или открывает сохранённую раньше. **Rebuild story**, когда story сохранена, собирает её заново |
 | **Open code story** в Command palette (группа View) | По строке на каждый Epic со `story.md` и на каждый Ticket со story PR |
 | Toast «The Code story of Epic <epic> is ready» с **Open** | Открывает story Epic-а |
+| «N Code stories since yesterday →» под Results в Project panel и строка Library | Строка открывает Library на Code stories; строка Library открывает свою story. Каждая story Epic-а, story PR и story по кнопке — Result Project-а, но никогда не плитка ([Results and Library](results.md)) |
 
 Toast появляется, когда worfy впервые видит `story.md` Epic-а, один раз на Epic, и остаётся, пока его не закроют. Epic-и,
 для которых он уже был, хранятся в local storage окна, поэтому после перезапуска он не повторяется. Когда worfy впервые

@@ -84,7 +84,7 @@ button waits for them to be saved or cancelled, because the form reads the Profi
 Linked machine shows no move.
 
 The qmd collections `<name>-docs` and `<name>-tickets` keep indexing the old place: the footer names them after the move.
-`harness/bin/qmd-collections` changes nothing while the Profile names collections, so they are made again by hand:
+`harness/bin/qmd-collections` does not move them while the Profile names collections, so they are made again by hand:
 1. `qmd collection remove <name>-docs` and `qmd collection remove <name>-tickets`;
 2. `harness/bin/profile-set -C <repository> --field qmd --read` prints the fingerprint of the Profile's `qmd` field;
 3. `harness/bin/profile-set -C <repository> --field qmd --expect <fingerprint> --reset` removes the field;
@@ -93,6 +93,13 @@ The qmd collections `<name>-docs` and `<name>-tickets` keep indexing the old pla
 
 **"Add project".** The "+" of the Projects section opens it, and "Connect…" of Getting started asks for the same thing. The
 header names five steps: Folder, Mode, Harness, Draft and Review. The footer says that nothing is written until Connect.
+
+**The account step.** When a Vendor has two Vendor accounts or more on the Machine of the Project, "Add project" first
+asks which account the new Project uses: "Claude account", "Codex account", one choice per such Vendor, each account by
+its label, nothing chosen beforehand. Continue waits for a choice of every Vendor asked about, and Cancel ends "Add
+project". The choice is written into the settings of a Project new to the list (`vendorAccounts`) before the Project
+becomes active, so its Orchestrator starts on it. A Project already in the list keeps its own account. With one account
+of each Vendor the step is not shown, and nothing else changes.
 
 1. **Folder.** The system folder picker. What the folder is decides what comes next:
 
@@ -425,6 +432,16 @@ holds worfy up. Removing the Project from the list does not end its pause.
   The Project's [Orchestrator](sessions.md) runs on it from its next start: "New Orchestrator Session", or the next start of
   worfy. "Ship ticket" runs on Claude Code whatever is chosen. A Linked machine on a build without the field saves without it, and
   the saved value stays.
+- "Claude account" and "Codex account" in General show only for a Vendor with two Vendor accounts or more on the
+  Project's Machine. Each names the account the Project uses: the one in `vendorAccounts` of its settings, else the
+  Vendor's first account. When a Vendor gets its second account, every Project of the Machine gets the first account
+  written there, so adding an account moves no Project. Another account and "Change account" go to main at once, not
+  with Save. While an Autopilot run of the Project goes on, the field says so and offers "Stop run"; the account changes
+  only once the run has stopped. While Sessions of the Project run on that Vendor, the field lists them by name
+  ("Orchestrator", "Claude Code Session 1f2e3d4c", "Session 0a0b0c0d" for one whose Vendor worfy does not know) and asks;
+  "Stop Sessions and change" stops exactly those, then writes the account. A Session that started meanwhile is named in a
+  new confirmation. Save of the dialog never sends the field, and a client that does not know it keeps it. The consent of
+  the Project's [Schedules](schedules.md) does not change with the account.
 - "Project settings…" has two tabs. General holds everything on this list and is saved with Save. Integrations lists the
   accounts of services (Jira, Linear, Notion, GitHub, a custom MCP server…) worfy has signed in to on this Machine that
   the Project turns on, with Add integration, and under them the servers of Claude Code with Allow; its changes go to
@@ -497,14 +514,6 @@ holds worfy up. Removing the Project from the list does not end its pause.
   such Session, or for a Project of a Linked machine, nothing shows. A claude.ai connector the Session's popover may not
   list is allowed by typing its name into this list ([MCP servers of a Session](mcp-servers.md)). A Project of a Linked
   machine, or one shared read-only, shows the form without Save: a Profile is written only on its own machine.
-  "Verification paths" at the end of the form lists, read-only, the files that judge work (CI workflows, the scripts
-  that pick what CI runs, the Quarantine, the settings of tests and lint, the review agents, the Harness hooks): the
-  Harness's defaults `.github/workflows/**`, `.github/actions/**`, `CLAUDE.md`, `AGENTS.md`, `.claude/**`, `.codex/**`,
-  `.mcp.json`, then the globs of the Profile's `verification.paths`, as `harness/bin/profile --field verification.paths`
-  prints them (`harness/lib/verification-paths.cjs`). The form has no input for them and Save never sends them: only the
-  owner changes them, in `profile.json`, and the Profile only adds to the defaults. Without a list the section says why:
-  the Harness refused the field ("fix the profile field verification.paths"), the Harness does not know it ("update the
-  Harness"), the read failed, or the worfy of a Linked machine does not read it ("update worfy on that machine").
 - "Process gate queue" is there only when the Project's role in the cross-machine Gate queue is `serve`. It sends the template
   to the Orchestrator of the Project.
 - "Remove from list" acts at once, without a question. The Project leaves the list. If it was the active one, the first of
@@ -606,8 +615,16 @@ it is refused.
 - `src/main/ipc/projects.ts`, `src/shared/ipc/projects.ts`: the channels and their access. `projects.select` is `local`,
   `projects.pickFolder` is `desktop`, and `projects.list`, `projects.remove`, `projects.add` and `projects.hold` are `project`.
   So is `projects.pause`, a `write` one: a Linked machine with full access pauses and resumes, one with read-only access does not.
+  So are the two channels of a Project's Vendor account: `projects.accounts.choices` (`read`: the Machine's accounts by
+  label, never who they are signed in as) and `projects.accounts.set` (`write`: a Linked machine with full access changes
+  the account as the Machine does). Adding an account and signing in to one stay `local`, in Settings → Vendors.
   `projects.removal.preview`, `projects.removeProject` and `projects.removal.reveal` ("Remove project…") are `local`: a
   Linked machine never removes a Project from this Machine's Harness.
+- `src/main/projects/accounts.ts`: `ProjectAccounts`, the change of a Project's Vendor account, and
+  `bindProjectsToFirstAccount` with `addMachineVendorAccount`, the binding to the first account, which `vendors.addAccount`
+  (`src/main/ipc/vendors.ts`) runs after each add; `projectsUsingAccount`, the Projects Remove of an account names.
+  `src/main/ipc/project-accounts.ts`: its channels and the names of the running Sessions.
+  `src/renderer/projects/ProjectAccount.tsx`: the account step of "Add project" and the field of Project settings.
 - `src/main/projects/remove.ts`: "Remove project…", its preview, the checks before it and the order of its steps;
   `src/renderer/projects/RemoveProject.tsx`: its dialog.
 - `src/main/agent/app-orchestrators.ts`: follows `onChange` and the holds, and closes the Orchestrator of a removed Project.
@@ -638,9 +655,8 @@ the new Project opens. The renderer takes the answer through `acceptProjectsStat
   team reviewer offer with "Later" and "Build".
 - `test/unit/use-projects.test.tsx`: revisions, the groups by Machine, windows on a Linked machine.
 - `test/unit/edit-profile.test.tsx`: the form's values, a refusal under its field, a refused fingerprint, the account step.
-  `test/unit/profile-fields-verification.test.tsx`: the verification paths listed read-only, never sent by Save.
-  `test/unit/verification-paths.test.ts`: the defaults, the Profile's globs, `\` and letter case.
-  `test/contract/profile-edit.test.ts`: the channels over the real `bin/profile-set` and over a stand-in of it.
+  `test/contract/profile-edit.test.ts`: the channels over the real `bin/profile-set` and over a stand-in of it; a
+  Profile that still has `verification.paths` opens and saves.
   `test/e2e/edit-profile.spec.ts`: the form in the built app. `harness/bin/tests/profile-set.test.sh`: `--field` of any field.
   `test/contract/profile-move.test.ts`: `profileEdit.move` over the real `bin/profile-set --move` in both directions, a
   Session at work, the refusals and the rollback. `harness/bin/tests/profile-set-move.test.sh`: `--move` itself, with

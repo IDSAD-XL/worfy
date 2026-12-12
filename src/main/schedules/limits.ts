@@ -11,12 +11,15 @@
 //   warning of the Vendor holds nothing: how far to go is the person's to say here.
 // - What is counted is what that check counts: no window whose reset time has passed; one without a reset time for
 //   LIMITS_STATUS_TTL_MS after it came. Unknown Limits let the run start.
+// - The window is that of the Vendor account of the Schedule's Project (worfy-accounts ticket 07; ADR-0118, item 6,
+//   Amendment 2026-12-09): a threshold is a share of the window of the account the run will go through.
 import { limitWindows, LIMIT_WINDOWS, type LimitWindow } from '../../shared/agent/limits'
 import { listsWindows, STORED_LIMITS_VENDOR } from '../../shared/autopilot/budget-window'
 import type { Schedule } from '../../shared/schedules/schedule'
 import { scheduleThresholdsOf, type AppSettings, type ScheduleThresholds } from '../../shared/settings/app-settings'
-import { appLimits, type LimitsTracker } from '../agent/limits'
+import type { LimitsSource } from '../agent/limits'
 import { LIMITS_STATUS_TTL_MS } from '../agent/limits-gate'
+import { appProjectLimits } from '../agent/project-limits'
 import { appNow } from '../clock'
 import { appSettingsStore } from '../settings/store'
 
@@ -27,13 +30,14 @@ export type MayStart = { ok: true } | { ok: false; window: string; share: number
 
 /** What main knows when a run is about to start. */
 export interface KnownLimits {
-  limits: Pick<LimitsTracker, 'snapshot' | 'windowsOf'>
+  /** The Limits of the account of the Schedule's Project (appProjectLimits). */
+  limits: LimitsSource
   settings: Pick<AppSettings, 'scheduleLimits'>
   /** Milliseconds since the epoch. */
   now: number
 }
 
-const appKnownLimits = (): KnownLimits => ({ limits: appLimits(), settings: appSettingsStore().get(), now: appNow() })
+const appKnownLimits = (projectId: string): KnownLimits => ({ limits: appProjectLimits(projectId), settings: appSettingsStore().get(), now: appNow() })
 
 /** The threshold `window` is under, percent; null when it is under none. */
 function thresholdOf(window: LimitWindow, { fiveHour, week }: ScheduleThresholds): number | null {
@@ -54,7 +58,7 @@ function reached(window: LimitWindow, thresholds: ScheduleThresholds): { share: 
 const countedUntil = (window: LimitWindow): number => (window.resetsAt !== null ? window.resetsAt * 1000 : window.receivedAt + LIMITS_STATUS_TTL_MS)
 
 /** Whether a run of `schedule` may start now; of several windows that hold it, the one that holds it the longest. */
-export function mayStart(schedule: Pick<Schedule, 'vendor' | 'limits'>, known: KnownLimits = appKnownLimits()): MayStart {
+export function mayStart(schedule: Pick<Schedule, 'projectId' | 'vendor' | 'limits'>, known: KnownLimits = appKnownLimits(schedule.projectId)): MayStart {
   const { vendor } = schedule
   const thresholds = schedule.limits === 'global' ? scheduleThresholdsOf(known.settings) : schedule.limits
   const windows = listsWindows(vendor) ? (known.limits.windowsOf(vendor) ?? []) : limitWindows(vendor, known.limits.snapshot())

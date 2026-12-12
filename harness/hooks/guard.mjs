@@ -1,8 +1,7 @@
 #!/usr/bin/env node
 // PreToolUse: refuses commands that destroy uncommitted work, pipes that swallow the exit code of
 // checks, and — in a Silent project or with `attribution: off` — commit messages, branch names and PR
-// texts that carry traces of the workflow (section 3, bin/silent-check). Section 4 refuses a subagent's
-// write of a verification path that the trail of its ticket on the base branch does not name, a
+// texts that carry traces of the workflow (section 3, bin/silent-check). Section 4 refuses a
 // subagent's `ticket mark`, and `profile-set` of the fields the merge condition depends on. Section 5
 // refuses, in any permission mode, a write or a removal in a protected area (lib/protected-areas.cjs: the
 // hard-deny areas of worfy's approval policy), a direct write into .git/hooks/ or .git/config, and the
@@ -10,40 +9,16 @@
 // Section 6 keeps merges to bin/land in a project with a profile, in any permission mode and for any Session:
 // `gh pr merge <N>` goes on only when `land --check <N>` answers ready, and a merge past land (--admin, --auto, the
 // REST API, GraphQL), a push into the main branch or its removal, a force push without a lease and the commit
-// statuses the merge condition reads (review, check/*, deploy, owner) are refused. Section 7 refuses EnterWorktree to a
+// statuses the merge condition reads (review, check/*, deploy) are refused. Section 7 refuses EnterWorktree to a
 // subagent that is in its worktree already or at the repository root, with the next step; section 8 refuses an
 // implementer subagent the commands that wait for CI (gh run watch, a loop over gh pr checks); section 9 refuses the main
 // Session of Claude Code a wait in the foreground (gh run watch, land --watch, a long loop with sleep). Every section reads
 // a command past the shell's keywords that open it (if/then, do, { }, !, time, a function body: pastKeywords in the lexer).
 //
 // The matcher of hooks.json is Bash, Monitor, apply_patch (Codex), the file tools of Claude Code (Edit, Write,
-// MultiEdit, NotebookEdit) and EnterWorktree. A file tool meets sections 4 and 5 only, EnterWorktree section 7 only; a
+// MultiEdit, NotebookEdit) and EnterWorktree. A file tool meets section 5 only, EnterWorktree section 7 only; a
 // shell command (Bash, and the command Monitor runs) meets every other section, except that sections 2 and 9 judge Bash
 // only: a Monitor command is a watch, not a check run, and it holds no turn.
-//
-// Section 4, a verification path (lib/verification-paths.cjs: its defaults and the profile's
-// verification.paths). The file a call writes: tool_input.file_path of Edit, Write and MultiEdit,
-// notebook_path of NotebookEdit, the `*** Add File:`, `*** Update File:`, `*** Delete File:` and
-// `*** Move to:` headers of an apply_patch, and the write targets of a shell command (shellTargets).
-// It is taken through symbolic links of its nearest existing folder and compared from the root of the
-// work tree it is in (git rev-parse there), so a worktree under .claude/worktrees/ of a main checkout
-// is its own repository. A subagent (agent_id on Claude Code; agent_type or agent_id on Codex) writes
-// it only when the trail of its ticket names it: the ticket of the tree's branch by tickets.branch,
-// the trail read by lib/ticket-trail.cjs at the tip of worktree.base, or in the tickets folder when the
-// tickets live outside the repository — the rule bin/land merges by; as there, a symbolic link a command
-// makes (`ln -s`) counts wherever it is, and so does a folder above a verification path a command may
-// write or remove whole (`rm -r .github`; a folder source that `cp -R`, `mv` or `rsync` lands by its literal
-// name as or over one: `cp -RT tmpl .github`, `mv tmpl/workflows .github/`; a file moved into a folder is that one
-// file; a cp source ending in "/" and a glob source are counted as landing on the destination, a glob only where one of
-// its names may be on the way to a verification path: shellTargets). Refused: a path
-// outside the trail, a branch that names no ticket, a ticket with no trail at the base branch (a ticket only
-// on its branch), and any verification path in a tree on a detached HEAD with no rebase in progress (a
-// review tree: mutate a copy outside the repository; during a rebase the branch being rebased decides). The main Session is not refused; a folder no profile covers, a project of several
-// repositories and a profile without a tickets.branch template are not checked (checksPaths). With the
-// tickets outside the repository (Silent mode) a subagent's edit that changes the trail section of a
-// ticket there is refused too. A read that fails or runs out of the section's 8 s budget (bin/profile,
-// git, the trail read), and a failure inside the section, let the call through, as the spec has it
-// (its risks: a failure of the guard opens the way): bin/land checks the PR's diff at merge.
 //
 // The refusal log. With WORFY_GUARD_LOG set (worfy sets it for every Session it starts, one file per
 // Session, and carries the lines into the Journal of an Autopilot run), every refusal appends one line of
@@ -52,10 +27,9 @@
 //    "ticket":"<epic>/<NN>"|null,"tool":"<tool_name>","command":"<the command, or `<tool> <path>`, one
 //    line, at most 200 characters>","session":"<session_id>"|null,"cwd":"<directory>"}
 // agent_id null — the main Session (agent is agent_type, which the main thread of a Session started with
-// --agent carries too, so it does not tell a subagent); ticket — the ticket section 4 read for the
-// decision, else null. The rule ids: read-only-agent, interactive-shell, uncommitted-work, pipe-exit-code,
-// workflow-traces, verification-path, verification-path-no-ticket, verification-path-detached,
-// ticket-trail-edit, ticket-mark-subagent, profile-set-merge-fields; section 5 refuses by the ids of the policy:
+// --agent carries too, so it does not tell a subagent); ticket — always null since the rule that read a ticket
+// went (2026-12-07), kept for the readers of the log. The rule ids: read-only-agent, interactive-shell,
+// uncommitted-work, pipe-exit-code, workflow-traces, ticket-mark-subagent, profile-set-merge-fields; section 5 refuses by the ids of the policy:
 // the area (claude-home, codex-home, ssh, gnupg, gh-config, git-config, npmrc, shell-rc, library, appdata,
 // worfy-data, harness-home), git-files, os-settings, run-download; section 6: merge-flag, merge-outside-land,
 // merge-api, merge-by-people, push-main, push-force, push-all, status-marks, scheduled-push; section 7: enter-worktree; section 8:
@@ -92,19 +66,15 @@ import { fileURLToPath } from "node:url"
 import { codexAgent, isCodexInput, isHarnessAgent, READ_ONLY_AGENTS } from "./codex-input.mjs"
 import { git as GIT, harnessHome as harnessHomeOf } from "./eval-env.cjs"
 import { gateConfigFile } from "./gate-paths.mjs"
-import { cachedProfile, cachedTree } from "./hook-cache.mjs"
+import { cachedProfile } from "./hook-cache.mjs"
 
 // bin/ of this Harness: the folder above hooks/, found from this script's real file.
 const BIN = path.join(path.dirname(path.dirname(fs.realpathSync(fileURLToPath(import.meta.url)))), "bin")
 const SILENT_CHECK = process.env.CLAUDE_SILENT_CHECK_BIN || path.join(BIN, "silent-check")
-// bin/profile: which project's workspace a directory is (a gh api write sent from there), and the profile section 4
-// reads its verification paths and tickets from.
+// bin/profile: which project's workspace a directory is (a gh api write sent from there), and the profile section 6
+// judges a merge by.
 const PROFILE = process.env.CLAUDE_PROFILE_BIN || path.join(BIN, "profile")
-// The list of verification paths and the reader of a ticket's trail: the same modules bin/land decides by.
 const require = createRequire(import.meta.url)
-const { verificationPaths, isVerificationParent, normalizePath, touchesVerificationPath } = require("../lib/verification-paths.cjs")
-const { trailPaths, namedByTrail, readTrail } = require("../lib/ticket-trail.cjs")
-const { ticketsPlace, baseBranch } = require("../lib/tickets-place.cjs")
 // The protected areas of section 5: the same list as the hard-deny areas of worfy's approval policy.
 const { protectedAreas, withRealPaths, openPlaces, areaOf, gitFileOf, OS_SETTINGS, OS_SETTINGS_SOME, DEFAULTS_READS } = require("../lib/protected-areas.cjs")
 
@@ -122,8 +92,6 @@ const HOOK_UNTIL =
         return Number.isInteger(v) && v > 0 ? Math.min(v, 27000) : 27000
     })()
 const ok = () => process.exit(0)
-// The ticket a refusal is about, once section 4 has read it from the branch: `<epic>/<NN>`.
-let refusedTicket = null
 // The one way to refuse: the reason (what and why, then the next step, in English) goes back to the agent, and with
 // WORFY_GUARD_LOG set one JSON line is appended to that file (the format is in the header). A log that cannot be
 // written changes nothing: the refusal holds.
@@ -1578,7 +1546,8 @@ function denial(rule) {
         rule: rule || "unnamed",
         agent: agentName || null,
         agent_id: agentId || null,
-        ticket: refusedTicket,
+        // no rule reads a ticket since the verification paths went (2026-12-07); the field stays for the log's readers
+        ticket: null,
         tool: typeof tool === "string" ? tool : null,
         command: what.length > 200 ? `${what.slice(0, 199)}…` : what,
         session: typeof payload?.session_id === "string" ? payload.session_id : null,
@@ -1586,15 +1555,7 @@ function denial(rule) {
     }
 }
 
-// --- 4. Verification paths, ticket mark, profile-set -------------------------------------------------------------
-// A subagent writes a verification path only when the trail of its ticket on the base branch names it; the main
-// Session is not refused (the Orchestrator writes the Quarantine itself, and its PRs pass bin/land like any other).
-// The decision is bin/land's rule (verified): the list of lib/verification-paths.cjs and the profile's
-// verification.paths, the ticket of the branch by tickets.branch, its trail by lib/ticket-trail.cjs at the tip of
-// worktree.base (refs/remotes/<remote>/<branch>), or in the tickets folder when the tickets live outside the repository
-// (Silent mode, a tickets root outside it). Here the branch is the one of the tree the file is in, and the guard never
-// fetches: the preflight of each Wave does.
-const PATH_STEP = "Write the need into your report; the Orchestrator adds the path to the trail"
+// --- 4. Ticket mark, profile-set ---------------------------------------------------------------------------------
 // The fields of the profile the merge condition depends on: only the owner changes them (the Edit profile form, or a
 // terminal), never an agent's session.
 // tickets.root: land --check takes a PR whose every path is inside it as documents only, ready with no review mark.
@@ -1602,19 +1563,7 @@ const PATH_STEP = "Write the need into your report; the Orchestrator adds the pa
 // workflow.ci: anything but "pr" means land is not asked at all, and the main Session merges unchecked.
 // workflow.ci_batch_run: the command of a batch CI, which bin/profile requires with workflow.ci "batch".
 const MERGE_FIELDS = ["workflow.ci_check", "workflow.pipeline", "workflow.merge", "tickets.root", "worktree.base", "workflow.ci", "workflow.ci_batch_run"]
-const guardedField = (f) =>
-    f === "verification" || f.startsWith("verification.") || f === "workflow" || f === "tickets" || f === "worktree" || MERGE_FIELDS.includes(f)
-// The time all the reads of this section share — bin/profile, git rev-parse, git symbolic-ref and the git calls of the
-// trail read — well inside the hook's limit with section 3's two tries after it (8 + 2 × 10 s of 30 s). A read that fails
-// or runs out of it counts as not answered: the call is let through, as when the hook itself fails (the spec's
-// risks: a failure of the guard opens the way; bin/land checks the PR's diff at merge). A test may shorten it, never lengthen it.
-const SECTION4_MS = (() => {
-    const DEFAULT = 8000
-    const v = Number(process.env.CLAUDE_GUARD_READ_MS)
-    return Number.isInteger(v) && v > 0 ? Math.min(v, DEFAULT) : DEFAULT
-})()
-const section4Until = Date.now() + SECTION4_MS
-const section4Left = () => Math.max(1, section4Until - Date.now())
+const guardedField = (f) => f === "workflow" || f === "tickets" || f === "worktree" || MERGE_FIELDS.includes(f)
 const firstLine = (s) => String(s || "").trim().split("\n")[0]
 const baseName = (w) => String(w).replace(/.*[\\/]/, "").replace(/\.(exe|cmd)$/i, "")
 
@@ -1627,44 +1576,6 @@ function patchOps(text) {
         else if (ops.length && !/^\*\*\* (Begin|End) Patch$/.test(line)) ops[ops.length - 1].lines.push(line)
     }
     return ops
-}
-
-// The text of a file after the hunks of an Update of a Codex patch, or null when a hunk does not fit: its old lines
-// (context and "-") are looked for from the end of the previous hunk, after the line its "@@ <context>" names.
-function applyHunks(text, lines) {
-    const out = text.replace(/\r/g, "").split("\n")
-    const hunks = [{ at: "", body: [] }]
-    for (const line of lines) {
-        if (line.startsWith("@@")) hunks.push({ at: line.slice(2).trim(), body: [] })
-        else if (line !== "*** End of File") hunks[hunks.length - 1].body.push(line)
-    }
-    let cursor = 0
-    for (const h of hunks) {
-        const old = []
-        const neu = []
-        for (const l of h.body) {
-            if (l.startsWith("+")) neu.push(l.slice(1))
-            else if (l.startsWith("-")) old.push(l.slice(1))
-            else {
-                old.push(l.slice(1))
-                neu.push(l.slice(1))
-            }
-        }
-        if (!h.body.length) continue
-        if (h.at) {
-            const k = out.findIndex((l, i) => i >= cursor && l.trim() === h.at)
-            if (k !== -1) cursor = k + 1
-        }
-        let i = -1
-        if (!old.length) i = out.length
-        else
-            for (let k = cursor; k + old.length <= out.length && i === -1; k++)
-                if (old.every((l, j) => out[k + j].trimEnd() === l.trimEnd())) i = k
-        if (i === -1) return null
-        out.splice(i, old.length, ...neu)
-        cursor = i + neu.length
-    }
-    return out.join("\n")
 }
 
 // The words of a command that are not options, skipping the values of the options `valued` names; after `--` every
@@ -1683,30 +1594,25 @@ function operands(args, valued = []) {
     return out
 }
 
-// The files a shell command writes or removes, as {abs, folder, symlink}: the targets of its write redirections, and the
-// operands of the common commands that write files (tee, cp, mv, install, ln, rsync, rm, rmdir, unlink, touch, truncate,
-// dd of=, sed -i, perl -i); a folder copy (cp -r, -R, -a), mv and rsync write a whole folder where a folder source lands
-// by its literal name (in a destination that ends in "/" or is a folder now, under the source's own name; -T and rsync
-// "src/" onto the destination itself), and rm and the source of mv remove one. Section 4 counts two sources of a folder
-// copy or move as a write of the destination itself as well: a cp source that ends in "/" (`cp -R tmpl/ .github`: BSD cp
-// on macOS copies the folder's contents), and a glob (a word with `*`, `?` or `[`, which the guard does not expand:
-// `cp -r tmpl/* .github/`) whose names may be one the destination is above — `*` may be `workflows`, `*.md` may not
-// (globLands). A path is read the way its shell reads it (`~`, `$HOME`, `$PWD`, variables the command sets, `cd` or
-// `pushd` before it; Git Bash paths on Windows); a word the guard cannot expand ($(…), an unknown variable) is skipped.
+// The files a shell command writes or removes, as {abs, from, folder, link?} (section 5): the targets of its write
+// redirections, and the operands of the common commands that write files (tee, cp, mv, install, ln, rsync, rm, rmdir,
+// unlink, touch, truncate, dd of=, sed -i, perl -i, mkdir, the file of curl -o and wget -O, the folder tar and unzip
+// extract into); a folder copy (cp -r, -R, -a), mv and rsync write a whole folder where a folder source lands by its
+// literal name (in a destination that ends in "/" or is a folder now, under the source's own name; -T and rsync "src/"
+// onto the destination itself), and rm and the source of mv remove one. A path is read the way its shell reads it (`~`,
+// `$HOME`, `$PWD`, variables the command sets, `cd` or `pushd` before it; Git Bash paths on Windows); a word the guard
+// cannot expand ($(…), an unknown variable) is skipped.
 // shortcut: lexical, as every rule here: a script that writes a file itself (`node -e "…writeFileSync…"`), git
-// checkout or git apply are not read, nor a brace source without a glob (`cp -r tmpl/{a,b} .github/`) or a glob of what rm
-// or mv removes (`rm -rf .github/*`), and the root of the repository counts as no folder above a verification path (`cp -R
-// tmpl/ .`, `mv tmpl/* ./`); bin/land checks the PR's diff at merge. Redo: expand the words of a command the way its shell does.
-function shellTargets(src, { areas = false } = {}) {
+// checkout or git apply are not read. Redo: expand the words of a command the way its shell does.
+function shellTargets(src) {
     const out = []
     const { flat } = flattenHeredocs(src)
     let dir = cwdOf()
-    // folder — the command may write or remove a whole folder there, so a folder above a verification path counts too;
-    // glob — only what this glob may stand for is written below it (`*/*`: anything, at any depth)
-    const add = (word, folder = false, symlink = false, glob = null) => {
+    // folder — the command may write or remove a whole folder there, so a folder above an area counts too
+    const add = (word, folder = false) => {
         const p = expandPath(word.replace(/^\$(?:PWD\b|\{PWD\})/, () => dir.replace(/\\/g, "/")))
         if (!p || /[$`]/.test(p) || /^\/dev\//.test(p)) return
-        out.push({ abs: path.resolve(dir, p), from: [dir, p], folder, symlink, glob })
+        out.push({ abs: path.resolve(dir, p), from: [dir, p], folder })
     }
     // what a word names now, at the time of the call: a folder or a file (false when it does not exist or cannot be told)
     const statOf = (word) => {
@@ -1765,12 +1671,12 @@ function shellTargets(src, { areas = false } = {}) {
             const sources = into ? ops : ops.slice(0, -1)
             const dest = into ?? ops[ops.length - 1]
             if (dest === undefined) continue
-            // a symbolic link counts wherever it is: it may point anywhere (touchesVerificationPath)
+            // a symbolic link's relative target is read from the folder of the link, a hard link's from the working one
             const symlink = prog === "ln" && args.some((a) => /^-[a-zA-Z]*s/.test(a) || a === "--symbolic")
-            // section 5: what a link points at, inside an area, makes the area writable through the link
-            if (prog === "ln" && areas) linkTargets(sources.length ? sources : [dest], symlink, into ?? (ops.length === 1 ? "." : dest), into !== null || ops.length === 1 || isFolder(dest))
+            // what a link points at, inside an area, makes the area writable through the link
+            if (prog === "ln") linkTargets(sources.length ? sources : [dest], symlink, into ?? (ops.length === 1 ? "." : dest), into !== null || ops.length === 1 || isFolder(dest))
             if (prog === "ln" && !into && ops.length === 1) {
-                add(path.basename(dest), false, symlink)
+                add(path.basename(dest))
                 continue
             }
             // a folder copy (cp -r, -R, -a), a move and rsync may write a whole folder where a source lands
@@ -1786,22 +1692,18 @@ function shellTargets(src, { areas = false } = {}) {
                 const name = path.basename(s.replace(/[\\/]+$/, ""))
                 const lands = intoFolder && !contents && name ? `${base}/${name}` : dest
                 // a source that is a file writes one file; a folder, or one that does not exist yet, may write a whole folder
-                add(lands, recursive && !isFile(s), symlink)
-                // what lands on the destination itself, or in it under a name the guard does not know; section 5 goes by
-                // the source's own name alone, so a copy into the home folder (`cp -r x/* ~/`) is no write of its areas
-                if (areas || !recursive || lands === dest) continue
-                if (prog === "cp" && /[\\/]$/.test(s)) add(dest, true, false, "*/*")
-                else if (/[*?[]/.test(name)) add(dest, true, false, name)
+                // by the source's own name alone, so a copy into the home folder (`cp -r x/* ~/`) is no write of its areas
+                add(lands, recursive && !isFile(s))
             }
             if (prog === "mv") sources.forEach((s) => add(s, true))
         } else if (prog === "rm" || prog === "rmdir" || prog === "unlink") operands(args).forEach((f) => add(f, true))
         else if (prog === "touch") operands(args, ["-t", "-d", "-r", "--date", "--reference"]).forEach((f) => add(f))
-        // a new folder: section 5 counts it (a folder made in a protected area), section 4 does not (an empty folder is no verification path)
-        else if (prog === "mkdir" && areas) operands(args, ["-m", "--mode"]).forEach((f) => add(f))
-        // section 5 only: the file of curl -o and wget -O, and the folder tar extracts into (-C)
-        else if ((prog === "curl" || prog === "wget") && areas) downloadTargets(prog, args).forEach((f) => add(f))
-        else if (/^(tar|bsdtar|gtar)$/.test(prog) && areas && tarExtracts(args)) tarFolders(args).forEach((f) => add(f, true))
-        else if (prog === "unzip" && areas) args.forEach((a, k) => (a === "-d" ? args[k + 1] && add(args[k + 1], true) : /^-d./.test(a) && add(a.slice(2), true)))
+        // a new folder: a folder made in a protected area
+        else if (prog === "mkdir") operands(args, ["-m", "--mode"]).forEach((f) => add(f))
+        // the file of curl -o and wget -O, and the folder tar extracts into (-C)
+        else if (prog === "curl" || prog === "wget") downloadTargets(prog, args).forEach((f) => add(f))
+        else if (/^(tar|bsdtar|gtar)$/.test(prog) && tarExtracts(args)) tarFolders(args).forEach((f) => add(f, true))
+        else if (prog === "unzip") args.forEach((a, k) => (a === "-d" ? args[k + 1] && add(args[k + 1], true) : /^-d./.test(a) && add(a.slice(2), true)))
         else if (prog === "truncate") operands(args, ["-s", "--size", "-r", "--reference"]).forEach((f) => add(f))
         else if (prog === "dd") args.filter((a) => a.startsWith("of=")).forEach((a) => add(a.slice(3)))
         else if (prog === "sed" && args.some((a) => /^-[a-zA-Z]*i/.test(a) || a.startsWith("--in-place"))) {
@@ -1889,7 +1791,7 @@ function marksAndFields() {
             const named = fields.length ? fields.filter(guardedField) : ["workflow.pipeline"]
             if (named.length)
                 deny(
-                    `profile-set would change ${named.join(", ")}, a field the merge condition depends on (verification.*, ${MERGE_FIELDS.join(", ")}): ` +
+                    `profile-set would change ${named.join(", ")}, a field the merge condition depends on (${MERGE_FIELDS.join(", ")}): ` +
                         "only the owner changes it, in the Edit profile form of worfy or in a terminal. Name the change and the reason in your report.",
                     "profile-set-merge-fields"
                 )
@@ -1902,7 +1804,7 @@ function marksAndFields() {
 // hook-cache.mjs, as long as none of the files it was computed from (the registry, the profile files, the folder's git)
 // changed; a failure or a timeout is never kept, so it is asked again.
 const profileAt = new Map()
-function projectProfile(dir, left = section4Left) {
+function projectProfile(dir, left) {
     if (profileAt.has(dir)) return profileAt.get(dir)
     let at = dir
     while (!fs.existsSync(at) && path.dirname(at) !== at) at = path.dirname(at)
@@ -1970,225 +1872,30 @@ function kernelPath(dir, p) {
 }
 const HAS_PARENT = /(^|[\\/])\.\.([\\/]|$)/
 
-// The work tree a folder is in and the branch checked out there: {top, branch}, or null outside git (or no answer).
-// Between calls the answer is kept by hook-cache.mjs while the folder's git files (the .git entries above it, HEAD, the
-// config, a rebase's head-name) stay the same; git that did not answer is asked again on the next call.
-const treeOfDir = new Map()
-function treeOf(dir) {
-    if (treeOfDir.has(dir)) return treeOfDir.get(dir)
-    const tree = cachedTree(
-        dir,
-        () => {
-            const r = spawnSync(GIT, ["-C", dir, "rev-parse", "--show-toplevel", "--abbrev-ref", "HEAD"], { encoding: "utf8", timeout: section4Left(), windowsHide: true })
-            const lines = r.status === 0 ? r.stdout.trim().split("\n") : []
-            if (lines.length !== 2) return r.error || r.signal || (r.status !== 0 && r.status !== 128) ? null : { tree: null }
-            const found = { top: lines[0].trim(), branch: lines[1].trim() }
-            try {
-                found.top = fs.realpathSync.native(found.top)
-            } catch {}
-            // HEAD is detached during a rebase too: the branch being rebased is the branch (git keeps its name in
-            // rebase-merge/head-name, or rebase-apply/head-name for the apply backend); a detached HEAD with neither is a
-            // review tree
-            if (found.branch === "HEAD") found.branch = rebasedBranch(dir) || "HEAD"
-            return { tree: found }
-        },
-        process.env,
-        cwdOf()
-    )
-    treeOfDir.set(dir, tree)
-    return tree
-}
-
-// The branch a rebase in progress in the work tree of `dir` is rebasing, or null.
-function rebasedBranch(dir) {
-    const r = spawnSync(GIT, ["-C", dir, "rev-parse", "--git-path", "rebase-merge/head-name", "--git-path", "rebase-apply/head-name"], {
-        encoding: "utf8",
-        timeout: section4Left(),
-        windowsHide: true,
-    })
-    if (r.status !== 0) return null
-    for (const file of r.stdout.split("\n").map((l) => l.trim()).filter(Boolean)) {
-        let name = ""
-        try {
-            name = fs.readFileSync(path.resolve(dir, file), "utf8").trim()
-        } catch {}
-        if (name.startsWith("refs/heads/")) return name.slice("refs/heads/".length)
-    }
-    return null
-}
-
-// The ticket and trail of the tree `top` on `branch`, read once per tree (lib/ticket-trail.cjs readTrail) where bin/land
-// reads them (lib/tickets-place.cjs): the tickets folder outside the repository, else git at the base branch.
-const trailOfTree = new Map()
-function trailOf(profile, tree) {
-    if (trailOfTree.has(tree.top)) return trailOfTree.get(tree.top)
-    const { folder } = ticketsPlace(profile, tree.top)
-    const base = folder
-        ? null
-        : baseBranch(profile, () => {
-              const h = spawnSync(GIT, ["-C", tree.top, "symbolic-ref", "--short", "refs/remotes/origin/HEAD"], { encoding: "utf8", timeout: section4Left(), windowsHide: true })
-              return h.status === 0 ? h.stdout.trim() : ""
-          })
-    let t
-    // no base branch to read the trail at (a worktree.base without "/", no origin/HEAD, git out of the budget): the guard
-    // cannot tell, and land (which refuses such a profile) decides
-    if (base && !base.remote) t = { ticket: null, trail: null, reason: "the base branch cannot be told", unread: true }
-    else {
-        const ref = base ? `refs/remotes/${base.remote}/${base.branch}` : undefined
-        t = readTrail({ repo: tree.top, ref, branch: tree.branch, tickets: profile?.tickets || {}, git: GIT, folder, timeout: section4Left() })
-        t.where = folder ? "the tickets folder" : base.base
-    }
-    trailOfTree.set(tree.top, t)
-    return t
-}
-
-// The files this call writes: {abs, folder?, after?, edit?} — after: the text a ticket file would have (undefined
-// when the call does not tell it, null when the file goes away).
+// The files a file tool (Edit, Write, MultiEdit, NotebookEdit) or an apply_patch writes: {abs, from, folder?} — folder:
+// the call removes or moves the whole path.
 function callTargets() {
     const input = payload?.tool_input || {}
     const cwd = cwdOf()
-    if (bash) return shellTargets(cmd)
     if (tool === "apply_patch") {
-        const out = []
         const ops = patchOps(String(input.command ?? ""))
-        ops.forEach((o, k) => {
+        return ops.map((o, k) => {
             const abs = path.resolve(cwd, expandPath(o.file))
             const from = [cwd, expandPath(o.file)]
-            if (o.kind === "add") out.push({ abs, from, after: o.lines.filter((l) => l.startsWith("+")).map((l) => l.slice(1)).join("\n") })
-            else if (o.kind === "delete") out.push({ abs, from, folder: true, after: null })
-            else if (o.kind === "update") {
-                const moved = ops[k + 1]?.kind === "move"
-                const body = moved ? ops[k + 1].lines : o.lines
-                out.push({ abs, from, folder: moved, edit: (text) => (moved ? null : applyHunks(text, body)) })
-            } else out.push({ abs, from, edit: () => undefined }) // the new place of a moved file
+            // a deleted file, or one moved away: its old place goes; `*** Move to:` is the new place of a moved file
+            const folder = o.kind === "delete" || (o.kind === "update" && ops[k + 1]?.kind === "move")
+            return { abs, from, folder }
         })
-        return out
     }
     const file = tool === "NotebookEdit" ? input.notebook_path : input.file_path
     if (typeof file !== "string" || !file) return []
-    const abs = path.resolve(cwd, file)
-    const from = [cwd, file]
-    const replace = (text, e) => {
-        if (typeof e?.old_string !== "string" || typeof e?.new_string !== "string" || !text.includes(e.old_string)) return text
-        return e.replace_all ? text.split(e.old_string).join(e.new_string) : text.replace(e.old_string, () => e.new_string)
-    }
-    if (tool === "Write") return [{ abs, from, after: String(input.content ?? "") }]
-    if (tool === "Edit") return [{ abs, from, edit: (text) => replace(text, input) }]
-    if (tool === "MultiEdit") return [{ abs, from, edit: (text) => (Array.isArray(input.edits) ? input.edits.reduce(replace, text) : text) }]
-    return [{ abs, from }]
+    return [{ abs: path.resolve(cwd, file), from: [cwd, file] }]
 }
 
-// Silent mode (the tickets outside the repository): the trail is read from a file the subagent can reach, so its edit of
-// any ticket's trail section is refused. The trail is compared as lib/ticket-trail.cjs reads it; an edit elsewhere in the
-// ticket passes. A write whose text the guard cannot tell (a shell command, a patch whose hunks do not fit) is refused when
-// the ticket has a trail section.
-function trailEdit(t, folder, heading) {
-    const rel = normalizePath(t.real, { root: folder })
-    if (rel === null || !/\.md$/i.test(rel) || typeof heading !== "string") return
-    let text = null
-    try {
-        text = fs.readFileSync(t.real, "utf8")
-    } catch {}
-    const before = text === null ? null : trailPaths(text, heading)
-    let after
-    if ("after" in t) after = t.after
-    else if (t.edit && text !== null) after = t.edit(text)
-    const afterTrail = after === undefined ? undefined : after === null ? null : trailPaths(after, heading)
-    if (afterTrail === undefined ? before === null : JSON.stringify(before) === JSON.stringify(afterTrail)) return
-    deny(
-        `This edit ${afterTrail === undefined ? "may change" : "changes"} the trail section of ${rel} (${JSON.stringify(heading)}) in the tickets folder: ` +
-            "outside the repository the guard and land read the trail from that file, so a subagent does not edit it. " +
-            "Write the need into your report; the Orchestrator edits the trail." +
-            (afterTrail === undefined ? " Edit the other sections of the ticket with an edit whose old and new text the guard can read (a file edit, not a shell command)." : ""),
-        "ticket-trail-edit"
-    )
-}
-
-// Whether the guard checks verification paths for a project: a ticket branch template (tickets.branch with <epic> and
-// <NN>) and one repository.
-// shortcut: a project of several repositories is not checked — its trail entries start with the repository's name and
-// the guard compares paths from the root of one tree (lib/ticket-trail.cjs, the shortcut on several repositories: redo
-// when a project with several repositories gets a verification path check); nor is a profile without a ticket branch
-// template, where no branch can name a ticket. bin/land still checks their PRs at merge.
-function checksPaths(profile) {
-    const template = profile?.tickets?.branch
-    const repos = profile?._resolved?.repos
-    return typeof template === "string" && template.includes("<epic>") && template.includes("<NN>") && !(Array.isArray(repos) && repos.length > 1)
-}
-
-// Whether a name the glob `name` stands for, landing in the folder `file`, may be a name on the way to a verification
-// path below that folder: `tmpl/*` in .github may be .github/workflows, `*.md` may not. Both are compared by what stands
-// before their first wildcard and after their last; what is between them counts as anything. A `**` there reaches the
-// source's own name too, so that target of shellTargets answers it.
-function globLands(file, name, list, opts) {
-    const depth = (normalizePath(file, opts) ?? "").split("/").length
-    const ends = (s) => [s.split(/[*?[{]/)[0].toLowerCase(), s.split(/[*?\]}]/).pop().toLowerCase()]
-    const [head, tail] = ends(name)
-    return list.some((glob) => {
-        if (!isVerificationParent(file, [glob], opts)) return false
-        const parts = glob.split("/")
-        if (parts.slice(0, depth + 1).includes("**")) return false
-        const [h, t] = ends(parts[depth])
-        return (h.startsWith(head) || head.startsWith(h)) && (t.endsWith(tail) || tail.endsWith(t))
-    })
-}
-
-function verificationSection() {
-    if (bash) marksAndFields()
-    if (!subagent) return
-    const targets = callTargets()
-    for (const t of targets) {
-        Object.assign(t, realTarget(t.abs))
-        const tree = treeOf(t.dir)
-        // the profile of the tree the file is in; a file outside the project's trees (a ticket in the Workflow folder)
-        // is read by the profile of the folder the call runs in
-        const read = tree ? projectProfile(tree.top) : null
-        const own = read?.profile ? read : projectProfile(cwdOf())
-        if (own?.profile && checksPaths(own.profile)) {
-            const { folder } = ticketsPlace(own.profile, tree?.top || cwdOf())
-            if (folder) trailEdit(t, realTarget(folder).real, own.profile.tickets?.trail_section)
-        }
-        // a folder no profile covers: the section is silent, as section 3 is; a profile that could not be read (a
-        // failure or the end of the budget) lets the call through, and land checks the PR at merge
-        if (!tree || !read?.profile || !checksPaths(read.profile)) continue
-        const profile = read.profile
-        const list = verificationPaths(profile)
-        // an absolute root: a relative one would resolve from the working directory (a realpath on macOS)
-        const opts = { root: tree.top }
-        // the rule of bin/land: a verification path, or any symbolic link; and the folder above one a command may write or remove whole
-        const hit = t.glob
-            ? globLands(t.real, t.glob, list, opts)
-            : touchesVerificationPath(t.real, list, { ...opts, symlink: t.symlink === true }) || (t.folder && isVerificationParent(t.real, list, opts))
-        if (!hit) continue
-        const rel = normalizePath(t.real, opts) + (t.symlink ? " (a symbolic link, which may point anywhere)" : "")
-        // a detached HEAD is a review tree (worktree.reviewer): no ticket, and a reviewer adds nothing to a trail
-        if (tree.branch === "HEAD")
-            deny(
-                `${rel} is a verification path, and this work tree is on a detached HEAD: a subagent edits no verification path in a review tree. ` +
-                    "Mutate a copy outside the repository (copy the folder into a temporary directory and run the test against the copy), " +
-                    "or name the change in your report.",
-                "verification-path-detached"
-            )
-        const trail = trailOf(profile, tree)
-        // git did not answer (a failure, the end of the budget): the guard cannot tell, land decides at merge
-        if (trail.unread) continue
-        if (trail.ticket) refusedTicket = `${trail.ticket.epic}/${trail.ticket.nn}`
-        if (!trail.ticket)
-            deny(
-                `${rel} is a verification path, and the branch ${tree.branch} names no ticket (${trail.reason}): a subagent without a ticket edits no verification path. ` +
-                    `${PATH_STEP} of a ticket, and the edit is made on that ticket's branch.`,
-                "verification-path-no-ticket"
-            )
-        const name = `${trail.ticket.epic} ${trail.ticket.nn}`
-        if (!trail.trail) deny(`${rel} is a verification path, and the trail of ${name} cannot be read at ${trail.where} (${trail.reason}). ${PATH_STEP}.`, "verification-path")
-        if (!namedByTrail(t.glob ? `${t.real}/${t.glob}` : t.real, trail.trail, opts)) deny(`${rel} is a verification path, and the trail of ${name} does not name it. ${PATH_STEP}.`, "verification-path")
-    }
-}
-
-// A failure inside section 4 lets the call through (the spec's risks: a failure of the guard opens the way; land checks
-// the diff at merge), and section 3 still runs: process.exit inside deny() ends the hook before this catch.
+// A failure inside section 4 lets the call through, and the later sections still run: process.exit inside deny() ends
+// the hook before this catch.
 try {
-    verificationSection()
+    if (bash) marksAndFields()
 } catch {}
 
 // --- 5. Protected areas, os-settings, run-download ---------------------------------------------------------------
@@ -2309,7 +2016,7 @@ function protectedSection() {
     const areas = withRealPaths(named, (p) => realTarget(p).real, platform)
     const open = openPlaces(areas, { env: process.env, platform, realOf: (p) => realTarget(p).real })
     const what = (file, link) => (link ? `This command links to ${shown(file)}` : bash ? `This command writes or removes ${shown(file)}` : `${tool} of ${shown(file)}`)
-    const targets = bash ? shellTargets(cmd, { areas: true }) : callTargets()
+    const targets = bash ? shellTargets(cmd) : callTargets()
     for (const t of targets) {
         // as named, by the links of the nearest folder that exists, and, with a "..", name by name as the system opens it
         const kernel = t.from && HAS_PARENT.test(t.from[1]) ? [kernelPath(...t.from)] : []
@@ -2337,8 +2044,7 @@ try {
 if (bash) silentCheck()
 
 // --- 6. Merge only through land; the history of the main branch ----------------------------------------------------
-// The merge condition (bin/land: CI on the head, the review and Check marks, the Code story, the verification paths, the
-// main branch not red) holds only when the merge goes through land. land runs its own `gh pr merge` from node, which no
+// The merge condition (bin/land: CI on the head, the review and Check marks, the Code story, the main branch not red) holds only when the merge goes through land. land runs its own `gh pr merge` from node, which no
 // hook sees; every other way an agent merges or writes the main branch is a shell command, and this section reads it,
 // in every project with a profile (no profile — a folder in no project — and it is silent, as section 3 is), in every
 // permission mode, for every Session: the main one, a Subagent, Codex. Refused:
@@ -2354,10 +2060,9 @@ if (bash) silentCheck()
 //     to its upstream, a pattern refspec, `gh api` writes of git/refs/heads/<main> (push-main); a force push without a
 //     lease: --force, -f, a +refspec, also with a lease (push-force); --mirror, --all, --branches, --prune (push-all). A
 //     push with a lease (`--force-with-lease=<branch>:<sha>`) into another branch, a PR's, goes on;
-//   - a commit status review, check/*, deploy or owner written by `gh api …/statuses/<sha>` (the context from -f/-F, a
-//     file, an --input payload or its heredoc; one the guard cannot read is refused too), and `ticket mark … owner`
-//     (status-marks): bin/ticket mark of the main Session writes the first three (section 4 refuses it to a Subagent),
-//     and worfy writes `owner` on the owner's click of Allow verification change;
+//   - a commit status review, check/* or deploy written by `gh api …/statuses/<sha>` (the context from -f/-F, a
+//     file, an --input payload or its heredoc; one the guard cannot read is refused too) (status-marks): bin/ticket mark
+//     of the main Session writes them (section 4 refuses it to a Subagent);
 //   - with workflow.merge null (people merge) every `gh pr merge` of an agent (merge-by-people).
 // With workflow.ci "batch" a PR merges without CI on its head (bin/wave-gate), which land does not judge: `gh pr merge`
 // there is not asked of land, the main Session merges and a Subagent is refused; the other rules hold. A PR whose base is
@@ -2373,7 +2078,7 @@ if (bash) silentCheck()
 //   - a `git push` after a merge started in the background (`gh pr merge 1 & git push …`) is not counted as a move: the
 //     calls are read in order, and the merge is judged before the push is seen;
 //   - `profile-set` of tickets.branch, tickets.path and tickets.trail_section stays open to an agent (section 4 guards
-//     tickets.root and the whole `tickets` object only), though they decide which ticket and trail land reads;
+//     tickets.root and the whole `tickets` object only), though they decide which ticket land --check reads;
 //   - a status context in the query string is read only as `?context=`: `?Context=` is not checked;
 //   - a `cd` inside `( … )` changes the folder for the rest of the command too, where the shell keeps it in the subshell;
 //   - a clone of the same remote that no project registers is a folder in no project: the section is silent there;
@@ -2395,7 +2100,7 @@ const LAND_MS = (() => {
 // The reads of this section (bin/profile, git) share a budget of their own, counted from the first.
 let mergeReadsUntil = 0
 const mergeReadLeft = () => Math.max(1, (mergeReadsUntil ||= Date.now() + 5000) - Date.now())
-const LAND_STEP = "A PR merges only through bin/land, which checks the merge condition first (CI, the review and Check marks, the verification paths); the Orchestrator runs it"
+const LAND_STEP = "A PR merges only through bin/land, which checks the merge condition first (CI, the review and Check marks, the Code story); the Orchestrator runs it"
 const ASSIGNMENT = /^[A-Za-z_][A-Za-z0-9_]*=/
 
 // The words of a command past what runs the next word: assignments, sudo and its options, the wrappers of section 5
@@ -2659,8 +2364,8 @@ function askLand(asks) {
 
 // The GraphQL mutations that merge a PR or a branch, or switch auto-merge on.
 const MERGE_MUTATIONS = /\b(mergePullRequest|enablePullRequestAutoMerge|enqueuePullRequest|mergeBranch)\b/
-// The commit statuses the merge condition reads: the marks of bin/ticket mark and the owner's mark of worfy.
-const MARK_CONTEXT = /^(review|deploy|owner|check\/.+)$/i
+// The commit statuses the merge condition reads: the marks of bin/ticket mark and the deploy.
+const MARK_CONTEXT = /^(review|deploy|check\/.+)$/i
 const UNREAD_GRAPHQL = "a GraphQL request whose text the guard cannot read"
 function ghApiMerge(c, args) {
     const req = ghApiRequest(args)
@@ -2744,8 +2449,8 @@ function ghApiMerge(c, args) {
     }
     if (rule === "status-marks")
         deny(
-            `${said} writes ${what}: the merge condition reads the commit statuses review, check/*, deploy and owner, so no agent writes them past their tools — ` +
-                "bin/ticket mark of the main Session writes review and check/*, the deploy writes deploy, and only worfy writes owner, on the owner's click of Allow verification change. " +
+            `${said} writes ${what}: the merge condition reads the commit statuses review, check/* and deploy, so no agent writes them past their tools — ` +
+                "bin/ticket mark of the main Session writes review and check/*, and the deploy writes deploy. " +
                 "Put the verdict into your report.",
             rule
         )
@@ -2890,21 +2595,6 @@ function judgePush(push, c) {
     )
 }
 
-// ticket mark … owner: the owner's mark is worfy's alone (bin/ticket itself takes only review and check/*).
-function ticketOwnerMark(c) {
-    if (c.prog !== "ticket") return
-    const positional = operands(c.w.slice(1), ["--root", "--repo", "--sha", "--waits"])
-    if (positional[0] !== "mark") return
-    const rest = positional.slice(1)
-    const kind = rest[0]?.includes("/") ? rest[1] : rest[2]
-    if (kind === "owner")
-        deny(
-            "`ticket mark … owner` would write the owner's mark, the commit status owner bin/land waits for on a PR that extends a trail with a verification path: " +
-                "only worfy writes it, on the owner's click of Allow verification change. Name the PR in your report; the owner decides.",
-            "status-marks"
-        )
-}
-
 // A scheduled run on Codex (WORFY_SCHEDULED_RUN=1, which worfy sets for the Session of a Schedule's run) neither pushes
 // nor opens a PR: its work waits on the run's branch for a person, as the owner decided for scheduled runs. On
 // Claude Code worfy's own PreToolUse hook holds such a push until the owner answers; Codex runs in Full access with no
@@ -2949,7 +2639,7 @@ function mergeSection() {
         } else if (c.prog === "gh") {
             if (scheduledCodex && ghCreatesPr(c)) refuseScheduled(c, "opens a pull request")
             ghMerge(c, moved, asks)
-        } else ticketOwnerMark(c)
+        }
     }
     askLand(asks)
 }

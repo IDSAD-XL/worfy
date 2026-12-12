@@ -15,6 +15,7 @@ import { dropRefusal } from './chat-drop'
 import { composerItems } from './composer/index'
 import { MaskedPieceMenu, MaskingBoundary, MaskSelection } from './composer/Masking'
 import { MaskingSheet } from './MaskingSheet'
+import { ImageGallery } from './MessageAttachments'
 import { insertAt, opensSheet, pieceAt, useInputMasking, useMaskingPreview, type HeldPaste, type MaskedPiece } from './composer/masking-input'
 import { formatSize } from './attachment-format'
 import { clearDraft, useDraft } from './drafts'
@@ -35,7 +36,8 @@ import { useSlashMenu } from './SlashMenu'
 // anywhere in the field since polish ticket 49: the menu follows the caret). Files come in by
 // "+" (main's file dialog), by dropping them on the chat (the Session view hands them over with
 // `drop`, chat-drop.tsx; worfy-ui ticket 28), and by pasting an image; main checks each
-// one (`agent.attach`, src/main/agent/attachments.ts) and the field shows it as a chip until the
+// one (`agent.attach`, src/main/agent/attachments.ts) and the field shows it — an image as a square
+// thumbnail of its bytes (worfy-polish ticket 223), any other file as a chip — until the
 // message is sent, or the chip is removed. A refused file is named under the field; the message
 // itself can still be sent. A message takes MAX_ATTACHMENTS at most: what comes past that is left
 // out, and named under the field.
@@ -172,21 +174,113 @@ function FileIcon({ image }: { image: boolean }) {
   )
 }
 
-/** The chips of a message's attachments, each with its "×"; the Session Node shows them too. */
+type ImageAttachment = Extract<Attachment, { kind: 'image' }>
+
+/**
+ * An object URL of an attached image's own bytes (the base64 `data` main gave back from `agent.attach`),
+ * or null when they do not decode or the window makes no object URLs: the thumbnail shows an icon then.
+ */
+function imageObjectUrl(image: ImageAttachment): string | null {
+  try {
+    const bytes = Uint8Array.from(atob(image.data), (char) => char.charCodeAt(0))
+    return URL.createObjectURL(new Blob([bytes], { type: image.mediaType }))
+  } catch {
+    return null
+  }
+}
+
+/**
+ * The object URLs of the images among `chips`, by the chip's key (worfy-polish ticket 223). A URL is
+ * made once for a chip, and revoked when its chip leaves — removed with ×, or the message sent — and
+ * when the chips are taken off the screen. No bytes leave the renderer for it: no IPC, no copy in main.
+ */
+function useImageUrls(chips: readonly Chip[]): ReadonlyMap<number, string> {
+  const made = useRef(new Map<number, string>())
+  const [urls, setUrls] = useState<ReadonlyMap<number, string>>(() => new Map())
+  useEffect(() => {
+    const current = made.current
+    const images = chips.filter((chip): chip is Chip & { attachment: ImageAttachment } => chip.attachment.kind === 'image')
+    const kept = new Set(images.map((chip) => chip.key))
+    for (const [key, url] of current) {
+      if (kept.has(key)) continue
+      URL.revokeObjectURL(url)
+      current.delete(key)
+    }
+    for (const chip of images) {
+      if (current.has(chip.key)) continue
+      const url = imageObjectUrl(chip.attachment)
+      if (url !== null) current.set(chip.key, url)
+    }
+    setUrls(new Map(current))
+  }, [chips])
+  useEffect(() => {
+    const current = made.current
+    return () => {
+      for (const url of current.values()) URL.revokeObjectURL(url)
+      current.clear()
+    }
+  }, [])
+  return urls
+}
+
+/**
+ * The attachments of a message being written, each with its "×"; the Session Node shows them too. An
+ * image is a square thumbnail of itself, its name and size on hover, "×" in its corner; a click opens it
+ * at full size, ← and → go through the others (ImageGallery). Any other file is a chip: icon, name, size.
+ */
 export function AttachmentChips({ chips, onRemove }: { chips: readonly Chip[]; onRemove: (key: number) => void }) {
+  const urls = useImageUrls(chips)
+  // Which of the images with a thumbnail is open at full size.
+  const [open, setOpen] = useState<number | null>(null)
+  const shown = chips.flatMap(({ key, attachment }) => {
+    const src = urls.get(key)
+    return src === undefined ? [] : [{ key, src, name: attachment.name }]
+  })
+  const remove = (key: number, name: string) => (
+    <button type="button" className="w-attachment__remove" aria-label={`Remove ${name}`} data-testid="attachment-remove" onClick={() => onRemove(key)}>
+      ×
+    </button>
+  )
   return (
-    <ul className="w-attachments" aria-label="Attachments">
-      {chips.map(({ key, attachment }) => (
-        <li key={key} className="w-attachment" data-testid="attachment-chip" data-kind={attachment.kind} title={attachment.kind === 'file' ? attachment.path : attachment.name}>
-          <FileIcon image={attachment.kind === 'image'} />
-          <span className="w-attachment__name">{attachment.name}</span>
-          <span className="w-attachment__size w-mono">{formatSize(attachment.size)}</span>
-          <button type="button" className="w-attachment__remove" aria-label={`Remove ${attachment.name}`} data-testid="attachment-remove" onClick={() => onRemove(key)}>
-            ×
-          </button>
-        </li>
-      ))}
-    </ul>
+    <>
+      <ul className="w-attachments" aria-label="Attachments">
+        {chips.map(({ key, attachment }) => {
+          if (attachment.kind === 'image') {
+            const src = urls.get(key)
+            const size = formatSize(attachment.size)
+            return (
+              <li key={key} className="w-attachment-thumb" data-testid="attachment-chip" data-kind="image" title={`${attachment.name} · ${size}`}>
+                <button
+                  type="button"
+                  className="w-attachment-thumb__open"
+                  aria-label={`Open ${attachment.name}`}
+                  data-testid="attachment-thumbnail"
+                  disabled={src === undefined}
+                  onClick={() => setOpen(shown.findIndex((each) => each.key === key))}
+                >
+                  {src === undefined ? <FileIcon image /> : <img src={src} alt="" />}
+                </button>
+                {/* The name and the size, for a screen reader; the eye has the thumbnail and the hover. */}
+                <span className="w-attachment-thumb__label">
+                  <span>{attachment.name}</span>
+                  <span>{size}</span>
+                </span>
+                {remove(key, attachment.name)}
+              </li>
+            )
+          }
+          return (
+            <li key={key} className="w-attachment" data-testid="attachment-chip" data-kind="file" title={attachment.path}>
+              <FileIcon image={false} />
+              <span className="w-attachment__name">{attachment.name}</span>
+              <span className="w-attachment__size w-mono">{formatSize(attachment.size)}</span>
+              {remove(key, attachment.name)}
+            </li>
+          )
+        })}
+      </ul>
+      {open === null ? null : <ImageGallery images={shown} at={open} onAt={setOpen} onClose={() => setOpen(null)} />}
+    </>
   )
 }
 

@@ -111,12 +111,13 @@
   padding: 6px 0;
   border-top: 1px solid var(--border);
 }
+/* A block (.w-hover-block, flush: the head stays where it was). */
 .w-cmem__entry-head {
   display: flex;
   gap: 6px;
   align-items: center;
-  width: 100%;
-  padding: 0;
+  width: calc(100% + 16px);
+  box-sizing: border-box;
   border: 0;
   background: transparent;
   color: var(--text);
@@ -136,14 +137,9 @@
   color: var(--assistant-text);
   font-size: var(--text-11);
 }
+/* A text link (.w-link), underlined at rest too. */
 .w-cmem__link {
-  padding: 0;
-  border: 0;
-  background: transparent;
-  color: var(--accent);
-  font: inherit;
   text-decoration: underline;
-  cursor: pointer;
 }
 .w-cmem__text pre,
 .w-cmem__disk {

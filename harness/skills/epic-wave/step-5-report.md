@@ -29,13 +29,6 @@ Every entry of an implementer's `sign_in_needed` goes under the table as one lin
 `<NN>: sign-in needed as <role>` or `<NN>: sign-in expired in Browser profile <name>`; a wave
 without such entries has no such line. The ticket is not `blocked` for it.
 
-Every PR whose `land` line names verification paths goes under the table as one line, its text after
-the dash word for word: `#<N> (<NN>): verification paths: <paths> (trail of <epic> <NN>)`, and for a PR
-that extended a trail `#<N>: verification paths: added to the trail of <ticket file>: <paths>` — the owner
-looks at these first. A PR still waiting for the owner's mark goes there as `#<N>: waits for the owner's mark:
-Allow verification change in the view of the PR` — the one step only the owner can take. A wave whose PRs
-change none has no such line.
-
 With `F workflow.ci` `batch` one line goes under the table: `CI on <main branch>: <URL> — green`,
 `— red: <failing jobs and tests>`, `— not verified: <why>`, or `— none: the wave merged no code`.
 A ticket the wave does not merge or close because of its Pipeline (section 0) has in the "Gate"

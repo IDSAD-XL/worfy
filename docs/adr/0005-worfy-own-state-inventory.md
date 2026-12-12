@@ -238,3 +238,66 @@ worfy ничего не пишет в репозитории Project-ов — н
     рядом с данными Card-а и уходят вместе с Card-ой и с Project-ом. Отдаются только своей Machine: Linked machine
     вместо них видит плитку «Preview on the other Machine».
   - В репозиторий Project-а ни одна из записей не попадает, на другие Machine не синхронизируется.
+- 2026-12-06 — `worfy-polish` Ticket 226 (PR #2741): ещё два вида файлов в `<WORFY_DATA_DIR>/diagnostics/`.
+  - `renderer-frames.log` — долгие кадры окна от 100 ms (`src/renderer/perf/long-frames.ts` отдаёт их пачками по
+    локальному каналу `diagnostics.rendererLog`, пишет main через тот же `BlockLog`, `src/main/perf/watchdog.ts`):
+    строка `<ISO-время> <ms> <метка>`, в метке нет путей и URL. Ротация, как у `main-thread.log`: 1 MiB, файлы
+    `.1`…`.3`, всего не больше 4 MiB. Читает его Settings → Diagnostics.
+  - `cpu-<время>-main.cpuprofile` и `cpu-<время>-renderer.cpuprofile` — CPU profile main и окна за 30 s, только по
+    команде пользователя в Settings → Diagnostics (`src/main/perf/cpu-profile.ts`), права 0600. Внутри — функции и URL
+    скриптов приложения, без строк из памяти. worfy их сам не удаляет; удалить их можно в любой момент.
+  - Linked machine не участвует: каналы `local`. По сети, в репозитории Project-ов и в `~/.claude` ничего не пишется.
+- 2026-12-08 — Epic `worfy-epic-overview`, Ticket 03 ([ADR-0123](0123-epic-overview-and-hand-edit.md)): исключение только
+  для Silent mode — worfy пишет в Workflow folder правку человека, сделанную в обзоре Epic-а: по «Save» и «Undo» main
+  пишет поправленный файл (spec, Ticket или материал-документ), только если файл на диске совпал с прочитанной версией, и
+  без строк шапки Ticket-а. Больше ничего: других файлов Workflow folder, кроме `mind-map.json` по исключению 2026-11-07
+  (ADR-0101), worfy не пишет, commit-ов и PR не делает.
+  - Для Full mode исключения нет: в checkout и в репозиторий Project-а worfy не пишет, ADR-0107 не меняется. Несохранённая
+    правка (путь, blob версии main, текст) — новое место состояния в `WORFY_DATA_DIR`; в репозиторий её приносит docs PR
+    Orchestrator-а по «Save».
+  - В обоих режимах прежнюю версию файла перед записью worfy кладёт в `WORFY_DATA_DIR`, для «Undo». Имена файлов и код
+    записи — за Ticket-ом 10. На другие Machine эти записи не синхронизируются; Linked machine правит только при Full
+    access, на Machine Project-а (ADR-0066).
+- 2026-12-08 — Epic `worfy-agent-turn`, Ticket 02: ещё одно место состояния в `WORFY_DATA_DIR` — журнал состояний Session.
+  - `<WORFY_DATA_DIR>/session-states/<sessionId>.jsonl` — файл на Session, для Claude Code и Codex
+    (`src/main/agent/session-states.ts`). Строка JSON на факт: смена состояния Session; ожидание ответа человека —
+    начало, конец, id запроса и `toolUseId` вызова; `status` requesting и compacting; итог раздела хода из `result` —
+    длительность, число ходов, токены и цена раздела (прирост нарастающего `costUsd` с прошлого `result`) вместе с
+    самим итогом. Время — когда событие услышал main.
+  - Текста нет: ни prompt-ов, ни аргументов и результатов tools, ни ответов модели, ни текста ошибок, ни решений по
+    permission и ответов на вопросы. Решения уже записаны в transcript-е, и копировать их запрещает этот ADR.
+  - Пишет только main: один observer реестра Session-ов (`journalSessionStates`, `src/main/agent/app-registry.ts`).
+    Session, начатая под временным id, после `renamed` переносит строки в файл нового id. Читает main, функцией
+    `readSessionStates` модуля, без IPC; в окно файл как есть не уходит.
+  - Хранение 35 дней: при запуске worfy файлы, последний раз записанные раньше, удаляются (`pruneSessionStates`,
+    `src/main/index.ts`). Удалить папку можно в любой момент: пропадут только цифры журнала старых ходов. По сети, в
+    репозитории Project-ов и в `~/.claude` ничего не пишется.
+- 2026-12-08 — Epic `worfy-accounts`, Ticket 03: новое хранилище — список Vendor account Machine (`CONTEXT.md`, Vendor
+  account), файл `<WORFY_DATA_DIR>/vendor-accounts.json` рядом с папкой Integration-ов (`src/main/vendors/accounts-store.ts`,
+  запись через временный файл и rename, как у списка Integration-ов).
+  - В записи: id, Vendor, метка (уникальна на Machine без учёта регистра и пробелов по краям), путь папки аккаунта той
+    же строкой, какой его дали (абсолютный, без `~` и `/` на конце), вход — email и организация (у Codex — email и
+    workspace, `userId` — только если Codex его отдаёт, с 0.169) — и время добавления. Email и организация — личные
+    данные: они лежат только в папке данных worfy на этой Machine, не попадают ни в репозиторий, ни в `~/.claude`, ни
+    в log-и и тексты ошибок. Session о входе хранит только id аккаунта и отпечаток — `sha256:` от Vendor-а, email и
+    организации (`signInFingerprint`), не сам email.
+  - Первый аккаунт Vendor-а — папка, которой Vendor пользуется сейчас, без своей переменной; в файле он появляется,
+    только когда у него есть метка или вход. Секретов в файле нет: вход хранит Vendor в папке аккаунта, worfy туда,
+    в `~/.claude`, в `CODEX_HOME` и в репозитории Project-ов ничего не пишет.
+  - Пишет только main. Канал чтения `vendors.accounts` — `local`, email и организацию отдаёт окну для Settings →
+    Vendors (Ticket 04); добавление из интерфейса
+    появится вместе с запуском Session-ов в папке аккаунта (Ticket 08 Epic-а). На другие Machine список не
+    синхронизируется.
+- 2026-12-09 — Epic `worfy-accounts`, Ticket 07: состояние Limits — своё у каждого Vendor account. Первый аккаунт Vendor-а
+  (`claude-first`, `codex-first`) хранит его, как прежде, в `<WORFY_DATA_DIR>/limits.json` и
+  `<WORFY_DATA_DIR>/statusline-limits.json`. Аккаунт, добавленный в список Machine, — в `limits-<id>.json` и
+  `statusline-limits-<id>.json` рядом (`src/main/agent/limits.ts`, `limitsFileOf`, `statuslineFileOf`).
+  - В имени файла — только id аккаунта из `vendor-accounts.json` (строчные латинские буквы, цифры и `-`), никогда email,
+    метка или token; id другой формы файла не получает. В самих файлах — только окна Limits (доля, сброс, статус), как
+    в файлах первого аккаунта.
+  - `statusline-limits-<id>.json` пишет bridge status line (`scripts/statusline-bridge.mjs` и `.sh`), когда
+    `statusLine` папки аккаунта называет его: `--worfy-account <id>`. В `settings.json` папки аккаунта эту строку
+    ставит только «Set up…» строки «Limits from terminal» после согласия, как для папки первого аккаунта (ADR-0040,
+    ADR-0047); других записей в папку аккаунта нет.
+  - Удалить файлы аккаунта можно в любой момент: окна прочтутся заново при следующем ответе Vendor-а или запросе Limits.
+    По сети и в репозитории Project-ов ничего не пишется.

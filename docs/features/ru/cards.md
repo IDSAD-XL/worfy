@@ -61,6 +61,16 @@ Canvas, поэтому её страница принимает мышь сра�
 **Удаление.** Пользователь может удалить Node с Card. Её папка и данные переходят в корзину Project, хранятся там 3 дня, и их
 можно восстановить. Они остаются на месте, если ту же Card ещё показывает другой Node. Агенты удалить Node не могут.
 
+**Её картинка.** Card — Result своего Project: плитка Results в Project panel и плитка Library
+([Results and Library](results.md)). Плитка показывает картинку Card. Её снимают, пока плитка на экране, с временной
+страницы Card в размере её Node, и снимают снова, когда меняются файлы или данные Card или тема worfy. У этой страницы
+меньше, чем у Card на Canvas: сети нет, хранилище своё и в памяти, `data.set` ничего не пишет, а `ask` отвечает
+«отменено». Картинки лежат в папке данных Project и уходят вместе с Card.
+
+**Pinned Card.** Pin в подробностях Card или «+» → Pin a Card в Project panel закрепляет одну Card Project вкладкой Pinned
+Card этой панели: это та же Card, живая, с тем же Card API и теми же правами, что на Canvas. Её Node-ы на Canvas не
+меняются, а окно Linked machine ничего не закрепляет ([Results and Library](results.md), «Pinned Card»).
+
 #### На Linked machine
 
 Окно может показывать Card из Project на Linked machine. Её файлы находятся на Machine этого Project. Изменение файла на
@@ -117,7 +127,9 @@ Card этого Project, которую уже запрашивали. Файл�
 | Модуль | Что в нём |
 |---|---|
 | `src/main/cards/store.ts` | `CardStore`: папки Card, `<title>`, слежение и ревизии |
-| `src/main/cards/protocol.ts` | Обработчик `worfy-card://`, CSP, типы файлов, разбор адреса, вставка скрипта, правило переходов |
+| `src/main/cards/protocol.ts` | Обработчик `worfy-card://`, CSP, типы файлов, разбор адреса, вставка скрипта, правило переходов; обработчик, CSP и Card API страницы, с которой снимают картинку |
+| `src/main/results/card-pictures.ts` | Снимок картинки Card ([Results and Library](results.md)) |
+| `src/renderer/project-panel/PinnedCardTab.tsx`, `src/renderer/canvas/nodes/card-frame.ts` | Вкладка Pinned Card и рамка Card, общая с Node |
 | `src/main/cards/remote.ts` | Второй источник файлов: Card-ы Linked machine |
 | `src/main/link/file-chunks.ts` | Передача файла по link частями |
 | `src/main/ipc/cards.ts` | Обработчики IPC для Card и её файлов и событие `cards.changed` |
@@ -183,6 +195,10 @@ Card этого Project, которую уже запрашивали. Файл�
   ответили, когда исчезло окно, которое его задало, или через 10 минут.
 - **Получатель без человека.** За Session, которую ведёт Autopilot, на диалог отвечать некому. Вызов получает отказ без
   диалога, и ничего не отправляется. Та же проверка повторяется после `Send` на случай, если Session за это время стала такой.
+
+**На странице картинки.** Странице, с которой снимают картинку Card, `window.worfy` вкладывает протокол, без моста к окну:
+`data.get` и `workflow.get` отвечают, `data.set` отвечает успехом и ничего не пишет, а `ask` отвечает
+`{ sent: false, canceled: true }` без диалога ([Results and Library](results.md)).
 
 #### На Linked machine
 
@@ -256,6 +272,17 @@ Canvas, и он шире Card: он ещё создаёт заметки, а т�
 - Session получает server, только если он есть в списке Profile этого Project. В списке по умолчанию он есть.
 - Session, рабочая папка которой не входит ни в один Project, работает без этих tools. Так же работает Session, у которой не
   запустился canvas.
+- Session Claude получает server внутри процесса приложения. Session Codex получает те же tools по HTTP: worfy отдаёт их
+  только на `127.0.0.1`, на порту, выбранном при старте первой Session Codex. Каждый процесс Session Codex получает свой
+  token, который Codex читает из переменной окружения `WORFY_MCP_TOKEN` своего процесса; запрос без этого token-а
+  получает отказ, как и любой запрос, который шлёт web-страница (с заголовком `Origin`). Token никогда не лежит в файле
+  или в аргументах Codex и кончается вместе с процессом. Codex доходит до server-а напрямую, даже когда задан proxy:
+  worfy добавляет `127.0.0.1` и `localhost` в `NO_PROXY` и `no_proxy` процесса Codex, после записей самого пользователя.
+  Инструкция, которая называет папку Cards, идёт в developer instructions thread-а. Папку Cards как дополнительную папку
+  для записи Session Codex пока не получает: вне Full access Codex считает запись туда такой же, как любую запись вне
+  своей рабочей папки.
+- Файл, который Codex пишет в папку Card, делает эту Session последним редактором Card, как и запись Claude, так что
+  `session.ask` этой Card доходит до неё.
 - Черновая Session, которую worfy запускает при подключении Project, не получает ни одного MCP server.
 
 **Tools:**
@@ -270,6 +297,7 @@ Canvas, и он шире Card: он ещё создаёт заметки, а т�
 | `resize_node` | Меняет размер Node |
 | `hide_node` | Скрывает Node или, с `hidden=false`, показывает его снова |
 | `link_card` | Связывает Card с Epic (`<epic>`) или Ticket (`<epic>/<NN>`), либо снимает связь при `remove=true` |
+| `autopilot_start` | Запускает Autopilot на Epic или, с `tickets`, на названных Ticket-ах, когда пользователь подтвердит это в окне Start Autopilot; на Canvas ничего не меняет ([Starting Autopilot from a chat](autopilot-chat.md)) |
 
 **Пределы.**
 
@@ -295,7 +323,8 @@ Node-ы не двигаются, а в ответе стоят настоящи�
 **У заголовка Card два источника.** Заголовок из `create_card` или `update_node` хранится в Layout. Его показывают `list_nodes`,
 Command palette, Find и заголовок плитки focus mode. Шапка Node показывает `<title>` из `index.html`, поэтому агент, которому нужно изменить шапку, правит этот файл.
 
-**Связи.** `link_card` проверяет, что Epic или Ticket существует, если только связь не снимается. Повторная связь не создаёт вторую.
+**Связи.** `link_card` проверяет, что Epic или Ticket существует, если только связь не снимается. Проверяет он по
+workflow, как его читает список окна: из main-ветки Project ([Workflow](workflow.md)). Повторная связь не создаёт вторую.
 Связи хранятся в данных Node этой Card, и сейчас их читает только сам `link_card`: Canvas для них ничего не рисует.
 
 ### How it works
@@ -328,8 +357,11 @@ tool не объявляет, до Layout не доходят.
 | `src/shared/canvas/tools.ts` | Имена tools, схемы, описания, пределы и размещение по умолчанию |
 | `src/main/mcp/canvas-server.ts` | Обработчики, server, Project для Session и запись последнего редактора |
 | `src/main/mcp/agent-instructions.md` | Текст, добавляемый в system prompt; в нём названа папка Cards |
-| `src/main/agent/options.ts` | Передаёт server, папку Cards и инструкцию в Claude Code |
-| `src/main/agent/app-registry.ts` | Определяет canvas при старте Session |
+| `src/main/vendors/claude/mcp.ts` | Отдаёт server Claude Code в процессе приложения |
+| `src/main/vendors/claude/options.ts` | Передаёт server, папку Cards и инструкцию в Claude Code |
+| `src/main/vendors/claude/query.ts` | Определяет canvas при старте Session |
+| `src/main/mcp/http-server.ts` | HTTP endpoint на `127.0.0.1`, который отдаёт server Codex, один token на процесс Session |
+| `src/main/vendors/codex/mcp.ts`, `src/main/vendors/codex/session.ts` | Какая Session Codex получает server, его URL и token, и последний редактор Card, которую писал Codex |
 | `src/main/workflow/profile.ts` | Список MCP server-ов в Profile и список по умолчанию |
 | `src/main/layout/store.ts` | `LayoutStore`, через который проходит каждое изменение Layout |
 | `src/shared/layout/free-place.ts` | Ближайшее свободное место и зазор 16 px |

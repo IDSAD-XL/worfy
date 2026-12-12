@@ -18,3 +18,10 @@
   `worfy-pr-review`): третья запись — отправка review PR одним POST по щелчку Submit review, ровно показанные тексты,
   аккаунтом `github.account` Profile-а. Статус Ticket-ов и Epic-ов worfy по-прежнему меняет только инструментами
   workflow.
+- 2026-12-08 — исключение по [ADR-0123](0123-epic-overview-and-hand-edit.md) (Epic `worfy-epic-overview`, Ticket 03),
+  только для Silent mode: по «Save» и «Undo» человека в обзоре Epic-а main пишет в Workflow folder файл, который человек
+  поправил, — текст spec-а, Ticket-а или материала-документа, со сверкой версии. В Silent mode Workflow folder сама
+  источник правды, и PR там нет. В Full mode commit делает Orchestrator, как сейчас: worfy отдаёт ему правки сообщением,
+  он делает commit в ветку от main и открывает docs PR. Строки шапки Ticket-а (`Status:`, `Blocked by:`, `PR:` и другие)
+  worfy не пишет ни в одном режиме: их пишет только `bin/ticket`. Статус Ticket-ов и Epic-ов worfy по-прежнему меняет
+  только инструментами workflow.

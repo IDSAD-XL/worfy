@@ -4,187 +4,131 @@ Kind: pr · Epic: worfy-polish · Ticket: 214 · PR: - · Language: ru
 
 ## 1. Что было не так
 
-После PR #2702 test `frame-budget` на `main` всё ещё красный: run 47569579016 (87116e42a) поймал кадры 248.9, 299.4 и
-386.8 ms. Все они — в конце части `ticket`, когда обе Session заканчивают turn: сначала кадры с событиями конца turn-а
-(`tool_result`, `subagent`, `background_tasks`, `result`, `state`, `text`), потом самый длинный кадр, в котором событий нет
-совсем. Long animation frame-ы этих кадров — без задачи дольше 50 ms и без script-а. Работу запускает конец turn-а, а идёт
-она уже после событий. По коду нашлась одна такая работа: строка агента на Ticket card пропадает в конце turn-а, и
-источник Epic-ов раскладывал заново все Epic-и Project-а, а не только Epic этой карточки. Замер в Node на Mac: 5.3 ms на
-10 Epic-ах по 50 Ticket-ов до правки, 0.59 ms после. Для кадра 250 ms этого мало, поэтому PR ещё и пишет CPU profile окна:
-следующий красный run назовёт функции, которые занимают кадр.
+Часть `ticket` e2e бюджета кадров (`test/e2e/frame-budget.spec.ts`) красила `macos-e2e`: в push run 47813598619 кадр
+216,9 ms в попытке и 249,5 ms в retry. Trace retry-я назвал причину: главный поток renderer-а окна был вне CPU 149 ms
+между BeginMainFrame и commit-ом, промежуток между BeginFrame-ами нормальный (18 ms). Это простой процесса или машины CI
+Mac runner-а без скрипта, а не работа окна. Владелец 2026-12-08 решил: часть `ticket` — только отчёт, как часть
+`library` по его решению 2026-12-06 (вариант а); шестого раунда диагностики нет.
 
-- Требование: [Итог, третий раунд](../issues/214-red-main-frame-budget-длинный-кадр-при-стриминге.md#третий-раунд-2026-12-06-конец-turn-а-session)
+- Требование: [Итог, раунд 6](../issues/214-red-main-frame-budget-длинный-кадр-при-стриминге.md#итог)
 
-## 2. Ключ Epic-а — только его Ticket-ы
+## 2. `ticket` — в наборе частей только для отчёта
 
-Code: `src/renderer/canvas/sources/epics.ts:433-455` · key lines: 435,436,445,453
+Code: `test/e2e/frame-budget.ts:185-190` · key lines: 185, 189
 
 ```ts
-function ofEpic<T>(record: Readonly<Record<string, T>> | undefined, epic: string): [string, T][] {
-  return Object.entries(record ?? {})
-    .filter(([key]) => key.slice(0, key.lastIndexOf('/')) === epic)
-    .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
+export const REPORT_ONLY_PARTS: ReadonlySet<string> = new Set(['library', 'ticket'])
+
+/** The parts the frame budget judges: every part but the report-only ones, in their order. */
+export function checkedParts<Part extends { name: string }>(parts: readonly Part[], reportOnly: ReadonlySet<string> = REPORT_ONLY_PARTS): Part[] {
+  return parts.filter((part) => !reportOnly.has(part.name))
 }
-
-/**
- * The card context as `epic`'s cards read it, as one string, to tell a new one from the same: what every card reads
- * (the Stage names, the repositories) and the Epic's own Tickets' part of the per-Ticket records. A Ticket's agent line
- * comes and goes with each turn of its Session (ticket-agent-line.ts): with every Ticket's part in every Epic's key, the
- * end of one turn laid out every Epic of the Project again (worfy-polish ticket 214).
- */
-const cardsKey = (cards: CardContext | undefined, epic: string): string =>
-  JSON.stringify([
-    cards?.stages ?? null,
-    cards?.severalRepos ?? null,
-    cards?.repoNames ?? null,
-    ofEpic(cards?.reviewChips, epic),
-    ofEpic(cards?.sideEffects, epic),
-    ofEpic(cards?.limits, epic),
-    ofEpic(cards?.agentLines, epic),
-    ofEpic(cards?.returns, epic),
-  ])
 ```
 
-- Что делает: строка `inputs.cards` каждого Epic-а теперь собирается из того, что читают все карточки (имена Stage-ей,
-  репозитории), и из записей по Ticket-ам (строки агента, review chip-ы, side effects, limits, returns), но только для
-  Ticket-ов этого Epic-а. Ключ записи — `<epic>/<num>`, Epic — всё до последнего `/`. Записи сортируются по ключу, так что
-  та же строка в другом порядке ключей — тот же ключ. Epic, чья строка не изменилась, `buildEpicNodes` берёт из кэша и не
-  считает заново высоты карточек, ключ ELK и раскладку рамки.
-- Почему здесь: тикет называет Ticket card-ы со строкой агента на пути стриминга. Строку `cardsKey` читает только
-  `buildEpicNodes`, когда решает, изменились ли входы Epic-а.
-- Без него: конец turn-а любой Session с привязанным Ticket-ом раскладывает заново все Epic-и Project-а (около 500 Ticket-ов
-  на fixture heavy-user), хотя изменилась одна карточка.
-- Требование: [Что строить, пункт 2](../issues/214-red-main-frame-budget-длинный-кадр-при-стриминге.md#что-строить)
-- Риски и пробелы test-ов: test `test/unit/ticket-agent-line-layout.test.tsx` считает, для каких Epic-ов вызван `elkKey`; до
-  правки он красный (4 из 5). Сколько времени это даёт на runner-е, test не меряет: замер на Mac — 5.3 ms → 0.59 ms. Рамки
-  других Epic-ов всё равно сдвигаются, если рамка выше в колонке стала ниже: это раскладка колонки, PR её не трогает.
+- Что делает: в набор `REPORT_ONLY_PARTS` добавлен `'ticket'`. `checkedParts` (не менялся) отдаёт судье только части не
+  из набора — теперь `canvas` и `session-view`. Интервалы части `ticket` не попадают в `frameStats` и `judgeFrames`.
+- Почему здесь: бриф и ticket 229 (раунд 5) называют `REPORT_ONLY_PARTS` и `checkedParts` механизмом «только отчёт»;
+  ticket называет `test/e2e/frame-budget.ts` в разделе файлов.
+- Без него: одиночный простой runner-а в части `ticket` снова красит `macos-e2e` и `main`.
+- Требование: [Готово, когда, пункт 2](../issues/214-red-main-frame-budget-длинный-кадр-при-стриминге.md#готово-когда)
+- Риски и пробелы test-ов: длинный кадр из-за кода окна в части `ticket` теперь тоже не красит CI — его видно только в
+  строках `[frames]`. Вернуть часть в проверку — ticket 230. Что `macos-e2e` станет зелёным, покажет только CI.
 
-## 3. Что JavaScript окна делал в медленном кадре
+## 3. Строки части печатаются, как раньше
 
-Code: `test/e2e/frame-budget.ts:408-424` · key lines: 411,413,423
+Code: `test/e2e/frame-budget.spec.ts:637-641` · key lines: 640, 641
 
 ```ts
-  for (let index = 0; index < samples.length; index++) {
-    at += deltas[index] ?? 0
-    const atMs = seen.startAt + (at - profile.startTime) / 1000
-    if (atMs <= frame.startAt || atMs > frame.endAt) continue
-    // The sample stands for the time until the next one; the last one for one interval.
-    const ms = (deltas[index + 1] ?? PROFILE_SAMPLE_US) / 1000
-    const node = byId.get(samples[index]!)
-    if (node === undefined) continue
-    sampled += ms
-    const name = functionLabel(node.callFrame, seen.source)
-    self.set(name, (self.get(name) ?? 0) + ms)
-    // The outermost frame of worfy's code on the sample's stack: what started this work.
-    let entry: ProfileFrame | undefined
-    for (let id: number | undefined = node.id; id !== undefined; id = parentOf.get(id)) {
-      const frameOf = byId.get(id)?.callFrame
-      if (frameOf !== undefined && seen.ownCode(frameOf.url)) entry = frameOf
+    // The budget judges every part but the report-only ones (REPORT_ONLY_PARTS: `library`, by the owner's decision of
+    // 2026-12-06, variant a; `ticket`, by the owner's decision of 2026-12-08: single no-script stalls of the CI Mac runner,
+    // worfy-polish ticket 214). Both come back to the judge with worfy-polish ticket 230; their lines above still print.
+    const judged = checkedParts(parts)
+    for (const part of parts.filter((each) => !judged.includes(each))) console.info(`[frames] ${part.name}: report-only, not judged (worfy-polish ticket 230)`)
+```
+
+- Что делает: комментарий называет обе части и оба решения владельца; строка лога о части без суда теперь называет
+  ticket 230, который вернёт обе части. Строки p95/p99/max, медленных кадров, памяти и trace-а печатаются раньше, по
+  всем частям (`parts`), и не тронуты.
+- Почему здесь: бриф просит поправить комментарий spec-а у `checkedParts`.
+- Без него: комментарий и строка лога говорили бы, что `library` ждёт ticket 214, а `ticket` судится.
+- Требование: [Готово, когда, пункт 2](../issues/214-red-main-frame-budget-длинный-кадр-при-стриминге.md#готово-когда)
+- Риски и пробелы test-ов: строку лога ни один test не проверяет; e2e локально не запускался.
+
+## 4. Unit test: медленный кадр в `ticket` не валит бюджет, в `canvas` и `session-view` валит
+
+Code: `test/unit/frame-budget.test.ts:207-217` · key lines: 210, 211, 213, 215, 216
+
+```ts
+  it('a slow frame in part ticket does not fail the budget; one in canvas or session-view still does', () => {
+    const options = { checkFrame: false, onTimeMs: 25.1, speedMs: 10 }
+    const verdictWithSlow = (slowPart: string) => {
+      const parts = ['canvas', 'session-view', 'ticket', 'library'].map((name) => ({ name, intervals: [16.7, 33.4, name === slowPart ? 249.5 : 50] }))
+      return judgeFrames('s', frameStats(checkedParts(parts).flatMap((part) => part.intervals)), null, options)
     }
+    expect(verdictWithSlow('ticket')).toEqual({ ok: true, failures: [], notes: [] })
+    expect(verdictWithSlow('library').ok).toBe(true)
+    expect(verdictWithSlow('canvas').failures).toEqual(['s: a frame of 249.5 ms, over the budget of 200 ms'])
+    expect(verdictWithSlow('session-view').failures).toEqual(['s: a frame of 249.5 ms, over the budget of 200 ms'])
+  })
 ```
 
-- Что делает: каждый сэмпл CPU profile-а окна переводится на время эпохи и, если он внутри медленного кадра, считается
-  за время до следующего сэмпла. Время копится по функции, в которой сэмпл стоял (сюда же попадают `(idle)`,
-  `(garbage collector)` и `(program)`), и по внешней функции кода renderer-а на его стеке — тому, что запустило работу.
-  Строка медленного кадра получает часть `js over <N> ms sampled: …; entries of worfy's code: …`.
-- Почему здесь: тикет (пункт 1) велит добавить в test запись, если причину не видно из того, что он уже пишет. Long
-  animation frame-ы не называют script в кадрах конца turn-а, а CPU процессов говорит только, что renderer занят.
-- Без него: следующий красный run опять покажет «renderer занят, script-а нет», и причину снова придётся угадывать.
-- Требование: [Что строить, пункт 1](../issues/214-red-main-frame-budget-длинный-кадр-при-стриминге.md#что-строить)
-- Риски и пробелы test-ов: unit test-ы держат подсчёт на собранном вручную profile-е; мутанты (самая внутренняя функция
-  вместо внешней, вес сэмпла по времени до него, сэмплы вне кадра) красные. Что Playwright даёт сессию DevTools окну
-  Electron на runner-е и сколько стоит сэмпл раз в 1 ms, локально не проверено: e2e идёт только в CI. Без сессии test печатает
-  `[frames] js profile: not recorded (…)` и судит кадры как раньше. React собран в тот же bundle: у работы, которую
-  планирует его scheduler (`performWorkUntilDeadline`), входом будет функция React, а не код worfy.
-
-## 4. Profile — только на retry, на время streaming run-а
-
-Code: `test/e2e/frame-budget.spec.ts:389-392` · key lines: 391,392
-
-```ts
-    await app.evaluate(watchCpuInMain, CPU_SAMPLE_MS)
-    // Only a retry samples the renderer (profilesAttempt): the first attempt is measured as the empty Canvas was, clean.
-    if (profilesAttempt(test.info().retry)) stopProfile = await profileWindow(window)
-    else console.info('[frames] js profile: not on the first attempt; a retry records it')
-```
-
-- Что делает: profile запускается только на retry (`profilesAttempt` в `test/e2e/frame-budget.ts`: `retry > 0`). Первая
-  попытка меряет кадры без него. `profileWindow` открывает сессию DevTools окна и запускает profile с сэмплом раз в 1 ms;
-  его начало кладётся посередине между временем окна до и после `Profiler.start`, погрешность печатается. Остановка — после
-  трёх частей run-а, ещё раз в `finally`, и сразу, если после старта что-то упало.
-- Почему здесь: review PR #2716, раунд 1: сэмпл раз в 1 ms шёл внутри измеряемой части каждой попытки, а пустой Canvas
-  меряется без него, и цену сэмплов никто не мерил. CI делает retry только после красной попытки.
-- Без него: profile на первой попытке сам может добавить кадрам время внутри бюджета 200 ms.
-- Требование: [Что строить, пункт 1](../issues/214-red-main-frame-budget-длинный-кадр-при-стриминге.md#что-строить)
-- Риски и пробелы test-ов: решение держит unit test `profilesAttempt`, мутант `retry >= 0` красный. Кадры retry с
-  profile-ом могут быть чуть длиннее, чем без него. Бюджет 200 ms, судья кадров и timeout-ы test-а не менялись.
+- Что делает: собирает те же шаги, что spec (`checkedParts` → `frameStats` → `judgeFrames`), с одним кадром 249,5 ms
+  (число из trace-а 2026-12-07) в одной из частей. В `ticket` и `library` бюджет зелёный, в `canvas` и `session-view` —
+  красный с прежним текстом про 200 ms. Соседний test проверяет сам набор: `['library', 'ticket']`.
+- Почему здесь: бриф, пункт 1 — случай судьи, красный до правки.
+- Без него: test проверял бы только состав набора, а не то, что судья по-прежнему ловит кадр в судимых частях.
+- Требование: [Готово, когда, пункт 2](../issues/214-red-main-frame-budget-длинный-кадр-при-стриминге.md#готово-когда)
+- Риски и пробелы test-ов: test не проходит через Playwright; что spec зовёт именно `checkedParts(parts)`, видно только в
+  diff-е spec-а.
 
 ## 5. Что сознательно не меняли
 
-Бюджет 200 ms, `judgeFrames` и `test.setTimeout`; записи в `test/perf/known/frames/` нет. Другие кандидаты конца turn-а —
-полный ответ `claudeHome.watchSubagents`, `ledger.read` по смене `costUsd`, проход Canvas-а по всем Node-ам на новый массив
-любого источника — в «Итог» тикета названы, но не тронуты: их цену покажет строка `js …` следующего красного run-а.
+Бюджет 200 ms (`FRAME_BUDGET`), `judgeFrames`, все ожидания, `test.setTimeout` и прочие timeout-ы. Части `canvas` и
+`session-view` судятся как раньше. Запись trace-а и CPU profile-а на retry осталась. Код приложения не тронут. В
+`docs/features` и `docs/adr` части «только отчёт» не упомянуты, страницы не менялись.
 
 ## 6. Как проверено
 
-- `node scripts/vitest-electron.mjs test/unit/ticket-agent-line-layout.test.tsx` — exit 1 до правки (4 из 5), exit 0 после.
-- `node scripts/vitest-electron.mjs test/unit/frame-budget.test.ts test/unit/ticket-agent-line-layout.test.tsx` — exit 0.
-- 26 test-файлов модулей `sources/epics.ts` и `test/e2e/frame-budget.ts` — exit 0; `pnpm typecheck` и `pnpm lint` — exit 0.
-- Мутанты (8) красные. Test `frame-budget` локально не запускался: e2e идёт только в CI.
+- До правки `node scripts/vitest-electron.mjs test/unit/frame-budget.test.ts` — exit 1, два новых test-а красные.
+- После: `node scripts/vitest-electron.mjs test/unit/frame-budget.test.ts test/unit/frame-trace.test.ts test/contract/test-timeout-scale.test.ts test/contract/ci-scope-e2e.test.ts test/unit/ticket-agent-line-layout.test.tsx`
+  — exit 0, 155 test-ов.
+- Mutant «убрать `'ticket'` из набора» и mutant «`checkedParts` судит и report-only части» — `test/unit/frame-budget.test.ts`
+  exit 1, оба новых test-а красные.
+- `pnpm typecheck`, `pnpm lint` — exit 0. gate fast не запускался: на этом Mac он зависает.
 
 ## Проверить себя
 
-1. Почему конец turn-а одной Session раскладывал заново все Epic-и, хотя изменилась одна карточка?
-   Answer: строка входов каждого Epic-а включала записи по Ticket-ам всего Project-а, так что пропавшая строка агента меняла
-   ключ у всех Epic-ов; теперь `ofEpic` оставляет в ключе только Ticket-ы этого Epic-а.
-   Lines: `src/renderer/canvas/sources/epics.ts:435-453`
-2. Почему вход работы — самая внешняя функция кода renderer-а на стеке, а не та, в которой стоял сэмпл?
-   Answer: функция сэмпла — чаще всего внутренности React или сборки; внешняя функция renderer-а — это listener IPC, callback
-   rAF или таймер, который эту работу начал, и по нему видно, какое событие конца turn-а её запустило.
-   Lines: `test/e2e/frame-budget.ts:421-423`
-3. Почему каждый сэмпл весит время до следующего, а не до предыдущего?
-   Answer: сэмпл говорит, что поток был в этой функции с этого момента; время до следующего сэмпла он и представляет, а
-   время до предыдущего принадлежит прошлому сэмплу.
-   Lines: `test/e2e/frame-budget.ts:412-413`
+1. Почему кадр 249,5 ms в части `ticket` не считают ошибкой окна?
+   Ответ: trace показал, что поток renderer-а был вне CPU 149 ms между BeginMainFrame и commit-ом при нормальных
+   BeginFrame-ах — процесс ждал, а не выполнял JS; так же стояла часть `library`.
+   Строки: `test/e2e/frame-budget.ts:178-183`
+2. Какой длинный кадр всё ещё валит e2e после этой правки?
+   Ответ: кадр больше 200 ms в части `canvas` или `session-view`: только их интервалы идут в `judgeFrames`.
+   Строки: `test/unit/frame-budget.test.ts:213-216`
+3. Пропадут ли числа части `ticket` из лога CI?
+   Ответ: нет: строки частей печатаются по всем `parts`, а `checkedParts` выбирает только то, что идёт судье; для
+   report-only части добавляется строка `report-only, not judged`.
+   Строки: `test/e2e/frame-budget.spec.ts:640-641`
 
 ## 7. Что нашёл review и что осталось
 
 > VERIFIED
 >
-> Narrow round 2 of worfy-polish/214 (branch worfy-polish/214-turn-end) on head 0c56685c5530882c48b54efa46c2d9b6858e1887. Lens: perf. In round 1 the correctness lens gave VERIFIED.
-> - Round 1 finding closed. The CPU profile starts only on a retry: `test/e2e/frame-budget.spec.ts:391` calls `profilesAttempt(test.info().retry)` (`test/e2e/frame-budget.ts:319`, `retry > 0`). The first attempt opens no CDP session; the only `newCDPSession` is in `profileWindow` (`:188`). The mutant `retry >= 0` is red.
-> - If the profile start fails, the catch now stops the profile and detaches (`frame-budget.spec.ts:214-215`).
-> - «Итог» now says the fix saves JS work, not React redraws, and that React scheduler entries show as React functions. `test/unit/ticket-agent-line-layout.test.tsx:86-93` checks identity with `toBe`.
-> - Noted (low): with `retries: CI_RETRIES` the retry that records the profile is the deciding attempt. «Итог» says so.
+> Review of PR #2790 (worfy-polish/214, part `ticket` of the frame-budget e2e report-only by the owner's decision 2026-12-08), head b4f037551, lens correctness.
 >
-> This PR does not fix the frames over 200 ms, and ticket 214 stays open: its cause is not yet proven. After the land, 214 is re-blocked until a red run with a `js …` profile line names the functions.
+> - `test/e2e/frame-budget.ts:185`: REPORT_ONLY_PARTS is {library, ticket}; `checkedParts` still excludes by exact name, so an unknown part is never report-only. The spec measures exactly canvas, session-view, ticket and library; canvas and session-view are still judged against FRAME_BUDGET 200 ms.
+> - FRAME_BUDGET, judgeFrames, expectations, `test.setTimeout` and every timeout are unchanged; test-timeout-scale is green.
+> - Mutants (each undone): `new Set(['library'])` back — red (2 of 69); `checkedParts` skipping session-view — red.
+> - Tickets 214 and 230 and the code story: no done-item deleted, the 2026-12-07 trace numbers quoted as in 214's «Итог».
 >
-> Commands: `node scripts/vitest-electron.mjs test/unit/frame-budget.test.ts test/unit/ticket-agent-line-layout.test.tsx` exit 0 (53 tests); the mutant: exit 1.
+> Commands: vitest frame-budget, frame-trace, test-timeout-scale, ci-scope-e2e exit 0 (150 tests); pnpm typecheck exit 0; story-check exit 0.
+> Not verified: e2e and CI (macos-e2e shows whether the part stops failing the job).
 >
-> Review depth: medium — ticket header
-> Review tokens: 108431
+> Review depth: medium — ticket 214 header
+> Review tokens: 66388
 
-Code: `test/e2e/frame-budget.spec.ts:391-391` · key lines: 391
+Code: `test/e2e/frame-budget.ts:185-185` · key lines: 185
 
 ```ts
-    if (profilesAttempt(test.info().retry)) stopProfile = await profileWindow(window)
-```
-
-Code: `test/e2e/frame-budget.ts:319-319` · key lines: 319
-
-```ts
-export const profilesAttempt = (retry: number): boolean => retry > 0
-```
-
-Code: `test/unit/ticket-agent-line-layout.test.tsx:86-93` · key lines: 86
-
-```tsx
-    // The same objects, as before this ticket too (polish 152 kept the Nodes of a frame laid out alike): what the change
-    // saves is the work of laying b and c out, not a redraw of their cards.
-    for (const epic of ['b', 'c']) {
-      const before = ids(during, epic)
-      const after = ids(ended, epic)
-      expect(after).toHaveLength(before.length)
-      after.forEach((node, index) => expect(node).toBe(before[index]))
-    }
+export const REPORT_ONLY_PARTS: ReadonlySet<string> = new Set(['library', 'ticket'])
 ```

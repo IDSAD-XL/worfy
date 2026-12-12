@@ -1210,8 +1210,9 @@ describe('the queue of a run over stand-ins', () => {
     await s.autopilot.forceStop(PROJECT)
     expect(s.autopilot.state(PROJECT).resumable).toEqual([1])
     s.out.state = 'idle'
-    // beta has no ready Wave: its only Ticket is blocked, and not by the owner.
-    s.out.tickets = s.out.tickets.map((each) => (each.epic === 'beta' ? { ...each, state: 'blocked' as const, statusRaw: 'blocked', blockedRaw: '07', blockedNums: [7] } : each))
+    // beta has no ready Wave: its only Ticket is blocked and waits for the team (a Waiting Ticket, with no Waits: line,
+    // would end the Epic: worfy-polish ticket 220).
+    s.out.tickets = s.out.tickets.map((each) => (each.epic === 'beta' ? { ...each, state: 'blocked' as const, statusRaw: 'blocked', waits: 'team', blockedRaw: '07', blockedNums: [7] } : each))
     await s.autopilot.start(PROJECT, 'alpha', { epics: ['alpha', 'beta'] })
     await s.stopped()
     expect(s.out.waves.map((wave) => wave.epic)).toEqual(['alpha'])

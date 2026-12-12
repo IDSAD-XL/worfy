@@ -4,12 +4,17 @@
 // each row with severityOf(), the Health check icon (ticket 04) colours itself with worstLevel().
 import type { Check, CheckId, CheckStatus, Severity } from '../ipc/first-run'
 
-/** `github`: critical when a Project of this Machine has its origin on GitHub, else non-critical. */
-type Level = Severity | 'github'
+/**
+ * `github`: critical when a Project of this Machine has its origin on GitHub, else non-critical. `account`: critical
+ * unless the facts say no Project in the list uses the account of the row (worfy-accounts ticket 10).
+ */
+type Level = Severity | 'github' | 'account'
 
 const LEVELS: Record<CheckId, Level> = {
-  // Without them there is no Session and no Harness script.
-  'claude-login': 'critical',
+  // Without them there is no Session and no Harness script. The sign-in of a Claude Code account no Project in the list
+  // uses stops no work (owner's decision 10, story 26): non-critical then.
+  'claude-login': 'account',
+  'account-login': 'account',
   git: 'critical',
   node: 'critical',
   harness: 'critical',
@@ -42,6 +47,8 @@ const LEVELS: Record<CheckId, Level> = {
   'qmd-collections': 'non-critical',
   // Claude Code is the default Vendor (ADR-0094); a Codex Session says so itself (Q11).
   'codex-login': 'non-critical',
+  // A sign-in to an MCP server under one Codex account is seen under the others (owner's decision 20): nothing stops.
+  'codex-mcp-login': 'non-critical',
   // One check of an agent degrades.
   'browser-profile': 'non-critical',
   // One Linked machine is gone.
@@ -59,6 +66,11 @@ export interface SeverityFacts {
    * works — it works, but on somebody else's variable, so non-critical.
    */
   environmentTokenOnly?: boolean
+  /**
+   * The sign-in rows of Claude Code (`claude-login`, `account-login`): whether a Project in the list uses the row's
+   * account. Only `false` makes the row non-critical; unset — one account, used by every Project — keeps it critical.
+   */
+  accountInUse?: boolean
 }
 
 /** The level of a row; `unknown` (it could not be checked) is never critical (Q2). */
@@ -67,6 +79,7 @@ export function severityOf(row: { id: CheckId; status: CheckStatus }, facts: Sev
   if (row.id === 'github-access' && facts.environmentTokenOnly === true) return 'non-critical'
   const level = LEVELS[row.id]
   if (level === 'github') return facts.githubProject ? 'critical' : 'non-critical'
+  if (level === 'account') return facts.accountInUse === false ? 'non-critical' : 'critical'
   return level
 }
 

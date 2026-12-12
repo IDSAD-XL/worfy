@@ -18,6 +18,11 @@
 // - The same changes signalled twice — the same files with the same contents — make one message, not two.
 // - Silent mode: the files live in `<Workflow folder>/product/`, outside git; nothing to save, no message.
 // - While Autopilot runs the Orchestrator, nothing is sent: the message would land in a run's Session.
+// - «Save» of the Epic overview (worfy-epic-overview ticket 11; ADR-0123, point 5) extends the message past
+//   docs/product: the unsaved edits of Full mode kept in worfy's data folder (src/main/storage/epic-edits.ts), each with
+//   its path, the version of main it was made on and its text, go to the Orchestrator through the same send
+//   (saveOverview, collected by src/main/ipc/epic-edit.ts). An edit whose file main changed after its version is named
+//   apart, not to be saved. Only the person's «Save» sends them: product_save and the close of a Node never do.
 import { createHash } from 'node:crypto'
 import { lstat, readFile } from 'node:fs/promises'
 import { join } from 'node:path'
@@ -177,18 +182,33 @@ const RAW_CHANGE = /:\d{6} \d{6} ([0-9a-f]+) ([0-9a-f]+) [A-Z]\d*$/
 /** The first-parent history of main, as raw changes; no setting of the machine (log.follow, log.showSignature) changes its form. */
 const PAST_OPTIONS = ['--format=', '--raw', '--no-abbrev', '--no-renames', '--no-follow', '--no-color', '--no-show-signature', '--relative', '-z', '--first-parent', '--diff-merges=first-parent']
 
-/** Every hash each of the files ever had on main, by path. */
-async function pastHashes(git: Git, root: string, main: MainBranch, paths: readonly string[]): Promise<Map<string, Set<string>>> {
-  const past = new Map<string, Set<string>>()
+/** One change of a file on main: its hash before and after; all zeros for no file. */
+export interface MainChange {
+  before: string
+  after: string
+}
+
+/** The changes of each file on the first-parent history of main, oldest first, by path; the paths relative to `root`. */
+export async function mainChanges(git: Git, root: string, main: MainBranch, paths: readonly string[]): Promise<Map<string, MainChange[]>> {
+  const changes = new Map<string, MainChange[]>()
   for (const some of chunks(paths)) {
     const parts = (await git(['-C', root, '--literal-pathspecs', 'log', ...PAST_OPTIONS, main.sha, '--', ...some])).split('\0')
     for (let at = 0; at + 1 < parts.length; at++) {
       const change = RAW_CHANGE.exec(parts[at]!)
       if (change === null) continue
       const path = parts[++at]!
-      past.set(path, (past.get(path) ?? new Set<string>()).add(change[1]!).add(change[2]!))
+      changes.set(path, [...(changes.get(path) ?? []), { before: change[1]!, after: change[2]! }])
     }
   }
+  // git log gives the newest first.
+  for (const list of changes.values()) list.reverse()
+  return changes
+}
+
+/** Every hash each of the files ever had on main, by path. */
+async function pastHashes(git: Git, root: string, main: MainBranch, paths: readonly string[]): Promise<Map<string, Set<string>>> {
+  const past = new Map<string, Set<string>>()
+  for (const [path, changes] of await mainChanges(git, root, main, paths)) past.set(path, new Set(changes.flatMap((change) => [change.before, change.after])))
   return past
 }
 
@@ -306,9 +326,97 @@ export function saveAnswer(outcome: SaveOutcome): string {
   }
 }
 
+// ── «Save» of the Epic overview ──────────────────────────────────────────────
+
+/** One unsaved edit of the Epic overview, Full mode: what the Orchestrator commits. */
+export interface OverviewEdit {
+  /** Its path in the repository, `/` between the parts. */
+  path: string
+  /** The blob of main the edit was made on. */
+  base: string
+  /** The new text of the whole file. */
+  text: string
+}
+
+/** An unsaved edit whose file main changed after the edit's version: named, never committed over main. */
+export interface OverviewConflict {
+  path: string
+  base: string
+  /** The blob main has now; null when main has no such file. */
+  main: string | null
+}
+
+/** What «Save» of the Epic overview hands the Orchestrator. */
+export interface OverviewSave {
+  /** The main branch the edits were compared with. */
+  main: MainBranch
+  /** The edits to commit: main still has the version each was made on. */
+  edits: OverviewEdit[]
+  conflicts: OverviewConflict[]
+}
+
+/** The outcome of «Save»; the paths are those of the repository. */
+export interface OverviewSaveOutcome {
+  kind: 'sent' | 'already' | 'nothing' | 'autopilot'
+  files: string[]
+  conflicts: string[]
+}
+
+/**
+ * The git object id of `text` as a file: SHA-1 or SHA-256 like `like`, an id of the same repository. The Orchestrator
+ * checks with it that the file it wrote is the edit, byte for byte (`git hash-object`): a text that came through
+ * changed — line endings, the last newline — is not committed as the owner's edit.
+ */
+export function blobId(text: string, like: string): string {
+  const bytes = Buffer.from(text, 'utf8')
+  return createHash(like.length === 64 ? 'sha256' : 'sha1')
+    .update(`blob ${bytes.length}\0`)
+    .update(bytes)
+    .digest('hex')
+}
+
+/** A fence of backticks longer than any run of them in `text`, so the text's own fences stay inside the block. */
+const fenceFor = (text: string): string => '`'.repeat(Math.max(3, ...[...text.matchAll(/`+/gu)].map((run) => run[0].length + 1)))
+
+/** The message «Save» of the Epic overview sends: the product_save request, for files outside docs/product. */
+export function overviewSaveMessage(save: OverviewSave): string {
+  const { main, edits, conflicts } = save
+  const ref = shortRef(main)
+  const lines = [
+    "Epic overview save request: the owner edited documents of this Project in worfy's Epic overview and pressed Save. The edits are kept in worfy's data folder, not in any checkout; their texts are below.",
+    '',
+    `Compared with ${ref} at ${main.sha}.`,
+    'Edited files (the version of main each edit was made on, and the blob of its new text):',
+    ...edits.map((edit) => {
+      const notes = [...(edit.text.includes('\r\n') ? ['CRLF line endings'] : []), ...(edit.text !== '' && !edit.text.endsWith('\n') ? ['no newline at the end'] : [])]
+      return `- ${edit.path}: made on ${edit.base}, new blob ${blobId(edit.text, edit.base)}${notes.map((note) => `, ${note}`).join('')}`
+    }),
+    '',
+  ]
+  if (conflicts.length > 0) {
+    lines.push(
+      'Changed in main after the version of the edit, do not save (worfy keeps these edits and shows the owner both versions; tell the owner):',
+      ...conflicts.map((each) => `- ${each.path}: made on ${each.base}, main has ${each.main ?? 'no such file'}`),
+      '',
+    )
+  }
+  lines.push(
+    "Save exactly these files with an ordinary docs PR: a branch from the main branch, a commit, a PR, green CI, merge. Do not touch the other changes of the working tree, and write nothing in the Project's folder outside that branch.",
+    `Before writing a file, check that the main branch still has the version the edit was made on (\`git rev-parse ${ref}:<path>\` after a fetch prints it). When it does not, main changed the file after the edit: do not write over it, leave the file out and tell the owner.`,
+    'Write each text below as the whole file. `git hash-object <path>` must then print the new blob given above; when it does not, the text came through changed: leave the file out and tell the owner.',
+  )
+  for (const edit of edits) {
+    const fence = fenceFor(edit.text)
+    lines.push('', `Text of ${edit.path}:`, fence, `${edit.text.endsWith('\n') ? edit.text.slice(0, -1) : edit.text}`, fence)
+  }
+  return lines.join('\n')
+}
+
 export class SaveSignal {
   /** The fingerprint of the changes last sent, by Project. */
   private readonly sent = new Map<string, string>()
+  /** The fingerprint of the Epic overview's edits last sent, by Project. */
+  private readonly sentEdits = new Map<string, string>()
   /** One signal at a time per Project, so two at once never send twice. */
   private readonly chains = new Map<string, Promise<unknown>>()
 
@@ -316,8 +424,38 @@ export class SaveSignal {
 
   /** Checks the Project's docs/product and asks its Orchestrator to save the changes; never rejects. */
   signal(projectId: string): Promise<SaveOutcome> {
+    return this.serially(projectId, () => this.once(projectId))
+  }
+
+  /**
+   * «Save» of the Epic overview: one message with the edits to commit and those main changed since, through the same
+   * send; none without an edit to commit, while Autopilot runs, or when the same edits were sent already. Rejects when
+   * the send does.
+   */
+  saveOverview(projectId: string, save: OverviewSave): Promise<OverviewSaveOutcome> {
+    return this.serially(projectId, async () => {
+      const files = save.edits.map((edit) => edit.path)
+      const conflicts = save.conflicts.map((each) => each.path)
+      if (files.length === 0) {
+        this.sentEdits.delete(projectId)
+        return { kind: 'nothing', files, conflicts }
+      }
+      // Not the commit of main: the same edits after a fetch are still the same request.
+      const print = createHash('sha256')
+        .update(JSON.stringify([save.edits, save.conflicts]))
+        .digest('hex')
+      if (this.sentEdits.get(projectId) === print) return { kind: 'already', files, conflicts }
+      if (await this.deps.unattended(projectId)) return { kind: 'autopilot', files, conflicts }
+      await this.deps.send(projectId, overviewSaveMessage(save))
+      this.sentEdits.set(projectId, print)
+      return { kind: 'sent', files, conflicts }
+    })
+  }
+
+  /** Runs `job` after the Project's earlier signals, so two at once never send twice. */
+  private serially<T>(projectId: string, job: () => Promise<T>): Promise<T> {
     const before = this.chains.get(projectId) ?? Promise.resolve()
-    const next = before.then(() => this.once(projectId))
+    const next = before.then(job)
     const settled = next.catch(() => undefined)
     this.chains.set(projectId, settled)
     void settled.then(() => {

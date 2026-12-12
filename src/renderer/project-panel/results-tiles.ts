@@ -35,20 +35,35 @@ export function shownTiles(results: readonly Result[], now: number, layout: Resu
   return tiles.slice(0, TILES_OF[layout])
 }
 
+/** How many tiles the row of an Epic's Results holds in the Materials tab of its overview. */
+export const EPIC_TILES = 4
+
+/**
+ * The row of tiles of Epic `epic` in the Materials tab of its overview (worfy-epic-overview ticket 07): the same tiles as
+ * Results — only Results with a picture, the newest first, the screenshots of one Ticket in one tile with «+N» — of that
+ * Epic alone, however old; EPIC_TILES at most. The rest are in Library, opened on the Epic.
+ */
+export function epicTiles(results: readonly Result[], epic: string): ResultTile[] {
+  return resultTiles(results.filter((result) => result.origin.epic === epic)).slice(0, EPIC_TILES)
+}
+
 /**
  * The picture of Ticket `num` of Epic `epic` for its row in In work: its newest Result with an Evidence picture (a
- * screenshot or a clip); null when it has none — a Card's and a prototype's pictures are not taken yet, and a Linked
- * machine's window gets none.
+ * screenshot or a clip); null when it has none. A Linked machine's window gets it too, its file fetched from that
+ * Machine by the Result (worfy-results ticket 13). A Card's picture is not a row's: it is taken only while its own tile is on screen (worfy-results ticket 07).
  */
 export function ticketPicture(results: readonly Result[], epic: string, num: number): Result | null {
   return results.find((result) => result.image.status === 'evidence' && result.origin.epic === epic && result.origin.ticket === num) ?? null
 }
 
 /**
- * The React key of a Result's picture: its id and the commit of its file. Another Result, or the same one from a new
- * commit, is a new picture, and one that failed to load before is tried again (ResultPicture.tsx).
+ * The React key of a Result's picture: its id and the commit of its file — for a Card, the files of its pictures, not
+ * its version: a Card whose data changes keeps the page of a picture under way (CardSnapshot.tsx). Another Result, or the
+ * same one from a new commit or a new picture, is a new picture, and one that failed to load before is tried again
+ * (ResultPicture.tsx).
  */
-export const pictureKey = (result: Result): string => `${result.id}@${result.image.status === 'evidence' ? (result.image.commit ?? '') : result.image.reason}`
+export const pictureKey = (result: Result): string =>
+  `${result.id}@${result.image.status === 'evidence' ? (result.image.commit ?? '') : result.image.status === 'picture' ? `${result.image.light ?? ''}:${result.image.dark ?? ''}` : result.image.reason}`
 
 /** The kind of a Result in words, as a tile and a screen reader say it. */
 export const KIND_LABELS: Readonly<Record<ResultKind, string>> = { card: 'Card', prototype: 'Prototype', screenshot: 'Screenshot', clip: 'Clip', story: 'Code story' }
@@ -63,9 +78,14 @@ export function resultAge(at: string, now: number): string {
   return `${Math.floor(hours / 24)} d ago`
 }
 
-/** What a screen reader hears of a tile: its kind, its title and its time, and the other screenshots it stands for. */
-export function tileLabel(tile: ResultTile, now: number): string {
+/**
+ * What a screen reader hears of a tile: its title, its kind and its time, where it came from (`from`, the Library), then
+ * the other screenshots it stands for. It starts with the text the tile shows, in that order, so the name a voice user
+ * reads off the screen works (axe: label-content-name-mismatch); the picture and «+N» are hidden from it.
+ */
+export function tileLabel(tile: ResultTile, now: number, from = ''): string {
   const { result, more } = tile
+  const origin = from === '' ? '' : `, ${from}`
   const others = more === 0 ? '' : `, ${more} more ${more === 1 ? 'screenshot' : 'screenshots'}`
-  return `${KIND_LABELS[result.kind]}, ${result.title}, ${resultAge(result.at, now)}${others}`
+  return `${result.title}, ${KIND_LABELS[result.kind]}, ${resultAge(result.at, now)}${origin}${others}`
 }

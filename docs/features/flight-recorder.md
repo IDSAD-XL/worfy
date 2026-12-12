@@ -174,7 +174,9 @@ Selecting a Wait or an Orchestrator turn highlights the rows of its Tickets.
 
 The filter field takes a Ticket (`07`, `Ticket 7`, or `worfy-pipeline/07`), an agent (its name, such as `verify-05`, or
 the start of its id), a PR (`#460`, `PR 460`, `460`) or a word of a reason or of a wait's cause (`rejected`,
-`background`). Digits alone match a Ticket or a PR number, never a part of a sha, an agent id or a reason.
+`background`). Digits alone match a Ticket or a PR number, never a part of a sha, an agent id or a reason. The name of
+an Epic of the run (`worfy-pipeline`) keeps the spans of that Epic's Tickets, and not those of an Epic whose name begins
+with it.
 
 **Problems only** keeps the failures (`failed`, `rejected`, `blocked`, `stopped`, `cut-off`), the retries, the Tickets
 with a block mark, and every wait. The run itself never counts. A Ticket the run left unfinished is `stopped` only once
@@ -207,7 +209,10 @@ A click on a bar or a row opens the panel at the bottom, with three tabs:
   span has. The PR and the commit open in the system's browser, on the page of the repository that remote `origin` of
   the Project names, on the host of that remote. Without such a remote they are text, and their tooltip says why. The transcript
   opens where worfy shows it already, read-only from the file: an agent's in the Subagent's view, the Orchestrator's in
-  the Session view. A Ticket selects its row.
+  the Session view. An Orchestrator turn and an agent also have **Open in Sequence**: the Orchestrator's Session in
+  its Sequence view ([Transcripts and usage](transcripts-and-usage.md)), on the turn the span's start falls in, scrolled
+  to the section that holds that start and lit; its **← Run history** goes back to this screen. A Ticket selects its
+  row.
 - **Source**: where the start and the end come from (the Autopilot journal, a transcript, GitHub, a gate log, the
   marks file of the Harness, git), and what limits the source, for example a gate run answered wholly from the green
   cache, which leaves no log.
@@ -237,8 +242,9 @@ run's `guard-deny` lines of the journal in time order:
 - **Time** — when the guard refused, in local time;
 - **Who** — the Subagent that made the call, with its Ticket when the guard knew it, or `Orchestrator` for the main
   Session;
-- **Rule** — the guard's rule in words, for example `verification path outside the trail`; the rule's id is in the
-  tooltip;
+- **Rule** — the guard's rule in words, for example `merge outside land`; the rule's id is in the tooltip. A rule this
+  build has no words for shows its id, as an old Journal shows the rules of the removed verification paths
+  (`verification-path`);
 - **Command** — the command as the journal keeps it, shortened and with secrets as `***`, or the tool for an edit.
 
 worfy gives every Session it starts, on Claude Code and on Codex, the variable `WORFY_GUARD_LOG`: one file per Session
@@ -284,7 +290,8 @@ JSON or of an unknown kind are left out, and a footnote counts them.
 
 A window on a Linked machine opens the Run history of a Project of that Machine while "Linked machines can work with my
 Projects" is on. The runs are read on the Machine where they ran. Opening and Retry only read, so read-only access is
-enough.
+enough. Open in Sequence shows no turn there: the turn of a Session is not read over the link
+([Transcripts and usage](transcripts-and-usage.md)).
 
 ### How it works
 
@@ -475,4 +482,5 @@ These tests call no model and no GitHub: the journal and transcripts are fixture
 | `test/unit/guard-deny.test.ts` | The guard's log over `test/fixtures/guard-log/refusals.jsonl` and over the real hook, the `guard-deny` line and its facts, the reader, a log file per Session. `test/unit/autopilot-run.test.ts` covers the run that writes them. |
 | `test/contract/runs-ipc.test.ts` | The `runs` channels. |
 | `test/contract/flight-recorder-night-returns.test.ts` | The night run over `test/e2e/night-returns.ts`, a variant of its `gh` answers where Ticket 07 went back twice: its row has the arcs of the Gate's REJECTED and of a new commit. |
-| `test/e2e/flight-recorder.spec.ts`, `test/e2e/flight-recorder-detail.spec.ts` | The built app: the screen, labels that cross no bar, the panel, Retry, Problems only; a Ticket's row of Stages with and without returns, in the panel and under Rounds, with axe. |
+| `test/e2e/flight-recorder.spec.ts`, `test/e2e/flight-recorder-detail.spec.ts` | The built app: the screen, labels that cross no bar, the panel, Retry, Problems only; a Ticket's row of Stages with and without returns, in the panel and under Rounds, with axe; Links → Open in Sequence on the section of an Orchestrator turn, and back. |
+| `test/contract/agent-turn-run-history.test.ts` | The start of an Orchestrator turn or an agent of the night run falls in the section of the turn main reads that the Sequence view lights. |

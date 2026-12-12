@@ -11,7 +11,7 @@ import type { AttentionEvent, AttentionItem } from '../../src/shared/assistant/a
 import { BUILTIN_DUTIES, DUTY_ACTION_ALLOWED_MODES, DUTY_ACTION_MODES, DUTY_COUNTERS, projectRuleDutyId, sourceDutyId, type DutyLook } from '../../src/shared/assistant/duties'
 import { SOURCE_CHECK_KINDS } from '../../src/shared/assistant/schedule/settings'
 import { AttentionCore } from '../../src/main/assistant/core/attention-core'
-import { sessionAttention } from '../../src/main/assistant/core/sources'
+import { SCHEDULE_ITEM_KINDS, scheduleAttention, sessionAttention } from '../../src/main/assistant/core/sources'
 import { attentionFileStore, attentionPaths } from '../../src/main/assistant/core/store'
 import { Duties, IGNORED_AFTER_MS } from '../../src/main/assistant/duties/duties'
 import { mainCiAttention, type MainCiObservation } from '../../src/main/assistant/duties/main-ci'
@@ -540,5 +540,18 @@ describe('pr-follow is never self (ticket 24, the owner\'s decision of 2026-11-2
     } finally {
       warn.mockRestore()
     }
+  })
+})
+
+describe('the items of Schedules (worfy-polish 218, point 2)', () => {
+  it('«Waits for you» shows every kind of the source `schedule` at once, a Project\'s and the Machine\'s, with Open', () => {
+    const w = world()
+    // One Schedule for each kind: the core keeps one item of a subject.
+    for (const kind of SCHEDULE_ITEM_KINDS) scheduleAttention(w.core, { scheduleId: `sch-${kind}`, name: 'Nightly audit', projectId: PROJECT, kind, text: `${kind} of Nightly audit`, revision: 'r1' })
+    scheduleAttention(w.core, { scheduleId: 'sch-2', name: 'Gone audit', projectId: null, kind: 'project-not-found', text: 'Project not found', revision: 'r1' })
+    const shown = w.shownOf('waits-for-user')
+    expect(shown.map((item) => `${item.projectId ?? 'machine'}:${item.kind}`).sort()).toEqual([...SCHEDULE_ITEM_KINDS.map((kind) => `${PROJECT}:${kind}`), 'machine:project-not-found'].sort())
+    expect(w.status('waits-for-user').scope.sources).toContain('schedule')
+    expect(w.look().shown.find((each) => each.item.source === 'schedule' && each.item.projectId === PROJECT)?.proposals).toEqual([{ action: 'open', mode: 'hand-over', text: 'Open Nightly audit' }])
   })
 })

@@ -25,6 +25,7 @@ import { pushHandlers } from '../push/handlers'
 import { appPush, type PushScheduler } from '../push/scheduler'
 import { CHECKS_TOPIC } from '../push/transcripts'
 import { claudeHome } from '../storage/paths'
+import { claudeHomes } from '../storage/vendor-homes'
 import { projectLayouts, type ProjectLayout, type ProjectRepo } from '../workflow/folder'
 import { readGithubAccount } from '../workflow/profile'
 import { defineHandler, emit, type HandlerModule } from './index'
@@ -272,4 +273,4 @@ const gateWatch = gateStateWatch(
   () => appPush.touch(CHECKS_TOPIC),
 )
 
-export default checksHandlers({ gate: new GateReader({ home: claudeHome() }), prs: sharedPrTracker(), health: appGithubHealth('PR badges'), watch: gateWatch.ensure })
+export default checksHandlers({ gate: new GateReader({ home: claudeHome(), transcriptHomes: claudeHomes }), prs: sharedPrTracker(), health: appGithubHealth('PR badges'), watch: gateWatch.ensure })

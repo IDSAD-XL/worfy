@@ -165,7 +165,7 @@ export function DraftsPanel({ projectId, drafts }: { projectId: string; drafts: 
         const open = shown === draft.path
         return (
           <li key={draft.path} className="w-product__agent" data-testid="product-draft">
-            <button type="button" className="w-product__draft-button" aria-expanded={open} title={draft.path} onClick={() => setShown(open ? null : draft.path)}>
+            <button type="button" className="w-hover-block w-hover-block--flush w-product__draft-button" aria-expanded={open} title={draft.path} onClick={() => setShown(open ? null : draft.path)}>
               <span className="w-product__agent-name w-mono">{draft.file}</span>
               <span className="w-product__agent-state">
                 {draft.topic} · {draft.writes === 1 ? 'written once' : `written ${draft.writes} times`}

@@ -35,12 +35,19 @@
 // After a restart of worfy (worfy-continuity ticket 05, continuity.ts) a Session cut off in a turn is started
 // again through start() and given one continuation message; one worfy does not continue by itself keeps a
 // closed view with `restart` — the chip «Interrupted by restart» and Continue — and its next start delivers it.
+//
+// A Session records the Vendor account it runs under beside its Vendor (worfy-accounts ticket 06, ADR-0125): the
+// account the Project uses when the Session starts (`account`), kept in the Node's data and given to every process of
+// the Session through its launch. Before every resume — Resume, Start, Continue after a restart, a scheduled run's
+// continuation, Fork from here — the record is checked against the Project's account now (resume.ts); another one is
+// refused before anything starts, and the Node stays readable: a New session starts the conversation over.
 import { randomUUID } from 'node:crypto'
 import type { AgentEvent } from '../../shared/agent/events'
 import { DEFAULT_SETTINGS, sameSettings, type SessionSettings } from '../../shared/agent/settings'
 import type { McpServerRow } from '../../shared/agent/mcp-status'
 import type { LiveSession } from '../../shared/ipc/claude-home'
 import { ORCHESTRATOR_KIND, readOrchestratorData } from '../../shared/ipc/orchestrator'
+import { continuedSessionAccount, readSessionAccount, sameSessionAccount, sessionAccountFields, sessionAccountPatch, type SessionAccount } from '../../shared/vendors/account'
 import { signInHint, UNNAMED_VENDOR, VENDOR_IDS, vendorIdSchema, type VendorId } from '../../shared/vendors/vendor'
 import {
   FORK_REFUSALS,
@@ -49,6 +56,7 @@ import {
   LIVE_SESSION_WIDTH,
   PRODUCT_SESSION_VENDOR,
   PRODUCT_SESSION_VENDOR_MESSAGE,
+  RESUME_LABELS,
   SESSION_NODE_KIND,
   sessionKindSchema,
   type ResumeVerdict,
@@ -64,7 +72,7 @@ import { placeDownFrom, placeNewNode } from '../layout/place'
 import type { AccountPart } from '../vendors/account'
 import type { HistoryPart } from '../vendors/history'
 import { deliverRestart, type RestartMark } from './continuity'
-import { closeRefusal, resumeVerdict } from './resume'
+import { closeRefusal, resumeVerdict, type AccountCheck } from './resume'
 import type { EventSink, Session, SessionRegistry } from './session'
 import { ATTENDED, type SessionLaunch } from './session-settings'
 
@@ -90,6 +98,12 @@ export interface NodeSessionsDeps {
    * that Vendor: its live processes and each Session's cwd. Absent: `claude` for every Vendor.
    */
   vendorSessions?(vendor: VendorId, projectRoot: RegistryRoot): Promise<KnownSessions>
+  /**
+   * The Vendor account the Project uses for `vendor` now (worfy-accounts ticket 05) as a Session records it: a new
+   * Session runs under it, and a Session recorded under another one is not resumed (worfy-accounts ticket 06). Absent:
+   * no account is recorded or checked.
+   */
+  account?(projectId: string, vendor: VendorId): SessionAccount
   registry: Pick<SessionRegistry, 'start' | 'list'>
   /** Where the picked model, effort and permission mode of a Node are kept (session-settings.ts). */
   settings: {
@@ -159,7 +173,11 @@ export interface NarratorFeed {
 /** What a Vendor's home knows of a Project's Sessions: live processes, and each one's cwd. */
 export interface KnownSessions {
   live: readonly LiveSession[]
-  history: readonly { sessionId: string; cwd?: string | undefined }[]
+  /**
+   * Each Session's cwd; the Vendor account whose folder holds its transcript (absent: the first account's) and its
+   * Vendor (absent: Claude Code) where the home tells them.
+   */
+  history: readonly { sessionId: string; cwd?: string | undefined; account?: string | undefined; vendor?: string | undefined }[]
 }
 
 /** One Session started for a Node. */
@@ -325,6 +343,7 @@ export class NodeSessions {
     const { layout } = this.deps.layout.get(projectId)
     const size = { w: LIVE_SESSION_WIDTH, h: LIVE_SESSION_HEIGHT }
     const { x, y } = near ? placeDownFrom(layout.nodes, size, near) : placeNewNode(layout.nodes, size)
+    const account = this.accountOf(projectId, vendor)
     const before = new Set(layout.nodes.map((node) => node.id))
     const after = this.deps.layout.apply(projectId, {
       op: 'create',
@@ -334,12 +353,12 @@ export class NodeSessions {
         y,
         w: LIVE_SESSION_WIDTH,
         h: LIVE_SESSION_HEIGHT,
-        data: { origin: 'worfy', vendor, ...(kind === undefined ? {} : { kind }) } satisfies WorfySessionNodeData,
+        data: { origin: 'worfy', vendor, ...(kind === undefined ? {} : { kind }), ...sessionAccountFields(account) } satisfies WorfySessionNodeData,
       },
     })
     const created = after.layout.nodes.find((node) => !before.has(node.id))
     if (!created) throw new Error(`the Session Node of ${projectId} was not created`)
-    return this.launch(projectId, created.id, root, undefined, vendor, kind)
+    return this.launch(projectId, created.id, root, undefined, vendor, account, kind)
   }
 
   /**
@@ -357,9 +376,10 @@ export class NodeSessions {
     if (!node || !isWorfyNode(node)) throw new Error(`${nodeId} is not a Session Node of worfy`)
     const { vendor, kind } = launchOf(node)
     const saved = keptSession(node) ?? cutOff ?? this.marks.get(nodeId)?.sessionId ?? null
+    // A Node with no conversation yet starts a new one under the Project's account now.
     const view =
       saved === null
-        ? this.launch(projectId, nodeId, root, undefined, vendor, kind)
+        ? this.launch(projectId, nodeId, root, undefined, vendor, this.accountOf(projectId, vendor), kind)
         : await this.once([`node:${nodeId}`, `session:${saved}`], () => this.resumeOn(projectId, root, node, saved, vendor, kind))
     this.deliverMark(nodeId)
     return view
@@ -471,8 +491,10 @@ export class NodeSessions {
       if (copy === undefined) throw new Error(FORK_REFUSALS.vendor)
       // `local` for any caller, as resumeOn says. The source may run: its process goes on writing its own transcript.
       const recorded = (await this.deps.claude({ path: root, local: true })).history.find((each) => each.sessionId === sessionId)
-      const verdict = await resumeVerdict({ sessionId, projectRoot: root, live: [], running: [], recorded, isDirectory: this.deps.isDirectory })
-      if (!verdict.resumable) throw new Error(verdict.label)
+      // No Fork from here between two accounts (worfy-accounts ticket 06): the copy would go on under the Project's.
+      const check = this.accountCheck(projectId, vendor, readSessionAccount(isWorfyNode(node) ? node.data : readOrchestratorData(node.data)))
+      const verdict = await resumeVerdict({ sessionId, projectRoot: root, live: [], running: [], recorded, isDirectory: this.deps.isDirectory, account: check?.input })
+      if (!verdict.resumable) throw new Error(verdict.reason === 'account' ? FORK_REFUSALS.account : verdict.label)
       const live = this.deps.fork?.live(sessionId)
       const settings = (live?.unattended === false ? live.settings : this.deps.settings.read(projectId, node.id)) ?? DEFAULT_SETTINGS
       const mcpOff = live?.mcpTurnedOff() ?? []
@@ -488,8 +510,9 @@ export class NodeSessions {
         }
         throw refusal
       })
-      this.addNode(projectId, { origin: 'worfy', vendor, sessionId: copied }, nodeId)
-      return this.launch(projectId, nodeId, verdict.cwd, copied, vendor, undefined, { settings, mcpOff })
+      const account = check === null ? null : check.account
+      this.addNode(projectId, { origin: 'worfy', vendor, sessionId: copied, ...sessionAccountFields(account) }, nodeId)
+      return this.launch(projectId, nodeId, verdict.cwd, copied, vendor, account, undefined, { settings, mcpOff })
     })
   }
 
@@ -502,15 +525,21 @@ export class NodeSessions {
     const root = this.deps.projectPath(projectId)
     const claude = await this.deps.claude(local ? { path: root, local: true } : root)
     const running = this.runningIds()
+    const nodes = this.deps.layout.get(projectId).layout.nodes
     const verdicts: Record<string, ResumeVerdict> = {}
     for (const sessionId of new Set(sessionIds)) {
+      const recorded = claude.history.find((each) => each.sessionId === sessionId)
+      // The account check (worfy-accounts ticket 06): the worfy Node's record, else the folder of the transcript.
+      const node = nodes.find((each) => isWorfyNode(each) && keptSession(each) === sessionId)
+      const vendor = vendorIdSchema.catch(UNNAMED_VENDOR).parse(node?.data.vendor ?? recorded?.vendor)
       verdicts[sessionId] = await resumeVerdict({
         sessionId,
         projectRoot: root,
         live: claude.live,
         running,
-        recorded: claude.history.find((each) => each.sessionId === sessionId),
+        recorded,
         isDirectory: this.deps.isDirectory,
+        account: this.accountCheck(projectId, vendor, node === undefined ? null : readSessionAccount(node.data))?.input,
       })
     }
     return verdicts
@@ -587,16 +616,37 @@ export class NodeSessions {
     // Terminal in the Project as well (ADR-0052), so a strict read would guard nothing.
     const projectRoot = { path: root, local: true }
     const known = await (this.deps.vendorSessions ? this.deps.vendorSessions(vendor, projectRoot) : this.deps.claude(projectRoot))
+    const recorded = known.history.find((each) => each.sessionId === sessionId)
+    // The record of the account is the worfy Node's; a read-only Node's Session has its folder's (resume.ts).
+    const check = this.accountCheck(projectId, vendor, node !== undefined && isWorfyNode(node) ? readSessionAccount(node.data) : null)
     const verdict = await resumeVerdict({
       sessionId,
       projectRoot: root,
       live: known.live,
       running: this.runningIds(),
-      recorded: known.history.find((each) => each.sessionId === sessionId),
+      recorded,
       isDirectory: this.deps.isDirectory,
+      account: check?.input,
     })
     if (!verdict.resumable) throw new Error(verdict.label)
-    return this.launch(projectId, this.liveNode(projectId, node, sessionId, vendor), verdict.cwd, sessionId, vendor, kind)
+    const account = check === null ? null : check.account
+    return this.launch(projectId, this.liveNode(projectId, node, sessionId, vendor, account), verdict.cwd, sessionId, vendor, account, kind)
+  }
+
+  /** The Vendor account the Project uses for `vendor` now; null when the app records none (deps.account absent). */
+  private accountOf(projectId: string, vendor: VendorId): SessionAccount | null {
+    return this.deps.account?.(projectId, vendor) ?? null
+  }
+
+  /**
+   * The check of the account before a resume (resumeVerdict's `account`) of a Session of `vendor` whose Node records
+   * `session`, and the account it goes on under once the check passed; null when the app records no account.
+   */
+  private accountCheck(projectId: string, vendor: VendorId, session: SessionAccount | null): { input: AccountCheck; account: SessionAccount } | null {
+    const project = this.accountOf(projectId, vendor)
+    if (project === null) return null
+    // A transcript's folder names no fingerprint: only the Node's record can add one to the Project's.
+    return { input: { vendor, session, project }, account: continuedSessionAccount(session, project) }
   }
 
   /**
@@ -606,8 +656,8 @@ export class NodeSessions {
    * An archived Node comes back onto the Canvas first: Resume is the user's work with it, and the
    * `restore` sets its `touchedAt`, so the automatic archive does not take it again at once.
    */
-  private liveNode(projectId: string, found: LayoutNode | undefined, sessionId: string, vendor: VendorId): string {
-    const data: WorfySessionNodeData = { origin: 'worfy', vendor, sessionId }
+  private liveNode(projectId: string, found: LayoutNode | undefined, sessionId: string, vendor: VendorId, account: SessionAccount | null): string {
+    const data: WorfySessionNodeData = { origin: 'worfy', vendor, sessionId, ...sessionAccountFields(account) }
     // A read-only Node turns live by `remove` and `create`, and `remove` is refused for a locked
     // Node: refused here, before anything changes (an archived one is not restored first).
     if (found && !isWorfyNode(found) && found.locked) throw new Error(`${found.id} is locked and cannot be turned into a live Session Node`)
@@ -666,16 +716,17 @@ export class NodeSessions {
     this.deps.projectPath(projectId)
     const { layout } = this.deps.layout.get(projectId)
     const size = { w: LIVE_SESSION_WIDTH, h: LIVE_SESSION_HEIGHT }
+    const account = this.accountOf(projectId, start.vendor)
     const before = new Set(layout.nodes.map((node) => node.id))
     const after = this.deps.layout.apply(projectId, {
       op: 'create',
-      node: { kind: SESSION_NODE_KIND, ...placeNewNode(layout.nodes, size), ...size, data: { origin: 'worfy', vendor: start.vendor } satisfies WorfySessionNodeData },
+      node: { kind: SESSION_NODE_KIND, ...placeNewNode(layout.nodes, size), ...size, data: { origin: 'worfy', vendor: start.vendor, ...sessionAccountFields(account) } satisfies WorfySessionNodeData },
     })
     const created = after.layout.nodes.find((node) => !before.has(node.id))
     if (!created) throw new Error(`the Session Node of ${projectId} was not created`)
     const nodeId = created.id
     this.deps.settings.write(projectId, nodeId, { ...DEFAULT_SETTINGS, model: start.model })
-    this.launch(projectId, nodeId, start.cwd, undefined, start.vendor, undefined, undefined, { launch: start.launch, events: start.events })
+    this.launch(projectId, nodeId, start.cwd, undefined, start.vendor, account, undefined, undefined, { launch: start.launch, events: start.events })
     const session = this.runs.get(nodeId)?.session
     if (session === null || session === undefined) throw new Error(`The Session of ${nodeId} did not start`)
     session.send(start.text)
@@ -697,7 +748,12 @@ export class NodeSessions {
     if (this.runs.has(nodeId)) throw new Error(`${nodeId} runs a Session already`)
     const node = this.deps.layout.get(projectId).layout.nodes.find((each) => each.id === nodeId)
     if (!node || !isWorfyNode(node)) throw new Error(`${nodeId} is not a Session Node of worfy`)
-    this.launch(projectId, nodeId, start.cwd, start.sessionId, start.vendor, undefined, undefined, { launch: start.launch, events: start.events })
+    // Never continued under another account than its Node records (worfy-accounts ticket 06): the run ends Interrupted.
+    const recorded = readSessionAccount(node.data)
+    const project = this.accountOf(projectId, start.vendor)
+    if (project !== null && !sameSessionAccount(recorded, project, start.vendor)) throw new Error(RESUME_LABELS.account)
+    const account = project === null ? null : continuedSessionAccount(recorded, project)
+    this.launch(projectId, nodeId, start.cwd, start.sessionId, start.vendor, account, undefined, undefined, { launch: start.launch, events: start.events })
     const session = this.runs.get(nodeId)?.session
     if (session === null || session === undefined) throw new Error(`The Session of ${nodeId} did not start`)
     session.send(start.text)
@@ -710,10 +766,12 @@ export class NodeSessions {
     cwd: string,
     resume: string | undefined,
     vendor: VendorId,
+    account: SessionAccount | null,
     kind?: SessionKind,
     fork?: ForkedFrom,
     scheduled?: Pick<ScheduledStart, 'launch' | 'events'>,
   ): SessionNodeView {
+    if (account !== null) this.recordAccount(projectId, nodeId, account)
     const run: Run = { projectId, nodeId, session: null, sdkSessionId: resume ?? null, settings: fork?.settings ?? this.savedSettings(projectId, nodeId), narrator: null, sessionId: null }
     if (kind === 'product') run.narrator = this.narrator(run)
     this.runs.set(nodeId, run)
@@ -721,8 +779,9 @@ export class NodeSessions {
     const ofKind = kind === undefined ? {} : { kind }
     this.setView({ projectId, nodeId, vendor, ...ofKind, sessionId: `starting-${nodeId}`, sdkSessionId: resume ?? null, state: 'starting', error: null, cwd, model: null })
     // A plain Session keeps the registry's default launch (attended); one of a kind is attended too.
-    // A scheduled run's Session takes the run's launch (startScheduled).
-    const launch: SessionLaunch | undefined = scheduled?.launch ?? (kind !== undefined ? { ...ATTENDED, kind } : fork !== undefined ? { ...ATTENDED, mcpOff: fork.mcpOff } : undefined)
+    // A scheduled run's Session takes the run's launch (startScheduled). Every one carries the account it records.
+    const base: SessionLaunch | undefined = scheduled?.launch ?? (kind !== undefined ? { ...ATTENDED, kind } : fork !== undefined ? { ...ATTENDED, mcpOff: fork.mcpOff } : undefined)
+    const launch: SessionLaunch | undefined = account === null ? base : { ...(base ?? ATTENDED), account }
     const sink = (sessionId: string, event: AgentEvent): void => {
       if (scheduled !== undefined) {
         try {
@@ -830,6 +889,19 @@ export class NodeSessions {
     } catch (error) {
       // The live Session keeps the picks; only its next start loses them.
       console.warn(`[sessions] could not save the settings of ${run.nodeId}`, error)
+    }
+  }
+
+  /** Writes `account` into the data of Node `nodeId` when the data names another one, or none. */
+  private recordAccount(projectId: string, nodeId: string, account: SessionAccount): void {
+    const node = this.deps.layout.get(projectId).layout.nodes.find((each) => each.id === nodeId)
+    const patch = node === undefined ? null : sessionAccountPatch(node.data, account)
+    if (patch === null) return
+    try {
+      this.deps.layout.apply(projectId, { op: 'patchData', id: nodeId, data: patch })
+    } catch (error) {
+      // The live Session keeps its account; only the record of the Node is behind.
+      console.warn(`[sessions] could not record the account of ${nodeId}`, error)
     }
   }
 

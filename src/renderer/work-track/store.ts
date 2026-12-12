@@ -4,6 +4,13 @@
 // (src/shared/ipc/work-track.ts). Main answers at once without the slow sources and names them in
 // `loading`; the view shows that answer and asks again with `wait`.
 //
+// Live (worfy-agent-turn ticket 10): the period is asked with `workTrack.watch`, which answers as `read` without `wait`
+// and, for a Day or a Week that holds now, has main follow it (`live`) and push each recomputed view that changed as
+// `workTrack.changed` (ticket 09) — the slow sources too, so no second read. A push replaces the view of the same Project
+// and period, nothing else: the unfolded Sessions, the period and the choices stay. A period main does not follow is
+// read again with `wait` as before. The view leaving (Run history, another Project, closed) ends the following
+// (`workTrack.unwatch`).
+//
 // Beside it, the ledger of the same period (`ledger.read`, src/shared/ipc/ledger.ts; Epic worfy-limits-ledger,
 // ticket 09): «Limits by Epic» of the summary and the period's panel «Where the Limits went» show it. It is read at
 // the same time, and its answer comes on its own: the hours never wait for the tokens.
@@ -15,7 +22,7 @@ import { shareOf } from '../../shared/usage/share-estimate.mjs'
 import type { Period, PeriodKind } from '../../shared/work-track/facts'
 import { intervalUnionLength } from '../../shared/flight-recorder/summary'
 import { periodBounds, type Lane, type WorkSpan } from '../../shared/work-track/lanes'
-import { invoke } from '../ipc'
+import { invoke, subscribe } from '../ipc'
 
 export type RunsTab = 'history' | 'track'
 export type LaneMode = 'session' | 'epic'
@@ -37,6 +44,8 @@ export interface WorkTrackState {
   projectId: string | null
   /** The last answer for the period on screen; undefined while the first one is read. */
   view: WorkTrackView | undefined
+  /** Main follows the period on screen and pushes its changes: a Day or a Week that holds now. */
+  live: boolean
   /** Why the last read failed. */
   error: string | null
   /** The ledger of the period on screen; undefined while it is read. */
@@ -45,7 +54,14 @@ export interface WorkTrackState {
   limitsError: string | null
 }
 
-const INITIAL: WorkTrackState = { tabs: {}, period: 'week', day: null, lanes: 'session', density: 'compact', expanded: new Set(), projectId: null, view: undefined, error: null, limits: undefined, limitsError: null }
+const INITIAL: WorkTrackState = { tabs: {}, period: 'week', day: null, lanes: 'session', density: 'compact', expanded: new Set(), projectId: null, view: undefined, live: false, error: null, limits: undefined, limitsError: null }
+
+/**
+ * How often the view of a followed period moves «now» between main's pushes, so the open spans grow to it: main sends
+ * only what changed, and a turn that goes on is the same fact until it ends. A Day of 24 hours on a track ~1400 px wide
+ * moves ~0.25 px in this time.
+ */
+export const LIVE_TICK_MS = 15_000
 
 export const useWorkTrack = create<WorkTrackState>(() => INITIAL)
 
@@ -122,20 +138,46 @@ async function readPeriodLimits(mine: number, { projectId, period }: { projectId
   useWorkTrack.setState(answer.ok ? { limits: answer.value } : { limitsError: answer.error })
 }
 
+/** The read (`asked`) a push of main came for before that read's own answer: the push is newer. */
+let pushedFor = -1
+/** Ends the subscription to main's pushes; null while there is none. */
+let unsubscribe: (() => void) | null = null
+
+/** A view main pushed: taken when it is of the Project and the period on screen, whatever else is on screen stays. */
+function onChanged(view: WorkTrackView): void {
+  const state = useWorkTrack.getState()
+  const period = periodOf(state)
+  if (state.projectId !== view.projectId || view.period.kind !== period.kind || Date.parse(view.period.start) !== Date.parse(period.start)) return
+  pushedFor = asked
+  useWorkTrack.setState({ view })
+}
+
+function ensureSubscribed(): void {
+  if (unsubscribe !== null) return
+  try {
+    unsubscribe = subscribe('workTrack.changed', onChanged)
+  } catch (error) {
+    console.error('workTrack.changed: cannot subscribe', error)
+  }
+}
+
 async function readWork(mine: number, input: { projectId: string; period: Period }): Promise<void> {
+  ensureSubscribed()
   useWorkTrack.setState({ error: null })
-  const first = await invoke('workTrack.read', input)
+  const first = await invoke('workTrack.watch', input)
   if (mine !== asked) return
   if (!first.ok) {
-    useWorkTrack.setState({ error: first.error })
+    useWorkTrack.setState({ error: first.error, live: false })
     return
   }
-  useWorkTrack.setState({ view: first.value })
-  if (first.value.loading.length === 0) return
+  const { view, live } = first.value
+  useWorkTrack.setState(pushedFor === mine ? { live } : { view, live })
+  // A followed period has its slow sources pushed as soon as they are in; if main cannot read them, it pushes them as gaps.
+  if (live || view.loading.length === 0) return
   const full = await invoke('workTrack.read', { ...input, wait: true })
   if (mine !== asked) return
   if (full.ok) useWorkTrack.setState({ view: full.value })
-  else useWorkTrack.setState({ error: full.error, view: { ...first.value, loading: [] } })
+  else useWorkTrack.setState({ error: full.error, view: { ...view, loading: [] } })
 }
 
 /** Shows the Work track of a Project: read again each time the view opens, the sources move on. */
@@ -143,6 +185,17 @@ export function showWorkTrack(projectId: string): Promise<void> {
   const { projectId: before } = useWorkTrack.getState()
   useWorkTrack.setState(before === projectId ? { projectId } : { projectId, view: undefined, limits: undefined, expanded: new Set() })
   return readWorkTrack()
+}
+
+/**
+ * The Work track of a Project leaves the screen (Run history, another Project, the window's view moved): main stops
+ * following its period for this window, and an answer still on its way is not taken. What was shown stays for the next
+ * time, which reads again.
+ */
+export function leaveWorkTrack(projectId: string): void {
+  asked += 1
+  useWorkTrack.setState({ live: false })
+  void invoke('workTrack.unwatch', { projectId })
 }
 
 /** Another period on screen: what was shown is of the old one, so nothing is shown until the answer. */
@@ -296,5 +349,8 @@ export function setRunsTab(projectId: string, tab: RunsTab): void {
 /** Back to nothing shown, for the tests. */
 export function resetWorkTrack(): void {
   asked += 1
+  pushedFor = -1
+  unsubscribe?.()
+  unsubscribe = null
   useWorkTrack.setState(INITIAL)
 }

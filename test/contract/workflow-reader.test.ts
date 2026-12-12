@@ -751,15 +751,22 @@ describe('workflow reader', () => {
     expect(ticketOf((await readWorkflow({ root: repo, claudeHome: home, env: ownEnv })).model, 4)).toMatchObject({ state: 'work', statusRaw: 'claimed 2026-10-06', fromBranch: null })
     // The branch blocks the Ticket: that is news the checkout does not have yet.
     const branchFile = join(path, '.scratch/demo/issues/04-fourth.md')
-    writeFileSync(branchFile, readFileSync(branchFile, 'utf8').replace(/^Status: .*$/m, 'Status: blocked 2026-10-07\nBlocked reason: waits for the owner\nWaits: owner'))
+    writeFileSync(
+      branchFile,
+      readFileSync(branchFile, 'utf8').replace(/^Status: .*$/m, 'Status: blocked 2026-10-07\nBlocked reason: waits for the owner\nWaits: owner\nQuestion: Which folder?\nOptions:\n- The data folder (recommended)\n- The Project'),
+    )
     git(path, 'commit', '-qam', 'block 04')
-    // The reason, Waits and the time come with the branch's state, not from the checkout's claim.
+    // The reason, Waits, the question with its options and the time come with the branch's state, not from the
+    // checkout's claim (worfy-polish ticket 220: statusFacts carries what the Ticket asks).
     expect(ticketOf((await readWorkflow({ root: repo, claudeHome: home, env: ownEnv })).model, 4)).toMatchObject({
       state: 'blocked',
       statusRaw: 'blocked 2026-10-07',
       statusAt: '2026-10-07',
       blockedReason: 'waits for the owner',
       waits: 'owner',
+      question: 'Which folder?',
+      options: ['The data folder (recommended)', 'The Project'],
+      action: null,
       fromBranch: 'demo/04',
     })
   })

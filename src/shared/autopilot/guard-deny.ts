@@ -36,7 +36,7 @@ const guardLineSchema = z.object({
 export interface GuardRefusal {
   /** When the guard refused (ISO 8601). */
   time: string
-  /** The guard's id of the rule: `verification-path`, `uncommitted-work`… */
+  /** The guard's id of the rule: `uncommitted-work`, `merge-flag`… */
   rule: string
   /** The Subagent that made the call (its type, else its id); null for the Session's own call (agent_id null). */
   agent: string | null
@@ -94,7 +94,8 @@ export function guardDenyFields(refusal: GuardRefusal, session: string | null, h
 
 /**
  * The words of the guard's rule ids (the header of harness/hooks/guard.mjs) in the block «Guard» of Run history; a
- * rule this build does not know shows its id.
+ * rule this build does not know shows its id, and so do the rules of the removed verification paths in an older
+ * Journal (`verification-path…`, `ticket-trail-edit`; worfy-polish 232).
  */
 const RULE_WORDS: Readonly<Record<string, string>> = {
   'read-only-agent': 'write by a read-only agent',
@@ -102,10 +103,6 @@ const RULE_WORDS: Readonly<Record<string, string>> = {
   'uncommitted-work': 'loses uncommitted work',
   'pipe-exit-code': 'pipe hides the exit code',
   'workflow-traces': 'workflow traces in the repository',
-  'verification-path': 'verification path outside the trail',
-  'verification-path-no-ticket': 'verification path without a ticket',
-  'verification-path-detached': 'verification path off a ticket branch',
-  'ticket-trail-edit': "edit of the ticket's trail",
   'ticket-mark-subagent': 'ticket mark by a Subagent',
   'profile-set-merge-fields': 'profile field the merge depends on',
   'merge-flag': 'merge with --admin or --auto',
@@ -121,5 +118,5 @@ const RULE_WORDS: Readonly<Record<string, string>> = {
 /** «Guard · 2 refused»: how many refusals of the guard a Run's Journal holds. */
 export const guardCountText = (count: number): string => `Guard · ${String(count)} refused`
 
-/** The words of a rule of the guard: `verification path outside the trail`, or the id itself. */
+/** The words of a rule of the guard: `merge outside land`, or the id itself. */
 export const guardRuleText = (rule: string): string => (Object.hasOwn(RULE_WORDS, rule) ? RULE_WORDS[rule]! : rule)

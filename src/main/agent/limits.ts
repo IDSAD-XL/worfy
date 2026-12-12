@@ -21,14 +21,25 @@
 // Claude's form (spec, decision 3 of the order), and the poll at the start brings them back. Two
 // sources write them: the background poll (limits-usage.ts) and every `limits` event of a Codex
 // Session (src/main/vendors/codex/session.ts, ticket 26). view() is what the Limits panel draws.
+//
+// The Limits are those of a Vendor account (worfy-accounts ticket 07; spec, owner's decision 9): one LimitsTracker per
+// account, kept by LimitsByAccount. The first account of each Vendor — the folder the Vendor uses now — keeps the files
+// above, so a Machine with one account per Vendor reads and writes what it did before; every other account has its own
+// pair, `limits-<id>.json` and `statusline-limits-<id>.json`, which the bridge run from that account's folder writes
+// (its `statusLine` names the account: `--worfy-account <id>`). A Session's `rate_limit_event` goes to the account of the
+// Project it runs in; a Codex account's windows to that account's tracker. The ids of the accounts name files here and
+// nothing more: no e-mail, organisation or token is ever written by this module (ADR-0005, Amendment 2026-12-09).
 import { existsSync, mkdirSync, readFileSync, statSync } from 'node:fs'
-import { isAbsolute, join } from 'node:path'
+import { basename, isAbsolute, join } from 'node:path'
 import { z } from 'zod'
-import { emptyLimits, limitStatusOf, limitUpdatesFromSdk, limitUpdatesFromStatusline, limitWindowStateSchema, limitsStateSchema, mergeLimits, type LimitUpdate, type LimitWindow, type LimitsState, type LimitsView } from '../../shared/agent/limits'
+import { emptyLimits, limitStatusOf, limitUpdatesFromSdk, limitUpdatesFromStatusline, limitWindowStateSchema, limitsStateSchema, mergeLimits, type AccountLimitsEntry, type LimitUpdate, type LimitWindow, type LimitsState, type LimitsView } from '../../shared/agent/limits'
+import { DEFAULT_FIRST_ACCOUNT_LABEL, firstVendorAccountId, vendorAccountIdSchema, type VendorAccount } from '../../shared/vendors/account'
+import { VENDOR_IDS, type VendorId } from '../../shared/vendors/vendor'
 import { appNow } from '../clock'
 import { observeMessages } from '../mcp/canvas-server'
 import { readJsonFile, writeJsonFile } from '../storage/json-file'
 import { dataRoot } from '../storage/paths'
+import { vendorAccountStore } from '../vendors/accounts-store'
 import { namesTheFolder, watchWithNode } from '../watch-gone'
 import type { AgentEvent } from '../../shared/agent/events'
 import type { EventSink, QueryFactory } from './session'
@@ -36,6 +47,21 @@ import type { EventSink, QueryFactory } from './session'
 export const LIMITS_FILE = 'limits.json'
 /** Written by scripts/statusline-bridge.mjs: the status line's `rate_limits` object as is. */
 export const STATUSLINE_FILE = 'statusline-limits.json'
+
+/** Whether `account` is the first account of a Vendor, or no account is named: either keeps the files of the Machine's one account. */
+export const isFirstAccount = (account: string | null | undefined): boolean => account === null || account === undefined || VENDOR_IDS.some((vendor) => firstVendorAccountId(vendor) === account)
+
+/** `account` as a part of a file name; throws for an id the Machine's store would never make (a `/`, a `..`). */
+function fileId(account: string): string {
+  if (!vendorAccountIdSchema.safeParse(account).success) throw new Error('a Vendor account id names no Limits file')
+  return account
+}
+
+/** The file of the Limits of `account` in worfy's data folder: limits.json for the first account of a Vendor. */
+export const limitsFileOf = (account?: string | null): string => (isFirstAccount(account) ? LIMITS_FILE : `limits-${fileId(account as string)}.json`)
+
+/** The file the status line bridge run from the folder of `account` writes: statusline-limits.json for the first account. */
+export const statuslineFileOf = (account?: string | null): string => (isFirstAccount(account) ? STATUSLINE_FILE : `statusline-limits-${fileId(account as string)}.json`)
 
 /**
  * limits.json as this build reads and writes it: the stored state, loose at both levels (worfy-polish
@@ -71,6 +97,8 @@ export interface LimitsTrackerOptions {
   watch?: WatchFolder | null
   /** Whether the name an event carries is a full path; path.win32's rule in tests on any system. */
   isAbsolute?: (name: string) => boolean
+  /** The Vendor account whose Limits these are (limitsFileOf); the first account by default. */
+  account?: string | null
 }
 
 export type LimitsListener = (state: LimitsState) => void
@@ -96,8 +124,8 @@ export class LimitsTracker {
   private statuslineModified: number | null = null
 
   constructor(private readonly options: LimitsTrackerOptions) {
-    this.file = join(options.dataDir, LIMITS_FILE)
-    this.statuslineFile = join(options.dataDir, STATUSLINE_FILE)
+    this.file = join(options.dataDir, limitsFileOf(options.account))
+    this.statuslineFile = join(options.dataDir, statuslineFileOf(options.account))
     this.now = options.now ?? appNow
     // An unreadable limits.json is set aside by readJsonFile; the Limits then start empty.
     this.state = readJsonFile(this.file, limitsFileSchema) ?? emptyLimits()
@@ -254,7 +282,7 @@ export class LimitsTracker {
             console.warn(`[limits] the data folder ${dataDir} is gone: the status line file is no longer watched, only looked at every ${STATUSLINE_POLL_MS} ms`)
             return
           }
-          if (name === null || name === STATUSLINE_FILE) this.scheduleRead()
+          if (name === null || name === basename(this.statuslineFile)) this.scheduleRead()
         },
         (error) => console.warn('[limits] watching the status line file failed', error),
       )
@@ -340,7 +368,142 @@ function sessionLimitsStatusOf(event: Extract<AgentEvent, { type: 'limits' | 'li
   return told === null ? null : { status: told.text, window: told.windowId, resetsAt: told.resetsAt }
 }
 
-let appTracker: LimitsTracker | null = null
+/** What a reader of the Limits of one Project reads: Claude's state and another Vendor's windows, each of the Project's account. */
+export interface LimitsSource {
+  snapshot(): LimitsState
+  windowsOf(vendor: string): readonly LimitWindow[] | null
+}
+
+/** What LimitsByAccount reads of a Vendor account: whose it is and what the person called it. */
+export type LimitsAccount = Pick<VendorAccount, 'id' | 'vendor' | 'label'>
+
+export interface LimitsByAccountOptions extends Omit<LimitsTrackerOptions, 'account'> {
+  /** Every Vendor account of the Machine (VendorAccountStore.list); the first of each Vendor alone by default. */
+  accounts?: () => readonly LimitsAccount[]
+  /** Whether the tracker of each Claude Code account follows its status line file (watchStatusline): the app's do. */
+  follow?: boolean
+}
+
+/**
+ * The Limits of every Vendor account of the Machine (worfy-accounts ticket 07): a LimitsTracker per account, made on first
+ * use. The first account of each Vendor shares one tracker — the one the app had before accounts, over limits.json —, so
+ * Claude's state and the windows of the other Vendors' first accounts stay where they were. Nothing here picks an
+ * account by itself: the caller names it, or the Project of a Session's folder does (observe).
+ */
+export class LimitsByAccount {
+  private readonly first: LimitsTracker
+  private readonly trackers = new Map<string, LimitsTracker>()
+  private readonly listeners = new Set<() => void>()
+
+  constructor(private readonly options: LimitsByAccountOptions) {
+    this.first = this.make(null)
+  }
+
+  /** The Limits of `account`; the first account's for a first account, for none named, and for null. */
+  of(account?: string | null): LimitsTracker {
+    if (isFirstAccount(account)) return this.first
+    const id = account as string
+    let tracker = this.trackers.get(id)
+    if (tracker === undefined) {
+      tracker = this.make(id)
+      this.trackers.set(id, tracker)
+    }
+    return tracker
+  }
+
+  private make(account: string | null): LimitsTracker {
+    // The tracker reads only its own options: `accounts` and `follow` are this class's.
+    const tracker = new LimitsTracker({ ...this.options, account })
+    const changed = (): void => this.changed()
+    tracker.subscribe(changed)
+    tracker.subscribeWindows(changed)
+    // A Codex account has no status line: only Claude Code's folders run the bridge.
+    const vendor = account === null ? 'claude' : this.accounts().find((each) => each.id === account)?.vendor
+    if (this.options.follow === true && vendor === 'claude') tracker.watchStatusline()
+    return tracker
+  }
+
+  private accounts(): readonly LimitsAccount[] {
+    return this.options.accounts?.() ?? []
+  }
+
+  /** The Limits of the accounts `accountOf` names, one per Vendor: Claude's state of its Claude account, each other Vendor's windows of its own. */
+  forAccounts(accountOf: (vendor: VendorId) => string): LimitsSource {
+    return {
+      snapshot: () => this.of(accountOf('claude')).snapshot(),
+      windowsOf: (vendor) => ((VENDOR_IDS as readonly string[]).includes(vendor) ? this.of(accountOf(vendor as VendorId)) : this.first).windowsOf(vendor),
+    }
+  }
+
+  /**
+   * What the Limits panel draws: the first accounts' Limits as before, and, for each Vendor with two accounts or more, a
+   * row per account under its label (owner's decision 9) — the label, never the e-mail. The first account without a label
+   * is shown as DEFAULT_FIRST_ACCOUNT_LABEL.
+   */
+  view(): LimitsView {
+    const base = this.first.view()
+    const accounts = this.accounts()
+    const many = new Set(VENDOR_IDS.filter((vendor) => accounts.filter((account) => account.vendor === vendor).length > 1))
+    if (many.size === 0) return base
+    const rows = accounts
+      .filter((account) => many.has(account.vendor))
+      .map((account): AccountLimitsEntry => {
+        const label = account.label ?? DEFAULT_FIRST_ACCOUNT_LABEL
+        const limits = this.of(account.id)
+        if (account.vendor === 'claude') return { account: account.id, vendor: account.vendor, label, claude: limits.snapshot() }
+        const windows = limits.windowsOf(account.vendor)
+        return { account: account.id, vendor: account.vendor, label, windows: windows === null ? null : [...windows] }
+      })
+    return { ...base, accounts: rows }
+  }
+
+  /** Calls `listener` after any change of the Limits of any account; answers the unsubscribe. */
+  subscribe(listener: () => void): () => void {
+    this.listeners.add(listener)
+    return () => this.listeners.delete(listener)
+  }
+
+  /** The same as subscribe: a change of another Vendor's windows is a change of the view as well. */
+  subscribeWindows(listener: () => void): () => void {
+    return this.subscribe(listener)
+  }
+
+  private changed(): void {
+    for (const listener of this.listeners) {
+      try {
+        listener()
+      } catch (error) {
+        console.warn('[limits] a subscriber threw', error)
+      }
+    }
+  }
+
+  /**
+   * The same factory, whose queries report every message to the Limits of the account `accountOf` names for the folder
+   * the Session starts in (the Claude Code account of its Project); the first account's when it names none. A failure
+   * to record is logged and never reaches the Session.
+   */
+  observe(factory: QueryFactory, accountOf: (cwd: string) => string | null): QueryFactory {
+    return async (request) => {
+      const limits = this.of(accountOf(request.cwd))
+      return observeMessages(await factory(request), (message) => {
+        try {
+          limits.recordSdkMessage(message)
+        } catch (error) {
+          console.warn('[limits] could not record an SDK message', error)
+        }
+      })
+    }
+  }
+
+  /** Stops following the status line files of every account. */
+  stop(): void {
+    this.first.stop()
+    for (const tracker of this.trackers.values()) tracker.stop()
+  }
+}
+
+let appAccounts: LimitsByAccount | null = null
 
 /**
  * How the app follows the status line file on `platform`: on Windows by the slow poll alone, no
@@ -356,11 +519,16 @@ export function statuslineWatchFor(platform: NodeJS.Platform): WatchFolder | nul
   return platform === 'win32' ? null : undefined
 }
 
-/** The app's tracker over WORFY_DATA_DIR, made on first use; it starts following the status line file. */
-export function appLimits(): LimitsTracker {
-  if (appTracker === null) {
-    appTracker = new LimitsTracker({ dataDir: dataRoot(), watch: statuslineWatchFor(process.platform) })
-    appTracker.watchStatusline()
-  }
-  return appTracker
+/**
+ * The Limits of every Vendor account of this Machine over WORFY_DATA_DIR, made on first use; each Claude Code account's
+ * tracker follows its status line file.
+ */
+export function appAccountLimits(): LimitsByAccount {
+  appAccounts ??= new LimitsByAccount({ dataDir: dataRoot(), watch: statuslineWatchFor(process.platform), accounts: () => vendorAccountStore().list(), follow: true })
+  return appAccounts
+}
+
+/** The app's tracker of `account` (appAccountLimits): of the first account of each Vendor when none is named. */
+export function appLimits(account?: string | null): LimitsTracker {
+  return appAccountLimits().of(account)
 }

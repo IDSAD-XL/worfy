@@ -3,7 +3,8 @@
 // src/main/ipc/orchestrator.ts (ADR-0006).
 //
 // The Node's `data` in the Layout keeps only what nothing else records (ADR-0010): the SDK session
-// id the Session resumes after a restart, the Vendor of that session (worfy-multi-vendor ticket 37),
+// id the Session resumes after a restart, the Vendor of that session (worfy-multi-vendor ticket 37) and its Vendor
+// account (worfy-accounts ticket 06, ADR-0125),
 // the cost summed over the processes that ran it and the last total its conversation reported. The model, effort and permission mode the user picked (ticket 19) are kept outside the
 // Layout, in src/main/agent/session-settings.ts.
 // The rest of what the Node shows is not stored by worfy (ADR 0002, ADR 0005): the model and the
@@ -43,6 +44,13 @@ export const orchestratorDataSchema = z.object({
    * in every Node saved before that ticket.
    */
   vendor: vendorIdSchema.optional(),
+  /**
+   * The Vendor account `sessionId` runs under, and the fingerprint of its sign-in when known (worfy-accounts ticket 06,
+   * ADR-0125; sessionAccountFields); absent — the first account of the Vendor, as in every Node saved before the
+   * ticket. null fingerprint: it was known and is not now.
+   */
+  account: z.string().min(1).max(64).optional(),
+  signInFingerprint: z.string().min(1).nullable().optional(),
 })
 export type OrchestratorData = z.output<typeof orchestratorDataSchema>
 

@@ -47,9 +47,12 @@ the turn. The guard is silent in every version of `claude -p`.
 
 **Ticket status moves through `${CLAUDE_PLUGIN_ROOT}/bin/ticket`** when the project keeps tickets
 (`tickets.path`) — `claim` when picking one up, `block <reason>` when it stalls (with
-`--waits <owner|team|agent|machine>` when it waits for someone), `done <epic> <NN>` once the work is
-finished the way `workflow.finish` says, with `--pr <N>` when it ends in a green PR. It writes the
-header one fact per line (`Status: <word> <time>`, `Blocked reason:`, `Waits:`, `PR:` —
+`--waits <owner|team|agent|machine>` when it waits for someone; `--waits owner` also takes either
+`--question "…?"` with its `--option` lines, the recommended one marked `(recommended)`, or one
+`--action "…"` — what the owner answers or does; without one of them the block is refused), `done
+<epic> <NN>` once the work is finished the way `workflow.finish` says, with `--pr <N>` when it ends
+in a green PR. It writes the header one fact per line (`Status: <word> <time>`, `Blocked reason:`,
+`Waits:`, `Question:`, `Options:`, `Action:`, `PR:` —
 `bin/TICKETS.md`); a ticket with the old header is moved once with `ticket migrate`.
 No tickets in the profile — no ticket CLI; say where the status was recorded instead.
 

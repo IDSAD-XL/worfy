@@ -122,6 +122,22 @@ describe('the responses of the other Projects of this Machine', () => {
     }
   })
 
+  // worfy-accounts ticket 07: the window is one per Vendor account, so only the folders of the Project's account share it.
+  it('reads only the folders of the Project account when they are named', async () => {
+    const { otherProjectsUsage } = await import('../../src/main/usage/other-projects')
+    const { filesOn, wholeFile } = await import('../../src/main/work-track/transcripts')
+    const first = await ledgerHome(base, 'account-first')
+    const work = await ledgerHome(base, 'account-work')
+    const read = (homes?: readonly string[]) =>
+      otherProjectsUsage({ root: LEDGER_ROOT, since: SINCE, ...(homes === undefined ? {} : { homes }) }, filesOn(new TranscriptCache(), wholeFile(fileLines)), [first, work], 'linux', () => undefined)
+    const one = await readOtherProjectsUsage({ root: LEDGER_ROOT, since: SINCE }, { env: { WORFY_CLAUDE_HOME: work }, platform: 'linux', cache: new TranscriptCache() })
+    expect(one.length).toBeGreaterThan(0)
+    expect(await read([work])).toEqual(one)
+    expect(await read([])).toEqual([])
+    // Not naming the folders reads every folder of the Machine, as before accounts: the copies of the same Sessions count once.
+    expect(await read()).toEqual(one)
+  })
+
   it('a Claude home with no projects folder gives nothing', async () => {
     expect(await readOtherProjectsUsage({ root: LEDGER_ROOT, since: SINCE }, { env: { WORFY_CLAUDE_HOME: join(base, 'none') }, cache: new TranscriptCache() })).toEqual([])
   })

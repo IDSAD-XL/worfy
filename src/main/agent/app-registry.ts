@@ -8,7 +8,8 @@
 // is made.
 //
 // The observer of the turns' cost (turn-cost.ts, worfy-assistant ticket 27) is attached as the registry is made, so the
-// cost of every turn of every Session of the app reaches the Assistant's usage ledger, the first one too.
+// cost of every turn of every Session of the app reaches the Assistant's usage ledger, the first one too. So is the
+// journal of the Sessions' states (session-states.ts, worfy-agent-turn ticket 02): it hears the first Session too.
 //
 // The registry's watcher of live-sessions.json (live-sessions.ts, worfy-continuity ticket 03) is made with it and
 // stops before it closes the Sessions at quit, so the file keeps the Sessions the quit cut off.
@@ -22,13 +23,14 @@ import { exposeBrowserToolsToFakeAgent } from '../mcp/browser-server'
 import { projectForCwd } from '../mcp/canvas-server'
 import { projectMaskingSettings, writeProjectWords } from '../projects/settings'
 import { projectStore } from '../projects/store'
-import { claudeHome, dataRoot } from '../storage/paths'
-import { codexHomeOf } from '../vendors/codex/account'
+import { dataRoot } from '../storage/paths'
+import { claudeHomes, codexHomes, homesKnown } from '../storage/vendor-homes'
 import { vendorDriver } from '../vendors/registry'
 import { makeGuardLogFolder } from './guard-log'
 import { LiveSessions } from './live-sessions'
 import { SessionRegistry } from './session'
 import type { SessionMasking } from './session/masking'
+import { journalSessionStates, type SessionStatesJournal } from './session-states'
 import { turnCostObserver } from './turn-cost'
 import { QUIET_LOOK_MS, type QuietWatch } from './session/quiet-signs'
 
@@ -92,16 +94,26 @@ export function appSessionMasking(): SessionMasking {
 
 /**
  * Drops the Masking tables of Sessions whose history is gone (worfy-prompt-privacy ticket 04, advisor's decision 2):
- * once, as the registry is made. Never throws: a prune that fails keeps every table till the next start.
+ * once, as the registry is made. The history is looked for in every Claude Code and Codex folder of the Machine
+ * (src/main/storage/vendor-homes.ts, worfy-polish ticket 234), so a Session of CLAUDE_CONFIG_DIR keeps its table.
+ * Never throws: a prune that fails keeps every table till the next start.
  */
-export function pruneMaskingTables(store: Pick<MaskingStore, 'pruneWithoutHistory'>, homes: HistoryHomes = { claudeHome: claudeHome(), codexHome: codexHomeOf() }): Promise<void> {
-  return store.pruneWithoutHistory((session) => sessionHistoryLeft(session, homes)).then(
-    () => undefined,
-    (error: unknown) => console.warn('[masking] could not prune the tables of Sessions without history', error),
-  )
+export async function pruneMaskingTables(store: Pick<MaskingStore, 'pruneWithoutHistory'>, homes?: HistoryHomes): Promise<void> {
+  try {
+    if (homes === undefined && !(await homesKnown())) {
+      // A table deleted is not made again: with the folders not all known, a Session's history may lie in one left out.
+      console.warn('[masking] no table pruned: the login shell environment was not read, so the Claude Code and Codex folders are not all known')
+      return
+    }
+    const folders = homes ?? { claudeHomes: await claudeHomes(), codexHomes: await codexHomes() }
+    await store.pruneWithoutHistory((session) => sessionHistoryLeft(session, folders))
+  } catch (error) {
+    console.warn('[masking] could not prune the tables of Sessions without history', error)
+  }
 }
 
 let appRegistry: SessionRegistry | null = null
+let appSessionStates: SessionStatesJournal | null = null
 let appLiveSessions: LiveSessions | null = null
 
 /** The watcher that writes live-sessions.json of `registry`, over the Projects' data folders. */
@@ -150,6 +162,8 @@ export function sharedRegistry(): SessionRegistry {
       registry.closeAll()
     })
     registry.observe(turnCostObserver())
+    // The journal of every Session's states, in worfy's data folder (session-states.ts, worfy-agent-turn ticket 02).
+    appSessionStates = journalSessionStates(registry)
     exposeBrowserToolsForFakeAgent(registry)
     appRegistry = registry
     appLiveSessions = live
@@ -163,6 +177,15 @@ export function sharedRegistry(): SessionRegistry {
  */
 export function madeRegistry(): { registry: SessionRegistry; live: LiveSessions } | null {
   return appRegistry === null || appLiveSessions === null ? null : { registry: appRegistry, live: appLiveSessions }
+}
+
+/**
+ * Settles once the app's journal of Session states has written every event its observer got so far (at once when the
+ * registry is not made yet): a reader of the journal then finds them in the files (Work track's signal, worfy-agent-turn
+ * ticket 10).
+ */
+export function sessionStatesWritten(): Promise<void> {
+  return appSessionStates?.flush() ?? Promise.resolve()
 }
 
 /**

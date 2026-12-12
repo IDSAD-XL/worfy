@@ -18,7 +18,7 @@
 import { useId, useState, type ReactNode } from 'react'
 import type { ScheduleView } from '../../shared/ipc/schedules'
 import { formatRrule, RULE_DAYS, type RuleDay } from '../../shared/schedules/recurrence'
-import { SCHEDULE_NAME_MAX, SCHEDULE_PROMPT_MAX, type ScheduleFields } from '../../shared/schedules/schedule'
+import { SCHEDULE_NAME_MAX, SCHEDULE_PROMPT_MAX, type ScheduledRun, type ScheduleFields } from '../../shared/schedules/schedule'
 import { scheduleThresholdsOf } from '../../shared/settings/app-settings'
 import { VENDOR_IDS, vendorLabel, type VendorId } from '../../shared/vendors/vendor'
 import { invoke } from '../ipc'
@@ -26,6 +26,7 @@ import { useAppSettings } from '../settings/useAppSettings'
 import { Button } from '../theme/Button'
 import { Dialog } from '../theme/kit/Dialog'
 import { useScheduleDraft, useScheduleForm, type PresetName, type ScheduleForm, type ScheduleFormOptions } from './schedule-form'
+import { RemoveWorktreeDialog } from './ScheduleHistory'
 import { SchedulesView } from './SchedulesView'
 import { readSchedules, reasonOf, useSchedules } from './useSchedules'
 import { dateWords } from './words'
@@ -280,16 +281,21 @@ export function ScheduleEditor({ schedule, draft, timeZone, onClose, onAccepted 
   )
 }
 
-/** The Schedules view with its editor: New schedule, Edit, Review and Accept and a card's Edit… open it (the shell mounts this). */
+/**
+ * The Schedules view with its editor: New schedule, Edit, Review and Accept and a card's Edit… open it (the shell mounts
+ * this); Remove worktree of a history line opens its dialog (worfy-polish 218).
+ */
 export function SchedulesWithEditor() {
   const { timeZone } = useSchedules()
   const machineZone = timeZone ?? new Intl.DateTimeFormat().resolvedOptions().timeZone
   // `schedule` undefined: New schedule.
   const [editing, setEditing] = useState<{ schedule: ScheduleView | undefined } | null>(null)
+  const [removing, setRemoving] = useState<{ schedule: ScheduleView; run: ScheduledRun } | null>(null)
   const draft = useScheduleDraft((state) => state.draft)
   return (
     <>
-      <SchedulesView onNew={() => setEditing({ schedule: undefined })} onEdit={(schedule) => setEditing({ schedule })} />
+      <SchedulesView onNew={() => setEditing({ schedule: undefined })} onEdit={(schedule) => setEditing({ schedule })} onRemoveWorktree={(schedule, run) => setRemoving({ schedule, run })} />
+      {removing !== null ? <RemoveWorktreeDialog key={removing.run.id} schedule={removing.schedule} run={removing.run} onClose={() => setRemoving(null)} /> : null}
       {draft !== null ? (
         <ScheduleEditor key={draft.proposalId} draft={draft} timeZone={machineZone} onAccepted={draft.onAccepted} onClose={() => useScheduleDraft.setState({ draft: null })} />
       ) : editing !== null ? (

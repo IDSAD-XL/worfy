@@ -1,7 +1,7 @@
 // The app's wiring of Auto-continue of a manual turn (src/main/agent/app-orchestrators.ts,
 // sharedOrchestratorContinue; worfy-retry ticket 08): on a Vendor other than Claude (Codex) the module
 // reads the windows anew before a continuation after the Limits, and it can only do that with the two
-// deps the app gives it — the windows as last read (appLimits().windowsOf) and the free read
+// deps the app gives it — the windows as last read (appProjectLimits(projectId).windowsOf) and the free read
 // (refreshAppUsage, account/rateLimits/read on Codex). Without them a continuation would go into a window
 // still used up. The module itself is real; the Limits tracker, the read and the registry stand in, and
 // the settings store lives in a data folder of the test.
@@ -25,12 +25,18 @@ const WINDOWS: LimitWindow[] = [
 const stand = vi.hoisted(() => ({
   deps: null as OrchestratorContinueDeps | null,
   windowsOf: null as unknown as (vendor: string) => readonly LimitWindow[] | null,
-  refresh: null as unknown as (maxAgeMs: number, vendor?: string) => Promise<void>,
+  refresh: null as unknown as (maxAgeMs: number, vendor?: string, projectId?: string) => Promise<void>,
+  /** The Projects whose Limits were asked (worfy-accounts ticket 07: the window of the Project's account). */
+  projects: [] as (string | undefined)[],
 }))
 
 vi.mock('../../src/main/agent/app-registry', async (original) => ({
   ...(await original<object>()),
   sharedRegistry: () => ({ observe: () => () => undefined, get: () => { throw new Error('no Session in this test') } }),
+}))
+vi.mock('../../src/main/agent/project-limits', async (original) => ({
+  ...(await original<object>()),
+  appProjectLimits: (projectId?: string) => (stand.projects.push(projectId), { snapshot: () => ({ windows: {} }), windowsOf: (vendor: string) => stand.windowsOf(vendor) }),
 }))
 vi.mock('../../src/main/agent/limits', async (original) => ({
   ...(await original<object>()),
@@ -38,7 +44,7 @@ vi.mock('../../src/main/agent/limits', async (original) => ({
 }))
 vi.mock('../../src/main/agent/limits-usage', async (original) => ({
   ...(await original<object>()),
-  refreshAppUsage: (maxAgeMs: number, vendor?: string) => stand.refresh(maxAgeMs, vendor),
+  refreshAppUsage: (maxAgeMs: number, vendor?: string, projectId?: string) => stand.refresh(maxAgeMs, vendor, projectId),
 }))
 // The real module, recording the deps the app made it with.
 vi.mock('../../src/main/agent/orchestrator-continue', async (original) => {
@@ -60,6 +66,7 @@ beforeEach(() => {
   stand.deps = null
   stand.windowsOf = vi.fn((vendor: string) => (vendor === 'codex' ? WINDOWS : null))
   stand.refresh = vi.fn(() => Promise.resolve())
+  stand.projects = []
 })
 
 afterEach(() => {
@@ -75,12 +82,13 @@ describe('sharedOrchestratorContinue: the reads of the windows on Codex (worfy-r
       const deps = stand.deps
       expect(deps).not.toBeNull()
 
-      expect(deps!.windows?.('codex')).toEqual(WINDOWS)
+      expect(deps!.windows?.('codex', 'demo-project')).toEqual(WINDOWS)
+      expect(stand.projects).toEqual(['demo-project'])
       expect(stand.windowsOf).toHaveBeenCalledWith('codex')
 
       expect(deps!.usage).toBeDefined()
-      await deps!.usage!.refresh(0, 'codex')
-      expect(stand.refresh).toHaveBeenCalledWith(0, 'codex')
+      await deps!.usage!.refresh(0, 'codex', 'demo-project')
+      expect(stand.refresh).toHaveBeenCalledWith(0, 'codex', 'demo-project')
     } finally {
       made.stop()
     }

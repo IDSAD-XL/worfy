@@ -71,10 +71,10 @@ export interface OrchestratorContinueDeps {
   paused?(projectId: string): boolean
   /** Calls `listener` when a Project was paused or resumed; answers the unsubscribe. */
   observePause?(listener: () => void): () => void
-  /** The Limits state of limits.json (LimitsTracker.snapshot). */
-  limits(): LimitsState
-  /** The windows of a Vendor other than Claude as last read (LimitsTracker.windowsOf); null when unknown. */
-  windows?(vendor: string): readonly LimitWindow[] | null
+  /** The Limits state of the Project's Claude Code account (LimitsTracker.snapshot; worfy-accounts ticket 07). */
+  limits(projectId?: string): LimitsState
+  /** The windows of a Vendor other than Claude as last read, of the Project's account for it (LimitsTracker.windowsOf); null when unknown. */
+  windows?(vendor: string, projectId?: string): readonly LimitWindow[] | null
   /** Reads the Limits anew before a continuation after the Limits (refreshAppUsage); without it the windows known decide. */
   usage?: VendorUsage
   /** The clock, in milliseconds; tests pass a fixed one. */
@@ -245,13 +245,16 @@ export class OrchestratorContinue {
       ...(this.deps.schedule === undefined ? {} : { schedule: this.deps.schedule }),
     }
     const retry = new TurnRetry({ enabled: (id) => this.deps.enabled(id), send, ...timing, ...(this.deps.random === undefined ? {} : { random: this.deps.random }) }, projectId)
-    const limits = new LimitsWait({
-      state: () => this.deps.limits(),
-      observeSession: (isSession, listener) => observeSessionLimits((sink) => this.deps.observe(sink), isSession, listener),
-      send,
-      ...(this.deps.windows === undefined ? {} : { windows: this.deps.windows }),
-      ...timing,
-    })
+    const limits = new LimitsWait(
+      {
+        state: (project) => this.deps.limits(project),
+        observeSession: (isSession, listener) => observeSessionLimits((sink) => this.deps.observe(sink), isSession, listener),
+        send,
+        ...(this.deps.windows === undefined ? {} : { windows: this.deps.windows }),
+        ...timing,
+      },
+      projectId,
+    )
     const entry: Entry = { projectId, sessionId, vendor, retry, limits, unwatch: () => undefined, inTurn: false, held: null }
     entry.unwatch = limits.watch((id) => id === entry.sessionId)
     return entry

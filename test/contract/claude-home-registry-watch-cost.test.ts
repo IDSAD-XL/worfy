@@ -316,7 +316,9 @@ describe('the transcripts a list asks about', () => {
     watcher.emit('add', file('x'))
     watcher.emit('unlink', file('x'))
     watcher.emit('change', file('a'))
-    const { changed } = (registry as unknown as { historyCache: { changed: Set<string> } }).historyCache
+    // The history cache of the registry's one Claude home (ClaudeHomeRegistry reads each folder of its list by a registry of its own).
+    const [folder] = (registry as unknown as { folders: Map<string, { historyCache: { changed: Set<string> } }> }).folders.values()
+    const { changed } = folder!.historyCache
     expect([...changed]).toEqual([file('a')])
     await list()
     expect(changed.size).toBe(0)

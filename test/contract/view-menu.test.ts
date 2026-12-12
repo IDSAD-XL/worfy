@@ -14,7 +14,7 @@ import { mkdirSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { IPC_CHANNEL_PREFIX } from '../../src/shared/ipc/channels'
-import { MENU_COMMANDS, menuCommand, menuReady, type MenuCommand } from '../../src/shared/ipc/menu'
+import { MENU_COMMANDS, menuCommand, menuLibrary, menuReady, type MenuCommand } from '../../src/shared/ipc/menu'
 import { accelerator, SHORTCUTS } from '../../src/shared/shortcuts'
 import { viewChanged, viewGet } from '../../src/shared/ipc/view'
 import { removeTestTree } from '../remove'
@@ -110,11 +110,17 @@ const electron = vi.hoisted(() => {
     }
     return null
   }
-  return { sent, zooms, menus, window, FakeBrowserWindow, byId }
+  /** The listeners of `app` events, by event: View ▸ Library follows 'browser-window-focus'. */
+  const appListeners = new Map<string, (() => void)[]>()
+  return { sent, zooms, menus, window, FakeBrowserWindow, byId, appListeners }
 })
 
 vi.mock('electron', () => ({
-  app: { name: 'worfy', isPackaged: true },
+  app: {
+    name: 'worfy',
+    isPackaged: true,
+    on: (event: string, listener: () => void) => electron.appListeners.set(event, [...(electron.appListeners.get(event) ?? []), listener]),
+  },
   BrowserWindow: electron.FakeBrowserWindow,
   // For createMainWindow (src/main/window.ts): the theme and the displays it asks about.
   nativeTheme: { shouldUseDarkColors: false },
@@ -282,6 +288,8 @@ describe('View ▸ Bigger / Smaller / Actual size', () => {
       'Smaller',
       'separator',
       'togglefullscreen',
+      'separator',
+      'Library',
       'separator',
       'Toggle Sidebar',
       'checkbox',
@@ -758,6 +766,104 @@ describe('Help ▸ worfy Guide (worfy-guide ticket 03)', () => {
   })
 })
 
+describe('View ▸ Library (worfy-polish ticket 224)', () => {
+  /** The installed menu, its Library item, and a way for the page of a window to tell main whether it shows a Project. */
+  async function installed() {
+    electron.appListeners.clear()
+    const { template } = await load()
+    const menu = await import('../../src/main/menu')
+    const library = items(template).find((item) => item.id === menu.LIBRARY_MENU_ITEM_ID)
+    if (!library) throw new Error('View ▸ Library is missing')
+    const handler = (await import('../../src/main/ipc/menu')).default.find((each) => each.channel.name === menuLibrary.name)
+    if (handler === undefined) throw new Error('menu.library has no handler')
+    const shows = (window: FakeWindow, project: boolean) => handler.handle(project as never, { event: { sender: window.webContents } as never })
+    const focus = (window: FakeWindow | null) => {
+      electron.FakeBrowserWindow.focused = window
+      for (const listener of electron.appListeners.get('browser-window-focus') ?? []) listener()
+    }
+    return { menu, template, library, shows, focus }
+  }
+
+  it.each(['darwin', 'win32', 'linux'] as const)('on %s sits in View before Toggle Sidebar with CmdOrCtrl+Shift+L, which it takes itself, and no other item has that key', async (platform) => {
+    vi.resetModules()
+    const menu = await import('../../src/main/menu')
+    const template = menu.menuTemplate(() => undefined, platform) as TemplateItem[]
+    const view = template.find((item) => item.label === 'View')
+    const library = view?.submenu?.find((item) => item.id === menu.LIBRARY_MENU_ITEM_ID)
+    expect(menu.LIBRARY_MENU_ITEM_ID).toBe('view.library')
+    expect(library).toMatchObject({ label: 'Library', accelerator: 'CmdOrCtrl+Shift+L' })
+    // The menu takes the key on every system: xterm.js lets Ctrl+Shift+L through, and the shell has no use for it.
+    expect(library).not.toHaveProperty('registerAccelerator')
+    expect(library?.role).toBeUndefined()
+    expect(library?.type).toBeUndefined()
+    expect(view?.submenu?.slice(-5).map((item) => item.type ?? item.label)).toEqual(['separator', 'Library', 'separator', 'Toggle Sidebar', 'checkbox'])
+    expect(items(template).filter((item) => item.accelerator === 'CmdOrCtrl+Shift+L')).toEqual([library])
+  })
+
+  it('is disabled until the page of the focused window says it shows a Project, and again when it says it shows none', async () => {
+    const { library, shows, focus } = await installed()
+    expect(library.enabled).toBe(false)
+    focus(electron.window)
+    expect(library.enabled).toBe(false)
+    await shows(electron.window, true)
+    expect(library.enabled).toBe(true)
+    await shows(electron.window, false)
+    expect(library.enabled).toBe(false)
+  })
+
+  it('follows the focused window: a Project in another window does not enable it, focusing that window does', async () => {
+    const { library, shows, focus } = await installed()
+    const other = new electron.FakeBrowserWindow('other')
+    electron.FakeBrowserWindow.all = [electron.window, other]
+    focus(electron.window)
+    await shows(other, true)
+    expect(library.enabled).toBe(false)
+    focus(other)
+    expect(library.enabled).toBe(true)
+    focus(electron.window)
+    expect(library.enabled).toBe(false)
+    // No window in focus, or a destroyed one: nothing to open Library in.
+    focus(other)
+    other.destroyed = true
+    focus(other)
+    expect(library.enabled).toBe(false)
+    focus(null)
+    expect(library.enabled).toBe(false)
+  })
+
+  it('a new document of the page disables it until the new page says it shows a Project', async () => {
+    const { library, shows, focus } = await installed()
+    focus(electron.window)
+    await shows(electron.window, true)
+    expect(library.enabled).toBe(true)
+    electron.window.fire('did-navigate')
+    expect(library.enabled).toBe(false)
+    await shows(electron.window, true)
+    expect(library.enabled).toBe(true)
+  })
+
+  it('a click tells the window it was chosen for `library`, not every window', async () => {
+    const { library } = await installed()
+    const other = new electron.FakeBrowserWindow('other')
+    await pageFollows(other)
+    await pageFollows(electron.window)
+    electron.FakeBrowserWindow.all = [electron.window, other]
+    electron.FakeBrowserWindow.focused = electron.window
+    library.click?.({ checked: false }, other)
+    expect(electron.sent).toEqual([{ to: 'other', channel: `${IPC_CHANNEL_PREFIX}menu.command`, payload: 'library' }])
+  })
+
+  it('menu.library is local and takes a boolean, nothing else', () => {
+    expect(menuLibrary.access).toBe('local')
+    expect(menuLibrary.use).toBeNull()
+    expect(menuLibrary.input.parse(true)).toBe(true)
+    expect(menuLibrary.input.parse(false)).toBe(false)
+    expect(menuLibrary.input.safeParse('p1').success).toBe(false)
+    expect(menuLibrary.input.safeParse(undefined).success).toBe(false)
+    expect(menuLibrary.output.safeParse(undefined).success).toBe(true)
+  })
+})
+
 describe('the accelerators of the menu', () => {
   it.each(['darwin', 'win32', 'linux'] as const)('on %s are the keys of the registry of shortcuts', async (platform) => {
     vi.resetModules()
@@ -770,6 +876,7 @@ describe('the accelerators of the menu', () => {
     expect(byId(menu.SCALE_ACTUAL_MENU_ITEM_ID)?.accelerator).toBe(accelerator(SHORTCUTS.scaleActual))
     expect(byId(menu.SIDEBAR_MENU_ITEM_ID)?.accelerator).toBe(accelerator(SHORTCUTS.toggleSidebar))
     expect(byId(menu.SHORTCUTS_MENU_ITEM_ID)?.accelerator).toBe(accelerator(SHORTCUTS.shortcuts))
+    expect(byId(menu.LIBRARY_MENU_ITEM_ID)?.accelerator).toBe(accelerator(SHORTCUTS.library))
     // And the registry says what the menu has always carried.
     expect([SHORTCUTS.settings, SHORTCUTS.scaleBigger, SHORTCUTS.scaleSmaller, SHORTCUTS.scaleActual, SHORTCUTS.toggleSidebar, SHORTCUTS.shortcuts].map(accelerator)).toEqual([
       'CmdOrCtrl+,',
@@ -806,6 +913,7 @@ describe('a menu command chosen before the page follows it (worfy-windows ticket
       toggleSidebar: clickOf(menu.SIDEBAR_MENU_ITEM_ID),
       shortcuts: clickOf(menu.SHORTCUTS_MENU_ITEM_ID),
       guide: clickOf(menu.GUIDE_MENU_ITEM_ID),
+      library: clickOf(menu.LIBRARY_MENU_ITEM_ID),
     }
     return { held, choose }
   }
@@ -1036,7 +1144,8 @@ describe('menu contract', () => {
     expect(menuCommand.payload.parse('toggleSidebar')).toBe('toggleSidebar')
     expect(menuCommand.payload.parse('shortcuts')).toBe('shortcuts')
     expect(menuCommand.payload.parse('guide')).toBe('guide')
-    expect(menuCommand.payload.options).toEqual(['settings', 'toggleSidebar', 'shortcuts', 'guide'])
+    expect(menuCommand.payload.parse('library')).toBe('library')
+    expect(menuCommand.payload.options).toEqual(['settings', 'toggleSidebar', 'shortcuts', 'guide', 'library'])
     expect(menuCommand.payload.safeParse('togglesidebar').success).toBe(false)
     expect(menuCommand.payload.safeParse('quit').success).toBe(false)
     expect(menuCommand.payload.safeParse({ command: 'settings' }).success).toBe(false)

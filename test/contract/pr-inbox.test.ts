@@ -60,6 +60,8 @@ interface StubPull {
   involves?: boolean
   /** Found by the search, but GitHub cannot resolve its details. */
   missing?: boolean
+  /** GitHub fails its details query: only one that asks `requiredReviewers`, or with `always` every one (worfy-polish 235). */
+  internalError?: { message?: string; always?: boolean }
   pull?: Record<string, unknown>
 }
 
@@ -183,6 +185,24 @@ function detailsAsked(gh: GhWorld): string[][] {
 /** A PR of mine without a thread: its group follows CI, the review decision and mergeability only. */
 const quietPull = (repo: string, number: number, pull: Record<string, unknown> = {}): StubPull => stubPull(repo, number, { pull: { reviewThreads: { nodes: [] }, ...pull } })
 const rollup = (state: string) => ({ commits: { nodes: [{ commit: { statusCheckRollup: { state } } }] } })
+
+/** Each details call: `full` when it asks the required reviewers of the rulesets, `light` when not, then its PRs. */
+const detailsKinds = (gh: GhWorld): string[][] =>
+  graphqlCalls(gh)
+    .filter((args) => !isSearch(args))
+    .map((args, at) => [(varsOf(args).query ?? '').includes('requiredReviewers') ? 'full' : 'light', ...detailsAsked(gh)[at]!])
+
+/** A quiet PR of mine whose base branch has a ruleset of one approval, with one approval of Ana; GitHub asks for review. */
+const rulesetPull = (repo: string, number: number, extra: Partial<StubPull> = {}): StubPull =>
+  stubPull(repo, number, {
+    ...extra,
+    pull: {
+      reviewThreads: { nodes: [] },
+      reviewDecision: 'REVIEW_REQUIRED',
+      baseRef: { rules: { nodes: [{ type: 'PULL_REQUEST', parameters: { requiredApprovingReviewCount: 1, requiredReviewers: [] } }] }, branchProtectionRule: null },
+      latestOpinionatedReviews: { nodes: [{ author: { login: ANA }, state: 'APPROVED', submittedAt: '2026-11-10T07:45:00Z', authorCanPushToRepository: true, commit: { oid: `sha-${number}` } }] },
+    },
+  })
 
 const rowsOf = (snapshot: PrInboxSnapshot): string[] => snapshot.groups.flatMap((group) => group.rows.map((row) => `${row.repo}#${row.number}`)).sort()
 
@@ -555,6 +575,71 @@ describe('failures and the pace', () => {
     expect(tries).toEqual([5, 15, 35, 65, 95, 100, 105, 110, 115, 120, 125, 130])
     expect(INBOX_MAX_INTERVAL_MS).toBe(30 * MINUTE)
     expect(inbox.snapshot('p1').error).toBeNull()
+  })
+
+  it('GitHub fails on the required reviewers of a ruleset: the same PRs are read without them, GitHub decides their approvals, the other repository is read whole, and the next read asks the light query at once (worfy-polish 235)', async () => {
+    const gh = world([rulesetPull(API, 1, { internalError: {} }), rulesetPull(API, 2, { internalError: {} }), rulesetPull(WEB, 3)])
+    const inbox = reader(gh, [project('p1', [API, WEB])])
+    await inbox.tick()
+    const first = inbox.snapshot('p1')
+    expect(first.error).toBeNull()
+    expect(rowsOf(first)).toEqual([`${API}#1`, `${API}#2`, `${WEB}#3`])
+    // The page of both repositories fails; each repository again with the whole query; only API's without the reviewers.
+    expect(detailsKinds(gh)).toEqual([
+      ['full', `${API}#1`, `${API}#2`, `${WEB}#3`],
+      ['full', `${API}#1`, `${API}#2`],
+      ['light', `${API}#1`, `${API}#2`],
+      ['full', `${WEB}#3`],
+    ])
+    const approvalsOf = (number: number) => first.groups.flatMap((group) => group.rows).find((row) => row.number === number)?.approvals
+    // Counted by worfy the one approval meets the rule; with the reviewers unknown GitHub's REVIEW_REQUIRED decides.
+    expect(approvalsOf(1)).toMatchObject({ have: 1, need: 1, moreRules: true, decision: 'review-required', decidedBy: 'github' })
+    expect(approvalsOf(3)).toMatchObject({ have: 1, need: 1, moreRules: false })
+
+    // Six searches later the quiet PRs are read again: API's go straight to the light query, WEB's whole.
+    const before = detailsKinds(gh).length
+    clock = START + 30 * MINUTE
+    await inbox.tick()
+    expect(detailsKinds(gh).slice(before)).toEqual([
+      ['full', `${WEB}#3`],
+      ['light', `${API}#1`, `${API}#2`],
+    ])
+    expect(inbox.snapshot('p1').error).toBeNull()
+
+    // refresh of one PR of API: the light query too.
+    await inbox.refresh(API, 1)
+    expect(detailsKinds(gh).at(-1)).toEqual(['light', `${API}#1`])
+  })
+
+  it('the light query fails as well: the read fails with GitHub\'s words as before; another error of GitHub never asks the light query (worfy-polish 235)', async () => {
+    const gh = world([rulesetPull(API, 1, { internalError: { always: true } })])
+    const inbox = reader(gh, [project('p1', [API])])
+    await inbox.tick()
+    expect(detailsKinds(gh)).toEqual([
+      ['full', `${API}#1`],
+      ['light', `${API}#1`],
+    ])
+    expect(inbox.snapshot('p1').error).toContain('Something went wrong while executing your query')
+    expect(rowsOf(inbox.snapshot('p1'))).toEqual([])
+
+    const other = world([rulesetPull(API, 1, { internalError: { message: 'Resource limits for this query exceeded.' } })])
+    const second = reader(other, [project('p2', [API])])
+    await second.tick()
+    expect(detailsKinds(other)).toEqual([['full', `${API}#1`]])
+    expect(second.snapshot('p2').error).toContain('Resource limits for this query exceeded')
+  })
+
+  it("GitHub's timeout answer, which also starts with «Something went wrong»: the page is halved as a timeout and never read light (worfy-polish 235)", async () => {
+    const timeout = { message: 'Something went wrong while executing your query. This may be the result of a timeout, or it could be a GitHub bug.', always: true }
+    const gh = world([rulesetPull(API, 1, { internalError: timeout }), rulesetPull(API, 2)])
+    const inbox = reader(gh, [project('p1', [API])])
+    await inbox.tick()
+    const kinds = detailsKinds(gh)
+    // Halved: the first call asks both PRs, then PR 1 alone (and again, as a timeout of one PR is); never the light query.
+    expect(kinds[0]).toEqual(['full', `${API}#1`, `${API}#2`])
+    expect(kinds[1]).toEqual(['full', `${API}#1`])
+    expect(kinds.filter(([kind]) => kind === 'light')).toEqual([])
+    expect(inbox.snapshot('p1').error).toContain('may be the result of a timeout')
   })
 
   it("the morning digest does not count yesterday's inbox when the read after the night fails", async () => {
@@ -1068,6 +1153,96 @@ describe('the read on opening the view (worfy-polish 125)', () => {
     await inbox.readOnOpen('p1')
     expect(gh.calls().length).toBeGreaterThan(calls)
     expect(inbox.snapshot('p1').error).toBeNull()
+  })
+
+  // worfy-polish 233: gh got no answer from GitHub (the network after the Mac's sleep, Wi-Fi, VPN). The timer keeps its
+  // backoff, but an open reads at once, once per 30 seconds: the network is often back long before the doubled interval.
+  it('after a read that could not reach GitHub an open reads at once, not after the backoff; the 30 seconds still hold', async () => {
+    const gh = world([stubPull(API, 1)])
+    const inbox = reader(gh, [project('p1', [API])])
+    await inbox.tick()
+    writeFileSync(join(gh.dir, 'offline'), '')
+    const failedAt = START + INBOX_SEARCH_INTERVAL_MS
+    clock = failedAt
+    await inbox.tick()
+    expect(inbox.snapshot('p1')).toMatchObject({ error: expect.stringContaining('error connecting to api.github.com'), signInFailed: false })
+    // The timer's backoff is as before: the interval doubled to 10 minutes.
+    expect(inbox.snapshot('p1').nextSearchAt).toBe(new Date(failedAt + 2 * INBOX_SEARCH_INTERVAL_MS).toISOString())
+    let calls = gh.calls().length
+
+    // Within 30 seconds of the failed read: nothing.
+    clock = failedAt + 29 * SECOND
+    await inbox.readOnOpen('p1')
+    expect(gh.calls()).toHaveLength(calls)
+    // 30 seconds after it, still offline: the open reads, fails again, and the timer backs off further.
+    clock = failedAt + 30 * SECOND
+    await inbox.readOnOpen('p1')
+    expect(gh.calls().length).toBeGreaterThan(calls)
+    expect(inbox.snapshot('p1').error).toContain('error connecting to api.github.com')
+    calls = gh.calls().length
+
+    // The network is back a minute later: the open reads now, finds the new PR, and the interval is 5 minutes again.
+    rmSync(join(gh.dir, 'offline'))
+    gh.set([stubPull(API, 1), stubPull(API, 2)])
+    clock = failedAt + 90 * SECOND
+    await inbox.readOnOpen('p1')
+    expect(gh.calls().length).toBeGreaterThan(calls)
+    expect(inbox.snapshot('p1')).toMatchObject({ error: null, readAt: new Date(clock).toISOString(), nextSearchAt: new Date(clock + INBOX_SEARCH_INTERVAL_MS).toISOString() })
+    expect(rowsOf(inbox.snapshot('p1'))).toEqual([`${API}#1`, `${API}#2`])
+  })
+
+  it('a connection error, then an error GitHub answered: the open waits for the backoff again', async () => {
+    const gh = world([stubPull(API, 1)])
+    let refused: string | null = null
+    const run: PrInboxOptions['run'] = async (args, cwd, env) => {
+      if (refused !== null && args[0] === 'api') throw new Error(refused)
+      return gh.run(args, cwd, env)
+    }
+    const inbox = reader(gh, [project('p1', [API])], { run })
+    await inbox.tick()
+    refused = 'error connecting to api.github.com'
+    const failedAt = START + INBOX_SEARCH_INTERVAL_MS
+    clock = failedAt
+    await inbox.tick()
+    // GitHub answers now, with an error: the open 30 seconds later reads (no answer before) and fails with it.
+    refused = 'HTTP 500: Internal Server Error (https://api.github.com/graphql)'
+    clock = failedAt + 30 * SECOND
+    await inbox.readOnOpen('p1')
+    expect(inbox.snapshot('p1').error).toBe(refused)
+    const calls = searches(gh).length
+
+    // That failure was an answer: the next open waits for the backoff, though the one before it was not.
+    refused = null
+    clock = failedAt + 2 * MINUTE
+    await inbox.readOnOpen('p1')
+    expect(searches(gh)).toHaveLength(calls)
+    expect(inbox.snapshot('p1').error).toBe('HTTP 500: Internal Server Error (https://api.github.com/graphql)')
+  })
+
+  it.each([
+    ['a refused sign-in', 'HTTP 401: Bad credentials (https://api.github.com/graphql)'],
+    ['a rate limit GitHub answered', 'API rate limit exceeded for user ID 1. (HTTP 403)'],
+    ['an error GitHub answered', 'HTTP 500: Internal Server Error (https://api.github.com/graphql)'],
+  ])('after %s an open still waits for the backoff', async (_, reason) => {
+    const gh = world([stubPull(API, 1)])
+    let refused: string | null = null
+    const run: PrInboxOptions['run'] = async (args, cwd, env) => {
+      if (refused !== null && args[0] === 'api') throw new Error(refused)
+      return gh.run(args, cwd, env)
+    }
+    const inbox = reader(gh, [project('p1', [API])], { run })
+    await inbox.tick()
+    refused = reason
+    clock = START + INBOX_SEARCH_INTERVAL_MS
+    await inbox.tick()
+    expect(inbox.snapshot('p1').error).toBe(reason)
+    const calls = searches(gh).length
+
+    refused = null
+    clock = START + INBOX_SEARCH_INTERVAL_MS + MINUTE
+    await inbox.readOnOpen('p1')
+    expect(searches(gh)).toHaveLength(calls)
+    expect(inbox.snapshot('p1').error).toBe(reason)
   })
 
   it('a Project whose switch is off is not read on opening, from its first look or after a read', async () => {

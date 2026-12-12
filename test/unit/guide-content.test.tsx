@@ -84,6 +84,59 @@ describe('the Topics of the Guide', () => {
   })
 })
 
+// The Epic overview has its part in the Topic Workflow (worfy-epic-overview ticket 14), not a Topic of its own: the
+// Topic is checked against the overview's page, both texts name it, and the palette finds the Topic by its name.
+describe('the Epic overview in the Guide', () => {
+  const PAGE = 'docs/features/epic-overview.md'
+
+  it('the Topic Workflow was checked against the page of the Epic overview, which has its Russian translation', () => {
+    const known = new Set([...trackedAtHead(), ...addedInTree()])
+    expect(TOPIC_FILES.meta.get('workflow')?.sources.map((source) => source.page)).toContain(PAGE)
+    expect(known.has(PAGE), PAGE).toBe(true)
+    expect(known.has('docs/features/ru/epic-overview.md'), 'docs/features/ru/epic-overview.md').toBe(true)
+  })
+
+  it('both texts of the Topic Workflow name the Epic overview, by its English name', () => {
+    for (const language of ['en', 'ru'] as const) {
+      const text = TOPIC_FILES[language].get('workflow')
+      expect(text?.summary.join('\n'), language).toContain('Epic overview')
+      expect(text?.underTheHood.text.join('\n'), language).toContain('Epic overview')
+    }
+  })
+
+  it('the palette finds the Topic Workflow by «epic overview»', () => {
+    expect(GUIDE_TOPICS.find((topic) => topic.id === 'workflow')?.keys).toContain('epic overview')
+  })
+})
+
+// The Sequence view of a turn and the live Work track have their part in the Topic Sessions (worfy-agent-turn ticket
+// 12), not a Topic of their own: the Topic is checked against the pages that describe them, both texts name them by
+// their English names, and the palette finds the Topic by them.
+describe('the Sequence and the live Work track in the Guide', () => {
+  const PAGES = ['docs/features/transcripts-and-usage.md', 'docs/features/work-track.md']
+
+  it('the Topic Sessions was checked against the pages of the Sequence and of Work track', () => {
+    const pages = TOPIC_FILES.meta.get('sessions')?.sources.map((source) => source.page)
+    for (const page of PAGES) expect(pages, page).toContain(page)
+  })
+
+  it('both texts of the Topic Sessions name the Sequence, a turn and the live Work track', () => {
+    for (const language of ['en', 'ru'] as const) {
+      const text = TOPIC_FILES[language].get('sessions')
+      for (const part of [text?.summary.join('\n'), text?.underTheHood.text.join('\n')]) {
+        expect(part, language).toContain('Sequence')
+        expect(part, language).toContain('Work track')
+        expect(part, language).toContain('Where time went')
+      }
+    }
+  })
+
+  it('the palette finds the Topic Sessions by «sequence», «turn» and «work track»', () => {
+    const keys = GUIDE_TOPICS.find((topic) => topic.id === 'sessions')?.keys
+    for (const key of ['sequence', 'turn', 'work track']) expect(keys, key).toContain(key)
+  })
+})
+
 describe('the labels of the Guide', () => {
   it('exist in both languages', () => {
     expect(translationGaps(GUIDE_STRINGS.en, GUIDE_STRINGS.ru)).toEqual([])

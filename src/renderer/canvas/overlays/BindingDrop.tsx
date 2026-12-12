@@ -71,17 +71,6 @@ const styles = {
     whiteSpace: 'nowrap',
   },
   menu: { minWidth: 160, padding: 4 },
-  item: {
-    display: 'flex',
-    alignItems: 'center',
-    width: '100%',
-    boxSizing: 'border-box',
-    padding: '4px 10px',
-    borderRadius: 'var(--radius-button)',
-    color: 'var(--text)',
-    fontSize: 'var(--text-13)',
-    textAlign: 'left',
-  },
 } satisfies Record<string, CSSProperties>
 
 function BindingDropFor({ projectId }: { projectId: string }) {
@@ -194,8 +183,8 @@ function BindingDropFor({ projectId }: { projectId: string }) {
         </ViewportPortal>
       ) : null}
       <ContextMenu at={menu} onClose={() => setMenu(null)} label="Binding" testId="binding-menu" style={styles.menu} inNode>
+        {/* No look of its own: the kit's item (theme/kit/menu.css) draws it, as in every menu (worfy-polish 222). */}
         <MenuItem
-          style={styles.item}
           {...writeItem(readOnly, () => {
             if (menu === null) return
             const { agent } = menu

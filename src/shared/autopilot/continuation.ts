@@ -56,8 +56,14 @@ function setAsidePlace(tickets: readonly number[], branches: Readonly<Partial<Re
 export type ProjectMode = 'full' | 'silent'
 
 /**
+ * What the owner does about a Ticket Autopilot set aside: its `Action:` line, which Needs you shows with «Done»
+ * (worfy-polish ticket 220).
+ */
+export const SET_ASIDE_ACTION = 'Read why the Ticket got stuck and tell the Orchestrator to reopen or rewrite it'
+
+/**
  * The message that asks the Orchestrator to set stuck Tickets aside after `attempts` continuations: the exact
- * `ticket block <epic> <NN> "stuck: …" --waits owner` per Ticket, where to run it (setAsidePlace), then the end of
+ * `ticket block <epic> <NN> "stuck: …" --waits owner --action "…"` per Ticket, where to run it (setAsidePlace), then the end of
  * the turn. `Waits: owner` is what lets the queue go on (epic-queue.ts). worfy writes no status itself (ADR-0002):
  * only the Orchestrator runs the command. `ticketTool`: the path of the Harness's `ticket`, `ticket` when unknown.
  * `branches`: the worktree branch by Ticket number, for the Tickets whose claim the run read from one. `mode`: the
@@ -77,7 +83,8 @@ export function setAsideText(input: {
   const what = cause === 'wave-unfinished' ? 'stayed claimed' : 'came back as the same wave'
   const short = cause === 'wave-unfinished' ? 'claimed' : 'same wave'
   const tool = toolWord(input.ticketTool ?? 'ticket')
-  const commands = nums.map((num) => `${tool} block ${epic} ${num} "stuck: ${short} after ${attempts} continuations" --waits owner`)
+  // A block on the owner names the one step the owner takes (SET_ASIDE_ACTION): the Harness refuses `--waits owner` alone.
+  const commands = nums.map((num) => `${tool} block ${epic} ${num} "stuck: ${short} after ${attempts} continuations" --waits owner --action "${SET_ASIDE_ACTION}"`)
   const who = `${nums.length === 1 ? 'Ticket' : 'Tickets'} ${nums.join(', ')}`
   return `${who} ${what} after ${attempts} continuations. Run: ${commands.join('; ')}. ${setAsidePlace(input.tickets, input.branches ?? {}, input.mode ?? 'full')} Then end the turn.`
 }

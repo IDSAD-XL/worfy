@@ -54,7 +54,7 @@ import type { ArchiveBatchEvent, ArchiveCandidate } from '../../shared/ipc/layou
 import { stillInBatch } from '../../shared/layout/derived'
 import { isArchived, type LayoutNode, type LayoutOp, type LayoutState } from '../../shared/layout/types'
 import type { SessionArchive, SessionArchiveAfter } from '../../shared/settings/app-settings'
-import { ClaudeHomeRegistry, isProjectFolder, keptGitWorktrees, processState, type RegistryOptions } from '../claude-home/registry'
+import { ClaudeHomeRegistry, isProjectFolder, keptGitWorktrees, processState, type RegistryFolders, type RegistryOptions } from '../claude-home/registry'
 import { namesWorktrees, worktreesStamp } from '../claude-home/worktree-lists'
 import { appNow } from '../clock'
 import { samePath } from '../harness/status-line'
@@ -264,12 +264,15 @@ export type ArchiveRegistry = ClaudeHomeRegistry & {
  * fails (`listWorktrees` throws; `git worktree list` by default) reads as no worktrees, as in the
  * other registries, and is counted, so a run knows its reads may have missed a worktree.
  */
-export function archiveRegistry(options: { home: string; processState?: typeof processState; listWorktrees?: RegistryOptions['listWorktrees'] }): ArchiveRegistry {
+export function archiveRegistry(
+  options: RegistryFolders & { processState?: typeof processState; listWorktrees?: RegistryOptions['listWorktrees'] },
+): ArchiveRegistry {
   const state = options.processState ?? processState
   const list = options.listWorktrees ?? keptGitWorktrees
   let failures = 0
+  const folders: RegistryFolders = options.homes === undefined ? { home: options.home } : { homes: options.homes }
   const registry = new ClaudeHomeRegistry({
-    home: options.home,
+    ...folders,
     listWorktrees: async (root) => {
       try {
         return await list(root)

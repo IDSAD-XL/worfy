@@ -4,7 +4,7 @@
 // what it is, the table (When, Duration, Epic, Ticket, PR, Outcome), Open Session, Open Run, Open PR and the
 // source; Esc and ✕ close it.
 //
-// Main is a fake bridge: `workTrack.read` answers the facts below with the model's own summary (summary.ts),
+// Main is a fake bridge: `workTrack.watch` (not followed) and `workTrack.read` answer the facts below with the model's own summary (summary.ts),
 // as the service of ticket 08 does; `projects.list` and `workflow.open` give the Project its repository page;
 // `ledger.read` (Epic worfy-limits-ledger, ticket 09) answers a made-up ledger of the scope asked: «Limits by
 // Epic» with the period's total beside «Hours by Epic», the period's panel «Where the Limits went» with its tabs,
@@ -187,10 +187,12 @@ function fakeMain(options: FakeMainOptions = {}) {
       if (channel === 'workflow.open') return Promise.resolve({ ok: true, value: { root: ROOT, epics: [], tickets: [], error: null, branchErrors: [], repoUrl: options.repoUrl === undefined ? REPO : options.repoUrl } })
       if (channel === 'workflow.close') return Promise.resolve({ ok: true, value: {} })
       if (channel === 'shell.openExternal') return Promise.resolve({ ok: true, value: { url: (input as { url: string }).url } })
-      if (channel === 'workTrack.read') {
+      if (channel === 'workTrack.read' || channel === 'workTrack.watch') {
         const read = input as { projectId: string; period: Period }
-        return Promise.resolve({ ok: true, value: viewFor(read.projectId, read.period, options.facts ?? FACTS) })
+        const view = viewFor(read.projectId, read.period, options.facts ?? FACTS)
+        return Promise.resolve({ ok: true, value: channel === 'workTrack.watch' ? { view, live: false } : view })
       }
+      if (channel === 'workTrack.unwatch') return Promise.resolve({ ok: true, value: { closed: true } })
       if (channel === 'ledger.read') {
         const { scope } = input as { scope: LedgerScope }
         const estimate = options.estimate ?? true
@@ -591,6 +593,35 @@ describe('the Span panel', () => {
     })
     expect(useNavigation.getState().view).toBe('session')
     expect(useNavigation.getState().opened[PROJECT]).toEqual({ nodeId: 'session:s-orch', projectId: PROJECT, external: { sessionId: 's-orch' } })
+  })
+
+  it('«Open in Sequence» of a Session turn or a Subagent opens its Session in Sequence at the moment it started, with «Back» to Work track (worfy-agent-turn ticket 08)', async () => {
+    fakeMain()
+    await openDay()
+    setView('history')
+    let panel = await clickSpan('subagent:s-orch:a2')
+    await act(async () => {
+      fireEvent.click(within(panel).getByRole('button', { name: 'Open in Sequence' }))
+    })
+    expect(useNavigation.getState().view).toBe('session')
+    expect(useNavigation.getState().opened[PROJECT]).toEqual({
+      nodeId: 'session:s-orch',
+      projectId: PROJECT,
+      external: { sessionId: 's-orch' },
+      turn: { at: Date.parse(at(4, 9, 30)), seq: expect.any(Number), back: { view: 'history', name: 'Work track' } },
+    })
+
+    setView('history')
+    panel = await clickSpan('turn:t1')
+    await act(async () => {
+      fireEvent.click(within(panel).getByRole('button', { name: 'Open in Sequence' }))
+    })
+    expect(useNavigation.getState().opened[PROJECT]?.turn).toEqual({ at: Date.parse(at(4, 9)), seq: expect.any(Number), back: { view: 'history', name: 'Work track' } })
+
+    // A Wave is no turn: no such button.
+    setView('history')
+    panel = await clickSpan('wave-marker:worfy/worfy-beta-wave-1')
+    expect(within(panel).queryByRole('button', { name: 'Open in Sequence' })).toBeNull()
   })
 
   it('has no Open Run for a Wave outside a Run, and no Open Session for work of no Session', async () => {

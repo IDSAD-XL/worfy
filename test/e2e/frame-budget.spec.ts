@@ -1,7 +1,7 @@
 import { spawn, type ChildProcess } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { chmodSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
-import { readFile, rm } from 'node:fs/promises'
+import { appendFileSync, chmodSync, copyFileSync, linkSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, utimesSync, writeFileSync } from 'node:fs'
+import { readFile, rm, stat } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { basename, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -11,9 +11,13 @@ import { machineSpeedMs, medianOf, readKnown } from '../contract/perf/budget'
 import { startStreaming, writeHeavyUser, type HeavyUser, type Streaming } from '../contract/perf/heavy-user'
 import { catScript } from '../harness-node'
 import {
+  callIn,
+  cdpEvaluate,
+  checkedParts,
   CPU_SAMPLE_MS,
   cpuInMain,
   FRAMES_KNOWN_DIR,
+  FRAMES_LIVE_SUBAGENTS,
   FRAMES_SCENARIO,
   FRAMES_SUBAGENTS,
   frameBudgetMode,
@@ -21,28 +25,60 @@ import {
   frameNoiseDecision,
   frameStats,
   gpuStatusLine,
+  heapLine,
   judgeFrames,
+  LIBRARY_RESULTS,
+  libraryEvidence,
+  libraryPictureHeight,
+  librarySection,
+  liveTurnScript,
+  markTraceInWindow,
+  memoryInMain,
+  memoryLine,
+  mountLine,
   NOISE_WINDOWS,
+  noisePng,
   onTimeMs,
+  pressureOnMac,
   PROFILE_SAMPLE_US,
   profilesAttempt,
   RECORDED_FRAME_NOISE,
+  recordFramesIn,
+  reportOnlyLine,
   rendererCode,
   sentInMain,
   seenInWindow,
   SLOW_FRAME_MS,
   slowFrameLines,
   sourceReader,
+  startMountsInWindow,
+  startProfileAt,
+  stopMountsInWindow,
   streamingScript,
+  TRACE_MARK,
+  traceConfig,
+  traceEventsOf,
+  traceReadRefusal,
+  waitInWindow,
   watchCpuInMain,
   watchInWindow,
   watchSentInMain,
+  WHEEL_EVERY_MS,
+  WHEEL_STEP_PX,
+  wheelBy,
+  wheelToEnds,
+  type CdpSend,
   type FrameStats,
+  type HeapNode,
+  type InWindow,
   type MainBlock,
+  type MountsTaken,
   type ProfileSeen,
   type SlowFrame,
+  type TraceSeen,
 } from './frame-budget'
-import { canvasReady, launchApp } from './helpers'
+import { canvasReady, launchApp, repoRoot, viewButton } from './helpers'
+import { BIG_TURN, writeBigTurn } from '../contract/perf/big-turn'
 import { ms } from '../time-scale'
 
 // The renderer's frame budget while a Session streams (worfy-perf ticket 02; spec, Seam 2), against the
@@ -65,8 +101,23 @@ import { ms } from '../time-scale'
 //   a. the Canvas as it opens, the Subagent tree of the heavy Session on screen;
 //   b. the Orchestrator's Session view, its status line and the lines of its two Subagents, the foreground one's row
 //      open on its live steps;
-//   c. the Canvas at the shipped Ticket's card with its line, until the Orchestrator's answer ends.
-// The three parts are judged together, as one streaming run.
+//   c. the Canvas at the shipped Ticket's card with its line, until the Orchestrator's answer ends;
+//   d. Library (worfy-polish ticket 225): over 300 Results of the Workflow Project — screenshots of 4 to 8 MB and clips,
+//      the Evidence of its Tickets (frame-budget.ts, LIBRARY_RESULTS), written after part c so the parts before it
+//      measure what they always measured — every page shown («Show older»), scrolled by wheel events of the window's
+//      DevTools session at a steady pace to the end and back (frame-budget.ts, wheelToEnds: no trace snapshot in the
+//      measure). The answer has ended by then: the part measures Library alone.
+// What worfy-agent-turn draws (ticket 11) comes after part d, so the parts before measure what they always measured.
+// Before it a second Session of the Workflow Project is written and runs (a `sleep` under its pid): one turn of 5638
+// calls with 60 Subagents, the shape of the largest turn the Epic's measure found (test/contract/perf/big-turn.ts),
+// ending a minute ago — so today's Day of Work track has it too. The Orchestrator gets its next message, which plays the
+// second turn of its script (frame-budget.ts, liveTurnScript) on releases of a name of its own (LIVE_RELEASE):
+//   e. live-turn: the Orchestrator's Session view in Sequence on that live turn, five Subagents at work, 4 s;
+//   f. work-track: the Day of Work track, live, while the Sessions run, until the Orchestrator's turn ends;
+//   g. sequence: the big Session's view — its Sequence opened inside the measure, so the worker's read of the turn and
+//      the first draw of its 5638 calls are measured — wheeled to its end and back by the window's DevTools session.
+// The parts are judged together, as one run, by the same budget, all but the report-only ones (REPORT_ONLY_PARTS):
+// ticket and library, and — by the owner's decision of 2026-12-12 (worfy-polish ticket 236) — e, f and g.
 // A frame is the interval between two requestAnimationFrame callbacks of the window while it streams.
 // The test prints p95, p99 and the longest frame of each run, and judges the streaming run by
 // test/e2e/frame-budget.ts: no frame over 200 ms and, when the noise decision checks it, p99 within one
@@ -80,7 +131,14 @@ import { ms } from '../time-scale'
 // the CPU around them says which process the frame waited for. Run 47569579016 showed the renderer busy at the end of a
 // Session's turn with no script named, so on a retry a CPU profile of the window's JavaScript thread runs while it
 // streams, and each slow frame also tells the functions its samples ran and the entries of worfy's code they began in
-// (jsIn). The first attempt runs without it (profilesAttempt): its sampling cost is not measured.
+// (jsIn). The first attempt runs without it (profilesAttempt): its sampling cost is not measured. Run 47720724299 showed
+// slow frames that wait rather than work, so a retry also records a Chromium trace of every process for each part
+// (traceApp, kept in the test's output as trace-<part>.json), and each slow frame tells its longest frame stage, the time
+// the main threads were off the CPU and the longest gap between BeginFrames (traceIn), with the longest gap between the
+// profile's samples (sampleGapIn). None is a check. Run 48352860936 showed the `sequence` part's frames of 265 and 385 ms
+// with no script: the retry's profile put a garbage collection pause of 333 ms in the second, on a main thread the
+// Sequence view's lifelines kept busy — each scroll step scanned every row for each Subagent's lane, 2.65 s of the part's
+// 20.7 s — and that view now works them out once per layout (worfy-polish ticket 236).
 //
 // It runs on macOS, where CI measured the budget: on the macos-e2e runner and under `pnpm test:frames`
 // (frameBudgetMode), which checks the 16 ms part on any machine.
@@ -90,7 +148,14 @@ const SEED = 2
 const STREAM_DELTAS = 400
 const RELEASE_EVERY_MS = 20
 const RELEASE = 'frames'
+/** The releases of the Orchestrator's second turn (liveTurnScript): those of the parts before it were taken by no turn and stay kept. */
+const LIVE_RELEASE = 'frames-live'
 const SCRIPT = 'frames-stream'
+/** The big turn's Session (part g) and the scroll of its Sequence view: a wheel step of many rows, to its end and back. */
+const BIG_SESSION = 'b16b16b1-0000-4000-8000-0000000000f1'
+const SEQUENCE_SCROLL = '.w-shell__view[data-view="session"] [data-testid="sequence-scroll"]'
+const SEQUENCE_WHEEL_STEP_PX = 1500
+const SEQUENCE_MAX_STEPS = 400
 /** How long each run of the empty Canvas is measured. */
 const EMPTY_WINDOW_MS = 2_000
 /** How long the first two parts of the streaming run are measured; the third lasts until the answer ends. */
@@ -102,11 +167,6 @@ const FULL = frameBudgetMode(process.env) === 'full'
 test.skip(process.platform !== 'darwin' && !FULL, 'the frame budget is measured on macOS (the macos-e2e runner); pnpm test:frames measures it anywhere')
 
 type Bridge = { invoke(channel: string, input?: unknown): Promise<{ ok: boolean; value?: unknown; error?: string }>; on(channel: string, listener: (payload: unknown) => void): void }
-type FramesPage = {
-  requestAnimationFrame(callback: (now: number) => void): number
-  performance: { timeOrigin: number; now(): number }
-  __worfyFrames?: { intervals: number[]; slow: Omit<SlowFrame, 'part'>[]; on: boolean }
-}
 type StreamPage = { worfy: Bridge; __worfyStream?: { sessionId: string; deltas: number; done: boolean } }
 type ReleaseMain = { worfyFakeRelease?: (name: string) => void; __worfyFramesRelease?: ReturnType<typeof setInterval> }
 
@@ -120,46 +180,21 @@ test.afterEach(async () => {
 
 const delay = (msecs: number): Promise<void> => new Promise((done) => setTimeout(done, msecs))
 
-/**
- * The intervals between the window's animation frames while `during` runs, how long it ran, and the frames from
- * SLOW_FRAME_MS on with their epoch times.
- */
-async function recordFrames(window: Page, during: () => Promise<void>): Promise<{ intervals: number[]; slow: Omit<SlowFrame, 'part'>[]; durationMs: number }> {
-  await window.evaluate((slowMs) => {
-    const page = globalThis as unknown as FramesPage
-    const state = { intervals: [] as number[], slow: [] as Omit<SlowFrame, 'part'>[], on: true }
-    page.__worfyFrames = state
-    let last: number | undefined
-    const tick = (now: number): void => {
-      if (!state.on) return
-      if (last !== undefined) {
-        state.intervals.push(now - last)
-        const origin = page.performance.timeOrigin
-        if (now - last >= slowMs) state.slow.push({ startAt: origin + last, endAt: origin + now, ms: now - last })
-      }
-      last = now
-      page.requestAnimationFrame(tick)
-    }
-    page.requestAnimationFrame(tick)
-  }, SLOW_FRAME_MS)
-  const started = Date.now()
-  const stop = (): Promise<{ intervals: number[]; slow: Omit<SlowFrame, 'part'>[] }> =>
-    window.evaluate(() => {
-      const state = (globalThis as unknown as FramesPage).__worfyFrames
-      if (state === undefined) return { intervals: [], slow: [] }
-      state.on = false
-      return { intervals: state.intervals, slow: state.slow }
-    })
-  try {
-    await during()
-  } catch (error) {
-    // Stopped also when `during` failed, so no rAF loop outlives the measure.
-    await stop().catch(() => undefined)
-    throw error
-  }
-  const { intervals, slow } = await stop()
-  return { intervals, slow, durationMs: Date.now() - started }
+/** The window's DevTools session: the measure starts, waits and stops over it, out of reach of the trace's DOM snapshots. */
+interface WindowCdp {
+  session: CDPSession
+  send: CdpSend
+  inWindow: InWindow
 }
+
+async function cdpOf(window: Page): Promise<WindowCdp> {
+  const session = await window.context().newCDPSession(window)
+  const send: CdpSend = (method, params) => session.send(method as never, params as never)
+  return { session, send, inWindow: cdpEvaluate(send) }
+}
+
+/** The window's frames while `during` runs, how long it ran, and the frames from SLOW_FRAME_MS on (frame-budget.ts, recordFramesIn). */
+const recordFrames = (cdp: WindowCdp, during: () => Promise<void>): ReturnType<typeof recordFramesIn> => recordFramesIn(cdp.inWindow, SLOW_FRAME_MS, during)
 
 
 /** main's blocks over 200 ms in the data folder's watchdog log (worfy-perf ticket 03); none when there is no log. */
@@ -172,49 +207,89 @@ async function mainBlocks(dataDir: string): Promise<MainBlock[]> {
     .filter((block) => block !== null)
 }
 
-/** The epoch time in the window now, in milliseconds. */
-const epochIn = (window: Page): Promise<number> => window.evaluate(() => performance.timeOrigin + performance.now())
-
 /**
  * Starts a CPU profile of the window's JavaScript thread (Chrome DevTools Protocol, Profiler domain; frame-budget.ts,
- * jsIn) and returns its stop, which answers the profile with the epoch time of its start; null where the window has no
- * DevTools session or the profile failed: the slow frames are told without it. The profile's own clock is not the
- * epoch: its start is put between the window's time just before and just after `Profiler.start`.
+ * jsIn) and returns its stop, which answers the profile with the epoch time of its start; null where the profile
+ * failed: the slow frames are told without it. The profile's own clock is not the epoch: its start is put between the
+ * window's times read over the same session right before and right after `Profiler.start` (startProfileAt). Read by
+ * `window.evaluate`, each of those two reads took a trace snapshot too, and the start was known only within ±509 ms.
  */
-async function profileWindow(window: Page): Promise<() => Promise<Omit<ProfileSeen, 'ownCode' | 'source'> | null>> {
-  let cdp: CDPSession | undefined
-  let started = false
+async function profileWindow(cdp: WindowCdp): Promise<() => Promise<Omit<ProfileSeen, 'ownCode' | 'source'> | null>> {
   try {
-    cdp = await window.context().newCDPSession(window)
-    await cdp.send('Profiler.enable')
-    await cdp.send('Profiler.setSamplingInterval', { interval: PROFILE_SAMPLE_US })
-    const before = await epochIn(window)
-    await cdp.send('Profiler.start')
-    started = true
-    const after = await epochIn(window)
-    const session = cdp
-    console.info(`[frames] js profile: sampled every ${PROFILE_SAMPLE_US / 1000} ms, its start known within ±${Math.ceil((after - before) / 2)} ms`)
+    await cdp.session.send('Profiler.enable')
+    await cdp.session.send('Profiler.setSamplingInterval', { interval: PROFILE_SAMPLE_US })
+    const { startAt, withinMs } = await startProfileAt(cdp.send)
+    console.info(`[frames] js profile: sampled every ${PROFILE_SAMPLE_US / 1000} ms, its start known within ±${Math.ceil(withinMs)} ms`)
     let stopped = false
     return async () => {
       if (stopped) return null
       stopped = true
       try {
-        const { profile } = await session.send('Profiler.stop')
-        return { profile, startAt: (before + after) / 2 }
+        const { profile } = await cdp.session.send('Profiler.stop')
+        return { profile, startAt }
       } catch (error) {
         console.info(`[frames] js profile: not recorded (${error instanceof Error ? error.message : String(error)})`)
         return null
-      } finally {
-        await session.detach().catch(() => undefined)
       }
     }
   } catch (error) {
     console.info(`[frames] js profile: not recorded (${error instanceof Error ? error.message : String(error)})`)
-    // A profile that started runs on until stopped: it would sample the rest of the test.
-    if (started) await cdp?.send('Profiler.stop').catch(() => undefined)
-    await cdp?.detach().catch(() => undefined)
+    // A profile that started runs on until stopped: it would sample the rest of the test. Stopping one that did not start only fails.
+    await cdp.session.send('Profiler.stop').catch(() => undefined)
     return () => Promise.resolve(null)
   }
+}
+
+/** A part's trace file in the test's output and the epoch time of the window's TRACE_MARK in it. */
+interface TraceTaken {
+  part: string
+  file: string
+  markAt: number
+}
+
+/**
+ * Starts a Chromium trace of every process of the app (Electron's contentTracing, TRACE_CATEGORIES; frame-budget.ts,
+ * traceIn) and sets the window's TRACE_MARK in it, over the window's DevTools session; returns its stop, which writes the
+ * trace to `file`. Null where the trace did not start, and a stop that fails answers null: the slow frames are told
+ * without it.
+ */
+async function traceApp(app: ElectronApplication, cdp: WindowCdp, part: string, file: string): Promise<(() => Promise<TraceTaken | null>) | null> {
+  try {
+    await app.evaluate(({ contentTracing }, config) => contentTracing.startRecording(config), traceConfig())
+  } catch (error) {
+    console.info(`[frames] trace of part ${part}: not recorded (${error instanceof Error ? error.message : String(error)})`)
+    return null
+  }
+  const markAt = await cdp.inWindow<number>(callIn(markTraceInWindow, TRACE_MARK)).catch(() => Number.NaN)
+  return async () => {
+    try {
+      await app.evaluate(({ contentTracing }, path) => contentTracing.stopRecording(path), file)
+      return Number.isNaN(markAt) ? null : { part, file, markAt }
+    } catch (error) {
+      console.info(`[frames] trace of part ${part}: not written (${error instanceof Error ? error.message : String(error)})`)
+      return null
+    }
+  }
+}
+
+/**
+ * The trace of each part, read from its file; a file that cannot be read or parsed, or one over TRACE_READ_MAX_BYTES
+ * (traceReadRefusal), has no events, so its frames read n/a.
+ */
+async function tracesOf(taken: readonly TraceTaken[]): Promise<TraceSeen[]> {
+  const seen: TraceSeen[] = []
+  for (const { part, file, markAt } of taken) {
+    const refusal = traceReadRefusal(await stat(file).then(({ size }) => size, () => 0))
+    if (refusal !== null) {
+      console.info(`[frames] trace of part ${part}: ${basename(file)} in the test's output, ${refusal}`)
+      seen.push({ part, events: [], markAt })
+      continue
+    }
+    const events = traceEventsOf(await readFile(file, 'utf8').catch(() => ''))
+    console.info(`[frames] trace of part ${part}: ${basename(file)} in the test's output, ${events.length} events read`)
+    seen.push({ part, events, markAt })
+  }
+  return seen
 }
 
 /** The text of a file the window loaded from disk (the built bundle), by its URL; null for any other URL or an unreadable file. */
@@ -263,12 +338,12 @@ async function orchestratorOf(window: Page): Promise<string> {
   return sessionId
 }
 
-/** Releases the script's deltas from main at the pace of a streaming answer; returns the stop. */
-async function releaseDeltas(app: ElectronApplication): Promise<() => Promise<void>> {
+/** Releases the script's deltas waiting for `name` from main at the pace of a streaming answer; returns the stop. */
+async function releaseDeltas(app: ElectronApplication, name: string): Promise<() => Promise<void>> {
   await app.evaluate((_, input) => {
     const main = globalThis as unknown as ReleaseMain
     main.__worfyFramesRelease = setInterval(() => main.worfyFakeRelease?.(input.name), input.every)
-  }, { name: RELEASE, every: RELEASE_EVERY_MS })
+  }, { name, every: RELEASE_EVERY_MS })
   return () =>
     app.evaluate(() => {
       const main = globalThis as unknown as ReleaseMain
@@ -298,6 +373,50 @@ function shippedTicket(user: HeavyUser): { epic: string; num: number } {
   return { epic: ticket.epic, num: ticket.num }
 }
 
+const CLIP_FIXTURE = join(repoRoot, 'test', 'fixtures', 'evidence-clip', 'clip.webm')
+const DAY_MS = 86_400_000
+/** The short scroll after part d: 6 wheel steps down and back, 900 px, within the 1500 px a tile keeps its picture. */
+const SHORT_SCROLL_STEPS = 6
+
+/**
+ * The Results of part d (worfy-polish ticket 225; frame-budget.ts, LIBRARY_RESULTS): a screenshot or a clip on each of
+ * the heavy user's first Tickets but the shipped one — its file in the Epic's `evidence/` folder, its Evidence line at the
+ * end of the Ticket file. A screenshot is a hard link to one of the noise pictures, whose time on disk puts it on a day
+ * of its own before today; the clips take those days in turn. The Workflow Project is no git repository, so worfy reads
+ * the Tickets and the files from the folder, each file with its time on disk. Answers how many files it wrote.
+ */
+function writeLibraryResults(user: HeavyUser, root: string, shipped: { epic: string; num: number }): number {
+  const evidence = libraryEvidence(user.workflow.epicStatus.tickets, shipped)
+  const pictures = join(root, 'library-pictures')
+  mkdirSync(pictures)
+  const now = Date.now()
+  const dayOf = (picture: number): Date => new Date(now - (picture + 1) * DAY_MS)
+  const sources = Array.from({ length: LIBRARY_RESULTS.pictures }, (_, index) => {
+    const file = join(pictures, `picture-${index}.png`)
+    writeFileSync(file, noisePng(LIBRARY_RESULTS.width, libraryPictureHeight(index), index + 1))
+    utimesSync(file, dayOf(index), dayOf(index))
+    return file
+  })
+  const scratch = join(user.workflow.root, '.scratch')
+  for (const each of evidence) {
+    const dir = join(scratch, each.epic, 'evidence')
+    mkdirSync(dir, { recursive: true })
+    const file = join(dir, each.file)
+    if (each.kind === 'screenshot') linkSync(sources[each.picture]!, file)
+    else {
+      copyFileSync(CLIP_FIXTURE, file)
+      utimesSync(file, dayOf(each.picture), dayOf(each.picture))
+    }
+    appendFileSync(join(scratch, each.epic, 'issues', `${String(each.num).padStart(2, '0')}-${each.slug}.md`), librarySection(each))
+  }
+  return evidence.length
+}
+
+/** Library's list, the element that scrolls. */
+const LIBRARY_LIST = '[data-testid="library"] .w-library__body'
+/** More wheel steps than a list of every page of part d takes one way: a list that does not move fails, not hangs. */
+const LIBRARY_MAX_STEPS = 2000
+
 /** Shows `view` of the window by its button in the View group of the toolbar. */
 const showView = (window: Page, view: 'Canvas' | 'Session'): Promise<void> => window.getByRole('group', { name: 'View', exact: true }).getByRole('button', { name: view }).click()
 
@@ -317,8 +436,9 @@ test('renderer frames while a Session streams on the heavy-user fixture: p95, p9
     const launched = await launchApp({ env: { WORFY_DATA_DIR: dataDir } })
     try {
       await canvasReady(launched, { size: WINDOW_SIZE, timeout: ms(30_000) })
+      const cdp = await cdpOf(launched.window)
       for (let run = 1; run <= NOISE_WINDOWS; run++) {
-        const { intervals, durationMs } = await recordFrames(launched.window, () => delay(EMPTY_WINDOW_MS))
+        const { intervals, durationMs } = await recordFrames(cdp, () => delay(EMPTY_WINDOW_MS))
         const stats = frameStats(intervals)
         empty.push(stats)
         emptyIntervals.push(...intervals)
@@ -354,7 +474,8 @@ test('renderer frames while a Session streams on the heavy-user fixture: p95, p9
   const shipped = shippedTicket(user)
   const scripts = join(root, 'agent-scripts')
   mkdirSync(scripts)
-  writeFileSync(join(scripts, `${SCRIPT}.jsonl`), streamingScript(STREAM_DELTAS, RELEASE))
+  // The first message plays the streaming turn, the next one the live turn of part e.
+  writeFileSync(join(scripts, `${SCRIPT}.jsonl`), streamingScript(STREAM_DELTAS, RELEASE) + liveTurnScript(STREAM_DELTAS, LIVE_RELEASE))
 
   const launched = await launchApp({ env: { WORFY_DATA_DIR: user.dataDir, WORFY_CLAUDE_HOME: user.claudeHome, WORFY_AGENT_SCRIPTS: scripts, WORFY_AGENT_SCRIPT: SCRIPT } })
   let writer: Streaming | undefined
@@ -363,6 +484,7 @@ test('renderer frames while a Session streams on the heavy-user fixture: p95, p9
   try {
     const { app, window } = launched
     await canvasReady(launched, { size: WINDOW_SIZE, visible: [window.getByTestId('orchestrator-node')], timeout: ms(60_000) })
+    const cdp = await cdpOf(window)
     await window.locator(`[data-testid="session-node"][data-session-id="${user.session.id}"]`).waitFor({ state: 'visible', timeout: ms(120_000) })
     await window.locator('[data-testid="subagent-node"][data-status="running"]').first().waitFor({ state: 'visible', timeout: ms(120_000) })
     const orchestrator = await orchestratorOf(window)
@@ -388,19 +510,30 @@ test('renderer frames while a Session streams on the heavy-user fixture: p95, p9
     await measured.evaluate(watchSentInMain)
     await app.evaluate(watchCpuInMain, CPU_SAMPLE_MS)
     // Only a retry samples the renderer (profilesAttempt): the first attempt is measured as the empty Canvas was, clean.
-    if (profilesAttempt(test.info().retry)) stopProfile = await profileWindow(window)
+    if (profilesAttempt(test.info().retry)) stopProfile = await profileWindow(cdp)
     else console.info('[frames] js profile: not on the first attempt; a retry records it')
 
     writer = startStreaming(user)
     const parts: { name: string; intervals: number[]; slow: Omit<SlowFrame, 'part'>[]; durationMs: number }[] = []
-    /** One part of the streaming run: the releases go on while `during` runs and stop after it, out of the measure. */
-    const measurePart = async (name: string, during: () => Promise<void>): Promise<void> => {
-      const part = await recordFrames(window, async () => {
-        stopReleases = await releaseDeltas(app)
-        await during()
-      })
-      await stopReleases?.()
-      stopReleases = undefined
+    // On a retry each part also records a Chromium trace (frame-budget.ts, traceIn), kept in the test's output.
+    const tracing = profilesAttempt(test.info().retry)
+    const traces: TraceTaken[] = []
+    /** One part of the streaming run: the releases of `release` go on while `during` runs and stop after it, out of the measure. */
+    const measurePart = async (name: string, during: () => Promise<void>, release = RELEASE): Promise<void> => {
+      // Only a retry traces too, with the same gate as the profile: the first attempt keeps the timing it is judged by.
+      const stopTrace = tracing ? await traceApp(app, cdp, name, test.info().outputPath(`trace-${name}.json`)) : null
+      let part: Awaited<ReturnType<typeof recordFrames>>
+      try {
+        part = await recordFrames(cdp, async () => {
+          stopReleases = await releaseDeltas(app, release)
+          await during()
+        })
+        await stopReleases?.()
+        stopReleases = undefined
+      } finally {
+        const trace = await stopTrace?.()
+        if (trace) traces.push(trace)
+      }
       parts.push({ name, ...part })
       console.info(frameLine(`${FRAMES_SCENARIO} ${name}`, frameStats(part.intervals), part.durationMs))
       await window.screenshot({ path: test.info().outputPath(`frames-${name}.png`) })
@@ -439,17 +572,201 @@ test('renderer frames while a Session streams on the heavy-user fixture: p95, p9
     await expect(card.getByTestId('ticket-agent-line')).toBeVisible({ timeout: ms(30_000) })
     console.info(`[frames] on screen at the shipped Ticket: ${await window.getByTestId('ticket-node').count()} Ticket cards, ${await window.getByTestId('session-node-line').count()} Session Node lines`)
     await measurePart('ticket', async () => {
-      await window.waitForFunction(() => (globalThis as unknown as StreamPage).__worfyStream?.done === true, undefined, { polling: 100, timeout: ms(120_000) })
+      await waitInWindow(cdp.inWindow, 'globalThis.__worfyStream?.done === true', { pollMs: 100, timeoutMs: ms(120_000) })
     })
-    const intervals = parts.flatMap((part) => part.intervals)
-    const durationMs = parts.reduce((sum, part) => sum + part.durationMs, 0)
+
+    // d. Library (worfy-polish ticket 225): over 300 Results with large screenshots and clips, every page shown, scrolled
+    // to the end and back.
+    const libraryFiles = writeLibraryResults(user, root, shipped)
+    await window.keyboard.press('ControlOrMeta+k')
+    await window.getByTestId('palette-input').fill('Library')
+    await window.locator('[data-testid="palette-option"][data-command="library"]').click()
+    const library = window.getByTestId('library')
+    await expect(library).toBeVisible()
+    // The Evidence written is read by the watch of the Tickets: Library gets it as a change of the list. Every page is
+    // shown, so the list holds every Result.
+    const tiles = library.getByTestId('library-tile')
+    await expect
+      .poll(
+        async () => {
+          const older = library.getByRole('button', { name: 'Show older' })
+          if ((await older.count()) > 0) await older.click()
+          return (await tiles.count()) >= libraryFiles && (await older.count()) === 0
+        },
+        { timeout: ms(60_000), message: `Library shows the ${libraryFiles} Results written, every page` },
+      )
+      .toBe(true)
+    // A click on «Show older» scrolled the list to it, near the end: the measure starts at the top, so the wheel goes
+    // over the whole list both ways (a CI run of round 3 went 21 steps down and 117 up).
+    await cdp.inWindow(`document.querySelector(${JSON.stringify(LIBRARY_LIST)}).scrollTop = 0`)
+    await waitInWindow(cdp.inWindow, `document.querySelector(${JSON.stringify(LIBRARY_LIST)}).scrollTop === 0`, { pollMs: 100, timeoutMs: ms(10_000) })
+    console.info(`[frames] library: ${await tiles.count()} tiles, ${await library.locator('img').count()} pictures and ${await library.locator('video').count()} clips in the DOM at the top`)
+    // Inside the measure only commands of the window's DevTools session: no Playwright page action, whose trace snapshot
+    // of the whole list would land in the measured frames (frame-budget.ts, wheelToEnds).
+    let wheeled = { down: 0, up: 0 }
+    // What the part allocates (worfy-polish ticket 229; frame-budget.ts, heapLine): the memory of each process before and
+    // after it, read in main, with the swap and the memory pressure of the machine (pressureOnMac), and on a retry the
+    // window's heap allocations sampled over its DevTools session. None is a check, nor a Playwright page action inside
+    // the measure.
+    console.info(memoryLine('before library', await app.evaluate(memoryInMain), pressureOnMac()))
+    const sampling = profilesAttempt(test.info().retry)
+      ? await cdp.session
+          .send('HeapProfiler.enable')
+          .then(() => cdp.session.send('HeapProfiler.startSampling'))
+          .then(
+            () => true,
+            (error: unknown) => {
+              console.info(`[frames] library heap: not sampled (${error instanceof Error ? error.message : String(error)})`)
+              return false
+            },
+          )
+      : false
+    // How many pictures and clips mount as Library opens (worfy-polish ticket 230; frame-budget.ts, mountLine): counted
+    // in the window, through its DevTools session, from just before the measure. Not a check.
+    await cdp.inWindow<void>(callIn(startMountsInWindow, LIBRARY_LIST))
+    await measurePart('library', async () => {
+      wheeled = await wheelToEnds(cdp.send, LIBRARY_LIST, { stepPx: WHEEL_STEP_PX, everyMs: WHEEL_EVERY_MS, maxSteps: LIBRARY_MAX_STEPS })
+    })
+    console.info(mountLine('library', await cdp.inWindow<MountsTaken>(callIn(stopMountsInWindow))))
+    if (sampling) {
+      const heap = await cdp.session.send('HeapProfiler.stopSampling').then(
+        ({ profile }) => profile.head as unknown as HeapNode,
+        (error: unknown) => {
+          console.info(`[frames] library heap: not read (${error instanceof Error ? error.message : String(error)})`)
+          return null
+        },
+      )
+      if (heap !== null) {
+        writeFileSync(test.info().outputPath('renderer-library.heapprofile'), JSON.stringify({ head: heap }))
+        console.info(heapLine('library', heap))
+      }
+    }
+    console.info(memoryLine('after library', await app.evaluate(memoryInMain), pressureOnMac()))
+    console.info(`[frames] library: wheeled ${wheeled.down} steps down and ${wheeled.up} up, ${WHEEL_STEP_PX} px every ${WHEEL_EVERY_MS} ms`)
+    console.info(`[frames] library: ${await library.locator('img').count()} pictures and ${await library.locator('video').count()} clips in the DOM after the scroll`)
+    // A short scroll back keeps the pictures near the view (KEEP_MARGIN of Library.tsx, against the list that scrolls):
+    // the first tile's picture is the same element after the list went a few steps down and back; the tiles far from
+    // the view hold none.
+    const mounted = library.locator('[data-testid="result-picture"], [data-testid="result-clip"], [data-testid="result-drawn"], [data-testid="result-elsewhere"]')
+    const first = tiles.first().locator('[data-testid^="result-"]').first()
+    await expect(first).toBeVisible({ timeout: ms(10_000) })
+    await first.evaluate((element) => element.setAttribute('data-frames-kept', ''))
+    const before = await mounted.count()
+    for (const deltaY of [WHEEL_STEP_PX, -WHEEL_STEP_PX]) await wheelBy(cdp.send, LIBRARY_LIST, { steps: SHORT_SCROLL_STEPS, deltaY, everyMs: WHEEL_EVERY_MS })
+    await waitInWindow(cdp.inWindow, `document.querySelector(${JSON.stringify(LIBRARY_LIST)}).scrollTop === 0`, { pollMs: 100, timeoutMs: ms(10_000) })
+    const after = await mounted.count()
+    console.info(`[frames] library: ${before} pictures mounted before a short scroll of ${SHORT_SCROLL_STEPS * WHEEL_STEP_PX} px and back, ${after} after, ${await library.locator('img').count()} <img>; ${await tiles.count()} tiles`)
+    expect(await library.locator('[data-frames-kept]').count(), 'the first tile keeps its picture over a short scroll back').toBe(1)
+    expect(after, 'pictures mounted after a short scroll back').toBeGreaterThanOrEqual(before)
+    expect(after, 'the tiles far from the view hold no picture').toBeLessThan(await tiles.count())
+
+    // worfy-agent-turn ticket 11. The Orchestrator's first turn has ended: its deltas are counted now, the stream's watch
+    // starts over for its next turn.
+    const deltas = await window.evaluate(() => {
+      const stream = (globalThis as unknown as StreamPage).__worfyStream!
+      const counted = stream.deltas
+      stream.deltas = 0
+      stream.done = false
+      return counted
+    })
+    // A second Session of the Workflow Project, running: one turn of 5638 calls that ended a minute ago.
+    const big = writeBigTurn(user.claudeHome, { sessionId: BIG_SESSION, projectRoot: user.workflow.root, end: Date.now() - 60_000 })
+    const bigClaude = spawn('sleep', ['600'], { stdio: 'ignore' })
+    processes.push(bigClaude)
+    writeFileSync(
+      join(user.claudeHome, 'sessions', `${bigClaude.pid}.json`),
+      JSON.stringify({ pid: bigClaude.pid, sessionId: BIG_SESSION, cwd: user.workflow.root, kind: 'interactive', entrypoint: 'cli', status: 'busy', version: '2.1.332', name: 'big turn' }),
+    )
+    console.info(`[frames] big turn: ${big.calls} calls, ${big.ownCalls} of the Session, ${big.agentIds.length} Subagents, ${(big.subagentBytes / 1024 / 1024).toFixed(1)} MB of Subagent files`)
+
+    // e. The Orchestrator's next turn in its Session view's Sequence, live: five background Subagents at work. Library
+    // is a modal dialog over the window (Library.tsx): while it is open the View buttons behind it are out of reach, so
+    // it is closed first, by its own Close, as a person leaves it.
+    await library.locator('.w-library__head').getByRole('button', { name: 'Close', exact: true }).click()
+    await expect(library).toHaveCount(0)
+    await showView(window, 'Session')
+    const liveView = window.locator('.w-shell__view[data-view="session"]').getByTestId('session-view')
+    await expect(liveView).toBeVisible()
+    await liveView.getByTestId('session-mode').getByRole('button', { name: 'Sequence' }).click()
+    const liveSequence = liveView.getByTestId('sequence-view')
+    await expect(liveSequence).toBeVisible()
+    await invokeIn(window, 'agent.send', { sessionId: orchestrator, text: 'stream the live turn' }).then((sent) => expect(sent.ok, `the second message: ${sent.error ?? ''}`).toBe(true))
+    await expect(liveSequence.locator('[data-testid="sequence-lane"][data-lane^="sub:"]')).toHaveCount(FRAMES_LIVE_SUBAGENTS.length, { timeout: ms(30_000) })
+    await expect.poll(() => liveSequence.getByTestId('sequence-status-row').count(), { timeout: ms(30_000), message: 'a status line for each Subagent at work' }).toBeGreaterThanOrEqual(FRAMES_LIVE_SUBAGENTS.length)
+    const liveRows = liveSequence.locator('[data-testid^="sequence-row-"]')
+    const rowsBefore = await liveRows.count()
+    await measurePart('live-turn', () => delay(PART_MS), LIVE_RELEASE)
+    // The live turn grew while it was measured: its Subagents' steps came as rows.
+    expect(await liveRows.count(), 'the rows of the live turn').toBeGreaterThan(rowsBefore)
+
+    // f. The Day of Work track, live, while the Sessions run, until the Orchestrator's live turn ends.
+    await viewButton(window, 'history').click()
+    await window.getByRole('button', { name: 'Work track' }).click()
+    await window.locator('[role="group"][aria-label="Period"]').getByRole('button', { name: 'Day' }).click()
+    await expect(window.getByTestId('work-track-now')).toBeVisible({ timeout: ms(30_000) })
+    // A Session's lane comes of its transcript's turns, or of a wait or an error in worfy's journal of its states
+    // (src/shared/work-track/lanes.ts, lanesBySession). The Orchestrator on the fake agent writes no transcript and here
+    // neither waits nor fails, so it has no lane; the heavy Session's work is of the fixture's day, not today. Today's
+    // Session lane is the big turn's, which ended a minute ago: its lane id is the Session's id, whatever it is named.
+    await expect(window.locator(`[data-testid="work-track-lane"][data-lane-id="session:${BIG_SESSION}"]`)).toBeVisible({ timeout: ms(30_000) })
+    console.info(`[frames] work track: ${await window.getByTestId('work-track-lane').count()} lanes, ${await window.getByTestId('work-track-span').count()} spans on today's Day`)
+    await measurePart(
+      'work-track',
+      async () => {
+        await waitInWindow(cdp.inWindow, 'globalThis.__worfyStream?.done === true', { pollMs: 100, timeoutMs: ms(120_000) })
+      },
+      LIVE_RELEASE,
+    )
+    const liveDeltas = await window.evaluate(() => (globalThis as unknown as StreamPage).__worfyStream?.deltas ?? 0)
+
+    // g. The big Session's view: its Sequence opened inside the measure — the worker reads the turn, the window draws
+    // its 5638 calls — then wheeled to the end and back.
+    await showView(window, 'Canvas')
+    await window.keyboard.press('ControlOrMeta+k')
+    await window.getByTestId('palette-input').fill(BIG_SESSION)
+    await window.locator(`[data-testid="palette-option"][data-command="node:session:${BIG_SESSION}"]`).click()
+    const bigNode = window.locator(`[data-testid="session-node"][data-session-id="${BIG_SESSION}"]`)
+    await expect(bigNode).toBeVisible({ timeout: ms(30_000) })
+    await bigNode.getByTestId('session-node-title').dblclick()
+    const bigView = window.locator('.w-shell__view[data-view="session"]').getByTestId('session-view')
+    await expect(bigView).toHaveAttribute('data-session-id', BIG_SESSION)
+    await expect(bigView.getByTestId('session-mode')).toBeVisible({ timeout: ms(30_000) })
+    let bigWheeled = { down: 0, up: 0 }
+    const openSequence = `document.querySelector('.w-shell__view[data-view="session"] [data-testid="session-mode-sequence"]').click()`
+    const firstRow = `document.querySelector(${JSON.stringify(`${SEQUENCE_SCROLL} [data-testid^="sequence-row-"]`)}) !== null`
+    await measurePart(
+      'sequence',
+      async () => {
+        await cdp.inWindow(openSequence)
+        await waitInWindow(cdp.inWindow, firstRow, { pollMs: 50, timeoutMs: ms(60_000) })
+        bigWheeled = await wheelToEnds(cdp.send, SEQUENCE_SCROLL, { stepPx: SEQUENCE_WHEEL_STEP_PX, everyMs: WHEEL_EVERY_MS, maxSteps: SEQUENCE_MAX_STEPS })
+      },
+      LIVE_RELEASE,
+    )
+    console.info(`[frames] sequence: wheeled ${bigWheeled.down} steps down and ${bigWheeled.up} up, ${SEQUENCE_WHEEL_STEP_PX} px every ${WHEEL_EVERY_MS} ms`)
+    // The whole turn is in the view: its 60 Subagents' lanes, a row for each of its calls, and its last call at the end.
+    const bigSequence = bigView.getByTestId('sequence-view')
+    await expect(bigSequence.getByTestId('sequence-picker-label')).toHaveText(/^Prompt 1 of 1 · \d+ turns$/u)
+    await expect(bigSequence.locator('[data-testid="sequence-lane"][data-lane^="sub:"]')).toHaveCount(BIG_TURN.subagents)
+    expect(await cdp.inWindow<number>(`document.querySelector(${JSON.stringify(SEQUENCE_SCROLL)}).scrollHeight`), 'the height of the turn').toBeGreaterThan(BIG_TURN.calls * 20)
+    await cdp.inWindow(`(() => { const list = document.querySelector(${JSON.stringify(SEQUENCE_SCROLL)}); list.scrollTop = list.scrollHeight })()`)
+    await expect(bigSequence.getByTestId(`sequence-row-${big.lastCallId}`)).toBeAttached({ timeout: ms(10_000) })
+
+    // The budget judges every part but the report-only ones (REPORT_ONLY_PARTS: `library`, by the owner's decision of
+    // 2026-12-06, variant a; `ticket`, by the owner's decision of 2026-12-08: single no-script stalls of the CI Mac runner,
+    // worfy-polish ticket 214), both coming back to the judge with worfy-polish ticket 230; `live-turn`, `work-track` and
+    // `sequence`, by the owner's decision of 2026-12-12 (worfy-polish ticket 236). Their lines above still print.
+    const judged = checkedParts(parts)
+    for (const part of parts.filter((each) => !judged.includes(each))) console.info(reportOnlyLine(part.name))
+    const intervals = judged.flatMap((part) => part.intervals)
+    const durationMs = judged.reduce((sum, part) => sum + part.durationMs, 0)
     const written = await writer.stop()
     writer = undefined
 
-    const deltas = await window.evaluate(() => (globalThis as unknown as StreamPage).__worfyStream?.deltas ?? 0)
-    console.info(`[frames] streamed ${deltas} deltas of the Orchestrator; the fixture's writer appended ${written.records} records`)
+    console.info(`[frames] streamed ${deltas} deltas of the Orchestrator's first turn and ${liveDeltas} of its live turn; the fixture's writer appended ${written.records} records`)
     // The text deltas of a turn may reach the renderer merged; at least one in ten must have come on its own.
     expect(deltas, 'text deltas the renderer received while it streamed').toBeGreaterThanOrEqual(STREAM_DELTAS / 10)
+    expect(liveDeltas, 'text deltas of the live turn the renderer received').toBeGreaterThanOrEqual(STREAM_DELTAS / 10)
 
     const stats = frameStats(intervals)
     console.info(frameLine(FRAMES_SCENARIO, stats, durationMs))
@@ -458,11 +775,18 @@ test('renderer frames while a Session streams on the heavy-user fixture: p95, p9
     const sent = await measured.evaluate(sentInMain)
     const { samples: cpu, gpu } = await app.evaluate(cpuInMain)
     const profiled = stopProfile === undefined ? null : await stopProfile()
+    // The whole profile goes with the test's output (CI keeps it with a failed run): the lines name five functions of
+    // a slow frame, DevTools (Performance, Load profile) opens all of it. Epoch of its start: the line below.
+    if (profiled !== null) {
+      writeFileSync(test.info().outputPath('renderer.cpuprofile'), JSON.stringify(profiled.profile))
+      console.info(`[frames] js profile: renderer.cpuprofile in the test's output, started at ${new Date(profiled.startAt).toISOString()}`)
+    }
     console.info(gpuStatusLine(gpu))
     const seen = { events: [...events, ...sent], longFrames, cpu, ...(profiled === null ? {} : { js: { ...profiled, ownCode: rendererCode, source: sourceReader(readLoaded) } }) }
     await delay(WATCHDOG_TICK_MS + 100)
     const slow = parts.flatMap((part) => part.slow.map((frame) => ({ part: part.name, ...frame })))
-    for (const line of slowFrameLines(slow, { ...seen, mainBlocks: await mainBlocks(user.dataDir) })) console.info(line)
+    const traced = tracing ? { traces: await tracesOf(traces) } : {}
+    for (const line of slowFrameLines(slow, { ...seen, ...traced, mainBlocks: await mainBlocks(user.dataDir) })) console.info(line)
     const known = (await readKnown(FRAMES_KNOWN_DIR)).get(FRAMES_SCENARIO) ?? null
     const verdict = judgeFrames(FRAMES_SCENARIO, stats, known, { checkFrame: noise.checkFrame, onTimeMs: onTime, speedMs })
     for (const note of verdict.notes) console.info(`[frames] ${note}`)

@@ -2,22 +2,35 @@
 // Harness home is, where it is copied from, and the refresh at each start. Kept apart from
 // src/main/ipc/first-run.ts, whose top level reads worfy's data folder: src/main/index.ts imports this
 // module before it sets the build kind (setBuildKind), so this one computes nothing when it is imported.
+import { existsSync } from 'node:fs'
 import { join } from 'node:path'
 import { app } from 'electron'
+import type { VendorAccount } from '../../shared/vendors/account'
 import { claudeHome, harnessHome } from '../storage/paths'
+import { vendorAccountStore } from '../vendors/accounts-store'
 import { bridgeFile, refreshBridge } from './status-line'
+
+/**
+ * The settings.json of each Claude Code account other than the first whose folder exists, with its id (worfy-accounts
+ * ticket 07): "Set up…" points the statusLine of each at the bridge naming its account. A folder not there yet is left
+ * alone — worfy makes no folder of a Vendor's.
+ */
+export function accountSettingsFiles(accounts: readonly Pick<VendorAccount, 'id' | 'vendor' | 'folder'>[], exists: (path: string) => boolean = existsSync): { settingsFile: string; account: string }[] {
+  return accounts.flatMap((account) => (account.vendor === 'claude' && account.folder !== null && exists(account.folder) ? [{ settingsFile: join(account.folder, 'settings.json'), account: account.id }] : []))
+}
 
 /**
  * The Limits bridge (worfy-windows ticket 13) in the Harness home, where "Set up…" and the move form copy
  * it from the app's Resources; a dev build has none of its own. The "Limits from terminal" row, its
  * action and the refresh at start read these.
  */
-export function limitsBridgeDeps(): { settingsFile: string; bridge: string | null; source: string | null; platform: NodeJS.Platform } {
+export function limitsBridgeDeps(): { settingsFile: string; bridge: string | null; source: string | null; platform: NodeJS.Platform; accounts: { settingsFile: string; account: string }[] } {
   return {
     settingsFile: join(claudeHome(), 'settings.json'),
     bridge: app.isPackaged ? bridgeFile(process.platform, harnessHome()) : null,
     source: app.isPackaged ? process.resourcesPath : null,
     platform: process.platform,
+    accounts: accountSettingsFiles(vendorAccountStore().list()),
   }
 }
 

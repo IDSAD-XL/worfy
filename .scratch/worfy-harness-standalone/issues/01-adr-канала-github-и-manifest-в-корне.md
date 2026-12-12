@@ -1,10 +1,8 @@
 # 01 — ADR о канале GitHub; manifest marketplace в корне репозитория, без версии в источнике
 
 Type: task
-Status: blocked 2026-12-05T14:49Z
-Blocked reason: item 3 (install step in the job) waits the job of ticket 02 (PR #2673)
-Waits: agent
-PR: #2671
+Status: done 2026-12-07T10:20Z
+PR: #2701
 Branch: worfy-harness-standalone/01
 Blocked by: —
 Source: [spec.md](../spec.md), «Ticket-ы», строка 01; «Решения по реализации» («Канал установки», «Версии в источнике
@@ -57,12 +55,21 @@ Source: [spec.md](../spec.md), «Ticket-ы», строка 01; «Решения 
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/harness-github-marketplace.test.ts` exit 0 · mac - · 0f9a72e4c1e3981db9c69b1daac48063dfe63efc
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/harness-github-marketplace.test.ts` exit 0 · mac - · d6277210c5ed48bf3f2ae5027c01cecc51be8f9d
   - evidence: review pass · PR #2671 · - - · 87cf3b23508a59cfe70d0c286fbb60354bd76808
+  - evidence: review pass · PR #2701 · - - · 52e2af2c2f74ef98c33dcb74ea0e928be6429d27
 - [ ] Новый ADR влит; ADR-0040 ссылается на него.
   - evidence: review pass · PR #2671 · - - · 87cf3b23508a59cfe70d0c286fbb60354bd76808
+  - evidence: review pass · PR #2701 · - - · 52e2af2c2f74ef98c33dcb74ea0e928be6429d27
 - [ ] Шаг установки через manifest в корне есть в CI job «Harness без приложения» и зелёный на Linux, macOS и Windows.
   - evidence: review pass · PR #2671 · - - · 87cf3b23508a59cfe70d0c286fbb60354bd76808
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/ci-workflow.test.ts test/contract/harness-standalone.test.ts test/contract/harness-github-marketplace.test.ts test/contract/harness-install.test.ts` exit 0 · mac - · 71a5f3ecb75a60dd89ef256b9970b6d68ee074bb
+  - evidence: test-run pass · `CLAUDE=<SDK claude binary> HTTPS_PROXY=http://127.0.0.1:9 bash harness/bin/tests/fixtures/standalone-project/check.sh . <work folder>` exit 0 · mac - · 71a5f3ecb75a60dd89ef256b9970b6d68ee074bb
+  - evidence: review pass · PR #2701 · - - · 52e2af2c2f74ef98c33dcb74ea0e928be6429d27
+  - evidence: ci-check pass · https://github.com/IDSAD-XL/worfy/actions/runs/47682214066/job/146185727798 · ci - · 52e2af2c2f74ef98c33dcb74ea0e928be6429d27
+  - evidence: ci-check pass · https://github.com/IDSAD-XL/worfy/actions/runs/47682214066/job/146185727764 · ci - · 52e2af2c2f74ef98c33dcb74ea0e928be6429d27
+  - evidence: ci-check pass · https://github.com/IDSAD-XL/worfy/actions/runs/47682214066/job/146185727757 · ci - · 52e2af2c2f74ef98c33dcb74ea0e928be6429d27
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0; `ci-ok` зелёный на head PR.
   - evidence: ci-check pass · https://github.com/IDSAD-XL/worfy/actions/runs/47509399629/job/145644969688 · ci - · 87cf3b23508a59cfe70d0c286fbb60354bd76808
+  - evidence: ci-check pass · https://github.com/IDSAD-XL/worfy/actions/runs/47682214066/job/146193147548 · ci - · 52e2af2c2f74ef98c33dcb74ea0e928be6429d27
 
 ## Итог
 
@@ -102,7 +109,27 @@ SHA commit-а (12 знаков). Решение и команды обновле
   отказе не мешает.
 - **Бинарю не нужен `git` в PATH**: test прошёл и с пустым `PATH` (временная правка, снята) — значит, на Windows, где
   test даёт только `System32`, версия-SHA тоже считается.
-- **Шаг CI job-а (пункт 4 «Что строить») не сделан**: job «Harness без приложения» заводит Ticket 02, он не влит
-  (`Status: open`, ветки нет). По тексту Ticket-а шаг добавляется после merge Ticket-а 02, rebase на `main`;
-  `.github/workflows/ci.yml` в этом PR не меняется. Пункт 3 «Готово, когда» открыт до того.
-- Пункт 2 «Готово, когда» («ADR влит») станет верным с merge этого PR.
+- Пункт 2 «Готово, когда» («ADR влит») стал верным с merge PR #2671.
+
+### Пункт 3 — шаг установки через manifest в корне (второй PR, после merge Ticket-а 02, PR #2673)
+
+- Job `harness-standalone` в `.github/workflows/ci.yml` теперь передаёт `check.sh` корень репозитория (`.`), а не
+  `harness`: `claude plugin marketplace add .` читает manifest в корне `.claude-plugin/marketplace.json`, plugin
+  берётся из `./harness`. Второй установки нет.
+- **Почему корень вместо второй установки.** Это одна строка; `check.sh` не меняется — он ставит из любой папки с
+  `.claude-plugin/marketplace.json` по имени `worfy-harness`, а оба manifest-а носят это имя. Вторая установка из
+  корня в тот же job потребовала бы второй свежей рабочей папки (`check.sh` отказывает в непустой) и второго прогона
+  gate fast и epic-status — job стал бы вдвое дольше на трёх ОС ради пути, который уже проверен иначе. Установку из
+  локального marketplace приложения (`harness/`, ADR-0040) настоящим Claude Code проверяет
+  `test/contract/harness-install.test.ts` в обычном `pnpm test` на трёх ОС; `check.sh` с `harness` —
+  `test/contract/harness-standalone.test.ts` (stand-in `claude`).
+- `test/contract/ci-workflow.test.ts` закрепляет новую строку шага: красный до правки `ci.yml` (1 test красный, 322
+  зелёных), зелёный после.
+- Локально на Mac, бинарь Claude Code из пакета SDK, сеть закрыта proxy на закрытый порт, `HOME` и
+  `CLAUDE_CONFIG_DIR` во временной рабочей папке: `check.sh .` и `check.sh harness` — оба exit 0, `[gate] green
+  (fast)` и строка `demo 0/1`. После установки из корня `known_marketplaces.json` держит источник `directory` с путём
+  корня, копия plugin-а — в `plugins/cache/` внутри папки Claude Code.
+- Зелёный job на Linux, macOS и Windows — CI на head этого PR; правка `ci.yml` ждёт отметки владельца «Allow
+  verification change».
+- Вне пункта: `scripts/ci-scope.mjs` (`isStandalonePath`) не запускает job на PR, который меняет только
+  `.claude-plugin/marketplace.json` в корне; на push в `main` job идёт всегда.

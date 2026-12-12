@@ -4,6 +4,9 @@ import { sideQuestionIn } from '../../shared/agent/side-question'
 import { chatCommandToast } from '../../shared/autopilot/chat-command'
 import { ORCHESTRATOR_KIND, readOrchestratorData } from '../../shared/ipc/orchestrator'
 import { isVendorId, UNNAMED_VENDOR, vendorLabel } from '../../shared/vendors/vendor'
+import { turnBack, useSessionMode } from '../agent-turn/session-mode'
+import { SequenceView } from '../agent-turn/SequenceView'
+import { ViewSwitch } from '../agent-turn/ViewSwitch'
 import { limitsWords, refreshLimits, useSessionLimits } from '../canvas/badges/limits-share'
 import { useOrchestratorView } from '../canvas/nodes/orchestrator-view'
 import { useLayout } from '../canvas/useLayout'
@@ -25,7 +28,7 @@ import { dropRefusal, useChatDrop } from './chat-drop'
 import { draftKey, readDraft } from './drafts'
 import { MessageInput, type MessageInputHandle, type OutgoingMessage } from './MessageInput'
 import { MoveToBackgroundContext, useMoveToBackground } from './move-to-background'
-import { useOpenedSession } from './navigation'
+import { useOpenedSession, type OpenedTurn } from './navigation'
 import { useWaitingRequests } from './open-requests'
 import { AcceptedAdvice, ProductSessionPanel, ProductTopicName } from './ProductSessionPanel'
 import { chatQueue } from './product-session'
@@ -61,6 +64,9 @@ import './session.css'
 // Session has «← Orchestrator» in its header. When main refuses to start the Orchestrator, «Starting the
 // Orchestrator…» gives way to the reason and Retry; in a window on a Linked machine its Projects' unreachability is
 // said over the view, as over the Canvas (worfy-project-panel ticket 11).
+//
+// The header's switch `Transcript | Sequence` (worfy-agent-turn ticket 05, agent-turn/) shows one turn of the Session
+// as a sequence diagram in place of the transcript, read from the Session's files; «Hide tools» is hidden meanwhile.
 //
 // A Session that already has a transcript file — resumed on its Node, or the Orchestrator's saved
 // Session after a restart of worfy — shows the turns the file holds first, read as the read-only
@@ -174,6 +180,8 @@ interface SessionPanelProps {
   blocks: readonly RailBlock[]
   /** The sections of the Project panel's tab Work; its own (ProjectPanel.tsx, work-sections.ts) by default. */
   workSections?: readonly WorkSection[] | undefined
+  /** Opened on a turn (worfy-agent-turn ticket 08): its Sequence view on it, with «Back» where it was opened from. */
+  turn?: OpenedTurn | undefined
 }
 
 function Interrupt({ onClick, disabled, testId }: { onClick: () => void; disabled: boolean; testId: string }) {
@@ -212,13 +220,14 @@ function SessionShare({ projectId, sessionId, vendor, cost }: { projectId: strin
       <span className="w-mono w-session__cost" data-testid="session-cost" data-share={words?.share ? 'true' : undefined}>
         {words?.amount ?? '—'}
       </span>
-      <span className="w-session__fact-label">this session</span>
+      {/* Its words only in a header with room to spare (session.css): the tooltip names the share in full. */}
+      <span className="w-session__fact-label w-session__fact-label--share-tail">this session</span>
     </span>
   )
 }
 
 /** One Session in full; exported for tests, which pass their own rail blocks. */
-export function SessionPanel({ projectId, projectName, nodeId, blocks, workSections }: SessionPanelProps) {
+export function SessionPanel({ projectId, projectName, nodeId, blocks, workSections, turn }: SessionPanelProps) {
   // The Orchestrator's view, or that of a Session worfy runs on a Session Node (ticket 18).
   const orchestrator = useOrchestratorView(nodeId)
   const nodeSession = useSessionNodeView(projectId, nodeId)
@@ -332,6 +341,13 @@ export function SessionPanel({ projectId, projectName, nodeId, blocks, workSecti
     refusal: readOnly,
     prompts,
   })
+  // Transcript | Sequence (worfy-agent-turn ticket 05): a Product Session's chat has no switch. Its «Show in
+  // Transcript» and the quote comments both bring a row of the Transcript into view. Opened on a turn (Run history,
+  // Work track: ticket 08), it shows that turn in Sequence.
+  const modes = useSessionMode(quotes, product ? undefined : turn)
+  const sequence = !product && modes.mode === 'sequence'
+  // The files its turns are read from: none before the Vendor named the Session (a `pending-…` id).
+  const turnFiles = root === undefined || claudeSessionId === null || claudeSessionId.startsWith('pending-') ? null : { projectRoot: root, sessionId: claudeSessionId, codex: vendor === 'codex' }
 
   // The transcript shows the message when main gives it to Claude Code (a `prompt` event): at
   // once, or after the running turn when it waits in the queue. The comments of the round go in it,
@@ -392,10 +408,25 @@ export function SessionPanel({ projectId, projectName, nodeId, blocks, workSecti
           </span>
         </div>
       ) : null}
-      <SessionFind find={find} />
+      {sequence ? null : <SessionFind find={find} />}
+      {/* The Sequence view of a turn in place of the Transcript (worfy-agent-turn ticket 05): the turn is read from the
+          Session's files; the Transcript stays mounted, unseen, so it is where the reader left it. */}
+      {sequence ? (
+        <SequenceView
+          events={events}
+          earlier={earlier}
+          session={turnFiles}
+          awaitsFile={turnFiles === null}
+          onShowInTranscript={modes.showInTranscript}
+          aim={modes.aim}
+          onAimed={modes.aimed}
+          back={turnBack(projectId, turn)}
+        />
+      ) : null}
       {/* Another Session gets a fresh log: no row stays opened from the one shown before (rows are keyed by position). */}
       <SentQuotesContext.Provider value={quotes.sentQuotes}>
       <SnippetRuns projectId={projectId} sessionId={claudeSessionId}>
+      <div className="w-session__transcript-slot" hidden={sequence}>
       <Transcript
         key={claudeSessionId ?? `node:${nodeId}`}
         events={events}
@@ -410,12 +441,14 @@ export function SessionPanel({ projectId, projectName, nodeId, blocks, workSecti
         working={state === 'busy'}
         queued={product ? chatQueue(queue, state) : null}
         narration={product ? (log.narration ?? null) : null}
-        jump={quotes.jump}
-        onJump={quotes.onJump}
+        jump={modes.jump}
+        onJump={modes.onJump}
         onFork={readOnly === null && !product && (vendor ?? UNNAMED_VENDOR) === UNNAMED_VENDOR ? fork : undefined}
         attachmentLines={(view?.vendor ?? savedVendor ?? UNNAMED_VENDOR) !== UNNAMED_VENDOR}
         masking={masking}
+        epicLinks={orchestratorNode || orchestrator !== undefined}
       />
+      </div>
       </SnippetRuns>
       </SentQuotesContext.Provider>
       {quotes.overlay}
@@ -517,7 +550,9 @@ export function SessionPanel({ projectId, projectName, nodeId, blocks, workSecti
         {/* The share of the advisor's advice the Product owner accepted (worfy-product-session ticket 14). */}
         {product ? <AcceptedAdvice projectId={projectId} /> : null}
         <span className="w-session__spacer" />
-        {product ? null : <HideToolsButton hidden={hideTools} onChange={setHideTools} />}
+        {/* Transcript | Sequence; «Hide tools» only over the Transcript (worfy-agent-turn ticket 05). */}
+        {product ? null : <ViewSwitch mode={modes.mode} onChange={modes.setMode} />}
+        {product || sequence ? null : <HideToolsButton hidden={hideTools} onChange={setHideTools} />}
         <Interrupt testId="session-interrupt" disabled={!busy} onClick={interrupt} />
       </header>
       {product ? (
@@ -564,7 +599,7 @@ function ProjectSessionView({ projectId, projectName }: { projectId: string; pro
 
   if (opened?.external) {
     const { sessionId, agentId } = opened.external
-    return <ExternalSessionPanel key={`${opened.nodeId}/${agentId ?? ''}`} projectId={projectId} nodeId={opened.nodeId} sessionId={sessionId} agentId={agentId} blocks={railBlocks} />
+    return <ExternalSessionPanel key={`${opened.nodeId}/${agentId ?? ''}`} projectId={projectId} nodeId={opened.nodeId} sessionId={sessionId} agentId={agentId} blocks={railBlocks} turn={opened.turn} />
   }
   if (nodeId === null && readOnly !== null) return <ReadOnlyOrchestrator projectId={projectId} projectName={projectName} hint={readOnly} />
   if (nodeId === null && orchestrator.refused !== null) return <OrchestratorRefused reason={orchestrator.refused} onRetry={orchestrator.retry} />
@@ -575,5 +610,5 @@ function ProjectSessionView({ projectId, projectName }: { projectId: string; pro
       </div>
     )
   }
-  return <SessionPanel projectId={projectId} projectName={projectName} nodeId={nodeId} blocks={railBlocks} />
+  return <SessionPanel projectId={projectId} projectName={projectName} nodeId={nodeId} blocks={railBlocks} turn={opened?.turn} />
 }

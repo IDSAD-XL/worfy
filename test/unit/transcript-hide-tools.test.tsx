@@ -160,6 +160,28 @@ describe('the Transcript with tools hidden', () => {
     expect(folded()).toHaveLength(0)
     expect(shown.every(([, texts]) => (texts as string[]).length > 0)).toBe(true)
   })
+
+  // worfy-agent-turn ticket 05: «Show in Transcript» of the Sequence view brings the row of a call into view — with
+  // tools hidden, the line its call is folded into; the call that started a Subagent, the row of that Subagent.
+  it('brings the row of a call into view by its id, folded or not, and the row of the call that started a Subagent', () => {
+    const onJump = vi.fn()
+    const { rerender } = render(<Transcript events={run} hideTools jump={{ seq: -1, toolUseId: 't2' }} onJump={onJump} />)
+    expect(onJump).toHaveBeenCalledTimes(1)
+    const [row, jump] = onJump.mock.calls[0] as [HTMLElement, unknown]
+    expect(jump).toEqual({ seq: -1, toolUseId: 't2' })
+    expect(within(row).getAllByTestId('tools-folded')[0]?.textContent).toContain('2 tools')
+    // Once per request.
+    rerender(<Transcript events={run} hideTools jump={{ seq: -1, toolUseId: 't2' }} onJump={onJump} />)
+    expect(onJump).toHaveBeenCalledTimes(1)
+    cleanup()
+    render(<Transcript events={others} jump={{ seq: -2, toolUseId: 'a1' }} onJump={onJump} />)
+    expect(onJump).toHaveBeenCalledTimes(2)
+    expect(within(onJump.mock.calls[1]?.[0] as HTMLElement).getByTestId('tool-call').getAttribute('data-tool')).toBe('Agent')
+    // A call the events do not hold: nothing to bring.
+    cleanup()
+    render(<Transcript events={run} jump={{ seq: -3, toolUseId: 'gone' }} onJump={onJump} />)
+    expect(onJump).toHaveBeenCalledTimes(2)
+  })
 })
 
 describe('the choice, per Session', () => {

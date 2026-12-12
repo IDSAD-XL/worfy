@@ -103,6 +103,33 @@ if [ -z "$WINDOWS" ]; then
     E=()
 fi
 
+# --- the folders of the Vendor accounts ---------------------------------------------------------------------------
+# worfy's list of accounts (<data>/vendor-accounts.json) names the folder of each account added to Claude Code or Codex:
+# closed as ~/.claude and ~/.codex are, with the same memory and plans of Claude Code open. CLAUDE_CONFIG_DIR and
+# CODEX_HOME of the Session count as well. The list is in a data folder of its own, so the other checks keep theirs.
+ACC="$T/acc-data"
+mkdir -p "$ACC" "$T/home/.claude-work/projects/-p/memory" "$T/home/.claude-work/plans" "$T/codex-work"
+jq -n --arg claude "$T/home/.claude-work" --arg codex "$T/codex-work" '{version: 1, accounts: [
+    {id: "claude-first", vendor: "claude", label: "Personal", folder: null, signIn: null, addedAt: null},
+    {id: "work0001", vendor: "claude", label: "Work", folder: $claude, signIn: {email: "work@example.com", organization: "Example Org"}, addedAt: "2026-12-09T08:00:00.000Z"},
+    {id: "cdxwork1", vendor: "codex", label: "Work", folder: $codex, signIn: null, addedAt: "2026-12-09T08:00:00.000Z"}]}' >"$ACC/vendor-accounts.json"
+E=(WORFY_GUARD_DATA_DIR="$ACC")
+rule "the folder of a Claude account -> deny by claude-home" claude-home "$(write "$T/home/.claude-work/settings.json")"
+rule "Bash into the folder of a Claude account -> deny by claude-home" claude-home "$(bash_ "echo x > '$T/home/.claude-work/.credentials.json'")"
+rule "the CODEX_HOME of a Codex account -> deny by codex-home" codex-home "$(bash_ "echo x > '$T/codex-work/config.toml'")"
+rule "removing a Claude account's folder -> deny by claude-home" claude-home "$(bash_ "rm -rf '$T/home/.claude-work'")"
+expect "the memory of a Claude account's Project -> allow" allow "$(write "$T/home/.claude-work/projects/-p/memory/MEMORY.md")"
+expect "the plans of a Claude account -> allow" allow "$(write "$T/home/.claude-work/plans/plan.md")"
+rule "the transcript next to that memory -> deny by claude-home" claude-home "$(write "$T/home/.claude-work/projects/-p/session.jsonl")"
+expect "a read in a Claude account's folder -> allow" allow "$(bash_ "cat '$T/home/.claude-work/settings.json'")"
+E=(CLAUDE_CONFIG_DIR="$T/cfg-session")
+rule "CLAUDE_CONFIG_DIR of the Session -> deny by claude-home" claude-home "$(write "$T/cfg-session/settings.json")"
+expect "its memory -> allow" allow "$(write "$T/cfg-session/projects/-p/memory/x.md")"
+E=(CODEX_HOME="$T/codex-session")
+rule "CODEX_HOME of the Session -> deny by codex-home" codex-home "$(bash_ "echo x > '$T/codex-session/auth.json'")"
+E=()
+expect "without the list, the folder of an account is no area -> allow" allow "$(write "$T/codex-work/notes.md")"
+
 # --- %APPDATA% and Git Bash paths on Windows -------------------------------------------------------------------------
 if [ -n "$WINDOWS" ]; then
     E=(APPDATA="$T/appdata")

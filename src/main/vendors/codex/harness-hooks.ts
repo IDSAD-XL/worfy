@@ -23,11 +23,11 @@
 //
 // It writes nothing: the app-server runs in worfy's own folder, as the account check's does; the only
 // file it reads is the Harness's hooks.json in CODEX_HOME.
-import { readFileSync } from 'node:fs'
+import { mkdirSync, readFileSync } from 'node:fs'
 import { dirname, sep } from 'node:path'
 import type { HarnessHooksTrust } from '../../../shared/ipc/harness'
 import type { HarnessHooksPart } from '../harness-hooks'
-import { appCodexStarter, withCodex, type StartCodex } from './account'
+import { appCodexStarter, codexAskStarter, withCodex, type StartCodex } from './account'
 import type { HookEventName } from './protocol/ts/v2/HookEventName'
 import type { HookMetadata } from './protocol/ts/v2/HookMetadata'
 import type { HooksListParams } from './protocol/ts/v2/HooksListParams'
@@ -175,7 +175,26 @@ export interface CodexHooksTrustOptions {
   start?: StartCodex
   /** How long `hooks/list` may take; HOOKS_TRUST_TIMEOUT_MS by default. */
   timeoutMs?: number
+  /** Starts the app-server of the check in the CODEX_HOME `home` of a Codex account; appCodexStarterIn by default. */
+  startIn?: (home: string) => StartCodex
 }
+
+/**
+ * The app's StartCodex with `home` as CODEX_HOME (worfy-accounts ticket 10): the environment of the app with no other
+ * spelling of the variable, which on Windows has any letter case.
+ */
+export const appCodexStarterIn =
+  (home: string): StartCodex =>
+  async (onEvent) => {
+    const [{ app }, { dataRoot }, { assistDir }] = await Promise.all([import('electron'), import('../../storage/paths'), import('../../terminal-ai/options')])
+    const cwd = assistDir(dataRoot())
+    mkdirSync(cwd, { recursive: true })
+    const env: Record<string, string | undefined> = {}
+    for (const [name, value] of Object.entries(process.env)) if ((process.platform === 'win32' ? name.toUpperCase() : name) !== 'CODEX_HOME') env[name] = value
+    env['CODEX_HOME'] = home
+    const runtime = { packaged: app.isPackaged, resourcesPath: process.resourcesPath, platform: process.platform, arch: process.arch }
+    return codexAskStarter({ runtime, appPath: app.getAppPath(), clientVersion: app.getVersion(), cwd, env })(onEvent)
+  }
 
 /**
  * Asks Codex whether the hooks of the Harness are approved, for a Project at `cwd` (the app-server's own
@@ -194,7 +213,11 @@ export async function readCodexHooksTrust(cwd: string | undefined, options: Code
 
 /** The `harnessHooks` part of a Codex driver whose checks start their app-server with `options.start`. */
 export function codexHarnessHooksPart(options: CodexHooksTrustOptions = {}): HarnessHooksPart {
-  return { trust: (cwd) => readCodexHooksTrust(cwd, options), refusal: CODEX_HOOKS_REFUSAL }
+  return {
+    trust: (cwd) => readCodexHooksTrust(cwd, options),
+    trustIn: (home) => readCodexHooksTrust(undefined, { ...options, start: (options.startIn ?? appCodexStarterIn)(home) }),
+    refusal: CODEX_HOOKS_REFUSAL,
+  }
 }
 
 /** The app's part: each check starts the pinned Codex (or the fake under WORFY_CODEX=fake). */

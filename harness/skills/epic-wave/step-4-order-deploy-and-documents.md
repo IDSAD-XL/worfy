@@ -142,7 +142,8 @@ else echo "the Workflow folder is not a git repository of its own: the files are
 ```bash
 "${CLAUDE_PLUGIN_ROOT}/bin/ticket" done <epic> <NN> --pr <N>                  # for each merged ticket (with deploy in the Pipeline — each DEPLOYED one); with local-green — without --pr
 "${CLAUDE_PLUGIN_ROOT}/bin/ticket" done <epic> <NN> --pr <repo>#<N> --pr <repo>#<N>   # a ticket of several repositories: one --pr per Repo: line, once all its PRs are merged
-"${CLAUDE_PLUGIN_ROOT}/bin/ticket" block <epic> <NN> "<reason it was rejected by the gate>"   # for each removed one; the reason in the docs' language
+"${CLAUDE_PLUGIN_ROOT}/bin/ticket" block <epic> <NN> "<reason it was rejected by the gate>" --waits owner \
+  --question "Rework or merge PR #<N> as is?" --option "Rework: <the gate's findings>" --option "Merge as is"   # for each removed one; the reason in the docs' language, the question in English
 ```
 
 A conflict with the base at any step: the implementer rebases onto the base in its own worktree

@@ -433,13 +433,13 @@ async function codexOf(base: string, threads: readonly CodexThread[]) {
       },
       log: () => undefined,
     })
-  const lists = codexHistoryPart({ start: starter('list'), codexHome: () => codexHome })
+  const lists = codexHistoryPart({ start: starter('list'), codexHomes: async () => [codexHome] })
   const reads: string[] = []
   const history: HistoryPart = {
     list: (folder) => lists.list(folder),
     read: (id, folder) => {
       reads.push(id)
-      return codexHistoryPart({ start: starter(`read-${id}`), codexHome: () => codexHome }).read(id, folder)
+      return codexHistoryPart({ start: starter(`read-${id}`), codexHomes: async () => [codexHome] }).read(id, folder)
     },
   }
   // pollMs 0: each settled() asks Codex for the list again, as the window's next poll would.

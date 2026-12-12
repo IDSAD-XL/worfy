@@ -38,6 +38,8 @@ export interface RunFs extends AgentFs {
 export interface RunReadsOptions {
   /** WORFY_CLAUDE_HOME: where the transcripts are. */
   env: Readonly<Record<string, string | undefined>>
+  /** The Claude Code folders the transcripts are read from; those of the Machine for `env` by default (readRunTranscripts). */
+  homes?: readonly string[]
   /** The stamps of files as the transcript index keeps them; by default the file system is asked each time. */
   fs?: RunFs
   /** The read of a file on from a cursor; readNewLines by default (a test counts the reads). */
@@ -119,7 +121,7 @@ class RunFiles {
     return this.prompts.version === version
   }
 
-  async read(run: TranscriptRun, env: RunReadsOptions['env'], platform: NodeJS.Platform): Promise<RunTranscripts> {
+  async read(run: TranscriptRun, where: Pick<RunReadsOptions, 'env' | 'homes'>, platform: NodeJS.Platform): Promise<RunTranscripts> {
     this.seen.clear()
     this.searched.clear()
     this.asked = []
@@ -128,7 +130,7 @@ class RunFiles {
       this.asked.push(prompt)
       return this.prompts.times(prompt)
     }
-    const transcripts = await readRunTranscripts(run, { env, platform, readLines: this.readLines, parses: this.lines.parses, prompts })
+    const transcripts = await readRunTranscripts(run, { env: where.env, homes: where.homes, platform, readLines: this.readLines, parses: this.lines.parses, prompts })
     this.lines.settle()
     for (const file of this.metas.keys()) if (!this.seen.has(file)) this.metas.delete(file)
     return transcripts
@@ -205,7 +207,7 @@ export class RunReads {
   whole(run: TranscriptRun, platform: NodeJS.Platform): Promise<RunTranscripts> {
     this.fs.begin?.()
     const prompts = new WavePrompts(this.fs, this.options.tail)
-    return readRunTranscripts(run, { env: this.options.env, platform, readLines: streamLines, prompts: (prompt) => prompts.times(prompt) })
+    return readRunTranscripts(run, { env: this.options.env, homes: this.options.homes, platform, readLines: streamLines, prompts: (prompt) => prompts.times(prompt) })
   }
 
   /** The Flight Recorder lets the tail of a Run go: no window holds it open, or it is over. The ledger's stays. */
@@ -229,7 +231,7 @@ export class RunReads {
   private async compute({ file, live, run }: RunSource, platform: NodeJS.Platform): Promise<RunTranscripts> {
     if (!live) {
       this.tails.delete(file)
-      return readRunTranscripts(run, { env: this.options.env, platform })
+      return readRunTranscripts(run, { env: this.options.env, homes: this.options.homes, platform })
     }
     const tail = this.tailAt(file)
     tail.ledger = true
@@ -251,7 +253,7 @@ export class RunReads {
         tail.files.begin()
         const { kept } = tail
         if (kept !== null && kept.key === key && (await tail.files.unchanged())) return kept
-        const transcripts = await tail.files.read(run, this.options.env, platform)
+        const transcripts = await tail.files.read(run, this.options, platform)
         const { version } = tail.files
         // Read again, and nothing came of it: half a line, a file of the folder that is not the Run's.
         if (kept !== null && kept.key === key && kept.version === version) return kept

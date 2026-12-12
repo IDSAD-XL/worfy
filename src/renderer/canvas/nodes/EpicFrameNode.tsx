@@ -1,4 +1,5 @@
-import { memo, useEffect, useRef } from 'react'
+import { memo, useEffect, useRef, type MouseEvent } from 'react'
+import { openEpicOverview } from '../../epic-overview/open'
 import { writeAction } from '../../projects/read-only'
 import { useReadOnly } from '../../projects/useProjects'
 import { actions, type SlotSubject } from '../badges'
@@ -86,6 +87,14 @@ function EpicFrameNode({ data }: CanvasNodeProps) {
   }, [doneExpanded])
   const region = doneExpanded ? openStackRegion(layout) : null
 
+  // A double click on the frame opens the Epic overview (worfy-epic-overview ticket 05): anywhere on it but its controls —
+  // a button, a menu, a field. Its Tickets are Nodes of their own, so a double click on one never reaches the frame, and
+  // the empty plane keeps its new Note (Canvas.tsx). A read, so a read-only screen has it too.
+  const onDoubleClick = (event: MouseEvent) => {
+    if (event.target instanceof Element && event.target.closest('button, a, input, textarea, select, [role="menu"], [role="dialog"]') !== null) return
+    openEpicOverview(projectId, epic.epic)
+  }
+
   return (
     <section
       className="w-epic"
@@ -93,6 +102,7 @@ function EpicFrameNode({ data }: CanvasNodeProps) {
       data-testid="epic-frame"
       data-epic={epic.epic}
       data-collapsed={collapsed ? 'true' : 'false'}
+      onDoubleClick={onDoubleClick}
     >
       {/* The pale ground of the Epic's kind under the header, across the frame, with the kind band on top (ADR-0077). */}
       <div className="w-epic__ground" aria-hidden="true">

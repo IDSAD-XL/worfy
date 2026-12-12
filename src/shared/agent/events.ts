@@ -291,7 +291,12 @@ export const agentEvent = z.discriminatedUnion('type', [
   timed({ type: z.literal('thinking'), text: z.string(), messageId: z.string(), parentToolUseId: nullableString }),
   /** A piece of text or thinking while the block is still being written (partial messages). */
   timed({ type: z.literal('delta'), kind: z.enum(['text', 'thinking']), text: z.string(), parentToolUseId: nullableString }),
-  timed({ type: z.literal('tool_use'), id: z.string(), name: z.string(), input: z.unknown(), parentToolUseId: nullableString }),
+  /**
+   * A tool call. `messageId`: the answer of the model it came in, as `text` and `thinking` carry it — several calls
+   * of one answer share it, which says nothing of whether they ran at the same time (worfy-agent-turn ticket 01).
+   * Absent when the Vendor names no answer (Codex).
+   */
+  timed({ type: z.literal('tool_use'), id: z.string(), name: z.string(), input: z.unknown(), parentToolUseId: nullableString, messageId: z.string().optional() }),
   timed({ type: z.literal('tool_result'), toolUseId: z.string(), content: z.string(), isError: z.boolean(), parentToolUseId: nullableString }),
   /** A hook that said something: a non-zero exit, a failed outcome, or output (e.g. a Stop hook blocking the turn). */
   timed({

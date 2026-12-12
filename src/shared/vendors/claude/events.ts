@@ -338,7 +338,7 @@ function mapAssistant(message: unknown): AgentEvent[] {
         return { type: 'thinking', text: read(thinkingBlock, block).thinking, messageId, parentToolUseId }
       case 'tool_use': {
         const use = read(toolUseBlock, block)
-        return { type: 'tool_use', id: use.id, name: use.name, input: use.input, parentToolUseId }
+        return { type: 'tool_use', id: use.id, name: use.name, input: use.input, parentToolUseId, messageId }
       }
       default:
         return { type: 'unknown', sdkType: `assistant/${block.type}` }

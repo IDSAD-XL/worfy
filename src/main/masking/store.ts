@@ -149,12 +149,12 @@ export class MaskingStore {
   }
 }
 
-/** The homes the history of a Session is looked for in. */
+/** The folders the history of a Session is looked for in: each of the list (src/main/storage/vendor-homes.ts). */
 export interface HistoryHomes {
-  /** Claude Code's home: transcripts under projects/. */
-  claudeHome: string
-  /** CODEX_HOME: rollouts under sessions/<year>/<month>/<day>/ and archived_sessions/. */
-  codexHome: string
+  /** Claude Code's folders: transcripts under projects/. */
+  claudeHomes: readonly string[]
+  /** Codex's folders (CODEX_HOME): rollouts under sessions/<year>/<month>/<day>/ and archived_sessions/. */
+  codexHomes: readonly string[]
 }
 
 /** What may follow `-<id>` in a rollout's name: the id of a reverted thread's rollout, then `.jsonl` or `.jsonl.zst`. */
@@ -194,10 +194,16 @@ async function codexRolloutLeft(home: string, id: string): Promise<boolean> {
   return false
 }
 
+/** Whether `left` answers true for one of `homes`, asked in their order. */
+async function inAny(homes: readonly string[], left: (home: string) => Promise<boolean>): Promise<boolean> {
+  for (const home of homes) if (await left(home)) return true
+  return false
+}
+
 /** Where each Vendor keeps the history of a Session; a new Vendor fails the typecheck here until it has its own. */
 const HISTORY_LEFT: Readonly<Record<VendorId, (homes: HistoryHomes, id: string) => Promise<boolean>>> = {
-  claude: (homes, id) => claudeTranscriptLeft(homes.claudeHome, id),
-  codex: (homes, id) => codexRolloutLeft(homes.codexHome, id),
+  claude: (homes, id) => inAny(homes.claudeHomes, (home) => claudeTranscriptLeft(home, id)),
+  codex: (homes, id) => inAny(homes.codexHomes, (home) => codexRolloutLeft(home, id)),
 }
 
 /** Whether `session` still has history on this machine: a transcript of Claude Code, a rollout of Codex. */

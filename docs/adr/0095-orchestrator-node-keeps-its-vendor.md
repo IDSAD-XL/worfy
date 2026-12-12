@@ -37,3 +37,12 @@
   модель не того Vendor-а в запросе.
 - **Хранить `sessionId` по Vendor-у (`sessions: {claude, codex}`):** возврат на прежний Vendor возобновлял бы его
   Session, но меняет форму `data` для всех Node-ов и требует миграции Layout ради редкой смены.
+
+## Amendments
+
+- **2026-12-09 — рядом с `vendor` и аккаунт** (`worfy-accounts` 06, [ADR-0125](0125-session-keeps-its-vendor-account.md)).
+  `data` Node-а `orchestrator` получает необязательные `account` (id Vendor account) и `signInFingerprint` (отпечаток
+  входа, когда известен). Правило этого ADR распространяется на аккаунт: при старте Orchestrator-а аккаунт Project-а
+  для его Vendor-а сверяется с записанным (`sameSessionAccount`); не совпал — новая Session, и до первого `init` Node
+  держит прежние `sessionId`, `costUsd`, `vendor` и аккаунт (`leaveSession`). Запись без `account` — первый аккаунт
+  Vendor-а. Autopilot ждёт Orchestrator, который идёт под аккаунтом Project-а (`runsUnder`), как ждал его Vendor-а.

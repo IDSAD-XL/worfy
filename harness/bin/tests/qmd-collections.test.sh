@@ -10,6 +10,7 @@
 #   - someone else's collection under one of the names: exit != 0, index.yml and the profile untouched;
 #   - a profile like acme's (collections already named): only `update:` changes, a copy next to it;
 #   - what runs a file: a text file without a #! line is not run by node, a binary starts as it is;
+#   - qmd-install --yes <project>: the pinned qmd, the answer file, then these collections;
 #   - the project's repository stays clean (`git status --porcelain` empty) in every case.
 # Run: bash harness/bin/tests/qmd-collections.test.sh; exit code 0 — everything passed.
 set -u
@@ -174,6 +175,41 @@ collect x; rc=$?
     && [ "$(ls "$H/.config/qmd" | wc -l | tr -d ' ')" = 1 ] \
     && ok "foreign collection: exit $rc, index.yml and the profile unchanged" || bad "foreign: rc=$rc out=[$(cat "$C/out")]"
 clean_repos && ok "foreign: the project's repository is untouched" || bad "foreign: git status dirty"
+
+# --- another Vendor account: <project>-memory follows its folder ------------------------------
+# After a Project moves to another Claude account its Sessions run with that account's CLAUDE_CONFIG_DIR: the memory
+# collection is moved to the memory folder there, exit 0, rather than refused as someone else's. Only its path changes.
+setup account x "$FULL"
+collect x; rc1=$?
+MEMA="$CL/projects/$(printf '%s' "$T/proj" | sed 's/[^A-Za-z0-9]/-/g')/memory"
+CLW="$C/claude-work"; mkdir -p "$CLW"
+MEMW="$CLW/projects/$(printf '%s' "$T/proj" | sed 's/[^A-Za-z0-9]/-/g')/memory"
+cp "$INDEX" "$C/index.1"; cp "$PROFILE" "$C/profile.1"
+moved() { HOME="$H" HARNESS_HOME="$HH" CLAUDE_CONFIG_DIR="$1" PATH="$(onpath "$T/fakebin"):$PATH" node "$SCRIPT" x >"$C/out" 2>&1; }
+moved "$CLW"; rc=$?
+# The replacement by node: bash 3.2 keeps quotes in a ${v//a/b} replacement, bash 5.2 reads its backslashes.
+want_index="$(node -e 'const [s, a, b] = process.argv.slice(1); process.stdout.write(s.split(a).join(b))' "$(cat "$C/index.1")" "$(yp "$MEMA")" "$(yp "$MEMW")")"
+[ "$rc1" -eq 0 ] && [ "$rc" -eq 0 ] && [ "$(cat "$INDEX")" = "$want_index" ] && [ "$want_index" != "$(cat "$C/index.1")" ] \
+    && ok "another account: x-memory reads the memory folder of the new CLAUDE_CONFIG_DIR, exit 0, nothing else in index.yml changed" \
+    || bad "another account: rc1=$rc1 rc=$rc out=[$(cat "$C/out")] index:
+$(cat "$INDEX")"
+[ "$(jq -c '.qmd.collections' "$PROFILE")" = "$(jq -c '.qmd.collections' "$C/profile.1")" ] && [[ "$(jq -r '.qmd.covers' "$PROFILE")" == *"$(printed "$MEMW")"* ]] \
+    && [ "$(jq -S 'del(.qmd.covers)' "$PROFILE")" = "$(jq -S 'del(.qmd.covers)' "$C/profile.1")" ] \
+    && ok "another account: the profile keeps its names, its covers names the new memory folder" || bad "another account: profile $(jq -c .qmd "$PROFILE")"
+[ "$(ls "$H/.config/qmd" | grep -c '^index.yml\.')" -ge 1 ] && ok "another account: a copy of the previous index.yml next to it" || bad "another account: no copy of index.yml"
+moved "$CLW"; rc=$?
+[ "$rc" -eq 0 ] && [ "$(cat "$INDEX")" = "$want_index" ] && ok "another account: a second run changes nothing" || bad "another account, second run: rc=$rc out=[$(cat "$C/out")]"
+moved "$CL"; rc=$?
+[ "$rc" -eq 0 ] && [ "$(cat "$INDEX")" = "$(cat "$C/index.1")" ] && ok "another account: back on the first account, x-memory reads its folder again" || bad "back: rc=$rc out=[$(cat "$C/out")]"
+# A memory collection that reads a folder other than this project's memory is still someone else's.
+setup foreign-memory x "$FULL"
+mkdir -p "$H/.config/qmd"
+printf 'collections:\n  x-memory:\n    path: /somewhere/else/memory\n    pattern: "**/*.md"\n' >"$INDEX"
+cp "$INDEX" "$C/index.0"
+collect x; rc=$?
+[ "$rc" -ne 0 ] && cmp -s "$INDEX" "$C/index.0" && grep -q "someone else" "$C/out" && ok "a memory collection of another folder: refused, index.yml unchanged" \
+    || bad "foreign memory: rc=$rc out=[$(cat "$C/out")]"
+clean_repos && ok "another account: the project's repository is untouched" || bad "another account: git status dirty"
 
 # --- a profile like acme's: only update: moves to the plugin -------------------------------
 setup acme x "$(printf '%s' "$FULL" | sed 's/"collections": \[\]/"collections": ["acme", "tickets", "memory"]/')"
@@ -501,6 +537,44 @@ setup old-node y "$SILENT_Y"
 HOME="$H" HARNESS_HOME="$HH" CLAUDE_CONFIG_DIR="$CL" PATH="$(onpath "$T/fakebin"):$PATH" QMD_NODE_VERSION=22.13.1 node "$SCRIPT" y >"$C/stdout" 2>"$C/err"; rc=$?
 [ "$rc" -eq 0 ] && [ -f "$INDEX" ] && [ ! -e "$QMD_CALLS" ] && [ "$(wc -l <"$C/err" | tr -d ' ')" = 1 ] && grep -q '22.13.1 is too old for qmd' "$C/err" && grep -q 'qmd.fallback_grep' "$C/err" \
     && ok "node 22.13.1: exit 0, index.yml written, qmd not started, one stderr line with the grep fallback" || bad "old node: rc=$rc err=[$(cat "$C/err")]"
+
+# --- qmd-install --yes <profile>: the pinned qmd, the answer file, then the collections (worfy-harness-standalone 08) ---
+# npm is a Node stand-in (QMD_INSTALL_NPM) that puts a stand-in qmd 2.8.3 into the global folder of npm (QMD_NPM_PREFIX);
+# that qmd answers --version and `pull` and writes its other calls as the stand-in above does. Nothing real runs.
+setup install y "$SILENT_Y"
+mkdir -p "$C/prefix/bin"
+cat >"$C/qmd" <<'EOF'
+#!/usr/bin/env node
+const A = process.argv.slice(2), e = process.env
+if (A[0] === "--version") console.log("2.8.3")
+else if (A[0] === "pull") for (const uri of [e.QMD_EMBED_MODEL, e.QMD_GENERATE_MODEL || "hf:tobil/qmd-query-expansion-1.7B-gguf/qmd-query-expansion-1.7B-q4_k_m.gguf"]) console.log("- " + uri + " -> m.gguf (1 MB)")
+else require("fs").appendFileSync(e.QMD_CALLS, A[0] + " emb=" + (e.QMD_EMBED_MODEL || "unset") + "\n")
+EOF
+cat >"$C/npm" <<'EOF'
+#!/usr/bin/env node
+const fs = require("fs"), e = process.env
+fs.appendFileSync(e.NPM_CALLS, process.argv.slice(2).join(" ") + "\n")
+const dir = process.platform === "win32" ? e.QMD_NPM_PREFIX : e.QMD_NPM_PREFIX + "/bin"
+fs.copyFileSync(e.QMD_SOURCE, dir + "/qmd")
+fs.chmodSync(dir + "/qmd", 0o755)
+EOF
+HOME="$H" HARNESS_HOME="$HH" CLAUDE_CONFIG_DIR="$CL" QMD_NPM_PREFIX="$C/prefix" QMD_INSTALL_NPM="$C/npm" NPM_CALLS="$C/npm.calls" QMD_SOURCE="$C/qmd" \
+    node "$BIN/qmd-install" --yes y >"$C/out" 2>&1; rc=$?
+for _ in 1 2 3 4 5 6 7 8 9 10; do grep -q '^embed' "$QMD_CALLS" 2>/dev/null && break; sleep 0.5; done
+[ "$rc" -eq 0 ] && [ "$(cat "$C/npm.calls" 2>/dev/null)" = 'install -g @tobilu/qmd@2.8.3' ] \
+    && ok "qmd-install --yes y: npm installs the pinned @tobilu/qmd@2.8.3" || bad "qmd-install --yes y: rc=$rc out=[$(cat "$C/out")] npm=[$(cat "$C/npm.calls" 2>/dev/null)]"
+[ "$(head -n 1 "$HH/qmd-models" 2>/dev/null)" = downloaded ] && grep -qx 'hf:Qwen/Qwen3-Embedding-0.6B-GGUF/Qwen3-Embedding-0.6B-Q8_0.gguf' "$HH/qmd-models" \
+    && ok "qmd-install --yes y: the answer file says downloaded and lists the pulled models" || bad "qmd-install --yes y: answer [$(cat "$HH/qmd-models" 2>/dev/null)]"
+mem="$(yp "$CL/projects/$(printf '%s' "$T/proj2" | sed 's/[^A-Za-z0-9]/-/g')/memory")"
+[ "$(cat "$INDEX" 2>/dev/null)" = "collections:
+${BLOCKS_Y//@MEM@/$mem}" ] && [ "$(jq -c '.qmd.collections' "$PROFILE")" = '["y-docs","y-tickets","y-memory"]' ] \
+    && grep -qx "update emb=hf:Qwen/Qwen3-Embedding-0.6B-GGUF/Qwen3-Embedding-0.6B-Q8_0.gguf" "$QMD_CALLS" 2>/dev/null \
+    && grep -qx "embed emb=hf:Qwen/Qwen3-Embedding-0.6B-GGUF/Qwen3-Embedding-0.6B-Q8_0.gguf" "$QMD_CALLS" 2>/dev/null \
+    && ok "qmd-install --yes y: the three collections in index.yml and the profile, qmd update and embed with the installed qmd" \
+    || bad "qmd-install --yes y: index:
+$(cat "$INDEX" 2>/dev/null)
+profile $(jq -c .qmd "$PROFILE") calls [$(cat "$QMD_CALLS" 2>/dev/null)] out=[$(cat "$C/out")]"
+clean_repos && ok "qmd-install --yes y: the project's repository is untouched" || bad "qmd-install: git status dirty"
 
 # --- usage ------------------------------------------------------------------------------------
 node "$SCRIPT" >/dev/null 2>&1; rc=$?

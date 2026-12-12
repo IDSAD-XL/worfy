@@ -5,7 +5,8 @@
 import { join } from 'node:path'
 import { Worker } from 'node:worker_threads'
 import { app } from 'electron'
-import { claudeHome, dataRoot } from '../../storage/paths'
+import { dataRoot } from '../../storage/paths'
+import { claudeHomes } from '../../storage/vendor-homes'
 import workerPath from './worker?modulePath'
 import { onRefreshTranscript, tellTranscriptChange, type ChangeNote } from './changes'
 import { inThread, WorkerIndex, withFallback, type TranscriptIndexPort } from './client'
@@ -21,7 +22,12 @@ let shared: TranscriptIndexPort | undefined
 export function appTranscriptIndex(): TranscriptIndexPort {
   if (shared !== undefined) return shared
   // Its state on disk in worfy's data folder (ADR-0005, the Amendment of 2026-12-01), never in the Claude home.
-  const start: IndexStart = { home: claudeHome(), folder: join(dataRoot(), 'usage-index') }
+  const start: IndexStart = { homes: [], folder: join(dataRoot(), 'usage-index') }
+  // The Claude Code folders of the Machine come from the agent environment (worfy-polish ticket 234): the index starts,
+  // in its thread or this one, only once they are known.
+  const ready = claudeHomes().then((homes) => {
+    start.homes = homes
+  })
   /** The worker that runs, for what is said to it beside the questions. */
   let running: Worker | null = null
   const worker = new WorkerIndex(() => {
@@ -46,6 +52,21 @@ export function appTranscriptIndex(): TranscriptIndexPort {
     running?.postMessage({ id: -1, method: 'refresh', path } satisfies IndexRequest)
     if (local !== null) refresh(local, path)
   })
-  shared = withFallback(worker.port, () => inThread((local = startIndex(start, tellTranscriptChange))))
+  shared = afterReady(ready, withFallback(worker.port, () => inThread((local = startIndex(start, tellTranscriptChange)))))
   return shared
+}
+
+/** `port`, each question of which is asked once `ready` has settled. */
+function afterReady(ready: Promise<void>, port: TranscriptIndexPort): TranscriptIndexPort {
+  const asked = Object.entries(port).map(([method, ask]) => {
+    const question = ask as (...each: unknown[]) => Promise<unknown>
+    return [
+      method,
+      async (...args: unknown[]) => {
+        await ready
+        return question(...args)
+      },
+    ]
+  })
+  return Object.fromEntries(asked) as TranscriptIndexPort
 }

@@ -39,6 +39,39 @@ export function isSignInFailure(reason: string | null | undefined): boolean {
   return SIGN_IN_FAILURE.some((pattern) => pattern.test(reason))
 }
 
+/**
+ * gh's words when GitHub gave no answer at all (worfy-polish 233): the network after the Mac's sleep, Wi-Fi, a VPN.
+ * gh prints its own "error connecting to <host>" when the request could not be sent, else Go's net and net/http
+ * errors as they are ("Post \"https://…\": dial tcp: lookup …: no such host").
+ */
+const CONNECTION_FAILURE = [
+  // gh's own reason, followed by "check your internet connection or https://githubstatus.com".
+  /\berror connecting to\b/u,
+  // Go's net: the connection could not be made, or the name could not be resolved.
+  /\bdial tcp\b/u,
+  /\bno such host\b/u,
+  /\bconnection refused\b/u,
+  /\bnetwork is unreachable\b/u,
+  /\bno route to host\b/u,
+  // Go's net: the connection broke or stayed silent.
+  /\bconnection reset by peer\b/u,
+  /\bi\/o timeout\b/u,
+  // The system's ETIMEDOUT as macOS words it: "read tcp …: read: operation timed out".
+  /\boperation timed out\b/u,
+  // Go's net/http: the TLS handshake or the headers did not come in time.
+  /\bTLS handshake timeout\b/u,
+  /\bClient\.Timeout exceeded\b/u,
+]
+
+/** An HTTP status in gh's reason: GitHub answered, whatever words follow. */
+const HTTP_STATUS = /\bHTTP [1-5]\d\d\b/u
+
+/** Whether gh's reason says GitHub gave no answer — not a status GitHub answered, a refused sign-in or a rate limit. */
+export function isConnectionFailure(reason: string | null | undefined): boolean {
+  if (reason == null || reason === '' || isSignInFailure(reason) || HTTP_STATUS.test(reason)) return false
+  return CONNECTION_FAILURE.some((pattern) => pattern.test(reason))
+}
+
 /** What a GitHub feature tells Health check, by the folder it ran gh in. */
 export interface GithubHealth {
   /** gh failed in the Project at `root`: reported when it is a refused sign-in (isSignInFailure), else nothing. */

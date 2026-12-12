@@ -5,6 +5,7 @@ import { needYouCount } from '../../../shared/asks/asks'
 import type { LinkState } from '../../../shared/ipc/link'
 import type { ProjectPulse } from '../../../shared/ipc/project-pulse'
 import type { ConnectFolder, ProjectsState, ProjectView } from '../../../shared/ipc/projects'
+import type { VendorId } from '../../../shared/vendors/vendor'
 import { REMOVED_TEXT } from '../../getting-started/DoneScreen'
 import { useGettingStartedStore } from '../../getting-started/store'
 import { invoke, invokeOn, readableReason, windowMachine } from '../../ipc'
@@ -13,7 +14,8 @@ import { ConnectProject } from '../../projects/ConnectProject'
 import { FolderBrowser } from '../../projects/FolderBrowser'
 import { RemoveProject } from '../../projects/RemoveProject'
 import { readOnlyHint, writeItem } from '../../projects/read-only'
-import { onAddProjectRequest } from '../../projects/add-project'
+import { accountsToChoose, onAddProjectRequest, type AccountChoice } from '../../projects/add-project'
+import { AddProjectAccounts } from '../../projects/ProjectAccount'
 import { useGateQueue } from '../../projects/useGateQueue'
 import { pulseOf, pulseParts, useProjectPulse, type PulsePart } from '../../projects/useProjectPulse'
 import { acceptMachineProjects, openProject, useProjectGroups, useProjects, type ProjectGroup } from '../../projects/useProjects'
@@ -106,6 +108,9 @@ const styles = {
 } satisfies Record<string, CSSProperties>
 
 type Message = { kind: 'notice' | 'error'; text: string }
+
+/** The Vendor accounts the account step of "Add project" chose; undefined when it was not shown. */
+type ChosenAccounts = Partial<Record<VendorId, string>> | undefined
 
 const choiceStyles = {
   dialog: {
@@ -483,9 +488,13 @@ export default function ProjectsSection() {
   const [settingsFor, setSettingsFor] = useState<{ machine: string | null; project: ProjectView }>()
   /** The Project whose "Remove project…" dialog is open; always one of this Machine. */
   const [removing, setRemoving] = useState<ProjectView>()
-  const [connecting, setConnecting] = useState<{ machine: string | null; machineName: string; folder: ConnectFolder; harnessHome: string }>()
-  /** "Add project" before the folder: the Machine step, or the folders of a Linked machine. */
-  const [picking, setPicking] = useState<{ kind: 'machine' } | { kind: 'browse'; machine: string; name: string }>()
+  const [connecting, setConnecting] = useState<{ machine: string | null; machineName: string; folder: ConnectFolder; harnessHome: string; vendorAccounts: ChosenAccounts }>()
+  /** "Add project" before the folder: the Machine step, the account step, or the folders of a Linked machine. */
+  const [picking, setPicking] = useState<
+    | { kind: 'machine' }
+    | { kind: 'accounts'; machine: string | null; name: string; vendors: AccountChoice[] }
+    | { kind: 'browse'; machine: string; name: string; vendorAccounts: ChosenAccounts }
+  >()
   // The Demo project of Getting started, always one of this Machine; the panel keeps the state read.
   const demoId = useGettingStartedStore((store) => store.snapshot?.demo?.projectId ?? null)
 
@@ -505,17 +514,31 @@ export default function ProjectsSection() {
   }
 
   /** The folder `path` of Machine `machine`: known to its Harness — added; new — the connect dialog. */
-  const inspect = async (machine: string | null, machineName: string, path: string): Promise<void> => {
-    const inspected = await invokeOn(machine, 'projects.connect.inspect', { path })
+  const inspect = async (machine: string | null, machineName: string, path: string, vendorAccounts: ChosenAccounts): Promise<void> => {
+    const inspected = await invokeOn(machine, 'projects.connect.inspect', { path, ...(vendorAccounts === undefined ? {} : { vendorAccounts }) })
     if (!inspected.ok) return fail(inspected.error)
     const answer = inspected.value
     if (answer.status === 'rejected') return fail(answer.reason)
-    if (answer.status === 'new') return setConnecting({ machine, machineName, folder: answer.folder, harnessHome: answer.harnessHome })
+    if (answer.status === 'new') return setConnecting({ machine, machineName, folder: answer.folder, harnessHome: answer.harnessHome, vendorAccounts })
     await added(machine, answer.state, answer.project, answer.notice)
   }
 
+  /**
+   * The account step (worfy-accounts ticket 05): with two accounts of a Vendor or more on Machine `machine`, "Add
+   * project" asks which one the new Project uses, nothing chosen beforehand; otherwise — and when that Machine cannot
+   * say, a build from before the accounts — the folder comes next as before.
+   */
+  const chooseAccounts = async (machine: string | null, machineName: string): Promise<void> => {
+    const choices = await invokeOn(machine, 'projects.accounts.choices')
+    const vendors = choices.ok ? accountsToChoose(choices.value) : []
+    if (vendors.length === 0) return pickOn(machine, machineName, undefined)
+    // The Machine step closes in a commit of its own, for the focus, as pickOn says.
+    flushSync(() => setPicking(undefined))
+    setPicking({ kind: 'accounts', machine, name: machineName, vendors })
+  }
+
   /** The folder on Machine `machine`: this Machine's system picker, or a Linked machine's folders inside worfy. */
-  const pickOn = async (machine: string | null, machineName: string): Promise<void> => {
+  const pickOn = async (machine: string | null, machineName: string, vendorAccounts: ChosenAccounts): Promise<void> => {
     if (machine !== null) {
       // The window on screen (the Machine step, the connect dialog) closes first, in a commit of its
       // own: a window of the kit gives the focus back to what opened it as it closes, and the folder
@@ -526,7 +549,7 @@ export default function ProjectsSection() {
         setConnecting(undefined)
         setPicking(undefined)
       })
-      return setPicking({ kind: 'browse', machine, name: machineName })
+      return setPicking({ kind: 'browse', machine, name: machineName, vendorAccounts })
     }
     setMessage(undefined)
     setConnecting(undefined)
@@ -534,7 +557,7 @@ export default function ProjectsSection() {
     const picked = await invokeOn(null, 'projects.pickFolder', { purpose: 'project' })
     if (!picked.ok) return fail(picked.error)
     if (picked.value.path === null) return
-    await inspect(null, machineName, picked.value.path)
+    await inspect(null, machineName, picked.value.path, vendorAccounts)
   }
 
   // With Linked machines the Machine comes first (worfy-link ticket 11); without them, this Machine's picker as before.
@@ -544,7 +567,7 @@ export default function ProjectsSection() {
     setMessage(undefined)
     setConnecting(undefined)
     if (groups !== null && (link?.linked.length ?? 0) > 0) return setPicking({ kind: 'machine' })
-    await pickOn(null, link?.machine?.name ?? 'This Machine')
+    await chooseAccounts(null, link?.machine?.name ?? 'This Machine')
   }
 
   // "Connect…" of Getting started asks for this same flow (projects/add-project.ts; worfy-onboarding ticket 07).
@@ -696,8 +719,12 @@ export default function ProjectsSection() {
             <MachineChoice
               options={machineOptions(groups, link)}
               onCancel={() => setPicking(undefined)}
-              onChoose={(option) => void pickOn(option.machine, option.name)}
+              onChoose={(option) => void chooseAccounts(option.machine, option.name)}
             />
+          ) : null}
+
+          {picking?.kind === 'accounts' ? (
+            <AddProjectAccounts vendors={picking.vendors} onCancel={() => setPicking(undefined)} onChoose={(chosen) => void pickOn(picking.machine, picking.name, chosen)} />
           ) : null}
 
           {picking?.kind === 'browse' ? (
@@ -709,7 +736,7 @@ export default function ProjectsSection() {
               onCancel={() => setPicking(undefined)}
               onChoose={(path) => {
                 setPicking(undefined)
-                void inspect(picking.machine, picking.name, path)
+                void inspect(picking.machine, picking.name, path, picking.vendorAccounts)
               }}
             />
           ) : null}
@@ -721,7 +748,8 @@ export default function ProjectsSection() {
               machineName={connecting.machineName}
               harnessHome={connecting.harnessHome}
               onClose={() => setConnecting(undefined)}
-              onPickAnother={() => void pickOn(connecting.machine, connecting.machineName)}
+              vendorAccounts={connecting.vendorAccounts}
+              onPickAnother={() => void pickOn(connecting.machine, connecting.machineName, connecting.vendorAccounts)}
               onFirstRun={() => {
                 setConnecting(undefined)
                 openFirstRun()

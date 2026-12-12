@@ -474,9 +474,28 @@ export function vendorLimitBars(windows: readonly LimitWindow[], now: number, op
  * is signed out, or was never read, and has no section; `[]` is a Vendor signed in whose plan reports
  * no windows.
  */
+/**
+ * The Limits of one Vendor account (worfy-accounts ticket 07; owner's decision 9): its label as the person named it — never
+ * the e-mail —, Claude's state for a Claude Code account, the windows as last read for another Vendor's (null: signed out
+ * or not read yet).
+ */
+export const accountLimitsSchema = z.object({
+  account: z.string(),
+  vendor: z.string(),
+  label: z.string(),
+  claude: limitsStateSchema.optional(),
+  windows: z.array(limitWindowSchema).nullable().optional(),
+})
+export type AccountLimitsEntry = z.infer<typeof accountLimitsSchema>
+
+/**
+ * `accounts`: every account of each Vendor that has two or more on the Machine, the first one included, in the order of
+ * the Machine's list; absent while every Vendor has one, and the panel is drawn as before (owner's decision 5).
+ */
 export const limitsViewSchema = z.object({
   claude: limitsStateSchema,
   vendors: z.record(z.string(), z.array(limitWindowSchema)),
+  accounts: z.array(accountLimitsSchema).optional(),
 })
 export type LimitsView = z.infer<typeof limitsViewSchema>
 
@@ -491,7 +510,11 @@ export const NO_LIMITS_REPORTED = 'No limits reported'
 /** One Vendor's part of the Limits panel: its name, and its bars or the line said in their place. */
 export interface LimitSection {
   vendor: string
-  /** The Vendor's name as shown (VENDOR_LABELS); the id for a Vendor this build does not know. */
+  /** The Vendor account the section is of, when its Vendor has two or more (worfy-accounts ticket 07); null otherwise. */
+  account: string | null
+  /** That account's label, shown beside the logo; null when the section is the Vendor's only one. */
+  label: string | null
+  /** The Vendor's name as shown (VENDOR_LABELS), with the account's label after a `·` when there is one; the id for a Vendor this build does not know. */
   name: string
   bars: LimitBar[]
   /** `no data yet` (Claude, nothing known) or NO_LIMITS_REPORTED in place of the bars; null when there are bars. */
@@ -515,12 +538,32 @@ export function limitSections(view: LimitsView, now: number, options: DisplayOpt
   const others = Object.keys(view.vendors)
     .filter((vendor) => vendor !== CLAUDE)
     .sort((a, b) => vendorRank(a) - vendorRank(b) || a.localeCompare(b))
-  if (claude === null && others.length === 0) return null
-  return [
-    { vendor: CLAUDE, name: vendorName(CLAUDE), bars: claude ?? [], empty: claude === null ? 'no data yet' : null },
+  const accounts = view.accounts ?? []
+  if (claude === null && others.length === 0 && accounts.length === 0) return null
+  const single: LimitSection[] = [
+    { vendor: CLAUDE, account: null, label: null, name: vendorName(CLAUDE), bars: claude ?? [], empty: claude === null ? 'no data yet' : null },
     ...others.map((vendor): LimitSection => {
       const bars = vendorLimitBars(view.vendors[vendor]!, now, options)
-      return { vendor, name: vendorName(vendor), bars, empty: bars.length === 0 ? NO_LIMITS_REPORTED : null }
+      return { vendor, account: null, label: null, name: vendorName(vendor), bars, empty: bars.length === 0 ? NO_LIMITS_REPORTED : null }
     }),
   ]
+  if (accounts.length === 0) return single
+  // A Vendor with two accounts or more: a section per account, in the Machine's order, where its one section stood. A
+  // Vendor account of another Vendor signed out (no windows) still has its section: its label says whose Limits are unknown.
+  const withAccounts = new Set(accounts.map((each) => each.vendor))
+  const order = [...new Set([CLAUDE as string, ...others, ...withAccounts])].sort((a, b) => vendorRank(a) - vendorRank(b) || a.localeCompare(b))
+  return order.flatMap((vendor): LimitSection[] => {
+    if (!withAccounts.has(vendor)) return single.filter((section) => section.vendor === vendor)
+    return accounts
+      .filter((each) => each.vendor === vendor)
+      .map((each): LimitSection => {
+        const name = `${vendorName(vendor)} · ${each.label}`
+        if (vendor === CLAUDE) {
+          const bars = limitBars(each.claude ?? emptyLimits(), now, options)
+          return { vendor, account: each.account, label: each.label, name, bars: bars ?? [], empty: bars === null ? 'no data yet' : null }
+        }
+        const bars = vendorLimitBars(each.windows ?? [], now, options)
+        return { vendor, account: each.account, label: each.label, name, bars, empty: each.windows == null ? 'no data yet' : bars.length === 0 ? NO_LIMITS_REPORTED : null }
+      })
+  })
 }

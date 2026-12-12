@@ -30,8 +30,26 @@ export class CardDataStore {
   set(projectId: string, cardId: string, value: CardData): number {
     const file = this.file(projectId, cardId)
     writeJsonFile(file, cardDataSchema, value)
+    for (const listener of [...dataListeners]) {
+      try {
+        listener(projectId, cardId)
+      } catch (error) {
+        console.error('[cards] a listener of Card data failed', error)
+      }
+    }
     return jsonByteLength(value)
   }
+}
+
+const dataListeners = new Set<(projectId: string, cardId: string) => void>()
+
+/**
+ * Tells `listener` of each Card's data written through a store (worfy-results ticket 07: the Card's picture is taken
+ * again when its data changes). Answers the function that stops.
+ */
+export function onCardDataSet(listener: (projectId: string, cardId: string) => void): () => void {
+  dataListeners.add(listener)
+  return () => dataListeners.delete(listener)
 }
 
 let shared: CardDataStore | undefined

@@ -386,6 +386,8 @@ describe('In work in the Project panel', () => {
     expect(within(detail).getByRole('list', { name: 'Step: PR' })).toBeTruthy()
     expect(within(detail).queryByRole('button', { name: 'Open Session' })).toBeNull()
     expect(within(detail).getByRole('button', { name: 'Open Ticket' })).toBeTruthy()
+    // Text links (worfy-polish ticket 221): an underline under the pointer, not the veil's rectangle.
+    for (const name of ['Open Ticket', 'Open in the Orchestrator']) expect(within(detail).getByRole('button', { name }).classList.contains('w-link'), name).toBe(true)
 
     fireEvent.click(within(detail).getByRole('button', { name: 'Open in the Orchestrator' }))
     expect(screen.getByRole('tab', { name: 'Session' }).getAttribute('aria-selected')).toBe('true')
@@ -433,6 +435,7 @@ describe('In work in the Project panel', () => {
     const detail = screen.getByTestId('in-work-detail')
     expect(within(detail).getByText('Own work session, its own Session (in a turn)')).toBeTruthy()
     expect(within(detail).queryByRole('button', { name: 'Open in the Orchestrator' })).toBeNull()
+    expect(within(detail).getByRole('button', { name: 'Open Session' }).classList.contains('w-link')).toBe(true)
     fireEvent.click(within(detail).getByRole('button', { name: 'Open Session' }))
     const { view, opened } = useNavigation.getState()
     expect(view).toBe('session')

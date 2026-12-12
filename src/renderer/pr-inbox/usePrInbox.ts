@@ -238,6 +238,17 @@ export function statusLines(snapshot: PrInboxSnapshot, now: number): { next: str
   }
 }
 
+/**
+ * What the view says of a PR an entry asked for that the snapshot lacks (worfy-polish 233): "not in the inbox" only
+ * when the last read of the inbox was good; after a failed read, or before any good one, the PR may well be there.
+ */
+export function missingText(missing: PullRef, snapshot: PrInboxSnapshot): string {
+  const pr = `${missing.repo}#${missing.number}`
+  if (!snapshot.enabled || (snapshot.error === null && snapshot.readAt !== null)) return `This pull request is not in the inbox: ${pr}`
+  const why = snapshot.error !== null ? 'The inbox could not be read' : 'The inbox has not been read yet'
+  return `${why}, so ${pr} may be in it: it is selected once a read finds it.`
+}
+
 /** "2 new since you looked"; null when nothing is new. */
 export const newText = (count: number): string | null => (count > 0 ? `${count} new since you looked` : null)
 

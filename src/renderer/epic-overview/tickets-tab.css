@@ -1,0 +1,133 @@
+/* The Tickets tab of the Epic overview (TicketsTab.tsx, worfy-epic-overview ticket 06). */
+
+.w-eo-tickets {
+  max-width: 920px;
+  padding: var(--space-4);
+  font-size: var(--text-13);
+}
+
+.w-eo-tickets__wave + .w-eo-tickets__wave {
+  margin-top: var(--space-4);
+}
+
+.w-eo-tickets__list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+/* A row far from the view is not laid out or painted (as Library's tiles): it keeps the size it last had, about that
+   of a row with a two-line result before it is first drawn. */
+.w-eo-t {
+  padding: var(--space-2) 0;
+  border-bottom: 1px solid var(--border);
+  content-visibility: auto;
+  contain-intrinsic-size: auto 72px;
+}
+
+.w-eo-t__toggle {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-2);
+  width: 100%;
+  padding: 2px 0;
+  border: 0;
+  background: none;
+  color: var(--text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.w-eo-t__chevron {
+  flex: none;
+  align-self: center;
+  color: var(--text-muted);
+  transition: transform 120ms ease;
+}
+
+.w-eo-t__toggle[aria-expanded='true'] .w-eo-t__chevron {
+  transform: rotate(90deg);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .w-eo-t__chevron {
+    transition: none;
+  }
+}
+
+.w-eo-t__num {
+  flex: none;
+  color: var(--text-secondary);
+}
+
+.w-eo-t__title {
+  flex: 1 1 auto;
+  min-width: 0;
+  font-weight: 600;
+}
+
+.w-eo-t__state {
+  flex: none;
+  color: var(--text-secondary);
+  font-size: var(--text-12);
+}
+
+.w-eo-t__state[data-state='done'] {
+  color: var(--done-text);
+}
+
+.w-eo-t__state[data-state='blocked'] {
+  color: var(--blocked-text);
+}
+
+.w-eo-t__meta,
+.w-eo-t__prs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+.w-eo-t__meta {
+  padding-left: 18px;
+  color: var(--text-secondary);
+  font-size: var(--text-12);
+}
+
+.w-eo-t__meta:empty {
+  display: none;
+}
+
+.w-eo-t__agent {
+  display: flex;
+  align-items: baseline;
+  gap: 4px;
+  min-width: 0;
+  padding-left: 18px;
+  color: var(--text-secondary);
+  font-size: var(--text-12);
+}
+
+.w-eo-t__more {
+  flex: none;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+/* The result, cut to its first lines: the whole of it is in the Ticket's text. */
+.w-eo-t__result {
+  display: -webkit-box;
+  margin: 2px 0 0;
+  padding-left: 18px;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  line-clamp: 3;
+}
+
+.w-eo-t__text {
+  margin: var(--space-2) 0 0 18px;
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-button);
+}

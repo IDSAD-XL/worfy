@@ -66,7 +66,7 @@ export function FirstEpicLabel({ onPlan, busy = false, error = null, readOnly = 
   }, [width, height])
   return (
     <div ref={measure} style={{ ...styles.layer, bottom }} className="nodrag nopan nowheel" data-testid="first-epic" title={readOnly ?? undefined}>
-      <button type="button" className="w-first-epic-label" onClick={onPlan} disabled={busy || readOnly !== null}>
+      <button type="button" className="w-link w-first-epic-label" onClick={onPlan} disabled={busy || readOnly !== null}>
         Plan your first epic →
       </button>
       {error ? (

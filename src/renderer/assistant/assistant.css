@@ -383,13 +383,9 @@
   color: var(--text-secondary);
   padding: 0 5px;
 }
+/* A text link (.w-link) in the Assistant's colour. */
 .w-asst-link {
-  border: 0;
-  padding: 0;
-  background: transparent;
-  font: inherit;
   color: var(--assistant-text);
-  cursor: pointer;
 }
 
 .w-asst-rate {
@@ -1038,9 +1034,9 @@
   cursor: pointer;
 }
 
-/* The menu of Snooze. */
+/* The menu of Snooze: its items take the kit's look (theme/kit/menu.css); the heading lines up with their text. */
 .w-asst-menu__heading {
-  padding: 4px 10px 2px;
+  padding: 4px var(--space-2) 2px;
   font-size: var(--text-11);
   color: var(--text-muted);
 }

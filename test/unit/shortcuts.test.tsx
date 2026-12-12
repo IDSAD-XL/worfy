@@ -87,6 +87,27 @@ describe('the registry', () => {
     expect(menuKeys(SHORTCUTS.shortcuts, 'linux')).toEqual({ accelerator: 'CmdOrCtrl+/', registerAccelerator: false })
     for (const platform of ['darwin', 'win32', 'linux'] as const) expect(menuKeys(SHORTCUTS.toggleSidebar, platform)).toEqual({ accelerator: 'CmdOrCtrl+B' })
   })
+
+  // View ▸ Library (worfy-polish ticket 224): the menu takes the key on every system, inside a Terminal Node too.
+  it('gives Library ⇧⌘L and Ctrl+Shift+L, an app-wide key the menu takes on every system and no other entry has', () => {
+    expect(SHORTCUTS.library).toMatchObject({ id: 'library.open', title: 'Library', group: 'Window', scope: 'app' })
+    expect(accelerator(SHORTCUTS.library)).toBe('CmdOrCtrl+Shift+L')
+    for (const platform of ['darwin', 'win32', 'linux'] as const) expect(menuKeys(SHORTCUTS.library, platform)).toEqual({ accelerator: 'CmdOrCtrl+Shift+L' })
+    expect(label(SHORTCUTS.library, 'mac')).toBe('⇧⌘L')
+    expect(label(SHORTCUTS.library, 'windows')).toBe('Ctrl+Shift+L')
+    expect(label(SHORTCUTS.library, 'linux')).toBe('Ctrl+Shift+L')
+    expect(ariaKeys(SHORTCUTS.library, 'mac')).toBe('Meta+Shift+L')
+    // No handler of a place takes the press first: on the Canvas, in a Session view, in a Terminal Node.
+    for (const platform of PLATFORMS) {
+      const inTerminal = insideTerminal()
+      for (const target of [document.body, inTerminal]) {
+        const keyL = primary(platform, { key: 'L', code: 'KeyL', shiftKey: true, target })
+        expect(SHORTCUT_LIST.filter((shortcut) => shortcut !== SHORTCUTS.library && matches(keyL, shortcut, platform)).map((shortcut) => shortcut.id)).toEqual([])
+      }
+      inTerminal.closest('.w-terminal')?.remove()
+    }
+    expect(matches(primary('mac', { key: 'L', code: 'KeyL', shiftKey: true }), SHORTCUTS.library, 'mac')).toBe(true)
+  })
 })
 
 describe('label', () => {
@@ -323,5 +344,13 @@ describe('xterm.js and the keys of the app menu outside macOS', () => {
     expect(menuKeys(SHORTCUTS.shortcuts, 'win32')).toMatchObject({ registerAccelerator: false })
     expect(matches(primary('windows', { key: '/', target: insideTerminal() }), SHORTCUTS.shortcuts, 'windows')).toBe(false)
     document.querySelector('.w-terminal')?.remove()
+  })
+
+  it('lets Ctrl+Shift+L through, with a Russian layout too: View ▸ Library gets it from a focused Terminal, and the shell had no use for it', () => {
+    expect(pressInXterm({ key: 'L', code: 'KeyL', keyCode: 76, ctrlKey: true, shiftKey: true })).toBe(false)
+    expect(pressInXterm({ key: 'Д', code: 'KeyL', keyCode: 76, ctrlKey: true, shiftKey: true })).toBe(false)
+    // Ctrl+L without Shift is the shell's (it clears the screen): xterm.js keeps it, which is why the key carries Shift.
+    expect(pressInXterm({ key: 'l', code: 'KeyL', keyCode: 76, ctrlKey: true })).toBe(true)
+    expect(menuKeys(SHORTCUTS.library, 'win32')).not.toHaveProperty('registerAccelerator')
   })
 })

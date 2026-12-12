@@ -14,7 +14,8 @@ import { ms } from '../time-scale'
 // names the mode, the Workflow folder and the repositories, `bin/ticket root` the Tickets root, and
 // `bin/epic-status` answers with the Tickets, their `Branch:` and `Repo:` lines included. gh is a
 // stub that answers by the folder it runs in, so each repository has its own PRs. worfy must write
-// nothing into the Workflow folder or the repositories: no file, no ref, no fetch.
+// nothing into the repositories: no file, no ref, no fetch. Into the Workflow folder it writes only a
+// person's edit of a section (worfy-epic-overview ticket 10, ADR-0123): nothing without one.
 
 const repoRoot = join(import.meta.dirname, '..', '..')
 /** With WORFY_EVIDENCE=1 the light and dark snapshots are kept as the ticket's evidence (rules: .scratch/<epic>/evidence/NN-what.png). */
@@ -193,7 +194,7 @@ async function evidence(window: Page, name: string): Promise<void> {
   copyFileSync(shots.dark, join(EVIDENCE, `23-${name}-dark.png`))
 }
 
-test('a Silent Project: the Epic frame with its title and the Tickets come from the Workflow folder, the HANDOFF Node too; nothing is written', async () => {
+test('a Silent Project: the Epic frame with its title and the Tickets come from the Workflow folder, the HANDOFF Node too; only the person’s edit is written', async () => {
   const repo = makeRepo(join(scratch, 'silent-app'))
   // A worktree on a Ticket branch: in Silent mode its branch is not read for a status.
   git(repo, 'worktree', 'add', '-q', '-b', 'demo/02', join(repo, '.claude', 'worktrees', '02'))
@@ -208,6 +209,7 @@ test('a Silent Project: the Epic frame with its title and the Tickets come from 
   const harnessLog = stubHarness(claudeHome, { mode: 'silent', workflow_folder: folder, workspace: null, repos: [{ name: 'silent-app', path: repo, gate_key: 'silent-app' }] }, join(folder, '.scratch'), epicStatus)
   const gh = stubGh(join(scratch, 'gh'))
   writeProject(dataDir, 'silent-app-00000023', 'silent-app', repo)
+  const editedFile = join(folder, '.scratch', 'demo', 'issues', '02-ticket-2.md')
 
   // `git status` may refresh .git/index itself, so it runs before the listing, not after.
   const beforeGit = gitState(repo)
@@ -229,6 +231,27 @@ test('a Silent Project: the Epic frame with its title and the Tickets come from 
     await expect(window.getByTestId('handoff-node')).toBeVisible()
     await expect(window.getByTestId('handoff-body')).toContainText('State kept in the Workflow folder.')
     await evidence(window, 'silent-project')
+
+    // Without an edit nothing is written to the Workflow folder.
+    expect(listing(folder)).toEqual(before.folder)
+    // The person's edit (worfy-epic-overview tickets 10 and 12, ADR-0123): in Silent mode «Done» on a section is the
+    // write of that file. «Edit» on the section of Ticket 02 in the Epic overview, the new text, «Done».
+    await frame.locator('.w-epic__title').dblclick()
+    const overview = window.locator('[data-testid="epic-overview"][data-epic="demo"]')
+    await expect(overview).toBeVisible({ timeout: ms(30_000) })
+    await overview.getByRole('tab', { name: 'Tickets' }).click()
+    await overview.locator('[data-testid="epic-overview-ticket"][data-num="2"]').getByTestId('epic-overview-ticket-toggle').click()
+    const body = overview.locator('[data-testid="epic-overview-ticket"][data-num="2"]').getByTestId('ticket-body')
+    await body.getByRole('button', { name: 'Edit «Где в коде»' }).click({ timeout: ms(15_000) })
+    await expect(body.getByRole('textbox', { name: 'Markdown of «Где в коде»' })).toBeFocused({ timeout: ms(10_000) })
+    await window.keyboard.press('ControlOrMeta+a')
+    await window.keyboard.type('## Где в коде\n\n- `src/b.ts`')
+    await body.getByRole('button', { name: 'Done' }).click()
+    await expect(body.getByRole('button', { name: 'Edit «Где в коде»' })).toBeVisible({ timeout: ms(10_000) })
+    await expect(body).toContainText('src/b.ts')
+    // Silent mode: no mark and no «Save».
+    await expect(overview.getByText('not in main yet', { exact: true })).toHaveCount(0)
+    await expect(overview.getByRole('button', { name: /^Save/u })).toHaveCount(0)
   } finally {
     await launched.close()
   }
@@ -236,7 +259,11 @@ test('a Silent Project: the Epic frame with its title and the Tickets come from 
   const calls = readFileSync(harnessLog, 'utf8')
   expect(calls).toContain(`ticket root in ${repo}`)
   expect(calls).not.toContain('--ref')
-  expect(listing(folder)).toEqual(before.folder)
+  // Only the file of the edit changed in the Workflow folder: no other file, no temporary one left.
+  const after = listing(folder)
+  expect(Object.keys(after).sort()).toEqual(Object.keys(before.folder).sort())
+  expect(Object.keys(after).filter((key) => after[key] !== before.folder[key])).toEqual([relative(folder, editedFile)])
+  expect(readFileSync(editedFile, 'utf8')).toBe(ticketMarkdown({ num: 2, status: 'open', state: 'open' }).replace('- `src/a.ts`', '- `src/b.ts`'))
   expect(listing(repo)).toEqual(before.repo)
   expect(gitState(repo)).toEqual(before.git)
 })

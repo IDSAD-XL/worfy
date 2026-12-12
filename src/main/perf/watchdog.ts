@@ -27,6 +27,8 @@
 // The log. <data folder>/diagnostics/main-thread.log, one line per block: `<ISO time> <ms> <label>`. When a line would
 // take the file past 1 MiB, it becomes main-thread.log.1 and the older ones move up to .3: at most 4 MiB in all, as
 // the link journal (src/main/link/log-file.ts). A file that cannot be written stops the log, said once on the console.
+// The renderer's long frames (worfy-polish ticket 226) go to renderer-frames.log through the same BlockLog, line format
+// and rotation, and Settings → Diagnostics reads both.
 import { AsyncLocalStorage, createHook } from 'node:async_hooks'
 import { appendFileSync, mkdirSync, renameSync, statSync } from 'node:fs'
 import { readFile } from 'node:fs/promises'
@@ -42,6 +44,12 @@ export const BLOCK_THRESHOLD_MS = 200
 export const UNKNOWN_TASK = 'unknown'
 
 export const BLOCK_LOG_FILE = 'main-thread.log'
+
+/**
+ * The log of the renderer's long frames (worfy-polish ticket 226), in the same folder, format and rotation: the windows
+ * send their frames over `diagnostics.rendererLog` (src/renderer/perf/long-frames.ts, src/main/ipc/diagnostics.ts).
+ */
+export const RENDERER_LOG_FILE = 'renderer-frames.log'
 
 /** How often the watchdog looks at what it saw. */
 export const WATCHDOG_TICK_MS = 1_000
@@ -108,6 +116,8 @@ export function parseBlockLine(line: string): Block | null {
 export interface BlockLogOptions {
   /** The folder of the log: <data folder>/diagnostics (diagnosticsDir() of src/main/storage/paths.ts). */
   dir: string
+  /** The name of the file in `dir`; BLOCK_LOG_FILE by default, RENDERER_LOG_FILE for the renderer's long frames. */
+  file?: string
   /** The size at which the file rotates; 1 MiB by default. */
   maxBytes?: number
   /** How many rotated files are kept; 3 by default, so 4 MiB in all. */
@@ -117,8 +127,8 @@ export interface BlockLogOptions {
 }
 
 /** The files of the log in `dir`, the current one first. */
-export function blockLogFiles(dir: string, files = 3): string[] {
-  const file = join(dir, BLOCK_LOG_FILE)
+export function blockLogFiles(dir: string, files = 3, name = BLOCK_LOG_FILE): string[] {
+  const file = join(dir, name)
   return [file, ...Array.from({ length: files }, (_, index) => `${file}.${index + 1}`)]
 }
 
@@ -133,7 +143,7 @@ export class BlockLog {
   private rotationFailed = false
 
   constructor(private readonly options: BlockLogOptions) {
-    this.path = join(options.dir, BLOCK_LOG_FILE)
+    this.path = join(options.dir, options.file ?? BLOCK_LOG_FILE)
     this.maxBytes = options.maxBytes ?? 1024 * 1024
     this.files = options.files ?? 3
     this.rename = options.rename ?? renameSync
@@ -153,7 +163,7 @@ export class BlockLog {
       this.size += bytes
     } catch (error) {
       this.broken = true
-      console.warn(`[worfy] the main-thread log ${this.path} cannot be written, it stops: ${error instanceof Error ? error.message : String(error)}`)
+      console.warn(`[worfy] the diagnostics log ${this.path} cannot be written, it stops: ${error instanceof Error ? error.message : String(error)}`)
     }
   }
 
@@ -165,12 +175,12 @@ export class BlockLog {
     } catch (error) {
       if (this.rotationFailed) return
       this.rotationFailed = true
-      console.warn(`[worfy] the main-thread log ${this.path} could not rotate, it goes on in the same file: ${error instanceof Error ? error.message : String(error)}`)
+      console.warn(`[worfy] the diagnostics log ${this.path} could not rotate, it goes on in the same file: ${error instanceof Error ? error.message : String(error)}`)
     }
   }
 
   private rotate(): void {
-    const [, ...older] = blockLogFiles(this.options.dir, this.files)
+    const [, ...older] = blockLogFiles(this.options.dir, this.files, this.options.file)
     removeFile(older[older.length - 1]!)
     for (let index = older.length - 2; index >= 0; index -= 1) {
       if (sizeOf(older[index]!) >= 0) this.rename(older[index]!, older[index + 1]!)
@@ -350,10 +360,25 @@ export function countBlockDays(text: string, now: number, days = 14): BlockDay[]
     }))
 }
 
+/** The text of the log `name` in `dir`, its rotated files too; '' for a file that is not there. */
+export async function readBlockLog(dir: string, name = BLOCK_LOG_FILE): Promise<string> {
+  const texts = await Promise.all(blockLogFiles(dir, 3, name).map((file) => readFile(file, 'utf8').catch(() => '')))
+  return texts.join('\n')
+}
+
 /** Reads the log in `dir`, its rotated files too, and counts it by day. */
 export async function readBlockDays(dir: string, now: number, days = 14): Promise<BlockDay[]> {
-  const texts = await Promise.all(blockLogFiles(dir).map((file) => readFile(file, 'utf8').catch(() => '')))
-  return countBlockDays(texts.join('\n'), now, days)
+  return countBlockDays(await readBlockLog(dir), now, days)
+}
+
+/** The `count` newest blocks of the log's text up to `now`, the newest first. */
+export function newestBlocks(text: string, now: number, count: number): Block[] {
+  const blocks: Block[] = []
+  for (const line of text.split('\n')) {
+    const block = parseBlockLine(line)
+    if (block !== null && block.at <= now) blocks.push(block)
+  }
+  return blocks.sort((a, b) => b.at - a.at).slice(0, count)
 }
 
 /** Starts the app's watchdog over the log in `dir`; answers its stop. */

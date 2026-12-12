@@ -101,6 +101,14 @@ describe('Settings → Vendors', () => {
     expect(row('codex').dataset.state).toBe('known')
   })
 
+  it('has no Add account yet: a second Vendor account only appears with the Wave where Sessions run in its folder (worfy-accounts 03)', async () => {
+    preload(BOTH, { claude: ok([CLAUDE]), codex: ok([CODEX_PLUS]) })
+    await renderSection()
+    await lineOf('codex', 'vendor-account')
+    expect(screen.queryByRole('button', { name: /add account/iu })).toBeNull()
+    expect(document.body.textContent ?? '').not.toMatch(/add account/iu)
+  })
+
   it('«Sign in to Codex» waits for the sign-in in the browser, then shows the account it ended with', async () => {
     const main = preload(BOTH, { claude: ok([CLAUDE]), codex: ok([CODEX_OUT]) })
     await renderSection()

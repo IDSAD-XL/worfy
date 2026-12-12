@@ -9,6 +9,7 @@ import type { SideReply } from '../../shared/agent/side-question'
 import type { Question } from '../../shared/agent/questions'
 import type { ModelOption, SessionSettings } from '../../shared/agent/settings'
 import type { SessionKind } from '../../shared/ipc/sessions'
+import type { SessionAccount } from '../../shared/vendors/account'
 import type { AutoApprovalMode } from '../../shared/settings/app-settings'
 import type { ApprovalRequest, Decision } from '../agent/auto-approve/policy'
 import { dataRoot } from '../storage/paths'
@@ -187,6 +188,12 @@ export interface SessionStart {
    * a driver whose mcp part `restarts` starts its agent without them. Absent or empty: none.
    */
   mcpOff?: readonly string[] | undefined
+  /**
+   * The Vendor account the Session runs under, from its record (SessionLaunch.account, worfy-accounts ticket 06): the
+   * same for every process of the Session. The driver puts the account's folder into its agent's environment from
+   * worfy-accounts ticket 08 on; absent: a Session that records no account.
+   */
+  account?: SessionAccount | undefined
   /** The agent's process' stderr, kept to explain a crash. */
   stderr(data: string): void
   /** Told of each process the agent starts, so the Session can wait for its exit. */

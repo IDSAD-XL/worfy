@@ -536,8 +536,13 @@ export async function readMainRed(gateDir: string, root: string, platform: NodeJ
 // ── all together ─────────────────────────────────────────────────────────────
 
 export interface GateReaderOptions {
-  /** The Claude home (src/main/storage/paths.ts, claudeHome()): the transcripts are in its projects/. */
+  /** The Claude home (src/main/storage/paths.ts, claudeHome()): the Harness is found from it, and the transcripts are in its projects/. */
   home: string
+  /**
+   * The Claude Code folders whose projects/ hold the transcripts, when not `home` alone: those of the Machine in the app
+   * (src/main/storage/vendor-homes.ts, worfy-polish ticket 234). The latest gate line of any of them counts.
+   */
+  transcriptHomes?: () => Promise<readonly string[]>
   /**
    * The Harness home (src/main/storage/paths.ts, harnessHome()); WORFY_HARNESS_HOME or
    * <home>/worfy-harness by default. The Gate registry and state are in the gate/ folder of the
@@ -591,6 +596,7 @@ export class GateReader {
 
   async read(root: string, worktrees: readonly Worktree[]): Promise<(Worktree & { gate: GateState })[]> {
     const { home } = this.options
+    const transcriptHomes = this.options.transcriptHomes === undefined ? [home] : await this.options.transcriptHomes()
     const gateDir = this.gateDir()
     const key = await gateKey(await readGateConfig(gateDir), root)
     const names = await listState(gateDir)
@@ -608,7 +614,11 @@ export class GateReader {
         result.push({ ...worktree, gate: file })
         continue
       }
-      const sighting = await this.scanner.lastIn(join(home, 'projects', projectDirName(worktree.path)), { here: real[index]!, worktrees: real })
+      let sighting: GateSighting | null = null
+      for (const folder of transcriptHomes) {
+        const found = await this.scanner.lastIn(join(folder, 'projects', projectDirName(worktree.path)), { here: real[index]!, worktrees: real })
+        if (found !== null && (sighting === null || found.at > sighting.at)) sighting = found
+      }
       result.push({
         ...worktree,
         gate: sighting === null ? { outcome: 'none', source: 'none', at: null } : { outcome: sighting.outcome, source: 'transcript', at: sighting.at || null },

@@ -131,7 +131,7 @@ export const projectRuleDutyId = (projectId: string, ruleId: string): string => 
  * The built-in duties. Thresholds by default — decided without the owner (ticket 07, result section): a Session silent
  * or waiting for an answer 15 minutes (the measure of the attention core, SESSION_WAIT_MS), the main branch red 30
  * minutes. A run of a Session, Autopilot or the Limits that stopped is work that stands; what asks the user — a
- * question, a permission, a Ticket, a PR, a Health check row — waits for them.
+ * question, a permission, a Ticket, a PR, a Health check row, a Schedule — waits for them.
  */
 export const BUILTIN_DUTIES: readonly DutyDefinition[] = Object.freeze([
   {
@@ -154,7 +154,8 @@ export const BUILTIN_DUTIES: readonly DutyDefinition[] = Object.freeze([
   {
     id: 'waits-for-user',
     title: 'Waits for you',
-    trigger: { kind: 'items', match: [{ source: 'session', kinds: ['question', 'permission'] }, { source: 'ticket-waits' }, { source: 'pr-inbox' }, { source: 'health' }] },
+    // A Schedule's items wait for the user too: a run that needs you, missed dates, Needs Accept, a pause (worfy-polish 218).
+    trigger: { kind: 'items', match: [{ source: 'session', kinds: ['question', 'permission'] }, { source: 'ticket-waits' }, { source: 'pr-inbox' }, { source: 'health' }, { source: 'schedule' }] },
     actions: { open: 'hand-over', 'pr-follow': 'ask' },
     thresholdMinutes: 15,
   },

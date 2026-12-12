@@ -5,7 +5,7 @@
 // read by harness-hooks.ts.
 import type { VendorDriver } from '../driver'
 import { codexAccount } from './account'
-import { codexCapabilities } from './capabilities'
+import { codexCapabilities, codexRunnableModels } from './capabilities'
 import { codexCommands } from './commands'
 import { codexHarnessHooks } from './harness-hooks'
 import { codexHistory } from './history'
@@ -17,6 +17,7 @@ import { codexSession } from './session'
 const driver: VendorDriver = {
   id: 'codex',
   capabilities: codexCapabilities,
+  runnableModels: codexRunnableModels,
   session: codexSession,
   account: codexAccount,
   limits: codexLimits,

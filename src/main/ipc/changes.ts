@@ -253,17 +253,17 @@ let sharedTargets: Promise<TargetsDeps> | undefined
  */
 function appTargets(): Promise<TargetsDeps> {
   sharedTargets ??= (async (): Promise<TargetsDeps> => {
-    const [{ layoutStore }, { bindingStore }, { ClaudeHomeRegistry }, { claudeHome }, { projectStore }, { sharedNodeSessions }, { sharedOrchestrators }, { sharedAutopilot }] = await Promise.all([
+    const [{ layoutStore }, { bindingStore }, { ClaudeHomeRegistry }, { claudeHomes }, { projectStore }, { sharedNodeSessions }, { sharedOrchestrators }, { sharedAutopilot }] = await Promise.all([
       import('../layout/store'),
       import('../layout/bindings'),
       import('../claude-home/registry'),
-      import('../storage/paths'),
+      import('../storage/vendor-homes'),
       import('../projects/store'),
       import('../agent/app-node-sessions'),
       import('../agent/app-orchestrators'),
       import('./autopilot'),
     ])
-    const claude = new ClaudeHomeRegistry({ home: claudeHome() })
+    const claude = new ClaudeHomeRegistry({ homes: claudeHomes })
     const reported = (id: string | null | undefined): string | null => (typeof id === 'string' && id !== '' && !id.startsWith('pending-') ? id : null)
     return {
       nodes: (projectId) => layoutStore().get(projectId).layout.nodes,

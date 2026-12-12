@@ -11,7 +11,7 @@ import { join, relative } from 'node:path'
 import { EventEmitter } from 'node:events'
 import type { IpcMainInvokeEvent } from 'electron'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import type { AskList, AskSourceSession } from '../../src/shared/asks/asks'
+import { askListSchema, type AskList, type AskSourceSession } from '../../src/shared/asks/asks'
 import type { JournalEvent } from '../../src/shared/autopilot/journal'
 import type { AcceptanceState } from '../../src/shared/ipc/acceptance'
 import type { AutopilotState } from '../../src/shared/ipc/autopilot'
@@ -719,6 +719,24 @@ describe("the hub's sources (src/main/asks/sources.ts) over stand-in parts of th
     h.ticketsChanged(projects[0]!.path, [ticket(4)])
     await pass(0)
     expect(window.sent.at(-1)?.asks.map((ask) => [ask.verb, ask.kind, ask.text])).toEqual([['Answer', 'ticket', 'Which database?']])
+  })
+
+  it('a Ticket with a Question, one with an Action and an old one each give their form; a Ticket blocked without Waits: gives no Ask (worfy-polish ticket 220)', async () => {
+    const h = standIns()
+    const { window } = await start(h)
+    h.ticketsChanged(projects[0]!.path, [
+      ticket(4, { question: 'Postgres or SQLite?', options: ['Postgres (recommended)', 'SQLite'] }),
+      ticket(5, { action: 'Open the Acceptance view and pass item 2' }),
+      ticket(6),
+      ticket(7, { waits: null, blockedReason: 'waits for the 0.5 release' }),
+    ])
+    await pass(0)
+    const list = askListSchema.parse(window.sent.at(-1))
+    expect(list.asks.map((ask) => [ask.target, ask.form, ask.text])).toEqual([
+      [{ kind: 'ticket', epic: 'worfy-memory', num: 4 }, 'question', 'Postgres or SQLite?'],
+      [{ kind: 'ticket', epic: 'worfy-memory', num: 5 }, 'action', 'Open the Acceptance view and pass item 2'],
+      [{ kind: 'ticket', epic: 'worfy-memory', num: 6 }, 'legacy', 'Which database?'],
+    ])
   })
 
   it('a check in Ready to check of Acceptance gives the Accept Ask of its Project only', async () => {

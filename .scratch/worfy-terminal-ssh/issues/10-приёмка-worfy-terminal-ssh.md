@@ -2,7 +2,7 @@
 
 Type: task
 Status: blocked
-Blocked reason: шаги владельца на его сервере и подписке; Autopilot не берёт
+Blocked reason: Действие: после влития Ticket-ов 01–09 (01 сам ждёт сервер владельца) пройти на Stable copy или `pnpm dev`, на своём сервере и на подписке, шесть пунктов «Готово, когда» spec-а worfy-terminal-ssh; протокол ведёт агент. Autopilot не берёт
 Waits: owner
 Blocked by: 01, 02, 03, 04, 05, 06, 07, 08, 09
 Source: «Готово, когда» Epic-а worfy-terminal-ssh ([spec.md](../spec.md)); решения владельца 2026-10-18, пункты 1–9; `evidence/01-spike-ssh.md` Ticket-а 01 — цифры, с которыми сравнивать

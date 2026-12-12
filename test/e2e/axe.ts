@@ -17,6 +17,11 @@ export { describeViolations, FAILING_IMPACTS, failingViolations, lesserViolation
 export interface AxeScan {
   /** A CSS selector: only this part of the page is checked. The whole page when absent. */
   include?: string
+  /**
+   * A CSS selector left out of the check: a <webview>, whose page is another web contents that axe cannot reach (its
+   * internal frame would only make axe wait for an answer that never comes).
+   */
+  exclude?: string
 }
 
 /** Runs axe on the page (or its `include` part) and returns the violations of every impact. */
@@ -30,6 +35,7 @@ export async function axeViolations(page: Page, scan: AxeScan = {}): Promise<Res
   )
   let builder = new AxeBuilder({ page }).setLegacyMode(true)
   if (scan.include !== undefined) builder = builder.include(scan.include)
+  if (scan.exclude !== undefined) builder = builder.exclude(scan.exclude)
   const results = await builder.analyze()
   return results.violations
 }

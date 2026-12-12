@@ -11,6 +11,7 @@ import './epic-returns.css'
 // frequent first, with the reasons and the Tickets of each (variant A of the prototype). Returns seen only as a new
 // commit stand on their own line (owner 2026-12-04, question 2 of the spec). The paths are read by main when the
 // popover opens (`epicReturns.read`), never polled: «Reading …» shows until they are. No model call, nothing is written.
+// The Work tab of the Epic overview shows the same summary from the same read (worfy-epic-overview ticket 09).
 export const order = 47
 
 type View = { kind: 'reading' } | { kind: 'read'; value: EpicReturnsRead } | { kind: 'failed'; reason: string }
@@ -73,22 +74,76 @@ function Summary({ value }: { value: EpicReturnsRead }) {
   )
 }
 
+/**
+ * The read of the Epic's returns, asked by `read` — when «Returns» opens, or «Read returns» on the Work tab of the Epic
+ * overview (EpicReturnsPanel) is pressed — and never otherwise: one channel, one budget of calls.
+ */
+function useEpicReturnsRead(projectId: string, epic: string): { view: View; read: () => void } {
+  const [view, setView] = useState<View>({ kind: 'reading' })
+  // Only the answer of the last read is shown.
+  const asked = useRef(0)
+  const read = useCallback(() => {
+    const call = ++asked.current
+    setView({ kind: 'reading' })
+    void invoke('epicReturns.read', { projectId, epic }).then((result) => {
+      if (call === asked.current) setView(result.ok ? { kind: 'read', value: result.value } : { kind: 'failed', reason: result.error })
+    })
+  }, [projectId, epic])
+  return { view, read }
+}
+
+/** What a read shows: «Reading …», why it failed, or the summary. `count` — the Tickets whose paths are read. */
+function EpicReturnsBody({ view, count }: { view: View; count: number }) {
+  if (view.kind === 'reading')
+    return (
+      <div role="status" className="w-returns__reading" data-testid="epic-returns-reading">
+        <span className="w-returns__spinner" aria-hidden="true" />
+        Reading the paths of {plural(count, 'Ticket')}…
+      </div>
+    )
+  if (view.kind === 'failed')
+    return (
+      <p className="w-returns__failed" role="alert" data-testid="epic-returns-failed">
+        The paths were not read: {view.reason}
+      </p>
+    )
+  return <Summary value={view.value} />
+}
+
+/**
+ * The same summary in the flow of a page — the Work tab of the Epic overview (epic-overview/WorkTab.tsx): nothing is read
+ * until «Read returns» is pressed, and «Read again» reads once more. `className` — the holder's own place on that page.
+ */
+export function EpicReturnsPanel({ projectId, epic, count, className }: { projectId: string; epic: string; count: number; className?: string }) {
+  const { view, read } = useEpicReturnsRead(projectId, epic)
+  const [asked, setAsked] = useState(false)
+  const ask = () => {
+    setAsked(true)
+    read()
+  }
+  return (
+    <>
+      <button type="button" className="w-link" onClick={ask}>
+        {asked ? 'Read again' : 'Read returns'}
+      </button>
+      {asked ? (
+        <div className={`w-returns${className === undefined ? '' : ` ${className}`}`}>
+          <EpicReturnsBody view={view} count={count} />
+        </div>
+      ) : null}
+    </>
+  )
+}
+
 function EpicReturnsButton({ projectId, epic, count }: { projectId: string; epic: string; count: number }) {
   const [open, setOpen] = useState(false)
-  const [view, setView] = useState<View>({ kind: 'reading' })
-  // Only the answer of the last opening is shown.
-  const asked = useRef(0)
+  const { view, read } = useEpicReturnsRead(projectId, epic)
   const onOpenChange = useCallback(
     (next: boolean) => {
       setOpen(next)
-      if (!next) return
-      const call = ++asked.current
-      setView({ kind: 'reading' })
-      void invoke('epicReturns.read', { projectId, epic }).then((result) => {
-        if (call === asked.current) setView(result.ok ? { kind: 'read', value: result.value } : { kind: 'failed', reason: result.error })
-      })
+      if (next) read()
     },
-    [projectId, epic],
+    [read],
   )
   const heading = `Returns · ${epic}`
   return (
@@ -116,18 +171,7 @@ function EpicReturnsButton({ projectId, epic, count }: { projectId: string; epic
       }
     >
       <div className="w-returns__heading">{heading}</div>
-      {view.kind === 'reading' ? (
-        <div role="status" className="w-returns__reading" data-testid="epic-returns-reading">
-          <span className="w-returns__spinner" aria-hidden="true" />
-          Reading the paths of {plural(count, 'Ticket')}…
-        </div>
-      ) : view.kind === 'failed' ? (
-        <p className="w-returns__failed" role="alert" data-testid="epic-returns-failed">
-          The paths were not read: {view.reason}
-        </p>
-      ) : (
-        <Summary value={view.value} />
-      )}
+      <EpicReturnsBody view={view} count={count} />
     </Popover>
   )
 }

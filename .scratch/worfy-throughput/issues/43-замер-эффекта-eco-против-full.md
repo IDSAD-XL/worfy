@@ -2,8 +2,7 @@
 
 Type: task
 Status: blocked 2026-10-30T02:45Z
-Blocked reason: paid compare done (#1038); owner 2026-10-30: worfy's profile stays full, a friend tests eco on their own tasks; step 3 waits for those results
-Waits: owner
+Blocked reason: Ждёт результатов знакомого владельца: он проверяет `eco` на своих задачах (решение владельца 2026-10-30; профиль worfy остаётся `full`); срока нет. Платное сравнение сделано (#1038); шаг 3 — после этих результатов
 Blocked by: 19, 36, 37, 39
 Source: [spec.md](../spec.md), раздел «Решения владельца 2026-10-28: меньше token-ов на Ticket, чтобы хватало Limits подписки», идеи 4 и 10, строки
 L2–L4 таблицы «Цель и числа»; решение 14 раздела «процесс» (платный eval — только с «да» владельца);

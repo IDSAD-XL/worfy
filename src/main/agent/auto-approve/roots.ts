@@ -37,6 +37,7 @@
 // ignore case on macOS too (its disks usually do); roots compare it exactly there, as a path that
 // differs in case only from a root may be another folder.
 import fs from 'node:fs'
+import { join } from 'node:path'
 import { isNewTempFolder } from './shell'
 
 /** The kinds of allowed roots. */
@@ -155,6 +156,12 @@ export interface RootsInput {
   dataDir: string | null
   /** The Harness home. */
   harnessHome: string | null
+  /**
+   * CLAUDE_CONFIG_DIR and CODEX_HOME of the Session, when set (worfy-accounts ticket 10): the folder of its Vendor
+   * account, hard as ~/.claude and ~/.codex. The folder of every account of worfy's list in `dataDir` is hard as well.
+   */
+  claudeConfigDir?: string | null
+  codexHome?: string | null
   /** The folders of live Sessions other than the Run's. */
   otherSessions: readonly string[]
   /** Worktrees of the Project outside the Run (git worktree list, without the Wave's and the Run Session's own). */
@@ -201,6 +208,29 @@ const HOME_AREAS: ReadonlyArray<[HardCategory, string]> = [
 /** Hard areas where reading is fine: it is the writing that breaks other work. */
 const READABLE: ReadonlySet<HardCategory> = new Set(['harness-home', 'other-session', 'other-worktree'])
 
+/**
+ * The folder of each Vendor account worfy's list in the data folder `dataDir` names (`vendor-accounts.json`,
+ * src/main/vendors/accounts-store.ts), with its Vendor; none without the folder, the file, or a list that reads. Read
+ * here as the guard reads it (protected-areas.cjs), so the two keep one list.
+ */
+export function vendorAccountFoldersIn(dataDir: string | null): { vendor: 'claude' | 'codex'; folder: string }[] {
+  if (dataDir === null) return []
+  let parsed: unknown
+  try {
+    parsed = JSON.parse(fs.readFileSync(join(dataDir, 'vendor-accounts.json'), 'utf8'))
+  } catch {
+    return []
+  }
+  const accounts = typeof parsed === 'object' && parsed !== null && Array.isArray((parsed as { accounts?: unknown }).accounts) ? ((parsed as { accounts: unknown[] }).accounts as unknown[]) : []
+  const out: { vendor: 'claude' | 'codex'; folder: string }[] = []
+  for (const account of accounts) {
+    if (typeof account !== 'object' || account === null) continue
+    const { vendor, folder } = account as { vendor?: unknown; folder?: unknown }
+    if ((vendor === 'claude' || vendor === 'codex') && typeof folder === 'string' && folder !== '') out.push({ vendor, folder })
+  }
+  return out
+}
+
 export function rootsOf(input: RootsInput): Roots {
   const win = input.platform === 'win32'
   const fsys = input.fs ?? nodeFileSystem
@@ -238,6 +268,10 @@ export function rootsOf(input: RootsInput): Roots {
   addHard('appdata', input.appData)
   addHard('worfy-data', input.dataDir)
   addHard('harness-home', input.harnessHome)
+  // The folders of the Vendor accounts (worfy-accounts ticket 10), as the guard's areas name them (protected-areas.cjs).
+  addHard('claude-home', input.claudeConfigDir)
+  addHard('codex-home', input.codexHome)
+  for (const { vendor, folder } of vendorAccountFoldersIn(input.dataDir)) addHard(vendor === 'codex' ? 'codex-home' : 'claude-home', folder)
   for (const path of input.otherSessions) addHard('other-session', path)
   for (const path of input.otherWorktrees) addHard('other-worktree', path)
 

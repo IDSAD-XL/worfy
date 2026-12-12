@@ -88,6 +88,29 @@ export const askTargetSchema = z.discriminatedUnion('kind', [
 ])
 export type AskTarget = z.infer<typeof askTargetSchema>
 
+/** What a Ticket that waits for the owner asks of them (worfy-polish ticket 220). */
+export const TICKET_FORMS = ['question', 'action', 'legacy'] as const
+export type TicketForm = (typeof TICKET_FORMS)[number]
+
+/**
+ * The form of a Ticket's Ask: its `Question:` first, then its `Action:`; with neither — a Ticket blocked before the
+ * Harness asked for them — `legacy`.
+ */
+export function ticketForm(ticket: Pick<Ticket, 'question' | 'action'>): TicketForm {
+  if ((ticket.question ?? '').trim() !== '') return 'question'
+  if ((ticket.action ?? '').trim() !== '') return 'action'
+  return 'legacy'
+}
+
+/**
+ * A Waiting Ticket: `blocked` with no `Waits:` line — it waits for a release, a date or the owner's later word, and
+ * asks nothing now. It is no Ask and not counted; the tab Work lists it in its own folded section (Waiting.tsx).
+ */
+export const isWaiting = (ticket: Pick<Ticket, 'state' | 'waits'>): boolean => ticket.state === 'blocked' && (ticket.waits ?? '').trim() === ''
+
+/** The Waiting Tickets of a list, in its order. */
+export const waitingTickets = <T extends Pick<Ticket, 'state' | 'waits'>>(tickets: readonly T[]): T[] => tickets.filter(isWaiting)
+
 /** An answer to a Ticket the owner sent and the Ticket does not show yet: `not-recorded` after ANSWER_RECORD_MS. */
 export const askSentSchema = z.object({ at: z.number().int().nonnegative(), state: z.enum(['sent', 'not-recorded']) })
 export type AskSent = z.infer<typeof askSentSchema>
@@ -109,6 +132,12 @@ export const askSchema = z.object({
   answerHere: z.boolean(),
   /** The answer sent and not recorded yet; null when none is. Only an Ask of kind `ticket` has one. */
   sent: askSentSchema.nullable(),
+  /**
+   * Only an Ask of kind `ticket` (worfy-polish ticket 220): what the Ticket asks — a `question` with options, one
+   * `action`, or `legacy`, a `Waits: owner` with neither (the old «Answer» to its `Blocked reason:`). Absent from an
+   * older worfy, read as `legacy`.
+   */
+  form: z.enum(TICKET_FORMS).optional(),
 })
 export type Ask = z.infer<typeof askSchema>
 
@@ -368,15 +397,20 @@ export function asksOf(sources: AskSources): Ask[] {
       ticket,
       sources.now,
     )
+    // The line says what the Ticket asks: its question, its step, or — an old Ticket — its Blocked reason. The panel
+    // takes the whole question from the workflow model (NeedsYou.tsx): this text is cut to ASK_TEXT_MAX.
+    const form = ticketForm(ticket)
+    const asked = form === 'question' ? ticket.question : form === 'action' ? ticket.action : ticket.blockedReason
     push({
       id: `ticket:${ticket.epic}/${nn(ticket.num)}:answer`,
       kind: 'ticket',
       title: ticket.title,
-      text: ticket.blockedReason ?? `${ticket.epic} ${nn(ticket.num)} — ${ticket.title}`,
+      text: asked ?? `${ticket.epic} ${nn(ticket.num)} — ${ticket.title}`,
       since: statusTime(ticket.statusAt),
       target: { kind: 'ticket', epic: ticket.epic, num: ticket.num },
       answerHere: true,
       sent,
+      form,
     })
   }
 

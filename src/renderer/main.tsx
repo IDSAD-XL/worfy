@@ -15,6 +15,7 @@ import { installGettingStartedNotice } from './getting-started/notice'
 import { useShownMachine } from './machines/shown-machine'
 import { WithMachineNotice } from './machines/WithMachineNotice'
 import { RunsView } from './flight-recorder/RunsView'
+import { installLongFrameLog } from './perf/long-frames'
 import { markPlatform } from './platform'
 import { PipelineBoard } from './pipeline/PipelineBoard'
 import { QuittingDialog } from './shell/QuittingDialog'
@@ -109,6 +110,8 @@ if (container) {
   installReviewOffers(followActiveProject)
   // The morning digest of the PR inbox at the first focus of the day (worfy-pr-inbox ticket 07).
   installPrInboxDigest()
+  // Each frame of 100 ms or more becomes a line of the renderer's diagnostics log (worfy-polish ticket 226).
+  installLongFrameLog()
   // A throw that no inner boundary caught shows what failed and «Reload window», not a blank window
   // (worfy-polish ticket 163): without a boundary React unmounts the whole tree.
   createRoot(container).render(

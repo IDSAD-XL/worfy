@@ -525,6 +525,16 @@ describe('GateReader', () => {
     expect((await reader.read(root, worktrees))[1]!.gate).toEqual({ outcome: 'none', source: 'transcript', at: '2026-10-05T11:00:00.000Z' })
   })
 
+  it('reads the transcripts of every Claude Code folder of the Machine, not the first alone (worfy-polish ticket 234)', async () => {
+    const { home, root, worktrees, marker } = await world()
+    await rm(marker)
+    // The first folder of the list has no transcript of the worktree; the second has its gate line.
+    const first = join(await tempDir(), 'claude-empty')
+    await mkdir(first)
+    const [, wt07] = await new GateReader({ home, transcriptHomes: async () => [first, home] }).read(root, worktrees)
+    expect(wt07!.gate).toEqual({ outcome: 'green', source: 'transcript', at: '2026-10-05T10:05:00.000Z' })
+  })
+
   it('takes the latest gate line across the worktree’s transcripts, by record time', async () => {
     const { home, root, worktree07, worktrees, marker } = await world()
     await rm(marker)

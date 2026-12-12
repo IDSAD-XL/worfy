@@ -18,12 +18,13 @@ import { layoutStore } from '../layout/store'
 import { readProjectSettings } from '../projects/settings'
 import { appSaveSignal } from '../product/save-signal'
 import { projectStore } from '../projects/store'
-import { claudeHome } from '../storage/paths'
+import { claudeHomeFolders } from '../storage/vendor-homes'
 import { appCodexSessions } from '../vendors/codex/sessions-on-canvas'
 import { vendorDriver } from '../vendors/registry'
 import { sharedRegistry, tellLiveSessions } from './app-registry'
 import { appNarrator } from './app-narrator'
 import { NodeSessions, signInRefusal, type KnownSessions } from './node-sessions'
+import { appSessionAccount } from './project-limits'
 import { SessionSettingsStore } from './session-settings'
 
 let shared: NodeSessions | null = null
@@ -43,7 +44,7 @@ let sources: { claude: ClaudeHomeRegistry; known: Record<VendorId, VendorSession
 /** One registry of the Claude home: an unchanged transcript is read once. */
 function sessionSources(): { claude: ClaudeHomeRegistry; known: Record<VendorId, VendorSessions> } {
   if (sources === null) {
-    const claude = new ClaudeHomeRegistry({ home: claudeHome() })
+    const claude = new ClaudeHomeRegistry({ homes: claudeHomeFolders })
     sources = { claude, known: vendorSessions(claude) }
   }
   return sources
@@ -88,6 +89,8 @@ export function sharedNodeSessions(): NodeSessions {
       defaultVendor: (projectId) => readProjectSettings(projectStore().dataDir(projectStore().get(projectId).id)).defaultVendor,
       vendorRefusal: signInRefusal((vendor) => vendorDriver(vendor).account, { trusted: SIGNED_IN_AT_FIRST_RUN }),
       vendorSessions: knownSessions,
+      // The Project's Vendor account, recorded by its Sessions and checked before every resume (worfy-accounts ticket 06).
+      account: appSessionAccount,
       registry: sharedRegistry(),
       // The same file as the Orchestrators' (app-orchestrators.ts): one per Project, keyed by Node id.
       settings: new SessionSettingsStore((projectId) => projectStore().dataDir(projectStore().get(projectId).id)),

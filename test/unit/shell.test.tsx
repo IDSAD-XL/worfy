@@ -5,7 +5,7 @@ import type { IpcResult, WorfyBridge } from '../../src/shared/ipc/channels'
 import type { AppSettings } from '../../src/shared/settings/app-settings'
 import { collectExtensions } from '../../src/renderer/shell/registry'
 import { SidebarView } from '../../src/renderer/shell/Sidebar'
-import { ToolbarView } from '../../src/renderer/shell/Toolbar'
+import { ToolbarView, type ShellView } from '../../src/renderer/shell/Toolbar'
 import { AppShell } from '../../src/renderer/shell/AppShell'
 import { ListRow, SegmentedControl, StatusChip } from '../../src/renderer/theme/primitives'
 
@@ -524,6 +524,121 @@ describe('the sidebar, hidden and shown', () => {
       inBar.remove()
       toolbar.removeAttribute('data-focus-covered')
     })
+  })
+})
+
+// View ▸ Library (⇧⌘L, Ctrl+Shift+L; worfy-polish ticket 224): the app menu takes the key wherever the focus is and sends
+// the window `menu.command` with `library`; the shell opens Library of the Project it shows. It tells main whether it
+// shows one (`menu.library`), so the item is disabled in a window without a Project.
+describe('View ▸ Library', () => {
+  let emit: (channel: string, payload: unknown) => void
+  let calls: { channel: string; input: unknown }[]
+
+  beforeEach(() => {
+    // library-store keeps its state in a module: every test starts with a fresh one, the one the fresh shell imports.
+    vi.resetModules()
+    const handlers = new Map<string, Set<(payload: unknown) => void>>()
+    const ids = new Map<number, () => void>()
+    calls = []
+    emit = (channel, payload) => {
+      for (const handler of [...(handlers.get(channel) ?? [])]) handler(payload)
+    }
+    ;(globalThis as { worfy?: WorfyBridge }).worfy = {
+      invoke: (channel, input) => {
+        calls.push({ channel, input })
+        if (channel === 'menu.ready' || channel === 'menu.library') return Promise.resolve({ ok: true, value: undefined })
+        return new Promise(() => undefined)
+      },
+      on: (channel, handler) => {
+        const set = handlers.get(channel) ?? new Set()
+        handlers.set(channel, set)
+        set.add(handler)
+        const id = ids.size + 1
+        ids.set(id, () => set.delete(handler))
+        return id
+      },
+      off: (id) => ids.get(id)?.(),
+    }
+  })
+
+  afterEach(() => {
+    delete (globalThis as { worfy?: WorfyBridge }).worfy
+    vi.restoreAllMocks()
+  })
+
+  const PROJECT = { id: 'p1', name: 'one', branch: 'main' }
+  const told = () => calls.filter((call) => call.channel === 'menu.library').map((call) => call.input)
+
+  /** The shell on `view`, with a Terminal on the Canvas, and the Library store it opens. */
+  async function mount(project: typeof PROJECT | undefined, view: ShellView = 'canvas') {
+    const { AppShell: FreshShell } = await import('../../src/renderer/shell/AppShell')
+    const { useLibrary } = await import('../../src/renderer/results/library-store')
+    const terminal = (
+      <div className="w-node-surface w-terminal">
+        <div className="xterm">
+          <textarea aria-label="Terminal input" />
+        </div>
+      </div>
+    )
+    let result: ReturnType<typeof render> | undefined
+    await act(async () => {
+      result = render(<FreshShell project={project} view={view} canvas={terminal} session={<p>session body</p>} />)
+    })
+    const rerender = (next: typeof PROJECT | undefined, nextView: ShellView = view) =>
+      act(async () => result!.rerender(<FreshShell project={next} view={nextView} canvas={terminal} session={<p>session body</p>} />))
+    return { open: () => useLibrary.getState().open, close: () => act(() => useLibrary.setState({ open: null })), rerender }
+  }
+
+  const choose = (command: string) => act(async () => emit('menu.command', command))
+
+  it('follows `library` once mounted, and tells main the window shows a Project', async () => {
+    await mount(PROJECT)
+    expect(calls.filter((call) => call.channel === 'menu.ready').map((call) => call.input)).toContain('library')
+    expect(told()).toEqual([true])
+  })
+
+  it('opens Library of the Project the window shows: on the Canvas, in the Session view, and with a Terminal focused', async () => {
+    const { open, close, rerender } = await mount(PROJECT)
+    await choose('library')
+    expect(open()).toEqual({ projectId: 'p1', filter: 'all' })
+    close()
+    await rerender(PROJECT, 'session')
+    expect(screen.getByRole('main', { name: 'Session' })).toBeTruthy()
+    await choose('library')
+    expect(open()).toEqual({ projectId: 'p1', filter: 'all' })
+    close()
+    await rerender(PROJECT, 'canvas')
+    const terminal = screen.getByRole('textbox', { name: 'Terminal input', hidden: true })
+    terminal.focus()
+    expect(document.activeElement).toBe(terminal)
+    await choose('library')
+    expect(open()).toEqual({ projectId: 'p1', filter: 'all' })
+    // The Project of that moment: another Project opened since.
+    close()
+    await rerender({ id: 'p2', name: 'two', branch: 'main' })
+    await choose('library')
+    expect(open()).toEqual({ projectId: 'p2', filter: 'all' })
+  })
+
+  it('another command opens nothing', async () => {
+    const { open } = await mount(PROJECT)
+    await choose('toggleSidebar')
+    await choose('settings')
+    expect(open()).toBeNull()
+  })
+
+  it('without a Project tells main so, and a command that comes anyway opens nothing; a Project opened later turns it on', async () => {
+    const { open, rerender } = await mount(undefined)
+    expect(told()).toEqual([false])
+    await choose('library')
+    expect(open()).toBeNull()
+    await rerender(PROJECT)
+    expect(told()).toEqual([false, true])
+    // The same answer is not told again on every render; another Project of the window is no change either.
+    await rerender({ id: 'p2', name: 'two', branch: 'main' })
+    expect(told()).toEqual([false, true])
+    await rerender(undefined)
+    expect(told()).toEqual([false, true, false])
   })
 })
 

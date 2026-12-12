@@ -30,6 +30,12 @@ import { launchApp, pinWindowClock, viewButton } from './helpers'
 // of two Sessions, each the Wave Session of a Run of its own Epic, one more Session of no Run, and a limits.json with
 // the week at 40%. «Limits by Epic» beside «Hours by Epic» has both Epics and «—», the period's total opens the panel
 // «Where the Limits went» with its tabs.
+//
+// The fifth test (Epic worfy-agent-turn, ticket 10) stubs nothing: the Orchestrator's Session runs on the fake agent
+// (permission-interrupt.jsonl: one Bash call that asks, then the turn waits) in «Ask before tools». While its call waits
+// for the answer, the Day of Work track, which main follows, has the Orchestrator's lane with that wait hatched and no
+// text on the track, and the hatch grows as the window's clock moves on. The fake agent writes no transcript: the
+// Session is known by its Node on the Canvas, its wait by worfy's journal of Session states.
 
 const PROJECT = 'CanvasForAI-0e2e0e2e'
 const removeDir = (dir: string): Promise<void> => rm(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 })
@@ -72,7 +78,7 @@ function prepare(run?: RealRun): Record<string, string> {
 }
 
 /**
- * Replaces main's handler of `workTrack.read` with made-up work for the period asked, the same for the same
+ * Replaces main's handlers of `workTrack.read` and `workTrack.watch` (followed by nothing) with made-up work for the period asked, the same for the same
  * day whenever it is asked, and the Run `run` with its Wave as the service names them; `holes` adds a stretch
  * of yesterday where GitHub and git did not answer. `pinned`: the stub's now starts at that moment, as the
  * window's clock does (pinWindowClock); the machine's clock otherwise. Runs in main: everything it needs is
@@ -118,9 +124,8 @@ function stubWorkTrack(app: ElectronApplication, run: RealRun | null = null, hol
       { id: 'codex-0005', name: 'Codex review', vendor: 'codex', hidden: false, archived: false },
     ]
 
-    ipcMain.removeHandler('worfy:workTrack.read')
     const since = Date.now()
-    ipcMain.handle('worfy:workTrack.read', (_event, input: { projectId: string; period: { kind: 'day' | 'week' | 'month'; start: string } }) => {
+    const answer = (input: { projectId: string; period: { kind: 'day' | 'week' | 'month'; start: string } }) => {
       const now = pinned === null ? Date.now() : pinned + Date.now() - since
       // The transcripts of more than 30 days ago are deleted: no turns there, «no data» instead.
       const kept = new Date(new Date(now).getFullYear(), new Date(now).getMonth(), new Date(now).getDate() - 30).getTime()
@@ -222,8 +227,13 @@ function stubWorkTrack(app: ElectronApplication, run: RealRun | null = null, hol
         summary: { workMs, byEpic: EPICS.map((epic) => ({ epic, ms: Math.round(workMs / 4) })), prsMerged, runs: facts.filter((each) => each.kind === 'run').length, gaps: [], gapCount: gaps.length, days },
         loading: [],
       }
-      return { ok: true, value }
-    })
+      return value
+    }
+    ipcMain.removeHandler('worfy:workTrack.read')
+    ipcMain.handle('worfy:workTrack.read', (_event, input: Parameters<typeof answer>[0]) => ({ ok: true, value: answer(input) }))
+    // The view asks with `workTrack.watch` (worfy-agent-turn ticket 10): the same made-up work, and main follows nothing.
+    ipcMain.removeHandler('worfy:workTrack.watch')
+    ipcMain.handle('worfy:workTrack.watch', (_event, input: Parameters<typeof answer>[0]) => ({ ok: true, value: { view: answer(input), live: false } }))
   }, { real: run, holes, pinned })
 }
 
@@ -540,6 +550,60 @@ test('Work track: «Limits by Epic» from fixture transcripts of two Epics and l
     await window.keyboard.press('Escape')
     await expect(panel).toHaveCount(0)
     await expect(window.getByTestId('work-track')).toBeVisible()
+  } finally {
+    await launched.close()
+  }
+})
+
+test('Work track Day live: a Session on the fake agent waits for permission — its lane comes hatched, and the hatch grows (worfy-agent-turn ticket 10)', async () => {
+  const project = 'alpha-0e2e0a10'
+  const root = join(scratch, 'alpha')
+  const dataDir = join(scratch, 'data')
+  const claudeHome = join(scratch, 'claude-home')
+  mkdirSync(root, { recursive: true })
+  mkdirSync(claudeHome, { recursive: true })
+  mkdirSync(join(dataDir, project), { recursive: true })
+  writeFileSync(join(dataDir, 'projects.json'), JSON.stringify({ projects: [{ id: project, name: 'alpha', path: root }], activeId: project }))
+  const launched = await launchApp({ env: { WORFY_DATA_DIR: dataDir, WORFY_CLAUDE_HOME: claudeHome, WORFY_AGENT_SCRIPT: 'permission-interrupt' } })
+  try {
+    const { window, app } = launched
+    await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]?.setContentSize(1600, 1000))
+    // The window's clock runs as the machine's, and the test can move it on.
+    await pinWindowClock(window, Date.now())
+
+    // The Orchestrator's Session asks before tools; its first call waits for the answer.
+    const node = window.getByTestId('orchestrator-node')
+    await expect(node.getByTestId('orchestrator-state')).toHaveText('idle')
+    await node.locator('.w-orchestrator__header').dblclick()
+    const session = window.locator('.w-shell__view[data-view="session"]').getByTestId('session-view')
+    await expect(session.getByTestId('session-state')).toHaveText('idle')
+    await session.getByTestId('picker-permissions').click()
+    await window.getByTestId('picker-permissions-list').getByRole('option', { name: 'Ask before tools' }).click()
+    await expect(session.getByTestId('picker-permissions')).toHaveAttribute('data-value', 'default')
+    const field = session.getByRole('textbox', { name: 'Message Orchestrator' })
+    await field.fill('clean up')
+    await field.press('Enter')
+    await expect(session.getByTestId('permission-card')).toHaveAttribute('data-resolution', 'open')
+
+    // The Day of Work track: main follows it, and the Orchestrator's lane has the wait hatched, with no text.
+    await viewButton(window, 'history').click()
+    await window.getByRole('button', { name: 'Work track' }).click()
+    await window.locator('[role="group"][aria-label="Period"]').getByRole('button', { name: 'Day' }).click()
+    await expect(pressed(window, 'Period')).toHaveText('Day')
+    const lane = window.locator('[data-testid="work-track-lane"][data-lane-title="Orchestrator"]')
+    const wait = lane.getByTestId('work-track-wait')
+    await expect(wait).toHaveCount(1)
+    await expect(wait).toHaveAttribute('title', /^Waits for you · permission\n.+ – now · /u)
+    await expect(lane.locator('.w-wt-track')).toHaveText('')
+    await expect(window.getByTestId('work-track-now')).toBeVisible()
+    await snapshots(window, 'live-day', 'agent-turn-10')
+
+    // A minute later the open wait reaches the new «now»: it grows on the lane with no new answer of main.
+    /** The width of the hatch, in percent of the Day, as its style sets it. */
+    const width = async (): Promise<number> => Number(/width:\s*([\d.]+)%/u.exec((await wait.getAttribute('style')) ?? '')?.[1] ?? Number.NaN)
+    const before = await width()
+    await window.clock.fastForward(60_000)
+    await expect.poll(width).toBeGreaterThan(before)
   } finally {
     await launched.close()
   }

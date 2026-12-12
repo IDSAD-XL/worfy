@@ -62,8 +62,9 @@ mode статус ветки worktree Ticket-а идёт поверх стату
 показывает `claimed`. Ветка не меняет Ticket, который в checkout `blocked` или `done`, а ветка со статусом `open` или без
 статуса не меняет ничего. В Silent mode ветки не читаются.
 
-**Focus mode.** Двойной клик по карточке открывает Ticket в Focus mode: весь файл как markdown под той же шапкой. Над
-текстом Ticket с пунктами-checkbox в разделе готовности показывает матрицу Evidence: `Evidence · n of m verified`, затем
+**Focus mode.** Двойной клик по карточке открывает Ticket в Focus mode: весь файл как markdown под той же шапкой. Focus
+mode показывает один Ticket; вкладка Tickets в [Epic overview](epic-overview.md) показывает все Ticket-ы Epic-а с их
+результатами, раскрывает текст Ticket-а на месте и правит его по разделам. Над текстом Ticket с пунктами-checkbox в разделе готовности показывает матрицу Evidence: `Evidence · n of m verified`, затем
 строку на каждый пункт с его номером, началом его текста и состоянием — `Verified`, `Not verified: <reason>` (например,
 `needs windows stable, got windows installed`) или `Failed`, — а под ней строки Evidence этого пункта: вид и вердикт,
 платформа и копия, короткий SHA, ref. SHA открывает `<repository>/commit/<sha>`, а `PR #N` открывает
@@ -96,7 +97,9 @@ read» с причиной, а прочитанный ранее текст ос
 **Sidebar и Command palette.** Секция Epics перечисляет Epic-и активного Project-а — при «All Projects» в Project switcher
 sidebar-а затем Epic-и каждого другого Project-а, у которого они есть, каждый под его именем (см.
 [App shell](app-shell.md#sidebar)), — с их прогрессом, `N in work` и тем, сколько прошло с их последней работы («2h»,
-«3d»); клик центрирует frame. Последняя работа Epic-а — самая новая смена
+«3d»); клик центрирует frame, а двойной клик открывает [Epic overview](epic-overview.md): один Epic на всю основную
+область окна, с вкладками Overview, Spec, Tickets, Materials и Work; Esc или **Back** возвращает назад. «Open epic
+overview» в Command palette открывает его с клавиатуры, по строке на каждый Epic, закрытые тоже. Последняя работа Epic-а — самая новая смена
 статуса среди его Ticket-ов (время строки `Status:`: claim, block, done). Epic, ни один Ticket которого ещё не менял
 статус, берёт время последней записи своего `spec.md`. Сначала идут Epic-и с Ticket-ом в работе, потом остальные по
 последней работе, новые сверху. Epic без Ticket-а в работе и без работы дольше порога уходит в группу «Older · N» внизу

@@ -6,7 +6,8 @@ import { z } from 'zod'
 import { projectRuleSchema } from '../assistant/duties'
 import { projectIntegrationSchema } from '../integrations/types'
 import { CATEGORIES, LEVELS, type MaskingMode } from '../masking/categories'
-import { vendorIdSchema, type VendorId } from '../vendors/vendor'
+import { firstVendorAccountId } from '../vendors/account'
+import { VENDOR_IDS, vendorIdSchema, type VendorId } from '../vendors/vendor'
 
 /** The placeholders a template may contain, written as `{name}`. */
 export const PLACEHOLDERS = ['epic', 'NN', 'wave', 'slug', 'branch', 'tickets', 'repo', 'pr', 'sha', 'item', 'verdict', 'platform', 'copy'] as const
@@ -326,6 +327,14 @@ export const projectSettingsSchema = z.object({
    * ticket 23, spec decision 8); Claude Code when absent, and absent until the user chooses.
    */
   defaultVendor: vendorIdSchema.optional(),
+  /**
+   * The Vendor account of the Project, one per Vendor (worfy-accounts ticket 05; spec, owner's decisions 2 and 14): the
+   * id of one of the Machine's Vendor accounts (src/shared/vendors/account.ts). A Vendor not named here uses its first
+   * account (projectVendorAccount), and so does every Vendor of a file saved before the field. Once a Vendor gets its
+   * second account, every Project of the Machine gets the first one's id written here (src/main/projects/accounts.ts).
+   * Only writeProjectVendorAccounts (src/main/projects/settings.ts) changes it: Save of Project settings never does.
+   */
+  vendorAccounts: z.partialRecord(vendorIdSchema, z.string().min(1)).optional(),
   /** The team reviewer (worfy-human-review ticket 09); absent in a file saved before it, which reads as not answered. */
   humanReview: humanReviewSettingsSchema.optional(),
   /**
@@ -390,6 +399,14 @@ export const savedProjectSettingsSchema = projectSettingsSchema.extend({
   actionTemplates: actionTemplatesSchema.extend(optionalLater),
   terminalShell: terminalShellSettingSchema.optional().catch(undefined),
   defaultVendor: vendorIdSchema.optional().catch(undefined),
+  // A Vendor this version does not know (a data folder of a later worfy) is left out; the other Vendors' accounts stay.
+  vendorAccounts: z
+    .record(z.string(), z.unknown())
+    .transform((accounts) =>
+      Object.fromEntries(VENDOR_IDS.flatMap((vendor) => (typeof accounts[vendor] === 'string' && accounts[vendor] !== '' ? [[vendor, accounts[vendor]]] : []))) as Partial<Record<VendorId, string>>,
+    )
+    .optional()
+    .catch(undefined),
   humanReview: humanReviewSettingsSchema
     .extend({ offer: humanReviewSettingsSchema.shape.offer.catch(undefined), remindedAt: humanReviewSettingsSchema.shape.remindedAt.catch(undefined) })
     .optional()
@@ -440,6 +457,11 @@ export const projectSettingsInputSchema = projectSettingsSchema.extend({
   productWriteFoldersRemoved: z.array(z.string().min(1)).optional(),
 })
 export type ProjectSettingsInput = z.output<typeof projectSettingsInputSchema>
+
+/** The id of the Vendor account Project `settings` uses for `vendor`: the one it names, else the Vendor's first. */
+export function projectVendorAccount(settings: Pick<ProjectSettings, 'vendorAccounts'>, vendor: VendorId): string {
+  return settings.vendorAccounts?.[vendor] ?? firstVendorAccountId(vendor)
+}
 
 /** What a new Project starts with: the defaults of the Harness found on the machine. */
 export function defaultProjectSettings(harness: HarnessKind): ProjectSettings {

@@ -45,7 +45,10 @@
 //                                                   heading after Status), outside code
 //   PR: <repo>#N / Release: <repo> tag <tag> /       every one of them in the header, in file order
 //   Release: <repo> package <name>@<version>
-// --json gives them as statusAt, blockedReason, waits, pr (and prs, releases). Any other Status line — "**Status:**", a tail after
+//   Question: / Options: (`- ` lines) / Action:         the first of each in the header: what a ticket that waits for
+//                                                   the owner asks of them
+// --json gives them as statusAt, blockedReason, waits, pr (and prs, releases; question, options and action only on a
+// ticket that has one of them). Any other Status line — "**Status:**", a tail after
 // the word, a second Status line in the footer — is the old header: state none and statusError "old header",
 // not a guess; `ticket migrate` moves it.
 //
@@ -336,10 +339,21 @@ function parse(epic, file, text) {
     let reason = null // null: no such line in the header yet; the first one wins
     let waits = null
     let prl = null
+    // What a ticket that waits for the owner asks of them: Question: with the `- ` lines under
+    // Options:, or Action:. The first of each in the header.
+    let question = null
+    let options = null
+    let action = null
+    let inOptions = false
     const after = (l, name) => l.slice(name.length).replace(/^[ \t]*/, "").replace(/[ \t]+$/, "")
     lines.forEach((raw) => {
         const l = raw.replace(/\r$/, "")
         if (isCode(l)) return // "Status: done" in a code example is not a ticket field
+        if (inOptions && /^[ \t]*- /.test(l)) {
+            options.push(l.replace(/^[ \t]*- /, "").replace(/[ \t]+$/, ""))
+            return
+        }
+        inOptions = false
         // H1 trims [ \t], not \s: in a latin1 string \s also matches the byte 0xA0 (a no-break space) that ends
         // some UTF-8 letters, and would leave half a letter.
         const h1 = title === "" ? H1.exec(l) : null
@@ -349,6 +363,12 @@ function parse(epic, file, text) {
         if (nstatus > 0 && l.startsWith("## ")) hdr = false
         if (hdr && reason === null && l.startsWith("Blocked reason:")) reason = after(l, "Blocked reason:")
         if (hdr && waits === null && l.startsWith("Waits:")) waits = after(l, "Waits:")
+        if (hdr && question === null && l.startsWith("Question:")) question = after(l, "Question:")
+        if (hdr && action === null && l.startsWith("Action:")) action = after(l, "Action:")
+        if (hdr && options === null && l.startsWith("Options:")) {
+            options = []
+            inOptions = true
+        }
         if (hdr && prl === null && l.startsWith("PR:")) prl = after(l, "PR:")
         if (hdr && l.startsWith("PR:")) prLines.push(after(l, "PR:"))
         if (hdr && l.startsWith("Release:")) releaseLines.push(after(l, "Release:"))
@@ -377,6 +397,10 @@ function parse(epic, file, text) {
     // prs and releases, like pr, are read only from a header with a new Status line.
     let prs = []
     let releases = []
+    // question, options, action: only from a new header, and only on a ticket that has one of them (asks below).
+    let asks = null
+    if (nstatus === 1 && NEW_STATUS.test(sline) && (question !== null || options !== null || action !== null))
+        asks = { question: question || null, options: (options ?? []).filter((o) => o !== ""), action: action || null }
     if (nstatus === 1 && NEW_STATUS.test(sline)) {
         const w = sline.slice("Status: ".length)
         const word = w.replace(/[ \t].*$/s, "")
@@ -439,6 +463,7 @@ function parse(epic, file, text) {
         serr,
         rs,
         wt,
+        asks,
         pr,
         blocked,
         bn,
@@ -474,11 +499,18 @@ const ticketJson = (t, ref) =>
     `"statusRaw":${t.status === "" ? "null" : jstr(t.status)},"state":"${t.state}",` +
     `"statusAt":${t.at === "" ? "null" : jstr(t.at)},"statusError":${t.serr === "" ? "null" : jstr(t.serr)},` +
     `"blockedReason":${t.rs === "" ? "null" : jstr(t.rs)},"waits":${t.wt === "" ? "null" : jstr(t.wt)},` +
+    asksJson(t.asks) +
     `"pr":${t.pr === "" ? "null" : t.pr},` +
     `"blockedRaw":${t.blocked === "" ? "null" : jstr(t.blocked)},"blockedNums":[${t.bp ? t.bn.join(",") : ""}],` +
     `"blockedParsed":${t.bp},"branch":${t.branch === "" ? "null" : jstr(t.branch)},` +
     `"repo":${t.repo === "" ? "null" : jstr(t.repo)},${multiJson(t.multi)}${t.pending !== undefined ? `"donePending":${t.pending},` : ""}"ref":${jstr(ref)}}`
 // The lists of a ticket over several repositories, with the comma after them; nothing for any other ticket.
+// What a ticket that waits for the owner asks of them; a ticket with none of them keeps the old object, byte for byte.
+const asksJson = (a) =>
+    a === null
+        ? ""
+        : `"question":${a.question === null ? "null" : jstr(a.question)},"options":[${a.options.map(jstr).join(",")}],` +
+          `"action":${a.action === null ? "null" : jstr(a.action)},`
 const multiJson = (m) =>
     m === null
         ? ""

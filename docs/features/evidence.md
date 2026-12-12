@@ -304,10 +304,17 @@ over the window. A file that does not load says "File not found", "File over 8 M
 not a picture or a clip the window draws), next to "Open in default app"; a contact sheet that does not load closes the
 overlay and says so next to the clip.
 
+**In Results.** A `screenshot` or `video` line that passed makes its file a Result of the Project: a tile of Results in
+the Project panel and of the Library, and the picture of its Ticket's row in In work. The screenshots of one Ticket are one
+tile with "+N", the light and the dark shot of one screen are one screenshot, and a clip shows its first frame with ▶. Its
+time is the commit that added the file to the main branch ([Results and Library](results.md)).
+
 #### On a Linked machine
 
-A window on a Linked machine shows no thumbnail and plays no clip: the store of Evidence files is not served over the link,
-and a path in the matrix shows "File is on <Machine>", as the Ticket's other links do.
+A window on a Linked machine shows no thumbnail in the matrix and plays no clip there: the store of Evidence files is not
+served over the link, and a path in the matrix shows "File is on <Machine>", as the Ticket's other links do. Results and
+the Library of that window show the screenshots and clips all the same: the Machine of the Project sends each file by its
+Result, from the commit of its line ([Results and Library](results.md)).
 
 #### Windows
 

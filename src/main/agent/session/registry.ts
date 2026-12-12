@@ -36,6 +36,8 @@ export class SessionRegistry {
   private departing = false
   /** What starts the agent of each Session, by its Vendor. */
   private readonly starters: VendorSessions
+  /** The Vendor of each Session started here (modelsOf). */
+  private readonly vendors = new WeakMap<Session, VendorId>()
 
   /**
    * `sessions` starts the agent of each Session: the app's gives each Vendor its driver's session
@@ -146,6 +148,7 @@ export class SessionRegistry {
       this.masking === null ? null : new SessionMasker(this.masking, vendor, cwd, resume),
     )
     this.sessions.set(session.id, session)
+    this.vendors.set(session, vendor)
     if (this.departing) session.hold()
     session.start(after)
     return session
@@ -164,6 +167,23 @@ export class SessionRegistry {
 
   list(): SessionInfo[] {
     return this.live().map((session) => session.info())
+  }
+
+  /**
+   * The ids of every model a live Session of `vendor` can run now, those its picker hides too (Session.runnableModels;
+   * worfy-polish 218: a scheduled run checks its model). Empty while no Session of that Vendor lists any — a Vendor
+   * lists its models only to a running process of it — and for a Vendor that gives no such list.
+   */
+  async modelsOf(vendor: VendorId): Promise<string[]> {
+    for (const session of this.live()) {
+      if (this.vendors.get(session) !== vendor) continue
+      const models = await session.runnableModels().catch((error: unknown) => {
+        console.warn(`[agent] the models of ${vendor} could not be read from ${session.id}`, error)
+        return []
+      })
+      if (models.length > 0) return models
+    }
+    return []
   }
 
   closeAll(): void {

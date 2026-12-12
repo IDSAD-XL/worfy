@@ -2,7 +2,8 @@
 // heavy-user fixture (test/contract/perf/heavy-user.ts) as the app drives them — their polls, compressed —
 // while a writer streams records into the heavy Session, and the meter (test/contract/perf/budget.ts) takes
 // the main-thread blocks. One scenario per source of load the spec names, plus all of them at once, and one of the
-// hub of Asks (worfy-project-panel ticket 04), which keeps the budget too.
+// hub of Asks (worfy-project-panel ticket 04), which keeps the budget too. The read of a turn of 5638 calls for the
+// Sequence view (worfy-agent-turn ticket 11) is measured apart, on its own fixture (test/contract/perf/big-turn.ts).
 // Each prints its p99 and longest block. The file is the vitest project `budget`, which runs after
 // every other project of a run (vitest.config.ts); its scenarios run on Linux in CI and under
 // `pnpm test:perf` (RUNS_SCENARIOS below).
@@ -62,6 +63,10 @@ import { bundleIndexWorker, UNWATCHED_INDEX_WORKER } from './index-worker-bundle
 import { appendToSession, appendToSubagent, writeLongSession, type LongSession } from './perf/long-session'
 import { allowance, bestOf, block, BUDGET, budgetMode, budgetScale, checksP99, judge, machineSpeedMs, measureBlocks, medianOf, NOISE_MARGIN, noiseDecision, NOISE_RUNS, readKnown, RECORDED_NOISE, REFERENCE, reportLine, SCENARIO_RUNS, SPEED_SCALE, speedScale, type Blocks, type KnownViolation, type NoiseDecision, type Verdict } from './perf/budget'
 import { HEAVY_NOW, startStreaming, writeHeavyUser, type HeavyUser } from './perf/heavy-user'
+import { BIG_TURN, writeBigTurn, type BigTurn } from './perf/big-turn'
+import type { HandlerModule } from '../../src/main/ipc/index'
+import { localTurnIndex } from '../../src/main/usage/transcript-index/turns'
+import type { AgentTurnAnswer } from '../../src/shared/ipc/claude-home'
 import { removeTestTree } from '../remove'
 import { ms } from '../time-scale'
 
@@ -846,6 +851,144 @@ describe.skipIf(!RUNS_SCENARIOS)('the main-thread budget on the heavy-user fixtu
       expect(Math.min(...runs)).toBeLessThanOrEqual(limit)
       // The window is sent what changed: the one Subagent, the others by their index (src/main/push/handlers.ts).
       expect(counts.bytes).toBeLessThan(counts.whole / 100)
+    })
+  })
+
+  // worfy-agent-turn ticket 11: the Sequence view of a turn of 5638 calls (test/contract/perf/big-turn.ts, the
+  // shape of the largest turn the Epic's measure found) asks for the turn and then follows it. The worker of the
+  // transcript index reads the Session's transcript and the files of its 60 Subagents, about 72 MB, and builds the model
+  // (ticket 04); main only gets the finished model from it and sends it to the window. Neither the ask nor a push after
+  // a Subagent's file grew holds the main thread longer than the budget's 50 ms (ADR-0116, point 7; scaled by the
+  // machine's speed): the read of the turn does not block main.
+  describe('the read of a big turn in the worker', () => {
+    const SESSION = 'b16b16b1-0000-4000-8000-0000000000a1'
+    let turn: BigTurn
+    let projectRoot: string
+    let index: WorkerIndex
+    let push: PushScheduler
+    let handlers: HandlerModule
+    /** How many updates the window was sent, the bytes of the last one, and the turn it last got. */
+    const counts = { sent: 0, bytes: 0 }
+    /** The turns asked of the worker's port, and of this thread's reader (localTurnIndex), which must stay unasked. */
+    const asked = { worker: 0, inMain: 0 }
+    let localSpy: { mockRestore(): void } | undefined
+    let last: AgentTurnAnswer | null = null
+    /** A window: what it is sent is serialized, as Electron's IPC serializes it in main. */
+    let window: EventEmitter & { id: number; isDestroyed(): boolean; send(channel: string, payload: unknown): void }
+    const input = (): { projectRoot: string; sessionId: string; turn: { at: number } } => ({ projectRoot, sessionId: SESSION, turn: { at: turn.start } })
+    const handlerOf = (channel: string) => handlers.find((handler) => handler.channel.name === channel)!
+
+    beforeAll(async () => {
+      const root = join(base, 'big-turn')
+      const home = join(root, 'home', '.claude')
+      projectRoot = join(root, 'repos', 'workflow')
+      await mkdir(projectRoot, { recursive: true })
+      turn = writeBigTurn(home, { sessionId: SESSION, projectRoot, end: HEAVY_NOW })
+      const folder = join(root, 'unwatched-index')
+      await mkdir(folder)
+      // The index with no watch: a write is seen at the next question, with no event of the file system to wait for.
+      const worker = (await bundleIndexWorker(folder, UNWATCHED_INDEX_WORKER)).file
+      index = new WorkerIndex(() => new Worker(worker, { workerData: { home }, name: 'worfy transcript index' }))
+      const registry = new ClaudeHomeRegistry({ home, listWorktrees: async (each) => [each], isAlive: async () => true })
+      push = new PushScheduler()
+      handlers = claudeHomeHandlers(registry, new ClaudeHomeSubscriptions(registry, new Set(), push), undefined, () => [{ path: projectRoot }], undefined, undefined, undefined, undefined, push, undefined, {
+        agentTurn: (path, question, journal) => {
+          asked.worker += 1
+          return index.port.agentTurn(path, question, journal)
+        },
+      })
+      // A read in this thread would go through localTurnIndex: counted, so the test sees it was never used.
+      const local = localTurnIndex.agentTurn
+      localSpy = vi.spyOn(localTurnIndex, 'agentTurn').mockImplementation((...args) => {
+        asked.inMain += 1
+        return local(...args)
+      })
+      window = Object.assign(new EventEmitter(), {
+        id: 1,
+        isDestroyed: () => false,
+        send: (_channel: string, payload: unknown) => {
+          counts.bytes = serialize(payload).length
+          counts.sent += 1
+          last = (payload as { result?: { ok: boolean; value?: AgentTurnAnswer } }).result?.value ?? last
+        },
+      })
+    })
+
+    afterAll(async () => {
+      localSpy?.mockRestore()
+      push?.dispose()
+      await index?.close()
+    })
+
+    /** The calls of a turn's answer: the Session's own and its Subagents' steps. */
+    const callsOf = (answer: AgentTurnAnswer): number =>
+      (answer.turn?.sections.flatMap((section) => section.calls).length ?? 0) + answer.subagents.flatMap((subagent) => (subagent.turns ?? []).flatMap((each) => each.sections.flatMap((section) => section.calls))).length
+
+    /** Runs `once` until its longest block is within the budget, at most SCENARIO_RUNS times; the best of them and the limit. */
+    async function withinBudget(name: string, once: (n: number) => Promise<Blocks>): Promise<{ best: number; limit: number }> {
+      const speeds = [speedMs]
+      const runs: number[] = []
+      let limit: number
+      for (let n = 1; ; n++) {
+        speeds.push(machineSpeedMs())
+        const blocks = await once(n)
+        speeds.push(machineSpeedMs())
+        runs.push(blocks.maxMs)
+        limit = BUDGET.p99Ms * budgetScale(medianOf(speeds))
+        console.info(`[perf] ${name}${n === 1 ? '' : ` (run ${n})`}: the longest block ${blocks.maxMs} ms (limit ${limit.toFixed(1)} ms, machine speed ${medianOf(speeds)} ms); sent ${counts.bytes} bytes`)
+        // Another run only after a red one (ADR-0116, point 6).
+        if (Math.min(...runs) <= limit || n >= SCENARIO_RUNS) break
+      }
+      return { best: Math.min(...runs), limit }
+    }
+
+    it('the ask of the turn: the worker reads it whole, and main holds its thread at most 50 ms while it takes the model and answers the window', async () => {
+      /** How long this thread — main, in the app — was busy over each ask, ms: in pieces or not, the read of the files is not its work. */
+      const busy: number[] = []
+      const { best, limit } = await withinBudget('the ask of a big turn', () =>
+        measureBlocks(async () => {
+          const before = performance.eventLoopUtilization()
+          const answer = (await handlerOf('claudeHome.agentTurn').handle(input(), { event: { sender: window } as never })) as AgentTurnAnswer
+          // What Electron's IPC does with the answer in main.
+          counts.bytes = serialize(answer).length
+          last = answer
+          busy.push(performance.eventLoopUtilization(before).active)
+        }),
+      )
+      console.info(`[perf] the ask of a big turn: main busy ${busy.map((ms) => ms.toFixed(1)).join(', ')} ms in all over the ask`)
+      expect(best).toBeLessThanOrEqual(limit)
+      expect(Math.min(...busy)).toBeLessThanOrEqual(limit)
+      // And by its path: each ask went to the worker's port, none to this thread's reader.
+      expect(asked.worker).toBe(busy.length)
+      expect(asked.inMain).toBe(0)
+      // The window got the whole turn: every call of it, as a model, not the 72 MB of its files.
+      expect(last?.found).toBe(true)
+      expect(callsOf(last!)).toBe(BIG_TURN.calls)
+      expect(counts.bytes).toBeLessThan(turn.subagentBytes / 20)
+    })
+
+    it('a push of the turn after a Subagent took one more step holds the main thread at most 50 ms', async () => {
+      const watched = (await handlerOf('claudeHome.watchAgentTurn').handle(input(), { event: { sender: window } as never })) as { result: { ok: boolean; value: AgentTurnAnswer } }
+      expect(callsOf(watched.result.value)).toBe(BIG_TURN.calls)
+      const agentId = turn.agentIds.at(-1)!
+      const file = join(turn.subagents, `agent-${agentId}.jsonl`)
+      const { best, limit } = await withinBudget('a push of a big turn', (n) => {
+        const { sent } = counts
+        return measureBlocks(async () => {
+          // One more step of the last Subagent, after its end: the turn grows by one call.
+          const at = new Date(turn.end + n * 1000).toISOString()
+          const step = `toolu_big_more_${n}`
+          await appendFile(file, `${JSON.stringify({ isSidechain: true, sessionId: SESSION, agentId, cwd: projectRoot, type: 'assistant', uuid: `${agentId}-more-${n}`, timestamp: at, message: { id: `msg_${step}`, model: 'claude-opus-5-5', role: 'assistant', content: [{ type: 'tool_use', id: step, name: 'Read', input: { file_path: `src/more-${n}.ts` } }] } })}\n`)
+          touchSession(push, SESSION)
+          while (counts.sent === sent) await delay(5)
+          // What the push set going after its answer — the compare, the send — ends in the same task.
+          await delay(20)
+        })
+      })
+      expect(best).toBeLessThanOrEqual(limit)
+      expect(callsOf(last!)).toBeGreaterThan(BIG_TURN.calls)
+      expect(asked.inMain).toBe(0)
+      await handlerOf('claudeHome.unwatchAgentTurn').handle(input(), { event: { sender: window } as never })
     })
   })
 

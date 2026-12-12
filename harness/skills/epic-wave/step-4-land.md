@@ -28,18 +28,6 @@ of `land`. For each PR, in the order of the state file, `land`:
   story on the branch (skill `/worfy:ship-ticket`, step 8). A PR without a ticket is not checked, and one that only
   adds or changes plain files in the folders of `F code_stories.exempt_paths` needs no story;
 - never merges a draft: it waits with the reason `draft`;
-- needs each verification path the PR changes (the defaults and `F verification.paths`, never a list of
-  the state file) named by the trail of the PR's ticket — the ticket of the PR's branch by `F tickets.branch`,
-  its section `F tickets.trail_section` read at the tip of the main branch, not at the PR's fork point. A path
-  outside the trail — the PR waits with `verification paths outside the trail of <epic> <NN>: <paths>`: extend
-  the trail with a documents PR (the implementer's branch needs no rebase after it merges) or take the path out
-  of the PR. A PR whose branch names no ticket and that changes a verification path, and a PR that adds a
-  trail entry to any ticket that is a verification path, a folder above one, a folder or a glob (fail-closed: a
-  folder or a glob always waits; a plain path waits when it is a verification path or a folder above one), wait for
-  the owner's mark: the commit status `owner` success on the PR's head, which the owner writes with **Allow
-  verification change** in the view of the PR in worfy (`land` never writes it). The wait reads `the owner's
-  mark: verification paths added to the trail of <epic> <NN>`, or `verification paths, and the PR has no ticket
-  (<why>): <paths> — the owner decides`; with the mark the PR merges, and its line names the paths;
 - needs the main branch not red: the latest push run of the CI workflow on it with a verdict is not red
   ("A red push run on the main branch" below). A run still queued or in progress is passed over for the
   verdict, and so is the run of a commit with documents only (it may check far less than a run of code); the

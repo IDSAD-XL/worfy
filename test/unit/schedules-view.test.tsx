@@ -643,6 +643,13 @@ describe('the history', () => {
     fireEvent.click(within(card('schedule 1')).getByRole('button', { name: 'Remove worktree' }))
     expect(onRemoveWorktree.mock.calls).toEqual([[list[0], runs[0]]])
   })
+
+  it('a run that started without the network says so: offline, from the local branch (worfy-polish 218)', async () => {
+    await opened([run(1, { offline: true, worktree: '/projects/shop/.claude/worktrees/a', branch: 'schedule/daily-audit/2026-11-27-0740' }), run(2)])
+    expect(rowText(0, 'offline')).toBe('offline')
+    expect(within(rows()[0]!).getByTestId('run-offline').getAttribute('title')).toBe('git fetch failed: the run started from the local default branch, not from origin')
+    expect(rowText(1, 'offline')).toBeUndefined()
+  })
 })
 
 describe('a window on a Linked machine', () => {

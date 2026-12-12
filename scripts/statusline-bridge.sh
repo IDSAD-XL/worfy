@@ -37,23 +37,48 @@ esac
 input=$(cat; printf x)
 input=${input%x}
 
+# `--worfy-account <id>` first (worfy-accounts ticket 07): the status line of a Vendor account's folder, whose
+# Limits go to statusline-limits-<id>.json; the first account's folder names none and keeps statusline-limits.json.
+# An id that is not an account's as worfy makes them (lowercase letters, digits and `-`, 4 to 64) writes nothing.
+# The letters are listed one by one: a range such as a-z may take in capitals in some locales.
+named=
+account=
+if [ "${1:-}" = --worfy-account ] && [ $# -ge 2 ]; then
+  named=1
+  account=$2
+  shift 2
+fi
+file=statusline-limits.json
+if [ -n "$named" ]; then
+  case $account in
+    -* | *[!abcdefghijklmnopqrstuvwxyz0123456789-]*) file= ;;
+    *-first) ;;
+    *) if [ ${#account} -ge 4 ] && [ ${#account} -le 64 ]; then file="statusline-limits-$account.json"; else file=; fi ;;
+  esac
+fi
+
 # Only a `written` from the script counts: a `node` that exits 0 without running it (a stub, a shim
 # that prints a hint) or a script that wrote nothing leaves the Limits to jq.
 limits_by_node() {
   [ -n "$here" ] && command -v node >/dev/null 2>&1 && [ -f "$here/statusline-bridge.mjs" ] || return 1
-  [ "$(printf '%s' "$input" | node "$here/statusline-bridge.mjs" --worfy-limits-only 2>/dev/null)" = written ]
+  if [ -n "$named" ]; then
+    [ "$(printf '%s' "$input" | node "$here/statusline-bridge.mjs" --worfy-account "$account" --worfy-limits-only 2>/dev/null)" = written ]
+  else
+    [ "$(printf '%s' "$input" | node "$here/statusline-bridge.mjs" --worfy-limits-only 2>/dev/null)" = written ]
+  fi
 }
 
 # Written beside the target and renamed over it, so worfy never reads half a file.
 copy_limits() {
   [ -d "$1" ] || return 0
-  tmp="$1/.statusline-limits.json.$$"
+  tmp="$1/.$file.$$"
   if printf '%s\n' "$limits" >"$tmp" 2>/dev/null; then
-    mv -f "$tmp" "$1/statusline-limits.json" 2>/dev/null || rm -f "$tmp"
+    mv -f "$tmp" "$1/$file" 2>/dev/null || rm -f "$tmp"
   fi
 }
 
 limits_by_jq() {
+  [ -n "$file" ] || return 0
   command -v jq >/dev/null 2>&1 || return 0
   limits=$(printf '%s' "$input" | jq -c '.rate_limits | select(type == "object")' 2>/dev/null)
   [ -n "$limits" ] || return 0

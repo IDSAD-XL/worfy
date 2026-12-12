@@ -269,6 +269,20 @@ describe('parseJournal', () => {
     expect(parseJournal(line({ ...started, vendor: 7 }))).toEqual({ events: [started], skipped: 0 })
   })
 
+  // The Vendor account of the Orchestrator's Session (worfy-accounts ticket 06, ADR-0092 Amendment): a line without it is
+  // a run under the first account of its Vendor.
+  it('reads run-started and wave-started with the account and its fingerprint; a value out of the format reads as none, and the line stays', () => {
+    const account = { account: 'work-0123456789', signInFingerprint: `sha256:${'a'.repeat(64)}` }
+    const lines: JournalEvent[] = [
+      { ...started, vendor: 'claude', ...account },
+      { ...waveStarted, ...account },
+      { ...waveStarted, at: at(2), account: 'claude-first' },
+    ]
+    expect(parseJournal(lines.map(line).join(''))).toEqual({ events: lines, skipped: 0 })
+    expect(parseJournal(line({ ...started, account: 7, signInFingerprint: 'someone@example.com' }))).toEqual({ events: [started], skipped: 0 })
+    expect(parseJournal(line({ ...waveStarted, account: '', signInFingerprint: 'sha256:short' }))).toEqual({ events: [waveStarted], skipped: 0 })
+  })
+
   // The Epic forecast and the actual share (worfy-resource-planner ticket 07, ADR-0093).
   it('reads forecast with and without the range, K, the week and the duration, and with the Start window; skips one outside the format', () => {
     const unknown: JournalEvent = { ...forecast, mode: 'fastest', samples: 0, low: null, high: null, fit: null, week: null, durationP90Ms: null, durationSamples: 0 }

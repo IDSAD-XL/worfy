@@ -239,6 +239,7 @@ back to the Canvas. Picking another Project in the sidebar goes back to the Canv
 | **Code story** of a pull request in [Pull requests](pr-inbox.md) | Opens the story of the PR's Ticket when the Tickets root has one; otherwise builds the PR's story by the button, or opens the one kept before. **Rebuild story**, once one is kept, builds it again |
 | **Open code story** in the Command palette (group View) | A row per Epic with `story.md` and per Ticket with a PR story |
 | The toast "The Code story of Epic <epic> is ready" with **Open** | Opens the Epic's story |
+| "N Code stories since yesterday →" under Results in the Project panel, and a row of the Library | The line opens the Library on Code stories; a row opens its story. Each Epic story, PR story and story made by the button is a Result of the Project, never a tile ([Results and Library](results.md)) |
 
 The toast comes the first time worfy sees an Epic's `story.md`, once per Epic, and stays until it is closed. The Epics
 it was shown for are kept in the window's local storage, so a restart shows none again. The first time worfy reads a

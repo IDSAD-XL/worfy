@@ -146,6 +146,44 @@ describe('the text filter', () => {
     expect(kept({ text: 'background' }).filter((span) => span.kind === 'wait')).toHaveLength(13)
   })
 
+  it('by Epic: its name keeps the spans of its Tickets only, not of an Epic whose name begins with it (worfy-epic-overview ticket 09)', () => {
+    const at = (hhmm: string) => `2026-10-20T${hhmm}:00.000Z`
+    const facts: RunFacts = {
+      run: { id: '2026-10-20T10-00-00-000Z-bbbbbb', startedAt: at('10:00'), stoppedAt: at('12:00'), live: false, outcome: 'ok', reason: 'tickets-done' },
+      now: at('12:00'),
+      pipeline: DEFAULT_PIPELINE,
+      waves: [
+        { number: 1, startedAt: at('10:00'), finishedAt: at('11:00'), tickets: ['ex-shop/01', 'ex-shop-admin/01'] },
+        { number: 2, startedAt: at('11:00'), finishedAt: at('12:00'), tickets: ['ex-shop-admin/02'] },
+      ],
+      ticketEvents: [
+        { ticket: 'ex-shop/01', at: at('10:01'), source: 'journal', event: 'status', state: 'claimed' },
+        { ticket: 'ex-shop/01', at: at('10:50'), source: 'journal', event: 'status', state: 'done' },
+        { ticket: 'ex-shop-admin/01', at: at('10:01'), source: 'journal', event: 'status', state: 'claimed' },
+        { ticket: 'ex-shop-admin/01', at: at('10:50'), source: 'journal', event: 'status', state: 'done' },
+        { ticket: 'ex-shop-admin/02', at: at('11:01'), source: 'journal', event: 'status', state: 'claimed' },
+        { ticket: 'ex-shop-admin/02', at: at('11:50'), source: 'journal', event: 'status', state: 'done' },
+      ],
+      work: [],
+      retryCauses: [],
+      waits: [],
+      turns: [],
+      lost: [],
+      orchestratorMarks: [],
+    }
+    const timeline = buildTimeline(facts)
+    const ticketsKept = (text: string) => (filterSpans(timeline, { ...NO_FILTER, text }) ?? []).filter((span) => span.kind === 'ticket').map((span) => span.links.ticket)
+    // The Epic's own name, in any case: its Ticket only, and the Wave it is drawn under; the Wave of the other Epic alone goes.
+    expect(ticketsKept('ex-shop')).toEqual(['ex-shop/01'])
+    expect(ticketsKept(' EX-Shop ')).toEqual(['ex-shop/01'])
+    const kept = ids(filterSpans(timeline, { ...NO_FILTER, text: 'ex-shop' }))
+    expect(kept).toContain('wave:1')
+    expect(kept).not.toContain('wave:2')
+    expect(ticketsKept('ex-shop-admin')).toEqual(['ex-shop-admin/01', 'ex-shop-admin/02'])
+    // A word that names no Epic still keeps every Ticket whose name holds it, as before.
+    expect(ticketsKept('shop')).toEqual(['ex-shop/01', 'ex-shop-admin/01', 'ex-shop-admin/02'])
+  })
+
   it('with «Problems only» both hold; cleared, the filter keeps everything', () => {
     const spans = kept({ text: '#467', problemsOnly: true })
     const above = ancestorsIn(spans)

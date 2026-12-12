@@ -187,11 +187,14 @@ epic X" or its older form "Ticket-ы NN, NN эпика X". Nobody answers, so fo
 critical path with a second `REJECTED` the rule decides, without a question and without waiting:
 - every finding that stood against the sceptics is medium or low, none high — the ticket gets
   exactly one narrow round on those findings;
-- otherwise the ticket gets `ticket block` with the reason and a `blocked` row in the report. That
+- otherwise the ticket gets `ticket block <epic> <NN> "<reason>" --waits owner --question "Rework or
+  merge PR #<N> as is?" --option "Rework: <the findings>" --option "Merge as is"` and a `blocked`
+  row in the report. That
   is the case when a high-severity finding stood (no narrow round), when the narrow round ended in
   `NARROW: REJECTED`, and when the same ticket would need a second narrow round.
 
-A leaf ticket gets no narrow round in Autopilot: `ticket block`, a `blocked` row, and a line in the
+A leaf ticket gets no narrow round in Autopilot: `ticket block` with `--waits owner` and the same
+`--question` and `--option` lines, a `blocked` row, and a line in the
 state file's list of what waits for the owner: "narrow round for a leaf ticket — the owner's
 decision" (in the docs' language). The
 critical path, the sceptics, the three grounds of the narrow round's `REJECTED` and the `NARROW: …`

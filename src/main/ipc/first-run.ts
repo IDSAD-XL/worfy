@@ -63,7 +63,7 @@ import {
 import { followHarnessRow } from '../first-run/harness-row'
 import { contractSetRun, copyOfRow, fakeSetRun, HARNESS_CLAUDE_CACHE, HarnessClaudeCheck, showInHealth, terminalClaude, type ClaudeFound } from '../first-run/harness-claude'
 import { healthReports } from '../first-run/health-reports'
-import { appVendorRows } from '../first-run/vendor-checks'
+import { appAccountDeps, appVendorRows, claudeFirstAccountUse } from '../first-run/vendor-checks'
 import { remoteRepos } from '../github/inbox'
 import { ghRunner } from '../github/prs'
 import { noteFirstRunReport } from '../getting-started/progress'
@@ -188,7 +188,11 @@ async function projectProfiles(env: Env): Promise<ProjectProfile[]> {
 const loginEnv = async (): Promise<Env> => (await agentEnv()).env
 
 /** accountInfo() of a Claude Code process, as the sign-in check asks it, until `signal`: Settings → Plan asks the plan this way (src/main/ipc/plan-preset.ts). */
-export const askSignedInAccount = async (signal?: AbortSignal): Promise<AccountInfoLike> => accountInfo(await loginEnv(), signal)
+export const askSignedInAccount = async (signal?: AbortSignal, folder?: string): Promise<AccountInfoLike> => {
+  const env = await loginEnv()
+  // The folder of a Claude Code account other than the first (worfy-accounts ticket 07): its own sign-in is asked.
+  return accountInfo(folder === undefined ? env : { ...env, CLAUDE_CONFIG_DIR: folder }, signal)
+}
 
 /**
  * The Update of this copy as the checks read it: the build version that runs, as the Update check names it
@@ -211,8 +215,9 @@ async function checks(): Promise<FirstRunReport> {
     limitsBridge: limitsBridgeDeps().bridge,
     limitsBridgeSource: limitsBridgeDeps().source,
     update: updateDep,
-    // The Codex sign-in (worfy-auth-check ticket 08).
+    // The Codex sign-in (worfy-auth-check ticket 08) and the rows of the Vendor accounts (worfy-accounts ticket 10).
     vendorRows: appVendorRows,
+    claudeAccountUse: async () => claudeFirstAccountUse(await appAccountDeps()),
   })
 }
 

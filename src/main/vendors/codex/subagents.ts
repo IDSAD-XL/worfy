@@ -18,10 +18,10 @@
 // The `claudeHome.subagents` channel (src/main/ipc/claude-home.ts) answers this tree for a Codex Session of
 // the Project — one the last list of the Project's Codex Sessions named (sessions-on-canvas.ts), so no
 // Codex starts for a Claude Session. worfy writes nothing into CODEX_HOME (ADR-0005).
-import { existsSync } from 'node:fs'
 import { flattenSubagents, type SubagentInfo, type SubagentStatus } from '../../../shared/transcript/subagents'
 import { findVerdict } from '../../../shared/workflow/verdict.mjs'
-import { appCodexStarter, CODEX_ASK_TIMEOUT_MS, codexHomeOf, withCodex, type CodexAsk, type StartCodex } from './account'
+import { codexHomes, codexThere } from '../../storage/vendor-homes'
+import { appCodexStarter, CODEX_ASK_TIMEOUT_MS, withCodex, type CodexAsk, type StartCodex } from './account'
 import { THREAD_PAGE, THREAD_PAGES } from './history'
 import type { CollabAgentStatus } from './protocol/ts/v2/CollabAgentStatus'
 import type { Thread } from './protocol/ts/v2/Thread'
@@ -239,17 +239,17 @@ export interface CodexSubagentsPart {
 export interface CodexSubagentsOptions {
   /** appCodexStarter by default; tests start the fake. */
   start?: StartCodex
-  /** The folder Codex keeps its threads in; codexHomeOf() by default. */
-  codexHome?: () => string
+  /** The folders Codex keeps its threads in (src/main/storage/vendor-homes.ts); those of the Machine by default. */
+  codexHomes?: () => Promise<readonly string[]>
 }
 
 /** The Subagent trees of Codex Sessions, each read in one short-lived app-server. */
 export function codexSubagentsPart(options: CodexSubagentsOptions = {}): CodexSubagentsPart {
   const start = options.start ?? appCodexStarter
-  const codexHome = options.codexHome ?? (() => codexHomeOf())
+  const homes = options.codexHomes ?? codexHomes
   return {
     async tree(threadId) {
-      if (!existsSync(codexHome())) return []
+      if (!(await codexThere(homes))) return []
       return withCodex(start, undefined, async (ask) => {
         const root = await read(ask, threadId)
         const threads = await subagentThreads(ask, root)

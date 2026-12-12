@@ -31,8 +31,11 @@ export interface LimitsWaitsDeps {
   isOrchestrator(sessionId: string): boolean
   /** The live Session; null when it is gone. */
   session(sessionId: string): { readonly unattended: boolean; notice(text: string): void } | null
-  /** The Limits state of limits.json (LimitsTracker.snapshot): the reset when the Session did not report one. */
-  limits(): LimitsState
+  /**
+   * The Limits state of the Claude Code account of the Session's Project (LimitsTracker.snapshot of that account;
+   * worfy-accounts ticket 07): the reset when the Session did not report one.
+   */
+  limits(sessionId?: string): LimitsState
   now?(): number
   /** Calls `fire` once at the wall time `at`; answers the cancel (default: the wall-clock timer of LimitsWait). */
   schedule?(at: number, fire: () => void): () => void
@@ -95,7 +98,7 @@ export class LimitsWaits {
     let entry = this.entries.get(sessionId)
     if (entry !== undefined) return entry
     const wait = new LimitsWait({
-      state: () => this.deps.limits(),
+      state: () => this.deps.limits(sessionId),
       observeSession: (isSession, listener) => observeSessionLimits((sink) => this.deps.observe(sink), isSession, listener),
       // The wait sends nothing: the closed list does, with main's own text.
       send: () => undefined,

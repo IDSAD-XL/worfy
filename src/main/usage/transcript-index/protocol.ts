@@ -5,9 +5,12 @@
 // The Flight Recorder's questions (run-timelines.ts, worfy-perf ticket 10) get the timeline of a Run, or what changed of it.
 // A flush also carries a shared buffer, which the worker sets and wakes once the index is saved (Atomics), so the main
 // process can wait for it while it quits. A refresh has no answer (changes.ts). The questions of Subagents and Bindings (worfy-perf ticket 04) carry the
-// version of the answer the main process has, and get no answer back when it is current (agents.ts).
+// version of the answer the main process has, and get no answer back when it is current (agents.ts). The question of an
+// old turn (worfy-agent-turn ticket 04) gets the finished model of the turn, read here from the Session's files (turns.ts).
+import { existsSync } from 'node:fs'
 import { join } from 'node:path'
 import type { AgentSignals } from '../../../shared/binding/resolve'
+import type { AgentTurnAnswer, TurnQuestion } from '../../../shared/ipc/claude-home'
 import type { LedgerCacheView, LedgerView } from '../../../shared/ipc/ledger'
 import { isInsidePath, projectDirName } from '../../claude-home/project-dir'
 import { RunTimelines, type RunTimelinesPort } from '../../flight-recorder/run-timelines'
@@ -19,6 +22,7 @@ import { RunReads, type RunFs } from '../run-reads'
 import { AgentFiles, plainAgentFs, type SessionSignals, type Versioned, type VersionedTree } from './agents'
 import { TranscriptIndex, type OtherProjectsAnswer } from './index'
 import { SavedIndex } from './store'
+import { readAgentTurn } from './turns'
 
 export interface IndexQuestions {
   projectTranscripts: { args: [input: ProjectTranscriptsInput, platform: NodeJS.Platform]; answer: ClaudePart }
@@ -43,6 +47,8 @@ export interface IndexQuestions {
   bindingSignals: { args: [path: string, known: string | null]; answer: Versioned<SessionSignals> }
   /** The Binding signals of one transcript. */
   bindingFile: { args: [path: string, subagent: boolean]; answer: AgentSignals }
+  /** An old turn of the Session whose transcript is at `path`, as the window gets it (turns.ts, worfy-agent-turn ticket 04), with its journal of states in the folder `journal` (ticket 07). */
+  agentTurn: { args: [path: string, question: TurnQuestion, journal?: string | null]; answer: AgentTurnAnswer }
 }
 
 export type IndexMethod = keyof IndexQuestions
@@ -64,26 +70,32 @@ export interface IndexAnswers {
 export type PortAnswers = { [M in IndexMethod]: (...args: IndexQuestions[M]['args']) => Promise<IndexQuestions[M]['answer']> }
 
 /** The transcripts of the ledger's questions, from `index` and `runs` for the platform of the question. */
-function ledgerTranscripts(index: IndexAnswers, runs: RunReads, home: string, platform: NodeJS.Platform): LedgerTranscripts {
+function ledgerTranscripts(index: IndexAnswers, runs: RunReads, homes: readonly string[], platform: NodeJS.Platform): LedgerTranscripts {
   return {
     claude: (input) => index.projectTranscripts(input, platform),
     others: (input) => index.otherProjects(input, platform),
     run: (source) => runs.read(source, platform),
     sessionFiles: (root, sessions) => index.sessionFiles(root, sessions, platform),
-    runFile: (root, session) => runFile(home, root, session),
+    runFile: (root, session) => runFile(homes, root, session),
   }
 }
 
-/** The transcript of a Session of a Run of the Project under the Claude home `home`, as readRunTranscripts names it. */
-export const runFile = (home: string, root: string, session: string): string => join(home, 'projects', projectDirName(root), `${session}.jsonl`)
+/**
+ * The transcript of a Session of a Run of the Project, as readRunTranscripts finds it: in the first of the Claude Code folders
+ * `homes` that has it; the first folder's path when none does.
+ */
+export function runFile(homes: readonly string[], root: string, session: string): string {
+  const paths = homes.map((home) => join(home, 'projects', projectDirName(root), `${session}.jsonl`))
+  return paths.find((path) => existsSync(path)) ?? paths[0] ?? ''
+}
 
 /**
  * The names and stamps of the files of Subagents and Runs as `index` keeps them by the events of the file system, for a
  * path under its `projects/`; anything else listed and stated at every question, as no event tells of it.
  */
 export function indexedAgentFs(index: TranscriptIndex): RunFs {
-  const projects = join(index.home, 'projects')
-  const inside = (path: string): boolean => isInsidePath(path, projects)
+  const projects = index.homes.map((home) => join(home, 'projects'))
+  const inside = (path: string): boolean => projects.some((folder) => isInsidePath(path, folder))
   return {
     begin: () => index.begin(),
     list: (dir) => (inside(dir) ? index.files.list(dir) : listDir(dir)),
@@ -111,14 +123,15 @@ export function answersOf(index: IndexAnswers): PortAnswers {
   const transcripts = transcriptIndexOf(index)
   const fs = transcripts === null ? plainAgentFs : indexedAgentFs(transcripts)
   const agents = new AgentFiles({ fs })
-  const home = transcripts?.home ?? claudeHome()
-  const runs = new RunReads({ env: { WORFY_CLAUDE_HOME: home }, fs })
+  const homes = transcripts?.homes ?? [claudeHome()]
+  const runs = new RunReads({ env: {}, homes, fs })
   const timelines = new RunTimelines(runs)
-  const ledger = (platform: NodeJS.Platform): LedgerTranscripts => ledgerTranscripts(index, runs, home, platform)
+  const ledger = (platform: NodeJS.Platform): LedgerTranscripts => ledgerTranscripts(index, runs, homes, platform)
   return {
     subagents: (path, known) => agents.subagents(path, known),
     bindingSignals: (path, known) => agents.bindingSignals(path, known),
     bindingFile: (path, subagent) => agents.bindingFile(path, subagent),
+    agentTurn: (path, question, journal) => readAgentTurn(path, question, { journal }),
     projectTranscripts: (input, platform) => index.projectTranscripts(input, platform),
     workTrackTranscripts: async (input, platform) => ({ ...(await index.projectTranscripts(input, platform)), usage: [] }),
     otherProjects: (input, platform) => index.otherProjects(input, platform),
@@ -199,5 +212,7 @@ function ask(answers: PortAnswers, request: Exclude<IndexRequest, { method: 'flu
       return answers.bindingSignals(...request.args)
     case 'bindingFile':
       return answers.bindingFile(...request.args)
+    case 'agentTurn':
+      return answers.agentTurn(...request.args)
   }
 }

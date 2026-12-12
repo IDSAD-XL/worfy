@@ -263,6 +263,7 @@ import type { OrchestratorView } from '../../shared/ipc/orchestrator'
 import type { OrchestratorBusy } from '../agent/orchestrator'
 import type { ContinueWait } from '../agent/orchestrator-continue'
 import type { AutopilotRunSettings, AutoApprovalMode } from '../../shared/settings/app-settings'
+import { sessionAccountFields, type SessionAccount } from '../../shared/vendors/account'
 import type { VendorId } from '../../shared/vendors/vendor'
 import { PARK_STOPPED_HINT } from '../agent/auto-approve/park'
 import { HINTS, type Decision } from '../agent/auto-approve/policy'
@@ -299,6 +300,8 @@ export interface RunSession {
    * carries its lines into the Journal as `guard-deny`. Absent or null: the Session has none.
    */
   readonly guardLog?: string | null
+  /** The Vendor account the Session runs under (Session.account, worfy-accounts ticket 06): each wave-started names it. Absent or null: none. */
+  readonly account?: SessionAccount | null
   queued(): QueueSnapshot
   removeQueued(id: string): boolean
   /** The Session's live background tasks, ambient ones left out (ADR-0029). */
@@ -417,6 +420,8 @@ export interface AutopilotDeps {
     takeNow?(projectId: string, approval?: LaunchApproval, haltMs?: number): Promise<{ view: OrchestratorView; killed: BackgroundTask[] }>
     /** The Vendor the Orchestrator runs on (Orchestrators.runsOn): run-started of a run that waits names it. */
     runsOn?(projectId: string): VendorId
+    /** The account the Orchestrator runs under (Orchestrators.runsUnder, worfy-accounts ticket 06): run-started of a run that waits names it. */
+    runsUnder?(projectId: string): SessionAccount | null
   }
   registry: {
     get(sessionId: string): RunSession
@@ -488,9 +493,10 @@ export interface AutopilotDeps {
    * Asks the usage once when a Limits window is older than `olderThanMs` (LimitsRefresher.refreshIfOlder),
    * resolving once the answer is in `limits`; without it the Wave's lines carry what `limits` has.
    * `vendor`, a Vendor other than Claude (worfy-multi-vendor ticket 38): polls that Vendor's windows
-   * instead, whatever is known when `olderThanMs` is 0.
+   * instead, whatever is known when `olderThanMs` is 0. `projectId`: the run's Project, whose account is asked
+   * (worfy-accounts ticket 07).
    */
-  usage?: { refresh(olderThanMs: number, vendor?: string): Promise<void> }
+  usage?: { refresh(olderThanMs: number, vendor?: string, projectId?: string): Promise<void> }
   /**
    * The budget of the Limits (worfy-throughput ticket 41): the settings in force, read before each
    * Wave, and the events of the Project's recent runs, the current one included (readRecentRuns).
@@ -1387,7 +1393,7 @@ export class Autopilot {
       if (named !== undefined) run.carried = run.resume.filter((num) => !named.includes(num))
       // The first read of the statuses: a status from before the run is not a change of it.
       statusChanges(run, model.tickets)
-      if (this.deps.limits !== undefined) run.limits = new LimitsWait(this.deps.limits)
+      if (this.deps.limits !== undefined) run.limits = new LimitsWait(this.deps.limits, projectId)
       if (this.deps.retry !== undefined) run.retry = new TurnRetry(this.deps.retry, projectId)
       // Opened before the Orchestrator goes unattended: its Session starts with the run's TMPDIR and git environment.
       const autoApproval = await this.openApproval(run)
@@ -1455,7 +1461,7 @@ export class Autopilot {
     run.guardSince = Date.now()
     followGuardLog(run)
     run.vendor = view.vendor ?? STORED_LIMITS_VENDOR
-    if (run.journal === null && facts !== null) run.journal = await this.openJournal(run, facts, view.vendor)
+    if (run.journal === null && facts !== null) run.journal = await this.openJournal(run, facts, view.vendor, run.session.account ?? null)
     await this.journalHarness(run)
     // The forecast is the start's: a continued Run has its own in its journal (worfy-continuity ticket 06).
     if (run.continuedFrom === null) await this.journalForecast(run, model.tickets)
@@ -1481,7 +1487,7 @@ export class Autopilot {
    * past a run of another Machine, the Linked machines it could not ask, who started it and its named
    * Tickets (worfy-flight-recorder ticket 11), the Run mode, the Vendor and the Auto-approval mode.
    */
-  private openJournal(run: Run, facts: RunFacts, vendor: VendorId | undefined): Promise<RunJournalLike> {
+  private openJournal(run: Run, facts: RunFacts, vendor: VendorId | undefined, account: SessionAccount | null): Promise<RunJournalLike> {
     return this.deps.journal({
       // The run's folder for temporary files is named by the run id: the journal takes the same one.
       ...(run.approval === null ? {} : { run: run.approval.run }),
@@ -1497,6 +1503,8 @@ export class Autopilot {
       mode: run.mode,
       // Whose agent runs the Waves, as the Orchestrator's view names it (worfy-multi-vendor ticket 37).
       ...(vendor === undefined ? {} : { vendor }),
+      // And under which Vendor account (worfy-accounts ticket 06): the Orchestrator's Session's.
+      ...(account === null ? {} : { account }),
       ...facts.autoApproval,
     })
   }
@@ -1510,7 +1518,7 @@ export class Autopilot {
   private async waitForOrchestrator(run: Run, busy: OrchestratorBusy, facts: RunFacts): Promise<void> {
     try {
       // A continued Run (worfy-continuity ticket 06) has its journal open already.
-      run.journal ??= await this.openJournal(run, facts, this.deps.orchestrators.runsOn?.(run.projectId))
+      run.journal ??= await this.openJournal(run, facts, this.deps.orchestrators.runsOn?.(run.projectId), this.deps.orchestrators.runsUnder?.(run.projectId) ?? null)
     } catch (error) {
       await this.closeApproval(run)
       throw error
@@ -2309,7 +2317,7 @@ export class Autopilot {
       // The Orchestrator's session of the cut-off Wave is gone with the app: the next Wave starts a new one, with
       // wave-brief, as every Wave after a run's first does (worfy-throughput ticket 52).
       run.wavesSent = 1
-      if (this.deps.limits !== undefined) run.limits = new LimitsWait(this.deps.limits)
+      if (this.deps.limits !== undefined) run.limits = new LimitsWait(this.deps.limits, projectId)
       if (this.deps.retry !== undefined) run.retry = new TurnRetry(this.deps.retry, projectId)
       // The policy opens anew: its folder for temporary files is named by a new id, the journal keeps the Run's.
       const autoApproval = await this.openApproval(run)
@@ -2838,6 +2846,8 @@ export class Autopilot {
             ...(sent === null ? {} : { text: sent.text, skipped: sent.skipped.map((each) => ({ num: ticketNumber(each.num), state: each.state })) }),
             ...(run.sentLimits === undefined ? {} : { limits: run.sentLimits }),
             ...(run.session === null ? {} : { session: run.session.sdkId ?? run.session.id }),
+            // The account of the Session the Wave goes to (worfy-accounts ticket 06).
+            ...sessionAccountFields(run.session?.account),
             ...(effect.continuation === undefined ? {} : { continuation: effect.continuation }),
           })
           for (const num of effect.tickets) run.waveTickets.add(num)
@@ -3210,12 +3220,12 @@ export class Autopilot {
     if (listsWindows(run.vendor)) return this.freshVendorLimits(run, cutShort)
     if (this.deps.usage !== undefined && !run.rushed) {
       try {
-        await Promise.race([this.deps.usage.refresh(FRESH_USAGE_MS), run.rushing, ...(cutShort === undefined ? [] : [cutShort])])
+        await Promise.race([this.deps.usage.refresh(FRESH_USAGE_MS, undefined, run.projectId), run.rushing, ...(cutShort === undefined ? [] : [cutShort])])
       } catch (error) {
         console.warn(`[autopilot] ${run.projectId}: could not ask the usage before a Wave's line`, error)
       }
     }
-    return journalLimits(this.deps.limits.state())
+    return journalLimits(this.deps.limits.state(run.projectId))
   }
 
   /**
@@ -3229,7 +3239,7 @@ export class Autopilot {
     if (wait === null) return undefined
     if (this.deps.usage !== undefined && !run.rushed) {
       try {
-        await Promise.race([this.deps.usage.refresh(FRESH_USAGE_MS, run.vendor), run.rushing, ...(cutShort === undefined ? [] : [cutShort])])
+        await Promise.race([this.deps.usage.refresh(FRESH_USAGE_MS, run.vendor, run.projectId), run.rushing, ...(cutShort === undefined ? [] : [cutShort])])
       } catch (error) {
         console.warn(`[autopilot] ${run.projectId}: could not read the Limits of ${run.vendor} before a Wave's line`, error)
       }
@@ -3240,7 +3250,7 @@ export class Autopilot {
   /** The windows of the run's Vendor when it is not Claude, for the budget and the forecast (budget-window.ts); undefined on Claude. */
   private vendorLimits(run: Run): VendorLimits | undefined {
     if (!listsWindows(run.vendor)) return undefined
-    return { vendor: run.vendor, windows: run.limits?.windowsOf(run.vendor) ?? this.deps.limits?.windows?.(run.vendor) ?? [] }
+    return { vendor: run.vendor, windows: run.limits?.windowsOf(run.vendor) ?? this.deps.limits?.windows?.(run.vendor, run.projectId) ?? [] }
   }
 
   /** The Run mode a start that names none goes in: the default of Settings → Autopilot (AutopilotDeps.runSettings). */
@@ -3304,7 +3314,7 @@ export class Autopilot {
     const estimate = waveEstimate(runs, run.vendor)
     const tickets = estimate === null ? 0 : readyWave(await this.freshTickets(run), run.epic, run.cycle.named).ready.length
     const vendor = this.vendorLimits(run)
-    return budgetDecision({ budget, now: this.now(), limits: limits.state(), runs, estimate, tickets, ...(vendor === undefined ? {} : { vendor }) })
+    return budgetDecision({ budget, now: this.now(), limits: limits.state(run.projectId), runs, estimate, tickets, ...(vendor === undefined ? {} : { vendor }) })
   }
 
   /** The budget stops the next Wave (ticket 41): `budget-stop` and `waiting-until` go to the journal, and the run waits (waitAtBoundary). */
@@ -3399,7 +3409,7 @@ export class Autopilot {
         console.warn(`[autopilot] ${run.projectId}: could not read the journals for the forecast; it goes without samples`, error)
       }
       const now = this.now()
-      const limits = this.deps.limits?.state() ?? { windows: {} }
+      const limits = this.deps.limits?.state(run.projectId) ?? { windows: {} }
       const vendor = this.vendorLimits(run)
       const forecast = epicForecast({ samples: waveSamples(runs, run.vendor), waves: queueWaves(run, tickets) })
       const duration = waveDurationP90(runs)

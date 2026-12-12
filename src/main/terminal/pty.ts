@@ -196,6 +196,28 @@ export function terminalShell(env: Readonly<Env>, setting?: TerminalShellSetting
   return { file, args: ['-NoLogo'], name: win32.basename(file), note }
 }
 
+/**
+ * The line typed into a shell so that `command` runs with `variables`, whatever the shell's own profile exports: a
+ * .zshrc that sets CLAUDE_CONFIG_DIR runs after the process environment is in and would win over it. POSIX shells,
+ * fish and Git Bash take `NAME='value' command`, a `'` written as `'\''`; PowerShell takes `$env:NAME = 'value';
+ * command`, a `'` written as `''`. worfy starts no cmd.exe (ADR-0054). No variables — the command as it is. Throws for a
+ * name that is not a plain variable name: it is typed into the shell as it is.
+ */
+export function commandWithVariables(
+  choice: Pick<ShellChoice, 'file' | 'gitBash'>,
+  command: string,
+  variables: Readonly<Record<string, string>>,
+  platform: NodeJS.Platform = process.platform,
+): string {
+  const entries = Object.entries(variables)
+  for (const [name] of entries) if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(name)) throw new Error(`${JSON.stringify(name)} is not a variable name`)
+  if (entries.length === 0) return command
+  if (platform === 'win32' && choice.gitBash !== true) {
+    return `${entries.map(([name, value]) => `$env:${name} = '${value.replaceAll("'", "''")}'; `).join('')}${command}`
+  }
+  return `${entries.map(([name, value]) => `${name}='${value.replaceAll("'", "'\\''")}' `).join('')}${command}`
+}
+
 /** The environment variable the shell of a run reads its command from. */
 export const RUN_COMMAND_VAR = 'WORFY_RUN_COMMAND'
 
@@ -293,6 +315,13 @@ export interface OpenRequest {
   restart?: boolean | undefined
   /** Typed into the shell with Enter once it has started; only when this call starts the shell. */
   command?: string | undefined
+  /**
+   * Variables the shell this call starts gets on top of the login shell's environment: the folder of a Vendor account
+   * for the Terminal of its sign-in (CLAUDE_CONFIG_DIR or CODEX_HOME; worfy-accounts ticket 04). Only when this call
+   * starts the shell; a running one keeps its own. With `command`, they are typed in front of it as well
+   * (commandWithVariables): a profile that sets the same variable runs after the environment is in.
+   */
+  env?: Readonly<Env> | undefined
   /** The shell this call starts runs this text and exits (runArgs), instead of waiting for what the user types. */
   run?: string | undefined
   /** Only attach: throws when there is neither a running shell nor a kept exit. */
@@ -614,7 +643,7 @@ export class TerminalRegistry {
   }
 
   private async start(key: string, request: OpenRequest): Promise<Terminal> {
-    let env = terminalEnv(await this.options.env(), request.cwd, this.platform)
+    let env = terminalEnv({ ...(await this.options.env()), ...request.env }, request.cwd, this.platform)
     let setting: TerminalShellSetting | undefined
     if (this.platform === 'win32' && request.shell !== undefined) {
       try {
@@ -628,6 +657,8 @@ export class TerminalRegistry {
     if (choice.gitBash === true) env = gitBashEnv(env)
     const run = request.run === undefined ? null : runArgs(choice, request.run, this.platform)
     if (run !== null) env = { ...env, ...run.env }
+    // The variables go on the typed line too: the shell's profile may set them again after the environment is in.
+    const typed = request.command === undefined ? undefined : commandWithVariables(choice, request.command, request.env ?? {}, this.platform)
     const { file } = choice
     let tracker: ShellTracker | null = null
     // The shell's token for the socket of Terminal AI; given back when the shell is gone.
@@ -800,7 +831,7 @@ export class TerminalRegistry {
       // The looks do not keep the app from quitting.
       exitPoll.unref?.()
     }
-    if (request.command !== undefined) firstOutput = this.typeOnStart(key, terminal, request.command, () => ended)
+    if (typed !== undefined) firstOutput = this.typeOnStart(key, terminal, typed, () => ended)
     if (this.platform === 'win32' && !(pty.pid > 0)) await this.pidKnown(key, terminal)
     return terminal
   }

@@ -6,7 +6,8 @@
 //   (a Ticket done only in its unmerged branch is not), or a one-Epic Run over named Tickets ended
 //   with `tickets-done`: its usual end.
 // - `waits-owner`: nothing ready (`blocked-tickets`, `no-ready-wave`) and every Ticket not done
-//   waits for the owner: `blocked` with `Waits: owner` (acceptance), status-less (`none`, which
+//   waits for the owner: `blocked` with `Waits: owner` (acceptance), `blocked` with no `Waits:` line (a Waiting
+//   Ticket: a release, a date, the owner's later word; worfy-polish ticket 220), status-less (`none`, which
 //   `readyWave` never takes into a Wave: not in Autopilot), or blocked only by such Tickets.
 // - anything else stops the Run: `limits-timeout`, `no-progress` and `wave-unfinished` (red CI on
 //   main: the Harness hands out no Tickets), errors, Stop, `window-too-short`.
@@ -42,13 +43,20 @@ export const ownersOwn = (ticket: Pick<Ticket, 'state'> & Partial<Pick<Ticket, '
   ticket.state === 'none' || (ticket.state === 'blocked' && ticket.waits?.trim().toLowerCase() === 'owner')
 
 /**
- * The Tickets of the Epic that wait for the owner: their own, and those whose every blocker not done
+ * Left aside by itself: the owner's own (ownersOwn), or a Waiting Ticket — `blocked` with no `Waits:` line, which waits
+ * for a release, a date or the owner's later word and needs nothing from anyone now (worfy-polish ticket 220). Either
+ * ends its Epic. Not ownersOwn itself: Acceptance takes only the owner's own into Waits for you.
+ */
+const leftAside = (ticket: QueueTicket): boolean => ownersOwn(ticket) || (ticket.state === 'blocked' && (ticket.waits ?? '').trim() === '')
+
+/**
+ * The Tickets of the Epic left aside for the owner: their own, Waiting ones, and those whose every blocker not done
  * is one of them, repeated until nothing new joins (so a chain behind an acceptance Ticket counts,
  * a cycle among other Tickets does not).
  */
 function waitingForOwner(tickets: ReadonlyMap<number, QueueTicket>): Set<number> {
   const owner = new Set<number>()
-  for (const ticket of tickets.values()) if (ownersOwn(ticket)) owner.add(ticket.num)
+  for (const ticket of tickets.values()) if (leftAside(ticket)) owner.add(ticket.num)
   for (let grew = true; grew; ) {
     grew = false
     for (const ticket of tickets.values()) {

@@ -10,8 +10,6 @@
 // - workflow.ci_check, the name of the CI check a merge waits for, is a one-line text or null;
 // - workflow.main_stage_jobs, the jobs of a push run the next code PR waits for (bin/land), is a non-empty list of one-line
 //   names without spaces around them, or null;
-// - verification is null or {paths}, verification.paths a list of globs that only add to the defaults
-//   (lib/verification-paths.cjs holds that rule with the list);
 // - cross_machine_gate is null or {label, role, exempt?, check?, checks_section}, role "serve" needs check.
 //
 // profileProblems returns the problems instead of ending the process, as pipeline.cjs does: the caller
@@ -25,7 +23,6 @@
 
 const os = require("node:os")
 const path = require("node:path")
-const { verificationProblems } = require("./verification-paths.cjs")
 
 const MERGE_GATES = ["each", "wave"]
 const CI_MODES = ["pr", "batch"]
@@ -85,7 +82,7 @@ function crossMachineGateProblems(g) {
 /** Every problem bin/profile would refuse `profile` for among the rules above; [] when it reads it. */
 function profileProblems(profile) {
     if (!isObject(profile)) return []
-    return [...workflowProblems(profile.workflow), ...crossMachineGateProblems(profile.cross_machine_gate), ...verificationProblems(profile)]
+    return [...workflowProblems(profile.workflow), ...crossMachineGateProblems(profile.cross_machine_gate)]
 }
 
 module.exports = { profileProblems, expandHome }

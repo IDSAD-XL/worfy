@@ -1,13 +1,22 @@
 // Handlers of the `limits` domain (src/shared/ipc/limits.ts). A client (src/main/clients.ts) that
 // opens the Limits gets the whole view again on `limits.changed` after every change, of Claude's state
-// or of another Vendor's windows, until it is destroyed.
-import { appLimits, type LimitsTracker } from '../agent/limits'
+// or of another Vendor's windows, until it is destroyed. With a Vendor of two accounts or more the view has a row per
+// account (LimitsByAccount.view, worfy-accounts ticket 07), and a change of any account's Limits sends it again.
+import { appAccountLimits } from '../agent/limits'
 import { clientOf, type Client } from '../clients'
+import type { LimitsView } from '../../shared/agent/limits'
 import { limitsChanged, limitsOpen } from '../../shared/ipc/limits'
 import { defineHandler, emit, type HandlerModule } from './index'
 
-/** The handlers over a tracker; tests pass their own. */
-export function limitsHandlers(tracker: () => LimitsTracker): HandlerModule {
+/** What the handlers read: a LimitsTracker, or the Limits of every account (LimitsByAccount). */
+export interface LimitsViews {
+  view(): LimitsView
+  subscribe(listener: () => void): () => void
+  subscribeWindows(listener: () => void): () => void
+}
+
+/** The handlers over the Limits of a tracker or of every account (LimitsByAccount); tests pass their own. */
+export function limitsHandlers(tracker: () => LimitsViews): HandlerModule {
   const subscribed = new WeakSet<Client>()
   return [
     defineHandler(limitsOpen, (_input, { event }) => {
@@ -28,4 +37,4 @@ export function limitsHandlers(tracker: () => LimitsTracker): HandlerModule {
   ]
 }
 
-export default limitsHandlers(appLimits) satisfies HandlerModule
+export default limitsHandlers(appAccountLimits) satisfies HandlerModule

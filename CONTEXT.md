@@ -72,6 +72,10 @@ _Avoid_: diff view, Review pane, Files changed
 Набор Ticket-ов под одну цель; живёт в папке `.scratch/<epic>/` Workflow folder Project-а.
 _Avoid_: эпик, milestone, проект
 
+**Epic overview**:
+Вид одного Epic-а на всю основную область окна, в русском тексте — обзор Epic-а: шапка и вкладки Overview, Spec, Tickets, Materials и Work — текст spec-а с оглавлением, Ticket-ы по волнам с результатами и полным текстом на месте, материалы (черновики, разборы критика, ADR, заметки, прототипы, файлы папки Epic-а) с открытием на месте и работа Epic-а. Читает Epic из того же источника, что и Workflow: один commit main в Full mode, Workflow folder в Silent mode. Текст spec-а, Ticket-а и markdown-материала правится в нём по разделам `##`, кроме строк шапки Ticket-а: в Full mode правка лежит в папке данных worfy с пометкой «not in main yet», пока «Save» не отдаст её Orchestrator-у на docs PR; в Silent mode «Done» пишет файл в Workflow folder, только если он не изменился с чтения ([ADR-0123](docs/adr/0123-epic-overview-and-hand-edit.md)). Открывается двойным щелчком по рамке Epic-а и по его строке в sidebar, именем Epic-а в In work и в разговоре с Orchestrator-ом и из Command palette, у закрытых Epic-ов тоже; Esc возвращает назад ([Epic overview](docs/features/epic-overview.md)). Это не Epic frame: рамка рисует Epic на Canvas, а обзор показывает его текст и работу вне Canvas.
+_Avoid_: обзор эпика, Epic view, Epic page, spec view
+
 **Product owner**:
 Человек, который ведёт продукт целиком — что строить, для кого и зачем — и строит его с worfy. «Разработчик» — одна из ролей, которые Product owner берёт на себя (решение владельца 2026-11-07, карта [worfy-product](.scratch/worfy-product/map.md)).
 _Avoid_: разработчик (как синоним Product owner), владелец продукта, PO
@@ -189,7 +193,7 @@ _Avoid_: автоприёмка, самоприёмка, auto-accept
 _Avoid_: бортовой самописец, logger
 
 **Work track**:
-Лента всей работы Project-а на этой Machine за выбранный период (Day, Week, Month): Run-ы и их Wave-ы, Wave-ы, запущенные руками, turn-ы всех Session и их Subagent-ы, run-ы gate, PR merged; сверху — часы по Epic-ам без двойного счёта параллельной работы. Считается при открытии из тех же источников, что Run history, и из git; своего хранилища нет; часть периода, где источник ничего не хранит, помечена «no data». Работа Linked machine видна только как её PR в GitHub.
+Лента всей работы Project-а на этой Machine за выбранный период (Day, Week, Month): Run-ы и их Wave-ы, Wave-ы, запущенные руками, turn-ы всех Session и их Subagent-ы, run-ы gate, PR merged; сверху — часы по Epic-ам без двойного счёта параллельной работы. Считается при открытии из тех же источников, что Run history, из git и из Journal of Session states; своего хранилища нет. Day и Week, в которые входит «сейчас», — live Work track: пока вид на экране, main пересчитывает их по сигналам источников, не чаще раза в 5 с, и дорожки растут до линии «сейчас»; Month не следит; часть периода, где источник ничего не хранит, помечена «no data». Работа Linked machine видна только как её PR в GitHub.
 _Avoid_: full work track, таймлайн работы, activity log
 
 **Stable copy**:
@@ -231,10 +235,6 @@ _Avoid_: kit, обвязка, тулинг
 **Profile**:
 Описание Project для Harness: как проверять изменения, где лежат Ticket-ы, как называются ветки и worktree, по каким линзам ревьюить, какие MCP-серверы доступны агентам Project, от какого аккаунта GitHub работать, в каком режиме — Full mode или Silent mode — идёт работа. Profile целиком лежит на Machine пользователя; в репозитории Project его нет.
 _Avoid_: профиль, конфиг проекта, settings (Settings — настройки самого worfy, «Project settings…» — окно одного Project-а в worfy; ни то, ни другое не Profile)
-
-**Verification path**:
-Файл репозитория, который судит работу, а не делает её: workflow CI, scope-скрипт, файл Quarantine, настройка test-ов и lint, агент review, hook Harness. Список — defaults Harness (`.github/workflows/**`, `CLAUDE.md`, `.claude/**` и другие) и поле Profile-а `verification.paths`, которое только добавляет; итог печатает `bin/profile --field verification.paths`. Subagent правит такой файл, только если его называет trail его Ticket-а на вершине base branch; `land` по тому же правилу не вливает PR с путём проверки вне trail-а, а PR, который дописывает путь проверки в trail или меняет его по записи trail, чей PR такой отметки не имел, ждёт отметки владельца `owner` ([ADR-0115](docs/adr/0115-harness-guarantees-in-hook-and-land.md)). В русском тексте — «путь проверки».
-_Avoid_: защищённый файл, protected path (защищённые области — другое: секреты и настройки вне репозитория, которые guard не даёт писать никому), критичный файл
 
 **Team reviewer**:
 Частный skill ревью Project-а (`/human-review`), собранный skill-ом `/worfy:human-review-setup` из истории ревью PR команды на GitHub: пишет черновик ревью голосом команды и ничего не отправляет без «да» человека. Лежит только на Machine пользователя, в папке Profile-а (`state/human-review/`), не в репозитории; Session-ы с человеком получают его как дополнительный каталог ([ADR-0102](docs/adr/0102-private-project-skills-in-profile-folder.md)). Не Stage `human-review` Pipeline-а — тот ждёт решения ревью на GitHub.
@@ -286,6 +286,10 @@ _Avoid_: сессия, чат, диалог, conversation
 Производитель агента, который ведёт Session: Claude Code (Anthropic) или Codex (OpenAI). Vendor выбирается у Session, у Project есть Vendor по умолчанию; вход — только по подписке Vendor-а, API-ключей worfy не принимает. Model — понятие внутри Vendor-а (у Claude Code — Opus, Sonnet; у Codex — модели GPT).
 _Avoid_: provider, backend, LLM, «модель» в значении Vendor
 
+**Vendor account**:
+Один вход в Vendor-а на этой Machine, у каждого своя папка. У Claude Code — login вместе с организацией, у Codex — вход ChatGPT вместе с workspace. Один email в двух организациях — два Vendor account. Первый Vendor account Vendor-а есть всегда: это папка, которой Vendor пользуется сейчас, без своей переменной; следующие живут в своих папках (`~/.claude-<метка>`, `~/.codex-<метка>`), путь хранится одной строкой — абсолютный, без `~` и `/` на конце. У каждого метка человека («Personal», «Work»), уникальная на Machine; пока Vendor account у Vendor-а один, метки нет. Список — в папке данных worfy, рядом со списком Integration-ов, вместе с email и организацией (workspace) входа: они остаются на Machine; Session хранит только id аккаунта и отпечаток входа — хэш email и организации, не сам email ([ADR-0005](docs/adr/0005-worfy-own-state-inventory.md), Amendment 2026-12-08). В интерфейсе — «Claude account», «Codex account».
+_Avoid_: аккаунт без уточнения, профиль, Profile, Browser profile, login, identity
+
 **Orchestrator**:
 Главная Session Project, из которой расходится работа; закреплена на Canvas.
 _Avoid_: оркестратор, composer, главный чат, Morphy
@@ -310,6 +314,18 @@ _Avoid_: скрытое значение, секрет (секрет — лиш�
 Вид, где показан разговор одной Session: сообщения пользователя, ход агента, итоги turn-ов и поле ввода. Тот же разговор
 в малом виде показывает Node Session-и на Canvas (решение владельца 2026-11-17).
 _Avoid_: чат, окно чата, лента, chat view
+
+**Turn**:
+Ход — всё, что Session сделала от сообщения человека до его следующего сообщения, вместе с её Subagent-ами до их конца, даже если они закончили позже. Так ход считает Continuity, и так его показывает Sequence; на экране ход назван по сообщению: `Prompt 5 of 6`. Внутри хода — разделы (section): раздел — один ход Claude Code от сообщения человека или от отчёта Subagent-а до события `result`, на экране `Turn 2 · report from Explore`; так Run history называет ход Orchestrator-а (spec [worfy-agent-turn](.scratch/worfy-agent-turn/spec.md), принят владельцем 2026-12-04).
+_Avoid_: ответ, итерация, запрос, prompt (так подписан выбор хода, а не сам ход), шаг (шаг — один вызов tool или ответ модели)
+
+**Sequence**:
+Вид одного Turn как sequence diagram — вторая половина переключателя `Transcript | Sequence` в шапке Session view и view Subagent-а: вертикальная линия (lifeline) у человека (You), агента, каждого Subagent-а и каждого tool, вызовы и ответы — стрелки между ними; над схемой — полоса «Where time went». Старый ход собирает worker индекса transcript-ов из файлов Session и её Subagent-ов, идущий растёт по событиям потока Session; модель не спрашивают. Входы, кроме переключателя, — Open in Sequence в Run history и в Work track ([Transcripts and usage](docs/features/transcripts-and-usage.md)).
+_Avoid_: sequence diagram (это форма вида, а не его имя), трасса, trace, timeline (так зовутся Run history и Work track)
+
+**Journal of Session states**:
+Журнал состояний — файл worfy на каждую Session, которую worfy ведёт, Claude Code или Codex: `<WORFY_DATA_DIR>/session-states/<sessionId>.jsonl`. В нём смены состояния и их время, ожидания ответа человека (начало, конец и `toolUseId` вызова), `status` requesting и compacting и итог каждого раздела хода из `result` — длительность, токены и цена. Текста нет. Хранится 35 дней. Его читают Sequence старого хода Claude Code и Work track ([ADR-0005](docs/adr/0005-worfy-own-state-inventory.md), Amendment 2026-12-08).
+_Avoid_: журнал без уточнения, Journal (это журнал Run-а Autopilot-а), лог состояний, state log
 
 **Snippet terminal**:
 Терминал под блоком кода в чате Session-и: его открывает Run у блока-команды. В нём shell Terminal-а выполняет текст блока
@@ -408,7 +424,7 @@ _Avoid_: просьба (как имя в интерфейсе и коде), req
 _Avoid_: артефакт, результат (как имя в интерфейсе и коде), output, deliverable, превью (это картинка плитки, а не сам Result)
 
 **Library**:
-Все Result-ы одного Project-а по дням — слой поверх окна, Esc закрывает. Сверху дня плитки, под ними Code stories строками; фильтр по виду (All, Cards, Prototypes, Screenshots, Code stories) и поиск по названию, Ticket-у, PR и Session. Открывается из «View all» раздела Results, из строки Code stories и из Command palette; своей View button нет ([ADR-0120](docs/adr/0120-results-and-library.md)). Это не Archive: там законченные Session-ы, убранные с Canvas, а в Library — то, что работа сделала, и у каждого Result-а — Ticket, PR и Session, из которых он вышел.
+Все Result-ы одного Project-а по дням — слой поверх окна, Esc закрывает. Сверху дня плитки, под ними Code stories строками; фильтр по виду (All, Cards, Prototypes, Screenshots, Code stories), поле Epic и поиск по названию, Ticket-у, PR и Session. Открывается из «View all» раздела Results, из строки Code stories, из Command palette и из «View all in Library» во вкладке Materials в Epic overview — тогда на этом Epic-е; своей View button нет ([ADR-0120](docs/adr/0120-results-and-library.md)). Это не Archive: там законченные Session-ы, убранные с Canvas, а в Library — то, что работа сделала, и у каждого Result-а — Ticket, PR и Session, из которых он вышел.
 _Avoid_: галерея, gallery, медиатека, артефакты, история (без уточнения)
 
 **Pinned Card**:

@@ -1,7 +1,7 @@
 // How a Session's Claude Code is started (src/main/vendors/claude/query.ts): the real SDK unless
 // WORFY_AGENT=fake, with the login shell environment from env.ts rather than worfy's own, and the
 // unpacked native binary in the packaged app. The SDK's query() and agentEnv() are mocked.
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { homedir, tmpdir } from 'node:os'
 import { join, posix, win32 } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -456,6 +456,15 @@ describe('a Product Session write outside its folder on the fake agent', () => {
     const builds = [dataRoot({}, 'packaged'), dataRoot({}, 'dev')]
     expect(builds.map((folder) => folder.split(/[\\/]/).at(-1))).toEqual(['worfy', 'worfy-dev'])
     expect(productClosedFolders(env)).toEqual([join(top, 'data'), ...builds, join(top, 'claude'), join(homedir(), '.claude'), join(top, 'harness')])
+    // The folder of each Vendor account of worfy's list (worfy-accounts ticket 10), Claude Code's and Codex's.
+    mkdirSync(join(top, 'data'), { recursive: true })
+    const accounts = [
+      { id: 'work0001', vendor: 'claude', label: 'Work', folder: join(top, 'home', '.claude-work'), signIn: null, addedAt: '2026-12-09T08:00:00.000Z' },
+      { id: 'cdxwork1', vendor: 'codex', label: 'Work', folder: join(top, 'home', '.codex-work'), signIn: null, addedAt: '2026-12-09T08:00:00.000Z' },
+    ]
+    writeFileSync(join(top, 'data', 'vendor-accounts.json'), JSON.stringify({ version: 1, accounts }))
+    expect(productClosedFolders(env).slice(-2)).toEqual([join(top, 'home', '.claude-work'), join(top, 'home', '.codex-work')])
+    rmSync(join(top, 'data', 'vendor-accounts.json'))
     // The app's guard reads them from its own environment: here the worfy data folder of this test.
     const asked: string[] = []
     const run = fakePreToolUse(

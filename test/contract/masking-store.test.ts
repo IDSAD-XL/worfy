@@ -169,7 +169,7 @@ describe('a table goes with the history of its Session', () => {
     const store = storeWith([CLAUDE_SESSION, kept])
     const claudeBefore = filesUnder(claudeHome)
 
-    const homes = { claudeHome, codexHome }
+    const homes = { claudeHomes: [claudeHome], codexHomes: [codexHome] }
     expect(await store.pruneWithoutHistory((session) => sessionHistoryLeft(session, homes))).toEqual([])
     unlinkSync(transcript)
     expect(await store.pruneWithoutHistory((session) => sessionHistoryLeft(session, homes))).toEqual([CLAUDE_SESSION])
@@ -206,7 +206,7 @@ describe('a table goes with the history of its Session', () => {
     const claudeBefore = filesUnder(claudeHome)
     const codexBefore = filesUnder(codexHome)
 
-    const homes = { claudeHome, codexHome }
+    const homes = { claudeHomes: [claudeHome], codexHomes: [codexHome] }
     expect(await store.pruneWithoutHistory((session) => sessionHistoryLeft(session, homes))).toEqual([])
     unlinkSync(rollout)
     expect(await store.pruneWithoutHistory((session) => sessionHistoryLeft(session, homes))).toEqual([CODEX_SESSION])
@@ -228,7 +228,7 @@ describe('a table goes with the history of its Session', () => {
     const before = sha(maskingFile(join(root, 'data')))
     for (const dir of shut) chmodSync(dir, 0o000)
     try {
-      const homes = { claudeHome, codexHome }
+      const homes = { claudeHomes: [claudeHome], codexHomes: [codexHome] }
       await expect(sessionHistoryLeft(CODEX_SESSION, homes)).rejects.toThrow(/EACCES/)
       await expect(sessionHistoryLeft(CLAUDE_SESSION, homes)).rejects.toThrow(/EACCES/)
       expect(await store.pruneWithoutHistory((session) => sessionHistoryLeft(session, homes))).toEqual([])

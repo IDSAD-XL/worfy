@@ -185,6 +185,8 @@ describe('the initial marks', () => {
       'schedules.resume': ['local', null],
       'schedules.delete': ['local', null],
       'schedules.runNow': ['local', null],
+      // worfy-polish 218: Remove worktree deletes a folder of the Project, so only a window of this Machine.
+      'schedules.removeWorktree': ['local', null],
       // worfy-schedules ticket 08: the dates of the editor, which a Linked machine does not open.
       'schedules.nextRuns': ['local', null],
     })
@@ -300,6 +302,13 @@ describe('the read-or-write mark of `project` channels', () => {
     'docs.open',
     'docs.read',
     'ecoMode.read',
+    // The Epic overview (worfy-epic-overview ticket 04): the spec, the Tickets and the materials are read, as tickets.read;
+    // the watch of an open overview only reports changes. A picture of the materials is read the same way (ticket 07).
+    'epic.image',
+    'epic.material',
+    'epic.read',
+    'epic.unwatch',
+    'epic.watch',
     // The summary of an Epic's returns (worfy-ticket-path ticket 06): paths read with gh and git, nothing written.
     'epicReturns.read',
     // The switch "Code stories for PRs" reads the Profile through bin/profile-set --read (worfy-code-stories ticket 03), as ecoMode.read.
@@ -352,9 +361,13 @@ describe('the read-or-write mark of `project` channels', () => {
     'projects.reviewer.get',
     'projects.settings.defaults',
     'projects.settings.get',
+    // The Vendor accounts of the Machine a Project can use (worfy-accounts ticket 05): labels from vendor-accounts.json.
+    'projects.accounts.choices',
     // The list of a Project's Results (worfy-results ticket 03; ADR-0120, point 6): Card files, topic folders, the
-    // workflow model, git history and stories.json are read; a Linked machine gets placeholders for the pictures.
+    // workflow model, git history and stories.json are read. A Linked machine gets the pictures too, and their files and a
+    // prototype's page with results.file (ticket 13): the Card pictures store, git objects and the topic folder are read.
     'results.close',
+    'results.file',
     'results.get',
     // The Runs of a Project and a Run's timeline, read on the Machine where it ran (worfy-flight-recorder
     // ticket 17): the Journals, transcripts and gate logs are read; «Retry» only reads gh again, as checks.get.
@@ -392,8 +405,11 @@ describe('the read-or-write mark of `project` channels', () => {
     'tickets.read',
     'trash.list',
     // The Work track of a Project over a period (worfy-work-track ticket 08): the Journals, the Harness
-    // state, the transcripts and git are read; gh only reads, as checks.get.
+    // state, the transcripts and git are read; gh only reads, as checks.get. Following a Day or a Week that holds now
+    // (worfy-agent-turn ticket 09) reads the same sources again on their signals.
     'workTrack.read',
+    'workTrack.unwatch',
+    'workTrack.watch',
     'workflow.close',
     'workflow.open',
   ]
@@ -477,6 +493,12 @@ describe('the read-or-write mark of `project` channels', () => {
     'claudeHome.hideSubagents',
     'claudeHome.showSubagents',
     'ecoMode.set',
+    // A person's edit of a section in the Epic overview and its Undo (worfy-epic-overview ticket 10, ADR-0123): the data
+    // folder in Full mode, the file of the Workflow folder in Silent mode.
+    'epic.edit',
+    'epic.undo',
+    // «Save» of the Epic overview (worfy-epic-overview ticket 11): the edits go to the Orchestrator for a docs PR.
+    'epic.save',
     // Writes code_stories.pr of the Project's Profile through bin/profile-set, as ecoMode.set.
     'codeStoriesSetting.set',
     // An Integration on or off in the Project, its tools filter, «Available to Autopilot», its label (worfy-integrations ticket 03).
@@ -526,6 +548,8 @@ describe('the read-or-write mark of `project` channels', () => {
     'projects.reviewer.later',
     'projects.reviewer.remind',
     'projects.settings.set',
+    // Moves a Project to another Vendor account (worfy-accounts ticket 05): stops its running Sessions, writes its settings.
+    'projects.accounts.set',
     // Pauses a Schedule (worfy-schedules ticket 03; Q3 of the spec): the one change of it a Linked machine makes.
     'schedules.pause',
     'sessions.close',

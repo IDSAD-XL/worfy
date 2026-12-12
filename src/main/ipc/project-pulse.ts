@@ -12,7 +12,7 @@ import { ProjectPulseHub, type PulseSources } from '../claude-home/pulse'
 import { ClaudeHomeRegistry, processGoneNow } from '../claude-home/registry'
 import { ClientHolders, clientOf } from '../clients'
 import { projectStore } from '../projects/store'
-import { claudeHome } from '../storage/paths'
+import { claudeHomes } from '../storage/vendor-homes'
 import { defineHandler, emit, type HandlerModule } from './index'
 
 /** The ids of the Projects kept on this Machine only. */
@@ -51,7 +51,7 @@ export interface AppPulseParts {
 
 /** The sources of the app: its registry of live Sessions and its Project list. */
 export function appPulseSources(parts: AppPulseParts = {}): PulseSources {
-  const registry = parts.registry ?? new ClaudeHomeRegistry({ home: claudeHome() })
+  const registry = parts.registry ?? new ClaudeHomeRegistry({ homes: claudeHomes })
   return {
     projects: () => projectStore().list(),
     live: () => registry.liveAll(),

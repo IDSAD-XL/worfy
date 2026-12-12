@@ -25,7 +25,11 @@ enough for the whole name. A collapsed frame is exactly 56 tall. A frame with no
 
 Level 1 has the chip "Ready wave · N" when N Tickets are ready, and a ready Ticket has a Ready chip. A Ticket is 240
 wide and at least 138 tall, as tall as its content. Columns are 24 apart and rows 12. Double click on a Ticket opens
-focus mode.
+focus mode. Double click anywhere else on the frame — its header, its columns, its empty space, but not one of its
+buttons — opens the [Epic overview](epic-overview.md) over the whole main area: the Epic's spec, its Tickets with their
+results, its materials and its work, editable by section; Esc or **Back** returns to the Canvas. A frame opened from
+the Done shelf opens it the same way, so a closed Epic has its overview too. A double click on the empty plane still
+creates a Note. The frame has no button of its own for the overview.
 
 **The agent's status line on a Ticket.** While an agent works on a Ticket, its card shows that agent's status line
 under the title: what it does now and how long this step has taken, `Running pnpm test · 12 s`. The agent is the
@@ -51,6 +55,7 @@ answers, and each opening asks again. Paths the reader already holds are taken a
 GitHub search for the PRs of every branch of the Epic, then the CI runs of each branch with a PR, and kept in memory.
 For an Epic of 28 Tickets that is at most 29 `gh` calls when every Ticket has a PR, once. No model is called and
 nothing is written. A window on a Linked machine with read access opens it the same way, from the Project's Machine.
+The Work tab of the [Epic overview](epic-overview.md) shows the same summary from the same read.
 
 **Done stack.** The Done column label has a toggle. Opening the stack moves neither an open Ticket nor the strip. It is
 a view state: it is not saved and is not in undo. Esc with nothing selected, no dialog or menu open, and not in a text

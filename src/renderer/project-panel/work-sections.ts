@@ -5,6 +5,7 @@ import type { ComponentType, ReactNode } from 'react'
 import { InWork } from './InWork'
 import { NeedsYou } from './NeedsYou'
 import { Results } from './Results'
+import { Waiting } from './Waiting'
 
 /** The details a Work section opens in place of the sections. */
 export interface WorkDetail {
@@ -30,11 +31,12 @@ export interface WorkSection {
 }
 
 /**
- * The sections of the tab Work, in order: Needs you (ticket 07), Results (worfy-results ticket 05) and In work
- * (ticket 05).
+ * The sections of the tab Work, in order: Needs you (ticket 07), Results (worfy-results ticket 05), In work
+ * (ticket 05) and Waiting, folded (worfy-polish ticket 220).
  */
 export const WORK_SECTIONS: readonly WorkSection[] = [
   { id: 'needs-you', Component: NeedsYou },
   { id: 'results', Component: Results },
   { id: 'in-work', Component: InWork },
+  { id: 'waiting', Component: Waiting },
 ]

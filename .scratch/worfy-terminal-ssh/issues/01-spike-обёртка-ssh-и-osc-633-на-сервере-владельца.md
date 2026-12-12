@@ -2,7 +2,7 @@
 
 Type: research
 Status: blocked 2026-10-18T14:07Z
-Blocked reason: ждёт сервер владельца для spike-а
+Blocked reason: Действие: назвать Orchestrator-у в чате один свой сервер для spike-а и на Mac в Terminal worfy (`ssh` на этот сервер) прогнать `evidence/spike/measure.sh`; вывод — в `evidence/01-spike-ssh.md`. Агент на серверы владельца сам не ходит
 Waits: owner
 Blocked by: —
 Source: решения владельца 2026-10-18: пункты 2 (только память, ничего на диске Remote host-а), 7 (канал — OSC 633 с nonce в потоке терминала), 8 (обёртка `ssh`, `ssh -t host <команда с интеграцией в base64>`, никакого ввода скрипта в открытую сессию), 9 (пароли) ([spec.md](../spec.md)); допущение 4 (nonce в `ps`); риски 1–7, 9

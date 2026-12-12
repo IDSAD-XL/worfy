@@ -25,14 +25,20 @@
 // to start for `/hooks` (`harness.codexBinary`, worfy-polish ticket 54): the one the installer uses,
 // as the user has no `codex` of their own on PATH.
 //
+// The Vendor accounts (worfy-accounts ticket 10): the installer puts the Harness into the folder of each Claude Code
+// account other than the first (CLAUDE_CONFIG_DIR) and the CODEX_HOME of each such Codex account, from the one copy in
+// the Harness home, which stays one per Machine. "Check again" of the hooks step asks every CODEX_HOME.
+//
 // Each dependency install worfy runs, in Claude Code and in Codex, is recorded in
 // `harness-dependencies.json` next to `harness-codex.json` (src/main/harness/dependency-cleanup.ts,
 // worfy-skills ticket 03). A run that is not packaged takes the Harness copy to install from
 // WORFY_HARNESS_BUNDLE when set: the e2e specs point it at a fixture copy that declares a dependency,
 // as the Harness of this repository declares none.
+import { existsSync } from 'node:fs'
 import { join } from 'node:path'
 import { app, BrowserWindow, dialog } from 'electron'
 import { harnessChanged, harnessCodexBinary, harnessCodexHooks, harnessEnable, harnessInstall, harnessState, type HarnessEnableResult, type HarnessHooksTrust, type HarnessStatus } from '../../shared/ipc/harness'
+import type { VendorId } from '../../shared/vendors/vendor'
 import { toEveryWindow } from '../broadcast'
 import { bundledHarnessDir } from '../harness/bundled'
 import { CodexHarness, codexInstallBinary } from '../harness/codex-install'
@@ -41,6 +47,7 @@ import { claudeCommandEnv, confirmationText, HarnessInstaller, installOffered, t
 import { claudeHome, dataRoot, harnessHome } from '../storage/paths'
 import { bundledClaudeBinary } from '../vendors/claude/options'
 import { codexHomeOf } from '../vendors/codex/account'
+import { vendorAccountStore } from '../vendors/accounts-store'
 import { vendorDriver } from '../vendors/registry'
 import { defineHandler, emit, type HandlerModule } from './index'
 
@@ -108,6 +115,30 @@ class AnnouncingInstaller extends HarnessInstaller {
 /** The app as the path of its Codex binary depends on it. */
 const appRuntime = () => ({ packaged: app.isPackaged, resourcesPath: process.resourcesPath, platform: process.platform, arch: process.arch })
 
+/**
+ * The folders of the Vendor accounts of `vendor` other than the first (worfy-accounts ticket 10), from the Machine's
+ * list in worfy's data folder: the installer puts the Harness into each, and the hooks check asks each CODEX_HOME.
+ */
+const accountFolders = (vendor: VendorId): string[] =>
+  vendorAccountStore()
+    .list()
+    .filter((account) => account.vendor === vendor && account.folder !== null)
+    .map((account) => account.folder as string)
+
+/**
+ * Whether Codex runs the hooks of the Harness in the CODEX_HOME of each Codex account (worfy-accounts ticket 10):
+ * Codex trusts the hooks per folder, so the driver asks each; `approved` only when every one is.
+ */
+async function accountHooksTrust(): Promise<HarnessHooksTrust> {
+  const folders = accountFolders('codex').filter((folder) => existsSync(folder))
+  if (folders.length === 0) return 'approved'
+  const trustIn = vendorDriver('codex').harnessHooks?.trustIn
+  if (trustIn === undefined) return 'unknown'
+  const answers = await Promise.all(folders.map((folder) => trustIn(folder)))
+  if (answers.every((answer) => answer === 'approved')) return 'approved'
+  return answers.includes('not-approved') ? 'not-approved' : 'unknown'
+}
+
 let installer: HarnessInstaller | null = null
 /** The Codex part of the app's installer; null when this build installs nothing into Codex. */
 let codexHarness: CodexHarness | null = null
@@ -135,6 +166,7 @@ export function appInstaller(): HarnessInstaller {
           codexHome: codexHomeOf(env),
           recordFile: join(dataRoot(env), 'harness-codex.json'),
           dependencyRecordFile,
+          accountHomes: () => accountFolders('codex'),
         })
   installer = new AnnouncingInstaller({
     bundledDir,
@@ -144,6 +176,8 @@ export function appInstaller(): HarnessInstaller {
     canInstall: installOffered({ packaged: app.isPackaged, env }),
     claudeHome: claudeHome(env),
     dependencyRecordFile,
+    // The folder of each other Claude Code account (worfy-accounts ticket 10); the Harness copy stays in `home`.
+    accountHomes: () => accountFolders('claude'),
     ...(codexHarness === null ? {} : { codex: codexHarness }),
   })
   return installer
@@ -173,7 +207,9 @@ async function confirmInstall(owner: BrowserWindow | null, plan: InstallPlan): P
 async function checkCodexHooks(): Promise<{ trust: HarnessHooksTrust; status: HarnessStatus }> {
   const states = appInstaller()
   // A driver without the part cannot tell: unknown, never approved.
-  const trust: HarnessHooksTrust = (await vendorDriver('codex').harnessHooks?.trust()) ?? 'unknown'
+  const first: HarnessHooksTrust = (await vendorDriver('codex').harnessHooks?.trust()) ?? 'unknown'
+  // Each CODEX_HOME of a Codex account approves the hooks on its own (worfy-accounts ticket 10).
+  const trust: HarnessHooksTrust = first === 'approved' ? await accountHooksTrust() : first
   const approved = trust === 'approved' && codexHarness !== null
   if (approved) codexHarness?.hooksApproved()
   const status = await states.status()

@@ -45,19 +45,77 @@ export interface AnsweredTicket {
   title: string
   /** Its `Blocked reason:`; null when it has none. */
   blockedReason: string | null
+  /** Its `Question:` whole (worfy-polish ticket 220); none on a Ticket without one. */
+  question?: string | null
+  /** Its `Action:`; none on a Ticket without one. */
+  action?: string | null
 }
+
+const RUN_LINE = 'An Autopilot run goes on: do not start this Ticket in this Wave.'
 
 /**
  * The message an answer to a Ticket of Waits for you sends the Orchestrator (the spec, the adviser decision on the answer to a Ticket): worfy's
- * words first — the Ticket, its `Blocked reason:`, and the request to write the answer into the Ticket and set it back
- * to open; while a Run goes on, also not to start it in this Wave — then the owner's words, unchanged.
+ * words first — the Ticket, its question (an old Ticket without one: its `Blocked reason:`), and the request to write
+ * the answer into the Ticket and set it back to open; while a Run goes on, also not to start it in this Wave — then
+ * the owner's words unchanged, or the option the owner chose (`said: 'choice'`, worfy-polish ticket 220).
  */
-export function ticketAnswerMessage(ticket: AnsweredTicket, words: string, running: boolean): string {
+export function ticketAnswerMessage(ticket: AnsweredTicket, words: string, running: boolean, said: 'words' | 'choice' = 'words'): string {
+  const question = ticket.question ?? null
   const lines = [
     `The owner answers Ticket ${ticket.epic} ${nn(ticket.num)} «${ticket.title}», which waits for them.`,
-    `Its Blocked reason: ${ticket.blockedReason ?? 'none given'}`,
+    question !== null && question.trim() !== '' ? `Its question: ${question}` : `Its Blocked reason: ${ticket.blockedReason ?? 'none given'}`,
     'Write this answer into the Ticket and set the Ticket back to open.',
   ]
-  if (running) lines.push('An Autopilot run goes on: do not start this Ticket in this Wave.')
-  return `${lines.join('\n')}\n\nThe owner's words:\n${words}`
+  if (running) lines.push(RUN_LINE)
+  return `${lines.join('\n')}\n\n${said === 'choice' ? "The owner's choice" : "The owner's words"}:\n${words}`
+}
+
+/** The message «Done» of a Ticket's step sends the Orchestrator (worfy-polish ticket 220): the step is done; worfy writes no status (ADR-0002). */
+export function ticketActionDoneMessage(ticket: AnsweredTicket, running: boolean): string {
+  const lines = [
+    `The owner did the step Ticket ${ticket.epic} ${nn(ticket.num)} «${ticket.title}» waits for:`,
+    ticket.action ?? 'none given',
+    'Record it in the Ticket and set the Ticket back to open.',
+  ]
+  if (running) lines.push(RUN_LINE)
+  return lines.join('\n')
+}
+
+/** Where «Open» of a Ticket's step leads: a link in its text, or a view of worfy it names. */
+export type ActionTarget = { kind: 'url'; url: string } | { kind: 'view'; view: 'acceptance' | 'pull-requests' | 'schedules' }
+
+/**
+ * The place a step names (worfy-polish ticket 220): its first http(s) link, without the punctuation that ends a
+ * sentence, else the view of worfy it names by its name; null when it names neither, and the step has no «Open».
+ */
+export function actionTarget(action: string): ActionTarget | null {
+  const link = /https?:\/\/\S+/.exec(action)?.[0].replace(/[.,;:!?)»"']+$/, '')
+  if (link !== undefined && link !== '') return { kind: 'url', url: link }
+  if (/\bAcceptance\b/i.test(action)) return { kind: 'view', view: 'acceptance' }
+  if (/\bPull requests?\b/i.test(action)) return { kind: 'view', view: 'pull-requests' }
+  if (/\bSchedules\b/i.test(action)) return { kind: 'view', view: 'schedules' }
+  return null
+}
+
+/** The heading of the section a Ticket says what happens under, in English. */
+const WHAT_HAPPENS = /^##[ \t]+What happens[ \t]*$/i
+
+/**
+ * What «Details» shows of a Ticket file (worfy-polish ticket 220): the text of its section «What happens» up to the next
+ * `## ` heading, trimmed — null without one — and the first http(s) link of its `Source:` line, the decision it came
+ * from — null without one. A Ticket written in another language names that section in its own words, and it comes
+ * first (the Tickets of worfy itself): without the English heading, the first `## ` section stands for it.
+ */
+export function ticketDetails(text: string): { happens: string | null; source: string | null } {
+  const lines = text.replace(/\r\n/g, '\n').split('\n')
+  const named = lines.findIndex((line) => WHAT_HAPPENS.test(line))
+  const at = named !== -1 ? named : lines.findIndex((line) => line.startsWith('## '))
+  let happens: string | null = null
+  if (at !== -1) {
+    const end = lines.findIndex((line, index) => index > at && line.startsWith('## '))
+    happens = lines.slice(at + 1, end === -1 ? undefined : end).join('\n').trim() || null
+  }
+  const sourceLine = lines.find((line) => /^Source:/.test(line)) ?? ''
+  const source = /https?:\/\/[^\s)>\]]+/.exec(sourceLine)?.[0].replace(/[.,;:!?»"']+$/, '') ?? null
+  return { happens, source }
 }

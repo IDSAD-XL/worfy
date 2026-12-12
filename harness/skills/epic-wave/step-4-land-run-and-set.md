@@ -23,11 +23,7 @@ here). A wait for the main-branch lock comes on top, up to 90 min behind the loc
 silent for an hour stops an Autopilot run. The output is one
 line per PR — `#N merged <sha>` or `#N waits: <reason>`, then `docs queued: …` for each PR whose
 documents are queued (or `docs of #N wait: <reason>`), the documents PR of a flush or of `--docs now`
-the same way as a PR; a merged PR that
-changed verification paths ends its line with ` — verification paths: <paths> (trail of <epic> <NN>)`,
-and one that added a verification path to a trail with `added to the trail of <ticket file>: <paths>`; a PR
-that waits for the owner's mark reads `#N waits: the owner's mark: verification paths added to the trail of
-<epic> <NN>` — then
+the same way as a PR — then
 `LAND=green` (`EXIT=0`: everything merged), `LAND=red` (`EXIT=2`: a red final check, a failed review
 or Check, a red documents check) or `LAND=unverified` (`EXIT=3`: something waits for CI, a mark or a
 rebase). `EXIT=1` — the state file is wrong, the message says how; a `ci_check` other than

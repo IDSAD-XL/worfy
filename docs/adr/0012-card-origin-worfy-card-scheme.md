@@ -29,3 +29,13 @@ Card-ам нет. Протокол отдаёт только файлы из п�
 - `srcdoc`/`data:` без своего протокола — отвергнуто: opaque origin без своих файлов и без
   контроля заголовков.
 - Свой origin на Card с меткой Project из хеша (выбрано).
+
+## Amendments
+
+- **2026-12-06 — страница снимка Card-а** (worfy-results Ticket 07, по
+  [ADR-0121](0121-card-and-prototype-picture.md), «Поправки других ADR»). У Card, кроме origin на Canvas, есть страница
+  снимка: тот же адрес `worfy-card://<id>.<метка Project>/` на session-е снимка (partition `worfy-card-snapshot`, в
+  памяти). Его отдаёт свой обработчик `worfy-card` этого session-а: файлы Card-а с CSP снимка (без сети, sandbox без
+  загрузок, окон и диалогов) и ответы Card API, вложенные в саму страницу (`data.get` и `workflow.get` отвечают,
+  `data.set` отвечает успехом и ничего не пишет, `ask` отвечает «отменено»). Хранилище страницы снимка — не хранилище
+  Card на Canvas: другой session, и оно стирается до и после каждого снимка.

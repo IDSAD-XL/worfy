@@ -1,0 +1,309 @@
+// The journal of a Session's states (worfy-agent-turn ticket 02; ADR-0005, Amendment 2026-12-08): one observer of the
+// app's Session registry (journalSessionStates, attached in app-registry.ts) writes, for every Session of Claude Code
+// and of Codex alike, `<WORFY_DATA_DIR>/session-states/<sessionId>.jsonl` — one JSON line per fact, as guard-log.ts
+// keeps a file per Session:
+// - `state`: the Session's state changed (starting, busy, idle, needs_permission, error, closed);
+// - `wait`: the Session waits for a person's answer (`start`) or got it (`end`) — a permission or a question, the id
+//   of the request and the `toolUseId` of the call it is about;
+// - `status`: Claude Code's `status` went `requesting` or `compacting`, or back to none;
+// - `result`: a part of the turn ended — its duration, tokens and cost. Claude Code's `costUsd` is the running total of
+//   the conversation (turn-cost.ts), so the cost of the part is its rise since the last `result` (costSinceLast);
+//   `totalUsd` keeps that total, so a later run of worfy that resumes the conversation goes on from the file.
+// The times are when main heard the event.
+//
+// No text is written: no prompt, no argument or result of a tool, no answer of the model, no error text, no decision
+// on a permission or answer to a question — those are in the Vendor's transcript, which worfy reads and never copies
+// (ADR-0005), and every line is built here from the fields above only (worfy-prompt-privacy: worfy's journals carry
+// no text a person typed).
+//
+// A Session that starts under a temporary id (a resume: `pending-…`) is `renamed` to its Vendor's id: its lines move
+// into the file of that id. Files last written more than SESSION_STATES_KEEP_MS ago are removed at a start of worfy
+// (pruneSessionStates, src/main/index.ts). Main reads one Session's journal with readSessionStates; nothing else
+// reads the folder, and it is never sent to a window as is.
+//
+// The writes go one after another on a promise chain, off the main thread's own work: an observer of the registry is
+// called for every event of every Session, and only the few above are written.
+import { appendFile, mkdir, readdir, readFile, stat, unlink } from 'node:fs/promises'
+import { join } from 'node:path'
+import { z } from 'zod'
+import { sessionState, type AgentEvent } from '../../shared/agent/events'
+import { dataRoot } from '../storage/paths'
+import type { SessionRegistry } from './session'
+import type { EventSink } from './session/types'
+import { costSinceLast } from './turn-cost'
+
+type Env = Readonly<Record<string, string | undefined>>
+
+/** How long a Session's journal is kept after its last write: as long as the index of transcripts keeps a parse. */
+export const SESSION_STATES_KEEP_MS = 35 * 24 * 60 * 60_000
+
+/** The folder of the journals. */
+export function sessionStatesFolder(env: Env = process.env): string {
+  return join(dataRoot(env), 'session-states')
+}
+
+/** The `status` values written; any other is passed over. */
+const STATUSES = ['requesting', 'compacting'] as const
+
+const stateLine = z.object({ at: z.number(), kind: z.literal('state'), state: sessionState })
+const waitLine = z.object({
+  at: z.number(),
+  kind: z.literal('wait'),
+  phase: z.enum(['start', 'end']),
+  requestId: z.string(),
+  toolUseId: z.string().nullable(),
+  ask: z.enum(['permission', 'question']),
+})
+const statusLine = z.object({ at: z.number(), kind: z.literal('status'), status: z.enum(STATUSES).nullable() })
+const resultLine = z.object({
+  at: z.number(),
+  kind: z.literal('result'),
+  durationMs: z.number(),
+  numTurns: z.number(),
+  isError: z.boolean(),
+  interrupted: z.boolean(),
+  /** The cost of this part alone: the rise of `totalUsd` since the last result. */
+  costUsd: z.number(),
+  /** The running total of the conversation the Vendor reported. */
+  totalUsd: z.number(),
+  usage: z.object({ inputTokens: z.number(), outputTokens: z.number(), cacheCreationInputTokens: z.number(), cacheReadInputTokens: z.number() }),
+})
+const sessionStateLine = z.discriminatedUnion('kind', [stateLine, waitLine, statusLine, resultLine])
+
+/** One line of a Session's journal. */
+export type SessionStateLine = z.output<typeof sessionStateLine>
+
+/** A Session id that is a plain file name; any other is refused, so no path leads out of the folder. */
+const SAFE_ID = /^[A-Za-z0-9][A-Za-z0-9._-]*$/u
+
+function fileOf(folder: string, sessionId: string): string {
+  if (!SAFE_ID.test(sessionId)) throw new Error(`Not a Session id the journal keeps a file for: ${JSON.stringify(sessionId)}`)
+  return join(folder, `${sessionId}.jsonl`)
+}
+
+const isMissing = (error: unknown): boolean => error instanceof Error && 'code' in error && error.code === 'ENOENT'
+
+/** The lines of `text` the journal can read, in order; a line it cannot is passed over. */
+function parseLines(text: string): SessionStateLine[] {
+  return text.split('\n').flatMap((raw) => {
+    if (raw.trim() === '') return []
+    try {
+      const parsed = sessionStateLine.safeParse(JSON.parse(raw))
+      return parsed.success ? [parsed.data] : []
+    } catch {
+      return []
+    }
+  })
+}
+
+/**
+ * The journal of the Session `sessionId`, oldest line first; none when it has no file. Refuses an id that is not a
+ * plain file name.
+ */
+export async function readSessionStates(sessionId: string, folder: string = sessionStatesFolder()): Promise<SessionStateLine[]> {
+  const file = fileOf(folder, sessionId)
+  try {
+    return parseLines(await readFile(file, 'utf8'))
+  } catch (error) {
+    if (isMissing(error)) return []
+    throw error
+  }
+}
+
+/**
+ * Removes the journals of `given` (the app's folder when absent) last written more than SESSION_STATES_KEEP_MS before
+ * `now`; other files stay. A missing folder is nothing to remove. Never rejects: a file it cannot remove waits for the
+ * next start.
+ */
+export async function pruneSessionStates(given?: string, now: number = Date.now()): Promise<void> {
+  let folder = given ?? ''
+  let names: string[]
+  try {
+    folder = given ?? sessionStatesFolder()
+    names = await readdir(folder)
+  } catch (error) {
+    if (!isMissing(error)) console.warn(`[agent] the journals of Session states could not be listed, ${folder}`, error)
+    return
+  }
+  const before = now - SESSION_STATES_KEEP_MS
+  await Promise.all(
+    names
+      .filter((name) => name.endsWith('.jsonl'))
+      .map(async (name) => {
+        const file = join(folder, name)
+        try {
+          if ((await stat(file)).mtimeMs < before) await unlink(file)
+        } catch (error) {
+          if (!isMissing(error)) console.warn(`[agent] an old journal of Session states could not be removed, ${file}`, error)
+        }
+      }),
+  )
+}
+
+/** What the journal remembers of a live Session between its events. */
+interface Kept {
+  /** The open requests a person is to answer, by request id. */
+  open: Map<string, { toolUseId: string | null; ask: 'permission' | 'question' }>
+  /** The last state written. */
+  state: string | null
+  /** The last status written; none at first. */
+  status: (typeof STATUSES)[number] | null
+  /** The last running total of the conversation; undefined: not known yet in this run of worfy (read from the file). */
+  totalUsd: number | undefined
+}
+
+/** Writes the journals of the Sessions whose events its observer gets. */
+export class SessionStatesJournal {
+  private readonly kept = new Map<string, Kept>()
+  private chain: Promise<void> = Promise.resolve()
+
+  constructor(
+    readonly folder: string,
+    private readonly clock: () => number = Date.now,
+  ) {}
+
+  /** The observer to give the registry: it notes what the journal keeps and queues the writes. */
+  observer(): EventSink {
+    return (sessionId, event) => {
+      try {
+        this.take(sessionId, event)
+      } catch (error) {
+        console.warn('[agent] an event did not reach the journal of Session states', error)
+      }
+    }
+  }
+
+  /** Settles once every write queued so far is done. */
+  flush(): Promise<void> {
+    return this.chain
+  }
+
+  private keptOf(sessionId: string): Kept {
+    let kept = this.kept.get(sessionId)
+    if (kept === undefined) {
+      kept = { open: new Map(), state: null, status: null, totalUsd: undefined }
+      this.kept.set(sessionId, kept)
+    }
+    return kept
+  }
+
+  private take(sessionId: string, event: AgentEvent): void {
+    const at = this.clock()
+    switch (event.type) {
+      case 'state': {
+        const kept = this.keptOf(sessionId)
+        if (kept.state !== event.state) {
+          kept.state = event.state
+          this.write(sessionId, { at, kind: 'state', state: event.state })
+        }
+        if (event.state === 'closed') this.kept.delete(sessionId)
+        return
+      }
+      case 'permission_request':
+      case 'question_request': {
+        const ask = event.type === 'permission_request' ? 'permission' : 'question'
+        this.keptOf(sessionId).open.set(event.requestId, { toolUseId: event.toolUseId, ask })
+        this.write(sessionId, { at, kind: 'wait', phase: 'start', requestId: event.requestId, toolUseId: event.toolUseId, ask })
+        return
+      }
+      case 'permission_resolved':
+      case 'question_resolved': {
+        const kept = this.keptOf(sessionId)
+        const open = kept.open.get(event.requestId)
+        kept.open.delete(event.requestId)
+        const ask = event.type === 'permission_resolved' ? 'permission' : 'question'
+        this.write(sessionId, { at, kind: 'wait', phase: 'end', requestId: event.requestId, toolUseId: open?.toolUseId ?? null, ask: open?.ask ?? ask })
+        return
+      }
+      case 'status': {
+        const status = STATUSES.find((each) => each === event.status) ?? null
+        if (status === null && event.status !== null) return
+        const kept = this.keptOf(sessionId)
+        if (kept.status === status) return
+        kept.status = status
+        this.write(sessionId, { at, kind: 'status', status })
+        return
+      }
+      case 'result': {
+        const totalUsd = event.costUsd
+        const { durationMs, numTurns, isError, interrupted, usage } = event
+        const usageCopy = { inputTokens: usage.inputTokens, outputTokens: usage.outputTokens, cacheCreationInputTokens: usage.cacheCreationInputTokens, cacheReadInputTokens: usage.cacheReadInputTokens }
+        const kept = this.keptOf(sessionId)
+        const known = kept.totalUsd
+        // A result that reports no cost (Codex's, or a turn of Claude Code that told none) costs 0 and keeps the last
+        // total, as turnCostObserver passes it over (turn-cost.ts).
+        const priced = totalUsd > 0
+        if (priced) kept.totalUsd = totalUsd
+        // The last total of this run of worfy, else of the file: the cost is worked out where the write is, in order.
+        this.queue(async () => {
+          const last = known ?? (await this.lastTotal(sessionId))
+          const costUsd = priced ? costSinceLast(last, totalUsd) : 0
+          await this.append(sessionId, { at, kind: 'result', durationMs, numTurns, isError, interrupted, costUsd, totalUsd: priced ? totalUsd : (last ?? 0), usage: usageCopy })
+        })
+        return
+      }
+      case 'renamed': {
+        const from = this.kept.get(event.from)
+        this.kept.delete(event.from)
+        if (from !== undefined) this.kept.set(sessionId, from)
+        this.queue(() => this.move(event.from, sessionId))
+        return
+      }
+      default:
+        return
+    }
+  }
+
+  private write(sessionId: string, line: SessionStateLine): void {
+    this.queue(() => this.append(sessionId, line))
+  }
+
+  private queue(step: () => Promise<void>): void {
+    this.chain = this.chain.then(step).catch((error: unknown) => console.warn(`[agent] the journal of Session states could not be written, ${this.folder}`, error))
+  }
+
+  private async append(sessionId: string, line: SessionStateLine): Promise<void> {
+    const file = fileOf(this.folder, sessionId)
+    const text = `${JSON.stringify(line)}\n`
+    try {
+      await appendFile(file, text, 'utf8')
+    } catch (error) {
+      // The folder is made at the first write, and again when the user deleted it meanwhile.
+      if (!isMissing(error)) throw error
+      await mkdir(this.folder, { recursive: true })
+      await appendFile(file, text, 'utf8')
+    }
+  }
+
+  /** The running total of the last result in the Session's file; undefined without one. */
+  private async lastTotal(sessionId: string): Promise<number | undefined> {
+    const lines = await readSessionStates(sessionId, this.folder)
+    for (let index = lines.length - 1; index >= 0; index -= 1) {
+      const line = lines[index]
+      if (line?.kind === 'result') return line.totalUsd
+    }
+    return undefined
+  }
+
+  /** The lines of `from` go to the end of the file of `to`, and the file of `from` goes. */
+  private async move(from: string, to: string): Promise<void> {
+    if (!SAFE_ID.test(from)) return
+    const source = fileOf(this.folder, from)
+    let text: string
+    try {
+      text = await readFile(source, 'utf8')
+    } catch (error) {
+      if (isMissing(error)) return
+      throw error
+    }
+    if (text !== '') await appendFile(fileOf(this.folder, to), text, 'utf8')
+    await unlink(source)
+  }
+}
+
+/** Attaches a journal of `folder` to `registry`: every Session it starts, of any Vendor, is written. */
+export function journalSessionStates(registry: Pick<SessionRegistry, 'observe'>, folder: string = sessionStatesFolder()): SessionStatesJournal {
+  const journal = new SessionStatesJournal(folder)
+  registry.observe(journal.observer())
+  return journal
+}

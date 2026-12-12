@@ -5,9 +5,10 @@
 // until the user turns it on (ADR-0114, decision 10). The ticket that turns it on (10, the Session of the Assistant)
 // calls startClosedList() with the escalation of its wake loop (WakeLoop.escalate); `worfy-app` (ticket 09) and the
 // window (ticket 14) call appClosedList().act() — the one door, with `by: 'assistant'` and `by: 'user'`.
-import { appLimits } from '../../agent/limits'
 import { sharedOrchestratorContinue } from '../../agent/app-orchestrators'
 import { sharedRegistry } from '../../agent/app-registry'
+import { appAccountLimits } from '../../agent/limits'
+import { appClaudeAccountOfCwd, appProjectLimits } from '../../agent/project-limits'
 import { appNow } from '../../clock'
 import { projectStore } from '../../projects/store'
 import { dataRoot } from '../../storage/paths'
@@ -55,7 +56,8 @@ export function startClosedList(options: { escalate?: (itemId: string) => void; 
   if (core === null || running !== null) return null
   const projects = projectStore()
   const registry = sharedRegistry()
-  const limits = appLimits()
+  // The Limits of the account of a Session's Project, by the folder it runs in (worfy-accounts ticket 07).
+  const sessionLimits = (sessionId?: string) => appAccountLimits().of(sessionId === undefined ? null : liveSession(sessionId, (session) => appClaudeAccountOfCwd(session.info().cwd)))
   const continuer = sharedOrchestratorContinue()
   const observe = registry.observe.bind(registry)
   // The closed list counts nothing as shown: only what the user saw does (worfy-assistant ticket 14, assistant.shown).
@@ -64,7 +66,7 @@ export function startClosedList(options: { escalate?: (itemId: string) => void; 
     observe,
     isOrchestrator: (sessionId) => projects.list().some((project) => continuer.sessionOf(project.id) === sessionId),
     session: (sessionId) => liveSession(sessionId, (session) => session),
-    limits: () => limits.snapshot(),
+    limits: (sessionId) => sessionLimits(sessionId).snapshot(),
     now: appNow,
   })
   const list = new ClosedList({
@@ -72,7 +74,7 @@ export function startClosedList(options: { escalate?: (itemId: string) => void; 
     shown,
     orchestratorOf: (projectId) => continuer.sessionOf(projectId),
     session: (sessionId) => liveSession<ActionTarget>(sessionId, (session) => session),
-    limits: () => limits.snapshot(),
+    limits: (projectId) => appProjectLimits(projectId).snapshot(),
     continuing: (projectId) => continuer.wait(projectId) !== null,
     paused: (projectId) => projects.paused(projectId),
     waits,
@@ -86,7 +88,7 @@ export function startClosedList(options: { escalate?: (itemId: string) => void; 
     now: appNow,
     changes: [
       (listener) => core.subscribe(listener),
-      (listener) => limits.subscribe(listener),
+      (listener) => appAccountLimits().subscribe(() => listener()),
       (listener) => waits.observeWaits(listener),
       // The lift of a Project's pause: what was refused while it lasted is looked at again at once.
       (listener) => projects.onChange(() => listener()),

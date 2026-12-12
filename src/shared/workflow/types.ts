@@ -69,6 +69,14 @@ export const epicStatusTicketSchema = z.object({
   blockedReason: z.string().nullable().optional(),
   /** The `Waits:` line: owner, team, agent or a Machine name. */
   waits: z.string().nullable().optional(),
+  /*
+   * What a Ticket with `Waits: owner` asks of the owner (worfy-polish ticket 220): a `Question:` with its `Options:`
+   * (one string per option, the recommended one marked «(recommended)» in its text), or one `Action:`. Absent from a
+   * Ticket without them and from an older Harness, read as none.
+   */
+  question: z.string().nullable().optional(),
+  options: z.array(z.string()).optional().catch(undefined),
+  action: z.string().nullable().optional(),
   /** The number of the `PR: #N` line; null for a number that does not read (`PR: #0`), as for no line. */
   pr: z.number().int().positive().nullable().optional().catch(null),
   /**

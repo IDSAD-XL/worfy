@@ -68,8 +68,8 @@ export interface ClosedListDeps {
   orchestratorOf(projectId: string): string | null
   /** The live Session `sessionId`; null when it is gone. */
   session(sessionId: string): ActionTarget | null
-  /** The Limits of limits.json (LimitsTracker.snapshot). */
-  limits(): LimitsState
+  /** The Limits of the Project's Claude Code account (LimitsTracker.snapshot of that account; worfy-accounts ticket 07). */
+  limits(projectId?: string): LimitsState
   /** Whether Auto-continue of the Project's Orchestrator waits to continue it (OrchestratorContinue.wait): it is not woken then. */
   continuing?(projectId: string): boolean
   /** Whether the Project is paused now (ProjectStore.paused). */
@@ -203,7 +203,7 @@ export class ClosedList {
     const now = this.deps.now()
     if (request.action === 'wake-orchestrator') {
       if (session.backgroundTasks().length > 0 || this.deps.continuing?.(item.projectId) === true) return refuse('busy')
-      if (!limitsCheck(this.deps.limits(), 'on-demand', now).ok) return refuse('limits')
+      if (!limitsCheck(this.deps.limits(item.projectId), 'on-demand', now).ok) return refuse('limits')
       if (request.by !== 'user' && this.wakesWithinDay(item.subject.id, now) >= WAKES_PER_DAY) return refuse('cap')
       return verdict
     }

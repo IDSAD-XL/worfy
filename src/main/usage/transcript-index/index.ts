@@ -33,7 +33,12 @@ export interface OtherProjectsAnswer {
 
 export interface TranscriptIndexOptions {
   /** The Claude home: its `projects/` folder is indexed. */
-  home: string
+  home?: string
+  /**
+   * The Claude Code folders of the Machine (src/main/storage/vendor-homes.ts, worfy-polish ticket 234): the `projects/`
+   * folder of each is indexed, in their order. One of `home` and `homes`.
+   */
+  homes?: readonly string[]
   /** The rules of the paths of the index's keys; process.platform by default. */
   platform?: NodeJS.Platform
   /** The clock, in ms; Date.now by default. */
@@ -48,7 +53,7 @@ export interface TranscriptIndexOptions {
   saves?: boolean
   /** Told the folder and name of a file whose parse was set or let go: the index on disk saves it again. */
   onChange?: (dir: string, name: string) => void
-  /** What tells of the changes under `<home>/projects` (watchRecursive in the app); none — every question sweeps. */
+  /** What tells of the changes under `<home>/projects` of each folder (watchRecursive in the app); none — every question sweeps. */
   watch?: Watch
 }
 
@@ -62,7 +67,8 @@ export function indexKey(path: string, platform: NodeJS.Platform): string {
 }
 
 export class TranscriptIndex {
-  readonly home: string
+  /** The folders whose `projects/` is indexed. */
+  readonly homes: readonly string[]
   private readonly platform: NodeJS.Platform
   private readonly now: () => number
   private readonly tail: Tail
@@ -83,12 +89,15 @@ export class TranscriptIndex {
   private sweep = 0
   private sweptAt = -Infinity
   private readonly watch: Watch | undefined
-  /** The watch running; none — every question sweeps, and the next one tries to start it again. */
-  private watcher: { close(): void } | null = null
+  /**
+   * The watches running, by folder of `homes`. A folder without one (no `projects/` yet, or the system refused) is
+   * listed and stated anew at every question, and its watch is tried again at the next; the others keep theirs.
+   */
+  private readonly watchers = new Map<string, { close(): void }>()
   readonly files: TranscriptFiles
 
   constructor(options: TranscriptIndexOptions) {
-    this.home = options.home
+    this.homes = options.homes ?? (options.home === undefined ? [] : [options.home])
     this.platform = options.platform ?? process.platform
     this.now = options.now ?? Date.now
     this.tail = options.tail ?? readNewLines
@@ -112,21 +121,21 @@ export class TranscriptIndex {
   /** The Claude Code part of a Project's transcripts over a period (readProjectTranscripts without Codex). */
   async projectTranscripts(input: ProjectTranscriptsInput, platform: NodeJS.Platform): Promise<ClaudePart> {
     this.begin()
-    return claudePart(input, this.files, this.home, platform)
+    return claudePart(input, this.files, this.homes, platform)
   }
 
   /** The responses of the other folders of the Claude home from `since` (readOtherProjectsUsage). */
   async otherProjects(input: OtherProjectsInput, platform: NodeJS.Platform): Promise<OtherProjectsAnswer> {
     this.begin()
     let unreadable = 0
-    const usage = await otherProjectsUsage(input, this.files, this.home, platform, () => void unreadable++)
+    const usage = await otherProjectsUsage(input, this.files, this.homes, platform, () => void unreadable++)
     return { usage, unreadable }
   }
 
   /** The transcripts of these Sessions of a Project, by Session id (sessionFiles of src/main/work-track/transcripts.ts). */
   async sessionFiles(root: string, sessions: readonly string[], platform: NodeJS.Platform): Promise<Record<string, string>> {
     this.begin()
-    return sessionFiles(root, sessions, this.files, this.home, platform)
+    return sessionFiles(root, sessions, this.files, this.homes, platform)
   }
 
   /** Marks a path changed — a file, or a folder whose names may have changed — and the folder it is in. */
@@ -164,10 +173,11 @@ export class TranscriptIndex {
     return this.marked.size
   }
 
-  /** Stops the watch. */
+  /** Stops the watches. */
   close(): void {
-    this.watcher?.close()
-    this.watcher = null
+    const running = [...this.watchers.values()]
+    this.watchers.clear()
+    for (const watcher of running) watcher.close()
   }
 
   /**
@@ -177,30 +187,51 @@ export class TranscriptIndex {
    */
   begin(): void {
     const now = this.now()
-    if (this.watching() === 'running' && now - this.sweptAt < SWEEP_MS) return
+    if (this.watching() === 'running' && now - this.sweptAt < SWEEP_MS) {
+      this.forgetUnwatched()
+      return
+    }
     this.sweptAt = now
     this.invalidate()
   }
 
-  /** Whether changes are told: by a watch running since an earlier question, one started now, or none. */
+  /**
+   * Whether changes are told: by the watches running since an earlier question, ones started now (a sweep catches what
+   * changed before), or none. Each folder's watch starts on its own: one that cannot start leaves the others running.
+   */
   private watching(): 'running' | 'started' | 'none' {
-    if (this.watcher !== null) return 'running'
     if (this.watch === undefined) return 'none'
-    const root = join(this.home, 'projects')
-    try {
-      const watcher = this.watch(
-        root,
-        (path) => (path === null ? this.invalidate() : this.mark(path)),
-        () => {
-          // Stopped: what it did not tell is caught by the sweep of every question until it runs again.
-          if (this.watcher === watcher) this.close()
-        },
-      )
-      this.watcher = watcher
-      return 'started'
-    } catch {
-      // No folder yet, or the system refuses: the sweep of every question, and another try at the next one.
-      return 'none'
+    let started = false
+    for (const home of this.homes) {
+      if (this.watchers.has(home)) continue
+      try {
+        const watcher = this.watch(
+          join(home, 'projects'),
+          (path) => (path === null ? this.invalidate() : this.mark(path)),
+          () => {
+            // Stopped: its folder is swept at every question until its watch runs again; the others keep theirs.
+            if (this.watchers.get(home) !== watcher) return
+            this.watchers.delete(home)
+            watcher.close()
+          },
+        )
+        this.watchers.set(home, watcher)
+        started = true
+      } catch {
+        // No folder yet, or the system refuses: this folder is swept at every question, and its watch tried at the next.
+      }
+    }
+    if (this.watchers.size === 0) return 'none'
+    return started ? 'started' : 'running'
+  }
+
+  /** Takes anew, at this question, the names and stamps under the `projects/` of each folder no watch runs for. */
+  private forgetUnwatched(): void {
+    if (this.watchers.size === this.homes.length) return
+    const separator = this.platform === 'win32' ? '\\' : '/'
+    const folders = this.homes.filter((home) => !this.watchers.has(home)).map((home) => indexKey(join(home, 'projects'), this.platform))
+    for (const kept of [this.stamps, this.listings]) {
+      for (const key of kept.keys()) if (folders.some((folder) => key === folder || key.startsWith(folder + separator))) kept.delete(key)
     }
   }
 

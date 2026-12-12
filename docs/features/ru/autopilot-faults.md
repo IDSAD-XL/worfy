@@ -260,14 +260,15 @@ Orchestrator остаётся unattended, экран остаётся включ
    после первой. Пока она идёт, строка состояния показывает `Wave 4 · continuing 05 (1 of 2)`. У Ticket-а не больше 2
    продолжений за один run; новый run считает с 0.
 2. **Отложить.** После 2 продолжений run просит Orchestrator отложить Ticket:
-   `Ticket 05 stayed claimed after 2 continuations. Run: ticket block epic-a 05 "stuck: claimed after 2 continuations" --waits owner. Run it in the Ticket's own worktree (branch epic-a/05) and commit only the Ticket file on its branch: git -C <worktree> commit -m "<message>" -- <ticket file>. A Ticket with no worktree gets the block on the main branch the way the documents PR carries statuses, never by a direct commit to main. Then end the turn.`
+   `Ticket 05 stayed claimed after 2 continuations. Run: ticket block epic-a 05 "stuck: claimed after 2 continuations" --waits owner --action "Read why the Ticket got stuck and tell the Orchestrator to reopen or rewrite it". Run it in the Ticket's own worktree (branch epic-a/05) and commit only the Ticket file on its branch: git -C <worktree> commit -m "<message>" -- <ticket file>. A Ticket with no worktree gets the block on the main branch the way the documents PR carries statuses, never by a direct commit to main. Then end the turn.`
    Команда называет `ticket` из Harness по его пути. Сообщение говорит и где её запускать, как skill `epic-wave`: worfy
    читает main branch с веткой каждого Ticket-а поверх, поэтому block, записанный в своём дереве Orchestrator-а, остаётся
    скрыт под claim-ом ветки. Если worfy прочёл claim Ticket-а из ветки worktree, сообщение называет эту ветку; иначе даёт
    правило только словами. В Silent mode файлы Ticket-ов лежат в папке Workflow, и сообщение говорит вместо этого:
    `Run it from any directory, with no commit: in Silent mode the status goes straight into the Workflow folder.` worfy сам `Status:` не пишет: команду выполняет только Orchestrator.
    Ticket с `Waits: owner` ждёт владельца, поэтому остальные Ticket-ы Epic-а идут в следующих Wave-ах, а когда больше ничего
-   не готово, Epic заканчивается с `waits-owner`, и run над очередью переходит к следующему Epic-у.
+   не готово, Epic заканчивается с `waits-owner`, и run над очередью переходит к следующему Epic-у. Ticket, заблокированный без
+   строки `Waits:` (ждёт релиза, даты или слова владельца позже), заканчивает свой Epic так же.
 3. **Остановка.** Если после этого turn-а Ticket всё ещё в работе, run останавливается с прежней причиной, `wave-unfinished`
    или `no-progress`.
 
@@ -291,7 +292,7 @@ run-а, а заблокированный Ticket — как красный `!` �
 | `no-ready-wave` | Ничего не готово, и ни у одного Ticket-а в `blocked` или без статуса не закрыты все блокеры. Так заканчивается run, который завершил Epic. |
 | `tickets-done` | Run по названным Ticket-ам окончен: каждый из них в `done` в checkout. Такой run берёт в каждую Wave только готовые Ticket-ы своего списка. Кнопка всегда запускает весь Epic, поэтому запущенный ею run так никогда не заканчивается. |
 | `blocked-tickets` | Ничего открытого не готово, а у Ticket-ов в `blocked` или без статуса все блокеры закрыты. В run-е по названным Ticket-ам считаются только Ticket-ы списка. |
-| `waits-owner` | Run над очередью Epic-ов дошёл до последнего Epic-а, и в нём остались только Ticket-ы для владельца (`blocked` с `Waits: owner`, без статуса или заблокированные только такими Ticket-ами). Строка говорит `stopped: waits for owner`; `tickets` их называет. Run по одному Epic-у в этом случае останавливается с `blocked-tickets`. |
+| `waits-owner` | Run над очередью Epic-ов дошёл до последнего Epic-а, и в нём остались только Ticket-ы для владельца (`blocked` с `Waits: owner`, `blocked` без строки `Waits:` — Ticket, который ждёт релиза, даты или слова владельца позже, — без статуса или заблокированные только такими Ticket-ами). Строка говорит `stopped: waits for owner`; `tickets` их называет. Run по одному Epic-у в этом случае останавливается с `blocked-tickets`. |
 | `no-progress` | Следующая готовая Wave — тот же набор Ticket-ов, что и только что оконченная, после того как у её Ticket-ов было по 2 продолжения и Orchestrator-а попросили их отложить ([Ticket, который остаётся в работе](#ticket-который-остаётся-в-работе)). |
 | `wave-unfinished` | Ticket Wave остался в работе дольше 10 минут после turn-а, после его 2 продолжений и turn-а с просьбой отложить. |
 | `main-red` | Main был красным (метка `land`), когда застрявшему Ticket-у полагалось продолжение или просьба отложить. Останавливается весь run, в том числе в очереди Epic-ов. |

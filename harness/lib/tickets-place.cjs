@@ -1,5 +1,5 @@
-// Where the tickets of a project are, and the base branch their trail is read at, by its profile. One rule for bin/land
-// (land --check, land --verification) and the guard hook, so both read the same trail (lib/ticket-trail.cjs).
+// Where the tickets of a project are, the base branch, and the ticket a branch names, by its profile (bin/land and its
+// land --check).
 //
 //   ticketsPlace(profile, repo)      {inside, folder}: inside — the tickets root inside the repository, relative to it and
 //                                    "/"-separated, with folder null (git at the base branch); else inside null and
@@ -9,11 +9,13 @@
 //                                    `main`), else what originHead() answers (the branch origin/HEAD points to, "" for
 //                                    none); remote and branch are null when that is not `<remote>/<branch>`: the base
 //                                    branch cannot be told
+//   ticketOfBranch(branch, template) {epic, nn} of the branch by tickets.branch (`<epic>/<NN>`), or null when the
+//                                    branch does not follow the template (or there is none)
 //
 // profile — what `bin/profile --json` prints. Nothing here starts a program: the caller's originHead runs git within its
 // own limits.
 //
-// CommonJS, like ticket-trail.cjs: the scripts of bin/ are CommonJS, the hooks `require` it through createRequire.
+// CommonJS: the scripts of bin/ are CommonJS, the hooks `require` it through createRequire.
 "use strict"
 
 const os = require("node:os")
@@ -45,4 +47,17 @@ function baseBranch(profile, originHead) {
     return { base, remote: base.slice(0, cut), branch: base.slice(cut + 1) }
 }
 
-module.exports = { ticketsPlace, baseBranch }
+const literal = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")
+
+/** {epic, nn} of `branch` by the template tickets.branch (`<epic>/<NN>`, `<epic>/<NN>-<slug>`), or null. */
+function ticketOfBranch(branch, template) {
+    if (typeof branch !== "string" || branch === "" || typeof template !== "string" || !template.includes("<epic>") || !template.includes("<NN>")) return null
+    const re = template
+        .split(/(<epic>|<NN>|<slug>)/)
+        .map((part) => (part === "<epic>" ? "(?<epic>[^/]+)" : part === "<NN>" ? "(?<nn>[0-9]+)" : part === "<slug>" ? "[^/]+" : literal(part)))
+        .join("")
+    const m = new RegExp(`^${re}$`).exec(branch)
+    return m ? { epic: m.groups.epic, nn: m.groups.nn } : null
+}
+
+module.exports = { ticketsPlace, baseBranch, ticketOfBranch }

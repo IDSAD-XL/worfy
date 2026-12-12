@@ -229,7 +229,7 @@ async function manualTurn(script: string, options: { polls?: readonly string[]; 
       log: () => undefined,
     })(listener)
   }
-  const codexPoll = codexLimitsPart({ start, codexHome: () => h.codexHome, now: () => h.clock.now })
+  const codexPoll = codexLimitsPart({ start, codexHomes: async () => [h.codexHome], now: () => h.clock.now })
   const refresher = new LimitsRefresher({ limits: h.tracker, vendors: [{ vendor: 'codex', poll: (signal) => codexPoll.poll(signal) }], now: () => h.clock.now, log: () => undefined })
   const refreshes: (string | undefined)[] = []
   continuer = new OrchestratorContinue({

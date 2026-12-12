@@ -4,6 +4,7 @@ import type { WorkflowSourceView } from '../../../shared/workflow/types'
 import { epicsOlderAfterOf } from '../../../shared/settings/app-settings'
 import { focusEpic } from '../../canvas/sources/epics'
 import { progressOf } from '../../canvas/epic-layout'
+import { openEpicOverview } from '../../epic-overview/open'
 import { useNow } from '../../limits/useLimits'
 import { ageText } from '../../pr-inbox/usePrInbox'
 import { readableReason, windowMachine } from '../../ipc'
@@ -20,7 +21,8 @@ import '../../canvas/epic-frame.css'
  * The Epics of the Projects the Project switcher shows (worfy-polish ticket 94, sidebar-scope.ts): the
  * open Project's, or — under «All» with more than one Project — the open Project's first and then those
  * of every other Project of the window's Machine that has Epics, each under its name. A click centres
- * the Epic on the Canvas, after opening its Project when it is another one. A row has two lines, as in
+ * the Epic on the Canvas, after opening its Project when it is another one; a double click opens its Epic overview
+ * (worfy-epic-overview ticket 05; the keyboard has the palette's «Open epic overview»). A row has two lines, as in
  * the F mockups: the Epic's whole name, wrapped when it is long, then its progress and how long ago its
  * last work was.
  *
@@ -141,12 +143,12 @@ function useOlderFold(projectId: string | undefined): [boolean, () => void] {
   return [folded, toggle]
 }
 
-function EpicButton({ row, now, onFocus }: { row: EpicRow; now: number; onFocus: () => void }) {
+function EpicButton({ row, now, onFocus, onOpen }: { row: EpicRow; now: number; onFocus: () => void; onOpen: () => void }) {
   const { epic, tickets, lastWork } = row
   const progress = progressOf(tickets)
   const when = lastWork === null ? null : new Date(lastWork)
   return (
-    <button type="button" className="w-row" style={styles.row} data-testid="sidebar-epic" data-epic={epic.epic} title={epic.title ?? epic.epic} onClick={onFocus}>
+    <button type="button" className="w-row" style={styles.row} data-testid="sidebar-epic" data-epic={epic.epic} title={epic.title ?? epic.epic} onClick={onFocus} onDoubleClick={onOpen}>
       <span className="w-mono" style={styles.name}>
         {epic.epic}
       </span>
@@ -198,10 +200,12 @@ interface ProjectEpicsProps {
   /** Under «All» with more than one Project: the Project's name above its Epics. */
   named: boolean
   onFocus: (project: ProjectView, epic: string) => void
+  /** A double click on the row: the Epic overview (worfy-epic-overview ticket 05). */
+  onOpen: (project: ProjectView, epic: string) => void
 }
 
 /** One Project's Epics: the order, the age and the «Older» fold of polish 98, per Project. */
-function ProjectEpics({ project, active, named, onFocus }: ProjectEpicsProps) {
+function ProjectEpics({ project, active, named, onFocus, onOpen }: ProjectEpicsProps) {
   const { model, error } = useWorkflow(project.path)
   const readingRow = useReadingRow(model === undefined && error === undefined)
   const after = useAppSettings(epicsOlderAfterOf)
@@ -221,7 +225,7 @@ function ProjectEpics({ project, active, named, onFocus }: ProjectEpicsProps) {
     const { recent, older } = arrangeEpics(model.epics, model.tickets, now, after)
     const item = (row: EpicRow) => (
       <li key={row.epic.epic}>
-        <EpicButton row={row} now={now} onFocus={() => onFocus(project, row.epic.epic)} />
+        <EpicButton row={row} now={now} onFocus={() => onFocus(project, row.epic.epic)} onOpen={() => onOpen(project, row.epic.epic)} />
       </li>
     )
     list = (
@@ -277,6 +281,22 @@ export default function EpicsSection() {
     },
     [project?.id],
   )
+  // The Epic overview over the main area, after opening the Project when it is another one: both clicks of the double
+  // click have already asked the Canvas to centre on the Epic, so Esc goes back to it.
+  const onOpen = useCallback(
+    (of: ProjectView, epic: string) => {
+      setFailure(null)
+      if (of.id === project?.id) {
+        openEpicOverview(of.id, epic)
+        return
+      }
+      void openProject(windowMachine(), of.id).then((refused) => {
+        if (refused === undefined) openEpicOverview(of.id, epic)
+        else setFailure(`${of.name} could not be opened: ${readableReason(refused)}`)
+      })
+    },
+    [project?.id],
+  )
   if (!project) return <NoProjectSection id="EpicsSection" title="Epics" what="Epics" />
 
   // The open Project first, then the others in the order of the Projects section.
@@ -289,7 +309,7 @@ export default function EpicsSection() {
       {projects.map((each) => (
         // The open Project's block keeps its key across a switch: "Reading epics…" stays without a gap
         // when the next Project is still being read (useReadingRow).
-        <ProjectEpics key={each.id === project.id ? '' : each.id} project={each} active={each.id === project.id} named={named} onFocus={onFocus} />
+        <ProjectEpics key={each.id === project.id ? '' : each.id} project={each} active={each.id === project.id} named={named} onFocus={onFocus} onOpen={onOpen} />
       ))}
     </SidebarSection>
   )

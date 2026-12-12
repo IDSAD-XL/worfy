@@ -14,15 +14,19 @@ owner when no option is the orchestrator's to pick (money, deleted data, an irre
 direction nobody recorded) or when only the owner can clear what holds it, such as an open issue.
 The orchestrator then runs, right away — once the ticket's implementer has ended its turn (its
 report came, or it was stopped), so nothing else writes in its worktree —
-`"${CLAUDE_PLUGIN_ROOT}/bin/ticket" block <epic> <NN> "<reason>" --waits owner`; `<reason>`
-names the question and what it waits for (the issue, the decision). It does not stay `claimed`:
-worfy Autopilot counts a `claimed` ticket as stuck and spends its continuations on it, while a
-`blocked` ticket with `Waits: owner` shows as waiting for the owner. The rest is that of any other
-block: a line in the state file's list of what waits for the owner, a `blocked` row in the wave
-report (section 5), and the same `ticket block` in the documents PR (section 4, item 4). Once the
-owner answers, the ticket is claimed again and goes on in the wave. A ticket whose PR waits for
-People in the Pipeline (`human-review`, `awaiting-merge`, section 0) stays `claimed`: this rule
-does not cover it.
+`"${CLAUDE_PLUGIN_ROOT}/bin/ticket" block <epic> <NN> "<reason>" --waits owner` and either
+`--question "<the question, whole>?" --option "<option> (recommended)" --option "<option>"` or
+`--action "<what to do, and where>"`; `<reason>` names what holds the ticket (the issue, the
+decision). Without `--question` or `--action` the block is refused. A ticket that waits for a
+release, a date or the owner's later word and asks nothing now is blocked without `--waits`;
+worfy Autopilot ends its epic on it as on `Waits: owner`, and a run over a queue goes on.
+It does not stay `claimed`: worfy Autopilot counts a `claimed` ticket as stuck and spends its
+continuations on it, while a `blocked` ticket with `Waits: owner` shows as waiting for the owner.
+The rest is that of any other block: a line in the state file's list of what waits for the owner,
+a `blocked` row in the wave report (section 5), and the same `ticket block` in the documents PR
+(section 4, item 4). Once the owner answers, the ticket is claimed again and goes on in the wave.
+A ticket whose PR waits for People in the Pipeline (`human-review`, `awaiting-merge`, section 0)
+stays `claimed`: this rule does not cover it.
 
 **Where the owner-stop status is written.** worfy reads the main branch with the committed ticket
 branch of each worktree laid over it, and a branch never undoes `blocked` or `done` of the main
@@ -215,21 +219,10 @@ A question instead of a report (a disputed spec, a conflict that cannot be resol
 CI or a local check red after two attempts) is resolved by an answer through `SendMessage` to the
 same agent.
 
-**A verification path the trail does not name.** The guard hook refuses a subagent's edit of a
-verification path (`profile --field verification.paths`) outside the trail of its ticket on the base
-branch, and the implementer names the path in its report (`not_verified`). The orchestrator does
-not make the edit for it and does not tell it to go around the refusal. If the ticket really needs
-the path, it adds the path to the ticket's trail section — in Full mode in a documents PR to the base
-branch, in Silent mode in the ticket file in the Workflow folder, where the guard and `land` read it — and,
-after that, tells the same implementer through `SendMessage` to continue. In Full mode that documents PR
-changes the verification paths: `land` merges it only with the owner's mark, the commit status `owner`
-success on its head, which the owner writes with **Allow verification change** in the view of the PR in
-worfy; until then it waits with `the owner's mark: …`, and the implementer waits with it: the guard and `land` read the trail at the
-tip of the base branch (or in the Workflow folder), so the implementer's branch needs no rebase. A
-reviewer refused in its review tree mutates a copy outside the repository instead. If it does not, the ticket goes
-without that edit, and the report of the wave says so. A refused `ticket mark` from a subagent is
-the orchestrator's own step (it marks the head itself); a refused `profile-set` of
-`verification.*`, `workflow.ci_check`, `workflow.pipeline`, `workflow.merge`, `workflow.ci`,
+**A refused mark or profile write.** The implementer names a refused command in its report
+(`not_verified`); the orchestrator does not tell it to go around the refusal. A refused `ticket mark`
+from a subagent is the orchestrator's own step (it marks the head itself); a refused `profile-set` of
+`workflow.ci_check`, `workflow.pipeline`, `workflow.merge`, `workflow.ci`,
 `workflow.ci_batch_run`, `tickets.root` or `worktree.base` (the fields the merge condition depends on, which the guard
 refuses to every agent Session) goes to the owner (the Edit profile form of worfy or a terminal).
 

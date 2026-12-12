@@ -77,6 +77,9 @@ export const SHORTCUTS = {
   scaleBigger: { id: 'scale.bigger', title: 'Bigger interface', group: 'Window', scope: 'app', keys: primary('=', { alt: true }) },
   scaleSmaller: { id: 'scale.smaller', title: 'Smaller interface', group: 'Window', scope: 'app', keys: primary('-', { alt: true }) },
   scaleActual: { id: 'scale.actual', title: 'Interface at actual size', group: 'Window', scope: 'app', keys: primary('0', { alt: true }) },
+  // View ▸ Library (worfy-polish ticket 224). Shift keeps Ctrl+L to the shell of a Terminal Node, which clears the screen
+  // with it; xterm.js lets Ctrl+Shift+L through, so the menu takes the key inside a terminal too.
+  library: { id: 'library.open', title: 'Library', group: 'Window', scope: 'app', keys: primary('L', { shift: true }) },
 
   // Canvas: while the Canvas is on screen.
   canvasZoomIn: { id: 'canvas.zoom-in', title: 'Zoom in', group: 'Canvas', scope: 'canvas', keys: primary('=', { also: ['+'] }), shellKeeps: [] },

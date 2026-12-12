@@ -2,8 +2,7 @@
 
 Type: feature
 Status: blocked 2026-10-29T19:55Z
-Blocked reason: owner 2026-10-29: add, don't work on now
-Waits: owner
+Blocked reason: Отложен владельцем 2026-10-29: Ticket записан, но сейчас над ним не работают; срока нет, открывается по слову владельца
 Blocked by: 18
 Source: решение владельца 2026-10-29, раунд 3, Q2 (приёмка Ticket-а 18): Ticket-ы эмуляции устройства «можно
 добавить, но сейчас над ними точно не работаем»; [ADR-0087](../../../docs/adr/0087-browser-page-viewport.md),

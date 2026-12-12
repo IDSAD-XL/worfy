@@ -36,13 +36,13 @@ describe('the set-aside message', () => {
 
   it('names the exact ticket block command with Waits: owner, where to run it, and asks to end the turn', () => {
     expect(setAsideText({ epic: 'epic-a', tickets: [5], attempts: 2, cause: 'wave-unfinished' })).toBe(
-      `Ticket 05 stayed claimed after 2 continuations. Run: ticket block epic-a 05 "stuck: claimed after 2 continuations" --waits owner. Run it in the Ticket's own worktree and ${COMMIT} Then end the turn.`,
+      `Ticket 05 stayed claimed after 2 continuations. Run: ticket block epic-a 05 "stuck: claimed after 2 continuations" --waits owner --action "Read why the Ticket got stuck and tell the Orchestrator to reopen or rewrite it". Run it in the Ticket's own worktree and ${COMMIT} Then end the turn.`,
     )
   })
 
   it('for no-progress, and for two Tickets one command each', () => {
     expect(setAsideText({ epic: 'epic-a', tickets: [5, 7], attempts: 2, cause: 'no-progress' })).toBe(
-      `Tickets 05, 07 came back as the same wave after 2 continuations. Run: ticket block epic-a 05 "stuck: same wave after 2 continuations" --waits owner; ticket block epic-a 07 "stuck: same wave after 2 continuations" --waits owner. Run each in its Ticket's own worktree and ${COMMIT} Then end the turn.`,
+      `Tickets 05, 07 came back as the same wave after 2 continuations. Run: ticket block epic-a 05 "stuck: same wave after 2 continuations" --waits owner --action "Read why the Ticket got stuck and tell the Orchestrator to reopen or rewrite it"; ticket block epic-a 07 "stuck: same wave after 2 continuations" --waits owner --action "Read why the Ticket got stuck and tell the Orchestrator to reopen or rewrite it". Run each in its Ticket's own worktree and ${COMMIT} Then end the turn.`,
     )
   })
 
@@ -65,11 +65,11 @@ describe('the set-aside message', () => {
   it('in Silent mode says to run the command from any directory with no commit, and names no worktree, branch or git', () => {
     const one = setAsideText({ epic: 'epic-a', tickets: [5], attempts: 2, cause: 'wave-unfinished', mode: 'silent', branches: { 5: 'epic-a/05' } })
     expect(one).toBe(
-      'Ticket 05 stayed claimed after 2 continuations. Run: ticket block epic-a 05 "stuck: claimed after 2 continuations" --waits owner. ' +
+      'Ticket 05 stayed claimed after 2 continuations. Run: ticket block epic-a 05 "stuck: claimed after 2 continuations" --waits owner --action "Read why the Ticket got stuck and tell the Orchestrator to reopen or rewrite it". ' +
         'Run it from any directory, with no commit: in Silent mode the status goes straight into the Workflow folder. Then end the turn.',
     )
     const two = setAsideText({ epic: 'epic-a', tickets: [5, 7], attempts: 2, cause: 'no-progress', mode: 'silent' })
-    expect(two).toContain('--waits owner. Run them from any directory, with no commit: in Silent mode the status goes straight into the Workflow folder. Then end the turn.')
+    expect(two).toContain('--waits owner --action "Read why the Ticket got stuck and tell the Orchestrator to reopen or rewrite it". Run them from any directory, with no commit: in Silent mode the status goes straight into the Workflow folder. Then end the turn.')
     for (const text of [one, two]) for (const word of ['worktree', 'branch', 'git ', 'main']) expect(text).not.toContain(word)
   })
 

@@ -285,7 +285,8 @@ show.
 
 ### How it works
 
-One registry holds the nine views of the main area, the seven with a button among them. Each view's name, tooltip, icon,
+One registry holds the ten views of the main area, the seven with a button among them; the Code story, the Changes of a
+Ticket and the Epic overview open from what they show. Each view's name, tooltip, icon,
 badge, whether it needs a Project and what a press opens are written there once, and the View rows of the Command
 palette are built from it too. A badge reads the source its view already reads: every view stays mounted, so a badge
 asks main and GitHub for nothing new.
@@ -428,6 +429,8 @@ Some rows exist only in some states:
 - Open changes `<epic>/<NN>`: for a Ticket with a worktree branch, a `Branch:` line or in work, the Ticket in the detail.
   It opens the Ticket's [Changes view](changes.md#the-changes-view) over the whole window, as the button Changes of the
   card does; **← Canvas** and Esc go back. It reads git only, so a read-only screen keeps it active.
+- Open epic overview: one row per Epic, closed Epics too, the Epic in the detail. It opens the Epic overview over the
+  whole main area; Esc and **Back** go to the Canvas. It only reads, so a read-only screen keeps it active.
 - Resolve conflicts, Fix checks and Address comments `<owner>/<repo>#<N>`: a row for each action the button of a
   Ticket and its «▾» offer, the Ticket in the detail. An inactive row gives the same reason as the button. Picked from
   the palette, a new Session Node goes where any new Node goes.
@@ -531,6 +534,7 @@ primary key is Ctrl, where macOS has ⌘.
 | Window | Keyboard shortcuts | ⌘/ | Ctrl+/ |
 | Window | Keyboard shortcuts, outside a text field | ? | ? |
 | Window | Bigger, Smaller, Actual size of the interface | ⌥⌘=, ⌥⌘-, ⌥⌘0 | Ctrl+Alt+=, Ctrl+Alt+-, Ctrl+Alt+0 |
+| Window | Library | ⇧⌘L | Ctrl+Shift+L |
 | Canvas | Zoom in, Zoom out | ⌘=, ⌘- | Ctrl+=, Ctrl+- |
 | Canvas | Undo, Redo | ⌘Z, ⇧⌘Z | Ctrl+Z, Ctrl+Shift+Z |
 | Canvas | Move the selection to the trash | ⌫ or Delete | Backspace or Delete |
@@ -610,7 +614,7 @@ The app menu is built on Electron's default menu, plus worfy's own items.
 | App menu, named after the app (macOS) | About; Settings…; Services; Hide, Hide Others, Show All; Quit |
 | File | macOS: Electron's default. Windows: Settings…; Quit |
 | Edit | Electron's default |
-| View | Reload; Force Reload; Toggle Developer Tools; Actual size; Bigger; Smaller; Toggle Full Screen; Toggle Sidebar; Show Minimap |
+| View | Reload; Force Reload; Toggle Developer Tools; Actual size; Bigger; Smaller; Toggle Full Screen; Library; Toggle Sidebar; Show Minimap |
 | Window | Electron's default |
 | Help | worfy Guide; Keyboard Shortcuts; on macOS also the system's search field |
 
@@ -622,6 +626,9 @@ The app menu is built on Electron's default menu, plus worfy's own items.
   below. The normal view and focus mode have separate answers, and the switch changes the answer of what the window it was
   chosen for shows now. Both answers are settings of the Machine: every window in that mode follows, and they outlive a
   restart. The button in the toolbar and in the focus mode bar does the same.
+- **Library** (⇧⌘L) opens the Library of the Project the window shows, wherever the focus is: on the Canvas, in a Session
+  view, inside a Terminal. Without a Project the item is disabled. The Library only reads, so it opens on a read-only
+  screen too.
 - **worfy Guide** opens the [worfy Guide](#worfy-guide). It has no key.
 - **Show Minimap** is a checkbox, on at first. It applies to every window and lasts until worfy quits.
 - A command chosen right after a window appears is carried out and not lost. It waits for the page for up to 10 seconds, and
@@ -648,6 +655,9 @@ one, else nobody. A window may be on screen before React has mounted. So main se
 with `menu.ready`, that it follows that command, and holds it until then. The order is kept within one command, not across
 commands.
 
+Only the page knows which Project it shows. It tells main with `menu.library`, and main enables Library while the focused
+window shows one. A new document of the page counts as no Project until the page says again.
+
 The minimap state is kept in main's memory and is not a setting.
 
 ### Implementation
@@ -660,8 +670,10 @@ The minimap state is kept in main's memory and is not a setting.
 | The state of Show Minimap | `src/main/ipc/view.ts`, `src/shared/ipc/view.ts` |
 | The steps of the scale | `src/main/settings/interface-scale.ts` |
 | Toggle Sidebar in the page | `src/renderer/shell/sidebar-visibility.ts` |
+| Library in the page | `src/renderer/results/library-store.ts` |
 
-Main tests: `test/contract/view-menu.test.ts`, `test/unit/menu-command.test.tsx`, `test/e2e/focus-sidebar.spec.ts`.
+Main tests: `test/contract/view-menu.test.ts`, `test/unit/menu-command.test.tsx`, `test/unit/shell.test.tsx`,
+`test/e2e/focus-sidebar.spec.ts`.
 
 ## Settings
 
@@ -892,6 +904,12 @@ Terminal included.
   minimap. A Subagent has the colour of its Session, as an outline only. These colours are never status text.
 - A control a click acts on shows the pointer cursor, a veil under the pointer and the accent ring on keyboard focus. An
   inactive control shows none of them and has the "not allowed" cursor.
+- A block a click acts on (a tile of Results, a tab of the Project panel, a row of In work) shows the veil inside a
+  rounded box with room around its content. A text link («Open Ticket», «View all», «← Work») shows no veil: under the
+  pointer and on keyboard focus it is underlined, and keyboard focus draws the same accent ring.
+- Every item of a menu is a row with room on its sides and the veil in a rounded box; a menu with a look of its own
+  keeps it. An inactive item is muted, and the reason it does nothing, where a menu gives one, is small text under its
+  name («+» → Pin a Card of the Project panel in a window of a Linked machine).
 
 #### macOS
 

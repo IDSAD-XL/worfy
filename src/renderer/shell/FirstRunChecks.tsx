@@ -25,6 +25,7 @@ import { invoke } from '../ipc'
 import { LinkMachineDialog } from '../machines/LinkMachineDialog'
 import { activeProject, openProject, useProjects } from '../projects/useProjects'
 import { setView } from '../session/navigation'
+import { openAccountSignInTerminal } from '../settings/sign-in-terminal'
 import { Chip, type Status } from '../theme/Chip'
 import { showToast } from '../toast/toasts'
 import { elapsedText, useTicking } from '../update/store'
@@ -109,6 +110,8 @@ const BUSY_LABEL: Record<FirstRunAction, string> = {
   'integration-sign-in': 'Signing in…',
   'harness-claude-run': 'Running…',
   'copy-details': 'Copying…',
+  'account-sign-in': 'Opening…',
+  'codex-mcp-file': 'Fixing…',
 }
 const busyLabel = (action: Check['actions'][number]): string => (action.id === 'harness-install' && action.label === 'Update' ? 'Updating…' : BUSY_LABEL[action.id])
 
@@ -539,6 +542,26 @@ export function FirstRunChecks({ onTerminalOpened, checkOnShow = false, children
         setMessage(null)
         void checkAgain()
       }
+      return
+    }
+    // "Sign in…" of a Vendor account's row (worfy-accounts ticket 10): the Terminal of its sign-in on the active Project's
+    // Canvas, as Sign in again of Settings → Vendors opens it; the place gets out of the way, as for the GitHub sign-in.
+    if (action === 'account-sign-in') {
+      const account = check.actions.find((each) => each.id === 'account-sign-in')?.account
+      if (account === undefined) return
+      const failed = await openAccountSignInTerminal(account)
+      if (failed !== undefined) setMessage({ error: true, text: failed })
+      else if (shown.current) onTerminalOpened()
+      return
+    }
+    // "Fix" of «MCP sign-ins shared with other accounts» (ticket 10): main asks in its own dialog and writes the line
+    // into that Codex folder's config.toml; the checks run again after a write.
+    if (action === 'codex-mcp-file') {
+      const account = check.actions.find((each) => each.id === 'codex-mcp-file')?.account
+      if (account === undefined) return
+      const result = await invoke('vendors.codexMcpFileStore', { accountId: account })
+      if (!result.ok) setMessage({ error: true, text: failureReason('vendors.codexMcpFileStore', result.error) })
+      else if (result.value.written) void checkAgain()
       return
     }
     startAction(action, row)

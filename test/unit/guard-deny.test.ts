@@ -110,11 +110,15 @@ describe('guard-deny in the Journal and in Run history', () => {
   })
 
   it('the rule in words, and a rule this build does not know as its id', () => {
-    expect(guardRuleText('verification-path')).toBe('verification path outside the trail')
     expect(guardRuleText('merge-outside-land')).toBe('merge outside land')
     expect(guardRuleText('push-force')).toBe('force push without a lease')
     expect(guardRuleText('a-rule-of-a-later-build')).toBe('a-rule-of-a-later-build')
     expect(guardRuleText('constructor')).toBe('constructor')
+  })
+
+  it('worfy-polish 232: the rules of the removed verification paths have no words, so an old line of one shows its id', () => {
+    // The fixture's first line is such an old line: the cases above read it into the block «Guard» as any other.
+    for (const rule of ['verification-path', 'verification-path-no-ticket', 'verification-path-detached', 'ticket-trail-edit']) expect(guardRuleText(rule)).toBe(rule)
   })
 })
 

@@ -4,7 +4,9 @@
 // the lane of Runs with its cause (worfy-continuity ticket 09), the turns of a Session in its colour, the
 // Subagents by their kind, an outcome `failed` or `rejected` underlined in the problem colour, the folded
 // Subagents of a Session as a strip, «no data» hatched with its source and why in the tooltip, and the «now»
-// line. Above them the axis: the hours of a Day, the days of a Week (a click opens the Day), the merged PRs
+// line. A Session's lane hatches the time it waited for a person's answer over its turns and marks its errors with a
+// thin line in the problem colour (worfy-agent-turn ticket 10; main's facts from its journal of states): no text on
+// either, their words and times in the tooltip. Above them the axis: the hours of a Day, the days of a Week (a click opens the Day), the merged PRs
 // as diamonds; the Month is cells of days instead (MonthGrid.tsx). Under the axis of a Day or a Week, two
 // narrow rows (ticket 13): the CI runs, coloured by outcome and hatched where GitHub has no data, and the
 // Ticket status changes, hatched where the git log has none; a click on a mark opens it like a Span.
@@ -170,6 +172,23 @@ function Bars({ lane, scale, width, facts, comfortable, lines }: BarsProps) {
       })}
       {lane.strip.map((span) => (
         <div key={span.id} className={`w-wt-strip w-wt-bar--${colourOf(span)}`} data-testid="work-track-strip" style={stretch(span.start, span.end, scale)} />
+      ))}
+    </>
+  )
+}
+
+/**
+ * The waits of a Session for a person's answer, hatched over its turns, and its errors, a thin line each. They carry
+ * no text, only a tooltip with their words and times, and no `data-span-id`: a click on one opens no Span panel.
+ */
+function States({ lane, scale, facts }: { lane: Lane; scale: Scale; facts: ReadonlyMap<string, WorkFact> }) {
+  return (
+    <>
+      {lane.waits.map((span) => (
+        <div key={span.id} className="w-wt-waiting" data-testid="work-track-wait" role="img" aria-label={span.title} title={spanTip(span, facts.get(span.id))} style={stretch(span.start, span.end, scale)} />
+      ))}
+      {lane.errors.map((span) => (
+        <span key={span.id} className="w-wt-lane-error" data-testid="work-track-lane-error" role="img" aria-label={span.title} title={spanTip(span, facts.get(span.id))} style={{ left: `${percent(span.start, scale)}%` }} />
       ))}
     </>
   )
@@ -394,7 +413,10 @@ export function Lanes({ view, mode, expanded, density }: LanesProps) {
                   {month ? (
                     <MonthCells lane={lane} days={days} scale={shade} colour={laneColour(lane)} comfortable={comfortable} />
                   ) : (
-                    <Bars lane={lane} scale={scale} width={width} facts={facts} comfortable={comfortable} lines={lines} />
+                    <>
+                      <Bars lane={lane} scale={scale} width={width} facts={facts} comfortable={comfortable} lines={lines} />
+                      <States lane={lane} scale={scale} facts={facts} />
+                    </>
                   )}
                 </div>
               </div>

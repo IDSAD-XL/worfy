@@ -68,6 +68,8 @@ export interface CardFact {
   changedAt: number
   session: string | null
   link: { epic: string; num: number | null } | null
+  /** Its picture (worfy-results ticket 07): the version to show and the files kept of it; absent — not taken here. */
+  picture?: Extract<ResultImage, { status: 'picture' }>
 }
 
 /** A prototype file of a topic, as it lies on disk now. */
@@ -82,6 +84,8 @@ export interface PrototypeFact {
   blob: string | null
   /** Each blob the file had on the main branch with the time of the commit that made it so; null without a main branch. */
   versions: ReadonlyMap<string, number> | null
+  /** Its picture (worfy-results ticket 08): the version of its file to show and the files kept of it; absent — not taken here. */
+  picture?: Extract<ResultImage, { status: 'picture' }>
 }
 
 /** A Code story made by the button (src/main/stories/store.ts), by its key. */
@@ -194,18 +198,18 @@ export function assembleResults(facts: ResultFacts): Result[] {
       title: card.title?.trim() || card.cardId,
       at: iso(card.changedAt),
       origin: { ...NO_ORIGIN, session: card.session, epic: card.link?.epic ?? null, ticket: card.link?.num ?? null },
-      image: noImage('not-taken'),
+      image: card.picture ?? noImage('not-taken'),
       open: { kind: 'card', cardId: card.cardId },
     })
   }
   for (const prototype of facts.prototypes) {
     results.push({
-      id: `prototype:${prototype.topic}/${prototype.file}`,
+      id: prototypeResultId(prototype.topic, prototype.file),
       kind: 'prototype',
       title: prototype.title?.trim() || prototype.file.replace(/\.html?$/iu, ''),
       at: iso(prototypeTime(prototype).at),
       origin: { ...NO_ORIGIN, topic: prototype.topic },
-      image: noImage('not-taken'),
+      image: prototype.picture ?? noImage('not-taken'),
       open: { kind: 'file', path: prototype.open },
     })
   }
@@ -224,9 +228,18 @@ export function assembleResults(facts: ResultFacts): Result[] {
   return orderResults(results)
 }
 
-/** The list as a window of a Linked machine gets it: every picture a placeholder (ADR-0120, point 6). */
-export function withoutImages(results: readonly Result[]): Result[] {
-  return results.map((result) => (result.image.status === 'none' && result.image.reason === 'story' ? result : { ...result, image: noImage('other-machine') }))
+/** The id of the Result of prototype `file` of `topic`: what prototypeOf reads back, and `results.file` asks for. */
+export const prototypeResultId = (topic: string, file: string): string => `prototype:${topic}/${file}`
+
+/**
+ * The topic and the file of a prototype Result, read off its id `prototype:<topic>/<file>` (a topic name holds no `/`):
+ * what the window asks the prototype's picture by (worfy-results ticket 08). Null for any other Result.
+ */
+export function prototypeOf(result: Pick<Result, 'id' | 'kind' | 'origin'>): { topic: string; file: string } | null {
+  const topic = result.origin.topic
+  const prefix = `prototype:${topic ?? ''}/`
+  if (result.kind !== 'prototype' || topic === null || !result.id.startsWith(prefix) || result.id.length === prefix.length) return null
+  return { topic, file: result.id.slice(prefix.length) }
 }
 
 /** One tile of Results or Library: a Result with a picture, and how many more screenshots of its Ticket it stands for. */

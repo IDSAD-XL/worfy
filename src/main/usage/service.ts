@@ -22,6 +22,10 @@
 //   (countedAt of src/shared/assistant/budget.ts), as the Assistant's own screen counts it;
 // - the 7-day window of `<WORFY_DATA_DIR>/limits.json`: U, its reset and when it was read.
 //
+// The window is that of the Project's Claude Code account (worfy-accounts ticket 07; owner's decision 9): U comes from
+// that account's Limits file (limitsFileOf), only the other folders of that account are read for W, and the Assistant's
+// calls count only for the first account, which the Assistant goes through. A Machine with one account reads as before.
+//
 // The calibration (estimateShare of share-estimate.mjs) divides U by the weight W of every Claude response of this
 // Machine from the window start to the moment U was read: the Project's, the other folders' and the Assistant's calls.
 // Codex weighs nothing in this Epic. How many files of the other folders could not be read goes with it (`unreadable`):
@@ -56,11 +60,13 @@ import { UNNAMED_VENDOR } from '../../shared/vendors/vendor'
 import { DEFAULT_PIPELINE } from '../../shared/workflow/pipeline'
 import type { WorkFact } from '../../shared/work-track/facts'
 import { periodBounds } from '../../shared/work-track/lanes'
-import { LIMITS_FILE } from '../agent/limits'
+import { isFirstAccount, limitsFileOf } from '../agent/limits'
+import { projectSettingsAccountOf, type ProjectAccountOf } from '../agent/project-limits'
 import { USAGE_FILE } from '../assistant/budget/ledger'
 import { listRuns, type RunSummary } from '../autopilot/journal'
 import { readRunTranscripts, type RunTranscripts } from '../flight-recorder/transcripts'
-import { claudeHome, dataRoot } from '../storage/paths'
+import { dataRoot } from '../storage/paths'
+import { claudeHomeFolders, claudeHomes, type VendorHome } from '../storage/vendor-homes'
 import type { HistoryPart } from '../vendors/history'
 import { journalRunFacts, type JournalWave } from '../work-track/service'
 import { appTranscriptCache, claudePart, codexPart, filesOn, sessionFiles, type CanvasSession, type ClaudePart, type TranscriptCache } from '../work-track/transcripts'
@@ -92,7 +98,7 @@ export interface LedgerServiceOptions {
    */
   bindings?: (project: { id: string; root: string }, sessions: readonly LedgerSession[]) => Promise<readonly SessionBinding[]>
   /** The history part of the Codex driver: the facts of Codex threads and Runs; null or absent — none are read. */
-  codex?: () => HistoryPart | null
+  codex?: () => HistoryPart | null | Promise<HistoryPart | null>
   /** The live Codex responses; the app's by default. */
   live?: LiveUsage
   /** The parses of the Project's transcripts kept between reads; the app's own by default. */
@@ -108,6 +114,16 @@ export interface LedgerServiceOptions {
   platform?: NodeJS.Platform
   /** The clock, in ms; Date.now by default. */
   now?: () => number
+  /**
+   * The Vendor account of a Project (worfy-accounts ticket 07); by default the one its settings.json in WORFY_DATA_DIR
+   * names (projectSettingsAccountOf), the first account for a Project that names none.
+   */
+  account?: ProjectAccountOf
+  /**
+   * The Claude Code folders of the Machine, each with its Vendor account; claudeHomeFolders(env) by default. The window
+   * of a Project's account is shared only by the other Sessions in that account's folders.
+   */
+  homes?: () => Promise<readonly VendorHome[]>
 }
 
 /** What the Bindings of the Canvas are read from: the app's stores, or a test's. */
@@ -259,16 +275,33 @@ export class LedgerService {
     return answer
   }
 
+  /**
+   * The window the Project's share is of (worfy-accounts ticket 07): the Limits file of its Claude Code account, the
+   * Claude Code folders of that account — only their other Sessions share the window —, and the Assistant's calls only
+   * when the account is the first, the one the Assistant goes through.
+   */
+  private async accountWindow(projectId: string): Promise<{ limits: Promise<LimitsState | null>; assistant: Promise<UsageLedger | null>; homes: readonly string[] }> {
+    const data = dataRoot(this.env)
+    const account = (this.options.account ?? projectSettingsAccountOf((id) => join(data, id)))(projectId, 'claude')
+    const first = isFirstAccount(account)
+    const homes = (await this.homeFolders()).filter((home) => home.account === (first ? null : account)).map((home) => home.folder)
+    return {
+      limits: readData<LimitsState>(join(data, limitsFileOf(account)), (value) => limitsStateSchema.safeParse(value)),
+      assistant: first ? readData<UsageLedger>(join(data, USAGE_FILE), (value) => usageLedgerSchema.safeParse(value)) : Promise.resolve(null),
+      homes,
+    }
+  }
+
+  /** The Claude Code folders of the Machine with their accounts (the option `homes`). */
+  private homeFolders(): Promise<readonly VendorHome[]> {
+    return this.options.homes?.() ?? claudeHomeFolders(this.env)
+  }
+
   private async computeRead(projectId: string, scope: LedgerScope): Promise<LedgerView> {
     const root = this.options.projectRoot(projectId)
     const now = this.now()
-    const data = dataRoot(this.env)
-    const [canvas, limits, assistant, summaries] = await Promise.all([
-      this.options.canvas(projectId),
-      readData<LimitsState>(join(data, LIMITS_FILE), (value) => limitsStateSchema.safeParse(value)),
-      readData<UsageLedger>(join(data, USAGE_FILE), (value) => usageLedgerSchema.safeParse(value)),
-      listRuns(projectId, { env: this.env }),
-    ])
+    const window = await this.accountWindow(projectId)
+    const [canvas, limits, assistant, summaries] = await Promise.all([this.options.canvas(projectId), window.limits, window.assistant, listRuns(projectId, { env: this.env })])
     const platform = this.options.platform ?? process.platform
     // A response noted twice (a turn's usage sent again) counts once.
     const live = mergeById(this.live.of(root, platform)).records
@@ -290,7 +323,7 @@ export class LedgerService {
         if (kept === null || kept.journal.start >= bounds.end || kept.journal.end < bounds.start) continue
         runs.push(await this.runOf(projectId, root, kept, now))
       }
-      const history = this.options.codex?.() ?? null
+      const history = (await this.options.codex?.()) ?? null
       if (history !== null) codex = await codexPart({ root, period: scope.period, now: iso(now), canvas: plainCanvas(canvas) }, history, this.options.transcriptCache)
     }
     const question: LedgerQuestion = {
@@ -307,6 +340,7 @@ export class LedgerService {
       live,
       codex,
       exclude: this.options.exclude ?? [],
+      homes: window.homes,
       bindings: [],
     }
     // The Bindings of the Sessions of the scope's responses, which the transcripts name; then the ledger, in the
@@ -330,14 +364,10 @@ export class LedgerService {
    */
   private async computeCache(projectId: string, session: string): Promise<LedgerCacheView> {
     const root = this.options.projectRoot(projectId)
-    const data = dataRoot(this.env)
-    const [canvas, limits, assistant] = await Promise.all([
-      this.options.canvas(projectId),
-      readData<LimitsState>(join(data, LIMITS_FILE), (value) => limitsStateSchema.safeParse(value)),
-      readData<UsageLedger>(join(data, USAGE_FILE), (value) => usageLedgerSchema.safeParse(value)),
-    ])
+    const window = await this.accountWindow(projectId)
+    const [canvas, limits, assistant] = await Promise.all([this.options.canvas(projectId), window.limits, window.assistant])
     const platform = this.options.platform ?? process.platform
-    return this.ledger().ledgerCache({ projectId, session, now: this.now(), root, platform, canvas: ledgerCanvas(canvas), limits, assistant, exclude: this.options.exclude ?? [] })
+    return this.ledger().ledgerCache({ projectId, session, now: this.now(), root, platform, canvas: ledgerCanvas(canvas), limits, assistant, exclude: this.options.exclude ?? [], homes: window.homes })
   }
 
   /**
@@ -348,15 +378,16 @@ export class LedgerService {
     if (this.options.index !== undefined) return this.options.index
     const platform = this.options.platform ?? process.platform
     const transcripts: LedgerTranscripts = {
-      claude: (input) => claudePart(input, filesOn(this.options.transcriptCache ?? appTranscriptCache), claudeHome(this.env), platform),
+      claude: async (input) => claudePart(input, filesOn(this.options.transcriptCache ?? appTranscriptCache), await claudeHomes(this.env), platform),
       others: async (input) => {
         let unreadable = 0
-        const usage = await readOtherProjectsUsage(input, { env: this.env, platform, cache: this.options.otherCache ?? otherProjectsCache(input.root), onUnreadable: () => void unreadable++ })
+        const folders = (await this.homeFolders()).map((home) => home.folder)
+        const usage = await readOtherProjectsUsage(input, { env: this.env, folders, platform, cache: this.options.otherCache ?? otherProjectsCache(input.root), onUnreadable: () => void unreadable++ })
         return { usage, unreadable }
       },
       run: (source) => this.runReads.read(source, platform),
-      sessionFiles: (root, sessions) => sessionFiles(root, sessions, filesOn(this.options.transcriptCache ?? appTranscriptCache), claudeHome(this.env), platform),
-      runFile: (root, session) => runFile(claudeHome(this.env), root, session),
+      sessionFiles: async (root, sessions) => sessionFiles(root, sessions, filesOn(this.options.transcriptCache ?? appTranscriptCache), await claudeHomes(this.env), platform),
+      runFile: async (root, session) => runFile(await claudeHomes(this.env), root, session),
     }
     return {
       readRun: async (source) => void (await this.runReads.read(source, platform)),
@@ -413,7 +444,7 @@ export class LedgerService {
     const { journal, stoppedAt, live } = kept.journal
     const run = { epic: journal.epic, root, startedAt: journal.run.startedAt, stoppedAt, waves: journal.waves, vendor: journal.vendor }
     const claude = (journal.vendor ?? UNNAMED_VENDOR) === UNNAMED_VENDOR
-    const codex = this.options.codex?.() ?? null
+    const codex = (await this.options.codex?.()) ?? null
     let read: RunTranscripts = { work: [], turns: [], lost: [], usage: [] }
     if (claude) {
       if (live) this.asked.set(file, projectId)

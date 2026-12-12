@@ -3,12 +3,15 @@
 // focus goes, what closes it — a blur of the window, Tab, the wheel outside a menu of a Node — and
 // the layer it is drawn on.
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
 import { useState, type KeyboardEvent, type ReactNode } from 'react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { Menu, MenuCheckboxItem, MenuItem, MenuRadioGroup, MenuRadioItem, MenuSeparator, type MenuProps } from '../../src/renderer/theme/kit/Menu'
 import { insideNodePopup } from '../../src/renderer/theme/kit/layer'
 import { LAYERS } from '../../src/renderer/theme/layers'
 import { escapeBelongsToPopup, openLayers } from '../../src/renderer/theme/open-layers'
+import { axeViolations } from './jsdom-axe'
 
 /** A pointer press as a browser sends it: pointerdown, mousedown, pointerup, mouseup, click. */
 function press(element: Element): void {
@@ -342,5 +345,134 @@ describe('checkbox and radio items', () => {
     expect(screen.getByRole('menu', { name: 'Modes' })).toBeTruthy()
     expect(eco.getAttribute('aria-checked')).toBe('true')
     expect([off.getAttribute('aria-checked'), on.getAttribute('aria-checked')]).toEqual(['false', 'true'])
+  })
+})
+
+// ── the look of an item (menu.css, worfy-polish ticket 222) ─────────────────────────────────
+
+/** Puts style sheets of the app into the document, in the order given, as the bundle does; gives back a function that takes them out. */
+function withSheets(...files: string[]): () => void {
+  const styles = files.map((file) => {
+    const style = document.createElement('style')
+    style.textContent = readFileSync(join(import.meta.dirname, '../..', file), 'utf8')
+    document.head.append(style)
+    return style
+  })
+  return () => {
+    for (const style of styles) style.remove()
+  }
+}
+
+/** Every property jsdom computes for the element: what it looks like, as far as a test can see. */
+function lookOf(element: Element): Record<string, string> {
+  const computed = getComputedStyle(element)
+  const look: Record<string, string> = {}
+  for (let index = 0; index < computed.length; index += 1) {
+    const name = computed.item(index)
+    look[name] = computed.getPropertyValue(name)
+  }
+  return look
+}
+
+/** The «+» of the Project panel in small: a bare item, and an inactive one with the reason under its name. */
+function Plus() {
+  const [open, setOpen] = useState(false)
+  return (
+    <Menu open={open} onOpenChange={setOpen} label="Add" trigger={<button type="button">Add</button>}>
+      <MenuItem>Scheduled tasks</MenuItem>
+      <MenuItem disabled aria-description="Only on this machine.">
+        Pin a Card
+        <span className="w-kit-menu__note">Only on this machine.</span>
+      </MenuItem>
+    </Menu>
+  )
+}
+
+async function openPlus(): Promise<HTMLElement> {
+  fireEvent.click(screen.getByRole('button', { name: 'Add' }))
+  await flush()
+  return screen.getByRole('menu', { name: 'Add' })
+}
+
+describe('the look of an item', () => {
+  it('an item without a class of its own takes the kit’s look: a row of 28 px with room, rounded; an inactive one muted, its note small under its name', async () => {
+    const takeOut = withSheets('src/renderer/theme/tokens.css', 'src/renderer/theme/kit/menu.css')
+    try {
+      render(<Plus />)
+      await openPlus()
+      const bare = lookOf(screen.getByRole('menuitem', { name: 'Scheduled tasks' }))
+      // `display: flex` is not checked: jsdom has no cascade origins, and its own `div { display: block }` outweighs a
+      // rule under :where() there; in the app an author's rule always wins over the browser's.
+      expect(bare).toMatchObject({
+        'flex-wrap': 'wrap',
+        'align-items': 'center',
+        'min-height': 'var(--row-height)',
+        'padding-block': 'var(--space-1)',
+        'padding-inline': 'var(--space-2)',
+        'border-radius': 'var(--radius-button)',
+        color: 'var(--text)',
+        'font-size': 'var(--text-13)',
+      })
+      const inactive = screen.getByRole('menuitem', { name: /Pin a Card/ })
+      expect(inactive.getAttribute('aria-disabled')).toBe('true')
+      expect(lookOf(inactive)).toMatchObject({ color: 'var(--text-muted)', cursor: 'not-allowed' })
+      const note = lookOf(screen.getByText('Only on this machine.'))
+      expect(note).toMatchObject({ 'flex-basis': '100%', 'font-size': 'var(--text-11)', 'white-space': 'normal' })
+    } finally {
+      takeOut()
+    }
+  })
+
+  it('an item with a class of its own keeps its look: menu.css changes nothing on .w-row, .w-modes__item, .w-qmenu__item, .w-project-switcher__item', async () => {
+    const takeOut = withSheets('src/renderer/theme/tokens.css', 'src/renderer/theme/primitives.css', 'src/renderer/session/session.css', 'src/renderer/session/quote-comments.css', 'src/renderer/shell/shell.css')
+    try {
+      const classes = ['w-row', 'w-modes__item', 'w-qmenu__item', 'w-project-switcher__item']
+      function Styled() {
+        const [open, setOpen] = useState(false)
+        return (
+          <Menu open={open} onOpenChange={setOpen} label="Styled" trigger={<button type="button">Styled</button>}>
+            {classes.map((name) => (
+              <MenuItem key={name} className={name} disabled={name === 'w-qmenu__item'}>
+                {name}
+              </MenuItem>
+            ))}
+          </Menu>
+        )
+      }
+      render(<Styled />)
+      fireEvent.click(screen.getByRole('button', { name: 'Styled' }))
+      await flush()
+      const items = classes.map((name) => screen.getByRole('menuitem', { name }))
+      const before = items.map(lookOf)
+      const takeMenuOut = withSheets('src/renderer/theme/kit/menu.css')
+      try {
+        expect(items.map(lookOf)).toEqual(before)
+      } finally {
+        takeMenuOut()
+      }
+    } finally {
+      takeOut()
+    }
+  })
+
+  it('axe finds nothing in the open menu, the inactive item with its note included; the arrows, Enter and Esc work on it as on any menu', async () => {
+    render(<Plus />)
+    const trigger = screen.getByRole('button', { name: 'Add' })
+    trigger.focus()
+    fireEvent.keyDown(trigger, { key: 'ArrowDown' })
+    await flush()
+    const open = screen.getByRole('menu', { name: 'Add' })
+    expect(await axeViolations(open)).toEqual([])
+    expect(document.activeElement).toBe(screen.getByRole('menuitem', { name: 'Scheduled tasks' }))
+    fireEvent.keyDown(document.activeElement!, { key: 'ArrowDown' })
+    expect(document.activeElement).toBe(screen.getByRole('menuitem', { name: /Pin a Card/ }))
+    fireEvent.keyDown(document.activeElement!, { key: 'Home' })
+    expect(document.activeElement?.textContent).toBe('Scheduled tasks')
+    fireEvent.keyDown(document.activeElement!, { key: 'End' })
+    expect(document.activeElement?.textContent).toMatch(/^Pin a Card/)
+    fireEvent.keyDown(document.activeElement!, { key: 'Escape' })
+    await flush()
+    expect(screen.queryByRole('menu', { name: 'Add' })).toBeNull()
+    expect(document.activeElement).toBe(trigger)
   })
 })

@@ -1,0 +1,69 @@
+/* The prototype viewer (worfy-results ticket 12): a Dialog of the kit over the window, as Library, with the page of
+   the prototype filling it under a header. */
+.w-prototype-viewer__backdrop {
+  position: fixed;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(0, 0, 0, 0.25);
+}
+
+.w-prototype-viewer {
+  width: calc(100vw - 48px);
+  max-width: 1440px;
+  height: calc(100vh - 48px);
+  display: flex;
+  flex-direction: column;
+  box-sizing: border-box;
+  border-radius: var(--radius-popover);
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--text);
+  box-shadow: var(--shadow-node);
+  font-size: var(--text-13);
+  outline: none;
+  overflow: hidden;
+}
+
+.w-prototype-viewer__head {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  padding: var(--space-3) var(--space-4);
+  border-bottom: 1px solid var(--border);
+}
+
+.w-prototype-viewer__title {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  overflow: hidden;
+  font-size: var(--text-15);
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.w-prototype-viewer__topic {
+  margin-left: var(--space-2);
+  color: var(--text-secondary);
+  font-weight: 400;
+}
+
+.w-prototype-viewer__body {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+}
+
+.w-prototype-viewer__page {
+  flex: 1;
+  display: inline-flex;
+  border: 0;
+}
+
+.w-prototype-viewer__failure {
+  margin: var(--space-4);
+}

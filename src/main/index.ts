@@ -9,6 +9,7 @@ import { prInboxNotifyOf, sessionArchiveOf } from '../shared/settings/app-settin
 import { sharedOrchestratorContinue, startOrchestrators } from './agent/app-orchestrators'
 import { madeRegistry, sharedRegistry } from './agent/app-registry'
 import { installLimitsRefresh } from './agent/limits-usage'
+import { pruneSessionStates } from './agent/session-states'
 import { setTurnCostSink } from './agent/turn-cost'
 import { appUserModelId } from './app-id'
 import { appAssistantUsage, ledgerTurnCostSink } from './assistant/budget/ledger'
@@ -58,12 +59,14 @@ import { startAppWatchdog } from './perf/watchdog'
 import { projectStore } from './projects/store'
 import { appSubagentCalls, followShutdown, OpenCalls, QUIT_HALT_TURN_MS, QuitGrace, quitSteps, setAppQuitGrace } from './quit-grace'
 import { quietWindows } from './quiet-windows'
+import { clearLinkedPrototypes, linkedPrototypesDir } from './results/linked-prototypes'
 import { startSchedules } from './schedules/app'
 import { startWindowsBackground } from './schedules/tray'
 import { registerAppSchemes } from './schemes'
 import { appSettingsStore } from './settings/store'
 import { checkDataFolder, inStep, reportStartupFailure } from './startup-failure'
-import { claudeHome, dataRoot, diagnosticsDir, setBuildKind } from './storage/paths'
+import { dataRoot, diagnosticsDir, setBuildKind } from './storage/paths'
+import { claudeHomes } from './storage/vendor-homes'
 import { updateGitHub } from './update/github'
 import { installHarnessAfterUpdate } from './update/harness-after-update'
 import { HarnessLagChecks } from './update/harness-lag'
@@ -272,6 +275,12 @@ function start(): void {
       } catch (error) {
         console.error('[archive] the automatic archive did not start', error)
       }
+      // The copies of Linked machines' prototypes the viewer showed (worfy-results ticket 13): none outlives the run of
+      // worfy that fetched it, not even after a crash. Before the first window, so no viewer is open yet; never throws.
+      void clearLinkedPrototypes(linkedPrototypesDir(dataRoot()))
+      // The journals of the Sessions' states (worfy-agent-turn ticket 02) are kept 35 days after their last write: older
+      // ones go at each start. Off the main thread's own work; never throws.
+      void pruneSessionStates()
       // Getting started (worfy-onboarding ticket 06): its state read before the first window, so a
       // new or an existing user is decided before the user can add a Project, and its steps marked
       // from the app's events from now on. Not a startup step: worfy runs without it.
@@ -433,7 +442,7 @@ const ARCHIVE_WORKFLOW_SUBSCRIBER = 'auto-archive'
  * stops it.
  */
 function installAutoArchive(): () => void {
-  const registry = archiveRegistry({ home: claudeHome() })
+  const registry = archiveRegistry({ homes: claudeHomes })
   // The signals are read in the worker thread of the transcript index, as bindings.signals reads them (worfy-perf ticket 04).
   const reader = new BindingSignalReader({ index: appAgentIndex })
   // This Machine's own call (RegistryRoot): it sees what a window of the Project sees.

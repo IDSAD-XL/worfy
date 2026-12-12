@@ -96,6 +96,8 @@ vi.mock('../../src/main/autopilot/journal', async (importOriginal) => ({
   },
 }))
 vi.mock('../../src/main/agent/limits', async (importOriginal) => ({ ...(await importOriginal<object>()), appLimits: () => ({ snapshot: () => app.limits, windowsOf: (vendor: string) => app.vendorWindows[vendor] ?? null }) }))
+// The Limits of the Project's Vendor account (worfy-accounts ticket 07): one account here, the same Limits.
+vi.mock('../../src/main/agent/project-limits', async (importOriginal) => ({ ...(await importOriginal<object>()), appProjectLimits: () => ({ snapshot: () => app.limits, windowsOf: (vendor: string) => app.vendorWindows[vendor] ?? null }) }))
 vi.mock('../../src/main/settings/store', async (importOriginal) => ({ ...(await importOriginal<object>()), appSettingsStore: () => ({ get: () => app.settings }) }))
 vi.mock('../../src/main/projects/store', async (importOriginal) => ({
   ...(await importOriginal<object>()),

@@ -1,23 +1,37 @@
 // The stores of the worfy-image:// protocol in the app (src/shared/images.ts): the copies of sent
 // images (worfy-ui ticket 28), the images on each Project's Canvas (worfy-canvas ticket 23,
 // src/main/layout/images.ts) and the Evidence files of each Project's Tickets (worfy-evidence ticket
-// 12). This Machine's window gets all three (appImageStore, for installImageProtocol and images.status);
-// a Linked machine that asks for an image over the link (`images.file`, src/main/ipc/images.ts) gets
-// the first two only (appSharedImageStore): the Evidence of a Linked machine is not shown.
+// 12), and the pictures of each Project's Cards (worfy-results ticket 07). This Machine's window gets all four
+// (appImageStore, for installImageProtocol and images.status); a Linked machine that asks for an image over the link
+// (`images.file`, src/main/ipc/images.ts) gets the first two only (appSharedImageStore). The Evidence files and the Card
+// pictures go to a Linked machine only as files of a Result (`results.file`, src/main/results/result-files.ts; worfy-results
+// ticket 13): asked for by the Result's id, never by a store and a file name.
 //
 // An Evidence file whose address names a commit (worfy-results ticket 04; ADR-0120, point 5) is read from git objects of
 // that commit when the Project's workflow is read from its main branch (resolveSource, ADR-0107): `git ls-tree` finds the
-// file in the commit and `git cat-file blob` gives its bytes, two git processes in the repository, which write nothing:
-// no lazy fetch in a partial clone either (evidenceGitEnv).
+// file in the commit and `git cat-file blob` gives its bytes, git processes in the repository, which write nothing: no
+// lazy fetch in a partial clone either (evidenceGitEnv). Where a file is in a commit is asked once (listedIn, worfy-polish
+// ticket 225), so a picture read again costs one git process.
 // Where the workflow is read from the folder — Silent mode, a Tickets root outside git, a main branch that does not
 // resolve — the file comes from the Tickets root on the disk, as before.
 import { execFile } from 'node:child_process'
-import { EVIDENCE_FILE_LIMIT_BYTES, EVIDENCE_FILE_PATTERN, EVIDENCE_IMAGES_STORE, evidenceImagesStore, ATTACHMENT_IMAGES_STORE } from '../../shared/images'
+import { join } from 'node:path'
+import {
+  ATTACHMENT_IMAGES_STORE,
+  CARD_PICTURE_FILE_PATTERN,
+  CARD_PICTURES_STORE,
+  cardPicturesStore,
+  EVIDENCE_FILE_LIMIT_BYTES,
+  EVIDENCE_FILE_PATTERN,
+  EVIDENCE_IMAGES_STORE,
+  evidenceImagesStore,
+} from '../../shared/images'
 import { COMMIT_SHA } from '../../shared/workflow/evidence'
 import { attachmentImagesDir } from '../agent/attachments'
 import { workflowPlaces, type PlaceOptions } from '../ipc/shell'
 import { canvasImageStore } from '../layout/images'
 import { projectStore } from '../projects/store'
+import { CARD_PICTURES_DIR } from '../results/card-pictures'
 import { dataRoot } from '../storage/paths'
 import { projectLayouts, type ProjectLayout } from '../workflow/folder'
 import { gitEnv, resolveSource, type RefGitRunner } from '../workflow/main-ref'
@@ -74,14 +88,24 @@ export const readBlob: BlobReader = (cwd, oid, limit) =>
     )
   })
 
+/** What `git ls-tree` said of a path in a commit: the blob and its size, or that the commit has no such file. */
+type Listed = { oid: string; size: number } | 'missing'
+
+/** How many listings listedIn keeps; the oldest goes first. A Library of 600 screenshots fits a few times over. */
+const LISTED_KEPT = 4096
+/** The listings of paths in commits (worfy-polish ticket 225), by repository top, commit and path. */
+const listings = new Map<string, Listed>()
+
 /**
- * The file `path` (relative to the repository's top, `/` between the parts) of commit `commit` of the repository at
- * `top`, from git objects: `git ls-tree` of that one path, then the blob's bytes. `missing` for a commit the repository
- * does not have, a path that is no file there, a link (mode 120000) or a submodule; `too-large` for a file over `limit`,
- * whose bytes are not read.
+ * Where file `path` is in commit `commit`: `git ls-tree` of that one path, asked once per repository, commit and path. A
+ * commit never changes, so a blob found is kept (up to LISTED_KEPT); a file not found and a git that failed — a commit
+ * the repository does not have yet — are asked again next time. A scroll back through Library reads each picture with
+ * one git process, not two.
  */
-export async function committedFile(top: string, commit: string, path: string, limit: number, git: RefGitRunner = evidenceGit, blob: BlobReader = readBlob): Promise<CommittedFile> {
-  if (!COMMIT_SHA.test(commit)) return 'missing'
+async function listedIn(top: string, commit: string, path: string, git: RefGitRunner): Promise<Listed> {
+  const key = `${top}\0${commit}\0${path}`
+  const kept = listings.get(key)
+  if (kept !== undefined) return kept
   let listed: string
   try {
     // Literal pathspecs: a name with `*` or `?` is a name, not a pattern.
@@ -89,20 +113,37 @@ export async function committedFile(top: string, commit: string, path: string, l
   } catch {
     return 'missing'
   }
+  let answer: Listed = 'missing'
   for (const record of listed.split('\0')) {
     const tab = record.indexOf('\t')
     if (tab === -1 || record.slice(tab + 1) !== path) continue
     const [mode, type, oid, size] = record.slice(0, tab).trim().split(/\s+/u)
-    if (type !== 'blob' || mode === '120000' || oid === undefined) return 'missing'
-    if (!Number.isFinite(Number(size))) return 'missing'
-    if (Number(size) > limit) return 'too-large'
-    try {
-      return { bytes: await blob(top, oid, limit) }
-    } catch {
-      return 'missing'
-    }
+    answer = type !== 'blob' || mode === '120000' || oid === undefined || !Number.isFinite(Number(size)) ? 'missing' : { oid, size: Number(size) }
+    break
   }
-  return 'missing'
+  // A missing file is not kept: in a partial clone the blob of a path may come with the next fetch.
+  if (answer === 'missing') return answer
+  if (listings.size >= LISTED_KEPT) listings.delete(listings.keys().next().value!)
+  listings.set(key, answer)
+  return answer
+}
+
+/**
+ * The file `path` (relative to the repository's top, `/` between the parts) of commit `commit` of the repository at
+ * `top`, from git objects: `git ls-tree` of that one path (listedIn, once per commit and path), then the blob's bytes.
+ * `missing` for a commit the repository does not have, a path that is no file there, a link (mode 120000) or a
+ * submodule; `too-large` for a file over `limit`, whose bytes are not read.
+ */
+export async function committedFile(top: string, commit: string, path: string, limit: number, git: RefGitRunner = evidenceGit, blob: BlobReader = readBlob): Promise<CommittedFile> {
+  if (!COMMIT_SHA.test(commit)) return 'missing'
+  const listed = await listedIn(top, commit, path, git)
+  if (listed === 'missing') return 'missing'
+  if (listed.size > limit) return 'too-large'
+  try {
+    return { bytes: await blob(top, listed.oid, limit) }
+  } catch {
+    return 'missing'
+  }
 }
 
 /**
@@ -125,8 +166,8 @@ export async function evidenceImageStore(store: string, projects: EvidenceProjec
     // Where the workflow is read from: only a main branch read from git objects has its Evidence there too.
     const source = await resolveSource(root, layout, { details: false, ...(projects.git === undefined ? {} : { git: projects.git }) })
     if (source.kind !== 'ref') return null
-    // shortcut: each request reads the whole file again, a clip's every range too (two git processes, up to 8 MB); redo
-    // with a cache by blob when seeking a clip of the main branch is slow.
+    // shortcut: each request reads the whole file again, a clip's every range too (one git process once the file's
+    // listing is kept, up to 8 MB); redo with a cache by blob when seeking a clip of the main branch is slow.
     return committedFile(source.top, commit, `${source.ticketsRel}/${name}`, EVIDENCE_FILE_LIMIT_BYTES, projects.git, projects.blob)
   }
   return { dir: layout.ticketsRoot, names: EVIDENCE_FILE_PATTERN, limit: EVIDENCE_FILE_LIMIT_BYTES, nested: true, media: true, committed }
@@ -138,5 +179,25 @@ const appProjects: EvidenceProjects = {
   layoutOf: (root) => projectLayouts().get(root),
 }
 
-/** The store a store name names on this Machine, for its own window: the shared stores and the Evidence of each Project. */
-export const appImageStore: ImageStoreLocator = (store) => (store.startsWith(`${EVIDENCE_IMAGES_STORE}-`) ? evidenceImageStore(store, appProjects) : appSharedImageStore(store))
+/** The largest Card picture served: a Node's page at twice its size is far below it. */
+export const CARD_PICTURE_LIMIT_BYTES = 8 * 1024 * 1024
+
+/**
+ * The store a store name names when it is `card-pictures-<project label>` of exactly one Project in the list: that
+ * Project's Card pictures, `<Project data folder>/card-pictures/` (worfy-results ticket 07), names of
+ * CARD_PICTURE_FILE_PATTERN only. Null for any other name. Not in `images.file`: a Linked machine's window gets a picture
+ * as a file of its Result (`results.file`, worfy-results ticket 13), read from this store.
+ */
+export function cardPictureImageStore(store: string, projects: { ids: () => readonly string[]; dataDirOf: (projectId: string) => string }): ImageStore | null {
+  const matches = projects.ids().filter((id) => cardPicturesStore(id) === store)
+  if (matches.length !== 1) return null
+  return { dir: join(projects.dataDirOf(matches[0]!), CARD_PICTURES_DIR), names: CARD_PICTURE_FILE_PATTERN, limit: CARD_PICTURE_LIMIT_BYTES }
+}
+
+/** The store a store name names on this Machine, for its own window: the shared stores, the Evidence and the Card pictures of each Project. */
+export const appImageStore: ImageStoreLocator = (store) =>
+  store.startsWith(`${EVIDENCE_IMAGES_STORE}-`)
+    ? evidenceImageStore(store, appProjects)
+    : store.startsWith(`${CARD_PICTURES_STORE}-`)
+      ? cardPictureImageStore(store, { ids: () => projectStore().list().map(({ id }) => id), dataDirOf: (id) => projectStore().dataDir(id) })
+      : appSharedImageStore(store)

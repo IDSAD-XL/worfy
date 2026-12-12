@@ -16,7 +16,7 @@ import { RunHistoryView } from '../../src/renderer/flight-recorder/RunHistoryVie
 import { resetStopToasts, stopToastKey } from '../../src/renderer/flight-recorder/stop-toast'
 import { resetRunHistory } from '../../src/renderer/flight-recorder/store'
 import { buildCommands, type CommandContext } from '../../src/renderer/palette/commands'
-import { forgetReturnPlaces, openSession, setView, useNavigation } from '../../src/renderer/session/navigation'
+import { backFromTurn, forgetReturnPlaces, openSession, openSessionTurn, setView, useNavigation } from '../../src/renderer/session/navigation'
 import { VIEWS } from '../../src/renderer/shell/views'
 import { openMadeStory, openStoryFile } from '../../src/renderer/stories/open'
 import { StoryScreen } from '../../src/renderer/stories/StoryView'
@@ -170,6 +170,40 @@ describe('Esc out of Run history', () => {
     expect(view()).toBe('story')
     press('Escape')
     expect(view()).toBe('session')
+  })
+})
+
+describe('«Back» of a Sequence opened on a turn (worfy-agent-turn ticket 08)', () => {
+  const TURN_AT = Date.UTC(2026, 9, 17, 23, 30)
+
+  it('opened from Run history goes back to Run history once, whose Esc then still goes where it was first opened', async () => {
+    await runsFrom(() => openRunHistory(PROJECT))
+    act(() => openSessionTurn(SESSION, TURN_AT, 'Run history'))
+    expect(view()).toBe('session')
+    expect(useNavigation.getState().opened[PROJECT]?.turn?.back).toEqual({ view: 'history', name: 'Run history' })
+    act(() => backFromTurn(PROJECT))
+    expect(view()).toBe('history')
+    // Used up: the Session keeps its turn, with no way back.
+    expect(useNavigation.getState().opened[PROJECT]).toEqual({ ...SESSION, turn: { at: TURN_AT, seq: expect.any(Number) } })
+    act(() => setView('session'))
+    act(() => backFromTurn(PROJECT))
+    expect(view()).toBe('session')
+    act(() => setView('history'))
+    press('Escape')
+    expect(view()).toBe('canvas')
+  })
+
+  it('opened from the Session view itself has no place to go back to', () => {
+    act(() => openSession(SESSION))
+    act(() => openSessionTurn(SESSION, TURN_AT, 'Session'))
+    expect(useNavigation.getState().opened[PROJECT]).toEqual({ ...SESSION, turn: { at: TURN_AT, seq: expect.any(Number) } })
+  })
+
+  it('each ask is a new one, so the same moment asked again opens it again', () => {
+    act(() => openSessionTurn(SESSION, TURN_AT, 'Run history'))
+    const first = useNavigation.getState().opened[PROJECT]?.turn?.seq
+    act(() => openSessionTurn(SESSION, TURN_AT, 'Run history'))
+    expect(useNavigation.getState().opened[PROJECT]?.turn?.seq).not.toBe(first)
   })
 })
 

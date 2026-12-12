@@ -1,11 +1,17 @@
 {
-  "sources": [{ "page": "docs/features/workflow.md", "sha": "74d5ad8d" }],
+  "sources": [
+    { "page": "docs/features/workflow.md", "sha": "74d5ad8d" },
+    { "page": "docs/features/epic-overview.md", "sha": "10f35c69" }
+  ],
   "files": [
     "src/main/workflow/reader.ts",
     "src/main/workflow/watch.ts",
     "src/shared/workflow/waves.ts",
     "src/shared/workflow/pipeline.ts",
     "src/main/workflow/stages.ts",
-    "src/shared/binding/resolve.ts"
+    "src/shared/binding/resolve.ts",
+    "src/renderer/epic-overview/EpicOverview.tsx",
+    "src/main/ipc/epic.ts",
+    "src/main/ipc/epic-edit.ts"
   ]
 }

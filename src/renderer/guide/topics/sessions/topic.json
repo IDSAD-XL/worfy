@@ -1,7 +1,8 @@
 {
   "sources": [
     { "page": "docs/features/sessions.md", "sha": "7f869dfe" },
-    { "page": "docs/features/transcripts-and-usage.md", "sha": "6fb2efec" }
+    { "page": "docs/features/transcripts-and-usage.md", "sha": "6fb2efec" },
+    { "page": "docs/features/work-track.md", "sha": "30e04050" }
   ],
   "files": [
     "src/main/agent/session.ts",
@@ -11,6 +12,8 @@
     "src/main/claude-home/registry.ts",
     "src/main/claude-home/subagents.ts",
     "src/renderer/session/store.ts",
-    "src/main/agent/limits.ts"
+    "src/main/agent/limits.ts",
+    "src/shared/agent-turn/model.ts",
+    "src/main/work-track/service.ts"
   ]
 }

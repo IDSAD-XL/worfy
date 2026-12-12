@@ -24,6 +24,7 @@ import { z } from 'zod'
 import { EFFORT_LEVELS, readSettings, sessionSettingsSchema, type SessionSettings, type SettingsChange } from '../../shared/agent/settings'
 import type { McpServerRow } from '../../shared/agent/mcp-status'
 import type { SessionKind } from '../../shared/ipc/sessions'
+import type { SessionAccount } from '../../shared/vendors/account'
 import { readJsonFile, writeJsonFile } from '../storage/json-file'
 import type { LaunchApproval } from './auto-approve/run-approval'
 
@@ -61,6 +62,12 @@ export interface SessionLaunch {
    * gets no server a person turned off for that Session (worfy-polish ticket 180). Absent: none is turned off.
    */
   mcpOff?: readonly McpServerRow[]
+  /**
+   * The Vendor account the Session runs under (worfy-accounts ticket 06, ADR-0125), as its record keeps it: every
+   * process of the Session — after a crash, a Restart, a switch between attended and unattended — starts under it,
+   * never under the Project's account of the moment. Absent: the caller records none (a Session of before the ticket).
+   */
+  account?: SessionAccount
 }
 
 /** A Session the user started, or one they can answer: the default. */

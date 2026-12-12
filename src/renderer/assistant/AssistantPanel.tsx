@@ -187,7 +187,7 @@ function Waits({ view }: { view: AssistantView }): ReactElement {
         <div className="w-asst-hidden-line" data-testid="assistant-hidden">
           <Icon name="eyeoff" size={12} />
           {view.hidden.length} hidden by your ratings ·{' '}
-          <button type="button" className="w-asst-link" onClick={() => setHiddenOpen(!hiddenOpen)}>
+          <button type="button" className="w-link w-asst-link" onClick={() => setHiddenOpen(!hiddenOpen)}>
             {hiddenOpen ? 'Hide' : 'Show'}
           </button>
         </div>

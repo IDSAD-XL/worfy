@@ -293,8 +293,8 @@ describe('Orchestrator Session', () => {
     expect(readOrchestratorData({ sessionId: 'sdk-1', costUsd: 1, vendor: 'gemini' })).toStrictEqual({ sessionId: 'sdk-1', costUsd: 1 })
   })
 
-  it('the Node data declares only the session id, its Vendor, the cost and the last reported total (ADR-0010; the Vendor: worfy-multi-vendor ticket 37; reportedUsd: worfy-assistant ticket 27); other keys are not read back', () => {
-    expect(Object.keys(orchestratorDataSchema.shape).sort()).toEqual(['costUsd', 'reportedUsd', 'sessionId', 'vendor'])
+  it('the Node data declares only the session id, its Vendor and account, the cost and the last reported total (ADR-0010; the Vendor: worfy-multi-vendor ticket 37; reportedUsd: worfy-assistant ticket 27; the account: worfy-accounts ticket 06); other keys are not read back', () => {
+    expect(Object.keys(orchestratorDataSchema.shape).sort()).toEqual(['account', 'costUsd', 'reportedUsd', 'sessionId', 'signInFingerprint', 'vendor'])
     // Data written before reportedUsd reads as before; a damaged reportedUsd is dropped, not the rest.
     expect(readOrchestratorData({ sessionId: 'sdk-1', costUsd: 1 })).toStrictEqual({ sessionId: 'sdk-1', costUsd: 1 })
     expect(readOrchestratorData({ sessionId: 'sdk-1', costUsd: 1, reportedUsd: -1 })).toStrictEqual({ sessionId: 'sdk-1', costUsd: 1 })

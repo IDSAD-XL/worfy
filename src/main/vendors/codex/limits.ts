@@ -7,12 +7,12 @@
 //
 // The schedule of the background ask is LimitsRefresher (src/main/agent/limits-usage.ts), which polls
 // through `poll` and keeps the windows in the LimitsTracker next to Claude's (src/main/agent/limits.ts).
-import { existsSync } from 'node:fs'
 import type { AgentEvent } from '../../../shared/agent/events'
 import type { LimitWindow } from '../../../shared/agent/limits'
 import { appNow } from '../../clock'
+import { codexHomes, codexThere } from '../../storage/vendor-homes'
 import type { LimitsPart } from '../limits'
-import { appCodexStarter, CODEX_ASK_TIMEOUT_MS, codexHomeOf, readCodexAccount, withCodex, type CodexAsk, type StartCodex } from './account'
+import { appCodexStarter, CODEX_ASK_TIMEOUT_MS, readCodexAccount, withCodex, type CodexAsk, type StartCodex } from './account'
 import type { AccountRateLimitsUpdatedNotification } from './protocol/ts/v2/AccountRateLimitsUpdatedNotification'
 import type { ErrorNotification } from './protocol/ts/v2/ErrorNotification'
 import type { GetAccountRateLimitsResponse } from './protocol/ts/v2/GetAccountRateLimitsResponse'
@@ -165,21 +165,21 @@ export interface CodexLimitsPart extends LimitsPart {
 export interface CodexLimitsOptions {
   /** appCodexStarter by default; tests start the fake. */
   start?: StartCodex
-  /** The folder Codex keeps its sign-in in; codexHomeOf() by default. */
-  codexHome?: () => string
+  /** The folders Codex keeps its sign-in in (src/main/storage/vendor-homes.ts); those of the Machine by default. */
+  codexHomes?: () => Promise<readonly string[]>
   /** Clock in milliseconds: main's (appNow, src/main/clock.ts) by default; tests pass a fixed one. */
   now?: () => number
 }
 
 export function codexLimitsPart(options: CodexLimitsOptions = {}): CodexLimitsPart {
   const start = options.start ?? appCodexStarter
-  const codexHome = options.codexHome ?? (() => codexHomeOf())
+  const homes = options.codexHomes ?? codexHomes
   const now = options.now ?? appNow
   return {
     // The windows now, on an app-server of its own; rejects when not signed in (Codex refuses the read).
     read: () => withCodex(start, undefined, async (ask) => (await readCodexRateLimits(ask, false, now)).windows),
     async poll(signal) {
-      if (!existsSync(codexHome())) return null
+      if (!(await codexThere(homes))) return null
       return withCodex(start, signal, async (ask) => ((await readCodexAccount(ask)).signedIn ? (await readCodexRateLimits(ask, true, now)).windows : null))
     },
   }
@@ -187,3 +187,31 @@ export function codexLimitsPart(options: CodexLimitsOptions = {}): CodexLimitsPa
 
 /** The limits part of the app's Codex driver. */
 export const codexLimits: CodexLimitsPart = codexLimitsPart()
+
+/**
+ * A StartCodex as the app's (appCodexStarter), whose app-server keeps its sign-in in `folder`: worfy's environment with
+ * CODEX_HOME set to the folder of a Codex account other than the first (worfy-accounts ticket 07).
+ */
+export function accountCodexStarter(folder: string): StartCodex {
+  return async (onEvent) => {
+    const [{ mkdirSync }, { app }, { dataRoot }, { assistDir }, { codexAskStarter }] = await Promise.all([
+      import('node:fs'),
+      import('electron'),
+      import('../../storage/paths'),
+      import('../../terminal-ai/options'),
+      import('./account'),
+    ])
+    const cwd = assistDir(dataRoot())
+    mkdirSync(cwd, { recursive: true })
+    const runtime = { packaged: app.isPackaged, resourcesPath: process.resourcesPath, platform: process.platform, arch: process.arch }
+    return codexAskStarter({ runtime, appPath: app.getAppPath(), clientVersion: app.getVersion(), cwd, env: { ...process.env, CODEX_HOME: folder } })(onEvent)
+  }
+}
+
+/**
+ * One background poll of the Codex account kept in `folder` (CodexLimitsPart.poll on an app-server with that CODEX_HOME):
+ * its windows, null when it is not signed in or its folder does not exist yet — nothing is started then.
+ */
+export function codexAccountPoll(folder: string, signal: AbortSignal): Promise<LimitWindow[] | null> {
+  return codexLimitsPart({ start: accountCodexStarter(folder), codexHomes: async () => [folder] }).poll(signal)
+}

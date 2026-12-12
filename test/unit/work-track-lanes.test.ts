@@ -7,6 +7,7 @@
 import { describe, expect, it } from 'vitest'
 import type { SessionInfo, SourceGap, WorkFact, WorkTrackInput } from '../../src/shared/work-track/facts'
 import { buildSpans, groupPx, lanesByEpic, lanesBySession, markGroups, markRows, NO_EPIC, offLaneSpans, periodBounds, type Lane, type MarkRow, type WorkSpan } from '../../src/shared/work-track/lanes'
+import { summarize } from '../../src/shared/work-track/summary'
 
 /** A local time on a day of November 2026 (no change of daylight saving time in the days used). */
 const at = (day: number, hh: number, mm = 0): string => new Date(2026, 10, day, hh, mm).toISOString()
@@ -124,6 +125,59 @@ describe('lanes by Session', () => {
 
   it('keeps PRs, CI runs and Ticket status changes off the lanes', () => {
     expect(offLaneSpans(input).map((span) => span.id)).toEqual(['pr-7'])
+  })
+})
+
+// worfy-agent-turn ticket 10: the journal of Session states (src/main/agent/session-states.ts) gives the service a
+// Wait for a person's answer and an error of a Session as facts of the source `session-state`; they go on that
+// Session's lane, beside its turns, never on the lane of Runs, an Epic lane or the hours.
+describe('waits and errors of a Session from its journal of states (worfy-agent-turn ticket 10)', () => {
+  const states: WorkFact[] = [
+    fact({ id: 'w-1', kind: 'wait', start: at(10, 9, 2), end: at(10, 9, 6), session: 'orch-1111', source: 'session-state', title: 'Waits for you · permission' }),
+    fact({ id: 'e-1', kind: 'error', start: at(10, 9, 8), end: at(10, 9, 8), outcome: 'failed', session: 'orch-1111', source: 'session-state', title: 'Turn ended with an error' }),
+    // still waiting: it lasts until now, here past the end of the period
+    fact({ id: 'w-open', kind: 'wait', start: at(15, 23, 50), end: null, outcome: null, session: 'orch-1111', source: 'session-state', title: 'Waits for you · question' }),
+    // a Session with no turn in the period, only a wait in its journal
+    fact({ id: 'w-quiet', kind: 'wait', start: at(11, 7), end: at(11, 7, 30), session: 'idle-4444', source: 'session-state', title: 'Waits for you · permission' }),
+    // a Wait `restart` of the Run journal stays on the lane of Runs
+    fact({ id: 'restart-1', kind: 'wait', start: at(10, 10, 40), end: at(10, 10, 50), parent: 'run-1', source: 'journal', title: 'restart (update)' }),
+  ]
+  const withStates: WorkTrackInput = { ...input, facts: [...facts, ...states] }
+  const spanIds = (spans: readonly WorkSpan[]): string[] => spans.map((span) => span.id)
+
+  it('puts the waits and the errors of the journal on the Session\'s lane, an open wait up to now', () => {
+    const orch = laneOf(lanesBySession(withStates), 'session:orch-1111')
+    expect(ids(orch)).toEqual(['turn-o1'])
+    expect(spanIds(orch.waits)).toEqual(['w-1', 'w-open'])
+    expect(spanIds(orch.errors)).toEqual(['e-1'])
+    expect(orch.waits.at(-1)).toMatchObject({ open: true, end: periodBounds(period).end, clippedEnd: true })
+    expect(orch.errors[0]).toMatchObject({ start: Date.parse(at(10, 9, 8)), end: Date.parse(at(10, 9, 8)), outcome: 'failed' })
+  })
+
+  it('gives a Session with only its journal in the period a lane of its own, in the order of its first moment', () => {
+    const lanes = lanesBySession(withStates)
+    expect(lanes.map((lane) => lane.id)).toEqual(['runs', 'session:brdg-2222', 'session:orch-1111', 'session:cdx-3333', 'session:idle-4444', 'gate'])
+    const quiet = laneOf(lanes, 'session:idle-4444')
+    expect([ids(quiet), spanIds(quiet.waits), spanIds(quiet.errors)]).toEqual([[], ['w-quiet'], []])
+  })
+
+  it('keeps the lane of Runs to the Run journals\' Waits, and the waits and errors off the Epic lanes and the hours', () => {
+    expect(ids(laneOf(lanesBySession(withStates), 'runs'))).toEqual(['run-1', 'wave-1', 'restart-1', 'wave-2'])
+    const before = lanesByEpic(input).map((lane) => [lane.id, ids(lane)])
+    expect(lanesByEpic(withStates).map((lane) => [lane.id, ids(lane)])).toEqual(before)
+    expect(summarize(withStates).workMs).toBe(summarize(input).workMs)
+    expect(summarize(withStates).byEpic).toEqual(summarize(input).byEpic)
+  })
+
+  it('without a journal the lanes are as before: no waits, no errors', () => {
+    const lanes = lanesBySession(input, { expanded: new Set(['orch-1111']) })
+    const flat = (all: readonly Lane[]): Lane[] => all.flatMap((lane) => [lane, ...flat(lane.children)])
+    for (const lane of flat(lanes)) expect([lane.id, lane.waits, lane.errors]).toEqual([lane.id, [], []])
+    // The same lanes with the journal, but for the waits and errors and the lane of the Session that has only them.
+    const withJournal = flat(lanesBySession(withStates, { expanded: new Set(['orch-1111']) }))
+      .filter((lane) => lane.id !== 'session:idle-4444')
+      .map((lane): Lane => ({ ...lane, waits: [], errors: [], spans: lane.spans.filter((span) => span.id !== 'restart-1') }))
+    expect(withJournal).toEqual(flat(lanes))
   })
 })
 

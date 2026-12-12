@@ -250,12 +250,18 @@ export class ScheduleStore extends EventEmitter<{ changed: [projectId: string] }
     return runs.flatMap((raw) => scheduledRunSchema.safeParse(raw).data ?? []).reverse()
   }
 
-  /** Writes a line of history: a new one at the end, one with an id the history has in its place. */
+  /**
+   * Writes a line of history: a new one at the end, one with an id the history has in its place. A PR the line holds
+   * stays when the new copy has none: a run writes its own copy of the line, made before the PR inbox saw the PR
+   * (worfy-polish 218).
+   */
   putRun(id: string, run: ScheduledRun): void {
     const { id: schedule, projectId } = this.get(id)
-    const line = scheduledRunSchema.parse(run)
     const file = this.runs(schedule)
-    const at = file.runs.findIndex((raw) => hasId(raw, line.id))
+    const parsed = scheduledRunSchema.parse(run)
+    const at = file.runs.findIndex((raw) => hasId(raw, parsed.id))
+    const pr = at === -1 || parsed.pr !== null ? null : (scheduledRunSchema.safeParse(file.runs[at]).data?.pr ?? null)
+    const line = pr === null ? parsed : { ...parsed, pr }
     if (at === -1) file.runs.push(line)
     else file.runs[at] = line
     writeJsonFile(this.runsFile(schedule), runsFileSchema, { ...file, runs: file.runs.slice(-SCHEDULE_HISTORY_MAX) })

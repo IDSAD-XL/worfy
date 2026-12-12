@@ -1,6 +1,6 @@
 # Evidence
 
-> Перевод [английской версии](../evidence.md), commit `d983b95a`.
+> Перевод [английской версии](../evidence.md), commit `same-pr`.
 
 Три близких Feature. **Evidence** — строка под пунктом раздела «готово» Ticket-а: чем пункт доказан и где проверен; worfy
 показывает состояние каждого пункта на карточке и в Focus mode. **Privacy check** не пускает личные данные в то, что ветка
@@ -61,9 +61,10 @@ Profile-а (`## Done when` без Profile-а), ручная пометка — `
 
 - `ticket evidence <epic> <NN>` печатает пункты как `<n>. <state> <reason> — <text>`, под каждым его строки, и последней —
   `evidence: N of M verified`. Exit 0.
-- `ticket evidence <epic> <NN> <item> <kind> <pass|fail> --ref "<text>" [--platform P] [--copy C] [--sha S] [--scrub
-  YYYY-MM-DD] [-n]` пишет одну строку после последней строки пункта `<item>`. Платформа по умолчанию — этой системы (`ci`
-  под GitHub Actions), SHA — `HEAD`, копия — `-`. `-n` печатает строку и ничего не пишет. Остальной файл, включая byte order
+- `ticket evidence <epic> <NN> <item> <kind> <pass|fail> --ref "<text>" [--platform P] [--copy C] [--sha S] [--repo R]
+  [--scrub YYYY-MM-DD] [-n]` пишет одну строку после последней строки пункта `<item>`. Платформа по умолчанию — этой
+  системы (`ci` под GitHub Actions), SHA — `HEAD`, копия — `-`. У Ticket-а нескольких репозиториев `--repo R` (одна из
+  его строк `Repo:`) начинает ref с `[R] ` и берёт SHA из HEAD checkout-а R. `-n` печатает строку и ничего не пишет. Остальной файл, включая byte order
   mark и концы строк, остаётся как был.
 - Отказ с exit 2, ничего не записано: строка, которую не принимает грамматика; пункт вне раздела; флаг без значения;
   `screenshot`, чей ref — путь, без `--scrub` («check the pixels by eye first»); `video` без `--scrub`; `video`, чей ref — не
@@ -131,7 +132,7 @@ worfy не сверяет строку с источником. Он не спр
 | Грамматика и правила состояния, копия Harness | `harness/lib/evidence.cjs` |
 | `ticket evidence`, предупреждение `ticket done` | `harness/bin/ticket`; описание для людей — `harness/bin/TICKETS.md`, «Evidence» |
 | Строки закрытия, `prs[].evidence` | `harness/bin/land` |
-| Кто пишет какую строку | `harness/skills/ship-ticket/implementer-finish.md`, `harness/skills/ship-ticket/step-6-manual-gui-checks.md`, `harness/skills/ship-ticket/step-9-merge.md`, `harness/skills/epic-wave/SKILL.md`, `harness/agents/reviewer.md`, `harness/skills/owner-check/SKILL.md` |
+| Кто пишет какую строку | `harness/skills/ship-ticket/implementer-finish.md`, `harness/skills/ship-ticket/step-6-manual-gui-checks.md`, `harness/skills/ship-ticket/step-9-merge.md`, `harness/skills/epic-wave/step-4-land.md`, `harness/skills/epic-wave/step-4-land-run-and-set.md` (Silent mode), `harness/agents/reviewer.md`, `harness/skills/owner-check/SKILL.md` |
 | Грамматика и правила состояния, копия worfy; модель | `src/shared/workflow/evidence.ts`, `src/shared/workflow/types.ts` |
 | Чтение пунктов вместе с Ticket-ом | `src/main/workflow/reader.ts` |
 | Chip и матрица | `src/renderer/canvas/badges/Evidence.tsx`, `src/renderer/canvas/nodes/EvidenceMatrix.tsx` |
@@ -254,7 +255,7 @@ root вне репозитория: проверка печатает `nothing t
 | В `pnpm lint` | `package.json`, скрипт `lint` |
 | В CI, с checkout двух commit-ов | `.github/workflows/ci.yml`, job `lint-typecheck` |
 | До push `land` | `harness/bin/land` |
-| До push руками | `harness/skills/ship-ticket/step-11-close.md`, `harness/skills/epic-wave/SKILL.md` |
+| До push руками | `harness/skills/ship-ticket/step-11-close.md`, `harness/skills/epic-wave/step-4-order-deploy-and-documents.md` |
 
 **Главные test-ы.**
 
@@ -291,10 +292,17 @@ root вне репозитория: проверка печатает `nothing t
 или клип), рядом с «Open in default app»; contact sheet, который не загрузился, закрывает overlay и говорит об этом рядом с
 клипом.
 
+**В Results.** Строка `screenshot` или `video`, которая прошла, делает свой файл Result-ом Project-а: плиткой Results в
+Project panel и плиткой Library, а ещё картинкой строки её Ticket-а в In work. Скриншоты одного Ticket-а — одна плитка с
+«+N», светлый и тёмный снимок одного экрана — один скриншот, а клип показывает первый кадр со знаком ▶. Его время — commit,
+который добавил файл в main-ветку ([Results and Library](results.md)).
+
 #### On a Linked machine
 
-Окно на Linked machine не показывает миниатюр и не играет клипов: store файлов Evidence по link-у не отдаётся, а путь в
-матрице показывает «File is on <Machine>», как и другие ссылки Ticket-а.
+Окно на Linked machine не показывает миниатюр в матрице и не играет там клипов: store файлов Evidence по link-у не
+отдаётся, а путь в матрице показывает «File is on <Machine>», как и другие ссылки Ticket-а. Results и Library этого окна
+всё равно показывают скриншоты и клипы: Machine Project-а присылает каждый файл по его Result-у, из commit-а его строки
+([Results and Library](results.md)).
 
 #### Windows
 
@@ -311,6 +319,13 @@ Helper-ы пишут и на Windows. Contact sheet рисуется на canvas
   `<epic>/evidence/`, до 8 MB, картинки и клипы. В имени дефис, а не точка: Chromium читает хост, у которого последняя часть
   только из цифр, как адрес IPv4 и отвергает URL, а project label время от времени бывает весь из цифр. По той же причине хост
   картинки Canvas пишется как `canvas-<project label>` ([Canvas](canvas.md)).
+- **Файл берётся из того же commit-а, что и его строка.** В Full mode с Ticket-ами в git worfy читает строки Evidence из
+  commit-а main-ветки ([Workflow](workflow.md)), и адрес каждого файла несёт этот commit, `?commit=<sha>`. Байты тогда
+  берутся из git objects этого commit-а — `git ls-tree` и `git cat-file blob`, два процесса git, которые ничего не пишут в
+  репозиторий, — а не из папки Project-а. Они идут без ленивой догрузки (`GIT_NO_LAZY_FETCH=1`): в partial clone, где нет
+  blob-а файла, файл не находится, а не скачивается. Поэтому папка, которая отстала от main-ветки, всё равно показывает
+  скриншот, который есть в main, вместо «File not found». Какие имена отдаются, предел 8 MB и перемотка клипа — прежние. В
+  Silent mode, для Tickets root вне git и когда main-ветка не разрешается, строки читаются из папки, и файлы тоже.
 - **Клип отдаётся по range-запросам.** Store отвечает на запрос `Range` кодом 206 и `Content-Range`, чтобы `<video>` мог перематывать;
   range за концом файла — 416, файл больше 8 MB — 413. Файл открывается один раз, и его дескриптор сверяется с путём, так что
   файл, подменённый после проверки, — 404. Символические ссылки не проходятся ни на одном шаге. Политика безопасности окна
@@ -335,7 +350,8 @@ Helper-ы — для разработчиков worfy. `captureScreenshot(page �
 | Helper-ы снимка и клипа | `test/e2e/evidence-capture.ts`; `recordVideo` у `launchApp` — `test/e2e/helpers.ts`; окружение приложения под test-ом — `test/e2e/launch-env.ts` |
 | Правило «когда картинка» | `harness/skills/ship-ticket/step-6-manual-gui-checks.md`, `harness/skills/ship-ticket/implementer-finish.md` |
 | Имя store-а, адрес, предел 8 MB | `src/shared/images.ts` |
-| Store Evidence, только для окна этой Machine | `src/main/images/stores.ts` |
+| Store Evidence, только для окна этой Machine; файл commit-а | `src/main/images/stores.ts` |
+| Commit в адресе файла | `src/shared/workflow/evidence.ts` |
 | Отдача файлов, range, пределы | `src/main/images/protocol.ts` |
 | Политика безопасности окна | `src/renderer/index.html` |
 | Просмотр в матрице | `src/renderer/canvas/nodes/EvidencePreview.tsx`, `src/renderer/canvas/nodes/evidence-files.ts` |
@@ -345,6 +361,8 @@ Helper-ы — для разработчиков worfy. `captureScreenshot(page �
 - `test/e2e/evidence-capture.spec.ts`: снимок в обеих темах и клип с sheet на настоящей записи Playwright, оба через
   `evidence-check`.
 - `test/contract/evidence-image-protocol.test.ts`: store, пути, которые он отдаёт и отвергает, range, 413 и 416.
+- `test/contract/evidence-from-commit.test.ts`: папка, которая отстала от main, скриншот и клип из commit-а их строки, диск
+  в Silent mode и вне git, ничего не записано в репозиторий.
 - `test/e2e/ticket-evidence.spec.ts` на fixture-клипе `test/fixtures/evidence-clip/`: миниатюра, overlay, проигрывание клипа и
   contact sheet в окне.
 - `test/unit/evidence-matrix.test.tsx`: какие строки получают просмотр и подписи сбоев.

@@ -221,6 +221,41 @@ describe('the detail panel', () => {
     expect(useRunHistory.getState().selected).toBe('ticket:worfy-pipeline/05')
   })
 
+  it('Links: «Open in Sequence» opens the Orchestrator’s Session in Sequence at the moment of the turn or of the agent, with «Back» to Run history (worfy-agent-turn ticket 08)', async () => {
+    await show()
+    setView('history')
+    const turn = spanOf(`turn:${SESSION}:3`)
+    await select(turn.id)
+    tab('Links')
+    fireEvent.click(within(panel()).getByRole('button', { name: 'Open in Sequence' }))
+    expect(useNavigation.getState().view).toBe('session')
+    expect(useNavigation.getState().opened[NIGHT.projectId]).toEqual({
+      nodeId: `session:${SESSION}`,
+      projectId: NIGHT.projectId,
+      external: { sessionId: SESSION },
+      turn: { at: turn.start, seq: expect.any(Number), back: { view: 'history', name: 'Run history' } },
+    })
+
+    // An agent: the Session that started it, at its start — not the Subagent's own window.
+    setView('history')
+    const agent = spanOf(IMPL_07_RETRY)
+    await select(agent.id)
+    fireEvent.click(within(panel()).getByRole('button', { name: 'Open in Sequence' }))
+    expect(useNavigation.getState().opened[NIGHT.projectId]).toEqual({
+      nodeId: `session:${SESSION}`,
+      projectId: NIGHT.projectId,
+      external: { sessionId: SESSION },
+      turn: { at: agent.start, seq: expect.any(Number), back: { view: 'history', name: 'Run history' } },
+    })
+
+    // A Wait and a Ticket are no turn: no Sequence row.
+    setView('history')
+    await select('wait:background-tasks:10')
+    expect(within(panel()).queryByTestId('run-history-detail-sequence')).toBeNull()
+    await select('ticket:worfy-pipeline/07')
+    expect(within(panel()).queryByTestId('run-history-detail-sequence')).toBeNull()
+  })
+
   it('Links without a page of the repository: the PR and the commit are text, with the reason in the tooltip', async () => {
     const calls = await show({ ...NIGHT, repoUrl: null })
     await select('ticket:worfy-pipeline/07')
@@ -542,7 +577,8 @@ describe('the block «Guard» and its line in the header (worfy-harness-guarante
     expect(within(block()).getByTestId('run-history-guard-count').textContent).toBe('Guard · 2 refused')
     const rows = within(block()).getAllByTestId('run-history-guard-refusal').map((row) => [...row.querySelectorAll('td')].map((cell) => cell.textContent))
     expect(rows).toEqual([
-      [clock(Date.parse(first)), 'impl-07 (worfy-x/07)', 'verification path outside the trail', 'Write .github/workflows/ci.yml'],
+      // The rule of the removed verification paths (worfy-polish 232) in an old Journal: shown by its id.
+      [clock(Date.parse(first)), 'impl-07 (worfy-x/07)', 'verification-path', 'Write .github/workflows/ci.yml'],
       [clock(Date.parse(second)), 'Orchestrator', 'merge with --admin or --auto', 'gh pr merge 1851 --admin'],
     ])
     // It stays while a span is selected.

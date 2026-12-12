@@ -1386,6 +1386,31 @@ describe('SessionPanel', () => {
       expect(input.querySelector('.w-composer__hint')).not.toBeNull()
       expect(input.querySelector('[data-item="Queue"]')).not.toBeNull()
     })
+
+    // worfy-agent-turn ticket 05: Transcript | Sequence beside Hide tools, which only the Transcript has.
+    it('a plain Session switches to Sequence and back: Hide tools is hidden while Sequence shows, Interrupt stays', async () => {
+      await mountKind(undefined)
+      const header = screen.getByRole('banner')
+      const switcher = within(header).getByTestId('session-mode')
+      expect(within(switcher).getByRole('button', { name: 'Transcript' }).getAttribute('aria-pressed')).toBe('true')
+      // Right of the facts, left of Hide tools and Interrupt.
+      const order = Array.from(header.querySelectorAll('[data-testid="session-mode"], [data-testid="session-hide-tools"], [data-testid="session-interrupt"]')).map((element) => element.getAttribute('data-testid'))
+      expect(order).toEqual(['session-mode', 'session-hide-tools', 'session-interrupt'])
+      fireEvent.click(within(switcher).getByRole('button', { name: 'Sequence' }))
+      expect(screen.getByTestId('sequence-view')).toBeTruthy()
+      expect(within(header).queryByTestId('session-hide-tools')).toBeNull()
+      expect(within(header).getByTestId('session-interrupt')).toBeTruthy()
+      // The input field stays under the Sequence view.
+      expect(screen.getByTestId('message-input')).toBeTruthy()
+      fireEvent.click(within(switcher).getByRole('button', { name: 'Transcript' }))
+      expect(screen.queryByTestId('sequence-view')).toBeNull()
+      expect(within(header).getByTestId('session-hide-tools')).toBeTruthy()
+    })
+
+    it('a Product Session has no switch Transcript | Sequence', async () => {
+      await mountKind('product')
+      expect(within(screen.getByRole('banner')).queryByTestId('session-mode')).toBeNull()
+    })
   })
 })
 

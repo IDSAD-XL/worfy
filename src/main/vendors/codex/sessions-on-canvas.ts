@@ -13,14 +13,13 @@
 // The `claudeHome.*` channel gives these threads as Sessions of the history with `vendor: 'codex'`
 // (src/main/ipc/claude-home.ts), and a thread's transcript from `history.read`. worfy writes nothing
 // into CODEX_HOME (ADR-0005).
-import { existsSync } from 'node:fs'
 import { posix, win32 } from 'node:path'
 import { CODEX_SESSIONS_POLL_MS, sessionIdSchema, type HistorySession as HomeSession } from '../../../shared/ipc/claude-home'
 import type { AgentEvent } from '../../../shared/agent/events'
 import { mainThreadEvents } from '../../../shared/transcript/parse'
 import { isInsidePath } from '../../claude-home/registry'
 import type { HistoryPart, HistorySession } from '../history'
-import { codexHomeOf } from './account'
+import { codexThere } from '../../storage/vendor-homes'
 import { codexHistory } from './history'
 
 /**
@@ -115,10 +114,11 @@ export interface CodexSessionsOptions {
   /** The Project's root and its worktrees, absolute (ClaudeHomeRegistry.roots). */
   roots(root: string): Promise<readonly string[]>
   /**
-   * Whether there is a Codex to ask: its home folder exists. Without one no Codex starts, and the
-   * window does not poll. Always by default.
+   * Whether there is a Codex to ask: one of its folders exists. Without one no Codex starts, and the
+   * window does not poll. Always by default. An answer that comes later (the app's: the folders of the Machine are
+   * those of the agent environment, src/main/storage/vendor-homes.ts) is awaited by the ask it would start.
    */
-  present?: () => boolean
+  present?: () => boolean | Promise<boolean>
   /** The rules paths compare by; process.platform by default. */
   platform?: NodeJS.Platform
   /** How often Codex is asked at most, per Project; CODEX_SESSIONS_POLL_MS by default. */
@@ -207,19 +207,29 @@ export class CodexSessionsOnCanvas {
     const key = this.key(root)
     const known = this.known.get(key) ?? { at: Number.NEGATIVE_INFINITY, sessions: [], available: true, answered: false }
     this.known.set(key, known)
-    if (this.options.present?.() === false) {
+    const present = this.options.present?.()
+    if (present === false) {
       known.available = false
       return known
     }
     if (known.asking === undefined && this.now() - known.at >= this.pollMs) {
       known.at = this.now()
-      // ask() never rejects: it catches every failure.
-      known.asking = this.ask(root, known).finally(() => {
+      // ask() never rejects: it catches every failure; a presence that cannot be told counts as there.
+      known.asking = this.askIfPresent(root, known, present).finally(() => {
         known.asking = undefined
         known.answered = true
       })
     }
     return known
+  }
+
+  /** ask(), once `present` says there is a Codex; without one the Project's Codex is unavailable till the next look. */
+  private async askIfPresent(root: string, known: Known, present: boolean | Promise<boolean> | undefined): Promise<void> {
+    if ((await Promise.resolve(present).catch(() => true)) === false) {
+      known.available = false
+      return
+    }
+    await this.ask(root, known)
   }
 
   private async ask(root: string, known: Known): Promise<void> {
@@ -256,6 +266,6 @@ let app: CodexSessionsOnCanvas | undefined
  * and worktrees; the first caller's is kept.
  */
 export function appCodexSessions(roots: (root: string) => Promise<readonly string[]>): CodexSessionsOnCanvas {
-  app ??= new CodexSessionsOnCanvas({ history: codexHistory, roots, present: () => existsSync(codexHomeOf()) })
+  app ??= new CodexSessionsOnCanvas({ history: codexHistory, roots, present: () => codexThere() })
   return app
 }

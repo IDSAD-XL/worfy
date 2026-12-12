@@ -25,8 +25,14 @@ const NONE: TicketText = { path: undefined, relative: undefined, text: undefined
 
 const keyOf = (projectId: string, ticket: Pick<Ticket, 'epic' | 'num' | 'slug'>): string => `${projectId}\n${ticket.epic}\n${ticket.num}\n${ticket.slug}`
 
+/**
+ * The Ticket a text is read for: its place, and a `version` whose change reads it again — the workflow model's hash of
+ * the file, or for the Epic overview (epic-overview/TicketsTab.tsx) the overview read it was opened under.
+ */
+export type TicketTextSource = Pick<Ticket, 'epic' | 'num' | 'slug'> & { version?: unknown }
+
 /** The text of the Ticket's file while `source` is given; nothing is read for null. */
-export function useTicketText(source: { projectId: string; ticket: Ticket } | null): TicketText {
+export function useTicketText(source: { projectId: string; ticket: TicketTextSource } | null): TicketText {
   const [read, setRead] = useState<TicketText & { key: string | undefined }>({ ...NONE, key: undefined })
   const projectId = source?.projectId
   const epic = source?.ticket.epic

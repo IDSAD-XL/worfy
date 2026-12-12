@@ -187,6 +187,15 @@ export function codexModelSource(session: SessionHandle | undefined): CodexModel
 }
 
 /**
+ * Every model the live Codex Session `session` runs (VendorDriver.runnableModels; worfy-polish 218): each of its
+ * `model/list`, the ones the picker hides too, once. None without a Codex Session; rejects when `model/list` fails.
+ */
+export async function codexRunnableModels(session: SessionHandle): Promise<string[]> {
+  const source = codexModelSource(session)
+  return source === null ? [] : [...new Set((await source.codexModels()).map((model) => model.model))]
+}
+
+/**
  * The capabilities of Codex: the static ones, with the models of the live Session `session` when it
  * lists any. Without a Codex Session, or when `model/list` fails or lists none, the static ones.
  */

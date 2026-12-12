@@ -19,6 +19,7 @@ import { UNNAMED_VENDOR, VENDOR_IDS, vendorLabel, type VendorId } from '../../sh
 import { invoke, invokeOn, windowMachine } from '../ipc'
 import { IntegrationsSection } from '../integrations/IntegrationsSection'
 import { EditProfile } from '../projects/EditProfile'
+import { ProjectAccountField } from '../projects/ProjectAccount'
 import { useReadOnly } from '../projects/useProjects'
 import { SettingSwitch } from '../settings/controls'
 import { Button } from '../theme/Button'
@@ -103,6 +104,9 @@ const VENDOR_OPTIONS: readonly { value: VendorChoice; label: string }[] = [
  * started without a pick runs on, and the Vendor of the Project's Orchestrator from its next start
  * (ticket 37). "None" clears it, and Claude Code is then the default.
  *
+ * "Claude account", "Codex account" (worfy-accounts ticket 05): the Vendor account of each Vendor with two accounts or
+ * more on the Project's Machine; see ProjectAccountField. A change goes to main at once, not with Save.
+ *
  * "Team reviewer" (worfy-human-review ticket 09, spec Q6 (a)): the state of the Project's reviewer in
  * its team's voice, with "Build" ("Update" once built, ticket 10) and "Delete"; see TeamReviewerSection.
  *
@@ -137,6 +141,8 @@ export function ProjectSettings({ project, machine, onClose }: ProjectSettingsPr
   // The Vendor as saved (undefined: none), and as chosen in the dialog.
   const [savedVendor, setSavedVendor] = useState<VendorId>()
   const [vendor, setVendor] = useState<VendorChoice>('none')
+  // The Vendor accounts the Project names (worfy-accounts ticket 05), as loaded; ProjectAccountField changes them in main.
+  const [vendorAccounts, setVendorAccounts] = useState<Partial<Record<VendorId, string>>>()
   // «Product Session may also write here» as loaded, and as left after the removals in the dialog.
   const [loadedFolders, setLoadedFolders] = useState<readonly string[]>([])
   const [folders, setFolders] = useState<readonly string[]>([])
@@ -181,6 +187,7 @@ export function ProjectSettings({ project, machine, onClose }: ProjectSettingsPr
         setTerminalShell(result.value.terminalShell)
         setSavedVendor(result.value.defaultVendor)
         setVendor(result.value.defaultVendor ?? 'none')
+        setVendorAccounts(result.value.vendorAccounts ?? {})
         setLoadedFolders(result.value.productWriteFolders ?? [])
         setFolders(result.value.productWriteFolders ?? [])
         setLoadedInbox(result.value.prInbox ?? true)
@@ -351,6 +358,8 @@ export function ProjectSettings({ project, machine, onClose }: ProjectSettingsPr
           </span>
         </div>
       ) : null}
+
+      {templates ? <ProjectAccountField project={project} vendorAccounts={vendorAccounts} readOnly={readOnly !== null} {...(machine === undefined ? {} : { machine })} /> : null}
 
       {templates ? (
         <section style={styles.field} aria-label="Product Session may also write here" data-testid="product-write-folders">

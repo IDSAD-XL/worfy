@@ -46,6 +46,7 @@
     "src/renderer/stories/story-toast.ts",
     "src/renderer/product/mind-map-layout.ts",
     "src/renderer/session/quote-comments.ts",
+    "src/renderer/session/row-window.ts",
     "src/renderer/integrations/cost.ts",
     "test/app-url.ts",
     "test/autopilot-invariants.ts",

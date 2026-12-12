@@ -28,7 +28,7 @@ const electron = vi.hoisted(() => {
 })
 
 /** What the start did with the archive. */
-const seen = vi.hoisted(() => ({ homes: [] as string[], deps: [] as AutoArchiveDeps[], starts: [] as number[], stops: 0 }))
+const seen = vi.hoisted(() => ({ homes: [] as unknown[], deps: [] as AutoArchiveDeps[], starts: [] as number[], stops: 0 }))
 
 vi.mock('../../src/main/layout/archive', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../../src/main/layout/archive')>()
@@ -49,7 +49,7 @@ vi.mock('../../src/main/layout/archive', async (importOriginal) => {
     ...actual,
     AutoArchiver: StartedArchiver,
     archiveRegistry: (options: Parameters<typeof actual.archiveRegistry>[0]) => {
-      seen.homes.push(options.home)
+      seen.homes.push(options.homes ?? options.home)
       return actual.archiveRegistry(options)
     },
   }
@@ -111,9 +111,9 @@ afterAll(() => {
 })
 
 describe('the automatic archive in src/main/index.ts', () => {
-  it('reads the registry under the Claude home of the app', async () => {
-    const { claudeHome } = await import('../../src/main/storage/paths')
-    expect(seen.homes).toEqual([claudeHome()])
+  it('reads the registry under every Claude Code folder of the Machine (worfy-polish ticket 234)', async () => {
+    const { claudeHomes } = await import('../../src/main/storage/vendor-homes')
+    expect(seen.homes).toEqual([claudeHomes])
   })
 
   it('starts one archiver, once, with the tick of WORFY_ARCHIVE_TICK_MS, and makes it the one «Archive finished sessions now» asks', async () => {

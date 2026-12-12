@@ -69,7 +69,17 @@ export interface ActionDeps {
    * the bridge in the Harness home (null in a development build), the app's Resources it is copied
    * from (worfy-harness-standalone ticket 04; unset: none) and the system the command is for.
    */
-  limits?: { settingsFile: string; bridge: string | null; source?: string | null; platform: NodeJS.Platform }
+  limits?: {
+    settingsFile: string
+    bridge: string | null
+    source?: string | null
+    platform: NodeJS.Platform
+    /**
+     * The settings.json of each Claude Code account other than the first whose folder exists, with the account's id
+     * (worfy-accounts ticket 07): its statusLine names the account, so the bridge writes that account's Limits file.
+     */
+    accounts?: readonly { settingsFile: string; account: string }[]
+  }
   /**
    * "Use <login>" (worfy-auth-check ticket 05): the Project of a row by its id, with the one login that may
    * push to its repositories now (useLoginCandidate; null with none or several), and `bin/profile-set`.
@@ -315,24 +325,26 @@ export class FirstRunActions {
   /**
    * Points statusLine of settings.json at the Limits bridge of this build, after a dialog that names
    * the file and the command before and after. Only the statusLine key changes, written as the move
-   * form writes it (writeStatusLine); a file changed after the dialog is refused.
+   * form writes it (writeStatusLine); a file changed after the dialog is refused. The settings.json of each Claude Code
+   * account other than the first (worfy-accounts ticket 07) gets the same bridge naming its account, in the same dialog.
    */
   private async limitsBridge(): Promise<Outcome> {
     const { limits } = this.deps
     if (limits === undefined) return failed('this build does not set up the status line')
-    const state = limitsBridgeState({ ...limits, exists: existsSync })
-    if (state.kind === 'bridged') {
+    const targets = [{ settingsFile: limits.settingsFile, account: null as string | null }, ...(limits.accounts ?? [])]
+    const states = targets.map((target) => ({ target, state: limitsBridgeState({ ...limits, settingsFile: target.settingsFile, account: target.account, exists: existsSync }) }))
+    const unavailable = states.find(({ state }) => state.kind === 'unavailable')
+    if (unavailable !== undefined && unavailable.state.kind === 'unavailable') return failed(unavailable.state.reason)
+    const offers = states.flatMap(({ target, state }) => (state.kind === 'offer' ? [{ settingsFile: target.settingsFile, current: state.current, command: state.command }] : []))
+    if (offers.length === 0) {
       // The copy is brought up to this build's on the way, as at the start of the app (refreshBridge).
       refreshBridge({ platform: limits.platform, settingsFile: limits.settingsFile, bridge: limits.bridge, source: limits.source ?? null })
       return done('The status line already runs the bridge in the Harness home')
     }
-    if (state.kind === 'unavailable') return failed(state.reason)
     const confirmed = await this.deps.confirm({
       message: 'Send the Limits of Claude Code in a terminal to worfy?',
       detail: [
-        `worfy changes statusLine.command in ${limits.settingsFile}:`,
-        `  now: ${state.current ?? '(none)'}`,
-        `  new: ${state.command}`,
+        ...offers.flatMap((offer, index) => [...(index === 0 ? [] : ['']), `worfy changes statusLine.command in ${offer.settingsFile}:`, `  now: ${offer.current ?? '(none)'}`, `  new: ${offer.command}`]),
         '',
         'The bridge copies the Limits to worfy and runs the command you had with the same input; its output is what the status line shows. Nothing else in settings.json changes.',
         ...(limits.source === undefined || limits.source === null || limits.bridge === null
@@ -345,7 +357,7 @@ export class FirstRunActions {
       // The bridge goes into the Harness home before the status line names it.
       const source = limits.source ?? null
       if (source !== null && limits.bridge !== null) placeBridge(source, dirname(limits.bridge))
-      writeStatusLine(limits.settingsFile, state.current, state.command)
+      for (const offer of offers) writeStatusLine(offer.settingsFile, offer.current, offer.command)
     } catch (error) {
       return failed(error instanceof Error ? error.message : String(error))
     }

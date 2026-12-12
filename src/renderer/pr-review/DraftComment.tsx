@@ -50,17 +50,17 @@ export function DraftComment({
       {onEdit !== null || onDelete !== null || (onMove ?? null) !== null ? (
         <div className="w-pr-review-comment__bar">
           {onEdit !== null ? (
-            <button type="button" className="w-changes__link" data-testid="pr-review-comment-edit" onClick={onEdit}>
+            <button type="button" className="w-link w-changes__link" data-testid="pr-review-comment-edit" onClick={onEdit}>
               Edit
             </button>
           ) : null}
           {onMove != null ? (
-            <button type="button" className="w-changes__link" data-testid="pr-review-comment-move" title="Put the comment on a changed line: click its «+», or pick lines and press c" onClick={onMove}>
+            <button type="button" className="w-link w-changes__link" data-testid="pr-review-comment-move" title="Put the comment on a changed line: click its «+», or pick lines and press c" onClick={onMove}>
               Move to line
             </button>
           ) : null}
           {onDelete !== null ? (
-            <button type="button" className="w-changes__link" data-testid="pr-review-comment-delete" onClick={onDelete}>
+            <button type="button" className="w-link w-changes__link" data-testid="pr-review-comment-delete" onClick={onDelete}>
               Delete
             </button>
           ) : null}

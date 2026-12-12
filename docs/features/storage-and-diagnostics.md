@@ -3,8 +3,8 @@
 Two Features. The **data folder** is where worfy keeps its own state on a Machine. **Diagnostics** are what worfy
 records and shows about itself when something goes wrong: the error window of a failed start, the record of a process
 that ended, the stack of an uncaught exception, the stacks of a hung app, the memory figure in the version popover, and
-the log of main-thread blocks with its count in Settings → Diagnostics. Terms
-are explained in [Concepts](concepts.md).
+the logs of main-thread blocks and of a window's long frames with their counts in Settings → Diagnostics, and the CPU
+profiles recorded from there. Terms are explained in [Concepts](concepts.md).
 
 ## Data folder
 
@@ -182,11 +182,13 @@ folder:
 | `autopilot` (folder) | `<run>.jsonl`, the journal of each run | `src/main/autopilot/journal.ts` |
 | `usage-index` (folder) | The transcript index of the Limits ledger and Work track: `files/<hash>.json`, one per transcript file of the Claude home, with where its read stopped and the cut-down records it gave (times, ids, token counts, no text); `set-aside/`, saved files that did not parse or were of another version. A transcript last written more than 35 days ago drops out, and what was set aside or a write left behind goes at a start once older than 3 days; deleting the folder only makes the next read slower | `src/main/usage/transcript-index/store.ts` |
 | `guard-log` (folder) | `<id>.jsonl`, one file per Session worfy started: the lines the Harness's guard hook appends on each refusal (`WORFY_GUARD_LOG`); an Autopilot run copies the refusals of its Session into its journal. worfy makes the folder and never cleans it: the files stay until the user deletes them | `src/main/agent/guard-log.ts` |
+| `session-states` (folder) | `<sessionId>.jsonl`, one file per Session of Claude Code or Codex that worfy runs: a line for each change of the Session's state, each wait for the person's answer (start and end, with the id of the tool call it is about), each `status` requesting or compacting, and each `result` (duration, tokens, the cost of that part of the turn and the running total). No text: no prompt, no tool argument or result, no answer of the model, no decision on a permission. A Session started under a temporary id moves its lines into the file of the id its Vendor gives it. It is read for an older turn of a Claude Code Session in the Sequence view ([Transcripts and usage](transcripts-and-usage.md)) and for the waits and errors of a Session on Work track ([Work track](work-track.md)), never sent to a window as it is; an older Codex turn does not read it. A file last written more than 35 days ago goes at a start; deleting the folder loses only these figures of past turns | `src/main/agent/session-states.ts` |
 | `assistant` (folder) | `usage.json`, the Assistant's usage ledger: its automatic wakes, the tokens and cost of each of its calls and checks of sources, and the cost of other Sessions' turns summed per hour; nothing older than 8 days; `items.json`, the attention core's items of the Machine itself, not of one Project (Limits, a Health check row), with the keys of the events already taken; an item with no event for 14 days is dropped; `wake.json`, what the decision to wake the Assistant has handed to it: each item with the number of its events, when each item not handed over yet began to wait, the items waiting for an urgent wake, the last wake, the day of the last morning summary and when it first ran; `memory.json`, the Assistant's memory: the duties as the user set them, their counters and pause, the rules drawn from dislikes, the open proposals, the Assistant's commitments and the user's answers — each new Session of the Assistant gets it in its first message; `journal.json`, the journal of the actions of the closed list: one line per action done, refused or escalated, with the item that caused it; nothing older than 14 days; `window.json`, the Assistant's section: the snoozed items, the likes and dislikes of the Assistant's messages, and the conversation, at most 200 messages and 1,000 ratings; `intro.json`, the introduction: what the user did with the one offer to turn the Assistant on, whether the message after an update was shown, and whether the introduction is owed or done; `session`, the empty folder the Sessions of the Assistant run in, outside every Project | `src/main/assistant/budget/ledger.ts`, `src/main/assistant/core/store.ts`, `src/main/assistant/wake/loop.ts`, `src/main/assistant/duties/memory.ts`, `src/main/assistant/actions/journal.ts`, `src/main/assistant/window/store.ts`, `src/main/assistant/intro/intro.ts`, `src/main/vendors/claude/assistant-session.ts` |
 | `assistant-check-marks.json` | For each kind of source check (Slack, Jira): when it last started, when it last succeeded and how many times in a row it failed; absent while no check is on | `src/main/assistant/schedule/app.ts` |
 | `assistant-sources` (folder) | The empty folder each check of a source through a claude.ai connector runs in, outside every Project | `src/main/vendors/claude/connector-check.ts` |
 | `link` (folder) | `machine.json`, `linked.json`, `settings.json`, `secrets.json` and `link.log` | `src/main/link/` ([Link](link.md)) |
 | `logs` (folder) | `process-gone.jsonl` and `hang-<time>-<pid>.txt` | See [Diagnostics](#diagnostics) |
+| `diagnostics` (folder) | `main-thread.log` and `renderer-frames.log` with their rotated files, and the `cpu-<time>-main.cpuprofile` and `cpu-<time>-renderer.cpuprofile` of each CPU profile recorded | See [Diagnostics](#diagnostics) |
 
 `secrets.json` has its own read and write, also atomic and with the same set-aside, because its error messages must not
 quote the file: it holds the private key and the outgoing tokens. Its mode is 0600, in a folder of mode 0700.
@@ -200,7 +202,7 @@ The subfolder of a Project:
 | `stories.json` | The Code stories made by the button, by PR or Epic; for a colleague's PR only the agent's text and links `path:line@commit`, never the PR's text, comments or title. The answers to questions about lines of any story shown, by what the story names (its file under the Tickets root, or `owner/name#N` and `epic:<name>` for one made by the button): the question, the agent's text, what it rests on, the lines asked about, links `path:line@commit` and a hash of the story's text it was asked about. Under the same name, the screens of a story read (a step by its Ticket and its number inside it) and the person's answers to its "Check yourself" (the question and their words, or "I don't know") | `src/main/stories/store.ts` |
 | `layout.json` | The Layout | `src/main/layout/store.ts` |
 | `bindings.json` | Manual Bindings | `src/main/layout/bindings.ts` |
-| `live-sessions.json` | The Sessions of the Project that have a turn running or messages in their queue, one record per Node (the Orchestrator's or a Session Node's): the Vendor and its session or thread id, the state, the queued texts with the paths of attached files and the names of attached images, whether the queue is held, the Autopilot Run that owns the Session, the time of the last event and the automatic continuations of the last hour; the file carries a `version`, and a build that does not know it reads nothing. main rewrites it atomically on each change; a Session idle with an empty queue, or closed, has no record. A Session that waits for the lift of its Project's pause keeps its record, marked `paused`; of an Orchestrator the user worked in meanwhile its queue stays so. The file is written only once a Session of the running app has a record, and a quit stops the writes before the Sessions close, so after a quit, an Update or a crash it still names the Sessions that were cut off. No Binding is kept there: Bindings are read again from the transcripts | `src/main/agent/live-sessions.ts`, format and reader `src/shared/agent/live-sessions.ts` |
+| `live-sessions.json` | The Sessions of the Project that have a turn running or messages in their queue, one record per Node (the Orchestrator's or a Session Node's): the Vendor and its session or thread id, the Vendor account and the fingerprint of its sign-in, the state, the queued texts with the paths of attached files and the names of attached images, whether the queue is held, the Autopilot Run that owns the Session, the time of the last event and the automatic continuations of the last hour; the file carries a `version`, and a build that does not know it reads nothing. main rewrites it atomically on each change; a Session idle with an empty queue, or closed, has no record. A Session that waits for the lift of its Project's pause keeps its record, marked `paused`; of an Orchestrator the user worked in meanwhile its queue stays so. The file is written only once a Session of the running app has a record, and a quit stops the writes before the Sessions close, so after a quit, an Update or a crash it still names the Sessions that were cut off. No Binding is kept there: Bindings are read again from the transcripts | `src/main/agent/live-sessions.ts`, format and reader `src/shared/agent/live-sessions.ts` |
 | `pause.json` | When the user paused the Project; the Project is paused while the file exists, whatever it holds, so it is never set aside | `src/main/projects/pause.ts` |
 | `session-settings.json` | Model, effort and permission mode by Session Node | `src/main/agent/session-settings.ts` |
 | `assistant-items.json` | The attention core's items of this Project for the Assistant, with the keys of the events already taken; an item with no event for 14 days is dropped | `src/main/assistant/core/store.ts` |
@@ -238,11 +240,13 @@ The subfolder of a Project:
 | An uncaught exception in main | The stack on stderr, then Electron's error box |
 | worfy stopped answering (macOS) | Thread stacks in files, from a script run by hand |
 | How much memory worfy uses | A figure in the popover of the version chip in the footer |
-| The main process was busy for more than 200 ms | One line in a log file in the data folder; a count by day in Settings → Diagnostics |
+| The main process was busy for more than 200 ms | One line in a log file in the data folder; a count by day and the newest lines in Settings → Diagnostics |
+| A window took 100 ms or more for one frame | One line in a second log file in the same folder; a count by day and the newest lines in Settings → Diagnostics |
+| A freeze needs its cause | Two CPU profiles, of main and of the window, recorded from Settings → Diagnostics |
 
 worfy has no general log file. Console output goes to the stdout and stderr of the process. Two Features keep files of
 their own: the [Autopilot](autopilot.md) journal, and the `[link]` lines of [Link](link.md), which rotate at 1 MiB and
-take 4 MiB at most. The log of main-thread blocks rotates the same way.
+take 4 MiB at most. The log of main-thread blocks and the log of long frames rotate the same way.
 
 #### A failed start
 
@@ -359,10 +363,36 @@ the task's label. A block that no labelled task held is `unknown`. When the file
 `main-thread.log.1`, the older files move up to `.3`, and the oldest goes: 4 MiB at most. Nothing is written while there
 are no blocks, and nothing is ever sent anywhere.
 
-**Settings → Diagnostics** (group App) reads the log each time it opens. It shows the days of the last 14 that had
-blocks, the newest first. Each day shows its number of blocks and its three most frequent labels, for example
-`claudeHome.subagents × 3`. With no blocks it says "No blocks over 200 ms". "Open log folder" opens the folder of the log
-in Finder, and makes it first when nothing was written yet.
+The parse and check of the answer of the Harness script `epic-status`, which runs after each batch of changes the file
+watcher sees, is labelled `epic-status.parse`. On a generated Project of 100 Epics and 2,000 Tickets (1.1 MB of JSON)
+it takes about 2 ms, and 7 ms the first time.
+
+#### Long frames of a window
+
+Each frame of a window that takes 100 ms or more becomes one line of `diagnostics/renderer-frames.log`, in the same
+format, rotation and size limit as `main-thread.log`. The window watches its frames with the browser's
+`PerformanceObserver`: `long-animation-frame` entries, or `longtask` entries where those are not supported. The label
+is the script that took most of the frame, as the browser attributes it: what called it and the name of its function,
+for example `TimerHandler:setInterval>tick` or `BUTTON#send.onclick>onSend`. A frame with no script long enough to be
+attributed is `render` (style, layout and paint); a long task has no attribution and is `unknown`. A label never holds a
+URL or a path. The window sends its frames to main one second after the first long one, in one call; while no frame is
+long, no timer runs.
+
+#### Settings → Diagnostics
+
+**Settings → Diagnostics** (group App) reads both logs each time it opens. It shows the days of the last 14 that had
+blocks or long frames, the newest first. Each day shows its number of blocks and of long frames, with the three most
+frequent labels of each, for example `Main: claudeHome.subagents × 3 · Window: render × 2`. Below the days it lists
+the 10 newest lines of both logs: the time, `Main` or `Window`, the label and the length. That is enough to tell, right
+after a freeze, whether main or the window held it. Only labels and lengths are shown, never a path, a file name or the
+text of a Project. With nothing in either log it says "No blocks over 200 ms and no frames of 100 ms or more". "Open log
+folder" opens the folder of the logs in Finder, and makes it first when nothing was written yet.
+
+"Record CPU profile" records what main and this window run for 30 seconds. It writes two files into the same folder,
+`cpu-<time>-main.cpuprofile` and `cpu-<time>-renderer.cpuprofile`, which Chrome DevTools opens (Performance panel, Load
+profile). While it records, the button reads "Stop and save" and stops the recording early. When it is done, the
+section says how many profiles it saved. A recording that fails says why, for example when another debugger is already
+attached to the window. The files are never deleted by worfy.
 
 #### Windows
 
@@ -373,7 +403,9 @@ diagnostics on this page has no branch by system, and their files go to the data
 
 The memory figure is always that of the screen's own Machine: its channels are `local`, and a Linked machine never
 reaches them. Each Machine writes its own `process-gone.jsonl` and `link.log`, and no IPC channel reads them. The
-`diagnostics` channels are `local` too: Settings → Diagnostics shows the blocks of the screen's own Machine.
+`diagnostics` channels are `local` too: Settings → Diagnostics shows the blocks and long frames of the screen's own
+Machine, a window showing a Linked machine writes its long frames to its own Machine's log, and a Linked machine can
+neither write a line nor record a profile.
 
 ### How it works
 
@@ -409,6 +441,14 @@ reaches them. Each Machine writes its own `process-gone.jsonl` and `link.log`, a
 - **Its own cost.** On an idle event loop the p99 delay is the same with the watchdog and without it. The hook does add
   to each `await`, since every promise continuation is timed too: 0.22–0.25 µs instead of 0.015 µs, measured on a Mac
   under load, and up to 0.75 µs on a busier one.
+- **The window keeps no path out of a label by trust.** The invoker of a whole script, as the browser reports it, is the
+  script's URL, which in a packaged app is a path under the user's home folder. Such a script is named by its kind
+  (`classic-script`, `module-script`), and any word with a slash in it is dropped from a label. Main checks each line the
+  window sends (a length of 100 ms or more, a label of at most 200 characters) and writes it to a file main chooses.
+- **A CPU profile speaks the DevTools protocol on both sides.** Main profiles itself through a `node:inspector`
+  Session; the window is profiled through its `webContents.debugger`. Every target opened is closed in `finally`: on
+  success, on an error, and when a second click stops the recording early (the second call stops the first and answers
+  its result). So no inspector Session stays connected and no debugger stays attached to the window.
 
 ### Implementation
 
@@ -426,7 +466,10 @@ reaches them. Each Machine writes its own `process-gone.jsonl` and `link.log`, a
 | `scripts/hang-sample.mjs` | The stacks: `node scripts/hang-sample.mjs <pid> [seconds]`. |
 | `src/main/perf/watchdog.ts` | The labels (`runLabelled`, `labelled`), the watchdog, the log with its rotation, and the count by day. |
 | `src/main/ipc/index.ts` | Runs each IPC call labelled with its channel. |
-| `src/shared/ipc/diagnostics.ts`, `src/main/ipc/diagnostics.ts` | The channels `diagnostics.blocks` and `diagnostics.openFolder`. |
+| `src/shared/ipc/diagnostics.ts`, `src/main/ipc/diagnostics.ts` | The channels `diagnostics.blocks`, `diagnostics.openFolder`, `diagnostics.rendererLog` and `diagnostics.cpuProfile`. |
+| `src/renderer/perf/long-frames.ts` | The window's observer of long frames, their labels and the send to main; installed once in `src/renderer/main.tsx`. |
+| `src/main/perf/cpu-profile.ts` | The CPU profile of main and the window, and the closing of both targets. |
+| `src/main/workflow/reader.ts` | Labels the parse of `epic-status` as `epic-status.parse`. |
 | `src/renderer/settings/DiagnosticsSection.tsx` | Settings → Diagnostics. |
 
 The kinds in the memory split come from Electron's process types: `Browser` is Main, `Tab` is Windows, `GPU` is GPU, and
@@ -452,6 +495,16 @@ the test. Each step that asks the app gets at most 3 seconds. The pure parts are
   200 ms against 201 ms on both paths; the label of an IPC call, of a timer, and of a block in an `fs.stat` callback
   after an `await`; `unknown`; a delay with no CPU behind it or over 10 s; the rotation at exactly 1 MiB; the rotated
   files read back; and that the log is the only file written.
-- `test/unit/diagnostics-section.test.tsx`: the days with their labels, the empty log and "Open log folder".
+- `test/unit/diagnostics-section.test.tsx`: the days of both logs with their labels, the newest lines, the empty logs,
+  "Open log folder", and "Record CPU profile" with its stop and its failure.
+- `test/unit/renderer-long-frames.test.tsx`: a 150 ms frame is sent and an 80 ms one is not, 100 ms against 99.4 ms, the
+  `longtask` fallback, and labels without a URL or a path.
+- `test/contract/diagnostics-ipc.test.ts`: the long frames' log, the count and newest lines of both logs, and the CPU
+  profile over a fake debugger and the real `node:inspector` Session, closed on success, on an error and on a second
+  call.
+- `test/contract/epic-status-parse.test.ts`: the parse is labelled `epic-status.parse` for one ref and for several, and
+  its time on 100 Epics and 2,000 Tickets is printed.
+- `test/contract/link-access.test.ts`: a Linked machine with full access cannot write a long frame, read the logs or
+  record a profile.
 - `test/contract/memory.test.ts`, `test/contract/memory-app.test.ts`: the sampler, the channels and the setting.
 - `test/e2e/memory.spec.ts`: the figure and the switch in Settings, in real windows.

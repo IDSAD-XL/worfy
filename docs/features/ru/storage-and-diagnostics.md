@@ -1,11 +1,12 @@
 # Storage и диагностика
 
-> Перевод [английской версии](../storage-and-diagnostics.md), commit `5d1efe69`.
+> Перевод [английской версии](../storage-and-diagnostics.md), commit `same-pr`.
 
 Два Feature. **Папка данных** — место, где worfy хранит своё состояние на Machine. **Диагностика** — то, что worfy
 записывает и показывает о себе, когда что-то идёт не так: окно ошибки неудачного старта, запись о завершившемся процессе,
-stack необработанного исключения, stack-и зависшего приложения, цифра памяти в popover-е версии и log блоков main thread
-с числом по дням в Settings → Diagnostics. Термины объяснены в [Concepts](concepts.md).
+stack необработанного исключения, stack-и зависшего приложения, цифра памяти в popover-е версии, log-и блоков main thread
+и долгих кадров окна с числом по дням в Settings → Diagnostics и CPU profile-и, записанные оттуда. Термины объяснены в
+[Concepts](concepts.md).
 
 ## Папка данных
 
@@ -46,11 +47,13 @@ already runs over» и папку. Работающий worfy восстанав
 приложение всё равно запускается. Когда Getting started решает, новый ли пользователь, отложенный так список Project-ов
 считается признаком существующего пользователя.
 
-Три файла так не откладываются. Положение окна или отметка First run, которые не читаются, считаются отсутствующими, и
-следующая запись их заменяет. Файл с Limits из status line worfy не вправе перемещать: он его только читает.
+Четыре файла так не откладываются. Положение окна или отметка First run, которые не читаются, считаются отсутствующими, и
+следующая запись их заменяет. Файл с Limits из status line worfy не вправе перемещать: он его только читает. У паузы
+Project-а (`pause.json`) worfy читает только то, что файл есть.
 
 Чтение, которое не удалось по другой причине, например из-за нехватки прав, бросает ошибку и не считается пустым
-состоянием.
+состоянием. Пауза Project-а ошибку не бросает: `pause.json`, на который нельзя посмотреть, считается паузой, с
+предупреждением в консоли.
 
 Файл секретов link (`link/secrets.json`) откладывается так же, и его предупреждение называет только файл. Его token-ы уходят
 вместе с ним, поэтому Health check показывает ещё и строку «Linked machine» с именем отложенного файла и шагом — связать
@@ -175,9 +178,15 @@ Windows дерево удаляется собственным обходом wo
 | `terminal-ai` (папка) | Пустая папка, где идут запросы Terminal AI, обновление Limits, черновик Project profile, запрос Code story и вопрос о её строках, чтобы ни один из них не стал Session-ом Project-а | `src/main/terminal-ai/options.ts` |
 | `attachments` (папка) | `images/<sha256>.<ext>`, копии отправленных изображений, и `<id>/<name>`, копии файлов, приложенных вне любого Project-а | `src/main/agent/attachments.ts` |
 | `autopilot` (папка) | `<run>.jsonl`, journal каждого запуска | `src/main/autopilot/journal.ts` |
-| `assistant` (папка) | `usage.json`, учёт расхода Assistant-а: его автоматические пробуждения, token-ы и стоимость каждого его вызова и проверки источника, стоимость ходов других Session-ов суммой по часам; старше 8 суток ничего нет | `src/main/assistant/budget/ledger.ts` |
+| `usage-index` (папка) | Индекс транскриптов для Limits ledger и Work track: `files/<hash>.json`, по одному на файл транскрипта в Claude home, с местом, где остановилось его чтение, и урезанными записями, которые оно дало (время, id, число token-ов, без текста); `set-aside/` — сохранённые файлы, которые не разобрались или были другой версии. Транскрипт, последний раз записанный больше 35 дней назад, выпадает, а отложенное или оставленное записью удаляется на старте, когда оно старше 3 дней; удаление папки только замедляет следующее чтение | `src/main/usage/transcript-index/store.ts` |
+| `guard-log` (папка) | `<id>.jsonl`, по файлу на Session, которую запустил worfy: строки, которые guard hook Harness-а дописывает при каждом отказе (`WORFY_GUARD_LOG`); run Autopilot копирует отказы своей Session в свой journal. worfy создаёт папку и никогда её не чистит: файлы остаются, пока их не удалит пользователь | `src/main/agent/guard-log.ts` |
+| `session-states` (папка) | `<sessionId>.jsonl`, по файлу на Session Claude Code или Codex, которую ведёт worfy: строка на каждую смену состояния Session, каждое ожидание ответа человека (начало и конец, с id вызова tool, к которому оно относится), каждый `status` requesting или compacting и каждый `result` (длительность, token-ы, стоимость этой части хода и нарастающий итог). Никакого текста: ни prompt-а, ни аргумента или результата tool, ни ответа модели, ни решения о разрешении. Session, запущенная под временным id, переносит свои строки в файл id, который даёт ей её Vendor. Его читают для прежнего хода Session Claude Code в виде Sequence ([Transcripts and usage](transcripts-and-usage.md)) и для ожиданий и ошибок Session на Work track ([Work track](work-track.md)), а в окно как есть он никогда не отправляется; прежний ход Codex его не читает. Файл, последний раз записанный больше 35 дней назад, удаляется на старте; удаление папки теряет только эти цифры прошлых ходов | `src/main/agent/session-states.ts` |
+| `assistant` (папка) | `usage.json`, учёт расхода Assistant-а: его автоматические пробуждения, token-ы и стоимость каждого его вызова и проверки источника, стоимость ходов других Session-ов суммой по часам; старше 8 суток ничего нет; `items.json`, пункты ядра внимания самой Machine, а не одного Project-а (Limits, строка Health check), с ключами уже принятых событий; пункт без события 14 суток удаляется; `wake.json`, что решение будить Assistant-а ему передало: каждый пункт с числом его событий, когда начал ждать каждый ещё не переданный пункт, пункты, которые ждут срочного пробуждения, последнее пробуждение, день последней утренней сводки и когда она впервые прошла; `memory.json`, память Assistant-а: Duty, как их настроил пользователь, их счётчики и пауза, правила из dislike-ов, открытые Proposal-ы, обязательства Assistant-а и ответы пользователя — каждая новая Session Assistant-а получает её в первом сообщении; `journal.json`, журнал действий закрытого списка: строка на каждое действие, сделанное, отклонённое или переданное выше, с пунктом, который его вызвал; старше 14 суток ничего нет; `window.json`, раздел Assistant-а: отложенные пункты, like и dislike сообщений Assistant-а и разговор, не больше 200 сообщений и 1 000 оценок; `intro.json`, знакомство: что пользователь сделал с единственным предложением включить Assistant-а, было ли показано сообщение после обновления и должно ли знакомство ещё быть или уже прошло; `session`, пустая папка вне любого Project-а, в которой идут Session-ы Assistant-а | `src/main/assistant/budget/ledger.ts`, `src/main/assistant/core/store.ts`, `src/main/assistant/wake/loop.ts`, `src/main/assistant/duties/memory.ts`, `src/main/assistant/actions/journal.ts`, `src/main/assistant/window/store.ts`, `src/main/assistant/intro/intro.ts`, `src/main/vendors/claude/assistant-session.ts` |
+| `assistant-check-marks.json` | Для каждого вида проверки источника (Slack, Jira): когда она последний раз началась, когда последний раз удалась и сколько раз подряд не удалась; файла нет, пока ни одна проверка не включена | `src/main/assistant/schedule/app.ts` |
+| `assistant-sources` (папка) | Пустая папка вне любого Project-а, в которой идёт каждая проверка источника через connector claude.ai | `src/main/vendors/claude/connector-check.ts` |
 | `link` (папка) | `machine.json`, `linked.json`, `settings.json`, `secrets.json` и `link.log` | `src/main/link/` ([Link](link.md)) |
 | `logs` (папка) | `process-gone.jsonl` и `hang-<time>-<pid>.txt` | См. [Диагностика](#диагностика) |
+| `diagnostics` (папка) | `main-thread.log` и `renderer-frames.log` с их ротированными файлами, и `cpu-<time>-main.cpuprofile` и `cpu-<time>-renderer.cpuprofile` каждого записанного CPU profile-я | См. [Диагностика](#диагностика) |
 
 У `secrets.json` своё чтение и своя запись, тоже атомарная и с тем же откладыванием, потому что его сообщения об ошибках не
 должны цитировать файл: в нём закрытый ключ и исходящие токены. Его режим — 0600, в папке с режимом 0700.
@@ -191,8 +200,10 @@ Windows дерево удаляется собственным обходом wo
 | `stories.json` | Code story, сделанные кнопкой, по PR или Epic-у; для PR коллеги — только текст агента и ссылки `path:line@commit`, но никогда текст PR, его комментарии или заголовок. Ответы на вопросы о строках любой показанной story, по тому, что story называет (её файл под Tickets root, или `owner/name#N` и `epic:<name>` для сделанной кнопкой): вопрос, текст агента, на что он опирается, строки, о которых спросили, ссылки `path:line@commit` и hash текста story, о котором спросили. Под тем же именем — прочитанные экраны story (шаг по его Ticket-у и номеру внутри него) и ответы человека на её «Check yourself» (вопрос и его слова или «I don't know») | `src/main/stories/store.ts` |
 | `layout.json` | Layout | `src/main/layout/store.ts` |
 | `bindings.json` | Ручные Binding-и | `src/main/layout/bindings.ts` |
-| `live-sessions.json` | Session-ы Project-а, у которых идёт ход или есть сообщения в очереди, по записи на Node (Orchestrator-а или Session Node): Vendor и id его session или thread, состояние, тексты в очереди с путями приложенных файлов и именами приложенных изображений, придержана ли очередь, Run Autopilot, которому принадлежит Session, время последнего события и автоматические продолжения за последний час; в файле есть `version`, и сборка, которая её не знает, не читает ничего. main атомарно переписывает его при каждом изменении; у Session без хода и с пустой очередью или закрытой записи нет. Файл пишется только после того, как у Session работающего приложения появилась запись, а выход останавливает запись до закрытия Session-ов, поэтому после выхода, Update или сбоя он всё ещё называет прерванные Session-ы. Binding-и там не хранятся: Binding-и заново читаются из транскриптов | `src/main/agent/live-sessions.ts`, формат и чтение `src/shared/agent/live-sessions.ts` |
+| `live-sessions.json` | Session-ы Project-а, у которых идёт ход или есть сообщения в очереди, по записи на Node (Orchestrator-а или Session Node): Vendor и id его session или thread, аккаунт Vendor-а и fingerprint его входа, состояние, тексты в очереди с путями приложенных файлов и именами приложенных изображений, придержана ли очередь, Run Autopilot, которому принадлежит Session, время последнего события и автоматические продолжения за последний час; в файле есть `version`, и сборка, которая её не знает, не читает ничего. main атомарно переписывает его при каждом изменении; у Session без хода и с пустой очередью или закрытой записи нет. Session, которая ждёт снятия паузы своего Project-а, сохраняет свою запись с пометкой `paused`; у Orchestrator-а, в котором пользователь тем временем работал, так остаётся его очередь. Файл пишется только после того, как у Session работающего приложения появилась запись, а выход останавливает запись до закрытия Session-ов, поэтому после выхода, Update или сбоя он всё ещё называет прерванные Session-ы. Binding-и там не хранятся: Binding-и заново читаются из транскриптов | `src/main/agent/live-sessions.ts`, формат и чтение `src/shared/agent/live-sessions.ts` |
+| `pause.json` | Когда пользователь поставил Project на паузу; Project на паузе, пока файл существует, что бы в нём ни было, поэтому он никогда не откладывается | `src/main/projects/pause.ts` |
 | `session-settings.json` | Модель, effort и permission mode по Session Node | `src/main/agent/session-settings.ts` |
+| `assistant-items.json` | Пункты ядра внимания этого Project-а для Assistant-а, с ключами уже принятых событий; пункт без события 14 суток удаляется | `src/main/assistant/core/store.ts` |
 | `hidden-subagents.json` | Записи Subagent, которые пользователь скрыл, по Session | `src/main/claude-home/hidden-subagents.ts` |
 | `browser-profiles.json` | Browser profile-ы; их входы лежат в `persist:`-partition | `src/main/browser/profiles.ts` |
 | `cards` (папка) | `<id>/`, файлы каждой Card | `src/main/cards/store.ts` |
@@ -227,11 +238,13 @@ Windows дерево удаляется собственным обходом wo
 | Необработанное исключение в main | Stack в stderr, затем окно ошибки Electron |
 | worfy перестал отвечать (macOS) | Stack-и потоков в файлах, из скрипта, запущенного вручную |
 | Сколько памяти использует worfy | Цифра в popover-е chip-а версии в footer-е |
-| Main process был занят дольше 200 ms | Одна строка в log-файле в папке данных; число по дням в Settings → Diagnostics |
+| Main process был занят дольше 200 ms | Одна строка в log-файле в папке данных; число по дням и самые новые строки в Settings → Diagnostics |
+| Окно потратило на один кадр 100 ms и больше | Одна строка во втором log-файле в той же папке; число по дням и самые новые строки в Settings → Diagnostics |
+| У фриза нужно найти причину | Два CPU profile-я, main и окна, записанные из Settings → Diagnostics |
 
 Общего log-файла у worfy нет. Вывод консоли идёт в stdout и stderr процесса. Свои файлы ведут два Feature: journal
 [Autopilot](autopilot.md) и строки `[link]` из [Link](link.md), которые ротируются на 1 MiB и занимают не больше 4 MiB. Log
-блоков main thread ротируется так же.
+блоков main thread и log долгих кадров ротируются так же.
 
 #### Неудачный старт
 
@@ -344,10 +357,35 @@ Main 180 MB · Windows 200 MB · GPU 20 MB · Other 12 MB
 файлы сдвигаются до `.3`, самый старый удаляется: не больше 4 MiB. Пока блоков нет, ничего не пишется, и ничего никуда не
 отправляется.
 
-**Settings → Diagnostics** (группа App) читает log при каждом открытии. Он показывает дни из последних 14, в которых были
-блоки, новые сверху. У каждого дня — число блоков и три самые частые метки, например `claudeHome.subagents × 3`. Без блоков
-он пишет «No blocks over 200 ms». «Open log folder» открывает папку log-а в Finder и сначала создаёт её, если ещё ничего не
+Разбор и проверка ответа скрипта Harness-а `epic-status`, который идёт после каждой пачки изменений, замеченных
+наблюдателем файлов, помечены `epic-status.parse`. На сгенерированном Project-е из 100 Epic-ов и 2 000 Ticket-ов (1,1 MB
+JSON) он занимает около 2 ms, в первый раз — 7 ms.
+
+#### Долгие кадры окна
+
+Каждый кадр окна длиной 100 ms и больше — одна строка `diagnostics/renderer-frames.log`, в том же формате, с той же
+ротацией и тем же пределом размера, что `main-thread.log`. Окно следит за своими кадрами через `PerformanceObserver`
+браузера: записи `long-animation-frame`, а где их нет — `longtask`. Метка — скрипт, который занял большую часть кадра, как
+его называет браузер: что его вызвало и имя его функции, например `TimerHandler:setInterval>tick` или
+`BUTTON#send.onclick>onSend`. Кадр без скрипта, достаточно долгого для атрибуции, — `render` (стили, layout и отрисовка);
+у long task атрибуции нет, он `unknown`. URL и путей в метке не бывает. Окно отправляет кадры в main одним вызовом через
+секунду после первого долгого; пока долгих кадров нет, таймер не идёт.
+
+#### Settings → Diagnostics
+
+**Settings → Diagnostics** (группа App) читает оба log-а при каждом открытии. Он показывает дни из последних 14, в которых
+были блоки или долгие кадры, новые сверху. У каждого дня — число блоков и долгих кадров и по три самые частые метки
+каждого, например `Main: claudeHome.subagents × 3 · Window: render × 2`. Под днями — 10 самых новых строк обоих log-ов:
+время, `Main` или `Window`, метка и длина. По ним сразу после фриза видно, держал ли его main или окно. Показаны только
+метки и длины — ни путей, ни имён файлов, ни текста Project-а. Когда оба log-а пусты, он пишет «No blocks over 200 ms and
+no frames of 100 ms or more». «Open log folder» открывает папку log-ов в Finder и сначала создаёт её, если ещё ничего не
 записано.
+
+«Record CPU profile» записывает 30 секунд того, что выполняют main и это окно. В ту же папку ложатся два файла,
+`cpu-<time>-main.cpuprofile` и `cpu-<time>-renderer.cpuprofile`; их открывает Chrome DevTools (панель Performance, Load
+profile). Пока идёт запись, кнопка называется «Stop and save» и останавливает запись раньше. В конце секция пишет, сколько
+profile-ей сохранено. Неудачная запись говорит причину, например когда к окну уже подключён другой debugger. worfy эти
+файлы не удаляет.
 
 #### Windows
 
@@ -358,7 +396,8 @@ Main 180 MB · Windows 200 MB · GPU 20 MB · Other 12 MB
 
 Цифра памяти всегда относится к Machine самого экрана: её каналы — `local`, и Linked machine до них не дотягивается. Каждая Machine
 пишет свои `process-gone.jsonl` и `link.log`, и никакой канал IPC их не читает. Каналы `diagnostics` тоже `local`: Settings →
-Diagnostics показывает блоки Machine самого экрана.
+Diagnostics показывает блоки и долгие кадры Machine самого экрана, окно, которое показывает Linked machine, пишет свои
+долгие кадры в log своей Machine, а Linked machine не может ни записать строку, ни снять profile.
 
 ### How it works
 
@@ -391,6 +430,14 @@ Diagnostics показывает блоки Machine самого экрана.
 - **Своя цена.** На пустом цикле событий p99 задержки одинаков с watchdog-ом и без него. Hook добавляет к каждому `await`, потому
   что меряется и каждое продолжение promise-а: 0,22–0,25 µs вместо 0,015 µs на Mac под нагрузкой и до 0,75 µs на более
   загруженном.
+- **Окно не пропускает путь в метку.** Вызвавший целый скрипт, как его называет браузер, — URL скрипта, а в собранном
+  приложении это путь внутри домашней папки пользователя. Такой скрипт называется своим видом (`classic-script`,
+  `module-script`), а любое слово со слешем из метки выбрасывается. Main проверяет каждую строку, которую шлёт окно (длина
+  от 100 ms, метка не длиннее 200 символов), и пишет её в файл, который выбирает сам.
+- **CPU profile с обеих сторон идёт по протоколу DevTools.** Main записывает себя через Session `node:inspector`, окно —
+  через свой `webContents.debugger`. Каждая открытая цель закрывается в `finally`: при успехе, при ошибке и когда второй
+  клик останавливает запись раньше (второй вызов останавливает первый и отвечает его результатом). Поэтому ни Session
+  inspector-а не остаётся подключённой, ни debugger не остаётся подключённым к окну.
 
 ### Implementation
 
@@ -408,7 +455,10 @@ Diagnostics показывает блоки Machine самого экрана.
 | `scripts/hang-sample.mjs` | Stack-и: `node scripts/hang-sample.mjs <pid> [seconds]`. |
 | `src/main/perf/watchdog.ts` | Метки (`runLabelled`, `labelled`), watchdog, log с ротацией и счёт по дням. |
 | `src/main/ipc/index.ts` | Запускает каждый вызов IPC с меткой его канала. |
-| `src/shared/ipc/diagnostics.ts`, `src/main/ipc/diagnostics.ts` | Каналы `diagnostics.blocks` и `diagnostics.openFolder`. |
+| `src/shared/ipc/diagnostics.ts`, `src/main/ipc/diagnostics.ts` | Каналы `diagnostics.blocks`, `diagnostics.openFolder`, `diagnostics.rendererLog` и `diagnostics.cpuProfile`. |
+| `src/renderer/perf/long-frames.ts` | Наблюдатель долгих кадров окна, их метки и отправка в main; ставится один раз в `src/renderer/main.tsx`. |
+| `src/main/perf/cpu-profile.ts` | CPU profile main и окна и закрытие обеих целей. |
+| `src/main/workflow/reader.ts` | Помечает разбор `epic-status` как `epic-status.parse`. |
 | `src/renderer/settings/DiagnosticsSection.tsx` | Settings → Diagnostics. |
 
 Виды в разбивке памяти идут от типов процессов Electron: `Browser` — это Main, `Tab` — Windows, `GPU` — GPU, а любой другой тип — Other.
@@ -430,6 +480,15 @@ Diagnostics показывает блоки Machine самого экрана.
 - `test/unit/main-watchdog.test.ts`: на test-часах блок 250 ms пишется с меткой, а 150 ms — нет; 200 ms против 201 ms на обоих
   путях; метка вызова IPC, таймера и блока в callback-е `fs.stat` после `await`; `unknown`; задержка без CPU или длиннее 10 s;
   ротация ровно на 1 MiB; чтение ротированных файлов; и что log — единственный записанный файл.
-- `test/unit/diagnostics-section.test.tsx`: дни с метками, пустой log и «Open log folder».
+- `test/unit/diagnostics-section.test.tsx`: дни обоих log-ов с метками, самые новые строки, пустые log-и, «Open log
+  folder» и «Record CPU profile» с остановкой и отказом.
+- `test/unit/renderer-long-frames.test.tsx`: кадр 150 ms отправляется, а 80 ms — нет, 100 ms против 99,4 ms, запасной
+  `longtask` и метки без URL и путей.
+- `test/contract/diagnostics-ipc.test.ts`: log долгих кадров, число и самые новые строки обоих log-ов и CPU profile через
+  поддельный debugger и настоящую Session `node:inspector`, закрытые при успехе, ошибке и втором вызове.
+- `test/contract/epic-status-parse.test.ts`: разбор помечен `epic-status.parse` для одного ref-а и для нескольких, его
+  время на 100 Epic-ах и 2 000 Ticket-ах печатается.
+- `test/contract/link-access.test.ts`: Linked machine с полным доступом не может записать долгий кадр, прочитать log-и или
+  снять profile.
 - `test/contract/memory.test.ts`, `test/contract/memory-app.test.ts`: sampler, каналы и настройка.
 - `test/e2e/memory.spec.ts`: цифра и переключатель в Settings, в настоящих окнах.

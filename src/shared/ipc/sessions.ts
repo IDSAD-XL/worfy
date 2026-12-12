@@ -52,6 +52,13 @@ export const worfySessionNodeDataSchema = z.object({
    */
   kind: z.string().min(1).optional(),
   sessionId: z.string().min(1).optional(),
+  /**
+   * The Vendor account the Session runs under, and the fingerprint of its sign-in when known (sessionAccountFields,
+   * worfy-accounts ticket 06, ADR-0125). Absent on a Node saved before the ticket: the first account of its Vendor.
+   */
+  account: z.string().min(1).max(64).optional(),
+  /** null: the account's fingerprint was known and is not now. */
+  signInFingerprint: z.string().min(1).nullable().optional(),
 })
 export type WorfySessionNodeData = z.output<typeof worfySessionNodeDataSchema>
 
@@ -69,7 +76,7 @@ export const LIVE_SESSION_WIDTH = 340
 export const LIVE_SESSION_HEIGHT = 220
 
 /** Why Resume is refused; RESUME_LABELS says it to the user. */
-export const resumeRefusalSchema = z.enum(['open', 'running', 'desktop', 'unknown', 'folder-missing'])
+export const resumeRefusalSchema = z.enum(['open', 'running', 'desktop', 'unknown', 'account', 'folder-missing'])
 export type ResumeRefusal = z.output<typeof resumeRefusalSchema>
 
 export const RESUME_LABELS: Readonly<Record<ResumeRefusal, string>> = {
@@ -77,6 +84,8 @@ export const RESUME_LABELS: Readonly<Record<ResumeRefusal, string>> = {
   running: 'Still running in terminal',
   desktop: 'Still running in Claude desktop',
   unknown: 'No transcript of this Session',
+  // worfy-accounts ticket 06 (ADR-0125): the Session was started under another Vendor account than its Project uses now.
+  account: 'Started under another account',
   'folder-missing': 'Folder no longer exists',
 }
 
@@ -177,6 +186,8 @@ export const FORK_REFUSALS = {
   vendor: 'Only a Session of Claude Code can be forked',
   product: 'A Product Session cannot be forked',
   notWorfy: 'Only a Session of worfy can be forked',
+  // worfy-accounts ticket 06: the source was started under another Vendor account than its Project uses now.
+  account: 'A Session of another account cannot be forked',
   stopped: 'The copy of the transcript stopped before it was whole',
 } as const
 

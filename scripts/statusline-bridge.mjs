@@ -26,6 +26,11 @@
 // Without an argument it prints nothing. It writes nothing but that one file per folder, only into
 // a folder that exists (worfy has run), needs nothing but Node (no jq), and never fails the status
 // line: any error of the Limits part is ignored.
+//
+// `--worfy-account <id>` right after the script names the Vendor account whose folder the status line is in
+// (worfy-accounts ticket 07): the file is then statusline-limits-<id>.json, so the Limits of two accounts never mix. The
+// id is the account's in worfy's list (letters, digits and hyphens), never an e-mail or a token; another shape writes
+// nothing, and the first account of a Vendor (`<vendor>-first`) keeps statusline-limits.json.
 import { Buffer } from 'node:buffer'
 import { spawn } from 'node:child_process'
 import { existsSync, readFileSync, realpathSync, renameSync, statSync, unlinkSync, writeFileSync } from 'node:fs'
@@ -102,7 +107,7 @@ export const WRITE_EVERY_MS = 5_000
  * shows them at most one turn late. Redo when worfy needs them to the second (a small process that
  * outlives the status line command, or worfy reading the transcript instead).
  */
-export function writeLimits(folders, limits, now = Date.now()) {
+export function writeLimits(folders, limits, now = Date.now(), file = LIMITS_FILE) {
   let written = 0
   for (const folder of folders) {
     try {
@@ -110,7 +115,7 @@ export function writeLimits(folders, limits, now = Date.now()) {
     } catch {
       continue
     }
-    const target = join(folder, LIMITS_FILE)
+    const target = join(folder, file)
     try {
       const current = statSync(target)
       if (current.isFile() && (readFileSync(target, 'utf8') === `${limits}\n` || now - current.mtimeMs < WRITE_EVERY_MS)) {
@@ -120,7 +125,7 @@ export function writeLimits(folders, limits, now = Date.now()) {
     } catch {
       // No file yet: write it.
     }
-    const tmp = join(folder, `.${LIMITS_FILE}.${process.pid}`)
+    const tmp = join(folder, `.${file}.${process.pid}`)
     try {
       writeFileSync(tmp, `${limits}\n`)
       renameSync(tmp, target)
@@ -200,6 +205,33 @@ export function runCommand(command, input, timeoutMs = COMMAND_TIMEOUT_MS) {
  */
 export const LIMITS_ONLY = '--worfy-limits-only'
 
+/**
+ * The first two arguments that name the Vendor account the status line belongs to (worfy-accounts ticket 07):
+ * `--worfy-account <id>`, written by worfy into the `statusLine` of the folder of every account but the first, so the
+ * Limits of each account go to a file of its own, `statusline-limits-<id>.json`. Without it the file is
+ * statusline-limits.json, the first account's, as before.
+ */
+export const ACCOUNT_FLAG = '--worfy-account'
+
+/** An id of a Vendor account as worfy makes them (vendorAccountIdSchema of src/shared/vendors/account.ts); the test keeps the two in step. */
+const ACCOUNT_ID = /^[a-z0-9][a-z0-9-]{3,63}$/
+
+/**
+ * The Limits file of `account` (undefined: none named): statusline-limits.json for none and for the first account of a
+ * Vendor (`<vendor>-first`), statusline-limits-<id>.json for another; null for an id that is no account's, so nothing is
+ * written then rather than a file another account would read.
+ */
+export function limitsFileOf(account) {
+  if (account === undefined) return LIMITS_FILE
+  if (!ACCOUNT_ID.test(account)) return null
+  return account.endsWith('-first') ? LIMITS_FILE : `statusline-limits-${account}.json`
+}
+
+/** The account the arguments name and the arguments after it: `[--worfy-account <id>] [<command> | --worfy-limits-only]`. */
+export function accountOf(args) {
+  return args[0] === ACCOUNT_FLAG ? { account: args[1] ?? '', rest: args.slice(2) } : { account: undefined, rest: args }
+}
+
 /** All of stdin, read as a stream: readFileSync(0) fails with EAGAIN on a pipe past 64 KB. */
 async function readStdin() {
   const chunks = []
@@ -213,14 +245,16 @@ async function readStdin() {
 
 async function main() {
   const input = await readStdin()
+  const { account, rest } = accountOf(process.argv.slice(2))
   let written = 0
   try {
     const limits = rateLimitsOf(input)
-    if (limits !== null) written = writeLimits(limitsFolders(), limits)
+    const file = limitsFileOf(account)
+    if (limits !== null && file !== null) written = writeLimits(limitsFolders(), limits, Date.now(), file)
   } catch {
     // The status line never fails because of the Limits.
   }
-  const command = process.argv[2]
+  const command = rest[0]
   if (command === LIMITS_ONLY) {
     if (written > 0) process.stdout.write('written\n')
     process.exitCode = written > 0 ? 0 : 2

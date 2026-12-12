@@ -1,6 +1,7 @@
 # Harness
 
-Two Features. **Installing from the app** puts the Harness on a Machine. The **Plugin** is what gets installed: scripts,
+Three Features. **Installing from the app** puts the Harness on a Machine. The **Harness without the app** installs the
+same plugin with Claude Code's own commands, from the public repository. The **Plugin** is what gets installed: scripts,
 a Profile for each Project and the search over documents. The parts of the plugin that act have their own page, [Skills,
 agents and hooks](skills-agents-and-hooks.md). Terms are explained in [Concepts](concepts.md). The Gate has [its own
 page](gate-and-github.md).
@@ -16,6 +17,15 @@ copy goes into its folder `plugin`. Three places offer the install: the Harness 
 run](onboarding.md) checks, and Settings → Pipeline when the Harness has no script for the Pipeline editor. All three
 use one installer. A second request during an install gets the same run, and an install that may have changed something
 reaches every window.
+
+**Vendor accounts.** With [Vendor accounts](vendors.md) the install and every update also go into the folder of each
+Claude Code account that exists: the same commands with that folder as `CLAUDE_CONFIG_DIR`, so its `settings.json`
+holds the marketplace and the plugin too. Every folder installs from the one copy in the Harness home, which stays one
+per Machine. The consent dialog names the account folders; one where the Harness was installed by hand is left alone.
+While an account folder lacks the Harness, the Harness reads as outdated, so the install after an Update covers it. A
+failure in an account folder is the installer's error, with the folder named before the reason. An account folder that
+cannot be read is left out of the dialog: the first folder and the other account folders still install, and its
+failure comes after them.
 
 **The version chip.** The state of the Harness is in the version chip at the right end of the
 footer ([App shell](app-shell.md#footer)): the app version `v<major>.<minor>.<N>` with the build number ([Settings →
@@ -207,6 +217,11 @@ of Codex. The commands run the Codex binary of this build, never the user's `cod
    the file fails, the step `plugin add` fails and `codex plugin add` does not run.
 3. The agents `worfy-implementer.toml`, `worfy-reviewer.toml` and `worfy-scout.toml` in `<CODEX_HOME>/agents`.
 
+The same steps then run in the folder of each Codex [Vendor account](vendors.md) that exists, with that folder as
+`CODEX_HOME`. The Codex part is installed only when every folder has this build's Harness, and the hooks check asks
+every folder: each `CODEX_HOME` approves its hooks on its own. An account `CODEX_HOME` that cannot be read keeps
+neither the first one nor the others from their install; the Codex line then shows its failure, naming the folder.
+
 The consent dialog names the Codex commands and agent files after the Claude Code part, or alone when Claude Code already
 has this build's Harness, and says that Codex keeps the hooks of a new or updated plugin off until they are approved in
 `/hooks`. A failure in the Claude Code part leaves Codex untouched. A failure in Codex leaves Claude Code installed, and
@@ -333,6 +348,156 @@ dependency, `test/contract/harness-dependency-cleanup.test.ts`. In Codex:
 must equal `test/fixtures/codex-agents/expected/`; `test/contract/codex-harness-hooks.test.ts`,
 `test/unit/codex-hooks-step.test.tsx` and `test/e2e/codex-hooks-step.spec.ts` for the approval.
 
+## Harness without the app
+
+### Behaviour
+
+The Harness also installs without worfy, from the public repository, with Claude Code's own commands. A person who
+works in a terminal or another Claude Code client gets the same plugin `worfy`: skills, agents, hooks, the Gate and the
+scripts. The order is: install, check the machine, answer about qmd, connect a Project, then plan and run Waves.
+
+**Install.** With Claude Code 2.1.332 or newer, two commands:
+
+```
+claude plugin marketplace add IDSAD-XL/worfy
+claude plugin install worfy@worfy-harness --scope user
+```
+
+The first adds the marketplace `worfy-harness` from the root of the repository, the second installs its plugin `worfy`
+for the user. The version is the SHA of the commit, its first 12 characters; `claude plugin list --json` shows it on the
+entry `worfy@worfy-harness`. Claude Code copies only the folder `harness/` into its plugin cache. The scripts are in
+`bin/` of that copy: a skill names the copy `${CLAUDE_PLUGIN_ROOT}`, and in a terminal its folder is the `installPath` of
+`worfy@worfy-harness` in `plugins/installed_plugins.json` of the Claude Code folder (`~/.claude` by default). The
+commands below write that folder as `<plugin>`.
+
+**Check the machine.** `node "<plugin>/bin/machine-check"` checks what the Harness needs, in the order of the [First
+run](onboarding.md) screen: Claude Code in the terminal (2.1.332 or newer), git, Git Bash (on Windows only), gh, node (22
+or newer), jq and the GitHub accounts gh is signed in to. Each row is `<status> <title>: <detail>`, with the status `ok`,
+`warn`, `fail` or `unknown`; under a row that is not `ok` come a hint and, when there is one,
+`run: <command>`. The last line is
+`Ready: nothing is missing.` or `Not ready: …`. The script only reads: each tool runs with `--version`, gh also with
+`auth status`, and nothing is installed or signed in. Exit 0 is ready, 1 not ready (a row failed or could not be
+checked), 2 a wrong argument. The rows and their texts are those of First run, with two differences: a missing tool is
+`not found on the PATH` of the shell the script runs in, and a missing or old Claude Code fails the row, because the
+Harness without the app runs on the terminal's `claude`.
+
+**qmd, only with the user's answer.** qmd is the local search over the documents of the Projects. Without it the Harness
+works, and its search goes through grep. `node "<plugin>/bin/qmd-install"` with no option installs nothing: it prints the
+pinned version (`npm install -g @tobilu/qmd@2.8.3`, which needs node 22.14 or newer), the models with the size of each and
+in all, the folder they go to and the three answers, and exits 3. The answer is an option:
+
+| Answer | What it does |
+|---|---|
+| `--yes [<profile>...]` | Installs qmd unless one is there, downloads the models with `qmd pull`, writes `downloaded` into the answer file `qmd-models` of the Harness home, then adds the collections of each Profile named |
+| `--yes --no-models [<profile>...]` | Installs qmd without the models: the answer `skipped`, search by words only, and the MCP server `qmd` does not start |
+| `--no` | Installs and writes nothing, and says the search of the Harness goes through grep |
+
+Exit 0 is done or the answer no, 1 a step failed, 2 a wrong option. A qmd of another version that is already there gets a
+warning, not a reinstall. With no Profile named, the script prints the `qmd-collections` command that adds a Project's
+collections later. An agent asks the user and passes the user's answer, never its own (the skill `worfy:qmd`).
+
+**Connect a Project.** In Claude Code, `/worfy:connect-project <folder> <full|silent>` runs the read-only
+`project-connect --facts <folder>` itself, then `gh auth status`, and offers the `github.com` accounts gh stores, plus
+"none". The login picked becomes the Profile's `github.account`, the account the Project's agents use for pull requests
+and checks; "none" leaves it `null`, and the agents use gh's active account. The skill shows the draft and writes the
+Profile only after an explicit yes. Nothing is pasted from another terminal, and Silent mode connects the same way
+([Projects](projects.md)).
+
+**Plan and run Waves.** `/worfy:to-spec` writes an Epic's spec with its table of Waves, `/worfy:to-tickets` its Tickets,
+and `/worfy:epic-wave` runs a Wave through PR, Gate, review and merge ([Skills, agents and
+hooks](skills-agents-and-hooks.md)). Autopilot is in the app only, so a Wave does not start the next one: its report
+carries the line `Next wave:`, with the ready command, such as `/worfy:epic-wave tickets 06, 07 of epic <epic>`, for the
+user to paste, or `no command: …` and what the next Wave waits for.
+
+**Update.** Auto-update is off by default for a marketplace that is not Anthropic's, so the update is two commands:
+
+```
+claude plugin marketplace update worfy-harness
+claude plugin update worfy@worfy-harness --scope user
+```
+
+Every commit of the main branch is a new version; there are no releases. Auto-update is turned on by the switch in
+`/plugin` → **Marketplaces**, or by `"autoUpdate": true` on the entry `worfy-harness` of `extraKnownMarketplaces` in
+`~/.claude/settings.json`. `DISABLE_AUTOUPDATER`, `DISABLE_UPDATES` and `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC` turn
+it off altogether unless `FORCE_AUTOUPDATE_PLUGINS=1` is set.
+
+**Remove.**
+
+```
+claude plugin uninstall worfy@worfy-harness --scope user
+claude plugin marketplace remove worfy-harness
+```
+
+After them `settings.json`, `plugins/known_marketplaces.json` and `plugins/installed_plugins.json` of the Claude Code
+folder no longer name `worfy-harness`. Outside the settings stay the copy in `plugins/cache/`, which Claude Code removes
+itself after 14 days while at least one plugin is installed, and `"declinedPlugins": ["worfy@worfy-harness"]` in `.claude.json`, which does not stop a new
+install. The Harness home, with the Profiles and the Gate registry, stays as it is: the commands of Claude Code do not
+touch it.
+
+**What stays in the app.** Autopilot and Auto-continue, notifications, the Product Session with its Mind map, Cards,
+Browser and Linked machines. Without the app, `machine-check` stands for the checks of First run and `qmd-install` for its
+qmd action.
+
+#### On Windows
+
+Git Bash is required: Claude Code needs it for its Bash tool and for the Harness hooks, and
+`C:\Windows\System32\bash.exe` starts WSL and does not count. `machine-check` looks for it as Claude Code does:
+`CLAUDE_CODE_GIT_BASH_PATH` when it is set, otherwise `bin\bash.exe` of Git for Windows next to the `git.exe` of the
+PATH or in its usual folders. A missing one fails the row with `run: winget install Git.Git`. A missing jq only warns
+there: installing the Harness does not need it.
+
+#### From a clone, for development
+
+`claude plugin marketplace add <path to the clone>` and the same `claude plugin install worfy@worfy-harness --scope user`
+install the Harness of the clone's current commit, with its SHA as the version. A clone gives the Harness of whatever
+branch it stands on, so it is the way to try edits of `harness/`; everyone else installs from GitHub.
+
+#### Next to the app
+
+There is one marketplace `worfy-harness` on a Machine. When the app finds one installed by hand, it asks before replacing
+it ([A Harness installed by hand](#a-harness-installed-by-hand)). The status line keeps working after the app is
+removed: the Limits bridge the app sets up lies in the Harness home and runs the user's previous status line command
+([First run](onboarding.md)).
+
+### How it works
+
+- **The root of the repository is a marketplace** of the same name as the app's local one, so skills and agents are
+  named the same on both channels ([ADR-0122](../adr/0122-harness-github-marketplace-channel.md),
+  [ADR-0040](../adr/0040-harness-delivery-local-marketplace.md)). Its plugin is the folder `harness/`.
+- **No version in the source.** A plugin of a Git marketplace without `version` gets the commit's SHA as its version,
+  and every commit reaches the user; a pinned version would hold everyone on one copy until it is raised by hand. The
+  build of the app still writes its own version into its own copy.
+- **The scripts take the answer as an argument.** `machine-check` only reads. `qmd-install` asks by printing and waits
+  for no input, so an agent can pass the user's answer and a test can check each one.
+- **Rows as First run's, by a test.** The plugin installs without the app, so the app does not read texts from the
+  plugin, and the plugin cannot read the app's code; a contract test runs `machine-check` and the checks of First run on
+  the same stand-in tools and compares every row. The qmd version and the model sizes in `harness/lib/qmd-common.cjs`
+  are compared with the app's in the same way.
+
+### Implementation
+
+| Module | Role |
+|---|---|
+| `.claude-plugin/marketplace.json` | The manifest of the GitHub channel: the marketplace `worfy-harness`, the plugin `worfy` at `./harness`, no `version` |
+| `harness/bin/machine-check` | The check of the machine |
+| `harness/bin/qmd-install`, `harness/lib/qmd-common.cjs` | qmd with the user's answer; the pinned version and the models |
+| `harness/skills/connect-project/SKILL.md` | The connection in a terminal: `--facts`, `gh auth status`, the account question |
+| `harness/bin/wave-brief`, `harness/skills/epic-wave/step-5-report.md` | The `Next wave` line and the report that carries it |
+| `harness/bin/tests/fixtures/standalone-project/check.sh` | The script of the CI job: install into a fresh Claude Code folder, connect a practice Project, Gate fast, `epic-status` |
+
+The CI job `harness-standalone` of `.github/workflows/ci.yml` runs on Linux, macOS and Windows (in Git Bash) with the
+Claude Code of the pinned Agent SDK. It runs `machine-check` on the runner's tools (only the GitHub accounts row fails:
+a runner has no gh sign-in), installs the plugin through the manifest in the root, connects the practice Project, runs
+Gate fast and `epic-status`, then checks `qmd-install --no` and `qmd-install --yes --no-models`.
+
+Main tests: `test/contract/harness-github-marketplace.test.ts` runs the Claude Code binary of the SDK with the network
+closed: install from a checkout, the SHA as the version, update to a new commit, removal and the files it leaves, a
+second install. The install from GitHub over the network is not in any test. Also `harness/bin/tests/machine-check.test.sh`,
+`test/contract/first-run-checks.test.ts` (the rows equal First run's), `harness/bin/tests/qmd.test.sh`,
+`test/contract/harness-qmd.test.ts`, `harness/bin/tests/project-connect.test.sh`, `harness/bin/tests/wave-brief.test.sh`,
+`test/contract/harness-standalone.test.ts` (the CI job's script on a stand-in `claude`), `test/contract/ci-workflow.test.ts`
+and `test/contract/statusline-bridge.test.ts` (the status line after the app is removed).
+
 ## Plugin
 
 ### Behaviour
@@ -380,26 +545,15 @@ Claude Code reports nothing at the start for a hook script that is missing, whic
 `engines` field in the manifest, which it ignores. Before Autopilot starts on Claude Code, worfy also asks Claude Code
 whether the copy's hooks run ([Autopilot](autopilot.md)).
 
-**What the Harness holds in any mode.** Four guarantees are code, not only rule text, and hold in `bypassPermissions` and
+**What the Harness holds in any mode.** Three guarantees are code, not only rule text, and hold in `bypassPermissions` and
 in Codex's Full access too ([ADR-0115](../adr/0115-harness-guarantees-in-hook-and-land.md)):
 
 | Guarantee | Who holds it |
 |---|---|
-| A Subagent edits a verification path only when the trail of its Ticket names it | The guard hook, on `Bash`, `apply_patch` and the file tools `Edit`, `Write`, `MultiEdit` and `NotebookEdit`; `land` again at merge |
-| No write or removal in a protected area | The guard hook, on the same tools |
+| No write or removal in a protected area | The guard hook, on `Bash`, `apply_patch` and the file tools `Edit`, `Write`, `MultiEdit` and `NotebookEdit` |
 | A PR merges only through `land`, and no agent writes the marks the merge condition reads | The guard hook on `gh` and `git`; `land` itself |
 | A Harness that did not load is seen | The notice above, the check before Autopilot, the contract set |
 
-- **Verification paths.** A verification path is a file that judges work rather than does it: a CI workflow, a scope
-  script of CI, a Quarantine file, the settings of tests and lint, a review agent, a hook of the Harness. The list is the
-  Harness's defaults (`.github/workflows/**`, `.github/actions/**`, `CLAUDE.md`, `AGENTS.md`, `.claude/**`, `.codex/**`,
-  `.mcp.json`) and the Profile's `verification.paths`, which only adds; `profile --field verification.paths` prints it,
-  and the Edit profile form shows it read only ([Projects](projects.md)). The trail of the Ticket on the tip of the base
-  branch decides, never the branch itself: a PR cannot give itself the right. The guard refuses a Subagent's edit
-  outside the trail with the next step ("write the need into your report; the Orchestrator adds the path to the
-  trail"); `land` holds a PR with such a path, and a PR that adds a verification path to a trail, or changes
-  one by a trail entry that came without the owner's mark, waits for the owner's click ([Gate](gate-and-github.md)). The same check refuses a Subagent's `ticket mark` and any agent Session's
-  `profile-set` of the fields the merge condition depends on.
 - **Protected areas.** The guard refuses a write or a removal in the areas of the hard deny of the approval policy
   ([Auto-approval](auto-approval.md)): `~/.claude`, `~/.codex`, the secrets and shell rc files of the home folder,
   `~/Library`, `%APPDATA%`, worfy's data folder and the Harness home; also a direct write into `.git/hooks/` or
@@ -408,10 +562,11 @@ in Codex's Full access too ([ADR-0115](../adr/0115-harness-guarantees-in-hook-an
   are not refused, and Claude Code's memory and plans, the Card folders and the Session's own `TMPDIR` stay open.
 - **Merge only through `land`.** An agent's `gh pr merge <N>` goes on only when `land --check <N>` answers ready;
   `--admin`, `--auto`, a merge through the API, a push into the main branch, a force push without a lease and the
-  commit statuses `review`, `check/*`, `deploy` and `owner` are refused to every agent Session.
+  commit statuses `review`, `check/*` and `deploy` are refused to every agent Session. A Subagent's `ticket mark` and
+  any agent Session's `profile-set` of the fields the merge condition depends on are refused too.
 - **The contract set.** A real Claude Code binary runs this build's copy against a local stand-in of the model's API,
-  with no model and no money, in nine cases: the plugin loaded, the rules reached the model, the skills and agents are
-  listed, the guard refused `git reset --hard`, a write into `~/.claude`, a Subagent's edit of a verification path and
+  with no model and no money, in eight cases: the plugin loaded, the rules reached the model, the skills and agents are
+  listed, the guard refused `git reset --hard`, a write into `~/.claude` and
   `gh pr merge --admin`, the Stop hook held a turn on a red Gate, and a Subagent's hook saw its `agent_id`. It runs in
   `pnpm test` on the Claude Code of the pinned SDK, and in Settings → Health on worfy's Claude Code and on the terminal's,
   once per pair of a Claude Code version and a Harness version ([First run](onboarding.md)). It is the free half of
@@ -435,11 +590,10 @@ The full rules of each guard section, their rule ids and what each one lets thro
 into its journal and Run history shows in its Guard block ([Run history](flight-recorder.md#the-guard-block)).
 
 What stays described rather than closed: the guard reads a command by its words, so a script that writes a file or runs
-`gh` itself, a path behind a variable it cannot read and a shell that reads its script from a heredoc pass; for a
-verification path `land` checks the PR's diff at merge, for a protected area nothing does. A read of the guard that
-fails or runs out of its time lets an edit through, but refuses a merge. A Project of several repositories and a
-Profile with no `tickets.branch` template get no verification path check from the guard, only from `land`. Agents work
-with the owner's GitHub token, so a script can write the commit status `owner` too, and the branch protection on GitHub
+`gh` itself, a path behind a variable it cannot read and a shell that reads its script from a heredoc pass, and for a
+protected area nothing checks again later. A read of the guard that
+fails or runs out of its time lets an edit through, but refuses a merge. Agents work
+with the owner's GitHub token, so a script can write a commit status too, and the branch protection on GitHub
 stays as it is: only `ci-ok` is required. The smaller limits of the merge rules are listed in the header of the merge
 section of `harness/hooks/guard.mjs`.
 
@@ -472,7 +626,7 @@ Session and Subagent (see [Hooks](skills-agents-and-hooks.md#hooks)).
 | `epic-board` | A snapshot of all Epics and Tickets on one page |
 | `preflight` | The check before a Ticket or a Wave. Its last line is `GO` or `BLOCKED: <reasons>`, and it prints the next free ADR and migration numbers |
 | `wave-gate` | One Gate full for the set of a Wave's ready PRs, then their merge |
-| `land` | Merges ready PRs one by one and queues the closing of their Tickets; `land --docs-flush` closes every queued Ticket in one documents PR, `land --docs-drop` takes an entry out of the queue. `land --check <N>` answers for one PR whether it is ready, and `land --verification <N>` what the owner's mark of a PR is about; both write nothing |
+| `land` | Merges ready PRs one by one and queues the closing of their Tickets; `land --docs-flush` closes every queued Ticket in one documents PR, `land --docs-drop` takes an entry out of the queue. `land --check <N>` answers for one PR whether it is ready and writes nothing |
 | `wave-brief` | The short summary of an Epic's Waves that a new Orchestrator reads first. Read-only |
 | `decision-log` | Adds one row to the log of a Wave: its start and end markers, and each decision made without a person |
 | `silent-check` | Looks for traces of the workflow in a text or a diff, see [Full mode and Silent mode](projects.md) |
@@ -492,11 +646,13 @@ Session and Subagent (see [Hooks](skills-agents-and-hooks.md#hooks)).
 | `qmd-mcp` | Starts the MCP server |
 | `qmd-refresh` | Updates the index when a main branch has moved or a memory or lessons file is newer than the last update |
 | `qmd-sync-main` | Pulls the copy of a Project's main branch that the index reads |
-| `qmd-collections` | Adds the three collections of a Project to the index and names them in its Profile |
+| `qmd-collections` | Adds the three collections of a Project to the index and names them in its Profile. Run with another `CLAUDE_CONFIG_DIR` (the Project moved to another Claude Code [Vendor account](vendors.md)), it moves `<project>-memory` to the Project's memory folder there, and the Profile's `qmd.covers` with it; a collection of that name reading any other folder is refused |
+| `qmd-install` | Installs qmd without the app, only with the user's answer: run with no option it prints the pinned version, the models with their size and the three answers. `--yes` installs qmd, downloads the models and adds the collections of the Profiles named; `--yes --no-models` installs qmd without the models; `--no` installs nothing and says the search goes through grep |
 
 **qmd.** The MCP server starts only after the user agreed to the models, with qmd installed and node 22.14 or newer (23.6 or newer on the 23 line). Otherwise
 it stops with one line that says why, and agents search with grep over the Profile's `qmd.fallback_grep`. One index serves all Projects, and it may lag behind: agents
-check what it finds against the working tree. Installing qmd and its models is an action of [First run](onboarding.md).
+check what it finds against the working tree. Installing qmd and its models is an action of [First run](onboarding.md), and without the app
+the script `qmd-install` does it after the same question.
 For its own Sessions worfy registers the server itself, under the name the tools have in a terminal session
 (`mcp__plugin_worfy_qmd__…`), and the Profile's `mcp.allowed` filters it like any other server.
 
@@ -516,7 +672,7 @@ download run by a shell) are refused on Codex in every Session, where Claude Cod
 |---|---|
 | The gate before the work ends | Codex has no `TaskCompleted` or `TeammateIdle`. On `Stop` and `SubagentStop` in a registered Project, `stop.mjs` runs `gate.mjs fast` itself and holds the turn while it is red; Codex goes on with the reason. A `Stop` in the main checkout, not in a linked worktree, runs no gate and is held only by the red marker an earlier run left |
 | A read-only reviewer and scout | The Bash guard refuses `apply_patch`, Codex's file edit, to `worfy-reviewer` and `worfy-scout`; their shell commands go through the Bash rules |
-| The Bash guard | The same `guard.mjs` on `Bash\|apply_patch`. Input typed into an open shell runs no hook, so an agent `worfy-*` may not start an interactive shell, interpreter or terminal multiplexer. A Subagent's `apply_patch` of a verification path outside the trail of its Ticket is refused, as `Edit` and `Write` are on Claude Code. A write or a removal in a protected area (`~/.claude`, `~/.codex`, the secrets and shell rc files of the home folder, worfy's data folder but its Card folders, the Harness home), a write into `.git/hooks/` or `.git/config`, a command that changes the settings of the OS and a downloaded script piped into a shell are refused in any Codex Session, Full access too: Codex takes no `ask` from a hook, so there is no question to put to the user |
+| The Bash guard | The same `guard.mjs` on `Bash\|apply_patch`. Input typed into an open shell runs no hook, so an agent `worfy-*` may not start an interactive shell, interpreter or terminal multiplexer. A write or a removal in a protected area (`~/.claude`, `~/.codex`, the secrets and shell rc files of the home folder, worfy's data folder but its Card folders, the Harness home), a write into `.git/hooks/` or `.git/config`, a command that changes the settings of the OS and a downloaded script piped into a shell are refused in any Codex Session, Full access too: Codex takes no `ask` from a hook, so there is no question to put to the user |
 | Rules at the start | `SessionStart` and `SubagentStart`, the same events |
 | Session bookkeeping | `SessionEnd`, which Codex gives 3 s at most |
 | Review verdicts | The same scripts and `gh`. A Codex hook cannot set a Session's environment, so worfy puts `GH_TOKEN` of the Profile's `github.account` into the environment of the Codex process of the Session |
@@ -562,9 +718,8 @@ Machine.
   no `version`: the build writes it. `harness/.mcp.json` names the server.
 - `harness/bin/` holds the scripts, with the glossary of Tickets in `harness/bin/TICKETS.md`. `harness/lib/` holds what
   they share: the rules of a Pipeline in `harness/lib/pipeline.cjs`, the words of other languages in
-  `harness/lib/input-words.json`, the list of verification paths in `harness/lib/verification-paths.cjs`, the trail
-  of a Ticket as the guard and `land` read it in `harness/lib/ticket-trail.cjs`, and the protected areas of the guard
-  in `harness/lib/protected-areas.cjs`. The guard itself is `harness/hooks/guard.mjs`.
+  `harness/lib/input-words.json`, where the Tickets are and which Ticket a branch names in
+  `harness/lib/tickets-place.cjs`, and the protected areas of the guard in `harness/lib/protected-areas.cjs`. The guard itself is `harness/hooks/guard.mjs`.
 - `harness/profiles/README.md` is the contract of a Profile, and `harness/profiles/draft.schema.json` the schema of a
   draft.
 - In the Harness home: `projects/<name>/` holds a Profile (`profile.json`, `rules.md`), `gate/config.json` the registry,
@@ -587,10 +742,10 @@ the manifest and keeps out of `harness/` what is not the Harness. Also `test/con
 `test/contract/harness-script-env.test.ts`, `test/contract/harness-script-command.test.ts`,
 `test/unit/agent-options.test.ts`, `test/unit/claude-init-plugins.test.ts` and `test/unit/claude-harness-hooks.test.ts`
 (the copy that did not load), and `test/e2e/harness-did-not-load.spec.ts` (its notice). The guarantees:
-`harness/hooks/tests/guard-verification.test.sh`, `harness/hooks/tests/guard-areas.test.sh` and
-`harness/hooks/tests/guard-merge.test.sh` (the three guard sections), `harness/bin/tests/land-verification.test.sh`
-(`land` and verification paths, drafts, `land --check`, the owner's mark), `test/unit/verification-paths.test.ts`,
-`test/unit/ticket-trail.test.ts`, `test/contract/guard-policy-parity.test.ts` (the protected areas equal the approval
+`harness/hooks/tests/guard-areas.test.sh`,
+`harness/hooks/tests/guard-merge.test.sh` and `harness/hooks/tests/guard-marks.test.sh` (the guard sections of the
+protected areas, the merge, and `ticket mark` and `profile-set`), `harness/hooks/tests/guard-cache.test.sh` (the guard's
+cache of the profile), `test/contract/guard-policy-parity.test.ts` (the protected areas equal the approval
 policy's), `test/contract/harness-guarantees.test.ts` (the contract set) and `test/unit/harness-claude-health.test.ts`
 (its Health rows).
 

@@ -5,7 +5,7 @@
 // frame with ▶; a drawn tile — the icon of the kind and the title — for a Card and a prototype, whose pictures are not
 // taken yet. Seven days with nothing that has a picture leave only the heading. A tile opens its Result where it
 // belongs: a Card's details in the panel with Open on Canvas, a screenshot over the window, a clip playing over it, a
-// prototype in the default program, a Code story in its Story view. A row of In work shows the picture of its Ticket's
+// prototype in its viewer inside worfy (ticket 12) with «Open in the default program», a Code story in its Story view. A row of In work shows the picture of its Ticket's
 // Result. A Linked machine's window shows «Preview on the other Machine» in place of every picture.
 //
 // Seam 1 — the pure rules of results-tiles.ts; Seam 3 — the section through the panel, against a fake bridge whose
@@ -18,9 +18,11 @@ import type { PipelineSnapshot } from '../../src/shared/ipc/pipeline'
 import type { Result } from '../../src/shared/results/result'
 import { defaultAppSettings } from '../../src/shared/settings/app-settings'
 import type { StoryFile } from '../../src/shared/stories/schema'
+import { pictureAtWidth, resultFileUrl, TILE_PICTURE_WIDTH } from '../../src/shared/images'
 import { evidenceFileAt } from '../../src/shared/workflow/evidence'
 import type { WorkflowModel } from '../../src/shared/workflow/types'
 import type { InWorkInput } from '../../src/renderer/project-panel/in-work'
+import { nameHoldsVisibleText } from './accessible-name'
 
 const state = vi.hoisted(() => ({ input: null as unknown as InWorkInput }))
 
@@ -33,7 +35,7 @@ vi.mock('../../src/renderer/settings/useAppSettings', () => ({
   setAppSettings: () => Promise.resolve(undefined),
 }))
 
-const { RESULTS_QUIET_MS, resultsLayoutOf, shownTiles, ticketPicture, tileLabel } = await import('../../src/renderer/project-panel/results-tiles')
+const { epicTiles, RESULTS_QUIET_MS, resultsLayoutOf, shownTiles, ticketPicture, tileLabel } = await import('../../src/renderer/project-panel/results-tiles')
 const { ProjectPanel } = await import('../../src/renderer/project-panel/ProjectPanel')
 const { Results, ResultsList } = await import('../../src/renderer/project-panel/Results')
 const { openResult } = await import('../../src/renderer/project-panel/open-result')
@@ -47,6 +49,7 @@ const { useNavigation } = await import('../../src/renderer/session/navigation')
 const { acceptLayoutState } = await import('../../src/renderer/canvas/useLayout')
 const { useCanvasRequests } = await import('../../src/renderer/find/canvas-requests')
 const { useStoryView } = await import('../../src/renderer/stories/open')
+const { isToastShown } = await import('../../src/renderer/toast/toasts')
 
 // ── fixtures ────────────────────────────────────────────────────────────────────────────────
 
@@ -119,6 +122,8 @@ function story(path: string, msAgo: number): Result {
 const savedStory = (key: string, msAgo: number): Result => ({ ...story('x', msAgo), id: `saved-story:${key}`, open: { kind: 'saved-story', key } })
 
 const src = (path: string): string => evidenceFileAt(PROJECT, path, COMMIT)!
+/** The address a tile asks its picture at: no wider than the tile shows it (worfy-polish ticket 225). */
+const tile = (path: string): string => pictureAtWidth(src(path), TILE_PICTURE_WIDTH)
 
 function ask(id: string): Ask {
   return { id, kind: 'question', projectId: PROJECT, title: `Question ${id}`, at: at(HOUR), sent: null } as unknown as Ask
@@ -130,6 +135,13 @@ let list: Result[] = []
 let asks: Ask[] = []
 let asked: { channel: string; input: unknown }[] = []
 let answers: Record<string, (input: unknown) => unknown> = {}
+/** The listeners of main's events, by the id `on` gave; an `off` one has no channel. */
+let events: { channel: string; handler: (payload: unknown) => void }[] = []
+
+/** main sends `payload` on `channel` to the window. */
+function send(channel: string, payload: unknown): void {
+  for (const each of events.filter((event) => event.channel === channel)) each.handler(payload)
+}
 
 beforeEach(() => {
   vi.useFakeTimers({ toFake: ['Date'] })
@@ -137,11 +149,14 @@ beforeEach(() => {
   list = []
   asks = []
   asked = []
+  events = []
   answers = {
     'results.get': () => ({ projectId: PROJECT, results: list }),
     'results.close': () => ({ closed: true }),
     'asks.get': () => ({ projectId: PROJECT, revision: 1, asks }),
     'shell.openInEditor': () => ({}),
+    'results.prototype.open': () => ({ token: 'viewer-1', partition: 'worfy-prototype-viewer', src: 'worfy-prototype://prototypes-0000000a/panel/board.html' }),
+    'results.prototype.close': () => ({ closed: true }),
   }
   ;(globalThis as { worfy?: WorfyBridge }).worfy = {
     invoke: (channel: string, input: unknown) => {
@@ -149,8 +164,13 @@ beforeEach(() => {
       const answer = answers[channel]
       return Promise.resolve(answer ? { ok: true, value: answer(input) } : { ok: false, error: `no ${channel}` })
     },
-    on: () => 1,
-    off: () => undefined,
+    on: (channel: string, handler: (payload: unknown) => void) => {
+      events.push({ channel, handler })
+      return events.length
+    },
+    off: (id: number) => {
+      events[id - 1] = { channel: '', handler: () => undefined }
+    },
   } as unknown as WorfyBridge
   useResultLists.setState({ byProject: {} })
   useAskLists.setState({ byProject: {} })
@@ -221,10 +241,29 @@ describe('Results: which tiles', () => {
     expect(shownTiles(results, NOW, 'grid').map((tile) => tile.result.id)).toEqual(['card:c1', 'screenshot:m/evidence/a.png'])
   })
 
-  it('a screen reader hears the kind, the title and the time, and the screenshots a tile stands for', () => {
-    expect(tileLabel({ result: card('c1', 3 * HOUR), more: 0 }, NOW)).toBe('Card, Board c1, 3 h ago')
-    expect(tileLabel({ result: screenshot('m/evidence/a.png', 5 * 60_000), more: 5 }, NOW)).toBe('Screenshot, The hub of Asks, 5 min ago, 5 more screenshots')
-    expect(tileLabel({ result: clip('m/evidence/v.webm', 2 * DAY), more: 0 }, NOW)).toBe('Clip, Typing while the picture is taken, 2 d ago')
+  it('a screen reader hears the title, the kind and the time, and the screenshots a tile stands for', () => {
+    expect(tileLabel({ result: card('c1', 3 * HOUR), more: 0 }, NOW)).toBe('Board c1, Card, 3 h ago')
+    expect(tileLabel({ result: screenshot('m/evidence/a.png', 5 * 60_000), more: 5 }, NOW)).toBe('The hub of Asks, Screenshot, 5 min ago, 5 more screenshots')
+    expect(tileLabel({ result: clip('m/evidence/v.webm', 2 * DAY), more: 0 }, NOW)).toBe('Typing while the picture is taken, Clip, 2 d ago')
+  })
+
+  // worfy-epic-overview ticket 07: the row of tiles in the Materials tab of an Epic overview.
+  it('the tiles of one Epic: its Results with a picture, newest first, the screenshots of a Ticket in one tile, however old; four at most', () => {
+    const results = [
+      story('demo-cart/story.md', HOUR),
+      screenshot('m/evidence/a.png', 2 * HOUR),
+      screenshot('m/evidence/b.png', 3 * HOUR),
+      prototype('board.html', 4 * HOUR),
+      card('c1', 30 * DAY),
+      screenshot('s/evidence/x.png', 5 * HOUR, { epic: 'shop-search' }),
+    ]
+    expect(epicTiles(results, 'worfy-memory').map((tile) => [tile.result.id, tile.more])).toEqual([
+      ['screenshot:m/evidence/a.png', 1],
+      ['card:c1', 0],
+    ])
+    expect(epicTiles(results, 'demo-cart')).toEqual([])
+    const many = [1, 2, 3, 4, 5, 6].map((hours) => card(`c${hours}`, hours * HOUR))
+    expect(epicTiles(many, 'worfy-memory').map((tile) => tile.result.id)).toEqual(['card:c1', 'card:c2', 'card:c3', 'card:c4'])
   })
 
   it('the picture of a Ticket in In work: its newest Result with an Evidence picture, none for a drawn Card or a Linked machine', () => {
@@ -239,7 +278,7 @@ describe('Results: which tiles', () => {
 
 describe('Results in the Project panel', () => {
   it('stands between Needs you and In work on the tab Work', () => {
-    expect(WORK_SECTIONS.map((each) => each.id)).toEqual(['needs-you', 'results', 'in-work'])
+    expect(WORK_SECTIONS.map((each) => each.id)).toEqual(['needs-you', 'results', 'in-work', 'waiting'])
   })
 
   it('a tile with a picture: the Evidence file of its commit, the dark shot for a dark worfy; a Card is a drawn tile', async () => {
@@ -247,9 +286,9 @@ describe('Results in the Project panel', () => {
     expect(asked.filter((each) => each.channel === 'results.get').map((each) => each.input)).toEqual([{ projectId: PROJECT }])
     const [shot, board] = tiles()
     const img = shot!.querySelector('img')!
-    expect(img.getAttribute('src')).toBe(src('worfy-memory/evidence/04-hub-light.png'))
+    expect(img.getAttribute('src')).toBe(tile('worfy-memory/evidence/04-hub-light.png'))
     expect(shot!.querySelector('source')!.getAttribute('media')).toBe('(prefers-color-scheme: dark)')
-    expect(shot!.querySelector('source')!.getAttribute('srcset')).toBe(src('worfy-memory/evidence/04-hub-dark.png'))
+    expect(shot!.querySelector('source')!.getAttribute('srcset')).toBe(tile('worfy-memory/evidence/04-hub-dark.png'))
     expect(within(board!).getByTestId('result-drawn').textContent).toBe('Board c1')
     expect(within(board!).getByTestId('result-drawn').querySelector('svg')).not.toBeNull()
     expect(board!.querySelector('img')).toBeNull()
@@ -310,7 +349,22 @@ describe('Results in the Project panel', () => {
     expect(within(tiles()[0]!).getByTestId('result-drawn')).toBeTruthy()
     const moved = { ...old, image: { ...old.image, commit: 'b'.repeat(40) } } as Result
     act(() => acceptResults({ projectId: PROJECT, results: [moved] }))
-    expect(tiles()[0]!.querySelector('img')!.getAttribute('src')).toBe(evidenceFileAt(PROJECT, 'm/evidence/a.png', 'b'.repeat(40)))
+    expect(tiles()[0]!.querySelector('img')!.getAttribute('src')).toBe(pictureAtWidth(evidenceFileAt(PROJECT, 'm/evidence/a.png', 'b'.repeat(40))!, TILE_PICTURE_WIDTH))
+  })
+
+  it('a picture of the folder asks at the time of its file, so a file written again is another address; one of a commit asks without it (worfy-polish ticket 229)', async () => {
+    const old = screenshot('m/evidence/a.png', HOUR)
+    const fromFolder = { ...old, image: { ...old.image, commit: null } } as Result
+    await mount([fromFolder])
+    const folderTile = (result: Result) => pictureAtWidth(evidenceFileAt(PROJECT, 'm/evidence/a.png', null)!, TILE_PICTURE_WIDTH, Date.parse(result.at))
+    expect(tiles()[0]!.querySelector('img')!.getAttribute('src')).toBe(folderTile(fromFolder))
+    const written = { ...fromFolder, at: at(0) } as Result
+    act(() => acceptResults({ projectId: PROJECT, results: [written] }))
+    const again = tiles()[0]!.querySelector('img')!.getAttribute('src')
+    expect(again).toBe(folderTile(written))
+    expect(again).not.toBe(folderTile(fromFolder))
+    act(() => acceptResults({ projectId: PROJECT, results: [old] }))
+    expect(tiles()[0]!.querySelector('img')!.getAttribute('src')).toBe(tile('m/evidence/a.png'))
   })
 
   it('7 days to the millisecond still keep the tiles; a millisecond more does not', () => {
@@ -333,12 +387,36 @@ describe('Results in the Project panel', () => {
     expect(tiles()).toEqual([])
   })
 
-  it('the tiles are buttons in the order of Tab, each named by its kind, title and time', async () => {
+  it('a tile’s name holds the text it shows, in that order — with a picture, drawn, with «+N», from another Machine (axe: label-content-name-mismatch)', async () => {
+    const stamp = '0123456789abcdef'
+    const pictured: Result = { ...card('c2', 30 * 60_000), image: { status: 'picture', stamp, light: `c2.${stamp}.light.png`, dark: null, gaveUp: false } }
+    const several = [screenshot('m/evidence/a.png', HOUR), screenshot('m/evidence/b.png', 2 * HOUR)]
+    await mount([pictured, card('c1', 3 * HOUR), ...several, screenshot('m/evidence/z.png', 4 * HOUR, { ticket: 9, machine: 'other' })])
+    expect(tiles()).toHaveLength(4)
+    for (const tile of tiles()) expect(nameHoldsVisibleText(tile), tile.getAttribute('data-result')!).toMatchObject({ holds: true })
+    expect(tiles()[1]!.getAttribute('aria-label')).toBe('Board c1, Card, 3 h ago')
+  })
+
+  it('the tiles are buttons in the order of Tab, each named by its title, kind and time', async () => {
     await mount([card('c1', 3 * HOUR), screenshot('m/evidence/a.png', 5 * HOUR)])
     const buttons = within(screen.getByTestId('results-tiles')).getAllByRole('button')
-    expect(buttons.map((button) => button.getAttribute('aria-label'))).toEqual(['Card, Board c1, 3 h ago', 'Screenshot, The hub of Asks, 5 h ago'])
+    expect(buttons.map((button) => button.getAttribute('aria-label'))).toEqual(['Board c1, Card, 3 h ago', 'The hub of Asks, Screenshot, 5 h ago'])
     for (const button of buttons) expect(button.tabIndex).toBe(0)
     expect(buttons[0]!.querySelector('time')!.getAttribute('dateTime')).toBe(at(3 * HOUR))
+  })
+
+  // worfy-polish ticket 221: the shapes of hover in theme/tokens.css. A tile, a tab — a block with room and a radius; View
+  // all, the line of Code stories, Open on Canvas and «← Work» — text links that underline.
+  it('tiles and tabs hover as rounded blocks; View all, Code stories, Open on Canvas and «← Work» are text links', async () => {
+    await mount([card('c1', HOUR), story('stories/s.json', 2 * HOUR)])
+    for (const tile of tiles()) expect([...tile.classList], tile.getAttribute('aria-label') ?? '').toEqual(expect.arrayContaining(['w-hover-block', 'w-hover-block--flush']))
+    for (const tab of screen.getAllByRole('tab')) expect(tab.classList.contains('w-hover-block'), tab.textContent ?? '').toBe(true)
+    expect(screen.getByRole('button', { name: 'View all' }).classList.contains('w-link')).toBe(true)
+    expect(screen.getByTestId('results-stories').classList.contains('w-link')).toBe(true)
+    fireEvent.click(tiles()[0]!)
+    const detail = screen.getByTestId('project-panel-detail')
+    expect(within(detail).getByRole('button', { name: 'Open on Canvas' }).classList.contains('w-link')).toBe(true)
+    expect(within(detail).getByRole('button', { name: 'Back to Work' }).classList.contains('w-link')).toBe(true)
   })
 
   it('leaves the list with results.close when it goes', async () => {
@@ -378,7 +456,8 @@ describe('Results: opening each kind', () => {
   })
 
   it('a screenshot opens over the window, in worfy’s theme', async () => {
-    const dark = vi.fn(() => ({ matches: true }))
+    // A whole MediaQueryList as far as the panel reads it: a Card's tile follows the theme's changes too.
+    const dark = vi.fn(() => ({ matches: true, addEventListener: () => undefined, removeEventListener: () => undefined }))
     vi.stubGlobal('matchMedia', dark)
     await mount([screenshot('m/evidence/a-light.png', HOUR, { darkPath: 'm/evidence/a-dark.png' })])
     fireEvent.click(tiles()[0]!)
@@ -396,11 +475,69 @@ describe('Results: opening each kind', () => {
     expect(video.muted).toBe(true)
   })
 
-  it('a prototype opens in the default program: shell.openInEditor, where main asks first', async () => {
+  it('a prototype opens inside worfy, in its viewer: a <webview> of the page main gives, named by the prototype and its topic', async () => {
     await mount([prototype('board.html', HOUR)])
     fireEvent.click(tiles()[0]!)
     await settle()
+    expect(asked.filter((each) => each.channel === 'results.prototype.open').map((each) => each.input)).toEqual([{ projectId: PROJECT, topic: 'panel', file: 'board.html' }])
+    expect(asked.filter((each) => each.channel === 'shell.openInEditor')).toEqual([])
+    const viewer = screen.getByRole('dialog', { name: 'board panel' })
+    expect(viewer.getAttribute('data-testid')).toBe('prototype-viewer')
+    const page = within(viewer).getByTestId('prototype-viewer-page')
+    expect(page.tagName).toBe('WEBVIEW')
+    expect(page.getAttribute('partition')).toBe('worfy-prototype-viewer')
+    expect(page.getAttribute('src')).toBe('worfy-prototype://prototypes-0000000a/panel/board.html')
+    for (const attribute of ['allowpopups', 'nodeintegration', 'preload', 'webpreferences']) expect(page.hasAttribute(attribute), attribute).toBe(false)
+  })
+
+  it('«Open in the default program» of the viewer opens it as before: shell.openInEditor, where main asks first', async () => {
+    await mount([prototype('board.html', HOUR)])
+    fireEvent.click(tiles()[0]!)
+    await settle()
+    fireEvent.click(screen.getByRole('button', { name: 'Open in the default program' }))
+    await settle()
     expect(asked.filter((each) => each.channel === 'shell.openInEditor').map((each) => each.input)).toEqual([{ projectId: PROJECT, path: 'docs/product/panel/board.html' }])
+    expect(screen.getByTestId('prototype-viewer')).toBeTruthy()
+  })
+
+  it('the viewer closes on Close, on Esc, and on Esc main saw inside its page — not on that of another viewer; main is told each time', async () => {
+    await mount([prototype('board.html', HOUR)])
+    const closes = () => asked.filter((each) => each.channel === 'results.prototype.close').map((each) => each.input)
+
+    fireEvent.click(tiles()[0]!)
+    await settle()
+    fireEvent.click(screen.getByRole('button', { name: 'Close' }))
+    await settle()
+    expect(screen.queryByTestId('prototype-viewer')).toBeNull()
+    expect(closes()).toEqual([{ token: 'viewer-1' }])
+
+    fireEvent.click(tiles()[0]!)
+    await settle()
+    fireEvent.keyDown(screen.getByTestId('prototype-viewer'), { key: 'Escape' })
+    await settle()
+    expect(screen.queryByTestId('prototype-viewer')).toBeNull()
+    expect(closes()).toHaveLength(2)
+
+    fireEvent.click(tiles()[0]!)
+    await settle()
+    act(() => send('results.prototype.escape', { token: 'another viewer' }))
+    expect(screen.getByTestId('prototype-viewer')).toBeTruthy()
+    act(() => send('results.prototype.escape', { token: 'viewer-1' }))
+    await settle()
+    expect(screen.queryByTestId('prototype-viewer')).toBeNull()
+    expect(closes()).toHaveLength(3)
+  })
+
+  it('a prototype main does not open: the viewer says why, and «Open in the default program» still works', async () => {
+    delete answers['results.prototype.open']
+    await mount([prototype('board.html', HOUR)])
+    fireEvent.click(tiles()[0]!)
+    await settle()
+    expect(screen.getByRole('alert').textContent).toMatch(/could not be shown: no results\.prototype\.open/u)
+    expect(screen.queryByTestId('prototype-viewer-page')).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: 'Open in the default program' }))
+    await settle()
+    expect(asked.filter((each) => each.channel === 'shell.openInEditor')).toHaveLength(1)
   })
 
   it('a Code story opens in its Story view: a committed one by its file, one made by the button by its key', async () => {
@@ -448,7 +585,7 @@ describe('Results: a row of In work and a Linked machine', () => {
     await settle()
     const rows = screen.getAllByTestId('in-work-row')
     const byTicket = new Map(rows.map((row) => [row.getAttribute('data-ticket'), row]))
-    expect(within(byTicket.get('worfy-memory/4')!).getByTestId('in-work-picture').querySelector('img')!.getAttribute('src')).toBe(src('worfy-memory/evidence/04-a.png'))
+    expect(within(byTicket.get('worfy-memory/4')!).getByTestId('in-work-picture').querySelector('img')!.getAttribute('src')).toBe(tile('worfy-memory/evidence/04-a.png'))
     expect(within(byTicket.get('worfy-memory/6')!).queryByTestId('in-work-picture')).toBeNull()
   })
 
@@ -461,10 +598,50 @@ describe('Results: a row of In work and a Linked machine', () => {
     fireEvent.error(picture().querySelector('img')!)
     expect(within(picture()).getByTestId('result-drawn')).toBeTruthy()
     act(() => acceptResults({ projectId: PROJECT, results: [screenshot('worfy-memory/evidence/04-b.png', HOUR), screenshot('worfy-memory/evidence/04-a.png', 2 * HOUR)] }))
-    expect(picture().querySelector('img')!.getAttribute('src')).toBe(src('worfy-memory/evidence/04-b.png'))
+    expect(picture().querySelector('img')!.getAttribute('src')).toBe(tile('worfy-memory/evidence/04-b.png'))
   })
 
-  it('a Linked machine’s window: «Preview on the other Machine» in place of every picture; a file says where it is', async () => {
+  // worfy-results ticket 13: the pictures, the screenshot, the clip and the prototype come from the Linked machine.
+  describe('a Linked machine whose worfy knows results.file', () => {
+    const MACHINE = '7a2d3b4c-5e6f-4a71-8b8c-0d1e2f3a4b5c'
+    const LABEL = '7a2d3b4c5e6f4a718b8c0d1e2f3a4b5c'
+    beforeEach(() => window.history.replaceState(null, '', `/?machine=${MACHINE}`))
+    afterEach(() => window.history.replaceState(null, '', '/'))
+    const actions = () => ({ openCardOnCanvas: vi.fn(() => true), openPrototype: vi.fn(), openStoryFile: vi.fn(), openSavedStory: vi.fn() })
+
+    it('its tiles show its files by their Result; a screenshot and a clip open over the window from there', () => {
+      const show = vi.fn()
+      const shot = screenshot('m/evidence/a.png', HOUR)
+      const run = clip('m/evidence/v.webm', 2 * HOUR)
+      render(<ResultsList projectId={PROJECT} results={[shot, run]} now={NOW} needYou={0} actions={actions()} elsewhere={{ elsewhere: true, show }} openDetail={vi.fn()} />)
+      expect(tiles()[0]!.querySelector('img')!.getAttribute('src')).toBe(resultFileUrl(PROJECT, shot.id, 'light', LABEL, COMMIT))
+      expect(tiles()[1]!.querySelector('video')!.getAttribute('src')).toBe(resultFileUrl(PROJECT, run.id, 'light', LABEL, COMMIT))
+      fireEvent.click(tiles()[0]!)
+      expect(screen.getByTestId('image-overlay-image').getAttribute('src')).toBe(resultFileUrl(PROJECT, shot.id, 'light', LABEL, COMMIT))
+      fireEvent.click(screen.getByTestId('image-overlay-close'))
+      fireEvent.click(tiles()[1]!)
+      expect(screen.getByTestId('clip-overlay-video').getAttribute('src')).toBe(resultFileUrl(PROJECT, run.id, 'light', LABEL, COMMIT))
+      expect(show).not.toHaveBeenCalled()
+    })
+
+    it('a prototype opens in this Machine’s viewer, fetched from that Machine; «Open in the default program» says the file is there', async () => {
+      const show = vi.fn()
+      const own = actions()
+      render(<ResultsList projectId={PROJECT} results={[prototype('board.html', HOUR)]} now={NOW} needYou={0} actions={own} elsewhere={{ elsewhere: true, show }} openDetail={vi.fn()} />)
+      fireEvent.click(tiles()[0]!)
+      await settle()
+      expect(asked.filter((each) => each.channel === 'results.prototype.open').map((each) => each.input)).toEqual([{ projectId: PROJECT, topic: 'panel', file: 'board.html', machine: MACHINE }])
+      expect(screen.getByTestId('prototype-viewer-page')).toBeTruthy()
+      fireEvent.click(screen.getByRole('button', { name: 'Open in the default program' }))
+      await settle()
+      expect(isToastShown('file-elsewhere')).toBe(true)
+      expect(own.openPrototype).not.toHaveBeenCalled()
+      expect(asked.filter((each) => each.channel === 'shell.openInEditor')).toEqual([])
+      expect(show).not.toHaveBeenCalled()
+    })
+  })
+
+  it('a Linked machine whose worfy sends no pictures: «Preview on the other Machine» in place of every picture; a file says where it is', async () => {
     const show = vi.fn()
     const actions = { openCardOnCanvas: vi.fn(() => true), openPrototype: vi.fn(), openStoryFile: vi.fn(), openSavedStory: vi.fn() }
     const results = [screenshot('m/evidence/a.png', HOUR, { machine: 'other' }), clip('m/evidence/v.webm', 2 * HOUR, 'other'), card('c1', 3 * HOUR, { machine: 'other' }), prototype('board.html', 4 * HOUR, 'other')]

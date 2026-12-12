@@ -1,7 +1,7 @@
 // A shell that runs one text and exits (worfy-polish ticket 208; runArgs, `run`, `attach` and stop() of
 // src/main/terminal/pty.ts): what the pty is started with on each system, and that stop() keeps the output.
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { runArgs, RUN_COMMAND_VAR, TerminalRegistry, type SpawnPty } from '../../src/main/terminal/pty'
+import { commandWithVariables, runArgs, RUN_COMMAND_VAR, TerminalRegistry, type SpawnPty } from '../../src/main/terminal/pty'
 import type { ShellIntegration } from '../../src/main/terminal/shell-integration'
 import { fakePty, SINK, WIN_ENV, WINDOWS_POWERSHELL } from './terminal-fake-pty'
 
@@ -189,5 +189,66 @@ describe('attach and stop', () => {
 
   it('stop() of a terminal that does not run is no error', async () => {
     await expect(registryOf('linux').registry.stop('k')).resolves.toBeUndefined()
+  })
+})
+
+// The Terminal of a Vendor account's sign-in (worfy-accounts ticket 04): main opens it with the account's folder in
+// `env`; the shell gets it on top of the login shell's environment, and a shell that already runs keeps its own.
+describe('the variables a Terminal opens with', () => {
+  const WORK = '/Users/someone/.claude-work'
+
+  it('the shell gets `env` on top of the login shell, with the terminal variables still its own', async () => {
+    const { registry, spawned } = registryOf('darwin')
+    await registry.open('sign-in', { ...OPEN, command: 'claude', env: { CLAUDE_CONFIG_DIR: WORK } }, CLIENT, SINK)
+    expect(spawned).toHaveLength(1)
+    expect(spawned[0]?.env).toMatchObject({ CLAUDE_CONFIG_DIR: WORK, SHELL: '/bin/zsh', PATH: '/bin', TERM: 'xterm-256color', PWD: OPEN.cwd })
+  })
+
+  it('a Terminal opened without `env` has no folder variable of an account', async () => {
+    const { registry, spawned } = registryOf('darwin')
+    await registry.open('plain', OPEN, CLIENT, SINK)
+    expect(spawned[0]?.env).not.toHaveProperty('CLAUDE_CONFIG_DIR')
+    expect(spawned[0]?.env).not.toHaveProperty('CODEX_HOME')
+  })
+
+  it('a shell that already runs keeps its own variables: nothing new starts', async () => {
+    const { registry, spawned } = registryOf('linux')
+    await registry.open('sign-in', { ...OPEN, env: { CODEX_HOME: '/home/someone/.codex-work' } }, CLIENT, SINK)
+    const again = await registry.open('sign-in', { ...OPEN, env: { CODEX_HOME: '/home/someone/.codex-other' } }, {}, SINK)
+    expect(again.started).toBe(false)
+    expect(spawned).toHaveLength(1)
+    expect(spawned[0]?.env).toMatchObject({ CODEX_HOME: '/home/someone/.codex-work' })
+  })
+})
+
+// Review of PR #2814, round 1: a login shell reads its rc files after it starts, and one that exports CLAUDE_CONFIG_DIR
+// itself would win over the environment. So the typed command carries the variables too, in the form of its shell:
+// a prefix of the command in a POSIX shell (Git Bash too), `$env:` in PowerShell (worfy runs no cmd.exe, ADR-0054).
+describe('the command typed with its variables', () => {
+  const ODD = "/Users/someone/it's my .claude-work"
+
+  it('a POSIX shell: NAME=<single-quoted value> before the command, a single quote kept as one', () => {
+    expect(commandWithVariables({ file: '/bin/zsh' }, 'claude', { CLAUDE_CONFIG_DIR: ODD }, 'darwin')).toBe(`CLAUDE_CONFIG_DIR='/Users/someone/it'\\''s my .claude-work' claude`)
+    expect(commandWithVariables({ file: '/bin/bash' }, 'codex login', { CODEX_HOME: '/home/someone/.codex-work' }, 'linux')).toBe("CODEX_HOME='/home/someone/.codex-work' codex login")
+  })
+
+  it('Git Bash on Windows: the POSIX form, the backslashes of the path kept inside the quotes', () => {
+    expect(commandWithVariables({ file: GIT_BASH, gitBash: true }, 'claude', { CLAUDE_CONFIG_DIR: 'C:\\Users\\someone\\.claude-work' }, 'win32')).toBe(
+      "CLAUDE_CONFIG_DIR='C:\\Users\\someone\\.claude-work' claude",
+    )
+  })
+
+  it("PowerShell: $env:NAME = '<value>' before the command, a single quote doubled", () => {
+    expect(commandWithVariables({ file: WINDOWS_POWERSHELL }, 'codex login', { CODEX_HOME: "C:\\Users\\someone\\it's .codex-work" }, 'win32')).toBe(
+      "$env:CODEX_HOME = 'C:\\Users\\someone\\it''s .codex-work'; codex login",
+    )
+  })
+
+  it('no variables: the command as it is', () => {
+    expect(commandWithVariables({ file: '/bin/zsh' }, 'gh auth login', {}, 'darwin')).toBe('gh auth login')
+  })
+
+  it('a variable name that is not a plain name is refused', () => {
+    expect(() => commandWithVariables({ file: '/bin/zsh' }, 'claude', { 'A;B': 'x' }, 'darwin')).toThrow('not a variable name')
   })
 })

@@ -27,6 +27,61 @@ the file: after a restart of worfy, or when Autopilot starts the Orchestrator ag
 **Hide tools.** A button in the header folds tool calls into one "N tools" line. A failed call and a call that starts a Subagent
 stay visible. The choice is per Session, in the window's local storage, and follows the Session to its new id.
 
+**Sequence.** A switch `Transcript | Sequence` in the header of the Session view and of a read-only view, a Subagent's
+too, shows one turn as a sequence diagram in place of the log; Hide tools is hidden while it does. In the default window the
+switch shows its icons, and its names only in a wider header. A turn runs from a message of the person to their next one.
+`‹ Prompt 5 of 6 · 3 turns ›` picks it, the last one first, from the messages the Transcript holds; while the Transcript has
+an earlier part not read yet, it says "of the last 6", and ‹ on the first reads that part. Inside, a section per turn of
+Claude Code, `Turn 1 · you` or `Turn 2 · report from Explore`, folds to its header with its length and number of steps.
+Lifelines: You, Agent, each Subagent of the turn and each tool called. A call is a solid arrow with the tool's name as a
+coloured chip and its argument in monospace: a file's name bold and its folder dim, a command's program bold. A short
+answer that went well stays on the call's line (`✓ 0.4 s`); an error and a call of 10 s or more answer with a dashed
+arrow of their own. Calls whose times overlap stand in a frame `parallel ×N`, a failed call and its repeats in `retry ×N`,
+and three or more calls of one tool in a row fold into one line (`Read ×14`) that opens on a click. A Subagent's lifeline
+runs from its start to its end, its steps on it; what came after the person's next message stands after a line that says
+so, with its report marked. A compaction is a band across every lane. A click
+on a step opens its panel: the tool, the argument, its start, its length and the first line of its result or error, and
+"Show in Transcript", which goes back to the log and lights the call's row. The text is the text of the events the
+Transcript shows, placeholders of Masking included. A Session that Claude Code has not named yet has no Sequence.
+
+Above the diagram, the strip **Where time went** splits the turn's time into Tools, Model, Subagents, Waiting for you
+and Compaction, each with its length and share. Each moment goes to one part: a wait for you first, then a compaction,
+then a call (the call that started a Subagent counts as Subagents), then the model while a section runs; a background
+Subagent counts only while no section runs. A Claude Code Session's turn takes worfy's journal of its states (see
+[Storage and diagnostics](storage-and-diagnostics.md)): a wait for your answer is a dashed arrow from Agent to You of
+its own, so a `git push` that waited 25 minutes for a permission answers in its own 2 s, and its panel shows "Waited for
+you"; a compaction starts at its `compacting` status; and each section's header shows its duration, tokens and cost
+(the rise of the Vendor's running total). A turn from before the journal — or of a Session worfy did not run — says it
+has no journal and shows no waits and no section numbers. A stretch in which the agent went quiet (no sign of life for
+10 minutes) is a mark `quiet N min` on the Agent's lifeline. In a turn read from the files that is 10 minutes or more
+inside a section with no record of the turn, no wait for you, no Subagent running and no compaction, and only in a turn
+the journal covers.
+
+**Open in Sequence** of Run history's Links (an Orchestrator turn, an agent) and of Work track's Span panel (a Session
+turn, a Subagent) opens the Session view straight in Sequence, on the turn a moment falls in: the last message of the
+person at or before it, read from the earlier part of the transcript when the Transcript has not read that far. The
+section that holds the moment is scrolled to the top and lit. A button left of the picker, `← Run history` or
+`← Work track`, goes back there once; the Session stays on that turn.
+
+**A live turn.** The last turn of a Session worfy runs, when its message was sent while worfy held the Session, grows in
+the Sequence as its events come: new calls, their answers, a new section, the report of a Subagent. Steps of a background
+Subagent appear as it takes them, after the agent's answer too, and its report starts the next section. While the
+Session waits for your permission or answer, the dashed arrow to You says `waiting for you · 12 s` and counts on; once
+answered, it keeps the length of the wait. Below the diagram, while anything of the turn runs, a line says what the agent
+and each working Subagent are doing now and for how long, as the line at the end of the Transcript does; it goes when all
+of the turn has ended. While the view stays at the bottom, it follows the new rows; a section Open in Sequence scrolled
+to stays in view until you scroll yourself. A call still running and a wait still open count up to now in the strip
+Where time went and in the panel's "Waited for you". The live turn is built from the stream, not from the journal of
+states: its waits are the stream's permission and question requests, a `quiet N min` mark comes from the stream's own
+quiet signal, and its sections' headers show no tokens or cost. It does not say it has no journal.
+
+**What the Sequence does not show.** An older turn of a Codex Session is read from Codex only when you open it, by a
+short `codex app-server`. Codex keeps no transcript of a Subagent, so each of its Subagents is one lifeline from its
+start to its end with no steps on it. Such a turn has no journal of states and says nothing of one. A window on a
+Project of a Linked machine reads no older turn of its Sessions: the channel of a turn is `local`, so the window asks
+its own Machine, which has no transcript of that Session. The Sequence asks no model: there is no summary of a turn
+and no diagram of a Session's states.
+
 **Masked values.** A Session's events carry the placeholders Masking put in place of hidden values (`‹API_KEY_1›`), as the
 model got them. The Transcript shows the real values instead, in prompts, the agent's text (prose and code alike) and
 thinking, each with a dashed underline and its placeholder in the tooltip. Tool calls show what the agent ran, placeholders and
@@ -85,6 +140,24 @@ The find bar opens with Ctrl+F, and back is Ctrl+[.
   placeholders, and the `claudeHome` channels that give a Linked machine text read from a transcript — the transcripts,
   the Subagents and their push, the search, the titles, Find — mask it on the way out, as `bindings.signals` and its push
   do.
+- **The Sequence draws a finished model.** A Session's turn comes from `claudeHome.agentTurn`, read from its files where
+  the transcript index runs, not in the window ([ADR-0116](../adr/0116-main-thread-budget.md)). The window subscribes to
+  it while it shows it, and main pushes it again as the files grow; a Codex Session's turn is asked once. A Subagent's
+  window builds its own turn from the events it read. Its rows are drawn as the Transcript's are, at most 250 around the
+  visible part. Main hands the index the folder of the journals of states with the question; the index reads the
+  Session's journal there next to its transcript, so the main thread parses neither.
+- **A live turn comes from the stream.** The running turn is built in the window from the Session's events, with the
+  waits from its permission and question requests. Its Subagents' steps are the lists the Session's store keeps per
+  Subagent apart from the window of 5000 events. While a Sequence view is open, those lists keep every step of the
+  turn — 10 000 events in all, then the oldest steps of the Subagent that stepped longest ago go first —, and the list
+  of a finished Subagent stays; the store names it as ended, so it has no status line, also when only the Codex tree
+  says it ended. Once the view closes, they go back to the latest 100 steps of each Subagent still running, 20 lists at most. Steps
+  the list no longer held when the view opened come from the Subagent's file when the transcript index read one.
+- **Budgets.** The read of a big turn stays off the main thread: for a turn of 5638 calls with 60 background
+  Subagents, whose files hold about 72 MB, the ask and a push after one more step hold the main thread at most 50 ms
+  each ([ADR-0116](../adr/0116-main-thread-budget.md)). `pnpm test:frames` measures the frames of the Sequence on that
+  turn, scrolled to its end and back, and of a live turn with five background Subagents at work, by the same frame
+  budget as its other parts.
 - **A tail is safe to re-read.** The cursor moves only past complete lines and carries the file's identity, so a truncated or
   replaced file gives a `reset`.
 
@@ -97,6 +170,7 @@ The find bar opens with Ctrl+F, and back is Ctrl+[.
 | Fold, rows, drawn window | `src/renderer/session/fold.ts`, `src/renderer/session/Transcript.tsx`, `src/renderer/session/rows/` |
 | Find | `src/shared/transcript/find.ts`, `src/main/claude-home/transcript-find.ts`, `src/renderer/session/transcript-find.ts`, `src/renderer/session/SessionFind.tsx` |
 | Hide tools | `src/renderer/session/transcript-view.ts`, `src/renderer/session/HideToolsButton.tsx` |
+| Sequence | `src/renderer/agent-turn/SequenceView.tsx`, `src/renderer/agent-turn/sequence.ts`, `src/renderer/agent-turn/live.ts`, `src/renderer/session/store.ts`, `src/renderer/agent-turn/turn-store.ts`, `src/renderer/agent-turn/ViewSwitch.tsx`, `src/renderer/agent-turn/session-mode.ts`, `src/shared/agent-turn/model.ts`, `src/shared/agent-turn/time.ts`, `src/main/usage/transcript-index/turns.ts` |
 | Masked values | `src/renderer/session/transcript-view.ts`, `src/shared/ipc/agent.ts`, `src/main/ipc/agent.ts`, `src/main/masking/store.ts`, `src/main/ipc/claude-home.ts`, `src/main/ipc/bindings.ts`, `src/main/agent/session/masking.ts` |
 | Project search | `src/main/claude-home/search.ts`, `src/renderer/palette/CommandPalette.tsx` |
 | A Codex thread's transcript | `src/main/vendors/codex/history.ts`, `src/main/vendors/codex/sessions-on-canvas.ts`, `src/main/ipc/claude-home.ts` |
@@ -108,7 +182,7 @@ and a cursor. Later reads continue from the cursor, and "Load earlier" reads bac
 `joinPastAndLive` joins the file's events with the live ones, and `foldTranscript` turns them into rows.
 
 **Main tests.** `test/contract/transcript-parse.test.ts`, `test/contract/transcript-find.test.ts`,
-`test/unit/transcript-find.test.ts`, `test/unit/transcript-hide-tools.test.tsx`, `test/unit/session-find.test.tsx`, `test/unit/session-read-only-resume.test.tsx`,
+`test/unit/transcript-find.test.ts`, `test/unit/transcript-hide-tools.test.tsx`, `test/unit/sequence-view.test.tsx`, `test/contract/agent-turn-run-history.test.ts`, `test/unit/sequence-live.test.tsx`, `test/unit/sequence-live-script.test.ts`, `test/contract/main-thread-budget.test.ts` (the big turn), `test/e2e/frame-budget.spec.ts` (the parts `sequence` and `live-turn`, report-only: printed, not judged), `test/unit/session-find.test.tsx`, `test/unit/session-read-only-resume.test.tsx`,
 `test/contract/session-history-tail.test.tsx`, `test/e2e/session-history-tail.spec.ts`, `test/e2e/external-session.spec.ts`,
 `test/contract/codex-history.test.ts`, `test/e2e/codex-transcript-search.spec.ts`.
 
@@ -116,9 +190,28 @@ and a cursor. Later reads continue from the cursor, and "Load earlier" reads bac
 
 ### Behaviour
 
-Claude home is Claude Code's own folder, `~/.claude`. worfy reads it and writes nothing there from this Feature; the one
-transcript worfy makes is the copy of "Fork from here" ([Sessions](sessions.md)). It gives worfy three
-things for a Project: the live Sessions, the past Sessions and their transcripts.
+Claude home is Claude Code's own folder, `~/.claude`, and the folder `CLAUDE_CONFIG_DIR` names when the environment of the
+login shell sets it: the Sessions worfy starts get that environment, and a second Claude Code account kept through the
+shell writes its transcripts and live Sessions there. worfy reads each folder of that list and writes nothing there from
+this Feature; the one transcript worfy makes is the copy of "Fork from here" ([Sessions](sessions.md)). It gives worfy
+three things for a Project: the live Sessions, the past Sessions and their transcripts, from every folder at once. The
+same list serves the search, the rule of Resume, the Orchestrator's saved Session, the Masking's prune, Work track, the
+Flight Recorder and the Limits ledger.
+
+The folder is spelled as the environment gives it; one that names `~/.claude` itself is listed once — through a link, or
+in another letter case on macOS and Windows. A Session whose transcript lies in two folders (one copied into the other)
+is read once, from its newest file. When the login shell did not answer and the Sessions got the minimal environment,
+the list may miss a folder: then the Masking deletes no table and the Orchestrator keeps its saved Session rather than
+take a missing transcript for gone. A test or e2e run sets `WORFY_CLAUDE_HOME`: then that folder alone is read, and the
+shell's folder never reaches a test.
+
+The folder of each [Vendor account](vendors.md) of the Machine (Settings → Vendors) follows them in the list, spelled as the
+account keeps it; for Codex likewise after `~/.codex` and `CODEX_HOME`. A folder already in the list is not read twice.
+Every reader above finds the transcripts and live Sessions of an account's folder as it finds those of `~/.claude`. A
+live or past Session found in an account's folder carries the id of that account, by which the interface can show the
+account's label; a Session of `~/.claude` or of the shell's folder — the first account — carries none. The Canvas and the
+rule of Resume read the list with the ids. The Codex threads of an account's folder are not on the Canvas yet: worfy asks
+Codex for its history through one app-server, which reads the folder of worfy's own environment.
 
 **A live Session** is an entry in Claude Code's registry of Sessions whose process runs and whose start time matches, so a reused
 process id does not count. Its status is idle, busy or unknown. A Session started outside worfy gets a read-only Node when it starts, placed
@@ -178,6 +271,7 @@ of one.
 | Live and past Sessions, watching, process checks | `src/main/claude-home/registry.ts` |
 | The kept lists of worktrees; the one poll of the registry folder | `src/main/claude-home/worktree-lists.ts`, `src/main/claude-home/registry-poll.ts` |
 | The user's model and effort | `src/main/claude-home/user-model.ts` |
+| The list of Claude Code and Codex folders of the Machine (ADR-0124) | `src/main/storage/vendor-homes.ts` |
 | The folder's path, `WORFY_CLAUDE_HOME` in tests | `src/main/storage/paths.ts` |
 | Handlers and subscriptions, one watcher per client and Project | `src/main/ipc/claude-home.ts` |
 | Channels | `src/shared/ipc/claude-home.ts` |
@@ -191,7 +285,8 @@ also passes the live Sessions to `liveSessionListeners`, which is how `src/main/
 **Main tests.** `test/contract/claude-home-registry.test.ts`, `test/contract/claude-home-registry-missed-event.test.ts`,
 `test/contract/claude-home-registry-processes.test.ts`, `test/contract/claude-home-registry-watch-cost.test.ts`,
 `test/contract/claude-home-isolation.test.ts`, `test/contract/claude-home-process-starts.test.ts`,
-`test/contract/claude-home-link-root.test.ts`, `test/contract/claude-home-search.test.ts`.
+`test/contract/claude-home-link-root.test.ts`, `test/contract/claude-home-search.test.ts`, `test/contract/claude-config-dir.test.ts`,
+`test/contract/vendor-account-homes.test.ts`, `test/unit/vendor-homes.test.ts`, `test/unit/vendor-homes-readers.test.ts`.
 
 ## Memory
 
@@ -251,6 +346,10 @@ by the window shown here.
   every new one under Reduce motion. A screen reader gets the final value.
 - **Several sections** make the panel compact, so it fits next to the rest of the toolbar in a 1280 px window and the Project
   title with its branch line stays whole: no "Limits" heading and a thin line between the sections.
+- **A section per Vendor account.** A Vendor with two accounts or more ([Vendors](vendors.md)) gets a section per account,
+  each with its own windows and the account's label beside the logo (the first account's is `Default` until renamed); the
+  tooltip and the accessible name say `Claude Code · Work limits`. An e-mail never shows. With one account per Vendor the panel
+  is as described above.
 
 - **Value:** the used share, `62%`. Without a share it is the status in words: allowed, near limit, limit reached.
 - **Reset:** `14:20` for the 5-hour window and `Thu 09:00` for the 7-day one, with `resets 14:20` and `resets Thu 09:00` as their
@@ -315,6 +414,22 @@ The Session view's header shows the same share in its field **Week** ([Sessions]
 - **A Codex turn refused by its Limits** gives a `limit_reached` event before the turn's result: the windows are read again on the
   Session's own app-server, and a used-up window with a reset time is the one to wait for; otherwise it is a quota with nothing to
   wait for.
+- **One window per Vendor account.** Each account keeps its own Limits: the first account of a Vendor in `limits.json` and
+  `statusline-limits.json` of the data folder, as before accounts, any other in `limits-<id>.json` and
+  `statusline-limits-<id>.json`, named by the account's id, never its e-mail
+  ([ADR-0005](../adr/0005-worfy-own-state-inventory.md), Amendment of 2026-12-09). A Session's `rate_limit_event` goes to the
+  account of the Project whose folder it runs in. The status line of an account's folder names the account to the script
+  (`--worfy-account <id>`); "Set up…" of "Limits from terminal" points the status line of every account folder that exists,
+  after the same consent. The usage request and the Codex poll of an account other than the first run in that account's
+  folder, only while a Project uses it.
+- **Waits read the Project's account.** The Limits wait of an Autopilot run, the Auto-continue of an Orchestrator, the
+  threshold of a Schedule ([ADR-0118](../adr/0118-schedules.md), Amendment of 2026-12-09), the forecast of a run, the
+  Limits wait of a Session on the Canvas and the Assistant's actions on that Session read the window of the account the Project names
+  ([Projects](projects.md)); a Project on "Work" never waits for another account's reset. The Assistant's own wake and
+  its budget check, Terminal AI and the Auto-continue of a turn started by hand still read the first account's window:
+  they run on the Machine, not on a Project's account. The Plan preset in Settings reads the plan of the account the
+  Session works in, and names it when the Vendor has two accounts. The Limits ledger counts, in an account's window, only
+  the Sessions in that account's folders, and the Assistant's calls only in the first account's.
 
 #### Windows
 
@@ -328,7 +443,8 @@ event that says the data folder is gone: Windows would send such events without 
 | What | Where |
 | ---- | ----- |
 | Reading sources, merge, bars (pure) | `src/shared/agent/limits.ts` |
-| Tracker, `limits.json` in the data folder, following the status line file | `src/main/agent/limits.ts` |
+| Tracker, `limits.json` in the data folder, following the status line file; a tracker per Vendor account (`LimitsByAccount`) | `src/main/agent/limits.ts` |
+| The Limits of a Project: the window of its Vendor account, the accounts the probe asks | `src/main/agent/project-limits.ts` |
 | The usage request, the poll of Codex | `src/main/agent/limits-usage.ts` |
 | Codex's windows and events | `src/main/vendors/codex/limits.ts`, `src/main/vendors/codex/session.ts` |
 | The script behind the status line | `scripts/statusline-bridge.sh`, `scripts/statusline-bridge.mjs` |
@@ -344,6 +460,7 @@ stale without a new value.
 
 **Main tests.** `test/unit/limits.test.ts`, `test/unit/limits-usage.test.ts`, `test/contract/limits.test.ts`,
 `test/contract/limits-watch-root.test.ts`, `test/unit/limits-meter.test.tsx`, `test/contract/codex-session-limits.test.ts`,
-`test/e2e/limits.spec.ts`, `test/e2e/limits-vendors.spec.ts`; the share of the week on the Canvas:
+`test/e2e/limits.spec.ts`, `test/e2e/limits-vendors.spec.ts`; the Vendor accounts: `test/contract/limits-accounts.test.ts`,
+`test/unit/limits-accounts.test.ts`, `test/unit/limits-meter-accounts.test.tsx`; the share of the week on the Canvas:
 `test/unit/limits-share.test.tsx`, `test/unit/ticket-card.test.tsx`, `test/unit/orchestrator-node.test.tsx`,
 `test/e2e/limits-share.spec.ts`.

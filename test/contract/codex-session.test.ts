@@ -31,7 +31,7 @@ import { OUTPUT_AFTER_EXIT_MS } from '../../src/main/vendors/codex/app-server'
 import { UNATTENDED_DECLINED_MESSAGE } from '../../src/main/vendors/codex/approvals'
 import type { CodexRuntime } from '../../src/main/vendors/codex/binary'
 import { codexDriver } from '../../src/main/vendors/codex'
-import { CODEX_CAPABILITIES, codexCapabilities } from '../../src/main/vendors/codex/capabilities'
+import { CODEX_CAPABILITIES, codexCapabilities, codexRunnableModels } from '../../src/main/vendors/codex/capabilities'
 import { CODEX_COMPACT_PROMPT, codexSessions } from '../../src/main/vendors/codex/session'
 import { dataRoot } from '../../src/main/storage/paths'
 import { removeTestTree } from '../remove'
@@ -594,7 +594,9 @@ describe('a Codex Session: model, effort and preset', () => {
       // Codex's own `minimal` since the pickers read the capabilities (worfy-multi-vendor ticket 25).
       { value: 'gpt-5.4', displayName: 'GPT-5.4', efforts: ['minimal', 'low', 'medium', 'high'], defaultEffort: 'low' },
     ])
-    expect(at.requests('model/list').map((request) => request.params)).toEqual([{}, { cursor: 'page-2' }])
+    // Hidden models too (worfy-polish 218, round 2): the picker leaves them out, a scheduled run may name one.
+    expect(at.requests('model/list').map((request) => request.params)).toEqual([{ includeHidden: true }, { cursor: 'page-2', includeHidden: true }])
+    expect(await codexRunnableModels(session.handle)).toEqual(['gpt-5.5-codex', 'gpt-5.4', 'gpt-5.4-internal'])
 
     await session.handle.setModel('gpt-5.4')
     await session.handle.setEffort('high')

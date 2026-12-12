@@ -251,7 +251,7 @@ export class LedgerServiceBefore09 {
     if (this.options.index !== undefined) return this.options.index
     const platform = this.options.platform ?? process.platform
     const transcripts: LedgerTranscripts = {
-      claude: (input) => claudePart(input, filesOn(this.options.transcriptCache ?? appTranscriptCache), claudeHome(this.env), platform),
+      claude: (input) => claudePart(input, filesOn(this.options.transcriptCache ?? appTranscriptCache), [claudeHome(this.env)], platform),
       others: async (input) => {
         let unreadable = 0
         const usage = await readOtherProjectsUsage(input, { env: this.env, platform, cache: this.options.otherCache ?? otherProjectsCache(input.root), onUnreadable: () => void unreadable++ })

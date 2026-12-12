@@ -29,6 +29,7 @@ import type { AgentEvent, QueueSnapshot, SessionState } from '../../shared/agent
 import { LIVE_SESSIONS_FILE, LIVE_SESSIONS_VERSION, liveSessionsFileSchema, type LiveSession, type LiveSessionsFile } from '../../shared/agent/live-sessions'
 import type { OrchestratorView } from '../../shared/ipc/orchestrator'
 import type { SessionNodeView } from '../../shared/ipc/sessions'
+import { sessionAccountFields, type SessionAccount } from '../../shared/vendors/account'
 import type { VendorId } from '../../shared/vendors/vendor'
 import { isRunSession } from '../schedules/run-sessions'
 import type { EventSink, InputListener, Session } from './session'
@@ -60,7 +61,7 @@ export interface LiveSessionsDeps {
   /** Gets every action of a person on a live Session (SessionRegistry.observeInput); answers the unsubscribe. */
   observeInput(listener: InputListener): () => void
   /** The live Session `sessionId` (SessionRegistry.get); null when it is gone. */
-  session(sessionId: string): Pick<Session, 'sdkId' | 'unattended'> | null
+  session(sessionId: string): (Pick<Session, 'sdkId' | 'unattended'> & { readonly account?: SessionAccount | null }) | null
   /** The Project's data folder; throws for a Project that is not in the list. */
   dirOf(projectId: string): string
   /** The clock, in milliseconds; tests pass a fixed one. */
@@ -292,6 +293,8 @@ export class LiveSessions {
         nodeId: owner.nodeId,
         kind: owner.kind,
         vendor: owner.vendor,
+        // The account the live Session runs under (worfy-accounts ticket 06), as its record keeps it.
+        ...sessionAccountFields(session?.account),
         vendorSessionId: session?.sdkId ?? null,
         state: track.state,
         queue: {

@@ -7,19 +7,21 @@
 //
 // A window gets the list; each event of a source — a Card's file, a topic folder, a move of the main branch, a story
 // kept — changes the list the window has; a list equal to the one before is not sent; a Project is read at most once
-// per gap; a Linked machine's window sees the list with placeholders for the pictures; nothing is written into the
-// Project's repository.
+// per gap; a Linked machine's window sees the same list, its pictures too (ticket 13; their files: results-file.test.ts);
+// nothing is written into the Project's repository.
 import { execFileSync } from 'node:child_process'
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, relative } from 'node:path'
 import type { IpcMainInvokeEvent } from 'electron'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { pictureAtWidth, TILE_PICTURE_WIDTH } from '../../src/shared/images'
 import { IPC_CHANNEL_PREFIX, type IpcResult } from '../../src/shared/ipc/channels'
 import type { ResultsState } from '../../src/shared/ipc/results'
 import type { LayoutNode } from '../../src/shared/layout/types'
 import type { PrStoryAnswer, Story } from '../../src/shared/stories/schema'
 import type { ProjectLayout } from '../../src/main/workflow/folder'
+import { evidenceFileAt } from '../../src/shared/workflow/evidence'
 import type { WorkflowModel } from '../../src/shared/workflow/types'
 import { APP_URL, INDEX_HTML } from '../app-url'
 import { removeTestTree } from '../remove'
@@ -74,6 +76,8 @@ let dataDir: string
 let handlers: Map<string, Listener>
 let hub: import('../../src/main/results/hub').ResultsHub
 let cards: import('../../src/main/cards/store').CardStore
+let cardData: import('../../src/main/cards/data').CardDataStore
+let pictures: import('../../src/main/results/card-pictures').CardPictures
 let model: WorkflowModel
 /** The workflow hub's subscribers of the list, by root. */
 let following: Map<string, Set<string | number>>
@@ -195,6 +199,22 @@ beforeEach(async () => {
   layoutAsked = 0
   layoutOf = (at) => ({ ...fullLayout(at), finish: 'pr-green-ci' })
   cards = new CardStore({ dataDirOf: () => dataDir, projectIds: () => [PROJECT], delayMs: 20 })
+  const { CardPictures } = await import('../../src/main/results/card-pictures')
+  const data = await import('../../src/main/cards/data')
+  cardData = new data.CardDataStore(() => dataDir)
+  const sources = await import('../../src/main/results/sources')
+  // The pictures of the Cards (ticket 07): the real module over this data folder; the snapshot session is not asked here.
+  pictures = new CardPictures({
+    folders: () => ({ dataDir, cardsDir: join(dataDir, 'cards') }),
+    nodeSize: () => null,
+    cardData: () => null,
+    workflow: () => Promise.resolve(null),
+    changedAt: (_projectId, cardId) => sources.newestChange(join(dataDir, 'cards', cardId)),
+    theme: () => 'light',
+    session: () => {
+      throw new Error('no snapshot session in this test')
+    },
+  })
   const node = { id: 'c1', kind: 'card', x: 0, y: 0, data: { lastEditor: 'session-1', links: [{ epic: 'e', num: 3 }] } } as unknown as LayoutNode
   hub = new ResultsHub(
     new ResultSources({
@@ -221,6 +241,8 @@ beforeEach(async () => {
         model: () => Promise.resolve(model),
       },
       topicsPollMs: 50,
+      pictures,
+      onCardDataSet: data.onCardDataSet,
     }),
     { gapMs: 150, now: () => Date.now() },
   )
@@ -267,19 +289,19 @@ describe('results.get', () => {
     expect(hub.followed).toEqual([])
   })
 
-  it('a window of a Linked machine sees the list, with a placeholder for every picture, in the answer and every event after it', async () => {
+  // ADR-0120, Amendment of 2026-12-06 (worfy-results ticket 13): its pictures too, whose files it asks with results.file.
+  it('a window of a Linked machine sees the list as this Machine’s window does, its pictures too, in the answer and every event after it', async () => {
     const linked = makeWindow('link:machine-b/1')
     const own = makeWindow(1)
     const remote = await list(linked)
     const local = await list(own)
-    expect(remote.results.map((result) => result.id)).toEqual(local.results.map((result) => result.id))
-    expect(remote.results.map((result) => result.image)).toEqual(remote.results.map(() => ({ status: 'none', reason: 'other-machine' })))
-    expect(JSON.stringify(remote)).not.toContain('evidence/03-panel-dark.png')
-    expect(byId(local, 'screenshot:e/evidence/03-panel-light.png')?.image.status).toBe('evidence')
+    expect(remote).toEqual(local)
+    expect(byId(remote, 'screenshot:e/evidence/03-panel-light.png')?.image).toMatchObject({ status: 'evidence', darkPath: 'e/evidence/03-panel-dark.png' })
 
     write(join(root, 'docs', 'product', 'parity', 'second.html'), '<title>Second</title>')
     await vi.waitFor(() => expect(byId(lastOf(linked), 'prototype:parity/second.html')).toBeDefined(), { timeout: ms(3000), interval: 20 })
-    for (const state of linked.sent) for (const result of state.results) expect(result.image).toEqual({ status: 'none', reason: 'other-machine' })
+    await vi.waitFor(() => expect(lastOf(own)).toEqual(lastOf(linked)), { timeout: ms(3000), interval: 20 })
+    for (const state of linked.sent) for (const result of state.results) expect(result.image).not.toEqual({ status: 'none', reason: 'other-machine' })
   })
 })
 
@@ -359,6 +381,35 @@ describe('results.changed: the events of the sources', () => {
     expect(byId(state, 'screenshot:e/evidence/03-on-disk.png')).toMatchObject({ at: '2026-11-20T00:00:00.000Z', image: { status: 'evidence', commit: null } })
   })
 
+  it('Silent mode: an Evidence picture written again under its name, its Ticket untouched, comes with its new time, so its tile asks a new address (worfy-polish ticket 229)', async () => {
+    const workflow = join(scratch, 'workflow')
+    const tickets = join(workflow, 'tickets')
+    const shot = join(tickets, 'e', 'evidence', '03-on-disk.png')
+    write(shot, PNG)
+    utimesSync(shot, new Date('2026-11-20T00:00:00Z'), new Date('2026-11-20T00:00:00Z'))
+    const full = layoutOf(root)
+    layoutOf = () => ({ ...full, mode: 'silent', workflowFolder: workflow, ticketsRoot: tickets })
+    model = { ...modelOf(firstSha), tickets: [ticket(['03-on-disk.png'])], source: null }
+    const id = 'screenshot:e/evidence/03-on-disk.png'
+    const tileOf = (state: ResultsState | undefined) => {
+      const result = byId(state, id)!
+      return pictureAtWidth(evidenceFileAt(PROJECT, 'e/evidence/03-on-disk.png', null)!, TILE_PICTURE_WIDTH, Date.parse(result.at))
+    }
+
+    const window = makeWindow(1)
+    const first = await list(window)
+    expect(byId(first, id)).toMatchObject({ at: '2026-11-20T00:00:00.000Z', image: { commit: null } })
+    // The screenshot taken again: the workflow model does not change, only the file's bytes and time.
+    write(shot, Buffer.concat([PNG, Buffer.alloc(8)]))
+    utimesSync(shot, new Date('2026-11-21T00:00:00Z'), new Date('2026-11-21T00:00:00Z'))
+    await vi.waitFor(() => expect(byId(lastOf(window), id)?.at).toBe('2026-11-21T00:00:00.000Z'), { timeout: ms(3000), interval: 20 })
+    expect(tileOf(lastOf(window))).not.toBe(tileOf(first))
+    // A file unchanged since is no event: the list is not sent again.
+    const sent = window.sent.length
+    await settle(200)
+    expect(window.sent.length).toBe(sent)
+  })
+
   it('a topic folder changed: a prototype not in main comes with its time on disk; an edit of one in main takes the disk time too', async () => {
     const window = makeWindow(1)
     await list(window)
@@ -422,6 +473,78 @@ describe('results.changed: the events of the sources', () => {
     mainRefMoved(root)
     await settle(400)
     expect(first.sent).toHaveLength(1)
+  })
+})
+
+describe('the picture of a Card in the list (ticket 07)', () => {
+  it('a Card comes with the version its picture must show and none taken yet; a Linked machine’s window gets the same (ticket 13)', async () => {
+    const image = byId(await list(makeWindow(1)), 'card:c1')!.image
+    expect(image).toMatchObject({ status: 'picture', light: null, dark: null, gaveUp: false })
+    expect(byId(await list(makeWindow('link:machine-b/1')), 'card:c1')!.image).toEqual(image)
+  })
+
+  it('the Card’s data written: the Card comes with a new version, to take its picture again', async () => {
+    const window = makeWindow(1)
+    const before = byId(await list(window), 'card:c1')!.image
+    await settle(30)
+    cardData.set(PROJECT, 'c1', { n: 2 })
+    await vi.waitFor(
+      () => {
+        const image = byId(lastOf(window), 'card:c1')?.image
+        expect(image?.status === 'picture' && before.status === 'picture' ? image.stamp !== before.stamp : false).toBe(true)
+      },
+      { timeout: ms(3000), interval: 20 },
+    )
+  })
+
+  it('a picture kept: the list says so, with its file for the theme it was taken in', async () => {
+    const window = makeWindow(1)
+    const before = byId(await list(window), 'card:c1')!.image
+    if (before.status !== 'picture') throw new Error(before.status)
+    write(join(dataDir, 'card-pictures', `c1.${before.stamp}.light.png`), PNG)
+    // What main does once it kept a picture: it tells the list.
+    ;(pictures as unknown as { listeners: Set<(projectId: string) => void> }).listeners.forEach((listener) => listener(PROJECT))
+    await vi.waitFor(() => expect(byId(lastOf(window), 'card:c1')?.image).toEqual({ ...before, light: `c1.${before.stamp}.light.png` }), { timeout: ms(3000), interval: 20 })
+  })
+})
+
+describe('the picture of a prototype in the list (ticket 08)', () => {
+  const ID = 'prototype:parity/prototype-panel.html'
+
+  it('a prototype comes with the version of its file and none taken yet; a Linked machine’s window gets the same (ticket 13)', async () => {
+    const image = byId(await list(makeWindow(1)), ID)!.image
+    expect(image).toMatchObject({ status: 'picture', light: null, dark: null, gaveUp: false })
+    expect(byId(await list(makeWindow('link:machine-b/1')), ID)!.image).toEqual(image)
+  })
+
+  it('its file changed: it comes with a new version, to take its picture again', async () => {
+    const window = makeWindow(1)
+    const before = byId(await list(window), ID)!.image
+    const later = new Date(Date.now() + 60_000)
+    write(join(root, 'docs', 'product', 'parity', 'prototype-panel.html'), '<!doctype html><title>The panel, again</title>\n')
+    utimesSync(join(root, 'docs', 'product', 'parity', 'prototype-panel.html'), later, later)
+    await vi.waitFor(
+      () => {
+        const image = byId(lastOf(window), ID)?.image
+        expect(image?.status === 'picture' && before.status === 'picture' ? image.stamp !== before.stamp : false).toBe(true)
+      },
+      { timeout: ms(3000), interval: 20 },
+    )
+  })
+
+  it('a picture kept: the list says so, and it stays beside the Card’s pictures in the Project data folder', async () => {
+    const { prototypePictureKey } = await import('../../src/main/results/card-pictures')
+    const window = makeWindow(1)
+    const state = await list(window)
+    const before = byId(state, ID)!.image
+    const card = byId(state, 'card:c1')!.image
+    if (before.status !== 'picture' || card.status !== 'picture') throw new Error('no picture')
+    const name = `${prototypePictureKey('parity', 'prototype-panel.html')}.${before.stamp}.dark.png`
+    write(join(dataDir, 'card-pictures', name), PNG)
+    write(join(dataDir, 'card-pictures', `c1.${card.stamp}.dark.png`), PNG)
+    ;(pictures as unknown as { listeners: Set<(projectId: string) => void> }).listeners.forEach((listener) => listener(PROJECT))
+    await vi.waitFor(() => expect(byId(lastOf(window), ID)?.image).toEqual({ ...before, dark: name }), { timeout: ms(3000), interval: 20 })
+    expect(readdirSync(join(dataDir, 'card-pictures')).sort()).toEqual([`c1.${card.stamp}.dark.png`, name].sort())
   })
 })
 

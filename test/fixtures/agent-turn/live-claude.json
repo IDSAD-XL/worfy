@@ -1,0 +1,23 @@
+[
+  { "type": "prompt", "text": "Plan the change.", "at": 1000 },
+  { "type": "notice", "kind": "user", "text": "Plan the change.", "at": 1005 },
+  { "type": "init", "sdkSessionId": "dddddddd-0000-4000-8000-000000000004", "model": "claude-opus-5-5", "permissionMode": "default", "apiKeySource": "none", "cwd": "/repo/example", "claudeCodeVersion": "2.1.332", "slashCommands": [], "at": 1010 },
+  { "type": "tool_use", "id": "toolu_l_agent1", "name": "Agent", "input": { "description": "Scout the code", "subagent_type": "Explore", "run_in_background": true }, "messageId": "msg_l1", "parentToolUseId": null, "at": 2000 },
+  { "type": "subagent", "phase": "started", "taskId": "task_l1", "toolUseId": "toolu_l_agent1", "description": "Scout the code", "subagentType": "Explore", "status": null, "summary": null, "isBackgrounded": true, "taskType": "local_agent", "ambient": false, "at": 2010 },
+  { "type": "tool_result", "toolUseId": "toolu_l_agent1", "content": "Async agent launched successfully.", "isError": false, "parentToolUseId": null, "at": 2020 },
+  { "type": "tool_use", "id": "toolu_l_step1", "name": "Bash", "input": { "command": "git log --oneline -5" }, "messageId": "msg_l_sub1", "parentToolUseId": "toolu_l_agent1", "at": 2500 },
+  { "type": "subagent", "phase": "started", "taskId": "task_l_bash", "toolUseId": "toolu_l_step1", "description": "git log --oneline -5", "subagentType": null, "status": null, "summary": null, "isBackgrounded": true, "taskType": "local_bash", "ambient": false, "at": 2510 },
+  { "type": "text", "text": "A scout is on it.", "messageId": "msg_l2", "parentToolUseId": null, "synthetic": false, "at": 3000 },
+  { "type": "result", "subtype": "success", "isError": false, "error": null, "text": "A scout is on it.", "costUsd": 0.12, "durationMs": 2090, "numTurns": 2, "usage": { "inputTokens": 10, "outputTokens": 50, "cacheCreationInputTokens": 100, "cacheReadInputTokens": 3000 }, "terminalReason": null, "interrupted": false, "at": 3100 },
+  { "type": "subagent", "phase": "finished", "taskId": "task_l_bash", "toolUseId": "toolu_l_step1", "description": null, "subagentType": null, "status": "completed", "summary": null, "isBackgrounded": null, "taskType": null, "ambient": null, "reason": null, "at": 5000 },
+  { "type": "tool_result", "toolUseId": "toolu_l_step1", "content": "abc123 first", "isError": false, "parentToolUseId": "toolu_l_agent1", "at": 5010 },
+  { "type": "subagent", "phase": "finished", "taskId": "task_l1", "toolUseId": "toolu_l_agent1", "description": null, "subagentType": null, "status": "completed", "summary": "Agent \"Scout the code\" completed", "isBackgrounded": null, "taskType": null, "ambient": null, "reason": null, "at": 6000 },
+  { "type": "init", "sdkSessionId": "dddddddd-0000-4000-8000-000000000004", "model": "claude-opus-5-5", "permissionMode": "default", "apiKeySource": "none", "cwd": "/repo/example", "claudeCodeVersion": "2.1.332", "slashCommands": [], "at": 6010 },
+  { "type": "status", "status": "compacting", "permissionMode": null, "at": 6100 },
+  { "type": "notice", "kind": "notification", "text": "Context compacted (auto) · 812K → 41K", "at": 6600 },
+  { "type": "status", "status": null, "permissionMode": null, "at": 6610 },
+  { "type": "tool_use", "id": "toolu_l_read1", "name": "Read", "input": { "file_path": "/repo/example/src/plan.ts" }, "messageId": "msg_l3", "parentToolUseId": null, "at": 7000 },
+  { "type": "tool_result", "toolUseId": "toolu_l_read1", "content": "1\texport const plan = []", "isError": false, "parentToolUseId": null, "at": 7100 },
+  { "type": "text", "text": "The plan is ready.", "messageId": "msg_l4", "parentToolUseId": null, "synthetic": false, "at": 8000 },
+  { "type": "result", "subtype": "success", "isError": false, "error": null, "text": "The plan is ready.", "costUsd": 0.2, "durationMs": 2000, "numTurns": 2, "usage": { "inputTokens": 12, "outputTokens": 40, "cacheCreationInputTokens": 50, "cacheReadInputTokens": 3100 }, "terminalReason": null, "interrupted": false, "at": 8100 }
+]

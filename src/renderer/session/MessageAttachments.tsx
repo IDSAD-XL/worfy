@@ -3,8 +3,10 @@
 // a click or Close shut it); a document as a chip with an icon of its type, its format and its
 // name. No path is shown anywhere. The image comes from main's copy of it by worfy-image://
 // (src/shared/images.ts); an image with no copy — none was made, or it is gone — shows as a chip
-// with its name instead of a broken picture.
-import { useState, type ReactNode } from 'react'
+// with its name instead of a broken picture. In a message with several images ← and → go from one to
+// the next at full size (ImageGallery, worfy-polish ticket 223); the input field shows the images
+// attached to it the same way (MessageInput.tsx, AttachmentChips).
+import { useState, type KeyboardEvent, type MouseEvent, type ReactNode } from 'react'
 import { IMAGE_EXTENSIONS, type MessageAttachment } from '../../shared/agent/attachments'
 import { machineLabel } from '../../shared/cards/bridge'
 import { attachmentImageUrl } from '../../shared/images'
@@ -71,23 +73,78 @@ function ImageChip({ image }: { image: ImageAttachment }) {
 /**
  * The image at full size over the window; Escape, a click on it or Close shut it, and the focus goes back.
  * `actions`, buttons under the image, are the Evidence matrix's (src/renderer/canvas/nodes/EvidencePreview.tsx);
- * a message's image has none; so has `onError`, when the image does not load.
+ * a message's image has none; so has `onError`, when the image does not load. `onStep`, given when the
+ * picture has neighbours (ImageGallery), goes to the previous (-1) or the next (1) one: ← and →, or the
+ * Previous and Next buttons at the sides (worfy-polish ticket 223).
  *
  * A modal window of the kit (theme/kit/Dialog.tsx, worfy-ui-kit ticket 07), on its dialog layer: the
  * focus trap, Esc (which closes the picture, not the turn of MessageInput nor focus mode) and the focus
  * given back are the kit's. The window fills the backdrop, so a click anywhere on it is a click on the
  * picture.
  */
-export function ImageOverlay({ src, name, onClose, actions, onError }: { src: string; name: string; onClose: () => void; actions?: ReactNode; onError?: () => void }) {
+export function ImageOverlay({
+  src,
+  name,
+  onClose,
+  actions,
+  onError,
+  onStep,
+}: {
+  src: string
+  name: string
+  onClose: () => void
+  actions?: ReactNode
+  onError?: () => void
+  onStep?: (by: -1 | 1) => void
+}) {
+  const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
+    if (onStep === undefined || event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return
+    if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return
+    event.preventDefault()
+    onStep(event.key === 'ArrowLeft' ? -1 : 1)
+  }
+  // A press on a side button steps; the click does not reach the window, which would close.
+  const step = (by: -1 | 1) => (event: MouseEvent<HTMLButtonElement>) => {
+    event.stopPropagation()
+    onStep?.(by)
+  }
   return (
-    <Dialog open onClose={onClose} label={name} className="w-image-overlay" backdropClassName="w-image-overlay__backdrop" data-testid="image-overlay" onClick={onClose}>
+    <Dialog open onClose={onClose} label={name} className="w-image-overlay" backdropClassName="w-image-overlay__backdrop" data-testid="image-overlay" onClick={onClose} onKeyDown={onKeyDown}>
       <img className="w-image-overlay__image" src={src} alt={name} data-testid="image-overlay-image" onError={onError} />
       {actions}
+      {onStep === undefined ? null : (
+        <>
+          <button type="button" className="w-image-overlay__step w-image-overlay__step--previous" aria-label="Previous image" data-testid="image-overlay-previous" onClick={step(-1)}>
+            ‹
+          </button>
+          <button type="button" className="w-image-overlay__step w-image-overlay__step--next" aria-label="Next image" data-testid="image-overlay-next" onClick={step(1)}>
+            ›
+          </button>
+        </>
+      )}
       <button type="button" className="w-image-overlay__close" aria-label="Close" data-testid="image-overlay-close" onClick={onClose}>
         ×
       </button>
     </Dialog>
   )
+}
+
+/** An image the full-size view can show: its address and its name. */
+export interface ShownImage {
+  src: string
+  name: string
+}
+
+/**
+ * The images of one message at full size, one at a time, starting at `at` (worfy-polish ticket 223):
+ * ← and → go to the previous and the next one, round from the last to the first and back, so the
+ * Previous and Next buttons never disappear under the focus. One image steps nowhere: it has no buttons.
+ */
+export function ImageGallery({ images, at, onAt, onClose }: { images: readonly ShownImage[]; at: number; onAt: (at: number) => void; onClose: () => void }) {
+  const image = images[at]
+  if (image === undefined) return null
+  const onStep = images.length > 1 ? (by: -1 | 1) => onAt((at + by + images.length) % images.length) : undefined
+  return <ImageOverlay src={image.src} name={image.name} onClose={onClose} onStep={onStep} />
 }
 
 /**
@@ -102,32 +159,50 @@ function imageSrc(image: ImageAttachment): string | null {
   return machine !== null && label === null ? null : attachmentImageUrl(image.ref, image.mediaType, label)
 }
 
-function ImagePreview({ image }: { image: ImageAttachment }) {
-  const [broken, setBroken] = useState(false)
-  const [open, setOpen] = useState(false)
-  const src = imageSrc(image)
-  if (src === null || broken) return <ImageChip image={image} />
+/** The thumbnail of an image with a copy; a click opens it at full size. */
+function ImagePreview({ image, src, onOpen, onBroken }: { image: ImageAttachment; src: string; onOpen: () => void; onBroken: () => void }) {
   return (
-    <>
-      <button type="button" className="w-msg-image" aria-label={`Open ${image.name}`} title={image.name} data-testid="message-image" onClick={() => setOpen(true)}>
-        <img src={src} alt={image.name} onError={() => setBroken(true)} />
-      </button>
-      {open ? <ImageOverlay src={src} name={image.name} onClose={() => setOpen(false)} /> : null}
-    </>
+    <button type="button" className="w-msg-image" aria-label={`Open ${image.name}`} title={image.name} data-testid="message-image" onClick={onOpen}>
+      <img src={src} alt={image.name} onError={onBroken} />
+    </button>
   )
 }
 
-/** The attachments of a sent message; nothing when it has none. */
+/**
+ * The attachments of a sent message; nothing when it has none. Its images that show open at full size
+ * one after another (ImageGallery): documents and images shown as chips are not among them.
+ */
 export function MessageAttachments({ attachments }: { attachments: readonly MessageAttachment[] }) {
+  // The images whose copy did not load, by the key of their place: another image in this place is tried afresh.
+  const [broken, setBroken] = useState<ReadonlySet<string>>(() => new Set())
+  // Which of the shown images is open at full size.
+  const [open, setOpen] = useState<number | null>(null)
   if (attachments.length === 0) return null
+  const shown: ShownImage[] = []
+  const items = attachments.map((each, at) => {
+    // Keyed by the image's copy too: another image in this place is tried afresh.
+    const key = `${at}:${each.kind === 'image' ? (each.ref ?? '') : ''}:${each.name}`
+    const src = each.kind === 'image' && !broken.has(key) ? imageSrc(each) : null
+    // Its place among the images the full-size view goes through.
+    const place = src === null ? -1 : shown.push({ src, name: each.name }) - 1
+    return { each, key, src, place }
+  })
   return (
-    <ul className="w-msg-attachments" aria-label="Attachments" data-testid="message-attachments">
-      {attachments.map((each, at) => (
-        // Keyed by the image's copy too: another image in this place is tried afresh.
-        <li key={`${at}:${each.kind === 'image' ? (each.ref ?? '') : ''}:${each.name}`} className="w-msg-attachments__item">
-          {each.kind === 'image' ? <ImagePreview image={each} /> : <DocumentChip file={each} />}
-        </li>
-      ))}
-    </ul>
+    <>
+      <ul className="w-msg-attachments" aria-label="Attachments" data-testid="message-attachments">
+        {items.map(({ each, key, src, place }) => (
+          <li key={key} className="w-msg-attachments__item">
+            {each.kind === 'file' ? (
+              <DocumentChip file={each} />
+            ) : src === null ? (
+              <ImageChip image={each} />
+            ) : (
+              <ImagePreview image={each} src={src} onOpen={() => setOpen(place)} onBroken={() => setBroken((current) => new Set(current).add(key))} />
+            )}
+          </li>
+        ))}
+      </ul>
+      {open === null ? null : <ImageGallery images={shown} at={open} onAt={setOpen} onClose={() => setOpen(null)} />}
+    </>
   )
 }

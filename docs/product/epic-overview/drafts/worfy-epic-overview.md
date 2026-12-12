@@ -1,5 +1,7 @@
 # worfy-epic-overview: обзор Epic-а — прочитать и поправить Epic целиком
 
+Moved to: [.scratch/worfy-epic-overview/spec.md](../../../../.scratch/worfy-epic-overview/spec.md) — 2026-12-08
+
 Advisor draft
 
 Status: принят владельцем 2026-12-04: «да». Критик разобрал черновик (вердикт Split); владелец принял все три

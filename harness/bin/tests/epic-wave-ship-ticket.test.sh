@@ -1365,7 +1365,11 @@ for p in \
     '"${CLAUDE_PLUGIN_ROOT}/bin/ticket" block <epic> <NN> "<reason>" --waits owner' \
     'right away' \
     'It does not stay `claimed`' \
-    'names the question and what it waits for' \
+    'names what holds the ticket' \
+    '`--question "<the question, whole>?" --option "<option> (recommended)" --option "<option>"`' \
+    '`--action "<what to do, and where>"`' \
+    'Without `--question` or `--action` the block is refused' \
+    'is blocked without `--waits`' \
     'a `blocked` row in the wave report' \
     'the state file'"'"'s list of what waits for the owner' \
     'People in the Pipeline (`human-review`, `awaiting-merge`, section 0) stays `claimed`' \

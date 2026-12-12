@@ -7,7 +7,7 @@
 // any time zone.
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import type { Result } from '../../src/shared/results/result'
-import { dayLabel, LIBRARY_PAGE, libraryDays, libraryView, matchesFilter, matchesSearch, startOfYesterday, storiesSinceYesterday } from '../../src/shared/results/library'
+import { dayLabel, LIBRARY_PAGE, libraryDays, libraryEpics, libraryView, matchesEpic, matchesFilter, matchesSearch, startOfYesterday, storiesSinceYesterday } from '../../src/shared/results/library'
 
 const local = (day: number, hour: number, minute = 0): number => new Date(2026, 11, day, hour, minute).getTime()
 /** Saturday 2026-12-05, 10:00 local. */
@@ -193,5 +193,34 @@ describe('what Library shows: the 300 newest first, the older ones after «Show 
     expect(libraryView(mixed, { filter: 'stories', query: '', limit: 1 }).older).toBe(1)
     expect(libraryView(mixed, { filter: 'all', query: '#13', limit: 300 }).days.flatMap((day) => ids(day.stories))).toEqual(['story:s2'])
     expect(libraryView(mixed, { filter: 'cards', query: 'board', limit: 300 }).days.flatMap((day) => day.tiles.map((tile) => tile.result.id))).toEqual(['card:c1'])
+  })
+})
+
+// The filter by Epic (worfy-epic-overview ticket 07): «View all in Library» of an Epic overview's Materials opens it.
+describe('the filter by Epic', () => {
+  const all = [
+    result('screenshot', 'a', local(5, 9), { epic: 'shop-checkout', ticket: 1 }),
+    result('story', 'b', local(5, 8), { epic: 'shop-search', ticket: 2 }),
+    result('card', 'c', local(5, 7), { epic: 'shop-checkout' }),
+    result('prototype', 'd', local(5, 6)),
+  ]
+  const shown = (view: ReturnType<typeof libraryView>): string[] => view.days.flatMap((day) => [...day.tiles.map((tile) => tile.result.id), ...ids(day.stories.filter((story) => !day.tiles.some((tile) => tile.result.id === story.id)))])
+
+  it('keeps only the Results of the Epic; none keeps every one', () => {
+    expect(all.filter((each) => matchesEpic(each, 'shop-checkout')).map((each) => each.id)).toEqual(['screenshot:a', 'card:c'])
+    expect(all.filter((each) => matchesEpic(each, null))).toHaveLength(4)
+    expect(shown(libraryView(all, { filter: 'all', query: '', limit: 300, epic: 'shop-checkout' }))).toEqual(['screenshot:a', 'card:c'])
+    expect(shown(libraryView(all, { filter: 'all', query: '', limit: 300 }))).toHaveLength(4)
+  })
+
+  it('goes with the filter by kind and the search', () => {
+    expect(shown(libraryView(all, { filter: 'cards', query: '', limit: 300, epic: 'shop-checkout' }))).toEqual(['card:c'])
+    expect(shown(libraryView(all, { filter: 'all', query: 'title b', limit: 300, epic: 'shop-checkout' }))).toEqual([])
+  })
+
+  it('the Epics to choose from: each Epic a Result came from, by name, and the one asked for even without a Result', () => {
+    expect(libraryEpics(all)).toEqual(['shop-checkout', 'shop-search'])
+    expect(libraryEpics(all, 'shop-admin')).toEqual(['shop-admin', 'shop-checkout', 'shop-search'])
+    expect(libraryEpics([], null)).toEqual([])
   })
 })

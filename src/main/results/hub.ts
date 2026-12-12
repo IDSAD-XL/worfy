@@ -69,6 +69,16 @@ export class ResultsHub {
     return project.results
   }
 
+  /**
+   * Result `resultId` of Project `projectId`, null when the list has no such Result (worfy-results ticket 13: what
+   * `results.file` serves a file of). The list kept while a window is subscribed — a Linked machine's window that
+   * shows the Project is — otherwise one read of the sources, not kept. Rejects for a Project that is not in the list.
+   */
+  async find(projectId: string, resultId: string): Promise<Result | null> {
+    const results = this.projects.get(projectId)?.results ?? (await this.sources.read(projectId))
+    return results.find((result) => result.id === resultId) ?? null
+  }
+
   /** Ends `id`'s subscription to `projectId`; the last one to leave stops following the Project. False when it had none. */
   unsubscribe(projectId: string, id: number | string): boolean {
     const project = this.projects.get(projectId)

@@ -129,6 +129,18 @@ describe('acceptanceQueue', () => {
     expect(row).toMatchObject({ kind: 'ticket', ticket: { blockedReason: 'choose a name' } })
   })
 
+  it('a Waiting Ticket — blocked without Waits:, for a release or a date (worfy-polish ticket 220) — is not Waits for you, with a question or without', () => {
+    const groups = queue([
+      project('p', [
+        ticket('e', 1, 'blocked', [], { waits: null, blockedReason: 'waits for the 0.5 release' }),
+        ticket('e', 2, 'blocked', [item(1)], { waits: null, blockedReason: 'postponed by the owner' }),
+        ticket('e', 3, 'blocked', [], { waits: 'owner', question: 'Which name?', options: ['A (recommended)', 'B'] }),
+      ]),
+    ])
+    expect(shape(groups).waits).toEqual(['p e 03'])
+    expect(shape(groups).work).toEqual(['p e 02.1'])
+  })
+
   it('a Ticket with no status is not Waits for you: its waiting item is In work, and without one it is not shown', () => {
     const groups = queue([project('p', [ticket('e', 1, 'none', [item(1)], { statusRaw: null }), ticket('e', 2, 'none', [], { statusRaw: null, waits: 'owner' })])])
     expect(shape(groups).work).toEqual(['p e 01.1'])

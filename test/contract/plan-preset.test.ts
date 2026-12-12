@@ -224,6 +224,50 @@ describe('planPreset over the real bin/profile-set', () => {
   })
 })
 
+// worfy-accounts ticket 07 (story 24): the plan, and so the preset, is that of the Claude Code account the Project uses.
+describe('the plan of the Project account', () => {
+  const plan = (subscriptionType: string) => ({ get: async () => ({ subscriptionType, error: null }) })
+
+  it('reads the plan of the account the Project uses, named by its label, and applies its preset', async () => {
+    const module = planPresetHandlers({
+      plan: plan('Claude Max'),
+      accountPlan: () => ({ plan: plan('Claude Pro'), label: 'Work' }),
+      projects: () => [{ path: repo }],
+      profileSet,
+      setAppSettings: (patch) => void settings.push(patch),
+    })
+    const read = (await call(module, 'planPreset.read', { root: repo })) as { subscriptionType: string; account?: string; profile: { available: boolean; fingerprint: string } }
+    expect(read).toMatchObject({ subscriptionType: 'Claude Pro', account: 'Work', profile: { available: true } })
+    expect(JSON.stringify(read)).not.toContain('@')
+    expect(await call(module, 'planPreset.apply', { root: repo, plan: 'pro', expected: read.profile.fingerprint })).toMatchObject({ status: 'saved' })
+  })
+
+  it('refuses a preset of the plan of another account than the Project one', async () => {
+    const module = planPresetHandlers({ plan: plan('Claude Pro'), accountPlan: () => ({ plan: plan('Claude Max'), label: 'Work' }), projects: () => [{ path: repo }], profileSet, setAppSettings: (patch) => void settings.push(patch) })
+    await expect(call(module, 'planPreset.apply', { root: repo, plan: 'pro', expected: 'sha256:'.padEnd(71, '0') })).rejects.toThrow(/signed in with Claude Max/u)
+    expect(settings).toEqual([])
+  })
+
+  it('AccountPlans asks each account in its own folder and the first one through the driver', async () => {
+    const { AccountPlans } = await import('../../src/main/ipc/plan-preset')
+    const first = vi.fn(async () => ({ subscriptionType: 'Claude Max' }))
+    const inFolder = vi.fn(async (folder: string) => ({ subscriptionType: folder === '/Users/someone/.claude-work' ? 'Claude Pro' : 'Claude Team' }))
+    const plans = new AccountPlans((account) => (account === 'work0000example' ? '/Users/someone/.claude-work' : null), first, inFolder)
+    expect(await plans.of('work0000example').get()).toEqual({ subscriptionType: 'Claude Pro', error: null })
+    expect(await plans.of(null).get()).toEqual({ subscriptionType: 'Claude Max', error: null })
+    // An account gone from the Machine reads as the first one.
+    expect(await plans.of('gone0000example').get()).toEqual({ subscriptionType: 'Claude Max', error: null })
+    expect(inFolder).toHaveBeenCalledTimes(1)
+    expect(first).toHaveBeenCalledTimes(1)
+    // A Session's event sets the plan of its own account only.
+    plans.note('work0000example', 's1', { type: 'account', loggedIn: true, subscriptionType: 'Claude Max', apiProvider: 'firstParty', tokenSource: null })
+    expect(await plans.of('work0000example').get()).toEqual({ subscriptionType: 'Claude Max', error: null })
+    plans.note(null, 's2', { type: 'account', loggedIn: true, subscriptionType: 'Claude Pro', apiProvider: 'firstParty', tokenSource: null })
+    expect(await plans.of(null).get()).toEqual({ subscriptionType: 'Claude Pro', error: null })
+    expect(await plans.of('work0000example').get()).toEqual({ subscriptionType: 'Claude Max', error: null })
+  })
+})
+
 describe('PlanSource', () => {
   const account = (subscriptionType: string | null) => ({ type: 'account', loggedIn: subscriptionType !== null, subscriptionType, apiProvider: 'firstParty', tokenSource: null }) as const
 

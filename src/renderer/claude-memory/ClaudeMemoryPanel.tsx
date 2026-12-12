@@ -84,7 +84,7 @@ function Entry({ entry, repo, projectId, readAgain, onSessionOpened, draft, onNo
   }
   return (
     <li className="w-cmem__entry" data-testid="claude-memory-entry" data-file={entry.file}>
-      <button type="button" className="w-cmem__entry-head" aria-expanded={open || draft !== undefined} onClick={() => setOpen(!open)}>
+      <button type="button" className="w-hover-block w-hover-block--flush w-cmem__entry-head" aria-expanded={open || draft !== undefined} onClick={() => setOpen(!open)}>
         <span className="w-cmem__entry-name">{entry.name ?? entry.file}</span>
         {entry.type === null ? null : (
           <span className="w-cmem__chip" data-testid="claude-memory-type">
@@ -98,7 +98,7 @@ function Entry({ entry, repo, projectId, readAgain, onSessionOpened, draft, onNo
         {session !== null ? (
           <>
             Written by{' '}
-            <button type="button" className="w-cmem__link" title={`Open Session ${session}`} onClick={() => openWriter(session)}>
+            <button type="button" className="w-link w-cmem__link" title={`Open Session ${session}`} onClick={() => openWriter(session)}>
               Session {shortId(session)}
             </button>
           </>

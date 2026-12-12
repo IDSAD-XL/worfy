@@ -45,6 +45,10 @@
 //     into every answer.
 //     A pull of graphql.json with `"hidden": true` sits in a repository the token cannot see: its alias is null and
 //     the error is "Could not resolve to a Repository with the name …", as GitHub answers for a private one.
+//     A pull with `"internalError": {"message"?, "always"?}` fails every details query that asks for it: the body is
+//     only `{"errors": [{"message"}]}` (no data), gh exits 1 with "GraphQL: <message>". The message is GitHub's
+//     "Something went wrong while executing your query …" by default; without `always` only a query that names
+//     `requiredReviewers` fails, as GitHub fails on the required reviewers of some rulesets (worfy-polish 235).
 //     The files Viewed on github.com (worfy-pr-review ticket 09, `viewerViewedState`, variables `owner`, `name`, `pr`)
 //     come from the pull's `"viewed": {"<path>": "VIEWED"|"UNVIEWED"|"DISMISSED"}`, one page; a PR it does not know is null.
 //   - graphql-503: a number; that many `api graphql` calls fail with HTTP 503 first, one less each time.
@@ -315,6 +319,13 @@ function graphql() {
   if (query.includes('pullRequest(number: $k0)')) {
     const aliases = Object.keys(vars).filter((name) => /^k\d+$/.test(name))
     if (world.detailsMax !== undefined && aliases.length > world.detailsMax) fail("gh: We couldn't respond to your request in time. (HTTP 504)")
+    const broken = aliases
+      .map((key) => world.pulls.find((each) => each.repo === `${vars[`o${key.slice(1)}`]}/${vars[`n${key.slice(1)}`]}` && each.number === Number(vars[key])))
+      .find((pull) => pull?.internalError !== undefined && (pull.internalError.always === true || query.includes('requiredReviewers')))
+    if (broken !== undefined) {
+      graphqlAnswer({ errors: [{ message: broken.internalError.message ?? 'Something went wrong while executing your query on 2026-12-09T15:50:28Z. Please include `0000:1111:2222:3333:44444444` when reporting this issue.' }] }, rateLimit)
+      return
+    }
     const data = { rateLimit }
     const errors = []
     for (const key of aliases) {

@@ -82,6 +82,16 @@ asked again, because the first-run check already requires its sign-in. A sign-in
 seconds refuses nothing, and the Session then shows the Vendor's own error. A Node whose Vendor this build does not know
 keeps it and refuses to start. The Orchestrator runs on the Project's default Vendor (see **Orchestrator** below). A Session that "Ship ticket" starts is always Claude Code, whatever the Project's default Vendor.
 
+**Vendor account.** A new Session runs under the Vendor account its Project uses for its Vendor
+([Projects](projects.md)); a Session has no account choice of its own. It records that account and the fingerprint of
+its sign-in next to its Vendor: in the Node's data, in `live-sessions.json`, in the journal of an Autopilot run and in the
+line of a scheduled run. A record without an account is the Vendor's first account; a Session found in an account's
+folder has that account. Every process of the Session — after a crash, a Restart, or a move between attended and
+unattended — goes on under the recorded account. Resume, Start, Continue and Fork from here check it against the
+Project's account first: a Session started under another account, or under an earlier sign-in of the same account,
+stays readable and is not continued; "New session" starts the conversation over under the Project's account
+([ADR-0125](../adr/0125-session-keeps-its-vendor-account.md)).
+
 **Picking the Vendor and signing in.** "New session" in the sidebar opens the list "New session on", Settings → Vendors holds
 each Vendor's sign-in, and a badge shows each Session's Vendor: all three are on [Vendors](vendors.md).
 
@@ -222,6 +232,7 @@ folder its transcript records, or in the Project root when none is recorded. The
 | A live process in a terminal | Still running in terminal |
 | A live process in Claude desktop | Still running in Claude desktop |
 | No transcript found | No transcript of this Session |
+| Started under another Vendor account than the Project's | Started under another account |
 | Its folder is gone | Folder no longer exists |
 
 A read-only Node turns live in place, keeping its id and position, and grows to the minimum live size. An archived Node
@@ -266,7 +277,8 @@ closed or archived. The new Session starts with the model, effort and permission
 servers turned off for it; the answers "Always allow" covers are not copied. The Orchestrator's fork is a plain Session;
 an Orchestrator under Autopilot runs in Autopilot's permission mode, and its fork starts with the picks saved for its Node
 instead. A transcript is copied outside the main process, so a long one does not hold the window; a refused fork leaves no
-Node and no file. A tool call, a Subagent's message, a Codex Session, a Product Session, a Session started in a terminal
+Node and no file. A Session of another Vendor account than the Project's is refused with `A Session of another account
+cannot be forked`. A tool call, a Subagent's message, a Codex Session, a Product Session, a Session started in a terminal
 or Claude desktop and a read-only Linked machine have no such icon. The latest message of a running Session gets it once
 Claude Code has written it to the transcript file; a prompt, once the agent has answered it.
 
@@ -321,7 +333,15 @@ Session itself is idle. The Node's badge then
 tells a question ("Waits for answer") from a permission request ("Needs permission") as before. Should main have no open
 request either, the chat says the Session waits for an answer this window cannot show; Interrupt refuses it.
 
-**Attachments.** "+", a drop anywhere on the chat and a pasted image all add a chip. A message takes 20 attachments.
+**Attachments.** "+", a drop anywhere on the chat and a pasted image all add an attachment to the field. A message
+takes 20 attachments. In the field of the Session view and of a Session Node, an image shows as a 48-pixel square
+thumbnail of itself, cropped to fill the square. Its name and size show on hover, and × in its corner removes it. Any
+other file is a chip with its icon, name, size and ×. The thumbnail is drawn from the image's bytes already in the window;
+nothing goes to main for it before the message is sent. A click on a thumbnail opens the image at full size over the
+window. ← and → go to the previous and the next image of the message, and so do the Previous and Next buttons at the
+sides. From the last image → goes on to the first, and ← from the first to the last. Escape, Close or a click on the
+picture closes it, and the focus goes back to the thumbnail. A sent message shows its images as thumbnails up to 160
+pixels on the longer side, and they open the same way, with the same arrows.
 
 - Images: PNG, JPEG, GIF and WebP, up to 3.75 MB each.
 - Files picked with "+" inside the Project go by their path, at any size.
@@ -415,7 +435,10 @@ at most, and an image's long side is scaled down to 1568 pixels before main chec
 
 **Session view.** The second view of the window, beside the Canvas. Its header holds the title ("Orchestrator" or "Session"
 and the Project), the Vendor badge of a Session Node, the state chip, the Session picker, Model, Effort, Permissions, Week,
-Hide tools and Interrupt. Week is the share of the 7-day Limits window this Session took, for every Session: `≈1.6%`, an
+the switch `Transcript | Sequence`, Hide tools (over the Transcript only) and Interrupt; Sequence is on
+[Transcripts and usage](transcripts-and-usage.md). A Product Session's header has neither the switch nor Hide tools. In a header under 1400 px wide (the default window) the switch shows
+its icons only and Week drops its trailing words «this session», so the model's name keeps some room. Week is the share
+of the 7-day Limits window this Session took, for every Session: `≈1.6%`, an
 estimate of the Limits ledger ([Transcripts and usage](transcripts-and-usage.md), "The share of the week on the Canvas").
 Without an estimate it shows the Session's tokens (`42K tokens`), and a dash before the ledger has counted a response of
 it. Its tooltip names the API dollars, `$0.0125 API-equivalent`: the Orchestrator's own cost, another Session's by the
@@ -481,27 +504,11 @@ opens the Orchestrator, which is started again if it is down. An Ask goes once i
 Assistant's Dismiss does not hide it. While the panel stands open on Work, whole or over the conversation, a question of a Session of
 its Project gets no toast; folded into the strip it hides none, and a question of another Project keeps its toast; the system notifications do not change. A window on a Project of a Linked machine with read-only access shows
 the Asks, and every answer in them is inactive with the reason as its tooltip. The next section is **Results**: what
-the work of the Project made, as tiles, the newest first — four in a 2×2 grid, or one row of two while more than one Ask
-waits. A tile is a Card, a prototype of a Product Session topic, or a screenshot or a clip of a Ticket's Evidence; a
-Code story is never a tile. The screenshots of one Ticket are one tile with "+N", in the theme of worfy; a clip shows its
-first frame with ▶. A Card and a prototype show a drawn tile, the icon of their kind and the title, until their
-pictures are taken. When nothing with a picture came in the last 7 days, no tiles show: the heading with "View all"
-stays, and so does the line of Code stories. Under the tiles, "N Code stories since yesterday →" counts the Code stories
-from the start of yesterday, and is gone when there are none. "View all" opens the Library with every kind; the line
-opens it on Code stories only; the Command palette's "Library" opens it from any view, the Canvas too. The Library is a
-layer over the window, Esc closes it: the Results by day, the tiles of a day on top and its Code stories as rows under
-them (title, PR, Ticket); a filter (All, Cards, Prototypes, Screenshots — clips too —, Code stories) and a search by
-title, Ticket, PR, Session and a prototype's topic; each Result says its Ticket, PR and Session. It shows the 300 newest first, and "Show
-older" adds the next 300; a tile loads its picture only once it is in view. A Result opens there as from a tile; a
-Card's details open inside the Library, with "← Library" back. A tile opens a Card's
-details in place of the sections (its picture, when it changed, Open on Canvas), a screenshot over the window, a clip
-playing over the window, and a prototype in the default program after the question worfy asks for any HTML file. A
-window on a Project of a Linked machine shows "Preview on the other Machine" in place of the picture of every tile and
-of a Card's details; its rows of In work show no picture. The tiles are
-buttons; a screen reader hears the kind, the title and how long ago. The last section is **In work**: the Tickets on a Stage of the Pipeline other than Queued and
+the work of the Project made, as tiles, with the Library of every Result behind "View all" ([Results and Library](results.md)). The last section is **In work**: the Tickets on a Stage of the Pipeline other than Queued and
 Done that are neither blocked nor waiting for the owner, each a row with the Ticket's title over the three steps Working
 (Implementing), PR (CI to Release) and Landing (Gate and merge to Closing), the step it is on marked. Rows stand under
 their Epic, "worfy-memory · 5 of 7 done", with the chip Autopilot on the Epic a Run of Autopilot drives; no Wave number.
+The Epic's name opens its [Epic overview](epic-overview.md) over the whole main area; Esc or **Back** comes back to the panel.
 At most five rows, the most recently claimed first; the rest are "N more in Pipeline", which opens the Pipeline. A live
 Session of the Project that is bound to no Ticket shows under "Without a Ticket" only while its turn goes; a click opens
 it. A Project without Epics shows "Plan your first epic →", which opens the Orchestrator and sends it nothing; with
@@ -517,14 +524,8 @@ narrows to 320 pixels, then folds into a strip of 40 pixels at the window's righ
 panel over the conversation, and Esc closes it again. With the sidebar at its default width, a window 1280 pixels wide
 shows the whole panel and one 800 pixels wide the strip. The chevron right of the tabs, "Collapse the Project panel",
 folds it into the strip by choice, kept on the Machine too; a click on the strip in a window with room unfolds it.
-"+" left of the chevron, "Add to the Project panel", has two items: Scheduled tasks opens the Schedules view, and Pin a
-Card lists the Project's Cards in place of the tab, with "← Back". Pin a Card, or Pin in a Card's details, makes that
-Card a fourth tab, **Pinned Card**: the Card itself, live, in the same frame with the same Card API and the same rights as
-on the Canvas; its Nodes on the Canvas do not change. A Project pins one Card: a second Pin replaces the first, and Unpin
-on the tab takes the tab away. The pinned Card is kept in the Project's data folder (`pinned-card.json`), never in its
-repository, and is there again after a restart. A window on a Project of a Linked machine shows the tab but pins and
-unpins nothing: Pin, Pin a Card and Unpin are inactive, with the reason beside them, and the Machine of the Project
-refuses such a call too. Toasts
+"+" left of the chevron, "Add to the Project panel", opens the Schedules view or pins a Card as a fourth tab, **Pinned
+Card** ([Results and Library](results.md)). Toasts
 and Getting started stand at the right edge of the conversation, left of the panel, of the strip and of the panel opened
 over it, as far as a whole toast still fits in the window; on any other view and in focus mode, at the window's edge.
 Every other Session but a Product Session, a read-only
@@ -606,7 +607,9 @@ cost in its tooltip as `API-equivalent`) and the last status block of its answer
   and the old one stays in the history. The permission mode moves to its equivalent on the new Vendor: Bypass
   permissions and Full access, Accept edits and Auto, Ask before tools and Read only (Plan only becomes Read only). The
   Node keeps the old Session until the new one has started: when that start fails, a change back to the old Vendor
-  resumes the old Session. A Codex Orchestrator shows its model and status block from its first answer after a start,
+  resumes the old Session. A change of the Project's Vendor account works the same way: a saved Session of another
+  account is not resumed, a new one starts under the Project's account, and the Node keeps the old one until then. A
+  Codex Orchestrator shows its model and status block from its first answer after a start,
   not from its transcript.
 - The Orchestrator modes — Eco mode, Auto-approval and Auto-continue — sit in one button under the Orchestrator's input
   field, "Modes". With Auto-continue on, worfy continues a turn of the Orchestrator that ended with a temporary API error
@@ -670,9 +673,9 @@ When that Project cannot be opened, an error toast says why.
   `system/init`, and then a `renamed` event moves everything to the real id. Channels accept both. When the real id
   already has live events — a Session started again with `resume`, such as the Orchestrator Autopilot gives back — those
   stay first, and what came under the `pending-` id follows them.
-- **The Orchestrator's Node keeps only the Session id, its Vendor and the cost.** Everything else comes from the transcript
-  and the live events ([ADR-0010](../adr/0010-orchestrator-state-session-id-and-cost-only.md)). A Node without the Vendor
-  is a Claude Code session.
+- **The Orchestrator's Node keeps only the Session id, its Vendor and Vendor account, and the cost.** Everything else
+  comes from the transcript and the live events ([ADR-0010](../adr/0010-orchestrator-state-session-id-and-cost-only.md)).
+  A Node without the Vendor is a Claude Code session; one without the account, the Vendor's first account.
 - **Tools and skills are limited by the Profile.** A Session in a Project gets only the MCP servers on its Profile's list, or
   the default list when it has none. The list goes to Claude Code as a policy tier, so a Subagent gets the same set
   ([ADR-0021](../adr/0021-mcp-servers-allowlist-in-profile.md)). `worfy-canvas` is passed only when the list names it, and
@@ -742,9 +745,6 @@ for a process also asks the system.
 | Session view | `src/renderer/session/SessionView.tsx`, `src/renderer/session/MessageInput.tsx`, `src/renderer/session/navigation.ts` |
 | Project panel and «← Orchestrator» | `src/renderer/project-panel/ProjectPanel.tsx`, `src/renderer/project-panel/place.ts`, `src/renderer/project-panel/ToOrchestrator.tsx`, `src/renderer/project-panel/tab.ts`, `test/unit/project-panel.test.tsx` |
 | Needs you of the Project panel: the Asks, the answers, «Sent», the toast it holds back | `src/renderer/project-panel/NeedsYou.tsx`, `src/renderer/project-panel/ResumeAsk.tsx`, `src/renderer/project-panel/needs-you.ts`, `src/renderer/project-panel/needs-you-actions.ts`, `src/renderer/project-panel/asks-store.ts`, `src/renderer/project-panel/work-shown.ts`, `src/renderer/session/question-toast.ts`, `src/shared/ipc/asks.ts`, `src/main/ipc/asks.ts`, `src/main/asks/sources.ts`, `test/unit/project-panel-needs-you.test.tsx`, `test/unit/project-panel-resume.test.tsx`, `test/contract/asks-hub.test.ts` |
-| Results of the Project panel: the tiles, the drawn tile, a Card's details, the picture of an In work row | `src/renderer/project-panel/Results.tsx`, `src/renderer/project-panel/ResultPicture.tsx`, `src/renderer/project-panel/open-result.tsx`, `src/renderer/project-panel/results-tiles.ts`, `src/renderer/project-panel/results-store.ts`, `src/renderer/project-panel/results-actions.ts`, `src/renderer/canvas/nodes/EvidencePreview.tsx`, `src/shared/results/rules.ts`, `test/unit/project-panel-results.test.tsx` |
-| Pinned Card and "+" of the Project panel: the tab, Pin and Unpin, the record in the data folder | `src/renderer/project-panel/PinnedCardTab.tsx`, `src/renderer/project-panel/PanelPlus.tsx`, `src/renderer/project-panel/pinned-card.ts`, `src/renderer/canvas/nodes/card-frame.ts`, `src/shared/ipc/pinned-card.ts`, `src/main/ipc/pinned-card.ts`, `src/main/projects/pinned-card.ts`, `test/unit/project-panel-pinned.test.tsx`, `test/contract/pinned-card-ipc.test.ts` |
-| The Library, "View all" and the line of Code stories of Results | `src/renderer/results/Library.tsx`, `src/renderer/results/library-store.ts`, `src/shared/results/library.ts`, `src/renderer/palette/commands.ts`, `test/unit/library.test.ts`, `test/unit/library-view.test.tsx` |
 | In work of the Project panel | `src/renderer/project-panel/InWork.tsx`, `src/renderer/project-panel/in-work.ts`, `src/renderer/project-panel/in-work-sources.ts`, `src/renderer/project-panel/in-work-actions.ts`, `src/renderer/session/rail/marked-subagent.ts`, `test/unit/project-panel-in-work.test.tsx`, `test/unit/project-panel-in-work-sources.test.tsx` |
 | The tab Context: the Instructions main lists and opens, the Claude memory | `src/renderer/project-panel/ContextTab.tsx`, `src/main/projects/instructions.ts`, `src/shared/ipc/project-instructions.ts`, `src/main/ipc/project-instructions.ts`, `test/unit/project-instructions.test.ts`, `test/unit/project-instructions-app.test.ts`, `test/unit/project-panel-context.test.tsx` |
 | Drafts of the input fields | `src/renderer/session/drafts.ts` |
@@ -835,7 +835,8 @@ Node goes back to its place.
 
 **In the Session view.** The rail (the tab Session of the Orchestrator's Project panel) lists them newest first, with a "Done (N)" group that adds " · N interrupted". The group's
 open state is kept per Session in the window's memory. With none there, the block says "No Subagents yet". A click opens the
-Subagent's transcript, read-only.
+Subagent's transcript, read-only. Its header has the switch `Transcript | Sequence` too, and the window opens on the
+Transcript; its Sequence is built from the Subagent's own records ([Transcripts and usage](transcripts-and-usage.md)).
 
 **Status line.** While a Subagent of a Session that worfy runs is working, it says what it does now and how long this step has
 taken: `Reading notes.md · 12 s`, then `· 6 min`. A tool is a verb with its main argument, a file by its name only, an
