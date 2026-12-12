@@ -4,7 +4,9 @@
 // The overspend measure (worfy-harness-eval ticket 13): whether worfy spends more than Claude Code
 // without the plugin on a simple request, and on a complex one without winning anything. --results are
 // the results folders of the cost requests (the family `cost` of scripts/eval-pilot/tasks/), --pilot
-// the folders of the pilot, for the complex rule. It reads records and traces; it runs nothing and
+// the folders of the pilot, for the complex rule, and --dropped the tasks the selection left out of the
+// pilot (it drops no cost request: those follow freeze.json alone). It reads records and traces, so the
+// --results folders are the raw ones, not a publication, which keeps no trace; it runs nothing and
 // calls no model.
 //
 // The rule. A simple request (four questions, four small edits) is an overspend when the median cost of
@@ -254,9 +256,11 @@ const main = () =>
     { lists: ['results', 'pilot', 'dropped'], values: ['out', 'tasks'], flags: ['allow-deviations'] },
     ['results', 'out'],
     (options) => {
-      const input = { tasksDir: resolve(options.tasks ?? TASKS_DIR), dropped: readDropped(options.dropped) }
-      const collected = collect(loadInput({ dirs: options.results, ...input }), 'cost')
-      const complex = options.pilot.length ? complexOf(collect(loadInput({ dirs: options.pilot, ...input }))) : null
+      const tasksDir = resolve(options.tasks ?? TASKS_DIR)
+      // The selection of the pilot left most cost requests out of the pilot, not out of this measure:
+      // --dropped is the pilot's; the cost requests drop only what freeze.json itself drops.
+      const collected = collect(loadInput({ dirs: options.results, tasksDir, dropped: {} }), 'cost')
+      const complex = options.pilot.length ? complexOf(collect(loadInput({ dirs: options.pilot, tasksDir, dropped: readDropped(options.dropped) }))) : null
       const deviations = collected.deviations.concat(complex?.deviations ?? [])
       return { text: render(collected, requests(collected), complex, deviations), deviations }
     },

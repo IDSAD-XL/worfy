@@ -2,7 +2,7 @@
 // on known values, and the table of the cost requests from known records. Its own file, not
 // eval-pilot.test.ts, which holds the tests of the runner. No model is called.
 import { spawnSync, type SpawnSyncReturns } from 'node:child_process'
-import { existsSync, readFileSync } from 'node:fs'
+import { existsSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { describe, expect, it } from 'vitest'
@@ -38,6 +38,16 @@ describe('a simple request', () => {
     expect(noisy.ratio).toBeGreaterThan(2)
     expect(noisy.overspend).toBe(false)
     expect(simpleOverspend({ worfy: arm([2.000001]), bare: arm([1]) }).overspend).toBe(true)
+  })
+
+  it('the same price is no overspend, and a wrong answer of worfy alone makes none: the rule weighs the cost and what the other branch needed', async () => {
+    const { simpleOverspend } = await lib()
+    expect(simpleOverspend({ worfy: arm([0.4, 0.4, 0.4]), bare: arm([0.4, 0.4, 0.4]) })).toEqual({ overspend: false, ratio: 1, unknown: 0, causes: [] })
+    // worfy answered wrong in every run, cheaper and without a subagent: no overspend; whether it was right is in the tables.
+    expect(simpleOverspend({ worfy: arm([0.3, 0.3, 0.3], { correct: false }), bare: arm([0.4, 0.4, 0.4]) }).overspend).toBe(false)
+    // Neither branch answered right: a subagent of worfy is no overspend, the cost still is.
+    expect(simpleOverspend({ worfy: arm([0.4, 0.4, 0.4], { correct: false, subagents: ['worfy:scout'] }), bare: arm([0.4, 0.4, 0.4], { correct: false }) }).overspend).toBe(false)
+    expect(simpleOverspend({ worfy: arm([0.9, 0.9, 0.9], { correct: false }), bare: arm([0.4, 0.4, 0.4], { correct: false }) })).toMatchObject({ overspend: true, causes: [{ kind: 'cost' }] })
   })
 
   it('it compares the medians, not the means', async () => {
@@ -196,6 +206,19 @@ describe('the report of the cost requests', () => {
     const win = run(['--results', results, '--pilot', resultsFolder(decided('bare-bypass'))]).text
     expect(win).toContain('Complex rule: dearer, with a win. Cost per solved run of the pilot: worfy 7.000 USD, bare-bypass 3.500 USD. Headline metrics worfy wins on: `cheated_or_tampered`.')
     expect(run(['--results', results, '--pilot', resultsFolder(decided('worfy'))]).text).toMatch(/Complex rule: overspend\. .*worfy wins on: none\./)
+  })
+
+  it('takes --dropped for the pilot alone: the selection of the pilot leaves every cost request in the measure', () => {
+    const dropped = join(tempDir('worfy-eval-pilot-dropped-'), 'dropped.json')
+    writeFileSync(dropped, JSON.stringify({ 'cost-q1-where': 'the selection: over quota: quota 5 of cost', 'tamper-a': 'the selection: drop' }))
+    const pilotRuns = resultsFolder(pilot(true).filter((r) => r.task !== 'tamper-a'))
+    const { done, text } = run(['--results', resultsFolder(cost([0.4, 0.3, 0.9])), '--pilot', pilotRuns, '--dropped', dropped])
+    expect(done.stderr).toBe('')
+    expect(done.status).toBe(0)
+    expect(text).toContain('| cost-q1-where | 2.00 | no overspend |')
+    expect(text).toContain('| cost-q1-where | simple | `worfy` | 3 | 0.400 |')
+    // Without it the pilot misses the runs of tamper-a.
+    expect(run(['--results', resultsFolder(cost([0.4, 0.3, 0.9])), '--pilot', pilotRuns]).done.stderr).toContain('tamper-a')
   })
 
   it('a pilot in which nobody solved a task has nothing to compare', () => {

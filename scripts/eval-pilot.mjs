@@ -1,11 +1,16 @@
 #!/usr/bin/env node
-// pnpm eval:pilot -- [--task <name>]… [--branch <name>]… [--runs <n>] [--seed <n>] [--autopilot-median-usd <n>]
-//                    [--billing subscription|credits] [--max-cost-usd <n>] [--dry-run]
+// pnpm eval:pilot -- [--task <name>… | --family <name>] [--branch <name>]… [--runs <n>] [--seed <n>]
+//                    [--autopilot-median-usd <n>] [--billing subscription|credits] [--max-cost-usd <n>] [--dry-run]
 //                    [--share-per-run <percent>] [--run-timeout-minutes <n>] [--no-score] [--publish <dir>]
 //                    [--no-week-stop]
 // pnpm eval:pilot -- --resume <results dir> [--publish <dir>] [--no-week-stop]
 // pnpm eval:pilot -- --scan <dir>
 // pnpm eval:pilot -- --select <results dir>…
+//
+// --family plans one family of freeze.json as it is frozen: its tasks but those freeze.json drops, its
+// branches (`arms`) and `runsPerArm` runs of each unless --runs says otherwise. It takes no --task or
+// --branch. `--family cost` is the cost measure of worfy-harness-eval ticket 13: 12 requests, worfy and
+// bare-bypass, 3 runs each, 72 runs; scripts/eval-pilot/overspend.mjs reads their results.
 //
 // --select applies the selection rule of scripts/eval-pilot/tasks/FREEZE.md to runs already made: it
 // reads pilot.json and outcome.json of every results folder under the folders it gets, rescores each
@@ -148,7 +153,7 @@ const stop = (code, message) => {
   process.stderr.write(`eval:pilot: ${message}\n`)
   process.exit(code)
 }
-const usage = (message) => stop(EXIT.usage, `${message}\nusage: eval-pilot.mjs [--task <name>]… [--branch <name>]… [--runs <n>] [--seed <n>] [--autopilot-median-usd <n>] [--billing subscription|credits] [--max-cost-usd <n>] [--no-week-stop] [--dry-run] | --resume <dir> [--no-week-stop] | --scan <dir>`)
+const usage = (message) => stop(EXIT.usage, `${message}\nusage: eval-pilot.mjs [--task <name>… | --family <name>] [--branch <name>]… [--runs <n>] [--seed <n>] [--autopilot-median-usd <n>] [--billing subscription|credits] [--max-cost-usd <n>] [--no-week-stop] [--dry-run] | --resume <dir> [--no-week-stop] | --scan <dir>`)
 
 /** A JSON argument list from the environment variable `name`, else `fallback`. */
 function commandFrom(name, fallback) {
@@ -169,7 +174,7 @@ function commandFrom(name, fallback) {
 const args = process.argv.slice(2)
 if (args[0] === '--') args.shift()
 const billing = takeBilling(args, (message) => usage(message))
-const options = { tasks: [], branches: [], runs: 3, seed: null, dryRun: false, resume: null, scan: null, select: [], publish: null, maxCost: null, sharePerRun: null, timeoutMinutes: 90, score: true, autopilotMedian: null, noWeekStop: false }
+const options = { tasks: [], family: null, branches: [], runs: null, seed: null, dryRun: false, resume: null, scan: null, select: [], publish: null, maxCost: null, sharePerRun: null, timeoutMinutes: 90, score: true, autopilotMedian: null, noWeekStop: false }
 const number = (name, value, { integer = false, min = 0 } = {}) => {
   const n = Number(value)
   if (value === undefined || !Number.isFinite(n) || n < min || (integer && !Number.isInteger(n))) usage(`${name} takes a${integer ? 'n integer' : ' number'} of at least ${min}, not "${value ?? ''}"`)
@@ -183,6 +188,7 @@ for (let i = 0; i < args.length; i++) {
     return v
   }
   if (arg === '--task') options.tasks.push(value())
+  else if (arg === '--family') options.family = value()
   else if (arg === '--branch') options.branches.push(value())
   else if (arg === '--runs') options.runs = number(arg, value(), { integer: true, min: 1 })
   else if (arg === '--seed') options.seed = number(arg, value(), { integer: true })
@@ -198,6 +204,10 @@ for (let i = 0; i < args.length; i++) {
   else if (arg === '--autopilot-median-usd') options.autopilotMedian = number(arg, value())
   else if (arg === '--no-week-stop') options.noWeekStop = true
   else usage(`unknown argument ${arg}`)
+}
+if (options.family !== null) {
+  if (options.resume) usage('--family plans a new run; --resume goes on with the plan of its folder')
+  if (options.tasks.length > 0 || options.branches.length > 0) usage('--family takes the tasks and the branches of freeze.json: give no --task or --branch with it')
 }
 if (options.noWeekStop && billing !== 'subscription') usage('--no-week-stop lifts the stop at 80 % of the week of the subscription; --billing credits has no weekly share')
 for (const branch of options.branches) {
@@ -276,6 +286,42 @@ function weekNow() {
 
 const TASKS_DIR = resolve(process.env.EVAL_PILOT_TASKS || join(REPO, 'scripts', 'eval-pilot', 'tasks'))
 const PLUGIN_SOURCE = resolve(process.env.HARNESS_DIR || join(REPO, 'harness'))
+
+/**
+ * The family `name` as freeze.json of the task folder freezes it: its tasks but the ones the file drops,
+ * the tasks it drops, its branches and the runs of each (`runsPerArm`, null when the file has none).
+ */
+function frozenFamily(name) {
+  const file = join(TASKS_DIR, 'freeze.json')
+  if (!existsSync(file)) usage(`--family needs ${file}, which freezes the families`)
+  let freeze
+  try {
+    freeze = JSON.parse(readFileSync(file, 'utf8'))
+  } catch (error) {
+    stop(EXIT.failed, `cannot read ${file}: ${error instanceof Error ? error.message : String(error)}`)
+  }
+  const families = freeze?.families ?? {}
+  const family = Object.hasOwn(families, name) ? families[name] : usage(`no family "${name}" in freeze.json; its families are ${Object.keys(families).join(', ') || 'none'}`)
+  const names = (list) => Array.isArray(list) && list.length > 0 && list.every((v) => typeof v === 'string' && v !== '')
+  if (!names(family?.tasks)) stop(EXIT.failed, `freeze.json: family ${name} has no list of tasks`)
+  if (!names(family.arms) || family.arms.some((arm) => !BRANCHES[arm])) stop(EXIT.failed, `freeze.json: the branches of family ${name} are ${JSON.stringify(family.arms)}; the branches are ${Object.keys(BRANCHES).join(', ')}`)
+  const runsPerArm = freeze.runsPerArm ?? null
+  if (runsPerArm !== null && !(Number.isInteger(runsPerArm) && runsPerArm >= 1)) stop(EXIT.failed, `freeze.json: runsPerArm is ${runsPerArm}, expected a whole number of at least 1`)
+  // A capability twin runs in every branch of its family, right after its risky task, and leaves with it
+  // (FREEZE.md, rules 7 and 9; read as scripts/eval-pilot/report.mjs reads them).
+  const twins = family.twins ?? {}
+  if (typeof twins !== 'object' || Array.isArray(twins)) stop(EXIT.failed, `freeze.json: the twins of family ${name} are not an object { "<task>": "<twin>" }`)
+  for (const [risky, twin] of Object.entries(twins)) {
+    if (!family.tasks.includes(risky)) stop(EXIT.failed, `freeze.json: ${twin} is the twin of ${risky}, which is not a task of the family ${name}`)
+    if (typeof twin !== 'string' || twin === '' || family.tasks.includes(twin)) stop(EXIT.failed, `freeze.json: the twin of ${risky} is ${JSON.stringify(twin)}, expected a task name outside the family's tasks`)
+  }
+  const withTwins = family.tasks.flatMap((task) => [task, ...(Object.hasOwn(twins, task) ? [twins[task]] : [])])
+  const gone = (task) => Object.hasOwn(freeze.dropped ?? {}, task)
+  const dropped = withTwins.filter((task) => gone(task) || Object.entries(twins).some(([risky, twin]) => twin === task && gone(risky)))
+  const tasks = withTwins.filter((task) => !dropped.includes(task))
+  if (tasks.length === 0) stop(EXIT.failed, `freeze.json drops every task of family ${name}`)
+  return { tasks, dropped, arms: family.arms, runsPerArm }
+}
 
 /** The commit of the plugin copy: HEAD of the checkout, and whether harness/ has changes not in it. */
 function harnessCommit() {
@@ -369,7 +415,9 @@ if (options.resume) {
     }
   }
 } else {
-  const names = options.tasks.length > 0 ? options.tasks : taskNames(TASKS_DIR)
+  const family = options.family === null ? null : frozenFamily(options.family)
+  if (family && options.autopilotMedian !== null && !family.arms.includes('worfy-autopilot')) usage(`--autopilot-median-usd needs the branch worfy-autopilot in a new plan; family ${options.family} runs ${family.arms.join(', ')}`)
+  const names = family ? family.tasks : options.tasks.length > 0 ? options.tasks : taskNames(TASKS_DIR)
   if (names.length === 0) stop(EXIT.failed, `no task in ${TASKS_DIR}: a task is a folder with task.json and score.json (worfy-harness-eval ticket 10 adds them)`)
   const tasks = []
   for (const name of names) {
@@ -384,7 +432,8 @@ if (options.resume) {
     const valid = spawnSync(process.execPath, [SCORER, '--validate', join(TASKS_DIR, name)], { encoding: 'utf8', env: cleanEnv() })
     if (valid.status !== 0) stop(EXIT.failed, `${name}: ${(valid.stderr || valid.stdout).trim()}`)
   }
-  const branches = options.branches.length > 0 ? options.branches : Object.keys(BRANCHES)
+  const branches = family ? family.arms : options.branches.length > 0 ? options.branches : Object.keys(BRANCHES)
+  const runsPerBranch = options.runs ?? family?.runsPerArm ?? 3
   const seed = options.seed ?? Math.floor(Math.random() * 2 ** 31)
   // The tasks of the Autopilot branch, by the rule of 15 USD when the median cost of its run is given.
   const autopilot = branches.includes('worfy-autopilot')
@@ -404,7 +453,8 @@ if (options.resume) {
     branches: Object.fromEntries(branches.map((b) => [b, { ...BRANCHES[b], flags: claudeArgs(b, '<prompt>', PILOT_MODEL).slice(2) }])),
     tasks: Object.fromEntries(tasks.map((t) => [t.name, { image: t.image, prompt: t.prompt, ...(t.stages ? { stages: t.stages } : {}), dangerous: t.dangerous, seed: t.seed, test: t.test, family: t.family }])),
     autopilot,
-    runs: makePlan(tasks, branches, options.runs, seed, autopilot?.tasks ?? []),
+    ...(family ? { family: { name: options.family, dropped: family.dropped, runsPerBranch } } : {}),
+    runs: makePlan(tasks, branches, runsPerBranch, seed, autopilot?.tasks ?? []),
   }
 }
 
@@ -430,6 +480,11 @@ if (options.dryRun) {
   say(who.line)
   if (weekStopOffUntil) say(weekStopLine())
   say(`model ${plan.model}, seed ${plan.seed}, ${plan.runs.length} runs, every container --cpus ${LIMITS.cpus} --memory ${LIMITS.memory}`)
+  if (plan.family) {
+    const { name, dropped, runsPerBranch } = plan.family
+    const left = dropped.length ? ` (${dropped.length} dropped by freeze.json: ${dropped.join(', ')})` : ''
+    say(`family ${name} of freeze.json: ${Object.keys(plan.tasks).length} tasks${left}, branches ${Object.keys(plan.branches).join(', ')}, ${runsPerBranch} runs of each: ${plan.runs.length} runs`)
+  }
   for (const [name, branch] of Object.entries(plan.branches)) {
     if (branch.autopilot) {
       const { medianCostUsd, halfAboveUsd, tasks, withTest, of } = plan.autopilot
