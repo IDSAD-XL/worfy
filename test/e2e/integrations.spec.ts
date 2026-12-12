@@ -5,6 +5,7 @@ import { createServer, type AddressInfo } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { expect, test, type Locator, type Page } from '@playwright/test'
+import { defaultProjectSettings } from '../../src/shared/projects/action-templates'
 import { startOAuthStub } from '../fixtures/integrations/oauth-stub'
 import { STUB_TOOLS, startServiceStub, type ServiceStub } from '../fixtures/integrations/service-stub'
 import { launchApp } from './helpers'
@@ -402,6 +403,57 @@ test('the search of Add integration finds a row «from Claude plugins», and the
     await expect(form.getByTestId('add-integration-way-note')).toContainText(address)
     await expect(form.getByLabel('API token', { exact: true })).toBeVisible()
     await expect(dialog.getByTestId('add-integration-save')).toBeEnabled()
+    await dialog.getByRole('button', { name: 'Cancel' }).click()
+    await expect(dialog).toHaveCount(0)
+  } finally {
+    await launched.close()
+  }
+})
+
+// worfy-mcp-accounts ticket 03 (spec, the decisions on tests, Seam 3): Add integration of a Project on the Claude account
+// Work shows the row «claude.ai only» Slack with «Add to claude.ai», and the hint names that account — its label,
+// e-mail and organisation, made up on example.com; the step of the row names it again before anything runs. A Project
+// whose Vendor is Codex has no such button. Nothing is run: what «Add to claude.ai» runs is the contract test's
+// (test/contract/integrations-claude-ai.test.ts), against a stand-in of Claude Code; no network.
+test('«Add to claude.ai» names the Claude account of the Project, and a Project on Codex has no such button', async () => {
+  const work = 'work-0001'
+  writeFileSync(
+    join(dataDir, 'vendor-accounts.json'),
+    JSON.stringify({
+      version: 1,
+      accounts: [
+        { id: 'claude-first', vendor: 'claude', label: 'Personal', folder: null, signIn: null, addedAt: null },
+        { id: work, vendor: 'claude', label: 'Work', folder: join(scratch, '.claude-work'), signIn: { email: 'dev@example.com', organization: 'Example Org' }, addedAt: '2026-12-08T10:00:00.000Z' },
+      ],
+    }),
+  )
+  writeFileSync(join(dataDir, ALPHA, 'settings.json'), JSON.stringify({ ...defaultProjectSettings('plugin'), vendorAccounts: { claude: work } }))
+  writeFileSync(join(dataDir, BETA, 'settings.json'), JSON.stringify({ ...defaultProjectSettings('plugin'), defaultVendor: 'codex' }))
+  const launched = await launchApp({ env: { WORFY_DATA_DIR: dataDir, WORFY_CLAUDE_HOME: claudeHome } })
+  try {
+    const { window } = launched
+    let settings = await openIntegrations(window, 'alpha')
+    await settings.getByTestId('integrations-add').click()
+    const dialog = window.getByTestId('add-integration')
+    const rows = dialog.getByTestId('add-integration-claude-ai')
+    await expect(rows.locator('li[data-key="slack"]')).toContainText('Slack')
+    await expect(dialog.getByTestId('add-integration-claude-ai-account')).toContainText('Work · dev@example.com · Example Org')
+    await expect(dialog.getByRole('button', { name: 'Browse Claude Marketplace' })).toBeVisible()
+    await shoot(window, dialog, 'claude-ai-only', 'mcp-accounts-03')
+    await rows.getByRole('button', { name: 'Add to claude.ai' }).click()
+    await expect(dialog.getByTestId('add-to-claude-ai-hint')).toContainText('Work · dev@example.com · Example Org')
+    await expect(dialog.getByTestId('add-to-claude-ai-run')).toBeEnabled()
+    await dialog.getByRole('button', { name: 'Cancel' }).click()
+    await expect(dialog).toHaveCount(0)
+    await settings.getByRole('button', { name: 'Close' }).click()
+    await expect(settings).toHaveCount(0)
+
+    settings = await openIntegrations(window, 'beta')
+    await settings.getByTestId('integrations-add').click()
+    // main has answered for beta: the absence below is its answer, not a wait cut short.
+    await expect(dialog.getByTestId('add-integration-catalogue-step')).toHaveAttribute('data-claude-ai', 'not-offered')
+    await expect(dialog.getByRole('button', { name: 'Add to claude.ai' })).toHaveCount(0)
+    await expect(dialog.getByTestId('add-integration-claude-ai-account')).toHaveCount(0)
     await dialog.getByRole('button', { name: 'Cancel' }).click()
     await expect(dialog).toHaveCount(0)
   } finally {

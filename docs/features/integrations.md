@@ -5,7 +5,7 @@ Figma or a custom MCP server — with a label such as «Jira — client A». wor
 sign-in on this Machine; a Project turns it on, and the Sessions of that Project get its tools as a server of worfy's,
 without ever seeing the token. One service may have several Integrations, one per account, so two Jira sites of two
 clients work side by side. This page covers the section Integrations of Project settings, Add integration with its
-search and its rows from Claude plugins, the two ways to sign in, the Tools filter and its price, Settings →
+search and its rows from Claude plugins, Add to claude.ai for a service that is a claude.ai connector only, the two ways to sign in, the Tools filter and its price, Settings →
 Integrations, Autopilot, Health check and a Linked machine. The chip «MCP n/m» that shows an Integration's row in a
 running Session is on [MCP servers of a Session](mcp-servers.md); the MCP servers the user added to Claude Code are
 there too. New to the terms: start with [Concepts](concepts.md).
@@ -47,6 +47,30 @@ Slack is not in the catalogue. A Slack server lets in only a Slack app registere
 workspaces of the owner's clients do not allow such apps; Slack works through the claude.ai connector, one workspace
 per claude.ai account, which shows under «From Claude Code» with its Allow. worfy never uses a browser's Slack cookie
 tokens.
+
+#### Add to claude.ai
+
+Under worfy's list, a group «claude.ai only» holds the services that can only be a claude.ai connector; Slack is the
+first and, for now, the only one. Its row has **Add to claude.ai** in place of a form: no Integration is added, and
+worfy holds no sign-in for it. A line under the group names the Claude account of the Project the connector goes to —
+its label, the e-mail and the organisation it was confirmed signed in as («Work · dev@example.com · Example Org»), or
+«sign-in not confirmed in Settings → Vendors» — and holds the link **Browse Claude Marketplace**, which only opens
+claude.com/marketplace in the browser: the Marketplace has no API, and worfy reads nothing from it. The search filters
+this group like the others.
+
+Add to claude.ai opens a step that names the account again and says what comes next. Its button runs Claude Code's
+`claude mcp add --web <name> <server address>` with the folder of the Project's Claude account (`CLAUDE_CONFIG_DIR`;
+none for the first account), with no terminal, then opens claude.ai in the browser, where the person clicks Connect and
+signs in to the service under that account. The Claude Code that worfy carries (2.1.332) does not take `--web` yet: it
+answers «--web isn't available yet» and exits with 1. On that refusal, or any other — no binary in the build, a
+non-zero exit, no answer in 2 minutes — worfy opens the install link of a custom connector instead
+(`claude.ai/customize/connectors?modal=add-custom-connector` with the name and the address filled in), and the step
+says why. The install link only fills claude.ai's form in, in whichever account the browser is signed in to: the step
+asks the person to check it is the Project's account before confirming. Claude Code's configuration does not change,
+and worfy writes nothing.
+
+A Project whose Vendor is Codex gets neither the group nor the link: a claude.ai connector never reaches a Codex
+Session. Add to claude.ai is on the Project's machine only, like Add integration.
 
 #### Adding an Integration
 
@@ -281,7 +305,7 @@ row. A sign-in that works again, or a Remove, takes the rows away.
 | A Codex Session's Integrations and worfy's endpoint | `src/main/vendors/codex/mcp.ts`, `src/main/mcp/http-server.ts` |
 | The chip's rows of an Integration | `src/main/integrations/rows.ts` |
 | Health check rows | `src/main/integrations/health.ts` |
-| Channels `integrations.*` | `src/shared/ipc/integrations.ts`, `src/main/ipc/integrations.ts` |
+| Channels `integrations.*`; Add to claude.ai (`integrations.claudeAi`, `integrations.addToClaudeAi`) and its rows «claude.ai only» (`CLAUDE_AI_ONLY`) | `src/shared/ipc/integrations.ts`, `src/main/ipc/integrations.ts`, `src/shared/integrations/catalogue.ts` |
 | The section, Add integration, From Claude Code, the price | `src/renderer/integrations/IntegrationsSection.tsx`, `src/renderer/integrations/AddIntegrationDialog.tsx`, `src/renderer/integrations/ClaudeServers.tsx`, `src/renderer/integrations/dialogs.tsx`, `src/renderer/integrations/model.ts`, `src/renderer/integrations/cost.ts` |
 | The tab in Project settings; Settings → Integrations | `src/renderer/shell/ProjectSettings.tsx`, `src/renderer/settings/IntegrationsSection.tsx` |
 
@@ -314,7 +338,8 @@ server per Integration. The proxy tells each change of status to the Health chec
 | `test/contract/integrations-claude-session.test.ts` | A Claude Code Session gets exactly its enabled Integrations next to `worfy-canvas`, the Profile's list untouched, Autopilot, Turn off for this Session, the row's source and label. |
 | `test/contract/integrations-codex.test.ts` | The Integrations of a Codex Session on the fake app-server, the filter on the endpoint, no token where Codex or a log sees it. |
 | `test/unit/integrations-section.test.tsx` | The rows of each status, the Tools filter and its price, the ticks, the «…» menu, Remove's confirmation, «two tool sets» and «Add as integration», a Linked machine; On in, Off here, Accounts and «Off: not allowed for …». |
-| `test/unit/add-integration-dialog.test.tsx` | The catalogue without Slack, «Use in this Project», the unique Label, the token fields, a custom server over http and stdio; the search, the two groups, the mark «from Claude plugins», no row at a host of worfy's list twice, the address on a row from Claude plugins and none on worfy's rows; the form of a row from Claude plugins asking main before Add, its full address with «Plugin page», its token field, the reason, a refused sign-in naming the other ways. |
+| `test/unit/add-integration-dialog.test.tsx` | The catalogue without Slack, «Use in this Project», the unique Label, the token fields, a custom server over http and stdio; the search, the two groups, the mark «from Claude plugins», no row at a host of worfy's list twice, the address on a row from Claude plugins and none on worfy's rows; the form of a row from Claude plugins asking main before Add, its full address with «Plugin page», its token field, the reason, a refused sign-in naming the other ways; the group «claude.ai only» with the Project's account and Browse Claude Marketplace, none of it on a Codex Project, the step of Add to claude.ai and what opened. |
+| `test/contract/integrations-claude-ai.test.ts` | Add to claude.ai against a stand-in of Claude Code: `claude mcp add --web` with the folder of the Project's account (none for the first account), the install link on a refusal or with no binary, the page Claude Code names when it takes `--web`, a Codex Project and a service not «claude.ai only» refused, the account the hint names. |
 | `test/unit/integrations-service-entry.test.ts` | The row main adds from: the data file's, or the stand-in file's of the e2e. |
 | `test/contract/integrations-screen.test.ts` | The channels of the screen: the tools before the filter and the price after it, Sign out, the Machine's list with orphans and Clean up, Remove from Settings, the `gh` account's token. |
 | `test/unit/settings-integrations.test.tsx` | Settings → Integrations: the line of a set-aside list, Sign in through a Project that uses the Integration; On in and Accounts without a Project, «All Projects». |
@@ -322,4 +347,4 @@ server per Integration. The proxy tells each change of status to the Health chec
 | `test/contract/integrations-autopilot.test.ts` | Autopilot gets only the Integrations «Available to Autopilot», its set fixed for the Wave, no sign-in window. |
 | `test/contract/integrations-health.test.ts` | The Health check rows: non-critical, one per Project that has the Integration on, Sign in for OAuth, no token, back to OK. |
 | `test/contract/integrations-linked-machine.test.ts` | Read only, full access with Sign in on the Project's machine, the channels never open to a Linked machine. |
-| `test/e2e/integrations.spec.ts` | Add integration on a stub server in the built app, two Projects on one address each with its own data, Sign in with OAuth in worfy's window, Restart giving a running Session the Integration, a refused refresh as «Sign-in needed» in the row, the chip and Settings → Health; the search finding a row from Claude plugins, whose form asks a stand-in address on this computer. |
+| `test/e2e/integrations.spec.ts` | Add integration on a stub server in the built app, two Projects on one address each with its own data, Sign in with OAuth in worfy's window, Restart giving a running Session the Integration, a refused refresh as «Sign-in needed» in the row, the chip and Settings → Health; the search finding a row from Claude plugins, whose form asks a stand-in address on this computer; Add to claude.ai naming the Project's Claude account, and no such button in a Project on Codex. |

@@ -37,12 +37,25 @@
 // `integrations.signInWay` asks its own address before Add (signInWayOf): OAuth when the server answers 401 with
 // metadata that lets worfy register, a token otherwise. Add keeps the way told like any other; after it, an Integration
 // of such a row is like every other one — the same sign-in, proxy and Sessions, Codex's too.
+//
+// worfy-mcp-accounts ticket 03: «Add to claude.ai» of a row «claude.ai only» (Slack) runs `claude mcp add --web <name>
+// <url>` with CLAUDE_CONFIG_DIR of the Project's Claude account, so the connector lands in the claude.ai account of that
+// folder, then opens the claude.ai page where the person clicks Connect. Claude Code 2.1.332 (Agent SDK 0.3.332)
+// refuses `--web` («--web isn't available yet», exit 1; checked 2026-12-12): on any refusal the install link of a custom
+// connector opens instead. `integrations.claudeAi` names the account for the hint; a Project on Codex is offered
+// neither. Nothing is written: claude.ai keeps the connector, Claude Code's configuration does not change.
+import { spawn } from 'node:child_process'
+import { tmpdir } from 'node:os'
+import { CLAUDE_AI_CONNECTORS_URL, claudeAiInstallLink, claudeAiOnlyEntry } from '../../shared/integrations/catalogue'
 import type { Integration, IntegrationSecretPart, IntegrationStatus, ProjectIntegration } from '../../shared/integrations/types'
 import { integrationAllowed, newProjectIntegration, projectEntryOf } from '../../shared/integrations/types'
-import { projectVendorAccount } from '../../shared/projects/action-templates'
-import { DEFAULT_FIRST_ACCOUNT_LABEL, type VendorAccount } from '../../shared/vendors/account'
+import { projectVendorAccount, type ProjectSettings } from '../../shared/projects/action-templates'
+import { DEFAULT_FIRST_ACCOUNT_LABEL, firstVendorAccount, firstVendorAccountId, type VendorAccount } from '../../shared/vendors/account'
 import { VENDOR_IDS } from '../../shared/vendors/vendor'
 import {
+  type ClaudeAiAccount,
+  integrationsAddToClaudeAi,
+  integrationsClaudeAi,
   integrationsAdd,
   integrationsSetAccounts,
   integrationsSetOnIn,
@@ -67,6 +80,7 @@ import {
   type SignInWay,
 } from '../../shared/ipc/integrations'
 import { app } from 'electron'
+import { agentEnv, stderrLine } from '../agent/env'
 import type { GhRunner } from '../github/prs'
 import { integrationOAuth, signInWayOf, type IntegrationOAuth } from '../integrations/auth/oauth'
 import {
@@ -83,6 +97,7 @@ import {
 import { mainServiceEntry } from '../integrations/service-entry'
 import { closeIntegrationConnections, integrationProxy, type IntegrationProxy, type ServiceTool } from '../integrations/proxy'
 import { integrationStore, type IntegrationStore } from '../integrations/store'
+import { programStart } from '../program'
 import { readProjectIntegrations, readProjectSettings, writeProjectIntegrations } from '../projects/settings'
 import { projectStore } from '../projects/store'
 import { vendorAccountStore } from '../vendors/accounts-store'
@@ -123,6 +138,107 @@ export interface IntegrationsHandlersOptions {
   accounts?: () => readonly VendorAccount[]
   /** How the server at an address signs in (worfy-connector-catalogue ticket 02); signInWayOf when absent. */
   signInWay?: (serverUrl: string) => Promise<SignInWay>
+  /** Claude Code and the system browser for «Add to claude.ai» (worfy-mcp-accounts ticket 03); appClaudeAi() when absent. */
+  claudeAi?: ClaudeAiDeps
+}
+
+/** What «Add to claude.ai» needs of the app (worfy-mcp-accounts ticket 03). */
+export interface ClaudeAiDeps {
+  /**
+   * The Claude Code to run: WORFY_CLAUDE — a stand-in in tests, a `.mjs` started as src/main/program.ts starts one — or
+   * the SDK's binary, as the Harness installer runs it (src/main/ipc/harness.ts); undefined when the build has none.
+   */
+  binary: () => string | undefined | Promise<string | undefined>
+  /** The environment of the command before the account's folder goes into it: the agent's. */
+  env: () => Promise<Readonly<Record<string, string | undefined>>>
+  /** Opens a page in the system browser of this Machine. */
+  open: (url: string) => Promise<void>
+}
+
+/** The app's: WORFY_CLAUDE or the SDK's binary, the agent environment, shell.openExternal. */
+function appClaudeAi(): ClaudeAiDeps {
+  return {
+    binary: async () => {
+      if (process.env.WORFY_CLAUDE) return process.env.WORFY_CLAUDE
+      const { bundledClaudeBinary } = await import('../vendors/claude/options')
+      return bundledClaudeBinary({ packaged: app.isPackaged, resourcesPath: process.resourcesPath, platform: process.platform, arch: process.arch })
+    },
+    env: async () => (await agentEnv()).env,
+    open: async (url) => {
+      const { shell } = await import('electron')
+      await shell.openExternal(url)
+    },
+  }
+}
+
+/**
+ * How long `claude mcp add --web` may run. shortcut: Claude Code 2.1.332 refuses `--web` at once, so how long an
+ * accepted one runs — whether it waits for the browser — is not known; a run cut at this limit counts as a refusal and
+ * the install link opens. Redo when a Claude Code that takes `--web` is measured.
+ */
+const CLAUDE_AI_TIMEOUT_MS = 120_000
+/** How much of each output stream of the command is kept: the refusal's line and a claude.ai address are short. */
+const CLAUDE_AI_OUTPUT_LIMIT = 64 * 1024
+
+/** How a run of Claude Code ended: its exit code, or why it has none (`failure`), with the output kept. */
+interface ClaudeRun {
+  code: number | null
+  stdout: string
+  stderr: string
+  failure: string | null
+}
+
+/**
+ * Runs `binary` with `args` and `env`, stdin closed — no terminal and nobody to answer — in the temporary folder, so no
+ * Project's settings are read. Never rejects: a program that does not start, or runs over `timeoutMs`, is a `failure`.
+ */
+function runClaude(binary: string, args: readonly string[], env: Readonly<Record<string, string | undefined>>, timeoutMs: number): Promise<ClaudeRun> {
+  const start = programStart(binary, binary)
+  return new Promise((resolve) => {
+    let stdout = ''
+    let stderr = ''
+    let timedOut = false
+    const child = spawn(start.file, [...start.args, ...args], { env: { ...env, ...start.env }, cwd: tmpdir(), stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true })
+    const timer = setTimeout(() => {
+      timedOut = true
+      child.kill()
+    }, timeoutMs)
+    child.stdout.setEncoding('utf8').on('data', (chunk: string) => {
+      if (stdout.length < CLAUDE_AI_OUTPUT_LIMIT) stdout += chunk
+    })
+    child.stderr.setEncoding('utf8').on('data', (chunk: string) => {
+      if (stderr.length < CLAUDE_AI_OUTPUT_LIMIT) stderr += chunk
+    })
+    // The first of the two settles the promise: a program that did not start gets `error`, then `close`.
+    child.on('error', (error: NodeJS.ErrnoException) => {
+      clearTimeout(timer)
+      resolve({ code: null, stdout, stderr, failure: `Claude Code did not start (${error.code ?? error.name})` })
+    })
+    child.on('close', (code) => {
+      clearTimeout(timer)
+      resolve({ code, stdout, stderr, failure: timedOut ? `Claude Code did not answer in ${CLAUDE_AI_TIMEOUT_MS / 1000} s` : null })
+    })
+  })
+}
+
+/** Why a run refused: its failure, or its exit code with the first line Claude Code wrote — stderr first. */
+function refusalOf(run: ClaudeRun): string | null {
+  if (run.failure !== null) return run.failure
+  if (run.code === 0) return null
+  const line = stderrLine(run.stderr) ?? stderrLine(run.stdout)
+  const exit = `Claude Code exited with ${run.code === null ? 'a signal' : String(run.code)}`
+  return line === null ? exit : `${exit}: ${line.slice(0, 300)}`
+}
+
+/** The first claude.ai address the output names, without the punctuation that ends a sentence; null when there is none. */
+function claudeAiPageOf(output: string): string | null {
+  const found = /https:\/\/claude\.ai\/[^\s"'<>`]*/u.exec(output)?.[0]?.replace(/[.,;:!?)\]]+$/u, '')
+  return found === undefined || found === 'https://claude.ai/' ? null : found
+}
+
+/** The Claude account as «Add to claude.ai» names it: its label (`Default` for a first one with none) and its confirmed sign-in. */
+function claudeAiAccount(account: VendorAccount): ClaudeAiAccount {
+  return { label: account.label ?? DEFAULT_FIRST_ACCOUNT_LABEL, email: account.signIn?.email ?? null, organization: account.signIn?.organization ?? null }
 }
 
 /** The app's gh: as the Codex Session reads it (src/main/vendors/codex/session.ts, appGhToken), WORFY_GH in tests. */
@@ -245,6 +361,20 @@ export function integrationsHandlers(options: IntegrationsHandlersOptions = {}):
     if (projectId !== undefined) dataDirOf(projectId)
   }
 
+  const claudeAiOf = options.claudeAi ?? appClaudeAi()
+
+  /**
+   * The Claude account a Project's Sessions run under, with whether it runs on Codex (its `defaultVendor`). An account
+   * the Machine no longer has is refused: a connector must not land in another account than the Project's.
+   */
+  const projectClaude = (projectId: string): { codex: boolean; account: VendorAccount } => {
+    const settings: ProjectSettings = readProjectSettings(dataDirOf(projectId))
+    const id = projectVendorAccount(settings, 'claude')
+    const account = accountsOf().find((each) => each.vendor === 'claude' && each.id === id) ?? (id === firstVendorAccountId('claude') ? firstVendorAccount('claude') : undefined)
+    if (account === undefined) throw new Error("the Project's Claude account is not on this Machine: choose another in Project settings")
+    return { codex: settings.defaultVendor === 'codex', account }
+  }
+
   return [
     defineHandler(integrationsList, ({ projectId }) => {
       const settings = readProjectSettings(dataDirOf(projectId))
@@ -314,6 +444,31 @@ export function integrationsHandlers(options: IntegrationsHandlersOptions = {}):
       if (entry === undefined) throw new Error(`the catalogue has no service "${service}"`)
       if (entry.authFrom !== 'server' || entry.server.kind !== 'http') throw new Error(`${entry.name}: the catalogue lists its ways to sign in`)
       return signInWay(entry.server.url)
+    }),
+    defineHandler(integrationsClaudeAi, ({ projectId }) => {
+      const { codex, account } = projectClaude(projectId)
+      return { offered: !codex, account: claudeAiAccount(account) }
+    }),
+    defineHandler(integrationsAddToClaudeAi, async ({ projectId, service }) => {
+      const entry = claudeAiOnlyEntry(service)
+      if (entry === undefined) throw new Error(`"${service}" is not a row «claude.ai only»`)
+      const { codex, account } = projectClaude(projectId)
+      if (codex) throw new Error('the Project runs on Codex: a claude.ai connector does not reach Codex Sessions')
+      const binary = await claudeAiOf.binary()
+      let refusal: string | null = 'no Claude Code binary in this build'
+      let page: string | null = null
+      if (binary !== undefined) {
+        const env = await claudeAiOf.env()
+        // The first account is the folder Claude Code uses now, with no variable of its own (src/shared/vendors/account.ts).
+        const run = await runClaude(binary, ['mcp', 'add', '--web', entry.name, entry.url], account.folder === null ? env : { ...env, CLAUDE_CONFIG_DIR: account.folder }, CLAUDE_AI_TIMEOUT_MS)
+        refusal = refusalOf(run)
+        page = claudeAiPageOf(`${run.stdout}\n${run.stderr}`)
+      }
+      // Accepted: the page Claude Code names, else the account's connectors, where Connect is clicked. Refused: the
+      // install link, which only fills claude.ai's form in, in whichever account the browser is signed in to.
+      const url = refusal === null ? (page ?? CLAUDE_AI_CONNECTORS_URL) : claudeAiInstallLink(entry)
+      await claudeAiOf.open(url)
+      return { way: refusal === null ? ('web' as const) : ('link' as const), url, refusal, account: claudeAiAccount(account) }
     }),
     defineHandler(integrationsSetSecret, async ({ id, part, value }) => {
       const machine = store()

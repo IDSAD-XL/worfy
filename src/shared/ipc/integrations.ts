@@ -10,7 +10,9 @@
 // tools of an Integration are `project` `read`; Sign out, the Machine's whole list, its clean-up and the gh account's
 // token are `local`. «On in» and «Accounts» (worfy-mcp-accounts ticket 01) are `project` `write`: a Linked machine with
 // full access changes them; they carry no secret. Asking a row's server how it signs in, before Add
-// (worfy-connector-catalogue ticket 02), is `local` as Add is.
+// (worfy-connector-catalogue ticket 02), is `local` as Add is. «Add to claude.ai» and its hint (worfy-mcp-accounts
+// ticket 03) are `local`: the hint names who the Project's account is signed in as, and the action runs Claude Code
+// and opens the browser of the Project's Machine.
 import { z } from 'zod'
 import { vendorIdSchema } from '../vendors/vendor'
 import {
@@ -264,6 +266,40 @@ export const integrationsSignIn = invokeChannel(
   'write',
 )
 
+/**
+ * The Claude account of a Project as «Add to claude.ai» names it (worfy-mcp-accounts ticket 03): the person finishes
+ * on claude.ai under it. Its label (`Default` for a first account with none), and who it was confirmed signed in as —
+ * null before the first confirmed sign-in. Personal data: `local` channels only, never in a log.
+ */
+export const claudeAiAccountSchema = z.object({ label: z.string().min(1), email: z.string().nullable(), organization: z.string().nullable() })
+export type ClaudeAiAccount = z.infer<typeof claudeAiAccountSchema>
+
+/**
+ * Whether Add integration offers «Add to claude.ai» to the Project, and the Claude account it would go to: not to a
+ * Project on Codex, whose Sessions no claude.ai connector reaches (spec, advisor's decision 7). Writes nothing, runs
+ * nothing. `local`: it names who the account is signed in as.
+ */
+export const integrationsClaudeAi = invokeChannel(
+  'integrations.claudeAi',
+  z.object({ projectId: projectIdSchema }),
+  z.object({ offered: z.boolean(), account: claudeAiAccountSchema }),
+  'local',
+)
+
+/**
+ * «Add to claude.ai» of a row «claude.ai only» (worfy-mcp-accounts ticket 03): main runs `claude mcp add --web <name>
+ * <url>` with the folder of the Project's Claude account and opens the claude.ai page where the person clicks Connect
+ * (`way: 'web'`); when the command refuses, the install link of a custom connector (`way: 'link'`), with `refusal` —
+ * why. `url` — the page opened. Refused for a Project on Codex. `local`: it runs a program and opens the browser of
+ * this Machine.
+ */
+export const integrationsAddToClaudeAi = invokeChannel(
+  'integrations.addToClaudeAi',
+  z.object({ projectId: projectIdSchema, service: z.string().min(1) }),
+  z.object({ way: z.enum(['web', 'link']), url: z.string().min(1), refusal: z.string().nullable(), account: claudeAiAccountSchema }),
+  'local',
+)
+
 declare module './channels' {
   interface IpcContract {
     'integrations.list': typeof integrationsList
@@ -285,5 +321,7 @@ declare module './channels' {
     'integrations.ghOffer': typeof integrationsGhOffer
     'integrations.ghSignIn': typeof integrationsGhSignIn
     'integrations.signIn': typeof integrationsSignIn
+    'integrations.claudeAi': typeof integrationsClaudeAi
+    'integrations.addToClaudeAi': typeof integrationsAddToClaudeAi
   }
 }
