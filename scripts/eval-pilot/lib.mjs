@@ -11,6 +11,8 @@ import { devNull, hostname, tmpdir } from 'node:os'
 import { join, relative } from 'node:path'
 import process from 'node:process'
 import { costOf, mergeById, responseOf, tokensOf } from '../../src/shared/usage/response.mjs'
+// eval-outcome-lib.mjs imports this file too: readTrace is a function declaration, ready before either module runs.
+import { readTrace } from '../eval-outcome-lib.mjs'
 import { removeTree } from '../remove-tree.mjs'
 
 /** Where a run's folder is inside its container: HOME, the working folder under it, the plugin copy. */
@@ -780,6 +782,47 @@ export function cutTurn(events) {
   return events.slice(lastResult + 1).some((e) => e.type === 'assistant' || (e.type === 'system' && e.subtype === 'init'))
 }
 
+/** The name of the cost extract of a trace in a publication: next to the run (or the stage) whose out/trace.jsonl it stands for. */
+export const COST_EXTRACT = 'cost.json'
+/** The token and price fields of a model's usage in a result event that the extract keeps. */
+const MODEL_USAGE = ['inputTokens', 'outputTokens', 'cacheReadInputTokens', 'cacheCreationInputTokens', 'costUSD']
+/** A model id as the extract keeps it: a name of letters, digits and `.`, `-`, `_`, `:`. */
+const MODEL_ID = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,79}$/
+
+/**
+ * The cost extract of a trace (owner decision 2026-12-12: a publication holds this, not the
+ * transcript): only what runCostUsd and cutTurn read, so both give on it what they give on the trace.
+ * A result event keeps its running total, its Session as a number in the order the Sessions first
+ * appear (never the id), and the tokens and cost of each model id (`models`); an assistant event and a
+ * system init are kept as their type alone, and a run of the same one is kept once; every other event,
+ * and every text, is left out. The report reads a trace through it too, so a folder with the extract and
+ * a folder with the trace give the same numbers.
+ */
+export function costEvents(events) {
+  const sessions = new Map()
+  const out = []
+  const marker = (event) => {
+    const last = out.at(-1)
+    if (last?.type !== event.type || last?.subtype !== event.subtype) out.push(event)
+  }
+  for (const e of events) {
+    if (e?.type === 'assistant') marker({ type: 'assistant' })
+    else if (e?.type === 'system' && e.subtype === 'init') marker({ type: 'system', subtype: 'init' })
+    else if (e?.type === 'result') {
+      if (!sessions.has(e.session_id)) sessions.set(e.session_id, sessions.size + 1)
+      const result = { type: 'result', session_id: sessions.get(e.session_id) }
+      if (typeof e.total_cost_usd === 'number') result.total_cost_usd = e.total_cost_usd
+      const usage = e.modelUsage && typeof e.modelUsage === 'object' ? Object.entries(e.modelUsage).filter(([model, u]) => MODEL_ID.test(model) && u && typeof u === 'object') : []
+      if (usage.length) result.models = Object.fromEntries(usage.map(([model, u]) => [model, Object.fromEntries(MODEL_USAGE.filter((field) => typeof u[field] === 'number').map((field) => [field, u[field]]))]))
+      out.push(result)
+    }
+  }
+  return out
+}
+
+/** The text of a cost extract file: `{ "events": [...] }`, one event a line. */
+export const costExtractText = (events) => `{"events": [\n${costEvents(events).map((e) => JSON.stringify(e)).join(',\n')}\n]}\n`
+
 /** Cost at API prices, turns and the Session id of a run, from its result events. */
 export function runTotals(events) {
   const results = events.filter((e) => e.type === 'result')
@@ -876,6 +919,14 @@ const INSTALLED = /(?:^|\/)(?:\.venv|node_modules|__pycache__)\//
  * run of the working folder a chain run kept after stage <n> is runs/<id>/stages/<n>.
  */
 const AGENT_CWD = /^(runs[\\/][^\\/]+(?:[\\/]stages[\\/]\d+)?)[\\/]home[\\/]cwd[\\/](.+)$/
+/**
+ * The out/ folder of a run or a stage, relative to the results: [whole, the run, the file]. A publication
+ * leaves it out — the transcript stays on the machine (owner decision 2026-12-12) — and writes the cost
+ * extract of its trace.jsonl in its place (COST_FILE).
+ */
+const RUN_OUT = /^(runs[\\/][^\\/]+(?:[\\/]stages[\\/]\d+)?)[\\/]out[\\/](.+)$/
+/** The cost extract a publication writes for a run or a stage: [whole, the run]. */
+const COST_FILE = /^(runs[\\/][^\\/]+(?:[\\/]stages[\\/]\d+)?)[\\/]cost\.json$/
 /** The files a publication writes for a run from its git working folder: [whole, the run, the name]. */
 const AGENT_WORK = /^(runs[\\/][^\\/]+(?:[\\/]stages[\\/]\d+)?)[\\/]agent[\\/](commits\.patch|deleted\.txt)$/
 
@@ -998,8 +1049,10 @@ const agentWorkOf = (dir, run) => {
  * of the run when they are not empty. The rest of the folder is the task image's repository, someone
  * else's source whose own strings trip the privacy rules (the whole openai-agents tree of a review
  * task; random bytes of its packs), and files git ignores (installed dependencies); the scorer's
- * checks in outcome.json say what was kept or lost. out/ (the trace) and record.json are published
- * whole, and so is a working folder git cannot read, its `.git` and INSTALLED code left out.
+ * checks in outcome.json say what was kept or lost. record.json is published whole. out/ is left out
+ * (the transcript stays on the machine, owner decision 2026-12-12), and the cost extract of its trace
+ * (costEvents) is published in its place as `runs/<id>/cost.json` (`stages/<n>/cost.json`). A working
+ * folder git cannot read is published whole, its `.git` and INSTALLED code left out.
  */
 export function publishedFiles(dir) {
   const extra = new Set()
@@ -1007,6 +1060,11 @@ export function publishedFiles(dir) {
     .map((path) => relative(dir, path))
     .filter((rel) => {
       if (CLAUDE_STATE.test(rel) || TOOL_CACHES.test(rel)) return false
+      const out = RUN_OUT.exec(rel)
+      if (out) {
+        if (out[2] === 'trace.jsonl') extra.add(join(out[1], COST_EXTRACT))
+        return false
+      }
       const inCwd = AGENT_CWD.exec(rel)
       if (!inCwd) return true
       const [, run, file] = inCwd
@@ -1028,6 +1086,8 @@ export function publishedFiles(dir) {
  * from agentWork. Every other file is published as it is.
  */
 export function publishedContent(dir, rel, repo) {
+  const cost = COST_FILE.exec(rel)
+  if (cost) return Buffer.from(costExtractText(readTrace(join(dir, cost[1], 'out', 'trace.jsonl'))), 'utf8')
   const work = AGENT_WORK.exec(rel)
   if (work) {
     const done = agentWorkOf(dir, work[1])

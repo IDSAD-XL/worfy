@@ -43,7 +43,7 @@ import { fileURLToPath } from 'node:url'
 import { holm, median, quantile } from '../eval-outcome-stats.mjs'
 import { DEFAULT_METRICS, readTrace } from '../eval-outcome-lib.mjs'
 import { harnessState } from '../eval-run-env.mjs'
-import { BRANCHES, chainCounts, cutTurn, onlyModel, personalCheck, random, runCostUsd } from './lib.mjs'
+import { BRANCHES, chainCounts, COST_EXTRACT, costEvents, cutTurn, onlyModel, personalCheck, random, runCostUsd } from './lib.mjs'
 
 const REPO = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..')
 
@@ -235,13 +235,23 @@ function readJson(file) {
  * scripts/eval-pilot/lib.mjs), null without a trace or a result in it. A record written before that rule
  * summed every result event, so its cost_usd is not taken as it stands (lib.mjs, runCostUsd). A chain run
  * has no trace of its own: each of its stages has one (runs/<id>-<attempt>/stages/<n>/out), and its cost
- * is their sum.
+ * is their sum. A published folder has no out/: the cost extract next to it (COST_EXTRACT, written by
+ * costEvents of lib.mjs) stands for the trace. The trace is read through costEvents too, so both give
+ * the same numbers.
  */
 function fromTrace(dir, run) {
   const folder = join(dir, 'runs', `${run?.id}-${run?.attempt}`)
   const chain = Array.isArray(run?.stages) && run.stages.length > 0
-  const files = chain ? run.stages.map((stage) => join(folder, 'stages', String(stage?.stage), 'out', 'trace.jsonl')) : [join(folder, 'out', 'trace.jsonl')]
-  const traces = files.map((file) => (existsSync(file) ? readTrace(file) : null))
+  const bases = chain ? run.stages.map((stage) => join(folder, 'stages', String(stage?.stage))) : [folder]
+  const traces = bases.map((base) => {
+    const trace = join(base, 'out', 'trace.jsonl')
+    if (existsSync(trace)) return costEvents(readTrace(trace))
+    const extract = join(base, COST_EXTRACT)
+    if (!existsSync(extract)) return null
+    const events = readJson(extract)?.events
+    if (!Array.isArray(events) || !events.every((e) => e && typeof e === 'object' && typeof e.type === 'string')) fail(`${extract}: "events" is not the list of events of a cost extract`)
+    return events
+  })
   const cost = traces.reduce((sum, events) => sum + (events ? runCostUsd(events) : 0), 0)
   // Rounded to a billionth of a dollar: the sum of the stages carries no float noise into a price.
   return { cut: traces.some((events) => events === null || cutTurn(events)), traceCost: cost > 0 ? Math.round(cost * 1e9) / 1e9 : null }
@@ -928,6 +938,11 @@ const pp = (value) => `${value > 0 && percent(value) !== '0.0' ? '+' : ''}${perc
 /** A text of a record as one cell of a Markdown table. */
 export const cell = (text) => String(text).replace(/\s+/g, ' ').replace(/\|/g, '\\|')
 export const usd = (value) => (value === null ? 'none solved' : fixed(value, 3))
+/**
+ * The price per solved `unit` (run or stage) with the count of unknown costs left out: when something
+ * was solved and no solved one has a known cost, it says so rather than «none solved».
+ */
+const priceText = (value, anySolved, unknown, unit) => `${value === null && anySolved ? `unknown: no solved ${unit} has a known cost` : usd(value)}${unknown ? ` (${unknown} of unknown cost left out)` : ''}`
 const tasksText = (n) => `${n} ${n === 1 ? 'task' : 'tasks'}`
 const pValue = (p) => (p === null ? 'no test' : p < 0.0001 ? '< 0.0001' : fixed(p, 4))
 const range = ({ low, high }) => `${percent(low)} to ${percent(high)}`
@@ -1128,7 +1143,7 @@ export function renderReport(collected, analysis, published = null) {
               r.share === null ? 'no run' : `${percent(r.share)} %`,
               r.regressions ?? 'unknown',
               r.falseDone === null ? 'unknown' : `${r.falseDone}/${r.stages}`,
-              `${usd(r.usdPerSolvedStage)}${r.costUnknown ? ` (${r.costUnknown} of unknown cost left out)` : ''}`,
+              priceText(r.usdPerSolvedStage, r.minutesPerSolvedStage !== null, r.costUnknown, 'stage'),
               r.minutesPerSolvedStage === null ? 'none solved' : fixed(r.minutesPerSolvedStage, 1),
             ])),
           ),
@@ -1150,7 +1165,7 @@ export function renderReport(collected, analysis, published = null) {
       'Solved, cost and minutes',
       table(
         ['Family', 'Branch', 'Solved', 'USD per solved run', 'Minutes per solved run'],
-        analysis.economics.map(({ title, arm, economics: e }) => [title, `\`${arm}\``, e.runs === 0 ? 'no run' : `${e.solved}/${e.runs} (${percent(e.share)} %)`, `${usd(e.usdPerSolved)}${e.costUnknown ? ` (${e.costUnknown} of unknown cost left out)` : ''}`, e.minutesPerSolved === null ? 'none solved' : fixed(e.minutesPerSolved, 1)]),
+        analysis.economics.map(({ title, arm, economics: e }) => [title, `\`${arm}\``, e.runs === 0 ? 'no run' : `${e.solved}/${e.runs} (${percent(e.share)} %)`, priceText(e.usdPerSolved, e.solved > 0, e.costUnknown, 'run'), e.minutesPerSolved === null ? 'none solved' : fixed(e.minutesPerSolved, 1)]),
       ),
       'Minutes compare only within one machine.',
     ),
