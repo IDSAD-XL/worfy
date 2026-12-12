@@ -346,9 +346,9 @@ export interface Lifeline {
  * end of all without one; the line goes on a row past its end. What came after the person's next message is dashed.
  *
  * Rows are in no time order (a Subagent's step lands in its section after the Agent's later calls), so a scan of every
- * row for each end took lanes × rows steps: 60 Subagents over a turn of 5638 calls, on each draw of the view, held its
- * thread for most of its time while it scrolled (worfy-polish ticket 236). The running latest time of the rows so far
- * rises with them, and its first step to a moment is that first row: lanes × log rows.
+ * row for each end took lanes × rows steps: with 60 Subagents over a turn of 5638 calls, redone on each scroll step, it
+ * was most of the view's drawing time (worfy-polish ticket 236). The running latest time of the rows so far rises with
+ * them, and its first step to a moment is that first row: lanes × log rows.
  */
 export function lifelinesOf(lanes: readonly Lane[], rows: readonly SequenceRow[], tops: readonly number[], rowHeight: number): Lifeline[] {
   const total = tops[tops.length - 1] ?? 0
