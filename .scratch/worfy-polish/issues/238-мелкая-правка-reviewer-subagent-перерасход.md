@@ -1,7 +1,8 @@
 # 238 — Мелкая правка: worfy зовёт subagent-а `worfy:reviewer`, где Claude Code без plugin-а справляется без него
 
 Type: bug
-Status: claimed 2026-12-12T21:23Z
+Status: done 2026-12-12T23:17Z
+PR: #2889
 Blocked by: None — can start immediately
 Source: worfy-harness-eval 13, замер расхода 2026-12-12 (`evals-history/pilot-2026-12/cost-report.md`), правило
 перерасхода простого запроса: «worfy запустил subagent-а там, где Claude Code без plugin-а ответил верно без него».
@@ -36,11 +37,15 @@ Source: worfy-harness-eval 13, замер расхода 2026-12-12 (`evals-hist
 
 - [ ] Причина в «Итог»: какое правило или текст ведёт к reviewer-у на мелкой правке.
   - evidence: commit pass · worfy-polish/238: size the review exemption without the tests · - - · f29552d2db1a7c729ba16d7e7ac60d0566b177fd
+  - evidence: review pass · PR #2889 · - - · aa48a34d2e829ba504f6e9ac8ff1e10f64d12b38
 - [ ] Правка правила или текста; test на изменённое правило, если оно проверяется кодом (hook, skill-линтер).
   - evidence: test-run pass · `bash harness/hooks/tests/rules-hooks.test.sh` exit 0 · mac - · f29552d2db1a7c729ba16d7e7ac60d0566b177fd
+  - evidence: review pass · PR #2889 · - - · aa48a34d2e829ba504f6e9ac8ff1e10f64d12b38
 - [ ] Повтор `cost-e1` … `cost-e4` (Orchestrator): reviewer не запускается, ответы верны; числа в «Итог».
+  - evidence: review pass · PR #2889 · - - · aa48a34d2e829ba504f6e9ac8ff1e10f64d12b38
 - [ ] `pnpm lint`, `pnpm typecheck` — exit 0; `ci-ok` зелёный на head PR.
   - evidence: test-run pass · `pnpm lint && pnpm typecheck` exit 0 · mac - · f29552d2db1a7c729ba16d7e7ac60d0566b177fd
+  - evidence: ci-check pass · https://github.com/IDSAD-XL/worfy/actions/runs/49029922339/job/150816072357 · ci - · aa48a34d2e829ba504f6e9ac8ff1e10f64d12b38
 
 ## Итог
 

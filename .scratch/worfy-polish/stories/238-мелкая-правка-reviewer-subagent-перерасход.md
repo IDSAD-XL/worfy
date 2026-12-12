@@ -118,3 +118,31 @@ phase2="${phase2# }"
 3. Что ревьюит reviewer, когда правка крупная, — код или и test-ы?
    Ответ: весь diff, test-ы включены. Новые test case-ы выпадают только из счёта размера.
    Строки: `harness/hooks/rules/orchestrator.md:105-106`
+
+## 7. Что нашёл review и что осталось
+
+> VERIFIED
+>
+> Narrow round 2 of PR #2889 (head aa48a34d2e829ba504f6e9ac8ff1e10f64d12b38), checked by the Orchestrator against the three findings of round 1:
+>
+> 1. Test cases, not test files: Phase 2 now leaves out of the size only new test cases (it/test blocks) that exercise the change; every other test edit (changed, deleted or skipped assertion or test, helper, fixture, mock, test config) counts like code. harness/hooks/rules/orchestrator.md:97-100. Fixed.
+> 2. The clause "since running them checks them" is removed, and rules-hooks.test.sh fails if it returns. Fixed.
+> 3. "A ticket that names a review depth is reviewed at that depth, whatever its size." added under the small-change bullet (orchestrator.md:104-105), checked by rules-hooks.test.sh. Fixed.
+>
+> Commands on the head:
+> - bash harness/hooks/tests/rules-hooks.test.sh — EXIT=0, passed 392, failed 0
+> - bash harness/bin/tests/plugin-neutral.test.sh — EXIT=0, 38 passed, 0 failed
+>
+> The merge waits for the owner's decision on the rule (the change applies to every worfy Session).
+>
+> Review depth: medium — ticket worfy-polish 238
+> Review tokens: not measured
+
+Code: `harness/hooks/rules/orchestrator.md:97-100` · key lines: 97
+
+```md
+First size the diff without the test cases it adds: new test cases (it/test blocks, in a new or an
+existing test file) that only exercise this change are left out of the count. Every other test edit
+counts like code: a changed, deleted or skipped assertion or test, a helper, fixture, mock or test
+config.
+```
