@@ -1,8 +1,9 @@
 // The rules of the Integrations screen without React (worfy-integrations ticket 08): the secrets an Integration's
 // sign-in needs and how they are kept, the names of the ways to sign in, the addresses a token may go to, and the
-// catalogue service a server of Claude Code is of.
+// catalogue service a server of Claude Code is of; and (worfy-mcp-accounts ticket 01) the words of «Accounts».
 import { CATALOGUE, type CatalogueEntry } from '../../shared/integrations/catalogue'
-import type { Integration, IntegrationAuth, IntegrationSecretPart, IntegrationStatus } from '../../shared/integrations/types'
+import type { Integration, IntegrationAccounts, IntegrationAuth, IntegrationSecretPart, IntegrationStatus } from '../../shared/integrations/types'
+import { VENDOR_IDS, VENDOR_LABELS, type VendorId } from '../../shared/vendors/vendor'
 import { invoke } from '../ipc'
 
 /** Whether the Integration signs in with secrets typed into worfy: a token, a header or secret variables, not OAuth. */
@@ -98,6 +99,43 @@ export function addressProblem(url: string): string | null {
   if (parsed.protocol === 'http:' && ['127.0.0.1', 'localhost', '[::1]'].includes(parsed.hostname)) return null
   return 'Only https:// addresses (http:// only on this computer).'
 }
+
+// ── «On in» and «Accounts» (worfy-mcp-accounts ticket 01) ──────────────────────────────────────────────────────────
+
+/** A Project's account «Accounts» does not allow, by Vendor and label (IntegrationListItem.blocked). */
+export interface BlockedAccount {
+  vendor: VendorId
+  account: string
+}
+
+/** Whether «Accounts» turns the Integration off for every Vendor's Sessions of the Project. */
+export const offForEveryVendor = (blocked: readonly BlockedAccount[]): boolean => VENDOR_IDS.every((vendor) => blocked.some((each) => each.vendor === vendor))
+
+/**
+ * Why an Integration is off by «Accounts» in the Project (spec, advisor's decision 2): `Off: not allowed for "Personal"`
+ * when it is off for every Vendor, `Off in Codex: not allowed for "Work"` when for some; null when it is allowed.
+ */
+export function notAllowedText(blocked: readonly BlockedAccount[]): string | null {
+  if (blocked.length === 0) return null
+  if (offForEveryVendor(blocked)) {
+    const labels = [...new Set(blocked.map((each) => each.account))]
+    return labels.length === 1 ? `Off: not allowed for "${labels[0]}"` : `Off: not allowed for ${blocked.map((each) => `"${each.account}" (${VENDOR_LABELS[each.vendor]})`).join(', ')}`
+  }
+  return blocked.map((each) => `Off in ${VENDOR_LABELS[each.vendor]}: not allowed for "${each.account}"`).join('; ')
+}
+
+/**
+ * «Accounts» of one Vendor after a tick: All ticked — `all`; All unticked — every account of the Vendor (`ofVendor`), so
+ * nothing changes until one is unticked; an account ticked or unticked — added to the list or taken out of it.
+ */
+export function nextAccounts(current: IntegrationAccounts, ofVendor: readonly string[], change: { all: boolean } | { account: string; on: boolean }): IntegrationAccounts {
+  if ('all' in change) return change.all ? 'all' : [...ofVendor]
+  const listed = current === 'all' ? [...ofVendor] : current
+  return change.on ? ofVendor.filter((id) => id === change.account || listed.includes(id)) : listed.filter((id) => id !== change.account)
+}
+
+/** The hint at «Accounts» (spec, «Risks»): shown once a Vendor has two accounts or more on the Machine. */
+export const accountsHintNeeded = (accounts: readonly { vendor: VendorId }[]): boolean => VENDOR_IDS.some((vendor) => accounts.filter((account) => account.vendor === vendor).length >= 2)
 
 /** Other names of a service in a server's name. */
 const ALIASES: Readonly<Record<string, readonly string[]>> = { atlassian: ['jira', 'confluence'] }

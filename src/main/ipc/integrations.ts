@@ -26,10 +26,22 @@
 // ticket 04's signOut. A sign-in through `integrations.signIn` makes the proxy forget the refusal it remembered
 // (clearStatus), so the rows of the chip and of the Health check follow at once. `integrations.machine` names the file
 // of the Machine's list set aside as unreadable (`setAside`), so Settings says why Clean up waits.
+//
+// worfy-mcp-accounts ticket 01: `integrations.setOnIn` and `integrations.setAccounts` change «On in» and «Accounts» of
+// an Integration in the Machine's list; an account «Accounts» names must be one of that Vendor's on the Machine. An
+// Integration «On in: all» is in every Project — the list, the statuses, «Used in» and Remove's question count it there
+// (projectEntryOf) — and «Off here» is the Project's entry turned off by integrations.setEnabled. The list names, per
+// Integration, the Project's accounts «Accounts» does not allow (`blocked`), and the Machine's accounts by label.
 import type { Integration, IntegrationSecretPart, IntegrationStatus, ProjectIntegration } from '../../shared/integrations/types'
-import { newProjectIntegration } from '../../shared/integrations/types'
+import { integrationAllowed, newProjectIntegration, projectEntryOf } from '../../shared/integrations/types'
+import { projectVendorAccount } from '../../shared/projects/action-templates'
+import { DEFAULT_FIRST_ACCOUNT_LABEL, type VendorAccount } from '../../shared/vendors/account'
+import { VENDOR_IDS } from '../../shared/vendors/vendor'
 import {
   integrationsAdd,
+  integrationsSetAccounts,
+  integrationsSetOnIn,
+  type IntegrationAccountChoice,
   integrationsCleanUp,
   integrationsGhOffer,
   integrationsGhSignIn,
@@ -63,8 +75,9 @@ import {
 } from '../integrations/auth/tokens'
 import { closeIntegrationConnections, integrationProxy, type IntegrationProxy, type ServiceTool } from '../integrations/proxy'
 import { integrationStore, type IntegrationStore } from '../integrations/store'
-import { readProjectIntegrations, writeProjectIntegrations } from '../projects/settings'
+import { readProjectIntegrations, readProjectSettings, writeProjectIntegrations } from '../projects/settings'
 import { projectStore } from '../projects/store'
+import { vendorAccountStore } from '../vendors/accounts-store'
 import { defineHandler, type HandlerModule } from './index'
 
 /** The Projects of this Machine, as the handlers need them; ProjectStore is one. */
@@ -98,6 +111,8 @@ export interface IntegrationsHandlersOptions {
   proxy?: () => Pick<IntegrationProxy, 'serviceToolsOf' | 'status' | 'clearStatus' | 'retell'>
   /** The gh account's token; the app's gh and Profile when absent. */
   gh?: () => IntegrationGh
+  /** The Vendor accounts of the Machine, for «Accounts» (worfy-mcp-accounts ticket 01); the app's vendorAccountStore() when absent. */
+  accounts?: () => readonly VendorAccount[]
 }
 
 /** The app's gh: as the Codex Session reads it (src/main/vendors/codex/session.ts, appGhToken), WORFY_GH in tests. */
@@ -158,6 +173,7 @@ export function integrationsHandlers(options: IntegrationsHandlersOptions = {}):
   const proxyOf = options.proxy ?? integrationProxy
   const ghOf = (): Promise<IntegrationGh> => (options.gh === undefined ? appGh() : Promise.resolve(options.gh()))
   const oauthOf = options.oauth ?? integrationOAuth
+  const accountsOf = options.accounts ?? ((): readonly VendorAccount[] => vendorAccountStore().list())
 
   /**
    * Signs Integration `integration` out: OAuth's sign-out for one that signs in with OAuth over http (revocation, every
@@ -210,19 +226,58 @@ export function integrationsHandlers(options: IntegrationsHandlersOptions = {}):
     return { project: next }
   }
 
+  /** The Machine's Vendor accounts as «Accounts» offers them: id, Vendor and label. */
+  const accountChoices = (): IntegrationAccountChoice[] => accountsOf().map((account) => ({ id: account.id, vendor: account.vendor, label: account.label ?? DEFAULT_FIRST_ACCOUNT_LABEL }))
+
+  /** A Project named by «On in» or «Accounts» must be this Machine's; none named — Settings → Integrations. */
+  const checkProject = (projectId: string | undefined): void => {
+    if (projectId !== undefined) dataDirOf(projectId)
+  }
+
   return [
     defineHandler(integrationsList, ({ projectId }) => {
-      const entries = readProjectIntegrations(dataDirOf(projectId))
-      return { items: store().list().map((integration) => ({ integration, project: entries.find((entry) => entry.id === integration.id) ?? null })) }
+      const settings = readProjectSettings(dataDirOf(projectId))
+      const entries = settings.integrations ?? []
+      const choices = accountChoices()
+      const labelOf = (id: string): string => choices.find((choice) => choice.id === id)?.label ?? id
+      const items = store()
+        .list()
+        .map((integration) => ({
+          integration,
+          project: projectEntryOf(integration, entries),
+          blocked: VENDOR_IDS.flatMap((vendor) => {
+            const account = projectVendorAccount(settings, vendor)
+            return integrationAllowed(integration, vendor, account) ? [] : [{ vendor, account: labelOf(account) }]
+          }),
+        }))
+      return { items, accounts: choices }
     }),
     defineHandler(integrationsStatus, ({ projectId }) => {
       const machine = store()
       const used = readProjectIntegrations(dataDirOf(projectId))
       const statuses = machine
         .list()
-        .filter((integration) => used.some((entry) => entry.id === integration.id))
+        .filter((integration) => projectEntryOf(integration, used) !== null)
         .map((integration) => ({ id: integration.id, status: statusOf(machine, integration, errors) }))
       return { statuses }
+    }),
+    defineHandler(integrationsSetOnIn, ({ projectId, id, onIn }) => {
+      checkProject(projectId)
+      integrationOf(id)
+      const integration = store().setOnIn(id, onIn)
+      // The Health check rows are the Projects' that have it on (integrations/health.ts).
+      proxyOf().retell(id)
+      return { integration }
+    }),
+    defineHandler(integrationsSetAccounts, ({ projectId, id, vendor, accounts }) => {
+      checkProject(projectId)
+      integrationOf(id)
+      if (accounts !== 'all') {
+        const known = new Set(accountsOf().filter((account) => account.vendor === vendor).map((account) => account.id))
+        const unknown = accounts.filter((account) => !known.has(account))
+        if (unknown.length > 0) throw new Error(`no ${vendor} account ${unknown.join(', ')} on this Machine`)
+      }
+      return { integration: store().setAccounts(id, vendor, accounts) }
     }),
     defineHandler(integrationsSetEnabled, ({ projectId, id, enabled }) => {
       const changed = changeEntry(projectId, id, (entry) => ({ ...entry, enabled }))
@@ -290,16 +345,17 @@ export function integrationsHandlers(options: IntegrationsHandlersOptions = {}):
       const items = integrations.map((integration) => ({
         integration,
         status: statusOf(machine, integration, errors),
+        // An Integration «On in: all» is in every Project, on unless the Project turned it off (projectEntryOf).
         projects: entries.flatMap(({ project, used }) => {
-          const entry = used.find((each) => each.id === integration.id)
-          return entry === undefined ? [] : [{ id: project.id, name: project.name, enabled: entry.enabled }]
+          const entry = projectEntryOf(integration, used)
+          return entry === null ? [] : [{ id: project.id, name: project.name, enabled: entry.enabled }]
         }),
       }))
       const dangling = (whole === null ? [] : entries).flatMap(({ project, used }) => {
         const count = used.filter((entry) => !integrations.some((integration) => integration.id === entry.id)).length
         return count === 0 ? [] : [{ projectId: project.id, name: project.name, count }]
       })
-      return { items, dangling, setAside: machine.setAsideFile() }
+      return { items, dangling, setAside: machine.setAsideFile(), accounts: accountChoices() }
     }),
     defineHandler(integrationsCleanUp, () => {
       const whole = store().wholeList()
@@ -348,10 +404,10 @@ export function integrationsHandlers(options: IntegrationsHandlersOptions = {}):
     }),
     defineHandler(integrationsRemove, async ({ projectId, id, confirmed }) => {
       if (projectId !== undefined) dataDirOf(projectId)
-      integrationOf(id)
+      const integration = integrationOf(id)
       const projects = projectsOf()
       const others = projects.list().filter((project) => project.id !== projectId)
-      const using = others.filter((project) => readProjectIntegrations(projects.dataDir(project.id)).some((entry) => entry.id === id && entry.enabled))
+      const using = others.filter((project) => projectEntryOf(integration, readProjectIntegrations(projects.dataDir(project.id)))?.enabled === true)
       if (using.length > 0 && confirmed !== true) return { status: 'confirm' as const, projects: using.map((project) => project.name) }
       // Signed out first, while the store still has it: a refused revocation or partition does not keep it on the Machine.
       try {

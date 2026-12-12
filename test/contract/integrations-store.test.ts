@@ -11,8 +11,9 @@ import type { HandlerModule } from '../../src/main/ipc/index'
 import { integrationsHandlers } from '../../src/main/ipc/integrations'
 import { IntegrationStore, LabelTakenError } from '../../src/main/integrations/store'
 import { createLinkIpc, LinkPeer, notOpenRefusal, readOnlyRefusal } from '../../src/main/link/ipc-adapter'
-import { readProjectIntegrations, readProjectSettings, settingsPath, writeProjectIntegrations, writeProjectSettings } from '../../src/main/projects/settings'
+import { readProjectIntegrations, readProjectSettings, settingsPath, writeProjectIntegrations, writeProjectSettings, writeProjectVendorAccounts } from '../../src/main/projects/settings'
 import { defaultProjectSettings } from '../../src/shared/projects/action-templates'
+import { firstVendorAccount, type VendorAccount } from '../../src/shared/vendors/account'
 import { removeTestTree } from '../remove'
 
 // The module's default export subscribes to the app's quit (ticket 06): Electron's app, which a test has not.
@@ -148,6 +149,26 @@ describe('the Machine store: integrations.json and secrets.json', () => {
   })
 })
 
+describe('«On in» and «Accounts» in integrations.json (worfy-mcp-accounts ticket 01)', () => {
+  it('a list written before the fields reads as «On in: projects» and All; setOnIn and setAccounts keep them, each Vendor`s line on its own', () => {
+    const dir = join(root, 'integrations')
+    const store = new IntegrationStore(dir)
+    const id = store.add({ service: 'linear', label: 'Linear', auth: 'bearer' }).id
+    const saved = JSON.parse(readFileSync(join(dir, 'integrations.json'), 'utf8')) as { integrations: Record<string, unknown>[] }
+    expect(Object.keys(saved.integrations[0] ?? {})).not.toContain('onIn')
+    expect(Object.keys(saved.integrations[0] ?? {})).not.toContain('accounts')
+    expect(store.get(id)?.onIn).toBeUndefined()
+    store.setOnIn(id, 'all')
+    store.setAccounts(id, 'claude', ['work-0000a1b2', 'work-0000a1b2'])
+    store.setAccounts(id, 'codex', [])
+    const again = new IntegrationStore(dir).get(id)
+    expect(again?.onIn).toBe('all')
+    expect(again?.accounts).toEqual({ claude: ['work-0000a1b2'], codex: [] })
+    store.setAccounts(id, 'claude', 'all')
+    expect(new IntegrationStore(dir).get(id)?.accounts).toEqual({ claude: 'all', codex: [] })
+  })
+})
+
 describe('the field `integrations` of a Project settings.json', () => {
   it('reads an old settings.json without the field as an empty list, and a save of Project settings keeps the field', () => {
     const data = join(root, 'data', 'p1')
@@ -177,6 +198,14 @@ describe('the field `integrations` of a Project settings.json', () => {
   })
 })
 
+/** The Vendor accounts of the bench's Machine: two of Claude, «Personal» the first, and Codex's first. */
+const WORK = 'work-0000a1b2'
+const VENDOR_ACCOUNTS: VendorAccount[] = [
+  { ...firstVendorAccount('claude'), label: 'Personal' },
+  { id: WORK, vendor: 'claude', label: 'Work', folder: '/accounts/work', signIn: null, addedAt: '2026-12-01T00:00:00.000Z' },
+  firstVendorAccount('codex'),
+]
+
 interface Bench {
   module: HandlerModule
   store: IntegrationStore
@@ -199,6 +228,7 @@ function bench(closed: (string | undefined)[] = [], onQuit?: (listener: () => vo
   // stand-in lets every token in and no request leaves the machine (test/contract/integrations-token-auth.test.ts
   // checks against a stub server).
   const module = integrationsHandlers({ store: () => store, projects: { list: () => projects, dataDir }, check: async () => ({ status: { state: 'signed-in' }, transient: false }),
+    accounts: () => VENDOR_ACCOUNTS,
     closeConnections: async (id) => void closed.push(id),
     ...(onQuit === undefined ? {} : { onQuit }),
   })
@@ -236,7 +266,7 @@ describe('the channels integrations.*', () => {
     expect(store.get(id)?.label).toBe('Linear — client B')
 
     const listed = (await call('integrations.list', { projectId: 'p2' })) as { items: { integration: { id: string }; project: unknown }[] }
-    expect(listed.items).toEqual([{ integration: store.get(id), project: { id, enabled: true, tools: 'read-only', autopilot: true } }])
+    expect(listed.items).toEqual([{ integration: store.get(id), project: { id, enabled: true, tools: 'read-only', autopilot: true }, blocked: [] }])
     expect(JSON.stringify(listed)).not.toContain(SECRET)
     expect(await call('integrations.status', { projectId: 'p2' })).toEqual({ statuses: [{ id, status: { state: 'signed-in' } }] })
 
@@ -294,6 +324,57 @@ describe('the channels integrations.*', () => {
     expect(listeners).toHaveLength(1)
     listeners[0]?.()
     expect(closed).toEqual([undefined])
+  })
+
+  // worfy-mcp-accounts ticket 01: «On in» and «Accounts».
+  it('«On in: all» puts the Integration in every Project, on, tools All, Autopilot off; «Off here» is that Project`s entry turned off', async () => {
+    const { call, dataDir, store } = bench()
+    const added = (await call('integrations.add', { projectId: 'p1', service: 'linear', label: 'Linear', auth: 'bearer' })) as { integration: { id: string } }
+    const id = added.integration.id
+    await call('integrations.setSecret', { id, part: 'access', value: SECRET })
+    expect(await call('integrations.setOnIn', { id, onIn: 'all' })).toEqual({ integration: { ...store.get(id), onIn: 'all' } })
+    // p2 never touched it: listed on, with nothing written to its settings.json.
+    const listed = (await call('integrations.list', { projectId: 'p2' })) as { items: { project: unknown }[] }
+    expect(listed.items[0]?.project).toEqual({ id, enabled: true, tools: 'all', autopilot: false })
+    expect(readProjectIntegrations(dataDir('p2'))).toEqual([])
+    expect(await call('integrations.status', { projectId: 'p2' })).toEqual({ statuses: [{ id, status: { state: 'signed-in' } }] })
+    // Remove from p1 asks: p2 has it on.
+    expect(await call('integrations.remove', { projectId: 'p1', id })).toEqual({ status: 'confirm', projects: ['Two'] })
+    // «Off here» in p2.
+    await call('integrations.setEnabled', { projectId: 'p2', id, enabled: false })
+    expect(readProjectIntegrations(dataDir('p2'))).toEqual([{ id, enabled: false, tools: 'all', autopilot: false }])
+    const machine = (await call('integrations.machine', undefined)) as { items: { projects: unknown[] }[] }
+    expect(machine.items[0]?.projects).toEqual([
+      { id: 'p1', name: 'One', enabled: true },
+      { id: 'p2', name: 'Two', enabled: false },
+    ])
+    // Off in p2 now: Remove from p1 asks nothing.
+    expect(await call('integrations.remove', { projectId: 'p1', id })).toEqual({ status: 'removed' })
+  })
+
+  it('«Accounts» of a Vendor names that Vendor`s accounts; the list says which of the Project`s accounts it is not allowed for', async () => {
+    const { call, dataDir, store } = bench()
+    const added = (await call('integrations.add', { projectId: 'p1', service: 'linear', label: 'Linear', auth: 'bearer' })) as { integration: { id: string } }
+    const id = added.integration.id
+    await call('integrations.setEnabled', { projectId: 'p2', id, enabled: true })
+    writeProjectVendorAccounts(dataDir('p2'), { claude: WORK })
+    await call('integrations.setAccounts', { projectId: 'p1', id, vendor: 'claude', accounts: [WORK] })
+    await call('integrations.setAccounts', { id, vendor: 'codex', accounts: 'all' })
+    expect(store.get(id)?.accounts).toEqual({ claude: [WORK], codex: 'all' })
+    // p1 runs Claude under its first account, «Personal»; p2 under «Work».
+    const inP1 = (await call('integrations.list', { projectId: 'p1' })) as { items: { blocked: unknown }[]; accounts: unknown }
+    expect(inP1.items[0]?.blocked).toEqual([{ vendor: 'claude', account: 'Personal' }])
+    expect(inP1.accounts).toEqual([
+      { id: 'claude-first', vendor: 'claude', label: 'Personal' },
+      { id: WORK, vendor: 'claude', label: 'Work' },
+      { id: 'codex-first', vendor: 'codex', label: 'Default' },
+    ])
+    const inP2 = (await call('integrations.list', { projectId: 'p2' })) as { items: { blocked: unknown }[] }
+    expect(inP2.items[0]?.blocked).toEqual([])
+    // An account the Machine does not have, or another Vendor's, is refused and nothing changes.
+    await expect(call('integrations.setAccounts', { id, vendor: 'claude', accounts: ['nobody-0000'] })).rejects.toThrow('no claude account nobody-0000')
+    await expect(call('integrations.setAccounts', { id, vendor: 'codex', accounts: [WORK] })).rejects.toThrow(`no codex account ${WORK}`)
+    expect(store.get(id)?.accounts).toEqual({ claude: [WORK], codex: 'all' })
   })
 })
 

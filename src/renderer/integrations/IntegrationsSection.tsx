@@ -15,11 +15,25 @@
 // worfy-integrations ticket 09: an Integration that signs in with OAuth has Sign in on its row while it needs one, and
 // Re-sign in in «…» — integrations.signIn, whose window opens on the Project's Machine, so a Linked machine with full
 // access may press it too; the row reads checking meanwhile, then the site of the sign-in and the tools.
+//
+// worfy-mcp-accounts ticket 01: each row has «On in» and «Accounts» (IntegrationReach), which a Linked machine with full
+// access changes too. An Integration «On in: all» stands here without the Project turning it on, its tick «Off here»;
+// one the Project's account is not allowed for says so: «Off: not allowed for "Personal"».
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { catalogueEntry } from '../../shared/integrations/catalogue'
-import type { Integration, IntegrationStatus, IntegrationTools, ProjectIntegration } from '../../shared/integrations/types'
+import {
+  integrationAccounts,
+  integrationOnIn,
+  type Integration,
+  type IntegrationAccounts,
+  type IntegrationOnIn,
+  type IntegrationStatus,
+  type IntegrationTools,
+  type ProjectIntegration,
+} from '../../shared/integrations/types'
 import type { IpcResult } from '../../shared/ipc/channels'
-import type { IntegrationListItem, IntegrationToolInfo, MachineIntegration } from '../../shared/ipc/integrations'
+import type { IntegrationAccountChoice, IntegrationListItem, IntegrationToolInfo, MachineIntegration } from '../../shared/ipc/integrations'
+import { VENDOR_IDS, VENDOR_LABELS, type VendorId } from '../../shared/vendors/vendor'
 import { invoke, invokeOn, windowMachine } from '../ipc'
 import { Button } from '../theme/Button'
 import { Menu, MenuItem, MenuRadioGroup, MenuRadioItem, MenuSeparator } from '../theme/kit/Menu'
@@ -27,7 +41,7 @@ import { AddIntegrationDialog } from './AddIntegrationDialog'
 import { ClaudeServers } from './ClaudeServers'
 import { costText, filtered, filterName, hasReadOnlyHints, costOf, tokensText } from './cost'
 import { ChooseToolsDialog, RemoveDialog, RenameDialog, TokenDialog } from './dialogs'
-import { usesToken } from './model'
+import { accountsHintNeeded, nextAccounts, notAllowedText, offForEveryVendor, usesToken } from './model'
 import './integrations.css'
 
 export const ONLY_ON_PROJECT_MACHINE = "On the Project's machine only: a token never crosses the link."
@@ -75,11 +89,77 @@ function subLine(integration: Integration, status: IntegrationStatus): string {
   }
 }
 
+export interface IntegrationReachProps {
+  integration: Integration
+  /** The Machine's Vendor accounts. */
+  accounts: readonly IntegrationAccountChoice[]
+  disabled: boolean
+  onOnIn: (onIn: IntegrationOnIn) => void
+  onAccounts: (vendor: VendorId, accounts: IntegrationAccounts) => void
+}
+
+/**
+ * «On in» and «Accounts» of an Integration (worfy-mcp-accounts ticket 01): a choice of the Projects it is on in, and a
+ * line per Vendor — All, or the accounts ticked. Settings → Integrations and a Project's Integrations show the same.
+ */
+export function IntegrationReach({ integration, accounts, disabled, onOnIn, onAccounts }: IntegrationReachProps) {
+  const label = integration.label
+  return (
+    <div className="w-int__sub" data-testid="integration-reach">
+      <label className="w-int__check">
+        On in
+        <select value={integrationOnIn(integration)} disabled={disabled} aria-label={`On in: ${label}`} onChange={(event) => onOnIn(event.target.value as IntegrationOnIn)} data-testid="integration-on-in">
+          <option value="projects">Projects that turn it on</option>
+          <option value="all">All Projects</option>
+        </select>
+      </label>
+      {VENDOR_IDS.map((vendor) => {
+        const ofVendor = accounts.filter((account) => account.vendor === vendor)
+        const allowed = integrationAccounts(integration, vendor)
+        const ids = ofVendor.map((account) => account.id)
+        return (
+          <span key={vendor} className="w-int__check" data-testid={`integration-accounts-${vendor}`}>
+            {VENDOR_LABELS[vendor]}:
+            <label className="w-int__check">
+              <input
+                type="checkbox"
+                checked={allowed === 'all'}
+                disabled={disabled}
+                aria-label={`${VENDOR_LABELS[vendor]}, all accounts: ${label}`}
+                onChange={(event) => onAccounts(vendor, nextAccounts(allowed, ids, { all: event.target.checked }))}
+              />
+              All
+            </label>
+            {ofVendor.map((account) => (
+              <label key={account.id} className="w-int__check">
+                <input
+                  type="checkbox"
+                  checked={allowed === 'all' || allowed.includes(account.id)}
+                  disabled={disabled || allowed === 'all'}
+                  aria-label={`${VENDOR_LABELS[vendor]}, ${account.label}: ${label}`}
+                  onChange={(event) => onAccounts(vendor, nextAccounts(allowed, ids, { account: account.id, on: event.target.checked }))}
+                />
+                {account.label}
+              </label>
+            ))}
+          </span>
+        )
+      })}
+      {accountsHintNeeded(accounts) ? (
+        <span className="w-int__note" data-testid="integration-accounts-hint">
+          All lets every account of the Vendor use it: a work Integration reaches a personal account too. Tick the accounts it is for.
+        </span>
+      ) : null}
+    </div>
+  )
+}
+
 export function IntegrationsSection({ project, machine, readOnly }: IntegrationsSectionProps) {
   const call = useMemo<typeof invoke>(() => (machine === undefined ? invoke : (channel, ...args) => invokeOn(machine, channel, ...args)), [machine])
   const remote = (machine === undefined ? windowMachine() : machine) !== null
   const locked = readOnly !== null
   const [items, setItems] = useState<IntegrationListItem[]>()
+  const [accounts, setAccounts] = useState<IntegrationAccountChoice[]>([])
   const [statuses, setStatuses] = useState<Record<string, IntegrationStatus>>({})
   const [tools, setTools] = useState<Record<string, ToolsAnswer>>({})
   const [machineItems, setMachineItems] = useState<MachineIntegration[]>([])
@@ -113,6 +193,7 @@ export function IntegrationsSection({ project, machine, readOnly }: Integrations
       }
       setFailure(undefined)
       setItems(list.value.items)
+      setAccounts(list.value.accounts ?? [])
       const known = Object.fromEntries(status.value.statuses.map((each) => [each.id, each.status]))
       setStatuses(known)
       // The Machine's view (used in N Projects) is local: a Linked machine's window does without it.
@@ -146,6 +227,17 @@ export function IntegrationsSection({ project, machine, readOnly }: Integrations
   const setEnabled = (id: string, enabled: boolean): Promise<void> => change(id, () => call('integrations.setEnabled', { projectId: project.id, id, enabled }))
   const setAutopilot = (id: string, autopilot: boolean): Promise<void> => change(id, () => call('integrations.setAutopilot', { projectId: project.id, id, autopilot }))
   const setFilter = (id: string, filter: IntegrationTools): Promise<void> => change(id, () => call('integrations.setTools', { projectId: project.id, id, tools: filter }))
+
+  /** A change of «On in» or «Accounts» (worfy-mcp-accounts ticket 01), shown when main took it. */
+  const changeIntegration = async (id: string, apply: () => Promise<IpcResult<{ integration: Integration }>>): Promise<void> => {
+    const result = await apply()
+    if (!result.ok) return setProblem(result.error)
+    setProblem(undefined)
+    setItems((was) => was?.map((item) => (item.integration.id === id ? { ...item, integration: result.value.integration } : item)))
+  }
+  const setOnIn = (id: string, onIn: IntegrationOnIn): Promise<void> => changeIntegration(id, () => call('integrations.setOnIn', { projectId: project.id, id, onIn }))
+  const setAccountsOf = (id: string, vendor: VendorId, allowed: IntegrationAccounts): Promise<void> =>
+    changeIntegration(id, () => call('integrations.setAccounts', { projectId: project.id, id, vendor, accounts: allowed }))
 
   /** OAuth sign-in of Integration `id` in worfy's window (ticket 09): checking meanwhile, then its tools are asked. */
   const signIn = async (id: string): Promise<void> => {
@@ -233,16 +325,20 @@ export function IntegrationsSection({ project, machine, readOnly }: Integrations
           </div>
         ) : (
           <ul className="w-int__rows">
-            {rows.map(({ integration, project: entry }) => {
+            {rows.map(({ integration, project: entry, blocked = [] }) => {
               const id = integration.id
               const status = statusOf(id)
               const list = toolsOf(id)
               const hints = list !== null && hasReadOnlyHints(list)
               const service = catalogueEntry(integration.service)?.name ?? integration.service
               const others = usedIn(id).filter((name) => name !== project.name)
+              // «On in: all» (worfy-mcp-accounts ticket 01): on here unless turned off here; «Accounts» is stronger still.
+              const everywhere = integrationOnIn(integration) === 'all'
+              const notAllowed = notAllowedText(blocked)
+              const on = entry.enabled && !offForEveryVendor(blocked)
               return (
-                <li key={id} className={`w-int__row${entry.enabled ? '' : ' w-int__row--off'}`} data-testid="integration-row" data-id={id} data-status={status.state}>
-                  <span className={`w-int__dot w-int__dot--${entry.enabled ? status.state : 'off'}`} role="img" aria-label={entry.enabled ? STATUS_TEXT[status.state] : 'Off in this Project'} />
+                <li key={id} className={`w-int__row${on ? '' : ' w-int__row--off'}`} data-testid="integration-row" data-id={id} data-status={status.state}>
+                  <span className={`w-int__dot w-int__dot--${on ? status.state : 'off'}`} role="img" aria-label={on ? STATUS_TEXT[status.state] : 'Off in this Project'} />
                   <div className="w-int__main">
                     <div className="w-int__title">
                       <span className="w-int__label">{integration.label}</span>
@@ -250,11 +346,28 @@ export function IntegrationsSection({ project, machine, readOnly }: Integrations
                         {STATUS_TEXT[status.state]}
                       </span>
                       {entry.enabled ? null : <span className="w-int__flag w-int__flag--off">Off in this Project</span>}
+                      {everywhere ? (
+                        <span className="w-int__flag" data-testid="integration-on-in-all">
+                          On in all Projects
+                        </span>
+                      ) : null}
+                      {notAllowed === null ? null : (
+                        <span className="w-int__flag w-int__flag--off" data-testid="integration-not-allowed">
+                          {notAllowed}
+                        </span>
+                      )}
                     </div>
                     <div className={`w-int__sub${status.state === 'error' || status.state === 'needs-sign-in' ? ' w-int__sub--bad' : ''}`} data-testid="integration-sub">
                       {service} · {subLine(integration, status)}
                     </div>
                     {others.length > 0 ? <div className="w-int__sub">Also used in {others.join(', ')}</div> : null}
+                    <IntegrationReach
+                      integration={integration}
+                      accounts={accounts}
+                      disabled={locked}
+                      onOnIn={(onIn) => void setOnIn(id, onIn)}
+                      onAccounts={(vendor, allowed) => void setAccountsOf(id, vendor, allowed)}
+                    />
                   </div>
                   <span className="w-int__cost" data-testid="integration-cost" title="Counted after this Project's Tools filter: what its Sessions get in every request to the model.">
                     {status.state === 'checking' ? 'counting…' : list === null ? '—' : costText(list, entry.tools)}
@@ -312,16 +425,29 @@ export function IntegrationsSection({ project, machine, readOnly }: Integrations
                       </MenuRadioGroup>
                     </Menu>
                   )}
-                  <label className="w-int__check">
-                    <input
-                      type="checkbox"
-                      checked={entry.enabled}
-                      disabled={locked}
-                      aria-label={`Enabled in this Project: ${integration.label}`}
-                      onChange={(event) => void setEnabled(id, event.target.checked)}
-                    />
-                    Enabled
-                  </label>
+                  {everywhere ? (
+                    <label className="w-int__check" title="On in every Project of this Machine: tick to turn it off in this one.">
+                      <input
+                        type="checkbox"
+                        checked={!entry.enabled}
+                        disabled={locked}
+                        aria-label={`Off here: ${integration.label}`}
+                        onChange={(event) => void setEnabled(id, !event.target.checked)}
+                      />
+                      Off here
+                    </label>
+                  ) : (
+                    <label className="w-int__check">
+                      <input
+                        type="checkbox"
+                        checked={entry.enabled}
+                        disabled={locked}
+                        aria-label={`Enabled in this Project: ${integration.label}`}
+                        onChange={(event) => void setEnabled(id, event.target.checked)}
+                      />
+                      Enabled
+                    </label>
+                  )}
                   <label className="w-int__check" title="Autopilot Sessions get this Integration only with this on. Autopilot never opens a sign-in window.">
                     <input
                       type="checkbox"

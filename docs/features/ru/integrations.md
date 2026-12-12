@@ -71,6 +71,14 @@ claude.ai, — и он виден в группе «From Claude Code» со св
   говорит почему.
 - **Enabled** включает и выключает Integration только в этом Project-е; выключенная строка говорит «Off in this
   Project». **Autopilot** («Available to Autopilot») у новой Integration выключен.
+- **On in**: «Projects that turn it on» (по умолчанию) или «All Projects». Integration, включённая во всех Project-ах,
+  стоит в разделе каждого Project-а, хотя там её не включали, с пометкой «On in all Projects», tool-ы All, Autopilot
+  выключен; её галочка — **Off here**, она выключает Integration только в этом Project-е.
+- **Accounts**: строка на каждый Vendor, Claude Code и Codex, в каждой All (по умолчанию) или отмеченные Vendor account-ы.
+  Accounts сильнее On in и Enabled: Integration, не разрешённая аккаунту Project-а у какого-то Vendor-а, выключена для
+  Session-ов этого Vendor-а, и строка говорит почему — «Off: not allowed for "Personal"», если она выключена для обоих
+  Vendor-ов, и «Off in Codex: not allowed for "Work"», если для одного. Когда у Vendor-а на Machine два аккаунта и больше,
+  подсказка под Accounts говорит, что All пускает рабочую Integration и в личный аккаунт.
 - **«…»**: Test (заново спрашивает у сервиса tool-ы), Rename (метка меняется на всей Machine), Re-sign in (только у
   Integration со входом через страницу сервиса), Sign out, Disable или Enable in this Project и Remove from Machine…,
   который сначала спрашивает подтверждение, если Integration включена в другом Project-е, а потом убирает её из всех
@@ -96,15 +104,17 @@ claude.ai, — и он виден в группе «From Claude Code» со св
 Settings → Integrations показывает все Integration-ы Machine, их статус и Project-ы, которые их используют, с Sign out и
 Remove; Remove спрашивает подтверждение, если Integration включена хоть в одном Project-е. У Integration со входом через
 страницу сервиса, которой нужен вход, есть и Sign in — через первый Project, который её использует. Integration, которую
-не использует ни один Project, показывает «Not used in any Project». Записи, которые Project ещё держит об Integration,
+не использует ни один Project, показывает «Not used in any Project»; включённая во всех Project-ах — «All Projects» и
+называет те, что её выключили. У каждой Integration здесь тоже есть On in и Accounts, как в разделе Project-а. Записи, которые Project ещё держит об Integration,
 которой на Machine больше нет (прерванный Remove), названы одной строкой с Clean up. Если список Machine не прочитался
 (файл повреждён или другой версии и отложен в сторону), строка называет отложенный файл и говорит, что Clean up ждёт:
 иначе каждая запись выглядела бы удалённой.
 
 #### В Session
 
-- Session Project-а — его Orchestrator или Session Node, на Claude Code или Codex — получает включённые Integration-ы
-  при старте, каждую как сервер с именем по метке. Session, для которой worfy не нашёл Project, их не получает.
+- Session Project-а — его Orchestrator или Session Node, на Claude Code или Codex — получает при старте Integration-ы,
+  включённые в Project-е (включённые там или включённые во всех Project-ах и там не выключенные), которые Accounts
+  разрешает аккаунту Project-а у Vendor-а этой Session, каждую как сервер с именем по метке. Session, для которой worfy не нашёл Project, их не получает.
   Terminal и Terminal AI запускают Claude Code с его собственными серверами и Integration-ов не получают.
 - Описание каждого tool-а начинается с метки («[Jira — client A] …»), чтобы агент с двумя аккаунтами одного сервиса
   различал их.
@@ -118,8 +128,9 @@ Remove; Remove спрашивает подтверждение, если Integra
 
 #### В Autopilot
 
-Session без человека получает только Integration-ы с «Available to Autopilot», прочитанные при её старте: набор
-фиксирован на Wave, изменение Project-а во время Wave до неё не доходит, и её строки не предлагают Restart. Autopilot
+Session без человека получает только Integration-ы своего Project-а с «Available to Autopilot»; On in «All Projects»
+эту галочку не ставит, а Accounts действует в Autopilot как в любой Session. Набор читается при старте Session и
+фиксирован на Wave: изменение Project-а во время Wave до неё не доходит, и её строки не предлагают Restart. Autopilot
 никогда не открывает окно входа: при отказе входа tool отвечает «Sign-in needed», в Health check появляется строка, а
 Run идёт дальше по своим правилам ошибок.
 
@@ -134,7 +145,7 @@ Run идёт дальше по своим правилам ошибок.
 #### On a Linked machine
 
 - С доступом только на чтение раздел показывает список и статус, все элементы управления, кроме Test в «…», неактивны (Test только читает tools сервера).
-- С полным доступом работают галочки Enabled и Autopilot, фильтр Tools, Rename и Sign in. Окно входа открывается на
+- С полным доступом работают галочки Enabled, Off here и Autopilot, фильтр Tools, Rename, On in, Accounts и Sign in. Окно входа открывается на
   Machine Project-а, и входит человек там.
 - Add integration, token, Sign out и Remove остаются на Machine Project-а: «On the Project's machine only: a token never
   crosses the link.»
@@ -151,6 +162,13 @@ Run идёт дальше по своим правилам ошибок.
 - **Владелец — Machine, включает — Project.** Один вход служит каждому Project-у Machine, который включил Integration.
   Какие Integration-ы использует Project, с фильтром и галочкой Autopilot, — собственная настройка worfy о Project-е, а не
   поле Profile-а.
+- **Что получает Session, решает одно место.** Integration доходит до Session Project-а P под Vendor account A, если она
+  включена в P — своей записью P или On in «All Projects» без записи, которая её выключает, — и Accounts разрешает A у
+  Vendor-а этой Session; Session без человека нужна ещё галочка «Available to Autopilot» в P. Accounts — строка на
+  Vendor: список аккаунтов Claude ничего не говорит о Session Codex. Аккаунт — тот, что P называет для Vendor-а: Session
+  продолжается только под аккаунтом, который её Project использует. On in «All Projects» приносит tool-ы в ходы каждого
+  Project-а — цена, которую взвешивает [ADR-0021](../../adr/0021-mcp-servers-allowlist-in-profile.md); ответ на неё —
+  Off here и фильтр Tools.
 - **Секреты остаются в папке данных worfy.** Token-ы, OAuth-клиент и секретные переменные stdio-сервера лежат в файле,
   который может читать только пользователь (0600, в папке 0700), как секреты связи; Keychain не используется: ad-hoc
   подпись каждой сборки заставляла бы его спрашивать после каждого обновления. worfy ничего не пишет ни в Profile, ни в
@@ -192,6 +210,7 @@ Run идёт дальше по своим правилам ошибок.
 | Вход по token-у, token аккаунта `gh` | `src/main/integrations/auth/tokens.ts` |
 | Вход OAuth, его окно, Sign out | `src/main/integrations/auth/oauth.ts`, `src/main/sign-in-windows.ts`, `src/main/window.ts` |
 | Proxy, имена серверов, фильтр, цена | `src/main/integrations/proxy.ts` |
+| Какие Integration-ы получает Session: On in, Accounts, Autopilot | `src/main/integrations/session-set.ts` |
 | Integration-ы Session Claude Code | `src/main/vendors/claude/query.ts`, `src/main/vendors/claude/mcp.ts`, `src/main/vendors/mcp.ts` |
 | Integration-ы Session Codex и endpoint worfy | `src/main/vendors/codex/mcp.ts`, `src/main/mcp/http-server.ts` |
 | Строки Integration в chip-е | `src/main/integrations/rows.ts` |
@@ -204,7 +223,9 @@ Run идёт дальше по своим правилам ошибок.
 `integrations.signIn` (он открывает окно). Список Machine уходит в `<WORFY_DATA_DIR>/integrations/integrations.json`,
 секреты — в `integrations/secrets.json` под ключами `<id>:access`, `<id>:refresh`, `<id>:client` и `<id>:env:<NAME>`, а
 запись Project-а `{ id, enabled, tools, autopilot }` — в поле `integrations` файла `<Project data folder>/settings.json`.
-На старте Session query Vendor-а читает записи Project-а и просит у proxy по серверу на каждую включённую Integration.
+On in и Accounts хранятся в списке Machine (`onIn`, `accounts`; без них — «Projects that turn it on» и All) и меняются
+через `integrations.setOnIn` и `integrations.setAccounts`. На старте Session query Vendor-а спрашивает у `session-set.ts`
+Integration-ы, включённые для Project-а и его аккаунта этого Vendor-а, и просит у proxy по серверу на каждую.
 Proxy сообщает каждую смену статуса строкам Health check и отвечает на `integrations.status` и `integrations.tools`.
 
 #### Test-ы
@@ -223,10 +244,11 @@ Proxy сообщает каждую смену статуса строкам Hea
 | `test/contract/integrations-proxy.test.ts` | Две Integration-ы на одном адресе, каждая со своими данными, одно общее соединение, секрет stdio-сервера в окружении, отменённые вызовы, сменённый секрет. |
 | `test/contract/integrations-claude-session.test.ts` | Session Claude Code получает ровно свои включённые Integration-ы рядом с `worfy-canvas`, список Profile-а не тронут, Autopilot, Turn off for this Session, источник и метка строки. |
 | `test/contract/integrations-codex.test.ts` | Integration-ы Session Codex на fake app-server, фильтр на endpoint-е, ни одного token-а там, где его видит Codex или лог. |
-| `test/unit/integrations-section.test.tsx` | Строки каждого статуса, фильтр Tools и его цена, галочки, меню «…», подтверждение Remove, «two tool sets» и «Add as integration», Linked machine. |
+| `test/unit/integrations-section.test.tsx` | Строки каждого статуса, фильтр Tools и его цена, галочки, меню «…», подтверждение Remove, «two tool sets» и «Add as integration», Linked machine; On in, Off here, Accounts и «Off: not allowed for …». |
 | `test/unit/add-integration-dialog.test.tsx` | Каталог без Slack, «Use in this Project», уникальная Label, поля token-а, Custom server по http и stdio. |
 | `test/contract/integrations-screen.test.ts` | Каналы экрана: tool-ы до фильтра и цена после него, Sign out, список Machine с сиротами и Clean up, Remove из Settings, token аккаунта `gh`. |
-| `test/unit/settings-integrations.test.tsx` | Settings → Integrations: строка отложенного списка, Sign in через Project, который использует Integration. |
+| `test/unit/settings-integrations.test.tsx` | Settings → Integrations: строка отложенного списка, Sign in через Project, который использует Integration; On in и Accounts без Project-а, «All Projects». |
+| `test/contract/integrations-session-set.test.ts` | Таблица того, что получает Session Claude Code и Codex: On in, Accounts по Vendor-у, запись Project-а, Autopilot. |
 | `test/contract/integrations-autopilot.test.ts` | Autopilot получает только Integration-ы с «Available to Autopilot», набор фиксирован на Wave, окна входа нет. |
 | `test/contract/integrations-health.test.ts` | Строки Health check: non-critical, по одной на Project, где Integration включена, Sign in у OAuth, без token-а, возврат в OK. |
 | `test/contract/integrations-linked-machine.test.ts` | Только чтение, полный доступ с Sign in на Machine Project-а, каналы, которые Linked machine не открыты никогда. |

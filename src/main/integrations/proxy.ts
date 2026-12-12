@@ -35,9 +35,10 @@ import type { Integration, IntegrationSecretPart, IntegrationStatus, Integration
 import type { McpJsonSchema, McpServer, McpTool, McpToolContent, McpToolResult } from '../vendors/mcp'
 import { agentEnv } from '../agent/env'
 import { healthReports } from '../first-run/health-reports'
-import { readProjectIntegrations } from '../projects/settings'
+import type { VendorId } from '../../shared/vendors/vendor'
 import { projectStore } from '../projects/store'
 import { integrationOAuth } from './auth/oauth'
+import { givenTo, readIntegrationsOn, type MachineIntegrations } from './session-set'
 import { connectionHeaders, MissingSecretError, scrubServiceText, stdioLaunch, type SecretSource } from './auth/tokens'
 import { integrationHealth } from './health'
 import type { IntegrationRowFacts } from './rows'
@@ -688,7 +689,10 @@ export interface SessionIntegration {
 }
 
 export interface SessionIntegrationsInput {
-  /** The Project's `integrations` (its settings.json). */
+  /**
+   * The Project's entries of the Integrations on for the Session's Vendor account (integrationsOn of session-set.ts):
+   * «On in: all» and «Accounts» are already weighed there.
+   */
   entries: readonly ProjectIntegration[]
   /** The Machine's Integrations: an id it does not have is skipped (the review of ticket 03). */
   store: Pick<SecretSource, 'get'>
@@ -724,7 +728,7 @@ export function sessionIntegrationNames(input: Omit<SessionIntegrationsInput, 'p
     input.taken,
   )
   return known.flatMap(({ entry, label }, index) => {
-    if (input.unattended && !entry.autopilot) return []
+    if (!givenTo(entry, input.unattended)) return []
     return [{ id: entry.id, name: names[index]?.name ?? serverNameSlug(label), label, entry }]
   })
 }
@@ -736,14 +740,24 @@ export function sessionIntegrations(input: SessionIntegrationsInput): SessionInt
 
 // ── the rows of a running Session's Integrations (worfy-integrations ticket 09; rows.ts) ──────────────────────────
 
-/** The facts over the Project's settings at `dataDir`, the Machine's store and the proxy's statuses. */
-export function integrationRowFacts(input: { dataDir: string; store: Pick<SecretSource, 'get'>; proxy: Pick<IntegrationProxy, 'status'>; taken: () => readonly string[] }): IntegrationRowFacts {
+/**
+ * The facts over the Project's settings at `dataDir`, the Machine's store and the proxy's statuses, for a Session of
+ * `vendor` (its «Accounts» line, session-set.ts).
+ */
+export function integrationRowFacts(input: {
+  dataDir: string
+  vendor: VendorId
+  store: Pick<SecretSource, 'get'> & MachineIntegrations
+  proxy: Pick<IntegrationProxy, 'status'>
+  taken: () => readonly string[]
+}): IntegrationRowFacts {
   return {
     signInError: (id) => (input.proxy.status(id)?.status.state === 'needs-sign-in' ? signInNeeded(input.store.get(id)?.label ?? id) : null),
     oauth: (id) => input.store.get(id)?.auth === 'oauth',
     current: () => {
       try {
-        return sessionIntegrationNames({ entries: readProjectIntegrations(input.dataDir), store: input.store, unattended: false, taken: input.taken() })
+        const entries = readIntegrationsOn({ dataDir: input.dataDir, machine: input.store, vendor: input.vendor })
+        return sessionIntegrationNames({ entries, store: input.store, unattended: false, taken: input.taken() })
       } catch {
         return []
       }

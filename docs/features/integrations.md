@@ -70,6 +70,14 @@ Under «worfy integrations» each Integration of the Project has a row:
   of names. Read only is not offered for a service that marks no tool either way, and the menu says why.
 - **Enabled** turns the Integration on or off in this Project only; off, the row says «Off in this Project».
   **Autopilot** («Available to Autopilot») is off for a new Integration.
+- **On in**: «Projects that turn it on» (the default) or «All Projects». An Integration on in all Projects stands in
+  every Project's section without being turned on there, marked «On in all Projects», tools All and Autopilot off; its
+  tick is **Off here**, which turns it off in this Project only.
+- **Accounts**: a line per Vendor, Claude Code and Codex, each All (the default) or the Vendor accounts ticked. Accounts
+  is stronger than On in and than Enabled: an Integration not allowed for the Project's account of a Vendor is off for
+  that Vendor's Sessions, and its row says why — «Off: not allowed for "Personal"» when it is off for both Vendors,
+  «Off in Codex: not allowed for "Work"» when for one. Once a Vendor has two accounts or more on the Machine, a hint
+  under Accounts says that All lets a work Integration reach a personal account too.
 - **«…»**: Test (asks the service for the tools again), Rename (the label changes on the whole Machine), Re-sign in
   (only for an Integration that signs in through the service's page), Sign out, Disable or Enable in this Project, and
   Remove from Machine…, which asks first when another Project has the Integration on, and then takes it out of every
@@ -97,14 +105,16 @@ before. A Profile with no list shows the default one as allowed, as Sessions get
 Settings → Integrations lists every Integration of the Machine, its status and the Projects that use it, with Sign out
 and Remove; Remove asks first when any Project has it on. An Integration that signs in through the service's page and
 needs a sign-in has Sign in too, through the first Project that uses it. One no Project uses shows «Not used in any
-Project». Entries a Project still keeps of an Integration the Machine no longer has (a Remove cut short) are named in
+Project»; one on in all Projects shows «All Projects» and names those that turned it off. Each Integration has On in
+and Accounts here too, as in a Project's section. Entries a Project still keeps of an Integration the Machine no longer has (a Remove cut short) are named in
 one line with Clean up. When the Machine's list could not be read (its file damaged or of another version, and set
 aside), a line names the set-aside file and says Clean up waits: every entry would look removed.
 
 #### In a Session
 
-- A Session of the Project, its Orchestrator or a Session Node, on Claude Code or Codex, gets the enabled Integrations
-  at its start, each as a server named after its label. A Session that worfy finds no Project for gets none. Terminal
+- A Session of the Project, its Orchestrator or a Session Node, on Claude Code or Codex, gets at its start the
+  Integrations on in the Project — turned on there, or on in all Projects and not turned off there — that Accounts
+  allows for the Project's account of the Session's Vendor, each as a server named after its label. A Session that worfy finds no Project for gets none. Terminal
   and Terminal AI run Claude Code with its own servers and get none.
 - Each tool's description starts with the label («[Jira — client A] …»), so an agent with two accounts of one service
   tells them apart.
@@ -118,8 +128,9 @@ aside), a line names the set-aside file and says Clean up waits: every entry wou
 
 #### In Autopilot
 
-An unattended Session gets only the Integrations «Available to Autopilot», read when it starts: its set is fixed for the
-Wave, a change of the Project during the Wave does not reach it, and its rows offer no Restart. Autopilot never opens a
+An unattended Session gets only the Integrations «Available to Autopilot» of its Project; On in «All Projects» never
+ticks it, and Accounts holds for Autopilot as for any Session. The set is read when the Session starts and is fixed for
+the Wave: a change of the Project during the Wave does not reach it, and its rows offer no Restart. Autopilot never opens a
 sign-in window: a refused sign-in answers the tool with «Sign-in needed», Health check gets a row, and the Run goes on by
 its own rules for errors.
 
@@ -134,8 +145,8 @@ row. A sign-in that works again, or a Remove, takes the rows away.
 #### On a Linked machine
 
 - With read-only access the section shows the list and the status, and every control but Test in «…» is inactive (Test only reads the server's tools).
-- With full access the ticks Enabled and Autopilot, the Tools filter, Rename and Sign in work. The sign-in window opens
-  on the Project's machine, where the person signs in.
+- With full access the ticks Enabled, Off here and Autopilot, the Tools filter, Rename, On in, Accounts and Sign in
+  work. The sign-in window opens on the Project's machine, where the person signs in.
 - Add integration, a token, Sign out and Remove stay on the Project's machine: «On the Project's machine only: a token
   never crosses the link.»
 
@@ -151,6 +162,13 @@ row. A sign-in that works again, or a Remove, takes the rows away.
 - **The Machine owns it, the Project turns it on.** One sign-in serves every Project of the Machine that turns the
   Integration on. Which Integrations a Project uses, with their filter and the Autopilot tick, is worfy's own setting of
   the Project, not the Profile's.
+- **One place decides what a Session gets.** An Integration reaches a Session of Project P under Vendor account A when
+  it is on in P — P's own entry, or On in «All Projects» with no entry that turns it off — and Accounts allows A for the
+  Session's Vendor; a Session without a person also needs «Available to Autopilot» in P. Accounts is a line per Vendor,
+  since a list of Claude accounts says nothing about a Codex Session. The account is the one P names for the Vendor, as
+  a Session goes on only under the account its Project uses. On in «All Projects» brings its tools into every Project's
+  turns, the cost [ADR-0021](../adr/0021-mcp-servers-allowlist-in-profile.md) weighs; Off here and the Tools filter are
+  the answer.
 - **Secrets stay in worfy's data folder.** Tokens, the OAuth client and the secret variables of a stdio server are kept in
   a file only the user can read (0600, in a 0700 folder), as the secrets of the link are; the Keychain is not used, since
   the ad-hoc signature of each build would make it ask after every update. worfy writes nothing into the Profile, the
@@ -193,6 +211,7 @@ row. A sign-in that works again, or a Remove, takes the rows away.
 | Sign-in with a token, the `gh` account's token | `src/main/integrations/auth/tokens.ts` |
 | Sign-in with OAuth, its window, Sign out | `src/main/integrations/auth/oauth.ts`, `src/main/sign-in-windows.ts`, `src/main/window.ts` |
 | The proxy, server names, the filter, the price | `src/main/integrations/proxy.ts` |
+| Which Integrations a Session gets: On in, Accounts, Autopilot | `src/main/integrations/session-set.ts` |
 | A Claude Code Session's Integrations | `src/main/vendors/claude/query.ts`, `src/main/vendors/claude/mcp.ts`, `src/main/vendors/mcp.ts` |
 | A Codex Session's Integrations and worfy's endpoint | `src/main/vendors/codex/mcp.ts`, `src/main/mcp/http-server.ts` |
 | The chip's rows of an Integration | `src/main/integrations/rows.ts` |
@@ -205,8 +224,10 @@ row. A sign-in that works again, or a Remove, takes the rows away.
 `integrations.signIn` (which opens the window). The Machine's list goes to `<WORFY_DATA_DIR>/integrations/integrations.json`,
 the secrets to `integrations/secrets.json` under `<id>:access`, `<id>:refresh`, `<id>:client` and `<id>:env:<NAME>`, and
 the Project's entry `{ id, enabled, tools, autopilot }` to the `integrations` field of `<Project data folder>/settings.json`.
-At a Session's start the query of the Vendor reads the Project's entries and asks the proxy for one server per enabled
-Integration. The proxy tells each change of status to the Health check rows and answers `integrations.status` and
+On in and Accounts are kept in the Machine's list (`onIn`, `accounts`; absent — «Projects that turn it on» and All) and
+change through `integrations.setOnIn` and `integrations.setAccounts`. At a Session's start the query of the Vendor asks
+`session-set.ts` for the Integrations on for the Project and its account of that Vendor, and asks the proxy for one
+server per Integration. The proxy tells each change of status to the Health check rows and answers `integrations.status` and
 `integrations.tools`.
 
 #### Tests
@@ -225,10 +246,11 @@ Integration. The proxy tells each change of status to the Health check rows and 
 | `test/contract/integrations-proxy.test.ts` | Two Integrations on one address each with its own data, one shared connection, a stdio server's secret in its environment, cancelled calls, a changed secret. |
 | `test/contract/integrations-claude-session.test.ts` | A Claude Code Session gets exactly its enabled Integrations next to `worfy-canvas`, the Profile's list untouched, Autopilot, Turn off for this Session, the row's source and label. |
 | `test/contract/integrations-codex.test.ts` | The Integrations of a Codex Session on the fake app-server, the filter on the endpoint, no token where Codex or a log sees it. |
-| `test/unit/integrations-section.test.tsx` | The rows of each status, the Tools filter and its price, the ticks, the «…» menu, Remove's confirmation, «two tool sets» and «Add as integration», a Linked machine. |
+| `test/unit/integrations-section.test.tsx` | The rows of each status, the Tools filter and its price, the ticks, the «…» menu, Remove's confirmation, «two tool sets» and «Add as integration», a Linked machine; On in, Off here, Accounts and «Off: not allowed for …». |
 | `test/unit/add-integration-dialog.test.tsx` | The catalogue without Slack, «Use in this Project», the unique Label, the token fields, a custom server over http and stdio. |
 | `test/contract/integrations-screen.test.ts` | The channels of the screen: the tools before the filter and the price after it, Sign out, the Machine's list with orphans and Clean up, Remove from Settings, the `gh` account's token. |
-| `test/unit/settings-integrations.test.tsx` | Settings → Integrations: the line of a set-aside list, Sign in through a Project that uses the Integration. |
+| `test/unit/settings-integrations.test.tsx` | Settings → Integrations: the line of a set-aside list, Sign in through a Project that uses the Integration; On in and Accounts without a Project, «All Projects». |
+| `test/contract/integrations-session-set.test.ts` | The table of what a Claude Code and a Codex Session get: On in, Accounts per Vendor, the Project's entry, Autopilot. |
 | `test/contract/integrations-autopilot.test.ts` | Autopilot gets only the Integrations «Available to Autopilot», its set fixed for the Wave, no sign-in window. |
 | `test/contract/integrations-health.test.ts` | The Health check rows: non-critical, one per Project that has the Integration on, Sign in for OAuth, no token, back to OK. |
 | `test/contract/integrations-linked-machine.test.ts` | Read only, full access with Sign in on the Project's machine, the channels never open to a Linked machine. |

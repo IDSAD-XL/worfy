@@ -1,14 +1,16 @@
 # 01: «Accounts» и «On in» у Integration — модель, модуль «какие Integration-ы получает Session», Autopilot, экраны
 
 Type: task
-Status: blocked 2026-12-08T21:09Z
-Blocked reason: ждёт приёмки worfy-integrations владельцем (worfy-integrations/11) и merge worfy-accounts/03 (модель Vendor account); когда оба есть — снять blocked
+Status: claimed 2026-12-12T13:22Z
+Branch: worfy-mcp-accounts/01
 Blocked by: —
 Source: [spec.md](../spec.md), «Ticket-ы», 1; «Решения владельца», 2; «Решения советника без владельца», 1–3, 7;
 «Решения по реализации» («Модель», «Интерфейс»); «Решения по test-ам», Seam 1; истории 1, 3–6, 10, 13, 16; «Риски»
 («Integration во всех Project-ах приносит лишние tools», «Accounts: All по умолчанию»); «Волны», Wave 1;
 [заметка для Orchestrator-а](../../../docs/product/project-accounts/для-orchestrator-а-три-epic-а.md), «Связи с другими
 Epic-ами» и «ADR и Amendment-ы»
+
+Владелец 2026-12-12: начать без приёмки worfy-integrations 11
 
 Кто: агент. Глубина review — `medium`.
 

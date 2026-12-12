@@ -4,7 +4,12 @@
 // `<Project data folder>/settings.json`. Nothing here holds a secret: the tokens, the OAuth client and the secret
 // variables of a stdio server live in the secret store of src/main/integrations/store.ts (Q3), under the keys
 // `<id>:access`, `<id>:refresh`, `<id>:client` and `<id>:env:<NAME>`.
+//
+// worfy-mcp-accounts ticket 01: two settings of an Integration — «On in» (the Projects that turned it on, or every
+// Project) and «Accounts» (per Vendor, every Vendor account or the ones named). Both are absent from an Integration that
+// never had them set, which reads as `projects` and All.
 import { z } from 'zod'
+import { vendorIdSchema, type VendorId } from '../vendors/vendor'
 
 /** How worfy signs in to the service. `none` — the server needs no sign-in (a custom server on this Machine). */
 export const INTEGRATION_AUTH = ['oauth', 'bearer', 'basic', 'header', 'none'] as const
@@ -49,6 +54,18 @@ export const integrationSignInSchema = z.object({
 })
 export type IntegrationSignIn = z.output<typeof integrationSignInSchema>
 
+/**
+ * «On in» (worfy-mcp-accounts ticket 01; spec, owner's decision 2): `projects` — on only in the Projects that turned it on
+ * (an entry of their settings.json), `all` — on in every Project of the Machine that has not turned it off.
+ */
+export const INTEGRATION_ON_IN = ['projects', 'all'] as const
+export const integrationOnInSchema = z.enum(INTEGRATION_ON_IN)
+export type IntegrationOnIn = z.output<typeof integrationOnInSchema>
+
+/** «Accounts» of one Vendor: `all`, or the ids of the Vendor accounts (src/shared/vendors/account.ts) it is allowed for. */
+export const integrationAccountsSchema = z.union([z.literal('all'), z.array(z.string().min(1).max(64))])
+export type IntegrationAccounts = z.output<typeof integrationAccountsSchema>
+
 /** An Integration of the Machine, as integrations.json keeps it and the channels show it. */
 export const integrationSchema = z.object({
   id: integrationIdSchema,
@@ -61,8 +78,35 @@ export const integrationSchema = z.object({
   headerName: z.string().regex(/^[A-Za-z0-9-]+$/u).nullable(),
   /** The last sign-in; null before the first one and after Sign out. */
   signIn: integrationSignInSchema.nullable(),
+  /** «On in»; absent — `projects`, as every Integration from before the field (integrationOnIn). */
+  onIn: integrationOnInSchema.optional(),
+  /** «Accounts», one line per Vendor; a Vendor absent — `all` (integrationAccounts). */
+  accounts: z.partialRecord(vendorIdSchema, integrationAccountsSchema).optional(),
 })
 export type Integration = z.output<typeof integrationSchema>
+
+/** «On in» of `integration`: `projects` unless it says `all`. */
+export const integrationOnIn = (integration: Pick<Integration, 'onIn'>): IntegrationOnIn => integration.onIn ?? 'projects'
+
+/** «Accounts» of `integration` for `vendor`: `all` unless it names a list. */
+export const integrationAccounts = (integration: Pick<Integration, 'accounts'>, vendor: VendorId): IntegrationAccounts => integration.accounts?.[vendor] ?? 'all'
+
+/**
+ * Whether `integration` may reach a Session of `vendor` under Vendor account `account` (spec, advisor's decision 2):
+ * «Accounts» is stronger than «On in» and than a Project's own entry.
+ */
+export function integrationAllowed(integration: Pick<Integration, 'accounts'>, vendor: VendorId, account: string): boolean {
+  const allowed = integrationAccounts(integration, vendor)
+  return allowed === 'all' || allowed.includes(account)
+}
+
+/**
+ * How a Project uses `integration`: its own entry of `entries`, else — for an Integration «On in: all» — the entry of a
+ * Project that has not touched it (newProjectIntegration: on, tools All, Autopilot off); null when it has neither.
+ */
+export function projectEntryOf(integration: Pick<Integration, 'id' | 'onIn'>, entries: readonly ProjectIntegration[]): ProjectIntegration | null {
+  return entries.find((entry) => entry.id === integration.id) ?? (integrationOnIn(integration) === 'all' ? newProjectIntegration(integration.id) : null)
+}
 
 /**
  * Where an Integration stands. `error` carries the service's own text, with no token in it; `checking` — worfy is

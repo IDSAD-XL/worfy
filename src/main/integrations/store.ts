@@ -10,6 +10,8 @@
 //   `<id>:client` and `<id>:env:<NAME>` (owner's answer Q3; not Electron's safeStorage, for the reason secrets.ts
 //   gives). The folder is the one of the list, so the list sits in the 0700 folder too.
 // A label is unique on the Machine, compared without case and without the spaces around it.
+// «On in» and «Accounts» of an Integration (worfy-mcp-accounts ticket 01) are kept in the list too; which Integrations a
+// Session gets by them is src/main/integrations/session-set.ts.
 import { randomBytes } from 'node:crypto'
 import { chmodSync, existsSync, mkdirSync, readdirSync } from 'node:fs'
 import { join } from 'node:path'
@@ -19,11 +21,14 @@ import {
   integrationLabelSchema,
   integrationSchema,
   type Integration,
+  type IntegrationAccounts,
   type IntegrationAuth,
+  type IntegrationOnIn,
   type IntegrationSecretPart,
   type IntegrationSignIn,
   type IntegrationTransport,
 } from '../../shared/integrations/types'
+import type { VendorId } from '../../shared/vendors/vendor'
 import { FileSecretStore, SECRET_DIR_MODE, type SecretStore } from '../link/secrets'
 import { readJsonFile, writeJsonFile } from '../storage/json-file'
 import { dataRoot } from '../storage/paths'
@@ -165,6 +170,24 @@ export class IntegrationStore {
     if (integrations.some((other) => other.id !== id && sameLabel(other.label, next))) throw new LabelTakenError(next)
     const renamed = integrations.map((integration) => (integration.id === id ? { ...integration, label: next } : integration))
     this.save(renamed)
+    return this.existing(id)
+  }
+
+  /** Sets «On in» of Integration `id` (worfy-mcp-accounts ticket 01): the Projects that turned it on, or every Project. */
+  setOnIn(id: string, onIn: IntegrationOnIn): Integration {
+    this.existing(id)
+    this.save(this.list().map((integration) => (integration.id === id ? { ...integration, onIn } : integration)))
+    return this.existing(id)
+  }
+
+  /**
+   * Sets «Accounts» of Integration `id` for `vendor` (worfy-mcp-accounts ticket 01): every Vendor account, or the ids
+   * named. Whether those accounts exist is the caller's to check (src/main/ipc/integrations.ts); the other Vendors' stay.
+   */
+  setAccounts(id: string, vendor: VendorId, accounts: IntegrationAccounts): Integration {
+    this.existing(id)
+    const list = accounts === 'all' ? 'all' : [...new Set(accounts)]
+    this.save(this.list().map((integration) => (integration.id === id ? { ...integration, accounts: { ...integration.accounts, [vendor]: list } } : integration)))
     return this.existing(id)
   }
 
