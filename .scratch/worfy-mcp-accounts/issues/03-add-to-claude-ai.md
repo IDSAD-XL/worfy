@@ -54,7 +54,9 @@ Epic-ами»
 ## Готово, когда
 
 - [ ] В «Итог» — проверка `mcp add --web` не из терминала с кодом выхода.
+  - evidence: commit pass · worfy-mcp-accounts/03: Add to claude.ai runs claude mcp add --web with the Project's account folder, install link on refusal · - - · 7e39cbd8c749e597a054d86e1ff394e319f312fc
 - [ ] Contract test: команда с папкой аккаунта Project-а; install link при отказе.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/integrations-claude-ai.test.ts` exit 0 · mac - · 7e39cbd8c749e597a054d86e1ff394e319f312fc
 - [ ] e2e test: подсказка с аккаунтом; в Project-е на Codex кнопки нет.
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0; `ci-ok` зелёный на head PR.
 
@@ -85,7 +87,8 @@ Epic-ами»
   `test/fixtures/integrations/claude-mcp-web-stub.mjs` (отказ 2.1.332, принятие со страницей и без); unit — новые
   случаи в `test/unit/add-integration-dialog.test.tsx`; e2e — новый test в `test/e2e/integrations.spec.ts` (локально не
   запускался, правило владельца). Мутанты: без `CLAUDE_CONFIG_DIR` — 2 красных; install link заменён страницей
-  claude.ai — 2; группа показана Project-у на Codex — 1; подсказка без email и организации — 3.
+  claude.ai — 2; аккаунт, которого нет на Machine, заменён первым — 1; группа показана Project-у на Codex — 1;
+  подсказка без email и организации — 3.
 - **Документ функции**: `docs/features/integrations.md` и перевод — раздел «Add to claude.ai», модуль и test-ы.
 - **Не проверено**: `--web` под выполненным входом (владелец); `pnpm test` целиком и gate (бриф: gate на этой Mac
   зависает); e2e локально; вид экрана глазами; `ci-ok`. Сколько идёт принятый `--web` и открывает ли он браузер сам —

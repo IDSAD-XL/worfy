@@ -56,9 +56,11 @@ function bench(options: { binary?: string | undefined; mode?: 'refuse' | 'web' |
     { id: 'work', name: 'Work project' },
     { id: 'first', name: 'First project' },
     { id: 'codex', name: 'Codex project' },
+    { id: 'gone', name: 'Gone project' },
   ]
   const dataDir = (id: string): string => join(data, 'projects', id)
-  const settings = { work: { vendorAccounts: { claude: WORK } }, first: {}, codex: { defaultVendor: 'codex' } }
+  // `gone` names a Claude account the Machine no longer has.
+  const settings = { work: { vendorAccounts: { claude: WORK } }, first: {}, codex: { defaultVendor: 'codex' }, gone: { vendorAccounts: { claude: 'gone-0001' } } }
   for (const [id, extra] of Object.entries(settings)) {
     mkdirSync(dataDir(id), { recursive: true })
     writeFileSync(settingsPath(dataDir(id)), `${JSON.stringify({ ...defaultProjectSettings('plugin'), ...extra })}\n`)
@@ -157,6 +159,14 @@ describe('«Add to claude.ai»', () => {
   it('refuses a Project on Codex: nothing runs and nothing opens', async () => {
     const { call, opened, runs } = bench({ mode: 'web' })
     await expect(call('integrations.addToClaudeAi', { projectId: 'codex', service: 'slack' })).rejects.toThrow(/Codex/u)
+    expect(runs()).toEqual([])
+    expect(opened).toEqual([])
+  })
+
+  it('refuses a Project whose Claude account the Machine no longer has: the connector goes to no other account', async () => {
+    const { call, opened, runs } = bench({ mode: 'web' })
+    await expect(call('integrations.addToClaudeAi', { projectId: 'gone', service: 'slack' })).rejects.toThrow(/not on this Machine/u)
+    await expect(call('integrations.claudeAi', { projectId: 'gone' })).rejects.toThrow(/not on this Machine/u)
     expect(runs()).toEqual([])
     expect(opened).toEqual([])
   })
