@@ -13,6 +13,7 @@ import {
   cdpEvaluate,
   checkedParts,
   REPORT_ONLY_PARTS,
+  reportOnlyLine,
   heapLine,
   heapSites,
   memoryLine,
@@ -203,7 +204,7 @@ describe('the verdict on the streaming frames', () => {
 
   it('judges canvas and session-view; library and ticket are report-only until worfy-polish ticket 230', () => {
     const parts = ['canvas', 'session-view', 'ticket', 'library'].map((name, index) => ({ name, intervals: [16.7, 100 * (index + 1)] }))
-    expect([...REPORT_ONLY_PARTS]).toEqual(['library', 'ticket'])
+    expect([...REPORT_ONLY_PARTS]).toEqual(['library', 'ticket', 'live-turn', 'work-track', 'sequence'])
     expect(checkedParts(parts).map((part) => part.name)).toEqual(['canvas', 'session-view'])
     expect(frameStats(checkedParts(parts).flatMap((part) => part.intervals)).maxMs).toBe(200)
     expect(checkedParts(parts, new Set()).map((part) => part.name)).toEqual(['canvas', 'session-view', 'ticket', 'library'])
@@ -222,14 +223,25 @@ describe('the verdict on the streaming frames', () => {
   })
 
   // worfy-agent-turn ticket 11: what the Epic draws comes after the parts before it, so those measure what they always
-  // measured, and the budget judges it.
-  it('measures the parts of worfy-agent-turn — live-turn, work-track and sequence — after the others, and judges them', () => {
+  // measured. By the owner's decision of 2026-12-12 (worfy-polish ticket 236) its three parts are report-only, as ticket
+  // and library are: their slow frames fail no run; one in a judged part still does.
+  it('measures the parts of worfy-agent-turn — live-turn, work-track and sequence — after the others, report-only', () => {
     expect(FRAMES_PARTS).toEqual(['canvas', 'session-view', 'ticket', 'library', 'live-turn', 'work-track', 'sequence'])
-    expect(checkedParts(FRAMES_PARTS.map((name) => ({ name }))).map((part) => part.name)).toEqual(['canvas', 'session-view', 'live-turn', 'work-track', 'sequence'])
+    expect(checkedParts(FRAMES_PARTS.map((name) => ({ name }))).map((part) => part.name)).toEqual(['canvas', 'session-view'])
     const options = { checkFrame: false, onTimeMs: 25.1, speedMs: 10 }
-    for (const slow of ['live-turn', 'work-track', 'sequence']) {
-      const parts = FRAMES_PARTS.map((name) => ({ name, intervals: [16.7, name === slow ? 249.5 : 50] }))
-      expect(judgeFrames('s', frameStats(checkedParts(parts).flatMap((part) => part.intervals)), null, options).failures, slow).toEqual(['s: a frame of 249.5 ms, over the budget of 200 ms'])
+    const verdictWithSlow = (slow: string) => {
+      const parts = FRAMES_PARTS.map((name) => ({ name, intervals: [16.7, name === slow ? 318.3 : 50] }))
+      return judgeFrames('s', frameStats(checkedParts(parts).flatMap((part) => part.intervals)), null, options)
+    }
+    for (const slow of ['live-turn', 'work-track', 'sequence']) expect(verdictWithSlow(slow), slow).toEqual({ ok: true, failures: [], notes: [] })
+    for (const slow of ['canvas', 'session-view']) expect(verdictWithSlow(slow).failures, slow).toEqual(['s: a frame of 318.3 ms, over the budget of 200 ms'])
+  })
+
+  it('a report-only part says why it is not judged: the ticket and the decision behind it', () => {
+    expect(reportOnlyLine('ticket')).toBe('[frames] ticket: report-only, not judged (worfy-polish ticket 230)')
+    expect(reportOnlyLine('library')).toBe('[frames] library: report-only, not judged (worfy-polish ticket 230)')
+    for (const name of ['live-turn', 'work-track', 'sequence']) {
+      expect(reportOnlyLine(name)).toBe(`[frames] ${name}: report-only, not judged (worfy-polish ticket 236, owner decision 2026-12-12)`)
     }
   })
 

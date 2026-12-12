@@ -2,14 +2,15 @@
 // argument (a file's name bold and its folder dim, a command's program bold), a short answer on the call's row and a
 // dashed arrow for an error and a long call, the frames `parallel ×N` and `retry ×N`, folded sections and repeats, the
 // step panel with «Show in Transcript», the choice of the turn, a Session's turn read through `claudeHome.agentTurn`
-// with its Subagent's steps and the person's next message, and the switch `Transcript | Sequence` in a Subagent's
-// window. Rendered against a fake bridge: no main process, no files.
+// with its Subagent's steps and the person's next message, the switch `Transcript | Sequence` in a Subagent's window,
+// and the Subagents' lifelines, worked out once per layout rather than on each scroll step (worfy-polish ticket 236).
+// Rendered against a fake bridge: no main process, no files.
 import { act, fireEvent, render, screen, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { AgentEvent } from '../../src/shared/agent/events'
 import type { WorfyBridge } from '../../src/shared/ipc/channels'
 import type { AgentTurnAnswer, AgentTurnRead } from '../../src/shared/ipc/claude-home'
-import { argumentParts, sequenceOf } from '../../src/renderer/agent-turn/sequence'
+import { argumentParts, lifelinesOf, sequenceOf, type Lane, type SequenceRow } from '../../src/renderer/agent-turn/sequence'
 
 const T0 = Date.UTC(2026, 11, 1, 10, 0, 0)
 const s = (seconds: number): number => T0 + seconds * 1000
@@ -410,6 +411,94 @@ describe('sequenceOf: the rows drawn', () => {
     const layout = sequenceOf(turn!, [{ taskId: 'task-1', turns: null }], { next: null })
     expect(layout.rows.filter((row) => row.kind === 'next')).toEqual([])
     expect(layout.lanes.map((lane) => lane.id)).toEqual(['you', 'agent', 'sub:task-1', 'tool:Grep'])
+  })
+})
+
+/** The lifelines as the view drew them before worfy-polish ticket 236: a scan of every row for each end of each Subagent's lane. */
+function lifelinesByScan(lanes: readonly Lane[], rows: readonly SequenceRow[], tops: readonly number[], rowHeight: number) {
+  const total = tops[tops.length - 1] ?? 0
+  const yOf = (at: number | null, fallback: number): number => {
+    if (at === null) return fallback
+    const row = rows.findIndex((each) => each.kind !== 'section' && each.at !== null && each.at >= at)
+    return row === -1 ? total : tops[row]!
+  }
+  const afterRow = rows.findIndex((row) => row.after)
+  const afterY = afterRow === -1 ? total : tops[afterRow]!
+  return lanes
+    .filter((lane) => lane.kind === 'subagent')
+    .map((lane) => {
+      const from = yOf(lane.start, 0)
+      const to = lane.end === null ? total : Math.min(total, yOf(lane.end, total) + rowHeight)
+      return { lane: lane.id, from, solidTo: Math.max(from, Math.min(to, afterY)), to }
+    })
+}
+
+describe('lifelinesOf: where a Subagent’s lifeline runs (worfy-polish ticket 236)', () => {
+  // Rows out of time order (a Subagent's step lands in its section after the Agent's later calls), sections and rows
+  // with no time between them, and a part after the person's next message.
+  const row = (key: string, at: number | null, kind: 'call' | 'section' | 'next' = 'call', after = false): SequenceRow =>
+    kind === 'section'
+      ? { key, at, after, kind, section: 0, label: key, durationMs: null, steps: 0, folded: false, numbers: null }
+      : kind === 'next'
+        ? { key, at, after, kind }
+        : ({ key, at, after, kind: 'report', from: 'x', label: key } as SequenceRow)
+  const rows: SequenceRow[] = [
+    row('s0', s(0), 'section'),
+    row('a', s(1)),
+    row('b', s(5)),
+    row('c', s(3)),
+    row('d', null),
+    row('s1', s(20), 'section'),
+    row('e', s(9)),
+    row('f', s(12)),
+    row('n', null, 'next', true),
+    row('g', s(30), 'call', true),
+    row('h', s(25), 'call', true),
+  ]
+  const tops = rows.reduce<number[]>((at, each) => [...at, at[at.length - 1]! + (each.kind === 'section' ? 30 : 26)], [0])
+  const lane = (id: string, start: number | null, end: number | null): Lane => ({ id, kind: 'subagent', label: id, start, end })
+  const lanes: Lane[] = [
+    { id: 'you', kind: 'you', label: 'You', start: null, end: null },
+    { id: 'agent', kind: 'agent', label: 'Agent', start: null, end: null },
+    ...[-5, 0, 1, 2, 3, 4, 5, 6, 9, 10, 12, 13, 20, 25, 26, 30, 31].flatMap((from) => [lane(`sub:${from}`, s(from), null), lane(`sub:${from}-end`, s(from), s(from + 4))]),
+    lane('sub:none', null, null),
+    lane('sub:open-end', null, s(10)),
+    lane('sub:after-all', s(40), s(50)),
+    { id: 'tool:Read', kind: 'tool', label: 'Read', start: null, end: null },
+  ]
+
+  it('puts each end at the first row at or after its moment, as the scan of every row did', () => {
+    expect(lifelinesOf(lanes, rows, tops, 26)).toEqual(lifelinesByScan(lanes, rows, tops, 26))
+  })
+
+  it('a turn with no row of a time, and no row at all', () => {
+    const untimed = [row('s0', null, 'section'), row('a', null)]
+    const untimedTops = [0, 30, 56]
+    expect(lifelinesOf(lanes, untimed, untimedTops, 26)).toEqual(lifelinesByScan(lanes, untimed, untimedTops, 26))
+    expect(lifelinesOf(lanes, [], [0], 26)).toEqual(lifelinesByScan(lanes, [], [0], 26))
+  })
+
+  it('a long turn works its lifelines out once per layout, not on each scroll step of its view', async () => {
+    const actual = await vi.importActual<typeof import('../../src/renderer/agent-turn/sequence')>('../../src/renderer/agent-turn/sequence')
+    const counted = vi.fn(actual.lifelinesOf)
+    const many = Array.from({ length: 600 }, (_, n) => [use(`c${n}`, n % 2 === 0 ? 'Read' : 'Grep', { file_path: `f${n}.ts` }, s(n + 1)), done(`c${n}`, 'ok', s(n + 1.1))]).flat()
+    vi.doMock('../../src/renderer/agent-turn/sequence', () => ({ ...actual, lifelinesOf: counted }))
+    try {
+      await mount([prompt('go', s(0)), ...many])
+      const calls = counted.mock.calls.length
+      expect(calls).toBeGreaterThan(0)
+      const scroller = screen.getByTestId('sequence-scroll')
+      const before = screen.getByTestId('sequence-space-before')
+      for (const top of [1500, 3000, 4500, 3000]) {
+        scroller.scrollTop = top
+        fireEvent.scroll(scroller)
+      }
+      // The view moved: the rows drawn are further down the turn.
+      expect(before.style.height).not.toBe('0px')
+      expect(counted.mock.calls.length).toBe(calls)
+    } finally {
+      vi.doUnmock('../../src/renderer/agent-turn/sequence')
+    }
   })
 })
 

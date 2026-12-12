@@ -24,7 +24,7 @@
 //   the agent and of each working Subagent (agent-status.ts). An older turn is read from the files as before. The
 //   stream has no journal of states: its waits are the stream's requests, its quiet stretches the stream's `quiet`
 //   events, and its sections have no numbers.
-import { useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react'
+import { memo, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import { agentTurns, sectionAt } from '../../shared/agent-turn/model'
 import { timeSpent, waitedIn, type TimeKind } from '../../shared/agent-turn/time'
 import type { AgentEvent } from '../../shared/agent/events'
@@ -38,7 +38,7 @@ import { SubagentStatusLine } from '../session/SubagentStatusLine'
 import type { EarlierControl } from '../session/Transcript'
 import { useWindowClock } from '../session/window-clock'
 import { liveSubagentSteps, liveWaits } from './live'
-import { AGENT, argumentParts, ownDuration, sequenceOf, subagentName, YOU, type Lane, type SequenceRow, type Step, type SubagentSteps } from './sequence'
+import { AGENT, argumentParts, lifelinesOf, ownDuration, sequenceOf, subagentName, YOU, type Lane, type SequenceRow, type Step, type SubagentSteps } from './sequence'
 import { useAgentTurn, type TurnKey } from './turn-store'
 import './sequence.css'
 
@@ -453,24 +453,20 @@ function Diagram({ turn, subagents, next, live = false, focus, onFocused, onShow
   )
 }
 
-/** The lifelines: You, the Agent and each tool through the whole turn; a Subagent's from its start to its end, dashed after the person's next message. */
-function Lifelines({ lanes, rows, tops, total }: { lanes: readonly Lane[]; rows: readonly SequenceRow[]; tops: readonly number[]; total: number }) {
-  /** The top of the first row at or after `at`; the end without one. */
-  const yOf = (at: number | null, fallback: number): number => {
-    if (at === null) return fallback
-    const row = rows.findIndex((each) => each.kind !== 'section' && each.at !== null && each.at >= at)
-    return row === -1 ? total : tops[row]!
-  }
-  const afterRow = rows.findIndex((row) => row.after)
-  const afterY = afterRow === -1 ? total : tops[afterRow]!
+/**
+ * The lifelines: You, the Agent and each tool through the whole turn; a Subagent's from its start to its end, dashed
+ * after the person's next message (sequence.ts, lifelinesOf). Drawn again only with a new layout: a scroll of the view
+ * changes none of its props (worfy-polish ticket 236).
+ */
+const Lifelines = memo(function Lifelines({ lanes, rows, tops, total }: { lanes: readonly Lane[]; rows: readonly SequenceRow[]; tops: readonly number[]; total: number }) {
+  const lines = new Map(lifelinesOf(lanes, rows, tops, ROW_HEIGHT).map((line) => [line.lane, line]))
   return (
     <>
       {lanes.map((lane, at) => {
         const left = laneX(at)
-        if (lane.kind !== 'subagent') return <span key={lane.id} className={`w-seq__life w-seq__life--${lane.kind}`} style={{ left, top: 0, height: total }} />
-        const from = yOf(lane.start, 0)
-        const to = lane.end === null ? total : Math.min(total, yOf(lane.end, total) + ROW_HEIGHT)
-        const solidTo = Math.max(from, Math.min(to, afterY))
+        const line = lines.get(lane.id)
+        if (line === undefined) return <span key={lane.id} className={`w-seq__life w-seq__life--${lane.kind}`} style={{ left, top: 0, height: total }} />
+        const { from, solidTo, to } = line
         return (
           <span key={lane.id}>
             <span className="w-seq__life w-seq__life--subagent" style={{ left, top: from, height: solidTo - from }} data-testid="sequence-lifeline" data-lane={lane.id} />
@@ -480,7 +476,7 @@ function Lifelines({ lanes, rows, tops, total }: { lanes: readonly Lane[]; rows:
       })}
     </>
   )
-}
+})
 
 interface RowProps {
   row: SequenceRow

@@ -44,6 +44,7 @@ import {
   profilesAttempt,
   RECORDED_FRAME_NOISE,
   recordFramesIn,
+  reportOnlyLine,
   rendererCode,
   sentInMain,
   seenInWindow,
@@ -115,7 +116,8 @@ import { ms } from '../time-scale'
 //   f. work-track: the Day of Work track, live, while the Sessions run, until the Orchestrator's turn ends;
 //   g. sequence: the big Session's view — its Sequence opened inside the measure, so the worker's read of the turn and
 //      the first draw of its 5638 calls are measured — wheeled to its end and back by the window's DevTools session.
-// The parts are judged together, as one run, by the same budget, all but the report-only ones (REPORT_ONLY_PARTS).
+// The parts are judged together, as one run, by the same budget, all but the report-only ones (REPORT_ONLY_PARTS):
+// ticket and library, and — by the owner's decision of 2026-12-12 (worfy-polish ticket 236) — e, f and g.
 // A frame is the interval between two requestAnimationFrame callbacks of the window while it streams.
 // The test prints p95, p99 and the longest frame of each run, and judges the streaming run by
 // test/e2e/frame-budget.ts: no frame over 200 ms and, when the noise decision checks it, p99 within one
@@ -133,7 +135,10 @@ import { ms } from '../time-scale'
 // slow frames that wait rather than work, so a retry also records a Chromium trace of every process for each part
 // (traceApp, kept in the test's output as trace-<part>.json), and each slow frame tells its longest frame stage, the time
 // the main threads were off the CPU and the longest gap between BeginFrames (traceIn), with the longest gap between the
-// profile's samples (sampleGapIn). None is a check.
+// profile's samples (sampleGapIn). None is a check. Run 48352860936 showed the `sequence` part's frames of 265 and 385 ms
+// with no script: the retry's profile put a garbage collection pause of 333 ms in the second, on a main thread the
+// Sequence view's lifelines kept busy — each scroll step scanned every row for each Subagent's lane, 2.65 s of the part's
+// 20.7 s — and that view now works them out once per layout (worfy-polish ticket 236).
 //
 // It runs on macOS, where CI measured the budget: on the macos-e2e runner and under `pnpm test:frames`
 // (frameBudgetMode), which checks the 16 ms part on any machine.
@@ -749,9 +754,10 @@ test('renderer frames while a Session streams on the heavy-user fixture: p95, p9
 
     // The budget judges every part but the report-only ones (REPORT_ONLY_PARTS: `library`, by the owner's decision of
     // 2026-12-06, variant a; `ticket`, by the owner's decision of 2026-12-08: single no-script stalls of the CI Mac runner,
-    // worfy-polish ticket 214). Both come back to the judge with worfy-polish ticket 230; their lines above still print.
+    // worfy-polish ticket 214), both coming back to the judge with worfy-polish ticket 230; `live-turn`, `work-track` and
+    // `sequence`, by the owner's decision of 2026-12-12 (worfy-polish ticket 236). Their lines above still print.
     const judged = checkedParts(parts)
-    for (const part of parts.filter((each) => !judged.includes(each))) console.info(`[frames] ${part.name}: report-only, not judged (worfy-polish ticket 230)`)
+    for (const part of parts.filter((each) => !judged.includes(each))) console.info(reportOnlyLine(part.name))
     const intervals = judged.flatMap((part) => part.intervals)
     const durationMs = judged.reduce((sum, part) => sum + part.durationMs, 0)
     const written = await writer.stop()
