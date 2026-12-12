@@ -1,0 +1,5 @@
+{"events": [
+{"type":"system","subtype":"init"},
+{"type":"assistant"},
+{"type":"result","session_id":1,"total_cost_usd":0.22469719999999999,"models":{"claude-opus-5-5":{"inputTokens":16,"outputTokens":4737,"cacheReadInputTokens":156826,"cacheCreationInputTokens":12316,"costUSD":0.22469719999999999}}}
+]}

@@ -1,0 +1,11 @@
+{"events": [
+{"type":"system","subtype":"init"},
+{"type":"assistant"},
+{"type":"system","subtype":"init"},
+{"type":"assistant"},
+{"type":"result","session_id":1,"total_cost_usd":2.2482138,"models":{"claude-opus-5-5":{"inputTokens":110,"outputTokens":26540,"cacheReadInputTokens":2764222,"cacheCreationInputTokens":146719,"costUSD":2.1881644},"claude-sonnet-5-5":{"inputTokens":10,"outputTokens":2042,"cacheReadInputTokens":42869,"cacheCreationInputTokens":14129,"costUSD":0.06004939999999999}}},
+{"type":"result","session_id":1,"total_cost_usd":2.2482138,"models":{"claude-opus-5-5":{"inputTokens":110,"outputTokens":26540,"cacheReadInputTokens":2764222,"cacheCreationInputTokens":146719,"costUSD":2.1881644},"claude-sonnet-5-5":{"inputTokens":10,"outputTokens":2042,"cacheReadInputTokens":42869,"cacheCreationInputTokens":14129,"costUSD":0.06004939999999999}}},
+{"type":"system","subtype":"init"},
+{"type":"assistant"},
+{"type":"result","session_id":1,"total_cost_usd":2.2861968,"models":{"claude-opus-5-5":{"inputTokens":112,"outputTokens":26945,"cacheReadInputTokens":2857197,"cacheCreationInputTokens":148129,"costUSD":2.2261474},"claude-sonnet-5-5":{"inputTokens":10,"outputTokens":2042,"cacheReadInputTokens":42869,"cacheCreationInputTokens":14129,"costUSD":0.06004939999999999}}}
+]}

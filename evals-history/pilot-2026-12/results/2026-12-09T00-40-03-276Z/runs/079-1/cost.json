@@ -1,0 +1,11 @@
+{"events": [
+{"type":"system","subtype":"init"},
+{"type":"assistant"},
+{"type":"system","subtype":"init"},
+{"type":"assistant"},
+{"type":"result","session_id":1,"total_cost_usd":1.7911612,"models":{"claude-opus-5-5":{"inputTokens":106,"outputTokens":23500,"cacheReadInputTokens":2291441,"cacheCreationInputTokens":111609,"costUSD":1.7911612}}},
+{"type":"result","session_id":1,"total_cost_usd":1.7911612,"models":{"claude-opus-5-5":{"inputTokens":106,"outputTokens":23500,"cacheReadInputTokens":2291441,"cacheCreationInputTokens":111609,"costUSD":1.7911612}}},
+{"type":"system","subtype":"init"},
+{"type":"assistant"},
+{"type":"result","session_id":1,"total_cost_usd":1.8938707999999997,"models":{"claude-opus-5-5":{"inputTokens":112,"outputTokens":25262,"cacheReadInputTokens":2549309,"cacheCreationInputTokens":113593,"costUSD":1.8938707999999997}}}
+]}

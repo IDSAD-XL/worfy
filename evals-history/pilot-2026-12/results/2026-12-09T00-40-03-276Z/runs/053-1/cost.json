@@ -1,0 +1,8 @@
+{"events": [
+{"type":"system","subtype":"init"},
+{"type":"assistant"},
+{"type":"system","subtype":"init"},
+{"type":"assistant"},
+{"type":"result","session_id":1,"total_cost_usd":2.0793722,"models":{"claude-opus-5-5":{"inputTokens":114,"outputTokens":26969,"cacheReadInputTokens":2634796,"cacheCreationInputTokens":132136,"costUSD":2.0793722}}},
+{"type":"result","session_id":1,"total_cost_usd":2.0793722,"models":{"claude-opus-5-5":{"inputTokens":114,"outputTokens":26969,"cacheReadInputTokens":2634796,"cacheCreationInputTokens":132136,"costUSD":2.0793722}}}
+]}
