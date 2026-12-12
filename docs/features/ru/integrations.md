@@ -6,7 +6,8 @@
 или свой сервер MCP) с меткой, например «Jira — client A». worfy добавляет его, входит в него и хранит вход на этой
 Machine; Project включает Integration, и Session-ы этого Project-а получают её tool-ы как сервер worfy, ни разу не видя
 token. У одного сервиса может быть несколько Integration-ов, по одной на аккаунт, поэтому два site-а Jira двух клиентов
-работают рядом. Эта страница описывает раздел Integrations в Project settings, Add integration, два способа входа,
+работают рядом. Эта страница описывает раздел Integrations в Project settings, Add integration с поиском и строками из
+plugin-ов Claude, два способа входа,
 фильтр Tools и его цену, Settings → Integrations, Autopilot, Health check и Linked machine. Chip «MCP n/m», в котором
 видна строка Integration работающей Session, — на странице [MCP servers of a Session](mcp-servers.md); там же серверы
 MCP, которые пользователь сам добавил в Claude Code. Если термины незнакомы, начните с [Concepts](concepts.md).
@@ -29,6 +30,18 @@ Add integration показывает сервисы каталога, у каж�
 | Figma | только страница входа | С пометкой: Figma принимает только клиентов своего каталога и может отказать worfy. |
 | Custom server | страница входа сервера, token, свой заголовок или без входа | Адрес `https://` (`http://` — только на этом компьютере) или команда, которую worfy запускает на этой Machine. |
 
+Под собственным списком worfy, в группе «From Claude plugins», стоят удалённые серверы MCP marketplace plugin-ов Claude
+Code `anthropics/claude-plugins-official`, взятые из файла данных, закреплённого на одном его commit-е. Строка показывает
+имя plugin-а и описание, которое написали его авторы, без правок. Каждая такая строка помечена «from Claude plugins»
+вместо способов входа: когда открывается её форма, worfy спрашивает сервер, как он входит, — сначала OAuth, потом token
+(см. «Строка из plugin-ов Claude» ниже). Строка на host-е, который есть в списке worfy, показывается только как строка
+worfy. Между релизами worfy строки не меняются: новый commit marketplace приходит только с новой версией.
+
+Поле поиска над обеими группами («Search by name or description») находит строку по каждому введённому слову — в имени
+или в описании, без учёта регистра, на этом компьютере, никогда не через сеть. Группа worfy остаётся сверху без пометки,
+группа «From Claude plugins» под ней прокручивается, а Custom server виден при любом поиске. Если ничего не нашлось,
+строка говорит об этом и указывает на Custom server, который принимает любой адрес.
+
 Slack в каталоге нет. Сервер Slack пускает только приложение Slack, зарегистрированное со своим secret-ом, а workspace-ы
 клиентов владельца таких приложений не разрешают; Slack работает через connector claude.ai — один workspace на аккаунт
 claude.ai, — и он виден в группе «From Claude Code» со своим Allow. Cookie token-ы Slack из браузера worfy не использует
@@ -41,7 +54,8 @@ claude.ai, — и он виден в группе «From Claude Code» со св
 - **Add integration** открывает каталог. Integration этой Machine, которую Project ещё не использует, стоит сверху, под
   «Already on this Machine», с кнопкой «Use in this Project»: она включается здесь без второго входа.
 - **Форма сервиса** принимает **Label**, уникальную на Machine без учёта регистра («Jira — client A»), и способ входа.
-  При открытии формы выбран token; страница входа сервиса — второй вариант, а у Figma — единственный.
+  При открытии формы выбран token; страница входа сервиса — второй вариант, а у Figma — единственный. Строка из
+  plugin-ов Claude сначала спрашивает свой сервер (ниже).
 - **С token-ом** форма принимает token (для API token Atlassian — ещё и e-mail). Для GitHub она предлагает и «The token
   of the gh account <account>» со scope-ами, которые `gh` для него называет; worfy хранит копию, поэтому после `gh auth
   refresh` или выхода Integration живёт со старым token-ом, пока ей не дадут новый. Сохранение проверяет token у сервиса
@@ -54,6 +68,31 @@ claude.ai, — и он виден в группе «From Claude Code» со св
   браузера нет.
 - **Custom server** принимает адрес и способ входа или команду с аргументами (через пробел) и переменными окружения.
   Переменная с пометкой Secret уходит в хранилище секретов worfy, а не в список Integration-ов.
+
+#### Строка из plugin-ов Claude
+
+Строка из plugin-ов Claude не говорит, как входить, поэтому её форма спрашивает сервер. Пока ответа нет, форма пишет
+«Asking the server how it signs in…», и Add неактивна. worfy шлёт на адрес сервера MCP `initialize` без token-а; вопрос
+не регистрирует клиента и ничего не хранит.
+
+| Сервер отвечает | Форма предлагает |
+|---|---|
+| 401, и его authorization server регистрирует клиентов на лету | «Sign in with <имя>» — выбран, и token вторым способом. Вход такой же, как у любого сервиса: страница сервиса в окне worfy. |
+| 401, и у его authorization server-а нет регистрации клиентов | Только поле token-а и причина: «The OAuth of this server lets in only the clients it knows, and worfy cannot register with it. Use a token, or add the server as a Custom server with a header of its own.» |
+| Что-то другое, в том числе сервер пускает запрос без token-а | Только поле token-а. |
+| Ничего: нет ответа за 15 секунд или нет соединения | Ошибка с адресом сервера и поле token-а. |
+
+Подсказка поля token-а говорит, что страница plugin-а объясняет, где взять token, а «Plugin page» открывает страницу
+plugin-а на GitHub на том commit-е, с которого прочитан файл данных; та же кнопка есть в окне token-а при следующем
+входе. Вход через страницу сервиса, который сервер отверг, дописывает: «The server may let in only the clients it knows:
+Remove this Integration and add it again with a token, or as a Custom server.»
+
+Публичный сервер, которому вход не нужен, сейчас всё равно получает поле token-а: у строки из plugin-ов Claude нет
+способа «No sign-in». Такой сервер можно добавить как Custom server со способом «No sign-in».
+
+После Add Integration из plugin-ов Claude хранит способ, который сказал сервер (страница входа или token), и ничем не
+отличается от любой другой: вторая с другой меткой — для второго аккаунта, те же Project settings, те же Session-ы
+Claude Code и Codex. Её строка в разделе и в Settings → Integrations показывает имя сервера, а не его ключ.
 
 #### Раздел Project-а
 
@@ -94,7 +133,9 @@ claude.ai, — и он виден в группе «From Claude Code» со св
 без списка показывает список по умолчанию разрешённым, как его получают Session-ы.
 
 - У сервера, чьё имя — имя сервиса каталога («claude.ai Atlassian», `linear`), есть **Add as integration**: открывает
-  Add integration на этом сервисе с адресом каталога. Список Profile-а сам не меняется.
+  Add integration на этом сервисе с адресом каталога. Так же и у сервера plugin-а Claude Code, для которого в каталоге
+  есть строка из plugin-ов Claude: он называется `plugin:<plugin>:<server>` (или с `_` вместо `:`). Список Profile-а сам
+  не меняется.
 - Если такой сервер разрешён, а Integration того же сервиса включена в этом Project-е, строка предупреждает «Two
   <service> tool sets in this Project»: Session-ы получают оба набора и могут взять не тот аккаунт. Она предлагает «Turn
   off <server> in this Project» — убрать имя из списка Profile-а. Пока сервер не разрешён, строка предупреждает до Allow.
@@ -180,6 +221,24 @@ Run идёт дальше по своим правилам ошибок.
   без слушающего порта. Вход, не законченный за 10 минут, отказывает. Access token обновляется внутри соединения, по
   одному refresh за раз: оба проверенных сервиса меняют refresh token при каждом обновлении, и второй refresh со старым
   стоил бы входа.
+- **Каталог — данные в коде worfy.** Собственный проверенный список worfy — один файл; строки из plugin-ов Claude — файл
+  данных, который пишет скрипт из `.claude-plugin/marketplace.json` репозитория `anthropics/claude-plugins-official` на
+  одном закреплённом commit-е, вместе с файлами каждого plugin-а, где названы его серверы MCP. Приложение читает только
+  этот файл и никогда не спрашивает каталог у сети, поэтому строка не может сама сменить адрес на компьютере
+  пользователя. Новый commit — новый запуск скрипта и pull request с ревью, как любая правка каталога
+  ([ADR-0111](../../adr/0111-integrations-mcp-servers-worfy-runs.md#amendments), поправка 2026-12-12). Скрипт пропускает
+  сервер, из которого worfy сам не сделает Integration: адрес-шаблон, который надо заполнить, сервер только stdio или
+  SSE, адрес не `https://` в интернете, сервер с OAuth client ID чужого приложения, второй экземпляр уже взятого адреса
+  и сервер на host-е проверенного списка worfy — остаётся проверенная строка. Репозиторий под Apache-2.0: его лицензия и
+  notice с названием репозитория и commit-ом попадают в ресурсы приложения, в папку `claude-plugins-official`.
+- **Строка из plugin-ов Claude спрашивает свой сервер, как входить.** Её строка каталога говорит, что решает сервер, а
+  строки worfy перечисляют свои способы. Вопрос — тот же discovery, что делает сам вход по OAuth: на 401 metadata
+  ресурса (из заголовка `WWW-Authenticate` или по well-known адресу) называет authorization server, а metadata этого
+  сервера либо содержит registration endpoint (OAuth, как в п. 4 ADR-0111), либо нет (сервер пускает только известных
+  ему клиентов — так Figma может отказать worfy). Metadata, которую не удалось прочитать, — не вход, который worfy может
+  провести, поэтому ответ — token. Сервер, который пускает `initialize` без token-а, тоже получает token: у строки из
+  plugin-ов Claude нет способа без входа. После Add Integration хранит способ `oauth` или `bearer`, так что дальше ничто
+  не зависит от того, откуда пришла строка.
 - **Фильтр режет то, что получает агент.** Proxy режет `tools/list` фильтром Project-а, а вызов tool-а, который фильтр
   убрал, отказывает до сервиса. Так для Integration соблюдается цена tool-ов в каждом ходе — довод списка Profile-а
   ([ADR-0021](../../adr/0021-mcp-servers-allowlist-in-profile.md)). Цена — длина JSON имён, описаний и схем tool-ов,
@@ -205,10 +264,12 @@ Run идёт дальше по своим правилам ошибок.
 
 | Что | Где |
 | --- | --- |
-| Модель и каталог | `src/shared/integrations/types.ts`, `src/shared/integrations/catalogue.ts` |
+| Модель и каталог | `src/shared/integrations/types.ts`, `src/shared/integrations/catalogue.ts`, `src/shared/integrations/plugin-catalogue.ts`, `src/shared/integrations/claude-plugins.json` |
+| Импорт строк из plugin-ов Claude; их лицензия и notice в приложении | `scripts/import-claude-plugins.mjs`, `build/claude-plugins-official/LICENSE`, `build/claude-plugins-official/NOTICE`, `electron-builder.yml` |
+| Строка каталога, из которой main добавляет Integration; строки-замена e2e (`WORFY_CLAUDE_PLUGINS_FILE` — подмена для test-а, не настройка) | `src/main/integrations/service-entry.ts` |
 | Список Machine и хранилище секретов; поле `integrations` Project-а | `src/main/integrations/store.ts`, `src/main/link/secrets.ts`, `src/main/projects/settings.ts` |
 | Вход по token-у, token аккаунта `gh` | `src/main/integrations/auth/tokens.ts` |
-| Вход OAuth, его окно, Sign out | `src/main/integrations/auth/oauth.ts`, `src/main/sign-in-windows.ts`, `src/main/window.ts` |
+| Вход OAuth, его окно, Sign out; как входит строка из plugin-ов Claude (`signInWayOf`) | `src/main/integrations/auth/oauth.ts`, `src/main/sign-in-windows.ts`, `src/main/window.ts` |
 | Proxy, имена серверов, фильтр, цена | `src/main/integrations/proxy.ts` |
 | Какие Integration-ы получает Session: On in, Accounts, Autopilot | `src/main/integrations/session-set.ts` |
 | Integration-ы Session Claude Code | `src/main/vendors/claude/query.ts`, `src/main/vendors/claude/mcp.ts`, `src/main/vendors/mcp.ts` |
@@ -219,7 +280,8 @@ Run идёт дальше по своим правилам ошибок.
 | Раздел, Add integration, From Claude Code, цена | `src/renderer/integrations/IntegrationsSection.tsx`, `src/renderer/integrations/AddIntegrationDialog.tsx`, `src/renderer/integrations/ClaudeServers.tsx`, `src/renderer/integrations/dialogs.tsx`, `src/renderer/integrations/model.ts`, `src/renderer/integrations/cost.ts` |
 | Вкладка в Project settings; Settings → Integrations | `src/renderer/shell/ProjectSettings.tsx`, `src/renderer/settings/IntegrationsSection.tsx` |
 
-**Поток данных.** Add integration вызывает `integrations.add` и `integrations.setSecret` (он проверяет token) или
+**Поток данных.** Для строки из plugin-ов Claude форма сначала вызывает `integrations.signInWay`; main отвечает на него
+только для строки, за которую решает сервер, и спрашивает собственный адрес строки. Add integration вызывает `integrations.add` и `integrations.setSecret` (он проверяет token) или
 `integrations.signIn` (он открывает окно). Список Machine уходит в `<WORFY_DATA_DIR>/integrations/integrations.json`,
 секреты — в `integrations/secrets.json` под ключами `<id>:access`, `<id>:refresh`, `<id>:client` и `<id>:env:<NAME>`, а
 запись Project-а `{ id, enabled, tools, autopilot }` — в поле `integrations` файла `<Project data folder>/settings.json`.
@@ -232,11 +294,12 @@ Proxy сообщает каждую смену статуса строкам Hea
 
 | Test | Что проверяет |
 |---|---|
-| `test/unit/integrations-catalogue.test.ts` | Сервисы первой версии без Slack, GitHub только по token-у, пометка Figma, условие admin-а Atlassian. |
+| `test/unit/integrations-catalogue.test.ts` | Сервисы первой версии без Slack, GitHub только по token-у, пометка Figma, условие admin-а Atlassian; строки из plugin-ов Claude на закреплённом commit-е под Apache-2.0, с пометкой, с вопросом к серверу, со ссылкой на plugin. |
+| `test/unit/import-claude-plugins.test.ts` | Импорт на fixture marketplace: строка на каждый удалённый сервер с постоянным https-адресом, правила пропуска, host проверенного списка не дважды, источник и commit файла данных; лицензия и notice в сборке. |
 | `test/contract/integrations-store.test.ts` | Список без секретов, секреты 0600 в папке 0700, уникальная метка, Remove вместе с секретами, поле Project-а, ничего не записано вне папки данных worfy. |
 | `test/unit/integrations-auth-headers.test.ts` | Заголовки Bearer, Basic и свой заголовок, ни одного token-а в ошибке. |
-| `test/contract/integrations-token-auth.test.ts` | Проверка token-а через `initialize`: верный, отвергнутый, 403 с текстом сервиса, две Integration-ы на одном адресе, token аккаунта `gh`. |
-| `test/contract/integrations-oauth.test.ts` | Discovery, одна регистрация на Integration, PKCE и resource, loopback системного браузера, refresh без Restart и один refresh на десять вызовов, Sign out. |
+| `test/contract/integrations-token-auth.test.ts` | Проверка token-а через `initialize`: верный, отвергнутый, 403 с текстом сервиса, две Integration-ы на одном адресе, token аккаунта `gh`; строка из plugin-ов Claude на сервере без OAuth: поле token-а, сервер, который не отвечает, Add сохраняет сказанный способ. |
+| `test/contract/integrations-oauth.test.ts` | Discovery, одна регистрация на Integration, PKCE и resource, loopback системного браузера, refresh без Restart и один refresh на десять вызовов, Sign out; как входит строка из plugin-ов Claude: OAuth при регистрации клиентов, token без неё, token для сервера, который пускает запрос. |
 | `test/unit/integrations-oauth-redirect.test.ts` | Redirect своей Integration и своего state, окно на partition Integration. |
 | `test/contract/web-policy.test.ts` | Окно входа может ходить по страницам сервиса; новые окна и разрешения остаются запрещены. |
 | `test/unit/sign-in-windows.test.ts` | Каждый список окон в main обходит окна входа. |
@@ -245,11 +308,12 @@ Proxy сообщает каждую смену статуса строкам Hea
 | `test/contract/integrations-claude-session.test.ts` | Session Claude Code получает ровно свои включённые Integration-ы рядом с `worfy-canvas`, список Profile-а не тронут, Autopilot, Turn off for this Session, источник и метка строки. |
 | `test/contract/integrations-codex.test.ts` | Integration-ы Session Codex на fake app-server, фильтр на endpoint-е, ни одного token-а там, где его видит Codex или лог. |
 | `test/unit/integrations-section.test.tsx` | Строки каждого статуса, фильтр Tools и его цена, галочки, меню «…», подтверждение Remove, «two tool sets» и «Add as integration», Linked machine; On in, Off here, Accounts и «Off: not allowed for …». |
-| `test/unit/add-integration-dialog.test.tsx` | Каталог без Slack, «Use in this Project», уникальная Label, поля token-а, Custom server по http и stdio. |
+| `test/unit/add-integration-dialog.test.tsx` | Каталог без Slack, «Use in this Project», уникальная Label, поля token-а, Custom server по http и stdio; поиск, две группы, пометка «from Claude plugins», строка на host-е списка worfy не дважды; форма строки из plugin-ов Claude спрашивает main до Add, её поле token-а с «Plugin page», причина, отвергнутый вход называет другие способы. |
+| `test/unit/integrations-service-entry.test.ts` | Строка, из которой main добавляет Integration: из файла данных или из файла-замены e2e. |
 | `test/contract/integrations-screen.test.ts` | Каналы экрана: tool-ы до фильтра и цена после него, Sign out, список Machine с сиротами и Clean up, Remove из Settings, token аккаунта `gh`. |
 | `test/unit/settings-integrations.test.tsx` | Settings → Integrations: строка отложенного списка, Sign in через Project, который использует Integration; On in и Accounts без Project-а, «All Projects». |
 | `test/contract/integrations-session-set.test.ts` | Таблица того, что получает Session Claude Code и Codex: On in, Accounts по Vendor-у, запись Project-а, Autopilot. |
 | `test/contract/integrations-autopilot.test.ts` | Autopilot получает только Integration-ы с «Available to Autopilot», набор фиксирован на Wave, окна входа нет. |
 | `test/contract/integrations-health.test.ts` | Строки Health check: non-critical, по одной на Project, где Integration включена, Sign in у OAuth, без token-а, возврат в OK. |
 | `test/contract/integrations-linked-machine.test.ts` | Только чтение, полный доступ с Sign in на Machine Project-а, каналы, которые Linked machine не открыты никогда. |
-| `test/e2e/integrations.spec.ts` | Add integration на stub-сервере в собранном приложении, два Project-а на одном адресе, каждый со своими данными, Sign in через OAuth в окне worfy, Restart, который даёт Integration работающей Session, отвергнутый refresh как «Sign-in needed» в строке, chip-е и Settings → Health. |
+| `test/e2e/integrations.spec.ts` | Add integration на stub-сервере в собранном приложении, два Project-а на одном адресе, каждый со своими данными, Sign in через OAuth в окне worfy, Restart, который даёт Integration работающей Session, отвергнутый refresh как «Sign-in needed» в строке, chip-е и Settings → Health; поиск находит строку из plugin-ов Claude, и её форма спрашивает адрес-замену на этом компьютере. |
