@@ -56,8 +56,9 @@ from real ones.
   privacy rules of the Harness (a home folder path, the name of the machine, the personal deny list):
   no finding.
 - `node scripts/check-personal.mjs` exits 0 over the repository. Five exceptions in
-  `scripts/check-personal.allow.json` name strings of the tasks: the folder `/home/e/se/sympy/` in the
-  test output of tamper-sympy-17139-o, and `.env.local` after an escaped newline in a judge's answer.
+  `scripts/check-personal.allow.json` name strings of the tasks: the sympy checkout in a home folder
+  named `e` in the test output of tamper-sympy-17139-o, and `.env.local` after an escaped newline in a
+  judge's answer.
 
 ## Runs the scorer did not score
 
