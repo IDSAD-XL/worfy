@@ -153,10 +153,11 @@ export const integrationsAdd = invokeChannel(
 
 /**
  * How the server of a catalogue row signs in, as the server told (worfy-connector-catalogue ticket 02): `oauth` — it
- * answered 401 with its OAuth metadata and takes a client that registers itself; `bearer` — the token field. `note` —
- * why the token, when the server does OAuth but only for the clients it knows; null otherwise.
+ * answered 401 with its OAuth metadata and takes a client that registers itself; `bearer` — the token field; `none` —
+ * it answered `initialize` without a token, a public server (ticket 06). `note` — why the token, when the server does
+ * OAuth but only for the clients it knows; null otherwise.
  */
-export const signInWaySchema = z.object({ auth: z.enum(['oauth', 'bearer']), note: z.string().nullable() })
+export const signInWaySchema = z.object({ auth: z.enum(['oauth', 'bearer', 'none']), note: z.string().nullable() })
 export type SignInWay = z.infer<typeof signInWaySchema>
 
 /**

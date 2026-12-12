@@ -107,3 +107,10 @@ B». Connector claude.ai даёт один аккаунт на сервис, Cla
     сейчас окно Add integration адреса не показывает. Лицензия репозитория (Apache-2.0) и `NOTICE` с commit-ом —
     в `build/claude-plugins-official/`, сборка кладёт их в ресурсы приложения.
   - MCP Registry и список plugin-ов OpenAI в каталог не входят (Q29; spec, «Не в этом Epic-е»).
+- 2026-12-13 — п. 5, поправка 2026-12-12, «Строка говорит, откуда знать способ входа» (Epic `worfy-connector-catalogue`,
+  Ticket 06; решение владельца 2026-12-13, grill 2026-12-12, Q4): публичный сервер получает способ «No sign-in», а не
+  поле token-а. Сервер строки с `authFrom: 'server'`, который на `initialize` без token-а отвечает 2xx с JSON-RPC
+  результатом (`result` с `protocolVersion`, в JSON или в потоке событий), добавляется со способом `none`: без поля
+  token-а и без окна OAuth. Redirect (его worfy не проходит), ответ 200, который не ответ MCP (страница HTML, страница
+  входа), и JSON-RPC ошибка — по-прежнему token; 401 — как раньше. После Add Integration хранит `oauth`, `bearer` или
+  `none`. Строки проверенного списка worfy не меняются: их способы входа записаны в каталоге.

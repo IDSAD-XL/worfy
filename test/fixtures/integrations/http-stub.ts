@@ -4,7 +4,8 @@
 // an e-mail and a token, and a header of its own; a credential listed under `forbidden` gets 403 with that text.
 // For the tests of what worfy does with a bad answer it can also: hold the answer to a Bearer token until the test
 // releases it, answer 503, redirect to another address, or echo the credential it got in a 403 — the way a careless
-// service quotes it back. Its log names the dataset or the refusal, never the credential.
+// service quotes it back, or let every request in, as a public server does. Its log names the dataset or the refusal,
+// never the credential.
 import { randomUUID } from 'node:crypto'
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http'
 import type { AddressInfo } from 'node:net'
@@ -29,6 +30,11 @@ export interface HttpStubOptions {
    * `header` option's header — instead of 401.
    */
   echoUnknown?: boolean
+  /**
+   * A public server (worfy-connector-catalogue ticket 06): a request with no credential it knows opens this dataset
+   * instead of 401, as a server that needs no sign-in does.
+   */
+  open?: string
 }
 
 export interface StubLogEntry {
@@ -105,7 +111,7 @@ export async function startHttpStub(options: HttpStubOptions): Promise<HttpStub>
         log.push({ method: request.method ?? '', dataset: 'unavailable' })
         return json(response, failWith, { error: 'unavailable', error_description: 'Try again later' })
       }
-      const opened = datasetOf(request, options)
+      const opened = datasetOf(request, options) ?? (options.open === undefined ? null : { dataset: options.open })
       if (request.method === 'DELETE') {
         const session = request.headers['mcp-session-id']
         if (typeof session === 'string') openSessions.delete(session)

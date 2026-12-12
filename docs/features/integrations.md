@@ -34,8 +34,8 @@ plugin's name and the description its authors wrote, unchanged, and under them t
 plugin wrote it, on one line (a long one ends in «…»); worfy's own rows show no address. The search does not look in
 the address. A plugin of several servers has a row per server, named
 «<plugin> (<server>)». Each such row is marked «from Claude plugins» in place
-of its ways to sign in: when its form opens, worfy asks the server how it signs in, OAuth first, then a token (see «A
-row from Claude plugins» below). A row at a host worfy's list has shows only as worfy's row. The rows do not change
+of its ways to sign in: when its form opens, worfy asks the server how it signs in: OAuth, a token, or no sign-in for a
+public server (see «A row from Claude plugins» below). A row at a host worfy's list has shows only as worfy's row. The rows do not change
 between releases of worfy: a new commit of the marketplace comes only with a new version.
 
 A search field above both groups («Search by name or description») finds a row by every word typed, in its name or its
@@ -104,7 +104,8 @@ without a token; asking registers no client and keeps nothing.
 |---|---|
 | 401, and its authorization server registers clients on the fly | «Sign in with <name>», picked, and a token as the second way. The sign-in is the same as for any service: the service's page in a worfy window. |
 | 401, and its authorization server has no registration of clients | Only the token field, with the reason: «The OAuth of this server lets in only the clients it knows, and worfy cannot register with it. Use a token, or add the server as a Custom server with a header of its own.» |
-| Anything else, a server that lets the request in without a token included | Only the token field. |
+| 200 with an MCP answer to `initialize` (a JSON-RPC result naming the protocol version, in JSON or an event stream): a public server | Only «No sign-in»: no token field and no sign-in window. Add adds the Integration and lists its tools. |
+| Anything else: a redirect (to a login page, say), a 200 that is not an MCP answer (an HTML page), a JSON-RPC error, a 401 without OAuth metadata | Only the token field. |
 | Nothing: no answer within 15 seconds, or no connection | The error, naming the address, and the token field. |
 
 Under the description, the form shows where worfy will connect: «Server: <address>», the full address, and «Plugin
@@ -114,10 +115,7 @@ sign-in has the same «Plugin page» button. A
 sign-in through the service's page that the server refused adds: «The server may let in only the clients it knows:
 Remove this Integration and add it again with a token, or as a Custom server.»
 
-A public server that needs no sign-in still gets the token field today: a row from Claude plugins has no way «No
-sign-in». Such a server can be added as a Custom server with the way «No sign-in».
-
-Once added, an Integration from Claude plugins keeps the way its server told (a sign-in page or a token) and is like any
+Once added, an Integration from Claude plugins keeps the way its server told (a sign-in page, a token or no sign-in) and is like any
 other: a second one with another label for a second account, the same Project settings, and the same Sessions of Claude
 Code and Codex. Its row in the section and in Settings → Integrations shows the server's name, not its key.
 
@@ -264,9 +262,10 @@ row. A sign-in that works again, or a Remove, takes the rows away.
   metadata (from the `WWW-Authenticate` header or the well-known address) names the authorization server, and that
   server's metadata either has a registration endpoint (OAuth, as in point 4 of ADR-0111) or not (a server that lets in
   only the clients it knows, as Figma may refuse worfy). Metadata that cannot be read is no sign-in worfy can run, so
-  the answer is a token. A server that lets `initialize` in without a token gets a token too: a row from Claude plugins
-  has no way without a sign-in. After Add the Integration keeps `oauth` or `bearer` as its way, so nothing further
-  depends on where the row came from.
+  the answer is a token. A server that answers `initialize` without a token needs no sign-in: the answer is a 2xx whose
+  body is a JSON-RPC result naming the protocol version. A redirect is not followed, and a 200 that is a web page or a
+  JSON-RPC error is no such answer, so a login page never passes for a public server. After Add the Integration keeps
+  `oauth`, `bearer` or `none` as its way, so nothing further depends on where the row came from.
 - **The filter cuts what the agent gets.** The proxy cuts `tools/list` by the Project's filter, and a call of a tool the
   filter left out is refused before the service. This is how the cost of tools in every turn, the reason of the
   Profile's list ([ADR-0021](../adr/0021-mcp-servers-allowlist-in-profile.md)), is kept for an Integration. The price is
@@ -329,7 +328,7 @@ server per Integration. The proxy tells each change of status to the Health chec
 | `test/contract/integrations-store.test.ts` | The list without a secret, the secrets 0600 in a 0700 folder, the unique label, Remove with its secrets, the Project's field, nothing written outside worfy's data folder. |
 | `test/unit/integrations-auth-headers.test.ts` | The headers of Bearer, Basic and a header of its own, no token in an error. |
 | `test/contract/integrations-token-auth.test.ts` | The token checked with `initialize`: right, refused, a 403 with the service's text, two Integrations on one address, the `gh` account's token; a row from Claude plugins on a server without OAuth: the token field, a server that does not answer, Add keeping the way told. |
-| `test/contract/integrations-oauth.test.ts` | Discovery, one registration per Integration, PKCE and the resource, the system browser's loopback, a refresh without a Restart and one refresh for ten calls, Sign out; how a row from Claude plugins signs in: OAuth with a registration of clients, a token without one, a token for a server that lets the request in. |
+| `test/contract/integrations-oauth.test.ts` | Discovery, one registration per Integration, PKCE and the resource, the system browser's loopback, a refresh without a Restart and one refresh for ten calls, Sign out; how a row from Claude plugins signs in: OAuth with a registration of clients, a token without one, «No sign-in» for a server that answers `initialize` without a token (JSON or an event stream, its session ended), a token for a web page, a JSON-RPC error or a redirect. |
 | `test/unit/integrations-oauth-redirect.test.ts` | The redirect of its own Integration and state, the window on the Integration's partition. |
 | `test/contract/web-policy.test.ts` | The sign-in window may go to the service's pages; new windows and permissions stay refused. |
 | `test/unit/sign-in-windows.test.ts` | Every list of windows in main leaves the sign-in windows out. |
@@ -338,7 +337,7 @@ server per Integration. The proxy tells each change of status to the Health chec
 | `test/contract/integrations-claude-session.test.ts` | A Claude Code Session gets exactly its enabled Integrations next to `worfy-canvas`, the Profile's list untouched, Autopilot, Turn off for this Session, the row's source and label. |
 | `test/contract/integrations-codex.test.ts` | The Integrations of a Codex Session on the fake app-server, the filter on the endpoint, no token where Codex or a log sees it. |
 | `test/unit/integrations-section.test.tsx` | The rows of each status, the Tools filter and its price, the ticks, the «…» menu, Remove's confirmation, «two tool sets» and «Add as integration», a Linked machine; On in, Off here, Accounts and «Off: not allowed for …». |
-| `test/unit/add-integration-dialog.test.tsx` | The catalogue without Slack, «Use in this Project», the unique Label, the token fields, a custom server over http and stdio; the search, the two groups, the mark «from Claude plugins», no row at a host of worfy's list twice, the address on a row from Claude plugins and none on worfy's rows; the form of a row from Claude plugins asking main before Add, its full address with «Plugin page», its token field, the reason, a refused sign-in naming the other ways; the group «claude.ai only» with the Project's account and Browse Claude Marketplace, none of it on a Codex Project, the step of Add to claude.ai and what opened. |
+| `test/unit/add-integration-dialog.test.tsx` | The catalogue without Slack, «Use in this Project», the unique Label, the token fields, a custom server over http and stdio; the search, the two groups, the mark «from Claude plugins», no row at a host of worfy's list twice, the address on a row from Claude plugins and none on worfy's rows; the form of a row from Claude plugins asking main before Add, its full address with «Plugin page», its token field, the reason, «No sign-in» with no token field for a public server, a refused sign-in naming the other ways; the group «claude.ai only» with the Project's account and Browse Claude Marketplace, none of it on a Codex Project, the step of Add to claude.ai and what opened. |
 | `test/contract/integrations-claude-ai.test.ts` | Add to claude.ai against a stand-in of Claude Code: `claude mcp add --web` with the folder of the Project's account (none for the first account), the install link on a refusal or with no binary, the page Claude Code names when it takes `--web`, a run stopped at its limit (SIGTERM, then SIGKILL), a Codex Project, a Project whose account is gone and a service not «claude.ai only» refused, the account the hint names. |
 | `test/unit/integrations-service-entry.test.ts` | The row main adds from: the data file's, or the stand-in file's of the e2e. |
 | `test/contract/integrations-screen.test.ts` | The channels of the screen: the tools before the filter and the price after it, Sign out, the Machine's list with orphans and Clean up, Remove from Settings, the `gh` account's token. |

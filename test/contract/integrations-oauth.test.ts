@@ -24,6 +24,7 @@ import { claudeMcpServer } from '../../src/main/vendors/claude/mcp'
 import { CLAUDE_PLUGINS_CATALOGUE } from '../../src/shared/integrations/plugin-catalogue'
 import type { Integration } from '../../src/shared/integrations/types'
 import { defaultProjectSettings } from '../../src/shared/projects/action-templates'
+import { startHttpStub } from '../fixtures/integrations/http-stub'
 import { startOAuthStub, type OAuthStub } from '../fixtures/integrations/oauth-stub'
 
 // The module's default export subscribes to the app's quit (ticket 06): Electron's app, which a test has not.
@@ -664,19 +665,69 @@ describe('a row that does not say how it signs in', () => {
     expect(stub.tokenRequests).toEqual([])
   })
 
-  it('a server that lets the request in without a token is the token way, though its OAuth metadata is there (worfy-connector-catalogue ticket 03)', async () => {
+  /** The OAuth stub whose /mcp answers the POST `initialize` with `answer` instead of its 401; the paths asked go to `asked`. */
+  function answering(answer: () => Response, asked: string[]): typeof globalThis.fetch {
+    return (input, init) => {
+      const url = String(input instanceof Request ? input.url : input)
+      asked.push(`${init?.method ?? 'GET'} ${new URL(url).pathname}`)
+      if (url === stub.url && init?.method === 'POST') return Promise.resolve(answer())
+      return globalThis.fetch(input, init)
+    }
+  }
+  const INITIALIZED = { jsonrpc: '2.0', id: 1, result: { protocolVersion: '2025-06-18', capabilities: { tools: {} }, serverInfo: { name: 'public', version: '1' } } }
+
+  // worfy-connector-catalogue ticket 06: a server that answers `initialize` without a token needs no sign-in.
+  it('a server that answers initialize without a token is «No sign-in», though its OAuth metadata is there', async () => {
     // The stub's /mcp answers 401 without a token: here it answers 200, as a public server does, while its discovery
     // still finds an authorization server that registers clients. Only a 401 leads to OAuth.
     const asked: string[] = []
-    const open: typeof globalThis.fetch = (input, init) => {
-      const url = String(input instanceof Request ? input.url : input)
-      asked.push(`${init?.method ?? 'GET'} ${new URL(url).pathname}`)
-      if (url === stub.url && init?.method === 'POST') return Promise.resolve(new Response('{"jsonrpc":"2.0","id":1,"result":{}}', { status: 200, headers: { 'content-type': 'application/json' } }))
-      return globalThis.fetch(input, init)
-    }
-    expect(await signInWayOf(stub.url, { fetch: open })).toEqual({ auth: 'bearer', note: null })
+    const open = answering(() => Response.json(INITIALIZED), asked)
+    expect(await signInWayOf(stub.url, { fetch: open })).toEqual({ auth: 'none', note: null })
     expect(asked).toEqual(['POST /mcp'])
     expect(stub.registrations).toEqual([])
+  })
+
+  it('a public server answering in an event stream is «No sign-in», and the session it opened is ended', async () => {
+    const asked: string[] = []
+    const events = (): Response =>
+      new Response(`event: message\ndata: ${JSON.stringify(INITIALIZED)}\n\n`, { status: 200, headers: { 'content-type': 'text/event-stream', 'mcp-session-id': 'public-1' } })
+    expect(await signInWayOf(stub.url, { fetch: answering(events, asked) })).toEqual({ auth: 'none', note: null })
+    expect(asked).toEqual(['POST /mcp', 'DELETE /mcp'])
+
+    const open = await startHttpStub({ open: 'public' })
+    try {
+      expect(await signInWayOf(open.url)).toEqual({ auth: 'none', note: null })
+      expect(open.log).toEqual([{ method: 'initialize', dataset: 'public' }])
+      // The stub logs no DELETE: the session it gave out is ended all the same.
+      expect(open.openSessions.size).toBe(0)
+    } finally {
+      await open.close()
+    }
+  })
+
+  it('a 200 that is not an MCP answer, a JSON-RPC error and a redirect to a login page are the token, not «No sign-in»', async () => {
+    const answers: (() => Response)[] = [
+      () => new Response('<html><body>Sign in to continue</body></html>', { status: 200, headers: { 'content-type': 'text/html' } }),
+      () => Response.json({ jsonrpc: '2.0', id: 1, error: { code: -32001, message: 'Sign in first' } }),
+      () => Response.json({ jsonrpc: '2.0', id: 1, result: {} }),
+      () => new Response(null, { status: 302, headers: { location: 'https://login.example.com/' } }),
+    ]
+    for (const answer of answers) {
+      const asked: string[] = []
+      expect(await signInWayOf(stub.url, { fetch: answering(answer, asked) })).toEqual({ auth: 'bearer', note: null })
+      expect(asked).toEqual(['POST /mcp'])
+    }
+    // A real redirect, not followed: the login page is never asked.
+    const login = await startHttpStub({})
+    const redirecting = await startHttpStub({ redirectTo: login.url })
+    try {
+      expect(await signInWayOf(redirecting.url)).toEqual({ auth: 'bearer', note: null })
+      expect(redirecting.log).toEqual([{ method: 'initialize', dataset: 'redirected' }])
+      expect(login.log).toEqual([])
+    } finally {
+      await redirecting.close()
+      await login.close()
+    }
   })
 
   it('a server whose OAuth lets in only the clients it knows: a token, with the reason shown before Add', async () => {
@@ -723,5 +774,29 @@ describe('a row that does not say how it signs in', () => {
     expect(added.integration).toMatchObject({ service: row.key, label: row.defaultLabel, auth: 'oauth', transport: { kind: 'http', url: row.server.url } })
     // The OAuth of every Integration takes it: with no tokens yet its transport asks for the sign-in, it is not refused.
     expect(() => oauth.transport(added.integration)).toThrow(MissingSecretError)
+  })
+
+  it('Add of a row whose server needs no sign-in: the channel says «No sign-in», and the Integration keeps it, with no secret', async () => {
+    const row = CLAUDE_PLUGINS_CATALOGUE[0]
+    if (row?.server.kind !== 'http') throw new Error('the catalogue has no row from Claude plugins')
+    const dataDir = (projectId: string): string => join(data, 'projects', projectId)
+    mkdirSync(dataDir('p1'), { recursive: true })
+    writeFileSync(settingsPath(dataDir('p1')), `${JSON.stringify(defaultProjectSettings('plugin'))}\n`)
+    const open = await startHttpStub({ open: 'public' })
+    try {
+      // The row's address is a real service: the public stub answers for it, so nothing leaves this computer.
+      const module = integrationsHandlers({ store: () => store, projects: { list: () => [{ id: 'p1', name: 'One' }], dataDir }, oauth: () => oauth, signInWay: () => signInWayOf(open.url) })
+      const call = async (channel: string, input: unknown): Promise<unknown> => {
+        const handler = module.find((entry) => entry.channel.name === channel)
+        if (handler === undefined) throw new Error(`no handler for ${channel}`)
+        return handler.handle(handler.channel.input.parse(input), { event: {} as never })
+      }
+      expect(await call('integrations.signInWay', { service: row.key })).toEqual({ auth: 'none', note: null })
+      const added = (await call('integrations.add', { projectId: 'p1', service: row.key, label: row.defaultLabel, auth: 'none' })) as { integration: Integration }
+      expect(added.integration).toMatchObject({ service: row.key, auth: 'none', transport: { kind: 'http', url: row.server.url } })
+      expect(readdirSync(join(data, 'integrations'))).not.toContain(INTEGRATION_SECRETS_FILE)
+    } finally {
+      await open.close()
+    }
   })
 })

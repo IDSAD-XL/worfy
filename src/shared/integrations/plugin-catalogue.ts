@@ -28,13 +28,16 @@ const dataSchema = z.object({
 /** The data file: the repository, its commit and licence, and one row per remote server. */
 export const CLAUDE_PLUGINS = dataSchema.parse(data)
 
-/** A row of the data file as a catalogue row: the server tells how to sign in, OAuth first, then a token. */
+/**
+ * A row of the data file as a catalogue row: the server tells how to sign in, OAuth first, then a token; a server that
+ * answers without a token needs none (worfy-connector-catalogue ticket 06).
+ */
 const pluginRow = (row: z.infer<typeof dataSchema>['servers'][number]): CatalogueEntry => ({
   key: row.key,
   name: row.name,
   defaultLabel: row.name,
   server: { kind: 'http', url: row.url },
-  auth: ['oauth', 'bearer'],
+  auth: ['oauth', 'bearer', 'none'],
   scopes: [],
   hint: row.description,
   tokenHint: 'The token the server takes, if it has no OAuth sign-in: the plugin page tells where to get one.',
