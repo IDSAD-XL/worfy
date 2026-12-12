@@ -1,0 +1,78 @@
+{
+  "name": "claude-plugins-official",
+  "owner": { "name": "Example" },
+  "plugins": [
+    {
+      "name": "acme",
+      "description": "Acme tickets — search, create and close them.",
+      "source": "./plugins/acme"
+    },
+    {
+      "name": "two-servers",
+      "displayName": "Two Servers",
+      "description": "Two remote servers in one plugin.",
+      "source": {
+        "source": "git-subdir",
+        "url": "https://github.com/example-org/plugins.git",
+        "path": "plugins/two",
+        "ref": "v1.0.0",
+        "sha": "1111111111111111111111111111111111111111"
+      }
+    },
+    {
+      "name": "via-path",
+      "description": "Its plugin.json points at a JSON file of servers.",
+      "source": { "source": "url", "url": "https://github.com/example-org/via-path.git", "sha": "2222222222222222222222222222222222222222" }
+    },
+    {
+      "name": "templated",
+      "description": "The address is a variable to fill in.",
+      "source": "./plugins/templated"
+    },
+    {
+      "name": "braces",
+      "description": "The address has a part to replace.",
+      "source": "./plugins/braces"
+    },
+    {
+      "name": "local-only",
+      "description": "Starts a command on the computer.",
+      "source": "./plugins/local-only"
+    },
+    {
+      "name": "foreign-client",
+      "description": "Signs in with the OAuth client of its own application.",
+      "source": "./plugins/foreign-client"
+    },
+    {
+      "name": "linear-again",
+      "description": "The same Linear server as worfy's checked list.",
+      "source": "./plugins/linear-again"
+    },
+    {
+      "name": "sse-server",
+      "description": "Speaks the old SSE transport.",
+      "source": "./plugins/sse-server"
+    },
+    {
+      "name": "on-localhost",
+      "description": "A server on this computer.",
+      "source": "./plugins/on-localhost"
+    },
+    {
+      "name": "mirror",
+      "description": "The same address as acme.",
+      "source": "./plugins/mirror"
+    },
+    {
+      "name": "no-mcp",
+      "description": "Skills only, no MCP server.",
+      "source": "./plugins/no-mcp"
+    },
+    {
+      "name": "from-command",
+      "description": "A command prints where its files are.",
+      "source": { "source": "command", "command": "example-tool plugin path", "mode": "link" }
+    }
+  ]
+}

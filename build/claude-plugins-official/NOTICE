@@ -1,0 +1,9 @@
+worfy includes data from claude-plugins-official, the Claude Code plugin marketplace of Anthropic:
+https://github.com/anthropics/claude-plugins-official
+at commit c976f697a0dd0ea98e9836908c6954f490674239.
+
+The repository is licensed under the Apache License, Version 2.0; the text is in LICENSE next to this file.
+
+worfy takes the plugins' names, descriptions and MCP server addresses from that commit, unchanged, into its catalogue
+of Integrations (src/shared/integrations/claude-plugins.json in the worfy source), and links each row to the plugin's
+own page. The descriptions are the plugin authors' text. worfy changes none of the repository's files.
