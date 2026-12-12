@@ -1,7 +1,8 @@
 # 05: Строка из plugin-ов показывает адрес сервера (атрибуция, spec п. 4)
 
 Type: bug
-Status: open
+Status: claimed 2026-12-12T18:18Z
+Branch: worfy-connector-catalogue/05
 Blocked by: None — can start immediately
 Source: Orchestrator 2026-12-12, review PR #2880 (ticket 04, verdict 2880-r1): spec «Решение», п. 4 («Атрибуция»)
 требует, чтобы строка показывала имя, адрес и описание без правок, со ссылкой на plugin; ticket 03 (#2878) показывает

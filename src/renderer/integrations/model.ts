@@ -174,6 +174,12 @@ export interface CatalogueView {
 const hostOf = (entry: CatalogueEntry): string | null => (entry.server.kind === 'http' ? new URL(entry.server.url).hostname.toLocaleLowerCase() : null)
 
 /**
+ * The address a row from Claude plugins shows, as the plugin wrote it; null for a row of worfy's checked list, which
+ * shows none (worfy-connector-catalogue ticket 05; spec, decided without the owner, 4).
+ */
+export const pluginAddress = (entry: CatalogueEntry): string | null => (entry.source === 'claude-plugins' && entry.server.kind === 'http' ? entry.server.url : null)
+
+/**
  * The rows of Add integration for the search `query`, found on this computer: a row is shown when every word of the
  * search is in its name or its description, without case. Custom server is always shown, as before. A row from Claude
  * plugins at a host of the checked list shows only as the checked row (spec, decided without the owner, 3).

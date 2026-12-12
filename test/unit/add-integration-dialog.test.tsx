@@ -129,6 +129,39 @@ describe('the search and the groups of Add integration', () => {
     for (const button of screen.getByTestId('add-integration-plugins').querySelectorAll('button')) expect(button.textContent).toContain('from Claude plugins')
   })
 
+  // worfy-connector-catalogue ticket 05 (spec, decided without the owner, 4): a row from Claude plugins shows its name,
+  // its server's address and its description unchanged; the rows of worfy's checked list stay as they were.
+  it('a row from Claude plugins shows its server`s address as written; a row of worfy`s list shows none', () => {
+    open()
+    for (const entry of CLAUDE_PLUGINS_CATALOGUE) {
+      const button = screen.getByTestId('add-integration-plugins').querySelector(`button[data-key="${entry.key}"]`)
+      const address = button?.querySelector('[data-testid="add-integration-row-address"]')
+      expect(address?.textContent).toBe(entry.server.kind === 'http' ? entry.server.url : '')
+      expect(button?.textContent).toContain(entry.hint)
+    }
+    const checked = screen.getByTestId('add-integration-catalogue')
+    expect(checked.querySelector('[data-testid="add-integration-row-address"]')).toBeNull()
+    for (const key of ['atlassian', 'linear', 'notion', 'sentry', 'github', 'figma']) {
+      const entry = catalogueEntry(key)
+      if (entry?.server.kind !== 'http') throw new Error(`${key} is not an http row of the checked list`)
+      expect(checked.querySelector(`button[data-key="${key}"]`)?.textContent).not.toContain(new URL(entry.server.url).hostname)
+    }
+  })
+
+  it('the form of a row from Claude plugins shows the full address next to its plugin page, whatever the way to sign in', async () => {
+    main.answers['integrations.signInWay'] = { ok: true, value: { auth: 'oauth', note: null } }
+    main.answers['shell.openExternal'] = { ok: true, value: { url: context7.pluginUrl ?? '' } }
+    open({ service: context7.key })
+    await flush()
+    const address = within(form()).getByTestId('add-integration-address')
+    expect(within(address).getByTestId('add-integration-address-url').textContent).toBe(context7.server.kind === 'http' ? context7.server.url : '')
+    fireEvent.click(within(address).getByRole('button', { name: 'Plugin page' }))
+    expect(asked('shell.openExternal')).toEqual([{ url: context7.pluginUrl }])
+    cleanup()
+    open({ service: 'atlassian' })
+    expect(within(form()).queryByTestId('add-integration-address')).toBeNull()
+  })
+
   it('finds a row by its name and by words of its description, without case, and asks main nothing', () => {
     open()
     search('CONTEXT7')
@@ -354,7 +387,7 @@ describe('a row that does not say how it signs in', () => {
     expect(asked('integrations.signIn')).toEqual([{ projectId: PROJECT.id, id: NEW_ID }])
   })
 
-  it('without OAuth: the token field with the plugin page as its hint, and the reason the server gave', async () => {
+  it('without OAuth: the token field, the plugin page above it, and the reason the server gave', async () => {
     main.answers['integrations.signInWay'] = { ok: true, value: { auth: 'bearer', note: 'The server lets in only the clients it knows.' } }
     main.answers['shell.openExternal'] = { ok: true, value: { url: row.pluginUrl ?? '' } }
     open({ service: row.key })

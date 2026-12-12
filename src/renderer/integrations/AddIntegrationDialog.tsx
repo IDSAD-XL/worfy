@@ -20,6 +20,10 @@
 // The search (worfy-connector-catalogue ticket 03): a field over the name and the description of every row, on this
 // computer, never the network (model.ts, catalogueView). worfy's checked list on top with no mark; the rows from Claude
 // plugins under it, each marked «from Claude plugins»; Custom server stays whatever the search.
+//
+// The address (worfy-connector-catalogue ticket 05; spec, decided without the owner, 4): a row from Claude plugins shows
+// its server's address under its description, and its form the full address with the plugin's page, whatever the way
+// to sign in. The rows of worfy's checked list show no address, as before.
 import { useEffect, useId, useState, type ReactNode } from 'react'
 import type { CatalogueEntry } from '../../shared/integrations/catalogue'
 import { serviceEntry } from '../../shared/integrations/plugin-catalogue'
@@ -29,7 +33,7 @@ import { invoke } from '../ipc'
 import { Button } from '../theme/Button'
 import { Dialog } from '../theme/kit/Dialog'
 import { costText } from './cost'
-import { addressProblem, basicPair, catalogueView, firstWay, keepSecrets, offered, sameLabel, wayName } from './model'
+import { addressProblem, basicPair, catalogueView, firstWay, keepSecrets, offered, pluginAddress, sameLabel, wayName } from './model'
 
 export interface AddIntegrationDialogProps {
   project: { id: string; name: string }
@@ -181,13 +185,23 @@ export function AddIntegrationDialog({ project, items, machineItems, service, on
   )
 }
 
-/** A row of the catalogue: its name and description, then its ways to sign in, or, for a row from Claude plugins, its mark. */
+/**
+ * A row of the catalogue: its name and description, then its ways to sign in, or, for a row from Claude plugins, its
+ * mark and its server's address as the plugin wrote it (worfy-connector-catalogue ticket 05; spec, decided without the
+ * owner, 4: name, address and description unchanged).
+ */
 function CatalogueRow({ entry, onPick }: { entry: CatalogueEntry; onPick: () => void }) {
+  const address = pluginAddress(entry)
   return (
     <li>
       <button type="button" className="w-int-catalogue__item" onClick={onPick} data-key={entry.key}>
         <span className="w-int-catalogue__name">{entry.name}</span>
         <span className="w-int__note w-int-catalogue__hint">{entry.hint}</span>
+        {address === null ? null : (
+          <span className="w-mono w-int__note w-int-catalogue__address" title={address} data-testid="add-integration-row-address">
+            {address}
+          </span>
+        )}
         {entry.source === 'claude-plugins' ? (
           <span className="w-int-catalogue__ways w-int-catalogue__source">from Claude plugins</span>
         ) : (
@@ -218,6 +232,7 @@ const OTHER_WAYS = 'The server may let in only the clients it knows: Remove this
 
 function ServiceForm({ entry, project, labels, onClose, onAdded, call }: ServiceFormProps) {
   const fromServer = entry.authFrom === 'server'
+  const address = pluginAddress(entry)
   // The way the server told (integrations.signInWay); null while main asks it.
   const [told, setTold] = useState<SignInWay | null>(null)
   const ways: IntegrationAuth[] = fromServer ? (told === null ? [] : told.auth === 'oauth' ? ['oauth', 'bearer'] : ['bearer']) : offered(entry)
@@ -363,6 +378,20 @@ function ServiceForm({ entry, project, labels, onClose, onAdded, call }: Service
   return (
     <div className="w-int-dialog__body" data-testid="add-integration-form" data-key={entry.key}>
       <span className="w-int__note">{entry.hint}</span>
+      {address === null ? null : (
+        // Where worfy will connect, in full, with the plugin the row comes from (worfy-connector-catalogue ticket 05).
+        <span className="w-int__note" data-testid="add-integration-address">
+          Server: <span className="w-mono w-int__address" data-testid="add-integration-address-url">{address}</span>
+          {entry.pluginUrl === null ? null : (
+            <>
+              {' · '}
+              <Button variant="link" onClick={() => void invoke('shell.openExternal', { url: entry.pluginUrl ?? '' })}>
+                Plugin page
+              </Button>
+            </>
+          )}
+        </span>
+      )}
       {entry.mayRefuse === null ? null : <span className="w-int__note">{entry.mayRefuse}</span>}
       {field(
         'label',
@@ -486,14 +515,6 @@ function ServiceForm({ entry, project, labels, onClose, onAdded, call }: Service
                   {' '}
                   <Button variant="link" onClick={() => void invoke('shell.openExternal', { url: entry.tokenUrl ?? '' })}>
                     Where to get a token
-                  </Button>
-                </>
-              )}
-              {entry.pluginUrl === null ? null : (
-                <>
-                  {' '}
-                  <Button variant="link" onClick={() => void invoke('shell.openExternal', { url: entry.pluginUrl ?? '' })}>
-                    Plugin page
                   </Button>
                 </>
               )}

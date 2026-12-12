@@ -31,7 +31,9 @@ Add integration показывает сервисы каталога, у каж�
 
 Под собственным списком worfy, в группе «From Claude plugins», стоят удалённые серверы MCP marketplace plugin-ов Claude
 Code `anthropics/claude-plugins-official`, взятые из файла данных, закреплённого на одном его commit-е. Строка показывает
-имя plugin-а и описание, которое написали его авторы, без правок; у plugin-а с несколькими серверами — строка на каждый
+имя plugin-а и описание, которое написали его авторы, без правок, а под ними — адрес его сервера, как его записал
+plugin, в одну строку (длинный обрывается на «…»); у строк самого worfy адреса нет. Поиск по адресу не ищет. У
+plugin-а с несколькими серверами — строка на каждый
 сервер с именем «<plugin> (<server>)». Каждая такая строка помечена «from Claude plugins»
 вместо способов входа: когда открывается её форма, worfy спрашивает сервер, как он входит, — сначала OAuth, потом token
 (см. «Строка из plugin-ов Claude» ниже). Строка на host-е, который есть в списке worfy, показывается только как строка
@@ -82,9 +84,10 @@ claude.ai, — и он виден в группе «From Claude Code» со св
 | Что-то другое, в том числе сервер пускает запрос без token-а | Только поле token-а. |
 | Ничего: нет ответа за 15 секунд или нет соединения | Ошибка с адресом сервера и поле token-а. |
 
-Подсказка поля token-а говорит, что страница plugin-а объясняет, где взять token, а «Plugin page» открывает страницу
-plugin-а на GitHub в той версии, которую закрепил файл данных; та же кнопка есть в окне token-а при следующем
-входе. Вход через страницу сервиса, который сервер отверг, дописывает: «The server may let in only the clients it knows:
+Под описанием форма показывает, куда worfy будет подключаться: «Server: <адрес>», полный адрес, и «Plugin page», которая
+открывает страницу plugin-а на GitHub в той версии, которую закрепил файл данных. Оба стоят там при любом способе
+входа. Подсказка поля token-а говорит, что страница plugin-а объясняет, где взять token; та же кнопка «Plugin page» есть
+в окне token-а при следующем входе. Вход через страницу сервиса, который сервер отверг, дописывает: «The server may let in only the clients it knows:
 Remove this Integration and add it again with a token, or as a Custom server.»
 
 Публичный сервер, которому вход не нужен, сейчас всё равно получает поле token-а: у строки из plugin-ов Claude нет
@@ -308,7 +311,7 @@ Proxy сообщает каждую смену статуса строкам Hea
 | `test/contract/integrations-claude-session.test.ts` | Session Claude Code получает ровно свои включённые Integration-ы рядом с `worfy-canvas`, список Profile-а не тронут, Autopilot, Turn off for this Session, источник и метка строки. |
 | `test/contract/integrations-codex.test.ts` | Integration-ы Session Codex на fake app-server, фильтр на endpoint-е, ни одного token-а там, где его видит Codex или лог. |
 | `test/unit/integrations-section.test.tsx` | Строки каждого статуса, фильтр Tools и его цена, галочки, меню «…», подтверждение Remove, «two tool sets» и «Add as integration», Linked machine; On in, Off here, Accounts и «Off: not allowed for …». |
-| `test/unit/add-integration-dialog.test.tsx` | Каталог без Slack, «Use in this Project», уникальная Label, поля token-а, Custom server по http и stdio; поиск, две группы, пометка «from Claude plugins», строка на host-е списка worfy не дважды; форма строки из plugin-ов Claude спрашивает main до Add, её поле token-а с «Plugin page», причина, отвергнутый вход называет другие способы. |
+| `test/unit/add-integration-dialog.test.tsx` | Каталог без Slack, «Use in this Project», уникальная Label, поля token-а, Custom server по http и stdio; поиск, две группы, пометка «from Claude plugins», строка на host-е списка worfy не дважды, адрес у строки из plugin-ов Claude и его нет у строк worfy; форма строки из plugin-ов Claude спрашивает main до Add, её полный адрес с «Plugin page», её поле token-а, причина, отвергнутый вход называет другие способы. |
 | `test/unit/integrations-service-entry.test.ts` | Строка, из которой main добавляет Integration: из файла данных или из файла-замены e2e. |
 | `test/contract/integrations-screen.test.ts` | Каналы экрана: tool-ы до фильтра и цена после него, Sign out, список Machine с сиротами и Clean up, Remove из Settings, token аккаунта `gh`. |
 | `test/unit/settings-integrations.test.tsx` | Settings → Integrations: строка отложенного списка, Sign in через Project, который использует Integration; On in и Accounts без Project-а, «All Projects». |

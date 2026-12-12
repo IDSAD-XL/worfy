@@ -30,7 +30,9 @@ Add integration lists the services of the catalogue, each with the ways it signs
 
 Under worfy's own list, in a group «From Claude plugins», stand the remote MCP servers of the Claude Code plugin
 marketplace `anthropics/claude-plugins-official`, read from a data file pinned to one of its commits. A row shows the
-plugin's name and the description its authors wrote, unchanged; a plugin of several servers has a row per server, named
+plugin's name and the description its authors wrote, unchanged, and under them the address of its server, as the
+plugin wrote it, on one line (a long one ends in «…»); worfy's own rows show no address. The search does not look in
+the address. A plugin of several servers has a row per server, named
 «<plugin> (<server>)». Each such row is marked «from Claude plugins» in place
 of its ways to sign in: when its form opens, worfy asks the server how it signs in, OAuth first, then a token (see «A
 row from Claude plugins» below). A row at a host worfy's list has shows only as worfy's row. The rows do not change
@@ -81,8 +83,10 @@ without a token; asking registers no client and keeps nothing.
 | Anything else, a server that lets the request in without a token included | Only the token field. |
 | Nothing: no answer within 15 seconds, or no connection | The error, naming the address, and the token field. |
 
-The token field's hint says that the plugin page tells where to get a token, and «Plugin page» opens the plugin's page
-on GitHub, at the version the data file pins; the token window of a later sign-in has the same button. A
+Under the description, the form shows where worfy will connect: «Server: <address>», the full address, and «Plugin
+page», which opens the plugin's page on GitHub, at the version the data file pins. Both stand there whatever the way
+to sign in. The token field's hint says that the plugin page tells where to get a token; the token window of a later
+sign-in has the same «Plugin page» button. A
 sign-in through the service's page that the server refused adds: «The server may let in only the clients it knows:
 Remove this Integration and add it again with a token, or as a Custom server.»
 
@@ -310,7 +314,7 @@ server per Integration. The proxy tells each change of status to the Health chec
 | `test/contract/integrations-claude-session.test.ts` | A Claude Code Session gets exactly its enabled Integrations next to `worfy-canvas`, the Profile's list untouched, Autopilot, Turn off for this Session, the row's source and label. |
 | `test/contract/integrations-codex.test.ts` | The Integrations of a Codex Session on the fake app-server, the filter on the endpoint, no token where Codex or a log sees it. |
 | `test/unit/integrations-section.test.tsx` | The rows of each status, the Tools filter and its price, the ticks, the «…» menu, Remove's confirmation, «two tool sets» and «Add as integration», a Linked machine; On in, Off here, Accounts and «Off: not allowed for …». |
-| `test/unit/add-integration-dialog.test.tsx` | The catalogue without Slack, «Use in this Project», the unique Label, the token fields, a custom server over http and stdio; the search, the two groups, the mark «from Claude plugins», no row at a host of worfy's list twice; the form of a row from Claude plugins asking main before Add, its token field with «Plugin page», the reason, a refused sign-in naming the other ways. |
+| `test/unit/add-integration-dialog.test.tsx` | The catalogue without Slack, «Use in this Project», the unique Label, the token fields, a custom server over http and stdio; the search, the two groups, the mark «from Claude plugins», no row at a host of worfy's list twice, the address on a row from Claude plugins and none on worfy's rows; the form of a row from Claude plugins asking main before Add, its full address with «Plugin page», its token field, the reason, a refused sign-in naming the other ways. |
 | `test/unit/integrations-service-entry.test.ts` | The row main adds from: the data file's, or the stand-in file's of the e2e. |
 | `test/contract/integrations-screen.test.ts` | The channels of the screen: the tools before the filter and the price after it, Sign out, the Machine's list with orphans and Clean up, Remove from Settings, the `gh` account's token. |
 | `test/unit/settings-integrations.test.tsx` | Settings → Integrations: the line of a set-aside list, Sign in through a Project that uses the Integration; On in and Accounts without a Project, «All Projects». |
