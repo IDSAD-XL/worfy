@@ -14,6 +14,11 @@ are in [scripts/eval-pilot/tasks/](../../scripts/eval-pilot/tasks/README.md).
   `scripts/eval-pilot/overspend.mjs` from the 72 runs of `pnpm eval:pilot -- --family cost` (2026-12-12,
   results folder `2026-12-12T20-25-49-308Z`) and the six folders below. The raw results of those 72 runs
   are not published here.
+- `cost-breakdown.md`: where the price per solved run of the pilot goes (worfy-polish ticket 239), written
+  by `scripts/eval-pilot/breakdown.mjs` from the six folders below and `selection.txt`: the runs of
+  `worfy` and `bare-bypass` by family and task, their subagents, turns and tokens by kind. The same
+  command line as the report's, with `breakdown.mjs` and `--out evals-history/pilot-2026-12/cost-breakdown.md`
+  and without `--allow-deviations`, writes it again; `test/contract/eval-pilot-breakdown.test.ts` checks that it does.
 - `results/<folder>/`: one folder per invocation of `pnpm eval:pilot`. All six ran the plugin at commit
   `f75da4493`, on `claude-opus-5-5` under the subscription login, with seed 20261201 and 3 runs per
   branch; each started from an empty plan, none was resumed, and every run has one attempt.
