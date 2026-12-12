@@ -12,12 +12,14 @@ import { fileURLToPath } from 'node:url'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { HandlerModule } from '../../src/main/ipc/index'
 import { integrationsHandlers } from '../../src/main/ipc/integrations'
+import { signInWayOf, type SignInWay } from '../../src/main/integrations/auth/oauth'
 import { basicSecret, checkSignIn, connectionHeaders, offerGhToken, signInWithGhToken, signOut, stdioLaunch } from '../../src/main/integrations/auth/tokens'
 import { INTEGRATION_SECRETS_FILE, IntegrationStore } from '../../src/main/integrations/store'
 import type { GhRunner } from '../../src/main/github/prs'
 import { createLinkIpc, LinkPeer, notOpenRefusal } from '../../src/main/link/ipc-adapter'
 import { settingsPath } from '../../src/main/projects/settings'
 import { defaultProjectSettings } from '../../src/shared/projects/action-templates'
+import { CLAUDE_PLUGINS_CATALOGUE } from '../../src/shared/integrations/plugin-catalogue'
 import type { Integration } from '../../src/shared/integrations/types'
 import { startHttpStub, type HttpStub } from '../fixtures/integrations/http-stub'
 import { removeTestTree } from '../remove'
@@ -493,4 +495,54 @@ describe('the secret variables of a stdio server', () => {
       await exited
     }
   }, ms(20_000))
+})
+
+// worfy-connector-catalogue ticket 02 (Seam 2): a row from Claude plugins does not say how it signs in, and its server
+// has no OAuth — the token field. The OAuth cases are in integrations-oauth.test.ts.
+describe('a row that does not say how it signs in, on a server without OAuth', () => {
+  /** The channels, with the row's address answered by `way` instead of the real service. */
+  function plugins(way: (url: string) => Promise<SignInWay>): (channel: string, input: unknown) => Promise<unknown> {
+    const data = join(root, 'worfy-data')
+    const store = new IntegrationStore(join(data, 'integrations'))
+    const dataDir = (id: string): string => join(data, 'projects', id)
+    mkdirSync(dataDir('p1'), { recursive: true })
+    writeFileSync(settingsPath(dataDir('p1')), `${JSON.stringify(defaultProjectSettings('plugin'))}\n`)
+    const module = integrationsHandlers({ store: () => store, projects: { list: () => [{ id: 'p1', name: 'One' }], dataDir }, signInWay: way })
+    return async (channel, input) => {
+      const handler = module.find((entry) => entry.channel.name === channel)
+      if (handler === undefined) throw new Error(`no handler for ${channel}`)
+      return handler.handle(handler.channel.input.parse(input), { event: {} as never })
+    }
+  }
+
+  it('a 401 without OAuth metadata is the token field; the server was asked once, without a token', async () => {
+    expect(await signInWayOf(stub.url)).toEqual({ auth: 'bearer', note: null })
+    expect(stub.log).toEqual([{ method: 'initialize', dataset: 'unauthorized' }])
+  })
+
+  it('a server nothing answers on is an error naming the address, not a way picked blindly', async () => {
+    const gone = await startHttpStub({})
+    await gone.close()
+    await expect(signInWayOf(gone.url)).rejects.toThrow(gone.url)
+  })
+
+  it('Add keeps the way the server told: a token Integration at the row`s own address', async () => {
+    const row = CLAUDE_PLUGINS_CATALOGUE[0]
+    if (row?.server.kind !== 'http') throw new Error('the catalogue has no row from Claude plugins')
+    const addresses: string[] = []
+    const call = plugins((url) => {
+      addresses.push(url)
+      return signInWayOf(stub.url)
+    })
+    expect(await call('integrations.signInWay', { service: row.key })).toEqual({ auth: 'bearer', note: null })
+    expect(addresses).toEqual([row.server.url])
+    const added = (await call('integrations.add', { projectId: 'p1', service: row.key, label: 'Plugin — client A', auth: 'bearer' })) as { integration: Integration }
+    expect(added.integration).toMatchObject({ service: row.key, auth: 'bearer', transport: { kind: 'http', url: row.server.url } })
+  })
+
+  it('asks nothing for a row whose ways the catalogue lists, or a service the catalogue does not have', async () => {
+    const call = plugins(() => Promise.reject(new Error('no server is asked')))
+    await expect(call('integrations.signInWay', { service: 'linear' })).rejects.toThrow(/lists its ways to sign in/u)
+    await expect(call('integrations.signInWay', { service: 'claude-plugins:no-such-plugin' })).rejects.toThrow(/no service/u)
+  })
 })

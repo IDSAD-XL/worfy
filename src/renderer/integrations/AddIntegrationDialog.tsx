@@ -10,10 +10,17 @@
 // Only on the Project's own Machine: every channel here but the tools is `local` (spec, decided without the owner, 3).
 // Sign in through the service's page (OAuth, worfy-integrations ticket 09): its way adds the Integration, then opens the
 // service's sign-in window (integrations.signIn), then asks for the tools as after a token; no token field for it.
+//
+// A row that does not say how it signs in (a row from Claude plugins, `authFrom: 'server'`; worfy-connector-catalogue
+// ticket 02): the form asks main first (integrations.signInWay), and Add waits for the answer. A server that does OAuth
+// gets its sign-in, with a token as the other way; one without OAuth gets the token field, the plugin's page as where
+// to read about the token, and the reason when the server's OAuth lets in only the clients it knows. A sign-in such a
+// server refused names the other ways: a token, or a Custom server.
 import { useEffect, useId, useState, type ReactNode } from 'react'
-import { CATALOGUE, catalogueEntry, type CatalogueEntry } from '../../shared/integrations/catalogue'
+import { CATALOGUE, type CatalogueEntry } from '../../shared/integrations/catalogue'
+import { serviceEntry } from '../../shared/integrations/plugin-catalogue'
 import type { IntegrationAuth, IntegrationSecretPart, IntegrationStatus, IntegrationTransport } from '../../shared/integrations/types'
-import type { IntegrationListItem, MachineIntegration } from '../../shared/ipc/integrations'
+import type { IntegrationListItem, MachineIntegration, SignInWay } from '../../shared/ipc/integrations'
 import { invoke } from '../ipc'
 import { Button } from '../theme/Button'
 import { Dialog } from '../theme/kit/Dialog'
@@ -47,7 +54,7 @@ interface EnvRow {
 type Step = { kind: 'catalogue' } | { kind: 'form'; entry: CatalogueEntry } | { kind: 'result'; label: string; status: IntegrationStatus | null; problem: string | null; tools: string | null }
 
 export function AddIntegrationDialog({ project, items, machineItems, service, onClose, onDone, call = invoke }: AddIntegrationDialogProps) {
-  const preset = service === undefined ? undefined : catalogueEntry(service)
+  const preset = service === undefined ? undefined : serviceEntry(service)
   const [step, setStep] = useState<Step>(preset === undefined ? { kind: 'catalogue' } : { kind: 'form', entry: preset })
   const titleId = useId()
   const reuse = items.filter((item) => item.project?.enabled !== true)
@@ -165,8 +172,14 @@ interface ServiceFormProps {
   call: typeof invoke
 }
 
+/** What a failed sign-in of a row that does not say how it signs in adds: the ways left. */
+const OTHER_WAYS = 'The server may let in only the clients it knows: Remove this Integration and add it again with a token, or as a Custom server.'
+
 function ServiceForm({ entry, project, labels, onClose, onAdded, call }: ServiceFormProps) {
-  const ways = offered(entry)
+  const fromServer = entry.authFrom === 'server'
+  // The way the server told (integrations.signInWay); null while main asks it.
+  const [told, setTold] = useState<SignInWay | null>(null)
+  const ways: IntegrationAuth[] = fromServer ? (told === null ? [] : told.auth === 'oauth' ? ['oauth', 'bearer'] : ['bearer']) : offered(entry)
   const custom = entry.server.kind === 'custom'
   const [label, setLabel] = useState(entry.defaultLabel)
   const [auth, setAuth] = useState<IntegrationAuth | 'gh'>(firstWay(ways))
@@ -194,6 +207,21 @@ function ServiceForm({ entry, project, labels, onClose, onAdded, call }: Service
       active = false
     }
   }, [call, entry.key, project.id])
+
+  // A row that does not say how it signs in: its server is asked once, without a token. A failure to ask leaves the token.
+  useEffect(() => {
+    if (!fromServer) return
+    let active = true
+    void call('integrations.signInWay', { service: entry.key }).then((result) => {
+      if (!active) return
+      const way: SignInWay = result.ok ? result.value : { auth: 'bearer', note: result.error }
+      setTold(way)
+      setAuth(way.auth)
+    })
+    return () => {
+      active = false
+    }
+  }, [call, entry.key, fromServer])
 
   const taken = labels.find((other) => sameLabel(other, label))
   const stdio = custom && kind === 'stdio'
@@ -262,7 +290,7 @@ function ServiceForm({ entry, project, labels, onClose, onAdded, call }: Service
       // The service's sign-in window; a sign-in that did not finish leaves the Integration added, needing one.
       const signed = await call('integrations.signIn', { projectId: project.id, id: integrationId })
       if (signed.ok) status = { state: 'signed-in' }
-      else failed = signed.error
+      else failed = fromServer ? `${signed.error} ${OTHER_WAYS}` : signed.error
     } else if (secrets.length > 0) {
       const kept = await keepSecrets(integrationId, secrets)
       if ('problem' in kept) failed = kept.problem
@@ -364,6 +392,11 @@ function ServiceForm({ entry, project, labels, onClose, onAdded, call }: Service
       ) : (
         <div className="w-int-field" role="radiogroup" aria-label="Sign-in">
           <span className="w-int-field__label">Sign-in</span>
+          {fromServer && told === null ? (
+            <span className="w-int__note" data-testid="add-integration-asking">
+              Asking the server how it signs in…
+            </span>
+          ) : null}
           {ways.map((way) => (
             <label key={way} className="w-int__check">
               <input type="radio" name={`${id}-auth`} checked={auth === way} onChange={() => setAuth(way)} /> {wayName(entry, way)}
@@ -379,6 +412,11 @@ function ServiceForm({ entry, project, labels, onClose, onAdded, call }: Service
               {gh.warning}
             </span>
           ) : null}
+          {told?.note == null ? null : (
+            <span className="w-int__warn" data-testid="add-integration-way-note">
+              {told.note}
+            </span>
+          )}
         </div>
       )}
       {authNow === 'header' && !stdio
@@ -410,6 +448,14 @@ function ServiceForm({ entry, project, labels, onClose, onAdded, call }: Service
                   </Button>
                 </>
               )}
+              {entry.pluginUrl === null ? null : (
+                <>
+                  {' '}
+                  <Button variant="link" onClick={() => void invoke('shell.openExternal', { url: entry.pluginUrl ?? '' })}>
+                    Plugin page
+                  </Button>
+                </>
+              )}
             </>,
           )
         : null}
@@ -428,7 +474,7 @@ function ServiceForm({ entry, project, labels, onClose, onAdded, call }: Service
       )}
       <div className="w-int-dialog__foot">
         <Button onClick={onClose}>Cancel</Button>
-        <Button variant="primary" disabled={busy} onClick={() => void submit()} data-testid="add-integration-save">
+        <Button variant="primary" disabled={busy || (fromServer && told === null)} onClick={() => void submit()} data-testid="add-integration-save">
           {authNow === 'oauth' ? (busy ? 'Signing in…' : wayName(entry, 'oauth')) : busy ? 'Checking…' : 'Add'}
         </Button>
       </div>

@@ -14,12 +14,15 @@ import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { HandlerModule } from '../../src/main/ipc/index'
 import { integrationsHandlers } from '../../src/main/ipc/integrations'
-import { IntegrationOAuth, partitionOf, windowOpener, type OpenWindow, type WindowElectron } from '../../src/main/integrations/auth/oauth'
+import { IntegrationOAuth, partitionOf, signInWayOf, windowOpener, type OpenWindow, type WindowElectron } from '../../src/main/integrations/auth/oauth'
+import { MissingSecretError } from '../../src/main/integrations/auth/tokens'
 import { IntegrationProxy, signInNeeded } from '../../src/main/integrations/proxy'
 import { INTEGRATION_SECRETS_FILE, IntegrationStore } from '../../src/main/integrations/store'
 import { createLinkIpc, LinkPeer, readOnlyRefusal } from '../../src/main/link/ipc-adapter'
 import { settingsPath } from '../../src/main/projects/settings'
 import { claudeMcpServer } from '../../src/main/vendors/claude/mcp'
+import { CLAUDE_PLUGINS_CATALOGUE } from '../../src/shared/integrations/plugin-catalogue'
+import type { Integration } from '../../src/shared/integrations/types'
 import { defaultProjectSettings } from '../../src/shared/projects/action-templates'
 import { startOAuthStub, type OAuthStub } from '../fixtures/integrations/oauth-stub'
 
@@ -645,5 +648,65 @@ describe('the channels of an OAuth Integration', () => {
     await channel('integrations.signIn', { projectId: 'p1', id })
     expect(proxy.status(id)).toBeNull()
     expect(textOf(await whoami(client))).toMatch(/^dataset client-1$/u)
+  })
+})
+
+// worfy-connector-catalogue ticket 02 (Seam 2): a row from Claude plugins does not say how it signs in. worfy asks its
+// server without a token: a 401 with the resource's metadata, whose authorization server registers clients itself, is a
+// sign-in with OAuth on the path above; a server without a registration lets in only the clients it knows, and that
+// shows before Add. The case of a server without OAuth is in integrations-token-auth.test.ts.
+describe('a row that does not say how it signs in', () => {
+  it('a 401 with the resource`s metadata and a registration of clients is OAuth; asking registers nothing and keeps nothing', async () => {
+    expect(await signInWayOf(stub.url)).toEqual({ auth: 'oauth', note: null })
+    // The registration and the sign-in are the sign-in's own steps, after Add.
+    expect(stub.registrations).toEqual([])
+    expect(stub.authorizations).toEqual([])
+    expect(stub.tokenRequests).toEqual([])
+  })
+
+  it('a server whose OAuth lets in only the clients it knows: a token, with the reason shown before Add', async () => {
+    const closed = await startOAuthStub({ registration: false })
+    try {
+      const way = await signInWayOf(closed.url)
+      expect(way.auth).toBe('bearer')
+      expect(way.note).toMatch(/only the clients it knows/u)
+      expect(way.note).toMatch(/Custom server/u)
+      expect(closed.registrations).toEqual([])
+    } finally {
+      await closed.close()
+    }
+  })
+
+  it('Add: the channel asks the row`s own address, and the Integration it adds is one the OAuth sign-in takes', async () => {
+    const row = CLAUDE_PLUGINS_CATALOGUE[0]
+    if (row?.server.kind !== 'http') throw new Error('the catalogue has no row from Claude plugins')
+    const projects = [{ id: 'p1', name: 'One' }]
+    const dataDir = (projectId: string): string => join(data, 'projects', projectId)
+    mkdirSync(dataDir('p1'), { recursive: true })
+    writeFileSync(settingsPath(dataDir('p1')), `${JSON.stringify(defaultProjectSettings('plugin'))}\n`)
+    // The row's address is a real service: the test answers for it with the stub, so nothing leaves this computer.
+    const addresses: string[] = []
+    const module = integrationsHandlers({
+      store: () => store,
+      projects: { list: () => projects, dataDir },
+      oauth: () => oauth,
+      closeConnections: async () => undefined,
+      signInWay: (url) => {
+        addresses.push(url)
+        return signInWayOf(stub.url)
+      },
+    })
+    const call = async (channel: string, input: unknown): Promise<unknown> => {
+      const handler = module.find((entry) => entry.channel.name === channel)
+      if (handler === undefined) throw new Error(`no handler for ${channel}`)
+      return handler.handle(handler.channel.input.parse(input), { event: {} as never })
+    }
+
+    expect(await call('integrations.signInWay', { service: row.key })).toEqual({ auth: 'oauth', note: null })
+    expect(addresses).toEqual([row.server.url])
+    const added = (await call('integrations.add', { projectId: 'p1', service: row.key, label: row.defaultLabel, auth: 'oauth' })) as { integration: Integration }
+    expect(added.integration).toMatchObject({ service: row.key, label: row.defaultLabel, auth: 'oauth', transport: { kind: 'http', url: row.server.url } })
+    // The OAuth of every Integration takes it: with no tokens yet its transport asks for the sign-in, it is not refused.
+    expect(() => oauth.transport(added.integration)).toThrow(MissingSecretError)
   })
 })

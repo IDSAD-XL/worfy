@@ -5,7 +5,7 @@
 // script and a reviewed PR. The repository is Apache-2.0: build/claude-plugins-official carries its licence into the
 // app. Names and descriptions are the plugin authors' text, unchanged, with a link to the plugin.
 import { z } from 'zod'
-import type { CatalogueEntry } from './catalogue'
+import { catalogueEntry, type CatalogueEntry } from './catalogue'
 import data from './claude-plugins.json'
 
 const sha = z.string().regex(/^[0-9a-f]{40}$/u)
@@ -45,3 +45,11 @@ export const CLAUDE_PLUGINS_CATALOGUE: readonly CatalogueEntry[] = CLAUDE_PLUGIN
   authFrom: 'server',
   pluginUrl: row.pluginUrl,
 }))
+
+/**
+ * The row of `key` in worfy's checked list or among the rows from Claude plugins; undefined for a key neither has. What
+ * Add integration and an Integration's `service` are looked up by (worfy-connector-catalogue ticket 02).
+ */
+export function serviceEntry(key: string): CatalogueEntry | undefined {
+  return catalogueEntry(key) ?? CLAUDE_PLUGINS_CATALOGUE.find((entry) => entry.key === key)
+}

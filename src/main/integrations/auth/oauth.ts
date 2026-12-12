@@ -24,6 +24,8 @@
 //   never sent twice.
 // - Sign out: the tokens revoked at the revocation endpoint when the service has one (RFC 7009), every `<id>:*` key
 //   removed, the partition's cookies and storage cleared.
+// - the way to sign in of a catalogue row that does not say (signInWayOf; worfy-connector-catalogue ticket 02): asked of
+//   the server before Add, by the same discovery the sign-in runs, so OAuth is offered only where it can work.
 // The proxy's transport never opens a window: a sign-in it would need ends as UnauthorizedError, which the proxy
 // answers «Sign-in needed: <label>…» (an unattended Session never opens one either, ADR-0111 item 7). No token goes
 // into a message, a log line, integrations.json or a channel's answer.
@@ -34,9 +36,12 @@ import type { OAuthClientProvider } from '@modelcontextprotocol/sdk/client/auth.
 import type { OAuthClientInformationMixed, OAuthClientMetadata, OAuthTokens } from '@modelcontextprotocol/sdk/shared/auth.js'
 import { catalogueEntry } from '../../../shared/integrations/catalogue'
 import type { Integration, IntegrationSecretPart, IntegrationSignIn } from '../../../shared/integrations/types'
+import type { SignInWay } from '../../../shared/ipc/integrations'
 import type { OAuthTransport } from '../proxy'
 import { integrationStore } from '../store'
-import { MissingSecretError, scrubServiceText, type TokenStore } from './tokens'
+import { MissingSecretError, PROTOCOL_VERSION, scrubServiceText, type TokenStore } from './tokens'
+
+export type { SignInWay }
 
 /** How long a sign-in waits for the person: the window or the system browser. */
 export const SIGN_IN_TIMEOUT_MS = 10 * 60 * 1000
@@ -404,6 +409,61 @@ interface LockState {
    * failed for no reason of the token's (a failure of the service, no answer).
    */
   last: { from: string; answer: Promise<Captured>; pending: boolean } | null
+}
+
+// ── the way to sign in of a row that does not say ────────────────────────────
+
+/** How long each request of signInWayOf waits for the server. */
+const SIGN_IN_WAY_TIMEOUT_MS = 15_000
+
+/** Why a server that does OAuth gets a token: it lets in only the clients it knows (worfy-connector-catalogue ticket 02). */
+export const KNOWN_CLIENTS_ONLY =
+  'The OAuth of this server lets in only the clients it knows, and worfy cannot register with it. Use a token, or add the server as a Custom server with a header of its own.'
+
+/**
+ * How the server at `serverUrl` signs in, for a catalogue row that does not say (`authFrom: 'server'`; worfy-connector-
+ * catalogue ticket 02): an MCP `initialize` without a token. A 401, and the discovery the sign-in itself runs
+ * (discoverOAuthServerInfo: the resource's metadata the WWW-Authenticate header names or its well-known address gives,
+ * then its authorization server's) finds an authorization server that registers clients — OAuth, the sign-in of
+ * IntegrationOAuth.signIn. One without a registration endpoint lets in only the clients it knows: a token, saying so
+ * (KNOWN_CLIENTS_ONLY), as Figma's row says it may refuse worfy. Any other answer — a token. Registers no client and
+ * keeps nothing; a server that does not answer throws, naming the address.
+ */
+export async function signInWayOf(serverUrl: string, options: { fetch?: typeof globalThis.fetch } = {}): Promise<SignInWay> {
+  const base = options.fetch ?? globalThis.fetch
+  const fetchFn: typeof globalThis.fetch = (input, init) => base(input, { ...init, signal: AbortSignal.timeout(SIGN_IN_WAY_TIMEOUT_MS) })
+  const token: SignInWay = { auth: 'bearer', note: null }
+  let answer: Response
+  try {
+    answer = await fetchFn(serverUrl, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream' },
+      body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: PROTOCOL_VERSION, capabilities: {}, clientInfo: { name: 'worfy', version: '1' } } }),
+      redirect: 'manual',
+    })
+  } catch (error) {
+    const reason = error instanceof Error ? (error.cause instanceof Error && 'code' in error.cause ? String(error.cause.code) : error.name === 'TimeoutError' ? 'no answer in time' : error.message) : String(error)
+    throw new Error(`${serverUrl}: the server did not answer: ${scrubServiceText(reason, [])}`, { cause: error })
+  }
+  await answer.body?.cancel()
+  // A server that let the request in opened a session for it: ended, as the token check ends its own.
+  const session = answer.headers.get('mcp-session-id')
+  if (session !== null) {
+    await fetchFn(serverUrl, { method: 'DELETE', headers: { 'mcp-session-id': session }, redirect: 'manual' })
+      .then((ended) => ended.body?.cancel())
+      .catch(() => undefined)
+  }
+  if (answer.status !== 401) return token
+  const { discoverOAuthServerInfo, extractResourceMetadataUrl } = await authSdk()
+  let metadata: { registration_endpoint?: string } | undefined
+  try {
+    metadata = (await discoverOAuthServerInfo(serverUrl, { resourceMetadataUrl: extractResourceMetadataUrl(answer), fetchFn })).authorizationServerMetadata
+  } catch {
+    // Metadata that could not be read is not a sign-in worfy can run.
+    return token
+  }
+  if (metadata === undefined) return token
+  return metadata.registration_endpoint === undefined ? { auth: 'bearer', note: KNOWN_CLIENTS_ONLY } : { auth: 'oauth', note: null }
 }
 
 // ── the sign-in ───────────────────────────────────────────────────────────────
