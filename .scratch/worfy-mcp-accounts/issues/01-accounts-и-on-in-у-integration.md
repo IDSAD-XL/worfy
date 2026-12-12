@@ -1,7 +1,8 @@
 # 01: «Accounts» и «On in» у Integration — модель, модуль «какие Integration-ы получает Session», Autopilot, экраны
 
 Type: task
-Status: claimed 2026-12-12T13:22Z
+Status: done 2026-12-12T14:18Z
+PR: #2870
 Branch: worfy-mcp-accounts/01
 Blocked by: —
 Source: [spec.md](../spec.md), «Ticket-ы», 1; «Решения владельца», 2; «Решения советника без владельца», 1–3, 7;
@@ -72,11 +73,15 @@ Epic-ами» и «ADR и Amendment-ы»
 
 - [ ] Contract test Seam 1 на таблице случаев: набор серверов fake SDK и fake app-server совпадает с ожиданием.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/integrations-session-set.test.ts` exit 0 · mac - · ee5eb76cdffb0f4b9b0c2b9b01a909d9781d44da
+  - evidence: review pass · PR #2870 · - - · 64b52e9bd7bb2a4d1e79006a1dd0806eb4a8166a
 - [ ] «On in: all» не ставит галочку Autopilot; «Accounts» сильнее «On in».
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/integrations-session-set.test.ts test/unit/integrations-section.test.tsx` exit 0 · mac - · ee5eb76cdffb0f4b9b0c2b9b01a909d9781d44da
+  - evidence: review pass · PR #2870 · - - · 64b52e9bd7bb2a4d1e79006a1dd0806eb4a8166a
 - [ ] Unit test экранов: «Accounts», «On in», «Off here», причина выключения.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/integrations-section.test.tsx test/unit/settings-integrations.test.tsx` exit 0 · mac - · ee5eb76cdffb0f4b9b0c2b9b01a909d9781d44da
+  - evidence: review pass · PR #2870 · - - · 64b52e9bd7bb2a4d1e79006a1dd0806eb4a8166a
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0; `ci-ok` зелёный на head PR.
+  - evidence: ci-check pass · https://github.com/IDSAD-XL/worfy/actions/runs/48982139589/job/150661800445 · ci - · 64b52e9bd7bb2a4d1e79006a1dd0806eb4a8166a
 
 ## Итог
 

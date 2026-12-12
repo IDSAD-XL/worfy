@@ -177,3 +177,61 @@ export function notAllowedText(blocked: readonly BlockedAccount[]): string | nul
 3. Откуда экран Linked machine знает метки аккаунтов, если `vendors.accounts` ей закрыт?
    - Ответ: `integrations.list` (`project` `read`) отдаёт `accounts` — id, Vendor и метку, без email.
    - Строки: `src/main/ipc/integrations.ts:253`
+
+## 9. Что нашёл review и что осталось
+
+> VERIFIED
+>
+> Round 2 delta 4d3ba1d5f..64b52e9bd checked by the Orchestrator.
+> - test/unit/link-access.test.ts:507-512 — integrations.setAccounts and integrations.setOnIn are in the write list; the two failing tests (:598, :607) pass.
+> - src/renderer/integrations/IntegrationsSection.tsx:233-250 — after setOnIn/setAccounts the Project tab reads integrations.list again; a counter drops an older answer; a failed read keeps main's answer.
+> - src/renderer/settings/IntegrationsSection.tsx:85-89 — Settings reloads the Machine list, so «Used in» follows «On in».
+> - New unit tests (red first, each with its mutant red per the implementer; I re-ran them green).
+> Commands: node scripts/vitest-electron.mjs test/unit/link-access.test.ts test/unit/integrations-section.test.tsx test/unit/settings-integrations.test.tsx test/contract/integrations-session-set.test.ts test/contract/integrations-store.test.ts exit 0 (115).
+>
+> Review depth: medium — ticket worfy-mcp-accounts 01, narrow round on the rework delta
+> Review tokens: not measured
+
+Code: `test/unit/link-access.test.ts:507-512` · key lines: 507
+
+```ts
+    'integrations.setAutopilot',
+    'integrations.setEnabled',
+    'integrations.setTools',
+    // «On in» and «Accounts» of an Integration (worfy-mcp-accounts ticket 01): no secret, a Linked machine with full access changes them.
+    'integrations.setAccounts',
+    'integrations.setOnIn',
+```
+
+Code: `src/renderer/integrations/IntegrationsSection.tsx:233-250` · key lines: 233
+
+```tsx
+  /**
+   * A change of «On in» or «Accounts» (worfy-mcp-accounts ticket 01), shown when main took it. The Project's entry and the
+   * accounts it is not allowed for follow from both, so the list is read again; a failed read keeps main's answer alone.
+   */
+  const changeIntegration = async (id: string, apply: () => Promise<IpcResult<{ integration: Integration }>>): Promise<void> => {
+    const result = await apply()
+    if (!result.ok) return setProblem(result.error)
+    setProblem(undefined)
+    setItems((was) => was?.map((item) => (item.integration.id === id ? { ...item, integration: result.value.integration } : item)))
+    // Two changes in a row: only the read of the last one is shown, whichever answer comes first.
+    const read = ++rereads.current
+    const list = await call('integrations.list', { projectId: project.id })
+    if (!list.ok || read !== rereads.current) return
+    setItems(list.value.items)
+    setAccounts(list.value.accounts ?? [])
+    const now = list.value.items.find((item) => item.integration.id === id)
+    if (now?.project?.enabled === true && tools[id] === undefined && statuses[id]?.state !== 'needs-sign-in') void test(id)
+  }
+```
+
+Code: `src/renderer/settings/IntegrationsSection.tsx:85-89` · key lines: 85
+
+```tsx
+  const changed = (result: IpcResult<{ integration: Integration }>): void => {
+    if (!result.ok) return setProblem(result.error)
+    setProblem(undefined)
+    setItems((was) => was?.map((item) => (item.integration.id === result.value.integration.id ? { ...item, integration: result.value.integration } : item)))
+    load()
+```
