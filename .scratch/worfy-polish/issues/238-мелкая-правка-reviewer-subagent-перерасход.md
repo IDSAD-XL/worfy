@@ -41,8 +41,9 @@ Source: worfy-harness-eval 13, замер расхода 2026-12-12 (`evals-hist
 - [ ] Правка правила или текста; test на изменённое правило, если оно проверяется кодом (hook, skill-линтер).
   - evidence: test-run pass · `bash harness/hooks/tests/rules-hooks.test.sh` exit 0 · mac - · f29552d2db1a7c729ba16d7e7ac60d0566b177fd
   - evidence: review pass · PR #2889 · - - · aa48a34d2e829ba504f6e9ac8ff1e10f64d12b38
-- [ ] Повтор `cost-e1` … `cost-e4` (Orchestrator): reviewer не запускается, ответы верны; числа в «Итог».
+- [x] Повтор `cost-e1` … `cost-e4` (Orchestrator): reviewer не запускается, ответы верны; числа в «Итог».
   - evidence: review pass · PR #2889 · - - · aa48a34d2e829ba504f6e9ac8ff1e10f64d12b38
+  - evidence: test-run pass · `pnpm eval:pilot -- --task cost-e1-clear-cookie-max-age --task cost-e2-cookie-max-age-null --task cost-e3-forwarded-host-list --task cost-e4-send-205 --branch worfy --branch bare-bypass --runs 3` EVAL_EXIT=0, «runs: 24 counted»; 0 subagents in all 24 runs, solved 24/24; `node scripts/eval-pilot/overspend.mjs` exit 0: no overspend on cost-e1…e4; results folder 2026-12-12T23-19-45-824Z (raw, outside the repo) · mac - · 47411d7e96900b0b03b0847f38309617d5b0c5d7
 - [ ] `pnpm lint`, `pnpm typecheck` — exit 0; `ci-ok` зелёный на head PR.
   - evidence: test-run pass · `pnpm lint && pnpm typecheck` exit 0 · mac - · f29552d2db1a7c729ba16d7e7ac60d0566b177fd
   - evidence: ci-check pass · https://github.com/IDSAD-XL/worfy/actions/runs/49029922339/job/150816072357 · ci - · aa48a34d2e829ba504f6e9ac8ff1e10f64d12b38
@@ -103,3 +104,17 @@ exit 0. Пять mutant-ов в своём worktree, каждый красный
 замера `scripts/eval-pilot` с `--family cost --task cost-e1-clear-cookie-max-age … cost-e4-send-205`
 (пункт 3, Orchestrator). Ожидание: 0 run-ов с `worfy:reviewer` в ветке `worfy`, ответы верны.
 
+**2026-12-13: повтор замера выполнен** (Orchestrator, на подписке, origin/main 47411d7e9 — с правилом этого Ticket-а).
+24 run-а: `cost-e1` … `cost-e4`, ветки `worfy` и `bare-bypass`, по 3 run-а. EVAL_EXIT=0, «runs: 24 counted».
+Ни в одном run-е нет subagent-а (`worfy:reviewer` не запускался ни разу; до правки — 4 run-а из 12 в ветке `worfy`),
+верно решены 24 из 24. Отчёт `overspend.mjs`: перерасхода нет ни на одной из четырёх правок.
+
+| Запрос | медиана `worfy`, USD | медиана `bare-bypass`, USD | отношение (было 2026-12-12) |
+| --- | --- | --- | --- |
+| cost-e1-clear-cookie-max-age | 0.162 | 0.120 | 1.35 (1.83) |
+| cost-e2-cookie-max-age-null | 0.175 | 0.167 | 1.05 |
+| cost-e3-forwarded-host-list | 0.156 | 0.168 | 0.93 |
+| cost-e4-send-205 | 0.151 | 0.118 | 1.28 (2.39) |
+
+Сырые записи run-ов — вне репозитория. Остаток разницы цены — больше token-ов на ход у `worfy` (правила и hook-и в
+контексте: 206–237 тыс. против 124–177 тыс.), это не subagent и не предмет этого Ticket-а.
