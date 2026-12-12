@@ -1,7 +1,8 @@
 # 05: Строка из plugin-ов показывает адрес сервера (атрибуция, spec п. 4)
 
 Type: bug
-Status: claimed 2026-12-12T18:18Z
+Status: done 2026-12-12T18:37Z
+PR: #2882
 Branch: worfy-connector-catalogue/05
 Blocked by: None — can start immediately
 Source: Orchestrator 2026-12-12, review PR #2880 (ticket 04, verdict 2880-r1): spec «Решение», п. 4 («Атрибуция»)
@@ -39,9 +40,12 @@ Source: Orchestrator 2026-12-12, review PR #2880 (ticket 04, verdict 2880-r1): s
 - [ ] Unit test: строка и форма из plugin-ов показывают адрес; строка проверенного каталога — как раньше. Красный до
       правки.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/add-integration-dialog.test.tsx test/unit/integrations-section.test.tsx test/unit/settings-integrations.test.tsx test/unit/integrations-catalogue.test.ts test/unit/project-settings-shell.test.tsx` exit 0 · mac - · 774c8457681d6af18bd84bbf8e33c1a3563a5716
+  - evidence: review pass · PR #2882 · - - · aa73ddfd6c15450982fb6f6e3aa4f66c691bc2bd
 - [ ] Страница функции говорит, где виден адрес.
   - evidence: commit pass · worfy-connector-catalogue/05: a row from Claude plugins shows its server's address · - - · 774c8457681d6af18bd84bbf8e33c1a3563a5716
+  - evidence: review pass · PR #2882 · - - · aa73ddfd6c15450982fb6f6e3aa4f66c691bc2bd
 - [ ] `pnpm lint`, `pnpm typecheck` — exit 0; `ci-ok` зелёный на head PR.
+  - evidence: ci-check pass · https://github.com/IDSAD-XL/worfy/actions/runs/49009735196/job/150749520354 · ci - · aa73ddfd6c15450982fb6f6e3aa4f66c691bc2bd
 
 ## Итог
 
