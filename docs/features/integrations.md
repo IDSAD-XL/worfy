@@ -5,9 +5,10 @@ Figma or a custom MCP server — with a label such as «Jira — client A». wor
 sign-in on this Machine; a Project turns it on, and the Sessions of that Project get its tools as a server of worfy's,
 without ever seeing the token. One service may have several Integrations, one per account, so two Jira sites of two
 clients work side by side. This page covers the section Integrations of Project settings, Add integration with its
-search and its rows from Claude plugins, the two ways to sign in, the Tools filter and its price, Settings → Integrations, Autopilot, Health check and a Linked machine. The
-chip «MCP n/m» that shows an Integration's row in a running Session is on [MCP servers of a Session](mcp-servers.md);
-the MCP servers the user added to Claude Code are there too. New to the terms: start with [Concepts](concepts.md).
+search and its rows from Claude plugins, the two ways to sign in, the Tools filter and its price, Settings →
+Integrations, Autopilot, Health check and a Linked machine. The chip «MCP n/m» that shows an Integration's row in a
+running Session is on [MCP servers of a Session](mcp-servers.md); the MCP servers the user added to Claude Code are
+there too. New to the terms: start with [Concepts](concepts.md).
 
 ## Integrations
 
@@ -80,9 +81,9 @@ without a token; asking registers no client and keeps nothing.
 | Nothing: no answer within 15 seconds, or no connection | The error, naming the address, and the token field. |
 
 The token field's hint says that the plugin page tells where to get a token, and «Plugin page» opens the plugin's page
-on GitHub, at the commit the data file was read from; the token window of a later sign-in has the same button. A sign-in through the service's
-page that the server refused adds: «The server may let in only the clients it knows: Remove this Integration and add it
-again with a token, or as a Custom server.»
+on GitHub, at the version the data file pins; the token window of a later sign-in has the same button. A
+sign-in through the service's page that the server refused adds: «The server may let in only the clients it knows:
+Remove this Integration and add it again with a token, or as a Custom server.»
 
 A public server that needs no sign-in still gets the token field today: a row from Claude plugins has no way «No
 sign-in». Such a server can be added as a Custom server with the way «No sign-in».

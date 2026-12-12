@@ -7,10 +7,9 @@
 Machine; Project включает Integration, и Session-ы этого Project-а получают её tool-ы как сервер worfy, ни разу не видя
 token. У одного сервиса может быть несколько Integration-ов, по одной на аккаунт, поэтому два site-а Jira двух клиентов
 работают рядом. Эта страница описывает раздел Integrations в Project settings, Add integration с поиском и строками из
-plugin-ов Claude, два способа входа,
-фильтр Tools и его цену, Settings → Integrations, Autopilot, Health check и Linked machine. Chip «MCP n/m», в котором
-видна строка Integration работающей Session, — на странице [MCP servers of a Session](mcp-servers.md); там же серверы
-MCP, которые пользователь сам добавил в Claude Code. Если термины незнакомы, начните с [Concepts](concepts.md).
+plugin-ов Claude, два способа входа, фильтр Tools и его цену, Settings → Integrations, Autopilot, Health check и Linked
+machine. Chip «MCP n/m», в котором видна строка Integration работающей Session, — на странице
+[MCP servers of a Session](mcp-servers.md); там же серверы MCP, которые пользователь сам добавил в Claude Code. Если термины незнакомы, начните с [Concepts](concepts.md).
 
 ## Integrations
 
@@ -83,7 +82,7 @@ claude.ai, — и он виден в группе «From Claude Code» со св
 | Ничего: нет ответа за 15 секунд или нет соединения | Ошибка с адресом сервера и поле token-а. |
 
 Подсказка поля token-а говорит, что страница plugin-а объясняет, где взять token, а «Plugin page» открывает страницу
-plugin-а на GitHub на том commit-е, с которого прочитан файл данных; та же кнопка есть в окне token-а при следующем
+plugin-а на GitHub в той версии, которую закрепил файл данных; та же кнопка есть в окне token-а при следующем
 входе. Вход через страницу сервиса, который сервер отверг, дописывает: «The server may let in only the clients it knows:
 Remove this Integration and add it again with a token, or as a Custom server.»
 
