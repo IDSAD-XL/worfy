@@ -14,6 +14,8 @@
 //
 // Tests: test/contract/harness-hook-stdin.test.ts; for stop.mjs test/contract/harness-codex-hooks.test.ts.
 
+import fs from "node:fs"
+
 /**
  * How long each hook waits for the first byte of its input, in milliseconds: at most half of its limit
  * in hooks.json, so the other half is left for its own work.
@@ -52,8 +54,13 @@ export function readStdin(firstByteMs) {
             stdin.removeAllListeners("data")
             stdin.removeAllListeners("end")
             stdin.removeAllListeners("error")
-            // An open pipe would keep the process alive after the hook has decided.
-            stdin.destroy()
+            // An open pipe would keep the process alive after the hook has decided: a pipe or socket is
+            // destroyed, which leaves descriptor 0 itself open (libuv never closes 0–2). A file stdin
+            // (/dev/null when stdin is `ignore`, a file open for writing only) is only paused: since Node
+            // 24.23.0 destroying it closes descriptor 0, the next spawnSync gets 0 for one of its pipes, and
+            // libuv aborts the hook (SIGABRT, "Assertion failed: (fd > STDERR_FILENO)", worfy-polish 237).
+            if (stdin instanceof fs.ReadStream) stdin.pause()
+            else stdin.destroy()
             resolve(value)
         }
         const timer = setTimeout(() => done(""), firstByteMs)
