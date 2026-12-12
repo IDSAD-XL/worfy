@@ -35,9 +35,12 @@ Source: worfy-harness-eval 13, замер расхода 2026-12-12 (`evals-hist
 ## Готово, когда
 
 - [ ] Причина в «Итог»: какое правило или текст ведёт к reviewer-у на мелкой правке.
+  - evidence: commit pass · worfy-polish/238: size the review exemption without the tests · - - · f29552d2db1a7c729ba16d7e7ac60d0566b177fd
 - [ ] Правка правила или текста; test на изменённое правило, если оно проверяется кодом (hook, skill-линтер).
+  - evidence: test-run pass · `bash harness/hooks/tests/rules-hooks.test.sh` exit 0 · mac - · f29552d2db1a7c729ba16d7e7ac60d0566b177fd
 - [ ] Повтор `cost-e1` … `cost-e4` (Orchestrator): reviewer не запускается, ответы верны; числа в «Итог».
 - [ ] `pnpm lint`, `pnpm typecheck` — exit 0; `ci-ok` зелёный на head PR.
+  - evidence: test-run pass · `pnpm lint && pnpm typecheck` exit 0 · mac - · f29552d2db1a7c729ba16d7e7ac60d0566b177fd
 
 ## Итог
 
