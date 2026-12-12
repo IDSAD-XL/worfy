@@ -714,15 +714,24 @@ step_flat="$(printf '%s\n' "$phase3" | awk -v a="${run_at:-0}" -v b="${block_at:
     || bad "orchestrator.md Phase 3: no 'only then write the block' between the epic-status run and the status block"
 
 # "Phase 2": the small-change exemption is a decision taken first, and it counts the change without the
-# tests that cover it. Worded as one clause after "Run a reviewer", sessions ran worfy:reviewer on a
-# fix of a few lines plus its test in a second file (a cost measure: about twice the cost of the turn,
-# nothing caught), since a fix with its test is never "one file". The default loop says the step may be
-# skipped, so its unconditional "Review before reporting" does not overrule the exemption.
+# new test cases that exercise it. Worded as one clause after "Run a reviewer", sessions ran
+# worfy:reviewer on a fix of a few lines plus its test in a second file (a cost measure: about twice the
+# cost of the turn, nothing caught), since a fix with its test is never "one file". Only added test cases
+# leave the count: whole test files would keep an existing one in it, and a changed, deleted or skipped
+# assertion is a change of behaviour that needs a reviewer. A review depth a ticket names wins over size.
+# The default loop says the step may be skipped, so its unconditional "Review before reporting" does not
+# overrule the exemption.
 phase2="$(awk '/^## Phase 2/ { on = 1; next } on && /^## / { exit } on' "$RULES/orchestrator.md" 2>/dev/null | tr '\n' ' ' | tr -s ' ')"
 phase2="${phase2# }"
-[[ "$phase2" == 'First size the diff, without the tests: test files that only cover this change are left out of the count, since running them checks them.'* ]] \
-    && ok "orchestrator.md Phase 2: sizing the diff without its tests comes first" \
-    || bad "orchestrator.md Phase 2: does not open with sizing the diff without the tests that cover it"
+[[ "$phase2" == 'First size the diff without the test cases it adds: new test cases (it/test blocks, in a new or an existing test file) that only exercise this change are left out of the count. Every other test edit counts like code: a changed, deleted or skipped assertion or test, a helper, fixture, mock or test config.'* ]] \
+    && ok "orchestrator.md Phase 2: sizing the diff without the test cases it adds comes first; every other test edit counts" \
+    || bad "orchestrator.md Phase 2: does not open with sizing the diff without the new test cases, or does not count every other test edit like code"
+[[ "$phase2" == *'A ticket that names a review depth is reviewed at that depth, whatever its size.'* ]] \
+    && ok "orchestrator.md Phase 2: a review depth a ticket names wins over the size" \
+    || bad "orchestrator.md Phase 2: no rule that a ticket naming a review depth is reviewed at that depth"
+[[ "$phase2" != *'since running them checks them'* ]] \
+    && ok "orchestrator.md Phase 2: no claim that running the tests checks them" \
+    || bad "orchestrator.md Phase 2: still says running the tests checks them"
 [[ "$phase2" == *'**Small change — no reviewer.** What is left is one file and under ~20 lines: report without a `worfy:reviewer` agent.'* ]] \
     && ok "orchestrator.md Phase 2: a small change is reported without a reviewer" \
     || bad "orchestrator.md Phase 2: no rule that a small change (one file and under ~20 lines, tests left out) goes without a reviewer"

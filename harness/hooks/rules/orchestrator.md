@@ -94,11 +94,14 @@ worktree path; without it they read the orchestrator's directory: wrong profile 
 
 ## Phase 2 — review before reporting
 
-First size the diff, without the tests: test files that only cover this change are left out of the
-count, since running them checks them.
+First size the diff without the test cases it adds: new test cases (it/test blocks, in a new or an
+existing test file) that only exercise this change are left out of the count. Every other test edit
+counts like code: a changed, deleted or skipped assertion or test, a helper, fixture, mock or test
+config.
 
 - **Small change — no reviewer.** What is left is one file and under ~20 lines: report without a
-  `worfy:reviewer` agent. A reviewer there doubles the cost of the turn.
+  `worfy:reviewer` agent. A reviewer there doubles the cost of the turn. A ticket that names a
+  review depth is reviewed at that depth, whatever its size.
 - **Anything larger — a reviewer.** Run a `worfy:reviewer` agent over the whole diff, tests
   included, before reporting to the user. Give it one lens — from the profile's `review.lenses`;
   with no profile, one of correctness, module boundaries, leaked secrets, test coverage — and the
