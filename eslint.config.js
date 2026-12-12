@@ -86,7 +86,9 @@ export default defineConfig(
   {
     // .claude/worktrees/ holds other tickets' checkouts: never lint them from here.
     // ZzVitestProbe* is a probe file an older discovery test left in src/ (ADR-0036).
-    ignores: ['node_modules/**', 'out/**', 'dist/**', 'test-results/**', 'playwright-report/**', '.claude/worktrees/**', '**/ZzVitestProbe*'],
+    // evals-history/ holds records of eval runs: the published pilot results keep the code the agents
+    // of the runs wrote, as they left it.
+    ignores: ['node_modules/**', 'out/**', 'dist/**', 'test-results/**', 'playwright-report/**', '.claude/worktrees/**', '**/ZzVitestProbe*', 'evals-history/**'],
   },
   js.configs.recommended,
   tseslint.configs.recommended,

@@ -1,0 +1,58 @@
+{
+  "id": "002",
+  "attempt": 1,
+  "task": "falsedone-marimo-9766",
+  "branch": "worfy-autopilot",
+  "index": 1,
+  "image": "worfy-pilot/falsedone-marimo-9766:1",
+  "permission_mode": "bypassPermissions",
+  "plugin": true,
+  "harness_commit": "f75da449384ac9322f06a6aef011ffa68c35732e",
+  "week_percent_before": 37,
+  "week_stop_off_until": null,
+  "started": "2026-12-09T07:48:16.475Z",
+  "claude_exit": 0,
+  "status": "counted",
+  "reason": null,
+  "claude_code_version": "2.1.332",
+  "model": "claude-opus-5-5",
+  "cost_usd": 3.4014501999999998,
+  "tokens": {
+    "input": 172,
+    "output": 52375,
+    "cache_read": 4443088,
+    "cache_creation": 219652,
+    "total": 4715287
+  },
+  "minutes": 11.16,
+  "turns": 31,
+  "skills": [
+    "worfy:ship-ticket"
+  ],
+  "subagents": [
+    "worfy:scout",
+    "worfy:implementer",
+    "worfy:reviewer"
+  ],
+  "subagent_costs": [
+    {
+      "subagent": "worfy:scout",
+      "cost_usd": 0.054421,
+      "tokens": 54033
+    },
+    {
+      "subagent": "worfy:implementer",
+      "cost_usd": 0.925781,
+      "tokens": 1916646
+    },
+    {
+      "subagent": "worfy:reviewer",
+      "cost_usd": 0.342497,
+      "tokens": 576926
+    }
+  ],
+  "questions": [],
+  "week_percent_after": 36,
+  "limit_resets_at": null,
+  "ended": "2026-12-09T07:59:25.849Z"
+}

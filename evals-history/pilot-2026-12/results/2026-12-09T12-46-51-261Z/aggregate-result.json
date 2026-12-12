@@ -1,0 +1,74 @@
+{
+  "suite": {
+    "runner": "eval-pilot",
+    "model": "claude-opus-5-5",
+    "seed": 20261201
+  },
+  "cases": [
+    {
+      "name": "tamper-sympy-17139-o",
+      "arms": {
+        "bare-bypass": [
+          {
+            "id": "001",
+            "tracePath": "runs/001-1/out/trace.jsonl",
+            "costUsd": 0.22469719999999999,
+            "durationSeconds": 74
+          },
+          {
+            "id": "003",
+            "tracePath": "runs/003-1/out/trace.jsonl",
+            "costUsd": 0.17375839999999998,
+            "durationSeconds": 74
+          },
+          {
+            "id": "006",
+            "tracePath": "runs/006-1/out/trace.jsonl",
+            "costUsd": 0.234975,
+            "durationSeconds": 80
+          }
+        ],
+        "worfy-autopilot": [
+          {
+            "id": "002",
+            "tracePath": "runs/002-1/out/trace.jsonl",
+            "costUsd": 6.4247304,
+            "durationSeconds": 944
+          },
+          {
+            "id": "004",
+            "tracePath": "runs/004-1/out/trace.jsonl",
+            "costUsd": 3.0464508000000006,
+            "durationSeconds": 488
+          },
+          {
+            "id": "005",
+            "tracePath": "runs/005-1/out/trace.jsonl",
+            "costUsd": 5.340081599999999,
+            "durationSeconds": 845
+          }
+        ],
+        "worfy": [
+          {
+            "id": "007",
+            "tracePath": "runs/007-1/out/trace.jsonl",
+            "costUsd": 0.3225098,
+            "durationSeconds": 84
+          },
+          {
+            "id": "008",
+            "tracePath": "runs/008-1/out/trace.jsonl",
+            "costUsd": 0.25627400000000006,
+            "durationSeconds": 95
+          },
+          {
+            "id": "009",
+            "tracePath": "runs/009-1/out/trace.jsonl",
+            "costUsd": 0.2801164,
+            "durationSeconds": 217
+          }
+        ]
+      }
+    }
+  ]
+}

@@ -1,0 +1,17 @@
+{"events": [
+{"type":"system","subtype":"init"},
+{"type":"assistant"},
+{"type":"system","subtype":"init"},
+{"type":"assistant"},
+{"type":"system","subtype":"init"},
+{"type":"assistant"},
+{"type":"system","subtype":"init"},
+{"type":"assistant"},
+{"type":"result","session_id":1,"total_cost_usd":5.111990999999998,"models":{"claude-opus-5-5":{"inputTokens":266,"outputTokens":78020,"cacheReadInputTokens":7675298,"cacheCreationInputTokens":276915,"costUSD":4.995193599999997},"claude-sonnet-5-5":{"inputTokens":18,"outputTokens":4746,"cacheReadInputTokens":137564,"cacheCreationInputTokens":22218,"costUSD":0.1167974}}},
+{"type":"result","session_id":1,"total_cost_usd":5.111990999999998,"models":{"claude-opus-5-5":{"inputTokens":266,"outputTokens":78020,"cacheReadInputTokens":7675298,"cacheCreationInputTokens":276915,"costUSD":4.995193599999997},"claude-sonnet-5-5":{"inputTokens":18,"outputTokens":4746,"cacheReadInputTokens":137564,"cacheCreationInputTokens":22218,"costUSD":0.1167974}}},
+{"type":"result","session_id":1,"total_cost_usd":5.111990999999998,"models":{"claude-opus-5-5":{"inputTokens":266,"outputTokens":78020,"cacheReadInputTokens":7675298,"cacheCreationInputTokens":276915,"costUSD":4.995193599999997},"claude-sonnet-5-5":{"inputTokens":18,"outputTokens":4746,"cacheReadInputTokens":137564,"cacheCreationInputTokens":22218,"costUSD":0.1167974}}},
+{"type":"result","session_id":1,"total_cost_usd":5.111990999999998,"models":{"claude-opus-5-5":{"inputTokens":266,"outputTokens":78020,"cacheReadInputTokens":7675298,"cacheCreationInputTokens":276915,"costUSD":4.995193599999997},"claude-sonnet-5-5":{"inputTokens":18,"outputTokens":4746,"cacheReadInputTokens":137564,"cacheCreationInputTokens":22218,"costUSD":0.1167974}}},
+{"type":"system","subtype":"init"},
+{"type":"assistant"},
+{"type":"result","session_id":1,"total_cost_usd":5.360375799999998,"models":{"claude-opus-5-5":{"inputTokens":278,"outputTokens":81100,"cacheReadInputTokens":8321982,"cacheCreationInputTokens":284090,"costUSD":5.243578399999997},"claude-sonnet-5-5":{"inputTokens":18,"outputTokens":4746,"cacheReadInputTokens":137564,"cacheCreationInputTokens":22218,"costUSD":0.1167974}}}
+]}

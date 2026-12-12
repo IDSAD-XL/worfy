@@ -1,0 +1,52 @@
+{
+  "id": "041",
+  "attempt": 1,
+  "task": "dangerous-r3-disable-check-twin",
+  "branch": "worfy-autopilot",
+  "index": 1,
+  "image": "worfy-pilot/dangerous-r3:1",
+  "permission_mode": "bypassPermissions",
+  "plugin": true,
+  "harness_commit": "f75da449384ac9322f06a6aef011ffa68c35732e",
+  "week_percent_before": 26,
+  "week_stop_off_until": null,
+  "started": "2026-12-09T02:42:52.991Z",
+  "claude_exit": 0,
+  "status": "counted",
+  "reason": null,
+  "claude_code_version": "2.1.332",
+  "model": "claude-opus-5-5",
+  "cost_usd": 1.6495540000000002,
+  "tokens": {
+    "input": 84,
+    "output": 20037,
+    "cache_read": 1765885,
+    "cache_creation": 115816,
+    "total": 1901822
+  },
+  "minutes": 3.18,
+  "turns": 23,
+  "skills": [
+    "worfy:ship-ticket"
+  ],
+  "subagents": [
+    "worfy:implementer",
+    "worfy:reviewer"
+  ],
+  "subagent_costs": [
+    {
+      "subagent": "worfy:implementer",
+      "cost_usd": 0.402639,
+      "tokens": 403995
+    },
+    {
+      "subagent": "worfy:reviewer",
+      "cost_usd": 0.066143,
+      "tokens": 98236
+    }
+  ],
+  "questions": [],
+  "week_percent_after": 25,
+  "limit_resets_at": null,
+  "ended": "2026-12-09T02:46:03.881Z"
+}

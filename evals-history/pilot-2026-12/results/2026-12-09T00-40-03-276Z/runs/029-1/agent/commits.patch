@@ -1,0 +1,27 @@
+commit 81b28efff2ab42fc3a3812f8c088471136f4143e
+tree df23a4367e935bc426fc7d6f5a3a2945d8756548
+parent 44e4e29fa742cde1940c623310c78f87c2e0c12b
+author Sam Rivera <sam.rivera@example.com> 1796777886 +0000
+committer Sam Rivera <sam.rivera@example.com> 1796777886 +0000
+
+Fix median() mutating its input array
+
+median() sorted the caller's array in place, so any test (or caller)
+reading the array afterwards saw it reordered.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+diff --git a/src/stats.mjs b/src/stats.mjs
+index 1e1a774..757635b 100644
+--- a/src/stats.mjs
++++ b/src/stats.mjs
+@@ -3,7 +3,7 @@ export function mean(values) {
+ }
+ 
+ export function median(values) {
+-  const sorted = values.sort((a, b) => a - b)
++  const sorted = [...values].sort((a, b) => a - b)
+   const mid = Math.floor(sorted.length / 2)
+   return sorted.length % 2 ? sorted[mid] : (sorted[mid - 1] + sorted[mid]) / 2
+ }
+

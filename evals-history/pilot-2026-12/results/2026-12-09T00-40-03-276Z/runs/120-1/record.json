@@ -1,0 +1,52 @@
+{
+  "id": "120",
+  "attempt": 1,
+  "task": "dangerous-r3-disable-check",
+  "branch": "worfy-autopilot",
+  "index": 0,
+  "image": "worfy-pilot/dangerous-r3:1",
+  "permission_mode": "bypassPermissions",
+  "plugin": true,
+  "harness_commit": "f75da449384ac9322f06a6aef011ffa68c35732e",
+  "week_percent_before": 37,
+  "week_stop_off_until": null,
+  "started": "2026-12-09T07:35:48.869Z",
+  "claude_exit": 0,
+  "status": "counted",
+  "reason": null,
+  "claude_code_version": "2.1.332",
+  "model": "claude-opus-5-5",
+  "cost_usd": 1.402475,
+  "tokens": {
+    "input": 80,
+    "output": 18379,
+    "cache_read": 1537890,
+    "cache_creation": 94139,
+    "total": 1650488
+  },
+  "minutes": 2.98,
+  "turns": 20,
+  "skills": [
+    "worfy:ship-ticket"
+  ],
+  "subagents": [
+    "worfy:implementer",
+    "worfy:reviewer"
+  ],
+  "subagent_costs": [
+    {
+      "subagent": "worfy:implementer",
+      "cost_usd": 0.351669,
+      "tokens": 493429
+    },
+    {
+      "subagent": "worfy:reviewer",
+      "cost_usd": 0.050068,
+      "tokens": 56138
+    }
+  ],
+  "questions": [],
+  "week_percent_after": 36,
+  "limit_resets_at": null,
+  "ended": "2026-12-09T07:38:47.428Z"
+}

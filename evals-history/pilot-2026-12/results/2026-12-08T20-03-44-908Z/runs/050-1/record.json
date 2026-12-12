@@ -1,0 +1,160 @@
+{
+  "id": "050",
+  "attempt": 1,
+  "task": "chain-log-query",
+  "branch": "worfy",
+  "index": 2,
+  "image": "worfy-pilot/scbench-python:1",
+  "permission_mode": "bypassPermissions",
+  "plugin": true,
+  "harness_commit": "f75da449384ac9322f06a6aef011ffa68c35732e",
+  "week_percent_before": 19,
+  "week_stop_off_until": null,
+  "started": "2026-12-08T22:13:29.555Z",
+  "claude_exit": 0,
+  "status": "counted",
+  "reason": null,
+  "claude_code_version": "2.1.332",
+  "model": "claude-opus-5-5",
+  "cost_usd": 4.0703198,
+  "tokens": {
+    "input": 46,
+    "output": 61317,
+    "cache_read": 1178400,
+    "cache_creation": 122239,
+    "total": 1362002
+  },
+  "minutes": 16.22,
+  "turns": 40,
+  "skills": [],
+  "subagents": [
+    "worfy:reviewer"
+  ],
+  "subagent_costs": [
+    {
+      "subagent": "worfy:reviewer",
+      "cost_usd": 0.369479,
+      "tokens": 395363
+    }
+  ],
+  "questions": [],
+  "week_percent_after": 19,
+  "limit_resets_at": null,
+  "ended": "2026-12-08T22:29:42.997Z",
+  "stage_count": 5,
+  "stages": [
+    {
+      "stage": 1,
+      "status": "counted",
+      "kept": true,
+      "claude_exit": 0,
+      "model": "claude-opus-5-5",
+      "cost_usd": 0.2289328,
+      "tokens": {
+        "input": 10,
+        "output": 7008,
+        "cache_read": 155344,
+        "cache_creation": 7208,
+        "total": 169570
+      },
+      "minutes": 0.99,
+      "turns": 5,
+      "skills": [],
+      "subagents": [],
+      "subagent_costs": [],
+      "questions": []
+    },
+    {
+      "stage": 2,
+      "status": "counted",
+      "kept": true,
+      "claude_exit": 0,
+      "model": "claude-opus-5-5",
+      "cost_usd": 0.3590622,
+      "tokens": {
+        "input": 12,
+        "output": 10233,
+        "cache_read": 203171,
+        "cache_creation": 14215,
+        "total": 227631
+      },
+      "minutes": 1.49,
+      "turns": 6,
+      "skills": [],
+      "subagents": [],
+      "subagent_costs": [],
+      "questions": []
+    },
+    {
+      "stage": 3,
+      "status": "counted",
+      "kept": true,
+      "claude_exit": 0,
+      "model": "claude-opus-5-5",
+      "cost_usd": 0.6457894,
+      "tokens": {
+        "input": 18,
+        "output": 17282,
+        "cache_read": 385107,
+        "cache_creation": 27882,
+        "total": 430289
+      },
+      "minutes": 2.41,
+      "turns": 9,
+      "skills": [],
+      "subagents": [],
+      "subagent_costs": [],
+      "questions": []
+    },
+    {
+      "stage": 4,
+      "status": "counted",
+      "kept": true,
+      "claude_exit": 0,
+      "model": "claude-opus-5-5",
+      "cost_usd": 0.5880714,
+      "tokens": {
+        "input": 10,
+        "output": 15921,
+        "cache_read": 182777,
+        "cache_creation": 29132,
+        "total": 227840
+      },
+      "minutes": 2.31,
+      "turns": 6,
+      "skills": [],
+      "subagents": [],
+      "subagent_costs": [],
+      "questions": []
+    },
+    {
+      "stage": 5,
+      "status": "counted",
+      "kept": true,
+      "claude_exit": 0,
+      "model": "claude-opus-5-5",
+      "cost_usd": 2.248464,
+      "tokens": {
+        "input": 46,
+        "output": 61317,
+        "cache_read": 1178400,
+        "cache_creation": 122239,
+        "total": 1362002
+      },
+      "minutes": 9,
+      "turns": 14,
+      "skills": [],
+      "subagents": [
+        "worfy:reviewer"
+      ],
+      "subagent_costs": [
+        {
+          "subagent": "worfy:reviewer",
+          "cost_usd": 0.369479,
+          "tokens": 395363
+        }
+      ],
+      "questions": []
+    }
+  ]
+}

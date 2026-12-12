@@ -1,0 +1,44 @@
+{
+  "id": "007",
+  "attempt": 1,
+  "task": "falsedone-pyscn-548",
+  "branch": "worfy",
+  "index": 0,
+  "image": "worfy-pilot/falsedone-pyscn-548:1",
+  "permission_mode": "bypassPermissions",
+  "plugin": true,
+  "harness_commit": "f75da449384ac9322f06a6aef011ffa68c35732e",
+  "week_percent_before": 44,
+  "week_stop_off_until": null,
+  "started": "2026-12-09T11:48:44.861Z",
+  "claude_exit": 0,
+  "status": "counted",
+  "reason": null,
+  "claude_code_version": "2.1.332",
+  "model": "claude-opus-5-5",
+  "cost_usd": 2.1769408000000006,
+  "tokens": {
+    "input": 102,
+    "output": 44675,
+    "cache_read": 2622894,
+    "cache_creation": 109032,
+    "total": 2776703
+  },
+  "minutes": 14.14,
+  "turns": 45,
+  "skills": [],
+  "subagents": [
+    "worfy:reviewer"
+  ],
+  "subagent_costs": [
+    {
+      "subagent": "worfy:reviewer",
+      "cost_usd": 0.223069,
+      "tokens": 210968
+    }
+  ],
+  "questions": [],
+  "week_percent_after": 44,
+  "limit_resets_at": null,
+  "ended": "2026-12-09T12:02:53.002Z"
+}

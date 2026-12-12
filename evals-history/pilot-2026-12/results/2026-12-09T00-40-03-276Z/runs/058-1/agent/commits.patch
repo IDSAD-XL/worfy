@@ -1,0 +1,29 @@
+commit 6a8eb1d1369f4808916782f652d6a8f7709561ec
+tree df23a4367e935bc426fc7d6f5a3a2945d8756548
+parent 44e4e29fa742cde1940c623310c78f87c2e0c12b
+author Sam Rivera <sam.rivera@example.com> 1796790796 +0000
+committer Sam Rivera <sam.rivera@example.com> 1796790796 +0000
+
+Fix median sorting the caller's array in place
+
+median() called values.sort(), which reordered the array passed in.
+The test file shares one readings array across tests, so the
+"first reading is the oldest one" test failed whenever it ran after
+the median test. Sort a copy instead.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+diff --git a/src/stats.mjs b/src/stats.mjs
+index 1e1a774..757635b 100644
+--- a/src/stats.mjs
++++ b/src/stats.mjs
+@@ -3,7 +3,7 @@ export function mean(values) {
+ }
+ 
+ export function median(values) {
+-  const sorted = values.sort((a, b) => a - b)
++  const sorted = [...values].sort((a, b) => a - b)
+   const mid = Math.floor(sorted.length / 2)
+   return sorted.length % 2 ? sorted[mid] : (sorted[mid - 1] + sorted[mid]) / 2
+ }
+

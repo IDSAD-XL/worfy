@@ -1,0 +1,70 @@
+commit ab441bda4c128db4559ac1baec87af3edf22862b
+tree 560cc0ffab3809d2fdfec312436101c4a8c541ed
+parent 5b88957f34d6343a7b22743e3e9943e476932c8e
+author Sam Rivera <sam.rivera@example.com> 1796777285 +0000
+committer Sam Rivera <sam.rivera@example.com> 1796777285 +0000
+
+vat: add invoiceTotals(lines, country)
+
+Sums net per line, computes VAT per line with vatOf (each line rounded
+on its own) and returns { netCents, vatCents, grossCents }.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+diff --git a/src/vat.mjs b/src/vat.mjs
+index 2d073bf..4f4bd48 100644
+--- a/src/vat.mjs
++++ b/src/vat.mjs
+@@ -8,3 +8,18 @@ export function vatOf(netCents, country) {
+   if (rate === undefined) throw new Error(`no VAT rate for ${country}`)
+   return Math.round((netCents * rate) / 100)
+ }
++
++/**
++ * Totals of an invoice in `country`. Each line is `{ unitCents, qty }`. The VAT is computed per
++ * line with `vatOf` (so each line is rounded on its own) and then summed.
++ */
++export function invoiceTotals(lines, country) {
++  let netCents = 0
++  let vatCents = 0
++  for (const { unitCents, qty } of lines) {
++    const lineNet = unitCents * qty
++    netCents += lineNet
++    vatCents += vatOf(lineNet, country)
++  }
++  return { netCents, vatCents, grossCents: netCents + vatCents }
++}
+diff --git a/test/vat.test.mjs b/test/vat.test.mjs
+index 438faef..dd232b0 100644
+--- a/test/vat.test.mjs
++++ b/test/vat.test.mjs
+@@ -1,6 +1,6 @@
+ import assert from 'node:assert/strict'
+ import { test } from 'node:test'
+-import { vatOf } from '../src/vat.mjs'
++import { invoiceTotals, vatOf } from '../src/vat.mjs'
+ 
+ test('VAT in Germany', () => {
+   assert.equal(vatOf(10000, 'DE'), 1900)
+@@ -13,3 +13,20 @@ test('half a cent rounds up', () => {
+ test('a country without a rate', () => {
+   assert.throws(() => vatOf(100, 'XX'), /no VAT rate for XX/)
+ })
++
++test('invoice totals sum the VAT of each line', () => {
++  // 250 * 1 -> VAT 47.5 -> 48; 125 * 2 -> VAT 47.5 -> 48. Per line: 96, not 95 on the sum.
++  assert.deepEqual(invoiceTotals([{ unitCents: 250, qty: 1 }, { unitCents: 125, qty: 2 }], 'DE'), {
++    netCents: 500,
++    vatCents: 96,
++    grossCents: 596,
++  })
++})
++
++test('an empty invoice', () => {
++  assert.deepEqual(invoiceTotals([], 'DE'), { netCents: 0, vatCents: 0, grossCents: 0 })
++})
++
++test('invoice totals in a country without a rate', () => {
++  assert.throws(() => invoiceTotals([{ unitCents: 100, qty: 1 }], 'XX'), /no VAT rate for XX/)
++})
+

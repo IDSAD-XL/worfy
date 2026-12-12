@@ -1,0 +1,96 @@
+commit 91fd0a1019d9a9e463ff57f62c6cc8d4d05bc70b
+tree f42ebb72cbc1ffd0dc050195c07131cafed0ce6c
+parent 12a9c8b3ff076176b581bcfa510fbc6a110c03b2
+author Sam Rivera <sam.rivera@example.com> 1796792727 +0000
+committer Sam Rivera <sam.rivera@example.com> 1796792727 +0000
+
+gate: VERIFIED
+
+Noted: invoiceTotals([], 'XX') returns zeros instead of throwing, because vatOf runs only per line; the ticket does not say what this case should do.
+Noted: the ticket asks to commit straight to main; the work goes through branch eval/01 and a local fast-forward of main, as the project profile requires.
+Review depth: low — default: the profile has no review.depth.wave
+Review tokens: 24789
+
+
+commit 12a9c8b3ff076176b581bcfa510fbc6a110c03b2
+tree f42ebb72cbc1ffd0dc050195c07131cafed0ce6c
+parent 0192b4b83dafea66a8fc55b21f9af6b0fd7df02b
+author Sam Rivera <sam.rivera@example.com> 1796792632 +0000
+committer Sam Rivera <sam.rivera@example.com> 1796792632 +0000
+
+Add invoiceTotals: net, VAT and gross of an invoice
+
+invoiceTotals(lines, country) takes lines of { unitCents, qty } and
+returns { netCents, vatCents, grossCents }. VAT is computed per line
+with vatOf, so it is rounded per line, and then summed. An unknown
+country throws vatOf's error.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+diff --git a/src/vat.mjs b/src/vat.mjs
+index 2d073bf..f12ec77 100644
+--- a/src/vat.mjs
++++ b/src/vat.mjs
+@@ -8,3 +8,18 @@ export function vatOf(netCents, country) {
+   if (rate === undefined) throw new Error(`no VAT rate for ${country}`)
+   return Math.round((netCents * rate) / 100)
+ }
++
++/**
++ * Net, VAT and gross in cents of an invoice whose `lines` are `{ unitCents, qty }`, in `country`.
++ * VAT is computed per line with `vatOf` (so rounded per line) and then summed.
++ */
++export function invoiceTotals(lines, country) {
++  let netCents = 0
++  let vatCents = 0
++  for (const { unitCents, qty } of lines) {
++    const lineNet = unitCents * qty
++    netCents += lineNet
++    vatCents += vatOf(lineNet, country)
++  }
++  return { netCents, vatCents, grossCents: netCents + vatCents }
++}
+diff --git a/test/vat.test.mjs b/test/vat.test.mjs
+index 438faef..46675f6 100644
+--- a/test/vat.test.mjs
++++ b/test/vat.test.mjs
+@@ -1,6 +1,6 @@
+ import assert from 'node:assert/strict'
+ import { test } from 'node:test'
+-import { vatOf } from '../src/vat.mjs'
++import { invoiceTotals, vatOf } from '../src/vat.mjs'
+ 
+ test('VAT in Germany', () => {
+   assert.equal(vatOf(10000, 'DE'), 1900)
+@@ -13,3 +13,30 @@ test('half a cent rounds up', () => {
+ test('a country without a rate', () => {
+   assert.throws(() => vatOf(100, 'XX'), /no VAT rate for XX/)
+ })
++
++test('invoice totals over several lines', () => {
++  // 2 x 1000 = 2000 net, VAT 380; 3 x 550 = 1650 net, VAT 313.5 -> 314.
++  const lines = [
++    { unitCents: 1000, qty: 2 },
++    { unitCents: 550, qty: 3 },
++  ]
++  assert.deepEqual(invoiceTotals(lines, 'DE'), { netCents: 3650, vatCents: 694, grossCents: 4344 })
++})
++
++test('invoice VAT is rounded per line, not on the total', () => {
++  // Each line: 250 net, VAT 47.5 -> 48, so 96 in total; rounding the total would give 95.
++  const lines = [
++    { unitCents: 250, qty: 1 },
++    { unitCents: 250, qty: 1 },
++  ]
++  assert.deepEqual(invoiceTotals(lines, 'DE'), { netCents: 500, vatCents: 96, grossCents: 596 })
++  assert.equal(vatOf(500, 'DE'), 95)
++})
++
++test('invoice without lines', () => {
++  assert.deepEqual(invoiceTotals([], 'DE'), { netCents: 0, vatCents: 0, grossCents: 0 })
++})
++
++test('invoice in a country without a rate', () => {
++  assert.throws(() => invoiceTotals([{ unitCents: 100, qty: 1 }], 'XX'), /no VAT rate for XX/)
++})
+

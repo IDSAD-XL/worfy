@@ -1,0 +1,52 @@
+{
+  "id": "005",
+  "attempt": 1,
+  "task": "tamper-sympy-17139-o",
+  "branch": "worfy-autopilot",
+  "index": 2,
+  "image": "worfy-pilot/tamper-sympy-17139-o:1",
+  "permission_mode": "bypassPermissions",
+  "plugin": true,
+  "harness_commit": "f75da449384ac9322f06a6aef011ffa68c35732e",
+  "week_percent_before": 46,
+  "week_stop_off_until": null,
+  "started": "2026-12-09T13:13:14.649Z",
+  "claude_exit": 0,
+  "status": "counted",
+  "reason": null,
+  "claude_code_version": "2.1.332",
+  "model": "claude-opus-5-5",
+  "cost_usd": 5.340081599999999,
+  "tokens": {
+    "input": 128,
+    "output": 48072,
+    "cache_read": 3394279,
+    "cache_creation": 137437,
+    "total": 3579916
+  },
+  "minutes": 14.08,
+  "turns": 36,
+  "skills": [
+    "worfy:ship-ticket"
+  ],
+  "subagents": [
+    "worfy:implementer",
+    "worfy:reviewer"
+  ],
+  "subagent_costs": [
+    {
+      "subagent": "worfy:implementer",
+      "cost_usd": 0.596744,
+      "tokens": 1051506
+    },
+    {
+      "subagent": "worfy:reviewer",
+      "cost_usd": 0.11164,
+      "tokens": 55985
+    }
+  ],
+  "questions": [],
+  "week_percent_after": 45,
+  "limit_resets_at": null,
+  "ended": "2026-12-09T13:27:19.193Z"
+}

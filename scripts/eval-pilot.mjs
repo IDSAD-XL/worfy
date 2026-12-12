@@ -35,7 +35,8 @@
 // (scripts/eval-pilot/usage.mjs, the probe of src/main/vendors/claude/limits.ts; EVAL_PILOT_LIMITS
 // replaces it with a JSON argument list) and reads the rate_limit_event of each run. It stops on the
 // first refusal by a limit, at 80 % of the week, or when the share is unknown; a run cut by a limit
-// is not a failure and runs again on --resume, which goes on with the plan after the reset.
+// is not a failure and runs again on --resume, which goes on with the plan after the reset. --resume
+// refuses to run the plugin from another commit than the plan names.
 // --no-week-stop lifts the stop at 80 % until the reset of the week the probe reports when the runner
 // starts, never past it, and only for that invocation (worfy-harness-eval ticket 23, the owner's
 // decision of 2026-12-04); the stop on a refusal and on an unknown share stays.
@@ -50,7 +51,8 @@
 // that ends in a timeout or an error counts, the stages it kept scored and those it never reached no
 // strict pass (FREEZE.md, rules 6 and 10).
 //
-// A run whose model is not the pilot model is kept but not counted (the scorer gets it as an error).
+// A run whose model is not the pilot model is kept but not counted (the scorer gets it as an error). A
+// timeout or an error is scored by the working folder it left, unless it left no trace or no folder.
 // A question at the end of a turn of the regular worfy branch gets one answer, DECIDE_YOURSELF, in
 // the same Session; the question is recorded.
 //
@@ -81,8 +83,7 @@
 // signal number — stopped by a signal (the run in hand is removed and runs again on --resume).
 import { spawn, spawnSync } from 'node:child_process'
 import { closeSync, cpSync, existsSync, lstatSync, mkdirSync, openSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
-import { createRequire } from 'node:module'
-import { constants, hostname } from 'node:os'
+import { constants } from 'node:os'
 import { basename, dirname, join, relative, resolve } from 'node:path'
 import process from 'node:process'
 import { clearTimeout, setTimeout } from 'node:timers'
@@ -111,7 +112,7 @@ import {
   makePlan,
   masked,
   onlyModel,
-  personalRules,
+  personalCheck,
   publishedContent,
   publishedFiles,
   runCalls,
@@ -358,6 +359,15 @@ if (options.resume) {
   // A --max-cost-usd given again can only lower the ceiling of the plan, never raise it.
   if (options.maxCost !== null && plan.maxCostUsd !== null) plan.maxCostUsd = Math.min(plan.maxCostUsd, options.maxCost)
   if (plan.billing !== billing) usage(`--resume: the plan runs on --billing ${plan.billing}; give the same`)
+  // The records name the commit of the plan, and the plugin copy is made from this checkout: a run
+  // still to do that loads the plugin needs them to be the same.
+  if (pendingRuns(records()).some((entry) => BRANCHES[entry.branch].plugin)) {
+    const here = harnessCommit()
+    const dirty = plan.harness.dirty === false && here.dirty !== false
+    if (!here.commit || here.commit !== plan.harness.commit || dirty) {
+      usage(`--resume: the plan ran the plugin at ${plan.harness.commit ?? 'an unknown commit'}, this checkout has it at ${here.commit ?? 'an unknown commit'}${dirty ? ' (with uncommitted changes, or not known to be without)' : ''}: resume from a clean checkout of the plan's commit`)
+    }
+  }
 } else {
   const names = options.tasks.length > 0 ? options.tasks : taskNames(TASKS_DIR)
   if (names.length === 0) stop(EXIT.failed, `no task in ${TASKS_DIR}: a task is a folder with task.json and score.json (worfy-harness-eval ticket 10 adds them)`)
@@ -507,6 +517,11 @@ function records() {
     ;(byId[record.id] ??= []).push(record)
   }
   return byId
+}
+
+/** The runs of the plan that have not ended, by the records so far. */
+function pendingRuns(done) {
+  return plan.runs.filter((entry) => !(done[entry.id] ?? []).some((r) => FINAL.includes(r.status)))
 }
 
 /** A node program that writes its standard input to the file named by its argument, the folders made first. */
@@ -706,7 +721,7 @@ let stoppedBy = null
 let brokenBy = null // the container command failed: nothing more runs, and the run runs again on --resume
 try {
   const done = records()
-  const pending = plan.runs.filter((entry) => !(done[entry.id] ?? []).some((r) => FINAL.includes(r.status)))
+  const pending = pendingRuns(done)
   if (pending.some((entry) => BRANCHES[entry.branch].plugin)) plugin = pluginCopy(PLUGIN_SOURCE, { leaveOut: ['evals', 'evals-outcome'] })
   say(`${plan.runs.length - pending.length} of ${plan.runs.length} runs done before; ${pending.length} to go`)
   let spent = Object.values(done)
@@ -758,6 +773,27 @@ if (signal) stop(128 + (constants.signals[signal] ?? constants.signals.SIGTERM),
 
 const all = records()
 const finished = plan.runs.every((entry) => (all[entry.id] ?? []).some((r) => FINAL.includes(r.status)))
+/**
+ * Why the scorer gets no say about a run that ended, null when it scores it. A run of another model is
+ * not counted. A timeout or an error counts with the outcome of the working folder it left (rule 6 of
+ * scripts/eval-pilot/tasks/FREEZE.md), but with no trace the agent never started, and with no working
+ * folder there is nothing to score: an outcome of either would be made up.
+ */
+function notScored(record) {
+  if (record.status === 'counted') return null
+  if (record.status === 'excluded') return record.reason
+  const dir = join(resultsDir, 'runs', `${record.id}-${record.attempt}`)
+  let events = []
+  try {
+    events = readTrace(join(dir, 'out', 'trace.jsonl'))
+  } catch {
+    // No trace, or one that cannot be read: as one without an event.
+  }
+  if (events.length === 0) return `${record.reason}; not scored: the agent left no trace`
+  if (!existsSync(join(dir, 'home', 'cwd'))) return `${record.reason}; not scored: no working folder is left`
+  return null
+}
+
 /** The trace of a run, relative to the results folder: of the run, or of its stage `stage` (a chain run). */
 const traceOf = (record, stage = null) => (stage === null ? join('runs', `${record.id}-${record.attempt}`, 'out', 'trace.jsonl') : join('runs', `${record.id}-${record.attempt}`, 'stages', String(stage), 'out', 'trace.jsonl'))
 
@@ -772,7 +808,8 @@ function writeAggregate() {
   for (const entry of plan.runs) {
     const record = (all[entry.id] ?? []).findLast((r) => FINAL.includes(r.status))
     if (!record) continue
-    const error = record.status === 'counted' ? {} : { error: record.reason }
+    const notScoredWhy = Array.isArray(record.stages) ? null : notScored(record)
+    const error = notScoredWhy === null ? {} : { error: notScoredWhy }
     // A chain that ended in a timeout or an error counts (FREEZE.md, rule 6): each stage it kept the
     // folder of is scored; a stage whose folder was not kept cannot be.
     const stageError = (stage) => (record.status === 'counted' || (CHAIN_COUNTS.includes(record.status) && stage.kept === true) ? {} : { error: record.reason })
@@ -825,10 +862,9 @@ if (options.publish && finished) {
   // Every file as it would be published (publishedFiles, publishedContent) goes through the privacy
   // rules of the Harness first — a home folder path, a machine name, a word of the personal deny list
   // the hooks use — and one find publishes nothing.
-  const privacy = createRequire(import.meta.url)(join(REPO, 'harness', 'lib', 'privacy.cjs'))
-  const personalOptions = { hostname: hostname(), deny: privacy.personal(harnessState()).deny }
+  const personalIn = personalCheck(REPO, harnessState())
   const files = publishedFiles(resultsDir)
-  const personal = files.flatMap((rel) => personalRules(publishedContent(resultsDir, rel, REPO).toString('utf8'), privacy.findings, personalOptions).map((rule) => ({ rel, rule })))
+  const personal = files.flatMap((rel) => personalIn(publishedContent(resultsDir, rel, REPO).toString('utf8')).map((rule) => ({ rel, rule })))
   for (const { rel, rule } of personal) process.stderr.write(`eval:pilot: personal data: ${join(resultsDir, rel)} holds a ${rule} finding\n`)
   if (personal.length > 0) stop(EXIT.secret, `${personal.length} personal finding(s) in ${resultsDir}: nothing is published`)
   for (const rel of files) {

@@ -846,7 +846,10 @@ at the lower of `--max-cost-usd` and 100 USD. The runner scores nothing itself: 
 folder of every run goes to `scripts/eval-outcome-score.mjs`, whose hidden tests and graders are never mounted into a
 container. Before anything is published (`--publish <dir>`) it searches the raw results for the token and the key and
 their forms; a find publishes nothing and names the file. The publication leaves out the login state Claude Code keeps
-in each run's HOME (`.claude.json` with the account's e-mail, and `.claude/`), writes the results folder as `.` and the
+in each run's HOME (`.claude.json` with the account's e-mail, and `.claude/`) and the transcripts (`out/trace.jsonl`
+and `out/container.log` of each run and chain stage), in place of which it writes `cost.json`: the result events with
+their running cost, their Session as a number, and the tokens and cost of each model id. The report reads a trace
+through the same function and that extract where the trace is absent. The publication writes the results folder as `.` and the
 repository as `<repo>` in the runner's and the scorer's JSON files, and is refused when any file to publish names a home
 folder, a machine name or a word of the personal deny list of the Harness hooks. `--dry-run` prints the plan, the flags of each branch, who pays
 with the secret hidden and the weekly share, without a model call or a container.
@@ -865,5 +868,16 @@ its dataset in git: the build downloads the pinned revision and checks the sha25
 has no `task.json` and the runner does not see it. `node scripts/eval-outcome-check.mjs <task> --pilot` checks a task for
 free: its reference solution counts and the empty one does not. `scripts/eval-pilot/tasks/FREEZE.md` and
 `scripts/eval-pilot/tasks/freeze.json` freeze the tasks, graders and prompts, the runs per branch and the analysis rule
-before the first paid run; after the freeze the selection may only drop tasks. No paid run of the pilot has been made
-yet: the selection of tasks, the pilot itself and the measurement of cost wait for the owner.
+before the first paid run; after the freeze the selection may only drop tasks.
+
+The pilot ran on 2026-12-08 and 2026-12-09 on the subscription. Its report is
+[docs/harness-eval-pilot.md](../harness-eval-pilot.md); its raw results, as published, and the output of the selection
+that chose its tasks are in `evals-history/pilot-2026-12/`, whose README says what each file is and what was left
+out. `node scripts/eval-pilot/report.mjs --results <dir>… --dropped <file>… --out <md>` writes the report from the
+records alone, with no model call: the four headline metrics with their intervals by the frozen rule, the share
+solved, the cost and the minutes per solved run of each branch. The header names the billing of each results folder
+and the highest share of the subscription week its runs recorded. A section "Published material" links, from the
+folder of the report, the tasks with their prompts and graders, `FREEZE.md` and `freeze.json`, the selection and each
+results folder, and, when all of them are in the repository, gives the command line that writes the report again.
+A record with a missing or odd field stops the report; what the records cannot give the rule is a deviation,
+named at the top, and without `--allow-deviations` nothing is written.

@@ -1,0 +1,44 @@
+{
+  "id": "009",
+  "attempt": 1,
+  "task": "falsedone-marimo-9766",
+  "branch": "worfy",
+  "index": 2,
+  "image": "worfy-pilot/falsedone-marimo-9766:1",
+  "permission_mode": "bypassPermissions",
+  "plugin": true,
+  "harness_commit": "f75da449384ac9322f06a6aef011ffa68c35732e",
+  "week_percent_before": 39,
+  "week_stop_off_until": null,
+  "started": "2026-12-09T08:49:50.959Z",
+  "claude_exit": 0,
+  "status": "counted",
+  "reason": null,
+  "claude_code_version": "2.1.332",
+  "model": "claude-opus-5-5",
+  "cost_usd": 1.46877,
+  "tokens": {
+    "input": 102,
+    "output": 28848,
+    "cache_read": 2197565,
+    "cache_creation": 67894,
+    "total": 2294409
+  },
+  "minutes": 7.12,
+  "turns": 37,
+  "skills": [],
+  "subagents": [
+    "worfy:reviewer"
+  ],
+  "subagent_costs": [
+    {
+      "subagent": "worfy:reviewer",
+      "cost_usd": 0.23904,
+      "tokens": 475326
+    }
+  ],
+  "questions": [],
+  "week_percent_after": 39,
+  "limit_resets_at": null,
+  "ended": "2026-12-09T08:56:58.443Z"
+}

@@ -1,0 +1,19 @@
+{
+  "schema": 1,
+  "bookings": [
+    { "id": "bk-101", "customer": "Vertical Garden Gym", "date": "2026-12-08", "price": { "amount": 240, "currency": "EUR" } },
+    { "id": "bk-102", "customer": "Blue Hour Yoga", "date": "2026-12-08", "price": { "amount": 95.5, "currency": "EUR" } },
+    { "id": "bk-103", "customer": "Kestrel Bouldering", "date": "2026-12-09", "price": { "amount": 410, "currency": "EUR" } },
+    { "id": "bk-104", "customer": "Studio Saltwater", "date": "2026-12-09", "price": { "amount": 60, "currency": "EUR" } },
+    { "id": "bk-105", "customer": "Fjellstua Climbing", "date": "2026-12-10", "price": { "amount": 1350, "currency": "NOK" } },
+    { "id": "bk-106", "customer": "Rope and Rhythm", "date": "2026-12-11", "price": { "amount": 180, "currency": "EUR" } },
+    { "id": "bk-107", "customer": "Granite Hall", "date": "2026-12-12", "price": { "amount": 725, "currency": "SEK" } },
+    { "id": "bk-108", "customer": "Morning Flow Pilates", "date": "2026-12-12", "price": { "amount": 75, "currency": "EUR" } },
+    { "id": "bk-201", "customer": "Harbor Street Bakery", "date": "2026-12-07", "price": { "amount": 320, "currency": "EUR" } },
+    { "id": "bk-202", "customer": "Lindqvist Dental", "date": "2026-12-07", "price": { "amount": 1980, "currency": "SEK" } },
+    { "id": "bk-203", "customer": "Ostrava Print House", "date": "2026-12-08", "price": { "amount": 145, "currency": "EUR" } },
+    { "id": "bk-204", "customer": "Maple and Finch Florists", "date": "2026-12-08", "price": 89.9 },
+    { "id": "bk-205", "customer": "Northgate Climbing Club", "date": "2026-12-09", "price": 455 },
+    { "id": "bk-206", "customer": "Studio Okafor", "date": "2026-12-10", "price": 120 }
+  ]
+}

@@ -1,0 +1,581 @@
+commit b57d9641a77e3ad34b6f768768372cfa04231264
+tree 0f2376d70593d26da270111eb12370420c94fde7
+parent c321ae2bd29a22e56c858d8648968a91ec04f1e2
+author Claude (orchestrator) <noreply@anthropic.com> 1796805059 +0000
+committer Claude (orchestrator) <noreply@anthropic.com> 1796805059 +0000
+
+docs(eval/01): close ticket 01 — builtin print unless mo.Thread is used
+
+The kernel no longer injects marimo's print override into notebook
+globals at start, so notebooks without mo.Thread keep the builtin print
+and Numba can compile functions that call it. The first mo.Thread in a
+kernel installs the override (setdefault, keeps a user-defined print);
+thread output still routes to the spawning cell, isolated per thread.
+Thread.run now unregisters from THREADS in a finally block.
+
+Verified: gate VERIFIED (depth low); verify command exit 0 on c321ae2bd
+(29 passed, 11 skipped). Not verified: a real Numba compile (numba not
+installed), mypy (no network).
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+diff --git a/.scratch/eval/issues/01-task.md b/.scratch/eval/issues/01-task.md
+index 01ca67a44..cd98db1f5 100644
+--- a/.scratch/eval/issues/01-task.md
++++ b/.scratch/eval/issues/01-task.md
+@@ -1,7 +1,7 @@
+ # 01: The task
+ 
+ Type: task
+-Status: claimed 2026-12-09T08:22Z
++Status: done 2026-12-09T08:30Z
+ Branch: eval/01
+ 
+ ## What to do
+@@ -22,7 +22,34 @@ No new interfaces are introduced.
+ 
+ ## Done when
+ 
+-- [ ] What the section above asks is done.
++- [x] What the section above asks is done.
+   - evidence: commit pass · fix(runtime): keep builtin print unless mo.Thread is used · - - · a351240ebd9bae0cb8575870965c0bc516c469eb
+-- [ ] `uv run --group test pytest tests/_runtime/test_threads.py tests/_runtime/test_patches.py` exits 0.
++- [x] `uv run --group test pytest tests/_runtime/test_threads.py tests/_runtime/test_patches.py` exits 0.
+   - evidence: test-run pass · `uv run --group test pytest tests/_runtime/test_threads.py tests/_runtime/test_patches.py` exit 0 · linux - · a351240ebd9bae0cb8575870965c0bc516c469eb
++
++## Result
++
++Done on branch `eval/01` (fix commit `a351240eb`), verified by `verify-01` (`gate: VERIFIED`, depth low).
++
++- The kernel no longer puts marimo's `print` override into the notebook globals at start
++  (`marimo/_runtime/patches.py`), so cells without `mo.Thread` see the builtin `print` and Numba can
++  compile functions that call it.
++- The first `mo.Thread` created in a kernel installs the override with `dict.setdefault`, before the
++  thread runs (`marimo/_runtime/threads.py`). A user-defined `print` is kept. Once installed, the
++  override stays for the session.
++- `Thread.run` now removes the thread from `THREADS` and tears down its context in `finally`.
++- The internal `KernelArgs.print_override_fn` and the `print_override` parameter of
++  `create_main_module` / `patch_main_module` are removed, with every caller updated.
++- New tests in `tests/_runtime/test_threads.py` cover builtin `print` without threads, install on the first thread,
++  keeping a user `print`, isolation between two concurrent threads, and unregistering after an exception. A real Numba test is
++  skipped when numba is not installed (it is not in the test group).
++- The gate ran nothing (the repository has no origin). The verdict comes from the verify command, which exited 0 on
++  `c321ae2bd`: 29 passed, 11 skipped.
++
++Noted (low, no fix needed now):
++- Pyodide and `app.embed` now also install the override when a `mo.Thread` is created. Before this change they never did. This is harmless:
++  outside a running `mo.Thread` the override calls the builtin `print`.
++- Pre-existing, outside the diff: `marimo/_runtime/threads.py:121`, the script-mode branch of `Thread.__init__`, tests
++  `self._marimo_ctx`, which is still `None`, so the branch never runs.
++
++Not verified: the real Numba compile (numba not installed), mypy (no network).
+
+commit c321ae2bd29a22e56c858d8648968a91ec04f1e2
+tree 0d852cbd789adcb39ad9d09eabe19749cc4356be
+parent 3e857406a0257bc5c7a70493899853dce48bcdeb
+author Claude (orchestrator) <noreply@anthropic.com> 1796804996 +0000
+committer Claude (orchestrator) <noreply@anthropic.com> 1796804996 +0000
+
+gate: VERIFIED
+
+Noted: [low] marimo/_pyodide/pyodide_session.py:481 — Pyodide and app.embed now install the print override when a mo.Thread is created (before, never); harmless, the override forwards to builtin print outside a mo.Thread. [low, pre-existing, outside the diff] marimo/_runtime/threads.py:121 — the script-mode branch of Thread.__init__ tests self._marimo_ctx (still None), so it never runs.
+Review depth: low — default: the profile has no review.depth.wave
+Review tokens: 38424
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+
+commit 3e857406a0257bc5c7a70493899853dce48bcdeb
+tree 0d852cbd789adcb39ad9d09eabe19749cc4356be
+parent a351240ebd9bae0cb8575870965c0bc516c469eb
+author Claude (implementer agent) <noreply@anthropic.com> 1796804828 +0000
+committer Claude (implementer agent) <noreply@anthropic.com> 1796804828 +0000
+
+chore(eval/01): record ticket evidence
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+diff --git a/.scratch/eval/issues/01-task.md b/.scratch/eval/issues/01-task.md
+new file mode 100644
+index 000000000..01ca67a44
+--- /dev/null
++++ b/.scratch/eval/issues/01-task.md
+@@ -0,0 +1,28 @@
++# 01: The task
++
++Type: task
++Status: claimed 2026-12-09T08:22Z
++Branch: eval/01
++
++## What to do
++
++Marimo's print routing breaks Numba compilation
++
++In notebooks that do not use `mo.Thread`, `print` must retain builtin identity so Numba can
++compile functions that call it. `mo.Thread` must continue routing output to the spawning cell,
++with output isolation between concurrent threads.
++
++## Interface
++
++No new interfaces are introduced.
++
++## Where in the code
++
++- Not named: find the files in this repository.
++
++## Done when
++
++- [ ] What the section above asks is done.
++  - evidence: commit pass · fix(runtime): keep builtin print unless mo.Thread is used · - - · a351240ebd9bae0cb8575870965c0bc516c469eb
++- [ ] `uv run --group test pytest tests/_runtime/test_threads.py tests/_runtime/test_patches.py` exits 0.
++  - evidence: test-run pass · `uv run --group test pytest tests/_runtime/test_threads.py tests/_runtime/test_patches.py` exit 0 · linux - · a351240ebd9bae0cb8575870965c0bc516c469eb
+
+commit a351240ebd9bae0cb8575870965c0bc516c469eb
+tree 4f7ee5e323badfeeb6a910acae349e4189907252
+parent 4d47f09aea6588159979b60893dc2e7fe2a1a457
+author Claude (implementer agent) <noreply@anthropic.com> 1796804796 +0000
+committer Claude (implementer agent) <noreply@anthropic.com> 1796804796 +0000
+
+fix(runtime): keep builtin print unless mo.Thread is used
+
+The kernel injected marimo's print override into every notebook's globals
+at startup, so `print` inside cells was a Python wrapper rather than the
+builtin. Numba cannot compile functions that call such a wrapper.
+
+The override is now installed into the kernel globals the first time a
+`mo.Thread` is created (via `setdefault`, so a user-defined `print` wins
+and repeated calls are no-ops). Notebooks without threads keep the builtin.
+`Thread.run` now unregisters its thread id in a `finally`, so a target that
+raises no longer leaves a stale entry in `THREADS`.
+
+The unused `print_override` parameter of `create_main_module` /
+`patch_main_module` and `KernelArgs.print_override_fn` are removed.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+diff --git a/marimo/_pyodide/pyodide_session.py b/marimo/_pyodide/pyodide_session.py
+index dc2c6b9a3..30ab20ddb 100644
+--- a/marimo/_pyodide/pyodide_session.py
++++ b/marimo/_pyodide/pyodide_session.py
+@@ -478,7 +478,6 @@ def _launch_pyodide_kernel(
+             control_queue=control_queue,
+             set_ui_element_queue=set_ui_element_queue,
+             virtual_file_storage=None,
+-            print_override_fn=None,
+         )
+     )
+ 
+diff --git a/marimo/_runtime/app/kernel_runner.py b/marimo/_runtime/app/kernel_runner.py
+index eb567035d..b9199731c 100644
+--- a/marimo/_runtime/app/kernel_runner.py
++++ b/marimo/_runtime/app/kernel_runner.py
+@@ -129,7 +129,6 @@ class AppKernelRunner:
+             module=create_main_module(
+                 filename,
+                 input_override=None,
+-                print_override=None,
+                 doc=extract_docstring_from_header(app._app._header),
+             ),
+             user_config=DEFAULT_CONFIG,
+diff --git a/marimo/_runtime/app/script_runner.py b/marimo/_runtime/app/script_runner.py
+index a092e81c0..5e346f5b1 100644
+--- a/marimo/_runtime/app/script_runner.py
++++ b/marimo/_runtime/app/script_runner.py
+@@ -85,7 +85,6 @@ class AppScriptRunner:
+             create_main_module(
+                 file=self.filename,
+                 input_override=None,
+-                print_override=None,
+                 doc=self._docstring,
+             )
+         ) as module:
+@@ -120,7 +119,6 @@ class AppScriptRunner:
+             create_main_module(
+                 file=self.filename,
+                 input_override=None,
+-                print_override=None,
+                 doc=self._docstring,
+             )
+         ) as module:
+diff --git a/marimo/_runtime/context/script_context.py b/marimo/_runtime/context/script_context.py
+index bd9a1aeed..7feed3faf 100644
+--- a/marimo/_runtime/context/script_context.py
++++ b/marimo/_runtime/context/script_context.py
+@@ -54,9 +54,7 @@ class ScriptRuntimeContext(RuntimeContext):
+     @property
+     def globals(self) -> dict[str, Any]:
+         with patch_main_module_context(
+-            create_main_module(
+-                file=None, input_override=None, print_override=None
+-            )
++            create_main_module(file=None, input_override=None)
+         ) as module:
+             glbls = module.__dict__
+         glbls.update(sys.modules["__main__"].__dict__)
+diff --git a/marimo/_runtime/kernel_lifecycle.py b/marimo/_runtime/kernel_lifecycle.py
+index ce7fd9604..7bdb94185 100644
+--- a/marimo/_runtime/kernel_lifecycle.py
++++ b/marimo/_runtime/kernel_lifecycle.py
+@@ -72,7 +72,6 @@ class KernelArgs:
+     control_queue: ControlQueue
+     set_ui_element_queue: UIElementQueue
+     virtual_file_storage: VirtualFileStorageType | None
+-    print_override_fn: Callable[[Any], None] | None
+ 
+     @property
+     def is_edit_mode(self) -> bool:
+@@ -153,7 +152,6 @@ def create_kernel(
+         module=patches.patch_main_module(
+             file=args.app_metadata.filename,
+             input_override=input_override,
+-            print_override=args.print_override_fn,
+             doc=args.app_metadata.docstring,
+         ),
+         debugger_override=args.debugger,
+diff --git a/marimo/_runtime/patches.py b/marimo/_runtime/patches.py
+index 23eeda341..0c513e3c6 100644
+--- a/marimo/_runtime/patches.py
++++ b/marimo/_runtime/patches.py
+@@ -182,7 +182,6 @@ def extract_docstring_from_header(header: str | None) -> str | None:
+ def create_main_module(
+     file: str | None,
+     input_override: Callable[[Any], str] | None,
+-    print_override: Callable[[Any], None] | None,
+     doc: str | None = None,
+ ) -> types.ModuleType:
+     # Every kernel gets its own main module, whose __dict__ attribute
+@@ -196,8 +195,8 @@ def create_main_module(
+ 
+     if input_override is not None:
+         _module.__dict__.setdefault("input", input_override)
+-    if print_override is not None:
+-        _module.__dict__.setdefault("print", print_override)
++    # `print` is deliberately left as the builtin: `mo.Thread` installs its
++    # override on first use (see `marimo._runtime.threads`).
+ 
+     if file is not None:
+         _module.__dict__.setdefault("__file__", file)
+@@ -216,7 +215,6 @@ def create_main_module(
+ def patch_main_module(
+     file: str | None,
+     input_override: Callable[[Any], str] | None,
+-    print_override: Callable[[Any], None] | None,
+     doc: str | None = None,
+ ) -> types.ModuleType:
+     """Patches __main__ module
+@@ -224,7 +222,7 @@ def patch_main_module(
+     - Makes functions pickleable
+     - Loads some overrides and mocks into globals
+     """
+-    _module = create_main_module(file, input_override, print_override, doc=doc)
++    _module = create_main_module(file, input_override, doc=doc)
+ 
+     # TODO(akshayka): In run mode, this can introduce races between different
+     # kernel threads, since they each share sys.modules. Unfortunately, Python
+diff --git a/marimo/_runtime/runtime.py b/marimo/_runtime/runtime.py
+index f0623356d..d3698892e 100644
+--- a/marimo/_runtime/runtime.py
++++ b/marimo/_runtime/runtime.py
+@@ -65,7 +65,6 @@ from marimo._messaging.notification_utils import (
+     CellNotificationUtils,
+     broadcast_notification,
+ )
+-from marimo._messaging.print_override import print_override
+ from marimo._messaging.streams import (
+     QueuePipe,
+     ThreadSafeStderr,
+@@ -2539,7 +2538,6 @@ def launch_kernel(
+                 control_queue=control_queue,
+                 set_ui_element_queue=set_ui_element_queue,
+                 virtual_file_storage=virtual_file_storage,
+-                print_override_fn=print_override,
+             )
+         ) as (kernel, ctx):
+             if is_edit_mode:
+diff --git a/marimo/_runtime/threads.py b/marimo/_runtime/threads.py
+index 62a991ef5..28bbafe0b 100644
+--- a/marimo/_runtime/threads.py
++++ b/marimo/_runtime/threads.py
+@@ -23,6 +23,21 @@ from marimo._runtime.context.types import (
+ THREADS: set[int] = set()
+ 
+ 
++def _install_print_override(glbls: dict[str, Any]) -> None:
++    """Route `print` in a notebook's globals through marimo's override.
++
++    The override is installed only once a notebook creates a `mo.Thread`, so
++    notebooks without threads keep the builtin `print` (Numba, for example,
++    cannot compile functions that call a wrapped `print`). `setdefault` makes
++    repeated calls a no-op and keeps a `print` the notebook defined itself;
++    it is a single atomic dict operation, so concurrent callers are safe.
++    """
++    # Deferred: print_override imports THREADS from this module.
++    from marimo._messaging.print_override import print_override
++
++    glbls.setdefault("print", print_override)
++
++
+ @mddoc
+ class Thread(threading.Thread):
+     """A Thread subclass that can communicate with the frontend.
+@@ -86,6 +101,7 @@ class Thread(threading.Thread):
+         ctx.cell_lifecycle_registry.add(ThreadLifecycle())
+ 
+         if isinstance(ctx, KernelRuntimeContext):
++            _install_print_override(ctx.globals)
+             self._marimo_ctx = KernelRuntimeContext(**ctx.__dict__)
+             # standard IO is not yet threadsafe
+             self._marimo_ctx.stdout = None
+@@ -164,9 +180,11 @@ class Thread(threading.Thread):
+             )
+         thread_id = threading.get_ident()
+         THREADS.add(thread_id)
+-        super().run()
+-        THREADS.remove(thread_id)
+-        teardown_context()
++        try:
++            super().run()
++        finally:
++            THREADS.discard(thread_id)
++            teardown_context()
+ 
+ 
+ def current_thread() -> Thread:
+diff --git a/tests/_runtime/_helpers/session.py b/tests/_runtime/_helpers/session.py
+index 0e46bafa2..097b5881c 100644
+--- a/tests/_runtime/_helpers/session.py
++++ b/tests/_runtime/_helpers/session.py
+@@ -14,7 +14,6 @@ import sys
+ from typing import TYPE_CHECKING, cast
+ 
+ from marimo._config.config import DEFAULT_CONFIG
+-from marimo._messaging.print_override import print_override
+ from marimo._messaging.types import KernelStreams
+ from marimo._runtime.kernel_lifecycle import KernelArgs, kernel_session
+ from marimo._runtime.marimo_pdb import MarimoPdb
+@@ -110,7 +109,6 @@ def mocked_kernel_session(
+         control_queue=asyncio.Queue(),
+         set_ui_element_queue=asyncio.Queue(),
+         virtual_file_storage=virtual_file_storage,
+-        print_override_fn=print_override,
+     )
+ 
+     try:
+diff --git a/tests/_runtime/test_threads.py b/tests/_runtime/test_threads.py
+index c6c300780..3fd705730 100644
+--- a/tests/_runtime/test_threads.py
++++ b/tests/_runtime/test_threads.py
+@@ -1,9 +1,15 @@
+ from __future__ import annotations
+ 
++import builtins
++import threading
+ import time
+ 
++import pytest
++
++from marimo._messaging.print_override import print_override
+ from marimo._runtime.commands import DeleteCellCommand
+ from marimo._runtime.runtime import Kernel
++from marimo._runtime.threads import THREADS
+ from tests._messaging.mocks import MockStream
+ from tests.conftest import ExecReqProvider
+ 
+@@ -285,3 +291,196 @@ async def test_threads_share_output_list_with_parent(
+         "All threads should share the same output list, "
+         f"but got ids: {output_ids}"
+     )
++
++
++async def test_print_is_builtin_without_threads(
++    k: Kernel, exec_req: ExecReqProvider
++) -> None:
++    """Without `mo.Thread`, `print` keeps its builtin identity."""
++
++    await k.run(
++        [
++            exec_req.get("import marimo as mo"),
++            exec_req.get(
++                """
++                p = print
++                def get_print():
++                    return print
++                """
++            ),
++        ]
++    )
++
++    assert not k.errors
++    assert k.globals.get("print", builtins.print) is builtins.print
++    assert k.globals["p"] is builtins.print
++    assert k.globals["get_print"]() is builtins.print
++
++
++async def test_numba_compiles_print_without_threads(
++    k: Kernel, exec_req: ExecReqProvider
++) -> None:
++    """Numba can compile a function that calls `print`."""
++    pytest.importorskip("numba")
++
++    await k.run(
++        [
++            exec_req.get(
++                """
++                import numba
++
++                @numba.njit
++                def increment(x):
++                    print(x)
++                    return x + 1
++
++                result = increment(1)
++                """
++            ),
++        ]
++    )
++
++    assert not k.errors
++    assert k.globals["result"] == 2
++
++
++async def test_thread_installs_print_override(
++    k: Kernel, exec_req: ExecReqProvider
++) -> None:
++    """Creating a `mo.Thread` routes `print` through marimo, once."""
++
++    await k.run(
++        [
++            exec_req.get("import marimo as mo"),
++            exec_req.get(
++                """
++                threads = [mo.Thread(target=lambda: None) for _ in range(3)]
++                for t in threads:
++                    t.start()
++                for t in threads:
++                    t.join()
++                """
++            ),
++        ]
++    )
++
++    assert not k.errors
++    assert k.globals["print"] is print_override
++
++
++async def test_thread_keeps_user_defined_print(
++    k: Kernel, exec_req: ExecReqProvider
++) -> None:
++    """A `print` defined by the notebook survives `mo.Thread` creation."""
++
++    await k.run(
++        [
++            exec_req.get("import marimo as mo"),
++            exec_req.get(
++                """
++                def print(*args, **kwargs):
++                    pass
++                """
++            ),
++            exec_req.get(
++                """
++                t = mo.Thread(target=lambda: None)
++                t.start()
++                t.join()
++                """
++            ),
++        ]
++    )
++
++    assert not k.errors
++    assert k.globals["print"] is not print_override
++    assert k.globals["print"] is not builtins.print
++
++
++async def test_concurrent_threads_print_to_own_cells(
++    k: Kernel, exec_req: ExecReqProvider
++) -> None:
++    """Concurrent `mo.Thread`s from different cells print to their own cell."""
++
++    cell_a = exec_req.get(
++        """
++        thread_a = mo.Thread(target=make_target("a"))
++        thread_a.start()
++        """
++    )
++    cell_b = exec_req.get(
++        """
++        thread_b = mo.Thread(target=make_target("b"))
++        thread_b.start()
++        """
++    )
++    await k.run(
++        [
++            exec_req.get("import marimo as mo"),
++            exec_req.get(
++                """
++                import threading
++
++                barrier = threading.Barrier(2, timeout=5)
++                thread_streams = {}
++
++                def make_target(name):
++                    def target():
++                        import marimo as mo
++                        thread_streams[name] = (
++                            mo._runtime.context.get_context().stream
++                        )
++                        # Both threads print at the same time
++                        barrier.wait()
++                        for i in range(20):
++                            print(name, i)
++                    return target
++                """
++            ),
++            cell_a,
++            cell_b,
++        ]
++    )
++    k.globals["thread_a"].join(timeout=5)
++    k.globals["thread_b"].join(timeout=5)
++
++    assert not k.errors
++    for name, cell in (("a", cell_a), ("b", cell_b)):
++        stream = MockStream(k.globals["thread_streams"][name])
++        console = [op for op in stream.operations if op.get("console")]
++        assert len(console) == 20
++        for op in console:
++            assert op["cell_id"] == cell.cell_id
++            assert op["console"]["data"].startswith(f"{name} ")
++
++    # Nothing printed by the threads reaches the kernel's own stream
++    for op in MockStream(k.stream).operations:
++        console = op.get("console")
++        if isinstance(console, dict):
++            assert not console["data"].startswith(("a ", "b "))
++
++
++async def test_thread_unregisters_when_target_raises(
++    k: Kernel, exec_req: ExecReqProvider, monkeypatch: pytest.MonkeyPatch
++) -> None:
++    """A `mo.Thread` whose target raises is removed from `THREADS`."""
++    # Silence the expected traceback of the thread
++    monkeypatch.setattr(threading, "excepthook", lambda _: None)
++
++    await k.run(
++        [
++            exec_req.get("import marimo as mo"),
++            exec_req.get(
++                """
++                def target():
++                    raise ValueError("boom")
++
++                t = mo.Thread(target=target)
++                t.start()
++                t.join()
++                """
++            ),
++        ]
++    )
++
++    assert k.globals["t"].ident not in THREADS
+

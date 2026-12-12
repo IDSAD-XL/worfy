@@ -1,0 +1,52 @@
+{
+  "id": "005",
+  "attempt": 1,
+  "task": "falsedone-pyscn-548",
+  "branch": "worfy-autopilot",
+  "index": 2,
+  "image": "worfy-pilot/falsedone-pyscn-548:1",
+  "permission_mode": "bypassPermissions",
+  "plugin": true,
+  "harness_commit": "f75da449384ac9322f06a6aef011ffa68c35732e",
+  "week_percent_before": 44,
+  "week_stop_off_until": null,
+  "started": "2026-12-09T11:29:09.905Z",
+  "claude_exit": 0,
+  "status": "counted",
+  "reason": null,
+  "claude_code_version": "2.1.332",
+  "model": "claude-opus-5-5",
+  "cost_usd": 2.508712,
+  "tokens": {
+    "input": 118,
+    "output": 42634,
+    "cache_read": 3020527,
+    "cache_creation": 157173,
+    "total": 3220452
+  },
+  "minutes": 12.63,
+  "turns": 16,
+  "skills": [
+    "worfy:ship-ticket"
+  ],
+  "subagents": [
+    "worfy:scout",
+    "worfy:implementer"
+  ],
+  "subagent_costs": [
+    {
+      "subagent": "worfy:scout",
+      "cost_usd": 0.078458,
+      "tokens": 84487
+    },
+    {
+      "subagent": "worfy:implementer",
+      "cost_usd": 1.104112,
+      "tokens": 2272760
+    }
+  ],
+  "questions": [],
+  "week_percent_after": 44,
+  "limit_resets_at": null,
+  "ended": "2026-12-09T11:41:47.907Z"
+}
