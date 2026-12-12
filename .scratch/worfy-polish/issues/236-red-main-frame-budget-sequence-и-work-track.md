@@ -1,7 +1,8 @@
 # 236 — Красный `main`: части sequence и work-track бюджета кадров дают одиночный кадр 200–385 ms
 
 Type: bug
-Status: claimed 2026-12-12T09:14Z
+Status: done 2026-12-12T11:46Z
+PR: #2866
 Branch: worfy-polish/236
 Blocked by: None — can start immediately
 Source: Orchestrator 2026-12-12. Push run 48319713195 на 04c0fe723 (#2855, worfy-agent-turn 11) и push run
@@ -65,12 +66,15 @@ report-only без решения владельца.
 
 - [ ] Причина длинного кадра названа в «Итог» с доказательством (профиль, trace или замер до/после).
   - evidence: commit pass · docs: worfy-polish/236 result: what made the sequence part's long frames · - - · 2dc56cc81d17b8a02d2a7687ca7cf98d45531fa6
+  - evidence: review pass · PR #2866 · - - · 5f53bf0b5aa21cc6ba9dddf1beea6c5287e1347c
 - [ ] Unit или contract test на изменённую логику (разбиение работы, кеш, виртуализация — что окажется причиной).
       Красный до правки.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/sequence-view.test.tsx` exit 0, red before the fix · mac - · 2dc56cc81d17b8a02d2a7687ca7cf98d45531fa6
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/frame-budget.test.ts test/unit/frame-trace.test.ts` exit 0, report-only parts, red before the change · mac - · 6a2974246
+  - evidence: review pass · PR #2866 · - - · 5f53bf0b5aa21cc6ba9dddf1beea6c5287e1347c
 - [ ] `ci-ok` PR-а зелёный: `macos-e2e` прогнал `frame-budget.spec.ts`, части sequence, work-track и live-turn —
       report-only, остальные в бюджете 200 ms.
+  - evidence: ci-check pass · https://github.com/IDSAD-XL/worfy/actions/runs/48960023090/job/150590476131 · ci - · 5f53bf0b5aa21cc6ba9dddf1beea6c5287e1347c
 
 ## Итог
 
