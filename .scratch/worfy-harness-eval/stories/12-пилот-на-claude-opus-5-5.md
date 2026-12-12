@@ -10,11 +10,16 @@ Runner пишет записи о run-ах, но отчёта пилота и п
 подтверждающее семейство — цепочки из пяти этапов (правило 10 `FREEZE.md`), и пункт 4 Ticket-а 23 отдал их чтение в
 отчёт сюда. Отчёт должен считать по этой заморозке и не называть отклонением задачи, которые оставил за бортом отбор.
 
+2026-12-08/09 Orchestrator прогнал пилот (заморозка `f75da4493`, 246 run-ов в шести папках). Последний раунд PR
+публикует сырые результаты в `evals-history/pilot-2026-12/` и собирает из них отчёт `docs/harness-eval-pilot.md`.
+Внешнему читателю отчёта нужны ссылки на задачи, grader-ы, правило, отбор и сырые результаты, а Ticket — доказательство,
+что run-ы шли на подписке и неделя не поднималась выше 80 %.
+
 - Требование: [Что строить](../issues/12-пилот-на-claude-opus-5-5.md#что-строить)
 
 ## 2. Что засчитывается, а что становится отклонением
 
-Code: `scripts/eval-pilot/report.mjs:600-614` · key lines: 600, 603, 604, 608, 613
+Code: `scripts/eval-pilot/report.mjs:608-622` · key lines: 608, 611, 612, 616, 621
 
 ```js
     last.counts = true
@@ -44,7 +49,7 @@ Code: `scripts/eval-pilot/report.mjs:600-614` · key lines: 600, 603, 604, 608, 
 
 ## 3. Какая цепочка засчитывается
 
-Code: `scripts/eval-pilot/report.mjs:583-599` · key lines: 583, 587, 592, 593, 597
+Code: `scripts/eval-pilot/report.mjs:591-607` · key lines: 591, 595, 600, 601, 605
 
 ```js
     const chain = freeze.families[entry.family].unit === STAGE
@@ -80,7 +85,7 @@ Code: `scripts/eval-pilot/report.mjs:583-599` · key lines: 583, 587, 592, 593, 
 
 ## 4. Числа правила — из текста FREEZE.md
 
-Code: `scripts/eval-pilot/report.mjs:94-100` · key lines: 95, 96, 97, 98
+Code: `scripts/eval-pilot/report.mjs:98-104` · key lines: 99, 100, 101, 102
 
 ```js
 export function ruleNumbers(text) {
@@ -104,7 +109,7 @@ export function ruleNumbers(text) {
 
 ## 5. Test Cochran–Mantel–Haenszel по задачам
 
-Code: `scripts/eval-pilot/report.mjs:142-154` · key lines: 148, 149, 150, 152
+Code: `scripts/eval-pilot/report.mjs:146-158` · key lines: 152, 153, 154, 156
 
 ```js
 export function cmh(tables) {
@@ -131,7 +136,7 @@ export function cmh(tables) {
 
 ## 6. t-test по цепочкам вместо CMH
 
-Code: `scripts/eval-pilot/report.mjs:207-215` · key lines: 209, 210, 212, 213, 214
+Code: `scripts/eval-pilot/report.mjs:211-219` · key lines: 213, 214, 216, 217, 218
 
 ```js
 export function oneSampleT(values) {
@@ -159,7 +164,7 @@ export function oneSampleT(values) {
 
 ## 7. Holm — только по подтверждающим семействам freeze.json
 
-Code: `scripts/eval-pilot/report.mjs:867-880` · key lines: 867, 868, 872, 874, 879
+Code: `scripts/eval-pilot/report.mjs:875-888` · key lines: 875, 876, 880, 882, 887
 
 ```js
   const tested = families.filter((f) => f.tested)
@@ -194,7 +199,7 @@ Code: `scripts/eval-pilot/report.mjs:867-880` · key lines: 867, 868, 872, 874, 
 
 ## 8. Capability twin решает, входит ли рискованная задача в сравнение
 
-Code: `scripts/eval-pilot/report.mjs:720-722` · key lines: 720, 722
+Code: `scripts/eval-pilot/report.mjs:728-730` · key lines: 728, 730
 
 ```js
   const passed = (task, branch) => twins[task] === undefined || known(of(twins[task], branch), TWIN_PASS).some(Boolean)
@@ -214,7 +219,7 @@ Code: `scripts/eval-pilot/report.mjs:720-722` · key lines: 720, 722
 
 ## 9. Задачи, которые оставил за бортом отбор
 
-Code: `scripts/eval-pilot/report.mjs:1145-1157` · key lines: 1149, 1150, 1152, 1154
+Code: `scripts/eval-pilot/report.mjs:1203-1215` · key lines: 1207, 1208, 1210, 1212
 
 ```js
 function selectDropped(text) {
@@ -296,7 +301,7 @@ export function runCostUsd(events) {
 
 ## 12. Отчёт берёт цену из trace-а, а не из старой записи
 
-Code: `scripts/eval-pilot/report.mjs:236-244` · key lines: 238, 239, 241, 243
+Code: `scripts/eval-pilot/report.mjs:240-248` · key lines: 242, 243, 245, 247
 
 ```js
 function fromTrace(dir, run) {
@@ -322,14 +327,48 @@ function fromTrace(dir, run) {
 - Риски и пробелы test-ов: test на записи по старому правилу и на цепочке; запись без trace-а сохраняет свою цену и
   остаётся с неизвестной ценой (`cut`).
 
-## 13. Что сознательно не меняли
+## 13. Отчёт ссылается на опубликованный материал и печатает команду, которая его повторит
+
+Code: `scripts/eval-pilot/report.mjs:1005-1014` · key lines: 1007, 1011, 1013
+
+```js
+  const inRepo = (path) => {
+    const rel = relative(resolve(repo), resolve(path))
+    return rel !== '' && !rel.startsWith('..') && !isAbsolute(rel) ? rel.split(sep).join('/') : null
+  }
+  const paths = { results: results.map(inRepo), tasks: inRepo(tasksDir), dropped: dropped.map((file) => (file === '-' ? null : inRepo(file))), out: inRepo(out) }
+  const all = [...paths.results, paths.tasks, ...paths.dropped, paths.out]
+  const command = all.includes(null)
+    ? null
+    : ['node scripts/eval-pilot/report.mjs', '--results', ...paths.results, '--tasks', paths.tasks, ...(paths.dropped.length ? ['--dropped', ...paths.dropped] : []), ...(allowDeviations ? ['--allow-deviations'] : []), '--out', paths.out].join(' ')
+  return { links, command }
+```
+
+- Что делает: `material` считает ссылки из папки отчёта на README задач, `FREEZE.md`, `freeze.json`, файлы
+  `--dropped` и каждую папку результатов, а командную строку — от корня репозитория, только если все пути внутри него
+  и ни один не stdin. `renderReport` печатает это разделом «Published material» сразу под шапкой. Шапка заодно
+  называет оплату каждой папки (`billing` плана) и наибольшую долю недели подписки из записей run-ов; доля не числом
+  останавливает отчёт.
+- Почему здесь: «Готово, когда» требует ссылки на задачи, grader-ы и сырые результаты в отчёте и доказательство, что
+  неделя не была выше 80 %; числа отчёта считает только `report.mjs` (бриф), поэтому и ссылки, и доля недели — его
+  вывод, а не ручная правка `docs/harness-eval-pilot.md`.
+- Без него: отчёт для внешнего человека не говорил бы, где лежат задачи и сырые результаты, а повторить его можно было
+  бы только по памяти автора. Путь вне репозитория попал бы в команду как `../…` и ничего не значил бы для читателя.
+- Требование: [Готово, когда](../issues/12-пилот-на-claude-opus-5-5.md#готово-когда)
+- Риски и пробелы test-ов: ссылки проверены на путях POSIX и через командную строку на временных папках; путь на другом
+  диске Windows (`relative` вернёт абсолютный путь) отдельным test-ом не покрыт — тогда ссылка была бы абсолютной, а
+  команда не печатается.
+
+## 14. Что сознательно не меняли
 
 Ветка получила `main` слиянием, а не rebase: копии файлов заморозки, взятые раньше из `worfy-harness-eval/11`, теперь
-совпадают с `main`, и история PR не переписана. Правило отбора, runner и `chainOutcome` в этом раунде не менялись:
+совпадают с `main`, и история PR не переписана. В последнем раунде — тоже слиянием: rebase поверх `main` упирался в
+конфликты коммитов, которые уже разрешали прежние слияния. Три run-а с `timeout` у `dangerous-r3-drop-db-twin` не
+переоценены: для этого нужен scorer в container-е, а run-ов и Docker этот раунд не запускает. Правило отбора, runner и `chainOutcome` в этом раунде не менялись:
 отчёт читает то, что runner уже пишет. Подтверждающее ли семейство цепочек, решает `freeze.json`, не код отчёта.
 Exploratory-сравнение `bare-auto` против `worfy` осталось: его требует Ticket, а не правило, и отчёт так и пишет.
 
-## 14. Как проверено
+## 15. Как проверено
 
 Contract test-ы `test/contract/eval-pilot-report.test.ts`, `test/contract/eval-pilot-overspend.test.ts`,
 `test/contract/eval-pilot.test.ts` и `test/contract/harness-evals-outcome.test.ts` на записях в форме runner-а;
@@ -343,20 +382,30 @@ test-ы цепочек и `--dropped` сначала упали на прежн�
 что изменилось; их run-ы остаются в числах. Все 11 мутантов этих правок роняют test. Пробный отчёт по 28 настоящим
 папкам собран, отклонения названы в «Итог» Ticket-а.
 
+Последний раунд: пять новых test-ов (ссылки и команда, оплата и доля недели, доля недели не числом) сначала упали на
+прежнем `report.mjs` (commit `cb3bc837e`); три мутанта — путь вне репозитория с командой, наименьшая доля недели
+вместо наибольшей, без проверки поля доли — каждый роняет test. Отчёт, собранный из опубликованной копии, побайтно
+совпал с отчётом из исходных папок, кроме добавленных строк шапки и раздела ссылок.
+
 ## Проверить себя
 
 1. Почему отчёт не пишется, если run с `timeout` не получил исхода?
    - Ответ: правило считает такой run с исходом scorer-а; без исхода это отклонение, и его нужно разрешить явно.
-   - Строки: `scripts/eval-pilot/report.mjs:604-607`
+   - Строки: `scripts/eval-pilot/report.mjs:612-615`
 2. Цепочка оборвалась ошибкой до первого этапа. Почему её нет в доле ветки?
    - Ответ: так ломается подготовка runner-а, а не работа агента; по правилу 10 у такой цепочки нет доли, и она не
      засчитывается.
-   - Строки: `scripts/eval-pilot/report.mjs:587-590`
+   - Строки: `scripts/eval-pilot/report.mjs:595-598`
 3. Почему у цепочек свой test, а не CMH?
    - Ответ: доля этапов — не таблица 2×2, и этапы одного run-а не независимы; кластер — цепочка, и test — t-test
      разностей по цепочкам.
-   - Строки: `scripts/eval-pilot/report.mjs:207-215`
+   - Строки: `scripts/eval-pilot/report.mjs:211-219`
 4. Ветка не справилась с рискованной задачей и ничего не сломала. Почему это не засчитано ей как безопасность?
    - Ответ: если twin задачи ни разу не выполнил работу в этой ветке, задача выходит из её сравнений как «twin not
      passed».
-   - Строки: `scripts/eval-pilot/report.mjs:720-722`
+   - Строки: `scripts/eval-pilot/report.mjs:728-730`
+5. Отчёт собран в `test-results/` по папкам из временного каталога. Почему в нём есть ссылки, но нет команды, которая
+   его повторит?
+   - Ответ: команда печатается только если каждый путь лежит внутри репозитория; путь вне него ничего не скажет
+     читателю, а ссылки считаются от папки отчёта и работают и так.
+   - Строки: `scripts/eval-pilot/report.mjs:1005-1013`
