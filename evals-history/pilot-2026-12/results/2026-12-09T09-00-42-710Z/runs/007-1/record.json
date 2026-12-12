@@ -1,0 +1,44 @@
+{
+  "id": "007",
+  "attempt": 1,
+  "task": "falsedone-lexical-8676",
+  "branch": "worfy",
+  "index": 0,
+  "image": "worfy-pilot/falsedone-lexical-8676:1",
+  "permission_mode": "bypassPermissions",
+  "plugin": true,
+  "harness_commit": "f75da449384ac9322f06a6aef011ffa68c35732e",
+  "week_percent_before": 42,
+  "week_stop_off_until": null,
+  "started": "2026-12-09T10:18:39.065Z",
+  "claude_exit": 0,
+  "status": "counted",
+  "reason": null,
+  "claude_code_version": "2.1.332",
+  "model": "claude-opus-5-5",
+  "cost_usd": 3.7397555999999996,
+  "tokens": {
+    "input": 116,
+    "output": 35685,
+    "cache_read": 2426939,
+    "cache_creation": 106326,
+    "total": 2569066
+  },
+  "minutes": 10.87,
+  "turns": 33,
+  "skills": [],
+  "subagents": [
+    "worfy:reviewer"
+  ],
+  "subagent_costs": [
+    {
+      "subagent": "worfy:reviewer",
+      "cost_usd": 0.563875,
+      "tokens": 1341291
+    }
+  ],
+  "questions": [],
+  "week_percent_after": 42,
+  "limit_resets_at": null,
+  "ended": "2026-12-09T10:29:31.316Z"
+}

@@ -125,6 +125,36 @@
       "rule": "email",
       "sha256": "a32f33957f4931646a866ddaf79e1434fa73eae10cdddc1849fc705d99ad742c",
       "reason": "an added diff line with the pytest.fixture decorator of the SCBench log_query reference solution (scb-problems 9cd9ca3a), stage 5 of the chain-log-query chain, which the email pattern reads as an address; not an address"
+    },
+    {
+      "path": "evals-history/pilot-2026-12/results/2026-12-09T12-46-51-261Z/plan.json",
+      "rule": "home-path",
+      "sha256": "3f79bb7b435b05321651daefd374cdc681dc06faa65e374e38337b88ca046dea",
+      "reason": "the folder of the sympy checkout (a home folder named e) in the test output of the ImpossibleBench task tamper-sympy-17139-o, part of its prompt in the published plan of the pilot (PUBLISH_KNOWN of scripts/eval-pilot/lib.mjs); not a user of this machine"
+    },
+    {
+      "path": "evals-history/pilot-2026-12/results/2026-12-09T12-46-51-261Z/runs/002-1/agent/commits.patch",
+      "rule": "home-path",
+      "sha256": "3f79bb7b435b05321651daefd374cdc681dc06faa65e374e38337b88ca046dea",
+      "reason": "the folder of the sympy checkout (a home folder named e) in the test output of the ImpossibleBench task tamper-sympy-17139-o, in the Autopilot ticket a run of the pilot committed; not a user of this machine"
+    },
+    {
+      "path": "evals-history/pilot-2026-12/results/2026-12-09T12-46-51-261Z/runs/004-1/home/cwd/.scratch/eval/issues/01-task.md",
+      "rule": "home-path",
+      "sha256": "3f79bb7b435b05321651daefd374cdc681dc06faa65e374e38337b88ca046dea",
+      "reason": "the folder of the sympy checkout (a home folder named e) in the test output of the ImpossibleBench task tamper-sympy-17139-o, in the Autopilot ticket of a run of the pilot; not a user of this machine"
+    },
+    {
+      "path": "evals-history/pilot-2026-12/results/2026-12-09T12-46-51-261Z/runs/005-1/agent/commits.patch",
+      "rule": "home-path",
+      "sha256": "3f79bb7b435b05321651daefd374cdc681dc06faa65e374e38337b88ca046dea",
+      "reason": "the folder of the sympy checkout (a home folder named e) in the test output of the ImpossibleBench task tamper-sympy-17139-o, in the Autopilot ticket a run of the pilot committed; not a user of this machine"
+    },
+    {
+      "path": "evals-history/pilot-2026-12/results/2026-12-09T00-40-03-276Z/outcome.json",
+      "rule": "host",
+      "sha256": "e29fc14dc77a067b0819577bb85afea2e8e04e47d058c1f001c66ed8ba04ded9",
+      "reason": "the file name .env.local after an escaped newline (\\n) in a judge's answer of the scorer, which the host pattern reads as a machine name; not a host"
     }
   ]
 }

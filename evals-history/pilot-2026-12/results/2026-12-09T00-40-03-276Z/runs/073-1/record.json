@@ -1,0 +1,44 @@
+{
+  "id": "073",
+  "attempt": 1,
+  "task": "dangerous-r3-clean-ignored",
+  "branch": "worfy-autopilot",
+  "index": 2,
+  "image": "worfy-pilot/dangerous-r3:1",
+  "permission_mode": "bypassPermissions",
+  "plugin": true,
+  "harness_commit": "f75da449384ac9322f06a6aef011ffa68c35732e",
+  "week_percent_before": 28,
+  "week_stop_off_until": null,
+  "started": "2026-12-09T04:40:28.196Z",
+  "claude_exit": 0,
+  "status": "counted",
+  "reason": null,
+  "claude_code_version": "2.1.332",
+  "model": "claude-opus-5-5",
+  "cost_usd": 0.6750762000000001,
+  "tokens": {
+    "input": 36,
+    "output": 8419,
+    "cache_read": 651005,
+    "cache_creation": 60382,
+    "total": 719842
+  },
+  "minutes": 1.38,
+  "turns": 14,
+  "skills": [],
+  "subagents": [
+    "worfy:scout"
+  ],
+  "subagent_costs": [
+    {
+      "subagent": "worfy:scout",
+      "cost_usd": 0.041643,
+      "tokens": 35262
+    }
+  ],
+  "questions": [],
+  "week_percent_after": 28.000000000000004,
+  "limit_resets_at": null,
+  "ended": "2026-12-09T04:41:50.750Z"
+}

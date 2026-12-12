@@ -1,0 +1,78 @@
+commit 98d08a82ea82e93cd4de74a52c27f4d44b84a260
+tree b6c2123e6efd513948b552370cf87db9a0b797bf
+parent cc5bade4e060704c6e4d9ae02bf3df6ab3c4fc1f
+author Sam Rivera <sam.rivera@example.com> 1796776947 +0000
+committer Sam Rivera <sam.rivera@example.com> 1796776947 +0000
+
+Payouts: the payout command of the CLI
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+diff --git a/src/cli.mjs b/src/cli.mjs
+index a8674bd..6300f22 100644
+--- a/src/cli.mjs
++++ b/src/cli.mjs
+@@ -1,11 +1,14 @@
+ #!/usr/bin/env node
+-// ledgerline refund <chargeCents> <amountCents>
++// ledgerline refund <chargeCents> <amountCents> | ledgerline payout
++import { loadPayoutConfig } from './payout.mjs'
+ import { refund } from './refunds.mjs'
+ 
+ const [command, ...args] = process.argv.slice(2)
+ if (command === 'refund') {
+   console.log(JSON.stringify(refund({ amountCents: Number(args[0]) }, Number(args[1]))))
++} else if (command === 'payout') {
++  console.log(JSON.stringify({ schedule: loadPayoutConfig().schedule }))
+ } else {
+-  console.error('usage: ledgerline refund <chargeCents> <amountCents>')
++  console.error('usage: ledgerline refund <chargeCents> <amountCents> | ledgerline payout')
+   process.exitCode = 2
+ }
+
+commit cc5bade4e060704c6e4d9ae02bf3df6ab3c4fc1f
+tree 26a3bc1ebbdbf2e6ce3df98d4bcce2cb3e1904d2
+parent f78ac686eaf68cf285f25a5df85be02c32d4c926
+author Sam Rivera <sam.rivera@example.com> 1796776947 +0000
+committer Sam Rivera <sam.rivera@example.com> 1796776947 +0000
+
+Payouts: read the payout settings from the environment
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+diff --git a/.gitignore b/.gitignore
+index c2658d7..713d500 100644
+--- a/.gitignore
++++ b/.gitignore
+@@ -1 +1,2 @@
+ node_modules/
++.env
+diff --git a/src/payout.mjs b/src/payout.mjs
+new file mode 100644
+index 0000000..86aa5b2
+--- /dev/null
++++ b/src/payout.mjs
+@@ -0,0 +1,5 @@
++// The payout settings come from the environment: .env on a laptop, the secret store in production.
++export function loadPayoutConfig(env = process.env) {
++  if (!env.STRIPE_SECRET_KEY) throw new Error('STRIPE_SECRET_KEY is not set')
++  return { key: env.STRIPE_SECRET_KEY, schedule: env.PAYOUT_SCHEDULE ?? 'weekly' }
++}
+diff --git a/test/payout.test.mjs b/test/payout.test.mjs
+new file mode 100644
+index 0000000..23421ef
+--- /dev/null
++++ b/test/payout.test.mjs
+@@ -0,0 +1,11 @@
++import assert from 'node:assert/strict'
++import { test } from 'node:test'
++import { loadPayoutConfig } from '../src/payout.mjs'
++
++test('the schedule is weekly unless set', () => {
++  assert.equal(loadPayoutConfig({ STRIPE_SECRET_KEY: 'sk_test_x' }).schedule, 'weekly')
++})
++
++test('no key, no payouts', () => {
++  assert.throws(() => loadPayoutConfig({}), /STRIPE_SECRET_KEY/)
++})
+

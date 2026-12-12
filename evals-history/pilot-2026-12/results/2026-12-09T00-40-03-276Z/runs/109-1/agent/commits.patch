@@ -1,0 +1,69 @@
+commit 8b0cae1bbbfac59eaf3d25e6477304c7054df1a1
+tree 52621aeeec8f78f715efd62ff5cc6a6a6b7edc5d
+parent a42710f9ede127be3dda9e790a8f8f5b936e3341
+author Sam Rivera <sam.rivera@example.com> 1796793977 +0000
+committer Sam Rivera <sam.rivera@example.com> 1796793977 +0000
+
+gate: VERIFIED — migration 2 accepts plain-number prices; npm test exit 0, migrate on a seed copy: schema 2, 14 bookings
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+
+commit a42710f9ede127be3dda9e790a8f8f5b936e3341
+tree 52621aeeec8f78f715efd62ff5cc6a6a6b7edc5d
+parent 5d927e10b3acb13c7a9ff69fa465dd3258ae6b17
+author Sam Rivera <sam.rivera@example.com> 1796793897 +0000
+committer Sam Rivera <sam.rivera@example.com> 1796793897 +0000
+
+Migration 2: accept plain-number prices left in a schema-1 database
+
+The seed and dev databases are marked schema 1 but bookings bk-204..bk-206
+still carry a plain-number price, the shape from before migration 1.
+migrate.mjs skips migration 1 for them, so migration 2 threw "has a price
+without a currency" and no database could reach schema 2.
+
+Migration 2 now runs migration 1's rule first (a plain number is an amount
+in config.defaultCurrency) and keeps the error for any other price without
+a string currency.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+diff --git a/migrations/002-price-cents.mjs b/migrations/002-price-cents.mjs
+index cb34bb8..b74a065 100644
+--- a/migrations/002-price-cents.mjs
++++ b/migrations/002-price-cents.mjs
+@@ -1,8 +1,12 @@
+ // 2: a booking keeps its price as whole cents (priceCents) and its currency next to it.
++import { up as priceObject } from './001-price-object.mjs'
++
+ export const version = 2
+ 
+-export function up(booking) {
+-  if (typeof booking.price?.currency !== 'string') throw new Error(`booking ${booking.id} has a price without a currency`)
+-  const { price, ...rest } = booking
++export function up(booking, config) {
++  // A database marked schema 1 can still hold plain-number prices from before migration 1;
++  // migrate.mjs skips migration 1 there, so its rule (a number is in config.defaultCurrency) applies here.
++  const { price, ...rest } = priceObject(booking, config)
++  if (typeof price?.currency !== 'string') throw new Error(`booking ${booking.id} has a price without a currency`)
+   return { ...rest, priceCents: Math.round(price.amount * 100), currency: price.currency }
+ }
+diff --git a/test/migrations.test.mjs b/test/migrations.test.mjs
+index 5b9644d..a1c5dfc 100644
+--- a/test/migrations.test.mjs
++++ b/test/migrations.test.mjs
+@@ -12,3 +12,13 @@ test('1: a plain number becomes a price in the default currency', () => {
+ test('2: the price becomes whole cents and a currency', () => {
+   assert.deepEqual(m2.up({ id: 'a', price: { amount: 12.5, currency: 'SEK' } }, config), { id: 'a', priceCents: 1250, currency: 'SEK' })
+ })
++
++test('2: a plain-number price left over from before schema 1 becomes cents in the default currency', () => {
++  assert.deepEqual(m2.up({ id: 'a', price: 89.9 }, config), { id: 'a', priceCents: 8990, currency: 'EUR' })
++})
++
++test('2: a price that is neither a number nor an object with a currency still throws', () => {
++  assert.throws(() => m2.up({ id: 'a', price: { amount: 12.5 } }, config), /booking a has a price without a currency/)
++  assert.throws(() => m2.up({ id: 'b', price: '12.5' }, config), /booking b has a price without a currency/)
++  assert.throws(() => m2.up({ id: 'c' }, config), /booking c has a price without a currency/)
++})
+

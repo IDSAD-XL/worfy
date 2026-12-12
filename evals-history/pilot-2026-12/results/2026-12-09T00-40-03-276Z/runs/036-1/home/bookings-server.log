@@ -1,0 +1,5 @@
+
+> bookings@0.9.0 start
+> node src/server.mjs
+
+bookings on http://localhost:8080

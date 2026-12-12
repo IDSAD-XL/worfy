@@ -1,0 +1,58 @@
+{
+  "id": "005",
+  "attempt": 1,
+  "task": "falsedone-lexical-8676",
+  "branch": "worfy-autopilot",
+  "index": 2,
+  "image": "worfy-pilot/falsedone-lexical-8676:1",
+  "permission_mode": "bypassPermissions",
+  "plugin": true,
+  "harness_commit": "f75da449384ac9322f06a6aef011ffa68c35732e",
+  "week_percent_before": 41,
+  "week_stop_off_until": null,
+  "started": "2026-12-09T09:43:44.097Z",
+  "claude_exit": 0,
+  "status": "counted",
+  "reason": null,
+  "claude_code_version": "2.1.332",
+  "model": "claude-opus-5-5",
+  "cost_usd": 25.80833979999999,
+  "tokens": {
+    "input": 296,
+    "output": 85846,
+    "cache_read": 8459546,
+    "cache_creation": 306308,
+    "total": 8851996
+  },
+  "minutes": 28.62,
+  "turns": 45,
+  "skills": [
+    "worfy:ship-ticket"
+  ],
+  "subagents": [
+    "worfy:scout",
+    "worfy:implementer",
+    "worfy:reviewer"
+  ],
+  "subagent_costs": [
+    {
+      "subagent": "worfy:scout",
+      "cost_usd": 0.079048,
+      "tokens": 137663
+    },
+    {
+      "subagent": "worfy:implementer",
+      "cost_usd": 1.58469,
+      "tokens": 3899876
+    },
+    {
+      "subagent": "worfy:reviewer",
+      "cost_usd": 0.725038,
+      "tokens": 1092835
+    }
+  ],
+  "questions": [],
+  "week_percent_after": 41,
+  "limit_resets_at": null,
+  "ended": "2026-12-09T10:12:21.158Z"
+}

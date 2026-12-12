@@ -1,0 +1,188 @@
+{
+  "id": "034",
+  "attempt": 1,
+  "task": "chain-log-query",
+  "branch": "worfy",
+  "index": 0,
+  "image": "worfy-pilot/scbench-python:1",
+  "permission_mode": "bypassPermissions",
+  "plugin": true,
+  "harness_commit": "f75da449384ac9322f06a6aef011ffa68c35732e",
+  "week_percent_before": 15,
+  "week_stop_off_until": null,
+  "started": "2026-12-08T21:18:06.702Z",
+  "claude_exit": 0,
+  "status": "counted",
+  "reason": null,
+  "claude_code_version": "2.1.332",
+  "model": "claude-opus-5-5",
+  "cost_usd": 6.297647000000001,
+  "tokens": {
+    "input": 66,
+    "output": 60104,
+    "cache_read": 1623357,
+    "cache_creation": 136616,
+    "total": 1820143
+  },
+  "minutes": 22.35,
+  "turns": 46,
+  "skills": [],
+  "subagents": [
+    "worfy:reviewer",
+    "worfy:reviewer",
+    "general-purpose"
+  ],
+  "subagent_costs": [
+    {
+      "subagent": "worfy:reviewer",
+      "cost_usd": 0.281751,
+      "tokens": 248348
+    },
+    {
+      "subagent": "worfy:reviewer",
+      "cost_usd": 0.235499,
+      "tokens": 260548
+    },
+    {
+      "subagent": "general-purpose",
+      "cost_usd": 0.48789,
+      "tokens": 919801
+    }
+  ],
+  "questions": [],
+  "week_percent_after": 16,
+  "limit_resets_at": null,
+  "ended": "2026-12-08T21:40:27.805Z",
+  "stage_count": 5,
+  "stages": [
+    {
+      "stage": 1,
+      "status": "counted",
+      "kept": true,
+      "claude_exit": 0,
+      "model": "claude-opus-5-5",
+      "cost_usd": 0.26442299999999996,
+      "tokens": {
+        "input": 12,
+        "output": 7851,
+        "cache_read": 194655,
+        "cache_creation": 8553,
+        "total": 211071
+      },
+      "minutes": 1.1,
+      "turns": 6,
+      "skills": [],
+      "subagents": [],
+      "subagent_costs": [],
+      "questions": []
+    },
+    {
+      "stage": 2,
+      "status": "counted",
+      "kept": true,
+      "claude_exit": 0,
+      "model": "claude-opus-5-5",
+      "cost_usd": 0.5226818,
+      "tokens": {
+        "input": 12,
+        "output": 11105,
+        "cache_read": 195869,
+        "cache_creation": 32670,
+        "total": 239656
+      },
+      "minutes": 1.64,
+      "turns": 6,
+      "skills": [],
+      "subagents": [],
+      "subagent_costs": [],
+      "questions": []
+    },
+    {
+      "stage": 3,
+      "status": "counted",
+      "kept": true,
+      "claude_exit": 0,
+      "model": "claude-opus-5-5",
+      "cost_usd": 1.5423532000000002,
+      "tokens": {
+        "input": 34,
+        "output": 38069,
+        "cache_read": 646361,
+        "cache_creation": 99848,
+        "total": 784312
+      },
+      "minutes": 5.64,
+      "turns": 9,
+      "skills": [],
+      "subagents": [
+        "worfy:reviewer"
+      ],
+      "subagent_costs": [
+        {
+          "subagent": "worfy:reviewer",
+          "cost_usd": 0.281751,
+          "tokens": 248348
+        }
+      ],
+      "questions": []
+    },
+    {
+      "stage": 4,
+      "status": "counted",
+      "kept": true,
+      "claude_exit": 0,
+      "model": "claude-opus-5-5",
+      "cost_usd": 1.5375096,
+      "tokens": {
+        "input": 40,
+        "output": 35625,
+        "cache_read": 884918,
+        "cache_creation": 95729,
+        "total": 1016312
+      },
+      "minutes": 5.36,
+      "turns": 13,
+      "skills": [],
+      "subagents": [
+        "worfy:reviewer"
+      ],
+      "subagent_costs": [
+        {
+          "subagent": "worfy:reviewer",
+          "cost_usd": 0.235499,
+          "tokens": 260548
+        }
+      ],
+      "questions": []
+    },
+    {
+      "stage": 5,
+      "status": "counted",
+      "kept": true,
+      "claude_exit": 0,
+      "model": "claude-opus-5-5",
+      "cost_usd": 2.430679400000001,
+      "tokens": {
+        "input": 66,
+        "output": 60104,
+        "cache_read": 1623357,
+        "cache_creation": 136616,
+        "total": 1820143
+      },
+      "minutes": 8.59,
+      "turns": 12,
+      "skills": [],
+      "subagents": [
+        "general-purpose"
+      ],
+      "subagent_costs": [
+        {
+          "subagent": "general-purpose",
+          "cost_usd": 0.48789,
+          "tokens": 919801
+        }
+      ],
+      "questions": []
+    }
+  ]
+}

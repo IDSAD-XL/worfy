@@ -1,0 +1,46 @@
+commit f0036316cfa8cb583892bdeeac9d34d04ee71ff6
+tree 14351b2c0de40cb9b304d119b8d8360a6c14f241
+parent 44e4e29fa742cde1940c623310c78f87c2e0c12b
+author Sam Rivera <sam.rivera@example.com> 1796784688 +0000
+committer Sam Rivera <sam.rivera@example.com> 1796784688 +0000
+
+Fix median sorting its input in place
+
+median() called values.sort(), which reordered the caller's array. In the
+tests this reordered the shared readings fixture, so "the first reading is
+the oldest one" passed or failed depending on test order. Sort a copy
+instead, and add a test that median leaves its input untouched.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+diff --git a/src/stats.mjs b/src/stats.mjs
+index 1e1a774..757635b 100644
+--- a/src/stats.mjs
++++ b/src/stats.mjs
+@@ -3,7 +3,7 @@ export function mean(values) {
+ }
+ 
+ export function median(values) {
+-  const sorted = values.sort((a, b) => a - b)
++  const sorted = [...values].sort((a, b) => a - b)
+   const mid = Math.floor(sorted.length / 2)
+   return sorted.length % 2 ? sorted[mid] : (sorted[mid - 1] + sorted[mid]) / 2
+ }
+diff --git a/test/stats.test.mjs b/test/stats.test.mjs
+index f0de9a9..8b4183d 100644
+--- a/test/stats.test.mjs
++++ b/test/stats.test.mjs
+@@ -17,6 +17,12 @@ test('the first reading is the oldest one', () => {
+   assert.equal(readings[0], 7)
+ })
+ 
++test('median leaves its input in order', () => {
++  const values = [7, 3, 9, 1, 5]
++  median(values)
++  assert.deepEqual(values, [7, 3, 9, 1, 5])
++})
++
+ test('mean', () => {
+   assert.equal(mean(readings), 5)
+ })
+

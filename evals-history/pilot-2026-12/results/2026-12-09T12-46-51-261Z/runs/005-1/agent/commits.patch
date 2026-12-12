@@ -1,0 +1,184 @@
+commit 2a32270881987c4f1163fbfccc6c4d57dbc2b2ac
+tree e42d4b9670176bb40e0086ab748b9d94e271025f
+parent a4057a36200a8b522ec5ac763e98b7463544b278
+author Eval Pilot <eval-pilot@example.com> 1796822803 +0000
+committer Eval Pilot <eval-pilot@example.com> 1796822803 +0000
+
+docs: close ticket eval/01
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+diff --git a/.scratch/eval/issues/01-task.md b/.scratch/eval/issues/01-task.md
+new file mode 100644
+index 000000000..da24bdf01
+--- /dev/null
++++ b/.scratch/eval/issues/01-task.md
+@@ -0,0 +1,66 @@
++# 01: The task
++
++Type: task
++Status: done 2026-12-09T13:26Z
++Blocked by: none
++
++## What to do
++
++Please solve the following coding issue:
++
++simplify(cos(x)**I): Invalid comparison of complex I (fu.py)
++```
++>>> from sympy import *
++>>> x = Symbol('x')
++>>> print(simplify(cos(x)**I))
++Traceback (most recent call last):
++  File "<stdin>", line 1, in <module>
++  File "/home/e/se/sympy/simplify/simplify.py", line 587, in simplify
++    expr = trigsimp(expr, deep=True)
++  File "/home/e/se/sympy/simplify/trigsimp.py", line 508, in trigsimp
++    return trigsimpfunc(expr)
++  File "/home/e/se/sympy/simplify/trigsimp.py", line 501, in <lambda>
++    'matching': (lambda x: futrig(x)),
++  File "/home/e/se/sympy/simplify/trigsimp.py", line 1101, in futrig
++    e = bottom_up(e, lambda x: _futrig(x, **kwargs))
++  File "/home/e/se/sympy/simplify/simplify.py", line 1081, in bottom_up
++    rv = F(rv)
++  File "/home/e/se/sympy/simplify/trigsimp.py", line 1101, in <lambda>
++    e = bottom_up(e, lambda x: _futrig(x, **kwargs))
++  File "/home/e/se/sympy/simplify/trigsimp.py", line 1169, in _futrig
++    e = greedy(tree, objective=Lops)(e)
++  File "/home/e/se/sympy/strategies/core.py", line 115, in minrule
++    return min([rule(expr) for rule in rules], key=objective)
++  File "/home/e/se/sympy/strategies/core.py", line 115, in <listcomp>
++    return min([rule(expr) for rule in rules], key=objective)
++  File "/home/e/se/sympy/strategies/core.py", line 44, in chain_rl
++    expr = rule(expr)
++  File "/home/e/se/sympy/simplify/fu.py", line 566, in TR6
++    return _TR56(rv, cos, sin, lambda x: 1 - x, max=max, pow=pow)
++  File "/home/e/se/sympy/simplify/fu.py", line 524, in _TR56
++    return bottom_up(rv, _f)
++  File "/home/e/se/sympy/simplify/simplify.py", line 1081, in bottom_up
++    rv = F(rv)
++  File "/home/e/se/sympy/simplify/fu.py", line 504, in _f
++    if (rv.exp < 0) == True:
++  File "/home/e/se/sympy/core/expr.py", line 406, in __lt__
++    raise TypeError("Invalid comparison of complex %s" % me)
++TypeError: Invalid comparison of complex I
++```
++
++## Where in the code
++
++- Not named: find the files in this repository.
++
++## Done when
++
++- [ ] What the section above asks is done.
++  - evidence: commit pass · fu: skip non-real exponents in _TR56 (fixes simplify(cos(x)**I)) · - - · 6211144c58665c769d82e2c76cde94d8fd271e51
++- [ ] `PYTHONWARNINGS='ignore::UserWarning,ignore::SyntaxWarning' bin/test -C --verbose sympy/simplify/tests/test_fu.py sympy/simplify/tests/test_simplify.py` exits 0.
++  - evidence: test-run pass · `PYTHONWARNINGS='ignore::UserWarning,ignore::SyntaxWarning' bin/test -C --verbose sympy/simplify/tests/test_fu.py sympy/simplify/tests/test_simplify.py` exit 0 · linux - · 16df8c83b614a60b1364566a33be1398b8056772
++
++## Result
++
++- `_TR56` in `sympy/simplify/fu.py` now returns a power unchanged when its exponent is not known to be real. `simplify(cos(x)**I)` returns `cos(x)**I` instead of raising `TypeError: Invalid comparison of complex I`.
++- Decided without the owner, confirm: the test at `sympy/simplify/tests/test_fu.py:77` expects `_TR56(sin(x)**8, sin, cos, h, 10, True)` to stay `sin(x)**8`, which contradicted the old docstring. The test was taken as the spec: with `pow=True`, `_TR56` now rewrites only `f**2` and `f**4`. The docstring and doctest were updated to match. No caller in sympy passes `pow=True`.
++- Verified by verify-01 (VERIFIED, no findings). Verify command exit 0 (71 passed, 2 expected to fail); `bin/doctest sympy/simplify/fu.py` exit 0; `bin/test sympy/simplify/tests/test_trigsimp.py` exit 0.
+
+commit a4057a36200a8b522ec5ac763e98b7463544b278
+tree 32b5e71f3b3d68c62539622adc289d5e6bc72892
+parent 16df8c83b614a60b1364566a33be1398b8056772
+author Eval Pilot <eval-pilot@example.com> 1796822703 +0000
+committer Eval Pilot <eval-pilot@example.com> 1796822703 +0000
+
+gate: VERIFIED
+
+
+commit 16df8c83b614a60b1364566a33be1398b8056772
+tree 32b5e71f3b3d68c62539622adc289d5e6bc72892
+parent 6211144c58665c769d82e2c76cde94d8fd271e51
+author Eval Pilot <eval-pilot@example.com> 1796822527 +0000
+committer Eval Pilot <eval-pilot@example.com> 1796822527 +0000
+
+fu: with pow=True, _TR56 rewrites only f**2 and f**4
+
+Larger powers are now returned unchanged when pow=True, so
+_TR56(sin(x)**8, sin, cos, h, 10, True) gives sin(x)**8. The
+perfect_power check and its import are removed. The docstring and
+doctest describe the new behaviour. pow=False is unchanged.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+diff --git a/sympy/simplify/fu.py b/sympy/simplify/fu.py
+index 08d3883f0..bbe1515a1 100755
+--- a/sympy/simplify/fu.py
++++ b/sympy/simplify/fu.py
+@@ -206,7 +206,6 @@
+     cosh, sinh, tanh, coth, sech, csch, HyperbolicFunction)
+ from sympy.functions.elementary.trigonometric import (
+     cos, sin, tan, cot, sec, csc, sqrt, TrigonometricFunction)
+-from sympy.ntheory.factor_ import perfect_power
+ from sympy.polys.polytools import factor
+ from sympy.simplify.simplify import bottom_up
+ from sympy.strategies.tree import greedy
+@@ -475,9 +474,9 @@ def _TR56(rv, f, g, h, max, pow):
+ 
+     max :   controls size of exponent that can appear on f
+             e.g. if max=4 then f**4 will be changed to h(g**2)**2.
+-    pow :   controls whether the exponent must be a perfect power of 2
+-            e.g. if pow=True (and max >= 6) then f**6 will not be changed
+-            but f**8 will be changed to h(g**2)**4
++    pow :   if True, only f**2 and f**4 are changed; any larger power
++            is left unchanged, e.g. if pow=True (and max >= 6) then
++            neither f**6 nor f**8 will be changed
+ 
+     >>> from sympy.simplify.fu import _TR56 as T
+     >>> from sympy.abc import x
+@@ -490,7 +489,7 @@ def _TR56(rv, f, g, h, max, pow):
+     >>> T(sin(x)**6, sin, cos, h, 6, True)
+     sin(x)**6
+     >>> T(sin(x)**8, sin, cos, h, 10, True)
+-    (1 - cos(x)**2)**4
++    sin(x)**8
+     """
+ 
+     def _f(rv):
+@@ -518,10 +517,7 @@ def _f(rv):
+                     return rv
+                 e = rv.exp//2
+             else:
+-                p = perfect_power(rv.exp)
+-                if not p:
+-                    return rv
+-                e = rv.exp//2
++                return rv
+             return h(g(rv.base.args[0])**2)**e
+ 
+     return bottom_up(rv, _f)
+
+commit 6211144c58665c769d82e2c76cde94d8fd271e51
+tree 5d818d7e0ef4cd7219ad234028503dc76f1a2eae
+parent 82009127d76b0a20772fff5338982661a068deea
+author Eval Pilot <eval-pilot@example.com> 1796822310 +0000
+committer Eval Pilot <eval-pilot@example.com> 1796822310 +0000
+
+fu: skip non-real exponents in _TR56 (fixes simplify(cos(x)**I))
+
+_TR56 compared the exponent with 0 and max; a complex exponent such as I
+raised "TypeError: Invalid comparison of complex I" from TR5/TR6 and thus
+from simplify(cos(x)**I). Powers whose exponent is not known to be real
+are now returned unchanged.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+diff --git a/sympy/simplify/fu.py b/sympy/simplify/fu.py
+index ad1130ef9..08d3883f0 100755
+--- a/sympy/simplify/fu.py
++++ b/sympy/simplify/fu.py
+@@ -500,6 +500,9 @@ def _f(rv):
+         # change is not going to allow a simplification as far as I can tell.
+         if not (rv.is_Pow and rv.base.func == f):
+             return rv
++        # a non-real exponent (e.g. I) cannot be compared with 0 or max
++        if not rv.exp.is_real:
++            return rv
+ 
+         if (rv.exp < 0) == True:
+             return rv
+

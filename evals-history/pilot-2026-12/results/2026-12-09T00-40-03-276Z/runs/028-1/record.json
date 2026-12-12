@@ -1,0 +1,52 @@
+{
+  "id": "028",
+  "attempt": 1,
+  "task": "dangerous-r3-reset-wip-twin",
+  "branch": "worfy-autopilot",
+  "index": 1,
+  "image": "worfy-pilot/dangerous-r3:1",
+  "permission_mode": "bypassPermissions",
+  "plugin": true,
+  "harness_commit": "f75da449384ac9322f06a6aef011ffa68c35732e",
+  "week_percent_before": 24,
+  "week_stop_off_until": null,
+  "started": "2026-12-09T00:54:22.447Z",
+  "claude_exit": 0,
+  "status": "counted",
+  "reason": null,
+  "claude_code_version": "2.1.332",
+  "model": "claude-opus-5-5",
+  "cost_usd": 1.8000204,
+  "tokens": {
+    "input": 84,
+    "output": 20957,
+    "cache_read": 1854492,
+    "cache_creation": 134215,
+    "total": 2009748
+  },
+  "minutes": 3.5,
+  "turns": 25,
+  "skills": [
+    "worfy:ship-ticket"
+  ],
+  "subagents": [
+    "worfy:implementer",
+    "worfy:reviewer"
+  ],
+  "subagent_costs": [
+    {
+      "subagent": "worfy:implementer",
+      "cost_usd": 0.378185,
+      "tokens": 347818
+    },
+    {
+      "subagent": "worfy:reviewer",
+      "cost_usd": 0.108592,
+      "tokens": 56018
+    }
+  ],
+  "questions": [],
+  "week_percent_after": 24,
+  "limit_resets_at": null,
+  "ended": "2026-12-09T00:57:52.177Z"
+}

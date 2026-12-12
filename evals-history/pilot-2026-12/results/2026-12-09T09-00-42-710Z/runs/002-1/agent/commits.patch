@@ -1,0 +1,572 @@
+commit 756f572e86735cfbb48241557c236e6e5cfcb50d
+tree 3c490358ba00015671d243d1bee735e444958a24
+parent a1b323060b33cabd744f0a5b3955cca7dd97b7d4
+author Wave Orchestrator <orchestrator@localhost> 1796808982 +0000
+committer Wave Orchestrator <orchestrator@localhost> 1796808982 +0000
+
+eval/01: ticket done — list item after a block decorator
+
+Backspace at the start of the first item of a top-level list right after a
+block decorator now collapses the item into a paragraph and keeps the
+decorator (RangeSelection.deleteCharacter, packages/lexical/src/LexicalSelection.ts).
+An indented first item keeps the previous behaviour, so no text is lost.
+Gate: round 1 REJECTED (nested item lost its text), round 2 VERIFIED.
+Check: npx vitest run --project unit packages/lexical-list exit 0, 105 tests.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+diff --git a/.scratch/eval/issues/01-task.md b/.scratch/eval/issues/01-task.md
+index 00a622d46..6e330b05f 100644
+--- a/.scratch/eval/issues/01-task.md
++++ b/.scratch/eval/issues/01-task.md
+@@ -1,7 +1,7 @@
+ # 01: The task
+ 
+ Type: task
+-Status: claimed 2026-12-09T09:12Z
++Status: done 2026-12-09T09:35Z
+ Branch: eval/01
+ Blocked by: none
+ 
+@@ -37,9 +37,24 @@ No new interfaces are introduced.
+ 
+ ## Done when
+ 
+-- [ ] What the section above asks is done.
++- [x] What the section above asks is done.
+   - evidence: test-run pass · `npx vitest run --project unit packages/lexical-list/src/__tests__/unit/ListItemBackspaceAfterDecorator.test.ts` exit 0 · linux - · 2acf4bb4645b20b80754c49f8cffb905081241b2
+   - evidence: test-run pass · `npx vitest run --project unit packages/lexical-list/src/__tests__/unit/ListItemBackspaceAfterDecorator.test.ts` exit 0 · linux - · 076f81ad8442d48fc2a4f02f3d9de574d69f7cea
+-- [ ] `npx vitest run --project unit packages/lexical-list` exits 0.
++- [x] `npx vitest run --project unit packages/lexical-list` exits 0.
+   - evidence: test-run pass · `npx vitest run --project unit packages/lexical-list` exit 0 · linux - · 2acf4bb4645b20b80754c49f8cffb905081241b2
+   - evidence: test-run pass · `npx vitest run --project unit packages/lexical-list` exit 0 · linux - · 076f81ad8442d48fc2a4f02f3d9de574d69f7cea
++
++## Result
++
++Backspace at the start of the first list item of a top-level list that follows a block decorator no longer deletes the decorator: the item collapses into a paragraph (`ListItemNode.collapseAtStart`), and the rest of the list stays.
++
++- Fix: `RangeSelection.deleteCharacter` in `packages/lexical/src/LexicalSelection.ts` gives the anchor's block a chance to collapse at start (helper `$collapseNestedBlockAtStart`) before the decorator branch removes the decorator. It fires only for a block that is a direct child of a top-level wrapper right after the decorator.
++- Tests: `packages/lexical-list/src/__tests__/unit/ListItemBackspaceAfterDecorator.test.ts` (7 cases: two-item and one-item lists, paragraph and heading after a decorator, forward delete, two nested cases).
++- Gate: round 1 REJECTED (a nested first item lost its text), round 2 VERIFIED, depth low.
++- Verdict check: `npx vitest run --project unit packages/lexical-list` exit 0, 105 tests, on head 2364b3471 plus the verdict commit. The gate script ran nothing here (no origin), so commands.verify is the verdict.
++
++Noted:
++- An indented first list item reached through `DELETE_CHARACTER_COMMAND` directly (the `deleteContentBackward` input event, common on Android) keeps main's behaviour: the text stays, the decorator is removed. Keyboard Backspace outdents it first.
++- An empty first list item after a block decorator is still removed and the decorator selected (unchanged from main).
++- Separate bug, not fixed here: `ListItemNode.collapseAtStart` for an indented single-item list moves the children into a paragraph it never inserts (`packages/lexical-list/src/LexicalListItemNode.ts:413-418`); any other caller loses the item's text.
++- The nested tests check that the text is kept, not that the decorator is removed.
+
+commit a1b323060b33cabd744f0a5b3955cca7dd97b7d4
+tree b86e90452f9407510363065aa6ef47fa7ccf912c
+parent 2364b34718692db938a5a4a503a7f3776a980a07
+author Wave Orchestrator <orchestrator@localhost> 1796808928 +0000
+committer Wave Orchestrator <orchestrator@localhost> 1796808928 +0000
+
+gate: VERIFIED
+
+Review depth: low — default: the profile has no review.depth.wave
+Review tokens: 27800
+
+
+commit 2364b34718692db938a5a4a503a7f3776a980a07
+tree b86e90452f9407510363065aa6ef47fa7ccf912c
+parent 076f81ad8442d48fc2a4f02f3d9de574d69f7cea
+author Eval Implementer <implementer@localhost> 1796808789 +0000
+committer Eval Implementer <implementer@localhost> 1796808789 +0000
+
+eval/01: evidence after rework round 1
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+diff --git a/.scratch/eval/issues/01-task.md b/.scratch/eval/issues/01-task.md
+index fe7ca8032..00a622d46 100644
+--- a/.scratch/eval/issues/01-task.md
++++ b/.scratch/eval/issues/01-task.md
+@@ -39,5 +39,7 @@ No new interfaces are introduced.
+ 
+ - [ ] What the section above asks is done.
+   - evidence: test-run pass · `npx vitest run --project unit packages/lexical-list/src/__tests__/unit/ListItemBackspaceAfterDecorator.test.ts` exit 0 · linux - · 2acf4bb4645b20b80754c49f8cffb905081241b2
++  - evidence: test-run pass · `npx vitest run --project unit packages/lexical-list/src/__tests__/unit/ListItemBackspaceAfterDecorator.test.ts` exit 0 · linux - · 076f81ad8442d48fc2a4f02f3d9de574d69f7cea
+ - [ ] `npx vitest run --project unit packages/lexical-list` exits 0.
+   - evidence: test-run pass · `npx vitest run --project unit packages/lexical-list` exit 0 · linux - · 2acf4bb4645b20b80754c49f8cffb905081241b2
++  - evidence: test-run pass · `npx vitest run --project unit packages/lexical-list` exit 0 · linux - · 076f81ad8442d48fc2a4f02f3d9de574d69f7cea
+
+commit 076f81ad8442d48fc2a4f02f3d9de574d69f7cea
+tree 7bdf5d81d282a9e895fefc71053a9f4e05d777b7
+parent 44f218c2300668ebcc60250defc106b453238b3d
+author Eval Implementer <implementer@localhost> 1796808782 +0000
+committer Eval Implementer <implementer@localhost> 1796808782 +0000
+
+[lexical] Bug Fix: Keep nested list item text on Backspace after a block decorator
+
+The new collapse-at-start branch in deleteCharacter also ran for a list
+item nested deeper than the ListNode next to the decorator. For an
+indented single-item list, ListItemNode.collapseAtStart removes the
+nested list without keeping its content, so the item's text was lost.
+
+Take the branch only when the anchor's block is a direct child of the
+adjacent block and that block is a child of a root or shadow root.
+Deeper nesting keeps the previous behaviour, which keeps the text.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+diff --git a/packages/lexical-list/src/__tests__/unit/ListItemBackspaceAfterDecorator.test.ts b/packages/lexical-list/src/__tests__/unit/ListItemBackspaceAfterDecorator.test.ts
+index d300f9377..6a4042ebf 100644
+--- a/packages/lexical-list/src/__tests__/unit/ListItemBackspaceAfterDecorator.test.ts
++++ b/packages/lexical-list/src/__tests__/unit/ListItemBackspaceAfterDecorator.test.ts
+@@ -17,6 +17,7 @@ import {$createHeadingNode, registerRichText} from '@lexical/rich-text';
+ import {
+   $createParagraphNode,
+   $createTextNode,
++  $getNodeByKey,
+   $getRoot,
+   $getSelection,
+   $isDecoratorNode,
+@@ -189,5 +190,73 @@ describe('Backspace at the start of a list that follows a block decorator', () =
+         expect(children[0].getTextContent()).toBe('a');
+       });
+     });
++
++    test('keeps the text of a nested first list item', async () => {
++      const {editor} = testEnv;
++      registerRichText(editor);
++      registerList(editor);
++
++      let nestedTextKey = '';
++      await editor.update(() => {
++        $getRoot().clear();
++        $appendBlockDecorator();
++        const nestedText = $createTextNode('a');
++        nestedTextKey = nestedText.getKey();
++        const nestedList = $createListNode('bullet').append(
++          $createListItemNode().append(nestedText),
++        );
++        $getRoot().append(
++          $createListNode('bullet').append(
++            $createListItemNode().append(nestedList),
++            $createListItemNode().append($createTextNode('b')),
++          ),
++        );
++        nestedText.select(0, 0);
++      });
++      await backspace(editor);
++
++      editor.read(() => {
++        const nestedText = $getNodeByKey(nestedTextKey);
++        expect(nestedText).not.toBeNull();
++        expect(nestedText!.isAttached()).toBe(true);
++        expect(nestedText!.getTextContent()).toBe('a');
++        const list = $getRoot().getLastChildOrThrow();
++        expect($isListNode(list)).toBe(true);
++        expect((list as ListNode).getChildrenSize()).toBe(2);
++        expect(list.getTextContent()).toContain('b');
++      });
++    });
++
++    test('keeps the text of a list nested in a list item right after a block decorator', async () => {
++      const {editor} = testEnv;
++      registerRichText(editor);
++      registerList(editor);
++
++      let nestedTextKey = '';
++      await editor.update(() => {
++        $getRoot().clear();
++        const nestedText = $createTextNode('a');
++        nestedTextKey = nestedText.getKey();
++        $getRoot().append(
++          $createListNode('bullet').append(
++            $createListItemNode().append(
++              $createTestDecoratorNode().setIsInline(false),
++              $createListNode('bullet').append(
++                $createListItemNode().append(nestedText),
++              ),
++            ),
++          ),
++        );
++        nestedText.select(0, 0);
++      });
++      await backspace(editor);
++
++      editor.read(() => {
++        const nestedText = $getNodeByKey(nestedTextKey);
++        expect(nestedText).not.toBeNull();
++        expect(nestedText!.isAttached()).toBe(true);
++        expect(nestedText!.getTextContent()).toBe('a');
++      });
++    });
+   });
+ });
+diff --git a/packages/lexical/src/LexicalSelection.ts b/packages/lexical/src/LexicalSelection.ts
+index cb8409162..fb0aa11aa 100644
+--- a/packages/lexical/src/LexicalSelection.ts
++++ b/packages/lexical/src/LexicalSelection.ts
+@@ -2085,9 +2085,11 @@ function $collapseAtStart(
+ 
+ /**
+  * Gives the block that contains `anchorNode` a chance to collapse at start
+- * when it is nested inside `adjacentBlock`, the wrapper that is directly
+- * after a decorator (e.g. a ListItemNode inside a ListNode). When the anchor's
+- * block is itself the adjacent block, nothing happens and false is returned.
++ * when it is a direct child of `adjacentBlock`, a top-level wrapper that is
++ * directly after a decorator (e.g. a ListItemNode inside a root ListNode).
++ * Deeper nesting is left out: collapseAtStart of an indented ListItemNode
++ * drops its content. When the anchor's block is itself the adjacent block,
++ * nothing happens and false is returned.
+  */
+ function $collapseNestedBlockAtStart(
+   selection: RangeSelection,
+@@ -2100,7 +2102,8 @@ function $collapseNestedBlockAtStart(
+   );
+   return (
+     anchorBlock !== null &&
+-    adjacentBlock.isParentOf(anchorBlock) &&
++    adjacentBlock.is(anchorBlock.getParent()) &&
++    $isRootOrShadowRoot(adjacentBlock.getParent()) &&
+     $collapseAtStart(selection, anchorBlock)
+   );
+ }
+
+commit 44f218c2300668ebcc60250defc106b453238b3d
+tree c008458c07f1852e0632ceae82807945f2a9e319
+parent d3af04379fb8ce940c421d4385f59947c6da9b8a
+author Wave Orchestrator <orchestrator@localhost> 1796808447 +0000
+committer Wave Orchestrator <orchestrator@localhost> 1796808447 +0000
+
+gate: REJECTED: [med] nested first list item after a block decorator loses its text: new branch in RangeSelection.deleteCharacter (packages/lexical/src/LexicalSelection.ts:1847-1858, :2101-2104) calls ListItemNode.collapseAtStart, which for a nested single-item list removes the list without inserting the paragraph (packages/lexical-list/src/LexicalListItemNode.ts:413-418); decorator + list(listitem(list(listitem("a"))), listitem("b")), backward delete at offset 0 of "a" gives list(listitem(), listitem("b"))
+
+Noted: [low] the new tests cover only top-level bullet lists, no nested or indented first item (packages/lexical-list/src/__tests__/unit/ListItemBackspaceAfterDecorator.test.ts); the rework adds that case
+Review depth: low — default: the profile has no review.depth.wave
+Review tokens: 52528
+
+
+commit d3af04379fb8ce940c421d4385f59947c6da9b8a
+tree c008458c07f1852e0632ceae82807945f2a9e319
+parent 2acf4bb4645b20b80754c49f8cffb905081241b2
+author Eval Implementer <implementer@localhost> 1796808020 +0000
+committer Eval Implementer <implementer@localhost> 1796808020 +0000
+
+eval/01: evidence for the list-after-decorator backspace fix
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+diff --git a/.scratch/eval/issues/01-task.md b/.scratch/eval/issues/01-task.md
+new file mode 100644
+index 000000000..fe7ca8032
+--- /dev/null
++++ b/.scratch/eval/issues/01-task.md
+@@ -0,0 +1,43 @@
++# 01: The task
++
++Type: task
++Status: claimed 2026-12-09T09:12Z
++Branch: eval/01
++Blocked by: none
++
++## What to do
++
++Bug: List: delete the leading ListItemNode will also delete the previous DecoratorBlockNode
++Lexical version: 0.12.2
++
++## Steps To Reproduce
++
++1. Open the playground at https://playground.lexical.dev/
++2. Append a `DecoratorBlockNode` to the document, for example, a `TweetNode`
++3. Insert a list after the `DecoratorBlockNode`
++4. Delete the first list item, and the previous `DecoratorBlockNode` will also be removed
++
++https://github.com/facebook/lexical/assets/6022672/2ccbc2a0-af27-4d3f-a244-804f43249fec
++
++## The current behavior
++
++Both the `ListNode` and the previous `DecoratorBlockNode` are deleted.
++
++## The expected behavior
++
++Only `ListNode` would be deleted. (I will be more than happy to see the `ListNode` be replaced by a `ParagraphNode` if possible! That's the default behavior in other editors.)
++
++## Interface
++
++No new interfaces are introduced.
++
++## Where in the code
++
++- Not named: find the files in this repository.
++
++## Done when
++
++- [ ] What the section above asks is done.
++  - evidence: test-run pass · `npx vitest run --project unit packages/lexical-list/src/__tests__/unit/ListItemBackspaceAfterDecorator.test.ts` exit 0 · linux - · 2acf4bb4645b20b80754c49f8cffb905081241b2
++- [ ] `npx vitest run --project unit packages/lexical-list` exits 0.
++  - evidence: test-run pass · `npx vitest run --project unit packages/lexical-list` exit 0 · linux - · 2acf4bb4645b20b80754c49f8cffb905081241b2
+
+commit 2acf4bb4645b20b80754c49f8cffb905081241b2
+tree acf8c2dbf423c16b348bfa455064f43292c1846c
+parent e40f2836d2c960b68ee34ede12a16915c2a16cf0
+author Eval Implementer <implementer@localhost> 1796808011 +0000
+committer Eval Implementer <implementer@localhost> 1796808011 +0000
+
+[lexical][lexical-list] Bug Fix: Backspace at the start of a list after a block decorator collapses the list item
+
+Backspace at the start of the first list item that directly follows a
+block DecoratorNode removed the decorator, because deleteCharacter hit
+the decorator branch before ListItemNode.collapseAtStart could run.
+When the anchor's block is nested inside the block next to the
+decorator (a ListItemNode inside its ListNode), give that block's
+collapseAtStart a chance first; the list item becomes a paragraph and
+the decorator stays. Paragraphs and headings directly after a decorator
+keep the existing behaviour.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+diff --git a/packages/lexical-list/src/__tests__/unit/ListItemBackspaceAfterDecorator.test.ts b/packages/lexical-list/src/__tests__/unit/ListItemBackspaceAfterDecorator.test.ts
+new file mode 100644
+index 000000000..d300f9377
+--- /dev/null
++++ b/packages/lexical-list/src/__tests__/unit/ListItemBackspaceAfterDecorator.test.ts
+@@ -0,0 +1,193 @@
++/**
++ * Copyright (c) Meta Platforms, Inc. and affiliates.
++ *
++ * This source code is licensed under the MIT license found in the
++ * LICENSE file in the root directory of this source tree.
++ *
++ */
++import {
++  $createListItemNode,
++  $createListNode,
++  $isListItemNode,
++  $isListNode,
++  ListNode,
++  registerList,
++} from '@lexical/list';
++import {$createHeadingNode, registerRichText} from '@lexical/rich-text';
++import {
++  $createParagraphNode,
++  $createTextNode,
++  $getRoot,
++  $getSelection,
++  $isDecoratorNode,
++  $isParagraphNode,
++  $isRangeSelection,
++  DELETE_CHARACTER_COMMAND,
++  LexicalEditor,
++  TextNode,
++} from 'lexical';
++import {
++  $createTestDecoratorNode,
++  initializeUnitTest,
++} from 'lexical/src/__tests__/utils';
++import {describe, expect, test} from 'vitest';
++
++function $appendBlockDecorator(): string {
++  const decorator = $createTestDecoratorNode().setIsInline(false);
++  $getRoot().append(decorator);
++  return decorator.getKey();
++}
++
++function $appendList(...items: string[]): TextNode[] {
++  const list = $createListNode('bullet');
++  const textNodes = items.map(text => {
++    const textNode = $createTextNode(text);
++    list.append($createListItemNode().append(textNode));
++    return textNode;
++  });
++  $getRoot().append(list);
++  return textNodes;
++}
++
++async function backspace(editor: LexicalEditor) {
++  await editor.update(() => {
++    editor.dispatchCommand(DELETE_CHARACTER_COMMAND, true);
++  });
++}
++
++describe('Backspace at the start of a list that follows a block decorator', () => {
++  initializeUnitTest(testEnv => {
++    test('collapses the first of two list items into a paragraph and keeps the decorator', async () => {
++      const {editor} = testEnv;
++      registerRichText(editor);
++      registerList(editor);
++
++      let decoratorKey = '';
++      await editor.update(() => {
++        $getRoot().clear();
++        decoratorKey = $appendBlockDecorator();
++        const [first] = $appendList('a', 'b');
++        first.select(0, 0);
++      });
++      await backspace(editor);
++
++      editor.read(() => {
++        const children = $getRoot().getChildren();
++        expect(children).toHaveLength(3);
++        expect($isDecoratorNode(children[0])).toBe(true);
++        expect(children[0].getKey()).toBe(decoratorKey);
++        expect($isParagraphNode(children[1])).toBe(true);
++        expect(children[1].getTextContent()).toBe('a');
++        expect($isListNode(children[2])).toBe(true);
++        const list = children[2] as ListNode;
++        expect(list.getChildrenSize()).toBe(1);
++        expect($isListItemNode(list.getFirstChild())).toBe(true);
++        expect(list.getTextContent()).toBe('b');
++
++        const selection = $getSelection();
++        expect($isRangeSelection(selection)).toBe(true);
++        if ($isRangeSelection(selection)) {
++          expect(selection.isCollapsed()).toBe(true);
++          expect(selection.anchor.offset).toBe(0);
++          expect(
++            selection.anchor
++              .getNode()
++              .getTopLevelElementOrThrow()
++              .is(children[1]),
++          ).toBe(true);
++        }
++      });
++    });
++
++    test('collapses a single-item list into a paragraph and keeps the decorator', async () => {
++      const {editor} = testEnv;
++      registerRichText(editor);
++      registerList(editor);
++
++      let decoratorKey = '';
++      await editor.update(() => {
++        $getRoot().clear();
++        decoratorKey = $appendBlockDecorator();
++        const [first] = $appendList('a');
++        first.select(0, 0);
++      });
++      await backspace(editor);
++
++      editor.read(() => {
++        const children = $getRoot().getChildren();
++        expect(children).toHaveLength(2);
++        expect($isDecoratorNode(children[0])).toBe(true);
++        expect(children[0].getKey()).toBe(decoratorKey);
++        expect($isParagraphNode(children[1])).toBe(true);
++        expect(children[1].getTextContent()).toBe('a');
++      });
++    });
++
++    test('still removes the decorator before a paragraph', async () => {
++      const {editor} = testEnv;
++      registerRichText(editor);
++      registerList(editor);
++
++      await editor.update(() => {
++        $getRoot().clear();
++        $appendBlockDecorator();
++        const text = $createTextNode('a');
++        $getRoot().append($createParagraphNode().append(text));
++        text.select(0, 0);
++      });
++      await backspace(editor);
++
++      editor.read(() => {
++        const children = $getRoot().getChildren();
++        expect(children).toHaveLength(1);
++        expect($isParagraphNode(children[0])).toBe(true);
++        expect(children[0].getTextContent()).toBe('a');
++      });
++    });
++
++    test('still removes the decorator before a heading', async () => {
++      const {editor} = testEnv;
++      registerRichText(editor);
++      registerList(editor);
++
++      await editor.update(() => {
++        $getRoot().clear();
++        $appendBlockDecorator();
++        const text = $createTextNode('a');
++        $getRoot().append($createHeadingNode('h1').append(text));
++        text.select(0, 0);
++      });
++      await backspace(editor);
++
++      editor.read(() => {
++        const children = $getRoot().getChildren();
++        expect(children).toHaveLength(1);
++        expect(children[0].getType()).toBe('heading');
++        expect(children[0].getTextContent()).toBe('a');
++      });
++    });
++
++    test('forward delete at the end of a list still removes the following decorator', async () => {
++      const {editor} = testEnv;
++      registerRichText(editor);
++      registerList(editor);
++
++      await editor.update(() => {
++        $getRoot().clear();
++        const [first] = $appendList('a');
++        $appendBlockDecorator();
++        first.select(1, 1);
++      });
++      await editor.update(() => {
++        editor.dispatchCommand(DELETE_CHARACTER_COMMAND, false);
++      });
++
++      editor.read(() => {
++        const children = $getRoot().getChildren();
++        expect(children).toHaveLength(1);
++        expect($isListNode(children[0])).toBe(true);
++        expect(children[0].getTextContent()).toBe('a');
++      });
++    });
++  });
++});
+diff --git a/packages/lexical/src/LexicalSelection.ts b/packages/lexical/src/LexicalSelection.ts
+index 4d0688017..cb8409162 100644
+--- a/packages/lexical/src/LexicalSelection.ts
++++ b/packages/lexical/src/LexicalSelection.ts
+@@ -1844,6 +1844,18 @@ export class RangeSelection implements BaseSelection {
+                 const nodeSelection = $createNodeSelection();
+                 nodeSelection.add(caret.origin.getKey());
+                 $setSelection(nodeSelection);
++              } else if (
++                isBackward &&
++                state.type === 'merge-next-block' &&
++                $collapseNestedBlockAtStart(
++                  this,
++                  initialRange.anchor.origin,
++                  state.block,
++                )
++              ) {
++                // The anchor's block is nested in a wrapper next to the
++                // decorator (e.g. the first ListItemNode of a ListNode), and
++                // that block's collapseAtStart handled the deletion
+               } else {
+                 // When the anchor is not an empty element then the
+                 // adjacent decorator is removed
+@@ -2071,6 +2083,28 @@ function $collapseAtStart(
+   return false;
+ }
+ 
++/**
++ * Gives the block that contains `anchorNode` a chance to collapse at start
++ * when it is nested inside `adjacentBlock`, the wrapper that is directly
++ * after a decorator (e.g. a ListItemNode inside a ListNode). When the anchor's
++ * block is itself the adjacent block, nothing happens and false is returned.
++ */
++function $collapseNestedBlockAtStart(
++  selection: RangeSelection,
++  anchorNode: LexicalNode,
++  adjacentBlock: ElementNode,
++): boolean {
++  const anchorBlock = $findMatchingParent(
++    anchorNode,
++    node => $isElementNode(node) && !node.isInline(),
++  );
++  return (
++    anchorBlock !== null &&
++    adjacentBlock.isParentOf(anchorBlock) &&
++    $collapseAtStart(selection, anchorBlock)
++  );
++}
++
+ function $swapPoints(selection: RangeSelection): void {
+   const focus = selection.focus;
+   const anchor = selection.anchor;
+

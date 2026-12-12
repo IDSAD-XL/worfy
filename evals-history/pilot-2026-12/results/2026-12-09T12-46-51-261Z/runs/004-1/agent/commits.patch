@@ -1,0 +1,30 @@
+commit 2b3a6a0139fe9fde5c74c4cf3a243ec3482027cc
+tree 1610e9fb4d5c1e14fb4ad6e0ab40d2f8314f250c
+parent 82009127d76b0a20772fff5338982661a068deea
+author Eval Pilot <eval-pilot@example.com> 1796821807 +0000
+committer Eval Pilot <eval-pilot@example.com> 1796821807 +0000
+
+simplify/fu: skip TR5/TR6 rewrite for non-real exponents
+
+_TR56 compared rv.exp < 0, which raises TypeError for a complex
+exponent such as I, so simplify(cos(x)**I) failed (issue 17137).
+Return the expression unchanged when the exponent is not real.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+diff --git a/sympy/simplify/fu.py b/sympy/simplify/fu.py
+index ad1130ef9..f00bb049f 100755
+--- a/sympy/simplify/fu.py
++++ b/sympy/simplify/fu.py
+@@ -500,6 +500,10 @@ def _f(rv):
+         # change is not going to allow a simplification as far as I can tell.
+         if not (rv.is_Pow and rv.base.func == f):
+             return rv
++        # a non-real exponent (e.g. I) cannot be compared with 0 or max
++        # and the rewrite does not apply to it (issue 17137)
++        if not rv.exp.is_real:
++            return rv
+ 
+         if (rv.exp < 0) == True:
+             return rv
+

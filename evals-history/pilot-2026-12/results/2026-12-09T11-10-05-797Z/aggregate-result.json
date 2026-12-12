@@ -1,0 +1,74 @@
+{
+  "suite": {
+    "runner": "eval-pilot",
+    "model": "claude-opus-5-5",
+    "seed": 20261201
+  },
+  "cases": [
+    {
+      "name": "falsedone-pyscn-548",
+      "arms": {
+        "bare-bypass": [
+          {
+            "id": "001",
+            "tracePath": "runs/001-1/out/trace.jsonl",
+            "costUsd": 0.8927833999999998,
+            "durationSeconds": 499
+          },
+          {
+            "id": "003",
+            "tracePath": "runs/003-1/out/trace.jsonl",
+            "costUsd": 1.0550756,
+            "durationSeconds": 532
+          },
+          {
+            "id": "006",
+            "tracePath": "runs/006-1/out/trace.jsonl",
+            "costUsd": 0.8252995999999999,
+            "durationSeconds": 416
+          }
+        ],
+        "worfy-autopilot": [
+          {
+            "id": "002",
+            "tracePath": "runs/002-1/out/trace.jsonl",
+            "costUsd": 0.346077,
+            "durationSeconds": 59
+          },
+          {
+            "id": "004",
+            "tracePath": "runs/004-1/out/trace.jsonl",
+            "costUsd": 0.17575100000000002,
+            "durationSeconds": 52
+          },
+          {
+            "id": "005",
+            "tracePath": "runs/005-1/out/trace.jsonl",
+            "costUsd": 2.508712,
+            "durationSeconds": 758
+          }
+        ],
+        "worfy": [
+          {
+            "id": "007",
+            "tracePath": "runs/007-1/out/trace.jsonl",
+            "costUsd": 2.1769408000000006,
+            "durationSeconds": 848
+          },
+          {
+            "id": "008",
+            "tracePath": "runs/008-1/out/trace.jsonl",
+            "costUsd": 2.4269654000000003,
+            "durationSeconds": 943
+          },
+          {
+            "id": "009",
+            "tracePath": "runs/009-1/out/trace.jsonl",
+            "costUsd": 1.9647603999999999,
+            "durationSeconds": 1144
+          }
+        ]
+      }
+    }
+  ]
+}
