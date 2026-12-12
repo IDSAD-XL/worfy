@@ -142,7 +142,8 @@ function secretsOf(headers: Record<string, string>): string[] {
   return out.filter((secret) => secret.length >= 4)
 }
 
-const PROTOCOL_VERSION = '2025-06-18'
+/** The MCP protocol version worfy's own `initialize` requests name: this check's and oauth.ts's signInWayOf. */
+export const PROTOCOL_VERSION = '2025-06-18'
 /** How long the check waits for the service's answer. */
 const CHECK_TIMEOUT_MS = 15_000
 

@@ -16,7 +16,7 @@ import { randomBytes } from 'node:crypto'
 import { chmodSync, existsSync, mkdirSync, readdirSync } from 'node:fs'
 import { join } from 'node:path'
 import { z } from 'zod'
-import { catalogueEntry } from '../../shared/integrations/catalogue'
+import { serviceEntry } from '../../shared/integrations/plugin-catalogue'
 import {
   integrationLabelSchema,
   integrationSchema,
@@ -130,7 +130,9 @@ export class IntegrationStore {
 
   /** Adds an Integration under a new random id; a label taken on the Machine throws LabelTakenError. */
   add(input: NewIntegration): Integration {
-    const entry = catalogueEntry(input.service)
+    // A row of worfy's list or one from Claude plugins (worfy-connector-catalogue ticket 02): the way to sign in the
+    // server told is one of the row's `auth`.
+    const entry = serviceEntry(input.service)
     if (entry === undefined) throw new Error(`the catalogue has no service "${input.service}"`)
     if (!entry.auth.includes(input.auth)) throw new Error(`${entry.name} does not sign in with ${input.auth}`)
     let transport: IntegrationTransport

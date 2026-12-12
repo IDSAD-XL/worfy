@@ -1,5 +1,6 @@
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { CLAUDE_PLUGINS_CATALOGUE } from '../../src/shared/integrations/plugin-catalogue'
 import type { Integration } from '../../src/shared/integrations/types'
 import type { IntegrationListItem, MachineIntegration } from '../../src/shared/ipc/integrations'
 import { flush } from './kit-window'
@@ -27,6 +28,7 @@ vi.mock('../../src/renderer/ipc', () => ({
 }))
 
 const { AddIntegrationDialog } = await import('../../src/renderer/integrations/AddIntegrationDialog')
+const { TokenDialog } = await import('../../src/renderer/integrations/dialogs')
 
 const PROJECT = { id: 'demo-00000001', name: 'demo' }
 const NEW_ID = 'ffff0001'
@@ -236,5 +238,68 @@ describe('Sign in with the service', () => {
     await flush()
     expect(asked('integrations.tools')).toEqual([])
     expect(screen.getByTestId('add-integration-result').textContent).toContain('The sign-in was ended.')
+  })
+})
+
+// worfy-connector-catalogue ticket 02: a row from Claude plugins does not say how it signs in; main asks its server.
+describe('a row that does not say how it signs in', () => {
+  const row = CLAUDE_PLUGINS_CATALOGUE[0]
+  if (row === undefined) throw new Error('the catalogue has no row from Claude plugins')
+
+  it('asks main how the server signs in before Add, and offers OAuth when the server said so', async () => {
+    main.answers['integrations.signInWay'] = { ok: true, value: { auth: 'oauth', note: null } }
+    main.answers['integrations.signIn'] = { ok: true, value: { signIn: { account: null, site: null, at: '2026-12-12T10:00:00.000Z' } } }
+    open({ service: row.key })
+    expect((screen.getByTestId('add-integration-save') as HTMLButtonElement).disabled).toBe(true)
+    await flush()
+    expect(asked('integrations.signInWay')).toEqual([{ service: row.key }])
+    expect(within(form()).queryByLabelText('API token')).toBeNull()
+    expect(screen.getByTestId('add-integration-save').textContent).toBe(`Sign in with ${row.defaultLabel}`)
+    await save()
+    await flush()
+    expect(asked('integrations.add')).toEqual([{ projectId: PROJECT.id, service: row.key, label: row.defaultLabel, auth: 'oauth' }])
+    expect(asked('integrations.signIn')).toEqual([{ projectId: PROJECT.id, id: NEW_ID }])
+  })
+
+  it('without OAuth: the token field with the plugin page as its hint, and the reason the server gave', async () => {
+    main.answers['integrations.signInWay'] = { ok: true, value: { auth: 'bearer', note: 'The server lets in only the clients it knows.' } }
+    main.answers['shell.openExternal'] = { ok: true, value: { url: row.pluginUrl ?? '' } }
+    open({ service: row.key })
+    await flush()
+    expect(screen.getByTestId('add-integration-way-note').textContent).toBe('The server lets in only the clients it knows.')
+    expect(within(form()).queryByRole('radio', { name: `Sign in with ${row.defaultLabel}` })).toBeNull()
+    fireEvent.click(within(form()).getByRole('button', { name: 'Plugin page' }))
+    expect(asked('shell.openExternal')).toEqual([{ url: row.pluginUrl }])
+    fireEvent.change(within(form()).getByLabelText('API token'), { target: { value: 'tok-plugin' } })
+    await save()
+    expect(asked('integrations.add')).toEqual([{ projectId: PROJECT.id, service: row.key, label: row.defaultLabel, auth: 'bearer' }])
+    expect(asked('integrations.setSecret')).toEqual([{ id: NEW_ID, part: 'access', value: 'tok-plugin' }])
+  })
+
+  it('main could not ask the server: its answer is shown, and the token is the way left', async () => {
+    main.answers['integrations.signInWay'] = { ok: false, error: `${row.server.kind === 'http' ? row.server.url : ''}: the server did not answer` }
+    open({ service: row.key })
+    await flush()
+    expect(screen.getByTestId('add-integration-way-note').textContent).toMatch(/the server did not answer/u)
+    expect(within(form()).getByLabelText('API token')).toBeTruthy()
+  })
+
+  it('a sign-in the server refused names the other ways: a token or a Custom server', async () => {
+    main.answers['integrations.signInWay'] = { ok: true, value: { auth: 'oauth', note: null } }
+    main.answers['integrations.signIn'] = { ok: false, error: `${row.defaultLabel}: invalid_client` }
+    open({ service: row.key })
+    await flush()
+    await save()
+    await flush()
+    expect(screen.getByTestId('add-integration-result').textContent).toMatch(/invalid_client.*token.*Custom server/u)
+  })
+
+  it('a later sign-in with a token shows the row`s hint and its plugin page', () => {
+    main.answers['shell.openExternal'] = { ok: true, value: { url: row.pluginUrl ?? '' } }
+    render(<TokenDialog integration={integration(NEW_ID, 'Plugin — client A', row.key)} onClose={() => undefined} onSignedIn={() => undefined} />)
+    const dialog = screen.getByTestId('integration-token-dialog')
+    expect(dialog.textContent).toContain(row.tokenHint ?? '')
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Plugin page' }))
+    expect(asked('shell.openExternal')).toEqual([{ url: row.pluginUrl }])
   })
 })

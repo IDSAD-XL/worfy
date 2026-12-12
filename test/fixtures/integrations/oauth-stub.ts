@@ -26,6 +26,12 @@ export interface OAuthStubOptions {
   refreshDelayMs?: number
   /** Whether the authorization server lists a revocation endpoint; true by default. */
   revocation?: boolean
+  /**
+   * Whether the authorization server takes Dynamic Client Registration; true by default. Without it the stub is a server
+   * that lets in only the clients it knows (worfy-connector-catalogue ticket 02): no registration endpoint, and /register
+   * is not found.
+   */
+  registration?: boolean
   /** Whether a refresh gives a new refresh token and ends the old one; true by default, as Atlassian and Linear do. */
   rotate?: boolean
   /** How many refreshes, first, get 200 with an HTML page instead of tokens, the refresh token not spent; none by default. */
@@ -160,7 +166,7 @@ export async function startOAuthStub(options: OAuthStubOptions = {}): Promise<OA
           issuer: origin(),
           authorization_endpoint: `${origin()}/authorize`,
           token_endpoint: `${origin()}/token`,
-          registration_endpoint: `${origin()}/register`,
+          ...(options.registration === false ? {} : { registration_endpoint: `${origin()}/register` }),
           ...(options.revocation === false ? {} : { revocation_endpoint: `${origin()}/revoke` }),
           response_types_supported: ['code'],
           grant_types_supported: ['authorization_code', 'refresh_token'],
@@ -168,7 +174,7 @@ export async function startOAuthStub(options: OAuthStubOptions = {}): Promise<OA
           token_endpoint_auth_methods_supported: ['none'],
         })
       }
-      if (path === '/register' && request.method === 'POST') {
+      if (path === '/register' && request.method === 'POST' && options.registration !== false) {
         const metadata = JSON.parse(await bodyOf(request)) as { redirect_uris?: string[]; scope?: string }
         const clientId = `client-${registrations.length + 1}`
         registrations.push({ clientId, dataset: clientId, redirectUris: metadata.redirect_uris ?? [], scope: metadata.scope ?? null })

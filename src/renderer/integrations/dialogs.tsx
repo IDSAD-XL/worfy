@@ -3,9 +3,10 @@
 // Integration that needs sign-in. A secret typed here goes to main once, by integrations.setSecret; the window keeps it
 // in its own state only while it is open and never shows it back.
 import { useId, useState, type ReactNode } from 'react'
-import { catalogueEntry } from '../../shared/integrations/catalogue'
+import { serviceEntry } from '../../shared/integrations/plugin-catalogue'
 import type { Integration, IntegrationStatus } from '../../shared/integrations/types'
 import type { IntegrationToolInfo } from '../../shared/ipc/integrations'
+import { invoke } from '../ipc'
 import { Button } from '../theme/Button'
 import { Dialog } from '../theme/kit/Dialog'
 import { costOf, tokensText } from './cost'
@@ -157,7 +158,7 @@ export function TokenDialog({ integration, onClose, onSignedIn }: { integration:
   const [problem, setProblem] = useState<string>()
   const [busy, setBusy] = useState(false)
   const baseId = useId()
-  const entry = catalogueEntry(integration.service)
+  const entry = serviceEntry(integration.service)
   const submit = async (): Promise<void> => {
     const parsed = secretsOf(fields, values)
     if ('problem' in parsed) return setProblem(parsed.problem)
@@ -197,7 +198,20 @@ export function TokenDialog({ integration, onClose, onSignedIn }: { integration:
           />
         </div>
       ))}
-      {entry?.tokenHint === null || entry?.tokenHint === undefined ? null : <span className="w-int__note">{entry.tokenHint}</span>}
+      {entry?.tokenHint === null || entry?.tokenHint === undefined ? null : (
+        <span className="w-int__note">
+          {entry.tokenHint}
+          {/* A row from Claude plugins: its plugin's page tells where its token comes from (worfy-connector-catalogue ticket 02). */}
+          {entry.pluginUrl === null ? null : (
+            <>
+              {' '}
+              <Button variant="link" onClick={() => void invoke('shell.openExternal', { url: entry.pluginUrl ?? '' })}>
+                Plugin page
+              </Button>
+            </>
+          )}
+        </span>
+      )}
       {problem === undefined ? null : (
         <span role="alert" className="w-int__error" data-testid="integration-token-problem">
           {problem}

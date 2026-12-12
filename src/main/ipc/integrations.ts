@@ -32,6 +32,12 @@
 // Integration «On in: all» is in every Project — the list, the statuses, «Used in» and Remove's question count it there
 // (projectEntryOf) — and «Off here» is the Project's entry turned off by integrations.setEnabled. The list names, per
 // Integration, the Project's accounts «Accounts» does not allow (`blocked`), and the Machine's accounts by label.
+//
+// worfy-connector-catalogue ticket 02: a row from Claude plugins does not say how it signs in (`authFrom: 'server'`).
+// `integrations.signInWay` asks its own address before Add (signInWayOf): OAuth when the server answers 401 with
+// metadata that lets worfy register, a token otherwise. Add keeps the way told like any other; after it, an Integration
+// of such a row is like every other one — the same sign-in, proxy and Sessions, Codex's too.
+import { serviceEntry } from '../../shared/integrations/plugin-catalogue'
 import type { Integration, IntegrationSecretPart, IntegrationStatus, ProjectIntegration } from '../../shared/integrations/types'
 import { integrationAllowed, newProjectIntegration, projectEntryOf } from '../../shared/integrations/types'
 import { projectVendorAccount } from '../../shared/projects/action-templates'
@@ -54,14 +60,16 @@ import {
   integrationsSetSecret,
   integrationsSetTools,
   integrationsSignIn,
+  integrationsSignInWay,
   integrationsSignOut,
   integrationsStatus,
   integrationsTools,
   type IntegrationToolInfo,
+  type SignInWay,
 } from '../../shared/ipc/integrations'
 import { app } from 'electron'
 import type { GhRunner } from '../github/prs'
-import { integrationOAuth, type IntegrationOAuth } from '../integrations/auth/oauth'
+import { integrationOAuth, signInWayOf, type IntegrationOAuth } from '../integrations/auth/oauth'
 import {
   checkSignIn,
   checksToken,
@@ -113,6 +121,8 @@ export interface IntegrationsHandlersOptions {
   gh?: () => IntegrationGh
   /** The Vendor accounts of the Machine, for «Accounts» (worfy-mcp-accounts ticket 01); the app's vendorAccountStore() when absent. */
   accounts?: () => readonly VendorAccount[]
+  /** How the server at an address signs in (worfy-connector-catalogue ticket 02); signInWayOf when absent. */
+  signInWay?: (serverUrl: string) => Promise<SignInWay>
 }
 
 /** The app's gh: as the Codex Session reads it (src/main/vendors/codex/session.ts, appGhToken), WORFY_GH in tests. */
@@ -174,6 +184,7 @@ export function integrationsHandlers(options: IntegrationsHandlersOptions = {}):
   const ghOf = (): Promise<IntegrationGh> => (options.gh === undefined ? appGh() : Promise.resolve(options.gh()))
   const oauthOf = options.oauth ?? integrationOAuth
   const accountsOf = options.accounts ?? ((): readonly VendorAccount[] => vendorAccountStore().list())
+  const signInWay = options.signInWay ?? ((serverUrl: string) => signInWayOf(serverUrl))
 
   /**
    * Signs Integration `integration` out: OAuth's sign-out for one that signs in with OAuth over http (revocation, every
@@ -297,6 +308,12 @@ export function integrationsHandlers(options: IntegrationsHandlersOptions = {}):
       const project = newProjectIntegration(integration.id)
       writeProjectIntegrations(dataDir, [...readProjectIntegrations(dataDir).filter((entry) => entry.id !== integration.id), project])
       return { integration, project }
+    }),
+    defineHandler(integrationsSignInWay, async ({ service }) => {
+      const entry = serviceEntry(service)
+      if (entry === undefined) throw new Error(`the catalogue has no service "${service}"`)
+      if (entry.authFrom !== 'server' || entry.server.kind !== 'http') throw new Error(`${entry.name}: the catalogue lists its ways to sign in`)
+      return signInWay(entry.server.url)
     }),
     defineHandler(integrationsSetSecret, async ({ id, part, value }) => {
       const machine = store()

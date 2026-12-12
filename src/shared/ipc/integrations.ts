@@ -9,7 +9,8 @@
 // so no token crosses the link. The screen's own channels (worfy-integrations ticket 08) follow the same rule: the
 // tools of an Integration are `project` `read`; Sign out, the Machine's whole list, its clean-up and the gh account's
 // token are `local`. «On in» and «Accounts» (worfy-mcp-accounts ticket 01) are `project` `write`: a Linked machine with
-// full access changes them; they carry no secret.
+// full access changes them; they carry no secret. Asking a row's server how it signs in, before Add
+// (worfy-connector-catalogue ticket 02), is `local` as Add is.
 import { z } from 'zod'
 import { vendorIdSchema } from '../vendors/vendor'
 import {
@@ -148,6 +149,20 @@ export const integrationsAdd = invokeChannel(
   'local',
 )
 
+/**
+ * How the server of a catalogue row signs in, as the server told (worfy-connector-catalogue ticket 02): `oauth` — it
+ * answered 401 with its OAuth metadata and takes a client that registers itself; `bearer` — the token field. `note` —
+ * why the token, when the server does OAuth but only for the clients it knows; null otherwise.
+ */
+export const signInWaySchema = z.object({ auth: z.enum(['oauth', 'bearer']), note: z.string().nullable() })
+export type SignInWay = z.infer<typeof signInWaySchema>
+
+/**
+ * Add integration of a row that does not say how it signs in (`authFrom: 'server'`, the rows from Claude plugins): main
+ * asks the row's own address without a token. Writes nothing; `local`, as Add.
+ */
+export const integrationsSignInWay = invokeChannel('integrations.signInWay', z.object({ service: z.string().min(1) }), signInWaySchema, 'local')
+
 /** Keeps a token, the OAuth client or a secret variable of the Integration; the answer is its status. */
 export const integrationsSetSecret = invokeChannel(
   'integrations.setSecret',
@@ -260,6 +275,7 @@ declare module './channels' {
     'integrations.setAccounts': typeof integrationsSetAccounts
     'integrations.rename': typeof integrationsRename
     'integrations.add': typeof integrationsAdd
+    'integrations.signInWay': typeof integrationsSignInWay
     'integrations.setSecret': typeof integrationsSetSecret
     'integrations.remove': typeof integrationsRemove
     'integrations.tools': typeof integrationsTools
