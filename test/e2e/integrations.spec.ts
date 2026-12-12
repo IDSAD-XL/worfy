@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from 'node:fs'
 import { rm } from 'node:fs/promises'
+import { createServer, type AddressInfo } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { expect, test, type Locator, type Page } from '@playwright/test'
@@ -350,5 +351,60 @@ test('the sign-in window ends with a refusal, with a success and by the person c
   } finally {
     await launched.close()
     await oauth.close()
+  }
+})
+
+/** A port of this computer nothing listens on: one the system gave a listener that is closed again. */
+async function closedPort(): Promise<number> {
+  const listener = createServer()
+  await new Promise<void>((resolve) => listener.listen(0, '127.0.0.1', resolve))
+  const { port } = listener.address() as AddressInfo
+  await new Promise<void>((resolve) => listener.close(() => resolve()))
+  return port
+}
+
+// worfy-connector-catalogue ticket 03 (Seam 3): the search of Add integration finds a row from Claude plugins, marked as
+// such, and the row opens its sign-in: main asks its server how it signs in. The row on the screen is the app's own;
+// main takes its address from WORFY_CLAUDE_PLUGINS_FILE, a data file of the same form whose row points at a port of
+// this computer nothing listens on (https://localhost), so the test never reaches a real server: the server does not
+// answer, and the token field is the way left.
+test('the search of Add integration finds a row «from Claude plugins», and the row opens its sign-in', async () => {
+  const bundled = JSON.parse(readFileSync(join(import.meta.dirname, '..', '..', 'src', 'shared', 'integrations', 'claude-plugins.json'), 'utf8')) as {
+    source: unknown
+    servers: { key: string; name: string; url: string }[]
+  }
+  const row = bundled.servers.find((each) => each.key === 'claude-plugins:context7')
+  if (row === undefined) throw new Error('the data file has no context7 row')
+  const address = `https://localhost:${await closedPort()}/mcp`
+  const file = join(scratch, 'claude-plugins.json')
+  writeFileSync(file, JSON.stringify({ source: bundled.source, servers: [{ ...row, url: address }] }))
+  const launched = await launchApp({ env: { WORFY_DATA_DIR: dataDir, WORFY_CLAUDE_HOME: claudeHome, WORFY_CLAUDE_PLUGINS_FILE: file } })
+  try {
+    const { window } = launched
+    const settings = await openIntegrations(window, 'alpha')
+    await settings.getByTestId('integrations-add').click()
+    const dialog = window.getByTestId('add-integration')
+    await dialog.getByRole('searchbox', { name: 'Search the catalogue' }).fill('context7')
+    const plugins = dialog.getByTestId('add-integration-plugins')
+    const found = plugins.locator(`button[data-key="${row.key}"]`)
+    await expect(plugins.locator('button')).toHaveCount(1)
+    await expect(found).toContainText(row.name)
+    await expect(found).toContainText('from Claude plugins')
+    // worfy's checked list keeps only Custom server: no checked row is about context7.
+    await expect(dialog.getByTestId('add-integration-catalogue').locator('button')).toHaveCount(1)
+    await shoot(window, dialog, 'catalogue-search', 'connector-catalogue-03')
+
+    await found.click()
+    const form = dialog.getByTestId('add-integration-form')
+    await expect(form).toHaveAttribute('data-key', row.key)
+    // main asked the stand-in's address, which nothing answers: the reason is shown, and the token is the way left.
+    await expect(form.getByTestId('add-integration-way-note')).toContainText('the server did not answer')
+    await expect(form.getByTestId('add-integration-way-note')).toContainText(address)
+    await expect(form.getByLabel('API token', { exact: true })).toBeVisible()
+    await expect(dialog.getByTestId('add-integration-save')).toBeEnabled()
+    await dialog.getByRole('button', { name: 'Cancel' }).click()
+    await expect(dialog).toHaveCount(0)
+  } finally {
+    await launched.close()
   }
 })

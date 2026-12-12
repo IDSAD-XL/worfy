@@ -27,6 +27,13 @@ Add integration lists the services of the catalogue, each with the ways it signs
 | Figma | the sign-in page only | Marked: Figma accepts only the clients of its own catalogue and may refuse worfy. |
 | Custom server | the server's sign-in page, a token, a header of its own, or none | An `https://` address (`http://` only on this computer), or a command worfy starts on this Machine. |
 
+Under worfy's own list, in a group «From Claude plugins», stand the remote MCP servers of the Claude Code plugin
+marketplace `anthropics/claude-plugins-official`, read from a data file pinned to one of its commits. Each such row is
+marked «from Claude plugins» in place of its ways to sign in: when its form opens, worfy asks the server how it signs
+in, OAuth first, then a token. A row at a host worfy's list has shows only as worfy's row. A search field above both groups
+finds a row by every word typed, in its name or its description, without case, on this computer, never over the
+network; Custom server stays whatever the search.
+
 Slack is not in the catalogue. A Slack server lets in only a Slack app registered with its own secret, and the
 workspaces of the owner's clients do not allow such apps; Slack works through the claude.ai connector, one workspace
 per claude.ai account, which shows under «From Claude Code» with its Allow. worfy never uses a browser's Slack cookie
@@ -94,8 +101,9 @@ status, their source and Allowed or Not allowed, as Edit profile does; Allow wri
 before. A Profile with no list shows the default one as allowed, as Sessions get it.
 
 - A server whose name is that of a service of the catalogue («claude.ai Atlassian», `linear`) has **Add as
-  integration**: it opens Add integration on that service with the catalogue's address. The Profile's list does not
-  change by itself.
+  integration**: it opens Add integration on that service with the catalogue's address. So does the server of a Claude
+  Code plugin the catalogue has a row from Claude plugins for, named `plugin:<plugin>:<server>` (or with `_` for `:`).
+  The Profile's list does not change by itself.
 - When such a server is allowed and an Integration of the same service is on in this Project, the row warns «Two <service>
   tool sets in this Project»: Sessions get both and may use the wrong account. It offers «Turn off <server> in this
   Project», which takes the name out of the Profile's list. While the server is not allowed, the row warns before Allow.
@@ -206,7 +214,8 @@ row. A sign-in that works again, or a Remove, takes the rows away.
 
 | What | Where |
 | ---- | ----- |
-| The model and the catalogue | `src/shared/integrations/types.ts`, `src/shared/integrations/catalogue.ts` |
+| The model and the catalogue | `src/shared/integrations/types.ts`, `src/shared/integrations/catalogue.ts`, `src/shared/integrations/plugin-catalogue.ts`, `src/shared/integrations/claude-plugins.json` |
+| The catalogue row main adds from; the e2e's stand-in rows (`WORFY_CLAUDE_PLUGINS_FILE`) | `src/main/integrations/service-entry.ts` |
 | The Machine's list and secret store; the Project's field `integrations` | `src/main/integrations/store.ts`, `src/main/link/secrets.ts`, `src/main/projects/settings.ts` |
 | Sign-in with a token, the `gh` account's token | `src/main/integrations/auth/tokens.ts` |
 | Sign-in with OAuth, its window, Sign out | `src/main/integrations/auth/oauth.ts`, `src/main/sign-in-windows.ts`, `src/main/window.ts` |
@@ -247,11 +256,12 @@ server per Integration. The proxy tells each change of status to the Health chec
 | `test/contract/integrations-claude-session.test.ts` | A Claude Code Session gets exactly its enabled Integrations next to `worfy-canvas`, the Profile's list untouched, Autopilot, Turn off for this Session, the row's source and label. |
 | `test/contract/integrations-codex.test.ts` | The Integrations of a Codex Session on the fake app-server, the filter on the endpoint, no token where Codex or a log sees it. |
 | `test/unit/integrations-section.test.tsx` | The rows of each status, the Tools filter and its price, the ticks, the «…» menu, Remove's confirmation, «two tool sets» and «Add as integration», a Linked machine; On in, Off here, Accounts and «Off: not allowed for …». |
-| `test/unit/add-integration-dialog.test.tsx` | The catalogue without Slack, «Use in this Project», the unique Label, the token fields, a custom server over http and stdio. |
+| `test/unit/add-integration-dialog.test.tsx` | The catalogue without Slack, «Use in this Project», the unique Label, the token fields, a custom server over http and stdio; the search, the two groups, the mark «from Claude plugins», no row at a host of worfy's list twice. |
+| `test/unit/integrations-service-entry.test.ts` | The row main adds from: the data file's, or the stand-in file's of the e2e. |
 | `test/contract/integrations-screen.test.ts` | The channels of the screen: the tools before the filter and the price after it, Sign out, the Machine's list with orphans and Clean up, Remove from Settings, the `gh` account's token. |
 | `test/unit/settings-integrations.test.tsx` | Settings → Integrations: the line of a set-aside list, Sign in through a Project that uses the Integration; On in and Accounts without a Project, «All Projects». |
 | `test/contract/integrations-session-set.test.ts` | The table of what a Claude Code and a Codex Session get: On in, Accounts per Vendor, the Project's entry, Autopilot. |
 | `test/contract/integrations-autopilot.test.ts` | Autopilot gets only the Integrations «Available to Autopilot», its set fixed for the Wave, no sign-in window. |
 | `test/contract/integrations-health.test.ts` | The Health check rows: non-critical, one per Project that has the Integration on, Sign in for OAuth, no token, back to OK. |
 | `test/contract/integrations-linked-machine.test.ts` | Read only, full access with Sign in on the Project's machine, the channels never open to a Linked machine. |
-| `test/e2e/integrations.spec.ts` | Add integration on a stub server in the built app, two Projects on one address each with its own data, Sign in with OAuth in worfy's window, Restart giving a running Session the Integration, a refused refresh as «Sign-in needed» in the row, the chip and Settings → Health. |
+| `test/e2e/integrations.spec.ts` | Add integration on a stub server in the built app, two Projects on one address each with its own data, Sign in with OAuth in worfy's window, Restart giving a running Session the Integration, a refused refresh as «Sign-in needed» in the row, the chip and Settings → Health; the search finding a row from Claude plugins, whose form asks a stand-in address on this computer. |

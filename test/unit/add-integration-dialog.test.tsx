@@ -1,5 +1,6 @@
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { catalogueEntry, type CatalogueEntry } from '../../src/shared/integrations/catalogue'
 import { CLAUDE_PLUGINS_CATALOGUE } from '../../src/shared/integrations/plugin-catalogue'
 import type { Integration } from '../../src/shared/integrations/types'
 import type { IntegrationListItem, MachineIntegration } from '../../src/shared/ipc/integrations'
@@ -29,6 +30,7 @@ vi.mock('../../src/renderer/ipc', () => ({
 
 const { AddIntegrationDialog } = await import('../../src/renderer/integrations/AddIntegrationDialog')
 const { TokenDialog } = await import('../../src/renderer/integrations/dialogs')
+const { catalogueView } = await import('../../src/renderer/integrations/model')
 
 const PROJECT = { id: 'demo-00000001', name: 'demo' }
 const NEW_ID = 'ffff0001'
@@ -101,6 +103,97 @@ describe('the catalogue', () => {
     expect(asked('integrations.setEnabled')).toEqual([{ projectId: PROJECT.id, id: other.id, enabled: true }])
     expect(asked('integrations.setSecret')).toEqual([])
     expect(onDone).toHaveBeenCalledOnce()
+  })
+})
+
+// worfy-connector-catalogue ticket 03 (spec, user stories 1, 2, 5 and 8): a search over the name and the description,
+// on this computer; worfy's checked list on top with no mark, the rows from Claude plugins under it, each marked; a
+// row whose host the checked list has shows only as the checked one; Custom server as before.
+describe('the search and the groups of Add integration', () => {
+  const context7 = CLAUDE_PLUGINS_CATALOGUE.find((entry) => entry.key === 'claude-plugins:context7')
+  if (context7 === undefined) throw new Error('the catalogue has no context7 row from Claude plugins')
+  const keysIn = (testId: string): string[] => [...(screen.queryByTestId(testId)?.querySelectorAll('button') ?? [])].map((button) => button.dataset.key ?? '')
+  const search = (text: string): void => {
+    fireEvent.change(screen.getByRole('searchbox', { name: 'Search the catalogue' }), { target: { value: text } })
+  }
+
+  it('shows worfy`s list on top with no mark, then every row from Claude plugins, each marked, keyed by its own key', () => {
+    open()
+    const groups = [...screen.getByTestId('add-integration').querySelectorAll('.w-int__sect')].map((each) => each.textContent)
+    expect(groups).toEqual(['worfy', 'From Claude plugins'])
+    expect(keysIn('add-integration-catalogue')).toEqual(['atlassian', 'linear', 'notion', 'sentry', 'github', 'figma', 'custom'])
+    expect(screen.getByTestId('add-integration-catalogue').textContent).not.toContain('from Claude plugins')
+    const plugins = keysIn('add-integration-plugins')
+    expect(plugins).toEqual(CLAUDE_PLUGINS_CATALOGUE.map((entry) => entry.key))
+    expect(new Set(plugins).size).toBe(plugins.length)
+    for (const button of screen.getByTestId('add-integration-plugins').querySelectorAll('button')) expect(button.textContent).toContain('from Claude plugins')
+  })
+
+  it('finds a row by its name and by words of its description, without case, and asks main nothing', () => {
+    open()
+    search('CONTEXT7')
+    expect(keysIn('add-integration-plugins')).toEqual([context7.key])
+    // Custom server stays, as before: any other address is one click away.
+    expect(keysIn('add-integration-catalogue')).toEqual(['custom'])
+    search('rovo')
+    expect(keysIn('add-integration-catalogue')).toEqual(['atlassian', 'custom'])
+    expect(keysIn('add-integration-plugins')).toEqual([])
+    search('up-to-date documentation lookup')
+    expect(keysIn('add-integration-plugins')).toEqual([context7.key])
+    expect(main.calls).toEqual([])
+  })
+
+  it('says when nothing matches, and Custom server is still offered', () => {
+    open()
+    search('no service has this name')
+    expect(screen.getByTestId('add-integration-nothing').textContent).toContain('no service has this name')
+    expect(keysIn('add-integration-catalogue')).toEqual(['custom'])
+    expect(screen.queryByTestId('add-integration-plugins')).toBeNull()
+  })
+
+  it('a found row from Claude plugins opens its form, which asks the server how it signs in', async () => {
+    main.answers['integrations.signInWay'] = { ok: true, value: { auth: 'oauth', note: null } }
+    open()
+    search('context7')
+    fireEvent.click(within(screen.getByTestId('add-integration-plugins')).getByText(context7.name))
+    await flush()
+    expect(form().dataset.key).toBe(context7.key)
+    expect(asked('integrations.signInWay')).toEqual([{ service: context7.key }])
+  })
+
+  it('a second Integration of the same row takes another label (user story 5)', async () => {
+    main.answers['integrations.signInWay'] = { ok: true, value: { auth: 'bearer', note: null } }
+    open({ items: [{ integration: integration('aaaa0001', context7.defaultLabel, context7.key), project: { id: 'aaaa0001', enabled: true, tools: 'all', autopilot: false } }] })
+    search('context7')
+    fireEvent.click(within(screen.getByTestId('add-integration-plugins')).getByText(context7.name))
+    await flush()
+    fireEvent.change(within(form()).getByLabelText('API token'), { target: { value: 'tok-second' } })
+    await save()
+    expect(screen.getByTestId('add-integration-problem').textContent).toMatch(/already on this Machine/u)
+    fireEvent.change(within(form()).getByLabelText('Label'), { target: { value: `${context7.defaultLabel} — client B` } })
+    await save()
+    expect(asked('integrations.add')).toEqual([{ projectId: PROJECT.id, service: context7.key, label: `${context7.defaultLabel} — client B`, auth: 'bearer' }])
+  })
+})
+
+// The rows of Add integration without the screen (src/renderer/integrations/model.ts, catalogueView), on rows made up
+// here: a row from Claude plugins at a host of the checked list shows only as the checked row.
+describe('catalogueView', () => {
+  const checkedRow = catalogueEntry('linear')
+  const custom = catalogueEntry('custom')
+  if (checkedRow === undefined || custom === undefined) throw new Error('the checked list has no linear or custom row')
+  const plugin = (key: string, url: string, hint = ''): CatalogueEntry => ({ ...(CLAUDE_PLUGINS_CATALOGUE[0] as CatalogueEntry), key, name: key, defaultLabel: key, hint, server: { kind: 'http', url } })
+  const twin = plugin('claude-plugins:linear-twin', 'https://MCP.linear.app/sse')
+  const other = plugin('claude-plugins:other', 'https://mcp.example.com/mcp', 'Issues and Projects')
+
+  it('drops a row from Claude plugins at a host of the checked list, whatever its path or case', () => {
+    expect(catalogueView('', [checkedRow, custom], [twin, other]).plugins.map((entry) => entry.key)).toEqual([other.key])
+    expect(catalogueView('linear', [checkedRow, custom], [twin, other])).toEqual({ worfy: [checkedRow, custom], plugins: [] })
+  })
+
+  it('takes every word of the search, in the name or the description', () => {
+    expect(catalogueView('  issues   PROJECTS ', [checkedRow, custom], [other]).plugins).toEqual([other])
+    expect(catalogueView('issues tickets', [checkedRow, custom], [other]).plugins).toEqual([])
   })
 })
 

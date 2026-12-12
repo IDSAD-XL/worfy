@@ -334,6 +334,25 @@
   color: var(--text-secondary);
   font-size: var(--text-12);
 }
+/* worfy-connector-catalogue ticket 03: the search, and the rows from Claude plugins — a list of their own that scrolls,
+   a description of two lines at most (the plugin author's text, often long), and the mark of where the row comes from. */
+.w-int-catalogue__search {
+  width: 100%;
+}
+.w-int-catalogue--plugins {
+  max-height: 320px;
+  overflow-y: auto;
+}
+.w-int-catalogue--plugins .w-int-catalogue__hint {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+  overflow: hidden;
+}
+.w-int-catalogue__source {
+  font-style: italic;
+}
 .w-int-reuse__row {
   display: flex;
   align-items: center;

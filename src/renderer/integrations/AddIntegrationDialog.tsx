@@ -16,8 +16,12 @@
 // gets its sign-in, with a token as the other way; one without OAuth gets the token field, the plugin's page as where
 // to read about the token, and the reason when the server's OAuth lets in only the clients it knows. A sign-in such a
 // server refused names the other ways: a token, or a Custom server.
+//
+// The search (worfy-connector-catalogue ticket 03): a field over the name and the description of every row, on this
+// computer, never the network (model.ts, catalogueView). worfy's checked list on top with no mark; the rows from Claude
+// plugins under it, each marked «from Claude plugins»; Custom server stays whatever the search.
 import { useEffect, useId, useState, type ReactNode } from 'react'
-import { CATALOGUE, type CatalogueEntry } from '../../shared/integrations/catalogue'
+import type { CatalogueEntry } from '../../shared/integrations/catalogue'
 import { serviceEntry } from '../../shared/integrations/plugin-catalogue'
 import type { IntegrationAuth, IntegrationSecretPart, IntegrationStatus, IntegrationTransport } from '../../shared/integrations/types'
 import type { IntegrationListItem, MachineIntegration, SignInWay } from '../../shared/ipc/integrations'
@@ -25,7 +29,7 @@ import { invoke } from '../ipc'
 import { Button } from '../theme/Button'
 import { Dialog } from '../theme/kit/Dialog'
 import { costText } from './cost'
-import { addressProblem, basicPair, firstWay, keepSecrets, offered, sameLabel, wayName } from './model'
+import { addressProblem, basicPair, catalogueView, firstWay, keepSecrets, offered, sameLabel, wayName } from './model'
 
 export interface AddIntegrationDialogProps {
   project: { id: string; name: string }
@@ -64,6 +68,8 @@ export function AddIntegrationDialog({ project, items, machineItems, service, on
       ?.projects.filter((each) => each.enabled)
       .map((each) => each.name) ?? []
   const [problem, setProblem] = useState<string>()
+  const [query, setQuery] = useState('')
+  const view = catalogueView(query)
 
   const use = async (id: string): Promise<void> => {
     const result = await call('integrations.setEnabled', { projectId: project.id, id, enabled: true })
@@ -109,24 +115,36 @@ export function AddIntegrationDialog({ project, items, machineItems, service, on
               </ul>
             </>
           ) : null}
-          <div className="w-int__sect">Catalogue</div>
+          <input
+            type="search"
+            className="w-int-field__input w-int-catalogue__search"
+            aria-label="Search the catalogue"
+            placeholder="Search by name or description"
+            value={query}
+            onChange={(event) => setQuery(event.target.value)}
+            data-testid="add-integration-search"
+          />
+          <div className="w-int__sect">worfy</div>
           <ul className="w-int-catalogue" data-testid="add-integration-catalogue">
-            {CATALOGUE.map((entry) => (
-              <li key={entry.key}>
-                <button type="button" className="w-int-catalogue__item" onClick={() => setStep({ kind: 'form', entry })} data-key={entry.key}>
-                  <span className="w-int-catalogue__name">{entry.name}</span>
-                  <span className="w-int__note">{entry.hint}</span>
-                  <span className="w-int-catalogue__ways">
-                    {entry.auth
-                      .map((auth) => (auth === 'oauth' ? 'Sign in' : auth === 'none' ? null : 'API token'))
-                      .filter((way, index, all) => way !== null && all.indexOf(way) === index)
-                      .join(' · ')}
-                  </span>
-                  {entry.mayRefuse === null ? null : <span className="w-int__note">{entry.mayRefuse}</span>}
-                </button>
-              </li>
+            {view.worfy.map((entry) => (
+              <CatalogueRow key={entry.key} entry={entry} onPick={() => setStep({ kind: 'form', entry })} />
             ))}
           </ul>
+          {view.plugins.length > 0 ? (
+            <>
+              <div className="w-int__sect">From Claude plugins</div>
+              <ul className="w-int-catalogue w-int-catalogue--plugins" data-testid="add-integration-plugins">
+                {view.plugins.map((entry) => (
+                  <CatalogueRow key={entry.key} entry={entry} onPick={() => setStep({ kind: 'form', entry })} />
+                ))}
+              </ul>
+            </>
+          ) : null}
+          {query.trim() !== '' && view.plugins.length === 0 && view.worfy.every((entry) => entry.server.kind === 'custom') ? (
+            <p className="w-int__note" data-testid="add-integration-nothing">
+              Nothing in the catalogue matches «{query.trim()}». Custom server takes any address.
+            </p>
+          ) : null}
           {problem === undefined ? null : (
             <p role="alert" className="w-int__error">
               {problem}
@@ -160,6 +178,29 @@ export function AddIntegrationDialog({ project, items, machineItems, service, on
         </div>
       )}
     </Dialog>
+  )
+}
+
+/** A row of the catalogue: its name and description, then its ways to sign in, or, for a row from Claude plugins, its mark. */
+function CatalogueRow({ entry, onPick }: { entry: CatalogueEntry; onPick: () => void }) {
+  return (
+    <li>
+      <button type="button" className="w-int-catalogue__item" onClick={onPick} data-key={entry.key}>
+        <span className="w-int-catalogue__name">{entry.name}</span>
+        <span className="w-int__note w-int-catalogue__hint">{entry.hint}</span>
+        {entry.source === 'claude-plugins' ? (
+          <span className="w-int-catalogue__ways w-int-catalogue__source">from Claude plugins</span>
+        ) : (
+          <span className="w-int-catalogue__ways">
+            {entry.auth
+              .map((auth) => (auth === 'oauth' ? 'Sign in' : auth === 'none' ? null : 'API token'))
+              .filter((way, index, all) => way !== null && all.indexOf(way) === index)
+              .join(' · ')}
+          </span>
+        )}
+        {entry.mayRefuse === null ? null : <span className="w-int__note">{entry.mayRefuse}</span>}
+      </button>
+    </li>
   )
 }
 

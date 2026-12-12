@@ -15,7 +15,7 @@
 // saves context: what Claude Code keeps of a server it does not start is Claude Code's.
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { WORFY_SERVER_NAMES, type McpServerRow } from '../../shared/agent/mcp-status'
-import { catalogueEntry } from '../../shared/integrations/catalogue'
+import { serviceEntry } from '../../shared/integrations/plugin-catalogue'
 import type { ProfileEditRead } from '../../shared/ipc/profile-edit'
 import { DEFAULT_MCP_SERVERS } from '../../shared/workflow/mcp-servers'
 import type { invoke } from '../ipc'
@@ -166,7 +166,7 @@ export function ClaudeServers({ path, remote, readOnly, enabledServices, onAddAs
       <ul className="w-int__rows">
         {servers.map((server) => {
           const twin = server.service === null ? undefined : enabledServices.find((each) => each.service === server.service)
-          const short = (server.service === null ? undefined : catalogueEntry(server.service))?.defaultLabel ?? ''
+          const short = (server.service === null ? undefined : serviceEntry(server.service))?.defaultLabel ?? ''
           return (
             <li key={server.name} className="w-int__crow" data-testid="claude-server" data-name={server.name} data-allowed={server.allowed}>
               <div className="w-int__main">

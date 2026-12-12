@@ -16,7 +16,6 @@ import { randomBytes } from 'node:crypto'
 import { chmodSync, existsSync, mkdirSync, readdirSync } from 'node:fs'
 import { join } from 'node:path'
 import { z } from 'zod'
-import { serviceEntry } from '../../shared/integrations/plugin-catalogue'
 import {
   integrationLabelSchema,
   integrationSchema,
@@ -32,6 +31,7 @@ import type { VendorId } from '../../shared/vendors/vendor'
 import { FileSecretStore, SECRET_DIR_MODE, type SecretStore } from '../link/secrets'
 import { readJsonFile, writeJsonFile } from '../storage/json-file'
 import { dataRoot } from '../storage/paths'
+import { mainServiceEntry } from './service-entry'
 
 export const INTEGRATIONS_FILE = 'integrations.json'
 export const INTEGRATION_SECRETS_FILE = 'secrets.json'
@@ -132,7 +132,7 @@ export class IntegrationStore {
   add(input: NewIntegration): Integration {
     // A row of worfy's list or one from Claude plugins (worfy-connector-catalogue ticket 02): the way to sign in the
     // server told is one of the row's `auth`.
-    const entry = serviceEntry(input.service)
+    const entry = mainServiceEntry(input.service)
     if (entry === undefined) throw new Error(`the catalogue has no service "${input.service}"`)
     if (!entry.auth.includes(input.auth)) throw new Error(`${entry.name} does not sign in with ${input.auth}`)
     let transport: IntegrationTransport

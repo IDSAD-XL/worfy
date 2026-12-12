@@ -20,7 +20,7 @@
 // access changes too. An Integration «On in: all» stands here without the Project turning it on, its tick «Off here»;
 // one the Project's account is not allowed for says so: «Off: not allowed for "Personal"».
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { catalogueEntry } from '../../shared/integrations/catalogue'
+import { serviceEntry } from '../../shared/integrations/plugin-catalogue'
 import {
   integrationAccounts,
   integrationOnIn,
@@ -343,7 +343,7 @@ export function IntegrationsSection({ project, machine, readOnly }: Integrations
               const status = statusOf(id)
               const list = toolsOf(id)
               const hints = list !== null && hasReadOnlyHints(list)
-              const service = catalogueEntry(integration.service)?.name ?? integration.service
+              const service = serviceEntry(integration.service)?.name ?? integration.service
               const others = usedIn(id).filter((name) => name !== project.name)
               // «On in: all» (worfy-mcp-accounts ticket 01): on here unless turned off here; «Accounts» is stronger still.
               const everywhere = integrationOnIn(integration) === 'all'
