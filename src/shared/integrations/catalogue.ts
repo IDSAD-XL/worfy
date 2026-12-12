@@ -2,7 +2,8 @@
 // the address, the ways to sign in, the OAuth scopes, a hint, where to get a token and the default name. A new
 // service is a new row, not code. The first version (spec, "decided without the owner", 5): Jira and Confluence, Linear,
 // Notion, Sentry, GitHub, Figma and a custom server. Slack is not here (owner's answer Q6, 2026-11-20): its server
-// lets in only a registered Slack app with a secret, so Slack stays with the claude.ai connector.
+// lets in only a registered Slack app with a secret, so Slack stays with the claude.ai connector — a row of
+// CLAUDE_AI_ONLY, which «Add to claude.ai» puts into the Project's claude.ai account (worfy-mcp-accounts ticket 03).
 // The addresses and what each server takes are the spec's facts 5 and 7 (checked 2026-11-20).
 import type { IntegrationAuth } from './types'
 
@@ -159,4 +160,46 @@ export const CATALOGUE: readonly CatalogueEntry[] = CHECKED.map((row) => ({ ...r
 /** The catalogue row of `key`; undefined for a key the catalogue does not have. */
 export function catalogueEntry(key: string): CatalogueEntry | undefined {
   return CATALOGUE.find((entry) => entry.key === key)
+}
+
+/**
+ * A service worfy cannot hold the sign-in of, so it is a claude.ai connector only (worfy-mcp-accounts ticket 03; spec,
+ * advisor's decision 6): «Add to claude.ai» creates the connector in the claude.ai account of the Project's Claude
+ * account folder. Not a catalogue row: no Integration is added from it.
+ */
+export interface ClaudeAiOnlyEntry {
+  readonly key: string
+  /** The service's name, and the connector's name on claude.ai. */
+  readonly name: string
+  /** The service's MCP server. */
+  readonly url: string
+  /** One line under the service in Add integration. */
+  readonly hint: string
+}
+
+/** The rows «claude.ai only» of Add integration; the first is Slack (ADR-0111, item 6: its server lets in only a registered Slack app). */
+export const CLAUDE_AI_ONLY: readonly ClaudeAiOnlyEntry[] = [
+  {
+    key: 'slack',
+    name: 'Slack',
+    url: 'https://mcp.slack.com/mcp',
+    hint: 'Slack lets in only its registered apps: the connector lives in your claude.ai account and reaches Claude Sessions from there.',
+  },
+]
+
+/** The row «claude.ai only» of `key`; undefined for any other key. */
+export function claudeAiOnlyEntry(key: string): ClaudeAiOnlyEntry | undefined {
+  return CLAUDE_AI_ONLY.find((entry) => entry.key === key)
+}
+
+/** «Browse Claude Marketplace»: only a link — the Marketplace has no API, and its terms forbid scraping (spec, advisor's decision 6). */
+export const CLAUDE_MARKETPLACE_URL = 'https://claude.com/marketplace'
+
+/** The page of claude.ai with the account's connectors, where Connect is clicked. */
+export const CLAUDE_AI_CONNECTORS_URL = 'https://claude.ai/customize/connectors'
+
+/** The install link of a custom connector: claude.ai's form, filled in with the name and the address, for the person to confirm. */
+export function claudeAiInstallLink(entry: Pick<ClaudeAiOnlyEntry, 'name' | 'url'>): string {
+  const query = new URLSearchParams({ modal: 'add-custom-connector', connectorName: entry.name, connectorUrl: entry.url })
+  return `${CLAUDE_AI_CONNECTORS_URL}?${query.toString()}`
 }

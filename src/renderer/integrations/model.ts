@@ -5,6 +5,7 @@
 import { CATALOGUE, type CatalogueEntry } from '../../shared/integrations/catalogue'
 import { CLAUDE_PLUGINS_CATALOGUE } from '../../shared/integrations/plugin-catalogue'
 import type { Integration, IntegrationAccounts, IntegrationAuth, IntegrationSecretPart, IntegrationStatus } from '../../shared/integrations/types'
+import type { ClaudeAiAccount } from '../../shared/ipc/integrations'
 import { VENDOR_IDS, VENDOR_LABELS, type VendorId } from '../../shared/vendors/vendor'
 import { invoke } from '../ipc'
 
@@ -195,4 +196,13 @@ export function catalogueView(query: string, checked: readonly CatalogueEntry[] 
     worfy: checked.filter((entry) => entry.server.kind === 'custom' || matches(entry)),
     plugins: plugins.filter((entry) => !hosts.has(hostOf(entry) ?? '') && matches(entry)),
   }
+}
+
+/**
+ * The Claude account as the hint of «Add to claude.ai» names it (worfy-mcp-accounts ticket 03): «Work · dev@example.com ·
+ * Example Org»; a sign-in not confirmed yet says so.
+ */
+export function claudeAiAccountText(account: ClaudeAiAccount): string {
+  const who = [account.email, account.organization].filter((part): part is string => part !== null && part !== '')
+  return who.length === 0 ? `${account.label} (sign-in not confirmed in Settings → Vendors)` : [account.label, ...who].join(' · ')
 }

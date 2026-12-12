@@ -24,16 +24,22 @@
 // The address (worfy-connector-catalogue ticket 05; spec, decided without the owner, 4): a row from Claude plugins shows
 // its server's address under its description, and its form the full address with the plugin's page, whatever the way
 // to sign in. The rows of worfy's checked list show no address, as before.
+//
+// «claude.ai only» (worfy-mcp-accounts ticket 03; spec, advisor's decisions 6 and 7): under worfy's list, the services
+// that are a claude.ai connector only — Slack first — each with «Add to claude.ai», the Claude account of the Project
+// the connector goes to, and the link «Browse Claude Marketplace» (only a link). A Project on Codex is offered none of
+// it: no claude.ai connector reaches a Codex Session (integrations.claudeAi answers `offered: false`).
 import { useEffect, useId, useState, type ReactNode } from 'react'
-import type { CatalogueEntry } from '../../shared/integrations/catalogue'
+import { CLAUDE_AI_ONLY, CLAUDE_MARKETPLACE_URL, type CatalogueEntry, type ClaudeAiOnlyEntry } from '../../shared/integrations/catalogue'
 import { serviceEntry } from '../../shared/integrations/plugin-catalogue'
 import type { IntegrationAuth, IntegrationSecretPart, IntegrationStatus, IntegrationTransport } from '../../shared/integrations/types'
-import type { IntegrationListItem, MachineIntegration, SignInWay } from '../../shared/ipc/integrations'
+import type { ClaudeAiAccount, IntegrationListItem, MachineIntegration, SignInWay } from '../../shared/ipc/integrations'
 import { invoke } from '../ipc'
 import { Button } from '../theme/Button'
 import { Dialog } from '../theme/kit/Dialog'
 import { costText } from './cost'
-import { addressProblem, basicPair, catalogueView, firstWay, keepSecrets, offered, pluginAddress, sameLabel, wayName } from './model'
+import { AddToClaudeAi } from './dialogs'
+import { addressProblem, basicPair, catalogueView, claudeAiAccountText, firstWay, keepSecrets, offered, pluginAddress, sameLabel, wayName } from './model'
 
 export interface AddIntegrationDialogProps {
   project: { id: string; name: string }
@@ -59,7 +65,17 @@ interface EnvRow {
   secret: boolean
 }
 
-type Step = { kind: 'catalogue' } | { kind: 'form'; entry: CatalogueEntry } | { kind: 'result'; label: string; status: IntegrationStatus | null; problem: string | null; tools: string | null }
+/** The rows «claude.ai only» the search lets through: every word in the name or the description, as catalogueView. */
+function claudeAiRows(query: string): readonly ClaudeAiOnlyEntry[] {
+  const words = query.toLocaleLowerCase().split(/\s+/u).filter((word) => word !== '')
+  return CLAUDE_AI_ONLY.filter((entry) => words.every((word) => `${entry.name} ${entry.hint}`.toLocaleLowerCase().includes(word)))
+}
+
+type Step =
+  | { kind: 'catalogue' }
+  | { kind: 'form'; entry: CatalogueEntry }
+  | { kind: 'claude-ai'; entry: ClaudeAiOnlyEntry }
+  | { kind: 'result'; label: string; status: IntegrationStatus | null; problem: string | null; tools: string | null }
 
 export function AddIntegrationDialog({ project, items, machineItems, service, onClose, onDone, call = invoke }: AddIntegrationDialogProps) {
   const preset = service === undefined ? undefined : serviceEntry(service)
@@ -74,6 +90,19 @@ export function AddIntegrationDialog({ project, items, machineItems, service, on
   const [problem, setProblem] = useState<string>()
   const [query, setQuery] = useState('')
   const view = catalogueView(query)
+  // The Claude account «Add to claude.ai» goes to, and whether the Project is offered it; null while asked or refused.
+  const [claudeAi, setClaudeAi] = useState<{ offered: boolean; account: ClaudeAiAccount } | null>(null)
+  const claudeAiShown = claudeAi?.offered === true ? claudeAiRows(query) : []
+
+  useEffect(() => {
+    let active = true
+    void call('integrations.claudeAi', { projectId: project.id }).then((result) => {
+      if (active && result.ok) setClaudeAi(result.value)
+    })
+    return () => {
+      active = false
+    }
+  }, [call, project.id])
 
   const use = async (id: string): Promise<void> => {
     const result = await call('integrations.setEnabled', { projectId: project.id, id, enabled: true })
@@ -84,18 +113,19 @@ export function AddIntegrationDialog({ project, items, machineItems, service, on
   return (
     <Dialog open onClose={onClose} labelledBy={titleId} className="w-int-dialog w-int-dialog--wide" data-testid="add-integration">
       <div className="w-int-dialog__head">
-        {step.kind === 'form' && preset === undefined ? (
+        {(step.kind === 'form' && preset === undefined) || step.kind === 'claude-ai' ? (
           <Button quiet onClick={() => setStep({ kind: 'catalogue' })}>
             ← Catalogue
           </Button>
         ) : null}
         <h3 id={titleId} className="w-int-dialog__title">
-          {step.kind === 'form' ? step.entry.name : 'Add integration'}
+          {step.kind === 'form' || step.kind === 'claude-ai' ? step.entry.name : 'Add integration'}
         </h3>
         <span className="w-mono w-int__note">{project.name}</span>
       </div>
       {step.kind === 'catalogue' ? (
-        <div className="w-int-dialog__body">
+        // `data-claude-ai`: what main answered about «Add to claude.ai» — `asking` until then; a test waits for it.
+        <div className="w-int-dialog__body" data-testid="add-integration-catalogue-step" data-claude-ai={claudeAi === null ? 'asking' : claudeAi.offered ? 'offered' : 'not-offered'}>
           {reuse.length > 0 ? (
             <>
               <div className="w-int__sect">Already on this Machine</div>
@@ -134,6 +164,31 @@ export function AddIntegrationDialog({ project, items, machineItems, service, on
               <CatalogueRow key={entry.key} entry={entry} onPick={() => setStep({ kind: 'form', entry })} />
             ))}
           </ul>
+          {claudeAi?.offered === true ? (
+            <>
+              <div className="w-int__sect">claude.ai only</div>
+              {claudeAiShown.length > 0 ? (
+                <ul className="w-int-catalogue" data-testid="add-integration-claude-ai">
+                  {claudeAiShown.map((entry) => (
+                    <li key={entry.key} className="w-int-reuse__row" data-key={entry.key}>
+                      <span>
+                        <span className="w-int-catalogue__name">{entry.name}</span> <span className="w-int__note">{entry.hint}</span>
+                      </span>
+                      <Button onClick={() => setStep({ kind: 'claude-ai', entry })} data-testid="add-integration-claude-ai-add">
+                        Add to claude.ai
+                      </Button>
+                    </li>
+                  ))}
+                </ul>
+              ) : null}
+              <p className="w-int__note" data-testid="add-integration-claude-ai-account">
+                Goes to the claude.ai account of {project.name}: <b>{claudeAiAccountText(claudeAi.account)}</b>. Finish on claude.ai as that account.{' '}
+                <Button variant="link" onClick={() => void invoke('shell.openExternal', { url: CLAUDE_MARKETPLACE_URL })} data-testid="add-integration-marketplace">
+                  Browse Claude Marketplace
+                </Button>
+              </p>
+            </>
+          ) : null}
           {view.plugins.length > 0 ? (
             <>
               <div className="w-int__sect">From Claude plugins</div>
@@ -144,7 +199,7 @@ export function AddIntegrationDialog({ project, items, machineItems, service, on
               </ul>
             </>
           ) : null}
-          {query.trim() !== '' && view.plugins.length === 0 && view.worfy.every((entry) => entry.server.kind === 'custom') ? (
+          {query.trim() !== '' && view.plugins.length === 0 && claudeAiShown.length === 0 && view.worfy.every((entry) => entry.server.kind === 'custom') ? (
             <p className="w-int__note" data-testid="add-integration-nothing">
               Nothing in the catalogue matches «{query.trim()}». Custom server takes any address.
             </p>
@@ -158,6 +213,8 @@ export function AddIntegrationDialog({ project, items, machineItems, service, on
             <Button onClick={onClose}>Cancel</Button>
           </div>
         </div>
+      ) : step.kind === 'claude-ai' ? (
+        claudeAi === null ? null : <AddToClaudeAi entry={step.entry} project={project} account={claudeAi.account} call={call} onClose={onClose} />
       ) : step.kind === 'form' ? (
         <ServiceForm entry={step.entry} project={project} labels={items.map((item) => item.integration.label)} onClose={onClose} onAdded={(result) => setStep({ kind: 'result', ...result })} call={call} />
       ) : (

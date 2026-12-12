@@ -2,15 +2,20 @@
 // Rename, Remove from Machine (with the Projects that still use the Integration), Choose tools, and the token of an
 // Integration that needs sign-in. A secret typed here goes to main once, by integrations.setSecret; the window keeps it
 // in its own state only while it is open and never shows it back.
+//
+// «Add to claude.ai» (worfy-mcp-accounts ticket 03): the step of Add integration for a row «claude.ai only» — what
+// happens, the Project's Claude account the person finishes under on claude.ai, and, after main ran it, which page
+// opened: the one Claude Code named, or the install link when Claude Code refused `--web`, with its reason.
 import { useId, useState, type ReactNode } from 'react'
+import type { ClaudeAiOnlyEntry } from '../../shared/integrations/catalogue'
 import { serviceEntry } from '../../shared/integrations/plugin-catalogue'
 import type { Integration, IntegrationStatus } from '../../shared/integrations/types'
-import type { IntegrationToolInfo } from '../../shared/ipc/integrations'
+import type { ClaudeAiAccount, IntegrationToolInfo } from '../../shared/ipc/integrations'
 import { invoke } from '../ipc'
 import { Button } from '../theme/Button'
 import { Dialog } from '../theme/kit/Dialog'
 import { costOf, tokensText } from './cost'
-import { keepSecrets, sameLabel, secretFields, secretsOf } from './model'
+import { claudeAiAccountText, keepSecrets, sameLabel, secretFields, secretsOf } from './model'
 
 /** A window of these: a heading, the body and the buttons. */
 function Small({ title, onClose, children, footer, testId }: { title: string; onClose: () => void; children: ReactNode; footer: ReactNode; testId: string }) {
@@ -218,5 +223,78 @@ export function TokenDialog({ integration, onClose, onSignedIn }: { integration:
         </span>
       )}
     </Small>
+  )
+}
+
+/** What main answered «Add to claude.ai»: the page opened, the way, and why Claude Code refused. */
+type ClaudeAiAdded = { way: 'web' | 'link'; url: string; refusal: string | null; account: ClaudeAiAccount }
+
+/**
+ * The step of Add integration for a row «claude.ai only»: the hint, then «Add to claude.ai», which main runs
+ * (integrations.addToClaudeAi), then what opened. `call` — the channels of the Project's Machine.
+ */
+export function AddToClaudeAi({
+  entry,
+  project,
+  account,
+  call,
+  onClose,
+}: {
+  entry: ClaudeAiOnlyEntry
+  project: { id: string; name: string }
+  account: ClaudeAiAccount
+  call: typeof invoke
+  onClose: () => void
+}) {
+  const [busy, setBusy] = useState(false)
+  const [problem, setProblem] = useState<string>()
+  const [added, setAdded] = useState<ClaudeAiAdded | null>(null)
+  const who = claudeAiAccountText(added?.account ?? account)
+  const add = async (): Promise<void> => {
+    setProblem(undefined)
+    setBusy(true)
+    const result = await call('integrations.addToClaudeAi', { projectId: project.id, service: entry.key })
+    setBusy(false)
+    if (!result.ok) return setProblem(result.error)
+    setAdded(result.value)
+  }
+  return (
+    <div className="w-int-dialog__body" data-testid="add-to-claude-ai" data-key={entry.key}>
+      <span className="w-int__note">{entry.hint}</span>
+      {added === null ? (
+        <p className="w-int__note" data-testid="add-to-claude-ai-hint">
+          worfy asks Claude Code to add {entry.name} to the claude.ai account of {project.name}: <b>{who}</b>. Then, on claude.ai signed in as that
+          account, click Connect and sign in to {entry.name}.
+        </p>
+      ) : added.way === 'web' ? (
+        <p data-testid="add-to-claude-ai-result" data-way="web">
+          claude.ai is open in your browser. Click Connect there and sign in to {entry.name}, on claude.ai as <b>{who}</b>.
+        </p>
+      ) : (
+        <p data-testid="add-to-claude-ai-result" data-way="link">
+          Claude Code did not add it{added.refusal === null ? '' : ` (${added.refusal})`}. worfy opened the install link instead: on claude.ai, check that you are
+          signed in as <b>{who}</b>, confirm the form, then click Connect.
+        </p>
+      )}
+      {problem === undefined ? null : (
+        <p role="alert" className="w-int__error" data-testid="add-to-claude-ai-problem">
+          {problem}
+        </p>
+      )}
+      <div className="w-int-dialog__foot">
+        {added === null ? (
+          <>
+            <Button onClick={onClose}>Cancel</Button>
+            <Button variant="primary" disabled={busy} onClick={() => void add()} data-testid="add-to-claude-ai-run">
+              {busy ? 'Adding…' : 'Add to claude.ai'}
+            </Button>
+          </>
+        ) : (
+          <Button variant="primary" onClick={onClose} data-testid="add-to-claude-ai-done">
+            Done
+          </Button>
+        )}
+      </div>
+    </div>
   )
 }

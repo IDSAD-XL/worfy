@@ -7,7 +7,7 @@
 Machine; Project включает Integration, и Session-ы этого Project-а получают её tool-ы как сервер worfy, ни разу не видя
 token. У одного сервиса может быть несколько Integration-ов, по одной на аккаунт, поэтому два site-а Jira двух клиентов
 работают рядом. Эта страница описывает раздел Integrations в Project settings, Add integration с поиском и строками из
-plugin-ов Claude, два способа входа, фильтр Tools и его цену, Settings → Integrations, Autopilot, Health check и Linked
+plugin-ов Claude, Add to claude.ai для сервиса, который бывает только connector-ом claude.ai, два способа входа, фильтр Tools и его цену, Settings → Integrations, Autopilot, Health check и Linked
 machine. Chip «MCP n/m», в котором видна строка Integration работающей Session, — на странице
 [MCP servers of a Session](mcp-servers.md); там же серверы MCP, которые пользователь сам добавил в Claude Code. Если термины незнакомы, начните с [Concepts](concepts.md).
 
@@ -48,6 +48,28 @@ Slack в каталоге нет. Сервер Slack пускает только
 клиентов владельца таких приложений не разрешают; Slack работает через connector claude.ai — один workspace на аккаунт
 claude.ai, — и он виден в группе «From Claude Code» со своим Allow. Cookie token-ы Slack из браузера worfy не использует
 никогда.
+
+#### Add to claude.ai
+
+Под списком worfy группа «claude.ai only» держит сервисы, которые бывают только connector-ом claude.ai; Slack — первый и
+пока единственный. У его строки вместо формы — **Add to claude.ai**: Integration не добавляется, и вход в сервис worfy
+не держит. Строка под группой называет аккаунт Claude Project-а, куда уйдёт connector, — метку, e-mail и организацию,
+под которыми вход подтверждён («Work · dev@example.com · Example Org»), или «sign-in not confirmed in Settings →
+Vendors», — и держит ссылку **Browse Claude Marketplace**: она только открывает claude.com/marketplace в браузере. API у
+Marketplace нет, и worfy ничего оттуда не читает. Поиск фильтрует эту группу, как и остальные.
+
+Add to claude.ai открывает шаг, который снова называет аккаунт и говорит, что будет дальше. Его кнопка запускает
+`claude mcp add --web <имя> <адрес сервера>` из Claude Code с папкой аккаунта Claude Project-а (`CLAUDE_CONFIG_DIR`; у
+первого аккаунта переменной нет), без терминала, и открывает claude.ai в браузере: там человек нажимает Connect и входит
+в сервис под этим аккаунтом. Claude Code, который worfy носит с собой (2.1.332), `--web` пока не принимает: отвечает
+«--web isn't available yet» и выходит с кодом 1. При этом отказе и при любом другом — нет binary в сборке, ненулевой код
+выхода, нет ответа за 2 минуты — worfy открывает install link custom connector-а
+(`claude.ai/customize/connectors?modal=add-custom-connector` с заполненными именем и адресом), а шаг называет причину.
+Install link только заполняет форму claude.ai в том аккаунте, под которым вошёл браузер, поэтому шаг просит проверить,
+что это аккаунт Project-а, прежде чем подтвердить. Конфигурация Claude Code не меняется, и worfy ничего не пишет.
+
+Project-у, у которого Vendor — Codex, не показываются ни группа, ни ссылка: connector claude.ai до Session Codex не
+доходит. Add to claude.ai — только на machine Project-а, как и Add integration.
 
 #### Как добавить Integration
 
@@ -279,7 +301,7 @@ Run идёт дальше по своим правилам ошибок.
 | Integration-ы Session Codex и endpoint worfy | `src/main/vendors/codex/mcp.ts`, `src/main/mcp/http-server.ts` |
 | Строки Integration в chip-е | `src/main/integrations/rows.ts` |
 | Строки Health check | `src/main/integrations/health.ts` |
-| Каналы `integrations.*` | `src/shared/ipc/integrations.ts`, `src/main/ipc/integrations.ts` |
+| Каналы `integrations.*`; Add to claude.ai (`integrations.claudeAi`, `integrations.addToClaudeAi`) и строки «claude.ai only» (`CLAUDE_AI_ONLY`) | `src/shared/ipc/integrations.ts`, `src/main/ipc/integrations.ts`, `src/shared/integrations/catalogue.ts` |
 | Раздел, Add integration, From Claude Code, цена | `src/renderer/integrations/IntegrationsSection.tsx`, `src/renderer/integrations/AddIntegrationDialog.tsx`, `src/renderer/integrations/ClaudeServers.tsx`, `src/renderer/integrations/dialogs.tsx`, `src/renderer/integrations/model.ts`, `src/renderer/integrations/cost.ts` |
 | Вкладка в Project settings; Settings → Integrations | `src/renderer/shell/ProjectSettings.tsx`, `src/renderer/settings/IntegrationsSection.tsx` |
 
@@ -311,7 +333,8 @@ Proxy сообщает каждую смену статуса строкам Hea
 | `test/contract/integrations-claude-session.test.ts` | Session Claude Code получает ровно свои включённые Integration-ы рядом с `worfy-canvas`, список Profile-а не тронут, Autopilot, Turn off for this Session, источник и метка строки. |
 | `test/contract/integrations-codex.test.ts` | Integration-ы Session Codex на fake app-server, фильтр на endpoint-е, ни одного token-а там, где его видит Codex или лог. |
 | `test/unit/integrations-section.test.tsx` | Строки каждого статуса, фильтр Tools и его цена, галочки, меню «…», подтверждение Remove, «two tool sets» и «Add as integration», Linked machine; On in, Off here, Accounts и «Off: not allowed for …». |
-| `test/unit/add-integration-dialog.test.tsx` | Каталог без Slack, «Use in this Project», уникальная Label, поля token-а, Custom server по http и stdio; поиск, две группы, пометка «from Claude plugins», строка на host-е списка worfy не дважды, адрес у строки из plugin-ов Claude и его нет у строк worfy; форма строки из plugin-ов Claude спрашивает main до Add, её полный адрес с «Plugin page», её поле token-а, причина, отвергнутый вход называет другие способы. |
+| `test/unit/add-integration-dialog.test.tsx` | Каталог без Slack, «Use in this Project», уникальная Label, поля token-а, Custom server по http и stdio; поиск, две группы, пометка «from Claude plugins», строка на host-е списка worfy не дважды, адрес у строки из plugin-ов Claude и его нет у строк worfy; форма строки из plugin-ов Claude спрашивает main до Add, её полный адрес с «Plugin page», её поле token-а, причина, отвергнутый вход называет другие способы; группа «claude.ai only» с аккаунтом Project-а и Browse Claude Marketplace, ничего из этого в Project-е на Codex, шаг Add to claude.ai и что открылось. |
+| `test/contract/integrations-claude-ai.test.ts` | Add to claude.ai против замены Claude Code: `claude mcp add --web` с папкой аккаунта Project-а (у первого аккаунта — без неё), install link при отказе и без binary, страница, которую называет Claude Code, когда принял `--web`, запуск, остановленный на пределе (SIGTERM, затем SIGKILL), отказ для Project-а на Codex, для Project-а, чьего аккаунта уже нет, и для сервиса не из «claude.ai only», аккаунт, который называет подсказка. |
 | `test/unit/integrations-service-entry.test.ts` | Строка, из которой main добавляет Integration: из файла данных или из файла-замены e2e. |
 | `test/contract/integrations-screen.test.ts` | Каналы экрана: tool-ы до фильтра и цена после него, Sign out, список Machine с сиротами и Clean up, Remove из Settings, token аккаунта `gh`. |
 | `test/unit/settings-integrations.test.tsx` | Settings → Integrations: строка отложенного списка, Sign in через Project, который использует Integration; On in и Accounts без Project-а, «All Projects». |
@@ -319,4 +342,4 @@ Proxy сообщает каждую смену статуса строкам Hea
 | `test/contract/integrations-autopilot.test.ts` | Autopilot получает только Integration-ы с «Available to Autopilot», набор фиксирован на Wave, окна входа нет. |
 | `test/contract/integrations-health.test.ts` | Строки Health check: non-critical, по одной на Project, где Integration включена, Sign in у OAuth, без token-а, возврат в OK. |
 | `test/contract/integrations-linked-machine.test.ts` | Только чтение, полный доступ с Sign in на Machine Project-а, каналы, которые Linked machine не открыты никогда. |
-| `test/e2e/integrations.spec.ts` | Add integration на stub-сервере в собранном приложении, два Project-а на одном адресе, каждый со своими данными, Sign in через OAuth в окне worfy, Restart, который даёт Integration работающей Session, отвергнутый refresh как «Sign-in needed» в строке, chip-е и Settings → Health; поиск находит строку из plugin-ов Claude, и её форма спрашивает адрес-замену на этом компьютере. |
+| `test/e2e/integrations.spec.ts` | Add integration на stub-сервере в собранном приложении, два Project-а на одном адресе, каждый со своими данными, Sign in через OAuth в окне worfy, Restart, который даёт Integration работающей Session, отвергнутый refresh как «Sign-in needed» в строке, chip-е и Settings → Health; поиск находит строку из plugin-ов Claude, и её форма спрашивает адрес-замену на этом компьютере; Add to claude.ai называет аккаунт Claude Project-а, а в Project-е на Codex такой кнопки нет. |

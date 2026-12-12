@@ -173,7 +173,9 @@ describe('the search and the groups of Add integration', () => {
     expect(keysIn('add-integration-plugins')).toEqual([])
     search('up-to-date documentation lookup')
     expect(keysIn('add-integration-plugins')).toEqual([context7.key])
-    expect(main.calls).toEqual([])
+    // The search asks main nothing; the dialog asks once, on opening, for the account «Add to claude.ai» goes to.
+    expect(main.calls.filter((call) => call.channel !== 'integrations.claudeAi')).toEqual([])
+    expect(asked('integrations.claudeAi')).toEqual([{ projectId: PROJECT.id }])
   })
 
   it('says when nothing matches, and Custom server is still offered', () => {
@@ -427,5 +429,101 @@ describe('a row that does not say how it signs in', () => {
     expect(dialog.textContent).toContain(row.tokenHint ?? '')
     fireEvent.click(within(dialog).getByRole('button', { name: 'Plugin page' }))
     expect(asked('shell.openExternal')).toEqual([{ url: row.pluginUrl }])
+  })
+})
+
+// worfy-mcp-accounts ticket 03 (spec, advisor's decisions 6 and 7; stories 11, 12 and 14): the rows «claude.ai only»,
+// Slack first, each with «Add to claude.ai»; the hint names the Claude account of the Project — label, e-mail,
+// organisation — the person finishes under on claude.ai; «Browse Claude Marketplace» is only a link; a Project on Codex
+// is offered none of it. main is replaced: what it runs is test/contract/integrations-claude-ai.test.ts's.
+describe('«Add to claude.ai»', () => {
+  const WORK = { label: 'Work', email: 'dev@example.com', organization: 'Example Org' }
+  const offer = (offered: boolean): void => {
+    main.answers['integrations.claudeAi'] = { ok: true, value: { offered, account: WORK } }
+  }
+
+  it('lists Slack under «claude.ai only», outside the catalogue, with the account of the Project and the Marketplace link', async () => {
+    offer(true)
+    main.answers['shell.openExternal'] = { ok: true, value: { url: 'https://claude.com/marketplace' } }
+    open()
+    await flush()
+    expect(asked('integrations.claudeAi')).toEqual([{ projectId: PROJECT.id }])
+    const rows = screen.getByTestId('add-integration-claude-ai')
+    expect([...rows.querySelectorAll('li')].map((row) => row.dataset.key)).toEqual(['slack'])
+    expect(within(rows).getByRole('button', { name: 'Add to claude.ai' })).toBeTruthy()
+    expect(screen.getByTestId('add-integration-catalogue').textContent).not.toMatch(/slack/iu)
+    expect(screen.getByTestId('add-integration-claude-ai-account').textContent).toContain('Work · dev@example.com · Example Org')
+    fireEvent.click(screen.getByRole('button', { name: 'Browse Claude Marketplace' }))
+    expect(asked('shell.openExternal')).toEqual([{ url: 'https://claude.com/marketplace' }])
+  })
+
+  it('a Project on Codex is offered no «Add to claude.ai», no row «claude.ai only» and no Marketplace link', async () => {
+    offer(false)
+    open()
+    await flush()
+    expect(screen.getByTestId('add-integration-catalogue-step').dataset.claudeAi).toBe('not-offered')
+    expect(screen.queryByTestId('add-integration-claude-ai')).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Add to claude.ai' })).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Browse Claude Marketplace' })).toBeNull()
+  })
+
+  it('the search keeps Slack for «slack» and drops it for a word it has not', async () => {
+    offer(true)
+    open()
+    await flush()
+    const search = screen.getByRole('searchbox', { name: 'Search the catalogue' })
+    fireEvent.change(search, { target: { value: 'slack' } })
+    expect(screen.getByTestId('add-integration-claude-ai').textContent).toContain('Slack')
+    expect(screen.queryByTestId('add-integration-nothing')).toBeNull()
+    fireEvent.change(search, { target: { value: 'zzzz-nothing' } })
+    expect(screen.queryByTestId('add-integration-claude-ai')).toBeNull()
+  })
+
+  it('names the account before the run, asks main for Slack, and says the install link opened when Claude Code refused', async () => {
+    offer(true)
+    main.answers['integrations.addToClaudeAi'] = {
+      ok: true,
+      value: { way: 'link', url: 'https://claude.ai/customize/connectors?modal=add-custom-connector', refusal: "Claude Code exited with 1: --web isn't available yet.", account: WORK },
+    }
+    open()
+    await flush()
+    fireEvent.click(within(screen.getByTestId('add-integration-claude-ai')).getByRole('button', { name: 'Add to claude.ai' }))
+    const step = screen.getByTestId('add-to-claude-ai')
+    expect(screen.getByTestId('add-to-claude-ai-hint').textContent).toMatch(/demo: Work · dev@example\.com · Example Org.*click Connect and sign in to Slack/u)
+    expect(asked('integrations.addToClaudeAi')).toEqual([])
+    fireEvent.click(within(step).getByRole('button', { name: 'Add to claude.ai' }))
+    await flush()
+    expect(asked('integrations.addToClaudeAi')).toEqual([{ projectId: PROJECT.id, service: 'slack' }])
+    const result = screen.getByTestId('add-to-claude-ai-result')
+    expect(result.dataset.way).toBe('link')
+    expect(result.textContent).toMatch(/--web isn't available yet.*install link.*Work · dev@example\.com · Example Org/u)
+  })
+
+  it('says claude.ai is open when Claude Code took `--web`, and shows main`s refusal of the run', async () => {
+    offer(true)
+    main.answers['integrations.addToClaudeAi'] = { ok: true, value: { way: 'web', url: 'https://claude.ai/customize/connectors', refusal: null, account: WORK } }
+    open()
+    await flush()
+    fireEvent.click(screen.getByTestId('add-integration-claude-ai-add'))
+    fireEvent.click(screen.getByTestId('add-to-claude-ai-run'))
+    await flush()
+    expect(screen.getByTestId('add-to-claude-ai-result').dataset.way).toBe('web')
+    expect(screen.getByTestId('add-to-claude-ai-result').textContent).toMatch(/claude\.ai is open.*Connect.*Work · dev@example\.com/u)
+
+    cleanup()
+    main.answers['integrations.addToClaudeAi'] = { ok: false, error: 'the Project runs on Codex: a claude.ai connector does not reach Codex Sessions' }
+    open()
+    await flush()
+    fireEvent.click(screen.getByTestId('add-integration-claude-ai-add'))
+    fireEvent.click(screen.getByTestId('add-to-claude-ai-run'))
+    await flush()
+    expect(screen.getByTestId('add-to-claude-ai-problem').textContent).toMatch(/Codex/u)
+  })
+
+  it('a sign-in not confirmed yet is named as such', async () => {
+    main.answers['integrations.claudeAi'] = { ok: true, value: { offered: true, account: { label: 'Default', email: null, organization: null } } }
+    open()
+    await flush()
+    expect(screen.getByTestId('add-integration-claude-ai-account').textContent).toContain('Default (sign-in not confirmed in Settings → Vendors)')
   })
 })
