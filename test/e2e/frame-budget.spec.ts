@@ -133,7 +133,10 @@ import { ms } from '../time-scale'
 // slow frames that wait rather than work, so a retry also records a Chromium trace of every process for each part
 // (traceApp, kept in the test's output as trace-<part>.json), and each slow frame tells its longest frame stage, the time
 // the main threads were off the CPU and the longest gap between BeginFrames (traceIn), with the longest gap between the
-// profile's samples (sampleGapIn). None is a check.
+// profile's samples (sampleGapIn). None is a check. Run 48352860936 showed the `sequence` part's frames of 265 and 385 ms
+// with no script: the retry's profile put a garbage collection pause of 333 ms in the second, on a main thread the
+// Sequence view's lifelines kept busy — each scroll step scanned every row for each Subagent's lane, 2.65 s of the part's
+// 20.7 s — and that view now works them out once per layout (worfy-polish ticket 236).
 //
 // It runs on macOS, where CI measured the budget: on the macos-e2e runner and under `pnpm test:frames`
 // (frameBudgetMode), which checks the 16 ms part on any machine.
