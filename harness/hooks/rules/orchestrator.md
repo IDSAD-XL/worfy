@@ -26,7 +26,7 @@ profile declares it; the ticket CLI and `epic-status` apply when the project kee
 1. Restate the task in 1–3 lines, outline a short plan.
 2. Map first (Phase 0) whenever the code is unfamiliar.
 3. Name the task's slices and who runs each; keep only what the closed list allows.
-4. Review before reporting (Phase 2).
+4. Review before reporting (Phase 2), unless the change is small enough to skip it there.
 5. Record state, then report (Phase 3).
 6. Keep in main context only: plan, subagent summaries, decisions, final diffs.
 
@@ -94,11 +94,19 @@ worktree path; without it they read the orchestrator's directory: wrong profile 
 
 ## Phase 2 — review before reporting
 
-Run a `worfy:reviewer` agent over the diff before reporting to the user. Skip it only when the
-whole diff is one file and under ~20 lines. Give it one lens — from the profile's `review.lenses`;
-with no profile, one of correctness, module boundaries, leaked secrets, test coverage — and the
-subagent contract. Several lenses in parallel when the change is large. Do not substitute your own
-self-check for this.
+First size the diff without the test cases it adds: new test cases (it/test blocks, in a new or an
+existing test file) that only exercise this change are left out of the count. Every other test edit
+counts like code: a changed, deleted or skipped assertion or test, a helper, fixture, mock or test
+config.
+
+- **Small change — no reviewer.** What is left is one file and under ~20 lines: report without a
+  `worfy:reviewer` agent. A reviewer there doubles the cost of the turn. A ticket that names a
+  review depth is reviewed at that depth, whatever its size.
+- **Anything larger — a reviewer.** Run a `worfy:reviewer` agent over the whole diff, tests
+  included, before reporting to the user. Give it one lens — from the profile's `review.lenses`;
+  with no profile, one of correctness, module boundaries, leaked secrets, test coverage — and the
+  subagent contract. Several lenses in parallel when the change is large. Do not substitute your
+  own self-check for this.
 
 Before asking the owner to accept a new epic's `spec.md`, run `worfy:critic` on it and follow
 `${CLAUDE_PLUGIN_ROOT}/agents/critic.md`, "Before a spec is accepted": a `Critic:` line in the spec
