@@ -713,6 +713,26 @@ step_flat="$(printf '%s\n' "$phase3" | awk -v a="${run_at:-0}" -v b="${block_at:
     && ok "orchestrator.md Phase 3: the step says the block is written only after the run" \
     || bad "orchestrator.md Phase 3: no 'only then write the block' between the epic-status run and the status block"
 
+# "Phase 2": the small-change exemption is a decision taken first, and it counts the change without the
+# tests that cover it. Worded as one clause after "Run a reviewer", sessions ran worfy:reviewer on a
+# fix of a few lines plus its test in a second file (a cost measure: about twice the cost of the turn,
+# nothing caught), since a fix with its test is never "one file". The default loop says the step may be
+# skipped, so its unconditional "Review before reporting" does not overrule the exemption.
+phase2="$(awk '/^## Phase 2/ { on = 1; next } on && /^## / { exit } on' "$RULES/orchestrator.md" 2>/dev/null | tr '\n' ' ' | tr -s ' ')"
+phase2="${phase2# }"
+[[ "$phase2" == 'First size the diff, without the tests: test files that only cover this change are left out of the count, since running them checks them.'* ]] \
+    && ok "orchestrator.md Phase 2: sizing the diff without its tests comes first" \
+    || bad "orchestrator.md Phase 2: does not open with sizing the diff without the tests that cover it"
+[[ "$phase2" == *'**Small change — no reviewer.** What is left is one file and under ~20 lines: report without a `worfy:reviewer` agent.'* ]] \
+    && ok "orchestrator.md Phase 2: a small change is reported without a reviewer" \
+    || bad "orchestrator.md Phase 2: no rule that a small change (one file and under ~20 lines, tests left out) goes without a reviewer"
+[[ "$phase2" == *'**Anything larger — a reviewer.** Run a `worfy:reviewer` agent over the whole diff, tests included, before reporting to the user.'* ]] \
+    && ok "orchestrator.md Phase 2: a larger change gets a reviewer over the whole diff" \
+    || bad "orchestrator.md Phase 2: no rule that a larger change gets a reviewer over the whole diff, tests included"
+grep -qxF '4. Review before reporting (Phase 2), unless the change is small enough to skip it there.' "$RULES/orchestrator.md" 2>/dev/null \
+    && ok "orchestrator.md Default loop: the review step names the small-change exemption" \
+    || bad "orchestrator.md Default loop: step 4 orders a review with no word of the small-change exemption"
+
 # common.md holds exactly Plain language, Evidence before "green", Context hygiene and Shell commands
 # without a confirmation (the agents point at that section by its name).
 heads="$(grep '^## ' "$RULES/common.md" 2>/dev/null | tr '\n' '|')"

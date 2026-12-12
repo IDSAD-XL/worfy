@@ -1,7 +1,7 @@
 # 238 — Мелкая правка: worfy зовёт subagent-а `worfy:reviewer`, где Claude Code без plugin-а справляется без него
 
 Type: bug
-Status: open
+Status: claimed 2026-12-12T21:23Z
 Blocked by: None — can start immediately
 Source: worfy-harness-eval 13, замер расхода 2026-12-12 (`evals-history/pilot-2026-12/cost-report.md`), правило
 перерасхода простого запроса: «worfy запустил subagent-а там, где Claude Code без plugin-а ответил верно без него».
@@ -40,4 +40,44 @@ Source: worfy-harness-eval 13, замер расхода 2026-12-12 (`evals-hist
 - [ ] `pnpm lint`, `pnpm typecheck` — exit 0; `ci-ok` зелёный на head PR.
 
 ## Итог
+
+**Причина.** В run-ах замера нет ни одного skill-а (столбец Skills — `none` во всех run-ах
+`cost-report.md`), так что reviewer-а зовут правила, которые hook `SessionStart` даёт главной Session-и:
+`harness/hooks/rules/orchestrator.md`. Два места:
+
+- «Phase 2 — review before reporting» начиналась с приказа «Run a `worfy:reviewer` agent over the diff»,
+  а освобождение стояло одной оговоркой после него: «Skip it only when the whole diff is one file and
+  under ~20 lines».
+- Шаг 4 «Default loop» — «Review before reporting (Phase 2).» — без условий.
+
+Главное: ни одна из четырёх правок замера под это освобождение не попадает. Каждый prompt
+(`scripts/eval-pilot/tasks/cost-e1…e4/prompt.md`) просит исправление в коде Express **и** test-ы рядом
+с существующими — это всегда два файла (`lib/…` и `test/…`). По букве правила reviewer нужен во всех 12
+run-ах. Session-и следовали ему в 4 run-ах из 12 и пропускали в 8. Посылка Ticket-а «правило уже
+освобождает эту правку» неверна: если только сделать освобождение «ясным», reviewer пойдёт во все run-ы,
+и расход вырастет.
+
+**Правка** (`harness/hooks/rules/orchestrator.md`):
+
+- Phase 2 начинается с решения: сначала размер diff-а без test-ов. Test-файлы, которые только покрывают
+  эту правку, в счёт не идут: их проверяет запуск.
+- Остаток — один файл и меньше ~20 строк: отчёт без `worfy:reviewer`.
+- Всё крупнее — reviewer по всему diff-у, test-ы включены; линзы, параллельные линзы и запрет заменять
+  review своей проверкой — как были.
+- Шаг 4 «Default loop» говорит, что маленькую правку можно не ревьюить.
+
+Review не ослаблен там, где правка кода больше одного файла или ~20 строк: правило для неё то же.
+Расширено одно: test-ы, добавленные к маленькой правке, больше не превращают её в «большую».
+
+**Test.** Текст правил проверяет `harness/hooks/tests/rules-hooks.test.sh`. Новый блок «Phase 2»
+проверяет четыре вещи: раздел открывается размером без test-ов, маленькая правка идёт без reviewer-а,
+крупная — с reviewer-ом по всему diff-у, шаг 4 называет освобождение. До правки — 4 FAIL (exit 1),
+после — 390 passed, exit 0. Три mutant-а в своём worktree, каждый красный, файл возвращён:
+1. Шаг 4 вернули к «Review before reporting (Phase 2).».
+2. Счёт снова с test-ами.
+3. Reviewer крупной правки смотрит только код.
+
+**Что проверит поведение.** Код не может проверить, зовёт ли модель reviewer-а. Это проверит повтор
+замера `scripts/eval-pilot` с `--family cost --task cost-e1-clear-cookie-max-age … cost-e4-send-205`
+(пункт 3, Orchestrator). Ожидание: 0 run-ов с `worfy:reviewer` в ветке `worfy`, ответы верны.
 
