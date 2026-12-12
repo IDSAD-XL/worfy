@@ -92,6 +92,21 @@ describe('«On in» and «Accounts» in Settings → Integrations', () => {
     expect(used).toContain('Off in beta')
   })
 
+  it('«Used in» follows the Machine`s list read again after «On in» changes', async () => {
+    main.answers['integrations.machine'] = machine({ ...oauth, onIn: 'all' }, [
+      { id: 'alpha-0000000a', name: 'alpha', enabled: true },
+      { id: 'beta-0000000b', name: 'beta', enabled: true },
+    ])
+    main.answers['integrations.setOnIn'] = { ok: true, value: { integration: oauth } }
+    render(<IntegrationsSection />)
+    await flush()
+    // Back to «Projects that turn it on»: neither Project has an entry of it.
+    main.answers['integrations.machine'] = machine(oauth, [])
+    fireEvent.change(screen.getByLabelText(`On in: ${oauth.label}`), { target: { value: 'projects' } })
+    await flush()
+    expect(screen.getByTestId('settings-integration-used').textContent).toBe('Not used in any Project')
+  })
+
   it('sets «On in» and «Accounts» of the Machine`s Integration, with no Project named', async () => {
     main.answers['integrations.machine'] = machine(oauth, [{ id: 'alpha-0000000a', name: 'alpha', enabled: true }])
     main.answers['integrations.setOnIn'] = { ok: true, value: { integration: { ...oauth, onIn: 'all' } } }

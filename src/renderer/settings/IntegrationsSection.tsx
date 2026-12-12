@@ -78,11 +78,15 @@ export default function IntegrationsSection() {
     setProblem(undefined)
     load()
   }
-  /** «On in» or «Accounts» changed (worfy-mcp-accounts ticket 01): the row shows main's answer. */
+  /**
+   * «On in» or «Accounts» changed (worfy-mcp-accounts ticket 01): the row shows main's answer, and the Machine's list is
+   * read again, since «Used in» follows «On in».
+   */
   const changed = (result: IpcResult<{ integration: Integration }>): void => {
     if (!result.ok) return setProblem(result.error)
     setProblem(undefined)
     setItems((was) => was?.map((item) => (item.integration.id === result.value.integration.id ? { ...item, integration: result.value.integration } : item)))
+    load()
   }
   const setOnIn = async (id: string, onIn: IntegrationOnIn): Promise<void> => changed(await invoke('integrations.setOnIn', { id, onIn }))
   const setAllowed = async (id: string, vendor: VendorId, allowed: IntegrationAccounts): Promise<void> => changed(await invoke('integrations.setAccounts', { id, vendor, accounts: allowed }))

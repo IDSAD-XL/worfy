@@ -552,7 +552,11 @@ describe('«On in» and «Accounts»', () => {
 
   it('«On in» changes from the row', async () => {
     listed([{ integration: A, project: entry(A.id) }])
-    main.answers['integrations.setOnIn'] = { ok: true, value: { integration: { ...A, onIn: 'all' } } }
+    main.answers['integrations.setOnIn'] = () => {
+      // main's list, read again after the change, has it too.
+      listed([{ integration: { ...A, onIn: 'all' }, project: entry(A.id) }])
+      return { ok: true, value: { integration: { ...A, onIn: 'all' } } }
+    }
     await open()
     const onIn = within(row(A.id)).getByLabelText(`On in: ${A.label}`) as HTMLSelectElement
     expect(onIn.value).toBe('projects')
@@ -562,11 +566,73 @@ describe('«On in» and «Accounts»', () => {
     expect((within(row(A.id)).getByLabelText(`On in: ${A.label}`) as HTMLSelectElement).value).toBe('all')
   })
 
+  it('after «On in» and «Accounts» change, the rows follow main`s list read again: a row on only by «On in: all» leaves, a reason appears', async () => {
+    listed([
+      { integration: G, project: entry(G.id) },
+      { integration: A, project: entry(A.id) },
+    ])
+    main.answers['integrations.setOnIn'] = () => {
+      // Back to «Projects that turn it on»: this Project never did, so main lists no entry of it.
+      main.answers['integrations.list'] = {
+        ok: true,
+        value: {
+          items: [
+            { integration: { ...G, onIn: 'projects' }, project: null, blocked: [] },
+            { integration: A, project: entry(A.id), blocked: [] },
+          ],
+          accounts: ACCOUNTS,
+        },
+      }
+      return { ok: true, value: { integration: { ...G, onIn: 'projects' } } }
+    }
+    main.answers['integrations.setAccounts'] = () => {
+      main.answers['integrations.list'] = {
+        ok: true,
+        value: { items: [{ integration: { ...A, accounts: { claude: ['work-0000a1b2'] } }, project: entry(A.id), blocked: [{ vendor: 'claude', account: 'Personal' }] }], accounts: ACCOUNTS },
+      }
+      return { ok: true, value: { integration: { ...A, accounts: { claude: ['work-0000a1b2'] } } } }
+    }
+    await open()
+    fireEvent.change(within(row(G.id)).getByLabelText(`On in: ${G.label}`), { target: { value: 'projects' } })
+    await flush()
+    expect(screen.getAllByTestId('integration-row').map((each) => each.dataset.id)).toEqual([A.id])
+    fireEvent.click(within(row(A.id)).getByLabelText(`Claude Code, all accounts: ${A.label}`))
+    await flush()
+    expect(within(row(A.id)).getByTestId('integration-not-allowed').textContent).toBe('Off in Claude Code: not allowed for "Personal"')
+  })
+
+  it('two changes in a row: the list read after the first, answering last, does not replace the one read after the second', async () => {
+    listed([{ integration: A, project: entry(A.id) }])
+    const answerOf = (onIn: 'all' | 'projects'): Answer => ({ ok: true, value: { items: [{ integration: { ...A, onIn }, project: entry(A.id), blocked: [] }], accounts: ACCOUNTS } })
+    let release: (answer: Answer) => void = () => undefined
+    let reads = 0
+    main.answers['integrations.list'] = () => {
+      reads += 1
+      if (reads === 1) return answerOf('projects')
+      // The read after the first change answers late, with what was true then.
+      if (reads === 2) return new Promise<Answer>((resolve) => (release = resolve))
+      return answerOf('projects')
+    }
+    main.answers['integrations.setOnIn'] = (input) => ({ ok: true, value: { integration: { ...A, onIn: (input as { onIn: 'all' | 'projects' }).onIn } } })
+    await open()
+    fireEvent.change(within(row(A.id)).getByLabelText(`On in: ${A.label}`), { target: { value: 'all' } })
+    await flush()
+    fireEvent.change(within(row(A.id)).getByLabelText(`On in: ${A.label}`), { target: { value: 'projects' } })
+    await flush()
+    release(answerOf('all'))
+    await flush()
+    expect(reads).toBe(3)
+    expect((within(row(A.id)).getByLabelText(`On in: ${A.label}`) as HTMLSelectElement).value).toBe('projects')
+  })
+
   it('«Accounts» has a line per Vendor: All, or the accounts ticked', async () => {
     listed([{ integration: A, project: entry(A.id) }])
     main.answers['integrations.setAccounts'] = (input) => {
       const { vendor, accounts } = input as { vendor: 'claude' | 'codex'; accounts: 'all' | string[] }
-      return { ok: true, value: { integration: { ...A, accounts: { [vendor]: accounts } } } }
+      const changed: Integration = { ...A, accounts: { [vendor]: accounts } }
+      // main's list, read again after the change, has it too.
+      listed([{ integration: changed, project: entry(A.id) }])
+      return { ok: true, value: { integration: changed } }
     }
     await open()
     const all = within(row(A.id)).getByLabelText(`Claude Code, all accounts: ${A.label}`) as HTMLInputElement

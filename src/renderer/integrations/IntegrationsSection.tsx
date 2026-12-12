@@ -19,7 +19,7 @@
 // worfy-mcp-accounts ticket 01: each row has «On in» and «Accounts» (IntegrationReach), which a Linked machine with full
 // access changes too. An Integration «On in: all» stands here without the Project turning it on, its tick «Off here»;
 // one the Project's account is not allowed for says so: «Off: not allowed for "Personal"».
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { catalogueEntry } from '../../shared/integrations/catalogue'
 import {
   integrationAccounts,
@@ -160,6 +160,8 @@ export function IntegrationsSection({ project, machine, readOnly }: Integrations
   const locked = readOnly !== null
   const [items, setItems] = useState<IntegrationListItem[]>()
   const [accounts, setAccounts] = useState<IntegrationAccountChoice[]>([])
+  /** The reads of the list after «On in» or «Accounts», counted: an older answer never replaces a newer one. */
+  const rereads = useRef(0)
   const [statuses, setStatuses] = useState<Record<string, IntegrationStatus>>({})
   const [tools, setTools] = useState<Record<string, ToolsAnswer>>({})
   const [machineItems, setMachineItems] = useState<MachineIntegration[]>([])
@@ -228,12 +230,23 @@ export function IntegrationsSection({ project, machine, readOnly }: Integrations
   const setAutopilot = (id: string, autopilot: boolean): Promise<void> => change(id, () => call('integrations.setAutopilot', { projectId: project.id, id, autopilot }))
   const setFilter = (id: string, filter: IntegrationTools): Promise<void> => change(id, () => call('integrations.setTools', { projectId: project.id, id, tools: filter }))
 
-  /** A change of «On in» or «Accounts» (worfy-mcp-accounts ticket 01), shown when main took it. */
+  /**
+   * A change of «On in» or «Accounts» (worfy-mcp-accounts ticket 01), shown when main took it. The Project's entry and the
+   * accounts it is not allowed for follow from both, so the list is read again; a failed read keeps main's answer alone.
+   */
   const changeIntegration = async (id: string, apply: () => Promise<IpcResult<{ integration: Integration }>>): Promise<void> => {
     const result = await apply()
     if (!result.ok) return setProblem(result.error)
     setProblem(undefined)
     setItems((was) => was?.map((item) => (item.integration.id === id ? { ...item, integration: result.value.integration } : item)))
+    // Two changes in a row: only the read of the last one is shown, whichever answer comes first.
+    const read = ++rereads.current
+    const list = await call('integrations.list', { projectId: project.id })
+    if (!list.ok || read !== rereads.current) return
+    setItems(list.value.items)
+    setAccounts(list.value.accounts ?? [])
+    const now = list.value.items.find((item) => item.integration.id === id)
+    if (now?.project?.enabled === true && tools[id] === undefined && statuses[id]?.state !== 'needs-sign-in') void test(id)
   }
   const setOnIn = (id: string, onIn: IntegrationOnIn): Promise<void> => changeIntegration(id, () => call('integrations.setOnIn', { projectId: project.id, id, onIn }))
   const setAccountsOf = (id: string, vendor: VendorId, allowed: IntegrationAccounts): Promise<void> =>

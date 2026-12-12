@@ -507,6 +507,9 @@ describe('the read-or-write mark of `project` channels', () => {
     'integrations.setAutopilot',
     'integrations.setEnabled',
     'integrations.setTools',
+    // «On in» and «Accounts» of an Integration (worfy-mcp-accounts ticket 01): no secret, a Linked machine with full access changes them.
+    'integrations.setAccounts',
+    'integrations.setOnIn',
     // Sign in with OAuth opens its window on this Machine and answers no token (worfy-integrations ticket 05).
     'integrations.signIn',
     // Writes an image file into the Project's data folder (worfy-canvas ticket 23).
