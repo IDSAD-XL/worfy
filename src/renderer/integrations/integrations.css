@@ -353,6 +353,17 @@
 .w-int-catalogue__source {
   font-style: italic;
 }
+/* worfy-connector-catalogue ticket 05: a row from Claude plugins shows its server's address on one line; the form shows
+   it in full. */
+.w-int-catalogue__address {
+  grid-column: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.w-int__address {
+  overflow-wrap: anywhere;
+}
 .w-int-reuse__row {
   display: flex;
   align-items: center;
