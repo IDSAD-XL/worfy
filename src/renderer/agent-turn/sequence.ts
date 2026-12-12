@@ -332,6 +332,54 @@ function pushEntries(rows: SequenceRow[], entries: readonly Entry[], prefix: str
   }
 }
 
+/** Where a Subagent's lifeline runs, px from the diagram's top: solid from `from` to `solidTo`, dashed on to `to`. */
+export interface Lifeline {
+  lane: string
+  from: number
+  solidTo: number
+  to: number
+}
+
+/**
+ * The lifelines of the Subagents' lanes over `rows`, whose tops are `tops` (one more than the rows: the last is the
+ * height of all). An end is the top of the first row other than a section's whose time is at or after its moment — the
+ * end of all without one; the line goes on a row past its end. What came after the person's next message is dashed.
+ *
+ * Rows are in no time order (a Subagent's step lands in its section after the Agent's later calls), so a scan of every
+ * row for each end took lanes × rows steps: 60 Subagents over a turn of 5638 calls, on each draw of the view, held its
+ * thread for most of its time while it scrolled (worfy-polish ticket 236). The running latest time of the rows so far
+ * rises with them, and its first step to a moment is that first row: lanes × log rows.
+ */
+export function lifelinesOf(lanes: readonly Lane[], rows: readonly SequenceRow[], tops: readonly number[], rowHeight: number): Lifeline[] {
+  const total = tops[tops.length - 1] ?? 0
+  const latest: number[] = []
+  let reached = -Infinity
+  for (const row of rows) {
+    if (row.kind !== 'section' && row.at !== null && row.at > reached) reached = row.at
+    latest.push(reached)
+  }
+  const yOf = (at: number | null, fallback: number): number => {
+    if (at === null) return fallback
+    let low = 0
+    let high = latest.length
+    while (low < high) {
+      const middle = (low + high) >> 1
+      if (latest[middle]! >= at) high = middle
+      else low = middle + 1
+    }
+    return low === latest.length ? total : tops[low]!
+  }
+  const afterRow = rows.findIndex((row) => row.after)
+  const afterY = afterRow === -1 ? total : tops[afterRow]!
+  return lanes
+    .filter((lane) => lane.kind === 'subagent')
+    .map((lane) => {
+      const from = yOf(lane.start, 0)
+      const to = lane.end === null ? total : Math.min(total, yOf(lane.end, total) + rowHeight)
+      return { lane: lane.id, from, solidTo: Math.max(from, Math.min(to, afterY)), to }
+    })
+}
+
 /** The parts of a call's argument as the row shows them: a file's folder dim and its name bold, a command's program bold. */
 export type ArgumentParts = { kind: 'file'; dir: string; name: string } | { kind: 'command'; before: string; program: string; rest: string } | { kind: 'text'; text: string }
 
