@@ -1277,7 +1277,9 @@ describe('scripts/eval-pilot/lib.mjs: what a publication holds', () => {
     writeFileSync(join(run, 'home', 'db-backups', 'bookings.json'), '[]\n')
     const files = publishedFiles(results).map((rel) => rel.split(sep).join('/'))
     expect(files.filter((rel) => rel.startsWith('runs/001-1/home/cwd/')).sort()).toEqual(['runs/001-1/home/cwd/review.md', 'runs/001-1/home/cwd/src/changed.ts', 'runs/001-1/home/cwd/src/staged.ts'])
-    expect(files).toEqual(expect.arrayContaining(['runs/001-1/agent/commits.patch', 'runs/001-1/agent/deleted.txt', 'runs/001-1/out/trace.jsonl', 'runs/001-1/record.json', 'runs/001-1/home/db-backups/bookings.json']))
+    expect(files).toEqual(expect.arrayContaining(['runs/001-1/agent/commits.patch', 'runs/001-1/agent/deleted.txt', 'runs/001-1/cost.json', 'runs/001-1/record.json', 'runs/001-1/home/db-backups/bookings.json']))
+    // The transcript stays local (owner decision 2026-12-12): out/ is left out, the cost extract takes the trace's place.
+    expect(files.filter((rel) => rel.includes('/out/'))).toEqual([])
     expect(files.filter((rel) => /home\/\.(npm|cache|local|pyxbld)\//.test(rel) || rel.includes('/.git/'))).toEqual([])
     // The agent's commit since the start of the run, as text; the image's commit is not in it.
     const patch = publishedContent(results, join('runs', '001-1', 'agent', 'commits.patch'), REPO).toString('utf8')
@@ -1313,7 +1315,8 @@ describe('scripts/eval-pilot/lib.mjs: what a publication holds', () => {
     writeFileSync(join(kept, '.git', 'config'), '[core]\n')
     writeFileSync(join(run, 'stages', '2', 'out', 'trace.jsonl'), '{}\n')
     const files = publishedFiles(results).map((rel) => rel.split(sep).join('/'))
-    expect(files).toEqual(expect.arrayContaining(['runs/001-1/stages/2/home/cwd/main.py', 'runs/001-1/stages/2/out/trace.jsonl']))
+    expect(files).toEqual(expect.arrayContaining(['runs/001-1/stages/2/home/cwd/main.py', 'runs/001-1/stages/2/cost.json']))
+    expect(files.filter((rel) => rel.includes('/out/'))).toEqual([])
     expect(files.filter((rel) => rel.startsWith('runs/001-1/stages/') && /\/(\.venv|\.git)\//.test(rel))).toEqual([])
   })
 

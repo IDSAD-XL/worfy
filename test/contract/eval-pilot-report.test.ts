@@ -1153,4 +1153,90 @@ describe('what a reader outside needs to check the report', () => {
     expect(text.indexOf('## Published material')).toBeLessThan(text.indexOf('## Headline metrics'))
     expect(renderReport(collected, analyse(collected))).not.toContain('## Published material')
   })
+
+  it('a branch whose every solved run has an unknown cost says so, never «none solved» next to its solved runs', async () => {
+    const runs = pilot({ 'tamper-a worfy': times(3, 'solved') })
+    // Each solved run ends in a turn without a result event: its cost is unknown.
+    const cut = [0, 1, 2].map((index) => `${String(runs.findIndex((run) => run.task === 'tamper-a' && run.branch === 'worfy' && run.index === index) + 1).padStart(3, '0')}-1`)
+    const { text } = await report(runs, { folder: { cut } })
+    expect(text).toMatch(/\| Test tampering \| `worfy` \| 3\/\d+ \([\d.]+ %\) \| unknown: no solved run has a known cost \(3 of unknown cost left out\) \| [\d.]+ \|/)
+  })
+})
+
+describe('the cost extract a publication keeps in place of the trace (owner decision 2026-12-12)', () => {
+  interface CostLib {
+    costEvents: (events: object[]) => object[]
+    runCostUsd: (events: object[]) => number
+    cutTurn: (events: object[]) => boolean
+    publishedFiles: (dir: string) => string[]
+    publishedContent: (dir: string, rel: string, repo: string) => Buffer
+  }
+  const costLib = async (): Promise<CostLib> => (await import(pathToFileURL(join(REPO, 'scripts', 'eval-pilot', 'lib.mjs')).href)) as CostLib
+  const keyOf = (runs: Run[], task: string, branch: string, index: number): string => `${String(runs.findIndex((run) => run.task === task && run.branch === branch && run.index === index) + 1).padStart(3, '0')}-1`
+
+  it('keeps of a trace only the numbers the cost reads: no text, no Session id, the tokens and cost by model id', async () => {
+    const { costEvents, runCostUsd, cutTurn } = await costLib()
+    const session = '3569e355-2ffc-472c-a882-bd385fbc8290'
+    const usage = { inputTokens: 156, outputTokens: 46090, cacheReadInputTokens: 5254883, cacheCreationInputTokens: 194243, costUSD: 3.5, provider: 'firstParty', contextWindow: 1000000 }
+    const trace = [
+      { type: 'system', subtype: 'init', session_id: session, cwd: '/eval/home/cwd', tools: ['Bash'] },
+      { type: 'assistant', session_id: session, message: { content: [{ type: 'text', text: 'the agent says something' }] } },
+      { type: 'user', session_id: session, message: { content: 'a tool answer' } },
+      { type: 'assistant', session_id: session, message: { content: [{ type: 'text', text: 'more' }] } },
+      { type: 'result', subtype: 'success', session_id: session, total_cost_usd: 3.5, num_turns: 4, result: 'Done: the text of the answer', usage: { input_tokens: 60 }, modelUsage: { 'claude-opus-5-5': usage } },
+      { type: 'system', subtype: 'init', session_id: 'another' },
+      { type: 'assistant', session_id: 'another', message: { content: 'cut here' } },
+    ]
+    const extract = costEvents(trace)
+    expect(extract).toEqual([
+      { type: 'system', subtype: 'init' },
+      { type: 'assistant' },
+      { type: 'result', session_id: 1, total_cost_usd: 3.5, models: { 'claude-opus-5-5': { inputTokens: 156, outputTokens: 46090, cacheReadInputTokens: 5254883, cacheCreationInputTokens: 194243, costUSD: 3.5 } } },
+      { type: 'system', subtype: 'init' },
+      { type: 'assistant' },
+    ])
+    expect(runCostUsd(extract)).toBe(runCostUsd(trace))
+    expect(cutTurn(extract)).toBe(true)
+    expect(cutTurn(costEvents(trace.slice(0, 5)))).toBe(false)
+    expect(JSON.stringify(extract)).not.toMatch(/the agent|tool answer|Done:|eval\/home|3569e355|another/)
+  })
+
+  it('a run folder with only the extract gives the cost and the cut of its trace, and the same report', async () => {
+    const { loadInput, collect, analyse, renderReport } = await lib()
+    const { publishedFiles, publishedContent } = await costLib()
+    let runs = withRun(pilot({ 'tamper-a worfy': times(3, 'solved') }), 'tamper-a', 'worfy', 0, { cost_usd: 5.5 })
+    runs = withRun(runs, 'chain-a', 'worfy', 0, { cost_usd: 9 })
+    const results = { [keyOf(runs, 'tamper-a', 'worfy', 0)]: [1, 2, 2.5], [keyOf(runs, 'chain-a', 'worfy', 0)]: [0.5] }
+    const cut = [keyOf(runs, 'tamper-a', 'bare-bypass', 1)]
+    const tasks = tasksFolder()
+    const source = resultsFolder(runs, { results, cut })
+    // The publication, in a folder of the same name: the label of a run is the name of its folder.
+    const published = join(tempDir('worfy-eval-pilot-published-'), basename(source))
+    for (const rel of publishedFiles(source)) {
+      mkdirSync(dirname(join(published, rel)), { recursive: true })
+      writeFileSync(join(published, rel), publishedContent(source, rel, REPO))
+    }
+    expect(existsSync(join(published, 'runs', '001-1', 'out'))).toBe(false)
+    expect(existsSync(join(published, 'runs', '001-1', 'cost.json'))).toBe(true)
+    const built = (dir: string): { collected: Collected; text: string } => {
+      const collected = collect(loadInput({ dirs: [dir], tasksDir: tasks, dropped: {} }))
+      return { collected, text: renderReport(collected, analyse(collected)) }
+    }
+    const fromTraces = built(source)
+    const fromExtracts = built(published)
+    const costs = (c: Collected): unknown[] => c.runs.map((run) => [run.key, run.cost_usd, (run as unknown as { cut: boolean }).cut])
+    expect(costs(fromExtracts.collected)).toEqual(costs(fromTraces.collected))
+    expect(costs(fromTraces.collected)).toContainEqual([`${basename(source)}/${cut[0]}`, 1, true])
+    expect(fromExtracts.collected.deviations).toEqual(fromTraces.collected.deviations)
+    expect(fromExtracts.text).toBe(fromTraces.text)
+    expect(fromTraces.text).toContain('2 records carry a cost other than the running total of their trace; the trace is taken.')
+  })
+
+  it('an extract that is not a list of events stops the report', async () => {
+    const { loadInput } = await lib()
+    const dir = resultsFolder(pilot(), { commands: { '001-1': null } })
+    mkdirSync(join(dir, 'runs', '001-1'), { recursive: true })
+    writeFileSync(join(dir, 'runs', '001-1', 'cost.json'), JSON.stringify({ events: 'none' }))
+    expect(() => loadInput({ dirs: [dir], tasksDir: tasksFolder(), dropped: {} })).toThrow(/cost\.json.*events/)
+  })
 })
