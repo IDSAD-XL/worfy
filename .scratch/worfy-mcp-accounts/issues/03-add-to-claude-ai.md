@@ -57,6 +57,7 @@ Epic-ами»
   - evidence: commit pass · worfy-mcp-accounts/03: Add to claude.ai runs claude mcp add --web with the Project's account folder, install link on refusal · - - · 7e39cbd8c749e597a054d86e1ff394e319f312fc
 - [ ] Contract test: команда с папкой аккаунта Project-а; install link при отказе.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/integrations-claude-ai.test.ts` exit 0 · mac - · 7e39cbd8c749e597a054d86e1ff394e319f312fc
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/integrations-claude-ai.test.ts` exit 0 · mac - · bd002789374afe0cb7848fd86d025b7f0af29f53
 - [ ] e2e test: подсказка с аккаунтом; в Project-е на Codex кнопки нет.
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0; `ci-ok` зелёный на head PR.
 
