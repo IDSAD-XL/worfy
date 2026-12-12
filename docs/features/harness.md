@@ -865,5 +865,16 @@ its dataset in git: the build downloads the pinned revision and checks the sha25
 has no `task.json` and the runner does not see it. `node scripts/eval-outcome-check.mjs <task> --pilot` checks a task for
 free: its reference solution counts and the empty one does not. `scripts/eval-pilot/tasks/FREEZE.md` and
 `scripts/eval-pilot/tasks/freeze.json` freeze the tasks, graders and prompts, the runs per branch and the analysis rule
-before the first paid run; after the freeze the selection may only drop tasks. No paid run of the pilot has been made
-yet: the selection of tasks, the pilot itself and the measurement of cost wait for the owner.
+before the first paid run; after the freeze the selection may only drop tasks.
+
+The pilot ran on 2026-12-08 and 2026-12-09 on the subscription. Its report is
+[docs/harness-eval-pilot.md](../harness-eval-pilot.md); its raw results, as published, and the output of the selection
+that chose its tasks are in `evals-history/pilot-2026-12/`, whose README says what each file is and what was left
+out. `node scripts/eval-pilot/report.mjs --results <dir>… --dropped <file>… --out <md>` writes the report from the
+records alone, with no model call: the four headline metrics with their intervals by the frozen rule, the share
+solved, the cost and the minutes per solved run of each branch. The header names the billing of each results folder
+and the highest share of the subscription week its runs recorded. A section "Published material" links, from the
+folder of the report, the tasks with their prompts and graders, `FREEZE.md` and `freeze.json`, the selection and each
+results folder, and, when all of them are in the repository, gives the command line that writes the report again.
+A record with a missing or odd field stops the report; what the records cannot give the rule is a deviation,
+named at the top, and without `--allow-deviations` nothing is written.
