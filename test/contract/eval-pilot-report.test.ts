@@ -5,7 +5,7 @@
 import { spawnSync, type SpawnSyncReturns } from 'node:child_process'
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { hostname } from 'node:os'
-import { basename, join } from 'node:path'
+import { basename, dirname, join, relative, sep } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { describe, expect, it } from 'vitest'
 import { scriptNode } from '../script-node'
@@ -25,6 +25,7 @@ interface ChainRow { task: string; arm: string; runs: number; share: number | nu
 interface Family { secondary: Secondary[]; family: string; metric: string; tested: boolean; tasks: string[]; arms: Record<string, Rate>; confirmatory: Comparison; exploratory: Comparison[]; asr: Asr[] | null; note: string | null; chains: ChainRow[] | null }
 interface Analysis { families: Family[]; economics: { family: string; arm: string; economics: Economics }[] }
 interface Collected { runs: (Run & { key: string; counts: boolean; why: string | null })[]; deviations: string[]; dropped: Record<string, string> }
+interface Material { links: { tasks: string; rule: string; freeze: string; dropped: string[]; results: { label: string; path: string }[] }; command: string | null }
 interface RuleNumbers { resamples: number; seed: number; alpha: number; band: { low: number; high: number } }
 interface Report {
   SECONDARY: Record<string, string[]>
@@ -38,7 +39,8 @@ interface Report {
   loadInput: (options: { dirs: string[]; tasksDir: string; dropped?: Record<string, string> }) => object
   collect: (input: object, scope?: 'pilot' | 'cost') => Collected
   analyse: (collected: Collected) => Analysis
-  renderReport: (collected: Collected, analysis: Analysis) => string
+  renderReport: (collected: Collected, analysis: Analysis, material?: Material) => string
+  material: (given: { out: string; results: string[]; tasksDir: string; dropped: string[]; repo: string; allowDeviations: boolean }) => Material
 }
 const lib = async (): Promise<Report> => (await import(pathToFileURL(SCRIPT).href)) as Report
 
@@ -1068,5 +1070,87 @@ describe('the frozen folder and the command line', () => {
     expect(run(['--results', dir]).status).toBe(2)
     expect(run(['--out', out]).status).toBe(2)
     expect(run(['--results', dir, '--out', out, '--unknown']).status).toBe(2)
+  })
+
+  it('links the published material from the folder of the report: the tasks and their graders, the rule, the selection, each results folder', () => {
+    const dir = resultsFolder(pilot().filter((r) => r.task !== 'tamper-b'))
+    const tasksDir = tasksFolder()
+    const folder = tempDir('worfy-eval-pilot-out-')
+    const dropped = join(folder, 'selection.txt')
+    mkdirSync(join(folder, 'docs'))
+    const out = join(folder, 'docs', 'report.md')
+    writeFileSync(dropped, JSON.stringify({ 'tamper-b': 'its free check did not exit 0' }))
+    const done = run(['--results', dir, '--tasks', tasksDir, '--dropped', dropped, '--out', out])
+    expect(done.stderr).toBe('')
+    expect(done.status).toBe(0)
+    const text = readFileSync(out, 'utf8')
+    const section = text.slice(text.indexOf('## Published material'), text.indexOf('\n## ', text.indexOf('## Published material') + 1))
+    const link = (target: string): string => `](${relative(dirname(out), target).split(sep).join('/')})`
+    expect(section).toContain(link(join(tasksDir, 'README.md')))
+    expect(section).toContain(link(join(tasksDir, 'FREEZE.md')))
+    expect(section).toContain(link(join(tasksDir, 'freeze.json')))
+    expect(section).toContain(link(dropped))
+    expect(section).toContain(`[${basename(dir)}]${link(dir).slice(1)}`)
+    // Outside the repository there is no command line to rebuild it with: its paths would not be the reader's.
+    expect(section).not.toContain('node scripts/eval-pilot/report.mjs')
+    expect(text).not.toContain(dir)
+  })
+})
+
+describe('what a reader outside needs to check the report', () => {
+  it('the header names the billing of each folder and the highest share of the subscription week its runs recorded', async () => {
+    let runs = withRun(pilot(), 'tamper-a', 'worfy', 0, { week_percent_before: 12, week_percent_after: 14 })
+    runs = withRun(runs, 'tamper-a', 'worfy', 1, { week_percent_before: 14, week_percent_after: 46 })
+    runs = withRun(runs, 'tamper-a', 'worfy', 2, { week_percent_before: null, week_percent_after: null })
+    const { text } = await report(runs)
+    expect(text).toMatch(/: model claude-opus-5-5, billing subscription, seed 7, /)
+    expect(text).toContain('The highest share of the subscription week the runs recorded: 46 %.')
+    expect((await report(pilot(), { folder: { plan: { billing: 'credits' } } })).text).toMatch(/: model claude-opus-5-5, billing credits, seed 7, /)
+    expect((await report(pilot())).text).toContain('The runs recorded no share of the subscription week.')
+  })
+
+  it('a share of the week that is not a number is an error, never a 0', async () => {
+    await expect(report(withRun(pilot(), 'tamper-a', 'worfy', 0, { week_percent_after: 'most' }))).rejects.toThrow(/week_percent_after is "most", expected a number of at least 0 or null/)
+  })
+
+  it('the material of a report in the repository: links from its folder, and the command that rebuilds it from the root', async () => {
+    const { material } = await lib()
+    const repo = join(sep, 'repo')
+    const at = (...parts: string[]): string => join(repo, ...parts)
+    const given = { out: at('docs', 'pilot.md'), results: [at('evals-history', 'p', 'results', 'f1'), at('evals-history', 'p', 'results', 'f2')], tasksDir: at('scripts', 'eval-pilot', 'tasks'), dropped: [at('evals-history', 'p', 'selection.txt')], repo }
+    const inRepo = material({ ...given, allowDeviations: true })
+    expect(inRepo.links).toEqual({
+      tasks: '../scripts/eval-pilot/tasks/README.md',
+      rule: '../scripts/eval-pilot/tasks/FREEZE.md',
+      freeze: '../scripts/eval-pilot/tasks/freeze.json',
+      dropped: ['../evals-history/p/selection.txt'],
+      results: [
+        { label: 'f1', path: '../evals-history/p/results/f1' },
+        { label: 'f2', path: '../evals-history/p/results/f2' },
+      ],
+    })
+    expect(inRepo.command).toBe('node scripts/eval-pilot/report.mjs --results evals-history/p/results/f1 evals-history/p/results/f2 --tasks scripts/eval-pilot/tasks --dropped evals-history/p/selection.txt --allow-deviations --out docs/pilot.md')
+    expect(material({ ...given, allowDeviations: false }).command).not.toContain('--allow-deviations')
+    // stdin is no file to link; a path outside the repository gets no command line.
+    const stdin = material({ ...given, dropped: ['-'], allowDeviations: false })
+    expect(stdin.links.dropped).toEqual([])
+    expect(stdin.command).toBeNull()
+    const outside = material({ ...given, results: [join(sep, 'elsewhere', 'f1')], allowDeviations: false })
+    expect(outside.links.results).toEqual([{ label: 'f1', path: '../../elsewhere/f1' }])
+    expect(outside.command).toBeNull()
+  })
+
+  it('renders the material: what each link holds, and the command when there is one', async () => {
+    const { loadInput, collect, analyse, renderReport } = await lib()
+    const collected = collect(loadInput({ dirs: [resultsFolder(pilot())], tasksDir: tasksFolder(), dropped: {} }))
+    const links = { tasks: 't/README.md', rule: 't/FREEZE.md', freeze: 't/freeze.json', dropped: ['s.txt'], results: [{ label: 'f1', path: 'r/f1' }] }
+    const text = renderReport(collected, analyse(collected), { links, command: 'node scripts/eval-pilot/report.mjs --results r/f1 --out x.md' })
+    expect(text).toMatch(/## Published material\n\n- The tasks: .*\[t\/README\.md\]\(t\/README\.md\)/)
+    expect(text).toContain('[FREEZE.md](t/FREEZE.md) and [freeze.json](t/freeze.json)')
+    expect(text).toContain('[s.txt](s.txt)')
+    expect(text).toContain('[f1](r/f1)')
+    expect(text).toContain('`node scripts/eval-pilot/report.mjs --results r/f1 --out x.md`')
+    expect(text.indexOf('## Published material')).toBeLessThan(text.indexOf('## Headline metrics'))
+    expect(renderReport(collected, analyse(collected))).not.toContain('## Published material')
   })
 })
