@@ -62,8 +62,10 @@ report-only без решения владельца.
 ## Готово, когда
 
 - [ ] Причина длинного кадра названа в «Итог» с доказательством (профиль, trace или замер до/после).
+  - evidence: commit pass · docs: worfy-polish/236 result: what made the sequence part's long frames · - - · 2dc56cc81d17b8a02d2a7687ca7cf98d45531fa6
 - [ ] Unit или contract test на изменённую логику (разбиение работы, кеш, виртуализация — что окажется причиной).
       Красный до правки.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/sequence-view.test.tsx` exit 0, red before the fix · mac - · 2dc56cc81d17b8a02d2a7687ca7cf98d45531fa6
 - [ ] `ci-ok` PR-а зелёный, и в нём `macos-e2e` прогнал `frame-budget.spec.ts` с частями sequence и work-track в
       бюджете (scripts/ci-scope.mjs должен выбрать этот spec по изменённым путям); строки
       `[frames] frames-streaming sequence` и `work-track` из лога PR-а — в «Итог» (их вписывает Orchestrator).
