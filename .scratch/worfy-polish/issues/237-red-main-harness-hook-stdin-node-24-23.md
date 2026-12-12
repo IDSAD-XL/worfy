@@ -41,8 +41,31 @@ Source: Orchestrator 2026-12-12. Push run-ы на `main` 48983486392 (d00e3d704)
 ## Готово, когда
 
 - [ ] Причина названа в «Итог» с доказательством (запуск на Node 24.23.0 до и после правки).
+  - evidence: test-run pass · `session-start.mjs </dev/null` on Node 24.23.0: exit 134 (SIGABRT, uv__close assertion) before the fix, exit 0 after · mac - · 1e74d4151c211d342ff975922bcfb44fa9278373
 - [ ] `test/contract/harness-hook-stdin.test.ts` зелёный на Node 24.23.0 и на Node 24.22.x локально; если правка в
       коде — test, красный до неё на 24.23.0.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/harness-hook-stdin.test.ts` with node 24.23.0 on PATH: 2 failed before the fix, exit 0 (18 passed) after; with node 24.19.0 exit 0 · mac - · 1e74d4151c211d342ff975922bcfb44fa9278373
 - [ ] `ci-ok` PR-а зелёный, и `macos-tests` в нём прогнал `harness-hook-stdin.test.ts`.
 
 ## Итог
+
+Сигнал — SIGABRT. Официальный Node 24.23.0 (tarball в `test-results/pol237/`) запускает
+`session-start.mjs </dev/null` с exit 134 и строкой `Assertion failed: (fd > STDERR_FILENO), function uv__close,
+file core.c, line 646.`; с дескриптором 0, открытым только на запись, — то же. Системный Node 24.19.0 — exit 0.
+
+Причина. При `ignore` или файле на дескрипторе 0 `process.stdin` — `fs.ReadStream` (`autoClose: false`). Reader
+`harness/hooks/hook-stdin.mjs` в конце звал `stdin.destroy()`. На Node 24.23.0 этот `destroy()` закрывает сам
+дескриптор 0: после него `fs.fstatSync(0)` — `EBADF`, на 24.19.0 — открыт. Затем `session-start.mjs` зовёт
+`spawnSync` для `bin/profile`, libuv получает 0 под один из своих pipe-ов и на его закрытии падает на проверке
+`fd > STDERR_FILENO`. Это изменение Node, но обходится в нашем коде: баг Node в смысле пункта 3 не понадобился,
+`ci.yml` и `.nvmrc` не менялись.
+
+Правка. Reader ставит файловый stdin на паузу (`pause()`) вместо `destroy()`; pipe и socket по-прежнему
+`destroy()` — у stream-handle libuv дескрипторы 0–2 не закрывает. Test не менялся.
+
+Проверка. `node scripts/vitest-electron.mjs test/contract/harness-hook-stdin.test.ts` с Node 24.23.0 в PATH: до
+правки exit 1, красные ровно два test-а из CI (`:231`, `:246`, `expected null to be +0`); после — exit 0, 18 test-ов.
+Шесть test-файлов модуля (`harness-hook-stdin`, `harness-codex-hooks`, `harness-node-only`, `harness-guarantees`,
+`codex-parity`, `harness-migrate-renamed-hooks`) — exit 0, 101 test, на Node 24.23.0 и на 24.19.0; shell-test-ы
+`session-hooks.test.sh` и `gh-token-env.test.sh` — exit 0. Node 24.22.x локально не запускался: был скачан один
+tarball, 24.23.0; до-изменения поведение проверено на 24.19.0.
