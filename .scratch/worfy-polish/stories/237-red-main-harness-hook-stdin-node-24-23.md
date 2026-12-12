@@ -21,7 +21,7 @@ Code: `harness/hooks/hook-stdin.mjs:57-63` · key lines: 62, 63
             // destroyed, which leaves descriptor 0 itself open (libuv never closes 0–2). A file stdin
             // (/dev/null when stdin is `ignore`, a file open for writing only) is only paused: since Node
             // 24.23.0 destroying it closes descriptor 0, the next spawnSync gets 0 for one of its pipes, and
-            // libuv aborts the hook (SIGABRT, "Assertion failed: (fd > STDERR_FILENO)", worfy-polish 237).
+            // libuv aborts the hook (SIGABRT, "Assertion failed: (fd > STDERR_FILENO)").
             if (stdin instanceof fs.ReadStream) stdin.pause()
             else stdin.destroy()
 ```
