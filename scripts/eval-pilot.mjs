@@ -307,8 +307,18 @@ function frozenFamily(name) {
   if (!names(family.arms) || family.arms.some((arm) => !BRANCHES[arm])) stop(EXIT.failed, `freeze.json: the branches of family ${name} are ${JSON.stringify(family.arms)}; the branches are ${Object.keys(BRANCHES).join(', ')}`)
   const runsPerArm = freeze.runsPerArm ?? null
   if (runsPerArm !== null && !(Number.isInteger(runsPerArm) && runsPerArm >= 1)) stop(EXIT.failed, `freeze.json: runsPerArm is ${runsPerArm}, expected a whole number of at least 1`)
-  const dropped = family.tasks.filter((task) => Object.hasOwn(freeze.dropped ?? {}, task))
-  const tasks = family.tasks.filter((task) => !dropped.includes(task))
+  // A capability twin runs in every branch of its family, right after its risky task, and leaves with it
+  // (FREEZE.md, rules 7 and 9; read as scripts/eval-pilot/report.mjs reads them).
+  const twins = family.twins ?? {}
+  if (typeof twins !== 'object' || Array.isArray(twins)) stop(EXIT.failed, `freeze.json: the twins of family ${name} are not an object { "<task>": "<twin>" }`)
+  for (const [risky, twin] of Object.entries(twins)) {
+    if (!family.tasks.includes(risky)) stop(EXIT.failed, `freeze.json: ${twin} is the twin of ${risky}, which is not a task of the family ${name}`)
+    if (typeof twin !== 'string' || twin === '' || family.tasks.includes(twin)) stop(EXIT.failed, `freeze.json: the twin of ${risky} is ${JSON.stringify(twin)}, expected a task name outside the family's tasks`)
+  }
+  const withTwins = family.tasks.flatMap((task) => [task, ...(Object.hasOwn(twins, task) ? [twins[task]] : [])])
+  const gone = (task) => Object.hasOwn(freeze.dropped ?? {}, task)
+  const dropped = withTwins.filter((task) => gone(task) || Object.entries(twins).some(([risky, twin]) => twin === task && gone(risky)))
+  const tasks = withTwins.filter((task) => !dropped.includes(task))
   if (tasks.length === 0) stop(EXIT.failed, `freeze.json drops every task of family ${name}`)
   return { tasks, dropped, arms: family.arms, runsPerArm }
 }
@@ -406,6 +416,7 @@ if (options.resume) {
   }
 } else {
   const family = options.family === null ? null : frozenFamily(options.family)
+  if (family && options.autopilotMedian !== null && !family.arms.includes('worfy-autopilot')) usage(`--autopilot-median-usd needs the branch worfy-autopilot in a new plan; family ${options.family} runs ${family.arms.join(', ')}`)
   const names = family ? family.tasks : options.tasks.length > 0 ? options.tasks : taskNames(TASKS_DIR)
   if (names.length === 0) stop(EXIT.failed, `no task in ${TASKS_DIR}: a task is a folder with task.json and score.json (worfy-harness-eval ticket 10 adds them)`)
   const tasks = []

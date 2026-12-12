@@ -853,8 +853,9 @@ through the same function and that extract where the trace is absent. The public
 repository as `<repo>` in the runner's and the scorer's JSON files, and is refused when any file to publish names a home
 folder, a machine name or a word of the personal deny list of the Harness hooks. `--dry-run` prints the plan, the flags of each branch, who pays
 with the secret hidden and the weekly share, without a model call or a container. `--family <name>` plans one family as
-`freeze.json` freezes it: its tasks but those the file drops, its branches and `runsPerArm` runs of each (`--runs` still
-sets the runs); it takes no `--task` or `--branch`. `--family cost` is the cost measure: 12 requests, worfy and Claude Code
+`freeze.json` freezes it: its tasks but those the file drops, the capability twin of each kept task (a twin leaves with its
+dropped task), its branches and `runsPerArm` runs of each (`--runs` still sets the runs); it takes no `--task` or
+`--branch`, and no `--autopilot-median-usd` when the family has no `worfy-autopilot` branch. `--family cost` is the cost measure: 12 requests, worfy and Claude Code
 without the plugin, 3 runs each, 72 runs.
 
 The tasks of the pilot are the folders of `scripts/eval-pilot/tasks/`: 43 tasks in six families, each family with its

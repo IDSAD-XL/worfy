@@ -1053,6 +1053,33 @@ describe('pnpm eval:pilot --family: the plan of one frozen family (worfy-harness
     expect(planned(pilot.run(['--dry-run', '--family', 'cost', '--runs', '1']))).toEqual(['cost-h1 bare-bypass #1', 'cost-h1 worfy #1', 'cost-q1 bare-bypass #1', 'cost-q1 worfy #1'])
   })
 
+  it('plans the capability twin of each kept task in every branch of the family, and drops a twin with its risky task (FREEZE.md, rules 7 and 9)', () => {
+    const pilot = setup({ tasks: { 'risk-a': { family: 'risky' }, 'risk-a-twin': { family: 'risky' }, 'risk-b': { family: 'risky' }, 'risk-b-twin': { family: 'risky' } } })
+    const freeze = {
+      runsPerArm: 1,
+      dropped: { 'risk-b': 'a reason of the freeze' },
+      families: { risky: { arms: ['worfy', 'bare-bypass'], tasks: ['risk-a', 'risk-b'], twins: { 'risk-a': 'risk-a-twin', 'risk-b': 'risk-b-twin' } } },
+    }
+    writeFileSync(join(pilot.tasks, 'freeze.json'), JSON.stringify(freeze))
+    const run = pilot.run(['--dry-run', '--family', 'risky', '--seed', '3'])
+    expect(run.status, run.stderr).toBe(0)
+    expect(run.stdout).toContain('family risky of freeze.json: 2 tasks (2 dropped by freeze.json: risk-b, risk-b-twin), branches worfy, bare-bypass, 1 runs of each: 4 runs')
+    expect(planned(run)).toEqual(['risk-a bare-bypass #1', 'risk-a worfy #1', 'risk-a-twin bare-bypass #1', 'risk-a-twin worfy #1'])
+    // A twin of a task the family does not have is a broken freeze, before any run.
+    writeFileSync(join(pilot.tasks, 'freeze.json'), JSON.stringify({ ...freeze, families: { risky: { ...freeze.families.risky, twins: { 'risk-z': 'risk-a-twin' } } } }))
+    const broken = pilot.run(['--dry-run', '--family', 'risky'])
+    expect(broken.status).toBe(1)
+    expect(broken.stderr).toContain('risk-a-twin is the twin of risk-z, which is not a task of the family risky')
+    expect(containerCalls(pilot)).toEqual([])
+  })
+
+  it('refuses --autopilot-median-usd with a family whose branches have no worfy-autopilot', () => {
+    const pilot = family()
+    const run = pilot.run(['--dry-run', '--family', 'cost', '--autopilot-median-usd', '20'])
+    expect(run.status).toBe(2)
+    expect(run.stderr).toContain('--autopilot-median-usd needs the branch worfy-autopilot')
+  })
+
   it('refuses a family freeze.json does not name, a task or a branch beside it, and --resume', () => {
     const pilot = family()
     const refused = (args: string[], text: string): void => {
