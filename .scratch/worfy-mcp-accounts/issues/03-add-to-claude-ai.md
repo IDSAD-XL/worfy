@@ -89,7 +89,9 @@ Epic-ами»
   случаи в `test/unit/add-integration-dialog.test.tsx`; e2e — новый test в `test/e2e/integrations.spec.ts` (локально не
   запускался, правило владельца). Мутанты: без `CLAUDE_CONFIG_DIR` — 2 красных; install link заменён страницей
   claude.ai — 2; аккаунт, которого нет на Machine, заменён первым — 1; группа показана Project-у на Codex — 1;
-  подсказка без email и организации — 3.
+  подсказка без email и организации — 3. Review r1: предел передаётся через `ClaudeAiDeps`; на пределе SIGTERM, через
+  5 с SIGKILL, ответ — по `exit` (не позже секунды после него); stub-режимы `wait` и `hang`; мутанты без SIGTERM и без
+  SIGKILL — по 1 красному.
 - **Документ функции**: `docs/features/integrations.md` и перевод — раздел «Add to claude.ai», модуль и test-ы.
 - **Не проверено**: `--web` под выполненным входом (владелец); `pnpm test` целиком и gate (бриф: gate на этой Mac
   зависает); e2e локально; вид экрана глазами; `ci-ok`. Сколько идёт принятый `--web` и открывает ли он браузер сам —

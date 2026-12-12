@@ -39,7 +39,7 @@ export const CLAUDE_AI_ONLY: readonly ClaudeAiOnlyEntry[] = [
 
 ## 3. Аккаунт Project-а и Codex решаются в одном месте
 
-Code: `src/main/ipc/integrations.ts:370-376` · key lines: 372, 373, 375
+Code: `src/main/ipc/integrations.ts:405-411` · key lines: 407, 408, 410
 
 ```ts
   const projectClaude = (projectId: string): { codex: boolean; account: VendorAccount } => {
@@ -65,7 +65,7 @@ Code: `src/main/ipc/integrations.ts:370-376` · key lines: 372, 373, 375
 
 ## 4. `--web` с папкой аккаунта, при отказе — install link
 
-Code: `src/main/ipc/integrations.ts:452-472` · key lines: 463, 464, 469, 470
+Code: `src/main/ipc/integrations.ts:487-511` · key lines: 498, 499, 508, 509
 
 ```ts
     defineHandler(integrationsAddToClaudeAi, async ({ projectId, service }) => {
@@ -79,7 +79,11 @@ Code: `src/main/ipc/integrations.ts:452-472` · key lines: 463, 464, 469, 470
       if (binary !== undefined) {
         const env = await claudeAiOf.env()
         // The first account is the folder Claude Code uses now, with no variable of its own (src/shared/vendors/account.ts).
-        const run = await runClaude(binary, ['mcp', 'add', '--web', entry.name, entry.url], account.folder === null ? env : { ...env, CLAUDE_CONFIG_DIR: account.folder }, CLAUDE_AI_TIMEOUT_MS)
+        const folderEnv = account.folder === null ? env : { ...env, CLAUDE_CONFIG_DIR: account.folder }
+        const run = await runClaude(binary, ['mcp', 'add', '--web', entry.name, entry.url], folderEnv, {
+          timeoutMs: claudeAiOf.timeoutMs ?? CLAUDE_AI_TIMEOUT_MS,
+          killAfterMs: claudeAiOf.killAfterMs ?? CLAUDE_AI_KILL_AFTER_MS,
+        })
         refusal = refusalOf(run)
         page = claudeAiPageOf(`${run.stdout}\n${run.stderr}`)
       }
@@ -104,9 +108,53 @@ Code: `src/main/ipc/integrations.ts:452-472` · key lines: 463, 464, 469, 470
 - Риски и пробелы test-ов: принятый `--web` проверен только заменой Claude Code; ждёт ли настоящий браузер и сам ли
   открывает страницу — неизвестно. Предел 2 минуты — догадка, записанная как shortcut в коде.
 
-## 5. Почему отказ — с причиной
+## 5. Зависший Claude Code не держит ответ
 
-Code: `src/main/ipc/integrations.ts:225-231` · key lines: 227, 228
+Code: `src/main/ipc/integrations.ts:229-255` · key lines: 232, 235, 252, 255
+
+```ts
+    timers.push(
+      setTimeout(() => {
+        timedOut = true
+        child.kill('SIGTERM')
+        timers.push(
+          setTimeout(() => {
+            if (child.exitCode === null && child.signalCode === null) child.kill('SIGKILL')
+          }, limits.killAfterMs),
+        )
+      }, limits.timeoutMs),
+    )
+    child.stdout.setEncoding('utf8').on('data', (chunk: string) => {
+      if (stdout.length < CLAUDE_AI_OUTPUT_LIMIT) stdout += chunk
+    })
+    child.stderr.setEncoding('utf8').on('data', (chunk: string) => {
+      if (stderr.length < CLAUDE_AI_OUTPUT_LIMIT) stderr += chunk
+    })
+    const ended = (code: number | null): ClaudeRun => ({ code, stdout, stderr, failure: timedOut ? `Claude Code did not answer in ${limits.timeoutMs / 1000} s` : null })
+    // A program that did not start gets `error` and no `exit`.
+    child.on('error', (error: NodeJS.ErrnoException) => {
+      settle({ code: null, stdout, stderr, failure: `Claude Code did not start (${error.code ?? error.name})` })
+    })
+    child.on('exit', (code) => {
+      timers.push(setTimeout(() => settle(ended(code)), CLAUDE_AI_DRAIN_MS))
+    })
+    // `close` comes after `exit`, once the output is read to its end.
+    child.on('close', (code) => settle(ended(code)))
+```
+
+- Что делает: на пределе — SIGTERM, через `killAfterMs` (5 с) — SIGKILL, если процесс ещё жив. Ответ приходит по `close`,
+  а самое позднее через секунду после `exit`, поэтому потомок, который держит открытым stdout, ответ не задержит. Предел
+  и паузу до SIGKILL test передаёт через `ClaudeAiDeps`; в продукте предел — 2 минуты.
+- Почему здесь: из review PR (verdict r1): без этого зависший `claude mcp add --web` оставлял бы `integrations.addToClaudeAi`
+  без ответа, а кнопку — на «Adding…» навсегда. В Ticket-е не записано.
+- Без него: процесс, который не завершается на SIGTERM, или потомок с открытым pipe держали бы IPC без ответа.
+- Требование: [Готово, когда, п. 2](../issues/03-add-to-claude-ai.md#готово-когда)
+- Риски и пробелы test-ов: случай с потомком, который держит pipe, test-ом не проверен; SIGTERM и SIGKILL проверяют два
+  случая stub-а (`wait` и `hang`) — мутанты без каждого из них красные. На Windows `kill` завершает процесс сразу.
+
+## 6. Почему отказ — с причиной
+
+Code: `src/main/ipc/integrations.ts:260-266` · key lines: 262, 263
 
 ```ts
 function refusalOf(run: ClaudeRun): string | null {
@@ -126,7 +174,7 @@ function refusalOf(run: ClaudeRun): string | null {
 - Требование: [Готово, когда, п. 2](../issues/03-add-to-claude-ai.md#готово-когда)
 - Риски и пробелы test-ов: сигнал без кода выхода test-ом не проверен.
 
-## 6. Экран спрашивает main, предлагать ли кнопку
+## 7. Экран спрашивает main, предлагать ли кнопку
 
 Code: `src/renderer/integrations/AddIntegrationDialog.tsx:94-105` · key lines: 95, 99
 
@@ -154,31 +202,33 @@ Code: `src/renderer/integrations/AddIntegrationDialog.tsx:94-105` · key lines: 
 - Требование: [Что строить, п. 2–4](../issues/03-add-to-claude-ai.md#что-строить)
 - Риски и пробелы test-ов: e2e этого экрана локально не запускался (правило владельца); вид экрана глазами не проверен.
 
-## 7. Что сознательно не меняли
+## 8. Что сознательно не меняли
 
 - ADR не писали: Ticket говорит «этот Ticket ADR не пишет»; дополнение к ADR-0111 — Ticket 04 Epic-а.
 - worfy не пишет конфигурацию Claude Code и не хранит connector: его держит claude.ai.
+- Предел 2 минуты не поднимали: test передаёт короткий через `ClaudeAiDeps`.
 
-## 8. Как проверено
+## 9. Как проверено
 
 - `node scripts/vitest-electron.mjs` по 17 файлам unit и contract test-ов затронутых модулей — exit 0.
 - `node scripts/vitest-electron.mjs test/contract/integrations-claude-ai.test.ts` — exit 1 до реализации (9 красных),
   exit 0 после.
 - `pnpm typecheck` — exit 0; `pnpm lint` — exit 0.
 - Мутанты: без `CLAUDE_CONFIG_DIR` — 2 красных; install link заменён страницей claude.ai — 2; аккаунт, которого нет на
-  Machine, заменён первым — 1; группа для Project-а на Codex — 1; подсказка без email и организации — 3.
+  Machine, заменён первым — 1; группа для Project-а на Codex — 1; подсказка без email и организации — 3; без SIGTERM на
+  пределе — 1; без SIGKILL после него — 1.
 
 ## Проверить себя
 
 1. Claude Code 2.1.332 выходит с кодом 1. Что откроется в браузере и почему человеку всё равно надо смотреть на аккаунт?
    - Ответ: install link: `refusal` не null, и `url` — `claudeAiInstallLink`. Ссылка только заполняет форму claude.ai в
      том аккаунте, под которым вошёл браузер, а не в аккаунте папки Project-а.
-   - Строки: `src/main/ipc/integrations.ts:469`
+   - Строки: `src/main/ipc/integrations.ts:508`
 2. Project работает под первым аккаунтом Claude. Какую папку получит `claude mcp add --web`?
    - Ответ: никакой переменной: у первого аккаунта `folder` равен null, env передаётся как есть, и Claude Code берёт ту
      папку, которой пользуется сейчас.
-   - Строки: `src/main/ipc/integrations.ts:463`
+   - Строки: `src/main/ipc/integrations.ts:498`
 3. Почему Project на Codex не видит группу «claude.ai only» даже до ответа main?
    - Ответ: пока ответа нет, `claudeAi` равен null, а группа показывается только при `offered === true`; Codex main
      отвечает `offered: false`.
-   - Строки: `src/renderer/integrations/AddIntegrationDialog.tsx:95`, `src/main/ipc/integrations.ts:375`
+   - Строки: `src/renderer/integrations/AddIntegrationDialog.tsx:95`, `src/main/ipc/integrations.ts:410`

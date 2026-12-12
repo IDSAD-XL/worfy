@@ -153,6 +153,10 @@ export interface ClaudeAiDeps {
   env: () => Promise<Readonly<Record<string, string | undefined>>>
   /** Opens a page in the system browser of this Machine. */
   open: (url: string) => Promise<void>
+  /** How long the command may run; CLAUDE_AI_TIMEOUT_MS when absent. A test passes a short one. */
+  timeoutMs?: number
+  /** How long after SIGTERM at the limit the command gets SIGKILL; CLAUDE_AI_KILL_AFTER_MS when absent. */
+  killAfterMs?: number
 }
 
 /** The app's: WORFY_CLAUDE or the SDK's binary, the agent environment, shell.openExternal. */
@@ -177,6 +181,10 @@ function appClaudeAi(): ClaudeAiDeps {
  * the install link opens. Redo when a Claude Code that takes `--web` is measured.
  */
 const CLAUDE_AI_TIMEOUT_MS = 120_000
+/** How long a command that did not end on SIGTERM at the limit gets before SIGKILL. */
+const CLAUDE_AI_KILL_AFTER_MS = 5_000
+/** How long the output may still arrive after the command exited: a child that keeps the pipes open does not hold the answer. */
+const CLAUDE_AI_DRAIN_MS = 1_000
 /** How much of each output stream of the command is kept: the refusal's line and a claude.ai address are short. */
 const CLAUDE_AI_OUTPUT_LIMIT = 64 * 1024
 
@@ -188,36 +196,63 @@ interface ClaudeRun {
   failure: string | null
 }
 
+/** The limits of a run: `timeoutMs` until SIGTERM, then `killAfterMs` until SIGKILL. */
+interface RunLimits {
+  timeoutMs: number
+  killAfterMs: number
+}
+
 /**
  * Runs `binary` with `args` and `env`, stdin closed — no terminal and nobody to answer — in the temporary folder, so no
  * Project's settings are read. Never rejects: a program that does not start, or runs over `timeoutMs`, is a `failure`.
+ * At the limit it gets SIGTERM, and SIGKILL `killAfterMs` later if it has not exited. The answer comes once the process
+ * exited and its output was read — or at most CLAUDE_AI_DRAIN_MS after the exit, so a child of it that keeps the pipes
+ * open does not hold the answer.
  */
-function runClaude(binary: string, args: readonly string[], env: Readonly<Record<string, string | undefined>>, timeoutMs: number): Promise<ClaudeRun> {
+function runClaude(binary: string, args: readonly string[], env: Readonly<Record<string, string | undefined>>, limits: RunLimits): Promise<ClaudeRun> {
   const start = programStart(binary, binary)
   return new Promise((resolve) => {
     let stdout = ''
     let stderr = ''
     let timedOut = false
+    let settled = false
+    const timers: NodeJS.Timeout[] = []
     const child = spawn(start.file, [...start.args, ...args], { env: { ...env, ...start.env }, cwd: tmpdir(), stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true })
-    const timer = setTimeout(() => {
-      timedOut = true
-      child.kill()
-    }, timeoutMs)
+    const settle = (run: ClaudeRun): void => {
+      if (settled) return
+      settled = true
+      for (const timer of timers) clearTimeout(timer)
+      child.stdout.destroy()
+      child.stderr.destroy()
+      resolve(run)
+    }
+    timers.push(
+      setTimeout(() => {
+        timedOut = true
+        child.kill('SIGTERM')
+        timers.push(
+          setTimeout(() => {
+            if (child.exitCode === null && child.signalCode === null) child.kill('SIGKILL')
+          }, limits.killAfterMs),
+        )
+      }, limits.timeoutMs),
+    )
     child.stdout.setEncoding('utf8').on('data', (chunk: string) => {
       if (stdout.length < CLAUDE_AI_OUTPUT_LIMIT) stdout += chunk
     })
     child.stderr.setEncoding('utf8').on('data', (chunk: string) => {
       if (stderr.length < CLAUDE_AI_OUTPUT_LIMIT) stderr += chunk
     })
-    // The first of the two settles the promise: a program that did not start gets `error`, then `close`.
+    const ended = (code: number | null): ClaudeRun => ({ code, stdout, stderr, failure: timedOut ? `Claude Code did not answer in ${limits.timeoutMs / 1000} s` : null })
+    // A program that did not start gets `error` and no `exit`.
     child.on('error', (error: NodeJS.ErrnoException) => {
-      clearTimeout(timer)
-      resolve({ code: null, stdout, stderr, failure: `Claude Code did not start (${error.code ?? error.name})` })
+      settle({ code: null, stdout, stderr, failure: `Claude Code did not start (${error.code ?? error.name})` })
     })
-    child.on('close', (code) => {
-      clearTimeout(timer)
-      resolve({ code, stdout, stderr, failure: timedOut ? `Claude Code did not answer in ${CLAUDE_AI_TIMEOUT_MS / 1000} s` : null })
+    child.on('exit', (code) => {
+      timers.push(setTimeout(() => settle(ended(code)), CLAUDE_AI_DRAIN_MS))
     })
+    // `close` comes after `exit`, once the output is read to its end.
+    child.on('close', (code) => settle(ended(code)))
   })
 }
 
@@ -460,7 +495,11 @@ export function integrationsHandlers(options: IntegrationsHandlersOptions = {}):
       if (binary !== undefined) {
         const env = await claudeAiOf.env()
         // The first account is the folder Claude Code uses now, with no variable of its own (src/shared/vendors/account.ts).
-        const run = await runClaude(binary, ['mcp', 'add', '--web', entry.name, entry.url], account.folder === null ? env : { ...env, CLAUDE_CONFIG_DIR: account.folder }, CLAUDE_AI_TIMEOUT_MS)
+        const folderEnv = account.folder === null ? env : { ...env, CLAUDE_CONFIG_DIR: account.folder }
+        const run = await runClaude(binary, ['mcp', 'add', '--web', entry.name, entry.url], folderEnv, {
+          timeoutMs: claudeAiOf.timeoutMs ?? CLAUDE_AI_TIMEOUT_MS,
+          killAfterMs: claudeAiOf.killAfterMs ?? CLAUDE_AI_KILL_AFTER_MS,
+        })
         refusal = refusalOf(run)
         page = claudeAiPageOf(`${run.stdout}\n${run.stderr}`)
       }

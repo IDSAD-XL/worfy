@@ -15,6 +15,7 @@ import { CLAUDE_AI_ONLY } from '../../src/shared/integrations/catalogue'
 import { defaultProjectSettings } from '../../src/shared/projects/action-templates'
 import type { VendorAccount } from '../../src/shared/vendors/account'
 import { removeTestTree } from '../remove'
+import { ms } from '../time-scale'
 
 // The module's default export subscribes to the app's quit: Electron's app, which a test has not.
 vi.mock('electron', () => ({ app: { on: () => undefined } }))
@@ -47,7 +48,7 @@ interface Bench {
  * Three Projects: `work` on the Claude account Work (a folder of its own), `first` on the first Claude account (no
  * folder, no variable), `codex` with Codex as its Vendor. `binary` — the Claude Code to run; `mode` — the stand-in's answer.
  */
-function bench(options: { binary?: string | undefined; mode?: 'refuse' | 'web' | 'quiet' } = {}): Bench {
+function bench(options: { binary?: string | undefined; mode?: 'refuse' | 'web' | 'quiet' | 'wait' | 'hang'; timeoutMs?: number; killAfterMs?: number } = {}): Bench {
   const data = join(root, 'worfy-data')
   const log = join(root, 'claude-runs.jsonl')
   const workFolder = join(root, '.claude-work')
@@ -84,11 +85,14 @@ function bench(options: { binary?: string | undefined; mode?: 'refuse' | 'web' |
           ...Object.fromEntries(Object.entries(process.env).filter(([key]) => key !== 'CLAUDE_CONFIG_DIR')),
           WORFY_CLAUDE_STUB_LOG: log,
           WORFY_CLAUDE_STUB_MODE: options.mode ?? 'refuse',
+          WORFY_CLAUDE_STUB_PID: join(root, 'claude-stub.pid'),
         }),
       open: (url) => {
         opened.push(url)
         return Promise.resolve()
       },
+      ...(options.timeoutMs === undefined ? {} : { timeoutMs: options.timeoutMs }),
+      ...(options.killAfterMs === undefined ? {} : { killAfterMs: options.killAfterMs }),
     },
   })
   const call = async (channel: string, input: unknown): Promise<unknown> => {
@@ -161,6 +165,40 @@ describe('«Add to claude.ai»', () => {
     await expect(call('integrations.addToClaudeAi', { projectId: 'codex', service: 'slack' })).rejects.toThrow(/Codex/u)
     expect(runs()).toEqual([])
     expect(opened).toEqual([])
+  })
+
+  // The product's limit is 2 minutes; the tests pass short ones through the deps. `killAfterMs` of the first is far over
+  // the bound, so only SIGTERM can end its run in time; the second's stand-in ignores SIGTERM, so only SIGKILL can.
+  it.each([
+    { mode: 'wait' as const, killAfterMs: 60_000, stops: 'SIGTERM' },
+    { mode: 'hang' as const, killAfterMs: 300, stops: 'SIGKILL when SIGTERM is ignored' },
+  ])('stops a Claude Code that does not answer within the limit ($stops) and opens the install link', async ({ mode, killAfterMs }) => {
+    const { call, opened } = bench({ mode, timeoutMs: ms(1_000), killAfterMs })
+    const pidFile = join(root, 'claude-stub.pid')
+    const alive = (pid: number): boolean => {
+      try {
+        process.kill(pid, 0)
+        return true
+      } catch {
+        return false
+      }
+    }
+    try {
+      // Bounded here, so a run that is never stopped fails as an answer, not as the test's own timeout.
+      const answer = await Promise.race([
+        call('integrations.addToClaudeAi', { projectId: 'work', service: 'slack' }),
+        new Promise((resolve) => setTimeout(() => resolve('no answer'), ms(5_000))),
+      ])
+      expect(answer).toMatchObject({ way: 'link', url: INSTALL_LINK, refusal: expect.stringMatching(/^Claude Code did not answer in [\d.]+ s$/u) as unknown })
+      expect(opened).toEqual([INSTALL_LINK])
+      expect(alive(Number(readFileSync(pidFile, 'utf8')))).toBe(false)
+    } finally {
+      // Nothing is left behind, even when the run was not stopped.
+      if (existsSync(pidFile)) {
+        const pid = Number(readFileSync(pidFile, 'utf8'))
+        if (alive(pid)) process.kill(pid, 'SIGKILL')
+      }
+    }
   })
 
   it('refuses a Project whose Claude account the Machine no longer has: the connector goes to no other account', async () => {

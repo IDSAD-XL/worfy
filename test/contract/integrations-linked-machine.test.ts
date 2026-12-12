@@ -109,6 +109,10 @@ const local = (): [string, unknown][] => [
   ['integrations.cleanUp', undefined],
   ['integrations.ghOffer', { projectId: PROJECT }],
   ['integrations.ghSignIn', { projectId: PROJECT, id: tokenId }],
+  // «Add to claude.ai» and its hint (worfy-mcp-accounts ticket 03): the hint names who the account is signed in as, the
+  // action runs Claude Code and opens the browser of the Project's Machine.
+  ['integrations.claudeAi', { projectId: PROJECT }],
+  ['integrations.addToClaudeAi', { projectId: PROJECT, service: 'slack' }],
 ]
 
 const machineFiles = (): string[] => [join(scratch, 'integrations', 'integrations.json'), join(scratch, 'integrations', 'secrets.json'), settingsPath(dataDir())].map((file) => readFileSync(file, 'utf8'))
