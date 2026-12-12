@@ -155,3 +155,16 @@ export function reportOnlyLine(name: string): string {
 4. Медленный кадр 318 ms в части sequence и такой же в session-view: какой из них валит run и почему?
    Ответ: только кадр session-view: sequence есть в `REPORT_ONLY_PARTS`, и `checkedParts` не отдаёт её кадры в бюджет.
    Строки: `test/e2e/frame-budget.ts:193-195`
+
+## 7. Что нашёл review и что осталось
+
+> VERIFIED
+>
+> Round 2 delta f856d4eaa..5f53bf0b5 checked by the Orchestrator — the owner's decision of 2026-12-12, not a review finding: the frame-budget parts live-turn, work-track and sequence are report-only like ticket and library.
+> - test/e2e/frame-budget.ts: REPORT_ONLY_PARTS now comes from a map part → reason; `reportOnlyLine` prints the reason (ticket 230 for ticket/library unchanged, ticket 236 + owner decision for the three new ones). canvas and session-view stay judged; the 200 ms budget, timeouts and the scenario are unchanged.
+> - test/e2e/frame-budget.spec.ts: comments and the report-only line only; the verdict code is unchanged.
+> - test/unit/frame-budget.test.ts: a 318.3 ms frame in a report-only part does not fail the run, in canvas/session-view it does.
+> Commands: node scripts/vitest-electron.mjs test/unit/frame-budget.test.ts test/unit/frame-trace.test.ts test/unit/sequence-view.test.tsx test/unit/sequence-live.test.tsx exit 0 (131).
+>
+> Review depth: medium — ticket worfy-polish 236, narrow round on the owner-decided delta
+> Review tokens: not measured
