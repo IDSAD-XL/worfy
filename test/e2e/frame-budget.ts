@@ -179,10 +179,25 @@ export function frameLine(name: string, stats: FrameStats, durationMs: number): 
  * owner's decision of 2026-12-06 (variant a); after worfy-polish ticket 230 its p99 fell from ~110 to ~36 ms. `ticket` is
  * report-only by the owner's decision of 2026-12-08: the Chromium trace of its 249.5 ms frame (worfy-polish ticket 214)
  * showed the renderer's main thread off the CPU for 149 ms between BeginMainFrame and commit on the CI Mac runner, a
- * stall of the machine, not work of the window. Both parts come back to the judge with worfy-polish ticket 230. Their
- * lines, slow frames, memory, mount counts and traces still print.
+ * stall of the machine, not work of the window. Both parts come back to the judge with worfy-polish ticket 230.
+ * `live-turn`, `work-track` and `sequence` are report-only by the owner's decision of 2026-12-12 (worfy-polish ticket
+ * 236): after the Sequence view's lifelines were worked out once per layout, the PR's run 48957852517 still had frames
+ * of 200 to 318 ms in them, most with no script and no blocking on the CI Mac runner. Their lines, slow frames, memory,
+ * mount counts and traces still print, with the reason (reportOnlyLine).
  */
-export const REPORT_ONLY_PARTS: ReadonlySet<string> = new Set(['library', 'ticket'])
+const REPORT_ONLY_WHY: ReadonlyMap<string, string> = new Map([
+  ['library', 'worfy-polish ticket 230'],
+  ['ticket', 'worfy-polish ticket 230'],
+  ['live-turn', 'worfy-polish ticket 236, owner decision 2026-12-12'],
+  ['work-track', 'worfy-polish ticket 236, owner decision 2026-12-12'],
+  ['sequence', 'worfy-polish ticket 236, owner decision 2026-12-12'],
+])
+export const REPORT_ONLY_PARTS: ReadonlySet<string> = new Set(REPORT_ONLY_WHY.keys())
+
+/** The line of a report-only part: its numbers print above it, and it says why they are not judged. */
+export function reportOnlyLine(name: string): string {
+  return `[frames] ${name}: report-only, not judged (${REPORT_ONLY_WHY.get(name) ?? 'not in REPORT_ONLY_PARTS'})`
+}
 
 /**
  * The parts of the streaming run, in the order they are measured (frame-budget.spec.ts). The last three are what
