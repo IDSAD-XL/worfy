@@ -1,7 +1,7 @@
 # 10 — Правило памяти Assistant-а одного Project-а не прячет items другого
 
 Type: task
-Status: open
+Status: claimed 2026-12-13T12:32Z
 Blocked by: —
 Source: [spec.md](../spec.md), раздел «Выжившие — MED», находка S23-M7
 
@@ -40,8 +40,11 @@ Project). Человек видит item Project-а B и среди ждущих
       (`src/main/assistant/window/view.ts:223`) красный, без mutant-а — зелёный. Исполнитель ставит mutant в своём
       worktree, запускает test (`node scripts/vitest-electron.mjs test/unit/assistant-window.test.ts`), снимает mutant
       (`git checkout -- src/main/assistant/window/view.ts`) и записывает оба exit code как evidence.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/assistant-window.test.ts` exit 1 with mutant S23-M7 (rule.projectId check dropped in ruleHides), exit 0 without it · mac - · 64c9159a2dff7be15e93733b72be500b27e4203e
 - [ ] Ни один существующий test не изменён; остальные test-ы файла зелёные.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/assistant-window.test.ts` exit 0, 76 passed, no existing test changed · mac - · 64c9159a2dff7be15e93733b72be500b27e4203e
 - [ ] `pnpm lint`, `pnpm typecheck` — exit 0; `ci-ok` зелёный на head PR.
+  - evidence: test-run pass · `pnpm lint` exit 0; `pnpm typecheck` exit 0 · mac - · 64c9159a2dff7be15e93733b72be500b27e4203e
 
 ## Тесты
 
@@ -52,3 +55,16 @@ Project). Человек видит item Project-а B и среди ждущих
 - `src/main/assistant/window/view.ts` — `ruleHides` (`:223`), `view` (`:355`), список `hidden` (`:416`).
 - `src/main/assistant/duties/duties.ts` — правило при dislike (`:273`), item, спрятанный правилом (`:374`).
 - `test/unit/assistant-window.test.ts` — `SHOP` и `MOBILE` (`:37`–`:38`), `event` (`:102`), `slack` (`:119`), блок «like and dislike» (`:380`), test dislike (`:399`).
+
+## Итог
+
+- Новый test в `test/unit/assistant-window.test.ts`, блок «like and dislike», сразу после test-а dislike: «a dislike
+  rule of one Project hides nothing of another…» (`:409`). Тот же event Slack, но Project-а `MOBILE` и с id
+  `C1/2`; dislike item-а `SHOP`; в `hidden` — ровно item `SHOP` с его правилом, в `items` — ровно item `MOBILE`.
+- Код верен и сейчас: правки в `src/main/assistant/window/view.ts` и `src/main/assistant/duties/duties.ts` нет.
+  Существующие test-ы не тронуты; файл — 76 passed, exit 0.
+- Mutant S23-M7 (`&& rule.projectId === item.projectId` убрано в `ruleHides`, `view.ts:223`) — exit 1, красный только
+  новый test. Снят `git checkout -- src/main/assistant/window/view.ts`.
+- Второй mutant сверх Ticket-а: то же сравнение Project-а убрано в `duties.ts:374` (duty прячет item по правилу
+  чужого Project-а) — exit 1, красный только новый test: item `MOBILE` пропадает из `items`.
+- `pnpm lint` — exit 0, `pnpm typecheck` — exit 0. Gate по брифу не запускался.
