@@ -1,0 +1,49 @@
+# 09 — Опрос limits второго аккаунта Codex без папки аккаунта не запускает app-server
+
+Type: task
+Status: open
+Blocked by: —
+Source: [spec.md](../spec.md), раздел «Выжившие — MED», находка M7
+
+Кто: агент. Глубина review — `low`.
+
+## Что происходит
+
+На базовом коммите `9bd6ece6f` worfy в фоне опрашивает limits (окна расхода подписки) каждого аккаунта Codex:
+
+- `src/main/vendors/codex/limits.ts:215-217` — `codexAccountPoll(folder, signal)`: `codexLimitsPart` со своим
+  `start` (`accountCodexStarter(folder)`, `:195`) и своим `codexHomes: async () => [folder]` (`:216`). Без папки
+  аккаунта ответ `null`, и ничего не запускается (комментарий `:211-214`).
+- Зовётся из `src/main/agent/limits-usage.ts:379` для каждого аккаунта Codex.
+
+Выживший mutant: свой `codexHomes` убран (`:216`), остаются папки Codex по умолчанию. Test-ы остаются зелёными: test-ы
+`codexLimitsPart` (`test/unit/codex-limits.test.ts:313-330`) передают `codexHomes` сами, а `codexAccountPoll` не
+вызывает ни один. С таким кодом опрос аккаунта, папки которого ещё нет, запускает app-server Codex с пустым
+`CODEX_HOME` — лишний процесс на каждый опрос.
+
+## Что делаем
+
+Добавить test в `test/unit/codex-limits.test.ts`: `codexAccountPoll` с папкой, которой нет. `start` подменён stub-ом
+(через `vi.mock` модуля, из которого `accountCodexStarter` берёт `codexAskStarter`); test проверяет, что stub не
+вызван и ответ `null`.
+
+Если test покажет, что код и сейчас неверен, код исправляется в том же PR, и это записывается в «Итог».
+
+## Готово, когда
+
+- [ ] Новый test в `test/unit/codex-limits.test.ts`: с mutant-ом «свой `codexHomes` убран»
+      (`src/main/vendors/codex/limits.ts:216`) он красный, без mutant-а — зелёный. Исполнитель ставит mutant в своём
+      worktree, запускает test (`node scripts/vitest-electron.mjs test/unit/codex-limits.test.ts`), снимает mutant
+      (`git checkout`) и записывает оба exit code как evidence.
+- [ ] Ни один существующий test не изменён; остальные test-ы файла зелёные.
+- [ ] `pnpm lint`, `pnpm typecheck` — exit 0; `ci-ok` зелёный на head PR.
+
+## Тесты
+
+- `test/unit/codex-limits.test.ts` — критерии 1 и 2 (extend: рядом с test-ами `codexLimitsPart`, `:313`)
+
+## Где в коде
+
+- `src/main/vendors/codex/limits.ts` — `codexLimitsPart` (`:174`), `accountCodexStarter` (`:195`), `codexAccountPoll` (`:215`).
+- `src/main/agent/limits-usage.ts` — вызов (`:379`).
+- `test/unit/codex-limits.test.ts` — test-ы `codexLimitsPart` (`:313`).
