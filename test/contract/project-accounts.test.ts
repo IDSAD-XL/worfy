@@ -14,7 +14,7 @@ import { addMachineVendorAccount, ProjectAccounts, type LiveProjectSession } fro
 import { readProjectSettings, settingsPath, writeProjectSettings } from '../../src/main/projects/settings'
 import { ScheduleStore } from '../../src/main/schedules/store'
 import { VendorAccountStore } from '../../src/main/vendors/accounts-store'
-import { defaultProjectSettings } from '../../src/shared/projects/action-templates'
+import { defaultProjectSettings, projectVendorAccount } from '../../src/shared/projects/action-templates'
 import { firstVendorAccountId } from '../../src/shared/vendors/account'
 
 vi.mock('electron', () => ({ app: { on: () => undefined } }))
@@ -159,6 +159,12 @@ describe('an old client', () => {
   it('a Vendor this version does not know is left out on reading, the others stay', () => {
     writeFileSync(settingsPath(dataDir(ALPHA)), JSON.stringify({ ...saved(ALPHA), vendorAccounts: { claude: 'abcd1234', gemini: 'efgh5678' } }))
     expect(readProjectSettings(dataDir(ALPHA)).vendorAccounts).toEqual({ claude: 'abcd1234' })
+  })
+
+  it('an empty account id is left out on reading, and the Vendor falls back to its first account', () => {
+    writeFileSync(settingsPath(dataDir(ALPHA)), JSON.stringify({ ...saved(ALPHA), vendorAccounts: { claude: '' } }))
+    expect(readProjectSettings(dataDir(ALPHA)).vendorAccounts).not.toHaveProperty('claude')
+    expect(projectVendorAccount(readProjectSettings(dataDir(ALPHA)), 'claude')).toBe(firstVendorAccountId('claude'))
   })
 })
 

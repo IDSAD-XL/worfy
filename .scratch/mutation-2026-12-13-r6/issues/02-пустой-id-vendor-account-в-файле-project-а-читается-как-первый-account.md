@@ -1,7 +1,8 @@
 # 02 — Пустой id Vendor account в файле Project-а читается как первый account
 
 Type: task
-Status: open
+Status: claimed 2026-12-13T06:32Z
+Branch: mutation-2026-12-13-r6/02
 Blocked by: —
 Source: [spec.md](../spec.md), раздел «Выжившие — MED», находка M1
 
