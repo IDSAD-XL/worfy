@@ -1,7 +1,8 @@
 # 244 — Start budget большого Project-а сравнивает холодный старт с холодным
 
 Type: bug
-Status: open
+Status: claimed 2026-12-13T02:51Z
+Branch: worfy-polish/244
 Blocked by: —
 Source: аудит flaky test-ов 2026-12-13 (Orchestrator; код прочитан на `origin/main` d9356bf99), пункт 4: два красных
 push run-а `main` 2026-12-05 (47479800901, 47486089545) на `test/e2e/epic-frame.spec.ts:1113`.

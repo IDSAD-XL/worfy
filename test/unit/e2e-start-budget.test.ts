@@ -1,6 +1,7 @@
 // The budget of the Auberge-sized start in test/e2e/epic-frame.spec.ts: test/e2e/start-budget.ts.
 import { describe, expect, it } from 'vitest'
-import { conversationStartBudget, measuresReference, RUNNER_START_CAP_MS, START_MS, START_RATIO, startBudget } from '../e2e/start-budget'
+import { RUNNER_REFERENCE_START } from '../e2e/runner-reference-start'
+import { conversationStartBudget, measuresReference, REFERENCE_LIMIT_MS, RUNNER_START_CAP_MS, START_MS, START_RATIO, slowReference, startBudget } from '../e2e/start-budget'
 
 const CI = { GITHUB_ACTIONS: 'true' }
 
@@ -18,12 +19,15 @@ describe('the budget of an Auberge-sized start (startBudget)', () => {
     expect(startBudget(909, CI)).toBe(4_545)
   })
 
-  it('on GitHub Actions follows the one-Ticket start the runner measured, not the ceiling, up to 1460 ms of it', () => {
+  it('on GitHub Actions follows the one-Ticket start the runner measured, with no ceiling of its own', () => {
     // The median one-Ticket start of 108 macos-e2e jobs of main 2026-11-09..25, and its 75th percentile.
     expect(startBudget(1_204, CI)).toBe(6_020)
     expect(startBudget(1_406, CI)).toBe(7_030)
-    expect(startBudget(1_459, CI)).toBeLessThan(RUNNER_START_CAP_MS)
-    expect(startBudget(1_460, CI)).toBe(RUNNER_START_CAP_MS)
+    // Past 1460 ms the ceiling of 7.3 s used to cut the budget short and turn the ratio into an
+    // absolute wall-time check; a one-Ticket start that slow is now held by its own check (slowReference).
+    expect(startBudget(1_460, CI)).toBe(7_300)
+    expect(startBudget(1_854, CI)).toBe(9_270)
+    expect(startBudget(2_924, CI)).toBe(14_620)
     // A faster runner gives a smaller budget: the same start is held against its own machine.
     expect(startBudget(930, CI)).toBeLessThan(startBudget(1_204, CI))
   })
@@ -50,15 +54,48 @@ describe('the budget of an Auberge-sized start (startBudget)', () => {
     expect(startBudget(0, CI)).toBe(3_000)
   })
 
-  it('on GitHub Actions stops at 7.3 s, the slowest measured 4853 ms times 1.5, however slow the one-Ticket start', () => {
-    expect(RUNNER_START_CAP_MS).toBe(7_300)
-    expect(RUNNER_START_CAP_MS).toBeGreaterThanOrEqual(4853 * 1.5)
-    // The 90th percentile of the one-Ticket start over those 108 jobs.
-    expect(startBudget(1_658, CI)).toBe(7_300)
-    // A one-Ticket start 10 times slower does not raise the budget 10 times.
-    expect(startBudget(7_210, CI)).toBe(7_300)
-    // A fixed 2.5 s added to every start (721 + 2500 ms) leaves the budget at the ceiling.
-    expect(startBudget(3_221, CI)).toBe(7_300)
+  it('on GitHub Actions holds the Auberge-sized starts of 2026-12-05 that failed against the 7.3 s ceiling', () => {
+    // Runs 47479800901 and 47486089545 of main: each start under 5 × its reference, each over 7300 ms.
+    const measured = [
+      { auberge: 9059, reference: 1854 },
+      { auberge: 8233, reference: 2418 },
+      { auberge: 10_250, reference: 2248 },
+      { auberge: 8661, reference: 2924 },
+    ]
+    for (const { auberge, reference } of measured) {
+      expect(auberge, `${auberge} against ${reference}`).toBeGreaterThan(RUNNER_START_CAP_MS)
+      expect(auberge, `${auberge} against ${reference}`).toBeLessThanOrEqual(startBudget(reference, CI))
+    }
+  })
+})
+
+describe('the check of the one-Ticket start against the known start of the runner (slowReference)', () => {
+  it('holds the limit the known-value file gives: its slowest measured start times its margin', () => {
+    expect(RUNNER_REFERENCE_START.slowestMs).toBe(2924)
+    expect(RUNNER_REFERENCE_START.margin).toBe(1.5)
+    expect(RUNNER_REFERENCE_START.source).toMatch(/47479800901/)
+    expect(REFERENCE_LIMIT_MS).toBe(4_400)
+    expect(REFERENCE_LIMIT_MS).toBeGreaterThanOrEqual(RUNNER_REFERENCE_START.slowestMs * RUNNER_REFERENCE_START.margin)
+  })
+
+  it('on GitHub Actions passes every one-Ticket start the runner measured', () => {
+    for (const referenceMs of [565, 721, 909, 930, 1204, 1274, 1373, 1406, 1658, 1696, 1854, 2248, 2418, 2924, 4_400]) {
+      expect(slowReference(referenceMs, CI), `${referenceMs}`).toBeNull()
+    }
+  })
+
+  it('on GitHub Actions fails a one-Ticket start over the limit, with text that names it', () => {
+    const verdict = slowReference(4_401, CI)
+    expect(verdict).toMatch(/one-Ticket Project/)
+    expect(verdict).toMatch(/4401 ms/)
+    expect(verdict).toMatch(/4400 ms/)
+    expect(verdict).toMatch(/runner-reference-start\.ts/)
+    // A one-Ticket start 10 times slower than the median fails here instead of raising the budget 10 times.
+    expect(slowReference(12_040, CI)).not.toBeNull()
+  })
+
+  it('never fails off GitHub Actions, where no reference is measured', () => {
+    for (const env of [{}, { GITHUB_ACTIONS: 'false' }, { CI: 'true' }]) expect(slowReference(100_000, env), JSON.stringify(env)).toBeNull()
   })
 })
 
