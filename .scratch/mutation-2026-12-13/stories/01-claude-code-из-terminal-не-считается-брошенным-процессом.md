@@ -94,3 +94,17 @@ Code: `test/contract/vendor-account-homes.test.ts:211-222` · key lines: 213, 21
 2. Почему остальные test-ы файла не видят подмены списка процессов?
    Ответ: подмена отдаёт свой список, только пока `listing.text` не `null`, а test возвращает `null` в `finally`.
    Строки: `test/contract/vendor-account-homes.test.ts:43`
+
+## 6. Что нашёл review и что осталось
+
+> VERIFIED
+>
+> Ticket mutation-2026-12-13 01 (Claude Code started from a terminal is not taken for an orphaned worfy process). Test-only: no file under src/ changed, no existing test changed (only new `it` blocks, imports and mocks). The new test asserts behaviour, mocks nothing under test, adds no sleep or timing bound, builds paths with `join`. The «Итог» line numbers match the tests; every evidence SHA is an ancestor of the branch.
+>
+> Mutants (`node scripts/vitest-electron.mjs <the PR's test file>`, each undone with git checkout): `ours = true` → exit 1; reviewer's own `ours` without `'sdk-ts'` → exit 1; clean → exit 0 (7/7). The new `vi.mock` replaces only `processListing` and calls the real function when `listing.text === null`; the `entrypoint: 'cli'` record is restored in `finally`; the other 6 tests of the file stay green.
+> pnpm install --frozen-lockfile exit 0.
+>
+> Review depth: medium — ticket mutation-2026-12-13 01 (one reviewer for six test-only PRs)
+> Review tokens: 100449 for the six PRs together
+>
+> Rebased onto main after the epic docs PR merged: `git range-diff` shows both commits identical (`=`); reviewed head 094219f61, now 62e5a9ea0.

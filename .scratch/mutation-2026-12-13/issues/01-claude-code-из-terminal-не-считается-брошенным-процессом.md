@@ -1,7 +1,8 @@
 # 01 — Claude Code, запущенный в terminal, не считается брошенным процессом worfy: test на `previous()`
 
 Type: task
-Status: claimed 2026-12-13T01:12Z
+Status: done 2026-12-13T03:05Z
+PR: #2914
 Branch: mutation-2026-12-13-01
 Blocked by: —
 Source: [spec.md](../spec.md), раздел «Выжившие — HIGH», находка H1
@@ -45,9 +46,12 @@ Source: [spec.md](../spec.md), раздел «Выжившие — HIGH», на�
       worktree, запускает test (`node scripts/vitest-electron.mjs test/contract/vendor-account-homes.test.ts`),
       снимает mutant (`git checkout`) и записывает оба exit code как evidence.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/vendor-account-homes.test.ts` exit 1 with the mutant `const ours = true` (app-orchestrators.ts:314), exit 0 without it · mac - · dbc5377a474fc875e0820d37114a12dc4f96fcbd
+  - evidence: review pass · PR #2914 · - - · 62e5a9ea0abfb5e500c0b01acd0393e3192d38c9
 - [ ] Ни один существующий test не изменён; остальные test-ы файла зелёные.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/vendor-account-homes.test.ts` exit 0, 7 of 7 passed; the diff adds one it and a mock of processListing only · mac - · dbc5377a474fc875e0820d37114a12dc4f96fcbd
+  - evidence: review pass · PR #2914 · - - · 62e5a9ea0abfb5e500c0b01acd0393e3192d38c9
 - [ ] `pnpm lint`, `pnpm typecheck` — exit 0; `ci-ok` зелёный на head PR.
+  - evidence: ci-check pass · https://github.com/IDSAD-XL/worfy/actions/runs/49058258449/job/150907556846 · ci - · 62e5a9ea0abfb5e500c0b01acd0393e3192d38c9
 
 ## Тесты
 
