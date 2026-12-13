@@ -1488,3 +1488,94 @@ describe('Health check (worfy-auth-check ticket 07)', () => {
     expect(lines).toHaveLength(3)
   })
 })
+
+// The app's one reader (sharedPrInbox of src/main/ipc/pr-inbox.ts, mutation-2026-12-13-r5 ticket 04): the folders of
+// a Project's repositories come from its layout, or are its root for a Project of one repository; after each change of
+// Health check's report only the Projects whose read failed at the sign-in get `prInbox.changed`. The module is loaded
+// afresh for each test, with the Project store, the layouts and the broadcast to windows replaced.
+describe("the app's reader (mutation-2026-12-13-r5 ticket 04)", () => {
+  interface AppProject {
+    id: string
+    path: string
+    dataDir: string
+    /** The layout's repositories; empty: the Harness names none, a Project of one repository. */
+    repos: string[]
+  }
+
+  const sent: { channel: string; payload: unknown }[] = []
+
+  afterEach(() => {
+    sent.length = 0
+    vi.doUnmock('../../src/main/projects/store')
+    vi.doUnmock('../../src/main/workflow/folder')
+    vi.doUnmock('../../src/main/broadcast')
+    vi.resetModules()
+  })
+
+  /** A folder with a git repository whose origin is `slug` on GitHub; nothing is fetched. */
+  function gitFolder(path: string, slug: string): string {
+    mkdirSync(path, { recursive: true })
+    execFileSync('git', ['init', '-q'], { cwd: path })
+    execFileSync('git', ['remote', 'add', 'origin', `https://github.com/${slug}.git`], { cwd: path })
+    return path
+  }
+
+  async function appModule(projects: AppProject[]) {
+    vi.resetModules()
+    vi.doMock('../../src/main/projects/store', async (importOriginal) => ({
+      ...(await importOriginal<typeof import('../../src/main/projects/store')>()),
+      projectStore: () => ({
+        list: () => projects.map(({ id, path }) => ({ id, path })),
+        dataDir: (id: string) => projects.find((each) => each.id === id)!.dataDir,
+        get: (id: string) => projects.find((each) => each.id === id)!,
+      }),
+    }))
+    vi.doMock('../../src/main/workflow/folder', async (importOriginal) => ({
+      ...(await importOriginal<typeof import('../../src/main/workflow/folder')>()),
+      projectLayouts: () => ({
+        get: async (root: string) => ({ root, repos: projects.find((each) => each.path === root)!.repos.map((path) => ({ name: path, path })) }),
+      }),
+    }))
+    vi.doMock('../../src/main/broadcast', async (importOriginal) => ({
+      ...(await importOriginal<typeof import('../../src/main/broadcast')>()),
+      toEveryWindow: (send: (client: { send: (channel: string, payload: unknown) => void }) => void) => send({ send: (channel, payload) => void sent.push({ channel, payload }) }),
+    }))
+    const inbox = await import('../../src/main/ipc/pr-inbox')
+    const health = await import('../../src/main/first-run/health-reports')
+    return { sharedPrInbox: inbox.sharedPrInbox, healthReports: health.healthReports }
+  }
+
+  /** What the reader reads as the Project's repositories: the `repos` it was built with, called as each read calls it. */
+  function reposOf(reader: PrInbox, root: string): Promise<readonly string[]> {
+    return (reader as unknown as { options: PrInboxOptions }).options.repos(root)
+  }
+
+  it('a Project of one repository reads its root; a Project over several reads the repositories of its layout', async () => {
+    const base = tempDir()
+    const single: AppProject = { id: 'p1', path: gitFolder(join(base, 'single'), API), dataDir: tempDir(), repos: [] }
+    const several: AppProject = {
+      id: 'p2',
+      // The root of a Project over several repositories is a repository too here: only the layout's are read.
+      path: gitFolder(join(base, 'several'), OTHER),
+      dataDir: tempDir(),
+      repos: [gitFolder(join(base, 'several', 'api'), API), gitFolder(join(base, 'several', 'web'), WEB)],
+    }
+    const app = await appModule([single, several])
+    const reader = app.sharedPrInbox()
+    expect(await reposOf(reader, single.path)).toEqual([API])
+    expect(await reposOf(reader, several.path)).toEqual([API, WEB])
+  })
+
+  it("a change of Health check's report reaches only the Projects whose read failed at the sign-in", async () => {
+    const failed: AppProject = { id: 'p1', path: tempDir(), dataDir: tempDir(), repos: [] }
+    const fine: AppProject = { id: 'p2', path: tempDir(), dataDir: tempDir(), repos: [] }
+    const app = await appModule([failed, fine])
+    const reader = app.sharedPrInbox()
+    const snapshot = reader.snapshot.bind(reader)
+    vi.spyOn(reader, 'snapshot').mockImplementation((projectId) => ({ ...snapshot(projectId), signInFailed: projectId === failed.id }))
+    expect(sent).toEqual([])
+
+    app.healthReports().setChecks({ checks: [], checkedAt: new Date(START).toISOString() })
+    expect(sent).toEqual([{ channel: `${IPC_CHANNEL_PREFIX}prInbox.changed`, payload: { projectId: 'p1' } }])
+  })
+})
