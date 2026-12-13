@@ -15,6 +15,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-libra
 import { ReactFlow, ReactFlowProvider, type Node } from '@xyflow/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { browserProfilesNow } from '../../src/renderer/browser/profiles'
+import { navigateBrowserPage } from '../../src/renderer/canvas/nodes/browser-frame'
 import BrowserNode from '../../src/renderer/canvas/nodes/BrowserNode'
 import BrowserLayer from '../../src/renderer/canvas/overlays/BrowserLayer'
 import { FocusMode } from '../../src/renderer/focus/FocusMode'
@@ -305,6 +306,18 @@ describe('a Browser in focus mode (worfy-browser ticket 17)', () => {
     expect(document.querySelector('.react-flow')!.closest('[inert]')).not.toBeNull()
   })
 
+  it('draws no page of its own for a Browser whose page another window draws', async () => {
+    shown.projectId = 'zeta-6b7c8d9e'
+    main.profiles = { [shown.projectId]: ['default'] }
+    main.away = ['b0']
+    drawCanvas([farBrowser('b0')], buildPreset('columns', ['b0'])!)
+    await waitFor(() => expect(browserProfilesNow(shown.projectId)?.map((profile) => profile.id)).toEqual(['default']))
+    await waitFor(() => expect(screen.getAllByTestId('browser-frame').map((frame) => frame.getAttribute('data-page'))).toEqual(['frames', 'frames']))
+    // The page lives in the other window: a second <webview> here would be a second page of one Browser.
+    expect(document.querySelectorAll('webview')).toHaveLength(0)
+    expect(screen.queryByTestId('browser-layer')).toBeNull()
+  })
+
   it('lays each page on its own tile body', async () => {
     shown.projectId = 'eta-6a7b8c9d'
     main.profiles = { [shown.projectId]: ['default'] }
@@ -390,5 +403,64 @@ describe('a Browser in focus mode (worfy-browser ticket 17)', () => {
     const element = document.querySelector('webview[data-browser-id="b0"]')!.parentElement!
     expect(element.style.transform).toMatch(/^translate\(9\d{3}px, 9\d{3}px\)$/)
     expect(element.getAttribute('data-under-focus')).toBe('kept')
+  })
+})
+
+describe("a Live Browser's page: an address sent before it is ready, and a navigation inside an iframe", () => {
+  let hadObserver = false
+  beforeEach(() => {
+    const globals = globalThis as { ResizeObserver?: unknown }
+    hadObserver = 'ResizeObserver' in globals
+    globals.ResizeObserver ??= class {
+      observe(): void {}
+      unobserve(): void {}
+      disconnect(): void {}
+    }
+  })
+  afterEach(() => {
+    if (!hadObserver) delete (globalThis as { ResizeObserver?: unknown }).ResizeObserver
+    main.profiles = {}
+  })
+
+  /** A Browser with its profile, so the layer writes nothing into the Node on its own. */
+  function browser(id: string): Node {
+    const node: LayoutNode = { id, kind: 'browser', x: 0, y: 0, w: 640, h: 440, hidden: false, locked: false, pinned: false, tags: [], data: { url: page, profile: 'default' } }
+    return { id, type: 'browser', position: { x: 0, y: 0 }, data: { node } }
+  }
+
+  /** The page of Live `b0`, drawn; its <webview> with the methods of Electron's element faked. */
+  async function livePage(projectId: string) {
+    shown.projectId = projectId
+    main.profiles = { [projectId]: ['default'] }
+    const apply = drawCanvas([browser('b0')])
+    await waitFor(() => expect(document.querySelector('webview[data-browser-id="b0"]')).not.toBeNull())
+    const view = document.querySelector('webview[data-browser-id="b0"]')!
+    const loadURL = vi.fn<(url: string) => Promise<void>>(() => Promise.resolve())
+    Object.assign(view, { loadURL, canGoBack: () => false, canGoForward: () => false })
+    return { view, loadURL, apply }
+  }
+
+  it('opens an address sent before the page is ready once it is ready', async () => {
+    const { view, loadURL } = await livePage('lambda-0a1b2c3d')
+    // A Session opens an address right after it made the Browser: the guest has not started yet.
+    expect(navigateBrowserPage('b0', 'https://example.com/')).toBe(true)
+    expect(loadURL).not.toHaveBeenCalled()
+    act(() => {
+      view.dispatchEvent(new Event('dom-ready'))
+    })
+    expect(loadURL).toHaveBeenCalledWith('https://example.com/')
+    expect(loadURL).toHaveBeenCalledTimes(1)
+  })
+
+  it('keeps the address of the page, not of an iframe inside it, in the Node', async () => {
+    const { view, apply } = await livePage('mu-1a2b3c4d')
+    act(() => {
+      view.dispatchEvent(Object.assign(new Event('did-navigate-in-page'), { url: 'https://widget.example/x', isMainFrame: false }))
+      view.dispatchEvent(Object.assign(new Event('did-navigate-in-page'), { url: 'https://example.com/next', isMainFrame: true }))
+    })
+    // The page's own navigation is written: the layer was listening when the iframe's came.
+    await waitFor(() => expect(apply).toHaveBeenCalledWith({ op: 'patchData', id: 'b0', data: { url: 'https://example.com/next' } }))
+    expect(apply).not.toHaveBeenCalledWith({ op: 'patchData', id: 'b0', data: { url: 'https://widget.example/x' } })
+    expect(apply).toHaveBeenCalledTimes(1)
   })
 })
