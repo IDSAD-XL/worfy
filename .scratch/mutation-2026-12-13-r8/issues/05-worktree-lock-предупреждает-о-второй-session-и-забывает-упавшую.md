@@ -72,3 +72,16 @@ prune и поле `root` записи, но не текст, который `cla
 
 - `harness/bin/worktree-lock` — `TTL_MS` (`:177`), `sane` (`:238`, TTL `:245`), удаление неживых записей (`:309`), `describe` (`:339`, `:341`, текст `:357`), `claim` (`:389`), `beat` (`:417`, `:431`).
 - `harness/bin/tests/worktree-lock-prune.test.sh` — helper-ы (`:36`–`:50`), `beat` из папки дерева (`:76`), старые записи prune (`:85`), раздел 7 (`:224`).
+
+## Итог
+
+- Новый раздел 6b в `harness/bin/tests/worktree-lock-prune.test.sh:226-255`, перед разделом 7, со своими
+  `HARNESS_HOME` и деревьями: `claim` второй Session выводит «held by session aaaa1111» о первой, а `claim` первой
+  молчит; второй `beat` Session A называет пришедшую после неё Session B (`bbbb2222`) и содержит «are here too»;
+  запись с `started` и `seen` два часа назад не даёт `claim` новой Session ничего вывести, и `claim` читает тот же
+  файл registry (второго файла нет — test не проходит впустую при другом имени файла).
+- Код верен и сейчас: правки в `harness/bin/worktree-lock` нет. Существующие test-ы не тронуты, к заголовку файла
+  добавлен пункт 6; файл — 42 passed, 0 failed.
+- Mutant H6 (`others.length < 2`, `worktree-lock:341`) — exit 1, красные test-ы `claim` и `beat`; mutant M2 (убрано
+  `|| prev !== ids`, `:431`) — exit 1, красный test `beat`; mutant M7 (убрано `now - e.seen <= TTL_MS`, `:245`) —
+  exit 1, красный test записи упавшей Session. Без mutant-а — exit 0.

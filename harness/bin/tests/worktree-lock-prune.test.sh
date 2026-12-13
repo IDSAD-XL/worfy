@@ -252,6 +252,7 @@ printf '{"aaaa1111-crashed":{"started":%s,"seen":%s,"cwd":"%s","root":"%s","bran
     "$old" "$old" "$top" "$top" >"$REG/$(slug "$top").json"
 out="$(claim "$H" "$A" bbbb2222-second 2>&1)"
 check "an entry last seen two hours ago (a crashed session): the next claim prints nothing" [ -z "$out" ]
+check "that claim read the same registry file (no second file under another name)" [ "$(json_files "$REG")" = 1 ]
 
 # --- 7. usage and the header name prune -----------------------------------------------------------------
 check "usage names prune" grep -q 'claim|beat|release|status|prune>' "$BIN/worktree-lock"
