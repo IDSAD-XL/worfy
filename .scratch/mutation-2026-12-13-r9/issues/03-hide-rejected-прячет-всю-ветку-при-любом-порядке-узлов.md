@@ -49,8 +49,11 @@ topic([
       зелёный. Исполнитель ставит mutant в своём worktree, запускает test
       (`node scripts/vitest-electron.mjs test/unit/mind-map-layout.test.ts`), снимает mutant
       (`git checkout -- src/renderer/product/mind-map-layout.ts`) и записывает оба exit code как evidence.
+  - evidence: test-run pass · mutant `if (hide && each === id) hidden.add(each)` at src/renderer/product/mind-map-layout.ts:130: `node scripts/vitest-electron.mjs test/unit/mind-map-layout.test.ts` exit 1 (new test red); mutant removed: same command exit 0 (22 passed) · mac - · cd9c59d18739384e9a25ffb9e9ca27b0b1eae08a
 - [ ] Ни один существующий test не изменён; остальные test-ы файла зелёные.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/mind-map-layout.test.ts` exit 0 (22 passed; diff only adds a test) · mac - · cd9c59d18739384e9a25ffb9e9ca27b0b1eae08a
 - [ ] `pnpm lint`, `pnpm typecheck` — exit 0; `ci-ok` зелёный на head PR.
+  - evidence: test-run pass · `pnpm lint` exit 0; `pnpm typecheck` exit 0 (ci-ok not awaited) · mac - · cd9c59d18739384e9a25ffb9e9ca27b0b1eae08a
 
 ## Тесты
 
@@ -60,3 +63,17 @@ topic([
 
 - `src/renderer/product/mind-map-layout.ts` — `buildMindMapGraph` (`:80`), проход «Hide rejected» (`:108`), пометка пути (`:130`).
 - `test/unit/mind-map-layout.test.ts` — `topic` (`:36`), `decision` (`:47`), test «Hide rejected» (`:124`), цепочка 4000 узлов (`:138`).
+
+## Итог
+
+- Новый test в `test/unit/mind-map-layout.test.ts:138-147`, блок `buildMindMapGraph`, сразу после test-а «Hide rejected»:
+  узлы в порядке «внук, ребёнок, отклонённая Decision», при `hideRejected: true` на Mind map остаются только
+  `ROOT_ID` и `ticket:01`.
+- Код верен и сейчас: правки в `src/renderer/product/mind-map-layout.ts` нет. Существующие test-ы не тронуты; файл —
+  22 passed (было 21).
+- Mutant M1 (`if (hide) hidden.add(each)` → `if (hide && each === id) hidden.add(each)`, `:130`) — exit 1, красный
+  только новый test (на Mind map остаются `no` и `under-no`). Mutant `hidden.add(each)` → `hidden.add(id)` (`:130`) —
+  exit 1, тот же test. Без mutant-а — exit 0.
+- Mutant `hide = known` → `hide = false` (`:117`) выживает и на новом test-е, и на всех остальных: он эквивалентен
+  для того, что видит человек. `nodes` строятся обходом от корня (`:146`–`:153`), и узел под скрытой Decision
+  недостижим, даже если сам в `hidden` не попал. Видимый результат зависит только от того, скрыта ли сама Decision.
