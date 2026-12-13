@@ -6,7 +6,9 @@
 // written; every Topic of the registry has a block. In the DOM, a click on a block of a Topic that is
 // not written opens its Full page on GitHub, and a click on one whose Topic is shown opens the Topic.
 // The Full-page check hides the Topics it clicks from the registry (the mock below), so it keeps
-// working once every block's Topic is written (worfy-guide 11–19).
+// working once every block's Topic is written (worfy-guide 11–19). The twelve blocks of the Topics of
+// worfy-guide-refresh 11–22 stand on the Map before their Topics exist (worfy-guide-refresh 25) and open
+// their Full page until then.
 import { existsSync } from 'node:fs'
 import { join } from 'node:path'
 import { act, fireEvent, render } from '@testing-library/react'
@@ -32,8 +34,53 @@ const ID = 'map-of-worfy'
 const en = TOPIC_FILES.en.get(ID)!
 const ru = TOPIC_FILES.ru.get(ID)!
 
-/** The Topics of the epic's spec (.scratch/worfy-guide/spec.md, the table of Topics and their pages), by the slug of their Ticket. */
-const SPEC_TOPICS = ['autopilot', 'browser', 'canvas', 'cards', 'gate-and-github', 'harness', 'link', 'projects', 'sessions', 'terminal', 'the-window-and-your-data', 'workflow']
+/**
+ * The Topics of the epics' specs, by the slug of their Ticket: .scratch/worfy-guide/spec.md (the table of
+ * Topics and their pages) and the twelve new Topics of .scratch/worfy-guide-refresh/spec.md (its table of
+ * pages without a Topic, Tickets 11–22).
+ */
+const SPEC_TOPICS = [
+  'assistant',
+  'autopilot',
+  'browser',
+  'canvas',
+  'cards',
+  'code-stories',
+  'evidence-and-acceptance',
+  'gate-and-github',
+  'getting-started',
+  'harness',
+  'integrations',
+  'link',
+  'masking',
+  'product-session',
+  'projects',
+  'pull-requests',
+  'run-history',
+  'schedules',
+  'sessions',
+  'terminal',
+  'the-window-and-your-data',
+  'updates',
+  'vendors',
+  'workflow',
+]
+
+/** The blocks of the twelve Topics of worfy-guide-refresh 11–22: the Topic each leads to and its Full page (worfy-guide-refresh 25). */
+const REFRESH_BLOCKS: readonly (readonly [block: string, topic: string, page: string])[] = [
+  ['vendor', 'vendors', 'docs/features/vendors.md'],
+  ['integration', 'integrations', 'docs/features/integrations.md'],
+  ['schedule', 'schedules', 'docs/features/schedules.md'],
+  ['assistant', 'assistant', 'docs/features/assistant.md'],
+  ['masking', 'masking', 'docs/features/masking.md'],
+  ['productSession', 'product-session', 'docs/features/product-session.md'],
+  ['codeStory', 'code-stories', 'docs/features/code-stories.md'],
+  ['pullRequests', 'pull-requests', 'docs/features/pr-inbox.md'],
+  ['evidence', 'evidence-and-acceptance', 'docs/features/evidence.md'],
+  ['runHistory', 'run-history', 'docs/features/flight-recorder.md'],
+  ['update', 'updates', 'docs/features/updates.md'],
+  ['gettingStarted', 'getting-started', 'docs/features/onboarding.md'],
+]
 
 const blocks = new Map(MAP_SPEC.blocks.map((block) => [block.id, block]))
 const frame = (id: string) => MAP_SPEC.frames!.find((each) => each.block === id)!
@@ -64,7 +111,10 @@ describe('the Map in the Guide', () => {
 describe('what the Map draws, against docs/features/concepts.md', () => {
   it('has the blocks of the page: the nine the ticket names and the ones that lead to the other Topics', () => {
     expect([...blocks.keys()].sort()).toEqual(
-      ['autopilot', 'browser', 'canvas', 'card', 'epic', 'gate', 'harness', 'limits', 'linked', 'machine', 'profile', 'project', 'session', 'subagent', 'terminal', 'ticket', 'wave'].sort(),
+      [
+        ...['autopilot', 'browser', 'canvas', 'card', 'epic', 'gate', 'harness', 'limits', 'linked', 'machine', 'profile', 'project', 'session', 'subagent', 'terminal', 'ticket', 'wave'],
+        ...REFRESH_BLOCKS.map(([block]) => block),
+      ].sort(),
     )
   })
 
@@ -79,10 +129,16 @@ describe('what the Map draws, against docs/features/concepts.md', () => {
     const canvas = frame('canvas')
     // concepts.md:11-12 "A Node is any object on the Canvas: a Ticket, a Session, a Card, a Terminal";
     // :15-16 the Epic frame, the Ticket and the tree of Subagents are Derived Nodes; :23 a Browser is a Node.
-    for (const id of ['epic', 'ticket', 'session', 'subagent', 'card', 'terminal', 'browser']) expect(inside(boxOfId(id), canvas), id).toBe(true)
+    // product-session.md:22-23 "Its Node stays a Session Node on the Canvas".
+    for (const id of ['epic', 'ticket', 'session', 'subagent', 'card', 'terminal', 'browser', 'productSession']) expect(inside(boxOfId(id), canvas), id).toBe(true)
     // :10-11 a Project has a Canvas and is not on it; :112 a Machine; :117 a Linked machine; :94-99 the
     // Harness and the Profile; :65 the Gate; :59 Autopilot; :32 Limits.
     for (const id of ['linked', 'machine', 'project', 'harness', 'profile', 'gate', 'autopilot', 'limits']) expect(overlap(boxOfId(id), canvas), id).toBe(false)
+    // Not Nodes either: assistant.md:7 "with no Node on the Canvas"; schedules.md:3 a rule, whose run is a
+    // Session; flight-recorder.md:15 a screen in place of the Canvas; vendors.md, integrations.md,
+    // masking.md, code-stories.md:14, pr-inbox.md, evidence.md, updates.md, onboarding.md: a choice, an
+    // account, a setting, a file, a view, a line of a Ticket, the app's own update and its first run.
+    for (const [id] of REFRESH_BLOCKS.filter(([block]) => block !== 'productSession')) expect(overlap(boxOfId(id), canvas), id).toBe(false)
   })
 
   it('the Ticket lies inside the Epic frame, and the Ready wave chip stands on it', () => {
@@ -142,13 +198,27 @@ describe('the areas of the Map: OTHER MACHINE, THIS MACHINE, NOT NODES', () => {
     for (const each of MAP_SPEC.frames!) expect(each.y, each.block).toBeGreaterThan(thisMachine.y)
   })
 
-  it('NOT NODES heads a column of its own, outside the Canvas frame: Autopilot and Limits, and nothing else', () => {
+  it('NOT NODES heads a column of its own, outside the Canvas frame: Autopilot, Limits, Run history, Schedule and the Assistant, and nothing else', () => {
     const notNodes = region('notNodes')
     const canvas = frame('canvas')
     expect(notNodes.x).toBeGreaterThan(canvas.x + canvas.width)
     const column = MAP_SPEC.blocks.filter((block) => boxOf(block).x >= notNodes.x).map((block) => block.id)
-    expect(column.sort()).toEqual(['autopilot', 'limits'])
+    // What works on this Machine beside Autopilot: flight-recorder.md:3-4 the timeline of one Autopilot run;
+    // schedules.md:3-6 a Session started without a person, only on its own Machine; assistant.md:3 one per Machine.
+    expect(column.sort()).toEqual(['assistant', 'autopilot', 'limits', 'runHistory', 'schedule'])
     for (const id of column) expect(boxOfId(id).y, id).toBeGreaterThan(notNodes.y)
+  })
+
+  it('AROUND THE CANVAS heads a band under the Canvas frame and the column of this Machine, with the eight other new blocks', () => {
+    const around = region('aroundCanvas')
+    const canvas = frame('canvas')
+    const gate = boxOfId('gate')
+    /** The caption stands below the Canvas frame and the Gate, the lowest block of the left column. */
+    expect(around.y - CAPTION).toBeGreaterThan(Math.max(canvas.y + canvas.height, gate.y + gate.height))
+    const band = MAP_SPEC.blocks.filter((block) => boxOf(block).y > around.y).map((block) => block.id)
+    expect(band.sort()).toEqual(['codeStory', 'evidence', 'gettingStarted', 'integration', 'masking', 'pullRequests', 'update', 'vendor'])
+    // None of them stands under NOT NODES.
+    for (const id of band) expect(boxOfId(id).x + NODE_WIDTH, id).toBeLessThan(region('notNodes').x)
   })
 })
 
@@ -235,6 +305,14 @@ describe('where a block leads', () => {
     // A Topic added under another id than its block names would never be reached from the Map.
     for (const topic of GUIDE_TOPICS) if (topic.id !== ID && topic.devOnly !== true) expect(named, topic.id).toContain(topic.id)
   })
+
+  it('each block of the twelve new Topics names its Topic and its Full page, and a step lights it', () => {
+    for (const [id, topic, page] of REFRESH_BLOCKS) {
+      expect(blocks.get(id)?.topic, id).toBe(topic)
+      expect(blocks.get(id)?.page, id).toBe(page)
+      expect(MAP_SPEC.steps!.some((step) => step.blocks.includes(id)), id).toBe(true)
+    }
+  })
 })
 
 describe('a click on a block of the Map', () => {
@@ -280,6 +358,20 @@ describe('a click on a block of the Map', () => {
     fireEvent.keyDown(blockOf('gate'), { key: 'Enter' })
     await act(() => Promise.resolve())
     expect(opened).toEqual([`${GUIDE_REPO_URL}/blob/e61cb1fe/docs/features/harness.md`, `${GUIDE_REPO_URL}/blob/e61cb1fe/docs/features/gate-and-github.md`])
+    expect(useGuide.getState().topic).toBe(ID)
+  })
+
+  it('leads a block of a new Topic to its Full page while that Topic is not in the registry', async () => {
+    // worfy-guide-refresh 11–22 register these Topics after this Ticket; until each does, its block opens the page.
+    for (const [, topic] of REFRESH_BLOCKS) registry.hidden.add(topic)
+    render(<Scene labels={en.scene.labels} strings={GUIDE_STRINGS.en} />)
+    for (const [id, , page] of REFRESH_BLOCKS) {
+      expect(blockOf(id).dataset.target, id).toBe('page')
+      expect(blockOf(id).dataset.to, id).toBe(page)
+    }
+    fireEvent.click(blockOf('schedule'))
+    await act(() => Promise.resolve())
+    expect(opened).toEqual([`${GUIDE_REPO_URL}/blob/e61cb1fe/docs/features/schedules.md`])
     expect(useGuide.getState().topic).toBe(ID)
   })
 

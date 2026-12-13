@@ -1,21 +1,26 @@
 // The diagram of the Map of worfy (worfy-guide ticket 05), apart from its component so the tests can
 // read it: where every block stands, where it leads, the Edges and the steps. Scene.tsx draws it.
 //
-// Three areas, as the style of the epic's spec names them, and the position says which one a block is
+// Four areas, as the style of the epic's spec names them, and the position says which one a block is
 // in: above the caption "THIS MACHINE" only the Linked machine ("OTHER MACHINE"); below it everything
 // of this Machine — the column of the Machine, the Project, the Profile, the Harness and the Gate, the
-// Canvas frame, and on the right, under "NOT NODES", Autopilot and Limits.
+// Canvas frame, on the right, under "NOT NODES", Autopilot and Limits with what else works beside
+// Autopilot (Run history, Schedule, Assistant), and under "AROUND THE CANVAS" the band of the other
+// features that are not Nodes (worfy-guide-refresh 25). The blocks of the twelve Topics of
+// worfy-guide-refresh 11–22 have no Edges: none of their pages names a link to another block that this
+// layout could draw without crossing a block, and their notes and the steps say how they fit.
 import type { SceneSpec } from '../../scene/model'
 
 const page = (name: string): string => `docs/features/${name}.md`
 
 export const MAP_SPEC: SceneSpec = {
   width: 976,
-  height: 690,
+  height: 900,
   regions: [
     { label: 'otherMachine', x: 16, y: 18 },
     { label: 'thisMachine', x: 16, y: 112 },
     { label: 'notNodes', x: 800, y: 160 },
+    { label: 'aroundCanvas', x: 16, y: 708 },
   ],
   frames: [
     { block: 'canvas', kind: 'canvas', x: 320, y: 140, width: 432, height: 534 },
@@ -39,10 +44,25 @@ export const MAP_SPEC: SceneSpec = {
     { id: 'subagent', x: 576, y: 384, group: 'agents', topic: 'sessions', page: page('sessions') },
     { id: 'card', x: 336, y: 496, group: 'tools', topic: 'cards', page: page('cards') },
     { id: 'browser', x: 512, y: 496, group: 'tools', topic: 'browser', page: page('browser') },
-    { id: 'terminal', x: 456, y: 600, group: 'tools', topic: 'terminal', page: page('terminal') },
-    // This Machine, not Nodes: Autopilot and the Limits it waits for.
+    // A Product Session is a Session Node on the Canvas (product-session.md:22-23).
+    { id: 'productSession', x: 336, y: 600, group: 'agents', topic: 'product-session', page: page('product-session') },
+    { id: 'terminal', x: 576, y: 600, group: 'tools', topic: 'terminal', page: page('terminal') },
+    // This Machine, not Nodes: Autopilot and the Limits it waits for, then what else works beside it.
     { id: 'autopilot', x: 800, y: 171, group: 'workflow', topic: 'autopilot', page: page('autopilot') },
     { id: 'limits', x: 800, y: 300, group: 'machine', topic: 'sessions', page: page('transcripts-and-usage') },
+    { id: 'runHistory', x: 800, y: 410, group: 'workflow', topic: 'run-history', page: page('flight-recorder') },
+    { id: 'schedule', x: 800, y: 520, group: 'agents', topic: 'schedules', page: page('schedules') },
+    { id: 'assistant', x: 800, y: 630, group: 'agents', topic: 'assistant', page: page('assistant') },
+    // Around the Canvas: the app itself in the column of the Machine; what a Session runs on and is given;
+    // what stands around a finished change.
+    { id: 'gettingStarted', x: 16, y: 720, group: 'machine', topic: 'getting-started', page: page('onboarding') },
+    { id: 'vendor', x: 216, y: 720, group: 'agents', topic: 'vendors', page: page('vendors') },
+    { id: 'integration', x: 416, y: 720, group: 'tools', topic: 'integrations', page: page('integrations') },
+    { id: 'masking', x: 616, y: 720, group: 'agents', topic: 'masking', page: page('masking') },
+    { id: 'update', x: 16, y: 830, group: 'machine', topic: 'updates', page: page('updates') },
+    { id: 'pullRequests', x: 216, y: 830, group: 'workflow', topic: 'pull-requests', page: page('pr-inbox') },
+    { id: 'codeStory', x: 416, y: 830, group: 'workflow', topic: 'code-stories', page: page('code-stories') },
+    { id: 'evidence', x: 616, y: 830, group: 'workflow', topic: 'evidence-and-acceptance', page: page('evidence') },
   ],
   edges: [
     // No label: the Linked machine's note says it.
@@ -71,5 +91,9 @@ export const MAP_SPEC: SceneSpec = {
     { caption: 'step1', blocks: ['epic', 'ticket', 'wave', 'autopilot', 'limits'] },
     { caption: 'step2', blocks: ['harness', 'profile', 'project', 'gate', 'session', 'subagent', 'ticket'] },
     { caption: 'step3', blocks: ['session', 'card', 'browser', 'terminal'] },
+    { caption: 'step4', blocks: ['session', 'productSession', 'vendor', 'integration', 'masking'] },
+    { caption: 'step5', blocks: ['autopilot', 'runHistory', 'schedule', 'assistant'] },
+    { caption: 'step6', blocks: ['ticket', 'pullRequests', 'codeStory', 'evidence'] },
+    { caption: 'step7', blocks: ['machine', 'gettingStarted', 'update'] },
   ],
 }

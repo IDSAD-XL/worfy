@@ -1,7 +1,8 @@
 # 25 — Map of worfy: блоки двенадцати новых Topic-ов до самих Topic-ов
 
 Type: task
-Status: open
+Status: claimed 2026-12-13T13:53Z
+Branch: worfy-guide-refresh/25
 Blocked by: —
 Source: [spec.md](../spec.md), раздел «Отступления от плана» (блоки Map вынесены из Ticket-а 23); находки `map-SC`, `map-none` в [map.md](../map.md)
 
