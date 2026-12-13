@@ -430,6 +430,24 @@ describe('a Codex Session: start and turns', () => {
     await session.until(isResult, 'the result')
   })
 
+  it('a message whose turn/steer Codex refuses because that turn has just ended starts the next turn, without a notice', async () => {
+    const at = fake('steer-after-turn-end')
+    const session = await live(at)
+    await session.handle.send(message('Fix the build'))
+    await session.until(deltaOf('The build is fixed'), 'the first delta')
+    // The fake ends turn_1 once this turn/steer reached it ("after"), and refuses the turn/steer only then,
+    // waiting for the next turn/start: the turn ended while the message was on its way.
+    await session.handle.send(message('Mind the tests'))
+    expect(at.requests('turn/steer').map((request) => request.params)).toEqual([{ threadId: 'thr_fake_1', input: [text('Mind the tests')], expectedTurnId: 'turn_1' }])
+    expect(at.requests('turn/start').map((request) => request.params)).toEqual([
+      { threadId: 'thr_fake_1', input: [text('Fix the build')] },
+      { threadId: 'thr_fake_1', input: [text('Mind the tests')] },
+    ])
+    await eventually(() => session.events.filter(isResult).length === 2, 'the result of the second turn')
+    expect(session.events.some(deltaOf('The tests pass too.'))).toBe(true)
+    expect(session.events.some((event) => event.type === 'notice' && event.text.startsWith('Codex did not take the message into the running turn'))).toBe(false)
+  })
+
   it('a turn Codex refuses to start ends at once with a result that says why, and its changes go with the next turn', async () => {
     const at = fake('turn')
     const session = await live(at)
