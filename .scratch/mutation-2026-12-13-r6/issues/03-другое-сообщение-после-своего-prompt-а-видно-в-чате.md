@@ -1,7 +1,7 @@
 # 03 — Другое сообщение после своего prompt-а видно в чате
 
 Type: task
-Status: open
+Status: claimed 2026-12-13T06:33Z
 Blocked by: —
 Source: [spec.md](../spec.md), раздел «Выжившие — MED», находка M2
 
@@ -34,7 +34,9 @@ Linked machine, из очереди). А настоящее эхо потом в
       (`src/renderer/session/store.ts:549`) он красный, без mutant-а — зелёный. Исполнитель ставит mutant в своём
       worktree, запускает test (`node scripts/vitest-electron.mjs test/unit/session-store.test.tsx`), снимает mutant
       (`git checkout -- src/renderer/session/store.ts`) и записывает оба exit code как evidence.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/session-store.test.tsx` exit 1 with the mutant (`&& event.text === log.echo` removed, src/renderer/session/store.ts:549), exit 0 without it · mac - · 1635775778a2bce523905e1c4bb8cc570bf62af4
 - [ ] Ни один существующий test не изменён; остальные test-ы файла зелёные.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/session-store.test.tsx` exit 0, 36 of 36 passed; git diff origin/main shows only an added it · mac - · 1635775778a2bce523905e1c4bb8cc570bf62af4
 - [ ] `pnpm lint`, `pnpm typecheck` — exit 0; `ci-ok` зелёный на head PR.
 
 ## Тесты
@@ -45,3 +47,15 @@ Linked machine, из очереди). А настоящее эхо потом в
 
 - `src/renderer/session/store.ts` — событие `prompt` (`:541`), `echo` (`:546`), выброс эха (`:549`).
 - `test/unit/session-store.test.tsx` — `open()` (`:49`), блок `an event that is not a delta` (`:219`).
+
+## Итог
+
+- Код верен: новый test зелёный на текущем `src/renderer/session/store.ts`, правки кода нет.
+- Новый test в `test/unit/session-store.test.tsx:256`, последним в блоке `an event that is not a delta`: после
+  `prompt('go')` приходят user notice `b`, затем эхо `go`; в чате `['notice: go', 'notice: b']`.
+- Mutant M2 (убрано `&& event.text === log.echo`, `store.ts:549`): новый test красный (exit 1), остальные 35 —
+  зелёные; без mutant-а все 36 зелёные (exit 0).
+- Второй mutant (`echo: event.type === 'result' ? null : log.echo` заменено на `echo: null`, `store.ts:556`, то есть
+  любое событие сбрасывает ожидание эха): тоже красный только новый test (exit 1). До этого тикета он выживал в этом
+  файле.
+- `pnpm typecheck` exit 0, `pnpm lint` exit 0. Gate по брифу не запускался.

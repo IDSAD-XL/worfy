@@ -252,6 +252,12 @@ describe('an event that is not a delta', () => {
     expect(frames.size).toBe(0)
     expect(vi.getTimerCount()).toBe(0)
   })
+
+  it('a user notice with other text that comes before the echo of the prompt is shown, and the echo is not', async () => {
+    const { accept, shown } = await open()
+    accept(A, { type: 'notice', kind: 'user', text: 'b', at: 1 }, { type: 'notice', kind: 'user', text: 'go', at: 1 })
+    expect(shown(A)).toEqual(['notice: go', 'notice: b'])
+  })
 })
 
 describe('a Session that goes away with deltas held', () => {
