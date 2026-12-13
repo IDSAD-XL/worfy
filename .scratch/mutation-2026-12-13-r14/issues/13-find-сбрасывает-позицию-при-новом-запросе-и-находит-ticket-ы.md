@@ -63,3 +63,15 @@ Session, Epic-ам и Ticket-ам. Документы для поиска соб
 - `src/renderer/find/CanvasFind.tsx` — `useWorkflow` (`:291`), `findDocs` (`:302`, Ticket-ы `:305`), `onChange` (`:396`–`:399`), `find-count` (`:407`).
 - `src/renderer/workflow/useWorkflow.ts` — `useWorkflow` (`:134`).
 - `test/unit/canvas-find-transcripts.test.tsx` — подмены (`:11`–`:24`), блок `:28`, test `:45`, `found` (`:58`).
+
+## Итог
+
+- Подмена `useWorkflow` в `test/unit/canvas-find-transcripts.test.tsx:13-18`: значение из `vi.hoisted`, по умолчанию
+  без модели (как до ответа main); `afterEach` возвращает его. Test про transcript-ы не изменён и даёт тот же ответ.
+- Новый test `:93`: `pear` с Enter → «1 of 1», `node-a`; затем `plum` без Enter → «1 match», `data-current-node` пуст.
+- Новый test `:104`: модель с Ticket-ом `e/07 Pear ticket`, запрос `pear ticket` с Enter → «1 of 1»,
+  `data-current-field` — `ticket`.
+- Mutant-ы: S27-M1 (`setCurrent(-1)` удалён из `onChange`) — exit 1, красный только test `:93`; S27-M2 (`tickets: []`) —
+  exit 1, красный только test `:104`; третий, `field: 'node'` у Ticket-а в `findDocs` (`search-index.ts`) — exit 1,
+  test `:104`. Без mutant-ов файл и `test/unit/palette-new-browser.test.tsx` — exit 0, 6 test-ов.
+- Код верен, правки кода нет. Story — `../stories/13-find-сбрасывает-позицию-при-новом-запросе-и-находит-ticket-ы.md`.
