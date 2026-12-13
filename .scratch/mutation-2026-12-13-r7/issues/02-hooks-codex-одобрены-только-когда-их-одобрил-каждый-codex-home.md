@@ -1,7 +1,7 @@
 # 02 — Hooks Codex одобрены, только когда их одобрил каждый CODEX_HOME
 
 Type: task
-Status: open
+Status: claimed 2026-12-13T06:52Z
 Blocked by: —
 Source: [spec.md](../spec.md), раздел «Выжившие — HIGH», находка H3
 
