@@ -1,7 +1,8 @@
 # 241 — Короткая часть правил orchestrator-а в папке без profile-а: plugin добавляет ~7 тысяч token-ов к каждому вызову модели
 
 Type: task
-Status: claimed 2026-12-13T01:20Z
+Status: done 2026-12-13T02:34Z
+PR: #2922
 Blocked by: None — can start immediately
 Source: Ticket 239 (разложение цены на решённый run пилота, `evals-history/pilot-2026-12/cost-breakdown.md`),
 причина 2 из «Итог» Ticket-а 239.
@@ -47,9 +48,12 @@ Source: Ticket 239 (разложение цены на решённый run пи
   полную; test-ы зелёные, до правки красные.
   - evidence: test-run pass · `bash harness/hooks/tests/rules-hooks.test.sh` exit 0 (432 passed; red before the fix) · mac - · 7b6452891d7e9bcb1929e5c007d53c1c393fbc6e
   - evidence: test-run pass · `bash harness/hooks/tests/rules-hooks.test.sh` exit 0 (441 passed; status block labels red before the fix) · mac - · 8e9a1b958d61aa891f511ee6e2b0bb1761dab892
+  - evidence: review pass · PR #2922 · - - · cb11ee133b37f56e596aca1a3de04196928d4a1e
 - [ ] Размер короткой части и оценка экономии на наборе пилота — в «Итог».
   - evidence: commit pass · worfy-polish/241: short orchestrator rules where no profile covers the folder · - - · 7b6452891d7e9bcb1929e5c007d53c1c393fbc6e
+  - evidence: review pass · PR #2922 · - - · cb11ee133b37f56e596aca1a3de04196928d4a1e
 - [ ] `pnpm lint` — exit 0; `ci-ok` зелёный на head PR.
+  - evidence: ci-check pass · https://github.com/IDSAD-XL/worfy/actions/runs/49054010456/job/150898093626 · ci - · cb11ee133b37f56e596aca1a3de04196928d4a1e
 
 ## Итог
 
