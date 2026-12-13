@@ -1,15 +1,17 @@
 {
   "sources": [
-    { "page": "docs/features/harness.md", "sha": "1745e4bb" },
-    { "page": "docs/features/skills-agents-and-hooks.md", "sha": "1745e4bb" }
+    { "page": "docs/features/harness.md", "sha": "0ca05c7a" },
+    { "page": "docs/features/skills-agents-and-hooks.md", "sha": "0ca05c7a" }
   ],
   "files": [
     "src/main/harness/install.ts",
+    "src/main/harness/codex-install.ts",
     "src/main/ipc/harness.ts",
     "src/main/harness/locate.ts",
     "src/main/vendors/claude/options.ts",
     "src/main/workflow/profile.ts",
     "src/renderer/harness/HarnessStatus.tsx",
-    "harness/hooks/hooks.json"
+    "harness/hooks/hooks.json",
+    "harness/hooks/guard.mjs"
   ]
 }

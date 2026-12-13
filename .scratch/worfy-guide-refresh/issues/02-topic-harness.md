@@ -1,7 +1,7 @@
 # 02 — Topic Harness: Codex, установка без приложения, четыре агента, guard
 
 Type: task
-Status: open
+Status: claimed 2026-12-13T13:53Z
 Blocked by: —
 Source: [spec.md](../spec.md), раздел «Аудит», секция `harness`; находки `harness-*` и строка правил из `page-claude-memory` в [map.md](../map.md)
 

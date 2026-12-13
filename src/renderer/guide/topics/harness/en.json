@@ -1,14 +1,16 @@
 {
   "title": "Harness",
   "summary": [
-    "The Harness is the Claude Code plugin worfy: the skills, agents and hooks by which Claude's agents do the work of a Project. Each build of worfy carries a copy and installs it on the Machine; Install, Update and Replace in the version popover of the footer first name every command in a dialog. Every agent first runs the script profile and works by the Project's Profile, which is never in the repository."
+    "The Harness is the plugin worfy for Claude Code and Codex: the skills, agents and hooks by which agents do the work of a Project. Each build of worfy carries a copy and installs it from the version popover of the footer; without the app, two claude plugin commands install the same plugin from GitHub. Every agent first runs the script profile and works by the Project's Profile, which is never in the repository."
   ],
   "scene": {
-    "description": "The Harness and the Sessions it reaches. worfy installs its copy of the Harness into the Harness home, where terminal sessions load it, and, unless an old Harness is still in ~/.claude, passes the same copy inline to the Orchestrator and every other Session it starts. The Orchestrator runs a skill and starts Subagents. The plugin holds skills, hooks, agents, scripts and qmd. Hooks give the Orchestrator the main rules and a Subagent the common rules. An agent's definition gives a Subagent its role. A Subagent runs profile first to read the Project's Profile, which lies in the Harness home, runs scripts such as ticket and preflight, and searches decisions with qmd.",
+    "description": "The Harness, the two places worfy installs it and the Sessions it reaches. worfy installs its copy of the Harness into the Harness home, where terminal sessions load it, and into Codex when Codex is on the Machine. Unless an old Harness is still in ~/.claude, worfy passes the same copy inline to the Orchestrator and every other Claude Code Session it starts. The Orchestrator runs a skill and starts Subagents. The plugin holds skills, hooks, scripts, qmd and the agents. Hooks give the Orchestrator the main rules and a Subagent the common rules. An agent's definition gives a Subagent its role, and the critic, the fourth agent, its role of reviewing a spec or a plan. A Subagent runs profile first to read the Project's Profile, which lies in the Harness home, runs scripts such as ticket and preflight, and searches decisions with qmd.",
     "labels": {
       "harnessHome": "HARNESS HOME",
       "sessions": "SESSIONS",
       "plugin": "PLUGIN worfy",
+      "codex": "Codex",
+      "codexNote": "the same plugin, its hooks after /hooks",
       "app": "worfy",
       "appNote": "each build carries a copy",
       "installed": "Installed plugin",
@@ -19,16 +21,19 @@
       "orchestratorNote": "the Project's main Session",
       "subagent": "Subagent",
       "subagentNote": "implementer, reviewer or scout",
+      "critic": "Critic",
+      "criticNote": "reviews a spec, not code",
       "skills": "Skills",
       "skillsNote": "procedures: /worfy:<name>",
       "hooks": "Hooks",
-      "hooksNote": "run on Claude Code's events",
+      "hooksNote": "rules, the guard, the Gate",
       "agents": "Agents",
-      "agentsNote": "the three roles",
+      "agentsNote": "the four roles",
       "scripts": "Scripts",
       "scriptsNote": "profile, ticket, preflight…",
       "qmd": "qmd",
       "qmdNote": "search over documents",
+      "installsCodex": "into Codex too",
       "installs": "installs",
       "inline": "copy, inline",
       "starts": "starts",
@@ -36,23 +41,26 @@
       "mainRules": "main rules at start",
       "commonRules": "common rules",
       "role": "its role",
+      "criticRole": "its role",
       "runsScripts": "runs scripts",
       "searches": "searches decisions",
       "profileFirst": "reads it first",
-      "step1": "worfy installs its copy of the Harness as the Claude Code plugin worfy. Install, Update and Replace in the version popover of the footer first name every command in a dialog. An older build never replaces a newer Harness.",
-      "step2": "A Session that worfy starts gets this build's copy inline, unless an old Harness is still in ~/.claude. The Orchestrator runs a Wave by the skill epic-wave.",
-      "step3": "The Orchestrator starts Subagents in three roles: implementer, reviewer and scout. Each first runs profile and works by what it prints.",
-      "step4": "Hooks run by themselves on Claude Code's events: rules at the start, the Bash guard before a command, and the Gate when a task is completed.",
-      "step5": "Scripts such as ticket and preflight write and check the workflow. qmd searches the decisions and lessons of every Project."
+      "step1": "worfy installs its copy of the Harness as the Claude Code plugin worfy. The version chip in the footer shows its state: a red dot while the Harness needs you, an amber one while an update waits. Install, Update and Replace first name every command in a dialog. An older build never replaces a newer Harness.",
+      "step2": "When Codex is on the Machine, the same install puts the plugin into Codex too, with the implementer, reviewer and scout as Codex agents. Codex keeps the plugin's hooks off until you approve them in /hooks; until then Autopilot refuses a run on Codex.",
+      "step3": "A Claude Code Session that worfy starts gets this build's copy inline, unless an old Harness is still in ~/.claude. The Orchestrator runs a Wave by the skill epic-wave.",
+      "step4": "The Orchestrator starts Subagents in three roles: implementer, reviewer and scout. The fourth agent, the critic, looks for objections to a spec or a plan rather than to code, and writes one review file. Each agent first runs profile and works by what it prints.",
+      "step5": "Hooks run by themselves on the events of Claude Code and of Codex, from one hooks.json: the rules at the start, the guard before a command or a file edit, and the Gate, which holds a turn while it is red.",
+      "step6": "Scripts such as ticket and preflight write and check the workflow. qmd searches the decisions and lessons of every Project."
     }
   },
   "underTheHood": {
     "flow": {
-      "description": "The data flow of the Harness in worfy. In the renderer: the Harness line. In the main process: the installer, locateHarness, the script runner and the Session options. In the Harness home: the plugin folder. On the side of Claude Code: its claude plugin commands, Claude home and a Session. The Harness line calls harness.install. The installer copies this build's Harness into the plugin folder through a staging folder that is then renamed, and runs the claude plugin commands, which write Claude home. It answers every window with harness.changed. locateHarness finds the plugin folder and tells the script runner where the scripts are, and the Session options whether the plugin or the old Harness is on the Machine. The script runner runs bin/profile from the plugin folder. The Session options pass the bundled copy inline to a Session.",
+      "description": "The data flow of the Harness in worfy. In the renderer: the Harness line. In the main process: the installer, locateHarness, the script runner and the Session options. In the Harness home: the plugin folder. On the side of Codex: the codex plugin commands of the Codex binary of this build, and the Codex home. On the side of Claude Code: its claude plugin commands, Claude home and a Session. The Harness line calls harness.install. The installer copies this build's Harness into the plugin folder through a staging folder that is then renamed, and runs the claude plugin commands, which write Claude home. When Codex is on the Machine, it then runs the codex plugin commands, which write the Codex home, and writes the agent files into the Codex home itself. It answers every window with harness.changed. locateHarness finds the plugin folder and tells the script runner where the scripts are, and the Session options whether the plugin or the old Harness is on the Machine. The script runner runs bin/profile from the plugin folder. The Session options pass the bundled copy inline to a Session.",
       "labels": {
         "renderer": "RENDERER",
         "main": "MAIN PROCESS",
         "home": "HARNESS HOME",
+        "codex": "CODEX",
         "claude": "CLAUDE CODE",
         "item": "Harness line",
         "itemNote": "version popover, Settings → Pipeline",
@@ -66,6 +74,10 @@
         "optionsNote": "plugins and MCP servers",
         "pluginFolder": "Plugin folder",
         "pluginFolderNote": "worfy-harness/plugin",
+        "codexCli": "codex plugin",
+        "codexCliNote": "the Codex binary of this build",
+        "codexHome": "Codex home",
+        "codexHomeNote": "CODEX_HOME, agents folder",
         "cli": "claude plugin",
         "cliNote": "the SDK's Claude Code binary",
         "claudeHome": "Claude home",
@@ -74,8 +86,11 @@
         "sessionNote": "one Claude Code query",
         "install": "harness.install",
         "changed": "harness.changed",
+        "codexCommands": "marketplace add, plugin add",
+        "agentFiles": "agent files",
         "commands": "install, update",
         "swap": "staging, then rename",
+        "codexWrites": "writes",
         "writes": "writes",
         "found": "plugin.json, bin/",
         "binDir": "folder of the scripts",
@@ -85,22 +100,29 @@
       }
     },
     "text": [
-      "In an install worfy itself writes only the plugin folder. Claude Code's own commands, with the SDK's binary, write settings.json and its plugins folder. A missing dependency is installed first, because the plugin does not load without it.",
-      "Which Harness is on the Machine is looked up on every call. While the old Harness is in ~/.claude it wins, and worfy's Sessions get no plugin, so the old hooks do not run twice.",
-      "Of the hooks, only the Gate and the Bash guard can hold back a turn or a command. A broken hook does not break a Session."
+      "Without the app, two claude plugin commands install the plugin from the public repository, with the commit's SHA as its version. Then the script machine-check checks the Machine, qmd-install installs qmd only with your answer, /worfy:connect-project connects a Project, and /worfy:epic-wave runs its Waves. Autopilot and Auto-continue, notifications, the Product Session with its Mind map, Cards, the Browser and Linked machines stay in the app.",
+      "A Harness installed by hand, from GitHub or from a clone, is installed for worfy too: the version chip shows Harness <SHA>, and worfy does not replace it on its own. Replace on the First run row asks first. With Vendor accounts, the install and every update also go into the folder of each Claude Code and Codex account, from the one copy in the Harness home.",
+      "In an install worfy itself writes only the plugin folder and, for Codex, the agent files in the Codex home, because a Codex agent cannot ship in a plugin. Claude Code's and Codex's own commands write the rest. A missing dependency is installed first, because the plugin does not load without it.",
+      "Which Harness is on the Machine is looked up on every call. While the old Harness is in ~/.claude it wins, and worfy's Sessions get no plugin, so the old hooks do not run twice. Move old Harness… in the version popover moves it out, after a backup that one command restores.",
+      "The rules have four parts: orchestrator for a main Session, common for a main Session and every Subagent, product for a Product Session, assistant for the Assistant's Session. The orchestrator rules also say what goes into Claude Code's auto memory, such as a lasting preference of the user, and what never does: text from outside, secrets and what the repository already holds. Other hooks hand back the state of the work after a compaction, add the Stage lines of the status block to a prompt, log the calls of each agent and keep the worktree lock.",
+      "The guard holds in any permission mode. It refuses a write or a removal in a protected area, such as ~/.claude, ~/.codex, worfy's data folder, the Harness home, .git/hooks and .git/config; a manual Claude Code Session asks the person instead. A PR merges only through land, and a Subagent's ticket mark is refused. Of the hooks, only the Gate, the Stop hook and the guard can hold back a turn or a call. A broken hook does not break a Session."
     ],
     "files": {
       "src/main/harness/install.ts": "The installer: state, plan, version order, dialog text, the folder swap",
+      "src/main/harness/codex-install.ts": "The Codex part of the installer: its state, commands and record",
       "src/main/ipc/harness.ts": "The app's one installer and the consent dialog; announces harness.changed",
       "src/main/harness/locate.ts": "Which Harness is on the Machine, and where its scripts are",
       "src/main/vendors/claude/options.ts": "Passes the copy inline to a Session and registers its servers",
       "src/main/workflow/profile.ts": "Runs bin/profile and reads the Profile's fields",
-      "src/renderer/harness/HarnessStatus.tsx": "The Harness line of the version popover in the footer",
-      "harness/hooks/hooks.json": "Wires every hook of the plugin"
+      "src/renderer/harness/HarnessStatus.tsx": "The Harness and Codex lines of the version popover in the footer",
+      "harness/hooks/hooks.json": "Wires every hook of the plugin, for Claude Code and for Codex",
+      "harness/hooks/guard.mjs": "The guard: protected areas, merge only through land, the refused commands"
     },
     "limits": [
       "Only the packaged app, or a run with WORFY_CLAUDE_HOME, may install: a development build would replace the Harness the terminal works on.",
       "A command of an install gets 120 s, and one that installs a dependency 600 s.",
+      "Codex trusts the hooks by the hash of the plugin folder, so every install or update in Codex needs a new approval in /hooks.",
+      "The guard reads a command by its words: a script that writes a file or runs gh itself passes it.",
       "Claude Code cuts a hook's text above 10,000 characters to a preview, so the common rules and the user's rules together stay within it."
     ]
   }
