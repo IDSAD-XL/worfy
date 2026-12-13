@@ -1,7 +1,8 @@
 # 10 — Story ветки читает код из worktree именно этой ветки
 
 Type: task
-Status: open
+Status: claimed 2026-12-13T05:16Z
+Branch: mutation-2026-12-13-r4/10
 Blocked by: —
 Source: [spec.md](../spec.md), раздел «Выжившие — MED», находка M5
 

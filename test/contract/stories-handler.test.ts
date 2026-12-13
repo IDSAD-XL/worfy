@@ -338,6 +338,36 @@ describe('stories.stop and a story made by the button (stories.make)', () => {
     expect(await handle('stories.running', { projectId: 'p1', target: { kind: 'pr', repo: null, number: 212 } })).toBeNull()
   })
 
+  // mutation-2026-12-13-r4 10: worktreeOf takes the block of `git worktree list --porcelain` one of whose lines is the
+  // branch, never a block that only contains its name: the worktree of `feat-2`, listed first, is not that of `feat`.
+  it("a build of a PR reads the worktree of the PR's own branch, not that of a branch whose name starts with it", async () => {
+    git(mocks.root, 'remote', 'add', 'origin', 'https://github.com/shop/demo-cart.git')
+    const longer = join(mocks.root, '.claude', 'worktrees', 'a-feat-2')
+    const own = join(mocks.root, '.claude', 'worktrees', 'b-feat')
+    git(mocks.root, 'worktree', 'add', '-q', '-b', 'feat-2', longer)
+    git(mocks.root, 'worktree', 'add', '-q', '-b', 'feat', own)
+    // The worktree of feat-2 comes before that of feat in the list, so a match by substring would take it.
+    const listed = execFileSync('git', ['worktree', 'list', '--porcelain'], { cwd: mocks.root, encoding: 'utf8' })
+    expect(listed.indexOf('branch refs/heads/feat-2')).toBeGreaterThan(-1)
+    expect(listed.indexOf('branch refs/heads/feat-2')).toBeLessThan(listed.indexOf('branch refs/heads/feat\n'))
+    const making = handle('stories.make', { storyId: 'by-button', projectId: 'p1', target: { kind: 'pr', repo: null, number: 212 } }) as Promise<unknown>
+    let settled = false
+    void making.finally(() => (settled = true))
+    while (!settled) {
+      for (const call of mocks.waiting.splice(0)) {
+        call.answer(
+          call.args[1] === 'diff'
+            ? 'diff --git a/a.txt b/a.txt\n'
+            : JSON.stringify({ title: 'Cart total in cents', body: '', author: { login: 'dev-me' }, headRefOid: 'a'.repeat(40), headRefName: 'feat', comments: [] }),
+        )
+      }
+      await new Promise((resolve) => setTimeout(resolve, 10))
+    }
+    await making
+    expect(mocks.requests).toHaveLength(1)
+    expect(mocks.requests[0]!.opts.readFolders).toEqual([own])
+  })
+
   it('the lines and the end of a build by the button reach every client, not only the window that pressed', () => {
     mocks.clients = [
       { id: 1, got: [] },
