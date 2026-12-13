@@ -1,7 +1,7 @@
 # 12 — Library: повторное нажатие фильтра не роняет экран, пятая картинка ставится на следующем кадре
 
 Type: task
-Status: open
+Status: claimed 2026-12-13T12:32Z
 Blocked by: —
 Source: [spec.md](../spec.md), раздел «Выжившие — MED», находки S23-M10 и S23-M11
 

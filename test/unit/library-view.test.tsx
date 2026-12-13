@@ -448,6 +448,19 @@ describe('Library: days, filter, search, origin', () => {
     expect(screen.getByText('Nothing matches.')).not.toBeNull()
   })
 
+  // mutation-2026-12-13-r12 ticket 12 (S23-M10): a pressed toggle answers null when pressed again.
+  it('pressing the filter that is already pressed keeps it pressed and keeps every tile and row', () => {
+    mountLibrary([story('a', HOUR, 2692), card('c1', 2 * HOUR), screenshot('s1', 3 * HOUR, 6)])
+    const dialog = library()!
+    expect(pressed(dialog)).toEqual(['All'])
+    const tiles = libraryTiles().map((tile) => tile.getAttribute('data-result'))
+    expect(tiles).toHaveLength(2)
+    fireEvent.click(within(dialog).getByRole('button', { name: 'All' }))
+    expect(pressed(library()!)).toEqual(['All'])
+    expect(libraryTiles().map((tile) => tile.getAttribute('data-result'))).toEqual(tiles)
+    expect(storyRows()).toHaveLength(1)
+  })
+
   // worfy-epic-overview ticket 07: «View all in Library» of an Epic overview opens Library on that Epic.
   it('the Epic field keeps the Results of one Epic, with the kind and the search; «All Epics» shows every one again', () => {
     mountLibrary([story('a', HOUR, 2692), card('c1', 2 * HOUR), screenshot('s1', 3 * HOUR, 6)])
@@ -712,6 +725,19 @@ describe('Library: the tiles near the view take turns to mount', () => {
     runTurns()
     expect(withImage()).toEqual(shots.map((each) => each.id))
     expect(turns.frames.size + turns.idles.size, 'callbacks left once every tile mounted').toBe(0)
+  })
+
+  // mutation-2026-12-13-r12 ticket 12 (S23-M11): one picture more than a frame takes still gets the next frame.
+  it(`with ${MOUNT_PER_FRAME + 1} pictures near the view, the first frame mounts ${MOUNT_PER_FRAME} and the next frame the last one`, () => {
+    const shots = Array.from({ length: MOUNT_PER_FRAME + 1 }, (_, index) => screenshot(`s${index}`, (index + 1) * MINUTE, index + 1))
+    mountLibrary(shots)
+    layOut(shots.length)
+    openNearAll()
+    runFrame()
+    expect(document.querySelectorAll('img')).toHaveLength(MOUNT_PER_FRAME)
+    runFrame()
+    expect(document.querySelectorAll('img')).toHaveLength(MOUNT_PER_FRAME + 1)
+    expect(withImage()).toEqual(shots.map((each) => each.id))
   })
 
   it('a clip mounts no <video> until idle time, after the pictures, one at a time; it keeps preload="metadata" for its first frame', () => {
