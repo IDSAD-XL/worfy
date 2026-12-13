@@ -53,8 +53,10 @@ Test: `appUpdate()`, опции `WaveBoundary` → `seen.runs.set('alpha', …)`
       запускает test (`node scripts/vitest-electron.mjs test/contract/update-wiring.test.ts`), снимает mutant
       (`git checkout -- src/main/ipc/update.ts`) и записывает оба exit code как evidence.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/update-wiring.test.ts` exit 1 with the mutant (|| sharedAutopilot().running(project.id) removed at src/main/ipc/update.ts:392), exit 0 without it · mac - · 7af979d83c16e8ef97c45e1ce85e015ac742ac42
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/update-wiring.test.ts` exit 1 with the mutant (|| sharedAutopilot().running(project.id) removed at src/main/ipc/update.ts:392, red :184), exit 0 without it (review round 1) · mac - · 659af890f4c05f858018dcbb19029d75e66a2172
 - [ ] Ни один существующий test не изменён; остальные test-ы файла зелёные.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/update-wiring.test.ts` exit 0, 6 of 6 (3 old tests unchanged, 3 new); the new block alone (-t "Wave boundary") exit 0 · mac - · 7af979d83c16e8ef97c45e1ce85e015ac742ac42
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/update-wiring.test.ts` exit 0, 6 of 6; with --sequence.shuffle --sequence.seed=1..6 exit 0 each; -t "Wave boundary" exit 0 (review round 1) · mac - · 659af890f4c05f858018dcbb19029d75e66a2172
 - [ ] `pnpm lint`, `pnpm typecheck` — exit 0; `ci-ok` зелёный на head PR.
 
 ## Тесты
@@ -95,3 +97,19 @@ Mutant-ы (ставились в worktree, снимались `git checkout -- s
 `projects()` получал настоящий Project store (пустой, из папки данных `test/setup-contract.ts`), а не mock; со второго
 вызова — mock. В прогоне всего файла модули уже загружает первый блок. `beforeAll` делает один вызов `projects()`
 до test-ов; причина в загрузке модулей vitest, не в коде worfy.
+
+Rework r1 (review REJECTED, две находки). Номера строк выше — первого раунда; теперь блок Wave boundary на `:162`,
+его test-ы на `:177`, `:184`, `:190`, `beforeAll` на `:167`.
+
+- [med] При перемешивании test-ов (`--sequence.shuffle`, seed 3) новый блок мог пойти первым. Тогда его `appUpdate()`
+  становился первым в файле, и старый test «takes Autopilot as at work until its module is loaded» (`:126`) падал.
+  Оба блока теперь внутри одного внешнего `describe('appUpdate()', { shuffle: false })` (`:122`). Старый блок
+  перенесён внутрь без изменений тела: изменились только отступы и обёртка. Без `{ shuffle: false }` у внешнего блока
+  seed 3 даёт exit 1, с ним seeds 1–6 дают exit 0 каждый.
+- [low] Пробный вызов `projects()` в `beforeAll` заменён ожиданием загрузки модулей idle watch-а, как в старом блоке:
+  `vi.waitFor(() => expect(restartsOptions().idle.recheck()).toBe(true))`. Комментарий называет гонку: idle watch
+  (`src/main/ipc/update.ts:342`) и `projects()` (`:382`) оба импортируют `../projects/store` динамически, и пока
+  первый импорт не закончился, vitest отдаёт второму настоящий модуль вместо mock-а. Без ожидания блок, запущенный один,
+  даёт exit 1 (красный `:177`), с ожиданием — exit 0.
+- Mutant H4 после правки: exit 1, красный `:184`; без mutant-а — exit 0, 6 из 6. В этом раунде mutant ставился и
+  снимался через Edit, без `git checkout`.
