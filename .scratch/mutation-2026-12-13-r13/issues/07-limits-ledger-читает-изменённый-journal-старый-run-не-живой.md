@@ -1,7 +1,7 @@
 # 07 — Limits ledger читает изменённый Journal заново; старый Run без `run-stopped` не живой
 
 Type: task
-Status: open
+Status: claimed 2026-12-13T12:39Z
 Blocked by: —
 Source: [spec.md](../spec.md), раздел «Выжившие — MED», находки S21-M4 и S21-M5
 

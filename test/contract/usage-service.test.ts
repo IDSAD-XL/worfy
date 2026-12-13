@@ -301,6 +301,26 @@ describe('the ledger of a Run, a Ticket and a Session', () => {
     expect(view.period).toEqual({ start: Date.parse('2026-03-03T09:00:00.000Z'), end: Date.parse('2026-03-03T10:00:00.000Z') + 1 })
   })
 
+  it('a Run read once is read again when its Journal grows: the second read has the actual and the end of run-stopped', async () => {
+    const s = service()
+    const begun = [
+      { at: '2026-03-03T09:00:00.000Z', kind: 'run-started' },
+      { at: '2026-03-03T09:00:00.000Z', kind: 'wave-started', wave: 1, tickets: ['05'], session: S1 },
+    ]
+    await journal(RUN, begun)
+    const first = ledgerViewSchema.parse(await s.read(PROJECT, { kind: 'run', run: RUN }))
+    expect(first.run!.actual).toBeNull()
+    // The same Run goes on: its Wave finishes and it stops with the share it took; the file is longer.
+    await journal(RUN, [
+      ...begun,
+      { at: '2026-03-03T10:00:00.000Z', kind: 'wave-finished', wave: 1, tickets: ['05'] },
+      { at: '2026-03-03T10:00:00.000Z', kind: 'run-stopped', reason: 'tickets-done', actual: ACTUAL },
+    ])
+    const second = ledgerViewSchema.parse(await s.read(PROJECT, { kind: 'run', run: RUN }))
+    expect(second.run!.actual).toEqual(ACTUAL)
+    expect(second.period.end).toBe(Date.parse('2026-03-03T10:00:00.000Z') + 1)
+  })
+
   it('a Run the Project has no Journal of fails', async () => {
     await expect(service().read(PROJECT, { kind: 'run', run: makeRunId(new Date('2026-03-01T00:00:00.000Z'), 'bbbbbb') })).rejects.toThrow('has no Run')
   })
@@ -634,6 +654,24 @@ describe('what a period reads', () => {
     await read({ kind: 'period', period: WEEK })
     const read1 = vi.mocked(readRunTranscripts).mock.calls.map(([input]) => input.startedAt)
     expect(read1).toEqual(['2026-03-03T09:00:00.000Z'])
+  })
+
+  it('reads no transcript of an older Run with no run-stopped while a newer Run of its Epic goes on', async () => {
+    // Run A broke off on March 5th without run-stopped; Run B of the same Epic began on March 6th and is the one going on.
+    const a = makeRunId(new Date('2026-03-05T12:00:00.000Z'), 'eeeeee')
+    const b = makeRunId(new Date('2026-03-06T09:00:00.000Z'), 'ffffff')
+    await journal(a, [
+      { at: '2026-03-05T12:00:00.000Z', kind: 'run-started' },
+      { at: '2026-03-05T12:00:00.000Z', kind: 'wave-started', wave: 1, tickets: ['02'], session: 'ffff000b-0000-4000-8000-00000000001b' },
+    ])
+    await journal(b, [
+      { at: '2026-03-06T09:00:00.000Z', kind: 'run-started' },
+      { at: '2026-03-06T09:00:00.000Z', kind: 'wave-started', wave: 1, tickets: ['03'], session: 'ffff000c-0000-4000-8000-00000000001c' },
+    ])
+    await read({ kind: 'period', period: { kind: 'day', start: midnight(6) } }, undefined, { running: () => true })
+    const started = vi.mocked(readRunTranscripts).mock.calls.map(([input]) => input.startedAt)
+    expect(started).toContain('2026-03-06T09:00:00.000Z')
+    expect(started).not.toContain('2026-03-05T12:00:00.000Z')
   })
 
   it('reads the other folders from the window start: the period\'s row has none of them from before it', async () => {
