@@ -1,7 +1,7 @@
 # 10 — Cancel во время сравнения сборки с GitHub останавливает Restart
 
 Type: task
-Status: open
+Status: claimed 2026-12-13T12:18Z
 Blocked by: —
 Source: [spec.md](../spec.md), раздел «Выжившие — MED», находка S18-M5
 
@@ -45,7 +45,9 @@ worfy запускает helper и выходит. Test «a cancel while the res
       красный, без mutant-а — зелёный. Исполнитель ставит mutant в своём worktree, запускает test
       (`node scripts/vitest-electron.mjs test/contract/update-restart.test.ts`), снимает mutant
       (`git checkout -- src/main/update/restart.ts`) и записывает оба exit code как evidence.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/update-restart.test.ts` exit 0 without the mutant; exit 1 with mutant S18-M5 (second generation check removed) and exit 1 with that check moved before the comparison · mac - · b10438ffd3943aa7f1d2f3e3d6dcc6c617008684
 - [ ] Ни один существующий test не изменён; остальные test-ы файла зелёные.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/update-restart.test.ts` exit 0 (53 passed, 1 skipped); the diff only adds one test · mac - · b10438ffd3943aa7f1d2f3e3d6dcc6c617008684
 - [ ] `pnpm lint`, `pnpm typecheck` — exit 0; `ci-ok` зелёный на head PR.
 
 ## Тесты
@@ -56,3 +58,15 @@ worfy запускает helper и выходит. Test «a cancel while the res
 
 - `src/main/update/restart.ts` — `installNow` (`:355`, проверки поколения на `:360` и `:363`), `aheadOfRunning` (`:374`, сравнение на `:380`).
 - `test/contract/update-restart.test.ts` — `aheadClient` (`:77`), `restarts` (`:91`), `readyBuild` (`:113`), `deferred` (`:126`), test Cancel (`:382`).
+
+## Итог
+
+- Новый test «a cancel while GitHub compares the build with the running commit stops it» в
+  `test/contract/update-restart.test.ts` (`:394`), блок «Restart now», сразу после test-а Cancel на чтении окружения.
+  Сравнение держит `deferred`; test ждёт, пока сравнение спрошено (`vi.waitFor`), жмёт Cancel, отпускает ответ
+  «ahead» и требует `{ outcome: 'cancelled' }`, пустой `spawned` и невызванный `quit`.
+- Код верен и сейчас: правки в `src/main/update/restart.ts` нет. Существующие test-ы не тронуты; файл — 53 passed,
+  1 skipped.
+- Mutant S18-M5 (вторая проверка поколения в `installNow` удалена, `restart.ts:363`) — exit 1, ответ `quitting`.
+  Mutant «проверка перенесена до сравнения с GitHub» — тоже exit 1. Без mutant-а — exit 0.
+- `pnpm typecheck` и `pnpm lint` — exit 0. `ci-ok` на head PR не дожидался: его ждёт Orchestrator.
