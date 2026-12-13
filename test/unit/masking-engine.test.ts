@@ -102,6 +102,112 @@ describe('Secrets in assignments and options', () => {
     expect(mask(`key:\n${block}\ndone`, secrets)).toBe('key:\n‹PRIVATE_KEY_1›\ndone')
   })
 
+  it('masks a password that only starts like a reference or has brackets inside its quotes', () => {
+    expect(mask('password="Ab(1)x9Z"', secrets)).toBe('password="‹PASSWORD_1›"')
+    expect(mask('PASSWORD=$ecr3t!x', secrets)).toBe('PASSWORD=‹PASSWORD_1›')
+    expect(mask('mysql://root:%40dm1n@host', secrets)).toBe('mysql://root:‹PASSWORD_1›@host')
+  })
+
+  it.each([
+    'PASSWORD=$DB_PASSWORD',
+    'PASSWORD=${X}',
+    'token = process.env.X',
+    'password: <password>',
+    "password='%s'",
+    'password="{{ secrets.DB }}"',
+    'PASSWORD=%DB_PASSWORD%',
+    'PASSWORD=$env:DB_PASSWORD',
+    'PASSWORD="$(cat /run/secrets/db)"',
+    'curl -u deploy:$(cat token.txt) https://ci.example.com',
+    'password: "%{db_password}"',
+    'mysql://root:${DB_PASSWORD}@localhost',
+  ])('leaves the reference %s as it is', (text) => {
+    expect(mask(text, secrets)).toBe(text)
+  })
+
+  it('masks a quoted value of --password with brackets in it', () => {
+    expect(mask('mytool --password "Ab(1)x9Z" --verbose', secrets)).toBe('mytool --password "‹PASSWORD_1›" --verbose')
+  })
+
+  // The review corpus of PR #2902: references, code and placeholders that Masking left as they are before the ticket.
+  it.each([
+    'const password = req.body.password',
+    'token: tokens[0]',
+    'apiKey: config["key"]',
+    'secret = process.env.SECRET ?? ""',
+    'password = os.environ["DB_PASSWORD"]',
+    'token=f"{prefix}{id}"',
+    'token="{prefix}{id}"',
+    'PASSWORD="$DB_PASSWORD"',
+    'export TOKEN=$(cat file)',
+    '      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-}',
+    'password: ${{ secrets.DB }}',
+    'token: "{{ .Values.token }}"',
+    'password: {{ .Values.password | quote }}',
+    'password = "${var.db_password}"',
+    'spring.datasource.password=${db.password}',
+    '  password: ${DB_PASSWORD:changeme}',
+    'password = "${System.getenv("DB_PASSWORD")}"',
+    'password = "${project.findProperty("pw")}"',
+    'url = "postgres://{user}:{password}@{host}/db"',
+    'url = f"postgresql://{user}:{password}@{host}:5432/app"',
+    'url = f"postgresql://{settings.DB_USER}:{settings.DB_PASSWORD}@{settings.DB_HOST}"',
+    'const url = `mongodb://${process.env.DB_USER}:${process.env.DB_PASS}@${host}/db`',
+    'const url = `postgres://${user}:${encodeURIComponent(password)}@${host}/db`',
+    'const url = `postgres://${user}:${password}@${host}/db`',
+    'DATABASE_URL=postgres://${DB_USER}:${DB_PASSWORD}@db/app',
+    'log.Printf("password=%s:%s", user, pw)',
+    'password: "%v:%v"',
+    'String password = String.format("%s", x);',
+    'password = "%(password)s"',
+    'logger.info("token={}", token)',
+    'TOKEN="${1}"',
+    'PASSWORD="$DB_USER:$DB_PASS"',
+    'PASSWORD=$DB_PASS$SUFFIX',
+    'SECRET_PATH=$HOME/.secrets/app',
+    'TOKEN="$(gh auth token)"',
+    'SECRET="$(kubectl get secret x -o jsonpath=\'{.data.password}\' | base64 -d)"',
+    'password: "[REDACTED]"',
+    'password: "(none)"',
+    'headers: { Authorization: `Bearer ${config.apiToken2}` }',
+    'Authorization: Bearer ${{secrets.GITHUB_TOKEN}}',
+    'Authorization: Bearer $(gcloud auth print-access-token)',
+    '--password "${PW:-x}"',
+    'curl -u admin:$ADMIN_PASSWORD https://x.io',
+    'mysql -u root -p${MYSQL_ROOT_PASSWORD} db',
+    "password: '%s'",
+    "TOKEN=$(jq -r '.token' f)",
+    'PASSWORD=${PASSWORDS[0]}',
+    '+  password: ${{ secrets.DB_PASSWORD }}',
+    '-  token: "{{ .Values.token }}"',
+    'set PASSWORD=%DB_PASSWORD%',
+    'token = "<%= ENV[\'TOKEN\'] %>"',
+    'password: "{password}"',
+    'password: "{0}{1}"',
+    'TOKEN="${GITHUB_TOKEN}"',
+    'TOKEN="${GITHUB_TOKEN"',
+    'PASSWORD=${X',
+    'password = "${X}"',
+    'TOKEN=$HOME/.token',
+    'token: "a[0]"',
+    'PASSWORD="correct horse (battery) staple"',
+    'password: "my secret pass"',
+    'password = "$password"',
+    'const password = `${a}${b}`',
+    'auth_token = "#{ENV[\\"TOKEN\\"]}"',
+    'PASSWORD="${DB_PASSWORD}${SUFFIX}"',
+    'export AWS_SECRET_ACCESS_KEY="${AWS_SECRET_ACCESS_KEY:-}"',
+  ])('leaves %s as it is', (text) => {
+    expect(mask(text, secrets)).toBe(text)
+  })
+
+  it.each(['const token = {value: x}', 'const password = <string>input', 'password = (await vault.read("db")).value'])(
+    'leaves the code %s as it is',
+    (text) => {
+      expect(mask(text, secrets)).toBe(text)
+    },
+  )
+
   it('leaves the working folder of PWD alone and masks a *_PWD password', () => {
     expect(mask('PWD=/home/someone/app', secrets)).toBe('PWD=/home/someone/app')
     expect(mask('DB_PWD=Hunter42x', secrets)).toBe('DB_PWD=‹PASSWORD_1›')

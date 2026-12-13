@@ -49,9 +49,29 @@ function byPattern(type: ValueType, pattern: RegExp, group = 0, ok?: (value: str
 
 // ---- checks of a value ----
 
-/** Not a reference to a value: `$VAR`, `${VAR}`, `{{ secrets.X }}`, `<password>`, `%s`, a template string. */
+/**
+ * One reference to a value: `$VAR`, `$1`, `${…}` (`${VAR:-x}`, `${var.db_password}`, `${process.env.X}`), `$env:VAR`,
+ * `$(command)`, `{{ … }}`, `${{ … }}`, Ruby's `#{…}`, a format field (`{}`, `{0}`, `{password}`, `{settings.X}`),
+ * `%VAR%`, a printf conversion (`%s`, `%v`, `%-5d`, `%(name)s`), `%{name}`, `<password>`, a template string, and a
+ * placeholder in brackets (`[REDACTED]`, `(none)`).
+ */
+const REFERENCE_PART = String.raw`\$(?:[A-Za-z_]\w*|\d|[@*#?])|\$env:[A-Za-z_]\w*|\$\{[^{}]*\}|\$\([^()]*\)|\$?\{\{[^{}]*\}\}|#\{[^{}]*\}|\{[\w.]*\}|%[A-Za-z_]\w*%|%(?:\([A-Za-z_]\w*\))?[-+ 0#]*\d*(?:\.\d+)?[sdvqifxXeEgGurcbp]|%\{[\w.]*\}|<[A-Za-z][\w .-]*>|${'`'}[^${'`'}]*${'`'}|\[[^[\]]*\]|\([^()]*\)`
+/**
+ * The same, cut where a value ends: a bare value ends before a space, `)` or `}`, a quoted one before a quote inside it,
+ * so `${VAR:-x}`, `$(cat file)`, `${{secrets.X}}`, `<your secret>` and `${System.getenv("X")}` may come here cut.
+ */
+const CUT_REFERENCE_PART = String.raw`\$\{[^{}]*|\$\([^()]*|\$?\{\{[^{}]*|#\{[^{}]*|%\{[\w.]*|<[A-Za-z][\w .-]*`
+/**
+ * A value made wholly of references: one or more, joined by spaces or `: / @ . , + -` (`$DB_USER:$DB_PASS`, `%s:%s`,
+ * `${A}${B}`, `{0}{1}`), the last of them possibly cut or followed by a path (`$HOME/.secrets/app`).
+ */
+const REFERENCE = new RegExp(
+  String.raw`^(?:(?:${REFERENCE_PART})[\s:/@.,+-]*)*(?:(?:${REFERENCE_PART})(?:/[\w.-]*)*|${CUT_REFERENCE_PART})$`,
+)
+
+/** Not a reference to a value. A value where a reference only starts or stands inside (`$ecr3t!x`, `%40dm1n`) is a literal. */
 function isLiteral(value: string): boolean {
-  return !/^[$<%{`[(]/.test(value) && !value.includes('${') && !value.includes('{{')
+  return !REFERENCE.test(value)
 }
 
 /** Words that stand where a secret would, in examples, types and empty settings. */
@@ -59,11 +79,22 @@ const NOT_A_SECRET = /^(?:null|none|nil|undefined|true|false|string|number|boole
 /** `config.webhookSecret`, `process.env.API_KEY`: an expression of code, not a value. */
 const DOTTED_IDENTIFIER = /^[A-Za-z_$][\w$]*(?:\.[A-Za-z_$][\w$]*)+$/
 
+/**
+ * Whether a value reads as code: brackets in a value without quotes (`os.environ["X"]`, `issueToken(a, b)`) or in a
+ * quoted value with spaces, and a value without quotes that starts as an object, a type cast or a template
+ * (`{value:`, `<string>x`). A quoted value that is wholly an index or a call (`"a[0]"`, `"f(x)"`) is code too. Other
+ * brackets inside a quoted value without spaces (`"Ab(1)x9Z"`) are part of a password.
+ */
+function looksLikeCode(value: string, quoted: boolean): boolean {
+  if (quoted) return (/\s/.test(value) && /[()[\]]/.test(value)) || /^[A-Za-z_][\w.]*(?:\[[^[\]]*\]|\([^()]*\))$/.test(value)
+  return /[()[\]]/.test(value) || /^[{<`]/.test(value)
+}
+
 /** A value that may be a secret: a literal of four characters or more, not a word of code. */
-function plausibleSecret(value: string): boolean {
+function plausibleSecret(value: string, quoted = false): boolean {
   // `process.env.JWT_SECRET!`: the non-null assertion of TypeScript is no part of a value.
   const bare = value.replace(/!+$/, '')
-  return value.length >= 4 && isLiteral(value) && !/[()[\]]/.test(value) && !NOT_A_SECRET.test(bare) && !DOTTED_IDENTIFIER.test(bare)
+  return value.length >= 4 && isLiteral(value) && !looksLikeCode(value, quoted) && !NOT_A_SECRET.test(bare) && !DOTTED_IDENTIFIER.test(bare)
 }
 
 const hasDigit = (value: string): boolean => /[0-9]/.test(value)
@@ -215,7 +246,7 @@ function findAssignments(text: string): Found[] {
     // `NAME=value` as in an environment file or a shell line: upper case, no spaces around `=`.
     const environment = separator === '=' && before === '' && after === '' && name === name.toUpperCase()
     const type = secretType(name, environment)
-    if (!type || !span || !plausibleSecret(value)) continue
+    if (!type || !span || !plausibleSecret(value, bare === undefined)) continue
     if (value.replace(/[_.-]/g, '').toLowerCase() === name.replace(/[_.-]/g, '').toLowerCase()) continue
     if (bare === undefined && !environment && /\s/.test(value)) continue // a caption or a sentence of code, not a secret
     if (bare !== undefined && !environment && /^[A-Za-z_]+$/.test(value.replace(/!+$/, ''))) continue // a type or a variable of code
@@ -303,7 +334,7 @@ function optionValues(type: ValueType, names: string): Detector {
       for (let match = pattern.exec(text); match; match = pattern.exec(text)) {
         const [, doubleQuoted, singleQuoted, bare] = match
         const span = match.indices?.[doubleQuoted !== undefined ? 1 : singleQuoted !== undefined ? 2 : 3]
-        if (!span || !plausibleSecret(doubleQuoted ?? singleQuoted ?? bare ?? '')) continue
+        if (!span || !plausibleSecret(doubleQuoted ?? singleQuoted ?? bare ?? '', bare === undefined)) continue
         const end = bare !== undefined ? span[1] : quotedEnd(text, doubleQuoted !== undefined ? '"' : "'", span[0], span[1])
         if (end === null) continue
         found.push({ start: span[0], end, type })
