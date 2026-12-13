@@ -1,7 +1,7 @@
 # 02 — Поиск PR после смены аккаунта GitHub не отвечает из памяти прошлого аккаунта
 
 Type: task
-Status: open
+Status: claimed 2026-12-13T12:18Z
 Blocked by: —
 Source: [spec.md](../spec.md), раздел «Выжившие — MED», находка S16-M2
 
