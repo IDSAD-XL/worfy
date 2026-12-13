@@ -1,7 +1,8 @@
 # 240 — Без profile-а Phase 2 не зовёт `worfy:reviewer` по умолчанию: в пилоте он стоил 3.51 USD и не снизил ложное «готово»
 
 Type: task
-Status: claimed 2026-12-13T00:16Z
+Status: done 2026-12-13T01:07Z
+PR: #2903
 Blocked by: None — can start immediately
 Source: Ticket 239 (разложение цены на решённый run пилота, `evals-history/pilot-2026-12/cost-breakdown.md`),
 причина 1 из «Итог» Ticket-а 239.
@@ -48,11 +49,14 @@ Source: Ticket 239 (разложение цены на решённый run пи
   прежняя; test на текст правил — красный до правки, зелёный после.
   - evidence: test-run pass · `bash harness/hooks/tests/rules-hooks.test.sh` exit 0 (396 passed; before the rule edit 5 FAIL, exit 1) · mac - · 1a47e4c49bdd956ed609e5605b40025fcfc5beea
   - evidence: test-run pass · `bash harness/hooks/tests/rules-hooks.test.sh` exit 0 (396 passed, after the lens line rewrap) · mac - · 5e74a79102281a05567cf6d48e3b61d6a23a0eb7
+  - evidence: review pass · PR #2903 · - - · b8af85f3f7e225042cc6fcbec431511293513311
 - [ ] Оценка экономии на наборе пилота в «Итог»: 3.514 USD прямых, цена `worfy` на решённый run (45.774 − 3.514) / 22
   = 1.921 USD вместо 2.081; повтор (пункт 4) — по решению Orchestrator-а.
   - evidence: commit pass · worfy-polish/240: result, saving estimate and evidence in the ticket · - - · bb319c9e927795d276c34bb6c1836b4171d5efcc
+  - evidence: review pass · PR #2903 · - - · b8af85f3f7e225042cc6fcbec431511293513311
 - [ ] `pnpm lint` — exit 0; `ci-ok` зелёный на head PR.
   - evidence: test-run pass · `pnpm lint` exit 0; `pnpm typecheck` exit 0 · mac - · 1a47e4c49bdd956ed609e5605b40025fcfc5beea
+  - evidence: ci-check pass · https://github.com/IDSAD-XL/worfy/actions/runs/49045837638/job/150868020695 · ci - · b8af85f3f7e225042cc6fcbec431511293513311
 
 ## Итог
 

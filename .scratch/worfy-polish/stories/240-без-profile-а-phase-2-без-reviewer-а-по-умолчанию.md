@@ -142,3 +142,52 @@ before_small="${phase2%%'**Small change — no reviewer.**'*}"
    Ответ: запускает `worfy:reviewer` с одной из общих линз — пометка у списка линз говорит, что они для такого
    review.
    Строки: `harness/hooks/rules/orchestrator.md:104-112`
+
+## 9. Что нашёл review и что осталось
+
+> VERIFIED
+>
+> Ticket worfy-polish 240 (no profile — no reviewer by default in Phase 2). The exception applies only to `profile` exit 3; exit 1/2 and registered projects keep the size rule of ticket 238 and the review depth a ticket names. The Harness stays English and worfy-neutral; the step-4 assertion still matches the whole line.
+>
+> Low findings (do not block):
+> 1. `.scratch/worfy-polish/issues/240-…md:88-92` — the saving estimate holds only if a folder without the Harness registry gives `profile` exit 3. Today it gives exit 1 (`registry … cannot be read: ENOENT`), which is how the pilot ran, so the saving on the pilot set is 0 until that changes. Follow-up goes into ticket 241.
+> 2. `harness/hooks/rules/orchestrator.md:23` — a mutant adding "run no reviewer" to the exit 1/2 line survives `rules-hooks.test.sh`.
+> 3. `harness/hooks/tests/rules-hooks.test.sh:753` — the item is compared as a substring; an appended sentence survives.
+> 4. `harness/hooks/rules/orchestrator.md:106` — in a folder without a profile, a ticket that names a review depth should count as a request for review.
+> 5. `harness/hooks/rules/orchestrator.md:112` — the "(a review the user asked for)" note narrows the no-profile lens list.
+> 6. `harness/hooks/rules/orchestrator.md:30` — one line of 117 characters.
+>
+> Commands: rules-hooks.test.sh 396 passed exit 0; plugin-neutral.test.sh exit 0; agents-text.test.sh 661 passed exit 0; pnpm install --frozen-lockfile exit 0; vitest on 6 contract/unit files (1426 passed) exit 0; two mutants survived (findings 2, 3).
+>
+> Review depth: medium — ticket worfy-polish 240
+> Review tokens: 84392
+
+Code: `harness/hooks/rules/orchestrator.md:23-23` · key lines: 23
+
+```md
+- `1` / `2` — the profile or registry is broken. Report it; do not guess paths or commands.
+```
+
+Code: `harness/hooks/tests/rules-hooks.test.sh:753-753` · key lines: 753
+
+```sh
+[[ "$phase2" == *"$noprof"* ]] \
+```
+
+Code: `harness/hooks/rules/orchestrator.md:106-106` · key lines: 106
+
+```md
+  In a project with a profile, the two rules that follow decide.
+```
+
+Code: `harness/hooks/rules/orchestrator.md:112-112` · key lines: 112
+
+```md
+  with no profile (a review the user asked for), one of correctness, module boundaries, leaked
+```
+
+Code: `harness/hooks/rules/orchestrator.md:30-30` · key lines: 30
+
+```md
+4. Review before reporting (Phase 2), unless the change is small enough to skip it there or no profile covers the directory.
+```
