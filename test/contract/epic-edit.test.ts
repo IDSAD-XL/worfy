@@ -245,6 +245,20 @@ describe('Full mode: the edit lies in the data folder, over the commit of main',
     expect(existsSync(editsFile())).toBe(false)
   })
 
+  it('refuses by the schema a version that is not an object id: git never sees it, nothing is kept', async () => {
+    // A blob other than main's goes to `git cat-file blob <blob>`: a flag or a `<rev>:<path>` there would read any file
+    // of the repository, or change what git does.
+    const { runGit } = await import('../../src/main/workflow/main-ref')
+    const ran: string[][] = []
+    Object.assign(deps, { git: (cwd: string, args: string[]) => (ran.push(args), runGit(cwd, args)) })
+    for (const blob of ['--batch', 'HEAD:src/app.ts']) {
+      const refused = await edit('demo-shop', spec(), { kind: 'main', blob }, '## Проблема', '## Проблема\n\nЧужое.\n\n')
+      expect(refused, blob).toMatchObject({ ok: false, error: expect.stringMatching(/^epic\.edit: invalid input\n[^]*version/u) as string })
+      expect(ran.filter((args) => args.includes(blob)), blob).toStrictEqual([])
+    }
+    expect(existsSync(editsFile())).toBe(false)
+  })
+
   it('a file with CRLF keeps CRLF in the edit', async () => {
     const notes = join(repo, 'docs', 'notes.md')
     const file = await material('demo-shop', notes)
@@ -349,6 +363,25 @@ describe('Silent mode: the edit is the write of the file in the Workflow folder'
     expect(await edit('demo-sync', join(workflow, 'product', 'sync', 'tool.ts'), disk, 'export {}', 'x\n')).toMatchObject({ ok: false, error: expect.stringMatching(/product code/u) as string })
     expect(await edit('demo-sync', join(repo, 'README.md'), disk, '# Repo', '# Mine\n')).toMatchObject({ ok: false })
     expect(snapshot(workflow)).toStrictEqual(before)
+  })
+
+  it('refuses by the schema an Epic name that leaves the Tickets root: a file of code above it is not touched', async () => {
+    // The Epic folder is `<Tickets root>/<epic>`, and every file in it can be edited: `../..` would make it the folder
+    // above the Workflow folder, product code included.
+    const { diskVersion } = await import('../../src/main/ipc/epic')
+    const path = join(workflow, 'product', 'sync', 'run.sh')
+    write(path, '## Steps\necho ok\n')
+    const version = diskVersion(readFileSync(path), lstatSync(path).mtimeMs)
+    const before = snapshot(workflow)
+    expect(await edit('demo-sync', path, version, '## Steps', '## Steps\necho mine\n')).toMatchObject({ ok: false, error: expect.stringMatching(/product code/u) as string })
+    for (const epic of ['../..', '..']) {
+      const refused = await edit(epic, path, version, '## Steps', '## Steps\necho mine\n')
+      expect(refused, epic).toMatchObject({ ok: false, error: expect.stringMatching(/^epic\.edit: invalid input\n[^]*epic/u) as string })
+      expect(await undo(epic, path, version), epic).toMatchObject({ ok: false, error: expect.stringMatching(/^epic\.undo: invalid input\n[^]*epic/u) as string })
+    }
+    expect(readFileSync(path, 'utf8')).toBe('## Steps\necho ok\n')
+    expect(snapshot(workflow)).toStrictEqual(before)
+    expect(existsSync(editsFile())).toBe(false)
   })
 
   it('keeps CRLF and the BOM of the file, and every line outside the section', async () => {

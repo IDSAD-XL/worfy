@@ -1,7 +1,7 @@
 # 05 — Схема `epic.edit` отклоняет чужое имя Epic-а и blob, который не SHA
 
 Type: task
-Status: open
+Status: claimed 2026-12-13T01:12Z
 Blocked by: —
 Source: [spec.md](../spec.md), раздел «Выжившие — MED», находки M1 и M2
 
