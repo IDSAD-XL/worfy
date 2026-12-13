@@ -231,6 +231,16 @@ describe('finding the lines again after a new head', () => {
     expect(reanchor(draft, NEXT, () => 'w\ntarget\ny\nz').payload.comments[0]).toMatchObject({ start_line: 2, line: 4 })
   })
 
+  it('a comment on an empty line is not moved to another empty line: it stays in place, marked moved', () => {
+    // A file has many empty lines; any of them would be a guess, not the line the person chose.
+    const draft = newReviewDraft(REPO, PR, HEAD)
+    draft.payload.comments.push({ path: 'a.ts', side: 'RIGHT', line: 3, body: 'x' })
+    draft.anchors.push({ text: '', by: 'person' })
+    const after = reanchor(draft, NEXT, (path) => (path === 'a.ts' ? 'x\na\nb\nc\n\nd' : null))
+    expect(after.anchors[0]!.moved).toBe(true)
+    expect(after.payload.comments[0]!.line).toBe(3)
+  })
+
   it('a trailing line end in the text of the lines does not move the comment a line down', () => {
     const draft = agentDraft()
     draft.anchors[0] = { text: '  const tries = 3\n', by: 'agent' }

@@ -11,12 +11,14 @@
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { ChangesView } from '../../src/renderer/changes/ChangesView'
+import { useChangesView } from '../../src/renderer/changes/open'
 import { forgetSeenHeadsInMemory } from '../../src/renderer/changes/seen-heads'
 import { forgetSentLinesInMemory } from '../../src/renderer/changes/sent-lines'
 import type { CodeComment, MessageComment } from '../../src/renderer/session/quote-comments'
 import { setView, useNavigation } from '../../src/renderer/session/navigation'
 import { addDraft, forgetQuotesInMemory, quoteKey, readQuotes, removeDrafts } from '../../src/renderer/session/quote-store'
 import { toasts } from '../../src/renderer/toast/toasts'
+import type { AttachmentSource } from '../../src/shared/agent/attachments'
 import type { ChangedFile, DiffLine, FileDiff } from '../../src/shared/changes/types'
 import type { WorfyBridge } from '../../src/shared/ipc/channels'
 import type { Ticket, WorkflowModel } from '../../src/shared/workflow/types'
@@ -24,6 +26,11 @@ import type { Ticket, WorkflowModel } from '../../src/shared/workflow/types'
 let readOnly: string | null = null
 /** A move of the pointer with its main button held: a drag of «+». */
 const PRESSED = { buttons: 1 }
+// An image of a comment is read and scaled in the window (canvas, createImageBitmap), which jsdom has
+// not: the test gives the source as it would be.
+vi.mock('../../src/renderer/session/comment-image', () => ({
+  readCommentImage: (file: File): Promise<AttachmentSource> => Promise.resolve({ kind: 'pasted', name: file.name, data: 'AAAA' }),
+}))
 vi.mock('../../src/renderer/projects/useProjects', async (original) => ({ ...(await original<typeof import('../../src/renderer/projects/useProjects')>()), useReadOnly: () => readOnly }))
 
 const ROOT = '/Users/test/projects/demo'
@@ -149,6 +156,8 @@ beforeEach(() => {
   forgetQuotesInMemory()
   forgetSentLinesInMemory()
   forgetSeenHeadsInMemory()
+  // The scope a test picked lives in the window's store past it: each test starts on All changes.
+  useChangesView.setState({ scopes: {} })
   ;(globalThis as { worfy?: WorfyBridge }).worfy = {
     invoke: (channel: string, input: Record<string, unknown>) => {
       calls.push({ channel, input })
@@ -336,6 +345,29 @@ describe('a comment on lines', () => {
     fireEvent.click(within(row(2, 'old')).getByTestId('changes-line-plus'))
     await writeAndSave('Was used by tax.ts')
     expect(readQuotes(KEY_A).drafts).toMatchObject([{ side: 'old', startLine: 2, code: '  taxRate: number', commit: '4f9c2e1aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa' }])
+  })
+
+  // mutation-2026-12-13-r11 ticket 07 (S19-M2): an empty comment is one with neither text nor images, so one with
+  // only an image saves, as its active Save button and the tray's «Image only» promise.
+  it('a comment with only an image and no text saves: the popover closes and the tray shows it as «Image only»', async () => {
+    const bridge = (globalThis as { worfy?: WorfyBridge }).worfy as unknown as { invoke: (channel: string, input: Record<string, unknown>) => Promise<unknown> }
+    const shared = bridge.invoke
+    // main takes the image and answers with the attachment it keeps (src/main/agent/attachments.ts).
+    bridge.invoke = (channel, input) => (channel === 'agent.attach' ? Promise.resolve({ ok: true, value: { results: [{ ok: true, attachment: { kind: 'image', name: 'a.png', mediaType: 'image/png', size: 4, data: 'AAAA' } }] } }) : shared(channel, input))
+    await open()
+    fireEvent.click(within(row(3)).getByTestId('changes-line-plus'))
+    const popover = await screen.findByTestId('changes-comment-popover')
+    const chooser = within(popover).getByTestId('changes-comment-add-image').parentElement!.querySelector('input[type="file"]')!
+    fireEvent.change(chooser, { target: { files: [new File([new Uint8Array([137, 80, 78, 71])], 'a.png', { type: 'image/png' })] } })
+    await settle()
+    const save = within(popover).getByTestId('changes-comment-save') as HTMLButtonElement
+    expect(save.disabled).toBe(false)
+    fireEvent.click(save)
+    await settle()
+    expect(screen.queryByTestId('changes-comment-popover')).toBeNull()
+    expect(screen.getAllByTestId('changes-tray-chip')).toHaveLength(1)
+    const chip = screen.getByRole('button', { name: `Comment 1 on ${PATH}:3. Show it.` })
+    expect(chip.getAttribute('title')).toBe('Image only')
   })
 })
 

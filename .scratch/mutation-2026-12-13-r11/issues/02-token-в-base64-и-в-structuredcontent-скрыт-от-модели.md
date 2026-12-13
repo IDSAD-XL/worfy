@@ -1,7 +1,8 @@
 # 02 — token в base64 и в `structuredContent` скрыт от модели
 
 Type: task
-Status: open
+Status: done 2026-12-13T09:41Z
+PR: #3039
 Blocked by: —
 Source: [spec.md](../spec.md), раздел «Выжившие — MED», находки S18-M1 и S18-M2
 
@@ -49,10 +50,13 @@ Token-ы в test-е — уже имеющиеся выдуманные `TOKEN_A`
       (`src/main/integrations/proxy.ts:678`) красный, без mutant-а — зелёный. Исполнитель ставит mutant в своём
       worktree, запускает test (`node scripts/vitest-electron.mjs test/contract/integrations-proxy.test.ts`), снимает
       mutant (`git checkout -- src/main/integrations/proxy.ts`) и записывает оба exit code как evidence.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/integrations-proxy.test.ts` exit 1 with mutant S18-M1 (proxy.ts:678 [secret]), exit 0 without · mac - · eee7af6b0948483a4a5c810d5c25f4a045d00868
 - [ ] Test S18-M2 там же: с mutant-ом «`structured === undefined ? {}` → `structured !== null ? {}`» (`proxy.ts:669`)
       красный, без mutant-а — зелёный; оба exit code записаны так же.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/integrations-proxy.test.ts` exit 1 with mutant S18-M2 (proxy.ts:669 structured !== null), exit 0 without · mac - · eee7af6b0948483a4a5c810d5c25f4a045d00868
 - [ ] Ни один существующий test не изменён; fixture только дополнен (ответы прежних инструментов и `STUB_TOOLS` те же);
       остальные test-ы файла зелёные.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs` on the six integrations contract files importing the stub exit 0, 90/90 · mac - · eee7af6b0948483a4a5c810d5c25f4a045d00868
 - [ ] `pnpm lint`, `pnpm typecheck` — exit 0; `ci-ok` зелёный на head PR.
 
 ## Тесты
@@ -64,3 +68,17 @@ Token-ы в test-е — уже имеющиеся выдуманные `TOKEN_A`
 - `src/main/integrations/proxy.ts` — `scrubResult` (`:665`, `structuredContent` на `:669`), `hide` (`:674`, base64 на `:678`).
 - `test/contract/integrations-proxy.test.ts` — `TOKEN_A` (`:30`), `addHttp` (`:57`), `session` (`:64`), `call` (`:82`), блок `:392`.
 - `test/fixtures/integrations/service-stub.ts` — `STUB_TOOLS` (`:20`), опция `tools` (`:43`), `toolAnswer` (`:81`).
+
+## Итог
+
+- В `toolAnswer` stub-сервиса два новых инструмента (`test/fixtures/integrations/service-stub.ts:101`, `:103`):
+  `careless_base64` отвечает `you sent ` + base64 token-а, `careless_structured` — текст `ok` и
+  `structuredContent: { echo: authorization }`. `STUB_TOOLS` и ответы прежних инструментов не тронуты.
+- Два новых test-а в `test/contract/integrations-proxy.test.ts`, блок «what a call answers»; оба поднимают свой stub
+  с `tools: [...STUB_TOOLS, …два новых]` (`carelessSession`, `:444`): `:457` — текст ответа ровно
+  `you sent [redacted]` и без base64 от `TOKEN_A`; `:464` — `structuredContent` равен `{ echo: 'Bearer [redacted]' }`,
+  и во всём ответе нет `TOKEN_A`.
+- Код верен и сейчас: правки в `src/main/integrations/proxy.ts` нет. Существующие test-ы не тронуты.
+- Mutant S18-M1 (`[secret]`, `proxy.ts:678`) — exit 1, красный только test `:457`. Mutant S18-M2
+  (`structured !== null ? {}`, `proxy.ts:669`) — exit 1, красный только test `:464`. Без mutant-ов — exit 0, 29 из 29;
+  шесть contract-файлов, которые импортируют stub, — exit 0, 90 из 90. `pnpm typecheck`, `pnpm lint` — exit 0.

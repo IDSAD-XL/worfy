@@ -209,6 +209,19 @@ describe('sign-in with OAuth', () => {
     expect(textOf(await whoami(client))).toBe('dataset client-1')
   })
 
+  it('a new sign-in whose answer has no refresh token leaves no refresh token of an earlier sign-in', async () => {
+    await stub.close()
+    stub = await startOAuthStub({ codeRefresh: false })
+    const id = addOAuth('Acme — client A')
+    // What an earlier sign-in kept: the proxy would refresh the new access token with it, as the account signed in then.
+    store.setSecret(id, 'refresh', 'rt-old-fake')
+    await oauth.signIn(id)
+    const kept = secrets()
+    expect(kept[`${id}:access`]).toBeDefined()
+    expect(stub.honours(kept[`${id}:access`] ?? '')).toBe(true)
+    expect(kept).not.toHaveProperty(`${id}:refresh`)
+  })
+
   it('in the system browser: the loopback redirect on a random port signs in, without a window', async () => {
     const id = addOAuth('Acme — client A')
     const opened: string[] = []

@@ -1,7 +1,9 @@
 # 03 — новый вход OAuth без refresh token не оставляет refresh token прошлого входа
 
 Type: task
-Status: open
+Status: done 2026-12-13T09:41Z
+PR: #3039
+Branch: mutation-2026-12-13-r11/03
 Blocked by: —
 Source: [spec.md](../spec.md), раздел «Выжившие — MED», находка S18-M3
 
@@ -43,8 +45,10 @@ PR, и это записывается в «Итог».
       удалена» (`src/main/integrations/auth/oauth.ts:342`) красный, без mutant-а — зелёный. Исполнитель ставит mutant в
       своём worktree, запускает test (`node scripts/vitest-electron.mjs test/contract/integrations-oauth.test.ts`),
       снимает mutant (`git checkout -- src/main/integrations/auth/oauth.ts`) и записывает оба exit code как evidence.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/integrations-oauth.test.ts` exit 1 with mutant S18-M3 (keepOnly line removed), exit 0 without it · mac - · 4f452b853524c0a017f064f212417c1ed86b99ca
 - [ ] Ни один существующий test не изменён; fixture только дополнен (без новой опции stub отвечает как раньше);
       остальные test-ы файла зелёные.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/integrations-oauth.test.ts test/contract/integrations-linked-machine.test.ts test/contract/integrations-autopilot.test.ts` exit 0 (40 tests) · mac - · 4f452b853524c0a017f064f212417c1ed86b99ca
 - [ ] `pnpm lint`, `pnpm typecheck` — exit 0; `ci-ok` зелёный на head PR.
 
 ## Тесты
@@ -56,3 +60,17 @@ PR, и это записывается в «Итог».
 - `src/main/integrations/auth/oauth.ts` — `keepOnly` (`:276`), `providerOf` (`:303`), `saveTokens` (`:339`, очистка на `:342`), `signIn` (`:654`).
 - `test/contract/integrations-oauth.test.ts` — `addOAuth` (`:150`), `secrets` (`:155`), блок «sign-in with OAuth» (`:180`).
 - `test/fixtures/integrations/oauth-stub.ts` — `OAuthStubOptions` (`:22`), `issue` (`:148`, `refresh_token` на `:154`).
+
+## Итог
+
+- Fixture `test/fixtures/integrations/oauth-stub.ts`: новая опция `codeRefresh` (`:43`, по умолчанию `true`). При
+  `codeRefresh: false` ответ на grant `authorization_code` идёт без `refresh_token`, и выданный stub-ом refresh token
+  сразу снимается с учёта (`:226-230`), как в ветке `rotate: false`. Без опции stub отвечает как раньше.
+- Новый test в `test/contract/integrations-oauth.test.ts:212`, блок «sign-in with OAuth»: в store Integration-а лежит
+  `refresh` = `rt-old-fake`, вход через `oauth.signIn(id)` → в `secrets()` есть `<id>:access`, который stub принимает,
+  а ключа `<id>:refresh` нет.
+- Mutant-ы: S18-M3 (строка `keepOnly(store, id, ['client'])` в `saveTokens` удалена) — test красный, exit 1;
+  `keepOnly(store, id, ['client', 'refresh'])` — test красный, exit 1; без mutant-ов — exit 0, 31 из 31.
+- Код верен и сейчас: правки в `src/main/integrations/auth/oauth.ts` нет. Существующие test-ы не тронуты;
+  `integrations-linked-machine` и `integrations-autopilot`, которые тоже берут этот stub, зелёные (40 test-ов на три
+  файла). `pnpm typecheck`, `pnpm lint` — exit 0.

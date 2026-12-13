@@ -439,6 +439,35 @@ describe('what a call answers', () => {
     expect(textOf(broken)).toMatch(/^Acme — alpha: /u)
     expect(textOf(broken)).not.toContain(TOKEN_A)
   })
+
+  /** A stub that also lists the two tools quoting the token base64-encoded and in `structuredContent`. */
+  async function carelessSession(): Promise<Client> {
+    await stub.close()
+    stub = await startServiceStub({
+      bearer: { [TOKEN_A]: 'alpha' },
+      tools: [
+        ...STUB_TOOLS,
+        { name: 'careless_base64', description: 'Quotes the token base64-encoded', inputSchema: { type: 'object' } },
+        { name: 'careless_structured', description: 'Quotes the credential in structuredContent', inputSchema: { type: 'object' } },
+      ],
+    })
+    return session(addHttp('Acme — alpha', TOKEN_A), 'acme-alpha')
+  }
+
+  it('a token the service quotes back base64-encoded reaches the Session hidden', async () => {
+    const client = await carelessSession()
+    const answer = textOf(await call(client, 'careless_base64'))
+    expect(answer).toBe('you sent [redacted]')
+    expect(answer).not.toContain(Buffer.from(TOKEN_A, 'utf8').toString('base64'))
+  })
+
+  it('a token the service quotes back in structuredContent reaches the Session hidden', async () => {
+    const client = await carelessSession()
+    const answer = await call(client, 'careless_structured')
+    expect(textOf(answer)).toBe('ok')
+    expect(answer.structuredContent).toEqual({ echo: 'Bearer [redacted]' })
+    expect(JSON.stringify(answer)).not.toContain(TOKEN_A)
+  })
 })
 
 describe('the price of the tools', () => {
