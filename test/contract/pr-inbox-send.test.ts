@@ -591,6 +591,28 @@ describe('which reply, and where it goes', () => {
     expect(item.error).not.toBe(IN_FLIGHT)
   })
 
+  it('a repository of three parts (a/b/c): every drafts channel and Send refuse the input before the handler; owner/name still passes', async () => {
+    const s = await setup([threadItem('The server drops one try.')])
+    const handled = (['drafts', 'save', 'discard', 'send'] as const).map((method) => vi.spyOn(s.sender, method))
+    const three = { ...pull, repo: 'a/b/c' }
+    for (const [channel, input] of [
+      ['prInbox.drafts', three],
+      ['prInbox.saveDraft', { ...three, item: threadRef(), body: 'x' }],
+      ['prInbox.discard', { ...three, item: threadRef(), body: 'x' }],
+      ['prInbox.send', { ...three, items: [{ ...threadRef(), body: 'The server drops one try.' }] }],
+    ] as const) {
+      const answer = await s.call(channel, input)
+      expect(answer.ok, channel).toBe(false)
+      expect(answer.ok ? '' : answer.error, channel).toMatch(new RegExp(`^${channel.replace('.', '\\.')}: invalid input\\n`, 'u'))
+    }
+    for (const spy of handled) expect(spy).not.toHaveBeenCalled()
+    expect(writes(s.gh)).toEqual([])
+    expect(posted(s.gh)).toEqual([])
+    // The repository as owner/name reads the drafts as before.
+    expect(prReplyDraftsSchema.parse(ok(await s.call('prInbox.drafts', pull))).items).toHaveLength(1)
+    expect(handled[0]).toHaveBeenCalledTimes(1)
+  })
+
   it('a Profile that names no GitHub account: Send refused before any gh call, with what to set', async () => {
     const s = await setup([threadItem('ok')], { over: { account: async () => null } })
     expect(await s.call('prInbox.send', { ...pull, items: [{ ...threadRef('ok'), body: 'ok' }] })).toEqual({ ok: false, error: `prInbox.send failed: ${NO_ACCOUNT}` })
