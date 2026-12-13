@@ -1,7 +1,7 @@
 # 02 — bridge Limits ставится в `settings.json` каждого аккаунта Claude Code, а не только первого
 
 Type: task
-Status: open
+Status: claimed 2026-12-13T12:48Z
 Blocked by: —
 Source: [spec.md](../spec.md), раздел «Выжившие — MED», находка S24-M1
 
