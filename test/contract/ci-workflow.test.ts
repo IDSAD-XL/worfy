@@ -1493,7 +1493,8 @@ describe('scripts/ci-scope.mjs', () => {
 
   it('PACKAGED_PATHS: every row has a reason, every path without a glob is a file of this repository, every glob matches one and has its example', () => {
     expect(PACKAGED_PATHS.length).toBeGreaterThan(0)
-    const tracked = execFileSync('git', ['ls-files'], { cwd: REPO, encoding: 'utf8' }).split('\n').filter((path) => path !== '')
+    // -z: git quotes non-ASCII names without it (8 bytes per Cyrillic letter), and the list outgrew the 1 MB default buffer.
+    const tracked = execFileSync('git', ['ls-files', '-z'], { cwd: REPO, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 }).split('\0').filter((path) => path !== '')
     for (const row of PACKAGED_PATHS) {
       expect(row.why.length, row.paths.join(' ')).toBeGreaterThan(10)
       expect(row.paths.length, row.why).toBeGreaterThan(0)

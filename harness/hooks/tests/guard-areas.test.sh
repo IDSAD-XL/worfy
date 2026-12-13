@@ -380,7 +380,9 @@ const at = (p, home, platform) => {
   const open = m.openPlaces(areas, { env: {}, platform })
   return m.areaOf(p, areas, open, { platform })?.id || "-"
 }
-console.log([at("/Users/someone/.SSH/id", "/Users/someone", "darwin"), at("/Users/someone/.Claude/settings.json", "/Users/someone", "darwin"),
+// A macOS home outside the usual root: the plugin carries no real-looking home folder path.
+const mh = "/Volumes/home/someone"
+console.log([at(mh + "/.SSH/id", mh, "darwin"), at(mh + "/.Claude/settings.json", mh, "darwin"),
   at("/home/someone/.SSH/id", "/home/someone", "linux"), at("/home/someone/.ssh/id", "/home/someone", "linux")].join(" "))
 ' "$LIB")"
 [ "$mac" = "ssh claude-home - ssh" ] && ok "the module on macOS: ~/.SSH and ~/.Claude are the protected folders; on Linux ~/.SSH is not, ~/.ssh is" \

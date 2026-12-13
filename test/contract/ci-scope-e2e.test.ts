@@ -210,7 +210,7 @@ describe('scripts/e2e-specs.table.json of this repository', () => {
 
   it('has no glob that matches no file of the repository: a typo would leave its path to every spec file', () => {
     // git starts here, not while the file loads (test/unit/e2e-no-spawn-on-load.test.ts).
-    const tracked = execFileSync('git', ['ls-files', '-z'], { cwd: REPO, encoding: 'utf8' }).split('\0').filter((path) => path !== '')
+    const tracked = execFileSync('git', ['ls-files', '-z'], { cwd: REPO, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 }).split('\0').filter((path) => path !== '')
     for (const rule of rules) for (const [at, matcher] of rule.matchers.entries()) expect(tracked.some((path) => matcher.test(path)), rule.paths[at]).toBe(true)
   })
 
@@ -310,7 +310,7 @@ describe('scripts/e2e-specs.table.json of this repository', () => {
     return { mapped, missed }
   }
   // git starts inside the tests, not while the file loads (test/unit/e2e-no-spawn-on-load.test.ts).
-  const trackedFiles = (): string[] => execFileSync('git', ['ls-files', '-z'], { cwd: REPO, encoding: 'utf8' }).split('\0').filter((path) => path !== '')
+  const trackedFiles = (): string[] => execFileSync('git', ['ls-files', '-z'], { cwd: REPO, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 }).split('\0').filter((path) => path !== '')
 
   it('finds the link helpers of test/e2e/helpers.ts it looks for', () => {
     expect(linkHelpers(REPO)).toEqual(expect.arrayContaining(['linkThroughUi', 'launchLinkedPair', 'openLinkDialog', 'openMachinesSettings', 'machineIdOf']))
