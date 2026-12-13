@@ -210,6 +210,9 @@ E=(LAND_CODE=0 "LAND_LINE=#1 ready")
 rule "gh pr merge 1 --auto (land would say ready) -> deny" merge-flag "$(bash_ 'gh pr merge 1 --auto --squash')" "--auto"
 rule "gh pr merge --admin before the number -> deny" merge-flag "$(bash_ 'gh pr merge --admin 1')"
 rule "gh pr merge 1 --admin=true -> deny" merge-flag "$(bash_ 'gh pr merge 1 --admin=true')"
+# any value but false turns the flag on: 1 and t are spellings of true, not a way around the refusal
+rule "gh pr merge 1 --admin=1 -> deny" merge-flag "$(bash_ 'gh pr merge 1 --admin=1')" "--admin"
+rule "gh pr merge 1 --auto=t --squash -> deny" merge-flag "$(bash_ 'gh pr merge 1 --auto=t --squash')" "--auto"
 rule "gh api -X PUT repos/o/r/pulls/1/merge -> deny" merge-api "$(bash_ 'gh api -X PUT repos/o/r/pulls/1/merge')"
 rule "gh api --method=put …/pulls/1/merge -f merge_method=squash -> deny" merge-api "$(bash_ 'gh api --method=put repos/acme/shop/pulls/1/merge -f merge_method=squash')"
 rule "gh api …/pulls/1/merge with a field (gh's POST) -> deny" merge-api "$(bash_ 'gh api repos/{owner}/{repo}/pulls/1/merge -f merge_method=squash')"
@@ -263,6 +266,7 @@ expect "gh api -X DELETE …/git/refs/heads/feature (a PR's branch) -> allow" al
 expect "gh api …/git/refs/heads/main, a read -> allow" allow "$(bash_ 'gh api repos/acme/shop/git/refs/heads/main')"
 rule "git push with no refspec on main -> deny" push-main "$(bash_ 'git push')"
 rule "git push origin HEAD on main -> deny" push-main "$(bash_ 'git push origin HEAD')"
+rule "git push origin @ on main (@ is HEAD) -> deny" push-main "$(bash_ 'git push origin @')"
 rule "git -C <the checkout on main> push origin HEAD from elsewhere -> deny" push-main "$(bash_ "git -C $R push origin HEAD" "$T/elsewhere")"
 rule "cd <the checkout on main> && git push -> deny" push-main "$(bash_ "cd $R && git push" "$W")"
 rule "git -c push.default=upstream push, a branch whose upstream is main -> deny" push-main \
