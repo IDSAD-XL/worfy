@@ -1,7 +1,8 @@
 # 04 — restore.mjs не уносит собственный `.git` Harness home
 
 Type: task
-Status: claimed 2026-12-13T12:18Z
+Status: done 2026-12-13T13:03Z
+PR: #3086
 Blocked by: —
 Source: [spec.md](../spec.md), раздел «Выжившие — MED», находка S20-M4
 

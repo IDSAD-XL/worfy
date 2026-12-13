@@ -1,7 +1,8 @@
 # 05 — Results не читает Card и Product folder за ссылкой на другую машину
 
 Type: task
-Status: claimed 2026-12-13T12:18Z
+Status: done 2026-12-13T13:03Z
+PR: #3086
 Blocked by: —
 Source: [spec.md](../spec.md), раздел «Выжившие — MED», находки S23-M5 и S23-M6
 

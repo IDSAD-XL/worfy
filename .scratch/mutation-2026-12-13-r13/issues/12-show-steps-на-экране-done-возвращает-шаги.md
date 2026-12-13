@@ -1,7 +1,8 @@
 # 12 — «Show steps» на экране Done панели Getting started возвращает список шагов
 
 Type: task
-Status: claimed 2026-12-13T12:41Z
+Status: done 2026-12-13T13:03Z
+PR: #3086
 Branch: mutation-2026-12-13-r13/12
 Blocked by: —
 Source: [spec.md](../spec.md), раздел «Выжившие — MED», находка S22-M5

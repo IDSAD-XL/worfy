@@ -1,7 +1,8 @@
 # 03 — второй Enter в Command palette не запускает идущую команду ещё раз
 
 Type: task
-Status: claimed 2026-12-13T12:35Z
+Status: done 2026-12-13T13:03Z
+PR: #3086
 Blocked by: —
 Source: [spec.md](../spec.md), раздел «Выжившие — MED», находка S22-M7
 

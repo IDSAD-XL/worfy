@@ -1,7 +1,8 @@
 # 01 — ответ 408 на Submit review оставляет отметку «не подтверждено»: второй Submit не публикует копию
 
 Type: task
-Status: claimed 2026-12-13T12:33Z
+Status: done 2026-12-13T13:03Z
+PR: #3086
 Blocked by: —
 Source: [spec.md](../spec.md), раздел «Выжившие — MED», находка S21-M1
 

@@ -1,7 +1,8 @@
 # 08 — «continue» не уходит, пока Session Orchestrator-а ждёт ответа о разрешении
 
 Type: task
-Status: claimed 2026-12-13T12:27Z
+Status: done 2026-12-13T13:03Z
+PR: #3086
 Blocked by: —
 Source: [spec.md](../spec.md), раздел «Выжившие — MED», находка S20-M3
 

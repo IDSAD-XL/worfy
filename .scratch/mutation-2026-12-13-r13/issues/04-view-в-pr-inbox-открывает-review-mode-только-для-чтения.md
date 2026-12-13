@@ -1,7 +1,8 @@
 # 04 — «View» в PR Inbox открывает Review mode только для чтения; resolved thread не считается в дереве файлов
 
 Type: task
-Status: claimed 2026-12-13T12:35Z
+Status: done 2026-12-13T13:03Z
+PR: #3086
 Blocked by: —
 Source: [spec.md](../spec.md), раздел «Выжившие — MED», находки S22-M1 и S22-M2
 
