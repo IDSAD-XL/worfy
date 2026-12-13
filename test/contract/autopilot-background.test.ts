@@ -1038,6 +1038,31 @@ describe("a stop of the run's own gives the Orchestrator back as it runs: no new
     expect(second.queued().items).toEqual([])
   })
 
+  it("while the run Start now began goes on, the message it kept aside is not in the queue of the run's Session; Force stop gives it back to the person's Session, held (mutation-2026-12-13-r3 ticket 07)", async () => {
+    writeFileSync(join(scriptsDir, 'autopilot-wait-person.jsonl'), readFileSync(join(fixtures, 'autopilot-wait-person.jsonl'), 'utf8'))
+    const h = harness({ attendedScript: 'autopilot-wait-person' })
+    await pickMode(h, 'default')
+    const person = await h.session()
+    person.send('how is it going?')
+    await until(() => person.state === 'busy', "the person's turn")
+    expect(person.send('look at the logs later')).toBe('queued')
+    await expect(h.autopilot.start(PROJECT, EPIC)).resolves.toMatchObject({ status: 'waiting', waitingFor: 'orchestrator' })
+    await expect(h.autopilot.startNow(PROJECT)).resolves.toMatchObject({ status: 'running' })
+    await until(async () => (await taskIds(h)).length === 2 && (await h.session()).state === 'idle', 'the Wave turn to end with two tasks')
+    expect(h.autopilot.state(PROJECT).status).toBe('running')
+    // The run's Session holds nothing of the person's: "Send queued" there would hand the message to the run's agent.
+    const run = await h.session()
+    expect(run.unattended).toBe(true)
+    expect(run.queued().items).toEqual([])
+
+    await h.autopilot.forceStop(PROJECT)
+    const attended = await h.session()
+    expect(attended.unattended).toBe(false)
+    expect(h.requests.map((request) => request.unattended)).toEqual([false, true, false])
+    expect(attended.queued()).toMatchObject({ items: [{ text: 'look at the logs later' }], paused: true })
+    expect(h.calls.filter((call) => call.kind === 'message').map((call) => (call.kind === 'message' ? call.text : ''))).not.toContain('look at the logs later')
+  })
+
   it("the run's policy is let go at the give-back: the person's Session is judged by none, its folder stays", async () => {
     const h = harness({ script: turnErrorScript(), approval: true })
     const launches: (LaunchApproval | undefined)[] = []
