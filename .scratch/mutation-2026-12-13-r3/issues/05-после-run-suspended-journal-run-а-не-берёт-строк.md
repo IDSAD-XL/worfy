@@ -1,7 +1,8 @@
 # 05 — После `run-suspended` journal run-а Autopilot не берёт строк
 
 Type: task
-Status: open
+Status: claimed 2026-12-13T04:01Z
+Branch: mutation-2026-12-13-r3/05
 Blocked by: —
 Source: [spec.md](../spec.md), раздел «Выжившие — HIGH», находка H2
 
@@ -38,8 +39,11 @@ helper `quitRun`, `:45`): run в Волне 1 (`inWave1`, `:63`), выход с 
       (`src/main/autopilot/run.ts:4387`) он красный, без mutant-а — зелёный. Исполнитель ставит mutant в своём
       worktree, запускает test (`node scripts/vitest-electron.mjs test/contract/autopilot-faults-restart.test.ts`),
       снимает mutant (`git checkout`) и записывает оба exit code как evidence.
+  - evidence: test-run pass · with the mutant (no || run.sealed in write) `node scripts/vitest-electron.mjs test/contract/autopilot-faults-restart.test.ts -t "nothing follows run-suspended"` exit 1 (last line guard-deny, not run-suspended); without it the whole file exit 0 · mac - · b05db2d07bee18be7cd2fda9bb94b2af00e2bde4
 - [ ] Ни один существующий test не изменён; остальные test-ы файла зелёные.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/autopilot-faults-restart.test.ts` exit 0 (19 passed; the diff only adds one test) · mac - · b05db2d07bee18be7cd2fda9bb94b2af00e2bde4
 - [ ] `pnpm lint`, `pnpm typecheck` — exit 0; `ci-ok` зелёный на head PR.
+  - evidence: test-run pass · `pnpm lint` exit 0 and `pnpm typecheck` exit 0; ci-ok on the PR head not awaited by the implementer · mac - · b05db2d07bee18be7cd2fda9bb94b2af00e2bde4
 
 ## Тесты
 
@@ -49,3 +53,19 @@ helper `quitRun`, `:45`): run в Волне 1 (`inWave1`, `:63`), выход с 
 
 - `src/main/autopilot/run.ts` — `recordQuit` (`:2600`), `suspendEnd` (`:2605`), `run-suspended` и `sealed` (`:2609`, `:2610`), `write` (`:4385`, `:4387`).
 - `test/contract/autopilot-faults-restart.test.ts` — `quitRun` (`:45`), `inWave1` (`:63`), test выхода в середине Волны (`:114`).
+
+## Итог
+
+- Сценарий тикета («после `recordQuit` Session закрывается или её turn кончается») строку после `run-suspended` не
+  даёт: `release` внутри `suspendEnd` снимает observer Session (`unobserveSession`) раньше, чем эти события могут
+  прийти, а cycle после `suspend` игнорирует всё. Строку после `run-suspended` пишет cleanup `readGuardLogs` того же
+  `release`: он дочитывает файл отказов guard-а Session уже после `run.sealed = true`.
+- Новый test «nothing follows run-suspended…» (`test/contract/autopilot-faults-restart.test.ts:143`): run в Волне 1,
+  у Session есть файл guard-а (папка задана на `h.registry` через `Object.assign`, `:146`, — у `faultRun` нет своей
+  опции, а `autopilot-faults-setup.ts` не в следе тикета); шаги выхода, после `haltAll` guard дописывает отказ
+  (`:159`), потом `recordQuit('quit')`. Ожидается: последняя строка journal — `run-suspended`, следующий старт
+  продолжает Run (`run-continued` с `after: 'quit'`, затем `wave-started`).
+- Код верен и сейчас: `src/main/autopilot/run.ts` не правился. Существующие test-ы файла не тронуты.
+- Mutant-ы в своём worktree: убрано `|| run.sealed` в `write` — exit 1, последняя строка `guard-deny`;
+  `run.sealed = true` перенесено после `await this.release(run, false)` в `suspendEnd` — exit 1, то же. Без mutant-а
+  весь файл — exit 0 (19 test-ов).
