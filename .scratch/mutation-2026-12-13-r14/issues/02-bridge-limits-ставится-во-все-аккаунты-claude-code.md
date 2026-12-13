@@ -1,0 +1,62 @@
+# 02 — bridge Limits ставится в `settings.json` каждого аккаунта Claude Code, а не только первого
+
+Type: task
+Status: open
+Blocked by: —
+Source: [spec.md](../spec.md), раздел «Выжившие — MED», находка S24-M1
+
+Кто: агент. Глубина review — `medium`.
+
+## Что происходит
+
+На коммите `d2e77091b` действие first-run `limits-bridge` (`limitsBridge`, `src/main/first-run/actions.ts:331`)
+направляет `statusLine` в `settings.json` на bridge Limits: так Limits из Claude Code в terminal доходят до worfy. Цели —
+`settings.json` первого аккаунта и каждого другого аккаунта Claude Code (`limits.accounts`, `:81`; список целей `:334`);
+для другого аккаунта команда bridge называет его аккаунт (`limitsBridgeState`, `src/main/harness/status-line.ts:285`). Один
+диалог перечисляет все файлы (`:347`), после «Confirm» каждый файл получает свою команду:
+`for (const offer of offers) writeStatusLine(…)` (`:360`).
+
+Выживший mutant S24-M1: `offers` → `offers.slice(0, 1)`. Диалог по-прежнему называет оба файла, но bridge получает только
+первый. Действие говорит «done», строка Health `limits` смотрит только на первый `settings.json`
+(`src/main/first-run/checks.ts:527`, путь на `:530`) и становится OK, а Limits второго аккаунта из terminal в worfy не
+приходят. Ни один test не передаёт `accounts` в `FirstRunActions`.
+
+## Что делаем
+
+Добавить test в `test/unit/first-run-windows.test.ts`, блок «Limits from terminal (Windows)» (`:562`), рядом с test-ом
+«"Cancel" leaves settings.json byte for byte; "Confirm" changes only statusLine.command…» (его форма — образец). Helper
+`actions` (`:636`) передаёт `limits` без `accounts`, поэтому test строит `FirstRunActions` сам, с теми же полями.
+
+1. Второй `settings.json` (B) в отдельной папке аккаунта; оба файла — `statusLine` с `bash ~/.claude/statusline.sh`, как
+   в образце.
+2. `new FirstRunActions({ …как в actions(), confirm: () => Promise.resolve(true), limits: { settingsFile, bridge,
+   platform: 'win32', accounts: [{ settingsFile: B, account: 'second' }] } }).run('limits-bridge')` → `outcome: 'done'`.
+3. В первом файле `statusLine.command` — команда bridge без аккаунта, в B — команда, которую даёт
+   `limitsBridgeState({ platform: 'win32', settingsFile: B, bridge, account: 'second', exists: existsSync })` для `offer`;
+   после записи `limitsBridgeState(…)` для B — `bridged`.
+
+С mutant-ом B остаётся с `bash ~/.claude/statusline.sh`.
+
+Если test покажет, что код и сейчас неверен, код исправляется в том же PR, и это записывается в «Итог».
+
+## Готово, когда
+
+- [ ] Новый test в `test/unit/first-run-windows.test.ts`: с mutant-ом «`for (const offer of offers)` →
+      `for (const offer of offers.slice(0, 1))`» (`src/main/first-run/actions.ts:360`) красный, без mutant-а — зелёный.
+      Исполнитель ставит mutant в своём worktree, запускает test
+      (`node scripts/vitest-electron.mjs test/unit/first-run-windows.test.ts`), снимает mutant
+      (`git checkout -- src/main/first-run/actions.ts`) и записывает оба exit code как evidence.
+- [ ] Ни один существующий test не изменён; остальные test-ы файла и `test/contract/statusline-bridge.test.ts` зелёные.
+- [ ] `pnpm lint`, `pnpm typecheck` — exit 0; `ci-ok` зелёный на head PR.
+
+## Тесты
+
+- `test/unit/first-run-windows.test.ts` — критерий 1 (extend: блок «Limits from terminal (Windows)», `:562`; helper `actions`, `:636`)
+- `test/contract/statusline-bridge.test.ts` — критерий 2 (без изменений)
+
+## Где в коде
+
+- `src/main/first-run/actions.ts` — `accounts` в `limits` (`:81`), `limitsBridge` (`:331`, цели `:334`, диалог `:347`, запись `:360`).
+- `src/main/harness/status-line.ts` — `limitsBridgeState` (`:285`).
+- `src/main/first-run/checks.ts` — строка `limits` (`:527`, первый `settings.json` на `:530`).
+- `test/unit/first-run-windows.test.ts` — блок `:562`, helper `actions` (`:636`).
