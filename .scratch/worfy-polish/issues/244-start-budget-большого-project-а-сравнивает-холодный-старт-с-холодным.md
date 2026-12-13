@@ -57,6 +57,7 @@ push run-а `main` 2026-12-05 (47479800901, 47486089545) на `test/e2e/epic-fra
 - [ ] Медленный R падает на своей проверке против записанного значения, с текстом о старте Project-а с одним
       Ticket-ом; test в `test/unit/e2e-start-budget.test.ts` красный до правки, зелёный после.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/e2e-start-budget.test.ts` exit 0 (exit 1 before the fix: 6 of 13 red) · mac - · 8bb8845bd5ec5241339e1134e7a726963c73406c
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/e2e-start-budget.test.ts` exit 0 (round 2; exit 1 before the fix: 11 of 20 red) · mac - · 4026fd67b09bc06d29eb86c0e61d68eddc3be30e
 - [ ] `START_RATIO` = 5, ни один timeout не поднят (diff это показывает).
   - evidence: commit pass · worfy-polish/244: cold reference starts and a named check of the one-Ticket start · - - · 8bb8845bd5ec5241339e1134e7a726963c73406c
 - [ ] Замер п. 3 в «Итог»: R до и после worfy-project-panel 01–03, номера run-ов, вывод.
@@ -73,17 +74,8 @@ push run-а `main` 2026-12-05 (47479800901, 47486089545) на `test/e2e/epic-fra
 теперь несёт `referenceStarts=…` (все три старта) и `referenceData=fresh`, строка в log — «each in app data of its
 own».
 
-**Потолок — своей проверкой (п. 2).** `startBudget` больше не обрезает бюджет на `RUNNER_START_CAP_MS`: на runner-е
-он равен `max(3000, 5 × R)`. Медленный R падает раньше, на `slowReference` (`test/e2e/start-budget.ts`), с текстом
-«a one-Ticket Project became interactive in … ms … over 4400 ms». Записанное значение — новый файл
-`test/e2e/runner-reference-start.ts`: самый медленный R, который runner намерил, 2924 ms (run 47479800901 `main`,
-2026-12-05 04:39 UTC, `macos-e2e (3/3)`, retry: старты 2924, 3382, 2332 ms), запас 1.5 — тот же, что у потолка
-7.3 s над самым медленным стартом большого Project-а. Предел `REFERENCE_LIMIT_MS` = 2924 × 1.5 = 4386, округлено
-вверх до 4400 ms. Там же обычный R — 1204 ms (медиана 108 job-ов 2026-11-09..25, замер worfy-polish 152).
-`START_RATIO` = 5, ни один timeout не тронут. `RUNNER_START_CAP_MS` = 7300 остался для
-`conversationStartBudget` (`test/e2e/orchestrator-start.spec.ts`). Цена решения: при R до 4400 ms бюджет большого
-старта может дойти до 22 s — прежний потолок 7.3 s больше не держит большой старт в абсолютных единицах; держит его
-только отношение 5 к R, а R держит своя проверка.
+**Потолок — своей проверкой (п. 2).** Форма первого раунда (без потолка, предел R 4400 ms) отклонена review; итоговая
+форма — в абзаце «Раунд 2» ниже. `START_RATIO` = 5, ни один timeout не тронут.
 
 **Замер (п. 3) — неполный.** Аннотаций `perf` в check run-ах GitHub нет: Playwright кладёт их только в свой JSON
 отчёт, а `gh api …/check-runs/<id>/annotations` у `macos-e2e` отдаёт одну строку про очередь macOS runner-ов
@@ -115,3 +107,17 @@ test-а) и 46370066782 (11-30, `macos-e2e` зелёный). 5+5 run-ов наб
 13 из 13. Mutant-ы: вернуть `Math.min(RUNNER_START_CAP_MS, …)` в `startBudget` — 2 красных; предел `slowReference`
 вдвое выше — 1 красный; `slowReference` и вне GitHub Actions — 1 красный. `pnpm typecheck` и `pnpm lint` — exit 0.
 Сам e2e test (`test/e2e/epic-frame.spec.ts`) локально не запускался: доказательство — job `macos-e2e` на head PR.
+
+**Раунд 2 (review r1 — REJECTED).** Review нашёл, что первый раунд в сумме ослабил проверку: при R от 1461 до 4400 ms
+бюджет большого старта рос с 7300 до 22 000 ms, а R = 1658 со стартом 8000 ms проходил там, где `main` падает.
+Решение Orchestrator-а по правилу владельца: ни одна проверка не мягче `main`. В `test/e2e/start-budget.ts` теперь три отдельные проверки, каждая со своим текстом, и test
+гоняет их все через `startFailures`. (1) `overCeiling` — потолок runner-а `RUNNER_START_CAP_MS` = 7300 ms на старт
+большого Project-а, только на GitHub Actions. (2) Отношение `startBudget` — 5 × R, не меньше 3000 ms. (3)
+`slowReference` — R против p90 нормальных run-ов: 1658 ms × 1.5 = 2487, округлено до 2500 ms. Источник —
+108 job-ов `main` 2026-11-09..25, записан в `test/e2e/runner-reference-start.ts`; основа 2924 ms из красного
+run-а 47479800901 убрана. Все четыре старта 2026-12-05 теперь падают на потолке, а 8661/2924 — ещё и на
+`slowReference`. R = 1658 со стартом 8000 ms падает только на потолке. При R = 3221 (721 + 2.5 s) старт выше 7300 ms
+не проходит. Красный до правки: exit 1, 11 из 20. После — exit 0, 20 из 20. Mutant-ы: потолок убран из
+`startFailures` — 3 красных; предел `slowReference` снова 4400 — 3 красных; потолок и вне GitHub Actions — 1
+красный. Цена: на медленном runner-е, как 2026-12-05, test по-прежнему падает — теперь с текстом, который называет
+потолок или медленный старт с одним Ticket-ом. При R выше 2500 ms падает и проверка R.
