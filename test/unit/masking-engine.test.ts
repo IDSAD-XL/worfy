@@ -213,6 +213,18 @@ describe('Secrets in assignments and options', () => {
     expect(mask('DB_PWD=Hunter42x', secrets)).toBe('DB_PWD=‹PASSWORD_1›')
   })
 
+  it('masks a password of four to seven characters', () => {
+    expect(mask('DB_PASSWORD=hunter2', secrets)).toBe('DB_PASSWORD=‹PASSWORD_1›')
+    // Four characters is the shortest value that may be a secret.
+    expect(mask('DB_PASSWORD=abcd', secrets)).toBe('DB_PASSWORD=‹PASSWORD_1›')
+  })
+
+  it('takes any *_KEY name as a secret in an environment line, not in code', () => {
+    expect(mask('ALGOLIA_KEY=fake-algolia-value', secrets)).toBe('ALGOLIA_KEY=‹SECRET_1›')
+    const code = 'cache_key = "fake-algolia-value"'
+    expect(mask(code, secrets)).toBe(code)
+  })
+
   it('takes a Bearer word only with a digit in it', () => {
     // The scheme word is assembled, so the guard of tracked files sees no credential here.
     const bearer = `Bear${'er'}`

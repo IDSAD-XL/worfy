@@ -1,7 +1,7 @@
 # 01 — Короткий пароль и строка окружения `*_KEY` маскируются
 
 Type: task
-Status: open
+Status: claimed 2026-12-13T08:18Z
 Blocked by: —
 Source: [spec.md](../spec.md), раздел «Выжившие — HIGH», находка S13-H1; раздел «Выжившие — MED», находка S13-M1
 
@@ -48,9 +48,12 @@ Source: [spec.md](../spec.md), раздел «Выжившие — HIGH», на�
       (`src/shared/masking/detectors.ts:97`) красный, без mutant-а — зелёный. Исполнитель ставит mutant в своём
       worktree, запускает test (`node scripts/vitest-electron.mjs test/unit/masking-engine.test.ts`), снимает mutant
       (`git checkout -- src/shared/masking/detectors.ts`) и записывает оба exit code как evidence.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/masking-engine.test.ts` with mutant S13-H1 (length >= 8) exit 1 (masks a password of four to seven characters red), without it exit 0 (114 passed) · mac - · d77e5aa7f404abad17843d395d19ee7f62ac7ecd
 - [ ] Test S13-M1 там же: с mutant-ом «`return environment && upper.endsWith('_KEY') ? 'SECRET' : null` →
       `return null`» (`detectors.ts:231`) красный, без mutant-а — зелёный; оба exit code записаны так же.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/masking-engine.test.ts` with mutant S13-M1 (return null) exit 1 (takes any *_KEY name as a secret in an environment line red), without it exit 0 (114 passed) · mac - · d77e5aa7f404abad17843d395d19ee7f62ac7ecd
 - [ ] Ни один существующий test не изменён; остальные test-ы файла зелёные.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/masking-engine.test.ts` exit 0 (114 passed); the diff of the file only adds two it-blocks · mac - · d77e5aa7f404abad17843d395d19ee7f62ac7ecd
 - [ ] `pnpm lint`, `pnpm typecheck` — exit 0; `ci-ok` зелёный на head PR.
 
 ## Тесты
@@ -62,3 +65,14 @@ Source: [spec.md](../spec.md), раздел «Выжившие — HIGH», на�
 - `src/shared/masking/detectors.ts` — `plausibleSecret` (`:94`, граница на `:97`), `secretType` (`:226`, `*_KEY` на `:231`), `environment` (`:247`).
 - `src/shared/masking/engine.ts` — `maskText` (`:40`), через который test зовёт детекторы.
 - `test/unit/masking-engine.test.ts` — `mask` (`:9`), блок «Secrets in assignments and options» (`:75`).
+
+## Итог
+
+- Два новых test-а в `test/unit/masking-engine.test.ts`, сразу после test-а `*_PWD`: «masks a password of four to
+  seven characters» (`:216`, `DB_PASSWORD=hunter2` и граница `DB_PASSWORD=abcd`) и «takes any *_KEY name as a secret in
+  an environment line, not in code» (`:222`, `ALGOLIA_KEY=fake-algolia-value` маскируется, `cache_key = "…"` — нет).
+- Код верен и сейчас: правки в `src/shared/masking/detectors.ts` нет. Существующие test-ы не тронуты; файл — 114 passed.
+- Mutant S13-H1 (`value.length >= 4` → `>= 8`, `detectors.ts:97`) — exit 1, красный только test коротких паролей.
+  Mutant S13-M1 (`return null`, `detectors.ts:231`) — exit 1, красный только test `*_KEY`. Без mutant-а — exit 0.
+- Ещё два mutant-а сверх Ticket-а, тоже красные (exit 1): `value.length > 4` (ловит значение `abcd`) и
+  `environment &&` убрано на `:231` (ловит `cache_key` в коде).
