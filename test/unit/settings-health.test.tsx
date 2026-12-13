@@ -192,6 +192,20 @@ describe('Settings → Health: the section', () => {
     expect(look(within(health).getByTestId('first-run-summary'))).toEqual(LOOK.fail)
   })
 
+  it('a check that could not run keeps the summary off "Everything is ready": with only ok rows besides it, the summary says "1 not checked"', async () => {
+    handlers['firstRun.checks'] = () => ({
+      ok: true,
+      value: {
+        checkedAt: '2026-10-13T00:00:00.000Z',
+        checks: [check('claude-login', 'Claude Code', 'Sign-in'), check('github-access', 'Projects', 'GitHub access', { status: 'unknown', detail: 'no network' })],
+      } satisfies FirstRunReport,
+    })
+    renderApp()
+    const health = await openHealth()
+    expect(rowsOf(health).map((each) => each.dataset.status)).toEqual(['unknown', 'ok'])
+    expect(summaryOf(health)).toBe('1 not checked')
+  })
+
   it('Copy puts the command on the clipboard and says so in a success toast; the label stays "Copy"', async () => {
     const written: string[] = []
     const clipboard = { writeText: (text: string) => (written.push(text), Promise.resolve()) }

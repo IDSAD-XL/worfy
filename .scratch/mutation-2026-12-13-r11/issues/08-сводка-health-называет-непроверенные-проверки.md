@@ -1,7 +1,8 @@
 # 08 — сводка Health называет проверки, которые не смогли пройти
 
 Type: task
-Status: open
+Status: claimed 2026-12-13T09:30Z
+Branch: mutation-2026-12-13-r11/08
 Blocked by: —
 Source: [spec.md](../spec.md), раздел «Выжившие — MED», находка S19-M4
 
@@ -43,8 +44,11 @@ Source: [spec.md](../spec.md), раздел «Выжившие — MED», нах
       Исполнитель ставит mutant в своём worktree, запускает test
       (`node scripts/vitest-electron.mjs test/unit/settings-health.test.tsx`), снимает mutant
       (`git checkout -- src/renderer/shell/FirstRunChecks.tsx`) и записывает оба exit code как evidence.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/settings-health.test.tsx` exit 1 with mutant S19-M4 (failed + warned === 0, FirstRunChecks.tsx:617), exit 0 without it · mac - · e3068ce283505b11f10a84bf599a5a6a1a595518
 - [ ] Ни один существующий test не изменён; остальные test-ы файла зелёные.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/settings-health.test.tsx` exit 0, 54 passed; the diff only adds a test · mac - · e3068ce283505b11f10a84bf599a5a6a1a595518
 - [ ] `pnpm lint`, `pnpm typecheck` — exit 0; `ci-ok` зелёный на head PR.
+  - evidence: test-run pass · `pnpm lint` exit 0, `pnpm typecheck` exit 0 · mac - · e3068ce283505b11f10a84bf599a5a6a1a595518
 
 ## Тесты
 
@@ -54,3 +58,15 @@ Source: [spec.md](../spec.md), раздел «Выжившие — MED», нах
 
 - `src/renderer/shell/FirstRunChecks.tsx` — `FirstRunChecks` (`:439`), счётчики (`:613`–`:615`), сводка (`:617`), chip сводки (`:638`).
 - `test/unit/settings-health.test.tsx` — `check` (`:41`), `report` (`:44`), `summaryOf` (`:104`), `openHealth` (`:108`), блок `:134`, сводка с `fail` и `warn` (`:170`).
+
+## Итог
+
+- Новый test в `test/unit/settings-health.test.tsx:195`, блок «Settings → Health: the section»: main отвечает
+  отчётом из строки `ok` (Claude Code → Sign-in) и строки `unknown` (Projects → GitHub access, «no network»); на
+  экране строки идут `unknown`, затем `ok`, а chip сводки — «1 not checked».
+- Код верен и сейчас: правки в `src/renderer/shell/FirstRunChecks.tsx` нет. Существующие test-ы не тронуты; файл —
+  54 passed.
+- Mutant S19-M4 (`failed + warned + unchecked === 0` → `failed + warned === 0`, `FirstRunChecks.tsx:617`) — exit 1,
+  красный только новый test («Everything is ready» вместо «1 not checked»). Второй mutant — счётчик `unchecked`
+  убран из списка `counts` (`FirstRunChecks.tsx:616`) — exit 1, красные новый test и test порядка строк блока
+  «the order, the level and Fix». Без mutant-ов — exit 0. `pnpm typecheck`, `pnpm lint` — exit 0.
