@@ -1,7 +1,8 @@
 # 03 — Ответ Assistant, который ждал до выхода worfy, после перезапуска закрывается как «не ответил»
 
 Type: task
-Status: open
+Status: claimed 2026-12-13T00:17Z
+Branch: audit-code-2026-12-13/03
 Blocked by: —
 Source: [spec.md](../spec.md), раздел «Находки», «Assistant», находка correctness-services-1; [ADR-0114](../../../docs/adr/0114-assistant-app-session.md)
 
@@ -36,10 +37,13 @@ Source: [spec.md](../spec.md), раздел «Находки», «Assistant», �
       (`memoryWindowState` с начальным состоянием) держит сообщение пользователя и ответ `pending`; новый
       `AssistantWindow` над этим store в `view().conversation` показывает ответ в `failed` с текстом «I was turned off
       before I answered.». До исправления test красный (exit 1, записано в PR).
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/assistant-window.test.ts` exit 0 (exit 1 before the fix) · mac - · 45d34396f7eb37c76d85acbb588320c244469048
 - [ ] Существующие test-ы раздела «the conversation» зелёные: ответ, который ещё идёт в этом запуске, по-прежнему
       `pending` (`:613-627`).
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/assistant-window.test.ts test/unit/assistant-window-app.test.ts test/unit/assistant-switch.test.ts test/contract/assistant-two-machines.test.ts` exit 0 · mac - · 45d34396f7eb37c76d85acbb588320c244469048
 - [ ] `docs/features/assistant.md`, абзац **Chat** (`:170-172`): одно предложение — ответ, который не пришёл до выхода
       worfy, после перезапуска показан как «I was turned off before I answered.».
+  - evidence: commit pass · audit-code-2026-12-13/03: close an Assistant answer left pending by an earlier run · - - · 45d34396f7eb37c76d85acbb588320c244469048
 - [ ] `pnpm lint`, `pnpm typecheck` — exit 0; `ci-ok` зелёный на head PR.
 
 ## Тесты
@@ -52,3 +56,23 @@ Source: [spec.md](../spec.md), раздел «Находки», «Assistant», �
 - `src/main/assistant/window/store.ts` — `memoryWindowState(initial)` (`:75`), store для test-а.
 - `test/unit/assistant-window.test.ts` — `world()` и раздел «the conversation» (`:605`).
 - `docs/features/assistant.md` — абзац **Chat** (`:170`).
+
+## Итог
+
+- `AssistantWindow.load()` (`src/main/assistant/window/view.ts:242`) при первом чтении `window.json` делает каждый ответ
+  `pending` ответом `failed` с текстом `NO_ANSWER.stopped` («I was turned off before I answered.»).
+- Как различаются два случая. Ответ, оставленный прошлым процессом, виден только при первом чтении состояния: тогда
+  `this.state` ещё `null`. Ответ текущего процесса появляется позже: `send()` пишет его через `save()`, а `save()` сначала
+  вызывает `load()`, так что первое чтение уже прошло, и при следующих вызовах `load()` отдаёт состояние из памяти без
+  правки. `AssistantWindow` в процессе один (`src/main/assistant/window/app.ts:90`, `shared ??=`), и `this.state` после
+  первого чтения больше не сбрасывается в `null`.
+- Запись в файл — при следующей записи состояния, не сразу: `load()` зовут и пути только для чтения (`view()`), и
+  писать файл из чтения не нужно. Пока записи нет, каждый новый запуск закрывает тот же ответ так же; время сообщения
+  (`at`) не меняется.
+- Test `closes an answer left waiting by an earlier run of worfy…` (`test/unit/assistant-window.test.ts:637`): до
+  исправления exit 1 (ответ `pending`, текст пустой), после — exit 0. Он же проверяет, что новый ответ этого процесса
+  остаётся `pending` и что закрытый ответ попадает в store со следующей записью.
+- Mutant-ы: закрывать `pending` при каждом `load()`, а не только при первом, — красные два test-а, в том числе
+  существующий `keeps the user message, waits for the answer, and shows it`; закрывать без текста `NO_ANSWER.stopped` —
+  красный новый test.
+- Страница `docs/features/assistant.md`, абзац **Chat**: добавлено одно предложение о таком ответе.

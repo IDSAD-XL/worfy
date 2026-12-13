@@ -234,8 +234,17 @@ export class AssistantWindow {
 
   constructor(private readonly deps: AssistantWindowDeps) {}
 
+  /**
+   * The first read of the state closes every answer still pending: it was left by an earlier process, whose run went
+   * with it. No run of this process can be behind it — send() reads the state through here before it adds its own
+   * pending answer. The closed answers reach the file with the next save.
+   */
   private load(): WindowState {
-    this.state ??= this.deps.store.read()
+    if (this.state === null) {
+      const state = this.deps.store.read()
+      for (const message of state.conversation) if (message.state === 'pending') Object.assign(message, { text: NO_ANSWER.stopped, state: 'failed' })
+      this.state = state
+    }
     return this.state
   }
 

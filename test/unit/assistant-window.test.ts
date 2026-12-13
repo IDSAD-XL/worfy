@@ -633,6 +633,28 @@ describe('the conversation', () => {
     await new Promise((done) => setTimeout(done, 0))
     expect(w.window.view().conversation[1]).toMatchObject({ state: 'failed' })
   })
+
+  it('closes an answer left waiting by an earlier run of worfy: no run of this process can still answer it (audit-code-2026-12-13 ticket 03)', () => {
+    // worfy quit while the Assistant was answering: window.json kept the answer as pending. A new process starts over it.
+    const left = memoryWindowState({
+      snoozes: [],
+      ratings: [],
+      conversation: [
+        { id: 'old-1', at: T0 - HOUR, who: 'you', text: 'Why did the Orchestrator stop?', state: 'done', reason: 'user', rating: null },
+        { id: 'old-2', at: T0 - HOUR, who: 'assistant', text: '', state: 'pending', reason: 'user', rating: null },
+      ],
+    })
+    const w = world({}, { store: left })
+    expect(w.window.view().conversation.map((message) => [message.id, message.state, message.text])).toEqual([
+      ['old-1', 'done', 'Why did the Orchestrator stop?'],
+      ['old-2', 'failed', 'I was turned off before I answered.'],
+    ])
+    // An answer of this process stays pending while its run goes on; the closed one is saved with the next change.
+    w.assistant = { said: [], answer: () => new Promise(() => undefined) }
+    w.window.send('hello')
+    expect(w.window.view().conversation.map((message) => message.state)).toEqual(['done', 'failed', 'done', 'pending'])
+    expect(left.read().conversation.map((message) => message.state)).toEqual(['done', 'failed', 'done', 'pending'])
+  })
 })
 
 describe("the texts of the Assistant's wakes (worfy-assistant ticket 14)", () => {
