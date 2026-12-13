@@ -13,10 +13,27 @@
 // keys of `expect` differ — a job added to ci.yml but not to ci-scope.mjs, or the other way round.
 // One line per job is printed either way. Every job decides: windows-e2e, the last job that only
 // warned, blocks since ten push runs on main in a row had all its shards green.
+//
+// One cancel is green (worfy-dev-speed ticket 14): a push to main runs the macOS jobs of its newest
+// commit only. Each of SUPERSEDED_ON_PUSH has a concurrency group across pushes in ci.yml, and GitHub
+// cancels its waiting job when a newer push comes. So on a push (CI_EVENT push) whose commit (CI_SHA)
+// is no longer the tip of main (CI_MAIN_TIP, read by ci-ok just before), a cancelled job of that list
+// is superseded: the push run of the newer commit runs it on code that holds this one. The run then
+// ends cancelled, which harness/bin/land reads as no verdict. Its limit: a job of the list cancelled
+// for another reason (its timeout-minutes) on a commit main has moved past reads the same way; the
+// newer run runs that job again. An unknown tip (empty) leaves the cancel red.
 
 import process from 'node:process'
 
-function verdict(raw) {
+const SUPERSEDED_ON_PUSH = ['macos-tests', 'macos-e2e', 'macos-package', 'harness-standalone']
+
+/** The tip of main when this run is a push that main has moved past since, else null. */
+function newerTip(env) {
+  const tip = env.CI_MAIN_TIP ?? ''
+  return env.CI_EVENT === 'push' && tip !== '' && (env.CI_SHA ?? '') !== '' && tip !== env.CI_SHA ? tip : null
+}
+
+function verdict(raw, tip) {
   let needs
   try {
     needs = JSON.parse(raw ?? '')
@@ -44,13 +61,17 @@ function verdict(raw) {
     }
     const needed = expect[name] === true
     const wanted = needed ? 'success' : 'skipped'
+    if (needed && result === 'cancelled' && tip && SUPERSEDED_ON_PUSH.includes(name)) {
+      lines.push(`${name}: cancelled (needed; superseded: main is at ${tip.slice(0, 8)} now, and its push run runs ${name})`)
+      continue
+    }
     lines.push(`${name}: ${result} (${needed ? 'needed' : 'not needed'})`)
     if (result !== wanted) problems.push(`${name}: ${result}, expected ${wanted}`)
   }
   return { lines, problems }
 }
 
-const { lines, problems } = verdict(process.env.NEEDS)
+const { lines, problems } = verdict(process.env.NEEDS, newerTip(process.env))
 for (const line of lines) process.stdout.write(`${line}\n`)
 if (problems.length > 0) {
   for (const problem of problems) process.stderr.write(`ci-ok: ${problem}\n`)

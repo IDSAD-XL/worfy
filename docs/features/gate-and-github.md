@@ -209,7 +209,11 @@ changed documents only are passed over; a red run whose failed jobs were rerun a
 newest run is being rerun code PRs wait for its verdict. Two kinds of PR merge while the branch is red: the fix or the
 revert, marked `main_fix`, and a PR with documents only. When `gh` cannot read the runs, the PR waits as not verified.
 `land` reruns and reverts nothing: the pause ends at the first pass that finds the newest verdict green, and the next PR
-merges then. Each reading keeps the `main-red-<key>.json` marker above.
+merges then. Each reading keeps the `main-red-<key>.json` marker above. A run of code between the last green run and the
+red one that finished cancelled tested less than the others: in worfy's repository a push cancels the waiting macOS jobs
+of an older push (see How it works). So when the red job is not one of the stage below, the reason also names the PRs of
+those runs: `main red since <sha> (#44, <time>; or #42 and #43 before it, whose push runs were cancelled)`, and it ends
+`then revert the culprit among #42, #43 and #44`. The marker keeps the PR of the red run.
 
 **The next code PR waits for the stage of the push run before it.** When the Profile names `workflow.main_stage_jobs`
 (worfy: `lint-typecheck` and `linux-tests`, the lint, the typecheck and the unit and contract tests on Linux), `land` also
@@ -351,6 +355,16 @@ seconds per spec file, each by its own system's column of `test/e2e/timings.json
 of its job, stays within 10 minutes. A regression that only macOS shows outside the smoke list turns the push run of `main` red,
 not the PR.
 
+The free plan runs 5 macOS jobs at a time, and a push to `main` asks for 8: 3 `macos-tests`, 3 `macos-e2e`, `macos-package`
+and the macOS part of `harness-standalone`. With one set per merge they queued for hours, and PRs waited behind them. So each of
+these jobs, shard by shard, has a concurrency group shared by every push to `main`: one job runs to its verdict, the job of the
+newest push waits, and GitHub cancels an older waiting one when a newer push comes. The newest commit's verdict covers the
+commits it skipped, since its code holds theirs. `ci-ok` of a run with such a cancel is green when `main` has moved past its
+commit (`scripts/ci-ok.mjs` reads the tip of `main`), and the run ends cancelled, which `land` reads as no verdict. The cost: a
+commit's macOS verdict comes with the next set that runs, up to about two sets of macOS jobs after its merge. Lint, the Linux
+and Windows jobs run on every push. A pull request, a run by hand and a rerun of a failed job have groups of their own and
+wait for nothing.
+
 ### Implementation
 
 | What | Where |
@@ -370,6 +384,7 @@ not the PR.
 | The e2e lock as the Stage reads it | `src/main/workflow/stages.ts`, `src/shared/workflow/pipeline.ts` |
 | The registry entry of the Demo project | `src/main/getting-started/demo-template.ts` |
 | The merge of ready PRs: drafts, a red main branch and the stage of its push run, `land --check` | `harness/bin/land` |
+| The macOS jobs of a push for the newest commit only, and `ci-ok` over their cancel | `.github/workflows/ci.yml`, `scripts/ci-ok.mjs` |
 | The Ticket a branch names and where the Tickets are, as `land` reads them | `harness/lib/tickets-place.cjs` |
 | Merge only through `land`: the guard's merge section | `harness/hooks/guard.mjs` |
 

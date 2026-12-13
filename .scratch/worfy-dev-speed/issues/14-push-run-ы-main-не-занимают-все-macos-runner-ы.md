@@ -1,7 +1,7 @@
 # 14: Push run-ы `main` не занимают все macOS runner-ы — PR не ждёт macOS в очереди, красный `main` виден за минуты
 
 Type: task
-Status: open
+Status: claimed 2026-12-13T02:13Z
 Blocked by: —
 Source: [Ticket 10](10-повторный-замер.md), «Итог», метрики «Доля code run-ов PR, где macOS job — critical path» (39.5 %
 при цели ≤ 20 %), «Merge-и с кодом поверх красного push-run-а, больше всего в одном эпизоде» (15 при цели ≤ 1) и «Часы
@@ -59,3 +59,42 @@ push. Очередь видна в run-ах:
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0; `ci-ok` зелёный на head PR, включая Windows verdict.
 
 ## Итог
+
+**Выбор — вариант (а).** У каждого macOS job-а push-а своя группа `concurrency` на все push-и в `main`, по shard-у:
+`macos-tests (1/3)` … `(3/3)`, `macos-e2e (1/3)` … `(3/3)`, `macos-package` и macOS-часть `harness-standalone`, без
+`cancel-in-progress` (`.github/workflows/ci.yml`, шапка «The macOS jobs of a push»). В каждой группе идёт один job до своего
+вердикта, ждёт job самого нового push-а, а более старый ждущий GitHub отменяет при следующем push-е. Linux, Windows и lint
+по-прежнему идут на каждый push. PR, ручной запуск и повтор упавшего job-а (`run_attempt` > 1) получают группу своего run-а
+и никого не ждут, так что повтор не отменит ждущий job нового push-а. Вариант (б) (расписание или раз на N commit-ов) не
+взят: он требует, чтобы `land` читал run-ы с другим событием, а contract test запрещает workflow по таймеру.
+
+**Как это видят `ci-ok` и `land`.** У отменённого так job-а результат `cancelled`. `ci-ok` push-а засчитывает его как
+«superseded», если `main` уже ушёл дальше этого commit-а: шаг `The tip of main now` читает `git ls-remote origin
+refs/heads/main`, а `scripts/ci-ok.mjs` сравнивает с `github.sha`. Тогда run кончается `cancelled`, и `land` не берёт его
+как вердикт. Когда следующий run краснеет не в стадии `lint-typecheck`/`linux-tests`, `land` называет виновника
+диапазоном: `main red since <sha> (#44, <time>; or #42 and #43 before it, whose push runs were cancelled) — code PRs wait;
+fix forward until <time + 1 h>, then revert the culprit among #42, #43 and #44` (функция `untestedBefore` в
+`harness/bin/land`). Красный job стадии — по-прежнему один виновник: стадия отменённых run-ов прошла. Marker
+`main-red-<key>.json` хранит PR красного run-а, как раньше.
+
+**Цена.** macOS-вердикт одного commit-а приходит с ближайшим набором, который реально запустился: самое позднее через
+длину job-а, идущего сейчас, плюс длину своего. Замер 2026-12-13, 4 code push run-а `main` (49043718111, 49047277635,
+49048318453, 49050384542; 5 вызовов `gh`, кэш в `test-results/ds14/`): самый долгий macOS job — `macos-e2e` 21–35 min,
+`macos-tests` 7–23 min. Значит, вердикт — до ~70 min после merge, если оба job-а самые долгие. В тех же run-ах сейчас
+macOS job ждёт runner 0–67 min, а 2026-12-04 ждал 4 h 17 min. Commit, чей job отменён, своего macOS-вердикта не получает:
+его покрывает вердикт более нового commit-а, код которого содержит его код.
+
+**Чего правка не даёт.** Один набор push-а — всё ещё 8 macOS job-ов при 5 runner-ах. Очередь из десятков наборов
+исчезает, но PR может ждать runner до длины одного macOS job-а push-а. Ограничить ширину набора (`max-parallel`) — следующий
+шаг, если замер п. 3 покажет долю macOS как critical path выше 20 %. Предел правила в `ci-ok`: job, отменённый по своему
+`timeout-minutes` на commit-е, который `main` уже прошёл, тоже читается как «superseded»; новый run гоняет тот же job снова.
+
+**Не сделано в этом PR.**
+- Amendment ADR-0083: бриф не назвал ни номер, ни форму, а implementer пишет Amendment только по брифу. Текст для
+  Orchestrator-а — абзац «Выбор» и «Цена» выше.
+- Замер п. 3 — через 7 дней после merge (`node scripts/dev-speed.mjs` за неделю: доля macOS как critical path, медиана
+  ожидания macOS job-а push-а, merge-и поверх красного push-run-а в одном эпизоде, часы красного `main`). Если merge-ей
+  поверх красного всё ещё больше 1 на эпизод — вопрос владельцу: добавить `macos-e2e` в `workflow.main_stage_jobs`
+  (цена — не больше одного merge-а с кодом на полный macOS e2e push-а), это меняет его решение 2026-11-29, 11 (Q2 (б)).
+- Run-конклюзия `cancelled` для run-а, где `ci-ok` зелёный, а один job отменён группой `concurrency`, — поведение
+  GitHub, локально не проверить; первый такой push run на `main` его покажет.

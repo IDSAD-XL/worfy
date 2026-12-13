@@ -467,7 +467,8 @@ describe('ci.yml: every pull request and every push to main, one check for the m
     expect(items(under(ok, '    needs:'))).toEqual(JOBS.filter((name) => name !== 'ci-ok'))
     expect(value(ok, 'if')).toBe('always()')
     expect(ok).toContain('          NEEDS: ${{ toJSON(needs) }}')
-    expect(runs('ci-ok')).toEqual(['node scripts/ci-ok.mjs'])
+    // The tip of main first, for a superseded macOS job of a push (the describe of the macOS jobs of a push).
+    expect(runs('ci-ok')).toEqual(['echo "sha=$(git ls-remote origin refs/heads/main | cut -f1)" >>"$GITHUB_OUTPUT"', 'node scripts/ci-ok.mjs'])
   })
 
   it('harness-standalone installs the Harness without the app on Linux, macOS and Windows in Git Bash, with the Claude Code of the app\'s Agent SDK', () => {
@@ -2279,6 +2280,99 @@ describe('scripts/ci-ok.mjs', () => {
     ['with an answer of changes that is not JSON', JSON.stringify({ changes: { result: 'success', outputs: { expect: '' } } }), /"expect" of changes is not JSON/],
   ])('is red when NEEDS is %s', (_name, raw, reason) => {
     const result = ok(raw)
+    expect(result.status).toBe(1)
+    expect(result.stderr).toMatch(reason)
+  })
+})
+
+// The free plan runs 5 macOS jobs at a time and a push to main asks for 8; with a run per merge they
+// queued for hours (push run 47429696673: macos-e2e (1/3) waited 4 h 17 min) and pull requests waited
+// behind them. Each macOS job of a push now has a concurrency group of its own across all pushes to
+// main: one runs, the newest waits, and GitHub cancels an older waiting one when a newer push comes;
+// ci-ok of the older run takes that cancel as superseded (worfy-dev-speed ticket 14).
+describe('ci.yml: a push to main runs the macOS jobs of its newest commit, not of every commit', () => {
+  const MAIN_GROUP: Record<string, string> = {
+    'macos-tests': "${{ github.event_name == 'push' && github.run_attempt == '1' && format('ci-push-macos-tests-{0}', matrix.shard) || format('ci-{0}-macos-tests-{1}', github.run_id, matrix.shard) }}",
+    'macos-e2e': "${{ github.event_name == 'push' && github.run_attempt == '1' && format('ci-push-macos-e2e-{0}', matrix.shard) || format('ci-{0}-macos-e2e-{1}', github.run_id, matrix.shard) }}",
+    'macos-package': "${{ github.event_name == 'push' && github.run_attempt == '1' && 'ci-push-macos-package' || format('ci-{0}-macos-package', github.run_id) }}",
+    'harness-standalone':
+      "${{ github.event_name == 'push' && github.run_attempt == '1' && matrix.os == 'macos-latest' && 'ci-push-harness-standalone-macos' || format('ci-{0}-harness-standalone-{1}', github.run_id, matrix.os) }}",
+  }
+
+  it('gives each macOS job of a push a group across pushes, one per shard, that never cancels a running job', () => {
+    for (const [name, group] of Object.entries(MAIN_GROUP)) {
+      const block = under(job(name), '    concurrency:')
+      expect(value(block, 'group'), name).toBe(group)
+      // false: the running job ends with its verdict; only a waiting one gives way to a newer push.
+      expect(value(block, 'cancel-in-progress'), name).toBe('false')
+      expect(keys(block), name).toEqual(['group', 'cancel-in-progress'])
+    }
+  })
+
+  it('leaves every other job without a group of its own: Linux and Windows run on every push', () => {
+    for (const name of JOBS.filter((each) => !(each in MAIN_GROUP))) expect(job(name), name).not.toContain('    concurrency:')
+  })
+
+  it('a pull request, a run by hand and a rerun get a group of their own run, so nothing waits for them', () => {
+    // The fallback of each group names the run: no two runs share it, so it never queues a job.
+    for (const [name, group] of Object.entries(MAIN_GROUP)) expect(group, name).toMatch(/\|\| format\('ci-\{0\}-[a-z0-9-]+(-\{1\})?', github\.run_id(, matrix\.(shard|os))?\) \}\}$/)
+    // A shard's push group names it: three shards of one push never wait for each other.
+    for (const name of ['macos-tests', 'macos-e2e']) expect(MAIN_GROUP[name], name).toContain('matrix.shard')
+  })
+
+  it('ci-ok reads the tip of main on a push and hands it, the event and the commit to scripts/ci-ok.mjs', () => {
+    const lines = job('ci-ok')
+    expect(stepOf(lines, 'The tip of main now')).toEqual([
+      'name: The tip of main now',
+      'id: tip',
+      "if: github.event_name == 'push'",
+      'run: echo "sha=$(git ls-remote origin refs/heads/main | cut -f1)" >>"$GITHUB_OUTPUT"',
+    ])
+    expect(stepOf(lines, 'Every job the run needs succeeded')).toEqual([
+      'name: Every job the run needs succeeded',
+      'env:',
+      'NEEDS: ${{ toJSON(needs) }}',
+      'CI_EVENT: ${{ github.event_name }}',
+      'CI_SHA: ${{ github.sha }}',
+      'CI_MAIN_TIP: ${{ steps.tip.outputs.sha }}',
+      'run: node scripts/ci-ok.mjs',
+    ])
+  })
+
+  type Needs = Record<string, { result: string; outputs?: Record<string, string> }>
+  const ALL = Object.fromEntries(DECIDED.map((name) => [name, true]))
+  const needs = (results: Record<string, string>): Needs => ({
+    changes: { result: 'success', outputs: { expect: JSON.stringify(ALL) } },
+    ...Object.fromEntries(DECIDED.map((name) => [name, { result: results[name] ?? 'success', outputs: {} }])),
+  })
+  const SHA = 'a'.repeat(40)
+  const NEWER = 'b'.repeat(40)
+  const ok = (results: Record<string, string>, env: Record<string, string>) =>
+    spawnSync(scriptNode(), [OK], { encoding: 'utf8', env: { ...process.env, CI_EVENT: '', CI_SHA: '', CI_MAIN_TIP: '', NEEDS: JSON.stringify(needs(results)), ...env } })
+
+  it.each(Object.keys(MAIN_GROUP))('ci-ok is green when %s of a push was cancelled and main is at a newer commit now', (name) => {
+    const result = ok({ [name]: 'cancelled' }, { CI_EVENT: 'push', CI_SHA: SHA, CI_MAIN_TIP: NEWER })
+    expect(result.status, result.stderr).toBe(0)
+    expect(result.stdout).toContain(`${name}: cancelled (needed; superseded: main is at bbbbbbbb now, and its push run runs ${name})`)
+  })
+
+  it.each([
+    ['main is still at this commit', { CI_EVENT: 'push', CI_SHA: SHA, CI_MAIN_TIP: SHA }],
+    ['the tip of main is not known', { CI_EVENT: 'push', CI_SHA: SHA, CI_MAIN_TIP: '' }],
+    ['the run is of a pull request', { CI_EVENT: 'pull_request', CI_SHA: SHA, CI_MAIN_TIP: NEWER }],
+    ['the run is by hand', { CI_EVENT: 'workflow_dispatch', CI_SHA: SHA, CI_MAIN_TIP: NEWER }],
+  ])('ci-ok is red on a cancelled macos-e2e when %s', (_name, env) => {
+    const result = ok({ 'macos-e2e': 'cancelled' }, env)
+    expect(result.status).toBe(1)
+    expect(result.stderr).toMatch(/macos-e2e: cancelled, expected success/)
+  })
+
+  it.each([
+    ['a cancelled job with no group across pushes', { windows: 'cancelled' }, /windows: cancelled, expected success/],
+    ['a failed macOS job', { 'macos-tests': 'failure' }, /macos-tests: failure, expected success/],
+    ['a failed job beside a superseded one', { 'macos-e2e': 'cancelled', 'linux-tests': 'failure' }, /linux-tests: failure, expected success/],
+  ])('ci-ok is red on a push behind main with %s', (_name, results, reason) => {
+    const result = ok(results, { CI_EVENT: 'push', CI_SHA: SHA, CI_MAIN_TIP: NEWER })
     expect(result.status).toBe(1)
     expect(result.stderr).toMatch(reason)
   })
