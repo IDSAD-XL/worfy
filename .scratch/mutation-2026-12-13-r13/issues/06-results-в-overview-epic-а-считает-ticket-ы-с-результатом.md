@@ -1,7 +1,7 @@
 # 06 — «Results» в Overview Epic-а считает Ticket-ы с результатом, а не все
 
 Type: task
-Status: open
+Status: claimed 2026-12-13T12:38Z
 Blocked by: —
 Source: [spec.md](../spec.md), раздел «Выжившие — MED», находка S22-M8
 
