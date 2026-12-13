@@ -1,7 +1,7 @@
 # 01 — Короткий пароль и строка окружения `*_KEY` маскируются
 
 Type: task
-Status: open
+Status: claimed 2026-12-13T08:18Z
 Blocked by: —
 Source: [spec.md](../spec.md), раздел «Выжившие — HIGH», находка S13-H1; раздел «Выжившие — MED», находка S13-M1
 
