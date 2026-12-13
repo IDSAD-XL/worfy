@@ -1,7 +1,8 @@
 # 08 — сводка Health называет проверки, которые не смогли пройти
 
 Type: task
-Status: claimed 2026-12-13T09:30Z
+Status: done 2026-12-13T09:41Z
+PR: #3039
 Branch: mutation-2026-12-13-r11/08
 Blocked by: —
 Source: [spec.md](../spec.md), раздел «Выжившие — MED», находка S19-M4

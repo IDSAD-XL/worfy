@@ -1,7 +1,8 @@
 # 02 — token в base64 и в `structuredContent` скрыт от модели
 
 Type: task
-Status: claimed 2026-12-13T09:21Z
+Status: done 2026-12-13T09:41Z
+PR: #3039
 Blocked by: —
 Source: [spec.md](../spec.md), раздел «Выжившие — MED», находки S18-M1 и S18-M2
 

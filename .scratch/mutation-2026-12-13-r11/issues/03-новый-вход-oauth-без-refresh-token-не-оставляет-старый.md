@@ -1,7 +1,8 @@
 # 03 — новый вход OAuth без refresh token не оставляет refresh token прошлого входа
 
 Type: task
-Status: claimed 2026-12-13T09:21Z
+Status: done 2026-12-13T09:41Z
+PR: #3039
 Branch: mutation-2026-12-13-r11/03
 Blocked by: —
 Source: [spec.md](../spec.md), раздел «Выжившие — MED», находка S18-M3

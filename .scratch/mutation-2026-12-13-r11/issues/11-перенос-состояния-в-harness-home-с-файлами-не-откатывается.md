@@ -1,7 +1,8 @@
 # 11 — перенос состояния в Harness home, где уже лежат файлы, не откатывается
 
 Type: task
-Status: claimed 2026-12-13T09:31Z
+Status: done 2026-12-13T09:41Z
+PR: #3039
 Blocked by: —
 Source: [spec.md](../spec.md), раздел «Выжившие — MED», находка S18-M6
 
