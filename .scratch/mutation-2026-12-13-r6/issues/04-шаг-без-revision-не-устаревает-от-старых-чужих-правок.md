@@ -1,7 +1,7 @@
 # 04 — Шаг без revision не устаревает от старых чужих правок
 
 Type: task
-Status: open
+Status: claimed 2026-12-13T06:33Z
 Blocked by: —
 Source: [spec.md](../spec.md), раздел «Выжившие — MED», находка M4
 
