@@ -1,7 +1,7 @@
 # 05 — Короткий пакетный ответ `epic-status`: ветки worktree-ов читаются по одной
 
 Type: task
-Status: open
+Status: claimed 2026-12-13T02:21Z
 Blocked by: —
 Source: [spec.md](../spec.md), раздел «Выжившие — MED», находка M6
 

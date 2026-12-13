@@ -2882,6 +2882,34 @@ describe('workflow reader: the parse of the Ticket files kept by path, mtime and
     }
   })
 
+  it('reads the branches one run each when the run with several refs answers with fewer entries than refs asked', async () => {
+    const repo = makeRepo(dir)
+    const { home } = makeClaudeHome(dir)
+    claimInWorktree(repo, 'demo/02', '02', '02-second.md')
+    claimInWorktree(repo, 'demo/03', '03', '03-third.md')
+    const run = epicStatusRunner(home, ownEnv)
+    const checkout = await readCheckout(repo, run)
+    const worktrees = await ticketWorktrees(repo)
+    const runs = join(dir, 'stub-runs.log')
+    writeFileSync(runs, '')
+    process.env.STUB_RUNS = runs
+    // The run with both refs prints {"refs":[…]} with the first branch only: no entry for the other one.
+    process.env.STUB_MODE = 'short'
+    try {
+      const model = applyBranches(checkout, await readBranches(repo, checkout, worktrees, new Map(), run))
+      const lines = readFileSync(runs, 'utf8').split('\n').filter(Boolean)
+      // The run with both refs, then one run per branch.
+      expect(lines).toHaveLength(3)
+      expect(lines[0]!.split(' ').sort()).toEqual(['demo/02', 'demo/03'])
+      expect(lines.slice(1).sort()).toEqual(['demo/02', 'demo/03'])
+      expect(model.branchErrors).toEqual([])
+      expect(ticketOf(model, 2)).toMatchObject({ state: 'work', fromBranch: 'demo/02' })
+      expect(ticketOf(model, 3)).toMatchObject({ state: 'work', fromBranch: 'demo/03' })
+    } finally {
+      delete process.env.STUB_RUNS
+    }
+  })
+
   it('reads the branches one run each when the run with several refs fails: only the branch that crashes the script fails, with its own retry', async () => {
     const repo = makeRepo(dir)
     const { home } = makeClaudeHome(dir)

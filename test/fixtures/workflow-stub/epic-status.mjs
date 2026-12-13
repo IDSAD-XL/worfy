@@ -106,11 +106,13 @@ return { ref: ref ?? 'main', epics: [...epics.values()], tickets, extra: { secre
 }
 // One ref, or none: that ref's object, and a ref git does not know fails the run. Several: a ref git does not know
 // is an error entry in its place. STUB_MODE=single answers as a script from before several refs did: the last --ref
-// alone.
+// alone. STUB_MODE=short answers a run with several refs with a list that holds the first ref only, shorter than asked.
 const answer =
-  refs.length > 1 && process.env.STUB_MODE !== 'single'
-    ? { refs: refs.map((ref) => { try { return slice(ref) } catch { return { ref, error: `epic-status: no such ref: ${ref}` } } }) }
-    : slice(refs.at(-1) ?? null)
+  refs.length > 1 && process.env.STUB_MODE === 'short'
+    ? { refs: [slice(refs[0])] }
+    : refs.length > 1 && process.env.STUB_MODE !== 'single'
+      ? { refs: refs.map((ref) => { try { return slice(ref) } catch { return { ref, error: `epic-status: no such ref: ${ref}` } } }) }
+      : slice(refs.at(-1) ?? null)
 if (process.env.STUB_MODE === 'fail') { process.stderr.write('stub broke on purpose\n'); process.exit(3) }
 if (process.env.STUB_MODE === 'garbage') { process.stdout.write('not json at all'); process.exit(0) }
 process.stdout.write(JSON.stringify(answer))
