@@ -1,7 +1,7 @@
 # 10 — Browser, чья страница живёт в этом окне, не рисует в теле кадры
 
 Type: task
-Status: open
+Status: claimed 2026-12-13T12:41Z
 Blocked by: —
 Source: [spec.md](../spec.md), раздел «Выжившие — MED», находка S22-M3
 

@@ -95,4 +95,18 @@ describe('the marks on the frame of a Live Browser', () => {
     expect(screen.queryByTestId('browser-unsaved')).toBeNull()
     expect(screen.queryByTestId('browser-over-limit')).toBeNull()
   })
+
+  // Mutation epic mutation-2026-12-13-r13, ticket 10: a Live page that this window runs lies over
+  // the body as its own <webview>, so the body draws no frames of it; only a page that another
+  // window or Machine runs is shown in the body as frames.
+  it('no frames of the page in the body while this window runs the page; frames once another window does', async () => {
+    const frames = 'The page of this Browser, shown from the window that runs it'
+    main.lives = [life({ here: true })]
+    drawBrowser()
+    await waitFor(() => expect(screen.getByTestId('browser-frame').getAttribute('data-life')).toBe('live'))
+    expect(screen.queryByLabelText(frames)).toBeNull()
+    expect(screen.getByTestId('browser-frame-body').querySelector('canvas')).toBeNull()
+    act(() => main.changed?.({ projectId: PROJECT, lives: [life({ here: false })] }))
+    expect(await screen.findByLabelText(frames)).toBeTruthy()
+  })
 })
