@@ -146,3 +146,47 @@ Code: `test/contract/ci-workflow.test.ts:393-412` · key lines: 397, 401, 404, 4
 3. Что делится по секундам на Linux и macOS после правки?
    - Ответ: их части shell test-ов тоже, по таблице `other`: `inPart` один для всех систем.
    - Строки: `test/harness-shell-tests.ts:276`
+
+## 7. Что нашёл review и что осталось
+
+> VERIFIED
+>
+> Ticket worfy-dev-speed 13 (Windows unit/contract jobs do not hold the PR code run). `inPart` is a partition: for 1–6 parts on the `windows` and `other` tables every shell test lands in exactly one part, including tests missing from `MEASURED_SECONDS`, and the result does not depend on input order (5 shuffles). Windows 3 parts end at 345 / 344.8 / 344.8 s. The 20-job limit is in the `ci.yml` header on main and in the ticket; Linux+Windows jobs stay 20 (1+4+5+8+2 → 1+3+6+8+2). A `linux-tests` shard at ~6.5 min stays below the `windows` part (~10 min) and `windows-e2e` (9.4 min), so it does not become the last job. `ci-ok` needs job ids, not part names; the required check stays `ci-ok` (ADR-0083 item 8); `land` accepts `linux-tests (2/3)`. `scripts/ci-scope.mjs` changed only in a comment. No assertion weakened.
+>
+> Low findings (do not block):
+> 1. `scripts/windows-verdict-scope.mjs:13-14` — the comment still names `harness-scripts 1/2` and `2/2`.
+> 2. `test/contract/ci-workflow.test.ts:933-948` — the real-table bound (spread ≤ longest shell test, 345 s) also passes the old alphabetical split (314 / 457 s); the synthetic `inPart`/`shareOf` tests catch it.
+>
+> Commands: pnpm install --frozen-lockfile exit 0; vitest on ci-workflow, ci-scope-e2e, windows-tests-workflow, affected-tests (520 passed) exit 0; partition check exit 0 (0 violations); mutant `inPart` ignores seconds → exit 1 (2 failed); mutant matrix `harness-scripts 3/4` → exit 1 (7 failed).
+> Not checked: real Windows part times (17 Windows tests without a measurement count as 20 s); the Windows CI jobs on this head decide (platform PR).
+>
+> Review depth: medium — ticket worfy-dev-speed 13
+> Review tokens: 92096
+
+Code: `scripts/windows-verdict-scope.mjs:13-14` · key lines: 13
+
+```mjs
+// `windows (3/3) / full-suite`, `windows (harness-scripts 1/2) / full-suite` and
+// `windows (harness-scripts 2/2) / full-suite` of the pull request's own CI run on the head (part of
+```
+
+Code: `test/contract/ci-workflow.test.ts:933-948` · key lines: 933
+
+```ts
+  it('splits the real shell tests into parts that end together: no two further apart than the longest shell test', () => {
+    const shell = shellTests(join(REPO, 'harness'))
+    for (const [platform, seconds] of Object.entries(MEASURED_SECONDS)) {
+      const longest = Math.max(...shell.map((name) => seconds[name] ?? UNMEASURED_SECONDS))
+      const partEnds = (count: number): number[] =>
+        Array.from({ length: count }, (_, at) => fileEnds(inPart(shell, { index: at + 1, count }, seconds).map((name) => seconds[name] ?? UNMEASURED_SECONDS), SHELL_TESTS_AT_ONCE))
+      for (const count of [2, 3, 4]) {
+        const ends = partEnds(count)
+        expect(Math.max(...ends) - Math.min(...ends), `${platform} ${count}: ${ends.join(' ')}`).toBeLessThanOrEqual(longest)
+        // A job of a part that runs no shell test is red (harnessScripts): every part has one.
+        expect(Math.min(...ends), `${platform} ${count}: ${ends.join(' ')}`).toBeGreaterThan(0)
+      }
+    }
+    // The Windows jobs of ci.yml: their longest part ends sooner than the longer of two parts did.
+    const windows = MEASURED_SECONDS.windows
+    const partsOf = (count: number): number => Math.max(...Array.from({ length: count }, (_, at) => fileEnds(inPart(shell, { index: at + 1, count }, windows).map((name) => windows[name] ?? UNMEASURED_SECONDS), SHELL_TESTS_AT_ONCE)))
+```
