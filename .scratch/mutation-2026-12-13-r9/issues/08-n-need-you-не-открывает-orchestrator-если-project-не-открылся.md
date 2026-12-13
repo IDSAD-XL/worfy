@@ -1,7 +1,7 @@
 # 08 — «N need you» не открывает Orchestrator, если Project не открылся
 
 Type: task
-Status: open
+Status: claimed 2026-12-13T12:43Z
 Blocked by: —
 Source: [spec.md](../spec.md), раздел «Выжившие — MED», находка M6
 
