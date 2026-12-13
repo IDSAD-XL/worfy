@@ -1,7 +1,7 @@
 # 02 — Gate в репозитории без commit-ов не берёт green из cache
 
 Type: task
-Status: open
+Status: claimed 2026-12-13T07:28Z
 Blocked by: —
 Source: [spec.md](../spec.md), раздел «Выжившие — HIGH», находка H2
 

@@ -130,6 +130,12 @@ K="$T/pkgs"         # registered, key "k": a script of the root and one of the p
 N="$T/nostart"      # registered, key "n": its package manager is a file that cannot be started
 for r in "$R" "$Q" "$U" "$W" "$M" "$D" "$K" "$N"; do newrepo "$r"; done
 newrepo "$P" 'a%b'
+# registered, key "e": a repository with no commit, as a project is right after `git init`: no HEAD,
+# no origin. Its fingerprint is empty, and an empty fingerprint must never count as a cache hit.
+E="$T/nocommit"
+mkdir -p "$E"
+git -C "$E" init -q -b main
+echo '{ "name": "fixture", "scripts": { "check": "true" } }' >"$E/package.json"
 # The resolver reads the scripts and the workspaces from the files as they are now, committed or not.
 echo '{ "name": "fixture", "scripts": { "check": "true", "second": "true" } }' >"$D/package.json"
 echo '{ "name": "fixture", "scripts": { "check": "true" }, "workspaces": ["packages/a"] }' >"$K/package.json"
@@ -152,7 +158,7 @@ X="$T/long"         # key "x": a script name that makes the command line longer 
 LONG="$(printf 'a%.0s' $(seq 1 8100))"
 jq -n --arg r "$R" --arg q "$Q" --arg w "$W" --arg m "$M" --arg p "$P" --arg pm "$PM" \
     --arg c "$C" --arg cpm "$T/realpm.cmd" --arg a "$A" --arg apm "$T/sp dir/argpm.cmd" --arg l "$L" --arg s "$S" --arg x "$X" --arg long "$LONG" \
-    --arg d "$D" --arg k "$K" --arg n "$N" --arg npm "$NOSTART" --arg nscript "$NOSTART_SCRIPT" '{repos: [
+    --arg d "$D" --arg k "$K" --arg n "$N" --arg npm "$NOSTART" --arg nscript "$NOSTART_SCRIPT" --arg e "$E" '{repos: [
     {key: "t", match: $r, pm: $pm, root: {fast: ["check"], full: ["check"]}, workspace: {}},
     {key: "d", match: $d, pm: $pm, root: {fast: ["check", "second"]}, workspace: {}},
     {key: "k", match: $k, pm: $pm, root: {fast: ["check"]}, workspace: {fast: ["check"]}},
@@ -165,7 +171,8 @@ jq -n --arg r "$R" --arg q "$Q" --arg w "$W" --arg m "$M" --arg p "$P" --arg pm 
     {key: "a", match: $a, pm: $apm, root: {fast: ["x&y"]}, workspace: {}},
     {key: "l", match: $l, pm: "localonly", root: {fast: ["check"]}, workspace: {}},
     {key: "s", match: $s, pm: "npm", root: {}, workspace: {fast: ["check"]}},
-    {key: "x", match: $x, pm: $pm, root: {fast: [$long]}, workspace: {}}
+    {key: "x", match: $x, pm: $pm, root: {fast: [$long]}, workspace: {}},
+    {key: "e", match: $e, pm: $pm, root: {fast: ["check"], full: ["check"]}, workspace: {}}
 ]}' >"$CLAUDE_GATE_CONFIG"
 HEAD_R="$(git -C "$R" rev-parse HEAD)"
 n=0
