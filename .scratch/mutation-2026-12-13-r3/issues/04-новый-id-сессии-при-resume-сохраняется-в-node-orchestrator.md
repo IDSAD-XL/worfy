@@ -1,7 +1,7 @@
 # 04 — Новый id сессии, который пришёл при resume, сохраняется в данных Node Orchestrator-а
 
 Type: task
-Status: open
+Status: claimed 2026-12-13T04:01Z
 Blocked by: —
 Source: [spec.md](../spec.md), раздел «Выжившие — HIGH», находка H1
 
