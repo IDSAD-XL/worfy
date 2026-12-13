@@ -261,6 +261,31 @@ describe('the Work track of a Project', () => {
     expect(view.summary.runs).toBe(2)
   })
 
+  // mutation-2026-12-13-r12 ticket 07 (S16-M6): only a Wait `restart` goes on the lane of Runs; a finished Wait of
+  // another cause (here the Limits) is no restart and gives no fact `restart (…)`.
+  it('puts only the Waits `restart` of a Run on the lane of Runs, not its finished Wait for the Limits', async () => {
+    const run = makeRunId(new Date('2026-03-05T14:00:00.000Z'), 'cccccc')
+    const head = { run, project: PROJECT, epic: 'e' }
+    const events = [
+      { ...head, at: '2026-03-05T14:00:00.000Z', kind: 'run-started' },
+      { ...head, at: '2026-03-05T14:00:01.000Z', kind: 'wave-started', wave: 1, tickets: ['07'] },
+      { ...head, at: '2026-03-05T14:10:00.000Z', kind: 'limits-hit', window: 'five_hour', resetsAt: '2026-03-05T14:20:00.000Z' },
+      { ...head, at: '2026-03-05T14:10:00.000Z', kind: 'waiting-until', until: '2026-03-05T14:20:00.000Z' },
+      { ...head, at: '2026-03-05T14:20:00.000Z', kind: 'resumed' },
+      { ...head, at: '2026-03-05T14:30:00.000Z', kind: 'run-suspended', cause: 'update', wave: 1, tickets: ['07'], wait: null },
+      { ...head, at: '2026-03-05T14:33:00.000Z', kind: 'run-continued', after: 'update' },
+      { ...head, at: '2026-03-05T15:00:00.000Z', kind: 'wave-finished', wave: 1, tickets: ['07'] },
+      { ...head, at: '2026-03-05T15:00:01.000Z', kind: 'run-stopped', reason: 'tickets-done' },
+    ]
+    await writeFile(join(data, 'autopilot', `${run}.jsonl`), events.map((event) => formatJournalLine(event as JournalEvent)).join(''))
+    const view = await service().read(PROJECT, WEEK, { wait: true })
+    expect(() => workTrackViewSchema.parse(view)).not.toThrow()
+    expect(brief(view).filter((fact) => fact[0] === 'wait')).toEqual([
+      ['wait', 'journal', 'restart (update)', '2026-03-05T14:30:00.000Z', '2026-03-05T14:33:00.000Z', null, 'e', `run:${run}`],
+    ])
+    expect(view.facts.some((fact) => fact.kind === 'wait' && fact.start === '2026-03-05T14:10:00.000Z')).toBe(false)
+  })
+
   it('changes no file in the Claude home, the Harness home or the repository (ADR-0005)', async () => {
     const snapshot = async (): Promise<string[]> => {
       const entries = await readdir(base, { recursive: true, withFileTypes: true })

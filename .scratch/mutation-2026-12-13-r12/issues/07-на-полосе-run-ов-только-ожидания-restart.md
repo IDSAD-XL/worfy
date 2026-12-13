@@ -1,7 +1,7 @@
 # 07 — На полосе Run-ов Work track только ожидания `restart`
 
 Type: task
-Status: open
+Status: claimed 2026-12-13T12:26Z
 Blocked by: —
 Source: [spec.md](../spec.md), раздел «Выжившие — MED», находка S16-M6
 
