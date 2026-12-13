@@ -1,7 +1,9 @@
 # 13: Job-ы `windows` (unit и contract test-ы на Windows) не держат code run PR дольше 12 min
 
 Type: task
-Status: done 2026-12-13T02:03Z
+Status: blocked 2026-12-13T02:13Z
+Blocked reason: item 3: median of the longest windows-family job over 20 PR code runs after merge of #2908 (re-measure when 20 runs exist)
+Waits: agent
 PR: #2908
 Blocked by: —
 Source: [Ticket 10](10-повторный-замер.md), «Итог», метрика «Медиана wall time code run-а CI на PR» (17.4 min при цели

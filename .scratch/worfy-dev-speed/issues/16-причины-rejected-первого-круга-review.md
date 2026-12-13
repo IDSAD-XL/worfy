@@ -1,7 +1,9 @@
 # 16: Причины REJECTED первого круга review — разбор окна и правка самой частой
 
 Type: task
-Status: done 2026-12-13T01:51Z
+Status: blocked 2026-12-13T02:13Z
+Blocked reason: item 3: first-round REJECTED share in the 7 days after merge of #2907 (re-measure on or after 2026-12-20 with scripts/dev-speed.mjs --review-reasons)
+Waits: agent
 PR: #2907
 Branch: worfy-dev-speed/16
 Blocked by: —
