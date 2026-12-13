@@ -259,6 +259,25 @@ LAND_POLL_S=1 LAND_WATCH_S=8 "$LAND" "$W/b.json" --watch >"$W/out" 2>&1; rc=$?
     && grep -q '#900 waits: mergeable UNKNOWN after 6 retries' "$W/b.log" \
     && ok "watch: the old entry held, the documents PR of the other waits for GitHub -> the next pass merges it, one poll" \
     || bad "watch held: exit $rc: $(cat "$W/out") sleeps $(tr '\n' ' ' <"$GHD/sleep.log" | head -c 80)"
+# --watch ends once nothing waits, though another run merged the documents PR its flush opened: the flush opens #900 for
+# #1 (90 min old) and #900 waits for CI (its head moves after the first view); during the poll another land run merges
+# #900 and empties the queue (the gate state is $GHD here, so the stub sleep's on-sleep/ files replace the queue and
+# PR 900); the next pass has no flush due and no documents PR open, so nothing waits: one poll, LAND=green, exit 0 —
+# not a poll after poll until LAND_WATCH_S on the first pass's wait for CI
+new_world watch-gone 1
+GATE_STATE="$GHD"; export CLAUDE_GATE_STATE="$(tn "$GHD")"; Q="$GHD/docs-queue-land-test.json"
+S="$W/a.json"; state 1
+"$LAND" "$S" >/dev/null 2>&1
+set_age "$(ago 90)"
+git -C "$W/origin.git" rev-parse refs/heads/main >"$GHD/moved-900"
+mkdir -p "$GHD/on-sleep"
+node -e 'const fs=require("fs"),[f,t]=process.argv.slice(1),q=JSON.parse(fs.readFileSync(f));q.prs=[];q.docs=[];fs.writeFileSync(t,JSON.stringify(q))' "$Q" "$GHD/on-sleep/docs-queue-land-test.json"
+printf '{"state":"MERGED","mergeCommit":{"oid":"%s"}}\n' "$(git -C "$W/origin.git" rev-parse refs/heads/main)" >"$GHD/on-sleep/pr-900.json"
+LAND_POLL_S=1 LAND_WATCH_S=8 "$LAND" "$S" --watch >"$W/out" 2>&1; rc=$?
+[ "$rc" = 0 ] && [ "$(creates)" = 1 ] && [ "$(merged_of 900)" = 0 ] && [ "$(grep -cx 1 "$GHD/sleep.log")" = 1 ] && [ "$(grep -c 'waiting 1 s for CI' "$W/a.log")" = 1 ] \
+    && grep -q '#900 waits: the head moved' "$W/a.log" && tail -n 1 "$W/out" | grep -qx 'LAND=green' && ! grep -q 'waits' "$W/out" && [ "$(q "$Q" 's.prs.length')" = 0 ] \
+    && ok "watch: the documents PR of its flush merged by another run during the poll -> the next pass ends the run, one poll, LAND=green" \
+    || bad "watch gone: exit $rc: $(cat "$W/out") sleeps $(tr '\n' ' ' <"$GHD/sleep.log" | head -c 80)"
 
 # --- a documents PR in the state file (a run with --docs now) goes on in a run without the flag ---------------------------
 gate_state drive

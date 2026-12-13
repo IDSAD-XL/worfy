@@ -2156,6 +2156,9 @@ async function main() {
     let flushed = { lines: [], results: [] }
     for (;;) {
         // a pass: the code PRs in order, then the documents (queued, or the documents PR) once no code PR still waits for CI
+        // only this pass's flush counts: a documents PR another run merged meanwhile leaves no flush due and none open, and
+        // the wait an earlier pass's flush saw must not keep the run polling (or its verdict unverified) until LAND_WATCH_S
+        flushed = { lines: [], results: [] }
         try {
             git(["fetch", "-q", st.remote || "origin", `+refs/heads/${st.branch}:refs/remotes/${st.remote || "origin"}/${st.branch}`], st.repo)
         } catch (e) {
