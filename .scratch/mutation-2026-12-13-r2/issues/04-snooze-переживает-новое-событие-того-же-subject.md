@@ -1,7 +1,8 @@
 # 04 — Snooze item-а Assistant переживает новое событие того же subject
 
 Type: task
-Status: claimed 2026-12-13T02:21Z
+Status: done 2026-12-13T06:29Z
+PR: #2927
 Blocked by: —
 Source: [spec.md](../spec.md), раздел «Выжившие — MED», находка M5
 
@@ -43,9 +44,12 @@ test `test/unit/assistant-attention-core.test.ts:88` берёт `seen` (он и 
       (`node scripts/vitest-electron.mjs test/unit/assistant-attention-core.test.ts`), снимает mutant (`git checkout`) и
       записывает оба exit code как evidence.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/assistant-attention-core.test.ts` exit 1 with mutant M5 at attention-core.ts:362 (2 new tests red), exit 0 after git checkout · mac - · 5b11a8cd2a2585968fa3b572b6240a85b2c885c7
+  - evidence: review pass · PR #2927 · - - · 8b62359a1ac0420537d7440c2589d004fffe7088
 - [ ] Ни один существующий test не изменён; остальные test-ы файла зелёные.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/assistant-attention-core.test.ts` exit 0, 25 of 25; diff adds tests only · mac - · 5b11a8cd2a2585968fa3b572b6240a85b2c885c7
+  - evidence: review pass · PR #2927 · - - · 8b62359a1ac0420537d7440c2589d004fffe7088
 - [ ] `pnpm lint`, `pnpm typecheck` — exit 0; `ci-ok` зелёный на head PR.
+  - evidence: ci-check pass · https://github.com/IDSAD-XL/worfy/actions/runs/49058280442/job/150908628323 · ci - · 8b62359a1ac0420537d7440c2589d004fffe7088
 
 ## Тесты
 
