@@ -323,6 +323,10 @@ full_api "graphql mutation with ADR-0042" "gh api graphql -f query='mutation { a
 expect "full: git reset --hard is still refused" deny "$FR" 'git reset --hard' 'reset --hard'
 expect "full: a pipe that eats the exit code is still refused" deny "$FR" 'pnpm test | tail -5' 'pipe eats the exit code'
 expect "silent: git reset --hard is refused by section 1 first" deny "$R" 'git reset --hard' 'reset --hard'
+# Section 1 beyond `reset --hard`: a combined short-flag cluster with `f` deletes untracked files for good,
+# and `stash pop` may take an entry another worktree pushed onto the shared stack.
+expect "full: git clean -df (force inside a short-flag cluster) is refused" deny "$FR" 'git clean -df' 'force flag'
+expect "full: git stash pop is refused (the stack is shared)" deny "$FR" 'git stash pop' "someone else's entry"
 expect "outside any project: a commit with Ticket 05 -> allow" allow "$T" 'git commit -m "Ticket 05"'
 
 # --- the profile does not set `attribution`: off in Silent mode, on in Full mode ----------------

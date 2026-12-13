@@ -1,7 +1,7 @@
 # 01 — Guard отказывает `git clean -df` и `git stash pop`
 
 Type: task
-Status: open
+Status: claimed 2026-12-13T04:00Z
 Blocked by: —
 Source: [spec.md](../spec.md), раздел «Выжившие — HIGH», находки H3 и H4
 
