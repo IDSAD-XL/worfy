@@ -49,8 +49,10 @@ Source: [spec.md](../spec.md), раздел «Выжившие — MED», нах
       запускает test-ы (`node scripts/vitest-electron.mjs test/unit/show-family-toolbar.test.tsx`), снимает mutant
       (`git checkout -- src/renderer/canvas/overlays/SelectionToolbar.tsx`) и записывает exit code с mutant-ом и без как
       evidence.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/show-family-toolbar.test.tsx` exit 0; with S27-M14 (submit() removed from onBlur) exit 1; with S27-M15 (filter of unpinned removed) exit 1 · mac - · c53445d1506a4884474676bfa88d888448abcec4
 - [ ] Test-ы нажимают кнопки и вводят текст по ролям и подписям; ни один существующий test не изменён; остальные
       test-ы файла, `test/unit/show-family.test.tsx` и `test/unit/linked-read-only.test.tsx` зелёные.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/show-family-toolbar.test.tsx test/unit/show-family.test.tsx test/unit/linked-read-only.test.tsx` exit 0 · mac - · c53445d1506a4884474676bfa88d888448abcec4
 - [ ] `pnpm lint`, `pnpm typecheck` — exit 0; `ci-ok` зелёный на head PR.
 
 ## Тесты
@@ -64,3 +66,17 @@ Source: [spec.md](../spec.md), раздел «Выжившие — MED», нах
 - `src/renderer/canvas/useLayout.ts` — `LayoutOpsContext` (`:148`).
 - `src/main/layout/store.ts` — применение `pin` (`:260`).
 - `test/unit/show-family-toolbar.test.tsx` — `layoutNode` (`:35`), `flowNode` (`:36`), блок `:65`.
+
+## Итог
+
+- Новый блок «Tags and Pin in the selection toolbar» в `test/unit/show-family-toolbar.test.tsx` (`:94`): toolbar на
+  React Flow внутри `LayoutOpsContext.Provider` с `apply: vi.fn(…)`. Test «adds the typed tag when the person leaves the
+  New tag field without Enter» (`:110`): «Add tag», `plan` в textbox «New tag», `fireEvent.blur` → ровно одна операция
+  `{ op: 'tag', id: 'note:n', add: ['plan'] }`, поле закрыто. Test «pins only the unpinned Nodes of a mixed selection»
+  (`:120`): закреплённая `note:a` и незакреплённая `note:b`, zoom 2, кнопка «Pin» → одна операция `pin` для `note:b`
+  с `w: 400`, `h: 200`.
+- Код верен и сейчас: правки в `src/renderer/canvas/overlays/SelectionToolbar.tsx` нет. Существующий test файла не тронут.
+- Mutant S27-M14 (`submit()` убран из `onBlur`, `SelectionToolbar.tsx:202`) — exit 1, красный только test тега.
+  Mutant S27-M15 (`.filter((node) => !node.pinned)` убран, `:139`) — exit 1, красный только test Pin. Без mutant-а —
+  exit 0 (3 passed); вместе с `show-family.test.tsx` и `linked-read-only.test.tsx` — exit 0.
+- `pnpm typecheck` — exit 0, `pnpm lint` — exit 0. `ci-ok` на head PR — ждёт Orchestrator.
