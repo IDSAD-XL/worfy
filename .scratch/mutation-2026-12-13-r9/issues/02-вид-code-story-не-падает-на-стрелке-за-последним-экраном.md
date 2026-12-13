@@ -1,7 +1,8 @@
 # 02 — вид Code story не падает на → за последним экраном
 
 Type: task
-Status: claimed 2026-12-13T07:35Z
+Status: done 2026-12-13T08:58Z
+PR: #3011
 Blocked by: —
 Source: [spec.md](../spec.md), раздел «Выжившие — MED», находка M10
 
@@ -39,9 +40,12 @@ Source: [spec.md](../spec.md), раздел «Выжившие — MED», нах
       worktree, запускает test (`node scripts/vitest-electron.mjs test/unit/story-view.test.tsx`), снимает mutant
       (`git checkout -- src/renderer/stories/StoryView.tsx`) и записывает оба exit code как evidence.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/story-view.test.tsx` exit 1 with the mutant next > screens.length at StoryView.tsx:600 (only the new test red, 20 of 21 green), exit 0 without it (21 of 21) · mac - · 098710248aa9cb747ebeb8af5cdc1dfc9ef50f79
+  - evidence: review pass · PR #3011 · - - · 2c1b0af810058fa15271a86bd39c73585dcdc990
 - [ ] Ни один существующий test не изменён; остальные test-ы файла зелёные.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/story-view.test.tsx` exit 0, 21 of 21; the diff only adds one test · mac - · 098710248aa9cb747ebeb8af5cdc1dfc9ef50f79
+  - evidence: review pass · PR #3011 · - - · 2c1b0af810058fa15271a86bd39c73585dcdc990
 - [ ] `pnpm lint`, `pnpm typecheck` — exit 0; `ci-ok` зелёный на head PR.
+  - evidence: ci-check pass · https://github.com/IDSAD-XL/worfy/actions/runs/49083000732/job/150984108375 · ci - · 2c1b0af810058fa15271a86bd39c73585dcdc990
 
 ## Тесты
 

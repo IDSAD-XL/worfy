@@ -102,3 +102,11 @@ Code: `test/unit/story-view.test.tsx:97-112` · key lines: 103, 108
 2. Что именно ломается у человека, если граница пропустит номер, равный числу экранов?
    Ответ: текущим становится экран за концом списка, его нет, и вид Code story падает при следующем render.
    Строки: `src/renderer/stories/StoryView.tsx:600-601`
+
+## 6. Что нашёл review и что осталось
+
+> VERIFIED: mutation-2026-12-13-r9/02 — the new test kills the ticket's mutant
+>
+> Review depth: low (batch review, lens correctness). Code story view: the new test in story-view.test.tsx:97-112 presses the right arrow and clicks the right half of the scene on the last screen and checks what a person sees (5 of 5, the last segment current, the same screen title). M10 at StoryView.tsx:600 (>= to >) is red on this test alone with the crash the ticket names; the click mutant at :669 and a key mutant at :655 (setIndex past go) are red too; 21 passed without them. No code or existing test changed.
+>
+> Checked: the ticket's mutant applied to the source makes the new test red (exit 1); without it the file is green twice in a row (exit 0); the diff under test/ only adds; no sleeps or timing bounds; paths via join; «Итог» line numbers and counts match.
