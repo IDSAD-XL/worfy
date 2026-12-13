@@ -4,11 +4,13 @@
 // `harnessMigration.changed` after a move of the old Harness whose answer is `done`. Over a mocked
 // `electron` with two fake windows; the installer and the move are fakes with scripted answers, so
 // nothing runs `claude` and nothing reaches the real ~/.claude (WORFY_CLAUDE_HOME is a temp folder).
+import { mkdirSync } from 'node:fs'
+import { join } from 'node:path'
 import type { IpcMainInvokeEvent } from 'electron'
-import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { registerIpc, type ModuleLoader } from '../../src/main/ipc/index'
 import { accessOf, IPC_CHANNEL_PREFIX, type IpcResult } from '../../src/shared/ipc/channels'
-import type { HarnessStatus } from '../../src/shared/ipc/harness'
+import type { HarnessHooksTrust, HarnessStatus } from '../../src/shared/ipc/harness'
 import type { MigrationResult } from '../../src/shared/ipc/harness-migration'
 import { removeTestTree } from '../remove'
 
@@ -94,6 +96,39 @@ vi.mock('../../src/main/harness/migrate/plan', async (original) => ({
     return migration.legacy
   },
 }))
+
+/**
+ * The Harness-hooks part of the Codex driver while a test scripts it (mutation-2026-12-13-r7 ticket 02): the answer of
+ * the default CODEX_HOME, and the answer of each account's CODEX_HOME by its folder. Null: the real driver, untouched.
+ */
+const codexHooks = vi.hoisted(() => ({
+  part: null as null | { trust: HarnessHooksTrust; trustIn: Record<string, HarnessHooksTrust> },
+  /** The folders trustIn was asked about, in order. */
+  asked: [] as string[],
+}))
+
+vi.mock('../../src/main/vendors/registry', async (original) => {
+  const actual = await original<typeof import('../../src/main/vendors/registry')>()
+  return {
+    ...actual,
+    vendorDriver: (id: Parameters<typeof actual.vendorDriver>[0]) => {
+      const driver = actual.vendorDriver(id)
+      const part = codexHooks.part
+      if (id !== 'codex' || part === null) return driver
+      return {
+        ...driver,
+        harnessHooks: {
+          refusal: 'the hooks of the Harness are not approved in Codex',
+          trust: () => Promise.resolve(part.trust),
+          trustIn: (home: string) => {
+            codexHooks.asked.push(home)
+            return Promise.resolve(part.trustIn[home] ?? 'unknown')
+          },
+        },
+      }
+    },
+  }
+})
 
 const status = (kind: 'installed' | 'not-installed' | 'error'): HarnessStatus => ({
   state:
@@ -285,5 +320,58 @@ describe('harnessMigration.changed', () => {
     migration.result = result
     expect(await call('harnessMigration.apply', selection)).toMatchObject({ ok: true, value: { outcome: result.outcome } })
     expect(events('harnessMigration.changed')).toStrictEqual([])
+  })
+})
+
+// mutation-2026-12-13-r7 ticket 02: "Check again" of the step "Approve the Harness hooks in Codex" answers `approved`
+// only when the default CODEX_HOME and the CODEX_HOME of every Codex account approve the hooks, as Codex trusts them
+// per folder. Two Codex accounts with real folders in the Machine's list (WORFY_DATA_DIR is the sandbox); the Codex
+// driver's hooks part is scripted per folder.
+describe('harness.codexHooks: every CODEX_HOME of a Codex account (worfy-accounts ticket 10)', () => {
+  const work = join(env.scratch, 'codex-homes', 'work')
+  const side = join(env.scratch, 'codex-homes', 'side')
+  const added: string[] = []
+  const installed = status('installed')
+
+  beforeAll(async () => {
+    mkdirSync(work, { recursive: true })
+    mkdirSync(side, { recursive: true })
+    const { vendorAccountStore } = await import('../../src/main/vendors/accounts-store')
+    added.push(vendorAccountStore().add({ vendor: 'codex', label: 'Work', folder: work, firstLabel: 'Personal' }).id)
+    added.push(vendorAccountStore().add({ vendor: 'codex', label: 'Side', folder: side }).id)
+  })
+
+  afterAll(async () => {
+    const { vendorAccountStore } = await import('../../src/main/vendors/accounts-store')
+    for (const id of added) vendorAccountStore().remove(id)
+    codexHooks.part = null
+  })
+
+  /** "Check again" as window `first` calls it, with the installer's status read as `installed`. */
+  async function checkAgain(trustIn: Record<string, HarnessHooksTrust>): Promise<IpcResult<unknown>> {
+    codexHooks.part = { trust: 'approved', trustIn }
+    codexHooks.asked.length = 0
+    const call = await firstWindowCaller()
+    const { appInstaller } = await import('../../src/main/ipc/harness')
+    const read = vi.spyOn(appInstaller(), 'status').mockResolvedValue(installed)
+    try {
+      return await call('harness.codexHooks')
+    } finally {
+      read.mockRestore()
+    }
+  }
+
+  it('the default CODEX_HOME approves, one account approves and the other does not: `not-approved`', async () => {
+    expect(await checkAgain({ [work]: 'approved', [side]: 'not-approved' })).toStrictEqual({ ok: true, value: { trust: 'not-approved', status: installed } })
+    expect([...codexHooks.asked].sort()).toStrictEqual([side, work])
+  })
+
+  it('the default CODEX_HOME and both accounts approve: `approved`', async () => {
+    expect(await checkAgain({ [work]: 'approved', [side]: 'approved' })).toStrictEqual({ ok: true, value: { trust: 'approved', status: installed } })
+    expect([...codexHooks.asked].sort()).toStrictEqual([side, work])
+  })
+
+  it('one account approves and the other cannot tell: `unknown`, never `approved`', async () => {
+    expect(await checkAgain({ [work]: 'approved', [side]: 'unknown' })).toStrictEqual({ ok: true, value: { trust: 'unknown', status: installed } })
   })
 })
