@@ -39,8 +39,10 @@ Source: [spec.md](../spec.md), раздел «Выжившие — MED», нах
       (`src/renderer/agent-turn/sequence.ts:320`) красный, без mutant-а — зелёный. Исполнитель ставит mutant в своём
       worktree, запускает test (`node scripts/vitest-electron.mjs test/unit/sequence-view.test.tsx`), снимает mutant
       (`git checkout -- src/renderer/agent-turn/sequence.ts`) и записывает оба exit code как evidence.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/sequence-view.test.tsx` exit 1 with mutant S27-M10 (other.step.by !== step.by removed), exit 0 without · mac - · 408cc01caf7a7d9c8727ee68e8a6869c23d1359f
 - [ ] Test проверяет строки, нарисованные на экране; ни один существующий test не изменён (и `answer()` тоже: новый
       ход строится рядом); остальные test-ы файла зелёные.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/sequence-view.test.tsx` exit 0, 31 passed; only a new test and a new fastReads() turn added · mac - · 408cc01caf7a7d9c8727ee68e8a6869c23d1359f
 - [ ] `pnpm lint`, `pnpm typecheck` — exit 0; `ci-ok` зелёный на head PR.
 
 ## Тесты
@@ -51,3 +53,15 @@ Source: [spec.md](../spec.md), раздел «Выжившие — MED», нах
 
 - `src/renderer/agent-turn/sequence.ts` — серия повтора (`:316`–`:322`, условие `:320`).
 - `test/unit/sequence-view.test.tsx` — строка повтора (`:141`), `answer` (`:252`), блок `:274`, образец `:275`, `data-by` (`:284`).
+
+## Итог
+
+- Новый test в `test/unit/sequence-view.test.tsx`, первым в блоке «a turn of a Session read through
+  claudeHome.agentTurn» (`:295`): ход `fastReads()` (`:275`, рядом с `answer()`, который не тронут) — Agent вызывает
+  Agent `ag1` и Read `r1` (1.0–1.1 s), Subagent `task-1` — Read `r2` (1.2–1.3 s) и `r3` (1.4–1.5 s). Test ждёт строку
+  `ag1`, проверяет, что строки `sequence-repeat` нет, а `data-by` у `r1`, `r2`, `r3` — `agent`, `sub:task-1`,
+  `sub:task-1`.
+- Mutant S27-M10 (удалено `other.step.by !== step.by ||`, `sequence.ts:320`): exit 1, красный только новый test.
+  Второй mutant (шаги Subagent-а получают `by` = `AGENT` вместо `subagentLane(taskId)`, `sequence.ts:198`): exit 1,
+  красные новый test и test `:305`. Без mutant-ов — exit 0, 31 passed.
+- Код верен и сейчас: правки в `src/renderer/agent-turn/sequence.ts` нет. Существующие test-ы не тронуты.
