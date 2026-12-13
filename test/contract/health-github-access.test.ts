@@ -176,6 +176,13 @@ describe('GitHub access of a Project', () => {
     expect(checked.detail).toBe('no access to acme/app as alice')
   })
 
+  it('403 without a rate limit: critical, no access to the repository with the status, never ok', async () => {
+    // GitHub refuses the account outright (another account's repository, access revoked): the row is red, not green.
+    const checked = await rowOf({ accounts: [ALICE], repos: { 'acme/app': { alice: 403 } }, account: 'alice' })
+    expect(checked).toMatchObject({ status: 'fail', severity: 'critical' })
+    expect(checked.detail).toBe('no access to acme/app (HTTP 403) as alice')
+  })
+
   it('the account with access: ok with the login, the source of the token and the repository; GH_TOKEN of the environment does not apply', async () => {
     const checked = await rowOf({ accounts: [ALICE], repos: { 'acme/app': { alice: true } }, account: 'alice', token: BAD })
     expect(checked).toMatchObject({ status: 'ok', severity: 'critical', actions: [] })
