@@ -1,7 +1,8 @@
 # 11 — Drafts и Send отказывают repo из трёх частей
 
 Type: task
-Status: open
+Status: claimed 2026-12-13T05:16Z
+Branch: mutation-2026-12-13-r4/11
 Blocked by: —
 Source: [spec.md](../spec.md), раздел «Выжившие — MED», находка M6
 
