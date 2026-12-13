@@ -252,6 +252,20 @@ describe('the tabs', () => {
     expect(screen.getByRole('tab', { name: 'Spec' }).getAttribute('aria-selected')).toBe('true')
   })
 
+  it('Overview: «Results» in the Work summary counts the Tickets with a result, not all Tickets', () => {
+    /** The value right after the term «Results» in the Work summary. */
+    const resultsValue = () => {
+      const term = within(screen.getByTestId('epic-overview-work-summary')).getByText('Results')
+      return term.nextElementSibling?.textContent
+    }
+    // Three Tickets, a Result section only in the first one.
+    view()
+    expect(resultsValue()).toBe('1')
+    cleanup()
+    view(readOf({ tickets: [] }))
+    expect(resultsValue()).toBe('none yet')
+  })
+
   it('Overview of an Epic with nothing yet names each empty part', () => {
     view(readOf({ spec: null, tickets: [] }))
     const panel = within(screen.getByRole('tabpanel'))
