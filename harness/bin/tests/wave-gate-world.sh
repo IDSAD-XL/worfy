@@ -29,7 +29,8 @@ q() { node -e 'const s=JSON.parse(require("fs").readFileSync(process.argv[1],"ut
 STUBS="$T/stubs"; mkdir -p "$STUBS"
 # The stub gate. Its cwd is the tree under test. Every run appends one line to $GATE_LOG:
 # "<n> <tree> <files of the tree>". A file RED in the tree — red, with a failing test line; $GATE_DIR/redonce —
-# red on the first run only; $GATE_DIR/code3 — exit 3; $GATE_DIR/none — "nothing ran"; $GATE_DIR/kill<n> — the n-th run
+# red on the first run only; $GATE_DIR/redthen3 — red on the first run, exit 3 ("not verified") on every run after
+# it (the first run turns it into $GATE_DIR/code3); $GATE_DIR/code3 — exit 3; $GATE_DIR/none — "nothing ran"; $GATE_DIR/kill<n> — the n-th run
 # kills wave-gate (its parent) with that file's signal; $GATE_DIR/hold — the run waits while that file exists (at most
 # 30 s); $GATE_DIR/lockwatch — records the mtime of $GATE_LOCK at the start and at the end of the run, the end once
 # the mtime has moved (at most 10 s later), so a heartbeat that comes late still counts; the holder.json of $GATE_LOCK during the
@@ -99,6 +100,8 @@ if [ -f "$GATE_DIR/unitonce" ]; then rm -f "$GATE_DIR/unitonce"
 if [ -f "$GATE_DIR/fastgreen" ]; then echo "$green (fast): lint"; exit 0; fi
 if [ -f "$GATE_DIR/midred" ]; then rm -f "$GATE_DIR/midred"
   echo "  > echo \"$red (x): bogus\"" >&2; echo "$red (full): test ($passed: lint)" >&2; echo " FAIL  test/unit/red.test.ts > is red" >&2; exit 2; fi
+if [ -f "$GATE_DIR/redthen3" ]; then rm -f "$GATE_DIR/redthen3"; : >"$GATE_DIR/code3"
+  echo "$red (full): test:e2e ($passed: lint test)" >&2; echo " FAIL  test/e2e/flaky.spec.ts > opens the window" >&2; exit 2; fi
 if [ -f "$GATE_DIR/code3" ]; then echo "$unv: stub" >&2; exit 3; fi
 if [ -f "$GATE_DIR/none" ]; then echo "$none (full): stub. This is not green."; exit 0; fi
 if [ -f "$GATE_DIR/redonce" ]; then rm -f "$GATE_DIR/redonce"
