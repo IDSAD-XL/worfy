@@ -1,7 +1,8 @@
 # 06 — story-check: имя хоста, exit code нескольких story, story вне work tree, длина блока
 
 Type: task
-Status: open
+Status: claimed 2026-12-13T05:09Z
+Branch: mutation-2026-12-13-r4/06
 Blocked by: —
 Source: [spec.md](../spec.md), разделы «Выжившие — HIGH» и «Выжившие — MED», находки H7, M11, M12 и M13
 

@@ -5,7 +5,9 @@
 #     handoffs) are green, exit code 0;
 #   - a fragment that does not match the code, a step without a field, personal data in the story, a
 #     header with a commit field and a handoff without `done:` are red, exit code 2, one line per
-#     problem: "<story>:<step>: <what is wrong>"; personal data is printed masked;
+#     problem: "<story>:<step>: <what is wrong>"; personal data is printed masked; the host name of this
+#     machine counts as personal data; a block longer than its range is red; in a run of several stories
+#     the exit code is the worst of them;
 #   - the anchor: a committed story is checked against HEAD of its branch, an uncommitted one (new or
 #     changed) against the working tree, and the output names which; the main branch is refused unless
 #     a commit is named; a branch merged without a rebase while the main branch shifted the quoted lines
@@ -150,6 +152,35 @@ printf '\nRun from /Us''ers/%s/proj on the box.\n' "$NAME" >>"$R/$EN"
 run "$EN"
 check "personal data in the story: exit code 2, the rule named, the value masked" \
     "$([ "$rc" = 2 ] && line_has "$EN:" "home-path" "jd…(4)" && ! grep -q "$NAME" "$T/out" "$T/err" && echo 0 || echo 1)"
+g checkout -q -- "$EN"
+
+# The name of this machine (the stand-in FAKE_HOSTNAME) is personal data too: the script passes the host
+# name to the privacy rules, and the PR of the story would carry the author's machine.
+printf '\nBuilt on %s before the review.\n' "$FAKE_HOSTNAME" >>"$R/$EN"
+run "$EN"
+check "the host name of this machine in the story: exit code 2, the rule host named, the name never printed whole" \
+    "$([ "$rc" = 2 ] && line_has "$EN:" "personal data (host)" && ! grep -qF "$FAKE_HOSTNAME" "$T/out" "$T/err" && echo 0 || echo 1)"
+g checkout -q -- "$EN"
+
+# Several stories in one run: the exit code is the worst of them, so a green story after a red one
+# does not bring it back to 0.
+cp "$FIX/bad-fragment.md" "$R/$EN"
+run "$EN" "$RU"
+check "a red story, then a green one, in one run: exit code 2, the red story's problem and the green one's ok" \
+    "$([ "$rc" = 2 ] && line_has "$EN:2: " "src/cart.ts:10-17" && line_has "$RU: ok" && echo 0 || echo 1)"
+g checkout -q -- "$EN"
+
+# A block longer than its range: lines 3-4 quoted, three lines in the block, the first two of them the
+# code's. The extra line is a problem, not ignored.
+{
+    sed -n 1,35p "$FIX/pr-en.md"
+    printf 'Code: `src/cart.ts:3-4` · key lines: 3\n\n```ts\n'
+    sed -n 3,5p "$FIX/repo/src/cart.ts"
+    sed -n '42,$p' "$FIX/pr-en.md"
+} >"$R/$EN"
+run "$EN"
+check "a block of 3 lines for the range 3-4, the first two matching: exit code 2, the lengths named" \
+    "$([ "$rc" = 2 ] && line_has "$EN:3: " "src/cart.ts:3-4" "the block has 3 lines, the range 2" && echo 0 || echo 1)"
 g checkout -q -- "$EN"
 
 # A committed story names no commit: a Commit field in its header is an error.
@@ -343,6 +374,12 @@ check "epic story on the main branch with no head named: exit code 1, the chapte
 g checkout -q --detach main
 run "$EN"
 check "a HEAD detached on the tip of main: exit code 1, refused" \
+    "$([ "$rc" = 1 ] && has "$T/err" "tip of the main branch (main)" && echo 0 || echo 1)"
+# A story outside the work tree of the code (--repo, the Silent mode) is refused there too: it is never
+# checked against the main branch instead of the PR's head.
+TIPL="$T/loose-tip"; mkdir -p "$TIPL"; cp "$FIX/pr-en.md" "$TIPL/story.md"
+run --repo "$R" "$TIPL/story.md"
+check "a story outside the work tree (--repo), HEAD detached on the tip of main: exit code 1, refused" \
     "$([ "$rc" = 1 ] && has "$T/err" "tip of the main branch (main)" && echo 0 || echo 1)"
 g checkout -q --detach "$PRHEAD"
 run "$EN"
