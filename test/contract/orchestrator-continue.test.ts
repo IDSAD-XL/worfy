@@ -24,7 +24,7 @@ import { Autopilot } from '../../src/main/autopilot/run'
 import { LayoutStore } from '../../src/main/layout/store'
 import { readWorkflow, type EpicStatusRunner } from '../../src/main/workflow/reader'
 import { MAX_RETRIES, RETRY_DELAYS_MS, retryText } from '../../src/shared/agent/continue-plan'
-import type { AgentEvent } from '../../src/shared/agent/events'
+import type { AgentEvent, SessionState } from '../../src/shared/agent/events'
 import { RECHECK_MS, RESUME_MARGIN_MS } from '../../src/shared/autopilot/resume-at'
 import type { OrchestratorView } from '../../src/shared/ipc/orchestrator'
 import { DEFAULT_ACTION_TEMPLATES } from '../../src/shared/projects/action-templates'
@@ -178,6 +178,8 @@ function harness(options: HarnessOptions) {
   let on = options.on ?? true
   /** The Session runs unattended as far as the module asks (a run took it), without a relaunch. */
   let forceUnattended = false
+  /** The state the module reads for the Session instead of its own (null: its own state, the default). */
+  let forceState: SessionState | null = null
   const settingsListeners = new Set<() => void>()
   /** The paused Projects (worfy-polish ticket 183), and who hears of a change of them. */
   const paused = new Set<string>()
@@ -191,7 +193,7 @@ function harness(options: HarnessOptions) {
         send: (text: string, attachments?: Parameters<typeof live.send>[1]) => live.send(text, attachments),
         notice: (text: string) => live.notice(text),
         get state() {
-          return live.state
+          return forceState ?? live.state
         },
         get unattended() {
           return forceUnattended || live.unattended
@@ -273,13 +275,17 @@ function harness(options: HarnessOptions) {
   const setUnattended = (value: boolean): void => {
     forceUnattended = value
   }
+  /** The module reads `value` as the Session's state, without a turn behind it (null: its own state again). */
+  const setState = (value: SessionState | null): void => {
+    forceState = value
+  }
   /** The person pauses the Project, or lifts the pause. */
   const setPaused = (value: boolean, projectId = PROJECT): void => {
     if (value) paused.add(projectId)
     else paused.delete(projectId)
     for (const listener of pauseListeners) listener()
   }
-  return { registry, tracker, orchestrators, continuer, setPaused, open, write, session, sessionId, messages, notices, results, timers: moduleTimers, setOn, setOnSilently, touchSettings, setUnattended, releases, windowEvents, dataRoot }
+  return { registry, tracker, orchestrators, continuer, setPaused, open, write, session, sessionId, messages, notices, results, timers: moduleTimers, setOn, setOnSilently, touchSettings, setUnattended, setState, releases, windowEvents, dataRoot }
 }
 
 /** The local clock time of `at`, as the lines in the transcript show it. */
@@ -693,6 +699,25 @@ describe("Retry now, Cancel and the wait's changes for the countdown (worfy-retr
     await tick(100)
     expect(h.messages()).toHaveLength(2)
     expect(h.timers.live()).toEqual([])
+  })
+
+  it.each(['needs_permission', 'starting'] as const)('Retry now while the Session is %s: nothing is sent, the wait ends, a line says a turn is under way', async (state) => {
+    const h = harness({ script: 'orchestrator-continue-overloaded' })
+    await h.open()
+    h.write(PERSON)
+    await until(() => h.timers.live().length === 1, 'the wait for the continuation')
+    const timer = h.timers.live()[0]!
+    await tick()
+
+    // Not idle and not busy: a permission request waits for the person, or the Session is still starting.
+    h.setState(state)
+    h.continuer.retryNow(PROJECT)
+    await tick(200)
+    expect(h.messages()).toEqual([PERSON])
+    expect(h.continuer.wait(PROJECT)).toBeNull()
+    expect(timer.cancelled).toBe(true)
+    expect(h.notices().at(-1)).toBe('worfy: a turn is under way; nothing was sent, its end decides')
+    expect(h.results()).toEqual([true])
   })
 
   it('Cancel: the wait ends with nothing sent, also when its timer fires later; the next 529 is retry 1 again', async () => {
