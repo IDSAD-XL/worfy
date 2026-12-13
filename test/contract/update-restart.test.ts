@@ -391,6 +391,27 @@ describe('Restart now', () => {
     expect(quit).not.toHaveBeenCalled()
   })
 
+  it('a cancel while GitHub compares the build with the running commit stops it', async () => {
+    readyBuild()
+    const compare = deferred<Awaited<ReturnType<UpdateGitHub['compare']>>>()
+    let asked = false
+    const { restarts: subject, quit } = restarts(new FakeIdle(true), {
+      client: {
+        compare: () => {
+          asked = true
+          return compare.promise
+        },
+      },
+    })
+    const answer = subject.restart('now')
+    await vi.waitFor(() => expect(asked).toBe(true))
+    expect(await subject.restart('cancel')).toEqual({ outcome: 'cancelled' })
+    compare.resolve({ ok: true, value: { status: 'ahead', files: ['src/main/x.ts'], commits: [] } })
+    expect(await answer).toEqual({ outcome: 'cancelled' })
+    expect(spawned).toEqual([])
+    expect(quit).not.toHaveBeenCalled()
+  })
+
   it('worfy quitting while the restart is asked for stops it', async () => {
     readyBuild()
     const env = deferred<Record<string, string>>()
