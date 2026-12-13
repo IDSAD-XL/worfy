@@ -1,7 +1,8 @@
 # 11 — Run history: поздний «Retry» не заменяет другой Run, в Overview блоки только своего Ticket-а
 
 Type: task
-Status: open
+Status: done 2026-12-13T13:03Z
+PR: #3086
 Blocked by: —
 Source: [spec.md](../spec.md), раздел «Выжившие — MED», находки S23-M8 и S23-M9
 
@@ -44,12 +45,16 @@ test напрямую: её рисуют `test/unit/flight-recorder-detail.test.
 
 - [ ] Новый test в `test/unit/flight-recorder-detail.test.tsx`: с mutant-ом «`shown.projectId === projectId &&
       shown.run === run` → `true`» (`src/renderer/flight-recorder/DetailPanel.tsx:127`) красный, без mutant-а — зелёный.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/flight-recorder-detail.test.tsx` with mutant S23-M8 (DetailPanel.tsx:127 run check -> true) exit 1, without it exit 0 · mac - · 429543e6470fc34babe5103bd2b1fbd495989f52
 - [ ] Новый test там же: с mutant-ом «`block.ticket === span.links.ticket` → `true`»
       (`src/renderer/flight-recorder/DetailPanel.tsx:222`) красный, без mutant-а — зелёный.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/flight-recorder-detail.test.tsx` with mutant S23-M9 (DetailPanel.tsx:222 block filter -> true) exit 1, without it exit 0 · mac - · 429543e6470fc34babe5103bd2b1fbd495989f52
 - [ ] Для каждого из двух mutant-ов исполнитель ставит его в своём worktree, запускает test
       (`node scripts/vitest-electron.mjs test/unit/flight-recorder-detail.test.tsx`), снимает mutant
       (`git checkout -- src/renderer/flight-recorder/DetailPanel.tsx`) и записывает оба exit code как evidence.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/flight-recorder-detail.test.tsx` M8 applied exit 1, M9 applied exit 1, both removed by git checkout exit 0 · mac - · 429543e6470fc34babe5103bd2b1fbd495989f52
 - [ ] Ни один существующий test не изменён; остальные test-ы файла зелёные.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/flight-recorder-detail.test.tsx` exit 0 (36 passed; diff only adds two tests) · mac - · 429543e6470fc34babe5103bd2b1fbd495989f52
 - [ ] `pnpm lint`, `pnpm typecheck` — exit 0; `ci-ok` зелёный на head PR.
 
 ## Тесты
@@ -61,3 +66,10 @@ test напрямую: её рисуют `test/unit/flight-recorder-detail.test.
 - `src/renderer/flight-recorder/DetailPanel.tsx` — `retryGithub` (`:113`, проверка Run-а на `:127`), `Overview` (`:214`, фильтр блоков на `:222`, строки «Block» на `:269`–`:271`).
 - `src/renderer/flight-recorder/RunHistoryView.tsx` — поле «Run» (`run-history-choose`, `:89`).
 - `test/unit/flight-recorder-detail.test.tsx` — `twoWaves` (`:36`), `withoutGithub` (`:62`), `fakeMain` (`:78`, `more` и `retry` на `:72`–`:73`), `show` (`:102`), `deferred` (`:110`), `select` (`:118`), `rowOf` (`:122`), test смены Run-а (`:513`).
+
+## Итог
+
+Код верен, менять его не пришлось: оба новых test-а зелёные без mutant-ов. В `test/unit/flight-recorder-detail.test.tsx` два test-а.
+«a «Retry» that answers after another Run was chosen leaves that Run on screen» (блок ««GitHub did not answer» and «Retry»») — поздний ответ «Retry» Run-а NIGHT приходит, когда в поле «Run» уже выбран TWO_WAVES; экран оставляет TWO_WAVES. Красный с mutant-ом S23-M8 (условие → `true`) и с mutant-ом «проверка только `projectId`, без `run`».
+«Overview of a Ticket: «Block» rows of that Ticket only, not of another Ticket of the Run» (блок «the detail panel») — у Ticket-а 03 одна строка «Block» с его причиной, причины Ticket-а 05 нет. Красный с mutant-ом S23-M9.
+Существующие test-ы не менялись.

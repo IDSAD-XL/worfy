@@ -658,6 +658,22 @@ describe("the hub's sources (src/main/asks/sources.ts) over stand-in parts of th
     expect(h.acceptanceLeft).toBe(1)
   })
 
+  it("a Run continued after a restart takes its stop back: the window's run-failed Ask goes", async () => {
+    const h = standIns()
+    const { window } = await start(h)
+
+    h.line({ kind: 'run-started', run: 'run-9', project: ALPHA, epic: 'worfy-memory', at: new Date(T0).toISOString() })
+    h.line({ kind: 'run-stopped', run: 'run-9', project: ALPHA, epic: 'worfy-memory', at: new Date(T0).toISOString(), reason: 'main-red' })
+    await pass(SECOND)
+    expect(window.sent.at(-1)?.asks.map((ask) => ask.kind)).toEqual(['run-failed'])
+
+    // worfy restarted and went on with the same Run: nothing waits for the human any more.
+    await pass(SECOND)
+    h.line({ kind: 'run-continued', run: 'run-9', project: ALPHA, epic: 'worfy-memory', at: new Date().toISOString(), after: 'update' })
+    await pass(SECOND)
+    expect(window.sent.at(-1)?.asks.map((ask) => ask.kind)).toEqual([])
+  })
+
   it('a request whose event carries no time is dated when first seen: an unrelated event after it sends nothing', async () => {
     const h = standIns()
     const { window } = await start(h)

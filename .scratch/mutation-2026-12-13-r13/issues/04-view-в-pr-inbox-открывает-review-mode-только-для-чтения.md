@@ -1,7 +1,8 @@
 # 04 — «View» в PR Inbox открывает Review mode только для чтения; resolved thread не считается в дереве файлов
 
 Type: task
-Status: open
+Status: done 2026-12-13T13:03Z
+PR: #3086
 Blocked by: —
 Source: [spec.md](../spec.md), раздел «Выжившие — MED», находки S22-M1 и S22-M2
 
@@ -53,7 +54,9 @@ Source: [spec.md](../spec.md), раздел «Выжившие — MED», нах
       Исполнитель ставит каждый mutant отдельно в своём worktree, запускает test-ы
       (`node scripts/vitest-electron.mjs test/unit/review-mode.test.tsx`), снимает mutant
       (`git checkout -- src/renderer/pr-review/ReviewMode.tsx`) и записывает exit code с mutant-ом и без как evidence.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/review-mode.test.tsx` exit 1 with S22-M1 (local = readOnly === null) and exit 1 with S22-M2 (!thread.isResolved removed), exit 0 without a mutant · mac - · 2bd2a62056d56df4c7b49eec189f8990194d211b
 - [ ] Ни один существующий test не изменён; остальные test-ы файла зелёные.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/review-mode.test.tsx test/unit/review-comments.test.tsx` exit 0, 51 passed; existing tests untouched · mac - · 2bd2a62056d56df4c7b49eec189f8990194d211b
 - [ ] `pnpm lint`, `pnpm typecheck` — exit 0; `ci-ok` зелёный на head PR.
 
 ## Тесты
@@ -66,3 +69,14 @@ Source: [spec.md](../spec.md), раздел «Выжившие — MED», нах
 - `src/renderer/pr-review/review-store.ts` — `openReviewMode` (`:73`).
 - `src/renderer/pr-inbox/PrInboxView.tsx` — кнопка «View» (`:561`).
 - `test/unit/review-mode.test.tsx` — `row` (`:34`), thread фикстуры (`:56`), `preload` (`:116`), `mountReview` (`:191`), `treeFile` (`:201`), блок «Review mode» (`:248`).
+
+## Итог
+
+- Два новых test-а в `test/unit/review-mode.test.tsx`, в конце блока «Review mode»: «View on this Machine …» (`:504`,
+  store открыт read only, prop `readOnly` — `null`: chip «Read only», ни `prReview.start`, ни `prReview.draft`) и
+  «a resolved thread is not counted in the tree …» (`:516`, thread фикстуры с `isResolved: true`: у
+  `src/net/retry.ts` нет `pr-review-tree-count`). `mountReview` и прежние test-ы не менялись.
+- Mutant S22-M1 (`local = readOnly === null`) — exit 1; S22-M2 (`!thread.isResolved &&` убрано) — exit 1; ещё один,
+  условие chip-а `!local` → `readOnly !== null` — exit 1. Без mutant-а — exit 0 (51 test в двух файлах модуля).
+- Код верен: новые test-ы зелёные на нём без правок.
+- Code story: [04](../stories/04-view-в-pr-inbox-открывает-review-mode-только-для-чтения.md).

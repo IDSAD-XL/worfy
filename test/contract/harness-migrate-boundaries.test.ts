@@ -8,7 +8,7 @@ import { pathToFileURL } from 'node:url'
 import { describe, expect, it } from 'vitest'
 import { applyMigration } from '../../src/main/harness/migrate/apply'
 import { treeHash } from '../../src/main/harness/migrate/restore'
-import { applyOptions, backupDir, everything, findNode, hookCommands, omit, pathWithoutClaude, plan, read, readJson, run, sandbox, selection, treeOf, useSandbox } from './harness-migrate-harness'
+import { applyOptions, backupDir, everything, findNode, git, hookCommands, omit, pathWithoutClaude, plan, read, readJson, run, sandbox, selection, treeOf, useSandbox } from './harness-migrate-harness'
 
 useSandbox()
 
@@ -74,6 +74,29 @@ describe('boundaries, races and what changed after the move', () => {
     // The old places hold the backup's versions again.
     expect(readJson(settingsPath).theme).toBe('dark')
     expect(existsSync(join(projects, 'worfy'))).toBe(false)
+  })
+
+  it("restore.mjs leaves a Harness home's own .git in place: the person's repository keeps its history, after/ has no harness-git", async () => {
+    writeFileSync(join(sandbox.harnessHome, 'notes.md'), 'a note the person committed before the move\n')
+    git(sandbox.harnessHome, 'init', '-q')
+    git(sandbox.harnessHome, 'add', 'notes.md')
+    git(sandbox.harnessHome, 'commit', '-q', '-m', 'A commit made before the move')
+    const own = git(sandbox.harnessHome, 'rev-parse', 'HEAD').trim()
+
+    expect((await applyMigration(selection(plan()), applyOptions())).outcome).toBe('done')
+    expect(readJson(join(backupDir(), 'manifest.json')).harnessGitInit).toBe(false)
+
+    const restored = runRestore()
+    expect(restored.stderr).toBe('')
+    expect(restored.status).toBe(0)
+    expect(existsSync(join(sandbox.harnessHome, '.git', 'HEAD'))).toBe(true)
+    expect(git(sandbox.harnessHome, 'log', '--format=%H %s')).toContain(`${own} A commit made before the move`)
+    // The move's commit in that repository is reverted by a commit; no tracked file differs from it
+    // (the plugin folder and the backup were never tracked).
+    expect(git(sandbox.harnessHome, 'log', '-1', '--format=%s')).toMatch(/^Revert "/)
+    expect(git(sandbox.harnessHome, 'status', '--porcelain', '--untracked-files=no').trim()).toBe('')
+    expect(read(join(sandbox.harnessHome, 'notes.md'))).toBe('a note the person committed before the move\n')
+    expect(existsSync(join(backupDir(), 'after', 'harness-git'))).toBe(false)
   })
 
   it('a second restore.mjs keeps what the first one saved in after/: it says the backup is restored and changes nothing', async () => {

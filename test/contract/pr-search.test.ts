@@ -226,6 +226,24 @@ describe('prSearch.run: the rows', () => {
     expect((await run(bench, 'retry')).fromMemory).toBe(false)
     expect(bench.searchCalls()).toHaveLength(2)
   })
+
+  it('the Project switched its GitHub account: the same search within 60 s asks GitHub again as the new account, not the memory of the old one (mutation-2026-12-13-r12 02)', async () => {
+    const bench = setUp([stubPull(WEB, 5)])
+    writeFileSync(join(bench.gh.dir, 'tokens.json'), JSON.stringify({ [ME]: 'tok-me', 'dev-other': 'tok-other' }))
+    bench.answers([{ q: PROJECT_Q, nodes: [node(WEB, 5)] }])
+    const accounts = { current: ME }
+    const search = new PrSearch({ run: bench.gh.run, account: async () => accounts.current, repos: async () => [API, WEB], inboxRow: () => null, rates: bench.inbox, now: () => bench.clock.now })
+    const ask = async (): Promise<PrSearchResult> => prSearchResultSchema.parse(await search.run(bench.project, { text: 'retry', scope: 'project', cursor: null }))
+    const first = await ask()
+    expect(first.fromMemory).toBe(false)
+    accounts.current = 'dev-other'
+    bench.clock.now += 30_000
+    const switched = await ask()
+    expect(switched.fromMemory).toBe(false)
+    expect(bench.searchCalls()).toHaveLength(2)
+    expect(bench.gh.calls().filter((args) => args[0] === 'auth').map((args) => args[3])).toEqual([ME, 'dev-other'])
+    expectNoWrite(bench.gh)
+  })
 })
 
 describe('prSearch.run: a search split into several', () => {

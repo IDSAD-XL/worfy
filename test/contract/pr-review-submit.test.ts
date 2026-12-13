@@ -314,6 +314,24 @@ describe('Submit review', () => {
     expect(s.posted()).toHaveLength(1)
   })
 
+  it('GitHub 408 (a timeout, not a refusal): the draft keeps its mark, and a Submit right after is refused instead of posting a second copy', { timeout: ms(60_000) }, async () => {
+    const comments = [on(2, 'One.')]
+    const s = await setup(draftOf([{ comment: comments[0]!, by: 'person' }]), { reviews: { status: 408 } })
+    const input = shown({ event: 'COMMENT', body: 'Body.', comments })
+    const failed = await s.submitter.submit(s.root, API, PR, input)
+    expect(failed.outcome).toBe('failed')
+    expect(failed.reason).toContain(UNCONFIRMED)
+    const kept = s.onDisk()
+    expect(kept.state).toBe('draft')
+    // A timed-out POST may have landed: the mark stays, so the next Submit looks on GitHub first.
+    expect(kept.submittingAt).toBeDefined()
+    const soon = await s.submitter.submit(s.root, API, PR, input)
+    expect(soon.outcome).toBe('refused')
+    expect(soon.reason).toContain(NOT_LISTED_YET)
+    expect(s.writes().filter(isPost)).toHaveLength(1)
+    expect(s.writes()).toHaveLength(1)
+  })
+
   it('GitHub 500 with the review landed: the next Submit finds it and only marks the draft submitted', { timeout: ms(60_000) }, async () => {
     const comments = [on(2, 'One.')]
     const s = await setup(draftOf([{ comment: comments[0]!, by: 'person' }]), { reviews: { status: 502, landed: true } })

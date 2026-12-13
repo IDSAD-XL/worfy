@@ -12,8 +12,9 @@ import { projectLimitsDeps, projectSettingsAccountOf } from '../../src/main/agen
 import type { QueryHandle, QueryRequest } from '../../src/main/agent/session'
 import { LimitsWait } from '../../src/main/autopilot/limits-wait'
 import { writeProjectVendorAccounts } from '../../src/main/projects/settings'
+import type { LimitWindow } from '../../src/shared/agent/limits'
 import { RESUME_MARGIN_MS } from '../../src/shared/autopilot/resume-at'
-import type { VendorAccount } from '../../src/shared/vendors/account'
+import { firstVendorAccountId, type VendorAccount } from '../../src/shared/vendors/account'
 import { removeTestTree } from '../remove'
 import { scriptNode } from '../script-node'
 import { ms } from '../time-scale'
@@ -167,5 +168,33 @@ describe('the Limits wait of an Autopilot run', () => {
     const hit = { window: 'five_hour', resetsAt: null }
     expect(waitOf('work-project').plan(hit)).toMatchObject({ kind: 'at', at: RESET_WORK * 1000 + RESUME_MARGIN_MS })
     expect(waitOf('own-project').plan(hit)).toMatchObject({ kind: 'at', at: RESET_FIRST * 1000 + RESUME_MARGIN_MS })
+  })
+})
+
+describe('the Limits of two Codex accounts', () => {
+  const CODEX_WORK = 'codexwork0000example'
+  const CODEX_ACCOUNTS: VendorAccount[] = [...ACCOUNTS, { id: CODEX_WORK, vendor: 'codex', label: 'Work', folder: '/accounts/codex-work', signIn: null, addedAt: '2026-12-01T00:00:00.000Z' }]
+  /** The windows of Codex as its driver reads them, with the 5-hour one used `usedPercent`. */
+  const codexWindows = (usedPercent: number): LimitWindow[] => [
+    { vendor: 'codex', id: 'primary', label: '5h', usedPercent, windowMinutes: 300, resetsAt: RESET_FIRST, state: 'ok', receivedAt: NOW, source: 'read' },
+  ]
+
+  it('give a Project the Codex windows of the Codex account it names, and another Project those of the first account', () => {
+    const limits = new LimitsByAccount({ dataDir, now: () => NOW, watch: null, accounts: () => CODEX_ACCOUNTS })
+    open.push(limits)
+    limits.of(null).setWindows('codex', codexWindows(10))
+    limits.of(CODEX_WORK).setWindows('codex', codexWindows(90))
+    const deps = projectLimitsDeps(limits, (projectId, vendor) => (projectId === 'work' && vendor === 'codex' ? CODEX_WORK : firstVendorAccountId(vendor)))
+
+    expect(deps.windows('codex', 'work')?.map((window) => window.usedPercent)).toEqual([90])
+    expect(deps.windows('codex', 'own')?.map((window) => window.usedPercent)).toEqual([10])
+  })
+
+  it('keep the first Codex account on the Machine Limits and its files, as the first Claude account is', () => {
+    const limits = new LimitsByAccount({ dataDir, now: () => NOW, watch: null, accounts: () => CODEX_ACCOUNTS })
+    open.push(limits)
+    expect(limits.of(firstVendorAccountId('codex'))).toBe(limits.of(null))
+    expect(limitsFileOf('codex-first')).toBe(LIMITS_FILE)
+    expect(statuslineFileOf('codex-first')).toBe(STATUSLINE_FILE)
   })
 })

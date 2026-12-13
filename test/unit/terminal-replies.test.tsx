@@ -242,7 +242,7 @@ async function terminal(options: { otherScreen: boolean; duringOpen?: (pty: Stan
       return { ok: false, error: String(error) }
     }
   }
-  return { registry, pty, other, view }
+  return { registry, pty, other, view, sink }
 }
 
 /** Mounts the Node and waits until it shows the shell in `state` and xterm.js has parsed all it was given. */
@@ -595,6 +595,21 @@ describe('output after the shell exited on its own (worfy-polish ticket 38)', ()
 
     expect(firstLine(xterm)).toBe('old|')
     expect(firstLine(next)).toBe('early|new|')
+  })
+})
+
+// Main numbers every chunk by the length of all output up to its end; the registry here never sends
+// a chunk that overlaps the kept output (pty.print numbers its own), so this test sends one itself.
+describe('a chunk that overlaps the kept output', () => {
+  it('only the part past what the replay already showed is written', async () => {
+    const { pty, sink } = await terminal()
+    pty.print('abc')
+    const { xterm } = await mount()
+
+    act(() => sink.output('bcd', 4))
+    await parsed(xterm)
+
+    expect(firstLine(xterm)).toBe('abcd')
   })
 })
 

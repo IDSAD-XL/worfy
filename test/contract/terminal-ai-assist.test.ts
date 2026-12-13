@@ -541,6 +541,19 @@ describe('a request in flight', () => {
     expect(await fix).toEqual({ ok: false, reason: 'failed', detail: 'error_during_execution' })
     expect(sdk.queries).toHaveLength(1)
   })
+
+  // The SDK reports an API error, an overload or a sign-in text as a "success" result flagged is_error: its text is no
+  // command, and it must never land in the Terminal's line, where a person could run it with Enter.
+  it('fails a request whose success result is flagged is_error, never offering its text as a command', async () => {
+    const { service, sdk } = world()
+    const { answer } = await start(service, 'request', { request: 'status' })
+    sdk.claimedSpare.query?.push({ type: 'result', subtype: 'success', is_error: true, result: 'API Error: 529 Overloaded' })
+    sdk.claimedSpare.query?.end()
+    sdk.claimedSpare.resolveClaim()
+    const got = await answer
+    expect(got).toMatchObject({ ok: false, reason: 'failed' })
+    expect(got).not.toHaveProperty('command')
+  })
 })
 
 // ---- Limits, settings, refusals before the SDK -----------------------------------------------------

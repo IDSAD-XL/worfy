@@ -156,6 +156,22 @@ describe('the save signal', () => {
     onlyReads(gitCalls)
   })
 
+  it('the same edit made again after a clean state is sent again: "nothing" forgets the last message', async () => {
+    const { save, queue, gitCalls } = signal()
+    const map = join(repo, 'docs', 'product', 'roadmap', 'map.md')
+    writeFileSync(map, '# Roadmap, edit C\n')
+    expect((await save.signal(PROJECT)).kind).toBe('sent')
+    expect(queue.size).toBe(1)
+    // The edit is undone: the file is back at the committed version, nothing to save.
+    git('checkout', '--', 'docs/product/roadmap/map.md')
+    expect(await save.signal(PROJECT)).toEqual({ kind: 'nothing' })
+    // The very same edit again is a new change to save, not the one already sent.
+    writeFileSync(map, '# Roadmap, edit C\n')
+    expect((await save.signal(PROJECT)).kind).toBe('sent')
+    expect(queue.size).toBe(2)
+    onlyReads(gitCalls)
+  })
+
   it('no changes under docs/product: no message, and product_save answers "nothing to save"', async () => {
     const { save, queue, gitCalls } = signal()
     writeFileSync(join(repo, 'README.md'), '# demo, edited\n')

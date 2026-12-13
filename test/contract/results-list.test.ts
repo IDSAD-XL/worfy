@@ -12,7 +12,8 @@
 import { execFileSync } from 'node:child_process'
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join, relative } from 'node:path'
+import * as nodePath from 'node:path'
+import { join, relative, resolve } from 'node:path'
 import type { IpcMainInvokeEvent } from 'electron'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { pictureAtWidth, TILE_PICTURE_WIDTH } from '../../src/shared/images'
@@ -87,6 +88,8 @@ let gitCalls: (readonly string[])[]
 let layoutAsked: number
 let layoutOf: (root: string) => ProjectLayout
 let saveStory: typeof import('../../src/main/stories/store').saveStory
+/** The parts the hub's sources are made of; a test that changes one part builds its own sources from the rest. */
+let parts: import('../../src/main/results/sources').ResultsParts
 
 /** git in the fixture repository, with the commit time `at`. */
 function git(args: string[], at = '2026-11-01T00:00:00Z'): string {
@@ -217,7 +220,7 @@ beforeEach(async () => {
   })
   const node = { id: 'c1', kind: 'card', x: 0, y: 0, data: { lastEditor: 'session-1', links: [{ epic: 'e', num: 3 }] } } as unknown as LayoutNode
   hub = new ResultsHub(
-    new ResultSources({
+    new ResultSources((parts = {
       project: (id) => {
         if (id !== PROJECT) throw new Error(`no Project ${id}`)
         return { id, root, dataDir }
@@ -243,7 +246,7 @@ beforeEach(async () => {
       topicsPollMs: 50,
       pictures,
       onCardDataSet: data.onCardDataSet,
-    }),
+    })),
     { gapMs: 150, now: () => Date.now() },
   )
   const { registerIpc, appUrlMatcher } = await import('../../src/main/ipc/index')
@@ -302,6 +305,53 @@ describe('results.get', () => {
     await vi.waitFor(() => expect(byId(lastOf(linked), 'prototype:parity/second.html')).toBeDefined(), { timeout: ms(3000), interval: 20 })
     await vi.waitFor(() => expect(lastOf(own)).toEqual(lastOf(linked)), { timeout: ms(3000), interval: 20 })
     for (const state of linked.sent) for (const result of state.results) expect(result.image).not.toEqual({ status: 'none', reason: 'other-machine' })
+  })
+
+  // A Card whose folder the Card store does not count as there — a link out of this Machine, or gone — is no Result, though
+  // a folder of that name is on the disk: the list does not walk it.
+  it('leaves out a Card the Card store says is not there, though its folder is on the disk', async () => {
+    const { ResultSources } = await import('../../src/main/results/sources')
+    const store = parts.cards
+    const sources = new ResultSources({
+      ...parts,
+      cards: {
+        list: async (projectId) => (await store.list(projectId)).map((info) => (info.cardId === 'c1' ? { ...info, exists: false } : info)),
+        cardDir: (projectId, cardId) => store.cardDir(projectId, cardId),
+        onChange: (listener) => store.onChange(listener),
+        watch: (projectId) => store.watch(projectId),
+      },
+    })
+    expect(statSync(join(dataDir, 'cards', 'c1', 'index.html')).isFile()).toBe(true)
+    expect((await sources.read(PROJECT)).map((result) => result.id)).toEqual(['prototype:parity/prototype-panel.html', 'screenshot:e/evidence/03-panel-light.png'])
+  })
+
+  // The Product Session folder is a link to a share of another host (a UNC path): nothing in it is read, the rest of the
+  // list is. The walk of the links runs under Windows path rules only (walkLinks of src/main/remote-links.ts), so the
+  // sources get the Windows separator over this machine's own path functions: on Windows that is its path rules as they
+  // are; elsewhere the files are still found on this disk, and the walk asks the stand-in links below.
+  it('reads no prototype when the Product Session folder is a link to a share of another host', async () => {
+    const { ResultSources } = await import('../../src/main/results/sources')
+    const product = resolve(root, 'docs', 'product')
+    const asked: string[] = []
+    const read: string[] = []
+    const sources = new ResultSources({
+      ...parts,
+      paths: { ...nodePath, sep: '\\' },
+      links: {
+        isLink: (path) => {
+          asked.push(path)
+          return Promise.resolve(resolve(path) === product)
+        },
+        readlink: (path) => {
+          read.push(path)
+          return Promise.resolve('\\\\files\\share\\product')
+        },
+      },
+    })
+    expect((await sources.read(PROJECT)).map((result) => result.id)).toEqual(['card:c1', 'screenshot:e/evidence/03-panel-light.png'])
+    // The walk found the link and read where it leads; it asked nothing of the share.
+    expect(read.map((path) => resolve(path))).toEqual([product])
+    expect(asked.some((path) => path.includes('\\\\files'))).toBe(false)
   })
 })
 
