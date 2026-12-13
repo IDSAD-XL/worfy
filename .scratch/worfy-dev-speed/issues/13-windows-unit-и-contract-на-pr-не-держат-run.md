@@ -40,6 +40,7 @@ test-ов, когда список PR содержит хоть один фай�
 ## Готово, когда
 
 - [ ] Таблица п. 1 в «Итог»: job, очередь, установка, test-ы — по code run-ам окна Ticket-а 10 с critical path `windows`.
+  - evidence: commit pass · worfy-dev-speed/13: the measure of the windows jobs and the code story · - - · 939782d217385e3b048d2944aa92d6e81e8e9d89
 - [ ] `test/contract/ci-workflow.test.ts`: каждый shell test Harness по-прежнему идёт ровно в одном job-е; run просит не
       больше 20 Linux и Windows job-ов — красный до правки там, где правка меняет число частей, exit 0 после.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/ci-workflow.test.ts` exit 0 (325 passed); before the fix exit 1 (7 failed) · mac - · e35ba3da017252e25b14ee6b99fdaa060f41dc4e
