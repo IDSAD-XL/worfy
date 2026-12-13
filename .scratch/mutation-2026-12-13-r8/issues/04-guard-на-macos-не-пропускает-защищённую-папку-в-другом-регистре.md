@@ -1,7 +1,7 @@
 # 04 — Guard на macOS не пропускает защищённую папку, написанную в другом регистре
 
 Type: task
-Status: open
+Status: claimed 2026-12-13T07:28Z
 Blocked by: —
 Source: [spec.md](../spec.md), раздел «Выжившие — HIGH», находка H5
 
@@ -47,7 +47,9 @@ platform: "darwin" })`, и `areaOf(…, { platform: "darwin" })`:
       `foldsCase`» (`harness/lib/protected-areas.cjs:78`) он красный, без mutant-а — зелёный. Исполнитель ставит
       mutant в своём worktree, запускает файл (`bash harness/hooks/tests/guard-areas.test.sh`), снимает mutant
       (`git checkout -- harness/lib/protected-areas.cjs`) и записывает оба exit code как evidence.
+  - evidence: test-run pass · `bash harness/hooks/tests/guard-areas.test.sh` exit 1 with the mutant (foldsCase without darwin: "the module on macOS: - - - ssh"), exit 0 without it · mac - · d992ab3e685421ee7c7e0c0e656a695e73ff9924
 - [ ] Ни один существующий test не изменён; остальные test-ы файла зелёные.
+  - evidence: test-run pass · `bash harness/hooks/tests/guard-areas.test.sh` exit 0, passed 263, failed 0; the diff only adds a block · mac - · d992ab3e685421ee7c7e0c0e656a695e73ff9924
 - [ ] CI job Windows harness-scripts зелёный на head PR.
 - [ ] `pnpm lint`, `pnpm typecheck` — exit 0; `ci-ok` зелёный на head PR.
 
@@ -59,3 +61,13 @@ platform: "darwin" })`, и `areaOf(…, { platform: "darwin" })`:
 
 - `harness/lib/protected-areas.cjs` — `foldsCase` (`:78`), `keyOf` (`:82`, свёртка регистра `:90`), `areaOf` (`:198`).
 - `harness/hooks/tests/guard-areas.test.sh` — `FOLDS` (`:29`), случай `~/.CLAUDE` (`:144`), блок модуля на путях Windows (`:358`–`:371`).
+
+## Итог
+
+- Новый test «the module on macOS» в `harness/hooks/tests/guard-areas.test.sh:373-387`, сразу после блока модуля на
+  путях Windows: платформа подставлена аргументом, `~/.SSH/id` и `~/.Claude/settings.json` на `darwin` → `ssh` и
+  `claude-home`; на `linux` `~/.SSH/id` → не область, `~/.ssh/id` → `ssh` (контроль, что области на Linux строятся).
+- Код верен и сейчас: правки в `harness/lib/protected-areas.cjs` нет. Существующие test-ы не тронуты; файл — 263 passed, 0 failed.
+- Mutant «`foldsCase` без `darwin`» (`protected-areas.cjs:78`) — exit 1, красный только новый test (`- - - ssh`); случай
+  `~/.CLAUDE` через guard на Mac его по-прежнему пропускает. Mutant «`foldsCase` и для `linux`» — exit 1, красный только
+  новый test (`ssh claude-home ssh ssh`). Без mutant-а — exit 0.
