@@ -46,8 +46,46 @@ Source: Ticket 239 (разложение цены на решённый run пи
 
 - [ ] В папке без profile-а правила не велят звать `worfy:reviewer` по умолчанию; в проекте с profile-ом Phase 2
   прежняя; test на текст правил — красный до правки, зелёный после.
+  - evidence: test-run pass · `bash harness/hooks/tests/rules-hooks.test.sh` exit 0 (396 passed; before the rule edit 5 FAIL, exit 1) · mac - · 1a47e4c49bdd956ed609e5605b40025fcfc5beea
 - [ ] Оценка экономии на наборе пилота в «Итог»: 3.514 USD прямых, цена `worfy` на решённый run (45.774 − 3.514) / 22
   = 1.921 USD вместо 2.081; повтор (пункт 4) — по решению Orchestrator-а.
 - [ ] `pnpm lint` — exit 0; `ci-ok` зелёный на head PR.
+  - evidence: test-run pass · `pnpm lint` exit 0; `pnpm typecheck` exit 0 · mac - · 1a47e4c49bdd956ed609e5605b40025fcfc5beea
 
 ## Итог
+
+**Правка** (`harness/hooks/rules/orchestrator.md`, три места):
+
+- Phase 2 — новый пункт «No profile — no reviewer by default» первым в списке, до правил размера: когда `profile`
+  выходит с кодом 3 (папку не покрывает ни один profile), `worfy:reviewer` не запускается, пока пользователь не
+  попросит review. Session прогоняет test-ы проекта сама и пишет в отчёте одной строкой, что review subagent-ом не
+  было и почему. Пункт кончается тем, что в проекте с profile-ом решают два правила размера, как были.
+- Шаг 4 «Default loop»: «…unless the change is small enough to skip it there or no profile covers the directory».
+- Раздел «Project profile», код `3`: в список отказов без profile-а добавлено «no reviewer unless the user asks
+  (Phase 2)». Линзы для review без profile-а в пункте «Anything larger» помечены как линзы review, о котором
+  попросил пользователь.
+
+Правила Ticket-а 238 не тронуты: Phase 2 по-прежнему начинается с размера diff-а без новых test case-ов, тексты
+«Small change» и «Anything larger» прежние, глубина review из Ticket-а побеждает размер. Исключение привязано только
+к коду 3: сломанный profile или реестр (коды 1 и 2) исключения не получает. Папка, где у Harness нет реестра вовсе,
+сейчас даёт код 1 — её переводит в «нет profile-а» Ticket 242; до него в такой папке Phase 2 прежняя.
+
+**Test** (`harness/hooks/tests/rules-hooks.test.sh`, после блока Ticket-а 238). Проверки:
+- пункт без profile-а есть дословно: код 3, без reviewer-а, test-ы сам, одна строка в отчёте, возврат к правилам
+  размера в проекте с profile-ом;
+- пункт стоит до «Small change»;
+- исключение одно и не называет коды `1`, `2`, `4`;
+- шаг 4 называет оба освобождения (прежняя дословная проверка шага 4 заменена новой строкой);
+- код `3` в «Project profile» называет исключение.
+
+До правки 5 FAIL (391 passed, exit 1), после — 396 passed, exit 0. Mutant-ы в своём worktree, каждый красный, файл
+возвращён (первые два прогнаны одним запуском: 3 FAIL, по текстам сообщений 2 от первого и 1 от второго):
+1. Исключение на коды `1` или `3` — 2 FAIL (дословный пункт и проверка кодов).
+2. Шаг 4 без «or no profile covers the directory» — 1 FAIL.
+3. Пункт без profile-а перенесён после «Anything larger» — 1 FAIL.
+
+**Оценка экономии на наборе пилота** (`evals-history/pilot-2026-12/cost-breakdown.md`): `worfy:reviewer` — 12 вызовов,
+3.514 USD (False «done» 3.111, SCBench 0.403). Без них цена `worfy` на решённый run — (45.774 − 3.514) / 22 = 1.921 USD
+вместо 2.081 (−7.7 %), при условии, что решено по-прежнему 22 из 54. Ходы главной Session-и вокруг review (бриф,
+чтение вердикта) в оценку не входят — экономия может быть больше. Повтор False «done» и SCBench с `--branch worfy`
+(пункт 4) — по решению Orchestrator-а; код не может проверить, зовёт ли модель reviewer-а.
