@@ -1,7 +1,7 @@
 # 01 — «Remove from list» и «Add project» с одной Linked machine идут на ту Machine
 
 Type: task
-Status: open
+Status: claimed 2026-12-13T07:34Z
 Blocked by: —
 Source: [spec.md](../spec.md), раздел «Выжившие — MED», находки M5 и M7
 

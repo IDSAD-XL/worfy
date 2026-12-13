@@ -322,6 +322,41 @@ describe('the Projects of Linked machines', () => {
     expect((option(Z) as HTMLButtonElement).disabled).toBe(false)
   })
 
+  it("\"Remove from list\" on a row of a Linked machine with Full access goes to that Machine, never to this one (mutation-2026-12-13-r9 ticket 01)", async () => {
+    const link = linkState([
+      { id: M, name: 'Mini' },
+      { id: Z, name: 'Zeta' },
+    ])
+    const { calls } = await loadModules({ link, linked: linkedState([{ id: M, sharing: 'yes', readOnly: true }, { id: Z, sharing: 'yes' }]) })
+    const { default: ProjectsSection } = await import('../../src/renderer/shell/sidebar/ProjectsSection')
+    render(<ProjectsSection />)
+    await waitFor(() => expect(screen.getAllByTestId('project-row')).toHaveLength(6))
+    const [, , zeta] = screen.getAllByTestId('machine-group')
+    const row = within(zeta!).getAllByTestId('project-row')[0]!
+    const id = row.getAttribute('data-project-id')
+    expect(id).toBe('z-one-00000001')
+
+    fireEvent.contextMenu(row)
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Remove from list' }))
+    // The id is a hash of the path: the same folder on this Machine has the same id, so a removal sent here would drop this Machine's own Project.
+    await waitFor(() => expect(calls).toContainEqual(['linked.invoke', { machine: Z, channel: 'projects.remove', input: { id } }]))
+    expect(calls.filter(([channel]) => channel === 'projects.remove')).toEqual([])
+  })
+
+  it('with exactly one Linked machine "Add project" asks for the Machine first: this one or the Linked one (mutation-2026-12-13-r9 ticket 01)', async () => {
+    await loadModules({ link: linkState([{ id: M, name: 'Mini' }]), linked: linkedState([{ id: M, sharing: 'yes' }]) })
+    const { default: ProjectsSection } = await import('../../src/renderer/shell/sidebar/ProjectsSection')
+    render(<ProjectsSection />)
+    await waitFor(() => expect(screen.getAllByTestId('project-row')).toHaveLength(4))
+
+    fireEvent.click(screen.getByRole('button', { name: 'Add project' }))
+    const step = await screen.findByTestId('add-project-machine')
+    const options = within(step).getAllByTestId('add-project-machine-option')
+    expect(options.map((option) => option.getAttribute('data-machine-id'))).toEqual([null, M])
+    expect(options.map((option) => (option as HTMLButtonElement).disabled)).toEqual([false, false])
+    expect(within(options[1]!).getByText('Mini')).toBeTruthy()
+  })
+
   it("choosing a Project of M does not call projects.select: the window loads again on M with that Project", async () => {
     const { calls } = await loadModules({ link: linkState([{ id: M, name: 'Mini' }]), linked: linkedState([{ id: M, sharing: 'yes' }]) })
     const { default: ProjectsSection } = await import('../../src/renderer/shell/sidebar/ProjectsSection')
