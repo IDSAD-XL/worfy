@@ -810,6 +810,16 @@ describe('The service', () => {
     expect(service.snapshot().restartWhenIdle).toBe(false)
   })
 
+  it('off with restarts at hand, still refuses a restart and a roll back and never reaches them', async () => {
+    const restarts = { restart: vi.fn(), rollback: vi.fn(), pending: false } as unknown as Restarts
+    const service = new UpdateService({ enabled: false, running: () => ({ commit: '', version: '' }), client, stateFile: () => stateFile, broadcast: () => undefined, restarts })
+    const off = { outcome: 'refused', reason: 'Update is off in this copy of worfy' }
+    expect(await service.restart('now')).toEqual(off)
+    expect(await service.rollback(() => Promise.resolve(true))).toEqual(off)
+    expect(restarts.restart).not.toHaveBeenCalled()
+    expect(restarts.rollback).not.toHaveBeenCalled()
+  })
+
   it('keeps idle in the state, reads the last restart at the start and shows the wish in the snapshot', async () => {
     readyBuild()
     writeFileSync(resultFile(dir), JSON.stringify({ ok: true, action: 'install', commit: BUILT_SHA, previous: null, notes: [] }))

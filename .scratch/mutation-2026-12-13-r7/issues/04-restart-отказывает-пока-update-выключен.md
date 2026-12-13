@@ -1,7 +1,7 @@
 # 04 — Restart отказывает, пока Update выключен
 
 Type: task
-Status: open
+Status: claimed 2026-12-13T12:46Z
 Blocked by: —
 Source: [spec.md](../spec.md), раздел «Выжившие — MED», находка M1
 
