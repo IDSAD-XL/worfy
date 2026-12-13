@@ -66,6 +66,22 @@ describe('foldTranscript', () => {
     expect(done[1]).toMatchObject({ kind: 'text', text: 'Hello, **world**', streaming: false })
   })
 
+  // mutation-2026-12-13-r6 ticket 01: a finished text row is not the stream's row any more, so the
+  // next message of the same turn opens its own row instead of overwriting the first one.
+  it('keeps a finished message when the next one streams after a tool call in the same turn', () => {
+    const items = foldTranscript([delta('A '), delta('part'), text('A whole'), toolUse('t1', 'Read', {}), delta('B '), delta('part'), text('B whole')])
+    expect(items.map((item) => item.kind)).toEqual(['text', 'tools', 'text'])
+    expect(items[0]).toMatchObject({ kind: 'text', text: 'A whole', streaming: false })
+    expect(items[2]).toMatchObject({ kind: 'text', text: 'B whole', streaming: false })
+  })
+
+  it("puts the SDK's synthetic text on its own row and leaves the streaming message as it is", () => {
+    const items = foldTranscript([delta('part'), text('service', { synthetic: true })])
+    expect(items.map((item) => item.kind)).toEqual(['text', 'text'])
+    expect(items[0]).toMatchObject({ kind: 'text', text: 'part', streaming: true })
+    expect(items[1]).toMatchObject({ kind: 'text', text: 'service', synthetic: true })
+  })
+
   it('groups consecutive tool calls and pairs each with its result', () => {
     const items = foldTranscript([
       toolUse('t1', 'Bash', { command: 'epic-status --json' }),
