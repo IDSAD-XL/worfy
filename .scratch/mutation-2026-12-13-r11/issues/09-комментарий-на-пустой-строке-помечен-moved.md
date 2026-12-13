@@ -1,7 +1,7 @@
 # 09 — комментарий review на пустой строке после нового head помечен `moved`, а не переезжает
 
 Type: task
-Status: open
+Status: claimed 2026-12-13T09:31Z
 Blocked by: —
 Source: [spec.md](../spec.md), раздел «Выжившие — MED», находка S18-M4
 
