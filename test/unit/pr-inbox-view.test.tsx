@@ -1404,6 +1404,40 @@ describe('the read on opening the view (worfy-polish 125)', () => {
     expect(screen.queryByTestId('pr-inbox-reading')).toBeNull()
     expect(screen.getAllByTestId('pr-inbox-row').length).toBeGreaterThan(0)
   })
+
+  it('an earlier answer that comes after the read on opening does not replace its newer snapshot (mutation-2026-12-13-r9 ticket 04)', async () => {
+    const older = snapshotOf('web-00000001', { groups: [{ group: 'ready', rows: [row(API, 120, { title: 'Old title' })] }] })
+    const newer = snapshotOf('web-00000001', { groups: [{ group: 'ready', rows: [row(API, 120, { title: 'New title' })] }] })
+    // The first, plain request is held until the test answers it; the read on opening answers at once.
+    let answerFirst: (result: IpcResult<unknown>) => void = () => undefined
+    preload({
+      inbox: { 'web-00000001': older },
+      models: { [WEB_ROOT]: WEB_MODEL },
+      answers: {
+        'prInbox.get': (input) =>
+          (input as { opened?: boolean }).opened === true
+            ? { ok: true, value: newer }
+            : new Promise<IpcResult<unknown>>((resolve) => {
+                answerFirst = resolve
+              }),
+      },
+    })
+    const { PullRequestsView } = await import('../../src/renderer/pr-inbox/PrInboxView')
+    const { setView } = await import('../../src/renderer/session/navigation')
+    render(<PullRequestsView />)
+    await waitFor(() => expect(main.calls.filter((call) => call.channel === 'prInbox.get')).toHaveLength(1))
+
+    await act(async () => setView('pull-requests'))
+    await waitFor(() => expect(openReads()).toHaveLength(1))
+    // The title shows in the row and in the pane of the selected PR.
+    await waitFor(() => expect(screen.queryAllByText('New title').length).toBeGreaterThan(0))
+
+    // The plain request asked before the read answers last, with the older snapshot: it is dropped.
+    await act(async () => answerFirst({ ok: true, value: older }))
+    await act(async () => Promise.resolve())
+    expect(screen.queryAllByText('New title').length).toBeGreaterThan(0)
+    expect(screen.queryAllByText('Old title')).toHaveLength(0)
+  })
 })
 
 describe('openPrInboxOf with a PR', () => {

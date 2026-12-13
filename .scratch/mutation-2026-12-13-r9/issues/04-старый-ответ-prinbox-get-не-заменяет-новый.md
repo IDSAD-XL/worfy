@@ -1,7 +1,7 @@
 # 04 — старый ответ `prInbox.get` не заменяет новый в Pull requests
 
 Type: task
-Status: open
+Status: claimed 2026-12-13T07:38Z
 Blocked by: —
 Source: [spec.md](../spec.md), раздел «Выжившие — MED», находка M2
 
