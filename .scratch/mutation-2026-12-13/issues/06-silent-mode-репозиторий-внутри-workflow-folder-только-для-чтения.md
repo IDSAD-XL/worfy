@@ -37,7 +37,9 @@ mutant-ом worfy даёт править README репозитория Project-
       (`src/main/ipc/epic.ts:407`) он красный, без mutant-а — зелёный. Исполнитель ставит mutant в своём worktree,
       запускает test (`node scripts/vitest-electron.mjs test/contract/epic-edit.test.ts`), снимает mutant
       (`git checkout`) и записывает оба exit code как evidence.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/epic-edit.test.ts` exit 1 with the mutant (check of src/main/ipc/epic.ts:407 removed), exit 0 without it · mac - · 0d00dc3d0c7d38deeba40e1ad8e17a09d42113bb
 - [ ] Ни один существующий test не изменён; остальные test-ы файла зелёные.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/epic-edit.test.ts` exit 0, 20 of 20 passed; no existing test changed · mac - · 0d00dc3d0c7d38deeba40e1ad8e17a09d42113bb
 - [ ] `pnpm lint`, `pnpm typecheck` — exit 0; `ci-ok` зелёный на head PR.
 
 ## Тесты
@@ -48,3 +50,20 @@ mutant-ом worfy даёт править README репозитория Project-
 
 - `src/main/ipc/epic.ts` — `readOnlyReason` (`:403`), список репозиториев (`:406`), проверка (`:407`).
 - `test/contract/epic-edit.test.ts` — раздел «Silent mode» и его layout (`:256`, `:260`).
+
+## Итог
+
+- Код не менялся: `readOnlyReason` (`src/main/ipc/epic.ts:403-411`, на `origin/main` строки те же) уже отказывает.
+  Добавлен один test в `test/contract/epic-edit.test.ts:396` (раздел «Silent mode», на `origin/main` начинается с
+  `:270`); существующие test-ы не тронуты.
+- Layout test-а: корень Project-а `<Workflow folder>/app` и репозиторий `layout.repos` `<Workflow folder>/lib`, в
+  каждом `README.md`. Документ Workflow folder вне репозиториев (`product/sync/notes.md`) открыт для правки
+  (`readOnly: null`). README обоих репозиториев `epic.material` отдаёт с `readOnly` «a file of a repository of the
+  Project» и без версии; `epic.edit` с настоящей версией файла на диске отказывает с той же причиной; оба README,
+  Workflow folder и data folder не изменены.
+- Mutant-ы, каждый снят `git checkout`, запуск `node scripts/vitest-electron.mjs test/contract/epic-edit.test.ts`:
+  - проверка `:407` снята (`if (false && …)`) — exit 1;
+  - из списка `:406` убраны пути `layout.repos` (остаётся корень) — exit 1, существующие test-ы этот mutant не ловили:
+    в них корень и репозиторий — одна папка;
+  - из списка `:406` убран корень Project-а (остаются `layout.repos`) — exit 1.
+- Без mutant-ов — exit 0, 20 из 20. `pnpm typecheck` — exit 0, `pnpm lint` — exit 0.
