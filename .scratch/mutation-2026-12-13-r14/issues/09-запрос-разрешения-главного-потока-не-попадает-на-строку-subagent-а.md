@@ -1,7 +1,7 @@
 # 09 — запрос разрешения на вызов главного потока не попадает на строку Subagent-а
 
 Type: task
-Status: open
+Status: claimed 2026-12-13T12:55Z
 Blocked by: —
 Source: [spec.md](../spec.md), раздел «Выжившие — MED», находка S25-M1
 
