@@ -270,6 +270,19 @@ describe('agent channels on the fake agent', () => {
     expect(await h.ok('agent.interrupt', { sessionId: id })).toEqual({ interrupted: false })
   })
 
+  // Stop came too late: the Vendor finished the turn normally, so its full answer is not shown as cut off.
+  it('a turn that ends normally after interrupt is not marked interrupted', async () => {
+    const h = await harness('interrupt-finished')
+    const id = await h.start()
+    await h.ok('agent.send', { sessionId: id, text: 'count to ten' })
+    await vi.waitFor(() => expect(ofType(h.eventsOf([id]), 'delta')).toHaveLength(1))
+    expect(h.states([id]).at(-1)).toBe('busy')
+
+    expect(await h.ok('agent.interrupt', { sessionId: id })).toEqual({ interrupted: true })
+    await vi.waitFor(() => expect(h.states([id]).at(-1)).toBe('idle'))
+    expect(ofType(h.eventsOf([id]), 'result')).toMatchObject([{ isError: false, interrupted: false }])
+  })
+
   it('two Sessions in one Project live independently: their events do not mix', async () => {
     let started = 0
     const h = await harness(() => (started++ === 0 ? 'turn' : 'stop-hook'))

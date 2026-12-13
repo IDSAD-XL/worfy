@@ -1,7 +1,7 @@
 # 10 — Turn, который после Stop всё же закончился нормально, не помечается прерванным
 
 Type: task
-Status: open
+Status: claimed 2026-12-13T04:01Z
 Blocked by: —
 Source: [spec.md](../spec.md), раздел «Выжившие — MED», находка M8
 
