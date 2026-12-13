@@ -348,6 +348,22 @@ describe.each(['claude', 'codex'] as const)('what Session.send keeps as it is on
     }
   })
 
+  it('a binary file with a NUL byte goes as it is, though its ASCII part holds a key: no copy is written', async () => {
+    const h = harness(vendor, SECRETS)
+    const dir = join(scratch, 'outside')
+    mkdirSync(dir, { recursive: true })
+    // A PDF or a zip with a key in plain ASCII inside it: read as text and masked, it would reach the agent broken.
+    const path = join(dir, 'data.bin')
+    const bytes = Buffer.concat([Buffer.from([0x00]), Buffer.from(`token=${KEY}\n`)])
+    writeFileSync(path, bytes)
+    const file = { kind: 'file' as const, name: 'data.bin', path, size: statSync(path).size, copied: true }
+    await h.turn(() => h.session.send('one file', [file]))
+    const sent = h.sent()[0]!
+    expect(sent).toContain(path)
+    expect(sent).not.toContain(h.copiesDir)
+    expect(readFileSync(path).equals(bytes)).toBe(true)
+  })
+
   it('a text attachment up to 4 MB is masked; a larger one is left out with a notice, and the message goes', async () => {
     const h = harness(vendor, SECRETS)
     const line = `${'x'.repeat(63)}\n`

@@ -1,7 +1,7 @@
 # 04 — двоичный файл с байтом NUL уходит агенту как есть
 
 Type: task
-Status: open
+Status: claimed 2026-12-13T09:21Z
 Blocked by: —
 Source: [spec.md](../spec.md), раздел «Выжившие — MED», находка S15-M1
 
