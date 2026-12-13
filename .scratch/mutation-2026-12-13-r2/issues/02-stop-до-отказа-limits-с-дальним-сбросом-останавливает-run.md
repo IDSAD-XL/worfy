@@ -42,7 +42,9 @@ Source: [spec.md](../spec.md), раздел «Выжившие — MED», нах
       → `run.cycle.stopping`» (`src/main/autopilot/run.ts:3578`) он красный, без mutant-а — зелёный. Исполнитель ставит
       mutant в своём worktree, запускает test (`node scripts/vitest-electron.mjs test/contract/autopilot-limits-switch.test.ts`),
       снимает mutant (`git checkout`) и записывает оба exit code как evidence.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/autopilot-limits-switch.test.ts` exit 1 with the mutant run.cycle.stopping at run.ts:3578 (only the new test red: waiting-until in the journal), exit 0 after git checkout · mac - · d65f8302b6aea2ef9c3de436ff485af08bd654be
 - [ ] Ни один существующий test не изменён; остальные test-ы файла зелёные.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/autopilot-limits-switch.test.ts` exit 0, 21 of 21; the diff only adds one test · mac - · d65f8302b6aea2ef9c3de436ff485af08bd654be
 - [ ] `pnpm lint`, `pnpm typecheck` — exit 0; `ci-ok` зелёный на head PR.
 
 ## Тесты
@@ -54,3 +56,25 @@ Source: [spec.md](../spec.md), раздел «Выжившие — MED», нах
 - `src/main/autopilot/run.ts` — `requestStop` (`:1183`), `stop` (`:1961`, дальнее ожидание `:1977`), `turnUnderWay` (`:3460`), `limitsHit` (`:3553`, условие `:3578`), `waitForLimits` (`:3586`).
 - `src/main/autopilot/limits-wait.ts` — `far` (`:149`), `plan` (`:193`, `far` ставится на `:198`).
 - `test/contract/autopilot-limits-switch.test.ts` — test Stop до отказа (`:526`).
+
+## Итог
+
+Код не менялся: новый test зелёный на нынешнем коде, `limitsHit` (`src/main/autopilot/run.ts:3578`) уже смотрит на
+`run.stopRequested`.
+
+Новый test — `test/contract/autopilot-limits-switch.test.ts:545`, сразу за test-ом Stop до отказа. Auto-continue включён,
+turn Волны держится до `release`, потом отказан по 7-дневному окну со сбросом через 3 дня. Stop нажимает observer
+реестра Session-ов, который test подписывает после старта run-а: он получает событие `result` отказанного turn-а сразу за
+observer-ом run-а. Run к этому моменту уже поставил шаг обработки отказа в очередь, а `stop()` синхронно ставит только
+`stopRequested` и встаёт своим шагом позади. Так `limitsHit` видит Stop, у которого `cycle.stopping` ещё нет. Ожидается:
+`stop()` отвечает `stopped` с `user-stop` и `resumesAt: null`; в journal есть `limits-hit`, но нет `waiting-until` и
+`resumed`; таймеров нет; continuation не ушла, сообщение одно — Волна.
+
+Mutant-ы (ставились в своём worktree, снимались `git checkout`):
+
+- `(run.cycle.stopping || run.stopRequested)` → `run.cycle.stopping` (`run.ts:3578`, находка M1) — exit 1, красный только
+  новый test: в journal `waiting-until`. Без mutant-а — exit 0, 21 из 21.
+- `requestStop` без `this.stopRequested = true` (`run.ts:1184`) — exit 1, красный только новый test.
+- условие `:3578` → `false` — exit 1, красные новый test и test `:526`.
+
+Не проверено: `ci-ok` на head PR — его ждёт Orchestrator.
