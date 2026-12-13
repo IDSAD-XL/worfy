@@ -34,7 +34,7 @@ Code: `src/main/github/pr-search.ts:292-297` · key lines: 293, 294, 297
 
 ## 3. Test: смена аккаунта между двумя одинаковыми поисками
 
-Code: `test/contract/pr-search.test.ts:230-246` · key lines: 236, 238, 241, 242, 243
+Code: `test/contract/pr-search.test.ts:230-246` · key lines: 236, 238, 241, 242, 243, 244
 
 ```ts
   it('the Project switched its GitHub account: the same search within 60 s asks GitHub again as the new account, not the memory of the old one (mutation-2026-12-13-r12 02)', async () => {
@@ -75,7 +75,7 @@ Code: `test/contract/pr-search.test.ts:230-246` · key lines: 236, 238, 241, 242
 
 1. Почему test проверяет вызовы `gh auth token`, а не viewer второго ответа?
    Ответ: stub отдаёт один viewer на всех, так что viewer ответа не меняется со сменой аккаунта; то, что поиск ушёл под новым аккаунтом, видно по token-у, который спрошен для `dev-other`.
-   Строки: `test/contract/pr-search.test.ts:243`
+   Строки: `test/contract/pr-search.test.ts:244`
 2. Почему часы сдвинуты на 30 s, а не на 61 s?
    Ответ: после 60 s память устаревает сама, и второй поиск ушёл бы в GitHub и с mutant-ом; внутри 60 s отличить новый аккаунт может только ключ.
-   Строки: `test/contract/pr-search.test.ts:239`, `src/main/github/pr-search.ts:295`
+   Строки: `test/contract/pr-search.test.ts:240`, `src/main/github/pr-search.ts:295`
