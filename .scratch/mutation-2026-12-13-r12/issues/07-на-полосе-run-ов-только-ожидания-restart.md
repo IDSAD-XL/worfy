@@ -41,7 +41,9 @@ Test «gives the Wait `restart` of a continued Run as a fact of that Run»
       (`src/main/work-track/service.ts:709`) красный, без mutant-а — зелёный. Исполнитель ставит mutant в своём
       worktree, запускает test (`node scripts/vitest-electron.mjs test/contract/work-track-service.test.ts`), снимает
       mutant (`git checkout -- src/main/work-track/service.ts`) и записывает оба exit code как evidence.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/work-track-service.test.ts` with mutant S16-M6 (wait.cause !== restart removed) exit 1, without it exit 0 · mac - · 838550254049456ac8449549f965e4a257e34502
 - [ ] Ни один существующий test не изменён; остальные test-ы файла зелёные.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/work-track-service.test.ts` exit 0 (27 passed, only the new test added) · mac - · 838550254049456ac8449549f965e4a257e34502
 - [ ] `pnpm lint`, `pnpm typecheck` — exit 0; `ci-ok` зелёный на head PR.
 
 ## Тесты
@@ -52,3 +54,15 @@ Test «gives the Wait `restart` of a continued Run as a fact of that Run»
 
 - `src/main/work-track/service.ts` — `journalRunFacts` (`:682`), фильтр ожиданий (`:709`).
 - `test/contract/work-track-service.test.ts` — `service` (`:156`), `brief` (`:177`), test ожидания `restart` (`:236`).
+
+## Итог
+
+- Новый test `test/contract/work-track-service.test.ts:266` («puts only the Waits `restart` of a Run on the lane of
+  Runs…»): journal Run-а с законченным ожиданием Limits (`limits-hit`, `waiting-until`, `resumed`, 14:10–14:20) и
+  ожиданием `restart` после update (14:30–14:33). Фактов `wait` ровно один — `restart (update)`; факта `wait` с началом
+  14:10 нет.
+- Код верен и сейчас: test без mutant-а зелёный (exit 0, 27 test-ов файла), код не менялся.
+- Mutant S16-M6 «`wait.cause !== 'restart' ||` убрано» (`src/main/work-track/service.ts:709`) — exit 1, красный только
+  новый test: появляется второй факт `restart (five_hour, until …)` на 14:10–14:20.
+- Mutant «`||` → `&&`» (`:709`, `wait.cause !== 'restart' && wait.end === null`) — exit 1, красный только новый test.
+- Существующие test-ы не менялись; `pnpm typecheck` и `pnpm lint` — exit 0.
