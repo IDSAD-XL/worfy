@@ -47,9 +47,11 @@ Limits. Аккаунт берётся у Project-а (`appAccountOf`). Если �
       (`node scripts/vitest-electron.mjs test/unit/limits-usage.test.ts`), снимает mutant
       (`git checkout -- src/main/agent/limits-usage.ts`) и записывает оба exit code как evidence.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/limits-usage.test.ts` exit 1 with mutant S26-M1 (first-account check removed), exit 0 without it · mac - · 69d6bd76c
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/limits-usage.test.ts` exit 1 with mutant A (=== changed to !== in the first-account check), exit 0 without it · mac - · ba6aee3e2
 - [ ] Ни один существующий test не изменён (и подмены `:38`–`:60` тоже); остальные test-ы файла и
       `test/unit/limits-accounts.test.ts` зелёные.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/limits-usage.test.ts test/unit/limits-accounts.test.ts` exit 0 · mac - · 69d6bd76c
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/limits-usage.test.ts test/unit/limits-accounts.test.ts` exit 0, 54 tests · mac - · ba6aee3e2
 - [ ] `pnpm lint`, `pnpm typecheck` — exit 0; `ci-ok` зелёный на head PR.
 
 ## Тесты
@@ -65,13 +67,20 @@ Limits. Аккаунт берётся у Project-а (`appAccountOf`). Если �
 
 ## Итог
 
-- Новый test в `test/unit/limits-usage.test.ts:165`, блок «the app's Limits probe and refresher»: refresher
+- Новый test в `test/unit/limits-usage.test.ts:166`, блок «the app's Limits probe and refresher»: refresher
   приложения запущен, первая запись есть, затем `refreshAppUsage(0, 'claude', 'p1')` — Project на первом аккаунте
-  (`claude-first` по подмене `project-limits`) спрашивает usage ещё раз, `app.queries` длины 2. Новых подмен нет,
+  (`claude-first` по подмене `project-limits`) спрашивает usage ещё раз, `app.queries` длины 2. Общие подмены файла и
   существующие test-ы не менялись.
-- Код верен и сейчас: без mutant-а test зелёный (exit 0, 53 test-а в `limits-usage` и `limits-accounts`), код не менялся.
+- Второй test (`:179`), по замечанию review: на время test-а `vi.spyOn` отвечает для Project-а `p2` аккаунт
+  `claude-second`; `refreshAppUsage(0, 'claude', 'p2')` идёт в `AccountRefreshers` — тот ещё раз спрашивает
+  `appAccountsInUse`, а основной refresher к SDK не идёт (`app.queries` длины 1).
+- Код верен и сейчас: без mutant-ов оба test-а зелёные (exit 0, 54 test-а в `limits-usage` и `limits-accounts`), код
+  не менялся.
 - Mutant S26-M1 «удалено `&& !VENDOR_IDS.some((each) => firstVendorAccountId(each) === account)`»
-  (`src/main/agent/limits-usage.ts:348`) — exit 1, `app.queries` длины 1.
+  (`src/main/agent/limits-usage.ts:348`) — exit 1, красный test первого аккаунта: `app.queries` длины 1.
+- Mutant A «`firstVendorAccountId(each) === account` → `!==`» (`:348`) — exit 1, красный test второго аккаунта.
+  Раньше он переживал оба файла: `test/unit/limits-accounts.test.ts` зовёт `AccountRefreshers.refreshIfOlder`
+  напрямую, не через `refreshAppUsage`.
 - Mutant «`return Promise.resolve()` вместо вызова основного refresher-а» (`:349`) — exit 1.
 - `pnpm typecheck`, `pnpm lint` — exit 0. `ci-ok` на head PR — ждёт Orchestrator.
 - Code story: [stories/03-свежее-чтение-limits-для-project-а-на-первом-аккаунте.md](../stories/03-свежее-чтение-limits-для-project-а-на-первом-аккаунте.md).
