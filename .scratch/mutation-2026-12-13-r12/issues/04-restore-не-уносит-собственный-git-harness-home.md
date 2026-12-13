@@ -1,7 +1,7 @@
 # 04 — restore.mjs не уносит собственный `.git` Harness home
 
 Type: task
-Status: open
+Status: claimed 2026-12-13T12:18Z
 Blocked by: —
 Source: [spec.md](../spec.md), раздел «Выжившие — MED», находка S20-M4
 
@@ -44,7 +44,9 @@ the move» (`:15`), по образцу `:52` и с `runRestore` (`:17`).
       убрано» (`src/main/harness/migrate/restore.ts:445`) красный, без mutant-а — зелёный. Исполнитель ставит mutant в
       своём worktree, запускает test (`node scripts/vitest-electron.mjs test/contract/harness-migrate-boundaries.test.ts`),
       снимает mutant (`git checkout -- src/main/harness/migrate/restore.ts`) и записывает оба exit code как evidence.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/harness-migrate-boundaries.test.ts` exit 1 with mutant S20-M4 (restore.ts manifest.harnessGitInit && removed), exit 0 without it · mac - · 7aadeddf5e264e3b5967dbb3d7221416c2837bf8
 - [ ] Ни один существующий test не изменён; остальные test-ы файла зелёные.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/harness-migrate-boundaries.test.ts` exit 0, 15 passed, no existing test changed · mac - · 7aadeddf5e264e3b5967dbb3d7221416c2837bf8
 - [ ] `pnpm lint`, `pnpm typecheck` — exit 0; `ci-ok` зелёный на head PR.
 
 ## Тесты
@@ -57,3 +59,18 @@ the move» (`:15`), по образцу `:52` и с `runRestore` (`:17`).
 - `src/main/harness/migrate/apply.ts` — `commit` (`:715`), `git init` и `harnessGitInit = true` (`:722`–`:724`).
 - `test/contract/harness-migrate-boundaries.test.ts` — `runRestore` (`:17`), test того, что изменилось после переноса (`:52`).
 - `test/contract/harness-migrate-harness.ts` — `git` (`:60`), Harness home песочницы (`:134`), `backupDir` (`:260`).
+
+## Итог
+
+- Код верен: правки в `src/` нет, PR добавляет только test.
+- Новый test `test/contract/harness-migrate-boundaries.test.ts:79-100`: до переноса Harness home — git-репозиторий
+  с одним commit-ом; перенос `done`, в manifest `harnessGitInit` — `false`; `restore.mjs` — exit 0, `stderr` пуст;
+  `.git` на месте, commit человека в `git log`, `after/harness-git` нет.
+- Сверх тикета test проверяет, что commit переноса в этом репозитории откачен commit-ом (`Revert "…`) и tracked-файлы
+  не отличаются от него: так ловится и mutant «откат Harness home убран» (`restore.ts:436`), иначе выживавший в
+  этом файле.
+- Mutant-ы (`node scripts/vitest-electron.mjs test/contract/harness-migrate-boundaries.test.ts`): S20-M4
+  (`manifest.harnessGitInit &&` убрано, `restore.ts:445`) — exit 1; `if (false) revert(harnessHome…)`
+  (`restore.ts:436`) — exit 1; `if (true)` вместо `if (!isRepoRoot(harnessHome))` (`apply.ts:722`) — exit 1; без
+  mutant-ов — exit 0, 15 test-ов.
+- `pnpm typecheck` — exit 0, `pnpm lint` — exit 0. Gate по брифу не запускался.
