@@ -37,8 +37,11 @@ Source: [spec.md](../spec.md), раздел «Выжившие — HIGH», на�
       (`src/main/autopilot/journal.ts:203`) он красный, без mutant-а — зелёный. Исполнитель ставит mutant в своём
       worktree, запускает test (`node scripts/vitest-electron.mjs test/contract/autopilot-journal.test.ts`), снимает
       mutant (`git checkout -- src/main/autopilot/journal.ts`) и записывает оба exit code как evidence.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/autopilot-journal.test.ts` exit 1 with the mutant (if (false) for the newline guard, src/main/autopilot/journal.ts:203), exit 0 without it · mac - · 64f516c32b833e2372cb34107e5b22d46b00f133
 - [ ] Ни один существующий test не изменён; остальные test-ы файла зелёные.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/autopilot-journal.test.ts` exit 0, 27 tests; git diff shows only an added test and its import · mac - · 64f516c32b833e2372cb34107e5b22d46b00f133
 - [ ] `pnpm lint`, `pnpm typecheck` — exit 0; `ci-ok` зелёный на head PR.
+  - evidence: test-run pass · `pnpm lint` exit 0, `pnpm typecheck` exit 0 · mac - · 64f516c32b833e2372cb34107e5b22d46b00f133
 
 ## Тесты
 
@@ -50,3 +53,17 @@ Source: [spec.md](../spec.md), раздел «Выжившие — HIGH», на�
 - `src/main/ipc/autopilot.ts` — вызов `reopenRun` при продолжении Run-а (`:252`).
 - `src/shared/autopilot/journal.ts` — `parseJournal` (`:995`).
 - `test/contract/autopilot-journal.test.ts` — импорт (`:8`), блок `openRun and append` (`:104`).
+
+## Итог
+
+- Добавлен test `a reopened run ends a torn last line first…` в `test/contract/autopilot-journal.test.ts:242`, в блок
+  `openRun and append`; `reopenRun` добавлен в импорт (`:8`). Test открывает Run, пишет строку `resumed`, дописывает
+  оборванную строку `{"at":"2026-12-13T10:00:00.000Z","kind":` без `\n`, вызывает `reopenRun` того же run id и
+  дописывает `run-continued`. `readRun` должен найти `run-started`, `resumed`, `run-continued` и пропустить ровно одну
+  строку.
+- Код верен и сейчас: без mutant-а test зелёный (exit 0, 27 test-ов файла). Код не менялся.
+- Названный mutant (условие на `src/main/autopilot/journal.ts:203` → `if (false)`) — test красный, exit 1: новая строка
+  приклеивалась к оборванной, `run-continued` пропадал.
+- Ещё один mutant, тоже красный (exit 1): `appendFile(file, '')` вместо `appendFile(file, '\n')` на той же строке.
+- Существующие test-ы не тронуты. Gate не запускался (по брифу: на этом Mac он зависает); `pnpm lint` и
+  `pnpm typecheck` — exit 0.
