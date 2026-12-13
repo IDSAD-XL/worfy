@@ -1,7 +1,7 @@
 # 01 — «Remove from list» и «Add project» с одной Linked machine идут на ту Machine
 
 Type: task
-Status: open
+Status: claimed 2026-12-13T07:34Z
 Blocked by: —
 Source: [spec.md](../spec.md), раздел «Выжившие — MED», находки M5 и M7
 
@@ -53,9 +53,12 @@ Source: [spec.md](../spec.md), раздел «Выжившие — MED», нах
       зелёный. Исполнитель ставит mutant в своём worktree, запускает test
       (`node scripts/vitest-electron.mjs test/unit/use-projects.test.tsx`), снимает mutant
       (`git checkout -- src/renderer/shell/sidebar/ProjectsSection.tsx`) и записывает оба exit code как evidence.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/use-projects.test.tsx` with mutant M5 (invokeOn(null, projects.remove)) exit 1, without it exit 0 · mac - · 78b77b45c41271ab508ae01dc184dda2949f869d
 - [ ] Test M7 там же: с mutant-ом «`(link?.linked.length ?? 0) > 0` → `> 1`» (`ProjectsSection.tsx:569`) красный, без
       mutant-а — зелёный; оба exit code записаны так же.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/use-projects.test.tsx` with mutant M7 (linked.length > 1) exit 1, without it exit 0 · mac - · 78b77b45c41271ab508ae01dc184dda2949f869d
 - [ ] Ни один существующий test не изменён; остальные test-ы файла зелёные.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/use-projects.test.tsx` exit 0 (27 passed; the diff only adds two tests) · mac - · 78b77b45c41271ab508ae01dc184dda2949f869d
 - [ ] `pnpm lint`, `pnpm typecheck` — exit 0; `ci-ok` зелёный на head PR.
 
 ## Тесты
@@ -67,3 +70,15 @@ Source: [spec.md](../spec.md), раздел «Выжившие — MED», нах
 - `src/renderer/shell/sidebar/ProjectsSection.tsx` — `addProject` (`:564`, шаг Machine на `:569`), `remove` (`:597`, вызов на `:599`).
 - `src/main/projects/store.ts` — `projectId` (`:90`): id — hash пути.
 - `test/unit/use-projects.test.tsx` — `machinesBridge` (`:128`), `loadModules` (`:209`), test «Read only» (`:284`).
+
+## Итог
+
+- Два новых test-а в `test/unit/use-projects.test.tsx`, блок «the Projects of Linked machines», сразу после test-а
+  «Read only»: `:325` — «Remove from list» на строке Zeta (Full access) уходит `linked.invoke` с
+  `{ machine: Z, channel: 'projects.remove', input: { id: 'z-one-00000001' } }`, своего `projects.remove` нет;
+  `:346` — с одной Linked machine «Add project» открывает шаг Machine с двумя активными вариантами: эта Machine и Mini.
+- Код верен и сейчас: правки в `src/renderer/shell/sidebar/ProjectsSection.tsx` нет. Существующие test-ы не тронуты;
+  файл — 27 passed.
+- Mutant M5 (`invokeOn(machine, 'projects.remove'` → `invokeOn(null, …)`, `ProjectsSection.tsx:599`) — exit 1, красный
+  только test `:325`. Mutant M7 (`> 0` → `> 1`, `ProjectsSection.tsx:569`) — exit 1, красный только test `:346`. Без
+  mutant-ов — exit 0. `pnpm typecheck`, `pnpm lint` — exit 0.
