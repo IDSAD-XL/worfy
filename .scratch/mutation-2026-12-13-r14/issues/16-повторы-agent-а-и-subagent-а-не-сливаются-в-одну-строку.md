@@ -1,7 +1,7 @@
 # 16 — быстрые вызовы одного инструмента Agent-ом и Subagent-ом не сливаются в одну строку повтора
 
 Type: task
-Status: open
+Status: claimed 2026-12-13T13:01Z
 Blocked by: —
 Source: [spec.md](../spec.md), раздел «Выжившие — MED», находка S27-M10
 
