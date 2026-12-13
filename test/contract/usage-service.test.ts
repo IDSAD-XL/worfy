@@ -662,11 +662,11 @@ describe('what a period reads', () => {
     const b = makeRunId(new Date('2026-03-06T09:00:00.000Z'), 'ffffff')
     await journal(a, [
       { at: '2026-03-05T12:00:00.000Z', kind: 'run-started' },
-      { at: '2026-03-05T12:00:00.000Z', kind: 'wave-started', wave: 1, tickets: ['02'], session: 'ffff000b-0000-4000-8000-00000000001b' },
+      { at: '2026-03-05T12:00:00.000Z', kind: 'wave-started', wave: 1, tickets: ['02'], session: S5 },
     ])
     await journal(b, [
       { at: '2026-03-06T09:00:00.000Z', kind: 'run-started' },
-      { at: '2026-03-06T09:00:00.000Z', kind: 'wave-started', wave: 1, tickets: ['03'], session: 'ffff000c-0000-4000-8000-00000000001c' },
+      { at: '2026-03-06T09:00:00.000Z', kind: 'wave-started', wave: 1, tickets: ['03'], session: S1 },
     ])
     await read({ kind: 'period', period: { kind: 'day', start: midnight(6) } }, undefined, { running: () => true })
     const started = vi.mocked(readRunTranscripts).mock.calls.map(([input]) => input.startedAt)
