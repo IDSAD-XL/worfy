@@ -353,15 +353,21 @@ describe.each(['claude', 'codex'] as const)('what Session.send keeps as it is on
     const dir = join(scratch, 'outside')
     mkdirSync(dir, { recursive: true })
     // A PDF or a zip with a key in plain ASCII inside it: read as text and masked, it would reach the agent broken.
-    const path = join(dir, 'data.bin')
-    const bytes = Buffer.concat([Buffer.from([0x00]), Buffer.from(`token=${KEY}\n`)])
-    writeFileSync(path, bytes)
-    const file = { kind: 'file' as const, name: 'data.bin', path, size: statSync(path).size, copied: true }
-    await h.turn(() => h.session.send('one file', [file]))
+    // One file has its NUL byte first, the other only between ASCII parts: any NUL byte makes a file binary.
+    const first = join(dir, 'first.bin')
+    const firstBytes = Buffer.concat([Buffer.from([0x00]), Buffer.from(`token=${KEY}\n`)])
+    writeFileSync(first, firstBytes)
+    const middle = join(dir, 'middle.bin')
+    const middleBytes = Buffer.concat([Buffer.from(`token=${KEY}\n`), Buffer.from([0x00]), Buffer.from('trailer\n')])
+    writeFileSync(middle, middleBytes)
+    const files = [first, middle].map((path) => ({ kind: 'file' as const, name: basename(path), path, size: statSync(path).size, copied: true }))
+    await h.turn(() => h.session.send('two files', files))
     const sent = h.sent()[0]!
-    expect(sent).toContain(path)
+    expect(sent).toContain(first)
+    expect(sent).toContain(middle)
     expect(sent).not.toContain(h.copiesDir)
-    expect(readFileSync(path).equals(bytes)).toBe(true)
+    expect(readFileSync(first).equals(firstBytes)).toBe(true)
+    expect(readFileSync(middle).equals(middleBytes)).toBe(true)
   })
 
   it('a text attachment up to 4 MB is masked; a larger one is left out with a notice, and the message goes', async () => {
