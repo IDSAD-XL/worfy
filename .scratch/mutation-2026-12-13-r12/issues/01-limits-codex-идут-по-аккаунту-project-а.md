@@ -1,7 +1,7 @@
 # 01 — Limits Codex идут по аккаунту Project-а, первый аккаунт Codex — Limits Machine
 
 Type: task
-Status: open
+Status: claimed 2026-12-13T12:18Z
 Blocked by: —
 Source: [spec.md](../spec.md), раздел «Выжившие — MED», находки S20-M1 и S20-M2
 
