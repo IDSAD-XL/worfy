@@ -1,7 +1,8 @@
 # 244 — Start budget большого Project-а сравнивает холодный старт с холодным
 
 Type: bug
-Status: claimed 2026-12-13T02:51Z
+Status: done 2026-12-13T03:32Z
+PR: #2935
 Branch: worfy-polish/244
 Blocked by: —
 Source: аудит flaky test-ов 2026-12-13 (Orchestrator; код прочитан на `origin/main` d9356bf99), пункт 4: два красных
@@ -54,15 +55,20 @@ push run-а `main` 2026-12-05 (47479800901, 47486089545) на `test/e2e/epic-fra
 
 - [ ] Каждый reference старт и старт большого Project-а идут в одинаковых условиях (свежая папка данных или
       чередование); видно по коду test-а и по строке `perf` run-а.
+  - evidence: review pass · PR #2935 · - - · 44a1603b31893a9774d1f8cf95adda47015374d4
 - [ ] Медленный R падает на своей проверке против записанного значения, с текстом о старте Project-а с одним
       Ticket-ом; test в `test/unit/e2e-start-budget.test.ts` красный до правки, зелёный после.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/e2e-start-budget.test.ts` exit 0 (exit 1 before the fix: 6 of 13 red) · mac - · 8bb8845bd5ec5241339e1134e7a726963c73406c
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/e2e-start-budget.test.ts` exit 0 (round 2; exit 1 before the fix: 11 of 20 red) · mac - · 4026fd67b09bc06d29eb86c0e61d68eddc3be30e
+  - evidence: review pass · PR #2935 · - - · 44a1603b31893a9774d1f8cf95adda47015374d4
 - [ ] `START_RATIO` = 5, ни один timeout не поднят (diff это показывает).
   - evidence: commit pass · worfy-polish/244: cold reference starts and a named check of the one-Ticket start · - - · 8bb8845bd5ec5241339e1134e7a726963c73406c
+  - evidence: review pass · PR #2935 · - - · 44a1603b31893a9774d1f8cf95adda47015374d4
 - [ ] Замер п. 3 в «Итог»: R до и после worfy-project-panel 01–03, номера run-ов, вывод.
+  - evidence: review pass · PR #2935 · - - · 44a1603b31893a9774d1f8cf95adda47015374d4
 - [ ] `pnpm lint`, `pnpm typecheck` — exit 0; `ci-ok` зелёный на head PR (с `macos-e2e`, который гоняет
       `epic-frame.spec.ts`).
+  - evidence: ci-check pass · https://github.com/IDSAD-XL/worfy/actions/runs/49060453415/job/150915033697 · ci - · 44a1603b31893a9774d1f8cf95adda47015374d4
 
 ## Итог
 

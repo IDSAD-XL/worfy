@@ -138,3 +138,14 @@ Code: `test/e2e/epic-frame.spec.ts:1230-1232` · key lines: 1232
    Ответ: папка данных — `userData` Electron-а, в ней остаются кэши прошлого старта; в той же папке старт тёплый,
    а большой Project стартует в свежей, холодным.
    Строки: `test/e2e/epic-frame.spec.ts:1134-1137`
+
+## 8. Что нашёл review и что осталось
+
+> VERIFIED: round 2 — no check is softer than main
+>
+> Narrow round 2 (orchestrator) over 44a1603b3, against the r1 findings:
+> - `test/e2e/start-budget.ts` — on GitHub Actions a start now fails when it is over the ceiling (`overCeiling`, 7300 ms), over max(3000, 5 × R) (`startBudget`), or when R > 2500 ms (`slowReference`); off GitHub Actions over 3000 ms. main failed exactly when it was over min(7300, max(3000, 5 × R)) on GitHub Actions, or over 3000 ms elsewhere. Every input the PR passes, main passes too: the budget is not raised. Each check has its own failure text.
+> - `test/e2e/runner-reference-start.ts` — the known R now comes from normal runs (p90 1658 ms × 1.5 → 2500 ms, 108 macos-e2e jobs of 2026-11-09..25), not from the failed run.
+> - `test/unit/e2e-start-budget.test.ts` — the four starts of 2026-12-05 now fail (on the ceiling; 8661/2924 also on slowReference); R = 1658 with a start of 8000 ms fails on the ceiling; R = 3221 never passes a start over 7300 ms. Implementer: red first (11/20 red), then 20/20; mutants (no ceiling in `startFailures`, limit 4400, ceiling off GitHub Actions) red.
+> - Cold against cold kept: every reference start after the first gets app data of its own.
+> Proof of the e2e itself is the PR's macos-e2e job.
