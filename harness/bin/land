@@ -1841,10 +1841,12 @@ function docsPrOpen(qf) {
 // Flushes the queue qf: one documents PR for every entry (one opened before and not merged goes on; one never opened takes
 // the new entries), merged on ci_check alone. All of it under the main-branch lock, so no entry is queued meanwhile. An
 // entry whose own documents fail before anything is pushed is held back (held), and the documents PR is made of the rest.
-// Returns the output lines and the results (merged, or a wait with its kind; a held entry is a wait of its kind).
+// Returns the output lines and the results (merged, or a wait with its kind; a held entry is a wait of its kind), and as
+// prWait the line and the result of the documents PR's own wait, when it waits.
 async function flushDocs(qf) {
     const lines = []
     const results = []
+    let prWait = null
     const peek = readQueue(qf)
     if (!peek || !peek.prs.length) return { lines: ["docs queue: empty"], results }
     await underLock(peek, async () => {
@@ -1912,6 +1914,7 @@ async function flushDocs(qf) {
                 log(line)
                 lines.push(line)
                 results.push(d.result)
+                prWait = { line, result: d.result }
                 return
             }
             // merged, or nothing to commit (the tickets are done on the main branch already): the entries leave the queue
@@ -1923,7 +1926,7 @@ async function flushDocs(qf) {
             lines.push(line)
         }
     })
-    return { lines, results }
+    return { lines, results, prWait }
 }
 const verdictOf = (all) => (all.every((r) => r.status === "merged") ? "green" : all.some((r) => r.kind === "red") ? "red" : "unverified")
 
@@ -2156,6 +2159,7 @@ async function main() {
     let flushed = { lines: [], results: [] }
     for (;;) {
         // a pass: the code PRs in order, then the documents (queued, or the documents PR) once no code PR still waits for CI
+        let flushedNow = false
         try {
             git(["fetch", "-q", st.remote || "origin", `+refs/heads/${st.branch}:refs/remotes/${st.remote || "origin"}/${st.branch}`], st.repo)
         } catch (e) {
@@ -2172,14 +2176,25 @@ async function main() {
                 // --watch flushes the queue once its oldest entry not held is an hour old, and on every pass while the queue
                 // holds an open documents PR: the entry that made the flush due may be held now, and the PR opened for
                 // the others still waits for CI
-                if (watch && (flushDue(qf) || docsPrOpen(qf)))
+                if (watch && (flushDue(qf) || docsPrOpen(qf))) {
+                    flushedNow = true
                     try {
                         flushed = await flushDocs(qf)
                     } catch (e) {
                         if (!(e instanceof Wait)) throw e
                         flushed = { lines: [`docs queue waits: ${e.message}`], results: [{ status: "waits", kind: e.kind }] }
                     }
+                }
             }
+        }
+        // a pass without a flush keeps the last flush's result but the documents PR's wait for CI: with no flush due and no
+        // documents PR open in the queue, another run merged or closed that PR meanwhile, and its old wait must not keep
+        // the run polling (or its verdict unverified) until LAND_WATCH_S. Held entries, a red and the merges of that flush
+        // stay in the result. (A pass that skips the documents drops the wait too; while the PR is open, the next pass that
+        // reaches the documents flushes again, and the last pass always reaches them.)
+        if (!flushedNow && flushed.prWait && flushed.prWait.result.kind === "ci") {
+            const w = flushed.prWait
+            flushed = { lines: flushed.lines.filter((l) => l !== w.line), results: flushed.results.filter((r) => r !== w.result) }
         }
         const flushCi = flushed.results.some((r) => r.status === "waits" && r.kind === "ci")
         if (!watch || !(waitingForCi(st) || flushCi) || last) break
