@@ -634,7 +634,7 @@ describe('the conversation', () => {
     expect(w.window.view().conversation[1]).toMatchObject({ state: 'failed' })
   })
 
-  it('closes an answer left waiting by an earlier run of worfy: no run of this process can still answer it (audit-code-2026-12-13 ticket 03)', async () => {
+  it('closes an answer left waiting by an earlier run of worfy: no run of this process can still answer it (audit-code-2026-12-13 ticket 03)', () => {
     // worfy quit while the Assistant was answering: window.json kept the answer as pending. A new process starts over it.
     const left = memoryWindowState({
       snoozes: [],
